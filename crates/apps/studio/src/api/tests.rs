@@ -663,8 +663,9 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             // The fake sidecar installed and Cortana's dataset built.
             super::voice_clone::test_setup(app, true, true);
         }
-        m::VOICE_NEWLINE_SETUP => {
-            // Nothing installed or built: the chain does it all.
+        m::VOICE_NEWLINE_SETUP | m::VOICE_NEWLINE_CANCEL => {
+            // Nothing installed or built: the chain does it all (or, for a
+            // cancel, has nothing running to stop).
             super::voice_clone::test_setup(app, false, false);
         }
         m::VOICE_NEWLINE_WRITE

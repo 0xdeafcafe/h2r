@@ -1,7 +1,7 @@
 # Voice cloning: new lines in a game character's voice
 
 Status: Partly built. The dataset builder, the jobs, the provider, the API and the sound editor's New line (setup chain, Chat-written variants, takes, Keep) are built and tested on invented maps and a fake sidecar; the Python sidecar, the tag-path rules and the subtitle pairing are not yet run against a disc.
-Code: `crates/apps/studio/src/voice/dataset.rs` (`build`), `voice/clone.rs` (`CloneVoice`), `voice/sidecar.rs` (`Managed`, `Process`), `crates/apps/studio/sidecar/voice_clone.py`, `app/voices.rs` (`AppLines`, the jobs), `app/announcer.rs` (`App::voice_say` with `Engine::Clone`), `app/voice_batch.rs` (the batch), `app/new_line.rs` (new lines), `api/voice_clone.rs`, `api/voice_newline.rs`, `ui/voices/new_line.rs`, `ui/voices.rs` and `ui/voices/{setup,lines}.rs` (the voice document). Tests: `voice/dataset/tests.rs`, `voice/tests.rs`, `api/voice_clone/tests.rs`, `api/voice_newline/tests.rs`, `app/new_line.rs`.
+Code: `crates/apps/studio/src/voice/dataset.rs` (`build`), `voice/clone.rs` (`CloneVoice`), `voice/sidecar.rs` (`Managed`, `Process`), `crates/apps/studio/sidecar/voice_clone.py`, `app/voices.rs` (`AppLines`, the jobs), `app/announcer.rs` (`App::voice_say` with `Engine::Clone`), `app/voice_batch.rs` (the batch), `app/new_line.rs` (new lines), `api/voice_clone.rs`, `api/voice_newline.rs`, `ui/voices/new_line.rs`, `ui/voices/training.rs` (the training view), `ui/voices.rs` and `ui/voices/{setup,lines}.rs` (the voice document). Tests: `voice/dataset/tests.rs`, `voice/tests.rs`, `ui/voices/training.rs`, `api/voice_clone/tests.rs`, `api/voice_newline/tests.rs`, `app/new_line.rs`.
 Switch: none.
 
 Studio makes new dialogue in the voice of a game character (Master Chief,
@@ -175,11 +175,16 @@ sound, or a character's voice) or from the Chat
 ```text
  Lines pane                      draft (app/new_line.rs)
 ┌───────────────────────────┐
-│ Voice [Cortana: ready   v]│   pick from every character, each with its
-│ Scene [ the hangar ...   ]│   state: not trained | training | ready
-│ [Write with Chat]         │-> Chat (Rush session) -> voice.newline.offer
-│  ( ) Hangar's hot, Chief. │   variants; click one to say it
-│ [Generate]                │-> 3 takes: other reference, other pace
+│ Voice [Cortana         v] │   pick from every character, each with its
+│                           │   state: not trained | training | ready
+│ ┌ training view ────────┐ │   while a setup runs (below): the line
+│ │ (✓)──(✓)──(3)──( 4 )  │ │   editor waits under it
+│ │ Voice ready + Play    │ │   a ready chain's first line in the voice
+│ └───────────────────────┘ │
+│ New line [ Hold on...   ] │
+│ [Generate] [Write w Chat] │-> 3 takes / Chat (Rush session) ->
+│ Scene [ the hangar ...  ] │   voice.newline.offer variants
+│  ( ) Hangar's hot, Chief. │   click one to say it
 │  Take 1 ▁▃▇▅▂  Play Keep  │   waveform, Play, Keep, Again
 └───────────────────────────┘
  Keep -> sound item (new tag) + subtitle in dialogue/new-lines.json
@@ -192,16 +197,25 @@ sound, or a character's voice) or from the Chat
    `training` is a setup running; `not trained` is the rest. A voice with
    a dataset and no fine-tune can still say a line; the picker says it is
    not fine-tuned.
-2. **Setup, once per voice** (`App::new_line_setup`, `voice.newline.setup`):
-   one chain over the jobs above, one step per frame, shown inline as
-   `Step 2 of 4: writing out the text of the clips 12 of 40`: (1) the
-   dataset from the open disc, (2) the Whisper's text for the clips with
-   none, (3) the local model's install, (4) the fine-tune. A step that
-   was already done (a built dataset, an installed model, a fine-tune) is
-   passed at once. A failure stops the chain with why and **Try again**
-   starts it from the top; the fine-tune's refusal for too little speech
-   (under 10 minutes) is one such stop, and `min_minutes` lowers it. The
-   chain needs the disc open for step 1. Everything runs on this Mac.
+2. **Setup, once per voice** (`App::new_line_setup`, `voice.newline.setup`,
+   the pane's **Train <name>'s voice**): one chain over the jobs above,
+   one step per frame: (1) the dataset from the open disc, (2) the
+   Whisper's text for the clips with none, (3) the local model's
+   install, (4) the fine-tune (`new_line::STEPS` names them). It draws
+   as the training view below. A step that was already done (a built
+   dataset, an installed model, a fine-tune) is passed at once. A
+   failure stops the chain with why and **Try again** starts it from the
+   top; the fine-tune's refusal for too little speech (under 10 minutes)
+   is one such stop, and `min_minutes` lowers it. **Cancel**
+   (`App::new_line_cancel`, `voice.newline.cancel`) stops a
+   transcription before its next batch and a fine-tune at once (its
+   sidecar is killed, `Sidecar::stopper`); the shared model's install
+   runs on to its end. A chain that did work ends by saying a first line
+   in the new voice (`Setup::sample`: another of its dataset lines, from
+   the clone's reference clip). The chain needs the disc open for step
+   1. Everything runs on this Mac. The API's `detail` and `setup.line`
+   keep the one-line form, `Step 2 of 4: writing out the text of the
+   clips 12 of 40`.
 3. **The line.** Typed, or written by the Chat: **Write with Chat**
    (`voice.newline.write`) sends one message into the Chat's Rush session
    (`rush session send`) with the character's name, the scene the user
@@ -234,6 +248,54 @@ sound, or a character's voice) or from the Chat
 
 The subtitle record is data: no build reads it yet, so the game does not
 show the subtitle (see Not verified).
+
+### The training view
+
+`ui/voices/training.rs` draws a voice's setup inline in the New line
+pane, on a card washed in the chain's state colour (accent running,
+green ready, amber stopped).
+
+```text
+┌──────────────────────────────────────────────────────────┐
+│  (✓)━━━━━━━━━(✓)━━━━━━━━━( 3 )─────────( 4 )              │ stepper
+│  Dataset     Transcribe   Model        Fine-tune         │
+│  done before 4 min        12 s                           │ took / running for
+│                                                          │
+│  Teaching the model Cortana's voice           [Cancel]   │ headline
+│  Learning from 412 of Cortana's lines, a pass each epoch │ status
+│  ██████████████▓▓▓▓░░░░░░░░░░░░░░░░░░░░░░░░░░░   32 %    │ eased bar
+│  [640 / 2,000] [2 of 5] [3.2 steps/s] [7 min]            │ step epoch rate left
+│  loss 0.412  down 38 % from the first steps              │
+│  ╲___                                    ·               │ the curve grows
+│      ‾‾╲____.●                                           │ across the steps
+└──────────────────────────────────────────────────────────┘
+```
+
+| Step | Headline and status | Feed |
+|---|---|---|
+| Dataset | Gathering `<name>`'s lines; reading the maps on the disc | none (the build is one call) |
+| Transcribe | Listening to `<name>`'s clips; `n of m clips written out · rate · ETA` | each clip as the Whisper writes it out, newest on top: its envelope, its length, its text typing in (`heard nothing: left out` for an empty one) |
+| Model | Preparing the voice model; the install stage, one time, shared by every voice | the install's last three lines |
+| Fine-tune | Teaching the model `<name>`'s voice; the lines it learns from | tiles for step, epoch (`step / lines + 1`), rate and time left, and the loss curve: x the step over all steps, the area under it washed, the newest point pulsing once |
+| Ready | `<name>`'s voice is ready; the lines, minutes and steps it was tuned on, and how long the chain took | a burst as it lands, then the first line: **Play**, its waveform, its words |
+| Failed, cancelled | Training stopped at `<step>` (why, from `voice::readable`) or Training cancelled | **Try again** or **Start again** |
+
+Every number is a job event: the job's `Progress`, and its `Feed`
+(`app/voices.rs`): the clips a transcription wrote out (`JobCtl::heard`,
+after each batch of 16, with the clip's envelope read from its WAV), the
+fine-tune's mean loss parsed from the sidecar's `loss 0.4123` progress
+text (`loss_of`, `JobCtl::loss`) and the lines per epoch, and the first
+count of the stage, which the rate and ETA run from (none for two
+seconds). A batch of clips lands at once, so each shows 90 ms after the
+one before (at most 1.5 s late). The job's `voice.dataset.status` entry
+carries the last `loss` and the `epoch`.
+
+The view moves only while something settles: the bar easing 350 ms to a
+new count, a clip's text typing (60 characters a second, at most 1.2 s),
+the newest clip's wash, a new loss point's pulse (600 ms) and the ready
+burst (1.4 s). Each asks `perf::keep_drawing` for that long; between
+events the editor idles at its tick, so a fine-tune with no new step
+draws nothing.
 
 
 ## The batch

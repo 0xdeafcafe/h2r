@@ -108,7 +108,18 @@ pub enum Step {
     Train(Option<u64>),
     Ready,
     Failed(String),
+    /// Stopped by its Cancel ([`App::new_line_cancel`]).
+    Cancelled,
 }
+
+/// The chain's four steps: the word the training view's stepper shows,
+/// and what the step is doing.
+pub const STEPS: [(&str, &str); 4] = [
+    ("Dataset", "building the dataset from your disc"),
+    ("Transcribe", "writing out the text of the clips"),
+    ("Model", "preparing the local voice model"),
+    ("Fine-tune", "fine-tuning the voice"),
+];
 
 impl Step {
     /// 1 to 4: where the chain is.
@@ -118,7 +129,16 @@ impl Step {
             Step::Transcribe(_) => 2,
             Step::Install(_) => 3,
             Step::Train(_) => 4,
-            Step::Ready | Step::Failed(_) => 4,
+            Step::Ready | Step::Failed(_) | Step::Cancelled => 4,
+        }
+    }
+
+    /// The job the step waits on.
+    pub fn job(&self) -> Option<u64> {
+        match self {
+            Step::Transcribe(j) => Some(*j),
+            Step::Install(j) | Step::Train(j) => *j,
+            _ => None,
         }
     }
 
@@ -131,11 +151,12 @@ impl Step {
             Step::Train(_) => "train",
             Step::Ready => "ready",
             Step::Failed(_) => "failed",
+            Step::Cancelled => "cancelled",
         }
     }
 
     pub fn running(&self) -> bool {
-        !matches!(self, Step::Ready | Step::Failed(_))
+        !matches!(self, Step::Ready | Step::Failed(_) | Step::Cancelled)
     }
 }
 
@@ -148,6 +169,42 @@ pub struct Setup {
     pub train: bool,
     pub min_minutes: Option<f64>,
     started: Instant,
+    /// The step (1 to 4) the chain last ran: where a stop happened.
+    pub reached: usize,
+    /// When each step began; `None` for one passed over (done before).
+    pub began: [Option<Instant>; 4],
+    /// When the chain stopped (ready, failed or cancelled).
+    pub ended: Option<Instant>,
+    /// A step started a job: the chain did work, so its end says a first
+    /// line in the new voice ([`Setup::sample`]).
+    pub worked: bool,
+    /// That first line, said once the chain is ready.
+    pub sample: Option<Take>,
+    /// The fine-tune's record when this chain trained.
+    pub trained: Option<Value>,
+}
+
+impl Setup {
+    fn new(character: &str, train: bool, min_minutes: Option<f64>) -> Setup {
+        Setup {
+            character: character.to_owned(),
+            step: Step::Queued,
+            train,
+            min_minutes,
+            started: Instant::now(),
+            reached: 1,
+            began: [None; 4],
+            ended: None,
+            worked: false,
+            sample: None,
+            trained: None,
+        }
+    }
+
+    /// When the chain started.
+    pub fn started(&self) -> Instant {
+        self.started
+    }
 }
 
 /// A voice as the New line picker lists it.
@@ -451,19 +508,12 @@ impl App {
     /// The progress line of a running setup: `Step 4 of 4: fine-tuning
     /// 120 of 2000`.
     pub fn setup_line(&self, s: &Setup) -> String {
-        let job = match &s.step {
-            Step::Transcribe(j) | Step::Install(Some(j)) | Step::Train(Some(j)) => {
-                self.voice_job(*j)
-            }
-            _ => None,
-        };
+        let job = s.step.job().and_then(|j| self.voice_job(j));
         let what = match &s.step {
-            Step::Queued | Step::Dataset => "building the dataset from your disc".to_owned(),
-            Step::Transcribe(_) => "writing out the text of the clips".to_owned(),
-            Step::Install(_) => "preparing the local voice model".to_owned(),
-            Step::Train(_) => "fine-tuning the voice".to_owned(),
             Step::Ready => "ready".to_owned(),
             Step::Failed(w) => format!("stopped: {}", crate::voice::readable(w)),
+            Step::Cancelled => "cancelled".to_owned(),
+            running => STEPS[running.number() - 1].1.to_owned(),
         };
         let progress = job
             .as_ref()
@@ -492,33 +542,155 @@ impl App {
             if s.step.running() {
                 return Ok(());
             }
-            s.step = Step::Queued;
-            s.train = train;
-            s.min_minutes = min_minutes;
-            s.started = Instant::now();
+            *s = Setup::new(character, train, min_minutes);
             return Ok(());
         }
-        nl.setups.push(Setup {
-            character: character.to_owned(),
-            step: Step::Queued,
-            train,
-            min_minutes,
-            started: Instant::now(),
-        });
+        nl.setups.push(Setup::new(character, train, min_minutes));
         Ok(())
     }
 
-    /// Moves every running setup on by one step, and every take. True
-    /// while there is more to do.
+    /// Cancels `character`'s running setup: its transcription or
+    /// fine-tune job is stopped (a fine-tune at once), and the chain ends
+    /// as `cancelled`. An install of the shared model runs on to its end.
+    /// True when there was a running setup.
+    pub fn new_line_cancel(&mut self, character: &str) -> bool {
+        let Some(i) = self.voices.new_lines.setups.iter().position(|s| s.character == character && s.step.running())
+        else {
+            return false;
+        };
+        if let Some(j) = self.voices.new_lines.setups[i].step.job() {
+            self.voices.cancel_job(j);
+        }
+        let s = &mut self.voices.new_lines.setups[i];
+        s.reached = s.step.number();
+        s.step = Step::Cancelled;
+        s.ended = Some(Instant::now());
+        true
+    }
+
+    /// Moves every running setup on by one step, and every take and
+    /// first line. True while there is more to do.
     pub fn poll_new_lines(&mut self) -> bool {
         let mut active = false;
         for i in 0..self.voices.new_lines.setups.len() {
             if self.voices.new_lines.setups[i].step.running() {
+                let was = self.voices.new_lines.setups[i].step.clone();
                 self.advance_setup(i);
+                self.mark_setup(i, &was);
                 active |= self.voices.new_lines.setups[i].step.running();
             }
         }
-        active | self.poll_takes()
+        let samples = self.poll_samples();
+        active | samples | self.poll_takes()
+    }
+
+    /// What the training view reads of a step that just ran: when each
+    /// step began, where the chain stopped, the fine-tune's record, and
+    /// the first line queued once a chain that did work is ready.
+    fn mark_setup(&mut self, i: usize, was: &Step) {
+        let now = Instant::now();
+        let trained = match (was, &self.voices.new_lines.setups[i].step) {
+            (Step::Train(Some(j)), Step::Ready) => self.voice_job(*j).map(|v| v["result"].clone()),
+            _ => None,
+        };
+        let s = &mut self.voices.new_lines.setups[i];
+        if s.step.job().is_some() {
+            s.worked = true;
+        }
+        if trained.is_some() {
+            s.trained = trained;
+        }
+        if s.step.running() {
+            let n = s.step.number();
+            s.reached = n;
+            if s.began[n - 1].is_none() {
+                s.began[n - 1] = Some(now);
+            }
+            return;
+        }
+        s.reached = was.number();
+        s.ended = Some(now);
+        if s.step == Step::Ready && s.worked && s.sample.is_none() {
+            let c = s.character.clone();
+            let sample = self.sample_take(&c);
+            self.voices.new_lines.setups[i].sample = sample;
+        }
+    }
+
+    /// The first line a new voice says: another of its own lines' text,
+    /// from the clone's reference clip, so it is heard at once in the
+    /// voice just made.
+    fn sample_take(&self, character: &str) -> Option<Take> {
+        let lines = dataset::read_manifest(&self.voices_dir().join(character).join(dataset::MANIFEST)).ok()?;
+        let refs = references(&lines);
+        let reference = refs.first()?.clone();
+        let say = refs.get(1).unwrap_or(&reference);
+        let text = lines.iter().find(|l| &l.id == say)?.text.clone()?;
+        Some(Take {
+            n: 1,
+            text,
+            state: RowState::Queued,
+            said: None,
+            reference: Some(reference),
+            speed: 1.0,
+            fresh: false,
+        })
+    }
+
+    /// One first line per call, as the takes are said. True while one is
+    /// left.
+    fn poll_samples(&mut self) -> bool {
+        let setups = &self.voices.new_lines.setups;
+        let Some(i) = setups
+            .iter()
+            .position(|s| s.sample.as_ref().is_some_and(|t| matches!(t.state, RowState::Queued | RowState::Running)))
+        else {
+            return false;
+        };
+        let t = setups[i].sample.as_ref().expect("a sample");
+        if t.state == RowState::Queued {
+            self.voices.new_lines.setups[i].sample.as_mut().expect("a sample").state = RowState::Running;
+            return true;
+        }
+        let params = SayParams {
+            text: t.text.clone(),
+            voice: Some(setups[i].character.clone()),
+            engine: Engine::Clone,
+            play: false,
+            reference: t.reference.clone(),
+            ..SayParams::default()
+        };
+        let said = self.voice_say(params);
+        let t = self.voices.new_lines.setups[i].sample.as_mut().expect("a sample");
+        match said {
+            Ok(s) => {
+                t.said = Some(s);
+                t.state = RowState::Done;
+            }
+            Err(e) => t.state = RowState::Failed(e.to_string()),
+        }
+        self.voices
+            .new_lines
+            .setups
+            .iter()
+            .any(|s| s.sample.as_ref().is_some_and(|t| matches!(t.state, RowState::Queued | RowState::Running)))
+    }
+
+    /// Plays `character`'s first line.
+    pub fn new_line_sample_play(&mut self, character: &str) -> Result<(), String> {
+        let s = self
+            .voices
+            .new_lines
+            .setup(character)
+            .and_then(|s| s.sample.as_ref())
+            .and_then(|t| t.said.clone())
+            .ok_or_else(|| format!("{character}'s first line has not been said"))?;
+        let clip = super::audition::Clip {
+            rate: s.levels.rate,
+            channels: 1,
+            pcm: s.pcm.clone(),
+        };
+        self.sound_play_clip(&clip).map(|_| ()).map_err(|e| e.to_string())
     }
 
     /// Runs the chains and the takes to their end, now (jobs run on their
@@ -1080,6 +1252,28 @@ impl App {
                 });
                 if let Step::Failed(w) = &s.step {
                     v["why"] = json!(w);
+                }
+                if !s.step.running() {
+                    v["reached"] = json!(s.reached);
+                }
+                if let Some(t) = &s.sample {
+                    let mut sample = json!({
+                        "text": t.text,
+                        "state": match &t.state {
+                            RowState::Idle | RowState::Queued => "queued",
+                            RowState::Running => "running",
+                            RowState::Done => "done",
+                            RowState::Failed(_) => "failed",
+                        },
+                    });
+                    if let RowState::Failed(w) = &t.state {
+                        sample["why"] = json!(w);
+                    }
+                    if let Some(said) = &t.said {
+                        sample["file"] = json!(said.file.display().to_string());
+                        sample["duration_ms"] = json!(said.levels.duration_ms);
+                    }
+                    v["sample"] = sample;
                 }
                 v
             })

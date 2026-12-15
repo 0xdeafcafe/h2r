@@ -11,8 +11,9 @@
 //! (datasets, fine-tunes, lines) or the caches dir (the sidecar's venv and
 //! base weights): never in a checkout, never uploaded.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -34,13 +35,152 @@ const ASR_BATCH: usize = 16;
 /// The fewest minutes of text-bearing speech a fine-tune starts from.
 pub const MIN_TRAIN_MINUTES: f64 = 10.0;
 
-/// A background job's state, shared with its thread.
-#[derive(Debug, Default)]
+/// Clips a transcription's feed keeps: the newest.
+const FEED_CLIPS: usize = 24;
+/// Loss points a fine-tune's feed keeps; past it every other one goes.
+const FEED_LOSSES: usize = 512;
+/// Bars in a heard clip's envelope.
+pub const ENVELOPE: usize = 40;
+
+/// A job's state, shared with its thread.
+#[derive(Default)]
 struct Shared {
     progress: Progress,
     log: Vec<String>,
     outcome: Option<Result<Value, String>>,
     ended_ms: Option<u64>,
+    feed: Feed,
+    /// Kills what the job waits on (its sidecar): [`Voices::cancel_job`].
+    stop: Option<crate::voice::sidecar::Stopper>,
+}
+
+/// What a job reports beside its count: the training view's feed
+/// (`ui/voices/training.rs`). Each is a real event of the job, stamped
+/// when it came.
+#[derive(Clone, Debug, Default)]
+pub struct Feed {
+    /// A transcription's clips as the Whisper wrote them out, newest last.
+    pub clips: VecDeque<Heard>,
+    /// A fine-tune's loss, `(step, mean loss)`, as the sidecar reports it.
+    pub losses: Vec<(u64, f32)>,
+    /// The lines one pass of a fine-tune trains on: an epoch's steps.
+    pub per_epoch: u64,
+    /// The first count of this stage and when it came: the rate's start.
+    pub first: Option<(Instant, u64)>,
+}
+
+/// One clip a transcription wrote out.
+#[derive(Clone, Debug)]
+pub struct Heard {
+    pub at: Instant,
+    /// What the Whisper heard; `None` when it heard nothing.
+    pub text: Option<String>,
+    pub duration_ms: u64,
+    /// The clip's loudness in [`ENVELOPE`] bars, 0 to 255.
+    pub envelope: Vec<u8>,
+}
+
+/// A job as the training view reads it.
+#[derive(Clone, Debug)]
+pub struct JobView {
+    pub kind: &'static str,
+    /// `running`, `done`, `failed` or `cancelled`.
+    pub state: &'static str,
+    pub progress: Progress,
+    pub feed: Feed,
+    pub log: Vec<String>,
+    pub started: Instant,
+    pub result: Option<Value>,
+}
+
+/// The handle a job's thread reports its feed through and asks whether
+/// it was cancelled.
+#[derive(Clone)]
+pub(crate) struct JobCtl {
+    shared: Arc<Mutex<Shared>>,
+    cancel: Arc<AtomicBool>,
+}
+
+impl JobCtl {
+    /// Cancel was asked: stop at the next safe point.
+    pub(crate) fn cancelled(&self) -> bool {
+        self.cancel.load(Ordering::SeqCst)
+    }
+
+    fn with(&self, f: impl FnOnce(&mut Shared)) {
+        if let Ok(mut s) = self.shared.lock() {
+            f(&mut s);
+        }
+    }
+
+    /// A clip was written out.
+    pub(crate) fn heard(&self, h: Heard) {
+        self.with(|s| {
+            s.feed.clips.push_back(h);
+            while s.feed.clips.len() > FEED_CLIPS {
+                s.feed.clips.pop_front();
+            }
+        });
+    }
+
+    /// The fine-tune's loss at `step`.
+    pub(crate) fn loss(&self, step: u64, loss: f32) {
+        self.with(|s| {
+            let l = &mut s.feed.losses;
+            l.push((step, loss));
+            if l.len() > FEED_LOSSES {
+                let kept: Vec<_> = l.iter().copied().enumerate().filter(|(i, _)| i % 2 == 0).map(|(_, p)| p).collect();
+                *l = kept;
+            }
+        });
+    }
+
+    pub(crate) fn per_epoch(&self, lines: u64) {
+        self.with(|s| s.feed.per_epoch = lines);
+    }
+
+    /// What kills the job's sidecar on a cancel.
+    pub(crate) fn stop_with(&self, stop: Option<crate::voice::sidecar::Stopper>) {
+        self.with(|s| s.stop = stop);
+    }
+}
+
+/// The mean loss in a fine-tune's progress text (`loss 0.4123`).
+pub fn loss_of(p: &Progress) -> Option<f32> {
+    let t = p.text.as_deref()?;
+    let rest = t.trim().strip_prefix("loss")?;
+    rest.trim().split_whitespace().next()?.parse::<f32>().ok().filter(|l| l.is_finite())
+}
+
+/// The peak of each of `n` even slices of `pcm`, as 0 to 255.
+pub fn envelope(pcm: &[i16], n: usize) -> Vec<u8> {
+    if pcm.is_empty() || n == 0 {
+        return vec![0; n];
+    }
+    (0..n)
+        .map(|i| {
+            let (a, b) = (i * pcm.len() / n, ((i + 1) * pcm.len() / n).max(i * pcm.len() / n + 1));
+            let peak = pcm[a..b.min(pcm.len())].iter().map(|s| s.unsigned_abs()).max().unwrap_or(0);
+            (u32::from(peak) * 255 / 32768) as u8
+        })
+        .collect()
+}
+
+/// The envelope of the WAV at `path`, or flat when it cannot be read.
+fn envelope_of(path: &std::path::Path) -> Vec<u8> {
+    std::fs::read(path)
+        .ok()
+        .and_then(|b| crate::voice::audio::read_wav(&b).ok())
+        .map(|p| envelope(&p.samples, ENVELOPE))
+        .unwrap_or_else(|| vec![0; ENVELOPE])
+}
+
+/// What a job failed with when it was cancelled.
+pub const CANCELLED: &str = "cancelled";
+
+/// How far `p` is, 0 to 1 (0 with no total).
+pub fn share_of(p: &Progress) -> f32 {
+    if p.total == 0 { 0.0 } else { (p.done as f32 / p.total as f32).clamp(0.0, 1.0) }
 }
 
 /// A background job: install, transcribe or train.
@@ -51,6 +191,7 @@ struct Job {
     backend: Backend,
     started: Instant,
     shared: Arc<Mutex<Shared>>,
+    cancel: Arc<AtomicBool>,
 }
 
 impl Job {
@@ -59,6 +200,15 @@ impl Job {
             .lock()
             .map(|s| s.outcome.is_none())
             .unwrap_or(false)
+    }
+
+    fn state(&self, s: &Shared) -> &'static str {
+        match &s.outcome {
+            None => "running",
+            Some(Ok(_)) => "done",
+            Some(Err(_)) if self.cancel.load(Ordering::SeqCst) => "cancelled",
+            Some(Err(_)) => "failed",
+        }
     }
 
     fn json(&self) -> Value {
@@ -71,11 +221,7 @@ impl Job {
             "kind": self.kind,
             "character": self.character,
             "backend": self.backend.id(),
-            "state": match &s.outcome {
-                None => "running",
-                Some(Ok(_)) => "done",
-                Some(Err(_)) => "failed",
-            },
+            "state": self.state(&s),
             "stage": s.progress.stage,
             "done": s.progress.done,
             "total": s.progress.total,
@@ -83,12 +229,34 @@ impl Job {
             "elapsed_ms": elapsed,
             "log": s.log,
         });
+        if let Some((step, loss)) = s.feed.losses.last() {
+            v["loss"] = json!({"step": step, "mean": loss});
+        }
+        if s.feed.per_epoch > 0 {
+            v["epoch"] = json!(s.progress.done / s.feed.per_epoch + 1);
+        }
         match &s.outcome {
             Some(Ok(r)) => v["result"] = r.clone(),
             Some(Err(w)) => v["why"] = json!(w),
             None => {}
         }
         v
+    }
+
+    fn view(&self) -> JobView {
+        let s = self.shared.lock().expect("job state");
+        JobView {
+            kind: self.kind,
+            state: self.state(&s),
+            progress: s.progress.clone(),
+            feed: s.feed.clone(),
+            log: s.log.iter().rev().take(4).rev().cloned().collect(),
+            started: self.started,
+            result: match &s.outcome {
+                Some(Ok(r)) => Some(r.clone()),
+                _ => None,
+            },
+        }
     }
 }
 
@@ -274,7 +442,7 @@ impl Voices {
         work: F,
     ) -> Result<u64, VoiceError>
     where
-        F: FnOnce(&mut dyn FnMut(&Progress)) -> Result<Value, VoiceError> + Send + 'static,
+        F: FnOnce(&mut dyn FnMut(&Progress), &JobCtl) -> Result<Value, VoiceError> + Send + 'static,
     {
         if let Some(j) = self.busy() {
             return Err(VoiceError::Busy(format!(
@@ -285,8 +453,10 @@ impl Voices {
         let id = self.next_job;
         self.next_job += 1;
         let shared = Arc::new(Mutex::new(Shared::default()));
+        let cancel = Arc::new(AtomicBool::new(false));
         let started = Instant::now();
         let s = shared.clone();
+        let ctl = JobCtl { shared: shared.clone(), cancel: cancel.clone() };
         std::thread::Builder::new()
             .name(format!("voice-{kind}"))
             .spawn(move || {
@@ -298,13 +468,23 @@ impl Voices {
                                 st.log.remove(0);
                             }
                         }
+                        // The rate runs from the stage's first count.
+                        if st.progress.stage != p.stage {
+                            st.feed.first = None;
+                        }
+                        if st.feed.first.is_none() && p.total > 0 {
+                            st.feed.first = Some((Instant::now(), p.done));
+                        }
                         st.progress = p.clone();
                     }
                 };
-                let r = work(&mut on);
+                let r = work(&mut on, &ctl);
                 if let Ok(mut st) = s.lock() {
                     st.ended_ms = Some(started.elapsed().as_millis() as u64);
-                    st.outcome = Some(r.map_err(|e| e.to_string()));
+                    st.stop = None;
+                    st.outcome = Some(r.map_err(|e| {
+                        if ctl.cancelled() { CANCELLED.to_owned() } else { e.to_string() }
+                    }));
                 }
             })
             .map_err(|e| VoiceError::Io(format!("a job thread: {e}")))?;
@@ -319,6 +499,7 @@ impl Voices {
             backend: self.clone.backend,
             started,
             shared,
+            cancel,
         });
         Ok(id)
     }
@@ -334,11 +515,35 @@ impl Voices {
             return Ok(Some(j.id));
         }
         let l = self.launcher.clone();
-        self.start("install", None, move |on| {
+        self.start("install", None, move |on, _ctl| {
             l.install(b, on)?;
             Ok(json!({"installed": b.id()}))
         })
         .map(Some)
+    }
+
+    /// Cancels job `id`: a transcription stops before its next batch, a
+    /// fine-tune at once (its sidecar is killed). An install is not
+    /// stopped: it is the model every voice shares, and runs to its end.
+    /// True when a running job was told to stop.
+    pub fn cancel_job(&mut self, id: u64) -> bool {
+        let Some(j) = self.jobs.iter().find(|j| j.id == id && j.running()) else {
+            return false;
+        };
+        if j.kind == "install" {
+            return false;
+        }
+        j.cancel.store(true, Ordering::SeqCst);
+        let stop = j.shared.lock().ok().and_then(|mut s| s.stop.take());
+        if let Some(stop) = stop {
+            stop();
+        }
+        true
+    }
+
+    /// Job `id` as the training view reads it.
+    pub fn job_view(&self, id: u64) -> Option<JobView> {
+        self.job(id).map(Job::view)
     }
 
     /// The sidecar's state.
@@ -764,9 +969,10 @@ impl App {
         let l = self.voices.launcher.clone();
         let b = self.voices.backend();
         let manifest = self.voices_dir().join(character).join(dataset::MANIFEST);
-        self.voices.start("transcribe", Some(character), move |on| {
+        self.voices.start("transcribe", Some(character), move |on, ctl| {
             ensure_installed(&l, b, on)?;
             let mut side = l.launch(b)?;
+            ctl.stop_with(side.stopper());
             let mut lines = dataset::read_manifest(&manifest)?;
             let pending: Vec<usize> = (0..lines.len())
                 .filter(|&i| lines[i].text_from == TextFrom::Pending)
@@ -774,6 +980,9 @@ impl App {
             let total = pending.len() as u64;
             let (mut heard, mut empty) = (0, 0);
             for (n, batch) in pending.chunks(ASR_BATCH).enumerate() {
+                if ctl.cancelled() {
+                    return Err(VoiceError::Model(CANCELLED.into()));
+                }
                 let files: Vec<String> = batch
                     .iter()
                     .map(|&i| lines[i].path.display().to_string())
@@ -811,6 +1020,12 @@ impl App {
                             empty += 1;
                         }
                     }
+                    ctl.heard(Heard {
+                        at: Instant::now(),
+                        text: lines[i].text.clone(),
+                        duration_ms: lines[i].duration_ms,
+                        envelope: envelope_of(&lines[i].path),
+                    });
                 }
                 // Kept after every batch: a stopped job loses one batch.
                 dataset::write_manifest(&manifest, &lines)?;
@@ -934,9 +1149,14 @@ impl App {
         let out = dir.join("model");
         let l = self.voices.launcher.clone();
         let (minutes, count) = (s.minutes(), s.usable);
-        let id = self.voices.start("train", Some(character), move |on| {
+        let id = self.voices.start("train", Some(character), move |on, ctl| {
             ensure_installed(&l, b, on)?;
             let mut side = l.launch(b)?;
+            ctl.stop_with(side.stopper());
+            ctl.per_epoch(count as u64);
+            if ctl.cancelled() {
+                return Err(VoiceError::Model(CANCELLED.into()));
+            }
             let mut params = json!({
                 "backend": b.id(),
                 "manifest": train.display().to_string(),
@@ -945,7 +1165,16 @@ impl App {
             if let Some(n) = steps {
                 params["steps"] = json!(n);
             }
-            let r = side.call("train", params, on)?;
+            // The sidecar's progress text carries the mean loss: the
+            // view's curve.
+            let r = side.call("train", params, &mut |p: &Progress| {
+                if p.stage == "train"
+                    && let Some(loss) = loss_of(p)
+                {
+                    ctl.loss(p.done, loss);
+                }
+                on(p)
+            })?;
             let checkpoint = r["checkpoint"]
                 .as_str()
                 .ok_or_else(|| VoiceError::Model("the fine-tune named no checkpoint".into()))?

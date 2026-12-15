@@ -1,5 +1,5 @@
 //! New lines as the agent API ([`super::Provider`], registered in
-//! [`super::seams`]): `voice.newline.voices`, `.setup`, `.start`, `.write`,
+//! [`super::seams`]): `voice.newline.voices`, `.setup`, `.cancel`, `.start`, `.write`,
 //! `.offer`, `.pick`, `.generate`, `.status`, `.play`, `.keep`, `.batch`
 //! and `.discard`, over `app::new_line`, so the sound editor's **New
 //! line** and the Chat run one path. docs/apps/studio/agent-api/agent-api-media.md,
@@ -35,10 +35,17 @@ const VOICES: MethodDef = def(
 );
 const SETUP: MethodDef = def(
     m::VOICE_NEWLINE_SETUP,
-    "The one-time setup of a voice, all on this Mac: build its dataset from the user's disc, write out the text of the clips the Whisper must hear, install the local model, fine-tune. One chain of jobs (each ends before the next starts); `voice.newline.voices` or `status` shows its line; with `wait` the call returns when it ends. A chain that failed starts again from the top (a built dataset is kept). `train` false stops after the model is installed; `min_minutes` lowers the least speech a fine-tune needs (default 10). Needs a disc open (source.open) for the dataset. Disc audio, datasets and weights stay under <data root>/voices and the caches dir",
+    "The one-time setup of a voice, all on this Mac: build its dataset from the user's disc, write out the text of the clips the Whisper must hear, install the local model, fine-tune. One chain of jobs (each ends before the next starts); `voice.newline.voices` or `status` shows its line; with `wait` the call returns when it ends. A chain that did work ends with a first line said in the new voice (`sample`: another of its dataset lines, from the clone's reference clip); voice.newline.cancel stops it. A chain that failed starts again from the top (a built dataset is kept). A failed or cancelled chain gives `reached`, the step it stopped at. `train` false stops after the model is installed; `min_minutes` lowers the least speech a fine-tune needs (default 10). Needs a disc open (source.open) for the dataset. Disc audio, datasets and weights stay under <data root>/voices and the caches dir",
     r#"{"character":"string","train?":"boolean (default true)","min_minutes?":"number","backend?":"string (f5-mlx or qwen3-tts)","wait?":"boolean (default false)"}"#,
-    r#"{"character":"string","setup":"{step:queued|dataset|transcribe|install|train|ready|failed,number,of,line,why?}","voice":"{id,name,state,detail,minutes,tuned,dataset}"}"#,
+    r#"{"character":"string","setup":"{step:queued|dataset|transcribe|install|train|ready|failed|cancelled,number,of,line,why?,reached?,sample?:{text,state:queued|running|done|failed,why?,file?,duration_ms?}}","voice":"{id,name,state,detail,minutes,tuned,dataset}"}"#,
     r#"{"character":"cortana","train":false,"wait":true}"#,
+);
+const CANCEL: MethodDef = def(
+    m::VOICE_NEWLINE_CANCEL,
+    "Cancel a voice's running one-time setup: a transcription stops before its next batch of clips (the clips already written out are kept), a fine-tune at once (its sidecar is killed; no weights are written). An install of the shared local model is not stopped and runs to its end. The chain's step becomes `cancelled` with `reached`, the step it stopped at; voice.newline.setup starts it again",
+    r#"{"character":"string"}"#,
+    r#"{"character":"string","cancelled":"boolean (false: no setup of it was running)","setup":"{step,number,of,line,reached?}|null"}"#,
+    r#"{"character":"cortana"}"#,
 );
 const START: MethodDef = def(
     m::VOICE_NEWLINE_START,
@@ -176,6 +183,17 @@ fn setup(app: &mut App, p: &P) -> Reply {
         .find(|s| s["character"] == c)
         .unwrap_or(Value::Null);
     Ok(json!({"character": c, "setup": s, "voice": voice_json(app, &c)}))
+}
+
+fn cancel(app: &mut App, p: &P) -> Reply {
+    let c = p.str("character")?.to_owned();
+    let cancelled = app.new_line_cancel(&c);
+    let s = app
+        .new_line_setups_json()
+        .into_iter()
+        .find(|s| s["character"] == c)
+        .unwrap_or(Value::Null);
+    Ok(json!({"character": c, "cancelled": cancelled, "setup": s}))
 }
 
 fn start(app: &mut App, p: &P) -> Reply {
@@ -371,7 +389,7 @@ fn discard(app: &mut App, p: &P) -> Reply {
 impl Provider for VoiceNewLine {
     fn methods(&self) -> Vec<MethodDef> {
         vec![
-            VOICES, SETUP, START, WRITE, OFFER, PICK, GENERATE, STATUS, PLAY, KEEP, BATCH, DISCARD,
+            VOICES, SETUP, CANCEL, START, WRITE, OFFER, PICK, GENERATE, STATUS, PLAY, KEEP, BATCH, DISCARD,
         ]
     }
 
@@ -380,6 +398,7 @@ impl Provider for VoiceNewLine {
         Some(match method {
             m::VOICE_NEWLINE_VOICES => voices(app, &p),
             m::VOICE_NEWLINE_SETUP => setup(app, &p),
+            m::VOICE_NEWLINE_CANCEL => cancel(app, &p),
             m::VOICE_NEWLINE_START => start(app, &p),
             m::VOICE_NEWLINE_WRITE => write(app, &p),
             m::VOICE_NEWLINE_OFFER => offer(app, &p),

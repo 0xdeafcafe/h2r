@@ -104,6 +104,9 @@ impl Progress {
     }
 }
 
+/// Kills a running sidecar from another thread: a job's cancel.
+pub type Stopper = Box<dyn Fn() + Send + Sync>;
+
 /// A running sidecar.
 pub trait Sidecar: Send {
     /// Runs `op` and waits for its answer, passing on its progress.
@@ -113,6 +116,12 @@ pub trait Sidecar: Send {
         params: Value,
         progress: &mut dyn FnMut(&Progress),
     ) -> Result<Value, VoiceError>;
+
+    /// What kills it while a call waits, so the call ends at once (a
+    /// cancelled fine-tune). `None`: it cannot be stopped that way.
+    fn stopper(&self) -> Option<Stopper> {
+        None
+    }
 }
 
 /// Installs and starts sidecars.
@@ -441,6 +450,16 @@ impl Sidecar for Process {
             Some(v) => Ok(v),
             None => Err(self.stopped("stopped")),
         }
+    }
+
+    #[cfg(unix)]
+    fn stopper(&self) -> Option<Stopper> {
+        let pid = self.child.id() as libc::pid_t;
+        // SAFETY: a signal to the sidecar's own process; the job holds the
+        // `Process` (and so the unreaped child) until the call returns.
+        Some(Box::new(move || unsafe {
+            libc::kill(pid, libc::SIGKILL);
+        }))
     }
 }
 

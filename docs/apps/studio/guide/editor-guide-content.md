@@ -536,8 +536,9 @@ target. Buttons that are off say why.
 A line for one sound is also made from the sound itself. A dialogue
 sound's editor ends with a **Lines** pane: **New line** starts a line this
 character never said. Pick the voice (each is listed as not trained,
-training or ready; a voice that is not set up has a one-time **Set up**
-that runs on this Mac and shows its progress), type the line or press
+training or ready; a voice that is not set up has a one-time **Train <name>'s voice**
+that runs on this Mac: its four steps, live progress and **Cancel**, ending
+on **Voice ready** with a first line to play), type the line or press
 **Write with Chat** with a scene and pick one of the Chat's variants, then
 **Generate**: three takes, each with its waveform, to **Play**. **Keep**
 makes the take a `sound` item of the edit target, with its subtitle.
