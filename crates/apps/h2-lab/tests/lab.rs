@@ -1561,6 +1561,45 @@ fn wait_for_run_log(root: &Path, id: &str) -> String {
 }
 
 #[test]
+fn agent_calls_and_wait_until_running_wait_out_the_build() {
+    let lab = Lab::named("until");
+    // Fake cargo waits while this file exists.
+    let gate = lab.dir.join("cargo.hold");
+    fs::write(&gate, b"").unwrap();
+    let v = json(&ok(&lab.local(&[
+        "run", "--name", "Synthetic job", "--rev", "HEAD", "--level", "ascension", "--serve",
+    ])));
+    let id = v["id"].as_str().unwrap().to_owned();
+    // Still building: a bounded wait times out.
+    let early = lab.local(&["wait", &id, "--until", "running", "--timeout", "0.5"]);
+    assert_eq!(early.status.code(), Some(3), "{}", String::from_utf8_lossy(&early.stderr));
+    let early = json(&String::from_utf8_lossy(&early.stdout));
+    assert_eq!(early["running"], false);
+    assert_ne!(early["job"]["state"], "running");
+
+    std::thread::scope(|s| {
+        // An agent call on the building run waits for it instead of refusing.
+        let call = s.spawn(|| lab.local(&["agent", &id, "socket"]));
+        std::thread::sleep(Duration::from_millis(500));
+        assert!(!call.is_finished(), "the call waits for the build");
+        fs::remove_file(&gate).unwrap();
+        let (socket, _listener) = open_agent_socket(&lab.root, &id);
+        assert_eq!(ok(&call.join().unwrap()).trim_end(), socket.to_str().unwrap());
+        let running = lab.local(&["wait", &id, "--until", "running", "--timeout", "30"]);
+        assert_eq!(running.status.code(), Some(0));
+        let running = json(&String::from_utf8_lossy(&running.stdout));
+        assert_eq!(running["running"], true);
+        assert_eq!(running["job"]["state"], "running");
+        ok(&lab.local(&["stop", &id]));
+        let _ = lab.local(&["wait", &id, "--timeout", "10"]);
+    });
+    // Ended: --until running exits 1.
+    let ended = lab.local(&["wait", &id, "--until", "running", "--timeout", "5"]);
+    assert_eq!(ended.status.code(), Some(1));
+    assert_eq!(json(&String::from_utf8_lossy(&ended.stdout))["job"]["state"], "stopped");
+}
+
+#[test]
 fn serve_runs_queue_one_at_a_time_and_stream_their_logs() {
     let lab = Lab::named("m");
     let args = [

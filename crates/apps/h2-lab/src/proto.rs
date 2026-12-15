@@ -514,6 +514,9 @@ pub const INPUT_FILE: &str = "input.bin";
 
 pub(super) const CURRENT_JOB: &str = "current";
 
+/// The one state `wait --until` waits for.
+pub const WAIT_RUNNING: &str = "running";
+
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(tag = "cmd", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
@@ -559,6 +562,10 @@ pub enum Request {
         /// Seconds; none waits until the job ends.
         #[serde(default)]
         timeout: Option<f64>,
+        /// `running`: return once the job runs (a run once its game's agent
+        /// socket answers), or as soon as it ends. None waits for the end.
+        #[serde(default)]
+        until: Option<String>,
     },
     Stop {
         id: String,
@@ -731,8 +738,12 @@ pub fn validate(r: &Request) -> Result<()> {
         Request::Build(b) => validate_build(b),
         Request::Check(c) => validate_check(c),
         Request::Test(t) => validate_test(t),
-        Request::Wait { id, timeout } => {
+        Request::Wait { id, timeout, until } => {
             check_name("id", id)?;
+            ensure!(
+                until.as_deref().is_none_or(|u| u == WAIT_RUNNING),
+                "--until takes only {WAIT_RUNNING}"
+            );
             if let Some(t) = timeout {
                 ensure!(
                     t.is_finite() && *t >= 0.0,
@@ -1762,9 +1773,15 @@ mod tests {
             run(r#"{"cmd":"wait","id":"0003","timeout":2.5}"#).unwrap(),
             Request::Wait {
                 id: "0003".into(),
-                timeout: Some(2.5)
+                timeout: Some(2.5),
+                until: None,
             }
         );
+        assert_eq!(
+            run(r#"{"cmd":"wait","id":"0003","until":"running"}"#).unwrap(),
+            Request::Wait { id: "0003".into(), timeout: None, until: Some(WAIT_RUNNING.into()) }
+        );
+        assert!(run(r#"{"cmd":"wait","id":"0003","until":"done"}"#).is_err());
         assert!(run(r#"{"cmd":"shell","line":"rm -rf /"}"#).is_err());
         assert!(
             run(r#"{"cmd":"run","name":"Fixture","h2":"/bin/sh"}"#).is_err(),

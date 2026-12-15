@@ -30,8 +30,12 @@ Stdout, stderr and the exit code come back to the driver, so scripts and
 `expect` lines behave as with a local `h2 agent`. `--timeout S` (default 300,
 at most 7200) is how long the call may take, and is the call's socket
 timeout; give a `capture` or a `wait` more than it needs. The host waits up
-to two minutes for a just-started game's socket to appear. The call is
-refused while the job is still building and once the run has ended.
+to two minutes for a just-started game's socket to appear. On a run still
+queued, waiting for the player or building, the call waits until the run
+is `running` (`run_socket`, `crates/apps/h2-lab/src/host.rs`); `--timeout`
+does not bound that wait, only the call. The call is refused on a job
+that is not a run and once the run has ended. To wait without a call, use
+`h2 lab wait <id> --until running --timeout S`.
 
 `flight show` takes a bare file name and always reads through the job's
 socket. Use `trace.list` to find file names and `input.list` to find

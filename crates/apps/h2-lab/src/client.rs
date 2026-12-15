@@ -253,15 +253,26 @@ pub(crate) static HELP_TEST: Help = Help {
 
 pub(crate) static HELP_WAIT: Help = Help {
     name: "h2 lab wait",
-    usage: &["h2 lab wait <ID> [--timeout <SECONDS>]"],
-    summary: "Wait for a job to finish and print its state.",
+    usage: &["h2 lab wait <ID> [--until running] [--timeout <SECONDS>]"],
+    summary: "Wait for a job to finish, or to start running, and print its state.",
     commands: &[],
-    options: &[("--timeout <SECONDS>", "stop waiting after this long")],
+    options: &[
+        ("--until running", "return once the job runs (a run once its game's agent socket answers), or ends"),
+        ("--timeout <SECONDS>", "stop waiting after this long"),
+    ],
     sections: &[
         ("EXIT STATUS", &[("0", "done or skipped"), ("1", "failed or stopped"), ("3", "still running")]),
+        (
+            "EXIT STATUS WITH --until running",
+            &[("0", "running"), ("1", "ended first: failed, stopped, skipped or done"), ("3", "timed out")],
+        ),
         ("CONNECTION", CONNECT),
     ],
-    examples: &["h2 lab wait --host mac 0003", "h2 lab wait --host mac 0003 --timeout 600"],
+    examples: &[
+        "h2 lab wait --host mac 0003",
+        "h2 lab wait --host mac 0003 --timeout 600",
+        "h2 lab wait --host mac 0003 --until running --timeout 1800",
+    ],
     see: &["docs/apps/cli/lab.md"],
 };
 
@@ -571,10 +582,13 @@ pub fn run(cmd: &str, args: Vec<String>) -> Result<()> {
         "build" => build_cmd(&r, args),
         "test" => test_cmd(&r, args),
         "wait" => {
-            let (id, timeout) = id_and_timeout(&args)?;
+            let (id, timeout, until) = wait_args(&args)?;
             let mut c = r.connect()?;
-            let v = c.call(json!({"cmd": "wait", "id": id, "timeout": timeout}))?;
+            let v = c.call(wait_request(&id, timeout, until))?;
             print(&v)?;
+            if until {
+                std::process::exit(running_exit(&v));
+            }
             finished_ok(&v)
         }
         "stop" => {
@@ -647,9 +661,12 @@ fn print(v: &Value) -> Result<()> {
     Ok(())
 }
 
-fn id_and_timeout(args: &[String]) -> Result<(String, Option<f64>)> {
+/// `h2 lab wait`'s job id, `--timeout` and whether `--until running` was
+/// given.
+fn wait_args(args: &[String]) -> Result<(String, Option<f64>, bool)> {
     let mut id = None;
     let mut timeout = None;
+    let mut until = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -660,6 +677,11 @@ fn id_and_timeout(args: &[String]) -> Result<(String, Option<f64>)> {
                         .parse::<f64>()?,
                 )
             }
+            "--until" => {
+                let state = it.next().context("--until needs a state")?;
+                ensure!(state == proto::WAIT_RUNNING, "--until takes only {}", proto::WAIT_RUNNING);
+                until = true;
+            }
             _ if id.is_none() => id = Some(a.clone()),
             _ => return Err(HELP_WAIT.unknown(a)),
         }
@@ -667,7 +689,30 @@ fn id_and_timeout(args: &[String]) -> Result<(String, Option<f64>)> {
     Ok((
         id.ok_or_else(|| HELP_WAIT.error("wait needs a job id"))?,
         timeout,
+        until,
     ))
+}
+
+/// The `wait` request: `until` only when asked, so a plain wait is the
+/// request it always was.
+fn wait_request(id: &str, timeout: Option<f64>, until: bool) -> Value {
+    let mut req = json!({"cmd": "wait", "id": id, "timeout": timeout});
+    if until {
+        req["until"] = proto::WAIT_RUNNING.into();
+    }
+    req
+}
+
+/// Exit status for `wait --until running`: 0 once the job runs, 1 when it
+/// ended first (failed, stopped, skipped or done), 3 when the wait timed out.
+fn running_exit(v: &Value) -> i32 {
+    if v["running"] == Value::Bool(true) {
+        0
+    } else if v["finished"] == Value::Bool(true) {
+        1
+    } else {
+        3
+    }
 }
 
 /// Exit status for `wait`: 0 for completed and skipped jobs, 1 when
@@ -1936,6 +1981,23 @@ mod tests {
         assert_eq!(body["build"]["rev"], "HEAD");
         let image = build_request(spec, vec![]).unwrap();
         assert_eq!(image, json!({"cmd":"build","rev":"HEAD","features":[],"env":{}}));
+    }
+
+    #[test]
+    fn wait_until_running_sends_until_and_exits_by_where_the_job_got() {
+        let args = |a: &[&str]| wait_args(&a.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        let (id, timeout, until) = args(&["0007", "--until", "running", "--timeout", "90"]).unwrap();
+        assert_eq!((id.as_str(), timeout, until), ("0007", Some(90.0), true));
+        assert_eq!(wait_request(&id, timeout, until)["until"], "running");
+        // A plain wait sends no `until`.
+        let (id, timeout, until) = args(&["0007"]).unwrap();
+        assert!(wait_request(&id, timeout, until).get("until").is_none());
+        assert!(args(&["0007", "--until", "done"]).is_err());
+        assert!(args(&["0007", "--until"]).is_err());
+        assert!(args(&["--until", "running"]).is_err());
+        assert_eq!(running_exit(&json!({"running": true, "finished": false})), 0);
+        assert_eq!(running_exit(&json!({"running": false, "finished": true})), 1);
+        assert_eq!(running_exit(&json!({"running": false, "finished": false})), 3);
     }
 
     #[test]

@@ -542,7 +542,11 @@ and wait in arrival order. `h2 lab status` shows the active job in
 `queued`, and `max_jobs`, which is always 1. `--max-jobs` accepts only 1.
 `h2 lab wait <id> [--timeout S]` exits 0 when the job completes
 or is skipped, 1 when it fails or is stopped, and 3 when it is still
-going. `h2 lab stop <id>` stops a pending request or sends SIGTERM to
+going. With `--until running` it returns once the job runs instead: for a
+run that recorded an agent socket, once its game accepts a connection
+there. It then exits 0, 1 when the job ended first (failed, stopped,
+skipped or done) and 3 at the timeout; the answer carries `running`
+(`wait_running` and `until_running`, `crates/apps/h2-lab/src/host.rs`). `h2 lab stop <id>` stops a pending request or sends SIGTERM to
 the job's process group, then SIGKILL 5 s later.
 
 A lab game closes its window when its guest thread returns, whether at the

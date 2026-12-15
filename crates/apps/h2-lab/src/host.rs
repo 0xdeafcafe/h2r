@@ -819,7 +819,13 @@ fn handle(sh: &Arc<Shared>, r: Request, requester: &str) -> Result<Value> {
         Request::Build(b) => start(sh, Job::Build(BuildJob::Image(b)), requester),
         Request::Check(c) => start(sh, Job::Build(BuildJob::Check(c)), requester),
         Request::Test(t) => start(sh, Job::Build(BuildJob::Test(t)), requester),
-        Request::Wait { id, timeout } => wait(sh, &id, timeout.map(Duration::from_secs_f64)),
+        Request::Wait { id, timeout, until } => {
+            let timeout = timeout.map(Duration::from_secs_f64);
+            match until {
+                Some(_) => wait_running(sh, &id, timeout),
+                None => wait(sh, &id, timeout),
+            }
+        }
         Request::Stop { id } => stop(sh, &id),
         Request::Clean { all } => clean(sh, all),
         Request::KacheStatus {} => Ok(super::kache::status()),
@@ -2453,10 +2459,12 @@ fn agent_call(
     Ok(out)
 }
 
-/// The agent socket of running run `id` and its image's `h2`.
+/// The agent socket of running run `id` and its image's `h2`. A run still
+/// queued, waiting for the player or building is waited for until it runs
+/// or ends, so a driver needn't poll `wait` first.
 fn run_socket(sh: &Arc<Shared>, id: &str) -> Result<(PathBuf, PathBuf)> {
     // Up to two minutes for a just-started game to open its socket.
-    let ready = Instant::now() + Duration::from_secs(120);
+    let mut ready = Instant::now() + Duration::from_secs(120);
     loop {
         let m = {
             let inner = sh.inner.lock().unwrap();
@@ -2468,10 +2476,12 @@ fn run_socket(sh: &Arc<Shared>, id: &str) -> Result<(PathBuf, PathBuf)> {
         };
         ensure!(m.kind == "run", "job {id} is a {}, not a run", m.kind);
         match m.state.as_str() {
-            "queued" | "awaiting_consent" | "awaiting_quit" | "building" => bail!(
-                "job {id} is {} (h2 lab wait {id} --timeout 5, until it is running)",
-                m.state
-            ),
+            // Also a run the player paused, which is queued again.
+            "queued" | "awaiting_consent" | "awaiting_quit" | "building" => {
+                until_running(sh, id, None, false)?;
+                ready = Instant::now() + Duration::from_secs(120);
+                continue;
+            }
             "running" => {}
             "skipped" => bail!("run {id} was skipped: {}", m.skip_reason.as_deref().unwrap_or("?")),
             s => bail!("run {id} is {s}: its game has exited"),
@@ -3034,6 +3044,58 @@ fn wait(sh: &Shared, id: &str, timeout: Option<Duration>) -> Result<Value> {
         inner = sh.cv.wait_timeout(inner, left).unwrap().0;
     }
 }
+
+/// `h2 lab wait <id> --until running`: [`until_running`] with `answers`,
+/// as `wait`'s answer plus `running`.
+fn wait_running(sh: &Shared, id: &str, timeout: Option<Duration>) -> Result<Value> {
+    let (m, reached) = until_running(sh, id, timeout.map(|t| Instant::now() + t), true)?;
+    Ok(json!({ "finished": is_final(&m.state), "running": reached == Some(true), "job": m }))
+}
+
+/// Blocks until job `id` is `running`, ends, or `deadline` passes: the job
+/// and `Some(true)`, `Some(false)` or `None`. With `answers`, a running job
+/// that recorded an agent socket counts once its game accepts a
+/// connection there, so a driver's next `h2 lab agent` call reaches it.
+fn until_running(
+    sh: &Shared,
+    id: &str,
+    deadline: Option<Instant>,
+    answers: bool,
+) -> Result<(Meta, Option<bool>)> {
+    loop {
+        let inner = sh.inner.lock().unwrap();
+        let m = match inner.jobs.get(id) {
+            Some(m) => m.clone(),
+            None => read_meta(&sh.cfg, id)?,
+        };
+        if is_final(&m.state) {
+            return Ok((m, Some(false)));
+        }
+        let left = match deadline {
+            Some(d) => match d.checked_duration_since(Instant::now()) {
+                Some(l) if !l.is_zero() => Some(l),
+                _ => return Ok((m, None)),
+            },
+            None => None,
+        };
+        if m.state == "running" {
+            drop(inner);
+            let socket = m.agent_socket.as_deref().filter(|_| answers);
+            if socket.is_none_or(|s| UnixStream::connect(s).is_ok()) {
+                return Ok((m, Some(true)));
+            }
+            // The game is still opening its socket, which wakes nothing.
+            std::thread::sleep(left.map_or(SOCKET_POLL, |l| l.min(SOCKET_POLL)));
+            continue;
+        }
+        // Every state change notifies the condition variable.
+        let wait = left.map_or(Duration::from_secs(3600), |l| l.min(Duration::from_secs(3600)));
+        drop(sh.cv.wait_timeout(inner, wait).unwrap());
+    }
+}
+
+/// How often [`until_running`] looks for a running game's agent socket.
+const SOCKET_POLL: Duration = Duration::from_millis(100);
 
 /// `h2 lab clean`: the disk floor's prune run on request, or with `all`
 /// everything but a running job's files and the host's own binary. While a

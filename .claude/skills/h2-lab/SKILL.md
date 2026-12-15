@@ -139,14 +139,17 @@ h2 lab run --name "Live inspection" --host "$lab_host" --current --level "$lab_m
   --note 'Live frame inspection'
 ```
 
-Set `lab_id` to the returned ID. Check status and call the API once the
-job is running. The relay uses the run's own socket and CLI. Full RPC
+Set `lab_id` to the returned ID. `h2 lab wait --until running` blocks
+until the game answers on its agent socket (exit 0), the job ends first
+(1) or `--timeout` passes (3). An agent call on a run that is still
+queued or building waits for it to run, so never poll `status` for this.
+The relay uses the run's own socket and CLI. Full RPC
 names, shortcuts and stdin scripts work here too. Give `--timeout` in
 seconds enough room for the RPC timeout, which is in milliseconds.
 
 ```sh
 lab_id=0007
-h2 lab status --host "$lab_host"
+h2 lab wait --host "$lab_host" "$lab_id" --until running --timeout 1800
 h2 lab agent --host "$lab_host" "$lab_id" session.methods
 h2 lab agent --host "$lab_host" "$lab_id" when \
   '{"phase":"gameplay","map_ticks":30}' 120000 --timeout 130
