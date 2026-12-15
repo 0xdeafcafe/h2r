@@ -172,6 +172,20 @@ impl HostBackend for KeyboardFallback {
         }
     }
 
+    /// Player one's turn is the keyboard pad's (the mouse); a physical
+    /// pad's own turn, if its backend has one, follows it on the others.
+    fn look_turn(&mut self, id: HostPadId) -> crate::look::Turn {
+        if id == HostPadId(0) {
+            self.keyboard.look_turn(HostPadId(0))
+        } else if let Some(backend) = &mut self.physical
+            && let Some((host, _)) = self.ids.iter().find(|(_, mapped)| **mapped == id)
+        {
+            backend.look_turn(*host)
+        } else {
+            [0.0; 2]
+        }
+    }
+
     fn set_rumble(&mut self, id: HostPadId, rumble: Rumble) {
         if id == HostPadId(0) {
             self.rumble = rumble;

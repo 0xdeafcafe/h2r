@@ -245,6 +245,7 @@ pub mod superbounce_font;
 pub mod superbounce_options;
 pub mod theater_api;
 pub mod touch_glue;
+pub mod mouse_look;
 pub mod trace;
 pub mod tweakers;
 pub mod ui;
