@@ -43,6 +43,8 @@
 //!   arrays refused when full, counted by array.
 //! - [`particle`]: the particle, emitter and system pools, the update
 //!   `0x247140`, the birth data and the 30 Hz stepper Theater plays with.
+//! - [`setup`]: the effect and particle initialisers `0x175b50` and
+//!   `0x173de0`, each array at its `Limits` count.
 //! - [`scene`]: decal, light and lens flare parts as events for the
 //!   renderer's scene. They live in Rust, never in guest memory, so the
 //!   arena hash does not see them.
@@ -80,6 +82,7 @@ pub mod random;
 pub mod rows;
 pub mod safety;
 pub mod scene;
+pub mod setup;
 pub mod sound;
 pub mod systems;
 pub mod table;

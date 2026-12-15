@@ -17,10 +17,11 @@ use sim_world::{Fnv64, Handle, Pool, Record, RestoreError, StaleHandle, Store, W
 /// The most effects and effect locations the arrays hold
 /// (docs/engine/sim-effects/effects-parts.md, "Pool limits").
 ///
-/// [`EffectLimits::RETAIL`] is what the guest's initialiser `0x175b50`
-/// makes in game state (`mov ebx, 0x100` at `0x175b78`, `mov ebx, 0x200` at
-/// `0x175bb1`), so what a running game has: an imported table takes its
-/// capacity from the guest's array header, whatever limits are named here.
+/// [`EffectLimits::RETAIL`] is retail's initialiser `0x175b50` (`mov ebx,
+/// 0x100` at `0x175b78`, `mov ebx, 0x200` at `0x175bb1`). The running game
+/// makes the guest arrays at `sim_bridge::sim_pool_setup::LIMITS`
+/// ([`crate::setup`]); an imported table takes its capacity from the
+/// guest's array header.
 /// [`EffectTable::with_limits`] sizes a table Rust makes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct EffectLimits {
