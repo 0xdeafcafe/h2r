@@ -347,7 +347,15 @@ mod tests {
         };
         let r = tags::defs::from_built(super::super::def(b"stem"), root).unwrap();
         let at = |p: &str| r.at(&format!("postprocess[0].{p}")).cloned();
-        assert_eq!(at("passes[0].pass"), Some(Val::tag(SPAS, original)));
+        // A built tree carries the reference as a fixup; the store build writes
+        // the target's group word, so a read-back shows group 0 and the id.
+        assert_eq!(
+            at("passes[0].pass"),
+            Some(Val::Ref {
+                group: 0,
+                target: tags::defs::Target::Id(original)
+            })
+        );
         for offset in [0, 25] {
             assert_eq!(
                 at(&format!("layers[{}].passes", offset + 3)),
