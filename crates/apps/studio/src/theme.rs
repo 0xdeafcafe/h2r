@@ -1648,11 +1648,17 @@ pub(crate) struct PaintCircle<'a> {
     radius: f32,
     colour: [f32; 4],
     filled: bool,
+    thickness: f32,
 }
 
 impl PaintCircle<'_> {
     pub(crate) fn filled(mut self, filled: bool) -> Self {
         self.filled = filled;
+        self
+    }
+    /// An outline's width (with `filled(false)`).
+    pub(crate) fn thickness(mut self, t: f32) -> Self {
+        self.thickness = t;
         self
     }
     pub(crate) fn build(self) {
@@ -1663,7 +1669,7 @@ impl PaintCircle<'_> {
             if self.filled {
                 dear_imgui_rs::sys::ImDrawList_AddCircleFilled(self.on.0, centre, self.radius, col, 0);
             } else {
-                dear_imgui_rs::sys::ImDrawList_AddCircle(self.on.0, centre, self.radius, col, 0, 1.0, 0);
+                dear_imgui_rs::sys::ImDrawList_AddCircle(self.on.0, centre, self.radius, col, 0, self.thickness, 0);
             }
         }
     }
@@ -1680,7 +1686,7 @@ impl Paint {
         PaintLine { on: self, points, colour, thickness: 1.0 }
     }
     pub(crate) fn add_circle(&self, centre: [f32; 2], radius: f32, colour: [f32; 4]) -> PaintCircle<'_> {
-        PaintCircle { on: self, centre, radius, colour, filled: true }
+        PaintCircle { on: self, centre, radius, colour, filled: true, thickness: 1.0 }
     }
     /// Text in the current font at its current size.
     pub(crate) fn add_text(&self, at: [f32; 2], colour: [f32; 4], text: impl AsRef<str>) {
@@ -1692,6 +1698,42 @@ impl Paint {
             dear_imgui_rs::sys::ImDrawList_AddText_Vec2(self.0, v2(at), u32_colour(colour), begin, begin.add(text.len()));
         }
     }
+    /// A rectangle filled from `left` at its left edge to `right` at its
+    /// right (a progress bar's fill).
+    pub(crate) fn add_rect_across(&self, a: [f32; 2], b: [f32; 2], left: [f32; 4], right: [f32; 4]) {
+        let (l, r) = (u32_colour(left), u32_colour(right));
+        // SAFETY: draws on the frame's live draw list.
+        unsafe { dear_imgui_rs::sys::ImDrawList_AddRectFilledMultiColor(self.0, v2(a), v2(b), l, r, r, l) };
+    }
+    /// A rectangle filled from `top` at its top edge to `bottom` at its
+    /// foot (a card's wash).
+    pub(crate) fn add_rect_down(&self, a: [f32; 2], b: [f32; 2], top: [f32; 4], bottom: [f32; 4]) {
+        let (t, f) = (u32_colour(top), u32_colour(bottom));
+        // SAFETY: draws on the frame's live draw list.
+        unsafe { dear_imgui_rs::sys::ImDrawList_AddRectFilledMultiColor(self.0, v2(a), v2(b), t, t, f, f) };
+    }
+}
+
+/// Draws `body`, then `under` beneath it on the window's draw list with
+/// the rectangle the body took: a card's fill that fits what it holds,
+/// drawn behind it. The body must draw no table and split no channels
+/// itself (its popups and tooltips are windows of their own).
+pub(crate) fn beneath<T>(ui: &Ui, body: impl FnOnce() -> T, under: impl FnOnce([f32; 2], [f32; 2])) -> T {
+    let dl = paint();
+    // SAFETY: the window's live draw list on the UI thread; split, drawn
+    // and merged inside this call.
+    unsafe {
+        dear_imgui_rs::sys::ImDrawList_ChannelsSplit(dl.0, 2);
+        dear_imgui_rs::sys::ImDrawList_ChannelsSetCurrent(dl.0, 1);
+    }
+    let out = ui.group(body);
+    let (min, max) = (ui.item_rect_min(), ui.item_rect_max());
+    // SAFETY: as above.
+    unsafe { dear_imgui_rs::sys::ImDrawList_ChannelsSetCurrent(dl.0, 0) };
+    under(min, max);
+    // SAFETY: as above.
+    unsafe { dear_imgui_rs::sys::ImDrawList_ChannelsMerge(dl.0) };
+    out
 }
 
 /// The points of a [`chevron`].
