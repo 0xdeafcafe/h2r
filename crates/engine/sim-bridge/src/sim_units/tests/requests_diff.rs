@@ -954,3 +954,75 @@ mod recent {
         }
     }
 }
+
+// Items: `10ca80`.
+
+mod set_unit {
+    use super::*;
+    use crate::sim_units::biped_leaves;
+    use sim_objects::item::flags::addr as fl;
+    use sim_objects::item::set_unit::addr as su;
+
+    const GAME: u32 = 0x0060_6000;
+    const TICKS: u32 = 0x0060_6200;
+    const MP: u32 = 0x0060_6400;
+
+    fn e_set(cx: Cx) -> EntryFuture {
+        Box::pin(biped_leaves::set_unit_entry(cx))
+    }
+
+    #[test]
+    fn the_typed_set_unit_matches_10ca80() {
+        if Image::get().is_none() {
+            return;
+        }
+        for seed in 1..=600u32 {
+            let mut r = Rng::new(seed);
+            let Some(mut w) = super::world(&mut r) else { return };
+            put(&mut w, BODY + 4, r.pick(&[0, 1, 1 << 29, 0xffff_ffff]));
+            w.push((BODY + 0x112, (r.pick(&[0xffff, 2]) as u16).to_le_bytes().to_vec()));
+            w.push((BODY + 0x12c, vec![r.next() as u8, r.next() as u8]));
+            put(&mut w, BODY + 0x154, r.pick(&[NONE, SEATED]));
+            w.push((BODY + 0x16c, vec![r.pick(&[0, 0x40]) as u8]));
+            w.push((DATA_PTR + 12 + 3, vec![r.pick(&[2, 2, 1]) as u8]));
+            w.push((su::PICKUP_WORD, vec![0x34, 0x12]));
+            put(&mut w, su::GAME_GLOBALS, GAME);
+            put(&mut w, GAME + 8, r.pick(&[1, 2]));
+            put(&mut w, su::TICK_RATE, TICKS);
+            w.push((TICKS, vec![0; 12]));
+            w.push((TICKS + 2, (r.pick(&[30, 60]) as u16).to_le_bytes().to_vec()));
+            put(&mut w, TICKS + 8, r.next());
+            put(&mut w, su::K_DROP, image_word(su::K_DROP)?);
+            put(&mut w, su::MP_GLOBALS, MP);
+            put(&mut w, MP + 0xc14, 3);
+            put(&mut w, su::MP_TABLE + 12, r.pick(&[0, 1]));
+            w.push((STACK - 0x40, vec![0; 0x40]));
+            let a = |t, n, p, r: &mut Rng| Stub::new(t, n, p, r.pick(&[0, 1, 0x100]));
+            let stubs = [
+                a(su::UNWAKE, 1, 4, &mut r),
+                a(su::B9D20, 0, 0, &mut r),
+                a(su::BEF30, 5, 0x14, &mut r),
+                a(su::B8B70, 0, 0, &mut r),
+                a(su::BB950, 2, 8, &mut r),
+                a(su::D_10DAD0, 0, 0, &mut r),
+                a(su::A7A60, 0, 0, &mut r),
+                a(su::TAKEN_NOTICE, 2, 8, &mut r),
+                a(su::WEAPON_UNIT, 0, 0, &mut r),
+                a(su::C_100F00, 0, 0, &mut r),
+                a(su::A7870, 1, 4, &mut r),
+                a(su::DROPPED_NOTICE, 1, 4, &mut r),
+                a(fl::NOTICE, 0, 0, &mut r),
+            ];
+            let unit = r.pick(&[NONE, SEATED]);
+            let case = Case {
+                point: 0x0010_ca80,
+                writes: &w,
+                regs: Regs { eax: UNIT, ecx: r.next(), edx: r.next(), ebx: r.next(), ..Default::default() },
+                stack: &[unit],
+                stubs: &stubs,
+                watch: &[(BODY, BODY_SIZE), (STACK - 0xc, 0x14)],
+            };
+            check_balanced(&format!("10ca80 seed {seed}"), &case, &e_set, 0);
+        }
+    }
+}

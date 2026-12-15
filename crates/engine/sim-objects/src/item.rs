@@ -67,6 +67,7 @@ pub mod attached;
 pub mod contact;
 pub mod flags;
 pub mod push;
+pub mod set_unit;
 pub mod follow;
 mod follow_hit;
 mod follow_turn;

@@ -17,6 +17,7 @@
 //! | `10ccc0` | `eax` item | | `item::flags::refresh` | `15e300`, at `E-c` |
 //! | `10b010` | `esi` item, `xmm6` scale, stack: a, b; `ret 8` | | `item::push::push` | `b7740`, `1c4b00`, `b9b90`, `b7360`, `bba20`, at `E-14` |
 //! | `d8b50` | `edx` rates, `esi` count, `ebx` pending, `edi` sum, stack: flag; `ret 4` | `al` | `damage::recent::recent` | |
+//! | `10ca80` | `eax` item, stack: unit; `ret 4` | | `item::set_unit::set_unit` (`10ccc0` as Rust) | `bfa40`, `b9d20`, `bef30`, `b8b70`, `bb950`, `10dad0`, `a7a60`, `15e250`, `1060a0`, `100f00`, `a7870`, `15e460`, at `E-1c` |
 //!
 //! Each answers every caller, lifted or Rust; no entry runs a lifted body.
 //! The biped's state 3 step (`state3_step`), seat aim (`movement_input`)
@@ -28,7 +29,7 @@ use guest_layout::points;
 use hooks::Builder;
 use sim_objects::biped::{clearance, fallback, seat_aim, state_steps};
 use sim_objects::damage::recent;
-use sim_objects::item::{flags, push, upright};
+use sim_objects::item::{flags, push, set_unit, upright};
 use sim_objects::unit_update::anim_notice;
 
 use super::kernels::Rt;
@@ -37,7 +38,7 @@ use super::kernels::Rt;
 pub const LABEL: &str = "biped leaves: typed";
 
 /// The points whose lifted bodies these replace.
-pub const REPLACED: [&points::Point; 12] = [
+pub const REPLACED: [&points::Point; 13] = [
     &points::BIPED_CLEARANCE,
     &points::BIPED_STATE_FALLBACK,
     &points::BIPED_STATE4_FINISH,
@@ -50,6 +51,7 @@ pub const REPLACED: [&points::Point; 12] = [
     &points::ITEM_FLAGS_REFRESH,
     &points::ITEM_PUSH,
     &points::DAMAGE_RECENT_DECAY,
+    &points::ITEM_SET_UNIT,
 ];
 
 /// The guest functions the kernels call.
@@ -83,6 +85,17 @@ pub const GUEST_CALLS: &[u32] = &[
     push::addr::C4B00,
     push::addr::WAKE,
     push::addr::WAKE_POST,
+    set_unit::addr::B9D20,
+    set_unit::addr::BEF30,
+    set_unit::addr::B8B70,
+    set_unit::addr::BB950,
+    set_unit::addr::D_10DAD0,
+    set_unit::addr::A7A60,
+    set_unit::addr::TAKEN_NOTICE,
+    set_unit::addr::WEAPON_UNIT,
+    set_unit::addr::C_100F00,
+    set_unit::addr::A7870,
+    set_unit::addr::DROPPED_NOTICE,
 ];
 
 /// `df5f0 (object: eax, out: ecx; height, radius: stack)`; `ret 8`.
@@ -189,6 +202,16 @@ pub async fn recent_entry(cx: Cx) -> EntryResult {
     Ok(Ret::new(eax, 4))
 }
 
+/// `10ca80 (item: eax; unit: stack 0)`; `ret 4`. The bots' pickup observer
+/// (`game-core`, `bot_glue`) wraps it.
+pub async fn set_unit_entry(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let unit = cx.arg(0)?;
+    let mut rt = Rt::new(&cx, e.esp.wrapping_sub(set_unit::FRAME));
+    let eax = set_unit::set_unit(&mut rt, e.esp, e.eax, unit).await;
+    Ok(Ret::new(eax, 4))
+}
+
 /// The entries run no guest body: [`REPLACED`]'s guest code is left out
 /// of the lift.
 pub(crate) fn install(b: &mut Builder) {
@@ -204,4 +227,5 @@ pub(crate) fn install(b: &mut Builder) {
     b.raw().implement_async(&points::ITEM_FLAGS_REFRESH, LABEL, |cx| -> EntryFuture { Box::pin(refresh_entry(cx)) }).replaces_guest();
     b.raw().implement_async(&points::ITEM_PUSH, LABEL, |cx| -> EntryFuture { Box::pin(push_entry(cx)) }).replaces_guest();
     b.raw().implement_async(&points::DAMAGE_RECENT_DECAY, LABEL, |cx| -> EntryFuture { Box::pin(recent_entry(cx)) }).replaces_guest();
+    b.raw().implement_async(&points::ITEM_SET_UNIT, LABEL, |cx| -> EntryFuture { Box::pin(set_unit_entry(cx)) }).replaces_guest();
 }
