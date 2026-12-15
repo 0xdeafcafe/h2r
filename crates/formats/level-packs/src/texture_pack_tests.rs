@@ -184,8 +184,6 @@ fn a_version_1_pack_upgrades_in_place_to_an_index() {
     let path = path_for(&data.0, "m", 0);
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(&path, inline(&p)).unwrap();
-    // The game's readers refuse it; the upgrade rewrites it.
-    assert!(matches!(Pack::read(&path), Err(PackError::Version(1))));
     assert_eq!(upgrade(&path).unwrap(), Some(Wrote { bytes: 40, new: 40 }));
     assert_eq!(Pack::read(&path).unwrap(), p);
     assert_eq!(fs::read(&path).unwrap().len(), HEADER_LEN + 2 * ENTRY_LEN);
@@ -197,5 +195,28 @@ fn a_version_1_pack_upgrades_in_place_to_an_index() {
     short.pop();
     fs::write(&bad, &short).unwrap();
     assert!(upgrade(&bad).is_err());
+    assert!(Index::open(&bad).is_err());
     assert_eq!(fs::read(&bad).unwrap(), short);
+}
+
+/// A reader opening a version 1 pack upgrades it first: a store whose maps
+/// the start skips (stamped current) still reads its old packs.
+#[test]
+fn a_reader_upgrades_a_version_1_pack_on_open() {
+    let data = Data::new("reader-upgrade");
+    let p = sample();
+    let (a, b) = (path_for(&data.0, "m", 0), path_for(&data.0, "m", 1));
+    for path in [&a, &b] {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, inline(&p)).unwrap();
+    }
+    let mut index = Index::open(&a).unwrap();
+    assert_eq!(index.structure_checksum(), p.structure_checksum);
+    assert_eq!(index.read(7).unwrap().as_ref(), p.get(7));
+    assert_eq!(fs::read(&a).unwrap().len(), HEADER_LEN + 2 * ENTRY_LEN, "rewritten as an index");
+    assert_eq!(Pack::read(&b).unwrap(), p);
+    assert_eq!(upgrade(&b).unwrap(), None);
+    // No temporary is left beside either.
+    let dir = fs::read_dir(a.parent().unwrap()).unwrap().flatten().map(|e| e.file_name()).collect::<Vec<_>>();
+    assert_eq!(dir, [std::ffi::OsString::from(FILE)]);
 }

@@ -356,7 +356,7 @@ impl Index {
     /// [`raw_dir`].
     pub fn open(path: &Path) -> Result<Self, PackError> {
         let raws = raws_of(path)?;
-        let (structure_checksum, list) = parse_index(&fs::read(path)?)?;
+        let (structure_checksum, list) = parse_index(&read_index(path)?)?;
         let mut entries = HashMap::new();
         for e in list {
             entries.entry(e.key).or_insert(e);
@@ -406,15 +406,7 @@ pub fn put_raw(raws: &Path, hash: &Sha256, bytes: &[u8]) -> io::Result<bool> {
     if path.fs_is_file() {
         return Ok(false);
     }
-    if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir)?;
-    }
-    let tmp = temporary(&path);
-    let done = fs::write(&tmp, bytes).and_then(|()| fs::rename(&tmp, &path));
-    if done.is_err() {
-        let _ = fs::remove_file(&tmp);
-    }
-    done.map(|()| true)
+    write_new(&path, bytes).map(|()| true)
 }
 
 impl Pack {
@@ -472,14 +464,14 @@ impl Pack {
                 wrote.new += pixels.len() as u64;
             }
         }
-        crate::write_whole(path, "h2tp.tmp", &index)?;
+        write_new(path, &index)?;
         Ok(wrote)
     }
 
     /// The pack at `path`, every texture's pixels read from the store.
     pub fn read(path: &Path) -> Result<Self, PackError> {
         let raws = raws_of(path)?;
-        let (structure_checksum, entries) = parse_index(&fs::read(path)?)?;
+        let (structure_checksum, entries) = parse_index(&read_index(path)?)?;
         let mut textures = Vec::with_capacity(entries.len());
         for e in &entries {
             let raw = raw_path(&raws, &e.hash);
@@ -492,8 +484,8 @@ impl Pack {
 
 /// The layout of version 1, which held each map's pixels in the pack:
 /// after the header, per texture the 20 bytes of an entry's layout (no
-/// hash), then per level its byte length (u32) and bytes. Only
-/// [`upgrade`] reads it; the game's readers refuse it.
+/// hash), then per level its byte length (u32) and bytes. It is read only
+/// to rewrite it as an index ([`upgrade`]), which the readers do on open.
 const INLINE_VERSION: u32 = 1;
 
 fn parse_inline(b: &[u8]) -> Result<Pack, PackError> {
@@ -533,7 +525,11 @@ fn parse_inline(b: &[u8]) -> Result<Pack, PackError> {
 /// packs predate the index needs only this, not its maps converted again.
 /// `Ok(None)` for a pack of this version.
 pub fn upgrade(path: &Path) -> Result<Option<Wrote>, PackError> {
-    let bytes = fs::read(path)?;
+    upgrade_bytes(path, fs::read(path)?)
+}
+
+/// [`upgrade`] of the pack at `path`, whose bytes are `bytes`.
+fn upgrade_bytes(path: &Path, bytes: Vec<u8>) -> Result<Option<Wrote>, PackError> {
     if bytes.get(..4) != Some(MAGIC.as_slice()) {
         return Err(PackError::BadMagic);
     }
@@ -547,6 +543,34 @@ pub fn upgrade(path: &Path) -> Result<Option<Wrote>, PackError> {
         }
         v => Err(PackError::Version(v)),
     }
+}
+
+/// The index bytes at `path`. A pack of version 1 is first upgraded in
+/// place ([`upgrade`]), so a reader opens a store's old packs as indexes
+/// whether or not an import has run since: the start skips the import of
+/// maps it has stamped current.
+fn read_index(path: &Path) -> Result<Vec<u8>, PackError> {
+    let bytes = fs::read(path)?;
+    if bytes.get(..4) == Some(MAGIC.as_slice()) && bytes.get(4..8) == Some(INLINE_VERSION.to_le_bytes().as_slice()) {
+        upgrade_bytes(path, bytes).map_err(|e| invalid(format!("{}: upgrading version 1: {e}", path.display())))?;
+        return Ok(fs::read(path)?);
+    }
+    Ok(bytes)
+}
+
+/// Writes `bytes` to `path` whole, making its directory: to a temporary of
+/// its own first ([`temporary`]: two writers of one raw file, or two
+/// readers upgrading one pack, never share one), then renamed over `path`.
+fn write_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    let tmp = temporary(path);
+    let done = fs::write(&tmp, bytes).and_then(|()| fs::rename(&tmp, path));
+    if done.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    done
 }
 
 /// `data`, one level of `w` x `h` in `format`, as RGBA8 rows.
