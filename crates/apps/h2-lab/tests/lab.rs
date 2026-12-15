@@ -318,7 +318,14 @@ cp '{}' "$CARGO_TARGET_DIR/release/h2"
         lab.endpoint = status["listen"].as_str().unwrap().to_owned();
         assert!(err(&lab.lan(&["status"])).contains("unpaired"));
         let code = ok(&lab.h2(
-            &["host", "pair-code", "--root", lab.root.to_str().unwrap()],
+            &[
+                "host",
+                "pair-code",
+                "--root",
+                lab.root.to_str().unwrap(),
+                "--socket",
+                lab.socket.to_str().unwrap(),
+            ],
             &[],
         ));
         ok(&lab.h2(&["pair", &lab.endpoint, code.trim()], &[]));

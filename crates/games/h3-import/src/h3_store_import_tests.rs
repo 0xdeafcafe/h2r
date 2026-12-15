@@ -182,6 +182,26 @@ fn converter_changes_expire_obsolete_errors_even_for_maps_outside_the_export() {
     assert!(open().error_lines().is_empty());
 }
 
+/// A run under a new converter records the version as it starts: a map it
+/// finishes stays done when the run is stopped before its end.
+#[test]
+fn a_stopped_run_under_a_new_converter_keeps_the_maps_it_finished() {
+    let dir = tempfile::tempdir().unwrap();
+    let open = || Store::open_game(Game::Halo3, dir.path()).unwrap();
+    let mut store = open();
+    store.set_converter("h3.1").unwrap();
+    drop(store);
+    let mut store = open();
+    assert!(begin_import(&mut store, "h3.2", false).unwrap());
+    let guardian = source_of("guardian", LevelKind::Multiplayer);
+    store.add_source(&guardian, "guardian.map", &[9; 32], &["guardian".into()]).unwrap();
+    // Stopped here, before the run's last commit.
+    drop(store);
+    let mut store = open();
+    assert!(!begin_import(&mut store, "h3.2", false).unwrap(), "the version is current");
+    assert!(store.source_done(SourceKind::Disc, &[9; 32], "h3.2"), "the finished map stays done");
+}
+
 #[test]
 fn reused_sounds_select_the_right_variant_for_each_source() {
     use h1_assets::sounds::convert::{ConvertedSound, snd};

@@ -721,14 +721,17 @@ pub fn import_discs(
     let mut store = Store::open(&root).map_err(|e| anyhow!("{}: {e}", root.display()))?;
     let version = converter_version();
     let stale = store.converter().as_deref() != Some(version.as_str());
-    // The store's sources were done under the converter it records; under
-    // a new one none is, the maps this run leaves alone included.
-    if stale {
-        store.forget_sources().map_err(|e| anyhow!("{e}"))?;
-    }
     // Errors carry the converters' version; `--force` or a new version
     // drops those of an older one, and what still fails is found again.
     store.start_import(&version, r.force || stale);
+    // The store's sources were done under the converter it records; under
+    // a new one none is, the maps this run leaves alone included. The new
+    // version is recorded now, with the errors of the old one dropped, so
+    // each source this run finishes (`add_source` commits) stays done when
+    // the run is stopped part way.
+    if stale {
+        store.forget_sources(&version).map_err(|e| anyhow!("{e}"))?;
+    }
     // `--force` converts again: the memo starts empty, and serves a tag
     // only once a source of this run converted it.
     if r.force {
@@ -886,11 +889,15 @@ pub fn import_discs(
         say_out_lines(&mut say, "notes (a line said by several maps is printed once; every line is in the log):", notes.lines(MAX_NOTES));
     }
     let committing = Instant::now();
-    if r.only.is_empty() {
-        store.set_converter(&version).map_err(|e| anyhow!("{e}"))?;
-    }
     store.commit().map_err(|e| anyhow!("{e}"))?;
     timings.add("store commit", committing.elapsed());
+    // What this run superseded, now that the index no longer names it
+    // (docs/games/h1/asset-store.md, "Superseded versions").
+    match store.sweep(h1_store::SWEEP_GRACE) {
+        Ok(swept) if !swept.is_empty() => say(format!("store: {}", swept.line())),
+        Ok(_) => {}
+        Err(e) => say(format!("store: superseded versions not removed: {e}")),
+    }
     let file = root.join(key::Game::Halo1.dir()).join("import.log");
     match full.write(&file) {
         Ok(()) => say(format!("the full detail of every map is in {}", file.display())),

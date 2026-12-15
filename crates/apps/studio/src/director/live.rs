@@ -12,6 +12,7 @@ mod watch;
 use super::obs::ClientLink;
 use agent_proto::Endpoint;
 pub use brain::Config;
+pub use gate::MenuOptions;
 use gate::{Gate, Plan};
 use serde_json::{Value, json};
 use std::{
@@ -100,6 +101,9 @@ impl State {
             "source":config.source()});
         if let Some(seed) = config.neural_seed {
             info["seed"] = json!(seed);
+        }
+        if config.menu != MenuOptions::default() {
+            info["menu"] = json!(config.menu);
         }
         let mut state = Self {
             phase: "starting",

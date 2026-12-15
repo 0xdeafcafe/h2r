@@ -146,6 +146,11 @@ fn loose_maps_beside_the_disc_are_units_and_part_of_the_input() {
     std::fs::write(d.join("halo3.iso"), fixture_disc(&retail_listing())).unwrap();
     let input = conv.input(&spec()).unwrap();
     assert!(input.identity.contains("armory.map:size="), "{}", input.identity);
+    // No path is in it: the loose maps moved to another folder are the same input.
+    assert!(!input.identity.contains(&*h3x.to_string_lossy()), "{}", input.identity);
+    std::fs::rename(&h3x, d.join("dlc")).unwrap();
+    assert_eq!(conv.input(&spec()).unwrap().identity, input.identity);
+    std::fs::rename(d.join("dlc"), &h3x).unwrap();
     let names: Vec<String> = conv.units(&input, &spec()).unwrap().into_iter().map(|u| u.name).collect();
     assert!(names.contains(&"armory".to_owned()) && names.contains(&"guardian".to_owned()), "{names:?}");
     // A new loose map changes the input.
@@ -181,4 +186,33 @@ fn the_start_leaves_stale_levels_for_later() {
     assert!(later.defers("guardian", Some(&mp)));
     assert!(!later.defers("020_base", None));
     let _ = std::fs::remove_dir_all(&d);
+}
+
+/// Each map is stamped as its own import ends, before the next map starts:
+/// a run stopped part way keeps the maps it finished. An import that could
+/// not start leaves its map and the rest for the next run.
+#[test]
+fn each_map_is_done_as_its_import_ends() {
+    let report = |stem: &str| h3_import::h3_store_import::MapReport { stem: stem.to_owned(), ..Default::default() };
+    let batches: Vec<Vec<String>> = ["guardian", "010_jungle", "riverworld", "sandtrap"]
+        .iter()
+        .map(|m| vec![(*m).to_owned()])
+        .collect();
+    let events = std::cell::RefCell::new(Vec::new());
+    let mut one = |maps: &[String], _: &mut dyn FnMut(String)| -> anyhow::Result<Summary> {
+        events.borrow_mut().push(format!("import {}", maps.join(",")));
+        if maps[0] == "riverworld" {
+            anyhow::bail!("Halo 2 is not extracted");
+        }
+        Ok(Summary { maps: maps.iter().map(|m| report(m.as_str())).collect(), shared: Vec::new() })
+    };
+    let mut said = Vec::new();
+    convert_batches(&batches, &mut one, &mut |l| said.push(l), &mut |name, r| {
+        events.borrow_mut().push(format!("done {name} {}", r.is_ok()));
+    });
+    assert_eq!(
+        events.into_inner(),
+        ["import guardian", "done guardian true", "import 010_jungle", "done 010_jungle true", "import riverworld"]
+    );
+    assert_eq!(said, ["halo3: not imported: Halo 2 is not extracted"]);
 }

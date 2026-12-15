@@ -2,7 +2,7 @@
 //! when a newer sample arrived while the model was thinking. The game
 //! worker checks the same stamp again immediately before acting.
 
-use super::place::Design;
+use super::place::{Design, Exit, MAX_INDEX};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::VecDeque;
@@ -21,6 +21,48 @@ pub(super) enum Sequence {
     Single,
     Relay,
     Either,
+}
+
+/// Matches the Incursion variant's two two-bit options. A missing choice
+/// leaves that decision to the Director.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+pub struct MenuOptions {
+    objectives: Option<Sequence>,
+    exits: Option<Exit>,
+}
+
+impl TryFrom<u32> for MenuOptions {
+    type Error = &'static str;
+
+    fn try_from(bits: u32) -> Result<Self, Self::Error> {
+        let objectives = match bits & 3 {
+            0 => None,
+            1 => Some(Sequence::Single),
+            2 => Some(Sequence::Relay),
+            _ => Some(Sequence::Either),
+        };
+        let exits = match bits >> 2 {
+            0 => None,
+            1 => Some(Exit::Tunnel),
+            2 => Some(Exit::Pass),
+            _ => return Err("unsupported Incursion variant options"),
+        };
+        Ok(Self { objectives, exits })
+    }
+}
+
+impl MenuOptions {
+    pub(super) fn apply(self, index: u32, plan: &mut Plan, section: Option<[u8; 3]>) {
+        if let Some(sequence) = self.objectives {
+            plan.sequence = sequence;
+        }
+        if index < MAX_INDEX
+            && let Some(exit) = self.exits
+        {
+            plan.design.exit = exit;
+            plan.design.section = if exit == Exit::Tunnel { section } else { None };
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
