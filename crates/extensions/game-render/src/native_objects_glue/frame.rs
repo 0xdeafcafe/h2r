@@ -115,6 +115,8 @@ struct Candidate<'a> {
     flags: PartFlags,
     rows: &'a [frame_scene::Row],
     sorted: Option<SortKey>,
+    /// Why the item's draw cannot be made ([`LayerItem::refusal`]).
+    refusal: Option<frame_scene::LayerObjectRefusal>,
 }
 
 /// The sorted list's key of an object part's entry (`first_person_items::SortedKey`).
@@ -490,6 +492,7 @@ impl Glue {
                                 flags,
                                 rows: &section.rows,
                                 sorted,
+                                refusal: layer5_refusal(mem, layer, model, part.shader),
                             })
                             }
                             Some(Placed::Elsewhere) => made.elsewhere += 1,
@@ -580,7 +583,7 @@ impl Glue {
                                     lighting: c.lighting,
                                     flags: c.flags,
                                     subparts: None,
-                                    refusal: None,
+                                    refusal: c.refusal,
                                     prt: None,
                                 },
                                 c.rows,
@@ -873,6 +876,29 @@ fn layer3_fades(mem: &dyn GuestMemory, fades: &HashMap<(u32, u16), u8>) -> Vec<S
 /// thread's plan: each placed section's streams, the stream format table,
 /// and each stream's bytes for the vertices of the buffer the part's draw
 /// takes ([`LitObjects::structure_lit_vertices`]).
+/// Why a layer-5 item of render model `model` with shader `shader` cannot
+/// draw here (docs/engine/native-render/objects/native-objects-programs.md,
+/// "Layer 5's PRT constants"): a draw that adds the PRT stream
+/// (`scene_extract::layout::prt::adds_stream`) reads the object's PRT
+/// entry, which retail's setup makes (`0x0004b5d0` calls `0x00023690` at
+/// `0x0004b9f6`) and this path's setup does not, so the item is
+/// [`LayerObjectRefusal::Layer5Stream`], named by the plan, not taken as
+/// retail's skipped draw. `None` in other layers and for a draw that adds
+/// no stream.
+///
+/// [`LayerObjectRefusal::Layer5Stream`]: frame_scene::LayerObjectRefusal::Layer5Stream
+fn layer5_refusal(mem: &dyn GuestMemory, layer: u8, model: u32, shader: u32) -> Option<frame_scene::LayerObjectRefusal> {
+    if layer != native_render::object_program_gpu::PRT_LAYER {
+        return None;
+    }
+    let read = crate::native_world_glue::ReadMemory(mem);
+    match scene_extract::layout::prt::adds_stream(&read, model, shader) {
+        Ok(true) => Some(frame_scene::LayerObjectRefusal::Layer5Stream),
+        Ok(false) => None,
+        Err(why) => Some(why),
+    }
+}
+
 fn take_structure_lit(
     plan: &mut ObjectPlanInputs, mem: &dyn GuestMemory, models: &Models, lit: &LitObjects, scene: &frame_scene::FrameScene,
     instances: &[frame_scene::Instance], placements: &HashMap<(u32, u16), u16>,

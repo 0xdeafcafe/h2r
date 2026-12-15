@@ -135,6 +135,12 @@ fn tag_scope<'a>(access: &Access, elsewhere: Option<&'a str>) -> TagScope<'a> {
     }
 }
 
+/// An issue's mark for a row drawn by hand (the Outliner's tree): the
+/// words after its title and the title's ink.
+pub(super) fn issue_mark(issue: Option<&Issue>) -> Option<(&'static str, [f32; 4])> {
+    issue.and_then(|i| field_mark(i.kind)).map(|(tone, mark)| (mark, theme::link_colour(tone)))
+}
+
 pub(super) fn marked_row<T>(
     ui: &Ui,
     label: String,
@@ -659,6 +665,7 @@ pub fn has_scene_pick(app: &App) -> bool {
         || app.session.selected_surface().is_some()
         || app.session.selected_nav().is_some()
         || app.session.selected().is_some()
+        || app.world_picked().is_some()
 }
 
 /// Draw the inspector for the selection and apply its edits.
@@ -677,6 +684,11 @@ pub fn draw(ui: &Ui, fonts: &theme::Fonts, app: &mut App, state: &mut InspectorS
     }
     if let Some(pick) = app.session.selected_nav() {
         nav_pick(ui, app, pick);
+        return;
+    }
+    // A pick in the World: what it is, over its tag's chain
+    // (`ui/world_pick.rs`).
+    if super::world_pick::inspector_head(ui, app) {
         return;
     }
     let location = app.nav_location();

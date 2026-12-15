@@ -87,7 +87,12 @@ written span back from guest memory and puts it at its file offset in
 the loaded map, translated through the tag's own region in the map's
 index (`hot_glue::Spaces`: the ordinary metadata, or the region of the
 structure BSP or lightmap the tag is; map-format.md, "BSP and lightmap
-metadata"). A span with no file offset, as in a block moved into the
+metadata"). The index is read from the bytes the VFS serves at the path
+the current cache slot was copied from (`map_override::active_map_bytes`,
+where tag names come from too; `hot_glue::SpacesCache`): a disc map, an
+editor override's file (Studio's per-launch `store-*` directory), or a
+store level's image (a converted `halo1_` or `halo3_` level), which
+streams and has no host file. A span with no file offset, as in a block moved into the
 edit arena, is left out, so the native `Map` reads a moved block where
 the file has it. Metadata runs are served as raw runs are, and the guest
 reads them when it re-reads a BSP's region from its slot at a switch;
@@ -619,12 +624,14 @@ complete, edits queued meanwhile apply to the rebuilt world, and a
 rebuild that fails leaves the world drawn as it was and logs that the
 edit is not applied.
 
-A map whose file the hot-edit glue cannot find (a converted Halo 1
-level) holds no metadata edits in the overlay ("the loaded map's file is
-not found"; `native_edits::set_unbacked`). The world's refresh then
-leaves its `Tag` and `Shader` edits out (`native_world_glue::backed_edits`)
-and says so: a refresh or a rebuild from the file would read the old
-bytes. Raw edits still apply.
+A map the VFS serves no bytes for holds no metadata edits in the
+overlay ("the loaded map's file is not found";
+`native_edits::set_unbacked`). The world's refresh then leaves its `Tag`
+and `Shader` edits out (`native_world_glue::backed_edits`) and says so: a
+refresh or a rebuild from the file would read the old bytes. Raw edits
+still apply. `edit.batch` answers such a load with `unbacked` (the
+reason), and Studio shows it in the viewport at each batch and in its log
+once a load (`Play::unbacked`).
 
 A `Shader` edit refreshes what was compiled from the shader, read again
 through the metadata overlay ("The edit overlay"). A material is built
@@ -636,10 +643,31 @@ uses it as template, pass or vertex shader
 |---|---|
 | world material programs | `native_world_glue::refresh_shaders` compiles each native material built from the tag again, as the load does (`material_programs`, limited to those materials), and puts it in place with `GpuWorld::refresh_programs` (`ProgramSet::refresh`). `MaterialProgram::change_to` sorts the change: `Constants` (the vertex and pixel uniforms, the rigid program's vertex constants) rewrites the material's uniform buffers and its rigid slots in place; `Program` (module, stage image, sampler, texture shape, signedness, inputs, pass state, rigid module) builds that material's `Gpu`, rigid program and batch groups again, binding the lightmap pages the load uploaded. Materials that do not use the tag are not touched. All or nothing: a material with no program or a stage that does not decode refuses the lot |
 | world materials on the D3D path | nothing: their draws read the edit from guest memory |
-| fog, water, layers, lights, decorators, opaque pass | they hold their own compiled copy; when one draws an edited shader (`FogView::programs`, `WaterData::programs`, `LayerData::programs`, `LightsWorld::draws_material`, `DecoratorLooks::shaders`, or an opaque pass whose programs or stage recipe differ, `opaque_materials::Library::same_for`) the world reloads (`native_map_work::reload_bsp_swap`), naming them in the log |
+| fog, water, layers, lights, decorators, opaque pass | they hold their own compiled copy; when one draws an edited shader (`FogView::programs`, `WaterData::programs`, `LayerData::programs`, `LightsWorld::draws_material`, `DecoratorLooks::shaders`, or an opaque pass whose programs or stage recipe differ, `opaque_materials::Library::same_for`) the world's own materials take the edit in place first, then the world reloads (`native_map_work::reload_bsp_swap`) to build their copies again, naming them in the log |
 | world, when a refresh cannot hold | an edited material that no longer compiles, or that would draw other parts than it does, reloads the world |
 | objects | `native_objects_glue::refresh_models` loads each resident model with a part whose shader is built from the tag (`LitObjects::model_shaders`) again, as a `Model` edit does |
 | first person | `native_first_person_glue` drops its map state; the next ask loads the viewmodels by map name, through the overlay |
+
+### Applied paths
+
+Each native copy counts how it took a drain of live edits
+(`render_bridge::native_edits::applied`), logs it at debug under
+`live_edits`, and `edit.paths` answers the totals:
+
+| Path | What it is | Taken by |
+|---|---|---|
+| `in_place` | rewritten where it lies, nothing built again | a shader whose constants changed, a texture, a lightmap page, a gel, a section of the same counts |
+| `refresh` | built again beside the old copy and swapped in | a shader whose program changed (stages, samplers, state), an edited or shader-edited model |
+| `reload` | the world loaded again as a swap | a grown section, a structure or lightmap field, a shader the fog, water, layers, lights or decorators draw (after the in-place refresh), a refresh that cannot hold |
+| `skipped` | left out | a tag or shader edit on a map whose file holds none (`unbacked`) |
+
+A light's, fog's or any other group's field write rebuilds no native
+copy: the guest reads the field where it lies at its next frame. A
+world that draws reconstructed lightmap pages (an offline bake) keeps
+them through a shader's constants, a texture and a reload (the old world
+draws as it was until the swap); a replaced section, an edited lightmap
+page or a rebuilt material program drops them, and the world draws
+retail's (`RefreshPlan::relit_by`).
 
 ### Tag-write notices
 

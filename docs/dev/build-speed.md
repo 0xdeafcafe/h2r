@@ -933,11 +933,10 @@ jobs) put sccache in front of rustc as a measured trial:
   and the job sets `RUSTC_WRAPPER=sccache`, `SCCACHE_GHA_ENABLED=true`
   (the store is the Actions cache) and `CARGO_INCREMENTAL=0`, which
   sccache needs.
-- The Linux job lints `studio` and `studio-web` in their own clippy run
-  with `-j 1`, after the rest of the workspace, and grows swap to 16 GB
-  first: studio's lib and its unit-test build each peak near 14 GB in
-  clippy, and side by side on the runner's 16 GB the kernel kills the
-  runner mid-step.
+- The Linux job lints the workspace without `studio` and `studio-web`,
+  which the macOS job lints: studio's lib alone peaks at 14 to 27 GB in
+  clippy, and on the runner's 16 GB the kernel kills the runner mid-step,
+  even with swap and `-j 1`. It grows swap to 16 GB for the rest.
 - sccache keys each rustc call by its inputs, so the workspace's own
   crates come from the cache when they have not changed. Swatinem's
   rust-cache does not keep those, which is why the release build of the

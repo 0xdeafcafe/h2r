@@ -62,11 +62,11 @@ jobs:
       # error fails the step; the allows match ci.yml's macOS job. The h2 binary the last step starts is built here, once, so no
       # later step compiles the cli on its own. Both commands run; the step
       # fails if either does.
-      # Studio's lib and its unit-test build each peak near 14 GB in clippy
-      # (measured locally). Side by side, on the runner's 16 GB, the kernel
-      # kills the runner itself ("received a shutdown signal"). Studio is
-      # linted on its own, one rustc at a time (-j 1), after the rest of the
-      # workspace, and a 16 GB swap file takes the peak.
+      # Studio's lib alone peaks at 14 to 27 GB in clippy (measured locally);
+      # on the runner's 16 GB, even with 16 GB of swap and one rustc at a
+      # time, the kernel kills the runner ("received a shutdown signal").
+      # Studio and studio-web are not linted here: the macOS job in ci.yml
+      # lints them. The swap file takes the rest of the workspace's peaks.
       - name: Grow swap to 16 GB
         run: |
           sudo swapoff -a
@@ -85,7 +85,6 @@ jobs:
             -A clippy::large_enum_variant -A clippy::collapsible_if
             -W clippy::correctness -W clippy::suspicious)
           cargo clippy --locked --workspace --exclude studio --exclude studio-web --all-targets --keep-going -- "${lints[@]}" || status=$?
-          cargo clippy --locked -p studio -p studio-web --all-targets --keep-going -j 1 -- "${lints[@]}" || status=$?
           cargo build --locked -p cli --bin h2 || status=$?
           exit "$status"
       # The steps below are independent: each runs after a failure above,

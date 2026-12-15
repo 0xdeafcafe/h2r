@@ -12,6 +12,7 @@
 //! - [`frame_graph`]: the frame graph's pass and GPU-time records.
 //! - [`compare`]: `render.compare` over RGBA and PNG files, which
 //!   `h2 agent frame compare` runs with no game.
+//! - `world.pick`: the pick record and its two-word pick ID ([`PickId`]).
 
 mod gpu;
 mod render;
@@ -20,6 +21,7 @@ mod render_effects;
 mod render_first_person;
 mod render_flares;
 mod render_sun_coverage;
+mod world_pick;
 pub mod compare;
 pub mod frame_graph;
 
@@ -30,6 +32,7 @@ pub use render_effects::*;
 pub use render_first_person::*;
 pub use render_flares::*;
 pub use render_sun_coverage::*;
+pub use world_pick::*;
 
 /// The `render.*` method names, `profile.gpu` and `head.testcard`.
 /// `session.methods` lists the ones the game registered.
@@ -121,6 +124,10 @@ pub mod method {
     /// along the camera's ray, nearest first ([`crate::RenderPickParams`],
     /// [`crate::RenderPick`]).
     pub const RENDER_PICK: &str = "render.pick";
+    /// The one thing under a point of a view and what is behind it, each
+    /// a pick record with its pick ID and the source it stands for
+    /// ([`crate::WorldPickParams`], [`crate::WorldPick`]).
+    pub const WORLD_PICK: &str = "world.pick";
     /// The pixels one dynamic light touched in the next frame that walks,
     /// as a PNG ([`crate::RenderLightsMaskParams`],
     /// [`crate::RenderLightsMaskReply`]).

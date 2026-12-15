@@ -83,6 +83,9 @@ impl Studio {
                 theme::placed_pane(ui, "##cine-stage", [x, y], [w, h],
                     WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE,
                     dear_imgui_rs::ChildFlags::NONE, || {
+                        // The script lights the scene: no time-of-day bar
+                        // over the picture, which sits on the transport.
+                        self.viewport.no_daylight = true;
                         self.play.prepare_world(app);
                         self.play.size_world(ui, app);
                         let now = std::time::Instant::now();
@@ -113,6 +116,7 @@ impl Studio {
                                 self.play.overlay(ui, app, Some(stage));
                             }
                         }
+                        self.viewport.no_daylight = false;
                         theme::settle_cursor(ui);
                     });
             });

@@ -1,8 +1,7 @@
-//! The water's mirror weighed by the angle it is seen at
-//! (`PixelOptions::water_fresnel`, docs/engine/native-render/post/graphics-options.md,
-//! "The ocean's Fresnel"): the module of an ocean-style pass with and
-//! without the bit, and a GPU run of the weight and the blend against
-//! the CPU's.
+//! The ocean's projected mirror (`PixelOptions::water_fresnel`,
+//! docs/engine/native-render/post/graphics-options.md, "The ocean's
+//! mirror"): the module of an ocean-style pass with and without the bit,
+//! and a GPU run of the projection against the CPU's.
 
 mod common;
 
@@ -27,9 +26,9 @@ fn ocean_options(water_fresnel: u8) -> PixelOptions {
     PixelOptions { texture_dims: [Some(TextureDim::D2), Some(TextureDim::D2), None, None], water_fresnel, ..Default::default() }
 }
 
-/// Retail and Planar compile the pass without the bit: the module it
-/// always was, with no trace of the weight. A bit on a stage with no
-/// texture is no bit, and zero is left out of persisted keys.
+/// Retail compiles the pass without the bit: the module it always was,
+/// with no trace of the mirror. A bit on a stage with no texture is no
+/// bit, and zero is left out of persisted keys.
 #[test]
 fn without_the_bit_the_pass_is_retails_byte_for_byte() {
     let retail = psh::translate(&ocean_def(), &ocean_options(0));
@@ -42,11 +41,12 @@ fn without_the_bit_the_pass_is_retails_byte_for_byte() {
     assert!(serde_json::to_string(&ocean_options(0b10)).unwrap().contains("water_fresnel"));
 }
 
-/// Full's program keeps the mirror's bumped fetch as it was, records it
-/// and the bump's texel, and blends the mirror over the combiners' colour
-/// last.
+/// Planar's and Full's program moves the mirror's fetch onto the view's
+/// mirror (the fragment's pixel plus the bump's offset) and changes
+/// nothing else: the combiners weigh it and the final combiner fogs it as
+/// retail's do, with no blend after them.
 #[test]
-fn with_the_bit_the_mirror_is_blended_over_the_combiners_colour() {
+fn with_the_bit_the_mirror_is_read_at_the_pixel_and_weighed_by_the_combiners() {
     let retail = psh::translate(&ocean_def(), &ocean_options(0)).module();
     let ps = psh::translate(&ocean_def(), &ocean_options(0b10));
     assert!(ps.warnings.is_empty(), "{:?}", ps.warnings);
@@ -58,24 +58,24 @@ fn with_the_bit_the_mirror_is_blended_over_the_combiners_colour() {
     assert!(m.contains("xps_mirror_uv(xps_frag.xy, (uv - i.t1.xy) * xps.tex_scale[1].xy"), "{m}");
     let fetch = "let uv = i.t1.xy + vec2f(m.x * d.x + m.z * d.y, m.y * d.x + m.w * d.y);";
     assert!(retail.contains(fetch) && m.contains(fetch), "{m}");
-    assert!(m.contains("    xps_mirror_refl = t1;\n    xps_mirror_bump = t0.rg;\n"), "{m}");
-    assert!(m.contains("return XpsResult(xps_mirror_blend(color, xps_frag.xy), kill);"), "{m}");
     assert!(m.contains("xps_frag = v.position;"), "{m}");
-    // A plain projective mirror (no bump) keeps the flat normal.
+    // The combiners' colour is the pass's colour: no weight or blend after.
+    assert!(m.contains("    return XpsResult(color, kill);\n}"), "{m}");
+    for word in ["xps_mirror_blend", "xps_mirror_weight", "xps_mirror_refl"] {
+        assert!(!m.contains(word), "{word}: {m}");
+    }
+    // A plain projective mirror (no bump) has no offset.
     let flat_def = PixelShaderDef { texture_modes: texture_modes([TEX_PROJECT2D, TEX_NONE, TEX_NONE, TEX_NONE]), ..ocean_def() };
     let flat = psh::translate(&flat_def, &PixelOptions { texture_dims: [Some(TextureDim::D2), None, None, None], water_fresnel: 1, ..Default::default() }).module();
     common::check(&flat);
     assert!(flat.contains("xps_mirror_uv(xps_frag.xy, vec2f(0.0)"));
-    assert!(flat.contains("    xps_mirror_refl = t0;\n") && !flat.contains("xps_mirror_bump = "), "{flat}");
 }
 
-/// The shader's weight and blend, run on the GPU, are the CPU's
-/// (`Block::weight`): F0 straight on, nearly 1 at grazing, lower where the
-/// bump tilts the normal toward the ray; the blend takes the retail colour
-/// to the mirror by the weight and keeps the retail alpha; a block that is
-/// off returns the retail colour bit for bit.
+/// The shader's projection, run on the GPU, is the block's: the pixel
+/// scaled and offset, plus the shift, clamped to the mirror; a block with
+/// no window returns the stage's own coordinates.
 #[test]
-fn the_shaders_weight_and_blend_are_the_cpus() {
+fn the_shaders_projection_is_the_blocks() {
     let Some(gpu) = common::gpu() else {
         eprintln!("no GPU adapter; skipping");
         return;
@@ -91,52 +91,26 @@ fn the_shaders_weight_and_blend_are_the_cpus() {
 fn main(@builtin(global_invocation_id) id: vec3u) {
     let i = id.x;
     let p = vec2f(input[4u * i], input[4u * i + 1u]);
-    let b = vec2f(input[4u * i + 2u], input[4u * i + 3u]);
-    xps_mirror_bump = b;
-    xps_mirror_refl = vec4f(1.0, 0.5, 0.25, 0.75);
-    let c = xps_mirror_blend(vec4f(0.2, 0.3, 0.4, 0.5), p);
-    output[5u * i] = xps_mirror_weight(p, b);
-    output[5u * i + 1u] = c.r;
-    output[5u * i + 2u] = c.g;
-    output[5u * i + 3u] = c.b;
-    output[5u * i + 4u] = c.a;
+    let shift = vec2f(input[4u * i + 2u], input[4u * i + 3u]);
+    let uv = xps_mirror_uv(p, shift, vec2f(0.25, 0.75));
+    output[2u * i] = uv.x;
+    output[2u * i + 1u] = uv.y;
 }
 "#
     );
     common::check(&source);
-    // The eye ray through pixel (x, y) is (x, 1, -y): forward +y, the
-    // water's normal z; x along the water, y down it.
-    let on = Block::water(Some([[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]]));
-    let cases: [[f32; 4]; 6] = [
-        [0.0, 1000.0, 0.0, 0.0],
-        [0.0, 1.0, 0.0, 0.0],
-        [0.5, 0.2, 0.0, 0.0],
-        [0.0, 0.05, 0.0, 0.0],
-        [0.0, 0.05, 0.0, 1.0],
-        [3.0, 0.01, -0.4, 0.2],
-    ];
+    let on = Block { uv: [1.0 / 1280.0, 1.0 / 960.0, 0.0, 0.0] };
+    let cases: [[f32; 4]; 4] = [[640.0, 480.0, 0.0, 0.0], [640.0, 480.0, 0.01, -0.02], [0.0, 0.0, -0.5, 0.0], [1280.0, 960.0, 0.5, 0.5]];
     let input: Vec<f32> = cases.iter().flatten().copied().collect();
     let n = cases.len();
-    let run = |block: &Block| gpu.run(&source, "main", water_fresnel::BINDING, &block.to_bytes(), &input, 5 * n, n as u32);
+    let run = |block: &Block| gpu.run(&source, "main", water_fresnel::BINDING, &block.to_bytes(), &input, 2 * n, n as u32);
     let got = run(&on);
-    let mut weights = Vec::new();
     for (k, c) in cases.iter().enumerate() {
-        let want = on.weight([c[0], c[1]], [c[2], c[3]]);
-        let row = &got[5 * k..5 * k + 5];
-        assert!(common::close(row[0], want, 1e-4), "case {c:?}: {} against {want}", row[0]);
-        let mix = |a: f32, b: f32| a + (b - a) * want;
-        for (j, (a, b)) in [(0.2, 1.0), (0.3, 0.5), (0.4, 0.25)].into_iter().enumerate() {
-            assert!(common::close(row[1 + j], mix(a, b), 1e-4), "case {c:?} channel {j}: {row:?}");
-        }
-        assert_eq!(row[4], 0.5, "the retail alpha");
-        weights.push(row[0]);
+        let want = [(c[0] * on.uv[0] + c[2]).clamp(0.0, 1.0), (c[1] * on.uv[1] + c[3]).clamp(0.0, 1.0)];
+        assert!(common::close(got[2 * k], want[0], 1e-6) && common::close(got[2 * k + 1], want[1], 1e-6), "case {c:?}: {:?} against {want:?}", &got[2 * k..2 * k + 2]);
     }
-    assert!(common::close(weights[0], water_fresnel::WATER_F0, 1e-4), "straight down: F0, {}", weights[0]);
-    assert!(weights[3] > 0.7, "grazing nearly mirrors: {}", weights[3]);
-    assert!(weights[4] < weights[3], "the bump tilts the normal toward the ray");
-
-    let got = run(&Block::water(None));
+    let got = run(&Block::default());
     for k in 0..n {
-        assert_eq!(&got[5 * k + 1..5 * k + 5], &[0.2, 0.3, 0.4, 0.5], "off: the retail colour");
+        assert_eq!(&got[2 * k..2 * k + 2], &[0.25, 0.75], "no window: the stage's own coordinates");
     }
 }

@@ -7,8 +7,6 @@
 //! what its view's last flare pass made of it
 //! (`render_bridge::flare_pass::last_walk`).
 
-use std::collections::HashMap;
-
 use agent_proto_render::{FlareEntry, FlarePass, FlarePassEntry, FlareReflection, FlareSlot, RenderFlares, RenderFlaresParams};
 use guest_layout::GuestMemory;
 use render_bridge::flare_pass::{LastWalk, VISIBILITY_SCALE};
@@ -43,21 +41,14 @@ fn byte(ro: &Ro, addr: u32) -> Option<u8> {
     ro.read_u32(addr & !3).map(|w| (w >> (8 * (addr & 3))) as u8)
 }
 
-fn source(m: &mut dyn GuestMemory, p: &RenderFlaresParams) -> Result<RenderFlares, String> {
-    let names = crate::health::loaded_map_name(m).ok().map(|map| tag_names(&map)).unwrap_or_default();
+pub(crate) fn source(m: &mut dyn GuestMemory, p: &RenderFlaresParams) -> Result<RenderFlares, String> {
+    let names = crate::health::loaded_map_name(m).ok().map(|map| crate::world_pick_agent::tag_names(&map)).unwrap_or_default();
     let walks: Vec<Option<LastWalk>> = (0..4).map(render_bridge::flare_pass::last_walk).collect();
     let copy = crate::flare_store::render_copy();
     let ro = Ro { mem: &*m, flares: copy.as_deref() };
     let mut flares = collect(&ro, p, &query::readings, &walks, &|datum| names.get(&(datum & 0xffff)).cloned())?;
     flares.dropped = query::counters().into_iter().collect();
     Ok(flares)
-}
-
-fn tag_names(map: &str) -> HashMap<u32, String> {
-    let Ok((map, _files)) = crate::native_map::open(map) else {
-        return HashMap::new();
-    };
-    map.tags().iter().filter_map(|t| Some((t.id.0 & 0xffff, t.name.clone()?))).collect()
 }
 
 /// The answer from the guest's array, the query's slots and the passes'

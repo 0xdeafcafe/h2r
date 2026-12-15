@@ -383,6 +383,8 @@ pub const SELECT_PRESS: [f32; 4] = rgb(35, 48, 63);
 pub const HOVER: [f32; 4] = grey(45);
 /// A pressed row or ghost button: a step darker than its hover.
 pub const PRESS: [f32; 4] = grey(39);
+/// The words a filter matched, behind a row's title (the Outliner).
+pub const FILTER_MARK: [f32; 4] = rgba(150, 188, 242, 0.26);
 /// The scenario and model viewports' clear (sRGB).
 pub const VIEWPORT_BG: [f32; 4] = grey(30);
 /// The plate under text on the viewport.

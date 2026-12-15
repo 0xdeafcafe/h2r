@@ -762,9 +762,9 @@ boundary while the game ticks. The wire types are `agent_proto::sim`.
 | `sim.give` | act | `{player, weapon, ammo?, keep?}`: the game makes a weapon from a `weap` tag (datum or name) and gives it to the player's unit; answered after the next tick |
 | `sim.spawn` | act | `{tag, pos, yaw?}`: the game makes an object from its tag at `pos`; answered after the next tick |
 | `sim.unit.enter` | act | `{unit, vehicle, seat?}`: the game's seat entry puts a unit in a vehicle; answered after the next tick ([below](#simunitenter-seat-a-unit-in-a-vehicle)) |
-| `sim.bsp.switch` | act | `{bsp}`: switches the structure BSP as HaloScript `switch_bsp` does; answered after the switch with `{from, to, bsp}` ([BSP switch](#the-games-own-functions-teleport-give-spawn)) |
+| `sim.bsp.switch` | act | `{bsp, queue?}`: switches the structure BSP as HaloScript `switch_bsp` does; answered after the switch with `{from, to, bsp}`, or with `queue` at once with `{from, to, queued}` ([BSP switch](#the-games-own-functions-teleport-give-spawn)) |
 | `sim.map_cache` | read | `{}` returns `current`, copier `state` (0 idle), `destination` and six `slots` with `slot`, `path` and numeric header `checksum`. Missing indices and an idle destination are null. An empty path prevents reuse even if the slot still holds a checksum. Compare the current slot with `edit.map` after a sandbox switch. See [cache slots](../../runtime/cache-slots.md#changed-maps). |
-| `sim.bsps` | read | `{}`: `{loaded, active, count}`, the loaded and active structure BSP (-1 for none) and the scenario's count; the debug menu's World > Switch BSP lists them |
+| `sim.bsps` | read | `{}`: `{loaded, active, count, pending}`, the loaded and active structure BSP (-1 for none), the scenario's count, and `pending` the BSP of a switch the game has not serviced yet (null for none); the debug menu's World > Switch BSP lists them |
 | `sim.ai.squads` | read | the loaded scenario's AI squads: `index`, `name`, `team`, `character` (palette row, its `character_tag` and `character_name`), `starts`, live `actors` ([AI squads](#ai-squads-simaisquads-and-simaiplace)) |
 | `sim.ai.place` | act | `{squad, count, pos, spread?, team?}`: the game places `count` actors of a squad (index or name) over a disc around `pos`; answered after the next tick |
 | `sim.view` | read | `{roots?}`: the game as one JSON document |
@@ -1222,7 +1222,12 @@ game renders the editor view. A session pause alone keeps calls queued.
   (`bsp` the index read back). An index at or past the scenario's BSP
   count (`scnr +0x210`), or not a `u16`, is `INVALID_PARAMS`. The BSP
   asked for being the loaded one answers at once with `{from, to}` equal
-  (and, as the script does, cancels a pending switch). The current BSP
+  (and, as the script does, cancels a pending switch). With `queue: true` the answer
+  comes once the request is stored, `{from, to, queued: true}`, so a
+  caller's connection is not held through the load (Studio's Rendered
+  BSP, [bsp-editing.md](../../apps/studio/bsp-editing.md#the-rendered-bsp));
+  `sim.bsps` reads the request as `pending` until the game services it,
+  and the status's `at.bsp` reads the BSP after. The current BSP
   is already read: the stamp's `at.bsp` on every result, and `edit.map`'s
   `bsp`; there is no separate read.
 

@@ -32,6 +32,7 @@ frame from) it draws every overlay and runs every tool on it:
 | Add (Shift+A) and pie (Q, middle click) menus | `viewport/menus.rs`, `ui/viewport_menus.rs` |
 | Tags dropped from the Browser, placed where the cursor meets the level | `ui::interact::drop_target` |
 | Picks, Alt-click cycling, cluster and dot picks, double-click focus, sky hover | `viewport/tools.rs`, `ViewportView::focus_at` |
+| Anything else the game drew under the pointer: its hover outline and label, a click opening its source ([world-pick.md](world-pick.md)) | `viewport/world_pick.rs` |
 | Place, label, map text and volume tools; Encounters; Scatter and launchers | `viewport/tools.rs`, `viewport/encounters.rs`, `viewport/place_tools.rs` |
 | Block-out: grid, built edges, gauges, picked brush and its tools | `viewport/blockout.rs` |
 | BSP areas, edit mode, sculpt, the whole BSP | `viewport/bsp_area.rs`, `viewport/mesh_tool.rs`, `viewport/sculpt.rs`, `viewport/bsp_whole.rs` |

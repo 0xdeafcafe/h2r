@@ -2493,6 +2493,25 @@ fn bsp_switch_to_the_loaded_bsp_answers_at_once_and_cancels_a_pending_one() {
     assert_eq!((game.g.u16(BSP_REQUEST).unwrap(), game.g.u8(BSP_PENDING).unwrap()), (1, 0));
 }
 
+/// A queued switch (Studio's Rendered BSP) answers once the request is
+/// stored, and `sim.bsps` reads the pending BSP back until the game has
+/// switched.
+#[test]
+fn a_queued_bsp_switch_answers_at_once_and_sim_bsps_reads_it_pending_until_the_switch() {
+    let (h, mut game) = (Harness::new(), bsp_game(0, 5));
+    let r = h.ok(&mut game, method::BSPS, json!({}));
+    assert_eq!(r, json!({"loaded": 0, "active": 0, "count": 5, "pending": null, "at": r["at"]}));
+    let r = h.ok(&mut game, method::BSP_SWITCH, json!({"bsp": 3, "queue": true}));
+    assert_eq!((r["from"].clone(), r["to"].clone(), r["queued"].clone()), (json!(0), json!(3), json!(true)));
+    let r = h.ok(&mut game, method::BSPS, json!({}));
+    assert_eq!((r["loaded"].clone(), r["pending"].clone()), (json!(0), json!(3)), "{r}");
+    // The game's switch point services the request and clears the byte.
+    land_bsp(&mut game, 3);
+    game.g.put_u8(BSP_PENDING, 0);
+    let r = h.ok(&mut game, method::BSPS, json!({}));
+    assert_eq!((r["loaded"].clone(), r["active"].clone(), r["pending"].clone()), (json!(3), json!(3), json!(null)), "{r}");
+}
+
 #[test]
 fn bsp_switch_that_never_happens_times_out() {
     let (h, mut game) = (Harness::new(), bsp_game(0, 2));

@@ -806,6 +806,7 @@ fn refresh_models(
             }
         }
     }
+    render_bridge::native_edits::applied("objects", "model(s) loaded again", render_bridge::native_edits::Applied::Refresh, modes.len());
     for mode in modes {
         if !current() {
             return;
