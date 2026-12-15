@@ -549,7 +549,7 @@ pub fn inspector(
         ui.spacing();
         ui.separator();
     }
-    edit::selected(ui, app, &mut st.edit, fonts, actions);
+    edit::selected(ui, app, fonts, actions);
     if theme::fold(ui, "Elements##ui-widgets", true) {
         edit::widget_list(ui, app, &mut st.edit, actions);
     }

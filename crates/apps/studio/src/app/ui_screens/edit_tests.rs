@@ -449,3 +449,113 @@ fn quitting_with_one_unsaved_screen_lists_it_with_its_own_save() {
     assert!(!app.tool_dirty(ToolKind::UiScreens));
     assert!(app.should_quit(), "nothing is left, so Quit goes on");
 }
+
+/// Writes `screen`'s shipped file into the checkout `t`.
+fn shipped(t: &Temp, screen: &str) -> PathBuf {
+    let path = ours::file_of(&t.0, screen);
+    let text = std::fs::read_to_string(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../content/ui/screens").join(format!("{screen}.yaml")),
+    )
+    .unwrap();
+    std::fs::write(&path, text).unwrap();
+    path
+}
+
+/// Shows `screen`'s first state.
+fn show(app: &mut App, screen: &str) -> Pick {
+    let state = UiScreens::tree()
+        .into_iter()
+        .find(|(n, _)| *n == screen)
+        .map(|(_, s)| s[0].clone())
+        .unwrap();
+    let pick = Pick::Native { screen: screen.into(), state };
+    app.dispatch(Action::UiPick(pick.clone()));
+    pick
+}
+
+/// Types `text` into widget `id`'s field, as the window's field does,
+/// without Enter.
+fn type_into(app: &mut App, id: &str, text: &str) {
+    let pick = app.ui_screens.pick.clone().unwrap();
+    let shown = widget(app, id).text().unwrap().to_owned();
+    app.ui_screens.edit.text_field(&pick, id, &shown).text = text.to_owned();
+}
+
+/// Text typed and not entered is unsaved, and Save writes it: the file
+/// says what the field says (the blind review's finding 1).
+#[test]
+fn save_writes_the_text_still_in_the_field() {
+    let t = Temp::new("typed-save");
+    let path = shipped(&t, SCREEN);
+    let mut app = app(&t);
+    edit(&mut app, EditAction::Select(Some("title".into()))).unwrap();
+    type_into(&mut app, "title", "Example One");
+    edit(&mut app, EditAction::CommitText).unwrap();
+    type_into(&mut app, "title", "Example OneTwo");
+    assert!(app.tool_dirty(ToolKind::UiScreens), "typed text is an unsaved edit");
+    assert_eq!(app.ui_screens.edit.dirty_screens(), [SCREEN]);
+    edit(&mut app, EditAction::Save).unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("Example OneTwo"), "{text}");
+    assert!(!app.tool_dirty(ToolKind::UiScreens));
+    assert_eq!(widget(&mut app, "title").text(), Some("Example OneTwo"));
+
+    // Text the screen refuses (a slot Rust doesn't fill) stops the save
+    // and stays in the field.
+    type_into(&mut app, "title", "Example {nope}");
+    assert!(edit(&mut app, EditAction::Save).unwrap_err().contains("slot"));
+    assert_eq!(app.ui_screens.edit.pending_text().map(|d| d.text.as_str()), Some("Example {nope}"));
+    assert!(std::fs::read_to_string(&path).unwrap().contains("Example OneTwo"));
+}
+
+/// Two screens' `title`s are two fields: what was typed on one is that
+/// screen's edit when another is shown, and the other's field starts
+/// from its own text (finding 2).
+#[test]
+fn a_field_is_its_screens_widget_not_any_widget_of_that_id() {
+    let t = Temp::new("typed-two");
+    let first = shipped(&t, SCREEN);
+    let second = shipped(&t, "account");
+    let mut app = app(&t);
+    edit(&mut app, EditAction::Select(Some("title".into()))).unwrap();
+    type_into(&mut app, "title", "Example One");
+    let pick = show(&mut app, "account");
+    assert_eq!(app.ui_screens.edit.selected.as_deref(), Some("title"));
+    assert_eq!(app.ui_screens.edit.ours.dirty_screens(), [SCREEN], "committed on its own screen");
+    let field = app.ui_screens.edit.text_field(&pick, "title", "Live account");
+    assert_eq!(field.text, "Live account");
+    field.text.push('X');
+    edit(&mut app, EditAction::Save).unwrap();
+    assert!(std::fs::read_to_string(&first).unwrap().contains("Example One"));
+    let text = std::fs::read_to_string(&second).unwrap();
+    assert!(text.contains("Live accountX") && !text.contains("Example"), "{text}");
+}
+
+/// Undo takes back an entered text and one still typed, and the field
+/// shows what came back, as a new field (finding 13).
+#[test]
+fn undo_refills_the_field_with_what_came_back() {
+    let t = Temp::new("typed-undo");
+    let mut app = app(&t);
+    edit(&mut app, EditAction::Select(Some("title".into()))).unwrap();
+    let pick = app.ui_screens.pick.clone().unwrap();
+    type_into(&mut app, "title", "ExampleABC");
+    edit(&mut app, EditAction::CommitText).unwrap();
+    let was = app.ui_screens.edit.text_field(&pick, "title", "ExampleABC").generation;
+    app.dispatch(Action::Undo);
+    assert_eq!(widget(&mut app, "title").text(), Some("Example"));
+    let field = app.ui_screens.edit.text_field(&pick, "title", "Example");
+    assert_eq!(field.text, "Example");
+    assert_ne!(field.generation, was, "a new field, so the window drops what the old one held");
+
+    type_into(&mut app, "title", "ExampleXYZ");
+    assert!(app.can_undo());
+    app.dispatch(Action::Undo);
+    assert_eq!(widget(&mut app, "title").text(), Some("Example"));
+    assert_eq!(app.ui_screens.edit.text_field(&pick, "title", "Example").text, "Example");
+    assert!(!app.tool_dirty(ToolKind::UiScreens));
+    // Escape drops what was typed.
+    type_into(&mut app, "title", "Gone");
+    edit(&mut app, EditAction::DropText).unwrap();
+    assert!(!app.tool_dirty(ToolKind::UiScreens));
+}

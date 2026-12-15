@@ -696,7 +696,7 @@ impl App {
             }
             ToolKind::Hud => return Err("the HUD saves with Save as: Review opens it".into()),
             ToolKind::UiScreens => {
-                self.ui_screens.edit.ours.save().map_err(|e| e.to_string())?;
+                self.ui_save_ours()?;
             }
             ToolKind::Tags | ToolKind::Scripts | ToolKind::Package => {}
         }

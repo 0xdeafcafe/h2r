@@ -65,18 +65,17 @@ struct Drag {
 
 struct Typing {
     id: String,
-    buf: String,
     /// Focus the input on its first frame.
     fresh: bool,
 }
 
-/// The editing's UI-only state.
+/// The editing's UI-only state. The text fields' buffer is the app's
+/// (`app::ui_screens::edit::TextDraft`), so Save, Undo and a close see
+/// what is typed.
 #[derive(Default)]
 pub struct EditUi {
     drag: Option<Drag>,
     typing: Option<Typing>,
-    /// The inspector's text field, for the widget it was filled from.
-    text: Option<(String, String)>,
     /// The widget whose row of the widget list is under the mouse: lit in
     /// the picture.
     pub list_hot: Option<String>,
@@ -285,15 +284,18 @@ pub fn canvas(
             }
         }
     }
-    // Double-click a text: type over it.
+    // Double-click a text: type over it (its field is the inspector's
+    // too, so it selects the widget).
     if hovered && ui.is_mouse_double_clicked(MouseButton::Left) {
         if let Some(w) = hit(&view, px).and_then(|id| view.widget(&id).cloned())
-            && let Kind::Text { text, .. } = &w.kind
+            && matches!(w.kind, Kind::Text { .. })
         {
             st.drag = None;
+            if selected.as_deref() != Some(w.id.as_str()) {
+                actions.push(Action::UiEdit(EditAction::Select(Some(w.id.clone()))));
+            }
             st.typing = Some(Typing {
                 id: w.id.clone(),
-                buf: text.clone(),
                 fresh: true,
             });
         }
@@ -353,10 +355,18 @@ pub fn canvas(
             actions.push(Action::UiEdit(EditAction::Select(None)));
         }
     }
-    // The text being typed, in an input over its rect.
+    // The text being typed, in an input over its rect: Enter or letting
+    // go makes it an edit, Escape puts the widget's text back.
     if let Some(t) = &mut st.typing {
         let Some(w) = view.widget(&t.id) else {
             st.typing = None;
+            return;
+        };
+        let Kind::Text { text, .. } = &w.kind else {
+            st.typing = None;
+            return;
+        };
+        let Some(pick) = app.ui_screens.pick.clone() else {
             return;
         };
         let [x, y, wd, _] = w.pixels().map(|v| v as f32);
@@ -365,21 +375,31 @@ pub fn canvas(
         if t.fresh {
             ui.set_keyboard_focus_here();
         }
+        let field = app.ui_screens.edit.text_field(&pick, &t.id, text);
         let done = ui
-            .input_text("##ui-inline-text", &mut t.buf)
+            .input_text(format!("##ui-inline-text-{}", field.generation), &mut field.text)
             .enter_returns_true(true)
             .auto_select_all(true)
             .build();
         let fresh = std::mem::replace(&mut t.fresh, false);
-        if done {
-            actions.push(Action::UiEdit(EditAction::SetText {
-                id: t.id.clone(),
-                text: t.buf.clone(),
-            }));
-            st.typing = None;
-        } else if ui.is_key_pressed(Key::Escape) || (!fresh && ui.is_item_deactivated()) {
+        if let Some(a) = text_field_done(ui, done, !fresh) {
+            actions.push(Action::UiEdit(a));
             st.typing = None;
         }
+    }
+}
+
+/// What a text field's frame ends with: Escape drops the typed text
+/// (`EditAction::DropText`), Enter or letting go of the field makes it an
+/// edit (`EditAction::CommitText`). `entered` is the input's Enter;
+/// `settled` is false on the field's first frame, before it takes focus.
+fn text_field_done(ui: &Ui, entered: bool, settled: bool) -> Option<EditAction> {
+    if ui.is_item_deactivated() && ui.is_key_pressed(Key::Escape) {
+        Some(EditAction::DropText)
+    } else if entered || (settled && ui.is_item_deactivated()) {
+        Some(EditAction::CommitText)
+    } else {
+        None
     }
 }
 
@@ -389,7 +409,6 @@ pub fn canvas(
 pub fn selected(
     ui: &Ui,
     app: &mut App,
-    st: &mut EditUi,
     fonts: &Fonts,
     actions: &mut Vec<Action>,
 ) {
@@ -438,20 +457,18 @@ pub fn selected(
                 colour,
             } = &w.kind
             {
-                if st.text.as_ref().is_none_or(|(for_id, _)| *for_id != w.id) {
-                    st.text = Some((w.id.clone(), text.clone()));
-                }
-                let buf = &mut st.text.as_mut().expect("just set").1;
-                ui.set_next_item_width(-1.0);
-                if ui
-                    .input_text("##ui-sel-text", buf)
-                    .enter_returns_true(true)
-                    .build()
-                {
-                    actions.push(Action::UiEdit(EditAction::SetText {
-                        id: w.id.clone(),
-                        text: buf.clone(),
-                    }));
+                // Bound to this screen's widget: another screen's widget
+                // of the same id is another field.
+                if let Some(pick) = app.ui_screens.pick.clone() {
+                    let field = app.ui_screens.edit.text_field(&pick, &w.id, text);
+                    ui.set_next_item_width(-1.0);
+                    let entered = ui
+                        .input_text(format!("##ui-sel-text-{}", field.generation), &mut field.text)
+                        .enter_returns_true(true)
+                        .build();
+                    if let Some(a) = text_field_done(ui, entered, true) {
+                        actions.push(Action::UiEdit(a));
+                    }
                 }
                 ui.text_disabled(format!(
                     "font {font}, {justify:?}, colour {colour:?} (from the component)"
