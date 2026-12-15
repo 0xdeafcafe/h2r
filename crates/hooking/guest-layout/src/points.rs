@@ -2937,6 +2937,12 @@ points! { ALL;
     OBJECT_NODES_NOTIFY @ 0x000b_e1d0: [fn(object: eax) ret 0], Hot; "docs/engine/sim-objects/object-update.md";
     /// The physics component's transform and velocities into the object.
     OBJECT_COMPONENT_TRANSFORM @ 0x000b_c5e0: [fn(object: stack 0) ret 4], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The animation block's two interpolator timers (`OBJECT_PRE_UPDATE`'s call, `esi` the block at body `+[+12a]`); `al` whether either ran.
+    OBJECT_ANIMATION_TICK @ 0x001c_d4e0: [fn(block: esi) -> al ret 0], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The physics component's pre-physics step (`OBJECT_PRE_UPDATE`'s call, body `+c0` bit 6), `edi` the record `[[51e9b8]+44] + index * a0`.
+    PHYSICS_COMPONENT_PRE_UPDATE @ 0x001c_ed00: [fn(record: edi) ret 0], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The physics component's nodes into a node mask (`OBJECT_POST_UPDATE`'s call for type 7 with the record's `+4` bit 15).
+    PHYSICS_COMPONENT_NODES @ 0x001d_3920: [fn(component: stack 0, mask: stack 1, scale: stack 2) ret 12], Hot; "docs/engine/sim-objects/object-update.md";
     /// Set position, forward and up (any may be null); `al` 0 when a position was outside the world.
     OBJECT_SET_TRANSFORM @ 0x000b_7430: [fn(object: stack 0, position: stack 1, forward: stack 2, up: stack 3, connect: stack 4, refresh: stack 5, notify: stack 6, value: stack 7, keep: stack 8) -> al ret 36], Hot; "docs/engine/sim-objects/object-update.md";
     /// Set linear and angular velocity (either may be null); `quiet` skips the replication mark.
