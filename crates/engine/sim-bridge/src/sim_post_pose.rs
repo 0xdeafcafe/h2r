@@ -24,14 +24,25 @@
 //! (`engine::sim_native::pose_callees`, `impl.sim.pose-callees`) where a
 //! port takes the call; a port that declines leaves the guest call. Each
 //! runs on a CPU of its own entered at the call's `ESP`, with the call's
-//! registers and stack words and the return address below them, under
-//! [`MXCSR`]. The skeleton walk is one call of
-//! `engine::sim_anim::skeleton::walk` from retail's frame
+//! registers and stack words and the return address below them, under the
+//! guest's MXCSR at the entry ([`Cx::mxcsr`]; one that unmasks an exception
+//! keeps every callee a guest call, a gap). The eight getters `b8bd0`,
+//! `bf5a0`, `bfc90`, `bff10`, `bfe80`, `bfed0`, `bfe20` and `b6780` run
+//! their kernels (`sim_objects::object_getters`, as their typed entries in
+//! `sim_wake_getters` do), and the after-root dispatcher `1090d0` its
+//! kernel (`object_update::type_after_root`, its type slots guest calls).
+//! A fault in any of them is a gap, and the call goes to its entry. The
+//! skeleton walk is one call of `engine::sim_anim::skeleton::walk` from
+//! retail's frame
 //! (docs/engine/engine/skeleton-walk.md); when it declines the kernel poses
 //! node by node through the two leaves. So a call of `bd090` makes no guest
-//! call per node.
+//! call per node, and per object only the animate `bdb60`, the type slots
+//! `1090d0` reaches, and a port's declined call. The kernel's dword runs
+//! (`Walk::copy`) are one memory access each.
 //!
-//! The guest calls, with the registers each is given:
+//! The guest calls, with the registers each is given (for `bd090`, the ones
+//! its installed host makes when a Rust callee declines, or all of them
+//! under [`Calls::new`]):
 //!
 //! | Callee | In |
 //! |---|---|
@@ -76,6 +87,8 @@ use runtime::guest::{Access, FaultReason};
 use runtime::{CpuAbi, GuestFault};
 use sim_objects::callout::Callout;
 use sim_objects::damage::guest::GuestMem;
+use sim_objects::object_getters::{self as getters, TrimStack};
+use sim_objects::object_update;
 use sim_objects::post_pose::node_matrices::Walk;
 use sim_objects::post_pose::{addr, attachments, component_transform, node_matrices, nodes_notify};
 
@@ -131,10 +144,15 @@ pub const GUEST_CALLS: &[u32] = &[
     addr::AFTER_ROOT,
 ];
 
-/// The MXCSR the Rust leaves run under: the game thread's (every exception
-/// masked, round to nearest, no flush; precision already raised), as the
-/// tick's other float kernels assume.
+/// The MXCSR a host runs its Rust leaves under when its entry carries none
+/// (a harness's `Cx`): the game thread's (every exception masked, round
+/// to nearest, no flush; precision already raised). In play the leaves run
+/// under the guest's own, read at the entry ([`Cx::mxcsr`]).
 pub const MXCSR: u32 = 0x1fa0;
+
+/// The exception mask bits: the leaves and the walk assume all six set (an
+/// unmasked exception would trap in the guest and panic in `simd`).
+const MASKED: u32 = 0x1f80;
 
 /// What a host answers in Rust in place of a guest call.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -152,17 +170,38 @@ pub struct Calls {
     cx: Cx,
     low: u32,
     leaves: Leaves,
+    /// The MXCSR the Rust leaves and the walk run under.
+    mxcsr: u32,
 }
 
 impl Calls {
     pub fn new(cx: &Cx) -> Self {
-        Calls { cx: cx.clone(), low: cx.entry().esp, leaves: Leaves::Guest }
+        Calls { cx: cx.clone(), low: cx.entry().esp, leaves: Leaves::Guest, mxcsr: MXCSR }
     }
 
     /// The host of the installed `bd090`: its Rust callees answered in
-    /// place ([`Leaves::Pose`]), the animation callees' ports when `ports`.
+    /// place ([`Leaves::Pose`]), the animation callees' ports when `ports`,
+    /// under the guest's MXCSR at the entry.
     pub fn pose(cx: &Cx, ports: bool) -> Self {
-        Calls { leaves: Leaves::Pose { ports }, ..Calls::new(cx) }
+        let mxcsr = match cx.mxcsr() {
+            Some(m) => m,
+            None => logging::gap!(MXCSR, "node matrices bd090: the entry carries no MXCSR; the Rust leaves run under {MXCSR:#x}"),
+        };
+        Self::pose_under(cx, ports, mxcsr)
+    }
+
+    /// [`Self::pose`] under `mxcsr`. One that unmasks an exception keeps
+    /// every callee a guest call and declines the walk, a gap.
+    pub fn pose_under(cx: &Cx, ports: bool, mxcsr: u32) -> Self {
+        let leaves = if mxcsr & MASKED == MASKED {
+            Leaves::Pose { ports }
+        } else {
+            logging::gap!(
+                Leaves::Guest,
+                "node matrices bd090: MXCSR {mxcsr:#x} unmasks an exception; its Rust callees are guest calls"
+            )
+        };
+        Calls { leaves, mxcsr, ..Calls::new(cx) }
     }
 
     fn word(&self, at: u32) -> u32 {
@@ -175,10 +214,22 @@ impl Calls {
         let Leaves::Pose { ports } = self.leaves else {
             return None;
         };
+        let (eax, ecx, edx) = (c.eax.unwrap_or(0), c.ecx.unwrap_or(0), c.edx.unwrap_or(0));
+        let (ebx, esi, edi) = (c.ebx.unwrap_or(0), c.esi.unwrap_or(0), c.edi.unwrap_or(0));
         match c.target {
             addr::POSE_MATRIX => self.leaf(c, |c, g| leaves::pose_matrix(c, g).map(Some)),
             addr::COMPOSE => self.leaf(c, |c, g| leaves::compose(c, g).map(Some)),
             addr::ROOT_TRANSFORM => self.leaf(c, |c, g| leaves::root::transform(c, g).map(Some)),
+            // The getters' kernels, as their typed entries
+            // (`sim_wake_getters`) run them.
+            addr::PARENT_NODE => self.getter(c, |m, esp| getters::node_matrix(&*m, eax, esp)),
+            addr::HAS_ANIMATION => self.getter(c, |m, _| getters::has_animation(&*m, eax)),
+            addr::ATTACHED => self.getter(c, |m, _| getters::attached(&*m, ecx, eax)),
+            addr::MASK_EMPTY => self.getter(c, |m, _| getters::mask_empty(&*m, ecx)),
+            addr::MASK_INVERT => self.getter(c, |m, _| getters::mask_invert(m, eax).map(|()| eax)),
+            addr::MASK_TRIM => self.getter(c, |m, esp| getters::mask_trim(m, eax, esi, TrimStack { esp, ebx, edi })),
+            addr::SET_FLAG => self.getter(c, |m, _| getters::mask_set(m, eax, ecx as u8, edx as u8 != 0).map(|()| eax)),
+            addr::ANIMATION_VALID => self.getter(c, |m, _| getters::animation_valid(&*m, eax).map(u32::from)),
             t if ports => {
                 let answered = match t {
                     addr::SEED_ORIENTATIONS => self.leaf(c, |c, g| callees::seed_orientations(c, g).map(Some)),
@@ -196,11 +247,57 @@ impl Calls {
         }
     }
 
+    /// Writes the return address and `c`'s stack words at its `ESP`, as the
+    /// call would, inside the memory access `then` runs in.
+    fn framed<T>(&self, c: &GuestCall, then: impl FnOnce(&mut dyn GuestMemory, u32) -> Result<T, MemFault>) -> Result<T, MemFault> {
+        let esp = c.esp(self.cx.entry().esp);
+        self.cx.write(|m| {
+            m.write(esp, &RETURN.to_le_bytes())?;
+            for (i, &a) in c.args.iter().enumerate() {
+                m.write(esp.wrapping_add(4 + 4 * i as u32), &a.to_le_bytes())?;
+            }
+            then(m, esp)
+        })
+    }
+
+    /// Runs a getter's kernel (`sim_objects::object_getters`) as the callee
+    /// of `c`, entered at its `ESP`: its `eax`, the one register its callers
+    /// read. A fault is a gap, and the call goes to the getter's typed
+    /// entry, which reports it.
+    fn getter(&self, c: &GuestCall, run: impl FnOnce(&mut dyn GuestMemory, u32) -> Result<u32, MemFault>) -> Option<Regs> {
+        match self.framed(c, run) {
+            Ok(eax) => Some(Regs { eax, ..Regs::default() }),
+            Err(f) => logging::gap!(
+                None,
+                "node matrices bd090: the getter {:#x} faulted at {:#x}; the call goes to its entry",
+                c.target,
+                f.addr
+            ),
+        }
+    }
+
+    /// `1090d0`, the after-root dispatcher, as Rust: its kernel
+    /// (`object_update::type_after_root`) entered at the call's `ESP` over
+    /// the dispatchers' host, whose slot calls stay guest calls. `None`
+    /// (a gap) when its frame does not write.
+    async fn after_root(&self, c: &GuestCall) -> Option<Regs> {
+        let esp = match self.framed(c, |_, esp| Ok(esp)) {
+            Ok(esp) => esp,
+            Err(f) => {
+                return logging::gap!(None, "node matrices bd090: the after-root frame faulted at {:#x}; 1090d0 is a guest call", f.addr);
+            }
+        };
+        let mut host = crate::sim_object_update::Host::new(self.cx.clone());
+        let out = object_update::type_after_root(&mut host, esp, c.ebx.unwrap_or(0)).await;
+        Some(Regs { eax: out.eax, ..Regs::default() })
+    }
+
     /// Runs `run` as the callee of `c`: a CPU with `c`'s registers (the
     /// rest zero), `ESP` at the return address the call pushes and `c`'s
-    /// stack words above it, under [`MXCSR`]. The registers it leaves, or
-    /// `None` when it declines: then it wrote nothing but that dead stack,
-    /// which the guest call writes again.
+    /// stack words above it, under the host's MXCSR. The registers it
+    /// leaves, or `None` when it declines: then it wrote nothing but that
+    /// dead stack, which the guest call writes again. A fault is a gap, and
+    /// the call goes to the guest.
     fn leaf(&self, c: &GuestCall, run: impl FnOnce(&mut CpuAbi, &mut Bus<'_>) -> callees::Leaf) -> Option<Regs> {
         let entry = self.cx.entry();
         let esp = c.esp(entry.esp);
@@ -213,7 +310,7 @@ impl Calls {
             ebp: entry.ebp,
             esi: c.esi.unwrap_or(0),
             edi: c.edi.unwrap_or(0),
-            mxcsr: MXCSR,
+            mxcsr: self.mxcsr,
             ..CpuAbi::default()
         };
         for (i, v) in [c.xmm0, c.xmm1, c.xmm2].into_iter().chain(c.xmm_hi).enumerate() {
@@ -230,7 +327,7 @@ impl Calls {
         match ran {
             Ok(Some(_)) => Some(regs(&cpu)),
             Ok(None) => None,
-            Err(e) => panic!("node matrices: the Rust leaf {:#x}: {e}", c.target),
+            Err(e) => logging::gap!(None, "node matrices bd090: the Rust leaf {:#x} faulted ({e}); the call goes to the guest", c.target),
         }
     }
 }
@@ -319,6 +416,11 @@ impl Callout for Calls {
         if let Some(r) = self.rust(&c) {
             return r;
         }
+        if c.target == addr::AFTER_ROOT && self.leaves != Leaves::Guest {
+            if let Some(r) = self.after_root(&c).await {
+                return r;
+            }
+        }
         call(&self.cx, what, c).await
     }
 }
@@ -330,10 +432,24 @@ impl Walk for Calls {
         if self.leaves == Leaves::Guest {
             return false;
         }
-        let mut cpu = CpuAbi { esp: s, esi: 1, mxcsr: MXCSR, ..CpuAbi::default() };
+        let mut cpu = CpuAbi { esp: s, esi: 1, mxcsr: self.mxcsr, ..CpuAbi::default() };
+        match self.cx.write(|m| engine::sim_anim::skeleton::walk(&mut cpu, &mut Bus(m))) {
+            Ok(walked) => walked,
+            Err(e) => logging::gap!(false, "node matrices bd090: the skeleton walk faulted ({e}); the nodes are posed one by one"),
+        }
+    }
+
+    /// The run as one memory access, each dword read then stored in turn.
+    fn copy(&mut self, from: u32, to: u32, words: u32) {
         self.cx
-            .write(|m| engine::sim_anim::skeleton::walk(&mut cpu, &mut Bus(m)))
-            .unwrap_or_else(|e| panic!("node matrices: the skeleton walk: {e}"))
+            .write(|m| {
+                for k in 0..words {
+                    let v = m.u32(from.wrapping_add(4 * k))?;
+                    m.write(to.wrapping_add(4 * k), &v.to_le_bytes())?;
+                }
+                Ok::<(), MemFault>(())
+            })
+            .unwrap_or_else(|e| panic!("post-update shell: copy {from:#x} to {to:#x}: {e:?}"));
     }
 }
 

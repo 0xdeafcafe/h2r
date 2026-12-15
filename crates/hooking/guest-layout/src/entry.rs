@@ -376,6 +376,8 @@ enum Slot {
 struct Inner {
     mem: Box<dyn Mem>,
     entry: Regs,
+    /// The guest's MXCSR at entry, where the caller knows it.
+    mxcsr: Option<u32>,
     slot: Mutex<Slot>,
 }
 
@@ -389,8 +391,24 @@ impl Cx {
         Cx(Arc::new(Inner {
             mem: Box::new(mem),
             entry,
+            mxcsr: None,
             slot: Mutex::new(Slot::Idle),
         }))
+    }
+    /// [`Self::new`] for an entry entered with the guest's MXCSR at `mxcsr`
+    /// (the runtime's entries: `hooks::entry::start_with`).
+    pub fn with_mxcsr(mem: impl Mem + 'static, entry: Regs, mxcsr: u32) -> Self {
+        Cx(Arc::new(Inner {
+            mem: Box::new(mem),
+            entry,
+            mxcsr: Some(mxcsr),
+            slot: Mutex::new(Slot::Idle),
+        }))
+    }
+    /// The guest's MXCSR at entry, or `None` for a context made without it
+    /// (a harness's).
+    pub fn mxcsr(&self) -> Option<u32> {
+        self.0.mxcsr
     }
     /// The registers at entry (`esp` points at the return address).
     pub fn entry(&self) -> Regs {

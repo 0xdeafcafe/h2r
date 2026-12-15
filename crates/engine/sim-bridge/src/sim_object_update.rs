@@ -13,7 +13,8 @@
 //! | `1090d0` (`OBJECT_TYPE_AFTER_ROOT`) | `ebx` object; stack: matrix; `ret 4` | the terminating entry's address | `type_after_root` | slot `+70`; `10a390` as Rust (`142a60` through `sim_anim::skeleton::compose`) |
 //!
 //! Callers left: the typed walks (`sim_walks`) call `bc470` and `bc820` as
-//! guest calls; `bd090` (the `sim_objects::pose` body) calls `1090d0`; the
+//! guest calls; the typed `bd090` (`sim_post_pose`) runs `1090d0`'s kernel as Rust
+//! ([`Host::new`]); the
 //! guest's pose path calls `109050`. `108cd0` has no live caller but
 //! `bc820`, which runs it as Rust. The register-level bodies
 //! (`engine::sim_objects::object`) stay in `BODIES` only for the native walk
@@ -106,6 +107,13 @@ impl UpdateHost for Host {
 }
 
 impl Host {
+    /// The host of a dispatcher run as Rust inside another typed entry
+    /// (`sim_post_pose`'s `1090d0`): its calls go below the `low` the
+    /// kernel names, an address, so any entry's context serves.
+    pub(crate) fn new(cx: Cx) -> Self {
+        Host { cx }
+    }
+
     fn matrix_at(&self, at: u32) -> NodeMatrix {
         let mut bytes = [0u8; 0x34];
         self.cx

@@ -1,9 +1,9 @@
 # Pose callees (`bd090`'s animation leaves)
 
 Status: Partly built. Six of `bd090`'s animation callees are Rust leaf
-ports; the animate `bdb60`, the after-root dispatcher `1090d0` and the
-small flag leaves (`b8bd0`, `bf5a0`, `bfc90`, `bff10`, `bfe80`, `bfed0`,
-`bfe20`, `b6780`) stay guest calls.
+ports. In the typed entry the small flag leaves (`b8bd0`, `bf5a0`,
+`bfc90`, `bff10`, `bfe80`, `bfed0`, `bfe20`, `b6780`) and the after-root
+dispatcher `1090d0` are Rust too; the animate `bdb60` stays a guest call.
 Code: `crates/engine/engine/src/sim_native/pose_callees.rs`, called from
 `crates/engine/sim-bridge/src/sim_post_pose.rs` (`Calls::rust`, the typed
 entry in play) and `crates/engine/engine/src/sim_physics/node_matrices.rs`
@@ -51,7 +51,7 @@ that reaches the function's return writes its stores, in order.
 ## Interfaces
 
 - Called from the typed entry's host (`sim_post_pose::Calls::rust`,
-  which hands it the guest call's registers, `esp`, MXCSR `0x1fa0` and
+  which hands it the guest call's registers, `esp`, the guest's MXCSR at the entry and
   arguments, the return address written at `esp`; a decline makes the guest
   call) and from `node_matrices::update`, at `bd18c` (`e1670`), `bd1a7`
   (`1d3920`), `bd2a1` (`16d940`), `bd37d` (`1c6440`), `bd432` (`a98b0`)
@@ -66,8 +66,9 @@ that reaches the function's return writes its stores, in order.
 
 ## Rules and limits
 
-- The ports assume the masked MXCSR `bd090`'s body runs under
-  (`sim_physics::supported`, `Sse`); an unmasked exception would panic.
+- The ports assume a masked MXCSR (`sim_physics::supported` for the body;
+  for the typed entry, `sim_post_pose::Calls::pose_under`, which keeps
+  every callee a guest call, a gap, under one that unmasks an exception).
 - A fault in `16d940` or `e1670` leaves the stores before it, as the
   guest's would, and is reported by the body. A fault in a declining
   port's dry pass declines, and the guest call faults itself.

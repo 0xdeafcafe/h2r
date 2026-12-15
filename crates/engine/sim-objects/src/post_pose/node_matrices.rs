@@ -73,7 +73,7 @@ const MASK_AT: u32 = 0x70;
 const MASK_ROOM: u32 = FRAME_BYTES - MASK_AT;
 
 /// The skeleton walk of step 7 as one call, where the host carries it.
-pub trait Walk {
+pub trait Walk: Callout {
     /// Nodes 1 to the skeleton's count less one at `bd50c`, from retail's
     /// frame at `s` (the skeleton `+14`, the orientations `+18`, the
     /// matrices `+1c`, the keep mask `+70`), writing what the loop of
@@ -81,6 +81,16 @@ pub trait Walk {
     /// cutoff the first pose initialises. True when it did; false, with
     /// nothing written, and the kernel makes the calls node by node.
     fn walk(&mut self, s: u32) -> bool;
+
+    /// `words` dwords from `from` to `to`, each read then stored in turn
+    /// (as retail's `mov` pairs, an overlap included). A host may make the
+    /// whole run one memory access.
+    fn copy(&mut self, from: u32, to: u32, words: u32) {
+        for k in 0..words {
+            let v = self.read_u32(from.wrapping_add(4 * k));
+            self.write_u32(to.wrapping_add(4 * k), v);
+        }
+    }
 }
 
 /// `bd090`.
@@ -182,10 +192,7 @@ pub async fn node_matrices<H: Callout + Walk>(h: &mut H, entry: u32, object: u32
     if h.read_u32(skeleton.wrapping_add(0x48)) == 0 {
         let from = h.read_u32(DEFAULT_ORIENTATION);
         let to = h.read_u32(l(0x18));
-        for k in 0..8 {
-            let v = h.read_u32(from.wrapping_add(4 * k));
-            h.write_u32(to.wrapping_add(4 * k), v);
-        }
+        h.copy(from, to, 8);
     }
     if h.read_u8(l(MASK_AT)) & 1 == 0 {
         if h.read_u8(l(0x13)) != 0 {
@@ -233,7 +240,7 @@ fn biped<H: Callout>(h: &H, definition: u32) -> bool {
 }
 
 /// `bd26d`..`bd38d`: the orientations and the animation.
-async fn animate<H: Callout>(h: &mut H, s: u32, object: u32, body: u32, skeleton: u32) {
+async fn animate<H: Walk>(h: &mut H, s: u32, object: u32, body: u32, skeleton: u32) {
     let l = move |o: u32| s.wrapping_add(o);
     let orientations = h.read_u32(l(0x18));
     h.call(
@@ -260,10 +267,7 @@ async fn animate<H: Callout>(h: &mut H, s: u32, object: u32, body: u32, skeleton
         let source = h.read_u32(l(0x60)).wrapping_add(0xa4);
         let empty = h.call("node matrices: mask empty bff10", GuestCall::new(MASK_EMPTY).ecx(source)).await.eax as u8;
         if empty == 0 {
-            for k in 0..8 {
-                let v = h.read_u32(source.wrapping_add(4 * k));
-                h.write_u32(MASK.wrapping_add(4 * k), v);
-            }
+            h.copy(source, MASK, 8);
             h.call("node matrices: mask invert bfe80", GuestCall::new(MASK_INVERT).eax(MASK)).await;
             let count = h.read_u32(l(0x24));
             h.call("node matrices: mask trim bfed0", GuestCall::new(MASK_TRIM).eax(count).esi(MASK)).await;
@@ -296,7 +300,7 @@ async fn animate<H: Callout>(h: &mut H, s: u32, object: u32, body: u32, skeleton
 /// `bd3d0`..`bd4fb`: the root transform from the body's position and
 /// basis (the motion's where it answers), the root's local pose and the
 /// composition.
-async fn root_from_frame<H: Callout>(h: &mut H, s: u32, object: u32, body: u32) {
+async fn root_from_frame<H: Walk>(h: &mut H, s: u32, object: u32, body: u32) {
     let l = move |o: u32| s.wrapping_add(o);
     copy3(h, body.wrapping_add(0x64), l(0x44));
     copy3(h, body.wrapping_add(0x70), l(0x50));
@@ -345,7 +349,7 @@ async fn root_from_frame<H: Callout>(h: &mut H, s: u32, object: u32, body: u32) 
 
 /// `bd593`: no model or no skeleton: the root transform from the body
 /// straight into the matrices, under the parent's node matrix.
-async fn root_from_body<H: Callout>(h: &mut H, s: u32, body: u32) {
+async fn root_from_body<H: Walk>(h: &mut H, s: u32, body: u32) {
     let parent = h.read_u32(body.wrapping_add(0x14));
     // `edx`: the body with `dl` 0, or the parent's flags `>> 10` with `dl`
     // its mirror bit.
@@ -374,9 +378,6 @@ async fn root_from_body<H: Callout>(h: &mut H, s: u32, body: u32) {
     .await;
 }
 
-fn copy3<H: Callout>(h: &mut H, from: u32, to: u32) {
-    for k in 0..3 {
-        let v = h.read_u32(from.wrapping_add(4 * k));
-        h.write_u32(to.wrapping_add(4 * k), v);
-    }
+fn copy3<H: Walk>(h: &mut H, from: u32, to: u32) {
+    h.copy(from, to, 3);
 }
