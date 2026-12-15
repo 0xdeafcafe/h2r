@@ -314,6 +314,39 @@ fn tag_parts(id: &str) -> Option<(&str, FourCC, &str)> {
     Some((map, group, path))
 }
 
+/// A row's type glyph and its ink, the same in the list, the preview and
+/// the document's tab: a tag's by its group, a level's the scenario's; a
+/// recent document's is its document's (`recent:<doc id>:<title>`, a
+/// tag's doc id `<group>:<path>`, the level's `map`), so **Recent** only
+/// says when it was open.
+fn row_glyph(kind: &str, id: &str) -> theme::type_glyph::Glyph {
+    use theme::type_glyph::tag;
+    if let Some((_, group, _)) = tag_parts(id) {
+        return tag(group);
+    }
+    if let Some(doc) = id.strip_prefix("recent:") {
+        let head = doc.split_once(':').map_or(doc, |(head, _)| head);
+        if head == "map" {
+            return tag(FourCC(*b"scnr"));
+        }
+        let group = (head.len() <= 4).then(|| tags::defs::parse_fourcc(&format!("{head:4}"))).flatten();
+        if let Some(glyph) = group.map(tag).filter(|g| g.0 != icon::FILE) {
+            return glyph;
+        }
+    }
+    match kind {
+        "level" | "map" => tag(FourCC(*b"scnr")),
+        "field" => (icon::SLIDERS, theme::DIM),
+        "placement" | "object" => (icon::CROSSHAIR, theme::DIM),
+        "scope" | "panel" | "tab" => (icon::LAYERS, theme::DIM),
+        "package" => (icon::PACKAGE, theme::DIM),
+        "voice" => (icon::SOUND, theme::DIM),
+        "project" => (icon::FOLDER, theme::DIM),
+        "command" | "method" | "item" => (icon::ZAP, theme::DIM),
+        _ => (icon::FILE, theme::DIM),
+    }
+}
+
 /// The word a non-tag row's chip shows.
 fn kind_word(kind: &str) -> Option<&'static str> {
     Some(match kind {
@@ -330,10 +363,10 @@ fn kind_word(kind: &str) -> Option<&'static str> {
     })
 }
 
-/// A section's row count, marked when `command.list` cut the answer at
-/// [`LIMIT`] rows and there may be more.
-fn count_text(count: usize, rows: usize) -> String {
-    if rows >= LIMIT { format!("{count}+") } else { count.to_string() }
+/// The line under a list `command.list` cut at [`LIMIT`] rows: said once,
+/// so no section's count claims more than it lists.
+fn cut_note(rows: usize) -> Option<String> {
+    (rows >= LIMIT).then(|| format!("The first {LIMIT} results: type more to narrow them"))
 }
 
 /// Why a tag of another level cannot open beside the front tab.
@@ -906,7 +939,7 @@ impl PaletteUi {
                 let selected = self.cursor == i;
                 let hit = match item {
                     Item::Header { section, count } => {
-                        header(ui, &self.entries, section, &count_text(count, self.entries.len()));
+                        header(ui, &self.entries, section, &count.to_string());
                         false
                     }
                     Item::Entry(e) => entry_row(ui, &self.entries[e], i, selected, &words, open_map.as_deref()),
@@ -922,6 +955,9 @@ impl PaletteUi {
                 if reveal && selected && !ui.is_item_visible() {
                     ui.set_scroll_here_y(0.5);
                 }
+            }
+            if let Some(note) = cut_note(self.entries.len()) {
+                ui.text_disabled(note);
             }
         });
         activated
@@ -1119,7 +1155,8 @@ impl PaletteUi {
             return;
         }
         // Commands and the rest: the name, its description, its key.
-        ui.text_colored(theme::DIM, icon::ZAP);
+        let (shape, colour) = row_glyph(kind, id);
+        ui.text_colored(colour, shape);
         ui.same_line();
         ui.text(text(entry, "label"));
         if let Some(word) = kind_word(kind) {
@@ -1245,18 +1282,7 @@ fn entry_row(
 ) -> bool {
     let kind = text(entry, "kind");
     let tag = tag_parts(text(entry, "id"));
-    let (glyph, glyph_colour) = match (kind, &tag) {
-        (_, Some((_, group, _))) => theme::type_glyph::tag(*group),
-        ("level" | "map", _) => theme::type_glyph::tag(FourCC(*b"scnr")),
-        ("field", _) => (icon::SLIDERS, theme::DIM),
-        ("placement" | "object", _) => (icon::CROSSHAIR, theme::DIM),
-        ("scope" | "panel" | "tab", _) => (icon::LAYERS, theme::DIM),
-        ("package", _) => (icon::PACKAGE, theme::DIM),
-        ("voice", _) => (icon::SOUND, theme::DIM),
-        ("project", _) => (icon::FOLDER, theme::DIM),
-        ("command" | "method", _) => (icon::ZAP, theme::DIM),
-        _ => (icon::FILE, theme::DIM),
-    };
+    let (glyph, glyph_colour) = row_glyph(kind, text(entry, "id"));
     let [x, y] = ui.cursor_screen_pos();
     let right = x + ui.content_region_avail_width();
     let height = theme::row_h();
@@ -1464,9 +1490,19 @@ mod tests {
     }
 
     #[test]
-    fn a_cut_answer_counts_as_at_least_that_many() {
-        assert_eq!(count_text(5, 12), "5");
-        assert_eq!(count_text(5, LIMIT), "5+");
+    fn a_recent_document_keeps_its_type_glyph() {
+        let scnr = theme::type_glyph::tag(FourCC(*b"scnr"));
+        assert_eq!(row_glyph("recent", "recent:map:Ascension"), scnr);
+        assert_eq!(row_glyph("level", "level:h2:ascension"), scnr);
+        let vehi = theme::type_glyph::tag(FourCC(*b"vehi"));
+        assert_eq!(row_glyph("recent", "recent:vehi:objects\\vehicles\\banshee\\banshee:banshee"), vehi);
+        assert_eq!(row_glyph("recent", "recent:playlists:Playlists").0, icon::FILE);
+    }
+
+    #[test]
+    fn a_cut_answer_says_so_once_under_the_list() {
+        assert_eq!(cut_note(12), None);
+        assert!(cut_note(LIMIT).is_some_and(|n| n.contains(&LIMIT.to_string())));
     }
 
     #[test]
