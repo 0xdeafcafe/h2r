@@ -9,7 +9,7 @@ use tags::geometry_write::{EncodedSection, ResourceData, SectionData, encode_sec
 use tags::pc_bitmap::{self, FLAG_PC, FLAG_SWIZZLED, Image};
 use tags::pc_geometry::{self, PcVertexKind};
 use tags::repo::{Body, Error, LooseTag, Node, Origin, RawRes, Result, TagKey, Tree, Value, sha256};
-use tags::structure::BUCKET_SECTION;
+use tags::structure::{BUCKET_SECTION, STRUCTURE_SECTION};
 use tags::{PixelFormat, TextureKind};
 
 const KEY: &str = "test\\resources";
@@ -317,6 +317,14 @@ struct Place {
 const SBSP_INSTANCE: Place = Place {
     group: b"sbsp",
     root: 0x23c,
+    block: 0x138,
+    element: 0xc8,
+    raw: 0x28,
+};
+/// A water definition's geometry info (`sbsp +0x214`, the info at `+0x10`).
+const SBSP_WATER: Place = Place {
+    group: b"sbsp",
+    root: 0x23c,
     block: 0x214,
     element: 0xac,
     raw: 0x10,
@@ -480,4 +488,65 @@ fn decorator_geometry_with_an_inline_descriptor_goes_to_vista_and_back() {
     let back = to_xbox(&pc.tag, PcKind::Vista, &mut reader(&made)).unwrap();
     assert_eq!(back.tag, xbox, "the tree comes back");
     assert_eq!(back.made[0].1, s.block, "the Xbox block comes back");
+}
+
+/// A water section (`0x44` bytes) of `n` vertices: u16 `indices` at `+0x20`
+/// and float positions in the stream at `+0x38`.
+fn water_section(indices: &[u16], n: usize) -> EncodedSection {
+    let res = |kind, field, secondary, bytes: Vec<u8>| ResourceData {
+        kind,
+        unknown_1: 2,
+        field,
+        secondary,
+        declared_size: bytes.len() as u32,
+        bytes: Some(bytes),
+    };
+    let mut descriptor = vec![0u8; 0x20];
+    descriptor[0] = 0x01;
+    descriptor[1] = 12;
+    let positions: Vec<f32> = (0..n).flat_map(|i| [i as f32, 0.5 * i as f32, 0.0]).collect();
+    let resources = vec![
+        res(ResourceKind::Block, 0x20, 2, bytes_of(indices, u16::to_le_bytes)),
+        res(ResourceKind::Block, 0x38, 0x20, descriptor),
+        res(ResourceKind::VertexBuffer, 0x38, 0, bytes_of(&positions, f32::to_le_bytes)),
+    ];
+    encode_section(&STRUCTURE_SECTION, &SectionData::new(vec![0; 0x44], resources)).unwrap()
+}
+
+/// The u16 indices of a section's block at `+0x20` and the count its
+/// struct holds there.
+fn water_indices(s: &EncodedSection) -> (Vec<u16>, u32) {
+    let r = s.resources.iter().find(|r| r.kind == ResourceKind::Block && r.field_offset == 0x20).unwrap();
+    let at = 8 + s.section_size as usize + r.offset.unwrap() as usize;
+    let ix = s.block[at..at + r.size as usize].chunks_exact(2).map(|c| half(c, 0)).collect();
+    (ix, word(&s.block, 8 + 0x20))
+}
+
+#[test]
+fn water_quads_become_vista_triangles_and_come_back() {
+    // Two quads of an invented 3 by 2 grid.
+    let quads = [0u16, 3, 4, 1, 1, 4, 5, 2];
+    let s = water_section(&quads, 6);
+    let xbox = geometry_tag(&SBSP_WATER, &s, 0);
+    let pc = to_pc(&xbox, PcKind::Vista, &mut reader(&store_of([&s.block]))).unwrap();
+    let want = pc_geometry::water_to_pc(&s).unwrap();
+    assert_eq!(pc.made.len(), 1);
+    assert_eq!(pc.made[0].1, want.block, "the Vista block");
+    assert_eq!(water_indices(&want), (vec![0, 3, 1, 1, 3, 4, 1, 4, 2, 2, 4, 5], 12));
+    let made = store_of(pc.made.iter().map(|(_, b)| b));
+    let back = to_xbox(&pc.tag, PcKind::Vista, &mut reader(&made)).unwrap();
+    assert_eq!(back.tag, xbox, "the tree comes back");
+    assert_eq!(back.made[0].1, s.block, "the Xbox block comes back");
+    assert_eq!(water_indices(&s), (quads.to_vec(), 8));
+}
+
+#[test]
+fn indices_outside_a_water_definition_are_left_as_they_are() {
+    let quads = [0u16, 3, 4, 1, 1, 4, 5, 2];
+    let s = water_section(&quads, 6);
+    let xbox = geometry_tag(&SBSP_INSTANCE, &s, 0);
+    // Float positions are the same bytes on both sides, so nothing changes.
+    let pc = to_pc(&xbox, PcKind::Vista, &mut reader(&store_of([&s.block]))).unwrap();
+    assert_eq!((pc.tag, pc.made.len()), (xbox, 0));
+    assert_eq!(water_indices(&pc_geometry::to_pc(&s).unwrap()), (quads.to_vec(), 8));
 }
