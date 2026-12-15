@@ -57,7 +57,8 @@ pub struct Hit {
     /// `+0`: the entry fraction of the leaf segment.
     pub fraction: u32,
     /// `+4`: the guest address of the crossed plane. A wide BSP has no
-    /// guest planes: read [`Hit::crossed`] from [`Bsp::planes`].
+    /// guest planes, so it is 0 there: read [`Hit::crossed`] from
+    /// [`Bsp::planes`]. No address is ever made from a wide index.
     pub plane_addr: u32,
     /// The crossed plane's index, sign-extended as the context's `+0x24`
     /// holds it ([`Outcome::plane`] at the hit).
@@ -194,6 +195,27 @@ pub mod context {
 }
 
 impl Outcome {
+    /// What R and the context show the guest of a walk on a wide BSP
+    /// (docs/engine/wide-geometry.md, "Ids at the guest boundary"): a hit
+    /// keeps its fraction, flags and material, and has no plane address,
+    /// leaf, surface, plane word or breakable index (`+4` 0, `+8` and `+0xc`
+    /// none, `+0x10` 0, `+0x15` 0); the context's crossed plane is none.
+    /// Each names guest BSP memory a wide BSP does not have, and no lifted
+    /// caller of C or D reads one after a level walk (the census in
+    /// docs/engine/notes/2026-12-14-geometry-id-sinks.md). The leaf list
+    /// and the previous leaf stay: a leaf names the structure's own leaf
+    /// table, which the guest keeps.
+    pub fn hide_wide_ids(&mut self) {
+        if let Some(h) = &mut self.hit {
+            h.plane_addr = 0;
+            h.leaf = NONE;
+            h.surface = NONE;
+            h.plane = 0;
+            h.breakable = 0;
+        }
+        self.plane = NONE;
+    }
+
     /// The context fields the caller reads after the walk.
     pub fn write_context<E>(
         &self,
@@ -495,9 +517,14 @@ impl<G: GuestRead> Walk<'_, G> {
                     } else {
                         boundary::plane_word(surface.plane, surface.flipped())?
                     };
+                    let plane_addr = if self.bsp.is_wide() {
+                        0
+                    } else {
+                        self.bsp.plane_addr(self.out.plane)
+                    };
                     self.out.hit = Some(Hit {
                         fraction: t0,
-                        plane_addr: self.bsp.plane_addr(self.out.plane),
+                        plane_addr,
                         crossed: self.out.plane,
                         leaf: lookup,
                         surface: s,

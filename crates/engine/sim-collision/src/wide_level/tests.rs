@@ -1,5 +1,5 @@
-//! The wide hit store: keys, replacement, copies, clearing and its bound;
-//! and the installed level the readers go through.
+//! The wide hit store: keys, replacement, held hits, clearing and its
+//! bounds; and the installed level the readers and the world go through.
 use super::*;
 use crate::Segment;
 use crate::bsp::{NONE, encode_collision};
@@ -32,15 +32,45 @@ fn a_record_s_newer_hit_replaces_its_older_one() {
 }
 
 #[test]
-fn a_copy_names_the_same_hit() {
+fn a_result_that_is_not_a_wide_hit_forgets_the_record_s_hits() {
     let mut hits = WideHits::new();
-    hits.insert(hit(0x100, 7, 70_000));
-    assert!(hits.copy(0x100, 0x200, 7));
-    assert_eq!(hits.surface(0x200, 7), Some((0, SurfaceId::new(70_000))));
-    // A copy of a record with no wide hit leaves the target with none.
-    assert!(!hits.copy(0x300, 0x200, 7));
-    assert_eq!(hits.surface(0x200, 7), None);
-    assert_eq!(hits.surface(0x100, 7), Some((0, SurfaceId::new(70_000))));
+    hits.insert(hit(0x100, 7, 1));
+    hits.insert(hit(0x100, 8, 2));
+    hits.insert(hit(0x200, 8, 3));
+    assert!(hits.forget_record(0x100));
+    assert!(!hits.forget_record(0x100));
+    assert_eq!((hits.surface(0x100, 7), hits.surface(0x100, 8)), (None, None));
+    assert_eq!(hits.surface(0x200, 8), Some((0, SurfaceId::new(3))));
+}
+
+/// The rest record: a held hit outlives its tick, the record's next copy
+/// replaces it, a copy of a result with no wide hit drops it.
+#[test]
+fn a_held_hit_lasts_across_ticks_until_its_record_is_written_again() {
+    const J: u32 = 0x100;
+    const REST: u32 = 0x8000;
+    let mut hits = WideHits::new();
+    hits.insert(hit(J, 7, 70_000));
+    assert!(hits.hold(J, 7, REST));
+    assert_eq!(hits.held(REST).map(|h| (h.record, h.surface)), Some((REST, SurfaceId::new(70_000))));
+    // Ticks go by and J's own hits are cleared: the held one stays.
+    hits.clear(20);
+    assert!(hits.is_empty());
+    assert_eq!(hits.held(REST).map(|h| h.surface), Some(SurfaceId::new(70_000)));
+    // The record is written again from a newer wide hit: replaced.
+    hits.insert(hit(J, 21, 80_000));
+    assert!(hits.hold(J, 21, REST));
+    assert_eq!(hits.held_len(), 1);
+    assert_eq!(hits.held(REST).map(|h| (h.tick, h.surface)), Some((21, SurfaceId::new(80_000))));
+    // Then from a result with no wide hit (the wrong tick names none):
+    // the record holds none.
+    assert!(!hits.hold(J, 22, REST));
+    assert_eq!(hits.held(REST), None);
+    assert!(!hits.release(REST));
+    // A release drops one explicitly.
+    assert!(hits.hold(J, 21, REST + 4));
+    assert!(hits.release(REST + 4));
+    assert_eq!(hits.held_len(), 0);
 }
 
 #[test]
@@ -69,6 +99,21 @@ fn past_the_bound_the_oldest_hit_goes_and_is_counted() {
 }
 
 #[test]
+fn past_their_own_bound_the_oldest_held_hit_goes_and_is_counted() {
+    assert_eq!(MAX_HELD_HITS, 2048);
+    let mut hits = WideHits::new();
+    hits.insert(hit(0x100, 9, 5));
+    let n = MAX_HELD_HITS as u32;
+    for i in 0..n + 2 {
+        assert!(hits.hold(0x100, 9, 0x10_0000 + 4 * i));
+    }
+    assert_eq!((hits.held_len(), hits.held_dropped()), (MAX_HELD_HITS, 2));
+    assert_eq!((hits.len(), hits.dropped()), (1, 0), "J's hits have their own bound");
+    assert_eq!(hits.held(0x10_0000), None);
+    assert!(hits.held(0x10_0000 + 4 * (n + 1)).is_some());
+}
+
+#[test]
 fn a_level_takes_a_block_whole_or_not_at_all() {
     const AT: u32 = 0x1000;
     let b = synth::wall(0);
@@ -89,12 +134,15 @@ fn a_level_takes_a_block_whole_or_not_at_all() {
     assert!(level.bsp(1).is_some_and(|b| b.is_wide() && b.addr() == 0));
 }
 
-/// The one test of the installed level and its hits: the readers W3c's
-/// replacements call.
+/// The one test of the installed level, so no other test of this crate
+/// sees a level installed: the readers, J's held hits and the world's
+/// lookup. The name is an address no other test's BSP lies at.
 #[test]
 fn the_installed_level_answers_the_readers() {
     const AT: u32 = 0x1000;
+    const NAME: u32 = 0x00e1_0000;
     const RECORD: u32 = 0x00d0_0000;
+    const REST: u32 = 0x00d1_0000;
     let b = synth::wall(0);
     let mut img = Image::new(0, AT as usize + b.size() as usize);
     b.write(AT, |a, d| img.put(a, d));
@@ -102,10 +150,22 @@ fn the_installed_level_answers_the_readers() {
     let wide = Bsp::decode(&img, AT, header, &CONSTS).unwrap().wide(&img).unwrap();
     let mut level = WideLevel::new();
     let id = level
-        .add_block(&encode_collision(&[wide]), &GeoLimits::RETAIL, &CONSTS, &[AT])
+        .add_block(&encode_collision(&[wide]), &GeoLimits::RETAIL, &CONSTS, &[NAME])
         .unwrap();
     let bsp = level.bsp(id).unwrap().clone();
+    assert!(!installed() && named(NAME).is_none());
     install(level);
+    assert!(installed());
+    assert_eq!(named(NAME).map(|(i, b)| (i, Arc::ptr_eq(&b, &bsp))), Some((id, true)));
+    assert!(named(0).is_none() && named(AT).is_none());
+
+    // The world hands the wide BSP for its name without reading a header:
+    // the guest image holds nothing at the name.
+    static EPOCH: sim_core::Epoch = sim_core::Epoch::new();
+    let world = crate::CollisionWorld::new(&EPOCH);
+    let got = world.bsp(&img, NAME, || panic!("a wide BSP is not decoded")).unwrap();
+    assert!(Arc::ptr_eq(&got, &bsp));
+    assert_eq!(world.stats().bsps, 0, "nothing of it is held in the world's budget");
 
     let q = Segment {
         flags: 1,
@@ -120,16 +180,23 @@ fn the_installed_level_answers_the_readers() {
         plane: NONE,
     };
     let h = bsp.vector_test(&img, &q, 0, 0, q.fraction).unwrap().hit.unwrap();
+    assert_eq!(h.plane_addr, 0, "no address is made from a wide index");
     hits().insert(WideHit::new(id, &h, RECORD, 5));
     assert_eq!(surface_of(RECORD, 5), Some((id, SurfaceId::new(0))));
     let plane = plane_of(RECORD, 5).unwrap();
     assert_eq!((plane.id, plane.flip), (PlaneId::new(0), false));
     assert_eq!(plane.plane, [1.0f32.to_bits(), 0, 0, 0]);
+    // The item's rest record copies it in tick 5 and reads it later.
+    assert!(hits().hold(RECORD, 5, REST));
     clear_hits(6);
     assert_eq!(surface_of(RECORD, 5), None);
+    assert_eq!(held_surface_of(REST), Some((id, SurfaceId::new(0))));
+    assert_eq!(held_plane_of(REST), Some(plane));
 
     hits().insert(WideHit::new(id, &h, RECORD, 6));
     install(WideLevel::new());
-    assert!(level().is_none());
+    assert!(level().is_none() && !installed());
+    assert!(named(NAME).is_none());
     assert_eq!(surface_of(RECORD, 6), None, "the hits go with their level");
+    assert_eq!(held_surface_of(REST), None, "and the held ones");
 }

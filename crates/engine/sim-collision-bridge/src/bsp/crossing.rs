@@ -198,8 +198,14 @@ impl Machine<'_> {
 
 impl Exit {
     /// The exit for `plan`, entered with `entry`, or `None` when the walk
-    /// is straight, hits, or runs the matcher at any leaf.
+    /// is straight, hits, or runs the matcher at any leaf. A wide BSP
+    /// never takes this exit: its frame holds node and plane addresses
+    /// in guest BSP memory, which a wide BSP does not have; it commits
+    /// R and the context instead.
     pub(super) fn model(entry: &CpuAbi, g: &impl CollisionMemory, plan: &Plan) -> Option<Self> {
+        if plan.wide {
+            return None;
+        }
         let o = &plan.outcome;
         if o.straight.is_some() || o.hit.is_some() {
             return None;

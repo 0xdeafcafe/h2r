@@ -263,7 +263,14 @@ pub(super) fn mopp_revision(g: &mut Guest, code: u32) -> Result<u64, Bail> {
 /// The Guest guard excludes a write between arming/checking these pages
 /// and gathering or committing the call. The token travels with the
 /// reader, so switching Guests on another executor cannot relabel it.
+///
+/// A wide BSP's name (docs/engine/wide-geometry.md) answers from host
+/// memory that no guest write reaches: it reads as immutable, `(0, 0)`,
+/// and arms no watch.
 pub(super) fn revision(g: &mut Guest, addr: u32) -> Result<(u64, u64), Bail> {
+    if sim_collision::wide_level::named(addr).is_some() {
+        return Ok((0, 0));
+    }
     static SOURCES: LazyLock<Mutex<Sources>> = LazyLock::new(Mutex::default);
     SOURCES
         .lock()
