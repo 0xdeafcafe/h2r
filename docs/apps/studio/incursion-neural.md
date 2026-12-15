@@ -293,7 +293,7 @@ rebuilds a removed panel.
 
 | Evidence | What it establishes |
 |---|---|
-| Native `capacity` trace row | A [pool snapshot](../../extensions/agent/agent-api-world.md#simpools) at the opening and after crew starts or refusals. Compare map-local drops and process-wide path search deltas. A failed read records an error. |
+| Native `capacity` trace row | A [pool snapshot](../../extensions/agent/agent-api-world.md#simpools) at the opening, crew start or refusal and objective completion. Compare map-local drops with changes in process-wide path searches and `render_effects.particles.skipped.capacity`. Renderer totals come from a separate read. Missing renderer data is null. |
 | Offline `journey` row | `index`, `signals`, `plan`, `report`, `policy`, `attempt`, `rejections` and `seam_checked`. The solver checks each join starting at the opening. If all four attempts fail, the call reports the causes. |
 | Live `proposal` trace row | Links the policy output to the observation and queued decision or refusal. A revision can replace the unseen proposal. |
 | Live `reveal` trace row | Names the actual published plan and source. If no proposal is ready or the upload is definitively refused, a checked reserve can open the exit. Look for `committed_by: "fallback"` in status. |

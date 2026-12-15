@@ -20,13 +20,22 @@ use std::{collections::VecDeque, sync::mpsc::SyncSender};
 const ENCOUNTER: &str = "incursion.encounter";
 const STATUS: &str = "incursion.status";
 
-// One read at a transition. Never hold the trace lock during a game call.
+// One game boundary per transition. The renderer answers independently
+// and its counters are process totals. Never hold the lock during a call.
 fn trace_pools(link: &mut dyn GameLink, shared: &Shared, index: u32, stage: &str) {
     if link.has("sim.pools") && shared.lock().unwrap().active() {
         let snapshot = link.call("sim.pools", json!({}))
             .unwrap_or_else(|error| json!({"error":error}));
+        let render = if link.has("render.stats") && snapshot.get("error").is_none() {
+            match link.call("render.stats", json!({})) {
+                Ok(mut stats) => stats.get_mut("effects").map(Value::take).unwrap_or_default(),
+                Err(error) => json!({"error":error}),
+            }
+        } else {
+            Value::Null
+        };
         shared.lock().unwrap().record(json!({"kind":"capacity","stage":stage,
-            "index":index,"snapshot":snapshot}));
+            "index":index,"snapshot":snapshot,"render_effects":render}));
     }
 }
 
@@ -877,6 +886,9 @@ impl Run {
         }
         if status["objective_complete"] == true && self.encounter["objective_complete"] != true {
             self.watch.event(tick, "objective_complete");
+            if self.native {
+                trace_pools(link, shared, self.index, "objective");
+            }
         }
         if status["alive"] != self.encounter["alive"] {
             self.watch.event(tick, "squad_changed");

@@ -411,6 +411,7 @@ impl GameLink for Game {
         let settled = now + if self.handover { 74 } else { 3 };
         Ok(match method {
             "sim.pools" => json!({"at":{"map_ticks":now}}),
+            "render.stats" => json!({"effects":{"particles":{"drawn":42}}}),
             "edit.map" => {
                 if self.fault == Fault::PauseAtReveal && self.paused_once {
                     let mut state = self.shared.lock().unwrap();
@@ -975,8 +976,15 @@ fn invalid_native_ground_or_nonce_never_authorizes_another_start() {
 
 #[test]
 fn native_handover_uses_last_web_commit_and_retires_each_original_nonce() {
-    let (game, _, result) = trial_source(false, Fault::Native, true, Some(42));
+    let (game, rows, result) = trial_source(false, Fault::Native, true, Some(42));
     result.unwrap();
+    let samples: Vec<_> = rows.iter().filter(|row| row["kind"] == "capacity").collect();
+    assert_eq!(samples[0]["stage"], "opening");
+    assert_eq!(samples.iter().filter(|row| row["stage"] == "crew").count(), 2);
+    for row in samples {
+        assert!(row["snapshot"]["at"]["map_ticks"].is_u64());
+        assert_eq!(row["render_effects"]["particles"]["drawn"], 42);
+    }
     assert_eq!(game.webs, 6);
     assert_eq!(game.stops, [1, 2]);
     assert_eq!(game.starts.len(), 2);
