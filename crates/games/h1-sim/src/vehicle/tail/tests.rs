@@ -199,7 +199,9 @@ fn a_sharp_change_on_the_ground_crashes() {
 
 #[test]
 fn a_sliding_grounded_point_plays_its_materials_effect() {
-    let p = phys(vec![point(1, 0.25), point(0, 0.25)]);
+    // The first point a hull's (metallic, no powered mass point), the
+    // second a wheel's.
+    let p = phys(vec![point(1, 0.25), MassPoint { powered: 0, ..point(0, 0.25) }]);
     let t = TailWords { material_effects: true, ..TailWords::default() };
     // Sliding at 1.25 along (0.6, 0.8), 0.1 into flat stone at z 2.
     let slide = Record {
@@ -213,11 +215,12 @@ fn a_sliding_grounded_point_plays_its_materials_effect() {
     };
     let slow = Record { tangent: [0.01, 0.0, 0.0], ..slide };
     let air = Record { flags: 0, ..slide };
+    let still = [0.0; 3];
     let mut events = Vec::new();
-    material_effects(&[slide, slide], &p, &t, &mut events);
-    material_effects(&[slow, air], &p, &t, &mut events);
+    material_effects(&[slide, slide], &p, still, &t, &mut events);
+    material_effects(&[slow, air], &p, still, &t, &mut events);
     assert_eq!(events.len(), 2);
-    let StepEvent::MaterialEffect { material, position, direction, scale, metal, rolling, point: _ } = events[0].clone() else {
+    let StepEvent::MaterialEffect { material, position, direction, scale, wheel, point: _, .. } = events[0].clone() else {
         panic!("a material effect: {:?}", events[0]);
     };
     assert_eq!(material, Some("hard_terrain_stone"));
@@ -228,37 +231,31 @@ fn a_sliding_grounded_point_plays_its_materials_effect() {
     // Half the normal, and the slide's direction times `cos 30`.
     assert!((direction[0] - 0.866_025_4 * 0.6).abs() < 1e-6 && (direction[1] - 0.866_025_4 * 0.8).abs() < 1e-6);
     assert_eq!(direction[2], 0.5);
-    assert_eq!((scale, metal, rolling), (1.0, true, false));
-    let StepEvent::MaterialEffect { metal, rolling, .. } = events[1].clone() else { panic!() };
-    assert!(!metal, "the second point is not metallic");
-    assert!(!rolling, "a tyre whose forward is none slides across it");
+    assert_eq!((scale, wheel), (1.0, None), "the hull point rides no powered mass point");
+    let StepEvent::MaterialEffect { wheel, .. } = events[1].clone() else { panic!() };
+    assert_eq!(wheel, Some(0), "the first wheel");
 
-    // A tyre moving along its forward rolls; across it, it slides.
+    // The slide across the forward and the vehicle's speed, per second.
     events.clear();
     let along = Record { forward: [0.6, 0.8, 0.0], ..slide };
     let athwart = Record { forward: [0.8, -0.6, 0.0], ..slide };
-    material_effects(&[slide, along], &p, &t, &mut events);
-    material_effects(&[slide, athwart], &p, &t, &mut events);
-    let rolls: Vec<bool> = events
+    material_effects(&[slide, along], &p, [0.3, 0.4, 0.0], &t, &mut events);
+    material_effects(&[slide, athwart], &p, [0.3, 0.4, 0.0], &t, &mut events);
+    let read: Vec<(u8, f32, f32)> = events
         .iter()
         .map(|e| match e {
-            StepEvent::MaterialEffect { rolling, .. } => *rolling,
+            StepEvent::MaterialEffect { point, slip, speed, .. } => (*point, *slip, *speed),
             _ => panic!("{e:?}"),
         })
         .collect();
-    assert_eq!(rolls, [false, true, false, false], "the metal point never rolls");
-    let points: Vec<u8> = events
-        .iter()
-        .map(|e| match e {
-            StepEvent::MaterialEffect { point, .. } => *point,
-            _ => panic!("{e:?}"),
-        })
-        .collect();
-    assert_eq!(points, [0, 1, 0, 1], "each effect names its mass point");
+    assert_eq!(read.iter().map(|r| r.0).collect::<Vec<_>>(), [0, 1, 0, 1], "each effect names its mass point");
+    assert!(read.iter().all(|r| (r.2 - 15.0).abs() < 1e-4), "0.5 a tick is 15 a second: {read:?}");
+    assert!(read[1].1.abs() < 1e-4, "along its forward, no slide across it: {read:?}");
+    assert!((read[3].1 - 37.5).abs() < 1e-3, "athwart, all 1.25 a tick across it: {read:?}");
 
     // None named: nothing.
     events.clear();
-    material_effects(&[slide, slide], &p, &TailWords::default(), &mut events);
+    material_effects(&[slide, slide], &p, still, &TailWords::default(), &mut events);
     assert_eq!(events, vec![]);
 }
 

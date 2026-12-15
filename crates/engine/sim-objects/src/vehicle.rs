@@ -453,8 +453,9 @@ pub trait VehicleHost {
         _position: [f32; 3],
         _direction: [f32; 3],
         _scale: f32,
-        _metal: bool,
-        _rolling: bool,
+        _wheel: Option<u8>,
+        _slip: f32,
+        _speed: f32,
     ) -> impl Future<Output = ()> + Send {
         logging::gap!((), "vehicle: this host spawns no registered step's material effect");
         std::future::ready(())
@@ -674,8 +675,8 @@ async fn step_events<H: VehicleHost>(
             StepEvent::Sound { sound, scale } => host.step_sound(body, object, sound, scale).await,
             StepEvent::RiderDamage => riders(host, body).await,
             StepEvent::CollisionDamage { scale } => host.step_collision_damage(body, object, scale).await,
-            StepEvent::MaterialEffect { point, material, position, direction, scale, metal, rolling } => {
-                host.step_material_effect(body, object, point, material, position, direction, scale, metal, rolling).await
+            StepEvent::MaterialEffect { point, material, position, direction, scale, wheel, slip, speed } => {
+                host.step_material_effect(body, object, point, material, position, direction, scale, wheel, slip, speed).await
             }
             StepEvent::Effect { position, forward, normal, scale } => {
                 host.step_effect(body, object, position, forward, normal, scale).await

@@ -389,10 +389,11 @@ impl VehicleHost for Fake {
         position: [f32; 3],
         direction: [f32; 3],
         scale: f32,
-        metal: bool,
-        rolling: bool,
+        wheel: Option<u8>,
+        slip: f32,
+        speed: f32,
     ) {
-        self.log(format!("step_material_effect {point} {material:?} {position:?} {direction:?} {scale} {metal} {rolling}"));
+        self.log(format!("step_material_effect {point} {material:?} {position:?} {direction:?} {scale} {wheel:?} {slip} {speed}"));
     }
     async fn step_contacts_end(&mut self, _: &mut ObjectRecord, _: u32) {
         self.contacts_ended += 1;
@@ -962,8 +963,9 @@ fn a_registered_steps_sounds_damage_and_effects_reach_the_host() {
             position: [1.0, 2.0, 3.0],
             direction: [0.0, 0.0, 1.0],
             scale: 0.75,
-            metal: false,
-            rolling: true,
+            wheel: Some(1),
+            slip: 0.5,
+            speed: 6.0,
         },
         StepEvent::Effect { position: [4.0, 5.0, 6.0], forward: [1.0, 0.0, 0.0], normal: [-1.0, 0.0, 0.0], scale: 0.125 },
     ];
@@ -974,7 +976,7 @@ fn a_registered_steps_sounds_damage_and_effects_reach_the_host() {
             "step_sound Suspension 0.25",
             "step_sound Crash 1",
             "step_collision_damage 0.5",
-            "step_material_effect 2 Some(\"dirt\") [1.0, 2.0, 3.0] [0.0, 0.0, 1.0] 0.75 false true",
+            "step_material_effect 2 Some(\"dirt\") [1.0, 2.0, 3.0] [0.0, 0.0, 1.0] 0.75 Some(1) 0.5 6",
             "step_effect [4.0, 5.0, 6.0] [1.0, 0.0, 0.0] [-1.0, 0.0, 0.0] 0.125",
         ],
         "in the order emitted, and nothing of Halo 2's update"

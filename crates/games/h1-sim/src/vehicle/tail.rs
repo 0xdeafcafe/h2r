@@ -52,8 +52,9 @@ const LIFT: f32 = f32::from_bits(0x3b44_9ba6);
 const SLIDE_SHARE: f32 = f32::from_bits(0x3f5d_b3d7);
 /// The most suspension bytes the vehicle holds (`+0x44c..+0x453`).
 pub const SUSPENSION_BYTES: usize = 8;
-/// Mass point flag bit 0: metallic (`0x37452`, **S**).
-const METALLIC: u32 = 1 << 0;
+/// Halo 1's ticks a second: the step's velocities are per tick, the
+/// speeds a material effect carries per second (Halo 2's).
+const TICKS: f64 = crate::gravity::TICKS_PER_SECOND;
 
 /// `0x35ec8`'s clamp, as the tail inlines it: below 0 is 0, above 1 is 1,
 /// and NaN passes (both compares are false).
@@ -192,18 +193,26 @@ pub fn crash(pose: &Pose, saved: [f32; 3], records: &[Record], tail: &TailWords,
 /// at the contact, just above the surface, facing half the normal plus
 /// the slide's direction times `cos 30`.
 ///
-/// Each effect names its mass point and says whether the point rolls: a
-/// point that is not metallic (a tyre) whose slide across its forward
-/// (`+0x10`) is no more than the same 0.03. Halo 1 plays both alike; a
-/// host that keeps a hold per point and tells a rolling tyre from a
-/// sliding one (Halo 2's contact holds do) reads them. This is the skid
-/// measure: the state's `slide` is the driver's sideways throttle
-/// (`0x3977a`), which a wheeled vehicle's turn leaves at 0.
-pub fn material_effects(records: &[Record], phys: &Phys, tail: &TailWords, events: &mut Vec<StepEvent>) {
+/// Each effect names its mass point and carries what Halo 2's contact
+/// holds sort a friction point by (`0x228f30`): the point's ordinal among
+/// the points that ride a powered mass point (the wheels and treads, the
+/// points Halo 2 gives friction points; a hull point has none), its slide
+/// across its forward (`+0x10`) and the vehicle's speed, both per second.
+/// Halo 1 plays every point alike. This is the skid measure: the state's
+/// `slide` is the driver's sideways throttle (`0x3977a`), which a wheeled
+/// vehicle's turn leaves at 0.
+pub fn material_effects(records: &[Record], phys: &Phys, velocity: [f32; 3], tail: &TailWords, events: &mut Vec<StepEvent>) {
     if !tail.material_effects {
         return;
     }
+    let v = velocity.map(f64::from);
+    let speed = ((v[0] * v[0] + v[1] * v[1]) + v[2] * v[2]).sqrt() * TICKS;
+    let mut wheels = 0u8;
     for (i, (r, mp)) in records.iter().zip(&phys.points).enumerate() {
+        let wheel = (mp.powered >= 0).then(|| {
+            wheels += 1;
+            wheels - 1
+        });
         if r.flags & flag::GROUND == 0 {
             continue;
         }
@@ -221,15 +230,15 @@ pub fn material_effects(records: &[Record], phys: &Phys, tail: &TailWords, event
             st(ld(r.plane[1]) * 0.5 + ld(st(inv * t[1]))),
             st(ld(r.plane[2]) * 0.5 + ld(st(inv * t[2]))),
         ];
-        let metal = mp.flags & METALLIC != 0;
         events.push(StepEvent::MaterialEffect {
             point: i as u8,
             material: h2_material(r.material),
             position,
             direction,
             scale: st(clamp01(k)),
-            metal,
-            rolling: !metal && !(across(t, r.forward.map(ld)) > ld(SLIDE)),
+            wheel,
+            slip: (across(t, r.forward.map(ld)) * TICKS) as f32,
+            speed: speed as f32,
         });
     }
 }
