@@ -493,9 +493,7 @@ label, the guest call lists it declares and its installer.
 call lists and runs its installer in `ALL`'s order. A slice fills its
 own module's row and edits no shared function. A standalone port of
 `engine::sim_physics::PORTS` stands down at a typed entry's point as at a
-body's (`sim_bridge::sim_physics`): the node matrices `bd090` is the
-typed entry of `sim_bridge::sim_post_pose`, not the port
-`sim.port.pose_matrix`.
+body's (`sim_bridge::sim_physics`).
 
 The object core's entries install the same way. `sim_bridge::sim_transforms`
 replaces the transform setters and getters (`b7430`, `b7740`, `b9dd0`,
