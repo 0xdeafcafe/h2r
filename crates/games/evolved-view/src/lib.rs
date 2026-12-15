@@ -5,6 +5,9 @@
 
 use std::path::Path;
 
+/// The stable key used by Studio's game registry.
+pub const GAME: &str = "evolved";
+
 /// A source tag family used to describe the parts of a level.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TagSource {

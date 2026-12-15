@@ -44,6 +44,8 @@ pub enum OpenWith {
     Select(String),
     /// A map of the Halo 1 source the user opened.
     SelectHalo1(String),
+    /// A Campaign Evolved IoStore level, shown read-only from its source.
+    Evolved { path: PathBuf, map: String },
 }
 
 /// What a card does.
@@ -159,11 +161,12 @@ pub fn judge<K: Eq + Hash>(items: &[(K, u8)]) -> Vec<Verdict> {
 impl OpenWith {
     /// The game and lower-case file stem this opens: one level whichever
     /// source it comes from.
-    pub fn identity(&self) -> (Game, String) {
+    pub fn identity(&self) -> Option<(String, String)> {
         match self {
-            Self::Content { kind, map, .. } => (kind.game(), map.to_ascii_lowercase()),
-            Self::Select(stem) => (Game::Halo2, stem.to_ascii_lowercase()),
-            Self::SelectHalo1(stem) => (Game::Halo1, stem.to_ascii_lowercase()),
+            Self::Content { kind, map, .. } => Some((kind.game().label().to_owned(), map.to_ascii_lowercase())),
+            Self::Select(stem) => Some((Game::Halo2.label().to_owned(), stem.to_ascii_lowercase())),
+            Self::SelectHalo1(stem) => Some((Game::Halo1.label().to_owned(), stem.to_ascii_lowercase())),
+            Self::Evolved { path, map } => Some(("Campaign Evolved".to_owned(), format!("{}:{map}", path.display()))),
         }
     }
 
@@ -172,6 +175,7 @@ impl OpenWith {
         match self {
             Self::Content { kind, path, map } => super::Action::OpenContent { kind, path, map },
             Self::SelectHalo1(stem) => super::Action::SelectHalo1Map(stem),
+            Self::Evolved { path, map } => super::Action::SelectEvolvedMap { path, map },
             Self::Select(stem) => super::Action::SelectMap(stem),
         }
     }
@@ -358,6 +362,32 @@ impl App {
         let mut covered_h2 = false;
         let mut covered_h1 = false;
         for f in found {
+            if f.game == evolved_view::GAME {
+                let Some(tab) = tabs.iter_mut().find(|t| t.key == f.game) else { continue };
+                for mode in MODES {
+                    let mut entries: Vec<_> = f.levels.iter().filter(|l| l.mode == mode).map(|l| Entry {
+                        id: format!("here-evolved-{}", l.stem),
+                        title: l.stem.clone(),
+                        stem: l.stem.clone(),
+                        line: format!("{} · read only", f.edition),
+                        mode,
+                        what: What::Open(OpenWith::Evolved { path: f.path.clone(), map: l.stem.clone() }),
+                        current: self.loaded_evolved() == Some((f.path.as_path(), l.stem.as_str())),
+                        card: None,
+                        picture: None,
+                        package_dir: None,
+                        tip: Some("Campaign Evolved IoStore level inventory".to_owned()),
+                        edition: f.edition.to_owned(),
+                        rank: 0,
+                        also: Vec::new(),
+                    }).filter(|e| looks(e, "")).collect();
+                    if !entries.is_empty() {
+                        sorted(&mut entries, mode);
+                        tab.groups.push(Group { label: format!("{} · {}", f.edition, mode.label()), entries });
+                    }
+                }
+                continue;
+            }
             let Some(kind) = Kind::from_slug(f.slug) else { continue };
             let Some(tab) = tabs.iter_mut().find(|t| t.key == f.game) else { continue };
             let id = kind.source_id(&f.path);
@@ -569,8 +599,10 @@ impl App {
         for f in found {
             let kind = Kind::from_slug(f.slug);
             let id = kind.map(|k| k.source_id(&f.path));
-            let state = kind.map_or("unsupported", |k| self.content_state_of(k, id.as_deref().unwrap_or_default()));
-            let opens_now = kind.is_some_and(|k| opens(k).is_ok());
+            let evolved = f.game == evolved_view::GAME;
+            let state = if evolved { "available" } else { kind.map_or("unsupported", |k| self.content_state_of(k, id.as_deref().unwrap_or_default())) };
+            let opens_now = evolved || kind.is_some_and(|k| opens(k).is_ok());
+            let id = id.or_else(|| evolved.then(|| format!("{}:{}", f.slug, f.path.display())));
             let game = self.game_label(&games, f.game);
             sources.push(json!({
                 "id": id, "game": f.game, "game_label": game, "source": f.slug, "edition": f.edition,

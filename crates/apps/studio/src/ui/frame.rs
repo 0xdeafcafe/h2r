@@ -1308,6 +1308,10 @@ impl Studio {
         let window = pinned(ui.window(&key), r, WindowFlags::empty());
         window.build(|| {
             super::interact::panel(ui, super::interact::Panel::Fields);
+            if let Some(view) = app.evolved_view() {
+                self.evolved_inspector(ui, app, view);
+                return;
+            }
             if let Some(view) = app.halo1_view() {
                 self.halo1_inspector(ui, app, view);
                 return;

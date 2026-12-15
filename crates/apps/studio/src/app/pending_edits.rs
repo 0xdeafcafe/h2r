@@ -288,7 +288,7 @@ pub(super) fn leaves_map(app: &App, action: &Action) -> bool {
         Action::OpenMapPack(key) => {
             app.pack_entry(key).is_some_and(|m| app.opened_pack_map() != Some(m.map.as_str()))
         }
-        Action::SelectHalo1Map(_) => true,
+        Action::SelectHalo1Map(_) | Action::SelectEvolvedMap { .. } => true,
         Action::OpenAsset { asset, map: Some(name) } | Action::OpenFields { asset, map: Some(name) } => {
             !asset.starts_with("package:")
                 && (app.loaded.as_deref() != Some(name.as_str())

@@ -10906,6 +10906,7 @@ dependencies = [
  "dear-imguizmo",
  "dev-texture",
  "editor-core",
+ "evolved-view",
  "film",
  "firefight",
  "firefight-kit",

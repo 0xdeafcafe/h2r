@@ -351,6 +351,8 @@ pub enum Action {
     OpenMapPack(String),
     /// Show a map of the open Halo 1 source, read-only.
     SelectHalo1Map(String),
+    /// Show a Campaign Evolved container's inventory, read-only.
+    SelectEvolvedMap { path: PathBuf, map: String },
     /// Draw a converted map's Halo 1 source over it.
     SetOverlay(bool),
     SetLayers(Layers),
@@ -818,7 +820,7 @@ impl Action {
             {
                 dirty_map()
             }
-            Action::SelectHalo1Map(_) => dirty_map(),
+            Action::SelectHalo1Map(_) | Action::SelectEvolvedMap { .. } => dirty_map(),
             Action::OpenAsset { asset, map: Some(name) } | Action::OpenFields { asset, map: Some(name) }
                 if !asset.starts_with("package:")
                     && (app.loaded.as_deref() != Some(name.as_str())
@@ -1022,6 +1024,9 @@ pub struct App {
     /// The Halo 1 map shown read-only, and its name.
     h1_view: Option<h1_view::view::H1View>,
     h1_loaded: Option<String>,
+    /// The Campaign Evolved container shown read-only, and its source.
+    evolved_view: Option<evolved_view::EvolvedView>,
+    evolved_loaded: Option<(PathBuf, String)>,
     /// The store level shown (`halo3_guardian`), when the open level came from
     /// the tag store (`app::store_levels`).
     store_loaded: Option<String>,
@@ -1336,6 +1341,8 @@ impl App {
             h1_map_groups: HashMap::new(),
             h1_view: None,
             h1_loaded: None,
+            evolved_view: None,
+            evolved_loaded: None,
             store_loaded: None,
             compare: None,
             layers: Layers::default(),
@@ -1864,7 +1871,7 @@ impl App {
 
     fn run_action(&mut self, action: Action) {
         if matches!(&action,
-            Action::SelectMap(_) | Action::SelectHalo1Map(_) | Action::OpenMapPack(_) | Action::OpenContent { .. }
+            Action::SelectMap(_) | Action::SelectHalo1Map(_) | Action::SelectEvolvedMap { .. } | Action::OpenMapPack(_) | Action::OpenContent { .. }
             | Action::OpenStoreLevel { .. } | Action::OpenPackageEntry(_) | Action::OpenAsset { .. } | Action::OpenFields { .. }
             | Action::SetTool(_) | Action::Show(_) | Action::OpenDoc(_)
             | Action::OpenText | Action::OpenFonts | Action::OpenForge | Action::OpenFilms | Action::OpenClips | Action::OpenFilm(_) | Action::OpenShot(_) | Action::OpenEngineVr | Action::OpenPage(_) | Action::Go(_) | Action::OpenCinematicDrafts { .. }
@@ -1932,6 +1939,10 @@ impl App {
             Action::SelectHalo1Map(name) => {
                 self.remember_level(tags_side::Opened::Halo1(name.clone()));
                 self.select_halo1_map(&name)
+            }
+            Action::SelectEvolvedMap { path, map } => {
+                self.remember_level(tags_side::Opened::Evolved { path: path.display().to_string(), map: map.clone() });
+                self.select_evolved_map(&path, &map)
             }
             Action::SetOverlay(on) => self.layers.set(LayerId::Halo1, on),
             Action::SetLayers(layers) => self.layers = layers,
@@ -2826,6 +2837,24 @@ impl App {
         }
         if self.try_open_halo1(path) {
             return Ok(());
+        }
+        if path.is_dir() {
+            let facts = level_sources::Facts::gather(path);
+            let no_maps = facts.dirs.iter().all(|dir| dir.maps.is_empty());
+            let has_evolved = level_catalog::registry().find(&facts).iter().any(|source| {
+                source.game == evolved_view::GAME && !source.levels.is_empty()
+            });
+            if no_maps && has_evolved {
+                self.set_content_folder(path.to_owned());
+                if !self.content_wait(std::time::Duration::from_secs(60)) {
+                    return Err(format!("{}: Campaign Evolved source scan did not finish", path.display()));
+                }
+                let levels = self.content().map_or(0, |found| {
+                    found.levels.iter().filter(|source| source.game == evolved_view::GAME).map(|source| source.levels.len()).sum::<usize>()
+                });
+                self.info(format!("opened Campaign Evolved source {} ({levels} levels)", path.display()));
+                return Ok(());
+            }
         }
         match MapSource::open(path) {
             Ok(source) => {

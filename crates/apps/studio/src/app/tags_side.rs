@@ -110,6 +110,8 @@ pub enum Opened {
     Select(String),
     /// A map of the Halo 1 source the user opened.
     Halo1(String),
+    /// A Campaign Evolved level in a Windows IoStore source.
+    Evolved { path: String, map: String },
 }
 
 impl Opened {
@@ -120,6 +122,7 @@ impl Opened {
             }
             OpenWith::Select(stem) => Self::Select(stem.clone()),
             OpenWith::SelectHalo1(stem) => Self::Halo1(stem.clone()),
+            OpenWith::Evolved { path, map } => Self::Evolved { path: path.to_string_lossy().into_owned(), map: map.clone() },
         }
     }
 
@@ -130,16 +133,18 @@ impl Opened {
                 a == b && p == q && m.eq_ignore_ascii_case(n)
             }
             (Self::Select(a), Self::Select(b)) | (Self::Halo1(a), Self::Halo1(b)) => a.eq_ignore_ascii_case(b),
+            (Self::Evolved { path: a, map: m }, Self::Evolved { path: b, map: n }) => a == b && m.eq_ignore_ascii_case(n),
             _ => false,
         }
     }
 
     /// The game and stem this opens, whichever source it came from.
-    pub fn identity(&self) -> Option<(cmd_import::Game, String)> {
+    pub fn identity(&self) -> Option<(String, String)> {
         Some(match self {
-            Self::Content { slug, map, .. } => (cmd_import::Kind::from_slug(slug)?.game(), map.to_ascii_lowercase()),
-            Self::Select(stem) => (cmd_import::Game::Halo2, stem.to_ascii_lowercase()),
-            Self::Halo1(stem) => (cmd_import::Game::Halo1, stem.to_ascii_lowercase()),
+            Self::Content { slug, map, .. } => (cmd_import::Kind::from_slug(slug)?.game().label().to_owned(), map.to_ascii_lowercase()),
+            Self::Select(stem) => (cmd_import::Game::Halo2.label().to_owned(), stem.to_ascii_lowercase()),
+            Self::Halo1(stem) => (cmd_import::Game::Halo1.label().to_owned(), stem.to_ascii_lowercase()),
+            Self::Evolved { path, map } => ("Campaign Evolved".to_owned(), format!("{path}:{map}")),
         })
     }
 
@@ -153,6 +158,9 @@ impl Opened {
                 }
                 (Self::Halo1(stem), OpenWith::Content { kind, map, .. }) => {
                     kind.game() == cmd_import::Game::Halo1 && stem.eq_ignore_ascii_case(map)
+                }
+                (Self::Evolved { path, map }, OpenWith::Evolved { path: other_path, map: other_map }) => {
+                    path == &other_path.to_string_lossy() && map.eq_ignore_ascii_case(other_map)
                 }
                 _ => false,
             }
@@ -168,6 +176,7 @@ impl Opened {
             Self::Content { slug, path, map } => json!({"with": "content", "slug": slug, "path": path, "map": map}),
             Self::Select(stem) => json!({"with": "select", "map": stem}),
             Self::Halo1(stem) => json!({"with": "halo1", "map": stem}),
+            Self::Evolved { path, map } => json!({"with": "evolved", "path": path, "map": map}),
         }
     }
 
@@ -177,6 +186,7 @@ impl Opened {
             "content" => Self::Content { slug: v["slug"].as_str()?.to_owned(), path: v["path"].as_str()?.to_owned(), map },
             "select" => Self::Select(map),
             "halo1" => Self::Halo1(map),
+            "evolved" => Self::Evolved { path: v["path"].as_str()?.to_owned(), map },
             _ => return None,
         })
     }
@@ -302,7 +312,7 @@ pub fn resolve<'a, 'c>(recent: &[Recent], catalog: &'a Catalog<'c>) -> Vec<Shown
             let found = found.or_else(|| {
                 let id = r.with.identity()?;
                 entries.iter().find_map(|e| match &e.what {
-                    What::Open(with) if with.identity() == id => Some((*e, with.clone())),
+                    What::Open(with) if with.identity().as_ref() == Some(&id) => Some((*e, with.clone())),
                     _ => None,
                 })
             });

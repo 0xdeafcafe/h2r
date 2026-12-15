@@ -361,6 +361,13 @@ pub const METHODS: &[MethodDef] = &[
         "null",
     ),
     def(
+        "evolved.open",
+        "Open one Campaign Evolved container from the Open level catalog as a read-only source inventory: the level's tag sources, mount point and UE asset counts. Uses the same SelectEvolvedMap action as a picker card; reads the user's container data only",
+        r#"{"path":"string (the discovered Paks source folder)","map":"string (a level container stem from source.maps, e.g. pakchunk510-windows)","discard?":"boolean"}"#,
+        r#"{"map":"string","source":"string","log":"[string]"}"#,
+        r#"{"path":"$PAKS","map":"pakchunk510-windows"}"#,
+    ),
+    def(
         m::ASSET_LIST,
         "The browser's rows. root tags (the default): every tag of the tags tree by path, one row for a tag all its maps hold alike and `variants` (each with its maps) where they differ, plus the tags packages add (`new`, badge `new in <package>`); a tag an edit line touches has badge `edited by <package>`. With the store's catalogue (`tag_repo_build::catalogue`, `assets.idx`) a tag's contents are its assets by hash: files that differ only in what ties them to their map are one asset, `hash` is the tag's asset when it has one, each entry of `variants` is one asset (`hash`, `files`, `variant`, `maps`) and `used` names the keys whose tags reference it. Without a catalogue, or with a stale one (a line in `problems`), a content is a file and `variants` lists them (`variant`, `maps`). root packages: the set (a package per row), or with `package` that package's items. root live: the server's offer (none is held offline). `kind` is Maps, Objects, Models, Animations, Bitmaps, Shaders, Effects, Sounds, Screens, HUDs, Strings, Other, a tag group, or Voices (a `voice:<id>` row for each character and the announcer, with `state` no dataset, dataset, fine-tuned or announcer, `minutes`, `pending_asr` and `tuned`); `map` keeps what that map holds; every word of `query` must match the path, group, kind or a package id",
         r#"{"root?":"tags|packages|live","package?":"string","kind?":"string","map?":"string","query?":"string","limit?":"integer"}"#,
@@ -1502,6 +1509,12 @@ impl Api {
             "get_started" => get_started(app, method),
             "rules" if method == m::RULES_VIEW => Ok(app.rules_view.report(self.window)),
             "source" | "doc" => docs::call(app, method, &p),
+            "evolved" if method == "evolved.open" => {
+                let path = std::path::PathBuf::from(p.str("path")?);
+                let map = p.str("map")?.to_owned();
+                let log = app.perform(crate::app::Action::SelectEvolvedMap { path: path.clone(), map: map.clone() }, p.bool("discard")?).map_err(|why| err(code::REFUSED, why.to_string()))?;
+                Ok(json!({"map": map, "source": path.display().to_string(), "log": log}))
+            }
             "command" => self.command(app, method, &p, &methods),
             "shell" if method == m::SHELL_MENU => self.shell_menu(app, &p),
             "shell" if method == m::SHELL_MENUS => crate::app::commands::menu_bar::list(app, &p),
