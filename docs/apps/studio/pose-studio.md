@@ -16,7 +16,11 @@ by hand or by a sound's lip-sync curve, and see it drawn. **Tools > Pose**
 opens it, a full-width page of the strip (`page:pose`). The pose is a
 one-frame animation document on the graph's skeleton (`App::anim_new_pose`),
 so every edit is one undo step of it and the Animation window's code poses,
-samples and composes it; the page forks none of it.
+samples and composes it; the page forks none of it. Its steps are the
+graph's document's: Edit > Undo and Redo, Cmd+Z with the page in front
+and `pose.undo` all take the graph's newest step (`Doc::Tag(graph)`,
+`EditOwner::Doc`, `App::doc_step`,
+[studio-flow.md](studio-flow.md#shared-patterns)).
 
 ## How it works
 
@@ -39,7 +43,7 @@ samples and composes it; the page forks none of it.
 | Opening makes (or finds again) the pose document for the map and object and frames the stage on the model's bounds | `App::pose_open` |
 | The first open picks a character by itself: Master Chief, else an Elite, else the shown map's first biped | `ui::pose::first_pick` |
 | A bone set is a key at frame 0; a dial or gizmo drag merges into one undo step | `App::pose_set`, `anim_edit::Gesture` (`begin_gesture`) |
-| With the page in front and a character on it, Cmd+Z, Shift+Cmd+Z and Edit > Undo and Redo take the pose document's steps and nothing behind the page; each step is named for the menu (**Undo Rotate l_forearm**, **Undo Reset pose**, **Undo Mirror pose**, **Undo Apply pose "salute"**). The graph's tab in the Animation window never takes a pose step | `EditOwner::Pose`, `App::pose_title`, `AnimDoc::name_step`, `App::anim_step_serial` |
+| With the page in front and a character on it, Cmd+Z, Shift+Cmd+Z and Edit > Undo and Redo take the graph document's steps, the pose's among them, and nothing behind the page; a pose step is named for the menu (**Undo Rotate l_forearm**, **Undo Reset pose**, **Undo Mirror pose**, **Undo Apply pose "salute"**), a step of another of the graph's documents reads **Undo in** the graph | `EditOwner::Doc(Doc::Tag(graph))`, `App::pose_title`, `App::pose_step_title`, `AnimDoc::name_step`, `App::doc_next_serial` |
 | Unkeyed bones are the model's rest; the mouth's overlay goes over the pose; worlds compose parent first | `Loaded::pose`, `App::anim_doc_pose_mouth` |
 | The stage draws the posed model through a resident preview renderer; the picture is cached on (document, revision, mouth weight) | `pose::draw`, `scenario_edit::native_view::preview::Portrait` |
 
@@ -181,8 +185,8 @@ call the functions the page's controls call and share its state.
   with a note naming the inherited graph.
 - Lip sync reads the sound's first permutation of its first pitch range.
 - Brows have no slider: brow bones are posed with the dials.
-- Undo and redo are the app's (Cmd+Z, Edit > Undo) and `pose.undo`; the
-  head has no buttons for them.
+- Undo and redo are the graph document's (Cmd+Z, Edit > Undo) and
+  `pose.undo`; the head has no buttons for them.
 - A pose is kept while Studio runs, per map and object; it is not saved as
   an animation.
 - The list covers the source's maps (disc or maps folder); levels of the

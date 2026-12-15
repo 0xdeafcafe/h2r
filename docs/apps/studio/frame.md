@@ -215,7 +215,7 @@ same asset opens the same tab from any of them:
 | A Problems row (`App::open_problem`) | the script (`Key("rules")`), a tag's field (`Field`), a package (`Key`), the browser's reveal (`Level`), a tool (`Tool`) |
 | A review (`App::review_open`) | a bitmap's tag (`Doc`), a screen (`Key("ui")`), a tag (`Key`), a plan's read (`Level`) |
 | A pick in the viewport over Tags (`ui::dispatch_actions`), a field's placement reference | `Tool(Scenario)` |
-| A reference followed in a tag, a row of a tag list (`ui::frame::hop`) | `Hop` (`App::hop_lens_to`) |
+| A reference followed in a tag, a row of a tag list (`ui::frame::hop`) | `Hop` (`App::hop_to`) |
 | A row of Game content | `Key(row id)`: a map variant opens Forge, a film or a clip Captures |
 
 A route that edits the level brings World forward (`App::open_world`): a

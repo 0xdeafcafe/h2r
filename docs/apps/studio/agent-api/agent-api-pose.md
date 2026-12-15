@@ -26,7 +26,7 @@ case) or index.
 | `pose.select` | `{node?, step?}` | `{selected, name}` |
 | `pose.reset` | `{node?}` | `{removed}` |
 | `pose.mirror` | `{node?}` | `{wrote: [bone]}` |
-| `pose.undo` | `{redo?}` | `{moved, can_undo, can_redo, undo_step, redo_step}` |
+| `pose.undo` | `{redo?}` | `{moved, can_undo, can_redo, undo_step, redo_step}`: the newest step of the graph's document, as Cmd+Z takes it; `undo_step` and `redo_step` name a pose step, null for another document's |
 | `pose.camera` | `{view?, frame?, zoom?, orbit?, reset?}` | `{yaw, pitch, zoom, pan}` |
 | `pose.panel` | `{left?, right?, right_folded?, drawer?, tool?, space?, bones_hidden?}` | `{left, right, right_folded, drawer, tool, space, bones_hidden}` |
 | `pose.presets` | `{}` | `{presets: [{name, from, bones}]}` |

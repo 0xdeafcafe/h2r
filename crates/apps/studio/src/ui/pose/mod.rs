@@ -10,7 +10,7 @@
 //! is a rail too, each tab opening as a drawer over the stage.
 //!
 //! Every control calls `app::pose` (the same functions `pose.*` calls);
-//! an edit is one step on the app's undo stack (`EditOwner::Pose`), a drag
+//! an edit is one step of its graph's document (`EditOwner::Doc`), a drag
 //! one step however long. The stage's mouse and keys are in `stage.rs`,
 //! listed once in `keys::POSE`.
 

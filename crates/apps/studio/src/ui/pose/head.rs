@@ -7,7 +7,7 @@ use super::*;
 /// page said (a failure, a save, a reset) as the body's stat line. The
 /// head holds no commands: Change… is the Character card's, Reset pose and
 /// Mirror pose the Whole pose card's, and Undo and Redo the app's (Cmd+Z,
-/// Edit > Undo: `EditOwner::Pose`).
+/// Edit > Undo: a step of the graph's document, `EditOwner::Doc`).
 pub(super) fn head(ui: &Ui, app: &mut App) {
     let subtitle = match &app.pose.character {
         Some(c) => match &c.map {

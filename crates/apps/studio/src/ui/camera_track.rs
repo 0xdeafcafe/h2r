@@ -11,7 +11,7 @@ use std::cell::Cell;
 use dear_imgui_rs::{MouseButton, TableColumnFlags, TableColumnWidth, Ui};
 use jma::camera_track::{self as ct, Point};
 
-use crate::app::App;
+use crate::app::{Action, App};
 use crate::app::assets::camera_track::{self as track, PointEdit};
 use crate::theme;
 
@@ -85,18 +85,19 @@ pub(super) fn draw(ui: &Ui, app: &mut App, asset: &str) {
 
 /// Undo, redo, flip, deselect, ride on the selection, live preview.
 fn controls(ui: &Ui, app: &mut App, asset: &str, anchored: bool, live: Option<&str>, key: &str) {
-    // The same step as the Edit menu's Undo and Redo while this tab is in
-    // front, off when this track's own history has none.
+    // The tab's UndoDoc and RedoDoc, the step the Edit menu and Cmd+Z take
+    // while this tab is in front; off when this track's history has none.
     let (can_undo, can_redo) = app.camera_track_can(asset);
-    let off = theme::off_if(ui, !can_undo, "Nothing to undo");
-    if theme::button(ui, "Undo##ct", theme::ButtonKind::Secondary) {
-        app.camera_track_step(true);
+    let tab = app.tabs().iter().map(|t| t.doc).find(|&d| app.camera_track_tab(d).as_deref() == Some(asset));
+    let off = theme::off_if(ui, !can_undo || tab.is_none(), "Nothing to undo");
+    if theme::button(ui, "Undo##ct", theme::ButtonKind::Secondary) && let Some(doc) = tab {
+        app.dispatch(Action::UndoDoc(doc));
     }
     drop(off);
     ui.same_line();
-    let off = theme::off_if(ui, !can_redo, "Nothing to redo");
-    if theme::button(ui, "Redo##ct", theme::ButtonKind::Secondary) {
-        app.camera_track_step(false);
+    let off = theme::off_if(ui, !can_redo || tab.is_none(), "Nothing to redo");
+    if theme::button(ui, "Redo##ct", theme::ButtonKind::Secondary) && let Some(doc) = tab {
+        app.dispatch(Action::RedoDoc(doc));
     }
     drop(off);
     ui.same_line();

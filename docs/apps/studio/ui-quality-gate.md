@@ -124,7 +124,7 @@ serve capture draws with the
 serve loop's game link (`Api::lend`), so the menu and status match the real
 link, and it never starts a game of its own (`PlayUi::auto_start` is off).
 
-For a command ribbon, pass `menu` as `content`, `rules` or `engine` to the
+For a command ribbon, pass `menu` as `content` or `engine` to the
 serve capture. The menu opens in the offscreen context for that picture
 only. The window refuses this option. Choose either `menu` or `chat`.
 

@@ -763,6 +763,8 @@ impl App {
     /// selected. Refused for an object whose model names no graph or does
     /// not use it, and when its rest and the graph disagree.
     pub fn pose_open(&mut self, object: TagId) -> Result<&Character, AnimError> {
+        // The shown map's tag list names the character and its graph.
+        self.sync_tags();
         let graph = self.face_graph(object)?;
         let key = (self.shown_map_name().map(str::to_owned), object);
         let doc = match self.pose.docs.get(&key).copied().filter(|&d| self.anim_doc_tag(d).is_ok()) {
@@ -956,9 +958,16 @@ impl App {
         }
     }
 
-    /// The name of the step Undo (`undo`) or Redo would take, if it has one.
+    /// The name of the step Undo (`undo`) or Redo of the pose's graph's
+    /// document would take, when that step is the pose's (another document
+    /// of the graph, the Animation tab's, names none).
     pub fn pose_step_title(&self, undo: bool) -> Option<String> {
-        let clip = self.anim_doc(self.pose_character().ok()?.doc).ok()?;
+        let c = self.pose_character().ok()?;
+        let clip = self.anim_doc(c.doc).ok()?;
+        let mine = if undo { clip.step_serial() } else { clip.redo_serial() };
+        if mine.is_none() || mine != self.doc_next_serial(c.graph, undo) {
+            return None;
+        }
         if undo { clip.step_label() } else { clip.redo_label() }.map(str::to_owned)
     }
 
@@ -967,17 +976,21 @@ impl App {
         self.pose_nodes().map_or_else(|_| format!("node {node}"), |n| node_label(n, node))
     }
 
-    /// Undo (or with `redo`, redo) the pose's newest step; whether one moved.
+    /// Undo (or with `redo`, redo) the newest step of the pose's graph's
+    /// document, the step the page's Undo and Cmd+Z take
+    /// (`Action::UndoDoc` on `Doc::Tag(graph)`); whether one moved.
     pub fn pose_undo(&mut self, redo: bool) -> Result<bool, AnimError> {
-        let doc = self.pose_character()?.doc;
-        let clip = self.anim_doc_mut(doc)?;
-        Ok(if redo { clip.redo() } else { clip.undo() })
+        let graph = self.pose_character()?.graph;
+        self.sync_tags();
+        let step = self.doc_step(graph, !redo).map_err(AnimError::Refused)?;
+        Ok(step.is_some())
     }
 
-    /// Whether the pose has a step to undo and one to redo.
+    /// Whether the pose's graph's document has a step to undo and one to
+    /// redo.
     pub fn pose_history(&self) -> Result<[bool; 2], AnimError> {
-        let doc = self.anim_doc(self.pose_character()?.doc)?;
-        Ok([doc.can_undo(), doc.can_redo()])
+        let (undo, redo) = self.doc_can(super::Doc::Tag(self.pose_character()?.graph));
+        Ok([undo, redo])
     }
 
     /// The mouth open by `weight` (0 to 1), by hand: no sound.

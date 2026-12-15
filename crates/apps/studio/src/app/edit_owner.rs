@@ -10,8 +10,8 @@
 //! tags, bitmaps, scripts) and the other dirty tools follow
 //! ([`App::edit_fallback`]). The Fonts page with a font open and the Pose
 //! page with a character are the link pages with stacks of their own: the
-//! font, or the pose ([`EditOwner::Pose`], its steps named "Undo Rotate
-//! l_forearm"), is the whole chain, and a step it lacks is off rather than taken
+//! font, or the pose (its graph's document, `EditOwner::Doc(Doc::Tag(graph))`,
+//! its steps named "Undo Rotate l_forearm"), is the whole chain, and a step it lacks is off rather than taken
 //! from an editor behind the page. The Cinematics page is the cinematic's
 //! history alone ([`EditOwner::Cinematic`]). The game type page's Presets lens is its
 //! own history (`App::presets_step`). A document drawn over the Engine bench
@@ -45,10 +45,6 @@ pub enum EditOwner {
     /// Undo and Redo and the keys run the same call
     /// (`App::cinematic_history_step`).
     Cinematic,
-    /// The posed character's document, while the Pose page is in front
-    /// with a character: its bone edits in order, each titled ("Undo Rotate
-    /// l_forearm", `App::pose_step_title`).
-    Pose,
     /// A tool's stack: for the scenario, the plan draft, block-out
     /// document, edit-mode target or session in that order (the one
     /// `App::undo_redo` runs).
@@ -62,10 +58,13 @@ impl App {
         if self.fonts_in_front() {
             return vec![EditOwner::Font];
         }
-        // The Pose page with a character claims them for the pose, as the
-        // Fonts page does for the font.
-        if self.pose_in_front() {
-            return vec![EditOwner::Pose];
+        // The Pose page with a character on it claims the keys for the pose,
+        // a document of its graph: the Edit menu, Cmd+Z and pose.undo take
+        // the same step.
+        if self.front_page() == super::shell::Page::Link(super::shell::LinkPage::Pose)
+            && let Some(c) = &self.pose.character
+        {
+            return vec![EditOwner::Doc(Doc::Tag(c.graph))];
         }
         // Home and a link page (Strings, Session, Devices, ...) show no
         // editor's stack: the tool behind them is not in front, so a step
@@ -128,7 +127,6 @@ impl App {
             EditOwner::Environment => (self.environment_can_undo(true), self.environment_can_undo(false)),
             EditOwner::Font => self.font_edit.open.as_ref().map_or((false, false), |o| (o.can_undo(), o.can_redo())),
             EditOwner::Cinematic => self.cinematic_can(),
-            EditOwner::Pose => self.pose_history().map_or((false, false), |[u, r]| (u, r)),
             EditOwner::Tool(tool) => match tool {
                 ToolKind::Scenario => {
                     if self.plan_takes_undo() {
@@ -197,7 +195,7 @@ impl App {
     }
 
     /// The Pose page is in front with a character on it: Undo and Redo are
-    /// the pose's alone.
+    /// its graph's document's, and a step it lacks is off.
     pub(crate) fn pose_in_front(&self) -> bool {
         matches!(self.front_page(), super::shell::Page::Link(super::shell::LinkPage::Pose)) && self.pose.character.is_some()
     }
@@ -220,7 +218,6 @@ impl App {
                 self.game_setup.campaign.info.name.clone()
             }
             EditOwner::Doc(doc) => self.doc_title(doc),
-            EditOwner::Pose => self.pose.character.as_ref().map_or_else(|| "Pose".to_owned(), |c| c.name.clone()),
             EditOwner::Water => "Water".into(),
             EditOwner::Environment => "Environment".into(),
             EditOwner::Font => self.font_edit.open.as_ref().map_or("Fonts", |o| o.name.as_str()).to_owned(),
@@ -254,9 +251,6 @@ impl App {
             }
             Some(EditOwner::Font) => self.font_step(!undo),
             Some(EditOwner::Cinematic) => self.run_cinematic(super::CinematicAction::Undo { redo: !undo }),
-            Some(EditOwner::Pose) => {
-                let _ = self.pose_undo(!undo);
-            }
             Some(EditOwner::Tool(tool)) => self.undo_redo(tool, undo),
             None => self.edit_nothing(undo),
         }
@@ -275,7 +269,6 @@ impl App {
                 self.choose_level_tab(super::level_tab::LevelTab::Environment);
             }
             EditOwner::Font => self.open_link_page(super::shell::LinkPage::Fonts),
-            EditOwner::Pose => self.open_link_page(super::shell::LinkPage::Pose),
             EditOwner::Cinematic => {
                 if let Err(why) = self.open_page("cinematics") {
                     self.error(why);
@@ -330,10 +323,15 @@ impl App {
     }
 
     /// The name of the step `owner` would take, for a stack that names its
-    /// steps: the pose's ("Rotate l_forearm"). Others say whose step it is.
+    /// steps: the pose's, on its graph's document while the Pose page is in
+    /// front ("Rotate l_forearm"). Others say whose step it is.
     fn edit_step_title(&self, owner: EditOwner, undo: bool) -> Option<String> {
         match owner {
-            EditOwner::Pose => self.pose_step_title(undo),
+            EditOwner::Doc(Doc::Tag(graph))
+                if self.pose_in_front() && self.pose.character.as_ref().is_some_and(|c| c.graph == graph) =>
+            {
+                self.pose_step_title(undo)
+            }
             _ => None,
         }
     }

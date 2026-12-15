@@ -5,7 +5,7 @@
 //! Look), the empty Bone tab, the folded right column, the left drawer
 //! under 760, the key map, the states (no source, the catalogue reading,
 //! the picker, no match, another map) and Cmd+Z on the page taking back a
-//! turned arm (`EditOwner::Pose`). PNGs in `<temp>/studio-frame-shots/pose/`.
+//! turned arm (a step of the graph's document). PNGs in `<temp>/studio-frame-shots/pose/`.
 use std::path::{Path, PathBuf};
 
 use dear_imgui_rs::Key;
