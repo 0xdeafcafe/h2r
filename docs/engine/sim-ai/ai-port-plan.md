@@ -619,7 +619,7 @@ read by hand):
 | `cs_records` | 10 | `257d61` (retail, hooked) | `258128`: `min(n, 10)` of a scenario count in `2580c0` (**S**: may be a participant bound, not the array's) | lane 5 |
 | `vocalisations` | 15 | `20b992` | none | |
 | `pair_timers` | 8 | | `1df70b` (`cmp bp, 8`) | ported (`pair_timers::f1df6c0`); `sim_game::timers::MAX_TIMERS` is the guest table's size |
-| `player_slots` | 2 | `1c77f9` (block `0x38`) | the guest's block: players `14c320` (swap, writes slots 0 and 1) and `14c540` (delete, clears them); lifted callers of `1c8180` that keep its slot address (`1bbc00` at `1bbc32`, `1bc0b2`, `1fbbab`, the lifted copies of `2678e0`, `2680ac`, `26bb89`) and of `1c8150` (`1bc0bb`, `264ad5`) see slots 0 and 1. Ported, over every slot: `1c7fa0`, `1c7fe0`, `1c8010`, `1c80f0`, `1c8150`, `1c8180`, `1c81c0` (`1c81cd`), `1c8390`, `1b8d80` (`1b8e7a`), `1bbcc0` (`1bbcf8`), `266640` (`26692d`, `266b8b`) | `Limits::player_slots`: `RETAIL` 2, `GAME` `sim_players::PLAYER_CAPACITY` (16). Slots 0 and 1 are the guest's block, the rest `Ai::more_player_slots` (the store's own, saved by `Ai::encode`) |
+| `player_slots` | 2 | `1c77f9` (block `0x38`) | the guest's block: the lifted bodies of the players' swap `14c320` and delete `14c540` empty slots 0 and 1 (`[eax]`, `[eax + 0x1c]`), and their hooks empty the rest (below); the lifted copy of `266640` bounds the index it reads (`26692d`). Ported, over every slot: `1c7fa0`, `1c7fe0`, `1c8010`, `1c80f0`, `1c8150`, `1c8180`, `1c81c0` (`1c81cd`), `1c8390`, `1b8d80` (`1b8e7a`), `1bbcc0` (`1bbcf8`), `266640` (`26692d`, `266b8b`) | `Limits::player_slots`: `RETAIL` 2, `GAME` `sim_players::PLAYER_CAPACITY` (16). Slots 0 and 1 are the guest's block, the rest `Ai::more_player_slots` (the store's own, saved by `Ai::encode`, mirrored to their home in guest memory) |
 | `perception_per_tick` | 5 | `1e2f50` (the slice it marks `selected`, `+0x48`) | the lifted copy `engine/src/ai_update/actors.rs` (`select`, `let mut left = 5`), run only where the AI row is not the Rust one; `262ba0` reads the mark, not a count | `Limits::perception_per_tick`: `RETAIL` 5, `GAME` `u32::MAX` (every live actor). The cursor word (`AiGlobals +0x368`) is `-1` after a tick that selects every actor, which is retail's value when fewer than five are live |
 | teams | 16 | | `pair_timers::SIDE` (the 16 x 16 matrices) | `rules::Limits` holds the team count |
 | `path_nodes`, `path_open` | 64, 64 | none: a Rust value per segment (`path::block::Search`) | `2c3680` (`cmp word [block+0x2a], 0x40`, `cmp word [block+0xd2c], 0x40`); `2c41b0`'s chain (`cmp dx, 0x40`) is held to `path_nodes`; the request cache's four search blocks (`+0x15be4`, `0xdb0` bytes each, a named gap) | ported (`path::block`); `GAME`: 512 each |
@@ -646,21 +646,53 @@ The player slots hold every player the AI knows. `Ai::new` (`RETAIL`) has
 the guest's two; `Ai::default` (`Limits::GAME`) has one a player. A game of
 one or two players fills slots 0 and 1 the way retail does and leaves the
 rest empty, so its bytes match retail's. The entries `1c7fe0`, `1c8010`,
-`1c80f0`, `1c8390`, `1b8d80` and `1bbcc0` answer the lifted callers from
-the store (`AI_PLAYER_SLOTS_EMPTY`, `AI_LEVEL_PLAYER_SLOTS`,
-`AI_PLAYER_SLOT_ADD`, `AI_PLAYER_SLOTS_FORGET_OBJECT`, `AI_SEAT_HELD`,
-`AI_PLAYER_SEAT_NOTICE`). The players' delete `14c540` clears only the
-guest's two, so the store's own slots forget a player that has left the
-players array (`notices::forget_departed_players`) before a player takes
-a slot (`1c80f0`) and before the update reads them (`1c81c0`). `1c8180`
-answers a slot address and stays lifted: its lifted callers find the
-guest's two only. An entry's guest callouts lend the store's own slots
-to the shared store and take them back (`guest::lend_more_player_slots`).
+`1c80f0`, `1c8150`, `1c8180`, `1c8390`, `1b8d80` and `1bbcc0` answer the
+lifted callers from the store (`AI_PLAYER_SLOTS_EMPTY`,
+`AI_LEVEL_PLAYER_SLOTS`, `AI_PLAYER_SLOT_ADD`, `AI_PLAYER_SLOT_INDEX`,
+`AI_PLAYER_SLOT_OF`, `AI_PLAYER_SLOTS_FORGET_OBJECT`, `AI_SEAT_HELD`,
+`AI_PLAYER_SEAT_NOTICE`).
+
+The store's own slots have a home in guest memory, so every slot has an
+address (`guest::home_slot_at`, mapped by `sim-bridge`'s
+`sim_ai_entries::install_player_slots`):
+
+```
+[0x4f55cc] -> | slot 0 | slot 1 |                          the guest's block, 0x38 bytes
+home       -> | "Aips" | slot 2 | slot 3 | ... | slot 15 |  0x18c bytes
+```
+
+A crossing in reads the home into `Ai::more_player_slots`, a crossing
+out writes it back (`Ai::refresh`, `Ai::scatter`). Its first word is
+zero until the first crossing out, and until then a crossing in leaves
+the store's slots alone. With no home (a harness) the store keeps them.
+
+| Function | Lifted callers | What they do with the answer |
+|---|---|---|
+| `1c8180` (`ebx` a player; `eax` the slot's address, 0 for none) | `1bbc00` (`1bbc32`), `1bbf40` (`1bc0b2`), `1fbac0` (`1fbbab`), the lifted copies of `267770` (`2678e0`), `267c50` (`2680ac`), `26ba60` (`26bb89`) | `1bbc00` writes `+4`, `+8`, `+0xa`; `1bbf40` reads them; `1fbac0` writes `+0xc`; the copies read `+0xc`. The answer is the guest block's slot or the home's (`notices::slot_address`), so each reaches any player's slot. `1bbcc0`, `1c9c80` and `25c050` also call it; they are entries that replace the guest |
+| `1c8150` (`edx` a player; `eax` the index, `0x0000ffff` for none) | `1bbf40` (`1bc0bb`), the lifted copy of `264940` (`264ad5`) | `1bbf40` compares it with the actor's `+0x31c`; `264940` stores it in the actor's `+0x310`. The one reader that indexes the block with `+0x310`, the lifted copy of `266640`, bounds it first (`26692d`: `cmp ax, 2`), so an index of 2 to 15 never reads past the block. `1e2570` also calls it; it is an entry that replaces the guest |
+
+The players' delete `14c540` and swap `14c320` stay lifted but for their
+AI part, which runs over the home at the moment the lifted body empties
+slots 0 and 1 (`notices::forget_player`, `guest::forget_player_at_home`;
+in engine mode 1 only, as retail):
+
+| Function | Hook | Player emptied |
+|---|---|---|
+| `14c540` delete | `before` on `PLAYERS_DELETE` (`14c540`) | `eax`, as the body empties slots 0 and 1 (`14c554`) |
+| `14c320` swap, each side | `before` on `ENGINE_PLAYERS_SWAPPED` (`158000`, called only from the swap, once a side) | `ebx`, the side's old datum, before the body empties slots 0 and 1 (`14c4ca`, `14c50f`) and calls `1c80f0` with the new one |
+
+The store's own slots also forget a player that has left the players
+array by another path (`notices::forget_departed_players`) before a
+player takes a slot (`1c80f0`) and before the update reads them
+(`1c81c0`). An entry's guest callouts lend the store's own slots to the
+shared store and take them back (`guest::lend_more_player_slots`).
+
+Tests: `sim-ai/src/player_slots_tests.rs` (three to sixteen players: the
+entries' answers, the home's mirror, the delete and the swap) and the
+`notices` and `top` differentials (one and two, `1c8150` and `1c8180`
+among them).
 
 The perception slice is `Limits::perception_per_tick` actors a tick from the rotating cursor (`actors::actor_update`). Under `RETAIL` the five and the cursor bytes are retail's. Under `GAME` every live actor is selected each tick, so a target seen or moved is refreshed the same tick; the cursor ends at none (`-1`), a value retail itself writes, so a lifted `1e2f50` that reads it afterwards starts from the first actor. The AI runs on the host only (`AiCx::is_client`); every session builds the store with `Ai::default`, so the rate is the build's, not a per-session setting. Tests: `actors::perception_rate_tests`.
-
-Tests: `sim-ai/src/player_slots_tests.rs` (three and four players) and
-the `notices` and `top` differentials (one and two).
 
 Not counts (checked): the `0xff` and `-1` bytes among the actor touchers,
 `0x14` stack adjustments, `1b404a` (`rep stosd` of `0x14` words, a clump-sized

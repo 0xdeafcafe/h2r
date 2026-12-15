@@ -113,6 +113,7 @@ pub fn cases() -> Vec<Case> {
         sim_ai::case!(0x1c9580, "carrier of an object", seed: dirty, args: Args::none().with_reg(Reg::Edi, u32::MAX).with_stack(0, 1), compare: [Ret]),
         sim_ai::case!(0x1c8180, "find a player's slot by handle", seed: one_player, args: Args::none().with_reg(Reg::Ebx, 0x8000_0001), compare: [Ret]),
         sim_ai::case!(0x1c8180, "find the second player's slot", seed: two_players, args: Args::none().with_reg(Reg::Ebx, 0x8000_0002), compare: [Ret]),
+        sim_ai::case!(0x1c8180, "a player with no slot: 0", seed: two_players, args: Args::none().with_reg(Reg::Ebx, 0x8000_0003), compare: [Ret]),
         sim_ai::case!(0x1c9c80, "hurt notice, AI off", seed: |_| {}, args: Args::none().with_reg(Reg::Eax, 0).with_reg(Reg::Edx, 0).with_stack(0, 3).with_stack(1, 0.5f32.to_bits()).with_stack(2, 0).with_stack(3, 0), compare: [Props, PropRefs, Tracks, PlayerSlots, Objects]),
         // No prop references: the walk of `1ca2d0` ends at once, with none (the holder's handle).
         sim_ai::case!(0x1ca2d0, "no prop references, flag clear", seed: dirty, args: Args::none().with_stack(0, 0), compare: [Ret]),

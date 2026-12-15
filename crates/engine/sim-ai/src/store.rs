@@ -51,9 +51,11 @@ pub struct Ai {
     pub globals: AiGlobals,
     /// `[0x4f55cc]`: player slots 0 and 1, the guest's block.
     pub player_slots: PlayerSlots,
-    /// Player slots 2 and up (`Limits::player_slots` less the guest's two): the store's own, in no
-    /// guest memory. A crossing reads and scatters the guest's block and leaves these as they are;
-    /// the section saves them. Slots past the guest's two are reached through [`Ai::player_slot`].
+    /// Player slots 2 and up (`Limits::player_slots` less the guest's two): the store's own. A
+    /// crossing mirrors them to their home in guest memory when the hooks mapped one
+    /// (`guest::set_more_player_slots_home`), so a lifted caller of `1c8180` reaches them by address;
+    /// with none, a crossing leaves them as they are. The section saves them. Slots past the guest's
+    /// two are reached through [`Ai::player_slot`].
     pub more_player_slots: Vec<PlayerSlot>,
     /// `[0x4f55f0]`.
     pub actors: Pool<Actor>,
