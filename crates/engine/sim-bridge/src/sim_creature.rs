@@ -9,28 +9,34 @@
 //! the entry's `esp`). `118b10` and its callee `211680` (with `290190`'s
 //! body), `119c10` and the world position `b9dd0` are Rust:
 //! `sim_objects::creature::{state_flag, take_pending, parent::parent_check}`,
-//! `sim_objects::world_position`.
+//! `sim_objects::world_position`. So are the leaves `119380`, `1197b0`,
+//! `119bc0`, `119500`, `1195c0` (with `119650`) and `11a140`
+//! (`sim_objects::creature::{leaves, unparented}`): the update calls them
+//! directly, and each is a typed entry of its own. A host built with
+//! [`Leaves::Guest`] makes them guest calls instead, for the differential
+//! against the lifted update, which stubs them on both sides.
 //!
 //! | Entry | In | Out |
 //! |---|---|---|
 //! | `118700` | stack: object, `ret 4` | `al` |
 //! | `118b80` | stack: object, `ret 4` | |
+//! | `119380` | stack: object, `&block`, `ret 8` | `al`; the block |
+//! | `1197b0` | stack: object, `ret 4` | `eax` |
+//! | `119500` | `eax` object, `edx` `&block`, stack: word, `ret 4` | `edx` kept |
+//! | `119bc0` | `eax` object | `al` |
+//! | `1195c0` | `edx` object, `ebx` `&block` | `eax` |
+//! | `11a140` | `ebx` object | |
 //!
 //! | Callee | In | Out |
 //! |---|---|---|
 //! | `118f90` | `edx` block | the block |
-//! | `119380` | stack: object, `&block` | `al`; the block |
-//! | `1197b0` | stack: object | |
 //! | `ba1d0` | `eax` object, `ecx` `&frame`, stack: 0 | the frame |
 //! | `1e5bb0` | `eax` block, `ecx` state, `edx` component, `edi` `&out`, `xmm0`, stack: 21 words | the out block |
 //! | `1e6360` | `edi` `&out`, `xmm0`, stack: object, 0 | the out block |
 //! | `1e5af0` | `eax` `&out`, `ecx` up, `edx` state, stack: forward | |
 //! | `1e6120` | `eax` `&out`, `edx` state, `xmm0` 0, stack: 0, 0, flag, 0 | |
 //! | `1e55d0` | `eax` `&block`, stack: state, `&out` | the block |
-//! | `119bc0` | `eax` object | `al` |
 //! | `1c4b00` | `eax` object, `ebx` `&velocity`, stack: 0, word | |
-//! | `119500` | `eax` object, `edx` `&block`, stack: word | `edx` |
-//! | `1195c0` | `edx` object, `ebx` the `edx` above | |
 //! | `b050` | stack: 1, 3, body `+28`, `+30`, radius, `&hits`, 16 | `ax` the count |
 //! | `1df560` | `cx`, `si` words | `al` |
 //! | `1696d0` | `eax` `0x1800038`, `edi` `&out`, stack: object, start, direction, -1, -1 | `al`, the out block |
@@ -42,7 +48,6 @@
 //! | `b7740` | `eax` object, `ecx` `&vector`, `edi` 0, stack: 0 | |
 //! | `b9b90` | `dl` 0, stack: object | |
 //! | `b7360` | `eax` object | |
-//! | `11a140` | `ebx` object | |
 //! | `bba20` | `eax` object | |
 //! | `d6bc0` | stack: object | |
 //! | `baf80` | `ecx` object | `eax` the root |
@@ -51,6 +56,16 @@
 //! | `1d1c10` | `esi` component | `al` |
 //! | `1e68a0` | `eax` `&block`, `ecx` state, `bl` flag, stack: 10 words | the block |
 //! | `1e5a60` | `eax` `&block`, `ecx` `&out`, `ebx` state | the out block |
+//! | `1cb710` | `esi` the animation block, stack: `0xbf600`, object, three words | |
+//! | `2116c0` | `ecx` object, stack: two states | |
+//! | `1cd070` | `eax` state, `ecx` the animation block, stack: five words | `al` |
+//! | `ba350` | `esi` object, stack: rate | |
+//! | `1ccba0` | `eax` the animation block | `eax` |
+//! | `1faf80` | `eax` object, `ebx` body `+154`, stack: four words | `eax` |
+//! | `118e80` | `eax` object, `esi` `&out` | the out vector |
+//! | `11f0d0` | `edi` from, `esi` target, `ebx` `&out`, stack: `dt`, two rates | the out vector |
+//! | `11ce20` | `eax` as `11d180` left it, `ecx`, `edx` two vectors | `xmm0` |
+//! | `109290` | `edi` object, `ebx` `&facing`, stack: two pointers | |
 
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, GuestCall, Ret};
 use guest_layout::points;
@@ -58,15 +73,25 @@ use hooks::Builder;
 use sim_effects::damage;
 use sim_objects::creature::parent::{QUERY_CAPACITY, QUERY_LISTS, QUERY_TYPES, RAY_FLAGS};
 use sim_objects::world_position;
-use sim_objects::creature::{self, CreatureHost, NONE, POST_FRAME, UPDATE_FRAME};
+use sim_objects::creature::{self, CreatureHost, NONE, POST_FRAME, UPDATE_FRAME, leaves, unparented};
 
 use crate::callouts::{Scratch, call};
+pub use crate::sim_device_use::Leaves;
 
 /// The label of the entries.
 pub const LABEL: &str = "creature: typed";
 
 /// The points whose register-level bodies these replace.
-pub const REPLACED: [&points::Point; 2] = [&points::CREATURE_UPDATE, &points::CREATURE_POST_UPDATE];
+pub const REPLACED: [&points::Point; 8] = [
+    &points::CREATURE_UPDATE,
+    &points::CREATURE_POST_UPDATE,
+    &points::CREATURE_ATTACHMENTS,
+    &points::CREATURE_UNPARENTED,
+    &points::CREATURE_SETTLE,
+    &points::CREATURE_QUERY,
+    &points::CREATURE_QUERY_AFTER,
+    &points::CREATURE_COUNTDOWN_END,
+];
 
 const FRAME_INIT: u32 = 0x0011_8f90;
 const ATTACHMENTS: u32 = 0x0011_9380;
@@ -94,6 +119,16 @@ const PULL: u32 = 0x000b_77d0;
 const COMPONENT_CHECK: u32 = 0x001d_1c10;
 const AI_POST: u32 = 0x001e_68a0;
 const AI_POST_OUT: u32 = 0x001e_5a60;
+const ADVANCE: u32 = 0x001c_b710;
+const PENDING: u32 = 0x0021_16c0;
+const INSTALL: u32 = 0x001c_d070;
+const RATE: u32 = 0x000b_a350;
+const TRANSITION_END: u32 = 0x001c_cba0;
+const AI_FRAME: u32 = 0x001f_af80;
+const NODE_POSITION: u32 = 0x0011_8e80;
+const TURN: u32 = 0x0011_f0d0;
+const ANGLE: u32 = 0x0011_ce20;
+const TYPE_VECTORS: u32 = 0x0010_9290;
 
 /// The live host: the guest's memory and guest calls through the entry's
 /// `Cx`, with the retail frame as scratch.
@@ -103,6 +138,7 @@ pub struct CreatureCalls {
     frame: u32,
     /// Stack reserved under the frame beyond it (`reserve`).
     extra: u32,
+    leaves: Leaves,
 }
 
 impl CreatureCalls {
@@ -110,7 +146,18 @@ impl CreatureCalls {
     pub fn new(cx: Cx, bytes: u32) -> Self {
         let scratch = Scratch::new(&cx, bytes);
         let frame = cx.entry().esp.wrapping_sub(bytes);
-        Self { cx, scratch, frame, extra: 0 }
+        Self { cx, scratch, frame, extra: 0, leaves: Leaves::Rust }
+    }
+
+    /// [`CreatureCalls::new`] with the leaves as `leaves` says.
+    pub fn with_leaves(cx: Cx, bytes: u32, leaves: Leaves) -> Self {
+        Self { leaves, ..Self::new(cx, bytes) }
+    }
+
+    /// The entry `esp` a leaf called from the frame with `args` stack
+    /// words has: under its arguments and return address.
+    fn leaf_entry(&self, args: u32) -> u32 {
+        self.frame.wrapping_sub(4 * (args + 1))
     }
 
     fn put(&mut self, addr: u32, bytes: &[u8]) {
@@ -165,10 +212,21 @@ impl CreatureHost for CreatureCalls {
         self.go("creature frame init 118f90", GuestCall::new(FRAME_INIT).edx(block)).await;
     }
     async fn attachments(&mut self, object: u32, out: u32) -> u8 {
-        self.go("creature attachments 119380", GuestCall::new(ATTACHMENTS).args([object, out])).await.eax as u8
+        match self.leaves {
+            Leaves::Rust => leaves::attachments(self, object, out).await,
+            Leaves::Guest => self.go("creature attachments 119380", GuestCall::new(ATTACHMENTS).args([object, out])).await.eax as u8,
+        }
     }
     async fn unparented(&mut self, object: u32) {
-        self.go("creature unparented 1197b0", GuestCall::new(UNPARENTED).args([object])).await;
+        match self.leaves {
+            Leaves::Rust => {
+                let entry = self.leaf_entry(1);
+                unparented::unparented(self, entry, object).await;
+            }
+            Leaves::Guest => {
+                self.go("creature unparented 1197b0", GuestCall::new(UNPARENTED).args([object])).await;
+            }
+        }
     }
     async fn root_velocity(&mut self, object: u32, out: u32) {
         self.go("creature root velocity ba1d0", GuestCall::new(points::OBJECT_ROOT_VELOCITY.base).eax(object).ecx(out).args([0])).await;
@@ -194,18 +252,36 @@ impl CreatureHost for CreatureCalls {
         self.go("creature ai physics 1e55d0", g).await;
     }
     async fn settle(&mut self, object: u32) -> u8 {
-        self.go("creature settle 119bc0", GuestCall::new(SETTLE).eax(object)).await.eax as u8
+        match self.leaves {
+            Leaves::Rust => leaves::settle(self, object) as u8,
+            Leaves::Guest => self.go("creature settle 119bc0", GuestCall::new(SETTLE).eax(object)).await.eax as u8,
+        }
     }
     async fn contact(&mut self, object: u32, velocity: u32, word: u32) {
         let g = GuestCall::new(CONTACT).eax(object).ebx(velocity).args([0, word]);
         self.go("creature contact 1c4b00", g).await;
     }
     async fn query(&mut self, object: u32, block: u32, word: u32) -> u32 {
-        let g = GuestCall::new(QUERY).eax(object).edx(block).args([word]);
-        self.go("creature query 119500", g).await.edx
+        match self.leaves {
+            Leaves::Rust => {
+                leaves::query(self, object, block, word);
+                block
+            }
+            Leaves::Guest => {
+                let g = GuestCall::new(QUERY).eax(object).edx(block).args([word]);
+                self.go("creature query 119500", g).await.edx
+            }
+        }
     }
     async fn query_after(&mut self, object: u32, block: u32) {
-        self.go("creature query 1195c0", GuestCall::new(QUERY_AFTER).edx(object).ebx(block)).await;
+        match self.leaves {
+            Leaves::Rust => {
+                leaves::query_after(self, object, block).await;
+            }
+            Leaves::Guest => {
+                self.go("creature query 1195c0", GuestCall::new(QUERY_AFTER).edx(object).ebx(block)).await;
+            }
+        }
     }
     fn reserve(&mut self, bytes: u32) {
         self.extra = bytes;
@@ -264,7 +340,15 @@ impl CreatureHost for CreatureCalls {
         self.go("creature wake b7360", GuestCall::new(points::OBJECT_WAKE.base).eax(object)).await;
     }
     async fn countdown_end(&mut self, object: u32) {
-        self.go("creature countdown end 11a140", GuestCall::new(COUNTDOWN_END).ebx(object)).await;
+        match self.leaves {
+            Leaves::Rust => {
+                let entry = self.leaf_entry(0);
+                leaves::countdown_end(self, entry, object).await;
+            }
+            Leaves::Guest => {
+                self.go("creature countdown end 11a140", GuestCall::new(COUNTDOWN_END).ebx(object)).await;
+            }
+        }
     }
     async fn wake(&mut self, object: u32) {
         self.go("creature wake bba20", GuestCall::new(points::OBJECT_WAKE_FOR_POST.base).eax(object)).await;
@@ -299,12 +383,54 @@ impl CreatureHost for CreatureCalls {
         let g = GuestCall::new(AI_POST_OUT).eax(block).ecx(out).ebx(state);
         self.go("creature ai post out 1e5a60", g).await;
     }
+
+    async fn advance(&mut self, anim: u32, args: [u32; 5]) {
+        self.go("creature animation advance 1cb710", GuestCall::new(ADVANCE).esi(anim).args(args)).await;
+    }
+    async fn pending(&mut self, object: u32, first: u32, second: u32) {
+        self.go("creature pending states 2116c0", GuestCall::new(PENDING).ecx(object).args([first, second])).await;
+    }
+    async fn install(&mut self, state: u32, anim: u32, args: [u32; 5]) -> u32 {
+        self.go("creature animation install 1cd070", GuestCall::new(INSTALL).eax(state).ecx(anim).args(args)).await.eax
+    }
+    async fn rate(&mut self, object: u32, rate: u32) -> u32 {
+        self.go("creature animation rate ba350", GuestCall::new(RATE).esi(object).args([rate])).await.eax
+    }
+    async fn transition_end(&mut self, anim: u32) -> u32 {
+        self.go("creature transition end 1ccba0", GuestCall::new(TRANSITION_END).eax(anim)).await.eax
+    }
+    async fn ai_frame(&mut self, object: u32, out: u32, args: [u32; 4]) -> u32 {
+        self.go("creature ai frame 1faf80", GuestCall::new(AI_FRAME).eax(object).ebx(out).args(args)).await.eax
+    }
+    async fn node_position(&mut self, object: u32, out: u32) {
+        self.go("creature node position 118e80", GuestCall::new(NODE_POSITION).eax(object).esi(out)).await;
+    }
+    async fn turn(&mut self, from: u32, target: u32, out: u32, args: [u32; 3]) {
+        let g = GuestCall::new(TURN).edi(from).esi(target).ebx(out).args(args);
+        self.go("creature turn 11f0d0", g).await;
+    }
+    async fn orient_from(&mut self, eax: u32, esi: u32, ebx: u32, edi: u32, direction: u32) -> u32 {
+        let g = GuestCall::new(ORIENT).eax(eax).esi(esi).ebx(ebx).edi(edi).args([direction]);
+        self.go("creature orient 11d180", g).await.eax
+    }
+    async fn angle(&mut self, eax: u32, first: u32, second: u32) -> f32 {
+        let g = GuestCall::new(ANGLE).eax(eax).ecx(first).edx(second);
+        f32::from_bits(self.go("creature angle 11ce20", g).await.xmm0 as u32)
+    }
+    async fn type_vectors(&mut self, object: u32, facing: u32, args: [u32; 2]) {
+        self.go("creature type vectors 109290", GuestCall::new(TYPE_VECTORS).edi(object).ebx(facing).args(args)).await;
+    }
 }
 
 /// `118700 (object: stack 0) -> al`; `ret 4`.
 pub async fn creature_update(cx: Cx) -> EntryResult {
+    creature_update_with(cx, Leaves::Rust).await
+}
+
+/// [`creature_update`] with the leaves as `leaves` says.
+pub async fn creature_update_with(cx: Cx, leaves: Leaves) -> EntryResult {
     let object = cx.arg(0)?;
-    let mut host = CreatureCalls::new(cx, UPDATE_FRAME);
+    let mut host = CreatureCalls::with_leaves(cx, UPDATE_FRAME, leaves);
     let did = creature::update(&mut host, object).await;
     Ok(Ret::new(u32::from(did), 4))
 }
@@ -317,21 +443,66 @@ pub async fn creature_post_update(cx: Cx) -> EntryResult {
     Ok(Ret::new(0, 4))
 }
 
+/// `119380 (object, out: stack) -> al`; `ret 8`. Retail stores a 0 byte
+/// over its `out` argument; so does this.
+async fn attachments_entry(cx: Cx) -> EntryResult {
+    let (object, out) = (cx.arg(0)?, cx.arg(1)?);
+    let slot = cx.entry().esp.wrapping_add(8);
+    let mut host = CreatureCalls::new(cx, 0);
+    host.write8(slot, 0);
+    let al = leaves::attachments(&mut host, object, out).await;
+    Ok(Ret::new(u32::from(al), 8))
+}
+
+/// `1197b0 (object: stack 0) -> eax`; `ret 4`.
+async fn unparented_entry(cx: Cx) -> EntryResult {
+    let (object, entry) = (cx.arg(0)?, cx.entry().esp);
+    let eax = unparented::unparented(&mut CreatureCalls::new(cx, 0), entry, object).await;
+    Ok(Ret::new(eax, 4))
+}
+
+/// `119bc0 (eax: object) -> al`; `ret 0`.
+async fn settle_entry(cx: Cx) -> EntryResult {
+    let object = cx.entry().eax;
+    let eax = leaves::settle(&CreatureCalls::new(cx, 0), object);
+    Ok(Ret::new(eax, 0))
+}
+
+/// `119500 (eax: object, edx: block; action: stack 0)`; `ret 4`. `edx`
+/// is the entry's.
+async fn query_entry(cx: Cx) -> EntryResult {
+    let (object, block, action) = (cx.entry().eax, cx.entry().edx, cx.arg(0)?);
+    let eax = leaves::query(&mut CreatureCalls::new(cx, 0), object, block, action);
+    Ok(Ret::new(eax, 4))
+}
+
+/// `1195c0 (edx: object, ebx: block) -> eax`; `ret 0`.
+async fn query_after_entry(cx: Cx) -> EntryResult {
+    let (object, block) = (cx.entry().edx, cx.entry().ebx);
+    let eax = leaves::query_after(&mut CreatureCalls::new(cx, 0), object, block).await;
+    Ok(Ret::new(eax, 0))
+}
+
+/// `11a140 (ebx: object)`; `ret 0`. No caller reads its `eax`; the
+/// entry's is left.
+async fn countdown_end_entry(cx: Cx) -> EntryResult {
+    let (object, entry) = (cx.entry().ebx, cx.entry());
+    leaves::countdown_end(&mut CreatureCalls::new(cx, 0), entry.esp, object).await;
+    Ok(Ret::new(entry.eax, 0))
+}
+
 /// The guest functions the kernels call, declared so the lift keeps them.
+/// The leaves' own addresses are not among them: only a differential
+/// host calls those.
 const CALLS: &[u32] = &[
     FRAME_INIT,
-    ATTACHMENTS,
-    UNPARENTED,
     points::OBJECT_ROOT_VELOCITY.base,
     AI_UPDATE,
     AI_CONVERT,
     AI_VECTORS,
     AI_IDLE,
     AI_PHYSICS,
-    SETTLE,
     CONTACT,
-    QUERY,
-    QUERY_AFTER,
     points::OBJECT_SPATIAL_VISIT.base,
     PAIR_TEST,
     RAY,
@@ -343,7 +514,6 @@ const CALLS: &[u32] = &[
     points::OBJECT_SET_VELOCITY.base,
     REPLICA_PHYSICS,
     points::OBJECT_WAKE.base,
-    COUNTDOWN_END,
     points::OBJECT_WAKE_FOR_POST.base,
     TIMER_END,
     points::OBJECT_ROOT.base,
@@ -352,6 +522,16 @@ const CALLS: &[u32] = &[
     COMPONENT_CHECK,
     AI_POST,
     AI_POST_OUT,
+    ADVANCE,
+    PENDING,
+    INSTALL,
+    RATE,
+    TRANSITION_END,
+    AI_FRAME,
+    NODE_POSITION,
+    TURN,
+    ANGLE,
+    TYPE_VECTORS,
 ];
 
 /// This module's row in the typed entry registry (`crate::typed_entries`).
@@ -369,4 +549,15 @@ pub(crate) fn install(b: &mut Builder) {
     b.raw()
         .implement_async(&points::CREATURE_POST_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(creature_post_update(cx)) })
         .replaces_guest();
+    b.raw().implement_async(&points::CREATURE_ATTACHMENTS, LABEL, |cx| -> EntryFuture { Box::pin(attachments_entry(cx)) }).replaces_guest();
+    b.raw().implement_async(&points::CREATURE_UNPARENTED, LABEL, |cx| -> EntryFuture { Box::pin(unparented_entry(cx)) }).replaces_guest();
+    b.raw().implement_async(&points::CREATURE_SETTLE, LABEL, |cx| -> EntryFuture { Box::pin(settle_entry(cx)) }).replaces_guest();
+    b.raw().implement_async(&points::CREATURE_QUERY, LABEL, |cx| -> EntryFuture { Box::pin(query_entry(cx)) }).replaces_guest();
+    b.raw().implement_async(&points::CREATURE_QUERY_AFTER, LABEL, |cx| -> EntryFuture { Box::pin(query_after_entry(cx)) }).replaces_guest();
+    b.raw()
+        .implement_async(&points::CREATURE_COUNTDOWN_END, LABEL, |cx| -> EntryFuture { Box::pin(countdown_end_entry(cx)) })
+        .replaces_guest();
 }
+
+#[cfg(test)]
+mod tests;

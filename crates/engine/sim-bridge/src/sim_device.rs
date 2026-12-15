@@ -146,7 +146,7 @@ impl DeviceCalls {
                     .ebx(trigger)
                     .edx(object)
                     .args([object, NONE, 1.0f32.to_bits()]);
-                call(&self.cx, "device trigger sound 189060", g).await.eax
+                call(&self.cx, "device trigger sound 189060", g.reserve(depth)).await.eax
             }
             device::TriggerKind::Nothing => body,
         }

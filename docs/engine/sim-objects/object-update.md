@@ -352,6 +352,12 @@ How the body keeps the contract is in "Slice 8 body" below.
 | `11bce0` | `CRATE_UPDATE` | `(object: stack 0) -> al`; `ret 4`. Slot `+40` of `bloc`; kernel `sim_objects::poses_crate::crate_update`, installed by `sim_bridge::sim_poses_crate` | typed entry |
 | `118700` | `CREATURE_UPDATE` | `(object: stack 0) -> al`; `ret 4`. Slot `+40` of `crea` | typed entry |
 | `118b80` | `CREATURE_POST_UPDATE` | `(object: stack 0)`; `ret 4`. Slot `+44` of `crea` | typed entry |
+| `119380` | `CREATURE_ATTACHMENTS` | `(object: stack 0, out: stack 1) -> al`; `ret 8`. Called by `118700` | typed entry (`sim_objects::creature::leaves::attachments`) |
+| `1197b0` | `CREATURE_UNPARENTED` | `(object: stack 0) -> eax`; `ret 4`. Called by `118700` | typed entry (`sim_objects::creature::unparented`) |
+| `119bc0` | `CREATURE_SETTLE` | `(object: eax) -> al` | typed entry (`leaves::settle`) |
+| `119500` | `CREATURE_QUERY` | `(object: eax, block: edx, action: stack 0)`; `ret 4` | typed entry (`leaves::query`) |
+| `1195c0` | `CREATURE_QUERY_AFTER` | `(object: edx, block: ebx) -> eax` | typed entry (`leaves::query_after`, with `119650`) |
+| `11a140` | `CREATURE_COUNTDOWN_END` | `(object: ebx)` | typed entry (`leaves::countdown_end`) |
 | `f8eb0` | `PROJECTILE_STEP` | `(object: stack 0, velocity: stack 1)`; `ret 8`. The projectile step; called by `f8de0` | segment |
 
 ### Slice 6a: unit shell and movement

@@ -1959,7 +1959,9 @@ mod creature {
         #[test]
         fn the_creature_update_matches_lifted() {
             let Some(ram) = image_ram() else { return };
-            let f = |cx: entry::Cx| -> EntryFuture { Box::pin(typed::creature_update(cx)) };
+            // The lifted update still calls the leaves (`119380` and the rest):
+            // both sides keep them stubs.
+            let f = |cx: entry::Cx| -> EntryFuture { Box::pin(typed::creature_update_with(cx, typed::Leaves::Guest)) };
             let callees = callees();
             for seed in 1..=500u64 {
                 let mut r = Rng(seed * 0x9e37_79b9 + 1);
