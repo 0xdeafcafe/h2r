@@ -187,4 +187,28 @@ mod tests {
         assert_eq!(count, 2);
         assert_eq!(e, [0x77, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
     }
+
+    /// Views of a bsp of three clusters whose sound tables hold no pair: `coarse`, `fine` as given.
+    fn sound(fine: Option<crate::tags_l2::FineAudibility>) -> AiTags {
+        let mut t = AiTags::default();
+        let s = crate::tags_l2::BspSound { clusters: 3, fine, coarse: Some(Vec::new()), coarse_at: 0x6_0000, rows: Vec::new() };
+        t.l2 = Lane2Tags::default().with_bsp_sound(s);
+        t
+    }
+
+    /// `249ed0`, `249c20`, `249d60`: a cluster pair past the bsp's tables reads the byte or word the pair names
+    /// past them in guest memory (pair 0, 2 of three clusters is pair 1), a gap each.
+    #[test]
+    fn a_sound_pair_past_the_bsps_tables_reads_the_guests_bytes_there() {
+        let fine = crate::tags_l2::FineAudibility { near: 0.0, far: 10.0, bits: Vec::new(), distance: Vec::new(), bits_at: 0x7_0000, dist_at: 0x8_0000 };
+        let mut w = Words::default();
+        w.put(0x6_0000, 0x0000_8500).put(0x7_0000, 1 << 1).put(0x8_0000, 0x0000_ff00);
+        let (coarse, deaf, distance) = w.run(|| {
+            let with_fine = sound(Some(fine));
+            (crate::perception::sound_coarse(&sound(None), 0, 2), crate::perception::sound_deafened(&with_fine, 0, 2), crate::perception::sound_distance(&with_fine, 0, 2))
+        });
+        assert_eq!(coarse, 0x85);
+        assert!(deaf);
+        assert_eq!(distance, 256.0);
+    }
 }
