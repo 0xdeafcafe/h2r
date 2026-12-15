@@ -43,7 +43,7 @@ pub struct Scan {
 
 impl Scan {
     pub fn start(path: PathBuf, defs: Option<PathBuf>) -> Self {
-        let defs = defs.or_else(|| std::env::var_os("H2_EVOLVED_DEFS").map(PathBuf::from));
+        let defs = defs.or_else(|| std::env::var_os("H2_CAMPAIGN_EVOLVED_DEFS").map(PathBuf::from));
         let scan = Self {
             id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
             state: Arc::new(Mutex::new(State::default())),
@@ -169,7 +169,7 @@ impl Scan {
 
     fn run(&self, root: &Path, defs_path: Option<&Path>) {
         if defs_path.is_none() {
-            self.event(json!({"kind":"error", "error":"no definitions supplied; set H2_EVOLVED_DEFS or pass a definitions directory"}));
+            self.event(json!({"kind":"error", "error":"no definitions supplied; set H2_CAMPAIGN_EVOLVED_DEFS or pass a definitions directory"}));
         }
         let defs = defs_path
             .map(campaign_evolved_tags::Definitions::load_dir)

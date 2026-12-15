@@ -2528,7 +2528,7 @@ impl Studio {
         _app: &App,
         view: &campaign_evolved_view::EvolvedView,
     ) {
-        super::campaign_evolved::inspector(ui, view);
+        campaign_evolved::inspector(ui, view);
     }
 
     fn halo1_inspector(
