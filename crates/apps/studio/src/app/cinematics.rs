@@ -38,6 +38,7 @@
 //! One history orders the point, shot and curve edits ([`history`]): the
 //! page's Undo and Redo and Cmd-Z while the page is in front step it.
 
+pub mod authored;
 pub mod curves;
 pub mod curves_edit;
 pub mod history;
@@ -309,6 +310,24 @@ pub enum CinematicAction {
     CurveCue { actor: String, cue: usize },
     /// Undo (or redo) the last recording edit.
     CurveStep { redo: bool },
+    /// Edit a package cinematic (`name`, else the shown one) as one undo
+    /// step ([`authored`]); what it added or changed is picked.
+    Author { name: Option<String>, edit: authored::Edit },
+    /// One frame of a drag of the shown package cinematic's point or flag:
+    /// the whole drag is one undo step, closed by `AuthorEnd`.
+    AuthorDrag(authored::Edit),
+    AuthorEnd,
+    /// Pick a point, flag, title or shot of the shown package cinematic.
+    AuthorPick(Option<authored::Pick>),
+    /// Open the page's New cinematic form, or close it.
+    NewForm(Option<authored::NewForm>),
+    /// A package cinematic for the open map from a template, shown.
+    New { title: String, template: authored::Template },
+    /// Write a package cinematic (`None`: the shown one) to the edit target.
+    Save(Option<String>),
+    /// A camera animation shot from a JMA file, at the shown package
+    /// cinematic's end.
+    ImportShot { file: std::path::PathBuf, anchor: Option<String> },
 }
 
 /// A source edit that did not compile into the map: what the cutscene's
@@ -345,6 +364,8 @@ pub enum Landed {
     /// Held as the cutscene's pending source, with why the compile did
     /// not take it.
     Pending(String),
+    /// A package cinematic's document took it (unsaved until Save).
+    Document,
 }
 
 /// The panel's state.
@@ -422,6 +443,15 @@ pub struct CinematicsTool {
     pub want: Option<String>,
     /// An actor's recording shown as curves.
     pub curves: curves::CurveState,
+    /// The open map's package cinematics ([`authored`]), kept across
+    /// re-reads of the same map.
+    pub authored: authored::Authored,
+    /// The rows the package cinematics put on the page, by name in lower
+    /// case.
+    pub authored_rows: Vec<String>,
+    /// Why the map's scripts do not read, while the package cinematics
+    /// are listed all the same.
+    pub scripts_why: Option<String>,
 }
 
 impl CinematicsTool {
@@ -452,7 +482,11 @@ impl CinematicsTool {
 
     /// The camera at the playhead of the shown cutscene.
     pub fn camera(&self) -> Option<Placed> {
-        pose_at(&self.row()?.timeline, &self.level()?.points, self.playhead)
+        let row = self.row()?;
+        if let Some(doc) = self.authored.doc(&row.name) {
+            return pose_at(&row.timeline, &authored::camera_points(doc), self.playhead);
+        }
+        pose_at(&row.timeline, &self.level()?.points, self.playhead)
     }
 }
 
@@ -830,6 +864,9 @@ impl super::App {
             let t = &mut self.cinematics;
             (std::mem::take(&mut t.seek), t.scrubbing, t.restoring, t.play_released)
         };
+        // The package cinematics are the map's: read again only for another
+        // map ([`Self::cinematic_authored_read`]).
+        let authored = std::mem::take(&mut self.cinematics.authored);
         self.cinematics = CinematicsTool {
             for_rev: Some(rev),
             read_rev: rev,
@@ -842,6 +879,7 @@ impl super::App {
             scrubbing,
             restoring,
             play_released,
+            authored,
             ..CinematicsTool::default()
         };
         if rev.is_none() {
@@ -897,6 +935,10 @@ impl super::App {
         self.cinematics.unread = unread;
         self.cinematics.facts = facts;
         self.cinematics.level = Some(level);
+        // The package cinematics join the rows before the kept selection is
+        // looked for among them.
+        self.cinematic_authored_read();
+        self.cinematic_authored_rows();
         if let Some((selected, playhead, pending, shot_undo, (view, picked, props, preview), (shot_redo, history, level))) =
             kept
         {
@@ -1341,6 +1383,34 @@ impl super::App {
                 Ok(())
             }
             CinematicAction::CurveStep { redo } => self.cinematic_curve_step(redo).map(|_| ()),
+            CinematicAction::Author { name, edit } => {
+                let asked = edit.clone();
+                self.cinematic_author(name.as_deref(), edit)
+                    .map(|at| self.cinematics.authored.picked = authored::pick_of(&asked, at))
+            }
+            CinematicAction::AuthorDrag(edit) => self.cinematic_author_drag(edit),
+            CinematicAction::AuthorEnd => {
+                self.cinematic_author_end();
+                Ok(())
+            }
+            CinematicAction::AuthorPick(pick) => {
+                self.cinematic_author_end();
+                self.cinematics.authored.picked = pick;
+                Ok(())
+            }
+            CinematicAction::NewForm(form) => {
+                self.cinematics.authored.form = form;
+                Ok(())
+            }
+            CinematicAction::New { title, template } => self
+                .cinematic_new(&title, template, None)
+                .map(|name| self.info(format!("New cinematic {name} (unsaved: Save writes it to the edit target)"))),
+            CinematicAction::Save(name) => self.cinematic_save(name.as_deref()).map(|v| {
+                self.info(format!("Saved {} to {}", v["source"].as_str().unwrap_or_default(), v["package"].as_str().unwrap_or_default()))
+            }),
+            CinematicAction::ImportShot { file, anchor } => self
+                .cinematic_shot_import(None, &file, None, None, anchor, None)
+                .map(|v| self.info(format!("Imported a {}-tick camera animation from {}", v["ticks"], file.display()))),
             CinematicAction::Stop if self.cinematics.scrubbing => {
                 // The put back runs on the seek thread: the frame is not
                 // held for a slow snapshot, and its answer comes through
@@ -1397,6 +1467,9 @@ impl super::App {
     /// Cutscene `name`'s source as it is now: its pending source, else the
     /// map's decompiled one.
     pub fn cinematic_source(&self, name: &str) -> Result<String, Refusal> {
+        if let Some(doc) = self.cinematics.authored.doc(name) {
+            return Ok(doc.compiled().source);
+        }
         if let Some(p) = self.cinematics.pending_of(name) {
             return Ok(p.source.clone());
         }
@@ -1494,6 +1567,11 @@ impl super::App {
     /// the compiler takes it, else kept as its draft with why. One undo
     /// step of the shots and of the cinematic's history.
     fn cinematic_source_edit(&mut self, name: &str, new: String) -> Result<Landed, Refusal> {
+        if self.cinematics.authored.doc(name).is_some() {
+            return Err(Refusal::refused(format!(
+                "{name} is a package cinematic: its document is edited (cine.set {{shot, ticks}}, {{add_shot}} and {{travel}}, cinematic.point.*, cinematic.flag.*, cinematic.title.*, cine.shot.import), not its compiled source"
+            )));
+        }
         let key = name.to_ascii_lowercase();
         let map_before = self.cinematic_map_source(name).ok();
         // The draft goes before the compile re-reads the rows, so the
@@ -1517,6 +1595,8 @@ impl super::App {
                 step.draft.1 = Some(draft);
                 self.cinematic_pending_timeline(name);
             }
+            // A compile lands Compiled or Pending; a document edit does not come here.
+            Landed::Document => {}
         }
         self.cinematics.shot_undo.push(step);
         self.cinematic_record(history::Kind::Shot);
@@ -1536,6 +1616,9 @@ impl super::App {
     /// ([`set_piece::retime`]).
     pub fn cinematic_retime(&mut self, name: &str, shot: usize, ticks: u32) -> Result<Landed, Refusal> {
         self.sync_cinematics();
+        if self.cinematics.authored.doc(name).is_some() {
+            return self.cinematic_authored_retime(name, shot, ticks);
+        }
         let source = self.cinematic_source(name)?;
         let piece = self.cinematic_piece(name)?;
         if piece.shots.get(shot).is_some_and(|s| s.ticks == ticks) {
@@ -1558,6 +1641,9 @@ impl super::App {
         travel: u32,
     ) -> Result<Landed, Refusal> {
         self.sync_cinematics();
+        if self.cinematics.authored.doc(name).is_some() {
+            return self.cinematic_authored_add_shot(name, after, point, ticks, travel);
+        }
         let level = self.cinematic_level()?;
         let Some(i) = level.point(point) else {
             return Err(Refusal::Params(format!(
@@ -1631,6 +1717,9 @@ impl super::App {
     pub(crate) fn cinematic_record(&mut self, kind: history::Kind) {
         self.cinematics.history.push(kind);
         self.cinematics.shot_redo.clear();
+        if kind != history::Kind::Authored {
+            self.cinematics.authored.keys.forget_redo();
+        }
         if let Some(Ok(level)) = self.cinematics.level.as_mut() {
             level.keys.forget_redo();
         }
@@ -1654,6 +1743,7 @@ impl super::App {
                 }
                 history::Kind::Shot => self.cinematic_shot_step(redo)?,
                 history::Kind::Curve => self.cinematic_curve_step(redo)?,
+                history::Kind::Authored => self.cinematic_authored_step(redo)?,
             };
             if stepped {
                 return Ok(true);
@@ -1714,6 +1804,7 @@ impl super::App {
             Landed::Pending(why) => self.info(format!(
                 "Shot edit held as pending source: the scripts do not compile here ({why})"
             )),
+            Landed::Document => self.info("Shot edit in the package cinematic (unsaved: Save writes it to the edit target)"),
         }
     }
 }
