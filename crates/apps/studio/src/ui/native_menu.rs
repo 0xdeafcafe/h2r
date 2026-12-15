@@ -476,7 +476,7 @@ impl Studio {
                     actions.extend(self.clip_command(ui, app, command, context));
                 }
                 // The system runs its own; the rest are not menu items.
-                Run::System(_) | Run::Methods(_) | Run::Later(_) => {}
+                Run::System(_) | Run::Methods(_) => {}
                 Run::Command(_) | Run::Page(_) | Run::Row(_) | Run::Act(_) => {
                     actions.extend(catalogue::action(app, d));
                 }

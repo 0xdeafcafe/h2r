@@ -254,20 +254,54 @@ fn a_review_that_cannot_open_keeps_the_list_and_says_why() {
     assert!(why.contains("alpha"), "{why}");
     assert!(app.string_drafts.show.is_none());
 
-    // An animation of a map not open, and a draft no page opens.
+    // An animation of a map not open, and a shader override of a tag the
+    // open map does not hold: each says what to do, and where it is saved.
     let anim = PendingEdit::Draft(Draft {
         label: "Animation · wave".into(),
         page: None,
         item: Item::Animation { doc: 1, map: Some("beta".into()) },
     });
-    let other = PendingEdit::Draft(Draft { label: "Shader overrides".into(), page: None, item: Item::Other });
-    assert!(!anim.saves_here() && !other.saves_here());
-    for edit in [anim, other] {
+    let key = crate::app::shader_override::Key { tag: map::TagId(0xdead), pass: 2, implementation: 0 };
+    let shader = PendingEdit::Draft(Draft {
+        label: "Shader override · gone · pass 2".into(),
+        page: None,
+        item: Item::Shader { key, name: "gone".into() },
+    });
+    assert!(!anim.saves_here() && !shader.saves_here());
+    assert!(anim.saved_by().is_some() && shader.saved_by().is_some());
+    for edit in [anim, shader.clone()] {
         app.pending = Some((Action::Quit, Unsaved::List(PendingList { edits: vec![edit.clone()], ..Default::default() })));
         app.review_pending(&edit);
         let list = app.pending_list().expect("the dialog stays");
         assert!(list.review_failure(&edit).is_some(), "{edit:?}");
     }
+    let why = app.pending_list().and_then(|l| l.review_failure(&shader)).unwrap().to_owned();
+    assert!(why.contains("open its map") && why.contains("pass 2"), "{why}");
+}
+
+/// Each shader override draft is a row of its own, named by its tag and
+/// pass, and each Pixels draft a row with its tag that the list can save.
+#[test]
+fn shader_and_pixels_drafts_are_rows_by_their_own_identity() {
+    let t = Temp::new("drafts-identity");
+    let mut app = app_with(&t);
+    for pass in [0, 1] {
+        let key = crate::app::shader_override::Key { tag: map::TagId(0xbeef), pass, implementation: 0 };
+        app.shader_overrides.set_draft(key, format!("// pass {pass}"));
+    }
+    app.dispatch(Action::Quit);
+    let shaders: Vec<_> = rows(&app)
+        .into_iter()
+        .filter_map(|e| match e {
+            PendingEdit::Draft(Draft { item: Item::Shader { key, name }, label, .. }) => Some((key.pass, name, label)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(shaders.len(), 2, "{shaders:?}");
+    assert_eq!(shaders[0].0, 0);
+    assert_eq!(shaders[1].2, format!("Shader override · {} · pass 1", shaders[1].1));
+    let pixels = PendingEdit::Draft(Draft { label: "Pixels · bitm:a".into(), page: None, item: Item::Pixels { tag: "bitm:a".into() } });
+    assert!(pixels.saves_here(), "Save writes it as the bench does");
 }
 
 /// A Firefight layout (another home team) and a Siege layout (a goal)

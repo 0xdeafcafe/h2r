@@ -244,7 +244,7 @@ fn select_in_fields(map: &ByteMap, doc: &TagDoc, id: TagId, i: usize, panel: &mu
     let n = &map.nodes[k];
     let layout = n.layout.clone()?;
     let prefix = n.path.strip_suffix(n.label.as_str()).unwrap_or_default().to_owned();
-    panel.selected = Some(Selected { tag: id, at: n.element, layout: layout.clone(), address: n.address, prefix });
+    panel.selected = Some(Selected { tag: id, at: n.element, layout: layout.clone(), address: n.address, prefix, path: n.path.clone(), shape: doc.shape_rev() });
     panel.bytes = Some(Element { tag: id, at: n.element, layout });
     if let Ok(focus) = tag_api::field_focus(doc, id, &n.path) {
         panel.focus_field(id, focus);

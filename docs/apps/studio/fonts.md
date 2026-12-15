@@ -44,7 +44,7 @@ The bench is a data view on the kit
 ([design-standards.md](design-standards.md), "Data views"):
 
 ```text
- ✎ conduit-13          ● /tmp/out/conduit-13 · This font  3 unsaved  [Save] [Undo] [Redo]
+ ✎ conduit-13   ● /tmp/out/conduit-13 · This font  3 unsaved  [Save] [Save as…] [Undo] [Redo]
  [font] /Volumes/disc.iso/maps/fonts/conduit-13
  ─────────────────────────────────────────────────────────────────────────────────────
  conduit-13 · font 1, 3 | ▾ Glyphs 224                     ▾ U+0041 'A'
@@ -68,7 +68,7 @@ The bench is a data view on the kit
 
 | Part | What it does |
 |---|---|
-| Header | The open font, the type chip and where it is read from. The write chip names the output file and counts the changes not yet written to it (`OpenFont::changes`, `count_changes`: one a glyph that differs, one for the kerning table, one for the line metrics, against the last save or the source). **Save** writes to the output file; **Undo** and **Redo** step the font's 64 steps. While the page is in front, File > Save and Cmd+S run the same Save (`Action::SaveFont`, off for the same reason), and Cmd+Z and Shift+Cmd+Z the same steps (`EditOwner::Font`): a step the font lacks is off, never taken from an editor behind the page |
+| Header | The open font, the type chip and where it is read from. The write chip names the output file and counts the changes not yet written to it (`OpenFont::changes`, `count_changes`: one a glyph that differs, one for the kerning table, one for the line metrics, against the last save or the source). **Save** writes to the output file (greyed with no output file, saying where to name one: `NO_OUTPUT_HERE`); **Save as…** picks a file in the native dialog, makes it the output file and writes the font there (`App::save_font_draft_as`), and stays on without an output file; **Undo** and **Redo** step the font's 64 steps. While the page is in front, File > Save and Cmd+S run the same Save (`Action::SaveFont`, off for the same reason, `App::font_save_off`), and Cmd+Z and Shift+Cmd+Z the same steps (`EditOwner::Font`): a step the font lacks is off, never taken from an editor behind the page |
 | Font list | The origin's fonts with the `font_table.txt` lines (engine font ids) that name each, at the left; a fold above the bench when the pane is narrower than the list plus 420 points. A pick runs `Action::OpenFont`. The open font's row is the same file of the same origin (`is_open_row`): when the open source moves, a font of the same name in the new origin is another font, a line above the list names the open font and its origin, the header, glyphs and output stay that font's, and a pick opens the new one through the unsaved-edits list with its own output |
 | Glyph grid | A search (`search_units`: a range or a character as **Units** takes it, else part of a unit's label such as `0041`), 256 units a page, up to 16 cells across, fewer on a narrow pane |
 | Glyph | The selected unit large, a whole number of points a pixel from 6 to 16 (`canvas_zoom`). Left paints, right erases. The three guide lines drag the metrics, one undo step per drag (`moved_metrics`). A glyph with no pixels says so |
@@ -87,8 +87,8 @@ The grid and the glyph stand side by side when the pane is wide enough
 
 | State | What shows |
 |---|---|
-| No source | `NoSource`: open a disc image or a maps folder, with the read's cause |
-| A folder with no fonts | `Empty` |
+| No source | `NoSource`: open a disc image or a maps folder, with the read's cause, in place of the list alone: a font open from before keeps its body and Output, so its draft can still be saved |
+| A folder with no fonts | `Empty`, in place of the list alone, as for no source |
 | No font open | `Empty`: pick one in the list |
 | A search that hides every glyph | `NoMatches`, with **Clear search** |
 | A font that draws no glyphs | `Empty`: import some |
@@ -102,7 +102,8 @@ Opening another font while the open one has unsaved edits holds
 map change or Quit does. Its row is **Font · name**. **Save all** or the
 row's **Save** writes the font to the output field's file (or its last
 save) and opens the other; with no output file the row stays and says
-so. **Review** brings the Fonts page forward on the edited font.
+where to name one (`font_edit::NO_OUTPUT`): **Save as…** in the header,
+or the Output field. **Review** brings the Fonts page forward on the edited font.
 **Discard** opens the other font without the edits; **Cancel** keeps
 them. The output field clears when a different font opens. Studio compares the current bytes
 with the last successful save, including after undo and redo. The API's

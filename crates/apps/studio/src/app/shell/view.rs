@@ -596,7 +596,7 @@ impl App {
         let open = self.tabs.list().iter().map(|t| t.doc).find(|&d| self.doc_key(d) == key);
         let tool = || super::TOOL_DOCS.into_iter().find(|d| d.tool_id() == Some(key));
         let Some(doc) = open.or_else(tool) else {
-            return self.open_item(key);
+            return self.open_page_item(key);
         };
         let action = if self.tabs.has(doc) { Action::FocusDoc(doc) } else { Action::OpenDoc(doc) };
         self.dispatch(action);
@@ -659,7 +659,7 @@ impl App {
             },
             Dest::Level => self.open_world(),
             Dest::Hop { address, lens } => {
-                self.hop_to(address, &lens);
+                self.hop_lens_to(address, &lens);
                 Ok(())
             }
         }
@@ -744,7 +744,7 @@ impl App {
     /// One hop along the chain from the bench in front, the bench open on
     /// `lens` (a reference followed in a tag, a row of a tag list): Home
     /// gives way and a link page it lands on joins the strip.
-    pub fn hop_to(&mut self, address: Address, lens: &str) {
+    pub fn hop_lens_to(&mut self, address: Address, lens: &str) {
         self.frame.home = false;
         let ask = self.frame.repository.then_some("repository");
         let scope = frame::scope_for(&self.frame.chain, self.loaded_map(), ask);
@@ -833,7 +833,7 @@ impl App {
 
     /// An item by its id ([`item_key`]): a capture on the Captures page, a
     /// map variant, a tag, a package, an item or a voice in its document.
-    fn open_item(&mut self, key: &str) -> Result<(), String> {
+    fn open_page_item(&mut self, key: &str) -> Result<(), String> {
         let no_page = || format!("no page is {key}: shell.tabs lists the keys under frame.strip");
         let (kind, rest) = item_key(key).ok_or_else(no_page)?;
         self.frame.home = false;

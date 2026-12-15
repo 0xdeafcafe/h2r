@@ -48,18 +48,23 @@ fn set_status(app: &mut App, r: Result<String, String>) {
     app.font_edit.status = Some(r);
 }
 
-pub(super) fn draw(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) {
+/// The page. `dialogs` offers the native file dialog (Save as…); off in
+/// headless renders and tests.
+pub(super) fn draw(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, dialogs: bool) {
     app.sync_fonts();
     fill_output(&mut app.font_edit);
-    header(ui, app);
+    header(ui, app, dialogs);
     status(ui, app);
+    // A source with no fonts to list replaces the list alone: a font open
+    // from before keeps its body, the Output section with it, so its
+    // draft can still be named a file and saved.
     let count = match &app.font_edit.list {
         Err(e) => {
             let detail = format!(
                 "Halo 2's fonts are files under maps/fonts, not tags: open a disc image or a maps folder. ({e})"
             );
             controls::view_state(ui, ViewState::NoSource, "No fonts to read", &detail, None);
-            return;
+            None
         }
         Ok(l) if l.is_empty() => {
             controls::view_state(
@@ -69,9 +74,15 @@ pub(super) fn draw(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut Map
                 "Halo 2's fonts sit in maps/fonts, beside font_table.txt.",
                 None,
             );
-            return;
+            None
         }
-        Ok(l) => l.len(),
+        Ok(l) => Some(l.len()),
+    };
+    let Some(count) = count else {
+        if app.font_edit.open.is_some() {
+            body(ui, app, gpu, pictures);
+        }
+        return;
     };
     let gap = theme::space().item_spacing[0];
     if ui.content_region_avail()[0] >= LIST_W + gap + BODY_MIN_W {
@@ -112,10 +123,24 @@ fn font_path(origin: &Origin, name: &str) -> String {
     }
 }
 
+/// Where **Save as…** writes the open font: the native save dialog,
+/// starting at the output file's folder and the font's name.
+fn save_as_dialog(app: &App) -> Option<std::path::PathBuf> {
+    let fe = &app.font_edit;
+    let name = fe.open.as_ref()?.name.clone();
+    let mut dialog = rfd::FileDialog::new().set_title(format!("Save {name} as")).set_file_name(name);
+    let out = output_file(fe);
+    if let Some(dir) = out.as_deref().map(std::path::Path::new).and_then(std::path::Path::parent).filter(|d| d.is_dir()) {
+        dialog = dialog.set_directory(dir);
+    }
+    dialog.save_file()
+}
+
 /// The page header: the open font (or **Fonts**), where it is read from,
 /// the write chip (the output file, the changes not yet written to it),
-/// and Save, Undo and Redo.
-fn header(ui: &Ui, app: &mut App) {
+/// and Save, Save as… (a file dialog, so a draft with no output file is
+/// never stuck: the Output field names one too), Undo and Redo.
+fn header(ui: &Ui, app: &mut App, dialogs: bool) {
     let fe = &app.font_edit;
     let open = fe.open.as_ref();
     let title = open.map_or("Fonts", |o| o.name.as_str()).to_owned();
@@ -133,8 +158,10 @@ fn header(ui: &Ui, app: &mut App) {
     let (can_undo, can_redo) = open.map_or((false, false), |o| (o.can_undo(), o.can_redo()));
     // The same reason File > Save and Cmd+S give (`App::save_action`).
     let save_off = app.font_save_off();
+    let save_as_off = (!dialogs).then_some("No file dialog here: name the file in the Output field");
     let actions = [
         HeadAction { text: "Save", id: "font-save", kind: ButtonKind::Primary, off: save_off },
+        HeadAction { text: "Save as\u{2026}", id: "font-save-as", kind: ButtonKind::Secondary, off: save_as_off },
         HeadAction { text: "Undo", id: "font-undo", kind: ButtonKind::Secondary, off: (!can_undo).then_some("Nothing to undo") },
         HeadAction { text: "Redo", id: "font-redo", kind: ButtonKind::Secondary, off: (!can_redo).then_some("Nothing to redo") },
     ];
@@ -151,7 +178,13 @@ fn header(ui: &Ui, app: &mut App) {
     // page too (`Action::SaveFont`, `EditOwner::Font`).
     match clicked {
         Some(0) => app.dispatch(Action::SaveFont),
-        Some(i) => app.font_step(i == 2),
+        Some(1) => {
+            if let Some(out) = save_as_dialog(app) {
+                let r = app.save_font_draft_as(&out).map(|()| format!("saved to {}", out.display()));
+                set_status(app, r);
+            }
+        }
+        Some(i) => app.font_step(i == 3),
         None => {}
     }
 }

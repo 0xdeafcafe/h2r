@@ -267,7 +267,9 @@ fn catalogue_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>, menu: Menu,
     };
     let d = catalogue::get(id);
     match d.run {
-        _ if id == "maps" => ui.open_popup(super::chain_row::MAPS_POPUP),
+        _ if id == "maps" => {
+            ui.open_popup(super::chain_row::MAPS_POPUP);
+        }
         Run::Window(item) => app.window_menus.queued.push(item),
         _ => actions.extend(catalogue::action(app, d)),
     }

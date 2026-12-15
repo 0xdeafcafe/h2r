@@ -200,7 +200,7 @@ same asset opens the same tab from any of them:
 | A Problems row (`App::open_problem`) | the script (`Key("rules")`), a tag's field (`Field`), a package (`Key`), the browser's reveal (`Level`), a tool (`Tool`) |
 | A review (`App::review_open`) | a bitmap's tag (`Doc`), a screen (`Key("ui")`), a tag (`Key`), a plan's read (`Level`) |
 | A pick in the viewport over Tags (`ui::dispatch_actions`), a field's placement reference | `Tool(Scenario)` |
-| A reference followed in a tag, a row of a tag list (`ui::frame::hop`) | `Hop` (`App::hop_to`) |
+| A reference followed in a tag, a row of a tag list (`ui::frame::hop`) | `Hop` (`App::hop_lens_to`) |
 | A row of Game content | `Key(row id)`: a map variant opens Forge, a film or a clip Captures |
 
 A route that edits the level brings World forward (`App::open_world`): a
@@ -256,10 +256,16 @@ middle-click or **Close page** (`close_from_strip` in
 `ui/document_tabs.rs`). World has neither: the scenario closes from **File >
 Close scenario** (`close-scenario`), which asks about its unsaved edits
 first. `shell.close {doc: "world"}` is refused; the scenario closes as
-`shell.close {doc: "map"}`. A setup tab that holds unsaved edits (a skull
-set, a campaign, a game variant, the game type page's script or
-variants) asks first in the pending-edits list (Save all, Discard,
-Cancel; `PendingEdit::Doc`). Game content's tab only hides.
+`shell.close {doc: "map"}`. A setup tab asks first in the pending-edits
+list (Save all, Discard, Cancel), named in it ("closing the Skulls tab"),
+about only the drafts the close leaves with no editor (`App::doc_edits`):
+a skull set's, a campaign's or a game variant's edits (`PendingEdit::Doc`),
+and on the game
+type page its script and its variant, a row each with its own Save and
+Review (`pending_edits::Draft`). The open game variant shows both in its
+own tab and in the game type page's Variants lens, so closing either one
+leaves it alone while the other is open. Discard puts back only the rows
+listed. Game content's tab only hides.
 
 **The check.** Each frame records the body it drew (`Frame::body_drawn`) and
 compares it with the description (`App::check_body`). A frame that draws

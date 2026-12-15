@@ -888,3 +888,107 @@ fn night_and_exposure_save_together_and_a_bad_pair_does_not_change_the_draft() {
     assert_eq!(reset["exposure"], sky_light::exposure::ExposureDoc::default().json());
     assert_eq!(reset["dirty"], true);
 }
+
+/// A cloud or world edit kept over its source (the open map holds no
+/// `clds` or `wrld` tag) is a row of the unsaved-edits list of its own,
+/// beside the time of day's: Close scenario and Quit wait on it, the time
+/// of day's Save leaves it, its own Save writes its source, and Discard
+/// puts the source's back.
+#[test]
+fn cloud_and_world_drafts_are_unsaved_rows_of_their_own() {
+    use sky_light::world::WorldKind;
+
+    use crate::app::pending_edits::PendingEdit;
+    use crate::app::{Answer, Doc, clouds, world_tag};
+    let _turn = CLOUD_STATE.lock().unwrap_or_else(|e| e.into_inner());
+    let t = Temp::new("env-source-drafts");
+    let (mut app, mut api) = ready(&t);
+    target(&mut api, &mut app);
+    let sky = sky_package(&t, &mut app);
+    clouds::add(&mut app).unwrap();
+    world_tag::add(&mut app).unwrap();
+    let rows = |app: &App| app.pending_list().map(|l| l.edits.clone()).unwrap_or_default();
+    let cloud_row = PendingEdit::Clouds { map: "example".into(), package: "sky".into() };
+    let world_row = PendingEdit::World { map: "example".into(), package: "sky".into() };
+    let time_row = PendingEdit::Environment { map: "example".into() };
+    let cloud_source = || std::fs::read_to_string(sky.join("tags/example.clds.yaml")).unwrap();
+    let world_source = || std::fs::read_to_string(sky.join("tags/example.wrld.yaml")).unwrap();
+    let (clouds_saved, world_saved) = (cloud_source(), world_source());
+
+    // The clouds alone, the time of day untouched: Close scenario waits.
+    assert_eq!(clouds::set_cover(&mut app, Some(0.8), true).unwrap(), clouds::Wrote::Draft);
+    assert!(!app.pairing.environment.dirty(), "the time of day is as saved");
+    assert!(app.pairing.environment.any_unsaved(), "the clouds are not");
+    app.dispatch(Action::CloseDoc(Doc::Map));
+    let held = rows(&app);
+    assert!(held.contains(&cloud_row) && !held.contains(&time_row), "{held:?}");
+    assert!(cloud_row.saves_here());
+    assert_eq!(cloud_row.label(&app), "Clouds · example · sky");
+    app.resolve(Answer::Cancel);
+    assert!(app.pairing.environment.cloud_draft().is_some(), "Cancel keeps the draft");
+
+    // Discard puts the source's layer back.
+    app.discard_pending(&cloud_row);
+    assert!(app.pairing.environment.cloud_draft().is_none());
+    assert!(app.pairing.environment.draft.clouds.is_empty());
+    assert_eq!(cloud_source(), clouds_saved, "nothing written");
+
+    // The clouds, the world and the time of day at once: three rows.
+    clouds::set_cover(&mut app, Some(0.8), true).unwrap();
+    let ring = world_tag::with_kind(&world_tag::world_now(&mut app).unwrap(), WorldKind::Ring);
+    world_tag::set(&mut app, ring, true).unwrap();
+    assert!(app.pairing.environment.world_source_draft().is_some(), "kept over the source");
+    app.pairing.environment.draft.hour = Some(18.5);
+    app.dispatch(Action::Quit);
+    let held = rows(&app);
+    for row in [&time_row, &cloud_row, &world_row] {
+        assert!(held.contains(row), "{row:?} in {held:?}");
+    }
+
+    // The time of day's Save leaves the clouds and the world unsaved.
+    app.save_pending_row(&time_row);
+    assert!(!app.should_quit());
+    let held = rows(&app);
+    assert!(!held.contains(&time_row), "{held:?}");
+    assert!(held.contains(&cloud_row) && held.contains(&world_row), "{held:?}");
+    assert!(!app.pairing.environment.draft.clouds.is_empty(), "the cloud draft outlives the time of day's save");
+
+    // The clouds' own Save writes its source; the world still waits.
+    app.save_pending_row(&cloud_row);
+    assert!(cloud_source().contains("  coverage: 0.8\n"), "{}", cloud_source());
+    assert!(!app.should_quit());
+    assert_eq!(rows(&app).iter().filter(|r| **r == world_row).count(), 1);
+
+    // Discard drops the world's draft and the quit goes on.
+    app.resolve(Answer::Discard);
+    assert!(app.should_quit());
+    assert!(app.pairing.environment.world_draft.is_none());
+    assert_eq!(world_source(), world_saved, "the world's source as it was");
+}
+
+/// The Environment header's Save writes the clouds with the time of day
+/// (`environment::save_all`): saving the time of day leaves no cloud edit
+/// behind; Revert drops a cloud draft too.
+#[test]
+fn the_environment_save_writes_the_cloud_draft_with_the_time_of_day() {
+    use crate::app::{clouds, environment as env};
+    let _turn = CLOUD_STATE.lock().unwrap_or_else(|e| e.into_inner());
+    let t = Temp::new("env-save-all");
+    let (mut app, mut api) = ready(&t);
+    target(&mut api, &mut app);
+    let sky = sky_package(&t, &mut app);
+    clouds::add(&mut app).unwrap();
+    clouds::set_cover(&mut app, Some(0.7), true).unwrap();
+    app.pairing.environment.draft.hour = Some(9.0);
+    let wrote = env::save_all(&mut app).unwrap();
+    assert_eq!(wrote.len(), 2, "{wrote:?}");
+    assert!(!app.pairing.environment.any_unsaved());
+    let text = std::fs::read_to_string(sky.join("tags/example.clds.yaml")).unwrap();
+    assert!(text.contains("  coverage: 0.7\n"), "{text}");
+
+    clouds::set_cover(&mut app, Some(0.2), true).unwrap();
+    assert!(app.pairing.environment.cloud_draft().is_some());
+    env::revert_all(&mut app).unwrap();
+    assert!(!app.pairing.environment.any_unsaved());
+    assert_eq!(std::fs::read_to_string(sky.join("tags/example.clds.yaml")).unwrap(), text, "Revert writes nothing");
+}

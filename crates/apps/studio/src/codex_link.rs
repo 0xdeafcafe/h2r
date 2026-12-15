@@ -333,10 +333,26 @@ impl CodexLink {
     /// Reads the status on a thread of its own when it is stale (the
     /// window calls this each frame the Account menu is open).
     pub fn refresh_if_stale(self: &Arc<Self>) {
+        self.probe_on_thread(false);
+    }
+
+    /// Reads the status on a thread of its own however fresh the last read
+    /// is (a **Check again** button); nothing while a read is running.
+    pub fn refresh(self: &Arc<Self>) {
+        self.probe_on_thread(true);
+    }
+
+    /// A status read started by [`Self::refresh`] or
+    /// [`Self::refresh_if_stale`] is still running.
+    pub fn checking(&self) -> bool {
+        self.lock().checking
+    }
+
+    fn probe_on_thread(self: &Arc<Self>, force: bool) {
         self.reap_login();
         let program = {
             let mut g = self.lock();
-            let fresh = g.status.as_ref().is_some_and(|(_, at)| at.elapsed() < STALE);
+            let fresh = !force && g.status.as_ref().is_some_and(|(_, at)| at.elapsed() < STALE);
             if fresh || g.checking {
                 return;
             }
