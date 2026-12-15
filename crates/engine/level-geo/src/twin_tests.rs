@@ -314,7 +314,7 @@ struct Refuses;
 
 impl CollisionWriter for Refuses {
     fn write(&self, _: &[WideBsp], _: &[WidePlacement], _: &GeoLimits) -> Result<Collision, Error> {
-        Err("geo: surface: breakable 2".into())
+        Err("geo: surface: packed ring 2".into())
     }
 }
 
@@ -424,7 +424,7 @@ fn a_collision_the_twin_cannot_carry_is_refused_by_name() {
     let (source, _) = invented();
     let map = || Map::from_reader(Cursor::new(&source[..])).unwrap();
     let e = write(&mut map(), Some(&Refuses)).unwrap_err();
-    assert_eq!(e.to_string(), "map twin structure 0: the collision: geo: surface: breakable 2");
+    assert_eq!(e.to_string(), "map twin structure 0: the collision: geo: surface: packed ring 2");
     // A program larger than every byte the guest collision frees.
     let e = write(&mut map(), Some(&Stand { mopp: 0x1000 })).unwrap_err();
     assert!(

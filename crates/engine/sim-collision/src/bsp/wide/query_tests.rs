@@ -4,6 +4,7 @@
 //! [`WideHit`].
 use super::*;
 use crate::bsp::boundary::{self, SURFACE};
+use crate::bsp::SURFACE_BREAKABLE;
 use crate::bsp::point::PointResult;
 use crate::synth::{self, Builder, CONSTS, Image, Rng};
 use crate::wide_level::{WideHit, WideHits, WideLevel, WidePlane};
@@ -138,20 +139,6 @@ fn point_form(p: PointResult) -> (u32, u32, u32) {
     (p.leaf, p.distance, p.x_product)
 }
 
-/// `b` with no surface marked breakable: a wide BSP holds none
-/// ([`Bsp::from_wide`] refuses one), so the twin compares the rest.
-fn without_breakables(b: &Builder) -> Builder {
-    let mut b = b.clone();
-    for s in &mut b.surfaces {
-        s.2 &= !SURFACE_BREAKABLE;
-    }
-    b
-}
-
-fn has_breakables(b: &Builder) -> bool {
-    b.surfaces.iter().any(|s| s.2 & SURFACE_BREAKABLE != 0)
-}
-
 fn bsps() -> Vec<Builder> {
     let mut rng = Rng(0x51ed_270b_a3c4_9f17);
     let mut out = vec![
@@ -171,13 +158,6 @@ fn a_retail_bsp_answers_the_same_through_the_block() {
     let masks = mask_only();
     let (mut hits, mut answered) = (0, 0);
     for (case, b) in bsps().iter().enumerate() {
-        if has_breakables(b) {
-            let img = image(b);
-            let wide = guest(&img, MAP_BUDGET).wide(&img).unwrap();
-            let refused = Bsp::from_wide(&wide, &CONSTS, None).unwrap_err();
-            assert_eq!((refused.record, refused.field), ("surface", "breakable"), "{case}");
-        }
-        let b = &without_breakables(b);
         let img = image(b);
         let retail = guest(&img, MAP_BUDGET);
         let scalar = guest(&img, 0);
@@ -260,11 +240,9 @@ fn the_record_is_checked_before_it_is_built() {
         Bsp::from_wide(&short, &CONSTS, None).unwrap_err().to_string(),
         "geo: bsp: axis 0"
     );
-    // Surface 0 is breakable: a wide BSP has no breakable mask for it.
-    assert_eq!(
-        Bsp::from_wide(&wide, &CONSTS, None).unwrap_err().to_string(),
-        "geo: surface: breakable 0"
-    );
+    // Surface 0 is breakable (index 3): it keeps its flag and index.
+    let pane = Bsp::from_wide(&wide, &CONSTS, None).unwrap();
+    assert_eq!((pane.surfaces[0].flags & SURFACE_BREAKABLE, pane.surfaces[0].breakable), (SURFACE_BREAKABLE, 3));
     // A row the record holds is not trusted: it is the image's.
     let mut stale = wide;
     stale.surfaces[0].flags &= !SURFACE_BREAKABLE;

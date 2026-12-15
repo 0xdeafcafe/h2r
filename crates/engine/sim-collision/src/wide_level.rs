@@ -34,7 +34,7 @@ use crate::bsp::{Bsp, Consts, WideEdge, WideVertex, decode_collision};
 use crate::Hit;
 use level_geo::ids::{LeafId, PlaneId, SurfaceId};
 use level_geo::{GeoLimits, Narrow};
-pub use level_geo::physics::{self, Collidable, StructureGeo};
+pub use level_geo::physics::{self, Collidable, Pane, StructureGeo};
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};

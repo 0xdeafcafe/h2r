@@ -5,7 +5,7 @@
 //!
 //! - its collision block reads back under the twin's limits to the guest
 //!   decode of each of the structure's BSPs (the structure's, then each
-//!   instanced definition's), array for array, the breakable flag cleared;
+//!   instanced definition's), array for array, each breakable surface (pane) as the guest has it;
 //! - its MOPP keys every collidable with a polygon exactly once, type 7 in
 //!   `physics::order`, and nothing else (a box over the whole level);
 //! - each structure surface's path ref (`level_geo::paths::retail_refs`)
@@ -21,7 +21,7 @@
 use super::{SBSP, for_each_tag};
 use level_geo::paths;
 use sim_collision::bsp::wide::GeoLimits;
-use sim_collision::bsp::{SURFACE_BREAKABLE, WideBsp, decode_collision};
+use sim_collision::bsp::{WideBsp, decode_collision};
 use sim_collision::wide_level::{WideLevel, physics};
 use sim_collision::{Bsp, GuestRead};
 use sim_collision_bridge::wide_install;
@@ -81,10 +81,7 @@ fn every_disc_structure_twins_its_collision() {
             let bsp = Bsp::read_header(&g, at)
                 .and_then(|h| Bsp::decode(&g, at, h, &TWIN_CONSTS))
                 .unwrap_or_else(|b| panic!("{label}: BSP {i}: {b:?}"));
-            let mut want: WideBsp = bsp.wide(&g).unwrap_or_else(|b| panic!("{label}: BSP {i}: {b:?}"));
-            for s in &mut want.surfaces {
-                s.flags &= !SURFACE_BREAKABLE;
-            }
+            let want: WideBsp = bsp.wide(&g).unwrap_or_else(|b| panic!("{label}: BSP {i}: {b:?}"));
             assert!(*got == want, "{label}: BSP {i}: the block's record differs from the guest decode's");
         }
         assert_eq!(c.surfaces as usize, back[0].surfaces.len(), "{label}: structure surfaces");
@@ -134,7 +131,7 @@ fn every_disc_structure_twins_its_collision() {
     });
     eprintln!(
         "{structures} structures twinned ({refused} refused), {bsps} BSPs equal to the guest decode, {keyed} collidables keyed once, \
-         {breakable} breakable surfaces made solid, {ringless} surfaces with no ring, {refs} path refs equal \
+         {breakable} breakable surfaces kept, {ringless} surfaces with no ring, {refs} path refs equal \
          ({no_pathfinding} structures with no pathfinding block); largest block {block_bytes} bytes, largest program {mopp_bytes}"
     );
     assert!(structures > 0, "no structure on the disc was twinned");

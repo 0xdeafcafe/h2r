@@ -181,7 +181,7 @@ fn widen(args: &[String]) -> Result<()> {
                 c.block_bytes, c.surfaces, c.mopp_bytes, c.mopp_address, c.keyed, c.collidables
             );
             if c.breakable > 0 {
-                println!("  {} breakable surfaces made solid: a wide BSP holds none", c.breakable);
+                println!("  {} breakable surfaces (panes) kept", c.breakable);
             }
             if c.ringless > 0 {
                 println!("  {} surfaces with no ring the guest decode reads: no polygon, not keyed", c.ringless);

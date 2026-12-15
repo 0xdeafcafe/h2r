@@ -76,14 +76,30 @@ pub fn order(structure: u32, placements: &[(u32, u32)]) -> impl Iterator<Item = 
     own.chain(placed)
 }
 
+/// The pane a breakable collidable belongs to, as retail's key filter
+/// `0x001ef3e0` hands it to the pane test `0x00184000`: the surface's
+/// breakable index (its `u8`, `+5` of a guest surface) and the instance it
+/// stands under, `u32::MAX` for the structure, else the placement. The
+/// pane is whole while its bit in the guest's per-structure mask is set
+/// (docs/engine/wide-geometry.md, "Glass").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Pane {
+    pub breakable: u8,
+    pub instance: u32,
+}
+
 /// A wide structure's collidables with the convex polygon of each, in the
 /// level's space, as the polygon builder `0x001edd00` would write its ring
 /// (`x, y, z` bits, the surface's winding, a placement's transform
-/// applied), and the material row the polygon carries.
+/// applied), the material row the polygon carries, and the breakable index
+/// of each surface with the breakable flag.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StructureGeo {
     collidables: Vec<Collidable>,
     materials: Vec<u16>,
+    /// Collidable `i`'s breakable index: some for a surface with the
+    /// breakable flag.
+    breakables: Vec<Option<u8>>,
     /// Collidable `i`'s ring is `points[starts[i]..starts[i + 1]]`.
     starts: Vec<u32>,
     points: Vec<[u32; 3]>,
@@ -99,6 +115,18 @@ impl StructureGeo {
     /// counts, is refused by name and nothing is added. A surface with no
     /// ring is kept, so the indices stay in [`order`]; its polygon is empty.
     pub fn push(&mut self, collidable: Collidable, ring: &[[u32; 3]], material: u16) -> Result<u32, Narrow> {
+        self.push_pane(collidable, ring, material, None)
+    }
+
+    /// [`StructureGeo::push`] for a surface that may be a pane: `breakable`
+    /// is the surface's breakable index when it has the breakable flag.
+    pub fn push_pane(
+        &mut self,
+        collidable: Collidable,
+        ring: &[[u32; 3]],
+        material: u16,
+        breakable: Option<u8>,
+    ) -> Result<u32, Narrow> {
         let index = u32::try_from(self.collidables.len()).unwrap_or(u32::MAX);
         let key = pack(index)?;
         if self.starts.is_empty() {
@@ -110,7 +138,19 @@ impl StructureGeo {
         self.starts.push(end as u32);
         self.collidables.push(collidable);
         self.materials.push(material);
+        self.breakables.push(breakable);
         Ok(key)
+    }
+
+    /// The pane collidable `index` belongs to; none for a surface without
+    /// the breakable flag or an index past the last.
+    pub fn pane(&self, index: u32) -> Option<Pane> {
+        let breakable = (*self.breakables.get(index as usize)?)?;
+        let placement = self.collidables.get(index as usize)?.placement;
+        Some(Pane {
+            breakable,
+            instance: if placement.is_none() { u32::MAX } else { placement.get() },
+        })
     }
 
     pub fn len(&self) -> usize {
@@ -229,5 +269,19 @@ mod tests {
         assert_eq!(geo.polygon(0x2000_0000), None, "a type 1 key");
         let keys: Vec<u32> = geo.keyed_polygons().map(|(k, _)| k).collect();
         assert_eq!(keys, [0xe000_0000, 0xe000_0002]);
+    }
+
+    #[test]
+    fn a_pane_names_its_breakable_index_and_instance() {
+        let mut geo = StructureGeo::new();
+        let mut all = order(2, &[(1, 1)]);
+        let square = [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]];
+        geo.push(all.next().unwrap(), &square, 4).unwrap();
+        geo.push_pane(all.next().unwrap(), &square, 4, Some(7)).unwrap();
+        geo.push_pane(all.next().unwrap(), &square, 4, Some(0)).unwrap();
+        assert_eq!(geo.pane(0), None, "not breakable");
+        assert_eq!(geo.pane(1), Some(Pane { breakable: 7, instance: u32::MAX }), "the structure's");
+        assert_eq!(geo.pane(2), Some(Pane { breakable: 0, instance: 0 }), "placement 0's");
+        assert_eq!(geo.pane(3), None, "past the last");
     }
 }

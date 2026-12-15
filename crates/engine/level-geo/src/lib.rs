@@ -52,7 +52,7 @@ pub use ids::{
     ClusterId, EdgeId, LeafId, Narrow, PlacementId, PlaneId, SectionId, SurfaceId, VertexId,
 };
 pub use limits::{GeoCaps, GeoLimits};
-pub use physics::{Collidable, StructureGeo};
+pub use physics::{Collidable, Pane, StructureGeo};
 #[cfg(feature = "sections")]
 pub use render::WideSection;
 
