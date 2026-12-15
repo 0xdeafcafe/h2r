@@ -2873,6 +2873,11 @@ points! { ALL;
     // Slice 11 of docs/engine/sim-objects/sim-rewrite-objects.md: the small type updates.
     /// Item update: slot `+40` of `item` (weapons, equipment and garbage inherit it).
     ITEM_UPDATE @ 0x0010_b4d0: [fn(object: stack 0) -> al ret 4], Hot; "docs/engine/sim-objects/object-update.md";
+    /// Item follow, the item update's last callee: the move, the collision query and its bounce,
+    /// rest or attach, and the turn.
+    ITEM_FOLLOW @ 0x0010_b850: [fn(object: stack 0) -> eax ret 4], Hot; "docs/engine/sim-objects/object-update.md";
+    /// Item spin: the turn axis, sine and cosine (`+158`, `+164`, `+168`) from the angular velocity.
+    ITEM_SPIN @ 0x0010_d5f0: [fn(object: eax) ret 0], Hot; "docs/engine/sim-objects/object-update.md";
     /// Scenery update: slot `+40` of `scen`.
     SCENERY_UPDATE @ 0x0010_a2f0: [fn(object: stack 0) -> al ret 4], Hot; "docs/engine/sim-objects/object-update.md";
     /// Device update: slot `+40` of `devi` (machines, controls and light fixtures inherit it).

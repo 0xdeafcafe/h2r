@@ -344,6 +344,8 @@ How the body keeps the contract is in "Slice 8 body" below.
 | Entry | Point | ABI | Kind |
 |---|---|---|---|
 | `10b4d0` | `ITEM_UPDATE` | `(object: stack 0) -> al`; `ret 4`. Slot `+40` of `item`; weapons, equipment and garbage inherit it | typed entry |
+| `10b850` | `ITEM_FOLLOW` | `(object: stack 0) -> eax`; `ret 4`. Called by `10b4d0` ("The item follow") | typed entry (`sim_objects::item::follow`) |
+| `10d5f0` | `ITEM_SPIN` | `(object: eax)`; `ret`. Called by `10b4d0`, `10b850`, `10cf80` | typed entry (`sim_objects::item::spin`) |
 | `10a2f0` | `SCENERY_UPDATE` | `(object: stack 0) -> al`; `ret 4`. Slot `+40` of `scen` | typed entry |
 | `106790` | `DEVICE_UPDATE` | `(object: stack 0) -> al`; `ret 4`. Slot `+40` of `devi`; machines, controls and light fixtures inherit it | segment |
 | `1152e0` | `MACHINE_UPDATE` | `(object: stack 0) -> al`; `ret 4`. Slot `+40` of `mach` | typed entry |
@@ -359,6 +361,46 @@ How the body keeps the contract is in "Slice 8 body" below.
 | `1195c0` | `CREATURE_QUERY_AFTER` | `(object: edx, block: ebx) -> eax` | typed entry (`leaves::query_after`, with `119650`) |
 | `11a140` | `CREATURE_COUNTDOWN_END` | `(object: ebx)` | typed entry (`leaves::countdown_end`) |
 | `f8eb0` | `PROJECTILE_STEP` | `(object: stack 0, velocity: stack 1)`; `ret 8`. The projectile step; called by `f8de0` | segment |
+
+### The item follow
+
+The item update's last callee `10b850` and the spin `10d5f0` are Rust
+kernels (`sim_objects::item::{follow, spin}`), each a typed entry marked
+`replaces_guest` in `sim_bridge::sim_item`. The update calls both directly,
+at the `ESP` its retail call gives them (its entry's less `0xc0`).
+
+| Entry | Point | ABI | Kernel |
+|---|---|---|---|
+| `10b850` | `ITEM_FOLLOW` | `(object: stack 0) -> eax`; `ret 4`. Frame `0x13c` | `item::follow::follow` (with `follow_hit`, `follow_turn`) |
+| `10d5f0` | `ITEM_SPIN` | `(object: eax)`; `ret`. Frame `0x10` | `item::spin::spin` |
+
+```mermaid
+flowchart LR
+  F[10b850] --> S[10b360] --> M[109a00 move] --> Q[1697c0 query]
+  Q -- hit --> H{kind, floor, slide}
+  H -- bounce --> P[b75a0 place]
+  H -- rest --> R[10d710, b9b90, rest record or b8bd0/142700]
+  Q -- miss --> P
+  P --> V[b7740, 1c4b00, spin, bb950]
+  R --> V
+  V --> T[turn: b8d30/b92d0 or body axes, 30bf0]
+```
+
+| Step | What it does |
+|---|---|
+| Move | velocity `+88` to the frame; `109a00`; gravity off the vertical unless definition `+bc` bit 2 |
+| Query | `1697c0` from `+64` along velocity times the step; J's record at the frame's `+58` |
+| Bounce | velocity plus the normal times `-v.n * -1.4` or `-1.8` (cap 15 off ground); a structure surface with flag bit 5 adds its direction (`181db0`); the next position from `168f40` |
+| Rest | `10d710`, velocity zeroed, angular velocity along the normal; structure or instance: rest record `+12c` bit 5, `+130..+137`; object: `b8bd0`, `142700`, `+12c` bit 6, `+13b`, `+13c` |
+| Spin | axis `+158`, `sin`/`cos` of length times step at `+164`/`+168`, `+12c` bit 4 |
+| Turn | with `+12c` bit 4: Rodrigues about `+158` on the marker's matrix or forward `+70` and up `+7c`, then made orthonormal |
+
+Every callee of the follow is a guest call (`item::follow::GUEST_CALLS`).
+At the rest record's write it calls `sim_hit_readers::sites::rest_write`
+with its frame and the body, where the `ITEM_REST_WRITE` hook sits in the
+lifted body ([wide-geometry.md](../wide-geometry.md), "The readers of a
+hit's surface"). The differentials are `sim_bridge::sim_item::tests`.
+
 
 ### Slice 6a: unit shell and movement
 
