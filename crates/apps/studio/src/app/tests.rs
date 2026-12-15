@@ -572,6 +572,25 @@ fn undo_on_skulls_takes_the_set_first_then_names_the_editor_behind() {
     assert_eq!(app.front_page(), Page::Doc(Doc::Playlists), "the playlist comes forward");
 }
 
+/// Blind-5 ux #23: the Pending edits drawer lists an unsaved playlist,
+/// the row Quit asks about, rather than saying it holds nothing.
+#[test]
+fn the_pending_edits_drawer_lists_unsaved_documents() {
+    use super::panel_state::{Panel, State};
+    use super::pending_edits::{PendingEdit, Scope};
+    let t = Temp::new("drawer-unsaved");
+    let mut app = app_with(&t);
+    assert!(app.unsaved_rows().is_empty());
+    assert!(matches!(app.panel_state(Panel::Patches), State::Empty(_)));
+    app.dispatch(Action::NewDefaultHopper);
+    app.hoppers.edit(|h| h[0].title = "Changed".into());
+    let rows = app.unsaved_rows();
+    assert_eq!(rows.iter().map(|(e, _)| e.clone()).collect::<Vec<_>>(), app.pending_edits(Scope::Exit));
+    assert_eq!(rows[0].0, PendingEdit::Tool(ToolKind::Playlists));
+    assert_eq!(rows[0].1, "Playlists");
+    assert_eq!(app.panel_state(Panel::Patches), State::Ready);
+}
+
 // ---------- packages and Halo 1 ----------
 
 /// A converted Halo 1 map as the import writes it: one package holding

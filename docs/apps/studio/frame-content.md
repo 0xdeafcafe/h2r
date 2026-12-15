@@ -96,7 +96,9 @@ Drawer-only panels use the footer as their tab strip, with dragging
 and a context menu for docking. Imports stays in the footer. Mixed docks
 keep their own strip.
 
-**Pending edits** lists changes waiting for the game. **Console** has
+**Pending edits** lists the unsaved documents and drafts (the list Quit
+asks about, each with **Review**), then the package's patches and the
+changes waiting for the game (`ui::patches::unsaved`). **Console** has
 Terminal and Agent views. **Jobs** lists background tasks and their
 logs. **Imports** tracks map conversions.
 

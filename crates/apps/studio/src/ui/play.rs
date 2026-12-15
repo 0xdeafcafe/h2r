@@ -1227,7 +1227,8 @@ impl PlayUi {
         }
         super::frame::pane(ui.window(key), dear_imgui_rs::WindowFlags::empty()).build(|| {
             self.game_details(ui, app);
-            super::patches::section(ui, app);
+            let unsaved = super::patches::unsaved(ui, app);
+            super::patches::section(ui, app, unsaved);
             if !app.pairing.journal.is_empty() {
                 ui.separator_with_text("Already in the game");
                 for c in &app.pairing.journal {

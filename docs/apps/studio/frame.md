@@ -25,7 +25,7 @@ The words, one each across the window and the guide:
 | Chain | your path | breadcrumbs for followed links at the right end of the document row (`ui/chain_row.rs`, drawn by `ui/document_tabs.rs`). The level tab represents the root scenario |
 | Here | the Scenario home, or the Tags home | the scenario viewport, or the tag tree of every map and package |
 | Bench | one asset | the active editor. A tag of the open level stands beside the [Scenario tags column](#map-tags-column); tag forms include the head's write chip, view row and search, a preview, Links and the fields |
-| Drawer | work waiting or running | Jobs (background tasks and logs), Pending edits (the edits not yet in the game, and generation), Problems, Console, Imports (Halo 1 and 3 conversions, [imports.md](imports.md)) |
+| Drawer | work waiting or running | Jobs (background tasks and logs), Pending edits (the unsaved documents and drafts Quit asks about, each with Review; the package's patches; the edits not yet in the game; generation), Problems, Console, Imports (Halo 1 and 3 conversions, [imports.md](imports.md)) |
 
 ## The window
 

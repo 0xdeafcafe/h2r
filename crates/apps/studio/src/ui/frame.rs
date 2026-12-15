@@ -1235,7 +1235,7 @@ impl Studio {
                 let window = pinned(ui.window("Packages###bench-packages"), r, WindowFlags::empty());
                 window.build(|| {
                     super::package_bar::stack_screen(ui, app, dialogs, actions);
-                    super::patches::section(ui, app);
+                    super::patches::section(ui, app, false);
                 });
             }
             _ => {

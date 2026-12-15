@@ -294,6 +294,19 @@ fn closes_changed_playlists(app: &App, doc: Doc) -> bool {
 }
 
 impl App {
+    /// The rows the Pending edits drawer lists above the package's
+    /// patches: every unsaved edit, the one list Quit asks about, each
+    /// with its words. Review on a row goes to it ([`App::review_pending`]).
+    pub fn unsaved_rows(&self) -> Vec<(PendingEdit, String)> {
+        self.pending_edits(Scope::Exit)
+            .into_iter()
+            .map(|edit| {
+                let label = edit.label(self);
+                (edit, label)
+            })
+            .collect()
+    }
+
     /// Every unsaved edit `scope` would drop, in the dialog's order.
     pub fn pending_edits(&self, scope: Scope) -> Vec<PendingEdit> {
         if scope == Scope::Font {
@@ -778,6 +791,11 @@ impl App {
         let Err(why) = self.review_row_go(edit) else {
             return;
         };
+        // From the Pending edits drawer, with no list held: the status
+        // line says why.
+        if held.is_none() {
+            return self.error(format!("{}: {why}", edit.label(self)));
+        }
         // A page that asked a question of its own keeps it.
         if self.pending.is_none() {
             self.pending = held.map(|(action, owner)| match owner {
