@@ -142,7 +142,7 @@ values the game offers).
 | Area | Holds |
 |---|---|
 | List | three groups of rows, each with its game type's glyph: **New**, a row per game type; **Built-in**, **Start from a built-in variant...**, a searchable dialog over the disc's own variants, which opens a copy to edit; **Saved**, the `game-variants` folder |
-| Form | the name and what the variant is (`Slayer · rules script`, with **Open script** to show a built-in script in the Game types editor), then the settings of the game type by page (`Schema::pages_for`): a switch for a setting whose two values are Off and On (No and Yes, Disabled and Enabled), a menu of the values the game offers for the rest, a number field without the disc |
+| Form | the name and what the variant is (`Slayer Â· rules script`, with **Open script** to show a built-in script in the Game types editor), then the settings of the game type by page (`Schema::pages_for`): a switch for a setting whose two values are Off and On (No and Yes, Disabled and Enabled), a menu of the values the game offers for the rest, a number field without the disc |
 | Inspector | **Save**, Undo, Redo, Revert, Close; what the game would reject; **Use it**: **Save and launch in the open level**, and **Give to entry** for the entry picked in a dialog of the open playlist file's entries (**Pick an entry...**, disabled with its reason while no playlist file is open) |
 
 With no variant open the form is the page's one prompt, with **New
@@ -248,7 +248,12 @@ detail pane shows source, settings, checks and usage (playlist entries,
 the open variant), and each action greyed with its reason
 (`App::game_content_refusal`). The detail follows the rows shown
 (`App::game_content_selected`): a selected row the search or the kind
-hides has no detail and no actions until it shows again. With the kind
+hides has no detail and no actions until it shows again. The detail says
+why once (`App::game_content_pick_hidden`): the kind shown leaves it out
+(naming its kind), or the search does; with no result at all it says
+nothing, and the list's one line, "Nothing matches “...”", carries
+**Clear search**. While searching, the count under the search and each
+kind's count read "n of all" (`App::game_content_matches`). With the kind
 narrowed to game variants, **New game variant...** heads the list, empty
 or not, and opens the Game variants page with its New rows.
 

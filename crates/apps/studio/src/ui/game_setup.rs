@@ -758,14 +758,27 @@ pub fn content_filters(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     // Cmd+F: the page's search (`interact::find_target`).
     let find = super::interact::find_asked(super::interact::Panel::Page);
     theme::search_focus(ui, "##game-content-search", "Search game content", &mut app.game_setup.content_query, width, find);
-    let counts: Vec<RowKind> = app.game_content_cached().iter().map(|r| r.kind).collect();
+    // While searching, each count is what matches of what there is
+    // ("0 of 82"), so a total never reads as a result.
+    let query = app.game_setup.content_query.clone();
+    let searching = !query.trim().is_empty();
+    let counts: Vec<(RowKind, bool)> =
+        app.game_content_cached().iter().map(|r| (r.kind, !searching || r.matches(&query))).collect();
+    let count = |kind: Option<RowKind>| {
+        let of: Vec<bool> = counts.iter().filter(|(k, _)| kind.is_none_or(|w| *k == w)).map(|(_, m)| *m).collect();
+        let hit = of.iter().filter(|m| **m).count();
+        if searching { format!("{hit} of {}", of.len()) } else { of.len().to_string() }
+    };
+    if let Some((hit, all)) = app.game_content_matches() {
+        ui.text_colored(theme::FAINT, format!("{hit} of {all} match"));
+    }
     let on = app.game_setup.content_kind;
     theme::section(ui, "Show");
-    if controls::option_row(ui, format!("Everything ({})##content-kind-all", counts.len()), on.is_none()) {
+    if controls::option_row(ui, format!("Everything ({})##content-kind-all", count(None)), on.is_none()) {
         send(actions, SetupAction::ContentKind(None));
     }
     for kind in RowKind::ALL {
-        let n = counts.iter().filter(|k| **k == kind).count();
+        let n = count(Some(kind));
         if controls::option_row(ui, format!("{} ({n})##content-kind-{}", kind_plural(kind), kind.word()), on == Some(kind)) {
             send(actions, SetupAction::ContentKind(Some(kind)));
         }
@@ -795,8 +808,15 @@ pub fn content_rows(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         }
         ui.set_item_tooltip("Open Game variants: start from a game type or one of the game's own variants");
     }
+    if rows.is_empty() && query.trim().is_empty() {
+        states::empty(ui, "Nothing of this kind yet");
+        return;
+    }
+    // The one line for no result, with the way out beside it.
     if rows.is_empty() {
-        states::empty(ui, if query.trim().is_empty() { "Nothing of this kind yet" } else { "Nothing matches the search" });
+        if states::empty_action(ui, &format!("Nothing matches \u{201c}{}\u{201d}", query.trim()), "Clear search") {
+            app.game_setup.content_query.clear();
+        }
         return;
     }
     let pick = app.game_setup.content_pick.clone();
@@ -818,15 +838,17 @@ pub fn content_detail(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     // The inspector follows the rows shown: a pick the search or the kind
     // hides shows nothing, and offers no action on it.
     let Some(row) = app.game_content_selected() else {
-        let hidden = app.game_setup.content_pick.is_some();
-        states::empty(
-            ui,
-            if hidden {
-                "The selected row is not among the results: clear the search or show its kind"
-            } else {
-                "Select a row to see where it comes from, what it sets and where it is used"
-            },
-        );
+        use crate::app::game_setup::game_content::PickHidden;
+        match app.game_content_pick_hidden() {
+            // No result at all: the rows' own line says so, once.
+            Some(PickHidden::NoResults) => {}
+            Some(PickHidden::Kind(kind)) => states::empty(
+                ui,
+                &format!("The selected row is one of the {}: show Everything or that kind to see it", kind_plural(kind)),
+            ),
+            Some(PickHidden::Search) => states::empty(ui, "The selected row does not match the search"),
+            None => states::empty(ui, "Select a row to see where it comes from, what it sets and where it is used"),
+        }
         return;
     };
     ui.text_colored(theme::ACCENT, row_icon(row.kind));
