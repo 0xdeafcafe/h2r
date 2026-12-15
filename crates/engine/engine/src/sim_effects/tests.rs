@@ -7,13 +7,7 @@ use runtime::guest::Permissions;
 
 const STACK: u32 = 0x007f_0000;
 const RETURN: u32 = 0xdead_0000;
-const NONE: u32 = u32::MAX;
-const DECALS: u32 = 0x004e_a950;
-const GROUPS: u32 = 0x004e_a94c;
 const TRAILS: u32 = 0x004e_a944;
-const HEADER: u32 = 0x0060_0000;
-const DATA: u32 = 0x0061_0000;
-const BUCKETS: u32 = 0x0062_0000;
 
 fn guest() -> Guest {
     let mut g = Guest::new();
@@ -33,82 +27,6 @@ fn port(base: u32) -> &'static Port {
 fn run(port: &Port, c: &mut CpuAbi, g: &mut Guest, pc: u32) -> TransferAbi {
     assert!((port.supported)(c, g, pc));
     port.invoke(c, g, pc).unwrap()
-}
-
-fn decal_pool(g: &mut Guest) {
-    g.set_u32(DECALS, HEADER).unwrap();
-    g.set_u32(HEADER + 0x44, DATA).unwrap();
-    g.set_u32(HEADER + 0x20, 16).unwrap();
-    g.set_u32(GROUPS, BUCKETS).unwrap();
-    for bucket in 0..2048 {
-        g.set_u32(BUCKETS + 4 * bucket, NONE).unwrap();
-    }
-}
-
-fn record(handle: u32) -> u32 {
-    DATA + (handle & 0xffff) * 0x40
-}
-
-fn head(mode: u32, cluster: u32) -> u32 {
-    BUCKETS + (mode * 512 + cluster) * 4
-}
-
-fn link(g: &mut Guest, mode: u32, cluster: u32, handle: u32) {
-    let mut c = cpu();
-    c.edx = mode;
-    c.ebx = cluster;
-    c.edi = handle;
-    let x = run(port(0x17ce00), &mut c, g, 0x17ce00);
-    assert_eq!(x.target_pc, RETURN);
-    assert_eq!(c.esp, STACK + 4);
-}
-
-#[test]
-fn a_decal_links_at_the_front_of_its_bucket() {
-    let mut g = guest();
-    decal_pool(&mut g);
-    link(&mut g, 1, 5, 0x8100_0001);
-    link(&mut g, 1, 5, 0x8200_0002);
-    assert_eq!(g.u32(head(1, 5)).unwrap(), 0x8200_0002);
-    let first = record(1);
-    let second = record(2);
-    assert_eq!(g.u32(second + 0x30).unwrap(), NONE);
-    assert_eq!(g.u32(second + 0x34).unwrap(), 0x8100_0001);
-    assert_eq!(g.u32(first + 0x30).unwrap(), 0x8200_0002);
-    assert_eq!(g.u32(first + 0x34).unwrap(), NONE);
-    assert_eq!(g.u16(second + 0x0a).unwrap(), 5);
-    assert_eq!(g.u8(second + 3).unwrap(), 1);
-    assert_eq!(g.u16(second + 8).unwrap(), u16::MAX);
-}
-
-#[test]
-fn unlinking_the_front_decal_promotes_its_neighbour() {
-    let mut g = guest();
-    decal_pool(&mut g);
-    link(&mut g, 1, 5, 0x8100_0001);
-    link(&mut g, 1, 5, 0x8200_0002);
-    let mut c = cpu();
-    c.eax = 0x8200_0002;
-    c.esi = 0x1111;
-    c.edi = 0x2222;
-    c.esp = STACK;
-    let x = run(port(0x17d860), &mut c, &mut g, 0x17d860);
-    // The unlink hands the slot back through the datum allocator.
-    assert_eq!(x.target_pc, 0x16ba40);
-    assert_eq!((c.esi, c.edi), (0x1111, 0x2222));
-    assert_eq!(g.u32(head(1, 5)).unwrap(), 0x8100_0001);
-    assert_eq!(g.u32(record(1) + 0x30).unwrap(), NONE);
-}
-
-#[test]
-fn unlinking_the_last_decal_empties_its_bucket() {
-    let mut g = guest();
-    decal_pool(&mut g);
-    link(&mut g, 2, 7, 0x8100_0003);
-    let mut c = cpu();
-    c.eax = 0x8100_0003;
-    run(port(0x17d860), &mut c, &mut g, 0x17d860);
-    assert_eq!(g.u32(head(2, 7)).unwrap(), NONE);
 }
 
 const TRAIL_HEADER: u32 = 0x0063_0000;

@@ -5,8 +5,11 @@
 //! render block and read back under `GeoLimits::RETAIL`, gives the world
 //! builder the same input (`load::section_input_wide`) as the retail
 //! section (`load::section_input`), and still fits retail's limits.
-//! `every_disc_map_twin_builds_its_source_world` writes each map's whole
-//! twin (`level_geo::twin::write`) and loads both through the loader.
+//! `every_disc_map_twin_builds_its_source_world` writes each map's render
+//! twin (`level_geo::twin::write` with no collision writer: the collision
+//! twin's checks are `sim_collision_differential`'s `disc/wide_twin.rs`),
+//! loads both through the loader, and holds each section's opaque-vertex
+//! count to its source owner's.
 #![cfg(feature = "gpu")]
 
 use std::io::{BufReader, Cursor};
@@ -224,7 +227,7 @@ fn every_disc_map_twin_builds_its_source_world() {
                 continue;
             }
         };
-        let twin = level_geo::twin::write(&mut source).unwrap_or_else(|e| panic!("{name}: the twin: {e}"));
+        let twin = level_geo::twin::write(&mut source, None).unwrap_or_else(|e| panic!("{name}: the twin: {e}"));
         let path = dir.join(&name);
         std::fs::write(&path, &twin.bytes).unwrap();
         let twin_bytes: Arc<[u8]> = std::fs::read(&path).unwrap().into();
@@ -242,6 +245,19 @@ fn every_disc_map_twin_builds_its_source_world() {
             let geo = wide_geometry(&mut wide, &mut twin_raw, bsp)
                 .unwrap_or_else(|e| panic!("{at}: the twin's wide geometry: {e}"))
                 .unwrap_or_else(|| panic!("{at}: the twin has no wgeo tag for the structure"));
+            // Each section with geometry carries its owner's opaque-vertex
+            // count, which the twin zeroes in the sbsp.
+            let structure = StructureRender::read(&mut source, bsp).unwrap_or_else(|e| panic!("{at}: {e}"));
+            let headers = structure
+                .clusters
+                .iter()
+                .map(|c| &c.geometry)
+                .chain(structure.instance_definitions.iter().map(|d| &d.geometry));
+            for (si, (s, header)) in geo.sections.iter().zip(headers).enumerate() {
+                if !s.is_empty() {
+                    assert_eq!(s.opaque_vertices, u32::from(header.info.unknown_0c), "{at} section {si}: opaque vertices");
+                }
+            }
             let a = load_world(&mut source, &mut source_raw, index, None).unwrap_or_else(|e| panic!("{at}: source: {e}"));
             let b = load_world(&mut wide, &mut twin_raw, index, Some(&geo)).unwrap_or_else(|e| panic!("{at}: twin: {e}"));
             let (a, b) = (world_streams_and_draws(&a.world), world_streams_and_draws(&b.world));

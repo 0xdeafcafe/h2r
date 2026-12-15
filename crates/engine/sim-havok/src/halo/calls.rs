@@ -83,6 +83,15 @@ impl Calls for Halo {
         removal::remove(j, self.fpu, manager, id, esp).map(|(eax, _)| eax).map_err(commit_decline)
     }
 
+    /// The removal with its calls out as guest calls
+    /// ([`resume::removal`]): an untranscribed listener, a constraint's
+    /// destructor and a contact release's effect code each stop the walk
+    /// at retail's stack, and the removal replays past it on the next
+    /// advance.
+    fn remove_resumable(&mut self, j: &mut Journal, manager: u32, id: u32, esp: u32, state: &mut commit::Resume) -> Result<commit::Removed, commit::Fallback> {
+        resume::removal(j, self.fpu, manager, id, esp, state).map_err(commit_decline)
+    }
+
     /// Halo's contact listener ([`CONTACT_LISTENER`]) runs in Rust; any
     /// other is the guest's.
     fn answers(&mut self, j: &Journal, listener: u32) -> bool {

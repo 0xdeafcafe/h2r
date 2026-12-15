@@ -78,38 +78,66 @@ impl Default for ObjectLimits {
 /// The limits the kernels run with.
 pub const LIMITS: ObjectLimits = ObjectLimits::RETAIL;
 
-/// The physics component array's size
-/// (docs/engine/sim-havok/havok-runtime.md, "The component pool").
-/// Retail makes it in `1cec30` at `0x200` components of `0xa0` bytes (`mov
-/// ebx, 0x200` at `0x1cec5b`), from the system allocator `[0x468758]`
-/// outside the game-state block; every reader takes the count from the
-/// array's header. [`crate::physics_components::initialize`] makes it at
-/// [`PhysicsLimits::components`].
+/// The physics pools' sizes: the component array
+/// (docs/engine/sim-havok/havok-runtime.md, "The component pool") and the
+/// Havok heap's class pages (docs/engine/sim-havok/havok-step.md,
+/// "Page limit").
+///
+/// Retail makes the component array in `1cec30` at `0x200` components of
+/// `0xa0` bytes (`mov ebx, 0x200` at `0x1cec5b`), from the system
+/// allocator `[0x468758]` outside the game-state block;
+/// [`crate::physics_components::initialize`] makes it at
+/// [`PhysicsLimits::components`]. Retail's class pool carves at most
+/// `0x76` pages of `0x2000` bytes (`0x22c830`) from a heap `0x146b30`
+/// reserves at `0x106470` bytes (`push 0x106470` at `0x146b38`);
+/// `sim_havok::mem::ClassPages` is [`PhysicsLimits::heap_pages`] of them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct PhysicsLimits {
     /// Physics components: the array's maximum count, stored at
     /// `[0x51e9b8]`.
     pub components: u32,
+    /// Havok heap pages: the class pool's page limit.
+    pub heap_pages: u32,
 }
 
 impl PhysicsLimits {
-    /// Retail's 512 components.
-    pub const RETAIL: Self = Self::scaled(0x200);
+    /// Retail's 512 components and `0x76` heap pages.
+    pub const RETAIL: Self = Self { components: 0x200, heap_pages: 0x76 };
 
     /// The most components an array may hold: a component's index is the
     /// low word of a datum handle (property `0x2001`, object `+0xb4`), a
     /// signed 16-bit index as the object pool's is.
     pub const MAX_COMPONENTS: u32 = 0x7fff;
 
-    /// An array of `components`.
+    /// The most heap pages: 8 MiB of pages, a bound on the one
+    /// reservation `0x146b30` makes from the guest's 64 MiB.
+    pub const MAX_HEAP_PAGES: u32 = 0x400;
+
+    /// An array of `components`, retail's heap.
     pub const fn scaled(components: u32) -> Self {
-        Self { components }
+        Self { components, heap_pages: Self::RETAIL.heap_pages }
     }
 
-    /// Whether the count is one the array may hold: at least 1, at most
-    /// [`Self::MAX_COMPONENTS`].
-    pub const fn fits(&self) -> bool {
+    /// These limits with `heap_pages` heap pages.
+    pub const fn with_heap_pages(self, heap_pages: u32) -> Self {
+        Self { heap_pages, ..self }
+    }
+
+    /// Whether the component count is one the array may hold: at least 1,
+    /// at most [`Self::MAX_COMPONENTS`].
+    pub const fn components_fit(&self) -> bool {
         self.components != 0 && self.components <= Self::MAX_COMPONENTS
+    }
+
+    /// Whether the page limit is one the heap may have: retail's at least,
+    /// at most [`Self::MAX_HEAP_PAGES`].
+    pub const fn heap_pages_fit(&self) -> bool {
+        self.heap_pages >= Self::RETAIL.heap_pages && self.heap_pages <= Self::MAX_HEAP_PAGES
+    }
+
+    /// Both fit.
+    pub const fn fits(&self) -> bool {
+        self.components_fit() && self.heap_pages_fit()
     }
 }
 
@@ -156,5 +184,18 @@ mod tests {
         assert!(PhysicsLimits::scaled(PhysicsLimits::MAX_COMPONENTS).fits());
         assert!(!PhysicsLimits::scaled(0x8000).fits());
         assert!(!PhysicsLimits::scaled(0).fits());
+    }
+
+    #[test]
+    fn physics_heap_pages_are_retails_0x76_and_bounded() {
+        let r = PhysicsLimits::RETAIL;
+        assert_eq!(r.heap_pages, 0x76);
+        assert_eq!(PhysicsLimits::scaled(0x800).heap_pages, 0x76);
+        let raised = r.with_heap_pages(0xf0);
+        assert_eq!((raised.components, raised.heap_pages), (0x200, 0xf0));
+        assert!(raised.fits() && raised.heap_pages_fit());
+        assert!(!r.with_heap_pages(0x75).heap_pages_fit());
+        assert!(!r.with_heap_pages(PhysicsLimits::MAX_HEAP_PAGES + 1).heap_pages_fit());
+        assert!(r.with_heap_pages(0x75).components_fit());
     }
 }

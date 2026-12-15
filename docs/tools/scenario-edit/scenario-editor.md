@@ -579,15 +579,16 @@ and `0x0009d280`.
 **Tag memory.** The loader (`0x1228f0`) places the metadata at
 `base + (+0x1c) - (+0x18)`, so growing both by the same amount keeps every
 tag where it was. It allocates `+0x1c` from the low end of the physical
-arena (`0x50e4000` bytes at `0x61000`, retail's `0x12b400` arena grown by
-32 MiB, [map-format.md](../../formats/map/map-format.md#the-tag-arena)) and
+arena (retail's `0x12b400` arena of `0x30e4000` bytes at `0x61000`, grown by
+`map::arena::GROWTH`, 32 MiB, [map-format.md](../../formats/map/map-format.md#the-tag-arena)) and
 fails only when that crosses the arena's high cursor (`0x12296c`). After the
 load, `0x12c1e0` gives every page still free to one pool (handed to
 `0x13d8b0`, probably the texture and geometry cache, S). Growth comes out of
-that pool, so the arena's 32 MiB growth (`map::arena::GROWTH`) is the
-headroom: `map::writer::max_metadata_size(cache_type)` is the largest `+0x1c`
-any retail map of the type has plus those 32 MiB, which keeps the pool at
-least retail's worst case. The runtime reserves the grown arena, so a map
+that pool, so the arena's growth (`map::arena::GROWTH`) is the headroom:
+`map::writer::max_metadata_size(cache_type)` is the largest `+0x1c` any
+retail map of the type has plus that growth, which keeps the pool at least
+retail's worst case. The budget follows the setting: raising `GROWTH` raises
+`TagMemory::limit` with it. The runtime reserves the grown arena, so a map
 whose `+0x1c` is under that bound loads without a reload step.
 
 The session holds that budget ([`Session::tag_memory`], [`TagMemory`]): the
@@ -640,7 +641,7 @@ grow in guest memory after the load.
   engine's readers (§2, "Trigger volumes, kill triggers and BSP
   switches").
 - Whether the pool `0x13d8b0` runs well when a map uses all of the
-  growth headroom (§6, "Tag memory"). Measuring
-  `[0x4e6440] - [0x4e642c]` after a load in the runtime would settle it.
+  growth headroom (§6, "Tag memory"). `memory.tags`' `pool` (`refused`,
+  `peak_resident_pages`) on a map at the bound would settle it.
 - A campaign checkpoint saved before an edit holds runtime placement
   indices that a removal invalidates; only fresh loads are safe.

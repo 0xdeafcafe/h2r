@@ -19,6 +19,7 @@
 //! `comiss`. No pool at `[0x479898]` is level 0.
 
 use guest_layout::memory::{GuestMemory, MemFault};
+use sim_havok::mem::ClassPages;
 
 type R<T> = Result<T, MemFault>;
 
@@ -57,9 +58,9 @@ fn f(bits: u32) -> f32 {
 }
 
 /// `0x22cb90(heap)`: the sum over 16 slots of `(used - freed) * size`, as `i32`
-/// then `f32`, times `[0x45dc24]`.
-fn usage(m: &dyn GuestMemory, heap: u32) -> R<f32> {
-    Ok(bytes_used(m, heap)? as f32 * f(m.u32(USAGE_SCALE)?))
+/// then `f32`, times `[0x45dc24]` (scaled for `pages`, [`scale`]).
+fn usage(m: &dyn GuestMemory, heap: u32, pages: ClassPages) -> R<f32> {
+    Ok(bytes_used(m, heap)? as f32 * scale(m.u32(USAGE_SCALE)?, pages))
 }
 
 /// `0x22cb90`'s sum before its scale: the bytes the heap at `heap` has
@@ -157,19 +158,44 @@ fn pool_level(m: &dyn GuestMemory, at: u32) -> R<i32> {
     Ok(if pool != 0 && (m.u32(pool.wrapping_add(COUNT))? as i32) > 0 { 3 } else { 0 })
 }
 
-/// `0x146fd0`: the pressure level, 0 to 3.
+/// The class pool's page limit the game runs with
+/// (`sim_objects::limits::PHYSICS_LIMITS`, retail's `0x76`).
+pub fn pages() -> ClassPages {
+    ClassPages::new(sim_objects::limits::PHYSICS_LIMITS.heap_pages)
+}
+
+/// A scale read from the guest, for a heap of `pages`: as read for
+/// retail's limit, else times `0x76 / pages.max`. Both of retail's scales
+/// are a share of retail's heap (`[0x45dc34]` = 1/118 of its pages,
+/// `[0x45dc24]` = 1/(118 * 0x2000) of its bytes), so the levels fire at
+/// the same share of a larger heap.
+fn scale(bits: u32, pages: ClassPages) -> f32 {
+    if pages.is_retail() {
+        f(bits)
+    } else {
+        f(bits) * (sim_havok::layout::CLASS_PAGE_MAX as f32 / pages.max as f32)
+    }
+}
+
+/// `0x146fd0`: the pressure level, 0 to 3, at the game's page limit.
 pub fn level(m: &dyn GuestMemory) -> R<i32> {
+    level_at(m, pages())
+}
+
+/// [`level`] for a heap of `pages`: retail's comparisons, the two scales
+/// as [`scale`] gives them.
+pub fn level_at(m: &dyn GuestMemory, pages: ClassPages) -> R<i32> {
     let (a, b) = (pool_level(m, POOL_A)?, pool_level(m, POOL_B)?);
     let heap = m.u32(HEAP)?;
     let own = if heap == 0 {
         0
     } else {
         // `comiss limit, value; jbe`: not below, or unordered, is the next level up.
-        let bytes = m.u32(heap.wrapping_add(HEAP_BYTES))? as i32 as f32 * f(m.u32(BYTES_SCALE)?);
+        let bytes = m.u32(heap.wrapping_add(HEAP_BYTES))? as i32 as f32 * scale(m.u32(BYTES_SCALE)?, pages);
         if !(f(m.u32(BYTES_LIMIT)?) > bytes) {
             3
         } else {
-            let used = usage(m, heap)?;
+            let used = usage(m, heap, pages)?;
             let mut level = 3;
             for (limit, next) in USAGE_LIMITS.into_iter().zip([3, 2, 1]) {
                 level = next;
@@ -583,13 +609,26 @@ mod tests {
         assert!(after.teardowns >= before.teardowns + 3 * 19);
     }
 
+    /// A heap of twice retail's pages: both scales halve, so the same
+    /// page count and usage sit two levels lower; retail's limit is
+    /// the one the game runs with.
+    #[test]
+    fn a_raised_page_limit_scales_both_thresholds() {
+        let mut g = guest();
+        heap(&mut g, 150, 500);
+        assert_eq!(level_at(&g, ClassPages::RETAIL).unwrap(), 3);
+        assert_eq!(level_at(&g, ClassPages::new(0xec)).unwrap(), 1);
+        assert_eq!(level(&g).unwrap(), 3);
+        assert_eq!(pages(), ClassPages::RETAIL);
+    }
+
     #[test]
     fn bytes_used_is_the_usage_before_its_scale_and_the_thresholds_read_back() {
         let mut g = guest();
         heap(&mut g, 50, 350);
         g.put_f32(USAGE_SCALE, 2.0);
         assert_eq!(bytes_used(&g, HEAP_AT).unwrap(), 350);
-        assert_eq!(usage(&g, HEAP_AT).unwrap(), 700.0);
+        assert_eq!(usage(&g, HEAP_AT, ClassPages::RETAIL).unwrap(), 700.0);
         let t = thresholds(&g).unwrap();
         assert_eq!((t.pages_scale, t.pages_limit, t.usage_scale), (1.0, 100.0, 2.0));
         assert_eq!(t.usage_limits, [200.0, 300.0, 400.0]);

@@ -35,7 +35,9 @@ const ENTRIES: u32 = 0x004e_6458;
 const SECOND_ALLOCATOR: u32 = 0x004e_649c;
 const SECOND_ENTRIES: u32 = 0x004e_6490;
 const OWNED: u32 = 0x004e_648c;
-/// The allocator's reset.
+/// The page pool's release of every block, a Rust entry
+/// (`sim_bridge::sim_page_pool`, docs/engine/sim-effects/page-pool.md) the
+/// transfer reaches.
 const ALLOCATOR_RESET: u32 = 0x0013_d2b0;
 /// The data array's next used index (`ecx` array, `edx` first index, `eax`
 /// the index or -1).

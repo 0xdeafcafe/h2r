@@ -869,8 +869,13 @@ fn run_configured(
         levels.pin_preview(&preview.stem, &preview.hash, preview.imported)
             .map_err(anyhow::Error::msg)?;
     }
+    // With slot views the campaign row is past what slots 4 and 5's host
+    // files hold, and a store campaign builds up to it
+    // (docs/runtime/cache-slots.md, "Rows past the host files").
+    let slot_views = game::map_copy_direct::alias_enabled(features.switches());
+    workspace::level_sandbox::set_slot_views(slot_views);
     campaign_cache::configure(
-        &mut features, &loaded.runtime, &mut cfg, &store_campaign, store_multiplayer, maps.as_deref(),
+        &mut features, &loaded.runtime, &mut cfg, &store_campaign, store_multiplayer, maps.as_deref(), slot_views,
     )?;
     // The packages folder the precision and HUD swaps read their manifests from.
     let packages = map_override::packages_dir(&opts.data_root);

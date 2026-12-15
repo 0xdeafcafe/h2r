@@ -98,6 +98,14 @@ pub struct GeoCaps {
     /// the level shape has nothing else to collide with
     /// (docs/engine/wide-geometry.md, "Admission").
     pub physics: bool,
+    /// The readers of a collision plane by guest address answer a wide BSP:
+    /// the object portal sphere test `0x14a370`
+    /// (`engine::sim_physics::spatial::portal`) reads a portal's plane from
+    /// the structure collision BSP's plane array (`bsp + 0xc`), which a
+    /// wide `sbsp` keeps empty, and has no wide arm. A `collision` block
+    /// needs it as well (docs/engine/wide-geometry.md, "What reads the
+    /// emptied collision").
+    pub guest_planes: bool,
     /// Decals built on wide surfaces.
     pub decals: bool,
 }
@@ -117,6 +125,10 @@ impl GeoCaps {
         // disc polygon sweep has run and a wide twin's program keys type 7
         // and stands a body in a game (docs/engine/wide-geometry.md, W4).
         physics: false,
+        // No wide arm yet in the portal sphere test `0x14a370`.
+        guest_planes: false,
+        // Built (`sim_bridge::sim_decal_build::world::Wide`), off until its
+        // tests have run and a decal lands on a wide twin in a game.
         decals: false,
     };
 }

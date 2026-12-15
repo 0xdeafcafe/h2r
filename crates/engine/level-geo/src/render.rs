@@ -72,6 +72,14 @@ pub struct WideSection {
     pub indices: Vec<u32>,
     pub parts: Vec<WidePart>,
     pub subparts: Vec<WideSubpart>,
+    /// The section info's opaque-vertex count (`+0xc`), which sizes an
+    /// instanced placement's lightmap bucket run (the bake's inputs and the
+    /// lighting census read it through
+    /// `store::StructureSections::opaque_vertices`). A
+    /// `tags::geometry::Section` does not carry it: [`Self::from_retail`]
+    /// leaves it 0 and its caller sets it from the owner's geometry header
+    /// ([`Self::with_opaque_vertices`]).
+    pub opaque_vertices: u32,
 }
 
 const RECORD: &str = "section";
@@ -121,7 +129,16 @@ impl WideSection {
             indices: section.indices.iter().map(|&i| u32::from(i)).collect(),
             parts,
             subparts,
+            opaque_vertices: 0,
         }
+    }
+
+    /// The section with the owner's opaque-vertex count
+    /// ([`Self::opaque_vertices`]): the `u16` at section info `+0xc`
+    /// (`GeometryHeader::info`'s `unknown_0c`).
+    pub fn with_opaque_vertices(mut self, count: u32) -> Self {
+        self.opaque_vertices = count;
+        self
     }
 
     /// The stream of a kind, if present (kinds never repeat).
@@ -163,6 +180,7 @@ impl WideSection {
             indices: Vec::new(),
             parts: Vec::new(),
             subparts: Vec::new(),
+            opaque_vertices: 0,
         }
     }
 
@@ -479,6 +497,7 @@ mod tests {
             indices: Vec::new(),
             parts: Vec::new(),
             subparts: Vec::new(),
+            opaque_vertices: 0,
         };
         assert!(none.to_retail().unwrap().is_none());
         let mut long = wide.clone();

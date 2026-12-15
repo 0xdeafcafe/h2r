@@ -773,7 +773,7 @@ impl Pairs {
             if let Some(call) = self.pending.take() {
                 return Ok(PairStep::Call(call));
             }
-            self.dispatch.complete_add(m, self.handle, eax)?;
+            self.dispatch.complete(m, self.handle, eax)?;
             if let Some(call) = self.dispatch.advance(m, self.input, self.handle)? {
                 return Ok(PairStep::Call(call));
             }

@@ -16,6 +16,10 @@
 //! `crate::sim_anim::skeleton`, with the
 //! port's per-node loop as its fallback (docs/engine/engine/skeleton-walk.md).
 //!
+//! In play `bd090` is the typed entry `sim_bridge::sim_post_pose` (kernel
+//! `sim_objects::post_pose::node_matrices`) and the body table leaves this
+//! body out; it stays in `BODIES` as the native-walk differentials' oracle.
+//!
 //! The port makes its transfers through the runtime's stack helpers
 //! (`Guest::call` pushes the return address, `Guest::ret` pops it and the
 //! argument); [`node_matrices`] hands them to [`super::drive`] instead,

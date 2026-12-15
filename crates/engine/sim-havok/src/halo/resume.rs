@@ -1,5 +1,5 @@
-//! Halo's contact listener resumed across the guest calls its activity
-//! holds make (docs/engine/sim-havok/havok-convex.md, "Halo's contact
+//! Halo's contact listener, and the manager's removal ([`removal`]),
+//! resumed across the guest calls their activity holds make (docs/engine/sim-havok/havok-convex.md, "Halo's contact
 //! callback"). The effect code the holds call (`0x00177260`, `0x0018a6c0`,
 //! `0x00175fa0`, `0x00189650`, `0x0017b030`, `0x002284c0`, `0x00227af0`)
 //! is not ported here, so each is a call into the guest at retail's stack
@@ -158,6 +158,11 @@ impl Calls for Guest<'_, '_, '_> {
         let c = GuestCall { target: 0x0022_7af0, eax: out_a, edi: out_b, ebx: args[0], ..GuestCall::default() };
         self.call(j, Some(f), c, &args).map(|_| ())
     }
+
+    fn object_call(&mut self, j: &mut Journal, target: u32, this: u32, arg: u32) -> Result<u32, Fallback> {
+        let c = GuestCall { target, ecx: this, ..GuestCall::default() };
+        self.call(j, None, c, &[arg])
+    }
 }
 
 /// Halo's contact listener (`super::callback::listener_with`) run once
@@ -166,6 +171,25 @@ impl Calls for Guest<'_, '_, '_> {
 /// last call are put in `j`; a stop adds the stretch's reads to `resume`.
 pub fn listener(j: &mut Journal, fpu: Fpu, this: u32, event: u32, esp: u32, resume: &mut commit::Resume) -> Result<Option<GuestCall>, Fallback> {
     resumable(j, resume, |inner, calls| super::callback::listener_with(inner, fpu, calls, this, event, esp))
+}
+
+/// The manager's removal (`super::removal::remove_with`, `0x00318e60`) run
+/// once toward its next guest call, as [`listener`] runs the listener:
+/// [`commit::Removed::Done`] with its eax when it finished,
+/// [`commit::Removed::Guest`] with the call when it stopped at one (a
+/// listener or constraint destructor it does not transcribe, or a
+/// contact release's effect code).
+pub fn removal(j: &mut Journal, fpu: Fpu, manager: u32, id: u32, esp: u32, resume: &mut commit::Resume) -> Result<commit::Removed, Fallback> {
+    let mut eax = None;
+    let stopped = resumable(j, resume, |inner, calls| {
+        eax = Some(super::removal::remove_with(inner, fpu, calls, manager, id, esp)?.0);
+        Ok(())
+    })?;
+    match (stopped, eax) {
+        (Some(call), _) => Ok(commit::Removed::Guest(call)),
+        (None, Some(eax)) => Ok(commit::Removed::Done(eax)),
+        (None, None) => Err(Fallback::Memory),
+    }
 }
 
 /// Any walk over the holds' calls ([`Calls`]) run once toward its next

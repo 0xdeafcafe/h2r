@@ -5,7 +5,7 @@ version.workspace = true
 license.workspace = true
 description = "The lowering decisions every code generator shares: guest memory in place and direct calls, as one description each backend translates (docs/recompiler/lowering/lowering.md)"
 
-# The layouts and recipes need nothing, so the runtime and wasmgen-abi use
+# The layouts and recipes need only the guest RAM size (`map::arena`), so the runtime and wasmgen-abi use
 # them without the IR (default-features = false). `ir` adds the direct-call
 # site classification over lifted control flow.
 [features]
@@ -14,6 +14,8 @@ ir = ["dep:ir"]
 
 [dependencies]
 ir = { workspace = true, optional = true }
+# Guest RAM: the tag arena's growth is set once, in `map::arena::GROWTH`.
+map.workspace = true
 
 [dev-dependencies]
 ir = { workspace = true }

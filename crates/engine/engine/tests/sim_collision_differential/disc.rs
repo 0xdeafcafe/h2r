@@ -18,6 +18,8 @@ mod segments;
 mod wide_block;
 #[path = "disc/wide_polygons.rs"]
 mod wide_polygons;
+#[path = "disc/wide_twin.rs"]
+mod wide_twin;
 
 const SBSP: FourCC = FourCC(*b"sbsp");
 const STRUCTURE_POINTS: u32 = 10_000;
