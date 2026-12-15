@@ -168,6 +168,29 @@ narrow (260 pt)
 | Commands | `controls::action_row` | From the value column, wrapping back to it; from the left edge where the value column has no room |
 | State | `controls::view_state`, `ViewState` | See below |
 
+### The Sheet row
+
+A data view that shows named values, the tag form first, lays each one out
+on one grid (`ui/controls/sheet.rs`, drawn by `fields::Cx::label` and
+`Cx::tail`):
+
+```
+▌ │ Label .............. ? │ control  S 96 · M 208 · L fill │ unit 48 │ ⋯ 24
+```
+
+| Part | Rule |
+|---|---|
+| Change bar | 2 pt at the row's left, its full height: amber for Unsaved (the draft differs from Saved), accent for Edited (a package changes it), amber for a choice value nothing names; none otherwise. `tag.fields` answers the same `mark` |
+| Label | A fixed column: 200 pt on a page, 180 on a page under 1100 pt, 132 in a side panel (440 pt or narrower). A longer label is cut at its end, whole on hover; never wrapped beside its control |
+| `?` | At the label column's right edge while the row is under the pointer or selected. Hover shows the field's help, storage and range, path, offset and length, its Disc and Saved values and an eye where the preview reads the field; a click pins it |
+| Control | One x for every control of a width class: S (96: a number), M (208: a choice, a name, a colour, a vector's three 64 pt boxes, a range), L (the rest of the row: a reference, a switches well, a curve). A row with less than an S beside its label puts its control under the label, and a side panel always puts an L there; the label then wraps |
+| Unit | A column of its own after the control (48 pt, 32 in a side panel), faint, so numbers align whatever their unit. An HDR colour's multiplier sits there |
+| `⋯` | The row menu at the right edge, on hover: Copy value, Copy path, copy and paste fields, Reset to saved, Reset to disc, View as (a float run), Show in Bytes. A right-click on the label opens it too |
+| Notes | Under the control, from its x: a refused input in the error tone, a reversed range in amber. Each row is one group, so the next row starts under its tallest part at any scale |
+
+A section head is one centre line: the title in the medium font, a
+hairline, the faint count and `⋯` (**Copy section**) at the right.
+
 ### The write chip
 
 A page that writes has one write chip in its header, first among its
@@ -296,7 +319,8 @@ Placement glyphs use their marker family’s colour from `crates/formats/game-ma
 | Scenario tags | The group header carries the type glyph, name and count. Rows show the tag name and size. Keep filter chips on one line with a searchable **+N** picker. Narrow columns keep scope on the hover card so the name stays readable |
 | Scalar | Align label, unit and value across rows. The label carries the schema help as its tooltip; the unit (**wu**, **deg**) shows once, faint, at the label column's end. A dim label is the map's value; an edited one is bright with an accent square that puts the map's value back. A selection that differs reads **Mixed**. See [Properties](editor-scenario.md#properties) |
 | Transform | Position and rotation each have three inline fields. Axis letters identify each component alongside its colour. Keep units outside editable numbers. A facing has a dial beside its number |
-| Reference | Show the type glyph and path. The path opens the picker. **Open** follows the target and **Clear** removes the reference. Keep read-only navigation available. Every reference row keeps the trailing menu's slot, so Open and Clear hold their columns whether set, cleared or off |
+| Reference | Show the type glyph and path. The path opens the picker. **Open** follows the target and **Clear** removes the reference. Keep read-only navigation available. Every reference row keeps the trailing menu's slot, so Open and Clear hold their columns whether set, cleared or off. A reserved zero reads `Unused (0)`, shown only, with no Clear; a tag the map lacks is a red well with its kind, id and **Copy** |
+| Tag fields | A tag element's fields are Sheet rows in the side-panel form ([The Sheet row](#the-sheet-row)): a 132 pt label column, S and M controls beside it while they fit, L controls under it |
 | Links | A name repeated in a list is shortened before its distinguishing note (the field). Identical links are one row with ×N. A group's total shows once, on its chip |
 | Block | A filled header names the list. An open element has a leading rail and a line naming the nested selection. Keep **Add**, **Insert**, **Duplicate** and the destination index in the block toolbar |
 | Tree state | Neutral label tints distinguish writable and read-only tags. Mark changed tags in text as well. The selected row retains its blue rule |
@@ -321,10 +345,11 @@ Every tool and editor page is built from the controls below
 
 **Exception: the Fields page.** A tag's raw **Fields** view keeps its
 dense rows of name and typed value with number boxes, as Guerilla and
-Bonobo lay tags out. Rule 1 covers every other page. Its rows are tight:
-a value's box is as wide as its type needs (a number 120 pt), the unit
-follows the box and the type is in the tooltip; one label column and one value
-column align the fields even on a wide page; an empty list is one quiet line, and three or more
+Bonobo lay tags out. Rule 1 covers every other page. Its rows are Sheet
+rows ([The Sheet row](#the-sheet-row)): a fixed label column with `?`,
+the control at its width class (a number 96 pt), the unit in its own
+column and the row menu at the right edge, so the controls of a width
+class start at one x on any page; an empty list is one quiet line, and three or more
 fold behind **Show empty (n)**; an open list has a strip of element
 chips whose menu inserts, copies, pastes, moves and deletes
 ([editor-tags.md](editor-tags.md), "The form").

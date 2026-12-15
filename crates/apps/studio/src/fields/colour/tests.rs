@@ -281,3 +281,20 @@ fn retail_views_match_their_storage_and_preserve_unowned_bytes() {
     let Kind::Block(child) = &light.field_at(0xcc).unwrap().kind else { panic!("colour animation") };
     assert_eq!(child.field_at(0).unwrap().view, Some(FieldView::Function));
 }
+
+/// A colour row is an M control: the hex (six digits with no alpha, eight
+/// with), the alpha apart for a form with one, and an HDR colour's
+/// multiplier for the unit column, none at 1.
+#[test]
+fn a_colour_row_shows_its_hex_alpha_and_hdr_multiplier() {
+    let rgb = row_parts(FieldView::Rgb, Colour::new([1.0, 0.5, 0.0, 1.0], None));
+    assert_eq!(rgb, RowParts { hex: "#ff8000".into(), alpha: None, multiplier: None });
+    let argb = row_parts(FieldView::Argb, Colour::new([1.0, 0.0, 0.0, 0.5], None));
+    assert_eq!(argb.hex, "#80ff0000");
+    assert_eq!(argb.alpha, Some(0.5));
+    let hdr = row_parts(FieldView::HdrRgb, Colour::new([0.2, 0.4, 1.0, 1.0], Some(2.5)));
+    assert_eq!(hdr.multiplier.as_deref(), Some("×2.50"));
+    assert_eq!(hdr.alpha, None);
+    let one = row_parts(FieldView::HdrRgb, Colour::new([0.2, 0.4, 1.0, 1.0], Some(1.0)));
+    assert_eq!(one.multiplier, None, "no multiplier at 1");
+}

@@ -2509,6 +2509,20 @@ pub fn search_focus(ui: &Ui, id: &str, hint: &str, text: &mut String, width: f32
 /// left at x 8 over it. While the field is a text input (Ctrl+click or a
 /// double-click) its own text shows instead.
 fn number_field(ui: &Ui, id: &str, width: f32, drag: impl FnOnce(&str) -> bool, value: impl FnOnce() -> String) -> bool {
+    number_field_lettered(ui, id, width, None, drag, value)
+}
+
+/// [`number_field`] with a component `letter` (`X`, `Y`, `Z`; `min`,
+/// `max`) faint inside the box's left and the value after it: a vector's
+/// boxes name their axis without coloured bars.
+fn number_field_lettered(
+    ui: &Ui,
+    id: &str,
+    width: f32,
+    letter: Option<&str>,
+    drag: impl FnOnce(&str) -> bool,
+    value: impl FnOnce() -> String,
+) -> bool {
     let label = hidden(id).into_owned();
     let cid = CString::new(label.as_str()).unwrap_or_default();
     // SAFETY: hashes the label on the current window's ID stack, as the
@@ -2527,8 +2541,16 @@ fn number_field(ui: &Ui, id: &str, width: f32, drag: impl FnOnce(&str) -> bool, 
     if !typing {
         let [x0, y0] = ui.item_rect_min();
         let [x1, y1] = ui.item_rect_max();
-        let text = fit(ui, &value(), (x1 - x0 - 16.0).max(0.0));
-        paint().add_text([x0 + 8.0, text_top(ui, y0, y1 - y0)], ink(TEXT), text);
+        let top = text_top(ui, y0, y1 - y0);
+        let inset = match letter {
+            Some(l) if !l.is_empty() => {
+                paint().add_text([x0 + 6.0, top], ink(FAINT), l);
+                ui.calc_text_size(l)[0] + 4.0
+            }
+            _ => 0.0,
+        };
+        let text = fit(ui, &value(), (x1 - x0 - 16.0 - inset).max(0.0));
+        paint().add_text([x0 + 8.0 + inset, top], ink(TEXT), text);
         if ui.is_item_hovered() {
             ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
         }
@@ -2574,6 +2596,29 @@ pub fn number_f32_shown(
     )
 }
 
+/// [`number_f32`] with its component `letter` faint inside the box's
+/// left (a vector's `X`, a range's `min`).
+#[allow(clippy::too_many_arguments)]
+pub fn number_f32_lettered(ui: &Ui, id: &str, v: &mut f32, width: f32, speed: f32, decimals: usize, letter: Option<&str>) -> bool {
+    let format = format!("%.{decimals}f");
+    let cell = std::cell::RefCell::new(v);
+    number_field_lettered(
+        ui,
+        id,
+        width,
+        letter,
+        |label| {
+            let mut v = cell.borrow_mut();
+            let drag = Drag::<f32, _>::new(label).speed(speed);
+            match NumericFormat::new(format.as_str()) {
+                Ok(f) => drag.display_format(f).build(ui, &mut **v),
+                Err(_) => drag.build(ui, &mut **v),
+            }
+        },
+        || format!("{:.*}", decimals, **cell.borrow()),
+    )
+}
+
 /// An integer field between `lo` and `hi`.
 pub fn number_i64(ui: &Ui, id: &str, v: &mut i64, width: f32, speed: f32, lo: i64, hi: i64) -> bool {
     let cell = std::cell::RefCell::new(v);
@@ -2590,6 +2635,30 @@ pub fn number_i64(ui: &Ui, id: &str, v: &mut i64, width: f32, speed: f32, lo: i6
             }
         },
         || cell.borrow().to_string(),
+    )
+}
+
+/// A whole-number field that keeps what is typed as typed: `2.75` stays
+/// `2.75` (an integer field would cut it to `2`), so the caller refuses a
+/// fraction with its reason (`ui::controls::sheet::integer`). Drags move
+/// in whole steps. `letter` names a run's component inside the box.
+#[allow(clippy::too_many_arguments)]
+pub fn number_whole(ui: &Ui, id: &str, v: &mut f64, width: f32, speed: f32, lo: f64, hi: f64, letter: Option<&str>) -> bool {
+    let cell = std::cell::RefCell::new(v);
+    number_field_lettered(
+        ui,
+        id,
+        width,
+        letter,
+        |label| {
+            let mut v = cell.borrow_mut();
+            let drag = Drag::<f64, _>::new(label).speed(speed).range(lo, hi);
+            match NumericFormat::new("%.0f") {
+                Ok(f) => drag.display_format(f).build(ui, &mut **v),
+                Err(_) => drag.build(ui, &mut **v),
+            }
+        },
+        || format!("{:.0}", **cell.borrow()),
     )
 }
 

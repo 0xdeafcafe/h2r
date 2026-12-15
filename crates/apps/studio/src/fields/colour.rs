@@ -1,5 +1,6 @@
 //! The colour picker of a colour field (docs/apps/studio/rich-editors.md,
-//! "Colours"): the row's swatch and labelled values, and the dialog with the
+//! "Colours"): the row's swatch, hex and alpha ([`row_parts`]; an HDR
+//! colour's multiplier in the unit column), and the dialog with the
 //! saturation and value square, the hue bar, the alpha bar for a form
 //! with alpha, RGB, HSV and hex entry, the value in the file beside the
 //! new one, the recent colours and the saved palette.
@@ -206,6 +207,31 @@ pub fn held(form: FieldView, c: Colour) -> Colour {
 /// `hdr_rgb` colour at intensity 1).
 pub fn hex(c: Colour) -> String {
     format!("#{:08x}", packed_argb(c.rgba))
+}
+
+/// The alpha box of a colour row with alpha, in points.
+const ALPHA_BOX: f32 = 64.0;
+
+/// What a colour row shows on the Sheet grid (an M control, beside its
+/// swatch): the hex (`#rrggbb`, `#aarrggbb` for a form with alpha), the
+/// alpha of a form with one, in its own box, and an HDR colour's
+/// multiplier (`×2.50`) for the unit column, none at 1.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RowParts {
+    pub hex: String,
+    pub alpha: Option<f32>,
+    pub multiplier: Option<String>,
+}
+
+/// The parts a colour row shows of `c` held in `form`.
+pub fn row_parts(form: FieldView, c: Colour) -> RowParts {
+    let full = hex(c);
+    let hex = if has_alpha(form) { full } else { format!("#{}", &full[3..]) };
+    RowParts {
+        hex,
+        alpha: has_alpha(form).then_some(c.rgba[3]),
+        multiplier: c.intensity.filter(|i| *i != 1.0).map(|i| format!("×{i:.2}")),
+    }
 }
 
 /// The red, green, blue and alpha of `#rrggbb` or `#aarrggbb` (the `#`
@@ -510,66 +536,44 @@ pub(super) fn row(cx: &mut Cx<'_, '_>, r: &Row, b: &[u8]) {
             cx.st.set_settings(s);
         }
     }
-    ui.same_line();
-    let style = ui.clone_style();
-    let gap = style.item_spacing()[0];
-    let intensity = c.intensity.filter(|i| *i != 1.0).map(|i| format!("×{i:.2}"));
-    let intensity_width = intensity
-        .as_ref()
-        .map_or(0.0, |text| ui.calc_text_size(text)[0] + gap);
-    let width = ui.content_region_avail()[0] - cx.trailing - intensity_width;
-    match form {
-        FieldView::Rgb | FieldView::HdrRgb | FieldView::Argb => {
-            let channels: &[(&str, &str, &str)] = if has_alpha(form) {
-                &[
-                    ("##alpha", "A %.3f", "Alpha"),
-                    ("##red", "R %.3f", "Red"),
-                    ("##green", "G %.3f", "Green"),
-                    ("##blue", "B %.3f", "Blue"),
-                ]
-            } else {
-                &[
-                    ("##red", "R %.3f", "Red"),
-                    ("##green", "G %.3f", "Green"),
-                    ("##blue", "B %.3f", "Blue"),
-                ]
-            };
-            let count = channels.len() as f32;
-            let channel_width = ((width - gap * (count - 1.0)) / count).clamp(34.0, 94.0);
-            for (index, (id, format, title)) in channels.iter().enumerate() {
-                if index > 0 {
-                    ui.same_line();
-                }
-                ui.text_disabled(&format[..1]);
-                ui.same_line_with_spacing(0.0, 4.0);
-                let mut value = f32_at(b, index);
-                if theme::number_f32(ui, id, &mut value, (channel_width - 14.0).max(24.0), 0.005, 3)
-                {
-                    let mut out = b.to_vec();
-                    out[index * 4..index * 4 + 4].copy_from_slice(&value.to_le_bytes());
-                    cx.write(r.address, out, &f.name);
-                }
-                cx.after();
-                if ui.is_item_hovered() {
-                    ui.set_item_tooltip(*title);
-                }
-            }
+    // An M control: the swatch, the hex (a click opens the dialog, with its
+    // RGB, HSV and hex entry) and a form's alpha; an HDR colour's
+    // multiplier sits in the unit column.
+    let parts = row_parts(form, c);
+    let gap = 4.0;
+    let room = (cx.value_width(r) - SWATCH[0] - gap).max(1.0);
+    let alpha_w = if parts.alpha.is_some() { ALPHA_BOX.min(room * 0.4) } else { 0.0 };
+    ui.same_line_with_spacing(0.0, gap);
+    let hex_w = (room - if parts.alpha.is_some() { alpha_w + gap } else { 0.0 }).max(1.0);
+    if theme::field_button(ui, "hex", &parts.hex, theme::Trail::None, hex_w) {
+        cx.st.colour = Open::new(cx.doc, cx.tag, r.address, f, &r.label);
+    }
+    if ui.is_item_hovered() {
+        ui.set_item_tooltip(format!("{} · click for the colour dialog", super::rich::stored_form(form)));
+    }
+    if let Some(mut a) = parts.alpha {
+        ui.same_line_with_spacing(0.0, gap);
+        if theme::number_f32_lettered(ui, "##alpha", &mut a, alpha_w, 0.005, 3, Some("A")) {
+            let mut rgba = c.rgba;
+            rgba[3] = a.clamp(0.0, 1.0);
+            cx.write(r.address, encode(form, Colour::new(rgba, c.intensity), b), &f.name);
         }
-        _ => {
-            let mut v = u64::from(u32_at(b));
-            if theme::number_hex(ui, "##v", &mut v, width.clamp(80.0, 180.0), 4)
-            {
-                cx.write(r.address, (v as u32).to_le_bytes().to_vec(), &f.name);
-            }
-            cx.after();
-            if ui.is_item_hovered() {
-                ui.set_item_tooltip("Packed 32-bit value");
-            }
+        cx.after();
+        if ui.is_item_hovered() {
+            ui.set_item_tooltip("Alpha");
         }
     }
-    if let Some(intensity) = intensity {
-        ui.same_line();
-        ui.text_disabled(intensity);
+    if let Some(multiplier) = parts.multiplier {
+        match cx.row {
+            Some(row) => {
+                let y = (row.control_y + (theme::control_h() - ui.text_line_height()) * 0.5).round();
+                ui.get_window_draw_list().add_text([row.x + row.grid.unit_x, y], theme::FAINT, &multiplier);
+            }
+            None => {
+                ui.same_line();
+                ui.text_disabled(multiplier);
+            }
+        }
     }
 }
 

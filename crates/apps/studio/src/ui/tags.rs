@@ -427,13 +427,17 @@ pub fn fields(
         widths: app.tag_views.live.widths,
         aside: !app.frame.widths.links_hidden,
         second: st.second.is_some(),
-        drawer: app.tag_views.live.drawer.is_some(),
+        // An open curve editor takes the drawer on a narrow page.
+        drawer: app.tag_views.live.drawer.is_some() || fields::curve::is_open(&st.panel),
     };
     let mut panes = layout::panes(width, ask);
     if !form && let Some(o) = panes.outline.take() {
         panes.form = layout::Span { x: 0.0, w: panes.form.end() - o.x };
     }
     let narrow = panes.class == layout::Class::Narrow;
+    // The curve editor is a panel beside the form (the aside, or the
+    // drawer on a narrow page), never a dialog over it.
+    st.panel.curve_docked = panes.aside.is_some() || narrow;
     let mut drawn = crate::app::tag_view::PaneRects::default();
     if form {
         let [x, y] = ui.cursor_screen_pos();
@@ -498,15 +502,21 @@ pub fn fields(
             app.tag_views.live.widths.aside = Some((ox + width - x).clamp(lo, hi));
         }
         pane(ui, "##tag-aside", [ox + a.x, oy], [a.w, height], restore, &mut scroll.aside, || {
+            fields::curve::panel(ui, app.shown_tags(), &mut st.panel, actions);
             aside::draw(ui, app, st, &t, &key, gpu, pictures, sound, LINK_ROWS.0, actions);
         });
         drawn.aside = Some(rect(a));
     }
+    let curve = fields::curve::is_open(&st.panel);
     if let Some(d) = panes.drawer
-        && let Some(part) = app.tag_views.live.drawer
+        && (curve || app.tag_views.live.drawer.is_some())
     {
         theme::placed_pane(ui, "##tag-drawer", [ox + d.x, oy], [d.w, height], WindowFlags::empty(), ChildFlags::ALWAYS_USE_WINDOW_PADDING | ChildFlags::BORDERS, || {
-            drawer::draw(ui, app, st, part, &t, &key, gpu, pictures, sound, actions);
+            if curve {
+                fields::curve::panel(ui, app.shown_tags(), &mut st.panel, actions);
+            } else if let Some(part) = app.tag_views.live.drawer {
+                drawer::draw(ui, app, st, part, &t, &key, gpu, pictures, sound, actions);
+            }
         });
         drawn.drawer = Some(rect(d));
         if ui.is_key_pressed(dear_imgui_rs::Key::Escape) && !ui.io().want_text_input() {
