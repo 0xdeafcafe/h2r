@@ -41,7 +41,7 @@ use std::collections::BTreeMap;
 use crate::colour_pass::pack_colour;
 use crate::function_eval::{self, constant::{BYTE, ONE, ZERO}};
 use crate::light_constants::{Error, Sse, X87};
-use guest_layout::memory::{GuestMemory, MemFault};
+use guest_layout::memory::GuestMemory;
 use crate::render_loop::opaque_animation;
 
 /// The callback.
@@ -117,57 +117,8 @@ pub fn refusal(e: Error) -> &'static str {
     }
 }
 
-/// Guest memory under the model's writes; the guest is never written.
-pub(crate) struct Overlay<'a> {
-    pub(crate) base: &'a dyn GuestMemory,
-    pub(crate) writes: BTreeMap<u32, u8>,
-}
-
-impl GuestMemory for Overlay<'_> {
-    fn read(&self, addr: u32, buf: &mut [u8]) -> Result<(), MemFault> {
-        self.base.read(addr, buf)?;
-        if buf.is_empty() || self.writes.is_empty() {
-            return Ok(());
-        }
-        // One range query for the written bytes under the read, not one
-        // lookup a byte; a read that wraps the address space goes by byte.
-        match addr.checked_add(buf.len() as u32 - 1) {
-            Some(last) => {
-                for (&at, &w) in self.writes.range(addr..=last) {
-                    buf[(at - addr) as usize] = w;
-                }
-            }
-            None => {
-                for (i, b) in buf.iter_mut().enumerate() {
-                    if let Some(&w) = self.writes.get(&addr.wrapping_add(i as u32)) {
-                        *b = w;
-                    }
-                }
-            }
-        }
-        Ok(())
-    }
-
-    fn write(&mut self, addr: u32, data: &[u8]) -> Result<(), MemFault> {
-        // The guest's store faults where its read would. Bytes all written
-        // before were read then (the base is not written), so they read.
-        let len = data.len() as u32;
-        let rewritten = len > 0
-            && addr.checked_add(len - 1).is_some_and(|last| self.writes.range(addr..=last).count() == data.len());
-        if !rewritten {
-            let mut small = [0u8; 16];
-            if data.len() <= small.len() {
-                self.base.read(addr, &mut small[..data.len()])?;
-            } else {
-                self.base.read(addr, &mut vec![0; data.len()])?;
-            }
-        }
-        for (i, &b) in data.iter().enumerate() {
-            self.writes.insert(addr.wrapping_add(i as u32), b);
-        }
-        Ok(())
-    }
-}
+mod overlay;
+pub(crate) use overlay::Overlay;
 
 /// The callback's evaluators over an [`Overlay`]: the walk
 /// (`crate::particle_walk`) shares them.
@@ -187,7 +138,7 @@ impl<'a> Model<'a> {
     /// Over `m`, writing nothing to it, under `mxcsr` and `fcw`.
     pub(crate) fn new(m: &'a dyn GuestMemory, mxcsr: u32, fcw: u16) -> Result<Self, Error> {
         let one = m.u32(ONE)?;
-        Ok(Model { m: Overlay { base: m, writes: BTreeMap::new() }, s: Sse { mxcsr }, fcw, one })
+        Ok(Model { m: Overlay::new(m), s: Sse { mxcsr }, fcw, one })
     }
 
     pub(crate) fn u32(&self, a: u32) -> Result<u32, Error> {
@@ -580,7 +531,7 @@ pub fn predict(m: &dyn GuestMemory, esp: u32, mxcsr: u32, fcw: u16) -> Result<Pr
         next_window,
         corners,
     };
-    Ok(Prediction { emission, writes: x.m.writes })
+    Ok(Prediction { emission, writes: x.m.writes.into_map() })
 }
 
 /// Step 3 without flag `0x10000`: the bitmap's frames.
