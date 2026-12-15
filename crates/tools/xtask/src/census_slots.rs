@@ -378,7 +378,9 @@ pub enum Limit {
     /// The immediate is no count of objects (a flag, a mask, a key), or the
     /// function's Rust port takes its counts from the pool.
     Harmless,
-    /// It breaks at 4,096 and nothing here fixes it yet.
+    /// It breaks at 4,096 and nothing fixes it. No reviewed site is open;
+    /// an unreviewed row reports `open` too.
+    #[allow(dead_code)]
     Open,
 }
 
@@ -423,7 +425,7 @@ pub const LIMIT_SITES: &[LimitSite] = &[
     one(0xa2163, Limit::Harmless, "a2140: and ebx, 0x7ff masks a flags argument"),
     one(0xa21a6, Limit::Harmless, "a2140: and eax, 0x800 tests a flag"),
     one(0xa3e59, Limit::Harmless, "a3df0: test edi, 0x800 tests a flag"),
-    body(0xb67c0, 0xb68b9, Limit::Open, "b67c0 objects_initialize: the array, the heap and the marks clear; another lane ports it"),
+    body(0xb67c0, 0xb68b9, Limit::Ported, "b67c0 objects_initialize: object_storage::initialize makes the array, the heap and the cluster tables at ObjectLimits and installs larger marks"),
     body(0xbb050, 0xbb427, Limit::Ported, "bb050 spatial visit: typed entry over sim_objects::marks"),
     body(0xbb430, 0xbb65e, Limit::Ported, "bb430 cluster objects: typed entry over sim_objects::marks"),
     one(0xbdf4b, Limit::Harmless, "bdef0: test edi, 0x800 is object type 11's bit"),
@@ -436,10 +438,10 @@ pub const LIMIT_SITES: &[LimitSite] = &[
     one(0xfff22, Limit::Harmless, "ffc60: push 0x2000, a network update flag to b58c0"),
     one(0x107323, Limit::Harmless, "1071e0: push 0x800, a network update flag to b58c0"),
     body(0x13c5a0, 0x13c670, Limit::Ported, "13c5a0 marker children: typed entry over sim_objects::marks"),
-    body(0x14b6a0, 0x14bab1, Limit::Open, "14b6a0: a marks reader; another lane ports it"),
+    body(0x14b6a0, 0x14bab1, Limit::Ported, "14b6a0 players' BSP pass: mark_walks::players_bsp_switch over sim_objects::marks"),
     one(0x191cb2, Limit::Harmless, "19188c: 0x800 + object index is a HUD prompt key; a clash only skips a prompt's fade"),
-    body(0x1a54a0, 0x1a56ae, Limit::Open, "1a54a0: bb430 into a 0x800 stack array, and marks; another lane ports it"),
-    body(0x1cabc0, 0x1cac5c, Limit::Open, "1cabc0: the cluster reference lists' 0x800; another lane scales it"),
+    body(0x1a54a0, 0x1a56ae, Limit::Ported, "1a54a0 aim candidates: mark_walks::aim_candidates, a list of aim_object_capacity(marks) in a frame sized to it"),
+    body(0x1cabc0, 0x1cac5c, Limit::Harmless, "1cabc0 cluster tables: the objects' two are object_storage's at ObjectLimits::slots; the lifted body serves the lights' table alone"),
     one(0x1d7137, Limit::Harmless, "1d70d0: mov esi, 0x802 is collision flags for 1d8d60"),
     body(0x263210, 0x26366d, Limit::Ported, "263210 targeting refresh: sim-ai over sim_objects::marks"),
     body(0x269250, 0x2694c1, Limit::Ported, "269250 clump upkeep: sim-ai over sim_objects::marks"),
@@ -789,8 +791,10 @@ mod tests {
             assert!(w[0].to <= w[1].from, "{:?} overlaps {:?}", w[0], w[1]);
         }
         assert_eq!(limit_site(0xbf272).map(|s| s.status), Some(Limit::Ported));
-        assert_eq!(limit_site(0xb6854).map(|s| s.status), Some(Limit::Open), "b67c0's marks clear");
-        assert_eq!(limit_site(0x1a5595).map(|s| s.status), Some(Limit::Open), "1a54a0's push 0x800");
+        assert_eq!(limit_site(0xb6854).map(|s| s.status), Some(Limit::Ported), "b67c0's marks clear");
+        assert_eq!(limit_site(0x1a5595).map(|s| s.status), Some(Limit::Ported), "1a54a0's push 0x800");
+        assert_eq!(limit_site(0x1cabdb).map(|s| s.status), Some(Limit::Harmless), "1cabc0 serves the lights alone");
+        assert!(LIMIT_SITES.iter().all(|s| s.status != Limit::Open), "no reviewed site is open");
         assert_eq!(limit_site(0xbb4ef).map(|s| s.status), Some(Limit::Ported), "a bb430 marks read");
         assert_eq!(limit_site(0xbf273), None);
     }
@@ -829,7 +833,7 @@ mod tests {
         let want = "function\tsite\tinsn\timm\tstatus\twhy\n\
             0xbf240\t0xbf272\tinsn bf272\t0x800\tported\tbf240 collector root gather: collect_gather, at most ObjectLimits::slots\n\
             0x9d450\t0x9d4f7\tinsn 9d4f7\t0x800\tharmless\t9d450: test edi, 0x800 on the update flags argument\n\
-            0x1a54a0\t0x1a5595\tinsn 1a5595\t0x800\topen\t1a54a0: bb430 into a 0x800 stack array, and marks; another lane ports it\n\
+            0x1a54a0\t0x1a5595\tinsn 1a5595\t0x800\tported\t1a54a0 aim candidates: mark_walks::aim_candidates, a list of aim_object_capacity(marks) in a frame sized to it\n\
             0xbb430\t0xbb4ef\tinsn bb4ef\tmarks\tported\tbb430 cluster objects: typed entry over sim_objects::marks\n\
             0x123450\t0x123456\tinsn 123456\t0x7ff\topen\tunreviewed: read it, then add it to LIMIT_SITES\n";
         assert_eq!(limit_tsv(&rows), want);
