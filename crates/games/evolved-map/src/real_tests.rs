@@ -111,6 +111,28 @@ fn e10_scenario_package_parses() {
 }
 
 #[test]
+fn the_picker_discovers_the_install_as_one_source() {
+    let Some(paks) = paks() else { return };
+    let mut registry = level_sources::Registry::new();
+    crate::finder::register(&mut registry);
+    let facts = level_sources::Facts::gather(&paks);
+    let found = registry.find(&facts);
+    assert_eq!(found.len(), 1, "one evolved source for the Paks folder");
+    let found = &found[0];
+    assert_eq!(found.game, crate::finder::GAME);
+    assert_eq!(found.slug, crate::finder::SLUG);
+    assert_eq!(found.path, paks);
+    let campaign: Vec<&str> = found
+        .levels
+        .iter()
+        .filter(|l| l.mode == level_sources::Mode::Campaign)
+        .map(|l| l.stem.as_str())
+        .collect();
+    assert_eq!(campaign.len(), 13, "the thirteen level containers: {campaign:?}");
+    assert!(campaign.contains(&"pakchunk510-windows"));
+}
+
+#[test]
 fn level_pak_files_are_empty_stubs() {
     let Some(paks) = paks() else { return };
     let pak = Pak::open(&paks.join("pakchunk340-Windows.pak")).unwrap();

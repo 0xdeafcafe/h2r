@@ -113,6 +113,13 @@ h2 evolved list '/Meteorite/Content/Paks/pakchunk340-Windows.utoc'
 h2 evolved extract pakchunk340-Windows.utoc 'm08_TB-cin01_intro/LS_m08_TB-cin01_intro-audio.uasset' --out /tmp/a.uasset
 ```
 
+Studio's Open level picker lists the install too: picking the `Paks`
+folder (or `Content`, whose immediate subfolder it is) shows a Campaign
+Evolved tab whose source is that folder and whose levels are the level
+containers ([`finder`](../../../crates/games/evolved-map/src/finder.rs),
+which claims the `.utoc` files by their magic and tells levels from the
+pool, stubs and cinematic by the chunk count and flags in their heads).
+
 Tests build invented containers in memory (stored blocks and hand-built
 stored-Kraken streams, so no game data is needed); the tier on the
 owner's install is gated by `EVOLVED_PAKS` naming `Content/Paks` and
