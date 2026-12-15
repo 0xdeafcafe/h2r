@@ -133,6 +133,17 @@ impl Container {
         let chunk = self.package(name).ok_or(Error::Format("no such package"))?.chunk;
         self.read_chunk(chunk as usize)
     }
+
+    /// Reads at most `limit` decompressed bytes from a package.
+    pub fn read_package_prefix(&mut self, name: &str, limit: usize) -> Result<Vec<u8>, Error> {
+        let chunk = self.package(name).ok_or(Error::Format("no such package"))?.chunk;
+        self.ucas.read_chunk_prefix(&self.toc, chunk as usize, limit)
+    }
+
+    /// Reads one chunk's prefix without decompressing the rest of the file.
+    pub fn read_chunk_prefix(&mut self, index: usize, limit: usize) -> Result<Vec<u8>, Error> {
+        self.ucas.read_chunk_prefix(&self.toc, index, limit)
+    }
 }
 
 /// A file the directory index lists.

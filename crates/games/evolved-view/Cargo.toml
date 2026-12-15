@@ -8,6 +8,8 @@ publish = false
 
 [dependencies]
 evolved-map = { path = "../evolved-map" }
+evolved-tags = { path = "../evolved-tags" }
+serde.workspace = true
 
 [lints]
 workspace = true

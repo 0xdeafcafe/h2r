@@ -76,6 +76,38 @@ impl Ucas {
         Ok(out)
     }
 
+    /// Reads at most the first `limit` decompressed bytes of a chunk.
+    pub fn read_chunk_prefix(&mut self, toc: &Toc, index: usize, limit: usize) -> Result<Vec<u8>, Error> {
+        let Some(chunk) = toc.chunks.get(index) else { return Err(Error::Format("chunk index out of range")); };
+        let wanted = chunk.length.min(limit as u64);
+        let end = chunk.offset + wanted;
+        let block_size = toc.header.block_size;
+        let mut out = Vec::with_capacity(wanted as usize);
+        let mut block_i = (chunk.offset / block_size) as usize;
+        let mut pos = chunk.offset;
+        while pos < end {
+            let Some(block) = toc.blocks.get(block_i) else { return Err(Error::Format("chunk runs past the block list")); };
+            let block_start = block_i as u64 * block_size;
+            let block_end = block_start + block.usize_;
+            let from = pos.max(block_start);
+            let to = end.min(block_end);
+            if from < to {
+                let bytes = self.read_block(toc, block_i)?;
+                let skip = (from - block_start) as usize;
+                let take = (to - from) as usize;
+                if skip + take > bytes.len() { return Err(Error::Format("block shorter than its recorded size")); }
+                out.extend_from_slice(&bytes[skip..skip + take]);
+                pos = to;
+            } else if block_end <= pos {
+                if block.usize_ == 0 { block_i += 1; continue; }
+                return Err(Error::Format("block does not cover its slot"));
+            }
+            block_i += 1;
+        }
+        if out.len() as u64 != wanted { return Err(Error::Format("chunk prefix decoded to the wrong size")); }
+        Ok(out)
+    }
+
     /// Reads one block's bytes decompressed.
     fn read_block(&mut self, toc: &Toc, index: usize) -> Result<Vec<u8>, Error> {
         use std::io::Seek;
