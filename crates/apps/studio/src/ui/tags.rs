@@ -3,7 +3,7 @@
 //! editing commands as the scene inspector.
 use std::{collections::{HashMap, HashSet}, path::PathBuf};
 
-use dear_imgui_rs::{ChildFlags, ListClipper, Ui, WindowFlags};
+use dear_imgui_rs::{ChildFlags, ListClipper, StyleVar, Ui, WindowFlags};
 use editor_core::tag_bundle;
 use map::{FourCC, TagId};
 use serde_json::Value;
@@ -295,19 +295,29 @@ pub(in crate::ui) fn go_to(app: &App, id: TagId, path: &str, actions: &mut Vec<A
     }
 }
 
-/// A vertical grip `h` high at screen `[x, y]` between two panes: the
-/// pointer's x while it is dragged.
+/// A vertical grip `h` high at screen `[x, y]` between two panes: a
+/// [`layout::GRIP`] line, its drag target [`layout::GRIP_HIT`] wide and
+/// centred on it, the pointer's x while it is dragged. The target is a
+/// child window of its own, drawn after the panes so it lies over their
+/// edges.
 fn grip(ui: &Ui, id: &str, [x, y]: [f32; 2], h: f32) -> Option<f32> {
-    ui.set_cursor_screen_pos([x, y]);
-    ui.invisible_button(id, [layout::GRIP, h.max(1.0)]);
-    let active = ui.is_item_active();
-    let hot = active || ui.is_item_hovered();
-    if hot {
-        ui.set_mouse_cursor(Some(dear_imgui_rs::MouseCursor::ResizeEW));
-    }
     let mid = (x + layout::GRIP * 0.5).round();
-    theme::splitter_line(&ui.get_window_draw_list(), [mid, y], [mid, y + h], hot, active);
-    (active && ui.is_mouse_dragging(dear_imgui_rs::MouseButton::Left)).then(|| ui.io().mouse_pos()[0])
+    let hit = [(mid - layout::GRIP_HIT * 0.5).round(), y];
+    let mut out = None;
+    let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
+    theme::placed_pane(ui, id, hit, [layout::GRIP_HIT, h.max(1.0)], WindowFlags::NO_SCROLLBAR | WindowFlags::NO_BACKGROUND, ChildFlags::NONE, || {
+        ui.set_cursor_screen_pos(hit);
+        ui.invisible_button("##grip", [layout::GRIP_HIT, h.max(1.0)]);
+        let active = ui.is_item_active();
+        let hot = active || ui.is_item_hovered();
+        if hot {
+            ui.set_mouse_cursor(Some(dear_imgui_rs::MouseCursor::ResizeEW));
+        }
+        let draw = ui.get_window_draw_list();
+        theme::splitter_line(&draw, [mid, y], [mid, y + h], hot, active);
+        out = (active && ui.is_mouse_dragging(dear_imgui_rs::MouseButton::Left)).then(|| ui.io().mouse_pos()[0]);
+    });
+    out
 }
 
 /// The words of the path bar's crumbs for `path` (`path_bar::trail`).
@@ -490,10 +500,6 @@ pub fn fields(
             }
         });
         drawn.outline = Some(rect(o));
-        if let Some(x) = grip(ui, "##tag-outline-grip", [ox + o.end(), oy], height) {
-            let (lo, hi) = layout::OUTLINE_RANGE;
-            app.tag_views.live.widths.outline = Some((x - ox).clamp(lo, hi));
-        }
     }
     // The form's labels stand on the edge where it is the leftmost pane;
     // its change bars take the gutter left of it.
@@ -528,10 +534,6 @@ pub fn fields(
         }
     }
     if let Some(a) = panes.aside {
-        if let Some(x) = grip(ui, "##tag-aside-grip", [ox + a.x - layout::GRIP, oy], height) {
-            let (lo, hi) = layout::ASIDE_RANGE;
-            app.tag_views.live.widths.aside = Some((ox + width - x).clamp(lo, hi));
-        }
         // The head stays put over the aside's scroll, its fold on the
         // panel's top edge.
         let head = aside_head(ui, app, [ox + a.x, oy], a.w, sound);
@@ -544,6 +546,19 @@ pub fn fields(
     if let Some(r) = panes.rail {
         aside_rail(ui, app, [ox + r.x, oy], r.w, height, sound);
         drawn.rail = Some(rect(r));
+    }
+    // The grips go after the panes: their targets lie over the panes' edges.
+    if let Some(o) = panes.outline
+        && let Some(x) = grip(ui, "##tag-outline-grip", [ox + o.end(), oy], height)
+    {
+        let (lo, hi) = layout::OUTLINE_RANGE;
+        app.tag_views.live.widths.outline = Some((x - ox).clamp(lo, hi));
+    }
+    if let Some(a) = panes.aside
+        && let Some(x) = grip(ui, "##tag-aside-grip", [ox + a.x - layout::GRIP, oy], height)
+    {
+        let (lo, hi) = layout::ASIDE_RANGE;
+        app.tag_views.live.widths.aside = Some((ox + width - x).clamp(lo, hi));
     }
     let curve = fields::curve::is_open(&st.panel);
     if let Some(d) = panes.drawer

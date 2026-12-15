@@ -798,7 +798,7 @@ impl Studio {
         }
         match interact::focused() {
             Some(interact::Panel::Viewport) if map => Context::Viewport,
-            Some(interact::Panel::TagData) => Context::Fields,
+            Some(interact::Panel::TagData) => Context::TagData,
             Some(interact::Panel::Outliner) if map => Context::Outliner,
             _ if map => Context::Scene,
             _ => Context::Global,
@@ -821,7 +821,7 @@ impl Studio {
         use shortcuts::Command as C;
         let clip = |a: ClipAction| Some(Action::Clipboard(a));
         match context {
-            Context::Fields => {
+            Context::TagData => {
                 // Rows picked with Cmd/Ctrl-click or Shift-click copy as
                 // a group; a group on the clipboard pastes through its
                 // review (fields/paste.rs).
@@ -1117,11 +1117,11 @@ impl Studio {
                         continue;
                     }
                     // Rows picked for a group copy go first.
-                    if context == Context::Fields && interact::picked_rows().is_some() {
+                    if context == Context::TagData && interact::picked_rows().is_some() {
                         interact::clear_rows();
                         continue;
                     }
-                    if context == Context::Fields && app.surface() == Surface::Tags {
+                    if context == Context::TagData && app.surface() == Surface::Tags {
                         if app.session.is_open() {
                             actions.push(Action::Navigate(NavAction::Back));
                         }

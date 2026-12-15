@@ -1333,8 +1333,14 @@ impl Studio {
         let key = self.keys.panels(self.scope).inspector.clone();
         // The field sheet is data: the compact density.
         let _dense = theme::density(ui, theme::Density::Compact);
+        // Its panes stand on the document's edge (`grid::EDGE`).
+        let mut padding = theme::space().window_padding;
+        padding[0] = super::tags::grid::EDGE;
+        let pad = ui.push_style_var(StyleVar::WindowPadding(padding));
         let window = pinned(ui.window(&key), r, WindowFlags::empty());
         window.build(|| {
+            // Only this window takes it, not its panes and popups.
+            drop(pad);
             super::interact::panel(ui, super::interact::Panel::TagData);
             if lost_tag(ui, app) {
                 return;

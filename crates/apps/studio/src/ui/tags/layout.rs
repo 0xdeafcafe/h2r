@@ -2,8 +2,8 @@
 //! "The tag sheet"): under 1100 points the form alone with a drawer over
 //! its right edge; from 1100 the outline, the form and the aside; from
 //! 1700 a second pane between the form and the aside. Controls never grow
-//! with the window and the aside keeps one width: extra width goes to the
-//! second pane, then the form's margin. Folded, the aside is a
+//! with the window and the aside keeps its width for the class: extra
+//! width goes to the second pane, then the form's margin. Folded, the aside is a
 //! [`RAIL`] at the right edge and the form takes the rest. Pure: the page
 //! draws what [`panes`] answers.
 
@@ -14,15 +14,17 @@ pub const MEDIUM_FROM: f32 = 1100.0;
 pub const WIDE_FROM: f32 = 1700.0;
 /// The path bar's height, pinned under the head.
 pub const PATH_BAR_H: f32 = 28.0;
-/// The grip between two panes.
-pub const GRIP: f32 = 8.0;
+/// The splitter between two panes: a 1 pt line the panes stand either
+/// side of, its drag target [`GRIP_HIT`] wide, centred on the line.
+pub const GRIP: f32 = 1.0;
+pub const GRIP_HIT: f32 = 7.0;
 /// The outline: its width on a medium page, on a wide one, and the range
 /// a drag keeps it in.
 pub const OUTLINE: (f32, f32) = (200.0, 240.0);
 pub const OUTLINE_RANGE: (f32, f32) = (160.0, 320.0);
-/// The aside: one fixed width on a medium and a wide page alike (a drag
-/// keeps it in its range).
-pub const ASIDE: (f32, f32) = (320.0, 320.0);
+/// The aside: its width on a medium page and on a wide one (a drag keeps
+/// it in its range).
+pub const ASIDE: (f32, f32) = (320.0, 400.0);
 pub const ASIDE_RANGE: (f32, f32) = (240.0, 400.0);
 /// The rail the aside folds to: its unfold button and one icon for each
 /// of its parts, down the page's right edge.
@@ -206,7 +208,7 @@ mod tests {
         let wide = panes(1880.0, Ask { second: true, ..open });
         assert_eq!(wide.outline.unwrap().w, 240.0);
         assert_eq!(wide.form.w, 760.0);
-        assert_eq!(wide.aside.unwrap().w, ASIDE.1, "the aside keeps its one width");
+        assert_eq!(wide.aside.unwrap().w, ASIDE.1, "a wide page's aside");
         let second = wide.second.expect("the second pane");
         assert!(second.w >= 400.0, "about 440: {second:?}");
     }
