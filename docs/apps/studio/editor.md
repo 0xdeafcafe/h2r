@@ -118,6 +118,8 @@ no menu bar of its own: the menus are the system's
 - **Command bar** (Cmd/Ctrl+K, `ui/palette.rs`) searches the open tag's
   fields by name and value, then tags (`group:weap in:lockout` narrows
   them), packages, items, voices, maps, placements and commands.
+  Text that none of them names goes to the agent's conversation in the
+  Agent panel ([studio-chat.md](studio-chat.md#one-bar)).
   Cmd/Ctrl+P opens it in navigation mode. Keys: [studio-redesign.md](studio-redesign.md#the-shell),
   "Command bar".
 - **Go → Get Started** (Cmd+1) opens the start page. The strip below the global bar

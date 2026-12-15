@@ -407,6 +407,9 @@ modal panel centred a little above the middle of the window, no title bar,
 at most 980 by 540 points. The search field and close button share a row.
 Commands with arguments open a shorter form when the fields fit. **Run**
 submits the command. **Back** returns to the same query and selection.
+It is also Studio's one place to type to the agent: what it does not run
+goes to the Agent panel's conversation
+([studio-chat.md](studio-chat.md#one-bar)).
 
 ```
 +----------------------------------------------------------+
@@ -433,6 +436,8 @@ submits the command. **Back** returns to the same query and selection.
 | Footer | Key hints (`theme::key_hint`) for the selected action, close and section, then shortcuts that fit the width. Errors replace the hints |
 | Preview | The right 42% of the panel, for the selected row, read once the selection has held 0.15 s so typing and arrowing never wait on it. A tag: its name, type in words and group, full path, map, size, the maps that use it (`Index::reach`), and, by `tag_preview::peek_kind` as on the [tag hover card](frame.md#tag-hover-card), a picture (bitmaps, render models, objects; the bitmap an effect, decal or shader uses) or the sound's play toggle and waveform (`tag_preview::Sound`, which shows its length). A voice (`palette_pane::VoiceInfo`): its state, what is left to set up, the dataset's clips and minutes, and a few of its lines with their length. A package item (`palette_pane::ItemInfo`): its kind and, for a PNG bitmap, its picture. A level: its card's thumbnail and description, and `Open now` when it is the open one. A command: its description and shortcut. A picture or sound that is not read yet shows `Loading preview` for a frame, then reads (on the UI thread, once per row; the pane keeps the last one). The tag's size, picture and sound need the tag open in the shown map; a tag from another map shows its path, type and users, with a prompt to open that level for its preview |
 | Actions | Buttons above the scrolling preview wrap to the pane's width (`controls::action_off`, ids `palette-*`), each one Studio already does: **Open** (Enter's action; **Set up voice** for a voice with no dataset, **Open level**, **Run**, **Go to**, **Go to field** by kind), and for a tag **Open in new tab** (`Action::OpenTagBeside`, off until the tag is in the shown map), **Reveal in Tags** (`frame::open_in_tags`), **Copy path** and, for a sound, **Play sound** / **Stop sound** (`Sound::toggle`). **Open in new tab** and **Reveal in Tags** close the bar; the others keep it open |
+| Ask row | **Ask the agent** with the query dim after it and an `Agent` chip (`Needs you`, off, while the agent waits on a question in Rush view), under its own **Agent** header, in All mode with a query (Go to has none). It comes first, so Enter sends, when the first row does not name the query or the bar was opened from the Agent panel; else it follows the results (`palette::ask_at` over `api::command::route`, [studio-chat.md](studio-chat.md#one-bar)). Its preview says where the text goes (the session's short id, or a new session) and what stands in the way (no sign-in, no Rush, the Agent panel's failure); its action is **Send to agent** (`palette-ask`) |
+| Sending | After the Ask row sends (`App::send_to_agent`), the bar, sized to fit (`palette::sending_height`), shows the message (the first 280 bytes), how its send stands (`palette::send_line`: starting the session, sending, waiting for a sign-in, or not sent with Rush's words) and that the reply opens in the Agent panel, with **Open Agent panel** and **Close**. It closes itself once Rush takes the message |
 
 ## The test, read-only
 
