@@ -128,3 +128,10 @@ entry. The collector initializes BL before the loop reads it, and the
 diagnostic applies regardless of the spawn or placements. The proof ran with
 `H2_GUEST_LIVE_IN=warn`, which logs the diagnostic and continues. Release
 builds omit the checker. [Runtime switches](../../runtime/switches.md)
+
+## Grey-box game check
+
+The clang game built and opened the store campaign image. The agent's
+last responsive status reported BSP 0 at the sets loading stage and map
+tick 0. Gameplay, a source spawn, walking and a spawn screenshot remain
+unverified. [Import and game evidence](notes/2026-12-15-geometry-evidence.md#2026-12-15-e10-store-import-and-game-check)

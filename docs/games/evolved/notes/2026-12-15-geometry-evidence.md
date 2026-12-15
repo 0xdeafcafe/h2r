@@ -37,3 +37,57 @@ The stand-in has eight triangles, 24 independent render vertices and one materia
 Run `scripts/agent-build cargo check -p evolved-convert --tests`, then `scripts/agent-build cargo xtask test -p evolved-convert`. These are host-reader checks, not a game boot or a measurement of E10.
 
 The public `scenario_structure_bsp.json` from [camden-smallwood/definitions](https://github.com/camden-smallwood/definitions/tree/main/haloce_evolved) names `clusters`, `cluster portals`, `materials`, `pathfinding data`, and `render geometry` on the root. Render geometry names meshes, compression information, per-mesh temporary data and an API resource; the temporary data names raw vertices and 16- and 32-bit indices. This survey reads the definition only, not decoded E10 records.
+
+## 2026-12-15: E10 store import and game check
+
+Commit: `8c23812d6b`. The proof data directory used an isolated copy of the
+extracted Halo 2 store with Halo 1 object tags installed. `EVOLVED_UTOC` named
+`pakchunk510-Windows.utoc`. The definitions directory held `scenario.json`
+and `scenario_structure_bsp.json`.
+
+```sh
+h2 import evolved e10 --container "$EVOLVED_UTOC" --definitions "$EVOLVED_DEFINITIONS" --data "$H2_DATA"
+```
+
+The import published 11 BSPs with 3,193,120 render triangles. Its collision
+count of 1,009,029 is the source polygons across the structure and collision
+definitions before the reported conversion losses. The scenario and object
+counts match the [scenario evidence](2026-12-15-e10-scenario-preview.md).
+
+| Geometry conversion report | Count |
+|---|---:|
+| Pathfinding-only surfaces excluded from rebuilt collision | 13,972 |
+| Coincident two-sided polygons deduplicated in render | 14,214 |
+| Negligible polygons omitted from render | 6 |
+| Unreachable metadata bytes discarded when extracting the twin | 414 |
+
+The CLI names the affected BSPs in its import report. The temporary twin
+uses the store campaign size limit and retains the MOPP and collision
+definitions in each structure tag.
+
+The windowed run reused the clang image at `H2_OPT=1`. The debug guest
+live-in diagnostic ran in warn mode.
+
+```sh
+H2_TIER=clang H2_OPT=1 H2_GUEST_LIVE_IN=warn H2_OBJ_CACHE="$HOME/Library/Caches/h2recomp/obj" H2_AGENT="$E10_SOCKET" h2 play "$HALO2_ISO" --level evolved/e10 --out "$H2_IMAGE" --data "$H2_DATA" --no-import --no-movies --no-audio
+```
+
+```sh
+h2 agent --socket "$E10_SOCKET" session.methods
+h2 agent --socket "$E10_SOCKET" --timeout 120 session.wait '{"until":{"phase":"gameplay","map_ticks":60},"timeout_ms":115000}'
+h2 agent --socket "$E10_SOCKET" --timeout 15 session.status
+h2 agent --socket "$E10_SOCKET" --timeout 15 host.quit '{}'
+```
+
+The game built and opened a 511,483,392-byte campaign image. The last
+responsive status named `evolved_e10`, BSP 0, campaign mode, and
+`loading` at stage `sets` (70%, map tick 0). The game logged native
+world setup and guest spawn and cluster-visibility calls after that status.
+
+
+The gameplay wait and the next status call returned socket error 35.
+`host.quit` acknowledged the close at the same map tick. The run yielded no
+gameplay, spawn, movement or spawn screenshot evidence.
+
+The proof logs are `e10-wide-import.log`, `e10-wide-play.log` and
+`e10-wide-agent.log` in the session's persistent evidence directory.

@@ -1,6 +1,6 @@
 # Campaign Evolved structure geometry into Halo 2
 
-Status: Partial. `evolved-convert` builds an untextured grey box from E10's structure and instance collision polygons, and retains collision per instance definition beside a wide render section. Its render-only twin leaves retail collision and its MOPP in the `sbsp`. Source portals and lighting are not converted. The converter has not been run in the game.
+Status: Partial. `evolved-convert` builds an untextured grey box from E10's structure and instance collision polygons, and retains collision per instance definition beside a wide render section. Its render-only twin leaves retail collision and its MOPP in the `sbsp`. Source portals and lighting are not converted. The campaign image assembles and opens in the game. The gameplay proof is blocked during loading.
 Code: `crates/games/evolved-convert/src/lib.rs` (`write_structure`, `widen_render_map_with_geometry`, `wide_render_block`), `source::{read_gray_box,gray_box,collision_faces}`, `h1_convert::{structure,instances}`, `h3_convert::collision`, `level_geo::twin::write`. Tests: `evolved-convert` unit tests and `tests/e10.rs`. Evidence: [geometry note](notes/2026-12-15-geometry-evidence.md).
 Switch: none.
 
