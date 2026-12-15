@@ -31,9 +31,27 @@ fn stage(id: u64, name: &str, done: usize) {
 }
 
 impl App {
+    pub fn campaign_evolved_definitions(&self) -> Option<PathBuf> {
+        std::fs::read(self.data_root().join("studio/campaign-evolved-definitions.json")).ok()
+            .and_then(|b| serde_json::from_slice::<PathBuf>(&b).ok())
+            .or_else(|| std::env::var_os("H2_CAMPAIGN_EVOLVED_DEFS")
+                .or_else(|| std::env::var_os("CAMPAIGN_EVOLVED_DEFINITIONS")).map(PathBuf::from))
+    }
+
+    pub fn campaign_evolved_remember_definitions(&self, path: &std::path::Path) -> Result<(), String> {
+        if !path.is_dir() { return Err("Choose a definitions folder".into()); }
+        let dir = self.data_root().join("studio");
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        std::fs::write(dir.join("campaign-evolved-definitions.json"), serde_json::to_vec(path).map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())
+    }
+
     /// The discovered E10 container, when the content scan found it.
     pub fn campaign_evolved_import_source(&self, stem: &str) -> Option<PathBuf> {
         if !stem.eq_ignore_ascii_case("e10") { return None; }
+        if let Some(path) = self.campaign_evolved_scan.as_ref().and_then(|s| s.container_for("pakchunk510-Windows")) {
+            return Some(path);
+        }
         self.content()?.levels.iter().filter(|f| f.game == "campaign-evolved").find_map(|f| {
             if !f.levels.iter().any(|l| l.stem.eq_ignore_ascii_case("pakchunk510-windows")) { return None; }
             std::fs::read_dir(&f.path).ok()?.flatten().map(|e| e.path()).find(|p| {
@@ -70,12 +88,14 @@ impl App {
             .map(PathBuf::from);
         let defs = supplied
             .clone()
-            .or_else(|| state.definitions.clone())
+            .or_else(|| self.campaign_evolved_scan.as_ref().and_then(|s| s.definitions().map(PathBuf::from)))
             .or_else(|| {
                 std::fs::read(&settings)
                     .ok()
                     .and_then(|b| serde_json::from_slice::<PathBuf>(&b).ok())
             })
+            .or_else(|| std::env::var_os("H2_CAMPAIGN_EVOLVED_DEFS")
+                .or_else(|| std::env::var_os("CAMPAIGN_EVOLVED_DEFINITIONS")).map(PathBuf::from))
             .ok_or("definitions folder is not set")?;
         if !defs.is_dir() {
             return Err(format!(

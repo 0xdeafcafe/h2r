@@ -71,9 +71,7 @@ pub(super) fn pane(ui: &Ui, app: &mut App, r: Rect) {
     let _pad = ui.push_style_var(StyleVar::WindowPadding(theme::space().window_padding));
     let window = pinned(ui.window("Imports###drawer-imports"), r, WindowFlags::empty());
     window.build(|| {
-        if current_game(app) == campaign_evolved_import::game() && super::campaign_evolved_scan::picked(app) {
-            super::campaign_evolved_scan::detail(ui, app);
-        } else if app.imports.picked.is_some() {
+        if app.imports.picked.is_some() {
             detail_view(ui, app);
         } else {
             list_body(ui, app);
@@ -116,6 +114,9 @@ fn list_body(ui: &Ui, app: &mut App) {
             parts.push((format!("{n} {what}"), tone));
         }
     }
+    if evolved && app.campaign_evolved_scan().is_some() {
+        parts = vec![("Source browser".into(), theme::DIM)];
+    }
     head.summary(&parts);
     let games = Game::all();
     let options: Vec<drawer::Segment<'_>> = games.iter().map(|g| (crate::app::store_levels::label(*g), None)).collect();
@@ -136,6 +137,7 @@ fn list_body(ui: &Ui, app: &mut App) {
     if evolved {
         acts.push(drawer::Act::button("Open pak…", "imports-pak", ButtonKind::Secondary));
         acts.push(drawer::Act::button("Open folder…", "imports-paks", ButtonKind::Secondary));
+        acts.push(drawer::Act::button("Definitions…", "imports-definitions", ButtonKind::Ghost));
     }
     let clicked = head.actions(&acts);
     head.end();
@@ -153,8 +155,21 @@ fn list_body(ui: &Ui, app: &mut App) {
         }
         Some(2) => {
             if let Some(path) = rfd::FileDialog::new().set_title("Choose the Paks folder").pick_folder() {
-                app.dispatch(crate::app::Action::OpenSource(path));
+                app.dispatch(crate::app::Action::SelectEvolvedMap { path, map: String::new() });
                 return;
+            }
+        }
+        Some(3) => {
+            if let Some(path) = rfd::FileDialog::new().set_title("Choose Campaign Evolved tag definitions").pick_folder() {
+                match app.campaign_evolved_remember_definitions(&path) {
+                    Ok(()) => {
+                        if let Some(source) = app.campaign_evolved_scan().map(|s| s.source().to_owned()) {
+                            let map = if source.is_file() { source.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_owned() } else { String::new() };
+                            app.dispatch(crate::app::Action::SelectEvolvedMap { path: source, map });
+                        }
+                    }
+                    Err(error) => app.imports.note = Some(error),
+                }
             }
         }
         _ => {}
@@ -168,11 +183,11 @@ fn list_body(ui: &Ui, app: &mut App) {
     let height = ui.content_region_avail()[1].max(4.0 * theme::row_h());
     theme::fixed_pane(ui, &format!("##imports-list-{}", game.dir()), [0.0, height], || {
         if evolved {
-            if !rows.is_empty() {
+            if !rows.is_empty() && theme::fold_count(ui, "Importable levels##campaign-evolved-levels", rows.len(), false) {
                 maps(ui, &mut app.imports, game, &rows);
-                theme::section_gap(ui);
             }
-            super::campaign_evolved_scan::draw(ui, app, &app.imports.query, app.imports.only_problems);
+            let query = app.imports.query.clone();
+            super::campaign_evolved_scan::draw(ui, app, &query, app.imports.only_problems);
             return;
         }
         // Short drawers should show maps immediately when there is something to open.
@@ -554,6 +569,15 @@ fn start_evolved(app: &mut App, stem: &str) -> Option<String> {
 /// log when it is open, else its gaps by tag kind.
 fn detail_body(ui: &Ui, app: &mut App, row: &MapRow) {
     let game = current_game(app);
+    if game == campaign_evolved_import::game() {
+        drawer::section(ui, "Import destination", None);
+        ui.text_wrapped(app.data_root().join("tags/campaign-evolved/levels/e10.toml").display().to_string());
+        if let Some(source) = app.campaign_evolved_import_source(&row.stem) {
+            ui.text_wrapped(format!("Source · {}", source.display()));
+        }
+        ui.text_wrapped("E10 imports as an untextured grey box from collision geometry. Objects use Halo 1 counterparts and named stand-ins. Campaign scripting, authored lighting and Unreal visuals are not converted.");
+        ui.text_wrapped("The imported level currently stalls during game startup. Import makes it available for inspection in Studio.");
+    }
     if let Some(log) = &app.imports.log
         && log.game == game && log.map == app.imports.picked
     {

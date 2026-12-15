@@ -1954,7 +1954,9 @@ impl App {
                 self.select_halo1_map(&name)
             }
             Action::SelectEvolvedMap { path, map } => {
-                self.remember_level(tags_side::Opened::Evolved { path: path.display().to_string(), map: map.clone() });
+                if !map.is_empty() {
+                    self.remember_level(tags_side::Opened::Evolved { path: path.display().to_string(), map: map.clone() });
+                }
                 self.select_campaign_evolved_map(&path, &map)
             }
             Action::SetOverlay(on) => self.layers.set(LayerId::Halo1, on),
@@ -2856,10 +2858,13 @@ impl App {
     fn open_source_checked(&mut self, path: &Path) -> Result<(), String> {
         let _scope = mem_watch::scope("studio.map");
         if self.campaign_evolved_scan_request.is_some() || campaign_evolved_scan::detects(path) {
-            let definitions = self.campaign_evolved_scan_request.take().flatten();
-            self.set_content_folder(path.to_owned());
+            let definitions = self.campaign_evolved_scan_request.take().flatten().or_else(|| self.campaign_evolved_definitions());
+            self.set_content_folder(if path.is_file() { path.parent().unwrap_or(path) } else { path }.to_owned());
             self.campaign_evolved_scan = Some(campaign_evolved_scan::Scan::start(path.to_owned(), definitions));
             self.imports_show(true, Some(::campaign_evolved_import::game()));
+            if self.frame.widths.drawer.is_none() {
+                self.frame.widths.drawer = Some(360.0);
+            }
             self.imports.picked = None;
             self.imports.log = None;
             self.info(format!("scanning Campaign Evolved source {}", path.display()));

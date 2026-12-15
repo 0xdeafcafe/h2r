@@ -277,28 +277,21 @@ impl App {
     /// Show a Campaign Evolved container's source inventory without
     /// opening or modifying any of its Unreal packages.
     pub(super) fn select_campaign_evolved_map(&mut self, path: &Path, map: &str) {
-        let Some(utoc) = (if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("utoc") || e.eq_ignore_ascii_case("pak")) && path.file_stem().and_then(|s| s.to_str()).is_some_and(|s| s.eq_ignore_ascii_case(map)) { Some(path.to_owned()) } else { std::fs::read_dir(path).ok().into_iter().flatten().flatten().map(|e| e.path()).find(|p| {
-            p.extension().is_some_and(|e| e.eq_ignore_ascii_case("utoc") || e.eq_ignore_ascii_case("pak"))
-                && p.file_stem().and_then(|s| s.to_str()).is_some_and(|s| s.eq_ignore_ascii_case(map))
-        }) }) else {
+        if map.is_empty() && path.is_dir() {
+            self.campaign_evolved_scan_request = Some(None);
+            let result = self.open_source_checked(path);
+            self.campaign_evolved_scan_request = None;
+            if let Err(error) = result { self.error(error); }
+            return;
+        }
+        let Some(utoc) = (if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("utoc") || e.eq_ignore_ascii_case("pak")) && path.file_stem().and_then(|s| s.to_str()).is_some_and(|s| s.eq_ignore_ascii_case(map)) { Some(path.to_owned()) } else { super::campaign_evolved_scan::resolve_container(path, map) }) else {
             self.error(format!("Campaign Evolved container {map} is no longer in {}", path.display()));
             return;
         };
-        match campaign_evolved_view::view_configured(&utoc) {
-            Ok(view) => {
-                self.loads.supersede("another source level was opened");
-                self.session.close();
-                self.loaded = None;
-                self.store_loaded = None;
-                self.saved_path = None;
-                self.forget_library_state();
-                self.campaign_evolved_loaded = Some((path.to_owned(), map.to_owned()));
-                self.campaign_evolved_view = Some(view);
-                self.tool = super::ToolKind::Scenario;
-                self.info(format!("opened Campaign Evolved {} read only", map));
-            }
-            Err(error) => self.error(format!("Campaign Evolved {map}: {error}")),
-        }
+        self.campaign_evolved_scan_request = Some(None);
+        let result = self.open_source_checked(&utoc);
+        self.campaign_evolved_scan_request = None;
+        if let Err(error) = result { self.error(error); }
     }
 
     pub(super) fn open_package_entry(&mut self, key: &str) {

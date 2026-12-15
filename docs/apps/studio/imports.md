@@ -18,15 +18,26 @@ While a conversion runs, the footer shows its progress (`Imports (37 %)`).
 Open the drawer to see the progress bar and the latest line of output.
 
 Select **Campaign Evolved** in the game filter. **Open pak…** opens one
-`.utoc` or legacy `.pak` in the inspector. **Open folder…** scans the
-installation's Paks folder. Map rows and import progress sit above the live inventory.
+`.utoc` or legacy `.pak`; **Open folder…** opens an installation's Paks
+folder in the same background browser. Importable levels fold above the live
+inventory, with import progress kept visible.
+
+The source browser uses a 360 pt drawer when no height has been set.
+A height the owner has chosen is kept.
+
+**Definitions…** remembers the external tag definitions folder in Studio's
+data root and reloads the open source. Browsing package paths needs no definitions.
 
 Container, file and asset rows appear as indexing and
 decoding progress, with errors beside the affected entries. Search and
-**Problems only** filter the inventory; picking an asset opens its detail in
-the drawer. Studio reads tag definitions from `H2_CAMPAIGN_EVOLVED_DEFS`; the same
+**Problems only** filter errors. Container, file-kind and state filters narrow
+the list; on-demand assets have their own state filter. Picking an asset opens
+a read-only source document, and **Inspect** loads its fields on a worker.
+
+The browser shows processed progress while loading, then ready, on-demand
+and error counts. Studio reads tag definitions from `H2_CAMPAIGN_EVOLVED_DEFS`; the same
 inventory and on-demand reads are available through
-[`campaign-evolved.scan.state` and `campaign-evolved.scan.asset.open`](agent-api/agent-api.md).
+[`campaign-evolved.scan.state` and `campaign-evolved.scan.asset.open`](agent-api/campaign-evolved.md).
 
 ```text
 ▣ Imports (37%)  11 converted · 3 not converted  [Halo 1|Halo 3]  [search]   Problems only ◯

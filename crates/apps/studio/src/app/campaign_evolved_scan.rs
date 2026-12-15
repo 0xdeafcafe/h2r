@@ -13,6 +13,14 @@ use std::{
 };
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+
+/// Prefer the IoStore index over its companion pak when both share a stem.
+pub fn resolve_container(folder: &Path, stem: &str) -> Option<PathBuf> {
+    std::fs::read_dir(folder).ok()?.flatten().map(|e| e.path())
+        .filter(|p| p.is_file() && is_container(p)
+            && p.file_stem().and_then(|s| s.to_str()).is_some_and(|s| s.eq_ignore_ascii_case(stem)))
+        .min_by_key(|p| usize::from(!p.extension().is_some_and(|s| s.eq_ignore_ascii_case("utoc"))))
+}
 const FILE_BATCH: usize = 512;
 // Full tag trees can be very large. Keep the inventory responsive and bounded;
 // an oversized asset can be inspected separately when it is opened.
@@ -30,6 +38,12 @@ struct State {
     done: bool,
     assets: HashMap<(String, String), Asset>,
     opens_pending: usize,
+    deferred: usize,
+    errors: usize,
+    results: HashMap<(String, String), Value>,
+    selected: Option<(String, String)>,
+    selected_file: Option<Value>,
+    view: Option<Value>,
 }
 
 /// One cancellable folder scan. Clones refer to the same worker and journal.
@@ -39,16 +53,19 @@ pub struct Scan {
     state: Arc<Mutex<State>>,
     cancelled: Arc<AtomicBool>,
     defs_path: Option<PathBuf>,
+    source: PathBuf,
 }
 
 impl Scan {
     pub fn start(path: PathBuf, defs: Option<PathBuf>) -> Self {
-        let defs = defs.or_else(|| std::env::var_os("H2_CAMPAIGN_EVOLVED_DEFS").map(PathBuf::from));
+        let defs = defs.or_else(|| std::env::var_os("H2_CAMPAIGN_EVOLVED_DEFS")
+            .or_else(|| std::env::var_os("CAMPAIGN_EVOLVED_DEFINITIONS")).map(PathBuf::from));
         let scan = Self {
             id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
             state: Arc::new(Mutex::new(State::default())),
             cancelled: Arc::new(AtomicBool::new(false)),
             defs_path: defs.clone(),
+            source: path.clone(),
         };
         let worker = scan.clone();
         std::thread::spawn(move || worker.run(&path, defs.as_deref()));
@@ -85,7 +102,74 @@ impl Scan {
             "containers_found": state.found, "containers_indexed": state.indexed,
             "assets_total": state.total, "assets_decoded": state.decoded, "assets_processed": state.processed,
             "opens_pending": state.opens_pending,
+            "assets_deferred": state.deferred, "errors": state.errors,
+            "source": self.source,
             "current": state.current, "events": &state.events[from..end]})
+    }
+
+    pub fn source(&self) -> &Path { &self.source }
+    pub fn definitions(&self) -> Option<&Path> { self.defs_path.as_deref() }
+
+    pub fn view(&self) -> Value {
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).view.clone().unwrap_or_else(|| {
+            json!({"container":"","kind":if self.source.extension().is_some_and(|s| s.eq_ignore_ascii_case("pak")) {"files"} else {"tags"}, "type":"","state":"all"})
+        })
+    }
+
+    pub fn set_view(&self, view: Value) -> Result<(), String> {
+        if !matches!(view["kind"].as_str(), Some("files" | "tags"))
+            || !matches!(view["state"].as_str(), Some("all" | "ready" | "on_demand" | "error"))
+            || !view["container"].is_string() || !view["type"].is_string()
+        { return Err("view requires kind tags/files, state all/ready/on_demand/error, container and type strings".into()); }
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(path) = view["container"].as_str().filter(|s| !s.is_empty())
+            && !state.events.iter().any(|e| e["kind"] == "container" && e["path"] == path)
+        { return Err("container is not indexed in this scan".into()); }
+        state.view = Some(view);
+        Ok(())
+    }
+
+    pub fn container_for(&self, stem: &str) -> Option<PathBuf> {
+        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.assets.keys().find_map(|(path, _)| {
+            let path = PathBuf::from(path);
+            path.file_stem()?.to_str()?.eq_ignore_ascii_case(stem).then_some(path)
+        })
+    }
+
+    /// Selection never reads or decodes an asset.
+    pub fn select_asset(&self, container: &str, name: &str) -> Result<Value, String> {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let key = (container.to_owned(), name.to_owned());
+        if self.stopped() || !state.assets.contains_key(&key) {
+            return Err("asset is not indexed in this scan".into());
+        }
+        state.selected = Some(key.clone());
+        state.selected_file = None;
+        Ok(state.results.get(&key).cloned().unwrap_or(Value::Null))
+    }
+
+    pub fn inspection(&self) -> Option<Value> {
+        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.selected_file.clone().or_else(|| state.selected.as_ref().and_then(|key| state.results.get(key)).cloned())
+    }
+
+    pub fn asset_result(&self, container: &str, name: &str) -> Option<Value> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).results.get(&(container.to_owned(), name.to_owned())).cloned()
+    }
+
+    pub fn select_file(&self, container: &str, name: &str) -> Result<Value, String> {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if self.stopped() { return Err("scan is cancelled".into()); }
+        let file = state.events.iter().filter(|e| e["kind"] == "files" && e["path"] == container)
+            .filter_map(|e| e["files"].as_array()).flatten().find(|f| f["name"] == name)
+            .cloned().ok_or("file is not indexed in this scan")?;
+        let row = json!({"container":container,"name":name,"size":file["size"],"status":"indexed",
+            "class":Path::new(name).extension().and_then(|s| s.to_str()).unwrap_or("file"),
+            "note":"Package inventory. Unreal meshes, textures and audio do not have a preview decoder."});
+        state.selected = None;
+        state.selected_file = Some(row.clone());
+        Ok(row)
     }
 
     fn stopped(&self) -> bool {
@@ -101,18 +185,22 @@ impl Scan {
         if self.stopped() {
             return Err("scan is cancelled".into());
         }
-        if self.stopped() {
-            return Err("scan is cancelled".into());
-        }
         let asset = state
             .assets
             .get(&(container.to_owned(), name.to_owned()))
             .cloned()
             .ok_or_else(|| "asset is not indexed in this scan".to_owned())?;
+        let key = (container.to_owned(), name.to_owned());
+        if state.results.get(&key).is_some_and(|r| r["status"] == "opening") {
+            return Err("asset is already loading".into());
+        }
         if state.opens_pending >= 4 {
             return Err("four asset opens are already in progress".into());
         }
         state.opens_pending += 1;
+        state.selected = Some(key.clone());
+        state.selected_file = None;
+        if let Some(row) = state.results.get_mut(&key) { row["status"] = json!("opening"); }
         state
             .events
             .push(json!({"kind":"asset", "container":container, "name":name, "status":"opening"}));
@@ -136,7 +224,8 @@ impl Scan {
                     .ok_or_else(|| "asset no longer exists in container".to_owned())?
                     .chunk as usize;
                 let payload = container.read_chunk(chunk).map_err(|e| e.to_string())?;
-                Ok::<_, String>(decode_asset(&path, &asset, &payload, defs.as_ref()))
+                let (row, decoded) = decode_asset(&path, &asset, &payload, defs.as_ref(), true);
+                Ok::<_, String>((row, decoded))
             })();
             let mut state = worker.state.lock().unwrap_or_else(|e| e.into_inner());
             state.opens_pending -= 1;
@@ -148,6 +237,7 @@ impl Scan {
                     }
                 };
                 row["status"] = json!("opened");
+                record_asset(&mut state, (path.to_string_lossy().to_string(), asset.name.clone()), &row);
                 state.events.push(row);
             }
         });
@@ -156,10 +246,14 @@ impl Scan {
     fn event(&self, value: Value) {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         if !self.stopped() {
+            if value["kind"] == "error" { state.errors += 1; }
             state.events.push(value);
         }
     }
     fn container(&self, path: &Path, format: &str, status: &str, extra: Value) {
+        if status == "error" {
+            self.state.lock().unwrap_or_else(|e| e.into_inner()).errors += 1;
+        }
         let mut row = json!({"kind":"container", "path":path.to_string_lossy(), "format":format, "status":status});
         if let (Some(row), Some(extra)) = (row.as_object_mut(), extra.as_object()) {
             row.extend(extra.clone());
@@ -168,9 +262,6 @@ impl Scan {
     }
 
     fn run(&self, root: &Path, defs_path: Option<&Path>) {
-        if defs_path.is_none() {
-            self.event(json!({"kind":"error", "error":"no definitions supplied; set H2_CAMPAIGN_EVOLVED_DEFS or pass a definitions directory"}));
-        }
         let defs = defs_path
             .map(campaign_evolved_tags::Definitions::load_dir)
             .transpose();
@@ -237,6 +328,10 @@ impl Scan {
                         {
                             let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
                             for asset in &assets {
+                                let row = json!({"kind":"asset", "container":path, "name":asset.name,
+                                    "class":asset.class, "size":asset.size, "status":"indexed"});
+                                state.results.insert((path.to_string_lossy().to_string(), asset.name.clone()), row.clone());
+                                state.events.push(row);
                                 state.assets.insert(
                                     (path.to_string_lossy().to_string(), asset.name.clone()),
                                     asset.clone(),
@@ -293,7 +388,7 @@ impl Scan {
                     )
                 } else {
                     match container.read_chunk(asset.chunk) {
-                        Ok(payload) => decode_asset(&path, &asset, &payload, defs.as_ref()),
+                        Ok(payload) => decode_asset(&path, &asset, &payload, defs.as_ref(), false),
                         Err(error) => (
                             json!({"kind":"asset", "container":path.to_string_lossy(), "name":asset.name, "class":asset.class, "size":asset.size, "error":error.to_string()}),
                             false,
@@ -305,8 +400,16 @@ impl Scan {
                     break;
                 }
                 state.processed += 1;
-                state.decoded += usize::from(decoded);
-                state.events.push(row);
+                let mut row = row;
+                row["decoded"] = json!(decoded);
+                row["status"] = json!(if row["error"].is_string() { "error" }
+                    else if row["deferred"].is_string() { "on_demand" } else { "ready" });
+                let key = (path.to_string_lossy().to_string(), row["name"].as_str().unwrap_or("").to_owned());
+                // An explicit inspection may have finished ahead of the eager scan.
+                if !state.results.get(&key).is_some_and(|r| r["status"] == "opened" || r["status"] == "opening") {
+                    record_asset(&mut state, key, &row);
+                    state.events.push(row);
+                }
             }
             if !self.stopped() {
                 self.container(&path, "utoc", "done", json!({}));
@@ -338,6 +441,10 @@ impl Scan {
     }
 
     fn discover(&self, root: &Path, paths: &mut Vec<PathBuf>) {
+        if root.is_file() {
+            if is_container(root) { paths.push(root.to_owned()); }
+            return;
+        }
         let entries = match std::fs::read_dir(root) {
             Ok(entries) => entries,
             Err(error) => {
@@ -374,6 +481,27 @@ impl Scan {
     }
 }
 
+impl super::App {
+    /// Open the source in Studio's existing read-only document family.
+    pub(crate) fn campaign_evolved_inspect_selection(&mut self) {
+        let Some(scan) = self.campaign_evolved_scan.as_ref() else { return };
+        let Some(metadata) = scan.inspection() else { return };
+        let container = metadata["container"].as_str().unwrap_or("").to_owned();
+        let name = metadata["name"].as_str().unwrap_or("").to_owned();
+        let id = format!("campaign-evolved:{}", json!([scan.id(),container,name]));
+        let source = super::assets::SourceAsset {
+            id: id.clone(), package: String::new(), key: None,
+            view: super::assets::SourceView::CampaignEvolved { scan: scan.id(), container, name, metadata },
+        };
+        let slot = if let Some(slot) = self.source_assets.iter().position(|s| s.as_ref().is_some_and(|s| s.id == id)) {
+            self.source_assets[slot] = Some(source); slot
+        } else {
+            self.source_assets.push(Some(source)); self.source_assets.len() - 1
+        };
+        self.open_tab(super::Doc::SourceAsset(slot));
+    }
+}
+
 #[derive(Clone)]
 struct Asset {
     name: String,
@@ -382,11 +510,36 @@ struct Asset {
     chunk: usize,
 }
 
+fn record_asset(state: &mut State, key: (String, String), row: &Value) {
+    let old = state.results.insert(key, row.clone()).unwrap_or(Value::Null);
+    state.decoded = state.decoded.saturating_sub(usize::from(old["decoded"] == true)) + usize::from(row["decoded"] == true);
+    state.deferred = state.deferred.saturating_sub(usize::from(old["deferred"].is_string())) + usize::from(row["deferred"].is_string());
+    state.errors = state.errors.saturating_sub(usize::from(old["error"].is_string())) + usize::from(row["error"].is_string());
+}
+
+/// Bounded root fields for the read-only inspector. Blocks keep their counts;
+/// raw buffers never become megabytes of debug text.
+fn preview_fields(root: &campaign_evolved_tags::Struct) -> Value {
+    use campaign_evolved_tags::Value as V;
+    json!(root.fields.iter().take(256).map(|field| {
+        let value = match &field.value {
+            V::Block(items) | V::Array(items) => format!("{} elements", items.len()),
+            V::Struct(s) => format!("{} fields", s.fields.len()),
+            V::Data(bytes) | V::Raw(bytes) => format!("{} bytes", bytes.len()),
+            V::TagReference(r) => format!("{} {}", r.group, r.path),
+            V::Str(s) => s.chars().take(512).collect(),
+            value => format!("{value:?}"),
+        };
+        json!({"name":field.name,"type":field.ty,"value":value})
+    }).collect::<Vec<_>>())
+}
+
 fn decode_asset(
     path: &Path,
     asset: &Asset,
     payload: &[u8],
     defs: Option<&campaign_evolved_tags::Definitions>,
+    inspect: bool,
 ) -> (Value, bool) {
     let mut row = json!({"kind":"asset", "container":path.to_string_lossy(), "name":asset.name, "class":asset.class, "size":asset.size});
     let mut decoded = false;
@@ -400,6 +553,7 @@ fn decode_asset(
                 match campaign_evolved_tags::decode(payload, def) {
                     Ok(tag) => {
                         decoded = true;
+                        if inspect { row["fields"] = preview_fields(&tag.root); }
                         let blocks: Vec<_> = tag
                             .root
                             .fields
@@ -413,6 +567,13 @@ fn decode_asset(
                             .take(5)
                             .collect();
                         row["facts"] = json!({"strings":frame.strings.len(), "root_fields":tag.root.fields.len(), "blocks":blocks});
+                        if group == "scnr" {
+                            row["scenario"] = json!({
+                                "bsps": tag.root.block("structure bsps").map_or(0, |b| b.len()),
+                                "player_starts": tag.root.block("player starting locations").map_or(0, |b| b.len()),
+                                "trigger_volumes": tag.root.block("trigger volumes").map_or(0, |b| b.len())
+                            });
+                        }
                     }
                     Err(error) => row["error"] = json!(error.to_string()),
                 }
@@ -422,6 +583,7 @@ fn decode_asset(
         }
         Err(error) => row["error"] = json!(error.to_string()),
     }
+    row["decoded"] = json!(decoded);
     (row, decoded)
 }
 
@@ -502,6 +664,50 @@ mod tests {
     use super::*;
 
     #[test]
+    fn resolving_a_stem_prefers_iostore_and_falls_back_to_legacy_pak() {
+        let dir = tempfile::tempdir().unwrap();
+        let pak = dir.path().join("pakchunk510-Windows.pak");
+        let toc = dir.path().join("pakchunk510-Windows.utoc");
+        std::fs::write(&pak, b"").unwrap();
+        assert_eq!(resolve_container(dir.path(), "PAKCHUNK510-WINDOWS"), Some(pak));
+        std::fs::write(&toc, b"").unwrap();
+        assert_eq!(resolve_container(dir.path(), "pakchunk510-Windows"), Some(toc));
+    }
+
+    #[test]
+    fn on_demand_completion_replaces_deferred_counts_and_keeps_selection() {
+        let mut state = State::default();
+        let key = ("one.utoc".to_owned(), "tag".to_owned());
+        record_asset(&mut state, key.clone(), &json!({"deferred":"large","decoded":false}));
+        assert_eq!((state.decoded, state.deferred, state.errors), (0, 1, 0));
+        record_asset(&mut state, key.clone(), &json!({"decoded":true,"status":"opened"}));
+        assert_eq!((state.decoded, state.deferred, state.errors), (1, 0, 0));
+        record_asset(&mut state, key, &json!({"error":"changed file"}));
+        assert_eq!((state.decoded, state.deferred, state.errors), (0, 0, 1));
+    }
+
+    #[test]
+    fn file_selection_requires_index_membership_and_does_not_decode() {
+        let scan = Scan {
+            id: 1, state: Arc::new(Mutex::new(State::default())),
+            cancelled: Arc::new(AtomicBool::new(false)), defs_path: None, source: PathBuf::new(),
+        };
+        scan.event(json!({"kind":"files","path":"one.pak","files":[{"name":"Audio/test.wem","size":9}]}));
+        assert!(scan.select_file("other.pak", "Audio/test.wem").is_err());
+        let row = scan.select_file("one.pak", "Audio/test.wem").unwrap();
+        assert_eq!(row["size"], 9);
+        assert_eq!(scan.inspection().unwrap()["name"], "Audio/test.wem");
+        assert_eq!(scan.snapshot(0)["opens_pending"], 0);
+        let mut app = super::super::App::new();
+        app.campaign_evolved_scan = Some(scan.clone());
+        app.campaign_evolved_inspect_selection();
+        let first = app.front_doc();
+        assert!(matches!(first, Some(super::super::Doc::SourceAsset(_))));
+        app.campaign_evolved_inspect_selection();
+        assert_eq!(app.front_doc(), first);
+    }
+
+    #[test]
     fn detects_one_level_only_and_reports_bad_containers() {
         let dir = tempfile::tempdir().unwrap();
         let nested = dir.path().join("child");
@@ -549,6 +755,7 @@ mod tests {
             state: Arc::new(Mutex::new(State::default())),
             cancelled: Arc::new(AtomicBool::new(false)),
             defs_path: None,
+            source: PathBuf::new(),
         };
         for i in 0..260 {
             scan.event(json!(i));
@@ -567,6 +774,7 @@ mod tests {
             state: Arc::new(Mutex::new(State::default())),
             cancelled: Arc::new(AtomicBool::new(false)),
             defs_path: None,
+            source: PathBuf::new(),
         };
         assert!(scan.open_asset("/unindexed", "tag").is_err());
         scan.state.lock().unwrap().assets.insert(

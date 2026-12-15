@@ -148,7 +148,7 @@ fn call(api: &mut Api, app: &mut App, method: &str, params: Value) -> Value {
 }
 
 #[test]
-fn campaign_evolved_open_returns_the_container_tree_and_decoded_e10_facts() {
+fn campaign_evolved_open_indexes_and_inspects_e10_without_blocking() {
     let (Some(paks), Some(definitions)) = (std::env::var_os("CAMPAIGN_EVOLVED_PAKS"), std::env::var_os("CAMPAIGN_EVOLVED_DEFINITIONS")) else { return };
     let paks = PathBuf::from(paks);
     let mut app = App::new();
@@ -156,16 +156,37 @@ fn campaign_evolved_open_returns_the_container_tree_and_decoded_e10_facts() {
     let mut api = Api::new();
     let result = call(&mut api, &mut app, "campaign-evolved.open", json!({
         "path": paks.join("pakchunk510-Windows.utoc"),
-        "map": "pakchunk510-Windows"
+        "definitions": PathBuf::from(&definitions)
     }));
-    let inventory = &result["inventory"];
-    assert_eq!(inventory["name"], "pakchunk510-Windows");
-    assert_eq!(inventory["mount_point"], "../../../Meteorite/Content/");
-    assert!(!inventory["directories"].as_object().unwrap().is_empty());
-    assert_eq!(inventory["scenario"]["bsps"].as_array().unwrap().len(), 11);
-    assert_eq!(inventory["scenario"]["player_starts"].as_array().unwrap().len(), 32);
-    assert_eq!(inventory["scenario"]["trigger_volumes"], 162);
-    assert!(inventory["scenario"]["bsps"].as_array().unwrap().iter().all(|b| b["clusters"].is_number() && b["materials"].is_number() && b["instances"].is_number()));
+    assert!(result["id"].is_number());
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+    let mut cursor = 0;
+    let mut scenario = None;
+    loop {
+        let state = call(&mut api, &mut app, "campaign-evolved.scan.state", json!({"cursor":cursor}));
+        cursor = state["cursor"].as_u64().unwrap();
+        for event in state["events"].as_array().unwrap() {
+            if event["class"] == "scenario" && event["scenario"].is_object() { scenario = Some(event.clone()); }
+        }
+        if scenario.is_some() { break; }
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let scenario = scenario.unwrap();
+    assert_eq!(scenario["scenario"], json!({"bsps":11,"player_starts":32,"trigger_volumes":162}));
+    let key = json!({"container":scenario["container"],"name":scenario["name"]});
+    call(&mut api, &mut app, "campaign-evolved.scan.asset.select", key.clone());
+    call(&mut api, &mut app, "campaign-evolved.scan.asset.open", key);
+    loop {
+        let state = call(&mut api, &mut app, "campaign-evolved.scan.asset.state", json!({}));
+        if state["asset"]["status"] == "opened" {
+            assert!(!state["asset"]["fields"].as_array().unwrap().is_empty());
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    app.campaign_evolved_scan().unwrap().cancel();
     assert!(PathBuf::from(definitions).is_dir());
 }
 
