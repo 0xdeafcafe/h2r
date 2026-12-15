@@ -39,8 +39,9 @@ A package item is the same document as the tag it builds. A `sound` item
 and the `snd!` it builds are one tab; the header says which package the
 tab writes to. A `rules`, `variant`, `sound` and `edits` item opens
 (with the other tag-building items), as a tab of its `item:` id; a
-`playlist` item's fragment, and the screens' and HUDs' items, name why
-they do not open yet.
+`playlist` item's fragment, a wave set, and the screens' and HUDs'
+items open their package, where they are listed, and the log names the
+file and why it has no editor of its own (`App::open_item_package`).
 
 ### One way in
 
@@ -199,9 +200,16 @@ Cinematics page in front is the cinematic's history alone
 never the session behind it. The open game variant's form in front (the
 Game variants tab, or the game type page's Variants lens showing it) is
 the variant's stack alone, whatever tool is behind: the menu, Cmd+Z and
-the form's Undo take one step, and with none they are off. The Campaigns
-page is its removed missions (`EditOwner::Campaign`, the page's Undo
-Remove). When none has
+the form's Undo take one step, and with none they are off. The Skulls and
+Campaigns pages are their own histories (`Doc::Skulls`, `Doc::Campaigns`,
+`app/game_setup/steps.rs`): every change to the set or the campaign is a
+step, a name or a dial changed in one go is one, and "Undo in Floaty"
+names the set. A document drawn over the Engine bench (those two, Game
+variants, the game type page, Game content) is its own stack, never the
+Playlists tool's behind it. A document page in front that holds unsaved
+edits it has no step for (a script's text, whose undo is the text's own)
+takes none from behind either, and the text names it ("Nothing to undo
+in Skulls"): the focused page's newest edit always comes first. When none has
 a step and some editor is dirty, the stacks the
 map's unsaved mark counts (the scenario session, tags, bitmaps, scripts)
 and the other dirty tools follow. Undo is enabled exactly when an owner
@@ -231,7 +239,7 @@ Open and another font in the Font editor all ask one list (`app/pending_edits.rs
 | A water height typed and not entered | yes | yes | enters it | drops it | the scenario |
 | The open font (`Font · name`) | yes | no; another font asks about it alone ([fonts.md](fonts.md)) | written to its output file; with none the row says so | goes with the exit or the other font | Fonts, on that font |
 | The rules script (`Rules script · title`), the open game variant | yes | no (they outlive the map); closing the game type page asks about both, a row each, the variant only while its own tab is closed | the script as the game type page saves its Script lens; the variant to its own file, whichever game type the page shows | put back as last opened or saved | the game type page on that lens (a variant's own tab when it is open), while the same script or variant file is open |
-| A skull set, a campaign | yes | no | as their tab saves | goes with the exit | the tab |
+| A skull set, a campaign, by name (`Skull set · Winter tour`) | yes | no | as their tab saves | goes with the exit | the tab |
 | An animation | yes | no | in its own editor: the row says so | goes with the exit | the graph's tag with that clip picked, while its map is open |
 | A Pixels draft (`Pixels · bitm:path`), one row a bitmap | yes | no | as the bench saves it, into the write target (`App::pixels_save_draft`) | goes with the exit | the bitmap's page with that draft in the bench, while the open map holds the bitmap; else the row says to open its map or Save |
 | A cutscene draft (`Cinematic draft · name · map (did not compile: why)`), a shot edit whose recompile failed (`App::cinematic_draft_rows`) | yes | the open map's | in no list: the map's scripts do not hold it; the row says so (`PendingEdit::saved_by`) | dropped (`App::cinematic_drop_draft`) | the Cinematics page on that cutscene, while its map is open |
@@ -246,9 +254,20 @@ When the draft cannot be shown there (its map is not open, another font
 or script took its place) the list stays, the action still waits, and the
 row says why. A row's **Save** saves it alone; once nothing is left the
 action goes on. **Save all** saves what it can and is offered while any
-row can save here; a row whose save fails keeps its reason under it and
-the action waits, so Studio stays open (and a map change keeps the map
-open). **Discard** runs only while the list is still what was shown; a
+row can save here; a row whose save fails keeps its reason under it (the
+save's own first error, `pending_edits::save_failure`: "Playlist 1: the
+playlist needs a title", never a pointer to the log) and the action
+waits, so Studio stays open (and a map change keeps the map open). What
+the list's saves already wrote stays at its top, a receipt a row with
+where it went (`PendingList::saved`: "Saved Skull set · Winter tour:
+saved skulls/winter-tour.skulls.toml in mine"), since Cancel does not
+take a written file back; once the action goes on the receipts go to the
+Log. A row that needs a package with none chosen (the playlist file, a
+skull set, a campaign: `App::needs_package`) makes **Save all** or its
+**Save** wait on the package picker, which the list gives way to, headed
+with what waits ("Choose where to save Playlists · ..."); the same save
+goes on once a package is picked (`HeldSave::List`), and Cancel there
+returns to the list as it was. **Discard** runs only while the list is still what was shown; a
 new edit asks again. One dirty tool alone keeps that tool's own question,
 which offers Save, Export map or Save as; a UI screen or the bitmaps
 alone, whose question has no save, get the list and its row **Save**

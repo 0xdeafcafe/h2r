@@ -110,7 +110,7 @@ impl Mode {
                 kind,
                 "level" | "project" | "tag" | "object" | "recent" | "package" | "item" | "voice"
             ),
-            Self::Commands => matches!(kind, "command" | "tab"),
+            Self::Commands => matches!(kind, "command" | "method" | "tab"),
             Self::Tags => kind == "tag",
             Self::Objects => kind == "object",
             Self::Shell => matches!(kind, "tab" | "panel"),
@@ -214,6 +214,19 @@ fn add_shell(app: &App, add: &mut impl FnMut(BarEntry, i32)) {
             0,
         );
     }
+}
+
+/// The score of a menu command Go to lists by its exact name: above every
+/// fuzzy match.
+const EXACT: i32 = 10_000;
+
+/// The menus' commands (not the API's methods) whose name is `text`.
+fn exact_commands(rows: Vec<BarEntry>, text: &str) -> Vec<BarEntry> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Vec::new();
+    }
+    rows.into_iter().filter(|e| e.kind == "command" && e.label.eq_ignore_ascii_case(text)).collect()
 }
 
 fn priority(kind: &str) -> u8 {
@@ -354,8 +367,18 @@ pub(crate) fn command_rows(
     if mode == Mode::Values {
         return fields;
     }
+    // Go to leaves commands out, but a menu command named exactly comes
+    // first: "Save" finds File > Save above files that merely contain the
+    // word.
+    let (commands, exact) = if mode.includes("command") {
+        (commands(), Vec::new())
+    } else if mode == Mode::Open {
+        (Vec::new(), exact_commands(commands(), text))
+    } else {
+        (Vec::new(), Vec::new())
+    };
     let query = Query::parse(text, false);
-    let mut ranked = Vec::new();
+    let mut ranked: Vec<(i32, BarEntry)> = exact.into_iter().map(|entry| (EXACT, entry)).collect();
     let score = |entry: &BarEntry, base: i32| -> Option<i32> {
         if !mode.includes(entry.kind) {
             return None;
@@ -382,10 +405,8 @@ pub(crate) fn command_rows(
         }
     };
 
-    if mode.includes("command") {
-        for entry in commands() {
-            add(entry, 0);
-        }
+    for entry in commands {
+        add(entry, 0);
     }
     if mode.includes("tab") || mode.includes("command") {
         add_shell(app, &mut add);
@@ -543,6 +564,34 @@ mod tests {
         );
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].id, "b");
+    }
+
+    /// Blind-5 ux #30: Go to lists a menu command typed by its exact name
+    /// first, and only that one; the API's methods are a section of their
+    /// own in Commands mode.
+    #[test]
+    fn go_to_lists_an_exact_command_name_first() {
+        let app = App::new();
+        let rows = || {
+            vec![
+                BarEntry::new("menu:save".into(), "command", "Save", "File", BarTarget::Disabled),
+                BarEntry::new("menu:save-as".into(), "command", "Save as", "File", BarTarget::Disabled),
+                BarEntry::new("method:doc.save".into(), "method", "save", "", BarTarget::Disabled),
+            ]
+        };
+        let list = |q: &str, open| {
+            command_rows(&app, q, open, rows, &[], 20, &mut CommandSources::default())
+                .into_iter()
+                .filter(|r| matches!(r.kind, "command" | "method"))
+                .map(|r| r.id)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(list("save", true), ["menu:save"], "the exact menu name, no method");
+        assert_eq!(list(" SAVE ", true), ["menu:save"]);
+        assert!(list("sav", true).is_empty(), "Go to lists no partial command");
+        assert_eq!(list(">save", true), ["menu:save", "method:doc.save", "menu:save-as"]);
+        let first = command_rows(&app, "save", true, rows, &[], 20, &mut CommandSources::default());
+        assert_eq!(first[0].id, "menu:save", "above every file and tag");
     }
 
     #[test]

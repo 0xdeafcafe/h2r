@@ -31,6 +31,18 @@ use crate::play::mode::Mode;
 /// hosts it as a tab.
 pub const KIND: &str = "game-content";
 
+/// Why Game content's pick has no inspector
+/// ([`App::game_content_pick_hidden`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PickHidden {
+    /// Nothing matches the search and kind: the rows say so.
+    NoResults,
+    /// The kind shown is another: the pick is one of these.
+    Kind(RowKind),
+    /// The search leaves it out.
+    Search,
+}
+
 /// What a row is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RowKind {
@@ -588,6 +600,39 @@ impl App {
     pub fn game_content_selected(&mut self) -> Option<Row> {
         let pick = self.game_setup.content_pick.clone()?;
         self.game_content_shown().into_iter().find(|r| r.id == pick)
+    }
+
+    /// Why the pick is not in the inspector, when it is not
+    /// (`ui::game_setup::content_detail`): no result at all (the rows'
+    /// own empty line says so, the inspector adds nothing), its kind left
+    /// out by the kind shown, or the search. `None` while it is shown, or
+    /// with no pick or a pick no longer listed.
+    pub fn game_content_pick_hidden(&mut self) -> Option<PickHidden> {
+        let pick = self.game_setup.content_pick.clone()?;
+        let shown = self.game_content_shown();
+        if shown.iter().any(|r| r.id == pick) {
+            return None;
+        }
+        if shown.is_empty() {
+            return Some(PickHidden::NoResults);
+        }
+        let kind = self.game_setup.content_kind;
+        let row = self.game_content_cached().iter().find(|r| r.id == pick)?.kind;
+        Some(match kind {
+            Some(k) if k != row => PickHidden::Kind(row),
+            _ => PickHidden::Search,
+        })
+    }
+
+    /// How many rows the search matches, of every row: Game content's
+    /// "3 of 82 match" (`None` with no search).
+    pub fn game_content_matches(&mut self) -> Option<(usize, usize)> {
+        let query = self.game_setup.content_query.clone();
+        if query.trim().is_empty() {
+            return None;
+        }
+        let rows = self.game_content_cached();
+        Some((rows.iter().filter(|r| r.matches(&query)).count(), rows.len()))
     }
 
     /// Why `act` cannot run on `row` now, in words; `None` when it can. A

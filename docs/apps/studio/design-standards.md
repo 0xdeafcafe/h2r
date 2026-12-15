@@ -31,7 +31,10 @@ items. All dimensions are in logical points.
 
 Use `controls::action_group` to wrap a row of commands. A standalone
 command uses `ButtonKind::draw`, or `draw_sized` for a fixed column.
-Both share the focus ring and disabled appearance.
+Both share the focus ring and disabled appearance. Every text field
+being typed in carries the same 1 pt accent ring inside its frame, drawn
+once a frame for whichever field has the keys (`theme::active_field_ring`),
+so focus stays visible between caret blinks and moves no text.
 
 The primary action
 has a filled face. Destructive commands use an explicit verb in red.
@@ -81,7 +84,13 @@ layout. Give the field picker and its list clipper the same row pitch.
 When a picker opens inside a form, Escape dismisses just the picker.
 
 Unsaved changes and the edit target require an explicit answer. Both
-keep Cancel and Escape and omit the title bar close button. While a new
+keep Cancel and Escape and omit the title bar close button. Every
+unsaved-changes prompt (a tool's own, the pending-edits list, Skulls and
+Campaigns' New and Open) puts its buttons in one order: Cancel, Discard,
+then the save. Enter alone runs the save, outside a text field, and the
+save button carries the focus ring so the key's target shows
+(`controls::enter_pressed`, `theme::enter_ring`). Over one row the list's
+save names the action ("Save and close"). While a new
 map builds, the dialog disables Cancel and stays open until the job ends.
 Closing the lightmap queue leaves its jobs running.
 
@@ -280,7 +289,7 @@ Placement glyphs use their marker family’s colour from `crates/formats/game-ma
 
 | Row | Layout |
 |---|---|
-| Level | The Scenario tab names the level and the tool tab names the tool. In **Outliner**, keep the hierarchy visible: the level is a card of a thumbnail, its name, one summary line and two lines of description, with the map's facts under Level details ([editor-scenario.md](editor-scenario.md#the-level-card)). The footer holds Pending edits, Problems, Console and Imports |
+| Level | The Scenario tab names the level and the tool tab names the tool. In **Outliner**, keep the hierarchy visible: the level is a card of a thumbnail, its name, one summary line and two lines of description, with the map's facts under Level details ([editor-scenario.md](editor-scenario.md#the-level-card)). The footer holds Console, Problems, Jobs, Pending edits, Imports and Review |
 | Hierarchy | Give each kind a coloured glyph and count. Align Name, Type and Team in the expanded list. For an unnamed placement, dim the type or palette name in the Name column and append its index in caption text. Bound the list height so selected properties stay close. The tree is one scroll region: a block's table does not scroll on its own. A selection made elsewhere opens its block and scrolls into view once. Properties scroll in their own pane under a pinned heading |
 | Identity | The title and its detail line (kind, block and index: `Netgame flags #0`) wrap; the tools move under a title too long to share their row. Other surfaces name a placement with the same title (`app::props::title`) |
 | Scenario tags | The group header carries the type glyph, name and count. Rows show the tag name and size. Keep filter chips on one line with a searchable **+N** picker. Narrow columns keep scope on the hover card so the name stays readable |

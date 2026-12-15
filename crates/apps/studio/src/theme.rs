@@ -2402,6 +2402,13 @@ fn focus_ring(ui: &Ui) {
         .build();
 }
 
+/// A dialog's Enter target: the focus stroke on the button Enter runs
+/// (`ui::controls::enter_pressed`), so the key's target is seen before it
+/// is pressed.
+pub(crate) fn enter_ring(ui: &Ui) {
+    focus_ring(ui);
+}
+
 /// Keyboard navigation shows the same stroke on the focused control.
 pub(crate) fn nav_ring(ui: &Ui) {
     if keyboard_focus(ui) {
@@ -2442,6 +2449,13 @@ fn keyboard_focus(ui: &Ui) -> bool {
 /// from x 26, and a ghost x at the right that clears it while it has
 /// text. Whether the text changed.
 pub fn search(ui: &Ui, id: &str, hint: &str, text: &mut String, width: f32) -> bool {
+    search_focus(ui, id, hint, text, width, false)
+}
+
+/// [`search`], taking the keyboard when `focus` (Cmd+F asked,
+/// `ui::interact::find_asked`): the input itself, not the clear button
+/// drawn before it.
+pub fn search_focus(ui: &Ui, id: &str, hint: &str, text: &mut String, width: f32, focus: bool) -> bool {
     let w = width.max(60.0);
     let [x, y] = ui.cursor_screen_pos();
     let clear_at = [x + w - 20.0, y + (control_h() - 16.0) * 0.5];
@@ -2464,6 +2478,9 @@ pub fn search(ui: &Ui, id: &str, hint: &str, text: &mut String, width: f32) -> b
     push_padding(dear_imgui_rs::sys::ImGuiStyleVar_FramePadding, [26.0, (control_h() - FONT_SIZE) * 0.5]);
     push_colour(StyleColor::TextDisabled, FAINT);
     ui.set_next_item_width(w);
+    if focus {
+        ui.set_keyboard_focus_here();
+    }
     let changed = ui.input_text(hidden(id).into_owned(), text).hint(hint).build();
     pop_colours(1);
     pop_vars(1);
@@ -3562,6 +3579,51 @@ pub fn popup_padding(ui: &Ui) -> impl Drop + '_ {
 /// ring's opacity (each further ring fades).
 const SHADOW_RINGS: usize = 6;
 const SHADOW_ALPHA: f32 = 0.22;
+
+/// The focus stroke of the text field being typed in, in whichever window
+/// holds it: every `input_text` gets the search box's outline
+/// ([`focus_ring`]) for as long as it has the keys, steady between the
+/// caret's blinks and painted inside its frame, so focus moves neither its
+/// width nor its text. Call once after the frame's last window has ended
+/// (`ui::Studio::frame`), as [`float_shadows`].
+pub fn active_field_ring() {
+    use dear_imgui_rs::sys;
+    // SAFETY: as `float_shadows`: reads the UI thread's context after every
+    // window of the frame has ended and appends to the live draw list of
+    // the active field's window before the frame is rendered; the clip
+    // push is popped in turn.
+    unsafe {
+        let ctx = sys::igGetCurrentContext();
+        if ctx.is_null() {
+            return;
+        }
+        let g = &*ctx;
+        let w = g.ActiveIdWindow;
+        // A text field has the keys: the active item is the one the text
+        // state edits, and activating it made it the nav item, whose rect
+        // (kept each frame) is its frame.
+        if g.ActiveId == 0 || g.InputTextState.ID != g.ActiveId || g.NavId != g.ActiveId {
+            return;
+        }
+        if w.is_null() || !(*w).Active || (*w).Hidden || (*w).DrawList.is_null() {
+            return;
+        }
+        let layer = g.NavLayer.clamp(0, 1) as usize;
+        let (r, off) = ((*w).NavRectRel[layer], (*w).DC.CursorStartPos);
+        let inset = FOCUS_RING_W * 0.5;
+        let a = [r.Min.x + off.x + inset, r.Min.y + off.y + inset];
+        let b = [r.Max.x + off.x - inset, r.Max.y + off.y - inset];
+        if b[0] <= a[0] || b[1] <= a[1] {
+            return;
+        }
+        // The menu bar's layer lies outside the inner clip.
+        let clip = if layer == 0 { (*w).InnerClipRect } else { (*w).OuterRectClipped };
+        let dl = Paint((*w).DrawList);
+        sys::ImDrawList_PushClipRect(dl.0, clip.Min, clip.Max, false);
+        dl.add_rect(a, b, ACCENT).rounding(CONTROL_R).thickness(FOCUS_RING_W).build();
+        sys::ImDrawList_PopClipRect(dl.0);
+    }
+}
 
 /// Draw a soft shadow round every popup, menu, combo list, context menu
 /// and tooltip shown this frame, so each reads as a surface floating over

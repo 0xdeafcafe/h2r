@@ -118,7 +118,7 @@ impl MenuCommand {
                 if !playlists {
                     Some(PLAYLISTS)
                 } else if app.hoppers.path().is_none() {
-                    Some("Open a playlist file first")
+                    Some(super::shell::NO_PLAYLIST_FILE)
                 } else {
                     None
                 },
@@ -632,6 +632,10 @@ pub enum PlaylistEdit {
     Clear {
         playlist: usize,
     },
+    /// Take back a Clear before the file is saved: the playlist as it was.
+    Restore {
+        playlist: usize,
+    },
 }
 
 impl PlaylistEdit {
@@ -645,7 +649,40 @@ impl PlaylistEdit {
             | PlaylistEdit::Remove { playlist, .. }
             | PlaylistEdit::Add { playlist }
             | PlaylistEdit::Kind { playlist, .. }
-            | PlaylistEdit::Clear { playlist } => *playlist,
+            | PlaylistEdit::Clear { playlist }
+            | PlaylistEdit::Restore { playlist } => *playlist,
+        }
+    }
+
+    /// What the edit did, as its receipt says it, the playlist by name
+    /// (`title`, as the list shows it): "Rumble Pit: removed when the
+    /// file is saved".
+    pub fn receipt(&self, title: &str) -> String {
+        let what = match self {
+            PlaylistEdit::Title { .. } => "title set".to_owned(),
+            PlaylistEdit::Description { .. } => "description set".to_owned(),
+            PlaylistEdit::Weight { entry, weight, .. } => format!("entry {} weight {weight}", entry + 1),
+            PlaylistEdit::Move { entry, to, .. } => format!("entry {} moved to row {}", entry + 1, to + 1),
+            PlaylistEdit::Duplicate { entry, .. } => format!("entry {} copied", entry + 1),
+            PlaylistEdit::Remove { entry, .. } => format!("entry {} removed", entry + 1),
+            PlaylistEdit::Add { .. } => "entry added".to_owned(),
+            PlaylistEdit::Kind { .. } => "kind set".to_owned(),
+            PlaylistEdit::Clear { .. } => {
+                "removed when the file is saved (Undo removal on its page, or Edit > Undo, brings it back)".to_owned()
+            }
+            PlaylistEdit::Restore { .. } => "brought back".to_owned(),
+        };
+        format!("{title}: {what}")
+    }
+
+    /// Why the edit's text does not fit its field, before anything is
+    /// applied: a title or description longer than the file holds is
+    /// refused whole, never cut short behind the caller's back.
+    pub fn text_refusal(&self) -> Option<String> {
+        match self {
+            PlaylistEdit::Title { text, .. } => too_long("title", text, MAX_TITLE),
+            PlaylistEdit::Description { text, .. } => too_long("description", text, MAX_DESCRIPTION),
+            _ => None,
         }
     }
 
@@ -668,13 +705,16 @@ impl PlaylistEdit {
                 Err(format!("no entry {} (the playlist has {len})", e + 1))
             }
         };
+        if let Some(why) = self.text_refusal() {
+            return Err(why);
+        }
         let done = match self {
             PlaylistEdit::Title { text, .. } => {
-                h.title = model::clip(text, MAX_TITLE);
+                h.title = text.clone();
                 true
             }
             PlaylistEdit::Description { text, .. } => {
-                h.description = model::clip(text, MAX_DESCRIPTION);
+                h.description = text.clone();
                 true
             }
             PlaylistEdit::Weight { entry, weight, .. } => {
@@ -717,6 +757,12 @@ impl PlaylistEdit {
                 model::clear_playlist(h);
                 true
             }
+            PlaylistEdit::Restore { .. } => {
+                if !model::restore_playlist(h) {
+                    return Err("the playlist is not removed: there is nothing to bring back".into());
+                }
+                true
+            }
         };
         if done || matches!(self, PlaylistEdit::Move { entry, to, .. } if entry == to) {
             Ok(())
@@ -724,6 +770,20 @@ impl PlaylistEdit {
             Err("the playlist refused the edit".into())
         }
     }
+}
+
+/// Why `text` does not fit a playlist `field` of `max` UTF-8 bytes, with
+/// the text it would fit as: `None` when it fits. Bytes, not characters:
+/// an accented letter takes two, so the limit can come before `max`
+/// visible characters.
+pub fn too_long(field: &str, text: &str, max: usize) -> Option<String> {
+    (text.len() > max).then(|| {
+        format!(
+            "the {field} is {} bytes and holds {max} (UTF-8 bytes; some characters take two or more): shorten it, for example to {:?}",
+            text.len(),
+            model::clip(text, max)
+        )
+    })
 }
 
 /// Why [`App::perform`] did not do what was asked.
@@ -843,6 +903,27 @@ impl App {
         Ok(lines.iter().map(|l| l.status.text().to_owned()).collect())
     }
 
+    /// Runs `action` and answers the lines it logged, each with whether it
+    /// is an error: what a caller that saves on someone's behalf (the
+    /// Pending edits list) says back, rather than pointing at the log.
+    pub(super) fn run_logged(&mut self, action: Action) -> Vec<(bool, String)> {
+        let before = self.logged;
+        self.run(action);
+        self.logged_since(before)
+    }
+
+    /// The lines logged since the count was `before`, each with whether it
+    /// is an error (a notice is not: the change it follows is done).
+    pub(super) fn logged_since(&self, before: u64) -> Vec<(bool, String)> {
+        let new = (self.logged - before).min(self.log.len() as u64) as usize;
+        self.log[self.log.len() - new..].iter().map(|l| (l.status.is_error() && !l.notice, l.status.text().to_owned())).collect()
+    }
+
+    /// The log's count of lines, for [`Self::logged_since`].
+    pub(super) fn log_mark(&self) -> u64 {
+        self.logged
+    }
+
     /// [`Action::SetField`].
     pub(super) fn set_field(
         &mut self,
@@ -947,14 +1028,51 @@ impl App {
         if !self.hoppers.is_open() {
             return self.error("no playlist file is open");
         }
+        // The playlist by name as it was before the edit: a removal's
+        // receipt still names what it removed.
+        let title = self.hoppers.hoppers().and_then(|hs| hs.get(edit.playlist())).map(playlist_title).unwrap_or_default();
         let r = self.hoppers.edit_with(|hs, _| (edit.apply(hs), None));
         self.hoppers.seal();
         match r {
-            Some(Ok(())) => self.info(format!("playlist {}: edited", edit.playlist() + 1)),
+            Some(Ok(())) => self.info(edit.receipt(&title)),
             Some(Err(e)) => self.error(e),
             None => self.error("no playlist file is open"),
         }
     }
+}
+
+/// A playlist by name as the list shows it: its title, else its raw name,
+/// else its number.
+pub fn playlist_title(h: &EditHopper) -> String {
+    [&h.title, &h.name].into_iter().find(|t| !t.is_empty()).cloned().unwrap_or_else(|| format!("Playlist {}", h.index + 1))
+}
+
+/// What one playlist undo or redo step changed, between the working copy
+/// `before` and `after` it: the first playlist that differs and the change
+/// in words ("Description change in Rumble Pit"), for the receipt and to
+/// bring that playlist forward. `None` when no playlist differs (a step
+/// past a save).
+pub fn playlist_change(before: &[EditHopper], after: &[EditHopper]) -> Option<(usize, String)> {
+    let (i, (b, a)) = before.iter().zip(after).enumerate().find(|(_, (b, a))| b != a)?;
+    let name = if model::is_unused(a) && !a.clear { playlist_title(b) } else { playlist_title(a) };
+    let what = if b.clear != a.clear {
+        if a.clear { "removal of" } else { "return of" }
+    } else if b.template != a.template || b.hopper_type != a.hopper_type {
+        "kind change of"
+    } else if b.title != a.title {
+        "Title change in"
+    } else if b.description != a.description {
+        "Description change in"
+    } else if b.records.len() != a.records.len() {
+        if a.records.len() > b.records.len() { "entry added to" } else { "entry removed from" }
+    } else if b.records.iter().map(|r| r.key).ne(a.records.iter().map(|r| r.key)) {
+        "entry move in"
+    } else if b.records != a.records {
+        "entry change in"
+    } else {
+        "change to"
+    };
+    Some((i, format!("{what} {name}")))
 }
 
 /// An edit's refusal as the status line says it: a refusal that names

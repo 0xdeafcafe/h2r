@@ -231,9 +231,12 @@ The result is a `Resources`: the tag, and each resource made with the
 | P8 bump to Vista, palette given (`to_pc_with_bump_palette`; `ExportOptions::bump_palette`, the scene palette of the disc's `default.xbe`) | `pc_bitmap::to_pc_with_bump_palette`: `X8R8G8B8` when every texel takes an opaque entry, else `A8R8G8B8` ([pc-bitmaps.md](pc-bitmaps.md#formats)) |
 | P8 bump to Vista, no palette (`to_pc`) | refused, naming the tag and `h2 cache export --disc` |
 | Lightmap bitmap to the Xbox, `lightmap` given (`to_xbox_with_lightmap`) | a page named with a palette: `pc_bitmap::lightmap_from_pc` through the first palette named, P8; one named only with palette `-1`, or by no render info: the plain conversion, 32-bit. `Resources::pages` says how each went (`PageHow`) ([Lightmap pages](#lightmap-pages)) |
-| P8 lightmap page to Vista, `lightmap` given (`to_pc_with_palettes`) | `pc_bitmap::lightmap_to_pc` through the one palette named with it; none, or two, refused naming the page |
-| other P8 to Vista | refused, naming the tag: no palette for it is settled |
+| P8 lightmap page to Vista, `lightmap` given (`to_pc_with_palettes`) | `pc_bitmap::lightmap_to_pc` through the one palette named with it; none, or two, refused naming the page; never the scene palette |
+| other P8 to Vista, palette given | widened through the same palette as P8 bump, and listed in `Resources::approximated` (the stage that samples it is not known from the tag; [pc-bitmaps.md](pc-bitmaps.md#p8-on-vista)) |
+| other P8 to Vista, no palette | refused, naming the tag and `h2 cache export --disc` |
 | A vertex kind `pc_geometry` refuses | refused, naming the tag, the block and the kind |
+| Block infos naming one table node or raw (a tree read from a cache file) | each converted against the table and block as read; one whose new table or block differs gets a node or raw of its own ([pc-geometry.md](pc-geometry.md#rules-and-limits)) |
+| A block info that does not parse against its new block (`LoadedBlock::parse`) | refused, naming the tag, the node and the info's offset |
 | A resource `raw` cannot read (a shared cache not given) | refused, naming the tag, the raw and its file |
 | A converted resource | a new `RawRes` (`Origin::Local`, length, SHA-256) at the same index of `tree.raws` |
 | Unchanged bytes, a raw that is not a geometry block, a group outside the six, a tag with no raws, an alias | left as it is |

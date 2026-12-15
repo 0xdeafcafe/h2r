@@ -221,6 +221,16 @@ impl PendingEdit {
     }
 }
 
+/// What a save that left its document unsaved says: the first error it
+/// logged (the playlist's "needs a title", the campaign's "needs a
+/// mission"), else where to read more.
+pub(super) fn save_failure(lines: &[(bool, String)]) -> String {
+    lines
+        .iter()
+        .find(|(error, _)| *error)
+        .map_or_else(|| "the save did not finish: the Console's Log has the details".to_owned(), |(_, text)| text.clone())
+}
+
 /// Why a `strings.draft.save` reply did not write everything: the first
 /// string that failed, its reason, and how many more failed. None when
 /// every draft was written.
@@ -242,6 +252,10 @@ pub struct PendingList {
     pub edits: Vec<PendingEdit>,
     pub failed: Vec<(PendingEdit, String)>,
     pub review: Option<(PendingEdit, String)>,
+    /// What this list's saves wrote so far, one receipt a row: its label
+    /// and where it went. A Save all that left a row unsaved still says
+    /// what it wrote (Cancel does not take a written file back).
+    pub saved: Vec<String>,
 }
 
 impl PendingList {
@@ -317,6 +331,19 @@ fn closes_changed_playlists(app: &App, doc: Doc) -> bool {
 }
 
 impl App {
+    /// The rows the Pending edits drawer lists above the package's
+    /// patches: every unsaved edit, the one list Quit asks about, each
+    /// with its words. Review on a row goes to it ([`App::review_pending`]).
+    pub fn unsaved_rows(&self) -> Vec<(PendingEdit, String)> {
+        self.pending_edits(Scope::Exit)
+            .into_iter()
+            .map(|edit| {
+                let label = edit.label(self);
+                (edit, label)
+            })
+            .collect()
+    }
+
     /// Every unsaved edit `scope` would drop, in the dialog's order.
     pub fn pending_edits(&self, scope: Scope) -> Vec<PendingEdit> {
         if scope == Scope::Font {
@@ -474,12 +501,16 @@ impl App {
             };
             out.push(row(label, Some(page), Item::GameVariant { file: variants.file.clone() }));
         }
+        // Each by name, so the row says which set or campaign it saves.
+        let named = |what: &str, name: &str| if name.trim().is_empty() { what.to_owned() } else { format!("{what} · {}", name.trim()) };
         if self.game_setup.skulls.dirty() {
-            out.push(row("Skull set".into(), Some(self.doc_key(Doc::Skulls)), Item::Tab(Doc::Skulls)));
+            let label = named("Skull set", &self.game_setup.skulls.set.name);
+            out.push(row(label, Some(self.doc_key(Doc::Skulls)), Item::Tab(Doc::Skulls)));
         }
         // An untouched new campaign is clean (`CampaignEditor::dirty`).
         if self.game_setup.campaign.dirty() {
-            out.push(row("Campaign".into(), Some(self.doc_key(Doc::Campaigns)), Item::Tab(Doc::Campaigns)));
+            let label = named("Campaign", &self.game_setup.campaign.info.name);
+            out.push(row(label, Some(self.doc_key(Doc::Campaigns)), Item::Tab(Doc::Campaigns)));
         }
         out
     }
@@ -570,13 +601,26 @@ impl App {
                 }
             }
             Answer::Save => {
-                let failed = self.save_pending(&list.edits);
+                // A row that needs a package with none chosen: the list
+                // waits, the picker asks, and the same Save all goes on
+                // with the package picked; Cancel there leaves the list.
+                if let Some(edit) = list.edits.iter().find(|e| self.needs_package(e)) {
+                    let what = edit.label(self);
+                    self.pending = Some((action, Unsaved::List(list)));
+                    self.hold_list_save(None, &what);
+                    return;
+                }
+                let (failed, saved) = self.save_pending_receipts(&list.edits);
+                let saved: Vec<String> = list.saved.into_iter().chain(saved).collect();
                 if failed.is_empty() {
+                    for receipt in &saved {
+                        self.info(receipt.clone());
+                    }
                     self.dispatch(action);
                     return;
                 }
                 self.log_failed(&failed);
-                self.hold_after_save(action, scope, failed);
+                self.hold_after_save(action, scope, failed, saved);
             }
         }
     }
@@ -591,27 +635,37 @@ impl App {
         let Some((action, Unsaved::List(list))) = self.pending.take() else {
             unreachable!("held on a list, checked above");
         };
+        if self.needs_package(edit) {
+            let what = edit.label(self);
+            self.pending = Some((action, Unsaved::List(list)));
+            self.hold_list_save(Some(edit.clone()), &what);
+            return;
+        }
         let scope = scope_of(self, &action).unwrap_or(Scope::Exit);
         let mut failed: Vec<_> = list.failed.into_iter().filter(|(e, _)| !e.same_row(edit)).collect();
-        let now = self.save_pending(std::slice::from_ref(edit));
+        let (now, saved) = self.save_pending_receipts(std::slice::from_ref(edit));
         self.log_failed(&now);
         failed.extend(now);
-        self.hold_after_save(action, scope, failed);
+        let saved = list.saved.into_iter().chain(saved).collect();
+        self.hold_after_save(action, scope, failed, saved);
     }
 
     /// After a save: the action goes on once `scope` has nothing left,
     /// else it waits on the list again, each row that did not save with
     /// why.
-    fn hold_after_save(&mut self, action: Action, scope: Scope, failed: Vec<(PendingEdit, String)>) {
+    fn hold_after_save(&mut self, action: Action, scope: Scope, failed: Vec<(PendingEdit, String)>, saved: Vec<String>) {
         let edits = self.pending_edits(scope);
         if edits.is_empty() {
+            for receipt in &saved {
+                self.info(receipt.clone());
+            }
             self.dispatch(action);
             return;
         }
         // A string group that saved in part is the same row with a
         // smaller count: its reason stays with it.
         let failed = failed.into_iter().filter(|(e, _)| edits.iter().any(|x| x.same_row(e))).collect();
-        self.pending = Some((action, Unsaved::List(PendingList { edits, failed, review: None })));
+        self.pending = Some((action, Unsaved::List(PendingList { edits, failed, review: None, saved })));
     }
 
     /// Each row that did not save, in the Log.
@@ -642,13 +696,44 @@ impl App {
 
     /// Save each row that saves here; the rows that did not, with why.
     pub fn save_pending(&mut self, edits: &[PendingEdit]) -> Vec<(PendingEdit, String)> {
+        self.save_pending_receipts(edits).0
+    }
+
+    /// [`Self::save_pending`], with a receipt for each row that saved: its
+    /// label (the document by name) and where it went, as its save said
+    /// it. The list keeps these, so a Save all that saved some rows says
+    /// what it wrote, even when another row stays unsaved.
+    fn save_pending_receipts(&mut self, edits: &[PendingEdit]) -> (Vec<(PendingEdit, String)>, Vec<String>) {
         let mut failed = Vec::new();
+        let mut saved = Vec::new();
         for edit in edits {
-            if let Err(why) = self.save_one(edit) {
-                failed.push((edit.clone(), why));
+            let label = edit.label(self);
+            let mark = self.log_mark();
+            match self.save_one(edit) {
+                Ok(()) => {
+                    let said = self.logged_since(mark).into_iter().rev().find(|(error, _)| !error).map(|(_, text)| text);
+                    saved.push(match said {
+                        Some(text) => format!("{label}: {text}"),
+                        None => format!("{label}: saved"),
+                    });
+                }
+                Err(why) => failed.push((edit.clone(), why)),
             }
         }
-        failed
+        (failed, saved)
+    }
+
+    /// Whether saving `edit` needs a package and none is chosen: the
+    /// playlist file (with edits going to the target), a skull set or a
+    /// campaign. Save asks for the package first and goes on with it.
+    pub(super) fn needs_package(&self, edit: &PendingEdit) -> bool {
+        let playlist = matches!(edit, PendingEdit::Tool(ToolKind::Playlists) | PendingEdit::Doc(Doc::Playlists));
+        let setup = matches!(
+            edit,
+            PendingEdit::Doc(Doc::Skulls | Doc::Campaigns)
+                | PendingEdit::Draft(Draft { item: Item::Tab(Doc::Skulls | Doc::Campaigns), .. })
+        );
+        ((playlist && self.edits.uses_target()) || setup) && self.edit_target().is_none()
     }
 
     fn save_one(&mut self, edit: &PendingEdit) -> Result<(), String> {
@@ -735,6 +820,7 @@ impl App {
     /// A tool's save, as its own question's Save runs it. One that needs a
     /// path or a package first says so.
     fn save_tool(&mut self, tool: ToolKind) -> Result<(), String> {
+        let mark = self.log_mark();
         match tool {
             ToolKind::Scenario | ToolKind::Textures => match self.save_target() {
                 SaveTarget::File(_) | SaveTarget::Package(_) | SaveTarget::EditTarget(Some(_)) => {
@@ -742,9 +828,11 @@ impl App {
                 }
                 _ => return Err("it needs Export map: Review opens it".into()),
             },
+            // With no package yet the list asks for one first
+            // (`App::needs_package`); this is a row saved some other way.
             ToolKind::Playlists => {
                 if self.edits.uses_target() && self.edit_target().is_none() {
-                    return Err("it needs a package to save to: Review opens it".into());
+                    return Err("it needs a package to save to: Save asks for one".into());
                 }
                 self.run(Action::SaveHopper);
             }
@@ -766,7 +854,7 @@ impl App {
                 beyond.join(", ")
             ))
         } else {
-            Err("the save failed: the Log says why".into())
+            Err(save_failure(&self.logged_since(mark)))
         }
     }
 
@@ -781,11 +869,7 @@ impl App {
                     self.rules.revert();
                 }
             }
-            PendingEdit::Draft(Draft { item: Item::GameVariant { .. }, .. }) => {
-                if self.game_setup.variants.dirty() {
-                    self.variants_editor().revert();
-                }
-            }
+            PendingEdit::Draft(Draft { item: Item::GameVariant { .. }, .. }) => self.variants_discard(),
             PendingEdit::Draft(Draft { item: Item::Cinematic { name, .. }, .. }) => {
                 self.cinematic_drop_draft(name);
             }
@@ -833,6 +917,11 @@ impl App {
         let Err(why) = self.review_row_go(edit) else {
             return;
         };
+        // From the Pending edits drawer, with no list held: the status
+        // line says why.
+        if held.is_none() {
+            return self.error(format!("{}: {why}", edit.label(self)));
+        }
         // A page that asked a question of its own keeps it.
         if self.pending.is_none() {
             self.pending = held.map(|(action, owner)| match owner {

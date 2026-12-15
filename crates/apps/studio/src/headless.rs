@@ -986,6 +986,28 @@ mod tests {
         assert_eq!(app.loaded_map(), Some("invented"));
     }
 
+    /// An item opened for review shows the Review tab of the drawer, under
+    /// the World: it never floats over the page's columns.
+    #[test]
+    fn a_review_opens_in_the_drawer_under_the_world() {
+        let Some((_turn, mut h)) = headless() else { return };
+        let source = crate::app::map_cards_tests::Temp::new("review-drawer");
+        let path = source.0.join("invented.map");
+        std::fs::write(&path, fixture::fixture()).unwrap();
+        let mut app = App::new();
+        app.set_data_root(source.0.join("data"));
+        app.dispatch(Action::OpenSource(path));
+        h.frames(&mut app, 4).unwrap();
+        app.reviews.focus = true;
+        h.frames(&mut app, 4).unwrap();
+        assert_eq!(app.frame.drawer, Some(crate::app::frame::Drawer::Review));
+        let review = h.scene.find("win:review").expect("the Review panel shows").0;
+        let world = h.scene.find("win:viewport").expect("the World shows").0;
+        assert!(review[1] >= world[3], "the Review panel sits under the World: {review:?} {world:?}");
+        let tops: Vec<_> = h.scene.windows.iter().filter(|w| w.name.ends_with("review")).collect();
+        assert_eq!(tops.len(), 1, "one Review panel, docked, none floating");
+    }
+
     #[test]
     fn laptop_world_keeps_one_transform_row_and_a_reachable_overflow() {
         let Some((_turn, mut h)) = headless_sized([900.0, 740.0]) else { return };

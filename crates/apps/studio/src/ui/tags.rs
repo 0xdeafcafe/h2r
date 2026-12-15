@@ -1042,8 +1042,8 @@ pub(in crate::ui) fn search_row(ui: &Ui, st: &mut TagsUi, id: TagId, width: f32)
     let lists = st.panel.expandable(id);
     let label = filter_label(&settings);
     let menu_w = super::controls::menu_width(ui, &label);
-    super::interact::find_here(ui, super::interact::Panel::Fields);
-    crate::theme::search(ui, "##field-search", "Search fields", &mut settings.search, (width - menu_w).max(120.0));
+    let find = super::interact::find_asked(super::interact::Panel::Fields);
+    crate::theme::search_focus(ui, "##field-search", "Search fields", &mut settings.search, (width - menu_w).max(120.0), find);
     ui.same_line();
     let mut expand = None;
     if let Some(_menu) = super::controls::menu(

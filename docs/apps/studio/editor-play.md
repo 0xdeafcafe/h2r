@@ -81,7 +81,9 @@ One key and one button switch between **Edit** and **Play**
 
 The Play bar shows **Edit** while he plays and **Play** while he is frozen;
 with no Spartan yet its **Walk here** button is the Play. **P** with no text
-field focused is the key (Shift+P is Spartan to camera; at rest it walks).
+field focused is the key (Shift+Alt+P is Spartan to camera, since Shift+P
+is the level's Place list; at rest it walks). P, F5 and Shift+F5 do
+nothing while a menu or a dialog is open (`ui::play::play_key`).
 
 At tick zero a held level can still be waiting for its first local player.
 Walk here mounts the simulation and keeps the game drawing from the editor
@@ -414,7 +416,9 @@ server's copy:
   form of `multiplayer_hopper.dat`: the raw 0x162cc0-byte image the console
   caches, or the download envelope (header, size, zlib) the server
   publishes), then the 16 playlists as painted rows: number, title, its entry
-  count faint at the right, and a mark on those that would not save. The document
+  count faint at the right, and a mark on those that would not save; a
+  removed playlist keeps its name (`Rumble Pit · removed on save`), and
+  the tooltip gives the whole title, kind and entry count. The document
   header's **Save** writes that form as a `playlist` item in the edit
   target: the open file's own item when it is one there, else a new
   `playlists/multiplayer_hopper.dat` (or its first free `-<n>`). Under
@@ -424,10 +428,18 @@ server's copy:
   `package_doc::document_place`). **File > Export playlist file...**
   writes a copy. An envelope
   larger than the game's 128 KiB download buffer is refused (the game would
-  keep its built-in playlists).
+  keep its built-in playlists). With no file open the entries pane asks
+  for one, once; the list and the inspector wait quietly, the tab says
+  **Playlists**, and File > Save is off with the reason Save playlist file
+  gives (`Open a playlist file first`, `shell::NO_PLAYLIST_FILE`).
 - **Entries** (centre): a type badge and a bar of the entries used with
-  its count (`3/100`), the
-  playlist's title (15 bytes) and description (127 bytes) and its entries,
+  its count (`3/100`), the playlist's title (15 bytes) and description
+  (127 bytes), each with its `used/max` byte budget beside it (UTF-8
+  bytes, so an accented letter takes two), and its entries. Text past the
+  room stays as typed, with why Save waits and **Shorten to "..."**
+  offering what fits; Save refuses it until it fits, and `playlist.set`
+  refuses it whole (`PlaylistEdit::text_refusal`), never cutting it short.
+  An empty title says **Enter a playlist title** beside the field. Then the entries,
   one row each: the map (a picker of the disc's multiplayer maps, by name;
   numbers without a disc), the game variant, the weight (1..1000) as a bar
   with its number alone under the **Weight** heading, the resulting
@@ -439,8 +451,14 @@ server's copy:
   in one column and puts the row's tools in one menu, each with why it is
   off. **Add an entry** is an
   icon under the table (it copies the last). A playlist keeps 1..100
-  entries. An unused slot offers its kinds as tiles. Validation errors are
-  listed below.
+  entries. An unused slot offers its kinds as tiles; a removed one offers
+  **Undo removal** first (`PlaylistEdit::Restore`, `playlist.set {restore}`),
+  which brings it back whole until the file is saved. Validation errors are
+  listed below. Each edit's receipt names the playlist and the change
+  (`PlaylistEdit::receipt`: "Rumble Pit: removed when the file is saved"),
+  and Undo and Redo say what they took back and where ("Undid Description
+  change in Rumble Pit", `commands::playlist_change`) and bring that
+  playlist forward.
 - **Inspector**: start from a historical preset (its **Fill** icon applies
   it), the variant picker's sources (badges of the built-in, saved and file
   counts; icons to browse for a `.h2variant` file, load the typed path and

@@ -442,7 +442,7 @@ fn a_row_is_its_group_whatever_it_counts() {
     assert!(group("alpha", 3).same_row(&group("alpha", 1)));
     assert!(!group("alpha", 1).same_row(&group("beta", 1)));
     assert!(PendingEdit::font("a").same_row(&PendingEdit::font("a")));
-    let list = PendingList { edits: vec![group("alpha", 1)], failed: vec![(group("alpha", 3), "why".into())], review: None };
+    let list = PendingList { edits: vec![group("alpha", 1)], failed: vec![(group("alpha", 3), "why".into())], review: None, saved: Vec::new() };
     assert_eq!(list.failure(&group("alpha", 1)), Some("why"));
     assert_eq!(list.failure(&group("beta", 1)), None);
     // The reply's reason names the first string that failed and counts the rest.
@@ -451,4 +451,81 @@ fn a_row_is_its_group_whatever_it_counts() {
     let two = serde_json::json!({"failed": [{"id": "0x1", "error": "a"}, {"id": "0x2", "error": "b"}]});
     assert_eq!(strings_failure(&two).as_deref(), Some("0x1: a (and 1 more)"));
     assert_eq!(strings_failure(&serde_json::json!({"failed": []})), None);
+}
+
+/// Blind review #11: an unsaved playlist with no package chosen, its tab
+/// closed and Save all pressed: the list waits and the picker asks where,
+/// headed with what waits; Cancel there leaves the list as it was, and a
+/// package picked saves the file and closes the tab.
+#[test]
+fn closing_an_unsaved_playlist_asks_for_its_package_then_saves() {
+    let t = Temp::new("close-playlist");
+    let mut app = app_with(&t);
+    app.edits_to_target();
+    app.dispatch(Action::NewDefaultHopper);
+    app.hoppers.edit(|h| h[0].title.push('X'));
+    app.dispatch(Action::CloseDoc(Doc::Playlists));
+    let row = PendingEdit::Doc(Doc::Playlists);
+    assert_eq!(app.pending_list().map(|l| l.edits.clone()), Some(vec![row.clone()]));
+    app.resolve(Answer::Save);
+    let why = app.edits.picker.as_ref().and_then(|p| p.why.clone()).expect("the picker asks");
+    assert!(why.starts_with("Choose where to save"), "{why}");
+    assert!(app.pending_list().is_some(), "the list waits on the picker");
+    let api_words = |l: &crate::app::LogLine| l.status.is_error() && l.status.text().contains("package.target");
+    assert!(!app.log.iter().any(api_words), "a choice, not the API's refusal in red");
+    app.dispatch(Action::ChooseEditTarget(crate::app::EditChoice::Cancel));
+    assert!(app.pending_list().is_some_and(|l| l.edits == vec![row.clone()]), "back to the unsaved row");
+    app.resolve(Answer::Save);
+    app.dispatch(Action::ChooseEditTarget(crate::app::EditChoice::New("Here".into())));
+    assert!(app.pending().is_none(), "saved, so the close went on");
+    assert!(!app.tool_dirty(ToolKind::Playlists));
+    assert!(t.0.join("data/packages/here/playlists/multiplayer_hopper.dat").exists());
+}
+
+/// Blind review #17: an empty playlist title, the tab closed with Save
+/// all: the row says the save's own reason, not a pointer to the log.
+#[test]
+fn an_empty_playlist_title_gives_its_reason_on_every_save_path() {
+    let t = Temp::new("empty-title");
+    let mut app = app_with(&t);
+    app.edits_to_target();
+    crate::app::package_doc::new(&app.data_root(), "here", "Here").unwrap();
+    crate::app::package_doc::edit_target(&app.data_root(), Some("here"), false).unwrap();
+    app.packages_changed();
+    app.dispatch(Action::NewDefaultHopper);
+    app.hoppers.edit(|h| h[0].title.clear());
+    app.dispatch(Action::CloseDoc(Doc::Playlists));
+    app.resolve(Answer::Save);
+    let row = PendingEdit::Doc(Doc::Playlists);
+    let why = app.pending_list().and_then(|l| l.failure(&row)).expect("not saved").to_owned();
+    assert!(why.contains("needs a title"), "{why}");
+}
+
+/// Blind review #16: Quit's Save all with a named skull set that saves and
+/// a campaign with no mission that cannot: the rows name each, the list
+/// keeps a receipt of the file written, and the campaign says why.
+#[test]
+fn a_partial_save_all_keeps_a_receipt_of_what_it_wrote() {
+    use super::super::game_setup::SetupAction;
+    use super::super::game_setup::campaign::CampaignEdit;
+    use super::super::game_setup::skulls::SkullsEdit;
+    let t = Temp::new("partial");
+    let mut app = app_with(&t);
+    crate::app::package_doc::new(&app.data_root(), "here", "Here").unwrap();
+    crate::app::package_doc::edit_target(&app.data_root(), Some("here"), false).unwrap();
+    app.packages_changed();
+    app.run_game_setup(SetupAction::Skulls(SkullsEdit::Name("My skullsTest".into())));
+    app.run_game_setup(SetupAction::Skulls(SkullsEdit::Switch { index: 11, on: true }));
+    app.run_game_setup(SetupAction::Campaign(CampaignEdit::Info(serde_json::json!({"name": "My campaignTest"}))));
+    app.dispatch(Action::Quit);
+    let labels: Vec<String> = app.pending_list().expect("held").edits.iter().map(|e| e.label(&app)).collect();
+    assert!(labels.contains(&"Skull set · My skullsTest".to_owned()), "{labels:?}");
+    assert!(labels.contains(&"Campaign · My campaignTest".to_owned()), "{labels:?}");
+    app.resolve(Answer::Save);
+    assert!(!app.should_quit());
+    let list = app.pending_list().expect("the campaign stays");
+    assert_eq!(list.edits.len(), 1);
+    assert!(list.saved.iter().any(|s| s.starts_with("Skull set · My skullsTest: saved") && s.contains("here")), "{:?}", list.saved);
+    let why = list.failure(&list.edits[0]).expect("why the campaign did not save");
+    assert!(!why.contains("Log says why"), "{why}");
 }

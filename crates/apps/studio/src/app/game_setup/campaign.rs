@@ -14,6 +14,7 @@ use super::super::App;
 use super::super::package_doc::{self, Refusal};
 use super::Replace;
 use super::game_variants::SaveAs;
+use super::steps::Steps;
 
 /// The folder of a package campaigns are saved in.
 pub const DIR: &str = "campaigns";
@@ -40,6 +41,19 @@ pub struct CampaignEditor {
     /// unsaved edits: it waits on Save, Discard or Cancel
     /// (`SetupAction::ResolveCampaign`).
     pub pending: Option<Replace>,
+    /// The campaign before each edit since it was opened: Edit > Undo and
+    /// Redo while the page is in front.
+    pub steps: Steps<Snapshot>,
+}
+
+/// What a step of [`CampaignEditor::steps`] puts back: the campaign, its
+/// missions, the selection and the missions Undo Remove can still return.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Snapshot {
+    info: CampaignInfo,
+    missions: Vec<LevelInfo>,
+    selected: Option<usize>,
+    removed: Vec<Removed>,
 }
 
 /// A mission Remove took: where it was, the whole mission and the
@@ -61,6 +75,7 @@ impl Default for CampaignEditor {
             selected: None,
             removed: Vec::new(),
             pending: None,
+            steps: Steps::default(),
         }
     }
 }
@@ -125,8 +140,36 @@ impl CampaignEditor {
         self.manifest().validate().err().map(|e| e.0)
     }
 
+    fn snapshot(&self) -> Snapshot {
+        Snapshot {
+            info: self.info.clone(),
+            missions: self.missions.clone(),
+            selected: self.selected,
+            removed: self.removed.clone(),
+        }
+    }
+
+    /// Take one step of the campaign's history back (`undo`) or forward:
+    /// false with none that way.
+    pub fn step(&mut self, undo: bool) -> bool {
+        let Some(s) = self.steps.step(self.snapshot(), undo) else { return false };
+        (self.info, self.missions, self.selected, self.removed) = (s.info, s.missions, s.selected, s.removed);
+        true
+    }
+
+    /// Apply `edit`. A change to the campaign is a step of
+    /// [`Self::steps`]: the letters typed into one field are one step.
     pub fn apply(&mut self, edit: CampaignEdit) -> Result<(), String> {
         let mut next = self.clone();
+        let run = match &edit {
+            CampaignEdit::Info(set) => text_run(set).map(|k| format!("info:{k}")),
+            CampaignEdit::Set { index, set } => text_run(set).map(|k| format!("set:{index}:{k}")),
+            _ => None,
+        };
+        let fresh = matches!(edit, CampaignEdit::New);
+        if matches!(edit, CampaignEdit::Select(_)) {
+            next.steps.seal();
+        }
         match edit {
             CampaignEdit::Info(set) => {
                 let mut v = serde_json::to_value(&next.info).map_err(|e| e.to_string())?;
@@ -190,6 +233,14 @@ impl CampaignEditor {
         for m in &next.missions {
             m.check_setup().map_err(|why| format!("{}: {why}", m.map))?;
         }
+        if !fresh {
+            // Selection alone is no step: the snapshot's selection rides
+            // with the edit it came with.
+            let (before, after) = (self.snapshot(), next.snapshot());
+            if (&before.info, &before.missions) != (&after.info, &after.missions) {
+                next.steps.record(before, &after, run);
+            }
+        }
         *self = next;
         Ok(())
     }
@@ -210,6 +261,19 @@ impl CampaignEditor {
             "removed": self.removed.last().map(|r| json!({"map": r.mission.map, "at": r.at})),
         })
     }
+}
+
+/// The text fields `set` names, sorted and joined: the run of typing an
+/// edit of them belongs to. A pick (a number, a list, a choice) is a step
+/// of its own.
+fn text_run(set: &Value) -> Option<String> {
+    let obj = set.as_object()?;
+    if obj.is_empty() || !obj.values().all(Value::is_string) {
+        return None;
+    }
+    let mut keys: Vec<&str> = obj.keys().map(String::as_str).collect();
+    keys.sort_unstable();
+    Some(keys.join(","))
 }
 
 /// Merge `set`'s keys onto object `v`; `null` removes a key.
@@ -287,6 +351,7 @@ impl App {
         e.source = Some((package.to_owned(), path.to_owned()));
         e.selected = None;
         e.removed.clear();
+        e.steps = Steps::default();
         Ok(())
     }
 

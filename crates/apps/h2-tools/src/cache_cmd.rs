@@ -33,7 +33,7 @@ pub(crate) static HELP: Help = Help {
         ("--pc-maps <DIR>", "vista, mcc: the target game's maps, for the shader templates, passes and cursor"),
         ("--shared", "vista, mcc: leave the tags the --pc-maps name in the shared map to it"),
         ("--caches <PATH>", "vista, mcc: the folder or Halo 2 disc image with the Xbox shared caches MAP points into; import: the folder of the Vista ones (default: MAP's folder)"),
-        ("--disc <ISO|XBE>", "vista, mcc: the Xbox disc or its default.xbe, for the bump palette P8 bump images widen through (default: $H2_DISC, then the disc in disc/)"),
+        ("--disc <ISO|XBE>", "vista, mcc: the Xbox disc or its default.xbe, for the scene palette P8 bump and P8 images widen through (default: $H2_DISC, then the disc in disc/)"),
         ("--tags <DIR>", "import: the Xbox tag store (default: the data root's)"),
     ],
     sections: &[(

@@ -57,6 +57,24 @@ fn p8_bump_widens_through_the_given_table_only() {
 }
 
 #[test]
+fn p8_widens_through_the_given_table_only() {
+    let mut x = texel_image(PixelFormat::P8, vec![5]);
+    x.flags |= FLAG_PALETTIZED;
+    let e = to_pc(&x).unwrap_err().to_string();
+    assert!(e.contains("P8 has no palette"), "{e}");
+    // An invented table: entry 5 half clear, entry 6 opaque.
+    let mut table = [0u32; 256];
+    table[5] = 0x7f30_2010;
+    table[6] = 0xff01_0203;
+    let pc = to_pc_with_bump_palette(&x, &table).unwrap();
+    assert_eq!(pc.format, PixelFormat::Argb8888);
+    assert_eq!(pc.pixels, [0x10, 0x20, 0x30, 0x7f]);
+    assert_eq!(pc.flags & (FLAG_PALETTIZED | FLAG_SWIZZLED | FLAG_PC), FLAG_PC);
+    x.pixels = vec![6];
+    assert_eq!(to_pc_with_bump_palette(&x, &table).unwrap().format, PixelFormat::Xrgb8888);
+}
+
+#[test]
 fn p8_bump_is_x8r8g8b8_when_every_texel_is_opaque() {
     // An invented table: entry 1 opaque, entry 2 clear.
     let mut table = [0u32; 256];
@@ -160,6 +178,23 @@ fn one_level_images_go_linear_with_a_padded_pitch() {
     assert_eq!(x.pixels.len(), 256);
     assert_eq!(&x.pixels[64..88], &pc.pixels[24..48]);
     assert!(x.pixels[88..128].iter().all(|&b| b == 0));
+    round_trip(pc);
+}
+
+#[test]
+fn one_level_power_of_two_images_are_swizzled() {
+    // An invented 4x4 X8R8G8B8 single level (a sky picture's shape): a
+    // material stage refuses a linear image, so it goes swizzled.
+    let pc = image(4, 4, 1, TextureKind::D2, PixelFormat::Xrgb8888, 0, FLAG_PC, counting(4 * 4 * 4));
+    let x = from_pc(&pc).unwrap();
+    assert_eq!(x.flags & (FLAG_LINEAR | FLAG_SWIZZLED), FLAG_SWIZZLED);
+    assert_eq!(x.pixels.len(), 128);
+    // Texel 2 of the swizzled level is row-major texel 4 (x0 y0 x1 y1).
+    assert_eq!(&x.pixels[8..12], &pc.pixels[16..20]);
+    round_trip(pc);
+    // A one-texel-high strip is a power of two on both sides too.
+    let pc = image(8, 1, 1, TextureKind::D2, PixelFormat::A8, 0, FLAG_PC, counting(8));
+    assert_eq!(from_pc(&pc).unwrap().flags & (FLAG_LINEAR | FLAG_SWIZZLED), FLAG_SWIZZLED);
     round_trip(pc);
 }
 
@@ -417,10 +452,12 @@ fn lightmap_pages_refuse_other_formats_both_ways() {
     assert!(lightmap_from_pc(&dxt, &palette).is_err());
     let argb = from_pc(&vista_page(4, 4, &[0; 16])).unwrap();
     assert!(lightmap_to_pc(&argb, &palette).is_err());
-    // A P8 page widens through a lightmap palette only.
+    // A P8 page widens through its lightmap palette; the scene palette
+    // takes a P8 image only as the approximation for one no `ltmp` names
+    // (the export never hands it a lightmap page).
     let p8 = image(1, 1, 1, TextureKind::D2, PixelFormat::P8, 0, FLAG_SWIZZLED, vec![0]);
     assert!(to_pc(&p8).is_err());
-    assert!(to_pc_with_bump_palette(&p8, &palette).is_err());
+    assert!(to_pc_with_bump_palette(&p8, &palette).is_ok());
     assert!(lightmap_to_pc(&p8, &palette).is_ok());
 }
 
