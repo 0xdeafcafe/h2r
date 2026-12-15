@@ -2151,7 +2151,7 @@ impl TagDoc {
     }
 
     /// The storage owners of `len` bytes at `address` written from `tag`'s
-    /// tab (docs/apps/studio/editor-tags.md, "Who owns an edit"): `tag`,
+    /// tab (docs/apps/studio/editor-tags.md, "The document"): `tag`,
     /// and every other tag whose own payload holds some of them (a block
     /// or data the map stores once for two tags). The scenario's bytes are
     /// the World's.
