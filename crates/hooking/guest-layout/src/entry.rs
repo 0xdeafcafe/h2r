@@ -282,11 +282,15 @@ pub struct Ret {
     /// replaced function whose point says `-> xmm0`); the rest is zero.
     /// `None` leaves `xmm0` as the body's guest calls left it.
     pub xmm0: Option<u32>,
+    /// `ecx` for a body whose retail exit leaves a value there (a register
+    /// it pops, such as `bab40`'s saved `ecx` carrying its result byte).
+    /// `None` leaves `ecx` as the body's guest calls left it.
+    pub ecx: Option<u32>,
 }
 
 impl Ret {
     pub fn new(eax: u32, pop: u16) -> Self {
-        Ret { eax, pop, esi: None, xmm0: None }
+        Ret { eax, pop, esi: None, xmm0: None, ecx: None }
     }
 
     /// Returns `v` in `xmm0` (`movss`: the upper bits zero).
@@ -297,6 +301,11 @@ impl Ret {
 
     pub fn with_esi(mut self, esi: u32) -> Self {
         self.esi = Some(esi);
+        self
+    }
+
+    pub fn with_ecx(mut self, ecx: u32) -> Self {
+        self.ecx = Some(ecx);
         self
     }
 }

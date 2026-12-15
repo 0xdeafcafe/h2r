@@ -6,7 +6,7 @@
 //! | `108d90` OBJECT_FUNCTION_IMPORT | stack: object, name; `ebx` value, `edi` active; `ret 8` | `al`; `xmm0` 0 when no level answers | `functions::values::import` |
 //! | `ba8c0` OBJECT_FUNCTION_EVALUATE | `eax` record; stack: object, value out; `ret 8` | `al`; `xmm0` the value stored | `functions::values::evaluate` |
 //! | `be8e0` OBJECT_CHANGE_COLORS | stack: object; `ret 4` | `al` | `functions::values::change_colors` |
-//! | `bab40` OBJECT_FUNCTION_VALUE | stack: object, name, value out; `ret c` | `al`; `xmm0` the value where retail leaves it there | `functions::values::value` |
+//! | `bab40` OBJECT_FUNCTION_VALUE | stack: object, name, value out; `ret c` | `al`; `xmm0` the value where retail leaves it there; `ecx` the entry's with the result byte on top | `functions::values::value` |
 //!
 //! Each kernel keeps its callees as guest calls made at retail's `esp`, so
 //! the frame slots a callee writes through a pointer lie where retail keeps
@@ -135,7 +135,7 @@ impl NativeExports for Host {
 }
 
 fn ret(a: Answer, pop: u16) -> Ret {
-    Ret { eax: a.eax, pop, esi: None, xmm0: a.xmm0 }
+    Ret { eax: a.eax, pop, esi: None, xmm0: a.xmm0, ecx: None }
 }
 
 /// `108d90 (object: stack 0, name: stack 1, value: ebx, active: edi) -> al`; `ret 8`.
@@ -157,12 +157,15 @@ pub async fn evaluate_entry(cx: Cx) -> EntryResult {
 }
 
 /// `bab40 (object: stack 0, name: stack 1, value out: stack 2) -> al`; `ret c`.
+/// Retail pops its saved `ecx`, whose top byte is the result byte at
+/// `esp - 1`: `ecx` is the entry's with that byte on top.
 pub async fn value_entry(cx: Cx) -> EntryResult {
     let e = cx.entry();
     let (object, name, out) = (cx.arg(0)?, cx.arg(1)?, cx.arg(2)?);
     let mut host = Host::new(&cx);
     let a = values::value(&mut host, e.esp, object, name, out).await;
-    Ok(ret(a, 0x0c))
+    let result = cx.read(|m| m.u8(e.esp.wrapping_sub(1)))?;
+    Ok(ret(a, 0x0c).with_ecx((e.ecx & 0x00ff_ffff) | u32::from(result) << 24))
 }
 
 /// `be8e0 (object: stack 0) -> al`; `ret 4`.
