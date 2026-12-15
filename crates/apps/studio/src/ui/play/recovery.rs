@@ -796,6 +796,7 @@ mod tests {
     /// out on the screen, not Restart game.
     #[test]
     fn a_missing_h2_draws_locate_h2_not_restart() {
+        use crate::headless::{Headless, ONE_CONTEXT};
         let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
         let Ok(mut h) = Headless::new([1000.0, 800.0], 1.0) else { return };
         let run = Record::default();
