@@ -66,7 +66,8 @@ fn shot(h: &mut Headless, app: &mut App, dir: &Path, name: &str) {
     h.screenshot(app, 6, &dir.join(format!("{name}.png"))).unwrap();
     assert!(rect(h, "studio-bar").is_some(), "{name}: no global bar");
     assert!(rect(h, "studio-chain").is_none(), "{name}: the chain row is part of the bar");
-    for id in ["drawer-row"] {
+    {
+        let id = "drawer-row";
         assert_eq!(rect(h, id).is_some(), !app.frame.home, "{name}: {id}");
     }
     // Every control is one of the kinds and looks like it ("Controls").
@@ -478,6 +479,9 @@ fn the_frame_screens_render_with_one_shape() {
     hop(&mut app, Address::Other { kind: "pkg".into(), rest: "kit-test".into() }, "primary", Scope::Everywhere);
     shot(&mut h, &mut app, &dir, "7-packages");
     assert!(rect(&h, "bench-packages").is_some());
+    // The kit's header is the page's one title, with its commands.
+    assert!(h.scene.find("Import\u{2026}###packages-import").is_ok());
+    assert!(h.scene.find("New package\u{2026}###packages-new").is_ok());
 
     // Game types are global: the bar's Content menu opens their workspace
     // over whatever level is open (the menu also shows the floating
@@ -722,7 +726,8 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
         assert!(i.rect[1] >= picker.rect[1], "{}: above {:?}", i.label, picker.rect);
     }
     // Hovering a shared name raises no duplicate-ID count.
-    for id in ["h2-beavercreek"] {
+    {
+        let id = "h2-beavercreek";
         h.step(&mut app, &Step::Move(format!("###here-{id}"))).unwrap();
     }
     let found = crate::ui::controls::check_id_conflicts(&std::mem::take(&mut h.id_conflicts));
@@ -942,14 +947,16 @@ fn the_map_home_lists_the_maps_tags_by_type() {
     assert!(matches!(&link.address, Address::Tag { key, .. } if key.group.0 == *b"weap"), "{}", link.address);
 
     // The click previews the tag in a tab, its fields editable at once,
-    // the map's tags in a column beside it and the scope chip in the head.
+    // the map's tags in a column beside it and the write chip in the head,
+    // its edits for this map only.
     app.frame.map_tags.text.clear();
     h.frames(&mut app, 3).unwrap();
     let weap = crate::app::Doc::Tag(crate::app::tag_tests::weap_id());
     assert_eq!(app.front_doc(), Some(weap));
     assert!(app.tabs().iter().any(|t| t.doc == weap && t.preview), "a single click previews");
     assert!(rect(&h, "bench-map-tags").is_some(), "the Scenario tags column stands beside the tag");
-    h.scene.find("This scenario###tag-scope").expect("the scope chip says where edits go");
+    let (_, words) = h.studio.tags.drawn.chip.clone().expect("the write chip says where edits go");
+    assert!(words.ends_with(" only"), "edits reach this map only: {words}");
     shot(&mut h, &mut app, &dir, "0i-level-tag-beside-map-tags");
 
     // Another tag clicked in the column takes the preview tab (the words

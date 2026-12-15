@@ -1,7 +1,7 @@
 //! The package part of the global bar (docs/apps/studio/frame.md, "The global
-//! bar"): **Package ▾**, labelled with the package edits go to (**Unsaved
-//! content package** when none is chosen: the local `scratch`), lists
-//! **Scratch**, the other local packages, **New package…** and **Enabled
+//! bar"): **Package ▾**, labelled with the package edits go to (**Local
+//! scratch** when none is chosen: the local `scratch`), lists
+//! **Local scratch**, the other local packages, **New package…** and **Enabled
 //! packages…**, the way to the Packages bench, where the stack is in load
 //! order with each package's switch, order, export and what overrides what, and
 //! **Import…** reads a `.h2pkg` and shows its preflight before anything is
@@ -37,16 +37,14 @@ enum Ask {
 }
 
 /// What the Package menu says before its ▾: the package edits go to, or
-/// **Unsaved content package** while they go to the scratch one.
+/// **Local scratch** while they go to the scratch one, as the pages' write
+/// chips say it (`patch_store::package_label`).
 fn writes_label(app: &App) -> String {
     match app.edit_target() {
-        None => UNSAVED.to_owned(),
+        None => crate::app::patch_store::SCRATCH_LABEL.to_owned(),
         Some(_) => app.write_target_name(),
     }
 }
-
-/// The Package menu's words while no package is chosen.
-const UNSAVED: &str = "Unsaved content package";
 
 // Leave space for command search and the game link on a laptop.
 const LABEL_LIMIT: f32 = 180.0;
@@ -83,7 +81,7 @@ pub(super) fn draw(
     let picked = controls::rich_menu(ui, &label, "bar-writes", &tip, || {
         let target = app.edit_target();
         let mut rows = vec![
-            MenuItem::new(Ask::Scratch, "writes-scratch", icon::PACKAGE, "Scratch", "Studio's own local package, made on the first edit")
+            MenuItem::new(Ask::Scratch, "writes-scratch", icon::PACKAGE, crate::app::patch_store::SCRATCH_LABEL, "Studio's own local package, made on the first edit")
                 .current(target.is_none())
                 .row(),
         ];
@@ -141,15 +139,30 @@ pub(super) fn draw(
     import_dialog(ui, app);
 }
 
-/// The Packages bench (`[K]`): the stack with its switches and order, the
-/// import, and what each package overrides.
+/// The Packages bench: the kit's header (one **Packages** heading, what the
+/// stack reaches and where edits go under it, and its commands in one
+/// wrapping group), then the stack with its switches and order and what
+/// each package overrides.
 pub(super) fn stack_screen(ui: &Ui, app: &mut App, dialogs: bool, actions: &mut Vec<Action>) {
-    let t = crate::app::frame::NodeType::PACKAGE;
-    ui.text_colored(t.colour(), "[K] PACKAGES");
-    ui.same_line();
-    ui.text_disabled("global: every map, every level, the game");
-    ui.separator();
-    let mut ask = None;
+    let target = app.edit_target();
+    let writes = crate::app::patch_store::package_label(target.as_deref().unwrap_or(crate::app::patch_store::SCRATCH));
+    let path = format!("Every map, every level, the game \u{b7} edits go to {writes}");
+    let commands = [
+        controls::HeadAction { text: "Import\u{2026}", id: "packages-import", kind: theme::ButtonKind::Secondary, off: None },
+        controls::HeadAction { text: "New package\u{2026}", id: "packages-new", kind: theme::ButtonKind::Secondary, off: None },
+    ];
+    let mut ask = match controls::page_header(ui, &controls::PageHead {
+        glyph: (icon::PACKAGE, theme::DIM),
+        title: "Packages",
+        kind: "",
+        path: &path,
+        write: None,
+        actions: &commands,
+    }) {
+        Some(0) => Some(Ask::Import),
+        Some(1) => Some(Ask::NewPackage),
+        _ => None,
+    };
     stack(ui, app, &mut ask);
     if let Some(ask) = ask {
         run(app, ask, dialogs, actions);
@@ -202,10 +215,6 @@ fn stack(ui: &Ui, app: &mut App, ask: &mut Option<Ask>) {
             };
             ui.text_disabled(text);
         }
-    }
-    ui.separator();
-    if crate::theme::ButtonKind::Secondary.draw(ui, "Import…##import") {
-        *ask = Some(Ask::Import);
     }
 }
 
@@ -316,5 +325,19 @@ fn import_dialog(ui: &Ui, app: &mut App) {
             Ok(_) => ui.close_current_popup(),
             Err(e) => app.error(e),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_bar_names_scratch_as_the_pages_do() {
+        let t = crate::app::map_cards_tests::Temp::new("bar-scratch");
+        let mut app = App::new();
+        app.set_data_root(t.0.join("data"));
+        assert_eq!(app.edit_target(), None);
+        assert_eq!(writes_label(&app), crate::app::patch_store::package_label(crate::app::patch_store::SCRATCH));
     }
 }

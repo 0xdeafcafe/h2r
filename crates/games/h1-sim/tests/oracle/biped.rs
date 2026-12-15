@@ -70,7 +70,7 @@ pub struct BipedScene {
 }
 
 impl BipedScene {
-    pub fn new(image: &'static H1Image, map: &H1Map, tag: &Tag, control: u16) -> Self {
+    pub fn new(image: &'static H1Image, map: &H1Map, tag: &Tag, _control: u16) -> Self {
         let mut mem = Mem::new(image);
         mem.regions.push(tags::region(map));
         mem.put_u32(cell::TAG_INDEX, map.index().tag_array_address);

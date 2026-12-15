@@ -887,6 +887,7 @@ mod atmosphere_tests {
     /// (3.334733e-4, 4.336488e-4, 6.244543e-4)), worked by hand: the sun
     /// colour scaled to luminance 4 over `beta_m + beta_p`, the betas
     /// times log2(e), `beta_p_theta_prefix` times `1 - g^2`.
+    #[allow(clippy::approx_constant)] // values worked by hand from the disc's skya, kept as computed
     fn haze_level() -> h3_tags::shader::Atmosphere {
         [
             [0.640_856_4, 0.298_836_2, 0.707_106_8, -15.0],

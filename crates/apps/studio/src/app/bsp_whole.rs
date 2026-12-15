@@ -793,7 +793,7 @@ fn read_materials<R: std::io::Read + std::io::Seek>(map: &mut map::Map<R>, tag: 
                 name: shader
                     .as_ref()
                     .and_then(|(_, n)| n.clone())
-                    .map_or_else(|| format!("material {i}"), |n| n),
+                    .unwrap_or_else(|| format!("material {i}")),
                 shader: shader.map(|(id, _)| id),
                 base,
             }

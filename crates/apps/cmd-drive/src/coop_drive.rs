@@ -1109,8 +1109,6 @@ impl Driver {
                 })
                 .collect()
         };
-|r: &Rows| r.find("Start Game").is_some();
-        let setup = |r: &Rows| r.find("Change Level").is_some();
         let next = |phase| Step::PickLevel { at: now, tries, phase };
         if let Some(r) = &rows {
             match phase {

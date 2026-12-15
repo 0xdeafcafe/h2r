@@ -13,15 +13,16 @@ use crate::play::engine::live::{EVERY, State, Which};
 use crate::theme;
 use crate::ui::{controls, states};
 
-/// With no game paired, the page says how to get one and answers true.
+/// With no game paired, the page says so in a short heading with one
+/// instruction (and Start the game when a level is open), and answers true.
 pub fn offline(ui: &Ui, app: &App) -> bool {
     if app.pairing.engine_live.session_key().is_some() {
         return false;
     }
     let state = if app.session.is_open() {
-        PanelState::empty_with("No game is paired. Start the game on this level, or connect to a running one from the Game menu", Fix::StartGame)
+        PanelState::empty_with("No game is paired. Start one on this level", Fix::StartGame)
     } else {
-        PanelState::empty("No game is paired. Press Play (F5) to start one, or connect to a running one from the Game menu")
+        PanelState::empty("No game is paired. Pair a running game from the Game menu")
     };
     states::draw(ui, &state, true);
     true

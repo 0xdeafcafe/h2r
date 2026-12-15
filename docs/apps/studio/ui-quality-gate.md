@@ -1,7 +1,7 @@
 # Studio's UI quality gate
 
 Status: Built. The gate runs in `cargo xtask test -p studio -E 'test(/headless::gate/)'`; the pixel goldens of the spec's release evidence are not built (see "Not verified").
-Code: `crates/apps/studio/src/headless/gate.rs`, `crates/apps/studio/src/layout_check.rs`, `crates/apps/studio/src/probe.rs`, `crates/apps/studio/src/api/shell_capture.rs`
+Code: `crates/apps/studio/src/headless/gate.rs`, `crates/apps/studio/src/headless/narrow_pages.rs`, `crates/apps/studio/src/layout_check.rs`, `crates/apps/studio/src/probe.rs`, `crates/apps/studio/src/api/shell_capture.rs`
 Switch: `H2_STUDIO_NO_GPU` (see "No renderer").
 
 Every panel of the window declares what it shows in four fixtures, and every
@@ -49,6 +49,7 @@ blank.
 | Normal | 1440 x 900 |
 | Scale | 1x, 2x (the font atlas follows) |
 | Workspaces | every `ToolKind` in its scope, Project and Package; together they show every panel |
+| Narrow pages | the game setup pages at 900 x 640 and 1280 x 800, 1x (`game_setup_pages_fit_their_panes_at_900_and_1280`): Playlists on the default lineup, Skulls with a changed set, Campaigns with three games' missions and one inspected, Game variants empty and with a Slayer variant open; overlap, clipped, unreachable, outside, narrow and text-cut, in the page's own panes |
 
 | Check | Fails when |
 |---|---|
@@ -86,6 +87,20 @@ spacing (8 by 6), because a selectable's hit area grows by half of it on
 each side. `KNOWN` in the gate lists findings not yet fixed, each with its
 reason; a finding not listed fails, and a listed one that no longer occurs
 fails until it is removed.
+
+## Narrow pages
+
+Pages the workspaces do not reach in the state a review found them cut
+are drawn at 900 x 640 and 1280 x 800 (1x) by `headless/narrow_pages.rs`,
+each with the geometry, text and control checks scoped to its own
+windows, one PNG each beside the frame screens:
+
+| Test | Draws | Also asserts |
+|---|---|---|
+| `captures_keeps_its_search_off_the_title_when_narrow` | Captures (`films`) | |
+| `ui_screens_wraps_its_controls_and_fits_the_picture` | UI Screens with a screen picked (`screens-preview`, `screens-inspector`) | the picture in Fit is whole inside its pane |
+| `environment_shows_every_daylight_speed` | Environment on the invented map (`level-light`) | |
+| `the_strip_names_every_destination_when_it_folds_to_glyphs` | the document strip with every link page open | each link page's control carries its word, shown or hidden |
 
 ## No renderer
 

@@ -349,7 +349,7 @@ The World's bar has two actions on an open level (`ui/play.rs`,
 | Action | What it does | Code |
 |---|---|---|
 | **Walk here** | The button walks. Its ▾ list offers **Simulate**, **Walk here** and **Walk here with Superbounce**. Either walk sets `Pairing::superbounce` for the next click. The Spartan stands at the camera's position, facing the camera's heading, in the game at rest; its simulation mounts and the World shows his view. **G** over the World with nothing selected (or F5 at rest) walks at the point under the cursor; with a placement selected G is Grab | `Request::WalkHere`, `PlayUi::walk_here`, `PlayUi::walk_pick` |
-| **Launch** | The named alternative to Walk here, which is the strip's one primary start: a secondary button that says what it starts (`ui::play::launch_label`), **Launch mission** on a campaign level and **Launch round…** on any other. A fresh start of the level as a normal game on the Spartan's camera. A campaign mission starts from its start. Any other level opens a searchable dialog of game types, Superbounce, scripts and Firefight in their groups, marked at the last one chosen, else Slayer | `Request::Launch`, `Play::start_own_variant`, `Modes::launch_mode` |
+| **Launch** | The named alternative to Walk here, which is the strip's one primary start: a secondary button that says what it starts (`ui::play::launch_label`), **Launch mission** on a campaign level and **Launch round…** on any other. A fresh start of the level as a normal game on the Spartan's camera. A campaign mission starts from its start. Any other level opens a searchable dialog of game types, Superbounce, scripts and Firefight in their groups, then the game variants saved in the `game-variants` folder by name and file (`App::variants_files_typed`), marked at the last one chosen, else Slayer | `Request::Launch`, `Play::start_own_variant`, `Modes::launch_mode` |
 | **Simulate** | Run the held level with the free camera. The full simulation runs, including machinery, riders, AI and mission scripts. **Edit** freezes it again and **Simulate** resumes at that tick. | `Play::simulate_here` mounts the game and retains the editor camera without moving the player. |
 | **Superbounce** | The Walk here list's second row (`Pairing::superbounce`, off by default; no switch on the bar). With it on, Walk here forces the game's Superbounce mode on, so the assist, the readout and the guide run at the spot you walk to, on any map and game type | `Play::apply_superbounce`, `superbounce.set` |
 
@@ -416,15 +416,26 @@ server's copy:
   publishes), then the 16 playlists as painted rows: number, title, a bar
   of how full it is, and a mark on those that would not save. The document
   header's **Save** writes that form as a `playlist` item in the edit
-  target. **File > Export playlist file...** writes a copy. An envelope
+  target: the open file's own item when it is one there, else a new
+  `playlists/multiplayer_hopper.dat` (or its first free `-<n>`). Under
+  the file it was opened from, the pane says which (`Save: <file> in
+  <package>`, or `Save copy to:` for a file read from elsewhere), from the
+  same reading the save makes (`App::playlist_save_place`,
+  `package_doc::document_place`). **File > Export playlist file...**
+  writes a copy. An envelope
   larger than the game's 128 KiB download buffer is refused (the game would
   keep its built-in playlists).
 - **Entries** (centre): a type badge and a bar of the entries used, the
   playlist's title (15 bytes) and description (127 bytes) and its entries,
   one row each: the map (a picker of the disc's multiplayer maps, by name;
-  numbers without a disc), the game variant, the weight (1..1000) as a bar,
-  the resulting chance as a share bar, and the row's icons (move up,
-  move down, duplicate, remove). **Add an entry** is an
+  numbers without a disc), the game variant, the weight (1..1000) as a bar
+  with its number alone under the **Weight** heading, the resulting
+  chance as a share bar, and the row's icons (move up, move down,
+  duplicate, remove). The map and variant pickers fill their columns,
+  each at least its measured minimum (`MAP_MIN`, `VARIANT_MIN` in
+  `ui/playlists.rs`); a pane too narrow for both side by side stacks them
+  in one column and puts the row's tools in one menu, each with why it is
+  off. **Add an entry** is an
   icon under the table (it copies the last). A playlist keeps 1..100
   entries. An unused slot offers its kinds as tiles. Validation errors are
   listed below.

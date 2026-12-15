@@ -134,7 +134,7 @@ impl<'a> List<'a> {
             return None;
         }
         let seps = |p: &str| p.matches(": ").count();
-        let fewest = parts[1..].iter().map(|p| seps(*p)).min().unwrap_or(1);
+        let fewest = parts[1..].iter().map(|p| seps(p)).min().unwrap_or(1);
         // The first item carries the head when it has one `key: ` more
         // than the others.
         let (head, first) = if seps(parts[0]) > fewest {

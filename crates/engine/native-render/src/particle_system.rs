@@ -376,6 +376,17 @@ pub struct View {
     /// pixel, which the distortion draw offsets its frame read by
     /// (`particle_set::view` leaves 1).
     pub eye: [f32; 4],
+    /// The view's viewport in target texels, `(x, y, width, height)`:
+    /// where a soft draw finds a particle centre's pixel in the
+    /// surfaces' depth ([`depth::SURFACES`]; `particle_set::view` leaves 0).
+    pub viewport: [f32; 4],
+    /// The system's origin, where its effect or emitter was born, in
+    /// `xyz`, with `w` 1 when it has one: the soft draw's side test reads
+    /// the surfaces' depth there for all the system's particles, else at
+    /// each particle's centre ([`depth::SURFACES`],
+    /// docs/engine/native-render/objects/native-particles.md, "Surfaces in
+    /// front"; `particle_set::view` leaves 0).
+    pub origin: [f32; 4],
 }
 
 impl View {
@@ -437,6 +448,15 @@ pub mod depth {
     pub const FLOOR: u32 = 1;
     /// Out-of-range W is clamped to the clip range, not culled.
     pub const CLAMP: u32 = 2;
+    /// The soft draw reads the transparent surfaces' depth
+    /// (`crate::surface_depth`): set where the view drew one.
+    pub const SURFACES: u32 = 4;
+    /// World units the side test moves the tested point (the origin, or
+    /// the centre) towards the eye: an effect born on the glass (a grenade
+    /// lying on it, an impact on it) is on the camera's side, not on one
+    /// side one frame and the other the next. `particle_draw.wgsl`
+    /// `SURFACE_BIAS` holds the same.
+    pub const SURFACE_BIAS: f32 = 0.05;
 }
 
 /// The system's counters on the GPU (`State` in WGSL).
@@ -493,7 +513,7 @@ mod tests {
         assert!(HELD_INPUTS.len() <= GUEST);
         assert_eq!(Input::held(3) as u32, INPUTS - 1, "the held lanes are the last inputs");
         assert_eq!(size_of::<Sprite>(), 32);
-        assert_eq!(size_of::<View>(), 144);
+        assert_eq!(size_of::<View>(), 176);
         assert_eq!(MAX_CAPACITY, 65_536);
     }
 

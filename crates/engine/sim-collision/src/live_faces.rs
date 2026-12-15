@@ -80,14 +80,12 @@ pub fn patch_key(slot: u8, generation: u8, cell: u16, triangle: u8) -> u32 {
 
 /// The slot, generation, cell and triangle of a patch triangle's key, or none.
 pub fn decode_patch(key: u32) -> Option<(u8, u8, u16, u8)> {
-    (key >> 29 == KEY_TYPE && key & PATCH_BIT != 0).then(|| {
-        (
+    (key >> 29 == KEY_TYPE && key & PATCH_BIT != 0).then_some((
             (key >> 20) as u8,
             ((key >> 13) & 0x7f) as u8,
             ((key >> 1) & 0xfff) as u16,
             (key & 1) as u8,
-        )
-    })
+    ))
 }
 
 /// What a key answers.

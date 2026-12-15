@@ -12,12 +12,15 @@ use boot::ui_kit::input::Input;
 use crate::app::ui_screens::browse::{self, Browse, Folder, Item, Root};
 use crate::app::{Action, App, Pick};
 use crate::app::panel_state::Panel;
-use crate::ui::states;
+use crate::ui::{controls, states};
 use crate::theme::{self, Fonts, icon};
 use crate::viewport::Gpu;
 
 mod edit;
 mod transport;
+
+/// The game's UI picture, in its pixels.
+const PICTURE: [f32; 2] = [640.0, 480.0];
 
 /// The pad as the inspector lays it out: rows of (input, label).
 const PAD: [&[(Input, &str)]; 3] = [
@@ -252,17 +255,63 @@ pub fn preview(
     if gallery::pick_crumbs(ui, app) {
         return;
     }
-    let picture = preview_picture(ui, app, st, gpu);
-    // The editing draws on its own draw list: the picture's is let go.
-    if let Some((origin, zoom, hovered)) = picture {
-        let at = |px: [f32; 2]| [origin[0] + px[0] * zoom, origin[1] + px[1] * zoom];
-        transport::onion(ui, &mut app.ui_screens, &st.transport, &at);
-        edit::canvas(ui, app, &mut st.edit, origin, zoom, hovered, actions);
+    if !toolbar(ui, app, st) {
+        return;
     }
+    // The picture scrolls on its own under the toolbar and the transport,
+    // which stay in view.
+    let room = controls::picture_room(ui);
+    ui.child_window("##ui-canvas")
+        .size(room)
+        .flags(controls::framing_flags(app.ui_screens.framing))
+        .build(ui, || {
+            let picture = preview_picture(ui, app, st, gpu);
+            // The editing draws on its own draw list: the picture's is let go.
+            if let Some((origin, zoom, hovered)) = picture {
+                let at = |px: [f32; 2]| [origin[0] + px[0] * zoom, origin[1] + px[1] * zoom];
+                transport::onion(ui, &mut app.ui_screens, &st.transport, &at);
+                edit::canvas(ui, app, &mut st.edit, origin, zoom, hovered, actions);
+            }
+        });
 }
 
-/// The picture and its overlays: where it is (top left, zoom) and whether
-/// the mouse is over it, when drawn.
+/// The preview's toolbar, wrapping at the pane's edge: the framing, the
+/// overlays' switches and where the picture comes from, then a native
+/// screen's transport. False, with the failure said, when there is no
+/// picture to show.
+fn toolbar(ui: &Ui, app: &mut App, st: &mut UiScreensUi) -> bool {
+    let s = &mut app.ui_screens;
+    let shown = st.shown.map_or(1.0, |(_, zoom)| zoom);
+    let source = s.shot().map(|shot| {
+        if shot.from_disc {
+            format!("{} from the disc", icon::DISC)
+        } else {
+            format!("{} synthetic (no disc)", icon::INFO)
+        }
+    });
+    controls::action_group(ui, |row| {
+        controls::framing_items(row, "ui", &mut s.framing, shown);
+        for (text, on) in [("Rects", &mut s.show_rects), ("Title safe", &mut s.show_safe), ("Reserved", &mut s.show_reserved)] {
+            row.item(theme::checkbox_width(row.ui(), text), |ui| theme::checkbox(ui, text, on));
+        }
+        if let Some(source) = &source {
+            row.item(row.ui().calc_text_size(source)[0], |ui| controls::readout(ui, source, None));
+        }
+    });
+    if matches!(s.pick.as_ref(), Some(Pick::Native { .. })) {
+        transport::bar(ui, s, &mut st.transport);
+    }
+    if s.shot().is_none() {
+        let why = s.last.as_deref().and_then(|line| line.strip_prefix("draw failed: "));
+        states::failed(ui, "Screen preview failed", why.unwrap_or("No picture was returned"));
+        return false;
+    }
+    true
+}
+
+/// The picture and its overlays, framed in the room left under the
+/// toolbar (centred, or at its pixel scale and scrolled): where it is (top
+/// left, zoom) and whether the mouse is over it, when drawn.
 fn preview_picture(
     ui: &Ui,
     app: &mut App,
@@ -270,18 +319,9 @@ fn preview_picture(
     gpu: &mut Gpu<'_>,
 ) -> Option<([f32; 2], f32, bool)> {
     let s = &mut app.ui_screens;
-    ui.set_next_item_width(140.0);
-    ui.slider_f32("Zoom", &mut s.zoom, 0.5, 3.0);
-    ui.same_line();
-    crate::theme::checkbox(ui, "Rects", &mut s.show_rects);
-    ui.same_line();
-    crate::theme::checkbox(ui, "Title safe", &mut s.show_safe);
-    ui.same_line();
-    crate::theme::checkbox(ui, "Reserved", &mut s.show_reserved);
-    if matches!(s.pick.as_ref(), Some(Pick::Native { .. })) {
-        transport::bar(ui, s, &mut st.transport);
-    }
-    let (zoom, rects, safe, reserved) = (s.zoom, s.show_rects, s.show_safe, s.show_reserved);
+    let room = controls::picture_room(ui);
+    let zoom = s.framing.scale(room, PICTURE);
+    let (rects, safe, reserved) = (s.show_rects, s.show_safe, s.show_reserved);
     let hot: Vec<String> = st
         .hot
         .and_then(|i| {
@@ -293,23 +333,16 @@ fn preview_picture(
     // A retail screen's model scenes: outlined, as the picture has no 3D
     // scene to draw them with (app::ui_screens::menu).
     let scenes = if rects { s.scene_viewports() } else { Vec::new() };
-    let Some(shot) = s.shot() else {
-        let why = s.last.as_deref().and_then(|line| line.strip_prefix("draw failed: "));
-        states::failed(ui, "Screen preview failed", why.unwrap_or("No picture was returned"));
-        return None;
-    };
-    ui.same_line();
-    ui.text_disabled(if shot.from_disc {
-        format!("{} from the disc", icon::DISC)
-    } else {
-        format!("{} synthetic (no disc)", icon::INFO)
-    });
+    let shot = s.shot()?;
     let Some(texture) = upload(st, gpu, shot) else {
         ui.text_disabled("The preview could not create its texture.");
         return None;
     };
-    let size = [640.0 * zoom, 480.0 * zoom];
-    let origin = ui.cursor_screen_pos();
+    let size = [PICTURE[0] * zoom, PICTURE[1] * zoom];
+    let [x, y] = ui.cursor_screen_pos();
+    let [dx, dy] = controls::centred(room, size);
+    let origin = [x + dx, y + dy];
+    ui.set_cursor_screen_pos(origin);
     ui.image(texture, size);
     st.shown = Some((origin, zoom));
     let hovered = ui.is_item_hovered();
@@ -494,15 +527,19 @@ pub fn inspector(
         if let Some(sum) = s.summary() {
             ui.text_wrapped(sum);
         }
+        // Equal columns across the inspector, four while the widest key
+        // fits one (each row wraps before a key would cross the edge).
+        let kind = theme::ButtonKind::Secondary;
+        let widest = PAD.iter().flat_map(|row| row.iter()).map(|(_, label)| theme::action_width(ui, label, kind)).fold(0.0, f32::max);
+        let key_w = pad_key_width(ui.content_region_avail()[0], widest, theme::space().item_spacing[0]);
         for row in PAD {
-            for (i, (input, label)) in row.iter().enumerate() {
-                if i > 0 {
-                    ui.same_line();
+            controls::action_group(ui, |keys| {
+                for (input, label) in row {
+                    if keys.item(key_w, |ui| kind.draw_sized(ui, format!("{label}##pad-{label}"), key_w)) {
+                        actions.push(Action::UiPress(*input));
+                    }
                 }
-                if crate::theme::ButtonKind::Secondary.draw_sized(ui, format!("{label}##pad-{label}"), 56.0) {
-                    actions.push(Action::UiPress(*input));
-                }
-            }
+            });
         }
         match &s.last {
             Some(l) if l.starts_with("draw failed: ") => {}
@@ -561,5 +598,31 @@ pub fn inspector(
             .pick_folder()
     {
         actions.push(Action::UiExport(dir));
+    }
+}
+
+/// The pad's most keys a row.
+const PAD_COLUMNS: usize = 4;
+
+/// A pad key's width in `avail`: equal columns, [`PAD_COLUMNS`] while the
+/// widest key fits one, else as many as fit, never narrower than the
+/// widest key (or the whole row).
+fn pad_key_width(avail: f32, widest: f32, gap: f32) -> f32 {
+    let cols = (((avail + gap) / (widest + gap)).floor() as usize).clamp(1, PAD_COLUMNS);
+    ((avail - gap * (cols - 1) as f32) / cols as f32).floor().max(widest.min(avail))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_pad_keys_share_the_inspector_in_equal_columns() {
+        // A 1280-point window's inspector: four columns.
+        assert_eq!(pad_key_width(276.0, 56.0, 6.0), 64.0);
+        // A 900-point window's: as many as the widest key allows.
+        assert_eq!(pad_key_width(190.0, 56.0, 6.0), 59.0);
+        // Narrower than one key: the key keeps its width, cut to the row.
+        assert_eq!(pad_key_width(40.0, 56.0, 6.0), 40.0);
     }
 }

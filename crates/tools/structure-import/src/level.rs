@@ -678,7 +678,7 @@ fn shader_picture<R: Read + Seek>(
         notes.push(format!("{shader_name}: no base map"));
         return None;
     };
-    if !cache.contains_key(&base) {
+    if let std::collections::hash_map::Entry::Vacant(e) = cache.entry(base) {
         let leaf = tag_path(map, base);
         let leaf = leaf.rsplit('\\').next().unwrap_or(&leaf).to_string();
         let picture = decode_bitmap(map, files, base).map(|i| Picture {
@@ -687,7 +687,7 @@ fn shader_picture<R: Read + Seek>(
             height: i.height,
             rgba: i.rgba,
         });
-        cache.insert(base, picture);
+        e.insert(picture);
     }
     let picture = cache[&base].clone();
     if picture.is_none() {

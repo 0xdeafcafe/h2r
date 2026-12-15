@@ -394,7 +394,7 @@ impl Walker<'_, '_> {
         path: &mut Vec<u32>,
         from: (u32, u32),
     ) -> std::result::Result<u32, Walk> {
-        let n = s.size.checked_mul(count).unwrap_or(u32::MAX);
+        let n = s.size.saturating_mul(count);
         let key = (at, n, s as *const Struct as usize);
         if let Some(&i) = self.seen.get(&key) {
             return Ok(i);

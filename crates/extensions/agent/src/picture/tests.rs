@@ -8,7 +8,7 @@ use agent_proto::picture::{OpenParams, PictureCamera, read_stream_frame};
 
 /// The fakes' camera: even source frames have one, odd frames none.
 fn camera_of(seq: u64) -> Option<PictureCamera> {
-    seq.is_multiple_of(2).then(|| PictureCamera {
+    seq.is_multiple_of(2).then_some(PictureCamera {
         position: [seq as f32, 1.0, 2.0],
         forward: [0.0, 1.0, 0.0],
         up: [0.0, 0.0, 1.0],

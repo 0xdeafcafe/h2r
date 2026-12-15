@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use tags::registry::Kind;
 use tags::repo::TagKey;
 
-use super::{Cx, Row, command, picker, reference_action, row};
+use super::{Cx, Row, command, picker, reference_jump, row};
 use crate::app::tag_bundle::ImportOptions;
 use crate::app::{Action, TagAction, TagDoc, TagWrite, tag_api};
 use crate::theme;
@@ -240,12 +240,14 @@ impl Cx<'_, '_> {
         if (open || middle)
             && let Some(target) = target
         {
-            // In the same editor, with Back to return; or in a tab of its own.
+            // Its tab through App::go (the inspector: along its trail, with
+            // Back to return); or, Cmd-clicked, in a tab beside this one.
             let io = ui.io();
             if middle || io.key_ctrl() || io.key_super() {
                 self.actions.push(Action::OpenTagBeside(target.id));
             } else {
-                self.actions.push(reference_action(self.trail, &self.prefix, &r.field.name, target.id));
+                let jump = reference_jump(doc, self.trail, &self.prefix, &r.field.name, target.id, self.st.browsing);
+                self.actions.push(jump);
             }
         }
         ui.same_line_with_spacing(0.0, gap);

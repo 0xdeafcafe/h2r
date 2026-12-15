@@ -402,10 +402,10 @@ fn stands_belong_to_the_probe_and_are_at_most_sixteen() {
     let base = testkit::court();
     let mut labels = placed();
     labels.stands = vec![stand_at(14., 14.)];
-    let e = build(&base, NAME, &labels, &recipe()).err().expect("the kit takes no stands");
+    let e = build(&base, NAME, &labels, &recipe()).expect_err("the kit takes no stands");
     assert!(format!("{e:#}").contains("ff_stand"), "{e:#}");
     labels.stands = vec![stand_at(14., 14.); MAX_STANDS + 1];
-    let e = build(&base, NAME, &labels, &Recipe::new(Mode::Probe)).err().expect("too many");
+    let e = build(&base, NAME, &labels, &Recipe::new(Mode::Probe)).expect_err("too many");
     assert!(format!("{e:#}").contains("at most"), "{e:#}");
     labels.stands = vec![stand_at(f32::NAN, 14.)];
     assert!(build(&base, NAME, &labels, &Recipe::new(Mode::Probe)).is_err());
@@ -427,12 +427,12 @@ fn an_open_recipe_builds_no_zones_and_round_trips_through_its_receipt() {
     let ai = ai(&ground.bytes);
     assert!(ai.zones.is_empty() && ai.orders.is_empty());
     // An open kit places no drops and arms no bases.
-    let e = build(&base, NAME, &placed(), &open).err().expect("drops refused");
+    let Err(e) = build(&base, NAME, &placed(), &open) else { panic!("drops refused") };
     assert!(format!("{e:#}").contains("ff_drop"), "{e:#}");
     let bases = Labels {
         bases: vec![base_at(2., 14., Team::Red), base_at(26., 14., Team::Blue)],
         ..Labels::default()
     };
-    let e = build(&base, NAME, &bases, &open).err().expect("bases refused");
+    let Err(e) = build(&base, NAME, &bases, &open) else { panic!("bases refused") };
     assert!(format!("{e:#}").contains("ff_base"), "{e:#}");
 }

@@ -1583,6 +1583,38 @@ impl GpuWorld {
         &self.world
     }
 
+    /// The surfaces among the transparent `parts` (docs/engine/native-render/objects/native-particles.md,
+    /// "Surfaces in front"): each part this world holds whose material
+    /// does more than add light ([`GpuWorld::is_surface`]), as its range of
+    /// the world's indices over the world-space vertex buffer. `None` when
+    /// none is.
+    pub fn surfaces(&self, parts: impl IntoIterator<Item = (Owner, u32)>) -> Option<crate::surface_depth::Surfaces> {
+        let ranges: Vec<std::ops::Range<u32>> = parts
+            .into_iter()
+            .filter_map(|(owner, part)| self.world.transparent(owner, part))
+            .filter(|t| t.index_count > 0 && self.is_surface(t.material))
+            .map(|t| t.first_index..t.first_index + t.index_count)
+            .collect();
+        (!ranges.is_empty()).then(|| crate::surface_depth::Surfaces { vertices: self.vertices.clone(), indices: self.indices.clone(), ranges })
+    }
+
+    /// Whether a transparent part of `material` is a surface: a family's
+    /// material by the blend its pipeline is made with
+    /// ([`crate::family::ShaderFamily::described`]), another by its layer-15
+    /// passes ([`FogSet`]); either way, one that only adds light is not
+    /// (`crate::surface_depth::adds_light`). A material neither knows is not.
+    pub fn is_surface(&self, material: u16) -> bool {
+        let stencil = wgpu::StencilState::default();
+        let (colour, depth) = (wgpu::TextureFormat::Rgba8Unorm, wgpu::TextureFormat::Depth24PlusStencil8);
+        if let Some(family) = self.programs.as_ref().and_then(|p| p.families().find(|f| f.has(material))) {
+            return family
+                .described(material, colour, depth, &stencil)
+                .is_some_and(|key| !crate::surface_depth::adds_light(key.color_target.blend));
+        }
+        self.layer(crate::layers_load::TRANSPARENT_LAYER).and_then(|set| set.adds_light(material)) == Some(false)
+    }
+
+
     /// The installed family `T` with what it draws on: `f` gets the family,
     /// the world and the world's program vertex and index buffers. `None`
     /// when the world has no programs or no family of that type. A game

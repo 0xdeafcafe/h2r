@@ -65,6 +65,7 @@ mod forge_tests;
 mod live_account_tests;
 mod mods_tests;
 mod camera_track_tests;
+mod cinematic_authoring_tests;
 mod packages_tests;
 mod edit_target_tests;
 mod doc_save_tests;
@@ -633,6 +634,16 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             let map = crate::app::cinematics::tests::cutscene_source(&dir, true);
             c(m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
         }
+        m::CINE_NEW
+        | m::CINE_SAVE
+        | m::CINE_SHOT_IMPORT
+        | m::CINEMATIC_POINT_ADD
+        | m::CINEMATIC_POINT_REMOVE
+        | m::CINEMATIC_FLAG_ADD
+        | m::CINEMATIC_FLAG_SET
+        | m::CINEMATIC_FLAG_REMOVE
+        | m::CINEMATIC_TITLE_SET
+        | m::CINEMATIC_TITLE_REMOVE => cinematic_authoring_tests::setup(api, app, t, name),
         m::ENCOUNTERS_LIST | m::ENCOUNTERS_SELECT | m::ENCOUNTERS_EDIT | m::ENCOUNTERS_CHECK | m::ENCOUNTERS_LIVE => {
             // The invented campaign encounter (two squads, one zone).
             let map = t.path("encounters.map");
@@ -652,6 +663,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::RECORDING_LIST
         | m::RECORDING_READ
         | m::RECORDING_PLAY
+        | m::RECORDING_CHECK
         | m::RECORDING_WRITE
         | m::RECORDING_REMOVE
         | m::RECORDING_UNDO
@@ -1942,6 +1954,7 @@ fn every_method_in_methods_has_a_test() {
                         | m::PACKAGE_PLAY
                         | m::PROJECT_PLAY
                         | m::RECORDING_PLAY
+                        | m::RECORDING_CHECK
                         | m::CINEMATIC_PLAY
                         | m::CINEMATIC_STOP
                         | m::SCRIPT_EVAL
@@ -2365,6 +2378,9 @@ fn pair_status_carries_link_view() {
 
     let t = Temp::new("pair-link");
     let mut app = app(&t);
+    // No game at rest is asked for: the pill would say Preparing
+    // (`live_view_pill_says_what_the_world_says`).
+    app.pairing.live_world = false;
     let mut play = Play::new();
     let mut api = Api::new();
     play.update(&mut app);
@@ -2380,6 +2396,32 @@ fn pair_status_carries_link_view() {
     assert_eq!(status["state"], "connected");
     assert_eq!(status["link"]["state"], "viewing");
     assert_eq!(status["link"]["text"], play.link_view(&app).text);
+}
+
+/// The bar's pill and the World say one state: Preparing while a game at
+/// rest is asked for, and the start's failure with why once it failed.
+#[test]
+fn live_view_pill_says_what_the_world_says() {
+    use crate::play::launch::{NO_H2, NO_H2_MARK};
+    use crate::play::{LinkTone, Play};
+
+    let t = Temp::new("pill-world");
+    let mut app = app(&t);
+    let play = Play::new();
+    app.pairing.live_world = true;
+    let level = app.session.map_name().unwrap().to_owned();
+    // The World's line for the same state (`ui::play::render_wait_line`).
+    assert_eq!(play.link_view(&app).text, crate::play::preparing(&level));
+
+    app.pairing.start_failure = Some(NO_H2.to_owned());
+    let view = play.link_view(&app);
+    assert_eq!(view.text, "Live view couldn't start");
+    assert_eq!(view.tone, LinkTone::Error);
+    assert!(view.why.as_deref().is_some_and(|why| why.contains(NO_H2_MARK)));
+
+    app.pairing.start_failure = None;
+    app.pairing.live_world = false;
+    assert_eq!(play.link_view(&app).text, "No live view");
 }
 
 #[cfg(unix)]

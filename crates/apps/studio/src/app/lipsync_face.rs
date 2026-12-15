@@ -250,7 +250,7 @@ pub fn head_node(names: &[Option<String>]) -> Option<usize> {
         .iter()
         .map(|n| n.as_deref().map(|n| n.trim().to_ascii_lowercase()))
         .collect();
-    let find = |f: &dyn Fn(&str) -> bool| lower.iter().position(|n| n.as_deref().is_some_and(|n| f(n)));
+    let find = |f: &dyn Fn(&str) -> bool| lower.iter().position(|n| n.as_deref().is_some_and(f));
     find(&|n| n == "head")
         .or_else(|| find(&|n| n.ends_with("head")))
         .or_else(|| find(&|n| n.contains("head")))

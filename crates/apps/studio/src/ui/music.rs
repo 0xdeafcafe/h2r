@@ -418,7 +418,6 @@ fn body(ui: &Ui, app: &mut App, st: &mut MusicUi, id: TagId, key: Key) {
             dl.add_rect([at, y0], [at + 1.0, y0 + height], theme::WIDGET_FOCUS).filled(true).build();
         }
     }
-    drop(dl);
     theme::nav_ring(ui);
 
     if changed {

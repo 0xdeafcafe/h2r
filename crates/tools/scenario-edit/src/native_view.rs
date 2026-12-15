@@ -1430,7 +1430,7 @@ impl NativeWorld {
         let arena = self.pool.begin();
         let drawn = Self::record_all(
             std::slice::from_mut(self), device, queue, encoder, &arena, color, color_format,
-            depth, depth_format, size, camera, camera.position, lighting, |_| inputs.clone(),
+            depth, depth_format, size, camera, camera.position, lighting, |_| *inputs,
         );
         // The patches go to the queue ahead of the frame's encoder, which
         // the frame graph submits after its stages record.
@@ -1465,7 +1465,7 @@ impl NativeWorld {
         let arena = first.pool.begin();
         let drawn = Self::record_phase(
             worlds, phase, device, queue, encoder, &arena, color, color_format, depth, depth_format,
-            size, camera, camera.position, lighting, |_| inputs.clone(),
+            size, camera, camera.position, lighting, |_| *inputs,
         );
         let patches = arena.upload_commands(queue);
         queue.submit(patches);

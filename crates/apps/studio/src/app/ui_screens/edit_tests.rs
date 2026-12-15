@@ -429,3 +429,23 @@ fn template_slots_are_found() {
     );
     assert!(slots("no slots {} here").is_empty());
 }
+
+#[test]
+fn quitting_with_one_unsaved_screen_lists_it_with_its_own_save() {
+    use crate::app::pending_edits::PendingEdit;
+    let t = Temp::new("quit-save");
+    let path = t.0.join("content/ui/screens/kit.example.yaml");
+    std::fs::write(&path, include_str!("../../../../../../content/ui/screens/kit.example.yaml")).unwrap();
+    let mut app = app(&t);
+    edit(&mut app, EditAction::SetText { id: "title".into(), text: "Quit title".into() }).unwrap();
+    app.dispatch(Action::Quit);
+    assert!(!app.should_quit());
+    // The screen's own question has no Save, so it is the list's row.
+    let row = PendingEdit::Tool(ToolKind::UiScreens);
+    assert_eq!(app.pending_list().map(|l| l.edits.clone()), Some(vec![row.clone()]));
+    assert!(row.saves_here());
+    app.save_pending_row(&row);
+    assert!(std::fs::read_to_string(&path).unwrap().contains("Quit title"));
+    assert!(!app.tool_dirty(ToolKind::UiScreens));
+    assert!(app.should_quit(), "nothing is left, so Quit goes on");
+}

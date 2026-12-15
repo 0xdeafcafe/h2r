@@ -180,7 +180,7 @@ Scenario home's Environment tool ([light-lens.md](light-lens.md)).
 
 | Map's home | Save does |
 |---|---|
-| A file saved before | `Action::Save`, the whole map |
+| A file Save As wrote (`doc.save_as`; Export map writes a copy and leaves Save where it was) | `Action::Save`, the whole map |
 | A map package | `Action::Save` into it |
 | The disc (edit target) | a `map-patch` item in the edit target (else `scratch`) |
 
@@ -224,10 +224,14 @@ view; without it the call reads it.
 
 ## The whole BSP
 
-**Edit geometry** in the BSP summary requires a unique match for the
-full BSP path in the open scenario (`ui/bsp_summary.rs`). The button
-explains a missing or ambiguous match. **Frame scenario** frames the
-whole level.
+The BSP summary (`ui/bsp_summary.rs`) is a page header with **Edit
+geometry** and **Frame scenario**, then the clusters, instanced
+geometry, faces and bounds in one label column. **Edit geometry** requires
+a unique match for the full BSP path in the open scenario. A missing or
+ambiguous match, or a structure whose clusters are all in `shared.map` or
+another map's cache, turns it off and shows a state that says why, with
+**Show this scenario's BSPs** or **Show in Geometry**. **Frame scenario**
+frames the whole level.
 
 **Edit whole BSP** (beside **Edit geometry** on a picked area) opens every
 cluster of the structure together as one editable mesh

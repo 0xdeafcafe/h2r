@@ -1129,12 +1129,8 @@ mod lakes {
         }
     }
 
-    /// The camera 10 units above a lake at z 0, looking down at it.
-    fn lake_frame(seen: &Arc<Mutex<Vec<Seen>>>) -> Frame {
-        water_frame(seen, "layer 8", 8)
-    }
-
-    /// [`lake_frame`] with the water drawn by the stage `name` of `layer`
+    /// The camera 10 units above a lake at z 0, looking down at it, with the
+    /// water drawn by the stage `name` of `layer`
     /// (a pool's layer 15) and no other stage of that layer.
     fn water_frame(seen: &Arc<Mutex<Vec<Seen>>>, name: &'static str, water_layer: u8) -> Frame {
         let camera = RenderCamera {

@@ -116,6 +116,10 @@ pub fn run(args: Vec<String>) -> Result<()> {
         map_pack: crate::mappack_cmd::auto_enabled(a.no_mappack),
         halo3_iso: None,
         halo3_maps: None,
+        // No scan here: with no Vista folder the package keeps what `h2
+        // import` converted, or is off and says why.
+        halo2_vista: true,
+        halo2_vista_dir: None,
     };
     // The store first: the one place a stale store extracts besides
     // `h2 build`.

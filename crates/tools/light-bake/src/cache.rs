@@ -422,7 +422,7 @@ pub fn read(bytes: &[u8]) -> Result<(Key, Transport, Option<Baseline>)> {
     // Every readable version has the lights; one before [`VERSION`] has
     // them from a fit this build does not make.
     let lights = r.many(|r| r.v3())?;
-    let baseline = (version == VERSION).then(|| Baseline {
+    let baseline = (version == VERSION).then_some(Baseline {
         suns,
         glows,
         gain,

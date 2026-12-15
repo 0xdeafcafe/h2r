@@ -4,19 +4,26 @@
 //!
 //! [`panel`] draws the element at a path from a tag's root and pushes
 //! [`Action::Tag`] commands; it never writes itself. It draws the rows of
-//! [`row::rows`], one line each: an edited dot, the label in words, the
-//! widget at the width its type needs ([`natural_width`]: a number's box
-//! is a number wide, not the page), the unit and, with a game connected,
-//! when a change takes effect; the type is in the row's tooltip. Every row
-//! is one line with one value column; the selected row, list header and
-//! element share one accent ([`hierarchy`]). `tag.fields` returns the same rows. Numbers drag; an enum
+//! [`row::rows`] as the data-view kit lays out a field row
+//! ([`controls::FieldPlace`], docs/apps/studio/design-standards.md, "Data
+//! views"): an edited dot, the label in words and its unit in the
+//! section's label column ([`Cx::column_of`]), then the widget at the width
+//! its type needs ([`natural_width`]: a number's box is a number wide, not
+//! the page) and, with a game connected, when a change takes effect; the
+//! type is in the row's tooltip. Where the value would be too narrow, or a
+//! label is longer than the column, the value goes under its label, which
+//! wraps rather than being cut. A label's menu copies, pastes and resets
+//! the field to its file value. The selected row, list header and element
+//! share one accent ([`hierarchy`]). `tag.fields` returns the same rows.
+//! Numbers drag, one undo step a drag; an enum
 //! shows its value's name and opens the pick dialog ([`picker`]);
 //! switches show how many are on and open to checkboxes, the unnamed bits
 //! folded; a colour shows its swatch and numbers and opens the picker
 //! ([`colour`]); angles show degrees; bounds drag as a pair;
 //! a string ID's box suggests the map's strings as it is typed in and adds
 //! new text only on **Add as new string ID** ([`string_id`]); a tag reference
-//! shows its kind chip and name on one line, with **>** (open) and **...**
+//! shows its kind chip and name on one line, with **Open** (the target's
+//! tab, through [`App::go`]; [`reference_jump`]) and **...**
 //! (Pick, the dialog on every tag of the allowed kinds; **Import...**;
 //! **Clear**) ([`reference`]);
 //! data shows (and edits) as hex, a `view=function` data reference as its
@@ -34,7 +41,8 @@
 //! empty lists fold behind **Show empty (n)** once there are
 //! [`EMPTY_FOLD`] of them. The inspector and a tool's own panel
 //! ([`panel`]) list a row per element, one open at a time, with add,
-//! duplicate and remove.
+//! duplicate and remove: one line each, so a long list clips, its commands at
+//! the row's end or behind **More** where the row is too narrow.
 mod block_bar;
 pub mod colour;
 pub mod curve;
@@ -66,11 +74,13 @@ use tags::registry::{Field, FieldView, Hint, Kind, Layout};
 pub use row::{Drawn, Link, Row, rows};
 
 use crate::App;
+use crate::app::shell::Dest;
 use crate::app::tag_api::FieldFocus;
 use crate::app::{Action, BlockOp, NavAction, TagAction, TagDoc, TagWrite, ToolKind};
 use crate::play::issues::IssueIndex;
 use crate::play::{LinkTone, tag_sync::Effect};
 use crate::theme::{self, icon};
+use crate::ui::controls;
 
 /// How an unnamed span is shown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -248,6 +258,15 @@ pub struct Selected {
     pub address: u32,
     /// The element's `tag.set` path with its trailing dot (`parts[1].`).
     pub prefix: String,
+    /// The field's `tag.set` path (`parts[1].value`): what the selection
+    /// holds to through a change of the lists ([`PanelState::keep_selection`]).
+    pub path: String,
+    /// The tag document's shape revision the address was read at.
+    pub shape: u64,
+    /// Where the element lay in the loaded file (`TagDoc::element_origin`),
+    /// `None` for an element the edits made: what finds it again after an
+    /// undo or a load the journal does not cover.
+    pub origin: Option<u32>,
 }
 
 /// An element whose bytes the Bytes lens shows.
@@ -294,6 +313,10 @@ pub struct PanelState {
     /// A file dialog can open (a window, not a headless run): a reference
     /// row's **Import...** asks for its bundle with one.
     pub dialogs: bool,
+    /// The tags shown are a browsed map's ([`PanelState::follow`]): a
+    /// reference's **Open** shows its target in place, as a browsed tag
+    /// opens no tab of its own.
+    browsing: bool,
     /// The pick dialog, while open.
     pick: Option<picker::Open>,
     /// The curve dialog, while open.
@@ -330,6 +353,7 @@ impl PanelState {
             self.settings = app.tag_fields.clone();
         }
         self.link = Link::of(app);
+        self.browsing = app.browsing().is_some();
         self.issues = match (self.link, &app.pairing.link) {
             (Link::Off, _) | (_, None) => None,
             (_, Some(link)) => Some(link.issues.clone()),
@@ -378,6 +402,46 @@ impl PanelState {
         self.focus_target.is_some_and(|(id, _)| id == tag)
     }
 
+    /// Keep the selected row on its field through a change of the lists:
+    /// an insert, a duplicate or a removal before it moves its element's
+    /// index ([`shifted_path`], from [`TagDoc::block_ops_since`]), and its
+    /// addresses are read again. An undo, a redo or a load, which the
+    /// journal does not cover, finds the element again by where it lay in
+    /// the file ([`refound_path`]). A removal of its element, a new element
+    /// the journal cannot follow, or a field no longer there, drops it. The
+    /// keyboard's picks move or go with it (`ui::interact::moved_field`),
+    /// so Cmd+V pastes where the form shows the selection. Called before
+    /// each draw.
+    pub fn keep_selection(&mut self, doc: &TagDoc) {
+        let Some(s) = self.selected.as_mut() else { return };
+        let rev = doc.shape_rev();
+        if s.shape == rev {
+            return;
+        }
+        let (tag, old) = (s.tag, s.path.clone());
+        let path = match doc.block_ops_since(s.shape) {
+            Some(ops) => ops
+                .into_iter()
+                .filter(|(t, ..)| *t == tag)
+                .try_fold(old.clone(), |p, (_, pair, op)| shifted_path(doc, tag, &p, pair, op)),
+            None => refound_path(doc, tag, &old, s.origin),
+        };
+        let found = path.and_then(|p| crate::app::tag_api::resolve(doc, tag, &p).ok().map(|f| (p, f)));
+        let Some((path, (at, layout, f))) = found else {
+            self.selected = None;
+            crate::ui::interact::moved_field(tag, &old, None);
+            return;
+        };
+        let moved = self.bytes.as_ref().is_some_and(|b| b.tag == tag && b.at == s.at);
+        s.prefix = path.rfind('.').map_or_else(String::new, |dot| path[..=dot].to_owned());
+        s.origin = doc.element_origin(tag, at).ok();
+        crate::ui::interact::moved_field(tag, &old, Some(&path));
+        (s.at, s.address, s.layout, s.path, s.shape) = (at, at + f.offset, layout.clone(), path, rev);
+        if moved {
+            self.bytes = Some(Element { tag, at, layout });
+        }
+    }
+
     /// The selected row of `tag`, built as the panel draws it.
     pub fn selected_row(&self, doc: &TagDoc, tag: TagId) -> Option<Row<'_>> {
         let s = self.selected.as_ref().filter(|s| s.tag == tag)?;
@@ -387,20 +451,71 @@ impl PanelState {
     }
 }
 
+/// `path` (`parts[1].bones[0].name`) with the index it holds in the list
+/// whose `(count, address)` pair is at `pair` moved as `op` moved that
+/// element; `None` when `op` removed it. Read after `op`: the steps before
+/// the list's are as they were, so its pair is found from them.
+pub(crate) fn shifted_path(doc: &TagDoc, tag: TagId, path: &str, pair: u32, op: &BlockOp) -> Option<String> {
+    let mut out: Vec<String> = Vec::new();
+    for step in path.split('.') {
+        let indexed = step
+            .strip_suffix(']')
+            .and_then(|s| s.split_once('['))
+            .and_then(|(name, i)| Some((name, i.parse::<u32>().ok()?)));
+        let Some((name, k)) = indexed else {
+            out.push(step.to_owned());
+            continue;
+        };
+        let list = if out.is_empty() { name.to_owned() } else { format!("{}.{name}", out.join(".")) };
+        let here = crate::app::tag_api::resolve(doc, tag, &list).ok().map(|(at, _, f)| at + f.offset);
+        let k = if here == Some(pair) { shifted_index(k, op)? } else { k };
+        out.push(format!("{name}[{k}]"));
+    }
+    Some(out.join("."))
+}
+
+/// `path` with the index it holds in its last list moved to the element
+/// of that list that lay at `origin` in the loaded file
+/// (`TagDoc::element_origin`): where an undo, a redo or a load put the
+/// element the path held. A path with no list is the root's, which stays.
+/// `None` when the element was a new one (`origin` none) or no element of
+/// the list now has that origin: the selection needs a new pick.
+pub(crate) fn refound_path(doc: &TagDoc, tag: TagId, path: &str, origin: Option<u32>) -> Option<String> {
+    let Some((list, rest)) = path.rsplit_once('[') else {
+        return Some(path.to_owned());
+    };
+    let origin = origin?;
+    let (_, field) = rest.split_once(']')?;
+    let (at, _, f) = crate::app::tag_api::resolve(doc, tag, list).ok()?;
+    let Kind::Block(child) = &f.kind else { return None };
+    let (n, first) = doc.block(tag, at + f.offset, child)?;
+    (0..n)
+        .find(|&i| doc.element_origin(tag, first + i * child.size) == Ok(origin))
+        .map(|i| format!("{list}[{i}]{field}"))
+}
+
+/// Where element `k` of a list is after `op`; `None` when `op` removed it.
+fn shifted_index(k: u32, op: &BlockOp) -> Option<u32> {
+    match *op {
+        BlockOp::Add => Some(k),
+        BlockOp::Insert(i) => Some(if k >= i { k + 1 } else { k }),
+        BlockOp::Duplicate(i) => Some(if k > i { k + 1 } else { k }),
+        BlockOp::Remove(i) if k == i => None,
+        BlockOp::Remove(i) => Some(if k > i { k - 1 } else { k }),
+        BlockOp::Clear => None,
+    }
+}
+
 /// The widest the label column is, in points: room for most names whole.
 pub(crate) const LABEL: f32 = 220.0;
 /// The narrowest the label column is, in points.
 const LABEL_MIN: f32 = 96.0;
 
-/// Where the value column starts: just over a third of the panel, from
-/// [`LABEL_MIN`] up to [`LABEL`], so a narrow panel keeps room for the
-/// value. Every value runs from here to one right edge.
+/// The least x a form list's count starts at (`fields/block_bar.rs`): just
+/// over a third of the panel, from [`LABEL_MIN`] up to [`LABEL`]. Field rows
+/// measure their own label column ([`Cx::column_of`]).
 pub(crate) fn label_col(ui: &Ui) -> f32 {
     (ui.window_size()[0] * 0.36).clamp(LABEL_MIN, LABEL)
-}
-/// The screen x where tree labels stop: the value column, less a gap.
-fn label_stop(ui: &Ui) -> f32 {
-    ui.window_pos()[0] - ui.scroll_x() + label_col(ui) - GAP
 }
 /// Width of the edited dot's column, in points.
 const DOT: f32 = 12.0;
@@ -453,13 +568,19 @@ fn natural_width(f: &Field) -> Option<f32> {
     }
     let boxes = |count: f32, each: f32| each * count + 4.0 * (count - 1.0).max(0.0);
     match &f.kind {
-        Kind::Int { count, .. } => Some(boxes(*count as f32, run_box(*count as u32, false))),
-        Kind::Float { count, .. } => Some(boxes(*count as f32, run_box(*count as u32, true))),
+        Kind::Int { count, .. } => Some(boxes(*count as f32, run_box(*count, false))),
+        Kind::Float { count, .. } => Some(boxes(*count as f32, run_box(*count, true))),
         Kind::Word | Kind::Unknown { .. } => Some(NUMBER),
         Kind::Enum { .. } => Some(CHOICE),
         Kind::StringId => Some(TEXT_BOX),
         _ => None,
     }
+}
+
+/// Whether the field draws as a tree node (a list, switches, data) whose
+/// label carries a fold arrow, rather than a label and a value.
+fn is_node(f: &Field) -> bool {
+    matches!(f.kind, Kind::Block(_) | Kind::Flags { .. } | Kind::Data)
 }
 
 /// Whether the row is a list with no elements.
@@ -470,10 +591,28 @@ fn empty_list(r: &Row) -> bool {
 const GAP: f32 = 8.0;
 /// The button that picks how an unnamed value is shown.
 const SHOW_AS: &str = "Show as";
+/// Why a row's **Reset to file value** is off on a field that has its
+/// value in the loaded file.
+const UNCHANGED: &str = "It has its value in the loaded file.";
 /// Bytes of a data reference shown and editable as hex.
 const DATA_SHOWN: u32 = 4096;
 /// Elements a list has before it gets a filter box.
 const FILTER_AFTER: u32 = 12;
+/// The title a list's element row keeps beside its commands (or its whole
+/// width, when shorter) before they go behind **More**.
+const ELEMENT_TITLE_MIN: f32 = 120.0;
+
+/// The room an element row's title has after its fold arrow, out of
+/// `room`: beside commands `ops` wide (with their gap) while the title keeps
+/// its `title` width or [`ELEMENT_TITLE_MIN`], whichever is less (`Ok`),
+/// else beside **More**, `more` wide (`Err`).
+fn element_title_room(room: f32, title: f32, ops: f32, more: f32) -> Result<f32, f32> {
+    if room - ops >= title.min(ELEMENT_TITLE_MIN) {
+        Ok(room - ops)
+    } else {
+        Err((room - more).max(1.0))
+    }
+}
 
 /// Draw the element at `path` (per step, a block field's offset and the
 /// element index) of `tag`'s root: every field, editable where the tag
@@ -594,6 +733,7 @@ fn panel_inner(
 ) {
     st.drawn.clear();
     st.expandable = None;
+    st.keep_selection(doc);
     let Some((at, layout)) = doc.resolve(tag, path) else {
         ui.text_disabled("Nothing to show: the element is not in the map's metadata.");
         return;
@@ -614,6 +754,10 @@ fn panel_inner(
         mark_field,
         prefix: element_prefix(doc, tag, path),
         trailing: 0.0,
+        column: 0.0,
+        unit_shown: false,
+        node_value: 0.0,
+        ops_right: 0.0,
         scope: Vec::new(),
         form,
         only,
@@ -665,8 +809,20 @@ struct Cx<'a, 'm> {
     scene: Option<&'a Scenario>,
     prefix: String,
     mark_field: &'m mut dyn FnMut(TagId, u32),
-    /// Width kept after the current row's widget for its unit and chip.
+    /// Width kept after the current row's widget for its chip and **Show
+    /// as**.
     trailing: f32,
+    /// The label column the rows drawn now share ([`Cx::column_of`]): the
+    /// section's, measured from the label's start past the edited dot.
+    column: f32,
+    /// The current row's unit is drawn in its label column ([`Cx::label`]),
+    /// not after its value.
+    unit_shown: bool,
+    /// The window x the last tree-node row's summary started at
+    /// ([`NodeLead::value_x`]): where an open switches row puts its bits.
+    node_value: f32,
+    /// The screen x a list row's commands end by ([`Cx::op_line`]).
+    ops_right: f32,
     /// The open elements the rows drawn now are inside, outermost first
     /// ([`hierarchy::step`]).
     scope: Vec<String>,
@@ -701,6 +857,27 @@ pub(crate) fn reference_action(trail: Option<&[TagId]>, prefix: &str, field: &st
             tag,
         }),
         None => Action::Tag(TagAction::Select(tag)),
+    }
+}
+
+/// Where a reference row's **Open** goes. In the inspector, along its
+/// trail with Back to the field ([`reference_action`]); anywhere else, the
+/// target's tab through the one resolver ([`App::go`] with its page key
+/// `tag:<group>:<path>`), as every other link to the tag opens it. A
+/// browsed map's tag opens no tab: it is shown in place.
+pub(crate) fn reference_jump(
+    doc: &TagDoc,
+    trail: Option<&[TagId]>,
+    prefix: &str,
+    field: &str,
+    target: TagId,
+    browsing: bool,
+) -> Action {
+    match doc.tag(target) {
+        Some(t) if trail.is_none() && !browsing => {
+            Action::Go(Dest::Key(format!("tag:{}:{}", group_text(t.group), t.name)))
+        }
+        _ => reference_action(trail, prefix, field, target),
     }
 }
 
@@ -765,8 +942,10 @@ pub fn guess(v: u32) -> View {
 }
 
 impl<'a> Cx<'a, '_> {
-    /// A row whose widget is a tree node (a list, data): the dot, the
-    /// node labelled in words, then its summary, unit and chip.
+    /// A row whose widget is a tree node (a list, switches, data): the
+    /// dot, the node labelled in words, then its summary (or the switches
+    /// that are on), unit and chip, placed as a field row places its value
+    /// ([`Cx::node_lead`]).
     fn node(
         &mut self,
         at: u32,
@@ -777,28 +956,83 @@ impl<'a> Cx<'a, '_> {
         let ui = self.ui;
         hierarchy::row_backdrop(ui, self.is_selected(r));
         self.dot(r);
-        // The label stops at the value column, where the summary starts.
-        let room = (label_col(ui) - ui.cursor_pos()[0] - ui.frame_height() - GAP).max(1.0);
-        let label = crate::ui::controls::fit_text(ui, &r.label, room);
-        let node = {
-            let _clip = crate::theme::tree_label_clip(ui, label_stop(ui));
-            crate::theme::tree_node(ui, &id, &r.label, dear_imgui_rs::TreeNodeFlags::empty())
-        };
-        if label != r.label {
-            ui.set_item_tooltip(&r.label);
-        }
+        let lead = self.node_lead(&r.label);
+        let node = tree_row(ui, &lead, &id, &r.label, None);
         self.hover(at, layout, r);
+        self.node_value = lead.value_x;
         if let Kind::Flags { bytes, bits } = &r.field.kind {
-            ui.same_line_with_pos(label_col(ui));
+            lead.to_summary(ui);
             self.flag_chips(r, *bytes, bits);
         } else if let Some(summary) = &r.summary {
-            ui.same_line_with_pos(label_col(ui));
+            lead.to_summary(ui);
             ui.text_disabled(summary);
             self.hover(at, layout, r);
         }
         self.tail(r);
         node
     }
+}
+
+/// Where a tree-node row's parts go (a list, switches, data, the Unnamed
+/// fields group), as [`controls::FieldPlace`] places a field row's: the
+/// summary at the section's value column beside the label, or under the
+/// label from the row's start when the label and its fold arrow are wider
+/// than the column or the summary would have less than [`VALUE_MIN`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct NodeLead {
+    beside: bool,
+    /// The label's room after its fold arrow.
+    room: f32,
+    /// The screen x the label is clipped at.
+    stop: f32,
+    /// The window x the summary starts at.
+    value_x: f32,
+}
+
+/// The narrowest a value or summary is beside its label: the kit's
+/// field row's ([`controls::FieldPlace`]).
+const VALUE_MIN: f32 = 120.0;
+/// The share of the width a section of lists and switches alone gives its
+/// labels, as the kit holds a label column ([`controls::section_column`]).
+const NODE_SHARE: f32 = 0.45;
+
+impl NodeLead {
+    /// A node row from window x `lead` (screen x `screen`) with `avail`
+    /// points, its label `label_w` and its fold arrow `arrow` wide, in a
+    /// label column `column` wide.
+    fn measured(lead: f32, screen: f32, avail: f32, arrow: f32, label_w: f32, column: f32) -> Self {
+        let beside = arrow + label_w + GAP <= column && avail - column >= VALUE_MIN;
+        if beside {
+            Self { beside, room: column - arrow - GAP, stop: screen + column - GAP, value_x: lead + column }
+        } else {
+            Self { beside, room: (avail - arrow).max(1.0), stop: screen + avail, value_x: lead }
+        }
+    }
+
+    /// After the node: the cursor where its summary starts.
+    fn to_summary(&self, ui: &Ui) {
+        if self.beside {
+            ui.same_line_with_pos(self.value_x);
+        } else {
+            ui.set_cursor_pos_x(self.value_x);
+        }
+    }
+}
+
+/// A tree node labelled `label` as `lead` places it, in `ink` (the
+/// labels' dim when `None`): cut to its room only where the row is
+/// narrower than the label, and then whole on hover.
+fn tree_row<'a>(ui: &'a Ui, lead: &NodeLead, id: &str, label: &str, ink: Option<[f32; 4]>) -> Option<TreeNodeToken<'a>> {
+    let shown = crate::ui::controls::fit_text(ui, label, lead.room);
+    let node = {
+        let _clip = crate::theme::tree_label_clip(ui, lead.stop);
+        let _ink = ink.map(crate::theme::tree_label_ink);
+        crate::theme::tree_node(ui, id, label, dear_imgui_rs::TreeNodeFlags::empty())
+    };
+    if shown != label {
+        ui.set_item_tooltip(label);
+    }
+    node
 }
 
 impl Cx<'_, '_> {
@@ -850,6 +1084,11 @@ impl Cx<'_, '_> {
             named.retain(|r| !empty_list(r));
         }
         let mut section = String::new();
+        // Each section's rows share one label column; a nested element
+        // measures its own and gives this one back.
+        let outer_column = self.column;
+        let in_section = |s: &str| named.iter().filter(|row| row.field.section == s).copied().collect::<Vec<_>>();
+        self.column = self.column_of(&in_section(""));
         // Lists and folds read as labels: dim, under the section titles.
         let _ink = crate::theme::tree_label_ink(crate::theme::DIM);
         let mut i = 0;
@@ -857,6 +1096,7 @@ impl Cx<'_, '_> {
             let r = named[i];
             i += 1;
             if r.field.section != section {
+                self.column = self.column_of(&in_section(&r.field.section));
                 // Back to the element's own fields: a rule ends the
                 // section above.
                 if r.field.section.is_empty() {
@@ -904,8 +1144,46 @@ impl Cx<'_, '_> {
             self.empty_toggle(key, &empties, hidden);
         }
         if !unnamed.is_empty() {
+            self.column = self.column_of(&unnamed);
             self.unnamed(at, layout, &unnamed, no_names);
         }
+        self.column = outer_column;
+    }
+
+    /// The label column `rows` share: their labels and units, held to
+    /// 45 % of the width their labels have past the edited dot
+    /// ([`controls::section_column_in`]). A label longer than that stacks
+    /// its value under it.
+    fn column_of(&self, rows: &[&Row]) -> f32 {
+        let ui = self.ui;
+        let avail = (ui.content_region_avail()[0] - DOT).max(1.0);
+        let fields: Vec<(&str, &str)> = rows
+            .iter()
+            .filter(|r| !is_node(r.field))
+            .map(|r| (r.label.as_str(), row::suffix(r.field).unwrap_or("")))
+            .collect();
+        if !fields.is_empty() {
+            return controls::section_column_in(ui, &fields, avail);
+        }
+        // Lists and switches alone: their labels after the fold arrow,
+        // held to the kit's share of the width.
+        let arrow = ui.frame_height();
+        let widest = rows.iter().map(|r| arrow + ui.calc_text_size(&r.label)[0] + GAP).fold(0.0, f32::max);
+        widest.ceil().min((avail * NODE_SHARE).round().max(1.0))
+    }
+
+    /// Where a tree-node row labelled `label` puts its parts, from the
+    /// cursor past its edited dot, in the section's label column.
+    fn node_lead(&self, label: &str) -> NodeLead {
+        let ui = self.ui;
+        NodeLead::measured(
+            ui.cursor_pos()[0],
+            ui.cursor_screen_pos()[0],
+            ui.content_region_avail()[0],
+            ui.frame_height(),
+            ui.calc_text_size(label)[0],
+            self.column,
+        )
     }
 
     /// The line that shows or hides an element's empty lists
@@ -939,6 +1217,7 @@ impl Cx<'_, '_> {
         let focused = self.st.focus_target == Some((self.tag, r.address));
         let _id = ui.push_id(r.field.offset as usize);
         self.st.drawn.push(r.drawn());
+        self.unit_shown = false;
         self.field(at, layout, r);
         (self.mark_field)(self.tag, r.address);
         if focused {
@@ -981,22 +1260,19 @@ impl Cx<'_, '_> {
         if open {
             ui.set_next_item_open(true);
         }
-        // The label stops at the value column, where the summary starts.
+        // Its summary at the group's value column, as its rows' values (it
+        // has no edited dot, so its column takes the dot's too).
         let full = row::group_label(group.len());
-        let label = crate::ui::controls::fit_text(
-            ui,
-            &full,
-            (label_col(ui) - ui.cursor_pos()[0] - ui.frame_height() - GAP).max(1.0),
+        let lead = NodeLead::measured(
+            ui.cursor_pos()[0],
+            ui.cursor_screen_pos()[0],
+            ui.content_region_avail()[0],
+            ui.frame_height(),
+            ui.calc_text_size(&full)[0],
+            self.column + DOT,
         );
-        let node = {
-            let _clip = crate::theme::tree_label_clip(ui, label_stop(ui));
-            let _ink = crate::theme::tree_label_ink(crate::theme::FAINT);
-            crate::theme::tree_node(ui, &format!("unnamed{at:x}"), &full, dear_imgui_rs::TreeNodeFlags::empty())
-        };
-        if label != full {
-            ui.set_item_tooltip(&full);
-        }
-        ui.same_line_with_pos(label_col(ui));
+        let node = tree_row(ui, &lead, &format!("unnamed{at:x}"), &full, Some(theme::FAINT));
+        lead.to_summary(ui);
         ui.text_disabled(row::summary(group.iter().map(|r| r.field)));
         let Some(_node) = node else { return };
         for r in group {
@@ -1023,32 +1299,54 @@ impl Cx<'_, '_> {
         ui.same_line_with_pos(x + DOT);
     }
 
-    /// The row's lead: the dot and the label, then the widget's column at
-    /// the width its type needs ([`Cx::value_width`]).
+    /// The row's lead, as the kit's field row lays it out
+    /// ([`controls::FieldPlace`]): the dot, the label (a selectable: a
+    /// click selects the row, a right-click opens its menu) and its unit
+    /// in the section's label column, then the cursor at the value, which
+    /// the widget takes at the width its type needs ([`Cx::value_width`]).
+    /// Where the value would be narrower than the kit allows, or the label
+    /// is longer than the column, the value goes under the label, which
+    /// wraps rather than being cut.
     fn label(&mut self, at: u32, layout: &Arc<Layout>, r: &Row) {
         let ui = self.ui;
-        hierarchy::row_backdrop(ui, self.is_selected(r));
+        let selected = self.is_selected(r);
+        hierarchy::row_backdrop(ui, selected);
         self.dot(r);
-        ui.align_text_to_frame_padding();
-        let col = label_col(ui);
-        let width = (col - ui.cursor_pos()[0] - GAP).max(1.0);
+        let unit = row::suffix(r.field).unwrap_or("");
+        let place = controls::FieldPlace::at(ui, &r.label, unit, self.column);
         // A named field's label is dim, an unnamed one's faint.
-        let ink = if r.field.named { crate::theme::DIM } else { crate::theme::FAINT };
-        let dim = Some(ui.push_style_color(StyleColor::Text, ink));
-        let shown = crate::ui::controls::fit_text(ui, &r.label, width);
-        // A cut label keeps the whole one as its id.
-        let id = if shown == r.label { format!("{shown}##label") } else { format!("{shown}###label-{}", r.label) };
-        ui.selectable_config(id)
-            .selected(self.is_selected(r))
-            .size([width, 0.0])
-            .build();
-        if shown != r.label {
-            ui.set_item_tooltip(&r.label);
+        let ink = if r.field.named { theme::DIM } else { theme::FAINT };
+        let lines = place.label_lines(&r.label, |s| ui.calc_text_size(s)[0]);
+        {
+            let _ink = ui.push_style_color(StyleColor::Text, ink);
+            if lines.len() == 1 {
+                if !place.stacked() {
+                    ui.align_text_to_frame_padding();
+                }
+                ui.selectable_config(format!("{}##label", r.label))
+                    .selected(selected)
+                    .size([place.label_w(), 0.0])
+                    .build();
+            } else {
+                // A wrapped label: one selectable over its lines, which
+                // keep the whole label as its id.
+                let [x, y] = ui.cursor_screen_pos();
+                let line = ui.text_line_height();
+                ui.selectable_config(format!("###label-{}", r.label))
+                    .selected(selected)
+                    .size([place.label_w(), lines.len() as f32 * line])
+                    .build();
+                let ink = theme::faded(ink, ui.clone_style().alpha());
+                let dl = ui.get_window_draw_list();
+                for (i, l) in lines.iter().enumerate() {
+                    dl.add_text([x, y + i as f32 * line], ink, l);
+                }
+            }
         }
-        drop(dim);
         self.hover(at, layout, r);
         self.row_menu(r);
-        ui.same_line_with_pos(col);
+        place.to_value(ui, unit);
+        self.unit_shown = true;
         self.trailing = self.tail_width(r);
         ui.set_next_item_width(self.value_width(r));
     }
@@ -1061,9 +1359,15 @@ impl Cx<'_, '_> {
         natural_width(r.field).map_or(room, |w| room.min(w))
     }
 
+    /// What the row keeps after its value: the chip and **Show as**, and
+    /// the unit of a row whose label column does not hold it ([`Cx::label`]).
     fn tail_width(&self, r: &Row) -> f32 {
         let ui = self.ui;
-        let unit = row::suffix(r.field).map_or(0.0, |u| ui.calc_text_size(u)[0] + GAP);
+        let unit = if !self.unit_shown {
+            row::suffix(r.field).map_or(0.0, |u| ui.calc_text_size(u)[0] + GAP)
+        } else {
+            0.0
+        };
         let chip = r.chip.map_or(0.0, |c| ui.calc_text_size(c)[0] + 18.0 + GAP);
         let show_as = if matches!(r.field.kind, Kind::Unknown { .. }) {
             ui.calc_text_size(SHOW_AS)[0] + 2.0 * ui.clone_style().frame_padding()[0] + GAP
@@ -1073,11 +1377,14 @@ impl Cx<'_, '_> {
         unit + chip + show_as
     }
 
-    /// After the widget, on its line: the unit, then the chip. The type is
-    /// in the row's tooltip ([`Cx::hover`]).
+    /// After the widget, on its line: the unit when the label column does
+    /// not hold it (a node's), then the chip. The type is in the row's tooltip
+    /// ([`Cx::hover`]).
     fn tail(&mut self, r: &Row) {
         let ui = self.ui;
-        if let Some(unit) = row::suffix(r.field) {
+        if !self.unit_shown
+            && let Some(unit) = row::suffix(r.field)
+        {
             ui.same_line();
             ui.text_disabled(unit);
         }
@@ -1098,6 +1405,7 @@ impl Cx<'_, '_> {
             }
         }
         self.trailing = 0.0;
+        self.unit_shown = false;
     }
 
     /// The last item's tooltip when it is hovered; a click on it selects
@@ -1209,6 +1517,27 @@ impl Cx<'_, '_> {
                 pick::ask_review(self.tag, element, group);
             }
         }
+        ui.separator();
+        // The field's value in the loaded file, as `tag.reset` puts it back.
+        let reset = crate::app::tag_api::reset(self.doc, self.tag, &r.path);
+        let why = match &reset {
+            Ok(Some(_)) => None,
+            Ok(None) => Some(UNCHANGED.to_owned()),
+            Err(why) => Some(why.clone()),
+        };
+        let clicked = {
+            let _off = ui.begin_disabled_with_cond(why.is_some());
+            ui.menu_item("Reset to file value")
+        };
+        if let Some(why) = &why
+            && ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED)
+        {
+            ui.set_item_tooltip(why);
+        }
+        if clicked && let Ok(Some(action)) = reset {
+            self.actions.push(Action::Tag(action));
+            self.actions.push(Action::Tag(TagAction::Seal));
+        }
     }
 
     /// Select the row: the Bytes lens details it and shows its
@@ -1222,6 +1551,9 @@ impl Cx<'_, '_> {
             layout: layout.clone(),
             address: r.address,
             prefix: self.prefix.clone(),
+            path: r.path.clone(),
+            shape: self.doc.shape_rev(),
+            origin: self.doc.element_origin(self.tag, at).ok(),
         });
         self.st.bytes = Some(Element {
             tag: self.tag,
@@ -1433,6 +1765,8 @@ impl Cx<'_, '_> {
         let Some(_node) = self.node(at, layout, r, format!("flg{:x}", r.address)) else {
             return;
         };
+        // The bits start at the value column the switches' chips did.
+        let value_x = self.node_value;
         let n = usize::from(bytes);
         let v = le(b, 0, n);
         let all = picker::bits(names, 8 * n as u32);
@@ -1440,22 +1774,34 @@ impl Cx<'_, '_> {
             all.iter().partition(|bit| bit.name.is_some());
         let _off = ui.begin_disabled_with_cond(r.read_only.is_some());
         if named.is_empty() {
-            return self.bit_columns(at, layout, r, n, v, &rest);
+            return self.bit_columns(at, layout, r, n, v, &rest, value_x);
         }
-        self.bit_columns(at, layout, r, n, v, &named);
-        let open = {
-            let _clip = crate::theme::tree_label_clip(ui, label_stop(ui));
-            crate::theme::tree_node(ui, &format!("ubits{:x}", r.address), "Unnamed bits", dear_imgui_rs::TreeNodeFlags::empty())
-        };
+        self.bit_columns(at, layout, r, n, v, &named, value_x);
+        // Its count at the bits' column, as the switches' chips.
+        let label = "Unnamed bits";
+        let start = ui.cursor_pos()[0];
+        let lead = NodeLead::measured(
+            start,
+            ui.cursor_screen_pos()[0],
+            ui.content_region_avail()[0],
+            ui.frame_height(),
+            ui.calc_text_size(label)[0],
+            (value_x - start).max(0.0),
+        );
+        let open = tree_row(ui, &lead, &format!("ubits{:x}", r.address), label, None);
         let set = rest.iter().filter(|bit| v >> bit.bit & 1 == 1).count();
-        ui.same_line_with_pos(label_col(ui));
+        lead.to_summary(ui);
         ui.text_disabled(if set == 0 { "none on".to_owned() } else { format!("{set} on") });
         if open.is_some() {
-            self.bit_columns(at, layout, r, n, v, &rest);
+            self.bit_columns(at, layout, r, n, v, &rest, value_x);
         }
     }
 
-    /// Bits as checkboxes, two to a line; a click flips one, one undo step.
+    /// Bits as checkboxes from the switches' value column (window x
+    /// `value_x`), two to a line where each keeps [`VALUE_MIN`], else one;
+    /// from the indent where the value column has no room. A click flips
+    /// one, one undo step.
+    #[allow(clippy::too_many_arguments)]
     fn bit_columns(
         &mut self,
         at: u32,
@@ -1464,13 +1810,20 @@ impl Cx<'_, '_> {
         n: usize,
         v: u64,
         list: &[&picker::Bit],
+        value_x: f32,
     ) {
         let ui = self.ui;
-        let x = ui.cursor_pos()[0];
-        let half = (ui.content_region_avail()[0] * 0.5).max(120.0);
+        let start = ui.cursor_pos()[0];
+        let avail = ui.content_region_avail()[0];
+        let x = if value_x > start && avail - (value_x - start) >= VALUE_MIN { value_x } else { start };
+        let width = avail - (x - start);
+        let two = width >= 2.0 * VALUE_MIN;
+        let half = (width * 0.5).floor();
         for (i, bit) in list.iter().enumerate() {
-            if i % 2 == 1 {
+            if two && i % 2 == 1 {
                 ui.same_line_with_pos(x + half);
+            } else {
+                ui.set_cursor_pos_x(x);
             }
             let mut on = v >> bit.bit & 1 == 1;
             if crate::theme::checkbox(ui, &format!("{}##b{}", bit.label, bit.bit), &mut on) {
@@ -1595,6 +1948,8 @@ impl Cx<'_, '_> {
         let n = list.count;
         let tag = self.tag;
         let open = self.st.index.get(&(tag, pair)).copied().filter(|&i| i < n);
+        // The header's commands wrap at the row's right edge.
+        self.ops_right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
         if n == 0 {
             self.label(at, layout, r);
             ui.text_disabled(r.summary.as_deref().unwrap_or_default());
@@ -1645,7 +2000,10 @@ impl Cx<'_, '_> {
     }
 
     /// An element's row, `1  scope`, with its commands; open, its fields
-    /// below it. Opening one closes the one open before.
+    /// below it. Opening one closes the one open before. Every row is one
+    /// line, so a long list's clipper keeps one row height: the commands
+    /// sit beside the title while it keeps [`ELEMENT_TITLE_MIN`] (or its
+    /// own width), else behind **More** at the row's end.
     fn element_row(
         &mut self,
         r: &Row,
@@ -1657,8 +2015,19 @@ impl Cx<'_, '_> {
         let ui = self.ui;
         let pair = r.address;
         let title = row::element_title(self.doc, self.tag, list.address + i * child.size, child);
+        let text = row::element_text(i, title.as_deref());
+        let left = ui.cursor_screen_pos()[0];
+        let avail = ui.content_region_avail()[0];
+        self.ops_right = left + avail;
+        let gap = ui.clone_style().item_spacing()[0];
+        let arrow = ui.frame_height();
+        let ops = self.element_ops_width();
+        let room = element_title_room(avail - arrow, ui.calc_text_size(&text)[0], ops + gap, theme::control_h() + gap);
+        let inline = room.is_ok();
+        let room = room.unwrap_or_else(|w| w);
+        let lead = NodeLead { beside: false, room, stop: left + arrow + room, value_x: 0.0 };
         ui.set_next_item_open(open);
-        let expanded = crate::theme::tree_node(ui, &format!("el{pair:x}-{i}"), &row::element_text(i, title.as_deref()), dear_imgui_rs::TreeNodeFlags::empty());
+        let expanded = tree_row(ui, &lead, &format!("el{pair:x}-{i}"), &text, None);
         if expanded.is_some() != open {
             if expanded.is_some() {
                 self.st.index.insert((self.tag, pair), i);
@@ -1666,14 +2035,43 @@ impl Cx<'_, '_> {
                 self.st.index.remove(&(self.tag, pair));
             }
         }
-        self.element_ops(r, list, child, i, true);
+        if inline {
+            // At the row's end, after a cut title as after a whole one: the
+            // node's item is as wide as its whole label.
+            ui.same_line();
+            let [_, y] = ui.cursor_screen_pos();
+            ui.set_cursor_screen_pos([self.ops_right - ops, y]);
+            ui.dummy([0.0, 0.0]);
+            self.element_ops(r, list, child, i, true);
+        } else {
+            self.element_more(r, list, child, i);
+        }
         if expanded.is_some() {
             self.open_element(r, list, child, i);
         }
     }
 
+    /// The commands [`Cx::element_ops`] puts on an element's line, as wide
+    /// as they draw.
+    fn element_ops_width(&self) -> f32 {
+        let ui = self.ui;
+        let gap = ui.clone_style().item_spacing()[0];
+        let ghost = |text: &str| theme::action_width(ui, text, theme::ButtonKind::Ghost);
+        let mut texts = vec![
+            format!("{} Duplicate", icon::COPY),
+            format!("{} Remove", icon::TRASH),
+            "Show bytes".to_owned(),
+        ];
+        if self.st.open_alone && self.trail.is_none() {
+            texts.insert(0, "Open alone".to_owned());
+        }
+        texts.iter().map(|t| ghost(t.as_str()) + gap).sum()
+    }
+
     /// An element's commands: **Open alone** (in the Tags tool), Duplicate,
-    /// Remove and **Show bytes**; on the row's line when `same_line`.
+    /// Remove and **Show bytes**; from the row's line when `same_line`,
+    /// each wrapping to a line of its own where it would cross the row's
+    /// right edge ([`Cx::op_line`]).
     fn element_ops(
         &mut self,
         r: &Row,
@@ -1687,14 +2085,10 @@ impl Cx<'_, '_> {
         let path = format!("{}{}[{i}]", self.prefix, r.field.name);
         if self.st.open_alone && self.trail.is_none() {
             if same_line {
-                ui.same_line();
+                self.op_line("Open alone");
             }
             if crate::ui::controls::ghost(ui, "Open alone", &format!("alone{i}")) {
-                self.actions.push(Action::Navigate(NavAction::Go {
-                    tag: self.tag,
-                    path: None,
-                    element: Some(path),
-                }));
+                self.open_alone(path);
             }
             if ui.is_item_hovered() {
                 ui.set_item_tooltip("Show this element as the whole panel");
@@ -1707,18 +2101,63 @@ impl Cx<'_, '_> {
         self.list_op(pair, child, n, &duplicate, BlockOp::Duplicate(i));
         let remove = format!("{} Remove##rm{i}", icon::TRASH);
         self.list_op(pair, child, n, &remove, BlockOp::Remove(i));
-        ui.same_line();
+        self.op_line("Show bytes");
         if crate::ui::controls::ghost(ui, "Show bytes", &format!("show-bytes{i}")) {
-            self.st.bytes = Some(Element {
-                tag: self.tag,
-                at: list.address + i * child.size,
-                layout: child.clone(),
-            });
-            self.st.open_bytes.set(true);
+            self.show_bytes(list, child, i);
         }
         if ui.is_item_hovered() {
             ui.set_item_tooltip("Show this element's bytes in the Bytes lens");
         }
+    }
+
+    /// **More** at the end of element `i`'s line, for a row too narrow for
+    /// its commands: a menu of the same commands, each off with its reason
+    /// as [`Cx::element_ops`] has them.
+    fn element_more(&mut self, r: &Row, list: &row::List, child: &Arc<Layout>, i: u32) {
+        let ui = self.ui;
+        let pair = r.address;
+        let dots = theme::control_h();
+        ui.same_line();
+        let [_, y] = ui.cursor_screen_pos();
+        ui.set_cursor_screen_pos([self.ops_right - dots, y]);
+        let id = format!("el-more-{pair:x}-{i}");
+        if theme::inset_dots(ui, &id, "Open alone, Duplicate, Remove, Show bytes", dots) {
+            ui.open_popup(&id);
+        }
+        let Some(_menu) = ui.begin_popup(&id) else {
+            return;
+        };
+        if self.st.open_alone && self.trail.is_none() && ui.menu_item("Open alone") {
+            self.open_alone(format!("{}{}[{i}]", self.prefix, r.field.name));
+        }
+        let n = list.count;
+        for (text, op) in [("Duplicate", BlockOp::Duplicate(i)), ("Remove", BlockOp::Remove(i))] {
+            let why = self.doc.block_refusal(self.tag, pair, child, &op);
+            let clicked = {
+                let _off = ui.begin_disabled_with_cond(why.is_some());
+                ui.menu_item(text)
+            };
+            if let Some(why) = why
+                && ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED)
+            {
+                ui.set_item_tooltip(why);
+            }
+            if clicked {
+                self.run_list_op(pair, child, n, op);
+            }
+        }
+        if ui.menu_item("Show bytes") {
+            self.show_bytes(list, child, i);
+        }
+    }
+
+    /// **Open alone**: the element at `path` as the whole panel.
+    fn open_alone(&mut self, path: String) {
+        self.actions.push(Action::Navigate(NavAction::Go {
+            tag: self.tag,
+            path: None,
+            element: Some(path),
+        }));
     }
 
     /// The fields of element `i`, under its path.
@@ -1733,43 +2172,62 @@ impl Cx<'_, '_> {
         self.prefix.truncate(prefix_len);
     }
 
-    /// A list command on the current line, disabled with the reason as its
-    /// tooltip ([`TagDoc::block_refusal`]). Add and Duplicate open the new
-    /// element.
+    /// Before a command `text` after the line's last item: beside it while
+    /// it ends before the row's right edge ([`Cx::ops_right`]), else on a
+    /// line of its own.
+    fn op_line(&self, text: &str) {
+        let ui = self.ui;
+        let gap = ui.clone_style().item_spacing()[0];
+        let width = theme::action_width(ui, text, theme::ButtonKind::Ghost);
+        if ui.item_rect_max()[0] + gap + width <= self.ops_right {
+            ui.same_line();
+        }
+    }
+
+    /// A list command after the line's last item ([`Cx::op_line`]),
+    /// disabled with the reason as its tooltip ([`TagDoc::block_refusal`]).
+    /// Add and Duplicate open the new element.
     fn list_op(&mut self, pair: u32, child: &Arc<Layout>, n: u32, label: &str, op: BlockOp) {
         let ui = self.ui;
-        let tag = self.tag;
-        let why = self.doc.block_refusal(tag, pair, child, &op);
-        ui.same_line();
-        {
+        let why = self.doc.block_refusal(self.tag, pair, child, &op);
+        let (text, id) = label.split_once("##").unwrap_or((label, label));
+        self.op_line(text);
+        let clicked = {
             let _d = ui.begin_disabled_with_cond(why.is_some());
-            let (text, id) = label.split_once("##").unwrap_or((label, label));
-            if crate::ui::controls::ghost(ui, text, id) {
-                self.actions.push(Action::Tag(TagAction::Block {
-                    tag,
-                    pair,
-                    layout: child.clone(),
-                    op: op.clone(),
-                }));
-                match op {
-                    BlockOp::Add => {
-                        self.st.index.insert((tag, pair), n);
-                    }
-                    BlockOp::Duplicate(i) => {
-                        self.st.index.insert((tag, pair), i + 1);
-                    }
-                    BlockOp::Insert(i) => {
-                        self.st.index.insert((tag, pair), i);
-                    }
-                    BlockOp::Remove(_) | BlockOp::Clear => {}
-                }
-            }
-        }
+            crate::ui::controls::ghost(ui, text, id)
+        };
         if let Some(why) = why
             && ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED)
         {
             ui.set_item_tooltip(why);
         }
+        if clicked {
+            self.run_list_op(pair, child, n, op);
+        }
+    }
+
+    /// Run list command `op` on the list at `pair` of `n` elements: Add and
+    /// Duplicate open the new element, Insert the blank one.
+    fn run_list_op(&mut self, pair: u32, child: &Arc<Layout>, n: u32, op: BlockOp) {
+        let tag = self.tag;
+        match op {
+            BlockOp::Add => {
+                self.st.index.insert((tag, pair), n);
+            }
+            BlockOp::Duplicate(i) => {
+                self.st.index.insert((tag, pair), i + 1);
+            }
+            BlockOp::Insert(i) => {
+                self.st.index.insert((tag, pair), i);
+            }
+            BlockOp::Remove(_) | BlockOp::Clear => {}
+        }
+        self.actions.push(Action::Tag(TagAction::Block {
+            tag,
+            pair,
+            layout: child.clone(),
+            op,
+        }));
     }
 
     /// **Open ... in Scene** on a scenario placement list (or palette) of
@@ -1783,8 +2241,9 @@ impl Cx<'_, '_> {
         let Some(def) = self.doc.scene_block(self.tag, r.address) else {
             return;
         };
-        ui.same_line();
-        if crate::ui::controls::ghost(ui, &format!("Open {} in Scene", def.label), "open-in-scene") {
+        let text = format!("Open {} in Scene", def.label);
+        self.op_line(&text);
+        if crate::ui::controls::ghost(ui, &text, "open-in-scene") {
             let block = scene.block(def.kind);
             let index = if f.offset == def.offset {
                 let index = i as usize;
@@ -1800,7 +2259,7 @@ impl Cx<'_, '_> {
                     })
                 })
             };
-            self.actions.push(Action::SetTool(ToolKind::Scenario));
+            self.actions.push(Action::Go(Dest::Tool(ToolKind::Scenario)));
             self.actions
                 .push(Action::Select(index.map(|index| (def.kind, index))));
         }
@@ -2034,5 +2493,393 @@ mod tests {
         assert_eq!(parse_hex(&hex_lines(&b)).unwrap(), b);
         assert_eq!(parse_hex("0a 0"), None);
         assert_eq!(parse_hex("zz"), None);
+    }
+
+    #[test]
+    fn an_insert_or_removal_moves_the_index_of_the_elements_after_it() {
+        assert_eq!(shifted_index(1, &BlockOp::Insert(0)), Some(2));
+        assert_eq!(shifted_index(1, &BlockOp::Insert(1)), Some(2), "the element there moves up");
+        assert_eq!(shifted_index(1, &BlockOp::Insert(2)), Some(1));
+        assert_eq!(shifted_index(1, &BlockOp::Duplicate(1)), Some(1), "the copy goes after it");
+        assert_eq!(shifted_index(2, &BlockOp::Duplicate(1)), Some(3));
+        assert_eq!(shifted_index(2, &BlockOp::Remove(0)), Some(1));
+        assert_eq!(shifted_index(2, &BlockOp::Remove(2)), None);
+        assert_eq!(shifted_index(2, &BlockOp::Remove(3)), Some(2));
+        assert_eq!(shifted_index(2, &BlockOp::Add), Some(2));
+        assert_eq!(shifted_index(0, &BlockOp::Clear), None);
+    }
+
+    /// A tree-node row keeps its summary beside the label at the section's
+    /// column while label and arrow fit it and the summary keeps 120 pt;
+    /// else the summary goes under the label from the row's start.
+    #[test]
+    fn a_node_rows_summary_sits_at_the_column_or_under_its_label() {
+        let beside = NodeLead::measured(30.0, 130.0, 500.0, 20.0, 50.0, 100.0);
+        assert!(beside.beside);
+        assert_eq!((beside.value_x, beside.stop, beside.room), (130.0, 230.0 - GAP, 80.0 - GAP));
+        // A label wider than the column: under it, the label the row's.
+        let long = NodeLead::measured(30.0, 130.0, 500.0, 20.0, 90.0, 100.0);
+        assert!(!long.beside);
+        assert_eq!((long.value_x, long.stop, long.room), (30.0, 630.0, 480.0));
+        // Narrow: the summary would have less than VALUE_MIN.
+        let narrow = NodeLead::measured(30.0, 130.0, 100.0 + VALUE_MIN - 1.0, 20.0, 50.0, 100.0);
+        assert!(!narrow.beside);
+    }
+
+    #[test]
+    fn an_element_rows_commands_go_behind_more_before_its_title_is_squeezed() {
+        assert_eq!(element_title_room(400.0, 60.0, 250.0, 30.0), Ok(150.0));
+        // A short title keeps its own width; a long one ELEMENT_TITLE_MIN.
+        assert_eq!(element_title_room(310.0, 60.0, 250.0, 30.0), Ok(60.0));
+        assert_eq!(element_title_room(309.0, 60.0, 250.0, 30.0), Err(279.0));
+        assert_eq!(element_title_room(250.0 + ELEMENT_TITLE_MIN, 900.0, 250.0, 30.0), Ok(ELEMENT_TITLE_MIN));
+        assert_eq!(element_title_room(20.0, 900.0, 250.0, 30.0), Err(1.0));
+    }
+
+    /// The weapon of `app/tag_tests.rs` on a map whose metadata ends the
+    /// file, so its parts list grows.
+    fn growing_weapon(dir: &std::path::Path) -> (App, Arc<Layout>) {
+        use crate::app::tag_tests;
+        let (mut app, ..) = tag_tests::app_with_registry(dir, tag_tests::map_at_end(), tag_tests::registry());
+        app.dispatch(Action::SetAllowGrowth(true));
+        let (_, _, f) = crate::app::tag_api::resolve(&app.tags, tag_tests::weap_id(), "parts").unwrap();
+        let Kind::Block(child) = f.kind else { panic!("parts is a list") };
+        (app, child)
+    }
+
+    fn parts_op(app: &mut App, child: &Arc<Layout>, op: BlockOp) {
+        use crate::app::tag_tests;
+        let pair = tag_tests::WEAP + 8;
+        app.dispatch(Action::Tag(TagAction::Block { tag: tag_tests::weap_id(), pair, layout: child.clone(), op }));
+    }
+
+    fn select(st: &mut PanelState, doc: &TagDoc, path: &str) {
+        let tag = crate::app::tag_tests::weap_id();
+        let (at, layout, f) = crate::app::tag_api::resolve(doc, tag, path).unwrap();
+        let prefix = path.rfind('.').map_or_else(String::new, |d| path[..=d].to_owned());
+        st.selected = Some(Selected {
+            tag,
+            at,
+            layout,
+            address: at + f.offset,
+            prefix,
+            path: path.to_owned(),
+            shape: doc.shape_rev(),
+            origin: doc.element_origin(tag, at).ok(),
+        });
+    }
+
+    /// The selected row stays on its field when a list changes under it:
+    /// an insert before its element moves it to the next index, one after
+    /// it leaves it, and a removal of its element drops it. An undo, which
+    /// the journal does not cover, finds the element again where it is
+    /// now. The keyboard's pick (what Cmd+V pastes to) moves and goes with
+    /// the selection.
+    #[test]
+    fn the_selection_stays_on_its_field_after_an_insert() {
+        use crate::ui::interact;
+        let dir = std::env::temp_dir().join(format!("h2-editor-fields-keep-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (mut app, child) = growing_weapon(&dir);
+        let tag = crate::app::tag_tests::weap_id();
+        let mut st = PanelState::default();
+        select(&mut st, &app.tags, "parts[1].value");
+        interact::pick_field(tag, "parts[1].value", false);
+        let picked = || interact::picked_field().map(|f| f.path);
+        let value = |app: &App, st: &PanelState| {
+            let s = st.selected.as_ref().unwrap();
+            u32::from_le_bytes(app.tags.read(tag, s.address, 4).unwrap().try_into().unwrap())
+        };
+        assert_eq!(value(&app, &st), 9);
+
+        parts_op(&mut app, &child, BlockOp::Insert(0));
+        st.keep_selection(&app.tags);
+        let s = st.selected.as_ref().unwrap();
+        assert_eq!((s.path.as_str(), s.prefix.as_str()), ("parts[2].value", "parts[2]."));
+        assert_eq!(value(&app, &st), 9, "the same field, at its new address");
+        assert_eq!(st.selected_row(&app.tags, tag).map(|r| r.path), Some("parts[2].value".to_owned()));
+        assert_eq!(picked().as_deref(), Some("parts[2].value"), "Cmd+V goes where the form shows");
+
+        parts_op(&mut app, &child, BlockOp::Insert(3));
+        parts_op(&mut app, &child, BlockOp::Duplicate(0));
+        st.keep_selection(&app.tags);
+        assert_eq!(st.selected.as_ref().unwrap().path, "parts[3].value");
+        assert_eq!(value(&app, &st), 9);
+        assert_eq!(picked().as_deref(), Some("parts[3].value"));
+
+        // The undo takes the copy away: the element is back at index 2.
+        app.dispatch(Action::Undo);
+        st.keep_selection(&app.tags);
+        assert_eq!(st.selected.as_ref().unwrap().path, "parts[2].value", "an undo finds the element");
+        assert_eq!(value(&app, &st), 9);
+        assert_eq!(picked().as_deref(), Some("parts[2].value"));
+
+        select(&mut st, &app.tags, "parts[1].value");
+        interact::pick_field(tag, "parts[1].value", false);
+        parts_op(&mut app, &child, BlockOp::Remove(1));
+        st.keep_selection(&app.tags);
+        assert!(st.selected.is_none(), "its element was removed");
+        assert_eq!(picked(), None, "a paste needs a new pick");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    mod drawn {
+        //! The panel drawn in a real frame (skipped without a wgpu adapter).
+        use dear_imgui_rs::{Condition, WindowFlags};
+
+        use super::super::*;
+        use crate::app::tag_tests;
+        use crate::headless::{Headless, ONE_CONTEXT};
+        use crate::probe::Item;
+
+        const WINDOW: &str = "fields-test";
+
+        /// `tag`'s element at `path` drawn alone in a window `width` wide,
+        /// its rows `indent` in from its left edge, a few frames so the
+        /// layout settles. The actions of the last frame.
+        fn draw(h: &mut Headless, doc: &TagDoc, path: &[(u32, u32)], st: &mut PanelState, width: f32, indent: f32) -> Vec<Action> {
+            let mut actions = Vec::new();
+            for _ in 0..3 {
+                actions.clear();
+                h.draw(|ui| {
+                    ui.window("Fields###fields-test")
+                        .position([0.0, 0.0], Condition::Always)
+                        .size([width, 1000.0], Condition::Always)
+                        .flags(WindowFlags::NO_TITLE_BAR | WindowFlags::NO_SAVED_SETTINGS)
+                        .build(|| {
+                            if indent > 0.0 {
+                                ui.indent_by(indent);
+                            }
+                            panel(ui, doc, tag_tests::weap_id(), path, st, &mut actions);
+                            if indent > 0.0 {
+                                ui.unindent_by(indent);
+                            }
+                        });
+                })
+                .unwrap();
+            }
+            actions
+        }
+
+        fn rect(h: &Headless, label: &str) -> [f32; 4] {
+            h.scene.find(label).unwrap_or_else(|e| panic!("{label}: {e}")).0
+        }
+
+        /// The items the window drew.
+        fn items(h: &Headless) -> Vec<Item> {
+            h.scene.items.iter().filter(|i| i.window.contains(WINDOW)).cloned().collect()
+        }
+
+        /// Nothing the window drew runs past its right edge.
+        fn inside(h: &Headless, width: f32) {
+            for i in items(h) {
+                assert!(i.rect[2] <= width + 0.5, "{} ends at {} past {width}", i.label, i.rect[2]);
+            }
+        }
+
+        /// The item spacing the panel draws with.
+        fn h_spacing() -> f32 {
+            crate::theme::space().item_spacing[0]
+        }
+
+        fn headless() -> Option<(std::sync::MutexGuard<'static, ()>, Headless)> {
+            let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+            Headless::new([1000.0, 1000.0], 1.0).ok().map(|h| (turn, h))
+        }
+
+        fn temp(name: &str) -> std::path::PathBuf {
+            let dir = std::env::temp_dir().join(format!("h2-editor-fields-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            dir
+        }
+
+        /// Wide, every value starts at one column right of its label, on
+        /// its line; narrow, the value goes under its label, from the
+        /// label's start, and nothing runs past the window. A reference row
+        /// is as wide filled as empty, at the same column.
+        #[test]
+        fn field_rows_take_the_section_column_and_stack_when_narrow() {
+            let Some((_turn, mut h)) = headless() else { return };
+            let dir = temp("widths");
+            let (app, ..) = tag_tests::app(&dir);
+            let mut st = PanelState::default();
+
+            draw(&mut h, &app.tags, &[], &mut st, 700.0, 0.0);
+            let (speed, mode) = (rect(&h, "Speed##label"), rect(&h, "Mode##label"));
+            let (speed_v, choose) = (rect(&h, "##v"), rect(&h, "Auto###choose"));
+            assert!(choose[0] >= mode[2] && choose[1] < mode[3], "beside: {mode:?} {choose:?}");
+            assert!((speed_v[0] - choose[0]).abs() < 0.5, "one value column: {speed_v:?} {choose:?}");
+            assert!((speed[0] - mode[0]).abs() < 0.5);
+            inside(&h, 700.0);
+
+            draw(&mut h, &app.tags, &[], &mut st, 170.0, 0.0);
+            let (mode, choose) = (rect(&h, "Mode##label"), rect(&h, "Auto###choose"));
+            assert!(choose[1] >= mode[3] - 0.5, "stacked: {mode:?} {choose:?}");
+            // A selectable's rectangle may take half the item spacing each side.
+            let half = h_spacing() * 0.5;
+            assert!(
+                choose[0] >= mode[0] - 0.5 && choose[0] <= mode[0] + half + 0.5,
+                "from the label's start: {mode:?} {choose:?}"
+            );
+            inside(&h, 170.0);
+
+            // A part's item names the kit; the second part's names no tag.
+            let parts = tag_tests::WEAP + 8 - app.tags.tag(tag_tests::weap_id()).unwrap().address;
+            let mut widths = Vec::new();
+            for index in [0, 1] {
+                draw(&mut h, &app.tags, &[(parts, index)], &mut st, 600.0, 0.0);
+                let (item, button) = (rect(&h, "Item##label"), rect(&h, "###ref-pick"));
+                let value = rect(&h, "##v0");
+                assert!(button[0] >= item[2] && button[1] < item[3], "beside its label: {item:?} {button:?}");
+                assert!((button[0] - value[0]).abs() < 0.5, "the section's column: {button:?} {value:?}");
+                inside(&h, 600.0);
+                widths.push(button[2] - button[0]);
+            }
+            assert!((widths[0] - widths[1]).abs() < 0.5, "filled and empty alike: {widths:?}");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        /// Rows indented deep into a narrow window stack, their labels
+        /// whole (never the cut `###label-` id), and stay inside it.
+        #[test]
+        fn deep_indentation_stacks_the_rows_inside_the_window() {
+            let Some((_turn, mut h)) = headless() else { return };
+            let dir = temp("deep");
+            let (app, ..) = tag_tests::app(&dir);
+            let mut st = PanelState::default();
+            draw(&mut h, &app.tags, &[], &mut st, 420.0, 250.0);
+            let (mode, choose) = (rect(&h, "Mode##label"), rect(&h, "Auto###choose"));
+            assert!(mode[0] >= 250.0, "indented: {mode:?}");
+            assert!(choose[1] >= mode[3] - 0.5, "stacked: {mode:?} {choose:?}");
+            inside(&h, 420.0);
+            let rows: Vec<_> = st.drawn.iter().map(|d| d.path.as_str()).collect();
+            assert_eq!(rows, ["speed", "flags", "mode", "parts"]);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        /// A field no definition names is a row of its own in the Unnamed
+        /// fields group, in the group's column, with **Show as**.
+        #[test]
+        fn an_unnamed_field_is_a_row_with_show_as() {
+            let Some((_turn, mut h)) = headless() else { return };
+            let dir = temp("unnamed");
+            let (app, ..) = tag_tests::app_partial(&dir);
+            let mut st = PanelState::default();
+            st.settings.unnamed = true;
+            draw(&mut h, &app.tags, &[], &mut st, 600.0, 0.0);
+            let row = st.drawn.iter().find(|d| d.path == "+0x6").expect("the unnamed row is drawn");
+            assert!(!row.edited);
+            let label = rect(&h, &format!("{}##label", row.label));
+            let show_as = rect(&h, "show-as");
+            assert!(show_as[0] > label[2] && show_as[1] < label[3], "{label:?} {show_as:?}");
+            inside(&h, 600.0);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        /// A search hit in a folded list opens it on the hit's element: the
+        /// field is drawn, and the focus is spent.
+        #[test]
+        fn a_search_into_a_folded_list_opens_it_on_the_hit() {
+            let Some((_turn, mut h)) = headless() else { return };
+            let dir = temp("search");
+            let (app, ..) = tag_tests::app(&dir);
+            let tag = tag_tests::weap_id();
+            let mut st = PanelState::default();
+            draw(&mut h, &app.tags, &[], &mut st, 600.0, 0.0);
+            assert!(!st.drawn.iter().any(|d| d.path.starts_with("parts[")), "the list is folded");
+
+            let issues = crate::play::issues::IssueIndex::empty();
+            let found = find::find(&app.tags, tag, "", Link::Off, issues, "value", false, false).unwrap();
+            let paths: Vec<&str> = found.hits.iter().filter_map(|hit| hit.row["path"].as_str()).collect();
+            assert!(paths.contains(&"parts[1].value"), "{paths:?}");
+            let focus = crate::app::tag_api::field_focus(&app.tags, tag, "parts[1].value").unwrap();
+            st.focus_field(tag, focus);
+            draw(&mut h, &app.tags, &[], &mut st, 600.0, 0.0);
+            assert!(st.drawn.iter().any(|d| d.path == "parts[1].value"), "{:?}", st.drawn);
+            assert!(!st.has_field_focus(tag), "the focus is spent");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        /// A list of 300 elements: one line a row, so the clipper draws only
+        /// what shows; the rows the panel counts stay the element's own;
+        /// the filter box is there; and the open element's fields are drawn.
+        #[test]
+        fn a_large_list_draws_a_bounded_number_of_rows() {
+            let Some((_turn, mut h)) = headless() else { return };
+            let dir = temp("large");
+            let (mut app, child) = super::growing_weapon(&dir);
+            for _ in 0..298 {
+                super::parts_op(&mut app, &child, BlockOp::Add);
+            }
+            let tag = tag_tests::weap_id();
+            let (n, _) = app.tags.block(tag, tag_tests::WEAP + 8, &child).unwrap();
+            assert_eq!(n, 300);
+            let mut st = PanelState::default();
+            let focus = crate::app::tag_api::field_focus(&app.tags, tag, "parts[150].value").unwrap();
+            st.focus_field(tag, focus);
+            for width in [700.0, 260.0] {
+                draw(&mut h, &app.tags, &[], &mut st, width, 0.0);
+                let rows: Vec<_> = st.drawn.iter().map(|d| d.path.as_str()).collect();
+                assert_eq!(rows, ["speed", "flags", "mode", "parts", "parts[150].item", "parts[150].value"], "{width}");
+                assert!(items(&h).len() < 300, "{width}: {} items for 300 elements", items(&h).len());
+                assert!(h.scene.find(&format!("##filter{:x}", tag_tests::WEAP + 8)).is_ok(), "{width}");
+                inside(&h, width);
+            }
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        fn speed(app: &App) -> f32 {
+            let b = app.tags.read(tag_tests::weap_id(), tag_tests::WEAP, 4).unwrap();
+            f32::from_le_bytes([b[0], b[1], b[2], b[3]])
+        }
+
+        fn key(app: &App, id: TagId) -> String {
+            let t = app.tags.tag(id).unwrap();
+            format!("tag:{}:{}", group_text(t.group), t.name)
+        }
+
+        /// The Tags tool's form, in the whole studio: a drag on Speed is one
+        /// undo step; a double-click types a value that Tab keeps; and the
+        /// edit is there, marked, after a trip to another tab and back.
+        #[test]
+        fn a_number_row_drags_types_and_keeps_its_edit_over_a_tab_trip() {
+            use crate::script::{Button, Step};
+            let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+            let Ok(mut h) = Headless::new([1280.0, 1100.0], 1.0) else { return };
+            let dir = temp("studio");
+            let (mut app, ..) = tag_tests::app(&dir);
+            let (weap, kit) = (tag_tests::weap_id(), scenario_edit::fixture::id(3));
+            h.step(&mut app, &Step::Wait(4)).unwrap();
+            app.go(Dest::Key(key(&app, weap))).unwrap();
+            h.step(&mut app, &Step::Wait(4)).unwrap();
+
+            // The value starts a gutter past the label item's end.
+            let label = rect(&h, "Speed##label");
+            let (x, y) = (label[2] + 24.0, (label[1] + label[3]) * 0.5);
+            h.step(&mut app, &Step::Move(format!("{x},{y}"))).unwrap();
+            h.step(&mut app, &Step::Down).unwrap();
+            h.step(&mut app, &Step::Move(format!("{},{y}", x + 60.0))).unwrap();
+            h.step(&mut app, &Step::Up).unwrap();
+            assert!(speed(&app) > 2.5, "dragged to {}", speed(&app));
+            app.dispatch(Action::Undo);
+            assert_eq!(speed(&app), 2.5, "the drag is one undo step");
+
+            h.step(&mut app, &Step::Click(format!("{x},{y}"), Button::Double)).unwrap();
+            h.step(&mut app, &Step::Type("4".into())).unwrap();
+            h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Tab, 1)).unwrap();
+            assert_eq!(speed(&app), 4.0, "Tab keeps the typed value");
+
+            app.go(Dest::Key(key(&app, kit))).unwrap();
+            h.step(&mut app, &Step::Wait(3)).unwrap();
+            assert_eq!(app.front_doc(), Some(crate::app::Doc::Tag(kit)));
+            app.go(Dest::Key(key(&app, weap))).unwrap();
+            h.step(&mut app, &Step::Wait(3)).unwrap();
+            assert_eq!(speed(&app), 4.0);
+            let row = h.studio.tags.panel.drawn.iter().find(|d| d.path == "speed").expect("the form is drawn again");
+            assert!(row.edited, "marked edited after the trip");
+            drop(turn);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
 }

@@ -251,6 +251,7 @@ mod tests {
     use guest_layout::entry::Regs;
 
     use super::*;
+    use crate::damage::guest::GuestMem;
     use crate::damage::guest::fake::{Mem, delegate_guest_mem};
     use crate::lights::block_on;
 

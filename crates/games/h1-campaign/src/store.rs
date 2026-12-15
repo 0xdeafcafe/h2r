@@ -180,7 +180,7 @@ mod tests {
                 }),
             })
         };
-        for ch in [b'a', b'b'] {
+        for ch in *b"ab" {
             let bytes = export(ch, 2);
             let scripts = script_tables(&key, &bytes).unwrap();
             assert_eq!(scripts.strings(), &[ch, 0]);

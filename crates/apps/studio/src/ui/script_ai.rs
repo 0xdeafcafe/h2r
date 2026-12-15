@@ -56,7 +56,7 @@ impl DraftAi {
                 }
             }
             if let Some(error) = &self.error {
-                crate::ui::message::line(ui, "script_ai-1", &error, theme::ERROR);
+                crate::ui::message::line(ui, "script_ai-1", error, theme::ERROR);
             }
         }
     }

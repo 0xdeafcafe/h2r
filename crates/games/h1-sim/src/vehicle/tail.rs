@@ -192,15 +192,18 @@ pub fn crash(pose: &Pose, saved: [f32; 3], records: &[Record], tail: &TailWords,
 /// at the contact, just above the surface, facing half the normal plus
 /// the slide's direction times `cos 30`.
 ///
-/// Each effect also says whether the point rolls: a point that is not
-/// metallic (a tyre) whose slide across its forward (`+0x10`) is no more
-/// than the same 0.03. Halo 1 plays both alike; a host that tells a rolling
-/// tyre from a sliding one (Halo 2's contact holds do) reads it.
+/// Each effect names its mass point and says whether the point rolls: a
+/// point that is not metallic (a tyre) whose slide across its forward
+/// (`+0x10`) is no more than the same 0.03. Halo 1 plays both alike; a
+/// host that keeps a hold per point and tells a rolling tyre from a
+/// sliding one (Halo 2's contact holds do) reads them. This is the skid
+/// measure: the state's `slide` is the driver's sideways throttle
+/// (`0x3977a`), which a wheeled vehicle's turn leaves at 0.
 pub fn material_effects(records: &[Record], phys: &Phys, tail: &TailWords, events: &mut Vec<StepEvent>) {
     if !tail.material_effects {
         return;
     }
-    for (r, mp) in records.iter().zip(&phys.points) {
+    for (i, (r, mp)) in records.iter().zip(&phys.points).enumerate() {
         if r.flags & flag::GROUND == 0 {
             continue;
         }
@@ -220,6 +223,7 @@ pub fn material_effects(records: &[Record], phys: &Phys, tail: &TailWords, event
         ];
         let metal = mp.flags & METALLIC != 0;
         events.push(StepEvent::MaterialEffect {
+            point: i as u8,
             material: h2_material(r.material),
             position,
             direction,

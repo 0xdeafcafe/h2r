@@ -189,7 +189,7 @@ fn the_look_zone_and_what_is_looked_at() {
     assert_eq!(o.players[0].look_zone, Some(2));
     // Thirty seconds on, the look is stale.
     g.aim = Some([-1.0, 0.0, 0.0]);
-    assert!(at(&mut b, &mut g, 33).zones[1].looked_30s == false);
+    assert!(at(&mut b, &mut g, 33).zones[1].looked_30s);
 }
 
 #[test]

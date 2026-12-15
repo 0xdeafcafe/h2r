@@ -30,6 +30,8 @@ mod pane;
 pub use pane::*;
 mod page;
 pub use page::*;
+mod framing;
+pub use framing::{Framing, centred, framing_flags, framing_items, picture_room};
 
 /// The mark that ends a menu's label. It is recorded in [`Drawn::shown`] and
 /// drawn as a stroke (`theme::chevron`), never as text, so the fonts need
@@ -412,6 +414,26 @@ pub fn segmented_width(ui: &Ui, options: &[String]) -> f32 {
     tabs + theme::SEGMENT_GAP * options.len().saturating_sub(1) as f32
 }
 
+/// One of `options` in `width`: the [`segmented`] tabs while they fit,
+/// else a compact menu that names `label` and the current option and
+/// lists every option, so none is cut at the pane's edge. The tabs keep
+/// their `{id}-{i}` IDs, as do the menu's rows; the menu is `id`. The
+/// index picked.
+pub fn choice(ui: &Ui, label: &str, options: &[&str], id: &str, selected: usize, width: f32) -> Option<usize> {
+    let owned: Vec<String> = options.iter().map(|o| (*o).to_owned()).collect();
+    if segmented_width(ui, &owned) <= width {
+        return segmented(ui, options, id, selected);
+    }
+    let current = options.get(selected).copied().unwrap_or("\u{2014}");
+    rich_menu(ui, &format!("{label}: {current}"), id, label, || {
+        options
+            .iter()
+            .enumerate()
+            .map(|(i, o)| MenuItem::new(i, format!("{id}-{i}"), "", *o, "").current(i == selected).row())
+            .collect()
+    })
+}
+
 /// Whether `n` options are a choice: a segmented control of one is not drawn.
 fn has_choice(n: usize) -> bool {
     n > 1
@@ -539,7 +561,7 @@ fn anchor_below(ui: &Ui) {
     unsafe {
         dear_imgui_rs::sys::igSetNextWindowPos(
             dear_imgui_rs::sys::ImVec2_c { x: x.min(room).max(0.0), y: y + 2.0 },
-            dear_imgui_rs::sys::ImGuiCond_Always as i32,
+            dear_imgui_rs::sys::ImGuiCond_Always,
             dear_imgui_rs::sys::ImVec2_c { x: 0.0, y: 0.0 },
         );
     }
@@ -555,7 +577,7 @@ pub fn next_popup_at(at: [f32; 2], ui: &Ui) {
     unsafe {
         dear_imgui_rs::sys::igSetNextWindowPos(
             dear_imgui_rs::sys::ImVec2_c { x: at[0].min(room).max(0.0), y: at[1] },
-            dear_imgui_rs::sys::ImGuiCond_Always as i32,
+            dear_imgui_rs::sys::ImGuiCond_Always,
             dear_imgui_rs::sys::ImVec2_c { x: 0.0, y: 0.0 },
         );
     }
@@ -995,7 +1017,6 @@ pub fn switch(ui: &Ui, text: &str, id: &str, on: bool) -> bool {
     dl.add_circle(knob, 5.0, ink(if on { theme::TEXT } else { theme::DIM })).filled(true).build();
     let ty = y0 + ((h - ui.text_line_height()) * 0.5).round();
     dl.add_text([x + SWITCH_W + 8.0, ty], ink(theme::TEXT), text);
-    drop(dl);
     theme::nav_ring(ui);
     record(Kind::Toggle, &label);
     clicked
@@ -1197,7 +1218,7 @@ fn place_dialog(ui: &Ui, min: [f32; 2], max: [f32; 2]) {
     unsafe {
         dear_imgui_rs::sys::igSetNextWindowPos(
             dear_imgui_rs::sys::ImVec2_c { x: x + w * 0.5, y: y + h * 0.5 },
-            dear_imgui_rs::sys::ImGuiCond_Appearing as i32,
+            dear_imgui_rs::sys::ImGuiCond_Appearing,
             dear_imgui_rs::sys::ImVec2_c { x: 0.5, y: 0.5 },
         );
     }
@@ -1393,7 +1414,6 @@ mod tests {
     fn a_frame_in_the_grammar_has_no_findings() {
         let drawn = [
             d(Kind::Tool, "\u{e151}##bar-studio", "##studio-bar"),
-            d(Kind::Menu, "Workspace \u{25be}###bar-workspace", "##studio-bar"),
             d(Kind::Menu, "Content \u{25be}###bar-content", "##studio-bar"),
             d(Kind::Menu, "Engine \u{25be}###bar-engine", "##studio-bar"),
             d(Kind::Menu, "Unsaved content package \u{25be}###bar-writes", "##studio-bar"),

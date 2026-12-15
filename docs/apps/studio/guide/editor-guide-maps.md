@@ -286,6 +286,11 @@ package's edit lines for the map (`edits/<map>.yaml`), and the document
 tab shows a `*` until **File > Save** (Cmd+S) writes the package's files.
 Saving keeps the disc or loose source map intact.
 
+A package holds tag edits and level geometry. Moved, added or removed
+objects (placements) are not edit lines: Save says they are not saved,
+keeps the `*`, and opens **Export map...** for them. Quitting asks the
+same way and offers **Export map...** in place of Save.
+
 A package is small: it holds only the difference from your disc's map,
 plus a description. The game finds it at boot. Pick it from
 **Change Map > Mods** when a slot is available.
@@ -297,7 +302,8 @@ package name when the two differ.
 
 **As a whole `.map` file.** Choose **File > Export map...**
 (Shift+Cmd+S) and pick the destination in your system's save window. The
-file is for use outside the game's package set.
+file is for use outside the game's package set. It is a copy: **Save**
+keeps writing where it did before.
 
 ### Playing your edited map
 

@@ -201,3 +201,80 @@ fn a_branch_makes_what_it_holds_and_what_follows_inferred() {
     let p = read(empty, "s", &|_| false).unwrap();
     assert_eq!((p.open, p.shots.iter().any(|s| s.open)), (0, false));
 }
+
+/// A Halo 2 cutscene as `01b_spacestation`'s `c01_outro_scene_06` is
+/// written: camera and actors on animations at one anchor, sleeps on
+/// what is left of the camera's, then a tail after it.
+pub(super) const SCENE: &str = r#"(script static void scene_06
+  (begin
+    (scene_06_setup)
+    (camera_set_animation_relative "objects\\characters\\cinematic_camera\\scene\\scene" scene_06 none anchor_flag)
+    (custom_animation_relative chief "objects\\characters\\masterchief\\scene\\scene" chief_06 false anchor)
+    (scenery_animation_start_relative pickle "objects\\pickle\\scene\\scene" pickle_06 anchor)
+    (sleep
+      (-
+        (camera_time) sound_offset))
+    (sound_impulse_predict "sound\\scene_fol")
+    (sleep
+      (camera_time))
+    (fade_out 0.0 0.0 0.0 0)
+    (sleep 69)
+    (scene_06_cleanup)))
+"#;
+
+fn scene_frames(graph: &str, animation: &str) -> Option<u32> {
+    match (graph, animation) {
+        (r"objects\characters\cinematic_camera\scene\scene", "scene_06") => Some(60),
+        (r"objects\characters\masterchief\scene\scene", "chief_06") => Some(58),
+        (r"objects\pickle\scene\scene", "pickle_06") => Some(60),
+        _ => None,
+    }
+}
+
+/// [`SCENE`] read with its animations' lengths and `sound_offset` 15.
+pub(super) fn scene() -> SetPiece {
+    let is_script = |n: &str| n.starts_with("scene_06_");
+    let global = |n: &str| (n == "sound_offset").then_some(15.0);
+    let lookup = Lookup { is_script: &is_script, frames: &scene_frames, global: &global };
+    read_in(SCENE, "scene_06", &lookup).unwrap()
+}
+
+#[test]
+fn a_camera_animation_is_one_timed_shot_and_its_actors_play_their_frames() {
+    let p = scene();
+    // The animation, then the 69-tick tail; nothing open.
+    assert_eq!((p.ticks, p.open), (129, 0));
+    let shots: Vec<_> = p.shots.iter().map(|s| (s.start, s.ticks, s.open, s.sleep.is_some())).collect();
+    // The shot ends with its animation, and no literal sleep retimes it.
+    assert_eq!(shots, [(0, 60, false, false)]);
+    let cues: Vec<_> = p
+        .actors
+        .iter()
+        .map(|a| (a.name.as_str(), a.cues[0].tick, a.cues[0].ticks, a.span()))
+        .collect();
+    assert_eq!(cues, [("chief", 0, Some(58), (0, 58)), ("pickle", 0, Some(60), (0, 60))]);
+    // The sleeps on the camera are counted, on their own track; the calls
+    // after them are at their real ticks.
+    let calls: Vec<_> = p
+        .calls
+        .iter()
+        .filter(|c| matches!(c.call.as_str(), "sleep" | "fade_out" | "scene_06_cleanup"))
+        .map(|c| (c.call.as_str(), c.track, c.tick, c.ticks, c.after_open))
+        .collect();
+    assert_eq!(
+        calls,
+        [
+            ("sleep", COUNTED, 0, Some(45), false),
+            ("sleep", COUNTED, 45, Some(15), false),
+            ("fade_out", "fade", 60, Some(0), false),
+            ("scene_06_cleanup", "script", 129, None, false),
+        ]
+    );
+    assert!(retime(SCENE, &p, 0, 90).is_err());
+
+    // Without the map, the same source reads as before: untimed.
+    let bare = read(SCENE, "scene_06", &|n| n.starts_with("scene_06_")).unwrap();
+    assert_eq!((bare.ticks, bare.open), (69, 2));
+    assert!(bare.shots[0].open);
+    assert_eq!(bare.actors[0].cues[0].ticks, None);
+}

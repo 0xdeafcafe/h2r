@@ -24,7 +24,7 @@ use super::game_variants::{self, VariantsEdit};
 use crate::app::films;
 use crate::app::forge_variants;
 use crate::app::rules_edit;
-use crate::app::{Action, App};
+use crate::app::App;
 use crate::play::mode::Mode;
 
 /// The page's address kind (`game-content:library`), for the frame that
@@ -45,10 +45,12 @@ pub enum RowKind {
     MapVariant,
     /// A recorded game.
     Film,
+    /// A clip of a film: Theater's saved range (`films.clips.*`).
+    Clip,
 }
 
 impl RowKind {
-    pub const ALL: [Self; 5] = [Self::GameType, Self::Script, Self::Variant, Self::MapVariant, Self::Film];
+    pub const ALL: [Self; 6] = [Self::GameType, Self::Script, Self::Variant, Self::MapVariant, Self::Film, Self::Clip];
 
     /// The kind's word (`game_content.list {kind}`).
     pub fn word(self) -> &'static str {
@@ -58,6 +60,7 @@ impl RowKind {
             Self::Variant => "variant",
             Self::MapVariant => "map-variant",
             Self::Film => "film",
+            Self::Clip => "clip",
         }
     }
 
@@ -68,6 +71,7 @@ impl RowKind {
             Self::Variant => "Game variant",
             Self::MapVariant => "Map variant",
             Self::Film => "Film",
+            Self::Clip => "Clip",
         }
     }
 
@@ -88,7 +92,7 @@ pub enum RowAction {
     MapSetup,
     /// Start it: a map mode's own test, else Launch on the open level.
     Playtest,
-    /// A map variant in Forge, a film in the player.
+    /// A map variant in Forge, a film or a clip in the player.
     Open,
 }
 
@@ -138,7 +142,7 @@ pub struct Row {
     /// variant (`type:slayer`, `script:siege`, `firefight`,
     /// `variant:<path>`), an asset id for a package item or a saved map
     /// variant (`item:<package>:<n>`, `forge:<map>:<file>`), and
-    /// `film:<path>` for a film.
+    /// `film:<path>` for a film, `clip:<from>-<to>:<film>` for a clip.
     pub id: String,
     pub kind: RowKind,
     pub title: String,
@@ -188,6 +192,14 @@ impl Row {
             "actions": self.actions.iter().map(|a| a.word()).collect::<Vec<_>>(),
         })
     }
+}
+
+/// A clip's row id and page key: its range, then its film's file (its
+/// film id when the file is gone), `clip:<from>-<to>:<film>`
+/// ([`crate::app::App::open_page`]).
+pub fn clip_id(c: &films::ClipRow) -> String {
+    let film = c.film_path.as_ref().map_or_else(|| c.clip.film.clone(), |p| p.display().to_string());
+    format!("clip:{}-{}:{film}", c.clip.from_tick, c.clip.to_tick)
 }
 
 /// A `.h2variant` of the `game-variants` folder, read.
@@ -522,6 +534,27 @@ impl App {
                 path: Some(f.path.clone()),
             });
         }
+        for c in &self.films.clips {
+            let (checks, ok) = match &c.problem {
+                Some(why) => (why.clone(), false),
+                None => ("Replays".to_owned(), true),
+            };
+            rows.push(Row {
+                id: clip_id(c),
+                kind: RowKind::Clip,
+                title: c.title(),
+                source: "Theater's clips".to_owned(),
+                settings: format!("{} \u{b7} {}", films::clock(c.seconds()), films::title_words(&c.map)),
+                checks,
+                ok,
+                usage: String::new(),
+                game_type: None,
+                map_mode: None,
+                actions: vec![RowAction::Open],
+                plays: None,
+                path: c.film_path.clone(),
+            });
+        }
         rows
     }
 
@@ -535,6 +568,26 @@ impl App {
             self.game_setup.rows = Some((self.films.scanned, rows));
         }
         &self.game_setup.rows.as_ref().expect("just read").1
+    }
+
+    /// The rows Game content shows now: [`Self::game_content_cached`]
+    /// with its kind and search applied.
+    pub fn game_content_shown(&mut self) -> Vec<Row> {
+        let kind = self.game_setup.content_kind;
+        let query = self.game_setup.content_query.clone();
+        self.game_content_cached()
+            .iter()
+            .filter(|r| kind.is_none_or(|k| r.kind == k) && r.matches(&query))
+            .cloned()
+            .collect()
+    }
+
+    /// The row the inspector shows: the pick while it is among the rows
+    /// shown. A pick the kind or the search hides has no inspector, so no
+    /// action runs on a row out of sight; it comes back with the row.
+    pub fn game_content_selected(&mut self) -> Option<Row> {
+        let pick = self.game_setup.content_pick.clone()?;
+        self.game_content_shown().into_iter().find(|r| r.id == pick)
     }
 
     /// Why `act` cannot run on `row` now, in words; `None` when it can. A
@@ -592,11 +645,15 @@ impl App {
                     // the Game variants page edits it on its own.
                     None => self.show_variants_page(),
                 }
-                if act == RowAction::EditVariants
-                    && row.kind == RowKind::Variant
-                    && let Some(path) = &row.path
-                {
-                    let edit = VariantsEdit::File(path.clone());
+                let variant = (act == RowAction::EditVariants && row.kind == RowKind::Variant)
+                    .then(|| row.path.clone())
+                    .flatten();
+                if waits && let Some(held) = &mut self.game_setup.game_type.held {
+                    // The script asks first: the variant waits with the
+                    // rest of the request, and opens once it goes through.
+                    held.variant = variant;
+                } else if let Some(path) = variant {
+                    let edit = VariantsEdit::File(path);
                     if discard {
                         self.variants_apply_now(edit)?;
                     } else {
@@ -618,27 +675,24 @@ impl App {
                     Ok(format!("started {}", row.title))
                 }
             },
-            RowAction::Open => match row.kind {
-                RowKind::Film => {
-                    let path = row.path.clone().ok_or("the film has no file")?;
-                    self.open_film(&path);
-                    Ok(format!("opened {}", row.title))
-                }
-                _ => {
-                    self.perform(Action::OpenAsset { asset: row.id.clone(), map: None }, false).map_err(|r| r.to_string())?;
-                    Ok(format!("opened {} in Forge", row.title))
-                }
-            },
+            // A row's id is its key: the one resolver opens a film or a
+            // clip on the Captures page and a map variant in Forge.
+            RowAction::Open => {
+                self.open_page(&row.id)?;
+                Ok(match row.kind {
+                    RowKind::MapVariant => format!("opened {} in Forge", row.title),
+                    _ => format!("opened {}", row.title),
+                })
+            }
         }
     }
 
     /// The Game variants page of Game setup, for a variant with no game
     /// type here.
     fn show_variants_page(&mut self) {
-        self.game_setup.page = super::SetupPage::Variants;
-        self.game_setup.hub = false;
-        self.game_setup.opened = true;
-        self.open_doc(crate::app::Doc::GameSetup);
+        if let Err(why) = self.open_page("game-variants") {
+            self.error(why);
+        }
     }
 
     /// The page as `game_content.list` states it: the rows that match

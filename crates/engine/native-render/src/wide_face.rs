@@ -56,7 +56,7 @@ pub fn hides_hud(id: u64) -> bool {
 
 /// The cube face index a face's pose id names.
 pub fn face_of_id(id: u64) -> Option<u8> {
-    is_face_id(id).then(|| ((id >> FACE_SHIFT) & FACE_MASK) as u8)
+    is_face_id(id).then_some(((id >> FACE_SHIFT) & FACE_MASK) as u8)
 }
 
 /// A face to draw: its index (`wide::Face::index`) and the orientation

@@ -3,11 +3,15 @@
 //!
 //! * [`to_pc`] takes one Xbox LOD chain (as stored: swizzled or linear
 //!   with a 64-byte pitch, cube faces padded to 128 bytes) and gives the PC
-//!   chain: row-major, tightly packed, the 16-bit and palettised formats
-//!   widened to `A8R8G8B8`, `AY8` widened to `A8Y8`.
+//!   chain: row-major, tightly packed, the 16-bit formats widened to
+//!   `A8R8G8B8`, P8 bump to `X8R8G8B8` or `A8R8G8B8` through the game's
+//!   bump palette ([`to_pc_with_bump_palette`]), `AY8` widened to `A8Y8`.
 //! * [`from_pc`] goes the other way for loading a PC map in this engine:
 //!   the format is kept and the pixels laid out as the Xbox decoders read
 //!   them (`assets::bitmap`).
+//! * [`lightmap_from_pc`] and [`lightmap_to_pc`] take a lightmap page
+//!   between Vista's `A8R8G8B8` and the Xbox's P8, through the palette its
+//!   `ltmp` pairs it with.
 //! * [`pack_vista`] / [`unpack_vista`] and [`pack_mcc`] / [`unpack_mcc`]
 //!   are the containers a PC LOD is stored in.
 //!
@@ -24,6 +28,10 @@ pub const FLAG_PALETTIZED: u16 = 1 << 2;
 pub const FLAG_SWIZZLED: u16 = 1 << 3;
 /// Element `flags` bit 4: one level, row-major.
 pub const FLAG_LINEAR: u16 = 1 << 4;
+/// Element `flags` bit 12: set on every swizzled uncompressed image of the
+/// Xbox maps checked (the P8 lightmap pages included) and on no Vista
+/// lightmap page; what the engine makes of it is not known.
+pub const FLAG_XBOX_12: u16 = 1 << 12;
 /// Element `flags` bit 13, set on the PC elements of most images.
 pub const FLAG_PC: u16 = 1 << 13;
 /// Xbox cube faces are padded to this many bytes (the last face is not).
@@ -258,7 +266,7 @@ impl Morton {
                 .map(|v| {
                     let (mut out, mut src, mut m) = (0u32, v, mask);
                     while m != 0 {
-                        let low = m & m.wrapping_neg();
+                        let low = m.isolate_lowest_one();
                         if src & 1 != 0 {
                             out |= low;
                         }
@@ -375,16 +383,31 @@ impl Widen<'_> {
 /// P8 bump is refused here: its colours are the game's bump table, which
 /// the tag does not hold. Use [`to_pc_with_bump_palette`].
 pub fn to_pc(xbox: &Image) -> Result<Image> {
-    convert_to_pc(xbox, None)
+    convert_to_pc(xbox, Through::Nothing)
 }
 
-/// [`to_pc`], with P8 bump widened to `A8R8G8B8` through `palette` (the
-/// game's bump colour table, `A8R8G8B8` entries).
+/// [`to_pc`], with P8 bump widened through `palette` (the game's bump
+/// colour table, `A8R8G8B8` entries: the scene palette of the disc's
+/// `default.xbe`, `crate::lighting::scene_palette`). The result is
+/// `X8R8G8B8` when every texel of the chain takes an opaque entry and
+/// `A8R8G8B8` otherwise, as the Vista maps store the same-named bitmaps
+/// (docs/formats/tags/pc-bitmaps.md).
 pub fn to_pc_with_bump_palette(xbox: &Image, palette: &[u32; 256]) -> Result<Image> {
-    convert_to_pc(xbox, Some(palette))
+    convert_to_pc(xbox, Through::Bump(palette))
 }
 
-fn convert_to_pc(x: &Image, palette: Option<&[u32; 256]>) -> Result<Image> {
+/// The palette a P8 image widens through on the way to the PC.
+#[derive(Clone, Copy)]
+enum Through<'a> {
+    /// None: P8 and P8 bump are refused.
+    Nothing,
+    /// The game's bump palette, for P8 bump.
+    Bump(&'a [u32; 256]),
+    /// The palette the `ltmp` pairs a lightmap page with, for P8.
+    Lightmap(&'a [u32; 256]),
+}
+
+fn convert_to_pc(x: &Image, through: Through<'_>) -> Result<Image> {
     use PixelFormat as F;
     let s = Shape::of(x)?;
     let t = texel(x.format)?;
@@ -401,17 +424,18 @@ fn convert_to_pc(x: &Image, palette: Option<&[u32; 256]>) -> Result<Image> {
     if linear && (s.levels != 1 || s.faces != 1 || s.d != 1) {
         return Err(Error::Invalid("linear Xbox image with levels, faces or slices"));
     }
-    let (format, widen) = match x.format {
-        F::Argb4444 => (F::Argb8888, Widen::Argb4444),
-        F::Argb1555 => (F::Argb8888, Widen::Argb1555),
-        F::Rgb565 => (F::Argb8888, Widen::Rgb565),
-        F::Ay8 => (F::A8Y8, Widen::Ay8),
-        F::P8Bump => match palette {
-            Some(p) => (F::Argb8888, Widen::Palette(p)),
-            None => return Err(Error::Invalid("P8 bump needs the game's bump palette (to_pc_with_bump_palette)")),
-        },
-        F::P8 => return Err(Error::Invalid("P8 has no palette in the tag; not converted")),
-        f => (f, Widen::Copy),
+    let lightmap = matches!(through, Through::Lightmap(_));
+    let (mut format, widen) = match (x.format, through) {
+        (F::P8, Through::Lightmap(p)) => (F::Argb8888, Widen::Palette(p)),
+        (_, Through::Lightmap(_)) => return Err(Error::Invalid("a lightmap page that is not P8 has no palette to widen through")),
+        (F::Argb4444, _) => (F::Argb8888, Widen::Argb4444),
+        (F::Argb1555, _) => (F::Argb8888, Widen::Argb1555),
+        (F::Rgb565, _) => (F::Argb8888, Widen::Rgb565),
+        (F::Ay8, _) => (F::A8Y8, Widen::Ay8),
+        (F::P8Bump, Through::Bump(p)) => (F::Argb8888, Widen::Palette(p)),
+        (F::P8Bump, _) => return Err(Error::Invalid("P8 bump needs the game's bump palette (to_pc_with_bump_palette)")),
+        (F::P8, _) => return Err(Error::Invalid("P8 has no palette in the tag; not converted (a lightmap page: lightmap_to_pc)")),
+        (f, _) => (f, Widen::Copy),
     };
     let levels = if dxt { s.levels.min(stored_dxt_levels(s.w, s.h)) } else { s.levels };
     let mut out = Vec::new();
@@ -439,9 +463,19 @@ fn convert_to_pc(x: &Image, palette: Option<&[u32; 256]>) -> Result<Image> {
         face_start += (at - face_start).next_multiple_of(XBOX_FACE_ALIGN);
         cap(out.len())?;
     }
+    if lightmap {
+        // Vista's lightmap pages: A8R8G8B8, bits 3, 12 and 13 clear.
+        let flags = x.flags & !(FLAG_SWIZZLED | FLAG_XBOX_12 | FLAG_PALETTIZED);
+        return Ok(x.reshaped(format, levels, flags, out));
+    }
     let mut flags = (x.flags & !FLAG_SWIZZLED) | FLAG_PC;
     if matches!(widen, Widen::Palette(_)) {
         flags &= !FLAG_PALETTIZED;
+        // Bump palette entries are opaque or clear; a chain that takes no
+        // clear entry has no alpha to keep.
+        if out.as_chunks::<4>().0.iter().all(|t| t[3] == 0xff) {
+            format = F::Xrgb8888;
+        }
     }
     Ok(x.reshaped(format, levels, flags, out))
 }
@@ -527,6 +561,102 @@ pub fn from_pc(pc: &Image) -> Result<Image> {
         flags |= FLAG_SWIZZLED;
     }
     Ok(pc.reshaped(pc.format, levels, flags, out))
+}
+
+/// An Xbox P8 lightmap page in Vista's form: each index widened to its
+/// entry of `palette` (the `ltmp` palette the page's render infos name),
+/// row-major `A8R8G8B8`; `flags` loses bits 2, 3 and 12 and does not gain
+/// bit 13, as Vista's lightmap pages hold them. A page that is not P8 is
+/// refused.
+pub fn lightmap_to_pc(xbox: &Image, palette: &[u32; 256]) -> Result<Image> {
+    convert_to_pc(xbox, Through::Lightmap(palette))
+}
+
+/// How a lightmap page's texels fit the palette [`lightmap_from_pc`] took
+/// them through, over every level of the chain.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PaletteFit {
+    /// Texels.
+    pub texels: u32,
+    /// Texels equal to their entry (all four bytes).
+    pub exact: u32,
+    /// Texels with alpha below 255: Vista's fill outside the page's charts.
+    pub translucent: u32,
+    /// The largest colour channel difference between an opaque texel and
+    /// its entry.
+    pub max_error: u8,
+}
+
+impl PaletteFit {
+    /// Whether every texel is its entry.
+    pub fn is_exact(&self) -> bool {
+        self.exact == self.texels
+    }
+}
+
+/// The palette entry nearest `texel` (an `A8R8G8B8` word) by its colour:
+/// the least squared distance over red, green and blue, alpha ignored; the
+/// lowest index of equals.
+fn nearest_entry(palette: &[u32; 256], texel: u32) -> u8 {
+    let channel = |w: u32, s: u32| ((w >> s) & 0xff) as i32;
+    let mut best = (i32::MAX, 0u8);
+    for (i, &e) in palette.iter().enumerate() {
+        let d: i32 = [0, 8, 16].iter().map(|&s| (channel(texel, s) - channel(e, s)).pow(2)).sum();
+        if d < best.0 {
+            best = (d, i as u8);
+            if d == 0 {
+                break;
+            }
+        }
+    }
+    best.1
+}
+
+/// A Vista lightmap page (row-major `A8R8G8B8` or `X8R8G8B8`, as
+/// [`unpack_vista`] gives it) as the Xbox's P8 page through `palette`, the
+/// `ltmp` palette its render infos name: each texel becomes the index of
+/// its nearest entry by colour ([`PaletteFit`] says how near), the chain
+/// swizzled and padded as [`from_pc`] lays out P8; `flags` gains bits 3
+/// and 12, as the Xbox pages hold them. Vista's texels are mostly not
+/// entries of the palette (docs/formats/tags/pc-bitmaps.md, "Lightmap
+/// pages"), so the result is exact only when the fit says so.
+pub fn lightmap_from_pc(pc: &Image, palette: &[u32; 256]) -> Result<(Image, PaletteFit)> {
+    let opaque = match pc.format {
+        PixelFormat::Argb8888 => false,
+        PixelFormat::Xrgb8888 => true,
+        _ => return Err(Error::Invalid("a lightmap page that is not A8R8G8B8 or X8R8G8B8 is not made P8")),
+    };
+    if pc.kind != TextureKind::D2 {
+        return Err(Error::Invalid("a lightmap page that is not 2D is not made P8"));
+    }
+    let len = pc_lod_len(pc, 0)?;
+    let texels = pc.pixels.get(..len).ok_or(Error::Invalid("PC pixels are shorter than their layout"))?;
+    let mut fit = PaletteFit::default();
+    let mut found: std::collections::HashMap<u32, u8> = std::collections::HashMap::new();
+    let mut indices = Vec::with_capacity(len / 4);
+    for t in texels.as_chunks::<4>().0 {
+        let mut word = u32::from_le_bytes(*t);
+        if opaque {
+            word |= 0xff00_0000;
+        }
+        let i = *found.entry(word & 0x00ff_ffff).or_insert_with(|| nearest_entry(palette, word));
+        let entry = palette[usize::from(i)];
+        fit.texels += 1;
+        if entry == word {
+            fit.exact += 1;
+        }
+        if word >> 24 != 0xff {
+            fit.translucent += 1;
+        } else {
+            let error = [0, 8, 16].iter().map(|&s| ((word >> s) as u8).abs_diff((entry >> s) as u8)).max().unwrap_or(0);
+            fit.max_error = fit.max_error.max(error);
+        }
+        indices.push(i);
+    }
+    let p8 = pc.reshaped(PixelFormat::P8, u32::from(pc.mip_count) + 1, pc.flags, indices);
+    let mut x = from_pc(&p8)?;
+    x.flags |= FLAG_XBOX_12;
+    Ok((x, fit))
 }
 
 fn inflate(data: &[u8], limit: usize) -> Result<Vec<u8>> {

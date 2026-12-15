@@ -352,11 +352,9 @@ fn right(state: &mut VehicleState, words: &Vehicle, pose: &mut Pose, flags: &mut
             let along = st((f[2] * v[2] + f[1] * v[1]) + f[0] * v[0]);
             pose.velocity = pose.forward.map(|c| st(ld(along) * ld(c)));
         }
-        Type::Flying => {
-            // `0x396f6`: `test ah,41h; jne`: not falling faster than 0.01.
-            if !(ld(RIGHT_FALL) > ld(pose.velocity[2])) {
-                pose.velocity[2] = RIGHT_FALL;
-            }
+        // `0x396f6`: `test ah,41h; jne`: not falling faster than 0.01.
+        Type::Flying if !(ld(RIGHT_FALL) > ld(pose.velocity[2])) => {
+            pose.velocity[2] = RIGHT_FALL;
         }
         _ => {}
     }

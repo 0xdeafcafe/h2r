@@ -21,8 +21,10 @@ use map::{FourCC, ResourceFile, TagId};
 use map_pc::{PcKind, PcMap};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::Path;
-use tag_repo_build::build::{BuildOptions, to_tag_set};
-use tags::repo::{Body, Error, LooseTag, LowDetail, Origin, RawRes, Result, TagKey, TagRepo, TagSource, sha256};
+use tag_repo_build::build::{BuildOptions, RAW_ALIGN, to_tag_set};
+use tags::localization::matg_locale_raw_len;
+use tags::repo::{Body, Error, LooseTag, LowDetail, Origin, RawRes, Region, Result, TagKey, TagRepo, TagSource, Value, sha256};
+use tags::schema::{Field, Schema};
 
 /// Groups never taken from the Vista map: their Vista form is not a
 /// conversion of the Xbox one, so the base's tag of the same key is used.
@@ -33,9 +35,69 @@ pub const FROM_BASE: [&[u8; 4]; 3] = [b"spas", b"vrtx", b"stem"];
 /// [`ImportReport::vista_shaders`]).
 pub const SHAD: FourCC = FourCC(*b"shad");
 
+/// The globals group.
+const MATG: FourCC = FourCC(*b"matg");
+
+/// The bitmap group: a bitmap an own `ltmp` names is a lightmap, its pages
+/// made P8 ([`raws::to_xbox_with_lightmap`]).
+const BITM: FourCC = FourCC(*b"bitm");
+
+/// The lightmap group, which pairs each page with a palette.
+const LTMP: FourCC = FourCC(*b"ltmp");
+
 /// The sound gestalt group: the base's is a root of the build; the map's own
 /// is settled into it ([`crate::import_sounds::settle`]).
 pub const UGH: FourCC = FourCC(*b"ugh!");
+
+/// A structure BSP and its lightmap put back in a BSP region. A Vista map
+/// holds them as ordinary tags and its scenario's descriptor as three zeros
+/// (`lay.rs`); the Xbox game loads a BSP as a region the descriptor names
+/// and stops the level on a zero one. An `sbsp` or `ltmp` is marked as the
+/// region's, and each scenario element that names an `sbsp` gets its
+/// descriptor back ([`Value::Bsp`], which the builder fills).
+pub(crate) fn region_bsps(tag: &mut LooseTag) {
+    let group = tag.key.group;
+    let Body::Tree(tree) = &mut tag.body else { return };
+    match &group.0 {
+        b"sbsp" | b"ltmp" => tree.region = Region::Bsp,
+        b"scnr" => {
+            let Some(root) = Schema::builtin().groups.get(&group) else { return };
+            // Each root block whose element holds a descriptor.
+            let blocks = root.fields.iter().filter_map(|(&o, f)| match f {
+                Field::Block(child) => {
+                    let (&at, _) = child.fields.iter().find(|(_, f)| matches!(f, Field::Bsp))?;
+                    Some((o, at))
+                }
+                _ => None,
+            });
+            for (block, at) in blocks {
+                let child = tree.nodes[0].fields.iter().find_map(|(o, v)| match v {
+                    Value::Block(n) if *o == block => Some(*n as usize),
+                    _ => None,
+                });
+                let Some(node) = child.and_then(|n| tree.nodes.get_mut(n)) else { continue };
+                let size = node.size;
+                let named: Vec<u32> = (0..node.count)
+                    .map(|i| i * size)
+                    .filter(|&e| {
+                        let mut within = node.fields.iter().filter(|(o, _)| (e..e + size).contains(o));
+                        let (mut names, mut has) = (false, false);
+                        for (_, v) in &mut within {
+                            names |= matches!(v, Value::Ref(r) if &r.group.0 == b"sbsp");
+                            has |= matches!(v, Value::Bsp);
+                        }
+                        names && !has
+                    })
+                    .collect();
+                for e in named {
+                    node.fields.push((e + at, Value::Bsp));
+                }
+                node.fields.sort_by_key(|f| f.0);
+            }
+        }
+        _ => {}
+    }
+}
 
 /// Whether `group`'s tags always come from the base.
 pub fn from_base(group: FourCC) -> bool {
@@ -64,6 +126,17 @@ pub struct ImportReport {
     /// Own sounds settled into the map's gestalt ([`crate::import_sounds::settle`]);
     /// 0 from [`VistaImport::report`], which builds nothing.
     pub sounds: usize,
+    /// Sounds taken from the base that the shared map does not hold,
+    /// settled into the map's gestalt from the gestalt of the Xbox map
+    /// that holds each ([`to_xbox_map_over_store`]).
+    pub store_sounds: usize,
+    /// Own lightmap pages made P8 through their `ltmp` palette
+    /// ([`raws::to_xbox_with_lightmap`]).
+    pub lightmap_pages_p8: usize,
+    /// Each own lightmap page that is not exactly Vista's in the Xbox form
+    /// ([`raws::LightmapPage::approximated`]), with its bitmap: texels off
+    /// the palette, a palette left unused, or no render info naming it.
+    pub lightmap_pages: Vec<(TagKey, raws::LightmapPage)>,
 }
 
 /// What [`VistaImport::closure`] reached.
@@ -100,9 +173,17 @@ pub struct VistaImport<'a> {
     absent: BTreeMap<TagKey, TagKey>,
     /// Own shaders refitted, and how.
     shaders: BTreeMap<TagKey, How>,
+    /// What the base's shaders usually hold, learned on the first
+    /// approximated shader.
+    usual: import_shaders::Usual,
     /// The Vista shared caches given to the source, read for a shader
     /// template the map leaves to Vista's shared map; opened on first use.
     donors: Option<Vec<PcSource<'a>>>,
+    /// The palettes the own `ltmp` tags pair each lightmap bitmap's pages
+    /// with, by bitmap; read on the first own `bitm`.
+    lightmaps: Option<HashMap<TagKey, raws::LightmapPages>>,
+    /// How each own lightmap bitmap's pages went, by bitmap.
+    pages: BTreeMap<TagKey, Vec<raws::LightmapPage>>,
 }
 
 impl<'a> VistaImport<'a> {
@@ -126,7 +207,10 @@ impl<'a> VistaImport<'a> {
             refused: BTreeMap::new(),
             absent: BTreeMap::new(),
             shaders: BTreeMap::new(),
+            usual: import_shaders::Usual::new(),
             donors: None,
+            lightmaps: None,
+            pages: BTreeMap::new(),
         }
     }
 
@@ -150,6 +234,18 @@ impl<'a> VistaImport<'a> {
             refused: self.refused.iter().map(|(k, why)| (k.clone(), why.clone())).collect(),
             absent: self.absent.iter().map(|(k, by)| (k.clone(), by.clone())).collect(),
             sounds: 0,
+            store_sounds: 0,
+            lightmap_pages_p8: self
+                .pages
+                .values()
+                .flatten()
+                .filter(|p| matches!(p.how, raws::PageHow::Palette { .. }))
+                .count(),
+            lightmap_pages: self
+                .pages
+                .iter()
+                .flat_map(|(k, pages)| pages.iter().filter(|p| p.approximated()).map(move |p| (k.clone(), p.clone())))
+                .collect(),
         }
     }
 
@@ -166,12 +262,19 @@ impl<'a> VistaImport<'a> {
             .read(key)?
             .ok_or_else(|| Error::Invalid(format!("{key}: the map lists the tag but holds no data for it")))?;
         let xbox = convert::to_xbox(&tag, self.kind)?;
+        // A lightmap bitmap's pages are P8 through their `ltmp` palettes.
+        let lightmap = if key.group == BITM { self.lightmap_of(key)? } else { None };
         let mut made: HashMap<[u8; 32], Vec<u8>> = xbox.raws.iter().map(|b| (sha256(b), b.clone())).collect();
         let src = &mut self.src;
-        let done = raws::to_xbox(&xbox.tag, self.kind, &mut |r: &RawRes| match made.get(&r.hash) {
-            Some(b) => Ok(b.clone()),
-            None => src.raw(r),
+        let done = raws::to_xbox_with_lightmap(&xbox.tag, self.kind, lightmap.as_ref(), &mut |r: &RawRes| {
+            match made.get(&r.hash) {
+                Some(b) => Ok(b.clone()),
+                None => src.raw(r),
+            }
         })?;
+        if lightmap.is_some() {
+            self.pages.insert(key.clone(), done.pages);
+        }
         made.extend(done.made.into_iter().map(|(r, b)| (r.hash, b)));
         let mut tag = done.tag;
         // A resource neither step made is the Vista map's (or a Vista
@@ -185,7 +288,26 @@ impl<'a> VistaImport<'a> {
             }
         }
         self.made.extend(made);
+        region_bsps(&mut tag);
         Ok(tag)
+    }
+
+    /// What the own `ltmp` tags pair the pages of bitmap `key` with; `None`
+    /// when no own `ltmp` names it. Every own `ltmp` is read once, on the
+    /// first call.
+    fn lightmap_of(&mut self, key: &TagKey) -> Result<Option<raws::LightmapPages>> {
+        if self.lightmaps.is_none() {
+            let mut all: HashMap<TagKey, raws::LightmapPages> = HashMap::new();
+            let ltmps: Vec<TagKey> = self.keys.iter().filter(|k| k.group == LTMP).cloned().collect();
+            for k in ltmps {
+                let Some(tag) = self.src.read(&k)? else { continue };
+                for (bitmap, pages) in raws::lightmap_pages(&tag)? {
+                    all.entry(bitmap).or_default().merge(pages);
+                }
+            }
+            self.lightmaps = Some(all);
+        }
+        Ok(self.lightmaps.as_ref().and_then(|m| m.get(key)).cloned())
     }
 
     /// The Vista template `key` as a Vista shared cache given to the source
@@ -209,14 +331,11 @@ impl<'a> VistaImport<'a> {
     /// names for a template the base lacks.
     fn refit(&mut self, tag: LooseTag) -> Result<LooseTag> {
         let named = import_shaders::template(&tag)?;
+        // None: the template is in Vista's shared map and no map at hand
+        // holds it; the shader is approximated.
         let vista = match self.src.read(&named)? {
-            Some(stem) => stem,
-            None => self.donor_template(&named)?.ok_or_else(|| {
-                Error::Invalid(format!(
-                    "{}: its template {named} is in Vista's shared map, and no Vista map given holds it",
-                    tag.key
-                ))
-            })?,
+            Some(stem) => Some(stem),
+            None => self.donor_template(&named)?,
         };
         let xbox = match self.base.read(&named)? {
             Some(s) => s,
@@ -235,7 +354,10 @@ impl<'a> VistaImport<'a> {
                 })?
             }
         };
-        let refit = import_shaders::to_xbox_shader(&tag, &vista, &xbox)?;
+        let (base, usual) = (&mut *self.base, &mut self.usual);
+        let refit = import_shaders::to_xbox_shader(&tag, vista.as_ref(), &xbox, &mut |k| {
+            Ok(usual.of(&mut *base, k)?.cloned())
+        })?;
         self.shaders.insert(tag.key.clone(), refit.how);
         Ok(refit.tag)
     }
@@ -414,6 +536,22 @@ pub fn to_xbox_map_from(
     base: &mut dyn TagSource,
     template: &BuildOptions,
 ) -> Result<(Vec<u8>, ImportReport)> {
+    to_xbox_map_with(src, base, template, &mut |_, _, _, _| Ok(0))
+}
+
+/// What [`to_xbox_map_with`] runs on the set before it is built: the set,
+/// the closure's tags, the import as a source, the report so far.
+type After<'f> = dyn FnMut(&mut map::build::TagSet, &[LooseTag], &mut dyn TagSource, &ImportReport) -> Result<usize> + 'f;
+
+/// [`to_xbox_map_from`], with `after` run on the set once the own sounds
+/// are settled and before it is built; what it returns is the report's
+/// `store_sounds`.
+fn to_xbox_map_with(
+    src: PcSource<'_>,
+    base: &mut dyn TagSource,
+    template: &BuildOptions,
+    after: &mut After<'_>,
+) -> Result<(Vec<u8>, ImportReport)> {
     let map = src.map();
     let h = map.header();
     let key_of = |id: TagId, what: &str| -> Result<TagKey> {
@@ -454,9 +592,10 @@ pub fn to_xbox_map_from(
     // absent tag (`BuildReport::dangling`).
     let (mut set, _) = to_tag_set(&mut import, &reached.tags, &opts)?;
     let settled = settle_own_sounds(&mut set, &mut import)?;
-    let (bytes, _) = set.build()?;
     let mut report = import.report();
     report.sounds = settled.sounds;
+    report.store_sounds = after(&mut set, &reached.tags, &mut import, &report)?;
+    let (bytes, _) = set.build()?;
     Ok((bytes, report))
 }
 
@@ -489,11 +628,15 @@ fn settle_own_sounds(set: &mut map::build::TagSet, import: &mut VistaImport<'_>)
 /// so the sounds and the gestalt the import takes from the base must be
 /// one map's. String IDs start from the store's; no header template and
 /// no low-detail region are carried, so every low-detail picture is laid
-/// into the new map's own region.
+/// into the new map's own region. Globals taken from the base get the
+/// level's own locale tables (`tag_repo_build::locales::place`).
 ///
 /// A main menu has no gameplay view and is refused. A `snd!` taken from
-/// the base that the shared map does not hold would index another map's
-/// gestalt: each is named and nothing is returned.
+/// the base that the shared map does not hold (Vista's shared map holds
+/// sounds the Xbox one leaves to its levels) indexes the gestalt of the
+/// Xbox map that holds it: it is settled from that map's view of the store
+/// ([`ImportReport::store_sounds`]). One no map of the store lists
+/// fails the call, naming each.
 pub fn to_xbox_map_over_store(
     map: &PcMap,
     caches: &[(ResourceFile, &PcMap)],
@@ -513,21 +656,99 @@ pub fn to_xbox_map_over_store(
         low_detail: None,
         index_word_14: shared.index_word_14,
     };
-    let (bytes, report) = to_xbox_map(map, caches, &mut base, &template)?;
+    let mut src = PcSource::new(map)?;
+    for (file, cache) in caches {
+        src.set_cache(*file, cache);
+    }
     let held: HashSet<&TagKey> = shared.tags.iter().map(|(k, _)| k).collect();
-    let strays: Vec<String> = report
-        .from_base
-        .iter()
-        .filter(|k| k.group == SND && !held.contains(k))
-        .map(|k| k.to_string())
-        .collect();
-    if !strays.is_empty() {
+    to_xbox_map_with(src, &mut base, &template, &mut |set, tags, src, report| {
+        // The base's globals point at the shared map's locale tables; a
+        // level holds its own (`tag_repo_build::locales::place`).
+        let based = tags.iter().find(|t| {
+            t.key.group == MATG
+                && set.find(t.key.group, &t.key.path) == Some(set.globals)
+                && report.from_base.binary_search(&t.key).is_ok()
+        });
+        if let Some(globals) = based {
+            tag_repo_build::locales::place(store, set, tags, src)?;
+            localise_empty_locales(set, globals)?;
+        }
+        let strays: Vec<TagKey> = report
+            .from_base
+            .iter()
+            .filter(|k| k.group == SND && !held.contains(k))
+            .cloned()
+            .collect();
+        settle_from_other_maps(set, store, &strays)
+    })
+}
+
+/// The empty locale tables of `globals` (a language with no strings), which
+/// `tag_repo_build::locales::place` leaves pointing into the shared map:
+/// each becomes an empty resource of the level, as its other locale tables
+/// are, so every locale pointer of the level is into its own file.
+fn localise_empty_locales(set: &mut map::build::TagSet, globals: &LooseTag) -> Result<()> {
+    use map::build::{FixupKind, RawRef, TagPayload};
+    let Some(root) = globals.tree().and_then(|t| t.nodes.first()) else {
+        return Ok(());
+    };
+    for (offset, value) in &root.fields {
+        if !matches!(value, Value::Raw(_)) || matg_locale_raw_len(&root.bytes, *offset) != Some(0) {
+            continue;
+        }
+        let external = matches!(
+            set.tag(set.globals).map(|t| &t.payload),
+            Some(TagPayload::Built(b)) if b.fixups.iter().any(|f| {
+                f.offset == *offset && matches!(f.kind, FixupKind::Raw(RawRef::External { .. }))
+            })
+        );
+        if !external {
+            continue;
+        }
+        let id = set.add_raw(Vec::new(), RAW_ALIGN);
+        if let Some(TagPayload::Built(block)) = set.tag_mut(set.globals).map(|t| &mut t.payload) {
+            block.fixups.retain(|f| f.offset != *offset);
+            block.raw(*offset, RawRef::Local(id));
+        }
+    }
+    Ok(())
+}
+
+/// `sounds`, each in `set` with the indices of some other Xbox map of the
+/// store at `store`, settled into the set's gestalt: for each map (in name
+/// order) whose manifest lists sounds still to do, those sounds are read
+/// as that map reads them and their rows taken from its gestalt. The
+/// count settled.
+fn settle_from_other_maps(set: &mut map::build::TagSet, store: &Path, sounds: &[TagKey]) -> Result<usize> {
+    if sounds.is_empty() {
+        return Ok(0);
+    }
+    let repo = TagRepo::open(store)?;
+    let mut left: BTreeSet<TagKey> = sounds.iter().cloned().collect();
+    let mut done = 0;
+    for name in repo.maps()? {
+        if left.is_empty() {
+            break;
+        }
+        // Another converter's level may keep a manifest this does not read.
+        let Ok(manifest) = repo.manifest(&name) else { continue };
+        let listed: HashSet<&TagKey> = manifest.tags.iter().map(|(k, _)| k).collect();
+        let here: Vec<TagKey> = left.iter().filter(|k| listed.contains(k)).cloned().collect();
+        let gestalts: Vec<&TagKey> = manifest.tags.iter().map(|(k, _)| k).filter(|k| k.group == UGH).collect();
+        let (false, [gestalt]) = (here.is_empty(), &gestalts[..]) else { continue };
+        let mut view = TagRepo::for_map(store, &name)?;
+        done += settle(set, &mut view, gestalt, &here)?.sounds;
+        for k in &here {
+            left.remove(k);
+        }
+    }
+    if !left.is_empty() {
+        let lines: Vec<String> = left.iter().map(ToString::to_string).collect();
         return Err(Error::Invalid(format!(
-            "{}: {} sounds are not the shared map's, so their gestalt rows are another map's:\n{}",
-            map.header().name,
-            strays.len(),
-            strays.join("\n")
+            "{} sounds are in no map of the store with a sound gestalt, so their rows cannot be read:\n{}",
+            left.len(),
+            lines.join("\n")
         )));
     }
-    Ok((bytes, report))
+    Ok(done)
 }

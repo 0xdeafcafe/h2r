@@ -630,7 +630,7 @@ pub(super) fn window(
             if let Some(open) = &app.forge_variants.open {
                 match forge_doc::play_form(&open.doc).check_variant() {
                     Ok(()) => dim_line(ui, "Variant checks passed for save and export."),
-                    Err(e) => crate::ui::states::failed(ui, "Variant check", &e.to_string()),
+                    Err(e) => crate::ui::states::failed(ui, "Variant check", e.to_string()),
                 }
             }
             if let Some(open) = &app.forge_variants.open {

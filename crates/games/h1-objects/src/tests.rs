@@ -2705,7 +2705,7 @@ fn engine_turns_off_with_the_driver_seat_power_not_an_export() {
     // A weapon input's handler name carries; Halo 1's "ready" (`one`) is
     // no handler's name.
     let weapon = |source| crate::h1::FunctionInputs { weapon: [source, 0, 0, 0], ..Default::default() };
-    assert_eq!(turn_off_import(&[seat.clone()], 0, &weapon(4)).unwrap(), "primary_rate_of_fire");
+    assert_eq!(turn_off_import(std::slice::from_ref(&seat), 0, &weapon(4)).unwrap(), "primary_rate_of_fire");
     assert_eq!(refused(seat.clone(), &weapon(6)), "weapon source 6 has no Halo 2 handler name");
     assert_eq!(turn_off_import(&[seat], 4, &inputs).unwrap_err(), "Halo 1 holds no such output");
     // A switch Halo 2's handlers can't answer (a function that turns off
@@ -2879,7 +2879,7 @@ fn h2_chain_value(
     let y = f.evaluate_with(t, 1.0, tables);
     let mut v = (f.range[1] - f.range[0]) * y + f.range[0];
     if !s.scale_by.is_empty() {
-        v = h2_chain_value(records, &s.scale_by, t, tables) * v;
+        v *= h2_chain_value(records, &s.scale_by, t, tables);
     }
     v.clamp(0.0, 1.0)
 }

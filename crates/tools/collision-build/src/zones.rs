@@ -311,8 +311,8 @@ impl Tracer {
                 break;
             }
             for &(n, i) in &self.tree[leaf] {
-                if !came.contains_key(&n) {
-                    came.insert(n, (leaf, i));
+                if let std::collections::hash_map::Entry::Vacant(e) = came.entry(n) {
+                    e.insert((leaf, i));
                     stack.push(n);
                 }
             }
@@ -901,6 +901,25 @@ impl Sets {
     }
 }
 
+/// Compiles `polygons` with `portals` and asserts [`links`] finds what
+/// the reference finds, every area to the bit.
+#[cfg(test)]
+pub(crate) fn assert_links_match_reference(polygons: &[Polygon], portals: &[Vec<[f32; 3]>]) {
+    let (compiled, prep, kept) = compile(polygons, portals, &Options::default()).expect("compiles");
+    let got = links(&compiled.bsp, &prep, &kept);
+    let want = reference::links(&compiled.bsp, &prep, &kept);
+    assert_eq!(got.open, want.open);
+    assert_eq!(got.open_at.len(), got.open.len());
+    assert_eq!(got.portal_at.len(), got.portal.len());
+    let portal = |l: &Links| -> Vec<(u32, usize, usize, usize)> {
+        l.portal.iter().map(|p| (p.plane, p.front, p.back, p.source)).collect()
+    };
+    assert_eq!(portal(&got), portal(&want));
+    let bits = |v: &[f64]| -> Vec<u64> { v.iter().map(|x| x.to_bits()).collect() };
+    assert_eq!(bits(&got.facing), bits(&want.facing));
+    assert_eq!(bits(&got.behind), bits(&want.behind));
+}
+
 /// The links as they were before the cross-sections were clipped through
 /// reused buffers and pieces sent down by their boxes, over the reference
 /// clip: the tests hold [`links`] to them.
@@ -1096,23 +1115,4 @@ mod reference {
         }
         rest
     }
-}
-
-/// Compiles `polygons` with `portals` and asserts [`links`] finds what
-/// the reference finds, every area to the bit.
-#[cfg(test)]
-pub(crate) fn assert_links_match_reference(polygons: &[Polygon], portals: &[Vec<[f32; 3]>]) {
-    let (compiled, prep, kept) = compile(polygons, portals, &Options::default()).expect("compiles");
-    let got = links(&compiled.bsp, &prep, &kept);
-    let want = reference::links(&compiled.bsp, &prep, &kept);
-    assert_eq!(got.open, want.open);
-    assert_eq!(got.open_at.len(), got.open.len());
-    assert_eq!(got.portal_at.len(), got.portal.len());
-    let portal = |l: &Links| -> Vec<(u32, usize, usize, usize)> {
-        l.portal.iter().map(|p| (p.plane, p.front, p.back, p.source)).collect()
-    };
-    assert_eq!(portal(&got), portal(&want));
-    let bits = |v: &[f64]| -> Vec<u64> { v.iter().map(|x| x.to_bits()).collect() };
-    assert_eq!(bits(&got.facing), bits(&want.facing));
-    assert_eq!(bits(&got.behind), bits(&want.behind));
 }

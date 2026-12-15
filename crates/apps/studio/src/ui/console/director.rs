@@ -815,10 +815,8 @@ impl Panel {
                 ui.same_line();
                 ui.text_disabled("or brew install 0xdeafcafe/tap/rush");
             }
-            AccountState::SignedOut => {
-                if controls::ghost(ui, "Sign in", "director-sign-in") {
-                    *intent = Some(Intent::SignIn);
-                }
+            AccountState::SignedOut if controls::ghost(ui, "Sign in", "director-sign-in") => {
+                *intent = Some(Intent::SignIn);
             }
             _ => {}
         }
