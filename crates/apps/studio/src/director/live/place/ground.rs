@@ -64,7 +64,15 @@ impl Layout {
         let t = (self.len - u) / 64.;
         // Leave the last four units square to the join. Both wheel tracks
         // then reach the seam on this place's checked ground.
-        self.side() * 14. * window(t, 0.0625, 0.5, 0.5, 1.)
+        let bend = 14. * window(t, 0.0625, 0.5, 0.5, 1.);
+        // Shift the first half of the bend toward the first roof break.
+        // The second half, including the gate sightline, stays invariant.
+        // The swept walls, road, and terrain all sample this same curve.
+        let shift = self.design.section.map_or(0., |[_, position, _]| {
+            let phase = (128. - f32::from(position)) / 128.;
+            3. * phase * window(t, 0.5, 0.75, 0.75, 1.)
+        });
+        self.side() * (bend + shift)
     }
 
     pub(super) fn line(&self, u: f32, alternative: bool) -> Point {

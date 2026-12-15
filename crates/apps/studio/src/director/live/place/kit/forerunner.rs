@@ -446,9 +446,22 @@ impl Layout {
 
         // Carry the cut from the feet through a pair of raking knees
         // into the soffit. Recess the crosspiece behind the stone faces.
-        let depth = 1.1 + 0.65 * vault;
+        // Studio brief 21f40048b8cbc0c8aa221eb64c9571bcad14d2d19fa5b48d2f31d49601b6b3c2
+        // (architecture, buried works, Delta Halo, no cards). Bay three
+        // always sits between daylight slots. Compress the existing ribs
+        // toward that turn, then let the driver see out beneath the next lip.
+        let squeeze = self.design.section.map_or(0., |_| {
+            let peak = f32::from(projection.saturating_sub(128)) / 127.;
+            peak * match bay {
+                3 => 1.,
+                2 | 4 => 0.55,
+                _ => 0.25,
+            }
+        });
+        let depth = 1.1 + 0.65 * vault + 0.9 * squeeze;
         let span = [4. - depth, 4. + depth];
-        let underside = h - 2.6 - 1.4 * relief;
+        let clearance = h - 2.6 - 1.4 * relief;
+        let underside = clearance + (3.8 - clearance) * squeeze;
         cap.cut(
             SLOT,
             span,
@@ -461,7 +474,7 @@ impl Layout {
             ],
         );
         for s in [-1., 1.] {
-            let toe = if s == bank { 6.35 } else { 6.95 };
+            let toe = (if s == bank { 6.35 } else { 6.95 }) - 2.45 * squeeze;
             let spring = underside - (toe - 3.) * 1.2;
             cap.cut(
                 MASS,

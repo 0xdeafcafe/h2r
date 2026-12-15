@@ -492,8 +492,13 @@ The Marine joins the player's team. The first defender is
 a campaign Elite and the remaining defenders are Grunts. The generic
 kit's multiplayer Elite stays parked.
 
+The desktop menu prepares the map and checks Ick before handing off to
+the private process. Start queues the selected options during preparation.
+Leaving the lobby, opening a dialog or changing the variant cancels that
+request. The private process reopens the game window for loopback networking.
+
 One player joins a private loopback
-Team Slayer host with unlimited lives, no time or score limit and friendly
+Incursion host with unlimited lives, no time or score limit and friendly
 fire off. The matching `h2studio` beside `h2` or on PATH runs the neural
 Director headlessly over the game's own local agent socket. Both binaries
 must carry the same known Git revision from `app::BuildInfo`. Direct play

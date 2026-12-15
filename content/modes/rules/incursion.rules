@@ -2,6 +2,7 @@
 // A host without that launcher cannot generate the route on a regular map.
 rules "Incursion" 1
 type incursion
+points "Merit"
 requires hud.message
 about "Start a private expedition. The Director builds the next stretch as you travel. Choose objectives and exits or let the Director decide."
 quick objectives, exits, respawn_time, starting_weapon, shields
@@ -13,6 +14,7 @@ settings {
     score_limit = none
     time_limit = none
     starting_weapon = battle_rifle
+    day_night = true
 }
 
 enum Objective { Director, Sweep, Recover, Extract }
@@ -22,6 +24,5 @@ option objectives: Objective = Objective.Director "Objectives" "Clear the deck, 
 option exits: Exit = Exit.Director "Exits" "Travel through tunnels or open passes. Director chooses at each crossing."
 
 on round_start {
-    message(all, "Incursion needs the private expedition launcher.")
-    end_round(none)
+    message(all, "Incursion. Secure each site and bring your Marine home.")
 }

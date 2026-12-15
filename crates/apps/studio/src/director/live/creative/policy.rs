@@ -263,6 +263,33 @@ fn affinity(plan: &Plan, [high, drive, walk, yard, deck, back]: [f32; 6]) -> f32
     0.15 * (road + vehicle + explore + stay)
 }
 
+// Compare the previous outlet to the *entrance* being proposed, then
+// score its own transition. A return favours seeing daylight farther
+// round the bend. No exit score for a terminal, pass or reserve.
+fn passage_response(d: &Design, history: &[Design], signals: [f32; 6]) -> f32 {
+    let Some(last) = history.last() else {
+        return 0.;
+    };
+    let [_, drive, walk, _, _, back] = signals;
+    let wide = if d.scale == Scale::Wide { 1. } else { -1. };
+    let arrival = match last.section {
+        Some([projection, ..]) => 0.32 * wide * f32::from(projection) / 255.,
+        None if last.exit == Exit::Pass => -0.18 * wide,
+        None => 0.,
+    };
+    let Some([projection, position, width]) = d.section else {
+        return arrival;
+    };
+    let squeeze = f32::from(projection.saturating_sub(128)) / 127.;
+    let forward = f32::from(position) / 127.5 - 1.;
+    let sky = f32::from(width) / 127.5 - 1.;
+    let travel = 2. * drive - 1.;
+    arrival
+        + (0.25 * wide + 0.3 * walk - 0.25 * travel) * squeeze
+        + 0.16 * back * forward
+        + 0.12 * travel * sky
+}
+
 #[allow(clippy::too_many_arguments)]
 fn select(
     seed: u32,
@@ -314,7 +341,9 @@ fn select(
             0.
         };
         let preference = match strategy {
-            Strategy::Responsive => affinity(&plan, signals),
+            Strategy::Responsive => {
+                affinity(&plan, signals) + passage_response(&plan.design, history, signals)
+            }
             #[cfg(test)]
             Strategy::Light => 0.3 * affinity(&plan, signals),
             #[cfg(test)]
@@ -340,6 +369,7 @@ fn select(
         "signals":signals, "history_len":history.len(), "draws":draws,
         "ranking":format!("{strategy:?}"), "affinity":distance.map(|_| preference),
         "previous_task":last_task,
+        "passage_response":if strategy == Strategy::Responsive { passage_response(&plan.design, history, signals) } else { 0. },
         "scale_bonus":if strategy == Strategy::Responsive { contrast(&plan.design, history) } else { 0. },
         "layout_repeats":repeats, "nearest_separation":distance, "controls":plan.design.shape,
         "section":plan.design.section, "head_scores":scores, "metrics":policy.metrics,

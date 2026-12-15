@@ -513,6 +513,10 @@ pub(super) struct Native {
 }
 
 impl Native {
+    pub fn marine_alive(&self) -> bool {
+        self.job.roster().members.iter().any(|m| m.alive && !m.opposed_to_player)
+    }
+
     pub fn defenders(&self) -> Vec<Point> {
         self.job
             .roster()

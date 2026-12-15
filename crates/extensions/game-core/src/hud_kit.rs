@@ -359,6 +359,7 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 /// The camera moves independently of the encounter's simulation ticks.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct IncursionObjective {
+    pub merit: Option<i32>,
     pub text: &'static str,
     pub targets: [Option<IncursionTarget>; 2],
     pub capture: Option<f32>,

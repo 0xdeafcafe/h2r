@@ -2,6 +2,7 @@
 //! The menu's rules script selects the mode. The game runs the native
 //! Incursion variant with its own teams, unlimited lives and no end timer.
 use anyhow::{Context, Result, ensure};
+use std::fmt::Write;
 #[cfg(unix)]
 use std::sync::{Arc, Mutex, OnceLock, mpsc};
 use variants::{GameVariant, SettingId};
@@ -107,15 +108,29 @@ impl Choice {
     }
 
     pub(super) fn apply(self, text: &str) -> Result<String> {
-        let (mut game, problems) = variants::portable::import(text)?;
-        ensure!(problems.is_empty(), "Invalid native Incursion variant");
+        let mut bundle = variants::portable::read(text)?;
+        let checked = bundle.check()?;
+        let ir = rules::compile(rules::builtin::INCURSION)?;
+        ensure!(
+            checked.script.map(|(blob, _)| blob) == Some(ir.encode()),
+            "Expected the built-in Incursion mode"
+        );
+        let mut game = checked.variant;
         for (name, value) in QUICK.into_iter().zip(self.quick) {
             game.set(Self::setting(name)?, value)?;
         }
         let mut ext = game.ext();
+        ext.script.options = self.options;
         ext.day_night = self.day_night;
         game.set_ext(&ext)?;
-        Ok(variants::portable::export(&game))
+        // A v1 export would drop the script. Reattaching the script would
+        // reset the lobby's day/night choice to the authored default.
+        bundle.record_hex.clear();
+        for byte in game.bytes() {
+            write!(bundle.record_hex, "{byte:02x}")?;
+        }
+        bundle.check()?;
+        Ok(bundle.canonical())
     }
 }
 
@@ -144,41 +159,38 @@ enum Preflight {
 
 #[cfg(unix)]
 impl Preflight {
-    fn check(&mut self, retry: bool, probe: impl FnOnce() -> Result<()> + Send + 'static) -> Result<(), String> {
-        const PENDING: &str = "Incursion  |  Checking the Director...";
-        let message = match self {
-            Self::Ready => return Ok(()),
+    fn check(&mut self, retry: bool, probe: impl FnOnce() -> Result<(), String> + Send + 'static) -> Result<bool, String> {
+        match self {
+            Self::Ready => return Ok(true),
             Self::Failed(why) if !retry => return Err(why.clone()),
-            Self::Idle | Self::Failed(_) => PENDING.to_owned(),
+            Self::Idle | Self::Failed(_) => {}
             Self::Waiting(rx) => match rx.try_recv() {
                 Ok(Ok(())) => {
                     *self = Self::Ready;
-                    return Ok(());
+                    return Ok(true);
                 }
-                Ok(Err(why)) => why,
-                Err(mpsc::TryRecvError::Disconnected) => {
-                    "Director check interrupted. Press Start to retry.".into()
+                Err(mpsc::TryRecvError::Empty) => return Ok(false),
+                result => {
+                    let why = match result {
+                        Ok(Err(why)) => why,
+                        _ => "Incursion preparation interrupted. Press Start to retry.".into(),
+                    };
+                    *self = Self::Failed(why.clone());
+                    if !retry {
+                        return Err(why);
+                    }
                 }
-                Err(mpsc::TryRecvError::Empty) => return Err(PENDING.into()),
             },
-        };
-        if !retry && matches!(self, Self::Waiting(_)) {
-            *self = Self::Failed(message.clone());
-            return Err(message);
         }
         let (tx, rx) = mpsc::channel();
         std::thread::Builder::new()
             .name("incursion-preflight".into())
             .spawn(move || {
-                let result = probe().map_err(|error| {
-                    eprintln!("play: Incursion preflight: {error:#}");
-                    "Check that h2 and Ick are installed together and match. Press Start to retry.".to_owned()
-                });
-                let _ = tx.send(result);
+                let _ = tx.send(probe());
             })
             .map_err(|e| format!("Cannot check Ick: {e}"))?;
         *self = Self::Waiting(rx);
-        Err(message)
+        Ok(false)
     }
 }
 
@@ -226,15 +238,29 @@ impl Replay {
     pub(super) fn install(
         self,
         closer: app::Closer,
+        disc: std::path::PathBuf,
         data: std::path::PathBuf,
     ) -> Arc<OnceLock<boot::game_code::Restart>> {
         let state = Mutex::new(Preflight::Idle);
         boot::incursion_menu::install_preflight(move |retry| {
-            let data = data.clone();
+            let (disc, data) = (disc.clone(), data.clone());
             state
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
-                .check(retry, move || super::incursion::Companion::preflight(&data))
+                .check(retry, move || {
+                    super::incursion::Companion::preflight(&data).map_err(|error| {
+                        eprintln!("play: Incursion preflight: {error:#}");
+                        "Check that h2 and Ick are installed together and match. Press Start to retry.".to_owned()
+                    })?;
+                    // Keep the original window and lobby while the disc is read.
+                    // Only the fresh boot may set H2_MAP_DIR or change XNet.
+                    crate::starter_serve::ensure(crate::starter_serve::INCURSION, &disc, &data)
+                        .and_then(|_| crate::starter_serve::native::prepare(&data, &data))
+                        .map_err(|error| {
+                            eprintln!("play: Incursion map preparation: {error:#}");
+                            "Cannot prepare Incursion. Check the disc and installed tags. Press Start to retry.".to_owned()
+                        })
+                })
         });
         let launch = Arc::new(OnceLock::new());
         let target = launch.clone();
@@ -317,11 +343,8 @@ mod tests {
     #[test]
     fn all_route_choices_and_quick_settings_reach_the_private_game() {
         let mut menu = menu_record();
-        let mut native = crate::starter_serve::variant().unwrap();
-        native.set(SettingId(91), 1).unwrap();
-        native.set(SettingId(24), 0).unwrap();
-        native.set(SettingId(16), 0).unwrap();
-        let base = variants::portable::export(&native);
+        let base = crate::starter_serve::incursion_variant().unwrap();
+        let ir = rules::compile(rules::builtin::INCURSION).unwrap();
         for bits in 0..12 {
             let mut ext = menu.ext();
             ext.script.options = bits;
@@ -336,11 +359,24 @@ mod tests {
             let restored = Choice::parse(args.last().unwrap().to_str().unwrap()).unwrap();
             assert_eq!(restored.options, bits);
             let text = restored.apply(&base).unwrap();
-            let (played, problems) = variants::portable::import(&text).unwrap();
-            assert!(problems.is_empty(), "{problems:?}");
+            let mut request = boot::level_boot::Request {
+                name: "coagulation".into(),
+                scenario: r"scenarios\multi\halo\coagulation\coagulation".into(),
+                campaign: u32::MAX,
+                map: 0,
+                difficulty: Default::default(),
+                kind: boot::level_boot::Kind::Multiplayer,
+                variant: None,
+                options: None,
+            };
+            request.set_variant(&text).unwrap();
+            assert_eq!(request.game(), "Incursion");
+            let boot = request.variant.unwrap();
+            assert_eq!(boot.script, Some(ir.encode()));
+            let played = GameVariant::from_bytes(boot.record_bytes()).unwrap();
             assert!(played.team_play());
             assert_eq!(played.ext().day_night, ext.day_night);
-            assert_eq!(played.ext().script, native.ext().script);
+            assert_eq!(played.ext().script, ext.script);
             for (id, value) in [(17, 9), (89, 3), (19, 1), (24, 0), (16, 0), (2, 0), (10, 0)] {
                 assert_eq!(played.get(SettingId(id)), Some(value), "{id}");
             }
@@ -351,10 +387,10 @@ mod tests {
     fn preflight_never_restarts_a_pending_or_successful_check() {
         let (tx, rx) = mpsc::channel();
         let mut state = Preflight::Waiting(rx);
-        assert!(state.check(false, || panic!("still pending")).is_err());
+        assert!(!state.check(false, || panic!("still pending")).unwrap());
         tx.send(Ok(())).unwrap();
-        state.check(false, || panic!("already verified")).unwrap();
-        state.check(true, || panic!("cached success")).unwrap();
+        assert!(state.check(false, || panic!("already verified")).unwrap());
+        assert!(state.check(true, || panic!("cached success")).unwrap());
     }
 
     #[test]
@@ -366,13 +402,13 @@ mod tests {
         for _ in 0..2 {
             assert_eq!(state.check(false, || panic!("automatic retry")).unwrap_err(), "first attempt failed");
         }
-        let error = state
+        let ready = state
             .check(true, move || {
                 done.send(()).unwrap();
                 Ok(())
             })
-            .unwrap_err();
-        assert!(error.contains("Checking"));
+            .unwrap();
+        assert!(!ready);
         ran.recv_timeout(std::time::Duration::from_secs(3)).unwrap();
     }
 
@@ -401,6 +437,9 @@ mod tests {
 
     #[test]
     fn invalid_options_and_unrelated_rules_cannot_start_incursion() {
+        let choice = Choice::selected(menu_record().bytes()).unwrap();
+        let stock = variants::portable::export(&crate::starter_serve::variant().unwrap());
+        assert!(choice.apply(&stock).is_err());
         for text in [
             "[12,[1,2,1],false]",
             "[16,[1,2,1],false]",

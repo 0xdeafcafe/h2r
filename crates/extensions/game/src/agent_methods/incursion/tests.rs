@@ -475,3 +475,22 @@ fn native_guidance_follows_the_nearest_survivor_then_the_intel_and_exit() {
         .unwrap();
     assert_eq!(marker(&goal, &[]), ("Exit", p.exit));
 }
+
+#[test]
+fn adviser_transitions_are_stable_across_status_reads_and_prioritize_completion() {
+    let mut e = Encounter::new(plan(), 0, 0);
+    e.advise(1, true, false, false, false);
+    assert_eq!(json!(e.advice)["event"], "roster_ready");
+    e.advise(2, false, true, false, false);
+    e.advise(3, false, true, false, false);
+    assert_eq!(json!(e.advice)["tick"], 2);
+    assert_eq!(json!(e.advice)["event"], "area_clear");
+    e.advise(4, false, true, false, true);
+    assert_eq!(json!(e.advice)["event"], "intel_taken");
+    e.advise(5, false, true, true, false);
+    assert_eq!(json!(e.advice)["event"], "intel_lost");
+    e.plan.index = 4;
+    e.objective.held = HOLD;
+    e.advise(6, false, true, false, true);
+    assert_eq!(json!(e.advice)["event"], "expedition_complete");
+}
