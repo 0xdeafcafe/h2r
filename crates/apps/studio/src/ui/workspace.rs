@@ -154,7 +154,7 @@ pub(super) fn first_start(
         }
         ui.spacing();
         exit = match st.page {
-            Page::Maps => maps(ui, app, st, dialogs, actions),
+            Page::Maps => maps(ui, app, st, dialogs, actions, pictures, gpu),
             Page::Home | Page::Extract => extract(ui, app, st, dialogs),
         };
     });
@@ -279,8 +279,10 @@ fn maps(
     st: &mut WorkspaceUi,
     dialogs: bool,
     actions: &mut Vec<Action>,
+    pictures: &mut super::map_list::MapListUi,
+    gpu: &mut crate::viewport::Gpu<'_>,
 ) -> Option<HomeExit> {
-    let opened = st.opening_map.as_ref().is_some_and(|path| {
+    let opened =st.opening_map.as_ref().is_some_and(|path| {
         app.source().is_some_and(|source| source.path() == path)
             && (app.loaded_map().is_some() || app.session.reference().is_some())
             && app.pending().is_none()
@@ -334,7 +336,7 @@ fn maps(
         .build();
     let filter = st.map_filter.to_lowercase();
     // What the disc folder holds, one section per game (`h2 ark`'s scan).
-    if super::content_home::draw(ui, app, &filter, actions) {
+    if super::content_home::draw(ui, app, &filter, actions, pictures, gpu) {
         return Some(HomeExit::Editor);
     }
     theme::section(ui, "Open in Studio");

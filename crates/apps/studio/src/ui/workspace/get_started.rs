@@ -91,12 +91,7 @@ impl Level {
 /// (`welcome::poster_of`): its game's hue, cool for a campaign, warm for
 /// multiplayer, slate for a shared map.
 fn poster(game: Game, mode: Mode) -> Poster {
-    let key = match game {
-        Game::Halo1 => "halo1",
-        Game::Halo2 => "halo2",
-        Game::Halo3 => "halo3",
-    };
-    welcome::poster_of(key, mode)
+    welcome::poster_of(game.key(), mode)
 }
 
 fn mode_label(mode: Mode) -> Option<&'static str> {
