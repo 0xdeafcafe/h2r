@@ -148,6 +148,8 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::world::WorldApi));
     // The Environment tool's dial sets and A|B, term views and light inspector.
     api.register(Box::new(super::light_tools::LightToolsApi));
+    // The Lighting tool: every light of the level, one edited, placements.
+    api.register(Box::new(super::lighting::LightingApi));
     // The Environment tool's time of day: time of day and cycle type.
     api.register(Box::new(super::environment::EnvApi));
     // The 3D sky's preset library: sky.list, .get, .set, .revert, .save, .new.

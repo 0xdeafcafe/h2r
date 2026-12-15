@@ -195,6 +195,7 @@ fn the_frame_screens_render_with_one_shape() {
             LevelTab::Outliner => "bench-scenario",
             LevelTab::Tags => "level-map-tags",
             LevelTab::Environment => "level-light",
+            LevelTab::Lighting => "level-lighting",
             LevelTab::Geometry => "level-geometry",
             LevelTab::Encounters => "level-encounters",
             LevelTab::Firefight => "level-firefight",

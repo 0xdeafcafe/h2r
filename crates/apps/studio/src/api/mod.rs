@@ -103,6 +103,7 @@ mod bench_compare;
 mod bench_draft;
 mod world;
 mod light_tools;
+mod lighting;
 mod physics_lab;
 mod environment;
 mod sky;
