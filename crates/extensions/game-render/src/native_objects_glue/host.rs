@@ -525,9 +525,18 @@ impl HostObjects {
                     items.sorted.push(ItemPart { key: p.key, model: mode.0, section, part, shader, passes, flags, rows: rows.clone() });
                 }
                 let sorted: Vec<u8> = view.sorted.iter().map(|s| s.0).collect();
+                let neither: Vec<String> = view
+                    .neither
+                    .iter()
+                    .map(|&part| match cover.unlayered.get(&(section, part)) {
+                        Some(what) => format!("{part} ({what})"),
+                        None => part.to_string(),
+                    })
+                    .collect();
                 placed.sections.push(format!(
-                    "model {:#010x} section {section}: layer 3 {drawn:?}, layer 1 {first:?}, layer 15 {sorted:?}, neither {:?}",
-                    mode.0, view.neither
+                    "model {:#010x} section {section}: layer 3 {drawn:?}, layer 1 {first:?}, layer 15 {sorted:?}, neither [{}]",
+                    mode.0,
+                    neither.join(", ")
                 ));
             }
             placed.instances.end = instance + 1;
@@ -790,9 +799,11 @@ fn plan_items(
     }
     let (built, _) = scene.open().ok_or("objects: no scene is open")?;
     let pass = built.layer_passes.get(index as usize).ok_or("objects: the layer's pass is not in the scene")?;
-    // No guest's material bank: `c[18]` starts at zero, and a pass that
-    // writes it leaves its row to the items after it.
-    let mut entry = ObjectLayerEntry { states: opaque_states(), c18: MaterialConstant18::new([0.; 4], None, None) };
+    // No guest's material bank: `c[18]` starts at zero on the device and
+    // in the bank, with no upload pending (layer 1 refuses a pending one:
+    // `MaterialConstant18::apply`), and a pass that writes it leaves its
+    // row to the items after it.
+    let mut entry = ObjectLayerEntry { states: opaque_states(), c18: MaterialConstant18::new([0.; 4], Some([0; 4]), Some(false)) };
     let mut out = ItemsPlanned { draws: Vec::new(), parts: 0, refused: Vec::new(), warming: false };
     let mut lit = models.lit.lock().unwrap_or_else(|e| e.into_inner());
     let lit = lit.as_mut().ok_or("objects: the GPU geometry is not uploaded")?;

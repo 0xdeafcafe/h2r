@@ -142,6 +142,11 @@ struct ModelCoverage {
     /// layer-3 program and the parts with a layer-15 pass, each part in
     /// every layer it has (`model_view::plan`, [`ViewSection`]).
     view_sections: HashMap<u16, ViewSection>,
+    /// What each drawn part with neither layer (`ViewSection::neither`) is
+    /// made of, by (section, part): its material, shader, template, part
+    /// kind and the layers its material has passes in, or why its material
+    /// did not load. What names a part no object stage draws.
+    unlayered: HashMap<(u16, usize), String>,
     /// Whether each drawn part (section, part) is a triangle list; a
     /// strip otherwise. one_frame's layer items take their topology from
     /// it (`native_objects_glue/frame.rs`).
@@ -3310,6 +3315,7 @@ fn load_model_tinted(
     // A family's part needs no object program: the family draws it.
     let parts = geo.sections.iter().flat_map(|s| &s.geometry.parts)
         .filter(|p| !family(p.material));
+    let material_refused = material_errors.clone();
     let lit = match model_draws(build, parts, material_errors) {
         Ok(lit) => lit,
         // A model whose Halo 1 or Halo 3 parts read keeps them; its other
@@ -3372,6 +3378,7 @@ fn load_model_tinted(
         }
     }
     let mut view_sections = HashMap::new();
+    let mut unlayered = HashMap::new();
     for (i, s) in geo.sections.iter().enumerate() {
         let Ok(section) = u16::try_from(i) else { continue };
         let parts: Vec<ViewPart> = s.geometry.parts.iter().enumerate()
@@ -3385,6 +3392,10 @@ fn load_model_tinted(
                 }),
             })
             .collect();
+        for v in parts.iter().filter(|v| v.layer3.is_none() && v.sorted.is_none()) {
+            let Some(p) = s.geometry.parts.get(v.part) else { continue };
+            unlayered.insert((section, v.part), unlayered_part(p.material, p.kind, materials.get(&p.material), &material_refused));
+        }
         if !parts.is_empty() {
             view_sections.insert(section, ViewSection::of(&parts));
         }
@@ -3398,7 +3409,7 @@ fn load_model_tinted(
     let section_parts = render_bridge::native_scene_lists::section_parts(&geo, &family);
     let cover = ModelCoverage {
         hologram: hologram::Geometry::from_model(&geo, &lit),
-        display_parts, view_sections, triangle_lists, node_maps, section_parts, nodes: geo.nodes.len(), assets, all_parts, ranges, reflective,
+        display_parts, view_sections, unlayered, triangle_lists, node_maps, section_parts, nodes: geo.nodes.len(), assets, all_parts, ranges, reflective,
         prt: geo.prt.clone().map(|prt| prt.map(Arc::new)),
     };
     let cpu = CpuModel { lit, normalization: o.normalization.clone().flatten(), h1, h3 };
@@ -4925,4 +4936,23 @@ mod tests {
         assert_eq!(parts.len(), 3);
     }
 
+}
+
+/// What a drawn part with neither a layer-3 program nor a layer-15 pass is
+/// made of ([`ModelCoverage::unlayered`]): `material` (of the model's
+/// materials), its loaded material `lit` when it loaded, else the load's
+/// refusal from `refused`.
+fn unlayered_part(material: u16, kind: impl std::fmt::Debug, lit: Option<&native_render::object_program_gpu::LitMaterial>, refused: &[String]) -> String {
+    let Some(lit) = lit else {
+        let prefix = format!("material {material}: ");
+        let why = refused.iter().find(|r| r.starts_with(&prefix)).map_or("it did not load", |r| &r[prefix.len()..]);
+        return format!("material {material} (kind {kind:?}): {why}");
+    };
+    let m = &lit.material;
+    let layers: Vec<String> = m.layers.iter().map(|l| format!("{} at lod {} ({} passes)", l.layer, l.lod, l.passes.len())).collect();
+    let layer3 = if m.layers.iter().any(|l| l.layer == 3) { "its layer 3 did not compile" } else { "no layer 3" };
+    format!(
+        "material {material} (kind {kind:?}), shader {:#010x}, template {:#010x}: {layer3}; layers [{}]",
+        m.shader.0, m.template.0, layers.join(", ")
+    )
 }

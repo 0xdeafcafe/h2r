@@ -122,7 +122,14 @@ pipeline still compiling in layer 1 holds the object's layer 3 too, and one
 in layer 15 holds the sorted run (`warming`). The parts carry no lighting
 record (`lighting: None`). `Placed::sections` names each drawn section's
 parts by layer (3, 1, 15, neither), which shows where a part such as a
-visor lies.
+visor lies. A part in neither is named with its material, shader,
+template, part kind and the layers its material has passes in, or why its
+material did not load (`ModelCoverage::unlayered`).
+
+With no guest there is no material bank: the layers' entry holds `c[18]`
+at zero on the device and in the bank, with no upload pending. Layer 1
+refuses an item whose entry has an upload pending
+(`MaterialConstant18::apply`).
 
 The World viewport keeps `stage`: no layer 1, and the sorted parts named
 as left out, until its own before and after check.

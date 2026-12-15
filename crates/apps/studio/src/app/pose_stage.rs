@@ -447,9 +447,15 @@ impl GameStage {
             return Ok(());
         }
         let report = self.frame.as_ref().map(|f| (f.report.stages, f.report.draws, f.report.render_passes));
-        let (issued, first, sections, rest_nodes) = {
+        let (issued, first, sections, refused, rest_nodes) = {
             let l = lock(layer);
-            (l.issued, l.first, l.sections.join("; "), l.objects.rest_nodes(l.definition))
+            // The layer-1 passes the planner refused (`plan_items`' notes).
+            let refused: Vec<&String> = l.left_out.iter().filter(|g| g.contains("(layer 1)")).collect();
+            let refused = match refused.first() {
+                Some(why) => format!("{} refused, the first: {why}", refused.len()),
+                None => "none refused".to_owned(),
+            };
+            (l.issued, l.first, l.sections.join("; "), refused, l.objects.rest_nodes(l.definition))
         };
         // The same frame at rest: does the pose move the mesh away?
         lock(layer).at_rest = true;
@@ -492,7 +498,7 @@ impl GameStage {
         };
         let report = report.map_or("no frame".to_owned(), |(s, d, p)| format!("{s} stages, {d} draws, {p} passes"));
         Err(format!(
-            "the game's picture holds none of the character: {step} [plan: {first} layer-1 parts, {} opaque and {} sorted draws; frame: {report}; encode: {} encoded ({packets} packets), {} dropped; centre {ahead:.2} ahead, radius {radius:.2}; at rest: {}; pose from rest: {}; parts by section: {sections}]",
+            "the game's picture holds none of the character: {step} [plan: {first} layer-1 parts ({refused}), {} opaque and {} sorted draws; frame: {report}; encode: {} encoded ({packets} packets), {} dropped; centre {ahead:.2} ahead, radius {radius:.2}; at rest: {}; pose from rest: {}; parts by section: {sections}]",
             issued[0],
             issued[1],
             encoded.len(),
