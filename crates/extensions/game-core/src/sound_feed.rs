@@ -11,6 +11,8 @@ use std::sync::{Arc, Mutex};
 use sim_bridge::sim_sound::mixer_feed::{Chunks, Clips, MixerHost};
 use sound_clips::{ClipError, ClipKey, ClipSource, GestaltLibrary, Got, OwnedRaw};
 
+pub mod incursion;
+
 /// The running map's clips.
 pub struct MapClips {
     tables: Option<Arc<wma::Tables>>,
@@ -72,6 +74,7 @@ impl Clips for MapClips {
 /// streams are fed from its own thread, so a slow guest frame does not
 /// starve music or dialogue.
 pub fn connect(mixer: Arc<Mutex<audio::Mixer>>, tables: Option<Arc<wma::Tables>>, pad: Option<(dsound::padroute::PadSpeakerConfig, Arc<crate::speaker_setting::SpeakerSetting>)>) {
+    incursion::connect(&mixer, tables.as_ref());
     let mut host = MixerHost::new(mixer, MapClips::new(tables));
     if let Some((config, setting)) = pad.filter(|(c, _)| c.enabled) {
         host.set_pad(Some(config.exclusive));

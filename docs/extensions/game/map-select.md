@@ -49,7 +49,10 @@ menu ([settings-menu.md](../../formats/settings/settings-menu.md#game-setup-from
 [forge-firefight-ui.md](../forge/forge-firefight-ui.md#the-lobbies)): Multiplayer,
 Forge and Firefight lobbies, and a Custom Games lobby on a Firefight or
 Siege variant, all open the categories above. There is no Firefight
-category and no separate list of Firefight maps.
+category and no separate list of Firefight maps. Incursion generates its
+own level. Game Setup omits Change Map and Map Variant for that script.
+`lobby_mode::map_locked` also blocks a pick if the host selects Incursion
+while the map list is open.
 
 ## One list, with the modes each map supports
 

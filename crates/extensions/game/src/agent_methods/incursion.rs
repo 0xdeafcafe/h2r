@@ -25,6 +25,7 @@ use serde_json::{Value, json};
 
 use crate::{agent_glue, editor_bots, hud_kit};
 
+mod announcer;
 mod native;
 mod objective;
 use objective::{Objective, Sequence};
@@ -571,6 +572,8 @@ impl Pilot {
 
 struct Encounter {
     plan: Plan,
+    #[cfg(feature = "gpu")]
+    music: crate::sound_feed::incursion::Score,
     objective: Objective,
     pilot: Option<Pilot>,
     native: Option<native::Native>,
@@ -583,6 +586,8 @@ impl Encounter {
     fn new(plan: Plan, start: u64, team: i8) -> Self {
         Self {
             objective: Objective::new(plan.objective),
+            #[cfg(feature = "gpu")]
+            music: Default::default(),
             native: None,
             pilot: (!plan.traversal && plan.native.is_none()).then(|| Pilot {
                 start,
@@ -609,6 +614,8 @@ impl Encounter {
             pilot.withdraw();
         }
         self.stopped = true;
+        #[cfg(feature = "gpu")]
+        self.music.stop();
         #[cfg(feature = "rules")]
         hud_kit::set_incursion(None);
     }
@@ -627,12 +634,16 @@ impl Encounter {
         if self.plan.traversal && !phantom::global().is_empty() {
             return Err("traversal requires a host without Clankers".into());
         }
-        if let Some(n) = &mut self.native {
+        let native_started = if let Some(n) = &mut self.native {
+            let was_active = n.activated;
             n.advance(m, calls)?;
             if self.stopped || !n.activated {
                 return Ok(());
             }
-        }
+            !was_active
+        } else {
+            false
+        };
         let local = body(m, None);
         let secured = self
             .objective
@@ -643,6 +654,13 @@ impl Encounter {
                     .set_shield(m, state::SHIELD_MAX as f32)
                     .map_err(|_| "could not grant overshield".to_owned())
             })?;
+        if let Some(id) = announcer::line(native_started, local.is_some(), secured) {
+            crate::medal_announcer::announce_id(id);
+        }
+        #[cfg(feature = "gpu")]
+        if self.native.is_some() || self.pilot.is_some() {
+            self.music.update(m, !self.objective.secured.is_empty(), self.objective.complete());
+        }
         if let Some(zone) = secured {
             let message = match (self.complete(), zone) {
                 (true, _) => "Control secured. Overshield online.",

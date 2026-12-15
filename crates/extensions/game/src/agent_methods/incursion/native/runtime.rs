@@ -77,7 +77,7 @@ pub(in super::super) fn ready(m: &dyn GuestMemory) -> Result<(), String> {
     let k = kit(m)?;
     class(m, &k)?;
     let records = agent::sim::ai::squads(m).map_err(|e| format!("{e:?}"))?;
-    for slot in 0..8 {
+    for slot in 0..16 {
         let n = guest::squad_index(&k, slot).map_err(|e| e.to_string())?;
         let row = &records.get(usize::from(n)).ok_or("missing native slot")?.0;
         if row.starts == 0
@@ -113,16 +113,16 @@ impl Job {
         let slots = slots(self.index);
         let away = if self.home == 0 { 1 } else { 0 };
         if opposed(cx, self.home, self.home).await?
+            || (self.defenders > 1 && opposed(cx, away, away).await?)
             || !opposed(cx, self.home, away).await?
             || !opposed(cx, away, self.home).await?
         {
             return Err("game allegiance did not confirm both native sides".into());
         }
-        let starts = [self.intent.start, self.intent.deck];
-        for (i, &slot) in slots.iter().enumerate() {
-            let team = [self.home, away][i];
+        for (i, &slot) in slots[..=usize::from(self.defenders)].iter().enumerate() {
+            let team = if i == 0 { self.home } else { away };
             let squad = guest::squad_index(&k, slot).map_err(|e| e.to_string())?;
-            let [x, y, z] = starts[i];
+            let [x, y, z] = self.intent.post(i);
             let ground = guest::ground(cx, scratch, [x, y], z + 0.25, z - 0.25)
                 .await
                 .map_err(|e| e.to_string())?
@@ -153,6 +153,7 @@ impl Job {
                     return Err("native start occupied by or too near local player".into());
                 }
                 owned_slot(m, squad, &[])?;
+                clear_post(m, point)?;
                 if actors(m)?
                     .iter()
                     .any(|a| distance2(a.position, point) < 2.25)
@@ -169,9 +170,10 @@ impl Job {
             let added: Vec<_> = rows.iter().filter(|a| a.squad == squad).collect();
             for a in &added {
                 self.roster().members.push(Member {
-                    role: ["crew", "defender"][i],
+                    role: if i == 0 { "crew" } else { "defender" },
                     slot,
                     squad,
+                    rider_squad: None,
                     actor: a.datum,
                     unit: a.unit,
                     team,
@@ -179,7 +181,7 @@ impl Job {
                     alive: true,
                     class_row: row,
                     character,
-                    opposed_to_player: i == 1,
+                    opposed_to_player: i != 0,
                 });
             }
             result.map_err(|e| format!("native slot {slot}: {e}"))?;

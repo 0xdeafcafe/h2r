@@ -347,7 +347,11 @@ pub fn avail(
     clankers: bool,
 ) -> Avail {
     Avail {
-        map: opening(map_select::variant_mode(mode, base), cat),
+        map: if crate::lobby_mode::generated_map(mode, base) {
+            None
+        } else {
+            opening(map_select::variant_mode(mode, base), cat)
+        },
         rules: !matches!(mode, lobby_start::Mode::Firefight) && !variants.is_empty(),
         quick: base.is_some(),
         clankers,

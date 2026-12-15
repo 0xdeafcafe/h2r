@@ -49,7 +49,6 @@ enum Shutdown {
 pub(super) struct Companion {
     stop: mpsc::Sender<Shutdown>,
     worker: Option<JoinHandle<Result<()>>>,
-    _votes: Option<app::incursion_feedback::Guard>,
 }
 
 impl Companion {
@@ -128,7 +127,7 @@ impl Companion {
         Ok((process, want, hello))
     }
 
-    pub fn start(data: &Path, closer: app::Closer, options: Option<u32>) -> Result<Self> {
+    pub fn start(data: &Path, banner: app::Banner, options: Option<u32>) -> Result<Self> {
         let path = Self::endpoint()?;
         ensure!(
             !path.exists()
@@ -155,16 +154,19 @@ impl Companion {
             .name("incursion-companion".into())
             .spawn(move || {
                 let result = supervise(process, rx);
+                drop(votes);
                 if let Err(e) = &result {
                     eprintln!("play: Incursion Director failed: {e:#}");
-                    closer.close();
+                    banner.set(Some(app::Notice {
+                        kind: app::NoticeKind::Error,
+                        text: "Incursion Director stopped. Objectives are paused. Exit and restart Incursion to play again.".into(),
+                    }));
                 }
                 result
             })?;
         Ok(Self {
             stop,
             worker: Some(worker),
-            _votes: Some(votes),
         })
     }
 
@@ -267,7 +269,6 @@ mod tests {
         let companion = Companion {
             stop,
             worker: None,
-            _votes: None,
         };
         for outcome in ["Deadlock { threads: [2] }", "Stopped { thread: 1 }"] {
             companion.on_game_return()(outcome);
