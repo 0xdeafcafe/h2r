@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 pub mod announcer;
 mod halo2_disc;
 pub mod anim;
+pub mod pose;
 pub mod audition;
 pub mod sound_mouth;
 pub mod lipsync;
@@ -1234,6 +1235,8 @@ pub struct App {
     pub audition: audition::Audition,
     /// Model poses: the graph read, its clips and the models that use it.
     pub anim: anim::Anim,
+    /// The Pose page (`app::pose`; docs/apps/studio/pose-studio.md).
+    pub pose: pose::PoseStudio,
     /// The Model tab's state (`model_view`), shared with `model.setup.*`
     /// and `anim.play`.
     pub model_view: model_view::ModelView,
@@ -1439,6 +1442,7 @@ impl App {
             last_tag_import: None,
             audition: Default::default(),
             anim: Default::default(),
+            pose: Default::default(),
             model_view: Default::default(),
             announcer: Default::default(),
             voices: Default::default(),

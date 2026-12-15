@@ -27,7 +27,7 @@ use crate::App;
 
 mod ai;
 mod aim;
-mod anim;
+pub(crate) mod anim;
 mod areas;
 pub(crate) mod bsp_mesh;
 mod bsp_whole;
