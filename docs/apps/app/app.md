@@ -227,9 +227,10 @@ the window only shows its outcome. A second signal exits at once, and 20 s
 after the first the process exits regardless. (A job started with a shell's `&` has SIGINT ignored; use SIGTERM.)
 
 Where the input pump runs: after every slice, not once per guest frame. Mouse
-motion is held until the game's `XInputGetState` has read it and is scaled by
-the read interval, so mouse look does not depend on the slice rate or the
-game's frame rate (docs/platform/input/input.md, "Keyboard and mouse"). A manager
+motion is held until the game's `XInputGetState` has read it, and that read
+carries it as a turn of a fixed angle per count, so mouse look does not
+depend on the slice rate or the game's frame rate
+(docs/platform/input/input.md, "Mouse look"). A manager
 with no backend, no gate and no pad (a sim's playerless host) has nothing to
 pull: its sync only counts in the host report (`InputManager::is_idle`), and
 `xapi::service_input` locks XAPI a second time only when a signal is owed.

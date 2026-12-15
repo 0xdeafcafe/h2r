@@ -59,6 +59,7 @@ it in a film:
 | Input to the simulation | Source in a played game | In a film |
 |---|---|---|
 | Controller reads, ports, keyboard | `XInputGetState` and the input pump | not recorded. The update's actions are what the pads became; playback gives the guest neutral pads on the options' ports |
+| Mouse look, touch look | a turn written to the facing in the player-control record (mouse: in the pad read; touch: after the tick) | not recorded apart: the action's yaw and pitch carry it ([input.md](../../platform/input/input.md#mouse-look)) |
 | Remote players | packets through the socket and session code | not recorded. A remote seat's action is in the update when it is applied (`capture` in `actions.rs`) |
 | Phantom seats | each phantom's action builder (`crates/extensions/game-core/src/bot_glue/retail_input.rs`) | not recorded. The built action is in the update |
 | Players joining and leaving, property changes | the session's player array | the update's tail: the player-set change and the player entries |
