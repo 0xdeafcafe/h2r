@@ -392,6 +392,82 @@ pub fn from_tags(b: &tags::collision::Bsp) -> WideBsp {
     }
 }
 
+
+/// The tag layout of a neutral BSP: the inverse of [`from_tags`], each
+/// field narrowed as the guest packs it. A value past its field is a
+/// [`Narrow`] refusal naming it, never a truncation. `unknown_00` is the
+/// tag BSP's first word, which the neutral form does not carry.
+#[cfg(feature = "sections")]
+pub fn to_tags(w: &WideBsp, unknown_00: u32) -> Result<tags::collision::Bsp, Narrow> {
+    use crate::ids::{narrow_flagged15, narrow_u16};
+    use tags::collision::{Bsp, Bsp2dRef, Child, Child2d, Edge, Leaf, Node2d, Node3d, Plane, Surface, Vertex};
+    let child = |c: u32| -> Result<Child, Narrow> {
+        if c == NONE {
+            Ok(Child::None)
+        } else if c & LEAF != 0 && c == leaf_child(c) {
+            Ok(Child::Leaf(c & 0x007f_ffff))
+        } else {
+            check("node", "child", c.into(), u64::from(LEAF - 1))?;
+            Ok(Child::Node(c))
+        }
+    };
+    let child2d = |record: &'static str, c: u32| -> Result<u16, Narrow> {
+        if c == NONE {
+            Ok(u16::MAX)
+        } else if c & SURFACE != 0 {
+            // `0x7fff` with the flag is `0xffff`, none.
+            check(record, "surface", u64::from(c & !SURFACE), 0x7ffe)?;
+            Ok(Child2d::Surface((c & !SURFACE) as u16).raw())
+        } else {
+            check(record, "2D node", c.into(), 0x7fff)?;
+            Ok(Child2d::Node(c as u16).raw())
+        }
+    };
+    let raw2d = |v: u16| if v & 0x8000 != 0 { Child2d::Surface(v & 0x7fff) } else { Child2d::Node(v) };
+    let mut b = Bsp { unknown_00, ..Bsp::default() };
+    for n in &w.nodes {
+        let plane = n.plane as u16;
+        if plane as i16 as i32 as u32 != n.plane {
+            return Err(Narrow { record: "node", field: "plane", value: n.plane.into() });
+        }
+        b.nodes.push(Node3d { plane, back: child(n.child[0])?, front: child(n.child[1])? });
+    }
+    b.planes = w.planes.iter().map(|p| Plane(p.map(f32::from_bits))).collect();
+    for l in &w.leaves {
+        check("leaf", "first reference", l.first_ref.into(), u64::from(LEAF_FIRST_LIMIT - 1))?;
+        b.leaves.push(Leaf { flags: l.flag & 1, ref_count: l.ref_count, first_ref: l.first_ref });
+    }
+    for r in &w.refs {
+        b.refs.push(Bsp2dRef { plane: narrow_flagged15("2D reference", "plane", r.plane, r.flip)?, node: child2d("2D reference", r.node)? });
+    }
+    for n in &w.nodes_2d {
+        let [back, front] = [child2d("2D node", n.child[0])?, child2d("2D node", n.child[1])?].map(raw2d);
+        b.nodes_2d.push(Node2d { plane: n.plane.map(f32::from_bits), back, front });
+    }
+    for s in &w.surfaces {
+        check("surface", "first edge", s.first_edge.into(), u16::MAX.into())?;
+        b.surfaces.push(Surface {
+            plane: narrow_flagged15("surface", "plane", s.plane, s.flip)?,
+            first_edge: s.first_edge as u16,
+            flags: s.flags,
+            breakable_surface: s.breakable,
+            material: s.material,
+        });
+    }
+    for e in &w.edges {
+        let n = |field, v| narrow_u16("edge", field, v);
+        b.edges.push(Edge {
+            start_vertex: n("start vertex", e.vertex[0])?,
+            end_vertex: n("end vertex", e.vertex[1])?,
+            forward_edge: n("forward edge", e.edge[0])?,
+            reverse_edge: n("reverse edge", e.edge[1])?,
+            left_surface: n("left surface", e.surface[0])?,
+            right_surface: n("right surface", e.surface[1])?,
+        });
+    }
+    b.vertices = w.vertices.iter().map(|v| Vertex { point: v.point.map(f32::from_bits), edge: v.edge }).collect();
+    Ok(b)
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -478,5 +554,25 @@ mod tests {
         let p = payload();
         let tag = tags::collision::Bsp::decode_structure(&p, BASE, 0x180).unwrap();
         assert_eq!(from_tags(&tag), guest);
+    }
+
+    #[cfg(feature = "sections")]
+    #[test]
+    fn the_tag_layout_narrows_back_to_itself_and_refuses_what_does_not_fit() {
+        let p = payload();
+        let tag = tags::collision::Bsp::decode_structure(&p, BASE, 0x180).unwrap();
+        assert_eq!(to_tags(&from_tags(&tag), tag.unknown_00), Ok(tag.clone()));
+        let mut w = from_tags(&tag);
+        w.edges[0].vertex[0] = 0x1_0000;
+        assert_eq!(to_tags(&w, 0).unwrap_err().to_string(), "geo: edge: start vertex 65536");
+        let mut w = from_tags(&tag);
+        w.surfaces[0].plane = 0x8000;
+        assert_eq!(to_tags(&w, 0).unwrap_err().to_string(), "geo: surface: plane 32768");
+        let mut w = from_tags(&tag);
+        w.refs[0].node = SURFACE | 0x7fff;
+        assert_eq!(to_tags(&w, 0).unwrap_err().to_string(), "geo: 2D reference: surface 32767", "0x7fff flagged is none");
+        let mut w = from_tags(&tag);
+        w.nodes[0].plane = 0x8000;
+        assert_eq!(to_tags(&w, 0).unwrap_err().to_string(), "geo: node: plane 32768");
     }
 }
