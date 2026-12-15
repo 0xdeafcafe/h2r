@@ -3,6 +3,8 @@
 //! level without knowing about tags, packages or scenarios:
 //!
 //! - An open in flight, with what it is waiting on, while it lasts.
+//! - Unsaved text a run that did not end left (`app::draft_journal`), to
+//!   restore or discard apart from the workspace.
 //! - The safe start after a run that did not end, and where the install
 //!   stands: looking, empty, installing or missing content
 //!   (`App::content_summary`).
@@ -55,6 +57,7 @@ pub(super) fn draw(
 ) -> Option<HomeExit> {
     opening(ui, app);
     interrupted(ui, app);
+    recovered_text(ui, app);
     install_state(ui, app);
     {
         let _font = ui.push_font(fonts.medium);
@@ -76,6 +79,7 @@ pub(super) fn draw(
     if let Some(exit) = continue_card(ui, app, st, fonts) {
         return Some(exit);
     }
+    before_safe_start(ui, app);
     if let Some(exit) = recent(ui, app, actions, pictures, gpu) {
         return Some(exit);
     }
@@ -122,6 +126,81 @@ fn interrupted(ui: &Ui, app: &mut App) {
         app.keep_safe_start();
     }
     ui.spacing();
+}
+
+/// Unsaved text a run that did not end left (`app::draft_journal`), apart
+/// from the workspace Continue restores: each draft with its map, language,
+/// key, package and when it changed, to **Restore** among the drafts or
+/// **Discard**.
+fn recovered_text(ui: &Ui, app: &mut App) {
+    if app.string_drafts.recovered.is_empty() {
+        return;
+    }
+    let now = recents::now();
+    {
+        let _warn = ui.push_style_color(StyleColor::Text, theme::WARN);
+        ui.text_wrapped(format!(
+            "{} left by a run that did not end. Restore puts it back as unsaved text; nothing is saved until you save it.",
+            crate::app::frame::plural(app.string_drafts.recovered.len(), "unsaved string", "unsaved strings"),
+        ));
+    }
+    let mut settle = None;
+    for (i, r) in app.string_drafts.recovered.iter().enumerate() {
+        ui.text(format!("\u{201c}{}\u{201d}", r.text));
+        ui.text_disabled(recovered_line(r, now));
+        if controls::action(ui, "Restore", &format!("get-started-recover-{i}")) {
+            settle = Some((Some(i), true));
+        }
+        ui.same_line();
+        if controls::action(ui, "Discard", &format!("get-started-recover-discard-{i}")) {
+            settle = Some((Some(i), false));
+        }
+    }
+    if app.string_drafts.recovered.len() > 1 {
+        if controls::action(ui, "Restore all", "get-started-recover-all") {
+            settle = Some((None, true));
+        }
+        ui.same_line();
+        if controls::action(ui, "Discard all", "get-started-recover-discard-all") {
+            settle = Some((None, false));
+        }
+    }
+    let done = match settle {
+        Some((Some(i), restore)) => app.settle_recovered(i, restore),
+        Some((None, restore)) => app.settle_all_recovered(restore),
+        None => Ok(()),
+    };
+    if let Err(why) = done {
+        app.error(why);
+    }
+    ui.spacing();
+}
+
+/// A recovered draft's line: where it goes and when it changed.
+fn recovered_line(r: &crate::app::draft_journal::Recovered, now: u64) -> String {
+    let k = &r.key;
+    format!(
+        "{} \u{b7} {} \u{b7} {} \u{b7} {} \u{b7} {}",
+        k.map,
+        k.language,
+        k.id,
+        crate::app::patch_store::package_label(&k.package),
+        recents::opened_ago(now, r.at),
+    )
+}
+
+/// The session a Start safe set aside, while no session is held: **Reopen**
+/// holds it again for Continue, **Forget** drops it.
+fn before_safe_start(ui: &Ui, app: &mut App) {
+    let Some(at) = app.before_safe_start() else { return };
+    ui.text_disabled(format!("The session before Start safe \u{b7} {}", recents::opened_ago(recents::now(), at)));
+    if controls::action(ui, "Reopen", "get-started-before-safe") && let Err(why) = app.reopen_before_safe_start() {
+        app.error(why);
+    }
+    ui.same_line();
+    if controls::action(ui, "Forget", "get-started-before-safe-forget") {
+        app.forget_before_safe_start();
+    }
 }
 
 /// Looking, empty install, installing or missing content. The next step is

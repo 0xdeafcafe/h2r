@@ -17,6 +17,9 @@ use super::{Action, App, ToolKind};
 
 const SESSION: &str = "session.json";
 const SESSION_LAST_GOOD: &str = "session.last-good.json";
+/// The session a Start safe set aside, kept until Get Started reopens it
+/// ([`App::reopen_before_safe_start`]).
+const BEFORE_SAFE_START: &str = "session.before-safe-start.json";
 /// Written at the start of a window run and removed at its clean exit: one
 /// that is left means the run did not end.
 const RUNNING: &str = "running.marker";
@@ -497,6 +500,11 @@ impl App {
         {
             self.error(format!("Studio could not write its run marker: {why}"));
         }
+        // A journal the last run left is set aside for recovery, and this
+        // run's unsaved text is journaled (`draft_journal`).
+        if !other_alive {
+            self.start_draft_journal();
+        }
     }
 
     /// A clean exit: remove this run's marker.
@@ -510,10 +518,44 @@ impl App {
 
     /// The safe start is taken: the default layout stays and no game is
     /// launched. The session written at exit replaces the saved one, which
-    /// stays as `session.last-good.json`.
+    /// stays as `session.last-good.json`. The held session is also set
+    /// aside as `session.before-safe-start.json`, which Get Started offers
+    /// to reopen ([`Self::before_safe_start`]).
     pub fn keep_safe_start(&mut self) {
+        if let Some(snapshot) = self.frame.held_session.as_ref().map(|held| held.snapshot.to_string()) {
+            let path = self.session_dir().join(BEFORE_SAFE_START);
+            if let Err(why) = content::store::write_atomic(&path, snapshot.as_bytes()) {
+                self.error(format!("The session before Start safe was not kept: {why}"));
+            }
+        }
         self.frame.safe_start = None;
         self.frame.held_session = None;
+    }
+
+    /// When the session a Start safe set aside was written, in Unix seconds,
+    /// while it is kept and no session is held: Get Started offers it.
+    pub fn before_safe_start(&self) -> Option<u64> {
+        if self.frame.held_session.is_some() {
+            return None;
+        }
+        let modified = std::fs::metadata(self.session_dir().join(BEFORE_SAFE_START)).ok()?.modified().ok()?;
+        modified.duration_since(std::time::UNIX_EPOCH).ok().map(|d| d.as_secs())
+    }
+
+    /// Hold the session a Start safe set aside again, for Get Started's
+    /// Continue (checked as any held session is); its file goes.
+    pub fn reopen_before_safe_start(&mut self) -> Result<(), String> {
+        let path = self.session_dir().join(BEFORE_SAFE_START);
+        let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let snapshot: Value = serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+        self.frame.held_session = Some(HeldSession { snapshot, continuing: false, failed: None });
+        let _ = std::fs::remove_file(&path);
+        Ok(())
+    }
+
+    /// Get Started's Forget for the session a Start safe set aside.
+    pub fn forget_before_safe_start(&mut self) {
+        let _ = std::fs::remove_file(self.session_dir().join(BEFORE_SAFE_START));
     }
 
     /// The safe start is declined: Continue the session the crashed run
@@ -805,6 +847,16 @@ mod tests {
         safe.keep_safe_start();
         assert!(safe.frame.safe_start.is_none());
         assert_ne!(safe.tool, ToolKind::UiScreens);
+        // The session it held stays reachable: Get Started offers it, and
+        // reopening holds it for Continue again.
+        assert!(safe.before_safe_start().is_some());
+        safe.reopen_before_safe_start().unwrap();
+        assert!(safe.before_safe_start().is_none(), "held now, and its file gone");
+        assert!(!data.path().join("studio").join(BEFORE_SAFE_START).exists());
+        let plan = safe.continue_check().expect("the session is held again");
+        assert_eq!(plan.tool.as_deref(), Some(ToolKind::UiScreens.title()));
+        safe.continue_session().unwrap();
+        assert_eq!(safe.tool, ToolKind::UiScreens);
 
         // A start that would not load the session offers nothing.
         std::fs::write(&marker, "not a process").unwrap();

@@ -56,6 +56,7 @@ mod map_facts;
 pub use map_facts::MapFacts;
 pub mod map_pack;
 pub mod map_text;
+pub mod draft_journal;
 pub mod string_drafts;
 pub mod pending_edits;
 pub mod blockout;

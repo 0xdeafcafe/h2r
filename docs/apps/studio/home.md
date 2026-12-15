@@ -33,6 +33,7 @@ without knowing about tags, packages or scenarios.
 |---|---|
 | Opening | An open in flight past 750 ms: its bar, the level, the time and the stage it waits on, and **Cancel**. It stays until the open ends |
 | Safe start | After a run that did not end: the warning and **Start safe**. With no session left it says so, and the offer is withdrawn |
+| Unsaved text | Strings a run that did not end left unsaved, apart from Continue: each with its text, map, language, key, package and when it changed, with **Restore** and **Discard**, and **Restore all** and **Discard all** for more than one ([Recover unsaved text](#recover-unsaved-text)) |
 | Install state | `App::content_summary` (`StartState`): looking in the disc folder, an empty install, an install running, sources not imported (missing content), else nothing |
 | **Open level** | The one level picker (the bar's, `shell.dialog {id: "scenarios"}`). It imports sources and opens levels. With nothing to list, its empty state takes a path or **Choose source**, which has the focus as the picker opens, and opens the source |
 | **New scenario** | The New scenario dialog |
@@ -52,6 +53,25 @@ held, and on disk, until its level lands. A level that does not land
 brings Get Started back with why (`App::settle_continue`, each frame),
 so Continue can be tried again. **Forget** drops the held session.
 Opening anything else makes that the session saved at the next close.
+
+### Recover unsaved text
+
+A window run journals its unsaved string drafts as they change to
+`<data>/studio/drafts.json` (`app/draft_journal.rs`,
+`StringDrafts::persist`): each with its map, package, language, key, text
+and when it changed. The workspace session is written only at a clean
+close, so the journal is what carries typed text past a crash.
+
+| Step | Result |
+|---|---|
+| Next run starts (`App::begin_run`) | A journal with drafts is set aside as `<data>/studio/recovered/drafts-<newest change>.json`; an empty one is removed. This run journals afresh |
+| Get Started | Lists every set-aside draft, newest first, apart from Continue |
+| **Restore** | Puts the draft back among the unsaved strings with its own time (`App::settle_recovered`). Nothing is written to a package until it is saved |
+| **Discard** | Drops it |
+| Either | Takes it out of its file; the file goes with its last draft. A draft left unanswered is offered again at the next start |
+
+A second Studio on the same data folder (its run marker alive) neither
+sets the journal aside nor journals.
 
 A start that names what to show (`--map`, `--disc`, `--tool`, ...) skips
 Get Started. A restart's `--restore` applies at once. Agents read the
