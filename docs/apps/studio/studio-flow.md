@@ -456,6 +456,14 @@ shows the manifest, credit, lock and items. An item opens through the same
 `item:` route as its Browser row. Local packages can be renamed in the
 manifest and set as the edit target.
 
+Its header is the kit's page header (`controls::page_header`): the
+package's name as the one heading, a line with `package`, its id and
+origin, and **Build**, **Play**, **Publish...**, **Export...** and **Set as
+edit target** in one wrapping group, each greyed with its reason. Under it
+the **Map** picker (its label on the picker's centre line), **Enabled**
+and **New package...**, then **Items** as a table of aligned Name and
+Kind columns, at most 760 pt wide (`ui/package.rs`).
+
 **Check**, **Build**, **Play** and **Export...** use the corresponding
 `package.*` calls and show their replies. Build takes a map of the open
 source or all applicable maps. Play takes one map and uses the paired
