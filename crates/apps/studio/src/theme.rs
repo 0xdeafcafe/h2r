@@ -4640,6 +4640,7 @@ impl Drop for PopupStyle<'_> {
 }
 
 pub mod motion;
+#[cfg(feature = "native")]
 pub mod type_glyph;
 
 /// Icon glyphs from the bundled Lucide subset (private use area).
