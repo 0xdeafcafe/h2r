@@ -256,6 +256,18 @@ preempted must unwind to the scheduler. A body that calls guest code is an
 - The installer drives the future with `ExecCtx::call_guest`, parking it in
   the continuation (`hooks::entry`). The stack is put back after every
   call, and the caller's EBX, ESI, EDI, EBP and ESP on return.
+- A body's own float instructions leave their mark on the CPU as
+  retail's would: `cx.fp(FpEffect)` records the MXCSR exception flags its
+  SSE arithmetic raised and what its x87 instructions left in the status
+  word (flags, C1, and C3, C2, C0 after a compare), as `(and, or)` masks.
+  The effects recorded so far go out on the next call
+  (`GuestCall::mxcsr`, `GuestCall::x87_status`) or on the return
+  (`Ret::mxcsr`, `Ret::x87_status`), so a callee and the caller see them
+  where retail's instructions left them. `sim_havok::fp::X87::exit` gives a
+  model's effect.
+- `cx.tsc()` is the guest's next `rdtsc` value (the counter generated
+  code reads), `None` for a harness's memory; it is never read inside
+  `cx.read` or `cx.write` (its clock takes the kernel lock).
 - `Builder::entry(label, f)` places a body at a fresh address on a shared
   executable arena page, for a loader, a vtable slot or a callback
   the guest is handed. `Raw::implement_async` makes one a chain's body.

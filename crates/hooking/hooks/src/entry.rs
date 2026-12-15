@@ -345,6 +345,13 @@ fn transfer(
             if let Some(x) = ret.xmm0 {
                 cpu.xmm[0] = u128::from(x).to_le_bytes();
             }
+            // The body's own float instructions' flags and condition codes.
+            if let Some((and, or)) = ret.mxcsr {
+                cpu.mxcsr = (cpu.mxcsr & and) | or;
+            }
+            if let Some((and, or)) = ret.x87_status {
+                cpu.x87.status = (cpu.x87.status & and) | or;
+            }
             mem.ret(cpu, u32::from(ret.pop))
         }
         Step::Done(Err(e)) => {
@@ -387,6 +394,9 @@ fn transfer(
             }
             if let Some((and, or)) = c.mxcsr {
                 cpu.mxcsr = (cpu.mxcsr & and) | or;
+            }
+            if let Some((and, or)) = c.x87_status {
+                cpu.x87.status = (cpu.x87.status & and) | or;
             }
             let before = x87_top(cpu);
             for v in &c.x87 {

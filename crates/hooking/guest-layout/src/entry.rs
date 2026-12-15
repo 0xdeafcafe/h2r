@@ -103,6 +103,10 @@ pub struct GuestCall {
     /// the same word on the call that follows them (docs/engine/havok-world-design.md,
     /// slice HV2). `None` leaves it as the last guest code left it.
     pub mxcsr: Option<(u32, u32)>,
+    /// The x87 status word becomes `(status & and) | or` before the call: the
+    /// flags and condition codes the body's own x87 instructions left
+    /// ([`FpEffect`]). `None` leaves it as the last guest code left it.
+    pub x87_status: Option<(u16, u16)>,
     pub args: Vec<u32>,
     /// Bytes below the entry `ESP` the call leaves alone.
     pub reserve: u32,
@@ -286,11 +290,18 @@ pub struct Ret {
     /// it pops, such as `bab40`'s saved `ecx` carrying its result byte).
     /// `None` leaves `ecx` as the body's guest calls left it.
     pub ecx: Option<u32>,
+    /// The MXCSR becomes `(mxcsr & and) | or` at the return: the exception
+    /// flags the body's own SSE arithmetic raised ([`FpEffect`]). `None`
+    /// leaves it as the body's guest calls left it.
+    pub mxcsr: Option<(u32, u32)>,
+    /// The x87 status word becomes `(status & and) | or` at the return, as
+    /// [`GuestCall::x87_status`].
+    pub x87_status: Option<(u16, u16)>,
 }
 
 impl Ret {
     pub fn new(eax: u32, pop: u16) -> Self {
-        Ret { eax, pop, esi: None, xmm0: None, ecx: None }
+        Ret { eax, pop, esi: None, xmm0: None, ecx: None, mxcsr: None, x87_status: None }
     }
 
     /// Returns `v` in `xmm0` (`movss`: the upper bits zero).
@@ -307,6 +318,41 @@ impl Ret {
     pub fn with_ecx(mut self, ecx: u32) -> Self {
         self.ecx = Some(ecx);
         self
+    }
+}
+
+/// What a body's own float instructions do to the CPU's float state, as
+/// `(and, or)` masks: the MXCSR's sticky exception flags its SSE arithmetic
+/// raises, and the x87 status word's flags and condition codes its x87
+/// instructions leave. A body records them with [`Cx::fp`] as it runs; the
+/// effects gathered so far go out on the next guest call
+/// ([`GuestCall::mxcsr`], [`GuestCall::x87_status`]) or on the return
+/// ([`Ret::mxcsr`], [`Ret::x87_status`]), so the callee and the caller see
+/// them where retail's instructions left them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FpEffect {
+    pub mxcsr: Option<(u32, u32)>,
+    pub x87_status: Option<(u16, u16)>,
+}
+
+/// `first` then `then`, as one `(and, or)`.
+fn compose<T>(first: Option<(T, T)>, then: Option<(T, T)>) -> Option<(T, T)>
+where
+    T: Copy + std::ops::BitAnd<Output = T> + std::ops::BitOr<Output = T>,
+{
+    match (first, then) {
+        (None, x) | (x, None) => x,
+        (Some((a1, o1)), Some((a2, o2))) => Some((a1 & a2, (o1 & a2) | o2)),
+    }
+}
+
+impl FpEffect {
+    /// `self`, then `later`.
+    pub fn then(self, later: FpEffect) -> FpEffect {
+        FpEffect { mxcsr: compose(self.mxcsr, later.mxcsr), x87_status: compose(self.x87_status, later.x87_status) }
+    }
+    pub fn is_none(&self) -> bool {
+        self.mxcsr.is_none() && self.x87_status.is_none()
     }
 }
 
@@ -397,6 +443,8 @@ struct Inner {
     entry: Regs,
     /// The guest's MXCSR at entry, where the caller knows it.
     mxcsr: Option<u32>,
+    /// The float effects not yet handed out ([`FpEffect`]).
+    fp: Mutex<FpEffect>,
     slot: Mutex<Slot>,
 }
 
@@ -411,6 +459,7 @@ impl Cx {
             mem: Box::new(mem),
             entry,
             mxcsr: None,
+            fp: Mutex::new(FpEffect::default()),
             slot: Mutex::new(Slot::Idle),
         }))
     }
@@ -421,6 +470,7 @@ impl Cx {
             mem: Box::new(mem),
             entry,
             mxcsr: Some(mxcsr),
+            fp: Mutex::new(FpEffect::default()),
             slot: Mutex::new(Slot::Idle),
         }))
     }
@@ -501,6 +551,16 @@ impl Cx {
         }
     }
 
+    /// Records what the body's own float instructions did ([`FpEffect`]),
+    /// after what it recorded before.
+    pub fn fp(&self, effect: FpEffect) {
+        let mut fp = self.0.fp.lock().unwrap_or_else(|e| e.into_inner());
+        *fp = fp.then(effect);
+    }
+    /// The float effects recorded since the last call or return, taken.
+    pub fn take_fp(&self) -> FpEffect {
+        std::mem::take(&mut *self.0.fp.lock().unwrap_or_else(|e| e.into_inner()))
+    }
     fn slot(&self) -> std::sync::MutexGuard<'_, Slot> {
         self.0.slot.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -515,7 +575,11 @@ pub struct CallFuture {
 impl Future for CallFuture {
     type Output = Result<Regs, EntryError>;
     fn poll(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Self::Output> {
-        if let Some(call) = self.call.take() {
+        if let Some(mut call) = self.call.take() {
+            // The body's float effects so far happen before the call's own MXCSR.
+            let fp = self.cx.take_fp();
+            call.mxcsr = compose(fp.mxcsr, call.mxcsr);
+            call.x87_status = compose(fp.x87_status, call.x87_status);
             *self.cx.slot() = Slot::Want(call);
             return Poll::Pending;
         }
@@ -544,7 +608,12 @@ pub enum Step {
 pub fn poll(fut: &mut EntryFuture, cx: &Cx) -> Step {
     let mut task = Context::from_waker(Waker::noop());
     match fut.as_mut().poll(&mut task) {
-        Poll::Ready(r) => Step::Done(r),
+        Poll::Ready(r) => Step::Done(r.map(|mut ret| {
+            let fp = cx.take_fp();
+            ret.mxcsr = compose(fp.mxcsr, ret.mxcsr);
+            ret.x87_status = compose(fp.x87_status, ret.x87_status);
+            ret
+        })),
         Poll::Pending => {
             let mut slot = cx.slot();
             match std::mem::replace(&mut *slot, Slot::Made) {

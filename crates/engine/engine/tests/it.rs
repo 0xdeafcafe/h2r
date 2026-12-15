@@ -25,6 +25,8 @@ mod first_person_leaves_differential;
 mod glow_differential;
 #[path = "layer_differential.rs"]
 mod layer_differential;
+#[path = "level_agents_differential.rs"]
+mod level_agents_differential;
 #[path = "player_leave_differential.rs"]
 mod player_leave_differential;
 #[path = "player_set_differential.rs"]

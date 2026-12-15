@@ -126,6 +126,12 @@ The vtables are listed in [havok-step.md](havok-step.md), "Collision agents".
   collidable and the arrays, and the same values in them.
 - The x87 tolerance runs under the game's control word `0x027f`; a
   fault the helper reports is a gap, answered in host binary64.
+- Each entry hands the float effects of its own SSE and x87 work to the
+  CPU (`Cx::fp`): the MXCSR flags its arithmetic raised, and the x87
+  status word as retail's instruction sequence leaves it, the compares'
+  condition codes included (`sim_havok::fp::X87` runs retail's `fld`,
+  `fadd`, `fcom`, `fstp` in order). The SSE arithmetic runs under the
+  guest's MXCSR at entry.
 - With the timer stream open the BV-tree agent writes its three records
   ([havok-step.md](havok-step.md#timer-stream)); its eax is then the
   last record's time word.
@@ -136,13 +142,25 @@ The vtables are listed in [havok-step.md](havok-step.md), "Collision agents".
 
 - **Disassembly:** the three bodies are byte-identical except for the
   call's rel32 (`h2 disasm 0x2eb990 40`, `0x2faa60`, `0x2fb910`).
+- **Differential:** `tests/level_agents_differential.rs` (feature
+  `differential`) runs each entry and its lifted body over seeded worlds,
+  every virtual a stub in a guest vtable and `0x308d90`, `0x2fa2f0` and the
+  reversed agents' direct calls answered at their addresses. It compares
+  the stubs' calls (stack addresses masked, the words they read
+  included), eax, esp, the callee-saved registers, MXCSR, the x87
+  control, status and tag words, and RAM outside the dead stack. Its
+  seeds cover the cache test, the merge and the linear walk (the reserve
+  when an insert finds the array full), more than 128 query keys, both
+  create callbacks, the LIFO from the cursor and from `vt[+0x24]`, the
+  timer stream open, and the sphere welding agent's candidates, hidden
+  ones, ids added and removed and a full collector.
 
 ## Not verified
 
-- No differential test runs the reversed entries, the child-list
-  update, the BV-tree agent or the sphere welding agent against the lifted
-  bodies: only the unit tests check them,
-  over scripted virtuals.
+- The differential has not run against the image yet.
+- The x87 data registers the balanced `fld`/`fstp` pairs leave in empty
+  slots, and the x87 last-instruction pointers, are not modelled.
+- A wide level (`StructureGeo`) child: [wide-geometry.md](../wide-geometry.md).
 
 ## Related
 

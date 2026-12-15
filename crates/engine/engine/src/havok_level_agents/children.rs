@@ -17,13 +17,16 @@
 //!
 //! The array regrowth `0x2d9160` is [`reserve`] over the memory system's
 //! two virtuals. Every virtual is a guest call.
-use guest_layout::entry::{Cx, EntryError, EntryFuture, GuestCall, Ret};
+use guest_layout::entry::{Cx, EntryError, EntryFuture, FpEffect, GuestCall, Ret};
 use guest_layout::memory::{GuestMemory, MemFault};
 use sim_havok::fp::X87;
 use sim_havok::jacobian::Fpu;
 use sim_havok::mem::{Journal, Words};
 
 use crate::havok_shell::{MXCSR_MASKS, X87_CONTROL};
+
+/// MXCSR's six sticky exception flags.
+pub const MXCSR_FLAGS: u32 = 0x3f;
 
 pub const UPDATE: u32 = 0x002e_96a0;
 /// The create callback the BV-tree agent passes.
@@ -97,6 +100,26 @@ impl Frame {
     pub fn at(&self, offset: u32) -> u32 {
         self.base.wrapping_add(offset)
     }
+}
+
+/// The MXCSR an entry's SSE arithmetic runs under: the guest's at entry
+/// (the step's, every exception masked), its flags cleared so that what
+/// the arithmetic raises can be told apart.
+pub fn sse_control(cx: &Cx) -> u32 {
+    cx.mxcsr().unwrap_or(MXCSR_MASKS) & !MXCSR_FLAGS
+}
+
+/// The exception flags an entry's SSE arithmetic left in `after`, for the
+/// CPU's MXCSR ([`FpEffect`]).
+pub fn sse_flags(cx: &Cx, after: u32) {
+    if after & MXCSR_FLAGS != 0 {
+        cx.fp(FpEffect { mxcsr: Some((!0, after & MXCSR_FLAGS)), x87_status: None });
+    }
+}
+
+/// What an entry's x87 instructions left in the status word ([`X87::exit`]).
+pub fn x87_flags(cx: &Cx, x: &X87) {
+    cx.fp(FpEffect { mxcsr: None, x87_status: Some(x.exit()) });
 }
 
 /// `this->vt[slot](args)`, thiscall.
@@ -181,36 +204,38 @@ fn move12(m: &mut dyn GuestMemory, from: u32, to: u32) -> R<()> {
 }
 
 /// Step 1: `0x2da4d0` with `out` = `rel`, the transposed rotation `B`'s.
-pub fn relative(m: &mut dyn GuestMemory, rel: u32, a: u32, b: u32) -> R<()> {
+pub fn relative(m: &mut dyn GuestMemory, rel: u32, a: u32, b: u32, mxcsr: u32) -> R<u32> {
     let bt = m.u32(b.wrapping_add(8))?.wrapping_add(0x20);
     let at = m.u32(a.wrapping_add(8))?.wrapping_add(0x20);
     let words = GuestWords(m);
     let mut j = Journal::new(&words);
-    let fpu = Fpu { mxcsr: MXCSR_MASKS, control: X87_CONTROL };
-    if sim_havok::gjk::relative(&mut j, rel, bt, at, fpu).is_err() {
+    let fpu = Fpu { mxcsr, control: X87_CONTROL };
+    let Ok(after) = sim_havok::gjk::relative_mxcsr(&mut j, rel, bt, at, fpu) else {
         // Masked, so only memory: a transform unmapped or not 16-aligned,
         // where `movaps` faults.
         return Err(MemFault { addr: bt, len: 0x40, write: false });
-    }
+    };
     let writes = j.finish();
     for (at, w) in writes {
         m.set_u32(at, w)?;
     }
-    Ok(())
+    Ok(after)
 }
 
 /// Step 2: `(t, t + tolerance)` for `t = tolerance * scale`, as the x87
-/// computes them under the game's control word.
-pub fn widen(tolerance: u32, scale: u32) -> (u32, u32) {
+/// computes them under the game's control word (`fld`, `fmul`, `fstp`,
+/// `fld`, `fadd`, `fstp`), and what those six leave in the status word
+/// ([`X87::exit`]).
+pub fn widen(tolerance: u32, scale: u32) -> (u32, u32, (u16, u16)) {
     let mut x = X87::new(X87_CONTROL);
     let t = x.mul32(tolerance, scale);
     let w = t.and_then(|t| x.add32(t, tolerance));
     match (t, w) {
-        (Some(t), Some(w)) => (t, w),
+        (Some(t), Some(w)) => (t, w, x.exit()),
         _ => logging::gap!(
             {
                 let t = (f64::from(f32::from_bits(tolerance)) * f64::from(f32::from_bits(scale))) as f32;
-                (t.to_bits(), ((f64::from(t) + f64::from(f32::from_bits(tolerance))) as f32).to_bits())
+                (t.to_bits(), ((f64::from(t) + f64::from(f32::from_bits(tolerance))) as f32).to_bits(), x.exit())
             },
             "physics.level_agents: the x87 tolerance {tolerance:#x} * {scale:#x} reported a fault under {X87_CONTROL:#x}; host binary64 used"
         ),
@@ -218,12 +243,17 @@ pub fn widen(tolerance: u32, scale: u32) -> (u32, u32) {
 }
 
 /// Step 4, one bound: no lane of `|cached - new|` (`subps`, `andps`) is
-/// above `t` (`cmpltps`, `movmskps & 7`).
-pub fn within(cached: [u32; 4], new: [u32; 4], mask: [u32; 4], t: u32) -> bool {
-    (0..3).all(|i| {
-        let d = (f32::from_bits(cached[i]) - f32::from_bits(new[i])).to_bits() & mask[i];
-        !(f32::from_bits(t) < f32::from_bits(d))
-    })
+/// above `t` (`cmpltps`, `movmskps & 7`), all four lanes computed under
+/// `mxcsr`, which takes their exception flags. An unmasked exception (the
+/// game masks them all) is a gap, answered as not within.
+pub fn within(mxcsr: &mut u32, cached: [u32; 4], new: [u32; 4], mask: [u32; 4], t: u32) -> bool {
+    let pack = |v: [u32; 4]| v.iter().rev().fold(0u128, |a, &w| (a << 32) | u128::from(w));
+    let d = simd::subps(mxcsr, pack(cached), pack(new)).map(|d| d & pack(mask));
+    let lt = d.and_then(|d| simd::cmpps(mxcsr, pack([t; 4]), d, 1));
+    match lt {
+        Ok(lt) => (0..3).all(|i| (lt >> (32 * i)) as u32 == 0),
+        Err(_) => logging::gap!(false, "physics.level_agents: an unmasked SSE exception in the cached AABB test under {:#x}", *mxcsr),
+    }
 }
 
 fn lanes(m: &dyn GuestMemory, at: u32) -> R<[u32; 4]> {
@@ -390,21 +420,28 @@ pub async fn local_free(cx: &Cx, f: Frame, local: u32, element: u32) -> Result<u
 pub async fn update(cx: &Cx, top: u32, agent: u32, a: u32, b: u32, input: u32, create: u32) -> Result<u32, EntryError> {
     let f = Frame::below(cx.entry().esp, top, FRAME_BYTES + 0x10);
     let (rel, aabb, query) = (f.at(REL), f.at(AABB), f.at(QUERY));
-    cx.write(|m| relative(m, rel, a, b))?;
+    let control = sse_control(cx);
+    let after = cx.write(|m| relative(m, rel, a, b, control))?;
     let (tolerance, scale, shape_a) =
         cx.read(|m| -> R<(u32, u32, u32)> { Ok((m.u32(input.wrapping_add(8))?, m.u32(TOLERANCE_SCALE)?, m.u32(a)?)) })?;
-    let (t, wide) = widen(tolerance, scale);
+    let (t, wide, x87) = widen(tolerance, scale);
+    sse_flags(cx, after);
+    cx.fp(FpEffect { mxcsr: None, x87_status: Some(x87) });
     vcall(cx, f, shape_a, 0x18, &[rel, wide, aabb]).await?;
+    let mut sse = control;
     let fresh = cx.read(|m| -> R<Option<([u32; 4], [u32; 4])>> {
         let (min, max) = (lanes(m, aabb)?, lanes(m, aabb.wrapping_add(0x10))?);
         if m.u8(CACHE_ON)? != 0 {
             let mask = lanes(m, ABS_MASK)?;
-            if within(lanes(m, agent.wrapping_add(0x30))?, max, mask, t) && within(lanes(m, agent.wrapping_add(0x20))?, min, mask, t) {
+            if within(&mut sse, lanes(m, agent.wrapping_add(0x30))?, max, mask, t)
+                && within(&mut sse, lanes(m, agent.wrapping_add(0x20))?, min, mask, t)
+            {
                 return Ok(None);
             }
         }
         Ok(Some((min, max)))
     })?;
+    sse_flags(cx, sse);
     let Some((min, max)) = fresh else {
         return Ok(1);
     };
