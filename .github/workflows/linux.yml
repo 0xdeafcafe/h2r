@@ -88,12 +88,11 @@ jobs:
             -A clippy::needless_range_loop -A clippy::identity_op
             -A clippy::chunks_exact_to_as_chunks -A clippy::manual_is_multiple_of
             -A clippy::large_enum_variant -A clippy::collapsible_if
-            -W clippy::correctness -W clippy::suspicious)
-          # A clippy lint on Studio grows past the runner's 16 GB and its swap
-          # (a plain check takes six minutes), so Studio and the one crate
-          # that depends on it get a plain check.
-          cargo clippy --locked --workspace --exclude studio --exclude studio-web --all-targets --keep-going -- "${lints[@]}" || status=$?
-          cargo check --locked -p studio -p studio-web --all-targets --keep-going || status=$?
+            -W clippy::correctness -W clippy::suspicious
+            # On Studio this lint grows past the runner's 16 GB and its swap
+            # (the rest of clippy takes under 4 GB there).
+            -A clippy::needless_borrows_for_generic_args)
+          cargo clippy --locked --workspace --all-targets --keep-going -- "${lints[@]}" || status=$?
           cargo build --locked -p cli --bin h2 || status=$?
           exit "$status"
       # The steps below are independent: each runs after a failure above,
