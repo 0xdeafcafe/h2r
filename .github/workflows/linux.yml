@@ -84,12 +84,16 @@ jobs:
               ps -eo rss=,args= --sort=-rss | head -3 | awk '{n=""; for (i=2;i<=NF;i++) if ($i=="--crate-name") n=$(i+1); t=index($0," --test ")?" (test)":""; printf "  %d MiB %s%s\n", $1/1024, n, t}'
             done ) &
           status=0
-          cargo clippy --locked --workspace --all-targets --keep-going -- \
-            -A clippy::type_complexity -A clippy::too_many_arguments \
-            -A clippy::needless_range_loop -A clippy::identity_op \
-            -A clippy::chunks_exact_to_as_chunks -A clippy::manual_is_multiple_of \
-            -A clippy::large_enum_variant -A clippy::collapsible_if \
-            -W clippy::correctness -W clippy::suspicious || status=$?
+          lints=(-A clippy::type_complexity -A clippy::too_many_arguments
+            -A clippy::needless_range_loop -A clippy::identity_op
+            -A clippy::chunks_exact_to_as_chunks -A clippy::manual_is_multiple_of
+            -A clippy::large_enum_variant -A clippy::collapsible_if
+            -W clippy::correctness -W clippy::suspicious)
+          # Studio's library and its tests each take about 9 GB to check;
+          # side by side they run the runner out of memory, so Studio's
+          # targets check after the rest, one at a time.
+          cargo clippy --locked --workspace --exclude studio --all-targets --keep-going -- "${lints[@]}" || status=$?
+          CARGO_BUILD_JOBS=1 cargo clippy --locked -p studio --all-targets --keep-going -- "${lints[@]}" || status=$?
           cargo build --locked -p cli --bin h2 || status=$?
           exit "$status"
       # The steps below are independent: each runs after a failure above,
