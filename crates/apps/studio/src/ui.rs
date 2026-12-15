@@ -1789,7 +1789,9 @@ impl Studio {
                         && !ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP)
                         && !app.pairing.input.captured()
                         && ui.is_key_pressed(Key::Escape);
+                    let world = [ui.cursor_screen_pos(), ui.content_region_avail()];
                     play.level_game(ui, app, gpu, viewport, &mut self.hint, cancel, actions);
+                    areas::rendered_note(ui, app, [world[0][0], world[0][1], world[1][0], world[1][1]]);
                     tool_options::footer(ui, app, &self.fonts, r);
                     theme::settle_cursor(ui);
                     return;
@@ -1807,6 +1809,7 @@ impl Studio {
                     let size = [avail[0].max(1.0), (avail[1] - footer).max(1.0)];
                     ui.dummy(size);
                     play.overlay(ui, app, Some([origin[0], origin[1], size[0], size[1]]));
+                    areas::rendered_note(ui, app, [origin[0], origin[1], size[0], size[1]]);
                     tool_options::footer(ui, app, &self.fonts, r);
                 } else {
                     // A ready panel with no level on show (a source open,

@@ -80,6 +80,7 @@ pub mod step;
 pub mod mode_switch;
 mod light_reload;
 mod water;
+mod rendered_bsp;
 mod physics_lab;
 pub use edits::Apply;
 #[cfg(test)]
@@ -1984,6 +1985,7 @@ impl Play {
         app.light_bake_auto_tick(crate::app::light_bake_auto::now_ms());
         self.send_lighting_reload(app);
         self.send_water(app);
+        self.pump_rendered_bsp(app, now);
         self.send_maps_rescan(app);
         self.send_script_preview(app, now);
         self.send_shader_overrides(app);
@@ -2639,6 +2641,7 @@ impl Play {
             (Purpose::LightingReload, result) => self.lighting_reload_answer(app, result),
             (Purpose::WaterReload, result) => self.water_reload_answer(app, result),
             (Purpose::WaterState, result) => self.water_state_answer(app, result),
+            (Purpose::RenderBsp(to), result) => self.rendered_bsp_answer(app, to, result),
             (Purpose::WaterPick(world, serial, limit), result) => self.water_pick_answer(app, world, serial, limit, result),
             (Purpose::ShaderOverride(program), result) => {
                 let result = result.map_err(|e| e.message);

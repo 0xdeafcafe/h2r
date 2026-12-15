@@ -846,6 +846,9 @@ pub mod method {
     pub const AREA_SELECT: &str = "area.select";
     pub const AREA_MODE: &str = "area.mode";
     pub const AREA_HOVER: &str = "area.hover";
+    // The BSP the paired game renders (docs/apps/studio/bsp-editing.md, "The rendered BSP").
+    pub const AREA_RENDERED: &str = "area.rendered";
+    pub const AREA_RENDER: &str = "area.render";
     // Interaction: the one clipboard, drops and the shortcut table
     // (docs/apps/studio/studio-redesign.md, "Interaction").
     pub const CLIPBOARD_GET: &str = "clipboard.get";

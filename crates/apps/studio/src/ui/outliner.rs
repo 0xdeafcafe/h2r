@@ -219,6 +219,8 @@ impl super::Studio {
                 Err(why) => controls::fact_row(ui, label, "", why, column, Some(theme::DIM)),
             }
         }
+        // Which BSP the game draws, read back from it, and the switch.
+        super::areas::level_details_row(ui, app);
     }
 }
 

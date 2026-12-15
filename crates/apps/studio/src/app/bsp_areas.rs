@@ -73,6 +73,12 @@ pub enum AreaAction {
     Select(Option<Target>),
     /// Enter geometry editing at this area in one operation.
     Edit(Target),
+    /// Switch the paired game's rendered BSP to this index of the
+    /// scenario's structure BSP block, then frame the camera on it
+    /// (`super::rendered_bsp`). Selection is left alone.
+    Render(u16),
+    /// Whether a held game follows the editor camera into another BSP.
+    Follow(bool),
 }
 
 /// What the picker keeps.
@@ -89,6 +95,9 @@ pub struct BspAreas {
     /// selection), with the frame it was hovered on, drawn the same way.
     pub box_preview: Option<([f32; 3], [f32; 3], usize)>,
     pub selected: Option<Target>,
+    /// The BSP the paired game renders, and the switch to another; kept
+    /// across World revisions.
+    pub rendered: super::rendered_bsp::RenderedBsp,
     /// The `World rev` the state below is for.
     rev: Option<u64>,
     groups: Option<Arc<Vec<BspGroup>>>,
@@ -149,7 +158,8 @@ impl App {
     fn sync_areas(&mut self) {
         let rev = Some(self.session.world_rev());
         if self.areas.rev != rev {
-            self.areas = BspAreas { rev, ..BspAreas::default() };
+            let rendered = std::mem::take(&mut self.areas.rendered);
+            self.areas = BspAreas { rev, rendered, ..BspAreas::default() };
         }
     }
 
@@ -216,6 +226,8 @@ impl App {
     pub(super) fn run_area(&mut self, a: AreaAction) {
         self.sync_areas();
         match a {
+            AreaAction::Render(index) => self.render_bsp(index, super::rendered_bsp::Why::Picked),
+            AreaAction::Follow(on) => self.areas.rendered.follow = on,
             AreaAction::Mode(mode) => {
                 self.areas.mode = mode;
                 self.areas.hover = None;
