@@ -1363,8 +1363,8 @@ impl PlayUi {
             if waiting > 0 && let Some(why) = self.play.edits_blocked(app) {
                 states::stale_line(ui, &format!("Not sent yet: {why}"));
             }
-            let move_refusal = self.play.refused_move_at(std::time::Instant::now());
-            if let Some(why) = move_refusal {
+            let move_refused = self.play.refused_move_at(std::time::Instant::now()).is_some();
+            if let Some(why) = self.play.refused_move_at(std::time::Instant::now()) {
                 states::failed(ui, "The player was not moved", why);
             }
             if let Some(scope) = app.pairing.peer_confirmation {
@@ -1389,7 +1389,7 @@ impl PlayUi {
                         "Edits you make in a package, and edits waiting for the game, are listed here.",
                         None,
                     );
-                } else if move_refusal.is_none() {
+                } else if !move_refused {
                     states::panel(ui, app, Panel::Patches);
                 }
             } else {
