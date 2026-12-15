@@ -194,7 +194,10 @@ the first with a step of: the document in front (a tag tab; a camera
 track's tab, whose step is its editor's; the Game variants tab,
 whose step is the open variant's; the bitmap on the Textures canvas),
 Water, the Environment tab, then the active tool's stack (the plan draft,
-block-out document, edit-mode target or scenario session). When none has
+block-out document, edit-mode target or scenario session). The Cinematics
+page in front is the cinematic's history alone (`EditOwner::Cinematic`,
+"Undo in intro", [cinematics.md](cinematics.md#undo)), never the session
+behind it. When none has
 a step and some editor is dirty, the stacks the
 map's unsaved mark counts (the scenario session, tags, bitmaps, scripts)
 and the other dirty tools follow. Undo is enabled exactly when an owner
@@ -227,6 +230,7 @@ Open and another font in the Font editor all ask one list (`app/pending_edits.rs
 | A skull set, a campaign | yes | no | as their tab saves | goes with the exit | the tab |
 | An animation | yes | no | in its own editor: the row says so | goes with the exit | the graph's tag with that clip picked, while its map is open |
 | A Pixels draft (`Pixels · bitm:path`), one row a bitmap | yes | no | as the bench saves it, into the write target (`App::pixels_save_draft`) | goes with the exit | the bitmap's page with that draft in the bench, while the open map holds the bitmap; else the row says to open its map or Save |
+| A cutscene draft (`Cinematic draft · name · map (did not compile: why)`), a shot edit whose recompile failed (`App::cinematic_draft_rows`) | yes | the open map's | in no list: the map's scripts do not hold it; the row says so (`PendingEdit::saved_by`) | dropped (`App::cinematic_drop_draft`) | the Cinematics page on that cutscene, while its map is open |
 | A Forge variant, a pose, a shader override (`Shader override · tag · pass N`, one row a pass), a HaloScript draft (`HaloScript draft name (map)`, by its map and name) | yes | no | in its own editor: the row's Review tooltip says where (`PendingEdit::saved_by`); a shader override is pushed to the paired game, not saved | goes with the exit | the Forge or pose tab; the shader tag's page, while the open map holds that tag; the Scripts tool with that script or global selected, while its map is open (`App::reveal_script_draft`); otherwise the row says which map to open |
 
 Each row has **Review**, and a row the list can save has **Save**. Review

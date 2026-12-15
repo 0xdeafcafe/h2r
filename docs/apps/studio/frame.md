@@ -274,7 +274,8 @@ the newest 32.
 
 `shell.tabs` answers the description under `frame`: `front` (the page's
 key), `body`, `drawn` (the last frame's), `agrees`, `strip` (each page's
-`key`, `title`, `pinned` and `front`), `history` (tab keys, least recent
+`key`, `title`, `pinned` and `front`; the Cinematics page also its history's
+`can_undo` and `can_redo`), `history` (tab keys, least recent
 first) and `mismatches` (`count` since the start, `kept`). Each tab also
 answers its `key`.
 

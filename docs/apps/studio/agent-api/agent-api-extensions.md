@@ -172,8 +172,8 @@ the window and the API stay one path.
   The same provider answers `cine.read {name?, tick?}` (a cutscene as a
   set piece: shots, actors, lines and calls, `app/cinematics/set_piece.rs`)
   and `cine.set {name?, shot+ticks | add_shot | point | undo}`, whose shot
-  edits are source edits compiled through `script.compile`'s path, or held
-  as pending source where the scripts do not compile
+  edits are source edits compiled through `script.compile`'s path, or kept
+  as the cutscene's draft, with why, where the recompile fails
   ([cinematics.md](../cinematics.md), "Set pieces").
 - **Camera tracks.** `api/camera_track.rs` registers `CameraTracks` for
   `camera_track.read`, `.set`, `.new`, `.import`, `.check`, `.assign`,

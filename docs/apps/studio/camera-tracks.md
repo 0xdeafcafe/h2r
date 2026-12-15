@@ -6,6 +6,7 @@ Code: `crates/formats/jma/src/` (`parse`, `camera_track::{check, import}`),
 `crates/apps/studio/src/app/assets/camera_track.rs` (`App::camera_track_*`),
 `crates/apps/studio/src/ui/camera_track.rs` (the editor),
 `crates/apps/studio/src/viewport/camera_track.rs` (World),
+`crates/apps/studio/src/app/camera_keys.rs` and `crates/apps/studio/src/viewport/camera_keys.rs` (the shared camera keys),
 `crates/apps/studio/src/api/camera_track.rs` (`camera_track.*`).
 Tests: `crates/formats/jma/src/tests.rs`,
 `crates/apps/studio/src/api/tests/camera_track_tests.rs`.
@@ -71,8 +72,8 @@ camera reads the track every frame it places itself (`0x0023cbb0`,
    `doc_can` is the open track's history), and the menu names the track
    ("Undo in camera\test"). Each is off when the track's history has no
    step. Undo and Redo look at the step without taking it
-   (`Edit::peek`) and move it between the stacks only once its write
-   lands (`Edit::stepped`), so a refused write can be tried again. Each
+   (`KeyHistory::peek`) and move it between the stacks only once its write
+   lands (`KeyHistory::stepped`), so a refused write can be tried again. Each
    track keeps its own history of at most 64 steps (`HISTORY`): opening
    another keeps the first's for when it opens again (`Edit::switch`,
    `Edit::kept`). A track whose file changed elsewhere in the meantime
@@ -201,6 +202,18 @@ last said
 other than the open track's own path takes `camera_track.select {live}`
 naming it.
 
+## Camera keys
+
+The trak editor and the Cinematics panel's camera points share one
+camera-keys piece; each keeps its own document. A trak's points are keyed
+by look pitch and never sit on the cutscene timeline.
+
+| Part | Shared | trak | Cinematics |
+|---|---|---|---|
+| History | `app/camera_keys.rs` `KeyHistory`: the keys before each edit, a drag one step, a step moved only once written | `Edit::keys`, at most 64 steps | `Level::keys`, one entry of the cinematic's history a step ([cinematics.md](cinematics.md#undo)) |
+| World gizmo | `viewport/camera_keys.rs` `ViewportView::camera_key_gizmo` on a `CameraKeys` | `viewport::camera_track::TrackKey`: moves in the unit's offset frame, never turns | `viewport::cinematics::PointKey`: moves, or turns with Rotate |
+| Write and live write | `CameraKeys::end` | the source, then `tune.apply` (`camera_track_follow`) | the session's patches, then the game's `cinematic.point.set` |
+
 ## Interfaces
 
 | Method | Does |
@@ -258,7 +271,7 @@ the editor's state (a thread-local in `app/assets/camera_track.rs`, `with`).
 
 ## Related
 
-[cinematics.md](cinematics.md) (the camera point gizmo this copies) ·
+[cinematics.md](cinematics.md) (the camera points on the same camera keys) ·
 [rich-editors.md](rich-editors.md) ·
 [rebuild-vehicles.md](../../games/h1/objects/rebuild-vehicles.md) (Halo 1
 tracks converted) · [agent-api-live.md](agent-api/agent-api-live.md) (`tune.*`)
