@@ -88,9 +88,10 @@ impl PhysicsStore {
 /// with the previous block (its address and its length) can reuse bytes,
 /// even if a new allocation lies entirely inside the watch's span.
 ///
-/// A header whose size `limit` does not take is refused by name: a `gap`,
-/// logged once, the heap kept as it was and `None`. An unreadable heap
-/// panics.
+/// A header whose size `limit` does not take, or a heap with a page that
+/// faults, is refused by name: a `gap`, logged once, the heap kept as it
+/// was (the import probes every page before it changes the heap) and
+/// `None`.
 fn refresh(heap: &mut Heap, limit: ClassPages, m: &dyn GuestMemory, dirty: Option<WrittenPages<'_>>) -> Option<usize> {
     let previous = heap.base().checked_sub(HEADER).map(|at| (at, heap.bytes.len()));
     let mut copied = 0;
@@ -134,7 +135,13 @@ fn refresh(heap: &mut Heap, limit: ClassPages, m: &dyn GuestMemory, dirty: Optio
             );
             None
         }
-        Err(e) => panic!("physics: the Havok heap at [{BASE_GLOBAL:#x}] is unreadable: {e:?}"),
+        Err(e) => {
+            logging::warn_once!(
+                target: "gap",
+                "physics: the Havok heap at [{BASE_GLOBAL:#x}] is unreadable ({e:?}); the store keeps its last heap"
+            );
+            None
+        }
     }
 }
 

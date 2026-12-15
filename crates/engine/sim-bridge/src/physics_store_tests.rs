@@ -160,3 +160,26 @@ fn a_raised_heap_imports_and_round_trips_at_the_limits_size() {
     assert!(retail.decode(Heap::VERSION, &raised_body).is_err(), "a raised save under retail's limit");
     assert!(retail.decode(Heap::VERSION, &store.encode()).is_ok(), "retail's own heap still decodes");
 }
+
+/// A heap whose pages fault is refused by name (a gap, no panic): the
+/// store keeps its last heap, and the heap mapped again is read whole.
+#[test]
+fn an_unreadable_heap_keeps_the_last_good_one() {
+    let mut g = guest();
+    let mut store = PhysicsStore::new(Heap::default());
+    g.write(BASE + 0x40, [5]).unwrap();
+    compare(&mut store, &mut g, TOTAL);
+    let kept = store.heap.clone();
+    // The block gone, its base still set.
+    g.unmap(START, LEN).unwrap();
+    assert_eq!(store.import(&mut g), 0);
+    assert_eq!(store.heap, kept);
+    assert_eq!(store.import_with_watch(&mut g, false), 0, "unwatched too");
+    assert_eq!(store.heap, kept);
+    // Back, with new bytes: one whole read.
+    g.map(START, LEN, RAM + LEN, Permissions::RW).unwrap();
+    set_base(&mut g, BASE);
+    g.write(BASE + 0x40, [6]).unwrap();
+    compare(&mut store, &mut g, TOTAL);
+    assert_eq!(store.heap.bytes[HEADER as usize + 0x40], 6);
+}
