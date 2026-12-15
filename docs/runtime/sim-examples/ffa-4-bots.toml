@@ -1,7 +1,7 @@
 # A sim match (docs/live/sim-bench/sim-match-setup.md, "Match file"): four
 # Clankers in a free-for-all Slayer, two minutes of game time. The map and
 # sandbox come from the batch (all-maps-all-sandboxes.toml).
-map = "lockout"
+map = "halo2/lockout"
 game_type = "slayer"
 time_limit_s = 120
 score_limit = 50

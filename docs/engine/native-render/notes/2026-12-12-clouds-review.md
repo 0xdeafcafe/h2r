@@ -151,3 +151,42 @@ Nothing is measured. On the lab, with `graphics.clouds` On and the crossfade on,
 | `bloodgulch` (Halo 1, after a new `h2 import`) | the sky's (yaw 10, pitch 40) | up 60°; level along the canyon | Halo 1's layer: a thin sheet of small separate puffs, see-through between; at its judged cover of 0.05 a few puffs. `clouds.coverage` 0.27 (the mask's) for the pattern |
 
 Reproduce the review sheet off the game with `preview_frames` ([clouds.md](../post/clouds.md), "The preview").
+
+## 2026-12-15: Halo 1's sheet softened
+
+The owner's frames on `infinity` (Halo PC; its sky `sky_infinity`, a night blue dome with stars and the ring, under `sky\clear afternoon\shaders\clouds puffy light`; judged coverage 0.20, base 340, height over the ground 333.5), same view, both kept under the session's `$RUSH_KEEP/clouds-owner/`:
+
+| Frame | File | Look |
+|---|---|---|
+| Before `e350c9e99d` (wanted) | `old.webp` | a soft, low-contrast, lavender-grey veil, brighter towards the upper right, no hard edges, the stars faint through it |
+| `e350c9e99d`'s sheet | `new.webp` | crisp, high-contrast, cyan-white wispy streaks across the whole sky |
+
+The owner: "the new clouds could look as good, we just need to tweak the style a little more". The per-game styles stay; only `h1_convert::sky_clouds::sheet`, `SHEET_DEPTH` and `SHEET_TILE` change (h1 `CONVERTER` 65, so the next import rewrites `clouds.yaml`).
+
+| Field | `e350c9e99d` | Now | Why |
+|---|---|---|---|
+| `opacity` | 0.9 | 0.5 | the fullest column half opaque: the painted sky and its stars show through, the colour leans to the sky's |
+| `softness` | 0.6 | 0.9 | the density rises over the whole patch: no crisp rim |
+| `thin` | 0.3 | 0.6 | thin cloud stays see-through |
+| `detail` | 0.6 | 0.3 | less erosion: fewer strands |
+| `style` | 0.3 | 0 | no fibres: the streaks came from them |
+| `curl` | 0.6 | 0.3 | less twisting of the detail |
+| `edge` | 0.5 (default) | 0.2 | the edge noise frays the rim less |
+| `silver` | 0.55 | 0.65 | the forward lobe: brighter towards the sun |
+| `shafts` | 0.3 | 0.6 | the glow towards the sun |
+| `SHEET_DEPTH` | 0.12 | 0.2 | a slant ray's path through the slab blurs an edge; still a sheet |
+| `SHEET_TILE` | 0.6 | 1.0 | a patch about 14° overhead, not a 9° puff: a broad veil |
+
+Kept: `deck` 1, `multi` 0.55 (`sheet_sun`'s derivation), `sky_strength` 2, `bounce` 0.75, `contrast` 1, `paint` 0 (no grade, as every style). Before `e350c9e99d` the Halo 1 layer was `SkyClouds::default` with depth: towers (`deck` 0), `softness` 0.3, no `opacity` (`density` 0.1 over the height's share of 600), a slab three quarters of the clearance deep, the shape tile 700 times that share. Its soft look most likely came from little of that layer standing in the view at a judged cover of 0.2 over the sky's own painted clouds (not checked on a capture), so those values are not restored; the sheet takes the look instead.
+
+Not captured: the tuning lane ran no game (the lane hook refuses `h2 serve`). To judge it without a new import, on a game on `infinity` with `graphics.clouds` On, from the owner's view, `render.capture` before and after:
+
+```sh
+for kv in opacity=0.5 softness=0.9 thin=0.6 detail=0.3 style=0 curl=0.3 edge=0.2 \
+          silver=0.65 shafts=0.6 thickness=66.7 shape_size=333.5 detail_size=55.6; do
+  h2 agent render.param "{\"name\":\"clouds.${kv%=*}\",\"value\":${kv#*=}}"
+done
+h2 agent render.capture '{}'
+```
+
+`thickness`, `shape_size` and `detail_size` are Infinity's (0.2, 1 and a sixth of 333.5). Reset each with `"value":null`.

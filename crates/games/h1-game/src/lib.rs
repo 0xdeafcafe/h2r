@@ -33,9 +33,8 @@ impl Game for Halo1 {
             .owed(),
             Capability::UnitAnimation => Reply::host("antr converted to jmad (h1-assets models/jmad.rs); Halo 2 plays it"),
             Capability::UnitDualWield => Reply::derive(
-                "converted graphs have no dual classes (h1-assets jmad names.rs): a Halo 1 biped cannot hold two",
-            )
-            .owed(),
+                "converted graphs have no dual classes; under a dual-wield weapon set the build retargets the Weapons axis player's by node role (workspace sandbox_source dual_wield)",
+            ),
             Capability::UnitHealth => {
                 Reply::own("the body does not heal; health packs refill it (game_core::health, HealthModel::Halo1)")
             }
