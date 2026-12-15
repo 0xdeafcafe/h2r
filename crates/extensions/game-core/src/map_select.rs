@@ -634,8 +634,10 @@ impl Selection {
     pub fn set(&self, mut catalogue: Catalogue, content: bool) {
         let index = lock(&self.pack_index);
         let mut current = lock(&self.catalogue);
+        // Siege answers are kept by list id and path: only maps no longer
+        // listed lose theirs, and new ones are told off this thread.
         #[cfg(feature = "rules")]
-        crate::rules_gate::forget_siege_maps();
+        crate::rules_gate::siege::game().catalogue(siege_keys(&catalogue));
         catalogue.packs = index.installed(&catalogue);
         catalogue.active_pack.clone_from(&current.active_pack);
         *current = Arc::new(catalogue);
@@ -1907,6 +1909,17 @@ pub fn install(
 static PREPARED: OnceLock<Arc<Selection>> = OnceLock::new();
 static SOURCES: OnceLock<Sources> = OnceLock::new();
 
+/// Each listed map's list id and path: what a Siege answer is kept by
+/// (`rules_gate::siege`).
+fn siege_keys(cat: &Catalogue) -> Vec<(u32, String)> {
+    cat.all().map(|m| (m.id, m.path.clone())).collect()
+}
+
+/// [`siege_keys`] of the prepared catalogue; none before the boot read it.
+pub fn prepared_maps() -> Vec<(u32, String)> {
+    PREPARED.get().map(|sel| siege_keys(&sel.catalogue())).unwrap_or_default()
+}
+
 /// The selected map's content path, for a Live lobby advertisement.
 pub fn selected_path(id: u32) -> Option<String> {
     let cat = PREPARED.get()?.catalogue();
@@ -2054,6 +2067,9 @@ pub fn prepare_sources(sources: Sources, overflow: usize) -> Arc<Selection> {
     let sel = prepare(cat);
     *lock(&sel.pack_index) = index;
     let _ = SOURCES.set(sources);
+    // Siege answers for the first Select Map, told off the game thread.
+    #[cfg(feature = "rules")]
+    crate::rules_gate::siege::game().catalogue(prepared_maps());
     sel
 }
 

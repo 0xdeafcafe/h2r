@@ -296,9 +296,11 @@ lost under them.
 `LevelMapBackend` (`crates/runtime/vfs/src/level_map.rs`) serves a store
 level as `maps\<stem>.map` over the disc's `maps\` and, through
 `LevelPaths`, at the data partition content paths `new_maps` registers. It
-builds the image for (level, sandbox in force) when the file opens and
-reports a level whose key moved through `Backend::map_changed`
-([asset-store.md](../../games/h1/asset-store.md), "Build on load").
+serves the image for (level, sandbox in force), built and opened off the
+caller's thread (ahead for the table's levels), and reports a level whose
+key moved through `Backend::map_changed`
+([asset-store.md](../../games/h1/asset-store.md), "Build on load",
+"Resolved ahead").
 
 `RewriteBackend::new(inner, rewrite)` serves some of another backend's files
 with different contents (`Vfs::with_disc_rewrite` wraps the disc in one). For
