@@ -71,6 +71,8 @@ mod particle_update_differential;
 mod particle_walk_differential;
 #[path = "point_shapes.rs"]
 mod point_shapes;
+#[path = "prt_differential.rs"]
+mod prt_differential;
 #[path = "record_differential.rs"]
 mod record_differential;
 #[path = "screen_effects_differential.rs"]

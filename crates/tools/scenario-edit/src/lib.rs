@@ -13,7 +13,7 @@
 //! - [`package`]: save as a map package (docs/formats/content/maps.md) and open one.
 //! - [`Session`]: the editor state and commands with no UI (open, select,
 //!   add, remove, drag, gizmo gestures, undo, save, packages), drawn by
-//!   `h2-editor` (`crates/apps/studio`).
+//!   `h2studio` (`crates/apps/studio`).
 //! - [`geometry`]: the structure BSP and markers, the camera and picking.
 //!   The `native-preview` feature adds the offscreen wgpu viewport in `render`.
 //! - [`scene`]: the map's art for the viewport: the BSP textured with each

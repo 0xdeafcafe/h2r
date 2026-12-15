@@ -120,7 +120,7 @@ fn h2() -> Result<()> {
 }
 
 /// The body of a Halo 1 Xbox map: one zlib stream after the 0x800 header.
-fn h1_inflate(raw: &[u8]) -> Result<Vec<u8>> {
+pub(super) fn h1_inflate(raw: &[u8]) -> Result<Vec<u8>> {
     const HEADER: usize = 0x800;
     if raw.len() < HEADER {
         bail!("map shorter than its header");

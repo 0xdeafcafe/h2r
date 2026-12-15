@@ -42,11 +42,14 @@ pub mod authored;
 pub mod curves;
 pub mod curves_edit;
 pub mod history;
+pub mod lanes;
+pub mod markers;
 pub mod seek;
 pub mod set_piece;
 pub mod take;
 pub mod timeline;
 pub mod timeline_edit;
+pub mod words;
 
 use std::collections::BTreeMap;
 
@@ -259,6 +262,24 @@ pub enum CinematicAction {
     Preview(bool),
     /// Move a playing preview's playhead to now (the panel, each frame).
     Tick,
+    /// Clear what the game said last (the inspector's band).
+    Dismiss,
+    /// The pointer skims the timeline at a tick (`None`: it left): the
+    /// viewport and the own game show that instant, the playhead stays.
+    Skim(Option<u32>),
+    /// Skims seek Studio's own game too (off: they move only the World and
+    /// the stage).
+    SkimGame(bool),
+    /// The Cinematics stage looks through the shot camera (`false`) or
+    /// steps out to a free camera over every camera setup (`true`).
+    StepOut(bool),
+    /// Add a marker to the shown cutscene at `tick`, named `name` or the
+    /// next `Marker N`.
+    MarkerAdd { tick: u32, name: Option<String> },
+    /// Move or rename marker `index` of the shown cutscene.
+    MarkerSet { index: usize, tick: Option<u32>, name: Option<String> },
+    /// Take marker `index` of the shown cutscene away.
+    MarkerRemove(usize),
     /// Have the Scene viewport look through the playhead's camera.
     Follow(bool),
     /// Studio's own play loops at the cutscene's end (a continuous script
@@ -437,6 +458,23 @@ pub struct CinematicsTool {
     pub follow: bool,
     /// Studio's own play loops at the end.
     pub loop_play: bool,
+    /// The tick the pointer skims the timeline at: the viewport and the
+    /// own game show it while the playhead stays ([`CinematicsTool::shown_tick`]).
+    pub skim: Option<u32>,
+    /// Skims seek Studio's own game too; off by default, kept for the
+    /// session.
+    pub skim_game: bool,
+    /// The Cinematics stage shows a free camera over every camera setup,
+    /// not the shot camera.
+    pub step_out: bool,
+    /// The Cinematics stage is drawing through the shot camera this frame
+    /// (set and cleared round its drawing): the viewport leaves the path
+    /// and the camera setups out of the picture.
+    pub(crate) in_shot: bool,
+    /// The timeline's markers, by cutscene name in lower case ([`markers`]).
+    pub markers: BTreeMap<String, Vec<markers::Marker>>,
+    /// The map the markers are of.
+    pub(crate) markers_map: Option<String>,
     /// Placements shown as prop tracks (the main menu's scenery).
     pub props: Vec<(scenario_edit::BlockKind, usize)>,
     /// The cutscene to show once the map being opened reads.
@@ -482,11 +520,42 @@ impl CinematicsTool {
 
     /// The camera at the playhead of the shown cutscene.
     pub fn camera(&self) -> Option<Placed> {
+        self.camera_at_tick(self.playhead)
+    }
+
+    /// The camera of the shown cutscene at `tick`.
+    pub fn camera_at_tick(&self, tick: u32) -> Option<Placed> {
         let row = self.row()?;
         if let Some(doc) = self.authored.doc(&row.name) {
-            return pose_at(&row.timeline, &authored::camera_points(doc), self.playhead);
+            return pose_at(&row.timeline, &authored::camera_points(doc), tick);
         }
-        pose_at(&row.timeline, &self.level()?.points, self.playhead)
+        pose_at(&row.timeline, &self.level()?.points, tick)
+    }
+
+    /// The tick the viewport and the stage show: where the pointer skims
+    /// the timeline, else the playhead.
+    pub fn shown_tick(&self) -> u32 {
+        self.skim.unwrap_or(self.playhead)
+    }
+
+    /// The camera points the shown cutscene's shots go to: a package
+    /// cinematic's own, else the map's.
+    pub fn shown_points(&self) -> Vec<CameraPoint> {
+        let Some(row) = self.row() else {
+            return Vec::new();
+        };
+        if let Some(doc) = self.authored.doc(&row.name) {
+            return authored::camera_points(doc);
+        }
+        self.level().map_or_else(Vec::new, |l| l.points.clone())
+    }
+
+    /// The shown cutscene's markers, in tick order.
+    pub fn markers_shown(&self) -> &[markers::Marker] {
+        self.selected
+            .as_deref()
+            .and_then(|n| self.markers.get(&n.to_ascii_lowercase()))
+            .map_or(&[], Vec::as_slice)
     }
 }
 
@@ -892,6 +961,14 @@ impl super::App {
         // Lanes, picks and cue choices are about one map: another map's
         // (or none) start empty, even when a recording there is named alike.
         let map = self.loaded_map().map(str::to_owned);
+        // The markers are the map's too; the stage's step-out is the page's.
+        let mut markers = std::mem::take(&mut self.cinematics.markers);
+        if self.cinematics.markers_map != map {
+            markers.clear();
+        }
+        let markers_map = map.clone();
+        let step_out = self.cinematics.step_out;
+        let skim_game = self.cinematics.skim_game;
         if curves.map != map {
             curves = crate::app::cinematics::curves::CurveState::default();
             curves.map = map;
@@ -916,6 +993,10 @@ impl super::App {
             restoring,
             play_released,
             authored,
+            markers,
+            markers_map,
+            step_out,
+            skim_game,
             ..CinematicsTool::default()
         };
         if rev.is_none() {
@@ -1141,6 +1222,9 @@ impl super::App {
         // a Delete or the inspector must not reach them.
         if self.cinematics.selected.as_deref().is_none_or(|s| !s.eq_ignore_ascii_case(&row_name)) {
             self.cinematic_curves_reset();
+            // An in and out range is a place in one cutscene.
+            self.cinematics.view.range = None;
+            self.cinematics.skim = None;
         }
         self.cinematics.selected = Some(row_name.clone());
         self.cinematics.playhead = 0;
@@ -1176,7 +1260,9 @@ impl super::App {
             .point
             .and_then(|i| tool.level()?.points.get(i))
             .map(Placed::of);
-        picked.or_else(|| tool.camera())
+        // The game's view follows a skim only with Skim the game on.
+        let tick = if tool.skim_game { tool.shown_tick() } else { tool.playhead };
+        picked.or_else(|| tool.camera_at_tick(tick))
     }
 
     /// Whether Studio's own game is there to look through.
@@ -1191,7 +1277,7 @@ impl super::App {
     /// with follow on, the Scene viewport too.
     pub(crate) fn cinematic_show(&mut self) {
         if self.cinematics.follow
-            && let Some(placed) = self.cinematics.camera()
+            && let Some(placed) = self.cinematics.camera_at_tick(self.cinematics.shown_tick())
             && let Some(camera) = camera_at(placed.position, placed.orientation)
         {
             *self.session.camera_mut() = camera;
@@ -1208,7 +1294,7 @@ impl super::App {
     pub fn cinematic_look(&mut self, on: bool) -> Result<(), Refusal> {
         if on && !self.cinematic_can_look() {
             return Err(Refusal::refused(
-                "look-through draws in Studio's own game: start it from the Game panel",
+                "look-through draws in ick's own game: start it from the Game panel",
             ));
         }
         let was = std::mem::replace(&mut self.cinematics.look_through, on);
@@ -1363,6 +1449,27 @@ impl super::App {
                 self.cinematic_preview_tick(std::time::Instant::now());
                 Ok(())
             }
+            CinematicAction::Dismiss => {
+                self.cinematics.game = None;
+                Ok(())
+            }
+            CinematicAction::Skim(tick) => {
+                self.cinematic_skim(tick);
+                Ok(())
+            }
+            CinematicAction::SkimGame(on) => {
+                self.cinematics.skim_game = on;
+                Ok(())
+            }
+            CinematicAction::StepOut(on) => {
+                self.cinematics.step_out = on;
+                Ok(())
+            }
+            CinematicAction::MarkerAdd { tick, name } => self.cinematic_marker_add(tick, name.as_deref()).map(|_| ()),
+            CinematicAction::MarkerSet { index, tick, name } => {
+                self.cinematic_marker_set(index, tick, name.as_deref()).map(|_| ())
+            }
+            CinematicAction::MarkerRemove(index) => self.cinematic_marker_remove(index).map(|_| ()),
             CinematicAction::Follow(on) => {
                 self.cinematics.follow = on;
                 self.cinematic_show();
@@ -1683,7 +1790,7 @@ impl super::App {
         let level = self.cinematic_level()?;
         let Some(i) = level.point(point) else {
             return Err(Refusal::Params(format!(
-                "no camera point {point:?}: a shot cuts to a point the map has (a new point grows the camera point block, which Studio does not write)"
+                "no camera point {point:?}: a shot cuts to a point the map has (a new point grows the camera point block, which ick does not write)"
             )));
         };
         let point = level.points[i].name.clone();

@@ -97,9 +97,9 @@ Alone in the call. Applied in this order:
 | `save` | last: the game's overrides with the pending ones over them, written as the map's file |
 
 ```sh
-h2-editor call env.set '{"clusters": {"at": "camera"}}'
-h2-editor call env.set '{"clusters": {"set": {"index": 12, "override": {"bounce": 1.5, "lights": [40, 41]}}}}'
-h2-editor call env.set '{"clusters": {"save": true}}'
+h2studio call env.set '{"clusters": {"at": "camera"}}'
+h2studio call env.set '{"clusters": {"set": {"index": 12, "override": {"bounce": 1.5, "lights": [40, 41]}}}}'
+h2studio call env.set '{"clusters": {"save": true}}'
 # {"clusters": {...,"pending":[[12,{"bounce":1.5,"lights":[40,41]}]]}, "said": null, "saved_to": ".../environment/lockout.clusters.json"}
 ```
 

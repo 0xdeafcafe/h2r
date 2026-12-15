@@ -748,9 +748,11 @@ impl NavMesh {
         !self.out_of_map.get(i as usize).copied().unwrap_or(false)
     }
 
-    /// How many polygons are out of the map.
+    /// How many polygons are out of the map. Asked per roam pick: the
+    /// in-map list (kept beside the flags, [`NavMesh::set_out_of_map`])
+    /// counts them without a walk of the flags.
     pub fn out_of_map_count(&self) -> usize {
-        self.out_of_map.iter().filter(|&&o| o).count()
+        self.out_of_map.len() - self.in_map_list.len()
     }
 
     /// How many polygons are in the map.
@@ -1031,15 +1033,49 @@ impl NavMesh {
         goal: u32,
         skip: &dyn Fn(&Edge) -> bool,
     ) -> Option<Vec<u32>> {
-        // A skip predicate can itself ask for a corridor. Taking the workspace
-        // leaves an empty one available to such a nested search.
-        thread_local! { static SCRATCH: Cell<Search> = Cell::default(); }
-        SCRATCH.with(|slot| {
-            let mut search = slot.take();
-            let path = search.corridor(self, start, goal, |_, e| skip(e));
-            slot.set(search);
-            path
+        with_scratch(|search| search.corridor(self, start, goal, |_, e| skip(e)))
+    }
+
+    /// Whether [`NavMesh::corridor`] from `start` to `goal` finds one,
+    /// answered from `reach` when it holds `start`'s reachable set, and
+    /// noting that set in it when a search runs out.
+    pub fn reaches(&self, start: u32, goal: u32, reach: &mut Reach) -> bool {
+        if reach.from == Some(Reach::key(self, start)) {
+            return reach.holds(goal);
+        }
+        with_scratch(|search| {
+            let found = search.corridor(self, start, goal, |_, _| false).is_some();
+            if !found {
+                reach.note(self, search);
+            }
+            found
         })
+    }
+
+    /// Whether `reach` shows that no path from `from` to `to` exists, with
+    /// or without edges skipped: their polygons as [`NavMesh::path_avoiding`]
+    /// finds them, and the goal's outside the start's reachable set.
+    pub fn ruled_out(&self, reach: &Reach, from: V3, to: V3) -> bool {
+        reach.from.is_some()
+            && self
+                .ends(from, to)
+                .is_some_and(|((start, _), (goal, _))| {
+                    reach.from == Some(Reach::key(self, start)) && !reach.holds(goal)
+                })
+    }
+
+    /// [`NavMesh::path`], noting in `reach` the start's reachable set when
+    /// the search runs out without a corridor.
+    pub fn path_noting(&self, from: V3, to: V3, reach: &mut Reach) -> Option<Vec<Waypoint>> {
+        let ((start, lead), (goal, to)) = self.ends(from, to)?;
+        let corridor = with_scratch(|search| {
+            let corridor = search.corridor(self, start, goal, |_, _| false);
+            if corridor.is_none() {
+                reach.note(self, search);
+            }
+            corridor
+        })?;
+        Some(self.walk(from, to, lead, &corridor))
     }
 
     fn vehicle_portal(&self, e: &Edge, half_width: f32, height: f32, walls: &Walls) -> Option<V3> {
@@ -1088,20 +1124,34 @@ impl NavMesh {
         to: V3,
         skip: &dyn Fn(&Edge) -> bool,
     ) -> Option<Vec<Waypoint>> {
-        let (start, lead) = match self.locate(from, 1.0) {
+        let ((start, lead), (goal, to)) = self.ends(from, to)?;
+        let corridor = self.corridor_avoiding(start, goal, skip)?;
+        Some(self.walk(from, to, lead, &corridor))
+    }
+
+    /// The polygons a path from `from` to `to` runs between: the start's
+    /// with the point on the mesh to walk to first when `from` is off it,
+    /// and the goal's with the point the path ends at.
+    #[allow(clippy::type_complexity)]
+    fn ends(&self, from: V3, to: V3) -> Option<((u32, Option<V3>), (u32, V3))> {
+        let start = match self.locate(from, 1.0) {
             Some(i) => (i, None),
             None => {
                 let (i, q) = self.nearest(from, SNAP, SNAP_UP, SNAP_DOWN)?;
                 (i, Some(q))
             }
         };
-        let (goal, to) = match self.locate(to, 1.0) {
+        let goal = match self.locate(to, 1.0) {
             Some(i) => (i, to),
             None => self.nearest(to, SNAP, SNAP_UP, SNAP_DOWN)?,
         };
-        let corridor = self.corridor_avoiding(start, goal, skip)?;
+        Some((start, goal))
+    }
+
+    /// The waypoints over `corridor`, led by the walk onto the mesh.
+    fn walk(&self, from: V3, to: V3, lead: Option<V3>, corridor: &[u32]) -> Vec<Waypoint> {
         let Some(q) = lead else {
-            return Some(funnel(self, from, to, &corridor));
+            return funnel(self, from, to, corridor);
         };
         let kind = if q[2] - from[2] > Build::default().step {
             Kind::Jump
@@ -1109,11 +1159,72 @@ impl NavMesh {
             Kind::Walk
         };
         let mut path = vec![Waypoint { at: q, kind }];
-        path.extend(funnel(self, q, to, &corridor));
+        path.extend(funnel(self, q, to, corridor));
         path.dedup_by(|b, a| {
             dist_xy(a.at, b.at) < 1e-4 && b.kind == Kind::Walk && !a.kind.traversal()
         });
-        Some(path)
+        path
+    }
+}
+
+thread_local! {
+    /// The A* workspace of the thread's searches.
+    static SCRATCH: Cell<Search> = Cell::default();
+}
+
+/// Runs `f` on the thread's A* workspace. A skip predicate can itself ask
+/// for a corridor: taking the workspace leaves an empty one to such a
+/// nested search. Each query is a `nav.query` (crate::timing).
+fn with_scratch<T>(f: impl FnOnce(&mut Search) -> T) -> T {
+    let _query = crate::timing::span(crate::timing::Stage::NavQuery);
+    SCRATCH.with(|slot| {
+        let mut search = slot.take();
+        let out = f(&mut search);
+        slot.set(search);
+        out
+    })
+}
+
+/// What a plain search (no edge skipped) found within reach, kept by a bot
+/// between plans: from one start polygon of one mesh, every polygon a
+/// search that ran out of polygons reached (`Search::exhausted_from`).
+/// A corridor from that polygon, plain or skipping edges, never leaves the
+/// set, so a goal outside it fails with no search. A `MapData`'s mesh
+/// never changes; the bot clears this with its routes on a new map
+/// (`Mind::invalidate_routes`), and the key holds the mesh's address.
+#[derive(Clone, Debug, Default)]
+pub struct Reach {
+    /// The mesh (address, polygon count) and the start polygon.
+    from: Option<(usize, usize, u32)>,
+    /// One bit per polygon.
+    reached: Vec<u64>,
+}
+
+impl Reach {
+    pub fn clear(&mut self) {
+        self.from = None;
+    }
+
+    fn key(mesh: &NavMesh, start: u32) -> (usize, usize, u32) {
+        (std::ptr::from_ref(mesh).addr(), mesh.polys.len(), start)
+    }
+
+    fn holds(&self, i: u32) -> bool {
+        self.reached
+            .get(i as usize / 64)
+            .is_some_and(|w| w & (1 << (i % 64)) != 0)
+    }
+
+    fn note(&mut self, mesh: &NavMesh, search: &Search) {
+        let Some(start) = search.exhausted_from() else {
+            return;
+        };
+        self.from = Some(Self::key(mesh, start));
+        self.reached.clear();
+        self.reached.resize(mesh.polys.len().div_ceil(64), 0);
+        for &i in search.reached_list() {
+            self.reached[i as usize / 64] |= 1 << (i % 64);
+        }
     }
 }
 

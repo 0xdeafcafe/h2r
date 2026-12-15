@@ -192,7 +192,7 @@ pub fn start_prompt() -> String {
         .trim();
     let owner_only = crate::api::scope::OWNER_ONLY.join(", ");
     format!(
-        "You are Studio's Chat: the owner talks to you inside Studio (h2-editor), the Halo 2 map and \
+        "You are Studio's Chat: the owner talks to you inside Studio (h2studio), the Halo 2 map and \
 content workbench, and you drive the whole app for them through its agent API.\n\
 \n\
 - $H2_STUDIO is this window's Chat socket. Call it with `h2 studio <method> '<json>'`, or \
@@ -556,7 +556,7 @@ mod tests {
             source: Some("/maps/disc.iso".into()),
             map: Some("ascension".into()),
             package: None,
-            editor: Some("/Apps/h2-editor".into()),
+            editor: Some("/Apps/h2studio".into()),
         }
     }
 
@@ -571,7 +571,7 @@ mod tests {
             "--meta", &format!("studioBinding={}", binding_key(&env)),
             "--env", "H2_STUDIO=/tmp/me/studio-chat.sock", "--env", "H2_DATA=/data",
             "--env", "H2_STUDIO_SOURCE=/maps/disc.iso", "--env", "H2_STUDIO_MAP=ascension",
-            "--env", "H2_STUDIO_EDITOR=/Apps/h2-editor", "--env", "H2_STUDIO_CHAT=full", "--json",
+            "--env", "H2_STUDIO_EDITOR=/Apps/h2studio", "--env", "H2_STUDIO_CHAT=full", "--json",
         ]
         .map(str::to_owned)
         .into();

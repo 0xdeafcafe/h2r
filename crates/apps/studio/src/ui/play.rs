@@ -1089,7 +1089,7 @@ impl PlayUi {
         if !failed && self.play.game_load().is_none() && let LinkState::OtherMap { game, .. } = &link.state {
             // Follow the same path as Open in the session menu. Opening
             // the paired level in Studio leaves the running game alone.
-            let cmd = EmptyAction { label: "Open in Studio", id: "world-open-game-map", off: None };
+            let cmd = EmptyAction { label: "Open in ick", id: "world-open-game-map", off: None };
             let title = format!("Live view of {game}");
             if card(icon::MAP, &title, "Open the running game's level to see its picture and edit it.", Some(cmd)) {
                 self.play.open_game_map(app);
@@ -1151,7 +1151,7 @@ impl PlayUi {
             (
                 theme::icon::ALERT,
                 "Live World couldn't start",
-                older.unwrap_or("Studio can't find the game (h2). Locate it to start the live view."),
+                older.unwrap_or("ick can't find the game (h2). Locate it to start the live view."),
                 "Locate h2\u{2026}",
                 "world-locate-h2",
             )

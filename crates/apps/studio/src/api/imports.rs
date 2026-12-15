@@ -136,6 +136,13 @@ fn view(app: &mut App, p: &P) -> Reply {
             app.imports.log = None;
         }
     }
+    // Campaign Evolved has no conversion log: an import's progress is
+    // `campaign-evolved.import.progress`.
+    if p.bool("log")?
+        && h1_store::key::Game::all().get(app.imports.tab).is_some_and(|g| *g == campaign_evolved_import::game())
+    {
+        return Err(err(code::REFUSED, "Campaign Evolved has no conversion log; an import's progress is campaign-evolved.import.progress"));
+    }
     if p.has("open") {
         let open = p.bool("open")?;
         app.imports_show(open, None);

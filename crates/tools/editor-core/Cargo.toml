@@ -1,6 +1,6 @@
 [package]
 name = "editor-core"
-description = "UI-free parts of h2-editor shared by its tools: map sources, the snapshot undo stack, status messages, where game variants come from"
+description = "UI-free parts of h2studio shared by its tools: map sources, the snapshot undo stack, status messages, where game variants come from"
 edition.workspace = true
 version.workspace = true
 license.workspace = true

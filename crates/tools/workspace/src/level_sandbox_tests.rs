@@ -327,6 +327,14 @@ fn fixture(name: &str) -> Fx {
     let def = def_of(matg.group).unwrap();
     let mut menu = default_record(def);
     menu.set("multiplayer_globals", as_ref(&mulg)).unwrap();
+    // Every build reads the globals' material names, the main menu's too.
+    menu.set(
+        "materials",
+        block(def, "materials", 1, |_, material| {
+            material.set("name", Val::String(tags::defs::Str::Text("default".into()))).unwrap();
+        }),
+    )
+    .unwrap();
     repo.put(&tag_of(&matg, &menu)).unwrap();
     let variant = |s: tags::repo::store::Stored| match s {
         tags::repo::store::Stored::Variant(v) => v,

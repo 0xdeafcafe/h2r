@@ -7,7 +7,7 @@ use std::path::Path;
 use serde::Serialize;
 
 /// The stable key used by Studio's game registry.
-pub const GAME: &str = "evolved";
+pub const GAME: &str = "campaign-evolved";
 const FRAMING_PREFIX_BYTES: usize = 0x1_0000;
 
 /// A source tag family used to describe the parts of a level.

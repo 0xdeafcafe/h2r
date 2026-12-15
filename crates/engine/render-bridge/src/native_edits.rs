@@ -227,6 +227,53 @@ pub fn drain(consumer: Consumer) -> Vec<Edit> {
     edits
 }
 
+/// How a native copy took a live edit (docs/apps/studio/realtime-edits.md,
+/// "Applied paths"), cheapest first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Applied {
+    /// Rewritten where it lies: uniform constants, texture pixels, a
+    /// section's buffers. Nothing is built again.
+    InPlace,
+    /// Built again beside the old copy and put in its place: a material's
+    /// program, a model.
+    Refresh,
+    /// The world loaded again, as a swap (`native_map_work::reload_bsp_swap`).
+    Reload,
+    /// Left out: the overlaid file does not hold it ([`unbacked`]).
+    Skipped,
+}
+
+impl Applied {
+    pub const ALL: [Self; 4] = [Self::InPlace, Self::Refresh, Self::Reload, Self::Skipped];
+
+    /// The name `edit.paths` counts it under.
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::InPlace => "in_place",
+            Self::Refresh => "refresh",
+            Self::Reload => "reload",
+            Self::Skipped => "skipped",
+        }
+    }
+}
+
+static APPLIED: [std::sync::atomic::AtomicU64; 4] = [const { std::sync::atomic::AtomicU64::new(0) }; 4];
+
+/// `consumer` took `count` live edits of `what` by `path`: counted for
+/// `edit.paths` ([`applied_counts`]) and logged at debug.
+pub fn applied(consumer: &str, what: &str, path: Applied, count: usize) {
+    if count == 0 {
+        return;
+    }
+    APPLIED[path as usize].fetch_add(count as u64, Ordering::Relaxed);
+    logging::debug!(target: "live_edits", "{consumer}: {count} {what}: {}", path.id());
+}
+
+/// Live edits taken since the process started, by [`Applied`] path.
+pub fn applied_counts() -> [(Applied, u64); 4] {
+    Applied::ALL.map(|p| (p, APPLIED[p as usize].load(Ordering::Relaxed)))
+}
+
 /// Why the map load's edits are not in the metadata overlay, keyed by the
 /// load ([`generation`]): a map the hot-edit glue finds no file for (a
 /// converted Halo 1 level). Its native copies read the file's bytes, so a
@@ -256,6 +303,19 @@ pub fn unbacked() -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn applied_edits_are_counted_by_path_and_none_is_no_count() {
+        let count = |p: Applied| applied_counts().into_iter().find(|(q, _)| *q == p).unwrap().1;
+        let before = Applied::ALL.map(count);
+        applied("world", "material(s)", Applied::InPlace, 2);
+        applied("world", "program(s)", Applied::Refresh, 1);
+        applied("world", "reload", Applied::Reload, 0);
+        let after = Applied::ALL.map(count);
+        // Other tests may count too: at least these.
+        assert!(after[0] >= before[0] + 2 && after[1] > before[1]);
+        assert_eq!(Applied::ALL.map(Applied::id), ["in_place", "refresh", "reload", "skipped"]);
+    }
 
     #[test]
     fn an_unbacked_map_is_named_for_its_load_only() {

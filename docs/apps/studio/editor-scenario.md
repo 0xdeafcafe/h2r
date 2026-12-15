@@ -67,8 +67,9 @@ draws each kind (`11-properties-*.png`).
 ### The level card
 
 The Outliner opens on the level as a card a few lines high, so the
-placement search under it stays in reach (`ui/outliner.rs`, counts and
-words in `app/map_facts.rs`).
+placement filter under it stays in reach (`ui/outliner.rs`, counts and
+words in `app/map_facts.rs`). The facts are the first row of the tree
+under the filter ([frame.md](frame.md#the-outliner)).
 
 ```
 side panel (300 pt)                  narrow (170 pt)
@@ -76,8 +77,8 @@ side panel (300 pt)                  narrow (170 pt)
 │ pic  │ 2 BSPs · 12,500 faces       2 BSPs · 12,500 faces
 └──────┘ A Covenant holy city on     A Covenant holy city
          the edge of the Ring, w…    on the edge of the Ri…
+[ Filter placements ]                [ Filter placements ]
 ▸ Level details                      ▸ Level details
-[ Search placements ]                [ Search placements ]
 ```
 
 | Part | What it shows |
@@ -85,7 +86,7 @@ side panel (300 pt)                  narrow (170 pt)
 | Thumbnail | The card's picture, 30 % of the row within 48–96 pt and no taller than 64 pt. Where the text beside it would keep less than 120 pt, the thumbnail waits in the details |
 | Name and summary | The card's name in bold, then the BSP and face counts from the area list (`App::level_outline`). A cut name is whole on hover |
 | Description | Its first two lines, wrapped; a cut description ends in an ellipsis and is whole on hover and in the details |
-| **Level details** | Closed at first. The picture when the card had no room for it, the whole description when the card cut it, then the scenario path, file size, checksum, game types, dimensions, BSPs, faces, scripts and cutscenes as `controls::fact_row`s in one label column, so a long path wraps. What could not be read is dim and says why. The map's header, the bounds, the scripts and the cutscenes are read only while the fold is open (`App::level_counts`) |
+| **Level details** | The tree's first row, closed at first. The picture when the card had no room for it, the whole description when the card cut it, then the size, dimensions, BSPs, faces, scripts and cutscenes as `controls::fact_row`s in one label column, each unit after its value (`204.0 MB`, `1200 x 1200 x 630 wu`); the scenario path, checksum and game types fold under **File**. What could not be read is dim and says why. The map's header, the bounds, the scripts and the cutscenes are read only while the fold is open (`App::level_counts`) |
 
 ### Geometry picks
 
@@ -484,7 +485,7 @@ Default private play and `--endless` serve
 `crates/apps/cli/src/starter_serve/native.rs` adds the local Open kit to
 the starter and packs navigation. One player joins a private loopback
 Team Slayer host with unlimited lives, no time or score limit and friendly
-fire off. The matching `h2-editor` beside `h2` or on PATH runs the neural
+fire off. The matching `h2studio` beside `h2` or on PATH runs the neural
 Director headlessly over the game's own local agent socket. Both binaries
 must carry the same known Git revision from `app::BuildInfo`. Direct play
 refuses a mismatch before opening the window or attaching the Director.
@@ -716,7 +717,7 @@ encounter spawn's own gizmo moves on its axes; Snap to ground is its command.
 
 ### Scatter
 
-**Scatter** (a fold under the Placement tool, `ui/place_tools.rs`) puts
+**Scatter** (a fold in the World toolbar's **Add placement** list, under the placeable kinds, `ui/place_tools.rs`, `ui/toolbar.rs::place_body`) puts
 many entries of one palette item over an area. `viewport/scatter.rs` makes
 the points; `App::scatter_commit` (`app/place_tools.rs`) adds them.
 
@@ -752,7 +753,7 @@ scatter that falls short (crowded, no ground) says how many and why.
 
 ### Launchers
 
-**Launcher** (the next fold) aims a gravity lift, jump pad or any placement
+**Launcher** (the next fold in the same list) aims a gravity lift, jump pad or any placement
 that turns at a point: select it, **Pick target**, click the level. The
 level draws the arc, the landing marker and the apex handle; dragging the
 landing marker or the apex handle solves again. **Aim launcher** writes it.

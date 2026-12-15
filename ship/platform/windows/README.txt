@@ -1,7 +1,7 @@
 h2recomp for Windows (x64)
 
   h2.exe          the game and its command line (h2 help)
-  h2-editor.exe   Studio, the editor
+  h2studio.exe   Studio, the editor
   lld-link.exe    links the game module on the first start; no other tools needed
 
 Needs Windows 10 version 1803 or later and a GPU with DirectX 12.

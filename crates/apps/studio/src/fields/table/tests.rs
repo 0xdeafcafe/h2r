@@ -67,7 +67,7 @@ group weap 0x10
 struct Temp(PathBuf);
 impl Temp {
     fn new(tag: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("h2-editor-table-{tag}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("h2studio-table-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         Temp(dir)

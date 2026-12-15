@@ -520,7 +520,7 @@ fn external_row(ui: &Ui, app: &App, l: &Loaded, actions: &mut Vec<Action>) {
         ui,
         "scripts-external",
         "The working copy opens at the script shown. The extension checks it against this \
-         map's builtins and names, and asks Studio where a name is used; install it with \
+         map's builtins and names, and asks ick where a name is used; install it with \
          h2 rules editors install. Each save there comes back here, and Compile working copy \
          writes what it changed into the map.",
     );
@@ -533,7 +533,7 @@ fn external_row(ui: &Ui, app: &App, l: &Loaded, actions: &mut Vec<Action>) {
     if w.stale {
         ui.text_colored(
             theme::WARN,
-            "The map's scripts changed since the working copy was written; Studio left your edits in it.",
+            "The map's scripts changed since the working copy was written; ick left your edits in it.",
         );
     }
     let nothing = (w.changes.changed.is_empty() && w.changes.added.is_empty())

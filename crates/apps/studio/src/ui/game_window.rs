@@ -2,7 +2,7 @@
 //! a slim bar over it (Snap back, the camera, Pause, Take control)
 //! (docs/apps/studio/game-view.md, "Pop out").
 //!
-//! `h2-editor` draws it in the Game window's own Dear ImGui context
+//! `h2studio` draws it in the Game window's own Dear ImGui context
 //! (`main.rs`, `GameWin`), right after the main window's frame, so it uses
 //! plain widgets only: the theme's helpers push the main context's fonts.
 //! The picture is the one subscription the dock reads (`Bridge.picture`),
@@ -115,7 +115,7 @@ fn bar(ui: &Ui, app: &mut App, studio: &mut Studio) {
     if crate::theme::ButtonKind::Secondary.draw(ui, "Snap back") {
         let _ = app.game_window.request(Placement::Docked);
     }
-    ui.set_item_tooltip("Back into Studio's level view; closing this window does the same");
+    ui.set_item_tooltip("Back into ick's level view; closing this window does the same");
     let view = studio.play.play.displayed_link(app);
     let captured = app.pairing.input.captured();
     if view.own.is_some() {
@@ -136,7 +136,7 @@ fn bar(ui: &Ui, app: &mut App, studio: &mut Studio) {
             if crate::theme::ButtonKind::Secondary.draw(ui, "Release##game-window-capture") {
                 app.pairing.input.request_release();
             }
-            ui.set_item_tooltip("Escape also releases the keyboard, mouse and gamepad to Studio");
+            ui.set_item_tooltip("Escape also releases the keyboard, mouse and gamepad to ick");
         } else {
             if crate::theme::ButtonKind::Secondary.draw(ui, "Take control##game-window-capture") {
                 app.pairing.input.request_capture();

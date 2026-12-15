@@ -226,9 +226,8 @@ mod tests {
             "fmt_riverworld",
             Some(crate::sandbox::Built {
                 sandbox: "halo3".into(),
-                halo1_health: false,
-                halo1_hud: false,
-                halo3_hud: true,
+                health: "halo2".into(),
+                hud: "halo3".into(),
                 movement: String::new(),
                 game: "halo3".into(),
                 formats: table,

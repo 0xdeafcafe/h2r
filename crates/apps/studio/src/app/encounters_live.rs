@@ -208,7 +208,7 @@ pub fn join(ai: &Value, pages: &[&Value]) -> Snapshot {
 
 /// The paired game's socket, from what the window published.
 pub fn paired_endpoint(published: Option<&Value>) -> Result<Endpoint, String> {
-    let s = published.ok_or("pair Studio with a game first (Play, or game.connect)")?;
+    let s = published.ok_or("pair ick with a game first (Play, or game.connect)")?;
     if s["state"] != "connected" {
         return Err("not paired with a game (Play, or game.list and game.connect)".into());
     }

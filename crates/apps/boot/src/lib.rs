@@ -146,8 +146,14 @@ pub fn install_tag_definitions() {
 /// The guests' store namespaces and their readers and makers for facet fills
 /// (`tags::facets`, docs/dev/cross-game-data.md, "`vehicle.drive`"): Halo
 /// 1's, which `h1_sim::register` also registers beside its movement step.
+/// And the games' manifests, whose `weapon.dual_wield` answers decide a
+/// build's dual wield (`workspace::sandbox_source`, docs/dev/game-capabilities.md).
 /// Idempotent.
 pub fn register_level_build() {
+    h2_game::register();
+    h1_game::register();
+    h3_game::register();
+    campaign_evolved_game::register();
     h1_sim::drive_facets::register();
     campaign_evolved_import::register();
 }

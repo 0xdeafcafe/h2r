@@ -127,15 +127,10 @@ fn entry(mem: &dyn GuestRead, key: u32) -> Result<Option<u32>, LayerObjectRefusa
     Ok(None)
 }
 
-/// What the geometry draw adds for the object item of layer 5 whose
-/// render record is at `record` (the module notes): `None` when the
-/// record's model has no PRT block, and a named cause when the draw's
-/// stream or constants do not read, or are left as the draws before it
-/// left them. The caller has checked the shader's flag bit 0
-/// (`object_walk::layer_part`).
-pub fn read(mem: &dyn GuestRead, record: u32) -> Result<Option<PrtStream>, LayerObjectRefusal> {
-    use frame_scene::LayerObjectRefusal::Layer5Stream as Stale;
-    let mode = word(mem, record, RECORD_MODEL)?;
+/// The PRT block of render model `mode` (`+0x78`'s first element), `None`
+/// for -1 (the structure's records) or a model whose count `+0x74` is not
+/// positive (`0x0004d220`..`0x0004d281`).
+fn model_block(mem: &dyn GuestRead, mode: u32) -> Result<Option<u32>, LayerObjectRefusal> {
     if mode == u32::MAX {
         return Ok(None);
     }
@@ -144,12 +139,81 @@ pub fn read(mem: &dyn GuestRead, record: u32) -> Result<Option<PrtStream>, Layer
     if (word(mem, model, MODEL_PRT_COUNT)? as i32) <= 0 {
         return Ok(None);
     }
-    let prt = word(mem, model, MODEL_PRT)?;
+    Ok(Some(word(mem, model, MODEL_PRT)?))
+}
+
+/// The shader's flags `+0x16`, whose bit 0 keeps the draw from adding
+/// the PRT stream (`0x0004d237`).
+const SHADER_FLAGS: u32 = 0x16;
+
+/// Whether layer 5's draw of a part of render model `mode` with shader
+/// `shader` adds the PRT stream and constants (`0x0004d220`..`0x0004d281`):
+/// the model has a PRT block and the shader has no flag bit 0. Such a draw
+/// reads the object's PRT entry, which retail's object setup makes
+/// (`0x0004b5d0` calls `0x00023690` at `0x0004b9f6`); without one it
+/// draws nothing.
+pub fn adds_stream(mem: &dyn GuestRead, mode: u32, shader: u32) -> Result<bool, LayerObjectRefusal> {
+    if model_block(mem, mode)?.is_none() {
+        return Ok(false);
+    }
+    let table = word(mem, TAG_INSTANCES, 0)?;
+    let data = word(mem, table, 16 * (shader & 0xffff) + 8)?;
+    Ok(short(mem, data, SHADER_FLAGS)? & 1 == 0)
+}
+
+/// What the object's PRT entry gives the draw of the object item of
+/// layer 5 whose render record is at `record`: the constants
+/// `0x00024040` sets and the first vertex of the item's section in the
+/// model's PRT stream at the entry's level (`0x00024490`'s pair offset
+/// over 5). [`read`] adds the guest's stream header; a host holding the
+/// model's PRT stream itself reads its vertices from there.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PrtEntry {
+    /// The vertex constants from [`PRT_FIRST_CONSTANT`] on
+    /// ([`PrtStream::constants`]).
+    pub constants: Vec<[f32; 4]>,
+    /// The section's first vertex in the stream.
+    pub vertex: i32,
+}
+
+impl PrtEntry {
+    /// The byte offset of the section's vertices in a stream of type
+    /// `kind` (10 bytes a vertex for [`SHORT_STREAM`], else 20, as
+    /// `0x00024490` counts them).
+    pub fn offset(&self, kind: u8) -> u32 {
+        self.vertex.wrapping_mul(if kind == SHORT_STREAM { 10 } else { 20 }) as u32
+    }
+}
+
+/// What [`read_entry`] finds for a record.
+#[derive(Clone, Debug, PartialEq)]
+pub enum EntryRead {
+    /// The record's model has no PRT block: the draw adds nothing.
+    NoBlock,
+    /// The object has no PRT entry (the setup made none, or the view's
+    /// table was full): the stream setup finds no stream and the draw
+    /// draws nothing.
+    NoEntry,
+    /// The entry's constants and the section's first vertex.
+    Entry(PrtEntry),
+}
+
+/// [`PrtEntry`] of the record at `record` (`0x00024040`'s and
+/// `0x00024490`'s reads), [`LayerObjectRefusal::Layer5Stream`] when the
+/// slot has no coefficients or the level no pair for the section (the
+/// draw would bind what the draws before it left).
+pub fn read_entry(mem: &dyn GuestRead, record: u32) -> Result<EntryRead, LayerObjectRefusal> {
+    use frame_scene::LayerObjectRefusal::Layer5Stream as Stale;
+    let Some(prt) = model_block(mem, word(mem, record, RECORD_MODEL)?)? else {
+        return Ok(EntryRead::NoBlock);
+    };
     let packed = word(mem, record, RECORD_KEY)?;
     let slot = packed & (SLOTS - 1);
     let section = packed >> 9 & 0x1ff;
     let key = word(mem, word(mem, record, RECORD_LIGHTING)?, 0)?;
-    let entry = entry(mem, key)?.ok_or(Stale)?;
+    let Some(entry) = entry(mem, key)? else {
+        return Ok(EntryRead::NoEntry);
+    };
 
     // 0x00024040: the constants.
     let count = byte(mem, entry, ENTRY_COUNTS + slot)?;
@@ -198,17 +262,36 @@ pub fn read(mem: &dyn GuestRead, record: u32) -> Result<Option<PrtStream>, Layer
             break;
         }
     }
-    let vertices = vertices.ok_or(Stale)?;
+    let vertex = vertices.ok_or(Stale)?;
+    Ok(EntryRead::Entry(PrtEntry { constants, vertex }))
+}
+
+/// What the geometry draw adds for the object item of layer 5 whose
+/// render record is at `record` (the module notes): `None` when the
+/// record's model has no PRT block, and a named cause when the draw's
+/// stream or constants do not read, or are left as the draws before it
+/// left them. The caller has checked the shader's flag bit 0
+/// (`object_walk::layer_part`).
+pub fn read(mem: &dyn GuestRead, record: u32) -> Result<Option<PrtStream>, LayerObjectRefusal> {
+    use frame_scene::LayerObjectRefusal::Layer5Stream as Stale;
+    let entry = match read_entry(mem, record)? {
+        EntryRead::NoBlock => return Ok(None),
+        EntryRead::NoEntry => return Err(Stale),
+        EntryRead::Entry(entry) => entry,
+    };
+    let Some(prt) = model_block(mem, word(mem, record, RECORD_MODEL)?)? else {
+        return Ok(None);
+    };
     if byte(mem, prt, PRT_GEOMETRY + RESIDENT)? == 0 {
         return Err(Stale);
     }
     let header = word(mem, prt, PRT_STREAM)?;
     let kind = byte(mem, header, 0)?;
     let stride = byte(mem, header, STREAM_STRIDE)?;
-    let bytes = vertices.wrapping_mul(if kind == SHORT_STREAM { 10 } else { 20 });
+    let bytes = entry.offset(kind);
     let buffer = word(mem, header, STREAM_BUFFER)?;
-    let data = (0x8000_0000 | (word(mem, buffer, RESOURCE_DATA)? & 0x0fff_ffff)).wrapping_add(bytes as u32);
-    Ok(Some(PrtStream { kind, stride, data, constants }))
+    let data = (0x8000_0000 | (word(mem, buffer, RESOURCE_DATA)? & 0x0fff_ffff)).wrapping_add(bytes);
+    Ok(Some(PrtStream { kind, stride, data, constants: entry.constants }))
 }
 
 #[cfg(test)]
@@ -309,6 +392,22 @@ mod tests {
         assert_eq!(read(&m, RECORD), Ok(None));
         m.w(RECORD + RECORD_MODEL, u32::MAX);
         assert_eq!(read(&m, RECORD), Ok(None), "the structure's record");
+    }
+
+    #[test]
+    fn layer_5_adds_the_stream_for_a_prt_model_and_a_shader_without_flag_bit_0() {
+        const SHADER: u32 = 0xe000_0009;
+        const SHADER_DATA: u32 = 0xa000;
+        let mut m = scene();
+        m.w(TABLE + 16 * 9 + 8, SHADER_DATA);
+        m.w(SHADER_DATA + 0x14, 0);
+        assert_eq!(adds_stream(&m, MODE, SHADER), Ok(true));
+        m.w(SHADER_DATA + 0x14, 1 << 16);
+        assert_eq!(adds_stream(&m, MODE, SHADER), Ok(false), "flag bit 0");
+        m.w(SHADER_DATA + 0x14, 0);
+        m.w(MODEL + MODEL_PRT_COUNT, 0);
+        assert_eq!(adds_stream(&m, MODE, SHADER), Ok(false), "no PRT block");
+        assert_eq!(adds_stream(&m, u32::MAX, SHADER), Ok(false), "the structure's");
     }
 
     #[test]

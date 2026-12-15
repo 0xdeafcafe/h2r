@@ -441,6 +441,10 @@ pub struct DisplaySection {
     /// which the item build hands over without reading their shader
     /// (`first_person_items::Native`): drawn by the family, not as items.
     pub native: Vec<engine::render::light_gather::first_person_items::Native>,
+    /// What the object's PRT entry gives layer 5's draws of the record
+    /// (`scene_extract::layout::prt::read_entry`, on the walk's overlay,
+    /// where the setup built the entry: `engine::render::prt`).
+    pub prt: std::result::Result<scene_extract::layout::prt::EntryRead, frame_scene::LayerObjectRefusal>,
 }
 
 /// One part of a [`DisplaySection`], as the main view's item build
@@ -727,6 +731,9 @@ fn model_records<'v>(
         None => Staged::new(m),
     };
     overlay.set_u32(palette::PALETTE_CURSOR, 0)?;
+    // The view's PRT entries start empty with its palettes
+    // (`engine::render::prt`; the walk's own, in the overlay).
+    overlay.set_u32(engine::render::prt::ENTRY_COUNT, 0)?;
     let prepared = sections::prepare(&mut overlay, scene, handle, state)?;
     // Function and variant overlays draw in the frame step: `Walk::visit`
     // runs the function overlay's pass (group kind 3, alpha from bab40),
@@ -837,6 +844,7 @@ fn model_records<'v>(
             parts: parts.get_mut(i as usize).map(std::mem::take).unwrap_or_default(),
             skipped: skipped.get_mut(i as usize).map(std::mem::take).unwrap_or_default(),
             native: native.get_mut(i as usize).map(std::mem::take).unwrap_or_default(),
+            prt: scene_extract::layout::prt::read_entry(&read, addr),
         });
     }
     functions::fill(&overlay, tags, published, &mut models);

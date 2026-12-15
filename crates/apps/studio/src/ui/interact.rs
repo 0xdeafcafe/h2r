@@ -521,6 +521,37 @@ pub(crate) fn dragging_over(ui: &Ui, kind: impl FnOnce(&Payload) -> bool) -> boo
     m[0] >= min[0] && m[0] < max[0] && m[1] >= min[1] && m[1] < max[1]
 }
 
+// --- Trackpad pinch ---
+
+/// How long a pinch waits to be taken: a pinch over a panel that does not
+/// zoom is gone by the time the pointer reaches one that does.
+const PINCH_FRESH: std::time::Duration = std::time::Duration::from_millis(150);
+
+thread_local! {
+    /// The magnification the window's pinch events add up to since it was
+    /// last taken, and when the last came.
+    static PINCH: std::cell::Cell<(f32, Option<std::time::Instant>)> = const { std::cell::Cell::new((0.0, None)) };
+}
+
+/// A trackpad pinch of `delta` (the window's `PinchGesture`: positive
+/// spreads the fingers). Dear ImGui has no pinch of its own.
+pub fn pinch(delta: f64) {
+    PINCH.with(|p| {
+        let (sum, _) = p.get();
+        p.set((sum + delta as f32, Some(std::time::Instant::now())));
+    });
+}
+
+/// The pinch since it was last taken, while fresh, for the panel under
+/// the pointer to zoom by (the Cinematics timeline,
+/// `timeline::pinch_factor`); 0 with none.
+pub(crate) fn pinch_take() -> f32 {
+    PINCH.with(|p| {
+        let (sum, at) = p.replace((0.0, None));
+        if at.is_some_and(|t| t.elapsed() <= PINCH_FRESH) { sum } else { 0.0 }
+    })
+}
+
 // --- Files from the Finder ---
 
 /// Files are over the window, or left it (the window's own events).

@@ -146,7 +146,7 @@ The edit lands in the open map, so the editor's draft is replaced by the map's n
 The session drives the whole app: every method the owner's ordinary socket answers, but the owner's verdicts.
 
 ```text
-Rush session ── h2 studio / h2-editor call ──► studio-chat.sock (Listener::chat)
+Rush session ── h2 studio / h2studio call ──► studio-chat.sock (Listener::chat)
                                                       │ Actor::Chat
                                                       ▼
                                  Api::take: on OWNER_ONLY? ── yes ──► REFUSED owner_only
@@ -186,7 +186,7 @@ The socket is the fence for the session Studio starts. It is not a fence against
 
 | Session `--env` | Value |
 |---|---|
-| `H2_STUDIO` | This window's Chat socket (`App::chat_binding`), so the agent's `h2 studio` and `h2-editor call` reach this editor through the Chat's scope. Absent with `--no-listen`. |
+| `H2_STUDIO` | This window's Chat socket (`App::chat_binding`), so the agent's `h2 studio` and `h2studio call` reach this editor through the Chat's scope. Absent with `--no-listen`. |
 | `H2_DATA` | Studio's data root. |
 | `H2_STUDIO_SOURCE`, `H2_STUDIO_MAP`, `H2_STUDIO_PACKAGE` | The source, level and package open when the session started, each only when open. |
 | `H2_STUDIO_EDITOR` | This Studio's executable, whose `call` reaches the socket when no `h2` is on PATH. |

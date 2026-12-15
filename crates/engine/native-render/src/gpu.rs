@@ -3125,7 +3125,11 @@ impl GpuWorld {
                 BatchTextures::Resident(group) => group,
                 BatchTextures::Accumulation { page, direct, layers } => {
                     let (device, target) = accumulation.ok_or("world accumulation target unavailable")?;
-                    match live_groups.entry((batch.material, batch.lightmap)) {
+                    // Keyed by the whole binding, not the material and
+                    // page: Dynamic's groups differ by the batch's cluster
+                    // (its draw block), so two clusters' batches of one
+                    // material and page must not share the first's light.
+                    match live_groups.entry(accumulation_key(batch.material, binding)) {
                         std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
                         std::collections::hash_map::Entry::Vacant(entry) => entry.insert(
                             p.accumulation_group(device, batch.material, page.as_ref(), direct.as_ref(), layers.as_ref(), target)
@@ -3620,6 +3624,16 @@ pub fn depth_hides(compare: wgpu::CompareFunction, stencil: &wgpu::StencilState)
     use wgpu::{CompareFunction as C, StencilOperation as S};
     matches!(compare, C::Less | C::LessEqual | C::Equal)
         && !(stencil.write_mask != 0 && [stencil.front, stencil.back].iter().any(|f| f.depth_fail_op != S::Keep))
+}
+
+/// The frame's cache key of an accumulating batch's group: its material
+/// and the batch's whole binding (page, direct page and layers, the
+/// layers' Dynamic draw block among them). Two batches share a group only
+/// when they bind the same resources, so a cluster's batch never draws
+/// with another cluster's draw block
+/// (docs/engine/native-render/lighting/dynamic-cluster-light.md).
+pub(crate) fn accumulation_key(material: u16, binding: &crate::program::BatchTextures) -> (u16, crate::program::BatchTextures) {
+    (material, binding.clone())
 }
 
 /// [`append_triangles`] for runs of slots: `next` joins a run it follows.

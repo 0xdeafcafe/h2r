@@ -291,7 +291,7 @@ fn shell_open_of_an_item_leaves_the_windows_tabs() {
 /// ready.
 #[test]
 fn shell_state_lists_each_panel_of_the_scope_with_its_state() {
-    let dir = std::env::temp_dir().join(format!("h2-editor-shell-state-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("h2studio-shell-state-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let mut blank = App::new();
     blank.set_data_root(dir.join("data"));
@@ -553,7 +553,7 @@ fn shell_dialogs_open_and_close_each_dialog() {
     let mut api = Api::new();
     let listed = call(&mut api, &mut app, m::SHELL_DIALOGS, json!({}));
     let ids: Vec<&str> = listed["dialogs"].as_array().unwrap().iter().map(|d| d["id"].as_str().unwrap()).collect();
-    for id in ["play-setup", "command-bar", "new-map", "new-asset", "imports", "new-tag", "scenarios", "open-package"] {
+    for id in ["play-setup", "command-bar", "new-map", "new-asset", "imports", "new-tag", "scenarios", "open-package", "about"] {
         assert!(ids.contains(&id), "{id} in {ids:?}");
     }
     assert!(!ids.contains(&"lightmaps"), "Lightmaps is the World's Bake section, not a dialog");
@@ -585,6 +585,10 @@ fn shell_dialogs_open_and_close_each_dialog() {
     let mut windowed = Api::new();
     windowed.window = true;
     assert_eq!(call(&mut windowed, &mut app, m::SHELL_DIALOG, json!({"id": "open-package"}))["open"], true);
+    // About is ick's own window, drawn by the window like Open package.
+    assert_eq!(api.call(&mut app, m::SHELL_DIALOG, json!({"id": "about"})).unwrap_err().code, code::REFUSED);
+    assert_eq!(call(&mut windowed, &mut app, m::SHELL_DIALOG, json!({"id": "about"}))["open"], true);
+    assert!(app.dialog_open("about"));
     // An unknown id names the dialogs.
     let unknown = api.call(&mut app, m::SHELL_DIALOG, json!({"id": "nope"})).unwrap_err();
     assert_eq!(unknown.code, code::INVALID_PARAMS);

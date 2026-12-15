@@ -65,7 +65,7 @@ A UWP host has none of these: it passes its package's LocalFolder to
 The game, Studio and the lab host keep what they leave in these
 directories to a bound (`host_dirs::tidy`,
 `crates/formats/host-dirs/src/tidy.rs`). `h2` (every command but `agent`
-and `complete`) and `h2-editor` call `tidy::run_due` at start; the lab host
+and `complete`) and `h2studio` call `tidy::run_due` at start; the lab host
 calls it before each job, with its `--data` root. It sweeps on a
 background thread, at most every six hours (the stamp `.tidy-stamp` in the
 cache dir), and skips anything it cannot remove. **Code**
@@ -298,9 +298,14 @@ lost under them.
 `LevelMapBackend` (`crates/runtime/vfs/src/level_map.rs`) serves a store
 level as `maps\<stem>.map` over the disc's `maps\` and, through
 `LevelPaths`, at the data partition content paths `new_maps` registers. It
-builds the image for (level, sandbox in force) when the file opens and
-reports a level whose key moved through `Backend::map_changed`
-([asset-store.md](../../games/h1/asset-store.md), "Build on load").
+serves the image for (level, sandbox in force), built and opened off the
+caller's thread (ahead for the table's levels and for those a background
+reader asks for, `Backend::prepare`), never waits on a background reader
+(`level_map::background_reader`), and reports a level whose key moved
+through `Backend::map_changed`
+
+([asset-store.md](../../games/h1/asset-store.md), "Build on load",
+"Resolved ahead").
 
 `RewriteBackend::new(inner, rewrite)` serves some of another backend's files
 with different contents (`Vfs::with_disc_rewrite` wraps the disc in one). For

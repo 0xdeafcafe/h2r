@@ -225,7 +225,7 @@ A sandbox row names a role (`weapon.rifle.automatic`, `vehicle.warthog`) and the
 
 A `weapon_ports` row prefers an installed weapon over a required local alias. A `path` names a generated weapon under the package prefix. A `from` field selects the same role in another sandbox after the resolver indexes its native keys. The four ports share [CE equipment models](objects/models.md#ce-equipment-models).
 
-The Weapons axis brings the source's store variants into the build. Missing ports use the alias, which also supplies the local HUD for a borrowed item. The game checks for an idle pose before a unit can take a weapon. With Halo 1 Weapons, `sandbox_source/weapon_modes.rs` fills missing combat and crouch bindings from the same skeleton, preserving existing class actions and the stored graphs.
+The Weapons axis brings the source's store variants into the build. Missing ports use the alias, which also supplies the local HUD for a borrowed item. The game checks for an idle pose before a unit can take a weapon. With Halo 1 Weapons, `sandbox_source/weapon_modes.rs` fills missing combat and crouch bindings from the same skeleton, preserving existing class actions and the stored graphs. With a set whose game answers `weapon.dual_wield` other than off (Halo 2's, Halo 3's), `sandbox_source/dual_wield.rs` gives each player biped without `dual` classes the Weapons axis player's, retargeted by node role; a Halo 1 biped dual wields under Halo 2 weapons, and Halo 2 bipeds stay single under Halo 1's ([game-capabilities.md](../../dev/game-capabilities.md#dual-modes-at-build)).
 
 | Halo 1 role | Preferred item | Local alias | Missing third-person poses |
 |---|---|---|---|
@@ -342,7 +342,7 @@ flowchart TD
   G --> S
 ```
 
-The level backend (`vfs::level_map::LevelMapBackend`) holds an image's skeleton in memory while a handle is open on it, shared by every reader the level gives out (`StoreFile::reader`, the native renderer's stream among them). Past the two images it used last, an image no handle holds is dropped and read again at its next use (`IDLE_IMAGES`), so a scan over every level, the lighting rebuild's, holds no more than that (a Halo 2 campaign level rebuilt for a mix is about 200 MB of skeleton). Test: `level_map_drops_closed_images_past_the_newest_two`.
+The level backend (`vfs::level_map::LevelMapBackend`) holds an image's skeleton in memory while a handle is open on it, shared by every reader the level gives out (`StoreFile::reader`, the native renderer's stream among them). Past the two images it used last, an image no handle holds is dropped and read again at its next use (`IDLE_IMAGES`; a table level's comes back from the ready ones, [Resolved ahead](#resolved-ahead)), so a scan over every level, the lighting rebuild's, holds no more than that (a Halo 2 campaign level rebuilt for a mix is about 200 MB of skeleton). Test: `level_map_drops_closed_images_past_the_newest_two`.
 
 A level loads only when every raw file its extents name is in the store at the extent's length (`StoreFile::check_raws`): otherwise the open is refused with one line naming the hash and the range (`Loaded::Failed`), and the game's map copy never meets the gap mid-file. `workspace::level::open_image` applies the same check, so a cached image whose raw file is gone or short is built again (`put_raw` writes a raw file of another length anew). Tests: `level_map_an_image_with_a_raw_file_gone_refuses_the_open`, `an_image_whose_raw_file_is_gone_or_short_is_not_a_hit`.
 
@@ -390,12 +390,43 @@ Both the initial build and package pass (`onto::build_sandbox_items`) use `level
 Store multiplayer images use [slot 3](../../runtime/cache-slots.md#native-multiplayer-slot) and `NATIVE_STORE_MULTIPLAYER_FILE_LIMIT` (`0x2080_0000`).
 A level over its limit fails with `map exceeds the engine's cache size limit`. The independent tag memory check applies to every build.
 
-The build runs on the opening thread, behind the loading screen; the lobby
-starts it when the map or sandbox is chosen (`level_sandbox::warm`), so the
-open is usually a hit. A non-empty `closure.missing` fails the build with the
+The build runs off the opening thread ([Resolved ahead](#resolved-ahead)): a
+multiplayer level is built for the sandbox in force before the list or the
+lobby opens it, so the open is usually a hit. A non-empty `closure.missing` fails the build with the
 keys, and the game returns to the menu. A network game's peers build the
 same image: the `LevelId` travels as a retail level's identity does
 ([asset-store.md](../../tools/workspace/asset-store.md), "Identity on the network and in films").
+
+### Resolved ahead
+
+No level is built, opened or checked on the thread that asks the backend for it (`crates/runtime/vfs/src/level_map/ahead.rs`). The game thread waits on a resolve only for the level it loads. A `native_map::open` of a level not ready resolves it while it holds the VFS lock (`Vfs::file_source`), so the game's next file call waits for it too. The running map is resolved by its load; the openers that read a donor level this way, cold on a first use, are the skulls model (`skulls_model::gpu::MAPS`, on `skulls model load`), the Forge monitor model (the entry's source map, on `monitor model load`) and Incursion's pictures from donor maps (`instance_draw::preload_incursion` and `read_picture`, on `native-world load`). The Forge hologram material reads its donor only once ready (below). The builds' lock (`SharedBuilds`, which the game thread's `LevelBuilds::id` takes in `opened` and `map_changed`) is held only to take a job: `LevelBuilds::image_job` gives the image (store look-up, build of a miss, report) as work run without it (`SandboxLevels::image_job`); a builder with none has `image` called under the lock, and a call over 50 ms logs how long.
+
+| Thread | Does |
+|---|---|
+| `vfs-level-ahead`, one per backend, at background QoS (`background::lower_current`) | resolves, one at a time and each kept ready, the levels of the backend's `LevelPaths` table (the data partition's offers: store multiplayer levels, Map Pack scenarios, kits) and the levels a background reader asked for (`Backend::prepare`, the Siege census's list maps), under the sandbox in force. It starts again when the sandbox or the table changes. Over the DVD it starts at the first ask, and resolves a campaign level only when one is asked for (see the campaign levels below) |
+| `vfs-level-open`, one per miss or urgent ask | resolves the one level the game opens that is not ready, and the game waits for that level only; or, at a load's QoS (`background::load_current`), the level an urgent ask wants (`vfs::level_map::as_urgent` around `Vfs::prepare`: the loading screen's copy), kept ready until read. When the worker already has that level in hand, the worker is raised to a load's QoS until it is done (`background::raise_to_load`) |
+| a background reader (`vfs::level_map::background_reader` on its thread, or `as_background_reader` around a call: the Siege census, a rules census, the bots' nav) | takes a ready level or nothing: `resolves_on_use` is true for a level not ready, and a look at it reads as not there yet (`Loaded::Pending`, `SharingViolation`), never a wait. The census asks for the level (`Vfs::prepare`) and reads it once ready; the bots' nav leaves it to the game's own open |
+| the game | takes a ready level as a `StoreFile::reader` over its skeleton, or waits for that one level |
+
+The bytes served are the image's either way: a caller never gets another file while a level resolves.
+
+| Held | Bound |
+|---|---|
+| ready levels (`READY_BYTES`) | 256 MiB of skeleton (a multiplayer level is 7 to 25 MB) |
+| asked levels past it, until read (`SPARE`) | 2 levels |
+| images the backend holds (`IDLE_IMAGES`) | the open ones and the 2 used last |
+
+A table level past the budget opens again at its next use, with no build. A ready image whose identity moved under the same sandbox (the store changed) is dropped when `opened` or `map_changed` sees the new id, and queued again. Where no thread starts (the browser's wasm32 module) the caller resolves the level itself. Tests: `level_map_a_load_on_the_game_thread_never_builds`, `level_map_table_levels_are_ready_ahead_once_per_sandbox`, `level_map_a_slow_resolve_holds_up_no_game_read_nor_identity_check`.
+
+**Campaign levels opened outside a load.** Two openers ask for a campaign level the game is not loading. Neither waits for it: each asks for it as a background reader (`native_map::level_waits_for`: `resolves_on_use`, then `Vfs::prepare`), and that one level resolves off the game thread. A resolve of a Halo 2 level takes 4 to 5 s, and `native_map::open` of it holds the VFS lock that long.
+
+| Opener | How it reads the level |
+|---|---|
+| The main loop's predictive copy. `0x12b571` calls `0x163820`, which picks the session's campaign level (`0x163680`, `0x163610`) and requests a copy (`0x213d20`). Copy state 1 (`0x214292`) opens the path at `0x55bd21` | `map-copy.ready` skips the step while the level resolves, and the main loop and the loading screen call again next frame. The main loop's ask (a prediction) resolves on the worker at background QoS; the loading screen's (`0x1639c2`, the player waiting) is urgent, on `vfs-level-open` at a load's QoS. The flush loop (`0x213fa0`) opens it at once. See [cache-slots.md](../../runtime/cache-slots.md#the-source-not-resolved-yet) |
+| The Forge hologram material, read from `00a_introduction` for a multiplayer level whose shaders lack layer 21 (`hologram_material::Source::read`) | `native_map::open_ready` reads it only when ready. The main menu's objects load asks for it (`native_map::ask`). A load that comes first draws without it, and the log names why |
+
+Tests (`crates/extensions/game-core/src/map_copy/ready_tests.rs`): `a_held_copy_opens_its_level_without_the_game_waiting`, `a_loading_screen_hold_resolves_at_load_priority_and_the_menus_at_background`, `a_donor_map_read_when_ready_holds_up_no_game_read` and `the_machine_holds_only_its_open_in_the_drawing_loops`.
+
 
 ## Settings
 

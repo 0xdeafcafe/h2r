@@ -76,6 +76,7 @@ pub mod look;
 pub mod sun;
 pub mod inspect;
 pub mod light_tools;
+mod world_pick;
 pub mod stage;
 pub mod stage_act;
 mod subject;
@@ -84,6 +85,7 @@ pub mod step;
 pub mod mode_switch;
 mod light_reload;
 mod water;
+mod rendered_bsp;
 mod physics_lab;
 pub use edits::Apply;
 #[cfg(test)]
@@ -2026,6 +2028,7 @@ impl Play {
         app.light_bake_auto_tick(crate::app::light_bake_auto::now_ms());
         self.send_lighting_reload(app);
         self.send_water(app);
+        self.pump_rendered_bsp(app, now);
         self.send_maps_rescan(app);
         self.send_script_preview(app, now);
         self.send_shader_overrides(app);
@@ -2048,6 +2051,7 @@ impl Play {
         // Before Inspect's pump: an armed light pick reads its click.
         self.light_tools_pump(app, now);
         self.inspect_pump(app);
+        self.world_pick_pump(app, now);
         self.physics_lab_pump(app, now);
         self.vr_tick(now);
         self.bench_tick(app, now);
@@ -2709,6 +2713,7 @@ impl Play {
             (Purpose::LightingReload, result) => self.lighting_reload_answer(app, result),
             (Purpose::WaterReload, result) => self.water_reload_answer(app, result),
             (Purpose::WaterState, result) => self.water_state_answer(app, result),
+            (Purpose::RenderBsp(to), result) => self.rendered_bsp_answer(app, to, result),
             (Purpose::WaterPick(world, serial, limit), result) => self.water_pick_answer(app, world, serial, limit, result),
             (Purpose::ShaderOverride(program), result) => {
                 let result = result.map_err(|e| e.message);
@@ -2731,6 +2736,7 @@ impl Play {
             (Purpose::Engine, result) => self.engine_answer(app, method, result),
             (Purpose::Inspect, result) => self.inspect_answer(app, method, result),
             (Purpose::LightTools, result) => self.light_tools_answer(app, method, result),
+            (Purpose::WorldPick(serial), result) => self.world_pick_answer(app, serial, result),
             (Purpose::PhysicsLab(id), result) => self.physics_lab_answer(app, id, method, result),
             (Purpose::Forge, result) => self.forge_propose_answer(app, result),
             (Purpose::ForgeThings, result) => self.forge_things_answer(app, result),
@@ -2772,10 +2778,10 @@ impl Play {
         now: Instant,
     ) -> Result<(), String> {
         if self.child_endpoint.is_none() {
-            let carrier = carrier.ok_or("Studio's game stopped before the preview. Try In game again.")?;
+            let carrier = carrier.ok_or("ick's game stopped before the preview. Try In game again.")?;
             self.start_own_variant(app, Some(carrier))?;
         }
-        let endpoint = self.child_endpoint.clone().ok_or("Studio's game has no socket")?;
+        let endpoint = self.child_endpoint.clone().ok_or("ick's game has no socket")?;
         self.script_preview = Some(ScriptPreview {
             endpoint,
             params,
@@ -2793,15 +2799,15 @@ impl Play {
         let failure = if self.child_endpoint.as_ref() != Some(&preview.endpoint)
             || self.endpoint() != Some(&preview.endpoint)
         {
-            Some("Studio's game stopped or the pairing changed")
+            Some("ick's game stopped or the pairing changed")
         } else if matches!(self.conn, Conn::Lost(_)) {
-            Some("the link to Studio's game closed before the script reload")
+            Some("the link to ick's game closed before the script reload")
         } else if now >= preview.deadline {
-            Some("Studio's game did not become ready for a script reload")
+            Some("ick's game did not become ready for a script reload")
         } else if !self.is_paired() || self.methods.is_none() {
             return;
         } else if !self.has_method(agent_proto::rules::method::RELOAD) {
-            Some("Studio's game has no rules.reload")
+            Some("ick's game has no rules.reload")
         } else if let Some(status) = &self.status
             && status.at.phase == Phase::Gameplay
         {

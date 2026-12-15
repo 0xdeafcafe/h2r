@@ -496,7 +496,7 @@ impl super::App {
             })
             || !matches!(self.game_at(), super::world::GameAt::Here)
         {
-            return Err("Run this scenario in Studio before applying a script to its test");
+            return Err("Run this scenario in ick before applying a script to its test");
         }
         Ok(())
     }

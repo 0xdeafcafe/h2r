@@ -1,7 +1,7 @@
 # Background work
 
 Status: Built.
-Code: `crates/runtime/background/src/lib.rs` (`background::spawn`, `spawn_load`, `Job`, `serve`, `every`, `Flow`, `recv`, `run_queued`, `spawn_scoped`, `lower_current`, `raise_current`, `workers`), `crates/apps/web-runtime/src/machine.rs` (`WebMachine::step`). Tests: the crate's own (`cargo test -p background`).
+Code: `crates/runtime/background/src/lib.rs` (`background::spawn`, `spawn_load`, `Job`, `serve`, `every`, `Flow`, `recv`, `run_queued`, `spawn_scoped`, `lower_current`, `raise_current`, `load_current`, `raise_to_load`, `workers`), `crates/apps/web-runtime/src/machine.rs` (`WebMachine::step`). Tests: the crate's own (`cargo test -p background`).
 Switch: `H2_BACKGROUND_THREADS` (unset: a quarter of the cores), listed in [switches.md](../switches.md).
 
 Work in the game process that nothing on the frame waits for runs on
@@ -82,6 +82,12 @@ starts lowers itself.
   thread on a performance core. The guest (simulation) thread
   (`app::worker::GuestWorker::spawn`) and the render thread
   (`native_render::frame_owner::FrameOwner::spawn`) call it first thing.
+- `load_current` sets the calling thread to a load's class
+  (`QOS_CLASS_USER_INITIATED`, as `spawn_load`'s threads run). `raise_to_load`
+  raises another thread to it (`pthread_override_qos_class_start_np`) until
+  its guard drops: a background worker whose job in hand the player now
+  waits for (the level backend's, `vfs::level_map::as_urgent`). Apple
+  systems only; elsewhere both do nothing.
 - A QoS class set on one thread does not reliably carry to the threads it
   spawns, so each worker lowers itself. The nav build uses
   `bots::nav::ordered_build_chunks` for collision and tactical probes.

@@ -139,7 +139,7 @@ impl Finder {
         let (tx, rx) = mpsc::channel();
         let scan = Arc::clone(&self.scan);
         let spawned = std::thread::Builder::new()
-            .name("h2-editor-find".into())
+            .name("h2studio-find".into())
             .spawn(move || {
                 let _ = tx.send(scan());
             });
@@ -550,6 +550,9 @@ pub struct Bridge {
     pub light_tools: crate::app::light_sets::LightTools,
     /// The Environment tool's time of day (`app::environment`).
     pub environment: crate::app::environment::EnvState,
+    /// The World's pick of anything drawn: the hover, the click and the
+    /// call between (`app::world_pick`, `play::world_pick`).
+    pub world_pick: crate::app::world_pick::WorldPicks,
 }
 
 impl Default for Bridge {
@@ -626,6 +629,7 @@ impl Default for Bridge {
             inspect: Default::default(),
             light_tools: Default::default(),
             environment: Default::default(),
+            world_pick: Default::default(),
         }
     }
 }

@@ -65,6 +65,7 @@ pub(crate) static INDEX: Index = Index {
             rows: &[
                 ("build [DISC]", "lift, emit and compile the whole game image"),
                 ("run [DISC]", "build if needed, then boot it natively"),
+                ("update", "rebuild the game and Studio; only what changed"),
             ],
         },
         Group {
@@ -414,7 +415,7 @@ mod tests {
     fn every_dispatched_command_is_listed() {
         let listed = INDEX.commands();
         for word in [
-            "build", "run", "play", "vr", "serve", "agent", "studio", "lab", "settings", "sim", "theater", "film",
+            "build", "run", "update", "play", "vr", "serve", "agent", "studio", "lab", "settings", "sim", "theater", "film",
             "mem", "host", "live", "coop", "coop-probe", "bots", "server-map", "lockstep", "parity", "import",
             "import-mappack", "maps", "tags", "tag", "ui", "bitmap", "sound", "font", "anim", "lighting", "movies",
             "extract", "extract-xbe", "info", "ls", "lift", "emit", "analyze", "fpstats", "symbols", "disasm",

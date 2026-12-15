@@ -1,27 +1,32 @@
-//! The Map home's **Map tags** tool (docs/apps/studio/frame.md, "Map
-//! tags"): the tags the open map holds, its scenario among them, by type
-//! (each group's header names the type once, over a dense table of name,
-//! size and a mark: Edited, a package's, or, in a wide list, **This
-//! scenario only**), or as the path, related and similar lists ([`views`]).
-//! One row of type chips, the rest in a searchable picker, and the path
-//! filter narrow it, Find uses keeps the tags that reach one, and the
-//! tags of the placements selected in the view are marked. The tag under
-//! the pointer (else the one on the Bench) shows its relations: the rows
-//! that use it and the rows it uses are marked, and its placements are
-//! outlined in the viewport. A click previews the tag in a tab, a double-click keeps the tab,
-//! Cmd/Ctrl-click opens it in a tab beside the front one, and a row drags
-//! to a reference field, the viewport or a palette. The state is
-//! `app.frame.map_tags` (`app::map_tags`), which `chain.layout` sets too.
+//! The Map home's **Scenario tags** tool (docs/apps/studio/frame.md, "Map
+//! tags"): the tags the open map holds, its scenario among them, as one
+//! list in one scroll. With nothing narrowing it the list opens on what a
+//! person reaches for first, **Recent**, **Edited** and **This level**
+//! (the scenario, its structures and skies, then the weapons, vehicles
+//! and bipeds), then **All types**, one folded group a tag type; words, a
+//! type chip or Find uses list every group with a match ([`by_type`]).
+//! The Path, Related and Similar arrangements are [`views`]. One row of
+//! type chips, the rest in a searchable picker, and the path filter narrow
+//! it, Find uses keeps the tags that reach one, and the tags of the
+//! placements selected in the view are marked. The tag under the pointer
+//! (else the one being edited) shows its relations: the rows that use it
+//! and the rows it uses are marked, and its placements are outlined in the
+//! viewport. A click edits the tag under the list, beside the World, with
+//! no page or tab change ([`edit_pane`]); **Open in a tab** and Cmd/Ctrl-click
+//! give it a tab of its own, and a row drags to a reference field, the
+//! viewport or a palette. The state is `app.frame.map_tags`
+//! (`app::map_tags`), which `chain.layout` sets too.
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
-use dear_imgui_rs::{Condition, ListClipper, TableColumnFlags, TableColumnWidth, TableFlags, TreeNodeFlags, Ui};
+use dear_imgui_rs::{ListClipper, StyleVar, Ui};
 use map::TagId;
 
-use super::controls;
+use super::controls::{self, drawer};
 use crate::app::graph::Address;
 use crate::app::map_tags::{self, Arrange, CLASSES, Group, MapTags};
-use crate::app::{App, Doc};
+use crate::app::tag_doc::{Access, TagEntry};
+use crate::app::{Action, App, Doc, NavAction, TagAction, TagDoc};
 use crate::theme;
 
 mod views;
@@ -44,13 +49,15 @@ pub struct SidebarTagsUi {
     selection_seen: Vec<(scenario_edit::BlockKind, usize)>,
     /// The row under the pointer as the last frame drew it.
     hover: Option<TagId>,
-    /// The relations of the tag in focus (the hovered row, else the tag on
-    /// the Bench), by document revision.
+    /// The relations of the tag in focus (the hovered row, else the tag
+    /// being edited), by document revision.
     related: Option<((u64, TagId), Related)>,
     /// The tag whose placements the viewport outlines for the list.
     outlined: Option<TagId>,
     /// The words in the type picker's search box.
     type_query: String,
+    by_type: ByType,
+    edit: Edit,
     views: views::State,
 }
 
@@ -86,36 +93,51 @@ const LEADING: [&str; 5] = ["weapon", "vehicle", "biped", "bitmap", "model"];
 /// The type picker's width, points.
 const PICKER_W: f32 = 240.0;
 
-/// The gap between chips, points.
-const GAP: f32 = 4.0;
+/// The gap between chips, points: the drawer kit's.
+const GAP: f32 = drawer::GAP;
+
+/// The groups whose tags **This level** lists one by one: the scenario,
+/// its structures and its skies.
+const LEVEL_TAGS: [[u8; 4]; 3] = [*b"scnr", *b"sbsp", *b"sky "];
+
+/// The groups **This level** folds after them: the sandbox a level is
+/// played with.
+const LEVEL_GROUPS: [[u8; 4]; 3] = [*b"weap", *b"vehi", *b"bipd"];
+
+/// The most tags **Recent** lists.
+const RECENT: usize = 5;
+
+/// The editor's share of the tool's height under the list.
+const EDIT_SHARE: f32 = 0.6;
 
 /// What a row asked for, applied once the list is drawn.
 enum Pick {
-    /// A click (a preview) or a double-click (a kept tab).
-    Open { address: String, id: TagId, keep: bool },
+    /// A click: the tag's fields under the list, beside the World.
+    Edit(TagId),
+    /// **Open in a tab** (the row's menu, the editor's head): the tag's
+    /// whole editor in a kept tab.
+    Tab { address: String, id: TagId },
     /// Cmd/Ctrl-click: a kept tab beside the front one.
     Beside(TagId),
     Reveal(String),
-    /// Alt-click or the row menu: the raw fields, not the tag's editor.
-    Fields(String),
     Uses(TagId),
     /// List the neighbors of a tag: **Centre on**, or a row's menu.
     Show(Arrange, tags::repo::TagKey),
 }
 
 impl super::Studio {
-    /// The Map home's Map tags tool: the map's name and count, then the
-    /// list at the height left.
+    /// The Map home's Scenario tags tool: the map's name and count, the
+    /// search, the arrangement and the type chips, then the list and,
+    /// while a tag is being edited, its fields under it.
     pub(super) fn map_tags_tool(&mut self, ui: &Ui, app: &mut App) {
         let count = app.tags.tags().len();
         let map = crate::app::places::here_map(app).unwrap_or_default();
-        theme::group_header(ui, &format!("Tags in {map}  {}", super::library::grouped(count)));
-        self.map_tag_list(ui, app, false);
+        drawer::section_note(ui, &map, None, &format!("{} tags", super::library::grouped(count)));
+        self.map_tag_list(ui, app);
     }
 
-    /// The list at the height left: the Map tags tool's (`fill` false), or
-    /// the column's beside a tag on the Bench, whose ids differ.
-    fn map_tag_list(&mut self, ui: &Ui, app: &mut App, fill: bool) {
+    /// The controls, the list at the height left, and the editor.
+    fn map_tag_list(&mut self, ui: &Ui, app: &mut App) {
         app.sync_tags();
         if let Some(error) = &app.tags.error {
             super::states::empty(ui, &format!("Tags are unavailable: {error}"));
@@ -133,10 +155,12 @@ impl super::Studio {
             app.frame.map_tags.uses_of = None;
             app.set_highlighted_uses(Vec::new());
         }
+        if st.edit.tag.is_some_and(|id| app.tags.tag(id).is_none()) {
+            st.edit.close();
+        }
 
         let width = ui.content_region_avail()[0];
-        let filter = if fill { "##map-tags-column-filter" } else { "##sidebar-tags-filter" };
-        theme::search(ui, filter, "Path, type · h1 / h3", &mut app.frame.map_tags.text, width);
+        theme::search(ui, "##sidebar-tags-filter", "Path, type · h1 / h3", &mut app.frame.map_tags.text, width);
         if let Some(game) = super::library::converted::game(&app.frame.map_tags.text) {
             st.release(app);
             let query = app.frame.map_tags.text.clone();
@@ -144,15 +168,14 @@ impl super::Studio {
             return;
         }
         st.converted = Default::default();
-        let arrange_id = if fill { "map-tags-column-view" } else { "sidebar-tags-view" };
-        views::switch(ui, &mut app.frame.map_tags, arrange_id);
-        chips(ui, app, &mut st.type_query, if fill { "map-tags-column" } else { "sidebar-tags" });
+        views::switch(ui, &mut app.frame.map_tags, "sidebar-tags-view");
+        chips(ui, app, &mut st.type_query, "sidebar-tags");
         if let Some(id) = app.frame.map_tags.uses_of {
             let name = app.tags.tag(id).map_or("?", |t| crate::app::tag_tree::leaf(&t.name)).to_owned();
             ui.align_text_to_frame_padding();
             controls::readout(ui, &format!("Uses of {name}"), None);
             ui.same_line();
-            if controls::ghost(ui, "Show all tags", if fill { "map-tags-column-all" } else { "sidebar-tags-all" }) {
+            if controls::ghost(ui, "Show all tags", "sidebar-tags-all") {
                 app.frame.map_tags.uses_of = None;
                 app.set_highlighted_uses(Vec::new());
             }
@@ -186,19 +209,9 @@ impl super::Studio {
         let reveal = selection != st.selection_seen;
         st.selection_seen = selection;
 
-        // The tag on the Bench is the column's selected row: the document
-        // in front, or the scenario while its tag lenses are shown.
-        let front = match (app.front_doc(), app.frame.chain.current()) {
-            (Some(Doc::Tag(id)), _) if fill => Some(id),
-            (_, Some(link)) if fill => match &link.address {
-                Address::Tag { key, .. } if key.group.0 == *b"scnr" => {
-                    app.tags.tags().iter().find(|t| t.group == key.group && t.name == key.path).map(|t| t.id)
-                }
-                _ => None,
-            },
-            _ => None,
-        };
-        // Relations: the row under the pointer, else the tag on the Bench.
+        // The tag being edited under the list is its selected row.
+        let front = st.edit.tag;
+        // Relations: the row under the pointer, else the tag being edited.
         let focus = st.hover.take().or(front).filter(|id| app.tags.tag(*id).is_some());
         if let Some(id) = focus {
             let key = (app.tags.rev(), id);
@@ -228,7 +241,8 @@ impl super::Studio {
             _ => None,
         };
         // The tag the path tree reveals and an anchor starts from: the one in
-        // front, else the one on the chain, else the one last clicked here.
+        // front, else the one on the chain, else the one being edited, else
+        // the one last clicked here.
         let active = match app.front_doc() {
             Some(Doc::Tag(id)) => Some(id),
             _ => None,
@@ -256,12 +270,14 @@ impl super::Studio {
             narrow: width < SCOPE_AT,
         };
         let mut out = Out::default();
-        let prefix = if fill { "map-tags-column" } else { "sidebar-tags" };
+        let prefix = "sidebar-tags";
+        // The editor's room under the list.
+        let reserve = if front.is_some() { (ui.content_region_avail()[1] * EDIT_SHARE).round() } else { 0.0 };
 
         match app.frame.map_tags.arrange {
-            Arrange::Path => st.views.path(ui, app, only.as_ref(), &cx, active, prefix, &mut out),
+            Arrange::Path => st.views.path(ui, app, only.as_ref(), &cx, active, prefix, reserve, &mut out),
             Arrange::Related | Arrange::Similar => {
-                st.views.neighbors(ui, app, only.as_ref(), &cx, anchor, active, prefix, &mut out);
+                st.views.neighbors(ui, app, only.as_ref(), &cx, anchor, active, prefix, reserve, &mut out);
             }
             Arrange::Type => {
                 let Some((_, groups)) = &st.listed else { return };
@@ -269,58 +285,8 @@ impl super::Studio {
                     let shown = groups.iter().map(|g| g.tags.len()).sum();
                     ui.text_disabled(map_tags::count_text(shown, app.tags.tags().len()));
                 }
-                let filtered = !app.frame.map_tags.text.trim().is_empty();
-                let row_prefix = if fill { "map-tags-column-tag" } else { "sidebar-tag" };
-                let doc = &app.tags;
-                let body = || {
-                    if groups.is_empty() {
-                        ui.text_disabled(if doc.tags().is_empty() { "No tags" } else { "No tags match" });
-                        return;
-                    }
-                    let first = groups.first().map(|g| g.group);
-                    for g in groups {
-                        let tags = doc.tags();
-                        let kind = plural_title(&group_title(&crate::fields::row::kind_name(doc, g.group), g.group));
-                        let header = format!("{kind}  {}", super::library::grouped(g.tags.len()));
-                        let holds_placed = g.tags.iter().any(|&i| placed.contains(&tags[i].id));
-                        if filtered || (reveal && holds_placed) {
-                            ui.set_next_item_open(true);
-                        } else if Some(g.group) == first {
-                            ui.set_next_item_open_with_cond(true, Condition::FirstUseEver);
-                        }
-                        let id = format!("{prefix}-{}", crate::app::kinds::group_id(g.group));
-                        let glyph = muted(theme::type_glyph::tag(g.group));
-                        let Some(_node) =
-                            theme::tree_node_with_glyph(ui, &id, &header, TreeNodeFlags::empty(), Some(glyph))
-                        else {
-                            continue;
-                        };
-                        let Some(_table) = table(ui, g.tags.len()) else { continue };
-                        for row in ListClipper::new(g.tags.len()).begin(ui).iter() {
-                            let t = &tags[g.tags[row]];
-                            let (mark, selected) = cx.mark(doc, t);
-                            let writable = t.access == crate::app::tag_doc::Access::Edit;
-                            let leaf = crate::app::tag_tree::leaf(&t.name);
-                            // A converted tag says which game it is from.
-                            let label = t.group_label();
-                            let suffix = mark.or_else(|| label.split_once('·').map(|(_, game)| game));
-                            ui.table_next_row();
-                            ui.table_next_column();
-                            let clicked = super::outliner::instance_row(
-                                ui,
-                                &format!("{row_prefix}-{:08x}", t.id.0),
-                                leaf,
-                                suffix,
-                                !writable && mark.is_none(),
-                                selected,
-                            );
-                            cx.gestures(ui, t, "", clicked, &mut out);
-                            ui.table_next_column();
-                            theme::cell_right_coloured(ui, &map_tags::size_text(t.size), theme::DIM);
-                        }
-                    }
-                };
-                theme::panel_body(ui, if fill { "##map-tags-column" } else { "##map-tags-tool" }, body);
+                let recent = app.saved_tags(true);
+                by_type(ui, app, groups, &recent, &mut st.by_type, &cx, reveal, reserve, &mut out);
             }
         }
         let Out { pick, hovered, hovered_id } = out;
@@ -328,24 +294,21 @@ impl super::Studio {
         if hovered.is_some() {
             app.frame.hovered = hovered;
         }
+        let pick = pick.or(edit_pane(ui, app, &mut st.edit));
 
         match pick {
-            Some(Pick::Open { address, id, keep }) => {
+            Some(Pick::Edit(id)) => {
                 st.views.last = Some(id);
-                // A single click previews; a double-click keeps the tab the
-                // first click opened, or opens it kept.
-                if keep {
-                    app.pin_doc(Doc::Tag(id));
-                    app.frame.tab_open = crate::app::frame::TabOpen::Keep;
-                } else {
-                    app.frame.tab_open = crate::app::frame::TabOpen::Preview;
-                }
+                st.edit.open(id);
+                // The open map's selected tag, kept among the recent ones.
+                app.dispatch(Action::InspectorTag(TagAction::Select(id)));
+            }
+            Some(Pick::Tab { address, id }) => {
+                st.views.last = Some(id);
+                app.pin_doc(Doc::Tag(id));
+                app.frame.tab_open = crate::app::frame::TabOpen::Keep;
                 let map = crate::app::places::here_map(app);
                 super::library::open_editor(app, &address, map.as_deref());
-            }
-            Some(Pick::Fields(address)) => {
-                let map = crate::app::places::here_map(app);
-                super::library::open_fields(app, &address, map.as_deref());
             }
             Some(Pick::Beside(id)) => {
                 app.open_tag_beside(id);
@@ -372,6 +335,363 @@ impl super::Studio {
             None => {}
         }
     }
+}
+
+/// The Type arrangement's state: the groups opened, and while words filter
+/// (which open every group with a match) the ones shut.
+#[derive(Default)]
+struct ByType {
+    open: HashSet<map::FourCC>,
+    shut: HashSet<map::FourCC>,
+    shut_for: String,
+    /// The tags changed in this session, by document revision.
+    edited: Option<(u64, Vec<TagId>)>,
+}
+
+/// Where a tag row stands, for its id and its look.
+#[derive(Clone, Copy)]
+enum Place {
+    /// In its group's fold: no glyph, the group's header names the type.
+    Group,
+    /// In a section of mixed types, named for the row's id: with its glyph.
+    Mixed(&'static str),
+}
+
+/// One line of the Type list. Every line is [`theme::row_h`] high, so one
+/// clipper draws the whole list in one scroll.
+enum Line<'a> {
+    Head(&'static str, Option<usize>),
+    Group(&'a Group, bool),
+    Tag(&'a TagEntry, Place),
+}
+
+/// The Type list's lines: with nothing narrowing it, **Recent**, **Edited**
+/// and **This level** over **All types**; else every group with a match.
+fn lines<'a>(
+    doc: &'a TagDoc,
+    groups: &'a [Group],
+    recent: &[TagId],
+    edited: &[TagId],
+    narrowed: bool,
+    open: impl Fn(&Group) -> bool,
+) -> Vec<Line<'a>> {
+    let mut lines = Vec::new();
+    let fold = move |lines: &mut Vec<Line<'a>>, g: &'a Group| {
+        let open = open(g);
+        lines.push(Line::Group(g, open));
+        if open {
+            lines.extend(g.tags.iter().filter_map(|&i| doc.tags().get(i)).map(|t| Line::Tag(t, Place::Group)));
+        }
+    };
+    if narrowed {
+        for g in groups {
+            fold(&mut lines, g);
+        }
+        return lines;
+    }
+    let tags = move |ids: &[TagId]| -> Vec<&'a TagEntry> { ids.iter().filter_map(|id| doc.tag(*id)).collect() };
+    let recent = tags(&recent[..recent.len().min(RECENT)]);
+    if !recent.is_empty() {
+        lines.push(Line::Head("Recent", None));
+        lines.extend(recent.into_iter().map(|t| Line::Tag(t, Place::Mixed("recent"))));
+    }
+    let edited = tags(edited);
+    if !edited.is_empty() {
+        lines.push(Line::Head("Edited", Some(edited.len())));
+        lines.extend(edited.into_iter().map(|t| Line::Tag(t, Place::Mixed("edited"))));
+    }
+    let find = move |code: &[u8; 4]| groups.iter().find(|g| g.group.0 == *code);
+    let level: Vec<&Group> = LEVEL_TAGS.iter().filter_map(|c| find(c)).collect();
+    let sandbox: Vec<&Group> = LEVEL_GROUPS.iter().filter_map(|c| find(c)).collect();
+    if !level.is_empty() || !sandbox.is_empty() {
+        lines.push(Line::Head("This level", None));
+        for g in level {
+            lines.extend(g.tags.iter().filter_map(|&i| doc.tags().get(i)).map(|t| Line::Tag(t, Place::Mixed("tag"))));
+        }
+        for g in sandbox {
+            fold(&mut lines, g);
+        }
+    }
+    let rest: Vec<&Group> =
+        groups.iter().filter(|g| !LEVEL_TAGS.contains(&g.group.0) && !LEVEL_GROUPS.contains(&g.group.0)).collect();
+    if !rest.is_empty() {
+        lines.push(Line::Head("All types", Some(rest.len())));
+        for g in rest {
+            fold(&mut lines, g);
+        }
+    }
+    lines
+}
+
+/// A row's mark in its tone: a relation in the accent, an edit in the
+/// warning ink, the rest faint.
+fn mark_ink(mark: &str) -> [f32; 4] {
+    match mark {
+        "uses it" | "used by it" => theme::ACCENT,
+        "Edited" => theme::WARN,
+        _ => theme::FAINT,
+    }
+}
+
+/// A byte total as a size: the list's own words up to 4 GB.
+fn total_text(bytes: u64) -> String {
+    match u32::try_from(bytes) {
+        Ok(b) => map_tags::size_text(b),
+        Err(_) => format!("{:.1} GB", bytes as f64 / (1024.0 * 1024.0 * 1024.0)),
+    }
+}
+
+/// The Type arrangement: every line in one scroll, `reserve` points left
+/// under it for the editor. A group's header carries its chevron, type
+/// glyph, plural name, count and total size; its rows are in by one glyph
+/// column, their names under the group's name, each size in the column of
+/// the group's total.
+#[allow(clippy::too_many_arguments)]
+fn by_type(
+    ui: &Ui,
+    app: &App,
+    groups: &[Group],
+    recent: &[TagId],
+    st: &mut ByType,
+    cx: &RowContext<'_>,
+    reveal: bool,
+    reserve: f32,
+    out: &mut Out,
+) {
+    let doc = &app.tags;
+    let view = &app.frame.map_tags;
+    let filtered = !view.text.trim().is_empty();
+    let narrowed = view.narrowed();
+    // A new filter opens every match again.
+    if st.shut_for != view.text {
+        st.shut.clear();
+        st.shut_for.clone_from(&view.text);
+    }
+    // A new selection in the view opens the groups of its tags.
+    if reveal {
+        for g in groups.iter().filter(|g| g.tags.iter().any(|&i| doc.tags().get(i).is_some_and(|t| cx.placed.contains(&t.id)))) {
+            st.open.insert(g.group);
+            st.shut.remove(&g.group);
+        }
+    }
+    if st.edited.as_ref().is_none_or(|(rev, _)| *rev != doc.rev()) {
+        let changed = doc.tags().iter().filter(|t| doc.is_changed(t.id)).map(|t| t.id).collect();
+        st.edited = Some((doc.rev(), changed));
+    }
+    let edited = st.edited.as_ref().map(|(_, e)| e.as_slice()).unwrap_or_default();
+    let one = groups.len() == 1;
+    let open = |g: &Group| {
+        if filtered {
+            !st.shut.contains(&g.group)
+        } else {
+            one || st.open.contains(&g.group)
+        }
+    };
+    let lines = lines(doc, groups, recent, edited, narrowed, open);
+    let mut toggle = None;
+    let inset = controls::row_inset();
+    theme::panel_body_above(ui, "##map-tags-tool", reserve, || {
+        let _tight = ui.push_style_var(StyleVar::ItemSpacing([ui.clone_style().item_spacing()[0], 0.0]));
+        if lines.is_empty() {
+            ui.text_disabled(if doc.tags().is_empty() { "No tags" } else { "No tags match" });
+            return;
+        }
+        for i in ListClipper::new(lines.len()).begin(ui).iter() {
+            match &lines[i] {
+                Line::Head(title, count) => {
+                    ui.indent_by(inset);
+                    drawer::section(ui, title, *count);
+                    ui.unindent_by(inset);
+                }
+                Line::Group(g, open) => {
+                    let kind = plural_title(&group_title(&crate::fields::row::kind_name(doc, g.group), g.group));
+                    let count = super::library::grouped(g.tags.len());
+                    let bytes: u64 = g.tags.iter().filter_map(|&i| doc.tags().get(i)).map(|t| u64::from(t.size)).sum();
+                    let total = total_text(bytes);
+                    let id = format!("{kind}###sidebar-tags-{}", crate::app::kinds::group_id(g.group));
+                    let (shape, tone) = muted(theme::type_glyph::tag(g.group));
+                    let hit = drawer::Row::new(&id, &kind)
+                        .fold(*open)
+                        .glyph(shape, tone)
+                        .note(&count, theme::FAINT)
+                        .meta(&total, theme::FAINT)
+                        .draw(ui);
+                    if hit.clicked {
+                        toggle = Some(g.group);
+                    }
+                }
+                Line::Tag(t, place) => {
+                    let (mark, selected) = cx.mark(doc, t);
+                    let writable = t.access == Access::Edit;
+                    let leaf = crate::app::tag_tree::leaf(&t.name);
+                    // A converted tag says which game it is from.
+                    let label = t.group_label();
+                    let note = mark.or_else(|| label.split_once('·').map(|(_, game)| game.trim()));
+                    let size = map_tags::size_text(t.size);
+                    let id = match place {
+                        Place::Group => format!("{leaf}###sidebar-tag-{:08x}", t.id.0),
+                        Place::Mixed(section) => format!("{leaf}###sidebar-{section}-{:08x}", t.id.0),
+                    };
+                    let mut row = drawer::Row::new(&id, leaf)
+                        .ink(if writable || mark.is_some() { theme::TEXT } else { theme::DIM })
+                        .meta(&size, theme::FAINT)
+                        .selected(selected)
+                        // The hover card has the whole path.
+                        .tip("");
+                    if let Some(note) = note {
+                        row = row.note(note, mark_ink(note));
+                    }
+                    row = match place {
+                        Place::Group => row.indent(2),
+                        Place::Mixed(_) => {
+                            let (shape, tone) = muted(theme::type_glyph::tag(t.group));
+                            row.indent(1).glyph(shape, tone)
+                        }
+                    };
+                    let hit = row.draw(ui);
+                    cx.gestures(ui, t, "", hit.clicked, out);
+                }
+            }
+        }
+    });
+    if let Some(group) = toggle {
+        let set = if filtered { &mut st.shut } else { &mut st.open };
+        if !set.remove(&group) {
+            set.insert(group);
+        }
+    }
+}
+
+/// The tag edited under the list, beside the World.
+#[derive(Default)]
+struct Edit {
+    tag: Option<TagId>,
+    /// The tags a reference's **Open** left, for Back.
+    trail: Vec<TagId>,
+    panel: crate::fields::PanelState,
+    /// The document the panel's state was drawn for.
+    panel_for: Option<u64>,
+}
+
+impl Edit {
+    /// Edit `id`, picked in the list.
+    fn open(&mut self, id: TagId) {
+        if self.tag != Some(id) {
+            self.trail.clear();
+        }
+        self.tag = Some(id);
+    }
+
+    /// Follow a reference to `id`; Back returns.
+    fn hop(&mut self, id: TagId) {
+        if let Some(now) = self.tag.filter(|now| *now != id) {
+            self.trail.push(now);
+        }
+        self.tag = Some(id);
+    }
+
+    fn close(&mut self) {
+        self.tag = None;
+        self.trail.clear();
+    }
+}
+
+/// The tag a field panel's command goes to when it opens a tag (a
+/// reference's **Open**): the editor follows it in place, no tab opens.
+fn hop_target(app: &App, action: &Action) -> Option<TagId> {
+    use crate::app::shell::Dest;
+    let id = match action {
+        Action::Tag(TagAction::Select(id)) | Action::InspectorTag(TagAction::Select(id)) => Some(*id),
+        Action::Navigate(NavAction::Go { tag, .. } | NavAction::Follow { tag, .. }) => Some(*tag),
+        Action::Go(Dest::Doc(Doc::Tag(id))) => Some(*id),
+        Action::Go(Dest::Key(key)) => match Address::parse(key).ok()? {
+            Address::Tag { key, .. } => {
+                app.tags.tags().iter().find(|t| t.group == key.group && t.name == key.path).map(|t| t.id)
+            }
+            _ => None,
+        },
+        _ => None,
+    };
+    id.filter(|id| app.tags.tag(*id).is_some())
+}
+
+/// The editor under the list: a rule, then a head with Back (after a
+/// reference was followed), the type glyph and name, **Open in a tab** and
+/// Close, a faint line of type, size and path, then the tag's fields in a
+/// scroll of their own. Every edit goes to the open map's document as the
+/// inspector's do (`Action::InspectorTag`), so the World shows it live.
+fn edit_pane(ui: &Ui, app: &mut App, ed: &mut Edit) -> Option<Pick> {
+    let id = ed.tag?;
+    let Some(t) = app.tags.tag(id).cloned() else {
+        ed.close();
+        return None;
+    };
+    if ed.panel_for != app.tags.for_rev {
+        ed.panel_for = app.tags.for_rev;
+        ed.panel = crate::fields::PanelState::default();
+    }
+    let mut pick = None;
+    let h = theme::control_h();
+    {
+        let [x, y] = ui.cursor_screen_pos();
+        let w = ui.content_region_avail()[0].max(1.0);
+        let y = y.round() + 0.5;
+        theme::paint().add_line([x, y], [x + w, y], theme::RULE).build();
+        ui.dummy([w, 1.0]);
+    }
+    let mut back = false;
+    if !ed.trail.is_empty() {
+        back = theme::chevron_button(ui, "sidebar-tag-edit-back", "Back to the tag this one was opened from", theme::Chevron::Left);
+        ui.same_line_with_spacing(0.0, GAP);
+    }
+    let [x, y] = ui.cursor_screen_pos();
+    let room = (ui.content_region_avail()[0] - 2.0 * (h + GAP)).max(1.0);
+    ui.dummy([room, h]);
+    {
+        let dl = theme::paint();
+        let ty = (y + (h - ui.text_line_height()) * 0.5).round();
+        let (shape, tone) = theme::type_glyph::tag(t.group);
+        let gw = ui.calc_text_size(shape)[0];
+        dl.add_text([x, ty], tone, shape);
+        let left = x + gw.max(16.0) + GAP;
+        let _medium = theme::push_medium(ui);
+        let name = theme::fit(ui, crate::app::tag_tree::leaf(&t.name), (x + room - left).max(0.0));
+        dl.add_text([left, ty], theme::TEXT, &name);
+    }
+    ui.same_line_with_spacing(0.0, GAP);
+    if theme::icon_button(ui, theme::icon::MAXIMIZE, "sidebar-tag-edit-tab", "Open in a tab: the tag's whole editor", false) {
+        pick = Some(Pick::Tab { address: views::address_of(&t), id });
+    }
+    ui.same_line_with_spacing(0.0, GAP);
+    if theme::icon_button(ui, theme::icon::CLOSE, "sidebar-tag-edit-close", "Close the editor", false) {
+        ed.close();
+        return pick;
+    }
+    let detail = format!("{} · {} · {}", t.group_label(), map_tags::size_text(t.size), t.name);
+    controls::readout(ui, &theme::fit_middle(ui, &detail, ui.content_region_avail()[0]), Some(theme::FAINT));
+    match t.access {
+        Access::Edit => {}
+        Access::Read(why) | Access::None(why) => controls::note(ui, why, Some(theme::WARN)),
+    }
+
+    let mut actions = Vec::new();
+    ed.panel.follow(app);
+    {
+        let doc = &app.tags;
+        let panel = &mut ed.panel;
+        theme::panel_body(ui, "##map-tags-form", || crate::fields::panel(ui, doc, id, &[], panel, &mut actions));
+    }
+    ed.panel.store(app);
+    for action in actions {
+        match hop_target(app, &action) {
+            Some(next) => ed.hop(next),
+            None => app.dispatch(super::inspector::tag_action(action)),
+        }
+    }
+    if back && let Some(prev) = ed.trail.pop() {
+        ed.tag = Some(prev);
+    }
+    pick
 }
 
 /// Which of the chips of `widths` stand in one row `room` points wide, in
@@ -496,20 +816,6 @@ fn chips(ui: &Ui, app: &mut App, query: &mut String, prefix: &str) {
     }
 }
 
-/// One group's table: Name and Size, at most eight rows tall before it
-/// scrolls. The group's header names the type.
-fn table(ui: &Ui, count: usize) -> Option<impl Drop + '_> {
-    let pad = ui.clone_style().cell_padding()[1];
-    let height = count.min(8) as f32 * (ui.text_line_height() + 2.0 * pad) + 2.0 * pad;
-    let table = ui.begin_table_with_sizing("##sidebar-tags-table", 2, TableFlags::SCROLL_Y, [0.0, height], 0.0)?;
-    for (heading, width) in [
-        ("Name", TableColumnWidth::Stretch(1.0)),
-        ("Size", TableColumnWidth::Fixed(ui.calc_text_size("999.9 KB")[0])),
-    ] {
-        ui.table_setup_column(heading, TableColumnFlags::NONE, Some(width));
-    }
-    Some(table)
-}
 
 #[cfg(test)]
 mod tests {

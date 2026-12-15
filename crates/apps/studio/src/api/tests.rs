@@ -47,10 +47,12 @@ mod bench_tests;
 mod world_tests;
 mod encounters_tests;
 mod light_tools_tests;
+mod lighting_tests;
 mod env_tests;
 mod sky_tests;
 mod view_pick_tests;
 mod inspect_tests;
+mod world_pick_tests;
 mod disc_tests;
 mod links_tests;
 mod tag_form_tests;
@@ -751,7 +753,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             std::fs::write(&map, fixture::fixture_with_object_collision()).unwrap();
             c(m::SOURCE_OPEN, json!({"path": map}));
         }
-        m::AREA_LIST | m::AREA_SELECT | m::AREA_MODE | m::AREA_HOVER => {
+        m::AREA_LIST | m::AREA_SELECT | m::AREA_MODE | m::AREA_HOVER | m::AREA_RENDERED | m::AREA_RENDER => {
             // The invented textured map: one cluster, the floor.
             let map = t.path("textured.map");
             std::fs::write(&map, fixture::fixture_with_textured_bsp()).unwrap();
@@ -2103,6 +2105,10 @@ fn every_method_in_methods_has_a_test() {
                         // (api/tests/light_tools_tests.rs).
                         | m::LIGHT_VIEW
                         | m::LIGHT_INSPECT
+                        // The invented level has no light to edit or place
+                        // (api/tests/lighting_tests.rs).
+                        | m::LIGHT_EDIT
+                        | m::LIGHT_PLACE
                         // A time of day needs a level or a game (api/tests/env_tests.rs).
                         | m::ENV_SET
                         | m::ENV_SUN
@@ -4078,7 +4084,7 @@ fn a_registered_provider_answers_a_planned_method() {
     );
 }
 
-/// A headless editor on a socket, as `h2-editor --serve` runs: the app
+/// A headless editor on a socket, as `h2studio --serve` runs: the app
 /// lives on its own thread, which answers the queue.
 fn serve(
     sock: PathBuf,
@@ -5231,7 +5237,7 @@ mod windowless_serve {
     }
 
     impl Served {
-        /// A socket call answered by `Api::serve_once`, as `h2-editor --serve` runs.
+        /// A socket call answered by `Api::serve_once`, as `h2studio --serve` runs.
         fn call(&mut self, method: &str, params: Value) -> Value {
             let client = &mut self.client;
             std::thread::scope(|scope| {
@@ -7395,7 +7401,7 @@ fn the_placements_markers_for_the_game_are_made_for_the_marks_not_the_camera() {
     camera.target = anchor;
     camera.distance = 8.0;
     marks.refresh(&app, &camera, [640, 480]);
-    assert!(!marks.prims().is_empty(), "without a game that draws them, Studio's own shapes");
+    assert!(!marks.prims().is_empty(), "without a game that draws them, ick's own shapes");
     assert!(std::sync::Arc::ptr_eq(marks.placed().unwrap(), &first), "a camera move leaves them as they were");
 
     // The game takes them: no shapes, no per-move work, the picks stay.

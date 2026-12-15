@@ -909,7 +909,7 @@ fn variant_files(
     if let Some(c) = view.choices {
         let kinds = [
             (icon::DISC, c.builtins.len(), "built-in", "Built-in variants"),
-            (icon::FILE, c.saved.len(), "saved", "Variants saved in Studio"),
+            (icon::FILE, c.saved.len(), "saved", "Variants saved in ick"),
             (icon::FOLDER_OPEN, c.files.len(), "from files", "Variants loaded from .h2variant files"),
         ];
         // Passive counts: outlined, quieter than the file field and its

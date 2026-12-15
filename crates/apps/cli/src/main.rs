@@ -143,6 +143,10 @@ mod play_live;
 #[cfg(feature = "desktop")]
 mod settings_cmd;
 #[cfg(feature = "desktop")]
+mod update_cmd;
+#[cfg(feature = "desktop")]
+mod studio_app;
+#[cfg(feature = "desktop")]
 use cmd_live::forge_looks;
 #[cfg(feature = "desktop")]
 use cmd::tunnel;
@@ -258,6 +262,9 @@ fn main() -> Result<()> {
 
 #[cfg(feature = "desktop")]
 fn desktop_command(cmd: String, mut args: impl Iterator<Item = String>) -> Result<()> {
+    if cmd == "update" {
+        return update_cmd::run(args.collect());
+    }
     if cmd == "lighting" {
         let args: Vec<String> = args.collect();
         if matches!(args.first().map(String::as_str), Some("lightmaps" | "bake")) {

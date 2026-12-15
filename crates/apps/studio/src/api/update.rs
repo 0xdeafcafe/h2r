@@ -17,14 +17,14 @@ impl Provider for Update {
         vec![
             def(
                 m::STUDIO_UPDATE,
-                "Whether Studio's own executable on disk is newer than the running one, whether the h2 of the game Studio started has been rebuilt, and the settings that wait on a restart; items are what the bar shows (restart names what its button restarts)",
+                "Whether ick's own executable on disk is newer than the running one, whether the h2 of the game ick started has been rebuilt, and the settings that wait on a restart; items are what the bar shows (restart names what its button restarts)",
                 "{}",
                 r#"{"studio":"{update_ready,watching,can_restart}","game":"{out_of_date}","restart_needed":"[string]","items":"[{restart:studio|game,label,tip}]"}"#,
                 "null",
             ),
             def(
                 m::STUDIO_RESTART,
-                "Restart Studio (it closes and starts again with the same arguments, reopening the level and chain; unsaved edits hold it behind the save prompt, held answers true) or the game Studio started (stop, then start on the open document). Studio needs the window; the game needs the game link and a game Studio started",
+                "Restart ick (it closes and starts again with the same arguments, reopening the level and chain; unsaved edits hold it behind the save prompt, held answers true) or the game ick started (stop, then start on the open document). ick needs the window; the game needs the game link and a game ick started",
                 r#"{"what":"studio|game"}"#,
                 r#"{"requested":"boolean","held?":"boolean, the unsaved-changes prompt is waiting"}"#,
                 r#"{"what":"game"}"#,
@@ -47,7 +47,7 @@ fn restart(app: &mut App, p: &P) -> Reply {
             if !app.update.can_relaunch() {
                 return Err(err(
                     code::REFUSED,
-                    "this editor has no window to restart: studio.restart needs the h2-editor window",
+                    "this editor has no window to restart: studio.restart needs the h2studio window",
                 ));
             }
             app.dispatch(Action::RestartStudio);

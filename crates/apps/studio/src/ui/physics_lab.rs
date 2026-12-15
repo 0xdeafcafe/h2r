@@ -71,7 +71,7 @@ fn timeline(ui: &Ui, app: &mut App) {
     }
     controls::same_line_if_fits(ui, "Focus");
     let elsewhere = (app.physics_lab.map() != app.session.map_name())
-        .then_some("Open the game's level in Studio to frame a sample");
+        .then_some("Open the game's level in ick to frame a sample");
     if controls::action_off(ui, "Focus", "physics-focus", elsewhere)
         && let Err(why) = frame_cursor(app)
     {

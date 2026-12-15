@@ -604,7 +604,7 @@ pub fn save(app: &mut App) -> Result<String, String> {
 /// always.
 fn source_text(map: &str, layer: &SkyClouds) -> String {
     let mut text = format!(
-        "# {map}'s cloud layer: the `clds` tag (docs/engine/native-render/post/clouds.md,\n# \"The cloud tag\"), added in Studio. Every field by its definition name, a\n# field left out at its default.\nfields:\n"
+        "# {map}'s cloud layer: the `clds` tag (docs/engine/native-render/post/clouds.md,\n# \"The cloud tag\"), added in ick. Every field by its definition name, a\n# field left out at its default.\nfields:\n"
     );
     let mut keys: Vec<&str> = vec![yaml_key(COVERAGE)];
     for f in changed(&SkyClouds::default(), layer) {
@@ -630,7 +630,7 @@ pub fn plan_add(app: &mut App) -> Result<SavePlan, String> {
     if let Some(i) = &t.item {
         return Err(format!("{} already takes its clds tag from {}", t.map, i.source));
     }
-    let dir = sky_tags::sky_dir(app).ok_or("no content/sky package: the game named none and Studio runs outside a checkout")?;
+    let dir = sky_tags::sky_dir(app).ok_or("no content/sky package: the game named none and ick runs outside a checkout")?;
     let layer = now(app, &t).unwrap_or_default();
     let changes = vec![format!("a {} for {}", CLDS.noun, t.map)];
     sky_tags::plan_add(&dir, &t.map, CLDS, source_text(&t.map, &layer), changes)

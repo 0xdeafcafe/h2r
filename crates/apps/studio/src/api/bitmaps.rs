@@ -73,7 +73,7 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::BITMAP_READ,
-        "One bitmap's images (opening it decodes them): size, depth, format, kind (D2, D3, Cube), mips stored, where LOD 0's pixels are, the layers each has, why one is read only, the write class (`in_place`: every stored LOD is in this map and a save patches the touched bytes; `appended`: a LOD is in a shared cache and a save copies it into the map; `new`: an added image, written whole; `none`: read only), any `reshape` asked for, and the bitmap's sequences (label, first image, image count, sprites; `added` for one added in Studio). `grown` says a save writes the whole tag again (images or sequences added); `movable` is null, or why it cannot gain any",
+        "One bitmap's images (opening it decodes them): size, depth, format, kind (D2, D3, Cube), mips stored, where LOD 0's pixels are, the layers each has, why one is read only, the write class (`in_place`: every stored LOD is in this map and a save patches the touched bytes; `appended`: a LOD is in a shared cache and a save copies it into the map; `new`: an added image, written whole; `none`: read only), any `reshape` asked for, and the bitmap's sequences (label, first image, image count, sprites; `added` for one added in ick). `grown` says a save writes the whole tag again (images or sequences added); `movable` is null, or why it cannot gain any",
         r#"{"bitmap":"string","image?":"integer"}"#,
         r#"{"bitmap":"string","name":"string","edited":"boolean","grown":"boolean","movable":"string|null","images":"[{image,width,height,depth,format,kind,mips,pixels,layers,write,reshape,locked,error,edited,added_from}]","sequences":"[{sequence,label,first,count,sprites,added}]"}"#,
         r#"{"bitmap":"floor"}"#,

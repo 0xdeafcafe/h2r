@@ -62,8 +62,10 @@ pub enum Mode {
     Overlap { threads: usize },
 }
 
-/// The worker count: `0`, `off` or unset for [`Mode::Serial`], a number,
-/// or `auto` (one fewer than the cores, at most 8).
+/// The worker count: `0` or `off` for [`Mode::Serial`], a number, or
+/// `auto` (one fewer than the cores, at most 8). Unset, the brains think
+/// batched on `auto` workers, off the game thread; a headless sim sets
+/// `0` unless its match asks otherwise ([`headless_threads`]).
 pub const THREADS_ENV: &str = "H2_BOT_THREADS";
 /// `1`, `on`, `true` or `yes` pipelines the thinks ([`Mode::Batched`]);
 /// with no thread count it takes `auto`.
@@ -85,11 +87,20 @@ pub fn game_thread_ns() -> u64 {
 }
 
 /// Adds the time from its creation to its drop to [`GAME_THREAD_NS`].
-pub(crate) struct GameThreadTimer(Instant, #[allow(dead_code)] timeline::sim_loop::Work);
+/// Each one is also a `game_thread` call of [`crate::timing`] at its tick.
+pub(crate) struct GameThreadTimer(
+    Instant,
+    #[allow(dead_code)] timeline::sim_loop::Work,
+    #[allow(dead_code)] crate::timing::Span,
+);
 
 impl GameThreadTimer {
-    pub(crate) fn start() -> Self {
-        Self(Instant::now(), timeline::sim_loop::work("bots"))
+    pub(crate) fn start(tick: u32) -> Self {
+        Self(
+            Instant::now(),
+            timeline::sim_loop::work("bots"),
+            crate::timing::span_at(crate::timing::Stage::GameThread, u64::from(tick)),
+        )
     }
 }
 
@@ -106,14 +117,31 @@ fn auto_threads() -> usize {
         .clamp(1, 8)
 }
 
+/// Whether [`PIPELINE_ENV`]'s value asks for the pipeline.
+pub fn pipeline_on(value: Option<&str>) -> bool {
+    matches!(
+        value.map(|v| v.trim().to_ascii_lowercase()).as_deref(),
+        Some("1" | "on" | "true" | "yes")
+    )
+}
+
+/// What a headless sim (`h2 sim run`, Studio's sim) sets [`THREADS_ENV`]
+/// to once its match and environment have had their say: `0`, serial,
+/// when neither asked for workers or the pipeline. Serial is the sims'
+/// measured default (batched ran 9% slower over a whole sim,
+/// docs/live/sim-bench/sim-10x.md, B1); live play batches.
+pub fn headless_threads(threads: Option<&str>, pipeline: Option<&str>) -> Option<&'static str> {
+    (threads.is_none() && !pipeline_on(pipeline)).then_some("0")
+}
+
 impl Mode {
-    /// The mode from [`THREADS_ENV`] and [`PIPELINE_ENV`]'s values.
+    /// The mode from [`THREADS_ENV`] and [`PIPELINE_ENV`]'s values. With no
+    /// thread count, batched on `auto` workers (pipelined if asked): live
+    /// play thinks off the game thread. Batched pads equal serial pads.
     pub fn from_values(threads: Option<&str>, pipeline: Option<&str>) -> Mode {
-        let pipeline = matches!(
-            pipeline.map(|v| v.trim().to_ascii_lowercase()).as_deref(),
-            Some("1" | "on" | "true" | "yes")
-        );
+        let pipeline = pipeline_on(pipeline);
         let threads = match threads.map(|v| v.trim().to_ascii_lowercase()).as_deref() {
+            None if !pipeline => Some(auto_threads()),
             None | Some("" | "0" | "off" | "serial" | "no" | "false") => None,
             Some("auto") => Some(auto_threads()),
             Some(n) => n.parse::<usize>().ok().map(|n| n.min(MAX_THREADS)),
@@ -501,7 +529,7 @@ impl Thinker {
         if !matches!(self.mode, Mode::Overlap { .. }) || seats.len() < 2 {
             return self.sample_reports(tick, guest, seats);
         }
-        let _timer = GameThreadTimer::start();
+        let _timer = GameThreadTimer::start(tick);
         self.settle();
         // supply already holds the shared ground scan for this tick.
         let (mut pads, thoughts) = self.observe(tick, guest, seats, Some(caller));
@@ -531,8 +559,8 @@ impl Thinker {
         if !self.gathering() {
             return;
         }
-        let _timer = GameThreadTimer::start();
         let f = self.in_flight.take().unwrap();
+        let _timer = GameThreadTimer::start(f.tick);
         if let Some(pool) = &self.pool {
             pool.wait();
         }
@@ -564,7 +592,7 @@ impl Thinker {
         guest: &dyn GuestMemory,
         seats: &[Seat<'_>],
     ) -> Vec<Report> {
-        let _timer = GameThreadTimer::start();
+        let _timer = GameThreadTimer::start(tick);
         // The seats read one object scan between them (`arms::share_ground`).
         let mut ground = crate::arms::SharedGround::default();
         crate::arms::share_ground(&mut ground, u64::from(tick), || {

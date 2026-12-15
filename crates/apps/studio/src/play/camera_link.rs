@@ -76,7 +76,7 @@ impl CameraLink {
     pub fn open(endpoint: Endpoint) -> CameraLink {
         let slot = Arc::new(Latest::default());
         let shared = Arc::new(Mutex::new(Shared::default()));
-        let started = thread::Builder::new().name("h2-editor-camera".into()).spawn({
+        let started = thread::Builder::new().name("h2studio-camera".into()).spawn({
             let (endpoint, slot, shared) = (endpoint.clone(), Arc::clone(&slot), Arc::clone(&shared));
             move || {
                 let why = run(&endpoint, &slot, &shared);

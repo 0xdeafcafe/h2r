@@ -276,7 +276,7 @@ impl ConsoleUi {
             head.summary(&parts);
         }
         let run = [drawer::Act::button("Run job\u{2026}", "console-run-job", theme::ButtonKind::Primary)
-            .tip("Choose a Studio job to run (Cmd/Ctrl+R)")];
+            .tip("Choose an ick job to run (Cmd/Ctrl+R)")];
         if head.actions(&run).is_some() {
             self.form.open();
         }
@@ -290,7 +290,7 @@ impl ConsoleUi {
                 ui,
                 icon::LOG,
                 "No jobs yet",
-                "Run job\u{2026} starts a Studio task; imports, lighting bakes, a level opening and the disc read show here too, each with its progress.",
+                "Run job\u{2026} starts an ick task; imports, lighting bakes, a level opening and the disc read show here too, each with its progress.",
                 None,
             );
             return;
@@ -302,7 +302,7 @@ impl ConsoleUi {
             if studio.is_empty() {
                 return;
             }
-            drawer::section(ui, "Running in Studio", Some(studio.len()));
+            drawer::section(ui, "Running in ick", Some(studio.len()));
             for task in &studio {
                 if jobs::task_row(ui, task, console.task.as_ref() == Some(&task.key)) {
                     console.task = Some(task.key.clone());

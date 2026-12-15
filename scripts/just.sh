@@ -169,3 +169,30 @@ h2_size_warning() {
     echo "just: no map pack disc (disc/mappack.iso, mappack= or H2_MAPPACK): the disc's own maps only."
   fi
 }
+
+# Copies target/release/<bin> for each bin into $1, through a temporary file
+# and a rename, so a running h2 or h2studio is never overwritten in place.
+h2_install_bins() {
+  local dir=$1 bin
+  shift
+  mkdir -p "$dir"
+  for bin in "$@"; do
+    cp "target/release/$bin" "$dir/.$bin.new"
+    mv -f "$dir/.$bin.new" "$dir/$bin"
+    echo "installed $dir/$bin"
+  done
+}
+
+# Write ick.app, Studio's app for the Dock, for the h2 in $1 (macOS only):
+# h2_install_app DIR [APP_DIR] [--dock]. An empty APP_DIR is ~/Applications.
+h2_install_app() {
+  local dir=$1 app_dir=${2:-}
+  shift 2
+  [ "$(uname -s)" = Darwin ] || return 0
+  if ! "$dir/h2" update --help 2>/dev/null | grep -q -- --app-only; then
+    h2_die "$dir/h2 is older than ick.app: run 'cargo h2 update' (or 'just update') first, then this again"
+  fi
+  local flags=(update --app-only --install "$dir")
+  [ -n "$app_dir" ] && flags+=(--app-dir "$app_dir")
+  "$dir/h2" "${flags[@]}" "$@"
+}

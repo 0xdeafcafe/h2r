@@ -69,6 +69,7 @@ pub mod plan_draft;
 pub mod plan_marks;
 pub mod blockout_tools;
 pub mod bsp_areas;
+pub mod rendered_bsp;
 pub mod bsp_edit;
 pub mod bsp_whole;
 pub mod geometry_kind;
@@ -77,6 +78,7 @@ pub mod concepts;
 pub mod look;
 pub mod inspect;
 pub mod light_inspect;
+pub mod lighting;
 pub mod physics_lab;
 pub mod light_sets;
 pub mod clouds;
@@ -89,6 +91,7 @@ pub mod environment;
 pub mod environment_undo;
 pub mod sky3d;
 pub mod sky_pick;
+pub mod world_pick;
 pub mod sky_presets;
 pub mod sky_library;
 pub mod place_tools;
@@ -1117,6 +1120,8 @@ pub struct App {
     content: content_sources::ContentSources,
     /// The Environment tool's bakes, the game's reload and the recipe editor (`light_bake`).
     pub light_bake: light_bake::LightBake,
+    /// The Lighting tool: its selection, filters, solo and mute (`lighting`).
+    pub lighting_tool: lighting::Editor,
     /// A mesh waiting on the owner's answer (`structure::MeshAsk`).
     pub mesh_ask: Option<structure::MeshAsk>,
     /// The Imports view: Halo 1 and Halo 3 conversions (`imports`).
@@ -1303,6 +1308,7 @@ impl App {
             jobs: Default::default(),
             content: Default::default(),
             light_bake: Default::default(),
+            lighting_tool: Default::default(),
             mesh_ask: None,
             imports: Default::default(),
             playtest: Default::default(),
@@ -1646,41 +1652,10 @@ impl App {
         status_current(line, self.tabs.front(), self.started.elapsed().as_secs_f64()).then_some(&line.status)
     }
 
-    /// The document name and its unsaved mark, shared by both title bars.
-    pub(crate) fn document_caption(&self) -> Option<String> {
-        let what = match self.tool {
-            ToolKind::Scenario => self.loaded.clone(),
-            ToolKind::Playlists => self.hoppers.is_open().then(|| {
-                self.hoppers
-                    .path()
-                    .and_then(|p| p.file_name())
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| "untitled playlists".to_owned())
-            }),
-            ToolKind::UiScreens => self.ui_screens.pick.as_ref().map(|p| match p {
-                Pick::Native { screen, state } => format!("{screen} / {state}"),
-                Pick::Retail { tag, .. } => tag.clone(),
-            }),
-            ToolKind::Hud => self.hud.session.as_ref().map(|s| {
-                let hud = s.hud().map(|h| h.name.clone()).unwrap_or_default();
-                format!("{} / {hud}", s.name)
-            }),
-            ToolKind::Tags => self.shown_map_name().map(str::to_owned),
-            ToolKind::Scripts => self.loaded.clone(),
-            ToolKind::Textures => self.loaded.clone(),
-            ToolKind::Package => self.package_document.name().map(str::to_owned),
-        };
-        // A browsed map is never dirty: the open map's mark is its own.
-        let dirty = self.tool_dirty(self.tool)
-            || (self.tool == ToolKind::Tags && self.browsing().is_none() && self.session.is_dirty());
-        what.map(|name| if dirty { format!("{name} *") } else { name })
-    }
-
+    /// The window title: the front tab's name as the strip shows it, then
+    /// the product (`brand::title`).
     pub fn title(&self) -> String {
-        self.document_caption().map_or_else(
-            || "h2-editor".to_owned(),
-            |name| format!("{name} - h2-editor"),
-        )
+        crate::brand::title(self.front_tab_name().as_deref())
     }
 
     pub fn info(&mut self, msg: impl Into<String>) {
@@ -2880,7 +2855,16 @@ impl App {
     /// [`Action::OpenSource`], answering why the source did not open.
     fn open_source_checked(&mut self, path: &Path) -> Result<(), String> {
         let _scope = mem_watch::scope("studio.map");
-        if self.campaign_evolved_scan_request.is_some() || campaign_evolved_scan::detects(path) { let definitions = self.campaign_evolved_scan_request.take().flatten(); self.set_content_folder(path.to_owned()); self.campaign_evolved_scan = Some(campaign_evolved_scan::Scan::start(path.to_owned(), definitions)); self.imports_show(true, None); self.imports.tab = h1_store::key::Game::ALL.len(); self.imports.picked = None; self.imports.log = None; self.info(format!("scanning Campaign Evolved source {}", path.display())); return Ok(()); }
+        if self.campaign_evolved_scan_request.is_some() || campaign_evolved_scan::detects(path) {
+            let definitions = self.campaign_evolved_scan_request.take().flatten();
+            self.set_content_folder(path.to_owned());
+            self.campaign_evolved_scan = Some(campaign_evolved_scan::Scan::start(path.to_owned(), definitions));
+            self.imports_show(true, Some(::campaign_evolved_import::game()));
+            self.imports.picked = None;
+            self.imports.log = None;
+            self.info(format!("scanning Campaign Evolved source {}", path.display()));
+            return Ok(());
+        }
         // The Map Pack is told by its contents. It joins the open source
         // rather than replacing it: its maps need the Halo 2 disc's caches.
         if self.try_open_mappack(path) {

@@ -44,7 +44,7 @@ pub const TICK: Duration = Duration::from_nanos(1_000_000_000 / 30);
 
 /// Why a capture was refused with no game to play.
 pub const NO_GAME: &str =
-    "no game of its own to play: start one with F5 (an attached game takes no input from Studio)";
+    "no game of its own to play: start one with F5 (an attached game takes no input from ick)";
 
 /// What the panel asked for since the last frame.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

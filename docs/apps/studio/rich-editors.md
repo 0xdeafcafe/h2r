@@ -600,7 +600,7 @@ from a documentation listing").
 
 Every other builtin stays
 `#builtin:<index>`; nothing guesses a name. The listing is chosen with
-**Choose...**, `h2-editor --hs-doc <file>` or `script.doc`. Projects
+**Choose...**, `h2studio --hs-doc <file>` or `script.doc`. Projects
 built from leaked builds are not a source for any name.
 
 **The compiler** (`hs::compile`, `crates/formats/hs/src/compiler.rs`;

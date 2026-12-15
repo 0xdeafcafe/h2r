@@ -387,7 +387,16 @@ fn the_pool_runs_every_job_and_carries_a_panic() {
 
 #[test]
 fn the_mode_comes_from_the_environment_values() {
-    assert_eq!(Mode::from_values(None, None), Mode::Serial);
+    // Unset: batched on auto workers, not pipelined (live play).
+    assert!(matches!(
+        Mode::from_values(None, None),
+        Mode::Batched { threads: 1..=8, pipeline: false }
+    ));
+    assert!(matches!(
+        Mode::from_values(None, Some("0")),
+        Mode::Batched { threads: 1..=8, pipeline: false }
+    ));
+    assert_eq!(Mode::from_values(Some(""), None), Mode::Serial);
     assert_eq!(Mode::from_values(Some("0"), Some("off")), Mode::Serial);
     assert_eq!(Mode::from_values(Some("off"), None), Mode::Serial);
     assert_eq!(Mode::from_values(Some("3"), None), batched(3));
@@ -422,4 +431,19 @@ fn a_mode_change_settles_the_thinks_in_flight() {
     // The batch the pipelined tick opened was closed by its conclusion.
     let pads = thinker.sample(1, &g, &seats(&w, 1));
     assert_eq!(pads.len(), BOTS as usize);
+}
+
+#[test]
+fn a_headless_sim_thinks_serially_unless_asked() {
+    // What `h2 sim run` and Studio's sim set once the match has had its say.
+    assert_eq!(headless_threads(None, None), Some("0"));
+    assert_eq!(headless_threads(None, Some("0")), Some("0"));
+    assert_eq!(headless_threads(None, Some("1")), None);
+    assert_eq!(headless_threads(Some("4"), None), None);
+    assert_eq!(headless_threads(Some(""), None), None);
+    let sim = |t: Option<&str>, p: Option<&str>| Mode::from_values(headless_threads(t, p).or(t), p);
+    assert_eq!(sim(None, None), Mode::Serial);
+    assert_eq!(sim(None, Some("off")), Mode::Serial);
+    assert!(sim(None, Some("on")).pipelined());
+    assert_eq!(sim(Some("2"), None), batched(2));
 }

@@ -304,6 +304,8 @@ impl TaggedAllocator {
             }
         };
         if !data.is_null() {
+            // The thread's running count, for span timers (timeline::allocs).
+            timeline::allocs::note();
             let tag = CURRENT.try_with(Cell::get).unwrap_or(&UNSCOPED);
             tag.bytes.fetch_add(layout.size() as u64, Ordering::Relaxed);
             let old = tag.allocations.fetch_add(1, Ordering::Relaxed);
@@ -366,6 +368,9 @@ unsafe impl GlobalAlloc for TaggedAllocator {
                 }
             }
             return new_data;
+        }
+        if size > old.size() {
+            timeline::allocs::note();
         }
         tag.bytes.fetch_add(
             (size as u64).wrapping_sub(old.size() as u64),

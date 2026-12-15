@@ -288,7 +288,7 @@ pub fn with_lfs_rule(attributes: &str) -> Option<String> {
     if !out.is_empty() && !out.ends_with('\n') {
         out.push('\n');
     }
-    out.push_str("# Studio: kept concept paintings and their passes (docs/apps/studio/concepts.md).\n");
+    out.push_str("# ick: kept concept paintings and their passes (docs/apps/studio/concepts.md).\n");
     out.push_str(LFS_RULE);
     out.push('\n');
     Some(out)

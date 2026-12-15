@@ -5,7 +5,7 @@
 //! It is held as `review.wait` is ([`super::review::Parked`]): a call from
 //! the socket that no frame answers yet is parked and settled between
 //! frames by [`super::Api::settle_waits`], in the window and each turn of
-//! `h2-editor --serve`. While it is parked each settle marks the picture
+//! `h2studio --serve`. While it is parked each settle marks the picture
 //! shown and polls it ([`Picture::show`], [`Picture::poll`]), so the frame
 //! is the one the game actually published, whether or not the panel is on
 //! screen. [`super::Api::call`] never waits: it answers the picture as it

@@ -271,7 +271,7 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
             let id = p.str("panel")?;
             let id = if id == "log" { "console" } else { id };
             let panel = crate::app::commands::panels::PANELS.iter().find(|panel| panel.id == id)
-                .ok_or_else(|| err(code::INVALID_PARAMS, format!("unknown Studio panel {id:?}")))?;
+                .ok_or_else(|| err(code::INVALID_PARAMS, format!("unknown ick panel {id:?}")))?;
             app.sync_tabs();
             if !panel.available(app) {
                 let why = if panel.level_tab().is_some() {

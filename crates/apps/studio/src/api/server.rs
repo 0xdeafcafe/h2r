@@ -158,7 +158,7 @@ impl IncursionDoor {
         if cfg!(unix) && path.as_os_str().len() >= 104 {
             let path = std::env::temp_dir().join(name);
             if path.as_os_str().len() >= 104 {
-                return Err("Incursion socket path is too long. Start Studio with a shorter --socket path.".into());
+                return Err("Incursion socket path is too long. Start ick with a shorter --socket path.".into());
             }
             return Ok(path);
         }

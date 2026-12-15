@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
-use dear_imgui_rs::{ListClipper, MouseButton, StyleVar, Ui};
+use dear_imgui_rs::{ListClipper, StyleVar, Ui};
 use map::TagId;
 use tags::repo::TagKey;
 
@@ -40,7 +40,7 @@ pub(super) struct RowContext<'a> {
     /// The tag in focus and what it is linked to.
     pub related: Option<(TagId, &'a Related)>,
     pub placed: &'a HashSet<TagId>,
-    /// The tag on the Bench beside the column.
+    /// The tag edited under the list.
     pub front: Option<TagId>,
     /// Too narrow for the scope mark and type note: the hover card has both.
     pub narrow: bool,
@@ -108,7 +108,7 @@ impl RowContext<'_> {
             out.hovered_id = Some(t.id);
             let about = if about.is_empty() { String::new() } else { format!("{about}\n") };
             let note = format!(
-                "{about}{} · {}{}\nClick opens · Alt-click opens Fields · drag to place",
+                "{about}{} · {}{}\nClick edits it here · Cmd-click opens a tab · drag to place",
                 t.group_label(),
                 map_tags::size_text(t.size),
                 self.reach(t).1
@@ -116,18 +116,13 @@ impl RowContext<'_> {
             preview::offer(ui, &key_of(t), &note);
         }
         if clicked {
+            // A click edits the tag beside the World; only a modifier opens a tab.
             let io = ui.io();
-            out.pick = Some(if io.key_ctrl() || io.key_super() {
-                Pick::Beside(t.id)
-            } else if io.key_alt() {
-                Pick::Fields(address.clone())
-            } else {
-                Pick::Open { address: address.clone(), id: t.id, keep: ui.is_mouse_double_clicked(MouseButton::Left) }
-            });
+            out.pick = Some(if io.key_ctrl() || io.key_super() { Pick::Beside(t.id) } else { Pick::Edit(t.id) });
         }
         if let Some(_menu) = ui.begin_popup_context_item() {
-            if ui.menu_item("Open as Fields") {
-                out.pick = Some(Pick::Fields(address.clone()));
+            if ui.menu_item("Open in a tab") {
+                out.pick = Some(Pick::Tab { address: address.clone(), id: t.id });
             }
             if ui.menu_item("Copy path") {
                 super::super::interact::set_system_text(ui, &t.name);
@@ -157,11 +152,20 @@ pub(super) fn choose(view: &mut MapTags, arrange: Arrange) {
     view.arrange = arrange;
 }
 
-/// The arrangement switch.
+/// The arrangement switch: the drawer kit's segments, as the drawer
+/// panels' filters; on a panel too narrow for them, the compact segmented
+/// control that fits its width.
 pub(super) fn switch(ui: &Ui, view: &mut MapTags, id: &str) {
+    use super::super::controls::{self, drawer};
     let labels = Arrange::ALL.map(Arrange::label);
+    let segments: [drawer::Segment<'_>; 4] = labels.map(|l| (l, None));
     let at = Arrange::ALL.iter().position(|a| *a == view.arrange).unwrap_or(0);
-    if let Some(i) = super::super::controls::segmented(ui, &labels, id, at) {
+    let picked = if drawer::segments_width(ui, &segments) <= ui.content_region_avail()[0] {
+        drawer::segments(ui, id, &segments, at)
+    } else {
+        controls::segmented(ui, &labels, id, at)
+    };
+    if let Some(i) = picked {
         choose(view, Arrange::ALL[i]);
     }
 }
@@ -230,6 +234,7 @@ impl State {
         cx: &RowContext<'_>,
         active: Option<TagId>,
         id: &str,
+        reserve: f32,
         out: &mut Out,
     ) {
         let doc = &app.tags;
@@ -284,7 +289,7 @@ impl State {
         });
         let mut toggle = None;
         let dense = theme::density(ui, theme::Density::Compact);
-        theme::panel_body(ui, &format!("##{id}-path"), || {
+        theme::panel_body_above(ui, &format!("##{id}-path"), reserve, || {
             let _tight = ui.push_style_var(StyleVar::ItemSpacing([ui.clone_style().item_spacing()[0], 0.0]));
             if let Some(row) = target {
                 ui.set_scroll_y((row as f32 * theme::row_h() - ui.window_size()[1] * 0.4).max(0.0));
@@ -355,6 +360,7 @@ impl State {
         anchor: Option<TagId>,
         active: Option<TagId>,
         id: &str,
+        reserve: f32,
         out: &mut Out,
     ) {
         let doc = &app.tags;
@@ -412,7 +418,7 @@ impl State {
             lines.extend(rows);
         }
         let dense = theme::density(ui, theme::Density::Compact);
-        theme::panel_body(ui, &format!("##{id}-neighbors"), || {
+        theme::panel_body_above(ui, &format!("##{id}-neighbors"), reserve, || {
             let _tight = ui.push_style_var(StyleVar::ItemSpacing([ui.clone_style().item_spacing()[0], 0.0]));
             for i in ListClipper::new(lines.len()).begin(ui).iter() {
                 match &lines[i] {

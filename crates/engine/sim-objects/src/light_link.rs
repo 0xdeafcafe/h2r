@@ -190,7 +190,7 @@ pub async fn link<H: Callout>(h: &mut H, entry: u32, light: u32) {
         let radius = h.read_u32(at(0x24));
         h.call(
             "light link 16a8e0",
-            GuestCall::new(SPHERE_CONTACT).args([CONTACT_FLAGS, at(0x18), radius, light, NONE, at(0x18), scratch]),
+            GuestCall::new(SPHERE_CONTACT).ebx(0).esi(0).edi(0).args([CONTACT_FLAGS, at(0x18), radius, light, NONE, at(0x18), scratch]),
         )
         .await;
         for i in 0..3 {

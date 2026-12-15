@@ -2,7 +2,7 @@
 //! code behaves ([game-capabilities.md](../../../../docs/dev/game-capabilities.md)).
 //! An `owed` reply is the design; its note says what runs instead.
 
-use game_registry::{Capability, Game, Reply};
+use game_registry::{Capability, Game, Health, Hud, Reply, SensorCentre};
 
 /// Halo: Combat Evolved, model word `halo1`.
 pub struct Halo1;
@@ -24,6 +24,22 @@ impl Game for Halo1 {
         "Halo: Combat Evolved"
     }
 
+    /// The body does not heal; health packs refill it.
+    fn health(&self) -> Option<Health> {
+        Some(Health { body_heals: false })
+    }
+
+    /// The sensor at the centre the converter measured (`hud_sensor`).
+    fn hud(&self) -> Option<Hud> {
+        Some(Hud {
+            sensor: SensorCentre::Map,
+            energy_huds: &[
+                r"halo1\weapons\plasma rifle\plasma rifle_h1_weapon_hud",
+                r"halo1\weapons\plasma pistol\plasma pistol_h1_weapon_hud",
+            ],
+        })
+    }
+
     #[deny(clippy::wildcard_enum_match_arm)]
     fn answer(&self, capability: Capability) -> Reply {
         match capability {
@@ -33,11 +49,10 @@ impl Game for Halo1 {
             .owed(),
             Capability::UnitAnimation => Reply::host("antr converted to jmad (h1-assets models/jmad.rs); Halo 2 plays it"),
             Capability::UnitDualWield => Reply::derive(
-                "converted graphs have no dual classes (h1-assets jmad names.rs): a Halo 1 biped cannot hold two",
-            )
-            .owed(),
+                "converted graphs have no dual classes; under a dual-wield weapon set the build retargets the Weapons axis player's by node role (workspace sandbox_source dual_wield)",
+            ),
             Capability::UnitHealth => {
-                Reply::own("the body does not heal; health packs refill it (game_core::health, HealthModel::Halo1)")
+                Reply::own("the body does not heal; health packs refill it (its health model: game_core::health holds the regeneration back)")
             }
             Capability::UnitHitAftermath => Reply::off("nothing after Halo 2's damage"),
             Capability::Gravity => Reply::own("h1-sim Halo1Gravity scales the world's gravity"),

@@ -16,9 +16,10 @@ so a level's exports carry tag-shaped data rather than plain UE assets.
 ## What the install holds
 
 All containers live in `Meteorite/Content/Paks/`. The game key is
-`evolved` (`hce` is taken by Halo 1 Custom Edition). Most level
-containers mount at `../../../Meteorite/Content/`; only the cinematic
-container `340` mounts at its own folder.
+`campaign-evolved`: `evolved` alone reads as Combat Evolved, and `hce` is
+taken by Halo 1 Custom Edition. Most level containers mount at
+`../../../Meteorite/Content/`; only the cinematic container `340` mounts at
+its own folder.
 
 | Set | Files | Holds |
 |---|---|---|

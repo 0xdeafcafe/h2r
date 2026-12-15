@@ -53,6 +53,7 @@ pub fn level_tab(tab: crate::app::level_tab::LevelTab) -> Glyph {
         Outliner => *b"scnr",
         Tags => return opaque((icon::FILE, look::SCENERY)),
         Environment => *b"sky ",
+        Lighting => *b"ligh",
         Geometry => return opaque((icon::BOX, look::set::BLUISH_GREEN)),
         Playtest => return opaque((icon::PLAY, look::set::VERMILION)),
         Scripts => return opaque((icon::SCROLL, look::SCENERY)),

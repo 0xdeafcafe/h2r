@@ -21,6 +21,7 @@
 //! | the HUD's string list (`unic`, `hudg +0x3f8`) | the carried prompt rows, as a payload the build places after its own English rows ([`prompt_text`]) |
 //! | a Halo 1 shader (`shad`) in a retail Halo 2 level | the `stem` and `spas` it names, where the level's copy (or a pass under it) is not the store's main file the shader was built on, become `halo1\<path>` copies of the main file ([`templates`]) |
 //! | the HUD globals (`hudg`) the globals name | with the target's alarms for the level's mode, Halo 1's warning sounds in place of the sound cues |
+//! | a player unit's animation graph (`jmad`) with no `dual` class, when the Weapons axis's game answers `weapon.dual_wield` other than off | the Weapons axis player's dual classes, retargeted onto its skeleton by node role into the modes it has; a skeleton that does not map, or a graph left without one, is an error ([`dual_wield`]) |
 //!
 //! With the target's damage table sheet (`damage`), the globals' damage
 //! table (`matg +0xd0`) takes the sheet's groups and armour modifiers
@@ -63,6 +64,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use map::FourCC;
 
+pub(crate) mod dual_wield;
 mod first_person;
 mod prompt_text;
 mod rider;
@@ -70,6 +72,7 @@ mod seat_modes;
 mod templates;
 mod vehicle_drive;
 mod weapon_modes;
+pub use dual_wield::{DualBiped, DualModes, DualWield, Retargeted};
 pub use prompt_text::PromptGap;
 pub use templates::PinnedTemplate;
 use templates::TemplatePins;
@@ -238,6 +241,9 @@ pub struct Applied {
     /// mode of the seat's kind to share: that player cannot take the seat
     /// (logged once).
     pub seat_gaps: Vec<SeatGap>,
+    /// The build's dual wield: the Weapons axis's game's `weapon.dual_wield`
+    /// answer and how each player biped holds two ([`dual_wield`]).
+    pub dual_wield: Option<DualWield>,
 }
 
 /// A seat label a player's graph answers with one of its own modes.
@@ -343,6 +349,10 @@ pub struct SandboxSource<S> {
     prompt_plan: Option<prompt_text::Plan>,
     /// The payloads of the HUD's list served with carried prompts, by hash.
     prompt_payloads: HashMap<[u8; 32], Vec<u8>>,
+    /// The graphs given the Weapons axis's dual modes ([`dual_wield`]),
+    /// and the baked clips' resources by hash.
+    dual_plans: BTreeMap<TagKey, dual_wield::Plan>,
+    dual_raws: HashMap<[u8; 32], Vec<u8>>,
 }
 
 fn invalid(why: impl Into<String>) -> Error {
@@ -411,9 +421,12 @@ impl<S: TagSource> SandboxSource<S> {
             drives: Default::default(),
             prompt_plan: None,
             prompt_payloads: HashMap::new(),
+            dual_plans: BTreeMap::new(),
+            dual_raws: HashMap::new(),
         };
         source.resolve_elite()?;
         source.resolve_facets()?;
+        source.plan_dual_wield()?;
         source.plan_drives()?;
         Ok(source)
     }
@@ -426,6 +439,52 @@ impl<S: TagSource> SandboxSource<S> {
         let multiplayer = target.player_elite.is_some() && self.scenario_type()? == Some(1);
         self.steps = facets::resolve(&self.resolved, &target, multiplayer)
             .map_err(|g| invalid(format!("sandbox {}: {g}", self.target)))?;
+        Ok(())
+    }
+
+    /// Decides the build's dual wield from the Weapons axis's game's
+    /// `weapon.dual_wield` answer and plans each player biped's dual modes
+    /// ([`dual_wield::plan`]): a biped whose graph cannot take them fails
+    /// the build, naming it.
+    fn plan_dual_wield(&mut self) -> Result<()> {
+        let target = self.resolved.get(&self.target).expect("checked in new").clone();
+        let weapons = facets::axis_sandbox(&self.resolved, &target, "weapons").clone();
+        let multiplayer = self.scenario_type()? == Some(1);
+        let (record, plans) = dual_wield::plan(&mut self.inner, &weapons, &target, multiplayer)
+            .map_err(|why| invalid(format!("sandbox {}: dual wield: {why}", self.target)))?;
+        for biped in &record.bipeds {
+            if biped.modes == DualModes::NoGraph {
+                logging::log_once!(
+                    warn,
+                    target: "sandbox_dual_wield",
+                    "sandbox {}: {}: no animation graph, so it plays no dual modes",
+                    self.target,
+                    biped.unit
+                );
+            }
+        }
+        self.applied.dual_wield = Some(record);
+        self.dual_plans = plans;
+        Ok(())
+    }
+
+    /// Gives graph `tag` the Weapons axis's dual modes when the plan names
+    /// it, and counts them in the record.
+    fn dual_modes(&mut self, tag: &mut LooseTag) -> Result<()> {
+        let Some(plan) = self.dual_plans.get(&tag.key).cloned() else {
+            return Ok(());
+        };
+        let done = dual_wield::retarget(&mut self.inner, &plan, tag, &mut self.dual_raws)
+            .map_err(|why| self.fail(&tag.key, format!("dual modes from {}: {why}", plan.donor_graph)))?;
+        if done.classes == 0 {
+            return Err(self.fail(&tag.key, format!("{} gave no dual class", plan.donor_graph)));
+        }
+        let record = self.applied.dual_wield.as_mut().expect("planned with the record");
+        for biped in record.bipeds.iter_mut().filter(|b| b.graph.as_ref() == Some(&tag.key)) {
+            if let DualModes::Retargeted { done: d, .. } = &mut biped.modes {
+                *d = done.clone();
+            }
+        }
         Ok(())
     }
 
@@ -2325,6 +2384,11 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
         if key.group == FourCC(*b"jmad") {
             weapon_modes::bind(&self.resolved, &self.target, &mut tag)
                 .map_err(|why| self.fail(key, why))?;
+            if self.dual_plans.contains_key(key) {
+                self.dual_modes(&mut tag)?;
+                self.done.insert(key.clone(), tag.clone());
+                return Ok(Some(tag));
+            }
         }
         let out = if key == &self.scenario && key.group == FourCC(*b"scnr") {
             self.swap_scenario(tag)?
@@ -2372,6 +2436,9 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
 
     fn raw(&mut self, raw: &RawRes) -> Result<Vec<u8>> {
         if let Some(bytes) = self.prompt_payloads.get(&raw.hash) {
+            return Ok(bytes.clone());
+        }
+        if let Some(bytes) = self.dual_raws.get(&raw.hash).filter(|b| b.len() == raw.len as usize) {
             return Ok(bytes.clone());
         }
         if let Some(bytes) = self.strip_pixels.get(&raw.hash).filter(|b| b.len() == raw.len as usize) {

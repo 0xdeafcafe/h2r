@@ -246,7 +246,7 @@ impl Cx<'_, '_> {
         if b.import.is_none() && !self.st.dialogs {
             b.import = Some(NO_DIALOG);
         }
-        let gap = 2.0;
+        let gap = theme::SEGMENT_GAP;
         let has_more = self.form && !empty;
         // A form reserves the menu's slot on every reference row, so Open
         // and Clear keep one column whether the reference is set or empty.
@@ -369,12 +369,12 @@ impl Cx<'_, '_> {
             ui.same_line_with_spacing(0.0, gap);
             ui.dummy([theme::control_h(), theme::control_h()]);
         }
-        if !fits && let Some(full) = full {
+        if !fits && let Some(full) = &full {
             ui.set_cursor_pos_x(value_x);
             let _wrap = ui.push_text_wrap_pos(value_x + room);
-            ui.text_disabled(&full);
+            ui.text_disabled(full);
             if ui.is_item_clicked_with_button(dear_imgui_rs::MouseButton::Right) {
-                crate::ui::interact::set_system_text(ui, &full);
+                crate::ui::interact::set_system_text(ui, full);
             }
             ui.set_item_tooltip("Right-click to copy the full tag name");
         }
@@ -384,6 +384,20 @@ impl Cx<'_, '_> {
         let Some(_menu) = ui.begin_popup("ref-more-list") else {
             return;
         };
+        if menu_row(ui, "Choose tag...##ref-choose", b.pick, "Pick another tag: search by name, path or kind") {
+            self.open_picker(r, picker::What::Reference);
+        }
+        if menu_row(ui, "Open in new tab##ref-beside", b.open, "Open the referenced tag in a tab beside this one")
+            && let Some(target) = target
+        {
+            self.actions.push(Action::OpenTagBeside(target.id));
+        }
+        if let Some(full) = &full
+            && menu_row(ui, "Copy name##ref-copy-name", None, "Copy the tag's group and path")
+        {
+            crate::ui::interact::set_system_text(ui, full);
+        }
+        ui.separator();
         if menu_row(
             ui,
             "Import...##ref-import",
@@ -432,7 +446,7 @@ mod tests {
     /// do for a reference already cleared.
     #[test]
     fn a_reference_row_has_four_buttons_and_clear_is_one_step() {
-        let dir = std::env::temp_dir().join(format!("h2-editor-reference-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("h2studio-reference-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (mut app, ..) = tag_tests::app(&dir);
         let weap = tag_tests::weap_id();
@@ -511,7 +525,7 @@ mod tests {
     /// after it when a reference left the cursor on its own line).
     #[test]
     fn a_reference_rows_drawn_id_is_the_target_the_api_names() {
-        let dir = std::env::temp_dir().join(format!("h2-editor-reference-id-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("h2studio-reference-id-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (app, ..) = tag_tests::app(&dir);
         let weap = tag_tests::weap_id();
@@ -534,7 +548,7 @@ mod tests {
     /// the format's empty value (`0xffffffff`) and keeps the kind word.
     #[test]
     fn a_reserved_zero_has_no_clear_and_clear_keeps_the_formats_empty_value() {
-        let dir = std::env::temp_dir().join(format!("h2-editor-reference-zero-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("h2studio-reference-zero-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (mut app, ..) = tag_tests::app(&dir);
         let weap = tag_tests::weap_id();

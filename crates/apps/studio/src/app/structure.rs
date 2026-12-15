@@ -120,7 +120,7 @@ pub fn read_report(dir: &Path) -> serde_json::Value {
 /// made in Studio are overwritten.
 pub fn overwrite_warning(package: &str) -> String {
     format!(
-        "Replacing the structure of {package} overwrites the level: every edit made to it in Studio is lost."
+        "Replacing the structure of {package} overwrites the level: every edit made to it in ick is lost."
     )
 }
 

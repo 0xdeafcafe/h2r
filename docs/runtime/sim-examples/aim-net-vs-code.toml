@@ -7,7 +7,7 @@
 # arms. compare.txt has the table for all skills and one per skill.
 out = "results/aim-net-vs-code"
 match = "aim-net-2v2.toml"
-maps = ["midship", "lockout"]
+maps = ["halo2/midship", "halo2/lockout"]
 seeds = [1, 2, 3, 4, 5]
 skills = ["easy", "normal", "heroic", "legendary"]
 mode = "arm_swap"

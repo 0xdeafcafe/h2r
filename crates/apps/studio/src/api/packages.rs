@@ -134,7 +134,7 @@ fn play(app: &mut App, p: &P) -> Reply {
     let map = p.str("map")?;
     let destination = if app.pairing.resolver.may_launch().is_ok() {
         if app.pairing.link.is_none() || app.pairing.published.is_none() {
-            return Err(err(code::REFUSED, "package preview needs the editor window or h2-editor --serve"));
+            return Err(err(code::REFUSED, "package preview needs the editor window or h2studio --serve"));
         }
         Destination::Own(PackageMap::new(map).map_err(|e| {
             let code = if e.kind() == std::io::ErrorKind::InvalidInput { code::INVALID_PARAMS } else { code::FAILED };

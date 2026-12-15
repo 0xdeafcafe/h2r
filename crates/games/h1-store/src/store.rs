@@ -942,8 +942,10 @@ impl Store {
         let want = self.game.format();
         // A tag in a format with an engine extension area has the root to
         // the area's end: a reader that goes by the marker reads the area
-        // (`defs::encode_as`).
+        // (`defs::encode_as`). A tag of another game is refused by its
+        // marker below, not by this game's size.
         if let Body::Tree(t) = &tag.body
+            && (t.format == want || t.format == TagFormat::Halo2)
             && let Some(def) = tags::defs::Defs::builtin().group(tag.key.group)
             && let Some(end) = def.extension_end(want)
             && t.nodes.first().is_some_and(|root| root.size < end)

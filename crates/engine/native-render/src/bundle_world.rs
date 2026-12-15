@@ -22,7 +22,7 @@ use shaders::psh::{LIGHTMAP_ARM_BINDINGS, LIGHTMAP_REMAP_BINDING, LightmapArmBlo
 
 /// One page's layers, the arm's block and the page's chart remap, as a
 /// texture group binds them.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct BundleLayers {
     /// `ambient`, `red`, `green`, `blue`, `sun0`, `shade0`.
     pub views: [wgpu::TextureView; 6],

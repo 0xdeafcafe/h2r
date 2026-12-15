@@ -572,7 +572,7 @@ vr_capture vr_wide frame_writer aim_hit pickup_cue grunt_carry_glue middle_finge
 vr_cull_snapshot stream_perf eye_wire";
 const SPLIT_RENDER: &str = "scene_glue relight hud_native hud_overlay modal_blur_glue movie_display_glue \
 loading_host flare_store lights_agent cinematic_pass vr_grip_package vr_tuning_package sky_tags sky_light_package material_look_package lightmap_state rebake_job auto_rebake dynamic_prep instance_draw terrain_draw built_light debug_views live_cubes \
-agent_spawn_view agent_flycam";
+agent_spawn_view agent_flycam world_pick_agent";
 const SPLIT_RULES: &str = "rules firefight actor_net actor_net_link objective_hud";
 const SPLIT_SB: &str = "teabag player_bot player_goto";
 /// Leaf-to-leaf edges that stay (the leaf DAG); anything into core is allowed.

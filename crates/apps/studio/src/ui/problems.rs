@@ -177,7 +177,10 @@ pub fn draw(ui: &Ui, app: &mut App, st: &mut ProblemsUi, actions: &mut Vec<Actio
         }
         return;
     }
-    drawer::body(ui, "##problems-rows", || {
+    // A check with no errors and some warnings shows the photo H2EK's
+    // Error Report showed, in the corner beside the rows (`ui::about`).
+    let photo = list.checked && count("error") == 0 && count("warning") > 0;
+    let rows = || drawer::body(ui, "##problems-rows", || {
         for group in groups {
             let grouped = group.len() > 1;
             if grouped {
@@ -243,6 +246,16 @@ pub fn draw(ui: &Ui, app: &mut App, st: &mut ProblemsUi, actions: &mut Vec<Actio
             }
         }
     });
+    if !photo {
+        rows();
+        return;
+    }
+    let avail = ui.content_region_avail();
+    let height = (avail[1] - 2.0).clamp(60.0, 160.0);
+    let width = (height * super::about::FRAME_W / super::about::FRAME_H).round();
+    theme::fixed_pane(ui, "##problems-list", [(avail[0] - width - 12.0).max(1.0), avail[1]], rows);
+    ui.same_line_with_spacing(0.0, 12.0);
+    super::about::ass_error(ui, height);
 }
 
 /// The log file of the job a row came from (`app::jobs`).

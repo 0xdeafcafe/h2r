@@ -182,6 +182,11 @@ pub(super) enum ObjectModelRefusal {
     /// No mounted model for `datum`: the native renderer has not made its
     /// node maps.
     NodeMaps { datum: u32 },
+    /// The PRT entry of `object` (model `model`) does not build as
+    /// `0x00023690` builds it (`engine::render::prt::build` refused: an SH
+    /// order or region count it does not port, a node map shorter than
+    /// the node it names, or a first probe sample not resident).
+    Prt { object: u32, model: u32 },
     /// The sim published `object` without an answer for its model's extra
     /// geometry resource (`ObjectRecord::extra_resident`): the lookup did
     /// not read.
@@ -272,6 +277,9 @@ impl std::fmt::Debug for ObjectModelRefusal {
             }
             Self::NodeMaps { datum } => {
                 write!(f, "node maps: model {datum:#x} is not mounted")
+            }
+            Self::Prt { object, model } => {
+                write!(f, "PRT entry: object {object:#x} model {model:#x} does not build as 0x00023690 builds it")
             }
             Self::ExtraResource { object } => {
                 write!(f, "extra resource: the lookup for object {object:#010x} did not read when published")

@@ -15,7 +15,7 @@ method shapes are in [agent-api-media.md](../../../docs/apps/studio/agent-api/ag
 Studio work in general follows the [Studio content skill](../h2-studio-content/SKILL.md).
 
 All calls go to Studio's socket (`h2 studio <method> '<json>'`); captures
-need `h2-editor --serve`. Check `h2 studio session.methods` first.
+need `h2studio --serve`. Check `h2 studio session.methods` first.
 
 ## When to use it
 

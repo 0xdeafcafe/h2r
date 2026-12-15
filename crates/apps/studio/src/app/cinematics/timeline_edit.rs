@@ -186,13 +186,16 @@ impl crate::app::App {
             .ok_or_else(|| Refusal::Refused("no cutscene is shown".into()))?
             .timeline
             .ticks;
-        let from = if self.cinematics.playhead >= ticks { 0 } else { self.cinematics.playhead };
+        // Inside the in and out range when the ruler has one.
+        let from = super::timeline::play_from(self.cinematics.playhead, self.cinematics.view.range, ticks);
         self.cinematics.preview = Some((Instant::now(), from));
         Ok(())
     }
 
     /// Move a playing preview's playhead to now. A continuous script
-    /// (the main menu's flythrough), or any with Loop on, loops; any other stops at its end.
+    /// (the main menu's flythrough), or any with Loop on, loops; any other
+    /// stops at its end. With an in and out range on the ruler, play keeps
+    /// to it (`timeline::play_at`).
     /// The panel calls it each frame.
     pub fn cinematic_preview_tick(&mut self, now: Instant) {
         let Some((started, from)) = self.cinematics.preview else {
@@ -206,16 +209,11 @@ impl crate::app::App {
             row.timeline.ticks.max(1),
             row.kind == "continuous" || self.cinematics.loop_play,
         );
-        let elapsed = now.saturating_duration_since(started).as_secs_f64();
-        let at = from as f64 + elapsed * f64::from(hs::cinematic::TICKS_PER_SECOND);
-        let tick = if looping {
-            (at as u64 % u64::from(ticks)) as u32
-        } else if at >= f64::from(ticks) {
+        let elapsed = now.saturating_duration_since(started).as_secs_f64() * f64::from(hs::cinematic::TICKS_PER_SECOND);
+        let (tick, on) = super::timeline::play_at(from, elapsed, self.cinematics.view.range, ticks, looping);
+        if !on {
             self.cinematics.preview = None;
-            ticks
-        } else {
-            at as u32
-        };
+        }
         if tick != self.cinematics.playhead {
             let _ = self.cinematic_scrub(tick);
         }

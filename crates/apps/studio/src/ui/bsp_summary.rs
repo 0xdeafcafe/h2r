@@ -49,7 +49,7 @@ fn missing_words(missing: Missing) -> (&'static str, String) {
         ),
         Missing::Many(n) => (
             "More than one BSP has this path",
-            format!("{n} of the open scenario's BSPs share it, so Studio will not guess which to edit. Pick one in Geometry."),
+            format!("{n} of the open scenario's BSPs share it, so ick will not guess which to edit. Pick one in Geometry."),
         ),
     }
 }
@@ -60,7 +60,7 @@ fn read_only_words(clusters: usize) -> String {
         1 => "Its one cluster is".to_owned(),
         n => format!("All {n} of its clusters are"),
     };
-    format!("{all} stored in shared.map or another map's cache, which Studio shows but never writes. Edit it from the map that owns it.")
+    format!("{all} stored in shared.map or another map's cache, which ick shows but never writes. Edit it from the map that owns it.")
 }
 
 /// The rows of the summary: `(label, unit, value)`.

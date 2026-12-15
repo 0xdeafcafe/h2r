@@ -164,7 +164,7 @@ mod tests {
     /// The invented weapon's two parts differ in their item and value.
     #[test]
     fn a_comparison_bars_the_fields_that_differ() {
-        let dir = std::env::temp_dir().join(format!("h2-editor-compare-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("h2studio-compare-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (app, ..) = tag_tests::app(&dir);
         let weap = tag_tests::weap_id();

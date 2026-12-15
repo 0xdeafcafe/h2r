@@ -160,7 +160,7 @@ impl super::PlayUi {
                 self.play.vr.perf.say(why, true);
             }
         }
-        ui.set_item_tooltip("Save each sample as a line of JSON under Studio's data folder, until stopped");
+        ui.set_item_tooltip("Save each sample as a line of JSON under ick's data folder, until stopped");
         ui.same_line();
         if controls::ghost(ui, "Copy summary", "vr-perf-copy") {
             set_clipboard(ui, &self.play.vr.perf.summary());
