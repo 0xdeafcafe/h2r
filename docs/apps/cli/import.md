@@ -19,8 +19,23 @@ is current:
 A converter's staleness is its own stamp (`<data>/packages/stamps/<package>.toml`,
 `workspace::pending`): each unit's key covers the converter's version, the
 input's identity and the unit's own key, so raising any source's version makes
-every unit of it stale and the next import converts them again. The Halo 2
+every unit of it stale and the next import converts them again. A part is
+`new` when none of its units to convert was converted before (no stamp line,
+no output in place: `Converted::again` is zero), else `stale`. The Halo 2
 extract is first, since the Vista maps, Halo 1 and Halo 3 read its store.
+
+A stopped import (Ctrl-C, a crash, the game closed) keeps what it finished,
+and the next one converts only the rest:
+
+| Part | Kept | Where |
+|---|---|---|
+| Halo 3 | each map, stamped as its own import ends | `h3_import_package::convert_batches`, [Prepare](../../games/h3/import.md#prepare) |
+| Halo 1 | each level: the store records each source as it finishes, under the converter version written as the run starts; the next run skips those sources | `Store::forget_sources`, [asset-store.md](../../games/h1/asset-store.md), "Import CLI" |
+| any converter | each unit `done` reports: its stamp line is written then, whole, through a temporary file | `workspace::convert`, `Stamp::write` |
+
+After its last commit each store import removes the tag versions it
+superseded and the temporary files of stopped writes
+([asset-store.md](../../games/h1/asset-store.md), "Superseded versions").
 
 ## Command
 

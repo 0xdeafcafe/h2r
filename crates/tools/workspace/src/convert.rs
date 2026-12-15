@@ -17,7 +17,7 @@
 //!   nothing waits for a changed key or a forced run.
 //! - A converter may leave a unit that is to convert for a later run
 //!   ([`Converter::defers`]: the Halo 3 import before boot leaves its stale
-//!   campaign levels, docs/games/h3/import.md, "Prepare"). The unit is
+//!   maps whose entry is in place, docs/games/h3/import.md, "Prepare"). The unit is
 //!   listed in [`Converted::deferred`] and its stamp line is not touched.
 //! - With no input (no disc) and nothing converted before, the package is
 //!   off with the converter's reason: the stamp's `off` line, which
@@ -344,6 +344,11 @@ pub struct Converted {
     pub not_retried: usize,
     /// Units a dry run ([`pending`]) found to convert, and did not.
     pub to_convert: usize,
+    /// Of the units to convert (in `to_convert`, or converted), those
+    /// converted before: a stamp line under another key, or their output
+    /// in place. The rest are new: a stale package is told from a new one
+    /// by this, not by the units it holds.
+    pub again: usize,
     /// Units to convert that the converter left for a later run
     /// ([`Converter::defers`]): in neither `ran` nor `to_convert`.
     pub deferred: Vec<Ran>,
@@ -507,6 +512,7 @@ fn convert_item(
         })
         .collect();
     let mut todo = Vec::new();
+    let mut again = 0;
     {
         let st = &mut stamp.items[at];
         st.done.retain(|n, _| keys.contains_key(n));
@@ -526,6 +532,10 @@ fn convert_item(
                     unit: u.name.clone(),
                 });
             } else {
+                let before = st.done.contains_key(&u.name)
+                    || st.failed.contains_key(&u.name)
+                    || u.output.as_deref().is_some_and(|o| conv.output_exists(o));
+                again += usize::from(before);
                 st.done.remove(&u.name);
                 st.failed.remove(&u.name);
                 todo.push(u.clone());
@@ -535,6 +545,7 @@ fn convert_item(
     if todo.is_empty() {
         return;
     }
+    out.again += again;
     if dry {
         out.to_convert += todo.len();
         return;
