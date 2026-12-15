@@ -8,10 +8,10 @@
 //! | Entry | Kind | Rust |
 //! |---|---|---|
 //! | `0x17ee20` `add_chain` | async | `decal_build::{setup, frame, gather, emit}` per link |
-//! | `0x17d690` update | async | `Decals::update`, its releases after |
+//! | `0x17d690` update | async | `Decals::update`, the pool's stamp and releases in the step |
 //! | `0x17d520` flush | async | `Decals::flush` |
 //! | `0x17d710` cluster release | async | `Decals::release_permanent` |
-//! | `0x17d330` map end | async | `Decals::drop_flags(true)`, then the allocator's `0x13d2b0` |
+//! | `0x17d330` map end | async | `Decals::dispose_map` over the pool |
 //! | `0x17d350` place | async | `0x14a280` per record, then `Decals::place_unclustered` |
 //! | `0x17d440` unplace | async | `0x23aa70`, then `Decals::unplace_all` |
 //! | `0x17d190` owners | sync | `Decals::rebuild_owners` |
@@ -30,9 +30,11 @@
 //! until the next step.
 //!
 //! Init `0x17d220` and dispose `0x17d2a0` stay lifted: they allocate and
-//! free the arena's blocks. The vertex pool's allocator (`0x13d170`'s
-//! record at `[0x509448]`) stays lifted; the store calls it through
-//! [`world::GuestPool`].
+//! free the arena's blocks. The vertex pool is a page pool
+//! (`sim_effects::page_pool`, the record at `[0x509448]`): a store step
+//! reaches it through [`world::GuestPool`], and `add_chain` allocates
+//! through the kernel with the store's two callbacks answered in Rust
+//! ([`NATIVES`]).
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -44,6 +46,7 @@ use runtime::{CpuAbi, GuestFault};
 use sim_effects::decal_build::ClusterId;
 use sim_effects::decal_build::emit::Shade;
 use sim_effects::decals::{Allocator, Decals, NONE};
+use sim_effects::page_pool::Native;
 
 use crate::typed_entries::TypedEntries;
 
@@ -93,17 +96,12 @@ pub(crate) const STRUCTURE: u32 = 0x004e_0348;
 pub(crate) const BSP_INDEX: u32 = 0x0046_86c4;
 
 /// The guest functions the entries call.
-pub(crate) const ALLOCATE: u32 = 0x0013_d370;
-pub(crate) const RELEASE: u32 = 0x0013_d830;
-pub(crate) const RENUMBER: u32 = 0x0013_d230;
-pub(crate) const RELEASE_ALL: u32 = 0x0013_d2b0;
 pub(crate) const TEXTURE_GET: u32 = 0x0012_ccf0;
 pub(crate) const TEXTURE_REQUEST: u32 = 0x0012_ce00;
 pub(crate) const POINT_LEAF: u32 = 0x0014_a280;
 pub(crate) const SCENARIO_CLUSTERS: u32 = 0x0023_aa70;
 
-pub const GUEST_CALLS: &[u32] =
-    &[ALLOCATE, RELEASE, RENUMBER, RELEASE_ALL, TEXTURE_GET, TEXTURE_REQUEST, POINT_LEAF, SCENARIO_CLUSTERS];
+pub const GUEST_CALLS: &[u32] = &[TEXTURE_GET, TEXTURE_REQUEST, POINT_LEAF, SCENARIO_CLUSTERS];
 
 const fn fn_point(name: &'static str, base: u32, args: &'static [(&'static str, Loc)], ret: Option<Loc>, pop: u16) -> Point {
     Point::new(name, base, Sig::Fn { args, ret, pop }, DOC)
@@ -136,9 +134,9 @@ const DROP_FLAGS: Point = fn_point("DECALS_DROP_FLAGS", 0x0017_d5f0, &[("permane
 const UPDATE: Point = fn_point("DECALS_UPDATE", 0x0017_d690, &[], None, 0);
 const RELEASE_PERMANENT: Point = fn_point("DECALS_RELEASE_PERMANENT", 0x0017_d710, &[("cluster", Loc::Stack(0))], None, 4);
 const DELETE_CHAIN: Point = fn_point("DECAL_DELETE_CHAIN", 0x0017_d810, &[("handle", Loc::Eax)], None, 0);
-const ALLOCATION_RELEASED: Point =
+pub(crate) const ALLOCATION_RELEASED: Point =
     fn_point("DECAL_ALLOCATION_RELEASED", 0x0004_3820, &[("allocation", Loc::Stack(0))], None, 4);
-const ALLOCATION_LOCKED: Point =
+pub(crate) const ALLOCATION_LOCKED: Point =
     fn_point("DECAL_ALLOCATION_LOCKED", 0x0004_3850, &[("allocation", Loc::Stack(0))], Some(Loc::Eax), 4);
 
 /// The entries' row: no register-level body of `BODIES` is replaced (the
@@ -252,12 +250,21 @@ fn delete_chain(cpu: &mut CpuAbi, m: &mut dyn GuestMemory) -> Result<u32, MemFau
     Ok(0)
 }
 
+/// The pool's two callbacks, answered in Rust when the page pool's kernel
+/// calls them (`sim_effects::page_pool`).
+pub(crate) const NATIVES: &[(u32, Native)] = &[(ALLOCATION_RELEASED.base, released), (ALLOCATION_LOCKED.base, locked)];
+
 /// `0x43820` (`ret 4`): the owner's chain deleted and the owner cleared.
 /// An owner already none (the store released it first) changes nothing.
 fn allocation_released(cpu: &mut CpuAbi, m: &mut dyn GuestMemory) -> Result<u32, MemFault> {
     let allocation = m.u32(cpu.esp + 4)?;
+    cpu.eax = released(m, allocation)?;
+    Ok(4)
+}
+
+/// `0x43820`'s body: the owner, `EAX` back.
+fn released(m: &mut dyn GuestMemory, allocation: u32) -> Result<u32, MemFault> {
     let owner = m.u32(OWNERS + 4 * (allocation & 0xffff))?;
-    cpu.eax = owner;
     if owner != NONE {
         store(m, |d| {
             if in_array(d, owner, "0x43820") {
@@ -265,21 +272,30 @@ fn allocation_released(cpu: &mut CpuAbi, m: &mut dyn GuestMemory) -> Result<u32,
             }
         })?;
     }
-    Ok(4)
+    Ok(owner)
 }
 
 /// `0x43850` (`ret 4`): EAX 1 when the allocation's owner is kept or
 /// permanent (`+2 & 3`), ECX and EDX as retail leaves them.
 fn allocation_locked(cpu: &mut CpuAbi, m: &mut dyn GuestMemory) -> Result<u32, MemFault> {
     let allocation = m.u32(cpu.esp + 4)?;
+    let (eax, ecx, edx) = locked_words(m, allocation)?;
+    (cpu.eax, cpu.ecx, cpu.edx) = (eax, ecx, edx);
+    Ok(4)
+}
+
+/// `0x43850`'s body: `EAX`, `ECX` and `EDX` as retail leaves them.
+fn locked_words(m: &dyn GuestMemory, allocation: u32) -> Result<(u32, u32, u32), MemFault> {
     let header = m.u32(DECALS)?;
     let owner = m.u32(OWNERS + 4 * (allocation & 0xffff))?;
     let at = (owner & 0xffff) << 6;
     let flags = m.u8(m.u32(header + 0x44)?.wrapping_add(at) + 2)?;
-    cpu.edx = header;
-    cpu.ecx = at;
-    cpu.eax = u32::from(flags & 3 != 0);
-    Ok(4)
+    Ok((u32::from(flags & 3 != 0), at, header))
+}
+
+/// `0x43850` for the kernel: `EAX`.
+fn locked(m: &mut dyn GuestMemory, allocation: u32) -> Result<u32, MemFault> {
+    Ok(locked_words(m, allocation)?.0)
 }
 
 /// The store as the last step left it, with each live record's allocation

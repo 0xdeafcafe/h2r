@@ -75,7 +75,7 @@ const POOL_ALIAS: u32 = POOL | 0x8000_0000;
 const DECA_DATUM: u32 = 0xe000_0001;
 const BITM_DATUM: u32 = 0xe001_0002;
 const ALLOCATION: u32 = 0x0001_0005;
-const ALLOCATION_UNITS: u32 = 3;
+const ALLOCATION_START: u32 = 3;
 const SHIFT: u32 = 6;
 const POOL_STAMP: u32 = 0x1234;
 
@@ -94,7 +94,9 @@ fn f(v: f32) -> u32 {
 }
 
 /// An empty, valid arena after the map's reset, the owner table, and the
-/// pool's allocator with one allocation placed.
+/// vertex pool as `0x43890` makes it with five blocks placed: units 0 to 2
+/// and the last two, all of the present stamp and owned by record 0, so a
+/// fresh allocation lands at unit [`ALLOCATION_START`] in slot 5.
 fn arena_writes(w: &mut Writes) {
     let mut header = vec![0u8; 0x4c];
     header[..6].copy_from_slice(b"decals");
@@ -111,22 +113,77 @@ fn arena_writes(w: &mut Writes) {
     let mut groups = Decals::new(DecalLimits::RETAIL);
     groups.reset();
     w.push((GROUP_BLOCK, groups.groups_to_guest()));
-    w.push((OWNERS, vec![0xff; 0x1000]));
+    let mut owners = vec![0xff; 0x1000];
+    owners[..4 * POOL_BLOCKS.len()].fill(0);
+    w.push((OWNERS, owners));
     put(w, DECALS, HEADER);
     put(w, GROUPS, GROUP_BLOCK);
     put(w, GEOMETRY, GEO);
-    let mut geo = vec![0u8; 0x70];
-    geo[0x34..0x38].copy_from_slice(&SHIFT.to_le_bytes());
-    geo[0x38..0x3c].copy_from_slice(&POOL_STAMP.to_le_bytes());
-    geo[0x64..0x68].copy_from_slice(&GEO_ARRAY.to_le_bytes());
-    w.push((GEO, geo));
-    put(w, GEO_ARRAY + 0x44, ALLOCS);
-    let mut allocs = vec![0u8; 0x400 * 24];
-    let at = (ALLOCATION & 0xffff) as usize * 24;
-    allocs[at + 8..at + 12].copy_from_slice(&ALLOCATION_UNITS.to_le_bytes());
-    w.push((ALLOCS, allocs));
+    pool_writes(w);
     put(w, STREAM, STREAM_HEADER);
     put(w, STREAM_HEADER + 4, POOL);
+}
+
+/// The blocks [`arena_writes`] places: (first unit, units), linked in this
+/// order.
+const POOL_BLOCKS: [(u32, u32); 5] = [(0, 1), (1, 1), (2, 1), (0x4fe, 1), (0x4ff, 1)];
+/// The block array's live bitmap.
+const POOL_BITS: u32 = 0x0064_7000;
+/// The placed blocks' salt.
+const POOL_SALT: u32 = 0xe000;
+
+/// The pool's record at [`GEO`], its block array's header at
+/// [`GEO_ARRAY`], the blocks at [`ALLOCS`] and the bitmap at
+/// [`POOL_BITS`].
+fn pool_writes(w: &mut Writes) {
+    use sim_effects::page_pool::{SIGNATURE, STAMP_MAX, block, layout};
+    let limits = DecalLimits::RETAIL;
+    let n = POOL_BLOCKS.len() as u32;
+    let mut geo = vec![0u8; 0x70];
+    let mut set = |o: u32, v: u32| geo[o as usize..o as usize + 4].copy_from_slice(&v.to_le_bytes());
+    set(layout::RELEASED, ALLOCATION_RELEASED.base);
+    set(layout::LOCKED, ALLOCATION_LOCKED.base);
+    set(layout::UNITS, limits.pool_units() as u32);
+    set(layout::SHIFT, SHIFT);
+    set(layout::STAMP, POOL_STAMP);
+    set(layout::FIRST, POOL_SALT << 16);
+    set(layout::LAST, POOL_SALT << 16 | (n - 1));
+    for k in 0..8 {
+        set(layout::BOUNDS + 4 * k, STAMP_MAX);
+    }
+    set(layout::BLOCKS, GEO_ARRAY);
+    set(layout::SIGNATURE, SIGNATURE);
+    w.push((GEO, geo));
+    let mut array = vec![0u8; 0x4c];
+    let mut set = |o: usize, v: u32| array[o..o + 4].copy_from_slice(&v.to_le_bytes());
+    set(0x20, limits.allocations as u32);
+    set(0x24, block::SIZE);
+    set(0x2c, 0x6440_7440);
+    set(0x34, n);
+    set(0x38, n);
+    set(0x3c, n);
+    set(0x40, 1);
+    set(0x44, ALLOCS);
+    set(0x48, POOL_BITS);
+    array[0x29] = 1;
+    w.push((GEO_ARRAY, array));
+    let mut allocs = vec![0u8; limits.allocations * block::SIZE as usize];
+    for (i, &(start, units)) in POOL_BLOCKS.iter().enumerate() {
+        let at = i * block::SIZE as usize;
+        let i = i as u32;
+        let words = [
+            POOL_SALT,
+            units,
+            start,
+            if i + 1 == n { NONE } else { POOL_SALT << 16 | (i + 1) },
+            if i == 0 { NONE } else { POOL_SALT << 16 | (i - 1) },
+            POOL_STAMP,
+        ];
+        allocs[at..at + 24].copy_from_slice(&bytes_of(&words));
+    }
+    w.push((ALLOCS, allocs));
+    w.push((POOL_BITS, bytes_of(&[(1 << n) - 1])));
+    w.push((POOL_BITS + 4, vec![0; 0x7c]));
 }
 
 /// Two unit squares side by side on `z = 0`, sharing the edge `x = 1`.
@@ -274,11 +331,9 @@ fn fake(w: &Writes) -> FakeGuest {
     g
 }
 
-fn answer(c: &GuestCall, _: &mut dyn GuestMemory) -> Regs {
-    match c.target {
-        ALLOCATE => Regs { eax: ALLOCATION, ..Regs::default() },
-        _ => Regs::default(),
-    }
+/// A guest call's answer: none of these calls makes one.
+fn answer(_: &GuestCall, _: &mut dyn GuestMemory) -> Regs {
+    Regs::default()
 }
 
 #[test]
@@ -387,30 +442,43 @@ fn the_pool_places_stamps_and_steps() {
     let mut w = Writes::new();
     arena_writes(&mut w);
     let mut g = fake(&w);
+    // Slot 5 at unit 3, linked between the third and fourth block.
     let rec = ALLOCS + (ALLOCATION & 0xffff) * 24;
+    let (b2, b3) = (POOL_SALT << 16 | 2, POOL_SALT << 16 | 3);
+    g.put_u32(rec, ALLOCATION >> 16).put_u32(rec + 4, 1).put_u32(rec + 8, ALLOCATION_START);
+    g.put_u32(rec + 0xc, b3).put_u32(rec + 0x10, b2).put_u32(rec + 0x14, POOL_STAMP - 1);
+    g.put_u32(ALLOCS + 2 * 24 + 0xc, ALLOCATION).put_u32(ALLOCS + 3 * 24 + 0x10, ALLOCATION);
+    g.put_u32(POOL_BITS, 0x3f).put_u32(GEO_ARRAY + 0x38, 6).put_u32(GEO_ARRAY + 0x3c, 6);
     {
         let m: &mut dyn GuestMemory = &mut g;
         let cell = std::cell::RefCell::new(m);
-        let mut pool = world::GuestPool { mem: &cell, made: Some((ALLOCATION, 0x40)), released: Vec::new(), renumbered: false };
+        let mut pool = world::GuestPool { mem: &cell, made: Some((ALLOCATION, 0x40)), orphans: Vec::new() };
         use sim_effects::decals::Allocator;
         assert_eq!(pool.allocate(0x40), ALLOCATION);
         assert_eq!(pool.allocate(0x40), NONE, "one allocation a step");
-        assert_eq!(pool.offset(ALLOCATION), Some((ALLOCATION_UNITS << SHIFT) as usize));
-        assert_eq!(pool.vertex_space(ALLOCATION), Some((ALLOCATION_UNITS << SHIFT) as usize));
+        assert_eq!(pool.offset(ALLOCATION), Some((ALLOCATION_START << SHIFT) as usize));
+        assert_eq!(pool.vertex_space(ALLOCATION), Some((ALLOCATION_START << SHIFT) as usize));
+        assert_eq!(pool.allocations(), [POOL_SALT << 16, POOL_SALT << 16 | 1, b2, b3, POOL_SALT << 16 | 4, ALLOCATION]);
         pool.release(ALLOCATION);
         pool.next_stamp();
-        assert_eq!(pool.released, [ALLOCATION]);
+        assert!(pool.orphans.is_empty());
+        assert_eq!(pool.allocations().len(), 5);
     }
     assert_eq!(g.u32(rec + 0x14).unwrap(), POOL_STAMP, "the stamp before the step");
+    assert_eq!(g.u16(rec).unwrap(), 0, "the slot freed");
+    assert_eq!(g.u32(ALLOCS + 2 * 24 + 0xc).unwrap(), b3, "unlinked");
+    assert_eq!(g.u32(ALLOCS + 3 * 24 + 0x10).unwrap(), b2);
+    assert_eq!((g.u32(POOL_BITS).unwrap(), g.i32(GEO_ARRAY + 0x38).unwrap(), g.i32(GEO_ARRAY + 0x3c).unwrap()), (0x1f, 5, 5));
     assert_eq!(g.u32(GEO + 0x38).unwrap(), POOL_STAMP + 1);
     for k in 0..8 {
         assert_eq!(g.u32(GEO + 0x44 + 4 * k).unwrap(), 0x7fff_ffff);
     }
 }
 
-/// A whole call on the fake guest: its stack arguments read, at most one
-/// allocation at emit's depth, and a decal it keeps whole in the arena:
-/// live, a root in its bucket, owning its allocation.
+/// A whole call on the fake guest: its stack arguments read, no guest
+/// call (the pool and its callbacks are Rust), and a decal it keeps whole
+/// in the arena: live, a root in its bucket, owning its allocation, which
+/// the pool placed in the first gap.
 #[test]
 fn a_call_builds_a_decal_into_the_arena() {
     let s = Seeded { layer: 2, scenario: false, allocates: true, max_overlapping: 0, flags: 0, ..Seeded::new(7) };
@@ -423,22 +491,19 @@ fn a_call_builds_a_decal_into_the_arena() {
     let run = entry::testing::run(&add_chain_entry, g, Regs { esp: STACK, ..regs() }, answer);
     let ret = run.result.expect("the call returns");
     assert_eq!(ret.pop, 0x1c);
-    let targets: Vec<u32> = run.calls.iter().map(|c| c.target).collect();
-    assert!(targets.iter().all(|t| [ALLOCATE, RELEASE].contains(t)), "{targets:x?}");
-    assert!(targets.iter().filter(|&&t| t == ALLOCATE).count() <= 1);
-    if let Some(alloc) = run.calls.iter().find(|c| c.target == ALLOCATE) {
-        assert_eq!(ret.eax & 0xff, 1, "emit allocates only for a gather that left polygons");
-        assert_eq!((alloc.args[0], alloc.args[2]), (GEO, 1));
-        assert_eq!(alloc.args[1] & 0x3f, 0, "whole quads");
-        assert_eq!(alloc.esp(STACK), A - 0x99ac - 16, "emit's depth");
-    }
+    assert!(run.calls.is_empty(), "{:x?}", run.calls.iter().map(|c| c.target).collect::<Vec<_>>());
     let g = run.guest;
-    let kept = targets.contains(&ALLOCATE) && !targets.contains(&RELEASE);
-    if !kept {
+    let rec = ALLOCS + (ALLOCATION & 0xffff) * 24;
+    let owner = g.u32(OWNERS + 4 * (ALLOCATION & 0xffff)).unwrap();
+    if owner == NONE {
+        assert_eq!(g.u16(rec).unwrap(), 0, "an allocation no decal took is released");
         return;
     }
-    let owner = g.u32(OWNERS + 4 * (ALLOCATION & 0xffff)).unwrap();
-    assert_ne!(owner, NONE, "the allocation's owner");
+    assert_eq!(ret.eax & 0xff, 1, "emit allocates only for a gather that left polygons");
+    assert_eq!(u32::from(g.u16(rec).unwrap()), ALLOCATION >> 16, "the block's salt");
+    assert_eq!(g.u32(rec + 8).unwrap(), ALLOCATION_START, "the first gap");
+    assert_eq!(g.u32(rec + 0x10).unwrap(), POOL_SALT << 16 | 2, "linked after the third block");
+    assert_eq!(g.u32(ALLOCS + 2 * 24 + 0xc).unwrap(), ALLOCATION);
     let at = DATA + (owner & 0xffff) * RECORD_SIZE as u32;
     assert_eq!(u32::from(g.u16(at).unwrap()), owner >> 16, "the owner's salt");
     assert_eq!(g.u32(at + 4).unwrap(), ALLOCATION);
@@ -457,7 +522,7 @@ fn a_call_builds_a_decal_into_the_arena() {
         h = g.u32(DATA + (h & 0xffff) * RECORD_SIZE as u32 + 0x34).unwrap();
     }
     assert!(found, "the root is in its bucket (mode {mode}, cluster {cluster})");
-    assert_eq!(g.u32(ALLOCS + (ALLOCATION & 0xffff) * 24 + 0x14).unwrap(), POOL_STAMP, "vertex space stamped");
+    assert_eq!(g.u32(rec + 0x14).unwrap(), POOL_STAMP, "vertex space stamped");
 }
 
 #[test]
@@ -662,17 +727,22 @@ fn lightmap_sample_of_an_object_hit_is_the_lifted_leaf() {
     }
 }
 
-/// The whole entry against the lifted island over seeded worlds: the
-/// callouts, AL, the arena, the owners, the pool's words and vertices, the
-/// stream word, the flood's epoch and active byte.
+/// The whole entry against the lifted island over seeded worlds, the
+/// lifted side running the pool's `0x13d370`, `0x13d830` and their
+/// callbacks: the callouts, AL, the arena, the owners, the pool's record,
+/// blocks, bitmap and vertices, the stream word, the flood's epoch and
+/// active byte.
 #[test]
 fn the_entry_is_the_lifted_island() {
     for seed in 0..64 {
         let s = Seeded::new(seed);
         let mut w = Writes::new();
         world_writes(&mut w, &s);
-        let offset = ALLOCATION_UNITS << SHIFT;
-        let allocate = Stub::new(ALLOCATE, 3, 0xc, if s.allocates { ALLOCATION } else { NONE });
+        if !s.allocates {
+            // Priority 1's bound: every request fails at once.
+            put(&mut w, GEO + 0x48, 1);
+        }
+        let offset = ALLOCATION_START << SHIFT;
         let space = Stub {
             effect: Some((ALLOCS + 5 * 24 + 0x14, POOL_STAMP)),
             ported_esi: Some(FRAME),
@@ -680,8 +750,7 @@ fn the_entry_is_the_lifted_island() {
         };
         let shade = Stub { ported_esi: Some(FRAME), ..Stub::new(SHADE, 1, 4, 0) };
         let flood = Stub { effect: Some((FLOOD_LIST, 0xffff_0000)), ported_esi: Some(NONE), ..Stub::new(FLOOD, 5, 0x14, 1) };
-        let release = Stub::new(RELEASE, 0, 0, 0);
-        let stubs = [allocate, space, shade, flood, release];
+        let stubs = [space, shade, flood];
         let watch = [
             (HEADER, 0x4c),
             (BITS, 0x80),
@@ -689,7 +758,9 @@ fn the_entry_is_the_lifted_island() {
             (GROUP_BLOCK, 0x3c2c),
             (OWNERS, 0x1000),
             (GEO, 0x70),
-            (ALLOCS + 5 * 24, 24),
+            (GEO_ARRAY, 0x4c),
+            (ALLOCS, 6 * 24),
+            (POOL_BITS, 0x80),
             (RNG_RECORD, 8),
             (FLOOD_EPOCH & !0xf, 16),
         ];

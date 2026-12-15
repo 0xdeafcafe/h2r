@@ -316,7 +316,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 - [animation-cache.md](engine/sim-anim/animation-cache.md): the animation cache's data store: retail's carve `0x123230` and the per-map store sized to the loaded map's largest resource
 - [unit-pose.md](engine/engine/unit-pose.md): the unit pose entry, aim channels, angle projection, overlay callouts and return-site fallback
 - [first-person-filters.md](engine/engine/first-person-filters.md): the first-person seat and weapon-slot update `166d75`, including the inline axis filter `11eed0`
-- [sim-effects.md](engine/sim-effects/sim-effects.md): phase 6 effects, particles, contrails and decals ports, always installed, and their parity arm
+- [sim-effects.md](engine/sim-effects/sim-effects.md): phase 6 effects, particles and contrails ports, always installed, and their parity arm
 - [object-functions-native.md](engine/sim-objects/object-functions-native.md): object function exports another game evaluates with its own formulas (flag bit 31), and Halo 1's evaluator behind the seam; research in [the note](games/h1/objects/notes/2026-12-07-h1-function-evaluator.md)
 - [object-update.md](engine/sim-objects/object-update.md): the object update's contracts read from the lifted code (callouts, flag setters, register liveness) and how the phase 3 bodies, native only, keep them
 - [object-update-bodies-core.md](engine/sim-objects/object-update-bodies-core.md): the object update bodies of slices 0, 1, 3 and 4 (walks, function values, post-update shell)
@@ -366,6 +366,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 - [actors-on-live-ground.md](engine/sim-ai/actors-on-live-ground.md): an actor's sector on a terrain patch or a live hull: the place casts, the level's keys carried into a live hit, and every height test an actor above its sector meets (design)
 - [notes/2026-12-14-actors-on-live-ground.md](engine/sim-ai/notes/2026-12-14-actors-on-live-ground.md): what was read for actors on live ground, what no run has shown, and the agent API probe that verifies it (note)
 - [effects-parts.md](engine/sim-effects/effects-parts.md): the effects phase of the tick in Rust: the effect walk, the damage part arm compared with the guest, decal, light and lens flare parts as scene events (`sim-effects`, `sim-bridge`)
+- [page-pool.md](engine/sim-effects/page-pool.md): retail's shared page allocator `0x13d170..0x13d830` as a Rust kernel over its guest record, its owners' callbacks, and what a larger decal pool needs (`sim-effects`, `sim-bridge`)
 - [sound-sim.md](engine/sim-sound/sound-sim.md): the native sound simulation, the Rust sound table on every run: sounds as records with end ticks computed from the tag, no voice state, the host mixer fed from events (`sim-sound`, `sim-bridge`)
 - [sound-instances.md](engine/sim-sound/sound-instances.md): design for the Rust sound instance table: admission and its RNG order, owners, looping sounds, the shared clip decoder, the mixer feed and the staged DirectSound cut (not built)
 - [2026-12-12-lift-removal.md](engine/sim-bridge/notes/2026-12-12-lift-removal.md) identifies native handlers to check before removing lifted bodies.

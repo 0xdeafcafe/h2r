@@ -1996,6 +1996,23 @@ points! { ALL;
     /// Builds a layer's entries (0x18 bytes each) into the caller's buffer;
     /// the count in EAX. Stdcall `(list, arg, layer, buffer)`.
     LAYER_BUILD @ 0x0003_bab0: [fn(list: stack 0, arg: stack 1, layer: stack 2, buffer: stack 3) -> eax ret 16]; "docs/engine/engine/layer-draw.md";
+    /// The page pool's constructor (`sim_effects::page_pool::create`):
+    /// the record, its name, units, unit shift, blocks, the released and
+    /// locked callbacks, a context word and a heap word, `ret 0x24`. The
+    /// decal pool's maker `0x00043890` calls it with `0x500` units of 64
+    /// bytes and `0x400` blocks.
+    PAGE_POOL_NEW @ 0x0013_d170: [fn(pool: stack 0, name: stack 1, units: stack 2, shift: stack 3, blocks: stack 4, released: stack 5, locked: stack 6, context: stack 7, heap: stack 8) -> eax ret 0x24]; "docs/engine/sim-effects/page-pool.md";
+    /// The page pool's renumber at its stamp's ceiling: EAX the record.
+    PAGE_POOL_RENUMBER @ 0x0013_d230: [fn(pool: eax) -> eax ret 0]; "docs/engine/sim-effects/page-pool.md";
+    /// Every block of a page pool released, each through
+    /// `PAGE_POOL_RELEASE`: EAX the record.
+    PAGE_POOL_RELEASE_ALL @ 0x0013_d2b0: [fn(pool: eax) -> eax ret 0]; "docs/engine/sim-effects/page-pool.md";
+    /// A page pool's allocation: stdcall `(record, bytes, priority)`, the
+    /// block's handle or -1 in EAX.
+    PAGE_POOL_ALLOCATE @ 0x0013_d370: [fn(pool: stack 0, bytes: stack 1, priority: stack 2) -> eax ret 0xc]; "docs/engine/sim-effects/page-pool.md";
+    /// A page pool block released, its owner's released callback first:
+    /// EBX the handle, EDI the record.
+    PAGE_POOL_RELEASE @ 0x0013_d830: [fn(handle: ebx, pool: edi) -> eax ret 0]; "docs/engine/sim-effects/page-pool.md";
     /// The engine's qsort: ECX the count, EAX the base, stack `(size,
     /// compare, context)`, `ret 0xc`. The layer build sorts its entries
     /// with it (comparators `0x0003bb80`, `0x0003bbd0` for layer 5).

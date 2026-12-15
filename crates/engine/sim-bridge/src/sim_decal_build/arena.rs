@@ -13,7 +13,7 @@
 use guest_layout::memory::{GuestMemory, MemFault};
 use sim_effects::decals::{ArrayHeader, DecalLimits, Decals, RECORD_SIZE};
 
-use super::{DECALS, GROUPS, OWNERS, STREAM};
+use super::{DECALS, GEOMETRY, GROUPS, OWNERS, STREAM};
 
 /// The datum array's debug fill flag (`+0x2a` bit 3): `datum_delete` fills
 /// a freed element with `0xba` before it zeroes the salt.
@@ -72,6 +72,16 @@ pub(crate) fn gather(m: &dyn GuestMemory, vertices: bool) -> Result<Option<(Aren
     let groups_bytes = m.bytes(groups, limits.groups_bytes())?;
     let owners = m.bytes(OWNERS, limits.allocations * 4)?;
     let pool = if vertices { pool_base(m)? } else { None };
+    if pool.is_some() {
+        // The pool's record (`0x43890`'s `0x13d170` call) must span the
+        // vertex bytes gathered: `DecalLimits::pool_units` of
+        // `pool_shift`.
+        let g = m.u32(GEOMETRY)?;
+        let (units, shift) = (m.u32(g.wrapping_add(0x30))?, m.u32(g.wrapping_add(0x34))?);
+        if (units, shift) != (limits.pool_units() as u32, limits.pool_shift) {
+            return Ok(logging::gap!(None, "decals: the vertex pool is {units:#x} units of 1 << {shift}, not retail's"));
+        }
+    }
     let vertices = match pool {
         Some(base) => m.bytes(base, limits.vertex_bytes)?,
         None => vec![0; limits.vertex_bytes],

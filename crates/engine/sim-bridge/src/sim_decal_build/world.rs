@@ -1,19 +1,20 @@
 //! The builder's traits over guest memory: [`GuestWorld`] reads the level,
 //! the tags and the clock as retail's island does and answers the shade
-//! and the flood; [`GuestPool`] is the vertex pool's allocator at
-//! `[0x509448]` as the store reaches it.
+//! and the flood; [`GuestPool`] is the vertex pool at `[0x509448]` (a page
+//! pool, `sim_effects::page_pool`) as a store step reaches it.
 //!
 //! Neither can call guest code: one host thread drives the guest, so a
 //! guest call is an `await` of the entry (docs/hooking/hooks/feature-engine.md
-//! "Calling code that is still recompiled"). The entry makes the guest
-//! calls around the Rust steps instead:
+//! "Calling code that is still recompiled"). The entry makes the calls
+//! that may reach guest code around the Rust steps instead:
 //!
 //! | Trait call | Retail | Here |
 //! |---|---|---|
 //! | `image_resident` | `0x12ccf0`, `0x12ce00` from setup | answered yes and noted; the entry asks the texture cache after setup and refuses as retail does |
-//! | `allocate` | `0x13d370` from emit | the allocation the entry made before emit, for the bytes emit asks |
-//! | `release` | `0x13d830` | queued; the entry calls `0x13d830` after the step, whose owner callback finds the owner already cleared |
-//! | `next_stamp` | `0x43990` | the stamp and the draw words written here; the wrap's renumber `0x13d230` called before |
+//! | `allocate` | `0x13d370` from emit | the allocation the entry made before emit with `page_pool::allocate`, for the bytes emit asks |
+//! | `release` | `0x13d830` | `page_pool::unlink` in the step: the store ran its half of the owner callback first (`Decals::release`) |
+//! | `next_stamp` | `0x43990` | `page_pool::next_stamp`, with the renumber `0x13d230` at the stamp's ceiling |
+//! | `allocations` | `0x13d2b0`'s walk | `PagePool::live`, in index order |
 //! | `flood_clusters` | `0x14a5b0` from the spread | the collision kernel's Rust body, run on the guest's frame |
 //! | `shade` | `0x0d47d0` from emit | `engine::sim_lightmap::decal::surface_shade` |
 
@@ -28,8 +29,9 @@ use sim_effects::decal_build::{
     Sprite, SurfaceId, SurfaceInfo, VertexId,
 };
 use sim_effects::decals::{Allocator, NONE};
+use sim_effects::page_pool::{self, PagePool, layout};
 
-use super::{FLOOD_ACTIVE, FLOOD_EPOCH, FLOOD_RETURN, GEOMETRY, HIT_WORDS, SITE, STAMP, TAGS, TIME};
+use super::{ALLOCATION_RELEASED, FLOOD_ACTIVE, FLOOD_EPOCH, FLOOD_RETURN, GEOMETRY, HIT_WORDS, SITE, STAMP, TAGS, TIME};
 
 /// The guest's memory for one step, shared by the world and the pool.
 pub(crate) type Shared<'c, 'm> = &'c RefCell<&'m mut dyn GuestMemory>;
@@ -316,22 +318,21 @@ impl DecalShade for GuestWorld<'_, '_> {
     }
 }
 
-/// The vertex pool's allocator at `[0x509448]` for one step.
+/// The vertex pool at `[0x509448]` for one step.
 pub(crate) struct GuestPool<'c, 'm> {
     pub mem: Shared<'c, 'm>,
-    /// The allocation the entry made with `0x13d370`, and its bytes.
+    /// The allocation the entry made with `page_pool::allocate`, and its
+    /// bytes.
     pub made: Option<(u32, u32)>,
-    /// Allocations to give back with `0x13d830` after the step, in order.
-    pub released: Vec<u32>,
-    /// The entry called the renumber `0x13d230` for a stamp at its wrap.
-    pub renumbered: bool,
+    /// Allocations the entry made that emit did not take: the entry
+    /// releases each through the store after emit (`Decals::release`).
+    pub orphans: Vec<u32>,
 }
 
 impl GuestPool<'_, '_> {
     fn record(m: &dyn GuestMemory, allocation: u32) -> Result<(u32, u32), MemFault> {
         let g = m.u32(GEOMETRY)?;
-        let records = m.u32(m.u32(g + 0x64)? + 0x44)?;
-        Ok((g, records.wrapping_add((allocation & 0xffff) * 24)))
+        Ok((g, PagePool::at(g).block_at(m, allocation)?))
     }
 }
 
@@ -350,7 +351,7 @@ impl Allocator for GuestPool<'_, '_> {
         match self.made.take() {
             Some((allocation, made)) if made == bytes => allocation,
             Some((allocation, made)) => {
-                self.released.push(allocation);
+                self.orphans.push(allocation);
                 logging::gap!(NONE, "decal emit: asked {bytes:#x} bytes of the pool, and the entry allocated {made:#x}; the decal is dropped")
             }
             None => logging::gap!(NONE, "decal emit: asked {bytes:#x} bytes of the pool the entry did not allocate; the decal is dropped"),
@@ -375,39 +376,47 @@ impl Allocator for GuestPool<'_, '_> {
         offset_of(&**m, allocation).unwrap_or_else(|f| logging::gap!(None, "decals: allocation {allocation:#x}'s record is unreadable ({f:?})"))
     }
 
+    /// `0x13d830` for an allocation whose owner the store released: the
+    /// store's half of the callback `0x43820` is done, so only the pool's
+    /// unlink runs. A pool whose callback is not the store's logs a gap
+    /// (no guest code runs inside a step) and still unlinks.
     fn release(&mut self, allocation: u32) {
-        self.released.push(allocation);
+        let mut m = self.mem.borrow_mut();
+        let m: &mut dyn GuestMemory = &mut **m;
+        let r = (|| -> Result<(), MemFault> {
+            let g = m.u32(GEOMETRY)?;
+            let callback = m.u32(g + layout::RELEASED)?;
+            if callback != 0 && callback != ALLOCATION_RELEASED.base {
+                logging::gap!((), "decals: the vertex pool's released callback is {callback:#x}, not the store's; it is not called");
+            }
+            page_pool::unlink(m, g, allocation).map(|_| ())
+        })();
+        if let Err(f) = r {
+            logging::gap!((), "decals: allocation {allocation:#x} is not released: its block is unreadable ({f:?})");
+        }
     }
 
+    /// `0x13d2b0`'s order: the live blocks by index.
     fn allocations(&self) -> Vec<u32> {
-        // The map's end calls `0x13d2b0` itself (`hooks::dispose_map`).
-        logging::gap!(Vec::new(), "decals: the pool's allocations are the allocator's to walk (0x13d2b0)")
+        let m = self.mem.borrow();
+        let m: &dyn GuestMemory = &**m;
+        let r = (|| -> Result<Vec<u32>, MemFault> { PagePool::at(m.u32(GEOMETRY)?).live(m) })();
+        r.unwrap_or_else(|f| logging::gap!(Vec::new(), "decals: the vertex pool's blocks are unreadable ({f:?})"))
     }
 
+    /// `0x43990`.
     fn next_stamp(&mut self) {
         let mut m = self.mem.borrow_mut();
         let m: &mut dyn GuestMemory = &mut **m;
-        let renumbered = self.renumbered;
         let r = (|| -> Result<(), MemFault> {
             let g = m.u32(GEOMETRY)?;
-            if !renumbered {
-                let stamp = m.u32(g + 0x38)?;
-                m.set_u32(g + 0x38, stamp.wrapping_add(1))?;
-            }
-            for k in 0..8 {
-                m.set_u32(g + 0x44 + 4 * k, STAMP_WRAP)?;
-            }
-            Ok(())
+            page_pool::next_stamp(m, g)
         })();
         if let Err(f) = r {
             logging::gap!((), "decals: the pool's stamp is unwritable ({f:?})");
         }
     }
 }
-
-/// The stamp at which `0x43990` renumbers instead of stepping, and the
-/// value it writes into the eight draw words.
-pub(crate) const STAMP_WRAP: u32 = 0x7fff_ffff;
 
 /// The draw's allocator: each live record's allocation placed where the
 /// last step found it.

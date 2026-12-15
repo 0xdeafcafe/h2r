@@ -82,10 +82,10 @@ The seven stack words, read at the four call sites of `DECAL_CREATE` and from th
 | Entry | Kind | Rust |
 |---|---|---|
 | `0x17ee20` `add_chain` | async | per link: `setup`, `frame_build_own`, gather, emit; AL 1 when a link's gather left a polygon |
-| `0x17d690` update | async | `Decals::update`, the releases after |
+| `0x17d690` update | async | `Decals::update`; the stamp step and the releases write the pool inside the step |
 | `0x17d520` flush | async | `Decals::flush` |
 | `0x17d710` cluster release | async | `Decals::release_permanent` |
-| `0x17d330` map end | async | `Decals::drop_flags(true)`, then the allocator's `0x13d2b0` |
+| `0x17d330` map end | async | `Decals::dispose_map`: the flags dropped, every allocation released in the pool's index order, the array invalid |
 | `0x17d350` place | async | `0x14a280` per unclustered record, then `Decals::place_unclustered` |
 | `0x17d440` unplace | async | `0x23aa70`, then `Decals::unplace_all` |
 | `0x17d190`, `0x17d2e0`, `0x17d5f0`, `0x17d810` | sync | `rebuild_owners`, `reset`, `drop_flags`, `delete_chain` |
@@ -94,20 +94,20 @@ The seven stack words, read at the four call sites of `DECAL_CREATE` and from th
 
 **The arena is the saved form.** Each step gathers a `Decals` from the record array `[0x4ea950]`, the group block `[0x4ea94c]`, the owner table `0x4c8798` and, when it writes vertices, the pool `[[0x509444]+4] | 0x80000000` (`arena.rs`). After the step it writes back only what changed: header words, 4-byte runs of records, the live bitmap bit on a liveness change, the debug fill on a freed slot when the array asks for it, the groups, the owners, 16-byte runs of vertices. Checkpoint save and revert, the full restore, snapshots and the arena hash carry the store with no hook of their own. The draw reads a copy of the last step's store (`lend`); `CACHE_TAGS_LOAD`, `GAME_STATE_REVERT`, `GAME_STATE_FINISH_CALLBACKS`, a snapshot load and a lifecycle step that skips the vertices drop it until the next step.
 
-**Guest calls around the Rust.** The builder's traits are synchronous, so a guest call cannot sit inside them. The entry makes each one before or after the Rust step, at retail's stack depth below `A = (entry_esp - 4) & !7`:
+**Guest calls around the Rust.** The builder's traits are synchronous, so a guest call cannot sit inside them. The entry makes each one that may reach guest code before or after the Rust step, at retail's stack depth below `A = (entry_esp - 4) & !7`; the pool's calls are Rust ([page-pool.md](page-pool.md)):
 
 | Trait call | Retail | Here | Depth below `A` |
 |---|---|---|---|
 | `image_resident` | `0x12ccf0`, `0x12ce00` inside setup | answered yes and noted; the entry checks the image's stamp after setup and calls the two, refusing as retail does | `0x59d8` |
-| `allocate` | `0x13d370` inside emit | made before emit for the bytes emit will ask, counted by emit's own early refusals; a mismatch logs a gap and drops the decal | `0x99ac` |
-| `release` | `0x13d830` | queued, called after emit; its owner callback finds the owner already cleared | `0x99ac` |
-| `next_stamp` | `0x43990` | written in Rust; the wrap's renumber `0x13d230` is called before the step | the caller's |
+| `allocate` | `0x13d370` inside emit | `page_pool::allocate` before emit, for the bytes emit will ask (counted by emit's own early refusals), the store's two callbacks in Rust; a mismatch logs a gap and drops the decal, and an allocation emit did not take is released through the store | `0x99ac` |
+| `release` | `0x13d830` | the store's half of the callback (`Decals::release`), then `page_pool::unlink`, inside the step | none |
+| `next_stamp` | `0x43990` | `page_pool::next_stamp`, the renumber `0x13d230` at the ceiling | none |
 | `flood_clusters` | `0x14a5b0` from the spread | the collision kernel's Rust body (`clusters::spatial::dispatch`) on a frame written as the spread writes it: epoch, return `0x180bbd`, five arguments, the active byte. A decline logs a gap and drops the decal | `0x9dd8` |
 | `shade` | `0x0d47d0` | `surface_shade` with `Under::Retail { esp, placement }` | `0x99b4` |
 
-The allocator `0x13d170` at `[0x509448]` stays lifted and its records are read and written as guest words (`GuestPool`). Init `0x17d220` and dispose `0x17d2a0` stay lifted: they make and free the blocks.
+The vertex pool at `[0x509448]` is a page pool ([page-pool.md](page-pool.md)): its record and blocks stay guest words, and `GuestPool` and the page pool's entries write them as retail does. The arena's gather refuses a pool whose units or shift are not `DecalLimits::RETAIL`'s. Init `0x17d220` and dispose `0x17d2a0` stay lifted: they make and free the blocks.
 
-Departures from retail's guest-visible state: the MXCSR and x87 sticky flags the Rust arithmetic raises are not written back; dead stack differs (the deferred releases' frames, the flood's first argument carries the cluster with a zero high half where retail leaves the radius's, the shade's colour slot in emit's frame).
+Departures from retail's guest-visible state: the MXCSR and x87 sticky flags the Rust arithmetic raises are not written back; dead stack differs (`0x13d370`'s frame, the flood's first argument carries the cluster with a zero high half where retail leaves the radius's, the shade's colour slot in emit's frame).
 
 ## State and ownership
 
@@ -117,7 +117,7 @@ The brief lists 19 globals the island touches that code outside it writes. The i
 |---|---|---|---|---|
 | `0x4ea950` | decal datum array header | writes records through it | guest arena, written by `DecalSink` | guest |
 | `0x4ea94c` | bucket table, overlap history (24 entries of `0x2c` at `+0x380c`: tag, position, radius, `0x510c80` vec3 at `+0x14`, site at `+0x20`, expiry at `+0x24`, stamp at `+0x28`), kept counts | writes history and counts; reads the stamps back | guest arena | guest |
-| `0x509448` | pool allocator | reads `+0x34`, `+0x38`, `+0x64`; allocates through `0x13d370` | guest; allocator stays lifted | guest |
+| `0x509448` | the vertex pool's record | reads `+0x34`, `+0x38`, `+0x64`; allocates through `0x13d370` | guest; written by `sim_effects::page_pool` ([page-pool.md](page-pool.md)) | guest |
 | `0x509444` | vertex stream header | read by `DECAL_VERTEX_SPACE` | guest | guest |
 | `0x4c8798` | allocation's owning decal, `0x400` words | **writes** | guest | guest |
 | `0x4e7408` | RNG block pointer | **writes** the seed at `+4` | guest; draws through `sim_effects::random` | guest |
@@ -132,7 +132,7 @@ The brief lists 19 globals the island touches that code outside it writes. The i
 | `0x4e6488` | texture cache frame stamp, compared with the image's `+0x70` | reads | guest; the cache stays lifted; render-paced, risk 4 | guest |
 | `0x407488`, `0x408648` | device words | read only by `DECAL_VERTEX_SPACE` | not read: `decal_pool` drops the device step | none |
 
-**Decision: no global becomes a Rust-owned store in this port.** Records, pool, buckets, history and the owner table are persistent sim state that the decal update ports (`engine::sim_effects::decals`), checkpoints, the world teardown and the renderer read in guest memory, so rule (c) of [sim-rewrite.md](../sim-rewrite.md) "Who owns state" keeps them there. Their move to a store is lane L7 of [world-teardown.md](../engine/world-teardown.md), which flips every reader at once. The builder writes through one trait so that move changes one implementation.
+**Decision: no global becomes a Rust-owned store in this port.** Records, pool, buckets, history and the owner table are persistent sim state that the decal lifecycle, checkpoints, the world teardown and the renderer read in guest memory, so rule (c) of [sim-rewrite.md](../sim-rewrite.md) "Who owns state" keeps them there. Their move to a store is lane L7 of [world-teardown.md](../engine/world-teardown.md), which flips every reader at once. The builder writes through one trait so that move changes one implementation.
 
 | Rust state | Kind (sim-rewrite §2) | Replaces |
 |---|---|---|
@@ -266,7 +266,7 @@ The 10 calls into Rust become direct Rust calls on the same guest memory, in ret
 | From | To | Count | Rust |
 |---|---|---:|---|
 | `basis_from_plane` | `VECTOR_PERPENDICULAR` `0x11d000` | 1 | `frame::vector_perpendicular`, which `sim-bridge`'s hook of the same point sits above and so cannot lend; proved against the lifted body |
-| `record_new` | `datum_new`, `datum_delete`, `DECAL_LINK_BUCKET` | 3 | `guest_layout::datum`, `engine::sim_effects::decals` link |
+| `record_new` | `datum_new`, `datum_delete`, `DECAL_LINK_BUCKET` | 3 | `guest_layout::datum`, `Decals` link |
 | `record_clone` | `datum_new`, `DECAL_LINK_BUCKET` | 2 | the same |
 | `clip_surface` | `COLLISION_PLANE_FETCH` `0x14a300`, `COLLISION_GEOMETRY_TEST` `0x11e5e0` | 2 | ported in the builder over `DecalWorld`: `frame::surface_plane` (the plane, negated for a flipped surface) and `clip::segment_reaches_sphere` |
 | `spread_clusters` | `COLLISION_CLUSTER_FLOOD` `0x14a5b0` | 1 | `sim-collision` flood; the port sets the epoch and active byte itself, as retail does |
@@ -378,7 +378,7 @@ None of the lanes is scheduled (see Status). When they run, A goes first and fix
 | # | Question or risk | Resolve by |
 |---|---|---|
 | 1 | `gather` is the largest and least regular member (two worklists, in-place compaction, plane grouping). A wrong visit order still yields plausible decals | parity on the corner shots; rung 1b compares the soup's effect on the pool, and lane C adds a 1a case per worklist arm |
-| 2 | The record flag bit 0 ("kept") and the counts at `+0x3804`, `+0x3808` are named from the trim logic; the update ports may read them | check `engine::sim_effects::decals` (lane B) |
+| 2 | The record flag bit 0 ("kept") and the counts at `+0x3804`, `+0x3808` are named from the trim logic; the update ports may read them | check `sim_effects::decals::lifecycle` |
 | 3 | The oracle must answer the four shade callees from the store on the lifted side, or 1b and 2 differ wherever a block was not resident at capture | lane E, with the `sim_lightmap` hook's owner; until then 1b and 2 pass only on traces with the blocks resident |
 | 4 | Texture residency in the tick: with stack 4 clear, `setup` refuses a decal whose bitmap the texture cache does not hold (`0x4e6488`, `0x12ccf0`, `0x12ce00`). The cache is render-paced, so two peers, or a drawn and a headless run, can differ in records and in draws on the `+4` stream. Retail does the same and bar E keeps it | run the render-blind gate on `decal-wall`; if it differs, `DecalWorld` answers residency for the tick (always resident) as a named, switchable departure, decided by the coordinator |
 | 5 | The stamp is the present counter's absolute low word. Loading frames add to the counter outside gameplay, so two peers can enter the first tick with different words, and the history sits in the arena | `h2 sim diff` of two runs of one scenario with different load times; if the digests differ, the counter's start is `tick_writes`' to fix, not the builder's |
@@ -387,7 +387,7 @@ None of the lanes is scheduled (see Status). When they run, A goes first and fix
 ## Not verified
 
 - Everything above is read from disassembly; no function has run under a differential.
-- `sim_decal_build` has not been booted. Its differential reaches one link over a two-surface BSP with no matrix; it does not reach a chain, a flood that declines, the real allocator and its owner callbacks, the residency calls, the lifecycle entries or the shade's lightmap path.
+- `sim_decal_build` has not been booted. Its differential reaches one link over a two-surface BSP with no matrix; it does not reach a chain, a flood that declines, an eviction from a full pool, the residency calls, the lifecycle entries or the shade's lightmap path.
 - `emit`, `pack_vertex_word`, the colour leaves, `surface_shade`, `lightmap_sample` and the store draw source have unit tests only; none has run against the lifted body.
 - That `0x17d5e0` is driven by cluster activation: it is an address-taken callback (world-teardown.md row 37) whose body compares two cluster bit vectors; its driver was not read.
 - The meaning of stack 4 beyond its two uses, and `emit`'s use of it.

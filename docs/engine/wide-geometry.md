@@ -16,7 +16,7 @@ only Rust turns an id into geometry.
 | Collision surfaces, planes, 2D nodes per BSP | 32,767 | the tag's bit-15 flagged `u16` (`h1-convert/src/collision.rs` `MAX_FLAGGED`) | W3 |
 | Collision edges and vertices per BSP | 65,535 | `u16` tag fields | W3 |
 | Surface in a physics key | 16 bits, 13 under a placement | the key packing ([mopp.md](../formats/mopp/mopp.md), "Keys") | W4 |
-| Decal vertices, kept decals, work list, spread | `0x14000` bytes, 128 and 256, `0x400` vertices, `0x200` clusters | the lifted builder and its guest pool ([decal-builder-port.md](sim-effects/decal-builder-port.md)) | W5 |
+| Decal vertices, kept decals, work list, spread | `0x14000` bytes, 128 and 256, `0x400` vertices, `0x200` clusters | the Rust builder over the guest arena and its page pool ([decal-builder-port.md](sim-effects/decal-builder-port.md), [page-pool.md](sim-effects/page-pool.md)) | W5 |
 | Clusters and portals per structure, visible clusters | 512, 512, 128 | visible-set row width, the render record's 9-bit field, `visibility::flood::MAX_REGIONS` | W6, left out |
 | Structures per scenario | 16 | the scenario's slots | none: W3 ends the need |
 
@@ -489,7 +489,7 @@ refused. No slice can ship a map that half works.
 | **W2** typed ids | the id newtypes and boundary functions through `sim-collision`, `sim-collision-bridge`, `scene-extract` and `sim-havok::structure`; no behaviour change | none | the existing differentials, unchanged |
 | **W3** wide collision | `Bsp` with `u32` ids; the `wgeo` collision block as a decode source (`Bsp::from_wide`) and the level's install (`sim_collision::wide_level::install`); `WideHit` and its store; entries A to J on a wide BSP, J writing its hit as a live hull's; the three readers of "Ids at the guest boundary" | none; no entry has a lifted fallback ([collision-queries.md](sim-collision/collision-queries.md), "Bails and stats") | collision twin, subdivision twin; on synthetic BSPs, `a_retail_bsp_answers_the_same_through_the_block` and `a_bsp_past_every_retail_cap_answers_with_its_ids` |
 | **W4** physics on wide surfaces | built (W4a): `level_geo::physics` (the type 7 key, `StructureGeo`), the collidables built at install, and type 7 keys answered by the two entries that answer live faces (`HAVOK_LEVEL_KEYS` `0x1eece0`, `HAVOK_LEVEL_CHILD` `0x1ef950`) and the ray's level callbacks, the polygon written as `sim_havok::structure::build_live_bits` writes one; the cap `physics`, off. Built (W4b-1): the builder `0x1edd00` whole, on every map, its lifted body pruned. Not built (W4b): the level-mesh agents (`0x2ea410`, `0x2eb990`, `0x2fa2f0`, `0x2faa60`, `0x2fb150`) | on a wide map the lifted key filter and getter are never reached; the five agents leave for every map | disc polygon sweep through both sources; the weld oracle (`sim_physics`) installed against a trace |
-| **W5** decals | the `Decals` store and the builder over `LevelGeo` ([Decals](#decals)) | the island under `0x17ee20` (18 functions), the pool allocator | decal differential |
+| **W5** decals | the `Decals` store and the builder over `LevelGeo` ([Decals](#decals)) | the island under `0x17ee20` (18 functions), the vertex pool in the game-state arena | decal differential |
 | **W6** clusters past 512 | visible-set rows and flood pools sized from the map; object marks in Rust | the guest's 512-entry mark array | left out until a map needs it |
 | **W7** converters | `h1-convert` and `h3-convert` write `wgeo` for a level past a cap. With W1: the render block, the part-table sections and empty leaf runs, and the spill clusters go (their link portals, sound, atmosphere and sky inheritance, zone relinking and lighting layout). With W3: the zone partition and cut, the campaign slot switches and the merge budgets, which the collision caps hold. With W4: the `sbsp`'s MOPP over the collidables, keyed type 7 in `level_geo::physics::order` | none | each converted level's render census and query sweep |
 
@@ -510,7 +510,7 @@ the 18 functions stays the reference for behaviour.
 | Piece | Today | Design |
 |---|---|---|
 | Records, buckets, overlap history, kept counts | `Decals`, gathered from the guest arena (`0x4ea950`, `0x4ea94c`) each step and written back | `sim_effects::decals::Decals`, saved with checkpoints (lane L7 of [world-teardown.md](engine/world-teardown.md)) |
-| Vertices | `0x14000` bytes at the top of the game-state arena, through the lifted allocator | a `Vec` in the store, sized by `DecalLimits::vertex_bytes` |
+| Vertices | `0x14000` bytes at the top of the game-state arena, a page pool (`sim_effects::page_pool`) over its guest record | a `Vec` in the store, sized by `DecalLimits::vertex_bytes` |
 | Builder | `sim_effects::decal_build`, run by the entry `0x17ee20` over the guest BSP | `sim_effects::decal_build`: setup, gather, clip, emit as functions over slices |
 | Neighbour surfaces | `gather`'s flood by edge with a sphere test per surface | the same flood over `LevelGeo`'s edge-to-surface pairs |
 | Shade | `engine::sim_lightmap::decal` over the lightmap store | `sim_lightmap`'s store |
@@ -530,7 +530,7 @@ shared edge.
 | Built | Where | From |
 |---|---|---|
 | `Decals`, `DecalLimits::RETAIL`, guest bytes both ways | `sim_effects::decals` | the arena blocks, the owner table `0x4c8798` |
-| Init, dispose, the map's reset and end, the owner rebuild, the cluster moves, the flush, the flag drop, the tick, the cluster's release, the chain delete | `decals::lifecycle` | `0x17d220`, `0x17d2a0`, `0x17d2e0`, `0x17d330`, `0x17d190`, `0x17d350`, `0x17d440`, `0x17d520`, `0x17d5f0`, `0x17d690` (`0x17cc60`, `0x17ccd0`), `0x17d710`, `0x17d810` |
+| Init, dispose, the map's reset and end, the owner rebuild, the cluster moves, the flush, the flag drop, the tick, the cluster's release, the chain delete | `decals::lifecycle` | `0x17d220`, `0x17d2a0`, `0x17d2e0`, `0x17d330`, `0x17d190`, `0x17d350`, `0x17d440`, `0x17d520`, `0x17d5f0`, `0x17d690` (with the root update and lifetime step `0x17cc60`, `0x17ccd0`), `0x17d710`, `0x17d810` |
 | `record_new`, `keep_trim`, `record_clone`, `spread_clusters` | `decals::records` | `0x17cfa0`, `0x17ce60`, `0x17d100`, `0x180b60` |
 | `DecalWorld`, `DecalRng`, `Fpu`, `Frame`, `DrawCache`, `WorkList`, `ClipScratch`, `Refusal` | `sim_effects::decal_build` | `add_chain`'s frames, the stream word, the BSP reads |
 | Setup: the overlap gate and history slot, the basis, the three draws, the sprite or square extents, the residency refusal | `decal_build::setup` | `0x17ef10`, `0x17cb00`, `0x142390`, `0x11d000` |
@@ -540,15 +540,17 @@ shared edge.
 | Emit: the lift, the quads, the record, the vertex words, the fan, the object transform, the colour, the spread | `decal_build::emit` | `0x180d80`, `0x180c60`, `0x30bf0`, `0x131c20`, `0x1318d0`, `0x131a00`, `0x131ed0` |
 | The shade: the default colour, the structure hit, the lightmap texel; a wide surface logs a gap and takes the default | `engine::sim_lightmap::decal`, `sim_lightmap::sample::lightmap_sample` | `0x0d47d0`, `0x0d16d0` |
 | The draw over the store, chosen by `install_store` | `scene_extract::decals` | the guest walk of `0x4c152c` and the pool |
-| The entry, the lifecycle hooks, the arena gather and write-back, the pool's allocator over the guest's | `sim_bridge::sim_decal_build` | `0x17ee20`; `0x17d190`, `0x17d2e0`, `0x17d330`, `0x17d350`, `0x17d440`, `0x17d520`, `0x17d5f0`, `0x17d690`, `0x17d710`, `0x17d810`; `0x43820`, `0x43850` |
+| The entry, the lifecycle hooks, the arena gather and write-back, the store's view of the pool | `sim_bridge::sim_decal_build` | `0x17ee20`; `0x17d190`, `0x17d2e0`, `0x17d330`, `0x17d350`, `0x17d440`, `0x17d520`, `0x17d5f0`, `0x17d690`, `0x17d710`, `0x17d810`; `0x43820`, `0x43850` |
 
 The game runs them: `0x17ee20` and the lifecycle are Rust entries that
 replace the guest ([decal-builder-port.md](sim-effects/decal-builder-port.md),
 "The entry and its hooks"). The arena stays the store's saved form, so
 checkpoints, snapshots and the arena hash carry it with no hook of their
-own. The vertex pool's allocator (`0x13d170` at `[0x509448]`) stays
-lifted, reached through `decals::Allocator`; the store answers its two
-callbacks (`0x43820`, `0x43850`). Init `0x17d220` and dispose `0x17d2a0`
+own. The vertex pool (`0x13d170`'s record at `[0x509448]`) is a page pool in
+Rust over the guest record ([page-pool.md](sim-effects/page-pool.md)),
+reached through `decals::Allocator`; the store answers its two callbacks
+(`0x43820`, `0x43850`) in Rust. A larger pool is in page-pool.md,
+"Limits". Init `0x17d220` and dispose `0x17d2a0`
 stay lifted. The builder reads the guest's BSP, so a wide map's
 `LevelGeo` is not its world yet.
 
