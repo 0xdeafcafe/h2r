@@ -58,8 +58,64 @@ decodes the real instructions with iced-x86, so the flag masks never count.
 
 | Row | What the run must show |
 |---|---|
-| A13, **run** | every other listed immediate in the ~1,300 functions that name `0x4e0300`; only the six candidates above were read |
-| A4, A5, **run** | the complete list of functions that name an address in `0x4de2f8..0x4e0300`, against the five unported and seven ported readers |
+| A13, A4, A5, **run** | `cargo xtask census-slots --limit-sites` exits 0: every row the census finds is one read in "Limit sites" below |
 | B2, **run** | the other 126 readers of `[0x51e9b8]`: any `0x200` or `0x1ff` among them |
 | B4, B5, **run** | `0x76` and `0x106470` outside `0x22c830` and `0x146b30` |
 | A11 | whether anything indexes the `0x800`-byte block by cluster index (the 512-cluster reading) |
+
+## 2026-12-15: limit sites for a pool of 4,096
+
+Commit: base `742c5a09dd`, the gather port `e5b88903bb`. Image: the retail
+`disc/default.xbe`.
+
+Method. The 1,411 lifted functions that name an object global (`0x4e0300`,
+`0x4de2ec`, `0x4de2d0`, the reference lists `0x4de2d4..0x4de2e8`) or the
+marks (`0x4de2f8..0x4e0300`) were disassembled whole, as above, and every
+`0x800`, `0x7ff`, `0x802`, `0x2000` and `0x100000` in them read. The lifted
+C alone misses compares: the lifter folds a `cmp` or `test` immediate into
+its lazy-flag helpers. `or` sites are flags set, not counts, and the census
+does not count them (`d74e0`, `dbfb0`, `18a7b0`, `1d5940`, `1e4290`,
+`bc100`, `11a770`).
+
+`cargo xtask census-slots --limit-sites` prints the same rows with the
+status kept in `LIMIT_SITES` (`crates/tools/xtask/src/census_slots.rs`),
+and exits 1 on a row nobody read. It has not been run here (no cargo in
+this lane); its snapshot is `crates/tools/xtask/testdata/census-limit-sites.tsv`
+once `H2_UPDATE_SNAPSHOTS=1` writes it.
+
+| Site | Instruction | At 4,096 | Status |
+|---|---|---|---|
+| `0x9d4f7`, `0x9d5dc` (`9d450`) | `test edi, 0x800`, `test edi, 0x2000` | update flag bits of the argument | harmless |
+| `0xa1fa0` (`a1f70`) | `and eax, 0x7ff` | flags argument mask | harmless |
+| `0xa2163`, `0xa21a6` (`a2140`) | `and ebx, 0x7ff`, `and eax, 0x800` | flags | harmless |
+| `0xa3e59` (`a3df0`) | `test edi, 0x800` | a flag | harmless |
+| `0xb67e1`, `0xb67f5`, `0xb684f`, marks `0xb6854` (`b67c0`) | `mov eax, 0x800`, `mov eax, 0x100000`, `mov ecx, 0x802` | the pool, the heap, the marks clear: breaks | open, another lane ports `b67c0` |
+| `0xbdf4b` (`bdef0`) | `test edi, 0x800` | `1 << 11`, object type 11 | harmless |
+| `0xbf272` (`bf240`) | `cmp edi, 0x800; jae` | the collector's root gather stops at 2,048: roots past them are never collected | ported (`collect_gather`, `e5b88903bb`) |
+| `0xbf3ee` (`bf380`) | `mov edx, 0x800` | free-slot test | ported (`collect`, `ObjectLimits`) |
+| `0xcea5c` (`cea00`), `0xfff22` (`ffc60`) | `push 0x2000` | network update flag to `b58c0` | harmless |
+| `0xea41e` (`ea1f0`), `0xea9f2` (`ea8e0`), `0x107323` (`1071e0`) | `push 0x800` | network update flag to `b58c0`, ORed into the entity's flags | harmless |
+| `0x191cb2` (`19188c`) | `add eax, 0x800` | `0x800 + object index` is a HUD prompt key; retail's key ranges (`0x10+`, `0x800+`, `0x1000+`, `0x8000+`, `0x10000+`) overlap already, and a clash only skips a prompt's fade and sound restart (`24ca1d`, `+0x448`) | harmless |
+| `0x1a5595` and marks (`1a54a0`) | `push 0x800` | `bb430`'s capacity into a stack array at `esp+0x420`: breaks | open, another lane ports `1a54a0` |
+| marks (`14b6a0`) | | a marks reader | open, another lane ports `14b6a0` |
+| `0x1cabdb` (`1cabc0`) | `mov ebx, 0x800` | the cluster reference lists | open, another lane scales `1cabc0` |
+| `0x1d7137` (`1d70d0`) | `mov esi, 0x802` | collision flags for `1d8d60` | harmless |
+| marks (`bb050`, `bb430`, `bec70`, `13c5a0`) | | marks readers | ported (typed entries over `sim_objects::marks`) |
+| marks (`263210`, `269250`, `269580`, `269870`, `269e60`, `26a740`) | | marks readers | ported (sim-ai over `sim_objects::marks`) |
+
+Ruled out besides:
+
+- `18e340` resizes a heap block from the heap's header (`+0x28`, `+0x2c`):
+  it scales with the heap.
+- The `0x100000` outside `b67c0` are `or` flags (`bc100`, `11a770`).
+- The only static array indexed by an object index is the marks. `23de50`
+  indexes `0x4e61cc`, `0x4e61dc` by player. The `& 0xffff`-indexed arrays
+  `0x4c8798` (`43820`, `17cfa0`), `0x4e9b38` (`162fd0`, below 16),
+  `0x4b62b0` and `0x51f0f0` (`1c7f0`) take indices from other data.
+- The stack bitsets of `e1b60`, `113980`, `1d3920`, `1d5940` and `275380`
+  index model or cluster data. The lifted callers of `bb050` (`109580`,
+  `11c5f0`, `1508e0`, `151110`, `1ac610`, `2c0d60`) pass small query
+  capacities into small frames. The decal passes `1c8700` and `1c88c0` cap
+  at `0x100` decals.
+- `bf2c0`, the root pass's `main`, takes one handle a call from the end of
+  the gathered list and needs no count; no pass reads the scratch size.

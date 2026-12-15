@@ -288,6 +288,11 @@ runs the lifted `bf1c0` under the lifted `bf380`,
 `object_callouts` run them at `scaled(4096, 0x200000)`: the gather takes
 all 4,096 roots into a `4010`-byte scratch in a `4224`-byte frame.
 
+The other lifted sites that hold the pool's size, and whether a pool of
+4,096 breaks them, are in the
+[slot-count census](notes/2026-12-15-slot-count-census.md), "Limit
+sites" (`cargo xtask census-slots --limit-sites`).
+
 `collect` counts what it does in `object_callouts::collect_counts`: the
 runs by mode (mode 3 split by its trigger, heap or slots), the runs that
 pick no mode, the gate's no answers that end a run, and the passes'
