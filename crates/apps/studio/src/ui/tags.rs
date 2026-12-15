@@ -368,7 +368,9 @@ fn access_band(ui: &Ui, app: &mut App, st: &mut TagsUi, t: &TagEntry, key: &TagK
 /// that extends it (`flag_base_bump`), or the same folder. Where to edit an
 /// object whose own layout blocks it: its model, shaders and bitmaps.
 pub(crate) fn related_path(this: &str, other: &str) -> bool {
-    let split = |p: &str| p.rsplit_once('\\').unwrap_or(("", p));
+    fn split(p: &str) -> (&str, &str) {
+        p.rsplit_once('\\').unwrap_or(("", p))
+    }
     let ((dir, leaf), (other_dir, other_leaf)) = (split(this), split(other));
     let (leaf, other_leaf) = (leaf.to_ascii_lowercase(), other_leaf.to_ascii_lowercase());
     other_leaf == leaf

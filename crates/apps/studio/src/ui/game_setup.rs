@@ -700,7 +700,7 @@ fn mode_head(ui: &Ui, app: &App, mode: MapMode, dirty: bool, refusal: Option<Str
         MapMode::Siege => Saved::Siege,
     };
     let flipped = controls::action_group(ui, |row| {
-        save_row(row, app, &format!("{}-save", mode.word()), false, refusal.clone(), what, actions);
+        save_row(row, app, &format!("{}-save", mode.word()), refusal.clone(), what, actions);
         // The test runs what Save would write: refused for the same reason.
         let test = format!("{} {}", icon::PLAY, mode.playtest_label());
         if row.action_off(&test, &format!("{}-playtest", mode.word()), refusal.as_deref()) {
