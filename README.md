@@ -2,6 +2,8 @@
 
 Halo 2. The original Xbox one, from 2004. Recompiled to run natively on macOS and Linux. Bring your own disc.
 
+On top of that: bots, the original multiplayer back online, a rewritten lighting and simulation engine with dynamic bounce lighting, VR, and [ick](#studio), a whole new editing suite built so agents can drive it as well as you can.
+
 I wrote a static recompiler that takes `default.xbe` off your Halo 2 disc, lifts all 18,700-odd functions to C and gets Clang to compile the lot into a native library. A Rust runtime stands in for the Xbox underneath it, with a [wgpu renderer](docs/engine/native-render/native-renderer.md). No emulator in sight.
 
 You can also play Blood Gulch from Halo 1, with Halo 2's vehicles, in VR. Or play Slayer on Guardian from Halo 3 with Halo 1's health bar. It's all running in Halo 2.
