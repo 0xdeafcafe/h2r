@@ -1,0 +1,485 @@
+//! The contact commit (`sim_havok::commit::Commit`) on the cases its arm
+//! once sent to the lifted `0x00318c10`, against the lifted call.
+//!
+//! A seeded manager is laid out at free addresses: a constraint with no
+//! point yet, of each class (the contact constraint, Halo's event and
+//! scaled ones), its two bodies in the world's fixed island or in one or
+//! two others, each active or not, and listeners on the world's activation
+//! (`+0x78`), constraint (`+0x60`) and contact (`+0xb4`) arrays and on each
+//! body's activation array (`+0x70`), some null, some clearing their own
+//! entry, a contact listener sometimes rejecting the contact. Every
+//! listener and the manager's removal are one stub, which logs its `ecx`,
+//! argument, `esp` and return address. The lifted call runs with the stubs
+//! answered in the interpreter; the model runs as a [`Commit`] that stops
+//! at each stub, which the test answers on the model's memory before the
+//! next advance. Registers, both logs and every byte outside the dead
+//! stack must agree. Without the image the tests return.
+#![cfg(feature = "differential")]
+
+use ir::interp::{Cpu, FlatMemory};
+use lifted::Code as _;
+use lifted::image::{Image, Rng};
+use sim_havok::commit::{self, Commit, Committed, Step};
+use sim_havok::jacobian::Fpu;
+use sim_havok::mem::{Journal, Words};
+
+const RAM: usize = 8 << 20;
+const STACK: u32 = 0x007f_0000;
+const EXIT: u32 = 0xffff_fffc;
+
+/// Every listener slot and the manager's removal: thiscall, one
+/// argument, `ret 4`.
+const STUB: u32 = 0x0060_0fe0;
+const LOG: u32 = 0x0075_f000;
+
+const MANAGER: u32 = 0x0075_0000;
+const M_VTABLE: u32 = 0x0075_0200;
+const WORLD: u32 = 0x0075_0400;
+const A: u32 = 0x0075_0800;
+const B: u32 = 0x0075_0900;
+const ISLANDS: u32 = 0x0075_1000;
+const ENTITY_A: u32 = 0x0075_2000;
+const ENTITY_B: u32 = 0x0075_2100;
+const MOTION_A: u32 = 0x0075_2200;
+const MOTION_B: u32 = 0x0075_2300;
+const INPUT: u32 = 0x0075_2400;
+const CONTACT: u32 = 0x0075_2500;
+const POINTS: u32 = 0x0075_3000;
+const PROPERTIES: u32 = 0x0075_3400;
+const IDS: u32 = 0x0075_3800;
+const ACTIVE: u32 = 0x0075_4000;
+const INACTIVE: u32 = 0x0075_4100;
+const QUEUE: u32 = 0x0075_4200;
+const CONSTRAINTS: u32 = 0x0075_4400;
+const MEMBERS: u32 = 0x0075_4800;
+const LISTS: u32 = 0x0075_5000;
+const LISTENERS: u32 = 0x0075_5400;
+const L_VTABLE: u32 = 0x0075_5800;
+
+/// The image's island vtable (`vt[+0x08]` `0x00315f60`) and a sphere
+/// motion's (`vt[+0x58]` `0x003198b0`).
+const ISLAND_VTABLE: u32 = 0x0041_4fd0;
+const SPHERE_MOTION_VTABLE: u32 = 0x0041_43a8;
+/// The three constraint classes' vtables in the image: `vt[+0x28]`
+/// `0x0031bd90`, `0x00315720` and `0x003155f0`.
+const CLASSES: [u32; 3] = [commit::CONSTRAINT_VTABLE, 0x0041_4d0c, 0x0041_4ce0];
+
+struct Flat<'a>(&'a FlatMemory);
+
+impl Words for Flat<'_> {
+    fn get(&self, addr: u32) -> Option<u32> {
+        self.0.read_u32(addr)
+    }
+}
+
+fn word(m: &mut FlatMemory, a: u32, v: u32) {
+    assert!(m.load(a, &v.to_le_bytes()));
+}
+
+fn byte(m: &mut FlatMemory, a: u32, v: u8) {
+    m.bytes[a as usize] = v;
+}
+
+fn ram() -> Option<(&'static Image, FlatMemory)> {
+    let image = Image::get()?;
+    let mut ram = image.ram.clone();
+    ram.bytes.truncate(RAM);
+    ram.bytes.resize(RAM, 0);
+    Some((image, ram))
+}
+
+fn code(image: &Image) -> lifted::Original {
+    let mut code = image.original();
+    for f in [
+        0x318c10, 0x31be80, 0x31be20, 0x315f60, 0x3198b0, 0x318320, 0x315d20, 0x30d2b0, 0x316cf0, 0x30d160, 0x30ccd0, 0x318540, 0x318240,
+        0x31bd90, 0x315720, 0x3155f0,
+    ] {
+        code.prime(f);
+    }
+    code
+}
+
+fn bits(r: &mut Rng, lo: f32, hi: f32) -> u32 {
+    (lo + (r.u32() >> 8) as f32 / (1u32 << 24) as f32 * (hi - lo)).to_bits()
+}
+
+fn vector(r: &mut Rng, m: &mut FlatMemory, at: u32) {
+    for k in 0..4 {
+        word(m, at + 4 * k, bits(r, -2.0, 2.0));
+    }
+}
+
+/// One rounding mode of each unit, every exception masked.
+fn fpu(seed: u64) -> Fpu {
+    Fpu { mxcsr: 0x1f80 | ((seed % 4) as u32) << 13, control: 0x027f | (((seed / 4) % 4) as u16) << 10 }
+}
+
+fn apply(m: &mut FlatMemory, j: Journal) {
+    for (a, v) in j.finish() {
+        word(m, a, v);
+    }
+}
+
+fn first_difference(a: &FlatMemory, b: &FlatMemory) -> Option<String> {
+    a.bytes.iter().zip(&b.bytes).position(|(x, y)| x != y).map(|f| {
+        let at = f as u32 & !3;
+        format!("{f:#x} (word {at:#x}: lifted {:08x?}, model {:08x?})", a.read_u32(at), b.read_u32(at))
+    })
+}
+
+/// The dead stack and the argument slots.
+fn clear_frame(ms: [&mut FlatMemory; 2]) {
+    for m in ms {
+        m.bytes[(STACK - 0x1000) as usize..(STACK + 0x20) as usize].fill(0);
+    }
+}
+
+/// The stub on either memory: `(ecx, argument, esp, return address)`
+/// appended to [`LOG`]. A listener's `+0x04` says what else it does: bit 0
+/// rejects the contact (its argument is the event), bit 1 clears the word
+/// at its `+0x08` (its own entry). The manager has neither bit.
+fn stub(m: &mut FlatMemory, this: u32, esp: u32) {
+    let arg = m.read_u32(esp + 4).unwrap();
+    let ret = m.read_u32(esp).unwrap();
+    let n = m.read_u32(LOG).unwrap();
+    for (k, v) in [this, arg, esp, ret].into_iter().enumerate() {
+        word(m, LOG + 4 + 16 * n + 4 * k as u32, v);
+    }
+    word(m, LOG, n + 1);
+    if this == MANAGER {
+        return;
+    }
+    let does = m.read_u32(this + 4).unwrap();
+    if does & 1 != 0 {
+        word(m, arg + commit::event::REJECT, 1);
+    }
+    if does & 2 != 0 {
+        let entry = m.read_u32(this + 8).unwrap();
+        word(m, entry, 0);
+    }
+}
+
+fn run(code: &mut lifted::Original, cpu: &mut Cpu, mem: &mut FlatMemory) {
+    for _ in 0..2_000_000 {
+        if cpu.eip == EXIT {
+            return;
+        }
+        if cpu.eip == STUB {
+            let sp = cpu.gpr[4];
+            stub(mem, cpu.gpr[1], sp);
+            cpu.eip = mem.read_u32(sp).unwrap();
+            cpu.gpr[4] = sp + 8;
+            continue;
+        }
+        lifted::code::step(code, cpu, mem).unwrap_or_else(|e| panic!("{e}"));
+    }
+    panic!("the lifted entry did not return");
+}
+
+/// A listener array at `list` of `count` entries, each null in one seed
+/// of five, else listener `next` onwards; `reject` lets a listener reject.
+fn listeners(r: &mut Rng, m: &mut FlatMemory, list: u32, count: u32, next: &mut u32, reject: bool) {
+    word(m, list, list + 0x10);
+    word(m, list + 4, count);
+    word(m, list + 8, count + 1);
+    for i in 0..count {
+        let entry = list + 0x10 + 4 * i;
+        if r.below(5) == 0 {
+            word(m, entry, 0);
+            continue;
+        }
+        let l = LISTENERS + 0x20 * *next;
+        *next += 1;
+        word(m, entry, l);
+        word(m, l, L_VTABLE);
+        let clears = if r.below(3) == 0 { 2 } else { 0 };
+        let rejects = if reject && r.below(2) == 0 { 1 } else { 0 };
+        let does = clears | rejects;
+        word(m, l + 4, does);
+        word(m, l + 8, entry);
+    }
+}
+
+/// A manager whose constraint (of class `class`) takes its first point.
+fn first_world(r: &mut Rng, m: &mut FlatMemory, class: u32) {
+    word(m, MANAGER, M_VTABLE);
+    word(m, M_VTABLE + 8, STUB);
+    word(m, MANAGER + commit::manager::WORLD, WORLD);
+    let k = MANAGER + commit::manager::CONSTRAINT;
+    word(m, k, class);
+    word(m, k + 4, 0x1234_0003);
+    word(m, k + 0x0c, ENTITY_A);
+    word(m, k + 0x10, ENTITY_B);
+    word(m, k + commit::constraint::FLAGS, r.u32());
+    for (array, data, cap) in
+        [(commit::constraint::POINTS, POINTS, 4), (commit::constraint::PROPERTIES, PROPERTIES, 4), (commit::constraint::ID_MAP, IDS, 8)]
+    {
+        word(m, k + array, data);
+        word(m, k + array + 4, 0);
+        word(m, k + array + 8, cap);
+    }
+    for i in 0..0x40 {
+        word(m, POINTS + 4 * i, r.u32());
+        word(m, PROPERTIES + 4 * i, r.u32());
+    }
+    word(m, A + commit::COLLIDABLE_PARENT, 0);
+    word(m, A + commit::COLLIDABLE_ENTITY, ENTITY_A);
+    word(m, B + commit::COLLIDABLE_PARENT, 0);
+    word(m, B + commit::COLLIDABLE_ENTITY, ENTITY_B);
+    let mut next = 0;
+    for (e, motion, i) in [(ENTITY_A, MOTION_A, 0), (ENTITY_B, MOTION_B, 1)] {
+        word(m, e + commit::entity::MOTION, motion);
+        word(m, e + commit::entity::FRICTION, bits(r, 0.0, 1.0));
+        word(m, e + commit::entity::RESTITUTION, bits(r, 0.0, 1.0));
+        word(m, e + commit::entity::LISTENERS, LISTS + 0x300);
+        word(m, e + commit::entity::LISTENERS + 4, 0);
+        let count = r.below(3);
+        listeners(r, m, LISTS + 0x100 * (2 + i), count, &mut next, false);
+        word(m, e + 0x70, LISTS + 0x100 * (2 + i) + 0x10);
+        word(m, e + 0x74, count);
+        word(m, e + 0x78, count + 1);
+        word(m, motion, SPHERE_MOTION_VTABLE);
+        word(m, motion + 0x2c, bits(r, 0.0, 2.0));
+        for o in [0x40, 0x50, 0x70] {
+            vector(r, m, motion + o);
+        }
+    }
+    word(m, INPUT + commit::INPUT_RESTITUTION, bits(r, 0.0, 1.0));
+    vector(r, m, CONTACT);
+    word(m, CONTACT + 0x0c, bits(r, -0.1, 0.1));
+    vector(r, m, CONTACT + 0x10);
+    // The world's activation, constraint and contact listeners.
+    for (list, at, count, reject) in [(LISTS, 0x78, r.below(3), false), (LISTS + 0x100, 0x60, r.below(3), false), (LISTS + 0x400, 0xb4, r.below(2), true)] {
+        listeners(r, m, list, count, &mut next, reject);
+        let data = m.read_u32(list).unwrap();
+        word(m, WORLD + at, data);
+        word(m, WORLD + at + 4, count);
+    }
+    for slot in [0, 4, 8] {
+        word(m, L_VTABLE + slot, STUB);
+    }
+    // The islands: 0 is the fixed one.
+    let island = |i: u32| ISLANDS + 0x100 * i;
+    let a = r.below(2);
+    let b = r.below(3);
+    word(m, ENTITY_A + 0x44, island(a));
+    word(m, ENTITY_B + 0x44, island(b));
+    word(m, WORLD + 0x2c, island(0));
+    let mut inactive = Vec::new();
+    for i in 0..3 {
+        let at = island(i);
+        word(m, at, ISLAND_VTABLE);
+        for o in [0x08, 0x0c, 0x10, 0x18] {
+            word(m, at + o, r.below(0x400));
+        }
+        let active = r.below(2) == 0;
+        byte(m, at + 0x29, u8::from(active));
+        word(m, at + 0x24, if active { r.below(3) } else { inactive.len() as u32 });
+        if !active {
+            inactive.push(at);
+        }
+        word(m, at + 0x34, r.u32());
+        word(m, at + 0x38, r.u32());
+        byte(m, at + 0x30, 1);
+        let members = 1 + r.below(2);
+        word(m, at + 0x3c, MEMBERS + 0x10 * i);
+        word(m, at + 0x40, members);
+        word(m, MEMBERS + 0x10 * i, ENTITY_A);
+        word(m, MEMBERS + 0x10 * i + 4, ENTITY_B);
+        let c = r.below(3);
+        word(m, at + 0x58, CONSTRAINTS + 0x100 * i);
+        word(m, at + 0x5c, c);
+        word(m, at + 0x60, c + 2);
+    }
+    let active = r.below(3);
+    word(m, WORLD + 0x08, ACTIVE);
+    word(m, WORLD + 0x0c, active);
+    word(m, WORLD + 0x10, active + 2);
+    for (i, at) in inactive.iter().enumerate() {
+        word(m, INACTIVE + 4 * i as u32, *at);
+    }
+    word(m, WORLD + 0x14, INACTIVE);
+    word(m, WORLD + 0x18, inactive.len() as u32);
+    let queued = r.below(3);
+    word(m, WORLD + 0x20, QUEUE);
+    word(m, WORLD + 0x24, queued);
+    word(m, WORLD + 0x28, queued + 2);
+    word(m, LOG, 0);
+}
+
+fn args() -> commit::Args {
+    commit::Args { manager: MANAGER, a: A, b: B, input: INPUT, contact: CONTACT, esp: STACK, eax: B, ebx: 0x1111, ebp: 0x2222, esi: 0x3333, edi: 0x4444 }
+}
+
+fn stack(m: &mut FlatMemory) {
+    for (i, v) in [EXIT, A, B, INPUT, CONTACT].into_iter().enumerate() {
+        word(m, STACK + 4 * i as u32, v);
+    }
+}
+
+/// Every listener and the removal are the guest's.
+struct Guest;
+
+impl commit::Calls for Guest {
+    fn world_add(&mut self, _: &mut Journal, _: u32, _: u32, _: u32) -> Result<(), commit::Fallback> {
+        unreachable!("the commit walks its world add")
+    }
+    fn reserve(&mut self, j: &mut Journal, array: u32, capacity: u32, bytes: u32, _: u32) -> Result<(), commit::Fallback> {
+        commit::grow_array(j, array, Some(capacity), bytes)
+    }
+    fn expand(&mut self, j: &mut Journal, array: u32, bytes: u32, _: u32) -> Result<(), commit::Fallback> {
+        commit::grow_array(j, array, None, bytes)
+    }
+    fn listener(&mut self, _: &mut Journal, _: u32, _: u32, _: u32) -> Result<(), commit::Fallback> {
+        unreachable!("no listener is answered in Rust")
+    }
+    fn remove(&mut self, _: &mut Journal, _: u32, _: u32, _: u32) -> Result<u32, commit::Fallback> {
+        unreachable!("the removal is the guest's")
+    }
+    fn answers(&mut self, _: &Journal, _: u32) -> bool {
+        false
+    }
+    fn answers_removal(&mut self, _: &Journal, _: u32) -> bool {
+        false
+    }
+}
+
+/// The model to the end: each call out answered by [`stub`] on `m`.
+/// Returns how it ended and how many calls out it made.
+fn drive(m: &mut FlatMemory, fpu: Fpu, why: &str) -> (Committed, u32) {
+    let mut c = Commit::new(args());
+    let mut calls = 0;
+    loop {
+        let before = m.clone();
+        let view = Flat(&before);
+        let mut j = Journal::new(&view);
+        let step = c.advance(&mut j, fpu, &mut Guest).unwrap_or_else(|f| panic!("{why}: declined {f:?} after {calls} calls"));
+        apply(m, j);
+        match step {
+            Step::Done(done) => return (done, calls),
+            Step::Call(call) => {
+                assert_eq!(m.read_u32(call.esp), Some(call.ret), "{why}: the return address");
+                assert_eq!(m.read_u32(call.esp + 4), Some(call.arg), "{why}: the argument");
+                assert_eq!(call.target, STUB, "{why}: the target");
+                stub(m, call.this, call.esp);
+            }
+            Step::Remove(call) => {
+                assert_eq!(call.this, MANAGER, "{why}: the removal's manager");
+                stub(m, call.this, call.esp);
+                // The stub leaves eax as the call found it: the vtable.
+                return (c.removed(m.read_u32(MANAGER).unwrap()), calls + 1);
+            }
+        }
+        calls += 1;
+    }
+}
+
+/// A first point of each constraint class, through its island's
+/// activation and every listener walk: the stubs see the same calls (in
+/// order, with the same `esp` and return address), the registers and
+/// every byte outside the dead stack equal the lifted call's, under every
+/// rounding mode.
+#[test]
+fn the_first_point_and_its_listeners_match_the_lifted_call() {
+    let Some((image, base)) = ram() else { return };
+    let mut code = code(image);
+    let (mut called, mut rejected, mut classes) = (0, 0, [0; 3]);
+    for seed in 0..384u64 {
+        let mut r = Rng(0x318c_7000 + seed);
+        let mut mem = base.clone();
+        let class = (seed % 3) as usize;
+        first_world(&mut r, &mut mem, CLASSES[class]);
+        stack(&mut mem);
+        let fpu = fpu(seed);
+        let why = format!("seed {seed} class {class} {fpu:x?}");
+        let mut expected = mem.clone();
+        let (done, calls) = drive(&mut expected, fpu, &why);
+        let mut cpu = lifted::cpu::to_interp(&{
+            let mut abi = runtime::CpuAbi { eax: B, ecx: MANAGER, ebx: 0x1111, ebp: 0x2222, esi: 0x3333, edi: 0x4444, esp: STACK, mxcsr: fpu.mxcsr, ..runtime::CpuAbi::default() };
+            abi.x87.control = fpu.control;
+            abi
+        });
+        cpu.eip = commit::ADD;
+        run(&mut code, &mut cpu, &mut mem);
+        let after = lifted::cpu::from_interp(&cpu);
+        match done {
+            Committed::Added { eax, ecx, edx } => assert_eq!((after.eax, after.ecx, after.edx), (eax, ecx, edx), "{why}: added"),
+            Committed::Rejected { eax } => {
+                assert_eq!(after.eax, eax, "{why}: rejected");
+                rejected += 1;
+            }
+            Committed::Full { .. } => panic!("{why}: a first point is never full"),
+        }
+        assert_eq!((after.ebx, after.ebp, after.esi, after.edi, after.esp), (0x1111, 0x2222, 0x3333, 0x4444, STACK + 0x14), "{why}: kept, ret 0x10");
+        clear_frame([&mut mem, &mut expected]);
+        assert_eq!(first_difference(&mem, &expected), None, "{why}: first different byte");
+        called += u32::from(calls > 0);
+        classes[class] += 1;
+    }
+    assert!(called > 200 && rejected > 16, "called {called} rejected {rejected}");
+    assert!(classes.iter().all(|&n| n == 128), "{classes:?}");
+}
+
+/// A full manager (more than 250 properties) answered by Halo's
+/// `PointCalls::add`: the entry's own exit, eax the caller's B with
+/// `0xffff` in the low half, as the lifted call leaves it.
+#[test]
+fn a_full_manager_returns_the_entry_eax_as_the_lifted_call() {
+    use sim_havok::manifold::PointCalls;
+    let Some((image, base)) = ram() else { return };
+    let mut code = code(image);
+    for seed in 0..8u64 {
+        let mut r = Rng(0x318c_7f00 + seed);
+        let mut mem = base.clone();
+        first_world(&mut r, &mut mem, CLASSES[0]);
+        word(&mut mem, M_VTABLE + 4, commit::ADD);
+        word(&mut mem, MANAGER + commit::manager::PROPERTIES, 251 + r.below(4));
+        stack(&mut mem);
+        let fpu = fpu(seed);
+        let before = mem.clone();
+        let view = Flat(&before);
+        let mut j = Journal::new(&view);
+        let eax = sim_havok::halo::calls::Halo::new(fpu).add(&mut j, MANAGER, [A, B, INPUT, CONTACT], STACK).unwrap();
+        let mut cpu = lifted::cpu::to_interp(&{
+            let mut abi = runtime::CpuAbi { eax: B, ecx: MANAGER, esp: STACK, mxcsr: fpu.mxcsr, ..runtime::CpuAbi::default() };
+            abi.x87.control = fpu.control;
+            abi
+        });
+        cpu.eip = commit::ADD;
+        run(&mut code, &mut cpu, &mut mem);
+        assert_eq!(lifted::cpu::from_interp(&cpu).eax, eax, "seed {seed}");
+        assert_eq!(eax, B | 0xffff, "seed {seed}");
+    }
+}
+
+/// On one journal a call out is the commit's `first`; a constraint
+/// class outside the three is too, before anything is written.
+#[test]
+fn a_call_out_on_one_journal_is_first() {
+    let Some((_, base)) = ram() else { return };
+    let mut seen = 0;
+    for seed in 0..64u64 {
+        let mut r = Rng(0x318c_7e00 + seed);
+        let mut mem = base.clone();
+        first_world(&mut r, &mut mem, CLASSES[(seed % 3) as usize]);
+        stack(&mut mem);
+        let mut probe = mem.clone();
+        let (_, calls) = drive(&mut probe, fpu(seed), &format!("seed {seed}"));
+        let view = Flat(&mem);
+        let mut j = Journal::new(&view);
+        let got = commit::add(&mut j, &args(), fpu(seed), &mut Guest);
+        if calls > 0 {
+            assert_eq!(got, Err(commit::Fallback::First), "seed {seed}");
+            seen += 1;
+        } else {
+            assert!(got.is_ok(), "seed {seed}: {got:?}");
+        }
+    }
+    assert!(seen > 0);
+    let mut r = Rng(0x318c_7d00);
+    let mut mem = base.clone();
+    first_world(&mut r, &mut mem, 0x0075_5900);
+    let view = Flat(&mem);
+    let mut j = Journal::new(&view);
+    assert_eq!(commit::world_add(&mut j, WORLD, MANAGER + commit::manager::CONSTRAINT), Err(commit::Fallback::First));
+}
