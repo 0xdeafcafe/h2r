@@ -9,6 +9,7 @@
 //! | a manifest's low-detail region | `<repo>/maps/<map>.txt` |
 //! | an extent table | any `*.extents` under the repository (`maps/`, the re-extract stash) |
 //! | a level image's extent table | each extra folder the caller names (`<data>/store/images/`) |
+//! | a Halo 3 texture pack's index | `<data>/materials/*/textures.h2tp` beside the repository (`level_packs::texture_pack`) |
 //!
 //! [`TagRepo::reset`](super::TagRepo::reset) keeps raw files so a
 //! re-extraction need not write them again; [`prune_raws`] after the
@@ -32,6 +33,22 @@ use super::{Error, Result};
 /// store at `<data>/tags`.
 pub const LEVEL_IMAGES_DIR: &str = "store/images";
 
+/// The texture packs' folder under the data root: each BSP folder's
+/// [`PACK_FILE`] is an index whose entries name raw files of the store at
+/// `<data>/tags` (`level_packs::texture_pack`, docs/games/h3/materials.md,
+/// "The texture pack").
+pub const TEXTURE_PACKS_DIR: &str = "materials";
+/// A texture pack index's file name in its BSP folder.
+pub const PACK_FILE: &str = "textures.h2tp";
+// The index layout this reads: `level_packs::texture_pack` writes it (the
+// magic, the version, the header and entry lengths and where an entry's
+// hash is); its tests and h3-import's check the two agree.
+const PACK_MAGIC: &[u8] = b"H2TP";
+const PACK_VERSION: u32 = 2;
+const PACK_HEADER: usize = 16;
+const PACK_ENTRY: usize = 52;
+const PACK_HASH_AT: usize = 20;
+
 /// How long a raw file nothing names is kept after it was written, when a
 /// prune runs on its own (after an extraction): a level image build stores
 /// raw files before the extent table that names them.
@@ -52,6 +69,17 @@ pub struct PrunedRaws {
     pub removed: Vec<String>,
     /// Their bytes.
     pub bytes: u64,
+}
+
+impl PrunedRaws {
+    /// The line an import says.
+    pub fn line(&self) -> String {
+        format!(
+            "removed {} raw file(s) nothing names, {:.1} MiB",
+            self.removed.len(),
+            self.bytes as f64 / f64::from(1 << 20)
+        )
+    }
 }
 
 /// A file a writer has not finished: `write_atomic`'s temporary
@@ -102,8 +130,32 @@ fn add_extents(file: &Path, named: &mut HashSet<String>) -> Result<()> {
     Ok(())
 }
 
-/// The hashes the repository at `root` names (module docs), and the extent
-/// tables in each of `extents_dirs`.
+/// The raw files the texture pack index `file` names. A pack of an older
+/// layout, which held its pixels itself, names none.
+fn add_pack(file: &Path, named: &mut HashSet<String>) -> Result<()> {
+    let b = fs::read(file)?;
+    let bad = |why: String| Error::Invalid(format!("{}: texture pack: {why}", file.display()));
+    if b.get(..4) != Some(PACK_MAGIC) {
+        return Err(bad("bad magic".into()));
+    }
+    let word = |at: usize| b.get(at..at + 4).map(|w| u32::from_le_bytes(w.try_into().expect("4 bytes")));
+    match word(4) {
+        Some(v) if v < PACK_VERSION => return Ok(()),
+        Some(PACK_VERSION) => {}
+        v => return Err(bad(format!("version {v:?}"))),
+    }
+    let count = word(12).ok_or_else(|| bad("short file".into()))? as usize;
+    let body = &b[PACK_HEADER..];
+    if body.len() != count.saturating_mul(PACK_ENTRY) {
+        return Err(bad(format!("{count} textures in {} bytes", body.len())));
+    }
+    named.extend(body.chunks_exact(PACK_ENTRY).map(|e| super::hex(&e[PACK_HASH_AT..])));
+    Ok(())
+}
+
+/// The hashes the repository at `root` names (module docs), the extent
+/// tables in each of `extents_dirs`, and the texture packs under the data
+/// root beside it (`<root>/../materials`).
 pub fn named_raws(root: &Path, extents_dirs: &[PathBuf]) -> Result<HashSet<String>> {
     let mut named = HashSet::new();
     let (tags, raw) = (root.join("tags"), root.join("raw"));
@@ -158,11 +210,18 @@ pub fn named_raws(root: &Path, extents_dirs: &[PathBuf]) -> Result<HashSet<Strin
             }
         }
     }
+    if let Some(data) = root.parent() {
+        for file in files_under(&data.join(TEXTURE_PACKS_DIR)) {
+            if file.file_name().and_then(|n| n.to_str()) == Some(PACK_FILE) {
+                add_pack(&file, &mut named)?;
+            }
+        }
+    }
     Ok(named)
 }
 
 /// Remove the raw files under `<root>/raw/` nothing names
-/// ([`named_raws`] over `root` and `extents_dirs`) and last written at
+/// ([`named_raws`] over `root`, `extents_dirs` and the texture packs) and last written at
 /// least `min_age` ago (a writer that stores raw files before the table
 /// naming them is not raced). With `dry_run`, what would go.
 pub fn prune_raws(

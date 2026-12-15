@@ -282,8 +282,7 @@ mod tests {
                     _ => {}
                 }
             }
-            let pack = texture_pack::Pack { structure_checksum: 1, textures: textures.clone() };
-            assert_eq!(texture_pack::Pack::parse(&pack.to_bytes().unwrap()).unwrap(), pack);
+            texture_pack::Pack { structure_checksum: 1, textures: textures.clone() }.check().unwrap();
             let water_pack = water_pack::Pack { looks: vec![look.clone()], ..Default::default() };
             assert_eq!(water_pack::Pack::parse(&water_pack.to_bytes().unwrap()).unwrap(), water_pack);
         }

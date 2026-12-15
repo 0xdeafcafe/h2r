@@ -32,7 +32,7 @@ use crate::{Error, Result};
 pub use level_store::index::{IndexEntry, LEVEL_OWN, level_own};
 
 mod sweep;
-pub use sweep::{SWEEP_GRACE, Swept};
+pub use sweep::{RAW_GRACE, SWEEP_GRACE, Swept};
 
 /// What to do with a key before converting it.
 #[derive(Clone, Debug, PartialEq, Eq)]
