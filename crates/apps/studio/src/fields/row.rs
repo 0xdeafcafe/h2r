@@ -263,6 +263,13 @@ fn row<'a>(
     let word = |at: usize, n: usize| now.as_deref().map_or(0, |b| le(&b[at..at + n]));
     let scene = matches!(f.kind, Kind::Block(_)) && doc.scene_block(tag, a).is_some();
     let read_only = reason(&f.kind, scene, refusal).or_else(|| f.storage_refusal());
+    // A reserved zero is the format's, never a tag: shown only (finding 14).
+    let zero = match f.kind {
+        Kind::TagRef { .. } => now.as_deref().is_some_and(|b| le(&b[4..8]) == 0),
+        Kind::Datum { .. } => now.as_deref().is_some_and(|b| le(&b[0..4]) == 0),
+        _ => false,
+    };
+    let read_only = read_only.or(zero.then_some(super::reference::RESERVED_ZERO));
     let (effect, why) = tag_sync::effect(doc, tag, a, f);
     let live = cx
         .link
@@ -584,11 +591,14 @@ pub fn kind_name(doc: &TagDoc, group: map::FourCC) -> String {
 }
 
 /// What a tag reference row shows: the kind and the last segment of the
-/// tag's path (`Model  blaster`), `No tag`, or the datum of a tag the map
-/// lacks.
+/// tag's path (`Model  blaster`), `No tag`, `Unused (0)` for a reserved zero,
+/// or the datum of a tag the map lacks.
 pub fn reference_text(doc: &TagDoc, id: u32) -> String {
     if id == u32::MAX {
         return "No tag".to_owned();
+    }
+    if id == 0 {
+        return "Unused (0)".to_owned();
     }
     match doc.tag(TagId(id)) {
         Some(t) => {

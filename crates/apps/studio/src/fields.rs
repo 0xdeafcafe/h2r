@@ -1861,7 +1861,9 @@ impl Cx<'_, '_> {
             // The id the row draws is the one `tag.reference` answers with.
             Kind::TagRef { groups } | Kind::Datum { groups } => {
                 let id = reference::datum(&f.kind, &b).unwrap_or(u32::MAX);
-                self.reference(r, groups, id);
+                // A tag reference's kind word, which a missing tag's well names.
+                let word = matches!(f.kind, Kind::TagRef { .. }).then(|| FourCC::from_u32(le(&b, 0, 4) as u32));
+                self.reference(r, groups, id, word);
             }
             Kind::Word => {
                 let mut v = le(&b, 0, 4);
