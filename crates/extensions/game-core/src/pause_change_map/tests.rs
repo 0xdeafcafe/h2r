@@ -671,3 +671,14 @@ fn change_rules_shows_its_variants_up_to_what_fits_at_four_by_three() {
     assert_eq!(capped.visible as usize, LIST_ROWS);
     assert!(list_bottom(capped) >= i32::from(crate::ui_kit::layout::SAFE.bottom));
 }
+
+#[cfg(feature = "rules")]
+#[test]
+fn pause_setup_omits_the_map_picker_for_a_generated_level() {
+    let cat = map_select::sample();
+    let variants = [listed("Team Slayer", GameType::Slayer, None)];
+    let ir = ::rules::compile(::rules::builtin::INCURSION).unwrap();
+    let base = variants::portable::record_for(&ir, &[]).unwrap();
+    let rows = avail(Mode::Multiplayer, &cat, &variants, Some(&base), true);
+    assert_eq!(rows, Avail { map: None, ..ALL_ROWS });
+}

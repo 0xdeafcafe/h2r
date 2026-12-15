@@ -33,8 +33,13 @@ pub(crate) fn private_loaded() {
 pub fn unavailable(reason: &'static str) {
     let _ = BLOCKED.set(reason);
 }
-static PREFLIGHT: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
-static CHECK: std::sync::Once = std::sync::Once::new();
+type Preflight = dyn Fn(bool) -> Result<(), String> + Send + Sync;
+static PREFLIGHT: OnceLock<Box<Preflight>> = OnceLock::new();
+
+pub fn private_loading() -> bool {
+    crate::editor_bots::requested().is_some_and(|r| r.count == 0)
+        && !PRIVATE_LOADED.load(Ordering::Relaxed)
+}
 static LAST: Mutex<Attempt> = Mutex::new(None);
 
 /// Installed only by a desktop play session that can restart into private play.
@@ -46,7 +51,7 @@ pub fn install_launch(callback: impl Fn(Options) -> Result<(), String> + Send + 
 }
 
 /// Queue a nonblocking check of the editor only once Incursion is selected.
-pub fn install_preflight(callback: impl Fn() + Send + Sync + 'static) {
+pub fn install_preflight(callback: impl Fn(bool) -> Result<(), String> + Send + Sync + 'static) {
     assert!(
         PREFLIGHT.set(Box::new(callback)).is_ok(),
         "Incursion preflight already installed"
@@ -98,9 +103,18 @@ const COUNTDOWN: &str = "Cancel the countdown before starting Incursion.";
 const SESSION: &str = "Waiting for the Custom Games lobby to be ready.";
 const CUSTOM: &str = "Choose Custom Games for Incursion.";
 const UNAVAILABLE: &str = "This session cannot launch Incursion. Open the game with h2 play.";
-const READY: &str =
-    "Start Game launches a solo offline expedition. The Director starts automatically.";
-const STARTING: &str = "Launching Incursion...";
+const STARTING: &str = "Incursion  |  Preparing your expedition...";
+
+fn expedition_summary(bits: u32) -> String {
+    let task = ["Varied objectives", "Hold one point", "Take both in order", "Choose either point"][(bits & 3) as usize];
+    let route = match bits >> 2 {
+        0 => "Varied exits",
+        1 => "Tunnels",
+        2 => "Open passes",
+        _ => return "Choose a valid exit in Quick Options.".into(),
+    };
+    format!("Solo offline  |  {task}  |  {route}\nStart Game generates your route.")
+}
 
 /// The private starter seats controller zero only. A network lobby must
 /// belong to this player and have no other players or peers to leave behind.
@@ -160,10 +174,8 @@ fn eligible(m: &dyn GuestMemory, mode: lobby_start::Mode) -> Result<(), &'static
 fn ready(m: &dyn GuestMemory) -> Result<(), &'static str> {
     // The automatic host briefly shows the same lobby with the same rule.
     // A second Start there would restart the game while it is loading.
-    if crate::editor_bots::requested().is_some_and(|r| r.count == 0)
-        && !PRIVATE_LOADED.load(Ordering::Relaxed)
-    {
-        return Err("Loading Incursion. The Director starts automatically.");
+    if private_loading() {
+        return Err("Incursion  |  Loading the starting area...");
     }
     if LAUNCH.get().is_none() {
         return Err(BLOCKED.get().copied().unwrap_or(UNAVAILABLE));
@@ -175,11 +187,7 @@ fn ready(m: &dyn GuestMemory) -> Result<(), &'static str> {
     if variant_quick::page::changes().waiting() {
         return Err("Waiting for Quick Options. Press Start again.");
     }
-    eligible(m, lobby_start::mode())?;
-    if let Some(check) = PREFLIGHT.get() {
-        CHECK.call_once(|| check());
-    }
-    Ok(())
+    eligible(m, lobby_start::mode())
 }
 
 pub(crate) fn status(m: &dyn GuestMemory) -> Option<String> {
@@ -191,11 +199,16 @@ pub(crate) fn status(m: &dyn GuestMemory) -> Option<String> {
     if let Err(why) = ready(m) {
         return Some(why.into());
     }
+    if let Some(check) = PREFLIGHT.get()
+        && let Err(why) = check(false)
+    {
+        return Some(why);
+    }
     let last = LAST.lock().unwrap_or_else(|e| e.into_inner());
     Some(match last.as_ref() {
         Some((_, Ok(()))) => STARTING.into(),
         Some((old, Err(why))) if old == &options => why.clone(),
-        _ => READY.into(),
+        _ => expedition_summary(GameVariant::from_bytes(&options).ok()?.ext().script.options),
     })
 }
 
@@ -241,7 +254,8 @@ pub(crate) fn start(c: &mut Call, row: bool) -> Result<Flow, GuestFault> {
         }
         (options, port == 0 && ready(&*mem).is_ok())
     };
-    if allowed && let Some(launch) = LAUNCH.get() {
+    if allowed && PREFLIGHT.get().is_none_or(|check| check(true).is_ok())
+        && let Some(launch) = LAUNCH.get() {
         request(&LAST, options, launch.as_ref());
     }
     // Consume a refused Start too. No guest countdown, including on failure.
@@ -295,6 +309,9 @@ mod tests {
         let bytes = selected(&record).unwrap();
         let v = GameVariant::from_bytes(&bytes).unwrap();
         assert_eq!(v.ext().script.options, 11);
+        assert!(expedition_summary(11).contains("Choose either point  |  Open passes"));
+        assert!(expedition_summary(6).contains("Take both in order  |  Tunnels"));
+        assert!(expedition_summary(0).contains("Solo offline"));
         assert!(v.ext().day_night);
         assert_eq!(record.bytes(), &bytes);
         assert!(crate::pause_change_map::game_types::listed(v).is_none());

@@ -254,6 +254,10 @@ pub trait Host: Send + Sync {
         false
     }
 
+    /// Adjust a plain bitmap widget before batching it with its neighbours.
+    /// The host can keep the guest's placement and fade with a different image.
+    fn ui_bitmap(&self, _mem: &dyn GuestMemory, _widget: u32, _part: &mut frame_scene::Overlay) {}
+
     /// The loaded map's menu font layout and shared overlay glyph pages.
     fn ui_text(&self, _mem: &dyn GuestMemory) -> Option<Box<dyn ui_overlay::UiText>> {
         None

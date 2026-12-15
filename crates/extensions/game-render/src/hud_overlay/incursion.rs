@@ -5,9 +5,56 @@ use frame_scene::{
     ClipRect, FrameScene, Overlay, OverlayBlend, OverlayMaterial, OverlayVertex, ViewKind, ViewSlot,
 };
 use frame_types::{RenderCamera, transform};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 const BACK: Colour = [0.008, 0.035, 0.105, 0.84];
 const HEIGHT: f32 = 720.;
+
+// The automatic host still needs its lobby to run. Cover just that
+// screen at frame seal, before the loading animation samples the display.
+static AUTO_LOBBY: AtomicBool = AtomicBool::new(false);
+
+fn cover_lobby(top: Option<u32>, dialog: bool, facts: &bots::lobby::Facts) -> bool {
+    top == Some(game_core::lobby_options::SCREEN)
+        && !dialog
+        && !facts.map_failed_here
+        && bots::lobby::map_status(&facts.maps) != 1
+}
+
+pub(super) fn observe_menu(mem: &dyn guest_layout::GuestMemory, loading: bool) {
+    let cover = !loading && {
+        let ui = game_core::ui_watch::read(&game_core::layout_glue::ReadGm(mem));
+        bots::lobby::facts(mem).is_ok_and(|facts| {
+            cover_lobby(ui.top.map(|screen| screen.id), ui.dialog.is_some(), &facts)
+        })
+    };
+    AUTO_LOBBY.store(cover, Ordering::Relaxed);
+}
+
+fn loading_screen() {
+    let Some(fonts) = super::fonts() else { return };
+    let output = crate::render_aspect::layout_output();
+    let width = (HEIGHT * output.0 as f32 / output.1.max(1) as f32)
+        .round()
+        .max(640.);
+    let size = [width as u32, HEIGHT as u32];
+    let mut c = Canvas {
+        fonts: &fonts,
+        overlay: Overlay::new(size),
+        clip: ClipRect::full(size),
+    };
+    c.fill(0., 0., width, HEIGHT, [0.008, 0.035, 0.105, 1.]);
+    label(
+        &mut c,
+        "Loading Incursion",
+        width / 2.,
+        (HEIGHT - 32.) / 2.,
+        32.,
+        width * 0.8,
+    );
+    c.overlay.set_slot(ViewSlot::Ui);
+    canvas::submit(c.overlay.into(), &fonts, output, "Incursion loading");
+}
 
 #[derive(Clone, Copy, Debug)]
 struct Marker {
@@ -92,6 +139,10 @@ fn label(c: &mut Canvas<'_>, text: &str, x: f32, y: f32, height: f32, room: f32)
 }
 
 pub(crate) fn draw(scene: &FrameScene) {
+    if AUTO_LOBBY.swap(false, Ordering::Relaxed) && game_core::incursion_menu::private_loading() {
+        loading_screen();
+        return;
+    }
     let Some(objective) = game_core::hud_kit::incursion() else {
         return;
     };
@@ -158,6 +209,23 @@ pub(crate) fn draw(scene: &FrameScene) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn private_boot_keeps_other_screens_dialogs_and_map_failures_visible() {
+        let lobby = Some(game_core::lobby_options::SCREEN);
+        let mut facts = bots::lobby::Facts::default();
+        assert!(cover_lobby(lobby, false, &facts));
+        assert!(!cover_lobby(None, false, &facts));
+        assert!(!cover_lobby(Some(0x08), false, &facts));
+        assert!(!cover_lobby(lobby, true, &facts));
+        facts.map_failed_here = true;
+        assert!(!cover_lobby(lobby, false, &facts));
+        facts.map_failed_here = false;
+        facts.maps = vec![2];
+        assert!(cover_lobby(lobby, false, &facts));
+        facts.maps = vec![1];
+        assert!(!cover_lobby(lobby, false, &facts));
+    }
 
     fn camera() -> RenderCamera {
         RenderCamera {

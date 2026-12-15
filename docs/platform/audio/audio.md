@@ -487,6 +487,14 @@ The build renders two synthetic voice clips from
 corresponding generated clip. Studio's Sound tool can measure the
 embedded clips as `announcer/firefight` and `announcer/siege`.
 
+Incursion uses the recorded `attack` and `site-captured` clips already
+in the local queue's catalog. The host calls “Attack” once when the
+native roster becomes active with the local player alive. A committed
+control calls “Site captured” once, including each leg of a relay.
+The last capture waits for the overshield grant. Status reads, failed
+placements and partial holds produce no cue
+(`crates/extensions/game/src/agent_methods/incursion/announcer.rs`).
+
 - **Taking turns with the game.** Our clips have no sound tag, so they
   cannot be lines in the game's queue. A clip of ours starts only when the
   game's queue is idle (`game_idle`, read each tick). While it plays,

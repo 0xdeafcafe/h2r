@@ -1564,6 +1564,9 @@ impl hooks::Feature for MapSelect {
             &MAP_LIST_ROW_CHOSEN,
             "categories open their maps",
             move |c| {
+                if crate::lobby_mode::map_locked(&*c.ctx.runtime().memory()) {
+                    return c.ret(8).map(F::Return);
+                }
                 let handler = c.cpu.ecx;
                 let Some(mode) = nav.maps.mode_of(handler) else {
                     return Ok(F::Continue);

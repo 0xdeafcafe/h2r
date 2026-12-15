@@ -661,6 +661,9 @@ pub fn place_menu(
     mem: &mut dyn GuestMemory,
     part: &Arc<Overlay>,
 ) -> bool {
+    if crate::incursion_menu::private_loading() {
+        incursion::observe_menu(mem, is_loading(part));
+    }
     let map = slot(mem);
     let assets = if part.textures().any(|t| matches!(t, OverlayTexture::Bitmap { .. })) {
         // A draw gap, not a stop: the pass is not placed and the cause is

@@ -1392,11 +1392,67 @@ fn a_failed_build_names_its_reason_in_the_panel() {
 #[test]
 fn the_setup_list_keeps_its_rows_and_an_empty_list_is_named() {
     for mode in [Mode::Multiplayer, Mode::Forge] {
-        let rows = rows_to_write(mode, ALL, &CUSTOM).unwrap().unwrap_or_else(|| CUSTOM.to_vec());
+        let rows = rows_to_write(mode, ALL, &CUSTOM, None).unwrap().unwrap_or_else(|| CUSTOM.to_vec());
         assert!(rows.contains(&CHANGE_MAP) && rows.contains(&CHANGE_RULES), "{mode:?}: {rows:?}");
     }
-    let firefight = rows_to_write(Mode::Firefight, ALL, &CUSTOM).unwrap().unwrap_or_else(|| CUSTOM.to_vec());
+    let firefight = rows_to_write(Mode::Firefight, ALL, &CUSTOM, None).unwrap().unwrap_or_else(|| CUSTOM.to_vec());
     assert!(firefight.contains(&CHANGE_MAP), "{firefight:?}");
-    let e = rows_to_write(Mode::Multiplayer, ALL, &[]).unwrap_err();
+    let e = rows_to_write(Mode::Multiplayer, ALL, &[], None).unwrap_err();
     assert!(e.contains("no rows"), "{e}");
+}
+
+#[cfg(feature = "rules")]
+#[test]
+fn incursion_hides_map_picks_only_while_its_script_is_selected() {
+    let ir = ::rules::compile(::rules::builtin::INCURSION).unwrap();
+    let mut expedition = variants::portable::record_for(&ir, &[]).unwrap();
+    expedition.set_name("My expedition").unwrap();
+    let mut slayer = variants::GameVariant::blank(variants::record::GameType::Slayer);
+    slayer.set_name("Incursion").unwrap();
+
+    // Returning from Change Rules rebuilds the list from retail's actions.
+    let setup = |mode, offer, variant: &variants::GameVariant| {
+        let mut g = list(&CUSTOM);
+        if let Some(rows) = rows_to_write(mode, offer, &CUSTOM, Some(variant)).unwrap() {
+            h1row::rewrite_rows(&mut g, LIST, &rows).unwrap();
+        }
+        h1row::setup_actions(&g, LIST).unwrap()
+    };
+    for offer in [ALL, Offer { forge: false, firefight: false }] {
+        let rows = setup(Mode::Multiplayer, offer, &expedition);
+        assert_eq!(rows, [CHANGE_RULES, QUICK_OPTIONS, CLANKERS]);
+        let restored = setup(Mode::Multiplayer, offer, &slayer);
+        assert!(restored.contains(&CHANGE_MAP));
+        assert_eq!(restored.contains(&MAP_VARIANT_ACTION), offer.forge);
+    }
+    for mode in [Mode::Forge, Mode::Firefight] {
+        assert_eq!(setup(mode, ALL, &expedition), setup(mode, ALL, &slayer));
+    }
+}
+
+#[cfg(feature = "rules")]
+#[test]
+fn an_open_map_list_rechecks_the_current_custom_game() {
+    use bots::{lobby, phantom::session::at};
+    let mut m = FakeGuest::new();
+    let s = 0x300000;
+    m.map(s, 0x8000)
+        .put_u8(lobby::NETWORKING, 1)
+        .put_u32(lobby::SESSION_TYPE, 1)
+        .put_u32(lobby::SESSION, s)
+        .put_u32(s + at::STATE, 5)
+        .put_u16(
+            s + crate::coop_probe::layout::DIFFICULTY,
+            crate::coop_probe::NO_DIFFICULTY,
+        );
+    let ir = ::rules::compile(::rules::builtin::INCURSION).unwrap();
+    let v = variants::portable::record_for(&ir, &[]).unwrap();
+    m.write(s + at::VARIANT, v.bytes()).unwrap();
+    assert!(map_locked(&m));
+    m.put_u32(lobby::SESSION_TYPE, 6);
+    assert!(!map_locked(&m));
+    m.put_u32(lobby::SESSION_TYPE, 1);
+    let slayer = variants::GameVariant::blank(variants::record::GameType::Slayer);
+    m.write(s + at::VARIANT, slayer.bytes()).unwrap();
+    assert!(!map_locked(&m));
 }
