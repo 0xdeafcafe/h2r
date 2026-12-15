@@ -114,18 +114,9 @@ fn exposure_patch(current: sky_light::exposure::ExposureDoc, edit: &Value) -> Re
     if edit.is_null() {
         return Ok(Default::default());
     }
-    let edit = edit.as_object().ok_or("exposure must be an object or null")?;
     let mut merged = current.json();
-    for (key, value) in edit {
+    for (key, value) in edit.as_object().ok_or("exposure must be an object or null")? {
         merged[key] = value.clone();
-    }
-    // The night's band holds the day's: a day_max raised past it carries
-    // night_max up, as `ExposureDoc::from_json` does with none given; a
-    // night_max the edit names is checked as given.
-    if !edit.contains_key("night_max")
-        && let Some(day_max) = merged["day_max"].as_f64()
-    {
-        merged["night_max"] = serde_json::json!(f64::from(current.night_max).max(day_max));
     }
     sky_light::exposure::ExposureDoc::from_json(&merged)
 }
@@ -133,10 +124,15 @@ fn exposure_patch(current: sky_light::exposure::ExposureDoc, edit: &Value) -> Re
 #[test]
 fn exposure_partial_edits_hold_other_dials_and_check_the_whole_range() {
     let old = sky_light::exposure::ExposureDoc { target: -3.0, ..Default::default() };
-    let changed = exposure_patch(old, &json!({"day_max": 1.5})).unwrap();
+    let changed = exposure_patch(old, &json!({"day_max": 0.6})).unwrap();
     assert_eq!(changed.target, -3.0);
-    assert_eq!(changed.day_max, 1.5);
-    assert!(exposure_patch(changed, &json!({"night_max": 1.0})).is_err());
+    assert_eq!(changed.day_max, 0.6);
+    assert_eq!(changed.night_max, old.night_max, "the night's max is held");
+    // The whole range is checked: the night's band holds the day's, so a
+    // day_max past the held night_max (0.75 by default) needs one with it.
+    assert!(exposure_patch(old, &json!({"day_max": 1.5})).is_err());
+    assert!(exposure_patch(old, &json!({"day_max": 1.5, "night_max": 1.5})).is_ok());
+    assert!(exposure_patch(changed, &json!({"night_max": 0.5})).is_err());
     assert_eq!(exposure_patch(changed, &Value::Null).unwrap(), Default::default());
 }
 
