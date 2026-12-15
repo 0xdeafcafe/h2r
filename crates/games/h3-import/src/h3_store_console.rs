@@ -76,7 +76,7 @@ impl Console {
     /// run. Notes that differ only by the map's name (a DLC map's mapinfo
     /// is not on the disc) count as one.
     pub fn note(&mut self, note: &str, stem: &str) -> Option<String> {
-        let id = note.replacen(&format!("{stem}.mapinfo"), "<map>.mapinfo", 1);
+        let id = note.replace(&format!("{stem}.mapinfo"), "<map>.mapinfo");
         self.first(id).then(|| format!("  {note}"))
     }
 

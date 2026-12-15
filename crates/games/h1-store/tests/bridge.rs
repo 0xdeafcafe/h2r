@@ -297,3 +297,43 @@ fn the_games_own_prefix_is_not_a_template() {
     let b1 = Built::new(me, &root, &[], None, &refs, None).unwrap();
     assert_eq!(b1.templates, vec![own, template], "Halo 1 files every other key as a template");
 }
+
+/// A Halo 1 reimport under a new converter: the sweep removes the
+/// superseded variant, and the raw prune after it the pixels only that
+/// variant named. Every raw file left is named (docs/games/h1/asset-store.md,
+/// "Sweeping old variants").
+#[test]
+fn a_reimport_leaves_no_unnamed_raws() {
+    use std::time::Duration;
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path().join("tags");
+    std::fs::create_dir_all(&root).unwrap();
+    let mut store = Store::open(&root).unwrap();
+    let me = key::key(g(b"snd!"), "a\\pixels").unwrap();
+    let built = |n: u8| Built::new(me.clone(), &Block::zeroed(20), &[], None, &Refs::new(), Some(&[n; 64])).unwrap();
+    let hash = |n: u8| tags::repo::hex(&tags::repo::sha256(&[n; 64]));
+    let (a10, a30) = (source(SourceKind::Disc, "a10"), source(SourceKind::Disc, "a30"));
+    // Converter 1: a10's main file, a30's own variant.
+    assert_eq!(store.put_built(&a10, 1, &built(1)).unwrap(), Outcome::New);
+    assert!(matches!(store.put_built(&a30, 1, &built(2)).unwrap(), Outcome::Variant(_)));
+    store.commit().unwrap();
+    // Converter 2: a30's tag changes.
+    assert!(matches!(store.put_built(&a30, 2, &built(3)).unwrap(), Outcome::Variant(_)));
+    store.commit().unwrap();
+    assert!(store.prune_raws(h1_store::RAW_GRACE).unwrap().removed.is_empty(), "too young");
+    assert_eq!(store.sweep(Duration::ZERO).unwrap().files.len(), 1);
+    let pruned = store.prune_raws(Duration::ZERO).unwrap();
+    assert_eq!(pruned.removed, [hash(2)]);
+    let named = tags::repo::prune::named_raws(&root, &tags::repo::prune::beside(&root)).unwrap();
+    let mut left = Vec::new();
+    for dir in std::fs::read_dir(root.join("raw")).unwrap().flatten() {
+        for f in std::fs::read_dir(dir.path()).unwrap().flatten() {
+            left.push(f.file_name().into_string().unwrap());
+        }
+    }
+    left.sort();
+    let mut want = vec![hash(1), hash(3)];
+    want.sort();
+    assert_eq!(left, want);
+    assert!(left.iter().all(|h| named.contains(h)));
+}

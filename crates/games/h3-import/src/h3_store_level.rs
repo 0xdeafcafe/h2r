@@ -605,8 +605,8 @@ pub struct LevelInputs<'a> {
     pub open: &'a (dyn Fn() -> Result<MapSet<SourceReader>, String> + Sync),
     /// Root for the composed campaign texture pack.
     pub data: &'a Path,
-    /// The texture packs this import wrote: a slot pack of the same maps
-    /// clones one ([`crate::h3_store_packs`]).
+    /// The texture packs this import wrote, totalled
+    /// ([`crate::h3_store_packs`]).
     pub packs: &'a crate::h3_store_packs::PackFiles,
     /// Required for campaign and forbidden for multiplayer.
     pub campaign: Option<&'a Campaign>,

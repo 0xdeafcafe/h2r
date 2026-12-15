@@ -2539,11 +2539,12 @@ fn halo3_import(key: &BspKey, checksum: u32) -> Option<level_packs::lightmap_bun
 
 /// The texture pack of the BSP whose structure checksum is `checksum`:
 /// the first `<data>/materials/*-bsp<index>/textures.h2tp` that names it,
-/// as the import writes them (docs/games/h3/materials.md, "The texture
-/// pack"). `None`, logged, when there is none: the materials draw their
-/// family's default maps.
+/// as the import writes them, its pixels read from the store's raw files
+/// (docs/games/h3/materials.md, "The texture pack"). Only the index of a
+/// pack for another structure is read. `None`, logged, when there is none:
+/// the materials draw their family's default maps.
 fn halo3_textures(key: &BspKey, checksum: u32) -> Option<level_packs::texture_pack::Pack> {
-    use level_packs::texture_pack::{self as tp, Pack};
+    use level_packs::texture_pack::{self as tp, Index, Pack};
     let root = crate::native_map::data_root()?.join(tp::DIRECTORY);
     let suffix = format!("-bsp{}", key.index);
     let mut found: Vec<std::path::PathBuf> = std::fs::read_dir(&root)
@@ -2556,12 +2557,16 @@ fn halo3_textures(key: &BspKey, checksum: u32) -> Option<level_packs::texture_pa
         .collect();
     found.sort();
     for path in found {
-        match Pack::read(&path) {
-            Ok(p) if p.structure_checksum == checksum => {
+        let read = Index::open(&path).and_then(|i| match i.structure_checksum() == checksum {
+            true => Pack::read(&path).map(Some),
+            false => Ok(None),
+        });
+        match read {
+            Ok(Some(p)) => {
                 logging::info!(target: "native_world", "{} BSP {}: halo 3 maps from {} ({} maps)", key.map, key.index, path.display(), p.textures.len());
                 return Some(p);
             }
-            Ok(_) => {}
+            Ok(None) => {}
             Err(e) => logging::info!(target: "native_world", "{}: {e}", path.display()),
         }
     }
