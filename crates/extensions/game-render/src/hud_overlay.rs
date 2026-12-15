@@ -14,6 +14,8 @@ pub(crate) mod menu_text;
 pub(crate) mod widen;
 
 pub(crate) mod forge;
+mod canvas;
+pub(crate) mod incursion;
 mod pogo_icon;
 
 use std::collections::{BTreeMap, BTreeSet};
