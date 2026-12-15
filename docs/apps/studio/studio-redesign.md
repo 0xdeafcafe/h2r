@@ -1552,11 +1552,18 @@ the page asks for it when it opens, on any tab, and until it lands the
 tab draws a spinner line naming the map being read over the shape of a
 permutation row and a waveform band. The read decodes and measures every
 permutation and reads its mouth curve once; Play, the rows and the
-Tag data tab's player then answer from that cache. A row for each
-permutation says its place, length, integrated loudness and peak, and the
-length of its mouth curve (`App::sound_rows`, the numbers
-`sound.measure` gives each permutation); a permutation that does not
-decode keeps its row with the reason. The waveform and the mouth track
+Tag data tab's player then answer from that cache. The tab stands on
+the document's 12 pt edge, as the head does, and opens on the sound's
+facts in a grid of label and value cells, as many 240 pt columns as fit
+(`ui::sound::facts`): rate, channels, compression, class, flags and the
+playback row's gain, pitch and distance; a sound with one permutation
+adds its length, loudness, peak and mouth ticks there. Several
+permutations are a list under **Permutations** *n*, a row for each
+saying its place, length, integrated loudness and peak, and the length
+of its mouth curve (`App::sound_rows`, the numbers `sound.measure` gives
+each permutation); a permutation that does not decode keeps its row with
+the reason. Under the waveform the transport: **Play** or **Stop**,
+**Loop** and the playhead over the length. The waveform and the mouth track
 sit under the rows on one time axis; an **Actor** row picks whose head
 draws beside the mouth track with its `talk` overlay at the playhead's
 weight ([rich-editors.md](rich-editors.md), "Lipsync face"). The Tag data

@@ -172,9 +172,14 @@ pub fn shown_id(app: &App, key: &TagKey) -> Option<TagId> {
 /// sound, its read in progress, or why it can't be read.
 pub fn window(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut SoundUi, key: &TagKey) {
     let shown = shown_id(app, key);
+    // The tab's content stands on the tag document's edge, as the head's
+    // does; its own children draw with the usual padding (a token pushed
+    // outside the window is closed outside it).
+    let edge = crate::ui::tags::grid::EDGE;
+    let pad = ui.push_style_var(dear_imgui_rs::StyleVar::WindowPadding([edge, edge]));
     super::frame::pane(ui.window("Sound###sound"), dear_imgui_rs::WindowFlags::empty())
         .build(|| {
-            ui.text(format!("{} {}", icon::SOUND, key.path));
+            let _usual = ui.push_style_var(dear_imgui_rs::StyleVar::WindowPadding(theme::space().window_padding));
             let Some(id) = shown else {
                 held(ui, app, st, key);
                 return;
@@ -190,15 +195,16 @@ pub fn window(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut SoundUi, key: 
                 .map(|c| c.duration_ms());
             super::voices::lines::sound_pane(ui, app, &key.path, original);
         });
+    drop(pad);
 }
 
 /// While a read runs: the shape of what comes (a permutation row and an
 /// empty waveform band) under a spinner line naming the map being read.
 fn reading(ui: &Ui, map: &str, ms: u64) {
     super::states::loading_step(ui, &format!("Reading the sound from {map} ({:.1} s)", ms as f64 / 1000.0));
-    ui.separator();
+    theme::section_gap(ui);
     ui.text_disabled("[0.0]  …");
-    ui.separator();
+    theme::section_gap(ui);
     let width = ui.content_region_avail()[0].max(64.0);
     let origin = ui.cursor_screen_pos();
     ui.dummy([width, WAVE_HEIGHT]);
@@ -225,16 +231,10 @@ fn held(ui: &Ui, app: &mut App, st: &mut SoundUi, key: &TagKey) {
         }
         HeldRead::Ready { sound, .. } => sound,
     };
-    let info = &sound.info;
-    ui.text_disabled(format!(
-        "{} Hz, {}, {}",
-        info.sample_rate.map_or_else(|| "unknown rate".to_owned(), |r| r.to_string()),
-        info.encoding,
-        info.compression
-    ));
-    header_fields(ui, info);
-    ui.text_disabled(format!("Read from {}, read only: open that map to edit this sound", sound.map));
-    ui.separator();
+    facts(ui, &sound.info, None);
+    theme::section_gap(ui);
+    controls::note(ui, &format!("Read from {}, read only: open that map to edit this sound", sound.map), None);
+    theme::section_gap(ui);
     if sound.takes.is_empty() {
         ui.text_disabled("This sound has no permutations");
         return;
@@ -360,17 +360,69 @@ pub(super) fn source(ui: &Ui, app: &mut App, doc: Doc) {
     }
 }
 
-/// The header's playback fields, up front: class, flags, and the playback
-/// row's gain, spread, pitch bounds and distances.
-fn header_fields(ui: &Ui, info: &SoundInfo) {
-    let class = ::workspace::import::class_name(info.class).unwrap_or("unnamed class");
-    ui.text_disabled(format!("{class} ({})   flags {:#06x}", info.class, info.flags));
+/// A fact grid's cell: its label column holds the widest label, and the
+/// cells stand in as many columns of [`FACT_W`] as fit.
+const FACT_W: f32 = 240.0;
+/// The gap between two rows of facts.
+const FACT_ROW_GAP: f32 = 6.0;
+
+/// The sound's facts as a grid of label and value cells, as many columns
+/// as fit: its format, class and flags, the playback row's gain, pitch
+/// and distance, and with `take` (one permutation) its length and levels.
+fn facts(ui: &Ui, info: &SoundInfo, take: Option<&SoundRow>) {
+    let mut cells: Vec<(&str, String)> = vec![
+        ("Rate", info.sample_rate.map_or_else(|| "unknown".to_owned(), |r| format!("{r} Hz"))),
+        ("Channels", info.encoding.to_string()),
+        ("Compression", info.compression.to_string()),
+        ("Class", ::workspace::import::class_name(info.class).unwrap_or("unnamed class").to_owned()),
+        ("Flags", format!("{:#06x}", info.flags)),
+    ];
     if let Some(p) = info.playback {
-        ui.text_disabled(format!(
-            "gain {:+.1} dB ± {:.1}   pitch {:+} to {:+} cents   distance {:.1} to {:.1}",
-            p.gain_db, p.gain_range_db, p.pitch_cents[0], p.pitch_cents[1], p.distance[0], p.distance[1]
-        ));
+        cells.push(("Gain", format!("{:+.1} dB \u{b1} {:.1}", p.gain_db, p.gain_range_db)));
+        cells.push(("Pitch", format!("{:+} to {:+} cents", p.pitch_cents[0], p.pitch_cents[1])));
+        cells.push(("Distance", format!("{:.1} to {:.1}", p.distance[0], p.distance[1])));
     }
+    if let Some(row) = take {
+        match &row.levels {
+            Ok(l) => {
+                cells.push(("Length", format!("{:.2} s", l.duration_ms as f64 / 1000.0)));
+                cells.push(("Loudness", format!("{:.1} LUFS", l.lufs)));
+                cells.push(("Peak", format!("{:.1} dBFS{}", l.peak_dbfs, if l.clipped > 0 { ", clipped" } else { "" })));
+            }
+            Err(why) => cells.push(("Levels", why.clone())),
+        }
+        if let Some(t) = row.mouth_ticks {
+            cells.push(("Mouth", format!("{t} ticks")));
+        }
+    }
+    fact_grid(ui, &cells);
+}
+
+/// `cells` as a grid: labels dim, values in the text colour cut to their
+/// cell (whole on hover), row by row across as many columns as fit.
+fn fact_grid(ui: &Ui, cells: &[(&str, String)]) {
+    let gap = crate::ui::tags::grid::GAP;
+    let row_gap = FACT_ROW_GAP;
+    let avail = ui.content_region_avail()[0].max(FACT_W);
+    let columns = ((avail / FACT_W).floor() as usize).clamp(1, cells.len().max(1));
+    let label_w = cells.iter().map(|(l, _)| ui.calc_text_size(l)[0]).fold(0.0, f32::max).ceil() + 2.0 * gap;
+    let line = ui.text_line_height();
+    let [x0, y0] = ui.cursor_screen_pos();
+    for (i, (label, value)) in cells.iter().enumerate() {
+        let (column, row) = (i % columns, i / columns);
+        let at = [x0 + column as f32 * FACT_W, y0 + row as f32 * (line + row_gap)];
+        let room = FACT_W - label_w - gap;
+        let shown = controls::fit_text(ui, value, room);
+        let dl = theme::paint();
+        dl.add_text(at, theme::DIM, label);
+        dl.add_text([at[0] + label_w, at[1]], theme::TEXT, &shown);
+        drop(dl);
+        if shown != *value && ui.is_mouse_hovering_rect(at, [at[0] + FACT_W, at[1] + line]) {
+            ui.tooltip_text(value);
+        }
+    }
+    let rows = cells.len().div_ceil(columns);
+    ui.dummy([(columns as f32 * FACT_W).min(avail), rows as f32 * (line + row_gap) - row_gap]);
 }
 
 /// Play the picked permutation from `from` ms, looping the selection (or
@@ -471,16 +523,15 @@ fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut SoundUi, id: TagId, 
             return;
         }
     };
-    ui.text_disabled(format!(
-        "{} Hz, {}, {}",
-        info.sample_rate
-            .map_or_else(|| "unknown rate".to_owned(), |r| r.to_string()),
-        info.encoding,
-        info.compression
-    ));
-    header_fields(ui, &info);
-    ui.separator();
-    if let Some((_, Ok(rows))) = &st.rows {
+    // The facts, with one permutation's length and levels among them;
+    // several are a list of their own.
+    let rows = match &st.rows {
+        Some((_, Ok(rows))) => rows.as_slice(),
+        _ => &[],
+    };
+    facts(ui, &info, (rows.len() == 1).then(|| &rows[0]));
+    if rows.len() > 1 {
+        theme::section(ui, format!("Permutations  {}", rows.len()));
         // A long bank of takes must leave room to inspect the waveform and keys.
         const VISIBLE_TAKES: usize = 6;
         let mut picked = None;
@@ -515,7 +566,7 @@ fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut SoundUi, id: TagId, 
             st.select_take(pick);
         }
     }
-    ui.separator();
+    theme::section_gap(ui);
     let (range, permutation) = st.pick;
     let ck = (key.clone(), st.pick);
     if st.clip.as_ref().map(|c| &c.0) != Some(&ck) {
@@ -608,14 +659,8 @@ fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut SoundUi, id: TagId, 
         } else {
             0
         };
-        let status = format!(
-            "{} / {}   {} Hz, {} channel{}",
-            clock(position),
-            clock(duration),
-            clip.rate,
-            clip.channels,
-            if clip.channels == 1 { "" } else { "s" }
-        );
+        // The rate and channels are among the facts above.
+        let status = format!("{} / {}", clock(position), clock(duration));
         crate::ui::controls::same_line_with_room(ui, ui.calc_text_size(&status)[0]);
         ui.text_disabled(status);
         if let Some((a, b)) = st.selection {
@@ -646,7 +691,7 @@ fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut SoundUi, id: TagId, 
     // The actor, then the mouth track and its keys with the actor's face
     // beside them, or under them when the window is narrow
     // (docs/apps/studio/rich-editors.md, "Lipsync face").
-    ui.separator();
+    theme::section_gap(ui);
     let actor = super::lipsync_face::actor_row(ui, app, gpu, &mut st.face, id);
     let column = if actor.is_some() { super::lipsync_face::beside(width) } else { 0.0 };
     let track_w = if column > 0.0 { width - column - super::lipsync_face::GAP } else { width };

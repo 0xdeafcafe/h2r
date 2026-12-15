@@ -7,7 +7,8 @@
 //! `<temp>/studio-frame-shots/`
 //! (`tagdata-bsp-leaves-<w>.png`, `tagdata-bsp-leaves-<w>-picked.png` down
 //! the form,
-//! `tagdata-bsp-top-<w>.png`). Needs `disc/halo2.iso` or `$H2_DISC`.
+//! `tagdata-bsp-top-<w>.png`), and a sound's Wave tab (`tag-wave-<w>.png`).
+//! Needs `disc/halo2.iso` or `$H2_DISC`.
 use super::*;
 use crate::app::{Action, App, Doc, ToolKind};
 use serde_json::{Value, json};
@@ -118,6 +119,70 @@ fn a_bsps_structure_leaves_open_as_a_table_at_1440_and_900() {
         }
         h.frames(&mut app, 6).unwrap();
         h.screenshot(&mut app, 4, &shots.join(format!("tagdata-bsp-leaves-{w}-picked.png"))).unwrap();
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    drop(turn);
+}
+
+/// A real sound's Wave tab (docs/apps/studio/tag-editing.md, "Tabs"): its
+/// facts in a grid on the document's edge, the waveform, the transport,
+/// at 1440 and 900 wide (`tag-wave-<w>.png`).
+#[test]
+fn a_real_sounds_wave_tab_at_1440_and_900() {
+    let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(iso) = disc() else { return };
+    let dir = std::env::temp_dir().join(format!("h2studio-wave-shots-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let map = extract(&iso, &dir);
+    let shots = super::frame_shots::out_dir();
+    let _ = std::fs::create_dir_all(&shots);
+    for size in [[1440.0, 900.0], [900.0, 640.0]] {
+        let Some(mut h) = super::gate::renderer(size, 1.0) else { break };
+        let mut app = App::new();
+        app.set_data_root(dir.join("data"));
+        app.session.build_scenes = false;
+        app.dispatch(Action::OpenSource(map.clone()));
+        app.dispatch(Action::SetTool(ToolKind::Tags));
+        app.frame.world_beside = Some(false);
+        h.frames(&mut app, 4).unwrap();
+        let sound = map::FourCC(*b"snd!");
+        for _ in 0..600 {
+            if app.tags.tags().iter().any(|t| t.group == sound) {
+                break;
+            }
+            h.frames(&mut app, 1).unwrap();
+        }
+        // A weapon's sound, a short one with a shape to see.
+        let pick = {
+            let sounds: Vec<_> = app.tags.tags().iter().filter(|t| t.group == sound).collect();
+            let weapon = sounds.iter().find(|t| t.name.contains("weapons") && t.name.contains("fire"));
+            weapon.or(sounds.first()).map(|t| (t.id, t.name.clone()))
+        };
+        let (id, name) = pick.expect("the map has a sound");
+        let key = ::tags::repo::TagKey::new(sound, &name);
+        app.frame.chain.restore(None);
+        app.frame.chain.hop(crate::app::frame::Link {
+            address: crate::app::graph::Address::tag(&key),
+            lens: "primary".into(),
+            selection: None,
+            scope: crate::app::frame::Scope::Everywhere,
+        });
+        h.frames(&mut app, 2).unwrap();
+        if app.front_doc() != Some(Doc::Tag(id)) {
+            app.dispatch(Action::OpenDoc(Doc::Tag(id)));
+        }
+        // The read runs on a worker: frames until the waveform is drawn.
+        for _ in 0..600 {
+            if h.scene.find("##sound-wave").is_ok() {
+                break;
+            }
+            h.frames(&mut app, 1).unwrap();
+        }
+        let w = size[0] as u32;
+        assert!(h.scene.find("##tag-tab-wave").is_ok(), "{w}: a sound opens on Wave");
+        assert!(h.scene.find("##sound-wave").is_ok(), "{w}: {name}'s waveform is drawn");
+        eprintln!("{name}: {w} wide");
+        h.screenshot(&mut app, 4, &shots.join(format!("tag-wave-{w}.png"))).unwrap();
     }
     let _ = std::fs::remove_dir_all(&dir);
     drop(turn);
