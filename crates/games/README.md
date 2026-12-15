@@ -1,6 +1,6 @@
 # crates/games
 
-Every crate for one game other than Halo 2: Halo 1, Halo 3 and later. A crate here is named `<game>-<role>` (`h1-render`, `h3-convert`) and plugs into the engine through the seams the engine crates define. A games crate may use every domain but `apps`; only `apps` uses it, and no engine crate may. See [multi-game.md](../../docs/dev/multi-game.md); the layering is checked by `cargo xtask crate-graph layers --check`.
+Every crate for one game other than Halo 2 (Halo 1, Halo 3 and later), plus Halo 2's manifest, `h2-game`. A crate here is named `<game>-<role>` (`h1-render`, `h3-convert`) and plugs into the engine through the seams the engine crates define. A games crate may use every domain but `apps`; only `apps` uses it, and no engine crate may. See [multi-game.md](../../docs/dev/multi-game.md); the layering is checked by `cargo xtask crate-graph layers --check`.
 
 | Crate | What it is |
 |---|---|
@@ -8,6 +8,9 @@ Every crate for one game other than Halo 2: Halo 1, Halo 3 and later. A crate he
 | [`h1-campaign`](h1-campaign/) | Halo 1 campaign levels as Halo 2 v8 maps. |
 | [`h1-contract`](h1-contract/) | Names shared by the Halo 1 converters and the in-game Halo 1 hooks. |
 | [`h1-convert`](h1-convert/) | Halo 1 multiplayer maps converted to Halo 2 tags. |
+| [`h1-game`](h1-game/) | Halo 1's manifest: its answer to every engine capability (docs/dev/game-capabilities.md). |
+| [`h2-game`](h2-game/) | Halo 2's manifest: the host registers like any other game (docs/dev/game-capabilities.md). |
+| [`h3-game`](h3-game/) | Halo 3's manifest: its answer to every engine capability (docs/dev/game-capabilities.md). |
 | [`h1-map`](h1-map/) | Halo 1 Xbox cache file reader. |
 | [`evolved-convert`](evolved-convert/) | Campaign Evolved scenario geometry conversion. |
 | [`evolved-import`](evolved-import/) | Campaign Evolved level geometry into the tag store. |

@@ -129,9 +129,10 @@ builds omit the checker. [Runtime switches](../../runtime/switches.md)
 
 ## Studio import
 
-In the Imports drawer, Campaign Evolved import takes the source `.utoc`,
-level stem, definitions directory and data root. The definitions path is
-remembered in the selected data root. The import runs in the background; the
-panel shows stages, counts, losses and errors, and opens a completed level
-from the store over Halo 2 shared maps. The socket methods and their
-responses are in the [Studio agent API](../../apps/studio/agent-api/agent-api.md#campaign-evolved-imports).
+In the Imports drawer, choose Campaign Evolved and select E10. **Import**
+uses the discovered source `.utoc` or asks for it, and asks for the
+definitions directory on first use. The path is remembered in the selected
+data root. The list and the selected level show the background stages,
+counts, losses and errors; **Open** opens a completed level from the store
+over Halo 2 shared maps. The socket methods and their responses are in the
+[Studio agent API](../../apps/studio/agent-api/agent-api.md#campaign-evolved-imports).

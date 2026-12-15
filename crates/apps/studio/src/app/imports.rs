@@ -521,6 +521,12 @@ impl App {
             refused: 0,
         };
         let mut rows: BTreeMap<String, MapRow> = BTreeMap::new();
+        if game.dir() == "evolved" && self.evolved_import_source("e10").is_some() {
+            let mut row = blank("e10", "not_converted");
+            row.group = Group::Campaign;
+            row.source = Some("evolved-windows".into());
+            rows.insert("e10".into(), row);
+        }
         for s in &sources {
             let id = source_id(s);
             let state = self.content_state(s);
@@ -557,6 +563,19 @@ impl App {
             row.refused = read.refused.get(stem).copied().unwrap_or(0);
             if row.state == "not_converted" && (!row.errors.is_empty() || row.refused > 0) {
                 row.state = "failed";
+            }
+            if game.dir() == "evolved" && stem == "e10" && let Some(job) = self.evolved_import_latest() {
+                match job["status"].as_str() {
+                    Some("running") => row.state = "converting",
+                    Some("failed") if row.state != "converted" => {
+                        row.state = "failed";
+                        if let Some(error) = job["error"].as_str() { row.errors.push(error.to_owned()); }
+                    }
+                    _ => {}
+                }
+                if let Some(losses) = job["losses"].as_object() {
+                    row.losses.extend(losses.iter().map(|(reason, count)| format!("{reason}: {count}")));
+                }
             }
         }
         rows.into_values().collect()
@@ -677,6 +696,11 @@ impl App {
     /// The drawer tab's label: **Imports**, with the share done while a
     /// conversion runs, so it can be watched from any other tab.
     pub fn imports_tab_label(&self) -> String {
+        if let Some(job) = self.evolved_import_latest().filter(|p| p["status"] == "running") {
+            let done = job["done"].as_u64().unwrap_or(0);
+            let total = job["total"].as_u64().unwrap_or(0);
+            return (done * 100).checked_div(total).map(|p| format!("Imports ({} %)", p.min(100))).unwrap_or_else(|| "Imports (converting)".into());
+        }
         match self.content_progress().filter(|p| p.finished.is_none()) {
             Some(p) if p.total > 0 => format!("Imports ({} %)", (p.done * 100 / p.total).min(100)),
             Some(_) => "Imports (converting)".to_owned(),

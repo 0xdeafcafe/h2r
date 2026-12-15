@@ -96,10 +96,16 @@ pub fn clouds_path(root: &std::path::Path, stem: &str) -> Option<std::path::Path
     Some(level_dir(&root.join(game.dir()), &entry.stem).join(CLOUDS_FILE))
 }
 
-/// The level's picture in its folder ([`level_dir`]), as the import wrote it:
-/// a PNG (Halo 1's cards, `workspace::card::destinations`) or the JPEG a
-/// Halo 3 disc keeps. The map list reads the first that exists.
-pub const PREVIEW_FILES: [&str; 2] = ["preview.png", "preview.jpg"];
+/// The level's picture its own game's menu shows, as the import took it from
+/// the game's files (Halo 1's `ui.map` menu bitmaps, `h1_convert::ui::menu_preview`):
+/// the picture every list shows first (docs/games/h1/level-cards.md).
+pub const MENU_PICTURE: &str = "menu.png";
+
+/// The level's picture in its folder ([`level_dir`]), best first: the game's
+/// own menu picture ([`MENU_PICTURE`]), a rendered card or a user's picture
+/// (`preview.png`, Halo 1's rendered cards, `workspace::card::destinations`),
+/// or the JPEG a Halo 3 disc keeps. The map list reads the first that exists.
+pub const PREVIEW_FILES: [&str; 3] = [MENU_PICTURE, "preview.png", "preview.jpg"];
 
 /// A campaign insertion described by the level. Neither the slot nor
 /// the preload zone specifies a spawn or a script progression index.

@@ -1,7 +1,7 @@
 //! Tests: the level info chunks on invented files, and (ignored) the owner
 //! disc's campaign and multiplayer levels.
 
-use crate::level_info::{LANGUAGES, LevelInfo, picture_jpeg, read_info, read_picture, read_rally_points};
+use crate::level_info::{LANGUAGES, LevelInfo, fallback_picture, picture_jpeg, read_info, read_picture, read_rally_points};
 use crate::tests::image;
 
 fn put_utf16(b: &mut [u8], at: usize, s: &str) {
@@ -192,4 +192,20 @@ fn disc_campaign_rally_points_keep_their_initial_zones_and_descriptions() {
             }
         }
     }
+}
+
+#[test]
+fn a_fallback_picture_is_the_stems_jpeg_and_never_a_pointer_or_a_path() {
+    let dir = std::env::temp_dir().join(format!("h3-fallback-pictures-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("warehouse.jpg"), [0xff, 0xd8, 0xff, 0xd9]).unwrap();
+    std::fs::write(dir.join("armory.jpg"), b"version https://git-lfs.github.com/spec/v1\n").unwrap();
+    assert_eq!(fallback_picture(&dir, "warehouse"), Some(vec![0xff, 0xd8, 0xff, 0xd9]));
+    assert_eq!(fallback_picture(&dir, "Warehouse"), Some(vec![0xff, 0xd8, 0xff, 0xd9]), "any case");
+    assert_eq!(fallback_picture(&dir, "armory"), None, "a Git LFS pointer");
+    assert_eq!(fallback_picture(&dir, "zanzibar"), None, "no picture");
+    assert_eq!(fallback_picture(&dir, "../warehouse"), None);
+    assert_eq!(fallback_picture(&dir, ""), None);
+    std::fs::remove_dir_all(&dir).unwrap();
 }

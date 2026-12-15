@@ -16,11 +16,11 @@
 //! `h2 import` ([`cmd_import`]), `h2 import halo2`, and the start of
 //! `h2 play` share [`Import`]. Explicit picks bypass the freshness probe.
 //!
-//! The start of `h2 play`, `run` and `serve` leaves stale Halo 3 campaign
-//! levels for after boot ([`at_start`], `Defer::StaleCampaign`): they
-//! convert one at a time in the background ([`crate::import_later`]), each
+//! The start of `h2 play`, `run` and `serve` leaves stale Halo 3 maps
+//! (multiplayer first, then campaign) for after boot ([`at_start`],
+//! `Defer::Stale`): they convert one at a time in the background ([`crate::import_later`]), each
 //! through [`levels_later`], a picked one first (docs/games/h3/import.md,
-//! "After boot"). `H2_IMPORT_WAIT` on converts them before boot.
+//! "After boot"). Only with `H2_IMPORT_LATER` on; unset, they convert before boot.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
@@ -92,15 +92,15 @@ fn start_enabled_with(no_flag: bool, env: Option<&str>) -> bool {
     !no_flag && !off
 }
 
-/// Whether the start leaves stale campaign levels for after boot: not with
-/// `H2_IMPORT_WAIT` set to `1`, `true`, `yes` or `on`, which converts every
-/// stale level before boot.
+/// Whether the start leaves stale Halo 3 maps for after boot: only with
+/// `H2_IMPORT_LATER` set to `1`, `true`, `yes` or `on`. Unset, every stale
+/// map converts before boot: a background conversion slows the game.
 pub fn start_defers() -> bool {
-    start_defers_with(std::env::var("H2_IMPORT_WAIT").ok().as_deref())
+    start_defers_with(std::env::var("H2_IMPORT_LATER").ok().as_deref())
 }
 
 fn start_defers_with(env: Option<&str>) -> bool {
-    !env.is_some_and(|v| ["1", "true", "yes", "on"].contains(&v.trim().to_ascii_lowercase().as_str()))
+    env.is_some_and(|v| ["1", "true", "yes", "on"].contains(&v.trim().to_ascii_lowercase().as_str()))
 }
 
 /// The disc folder's snapshot for the game disc `disc`. The start and the
@@ -113,6 +113,42 @@ fn snapshot_of(disc: &Path) -> Snapshot {
         disc.parent().map_or_else(|| PathBuf::from("."), Path::to_path_buf)
     };
     Snapshot::gather(&folder, disc.is_file().then_some(disc))
+}
+
+/// The private Incursion host needs the base store for its squad kit and
+/// a current key index for the installed sandbox. Never queue another
+/// game's conversions, the all-map bot mesh pass or the variant port.
+pub fn incursion_at_start(disc: &Path, data: &Path, no_import: bool) {
+    let mut real = Import::new(disc.to_owned(), data.to_owned(), None);
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        incursion_store(start_enabled(no_import), &mut real, || {
+            use boot::finish_stamp::{self, Inputs};
+            if !finish_stamp::levels_index_path(data).is_file()
+                || finish_stamp::read(data).levels.as_ref() != Some(&Inputs::current(data).levels)
+            {
+                match finish_stamp::refresh_levels(data, boot::store_status::build_levels_index) {
+                    Ok(n) => eprintln!("import: store levels: {n} tags indexed"),
+                    Err(e) => eprintln!("import: store levels: {e}"),
+                }
+            }
+        });
+    }));
+    if result.is_err() {
+        eprintln!("import: Incursion store preparation stopped; checking the installed kit");
+    }
+}
+
+fn incursion_store(enabled: bool, work: &mut dyn cmd_import::schedule::Work, index: impl FnOnce()) {
+    if !enabled {
+        return;
+    }
+    let report = run_stale(&[Part::Halo2], work, &mut |s| eprintln!("import: {s}"));
+    for line in report.lines {
+        eprintln!("import: {line}");
+    }
+    if report.failed.is_empty() {
+        index();
+    }
 }
 
 /// At the start of `h2 play`, `run` and `serve`: imports every source the
@@ -136,7 +172,7 @@ pub fn at_start(disc: &Path, data: &Path, enable: Enable, no_import: bool) -> Ve
     }
     let mut real = Import::from_snapshot(&snapshot, data.to_owned());
     if start_defers() {
-        real.halo3_defer = Defer::StaleCampaign;
+        real.halo3_defer = Defer::Stale;
     }
     // The screen's log rows (a `; ` list grouped, the prefix split off),
     // one per line.
@@ -152,10 +188,12 @@ pub fn at_start(disc: &Path, data: &Path, enable: Enable, no_import: bool) -> Ve
                 });
                 lines.iter().for_each(|line| say(line));
             }
-            let later: Vec<String> = real.deferred.iter().cloned().collect();
+            // Multiplayer maps first: they are what a quick game picks.
+            let mut later: Vec<String> = real.deferred.iter().cloned().collect();
+            later.sort_by_key(|l| crate::h3_store_import::campaign_level(l));
             if !later.is_empty() {
                 say(&format!(
-                    "halo3: {} campaign level(s) convert after boot, one at a time ({}); a level picked before then converts first",
+                    "halo3: {} map(s) convert after boot, one at a time ({}); a level picked before then converts first",
                     later.len(),
                     later.join(", ")
                 ));
@@ -305,7 +343,7 @@ mod tests {
                 src(Kind::MapPack, "disc/mappack.iso"),
                 src(Kind::Halo1Ce, "disc/h1pcce"),
                 src(Kind::Halo3Xbox, "disc/h3/halo3.iso"),
-                src(Kind::Halo2Pc, "disc/vista"),
+                src(Kind::Halo2Vista, "disc/vista"),
             ],
             unknown: Vec::new(),
         };
@@ -315,11 +353,42 @@ mod tests {
     }
 
     #[test]
-    fn the_wait_switch_converts_campaign_levels_before_boot() {
-        assert!(start_defers_with(None));
-        assert!(start_defers_with(Some("0")));
-        assert!(!start_defers_with(Some("1")));
-        assert!(!start_defers_with(Some(" On ")));
+    fn incursion_only_updates_the_base_store_and_checks_its_index() {
+        use cmd_import::Install;
+        #[derive(Default)]
+        struct Store {
+            current: bool,
+            probes: Vec<Part>,
+            imports: Vec<Part>,
+        }
+        impl cmd_import::schedule::Work for Store {
+            fn state(&mut self, p: Part) -> Result<Install, String> {
+                self.probes.push(p);
+                Ok(if self.current { Install::UpToDate } else { Install::Stale })
+            }
+            fn import(&mut self, p: Part, _: &mut dyn FnMut(String)) -> Result<Vec<String>, String> {
+                self.imports.push(p);
+                Ok(Vec::new())
+            }
+        }
+        let mut store = Store::default();
+        incursion_store(false, &mut store, || panic!("disabled import touched the index"));
+        assert!(store.probes.is_empty() && store.imports.is_empty());
+        let mut checks = 0;
+        incursion_store(true, &mut store, || checks += 1);
+        store.current = true;
+        incursion_store(true, &mut store, || checks += 1);
+        assert_eq!(store.probes, [Halo2, Halo2]);
+        assert_eq!(store.imports, [Halo2]);
+        assert_eq!(checks, 2);
+    }
+
+    #[test]
+    fn stale_maps_convert_before_boot_unless_the_later_switch_is_on() {
+        assert!(!start_defers_with(None));
+        assert!(!start_defers_with(Some("0")));
+        assert!(start_defers_with(Some("1")));
+        assert!(start_defers_with(Some(" On ")));
     }
 
     #[test]

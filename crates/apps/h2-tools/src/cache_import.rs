@@ -7,9 +7,9 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow, bail};
 use map::ResourceFile;
-use map_pc::{PcKind, PcMap};
-use pc_tags::import::{ImportReport, to_xbox_map_over_store};
-use pc_tags::import_shaders::How;
+use vista_mcc_map::{VistaMccKind, VistaMccMap};
+use vista_mcc_tags::import::{ImportReport, to_xbox_map_over_store};
+use vista_mcc_tags::import_shaders::How;
 use serde_json::{Value, json};
 use tags::repo::TagKey;
 
@@ -68,20 +68,20 @@ pub(crate) fn parse(args: &[String]) -> Result<Option<Args>> {
 
 /// The import of `args.map`, and its report; nothing is written.
 fn build(args: &Args) -> Result<(Vec<u8>, ImportReport)> {
-    let map = PcMap::open(&args.map).with_context(|| format!("reading {}", args.map.display()))?;
-    if map.kind() != PcKind::Vista {
+    let map = VistaMccMap::open(&args.map).with_context(|| format!("reading {}", args.map.display()))?;
+    if map.kind() != VistaMccKind::Vista {
         bail!("{} is a {} map; only Halo 2 Vista maps import", args.map.display(), map.kind().label());
     }
     let dir = args.caches.as_deref().or(args.map.parent()).unwrap_or(Path::new("."));
-    let mut caches: Vec<(ResourceFile, PcMap)> = Vec::new();
+    let mut caches: Vec<(ResourceFile, VistaMccMap)> = Vec::new();
     for (name, file) in CACHES {
         let path = dir.join(name);
         if path.is_file() {
-            let cache = PcMap::open(&path).with_context(|| format!("reading {}", path.display()))?;
+            let cache = VistaMccMap::open(&path).with_context(|| format!("reading {}", path.display()))?;
             caches.push((file, cache));
         }
     }
-    let caches: Vec<(ResourceFile, &PcMap)> = caches.iter().map(|(f, m)| (*f, m)).collect();
+    let caches: Vec<(ResourceFile, &VistaMccMap)> = caches.iter().map(|(f, m)| (*f, m)).collect();
     let store = match &args.tags {
         Some(dir) => dir.clone(),
         None => content::store::tags_root(&content::store::default_data_root()),
@@ -164,7 +164,7 @@ pub(crate) fn report_text(r: &ImportReport) -> String {
 
 /// The lightmap lines: the pages made P8, and each page not exactly Vista's.
 fn lightmap_text(r: &ImportReport) -> String {
-    use pc_tags::raws::PageHow;
+    use vista_mcc_tags::raws::PageHow;
     let (mut texels, mut exact) = (0u64, 0u64);
     for (_, p) in &r.lightmap_pages {
         if let PageHow::Palette { fit, .. } = &p.how {
@@ -242,7 +242,7 @@ mod tests {
     #[test]
     fn help_documents_every_import_flag() {
         // The rest are export's and check's (cache_cmd.rs).
-        cli_help::assert_help_documented!(HELP, &["--target", "--pc-maps", "--shared", "--disc"]);
+        cli_help::assert_help_documented!(HELP, &["--target", "--target-maps", "--shared", "--disc"]);
     }
 
     fn args(s: &str) -> Result<Option<Args>> {

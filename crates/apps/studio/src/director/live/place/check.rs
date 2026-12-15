@@ -566,6 +566,7 @@ fn sweep_slot(index: u32) -> Result<Slot, String> {
                             scale,
                             exit: Exit::Tunnel,
                             shape: None,
+                            section: None,
                         },
                     );
                     // Exit style controls the overhead kit alone. Both

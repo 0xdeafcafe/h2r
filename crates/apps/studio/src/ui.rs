@@ -27,7 +27,6 @@ mod light;
 mod light_bake;
 mod mesh_ask;
 mod imports_panel;
-mod evolved_import_panel;
 mod light_dialog;
 mod light_ab;
 mod light_inspect;
@@ -1819,34 +1818,47 @@ impl Studio {
         padding.pop();
     }
 
-    fn log_window(&mut self, ui: &Ui, app: &App) {
+    /// The Console drawer's Log pane: the drawer's head (the mark, Debug
+    /// and the one Copy) over the app log's rows, level with the
+    /// Terminal's head beside it.
+    fn log_window(&mut self, ui: &Ui, app: &mut App) {
         let key = self.keys.panels(self.scope).log.clone();
         frame::pane(ui.window(&key), WindowFlags::empty()).build(|| {
-            if !states::panel(ui, app, Panel::Log) {
-                return;
-            }
-            controls::toggle(ui, "Debug", "log-debug", &mut self.log_debug);
-            controls::same_line_with_room(ui, controls::button_width(ui, "Copy all") + 10.0);
+            let mark = controls::drawer::mark(app, crate::app::frame::Drawer::Console);
             let show_debug = self.log_debug;
             let log: Vec<_> = app.log().iter().filter(|l| show_debug || !l.debug).collect();
             let texts: Vec<String> = log.iter().map(|l| l.status.text().to_owned()).collect();
             let picked = console::picked_text(&self.log_pick, &texts);
-            if let Some(text) = &picked {
-                if controls::action(ui, "Copy selected", "log-copy-selected") {
-                    console::copy_text(ui, text);
+            let lines = self.log_pick.range().map(|(a, b)| b.min(texts.len().saturating_sub(1)).saturating_sub(a) + 1);
+            let copy = console::copy_label(picked.as_ref().and(lines), "Copy all");
+            let tip = if picked.is_some() { "Copy the lines picked (Cmd+C)" } else { "Copy every line shown (Cmd+C)" };
+            let mut head = controls::drawer::head(ui, "Log", Some(&mark));
+            let acts = [
+                controls::drawer::Act::Switch { text: "Debug", id: "log-debug", on: show_debug, tip: "Show the debug lines too" },
+                controls::drawer::Act::button(&copy, "log-copy-all", theme::ButtonKind::Secondary).tip(tip),
+            ];
+            match head.actions(&acts) {
+                Some(0) => {
+                    self.log_debug = !self.log_debug;
+                    // The pick counts rows of the list shown, which Debug changes.
+                    self.log_pick.clear();
+                }
+                Some(1) => {
+                    console::copy_text(ui, &picked.clone().unwrap_or_else(|| texts.join("\n")));
                     toast::push("Copied");
                 }
-                ui.set_item_tooltip("Copy the lines picked");
-                controls::same_line_with_room(ui, controls::button_width(ui, "Copy all") + 10.0);
+                _ => {}
             }
-            if controls::action(ui, "Copy all", "log-copy-all") {
-                console::copy_text(ui, &texts.join("\n"));
-                toast::push("Copied");
+            head.end();
+            if !states::panel(ui, app, Panel::Log) {
+                return;
             }
-            ui.set_item_tooltip("Copy every line shown");
             if console::Pick::copy_pressed(ui) {
                 console::copy_text(ui, &picked.unwrap_or_else(|| texts.join("\n")));
                 toast::push("Copied");
+            }
+            if console::Pick::clear_pressed(ui) {
+                self.log_pick.clear();
             }
             theme::panel_body(ui, "##log-lines", || {
                 // Only the rows in view are built: the log only grows.

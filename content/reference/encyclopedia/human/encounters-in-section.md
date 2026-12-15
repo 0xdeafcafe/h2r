@@ -18,6 +18,8 @@ sources:
   - {title: "H2 28 · Multiplayer cooperation draft", author: "Bungie", date: "", url: "https://www.halopedia.org/File:H2_Multiplayer_DesignDoc_2.png"}
   - {title: "H3 48 · Multiplayer interaction draft", author: "Bungie", date: "", url: "https://www.halopedia.org/File:H3_Multiplayer_InitialThoughts.png"}
   - {title: "The Art of Halo, mobile 168", author: "Eric S. Trautmann", date: "2004", url: "https://online.anyflip.com/fdzxs/esbz/files/mobile/168.webp"}
+  - {title: "Halo 2 (Xbox), levels Outskirts and Delta Halo", author: "Bungie", date: "2004", url: ""}
+  - {title: "Halo: Combat Evolved (PC), multiplayer map Danger Canyon", author: "Bungie, Gearbox Software", date: "2003", url: ""}
 ---
 
 # Encounters in section
@@ -39,6 +41,14 @@ With both onward gates shut, walk back to the vehicle. Check headroom through ea
 The Lockout draft proposes short glimpses between paths (H2 21). A group joins from the hillside in H3 49. Pair the annotated route in mobile 157 with the gap between towers in mobile 167 upper right. Draw the patrol's whole walk from its post. Frame just the crossing under the fly.
 
 Compare three visits under the same conditions. Drive straight through, watch by choice, then wait at a blockage. The Director can leave any visit quiet. A blocked wait alone should draw nobody. If the patrol spots the watcher and approaches, allow at least two seconds of visible warning before the patrol reaches the desk. With sound off, take the rear path and reverse unseen. The rock must break sight and the patrol must lose track until it gets fresh evidence.
+
+## Under the shelf
+
+Two retail places put a route beneath a built mass. In the temple court on Halo 2's Delta Halo, the gap under each pair of piers is a second, smaller way through. In Halo PC's Danger Canyon, the bridges land on a cliff shelf, and from the ground below it the underside is a dark shape against the sky.
+
+Draw the section with three levels: the shelf that takes the road, the lip where someone can stand, and the lower way between the supports. From below, a watcher reads the hanging understructure and anyone on the lip. From above, the gaps between supports show who is coming along the lower way. Check both views in both directions of travel.
+
+Keep the expedition's kit as separate parts fixed to the old work: a rail, a ladder, a lamp. Leave the gaps open. A tent or a crate wall that fills the space between supports removes the lower route and flattens the silhouette. See [[forerunner-architecture]] and [[valley-landmarks]].
 
 ## Leave the result in view
 

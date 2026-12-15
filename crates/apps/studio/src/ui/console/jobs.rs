@@ -1,33 +1,34 @@
-//! The Jobs drawer’s history. Each job has one row with its
-//! status pill, its name and its time, and a thin moving bar while it runs.
+//! The Jobs drawer's history: each job one drawer row
+//! (`controls::drawer::Row`) with its state's glyph, its name, its state
+//! and time at the right, and a sweep along its foot while it runs.
 use dear_imgui_rs::Ui;
 use serde_json::Value;
 
-use crate::theme;
+use crate::theme::{self, icon};
+use crate::ui::controls::drawer;
 
-/// A row's height and its inset, points.
-const ROW: f32 = 26.0;
-const PAD: f32 = 6.0;
-/// The running bar: its height, and the share of the row it spans.
-const BAR_H: f32 = 2.0;
-const BAR_SHARE: f32 = 0.3;
-
-/// The pill's colour and word for a job state.
-fn pill(state: &str) -> ([f32; 4], &'static str) {
+/// The tone, word and glyph of a job state.
+pub(super) fn look(state: &str) -> ([f32; 4], &'static str, &'static str) {
     match state {
-        "running" => (theme::ACCENT, "Running"),
-        "success" => (theme::OK, "Done"),
-        "failed" => (theme::ERROR, "Failed"),
-        "stopped" | "cancelled" => (theme::WARN, "Stopped"),
-        _ => (theme::DIM, "Queued"),
+        "running" => (theme::ACCENT, "Running", icon::RUN),
+        "success" => (theme::OK, "Done", icon::CHECK),
+        "failed" => (theme::ERROR, "Failed", icon::ALERT),
+        "stopped" | "cancelled" => (theme::WARN, "Stopped", icon::STOP),
+        _ => (theme::DIM, "Queued", icon::LOG),
     }
 }
 
 /// With no separate history column the selector also carries elapsed time.
 pub(super) fn summary(job: &Value) -> String {
-    let (_, state) = pill(job["state"].as_str().unwrap_or_default());
+    let (_, state, _) = look(job["state"].as_str().unwrap_or_default());
     let label = job["label"].as_str().unwrap_or_default();
     format!("#{}  {label} · {state} · {}", job["id"], time_of(job, now_ms()))
+}
+
+/// The state and time a job's row shows at its right: `Done · 1:01`.
+pub(super) fn state_line(job: &Value) -> String {
+    let (_, state, _) = look(job["state"].as_str().unwrap_or_default());
+    format!("{state} \u{b7} {}", time_of(job, now_ms()))
 }
 
 /// `m:ss` of a span in milliseconds.
@@ -50,45 +51,23 @@ fn now_ms() -> u64 {
         .as_millis() as u64
 }
 
-/// A monitored job, newest first. Its click selects the output on the right.
+/// A monitored job, newest first. Its click shows its output beside the
+/// list.
 pub(super) fn job_row(ui: &Ui, job: &Value, selected: bool) -> bool {
     let id = job["id"].as_u64().unwrap_or_default();
     let state = job["state"].as_str().unwrap_or_default();
     let label = job["label"].as_str().unwrap_or_default();
-    let time = time_of(job, now_ms());
-    let width = ui.content_region_avail()[0].max(1.0);
-    let [x, y] = ui.cursor_screen_pos();
-    let clicked = ui.invisible_button(format!("##job-row-{id}"), [width, ROW]);
-    let hovered = ui.is_item_hovered();
-    let dl = theme::paint();
-    if selected {
-        dl.add_rect([x, y], [x + width, y + ROW], theme::SELECT).rounding(theme::CONTROL_R).filled(true).build();
-    } else if hovered {
-        dl.add_rect([x, y], [x + width, y + ROW], theme::HOVER).rounding(theme::CONTROL_R).filled(true).build();
-    }
-    let (colour, word) = pill(state);
-    let badge = theme::pill_at(ui, [x + PAD, y + (ROW - theme::pill_h()) * 0.5], colour, word);
-    let at = x + PAD * 2.0 + badge;
-    let time_w = ui.calc_text_size(&time)[0];
-    let room = (x + width - PAD - time_w - PAD - at).max(0.0);
-    let shown = crate::ui::controls::fit_text(ui, label, room);
-    let top = y + (ROW - ui.text_line_height()) * 0.5;
-    dl.add_text([at, top], theme::TEXT, &shown);
-    dl.add_text([x + width - PAD - time_w, top], theme::FAINT, &time);
-    if state == "running" {
-        // No fraction is known: a bar sweeps along the row's foot.
-        let span = width * BAR_SHARE;
-        let phase = (ui.time() * 0.6).fract() as f32;
-        let left = x + (width + span) * phase - span;
-        let (a, b) = (left.max(x), (left + span).min(x + width));
-        if b > a {
-            dl.add_rect([a, y + ROW - BAR_H], [b, y + ROW], theme::ACCENT).filled(true).build();
-        }
-    }
-    if hovered {
-        ui.set_item_tooltip(format!("#{id}  {label} · {word} · {time}"));
-    }
-    clicked
+    let (tone, word, glyph) = look(state);
+    let line = state_line(job);
+    let tip = format!("#{id}  {label} · {line}");
+    let row_id = format!("{label}###job-row-{id}");
+    let row = drawer::Row::new(&row_id, label)
+        .glyph(glyph, tone)
+        .meta(&line, if state == "failed" { theme::ERROR } else { theme::FAINT })
+        .selected(selected)
+        .tip(&tip);
+    let row = if word == "Running" { row.progress(None) } else { row };
+    row.draw(ui).clicked
 }
 
 #[cfg(test)]

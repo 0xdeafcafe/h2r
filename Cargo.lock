@@ -447,10 +447,10 @@ dependencies = [
  "h3-map",
  "level-sources",
  "map",
- "map-pc",
- "pc-tags",
  "tags",
  "tempfile",
+ "vista-mcc-map",
+ "vista-mcc-tags",
  "workspace",
 ]
 
@@ -957,10 +957,13 @@ dependencies = [
  "gfx",
  "guest-layout",
  "h1-contract",
+ "h1-game",
  "h1-render",
  "h1-runtime",
  "h1-sim",
  "h1-tags",
+ "h2-game",
+ "h3-game",
  "h3-render",
  "h3-sim",
  "h3-tags",
@@ -3950,6 +3953,10 @@ name = "game-markers"
 version = "0.1.0"
 
 [[package]]
+name = "game-registry"
+version = "0.1.0"
+
+[[package]]
 name = "game-render"
 version = "0.1.0"
 dependencies = [
@@ -4590,11 +4597,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "h1-game"
+version = "0.1.0"
+dependencies = [
+ "game-registry",
+]
+
+[[package]]
 name = "h1-import"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "assets",
  "content",
  "content-hash",
  "h1-assets",
@@ -4791,6 +4804,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "h2-game"
+version = "0.1.0"
+dependencies = [
+ "game-registry",
+]
+
+[[package]]
 name = "h2-lab"
 version = "0.1.0"
 dependencies = [
@@ -4840,14 +4860,16 @@ dependencies = [
  "firefight-kit",
  "forge-build",
  "forge-doc",
+ "game-registry",
+ "h1-game",
+ "h2-game",
+ "h3-game",
  "hs",
  "hud-kit",
  "level-geo",
  "lsp-server",
  "lsp-types",
  "map",
- "map-pc",
- "pc-tags",
  "rules",
  "scenario-edit",
  "serde_json",
@@ -4865,6 +4887,8 @@ dependencies = [
  "ureq",
  "variants",
  "vfs",
+ "vista-mcc-map",
+ "vista-mcc-tags",
  "wma",
  "workspace",
  "xbe",
@@ -4962,6 +4986,13 @@ dependencies = [
  "wgpu",
  "xbe",
  "xiso",
+]
+
+[[package]]
+name = "h3-game"
+version = "0.1.0"
+dependencies = [
+ "game-registry",
 ]
 
 [[package]]
@@ -6723,14 +6754,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "map-pc"
-version = "0.1.0"
-dependencies = [
- "flate2",
- "map",
-]
-
-[[package]]
 name = "mappack-layout"
 version = "0.1.0"
 dependencies = [
@@ -8072,18 +8095,6 @@ dependencies = [
  "map",
  "tags",
  "xiso",
-]
-
-[[package]]
-name = "pc-tags"
-version = "0.1.0"
-dependencies = [
- "map",
- "map-pc",
- "tag-defs-data",
- "tag-repo-build",
- "tag-writers",
- "tags",
 ]
 
 [[package]]
@@ -11202,10 +11213,10 @@ dependencies = [
  "flate2",
  "hostfs",
  "map",
- "map-pc",
  "sha2 0.10.9",
  "tag-defs-data",
  "thiserror 2.0.21",
+ "vista-mcc-map",
  "xiso",
 ]
 
@@ -12199,6 +12210,26 @@ dependencies = [
  "thiserror 2.0.21",
  "timeline",
  "xiso",
+]
+
+[[package]]
+name = "vista-mcc-map"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "map",
+]
+
+[[package]]
+name = "vista-mcc-tags"
+version = "0.1.0"
+dependencies = [
+ "map",
+ "tag-defs-data",
+ "tag-repo-build",
+ "tag-writers",
+ "tags",
+ "vista-mcc-map",
 ]
 
 [[package]]

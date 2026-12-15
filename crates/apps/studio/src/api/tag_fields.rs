@@ -39,17 +39,17 @@ const READ: MethodDef = MethodDef {
 const SET: MethodDef = MethodDef {
     name: m::TAG_SET,
     summary: "Set a field by its path from the tag's root (`parts[1].speed`, or `+0x14` for an unnamed one) to the JSON tag.read shows for it: numbers or arrays, enum names, flag-name lists, strings for string IDs, \"group:name\" or null for references. One undo step. The scenario's placements: <block>[<i>].<field>. `<field>#data` sets a data reference's payload (hex, any length). A write into data another tag holds is refused naming it until `shared: \"both\"` answers Edit both for the tab (tag.owners)",
-    params: r#"{"tag":"string","path":"string","value":"any","shared?":"\"both\""}"#,
-    result: r#"{"value":"any"}"#,
+    params: r#"{"tag":"string","path":"string","value":"any","shared?":"\"both\"","raw?":"boolean"}"#,
+    result: r#"{"value":"any","raw?":"any","unit?":"string","raw_unit?":"string"}"#,
     example: r#"{"tag":"itmc","path":"+0x8","value":7}"#,
     planned: None,
 };
 
 const FIELDS: MethodDef = def(
     m::TAG_FIELDS,
-    "The field panel's rows for a tag or one block element, as the Tags tool and the inspector draw them (fields::rows): the named rows, then the Unnamed fields group's (padding last). Each row has the label in words, the type in words, the unit, whether the field is named, editable (else read_only says why), edited (file_value is the file's value), when a change takes effect, the chip the row shows (only with a game connected) and the tag.set path. `unnamed: false` leaves the unnamed rows out. `view` is the field's definition `view=` word (a colour form or `function`), else null",
+    "The field panel's rows for a tag or one block element, as the Tags tool and the inspector draw them (fields::rows): the named rows, then the Unnamed fields group's (padding last). Each row has the label in words, the type in words, the unit, whether the field is named, editable (else read_only says why), edited (file_value is the file's value), when a change takes effect, the chip the row shows (only with a game connected) and the tag.set path. `unnamed: false` leaves the unnamed rows out. `view` is the field's definition `view=` word (a colour form or `function`), else null. `mark` is the row's change bar: unsaved, edited (a package changes it), unknown (a choice value nothing names) or null. An angle's value and file_value are degrees, its stored radians in raw (raw_unit radians)",
     r#"{"tag":"string|integer","path?":"string (block element, e.g. parts[0])","unnamed?":"boolean (default true)"}"#,
-    r#"{"fields":"[{name,offset,kind,size,value,description,evidence,section,label,named,type,unit,axes?:[string],editable,read_only,edited,file_value,effect:{id,text,why},chip,live:{kind,text}|null,path,summary,view:string|null,choices?:[{value,name}],bits?:[{bit,name}],groups?:[string],count?,capacity?,show_as?}]"}"#,
+    r#"{"fields":"[{name,offset,kind,size,value,description,evidence,section,label,named,type,unit,axes?:[string],editable,read_only,edited,file_value,effect:{id,text,why},chip,live:{kind,text}|null,path,summary,view:string|null,mark:string|null,raw?,raw_unit?,choices?:[{value,name}],bits?:[{bit,name}],groups?:[string],count?,capacity?,show_as?}]"}"#,
     r#"{"tag":"itmc"}"#,
 );
 
@@ -316,9 +316,9 @@ pub(super) fn linked(app: &App) -> (panel::Link, &IssueIndex) {
 
 const FIND: MethodDef = def(
     m::TAG_FIND,
-    "The fields of a tag the filter row's search names, or that differ from the loaded file, as the panel's hit list holds them (fields::find): every element of every list from `path` (the root by default) to 12 lists below it and 5,000 list items, in the panel's order (`ranked`: best match first, label, then name or path, then value, then other text). `query`'s words match the label, the name, the path, the description, the type words, the choice and switch names, and the value text (a number, a choice, switches, the referenced tag's row text); a query starting with `=` matches the value text only; `changed` keeps only edited fields (both together intersect); `unnamed` leaves the unnamed rows out; `limit` cuts the hits and sets `truncated` with the budget's `why`",
-    r#"{"tag":"string|integer","query?":"string","path?":"string (a list element to search within, parts[1]; default the root)","changed?":"boolean","unnamed?":"boolean (default true)","ranked?":"boolean (default false)","limit?":"integer"}"#,
-    r#"{"hits":"[{path, breadcrumbs, label, type, value, value_text, matched, on: label|name|value|text|spread}]","truncated":"boolean","why":"string|null (the budget's sentence when the walk stopped)"}"#,
+    "The fields of a tag the filter row's search names, or that differ from the loaded file, as the panel's hit list holds them (fields::find): every element of every list from `path` (the root by default) to 12 lists below it and 5,000 list items, in the panel's order (`ranked`: best match first, label, then name or path, then value, then other text). `query`'s words match the label, the name, the path, the description, the type words, the choice and switch names, and the value text (a number, a choice, switches, the referenced tag's row text); a query starting with `=` matches the value text only; `changed` keeps only edited fields (both together intersect); `unnamed` leaves the unnamed rows out; `limit` cuts the hits and sets `truncated` with the budget's `why`. `mode` asks as the tag page's search does (docs/apps/studio/tag-editing.md, \"Finding a field\"): `names` answers `fields`, each field of the schema once with its `pattern` (lists as `[]`), the `path` of its first element, its `lists` and how many `elements` hold it; `values` walks the values (`refs` for references only) from list element `from` (default 0) for `budget` list elements (default 5,000), answering the hits, `searched` (elements walked so far), `total` and `next`, the `from` that continues the walk (null past the last element); `changed` answers the tag's change records whose path or draft value holds the words",
+    r#"{"tag":"string|integer","query?":"string","path?":"string (a list element to search within, parts[1]; default the root)","changed?":"boolean","unnamed?":"boolean (default true)","ranked?":"boolean (default false)","limit?":"integer","mode?":"names|values|refs|changed","from?":"integer (values, refs)","budget?":"integer (values, refs)"}"#,
+    r#"{"hits":"[{path, breadcrumbs, label, type, value, value_text, matched, on: label|name|value|text|spread}]","truncated":"boolean","why":"string|null (the budget's sentence when the walk stopped)","fields?":"[{label, pattern, path, lists, elements, on}] (names)","searched?":"integer","total?":"integer","next?":"integer|null (values, refs)","changes?":"[{path, words, draft, state, why}] (changed)"}"#,
     r#"{"tag":"itmc","query":"reload"}"#,
 );
 
@@ -339,6 +339,15 @@ fn find(app: &mut App, p: &P) -> Reply {
         Some(v) => v.as_bool().ok_or_else(|| err(code::INVALID_PARAMS, "ranked: a boolean"))?,
     };
     let limit = p.opt_usize("limit")?;
+    match p.opt_str("mode")? {
+        None => {}
+        Some(mode @ ("names" | "values" | "refs" | "changed")) => {
+            return find_mode(app, p, tag, mode, query, path, unnamed);
+        }
+        Some(other) => {
+            return Err(err(code::INVALID_PARAMS, format!("mode: names, values, refs or changed, not {other:?}")));
+        }
+    }
     let (link, issues) = linked(app);
     let mut found = panel::find::find(app.shown_tags(), tag, path, link, issues, query, changed, unnamed)
         .map_err(|e| err(code::INVALID_PARAMS, format!("path: {e}")))?;
@@ -367,6 +376,89 @@ fn find(app: &mut App, p: &P) -> Reply {
         "truncated": shown < total || found.truncated,
         "why": found.why,
     }))
+}
+
+/// `tag.find` with a `mode`: the tag page's three searches
+/// (`fields::find`'s `Schema`, `ValueWalk` and `changed`).
+fn find_mode(app: &mut App, p: &P, tag: TagId, mode: &str, query: &str, path: &str, unnamed: bool) -> Reply {
+    let steps = tag_api::element_steps(app.shown_tags(), tag, path).map_err(|e| err(code::INVALID_PARAMS, format!("path: {e}")))?;
+    match mode {
+        "names" => {
+            let schema = panel::find::Schema::of(app.shown_tags(), tag, &steps);
+            let fields: Vec<Value> = schema
+                .find(query, unnamed)
+                .into_iter()
+                .map(|h| {
+                    let f = &schema.fields[h.at];
+                    json!({
+                        "label": f.label,
+                        "pattern": f.pattern,
+                        "path": f.first,
+                        "lists": f.lists,
+                        "elements": f.elements,
+                        "on": h.on.id(),
+                    })
+                })
+                .collect();
+            Ok(json!({ "hits": [], "truncated": false, "why": null, "fields": fields }))
+        }
+        "changed" => {
+            let records = app.tag_records(Some(tag), false);
+            let root = steps.last().map_or(String::new(), |s| s.path.clone());
+            let changes: Vec<Value> = panel::find::changed(&records, tag, &root, query)
+                .into_iter()
+                .map(|r| {
+                    json!({
+                        "path": r.addr.path.as_str(),
+                        "words": r.addr.path.words(),
+                        "draft": r.draft,
+                        "state": r.state.word(),
+                        "why": r.state.why(),
+                    })
+                })
+                .collect();
+            Ok(json!({ "hits": [], "truncated": false, "why": null, "changes": changes }))
+        }
+        _ => {
+            let from = p.opt_usize("from")?.unwrap_or(0);
+            let budget = p.opt_usize("budget")?.unwrap_or(5_000).max(1);
+            let (link, issues) = linked(app);
+            let doc = app.shown_tags();
+            let mut walk = panel::find::ValueWalk::new(doc, tag, steps, query, mode == "refs", unnamed);
+            // The cursor: walk to `from` (its hits, the scope's own fields'
+            // too, were answered by the call before), then `budget` more.
+            let before = if from > 0 {
+                walk.step(doc, link, issues, from);
+                walk.hits.len()
+            } else {
+                0
+            };
+            walk.step(doc, link, issues, budget);
+            let hits: Vec<Value> = walk.hits[before..]
+                .iter()
+                .map(|h| {
+                    json!({
+                        "path": h.row["path"],
+                        "breadcrumbs": h.breadcrumbs,
+                        "label": h.row["label"],
+                        "type": h.row["type"],
+                        "value": h.row["value"],
+                        "value_text": h.value,
+                        "matched": h.matched,
+                        "on": h.on.id(),
+                    })
+                })
+                .collect();
+            Ok(json!({
+                "hits": hits,
+                "truncated": !walk.done,
+                "why": null,
+                "searched": walk.searched,
+                "total": walk.total,
+                "next": (!walk.done).then_some(walk.searched),
+            }))
+        }
+    }
 }
 
 /// A `show_as` param, `{path, as}`, as the settings key and the view (none
@@ -826,9 +918,9 @@ fn with_outcome(mut reply: Value, done: &structure::Outcome) -> Value {
 
 const REFERENCE: MethodDef = def(
     m::TAG_REFERENCE,
-    "A tag reference row as the field panel draws it (fields::reference): the tag it names (`target`, null for no tag; `missing` when the map lacks the tag its datum names), the row's `text`, the `kinds` it takes, and `buttons`, why each of its four buttons is off (null for one that is on): `pick` (the ... dialog; tag.choices lists it and tag.set picks), `open` (tag.open), `import` (a bundle over the tag it names; tag.import with `tag`) and `clear`. `clear: true` presses Clear first: the reference names no tag and keeps its kind, one undo step, none when it names no tag already",
+    "A tag reference row as the field panel draws it (fields::reference): the tag it names (`target`, null for no tag; `missing` when the map lacks the tag its datum names), its `state` (set, none, unused for a reserved zero, which is shown only and has no Clear, or missing), the row's `text`, the `kinds` it takes, and `buttons`, why each of its four buttons is off (null for one that is on): `pick` (the ... dialog; tag.choices lists it and tag.set picks), `open` (tag.open), `import` (a bundle over the tag it names; tag.import with `tag`) and `clear`. `clear: true` presses Clear first: the reference names no tag and keeps its kind, one undo step, none when it names no tag already",
     r#"{"tag":"string|integer","path":"string (a tag.set path to a tag reference)","clear?":"boolean"}"#,
-    r#"{"target":"{id,group,name}|null","missing":"boolean","text":"string","kinds":"[{group,name}]","buttons":"{pick,open,import,clear: string|null}","cleared?":"boolean (with clear: whether a step was made)"}"#,
+    r#"{"target":"{id,group,name}|null","missing":"boolean","state":"set|none|unused|missing","text":"string","kinds":"[{group,name}]","buttons":"{pick,open,import,clear: string|null}","cleared?":"boolean (with clear: whether a step was made)"}"#,
     r#"{"tag":"weap","path":"parts[0].item"}"#,
 );
 
@@ -1110,7 +1202,14 @@ impl TagFields {
             m::TAG_READ => tag_api::read_tag(app.shown_tags(), id).map_err(failed),
             m::TAG_SET => {
                 let path = p.str("path")?;
-                let value = p.get("value").cloned().unwrap_or(Value::Null);
+                let mut value = p.get("value").cloned().unwrap_or(Value::Null);
+                // An angle takes the degrees the row and `tag.fields` show,
+                // its stored radians with `raw: true` (finding 15).
+                let raw = p.bool("raw")?;
+                let angle = tag_api::resolve(app.shown_tags(), id, path).is_ok_and(|(_, _, f)| panel::row::is_angle(&f));
+                if angle && !raw {
+                    value = panel::row::radians_json(&value);
+                }
                 // `shared: "both"`: the tab's answer Edit both, so a write into
                 // data another tag holds goes through (tag.owners names them).
                 match p.opt_str("shared")? {
@@ -1126,7 +1225,11 @@ impl TagFields {
                 // A payload answers as its data reference reads: hex.
                 let field = path.strip_suffix(crate::app::field_addr::FieldPath::DATA).unwrap_or(path);
                 let (at, _, f) = tag_api::resolve(&app.tags, id, field).map_err(failed)?;
-                Ok(json!({ "value": tag_api::value(&app.tags, id, at, &f) }))
+                let stored = tag_api::value(&app.tags, id, at, &f);
+                if angle {
+                    return Ok(json!({ "value": panel::row::degrees_json(&stored), "raw": stored, "unit": "degrees", "raw_unit": "radians" }));
+                }
+                Ok(json!({ "value": stored }))
             }
             m::TAG_BLOCK_MOVE => {
                 no_target(app)?;

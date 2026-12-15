@@ -1,10 +1,10 @@
 //! `h2 cache info`: what container a cache file is and what its index holds
-//! (docs/formats/map/pc-container.md), for an Xbox, Halo 2 Vista or MCC map.
+//! (docs/formats/map/vista-mcc-container.md), for an Xbox, Halo 2 Vista or MCC map.
 use std::collections::BTreeMap;
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use map_pc::{PcHeader, PcMap};
+use vista_mcc_map::{VistaMccHeader, VistaMccMap};
 use serde_json::{Value, json};
 
 use crate::cache_cmd::HELP;
@@ -47,10 +47,10 @@ fn cache_type(t: map::CacheType) -> String {
     }
 }
 
-/// Read a PC map's facts.
-pub(crate) fn pc_info(file: Vec<u8>) -> Result<Info> {
+/// Read a Vista/MCC map's facts.
+pub(crate) fn vista_mcc_info(file: Vec<u8>) -> Result<Info> {
     let stored = file.len() as u64;
-    let map = PcMap::parse(file)?;
+    let map = VistaMccMap::parse(file)?;
     let h = map.header();
     let mut local = BTreeMap::new();
     for t in map.tags().filter(|t| !t.external()) {
@@ -191,10 +191,10 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
     }
     let path = path.ok_or_else(|| HELP.error("expected a MAP file"))?;
     let file = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
-    // A PC header is told by its version and build string; anything else
+    // A Vista/MCC header is told by its version and build string; anything else
     // is the Xbox reader's to accept or refuse.
-    let info = match PcHeader::kind_of(&file) {
-        Ok(_) => pc_info(file),
+    let info = match VistaMccHeader::kind_of(&file) {
+        Ok(_) => vista_mcc_info(file),
         Err(_) => {
             drop(file);
             xbox_info(path)
@@ -260,6 +260,6 @@ mod tests {
 
     #[test]
     fn a_file_that_is_no_cache_is_refused() {
-        assert!(pc_info(b"not a map".to_vec()).is_err());
+        assert!(vista_mcc_info(b"not a map".to_vec()).is_err());
     }
 }

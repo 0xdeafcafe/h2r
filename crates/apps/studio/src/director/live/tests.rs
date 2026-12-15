@@ -217,6 +217,12 @@ enum Fault {
     NativeReplacement,
     NativeDeath,
     NativeCountMismatch,
+    NativeJourney { missing_defender: bool },
+    NativeWrongFloor,
+    NativeStaleWalk,
+    NativeControlAsPost,
+    NativeStartReplyLost { replaced: bool },
+    NativeStaleCut,
 }
 
 impl Fault {
@@ -233,6 +239,12 @@ impl Fault {
                 | Self::NativeReplacement
                 | Self::NativeDeath
                 | Self::NativeCountMismatch
+                | Self::NativeJourney { .. }
+                | Self::NativeWrongFloor
+                | Self::NativeStaleWalk
+                | Self::NativeControlAsPost
+                | Self::NativeStartReplyLost { .. }
+                | Self::NativeStaleCut
         )
     }
 }
@@ -273,6 +285,10 @@ impl Game {
             assert!(!state.session_open && state.push.is_none());
             assert_eq!(obs["traversal"], state.info["native"] != true);
             assert_eq!(obs["can_redirect"], false);
+            if matches!(self.fault, Fault::NativeJourney { .. }) {
+                assert!(self.tick <= 72, "native route did not finish at dispatch");
+                return;
+            }
             if self.tick == 42 {
                 assert_eq!(obs["index"], 2);
                 state.phase = "stopping";
@@ -457,13 +473,21 @@ impl GameLink for Game {
                     12 => 60,
                     18 => 90,
                     24 => 200,
+                    72.. if matches!(self.fault, Fault::NativeJourney { .. }) => 1204,
+                    60.. if matches!(self.fault, Fault::NativeJourney { .. }) => 968,
+                    48.. if matches!(self.fault, Fault::NativeJourney { .. }) => 712,
                     42.. if self.fault == Fault::DefeatedThenRefused => 712,
                     _ => 456,
                 };
                 let x = if self.fresh_position { x + 9 } else { x };
                 let parent = (self.tick == 6).then_some("0x0002");
+                let z = if matches!(self.fault, Fault::NativeJourney { .. }) {
+                    4
+                } else {
+                    1
+                };
                 json!({"at":{"map_ticks":now},"objects":[
-                    {"id":"0x0001","kind":"bipd","position":[x,0,1],"parent":parent},
+                    {"id":"0x0001","kind":"bipd","position":[x,0,z],"parent":parent},
                     {"id":"0x0002","kind":"vehi","position":[x+5,0,1],"definition":"0x0003",
                      "vitality":{"depleted":false},"up":[0,0,1]}]})
             }
@@ -504,6 +528,9 @@ impl GameLink for Game {
                     if self.fault == Fault::MissingWebCommit && self.webs == 3 {
                         receipt["commit"] = Value::Null;
                     }
+                    if self.fault == Fault::NativeStaleCut && self.webs == 3 {
+                        receipt["commit"] = json!(22);
+                    }
                     return Ok(receipt);
                 }
                 self.bytes = 0;
@@ -526,8 +553,18 @@ impl GameLink for Game {
                         assert_eq!(staged["walk"]["index"], index);
                         let y = staged["walk"]["y"].as_i64().unwrap();
                         let x = 224 + 256 * (index - 1);
-                        receipt["walk"] = json!({"index":index,"generation":index,"y":y,
-                            "start":[x+63,y,4.0],"deck":[x+116,y,7.5]});
+                        // Synthetic host receipt for the staged walk. The
+                        // original generation survives the portal edits.
+                        receipt["walk"] = json!({"index":index,"generation":self.commits*10,"y":y,
+                            "surfaces":[10,11,12,13,14],"sectors":[20,21,22,23,24],
+                            "crew":[x+95,y,6.625],"defender":[x+106,y,7.5],
+                            "start":[x+63,y,4.051],"deck":[x+116,y,7.518],"below":[x+116,y,4.03]});
+                        if self.fault == Fault::NativeControlAsPost && index == 2 {
+                            receipt["walk"]["defender"] = receipt["walk"]["deck"].clone();
+                        }
+                        if self.fault == Fault::NativeStaleWalk && index == 2 {
+                            receipt["walk"]["generation"] = json!(20);
+                        }
                     } else {
                         assert!(staged.get("walk").is_none());
                     }
@@ -566,7 +603,19 @@ impl GameLink for Game {
                         assert_eq!(self.stops, [1]);
                         return Err("no arrival path".into());
                     }
-                    "start" => self.starts.push(params.clone()),
+                    "start" => {
+                        if self.fault.native() {
+                            assert_eq!(self.stops.len(), self.starts.len());
+                            assert_eq!(self.webs, 3 * index as usize);
+                            assert_eq!(params["traversal"], true);
+                            assert_eq!(params["squad_size"], 1);
+                            assert_eq!(params["arrivals"], json!([]));
+                        }
+                        self.starts.push(params.clone());
+                        if index == 1 && matches!(self.fault, Fault::NativeStartReplyLost { .. }) {
+                            return Err("lost Start acknowledgement".into());
+                        }
+                    }
                     "redirect" => self.redirects += 1,
                     "stop" => {
                         if self.fault.native() {
@@ -607,19 +656,39 @@ impl GameLink for Game {
                         return Ok(self.retirement(index, &plan["native"]["commit"]));
                     }
                     let slot = 2 * (index - 1);
+                    let salt = index << 16;
                     let mut actors = json!([
                         {"role":"crew","slot":slot,"squad":slot+7,"team":0,"opposed_to_player":false,
-                         "class_row":0,"character":2,"actor":0x10001,"unit":0x20002,
+                         "class_row":0,"character":2,"actor":salt+1,"unit":salt+0x10002,
                          "position":plan["native"]["start"],"alive":true},
                         {"role":"defender","slot":slot+1,"squad":slot+8,"team":1,"opposed_to_player":true,
-                         "class_row":0,"character":2,"actor":0x10002,"unit":0x20003,
+                         "class_row":0,"character":2,"actor":salt+2,"unit":salt+0x10003,
                          "position":plan["native"]["deck"],"alive":true}
                     ]);
+                    let mut placement = actors.clone();
                     let mut alive = 2;
-                    if self.fault == Fault::NativeEmptyActors {
+                    if self.fault
+                        == (Fault::NativeJourney {
+                            missing_defender: true,
+                        })
+                        && index == 4
+                    {
+                        actors.as_array_mut().unwrap().pop();
+                        alive = 1;
+                    } else if self.fault == Fault::NativeWrongFloor {
+                        placement[1]["position"][2] = json!(4.03);
+                    } else if self.fault == Fault::NativeEmptyActors {
                         actors = json!([{}, {}]);
                     } else if params["action"] != "start" {
                         match self.fault {
+                            Fault::NativeStartReplyLost { replaced } if index == 1 => {
+                                actors[0]["position"][0] = json!(321.);
+                                actors[1]["alive"] = json!(false);
+                                alive = 1;
+                                if replaced {
+                                    actors[1]["unit"] = json!(0x30003);
+                                }
+                            }
                             Fault::NativeReplacement => actors[1]["unit"] = json!(0x30003),
                             Fault::NativeDeath => {
                                 actors[1]["alive"] = json!(false);
@@ -629,12 +698,17 @@ impl GameLink for Game {
                             _ => {}
                         }
                     }
+                    let complete = if matches!(self.fault, Fault::NativeJourney { .. }) {
+                        self.tick >= 24 + 12 * index
+                    } else {
+                        self.tick >= 36 && index == 1
+                    };
                     return Ok(
                         json!({"mode":"native","epoch":17,"index":index,"phase":"active","traversal":false,
                         "native":{"commit":plan["native"]["commit"],"generation":plan["native"]["generation"],
-                            "phase":"active","mobile":false,"retired":false,"actors":actors,"alive":alive},
+                            "phase":"active","mobile":false,"retired":false,"placement":placement,"actors":actors,"alive":alive},
                         "objective":plan["objective"],"sequence":plan["sequence"],"secured":[],
-                        "objective_complete":self.tick>=36 && index==1,"alive":alive,"at":{"map_ticks":now}}),
+                        "objective_complete":complete,"alive":alive,"at":{"map_ticks":now}}),
                     );
                 }
                 let traversal = plan["traversal"] == true;
@@ -665,6 +739,33 @@ fn malformed_or_substituted_native_rosters_retire_the_original_encounter() {
         assert!(result.unwrap_err().contains("native roster"));
         assert_eq!(game.starts.len(), 1);
         assert_eq!(game.stops, [1]);
+    }
+}
+
+#[test]
+fn delayed_start_recovery_keeps_verified_movement_and_loss_but_refuses_substitution() {
+    for replaced in [false, true] {
+        let (game, rows, result) = trial_source(
+            false,
+            Fault::NativeStartReplyLost { replaced },
+            true,
+            Some(42),
+        );
+        if replaced {
+            assert!(result.unwrap_err().contains("native roster"));
+            assert_eq!(game.stops, [1]);
+            continue;
+        }
+        result.unwrap();
+        assert_eq!(game.stops, [1, 2]);
+        assert_eq!(game.starts.len(), 2);
+        assert!(rows.iter().any(|row| {
+            let n = &row["obs"]["encounter"]["native"];
+            n["placement"][0]["position"][0].as_f64() == Some(319.)
+                && n["actors"][0]["position"][0].as_f64() == Some(321.)
+                && n["placement"][1]["alive"] == true
+                && n["actors"][1]["alive"] == false
+        }));
     }
 }
 
@@ -740,6 +841,88 @@ fn lost_native_stop_reply_is_reconciled_without_a_second_erase() {
 }
 
 #[test]
+fn all_four_native_crossings_require_both_identities_before_completion() {
+    for missing_defender in [false, true] {
+        let fault = Fault::NativeJourney { missing_defender };
+        let (game, rows, result) = trial_source(false, fault, true, Some(42));
+        assert_eq!((game.commits, game.webs, game.redirects), (5, 12, 0));
+        assert_eq!(game.starts.len(), 4);
+        assert_eq!(game.stops, [1, 2, 3, 4]);
+        for (i, start) in game.starts.iter().enumerate() {
+            let index = i + 1;
+            let reveal = rows
+                .iter()
+                .find(|r| r["kind"] == "reveal" && r["index"] == index)
+                .unwrap();
+            let walk = &reveal["counts"]["walk"];
+            let native = &start["native"];
+            assert_eq!(start["index"], index);
+            assert_eq!(native["generation"], reveal["counts"]["commit"]);
+            assert_eq!(native["commit"], 23 + 10 * i);
+            assert_eq!(start["to_deck"].as_array().unwrap().len(), 6);
+            assert_eq!(start["to_deck"][5], start["deck"]);
+            for (endpoint, post) in [("start", "crew"), ("deck", "defender")] {
+                let point = |v: &Value| serde_json::from_value::<[f32; 3]>(v.clone()).unwrap();
+                assert_eq!(point(&native[endpoint]), point(&walk[post]));
+                assert_ne!(point(&native[endpoint]), point(&walk[endpoint]));
+            }
+            let sample = rows
+                .iter()
+                .find(|r| r["kind"] == "obs" && r["obs"]["index"] == index);
+            if missing_defender && index == 4 {
+                assert!(sample.is_none());
+                continue;
+            }
+            let encounter = &sample.unwrap()["obs"]["encounter"];
+            assert_eq!(encounter["alive"], 2);
+            let actors = &encounter["native"]["actors"];
+            for (j, role) in ["crew", "defender"].iter().enumerate() {
+                assert_eq!(actors[j]["role"], *role);
+                assert_eq!(actors[j]["slot"], i * 2 + j);
+                assert_eq!(actors[j]["opposed_to_player"], j == 1);
+                assert_eq!(actors[j]["alive"], true);
+            }
+            assert_ne!(actors[0]["actor"], actors[1]["actor"]);
+            assert_ne!(actors[0]["unit"], actors[1]["unit"]);
+        }
+        let mut state = game.shared.lock().unwrap();
+        state.finish(result);
+        let status = state.status();
+        if missing_defender {
+            assert_eq!(status["state"], "failed");
+            assert!(status["error"].as_str().unwrap().contains("native roster"));
+        } else {
+            assert_eq!(status["state"], "completed");
+            assert_eq!(
+                status["events"].as_array().unwrap().last().unwrap()["event"],
+                "route_complete"
+            );
+        }
+    }
+}
+
+#[test]
+fn invalid_native_ground_or_nonce_never_authorizes_another_start() {
+    for (fault, reason, webs, starts) in [
+        (Fault::NativeStaleWalk, "wrong native walk binding", 3, 1),
+        (
+            Fault::NativeControlAsPost,
+            "native defender does not match solved ground",
+            3,
+            1,
+        ),
+        (Fault::NativeStaleCut, "stale native region commit", 3, 0),
+        (Fault::NativeWrongFloor, "unverified native landing", 3, 1),
+    ] {
+        let (game, _, result) = trial_source(false, fault, true, Some(42));
+        assert!(result.unwrap_err().contains(reason));
+        assert_eq!(game.webs, webs);
+        assert_eq!(game.starts.len(), starts);
+        assert_eq!(game.stops.len(), starts);
+    }
+}
+
+#[test]
 fn native_handover_uses_last_web_commit_and_retires_each_original_nonce() {
     let (game, _, result) = trial_source(false, Fault::Native, true, Some(42));
     result.unwrap();
@@ -748,7 +931,7 @@ fn native_handover_uses_last_web_commit_and_retires_each_original_nonce() {
     assert_eq!(game.starts.len(), 2);
     for (i, p) in game.starts.iter().enumerate() {
         assert_eq!(p["native"]["commit"], 23 + i * 10);
-        assert_eq!(p["native"]["generation"], i + 1);
+        assert_eq!(p["native"]["generation"], 20 + i * 10);
         assert_eq!(p["squad_size"], 1);
         assert_eq!(p["arrivals"], json!([]));
     }

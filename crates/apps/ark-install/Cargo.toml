@@ -30,8 +30,8 @@ content.workspace = true
 # The Halo 2 Vista converter (`vista`): the Vista maps, their import over
 # the Xbox tag store, and the store's disc levels it leaves alone.
 map.workspace = true
-map-pc.workspace = true
-pc-tags.workspace = true
+vista-mcc-map.workspace = true
+vista-mcc-tags.workspace = true
 tags.workspace = true
 
 [dev-dependencies]

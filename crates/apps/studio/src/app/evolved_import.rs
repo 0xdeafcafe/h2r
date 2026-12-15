@@ -31,6 +31,21 @@ fn stage(id: u64, name: &str, done: usize) {
 }
 
 impl App {
+    /// The discovered E10 container, when the content scan found it.
+    pub fn evolved_import_source(&self, stem: &str) -> Option<PathBuf> {
+        if !stem.eq_ignore_ascii_case("e10") { return None; }
+        self.content()?.levels.iter().filter(|f| f.game == "evolved").find_map(|f| {
+            if !f.levels.iter().any(|l| l.stem.eq_ignore_ascii_case("pakchunk510-windows")) { return None; }
+            std::fs::read_dir(&f.path).ok()?.flatten().map(|e| e.path()).find(|p| {
+                p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.eq_ignore_ascii_case("pakchunk510-windows.utoc"))
+            })
+        })
+    }
+
+    pub fn evolved_import_latest(&self) -> Option<Value> {
+        jobs().lock().unwrap().jobs.values().next_back().cloned()
+    }
+
     pub fn evolved_import_start(
         &mut self,
         container: &str,
@@ -38,7 +53,6 @@ impl App {
         data: Option<&str>,
         definitions: Option<&str>,
     ) -> Result<Value, String> {
-
         if !stem.eq_ignore_ascii_case("e10") {
             return Err("only E10 is supported by the importer".into());
         }

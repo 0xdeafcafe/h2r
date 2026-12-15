@@ -10,6 +10,9 @@ sources:
   - {title: "Halo 2 (Xbox)", author: "Bungie", date: "2004", url: ""}
   - {title: "Halo 3 (Xbox 360)", author: "Bungie", date: "2007", url: ""}
   - {title: "The Art of Halo, mobile 86 (three schools of architecture)", author: "Eric S. Trautmann", date: "2004", url: "https://online.anyflip.com/fdzxs/esbz/files/mobile/86.webp"}
+  - {title: "The Art of Halo, mobile 78 (lakeside blade and braced tiers, painting by Eddie Smith)", author: "Eric S. Trautmann", date: "2004", url: "https://online.anyflip.com/fdzxs/esbz/files/mobile/78.webp"}
+  - {title: "Halo 2 concept sketch labelled Cliff Structure, dated 2002 on the sheet", author: "Bungie", date: "2002", url: ""}
+  - {title: "Halo: Combat Evolved (PC), multiplayer map Danger Canyon", author: "Bungie, Gearbox Software", date: "2003", url: ""}
 ---
 
 # Visual bibles: which Halo is this place?
@@ -84,6 +87,24 @@ Tendencies in the pages and sheets each lens cites. Each lens lists its own coun
 | Light | Few sources, much dark | Mood and shadow per map | A named hour per board |
 
 One thing the 2004 art book says of the first two games: there are three schools, functional human, sleek Covenant and enigmatic ancient (M 86).
+
+## Architectural form across makers
+
+Colour can be swapped in an afternoon. Form is what tells the makers apart with the colour off. Each row names retail places to look at.
+
+| Maker | How the form is made | Where it shows |
+|---|---|---|
+| Ancient work | One continuous skin folded on straight creases, carried on a few strong angled supports. Sky is left in the gaps and the underside is designed | Halo CE "Halo", the first beam tower. Halo PC Danger Canyon, the cliff shelf. Halo 2 Regret, the temple approach |
+| Ancient work on Delta | Stone tiers and courts outside, folded metal in the working core | Halo 2 Delta Halo, the temple court. Regret, the inner sanctum |
+| Covenant | Continuous as well, but by curve. Walls bow in and flare out, ribs repeat down a hall, the finish is glossy | Halo 2 Gravemind, the council chamber. Halo CE The Truth and Reconciliation, the command deck and corridors |
+| Humans on Earth | Assembled from parts. Heavy masonry with deep ledges and separate metal fittings, sized to a street | Halo 2 Outskirts, the Old Mombasa streets |
+| Humans on a ring | Carried objects. A rounded olive shell with worn paint bands and a battered foot | Halo 2 Delta Halo, the resupply capsules on the approach |
+
+Read [[forerunner-architecture]] for the ancient form in full, including why a folded mass reads differently from tiled solids. [[delta-halo]], [[covenant-overview]], [[earth-2552]] and [[human-expeditions]] cover the other rows.
+
+A Halo 2 concept sketch labelled "Cliff Structure" and the painting on mobile 78 of *The Art of Halo* show the hung, braced kind of ancient mass. Incursion's own benchmark for it is a project study seen from below, not a retail scene. Its architecture is the reference. Its shore and rocks are not.
+
+To brief this form, put `forerunner-architecture` in the place brief beside the lens and the place article. The recipes below work as they are.
 
 ## Twelve recipes
 

@@ -1,15 +1,15 @@
 # Exporting a cache for another engine (`h2 cache export`)
 
-Status: Partly built. The Xbox and port targets are built. The Vista and MCC export of a tag set is built (`pc_tags::export`) and refuses every tag whose raw resources or form it cannot convert; no exported map has been loaded by either engine.
-Code: `crates/formats/map/src/target.rs` (`CacheTarget`), `crates/formats/tags/src/cache_export.rs` (`export`, `export_map`), `crates/formats/pc-tags/src/export.rs` (`to_pc_map`), `crates/apps/h2-tools/src/cache_cmd.rs`. Tests: `crates/formats/tags/src/cache_export/tests.rs`, `crates/formats/pc-tags/src/export_tests.rs`.
+Status: Partly built. The Xbox and port targets are built. The Vista and MCC export of a tag set is built (`vista_mcc_tags::export`) and refuses every tag whose raw resources or form it cannot convert; no exported map has been loaded by either engine.
+Code: `crates/formats/map/src/target.rs` (`CacheTarget`), `crates/formats/tags/src/cache_export.rs` (`export`, `export_map`), `crates/formats/vista-mcc-tags/src/export.rs` (`to_vista_mcc_map`), `crates/apps/h2-tools/src/cache_cmd.rs`. Tests: `crates/formats/tags/src/cache_export/tests.rs`, `crates/formats/vista-mcc-tags/src/export_tests.rs`.
 Switch: none.
 
 | Target | Engine | What the export does | State |
 |---|---|---|---|
 | `xbox` | retail Halo 2 on the Xbox (build `02.09.27.09809`) | takes out what this engine added, holds the map to retail's bounds, lays it out again | Built |
 | `port` | this engine | checks the map reads and its checksum holds; writes the source's bytes | Built |
-| `vista` | Halo 2 Vista (PC) | converts the tag set to the PC layouts, takes templates from donor maps, writes the PC container | Partly built, [Vista and MCC](#vista-and-mcc) |
-| `mcc` | Halo 2 in The Master Chief Collection (PC) | as `vista`, with the MCC layouts and container | Partly built, [Vista and MCC](#vista-and-mcc), [MCC](#mcc) |
+| `vista` | Halo 2 Vista (Vista/MCC) | converts the tag set to the Vista/MCC layouts, takes templates from donor maps, writes the Vista/MCC container | Partly built, [Vista and MCC](#vista-and-mcc) |
+| `mcc` | Halo 2 in The Master Chief Collection (Vista/MCC) | as `vista`, with the MCC layouts and container | Partly built, [Vista and MCC](#vista-and-mcc), [MCC](#mcc) |
 
 ```mermaid
 flowchart LR
@@ -116,7 +116,7 @@ against it.
 h2 cache check maps/riverworld.map                 # what an Xbox export would change or refuse
 h2 cache export maps/riverworld.map --target xbox --out /tmp/xbox/riverworld.map
 h2 cache export maps/riverworld.map --target port --out /tmp/port/riverworld.map
-h2 cache export maps/riverworld.map --target vista --pc-maps ~/halo2-vista/maps --out /tmp/vista/riverworld.map
+h2 cache export maps/riverworld.map --target vista --target-maps ~/halo2-vista/maps --out /tmp/vista/riverworld.map
 ```
 
 | Command | Does |
@@ -124,11 +124,11 @@ h2 cache export maps/riverworld.map --target vista --pc-maps ~/halo2-vista/maps 
 | `export MAP --target T --out FILE` | writes the export and prints its report; `--json` prints it as JSON, `--force` overwrites |
 | `check MAP [--target T]` | prints the report (default target `xbox`), lays the export out in memory to test the bounds, writes nothing; fails when the target cannot run the map |
 | `import MAP --out FILE` | writes a Halo 2 Vista map as a cache file for this engine, over the Xbox tag store ([vista-import.md](vista-import.md#the-command)) |
-| `info MAP` | says which container a cache file is (Xbox, Halo 2 Vista or MCC), its header's sizes, how many tags are its own and how many the shared map's, and whether its checksum holds ([pc-container.md](pc-container.md)); `--json` prints it as JSON |
+| `info MAP` | says which container a cache file is (Xbox, Halo 2 Vista or MCC), its header's sizes, how many tags are its own and how many the shared map's, and whether its checksum holds ([vista-mcc-container.md](vista-mcc-container.md)); `--json` prints it as JSON |
 
-| `export MAP --target vista\|mcc --out FILE` | reads `MAP` as tags with the Xbox shared caches of `--caches PATH`, a folder or the Halo 2 disc image (default: `MAP`'s folder), and writes the PC cache (`cache_pc.rs`, [Vista and MCC](#vista-and-mcc)). `--pc-maps DIR` gives the target game's maps: the donors of templates, passes and the cursor, and the string ids the map starts from. `--shared` leaves every tag those maps name in the shared map to it; without it the map holds every tag. `--disc ISO\|XBE` gives the Xbox disc or its `default.xbe`, whose scene palette P8 bump pictures, and as an approximation P8 pictures that are not lightmap pages, widen through (default: `$H2_DISC`, then the disc in `disc/`; with none, each such picture is refused saying to pass it). `check` runs the same export and writes nothing |
+| `export MAP --target vista\|mcc --out FILE` | reads `MAP` as tags with the Xbox shared caches of `--caches PATH`, a folder or the Halo 2 disc image (default: `MAP`'s folder), and writes the Vista/MCC cache (`cache_vista_mcc.rs`, [Vista and MCC](#vista-and-mcc)). `--target-maps DIR` gives the target game's maps: the donors of templates, passes and the cursor, and the string ids the map starts from. `--shared` leaves every tag those maps name in the shared map to it; without it the map holds every tag. `--disc ISO\|XBE` gives the Xbox disc or its `default.xbe`, whose scene palette P8 bump pictures, and as an approximation P8 pictures that are not lightmap pages, widen through (default: `$H2_DISC`, then the disc in `disc/`; with none, each such picture is refused saying to pass it). `check` runs the same export and writes nothing |
 
-`MAP` is a map file. A report with a refusal writes nothing. A PC export
+`MAP` is a map file. A report with a refusal writes nothing. A Vista/MCC export
 prints, after its report, what it carried as the Xbox map had it: the
 shaders' compiled part, script opcodes and WMA framing.
 
@@ -148,7 +148,7 @@ shaders' compiled part, script opcodes and WMA framing.
 
 ## Vista and MCC
 
-`pc_tags::export::to_pc_map(src, roots, opts)` takes the closure of
+`vista_mcc_tags::export::to_vista_mcc_map(src, roots, opts)` takes the closure of
 `roots` (and the scenario and globals) in a `TagSource` holding Xbox-layout
 tags and returns the map file and an `ExportReport`. `ExportOptions` gives
 the kind (Vista or MCC), the header fields, the donor maps and the shared
@@ -158,44 +158,44 @@ map's keys and datums.
 flowchart LR
   S[TagSource, Xbox layout] --> W[walk the closure]
   W -->|key in shared| SH[shared slot]
-  W -->|spas vrtx stem mcsr| D[donor map, PcSource]
+  W -->|spas vrtx stem mcsr| D[donor map, VistaMccSource]
   W -->|group this engine added| X[removed, references nulled]
-  W -->|else| C[cut to retail root, convert::to_pc, raws::to_pc]
-  C --> L[lay::to_pc_set]
+  W -->|else| C[cut to retail root, convert::to_vista_mcc, raws::to_vista_mcc]
+  C --> L[lay::to_vista_mcc_set]
   D --> L
   SH --> L
-  L --> B[PcSet::build]
+  L --> B[VistaMccSet::build]
 ```
 
 | A key is | Becomes | Report |
 |---|---|---|
 | in `ExportOptions::shared` | a shared slot at its datum; not read or converted | `shared` |
-| of `spas`, `vrtx`, `stem` or `mcsr` | the first donor's tag of that key, read with `PcSource` (already PC layout); the keys it names are taken from the donors too, else read from the source | `from_donor` |
+| of `spas`, `vrtx`, `stem` or `mcsr` | the first donor's tag of that key, read with `VistaMccSource` (already Vista/MCC layout); the keys it names are taken from the donors too, else read from the source | `from_donor` |
 | a `shad` whose template no donor holds and `shared` does not name | refitted onto the nearest template a donor holds, or the one taking the most roles of its maps, then converted as any other (see "Shaders without a Vista template") | `refitted`, `converted`; `approximated` when not exact |
-| of a group neither retail nor PC has (`clds`, `wrld`, a converter's entries), or an alias of one | left out; a reference to it is nulled as the Xbox export nulls it (group and datum `-1`; a mark and datum zero; a bare datum `-1`) | `removed` |
-| any other | read from the source, its root cut back to the group's `retail=` size, `convert::to_pc`, then `raws::to_pc`; the keys the converted tag names are followed (a Vista `wgit`'s cursor among them) | `converted` |
+| of a group neither retail nor Vista/MCC has (`clds`, `wrld`, a converter's entries), or an alias of one | left out; a reference to it is nulled as the Xbox export nulls it (group and datum `-1`; a mark and datum zero; a bare datum `-1`) | `removed` |
+| any other | read from the source, its root cut back to the group's `retail=` size, `convert::to_vista_mcc`, then `raws::to_vista_mcc`; the keys the converted tag names are followed (a Vista `wgit`'s cursor among them) | `converted` |
 
-Raw resources reach `to_pc_set` through a `TagSource` that serves the
-bytes `raws::to_pc` made (by hash), then a donor's, then the source's.
+Raw resources reach `to_vista_mcc_set` through a `TagSource` that serves the
+bytes `raws::to_vista_mcc` made (by hash), then a donor's, then the source's.
 
 | Approximated (exported, listed in `ExportReport::approximated` with why) | How |
 |---|---|
 | a refitted `shad` whose `How` is `Approximated` | slots the donor template binds that no slot of the shader's own feeds take the shader's map of their role or the donors' usual ("Shaders without a Vista template") |
-| a `bitm` with a P8 image that is not a lightmap page (no `ltmp` read before it names the bitmap) | widened through the scene palette, as P8 bump is ([pc-bitmaps.md](../tags/pc-bitmaps.md), "P8 on Vista") |
+| a `bitm` with a P8 image that is not a lightmap page (no `ltmp` read before it names the bitmap) | widened through the scene palette, as P8 bump is ([vista-mcc-bitmaps.md](../tags/vista-mcc-bitmaps.md), "P8 on Vista") |
 
 | Refused (the call fails listing every one) | Why |
 |---|---|
-| a `spas`, `vrtx`, `stem` or `mcsr` no donor holds and `shared` does not name, a `wgit`'s cursor among them | NV2A programs have no PC form; Xbox maps have no cursor |
+| a `spas`, `vrtx`, `stem` or `mcsr` no donor holds and `shared` does not name, a `wgit`'s cursor among them | NV2A programs have no Vista/MCC form; Xbox maps have no cursor |
 | a tag not in the source | named with the tag that names it |
 | a `shad` whose template no donor holds, when no donor holds any template | the shader names its template and why; the template is not refused again |
-| a group outside the PC group table (`fkcu`) | no PC form |
-| what `convert::to_pc` refuses: `jmad` it cannot split, MCC `snd!` and `ugh!` | [pc-layouts.md](../tags/pc-layouts.md), "Converting a tag" |
-| what `raws::to_pc_with_palettes` refuses: a P8 bump picture, or a P8 picture that is not a lightmap page of an `ltmp` read before it, with no disc palette given (`--disc`); a P8 lightmap page named with no palette or with two; a vertex kind with no settled conversion; every MCC resource of `bitm`, `mode`, `sbsp`, `ltmp`, `PRTM`, `DECR` | [pc-layouts.md](../tags/pc-layouts.md), "Converting raw resources" |
-| what `to_pc_set` or `PcSet::build` refuses | [pc-layouts.md](../tags/pc-layouts.md), "Laying out a PC map" |
+| a group outside the Vista/MCC group table (`fkcu`) | no Vista/MCC form |
+| what `convert::to_vista_mcc` refuses: `jmad` it cannot split, MCC `snd!` and `ugh!` | [vista-mcc-layouts.md](../tags/vista-mcc-layouts.md), "Converting a tag" |
+| what `raws::to_vista_mcc_with_palettes` refuses: a P8 bump picture, or a P8 picture that is not a lightmap page of an `ltmp` read before it, with no disc palette given (`--disc`); a P8 lightmap page named with no palette or with two; a vertex kind with no settled conversion; every MCC resource of `bitm`, `mode`, `sbsp`, `ltmp`, `PRTM`, `DECR` | [vista-mcc-layouts.md](../tags/vista-mcc-layouts.md), "Converting raw resources" |
+| what `to_vista_mcc_set` or `VistaMccSet::build` refuses | [vista-mcc-layouts.md](../tags/vista-mcc-layouts.md), "Laying out a Vista/MCC map" |
 
 A donor of the other kind is an error before anything is read. Tests:
 `src/export_tests.rs` (**Test**), invented tags, layouts and edits on Vista
-and MCC: a two-tag set exports and reads back with `PcMap` and `PcSource`,
+and MCC: a two-tag set exports and reads back with `VistaMccMap` and `VistaMccSource`,
 a port-only tag is removed and its reference nulled, a `spas` comes from
 a donor, a missing template and a `wgit`'s cursor are refused by name in
 one error, a shader with no donor template at all is refused naming its
@@ -217,13 +217,13 @@ every donor `stem` and `shad` once, on the first such shader.
 | 1 | the donor template nearest the shader's own: the most of its slots fed through passes of the same `spas`, then the fewest left to approximate, then the longest shared path; a template one of whose slots two Xbox slots feed, or that no Xbox slot feeds, is never nearest | `import_shaders::nearest_vista_template` |
 | 2 | the shader fitted onto it: `Copied` when the compiled parts are equal, `Reslotted` when every slot the template binds is fed, else `Approximated`, the unfed slots given the shader's own map of their role or what the donors' shaders on that template usually hold | `import_shaders::to_vista_shader`, `Usual::from_shaders` |
 | 2b | when step 1 finds none, or step 2 refuses: the import's rule for a shader with no template. Of every donor template, the one whose bound bitmap slots usually hold the most roles (base, self-illumination, alpha test, specular) of which the shader has a map, then the most slots donor shaders hold, then the most donor shaders, then the longest shared path. Every slot `Approximated`: a bitmap slot takes the shader's map of its role, else the donors' usual bitmap; a colour or vector the usual value; a slot no donor shader holds a null bitmap or zero. Refused only when no donor holds a template | `import_shaders::by_role_vista_shader` |
-| 3 | the shader, naming the donor template, converted as any other; the template and the usual bitmaps it gained come from the donors | `export::to_pc_map_with` |
+| 3 | the shader, naming the donor template, converted as any other; the template and the usual bitmaps it gained come from the donors | `export::to_vista_mcc_map_with` |
 
 `ExportReport::refitted` lists each: the shader, its own template, the one
 it took, the `How` with its counts and the `Pick` (`Passes`, step 1, or
 `Roles` with the roles taken and the slots no donor shader holds, step
 2b). Each `Approximated` one is also in `ExportReport::approximated`. `h2-tools cache export` prints one
-line per shader (`crates/apps/h2-tools/src/cache_pc.rs`, `refit_line`) and
+line per shader (`crates/apps/h2-tools/src/cache_vista_mcc.rs`, `refit_line`) and
 the same fields under `refitted` with `--json` (`pick`, `roles`,
 `unheld`), then every approximated tag with why (`approximated`, a list of
 `tag` and `why`). The look is the donor
@@ -235,22 +235,22 @@ is the import's alone.
 ## MCC
 
 Halo 2 in The Master Chief Collection reads its own container
-([pc-container.md](pc-container.md)) and PC tag layouts. `cache_export::export`
-on an Xbox `TagSet` answers `cache_export::PC_REFUSAL` for `vista` and
+([vista-mcc-container.md](vista-mcc-container.md)) and Vista/MCC tag layouts. `cache_export::export`
+on an Xbox `TagSet` answers `cache_export::VISTA_MCC_REFUSAL` for `vista` and
 `mcc`; the export to either is [Vista and MCC](#vista-and-mcc).
 
 | Part of an Xbox map | What MCC needs | Groups | State |
 |---|---|---|---|
-| Container | its header, index pointers as offsets, BSPs and lightmaps as ordinary tags, regions on `0x80` | all | Built (`map_pc::build`) |
-| Tags of the same layout | a copy with datums, string ids and addresses renumbered | about 50, e.g. `weap`, `proj`, `effe`, `scen` | Built (`to_pc_set`) |
-| Tags with fields added | bytes appended or inserted from a table; structs holding runtime pointers widened to 64 bits | `bitm`, `shad`, `wgit`, `hudg`, `sbsp`, `scnr`, `char`, `lsnd`, `matg`, `sncl`, `bipd`, `crea`, `phmo`, `phys`, `coll`, `ltmp`, `vehi` | Built (`convert::to_pc`) |
-| Bitmap pixels | unswizzled, 16-bit formats widened, P8 bump through the disc's bump palette, P8 lightmap pages through their `ltmp` palette, stored as zlib chunks | `bitm` | Built for Vista (`raws::to_pc`); MCC refused |
-| Geometry | compressed vertices unpacked to floats | `mode`, `sbsp`, `ltmp`, `PRTM`, `DECR` | Built for Vista for the settled vertex kinds (`raws::to_pc`); MCC refused |
-| Animations | the raw resource split into data on each animation | `jmad` | Built (`tags::pc_anim`) |
+| Container | its header, index pointers as offsets, BSPs and lightmaps as ordinary tags, regions on `0x80` | all | Built (`vista_mcc_map::build`) |
+| Tags of the same layout | a copy with datums, string ids and addresses renumbered | about 50, e.g. `weap`, `proj`, `effe`, `scen` | Built (`to_vista_mcc_set`) |
+| Tags with fields added | bytes appended or inserted from a table; structs holding runtime pointers widened to 64 bits | `bitm`, `shad`, `wgit`, `hudg`, `sbsp`, `scnr`, `char`, `lsnd`, `matg`, `sncl`, `bipd`, `crea`, `phmo`, `phys`, `coll`, `ltmp`, `vehi` | Built (`convert::to_vista_mcc`) |
+| Bitmap pixels | unswizzled, 16-bit formats widened, P8 bump through the disc's bump palette, P8 lightmap pages through their `ltmp` palette, stored as zlib chunks | `bitm` | Built for Vista (`raws::to_vista_mcc`); MCC refused |
+| Geometry | compressed vertices unpacked to floats | `mode`, `sbsp`, `ltmp`, `PRTM`, `DECR` | Built for Vista for the settled vertex kinds (`raws::to_vista_mcc`); MCC refused |
+| Animations | the raw resource split into data on each animation | `jmad` | Built (`tags::vista_mcc_anim`) |
 | Sounds | the gestalt laid out again with a codec table | `snd!`, `ugh!` | Design; refused |
 | Scripts | function opcodes renumbered by name | `scnr` | Design; not done, the scenario's opcodes are copied as they are |
-| Shader templates and passes | none of the map's own: NV2A programs have no PC form, so the export names the target's by tag path | `stem`, `spas`, `vrtx` | Built: from donor maps or `shared` |
-| Shaders | a copy where the PC template has the Xbox template's shape; compiled again against the PC template where it has not (the bump-mapped opaque templates) | `shad` | copy Built; compiling again Design |
+| Shader templates and passes | none of the map's own: NV2A programs have no Vista/MCC form, so the export names the target's by tag path | `stem`, `spas`, `vrtx` | Built: from donor maps or `shared` |
+| Shaders | a copy where the Vista/MCC template has the Xbox template's shape; compiled again against the Vista/MCC template where it has not (the bump-mapped opaque templates) | `shad` | copy Built; compiling again Design |
 
 The export takes the target's `shared.map` as an input: the templates and
 passes a shader names are that map's tags, at its slots
@@ -275,7 +275,7 @@ verify them.
   those are shown on synthetic maps only.
 - Whether retail tolerates a null slot where a removed tag sat in the
   middle of the index, beyond the null slots retail maps already have.
-- No map exported by `to_pc_map` has been loaded by Halo 2 Vista or MCC;
+- No map exported by `to_vista_mcc_map` has been loaded by Halo 2 Vista or MCC;
   the tests read it back with this repository's own reader only.
 - Every MCC-only part (the MCC edits, the v13 container, its mask and
   shared base) comes from public descriptions; no MCC file has been read.

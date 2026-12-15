@@ -9,7 +9,9 @@
 //!   layout: DXT blocks as a PC file holds them, texels as the Xbox's own
 //!   formats hold them.
 //! - [`Level::to_rgba8`] decodes a level to RGBA8.
-//! - [`read_levels`] does all of it for one image of a map set.
+//! - [`read_levels`] does all of it for one image of a map set;
+//!   [`fetch_levels`] does its map side only (finding and inflating the
+//!   pages), leaving [`Fetched::levels`] to untile on another thread.
 //!
 //! `docs/games/h3/bitmaps.md` has the layout and its evidence.
 
@@ -906,14 +908,50 @@ pub fn read_levels<R: Read + Seek>(
     tag: TagId,
     index: usize,
 ) -> Result<Vec<Level>> {
+    fetch_levels(set, play, zone, pages, bm, tag, index)?.levels()
+}
+
+/// One image's pixels as read from its map ([`fetch_levels`]): the pages
+/// they are in, untiled by [`Fetched::levels`] on any thread, or the levels
+/// of a shared map's copy.
+pub struct Fetched {
+    img: Image,
+    pages: Option<[Option<(Arc<Vec<u8>>, usize)>; 2]>,
+    shared: Vec<Level>,
+}
+
+impl Fetched {
+    /// The image's levels: what [`read_levels`] gives.
+    pub fn levels(self) -> Result<Vec<Level>> {
+        match &self.pages {
+            Some([low, high]) => self.img.levels(from_page(low)?, from_page(high)?),
+            None => Ok(self.shared),
+        }
+    }
+}
+
+/// The map side of [`read_levels`]: finds image `index`'s pages and inflates
+/// them through `pages`, so only [`Fetched::levels`], the untiling, is left.
+pub fn fetch_levels<R: Read + Seek>(
+    set: &mut MapSet<R>,
+    play: &Play,
+    zone: &Zone,
+    pages: &mut Pages,
+    bm: &Bitmap,
+    tag: TagId,
+    index: usize,
+) -> Result<Fetched> {
     let img = bm.images.get(index).ok_or_else(|| invalid(format!("image {index} of {}", bm.images.len())))?;
     let loc = match bm.locate(zone, play, tag, index) {
-        Err(Error::NoData(why)) => return read_levels_shared(set, bm, tag, index, why),
+        Err(Error::NoData(why)) => {
+            let shared = read_levels_shared(set, bm, tag, index, why)?;
+            return Ok(Fetched { img: img.clone(), pages: None, shared });
+        }
         loc => loc?,
     };
     let low_page = loc.low.map(|s| pages.get(set, play, s.page).map(|p| (p, s.offset))).transpose()?;
     let high_page = loc.high.map(|s| pages.get(set, play, s.page).map(|p| (p, s.offset))).transpose()?;
-    img.levels(from_page(&low_page)?, from_page(&high_page)?)
+    Ok(Fetched { img: img.clone(), pages: Some([low_page, high_page]), shared: Vec::new() })
 }
 
 /// Whether `a` and `b` are the same picture: what a bitmap of the same name

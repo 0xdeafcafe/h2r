@@ -1,0 +1,441 @@
+{
+  "available": true,
+  "baseline": [
+    0.5491755989555112,
+    0.060981881045050666,
+    0.24576769069469356,
+    0.14407482930474486
+  ],
+  "context_tokens": [
+    "open outdoor outdoors exterior outside ext street streets sky daylight beach shore shoreline canyon cliff cliffs courtyard forest valley",
+    "covered indoor indoors interior inside int ceiling ceilings tunnel tunnels hall hallway corridor corridors room chamber gallery cavern hangar"
+  ],
+  "counts": {
+    "game.jsonl/ambiguous_context": 887,
+    "game.jsonl/eligible": 958,
+    "game.jsonl/total": 1852,
+    "game.jsonl/unclassified": 566,
+    "game.jsonl/unknown_faction": 328
+  },
+  "coverage": {
+    "covenant/covered": {
+      "area": 585180.1102221648,
+      "concept_mass": 0,
+      "direct_context_groups": 2,
+      "direct_game_rows": 5,
+      "direct_rows": 5,
+      "holdout_direct_rows": 0,
+      "holdout_groups": 3,
+      "holdout_rows": 73,
+      "train_groups": 10,
+      "train_maps": 10,
+      "train_rows": 289
+    },
+    "covenant/open": {
+      "area": 18516968.860766754,
+      "concept_mass": 0,
+      "direct_context_groups": 5,
+      "direct_game_rows": 9,
+      "direct_rows": 9,
+      "holdout_direct_rows": 2,
+      "holdout_groups": 3,
+      "holdout_rows": 75,
+      "train_groups": 10,
+      "train_maps": 10,
+      "train_rows": 293
+    },
+    "forerunner/covered": {
+      "area": 3037466.5721157235,
+      "concept_mass": 0,
+      "direct_context_groups": 1,
+      "direct_game_rows": 1,
+      "direct_rows": 1,
+      "holdout_direct_rows": 1,
+      "holdout_groups": 3,
+      "holdout_rows": 43,
+      "train_groups": 16,
+      "train_maps": 16,
+      "train_rows": 243
+    },
+    "forerunner/open": {
+      "area": 3072908.0775945396,
+      "concept_mass": 0,
+      "direct_context_groups": 5,
+      "direct_game_rows": 8,
+      "direct_rows": 8,
+      "holdout_direct_rows": 3,
+      "holdout_groups": 3,
+      "holdout_rows": 45,
+      "train_groups": 16,
+      "train_maps": 16,
+      "train_rows": 250
+    },
+    "human/covered": {
+      "area": 1028711.0825022986,
+      "concept_mass": 0,
+      "direct_context_groups": 3,
+      "direct_game_rows": 4,
+      "direct_rows": 4,
+      "holdout_direct_rows": 22,
+      "holdout_groups": 4,
+      "holdout_rows": 90,
+      "train_groups": 8,
+      "train_maps": 8,
+      "train_rows": 182
+    },
+    "human/open": {
+      "area": 1048474.0988408652,
+      "concept_mass": 0,
+      "direct_context_groups": 2,
+      "direct_game_rows": 10,
+      "direct_rows": 10,
+      "holdout_direct_rows": 6,
+      "holdout_groups": 4,
+      "holdout_rows": 74,
+      "train_groups": 8,
+      "train_maps": 8,
+      "train_rows": 188
+    }
+  },
+  "game": "halo2",
+  "groups": [
+    [
+      "game/halo2/08a_deltacliffs",
+      "game/halo2/00a_introduction",
+      "game/halo2/midship",
+      "game/halo2/01b_spacestation",
+      "game/halo2/foundation",
+      "game/halo2/colossus",
+      "game/halo2/05a_deltaapproach",
+      "game/halo2/coagulation",
+      "game/halo2/04a_gasgiant",
+      "game/halo2/lockout",
+      "game/halo2/07a_highcharity",
+      "game/halo2/waterworks",
+      "game/halo2/01a_tutorial",
+      "game/halo2/05b_deltatowers",
+      "game/halo2/ascension",
+      "game/halo2/headlong",
+      "game/halo2/08b_deltacontrol",
+      "game/halo2/06b_floodzone",
+      "game/halo2/06a_sentinelwalls",
+      "game/halo2/04b_floodlab",
+      "game/halo2/zanzibar",
+      "game/halo2/cyclotron",
+      "game/halo2/07b_forerunnership",
+      "game/halo2/beavercreek",
+      "game/halo2/03a_oldmombasa",
+      "game/halo2/03b_newmombasa"
+    ],
+    null
+  ],
+  "held_out": {
+    "game/halo2/00a_introduction": true,
+    "game/halo2/01a_tutorial": true,
+    "game/halo2/01b_spacestation": true,
+    "game/halo2/08a_deltacliffs": true,
+    "game/halo2/foundation": true,
+    "game/halo2/midship": true
+  },
+  "heuristics": "Unique map/material area for known factions. Exclude sky, volumes, water, glass and decals. Token priority light, panel, masonry, metal. Missing or conflicting context hints give half mass to both settings. Direct counts exclude such rows. Omit cells without training support from predictions and evaluation. Shared shaders can recur across maps.",
+  "method": "One game only. Input is one-hot forerunner covenant human open covered with trailing bias. Hidden tanh 10 with trailing bias. Readout softmax 4. Full-batch cross entropy, 750 steps. Equal training map-cell weights. Whole maps held out by seeded SHA256 ordering. Mean absolute differences per supported map-cell-role vs training mean. No concept data. Hash covers only selected game rows with LF terminators. Linked missions share a split unit ordered by its earliest seeded member. Hold out the first fifth of units rounded up when at least two exist.",
+  "partial": false,
+  "profiles": {
+    "covenant": {
+      "covered": [
+        0.4853077128106818,
+        0.00398109218882771,
+        0.223477492498141,
+        0.28723370250234953
+      ],
+      "open": [
+        0.6265018576960406,
+        0.003924307809333312,
+        0.161717021513755,
+        0.20785681298087122
+      ]
+    },
+    "forerunner": {
+      "covered": [
+        0.5100955770542921,
+        0.025141863447329816,
+        0.3150508112249304,
+        0.14971174827344766
+      ],
+      "open": [
+        0.4919235741951427,
+        0.02630270241472593,
+        0.3306034914345218,
+        0.1511702319556096
+      ]
+    },
+    "human": {
+      "covered": [
+        0.6273490333782898,
+        0.21481291369835956,
+        0.1541325729463394,
+        0.0037054799770110916
+      ],
+      "open": [
+        0.6449686533755736,
+        0.19435656943575771,
+        0.1572930739248891,
+        0.0033817032637794855
+      ]
+    }
+  },
+  "role_tokens": [
+    "metal metals metallic alloy alloys iron steel titanium aluminium aluminum gunmetal brass bronze copper rusted plate plates grating grate",
+    "masonry sandstone stone concrete brick bricks tile tiles marble granite plaster limestone pavement paved",
+    "panel panels paneling panelling cladding plating fascia trim strips trimwork",
+    "light lights lamp lamps lighting glow glowing luminescent luminous emissive fluorescent flourescent halogen"
+  ],
+  "roles": [
+    "metal",
+    "masonry",
+    "panel",
+    "light"
+  ],
+  "seed": 42177,
+  "sha256": {
+    "game.jsonl": "971f93800c28b24eafa4bab939db654d7ab70df0a8a17805f6b58bacb17e4ed4"
+  },
+  "split_units": [
+    [
+      "game/halo2/08a_deltacliffs"
+    ],
+    [
+      "game/halo2/00a_introduction"
+    ],
+    [
+      "game/halo2/midship"
+    ],
+    [
+      "game/halo2/01b_spacestation",
+      "game/halo2/01a_tutorial"
+    ],
+    [
+      "game/halo2/foundation"
+    ],
+    [
+      "game/halo2/colossus"
+    ],
+    [
+      "game/halo2/05a_deltaapproach",
+      "game/halo2/05b_deltatowers"
+    ],
+    [
+      "game/halo2/coagulation"
+    ],
+    [
+      "game/halo2/04a_gasgiant"
+    ],
+    [
+      "game/halo2/lockout"
+    ],
+    [
+      "game/halo2/07a_highcharity",
+      "game/halo2/07b_forerunnership"
+    ],
+    [
+      "game/halo2/waterworks"
+    ],
+    [
+      "game/halo2/ascension"
+    ],
+    [
+      "game/halo2/headlong"
+    ],
+    [
+      "game/halo2/08b_deltacontrol"
+    ],
+    [
+      "game/halo2/06b_floodzone",
+      "game/halo2/06a_sentinelwalls"
+    ],
+    [
+      "game/halo2/04b_floodlab"
+    ],
+    [
+      "game/halo2/zanzibar"
+    ],
+    [
+      "game/halo2/cyclotron"
+    ],
+    [
+      "game/halo2/beavercreek"
+    ],
+    [
+      "game/halo2/03a_oldmombasa"
+    ],
+    [
+      "game/halo2/03b_newmombasa"
+    ]
+  ],
+  "support": {
+    "covenant/covered": "trained",
+    "covenant/open": "trained",
+    "forerunner/covered": "trained",
+    "forerunner/open": "trained",
+    "human/covered": "trained",
+    "human/open": "trained"
+  },
+  "test": {
+    "group_cells": 20,
+    "groups": 6,
+    "mae": 0.2250437422980056,
+    "training_mean_mae": 0.2320098982295869
+  },
+  "test_concept": null,
+  "test_game": {
+    "group_cells": 20,
+    "groups": 6,
+    "mae": 0.2250437422980056,
+    "training_mean_mae": 0.2320098982295869
+  },
+  "train": {
+    "group_cells": 68,
+    "groups": 20,
+    "mae": 0.2036032487506271,
+    "training_mean_mae": 0.2201288078162096
+  },
+  "unsupported_holdout_cells": 0,
+  "weights": {
+    "Hidden": [
+      [
+        -0.3466049095478133,
+        0.5412325131648272,
+        -0.5620749703913271,
+        -0.951109801034573,
+        0.09283447890374735,
+        -0.4330006808318481
+      ],
+      [
+        -0.12457512604350476,
+        0.9126306723562818,
+        -0.7792010986952487,
+        -0.26039173265066295,
+        0.01221521579618946,
+        0.13807737672814357
+      ],
+      [
+        -0.12384804961859609,
+        0.17477558953360242,
+        -0.04104048378811561,
+        -0.04124758502026592,
+        0.0861287606550135,
+        0.08122376138555748
+      ],
+      [
+        0.6652565087896951,
+        0.2607492939684339,
+        -0.8760715545289566,
+        0.18125817507485142,
+        -0.13653006545846938,
+        -0.24983984544249235
+      ],
+      [
+        -0.49274958601937985,
+        -0.14581341500745842,
+        -0.3514106500907175,
+        -0.23016722781799623,
+        -0.022842491747045335,
+        -0.007477467012919923
+      ],
+      [
+        0.12838670779123842,
+        0.41509099654659715,
+        -0.5051229895901893,
+        0.39992234942199933,
+        0.19320527524623865,
+        0.45774695293633044
+      ],
+      [
+        0.23291993755381413,
+        -0.3713766532637788,
+        -0.04910923532718194,
+        -0.4704196065788175,
+        -0.4541204364249203,
+        0.3448750918052952
+      ],
+      [
+        0.1415132739314395,
+        0.24614447169961148,
+        -0.6274214386944688,
+        0.1543299879378192,
+        0.15465993413981294,
+        -0.3260166828799643
+      ],
+      [
+        -0.23009967289135116,
+        -0.24487029170760982,
+        0.22750371967647823,
+        -0.2650904913406233,
+        -0.48584091966528153,
+        0.24813406837332788
+      ],
+      [
+        -0.30157661887362686,
+        -0.7346590685586678,
+        0.8065688578257244,
+        -0.2190644650639954,
+        0.023332715913003076,
+        -0.023160542772892336
+      ]
+    ],
+    "Readout": [
+      [
+        -0.6818716358426542,
+        0.5810143999332259,
+        -0.13963093260988238,
+        -0.619100896144207,
+        0.08914166769672724,
+        0.3627759621520329,
+        -0.2963335623133061,
+        -0.08934028208483254,
+        0.17900324793101885,
+        0.20933327979259492,
+        0.7723169237442695
+      ],
+      [
+        -0.21387772936561414,
+        -0.9685143118044052,
+        -0.3781044381955163,
+        -0.3771565329278844,
+        0.09706651903803103,
+        -0.7173650009739602,
+        0.34865526931382845,
+        -0.2501738101237264,
+        0.353418617255439,
+        1.082466619131335,
+        -1.0185941751704572
+      ],
+      [
+        0.3489202920341894,
+        -0.3036568530039899,
+        -0.10991876012025067,
+        0.1132896530167838,
+        -0.020526182161689315,
+        0.6302249919136128,
+        0.08184107700910793,
+        -0.26857452200464627,
+        -0.16861725877091807,
+        -0.001950459554892131,
+        0.2345175548036017
+      ],
+      [
+        0.5835388409656743,
+        0.8497194573931268,
+        -0.17203471829158418,
+        1.1499715481068304,
+        0.13574579908718737,
+        0.29314530287058976,
+        0.038797218796538996,
+        0.7168082999913629,
+        -0.23450171919259588,
+        -0.6912678634309253,
+        -0.5793405515344677
+      ]
+    ]
+  }
+}

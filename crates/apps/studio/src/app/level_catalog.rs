@@ -299,8 +299,15 @@ impl App {
     }
 
     /// A level's name and card when its source is the open one, else its
-    /// file name.
+    /// file name; a menu or shared map that no level list names goes by
+    /// its own name (`mainmenu` is **Main menu**, `map_cards::shared_map_name`).
     fn level_name(&self, kind: Kind, path: &std::path::Path, stem: &str) -> (String, Option<&Card>) {
+        let (name, card) = self.listed_name(kind, path, stem);
+        (own_name(stem, name), card)
+    }
+
+    /// [`Self::level_name`] as the source's level lists give it.
+    fn listed_name(&self, kind: Kind, path: &std::path::Path, stem: &str) -> (String, Option<&Card>) {
         fn find<'a>(entries: Vec<MapEntry<'a>>, stem: &str) -> Option<(String, Option<&'a Card>)> {
             entries.into_iter().find(|e| e.stem.eq_ignore_ascii_case(stem)).map(|e| (e.label.to_owned(), e.card))
         }
@@ -329,6 +336,16 @@ impl App {
             _ => self.loaded_map(),
         };
         here.is_some_and(|h| h.eq_ignore_ascii_case(stem))
+    }
+}
+
+/// A level's name as shown: `name`, unless it is only the file stem of a
+/// menu or shared map, which goes by its own name (`mainmenu` is **Main
+/// menu**, `map_cards::shared_map_name`).
+fn own_name(stem: &str, name: String) -> String {
+    match super::map_cards::shared_map_name(stem) {
+        Some(own) if name.eq_ignore_ascii_case(stem) => own.to_owned(),
+        _ => name,
     }
 }
 
@@ -456,7 +473,13 @@ impl App {
                             what,
                             current: self.level_is_current(kind, &f.path, &l.stem),
                             card,
-                            picture: self.level_picture(&f.path, &l.stem).or(card.and_then(|c| c.picture.as_ref())),
+                            // Its game's own picture: read from the source's
+                            // files (`level_picture`), the open source's card,
+                            // or the installed Map Pack record.
+                            picture: self
+                                .level_picture(&f.path, &l.stem)
+                                .or(card.and_then(|c| c.picture.as_ref()))
+                                .or_else(|| self.pack_map_named(&l.stem).filter(|_| kind == Kind::MapPack)?.picture.as_ref()),
                             package_dir: None,
                             tip,
                             edition: f.edition.to_owned(),
@@ -485,7 +508,7 @@ impl App {
                     .filter(|m| mode_of_group(m.group) == mode)
                     .map(|m| Entry {
                         id: format!("here-{}-{}", if halo1 { "h1" } else { "h2" }, m.stem),
-                        title: m.label.to_owned(),
+                        title: own_name(m.stem, m.label.to_owned()),
                         stem: m.stem.to_owned(),
                         line: format!("{}.map", m.stem),
                         mode,

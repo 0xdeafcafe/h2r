@@ -14,6 +14,11 @@ path = "src/main.rs"
 [dependencies]
 # The one help format (docs/apps/cli/help.md).
 cli-help = { path = "../cli-help" }
+# `h2 games`: the registry and the games it hosts (docs/dev/game-capabilities.md).
+game-registry.workspace = true
+h1-game.workspace = true
+h2-game.workspace = true
+h3-game.workspace = true
 anyhow.workspace = true
 # The default disc, disc maps and no-clobber output, shared with h2.
 cli-common = { path = "../cli-common" }
@@ -24,8 +29,8 @@ editor-core = { path = "../../tools/editor-core" }
 # `h2 firefight kit`: the disc's map region, image or extracted folder.
 vfs.workspace = true
 map.workspace = true
-map-pc.workspace = true
-pc-tags.workspace = true
+vista-mcc-map.workspace = true
+vista-mcc-tags.workspace = true
 tags.workspace = true
 tag-repo-build.workspace = true
 tag-defs-data.workspace = true

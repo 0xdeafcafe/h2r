@@ -74,11 +74,6 @@ fn accent_bar(ui: &Ui, top: [f32; 2], bottom: f32) {
     fill(ui, top, [top[0] + BAR, bottom], theme::ACCENT);
 }
 
-/// A section header's words: its title and how many rows it holds.
-pub(super) fn section_words(title: &str, rows: usize) -> String {
-    format!("{title}  \u{b7}  {rows}")
-}
-
 /// One step of a scope line: the list, the element's index as `parts[1]`
 /// paths and the chips count it, and its title.
 pub(super) fn step(list: &str, index: u32, title: Option<&str>) -> String {
@@ -127,7 +122,6 @@ mod tests {
             scope_words(&steps[..1], 3),
             "Parts 1  scope  \u{b7}  3 picked"
         );
-        assert_eq!(section_words("Size class", 4), "Size class  \u{b7}  4");
     }
 
     #[test]

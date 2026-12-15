@@ -29,8 +29,8 @@ pub mod rgba_bitmap;
 /// sequences added, for a save that moves the tag.
 pub mod bitmap_grow;
 /// A bitmap image's pixels between the Xbox cache form and the Halo 2 PC
-/// forms (Vista, MCC); see `docs/formats/tags/pc-bitmaps.md`.
-pub mod pc_bitmap;
+/// forms (Vista, MCC); see `docs/formats/tags/vista-mcc-bitmaps.md`.
+pub mod vista_mcc_bitmap;
 /// The main menu's level lists (multiplayer maps and campaign levels) in
 /// the globals tag: names, descriptions, pictures.
 pub mod ui_levels;
@@ -63,8 +63,8 @@ pub mod anim_sample;
 /// The `jmad` animation encoder (codecs 1, 3 and 8); see `docs/formats/tags/animation.md`.
 pub mod anim_write;
 /// A `jmad` between its Xbox cache form and the Halo 2 PC form; see
-/// `docs/formats/tags/animation.md`, "PC form".
-pub mod pc_anim;
+/// `docs/formats/tags/animation.md`, "Vista/MCC form".
+pub mod vista_mcc_anim;
 /// Object family (`obje` subtypes, `hlmt`, `itmc`, `vehc`); see `docs/formats/tags/objects.md`.
 pub mod object;
 pub mod order_areas;
@@ -115,8 +115,8 @@ pub use decode::*;
 pub mod geometry;
 /// The section encoder, the decoder's inverse (docs/tools/mesh-edit/modeling-targets.md).
 pub mod geometry_write;
-/// Vertex streams between the Xbox and Halo 2 Vista forms (docs/formats/tags/pc-geometry.md).
-pub mod pc_geometry;
+/// Vertex streams between the Xbox and Halo 2 Vista forms (docs/formats/tags/vista-mcc-geometry.md).
+pub mod vista_mcc_geometry;
 pub mod model;
 pub mod structure;
 #[cfg(test)]
@@ -165,7 +165,7 @@ pub enum Error {
         source: Box<Error>,
     },
     /// A vertex stream type with no settled form on the other platform
-    /// (docs/formats/tags/pc-geometry.md).
+    /// (docs/formats/tags/vista-mcc-geometry.md).
     #[error("{platform} vertex type {type_id:#04x} (stride {stride}) has no settled conversion")]
     VertexType {
         platform: &'static str,
@@ -195,4 +195,4 @@ mod anim_tests;
 #[cfg(test)]
 mod anim_write_tests;
 #[cfg(test)]
-mod pc_anim_tests;
+mod vista_mcc_anim_tests;
