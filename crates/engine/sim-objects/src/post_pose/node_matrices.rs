@@ -48,9 +48,15 @@
 //! 7. Each node from 1 the mask does not keep: `1421f0(matrix, record)` and
 //!    `142a60(ecx parent's matrix, edx matrix; matrix)`.
 //!
-//! The pose matrix, the composition and the root transform are guest
-//! calls: their entries are `sim_native`'s exact ports
-//! (docs/engine/engine/pose-callees.md, docs/engine/engine/skeleton-walk.md).
+//! Every callee is one [`Callout::call`] in retail's order, with retail's
+//! registers and stack words, and the walk of step 7 is first offered to
+//! the host whole ([`Walk`]). The installed host
+//! (`sim_bridge::sim_post_pose::PoseCalls`) answers the pose matrix, the
+//! composition, the root transform and the animation callees with leaf
+//! ports in Rust, at the `ESP` the call would have, and walks the skeleton
+//! in one Rust call (docs/engine/engine/pose-callees.md,
+//! docs/engine/engine/skeleton-walk.md); the differential's host makes
+//! every callee a guest call and declines the walk.
 
 use guest_layout::Datum;
 use guest_layout::entry::GuestCall;
@@ -66,8 +72,19 @@ pub const FRAME_BYTES: u32 = 0xf8;
 const MASK_AT: u32 = 0x70;
 const MASK_ROOM: u32 = FRAME_BYTES - MASK_AT;
 
+/// The skeleton walk of step 7 as one call, where the host carries it.
+pub trait Walk {
+    /// Nodes 1 to the skeleton's count less one at `bd50c`, from retail's
+    /// frame at `s` (the skeleton `+14`, the orientations `+18`, the
+    /// matrices `+1c`, the keep mask `+70`), writing what the loop of
+    /// `1421f0` and `142a60` calls writes: the posed nodes' matrices and the
+    /// cutoff the first pose initialises. True when it did; false, with
+    /// nothing written, and the kernel makes the calls node by node.
+    fn walk(&mut self, s: u32) -> bool;
+}
+
 /// `bd090`.
-pub async fn node_matrices<H: Callout>(h: &mut H, entry: u32, object: u32) {
+pub async fn node_matrices<H: Callout + Walk>(h: &mut H, entry: u32, object: u32) {
     let s = entry.wrapping_sub(FRAME_BYTES);
     let l = move |o: u32| s.wrapping_add(o);
     h.enter(s);
@@ -183,7 +200,7 @@ pub async fn node_matrices<H: Callout>(h: &mut H, entry: u32, object: u32) {
 
     // `bd50c`: the skeleton walk.
     let nodes = h.read_u32(skeleton.wrapping_add(0x48)) as i32;
-    if nodes <= 1 {
+    if nodes <= 1 || h.walk(s) {
         return;
     }
     let matrices = h.read_u32(l(0x1c));

@@ -5,9 +5,10 @@
 //! attachment refresh `bef30`.
 //!
 //! Each is a transcription of the retail function over a [`Callout`] host:
-//! the reads and writes are retail's, every callee stays one guest call
-//! with the registers and stack words retail sets, made below retail's
-//! frame (`GuestMem::enter`), and every pointer a callee is handed lies
+//! the reads and writes are retail's, every callee stays one call of the
+//! host with the registers and stack words retail sets (a guest call, or
+//! for `bd090` a Rust leaf where its host has one, [`node_matrices`]), made
+//! below retail's frame (`GuestMem::enter`), and every pointer a callee is handed lies
 //! where retail's frame had it. Each kernel takes `entry`, the `ESP` at the
 //! function's first instruction (the return address).
 //!

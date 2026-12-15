@@ -184,15 +184,36 @@ fn the_typed_nodes_notify_matches_be1d0() {
 
 // `bd090`.
 
-fn pose_entry(cx: Cx) -> EntryFuture {
-    Box::pin(node_matrices_entry(cx))
+/// `bd090` with every callee a guest call and the walk declined: the
+/// kernel as the stubs see it.
+fn pose_guest_entry(cx: Cx) -> EntryFuture {
+    let h = Calls::new(&cx);
+    Box::pin(node_matrices_with(cx, h))
 }
 
-fn check_pose(seed: u32) -> bool {
+/// The installed `bd090` with the animation callees' ports off: the pose
+/// matrix, the composition, the root transform and the walk in Rust.
+fn pose_rust_entry(cx: Cx) -> EntryFuture {
+    let h = Calls::pose(&cx, false);
+    Box::pin(node_matrices_with(cx, h))
+}
+
+/// The image's bytes at `at`, written on both sides.
+fn image_bytes(w: &mut Writes, image: &Image, at: u32, len: u32) {
+    let i = (at - image.ram.base) as usize;
+    w.push((at, image.ram.bytes[i..i + len as usize].to_vec()));
+}
+
+/// One seeded `bd090`. `rust`: the pose matrix `1421f0`, the composition
+/// `142a60` and the root transform `bdc40` run, lifted on one side and as
+/// the installed entry's Rust leaves and walk on the other, over the
+/// image's constants; else they are stubs too.
+fn check_pose(seed: u32, rust: bool) -> bool {
+    let Some(image) = Image::get() else { return false };
     let s = STACK - node_matrices::FRAME_BYTES;
     let mut r = Rng::new(seed);
     let mut w = Writes::new();
-    fill(&mut w, BODY, 0x600, &mut r);
+    fill(&mut w, BODY, 0x700, &mut r);
     fill(&mut w, PARENT_BODY, 0x200, &mut r);
     fill(&mut w, DEF, 0x100, &mut r);
     fill(&mut w, MODEL, 0x100, &mut r);
@@ -201,7 +222,7 @@ fn check_pose(seed: u32) -> bool {
     fill(&mut w, DEFAULT_AT, 0x20, &mut r);
     fill(&mut w, s + 0x10, 0xe8, &mut r);
     fill(&mut w, a::MASK, 0x20, &mut r);
-    fill(&mut w, a::SHARED_ORIENTATIONS, 0x20, &mut r);
+    fill(&mut w, a::SHARED_ORIENTATIONS, 0x20 * 10, &mut r);
     objects(&mut w);
     put(&mut w, BODY, TAG);
     put(&mut w, points::TAG_ENTRIES.base, TAGS);
@@ -218,10 +239,14 @@ fn check_pose(seed: u32) -> bool {
     byte(&mut w, BODY + 0xc0, r.pick(&[0, 0x40, 0x40]) as u8);
     put(&mut w, a::COMPONENTS, COMPONENT_ARRAY);
     put(&mut w, COMPONENT_ARRAY + DATA, COMPONENT_DATA);
-    half(&mut w, BODY + 0x112, r.pick(&[0xffff, 0x200, 0x200]) as u16);
+    // The orientations: shared, under the matrices (nine records reach
+    // them, which the walk declines), or clear of them.
+    half(&mut w, BODY + 0x112, r.pick(&[0xffff, 0x200, 0x540]) as u16);
     put(&mut w, DEF + 0x38, r.pick(&[NONE, MODEL_TAG, MODEL_TAG, MODEL_TAG, MODEL_TAG]));
     put(&mut w, MODEL + 4, r.pick(&[NONE, SKELETON_TAG, SKELETON_TAG, SKELETON_TAG]));
     put(&mut w, BODY + 0x14, r.pick(&[NONE, PARENT]));
+    // The parent's node, whose matrix the root transform reads.
+    byte(&mut w, BODY + 0x18, r.pick(&[0, 1, 2]) as u8);
     half(&mut w, PARENT_BODY + 0x116, 0x100);
     half(&mut w, BODY + 0x12a, 0x180);
     put(&mut w, BODY + 0x180 + 0x68, r.pick(&[NONE, 7, 7, 7]));
@@ -236,8 +261,16 @@ fn check_pose(seed: u32) -> bool {
     put(&mut w, BODY + 0xd4, r.pick(&[NONE, 5, 5]));
     byte(&mut w, BODY + 0xd8, r.pick(&[0, 1, 1]) as u8);
     byte(&mut w, GRAPH + 0x16, r.pick(&[0, 2, 3]) as u8);
+    // The leaves' constants and the pose matrix's cutoff, set or not yet.
+    use engine::function_eval::constant::{ONE, SMALL};
+    use engine::sim_native::pose::{POSE_INIT_FLAGS, POSE_NORM_THRESHOLD};
+    image_bytes(&mut w, image, ONE, 4);
+    image_bytes(&mut w, image, SMALL, 4);
+    image_bytes(&mut w, image, engine::sim_anim::skeleton::SIGNS, 16);
+    put(&mut w, POSE_INIT_FLAGS, r.pick(&[0, 1, 0x100]));
+    put(&mut w, POSE_NORM_THRESHOLD, r.pick(&[0, 0x2edb_e6ff, 0x3c23_d70a]));
     let yes = |r: &mut Rng| r.pick(&[0, 1, 1, 0x100]);
-    let stubs = [
+    let mut stubs = vec![
         Stub { xmm0: r.next(), ..stub(a::ROOT_SCALE, 0, 0) },
         Stub { effect: Some((s + 0x70, r.next() & r.pick(&[0, 0x1fe, NONE]))), ..stub(a::COMPONENT_NODES, 3, 0) },
         stub(a::PARENT_NODE, 1, PARENT_BODY + 0x180),
@@ -253,11 +286,11 @@ fn check_pose(seed: u32) -> bool {
         stub(a::ANIMATION_GRAPH, 0, GRAPH),
         Stub { effect: Some((s + 0x2c, r.next())), ..stub(a::MOTION_POSITION, 0, yes(&mut r)) },
         Stub { effect: Some((s + 0x64, r.next())), second: Some((s + 0x30, r.next())), ..stub(a::MOTION_BASIS, 0, yes(&mut r)) },
-        stub(a::ROOT_TRANSFORM, 5, 0),
-        stub(a::POSE_MATRIX, 2, 0),
-        stub(a::COMPOSE, 1, 0),
         stub(a::AFTER_ROOT, 1, 0),
     ];
+    if !rust {
+        stubs.extend([stub(a::ROOT_TRANSFORM, 5, 0), stub(a::POSE_MATRIX, 2, 0), stub(a::COMPOSE, 1, 0)]);
+    }
     let case = Case {
         point: points::OBJECT_NODE_MATRICES.base,
         writes: &w,
@@ -266,20 +299,35 @@ fn check_pose(seed: u32) -> bool {
         stubs: &stubs,
         watch: &[
             (BODY + 4, 4),
-            (BODY + 0x200, 0x100),
+            // The orientations at `+200` and `+540` and the matrices at `+300`.
+            (BODY + 0x200, 0x500),
             (s + 0x10, 0xe8),
             (a::MASK, 0x20),
             (a::MASK_INIT, 4),
             (a::SHARED_ORIENTATIONS, 0x20),
+            (POSE_NORM_THRESHOLD, 8),
         ],
     };
-    check_masked(&format!("bd090 seed {seed}"), &case, &pose_entry, 0)
+    let entry: &EntryFn = if rust { &pose_rust_entry } else { &pose_guest_entry };
+    check_masked(&format!("bd090 seed {seed} (rust {rust})"), &case, entry, 0)
 }
 
 #[test]
 fn the_typed_node_matrices_match_bd090() {
     for seed in 1..=600 {
-        if !check_pose(seed) {
+        if !check_pose(seed, false) {
+            return;
+        }
+    }
+}
+
+/// The installed host: no guest call for the pose matrix, the composition
+/// or the root transform, and the walk (or, where it declines, the node by
+/// node leaves) leaving the matrices and the cutoff the lifted loop leaves.
+#[test]
+fn the_installed_node_matrices_with_rust_leaves_match_bd090() {
+    for seed in 1..=600 {
+        if !check_pose(seed, true) {
             return;
         }
     }

@@ -8,8 +8,13 @@
 //! | `108d90` OBJECT_FUNCTION_IMPORT | [`import`] | slot `+4c` of each ancestry level (indirect) |
 //! | `ba8c0` OBJECT_FUNCTION_EVALUATE | [`evaluate`] | `10aac0`, `108d90` (twice), `13bb90`, `bab40` |
 //! | `be8e0` OBJECT_CHANGE_COLORS | [`change_colors`] | `bab40`, `131c20` |
+//! | `bab40` OBJECT_FUNCTION_VALUE | [`value`] | `10aac0`, `108d90`, `ba8c0` (each export of the name), `bab40` (the parent) |
 //!
-//! [`evaluate`] and [`change_colors`] take their entry `esp` (`e`, the
+//! [`value`] hands an export marked for a registered game
+//! ([`super::native::NATIVE`]) to its host ([`NativeExports`]) in place of
+//! `ba8c0`, which would answer it from its Halo 2 header (0).
+//!
+//! [`evaluate`], [`change_colors`] and [`value`] take their entry `esp` (`e`, the
 //! return address's slot). A frame slot a callee writes through a pointer,
 //! or a stack argument retail reuses as a local, lives in guest memory where retail keeps it, and the
 //! kernel reads it back where retail does; every other local is Rust's. The
@@ -20,6 +25,8 @@
 use guest_layout::Datum;
 use guest_layout::entry::GuestCall;
 
+use super::native::NATIVE;
+use super::{ExportCursor, ExportStop};
 use crate::callout::{Callout, bit};
 use crate::sse::Sse;
 use crate::unit_update::fx::Fx;
@@ -34,6 +41,16 @@ pub mod addr {
     pub const IMPORT: u32 = points::OBJECT_FUNCTION_IMPORT.base;
     /// `bab40`: OBJECT_FUNCTION_VALUE.
     pub const VALUE: u32 = points::OBJECT_FUNCTION_VALUE.base;
+    /// `ba8c0`: OBJECT_FUNCTION_EVALUATE.
+    pub const EVALUATE: u32 = points::OBJECT_FUNCTION_EVALUATE.base;
+    /// The objects array (`+44` its data) and the tag entries (16 bytes
+    /// each, `+8` the definition).
+    pub const OBJECTS: u32 = points::OBJECTS.base;
+    pub const TAGS: u32 = points::TAG_ENTRIES.base;
+    /// The imm32s of `bab40`'s `cmp edi, imm` for the built-in names "one"
+    /// and "zero".
+    pub const NAME_ONE: u32 = 0x000b_abab;
+    pub const NAME_ZERO: u32 = 0x000b_abb7;
     /// `13bb90`: a tag function's value `(function: eax, input, range) -> xmm0`.
     pub const FUNCTION: u32 = points::TAG_FUNCTION_SOURCE.base;
     /// `131c20`: the colour between two RGBs `(function: eax, a: ecx, b: esi,
@@ -439,3 +456,165 @@ pub async fn change_colors<H: Callout>(h: &mut H, e: u32, object: Datum) -> Answ
     }
     Answer { eax: 1, xmm0: None }
 }
+
+/// What answers an export a registered game evaluates
+/// ([`super::native`]) where `bab40` would call `ba8c0` for it.
+pub trait NativeExports {
+    /// Export `index` of the definition at `definition` (its record's
+    /// flags carry [`NATIVE`]) evaluated on `object`, whose body is `body`:
+    /// the value `ba8c0` would store and its `al`. `None` when no
+    /// registered game answers it: `ba8c0` does, from its Halo 2 header.
+    fn native_export(&mut self, object: u32, body: u32, definition: u32, index: u32) -> Option<(u32, u8)>;
+}
+
+/// `bab40 (object: stack 0, name: stack 1, value out: stack 2) -> al`;
+/// `ret c`.
+///
+/// Retail saves `ecx`, `ebx`, `ebp`, `esi` and `edi` (`P = e - 14` after
+/// them) and keeps the result byte in the saved `ecx`'s top byte (`e - 1`,
+/// the import's active byte too); it reuses the out argument's slot
+/// (`e + c`) for the body once it reaches the exports, and rereads the
+/// object and name from their slots (`e + 4`, `e + 8`) for each export.
+///
+/// 1. `0` is stored at `[out]` and the result byte cleared.
+/// 2. A scripted override (body `+c0` bit 9, `10aac0`) that answers ends it
+///    with `al` 1.
+/// 3. Name 0 or "one" stores 1.0 (`al` 1, `xmm0` 1.0); "zero" stores 0;
+///    the null handle answers the result byte.
+/// 4. The import (`108d90`, active byte at `e - 1`): an answer ends it with
+///    the result byte.
+/// 5. Every export of the definition (`+64` count, `+68` records) with this
+///    name: `ba8c0(eax record; object, out)`, or the host for a marked one
+///    ([`NativeExports`]); its `al` is the result byte. One or more ends it
+///    with the last's.
+/// 6. The parent's value (`bab40` on body `+14`) when body `+4` bit 26 is
+///    set and there is a parent; else `0` stored (`al` 0, `xmm0` 0).
+///
+/// The callees are made at retail's `esp`, `e - 14` less their stack
+/// words, with the registers retail has at each.
+pub async fn value<H: Callout + NativeExports>(h: &mut H, e: u32, object: u32, name: u32, out: u32) -> Answer {
+    let result = e.wrapping_sub(1);
+    let out_slot = e.wrapping_add(0x0c);
+    let index = (object & 0xffff).wrapping_mul(12);
+    let objects = h.read_u32(addr::OBJECTS);
+    h.write_u32(out, 0);
+    let data = h.read_u32(objects.wrapping_add(0x44));
+    h.write_u8(result, 0);
+    let body = h.read_u32(data.wrapping_add(index).wrapping_add(8));
+    let mut eax = u32::from(h.read_u16(body.wrapping_add(0xc0))) >> 9;
+    if eax & 1 != 0 {
+        let call = GuestCall::new(addr::OVERRIDE)
+            .eax(eax)
+            .ecx(out_slot)
+            .edx(body)
+            .ebx(object)
+            .esi(index)
+            .edi(name)
+            .args([name, out, out_slot])
+            .reserve(0x14);
+        let r = h.call("function value bab40: the scripted override 10aac0", call).await;
+        if r.eax as u8 != 0 {
+            return Answer { eax: (r.eax & !0xff) | 1, xmm0: None };
+        }
+        eax = r.eax;
+    }
+
+    // `baba1`: the built-in names.
+    if name == 0 || name == h.read_u32(addr::NAME_ONE) {
+        let one = h.read_u32(addr::ONE);
+        h.write_u32(out, one);
+        return Answer { eax: (eax & !0xff) | 1, xmm0: Some(one) };
+    }
+    if name == h.read_u32(addr::NAME_ZERO) {
+        // `babbd`: `xmm4`, zero, stored; `xmm0` as it came.
+        h.write_u32(out, 0);
+        return Answer { eax: eax & !0xff, xmm0: None };
+    }
+    if object == NONE_HANDLE {
+        return Answer { eax: (eax & !0xff) | u32::from(h.read_u8(result)), xmm0: None };
+    }
+    let call = GuestCall::new(addr::IMPORT).ebx(out).esi(index).edi(result).args([object, name]).reserve(0x14);
+    let r = h.call("function value bab40: the import 108d90", call).await;
+    eax = r.eax;
+    if eax as u8 != 0 {
+        return Answer { eax: (eax & !0xff) | u32::from(h.read_u8(result)), xmm0: None };
+    }
+
+    // `babea`: the definition's exports with this name.
+    let objects = h.read_u32(addr::OBJECTS);
+    let body = h.read_u32(h.read_u32(objects.wrapping_add(0x44)).wrapping_add(index).wrapping_add(8));
+    let tag = h.read_u32(body);
+    let tags = h.read_u32(addr::TAGS);
+    let definition = h.read_u32(((tag & 0xffff) << 4).wrapping_add(tags).wrapping_add(8));
+    let count = h.read_u32(definition.wrapping_add(0x64));
+    h.write_u32(out_slot, body);
+    let mut xmm0 = None;
+    let parent_of = if count as i32 <= 0 {
+        body
+    } else {
+        let mut cursor = ExportCursor { index: 0, offset: 0 };
+        loop {
+            let found = cursor.find(definition, e.wrapping_add(8), |at| Ok::<u32, std::convert::Infallible>(h.read_u32(at)));
+            let (record, record_name) = match found {
+                Ok(ExportStop::Evaluate { record, name }) => (record, name),
+                Ok(ExportStop::End { .. }) => break,
+                Err(never) => match never {},
+            };
+            let native = if h.read_u32(record) & NATIVE != 0 {
+                h.native_export(h.read_u32(e.wrapping_add(4)), body, definition, cursor.index)
+            } else {
+                None
+            };
+            let al = match native {
+                Some((v, al)) => {
+                    h.write_u32(out, v);
+                    xmm0 = Some(v);
+                    al
+                }
+                None => {
+                    let call = GuestCall::new(addr::EVALUATE)
+                        .eax(record)
+                        .ecx(record)
+                        .edx(record_name)
+                        .ebx(cursor.offset)
+                        .esi(cursor.index)
+                        .edi(definition)
+                        .args([h.read_u32(e.wrapping_add(4)), out])
+                        .reserve(0x14);
+                    let r = h.call("function value bab40: an export ba8c0", call).await;
+                    xmm0 = None;
+                    r.eax as u8
+                }
+            };
+            // `bac3c`: the result byte, and `al` 1 for the exit test.
+            h.write_u8(result, al);
+            eax = (eax & !0xff) | 1;
+            let count = h.read_u32(definition.wrapping_add(0x64));
+            cursor.advance();
+            if cursor.index as i32 >= count as i32 {
+                break;
+            }
+        }
+        if eax as u8 != 0 {
+            return Answer { eax: (eax & !0xff) | u32::from(h.read_u8(result)), xmm0 };
+        }
+        h.read_u32(out_slot)
+    };
+
+    // `bac55`: the parent's value.
+    if (h.read_u32(parent_of.wrapping_add(4)) >> 26) & 1 != 0 {
+        eax = h.read_u32(parent_of.wrapping_add(0x14));
+        if eax != NONE_HANDLE {
+            let name = h.read_u32(e.wrapping_add(8));
+            let call = GuestCall::new(addr::VALUE).args([eax, name, out]).reserve(0x14);
+            let r = h.call("function value bab40: the parent's value bab40", call).await;
+            return Answer { eax: r.eax, xmm0: None };
+        }
+    }
+    // `bac7c`.
+    h.write_u32(out, 0);
+    Answer { eax: eax & !0xff, xmm0: Some(0) }
+}
+
+/// The null datum handle.
+const NONE_HANDLE: u32 = u32::MAX;

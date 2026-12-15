@@ -1,6 +1,7 @@
 //! The function values' typed entries against their lifted bodies, each
-//! run alone over seeded worlds: `108d90`, `ba8c0` and `be8e0`. Every callee
-//! is a seeded stub on both sides whose answer (`eax`, `xmm0`) and writes
+//! run alone over seeded worlds: `108d90`, `ba8c0`, `bab40` and `be8e0`.
+//! Every callee (`bab40`'s own address too, as its parent call) is a
+//! seeded stub on both sides whose answer (`eax`, `xmm0`) and writes
 //! (through the pointers it is given) are a function of the seed, the
 //! call's index and what it reads; each call is logged with its target,
 //! its `esp`, the registers it reads ([`spec`]), its stack arguments and
@@ -55,6 +56,7 @@ fn spec(target: u32) -> (usize, u32, u8, bool) {
         addr::OVERRIDE => (3, 12, EAX | ECX | EDX | EBX | ESI, false),
         addr::FUNCTION => (2, 8, EAX | EDI, false),
         addr::VALUE => (3, 12, 0, false),
+        addr::EVALUATE => (2, 8, EAX | EBX | ESI | EDI, false),
         addr::INTERPOLATE_RGB => (0, 0, EAX | ECX | EBX | ESI | EDI, true),
         t if HANDLERS.contains(&t) => (4, 16, ALL, false),
         t => panic!("function values: no stub for callee {t:#x}"),
@@ -117,6 +119,7 @@ fn answer(seed: u64, n: usize, c: &Call, r: &[u32; 6]) -> (u32, u32, Vec<(u32, V
         ),
         addr::VALUE => (al(v, u32::from(v % 3 != 0)), 0, vec![word(c.args[2], fl(v >> 4))]),
         addr::OVERRIDE => (al(v, u32::from(v % 4 == 0)), 0, vec![word(c.args[1], fl(v >> 4))]),
+        addr::EVALUATE => (al(v, [0, 1, 0, 2][(v & 3) as usize]), fl(v >> 20), vec![word(c.args[1], fl(v >> 4))]),
         addr::FUNCTION => (v, fl(v >> 4), vec![]),
         addr::INTERPOLATE_RGB => (v, 0, vec![word(r[5], fl(v >> 4)), word(r[5] + 4, fl(v >> 8)), word(r[5] + 8, fl(v >> 12))]),
         t => panic!("function values: no stub for callee {t:#x}"),
@@ -167,9 +170,12 @@ fn lifted(image: &Image, point: u32, case: &Case, seed: u64) -> End {
     while cpu.eip != HARNESS_EXIT {
         steps += 1;
         assert!(steps < STEPS, "{point:#x} seed {seed}: no end in {STEPS} steps ({:#x})", cpu.eip);
-        let stub = [addr::IMPORT, addr::OVERRIDE, addr::FUNCTION, addr::VALUE, addr::INTERPOLATE_RGB].contains(&cpu.eip)
+        let stub = [addr::IMPORT, addr::OVERRIDE, addr::FUNCTION, addr::VALUE, addr::EVALUATE, addr::INTERPOLATE_RGB]
+            .contains(&cpu.eip)
             || HANDLERS.contains(&cpu.eip);
-        if stub && cpu.eip != point {
+        // The entry's own address is a stub only when the body calls it
+        // (`bab40`'s parent).
+        if stub && (cpu.eip != point || steps > 1) {
             let (n, pop, mask, x5) = spec(cpu.eip);
             let esp = cpu.gpr[4];
             let g = cpu.gpr;
@@ -469,4 +475,74 @@ fn the_typed_change_colors_matches_be8e0() {
         assert!(reached.get(&t).is_some_and(|&n| n > 50), "few cases reach {t:#x} ({reached:x?})");
     }
     assert!(changed > 100 && changed < 550, "the cases answer both ways ({changed} of 600)");
+}
+
+// `bab40`.
+
+const EXPORTS: u32 = 0x0060_3800;
+const VALUE_OUT: u32 = 0x0060_3400;
+const PARENT: u32 = 0xe300_0002;
+const NONE: u32 = u32::MAX;
+const NAMES: [u32; 2] = [0x1111_0001, 0x2222_0002];
+
+/// The function value's world: the override bit, the name (0, "one",
+/// "zero" or an export's), the object or none, the definition's exports
+/// (Halo 2 records: flag bit 31 clear), the parent flag and handle, and the
+/// out slot's old word. The none handle's slot holds the body too, so both
+/// sides read the same words before its test.
+fn value_case(image: &Image, seed: u64) -> Case {
+    let mut r = Rng::new(seed as u32);
+    let mut w = pool(image);
+    for at in [addr::NAME_ONE, addr::NAME_ZERO] {
+        let i = (at - image.ram.base) as usize;
+        w.push((at, image.ram.bytes[i..i + 4].to_vec()));
+    }
+    let word = |at: u32| {
+        let i = (at - image.ram.base) as usize;
+        u32::from_le_bytes(image.ram.bytes[i..i + 4].try_into().unwrap())
+    };
+    put(&mut w, DATA + 0xffff * 12 + 8, BODY);
+    put16(&mut w, BODY + 0xc0, r.pick(&[0, 0, 0, 0x200]) as u16);
+    put(&mut w, BODY + 4, r.pick(&[1 << 26, 1 << 26, 0]) | (r.next() & 0x03ff_fff0));
+    put(&mut w, BODY + 0x14, r.pick(&[PARENT, PARENT, NONE]));
+    let count = r.next() % 4;
+    put(&mut w, DEFINITION + 0x64, count);
+    put(&mut w, DEFINITION + 0x68, EXPORTS);
+    for k in 0..count {
+        let record = EXPORTS + 0x20 * k;
+        put(&mut w, record, r.next() & 0x7fff_ffff);
+        put(&mut w, record + 4, r.next());
+        put(&mut w, record + 8, r.pick(&NAMES));
+    }
+    put(&mut w, VALUE_OUT, r.next());
+    let name = r.pick(&[0, word(addr::NAME_ONE), word(addr::NAME_ZERO), NAMES[0], NAMES[1], NAMES[0], NAMES[1]]);
+    let object = r.pick(&[OBJECT, OBJECT, OBJECT, NONE]);
+    Case {
+        regs: REGS,
+        stack: vec![object, name, VALUE_OUT],
+        writes: w,
+        // The out word, the arguments (the out slot takes the body) and the
+        // result byte (the saved `ecx`'s top byte).
+        watch: vec![(VALUE_OUT, 4), (STACK + 4, 12), (STACK - 1, 1)],
+    }
+}
+
+#[test]
+fn the_typed_value_matches_bab40() {
+    let Some(image) = Image::get() else { return };
+    let entry = entry_of(value_entry);
+    let mut reached = std::collections::BTreeMap::<u32, usize>::new();
+    let mut active = 0;
+    for seed in 1..=1000u64 {
+        let case = value_case(image, seed);
+        let (log, eax) = check(image, addr::VALUE, &entry, &case, 0xff, seed);
+        active += usize::from(eax as u8 != 0);
+        for c in &log {
+            *reached.entry(c.target).or_default() += 1;
+        }
+    }
+    for t in [addr::OVERRIDE, addr::IMPORT, addr::EVALUATE, addr::VALUE] {
+        assert!(reached.get(&t).is_some_and(|&n| n > 15), "few cases reach {t:#x} ({reached:x?})");
+    }
+    assert!(active > 100 && active < 900, "the cases answer both ways ({active} of 1000)");
 }

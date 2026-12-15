@@ -61,8 +61,7 @@ Each arm has `name`, `checked`, `matched`,
 `declined` (calls left to the guest unchecked, summed over reasons).
 
 The sources are `sim_physics::parity::status`, `sim_objects::functions::parity::status`
-(`objects.curve`), `sim_objects::functions::arm::status` (`objects.function`,
-whose `declined` adds its `dropped` audits), `sim_objects::native_walk::stats`
+(`objects.curve`), `sim_objects::native_walk::stats`
 (`objects.walk.<entry>`, one arm per walk-table body: `answered` its
 segments, `declined` its refused calls, nothing `checked`),
 the graph walk's `stats`, `sim_anim::manager::arm::stats`,
