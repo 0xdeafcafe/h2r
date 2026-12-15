@@ -340,6 +340,8 @@ pub fn draw(ui: &Ui, state: &State, card: bool) {
         State::Loading(l) => {
             loading(ui, l);
         }
+        // A panel beside it asks for the same thing.
+        State::Empty(e) if e.quiet => record(Kind::Empty, &e.what),
         State::Empty(e) => {
             let label = e.fix.map(Fix::label);
             let pressed = match card {

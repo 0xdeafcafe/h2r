@@ -4,7 +4,9 @@
 //! (`ui::states`) and `shell.state` answers it without a frame.
 //!
 //! A panel is never blank: with nothing to show it says what goes there
-//! and names the one command that fills it ([`Fix`]). An error says what
+//! and names the one command that fills it ([`Fix`]). Panels side by side
+//! that wait on the same missing thing ask once: the central one says it,
+//! the others are quiet ([`State::quiet`]). An error says what
 //! failed, why, and what to do, in one plain line each ([`plain`]).
 
 use serde_json::{Value, json};
@@ -120,6 +122,10 @@ impl Loading {
 pub struct Empty {
     pub what: String,
     pub fix: Option<Fix>,
+    /// The panel draws nothing: a panel beside it waits on the same
+    /// missing thing and says so with the one prompt and action, so the
+    /// window never asks twice. `shell.state` answers it all the same.
+    pub quiet: bool,
 }
 
 /// Something failed: what, why and the command that fixes it.
@@ -162,11 +168,19 @@ pub enum State {
 
 impl State {
     pub fn empty(what: impl Into<String>) -> Self {
-        State::Empty(Empty { what: line(&what.into()), fix: None })
+        State::Empty(Empty { what: line(&what.into()), fix: None, quiet: false })
     }
 
     pub fn empty_with(what: impl Into<String>, fix: Fix) -> Self {
-        State::Empty(Empty { what: line(&what.into()), fix: Some(fix) })
+        State::Empty(Empty { what: line(&what.into()), fix: Some(fix), quiet: false })
+    }
+
+    /// This state, drawn as nothing when it is empty ([`Empty::quiet`]).
+    pub fn quiet(self) -> Self {
+        match self {
+            State::Empty(e) => State::Empty(Empty { quiet: true, ..e }),
+            other => other,
+        }
     }
 
     pub fn stale(what: impl Into<String>) -> Self {
@@ -219,6 +233,7 @@ impl State {
                 o["cancel"] = json!(l.cancel);
             }
             State::Error(f) => o["why"] = json!(f.why),
+            State::Empty(e) if e.quiet => o["quiet"] = json!(true),
             State::Ready | State::Empty(_) | State::Stale(_) => {}
         }
         if let Some(fix) = self.fix() {
@@ -689,35 +704,41 @@ impl App {
                     State::empty("Pick a screen in the list to see it")
                 }
             }
+            // The preview asks for the pick; the inspector waits quietly.
             P::ScreenInspector => {
                 if self.ui_screens.pick.is_some() {
                     State::Ready
                 } else {
-                    State::empty("Pick a screen to see its checks")
+                    State::empty("Pick a screen to see its checks").quiet()
                 }
             }
             P::HudPreview | P::HudInspector => {
                 if self.hud.session.is_some() {
                     State::Ready
                 } else {
-                    State::empty("Pick a map in the list to see its HUDs")
+                    let state = State::empty("Pick a map in the list to see its HUDs");
+                    if panel == P::HudInspector { state.quiet() } else { state }
                 }
             }
+            // Without a level the canvas alone asks for one, with the one
+            // action; the list and the inspector wait quietly until a
+            // level gives them something to show.
             P::TextureList => {
                 if self.session.is_open() {
                     State::Ready
                 } else {
-                    no_level("edit its bitmaps")
+                    no_level("edit its bitmaps").quiet()
                 }
             }
             P::TextureCanvas | P::TextureInspector => {
-                if !self.session.is_open() {
+                let state = if !self.session.is_open() {
                     no_level("edit its bitmaps")
                 } else if self.textures.layer().is_none() {
                     State::empty("Pick a bitmap in the list to paint it")
                 } else {
                     State::Ready
-                }
+                };
+                if panel == P::TextureInspector { state.quiet() } else { state }
             }
         }
     }
@@ -918,6 +939,21 @@ mod tests {
         assert_eq!(app.panel_state(Panel::Game).kind(), Kind::Stale);
         assert_eq!(app.panel_state(Panel::Problems).fix(), Some(Fix::CheckProblems));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A missing level is asked for once: the textures canvas says it with
+    /// its action, and the list and inspector beside it stay quiet.
+    #[test]
+    fn a_missing_prerequisite_is_asked_for_in_one_panel() {
+        let app = App::new();
+        let quiet = |p: Panel| matches!(app.panel_state(p), State::Empty(Empty { quiet: true, .. }));
+        let canvas = app.panel_state(Panel::TextureCanvas);
+        assert!(matches!(canvas, State::Empty(Empty { quiet: false, fix: Some(_), .. })), "{canvas:?}");
+        assert!(quiet(Panel::TextureList) && quiet(Panel::TextureInspector));
+        assert!(!quiet(Panel::ScreenPreview) && quiet(Panel::ScreenInspector));
+        assert!(!quiet(Panel::HudPreview) && quiet(Panel::HudInspector));
+        // Quiet in the window, answered all the same.
+        assert_eq!(app.panel_state(Panel::TextureList).kind(), Kind::Empty);
     }
 }
 
