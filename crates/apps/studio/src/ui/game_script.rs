@@ -422,7 +422,7 @@ fn toolbar(ui: &Ui, app: &mut App, fonts: &Fonts, dialogs: bool) {
         reload(app);
     }
     if off.is_none() {
-        ui.set_item_tooltip("Compile the script and reload it into Studio's game");
+        ui.set_item_tooltip("Compile the script and reload it into ick's game");
     }
     ui.same_line();
     controls::toggle(ui, "Reload on save", "rules-reload-on-save", &mut app.rules.reload_on_save);
@@ -594,7 +594,7 @@ fn target_row(ui: &Ui, app: &mut App) {
     };
     let colour = if r.dirty() { theme::WARN } else { theme::DIM };
     ui.text_colored(colour, format!("{} \u{b7} {state}", r.title));
-    let line = format!("{opened}{save}  \u{b7}  Reload: Studio's game");
+    let line = format!("{opened}{save}  \u{b7}  Reload: ick's game");
     ui.same_line();
     if ui.calc_text_size(&line)[0] > ui.content_region_avail()[0] {
         ui.new_line();
@@ -835,7 +835,7 @@ fn open_in_editor(app: &mut App, only: Option<&'static str>) {
                 app.info(format!("Opening {}", path.display()));
             } else {
                 app.info(format!(
-                    "Opening {}. For checks, completion and the Studio commands there, run h2 rules editors install",
+                    "Opening {}. For checks, completion and the ick commands there, run h2 rules editors install",
                     path.display()
                 ));
             }

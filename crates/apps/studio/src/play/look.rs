@@ -614,7 +614,7 @@ fn plan_item(spec: &Spec, state: &Value, fallback: Option<&Path>, manifest: Opti
         .map(PathBuf::from)
         .filter(|d| d.join(MANIFEST_FILE).is_file())
         .or_else(|| fallback.map(Path::to_path_buf))
-        .ok_or("no content/sky package: start Studio inside the checkout")?;
+        .ok_or("no content/sky package: start ick inside the checkout")?;
     let manifest_path = dir.join(MANIFEST_FILE);
     let on_disk =
         std::fs::read_to_string(&manifest_path).map_err(|e| format!("{}: {e}", manifest_path.display()))?;
@@ -638,7 +638,7 @@ fn plan_item(spec: &Spec, state: &Value, fallback: Option<&Path>, manifest: Opti
                     None => ("the layer in force".to_owned(), state["yaml"].as_str().unwrap_or_default().to_owned()),
                 },
             };
-            let header = format!("# {map}'s own {}, saved from Studio's Environment tool over {from}.\n", spec.noun);
+            let header = format!("# {map}'s own {}, saved from ick's Environment tool over {from}.\n", spec.noun);
             (dir.join(free_name(&dir, &map, spec.suffix)), None, header + &text, true)
         }
     };
@@ -662,7 +662,7 @@ fn plan_item(spec: &Spec, state: &Value, fallback: Option<&Path>, manifest: Opti
             text.push('\n');
         }
         text.push_str(&format!(
-            "\n# {map}: its own {}, tuned in Studio (Environment tool, Save to scenario).\n[[item]]\nkind = \"{}\"\nsource = \"{name}\"\nmaps = [\"{map}\"]\n",
+            "\n# {map}: its own {}, tuned in ick (Environment tool, Save to scenario).\n[[item]]\nkind = \"{}\"\nsource = \"{name}\"\nmaps = [\"{map}\"]\n",
             spec.noun, spec.word
         ));
         Manifest::from_toml(&text).map_err(|e| format!("the manifest would not read: {e}"))?;

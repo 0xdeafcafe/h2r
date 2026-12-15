@@ -664,7 +664,7 @@ mod tests {
     fn export_writes_outside_git_only() {
         let mut s = UiScreens::default();
         s.select(native("account", "focus-1")).unwrap();
-        let dir = std::env::temp_dir().join(format!("h2-editor-ui-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("h2studio-ui-{}", std::process::id()));
         let written = s.export(&dir).unwrap();
         let names: Vec<String> = written
             .iter()

@@ -558,7 +558,7 @@ impl App {
         let sha = variant_doc::base_hash(self).map_err(Refusal::Failed)?;
         let parts = Parts { labels: layout.labels(), ..Parts::default() };
         let title = variant_doc::title("Siege", &map);
-        let doc = variant_doc::compose(&map, sha, &title, "Laid out in Studio's Siege tool.", &parts).map_err(Refusal::Refused)?;
+        let doc = variant_doc::compose(&map, sha, &title, "Laid out in ick's Siege tool.", &parts).map_err(Refusal::Refused)?;
         let rel = variant_doc::source_of(&map, "siege");
         variant_doc::save(self, package, &rel, &doc)?;
         let t = &mut self.game_setup.siege;

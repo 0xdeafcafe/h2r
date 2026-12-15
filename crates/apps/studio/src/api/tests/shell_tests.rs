@@ -291,7 +291,7 @@ fn shell_open_of_an_item_leaves_the_windows_tabs() {
 /// ready.
 #[test]
 fn shell_state_lists_each_panel_of_the_scope_with_its_state() {
-    let dir = std::env::temp_dir().join(format!("h2-editor-shell-state-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("h2studio-shell-state-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let mut blank = App::new();
     blank.set_data_root(dir.join("data"));

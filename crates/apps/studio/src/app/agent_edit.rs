@@ -224,7 +224,7 @@ pub struct RequestView {
 pub fn stale_reason(asked: &EditContext, map: Option<&str>, package: Option<&str>) -> Option<String> {
     if map != Some(asked.map.as_str()) {
         return Some(format!(
-            "Studio has {} open now; the request is about map {}",
+            "ick has {} open now; the request is about map {}",
             map.map_or_else(|| "no map".to_owned(), |m| format!("map {m}")),
             asked.map
         ));
@@ -232,7 +232,7 @@ pub fn stale_reason(asked: &EditContext, map: Option<&str>, package: Option<&str
     if package != asked.package.as_deref() {
         let name = |p: Option<&str>| p.map_or_else(|| "no package".to_owned(), |p| format!("package {p}"));
         return Some(format!(
-            "Studio edits {} now; the request is for {}",
+            "ick edits {} now; the request is for {}",
             name(package),
             name(asked.package.as_deref())
         ));
@@ -606,7 +606,7 @@ impl App {
             // The call's steps are the newest: take exactly them back.
             self.tags.rollback(steps.len() - new.len());
             self.push_tag_patches();
-            let message = format!("{method} changed a tag outside the request; Studio undid it");
+            let message = format!("{method} changed a tag outside the request; ick undid it");
             if let Some(req) = self.agent_edits.get_mut(w.request) {
                 req.refused.push(message.clone());
             }
@@ -675,7 +675,7 @@ impl App {
     pub fn agent_group(&mut self, id: u64) -> Result<String, String> {
         let req = self.agent_edits.get(id).ok_or_else(|| format!("no agent request #{id}"))?;
         if req.tag.is_none() {
-            return Err("a squad's edits are steps of the map's own undo: Studio does not group them".to_owned());
+            return Err("a squad's edits are steps of the map's own undo: ick does not group them".to_owned());
         }
         self.agent_fresh(&req.scope, req.tag)?;
         let label = format!("Agent #{id}: {}", short(&Value::String(req.request.clone())));

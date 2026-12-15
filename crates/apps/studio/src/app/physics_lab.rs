@@ -722,7 +722,7 @@ pub fn frame_cursor(app: &mut App) -> Result<(), &'static str> {
     };
     let centre = sample.pos.map(|n| n as f32);
     if lab.map() != app.session.map_name() {
-        return Err("open the game's level in Studio to frame a sample");
+        return Err("open the game's level in ick to frame a sample");
     }
     if app.pairing.view.mode() != crate::play::camera::Mode::Editor {
         app.pairing

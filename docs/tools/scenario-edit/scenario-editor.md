@@ -258,7 +258,7 @@ after the old end of the metadata.
 ## 4. The session
 
 `scenario_edit::Session` holds the editor's state and every command, with
-no UI; `h2-editor`'s scenario tool (`crates/apps/studio`,
+no UI; `h2studio`'s scenario tool (`crates/apps/studio`,
 [editor.md](../../apps/studio/editor.md)) draws it:
 
 ```rust
@@ -378,7 +378,7 @@ A nudge or a placement with an option that turns it is one undo step.
 Every change to a base map is an edit line in the edit target, a local
 package under `<data>/packages/` (`app::edit_target`,
 [studio-redesign.md](../../apps/studio/studio-redesign.md), "Editing a disc asset"), where
-`<data>` is the runtime's data root (`h2-editor --data`, default
+`<data>` is the runtime's data root (`h2studio --data`, default
 `~/Library/Application Support/h2recomp/data`, as `h2 play`). **Save**
 writes the package's files. The first edit asks which package takes it;
 there is no package form. A map package ([maps.md](../../formats/content/maps.md) §1,

@@ -362,7 +362,7 @@ fn result(api: &mut Api, app: &mut App, p: &P) -> Reply {
     let deadline = Instant::now() + Duration::from_millis(wait);
     let at = |api: &Api| api.sweeps.jobs.iter().position(|s| s.id == id);
     let Some(mut i) = at(api) else {
-        return Err(err(code::REFUSED, format!("no sweep {id} in this Studio session")));
+        return Err(err(code::REFUSED, format!("no sweep {id} in this ick session")));
     };
     while !api.sweeps.jobs[i].done() && Instant::now() < deadline {
         let mut sweep = api.sweeps.jobs.remove(i);

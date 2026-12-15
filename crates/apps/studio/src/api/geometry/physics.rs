@@ -25,7 +25,7 @@ pub(super) fn call(app: &mut App, method: &str, p: &P) -> Reply {
     if app.browsing().is_some() {
         return Err(err(
             code::REFUSED,
-            "open the map in Studio to use its physics model",
+            "open the map in ick to use its physics model",
         ));
     }
     let tag = tag_fields::resolve(app, p)?;

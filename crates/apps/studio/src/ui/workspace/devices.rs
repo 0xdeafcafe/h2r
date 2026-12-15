@@ -499,7 +499,7 @@ impl Panel {
         match self.installed_mode(app) {
             (Some(mode), true) => {
                 let words = if mode == ContentMode::Bundled { "Bundled" } else { external };
-                controls::note(ui, &format!("Installed from Studio as a {words} build."), None);
+                controls::note(ui, &format!("Installed from ick as a {words} build."), None);
             }
             (picked, _) => {
                 controls::note(ui, "How was the installed app built?", None);

@@ -6,6 +6,8 @@ Switch: none.
 
 On macOS Studio's menus are the system menu bar's. Elsewhere, and in the
 headless screenshots, they are drawn in the window (`Studio::menu_bar`).
+The app menu is named for ick (the binary is `h2studio`, launched with
+`h2 studio`), from `brand::PRODUCT`.
 
 ## One command list
 
@@ -17,7 +19,7 @@ Snapping, Layout). Each item is an `Entry`:
 
 | Entry | Is | Runs |
 |---|---|---|
-| `Def(&Def)` | a catalogue row | by its `Run`: a `WindowItem` through `run_window_item` (enabled and checked by `item_off`, `item_checked`); a `MenuCommand`'s `Action`; Cut, Copy, Paste through `clip_command` for the panel that had the keys; a page by its key; AppKit's own actions (About, Hide, Minimize, Zoom ...) down the responder chain |
+| `Def(&Def)` | a catalogue row | by its `Run`: a `WindowItem` through `run_window_item` (enabled and checked by `item_off`, `item_checked`); a `MenuCommand`'s `Action`; Cut, Copy, Paste through `clip_command` for the panel that had the keys; a page by its key; About through the target, the standard panel under `brand::PRODUCT`; AppKit's own actions (Hide, Minimize, Zoom ...) down the responder chain |
 | `Panel(Panel)` | a row of View → Panels: a side or drawer panel (`Panel::closable`) | `App::toggle_panel`, checked while the panel is open |
 | `RulesFind`, `RulesSelectAll` | Edit's Find and Select All while the Rules editor has the keys | its Monaco model |
 
@@ -27,7 +29,7 @@ command bar and `shell.menus`.
 
 | Menu | Holds |
 |---|---|
-| Studio | About, Hide, Hide Others, Show All, Quit |
+| ick | About ick, Hide ick, Hide Others, Show All, Quit ick |
 | File | New ▸, Open ▸, Save, Close scenario, Import ▸, Export ▸ |
 | Edit | Undo, Redo, Cut, Copy, Paste, Duplicate, Delete, Snap to ground, the two write rules |
 | View | Frame scenario, Frame selection, Gizmo ▸, Snapping ▸, Halo 1 overlay, Environment, Review, Chat, Layout ▸ (Lock layout, Side panel, Side panel on the other edge, Reset layout), Panels ▸ (every side and drawer panel, [frame.md](frame.md#docking)) |

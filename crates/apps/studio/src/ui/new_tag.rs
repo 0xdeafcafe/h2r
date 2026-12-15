@@ -126,7 +126,7 @@ pub(super) fn modal(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
     let refusal = draft.checked.as_ref().and_then(|(_, why)| why.as_deref());
     let off = path.as_ref().err().map(String::as_str).or(blocked).or(refusal);
     if let Some(why) = draft.failure.as_deref() {
-        crate::ui::states::failed(ui, "Studio could not write the tag", why);
+        crate::ui::states::failed(ui, "ick could not write the tag", why);
         controls::note(ui, "Your inputs are kept. Retry checks again and creates it.", None);
     } else if let Some(why) = refusal {
         controls::note(ui, why, Some(theme::ERROR));

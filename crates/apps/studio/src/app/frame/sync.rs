@@ -131,7 +131,7 @@ impl App {
     /// A caller put the camera where it wants it (`view.camera`): the
     /// open level counts as framed, so neither its opening camera nor a
     /// later fit moves the camera, even when no frame has drawn since the
-    /// level opened (`h2-editor --serve`, whose first frame is a
+    /// level opened (`h2studio --serve`, whose first frame is a
     /// capture's).
     pub(crate) fn keep_level_camera(&mut self) {
         if self.see_level().is_some() {

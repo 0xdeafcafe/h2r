@@ -1893,7 +1893,7 @@ pub fn search_button(ui: &Ui, id: &str, tip: &str, width: f32) -> bool {
     let cx = x + w - cap - 4.0;
     if wide {
         let start = x + 8.0 + glyph_w + 6.0;
-        let hint = [SEARCH_SCOPE, "Search Studio", "Search"]
+        let hint = [SEARCH_SCOPE, "Search ick", "Search"]
             .into_iter()
             .find(|text| ui.calc_text_size(text)[0] <= cx - start - 6.0)
             .unwrap_or("");
@@ -3507,6 +3507,12 @@ pub fn title(ui: &Ui, fonts: &Fonts, text: &str) {
     ui.text(text);
 }
 
+/// The product's name as ick draws it (src/brand.rs), in the title font.
+pub fn wordmark(ui: &Ui, fonts: &Fonts) {
+    let _font = ui.push_font(fonts.title);
+    ui.text(crate::brand::PRODUCT);
+}
+
 /// A caption: 12 pt, dim unless `colour` is given.
 pub fn caption(ui: &Ui, fonts: &Fonts, text: &str, colour: Option<[f32; 4]>) {
     let _font = ui.push_font(fonts.caption);
@@ -4298,7 +4304,7 @@ mod icon_glyph_tests {
             "UI screens", "New from this", "No scenario open", "Saving to scratch", "No game running",
             "Reading the disc", "3 of 30 maps", "11 unnamed fields", "15,021 triangles",
             "Check for problems", "Open a scenario\u{2026}", "This package\u{2019}s file is missing",
-            "Find it\u{2026}", "Welcome to Studio", "My maps \u{b7} block-out", "Dec 4",
+            "Find it\u{2026}", "Welcome to ick", "My maps \u{b7} block-out", "Dec 4",
             "Try \u{201c}Block out a courtyard and play it\u{201d}.", "Building Courtyard 42%",
         ] {
             assert!(missing_glyphs(label).is_empty(), "{label}: {:?}", missing_glyphs(label));
@@ -4773,6 +4779,8 @@ pub const TIMELINE_VIOLET: [f32; 4] = [0.70, 0.60, 0.95, 1.0];
 pub const TIMELINE_TEAL: [f32; 4] = [0.45, 0.82, 0.82, 1.0];
 pub const TIMELINE_LIVE: [f32; 4] = [0.95, 0.30, 0.30, 1.0];
 pub const TIMELINE_INK: [f32; 4] = [0.08, 0.08, 0.09, 1.0];
+/// The cinematic timeline's markers.
+pub const TIMELINE_MARKER: [f32; 4] = [0.96, 0.64, 0.30, 1.0];
 
 /// The bytes view's tone bands behind the bytes, and their legend swatches.
 pub const BYTES_NUMBER: [f32; 4] = [0.36, 0.56, 0.86, 1.0];

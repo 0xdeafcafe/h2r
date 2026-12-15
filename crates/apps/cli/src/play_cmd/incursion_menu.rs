@@ -131,7 +131,7 @@ enum Preflight {
 #[cfg(unix)]
 impl Preflight {
     fn check(&mut self, probe: impl FnOnce() -> Result<()> + Send + 'static) -> Result<(), String> {
-        const PENDING: &str = "Checking h2-editor. Press Start again.";
+        const PENDING: &str = "Checking h2studio. Press Start again.";
         let message = match self {
             Self::Ready => return Ok(()),
             Self::Idle => PENDING.to_owned(),
@@ -153,11 +153,11 @@ impl Preflight {
             .spawn(move || {
                 let result = probe().map_err(|error| {
                     eprintln!("play: Incursion preflight: {error:#}");
-                    "Check the local agent and matching h2-editor. Press Start to retry.".to_owned()
+                    "Check the local agent and matching h2studio. Press Start to retry.".to_owned()
                 });
                 let _ = tx.send(result);
             })
-            .map_err(|e| format!("Cannot check h2-editor: {e}"))?;
+            .map_err(|e| format!("Cannot check h2studio: {e}"))?;
         *self = Self::Waiting(rx);
         Err(message)
     }

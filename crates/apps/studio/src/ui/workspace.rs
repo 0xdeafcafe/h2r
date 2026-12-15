@@ -134,6 +134,8 @@ pub(super) fn first_start(
     let mut exit = None;
     theme::panel_pane(ui, "##home-content", column, WindowFlags::empty(), || {
         if home {
+            // The product's name over the page (src/brand.rs).
+            theme::wordmark(ui, fonts);
             // The hero names the page; it opens on it.
             exit = get_started::draw(ui, app, st, actions, can_resume, pictures, gpu);
             return;
@@ -339,7 +341,7 @@ fn maps(
     if super::content_home::draw(ui, app, &filter, actions, pictures, gpu) {
         return Some(HomeExit::Editor);
     }
-    theme::section(ui, "Open in Studio");
+    theme::section(ui, "Open in ick");
     draw_map_rows(ui, app, &filter, actions)
 }
 

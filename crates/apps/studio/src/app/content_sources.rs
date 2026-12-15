@@ -132,12 +132,12 @@ pub fn opens(kind: Kind) -> Result<(), &'static str> {
     match kind {
         Kind::Halo2Xbox | Kind::Halo2XboxDlc | Kind::MapPack | Kind::Halo1Xbox | Kind::Halo1Ce => Ok(()),
         Kind::Halo1Pc => Err(
-            "Studio reads Halo 1 Xbox and Custom Edition maps, not retail Halo PC ones; Install converts them for the game",
+            "ick reads Halo 1 Xbox and Custom Edition maps, not retail Halo PC ones; Install converts them for the game",
         ),
         // Opened from the imported store, as the game builds it
         // (`app::store_levels`); a level not imported says so on its card.
         Kind::Halo3Xbox | Kind::Halo3XboxDlc => Ok(()),
-        Kind::Halo2Vista => Err("Studio does not read Halo 2 Vista maps; Install converts them for the game"),
+        Kind::Halo2Vista => Err("ick does not read Halo 2 Vista maps; Install converts them for the game"),
     }
 }
 

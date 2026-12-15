@@ -41,7 +41,7 @@ pub type Verdict = Result<Custom, String>;
 /// when it is. Every field that could carry shipped lighting refuses.
 pub fn custom_manifest(m: &content::Manifest) -> Result<(), &'static str> {
     if !m.package.studio_made() {
-        return Err("was not made with Studio's File > New scenario");
+        return Err("was not made with ick's File > New scenario");
     }
     // Modes always use a retail base. Give the more specific reason first.
     if m.package.mode.is_some() {
@@ -220,7 +220,7 @@ mod tests {
         write_package(d.path(), "h1_bloodgulch", "h1_bloodgulch", "", "derived = true\n");
         let maps = content::store::maps_dir(d.path());
         let why = verdict(&maps, "h1_bloodgulch").unwrap_err();
-        assert!(why.contains("was not made with Studio's File > New scenario"), "{why}");
+        assert!(why.contains("was not made with ick's File > New scenario"), "{why}");
     }
 
     #[test]

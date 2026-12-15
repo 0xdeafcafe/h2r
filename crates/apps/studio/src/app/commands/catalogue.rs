@@ -60,7 +60,7 @@ impl Menu {
 
     pub const fn title(self) -> &'static str {
         match self {
-            Menu::Studio => "Studio",
+            Menu::Studio => crate::brand::PRODUCT,
             Menu::File => "File",
             Menu::Edit => "Edit",
             Menu::View => "View",
@@ -314,11 +314,11 @@ use WindowItem as W;
 /// their order.
 pub(crate) const CATALOGUE: &[Def] = &[
     // Studio.
-    def("about", M::Studio, "", i::INFO, "About Studio", "The version and the credits", R::System(System::About)),
-    def("hide", M::Studio, "Hide", i::EYE, "Hide Studio", "Hide Studio's windows", R::System(System::Hide)),
+    def("about", M::Studio, "", i::INFO, concat!("About ", crate::product!()), "The version and the credits", R::System(System::About)),
+    def("hide", M::Studio, "Hide", i::EYE, concat!("Hide ", crate::product!()), "Hide ick's windows", R::System(System::Hide)),
     def("hide-others", M::Studio, "Hide", i::EYE, "Hide Others", "Hide the other apps' windows", R::System(System::HideOthers)),
     def("show-all", M::Studio, "Hide", i::EYE, "Show All", "Show every app's windows", R::System(System::ShowAll)),
-    def("quit", M::Studio, "Quit", i::CLOSE, "Quit", "Close Studio, asking about unsaved edits", R::Command(MenuCommand::Quit)).key(K::Quit),
+    def("quit", M::Studio, "Quit", i::CLOSE, concat!("Quit ", crate::product!()), "Close ick, asking about unsaved edits", R::Command(MenuCommand::Quit)).key(K::Quit),
     // File: open, save, export, Close scenario.
     def("new-asset", M::File, "New", i::IMAGE, "New picture...", "Create a texture, icon, decal or sprite", R::Window(W::NewAsset)),
     def("import-mesh", M::File, "New", i::FOLDER_OPEN, "New scenario from mesh...", "Build a scenario around a GLB, glTF or OBJ mesh", R::Window(W::ImportMesh)),
@@ -392,13 +392,13 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("game-edit", M::Game, "Run", i::PENCIL_RULER, "Edit", "Send edits to the running game as they are made", R::Window(W::Edit)),
     def("preview-in-game", M::Game, "Run", i::SEND, "Preview in game", "Show the document in front in the running game", R::Act(preview_in_game)).key(K::PreviewInGame).when(preview),
     def("pause-while-editing", M::Game, "Switches", i::STOP, "Pause the game while I edit", "Hold the game while an edit is in hand", R::Window(W::PauseEditing)),
-    def("game-audio", M::Game, "Switches", i::SOUND, "Game audio", "Hear the running game in Studio", R::Window(W::GameAudio)),
+    def("game-audio", M::Game, "Switches", i::SOUND, "Game audio", "Hear the running game in ick", R::Window(W::GameAudio)),
     def("aim-select", M::Game, "Switches", i::CROSSHAIR, "Aim select", "Select what the player aims at in the game", R::Window(W::AimSelect)),
     def("engine-patches", M::Game, "Engine", i::DIFF, "Pending edits", "The edits the running engine has not taken yet", R::Row(Row::EnginePatches)),
     // Window.
     def("minimize", M::Window, "", i::MAXIMIZE, "Minimize", "Put the window in the Dock", R::System(System::Minimize)),
     def("zoom", M::Window, "", i::MAXIMIZE, "Zoom", "Fill the screen with the window", R::System(System::Zoom)),
-    def("bring-all-to-front", M::Window, "Front", i::LAYERS, "Bring All to Front", "Every Studio window in front", R::System(System::BringAllToFront)),
+    def("bring-all-to-front", M::Window, "Front", i::LAYERS, "Bring All to Front", "Every ick window in front", R::System(System::BringAllToFront)),
     // Help.
     def("cheat-sheet", M::Help, "", i::COMMAND, "Keyboard shortcuts", "Every key, from the one shortcut table", R::Window(W::CheatSheet)).key(K::CheatSheet),
     // Content: what can be opened.
@@ -501,7 +501,7 @@ pub(crate) fn off(app: &App, d: &Def) -> Option<String> {
     }
     match d.run {
         Run::Window(item) => (!app.window_menus.enabled.contains(&item))
-            .then(|| app.window_menus.reason(item).unwrap_or("Open the Studio window first").to_owned()),
+            .then(|| app.window_menus.reason(item).unwrap_or("Open the ick window first").to_owned()),
         Run::Command(c) => {
             let item = c.item(app);
             match item.action {

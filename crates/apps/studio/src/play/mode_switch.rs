@@ -83,7 +83,7 @@ pub fn stance(available: Result<(), &'static str>, rest: Rest, session_paused: b
         return Stance::Foreign(why);
     }
     match rest {
-        Rest::Gone => Stance::Foreign("no game of Studio's is running"),
+        Rest::Gone => Stance::Foreign("no game of ick's is running"),
         Rest::Playing => Stance::Playing,
         Rest::SessionPaused => Stance::SessionPaused,
         Rest::Unmounted if session_paused => Stance::SessionPaused,
@@ -139,7 +139,7 @@ impl Play {
         if !self.is_paired() {
             Err("not paired with a game")
         } else if !self.own_view().is_some_and(|own| own.running) {
-            Err("not the game Studio started")
+            Err("not the game ick started")
         } else if self.methods.is_none() || self.status.is_none() {
             Err("waiting for the game's method list and status")
         } else if self.game_load().is_some() {

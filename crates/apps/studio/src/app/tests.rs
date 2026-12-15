@@ -7,7 +7,7 @@ use scenario_edit::{Command, Value, fixture};
 struct Temp(PathBuf);
 impl Temp {
     fn new(tag: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("h2-editor-{tag}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("h2studio-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         Temp(dir)
@@ -56,15 +56,15 @@ fn a_loose_map_opens_straight_into_the_scenario_tool() {
     let t = Temp::new("loose");
     let p = t.map("example", &fixture::fixture());
     let mut app = app_with(&t);
-    assert_eq!(app.title(), "h2-editor");
+    assert_eq!(app.title(), crate::brand::PRODUCT);
     app.dispatch(Action::OpenSource(p));
     assert_eq!(app.maps(), ["example".to_string()]);
     assert_eq!(app.loaded_map(), Some("example"));
     assert!(app.session.is_open() && !app.is_dirty());
-    assert_eq!(app.title(), "example - h2-editor");
+    assert_eq!(app.title(), crate::brand::title(Some("example")));
     assert!(matches!(app.status(), Some(Status::Info(m)) if m.starts_with("opened example")));
     move_flag(&mut app, 9.0);
-    assert_eq!(app.title(), "example * - h2-editor");
+    assert_eq!(app.title(), crate::brand::title(Some("* example")));
 }
 
 #[test]
@@ -423,7 +423,7 @@ fn packages_save_and_open_through_actions() {
     move_flag(&mut app, 7.0);
     let mut form = app.session.form_defaults();
     assert_eq!(form.dir, "example-edit");
-    form.name = "Studio test".into();
+    form.name = "ick test".into();
     form.dir = "example-studio".into();
     app.save_map_package(&form);
     assert!(!app.is_dirty());
@@ -506,7 +506,7 @@ fn playlists_open_edit_undo_and_save_through_actions() {
     app.dispatch(Action::OpenHopper(path.clone()));
     assert_eq!(app.tool, ToolKind::Playlists);
     assert!(app.hoppers.is_open() && !app.is_dirty());
-    assert_eq!(app.title(), "multiplayer_hopper.dat - h2-editor");
+    assert_eq!(app.title(), crate::brand::title(Some("multiplayer_hopper.dat")));
     app.hoppers.edit(|h| h[0].title = "Edited".into());
     assert!(app.tool_dirty(ToolKind::Playlists));
     app.dispatch(Action::Undo);

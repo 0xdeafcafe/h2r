@@ -1,6 +1,6 @@
 //! The app icon where there is no bundle to carry it (content/app-icon).
 //!
-//! `h2 play` and `h2-editor` run as bare executables, so macOS has no
+//! `h2 play` and `h2studio` run as bare executables, so macOS has no
 //! `.icns` to show; [`set_dock_icon`] gives the running app the plated Mac
 //! icon instead.
 

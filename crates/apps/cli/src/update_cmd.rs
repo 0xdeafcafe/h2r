@@ -1,0 +1,953 @@
+//! `h2 update`: a checkout from "new commits landed" to "game and Studio
+//! ready to run", doing only what changed (docs/apps/cli/building.md,
+//! "Fast update").
+//!
+//! 1. `--pull`: `git pull --ff-only`, refused on a tree with uncommitted
+//!    changes.
+//! 2. Rust: `h2` and `h2studio` ([`EDITOR_BIN`]) in one `cargo build --profile play` with
+//!    the selection of `cargo h2-all`, so the crates they share build once
+//!    with one feature set. Skipped when the receipt in the git directory
+//!    (`<git dir>/h2-update`) says this commit was built and nothing that
+//!    feeds Rust changed since.
+//! 3. Image: the freshly built `h2 update --image-step` runs Play's module
+//!    check (`boot::tier::plan`, then `boot::tier::prepare`) on Play's image
+//!    folder. Only the new binary carries the new generator hash
+//!    (crates/runtime/recomp/build.rs), so the check runs there, and its
+//!    emit receipt and `H2_OBJ_CACHE` recompile only the shards that changed.
+//! 4. Install: `h2` and `h2studio` copied side by side into the folder the
+//!    running `h2` was installed in, else `~/.cargo/bin` (`--install DIR`
+//!    picks another, `--no-install` skips it). It replaces `cargo install`,
+//!    which builds in a new temporary target every time and installs no
+//!    editor: the build here uses the checkout's own target folder.
+
+use std::ffi::OsString;
+use std::fmt::Display;
+use std::io::{BufRead, BufReader, Read};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::Instant;
+
+use anyhow::{Context, Result, bail, ensure};
+use cli_help::Help;
+
+/// Studio's binary, installed beside `h2` (crates/apps/studio).
+pub(crate) const EDITOR_BIN: &str = "h2studio";
+
+static HELP: Help = Help {
+    name: "h2 update",
+    usage: &["h2 update [OPTIONS]"],
+    summary: "Rebuild h2, h2studio and the game image from a checkout and install them, doing only what changed.",
+    commands: &[],
+    options: &[
+        ("--pull", "git pull --ff-only first; refused when the tree has uncommitted changes"),
+        ("--dry-run", "say what each step would rebuild and why, and change nothing"),
+        ("--install <DIR>", "install h2 and h2studio side by side in DIR (default: where this h2 is installed, else ~/.cargo/bin)"),
+        ("--no-install", "leave the installed h2 and h2studio alone"),
+        ("--no-image", "leave the game image alone"),
+        ("--force", "run cargo even when the receipt says this commit is built"),
+        ("--disc <PATH>", "the disc the image is built from (default: $H2_DISC, else disc/ in the checkout)"),
+        ("--out <PATH>", "the image folder (default: Play's, $H2_IMAGE, else $TMPDIR/h2boot)"),
+        ("--repo <DIR>", "the checkout (default: the one this h2 runs in or was built from)"),
+    ],
+    sections: &[(
+        "ENVIRONMENT",
+        &[
+            ("H2_OPT", "the image's clang level; keep it the same for h2 play"),
+            ("H2_TIER", "fast updates the fast tier's module; anything else clang's"),
+            ("H2_OBJ_CACHE", "shared clang objects (default here: the user cache's h2recomp/obj)"),
+        ],
+    )],
+    examples: &["h2 update --pull", "h2 update --dry-run --pull", "h2 update --pull --no-install"],
+    see: &["docs/apps/cli/building.md"],
+};
+
+pub(crate) fn run(args: Vec<String>) -> Result<()> {
+    let o = parse(args)?;
+    if o.image_step {
+        return image_step(&o);
+    }
+    update(&o)
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Opts {
+    pull: bool,
+    dry_run: bool,
+    force: bool,
+    no_image: bool,
+    /// The internal image step the parent runs in the new `h2`.
+    image_step: bool,
+    /// `--install DIR`.
+    install: Option<PathBuf>,
+    no_install: bool,
+    disc: Option<PathBuf>,
+    out: Option<PathBuf>,
+    repo: Option<PathBuf>,
+}
+
+fn parse(args: Vec<String>) -> Result<Opts> {
+    let mut o = Opts::default();
+    let mut it = args.into_iter();
+    let value = |flag: &str, next: Option<String>| next.map(PathBuf::from).ok_or_else(|| HELP.error(format!("{flag} needs a value")));
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--pull" => o.pull = true,
+            "--dry-run" => o.dry_run = true,
+            "--force" => o.force = true,
+            "--no-image" => o.no_image = true,
+            "--image-step" => o.image_step = true,
+            "--install" => o.install = Some(value("--install", it.next())?),
+            "--no-install" => o.no_install = true,
+            "--disc" => o.disc = Some(value("--disc", it.next())?),
+            "--out" => o.out = Some(value("--out", it.next())?),
+            "--repo" => o.repo = Some(value("--repo", it.next())?),
+            "-h" | "--help" => HELP.exit(),
+            _ => return Err(HELP.error(format!("unknown argument {a:?}"))),
+        }
+    }
+    Ok(o)
+}
+
+/// One step's line: its name, how long it took, what it did or skipped.
+fn step(name: &str, since: Instant, msg: impl Display) {
+    println!("{name:<7}{:>6.1}s  {msg}", since.elapsed().as_secs_f64());
+}
+
+fn update(o: &Opts) -> Result<()> {
+    let repo = checkout(o.repo.as_deref())?;
+    let git_dir = PathBuf::from(git(&repo, &["rev-parse", "--absolute-git-dir"])?);
+    let receipt_path = git_dir.join("h2-update");
+    let receipt = std::fs::read_to_string(&receipt_path).ok().and_then(|t| Receipt::parse(&t));
+    println!("update: {}{}", repo.display(), if o.dry_run { " (dry run: nothing changes)" } else { "" });
+
+    // 1. Pull.
+    let t = Instant::now();
+    let dirty = dirty_files(&repo)?;
+    let mut head = git(&repo, &["rev-parse", "HEAD"])?;
+    if o.pull {
+        if !dirty.is_empty() {
+            step("pull", t, format!("stopped: {} has uncommitted changes ({})", repo.display(), list(&dirty)));
+            bail!("not pulling into a tree with uncommitted changes; commit or stash them, or run without --pull");
+        }
+        if o.dry_run {
+            git(&repo, &["fetch", "--quiet"])?;
+            let upstream = git(&repo, &["rev-parse", "@{u}"])?;
+            let ff = Command::new("git")
+                .current_dir(&repo)
+                .args(["merge-base", "--is-ancestor", "HEAD", "@{u}"])
+                .status()
+                .context("running git")?
+                .success();
+            ensure!(ff, "HEAD and its upstream have diverged; git pull --ff-only would refuse");
+            let n = git(&repo, &["rev-list", "--count", "HEAD..@{u}"])?;
+            step("pull", t, format!("would fast-forward {n} commit(s) to {}", short(&upstream)));
+            head = upstream;
+        } else {
+            let status = Command::new("git")
+                .current_dir(&repo)
+                .args(["pull", "--ff-only", "--quiet"])
+                .status()
+                .context("running git pull")?;
+            ensure!(status.success(), "git pull --ff-only failed ({status})");
+            let after = git(&repo, &["rev-parse", "HEAD"])?;
+            if after == head {
+                step("pull", t, "already up to date");
+            } else {
+                let n = git(&repo, &["rev-list", "--count", &format!("{head}..{after}")])?;
+                step("pull", t, format!("fast-forwarded {n} commit(s), {} to {}", short(&head), short(&after)));
+            }
+            head = after;
+        }
+    } else {
+        step("pull", t, "skipped (no --pull)");
+    }
+    let changed = receipt.as_ref().and_then(|r| changed_paths(&repo, &r.head, &head, &dirty));
+
+    // 2. Rust.
+    let t = Instant::now();
+    let present = receipt.as_ref().is_some_and(|r| r.h2.is_file() && r.editor.is_file());
+    let rust = plan_rust(&RustFacts {
+        receipt: receipt.as_ref(),
+        binaries_present: present,
+        changed: changed.as_deref(),
+        force: o.force,
+    });
+    let built: Option<(PathBuf, PathBuf)> = match &rust {
+        RustStep::Skip(why) => {
+            let r = receipt.as_ref().expect("a skip has a receipt");
+            step("rust", t, format!("skipped: {why}"));
+            if !o.dry_run && r.head != head {
+                Receipt { head: head.clone(), ..r.clone() }.write(&receipt_path)?;
+            }
+            Some((r.h2.clone(), r.editor.clone()))
+        }
+        RustStep::Build(why) if o.dry_run => {
+            step("rust", t, format!("would build h2 and {EDITOR_BIN} (play profile): {why}"));
+            None
+        }
+        RustStep::Build(why) => {
+            let b = cargo_build(&repo)?;
+            let (h2, editor) = (b.h2.clone().context("cargo built no h2")?, b.editor.clone().with_context(|| format!("cargo built no {EDITOR_BIN}"))?);
+            Receipt { head: head.clone(), dirty: !dirty.is_empty(), h2: h2.clone(), editor: editor.clone() }.write(&receipt_path)?;
+            step("rust", t, format!("built h2 and {EDITOR_BIN}, {} crate(s) compiled ({why})", b.compiled));
+            Some((h2, editor))
+        }
+    };
+
+    // 3. The game image.
+    let t = Instant::now();
+    if o.no_image {
+        step("image", t, "skipped (--no-image)");
+    } else {
+        match &built {
+            Some((h2, _)) => run_image_step(h2, o)?,
+            None => {
+                let fast = boot::tier::Choice::from_env()? == boot::tier::Choice::Fast;
+                let msg = match guess_image(changed.as_deref(), fast) {
+                    ImageGuess::Rebuild(paths) => format!("would rebuild: {} changed", list(&paths)),
+                    ImageGuess::Same => "would stay: no generator input changed (the new h2 checks its stamp after the build)".into(),
+                    ImageGuess::Unknown => "the new h2 checks the stamp after the build".into(),
+                };
+                step("image", t, msg);
+            }
+        }
+    }
+
+    // 4. Install.
+    let t = Instant::now();
+    if o.no_install {
+        step("install", t, "skipped (--no-install)");
+    } else {
+        let running = std::env::current_exe().ok();
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let dir = install_dir(o.install.as_deref(), running.as_deref(), home.as_deref())?;
+        match &built {
+            None => step("install", t, format!("would copy h2 and {EDITOR_BIN} into {} after the build", dir.display())),
+            Some((h2, editor)) => {
+                if !o.dry_run {
+                    std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
+                }
+                let mut copied = Vec::new();
+                for src in [h2, editor] {
+                    let name = src.file_name().context("binary name")?;
+                    let dst = dir.join(name);
+                    if same_contents(src, &dst) {
+                        continue;
+                    }
+                    copied.push(name.to_string_lossy().into_owned());
+                    if !o.dry_run {
+                        copy_atomic(src, &dst)?;
+                    }
+                }
+                let verb = if o.dry_run { "would copy" } else { "copied" };
+                let msg = if copied.is_empty() {
+                    format!("skipped: {} already has these h2 and {EDITOR_BIN}", dir.display())
+                } else {
+                    format!("{verb} {} into {}", copied.join(" and "), dir.display())
+                };
+                step("install", t, msg);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The checkout: `--repo`, the one `cargo run` runs in, the current
+/// directory's, else the one this h2 was built from.
+fn checkout(explicit: Option<&Path>) -> Result<PathBuf> {
+    let is_checkout = |d: &Path| d.join("crates/apps/cli/Cargo.toml").is_file();
+    if let Some(d) = explicit {
+        ensure!(is_checkout(d), "{} is not an h2recomp checkout", d.display());
+        return Ok(d.to_path_buf());
+    }
+    if let Some(d) = std::env::var_os("CARGO_MANIFEST_DIR").map(PathBuf::from)
+        && let Some(root) = d.ancestors().nth(3)
+        && is_checkout(root)
+    {
+        return Ok(root.to_path_buf());
+    }
+    if let Ok(cwd) = std::env::current_dir()
+        && let Ok(top) = git(&cwd, &["rev-parse", "--show-toplevel"])
+        && is_checkout(Path::new(&top))
+    {
+        return Ok(top.into());
+    }
+    let baked = cli_common::repo_root();
+    if is_checkout(&baked) {
+        return Ok(baked.canonicalize().unwrap_or(baked));
+    }
+    bail!("no h2recomp checkout here or at {}; give one with --repo DIR", baked.display())
+}
+
+fn git(dir: &Path, args: &[&str]) -> Result<String> {
+    let out = Command::new("git").current_dir(dir).args(args).output().context("running git")?;
+    ensure!(
+        out.status.success(),
+        "git {} failed: {}",
+        args.join(" "),
+        String::from_utf8_lossy(&out.stderr).trim()
+    );
+    Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
+}
+
+/// Tracked files with uncommitted changes, staged or not.
+fn dirty_files(repo: &Path) -> Result<Vec<String>> {
+    Ok(porcelain_paths(&git(repo, &["status", "--porcelain", "--untracked-files=no"])?))
+}
+
+fn porcelain_paths(text: &str) -> Vec<String> {
+    text.lines()
+        .filter(|l| l.len() > 3)
+        .map(|l| {
+            let p = &l[3..];
+            p.rsplit_once(" -> ").map_or(p, |(_, to)| to).to_owned()
+        })
+        .collect()
+}
+
+/// The files that differ between the last update's commit and `head`,
+/// with the uncommitted ones. `None` when that commit is not in this
+/// repository (rewritten history, another clone).
+fn changed_paths(repo: &Path, base: &str, head: &str, dirty: &[String]) -> Option<Vec<String>> {
+    git(repo, &["cat-file", "-e", &format!("{base}^{{commit}}")]).ok()?;
+    let mut paths: Vec<String> = git(repo, &["diff", "--name-only", base, head])
+        .ok()?
+        .lines()
+        .map(str::to_owned)
+        .chain(dirty.iter().cloned())
+        .collect();
+    paths.sort();
+    paths.dedup();
+    Some(paths)
+}
+
+fn short(sha: &str) -> &str {
+    &sha[..sha.len().min(10)]
+}
+
+/// Up to three paths and how many more.
+fn list(paths: &[String]) -> String {
+    let mut s = paths.iter().take(3).map(String::as_str).collect::<Vec<_>>().join(", ");
+    if paths.len() > 3 {
+        s.push_str(&format!(" and {} more", paths.len() - 3));
+    }
+    s
+}
+
+/// What the last update built, in `<git dir>/h2-update`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+struct Receipt {
+    head: String,
+    /// The tree had uncommitted changes when it was built.
+    dirty: bool,
+    h2: PathBuf,
+    editor: PathBuf,
+}
+
+impl Receipt {
+    fn parse(text: &str) -> Option<Self> {
+        let mut r = Receipt::default();
+        for line in text.lines() {
+            let (k, v) = line.split_once(' ')?;
+            match k {
+                "head" => r.head = v.to_owned(),
+                "dirty" => r.dirty = v == "true",
+                "h2" => r.h2 = v.into(),
+                "editor" => r.editor = v.into(),
+                _ => {}
+            }
+        }
+        (!r.head.is_empty() && !r.h2.as_os_str().is_empty() && !r.editor.as_os_str().is_empty()).then_some(r)
+    }
+
+    fn render(&self) -> String {
+        format!(
+            "head {}\ndirty {}\nh2 {}\neditor {}\n",
+            self.head,
+            self.dirty,
+            self.h2.display(),
+            self.editor.display()
+        )
+    }
+
+    fn write(&self, path: &Path) -> Result<()> {
+        std::fs::write(path, self.render()).with_context(|| format!("writing {}", path.display()))
+    }
+}
+
+/// What the Rust step decides from.
+struct RustFacts<'a> {
+    receipt: Option<&'a Receipt>,
+    /// Both binaries the receipt names still exist.
+    binaries_present: bool,
+    /// Files changed since the receipt's commit, uncommitted ones included.
+    changed: Option<&'a [String]>,
+    force: bool,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum RustStep {
+    Skip(String),
+    Build(String),
+}
+
+/// Whether cargo runs. A skip needs proof that the binaries are this
+/// tree's; anything less runs cargo, which rebuilds only what changed.
+fn plan_rust(f: &RustFacts) -> RustStep {
+    let Some(r) = f.receipt else {
+        return RustStep::Build("no build recorded by h2 update yet".into());
+    };
+    if f.force {
+        return RustStep::Build("--force".into());
+    }
+    if !f.binaries_present {
+        return RustStep::Build("the binaries the last update built are gone".into());
+    }
+    if r.dirty {
+        return RustStep::Build("the last build had uncommitted changes".into());
+    }
+    let Some(changed) = f.changed else {
+        return RustStep::Build(format!("{} is not in this repository", short(&r.head)));
+    };
+    let rust: Vec<String> = changed.iter().filter(|p| feeds_rust(p)).cloned().collect();
+    if !rust.is_empty() {
+        return RustStep::Build(format!("{} changed since {}", list(&rust), short(&r.head)));
+    }
+    if changed.is_empty() {
+        RustStep::Skip(format!("{} is built, nothing changed", short(&r.head)))
+    } else {
+        RustStep::Skip(format!("only docs changed since {} ({})", short(&r.head), list(changed)))
+    }
+}
+
+/// Whether a changed path can change a binary. Only the docs tree, CI
+/// workflows and top-level Markdown are left out: crates embed their own
+/// READMEs and content files.
+fn feeds_rust(path: &str) -> bool {
+    !(path.starts_with("docs/") || path.starts_with(".github/") || (!path.contains('/') && path.ends_with(".md")))
+}
+
+/// What the module's build stamp hashes (crates/runtime/recomp/build.rs,
+/// `GENERATOR_SOURCE_HASH`), from the checkout's root, plus the module ABI
+/// version and the lift pruning inputs the stamp records. A test keeps the
+/// list in step with build.rs.
+const IMAGE_INPUTS: &[&str] = &[
+    "crates/formats/xbe/src",
+    "crates/recompiler/analyze/src",
+    "crates/recompiler/ir/src",
+    "crates/recompiler/lift/src",
+    "crates/recompiler/opt/src",
+    "crates/recompiler/emit/src",
+    "crates/recompiler/emit/c",
+    "crates/recompiler/x87/src",
+    "crates/runtime/runtime/include",
+    "crates/runtime/recomp/c",
+    "crates/runtime/recomp/src/render_entries.rs",
+    "crates/runtime/runtime/src/cpu.rs",
+    "crates/runtime/recomp/src/prune.rs",
+];
+
+/// What the fast tier's stamp adds (`FAST_TIER_SOURCE_HASH`). Its
+/// `Cargo.lock` part is the Cranelift packages' entries only, so a lock
+/// change is a maybe.
+const FAST_INPUTS: &[&str] = &[
+    "crates/recompiler/clif/src",
+    "crates/recompiler/lowering/src",
+    "crates/recompiler/simd/src",
+    "crates/formats/map/src/arena.rs",
+    "Cargo.lock",
+];
+
+#[derive(Debug, PartialEq, Eq)]
+enum ImageGuess {
+    /// These changed paths feed the module's stamp.
+    Rebuild(Vec<String>),
+    /// None did.
+    Same,
+    /// No record of what changed.
+    Unknown,
+}
+
+/// A dry run's forecast for the image before the new h2 exists to check
+/// the stamp itself.
+fn guess_image(changed: Option<&[String]>, fast: bool) -> ImageGuess {
+    let Some(changed) = changed else { return ImageGuess::Unknown };
+    let hit: Vec<String> = changed.iter().filter(|p| feeds_image(p, fast)).cloned().collect();
+    if hit.is_empty() { ImageGuess::Same } else { ImageGuess::Rebuild(hit) }
+}
+
+fn feeds_image(path: &str, fast: bool) -> bool {
+    let lists: &[&[&str]] = if fast { &[IMAGE_INPUTS, FAST_INPUTS] } else { &[IMAGE_INPUTS] };
+    // build.rs hashes the .rs, .c and .h files of its folders.
+    let source = [".rs", ".c", ".h"].iter().any(|e| path.ends_with(e));
+    lists.iter().flat_map(|l| l.iter()).any(|i| path == *i || (source && path.starts_with(&format!("{i}/"))))
+}
+
+/// The selection of `cargo h2-all` (.cargo/config.toml) in the play profile.
+fn cargo_args(manifest: &Path) -> Vec<OsString> {
+    let mut a: Vec<OsString> = ["build", "--profile", "play", "--locked", "--message-format", "json-render-diagnostics", "--manifest-path"]
+        .iter()
+        .map(OsString::from)
+        .collect();
+    a.push(manifest.into());
+    a.extend(["-p", "cli", "-p", "studio", "--bin", "h2", "--bin", EDITOR_BIN].map(OsString::from));
+    a
+}
+
+/// What cargo's JSON messages say it built.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Built {
+    h2: Option<PathBuf>,
+    editor: Option<PathBuf>,
+    /// Crates compiled rather than found fresh.
+    compiled: usize,
+}
+
+impl Built {
+    fn read(&mut self, line: &str) {
+        let Ok(m) = serde_json::from_str::<serde_json::Value>(line) else { return };
+        if m["reason"] != "compiler-artifact" {
+            return;
+        }
+        if m["fresh"] == false {
+            self.compiled += 1;
+        }
+        let Some(exe) = m["executable"].as_str() else { return };
+        match m["target"]["name"].as_str() {
+            Some("h2") => self.h2 = Some(exe.into()),
+            Some(name) if name == EDITOR_BIN => self.editor = Some(exe.into()),
+            _ => {}
+        }
+    }
+}
+
+fn cargo_build(repo: &Path) -> Result<Built> {
+    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    let mut child = Command::new(&cargo)
+        .current_dir(repo)
+        .args(cargo_args(&repo.join("Cargo.toml")))
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit())
+        .spawn()
+        .with_context(|| format!("running {}", cargo.to_string_lossy()))?;
+    let mut built = Built::default();
+    for line in BufReader::new(child.stdout.take().context("cargo's output")?).lines() {
+        built.read(&line?);
+    }
+    let status = child.wait()?;
+    ensure!(status.success(), "building h2 and {EDITOR_BIN} failed ({status})");
+    Ok(built)
+}
+
+/// The shared clang object cache an update uses when `H2_OBJ_CACHE` is
+/// unset (docs/recompiler/emit/build-cache.md).
+fn obj_cache() -> Option<PathBuf> {
+    let home = PathBuf::from(std::env::var_os("HOME")?);
+    Some(if cfg!(target_os = "macos") {
+        home.join("Library/Caches/h2recomp/obj")
+    } else {
+        std::env::var_os("XDG_CACHE_HOME").map_or_else(|| home.join(".cache"), PathBuf::from).join("h2recomp/obj")
+    })
+}
+
+/// Runs the image step in `h2`, the binary this update built.
+fn run_image_step(h2: &Path, o: &Opts) -> Result<()> {
+    let mut c = Command::new(h2);
+    c.args(image_step_args(o));
+    if std::env::var_os("H2_OBJ_CACHE").is_none_or(|v| v.is_empty())
+        && let Some(cache) = obj_cache()
+    {
+        c.env("H2_OBJ_CACHE", cache);
+    }
+    let status = c.status().with_context(|| format!("running {}", h2.display()))?;
+    ensure!(status.success(), "updating the game image failed ({status})");
+    Ok(())
+}
+
+fn image_step_args(o: &Opts) -> Vec<OsString> {
+    let mut a = vec![OsString::from("update"), "--image-step".into()];
+    if o.dry_run {
+        a.push("--dry-run".into());
+    }
+    for (flag, v) in [("--disc", &o.disc), ("--out", &o.out)] {
+        if let Some(v) = v {
+            a.push(flag.into());
+            a.push(v.into());
+        }
+    }
+    a
+}
+
+/// Play's module check on Play's image folder, in the new h2.
+fn image_step(o: &Opts) -> Result<()> {
+    let t = Instant::now();
+    let disc = match &o.disc {
+        Some(d) => d.clone(),
+        None => match cli_common::default_disc() {
+            Ok(d) => d,
+            Err(e) => {
+                step("image", t, format!("skipped: {e:#}"));
+                return Ok(());
+            }
+        },
+    };
+    let out = o.out.clone().unwrap_or_else(crate::play_cmd::default_image_dir);
+    let xbe = boot::read_xbe(&disc).with_context(|| format!("opening {}", disc.display()))?;
+    // Nothing runs here, so a `bridge` start's quick module is not wanted:
+    // the update builds clang's.
+    let choice = match boot::tier::Choice::from_env()? {
+        boot::tier::Choice::Bridge => boot::tier::Choice::Clang,
+        c => c,
+    };
+    let plan = boot::tier::plan(&xbe, &out, choice);
+    let opt = std::env::var("H2_OPT").ok().filter(|v| !v.is_empty());
+    let what = format!(
+        "{} tier in {}, {}",
+        plan.tier.name(),
+        out.display(),
+        opt.map_or_else(|| "H2_OPT unset".to_owned(), |v| format!("H2_OPT={v}"))
+    );
+    if !plan.build {
+        step("image", t, format!("image up to date ({what})"));
+        return Ok(());
+    }
+    let why = stale_reason(&xbe, &plan);
+    if o.dry_run {
+        step("image", t, format!("would rebuild: {why} ({what})"));
+        return Ok(());
+    }
+    let jobs = std::thread::available_parallelism().map_or(4, |n| n.get());
+    boot::tier::prepare(&xbe, &disc, &out, choice, jobs, false).context("updating the game image")?;
+    step("image", t, format!("rebuilt: {why} ({what})"));
+    Ok(())
+}
+
+fn stale_reason(xbe: &[u8], plan: &boot::tier::Plan) -> String {
+    let Ok(old) = std::fs::read_to_string(boot::stamp_path(&plan.dylib)) else {
+        return "no module yet".into();
+    };
+    let new = match plan.tier {
+        boot::tier::Tier::Fast => boot::tier::fast_stamp(xbe),
+        _ => boot::build_stamp(xbe),
+    };
+    let changes = stamp_changes(&old, &new);
+    if changes.is_empty() {
+        "the module is missing".into()
+    } else {
+        format!("{} changed", changes.join(", "))
+    }
+}
+
+/// The fields of a module stamp, by name, as `recomp`'s `stamp_for` and
+/// `tier::fast_stamp_with` write them.
+const STAMP_FIELDS: &[(&str, &str)] = &[
+    ("xbe", "the disc image"),
+    ("generator", "the generator sources"),
+    ("entries", "the retail entries"),
+    ("pruning", "the lift pruning"),
+    ("passes", "the IR passes"),
+    ("codegen", "the code generation"),
+    ("abi", "the module ABI"),
+    ("flags", "the compiler flags (H2_OPT)"),
+];
+
+/// What differs between two stamps, by field.
+fn stamp_changes(old: &str, new: &str) -> Vec<&'static str> {
+    fn fields(s: &str) -> Vec<(&'static str, String)> {
+        let mut out: Vec<(&'static str, String)> = vec![("", String::new())];
+        for word in s.split_whitespace() {
+            match STAMP_FIELDS.iter().find(|&&(k, _)| k == word) {
+                Some(&(k, _)) if !out.iter().any(|&(seen, _)| seen == k) => out.push((k, String::new())),
+                _ => {
+                    let v = &mut out.last_mut().expect("a field").1;
+                    v.push(' ');
+                    v.push_str(word);
+                }
+            }
+        }
+        out
+    }
+    fn get<'a>(f: &'a [(&'static str, String)], k: &str) -> Option<&'a str> {
+        f.iter().find(|&&(n, _)| n == k).map(|(_, v)| v.as_str())
+    }
+    let (a, b) = (fields(old), fields(new));
+    let mut changes: Vec<&'static str> = STAMP_FIELDS
+        .iter()
+        .filter(|&&(k, _)| get(&a, k) != get(&b, k))
+        .map(|&(_, name)| name)
+        .collect();
+    if changes.is_empty() && old != new {
+        changes.push("the stamp");
+    }
+    changes
+}
+
+/// Where the install step puts `h2` and `h2studio`: `--install DIR`, the
+/// folder of the running `h2` when that is an installed copy, else
+/// `~/.cargo/bin` (where `cargo install` put it).
+fn install_dir(explicit: Option<&Path>, running: Option<&Path>, home: Option<&Path>) -> Result<PathBuf> {
+    if let Some(d) = explicit {
+        ensure!(d.is_dir(), "--install {}: no such folder", d.display());
+        return Ok(d.to_path_buf());
+    }
+    if let Some(dir) = running.and_then(Path::parent)
+        && !in_cargo_target(dir)
+    {
+        return Ok(dir.to_path_buf());
+    }
+    Ok(home.context("HOME is not set; give the folder: --install DIR")?.join(".cargo/bin"))
+}
+
+/// Whether `dir` is a cargo output folder (`<target>/play`,
+/// `<target>/<triple>/play`): cargo marks a target's root with
+/// `CACHEDIR.TAG`.
+fn in_cargo_target(dir: &Path) -> bool {
+    dir.ancestors().take(3).any(|a| a.join("CACHEDIR.TAG").is_file())
+}
+
+/// Whether two files hold the same bytes (false when either is missing).
+fn same_contents(a: &Path, b: &Path) -> bool {
+    let (Ok(ma), Ok(mb)) = (std::fs::metadata(a), std::fs::metadata(b)) else { return false };
+    if ma.len() != mb.len() {
+        return false;
+    }
+    let (Ok(fa), Ok(fb)) = (std::fs::File::open(a), std::fs::File::open(b)) else { return false };
+    let (mut ra, mut rb) = (BufReader::with_capacity(1 << 20, fa), BufReader::with_capacity(1 << 20, fb));
+    let (mut ba, mut bb) = (vec![0u8; 1 << 20], vec![0u8; 1 << 20]);
+    loop {
+        let (Ok(na), Ok(nb)) = (read_full(&mut ra, &mut ba), read_full(&mut rb, &mut bb)) else { return false };
+        if na != nb || ba[..na] != bb[..nb] {
+            return false;
+        }
+        if na == 0 {
+            return true;
+        }
+    }
+}
+
+fn read_full(r: &mut impl Read, buf: &mut [u8]) -> std::io::Result<usize> {
+    let mut n = 0;
+    while n < buf.len() {
+        match r.read(&mut buf[n..])? {
+            0 => break,
+            k => n += k,
+        }
+    }
+    Ok(n)
+}
+
+/// Copy beside `dst`, then rename over it, so a running `h2` keeps its
+/// file and a failed copy leaves the old one.
+fn copy_atomic(src: &Path, dst: &Path) -> Result<()> {
+    let name = dst.file_name().context("install name")?.to_string_lossy();
+    let tmp = dst.with_file_name(format!(".{name}.update"));
+    std::fs::copy(src, &tmp).with_context(|| format!("copying {} to {}", src.display(), tmp.display()))?;
+    std::fs::rename(&tmp, dst).with_context(|| format!("replacing {}", dst.display()))?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn paths(p: &[&str]) -> Vec<String> {
+        p.iter().map(|s| s.to_string()).collect()
+    }
+
+    fn receipt() -> Receipt {
+        Receipt {
+            head: "0123456789abcdef".into(),
+            dirty: false,
+            h2: "/t/play/h2".into(),
+            editor: "/t/play/h2studio".into(),
+        }
+    }
+
+    fn rust(r: Option<&Receipt>, present: bool, changed: Option<&[String]>, force: bool) -> RustStep {
+        plan_rust(&RustFacts { receipt: r, binaries_present: present, changed, force })
+    }
+
+    #[test]
+    fn help_lists_every_flag() {
+        cli_help::assert_help_documented!(
+            HELP,
+            &[
+                "--image-step",
+                "--absolute-git-dir",
+                "--porcelain",
+                "--show-toplevel",
+                "--name-only",
+                "--ff-only",
+                "--quiet",
+                "--is-ancestor",
+                "--count",
+                "--profile",
+                "--locked",
+                "--message-format",
+                "--manifest-path",
+                "--bin",
+                "-p",
+                "-e",
+            ]
+        );
+    }
+
+    #[test]
+    fn rust_skips_only_with_proof_the_binaries_are_this_trees() {
+        let r = receipt();
+        let none: Vec<String> = Vec::new();
+        assert!(matches!(rust(Some(&r), true, Some(&none), false), RustStep::Skip(_)));
+        let docs = paths(&["docs/apps/cli/building.md", "README.md", ".github/workflows/ci.yml"]);
+        assert!(matches!(rust(Some(&r), true, Some(&docs), false), RustStep::Skip(why) if why.contains("only docs")));
+        for changed in [
+            paths(&["crates/apps/studio/src/app.rs"]),
+            paths(&["Cargo.lock"]),
+            paths(&["crates/apps/cli/README.md"]),
+            paths(&["content/ui/screens/skulls.mp.yaml"]),
+            paths(&["docs/x.md", "rust-toolchain.toml"]),
+        ] {
+            assert!(matches!(rust(Some(&r), true, Some(&changed), false), RustStep::Build(_)), "{changed:?}");
+        }
+        assert!(matches!(rust(None, false, None, false), RustStep::Build(_)));
+        assert!(matches!(rust(Some(&r), false, Some(&none), false), RustStep::Build(_)), "binaries gone");
+        assert!(matches!(rust(Some(&r), true, None, false), RustStep::Build(_)), "commit unknown");
+        assert_eq!(rust(Some(&r), true, Some(&none), true), RustStep::Build("--force".into()));
+        let dirty = Receipt { dirty: true, ..receipt() };
+        assert!(matches!(rust(Some(&dirty), true, Some(&none), false), RustStep::Build(_)), "built from edits since reverted");
+    }
+
+    #[test]
+    fn the_image_rebuilds_only_for_generator_inputs() {
+        let emit = paths(&["crates/recompiler/emit/src/c.rs", "crates/apps/studio/src/app.rs"]);
+        assert_eq!(guess_image(Some(&emit), false), ImageGuess::Rebuild(paths(&["crates/recompiler/emit/src/c.rs"])));
+        for p in ["crates/recompiler/emit/c/rt.h", "crates/runtime/runtime/include/abi.h", "crates/runtime/runtime/src/cpu.rs", "crates/runtime/recomp/c/bridge.c"] {
+            assert!(matches!(guess_image(Some(&paths(&[p])), false), ImageGuess::Rebuild(_)), "{p}");
+        }
+        let studio = paths(&["crates/apps/studio/src/app.rs", "crates/runtime/runtime/src/kernel.rs", "crates/recompiler/emit/README.md", "docs/x.md"]);
+        assert_eq!(guess_image(Some(&studio), false), ImageGuess::Same);
+        let clif = paths(&["crates/recompiler/clif/src/lib.rs"]);
+        assert_eq!(guess_image(Some(&clif), false), ImageGuess::Same);
+        assert!(matches!(guess_image(Some(&clif), true), ImageGuess::Rebuild(_)));
+        assert!(matches!(guess_image(Some(&paths(&["Cargo.lock"])), true), ImageGuess::Rebuild(_)));
+        assert_eq!(guess_image(None, false), ImageGuess::Unknown);
+    }
+
+    /// Every folder and file recomp's build.rs hashes is an image input here.
+    #[test]
+    fn image_inputs_follow_recomps_build_script() {
+        let build = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../runtime/recomp/build.rs");
+        let text = std::fs::read_to_string(&build).expect("crates/runtime/recomp/build.rs");
+        let mut seen = 0;
+        for (i, lit) in text.split('"').enumerate() {
+            let path = if i % 2 == 0 {
+                continue;
+            } else if let Some(root) = lit.strip_prefix("../../../") {
+                root.to_owned()
+            } else if let Some(crates) = lit.strip_prefix("../../") {
+                format!("crates/{crates}")
+            } else if lit == "c" || lit == "src/render_entries.rs" {
+                format!("crates/runtime/recomp/{lit}")
+            } else {
+                continue;
+            };
+            seen += 1;
+            assert!(
+                IMAGE_INPUTS.contains(&path.as_str()) || FAST_INPUTS.contains(&path.as_str()),
+                "{path} feeds the module stamp in build.rs but not update's forecast"
+            );
+        }
+        assert!(seen > 10, "build.rs's inputs were not found");
+    }
+
+    #[test]
+    fn receipt_round_trips_and_rejects_partial_text() {
+        let r = Receipt { dirty: true, h2: "/a b/play/h2".into(), ..receipt() };
+        assert_eq!(Receipt::parse(&r.render()), Some(r));
+        assert_eq!(Receipt::parse("head abc\n"), None);
+        assert_eq!(Receipt::parse(""), None);
+    }
+
+    #[test]
+    fn options_parse() {
+        let p = |a: &[&str]| parse(a.iter().map(|s| s.to_string()).collect()).unwrap();
+        assert_eq!(p(&[]), Opts::default(), "installs by default");
+        assert_eq!(p(&["--install", "/opt/bin", "--pull"]), Opts { install: Some("/opt/bin".into()), pull: true, ..Opts::default() });
+        assert!(p(&["--no-install"]).no_install);
+        assert!(parse(vec!["--install".into()]).is_err());
+        assert!(parse(vec!["--disc".into()]).is_err());
+        assert!(parse(vec!["bogus".into()]).is_err());
+        let o = p(&["--dry-run", "--disc", "a.iso", "--out", "img"]);
+        assert_eq!(
+            image_step_args(&o),
+            ["update", "--image-step", "--dry-run", "--disc", "a.iso", "--out", "img"].map(OsString::from)
+        );
+    }
+
+    #[test]
+    fn the_build_is_the_joint_play_build() {
+        let a: Vec<String> = cargo_args(Path::new("/src/Cargo.toml")).iter().map(|s| s.to_string_lossy().into_owned()).collect();
+        assert!(a.starts_with(&paths(&["build", "--profile", "play", "--locked"])));
+        assert!(a.ends_with(&paths(&["/src/Cargo.toml", "-p", "cli", "-p", "studio", "--bin", "h2", "--bin", EDITOR_BIN])));
+    }
+
+    #[test]
+    fn cargo_messages_name_the_binaries_and_count_compiles() {
+        let mut b = Built::default();
+        b.read(r#"{"reason":"compiler-artifact","target":{"name":"runtime","kind":["lib"]},"executable":null,"fresh":false}"#);
+        b.read(r#"{"reason":"compiler-artifact","target":{"name":"h2","kind":["bin"]},"executable":"/t/play/h2","fresh":false}"#);
+        b.read(r#"{"reason":"compiler-artifact","target":{"name":"h2studio","kind":["bin"]},"executable":"/t/play/h2studio","fresh":true}"#);
+        b.read(r#"{"reason":"build-finished","success":true}"#);
+        b.read("not json");
+        assert_eq!(b, Built { h2: Some("/t/play/h2".into()), editor: Some("/t/play/h2studio".into()), compiled: 2 });
+    }
+
+    #[test]
+    fn stamp_changes_name_the_fields() {
+        let old = "xbe 01 generator aa entries 02 pruning 03 passes all codegen Default abi 4 flags [\"-O2\"]\n";
+        assert!(stamp_changes(old, old).is_empty());
+        let new = old.replace("generator aa", "generator bb").replace("-O2", "-O1");
+        assert_eq!(stamp_changes(old, &new), ["the generator sources", "the compiler flags (H2_OPT)"]);
+        assert_eq!(stamp_changes(old, &format!("{old}host module 1\n")), ["the compiler flags (H2_OPT)"]);
+        assert_eq!(stamp_changes("tier fast xbe 01", "tier clang xbe 01"), ["the stamp"]);
+    }
+
+    #[test]
+    fn porcelain_names_the_new_path_of_a_rename() {
+        assert_eq!(porcelain_paths(" M a.rs\nR  old.rs -> new.rs\nA  b c.rs\n"), paths(&["a.rs", "new.rs", "b c.rs"]));
+    }
+
+    #[test]
+    fn install_goes_where_this_h2_is_installed_else_cargo_bin() {
+        let d = std::env::temp_dir().join(format!("h2-update-dir-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let (bin, target) = (d.join("bin"), d.join("target"));
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::create_dir_all(target.join("aarch64-apple-darwin/play")).unwrap();
+        std::fs::write(target.join("CACHEDIR.TAG"), b"").unwrap();
+        let home = d.join("home");
+        let at = |running: &Path| install_dir(None, Some(running), Some(&home)).unwrap();
+        assert_eq!(at(&bin.join("h2")), bin, "an installed h2 updates itself");
+        let cargo_bin = home.join(".cargo/bin");
+        assert_eq!(at(&target.join("play/h2")), cargo_bin, "cargo h2 update");
+        assert_eq!(at(&target.join("aarch64-apple-darwin/play/h2")), cargo_bin);
+        assert_eq!(install_dir(Some(&bin), Some(&target.join("play/h2")), None).unwrap(), bin);
+        assert!(install_dir(Some(&d.join("nowhere")), None, Some(&home)).is_err());
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn install_copies_only_what_differs() {
+        let d = std::env::temp_dir().join(format!("h2-update-install-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let (src, dst) = (d.join("src"), d.join("dst"));
+        std::fs::write(&src, b"new h2").unwrap();
+        assert!(!same_contents(&src, &dst), "missing");
+        std::fs::write(&dst, b"old h2").unwrap();
+        assert!(!same_contents(&src, &dst), "same size, other bytes");
+        copy_atomic(&src, &dst).unwrap();
+        assert!(same_contents(&src, &dst));
+        assert!(!d.join(".dst.update").exists());
+        std::fs::remove_dir_all(d).unwrap();
+    }
+}

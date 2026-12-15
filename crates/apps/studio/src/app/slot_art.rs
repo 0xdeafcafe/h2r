@@ -74,7 +74,7 @@ impl App {
         for info in &open.images {
             if info.added.is_some() {
                 return Err(format!(
-                    "{path} has images added in Studio that are not saved: save the map first, so the package's indices count from the saved images"
+                    "{path} has images added in ick that are not saved: save the map first, so the package's indices count from the saved images"
                 ));
             }
             if let Some(why) = &info.error {

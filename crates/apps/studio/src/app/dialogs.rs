@@ -145,7 +145,7 @@ impl App {
             return Err(DialogError::Invalid(format!("the {} dialog takes no fields", info.label)));
         }
         if info.window && !window {
-            return Err(DialogError::Refused(format!("{} is drawn by the Studio window", info.label)));
+            return Err(DialogError::Refused(format!("{} is drawn by the ick window", info.label)));
         }
         match (info.id, open) {
             ("play-setup", true) if self.session.map_name().is_none() => {

@@ -1652,41 +1652,10 @@ impl App {
         status_current(line, self.tabs.front(), self.started.elapsed().as_secs_f64()).then_some(&line.status)
     }
 
-    /// The document name and its unsaved mark, shared by both title bars.
-    pub(crate) fn document_caption(&self) -> Option<String> {
-        let what = match self.tool {
-            ToolKind::Scenario => self.loaded.clone(),
-            ToolKind::Playlists => self.hoppers.is_open().then(|| {
-                self.hoppers
-                    .path()
-                    .and_then(|p| p.file_name())
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| "untitled playlists".to_owned())
-            }),
-            ToolKind::UiScreens => self.ui_screens.pick.as_ref().map(|p| match p {
-                Pick::Native { screen, state } => format!("{screen} / {state}"),
-                Pick::Retail { tag, .. } => tag.clone(),
-            }),
-            ToolKind::Hud => self.hud.session.as_ref().map(|s| {
-                let hud = s.hud().map(|h| h.name.clone()).unwrap_or_default();
-                format!("{} / {hud}", s.name)
-            }),
-            ToolKind::Tags => self.shown_map_name().map(str::to_owned),
-            ToolKind::Scripts => self.loaded.clone(),
-            ToolKind::Textures => self.loaded.clone(),
-            ToolKind::Package => self.package_document.name().map(str::to_owned),
-        };
-        // A browsed map is never dirty: the open map's mark is its own.
-        let dirty = self.tool_dirty(self.tool)
-            || (self.tool == ToolKind::Tags && self.browsing().is_none() && self.session.is_dirty());
-        what.map(|name| if dirty { format!("{name} *") } else { name })
-    }
-
+    /// The window title: the front tab's name as the strip shows it, then
+    /// the product (`brand::title`).
     pub fn title(&self) -> String {
-        self.document_caption().map_or_else(
-            || "h2-editor".to_owned(),
-            |name| format!("{name} - h2-editor"),
-        )
+        crate::brand::title(self.front_tab_name().as_deref())
     }
 
     pub fn info(&mut self, msg: impl Into<String>) {

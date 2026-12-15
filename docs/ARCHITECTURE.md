@@ -41,7 +41,7 @@ flowchart LR
 
   subgraph Tools["Tools"]
     HAgent["h2 agent<br/>and tests"]
-    Studio["Studio<br/>h2-editor"]
+    Studio["Studio<br/>h2studio"]
     Lab["h2 lab<br/>driving Mac"]
     LabHost["lab host<br/>second Mac"]
   end
@@ -297,11 +297,11 @@ the workspace checks are in
 | `hot-tags` | extensions | Live edits of the running game's tags in guest memory, by field path from the tag definitions, with a journal to list and revert them (docs/platform/hot-render/hot-iteration.md) | [hot-iteration.md](platform/hot-render/hot-iteration.md) |  |
 | `lockstep` | extensions | Determinism harness: per-tick guest-RAM hashes, run traces and their comparison (docs/extensions/game/high-framerate.md) | [high-framerate.md](extensions/game/high-framerate.md) | done |
 | `anim-edit` | tools | *(no description)* † |  |  |
-| `bitmap-edit` | tools | The Textures tool's canvas of h2-editor: tiled RGBA8 layers with shared-tile undo snapshots, brush, fill and adjust tools, resampling, PNG in and out and dirty-rectangle tracking (docs/tools/mesh-edit/modeling.md) | [modeling.md](tools/mesh-edit/modeling.md) | in progress |
+| `bitmap-edit` | tools | The Textures tool's canvas of h2studio: tiled RGBA8 layers with shared-tile undo snapshots, brush, fill and adjust tools, resampling, PNG in and out and dirty-rectangle tracking (docs/tools/mesh-edit/modeling.md) | [modeling.md](tools/mesh-edit/modeling.md) | in progress |
 | `blockout-build` | tools | Block-out: the gauges read from a base map's tags, the blockout.yaml document, and its build to a brushed structure (render faces, materials, collision) for the content stage's fresh build | [blockout.md](apps/studio/blockout.md) | in progress |
 | `collision-build` | tools | Compiles convex polygons to a Halo 2 collision BSP (planes, 3D and 2D trees, leaves, surfaces, winged edges, vertices), opens coll BSPs as editable meshes, rebuilds their BSP physics slots, makes collision from render faces, and adds solids to a structure's level collision with its per-leaf block and MOPP (docs/tools/mesh-edit/modeling.md) | [modeling.md](tools/mesh-edit/modeling.md), [modeling-targets.md](tools/mesh-edit/modeling-targets.md) | in progress |
 | `content-kit` (bin `content-gen`) | tools | The content kit: one tool that builds an item's content/<item>/ (parametric YAML sources, atlases, a kit.yaml manifest) into tags; the Pogo Stick, the Flood pod, the content stage and the Forge block-out pieces are its items | [content-stage.md](apps/studio/content-stage.md), [forge-blockout.md](extensions/forge/forge-blockout.md) | in progress |
-| `editor-core` | tools | UI-free parts of h2-editor shared by its tools: map sources, the snapshot undo stack, status messages, where game variants come from | [editor.md](apps/studio/editor.md) | in progress |
+| `editor-core` | tools | UI-free parts of h2studio shared by its tools: map sources, the snapshot undo stack, status messages, where game variants come from | [editor.md](apps/studio/editor.md) | in progress |
 | `firefight-kit` | tools | Offline Firefight map kit |  |  |
 | `forge-build` | tools | Deterministic local Forge map materialisation over the user's Halo 2 maps |  |  |
 | `forge-nav` | tools | Generate nav for a Forge map: the bots' nav mesh over the structure BSP with the map's solid objects merged in, the teleporters linked, and its problems (docs/extensions/forge/forge-design.md, F9) | [forge-nav.md](tools/forge-nav/forge-nav.md) | in progress |
@@ -311,7 +311,7 @@ the workspace checks are in
 | `hud-kit` | tools | HUD elements of ours drawn by Halo 2's own HUD: the element model, the compiler to nhdt widget records, the offline preview over the retail player HUD and its checks (docs/tools/hud-kit/hud-kit.md) | [hud-kit.md](tools/hud-kit/hud-kit.md) | in progress |
 | `level-sources` | tools | Where the levels Studio can open come from: the registry seam each game crate registers its finder with (docs/dev/multi-game.md) | [multi-game.md](dev/multi-game.md) |  |
 | `light-bake` | tools | The light bake's core: the BVH, the GPU ray tracer with alpha tests, offline light transport, solve and cache (docs/engine/native-render/lighting/gpu-lightmaps.md) | [gpu-lightmaps.md](engine/native-render/lighting/gpu-lightmaps.md), [bake-cutouts.md](engine/native-render/lighting/bake-cutouts.md), [gpu-paths.md](engine/native-render/lighting/gpu-paths.md), [live-gi.md](engine/native-render/lighting/live-gi.md) | in progress |
-| `mesh-edit` | tools | The modeling kernel of h2-editor: a radial-edge mesh in index arenas, selection, MeshOp operations as values, import and stable export (docs/tools/mesh-edit/modeling.md) | [modeling.md](tools/mesh-edit/modeling.md) | in progress |
+| `mesh-edit` | tools | The modeling kernel of h2studio: a radial-edge mesh in index arenas, selection, MeshOp operations as values, import and stable export (docs/tools/mesh-edit/modeling.md) | [modeling.md](tools/mesh-edit/modeling.md) | in progress |
 | `path-array` | tools | The curve tool's maths: cubic bezier paths, an arc-length table, rotation-minimising frames and piece fitting into placements (docs/tools/path-array/studio-path-tool.md) | [studio-path-tool.md](tools/path-array/studio-path-tool.md) | in progress |
 | `perf` | tools | Performance tooling: guest-aware sampling profiler, timeline capture, benchmark harness | [profiling.md](tools/perf/profiling.md) | done |
 | `perf-cli` | tools | Command handling and reports for h2 profile and h2 bench | [profiling.md](tools/perf/profiling.md) | done |
@@ -354,7 +354,7 @@ the workspace checks are in
 | `h3-sim` | games | Halo 3 biped movement as a native sim system, beside Halo 2's shields and damage (docs/games/h3/bipeds.md) | [bipeds.md](games/h3/bipeds.md) | in progress |
 | `h3-tags` | games | Halo 3's tag layouts as the store and a built map hold them | [materials.md](games/h3/materials.md) | in progress |
 | `app` (bin `h2-app-demo`) | apps | Host shell for h2recomp: window, presentation, live input, audio device and guest-thread lifecycle (macOS first) | [app.md](apps/app/app.md) | done; `h2 play` runs the game in it |
-| `app-icon` | apps | The app icon for the unbundled Mac windows (h2 play, h2-editor) from content/app-icon |  |  |
+| `app-icon` | apps | The app icon for the unbundled Mac windows (h2 play, h2studio) from content/app-icon |  |  |
 | `ark-install` | apps | Install discovered sources into the local store for h2 import and Studio (docs/apps/cli/import.md) | [import.md](apps/cli/import.md) |  |
 | `boot` | apps | The composition root: a built module run on the runtime with the kernel HLE, the hooks and every feature attached | [BOOT.md](runtime/boot.md) | done |
 | `cli` (bin `h2`) | apps | `h2` binary: `build`, `run`, `play`, `info`, `ls`, `extract`, `analyze`, `symbols`, `lift`, `emit`, the tag decoders and more (`cargo h2` lists them) † |  | done |
@@ -376,7 +376,7 @@ the workspace checks are in
 | `live-mirror` | apps | The editor's live object and player stream, sample store and interpolation |  |  |
 | `map-pack` (bin `device-mappack`) | apps | Convert the Multiplayer Map Pack disc into individual content offers for desktop and device installs |  |  |
 | `quest-host` (cdylib `quest_host`) | apps | Quest NativeActivity bridge to the embedded game and Touch controllers |  |  |
-| `studio` (bin `h2-editor`) | apps | h2-editor: the editor suite on Dear ImGui (docking) + wgpu + winit: scenario placements, game type scripts, playlists | [editor.md](apps/studio/editor.md) | in progress |
+| `studio` (bin `h2studio`) | apps | h2studio: the editor suite on Dear ImGui (docking) + wgpu + winit: scenario placements, game type scripts, playlists | [editor.md](apps/studio/editor.md) | in progress |
 | `studio-proto` | apps | The studio agent API's names, short forms and client: JSON-RPC 2.0 over a local Unix socket, as the game's agent API (docs/apps/studio/agent-api/agent-api.md) | [agent-api.md](apps/studio/agent-api/agent-api.md) |  |
 | `studio-web` (cdylib `studio_web`) | apps | Studio in the browser: the wasm32-unknown-unknown module of the editor at /editor/ (docs/apps/studio-web/web-editor.md) | [web-editor.md](apps/studio-web/web-editor.md) | in progress |
 | `uwp-host` (bin `h2uwp`) | apps | The Xbox (UWP, Dev Mode) app: a CoreApplication view that runs the game into a composition swap chain, and the Mac-side packaging helpers (AppxManifest, package identity, the app-container API check) | [xbox.md](apps/uwp-host/xbox.md) | in progress: boots on a Series X (DX12, audio); out of memory in App mode |

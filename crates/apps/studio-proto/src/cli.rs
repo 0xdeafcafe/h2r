@@ -1,4 +1,4 @@
-//! The client: `h2 studio <call> [args]` and `h2-editor call <call> [args]`
+//! The client: `h2 studio <call> [args]` and `h2studio call <call> [args]`
 //! are this. One call per run, or a script of calls on one connection
 //! (`-`), as `h2 agent` does. With an agent session's grant in the
 //! environment (`$H2_STUDIO_AGENT`), every connection binds first
@@ -13,7 +13,7 @@ use anyhow::{Context, Result, bail};
 use cli_help::Help;
 use serde_json::Value;
 
-/// The help of `h2 studio` and `h2-editor call`. The command rows are the
+/// The help of `h2 studio` and `h2studio call`. The command rows are the
 /// short forms ([`crate::short::FORMS`]).
 pub static HELP: Help = Help {
     name: "h2 studio",
@@ -21,7 +21,7 @@ pub static HELP: Help = Help {
         "h2 studio CALL [ARGS] [--socket PATH] [--timeout SECONDS]",
         "h2 studio - [--socket PATH]",
     ],
-    summary: "Call a method of a running h2-editor, the window or `h2-editor --serve`.",
+    summary: "Call a method of a running h2studio, the window or `h2studio --serve`.",
     commands: crate::short::FORMS,
     options: &[
         ("--socket <PATH>", "the studio's socket (default: $H2_STUDIO, else studio.sock in the cache folder)"),
@@ -61,7 +61,7 @@ pub static HELP: Help = Help {
 };
 
 /// The help text, `prog` being how the user ran it (`h2 studio` or
-/// `h2-editor call`).
+/// `h2studio call`).
 pub fn usage(prog: &str) -> String {
     HELP.render().replace(HELP.name, prog)
 }
@@ -91,7 +91,7 @@ impl Env {
 }
 
 /// Runs the client over `args` (everything after `h2 studio`). Both
-/// spellings, `h2 studio` and `h2-editor call`, are this one function, so
+/// spellings, `h2 studio` and `h2studio call`, are this one function, so
 /// both bind when the session environment carries a grant.
 pub fn run(prog: &str, args: Vec<String>) -> Result<()> {
     let stdout = std::io::stdout();
@@ -199,7 +199,7 @@ pub fn connect(path: &Path) -> Result<Client> {
     }
     Client::connect_to(&agent_proto::Endpoint::Unix(path.to_path_buf())).with_context(|| {
         format!(
-            "connecting to {}: is h2-editor open (or `h2-editor --serve`) running?",
+            "connecting to {}: is h2studio open (or `h2studio --serve`) running?",
             path.display()
         )
     })
@@ -243,8 +243,8 @@ mod help_tests {
 
     #[test]
     fn the_help_speaks_in_the_programs_name() {
-        let text = super::usage("h2-editor call");
-        assert!(text.contains("h2-editor call CALL"), "{text}");
+        let text = super::usage("h2studio call");
+        assert!(text.contains("h2studio call CALL"), "{text}");
         assert!(!text.contains("h2 studio"), "{text}");
     }
 }

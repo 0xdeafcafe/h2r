@@ -482,7 +482,7 @@ impl App {
         let ours = matches!(self.ui_screens.pick, Some(Pick::Native { .. }));
         let edit = &self.ui_screens.edit;
         (ours && edit.dirty() && edit.ours.checkout_path().is_none()).then_some(
-            "Our screens save into the h2recomp checkout Studio was started from, and it was not \
+            "Our screens save into the h2recomp checkout ick was started from, and it was not \
              started from one: the edits stay in memory",
         )
     }

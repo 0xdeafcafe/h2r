@@ -570,7 +570,7 @@ pub fn selected(
                         ui.set_item_tooltip(c.join(dir).display().to_string());
                     }
                 }
-                None => controls::note(ui, "no checkout found: edits stay in memory; Save needs Studio started from an h2recomp checkout", None),
+                None => controls::note(ui, "no checkout found: edits stay in memory; Save needs ick started from an h2recomp checkout", None),
             }
             let changed = ours.changed_on_disk();
             if !changed.is_empty() {
@@ -709,7 +709,7 @@ fn bitmap_images(ui: &Ui, app: &mut App, bitmap: &str, shown: usize) {
         if added.is_empty() {
             String::new()
         } else {
-            format!("; added in Studio: {added:?}")
+            format!("; added in ick: {added:?}")
         }
     ));
     for s in open.sequences() {

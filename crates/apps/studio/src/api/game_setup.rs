@@ -87,7 +87,7 @@ const METHODS: &[(&str, &str, &str, &str, &str)] = &[
     ),
     (
         m::CAMPAIGN_PLAY,
-        "Play the open campaign from mission `mission`: when that mission's level is the open document, start the editor's own game on it (game.start); otherwise open the level as the Open level picker does and answer started false, to be called again once it is open. The mission's difficulty, skulls and seats are answered, not yet sent: the game's start takes none of them from Studio",
+        "Play the open campaign from mission `mission`: when that mission's level is the open document, start the editor's own game on it (game.start); otherwise open the level as the Open level picker does and answer started false, to be called again once it is open. The mission's difficulty, skulls and seats are answered, not yet sent: the game's start takes none of them from ick",
         r#"{"mission":"integer"}"#,
         r#"{"mission":"object","opened":"boolean","started":"boolean","settings_sent":"boolean"}"#,
         r#"{"mission":0}"#,
