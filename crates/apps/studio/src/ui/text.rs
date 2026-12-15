@@ -1287,7 +1287,7 @@ impl TextUi {
             kind: "string",
             path: &path,
             write: Some(WriteChip::To {
-                package: super::package_bar::target_label(&self.package),
+                package: crate::app::patch_store::package_label(&self.package),
                 scope: &scope,
                 unsaved: app.string_drafts.count(&here),
             }),
@@ -1404,7 +1404,7 @@ impl TextUi {
         if let Some(_ask) = controls::auto_dialog(ui, RESET_ASK, None) {
             let width = controls::dialog_width(ui, 400.0);
             let wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + width);
-            let package = super::package_bar::target_label(&self.package);
+            let package = crate::app::patch_store::package_label(&self.package);
             ui.text(reset_question(&e.name, package, e.language, e.shared.len(), e.drafted.is_some()));
             drop(wrap);
             let (cancel, go) = controls::action_group(ui, |row| {

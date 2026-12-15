@@ -52,6 +52,11 @@ pub enum WriteChip<'a> {
     /// go stale; the chip shows a dot and the count while it is over 0.
     /// [`UNCOUNTED`] says there are changes past what was counted.
     To { package: &'a str, scope: &'a str, unsaved: usize },
+    /// Edits go to `package`, which holds `patch`, the last patch written
+    /// for the document; `changes` counts how the open map still differs
+    /// from its file. A disc map's file is never rewritten, so its changes
+    /// stay after a save: they are the map's, apart from the saved patch.
+    Patched { package: &'a str, scope: &'a str, changes: usize, patch: &'a str },
     /// Nothing here can be changed, and why (the chip's tooltip).
     ReadOnly(&'a str),
 }
@@ -158,6 +163,15 @@ fn chip_words(w: &WriteChip<'_>) -> (String, Option<String>) {
             };
             (target, count)
         }
+        WriteChip::Patched { package, scope, changes, patch } => {
+            let target = if scope.is_empty() { package.to_owned() } else { format!("{package} \u{b7} {scope}") };
+            let count = match changes {
+                0 => format!("saved {patch}"),
+                1 => format!("saved {patch} \u{b7} 1 map change"),
+                n => format!("saved {patch} \u{b7} {n} map changes"),
+            };
+            (target, Some(count))
+        }
         WriteChip::ReadOnly(_) => ("Read only".to_owned(), None),
     }
 }
@@ -171,6 +185,16 @@ fn chip_tip(w: &WriteChip<'_>) -> String {
         WriteChip::To { unsaved, .. } => format!(
             "Edits go to {target}. {unsaved} change{} not yet written to its file.",
             if unsaved == 1 { "" } else { "s" },
+        ),
+        WriteChip::Patched { changes, patch, .. } => format!(
+            "Edits go to {target}. The last patch written for this tag there is {patch}. {}",
+            match changes {
+                0 => "The open map matches its file.".to_owned(),
+                n => format!(
+                    "The open map still differs from its file in {n} change{}: a disc map's file is never rewritten, and File > Save writes any edit not in a patch yet. The game takes the patch at its next map load.",
+                    if n == 1 { "" } else { "s" },
+                ),
+            },
         ),
         WriteChip::ReadOnly(why) => why.to_owned(),
     }
@@ -208,6 +232,11 @@ pub fn write_chip(ui: &Ui, w: &WriteChip<'_>, width: f32) {
             dl.add_circle(dot, 4.0, ink(ui, theme::WARN)).filled(true).build();
             theme::TEXT
         }
+        // Written: a quiet dot for the saved patch, not the warning one.
+        WriteChip::Patched { .. } => {
+            dl.add_circle(dot, 3.5, ink(ui, theme::OK)).filled(true).build();
+            theme::TEXT
+        }
         WriteChip::To { .. } => {
             dl.add_circle(dot, 3.5, ink(ui, theme::FAINT)).filled(false).build();
             theme::TEXT
@@ -215,7 +244,8 @@ pub fn write_chip(ui: &Ui, w: &WriteChip<'_>, width: f32) {
     };
     dl.add_text([x + CHIP_PAD + DOT_ROOM, ty], ink(ui, text), &shown);
     if let Some(c) = &count {
-        dl.add_text([x + width - CHIP_PAD - count_w, ty], ink(ui, theme::WARN), c);
+        let tone = if matches!(w, WriteChip::Patched { .. }) { theme::DIM } else { theme::WARN };
+        dl.add_text([x + width - CHIP_PAD - count_w, ty], ink(ui, tone), c);
     }
     drop(dl);
     ui.dummy([width, h]);
@@ -450,6 +480,21 @@ mod tests {
         // Past what was counted: a word, never a made-up number.
         assert_eq!(chip_words(&to(UNCOUNTED)).1.as_deref(), Some("Unsaved"));
         assert!(chip_tip(&to(UNCOUNTED)).contains("more than were counted"));
+    }
+
+    #[test]
+    fn a_patched_chip_names_the_saved_patch_apart_from_the_maps_changes() {
+        let patched = |changes| WriteChip::Patched { package: "Local scratch", scope: "1 map", changes, patch: "p-0001" };
+        assert_eq!(
+            chip_words(&patched(1)),
+            ("Local scratch \u{b7} 1 map".to_owned(), Some("saved p-0001 \u{b7} 1 map change".to_owned()))
+        );
+        assert_eq!(chip_words(&patched(2)).1.as_deref(), Some("saved p-0001 \u{b7} 2 map changes"));
+        assert_eq!(chip_words(&patched(0)).1.as_deref(), Some("saved p-0001"));
+        let tip = chip_tip(&patched(1));
+        assert!(tip.contains("last patch written for this tag there is p-0001"), "{tip}");
+        assert!(tip.contains("differs from its file in 1 change:"), "{tip}");
+        assert!(!tip.contains("not yet written to its file"), "{tip}");
     }
 
     #[test]
