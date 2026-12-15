@@ -4889,6 +4889,7 @@ dependencies = [
  "h3-render",
  "h3-tags",
  "hs",
+ "level-geo",
  "level-light",
  "level-packs",
  "map",

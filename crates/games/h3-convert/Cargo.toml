@@ -16,6 +16,9 @@ h3-tags.workspace = true
 h1-convert = { path = "../h1-convert" }
 # A converted tag as a stored tag (`Built`, `Refs`).
 h1-store = { path = "../h1-store" }
+# A level past one retail section per cluster: its wide render sections and
+# their `wgeo` tag (structure/wide.rs, docs/engine/wide-geometry.md).
+level-geo = { path = "../../engine/level-geo" }
 map.workspace = true
 # The structure's and the clusters' Havok MOPP code.
 mopp = { path = "../../formats/mopp" }
