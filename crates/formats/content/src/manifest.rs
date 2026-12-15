@@ -574,6 +574,29 @@ impl Manifest {
             .chain(self.forge.iter().flat_map(|l| [&l.document_file, &l.file]))
     }
 
+    /// Every file the package directory must hold for this manifest, in
+    /// manifest order, each with the SHA-256 the manifest records for it
+    /// (none for the image and a Forge document): its layers, variants,
+    /// Forge files and image. A device carries exactly these and the
+    /// manifest (docs/apps/studio/home.md, "Device builds").
+    pub fn files(&self) -> Vec<(&str, Option<Sha256>)> {
+        let mut out: Vec<(&str, Option<Sha256>)> = Vec::new();
+        for l in self.patches.iter().chain(&self.packs) {
+            out.push((l.file.as_str(), Some(l.sha256)));
+        }
+        for v in &self.variants {
+            out.push((v.file.as_str(), Some(v.sha256)));
+        }
+        for f in &self.forge {
+            out.push((f.document_file.as_str(), None));
+            out.push((f.file.as_str(), Some(f.sha256)));
+        }
+        if let Some(image) = &self.package.image {
+            out.push((image.as_str(), None));
+        }
+        out
+    }
+
     /// [`validate`](Self::validate), then the checks that read the package
     /// directory: the image's size and signature.
     pub fn validate_in(&self, dir: &Path) -> Result<(), ManifestError> {
@@ -720,6 +743,41 @@ geometry = "{H2}"
         assert!(!text.contains("derived"), "{text}");
         let bare = Manifest::retail("lockout", H1.parse().unwrap());
         assert_eq!(Manifest::from_toml(&bare.to_toml()).unwrap(), bare);
+    }
+
+    /// `files` lists what a device carries. ship/platform/pack-content.sh
+    /// reads the written manifest line by line: each hashed file's
+    /// `file = "…"` line is followed at once by its `sha256 = "…"` line.
+    #[test]
+    fn files_name_every_layer_and_the_writer_puts_each_hash_after_its_file() {
+        let m = Manifest::from_toml(&sample()).unwrap();
+        let files: Vec<_> = m.files().iter().map(|(f, h)| (f.to_string(), h.map(|h| h.to_string()))).collect();
+        assert_eq!(
+            files,
+            [
+                ("snipers.ppf".to_string(), Some(H2.to_string())),
+                ("more/fix.ips".into(), Some(H1.into())),
+                ("spawns.toml".into(), Some(H1.into())),
+                ("preview.png".into(), None),
+            ]
+        );
+        let text = m.to_toml();
+        let lines: Vec<&str> = text.lines().collect();
+        for (file, hash) in m.files() {
+            let at = lines.iter().position(|l| *l == format!("file = \"{file}\""));
+            if let Some(hash) = hash {
+                let at = at.unwrap_or_else(|| panic!("{file} in {text}"));
+                assert_eq!(lines[at + 1], format!("sha256 = \"{hash}\""), "{text}");
+            }
+        }
+        let v = Manifest::from_toml(&converted()).unwrap();
+        assert_eq!(v.files().len(), v.variants.len());
+        let text = v.to_toml();
+        let lines: Vec<&str> = text.lines().collect();
+        for (file, hash) in v.files() {
+            let at = lines.iter().position(|l| *l == format!("file = \"{file}\"")).unwrap();
+            assert_eq!(lines[at + 1], format!("sha256 = \"{}\"", hash.unwrap()), "{text}");
+        }
     }
 
     #[test]

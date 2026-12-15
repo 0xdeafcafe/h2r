@@ -11,7 +11,7 @@
 //! - **Recent levels**: **Continue** first, with what the held session
 //!   reopens and whether it checks out (`App::continue_check`), then the
 //!   levels last opened.
-//! - Below: **Devices**, **Game content**, **Rules**, **Tag repo** and
+//! - Below: **Devices**, **Packages**, **Game content**, **Tag repo** and
 //!   **Disc and maps**.
 use std::sync::Arc;
 
@@ -160,8 +160,11 @@ fn continue_card(ui: &Ui, app: &mut App, st: &mut WorkspaceUi, fonts: &Fonts) ->
     }
     ui.text_disabled(plan.line());
     if plan.ok() {
-        let _ok = ui.push_style_color(StyleColor::Text, theme::OK);
-        ui.text_wrapped("Checked: everything it reopens is there. No game starts.");
+        // "Checked" only for a level found in its source's list of maps;
+        // else that the source is there and the level is checked on open.
+        let (checked, line) = plan.check_line();
+        let _ok = ui.push_style_color(StyleColor::Text, if checked { theme::OK } else { theme::TEXT });
+        ui.text_wrapped(line);
     } else {
         let _bad = ui.push_style_color(StyleColor::Text, theme::ERROR);
         for why in &plan.blockers {
@@ -267,7 +270,7 @@ fn recent(
     Some(HomeExit::Editor)
 }
 
-/// The secondary entries: Devices, Game content, Rules, Tag repo, and Disc
+/// The secondary entries: Devices, Packages, Game content, Tag repo, and Disc
 /// and maps (the disc folder by game, its installs, and paths to open).
 fn entries(ui: &Ui, app: &mut App, st: &mut WorkspaceUi, fonts: &Fonts) -> Option<HomeExit> {
     let devices = if app.device_build.busy() {
@@ -279,10 +282,10 @@ fn entries(ui: &Ui, app: &mut App, st: &mut WorkspaceUi, fonts: &Fonts) -> Optio
         st.device_builds(app);
         return None;
     }
-    if destination(ui, fonts, "Game content###home-packages", "Packages, patches and their load order.") {
+    if destination(ui, fonts, "Packages###home-packages", "Packages, patches and their load order.") {
         return Some(HomeExit::Packages);
     }
-    if destination(ui, fonts, "Rules###home-game-types", "Rule scripts and the maps they play on.") {
+    if destination(ui, fonts, "Game content###home-game-types", "Game types, scripts, variants, map variants and films.") {
         return Some(HomeExit::GameTypes);
     }
     let ready = app.tags_root().join("repo.txt").is_file() || app.workspace.progress().is_some();

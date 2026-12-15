@@ -936,6 +936,7 @@ pub mod method {
     pub const IMAGE_DISCARD: &str = "image.discard";
     pub const IMAGE_REFIT: &str = "image.refit";
     // Asset makers: "make one like this" and "make with code" (docs/apps/studio/asset-makers.md; api/asset_maker.rs).
+    pub const MAKE_KINDS: &str = "make.kinds";
     pub const MAKE_LIKE: &str = "make.like";
     pub const MAKE_LIKE_RESULT: &str = "make.like.result";
     pub const MAKE_LIKE_KEEP: &str = "make.like.keep";

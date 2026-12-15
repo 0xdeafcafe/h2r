@@ -13,6 +13,8 @@ iso=$4
 mappack=$5
 halo1=${6:-}
 halo3=${7:-}
+customdata=${8:-}
+custom=${9:-}
 # Refuse unrelated files before touching a device. The app also checks the
 # directory tree, menu and XBE stamp. Offsets match crates/formats/xiso.
 found=0
@@ -31,8 +33,8 @@ stage=$(mktemp -d "${TMPDIR:?}/h2-data.XXXXXXXX")
 trap 'rm -rf "$stage"' EXIT
 mkdir "$stage/Incoming"
 printf 'pending\n' >"$stage/Incoming/ready"
-if [ -n "$mappack$halo1$halo3" ]; then
-  "$here/pack-maps.sh" "$iso" "$mappack" "$stage/Incoming/h2data" "$halo1" "$halo3"
+if [ -n "$mappack$halo1$halo3$custom" ]; then
+  "$here/pack-maps.sh" "$iso" "$mappack" "$stage/Incoming/h2data" "$halo1" "$halo3" "$customdata" "$custom"
 fi
 send() {
   xcrun devicectl device copy to --device "$device" --domain-type appDataContainer \

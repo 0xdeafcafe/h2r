@@ -15,13 +15,13 @@
 //!
 //! Every tick is the set piece's: a lower bound after an untimed wait
 //! (`open`). An item's length is the call's own when the script or the
-//! map gives one (a sleep, a travel, a recording's ticks); else it is a
-//! mark at its tick (`end == start`).
+//! map gives one (a sleep, a travel, an animation's frames, a recording's
+//! ticks); else it is a mark at its tick (`end == start`).
 
 use hs::cinematic::level::Flag;
 
 use super::set_piece::edit::CutStyle;
-use super::set_piece::{Actor, ActorKind, SetPiece};
+use super::set_piece::{Actor, ActorKind, COUNTED, SetPiece};
 
 /// What a track holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -257,15 +257,10 @@ pub fn tracks(piece: &SetPiece, flags: &[Flag], source: Option<&str>) -> Vec<Tra
         .iter()
         .filter(|c| !matches!(c.track, "camera" | "actor" | "line" | "title" | "recording"))
         .map(|c| {
-            // A known call's own length argument (`hs::cinematic::CALLS`).
-            let ticks = hs::cinematic::CALLS
-                .iter()
-                .find(|k| k.name.eq_ignore_ascii_case(&c.call))
-                .and_then(|k| k.ticks_arg)
-                .and_then(|i| c.args.get(i))
-                .and_then(|a| a.trim().parse::<f64>().ok())
-                .filter(|t| t.is_finite() && (0.0..=1.0e6).contains(t))
-                .map_or(0, |t| t.round() as u32);
+            // The call's own length: an argument's, or a counted sleep's.
+            let ticks = c.ticks.unwrap_or(0);
+            // A sleep of an expression is not rewritten, so it does not move.
+            let wait = matches!(c.track, "wait" | COUNTED);
             Item {
                 start: c.tick,
                 end: c.tick.saturating_add(ticks),
@@ -273,14 +268,14 @@ pub fn tracks(piece: &SetPiece, flags: &[Flag], source: Option<&str>) -> Vec<Tra
                 detail: text(source, c.span),
                 what: match c.track {
                     "fade" => "fade",
-                    "wait" => "wait",
+                    "wait" | COUNTED => "wait",
                     "script" => "script",
                     "control" => "control",
                     _ => "call",
                 },
                 open: c.after_open,
                 span: Some(c.span),
-                movable: c.top && c.track != "wait",
+                movable: c.top && !wait,
                 target: Target::Call(c.span),
             }
         })

@@ -62,10 +62,10 @@ reason; `game.status`' `recovery` reports the screen and `world` the phase, map,
 ### World never closes
 
 The World is the level's picture and the game's loading and recovery
-screen. It sits in the main region, which never hides: the Workspace and
-Window menus list no World row, and no layout, reset, restore or
+screen. It sits in the main region, which never hides: View → Panels
+lists no World row, and no layout, reset, restore or
 `layout.set` hides it (`Panel::closable`, `app::dock::Region::Main`,
-`ui/bar.rs`, `ui/native_menu.rs`). It does not float and does not move to
+`ui/native_menu.rs`). It does not float and does not move to
 another region ([frame.md](frame.md#docking)). Tests:
 `studio::app::dock::tests::the_main_region_never_hides`,
 `studio::api::tests::layout_tests::the_side_panel_moves_hides_and_comes_back`.
@@ -337,8 +337,11 @@ The reads live in `play/engine/live.rs` on `app.pairing.engine_live`:
   empty, and when a filter keeps nothing.
 - **Selection.** A row's id stays selected through refreshes, pages and
   filters, and is read with `world.object` each refresh; when it leaves the
-  world it reads "Gone" until cleared. Hold stops the reads and keeps what
-  is shown.
+  world it reads "Gone" until cleared. Hold pauses the once-a-second
+  refresh and keeps what is shown; a row chosen, a filter or a page is
+  still read once (`Live::pump` reads a dirty gate, and a page with nothing
+  read yet), and "Reading the object" shows only while that read is asked
+  or under way.
 
 `engine.live {page, filter?, offset?, select?, hold?}` answers what a page
 shows and shows it, so an agent reads the same numbers. Only read methods

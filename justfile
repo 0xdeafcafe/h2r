@@ -81,12 +81,12 @@ mac-install *args:
 tvos-setup:
     @scripts/device.sh tvos setup
 
-# Build Apple TV [iso= mappack= halo1= halo3= maps= module= team=]
+# Build Apple TV [iso= mappack= halo1= halo3= custom= customdata= maps= module= team=]
 [group('apple')]
 tvos *args:
     @scripts/device.sh tvos build "$@"
 
-# Build, install and launch Apple TV [device=] [iso= mappack= halo1= halo3= maps= module= team=]
+# Build, install and launch Apple TV [device=] [iso= mappack= halo1= halo3= custom= customdata= maps= module= team=]
 [group('apple')]
 tvos-install *args:
     @scripts/device.sh tvos install "$@"
@@ -106,7 +106,7 @@ tvos-debug *args:
 tvos-reload *args:
     @scripts/device.sh tvos reload "$@"
 
-# Stage a disc and optional map pack for the external build [device= iso= mappack= halo1= halo3=]
+# Stage a disc and optional map pack for the external build [device= iso= mappack= halo1= halo3= custom= customdata=]
 [group('apple')]
 tvos-data *args:
     @scripts/device.sh tvos data "$@"
@@ -116,12 +116,12 @@ tvos-data *args:
 ios-setup:
     @scripts/device.sh ios setup
 
-# Build iPhone and iPad [iso= mappack= halo1= halo3= maps= module= team=]
+# Build iPhone and iPad [iso= mappack= halo1= halo3= custom= customdata= maps= module= team=]
 [group('apple')]
 ios *args:
     @scripts/device.sh ios build "$@"
 
-# Build, install and launch iPhone and iPad [device=] [iso= mappack= halo1= halo3= maps= module= team=]
+# Build, install and launch iPhone and iPad [device=] [iso= mappack= halo1= halo3= custom= customdata= maps= module= team=]
 [group('apple')]
 ios-install *args:
     @scripts/device.sh ios install "$@"
@@ -141,7 +141,7 @@ ios-debug *args:
 ios-reload *args:
     @scripts/device.sh ios reload "$@"
 
-# Stage a disc and optional map pack for the external build [device= iso= mappack= halo1= halo3=]
+# Stage a disc and optional map pack for the external build [device= iso= mappack= halo1= halo3= custom= customdata=]
 [group('apple')]
 ios-data *args:
     @scripts/device.sh ios data "$@"
@@ -156,17 +156,17 @@ quest-setup:
 quest-viewer-setup:
     @scripts/device.sh quest-viewer setup
 
-# Build a private, self-contained standalone installer for a second Mac [iso= mappack= halo1= halo3= maps=]
+# Build a private, self-contained standalone installer for a second Mac [iso= mappack= halo1= halo3= custom= customdata= maps=]
 [group('quest')]
 quest-kit *args:
     @scripts/device.sh quest kit "$@"
 
-# Build H2 Standalone for Quest [iso= mappack= halo1= halo3= maps=]
+# Build H2 Standalone for Quest [iso= mappack= halo1= halo3= custom= customdata= maps=]
 [group('quest')]
 quest *args:
     @scripts/device.sh quest build "$@"
 
-# Build, install and launch H2 Standalone for Quest [device=] [iso= mappack= halo1= halo3= maps=]
+# Build, install and launch H2 Standalone for Quest [device=] [iso= mappack= halo1= halo3= custom= customdata= maps=]
 [group('quest')]
 quest-install *args:
     @scripts/device.sh quest install "$@"
@@ -235,7 +235,7 @@ ipad-debug *args:
 ipad-reload *args:
     @scripts/device.sh ipad reload "$@"
 
-# Stage a disc and optional map pack for the external build [device= iso= mappack= halo1= halo3=]
+# Stage a disc and optional map pack for the external build [device= iso= mappack= halo1= halo3= custom= customdata=]
 [group('apple')]
 ipad-data *args:
     @scripts/device.sh ipad data "$@"
@@ -259,7 +259,7 @@ iphone-debug *args:
 iphone-reload *args:
     @scripts/device.sh iphone reload "$@"
 
-# Stage a disc and optional map pack for the external build [device= iso= mappack= halo1= halo3=]
+# Stage a disc and optional map pack for the external build [device= iso= mappack= halo1= halo3= custom= customdata=]
 [group('apple')]
 iphone-data *args:
     @scripts/device.sh iphone data "$@"
@@ -282,12 +282,12 @@ windows-dll *args:
       cargo h2 build "$iso" --out "$out"
     echo "windows-dll: h2game.dll and its stamp are in $out"
 
-# Build the Xbox app's signed package (ship/platform/xbox/build.sh) [maps=demo|all module=build|skip iso= mappack= halo1= halo3= keys=]
+# Build the Xbox app's signed package (ship/platform/xbox/build.sh) [maps=demo|all module=build|skip iso= mappack= halo1= halo3= custom= customdata= keys=]
 [group('xbox')]
 xbox *args:
     @scripts/device.sh xbox build "$@"
 
-# Build, install and launch on a Dev Mode console [ip= iso= mappack= halo1= halo3= maps= module= keys=]
+# Build, install and launch on a Dev Mode console [ip= iso= mappack= halo1= halo3= custom= customdata= maps= module= keys=]
 [group('xbox')]
 xbox-install *args:
     @scripts/device.sh xbox install "$@"
