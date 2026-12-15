@@ -55,6 +55,10 @@ pub struct Limits {
     /// ([`crate::records::GUEST_PLAYER_SLOTS`]), the rest the store's own ([`Ai::more_player_slots`]);
     /// a count under two is two.
     pub player_slots: u32,
+    /// Actors whose perception is refreshed each tick (`1e2f50` picks the slice; `selected` marks it and
+    /// `262ba0`, `targeting/refresh.rs`, reads the mark). Retail rotates five from the cursor, so with many actors
+    /// one sees a new or moved target late; `u32::MAX` selects every live actor each tick.
+    pub perception_per_tick: u32,
 }
 
 impl Limits {
@@ -78,13 +82,14 @@ impl Limits {
         tidy_items: 256,
         pair_timers: 8,
         player_slots: 2,
+        perception_per_tick: 5,
     };
 
     /// The game's counts: retail's, and a player slot for each slot of the players array
     /// (`sim_players::PLAYER_CAPACITY`, the co-op player limit), so the AI notices, tracks and keeps
-    /// near-object state for every player. A game of one or two players fills slots 0 and 1 as
+    /// near-object state for every player, and every live actor's perception is refreshed each tick. A game of one or two players fills slots 0 and 1 as
     /// retail does and leaves the rest empty.
-    pub const GAME: Self = Self { player_slots: sim_players::PLAYER_CAPACITY, ..Self::RETAIL };
+    pub const GAME: Self = Self { player_slots: sim_players::PLAYER_CAPACITY, perception_per_tick: u32::MAX, ..Self::RETAIL };
 }
 
 impl Default for Limits {
@@ -167,6 +172,13 @@ mod tests {
         after_retail_allocation(&mut ai, RetailAllocator::Squads);
         after_retail_allocation(&mut ai, RetailAllocator::CommandScripts);
         assert_eq!(ai.limits, Limits::RETAIL);
+    }
+
+    #[test]
+    fn retail_refreshes_five_actors_a_tick_and_the_game_every_one() {
+        assert_eq!(Limits::RETAIL.perception_per_tick, 5);
+        assert_eq!(Limits::GAME.perception_per_tick, u32::MAX);
+        assert_eq!(Limits::default(), Limits::GAME);
     }
 
     #[test]
