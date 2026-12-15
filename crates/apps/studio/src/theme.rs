@@ -4979,6 +4979,11 @@ mod icon_glyph_tests {
         ] {
             assert!(missing_glyphs(label).is_empty(), "{label}: {:?}", missing_glyphs(label));
         }
+        // Every key the tag page writes (`ui::tags::keys`), on its words.
+        for key in crate::ui::tags::keys::TAG_PAGE {
+            let tip = crate::ui::tags::keys::tip(key.words, key.id);
+            assert!(missing_glyphs(&tip).is_empty(), "{tip}: {:?}", missing_glyphs(&tip));
+        }
     }
 }
 

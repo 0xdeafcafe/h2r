@@ -1,15 +1,12 @@
-//! A tag's head on the Bench, the same in every lens
-//! (docs/apps/studio/tag-editing.md, "The tag sheet"), on the page kit's
-//! write chip (`controls::write_chip`): the identity (the group's mark,
-//! the name, the group and the whole path, selectable, with Copy), then
-//! navigation and **Tag actions**; the destination (the write chip: the
-//! package and the maps edits reach, the unsaved count, or **Read only**
-//! and why, beside how edits reach a game); then one row with the view
-//! switch (the lenses, and a group's own editors in place of its Tag data
-//! lens), the one search of the form and the preview fold. Actions give
-//! way before the name does, and the path and destination are always drawn.
-use dear_imgui_rs::StyleColor;
-
+//! A tag's head on the Bench, band A of the tag document
+//! (docs/apps/studio/design-standards.md, "The tag document grid";
+//! docs/apps/studio/tag-editing.md, "The head"), the same on every tab:
+//! at the left the kind tile, the title, the kind chip, the scope chip
+//! (where edits go, its menu sets it) and the unsaved count, the path as
+//! crumbs under them with Copy; at the right, laid out from the right
+//! edge leftwards, **Save**, **Tag actions**, **Ask Agent**, a divider and
+//! Back and Forward, all on the title line's centre. How edits reach a
+//! game is the Live tab's and the status bar's, not the head's.
 use super::*;
 use crate::app::frame::Scope;
 use crate::app::live::Target;
@@ -18,102 +15,56 @@ use crate::app::tag_doc::Access;
 use crate::theme::icon;
 use crate::ui::console::TagRequest;
 use crate::ui::tags as sheet;
+use crate::ui::tags::grid::{EDGE, GAP, HEAD_H, HEAD_ROW2_H, HEAD_TWO_ROWS_UNDER};
+use crate::ui::tags::keys;
 
-const PAD: f32 = theme::STRIP_INSET_X;
-/// The type mark's box at the grid's edge, and its glyph's size.
-const MARK: f32 = 20.0;
-const MARK_SIZE: f32 = 18.0;
-/// Where the title starts, from the edge.
-const TITLE_X: f32 = MARK + PAD;
-/// The least of the title kept beside the commands.
-const MIN_TITLE_TEXT: f32 = 112.0;
-const MIN_TITLE: f32 = TITLE_X + MIN_TITLE_TEXT + PAD;
-/// The chevron between the group code and the path, with its gaps.
-const CHEVRON: f32 = 2.0 * PAD;
-/// The least of the path kept beside the title.
-const MIN_PATH: f32 = 80.0;
-/// The most the destination takes on the title's row.
-const DEST_W: f32 = 440.0;
+/// The kind tile: its side, its top, its corner and its glyph's size.
+const TILE: f32 = 32.0;
+const TILE_TOP: f32 = 12.0;
+const TILE_R: f32 = 8.0;
+const TILE_GLYPH: f32 = 18.0;
+/// The title line's top and height, and the path line's.
+const TITLE_TOP: f32 = 8.0;
+const TITLE_H: f32 = 26.0;
+const PATH_TOP: f32 = TITLE_TOP + TITLE_H;
+const PATH_H: f32 = 18.0;
+/// The least of the title kept before the chips give way.
+const MIN_TITLE: f32 = 112.0;
+/// A chip's height, its corner and its inner padding.
+const CHIP_H: f32 = 22.0;
+const CHIP_R: f32 = 11.0;
+const CHIP_PAD: f32 = 8.0;
+/// A chip's dot and the gap after it; a chip's chevron and the gap before it.
+const DOT: f32 = 6.0;
+const DOT_GAP: f32 = 6.0;
+const CHEVRON: f32 = 8.0;
+/// The least the scope chip is cut to: it never drops.
+const MIN_SCOPE: f32 = 72.0;
+/// The commands: their height, Save's fixed width, the nav pair's buttons
+/// and the gap between them, and the divider's height.
+const COMMAND_H: f32 = 26.0;
+const SAVE_W: f32 = 64.0;
+const NAV: f32 = 26.0;
 const NAV_GAP: f32 = 2.0;
-const MIN_REQUEST: f32 = 48.0;
+const DIVIDER_H: f32 = 16.0;
+/// Copy path's button side, and the gap before it.
+const COPY: f32 = 18.0;
+const COPY_GAP: f32 = 4.0;
+/// Under these document widths the head gives way: the Ask and Tag
+/// actions buttons go icon-only, then the path drops its middle crumbs and
+/// the kind chip drops; under [`HEAD_TWO_ROWS_UNDER`] the commands take a
+/// second row.
+const ICONS_UNDER: f32 = 900.0;
+const SHORT_UNDER: f32 = 720.0;
 const TAG_ACTIONS: &str = "Tag actions";
-const BESIDE: &str = "World beside";
 const SAVE: &str = "Save";
-/// The room the destination asks at the right of the path row before it
-/// takes a row of its own: the write chip cuts its target in the middle
-/// to fit what it gets.
-const DEST_MIN: f32 = 320.0;
-/// The least the write chip keeps beside how edits reach a game.
-const CHIP_MIN: f32 = 96.0;
+/// The scope chip's menu's ID (`controls::popup_anchor`).
+const SCOPE_MENU: &str = "##tag-scope-menu";
 
-/// Measure the buttons in their actual faces. Reserve enough title to
-/// recognise the document before putting actions on the same line.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Commands {
-    nav: f32,
-    menu: f32,
-    ask: f32,
-    space: f32,
-}
-
-impl Commands {
-    fn measure(ui: &Ui) -> Self {
-        Self {
-            nav: 2.0 * theme::control_h() + NAV_GAP,
-            menu: theme::menu_button_width(ui, TAG_ACTIONS, false),
-            ask: TagRequest::button_width(ui),
-            space: ui.clone_style().item_spacing()[0],
-        }
-    }
-
-    fn full(&self) -> f32 {
-        self.nav + self.menu + self.ask + 2.0 * self.space
-    }
-
-    fn share_title(&self, width: f32) -> bool {
-        width >= MIN_TITLE + self.full() + self.space + MIN_REQUEST
-    }
-
-    /// Right-align the actual commands, leaving `keep` of the row at its
-    /// left (the title's least, and the destination while it shares the
-    /// row). The menu keeps its chevron and tooltip when the full label
-    /// would crowd out a request.
-    fn place(&self, width: f32, request: f32, square: f32, keep: f32) -> CommandRow {
-        let available = if self.share_title(width) {
-            (width - keep).max(0.0)
-        } else {
-            width
-        };
-        let reserve = if request > 0.0 {
-            self.space + request.min(MIN_REQUEST)
-        } else {
-            0.0
-        };
-        let compact = self.full() + reserve > available;
-        let buttons = self.full() - if compact { self.menu - square } else { 0.0 };
-        let chip = request.min((available - buttons - self.space).max(0.0));
-        let used = buttons + if chip > 0.0 { self.space + chip } else { 0.0 };
-        let start = (width - used).max(0.0);
-        CommandRow {
-            start,
-            ask: start + buttons - self.ask,
-            chip,
-            compact,
-        }
-    }
-}
-
-struct CommandRow {
-    start: f32,
-    ask: f32,
-    chip: f32,
-    compact: bool,
-}
-
-/// What the write chip says, owned: the maps edits reach (the package is
+/// What the scope chip says, owned: the maps edits reach (the package is
 /// the write target's), or why nothing here can be changed.
 #[derive(Clone, Debug, PartialEq)]
-enum Writes {
+pub(super) enum Writes {
     To(String),
     ReadOnly(String),
 }
@@ -121,143 +72,337 @@ enum Writes {
 /// Where an edit goes. `access` is none until the tag's document is read
 /// (the chip names the target meanwhile); `maps` is how many maps hold the
 /// tag, none while the index is not ready.
-fn writes(access: Option<&Access>, scope: &Scope, maps: Option<usize>) -> Writes {
+pub(super) fn writes(access: Option<&Access>, scope: &Scope, maps: Option<usize>) -> Writes {
     match access {
         Some(Access::Read(why)) | Some(Access::None(why)) => return Writes::ReadOnly((*why).to_owned()),
         None | Some(Access::Edit) => {}
     }
-    Writes::To(match (scope, maps) {
+    Writes::To(reach_words(scope, maps))
+}
+
+/// The reach as the scope chip and its menu say it: `<map> only`, `every
+/// map (n)`.
+pub(super) fn reach_words(scope: &Scope, maps: Option<usize>) -> String {
+    match (scope, maps) {
         (Scope::Level(map), _) => format!("{map} only"),
-        (Scope::Everywhere, Some(1)) => "1 map".to_owned(),
-        (Scope::Everywhere, Some(n)) => format!("all {n} maps"),
+        (Scope::Everywhere, Some(n)) => format!("every map ({n})"),
         (Scope::Everywhere, None) => "every map".to_owned(),
-    })
+    }
+}
+
+/// The game a tag of the open map is for, as the kind chip's badge and
+/// the status bar say it; none for Halo 2's own.
+pub(crate) fn foreign_game(app: &App) -> Option<&'static str> {
+    app.loaded_halo1().map(|_| "Halo 1")
 }
 
 fn group_code(key: &tags::repo::TagKey) -> String {
     tags::defs::fourcc_text(key.group)
 }
 
-/// The head on the document grid (docs/apps/studio/design-standards.md,
-/// "The tag document grid"): one row from the grid's edge, every part on
-/// its centre line. The type mark at the edge, the title, the group code,
-/// the path (cut in its middle, whole on hover) and Copy; at the right the
-/// destination (the write chip, Save, how edits reach a game) and the
-/// commands. Where the row has no room for the destination it takes a row
-/// of its own under the title, from the edge; on a dock too narrow for the
-/// title beside the commands, they take one too.
+/// The widths the head's parts take, measured in their fonts.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Header {
-    /// The group code, and what follows the title before the path: the
-    /// gaps, the code, the chevron, and Copy after the path.
-    group_w: f32,
-    fixed: f32,
-    /// The destination shares the title's row.
-    inline: bool,
-    /// The destination's room: inline, at the right before the commands;
-    /// else its own row's width.
-    destination_room: f32,
-    destination_y: f32,
-    /// What the commands leave of the row at its left ([`Commands::place`]).
-    keep: f32,
-    commands: Commands,
-    actions_y: f32,
+struct Widths {
+    title: f32,
+    kind: f32,
+    /// The scope chip whole (or the read-only chip in its place).
+    scope: f32,
+    /// The unsaved chip whole and as its dot and number; 0 when clean.
+    unsaved: f32,
+    unsaved_short: f32,
+    path: f32,
+    actions: f32,
+    actions_icon: f32,
+    ask: f32,
+    ask_icon: f32,
+    /// A waiting request's chip after Ask Agent, 0 for none.
+    ask_chip: f32,
+}
+
+/// A part's left and width, from the document's left edge.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Span {
+    x: f32,
+    w: f32,
+}
+
+impl Span {
+    fn end(self) -> f32 {
+        self.x + self.w
+    }
+}
+
+/// Where the head's parts go in a document `width` wide: every x from the
+/// window's left edge, every top from the head's.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Layout {
     height: f32,
+    /// The commands' top: on the title line, or the second row's.
+    commands_top: f32,
+    title: Span,
+    kind: Option<Span>,
+    scope: Span,
+    unsaved: Option<Span>,
+    unsaved_short: bool,
+    path: Span,
+    /// The path drops its middle crumbs whatever its room.
+    short_path: bool,
+    copy: Span,
+    save: Span,
+    actions: Span,
+    ask: Span,
+    icons: bool,
+    divider: f32,
+    back: Span,
+    forward: Span,
 }
 
-/// Where the identity's parts go on the title's row, from the edge.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Identity {
-    title_room: f32,
-    group_x: f32,
-    path_x: f32,
-    path_room: f32,
-    copy_x: f32,
-}
+impl Layout {
+    fn new(width: f32, w: &Widths) -> Self {
+        let two_rows = width < HEAD_TWO_ROWS_UNDER;
+        let icons = width < ICONS_UNDER;
+        let short = width < SHORT_UNDER;
+        // The commands, from the right edge leftwards.
+        let mut x = width - EDGE;
+        let mut take = |w: f32, gap: f32| {
+            let s = Span { x: x - w, w };
+            x = s.x - gap;
+            s
+        };
+        let save = take(SAVE_W, GAP);
+        let actions = take(if icons { w.actions_icon } else { w.actions }, GAP);
+        let ask_w = if icons { w.ask_icon } else { w.ask } + if w.ask_chip > 0.0 { GAP + w.ask_chip } else { 0.0 };
+        let ask = take(ask_w, GAP);
+        let divider = take(1.0, GAP).x;
+        let forward = take(NAV, NAV_GAP);
+        let back = take(NAV, 0.0);
+        let identity_end = if two_rows { width - EDGE } else { back.x - 2.0 * GAP };
 
-impl Header {
-    fn measure(ui: &Ui, key: &tags::repo::TagKey, width: f32) -> Self {
-        Self::layout(width, theme::control_h(), Commands::measure(ui), theme::caption_width(ui, &group_code(key)))
+        // The identity, from the left edge rightwards.
+        let text_x = EDGE + TILE + GAP;
+        let room = (identity_end - text_x).max(0.0);
+        let chips = |kind: bool, short: bool, scope: f32| {
+            let mut sum = GAP + scope;
+            if kind {
+                sum += GAP + w.kind;
+            }
+            if w.unsaved > 0.0 {
+                sum += GAP + if short { w.unsaved_short } else { w.unsaved };
+            }
+            sum
+        };
+        let mut kind_on = !short;
+        let mut unsaved_short = false;
+        if w.title + chips(kind_on, false, w.scope) > room {
+            unsaved_short = true;
+        }
+        if w.title + chips(kind_on, true, w.scope) > room {
+            kind_on = false;
+        }
+        let title_w = w.title.min((room - chips(kind_on, unsaved_short, w.scope)).max(MIN_TITLE.min(w.title)));
+        // The scope chip never drops: past the title's least it is cut.
+        let scope_w = w.scope.min((room - title_w - chips(kind_on, unsaved_short, 0.0)).max(MIN_SCOPE));
+        let title = Span { x: text_x, w: title_w };
+        let mut at = title.end() + GAP;
+        let kind = kind_on.then(|| {
+            let s = Span { x: at, w: w.kind };
+            at = s.end() + GAP;
+            s
+        });
+        let scope = Span { x: at, w: scope_w };
+        at = scope.end() + GAP;
+        let unsaved = (w.unsaved > 0.0).then(|| Span { x: at, w: if unsaved_short { w.unsaved_short } else { w.unsaved } });
+        let path_room = (identity_end - text_x - COPY_GAP - COPY).max(0.0);
+        let path = Span { x: text_x, w: w.path.min(path_room) };
+        let copy = Span { x: path.end() + COPY_GAP, w: COPY };
+        Self {
+            height: HEAD_H + if two_rows { HEAD_ROW2_H } else { 0.0 },
+            commands_top: if two_rows { HEAD_H + ((HEAD_ROW2_H - COMMAND_H) * 0.5).round() } else { TITLE_TOP },
+            title,
+            kind,
+            scope,
+            unsaved,
+            unsaved_short,
+            path,
+            short_path: short,
+            copy,
+            save,
+            actions,
+            ask,
+            icons,
+            divider,
+            back,
+            forward,
+        }
     }
 
-    fn layout(width: f32, row: f32, commands: Commands, group_w: f32) -> Self {
-        let top = theme::STRIP_INSET_Y;
-        let fixed = PAD + group_w + CHEVRON + PAD + row;
-        let share = commands.share_title(width);
-        // The commands take at least their buttons and a request's least.
-        let reserve = commands.full() + commands.space + MIN_REQUEST;
-        let identity_min = TITLE_X + MIN_TITLE_TEXT + fixed + MIN_PATH;
-        let inline_room = width - reserve - PAD - identity_min - PAD;
-        let inline = share && inline_room >= DEST_MIN;
-        let destination_room = if inline { inline_room.min(DEST_W) } else { width };
-        let keep = if inline { identity_min + PAD + destination_room + PAD } else { MIN_TITLE };
-        let actions_y = if share { top } else { top + row };
-        let destination_y = if inline { top } else { actions_y + row };
-        let height = actions_y.max(destination_y) + row + top;
-        Self { group_w, fixed, inline, destination_room, destination_y, keep, commands, actions_y, height }
+    /// The identity's parts on the title line, left to right.
+    #[cfg(test)]
+    fn identity(&self) -> Vec<Span> {
+        let mut out = vec![self.title];
+        out.extend(self.kind);
+        out.push(self.scope);
+        out.extend(self.unsaved);
+        out
     }
 
-    /// The identity on the title's row ending at `end` (where the
-    /// destination or the commands start, less a gap): the title whole
-    /// while the path keeps [`MIN_PATH`], the path the rest.
-    fn identity(&self, end: f32, title_w: f32, path_w: f32) -> Identity {
-        let room = (end - TITLE_X - self.fixed).max(0.0);
-        let title_room = title_w.min((room - MIN_PATH.min(path_w)).max(MIN_TITLE_TEXT.min(title_w))).min(room);
-        let group_x = TITLE_X + title_room + PAD;
-        let path_x = group_x + self.group_w + CHEVRON;
-        let path_room = (room - title_room).clamp(0.0, path_w);
-        Identity { title_room, group_x, path_x, path_room, copy_x: path_x + path_room + PAD }
+    /// The commands, left to right.
+    #[cfg(test)]
+    fn commands(&self) -> [Span; 5] {
+        [self.back, self.forward, self.ask, self.actions, self.save]
     }
 }
 
 /// The head's height in a Bench `width` points wide.
-pub(super) fn height(ui: &Ui, link: &frame::Link, width: f32) -> f32 {
-    let Address::Tag { key, .. } = &link.address else {
-        return HEAD_ROW;
-    };
-    let inner = width - 2.0 * crate::ui::tags::grid::INSET;
-    Header::measure(ui, key, inner).height + HEAD_ROW
-}
-
-/// This describes the transport. A connected game can still have edits
-/// that need the next spawn, a rebuild, or the owner's intervention.
-fn delivery(
-    target: Target,
-    issue: Option<crate::play::issues::Kind>,
-) -> (&'static str, &'static str) {
-    use crate::play::issues::Kind;
-    match (target, issue) {
-        (_, Some(Kind::Mismatch | Kind::Refused)) => (
-            "Blocked",
-            "The game refused an edit. See Pending edits for details.",
-        ),
-        (_, Some(Kind::Reload)) => (
-            "Reload needed",
-            "The game needs a map reload to apply this edit.",
-        ),
-        (Target::Off, _) => (
-            "Draft",
-            "Local preview only. Open the same map in the game to see live edits.",
-        ),
-        (Target::Attached { edit: false }, _) => {
-            ("View only", "Sending edits to the attached game is off.")
-        }
-        (_, Some(Kind::Waiting)) => ("Pending", "An edit is waiting for the game."),
-        _ => (
-            "Live edits",
-            "Sending supported edits as you work. Some fields take effect at the next use or spawn.",
-        ),
+pub(super) fn height(link: &frame::Link, width: f32) -> f32 {
+    match &link.address {
+        Address::Tag { .. } => HEAD_H + if width < HEAD_TWO_ROWS_UNDER { HEAD_ROW2_H } else { 0.0 },
+        _ => HEAD_ROW,
     }
 }
 
+/// How edits reach a game, in a word and a sentence: the status bar's and
+/// the Live tab's. A connected game can still have edits that need the
+/// next spawn, a rebuild, or the owner's intervention.
+pub(crate) fn delivery(target: Target, issue: Option<crate::play::issues::Kind>) -> (&'static str, &'static str) {
+    use crate::play::issues::Kind;
+    match (target, issue) {
+        (_, Some(Kind::Mismatch | Kind::Refused)) => ("Blocked", "The game refused an edit. See Pending edits for details."),
+        (_, Some(Kind::Reload)) => ("Reload needed", "The game needs a map reload to apply this edit."),
+        (Target::Off, _) => ("Draft", "Local preview only. Open the same map in the game to see live edits."),
+        (Target::Attached { edit: false }, _) => ("View only", "Sending edits to the attached game is off."),
+        (_, Some(Kind::Waiting)) => ("Pending", "An edit is waiting for the game."),
+        _ => ("Live edits", "Sending supported edits as you work. Some fields take effect at the next use or spawn."),
+    }
+}
+
+/// The game issue of tag `id` that matters most: a refusal over a reload
+/// over a wait.
+pub(crate) fn issue_of(app: &App, id: map::TagId) -> Option<crate::play::issues::Kind> {
+    let link = app.pairing.link.as_ref()?;
+    link.issues
+        .iter()
+        .filter(|r| r.target["tag"].as_u64() == Some(u64::from(id.0)))
+        .max_by_key(|r| match r.kind {
+            crate::play::issues::Kind::Waiting => 0,
+            crate::play::issues::Kind::Reload => 1,
+            _ => 2,
+        })
+        .map(|r| r.kind)
+}
+
+/// The scope chip's dot: the tag as its file, unsaved changes, or saved
+/// into the package.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Dot {
+    Clean,
+    Unsaved,
+    Saved,
+}
+
+/// One chip of the head: a rounded fill, a dot or a glyph, the words, a
+/// chevron when it opens a menu.
+struct Chip<'a> {
+    fill: [f32; 4],
+    edge: Option<[f32; 4]>,
+    dot: Option<Dot>,
+    glyph: Option<&'a str>,
+    text: &'a str,
+    chevron: bool,
+}
+
+impl Chip<'_> {
+    /// The chip's width with its words whole.
+    fn width(&self, ui: &Ui) -> f32 {
+        let mut w = 2.0 * CHIP_PAD + theme::caption_width(ui, self.text);
+        if self.dot.is_some() {
+            w += DOT + DOT_GAP;
+        }
+        if let Some(g) = self.glyph {
+            w += ui.calc_text_size(g)[0] + DOT_GAP;
+        }
+        if self.chevron {
+            w += DOT_GAP + CHEVRON;
+        }
+        w.ceil()
+    }
+
+    /// Draw it `w` wide at screen `at` (its top-left) under `id`; its words
+    /// cut in the middle to fit. Whether it was clicked.
+    fn draw(&self, ui: &Ui, id: &str, at: [f32; 2], w: f32) -> bool {
+        ui.set_cursor_screen_pos(at);
+        let clicked = ui.invisible_button(id, [w.max(1.0), CHIP_H]);
+        let hot = ui.is_item_hovered();
+        let dl = theme::paint();
+        let [x, y] = at;
+        let fill = if hot && self.chevron { theme::CONTROL_HOVER } else { self.fill };
+        dl.add_rect([x, y], [x + w, y + CHIP_H], fill).rounding(CHIP_R).filled(true).build();
+        if let Some(edge) = self.edge {
+            dl.add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + CHIP_H - 0.5], edge).rounding(CHIP_R).build();
+        }
+        let mid = y + CHIP_H * 0.5;
+        let mut tx = x + CHIP_PAD;
+        if let Some(dot) = self.dot {
+            let c = [tx + DOT * 0.5, mid];
+            match dot {
+                Dot::Clean => dl.add_circle(c, DOT * 0.5 - 0.5, theme::FAINT).build(),
+                Dot::Unsaved => dl.add_circle(c, DOT * 0.5, theme::WARN).filled(true).build(),
+                Dot::Saved => dl.add_circle(c, DOT * 0.5, theme::OK).filled(true).build(),
+            }
+            tx += DOT + DOT_GAP;
+        }
+        if let Some(g) = self.glyph {
+            let size = ui.calc_text_size(g);
+            dl.add_text([tx, (mid - size[1] * 0.5).round()], theme::TEXT, g);
+            tx += size[0] + DOT_GAP;
+        }
+        let end = x + w - CHIP_PAD - if self.chevron { DOT_GAP + CHEVRON } else { 0.0 };
+        let shown = theme::fit_middle(ui, self.text, (end - tx).max(0.0));
+        theme::caption_text(ui, &dl, [tx, (mid - theme::CAPTION_SIZE * 0.5).round() - 1.0], theme::TEXT, &shown);
+        if self.chevron {
+            theme::chevron_on(&dl, [x + w - CHIP_PAD - CHEVRON * 0.5, mid], theme::Chevron::Down, 3.5, theme::DIM);
+        }
+        clicked
+    }
+}
+
+/// The soft fill of a kind's ink: the tile's and the kind chip's.
+fn soft(ink: [f32; 4]) -> [f32; 4] {
+    let t = 0.2;
+    let [r, g, b, _] = theme::HEADER;
+    [r + (ink[0] - r) * t, g + (ink[1] - g) * t, b + (ink[2] - b) * t, 1.0]
+}
+
+/// The folders and name of `path` as crumbs, cut to `room` (at `measure`'s
+/// widths, the separators' included): whole while they fit, else the
+/// middle crumbs give way to `…` from the inside out, keeping the first
+/// and the last two. `short` keeps only those.
+fn crumbs(path: &str, room: f32, short: bool, measure: impl Fn(&str) -> f32) -> Vec<String> {
+    let parts: Vec<&str> = path.split('\\').filter(|p| !p.is_empty()).collect();
+    let sep = measure(CRUMB_SEP);
+    let width = |list: &[String]| list.iter().map(|s| measure(s)).sum::<f32>() + sep * list.len().saturating_sub(1) as f32;
+    let whole: Vec<String> = parts.iter().map(|p| (*p).to_owned()).collect();
+    if parts.len() <= 3 || (!short && width(&whole) <= room) {
+        return whole;
+    }
+    // Keep `head` crumbs from the start and the last two.
+    let mut head = if short { 1 } else { parts.len() - 3 };
+    loop {
+        let mut list: Vec<String> = parts[..head].iter().map(|p| (*p).to_owned()).collect();
+        list.push(theme::ELLIPSIS.to_owned());
+        list.extend(parts[parts.len() - 2..].iter().map(|p| (*p).to_owned()));
+        if head <= 1 || width(&list) <= room {
+            return list;
+        }
+        head -= 1;
+    }
+}
+
+/// Between two crumbs of the path line.
+const CRUMB_SEP: &str = " \u{203a} ";
+
 impl Studio {
-    pub(super) fn tag_head_rows(
-        &mut self,
-        ui: &Ui,
-        app: &mut App,
-        l: &frame::Link,
-        actions: &mut Vec<Action>,
-    ) {
+    pub(super) fn tag_head_rows(&mut self, ui: &Ui, app: &mut App, l: &frame::Link, actions: &mut Vec<Action>) {
         let Address::Tag { key, .. } = &l.address else {
             return;
         };
@@ -266,53 +411,57 @@ impl Studio {
         let here = app.loaded_map().map(str::to_owned);
         let name = frame::display_name(&l.address, here.as_deref());
         let tag = ::workspace::edits::key_text(key);
-        // The document grid's edge: the head stands at the inset the body
-        // under it draws at, whatever this window's own padding.
-        let shift = ui.cursor_pos()[0] - crate::ui::tags::grid::INSET;
-        let width = ui.content_region_avail()[0] + 2.0 * shift;
-        let [x0, y0] = [ui.cursor_pos()[0] - shift, ui.cursor_pos()[1]];
-        let [sx, sy] = [ui.cursor_screen_pos()[0] - shift, ui.cursor_screen_pos()[1]];
-        let head = Header::measure(ui, key, width);
-        let row = theme::control_h();
-        let request = TagRequest::current(app);
-        let commands = head.commands.place(width, request.chip_width(ui), row, head.keep);
-        let inset = crate::ui::tags::grid::INSET;
-        let dl = ui.get_window_draw_list();
-        dl.add_rect(
-            [sx - inset, sy],
-            [sx + width + inset, sy + head.height],
-            theme::INPUT,
-        )
-        .filled(true)
-        .build();
-        let rule = sy + head.height - 0.5;
-        dl.add_line([sx, rule], [sx + width, rule], theme::RULE)
-            .build();
-        drop(dl);
+        let [sx, sy] = ui.window_pos();
+        let width = ui.window_size()[0];
+        let id = tag_api::find_tag(app.shown_tags(), &tag);
+        let entry = id.and_then(|id| app.shown_tags().tag(id).cloned());
 
-        // One row from the grid's edge, every part on its centre line: the
-        // type mark, the title, the group code and the path. The group
-        // code stays even where two types share a mark.
-        let (glyph, colour) = theme::type_glyph::tag(key.group);
+        // Where edits go, and what is unsaved.
+        let maps = app.index().ok().and_then(|ix| ix.reach(&l.address)).map(|m| m.len());
+        let package_id = app.write_target_name();
+        let package = crate::app::patch_store::package_label(&package_id).to_owned();
+        // A browsed map's edit is saved over that map alone.
+        let scope = app.browsing().map_or_else(|| l.scope.clone(), |m| Scope::Level(m.to_owned()));
+        let target = writes(entry.as_ref().map(|t| &t.access), &scope, maps);
+        let editable = entry.as_ref().is_some_and(|t| t.access == Access::Edit);
+        let unsaved = match id {
+            Some(id) if editable => sheet::changes::unsaved(app, &mut self.tags.changes, id),
+            _ => 0,
+        };
+        let unsaved = if unsaved == controls::UNCOUNTED { 0 } else { unsaved };
+        let saved = app.edited_for(&tag, &package_id).patches.last().is_some();
+        let dot = match (unsaved, saved) {
+            (n, _) if n > 0 => Dot::Unsaved,
+            (_, true) => Dot::Saved,
+            _ => Dot::Clean,
+        };
+
+        // The parts, measured.
+        let (glyph, ink) = theme::type_glyph::tag(key.group);
         let group = group_code(key);
-        let kind = crate::app::kinds::group_word(key.group).unwrap_or(&group);
-        let top = y0 + theme::STRIP_INSET_Y;
-        let centre = |line: f32| top + ((row - line) * 0.5).round();
-        {
-            let _icon = theme::icon_size(ui, MARK_SIZE);
-            // The mark's ink on the edge.
-            let h = ui.calc_text_size(glyph)[1];
-            ui.set_cursor_pos([x0, centre(h)]);
-            ui.text_colored(colour, glyph);
-        }
-        ui.set_item_tooltip(format!("{kind} ({group})"));
-        // The identity ends where the destination or the commands start.
-        let end = if head.actions_y != theme::STRIP_INSET_Y {
-            width
-        } else if head.inline {
-            commands.start - PAD - head.destination_room - PAD
-        } else {
-            commands.start - PAD
+        let kind_word = crate::app::kinds::group_word(key.group).unwrap_or(&group).to_owned();
+        let kind_text = match foreign_game(app) {
+            Some(game) => format!("{group} \u{b7} {game}"),
+            None => group.clone(),
+        };
+        let kind_chip = Chip { fill: soft(ink), edge: None, dot: None, glyph: None, text: &kind_text, chevron: false };
+        let scope_text = match &target {
+            Writes::To(reach) => format!("{package} \u{b7} {reach}"),
+            Writes::ReadOnly(_) => "Read only".to_owned(),
+        };
+        let scope_chip = match &target {
+            Writes::To(_) => Chip { fill: theme::CONTROL, edge: Some(theme::LINE_STRONG), dot: Some(dot), glyph: None, text: &scope_text, chevron: true },
+            Writes::ReadOnly(_) => Chip { fill: theme::INFO_SOFT, edge: None, dot: None, glyph: Some(icon::EYE), text: &scope_text, chevron: false },
+        };
+        let unsaved_text = format!("{unsaved} unsaved");
+        let unsaved_short_text = unsaved.to_string();
+        let unsaved_chip = |short: bool| Chip {
+            fill: theme::WARN_SOFT,
+            edge: None,
+            dot: Some(Dot::Unsaved),
+            glyph: None,
+            text: if short { unsaved_short_text.as_str() } else { unsaved_text.as_str() },
+            chevron: false,
         };
         let title_w = {
             let _title = ui.push_font(self.fonts.title);
@@ -320,356 +469,268 @@ impl Studio {
         };
         let path_w = {
             let _font = ui.push_font(self.fonts.caption);
-            ui.calc_text_size(&key.path)[0]
+            ui.calc_text_size(key.path.replace('\\', CRUMB_SEP))[0]
         };
-        let identity = head.identity(end, title_w, path_w);
+        let request = TagRequest::current(app);
+        let widths = Widths {
+            title: title_w.ceil(),
+            kind: kind_chip.width(ui),
+            scope: scope_chip.width(ui),
+            unsaved: if unsaved > 0 { unsaved_chip(false).width(ui) } else { 0.0 },
+            unsaved_short: if unsaved > 0 { unsaved_chip(true).width(ui) } else { 0.0 },
+            path: path_w.ceil(),
+            actions: theme::menu_button_width(ui, TAG_ACTIONS, false),
+            actions_icon: theme::menu_button_width(ui, "", false),
+            ask: TagRequest::width_as(ui, false),
+            ask_icon: TagRequest::width_as(ui, true),
+            ask_chip: request.chip_width(ui),
+        };
+        let head = Layout::new(width, &widths);
+
+        // The band, and the kind tile.
+        let tile = [sx + EDGE, sy + TILE_TOP];
+        {
+            let dl = theme::paint();
+            dl.add_rect([sx, sy], [sx + width, sy + head.height], theme::HEADER).filled(true).build();
+            dl.add_rect(tile, [tile[0] + TILE, tile[1] + TILE], soft(ink)).rounding(TILE_R).filled(true).build();
+        }
+        {
+            let _icon = theme::icon_size(ui, TILE_GLYPH);
+            let size = ui.calc_text_size(glyph);
+            ui.set_cursor_screen_pos([(tile[0] + (TILE - size[0]) * 0.5).round(), (tile[1] + (TILE - size[1]) * 0.5).round()]);
+            ui.text_colored(ink, glyph);
+        }
+        ui.set_cursor_screen_pos(tile);
+        ui.invisible_button("##tag-head-tile", [TILE, TILE]);
+        ui.set_item_tooltip(format!("{kind_word} ({group})"));
+
+        // The title line: every part on its centre.
+        let line_mid = sy + TITLE_TOP + TITLE_H * 0.5;
+        let chip_top = (line_mid - CHIP_H * 0.5).round();
         {
             let _title = ui.push_font(self.fonts.title);
-            ui.set_cursor_pos([x0 + TITLE_X, centre(ui.text_line_height())]);
-            let shown = controls::fit_text(ui, &name, identity.title_room);
-            let cut = shown != name;
-            ui.text_colored(theme::TEXT, shown);
-            // Whole on hover only when cut: a tooltip that repeats the
-            // title just covers the lens tabs under it.
-            if cut {
+            let shown = controls::fit_text(ui, &name, head.title.w);
+            ui.set_cursor_screen_pos([sx + head.title.x, (line_mid - ui.text_line_height() * 0.5).round()]);
+            ui.text_colored(theme::TEXT, &shown);
+            if shown != name {
                 ui.set_item_tooltip(&name);
             }
         }
+        if let Some(k) = head.kind {
+            kind_chip.draw(ui, "##tag-head-kind", [sx + k.x, chip_top], k.w);
+            ui.set_item_tooltip(format!("{kind_word} ({group})"));
+        }
+        let scope_at = [sx + head.scope.x, chip_top];
+        let scope_clicked = scope_chip.draw(ui, "##tag-scope", scope_at, head.scope.w);
+        let scope_rect = controls::popup_anchor::last_item_rect(ui);
+        match &target {
+            Writes::To(_) => ui.set_item_tooltip(format!("Edits go to {scope_text}. Click to change where")),
+            Writes::ReadOnly(why) => ui.set_item_tooltip(why),
+        }
+        self.tags.drawn.chip = Some(([scope_at[0], scope_at[1], scope_at[0] + head.scope.w, scope_at[1] + CHIP_H], scope_text.clone()));
+        if scope_clicked && matches!(target, Writes::To(_)) {
+            controls::open_popup_from(ui, SCOPE_MENU, scope_rect);
+        }
+        if let Some(u) = head.unsaved {
+            if unsaved_chip(head.unsaved_short).draw(ui, "##tag-head-unsaved", [sx + u.x, chip_top], u.w) {
+                select_lens(app, "changes");
+            }
+            ui.set_item_tooltip(format!("{} not saved: show them in Changes", frame::plural(unsaved, "change", "changes")));
+        }
 
-        // The path as stored, selectable with no input box around it while
-        // it is whole; cut in its middle where it does not fit, whole on
-        // hover. Copy takes the entire path either way.
+        // The path line: the crumbs, then Copy.
+        let path_mid = sy + PATH_TOP + PATH_H * 0.5;
         {
             let _font = ui.push_font(self.fonts.caption);
-            let text_y = centre(ui.text_line_height());
-            ui.set_cursor_pos([x0 + identity.group_x, text_y]);
-            ui.text_colored(theme::DIM, &group);
-            ui.set_item_tooltip(format!("{kind} ({group})"));
-            theme::chevron_on(
-                &theme::paint(),
-                [sx + identity.path_x - PAD, sy + theme::STRIP_INSET_Y + row * 0.5],
-                theme::Chevron::Right,
-                4.0,
-                theme::FAINT,
-            );
-            if identity.path_room >= path_w {
-                let mut path = key.path.clone();
-                let _bare = ui.push_style_color(StyleColor::FrameBg, [0.0; 4]);
-                let _ink = ui.push_style_color(StyleColor::Text, theme::DIM);
-                let _border = ui.push_style_var(StyleVar::FrameBorderSize(0.0));
-                let _pad = ui.push_style_var(StyleVar::FramePadding([0.0, text_y - top]));
-                ui.set_cursor_pos([x0 + identity.path_x, top]);
-                ui.set_next_item_width(path_w + 2.0);
-                ui.input_text("##tag-path-0", &mut path).read_only(true).build();
-            } else if identity.path_room > 0.0 {
-                ui.set_cursor_pos([x0 + identity.path_x, text_y]);
-                ui.text_colored(theme::DIM, theme::fit_middle(ui, &key.path, identity.path_room));
-                // The whole path on hover only where it is cut.
-                ui.set_item_tooltip(&key.path);
+            let measure = |s: &str| ui.calc_text_size(s)[0];
+            let list = crumbs(&key.path, head.path.w, head.short_path, measure);
+            let text_y = (path_mid - ui.text_line_height() * 0.5).round();
+            let start = sx + head.path.x;
+            let mut x = start;
+            {
+                let dl = theme::paint();
+                for (i, crumb) in list.iter().enumerate() {
+                    if i > 0 {
+                        dl.add_text([x, text_y], theme::DISABLED, CRUMB_SEP);
+                        x += measure(CRUMB_SEP);
+                    }
+                    dl.add_text([x, text_y], theme::FAINT, crumb);
+                    x += measure(crumb);
+                }
             }
+            ui.set_cursor_screen_pos([start, text_y]);
+            ui.invisible_button("##tag-head-path", [(x - start).max(1.0), ui.text_line_height()]);
+            ui.set_item_tooltip(&key.path);
+            let copy_at = [(start + (x - start).min(head.path.w) + COPY_GAP).round(), (path_mid - COPY * 0.5).round()];
+            if copy_button(ui, "##tag-path-copy", copy_at) {
+                crate::ui::interact::set_system_text(ui, &tag);
+            }
+            ui.set_item_tooltip("Copy path");
         }
-        ui.set_cursor_pos([x0 + identity.copy_x, top]);
-        if controls::tool(ui, icon::COPY, "tag-path-copy", false, false) {
-            crate::ui::interact::set_system_text(ui, &key.path);
-        }
-        ui.set_item_tooltip("Copy the path");
 
-        let action_y = y0 + head.actions_y;
-        ui.set_cursor_pos([x0 + commands.start, action_y]);
-        for (id, tip, forward, dir) in [
-            (
-                "bench-back",
-                "Back to the tag before (Cmd+[, mouse button 4)",
-                false,
-                theme::Chevron::Left,
-            ),
-            (
-                "bench-forward",
-                "Forward (Cmd+], mouse button 5)",
-                true,
-                theme::Chevron::Right,
-            ),
+        // The commands, on the title line's centre (or the second row's).
+        let top = sy + head.commands_top;
+        for (span, tip, forward, dir) in [
+            (head.back, keys::tip("Back", "back"), false, theme::Chevron::Left),
+            (head.forward, keys::tip("Forward", "forward"), true, theme::Chevron::Right),
         ] {
+            ui.set_cursor_screen_pos([sx + span.x, top]);
             let off = ui.begin_disabled_with_cond(!can_step(app, forward));
-            if theme::chevron_button(ui, id, tip, dir) {
+            if theme::chevron_button(ui, if forward { "bench-forward" } else { "bench-back" }, &tip, dir) {
                 step(app, forward);
             }
             off.end();
             history_menu(ui, app, here.as_deref());
-            if !forward {
-                ui.same_line_with_spacing(0.0, NAV_GAP);
-            }
         }
-        let back = match (app.browsing().map(str::to_owned), &here) {
-            (Some(map), _) => Some((format!("Open {map}"), Some(map))),
-            (None, Some(map)) if app.session.is_open() => Some((format!("Back to {map}"), None)),
-            _ => None,
-        };
-        let world = !repository(app) && (map_is_visible(app) || app.loaded_halo1().is_some());
-        let mut beside = !home_parked(app);
-        let behind = app
-            .frame
-            .chain
-            .cursor
-            .filter(|c| *c > 0)
-            .and_then(|c| app.frame.chain.links.get(c - 1))
-            .map(|link| {
-                crate::app::crumbs::own_name(link, here.as_deref()).map_or_else(
-                    || frame::display_name(&link.address, here.as_deref()),
-                    str::to_owned,
-                )
-            });
-        let mut open_map = false;
-        let mut go_behind = false;
-        let mut toggled = false;
-        let mut open_scenario = false;
-        let id = tag_api::find_tag(app.shown_tags(), &tag);
-        let entry = id.and_then(|id| app.shown_tags().tag(id).cloned());
-        let editable = entry.as_ref().is_some_and(|t| t.access == Access::Edit);
-        let scenario = key.group.0 == *b"scnr" && l.lens != "primary";
-        ui.set_cursor_pos([
-            x0 + commands.start + head.commands.nav + head.commands.space,
-            action_y,
-        ]);
-        let menu = if commands.compact { "" } else { TAG_ACTIONS };
-        if let Some(_menu) = controls::menu(ui, menu, "tag-head-more", "The tag's facts, where edits reach, export and World") {
-            // The facts the sheet no longer spends a row on: the size and
-            // the BSP, the developer facts on hover, and a shared map's note.
-            if let Some(t) = &entry {
-                let (words, dev) = sheet::facts(app, t);
-                ui.text_disabled(&words);
-                ui.set_item_tooltip(&dev);
-                if let Some(note) = app.tag_shared_note(t.id) {
-                    let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + 280.0);
-                    ui.text_wrapped(format!("Shared: {note}"));
-                }
-                ui.separator();
-            }
-            if editable {
-                sheet::scope_items(ui, app, &mut self.tags, key, &l.scope);
-                ui.separator();
-            }
-            if scenario {
-                open_scenario = ui.selectable_config("Open scenario###tag-open-scenario").build();
-            }
-            if world
-                && ui
-                    .selectable_config(format!("{BESIDE}###tag-world-beside"))
-                    .selected(beside)
-                    .build()
-            {
-                beside = !beside;
-                toggled = true;
-            }
-            if let Some((label, _)) = &back {
-                open_map = ui
-                    .selectable_config(format!("{label}###bench-back-to-map"))
-                    .build();
-            }
-            if let Some(label) = &behind {
-                go_behind = ui
-                    .selectable_config(format!("Back to {label}###bench-crumb-behind"))
-                    .build();
-            }
-            if ui.selectable_config("New tag\u{2026}###tag-head-new").build() {
-                // The one New tag flow, seeded from this link (C10): the
-                // scope its edits write to, its type and its folder, not the
-                // map loaded behind it.
-                let scope = match &l.scope {
-                    Scope::Level(map) => crate::app::assets::NewTagScope::Map(map.clone()),
-                    Scope::Everywhere => crate::app::assets::NewTagScope::Repository,
-                };
-                let folder = key.path.rsplit_once('\\').map(|(folder, _)| format!("{folder}\\"));
-                let context = crate::app::assets::NewTagContext { package: None, folder, group: Some(key.group) };
-                crate::ui::new_tag::open_with(app, scope, context);
-            }
-            crate::ui::bring::strip(ui, app, &tag);
-            if let Some(t) = &entry {
-                ui.separator();
-                sheet::tag_menu_items(ui, app, &mut self.tags, t, self.dialogs, actions);
-            }
+        {
+            let x = (sx + head.divider).round() + 0.5;
+            let mid = top + COMMAND_H * 0.5;
+            theme::paint().add_line([x, mid - DIVIDER_H * 0.5], [x, mid + DIVIDER_H * 0.5], theme::LINE).build();
         }
-        ui.set_cursor_pos([x0 + commands.ask, action_y]);
-        request.draw(ui, commands.chip, actions);
-        if go_behind {
-            step(app, false);
+        ui.set_cursor_screen_pos([sx + head.ask.x, top]);
+        request.draw_as(ui, head.icons, widths.ask_chip, actions);
+        ui.set_cursor_screen_pos([sx + head.actions.x, top]);
+        let menu_text = if head.icons { "" } else { TAG_ACTIONS };
+        if let Some(_menu) = controls::menu(ui, menu_text, "tag-head-more", TAG_ACTIONS) {
+            self.tag_actions(ui, app, l, entry.as_ref(), unsaved, maps, actions);
         }
-        if toggled {
-            app.frame.world_beside = Some(beside);
+        ui.set_cursor_screen_pos([sx + head.save.x, top]);
+        let none = unsaved == 0 || !matches!(target, Writes::To(_)) || id.is_none();
+        let off = ui.begin_disabled_with_cond(none);
+        let kind = if none { theme::ButtonKind::Secondary } else { theme::ButtonKind::Primary };
+        let pressed = kind.draw_sized(ui, format!("{SAVE}###tag-save"), SAVE_W);
+        off.end();
+        if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
+            ui.tooltip_text(if none { "Nothing to save".to_owned() } else { keys::tip(&format!("Save to {scope_text}"), "save") });
         }
-        if open_map {
-            match back.and_then(|(_, map)| map) {
-                Some(map) => app.dispatch(Action::SelectMap(map)),
-                None => show_map(app),
-            }
-        }
-        // A scenario's tag lenses lead back to the level, its World view.
-        if open_scenario {
-            if let Some(map) = app.browsing() {
-                actions.push(Action::SelectMap(map.into()));
-            } else if let Some(c) = app.frame.chain.cursor
-                && let Some(link) = app.frame.chain.links.get_mut(c)
-            {
-                link.lens = "primary".into();
-            }
+        if pressed {
+            app.dispatch(Action::Save);
         }
 
-        // Inline, the destination ends a gap before the commands; on a row
-        // of its own it starts at the edge.
-        let (dest_x, dest_room) = if head.inline {
-            (commands.start - PAD - head.destination_room, head.destination_room)
-        } else {
-            (0.0, width)
-        };
-        self.tag_destination(ui, app, l, id, [x0 + dest_x, y0 + head.destination_y], dest_room, head.inline);
-        self.tag_view_row(ui, app, l, key, id, [x0, y0 + head.height], width);
+        // The tab row under the head (band B).
+        self.tag_view_row(ui, app, l, key, id, [EDGE, head.height], width - 2.0 * EDGE);
+
+        // The scope menu, hung from the chip, and the actions' dialogs.
+        if editable {
+            self.scope_menu(ui, app, key, &scope, maps, &package_id);
+        }
+        crate::ui::bring::dialog(ui, app);
+        self.tag_action_dialogs(ui, app, entry.as_ref(), actions);
         self.tags.drawn.top = sy;
-        self.tags.drawn.bottom = sy + head.height + HEAD_ROW;
+        self.tags.drawn.bottom = sy + head.height;
     }
 
-    /// The destination: the page kit's write chip (the package and the
-    /// maps edits reach, the unsaved count, or **Read only** with the
-    /// reason as its tooltip), then how edits reach a game, in `room` from
-    /// `at`. On the title's row (`inline`) it stands at the room's right,
-    /// before the commands; else on a row of its own from the edge. The
-    /// chip cuts its target to fit and is never left out.
-    #[allow(clippy::too_many_arguments)]
-    fn tag_destination(
-        &mut self,
-        ui: &Ui,
-        app: &mut App,
-        l: &frame::Link,
-        id: Option<map::TagId>,
-        [dest_x, y]: [f32; 2],
-        room: f32,
-        inline: bool,
-    ) {
-        let row = theme::control_h();
-        let maps = app
-            .index()
-            .ok()
-            .and_then(|ix| ix.reach(&l.address))
-            .map(|m| m.len());
-        // The write target as the page kit names it ("Local scratch"), and
-        // the last patch written there for this tag: shown apart from the
-        // map's own changes, which a save to a package never clears.
-        let target_id = app.write_target_name();
-        let package = crate::app::patch_store::package_label(&target_id).to_owned();
-        let patch = match &l.address {
-            Address::Tag { key, .. } => app
-                .edited_for(&::workspace::edits::key_text(key), &target_id)
-                .patches
-                .last()
-                .map(|p| p.id.clone()),
-            _ => None,
-        };
-        let (target, editable) = {
-            let doc = app.shown_tags();
-            let entry = id.and_then(|id| doc.tag(id));
-            // A browsed map's edit is saved over that map alone.
-            let scope = app.browsing().map_or_else(|| l.scope.clone(), |m| Scope::Level(m.to_owned()));
-            let target = writes(entry.map(|t| &t.access), &scope, maps);
-            (target, entry.is_some_and(|t| t.access == Access::Edit))
-        };
-        // The Changes account's count (`tags::changes`): the drawer's and the
-        // lens's number too.
-        let unsaved = match id {
-            Some(id) if editable => sheet::changes::unsaved(app, &mut self.tags.changes, id),
-            _ => 0,
-        };
-        let (chip, words) = match &target {
-            Writes::To(scope) => (
-                match patch.as_deref() {
-                    Some(patch) if unsaved != controls::UNCOUNTED => {
-                        controls::WriteChip::Patched { package: &package, scope: scope.as_str(), changes: unsaved, patch }
-                    }
-                    _ => controls::WriteChip::To { package: &package, scope: scope.as_str(), unsaved },
-                },
-                format!("{package} \u{b7} {scope}"),
-            ),
-            Writes::ReadOnly(why) => (controls::WriteChip::ReadOnly(why.as_str()), "Read only".to_owned()),
-        };
-        let link = app.pairing.link.clone();
-        let issue = id.and_then(|id| {
-            link.as_ref()?
-                .issues
-                .iter()
-                .filter(|r| r.target["tag"].as_u64() == Some(u64::from(id.0)))
-                .max_by_key(|r| match r.kind {
-                    crate::play::issues::Kind::Waiting => 0,
-                    crate::play::issues::Kind::Reload => 1,
-                    _ => 2,
-                })
-        });
-        let (label, tip) = delivery(app.live.target(), issue.map(|r| r.kind));
-        let live_w = theme::menu_button_width(ui, label, false);
-        let status = app.browsing().is_none() && id.is_some() && room >= live_w + PAD + CHIP_MIN;
-        // **Save** stands after the chip of a tag edits reach: it writes the
-        // tag's unsaved changes to the package the chip names.
-        let save_w = theme::action_width(ui, SAVE, theme::ButtonKind::Secondary);
-        let taken_live = if status { live_w + PAD } else { 0.0 };
-        let save = matches!(target, Writes::To(_)) && id.is_some() && room >= save_w + PAD + CHIP_MIN + taken_live;
-        let chip_room = (room - taken_live - if save { save_w + PAD } else { 0.0 }).max(1.0);
-        let chip_w = controls::write_chip_width(ui, &chip).min(chip_room);
-        let offset = if inline {
-            (chip_room - chip_w).max(0.0)
-        } else {
-            0.0
-        };
-        ui.set_cursor_pos([dest_x + offset, y]);
-        let [cx, cy] = ui.cursor_screen_pos();
-        controls::write_chip(ui, &chip, chip_w);
-        self.tags.drawn.chip = Some(([cx, cy, cx + chip_w, cy + row], words));
-        if save {
-            ui.set_cursor_pos([dest_x + offset + chip_w + PAD, y]);
-            let none = unsaved == 0;
-            let off = ui.begin_disabled_with_cond(none);
-            let pressed = theme::ButtonKind::Secondary.draw(ui, format!("{SAVE}###tag-save"));
-            off.end();
-            ui.set_item_tooltip(if none { "No unsaved changes" } else { "Save this tag's changes to the package (Cmd+S)" });
-            if pressed {
-                app.dispatch(Action::Save);
-            }
+    /// The scope chip's menu: where edits reach (this map only, or every
+    /// map that has the tag) and the package they are kept in, with a new
+    /// one; a line on where the map file stands.
+    fn scope_menu(&mut self, ui: &Ui, app: &mut App, key: &tags::repo::TagKey, scope: &Scope, maps: Option<usize>, package: &str) {
+        let Some(_menu) = controls::begin_popup_below(ui, SCOPE_MENU) else { return };
+        #[derive(Clone)]
+        enum Pick {
+            Reach(Scope),
+            Scratch,
+            Package(String),
+            NewPackage,
         }
-        if status {
-            ui.set_cursor_pos([dest_x + room - live_w, y]);
-            if let Some(_menu) = controls::menu(ui, label, "tag-game-delivery", tip) {
-                ui.dummy([280., 0.]);
-                let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + 280.);
-                ui.text_wrapped(tip);
-                if let Some(row) = issue {
-                    ui.text_wrapped(&row.text);
-                }
-                if let Some(view) = link.as_ref() {
-                    ui.text_wrapped(&view.text);
-                    if matches!(app.live.target(), Target::Attached { .. }) {
-                        self.play.edit_switch(ui, view);
-                    }
-                }
-                if ui.selectable_config("Show pending edits").build() {
-                    app.frame.drawer = Some(Drawer::Patches);
+        let here = app.browsing().map(str::to_owned).or_else(|| app.loaded_map().map(str::to_owned));
+        let mut rows = vec![controls::MenuRow::group("Reach")];
+        let level = match (scope, &here) {
+            (Scope::Level(m), _) => Some(m.clone()),
+            (Scope::Everywhere, m) => m.clone(),
+        };
+        if let Some(m) = &level {
+            rows.push(
+                controls::MenuItem::new(Pick::Reach(Scope::Level(m.clone())), "tag-scope-level", icon::MAP, format!("{m} only"), "")
+                    .current(matches!(scope, Scope::Level(_)))
+                    .row(),
+            );
+        }
+        let every = reach_words(&Scope::Everywhere, maps);
+        let browsed = app.browsing().is_some();
+        rows.push(
+            controls::MenuItem::new(Pick::Reach(Scope::Everywhere), "tag-scope-all", icon::LAYERS, capitalise(&every), "")
+                .current(matches!(scope, Scope::Everywhere))
+                .off(browsed.then_some("A browsed map's edits are saved over that map alone"))
+                .row(),
+        );
+        rows.push(controls::MenuRow::group("Package"));
+        rows.push(
+            controls::MenuItem::new(Pick::Scratch, "tag-scope-scratch", icon::PACKAGE, crate::app::patch_store::SCRATCH_LABEL, "")
+                .current(package == crate::app::patch_store::SCRATCH)
+                .row(),
+        );
+        for (pid, label) in app.local_packages() {
+            if pid == crate::app::patch_store::SCRATCH {
+                continue;
+            }
+            let on = pid == package;
+            rows.push(controls::MenuItem::new(Pick::Package(pid.clone()), format!("tag-scope-pkg-{pid}"), icon::PACKAGE, label, "").current(on).row());
+        }
+        rows.push(controls::MenuItem::new(Pick::NewPackage, "tag-scope-new", icon::PLUS, "New package\u{2026}", "").row());
+        let picked = controls::rich_rows(ui, &rows, false);
+        {
+            let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + 280.0);
+            ui.text_colored(theme::FAINT, "Changes are kept in a package. The map file is not touched until Export.");
+        }
+        match picked {
+            Some(Pick::Reach(next)) if next != *scope => self.tags.set_scope(app, key, next),
+            Some(Pick::Scratch) if package != crate::app::patch_store::SCRATCH => {
+                let data = app.data_root();
+                match crate::app::package_doc::edit_target(&data, None, true) {
+                    Ok(_) => app.packages_changed(),
+                    Err(e) => app.error(e.to_string()),
                 }
             }
+            Some(Pick::Package(pid)) if pid != package => {
+                app.dispatch(Action::ChooseEditTarget(crate::app::EditChoice::Existing(pid)));
+            }
+            Some(Pick::NewPackage) => app.edits.open_picker(),
+            _ => {}
         }
     }
-
 }
 
+/// `every map (3)` as a menu row starts it: `Every map (3)`.
+fn capitalise(s: &str) -> String {
+    let mut c = s.chars();
+    c.next().map_or_else(String::new, |f| f.to_uppercase().chain(c).collect())
+}
+
+/// The link in front shows `lens`.
+pub(super) fn select_lens(app: &mut App, lens: &str) {
+    if let Some(c) = app.frame.chain.cursor
+        && let Some(link) = app.frame.chain.links.get_mut(c)
+    {
+        link.lens = lens.to_owned();
+    }
+}
+
+/// The 18-point ghost Copy button at screen `at`. Whether it was clicked.
+fn copy_button(ui: &Ui, id: &str, at: [f32; 2]) -> bool {
+    ui.set_cursor_screen_pos(at);
+    let clicked = ui.invisible_button(id, [COPY, COPY]);
+    let hot = ui.is_item_hovered();
+    let dl = theme::paint();
+    if hot {
+        dl.add_rect(at, [at[0] + COPY, at[1] + COPY], theme::CONTROL_HOVER).rounding(4.0).filled(true).build();
+    }
+    let _icon = theme::icon_size(ui, 13.0);
+    let size = ui.calc_text_size(icon::COPY);
+    let ink = if hot { theme::TEXT } else { theme::FAINT };
+    dl.add_text([(at[0] + (COPY - size[0]) * 0.5).round(), (at[1] + (COPY - size[1]) * 0.5).round()], ink, icon::COPY);
+    clicked
+}
 
 /// The chain's links as a menu on Back and Forward (a right-click): the
 /// last [`frame::Chain::CAP`] places this page was at, newest first, each
-/// as its tag and lens (`battle_rifle › Model`); a pick goes there.
+/// as its tag and tab (`battle_rifle › Model`); a pick goes there.
 fn history_menu(ui: &Ui, app: &mut App, here: Option<&str>) {
     let Some(_menu) = ui.begin_popup_context_item() else { return };
     let chain = &app.frame.chain;
     let mut go = None;
     for (i, link) in chain.links.iter().enumerate().rev() {
-        let name = crate::app::crumbs::own_name(link, here)
-            .map_or_else(|| frame::display_name(&link.address, here), str::to_owned);
-        let lens = lenses(&link.address)
-            .into_iter()
-            .find(|(id, _)| *id == link.lens)
-            .map(|(_, label)| label);
+        let name = crate::app::crumbs::own_name(link, here).map_or_else(|| frame::display_name(&link.address, here), str::to_owned);
+        let lens = lenses(&link.address).into_iter().find(|(id, _)| *id == link.lens).map(|(_, label)| label);
         let text = match lens {
             Some(lens) => format!("{name} \u{203a} {lens}"),
             None => name,
@@ -686,7 +747,6 @@ fn history_menu(ui: &Ui, app: &mut App, here: Option<&str>) {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -696,106 +756,105 @@ mod tests {
         use crate::play::issues::Kind;
         assert_eq!(delivery(Target::Own, None).0, "Live edits");
         assert_eq!(delivery(Target::Off, None).0, "Draft");
-        assert_eq!(
-            delivery(Target::Attached { edit: false }, None).0,
-            "View only"
-        );
+        assert_eq!(delivery(Target::Attached { edit: false }, None).0, "View only");
         assert_eq!(delivery(Target::Own, Some(Kind::Reload)).0, "Reload needed");
         assert_eq!(delivery(Target::Own, Some(Kind::Mismatch)).0, "Blocked");
     }
 
-    fn layout(width: f32) -> Header {
-        let commands = Commands {
-            nav: 54.0,
-            menu: 92.0,
-            ask: 99.0,
-            space: 6.0,
-        };
-        Header::layout(width, 26.0, commands, 24.0)
-    }
-
-    /// A wide head is one row: the identity, the destination and the
-    /// commands share one centre line, as tall as the view row.
-    #[test]
-    fn a_wide_head_is_one_row() {
-        let wide = layout(1240.0);
-        assert!(wide.inline, "{wide:?}");
-        assert_eq!((wide.actions_y, wide.destination_y), (theme::STRIP_INSET_Y, theme::STRIP_INSET_Y));
-        assert_eq!(wide.height, HEAD_ROW);
-        assert!(wide.destination_room >= DEST_MIN && wide.destination_room <= DEST_W);
-        // The destination and the commands leave the identity its least.
-        let row = wide.commands.place(1240.0, 0.0, 26.0, wide.keep);
-        let identity = wide.identity(row.start - PAD - wide.destination_room - PAD, 300.0, 400.0);
-        assert!(identity.title_room >= MIN_TITLE_TEXT && identity.path_room >= MIN_PATH, "{identity:?}");
-        assert!(identity.copy_x + 26.0 <= row.start - PAD - wide.destination_room, "{identity:?}");
-        // Narrower: the destination takes a row of its own under it.
-        let medium = layout(760.0);
-        assert!(!medium.inline);
-        assert_eq!(medium.actions_y, theme::STRIP_INSET_Y);
-        assert_eq!(medium.destination_y, theme::STRIP_INSET_Y + 26.0);
-        assert_eq!(medium.height, HEAD_ROW + 26.0);
-        let narrow = layout(300.0);
-        assert_eq!(narrow.actions_y, theme::STRIP_INSET_Y + 26.0);
-        assert_eq!(narrow.destination_y, narrow.actions_y + 26.0);
-    }
-
-    /// The title keeps its whole text while the path keeps its least; the
-    /// path takes what is left and never runs past the room.
-    #[test]
-    fn the_title_and_path_share_the_identity_without_overlap() {
-        let head = layout(900.0);
-        for end in [200.0, 320.0, 480.0, 700.0] {
-            for (title, path) in [(60.0, 500.0), (400.0, 90.0), (500.0, 500.0)] {
-                let i = head.identity(end, title, path);
-                assert!(i.title_room <= title && i.path_room <= path, "{end} {i:?}");
-                assert!(TITLE_X + i.title_room + PAD <= i.group_x + 0.01, "{end} {i:?}");
-                assert!(i.path_x + i.path_room + PAD == i.copy_x, "{end} {i:?}");
-                if TITLE_X + head.fixed + MIN_TITLE_TEXT + MIN_PATH <= end {
-                    assert!(i.copy_x + 26.0 <= end + 0.01, "{end} {i:?}");
-                }
-            }
-        }
-        // Room for both: both whole.
-        let whole = head.identity(1000.0, 200.0, 300.0);
-        assert_eq!((whole.title_room, whole.path_room), (200.0, 300.0));
-    }
-
-    #[test]
-    fn idle_and_busy_commands_fit_their_row_without_covering_the_title() {
-        for w in 200..=1600 {
-            let width = w as f32;
-            let head = layout(width);
-            for request in [0.0, 71.0, 350.0] {
-                let row = head.commands.place(width, request, 26.0, head.keep);
-                let right = row.ask
-                    + head.commands.ask
-                    + if row.chip > 0.0 {
-                        row.chip + head.commands.space
-                    } else {
-                        0.0
-                    };
-                assert_eq!(right, width);
-                assert!(row.chip <= request);
-                if head.actions_y == theme::STRIP_INSET_Y {
-                    assert!(row.start >= head.keep.min(width - head.commands.full()) - 0.01, "{width} {request}: {}", row.start);
-                    assert!(!row.compact);
-                }
-            }
+    /// A sound tag's head: `assault`, `snd!`, the scope chip, and when
+    /// dirty `3 unsaved`; the commands at the right.
+    fn widths(unsaved: bool) -> Widths {
+        Widths {
+            title: 74.0,
+            kind: 40.0,
+            scope: 196.0,
+            unsaved: if unsaved { 92.0 } else { 0.0 },
+            unsaved_short: if unsaved { 36.0 } else { 0.0 },
+            path: 380.0,
+            actions: 104.0,
+            actions_icon: 30.0,
+            ask: 104.0,
+            ask_icon: 32.0,
+            ask_chip: 0.0,
         }
     }
 
+    /// The head's parts share one centre line: the chips and the commands
+    /// centre on the title line (the commands on the second row's under
+    /// 560), and nothing overlaps or runs past the edges, at 1440, 900,
+    /// 720 and 520, clean and dirty.
     #[test]
-    fn the_write_chip_tells_this_map_from_every_map_and_read_only() {
+    fn the_heads_parts_share_one_centre_line_at_every_width() {
+        let title_mid = TITLE_TOP + TITLE_H * 0.5;
+        assert_eq!(TITLE_TOP + COMMAND_H * 0.5, title_mid, "the commands centre on the title line");
+        assert_eq!((title_mid - CHIP_H * 0.5).round() + CHIP_H * 0.5, title_mid, "the chips centre on it");
+        assert_eq!(TILE_TOP + TILE * 0.5, PATH_TOP - 6.0, "the tile centres between the two lines");
+        for dirty in [false, true] {
+            for width in [1440.0, 900.0, 720.0, 520.0] {
+                let head = Layout::new(width, &widths(dirty));
+                let two = width < HEAD_TWO_ROWS_UNDER;
+                assert_eq!(head.height, if two { HEAD_H + HEAD_ROW2_H } else { HEAD_H }, "{width}");
+                if two {
+                    assert_eq!(head.commands_top + COMMAND_H * 0.5, HEAD_H + HEAD_ROW2_H * 0.5, "{width}");
+                } else {
+                    assert_eq!(head.commands_top, TITLE_TOP, "{width}");
+                }
+                // Left to right, a gap apart, inside the edges.
+                let ids = head.identity();
+                assert_eq!(ids[0].x, EDGE + TILE + GAP, "{width}: the title follows the tile");
+                for pair in ids.windows(2) {
+                    assert!(pair[0].end() + GAP <= pair[1].x + 0.01, "{width} {dirty}: {ids:?}");
+                }
+                let cmds = head.commands();
+                for pair in cmds.windows(2) {
+                    assert!(pair[0].end() <= pair[1].x + 0.01, "{width}: {cmds:?}");
+                }
+                assert_eq!(head.save.end(), width - EDGE, "{width}: Save ends on the right edge");
+                assert_eq!(head.save.w, SAVE_W);
+                assert!(head.back.x >= EDGE, "{width}: {cmds:?}");
+                if two {
+                    assert!(ids.last().unwrap().end() <= width - EDGE + 0.01, "{width}: {ids:?}");
+                } else {
+                    // One row: the identity stops two gaps before the commands.
+                    assert!(ids.last().unwrap().end() + 2.0 * GAP <= head.back.x + 0.01, "{width} {dirty}: {ids:?} {cmds:?}");
+                    assert!(head.copy.end() + 2.0 * GAP <= head.back.x + 0.01, "{width}: the path's Copy");
+                }
+                assert!(head.scope.w >= MIN_SCOPE, "{width}: the scope chip never drops");
+                assert_eq!(head.icons, width < ICONS_UNDER, "{width}");
+                if width < SHORT_UNDER {
+                    assert!(head.kind.is_none() && head.short_path, "{width}");
+                }
+            }
+        }
+        // Wide, nothing gives way.
+        let wide = Layout::new(1440.0, &widths(true));
+        assert!(wide.kind.is_some() && !wide.unsaved_short && wide.title.w == 74.0, "{wide:?}");
+    }
+
+    #[test]
+    fn crumbs_cut_in_the_middle() {
+        let m = |s: &str| s.chars().count() as f32 * 6.0;
+        let path = r"sound\dialog\multiplayer\games\names\assault";
+        assert_eq!(crumbs(path, 1000.0, false, m).len(), 6);
+        let cut = crumbs(path, 200.0, false, m);
+        assert_eq!(cut.first().map(String::as_str), Some("sound"));
+        assert!(cut.contains(&theme::ELLIPSIS.to_owned()), "{cut:?}");
+        assert_eq!(cut[cut.len() - 2..], ["names".to_owned(), "assault".to_owned()]);
+        let short = crumbs(path, 1000.0, true, m);
+        assert_eq!(short, ["sound", "\u{2026}", "names", "assault"]);
+        assert_eq!(crumbs(r"a\b", 1.0, true, m), ["a", "b"]);
+    }
+
+    #[test]
+    fn the_scope_chip_tells_this_map_from_every_map_and_read_only() {
         let level = Scope::Level("outskirts".into());
         let access = Access::Edit;
         let edit = Some(&access);
         assert_eq!(writes(edit, &level, Some(3)), Writes::To("outskirts only".into()));
-        assert_eq!(writes(edit, &Scope::Everywhere, Some(3)), Writes::To("all 3 maps".into()));
-        assert_eq!(writes(edit, &Scope::Everywhere, Some(1)), Writes::To("1 map".into()));
+        assert_eq!(writes(edit, &Scope::Everywhere, Some(3)), Writes::To("every map (3)".into()));
         assert_eq!(writes(edit, &Scope::Everywhere, None), Writes::To("every map".into()));
         // Before the document is read, the chip still names the target.
         assert_eq!(writes(None, &level, None), Writes::To("outskirts only".into()));
-        // Read-only says why, whole, never cut to a first clause.
         let why = "Shipped tags are read-only (the disc's). Copy it to a package to change it.";
         let read = Access::Read(why);
         assert_eq!(writes(Some(&read), &level, Some(3)), Writes::ReadOnly(why.into()));

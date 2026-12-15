@@ -9,7 +9,7 @@ use map::{FourCC, TagId};
 use serde_json::Value;
 use tags::repo::TagKey;
 
-use crate::app::tag_bundle::{ExportOptions, ImportOptions};
+use crate::app::tag_bundle::ImportOptions;
 use crate::app::tag_doc::{Access, TagDoc, TagEntry};
 use crate::app::frame::{Scope, TabOpen};
 use crate::app::graph::Address;
@@ -35,11 +35,13 @@ mod aside;
 pub(in crate::ui) mod changes;
 pub(in crate::ui) mod drawer;
 pub(crate) mod grid;
+pub(crate) mod keys;
 pub(crate) mod layout;
 pub(crate) mod outline;
 mod path_bar;
 pub(in crate::ui) mod receipt;
 pub(crate) mod search;
+pub(crate) mod status;
 
 /// The form of a tag whose group has no layout here: what it says, once.
 const NO_LAYOUT: (&str, &str) = ("ick has no field names for this tag", "Bytes shows it raw.");
@@ -136,7 +138,7 @@ impl TagsUi {
         })
     }
 
-    /// A scope picked in the head's **Tag actions** menu: the link in front takes `scope`, and the
+    /// A scope picked in the head's scope menu: the link in front takes `scope`, and the
     /// tag keeps it for the package while the map is open.
     pub(in crate::ui) fn set_scope(&mut self, app: &mut App, key: &TagKey, scope: Scope) {
         let address = Address::tag(key);
@@ -148,7 +150,7 @@ impl TagsUi {
         self.scopes.insert((key.clone(), app.patch_package(None)), scope);
     }
 
-    /// A scope chosen for this tag before (the head's **Tag actions** menu)
+    /// A scope chosen for this tag before (the head's scope menu)
     /// comes back with the tag's link: reopened, it edits where it did.
     fn keep_scope(&self, app: &mut App, key: &TagKey) {
         let package = app.patch_package(None);
@@ -165,39 +167,6 @@ impl TagsUi {
         {
             link.scope = scope.clone();
         }
-    }
-}
-
-/// Where this tag's edits reach, as the Bench head's **Tag actions** menu
-/// offers it: this scenario only, or every map that uses the tag. The
-/// write chip names the choice; a pick sets it for the tag in front.
-pub(in crate::ui) fn scope_items(ui: &Ui, app: &mut App, st: &mut TagsUi, key: &TagKey, scope: &Scope) {
-    let package = app.patch_package(None);
-    let here = app.loaded_map().map(str::to_owned);
-    let maps = match app.index().ok().and_then(|ix| ix.reach(&Address::tag(key))).map(|m| m.len()) {
-        Some(1) => "1 map".to_owned(),
-        Some(n) => format!("{n} maps"),
-        None => "the maps".to_owned(),
-    };
-    let level = match (scope, &here) {
-        (Scope::Level(m), _) => Some(m.clone()),
-        (Scope::Everywhere, m) => m.clone(),
-    };
-    let mut pick = None;
-    if let Some(m) = &level {
-        let on = matches!(scope, Scope::Level(_));
-        if ui.selectable_config(format!("{} This scenario only###tag-scope-level", icon::MAP)).selected(on).build() && !on {
-            pick = Some(Scope::Level(m.clone()));
-        }
-        ui.set_item_tooltip(format!("Edits to this tag apply to {m} only. They are kept in {package} as a patch for {m}."));
-    }
-    let on = matches!(scope, Scope::Everywhere);
-    if ui.selectable_config(format!("{} All scenarios###tag-scope-all", icon::LAYERS)).selected(on).build() && !on {
-        pick = Some(Scope::Everywhere);
-    }
-    ui.set_item_tooltip(format!("Edits to this tag apply to every map that uses it ({maps}). They are kept in {package}."));
-    if let Some(next) = pick {
-        st.set_scope(app, key, next);
     }
 }
 
@@ -672,7 +641,7 @@ fn related_editable(ui: &Ui, app: &mut App, t: &TagEntry) {
     }
 }
 
-/// The tag's facts for the head's **Tag actions** menu: its size and its
+/// The tag's facts for the foot of the head's **Tag actions** menu: its size and its
 /// BSP, and the developer facts for that line's tooltip (the datum, the
 /// address and the layout's coverage).
 pub(in crate::ui) fn facts(app: &App, t: &TagEntry) -> (String, String) {
@@ -728,37 +697,6 @@ fn more(ui: &Ui, app: &mut App, st: &mut TagsUi, t: &TagEntry, actions: &mut Vec
         && let Some(_resources) = crate::theme::tree_node(ui, "tag-resources", "Resources", dear_imgui_rs::TreeNodeFlags::empty())
     {
         resource_list(ui, app.shown_tags(), t.id);
-    }
-}
-
-/// The tag's own items of the head's **Tag actions** menu: favourite,
-/// export (with or without what it references and its resource bytes) and
-/// import over it.
-pub(in crate::ui) fn tag_menu_items(ui: &Ui, app: &mut App, st: &mut TagsUi, t: &TagEntry, dialogs: bool, actions: &mut Vec<Action>) {
-    let pinned = app.tag_is_favourite(t.id);
-    if ui.selectable_config(if pinned { "Remove favourite" } else { "Add favourite" }).build() {
-        actions.push(Action::Disc(DiscAction::Favourite { tag: t.id, on: !pinned }));
-    }
-    if app.shown_tags().layout(t.id).is_some() {
-        ui.separator();
-        if ui.selectable_config(format!("{} Export…##tag-export", icon::SAVE)).build()
-            && let Some(out) = export_dialog(dialogs, t)
-        {
-            actions.push(Action::TagExport {
-                tags: vec![t.id],
-                out: Some(out),
-                options: ExportOptions {
-                    dependencies: st.export_dependencies,
-                    resources: st.export_resources,
-                },
-            });
-        }
-        crate::theme::checkbox(ui, "With referenced tags##tag-export-deps", &mut st.export_dependencies);
-        crate::theme::checkbox(ui, "With resource bytes##tag-export-raw", &mut st.export_resources);
-    }
-    if app.browsing().is_none() && t.access == Access::Edit {
-        ui.separator();
-        import_button(ui, Some(t.id), dialogs, actions);
     }
 }
 
@@ -1478,7 +1416,7 @@ fn import_button(ui: &Ui, target: Option<TagId>, dialogs: bool, actions: &mut Ve
     });
 }
 
-fn export_dialog(dialogs: bool, t: &TagEntry) -> Option<PathBuf> {
+pub(crate) fn export_dialog(dialogs: bool, t: &TagEntry) -> Option<PathBuf> {
     if !dialogs {
         return None;
     }
