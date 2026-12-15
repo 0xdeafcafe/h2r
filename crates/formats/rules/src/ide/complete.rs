@@ -9,6 +9,7 @@ use super::scan::{self, K};
 use super::{CompletionItem, TagCatalog, Markup, PLAIN_TEXT, SNIPPET, kind};
 use crate::caps::{self, CAPABILITIES, ENTRIES, VARIANT_FIELDS};
 use crate::ir::{Event, Scope};
+use crate::lang::ast::{Item, OptionDecl};
 use crate::lang::lower::FIELDS;
 use crate::lang::sig;
 use crate::lang::types::{Handle, Type};
@@ -113,8 +114,9 @@ fn candidates(m: &Model, off: usize, cat: &TagCatalog) -> Vec<CompletionItem> {
     let depth = braces.len();
     let in_requires = depth == 0 && first_on_line.is_some_and(|f| m.is_word(f, "requires"));
 
-    // Inside `settings { }`: the record's setting names, and the values
-    // of the setting before an `=`.
+    // Inside `settings { }` or a preset: the record's setting names (and
+    // a preset's options and `about`), and the values of the name before
+    // an `=`.
     if let Some(open) = settings_open(m, i) {
         return settings_block(m, open, i, off);
     }
@@ -408,9 +410,9 @@ fn events(m: &Model, prefix: &str) -> Vec<CompletionItem> {
         .collect()
 }
 
-/// The `{` of the `settings` block the code index `i` is inside, when it
-/// is directly inside one.
-fn settings_open(m: &Model, i: usize) -> Option<usize> {
+/// The `{` of the `settings` block or the preset the code index `i` is
+/// inside, when it is directly inside one, and whether it is a preset's.
+fn settings_open(m: &Model, i: usize) -> Option<(usize, bool)> {
     let mut open: Vec<usize> = Vec::new();
     for j in 0..i.min(m.code.len()) {
         if m.is_punct(j, "{") {
@@ -420,7 +422,13 @@ fn settings_open(m: &Model, i: usize) -> Option<usize> {
         }
     }
     let &last = open.last()?;
-    (open.len() == 1 && last >= 1 && m.is_word(last - 1, "settings")).then_some(last)
+    if open.len() != 1 || last == 0 {
+        return None;
+    }
+    if m.is_word(last - 1, "settings") {
+        return Some((last, false));
+    }
+    m.preset_open(last).then_some((last, true))
 }
 
 /// The names the block's other lines set: the first word of a line (or
@@ -442,17 +450,22 @@ fn block_names<'s>(m: &Model<'s>, open: usize, skip: usize) -> Vec<&'s str> {
     out
 }
 
-/// Inside the block: after an `=` the setting's values; where a setting
-/// starts (after `{`, a `;` or on a new line) the settings of the
-/// script's game that the block does not set yet.
-fn settings_block(m: &Model, open: usize, i: usize, off: usize) -> Vec<CompletionItem> {
+/// Inside the block: after an `=` the setting's (or a preset's option's)
+/// values; where a line starts (after `{`, a `;` or on a new line) the
+/// settings of the script's game that the block does not set yet, and in
+/// a preset first its `about` and the script's options it does not set.
+fn settings_block(m: &Model, (open, preset): (usize, bool), i: usize, off: usize) -> Vec<CompletionItem> {
     // `open < i`, so there is a token before.
     let prev = i - 1;
     let ptext = m.text(&m.code[prev]);
     if ptext == "=" {
-        return match prev.checked_sub(1).filter(|&j| j > open) {
-            Some(j) => setting_values(m.text(&m.code[j])),
-            None => Vec::new(),
+        let Some(j) = prev.checked_sub(1).filter(|&j| j > open) else {
+            return Vec::new();
+        };
+        let name = m.text(&m.code[j]);
+        return match m.top_kind(name, DefKind::Option).filter(|_| preset) {
+            Some(d) => option_values(m, d),
+            None => setting_values(name),
         };
     }
     let line = m.li.line_of(off);
@@ -462,12 +475,109 @@ fn settings_block(m: &Model, open: usize, i: usize, off: usize) -> Vec<Completio
     }
     let engine = m.engine();
     let taken = block_names(m, open, i);
-    settings::TABLE
-        .iter()
-        .enumerate()
-        .filter(|(_, r)| engine.is_none_or(|c| r.applies(c)) && !taken.contains(&r.name))
-        .map(|(index, r)| setting_item(index as u16, r, engine))
-        .collect()
+    let mut out = Vec::new();
+    if preset {
+        let end = m.partner(open).unwrap_or(m.code.len());
+        let has_about = (open + 1..end).any(|j| m.is_word(j, "about") && m.code.get(j + 1).is_some_and(|t| t.k == K::Str));
+        if !has_about {
+            out.push(item(
+                "about",
+                kind::KEYWORD,
+                "the variant's description",
+                info::keyword_doc("about").unwrap_or(""),
+                "about \"$1\"",
+                SNIPPET,
+            ));
+        }
+        for (d, def) in m.defs.iter().enumerate() {
+            if def.kind == DefKind::Option && !taken.contains(&def.name.as_str()) {
+                out.push(option_item(m, d));
+            }
+        }
+    }
+    out.extend(
+        settings::TABLE
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| engine.is_none_or(|c| r.applies(c)) && !taken.contains(&r.name))
+            .map(|(index, r)| setting_item(index as u16, r, engine)),
+    );
+    out
+}
+
+/// The `option` declaration of the option `d`.
+fn option_decl<'s>(m: &Model<'s>, d: usize) -> Option<&'s OptionDecl> {
+    let i = m.item_defs.iter().position(|&x| x == Some(d))?;
+    let script: &'s crate::lang::ast::Script = m.script;
+    match script.items.get(i)? {
+        Item::Option(o) => Some(o),
+        _ => None,
+    }
+}
+
+/// The values an option takes in a preset: a bool's two, an enum's value
+/// names, else a number (a time's in seconds) from its default.
+fn option_value_snippet(m: &Model, d: usize) -> String {
+    let def = &m.defs[d];
+    if let T::V(Type::Enum(_)) = def.ty {
+        let names: Vec<&str> = enum_members(m, d).iter().map(|&c| m.defs[c].name.as_str()).collect();
+        if !names.is_empty() {
+            return format!("${{1|{}|}}", names.join(","));
+        }
+    }
+    if def.ty == T::V(Type::Bool) {
+        return "${1|true,false|}".to_string();
+    }
+    let default = option_decl(m, d)
+        .map(|o| m.tok_at(o.default.pos))
+        .map(|(s, e)| &m.src[s..e])
+        .filter(|t| t.starts_with(|c: char| c.is_ascii_digit()));
+    match default {
+        Some(t) => format!("${{1:{t}}}"),
+        None => "$1".to_string(),
+    }
+}
+
+/// The members of the enum the option `d` is of.
+fn enum_members(m: &Model, d: usize) -> Vec<usize> {
+    let T::V(Type::Enum(e)) = m.defs[d].ty else { return Vec::new() };
+    let Some(ed) = m.enum_names.get(e as usize).and_then(|n| m.top_kind(n, DefKind::Enum)) else {
+        return Vec::new();
+    };
+    m.children(ed, DefKind::Member).collect()
+}
+
+/// One of the script's options as a preset's line: it inserts `name = `
+/// and the value place.
+fn option_item(m: &Model, d: usize) -> CompletionItem {
+    let def = &m.defs[d];
+    item(
+        &def.name,
+        kind::CONSTANT,
+        format!("option: {}", m.type_name(def.ty)),
+        info::def_markdown(m, d),
+        format!("{} = {}", def.name, option_value_snippet(m, d)),
+        SNIPPET,
+    )
+}
+
+/// The values a preset's line for the option `d` takes: a bool's two, an
+/// enum's value names, else a number's place.
+fn option_values(m: &Model, d: usize) -> Vec<CompletionItem> {
+    let def = &m.defs[d];
+    let doc = info::def_markdown(m, d);
+    let members = enum_members(m, d);
+    if !members.is_empty() {
+        let e = m.type_name(def.ty);
+        return members.into_iter().map(|c| plain(&m.defs[c].name, kind::ENUM_MEMBER, e.clone(), doc.clone())).collect();
+    }
+    if def.ty == T::V(Type::Bool) {
+        return ["true", "false"].into_iter().map(|v| plain(v, kind::KEYWORD, def.name.clone(), doc.clone())).collect();
+    }
+    let time = def.ty == T::V(Type::Time);
+    let label = if time { "seconds" } else { "number" };
+    let decl = option_decl(m, d).map_or_else(String::new, |o| m.line_at(m.byte(o.pos)).to_string());
+    vec![item(label, kind::SNIPPET, decl, doc, option_value_snippet(m, d), SNIPPET)]
 }
 
 /// One setting as a completion: it inserts `name = ` and the value place.
@@ -944,6 +1054,11 @@ fn top_level(m: &Model) -> Vec<CompletionItem> {
             "settings",
             "settings {\n\t${1:score_limit} = ${2:50}\n}".to_string(),
             "settings",
+        ),
+        (
+            "preset",
+            "preset \"${1:Name}\" {\n\tabout \"${2:Description}\"\n\t${3:score_limit} = ${4:50}\n}".to_string(),
+            "preset",
         ),
         (
             "label",

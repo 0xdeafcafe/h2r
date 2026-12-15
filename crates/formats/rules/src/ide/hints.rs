@@ -2,7 +2,7 @@
 //! it, without changing it.
 //!
 //! Hints name the parameter at each argument of a call to a `fn` or to an
-//! API entry of two or more parameters, and label a `settings { }` line's
+//! API entry of two or more parameters, and label a `settings { }` or preset line's
 //! value with its row's label (`respawn_time = 3` reads "Respawn Time: 3
 //! s"). Lenses sit above the `rules` header (Check, Run in game: commands
 //! the host owns) and above each handler, with its worst-case ops against
@@ -142,7 +142,7 @@ fn setting_label(row: &settings::Row, value: &str) -> String {
 
 fn setting_hints(m: &Model, out: &mut Vec<InlayHint>) {
     for open in 1..m.code.len() {
-        if !(m.is_punct(open, "{") && m.is_word(open - 1, "settings")) {
+        if !(m.is_punct(open, "{") && (m.is_word(open - 1, "settings") || m.preset_open(open))) {
             continue;
         }
         let end = m.partner(open).unwrap_or(m.code.len());

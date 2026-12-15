@@ -371,8 +371,9 @@ pub(crate) fn keyword_doc(w: &str) -> Option<&'static str> {
         "list" => "Gone: `type` files a variant in its row: `type party`, `type firefight`.",
         "type" => "The game type: `type slayer`. It picks the game type list's row the script's variants are filed under, the announcer's line at the start and what a point is called. A type changes no rule.",
         "points" => "What a point is, for the scoreboard and the post-game: `points \"Captures\"`. With no `points` line it is the type's.",
-        "uses" => "The built-in game whose rules the script plays under its own settings: `uses slayer`. The script then holds its header lines, `settings` and `quick` only.",
+        "uses" => "The built-in game whose rules the script plays under its own settings: `uses slayer`. The script then holds its header lines, `settings`, `quick` and presets only.",
         "settings" => "The record settings the script sets, one `name = value` a line: `settings { score_limit = 50; shields = none }`. A setting the block leaves out has the record's stock value.",
+        "preset" => "A named variant of the game type, over the script's own settings: `preset \"Pro\" { about \"Fifty kills.\"; score_limit = 50; kill_points = 2 }`. A line sets a row of the settings table, one of the script's options or a record setting by number (`setting_15 = 1`). A file holds at most 32 presets, each name 1 to 31 characters and unique ignoring case.",
         "quick" => "The settings and options the lobby's Quick Options shows, at most five, in row order: `quick score_limit, starting_weapon`.",
         "scoring" => "Gone: `uses slayer` plays a built-in game's rules under the script's settings.",
         "use" => "Another file's declarations, read in at this line before checking: `use \"waves.rules\"`. The module has no `rules` header, is read once however many files name it, and may not (even through other files) name a file that is reading it. The compile gives one blob, the one the same text in one file would give.",
@@ -660,6 +661,10 @@ pub(crate) fn use_markdown(m: &Model, u: Use, s: usize, e: usize) -> String {
             None => format!("Unknown type `{text}`."),
         },
         Use::Setting(index) => setting_markdown(index, m.engine()),
+        Use::RecordSetting(n) => format!(
+            "{}\nRecord setting {n} of the game variant, by number: no row of the settings table names it. Takes a whole number; the record holds it to its range when the variant is made.",
+            code_block(&format!("setting_{n}: int"))
+        ),
         Use::Variant => {
             let fields: Vec<String> = VARIANT_FIELDS
                 .iter()
@@ -993,7 +998,7 @@ fn use_token(u: Use) -> TokenKind {
         Use::GameType(_) => TokenKind::EnumMember,
         Use::Type => TokenKind::Type,
         Use::Variant => TokenKind::Keyword,
-        Use::Setting(_) => TokenKind::Variable,
+        Use::Setting(_) | Use::RecordSetting(_) => TokenKind::Variable,
     }
 }
 
@@ -1188,6 +1193,29 @@ pub(crate) fn symbols(m: &Model) -> Vec<Symbol> {
             children,
         });
     }
+    // Each preset, from its `preset` word to its `}`, among the
+    // declarations in source order.
+    for p in &script.presets {
+        let s = m.li.pos_offset(p.pos);
+        let e = (m.li.pos_offset(p.end) + 1).min(m.src.len());
+        let range = m.li.range(s, e);
+        let name = m.code.get(m.ci(s) + 1).filter(|t| t.k == K::Str);
+        let selection = name.map_or(range, |t| m.li.range(t.s, t.e));
+        let n = p.lines.len();
+        let detail = match &p.about {
+            Some((about, _)) => about.clone(),
+            None => format!("preset, {n} {}", if n == 1 { "value" } else { "values" }),
+        };
+        out.push(Symbol {
+            name: format!("preset \"{}\"", p.name),
+            detail,
+            kind: symbol_kind::OBJECT,
+            range,
+            selection_range: if contained(selection, range) { selection } else { range },
+            children: Vec::new(),
+        });
+    }
+    out.sort_by_key(|s| s.range.start);
     nest_sections(m, out)
 }
 
