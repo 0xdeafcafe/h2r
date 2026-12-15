@@ -1,7 +1,7 @@
 # Halo 1 skies and their conversion to Halo 2
 
 Status: Built. The converter, the decoders and the disc tests are in; a10's grey slab is open ("What's left"). The cloud layer ("Clouds") is built with unit tests written and not yet run; it has not run on the disc or in a game.
-Code: `crates/games/h1-assets/src/sky/` (`h1.rs`, `convert.rs`, `atmosphere.rs`, `store.rs`), `crates/formats/tag-writers/src/sky.rs` (stored model scale), `crates/games/h1-convert/src/{sky,sky_shaders,sky_clouds}.rs`, `crates/apps/cmd-h1/src/h1_store_import.rs` (the clouds' write), `crates/formats/level-store/src/level.rs` (`clouds_path`). Tests: `sky_clouds::tests`, `a_levels_clouds_are_kept_in_its_folder_and_found_by_its_map_name` (`crates/games/h1-store/tests/it.rs`), `crates/games/h1-assets/src/sky/{tests,disc_tests}.rs`, `crates/games/h1-convert/tests/{sky_pictures_disc,bloodgulch_ring}.rs`.
+Code: `crates/games/h1-assets/src/sky/` (`h1.rs`, `convert.rs`, `atmosphere.rs`, `store.rs`), `crates/formats/tag-writers/src/sky.rs` (stored model scale), `crates/games/h1-convert/src/{sky,sky_shaders,sky_clouds}.rs`, `crates/games/h1-import/src/import.rs` (the clouds' write), `crates/formats/level-store/src/level.rs` (`clouds_path`). Tests: `sky_clouds::tests`, `a_levels_clouds_are_kept_in_its_folder_and_found_by_its_map_name` (`crates/games/h1-store/tests/it.rs`), `crates/games/h1-assets/src/sky/{tests,disc_tests}.rs`, `crates/games/h1-convert/tests/{sky_pictures_disc,bloodgulch_ring}.rs`.
 Switch: none.
 
 ```text
@@ -63,7 +63,7 @@ Root `0xac` bytes; read by `map::sky`. 91 identities on 28 maps, 71 lights, 13 w
 | model | `+00` | `model_from_map`'s output, installed in the same set; null stays null |
 | first ambient colour (`+48`) | `+34` | copied |
 | light yaw/pitch (`+68/+6c`) | light `+0c/+10` | copied (the pairing is **Design**) |
-| light colour, power, falloff, cutoff | params `+08/+14/+18/+24` | copied |
+| light colour, power, falloff, cutoff | params `+04/+10/+14/+24` | copied |
 | - | params flags `+00` | **Design:** `15`; Halo 1's flags (1/3) mean something unknown |
 | - | model scale `+14` | **Design:** "The model scale" |
 | - | camera translation scale `+18` | **Design:** `1.0`, the sky box stays centred on the camera |

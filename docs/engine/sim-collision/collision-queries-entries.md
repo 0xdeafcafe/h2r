@@ -413,7 +413,12 @@ second list (`[0x4de2d4]`, `[0x4de2d8]`). A record is
 `+0xc` type byte, `+0x10` centre, `+0x1c` radius. A reference passes the
 type mask `1 << (type & 31)`, then its object is tested and marked at
 `0x4de300 + 4·(handle & 0xffff)` before the overlap test, so a missed
-object is not tested again through another reference. The overlap is
+object is not tested again through another reference. The Rust visit
+takes the array and its slot count from the installed object marks
+(`sim_objects::marks::current()`, `VisitQuery::object_marks` and
+`slots`); retail's is `0x4de300` with 2,048 slots, and a larger pool's
+lives elsewhere ([object-update.md](../sim-objects/object-update.md),
+"Visit marks"). A slot past the array is a `Bail::Data`. The overlap is
 `(r_ref + r)² ≥ sum`, the collideable list summing `(zz + yy) + xx` and
 the second `(zz + xx) + yy`. A full output stops the walk and returns
 `(handle & 0xffff0000) | count`; otherwise H returns the count. A next
@@ -467,18 +472,21 @@ status word. Both decline on unsupported data. See the
 The call at `0x169d3a` in J passes the sphere centre in EAX, the segment
 start in ECX, the delta in EDX and the radius at ESP+4. The result is AL
 and the function pops the radius. The adapter in
-`crates/engine/sim-collision-bridge/src/queries/sphere.rs` selects this call by
-its return PC. Other callers use the lifted function.
+`crates/engine/sim-collision-bridge/src/queries/sphere.rs` answers all
+callers of `0x11e5e0`, including the volume surface's edge tests. It
+returns to the word at ESP.
 
 `crates/engine/sim-collision/src/queries/sphere.rs` computes the relative start
 and the squared distance from the sphere, with products summed in Z, Y, X
 order. A start strictly inside accepts without reading the delta. From
 outside, the projection, discriminant and endpoint comparisons keep the
 guest's rounding order and reject tangency and first contact exactly at
-the endpoint. The adapter restores the scratch registers and epilogue
+the endpoint.
+
+The adapter restores the scratch registers and epilogue
 flags and replays the three direction spills when the delta is read.
-Unsupported float inputs, unreadable arguments and unsafe spill frames
-decline before any writes.
+All four MXCSR rounding modes run. An unmasked SSE exception, unreadable
+arguments or unsafe spill frames cause a decline before any writes.
 
 Synthetic unit tests cover the strict boundaries and rounding order. The
 engine tests compare the transfer, CPU and memory with the per-function

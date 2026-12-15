@@ -28,12 +28,15 @@ pub(crate) fn finish(
     let rt = ctx.runtime().clone();
     let stack = cpu.esp;
     cpu.esp = stack.wrapping_add(4);
+    // The callee's frame in a tick row's nested timing (`timeline::nest`).
+    let nest = timeline::nest::enter(timeline::nest::Kind::Guest, transfer.target_pc);
     let result = ctx.call_guest_named(
         cpu,
         &mut rt.memory(),
         transfer.target_pc,
         origin,
         move |cpu, ctx| {
+            drop(nest);
             cpu.eip = site;
             resume(cpu, ctx, site)
         },

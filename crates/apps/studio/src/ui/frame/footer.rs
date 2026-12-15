@@ -1,6 +1,7 @@
 //! One row for drawer navigation and status. Every item owns a complete
 //! hit box. No preceding ImGui line can change another item's baseline.
 use super::{Drawer, Rect, Studio, controls, pinned};
+use crate::ui::controls::drawer;
 use crate::app::App;
 use crate::theme::{self, icon};
 use dear_imgui_rs::{StyleColor, StyleVar, Ui, WindowFlags};
@@ -13,72 +14,26 @@ const H: f32 = theme::CONTROL_H;
 
 struct Tab {
     drawer: Drawer,
-    glyph: &'static str,
-    count: String,
-    tone: [f32; 4],
+    mark: drawer::Mark,
 }
 
 impl Tab {
-    fn all(app: &mut App) -> [Self; 5] {
-        use crate::api::checks::Severity;
-        let count = |n: usize| if n == 0 { String::new() } else { n.to_string() };
-        let (problems, worst) = app.problems.badge();
-        let severity = match worst {
-            Severity::Error => theme::ERROR,
-            Severity::Warning => theme::WARN,
-            Severity::Note => theme::DIM,
-        };
-        let progress = app
-            .content_progress()
-            .filter(|p| p.finished.is_none())
-            .map(|p| {
-                if p.total > 0 {
-                    format!("{}%", (p.done * 100 / p.total).min(100))
-                } else {
-                    "…".into()
-                }
-            });
-        [
-            Self {
-                drawer: Drawer::Console,
-                glyph: icon::TERMINAL,
-                count: String::new(),
-                tone: theme::DIM,
-            },
-            Self {
-                drawer: Drawer::Problems,
-                glyph: icon::ALERT,
-                count: count(problems),
-                tone: severity,
-            },
-            Self {
-                drawer: Drawer::Jobs,
-                glyph: icon::LOG,
-                count: count(app.jobs.running_count()),
-                tone: theme::ACCENT,
-            },
-            Self {
-                drawer: Drawer::Patches,
-                glyph: icon::LAYERS,
-                count: count(app.patch_view().rows.len()),
-                tone: theme::ACCENT,
-            },
-            Self {
-                drawer: Drawer::Imports,
-                glyph: icon::PACKAGE,
-                count: progress.unwrap_or_default(),
-                tone: theme::ACCENT,
-            },
-        ]
+    /// Every tab with the mark its panel's head shows
+    /// (`controls::drawer::mark`).
+    fn all(app: &mut App) -> [Self; Drawer::ALL.len()] {
+        Drawer::ALL.map(|d| Self { drawer: d, mark: drawer::mark(app, d) })
     }
 
     fn width(&self, ui: &Ui) -> f32 {
-        let badge = if self.count.is_empty() {
-            0.0
-        } else {
-            GAP + theme::caption_width(ui, &self.count) + 2.0 * theme::BADGE_PAD
+        let badge = drawer::count_pill_width(ui, &self.mark);
+        let badge = if badge > 0.0 { GAP + badge } else { 0.0 };
+        // Measured in the Medium face an open tab takes, so opening one
+        // never moves its neighbours.
+        let label = {
+            let _medium = theme::push_medium(ui);
+            ui.calc_text_size(self.drawer.label())[0]
         };
-        2.0 * PAD + ICON + GAP + ui.calc_text_size(self.drawer.label())[0] + badge
+        2.0 * PAD + ICON + GAP + label + badge
     }
 
     fn draw(&self, ui: &Ui, cell: Cell, active: bool, compact: bool) -> bool {
@@ -87,45 +42,33 @@ impl Tab {
         let (clicked, hover, held) = cell.hit(ui, &id);
         controls::record(controls::Kind::Tab, &id);
         let text = theme::tab_face(ui, active, hover, held);
+        // The open tab's glyph takes the accent its panel's head shows.
         let colour = if active { theme::ACCENT } else { text };
         let dl = theme::paint();
+        let glyph = self.mark.glyph;
         let glyph_x = if compact {
             cell.x + cell.w * 0.5
         } else {
             cell.x + PAD + ICON * 0.5
         };
         let y = cell.text_y(ui.text_line_height());
-        dl.add_text(
-            [
-                (glyph_x - ui.calc_text_size(self.glyph)[0] * 0.5).round(),
-                y,
-            ],
-            colour,
-            self.glyph,
-        );
+        dl.add_text([(glyph_x - ui.calc_text_size(glyph)[0] * 0.5).round(), y], colour, glyph);
         if compact {
-            if !self.count.is_empty() {
-                dl.add_circle([cell.x + cell.w - 4.0, cell.cy - 7.0], 2.5, self.tone)
-                    .build();
+            if !self.mark.count.is_empty() {
+                dl.add_circle([cell.x + cell.w - 4.0, cell.cy - 7.0], 2.5, self.mark.tone).build();
             }
         } else {
             let x = cell.x + PAD + ICON + GAP;
-            dl.add_text([x, y], if active { theme::TEXT } else { colour }, label);
-            if !self.count.is_empty() {
-                theme::pill_at(
-                    ui,
-                    [
-                        x + ui.calc_text_size(label)[0] + GAP,
-                        cell.cy - theme::pill_h() * 0.5,
-                    ],
-                    self.tone,
-                    &self.count,
-                );
-            }
+            let w = {
+                let _medium = active.then(|| theme::push_medium(ui)).flatten();
+                dl.add_text([x, y], if active { theme::TEXT } else { colour }, label);
+                ui.calc_text_size(label)[0]
+            };
+            drawer::count_pill(ui, [x + w + GAP, cell.cy], &self.mark);
         }
         theme::nav_ring(ui);
         if hover && compact {
-            ui.set_item_tooltip(format!("{label} {}", self.count));
+            ui.set_item_tooltip(format!("{label} {}", self.mark.count));
         }
         clicked
     }
@@ -154,13 +97,13 @@ impl Cell {
     }
 }
 
-struct Layout {
-    tabs: [Cell; 5],
+struct Layout<const N: usize> {
+    tabs: [Cell; N],
     compact: bool,
     status: Cell,
 }
 
-fn layout(row: Rect, widths: [f32; 5], has_status: bool) -> Layout {
+fn layout<const N: usize>(row: Rect, widths: [f32; N], has_status: bool) -> Layout<N> {
     let cy = row.pos[1] + row.size[1] * 0.5;
     let mut x = row.pos[0] + theme::BAR_PAD_X;
     let right = row.pos[0] + row.size[0] - theme::BAR_PAD_X;
@@ -196,8 +139,20 @@ impl Studio {
         let flags = WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE;
         pinned(ui.window("##drawer-row"), row, flags).build(|| {
             let _popups = theme::popup_padding(ui);
+            let opening = app.loading().filter(|p| p.show_notice());
+            if app.frame.home {
+                let cell = Cell {
+                    x: row.pos[0] + theme::BAR_PAD_X,
+                    cy: row.pos[1] + row.size[1] * 0.5,
+                    w: row.size[0] - 2.0 * theme::BAR_PAD_X,
+                };
+                if let Some(progress) = opening && opening_status(ui, cell, &progress.step_text()) {
+                    app.cancel_load();
+                }
+                return;
+            }
             let tabs = Tab::all(app);
-            let (alert, note) = match (app.workspace.progress(), app.status()) {
+            let (alert, note) = match (app.workspace.progress(), app.status_bar()) {
                 (Some((frac, line)), _) => (false, format!("{line}  {:.0}%", frac * 100.0)),
                 (_, Some(editor_core::Status::Error(s))) => (true, s.clone()),
                 (_, Some(editor_core::Status::Info(s))) => (false, s.clone()),
@@ -205,28 +160,59 @@ impl Studio {
             };
             let bounds = layout(
                 row,
-                std::array::from_fn(|i| tabs[i].width(ui)),
-                !note.is_empty(),
+                tabs.each_ref().map(|t| t.width(ui)),
+                opening.is_some() || !note.is_empty(),
             );
             for (tab, cell) in tabs.iter().zip(bounds.tabs) {
                 let active = app.frame.drawer == Some(tab.drawer);
                 if tab.draw(ui, cell, active, bounds.compact) {
                     app.frame.drawer = (!active).then_some(tab.drawer);
                 }
-                self.footer_dock_actions(ui, app, tab.drawer);
             }
-            if !note.is_empty() && bounds.status.w >= ICON + 2.0 * PAD {
+            if let Some(progress) = opening {
+                if opening_status(ui, bounds.status, &progress.step_text()) {
+                    app.cancel_load();
+                }
+            } else if !note.is_empty() && bounds.status.w >= ICON + 2.0 * PAD {
                 status(ui, app, bounds.status, alert, &note);
             }
         });
     }
 }
 
+/// Use the existing status slot on every bench. Keep the action anchored
+/// at the right edge even when the step needs shortening. `step` is
+/// [`crate::app::loading::Progress::step_text`]: the level, the time so far
+/// and the stage a slow open waits on.
+fn opening_status(ui: &Ui, cell: Cell, step: &str) -> bool {
+    let h = theme::control_h();
+    let cancel = theme::action_width(ui, "Cancel", theme::ButtonKind::Ghost);
+    let right = cell.x + cell.w;
+    let top = (cell.cy - h * 0.5).round();
+    let id = "world-load-cancel";
+    if cell.w < cancel + GAP + 48.0 {
+        ui.set_cursor_screen_pos([right - h, top]);
+        let clicked = controls::tool(ui, icon::CLOSE, id, false, false);
+        ui.set_item_tooltip(format!("Cancel: {step}"));
+        return clicked;
+    }
+    let room = cell.w - cancel - GAP;
+    let label = theme::fit_middle(ui, step, room);
+    let [w, _] = ui.calc_text_size(&label);
+    let at = [(cell.x + room - w).round(), cell.text_y(ui.text_line_height())];
+    theme::paint().add_text(at, theme::DIM, &label);
+    controls::record_overlay(&label, at, [w, ui.text_line_height()]);
+    ui.set_cursor_screen_pos([right - cancel, top]);
+    controls::ghost(ui, "Cancel", id)
+}
+
 fn status(ui: &Ui, app: &mut App, mut cell: Cell, alert: bool, full: &str) {
     let short = crate::ui::console::short_paths(full).replace(['\n', '\r', '\t'], " ");
     let room = cell.w - 2.0 * PAD - ICON - GAP;
+    // A sentence is cut at its end, never in its middle: the paths in it
+    // are already short, and the whole line is the tooltip.
     let label = if room >= 30.0 {
-        theme::fit_middle(ui, &short, room)
+        theme::fit(ui, &short, room)
     } else {
         String::new()
     };
@@ -290,6 +276,40 @@ fn status(ui: &Ui, app: &mut App, mut cell: Cell, alert: bool, full: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_read_uses_the_footer_status_slot_even_on_a_narrow_window() {
+        use crate::headless::{Headless, ONE_CONTEXT};
+        use dear_imgui_rs::Condition;
+        let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([960.0, 480.0], 1.0) else { return };
+        for width in [940.0, 240.0] {
+            let row = Rect::new(0.0, 400.0, width, theme::DRAWER_ROW);
+            let bounds = layout(row, [100.0; 5], true);
+            for _ in 0..2 {
+                h.draw(|ui| {
+                    ui.window("##drawer-row")
+                        .size(row.size, Condition::Always)
+                        .position(row.pos, Condition::Always)
+                        .flags(WindowFlags::NO_DECORATION)
+                        .build(|| {
+                            opening_status(ui, bounds.status, "Opening Guardian (0.8 s): bsp");
+                        });
+                }).unwrap();
+            }
+            let drawn: Vec<_> = h.overlay.iter().map(|o| o.text.as_str()).collect();
+            let id = if width > 240.0 {
+                assert_eq!(drawn, ["Opening Guardian (0.8 s): bsp"]);
+                "Cancel###world-load-cancel".to_owned()
+            } else {
+                assert!(drawn.is_empty());
+                format!("{}##world-load-cancel", icon::CLOSE)
+            };
+            let ([x0, y0, x1, y1], _) = h.scene.find(&id).unwrap();
+            assert!(x0 >= bounds.status.x && x1 <= row.pos[0] + width);
+            assert!(y0 >= row.pos[1] && y1 <= row.pos[1] + row.size[1]);
+        }
+    }
+
     #[test]
     fn footer_buttons_and_status_share_one_center_without_overlaps() {
         for width in [240.0, 360.0, 600.0, 960.0, 1840.0] {

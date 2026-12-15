@@ -17,6 +17,7 @@ mod bitmaps_tests;
 mod texture_editor_tests;
 mod tool_options_tests;
 mod blockout_doc_tests;
+mod structure_tests;
 mod blockout_edit_tests;
 mod plan_tests;
 mod plan_draft_tests;
@@ -32,6 +33,7 @@ mod new_asset_tests;
 mod review_tests;
 mod scope_tests;
 mod chat_scope_tests;
+mod director_scope_tests;
 mod ai_tests;
 mod asset_maker_tests;
 mod markers_tests;
@@ -46,11 +48,13 @@ mod world_tests;
 mod encounters_tests;
 mod light_tools_tests;
 mod env_tests;
+mod sky_tests;
 mod view_pick_tests;
 mod inspect_tests;
 mod disc_tests;
 mod links_tests;
 mod tag_form_tests;
+mod tag_outline_tests;
 mod mesh_tool_tests;
 mod model_edit_tests;
 mod areas_tests;
@@ -61,6 +65,8 @@ mod forge_mode_tests;
 mod forge_tests;
 mod live_account_tests;
 mod mods_tests;
+mod camera_track_tests;
+mod cinematic_authoring_tests;
 mod packages_tests;
 mod edit_target_tests;
 mod doc_save_tests;
@@ -90,6 +96,7 @@ mod perf_tests;
 mod place_tests;
 mod water_tests;
 mod update_tests;
+mod gate1_tests;
 
 struct Temp(PathBuf);
 impl Temp {
@@ -138,6 +145,28 @@ fn call(api: &mut Api, app: &mut App, method: &str, params: Value) -> Value {
     }
 }
 
+#[test]
+fn campaign_evolved_open_returns_the_container_tree_and_decoded_e10_facts() {
+    let (Some(paks), Some(definitions)) = (std::env::var_os("CAMPAIGN_EVOLVED_PAKS"), std::env::var_os("CAMPAIGN_EVOLVED_DEFINITIONS")) else { return };
+    let paks = PathBuf::from(paks);
+    let mut app = App::new();
+    app.set_data_root(std::env::temp_dir().join(format!("h2s-evolved-api-{}", std::process::id())));
+    let mut api = Api::new();
+    let result = call(&mut api, &mut app, "campaign-evolved.open", json!({
+        "path": paks.join("pakchunk510-Windows.utoc"),
+        "map": "pakchunk510-Windows"
+    }));
+    let inventory = &result["inventory"];
+    assert_eq!(inventory["name"], "pakchunk510-Windows");
+    assert_eq!(inventory["mount_point"], "../../../Meteorite/Content/");
+    assert!(!inventory["directories"].as_object().unwrap().is_empty());
+    assert_eq!(inventory["scenario"]["bsps"].as_array().unwrap().len(), 11);
+    assert_eq!(inventory["scenario"]["player_starts"].as_array().unwrap().len(), 32);
+    assert_eq!(inventory["scenario"]["trigger_volumes"], 162);
+    assert!(inventory["scenario"]["bsps"].as_array().unwrap().iter().all(|b| b["clusters"].is_number() && b["materials"].is_number() && b["instances"].is_number()));
+    assert!(PathBuf::from(definitions).is_dir());
+}
+
 fn code_of(r: Reply) -> i64 {
     match r {
         Ok(v) => panic!("expected an error, got {v}"),
@@ -177,6 +206,11 @@ fn example(d: &MethodDef, t: &Temp, _app: &mut App) -> Value {
         content_tests::folder(&folder);
         text = text.replace("$CONTENT", &folder.display().to_string());
     }
+    if text.contains("$PAKS") {
+        if let Some(paks) = std::env::var_os("CAMPAIGN_EVOLVED_PAKS") {
+            text = text.replace("$PAKS", &std::path::PathBuf::from(paks).display().to_string());
+        }
+    }
     if text.contains("$SCREEN") {
         let first = crate::app::UiScreens::tree()[0].0;
         text = text.replace("$SCREEN", first);
@@ -194,11 +228,21 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         call(api, app, m, p);
     };
     match name {
+        // A run's trace to make the page from (`director::replay::tests`).
+        m::DIRECTOR_REPLAY => {
+            std::fs::create_dir_all(t.path("out")).unwrap();
+            std::fs::write(t.path("out/trace.jsonl"), crate::director::replay::tests::sample()).unwrap();
+        }
         m::LIGHTING_BAKE | m::LIGHTING_RECIPE_SET => {
             let map = if name == m::LIGHTING_BAKE { "example" } else { "ascension" };
             crate::app::light_bake::gate::studio_map(&t.path("data"), map);
             app.package_sets.changed();
         }
+        // A look already landed, so the example runs no xcrun.
+        m::DEVICES_LIST => app
+            .device_build
+            .scan
+            .set_for_test(crate::device_discovery::Found::default()),
         m::JOB_START | m::JOB_LOG | m::JOB_STOP => {
             // The Rust test executable handles --help without an installed h2.
             app.jobs.set_program(std::env::current_exe().unwrap());
@@ -231,7 +275,10 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::SIEGE_SAVE
         | m::VARIANTS_SET
         | m::VARIANTS_SAVE
-        | m::VARIANTS_USE => game_setup_tests::setup(api, app, t, name),
+        | m::VARIANTS_USE
+        | m::GAME_TYPE_SAVE => game_setup_tests::setup(api, app, t, name),
+        // A sky package of the test's own and a local root (api/tests/sky_tests.rs).
+        m::SKY_LIST | m::SKY_GET | m::SKY_SET | m::SKY_REVERT | m::SKY_SAVE | m::SKY_NEW => sky_tests::setup(api, app, t, name),
         // A surface of water to change and to delete (api/tests/water_tests.rs).
         m::WATER_SET | m::WATER_REMOVE => c(m::WATER_ADD, json!({"rect": [0, 0, 8, 6], "height": 1.5, "look": "plain"})),
         // A level to nudge over and drop onto, a spawn point selected and
@@ -334,6 +381,23 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             // The invented tree and the package `kit-test`, which adds a weapon.
             assets_tests::tree(&app.tags_root());
             assets_tests::package(&t.path("data/packages/kit-test"));
+        }
+        m::CAMERA_TRACK_READ
+        | m::CAMERA_TRACK_SET
+        | m::CAMERA_TRACK_NEW
+        | m::CAMERA_TRACK_IMPORT
+        | m::CAMERA_TRACK_CHECK
+        | m::CAMERA_TRACK_ASSIGN
+        | m::CAMERA_TRACK_SELECT
+        | m::CAMERA_TRACK_SCRUB
+        | m::CAMERA_TRACK_PREVIEW => {
+            // The package `track-test` holding one invented track (item 0),
+            // and an invented JMA at `$OUT/camera.jma`.
+            camera_track_tests::package(&t.path("data/packages/track-test"));
+            camera_track_tests::jma_file(&t.path("out/camera.jma"), 9);
+            if name == m::CAMERA_TRACK_SCRUB {
+                c(m::CAMERA_TRACK_SELECT, json!({"track": "item:track-test:0"}));
+            }
         }
         m::ASSET_FORK | m::ASSET_REVERT => {
             // The invented tree and package `kit-test`, whose edit item
@@ -438,9 +502,22 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             std::fs::write(&map, super::sound::tests::mouth_map()).unwrap();
             c(m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
         }
-        m::TAG_BLOCK_INSERT | m::TAG_BLOCK_CLEAR | m::TAG_BLOCK_MOVE | m::TAG_REFERENCE | m::TAG_FORM => {
+        m::TAG_CHOICES => {
+            // The example picks the object of entries[0]. The base map's collection is empty.
+            let map = t.path("rows.map");
+            std::fs::write(&map, collection_map()).unwrap();
+            c(m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
+        }
+        m::TAG_BLOCK_INSERT
+        | m::TAG_BLOCK_CLEAR
+        | m::TAG_BLOCK_MOVE
+        | m::TAG_REFERENCE
+        | m::TAG_FORM
+        | m::TAG_TABLE
+        | m::TAG_OUTLINE => {
             // The invented weapon with two parts in a full block
-            // (app/tag_tests.rs); an insert needs room made first.
+            // (app/tag_tests.rs); an insert needs room made first. The
+            // outline example opens its `parts` block.
             let map = t.path("weapon.map");
             std::fs::write(&map, crate::app::tag_tests::map()).unwrap();
             app.tags = crate::app::TagDoc::new(crate::app::tag_tests::registry());
@@ -453,6 +530,25 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
                     json!({"tag": "weap", "path": "parts", "index": 0}),
                 );
             }
+        }
+        m::TAG_COPY_CHANGES => {
+            // The invented weapon, and package `first` holding a saved
+            // change of it for every map.
+            let map = t.path("weapon.map");
+            std::fs::write(&map, crate::app::tag_tests::map()).unwrap();
+            app.tags = crate::app::TagDoc::new(crate::app::tag_tests::registry());
+            call(api, app, m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
+            app.sync_tags();
+            let tag = crate::app::edit_lines::tag_ref(&app.tags, crate::app::tag_tests::weap_id()).unwrap();
+            let data = app.data_root();
+            crate::app::package_doc::new(&data, "first", "First").unwrap();
+            crate::app::package_doc::new(&data, "second", "Second").unwrap();
+            let line = ::workspace::SetLine::from_json("speed", &json!(4.0)).unwrap();
+            let all = ::content::package::Maps::Scope(::content::package::MapScope::All);
+            app.patches_write("first", &[::workspace::patches::Patch::set("p-0001", &tag, all, line)]).unwrap();
+        }
+        m::TAG_CHECKPOINT_RESTORE => {
+            call(api, app, m::TAG_CHECKPOINT_ADD, json!({"tag": "itmc", "name": "before"}));
         }
         m::FUNCTION_READ | m::FUNCTION_SET | m::FUNCTION_SAMPLE | m::FUNCTION_COLOURS => {
             // A map whose weapon tag has invented function fields.
@@ -592,6 +688,16 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             let map = crate::app::cinematics::tests::cutscene_source(&dir, true);
             c(m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
         }
+        m::CINE_NEW
+        | m::CINE_SAVE
+        | m::CINE_SHOT_IMPORT
+        | m::CINEMATIC_POINT_ADD
+        | m::CINEMATIC_POINT_REMOVE
+        | m::CINEMATIC_FLAG_ADD
+        | m::CINEMATIC_FLAG_SET
+        | m::CINEMATIC_FLAG_REMOVE
+        | m::CINEMATIC_TITLE_SET
+        | m::CINEMATIC_TITLE_REMOVE => cinematic_authoring_tests::setup(api, app, t, name),
         m::ENCOUNTERS_LIST | m::ENCOUNTERS_SELECT | m::ENCOUNTERS_EDIT | m::ENCOUNTERS_CHECK | m::ENCOUNTERS_LIVE => {
             // The invented campaign encounter (two squads, one zone).
             let map = t.path("encounters.map");
@@ -611,6 +717,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::RECORDING_LIST
         | m::RECORDING_READ
         | m::RECORDING_PLAY
+        | m::RECORDING_CHECK
         | m::RECORDING_WRITE
         | m::RECORDING_REMOVE
         | m::RECORDING_UNDO
@@ -1093,17 +1200,21 @@ fn doc_save_rewrites_the_open_package() {
     assert_eq!(flag_position(&app), [7.0, 3.0, 3.0]);
 }
 
-#[test]
-fn tag_fields_describe_root_and_nested_registry_fields() {
-    let t = Temp::new("field-rows");
+fn collection_map() -> Vec<u8> {
     let mut bytes = fixture::fixture();
     // One collection entry in the fixture's ordinary metadata.
     let root = fixture::META_FILE + 0x1200;
     fixture::put(&mut bytes, root, 1);
     fixture::put(&mut bytes, root + 4, fixture::META + 0x1240);
     fixture::putf(&mut bytes, fixture::META_FILE + 0x1240, 1.5);
+    bytes
+}
+
+#[test]
+fn tag_fields_describe_root_and_nested_registry_fields() {
+    let t = Temp::new("field-rows");
     let source = t.path("rows.map");
-    std::fs::write(&source, bytes).unwrap();
+    std::fs::write(&source, collection_map()).unwrap();
     let mut app = App::new();
     app.set_data_root(t.path("data"));
     app.session.build_scenes = false;
@@ -1149,6 +1260,13 @@ fn tag_fields_describe_root_and_nested_registry_fields() {
     assert_eq!(weight["name"], "weight");
     assert_eq!(weight["value"], 1.5);
     assert_eq!(weight["path"], "entries[0].weight");
+    let choices = call(
+        &mut api,
+        &mut app,
+        m::TAG_CHOICES,
+        json!({"tag":"itmc", "path":"entries[0].object"}),
+    );
+    assert!(choices["tags"].is_array(), "{choices}");
     let via_offset = call(
         &mut api,
         &mut app,
@@ -1665,6 +1783,60 @@ fn the_field_search_stops_at_its_budget() {    use crate::app::tag_tests;
     );
 }
 
+/// The tag page's searches through `tag.find`'s `mode`, over a list of
+/// 19,365 elements (a structure BSP's triangles): `names` answers a field
+/// every element holds once, with its count; `values` answers its
+/// frontier under the total and a cursor that continues to the last
+/// element; `changed` reads the change records and finds the last
+/// element's edit.
+#[test]
+fn the_page_search_names_a_field_once_and_walks_to_the_last_element() {
+    use crate::app::tag_tests;
+    use scenario_edit::fixture::{META, META_FILE, put};
+    const N: usize = 19_365;
+    let t = Temp::new("tag-find-modes");
+    let mut src = tag_tests::map();
+    let w = META_FILE + 0x1100;
+    let size = 0x2000 + 0x40000;
+    src.resize(META_FILE + size, 0);
+    put(&mut src, 0x8, (META_FILE + size) as u32);
+    put(&mut src, 0x18, size as u32);
+    put(&mut src, w + 8, N as u32);
+    put(&mut src, w + 0xc, META + 0x2000);
+    put(&mut src, META_FILE + 0x2000 + (N - 1) * 0xc + 8, 4242);
+    let (mut app, ..) = tag_tests::app_with_registry(&t.0, src, tag_tests::registry());
+    let mut api = Api::new();
+    let weap = format!("{:#010x}", tag_tests::weap_id().0);
+
+    let names = call(&mut api, &mut app, m::TAG_FIND, json!({"tag": weap, "mode": "names", "query": "value"}));
+    let fields = names["fields"].as_array().unwrap();
+    assert_eq!(fields.len(), 1, "one hit for a field {N} elements hold: {names}");
+    assert_eq!(fields[0]["elements"], N);
+    assert_eq!(fields[0]["pattern"], "parts[].value");
+    assert_eq!(fields[0]["path"], "parts[0].value");
+    assert_eq!(fields[0]["lists"], json!(["Parts"]));
+
+    let first = call(&mut api, &mut app, m::TAG_FIND, json!({"tag": weap, "mode": "values", "query": "4242"}));
+    assert_eq!((first["searched"].as_u64(), first["total"].as_u64()), (Some(5_000), Some(N as u64)));
+    assert_eq!(first["next"], 5_000);
+    assert!(first["hits"].as_array().unwrap().is_empty());
+    let mut next = first["next"].as_u64();
+    let mut hits = Vec::new();
+    let mut last = first.clone();
+    while let Some(from) = next {
+        last = call(&mut api, &mut app, m::TAG_FIND, json!({"tag": weap, "mode": "values", "query": "4242", "from": from}));
+        hits.extend(last["hits"].as_array().unwrap().iter().map(|h| h["path"].clone()));
+        next = last["next"].as_u64();
+    }
+    assert_eq!(last["searched"], N, "the walk continues to the last element");
+    assert_eq!(hits, [json!("parts[19364].value")]);
+
+    call(&mut api, &mut app, m::TAG_SET, json!({"tag": weap, "path": "parts[19364].value", "value": 7}));
+    let changed = call(&mut api, &mut app, m::TAG_FIND, json!({"tag": weap, "mode": "changed"}));
+    let paths: Vec<&Value> = changed["changes"].as_array().unwrap().iter().map(|c| &c["path"]).collect();
+    assert_eq!(paths, [&json!("parts[19364].value")], "{changed}");
+}
+
 /// `tag.uses` answers from the reverse index: the two placements on one
 /// palette entry are both listed (and `highlight` outlines them), the
 /// item collection is reached through the weapon and placed by the
@@ -1805,6 +1977,15 @@ fn every_method_in_methods_has_a_test() {
     let mut ran = Vec::new();
     let mut failures = Vec::new();
     for d in Api::new().methods() {
+        // This method's example needs the user's installed IoStore source.
+        // Its install-backed test below is gated on both source and defs.
+        if d.name == "campaign-evolved.open"
+            && (std::env::var_os("CAMPAIGN_EVOLVED_PAKS").is_none()
+                || std::env::var_os("CAMPAIGN_EVOLVED_DEFINITIONS").is_none())
+        {
+            ran.push(d.name);
+            continue;
+        }
         let t = Temp::new("each");
         let mut app = app(&t);
         let mut api = Api::new();
@@ -1832,6 +2013,7 @@ fn every_method_in_methods_has_a_test() {
                 if matches!(
                     d.name,
                     m::GAME_STOP
+                        | m::GAME_DEBUG_DROP_LINK
                         | m::GAME_EDIT
                         | m::GAME_CONTROL
                         | m::GAME_PAUSE
@@ -1865,6 +2047,8 @@ fn every_method_in_methods_has_a_test() {
                         | m::TUNE_APPLY
                         | m::TUNE_KEEP
                         | m::TUNE_DROP
+                        // So does a camera track's preview (tune.plan, tune.apply).
+                        | m::CAMERA_TRACK_PREVIEW
                         // The stage's Game and Diff ask a preview of the game.
                         | m::BENCH_STAGE
                         // No game, so no picture to save.
@@ -1887,6 +2071,7 @@ fn every_method_in_methods_has_a_test() {
                         | m::PACKAGE_PLAY
                         | m::PROJECT_PLAY
                         | m::RECORDING_PLAY
+                        | m::RECORDING_CHECK
                         | m::CINEMATIC_PLAY
                         | m::CINEMATIC_STOP
                         | m::SCRIPT_EVAL
@@ -2023,6 +2208,11 @@ fn every_method_in_methods_has_a_test() {
                         | m::BLOCKOUT_GROUP
                         | m::BLOCKOUT_MOVE
                 ) && matches!(e.code, code::REFUSED | code::NO_DOCUMENT) => {}
+            // A mesh file is read from the caller's path, a structure read
+            // from the open map (api/structure.rs; `structure_tests`).
+            (None, Err(e))
+                if matches!(d.name, m::STRUCTURE_IMPORT | m::STRUCTURE_GET | m::STRUCTURE_EXPORT)
+                    && matches!(e.code, code::INVALID_PARAMS | code::REFUSED | code::NO_DOCUMENT | code::FAILED) => {}
             // A plan needs a package with a block-out document, and Accept
             // and Discard a proposal (`plan_tests` runs them).
             (None, Err(e))
@@ -2065,11 +2255,20 @@ fn every_method_in_methods_has_a_test() {
             // (`api/films.rs`'s tests make one).
             (None, Err(e)) if d.name == m::FILM_OPEN && e.code == code::INVALID_PARAMS => {}
             (None, Err(e)) if d.name == m::FILM_CONTROL && e.code == code::REFUSED => {}
+            // The clips' examples name that film too (`api/films.rs`'s
+            // tests make one and its clips).
+            (None, Err(e))
+                if matches!(d.name, m::FILMS_CLIPS_OPEN | m::FILMS_CLIPS_ADD | m::FILMS_CLIPS_RENAME | m::FILMS_CLIPS_DELETE)
+                    && e.code == code::INVALID_PARAMS => {}
             // No game type is ready on this test's map (`playtest_tests`
             // readies one and plays it on a fake runner).
             (None, Err(e)) if d.name == m::PLAYTEST_RUN && e.code == code::REFUSED => {}
             // A grant binds on the agent listener only (`scope_tests`).
             (None, Err(e)) if d.name == m::SESSION_BIND && e.code == code::REFUSED => {}
+            // No run was left unended here (`gate1_tests` offers a safe start).
+            (None, Err(e)) if d.name == m::SESSION_SAFE_START && e.code == code::REFUSED => {}
+            // No session is held here (`gate1_tests` holds one and continues it).
+            (None, Err(e)) if d.name == m::GET_STARTED_CONTINUE && e.code == code::REFUSED => {}
             // The invented map has no effe to draw: the example's params
             // pass and its tag is not found (api/fx/tests.rs checks the
             // other refusals, app/fx/render_picture_tests.rs the picture).
@@ -2081,6 +2280,11 @@ fn every_method_in_methods_has_a_test() {
             // No bake ran in this session, so its example id names none
             // (`light_bake_tests` runs one).
             (None, Err(e)) if matches!(d.name, m::LIGHTING_BAKE_RESULT | m::LIGHTING_STATUS | m::LIGHTING_BAKE_CANCEL | m::LIGHTING_BAKE_RELOAD) && e.code == code::REFUSED => {}
+            // A run needs a paired Firefight host, and a rating a finished run
+            // (`director::run::tests` runs them on a fake link).
+            (None, Err(e))
+                if matches!(d.name, m::DIRECTOR_START | m::DIRECTOR_STOP | m::DIRECTOR_OBS | m::DIRECTOR_ACT | m::DIRECTOR_RATE | m::INCURSION_OBS | m::INCURSION_ACT)
+                    && e.code == code::REFUSED => {}
             (None, Err(e)) => failures.push(format!("{} {params}: {e}", d.name)),
             (None, Ok(v)) => {
                 assert!(
@@ -2291,6 +2495,9 @@ fn pair_status_carries_link_view() {
 
     let t = Temp::new("pair-link");
     let mut app = app(&t);
+    // No game at rest is asked for: the pill would say Preparing
+    // (`live_view_pill_says_what_the_world_says`).
+    app.pairing.live_world = false;
     let mut play = Play::new();
     let mut api = Api::new();
     play.update(&mut app);
@@ -2306,6 +2513,32 @@ fn pair_status_carries_link_view() {
     assert_eq!(status["state"], "connected");
     assert_eq!(status["link"]["state"], "viewing");
     assert_eq!(status["link"]["text"], play.link_view(&app).text);
+}
+
+/// The bar's pill and the World say one state: Preparing while a game at
+/// rest is asked for, and the start's failure with why once it failed.
+#[test]
+fn live_view_pill_says_what_the_world_says() {
+    use crate::play::launch::{NO_H2, NO_H2_MARK};
+    use crate::play::{LinkTone, Play};
+
+    let t = Temp::new("pill-world");
+    let mut app = app(&t);
+    let play = Play::new();
+    app.pairing.live_world = true;
+    let level = app.session.map_name().unwrap().to_owned();
+    // The World's line for the same state (`ui::play::render_wait_line`).
+    assert_eq!(play.link_view(&app).text, crate::play::preparing(&level));
+
+    app.pairing.start_failure = Some(NO_H2.to_owned());
+    let view = play.link_view(&app);
+    assert_eq!(view.text, "Live view couldn't start");
+    assert_eq!(view.tone, LinkTone::Error);
+    assert!(view.why.as_deref().is_some_and(|why| why.contains(NO_H2_MARK)));
+
+    app.pairing.start_failure = None;
+    app.pairing.live_world = false;
+    assert_eq!(play.link_view(&app).text, "No live view");
 }
 
 #[cfg(unix)]
@@ -4203,13 +4436,9 @@ fn the_gizmo_and_the_text_fields_go_through_the_api_commands() {
     }
     ui.hoppers.seal();
     let long = "x".repeat(200);
-    ui.hoppers.edit(|hs| {
-        PlaylistEdit::Description {
-            playlist: 2,
-            text: long.clone(),
-        }
-        .apply(hs)
-        .unwrap()
+    let refused = ui.hoppers.edit_with(|hs, _| {
+        let e = PlaylistEdit::Description { playlist: 2, text: long.clone() };
+        (e.apply(hs), None)
     });
     call(
         &mut api,
@@ -4217,16 +4446,29 @@ fn the_gizmo_and_the_text_fields_go_through_the_api_commands() {
         m::DOC_OPEN,
         json!({"playlists": hop(&t2).display().to_string()}),
     );
-    call(
-        &mut api,
-        &mut agent,
-        m::PLAYLIST_SET,
-        json!({"playlist": 2, "title": "Team", "description": long}),
-    );
+    // Too long for the format: refused whole by the edit and the call
+    // alike, never cut short, and the call's title does not apply either.
+    let why = refused.unwrap().unwrap_err();
+    assert!(why.contains("200 bytes") && why.contains("shorten it"), "{why}");
+    let e = api
+        .call(&mut agent, m::PLAYLIST_SET, json!({"playlist": 2, "title": "Team", "description": long}))
+        .unwrap_err();
+    assert_eq!(e.code, code::REFUSED);
+    call(&mut api, &mut agent, m::PLAYLIST_SET, json!({"playlist": 2, "title": "Team"}));
     assert_eq!(ui.hoppers.hoppers(), agent.hoppers.hoppers());
-    // Clipped to the format's room by the edit, not the widget.
-    let d = &ui.hoppers.hoppers().unwrap()[2].description;
-    assert!(d.len() < 200, "{}", d.len());
+}
+
+/// Blind review #7: a title past the file's 15 bytes is refused with the
+/// text it would fit as, by bytes not characters, and nothing is cut.
+#[test]
+fn an_overlong_playlist_title_is_refused_not_shortened() {
+    let e = PlaylistEdit::Title { playlist: 0, text: "abcdefghijklmnop1234".into() };
+    let why = e.text_refusal().expect("20 bytes is past 15");
+    assert!(why.contains("\"abcdefghijklmno\""), "{why}");
+    // Two bytes a letter: eight of them are already past the room.
+    let accents = PlaylistEdit::Title { playlist: 0, text: "éééééééé".into() };
+    assert!(accents.text_refusal().is_some());
+    assert!(PlaylistEdit::Title { playlist: 0, text: "Rumble Pit".into() }.text_refusal().is_none());
 }
 
 #[test]

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Scripted showcase of the Halo 3 sandbox in game (docs/games/h3/showcase.md).
+# Scripted showcase of the Halo 3 sandbox in game (docs/games/h3/sandbox-audit.md, "Seeing it in game").
 # Boots `h2 serve` headless on guardian and on riverworld under the halo3
 # sandbox, drives weapons, grenades, movement and vehicles through `h2 agent`,
 # takes screenshots and a probe report per step and writes summary-*.md.

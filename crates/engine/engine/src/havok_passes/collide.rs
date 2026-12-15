@@ -3,11 +3,15 @@
 //! agent array once, but reads each child shape when it reaches that child.
 
 use super::{Callee, GuestMemory, R, Want};
-use sim_havok::{convex::Full, sphere};
+use sim_havok::convex::{self, Full};
+use sim_havok::sphere;
 
 const LIST: u32 = 0x002e_da30;
 const WRAPPER: u32 = 0x002e_6690;
 const EMPTY: u32 = 0x002e_d7f0;
+/// The BV-tree agent's process call (docs/engine/sim-havok/havok-level-agents.md,
+/// "The BV-tree agent").
+const TREE: u32 = crate::havok_level_agents::tree::PROCESS;
 
 /// Reversed process methods call their direct counterpart with B first,
 /// then XOR the four sign bits of each newly appended normal. The wrapper
@@ -38,6 +42,32 @@ enum Work {
     Call { agent: u32, a: u32, b: u32, top: u32 },
     List { shapes: u32, agents: u32, index: u32, count: u32, a: u32, b: u32 },
     Reverse { first: u32 },
+    /// After the BV-tree agent's child-list update: its children, then the
+    /// closing marker.
+    TreeChildren { agent: u32, a: u32, b: u32, top: u32 },
+    /// One child of a BV-tree agent: its shape from the container.
+    TreeChild(TreeChild),
+    TreeEnd,
+}
+
+/// A BV-tree child: its entry in the agent's array, the array's end, the
+/// pair and the container whose `vt[+0x34]` gives the child's shape.
+#[derive(Clone, Copy, Debug)]
+struct TreeChild {
+    at: u32,
+    end: u32,
+    a: u32,
+    b: u32,
+    top: u32,
+    container: u32,
+}
+
+/// A BV-tree agent's frame below `top`: the collidable `{shape, key,
+/// motion, parent}` its children get, and the 256-byte buffer the
+/// container builds a child shape in, the frame's lowest byte.
+fn tree_frame(top: u32) -> (u32, u32) {
+    let top = top & !15;
+    (top.wrapping_sub(0x10), top.wrapping_sub(0x110))
 }
 
 #[derive(Clone, Debug)]
@@ -45,11 +75,13 @@ pub(super) struct Dispatch {
     block: u32,
     work: Vec<Work>,
     adding: Option<(u32, u32)>,
+    /// A BV-tree child whose shape call is out: its eax is the shape.
+    shape: Option<TreeChild>,
 }
 
 impl Dispatch {
     pub(super) fn new(block: u32) -> Self {
-        Self { block, work: Vec::new(), adding: None }
+        Self { block, work: Vec::new(), adding: None, shape: None }
     }
 
     pub(super) fn begin(&mut self, agent: u32, a: u32, b: u32) {
@@ -61,9 +93,25 @@ impl Dispatch {
         !self.work.is_empty()
     }
 
-    pub(super) fn complete_add(&mut self, m: &mut dyn GuestMemory, handle: u32, eax: u32) -> R<()> {
+    /// The eax of the call [`Dispatch::advance`] last returned: a sphere's new
+    /// point's handle, or a BV-tree child's shape, which the child's agent
+    /// then takes in the collidable (the next child queued first, so the
+    /// agent runs before it).
+    pub(super) fn complete(&mut self, m: &mut dyn GuestMemory, handle: u32, eax: u32) -> R<()> {
         if let Some((agent, point)) = self.adding.take() {
             crate::havok_agent::sphere_added(m, agent, handle, point, eax as u16)?;
+        }
+        if let Some(c) = self.shape.take() {
+            let (collidable, buffer) = tree_frame(c.top);
+            m.set_u32(collidable, eax)?;
+            let key = m.u32(c.at)?;
+            m.set_u32(collidable.wrapping_add(4), key)?;
+            let agent = m.u32(c.at.wrapping_add(8))?;
+            let next = c.at.wrapping_add(crate::havok_level_agents::children::CHILD_BYTES);
+            if next != c.end {
+                self.work.push(Work::TreeChild(TreeChild { at: next, ..c }));
+            }
+            self.work.push(Work::Call { agent, a: c.a, b: collidable, top: buffer });
         }
         Ok(())
     }
@@ -86,7 +134,14 @@ impl Dispatch {
                         // 0x2ed7f0 is exactly ret 0x10. Both the phantom and
                         // shared empty agent use it, even with no manager.
                         EMPTY => continue,
-                        0x002e_eb40 if crate::havok_agent::cached_separation(m, sim_havok::convex::Args { agent, a, b })? => {
+                        // The whole convex call. A decline leaves memory as
+                        // it was and takes the guest call below.
+                        convex::PROCESS
+                            if crate::havok_agent::convex_pair(
+                                m,
+                                Full { agent, a, b, input, collector: handle, esp: top.wrapping_sub(0x14) },
+                            )? =>
+                        {
                             continue;
                         }
                         sphere::COLLIDE => {
@@ -127,6 +182,18 @@ impl Dispatch {
                                 }
                             }
                         }
+                        // The BV-tree agent `0x2ea410`: its child-list update
+                        // `0x2e96a0` (an entry of its own), then each child's
+                        // shape and agent in turn ([`Work::TreeChildren`]).
+                        TREE => {
+                            crate::havok_level_agents::tree::marker(m)?;
+                            self.work.push(Work::TreeChildren { agent, a, b, top });
+                            let update = crate::havok_level_agents::children::UPDATE;
+                            let create = crate::havok_level_agents::children::CREATE;
+                            let mut call = Want::new(Callee::AgentCollide).ecx(agent).args(&[a, b, input, create]).at(update);
+                            call.below_block = self.block.wrapping_sub(top);
+                            return Ok(Some(call));
+                        }
                         _ => {
                             let mut call = Want::new(Callee::AgentCollide).ecx(agent).args(&[a, b, input, handle]).at(target);
                             call.below_block = self.block.wrapping_sub(top);
@@ -144,6 +211,31 @@ impl Dispatch {
                     }
                     self.work.push(Work::Call { agent, a, b, top: a });
                 }
+                Work::TreeChildren { agent, a, b, top } => {
+                    let count = m.u32(agent.wrapping_add(0x10))?;
+                    let data = m.u32(agent.wrapping_add(0xc))?;
+                    let end = data.wrapping_add(count.wrapping_mul(crate::havok_level_agents::children::CHILD_BYTES));
+                    let motion = m.u32(b.wrapping_add(8))?;
+                    let (collidable, _) = tree_frame(top);
+                    m.set_u32(collidable.wrapping_add(8), motion)?;
+                    m.set_u32(collidable.wrapping_add(0xc), b)?;
+                    crate::havok_level_agents::tree::marker(m)?;
+                    let container = m.u32(m.u32(b)?.wrapping_add(0xc))?;
+                    self.work.push(Work::TreeEnd);
+                    if data != end {
+                        self.work.push(Work::TreeChild(TreeChild { at: data, end, a, b, top, container }));
+                    }
+                }
+                Work::TreeChild(c) => {
+                    let key = m.u32(c.at)?;
+                    let (_, buffer) = tree_frame(c.top);
+                    let target = m.u32(m.u32(c.container)?.wrapping_add(0x34))?;
+                    self.shape = Some(c);
+                    let mut call = Want::new(Callee::Aabb).ecx(c.container).args(&[key, buffer]).at(target);
+                    call.below_block = self.block.wrapping_sub(buffer);
+                    return Ok(Some(call));
+                }
+                Work::TreeEnd => crate::havok_level_agents::tree::marker(m)?,
                 Work::Reverse { first } => {
                     let array = m.u32(handle)?;
                     let end = m.i32(array.wrapping_add(4))?;
@@ -207,6 +299,46 @@ mod tests {
         for i in 0..4 {
             assert_eq!(m.u32(0x4070 + 4 * i).unwrap(), 0x8000_0000);
         }
+    }
+
+    /// A separated convex pair is answered in the pass. With manifold
+    /// points to retire through a manager whose removal is not Halo's,
+    /// the model declines: nothing is written and the agent's own call
+    /// goes to the guest.
+    #[test]
+    fn a_convex_pair_runs_in_the_pass_until_its_manager_is_not_halos() {
+        let mut m = FakeGuest::new();
+        m.map(0x1000, 0x10000).map(0x450000, 0x20000);
+        let (agent, a, b, input, handle) = (0x1000, 0x1100, 0x1200, 0x1300, 0x1400);
+        let (motion_a, motion_b, manager) = (0x2000, 0x2100, 0x3000);
+        m.put_u32(agent, agent + 0x40).put_u32(agent + 0x50, convex::PROCESS).put_u32(agent + 8, manager);
+        m.put_u32(a + 8, motion_a).put_u32(b + 8, motion_b).put_u32(manager, manager + 0x40).put_u32(manager + 0x48, 0x0060_0f40);
+        // The axis +x; A moves +1 along it, B stays; allowances 0.25 and 0.5.
+        for (at, lanes) in [
+            (agent + 0x20, [1.0, 0.0, 0.0, 2.0]),
+            (motion_a, [0.0, 0.0, 0.0, 0.25]),
+            (motion_a + 0x10, [1.0, 0.0, 0.0, 0.0]),
+            (motion_b, [5.0, 0.0, 0.0, 0.5]),
+            (motion_b + 0x10, [5.0, 0.0, 0.0, 0.0]),
+        ] {
+            for (i, v) in lanes.into_iter().enumerate() {
+                m.put_f32(at + 4 * i as u32, v);
+            }
+        }
+        // The block sits above the agent: the call drops the 64 KiB of dead stack below its esp.
+        let mut dispatch = Dispatch::new(0x4_0000);
+        dispatch.begin(agent, a, b);
+        assert!(dispatch.advance(&mut m, input, handle).unwrap().is_none());
+        // Reach (0.5 + 0.25) + (0 - 1) = -0.25: the bound grows to 2.25.
+        assert_eq!(m.u32(agent + 0x2c).unwrap(), 2.25f32.to_bits());
+
+        m.put_f32(agent + 0x2c, 2.0).put_u32(agent + 0x18, 1);
+        dispatch.begin(agent, a, b);
+        let w = dispatch.advance(&mut m, input, handle).unwrap().unwrap();
+        assert_eq!((w.callee, w.target, w.ecx), (Callee::AgentCollide, convex::PROCESS, Some(agent)));
+        assert_eq!(w.args, [a, b, input, handle]);
+        assert_eq!((m.u32(agent + 0x2c).unwrap(), m.u32(agent + 0x18).unwrap()), (2.0f32.to_bits(), 1));
+        assert!(!dispatch.has_work());
     }
 
     #[test]
@@ -296,5 +428,41 @@ mod tests {
         }
         assert_eq!(m.u16(0x7020).unwrap(), 7);
         assert_eq!(m.u32(0x420c).unwrap(), (-1.0f32).to_bits());
+    }
+    /// A BV-tree agent: its update is one call, then each child's shape
+    /// call and, with the shape in the collidable, the child's own agent;
+    /// the reversed tree swaps the bodies and flips what the children add.
+    #[test]
+    fn a_tree_updates_then_takes_each_child_shape_then_its_agent() {
+        use crate::havok_level_agents::children::{CREATE, UPDATE};
+        let mut m = FakeGuest::new();
+        m.map(0x1000, 0x8000).map(0x0048_0000, 0x1000);
+        let (tree, a, b, input, handle, array) = (0x1000, 0x1100, 0x1200, 0x1300, 0x1400, 0x1500);
+        let (leaf, container) = (0x1800, 0x1900);
+        m.put_u32(tree, tree + 0x40).put_u32(tree + 0x50, TREE);
+        m.put_u32(leaf, leaf + 0x40).put_u32(leaf + 0x50, 0x002f_a2f0);
+        m.put_u32(b, 0x2200).put_u32(b + 8, 0x2300).put_u32(0x220c, container);
+        m.put_u32(container, 0x2a00).put_u32(0x2a34, 0x9034);
+        m.put_u32(handle, array).put_u32(array, 0x3000);
+
+        let mut dispatch = Dispatch::new(0x8000);
+        dispatch.begin(tree, a, b);
+        let w = dispatch.advance(&mut m, input, handle).unwrap().unwrap();
+        assert_eq!((w.callee, w.target, w.ecx, w.args.clone()), (Callee::AgentCollide, UPDATE, Some(tree), vec![a, b, input, CREATE]));
+        // The update kept two children.
+        m.put_u32(tree + 0xc, 0x4000).put_u32(tree + 0x10, 2);
+        m.put_u32(0x4000, 7).put_u32(0x4008, leaf).put_u32(0x400c, 8).put_u32(0x4014, leaf);
+        let (collidable, buffer) = (0x7ff0, 0x7ef0);
+        for key in [7, 8] {
+            let w = dispatch.advance(&mut m, input, handle).unwrap().unwrap();
+            assert_eq!((w.callee, w.target, w.ecx, w.args.clone()), (Callee::Aabb, 0x9034, Some(container), vec![key, buffer]));
+            dispatch.complete(&mut m, handle, 0x8000 + key).unwrap();
+            let w = dispatch.advance(&mut m, input, handle).unwrap().unwrap();
+            assert_eq!((w.callee, w.target, w.ecx, w.args.clone()), (Callee::AgentCollide, 0x002f_a2f0, Some(leaf), vec![a, collidable, input, handle]));
+            let words: Vec<u32> = (0..4).map(|i| m.u32(collidable + 4 * i).unwrap()).collect();
+            assert_eq!(words, [0x8000 + key, key, 0x2300, b]);
+        }
+        assert!(dispatch.advance(&mut m, input, handle).unwrap().is_none());
+        assert!(!dispatch.has_work());
     }
 }

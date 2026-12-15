@@ -2,45 +2,51 @@
 title: "The Flood"
 faction: flood
 kind: species
-summary: "The parasite that consumes sentient life and the reason the rings exist."
-see_also: [flood-forms, gravemind, flood-infestation, halo-array, forerunner-history, covenant-history]
+summary: "How the original campaigns reveal the Flood through a failed boundary, a familiar room put to another use or a city losing power."
+see_also: [flood-infestation, halo-array, high-charity, covenant-architecture, delta-halo]
 cards: []
 sources:
-  - {title: "Halo: Combat Evolved (Xbox)", author: "Bungie", date: "2001-11-15", url: ""}
-  - {title: "Halo 2 (Xbox)", author: "Bungie", date: "2004-11-09", url: ""}
-  - {title: "Halo 3 (Xbox 360), incl. in-game terminals", author: "Bungie", date: "2007-09-25", url: ""}
-  - {title: "Halo: The Flood (novel)", author: "William C. Dietz", date: "2003-10-28", url: ""}
-  - {title: "Halo: First Strike (novel)", author: "Eric Nylund", date: "2003-12-30", url: ""}
-  - {title: "The Art of Halo: Creating a Virtual World", author: "Eric S. Trautmann", date: "2004-11-09", url: "https://www.goodreads.com/book/show/136183.The_Art_of_Halo"}
+  - {title: "Halo: Combat Evolved (Xbox) — 343 Guilty Spark (c10), The Library (c20), The Truth and Reconciliation (a50), Keyes (d20)", author: "Bungie", date: "2001-11-15", url: ""}
+  - {title: "Halo 2 (Xbox) — Gravemind (07a_highcharity), High Charity (07b_forerunnership)", author: "Bungie", date: "2004-11-09", url: ""}
+  - {title: "Halo 3 (Xbox 360) — The Storm (040_voi), Floodgate (050_floodvoi), Cortana (110_hc)", author: "Bungie", date: "2007-09-25", url: ""}
+  - {title: "The Art of Halo: Creating a Virtual World — swamp screenshots, mobile image 97 (printed 82)", author: "Eric S. Trautmann and Bungie", date: "2004", url: "https://online.anyflip.com/fdzxs/esbz/files/mobile/97.webp"}
 ---
 
 # The Flood
 
-The Flood is a parasitic life form that infects intelligent creatures, rebuilds them into its own forms, and spreads. It is not a single monster but a process: from a handful of spores to a ship-sized mass with a guiding mind. It is the central threat of the series, the reason the [[halo-array]] was built, and the third faction of the second and third games.
+The Flood is the threat behind the [[halo-array|Halo array]]. Its presence changes the meaning of shelter. A sealed room might have been built to keep something *in*. An intact ship can carry danger across the very distance that seemed to offer protection. Start with the protection the traveller expects.
 
-## How the infection works
+## Evidence from the original campaigns
 
-An infection form (a small hopping organism) latches onto a living host, injects itself, and converts the body within moments. The host becomes a combat form, driven by the infection and sharing its memory. A carrier form, grown from bodies that had no use for a fighter, bursts into spores and starts a new wave. Large masses of biomass mature into a [[gravemind]], an intelligence that coordinates the rest (see [[flood-forms]]).
+### Halo CE — suspicion, then recognition
 
-## What it wants
+In *343 Guilty Spark* the swamp gives little depth information. The two views on mobile image 97 reduce a dense landscape to a few silhouettes in blue darkness. Indoors the architecture offers reassurance through repetition. A forced door interrupts that order. The recording found beyond it makes the approach legible in hindsight. The darkness alone could have belonged to any night crossing.
 
-The Flood seems to want only to spread and to use. In the Bungie games it is neither evil nor strategic in an ordinary way, but a hunger with a mind behind it. It gathers knowledge from its victims, and a Gravemind uses that to speak, bargain and deceive. This is what makes the Flood scarier than a simple monster: it understands the player's world, and uses their own people against them.
+Compare the cruiser's bridge in *The Truth and Reconciliation* and *Keyes*. The ramp still leads up to the command position. What occupies that position has changed. Remembering the old destination makes a single interruption carry the weight of the whole ship's loss.
 
-## Role in the three games
+### Halo 2 — failure at city scale
 
-- In the first, the Flood is a hidden horror inside a ring, awakened by the Covenant and then the humans; it arrives as a twist and reshapes the whole second half.
-- In the second, it infects the second ring and then the Covenant's home ship, [[high-charity]], which turns the war into a three-way one (see [[great-schism]]).
-- In the third, it is an invasion; the final assault takes place on the [[the-ark]], with a Flood force attacking from within.
+*Gravemind* establishes the reach of [[high-charity|High Charity]] through its public chambers and long crossings. During *High Charity* the lights go out and suspended matter fills the air. Losing the far edge of a space the player already knows is different from entering a small dark room. The city still extends beyond sight. Its systems can no longer be trusted to reveal it.
 
-## Appearance in game art
+### Halo 3 — a trail back to its source
 
-The Flood is the series' organic face. Where everything else is built, this is grown: wet, ribbed, uneven. It appears as stains and growths on architecture, whose [[forerunner-architecture|Forerunner]] lines it covers over and breaks. See [[flood-infestation]] for how a space looks once infested, and [[flood-forms]] for the creatures.
+*Floodgate* takes the player back through industrial Voi after *The Storm*. Factory floors, stairs and upper walkways remain useful bearings on the way to the wrecked Covenant cruiser. The contrast between working town and stricken interior gives the journey a direction. In *Cortana* the starting assumption is reversed. Deep inside the fallen city, a surviving piece of machinery is the surprise.
+
+## Incursion decisions
+
+**Agent scenario — revisit a canyon lock.** Establish the lock on the outward journey. At eye level the near lintel frames a distant spillway and the line of service lamps bends down to a lower gallery. Give the player time to use that route once.
+
+On return, retain the notch of sky above the spillway. Let the lamp sequence end at a distorted joint over the gallery. From the bend, reveal the continuation of the old rail disappearing into the obstruction and a dry stair rising alongside it. Looking back from the stair should explain where the familiar route was lost. Use [[flood-infestation]] for the join itself.
+
+**Failure and correction.** A blackout reads as a power fault. Pair it with a physical interruption that crosses two independent parts of the lock. If the stair disappears too, restore its edge against the spillway light.
+
+**Exception.** *The Library* keeps its monumental doors and repeated galleries through sustained Flood encounters. A scene about containment can leave the entire structure orderly.
+
+**Check.** With the scene silent and empty, point to the former destination, the first evidence of change and the way out. On a first visit, establish the normal pattern within sight of the break.
 
 ## Look
 
-- Palette: sickly olive, grey-tan and bruise-brown: #6B6A47, #8A7F63, #4E3F36; flesh pale #B7A98C; wet highlights #C9D0A6.
-- Light accents: sulphur yellow #D4C84A and a dim sickly green #7DA05A, used sparingly on bulbs and eyes.
-- Surfaces: soft, wet, asymmetric, with a visible skin and veined growth.
-- Silhouette: lumpy, mismatched; arms and legs of different length; tendrils that trail.
-- Wear: slime, drips, a layer of fine hair or fungus on infested surfaces.
-- Avoid: clean symmetric forms, bright red blood, glowing eyes in a movie-monster blue, any machinery.
+- Establish a familiar route before disturbing it.
+- Let a failed boundary reveal where control was lost.
+- Keep a distant landmark visible on the return.
+- Give the detour a clear edge in the surviving light.

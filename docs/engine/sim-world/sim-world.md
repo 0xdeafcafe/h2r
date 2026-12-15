@@ -120,6 +120,11 @@ imports what the row reads from outside the stores (derived state in the
 world: `World::input`, a store's `env`) and `Seam::leave` writes what the
 guest's remaining readers take from it. The tests' seam does neither.
 
+The Havok shell and its callees use the arena directly, where nested writers refresh and flush each edit (`sim_objects::writers`).
+The bridge normally scatters and refreshes objects once per call sequence, including sibling calls through one virtual slot.
+With grouping enabled, one scatter precedes the shell and one refresh follows it, even on error.
+Object comparison still checks each sequence and the ledger counts each call.
+
 The game store's import replaces every record, so the bridge's leave
 (`engine::game_seam::leave`, from `sim_bridge::tick::WorldSeam::leave`)
 scatters the game records a row changed before, after a row that writes
@@ -238,8 +243,8 @@ writes no section and a save that carries one is refused as `UnknownKind`.
 | sound | `sim_sound::instances::Sounds` ([sound-instances.md](../sim-sound/sound-instances.md)) | instances (384), loops (128), starts (16), and the chooser | `sim_bridge::sim_sound::entries::SoundTable`, every run; the `World` holds it as `world::SoundStore` |
 | objects | `sim_objects::ObjectTable` (`crates/engine/sim-objects/src/table.rs`) | the objects array (capacity from the guest array, 2048 in retail), each slot a header and its body bytes | `sim_objects::store::OBJECT_TABLE`; the `World` holds it as `store::ObjectStore`, and `sim_bridge::world::objects()` is its handle |
 | ext | `sim_world::ext::State` (`crates/engine/sim-world/src/ext`) | the rules VM and Forge records, and one copy of both per checkpoint slot | `sim_world::ext::global`; the `World` holds it as `ext::store::ExtStore`, attached by `sim_bridge::world` |
-| lights | `sim_objects::LightTable` (`crates/engine/sim-objects/src/lights.rs`) | the lights array (`[4e030c]`, `0x110`-byte elements), each slot the element bytes | `sim_objects::store::LIGHTS`; the `World` holds it as `store::LightsStore`, and a callout's seam imports it after a callee that writes it |
-| effects | `sim_effects::EffectTable` (`crates/engine/sim-effects/src/table.rs`), `Effect` via `record!` | the effects array (`[4ea93c]`, `0x190`-byte elements), each slot the element bytes | the `World` holds it as `sim_effects::table::EffectsStore`; `world::effects()` is its handle, imported with the objects |
+| lights | `sim_objects::LightTable` (`crates/engine/sim-objects/src/lights.rs`) | the lights array (`[4e030c]`, `0x110`-byte elements; capacity from the guest array, 350 in retail, `LightLimits`), each slot the element bytes | `sim_objects::store::LIGHTS`; the `World` holds it as `store::LightsStore`, and a callout's seam imports it after a callee that writes it |
+| effects | `sim_effects::EffectTable` (`crates/engine/sim-effects/src/table.rs`), `Effect` via `record!` | the effects array (`[4ea93c]`, `0x190`-byte elements; capacity from the guest array, 256 in retail, `EffectLimits`), each slot the element bytes | the `World` holds it as `sim_effects::table::EffectsStore`; `world::effects()` is its handle, imported with the objects |
 | scripts | `sim_script::ScriptTable`, holding `hs::vm::VmState` (`crates/engine/sim-script/src/table.rs`) | the thread pool (`0x140` slots, salts and allocation cursor kept), each thread's frames, the global cells and the host strings | `sim_script::ScriptRuntime` updates it each tick; the `World` holds it as `sim_script::ScriptStore` |
 | players | `sim_players::PlayersState` (`crates/engine/sim-players`) | the players array (16 slots of `0x21c` bytes), the players' globals block (`0x130` bytes), the first-person block (`0x8330` bytes) | held by value in the `World` (`World::get::<PlayersState>()`); no static and no lock |
 | physics | `sim_havok::heap::Heap` (`crates/engine/sim-havok/src/heap.rs`) | none: one byte store, the heap at its retail addresses | held by value in the `World` as `sim_bridge::world::PhysicsStore` |
@@ -309,6 +314,10 @@ callout. A nested update takes the same records. On return the World's
 write watch picks up changes anywhere in the pool, including contacts
 outside the biped's tree. See [Reading the guest again](../sim-objects/sim-rewrite-objects.md#reading-the-guest-again).
 
+Lifecycle calls refresh a tree with `ObjectTable::resync_tree`. They can
+share the array header across the slots in one memory borrow. The next
+refresh reads the header again, even when it visits the same tree.
+
 `PoolMem` shows the table as guest memory (the objects global, the array
 header, headers, bitmap, and bodies at their real addresses) for the
 readers that still take guest memory (`sim_objects::Objects`,
@@ -339,11 +348,23 @@ siblings. Allocation is `datum_new` over the name seed `"pl"`
 | Block | Global | Bytes | Holds |
 |---|---|---|---|
 | players' globals | `guest_layout::global::PLAYER_GLOBALS` (`0x4e8c20`) | `0x130` | `PlayerGlobals`: the local player count at `+8`, the local-user map at `+0xc` (four player indices, `-1` for an unmapped user) |
-| first-person state | `guest_layout::global::FIRST_PERSON` (`0x4e9bc8`) | `0x8330` | four users' `0x20cc`-byte blocks (`first_person` phase `0x00165dc1`): the unit shown at `+4`, a key at `+8`, two `0x1010`-byte weapon slots from `+0x10` |
+| first-person state | `guest_layout::global::FIRST_PERSON` (`0x4e9bc8`) | `0x8330` | four users' `0x20cc`-byte blocks (`first_person` phase `0x00165dc1`): the unit shown at `+4`, a key at `+8`, two `0x1010`-byte weapon slots from `+0xc` |
 
 Seat callouts scatter the player datums and globals while retaining the live
 first-person block in the arena. Row 26 captures the block on exit so later
 scatters carry its final writes.
+
+The object walks install first-person reload and weapon switch animations
+in the arena through `0x168896` and `0x166992`. On entry to the
+effects walk, `sim_bridge::tick::WorldSeam::enter` captures the block once
+after all three walks, including the update of newly spawned objects.
+
+The effects walk publishes that block before the first update. Later
+updates can reuse the guest copy when plain reads prove every byte still
+matches. A nested write or a refused comparison triggers a full publication.
+
+Player scatter can reuse a comparison buffer and still read every byte.
+The light walk can retain image constants until the row ends.
 
 Each block keeps the address the guest's allocator gave it, which is state.
 `PlayersState::import` reads the three arrays at the tick's entry and after each row that writes them

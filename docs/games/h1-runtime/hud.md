@@ -172,6 +172,8 @@ The cyborg's shield meter sprite (122 x 31) and health meter (88 x 14) overlap a
 
 Each meter gets its own copy, `<bitmap>_meter`, with every clear texel's colour made black (`h1hud::clear_meter_colour`; other formats decode to linear A8R8G8B8 first). A8Y8 sprites are rewritten as linear A8R8G8B8, and the green of every partly covered texel (alpha 1 to 254) is cut to 0 (`h1hud::soften_meter_edges`): the shader adds green to alpha and saturates, which made an anti-aliased edge opaque (the ammo bullets drew stair-stepped). Opaque texels are unchanged, and the alpha Halo 1 shows is the sprite's own. Weapon meters get the same copy.
 
+The health meter a build adds to the Halo 2 and Halo 3 HUDs ([health.md](health.md), "The health meter in the HUD") uses the same rule on purpose: a segment keeps a quarter of its opacity in the alpha and the rest in the green, so an unlit segment shows dim and a lit one whole. It wraps its shield plate one clear texel off the plate's outline, so no texel shows in both.
+
 ## The HUD globals (`hudg`): not converted
 
 Halo 2's `hudg` is Halo 1's with Halo 2's additions from `+0x3f8`; a 16-byte Halo 1 reference becomes 8 bytes, so offsets drift by 8 per reference. Compared byte for byte on the discs (V: Blood Gulch's `ui\hud\default` against ascension's, lockout's, 01a's and `shared`'s), the colours, message timing, multiplayer and damage settings are already alike and the one sound both read is null on both. What differs:

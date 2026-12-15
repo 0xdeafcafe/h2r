@@ -20,8 +20,8 @@
 //! now ([`Live::baked`], [`Pending`]): edits made before the game is next
 //! driven are one. The calls go through [`GameLink`], so they are tested
 //! against an invented game (`blockout_live_tests.rs`). A game that does not
-//! draw or collide with instances yet says so in its answer (`drawn`,
-//! `collides`), and the edit falls back, named, as every other that cannot
+//! draw, collide with or give bodies to instances yet says so in its answer
+//! (`drawn`, `collides`, `bodies`; a reply with no `bodies` is false), and the edit falls back, named, as every other that cannot
 //! go.
 //!
 //! [`StructureEncoder`] makes the level collision blocks of a `Built`
@@ -358,10 +358,10 @@ pub fn run(game: &mut dyn GameLink, enc: &dyn Encoder, live: &mut Live) -> Done 
 fn send(s: &mut Sender<'_>, enc: &dyn Encoder, p: &Pending, plan: &Plan) -> Result<(), String> {
     for chunk in plan.set.chunks(CHUNK) {
         let reply = s.call("world.instance.set", json!({"instances": chunk.iter().map(instance_json).collect::<Vec<_>>()}))?;
-        if reply["drawn"] != json!(true) || reply["collides"] != json!(true) {
+        if reply["drawn"] != json!(true) || reply["collides"] != json!(true) || reply["bodies"] != json!(true) {
             return Err(format!(
-                "the game keeps instances but does not draw or collide with them yet (drawn {}, collides {})",
-                reply["drawn"], reply["collides"]
+                "the game keeps instances but does not show this edit yet: it does not draw, collide with or give bodies to them (drawn {}, collides {}, bodies {})",
+                reply["drawn"], reply["collides"], reply["bodies"]
             ));
         }
     }

@@ -2,7 +2,8 @@
 //! callees (the animation records `1caed0`..`1cb0a0`, the effect spawn
 //! `176780`, the gate `106030`, the import fraction `d1210`, the location
 //! test `11c120`, `b9dd0`, the feedback `105fa0` and the slot installer
-//! `105a80`) are stubs.
+//! `105a80`) are stubs. `105e80`'s graph reset `105be0` runs as Rust, so
+//! the lifted side runs its body.
 
 use super::*;
 use crate::lifted_diff::STACK;
@@ -64,7 +65,6 @@ fn ready_matches() {
                                 Stub::new(READY_FIND_ACTION, 5, 20, action_ok),
                                 Stub::new(READY_SET_RATE, 1, 4, 0),
                                 run,
-                                Stub::new(READY_RESET, 0, 0, 0),
                                 Stub::new(READY_RELEASE_A, 0, 0, 0),
                             ];
                             let case = Case {

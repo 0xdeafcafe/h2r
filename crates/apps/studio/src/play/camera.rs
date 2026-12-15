@@ -311,25 +311,35 @@ impl Play {
         if self.bench.mirror {
             return;
         }
-        // A view needs the game's level: it is sent once the game names its
-        // map and no load runs (a game inside one refuses it with
-        // `code::LOADING`), and at most once a RETRY after a refusal.
+        // Walk here on a tick-zero preview mounts before the local player
+        // exists. Keep drawing from the editor eye while the game runs its
+        // opening ticks and places the player. The pending Player reset
+        // goes out on the move's reply (or if the spawn is abandoned).
+        if app.pairing.view.mode() == Mode::Player
+            && app.pairing.play_state == super::warm::PlayState::Playing
+            && self.pending_spawn.is_some()
+            && matches!(self.waiting, super::Waiting::Launch | super::Waiting::Spawn(_))
+        {
+            return;
+        }
+        // A held boot can name the map before activation clears private
+        // views. The launch pose covers the first draw. Wait for in-level
+        // status before placing the latest eye over the link.
         let up = self.is_paired()
             && self.child_endpoint.is_some()
             && self.endpoint() == self.child_endpoint.as_ref()
             && self.has_method(method::RENDER_VIEW)
             && self.map().is_some()
             && self.game_load().is_none()
+            && !(app.pairing.held && self.world_cut.waiting())
             && self.camera_refused.is_none_or(|t| t.elapsed() >= RETRY);
         if !up {
             app.pairing.view.forget();
             return;
         }
-        // At rest (the simulation unmounted) there is no Spartan to look
-        // through: the picture follows the viewport's camera.
+        // At rest the editor camera flies free. The view mode was selected
+        // before drive_fly_out sampled the player's eye.
         if app.pairing.held && !app.pairing.input.captured() {
-            app.pairing.view.editor_at_rest(app.pairing.play_state);
-            // Nor a player to follow: the editor camera flies free.
             if app.pairing.camera.mode != super::presence::CameraMode::Free
                 && let Err(why) = Play::set_camera_mode(app, super::presence::CameraMode::Free)
             {

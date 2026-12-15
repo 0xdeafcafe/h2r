@@ -8,6 +8,7 @@
 
 use std::any::Any;
 use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
 use std::sync::Arc;
 
 use h1_contract::physics::entry::Read;
@@ -91,9 +92,9 @@ impl H1Store {
             return Ok(false);
         };
         self.this_epoch();
-        if !self.entries.contains_key(&datum) {
+        if let Entry::Vacant(slot) = self.entries.entry(datum) {
             let (_, read) = lookup::entry(tags, datum)?;
-            self.entries.insert(datum, Arc::new(read));
+            slot.insert(Arc::new(read));
         }
         self.definitions.insert(definition.datum, datum);
         let object = H1Object::at_rest(handle, datum, &self.entries[&datum]);
@@ -117,9 +118,9 @@ impl H1Store {
             return Ok(false);
         };
         self.this_epoch();
-        if !self.entries.contains_key(&datum) {
+        if let Entry::Vacant(slot) = self.entries.entry(datum) {
             let (_, read) = lookup::entry(tags, datum)?;
-            self.entries.insert(datum, Arc::new(read));
+            slot.insert(Arc::new(read));
         }
         Ok(true)
     }
@@ -152,6 +153,20 @@ impl H1Store {
         };
         self.bind(handle, datum);
         true
+    }
+
+    /// Whether the definition's mark was read in this map epoch.
+    pub(crate) fn knows(&mut self, definition: u32) -> bool {
+        self.this_epoch();
+        self.definitions.contains_key(&definition)
+    }
+
+    /// Remember the definition's mark and the entry it names, read by the
+    /// caller, with no object bound (a vehicle claim).
+    pub(crate) fn remember(&mut self, definition: u32, datum: u32, read: Read) {
+        self.this_epoch();
+        self.entries.entry(datum).or_insert_with(|| Arc::new(read));
+        self.definitions.insert(definition, datum);
     }
 
     /// Remember the definition's mark and entry together in this map epoch.

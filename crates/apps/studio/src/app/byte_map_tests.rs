@@ -208,3 +208,60 @@ fn writes_go_through_the_tag_editor_and_undo() {
     let now = app.shown_tags().read(tag, WEAP, 0x10).unwrap();
     assert_eq!(diff_runs(&now, &file), [(6, 1)]);
 }
+
+/// The path bar names each step down to a field: a list by its name and
+/// count, an element by its index and title, the field by its label; a
+/// node's address is its path and bytes.
+#[test]
+fn the_path_bar_names_a_list_an_element_and_a_field() {
+    let (app, _t) = app("crumbs");
+    let doc = app.shown_tags();
+    let m = ByteMap::build(doc, weap_id());
+    let value = m.by_path("parts[1].value").unwrap();
+    let crumbs = m.crumbs(doc, weap_id(), value);
+    assert_eq!(crumbs.iter().map(|c| c.node).collect::<Vec<_>>(), [3, 7, value]);
+    assert!(crumbs[0].text.ends_with(" 2"), "{:?}", crumbs[0]);
+    assert_eq!(crumbs[1].text, element_words(1, &value_text(doc, weap_id(), &m.nodes[7])));
+    assert!(crumbs[1].text.starts_with('1'), "an element is its index, not [1]: {:?}", crumbs[1]);
+    let field = m.nodes[value].field().unwrap();
+    assert_eq!(crumbs[2].text, crate::fields::row::label(field));
+    let addr = m.addr(value, region_of(doc, weap_id())).unwrap();
+    assert_eq!((addr.path.as_str(), addr.at, addr.len), ("parts[1].value", PARTS + 0xc + 8, 4));
+    assert_eq!(addr.region, crate::app::field_addr::Region::Metadata);
+    assert_eq!(m.by_field_path(&addr.path), Some(value));
+    assert_eq!(element_words(12, "reticle_sniper"), "12 reticle_sniper");
+    assert_eq!(element_words(12, ""), "12");
+}
+
+/// **‹ change** and **change ›** walk the change runs from the cursor and
+/// stop at either end.
+#[test]
+fn change_steps_walk_the_runs_from_the_cursor() {
+    let runs = [(4, 2), (10, 1), (20, 4)];
+    assert_eq!(step_change(&runs, 0, true), Some((4, 2)));
+    assert_eq!(step_change(&runs, 4, true), Some((10, 1)));
+    assert_eq!(step_change(&runs, 5, true), Some((10, 1)), "from inside a run, the next");
+    assert_eq!(step_change(&runs, 20, true), None);
+    assert_eq!(step_change(&runs, 20, false), Some((10, 1)));
+    assert_eq!(step_change(&runs, 22, false), Some((10, 1)), "from inside a run, the one before");
+    assert_eq!(step_change(&runs, 4, false), None);
+    assert_eq!(step_change(&[], 4, true), None);
+}
+
+/// The inspector's Disc, Saved and Draft: an edit changes the Draft only;
+/// a list or an element has none.
+#[test]
+fn a_field_reads_its_disc_saved_and_draft_values() {
+    let (mut app, _t) = app("values");
+    let tag = weap_id();
+    let m = ByteMap::build(app.shown_tags(), tag);
+    let speed = m.by_path("speed").unwrap();
+    let v = values(app.shown_tags(), tag, &m.nodes[speed]).unwrap();
+    assert_eq!((v.disc.as_deref(), v.saved.as_deref(), v.draft.as_str()), (Some("2.5"), Some("2.5"), "2.5"));
+    app.dispatch(Action::Tag(write(tag, WEAP, 4.0f32.to_le_bytes().to_vec(), "speed".into(), None)));
+    let v = values(app.shown_tags(), tag, &m.nodes[speed]).unwrap();
+    assert_eq!((v.disc.as_deref(), v.draft.as_str()), (Some("2.5"), "4.0"));
+    assert_eq!(change_runs(app.shown_tags(), &m).len(), 1);
+    assert!(values(app.shown_tags(), tag, &m.nodes[3]).is_none(), "a list");
+    assert!(values(app.shown_tags(), tag, &m.nodes[7]).is_none(), "an element");
+}

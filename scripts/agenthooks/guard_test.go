@@ -74,6 +74,8 @@ func TestGuardHook(t *testing.T) {
 func TestPruneBuildDetection(t *testing.T) {
 	yes := []string{"cargo check -p a", "cd x && cargo build", "H2_OPT=2 h2 build disc", "/usr/local/bin/h2 emit x"}
 	no := []string{"git status", "cargo xtask prune", "scripts/prune-target-after .", "scripts/cargo-after build", "h2 run x"}
+	yes = append(yes, "scripts/agent-build h2 build disc", "scripts/agent-build cargo check && cargo build")
+	no = append(no, "scripts/agent-build cargo check", "cd lane && ./scripts/agent-build cargo xtask test --dry-run")
 	for _, c := range yes {
 		if !isBuild(c) {
 			t.Errorf("build: %s", c)

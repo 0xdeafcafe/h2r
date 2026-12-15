@@ -145,9 +145,12 @@ AI-made art and may go in the repository with its provenance; every PNG
 there is stored in LFS.
 
 **The source.** `imagegen::ImageSource` makes the picture.
-Studio selects the OpenAI Images API when the macOS Keychain has a generic
-password for the service `openai`. Otherwise it selects Codex. The source,
-OpenAI model and quality are configurable in [switches](../../../runtime/switches.md).
+Studio uses Codex unless `H2_IMAGEGEN` names another source
+(`imagegen::source_named`). OpenAI runs only when `H2_IMAGEGEN=openai`
+or a `concept.*` call passes `source: "openai"`; a key in the Keychain never picks it.
+Codex signed out is refused with `unauthenticated` and a message naming
+`codex login`; nothing falls back to OpenAI. The source, OpenAI model and
+quality are configurable in [switches](../../../runtime/switches.md).
 
 - **OpenAI** sends prompt-only requests to the image generations endpoint.
   Edits send the source bitmap, a PNG mask and any references to the image
@@ -238,16 +241,18 @@ h2 studio asset.new.keep '{"package":"mine"}'
 
 | Method | Does |
 |---|---|
+| `make.kinds {kind?}` | The capability table: each kind (bitmap, sound, model, shader, material, effect) by its Classic and AI maker, with methods, prerequisites met or missing, `state` (`ready`, `needs`, `none`) and the image source. Makes nothing ([asset-makers.md](../asset-makers.md#what-each-kind-is-made-with-makekinds)). |
 | `make.like {bitmap, image?, n?, notes?, game?, cards?}` | Measures the image, cuts the brief, starts `n` candidates with no reference. Answers `{set, source, cite, traits, prompt, jobs}`. |
-| `make.like.result {set?, scale?}` | State, candidates, and once all finished `sheet`: the original beside them at game size. |
-| `make.like.keep {set, candidate, package, tag}` | Owner's. `import.bitmap` plus provenance with the cards cited. |
+| `make.like.result {set?, scale?}` | State, candidates, and once all finished `sheet`: the original beside them at game size. `sheet_state` is `pending`, `ready`, `failed` (with `sheet_error`) or `none`. |
+| `make.like.keep {set, candidate, package, tag}` | Owner's, once `make.like.result` has built the sheet (REFUSED before). `import.bitmap` plus provenance with the cards cited. |
 | `make.code.ask {name, kind?, pack?, script?, like?, notes?, send?}` | The request for a generator script; `send` puts it in the Chat. |
 | `make.code.params {script}` | The script's `--describe`: output kind and params (sliders). |
 | `make.code.run {script, name?, values?}` | Runs it in the sandbox; answers `{id}`. |
 | `make.code.result {id?}` | State, `output`, `log`, `error` (`sandbox_unavailable`, `no_interpreter`, `failed`, `timeout`, `no_output`, `bad_output`). |
-| `make.code.keep {id, package, tag}` | Owner's. Script, params, provenance and the output item into the package. |
+| `make.code.keep {id, package, tag, replace?}` | Owner's. The output item, and the script, params and provenance in the asset's own recipe folder (`generators/bitmaps/<name>/`), both or neither. A recipe already there needs `replace`; a script edited since the run is refused. |
 
 ```sh
+h2 studio make.kinds
 h2 studio make.like '{"bitmap":"mp_games2","image":3,"n":3,"notes":"a radar dish"}'
 h2 studio make.like.result '{"scale":2}'
 h2 studio make.code.ask '{"name":"radar","pack":"mine","like":{"bitmap":"mp_games2","image":3}}'

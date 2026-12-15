@@ -291,12 +291,10 @@ pub fn opening<R: Read + Seek>(map: &H3Map<R>, mission: &Mission, p: &Program) -
                         }
                         exit_position = Some(raw);
                     }
-                    7 => {
-                        if command(next()?, "device_set_power", 0, 0.)? != entrance
-                            || command(next()?, "device_set_position_immediate", 0, 0.)? != entrance
-                        {
-                            return Err(bad());
-                        }
+                    7 if command(next()?, "device_set_power", 0, 0.)? != entrance
+                        || command(next()?, "device_set_position_immediate", 0, 0.)? != entrance =>
+                    {
+                        return Err(bad());
                     }
                     _ => {}
                 }

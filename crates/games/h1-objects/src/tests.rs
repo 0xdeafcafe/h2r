@@ -1915,6 +1915,47 @@ fn halo1_effect_locations_take_the_halo2_names_that_place_them() {
     assert_eq!(marker(1), Some(Val::String(Str::Text("forward".into()))));
 }
 
+/// A projectile's detonation (`0x000fcbc0`) gives an effect four names,
+/// `forward`, `gravity`, `up` and `backward`, and no `normal`: the frag
+/// grenade's explosion (`""`, `normal`, `gravity`), converted for its
+/// detonation, names only those, so its parts and particle systems play.
+#[test]
+fn a_detonation_effect_names_only_the_locations_a_detonation_gives() {
+    use crate::h1::Effect;
+    use crate::rebuild::{EffectPlace, detonation_place, effect_at};
+    use tags::defs::{self, Defs, Str, Val};
+    const DETONATION: [&str; 4] = ["forward", "gravity", "up", "backward"];
+    let names = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    let frag = names(&["", "normal", "gravity"]);
+    let rocket = names(&["", "normal", "reflection", "incident", "negative incident"]);
+    let misfire = names(&["vent_rear", ""]);
+    assert_eq!(detonation_place(&frag), EffectPlace::Detonation);
+    assert_eq!(detonation_place(&misfire), EffectPlace::Object);
+    assert_eq!(detonation_place(&names(&[""])), EffectPlace::Either);
+
+    let d = Defs::builtin().group(FourCC(*b"effe")).unwrap();
+    let markers = |locations: &[String]| {
+        let e = Effect { flags: 0, loop_start_event: -1, loop_stop_event: -1, locations: locations.to_vec(), events: Vec::new() };
+        let built = effect_at(&e, detonation_place(locations), &mut |_| None).unwrap();
+        let r = defs::from_built(d, &built).unwrap();
+        let Some(Val::Block(locs)) = r.at("locations") else { panic!() };
+        locs.iter()
+            .map(|l| match l.at("marker") {
+                Some(Val::String(Str::Text(t))) => t.clone(),
+                other => panic!("location marker {other:?}"),
+            })
+            .collect::<Vec<_>>()
+    };
+    for locations in [&frag, &rocket] {
+        for m in markers(locations) {
+            assert!(DETONATION.contains(&m.as_str()), "{m} is not a detonation location ({locations:?})");
+        }
+    }
+    assert_eq!(markers(&frag), ["up", "up", "gravity"]);
+    // The impact keeps its own names.
+    assert_eq!(crate::rebuild::effect_location("normal", EffectPlace::Point), "normal");
+}
+
 #[test]
 fn audio_placeholders_without_their_sounds_are_a_named_error_over_donor_slots() {
     // A tree whose tag names a sound and a looping sound it holds none of:
@@ -2664,7 +2705,7 @@ fn engine_turns_off_with_the_driver_seat_power_not_an_export() {
     // A weapon input's handler name carries; Halo 1's "ready" (`one`) is
     // no handler's name.
     let weapon = |source| crate::h1::FunctionInputs { weapon: [source, 0, 0, 0], ..Default::default() };
-    assert_eq!(turn_off_import(&[seat.clone()], 0, &weapon(4)).unwrap(), "primary_rate_of_fire");
+    assert_eq!(turn_off_import(std::slice::from_ref(&seat), 0, &weapon(4)).unwrap(), "primary_rate_of_fire");
     assert_eq!(refused(seat.clone(), &weapon(6)), "weapon source 6 has no Halo 2 handler name");
     assert_eq!(turn_off_import(&[seat], 4, &inputs).unwrap_err(), "Halo 1 holds no such output");
     // A switch Halo 2's handlers can't answer (a function that turns off
@@ -2838,7 +2879,7 @@ fn h2_chain_value(
     let y = f.evaluate_with(t, 1.0, tables);
     let mut v = (f.range[1] - f.range[0]) * y + f.range[0];
     if !s.scale_by.is_empty() {
-        v = h2_chain_value(records, &s.scale_by, t, tables) * v;
+        v *= h2_chain_value(records, &s.scale_by, t, tables);
     }
     v.clamp(0.0, 1.0)
 }

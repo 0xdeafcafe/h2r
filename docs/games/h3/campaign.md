@@ -331,6 +331,8 @@ The mission dispatches the escape encounters in order. Hall C Return follows Rea
 | Halls A and B Return | 83 | Request the entry save |
 | Pelican Hill Return | 85 | Request the entry save and wake `110_hc_mission_won` before the encounter’s AI wait |
 
+The screen `big_screen` (127) and the blockage `blockage_03` (85), like the reactor's `blockage_01` and `blockage_02`, are scenery with physics in the source, which the object conversion writes as crates ([objects.md](objects.md#crates)). Their bindings accept a scenery or crate name row whose placement in that block names it back, and refuse any other type, a missing placement row and a broken back-reference (`opening_threads::require_scenery_or_crate`). The script's generic `object_destroy` and `object_create_anew` take either.
+
 The complete route requests 61 saves. The two Halls A and B saves that depend on an AI count or a hallway volume remain unlinked. They do not guard the next dispatch.
 
 Extraction requires the original Pelican machine `ptest5` and a player in `vol_inside_pelican` (93), polled every five ticks. The approach volumes do not satisfy the wait. Boarding finishes objective 2 and runs the fade, actor cleanup and non-playtest `end_mission` shared with Floodgate.
@@ -397,6 +399,8 @@ The conversion omits cinematics, localised objective text, dialogue audio and it
 | `beach_pelican_setup` | Wait 20 ticks, run the four authored random unload delays, wait 30 ticks and request an immediate save |
 
 The ship and both Warthogs must resolve to distinct placements. The linker checks each name, object type, placement back-reference and creation flags, including the third tower crash objects and all six debris placements. An unresolved scripted object fails assembly with its name. The tower linker replaces the beach scripts only after all dependencies bind.
+
+The six pieces in the `flood_chunks` folder are scenery in the source. The converter writes moving pieces as crates. `covenant/tower/aftermath.rs` resolves each generated name against its converted scenery or crate placement and checks that the script can create it.
 
 The route in `h3-map/src/campaign/transition_citadel.rs` follows the beach through the first tower, back to the beach, across the waterfront and into the third tower. The mission disables the return preparation boxes 33 and 34 before selecting the insertion. The vehicle flag on the remaining preparation boxes does not mark a change as a vehicle transfer.
 

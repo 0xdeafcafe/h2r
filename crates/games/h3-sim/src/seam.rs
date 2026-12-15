@@ -19,8 +19,9 @@ use sim_objects::movement::{Kind, MovementModel};
 use sim_objects::steps::{self, MovementStep, MovementSteps, Step, StepHost};
 use sim_tags::formats::TagFormat;
 
-/// Halo 3's movement: bipeds only; Halo 3's vehicles run Halo 2's update
-/// (docs/games/h3/vehicles.md).
+/// Halo 3's movement: bipeds only; Halo 3's vehicles are in Halo 2's form
+/// (`host` for `vehicle.drive`), so Halo 2's step drives them
+/// (`MovementSteps::vehicle_claim`, docs/games/h3/vehicles.md).
 pub struct Halo3Movement;
 
 impl MovementStep for Halo3Movement {

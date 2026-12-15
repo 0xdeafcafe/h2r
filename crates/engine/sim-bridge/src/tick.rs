@@ -66,7 +66,10 @@ pub async fn run_hosted(
     bodies: sim_tick::Bodies,
     sound: crate::sim_sound::entries::Shared,
 ) -> guest_layout::entry::EntryResult {
-    if let Some(flow) = run_rows(&host, hooks::At::Start)? {
+    let start = timeline::sim_loop::work("start_rows");
+    let flow = run_rows(&host, hooks::At::Start)?;
+    drop(start);
+    if let Some(flow) = flow {
         return answer(cx, flow).await;
     }
     let after = |name: &'static str| -> Option<sim_tick::RowAnswer> {
@@ -92,7 +95,10 @@ pub async fn run_hosted(
         world: None,
     };
     let ret = body(cx.clone(), &rows, present, bodies, sound).await?;
-    let end = run_rows(&host, hooks::At::End)?;
+    let end = {
+        let _rows = timeline::sim_loop::work("end_rows");
+        run_rows(&host, hooks::At::End)?
+    };
     // The end rows run after the body's own build, and a row that moves,
     // spawns or re-attaches an object (a rules script placing the player's
     // unit) sets its pose dirty again. The frame step reads matrices and
@@ -130,12 +136,16 @@ async fn body(
     // The parity capture brackets what retail's `GAME_TICK` does: the
     // sim's rows and, inside it, the frame's services ([`crate::parity`]).
     crate::parity::entry(&cx, &sound);
-    let ret = sim_tick::run_rows(cx.clone(), &LEDGER, present, bodies, &seamed).await?;
+    let ret = {
+        let _tick = timeline::sim_loop::tick();
+        sim_tick::run_rows(cx.clone(), &LEDGER, present, bodies, &seamed).await?
+    };
     crate::parity::exit(&cx, &sound);
     // Floating objects on the level's waves, before the poses are built.
     use engine::frame_ledger::{Step, time};
     {
         let _t = time(Step::Buoyancy);
+        let _water = timeline::sim_loop::work("water");
         crate::sim_vehicle::water::phase(&cx).await?;
     }
     {
@@ -144,6 +154,7 @@ async fn body(
     }
     {
         let _t = time(Step::TickSound);
+        let _sound = timeline::sim_loop::work("sound_phase");
         crate::sim_sound::entries::phase(&cx, &sound).await?;
     }
     Ok(ret)
@@ -156,6 +167,7 @@ async fn body(
 /// of the record, and nothing else: the envelope's two rows of the tick, with
 /// no phases, no control word and no clock between them.
 async fn run_record_idle(cx: guest_layout::entry::Cx) -> guest_layout::entry::EntryResult {
+    let _record = timeline::sim_loop::work("idle_record");
     use engine::envelope::{RUN_BLOCK, RUN_ENABLED, RUN_HELD, SESSION};
     // The run block's byte at `+0x1120`.
     const BLOCK_LIVE: u32 = 0x1120;
@@ -200,10 +212,15 @@ async fn build_poses(
     cx: &guest_layout::entry::Cx,
     objects: &Mutex<sim_objects::ObjectTable>,
 ) -> Result<usize, guest_layout::entry::EntryError> {
-    cx.write(|m| crate::world::scatter_object_table(m, objects))?;
+    let _poses = timeline::sim_loop::work("poses");
+    {
+        let _t = engine::seam_static!("tick poses scatter", "poses", "").time();
+        cx.write(|m| crate::world::scatter_object_table(m, objects))?;
+    }
     let built = engine::tick_poses::run(cx, sim_tick::GUEST_RESERVE).await?;
     engine::tick_poses::preload_overlays(cx, sim_tick::GUEST_RESERVE).await?;
     if built > 0 {
+        let _t = engine::seam_static!("tick poses import", "poses", "").time();
         cx.write(|m| crate::world::import_object_table_watched(m, objects));
     }
     Ok(built)
@@ -244,7 +261,13 @@ pub async fn build_frame_poses(
 /// in whole, for what the guest wrote between ticks.
 pub struct WorldSeam;
 
+static GROUP_HAVOK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 impl sim_tick::Seam for WorldSeam {
+    fn group_havok_calls(&self) -> bool {
+        GROUP_HAVOK.load(std::sync::atomic::Ordering::Relaxed) && !crate::world::objects_compare_on()
+    }
+
     fn before(
         &self,
         row: &sim_tick::System,
@@ -289,7 +312,14 @@ impl sim_tick::Seam for WorldSeam {
             crate::world::import_tick_close(world, &mut *m)?;
             // The object functions that step every tick, read or not
             // (docs/engine/sim-objects/object-functions-native.md).
-            engine::sim_objects::functions::arm::tick(&*m);
+            engine::sim_objects::functions::library::tick(&*m);
+        } else if row.entry == sim_tick::EFFECTS {
+            // First-person slot notifications (168896 -> 166992) install
+            // reload and switch clips in the arena during the object
+            // walks, including the final pass over new objects. Take
+            // those writes once, before effects publishes the players'
+            // block back to the arena and would restore the old clip.
+            world.get_mut::<sim_players::PlayersState>().capture_first_person(&*m)?;
         }
         engine::ai_update::row::enter(row, world, &*m)?;
         engine::players_seam::enter(row, record, world, m)
@@ -468,6 +498,15 @@ impl Feature for TickDriver {
         // The body's state is its future, parked while a phase runs; the
         // ledger is a counter of this process, not of the game.
         b.snapshot(SnapshotPolicy::Stateless);
+        engine::tick_phases::object_walks::BATCH_READS.store(
+            b.switches().implementation("sim.tick-walks", true),
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        sim_objects::table::SHARE_TREE_HEAD.store(b.switches().implementation("sim.tick-trees", false), std::sync::atomic::Ordering::Relaxed);
+        sim_players::REUSE_VIEW_INPUTS.store(b.switches().implementation("sim.tick-views", false), std::sync::atomic::Ordering::Relaxed);
+        GROUP_HAVOK.store(b.switches().implementation("sim.tick-havok", false), std::sync::atomic::Ordering::Relaxed);
+        engine::tick_poses::NATIVE_RENDER_ONLY.store(b.switches().implementation("sim.tick-poses", true), std::sync::atomic::Ordering::Relaxed);
+        crate::physics_store::WATCH_HEAP.store(b.switches().implementation("sim.tick-heap", true), std::sync::atomic::Ordering::Relaxed);
         let present = crate::present::mode(b.switches());
         let bodies = BODIES;
         let sound = Arc::clone(&crate::sim_sound::entries::SHARED);
@@ -554,6 +593,39 @@ pub(crate) mod tests {
     /// The tick clock, where `TICK_CLOCK` points.
     const CLOCK: u32 = 0x0052_0100;
     const RECORD: u32 = STACK - sim_tick::RECORD_SIZE;
+
+    #[test]
+    fn effects_publication_preserves_the_object_walks_reload_and_weapon_switch() {
+        use engine::sim_tick::Seam;
+        use sim_players::PlayersState;
+        use sim_players::seats::first_person::block::SLOT_BASE;
+
+        let mut g = guest(0);
+        let mut world = sim_world::World::new(1);
+        world.attach(Box::new(PlayersState::default())).unwrap();
+        let effects = SYSTEMS.iter().find(|row| row.entry == sim_tick::EFFECTS).unwrap();
+        let slot = g.u32(engine::players_phases::BLOCK).unwrap() + SLOT_BASE as u32;
+        let old = 0xe001_0001;
+        let new = 0xe002_0002;
+        g.put_u32(slot + 4, old).put_u32(slot + 0x84, 0x0400_000c); // idle
+        world.get_mut::<PlayersState>().capture_first_person(&g).unwrap();
+
+        // Each notification updates guest memory after the last player
+        // import. Exercise the first publication even with reuse off.
+        for (weapon, clip) in [
+            (old, 0x0c00_0064), // reload_empty
+            (old, 0x0b00_0065), // reload_full
+            (old, 0x0800_0025), // put_away
+            (new, 0x0500_0024), // ready
+        ] {
+            g.put_u32(slot + 4, weapon).put_u32(slot + 0x84, clip);
+            WorldSeam.enter(effects, RECORD, &mut world, &mut g).unwrap();
+            let players = world.get::<PlayersState>();
+            players.scatter_first_person(&mut g).unwrap();
+            assert_eq!(g.u32(slot + 4).unwrap(), weapon);
+            assert_eq!(g.u32(slot + 0x84).unwrap(), clip);
+        }
+    }
 
     pub(crate) fn guest(tick: u32) -> FakeGuest {
         let mut g = FakeGuest::new();

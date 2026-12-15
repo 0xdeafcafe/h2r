@@ -149,6 +149,11 @@ pub struct WebMachine {
     seen: u64,
     presenter: Option<Box<dyn Presenter>>,
     storage: Option<Storage>,
+    /// The visitor's other discs (`crate::extra`), as the page gave them before init.
+    extras: crate::extra::ExtraDiscs,
+    /// Halo 2's disc as one shared reader (`storage::open_disc_shared`), for
+    /// the import of another game's disc that reads it (`crate::halo1`).
+    halo2_disc: Option<Arc<dyn vfs::ReadAt + Send + Sync>>,
     launches: Option<Launches>,
     finished: Option<(StepOutcome, String)>,
     spent: Phases,
@@ -178,7 +183,7 @@ impl WebMachine {
         saves: Option<&[u8]>,
     ) -> Result<Self, String> {
         push_host_clocks(&*clock);
-        let mut disc = storage::open_disc(disc)?;
+        let (halo2_reader, mut disc) = storage::open_disc_shared(disc)?;
         let xbe_bytes = storage::read_file(&mut disc, "default.xbe")?;
         let title_id = xbe::Xbe::parse(&xbe_bytes)
             .map_err(|e| format!("default.xbe: {e:?}"))?
@@ -188,6 +193,24 @@ impl WebMachine {
         if let Some(saves) = saves {
             store.restore(saves)?;
         }
+        // The visitor's other discs, as the page gave them before init
+        // (`crate::extra`), and what installs from them onto the hard disk
+        // (`crate::map_pack`).
+        let extras = crate::extra::take();
+        crate::map_pack::install_logged(&extras, &store);
+        // The install's files are made again each boot: not a change to keep.
+        let _ = store.take_changed();
+        // Install one catalogue for the menu, content offers and DVD paths.
+        #[cfg(feature = "halo1")]
+        let data = content::store::default_data_root();
+        #[cfg(feature = "services")]
+        let packages = crate::services::content_set();
+        #[cfg(feature = "services")]
+        let (levels, menu) = crate::halo1::at_boot(&data, &extras, Arc::clone(&halo2_reader), &store, options.level.as_deref(), &packages)
+            .map(|installed| (installed.files, installed.menu))
+            .unzip();
+        #[cfg(all(feature = "halo1", not(feature = "services")))]
+        let _ = crate::halo1::at_boot(&data, &extras, Arc::clone(&halo2_reader), &store, options.level.as_deref());
         let mut loaded = runtime::load_xbe_with(&xbe_bytes, &runtime::loader::LoadOptions::halo2())
             .map_err(|e| format!("default.xbe: load: {e:?}"))?;
         lifted::register(&loaded.runtime, lifted, handlers)?;
@@ -212,9 +235,15 @@ impl WebMachine {
         // The content set's rewrite: its per-map items, and its kits on the
         // page's inputs (`services::content_disc`).
         #[cfg(feature = "services")]
-        let disc = crate::services::content_disc(disc);
+        let disc = crate::services::content_disc(disc, packages, menu.as_ref());
         kernel
-            .set_vfs(store.vfs(disc)?)
+            .set_vfs({
+                #[cfg(feature = "services")]
+                let vfs = store.vfs_with(disc, levels)?;
+                #[cfg(not(feature = "services"))]
+                let vfs = store.vfs(disc)?;
+                vfs
+            })
             .map_err(|e| format!("kernel: storage: {e:?}"))?;
         let machine = Machine::new(
             loaded.runtime.clone(),
@@ -226,6 +255,11 @@ impl WebMachine {
         .map_err(|e| format!("kernel: attach: {e:?}"))?;
         let mut web = Self::from_machine(machine, options, clock);
         web.storage = Some(store);
+        web.extras = extras;
+        web.halo2_disc = Some(halo2_reader);
+        #[cfg(feature = "services")]
+        crate::services::attach(&web, &xbe_bytes, options, menu)?;
+        #[cfg(not(feature = "services"))]
         crate::services::attach(&web, &xbe_bytes, options.live.as_ref())?;
         #[cfg(feature = "services")]
         web.set_launches(Box::new(crate::services::take_launch));
@@ -250,6 +284,8 @@ impl WebMachine {
             seen: 0,
             presenter: None,
             storage: None,
+            extras: crate::extra::ExtraDiscs::none(),
+            halo2_disc: None,
             launches: None,
             finished: None,
             spent: Phases::default(),
@@ -308,6 +344,17 @@ impl WebMachine {
         self.launches = Some(launches);
     }
 
+    /// The visitor's other discs the page gave (`crate::extra`).
+    pub fn extras(&self) -> &crate::extra::ExtraDiscs {
+        &self.extras
+    }
+
+    /// Halo 2's disc as one shared reader, when the machine booted from one
+    /// ([`WebMachine::init`]).
+    pub fn halo2_disc(&self) -> Option<Arc<dyn vfs::ReadAt + Send + Sync>> {
+        self.halo2_disc.clone()
+    }
+
     /// The signal the guest's swap raises; clone it into the D3D glue.
     pub fn present_signal(&self) -> PresentSignal {
         self.signal.clone()
@@ -342,6 +389,17 @@ impl WebMachine {
         let memory = self.machine.runtime.memory();
         let ram = memory.physical_ram();
         (ram.as_ptr() as usize, ram.len())
+    }
+
+    /// The native map cache can use any utility partition. Give each
+    /// partition the space reserved by the configured slot table.
+    #[cfg(feature = "services")]
+    pub(crate) fn grow_caches(&self, extra: u32) {
+        if let Some(storage) = &self.storage {
+            for n in 3..=5 {
+                storage.volume(n, |v| v.grow_capacity(storage::partition_capacity(n) + u64::from(extra)));
+            }
+        }
     }
 
     /// The partitions as a [`crate::store`] blob when the guest changed

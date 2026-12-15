@@ -1,7 +1,7 @@
 # The effects phase in Rust: the effect walk and the part arms
 
 Status: Partly built. The walk is World row 15 (E1): the effects table is `sim_effects::table::EffectTable` (`Effect` via `record!`), the walk and the alive, cull, end and delete kernels are Rust over it (with the unlink and the change colour), the restart `0x177260`, the stop `0x177310` and the release `0x1771a0` are Rust too (`sim_effects::bodies::restart`, `sim_effects::lifecycle`), the clear `0x177460` and its particle system teardown are Rust (`sim_effects::systems`), and the update `0x1792b0` and the guest functions it and the kernels still call (`bab40`, `3ddd0`) are F3 callouts. The update's tree (`0x179020`, `0x179fb0`, `0x17a380`, the part switch `0x17a8a0` and `DECAL_CREATE` `0x17e670`) is not ported as typed systems yet. An arm for every part class the switch handles (damage, object, sound, character, `coln`, decal, light), the returned arms and the scene events are written; the scene events are counted by the stage that owns each ([native-particles.md](../native-render/objects/native-particles.md) "Part events") and draw nothing yet.
-Code: `crates/engine/sim-effects` (the table, the walk and the kernels), `crates/engine/engine/src/effects_seam` (row 15 and its host), `crates/engine/sim-bridge/src/sim_effects_parts.rs` (the part switch), `crates/engine/sim-bridge/src/sim_effect_bodies.rs` (the typed cull, end and delete entries for the guest's callers). Tests: `effects_phase_ledger_is_zero` (`engine::sim_tick`), `engine::effects_seam::tests`, `sim_effects::table::tests`, `sim_effects::bodies::tests`, `sim_bridge::sim_effect_bodies::tests` (the entries against row 15), `visual_events_leave_hash_unchanged`, `every_arm_answers_its_first_part` and the three `*_panics` tests (`sim_effects::dispatch`), `the_object_answer_calls_the_leaves_in_retails_order`, `the_sound_answer_makes_retails_call`, `the_character_answer_pushes_as_retail`, `the_decal_answer_draws_between_the_leaves` and `the_light_answer_makes_retails_call` (`sim_bridge::sim_effects_parts`), `a_draw_is_retails_lcg_and_scale` (`sim_effects::random`), `damage_parts_match_lifted`, `event_leaves_match_lifted`, `effect_end_matches_lifted`, `effect_unlink_matches_lifted` and `change_colour_matches_lifted` (`crates/engine/engine/tests/sim_effects_differential.rs`).
+Code: `crates/engine/sim-effects` (the table, the walk and the kernels), `crates/engine/sim-bridge/src/sim_pool_setup.rs` (the array initialisers), `crates/engine/engine/src/effects_seam` (row 15 and its host), `crates/engine/sim-bridge/src/sim_effects_parts.rs` (the part switch), `crates/engine/sim-bridge/src/sim_effect_bodies.rs` (the typed cull, end and delete entries for the guest's callers). Tests: `effects_phase_ledger_is_zero` (`engine::sim_tick`), `engine::effects_seam::tests`, `sim_effects::table::tests`, `sim_effects::bodies::tests`, `sim_bridge::sim_effect_bodies::tests` (the entries against row 15), `visual_events_leave_hash_unchanged`, `every_arm_answers_its_first_part` and the three `*_panics` tests (`sim_effects::dispatch`), `the_object_answer_calls_the_leaves_in_retails_order`, `the_sound_answer_makes_retails_call`, `the_character_answer_pushes_as_retail`, `the_decal_answer_draws_between_the_leaves` and `the_light_answer_makes_retails_call` (`sim_bridge::sim_effects_parts`), `a_draw_is_retails_lcg_and_scale` (`sim_effects::random`), `damage_parts_match_lifted`, `event_leaves_match_lifted`, `effect_end_matches_lifted`, `effect_unlink_matches_lifted` and `change_colour_matches_lifted` (`crates/engine/engine/tests/sim_effects_differential.rs`).
 Switch: none. The effects phase always runs in Rust (`SimEffectsParts` is always on, `sim_bridge::tick::BODIES`); every part is Rust's from the first; a part Rust cannot answer panics with an `effects parts:` message, and nothing runs the guest's arm. The differential tests call the lifted phase directly as the reference.
 
 The tick driver runs the effects phase (phase 15, `0x176e40`) as a Rust body, so `sim.ledger` counts no guest call for it and `tick-ledger.toml` allows 28 guest phases. Every part stays exact: each class's arm makes retail's leaf calls in retail's order, and the draws keep their order. Visual parts become events in Rust for the renderer's scene, outside the arena. No RNG draw changes place.
@@ -123,11 +123,119 @@ The delete's salt check `0x177590` is Rust (`sim_effects::attachment::forget_eff
 | `GAME_TICK` | `0x137fe0` | the tick driver's implementation (`sim_tick::Bodies`) | unchanged |
 | `EFFECT_PART_CREATE` | `0x17a8a0` | `implement` "effect part arm" | the only implementation; `host_audit`'s observers run outside it |
 | `CACHE_TAGS_LOAD` | | `observe_before` "effect part arm: reset" | beside the other arms' resets; observers need no order |
+| `datum_new` | `0x16b840` | `observe_after` "pool drops" ([Pool limits](#pool-limits)) | observers need no order |
 | `EFFECT_ALIVE` | `0x1794e0` | none: the alive test is row 15's | |
 | `EFFECT_CULLED`, `EFFECT_RETIRE`, `EFFECT_RESTART`, `EFFECT_DELETE` | `0x179730`, `0x177610`, `0x177260`, `0x1774f0` | `implement_async` "effect bodies: typed" | the only implementation |
 | `EFFECT_UPDATE` | `0x1792b0` | the effect port (`engine::sim_effects::events`) | the only implementation |
 
 `sim.arms` reports the subsystem `effects-parts`: `effects.damage`, `effects.object`, `effects.sound`, `effects.character`, `effects.coln`, `effects.decal` and `effects.light` (`answered`: the parts each arm answered), `effects.decal.gated`, `effects.decal.made` and `effects.decal.empty` (`answered`: the decal parts the arm's gate stopped, `0x17e670` answered with `AL` set, and answered with `AL` clear; `sim_effects::dispatch::Stats`, `Parts::decal_gated`, `Parts::decal_created`), `effects.parts` (`answered`: the parts returned with no leaf, unknown groups among them).
+
+## Pool limits
+
+Each effect, light and particle store has a `Limits` value. `RETAIL` is
+the default; `RAISED` is the second named value. A table Rust makes is
+sized from one of them. In the running game, the table that mirrors a
+guest array takes its capacity from that array's header, and the array
+is made by a Rust initialiser at the count `sim_bridge::sim_pool_setup::LIMITS`
+gives it ([Pool setup](#pool-setup)). `LIMITS` is `RETAIL` for every store.
+
+| Store | `Limits` | `RETAIL` | `RAISED` | Guest array, made by |
+|---|---|---|---|---|
+| effects | `sim_effects::table::EffectLimits::effects` | 256 | 4,096 | `[0x4ea93c]`, `0x175b50` (`mov ebx, 0x100` at `0x175b78`) |
+| effect locations | `EffectLimits::locations` | 512 | 8,192 | `[0x4ea938]`, `0x175b50` (`mov ebx, 0x200` at `0x175bb1`) |
+| lights | `sim_objects::lights::LightLimits::lights` | 350 | 5,600 | `[0x4e030c]`, `0xbffa0` (`mov ebx, 0x15e` at `0xbffc9`) |
+| particles | `sim_effects::particle::table::ParticleLimits::particles` | 1,024 | 32,768 | `[0x51ec84]`, `0x173de0` (`0x173e47`) |
+| particle emitters | `ParticleLimits::emitters` | 256 | 4,096 | `[0x51ec88]`, `0x173de0` (`0x173e80`) |
+| particle systems | `ParticleLimits::systems` | 128 | 4,096 | `[0x510c74]`, `0x173de0` (`0x173e0e`) |
+| particle locations | `ParticleLimits::locations` | 256 | 4,096 | `[0x51ec8c]`, `0x173de0` (`0x173eb9`) |
+
+What still bounds a count in the running game:
+
+| Pin | Where | What raising it takes |
+|---|---|---|
+| `LIMITS` | `sim_bridge::sim_pool_setup` | a larger value there; an array over retail's count moves out of the game-state block |
+| The game-state arena | `0x3fe000` bytes behind `0x4e6080`, saved whole by checkpoints, co-op joins and film start points. Its allocator `0x124700` never checks the bound, and how much of it is free after start-up is not measured | the arrays over retail's count live outside it; a checkpoint section of their own would carry them |
+| Room outside the block | the hooks arena (`hooks::arena`, 3,388 KiB shared by every feature): `RAISED` for every store needs about 6.3 MiB and does not fit | a moderate raise, or a larger reserved range |
+| The header word `maximum_count` (`+0x20`) | `datum_new` `0x16b840`, which the lifted creators call: effect creation, the location maker `0x1785c0`, `LIGHT_CREATE` `0xc0350`, the system create `0x173fd0`, the particle birth `0x247950` and the emitter and location makers | nothing: the creators read the count from the header |
+| The handle's slot | 16 bits (`sim_world::Handle`; every lifted reader masks `and reg, 0FFFFh`) | no count past `0xffff` (`sim_objects::pool_setup::MAX_COUNT`): index `0xffff` under salt `0xffff` is the handle -1 |
+| The effect element's layout | 32 location heads at `+0x7c`, 16 owner pairs; read by offset in `0x178360`, `0x179fb0`, `0x178af0` | a wider element, with every lifted reader ported |
+| The lights' cluster table | `0x1cabc0` (called by `0xbffa0`): `0x800` bytes of heads at `[0x4e0310]` (`0x200` words, set to -1 by `0xc0040`) and the two reference arrays at `[0x4e0314]`, `[0x4e0318]` made by `0x296270` at their own sizes | the table ported with sizes from the light count |
+| The render's light gather | `0x31910` stops at 128 lights a list (`cmp dword ptr [esp+10h], 80h` at `0x319a6`) | a render cap, not a pool count: more lights exist, at most 128 are gathered per list |
+
+A scan of the 112 functions that name one of the seven globals found no
+other immediate equal to a retail count (`h2 disasm` of each; readers
+that reach an array through another pointer were not scanned).
+
+Rust's readers are not pinned. The effects, lights and particle tables
+take their capacity from the guest's header. The effects table's
+quick-read bitmap buffer covers 2,048 slots; a larger array is read in
+full instead. The native particle stage holds 65,536 particles per system
+([native-particles.md](../native-render/objects/native-particles.md)).
+Theater's stepper runs `ParticleLimits::RAISED`: it has no guest array to
+match.
+
+**Refusals.** A full array makes `datum_new` answer -1. The effect, light
+or particle is not made, and the game carries on as retail does. Every
+refusal is counted:
+
+| Source | Counted in |
+|---|---|
+| a guest array's `datum_new` answering -1 | `sim_effects::drops`: an `observe_after` on `0x16b840` matches `edx` to the seven arrays' headers |
+| the Rust system create `0x173fd0` (`sim_effects::systems::create`) | `sim_effects::drops` |
+| a Rust table's `alloc` | the table's `dropped()` (`EffectTable`, `LightTable`, each particle `Slab`); the stepper's `dropped` and `unborn` too |
+
+`sim_effects::drops` resets at each map load (`CACHE_TAGS_LOAD`). Each
+array's first refusal in a process is logged once (target `pools`).
+`sim.arms` reports the counts as the subsystem `pools`. Its arms are
+`pools.effect`, `pools.effect_location`, `pools.light`, `pools.particle`,
+`pools.particle_emitter`, `pools.particle_system` and
+`pools.particle_location`, each with `declined` set to its refusals. The
+subsystem is clean while nothing was refused.
+
+### Pool setup
+
+`0x175b50` (lifecycle slot 40), `0x173de0` (its tail jump) and `0xbffa0`
+are typed entries marked `replaces_guest` (`sim_bridge::sim_pool_setup`,
+points `EFFECTS_INITIALIZE`, `PARTICLES_INITIALIZE`, `LIGHTS_INITIALIZE`).
+The kernels are `sim_effects::setup::{effects, particles}` and
+`sim_objects::lights::setup::initialize`, each array made by
+`sim_objects::pool_setup::make`:
+
+```text
+per array, in retail's order
+  a = [[0x510c2c]](retail's bytes)        guest call: the allocator 0x124700
+  at = outside slice, or a                 sim_objects::pool_setup::plan
+  if at: header, data, bitmap at `count`   DatumArray::initialize_contiguous (0x16b5f0)
+         [at+0x2a] |= 4                    the contiguous flag
+  [global] = at
+0xbffa0 then
+  0xc arena bytes for [0x5107e8], byte +8 = 1
+  0x163ba0 (the size's CRC)                guest call
+  0x1cabc0(0x4e0310, "light", 0)           guest call, with an array
+```
+
+The arena always gives each array retail's bytes, so the game-state
+block's layout and its size checksum (`[0x4e608c]`) are retail's for any
+limits. An array whose count is over retail's is laid out in one block of
+host-owned guest memory taken at install (`Builder::guest_alloc`): the
+effect arrays' share first, then the particles', then the lights'. Its
+arena bytes stay unused. With no room for the block, every array stays at
+retail's count and a `gap` is logged once. `sim_effects::drops::made`
+records each array's count, which the refusal log names.
+
+With `RETAIL` limits nothing moves: every byte the entries write is the
+lifted functions'. With a larger count the arrays outside the block are
+left out of what the block carries:
+
+| Carried by the block | What an outside array does |
+|---|---|
+| a checkpoint and its revert | keeps the state it had before the revert; nothing in the save format changes |
+| a co-op join (`SIM_STATE_RECEIVED`) | the joiner keeps its own array |
+| a film start point | not captured |
+| the lockstep arena hash | not hashed |
+
+A machine snapshot holds guest RAM, the outside block with it; its world
+sections decode only into tables of the capacity they were saved at.
 
 ## Rules and limits
 
@@ -136,18 +244,20 @@ The delete's salt check `0x177590` is Rust (`sim_effects::attachment::forget_eff
 - **What an answered part leaves different.** The return address under each leaf's frame is the driver's, not the switch's; it is dead stack below the caller's `ESP`, outside the arena. `0xd6660`'s hooks do not see effect parts once the damage arm answers (the one hook there, `h1-projectiles`, acts only on the projectile's call). The object and sound arms' Rust float operations leave MXCSR's sticky flags as they were, where retail's `addss`, `subss` and `mulss` may set them; nothing in the sim reads them. The point sound's answer does not call `0x188dd0`. A `coln` answer leaves the x87 state exactly as retail's; a decal answer's draws run on a copy, so the guest's x87 status word and freed registers stay as the leaves left them, where retail's draws set the precision flag and leave their values there. The return through the chain's shadow keeps the part switch off the pipelined render thread.
 - **The per-effect kernels** answer with retail's call order and registers at each callout; the proof is `sim_effect_bodies::tests` (the typed entries against row 15 on one image) and `engine::effects_seam::tests`.
 - **The walk** leaves the phase's own frame (saved registers, the tick length) unwritten below the driver's stack, and the callees' return addresses are the driver's.
-- **Per map.** A map load resets the counters and empties the scene queue.
+- **Per map.** A map load resets the counters (the part arms' and the pools' refusals) and empties the scene queue.
 
 ## Evidence
 
 - The switch's arms, the record layout and the frame offsets: disassembly of `0x17a8a0`, `0xd6660`, `0x188dd0`, `0x259a0`, `0x259d0`, `0x1ca290` and `0x176e40` (`h2 disasm`).
 - The per-effect kernels: disassembly of `0x1794e0`, `0x179730`, `0x1774f0` and `0x1792b0` (`h2 disasm`).
 - `damage_parts_match_lifted` runs the lifted `0x17a8a0` on the interpreter over 64 seeded parts and compares the record it passes to `0xd6c80`, its place in the frame and the call's depth.
+- The initialisers: disassembly of `0x175b50`, `0x173de0`, `0xbffa0`, the allocator `0x124700` (vtable `0x453498`, set by `0x123b30`), `0x16b5f0` and `0x1cabc0` (`h2 disasm`). `sim_bridge::sim_pool_setup::tests` runs the lifted `0x175b50` (through its tail jump), `0x173de0` and `0xbffa0` against the typed entries over junk-filled arrays at retail's counts, with an allocation of 0 too; `counts_over_retail_go_outside_and_the_arena_keeps_retail_bytes` checks the outside layout on the typed side alone.
 
 ## Not verified
 
 - `effect_safety_matches_lifted` and the policy's effects query (`game_seam::policy`) have not been compiled or run, and the flagged-node view-model case of `node_matrix` (`0x1664da`) is a gap with no differential.
 - The lifecycle and particle system kernels' differentials and the row's host have not been compiled or run: the lanes that wrote them could not run cargo or the image.
+- `sim_bridge::sim_pool_setup` and its tests have not been compiled or run. No test boots a game with a count over retail's: the lifted readers on outside arrays, the hooks arena's room and the checkpoint behaviour above are unexercised.
 - Not ported: the update `0x1792b0` with `0x179020` (`EFFECT_STEP_EMITTERS`: `0x155760`, `0x178eb0`, `0x178c80`), `0x179fb0` (`0x146320`, `0x17ae50` as its callee, `0x17aec0`, `0x0b7880`), `0x17a380`, the part switch `0x17a8a0` (a guest hook; `sim-bridge` is above `engine`) and `DECAL_CREATE` `0x17e670`, as typed systems over the store; the object function value `bab40` (its Rust evaluator, `sim_objects::functions::evaluator`, declines scripted overrides, imports a type level answers and curve kinds 9 and 10, and no fallback to the lifted code is allowed, so a total typed `bab40` with `0x10aac0`, `0x108d90` and `0x0ba8c0` is the work); the render-state record `0x3ddd0`, left a callout.
 
 - The effects and lights share three port rows in `sim-bridge/seam-ledger.toml`. The type updates under `objects_after_physics` and the delete in `pool_walk_4f5724` reach attachments. Lifted HaloScript builtins under `script_scheduler` can create effects. The callout rows count store access around individual callbacks.

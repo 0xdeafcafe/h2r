@@ -61,6 +61,7 @@ impl Terminal {
                 restart: "Restart shell",
                 exited: "Shell exited",
                 again: "New shell",
+                blank: "Click here and type a command; h2 commands complete with Tab.",
             },
             Program::Command { .. } => Words {
                 pane: "Chat##studio-rush-pty",
@@ -70,6 +71,7 @@ impl Terminal {
                 restart: "Reopen chat",
                 exited: "Chat view closed",
                 again: "Reopen chat",
+                blank: "Rush is starting.",
             },
         }
     }
@@ -95,7 +97,10 @@ impl Terminal {
         }
     }
 
-    pub(super) fn draw(&mut self, ui: &Ui, app: &App) {
+    /// The pane: the program's screen in the terminal font, or, while it
+    /// has printed nothing, a hint naming what to do in the UI's face
+    /// over its cursor.
+    pub(super) fn draw(&mut self, ui: &Ui, app: &App, fonts: &theme::Fonts) {
         self.blur();
         let flags = WindowFlags::NO_NAV_INPUTS
             | WindowFlags::NO_SCROLLBAR
@@ -111,6 +116,7 @@ impl Terminal {
                     }
                     return;
                 }
+                let _mono = ui.push_font(fonts.terminal);
                 let [width, height] = ui.content_region_avail();
                 let cell = [
                     ui.calc_text_size("M")[0].max(1.0),
@@ -165,6 +171,10 @@ impl Terminal {
                     .update(ui, &mut **backend, origin, cell, rows, cols);
                 let view = backend.view();
                 paint::draw(ui, &view, origin, cell, self.focused);
+                if session.exit.is_none() && blank(&view) {
+                    let _regular = ui.push_font(fonts.regular);
+                    blank_hint(ui, words.title, words.blank);
+                }
                 let application_cursor = view.application_cursor;
                 let bracketed_paste = view.bracketed_paste;
                 if ui.is_window_focused() && input::copy(ui, &**backend) {
@@ -192,4 +202,34 @@ struct Words {
     restart: &'static str,
     exited: &'static str,
     again: &'static str,
+    /// The hint while the screen is blank.
+    blank: &'static str,
+}
+
+/// Whether the screen holds no text yet: the program has printed nothing.
+fn blank(view: &backend::View<'_>) -> bool {
+    (0..view.rows).all(|row| {
+        (0..view.cols).all(|col| view.cell(row, col).is_none_or(|c| c.text.as_str().trim().is_empty()))
+    })
+}
+
+/// The blank pane's state, painted over it so the grid keeps its clicks:
+/// the terminal glyph, the program's name in bold and the dim `hint`,
+/// centred in the pane.
+fn blank_hint(ui: &Ui, title: &str, hint: &str) {
+    let ([x, y], [w, h]) = (ui.window_pos(), ui.window_size());
+    let line = ui.text_line_height();
+    let centre = |width: f32| (x + (w - width) * 0.5).round();
+    let dl = theme::paint();
+    let mut at = (y + h * 0.5 - line * 2.0).round();
+    let glyph = theme::icon::TERMINAL;
+    dl.add_text([centre(ui.calc_text_size(glyph)[0]), at], theme::DIM, glyph);
+    at += line + 6.0;
+    {
+        let _bold = theme::push_bold(ui);
+        dl.add_text([centre(ui.calc_text_size(title)[0]), at], theme::TEXT, title);
+    }
+    at += line + 2.0;
+    let hint = theme::fit(ui, hint, (w - 24.0).max(0.0));
+    dl.add_text([centre(ui.calc_text_size(&hint)[0]), at], theme::DIM, &hint);
 }

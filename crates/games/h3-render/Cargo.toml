@@ -19,6 +19,8 @@ native-render = { path = "../../engine/native-render" }
 # The level-light seam (engine::render::level_light): the probes light
 # Halo 2's object passes on a Halo 3 level (object_light.rs).
 engine = { path = "../../engine/engine" }
+# The HUD's default damage glow (hud_kit_core::damage_glow::DefaultGlow, damage_glow.rs).
+hud-kit-core.workspace = true
 # Halo 3's lightmap bundle, texture pack and water pack.
 content-hash.workspace = true
 level-packs.workspace = true

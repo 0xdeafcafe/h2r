@@ -46,6 +46,23 @@ presents the Metal drawable during the resize callback
 (`crates/apps/app/src/surface.rs`, `crates/apps/app/src/metal_resize.rs`).
 The persistent pipeline cache and its compile workers move with the backend.
 
+### Offscreen frame pacing
+
+The game window and hidden Studio game both take frames from an offscreen
+presenter. The render thread can submit work even when the window has
+no drawable available. After publishing each game or interpolated frame,
+`FrameOwner::show` waits for the previous frame's GPU completion before
+taking another scene from the mailbox.
+
+`FramePace` normally keeps at most two display frames in flight. It waits
+outside the handoff lock and reports a stall after two seconds. The
+simulation keeps publishing newer scenes while the GPU catches up.
+
+Direct window surfaces have their own latency limit. Headset draws and
+repeated eye frames use the separate nonblocking `eye_flight` limit.
+
+### Frame statistics
+
 The boot glue wraps the backend for the headless one with `H2_BOOT_GFX`, the
 window's in `h2 play` (`boot::Host::render_thread`), and the one behind the
 in-between frames.

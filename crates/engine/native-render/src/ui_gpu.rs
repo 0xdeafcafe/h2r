@@ -371,7 +371,7 @@ pub struct OverlayHistory {
 }
 
 fn offscreen_texture(device: &wgpu::Device, size: [u32; 2], format: wgpu::TextureFormat) -> wgpu::TextureView {
-    device.create_texture(&wgpu::TextureDescriptor {
+    gfx::texture_memory::UI_TARGET.create(device, &wgpu::TextureDescriptor {
         label: Some("native overlay offscreen"),
         size: wgpu::Extent3d { width: size[0], height: size[1], depth_or_array_layers: 1 },
         mip_level_count: 1,
@@ -690,7 +690,7 @@ impl OverlayGpu {
         if let Some(view) = self.depth.iter().find(|v| v.texture().size() == size) {
             return view.clone();
         }
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
+        let texture = gfx::texture_memory::UI_TARGET.create(device, &wgpu::TextureDescriptor {
             label: Some("native overlay depth"),
             size,
             mip_level_count: 1,
@@ -764,7 +764,7 @@ impl OverlayGpu {
                 self.blur_scratch.remove(0);
             }
             [0, 1].map(|_| {
-                device.create_texture(&wgpu::TextureDescriptor {
+                gfx::texture_memory::UI_TARGET.create(device, &wgpu::TextureDescriptor {
                     label: Some("native overlay blur"),
                     size: texture.size(),
                     mip_level_count: 1,
@@ -1378,8 +1378,14 @@ pub struct OverlayResidency {
 /// for a size change.
 const HOLDS: usize = 4;
 
-fn overlay_texture(device: &wgpu::Device, label: &str, width: u32, height: u32) -> wgpu::Texture {
-    device.create_texture(&wgpu::TextureDescriptor {
+fn overlay_texture(
+    device: &wgpu::Device,
+    owner: &'static gfx::texture_memory::Owner,
+    label: &str,
+    width: u32,
+    height: u32,
+) -> wgpu::Texture {
+    owner.create(device, &wgpu::TextureDescriptor {
         label: Some(label),
         size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
         mip_level_count: 1,
@@ -1461,7 +1467,7 @@ impl OverlayResidency {
             if w == 0 || h == 0 || w > largest || h > largest || image.rgba.len() < (w * h * 4) as usize {
                 continue;
             }
-            let texture = overlay_texture(device, "native overlay bitmap", w, h);
+            let texture = overlay_texture(device, &gfx::texture_memory::UI_BITMAP, "native overlay bitmap", w, h);
             write_rgba(queue, &texture, &image.rgba[..(w * h * 4) as usize]);
             self.images.insert(key, texture.create_view(&Default::default()));
             wrote += 1;
@@ -1483,7 +1489,7 @@ impl OverlayResidency {
                     wrote += 1;
                 }
                 None => {
-                    let texture = overlay_texture(device, "native overlay glyphs", side, side);
+                    let texture = overlay_texture(device, &gfx::texture_memory::UI_GLYPH, "native overlay glyphs", side, side);
                     write_rgba(queue, &texture, rgba);
                     let view = texture.create_view(&Default::default());
                     self.glyphs.insert(font, (version, texture, view));
@@ -1524,7 +1530,7 @@ impl OverlayResidency {
             }
             return true;
         }
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
+        let texture = gfx::texture_memory::UI_MOVIE.create(device, &wgpu::TextureDescriptor {
             label: Some("native overlay movie"),
             size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
             mip_level_count: 1,
@@ -1559,7 +1565,7 @@ impl OverlayResidency {
         if self.holds.len() == HOLDS {
             self.holds.remove(0);
         }
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
+        let texture = gfx::texture_memory::UI_TARGET.create(device, &wgpu::TextureDescriptor {
             label: Some("native overlay hold"),
             size,
             mip_level_count: 1,

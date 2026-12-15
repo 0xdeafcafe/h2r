@@ -40,8 +40,42 @@ pub(crate) mod testutil {
         pub(crate) fn below(&mut self, n: u64) -> u64 {
             self.next() % n.max(1)
         }
-        pub(crate) fn bytes(&mut self, n: usize) -> Vec<u8> {
-            (0..n).map(|_| self.next() as u8).collect()
-        }
+    }
+}
+
+/// Write `bytes` to `path` whole: to the sibling `path` with extension
+/// `tmp_ext` first, then renamed over `path`, making the directory. A
+/// write or rename that fails removes the temporary, so a failed write
+/// leaves no `.tmp` behind (docs/runtime/vfs/storage.md, "Tidying").
+pub(crate) fn write_whole(path: &std::path::Path, tmp_ext: &str, bytes: &[u8]) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() {
+        hostfs::create_dir_all(dir)?;
+    }
+    let tmp = path.with_extension(tmp_ext);
+    let done = hostfs::write(&tmp, bytes).and_then(|()| hostfs::rename(&tmp, path));
+    if done.is_err() {
+        let _ = hostfs::remove_file(&tmp);
+    }
+    done
+}
+
+#[cfg(test)]
+mod write_whole_tests {
+    /// A rename that fails (the target is a folder with a file in it)
+    /// leaves no temporary.
+    #[test]
+    fn a_failed_rename_removes_the_temporary() {
+        let dir = std::env::temp_dir().join(format!("h2-level-packs-whole-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let target = dir.join("textures.h2tp");
+        std::fs::create_dir_all(target.join("in-the-way")).unwrap();
+        assert!(super::write_whole(&target, "h2tp.tmp", b"pack").is_err());
+        assert!(!dir.join("textures.h2tp.tmp").exists());
+        // A write that works leaves the file and no temporary.
+        let ok = dir.join("water.h2wp");
+        super::write_whole(&ok, "h2wp.tmp", b"water").unwrap();
+        assert_eq!(std::fs::read(&ok).unwrap(), b"water");
+        assert!(!dir.join("water.h2wp.tmp").exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -20,9 +20,20 @@ fn workers(items: usize) -> usize {
 
 /// `f` over `items`, results in the order of `items`.
 pub fn map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    map_init(items, || (), |_, item| f(item))
+}
+
+/// Give each worker private scratch state for the duration of this map.
+/// The state must not affect which result an item produces.
+pub(crate) fn map_init<T: Sync, R: Send, S>(
+    items: &[T],
+    init: impl Fn() -> S + Sync,
+    f: impl Fn(&mut S, &T) -> R + Sync,
+) -> Vec<R> {
     let n = workers(items.len());
     if n == 1 {
-        return items.iter().map(f).collect();
+        let mut state = init();
+        return items.iter().map(|item| f(&mut state, item)).collect();
     }
     let cursor = AtomicUsize::new(0);
     let done: Mutex<Vec<(usize, Vec<R>)>> = Mutex::new(Vec::new());
@@ -31,13 +42,14 @@ pub fn map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> 
         for _ in 0..n {
             s.spawn(|| {
                 let seat = seats.take();
+                let mut state = init();
                 loop {
                     let start = cursor.fetch_add(CHUNK, Ordering::Relaxed);
                     if start >= items.len() {
                         break;
                     }
                     let _token = seat.token();
-                    let out: Vec<R> = items[start..(start + CHUNK).min(items.len())].iter().map(&f).collect();
+                    let out: Vec<R> = items[start..(start + CHUNK).min(items.len())].iter().map(|item| f(&mut state, item)).collect();
                     done.lock().unwrap().push((start, out));
                 }
             });

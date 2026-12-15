@@ -310,6 +310,13 @@ macro_rules! boxed {
     };
 }
 
+/// This module's row in the typed entry registry (`crate::typed_entries`).
+pub const TYPED: crate::typed_entries::TypedEntries = crate::typed_entries::TypedEntries {
+    entries: &[(LABEL, &REPLACED)],
+    calls: &[],
+    install,
+};
+
 pub(crate) fn install(b: &mut Builder) {
     b.raw().implement_async(&points::WEAPON_DEF_FLAG_3, LABEL, boxed!(def_flag_3)).replaces_guest();
     b.raw().implement_async(&points::WEAPON_DEF_WORD_290, LABEL, boxed!(def_word_290)).replaces_guest();

@@ -24,6 +24,9 @@ use crate::solver::{finite, load};
 use std::sync::atomic::{AtomicU64, Ordering};
 use x87::Mode;
 
+/// The process call's entry, the convex agent's `vt[+0x10]`.
+pub const PROCESS: u32 = 0x002e_eb40;
+
 /// The agent's fields, by byte offset.
 pub mod field {
     /// The contact manager the manifold's points belong to.

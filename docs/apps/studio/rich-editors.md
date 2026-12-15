@@ -128,9 +128,11 @@ rule:
 
 ### Colours
 
-Every colour field shows a swatch and its stored values. Float
-channels are labelled **R**, **G**, **B**, and **A** when present.
-Packed values are shown in hex. Click the swatch to open the picker,
+Every colour field is an M control: a swatch, its hex (`#rrggbb`, or
+`#aarrggbb` for a form with alpha) and, for a form with alpha, the alpha
+in a box of its own (`fields::colour::row_parts`). An HDR colour's
+multiplier (`×2.50`) sits in the row's unit column. Click the swatch or
+the hex to open the picker,
 which has a saturation and value square, a hue bar, an alpha bar over
 a checkerboard when the field has alpha, RGB, HSV and hex entry, the
 original and current values as `#aarrggbb`. **Set hex** or Enter applies
@@ -215,9 +217,16 @@ rest colour is a packed schema word at `hudg +0xa4`.
 
 ### Curves (function data)
 
-**What the user does.** A function field shows a small plot of its curve.
-The dialog shows the plot large with the input along the bottom, the
-output range at the side, both sets when the function is ranged and a
+**What the user does.** A function field's row shows a 96 pt sparkline
+of its curve and a well with its type and output range (`Transition ·
+0.00 to 1.00`); a click on either opens the editor. On a tag's page the
+editor is a panel beside the form, never over the fields that feed it:
+in the aside, or in the drawer on a page under 1100 pt
+(`fields::curve::panel`); elsewhere it is a dialog. Its title names the
+owning element and the field (`parts[1] › Falloff`). The plot takes the
+panel's width less its measured tick labels, with the input named along
+the bottom, the output named at the side, a readout of the input and
+output under the pointer, both sets when the function is ranged and a
 slider for the range input that blends them. The type is a row that opens
 a picker (Constant, Transition, Periodic, Linear, Linear key, Spline,
 Spline 2, Exponent). Each type has its own handles: end values and the
@@ -1193,7 +1202,9 @@ string key can repeat across tags with different text. The list therefore
 groups by tag and key: one row per key of a tag, its identifier name
 resolved through the map's string list, and its text in each language the
 key has. `language` narrows the languages shown, `query` searches names,
-IDs and the shown texts, and `tag` narrows to one tag. Text is decoded the
+IDs and the shown texts, and `tag` narrows to one tag. Each row names the
+other tags that hold its key (`shared`), since a write changes the key in
+every one. Text is decoded the
 way the engine does, so a lossy character is U+FFFD.
 
 The write is a package's, never the map's bytes. `strings.set {id,
@@ -1204,8 +1215,10 @@ locale table of each changed language is re-encoded
 (`tags::localization::LocaleTable::encode`, with every row of the key given
 the new text), placed as two raw resources, and pointed at by that
 language's `matg` descriptor. Rows keep their places, so no `unic` span
-moves. The Text bench is the view: **Content** > **Text**
-([frame.md](frame.md#content)).
+moves. `strings.set {stage: true}` and `strings.draft.list`, `.save` and
+`.discard` hold edits in the app until they are saved. The Text page is the view, a
+list and a detail on the data-view kit: **Content** > **Text**
+([frame-content.md](frame-content.md#content)).
 
 ### Effects, particles, decals and sky
 
@@ -1296,7 +1309,7 @@ picture leaves out ([agent-api-methods.md](agent-api/agent-api-methods.md)).
 | **Effects in the game's picture** | high | the effect tabs ([above](#effects-particles-decals-and-sky)) | the game's `effect.play` ([benches.md](benches.md), "Effect") |
 | **Damage, ballistics, weapon tuning** | medium | definitions only | these are number sheets: tag-editing's units and names serve them better than a custom view |
 | **AI squads, zones and orders** | high | nothing | the engine's AI readers are not disassembled ([scenario-editor.md](../../tools/scenario-edit/scenario-editor.md) §6) |
-| **Camera tracks and cinematics** | medium | `defs/trak.txt`; the Cinematics panel | its own page: [cinematics.md](cinematics.md) |
+| **Camera tracks and cinematics** | medium | `defs/trak.txt`; the camera track editor and World handles; the Cinematics panel | their own pages: [camera-tracks.md](camera-tracks.md), [cinematics.md](cinematics.md) |
 
 ## Interfaces
 
@@ -1344,6 +1357,7 @@ already a namespace there (player models and looks), so poses use `anim.*`.
 | `recording.undo` | `{redo?}` | `{changed}` |
 | `recording.play` | `{name, unit?: "player.<n>", mode?: play\|delete\|hover}` | the game's answer `{player, recording, index, unit}` and `path`; `REFUSED` without a paired, running game that lists it, with the game's reason when it refuses |
 | `recording.path` | `{clear?, limit?}` | `{recording, player, count, points, truncated}`: the unit positions kept since the last play |
+| `recording.check` | `{name, unit?}`, then `{name, stop: true}` | start: the game captures the unit (`unit.capture.start`) and plays the recording on it (`started: {capture, played}`); stop: the capture against the open map's stream, `{matches, captured, lead, compared, channels: [{channel, max, first_off}], stopped?}` ([cinematics.md](cinematics.md#checks-against-the-game)) |
 | `recording.capture` | `{name, unit, start?, stop?}` (K4) | forwarded to the paired game; `REFUSED` without one |
 
 ### The game's agent API

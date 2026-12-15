@@ -1101,3 +1101,16 @@ fn ai_binds_halo2_s_global_ai_switch() {
     }
     assert!(calls > 0, "no level calls ai");
 }
+
+/// Browser and partial imports may see no scenario that names this command.
+#[test]
+#[ignore = "reads disc/halo2.iso"]
+fn partial_catalog_names_the_command_used_by_a10_c10_and_d20() {
+    let catalog = h2_catalog();
+    assert!(catalog.function(407).unwrap().name().is_none());
+    let target = h1_campaign::scripts::translate::Target::from_catalog(&catalog);
+    let command = &target.builtins["cs_grenade"];
+    assert_eq!(command.index, 407);
+    assert_eq!(command.parameters.len(), 2);
+    assert_eq!(catalog.function(command.index).unwrap().evaluate(), 0x002a_7850);
+}

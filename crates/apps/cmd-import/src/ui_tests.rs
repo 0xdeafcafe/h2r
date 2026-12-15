@@ -43,7 +43,7 @@ fn scan() -> Scan {
             src(Kind::Halo1Pc, 200 << 20),
             src(Kind::Halo1Ce, 100 << 20),
             src(Kind::Halo3Xbox, 6 << 30),
-            src(Kind::Halo2Pc, 1 << 20),
+            src(Kind::Halo2Vista, 1 << 20),
         ],
         unknown: vec![Unknown {
             path: PathBuf::from("/d/mystery.iso"),
@@ -150,7 +150,6 @@ fn the_picker_shows_art_rows_and_status() {
         "stale",
         "new",
         "3.0 GB",
-        "not supported yet",
         "mystery.iso  (not an Xbox image)",
         "enter install",
     ] {
@@ -277,14 +276,15 @@ fn the_flags_read() {
 #[test]
 fn yes_chooses_from_what_is_there() {
     let s = scan();
-    // Up-to-date Halo PC and unsupported Vista maps are left out.
+    // Up-to-date Halo PC levels are left out.
     assert_eq!(
         yes_picks(&s, &Fake),
         vec![
             Kind::Halo2Xbox,
             Kind::Halo1Xbox,
             Kind::Halo1Ce,
-            Kind::Halo3Xbox
+            Kind::Halo3Xbox,
+            Kind::Halo2Vista
         ]
     );
 }

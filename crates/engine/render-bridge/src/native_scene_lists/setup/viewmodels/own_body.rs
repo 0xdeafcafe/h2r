@@ -465,6 +465,8 @@ mod tests {
     /// 60 degrees down. Rest frames turned about the vertical and a
     /// blended sternum vertex keep the axes and the weights honest.
     #[test]
+    // A four-place test angle (30 degrees), kept as written (not FRAC_PI_6).
+    #[allow(clippy::approx_constant)]
     fn the_reported_sternum_is_where_the_palette_rows_draw_it() {
         use frame_scene::NodeMatrix;
         use native_render::hand_pose::body::{self, BodyRig};

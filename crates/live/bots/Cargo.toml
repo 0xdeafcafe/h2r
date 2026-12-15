@@ -11,6 +11,8 @@ serde.workspace = true
 live-proto.workspace = true
 input = { path = "../../platform/input", default-features = false }
 engine = { path = "../../engine/engine" }
+# Live walking surfaces use the collision world's published grids and hulls.
+sim-collision.workspace = true
 # A hill's area, the zone a script scores (bots::objective::Hill).
 game-markers = { path = "../../formats/game-markers" }
 # The actor pool Firefight's bots read their enemies from (bots::firefight).

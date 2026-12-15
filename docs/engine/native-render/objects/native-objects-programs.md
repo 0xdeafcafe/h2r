@@ -27,6 +27,10 @@ A fixed ambient and directional term is not the game's lighting, so a material t
   The shader draw then evaluates the implementation's dirty inputs (`0x0001ae70`: scalars at `0x000336f0`, vectors at `0x00033980`). `0x00019be0` writes each of the implementation's engine vertex constants (implementation `+0x124`, records of the pass's `+0x38`: register bits 0..3, bank bit 4, mode bits 5..9, input byte 3) into bank 1, uploaded as hardware `c[18 + i]` by `0x00018e80` (bank 0 is the vertex attribute defaults, `0x00018d70`).
   So the lit vertex programs read their lighting from `c[18 + i]`, the registers their implementation names, computed from vector inputs 3, 4, 14..17, 21..24, 35, 40 and 42..45 and scalars 23 and 37.
 - **The live sun.** With the Lighting row's `dynamic` value, a base layer-3 pass that reads the lighting scales its diffuse by the sun's cascade shadow over the record's direct share, in `PixelUniforms::eye[3]` (`sun_world::direct_share`, `PixelOptions::sun_receive`). The record's `+0x10` and `+0x30` colours are read as ambient and direct light, which the lit vertex programs' use of them has not confirmed. For an ordinary record the receiver applies the live strength and boost ([dynamic-lighting.md](../lighting/dynamic-lighting.md)).
+- **Level probes.** When a level supplies its own object probes without a native lightmap group, `records::unplaced_class` selects class 2 for an owned lighting record. Class 3 may name the same vertex shader while binding none of the lighting inputs.
+- **Time of day.** Under Dynamic, `surface_fog::scene_scale` gives a translated body with an authored lighting record the level's mean sky change under [camera atmosphere](native-objects.md), otherwise the sky change of the [first person](native-objects-first-person.md). The display transfer applies it in linear light to the lit base and bitmap cube reflections, including a separate layer 8. Authored daylight, unlit or emissive passes, auxiliary projections and normalisation cubes alone keep their original values. A live fit replaces the scale on the draws that receive it.
+- **Camera fog.** The last atmosphere row carries the sky tint minus white. The vertex program applies it only to surface extinction, preserving the camera’s inscattered light.
+- **Reflective glass.** Sorted layer 15 takes the sky change on a material's bitmap cube. The transfer preserves coverage and leaves the sorted handler's fog alone. A material that samples a view or scene copy keeps the lighting in that image.
 - **Live object fit.** A level can supply `LevelObjectLight::live_objects` after the world publishes the view’s sun. `ObjectsPass::live_objects` uses the displayed bounds. `LitObjects::draws_with_view` samples once per run of a body and `object_program::bind_live_light` updates only its light colours, directions and derived inputs in the upload blocks. A negative `eye[3]` carries the magnitude of the fitted direct share. The key already includes strength, so `xps_sun_receive` applies only visibility using the cosine toward the casting light. Auxiliary projections, structure streams, sky and later layers keep their own lighting.
 - **The implementation.** The build `0x0004cbf0` picks which of the pass's implementations an object draws from its lighting: 0 when the byte `+0x76` is not `0xff`, 1 when it is, 2 for a shader flag. On 03a the object passes' programs are the `lightmap_dynamic*` and `sh_dynamic` vertex shaders (`h2 tags 03a_oldmombasa vrtx`).
 - **The transform.** `0x0004d830` uploads a single-node object's matrix (record `+0x1c`) as three registers at hardware `c[50]`.
@@ -43,6 +47,8 @@ Each goes through the same collision, lightmap and bundle lookup.
 The sample averages the valid texels and base colours and normalises the sum of incident directions.
 `render.object` exposes the rays under `lighting.ray.rays`.
 
+The lightmap is sampled for objects alone: one point under the object, plus a level's registered footprint (`0x0003dfe0`, `engine::render::object_lighting::refresh`; `sim_lightmap::object` in the object light pass, `render_bridge` `native_scene_lists/setup/light_pass.rs`). Ground built on the level samples none.
+
 The default sample is one point under the object (`0x0003dfe0`, `engine::render::object_lighting::refresh`). Where a custom map's bundle draws and the Lightmaps row is Rebaked, that sample's light colour is the bundle's `ambient` and first sun at the same page texel (`engine::sim_lightmap::bundle`, `relight::ObjectLight`; [gpu-lightmaps.md](../lighting/gpu-lightmaps.md), "What layer 3 draws"); the tick's samples stay the page's. The query holds a slim copy of mip 0 (ambient and the sun's share per texel), not the bundle, which is freed once the world's light is installed.
 
 Under Lighting Dynamic the Lightmaps row is Retail (`RenderOptions::set_lighting`), so the query does not answer and an object's record is retail's. The record's sample state carries the query's variant (`PageLight::variant`, 0).
@@ -53,14 +59,95 @@ A level that lights its objects itself answers the level-light seam (`engine::re
 |---|---|
 | Ask | the refresh, with the body's bounding sphere (`+0x30`, `+0x3c`) |
 | Write | `light::write_level` supplies the ambient and both lights. The shadow follows the primary direction at strength 1 for caster admission. A record with no sample is lit too. |
-| Who answers | `h3-render` on a Halo 3 level, from its probes ([materials.md](../../../games/h3/materials.md), "Halo 2 and Halo 1 objects"); elsewhere the record is retail's |
-| Seen in | `render.object`: `arm` `level`, `level_source` the source's name |
+| Who answers | `h3-render` on a Halo 3 level, from its probes ([materials.md](../../../games/h3/materials.md), "Halo 2 and Halo 1 objects"); on any level `game-render`'s `built_light::BuiltGround`, for an object whose nearest ground within 2 wu under its sphere is a live terrain patch or instance: the sky it sees as ambient and a light from above, the sun where nothing stands between as primary, from the rays built ground is lit by ([terrain-patches.md](../../sim-collision/terrain-patches.md), "Draw"). The first source that answers lights the object; elsewhere the record is retail's |
+| Seen in | `render.object`: `arm` `level`, `level_source` the source's name, for a source that claims the level. `BuiltGround` claims none, so an object it lights reads `arm` `default` with the built light in `ambient` and `primary_colour` |
 
 ## Live instances
 
-The convex solids an editor puts in the level without a map build (`world.instance.set`, [agent-api-edit.md](../../../extensions/agent/agent-api-edit.md), "Live instances") draw through the bodies' stage, not the object programs. `game::instance_draw::frame` runs once a frame from the native world's `begin_frame`: it builds one model per light model (`native_render::instance_models::build`: each face a fan of its ring, one part per material, vertices in world space, one identity node) when the instances' change count moves, and publishes the groups (`bodies::publish_instances`). `frame_graph::bodies` draws each group after the monitors' bodies over the world's colour and depth with `GpuModels`, keeping a group's upload per device until its change count moves. `quick` lights with the world's sun (`glamour::sun`), the ambient of the level's objects and the model path's diffuse; `draft` is flat. The ambient is the first lit object's lighting record's `+0x10` colour (`instance_models::ambient_of`, noted by `native_objects_glue::frame` each frame: `note_ambient`), the model path's default (`Lighting::DEFAULT`) until an object has been lit; a black record is not one. A material is bound as the structure's shader names it: the tag path `content/blockout/materials.yaml` picks (`blockout_build::Starter`), its base map read from the running map, else the disc map the set was picked from (`instance_draw::read_base_map`: `load::base_map`, `decode_first`, a thread per material, the models uploaded again when one finishes), on the build's texture coordinates (world position over a 2.56 tile along the face's dominant axis, `instance_models::uv`).
+The convex solids an editor puts in the level without a map build (`world.instance.set`, [agent-api-edit.md](../../../extensions/agent/agent-api-edit.md), "Live instances") draw through the bodies' stage, not the object programs. `game::instance_draw::frame` runs once a frame from the native world's `begin_frame`: it builds one model per light model (`native_render::instance_models::build`: each face a fan of its ring, one part per material, vertices in world space, one identity node) when the instances' change count moves, and publishes the groups (`bodies::publish_instances`). `frame_graph::bodies` draws each group after the monitors' bodies over the world's colour and depth with `GpuModels`, keeping a group's upload per device until its change count moves.
 
-The bodies' stage draws a base map only: the structure's own programs are the translated guest passes and need a guest record an instance does not have, so a shader's detail and bump maps are not drawn, and `dev` (the ruler) and a shader no map holds draw white. The group draws with a polygon offset (`instance_models::DEPTH_OFFSET`, `GpuModels::depth_offset`, `models.wgsl`: units plus slope times the fragment's slope in view distance, added to the W depth as the structure's passes add `pass_state::DepthOffset`), so a face coplanar with the structure draws in front of it. A group is culled by its sphere, then draw by draw by the box of the part's vertices (`instances::part_boxes`, `cull_parts`, `GpuModels::set_part_boxes`; a part is one instance's faces of one material). Tests: `instance_models::tests`, `instances::tests`, `model_gpu::tests`, `game::instance_draw::tests`.
+`quick` is built ground: its vertices take the sun and the sky at their baked shares ("Terrain patches", `built_light`); `draft` is flat. A `quick` vertex with no light of its own would take the group's `Lighting`: the world's sun (`glamour::sun`), the ambient of the level's objects and the model path's diffuse. That ambient is the first lit object's lighting record's `+0x10` colour (`instance_models::ambient_of`, noted by `native_objects_glue::frame` each frame: `note_ambient`), the model path's default (`Lighting::DEFAULT`) until an object has been lit; a black record is not one.
+
+The game resolves each starter material through `content/blockout/materials.yaml` (`blockout_build::Starter`). It reads the shader from the running map first, then the set's disc map. Both reads use `instance_draw::picture_from` (`picture_index` over `load::shader_bitmaps`, then `decode_first`). The texture repeats every 2.56 world units along the face's dominant axes (`instance_models::uv`).
+
+On Incursion the BSP worker loads the human wall panel and all Forerunner starter materials except glass (`native_world_glue::load_ready`, `instance_draw::preload_incursion`). It opens each donor map once and hands the pictures off with the world.
+
+Only live Incursion instances using `starter/human_wall` take olive field paint. The load worker keeps the original `nm_panel_bluegrey` image for terrain. For panels, `instance_draw::field_paint` replaces its hue with `#5B5F45`, preserving panel joints and stains through the source brightness. Bare metal, trim, concrete, floors, direct shader paths and other maps keep their original bindings.
+
+The game holds Incursion's live bodies until it has a current world to draw. At that world's first frame boundary, instances and terrain receive the same image revision. A swap keeps the old world's bindings until the replacement draws.
+
+Other materials load on first use, one thread per material. Workers queue results for the next frame boundary. A BSP preload takes priority over queued results for its slots and supersedes outstanding requests. A late result cannot replace the preloaded image or advance the revision.
+
+The bodies' stage draws one picture a material: the structure's own programs are the translated guest passes and need a guest record an instance does not have, so a shader's other maps are not drawn, and `dev` (the ruler) and a shader no map holds draw white. The picture is the shader's base map (the first bitmap `load::is_base_map_name` takes). A `detail_blend` template's base map is a tint and blend mask laid over the whole level by the structure's own texture coordinates (Coagulation's ground), which a face tiled by world position cannot place, so there the picture is the first detail map after it (the next bitmap that is no default, bump or fade map), times twice the base map's mean colour, as the level's pass draws detail times base times two (`instance_draw::tinted`; tests `a_detail_blend_shader_draws_its_first_detail_and_any_other_its_base_map`, `a_detail_is_tinted_by_twice_its_base_maps_mean_colour`).
+
+A model can carry a light a vertex (`bodies::ModelLight`, four bytes a vertex: its share of the sky, its share of the sun, the formation byte (zero by default) and alpha 1; `GpuModels::set_vertex_light`, the pipeline's second vertex buffer; a model with none binds zeros). Under a built light (`GpuModels::built`, `model_gpu::BuiltLight`: the open sky's upper and lower colours, the bounce and the sun, in the lightmap page's units) such a vertex draws `picture x e x 2` with `e = (mix(ground, upper, 0.5 + 0.5 n.z) + bounce x max(0.5 - 0.5 n.z, 0)) x sky share + sun x max(n.l, 0) x sun share`, the arithmetic of Lighting Dynamic's cluster stage ([dynamic-cluster-light.md](../lighting/dynamic-cluster-light.md)); `model_gpu::lit` is the same on the CPU, for tests. Any other vertex takes the frame's ambient and directional term.
+
+Where the built light says `receive` and the device has the sun's resources, the pass is a second pipeline whose shader has the live sun in the stand-ins' place (`model_gpu::receive_source`: `live_sun`, `live_cover`, `live_expose` over `shaders::psh::sun_receive_wgsl`, group 3): the sun takes the sun block's tint, strength and exposure, and the moving map's lit fraction stands in for the baked sun share where that map covers the fragment. The terrain patches and the `quick` instances use it.
+
+### Incursion passage formation
+
+In a local Incursion run, `game_render::instance_draw::formation` tracks `live.N.ground.cx.cy` IDs by map generation. Adding a single unseen destination (1 through 4) to its visible predecessor releases dust once at the separating gate. The first snapshot, the canyon, batch restores, gate removals, repeated IDs and texture or lighting changes cannot start it. Removing either place cancels the effect.
+
+`instance_models::Built::vertices` keeps each solid's range in the combined quick model. On a vertex light upload, `bodies::Formation::tagged` puts a channel in the blue byte of the upload copy. The shared bake keeps its original values.
+
+Only the outgoing gate's three removable webs (`live.P.web.0:0` through `live.P.web.2:0`) and the upper jambs of `live.P.cut.7:0` receive dust. The jambs sit eight world units before the join. Terrain supplies the trigger and keeps its usual shading.
+
+`models.wgsl` darkens two small pockets under the arch and catches the existing light on falling grains. Two uniform rows hold the fixed jamb positions and remaining lifetimes. The dust fades out within 0.6 seconds, when the shader bypasses the effect entirely.
+
+The dust keeps opaque coverage and the same depth. It changes no mesh, collision, shadow map or terrain reveal.
+
+#### Paint-in
+
+When a destination arrives, `formation` also paints it in. The destination is drawn whole behind its webs until the renderer sees the first web (`live.P.web.N:0`) gone, or at once if a slow frame missed every cut. Only the newest destination paints.
+
+```mermaid
+flowchart LR
+  A[destination arrives] -->|drawn whole| B[waiting]
+  B -->|first web gone| C[fill runs]
+  C -->|front past span + band + 1.5 s| D[drawn whole]
+  A -.->|restore, reload, place removed| D
+```
+
+The order (`instance_draw::formation::order`) is a geodesic over the pieces' boxes:
+
+| Step | Rule |
+|---|---|
+| Start | The join's line (x = 224 + 256 x opening, y = 0) at the height of the ground there |
+| Spread | Dijkstra over boxes within 0.6 units of each other. A step costs the distance from the piece's entry to the nearest point of the next box, which becomes its entry |
+| Jump | A piece that touches nothing on the way costs 1.75 x its distance + 6, so a roof fills from its walls |
+| Vertex | Least of entry distance plus distance from the entry, over its piece and each touching box that holds it, so patches agree along a seam |
+
+Each piece's vertices carry two bytes in the light stream (`bodies::RevealKeys`, `Formation::tagged`). The blue byte keeps the channel in its low four bits, sets `REVEAL_TAG` (16) and holds the corner class in bits 5 and 6. Alpha keeps its high bit and holds the key, the square root of the arrival's share of the span in 128 steps. A vertex with no light of its own is not tagged and draws whole. `models.wgsl` decodes both in the vertex shader and hands the channel on flat.
+
+The corner classes (first, second, last, other corner of a face's fan) give three outline functions, so `min` is zero on the polygon's edges and not on its diagonals. Ground uses a two-unit lattice instead.
+
+| Fragment, by `lead` = front - arrival + noise | Draws |
+|---|---|
+| Below -ahead | Nothing |
+| -ahead to 0 | Faint cyan wire on the outlines, flickering in |
+| 0 to band | Faceted hard-light panels, screen-door translucent at the fill, with a white-hot leading edge, a rising scan line and bright seams |
+| Above band | The material with an edge trace and glow that cool over about 1.5 seconds |
+
+Ground vertices sink by the rise (1.25 units) ahead of the fill and come up through the band. The noise is value noise from the world position and a seed from the pieces' ids, so the same plan paints the same way.
+
+`Run` sets the timing from the span: the front crosses in `clamp(span / 60, 2.5, 4.5)` seconds, the wire leads by `0.45 x speed` (6 to 40 units) and the band is `0.25 x speed` (4 to 24 units). The front is a function of the host clock since the cut, so a slow frame skips ahead and a frame after the end draws whole. Two uniform rows carry the front, span, speed and seed, then the shape. With the span zero the shader skips the effect.
+
+The tags change only the upload copy of the light stream. `formation` folds a stamp into the tagged lights' change count, so the device uploads the stream again when the paint-in starts and ends. Models, bodies, the agent's sets and collision are unchanged (test `the_paint_changes_only_light_tags_and_rows_never_a_piece_or_its_collision`).
+
+Timing starts when the renderer observes the patches and follows the monotonic host clock. Instances and patches have separate reads, so a slow frame can miss a web removal or the entire gate sequence. The draw has no presentation acknowledgement, and the effect can expire while paused. Geometry edits still rebuild the affected group and lighting can finish later.
+
+## Terrain patches
+
+The live terrain patches (`world.patch.*`, [agent-api-edit.md](../../../extensions/agent/agent-api-edit.md), "Live terrain patches") draw through the same bodies' stage as one more group. `game::terrain_draw::frame` runs from `instance_draw::frame`, which appends its group to the instances' before the one `bodies::publish_instances` call, and sets the patches' `drawn` switch. A patch is one model and one body: 4,225 shared vertices, a part a material holding the cells that material has the most weight in, the two triangles a cell that collision reads (`Grid::triangles`, [terrain-patches.md](../../sim-collision/terrain-patches.md)), no hole cell, one LOD.
+
+Normals use central differences across matching patch edges. Where a neighbour is missing or at a different height, the patch uses its own one-sided slope.
+
+The terrain group sets `terrain_frequency` to one repeat per 2.56 world units. On steep slopes `models.wgsl` blends the top view with two side views by the surface normal. All three projections use the mesh coordinates so a patch keeps its texture while rising. The group uses the instances' pictures (`instance_draw::request`, `image_of`) with no depth offset.
+
+Built ground is lit by the sun and the sky at each vertex's baked shares (`game::built_light`, [terrain-patches.md](../../sim-collision/terrain-patches.md), "Draw"). `instance_draw::frame` hands every patch's model and the `quick` instances' model to `built_light::frame`, which answers a light a vertex for each (the last bake, or open until one lands) and asks the "built-light" thread for the bakes a change reaches. The group carries them as `InstanceGroup::lights` and the frame's sky and sun as `InstanceGroup::built` (`built_light::sky`), its direction the light that casts (`built_light::to_light`). `world.patches` and `world.instances` report each through `Consumers::set_lights`.
+
+The meshes are built again when the set's mesh change count or the picture loads move, and the group's `rev` takes both, so the device uploads every patch again; a bake uploads its model's light buffer alone (`frame_graph::bodies`, `Uploaded::light`, by `ModelLight::rev`). A `reveal` under 1 lowers the body by the patch's height range plus half a world unit times the missing share: it changes no mesh and uploads nothing. The pass draws after the world's post stages over its colour and depth, so a patch has no fog or water reflection. Under Lighting Dynamic it casts into and reads the live sun's maps; under every other lighting its shadow is the baked sun share.
+
 
 ## Object programs
 

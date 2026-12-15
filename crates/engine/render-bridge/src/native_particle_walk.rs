@@ -654,6 +654,7 @@ mod tests {
             key: native_render::particle_mirror::Key { definition: 1, bitmap: 2, tint: [0; 4], size: 0 },
             spawns: vec![],
             first_person: None,
+            origin: None,
         }));
         let batches = frame_end();
         assert_eq!(batches.len(), 1);
@@ -670,6 +671,7 @@ mod tests {
                 key: native_render::particle_mirror::Key { definition: 1, bitmap: 2, tint: [0; 4], size: 0 },
                 spawns: vec![],
                 first_person: None,
+                origin: None,
             })
         });
         frame_begin();

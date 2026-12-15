@@ -14,13 +14,42 @@
 //! before the object, so an attached object composes with a parent built
 //! this tick. Contract D (docs/engine/sim-rewrite.md,
 //! section 3): retail has no camera-free order to match.
+//!
+//! `0x000bd090` is the Rust body `sim_objects::pose` and its node loop is
+//! the native skeleton walk (docs/engine/engine/skeleton-walk.md); six of
+//! its animation callees are leaf ports where they cover the call
+//! (docs/engine/engine/pose-callees.md), and the animate `0x000bdb60`, the
+//! after-root dispatcher and the rest stay guest calls. The render-only
+//! evaluation's node loop runs on the same kernel
+//! (`sim_anim::build_matrices`, [`NATIVE_RENDER_ONLY`]) and makes a
+//! guest call per node only when the kernel declines.
+//!
+//! Each part is a seam of its own in the sim report's breakdown (`poses/…`,
+//! [`crate::store_stats`]): the builds, the animate, the native walk, the
+//! guest node loop, the scan and the overlay preloads.
 
-use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+
+use ::sim_anim::{Constants, Record, build_matrices};
+use sim_core::lanes::Vec4;
+use sim_core::math::NodeMatrix;
+
+use crate::function_eval::constant::{ONE, SMALL};
 
 use guest_layout::datum::layout;
 use guest_layout::entry::{Cx, EntryError, GuestCall};
 use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::points;
+
+// Guest addresses the pose build reads. Defined here, outside `runtime-glue`,
+// so the wasm32 build has them; `sim_anim::skeleton` and `sim_native::pose`
+// re-export them.
+/// The pose matrix's sign mask (16 bytes).
+pub const SIGNS: u32 = 0x0045_3750;
+/// The pose normaliser's init flags: bit 0 is set on the first call, which copies `SMALL` into `POSE_NORM_THRESHOLD`.
+pub const POSE_INIT_FLAGS: u32 = 0x0055_ebb4;
+/// The pose normaliser's threshold, read once `POSE_INIT_FLAGS` bit 0 is set.
+pub const POSE_NORM_THRESHOLD: u32 = 0x0055_ebb0;
 
 /// Object body flags (`body + 4`).
 pub const BODY_FLAGS: u32 = 4;
@@ -53,10 +82,20 @@ pub const GUEST_CALLS: &[u32] = &[
     GRAPH_PRELOAD,
 ];
 
+/// `impl.sim.tick-poses` (on): the render-only evaluation's node loop runs
+/// on the skeleton kernel ([`RenderOnly::walk`]). Off, it makes the two
+/// guest calls per node (`0x001421f0`, `0x00142a60`) the setup makes.
+pub static NATIVE_RENDER_ONLY: AtomicBool = AtomicBool::new(true);
+
 static PHASES: AtomicU64 = AtomicU64::new(0);
 static BUILT: AtomicU64 = AtomicU64::new(0);
 static LEFT_DIRTY: AtomicU64 = AtomicU64::new(0);
 static RENDER_ONLY: AtomicU64 = AtomicU64::new(0);
+static WALKED: AtomicU64 = AtomicU64::new(0);
+static WALKED_NODES: AtomicU64 = AtomicU64::new(0);
+static DECLINED: AtomicU64 = AtomicU64::new(0);
+static CALLED_NODES: AtomicU64 = AtomicU64::new(0);
+static PRELOADS: AtomicU64 = AtomicU64::new(0);
 
 /// The phase's counters since start.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -71,6 +110,17 @@ pub struct Stats {
     /// Render-only evaluations made: `0x000bd090` set bit 30 again for
     /// a model with render-only nodes.
     pub render_only: u64,
+    /// Of those, the ones whose node loop the skeleton kernel ran.
+    pub walked: u64,
+    /// The nodes it posed.
+    pub walked_nodes: u64,
+    /// Evaluations the kernel declined, whose loop made guest calls.
+    pub declined: u64,
+    /// Nodes posed through guest calls (two each): declined walks, and
+    /// every node with [`NATIVE_RENDER_ONLY`] off.
+    pub called_nodes: u64,
+    /// Overlay clip requests (`0x001dd9d0`) made.
+    pub preloads: u64,
 }
 
 pub fn stats() -> Stats {
@@ -79,6 +129,11 @@ pub fn stats() -> Stats {
         built: BUILT.load(Relaxed),
         left_dirty: LEFT_DIRTY.load(Relaxed),
         render_only: RENDER_ONLY.load(Relaxed),
+        walked: WALKED.load(Relaxed),
+        walked_nodes: WALKED_NODES.load(Relaxed),
+        declined: DECLINED.load(Relaxed),
+        called_nodes: CALLED_NODES.load(Relaxed),
+        preloads: PRELOADS.load(Relaxed),
     }
 }
 
@@ -139,9 +194,19 @@ pub fn plan(m: &dyn GuestMemory) -> Option<Vec<u32>> {
 }
 
 /// The phase. `reserve` is the stack kept below the entry; each build goes
-/// below it. Returns the objects built.
+/// below it. Returns the objects built. The render-only evaluations take
+/// their path from [`NATIVE_RENDER_ONLY`].
 pub async fn run(cx: &Cx, reserve: u32) -> Result<usize, EntryError> {
-    let Some(order) = cx.read(|m| plan(m)) else { return Ok(0) };
+    run_as(cx, reserve, NATIVE_RENDER_ONLY.load(Relaxed)).await
+}
+
+/// [`run`] with the render-only node loop's path given ([`RenderOnly::run_as`]).
+pub async fn run_as(cx: &Cx, reserve: u32, native: bool) -> Result<usize, EntryError> {
+    let order = {
+        let _t = crate::seam_static!("tick poses scan", "poses", "").time();
+        cx.read(|m| plan(m))
+    };
+    let Some(order) = order else { return Ok(0) };
     PHASES.fetch_add(1, Relaxed);
     let mut built = 0;
     for handle in order {
@@ -155,14 +220,17 @@ pub async fn run(cx: &Cx, reserve: u32) -> Result<usize, EntryError> {
         if !pending(cx.read(|m| m.u32(at))?) {
             continue;
         }
-        cx.call(GuestCall::new(points::OBJECT_NODE_MATRICES.base).reserve(reserve).args([handle])).await?;
+        {
+            let _t = crate::seam_static!("tick poses build bd090", "poses", "").time();
+            cx.call(GuestCall::new(points::OBJECT_NODE_MATRICES.base).reserve(reserve).args([handle])).await?;
+        }
         built += 1;
         BUILT.fetch_add(1, Relaxed);
         // `0x000bd090` sets bit 30 again (`0x000bd365`) when its node
         // mask left the model's render-only nodes out; retail's setup
         // builds those at `0x000bd7b2`. Build them here, as it does.
         if let Some(eval) = cx.read(|m| render_only(m, handle)) {
-            eval.run(cx, reserve).await?;
+            eval.run_as(cx, reserve, native).await?;
             RENDER_ONLY.fetch_add(1, Relaxed);
         }
         let still = cx.read(|m| flags_at(m).and_then(|at| m.u32(at).ok()));
@@ -234,10 +302,15 @@ fn unit_preloads(m: &dyn GuestMemory, body: u32) -> Option<Vec<(u32, u32)>> {
 
 /// Request every [`overlay_preloads`] clip (`0x001dd9d0`).
 pub async fn preload_overlays(cx: &Cx, reserve: u32) -> Result<usize, EntryError> {
-    let wanted = cx.read(|m| overlay_preloads(m));
+    let wanted = {
+        let _t = crate::seam_static!("tick poses overlay scan", "poses", "").time();
+        cx.read(|m| overlay_preloads(m))
+    };
     for &(definition, clip) in &wanted {
+        let _t = crate::seam_static!("tick poses overlay preload 1dd9d0", "poses", "").time();
         cx.call(GuestCall::new(GRAPH_PRELOAD).reserve(reserve).edx(definition).args([clip])).await?;
     }
+    PRELOADS.fetch_add(wanted.len() as u64, Relaxed);
     Ok(wanted.len())
 }
 
@@ -317,18 +390,31 @@ impl RenderOnly {
     /// into a static copy instead; the display overlay
     /// (`native_scene_lists/setup/overlay.rs`) makes that copy from these
     /// matrices, so they are always built here.
+    ///
+    /// The node loop runs on the skeleton kernel when
+    /// [`NATIVE_RENDER_ONLY`] is on ([`Self::walk`]), else, or when the
+    /// kernel declines, through the two guest calls per node.
     pub async fn run(self, cx: &Cx, reserve: u32) -> Result<(), EntryError> {
+        self.run_as(cx, reserve, NATIVE_RENDER_ONLY.load(Relaxed)).await
+    }
+
+    /// [`Self::run`] with the node loop's path given: `native` tries the
+    /// kernel first.
+    pub async fn run_as(self, cx: &Cx, reserve: u32, native: bool) -> Result<(), EntryError> {
         let flags = self.body.wrapping_add(BODY_FLAGS);
         cx.write(|m| -> Result<(), MemFault> { m.set_u32(flags, m.u32(flags)? & !DIRTY) })?;
-        cx.call(
-            GuestCall::new(ANIMATE)
-                .reserve(reserve)
-                .eax(self.count)
-                .ecx(self.mask)
-                .edx(self.handle)
-                .args([self.render_model, self.manager, self.orientations]),
-        )
-        .await?;
+        {
+            let _t = crate::seam_static!("tick poses render-only animate bdb60", "poses", "").time();
+            cx.call(
+                GuestCall::new(ANIMATE)
+                    .reserve(reserve)
+                    .eax(self.count)
+                    .ecx(self.mask)
+                    .edx(self.handle)
+                    .args([self.render_model, self.manager, self.orientations]),
+            )
+            .await?;
+        }
         let (mask, nodes) = cx.read(|m| -> Result<_, MemFault> {
             let mut mask = [0u32; 8];
             for (i, w) in mask.iter_mut().enumerate() {
@@ -336,10 +422,23 @@ impl RenderOnly {
             }
             Ok((mask, m.u32(self.render_model.wrapping_add(0x4c))?))
         })?;
+        if native {
+            let _t = crate::seam_static!("tick poses render-only walk", "poses", "").time();
+            let walked = cx.read(|m| self.walk(m, &mask, nodes));
+            if let Some(walked) = walked {
+                cx.write(|m| walked.scatter(m))?;
+                WALKED.fetch_add(1, Relaxed);
+                WALKED_NODES.fetch_add(walked.posed.len() as u64, Relaxed);
+                return Ok(());
+            }
+            DECLINED.fetch_add(1, Relaxed);
+        }
+        let _t = crate::seam_static!("tick poses render-only node calls", "poses", "").time();
         for node in 1..self.count.min(256) {
             if mask[(node >> 5) as usize] & 1 << (node & 31) == 0 {
                 continue;
             }
+            CALLED_NODES.fetch_add(1, Relaxed);
             let out = self.matrices.wrapping_add(node * 0x34);
             let def = nodes.wrapping_add(node * 0x60);
             let orientation = self.orientations.wrapping_add(node * 0x20);
@@ -360,6 +459,116 @@ impl RenderOnly {
                     .args([out]),
             )
             .await?;
+        }
+        Ok(())
+    }
+
+    /// The node loop of [`Self::run`] as one kernel call
+    /// (`sim_anim::build_matrices`, the skeleton walk `0x000bd090` runs;
+    /// docs/engine/engine/skeleton-walk.md): every node `1..count` whose
+    /// bit is set in `mask` posed from its record (`0x001421f0`) and
+    /// composed with its parent's matrix as it stands (`0x00142a60`), in
+    /// index order. Reads only; [`Walked::scatter`] writes the result.
+    ///
+    /// `None`, and the loop's guest calls run instead, when the count is
+    /// outside `2..=256`, a read faults, the written matrices overlap
+    /// something the loop reads, a posed node's parent is outside the
+    /// matrices, or an operand is off the fast path ([`sim_core::det::Fp`]).
+    ///
+    /// The kernel runs under round-to-nearest with every exception masked,
+    /// the MXCSR the game holds between the tick's guest calls (retail
+    /// changes the rounding only inside `stmxcsr`/`ldmxcsr` pairs), so on
+    /// the fast path each operation is the guest's, bit for bit. XMM1's
+    /// upper lanes at the first pose enter only dead lanes and are taken as
+    /// zero. The MXCSR's sticky flags, the dead stack of the two calls and
+    /// the XMM registers they leave are not reproduced: nothing reads them
+    /// after this loop, which ends a guest call of its own.
+    pub fn walk(&self, m: &dyn GuestMemory, mask: &[u32; 8], nodes: u32) -> Option<Walked> {
+        let count = self.count;
+        if !(2..=256).contains(&count) {
+            return None;
+        }
+        let n = count as usize;
+        let written = (self.matrices, MATRIX_BYTES * count);
+        let read = [
+            (self.orientations, RECORD_BYTES * count),
+            (nodes, NODE_BYTES * count),
+            (ONE, 4),
+            (SMALL, 4),
+            (SIGNS, 16),
+            (POSE_INIT_FLAGS, 4),
+            (POSE_NORM_THRESHOLD, 4),
+        ];
+        if read.iter().any(|&r| overlaps(written, r)) {
+            return None;
+        }
+        let mut bytes = vec![0u8; (RECORD_BYTES * count) as usize];
+        m.read(self.orientations, &mut bytes).ok()?;
+        let locals: Vec<Record> = bytes
+            .chunks_exact(RECORD_BYTES as usize)
+            .map(|r| std::array::from_fn(|i| u32::from_le_bytes(r[4 * i..4 * i + 4].try_into().unwrap())))
+            .collect();
+        let parents = (0..count)
+            .map(|i| m.u16(nodes.wrapping_add(NODE_BYTES * i + 4)).map(|p| p as i16).ok())
+            .collect::<Option<Vec<i16>>>()?;
+        let mut bytes = vec![0u8; (MATRIX_BYTES * count) as usize];
+        m.read(self.matrices, &mut bytes).ok()?;
+        let mut out: Vec<NodeMatrix> = bytes
+            .chunks_exact(MATRIX_BYTES as usize)
+            .map(|b| NodeMatrix::from_bytes(b.try_into().unwrap()))
+            .collect();
+        let initialised = m.u8(POSE_INIT_FLAGS).ok()? & 1 != 0;
+        let threshold = m.u32(if initialised { POSE_NORM_THRESHOLD } else { SMALL }).ok()?;
+        let signs: Vec4 = [
+            m.u32(SIGNS).ok()?,
+            m.u32(SIGNS + 4).ok()?,
+            m.u32(SIGNS + 8).ok()?,
+            m.u32(SIGNS + 12).ok()?,
+        ];
+        let k = Constants { one: m.u32(ONE).ok()?, threshold, signs };
+        // The kernel keeps a node whose bit is set; the loop poses those.
+        let keep = (*mask).map(|w| !w);
+        let walk = build_matrices(&k, &locals, &parents, &keep, [[0; 4]; 8], &mut out).ok()?;
+        let posed = (1..n)
+            .filter(|&i| mask[i >> 5] >> (i & 31) & 1 != 0)
+            .map(|i| (self.matrices.wrapping_add(MATRIX_BYTES * i as u32), out[i].to_bytes()))
+            .collect();
+        Some(Walked { initialise: walk.last.is_some() && !initialised, threshold, posed })
+    }
+}
+
+const MATRIX_BYTES: u32 = 0x34;
+const RECORD_BYTES: u32 = 0x20;
+const NODE_BYTES: u32 = 0x60;
+
+/// Whether two `(start, length)` byte ranges share a byte.
+fn overlaps(a: (u32, u32), b: (u32, u32)) -> bool {
+    let (a0, a1) = (u64::from(a.0), u64::from(a.0) + u64::from(a.1));
+    let (b0, b1) = (u64::from(b.0), u64::from(b.0) + u64::from(b.1));
+    a0 < b1 && b0 < a1
+}
+
+/// What [`RenderOnly::walk`] computed: the loop's writes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Walked {
+    /// The first pose initialises the cutoff: `[0x55ebb4] |= 1`,
+    /// `[0x55ebb0] = threshold`.
+    initialise: bool,
+    threshold: u32,
+    /// Each posed node's matrix and its address.
+    pub posed: Vec<(u32, [u8; 0x34])>,
+}
+
+impl Walked {
+    /// Write what the loop writes, besides its dead stack.
+    pub fn scatter(&self, m: &mut dyn GuestMemory) -> Result<(), MemFault> {
+        if self.initialise {
+            let flags = m.u32(POSE_INIT_FLAGS)?;
+            m.set_u32(POSE_INIT_FLAGS, flags | 1)?;
+            m.set_u32(POSE_NORM_THRESHOLD, self.threshold)?;
+        }
+        for (at, bytes) in &self.posed {
+            m.write(*at, bytes)?;
         }
         Ok(())
     }

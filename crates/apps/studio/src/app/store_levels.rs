@@ -74,17 +74,14 @@ impl StoreLevels for FromStore {
 /// whose maps Studio reads from the source itself.
 pub fn store_game(kind: Kind) -> Option<Game> {
     match kind {
-        Kind::Halo3Xbox => Some(Game::Halo3),
+        Kind::Halo3Xbox | Kind::Halo3XboxDlc => Some(Game::Halo3),
         _ => None,
     }
 }
 
 /// The game's name in the notices.
 pub fn label(game: Game) -> &'static str {
-    match game {
-        Game::Halo1 => "Halo 1",
-        Game::Halo3 => "Halo 3",
-    }
+    game.label()
 }
 
 /// What a level opened from the store says about editing, in plain words.

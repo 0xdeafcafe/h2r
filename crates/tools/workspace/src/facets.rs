@@ -57,6 +57,12 @@ pub struct Facet {
     /// Resolved by the ladder at the build ([`ladder`]).
     #[serde(default)]
     pub ladder: bool,
+    /// A bound facet the build refits: its writer fits the donor's value
+    /// to the object's own body (`vehicle.drive`: a donor's drive on the
+    /// vehicle's own ground points), so it climbs the ladder as a portable
+    /// one does, and a `none` row climbs on to the kind donor.
+    #[serde(default)]
+    pub refit: bool,
     pub holds: String,
 }
 
@@ -148,6 +154,27 @@ pub fn axis_sandbox<'a>(set: &'a Resolved, target: &'a Sandbox, axis: &str) -> &
         .and_then(|m| m.axes().into_iter().find(|(a, _)| *a == axis).map(|(_, id)| id.to_owned()))
         .and_then(|id| set.provider(&id))
         .unwrap_or(target)
+}
+
+/// The sandbox a facet of `target` is climbed in: the axis's sandbox, except
+/// `vehicle.prompts`, whose string ids the shipped HUD globals' `unic` must
+/// hold. Those globals are Halo 2's whatever HUD model the mix draws, so the
+/// donor is a vehicle of a Halo 2-model sandbox (the axis's when it is one,
+/// else the set's own-tag one), never Halo 3's or Halo 1's. The build takes
+/// a donor's prompt only for a prompt whose own text it cannot carry into
+/// that list (`sandbox_source::prompt_text`).
+pub fn facet_sandbox<'a>(set: &'a Resolved, target: &'a Sandbox, facet: &Facet) -> &'a Sandbox {
+    let axis = axis_sandbox(set, target, &facet.axis);
+    if facet.name != "vehicle.prompts" || axis.hud == Game::Halo2 {
+        return axis;
+    }
+    let mut h2 = set.sources().filter(|s| s.hud == Game::Halo2);
+    let first = h2.next();
+    first
+        .into_iter()
+        .chain(h2)
+        .min_by_key(|s| !s.prefix.is_empty())
+        .unwrap_or(axis)
 }
 
 /// Where an object's facet comes from.
@@ -305,6 +332,8 @@ fn word(g: Option<Game>) -> String {
 }
 
 /// One subject's facet up the ladder, in the axis's sandbox `x`.
+// Gap carries every field its message names; boxing it would change every caller.
+#[allow(clippy::result_large_err)]
 pub fn climb(set: &Resolved, x: &Sandbox, subject: &Subject, facet: &Facet) -> Result<Step, Gap> {
     let m = model(x, &facet.axis);
     let at_home = |s: &Sandbox| s.id == x.id || m.is_some_and(|m| homes(s, facet).contains(&m));
@@ -331,7 +360,7 @@ pub fn climb(set: &Resolved, x: &Sandbox, subject: &Subject, facet: &Facet) -> R
     if at_home(own) && !lacks_hud(own, &subject.object) && !lacks_hud(x, &subject.object) {
         return Ok(step(Rung::Own, None));
     }
-    if facet.fit == Fit::Bound {
+    if facet.fit == Fit::Bound && !facet.refit {
         return Ok(step(Rung::Bound, None));
     }
     let usable = |k: &TagKey| {
@@ -363,15 +392,26 @@ pub fn climb(set: &Resolved, x: &Sandbox, subject: &Subject, facet: &Facet) -> R
             return Ok(step(Rung::Role, Some(k)));
         }
     }
+    // A refitted facet still needs a value where the role has no object
+    // (a `none` row): it climbs on to the kind donor.
     match own_row(x, &subject.role) {
         Own::Tag(k) if usable(k) => return Ok(step(Rung::Role, Some(k))),
-        Own::None => return Ok(step(Rung::Absent, None)),
+        Own::None if !facet.refit => return Ok(step(Rung::Absent, None)),
         _ => {}
     }
     if let Some(alias) = x.aliases.get(&subject.role) {
+        // A port can alias an AI-only item with no HUD. Its player
+        // counterpart supplies the panel without changing placements.
+        if facet.name == "weapon.hud" && x.weapon_sources.contains_key(&subject.role)
+            && let Some(player) = x.weapon_list.get(alias)
+            && let Own::Tag(k) = own_row(x, player)
+            && usable(k)
+        {
+            return Ok(step(Rung::Alias, Some(k)));
+        }
         match own_row(x, alias) {
             Own::Tag(k) if usable(k) => return Ok(step(Rung::Alias, Some(k))),
-            Own::None => return Ok(step(Rung::Absent, None)),
+            Own::None if !facet.refit => return Ok(step(Rung::Absent, None)),
             _ => {}
         }
     }
@@ -402,13 +442,15 @@ pub fn ladder(set: &Resolved, target: &Sandbox, multiplayer: bool) -> Vec<Result
     let mut out = Vec::new();
     for s in subjects(target, multiplayer) {
         for f in catalogue().facets.iter().filter(|f| f.ladder && f.kind == s.kind) {
-            out.push(climb(set, axis_sandbox(set, target, &f.axis), &s, f));
+            out.push(climb(set, facet_sandbox(set, target, f), &s, f));
         }
     }
     out
 }
 
 /// [`ladder`], failing on the first gap: what the build runs.
+// Gap carries every field its message names; boxing it would change every caller.
+#[allow(clippy::result_large_err)]
 pub fn resolve(set: &Resolved, target: &Sandbox, multiplayer: bool) -> Result<Vec<Step>, Gap> {
     ladder(set, target, multiplayer).into_iter().collect()
 }

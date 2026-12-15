@@ -1,16 +1,20 @@
 # Halo 3 scenery, devices and sky as Halo 2 objects
 
 Status: Partly built (slice 8 of [import.md](import.md)). Scenery, machines, controls (on their `ctrl`), device groups, crates and the sky convert and are placed, static or visible-only; Guardian plays with them. An object whose shape is only in its physics model collides through a `coll` built from that model's solid shapes. Graphs convert. Man cannons and lifts push through their physics model's phantoms ([Man cannons and lifts](#man-cannons-and-lifts)). Control presses use Halo 2 device groups. Disc tier not run in full.
-Code: `crates/games/h3-convert/src/objects.rs` (`convert_object`, `crate_physics`, `convert_sky`), `h3-convert/src/physics_shapes.rs` (`read_shapes`, `convex_faces`, `to_collision`, `collision_from_physics`), `h3-convert/src/model.rs` (`read`, `to_halo1`, `convert`), `h3-convert/src/atmosphere.rs`, `h3-convert/src/ambient.rs` (`losses`), `crates/apps/cmd-h1/src/h3_store_level.rs` (`object_step`), `crates/extensions/game-render/src/native_objects_glue/sky.rs`, `crates/games/h3-render/src/objects.rs` (`SkyStage`). Tests: `h3-convert/src/{objects_tests,physics_shapes_tests,model_tests,scenario_tests}.rs`, `cmd-h1/src/{h3_store_level_tests,h3_store_import_tests}.rs`.
+Code: `crates/games/h3-convert/src/objects.rs` (`convert_object`, `crate_physics`, `convert_sky`), `h3-convert/src/physics_shapes.rs` (`read_shapes`, `convex_faces`, `to_collision`, `collision_from_physics`), `h3-convert/src/model.rs` (`read`, `to_halo1`, `convert`), `h3-convert/src/atmosphere.rs`, `h3-convert/src/ambient.rs` (`losses`), `crates/games/h3-import/src/h3_store_level.rs` (`object_step`), `crates/extensions/game-render/src/native_objects_glue/sky.rs`, `crates/games/h3-render/src/objects.rs` (`SkyStage`). Tests: `h3-convert/src/{objects_tests,physics_shapes_tests,model_tests,scenario_tests}.rs`, `cmd-h1/src/{h3_store_level_tests,h3_store_import_tests}.rs`.
 Switch: none. Evidence: [notes/2026-12-05-objects-evidence.md](notes/2026-12-05-objects-evidence.md), [notes/2026-12-06-sky-evidence.md](notes/2026-12-06-sky-evidence.md).
 
 The export visits all named scenery, machine, control, crate, creature, sound scenery and effect scenery tags. It processes placed objects and skies first. The scenario controls which placements to write. Shaders for unplaced objects enter the tag store without adding those objects to the level's texture pack.
 
-The exporter visits named weapons, vehicles and equipment after the sandbox rows. An alias uses its row's equipment type. An unassigned body with zero charges exports as equipment with no powerup, separately from its activator. A charged pickup without a role is reported.
+The exporter visits named weapons, vehicles and equipment after the sandbox rows. An alias uses its row's equipment type. An unassigned body with zero charges exports as equipment with no powerup, separately from its activator.
+
+A charged pickup without a role remains a named library loss. An integrated item already exported with its vehicle needs no second conversion as a pickup.
 
 Each supported render method and decal system has a key without a lightmap chart (`@none`), even when no model names it.
 
-The loose library also includes standalone effects, material effects, projectiles, damage effects, lights, lens flares, particles, decals and contrails (`arsenal::effect_library`). A conversion reached from an object or material takes precedence. The scenario closure decides which exported tags enter the map.
+The loose library also includes standalone effects, material effects, projectiles, damage effects, lights, lens flares, particles, decals and contrails (`arsenal::effect_library`). A conversion reached from an object or material takes precedence.
+
+Effects with no playable parts and material tables with no playable entries remain named losses. Failed conversions, panics and failed writes stay in the error report. The scenario closure decides which exported tags enter the map.
 
 ```mermaid
 flowchart LR
@@ -70,21 +74,28 @@ When the scenario names a child connection absent from the model's marker groups
 
 The tangent frame rotates without scaling. The child keeps its vertex colours, UVs and shaders. The operation rejects missing parent markers, ambiguous or filtered markers, non-unit marker scales, variants, multiple permutations per region, skinned meshes and invalid references before changing the sky.
 
-A vacant `zone_asset_datum` slot can use buffer bytes from the same disc's `ResourceIndex`. The owner and geometry type must match at each indexed source. A nonempty local slot always goes through the local ownership check. The lookup requires the exact `mode` path, import and node checksums, node hierarchy and transforms, geometry flags, compression, meshes, parts and node maps.
+A vacant `zone_asset_datum` slot can use buffer bytes from the same disc's `ResourceIndex`. The owner and geometry type must match at each indexed source. The lookup requires the exact `mode` path, import and node checksums, node hierarchy and transforms, geometry flags, compression, meshes, parts and node maps.
 
-The index reads the matching source spans on demand and bounds each span by the next segment on its page. All matching resource definitions, fixups and decoded buffers must agree. The model's loss record names the vacant slot and supplying resources. A missing or conflicting match is an export error.
+Some campaign models keep a local geometry definition with an explicitly empty page segment. `ResourceEntry::stripped_geometry` checks the geometry type, flags 2, bits 1 and all sixteen segment bytes set to `ff`. A damaged or partial segment stays on the local read path.
+
+The local owner and datum salt must match. For stripped geometry, `model::indexed_buffers` compares the local definition bytes, root and fixups against the supplying definition. Matching zero import checksums require both definitions. A vacant slot requires a nonzero checksum.
+
+The index reads source spans on demand and bounds each span by the next segment on its page. All matching resource definitions and fixups must agree. `geometry::buffer_hash` hashes the ordered vertex and index streams, including their types, formats, lengths and data. It excludes padding and neighbouring resources.
+
+The converter decodes one copy when all SHA-256 digests agree. The model's loss record names the slot, supplying resources and digest. A missing or conflicting match is an export error.
 
 | Rule | Where |
 |---|---|
 | Triangles counter-clockwise about the first vertex's normal, by majority | `model::wind` |
 | A section holds at most 65,535 vertices and indices; the rest continues in extra regions `<region>_<permutation>_<k>` | `model::sections` |
+| A part with no material (index -1) is left out: Halo 3 draws nothing for it (the invisible blockers, such as `060_floodship\inviso_block`, whose model has no materials) | `model::sections` |
 | A strip section counts `6n - 2` indices for `n` triangles, a list `3n` | `model::part_indices` |
 | Every vertex of a rigid mesh bound to its node (a world mesh's node 0); a skinned vertex to its own nodes and weights | `model::h1_vertex`, `model::to_halo1_skinned` |
 | `rmhg`, `rmd `, `rmw ` methods are transparent slots, the rest (`rmfl` foliage too: alpha tested, [materials.md](materials.md), "Foliage") opaque | `model::transparent` |
 | Material `k` names `halo3\<render method path>@none.rmsh` where a native family draws the method, else `halo3\<render method path>.shad` | `model::convert` |
 | A mesh's vertex colour (declaration 14) goes to its sections' colour stream: type `0x2e`, one `D3DCOLOR` a vertex, alpha 255; a part of a coloured section whose mesh has none writes alpha 0 | `model::stream_colour`, `h1_assets::models::mode::convert_model_coloured` |
 
-Skinned meshes keep up to four nodes a vertex ([animation.md](animation.md), "Skinned vertices"). Errors: more than one compression record a mesh, a part naming a missing material. [Actor attachments](animation.md) use model variants. Named losses include other instanced meshes (`instance_placements`) and each mesh's PRT stream (the halogram's ambient occlusion); its shape is checked ([geometry.md](geometry.md), "Render geometry"), its values not carried. The vertex colour (the skies') is carried.
+Skinned meshes keep up to four nodes a vertex ([animation.md](animation.md), "Skinned vertices"). Errors: more than one compression record a mesh, a part naming a missing material (any index past the model's materials or below -1). [Actor attachments](animation.md) use model variants. Named losses include other instanced meshes (`instance_placements`) and each mesh's PRT stream (the halogram's ambient occlusion); its shape is checked ([geometry.md](geometry.md), "Render geometry"), its values not carried. The vertex colour (the skies') is carried.
 
 ### Damage states
 
@@ -210,9 +221,12 @@ flowchart LR
 | Rule | Where |
 |---|---|
 | A stored Halo 3 part is left out of the layer-15 walk and drawn by the family | `sky::load`, `sky::draw_h3` |
+| In a 3D sky the sun disc, halves, ring and lines follow the true sun together. The indexed disc vertices locate the painted centre, which can differ from the light direction. All four layers rotate about the view’s eye, including a reflected eye. Night hides these layers when the dome fades out. Terrain, the installation and any planetoid keep their model transforms. | `h3_render::sky_sun`, `H3Objects::encode`, `content/sky/tags/h3_ark.skyp.yaml` |
 | Depth clamped to the far plane (`w_clip` clamp on), as Halo 2's sky (`0x0004c690`) | `h3::objects::sky_view` |
 | Blend by the material's mode (`world::blend_state`); an opaque part writes depth, a blended one does not; opaque parts first | `h3::objects::sky_states`, `H3Objects::encode` |
 | Opaque sky surfaces below the fullscreen sky depth use the live low-sky colour after exposure, keeping their depth for occlusion | `h3::objects::object_frame`, `standard.wgsl` |
+| Lake mirrors and live probes draw the sky with the reflected eye and clip rows. The two-sided sky pipeline tests against the depth of the reflected world. | `h3::objects::SkyStage::record_mirrored`, [Water](../../engine/native-render/water.md) |
+| Sky parts whose indexed vertices all carry colour can skip the probe, normal and local light calculations. Unsupported material options and mixed colours use the full fragment shader. | `h3_render::objects::colour_sky`, `sky_colour.wgsl` |
 | A vertex with colour is lit by it: `albedo * colour + self-illumination`, no 1/pi, no diffuse coefficient (`vertex_color_lighting`, entry point 14) | `standard.wgsl`, `h3::reference::vertex_colour_lit` |
 | A vertex without (Valhalla's mesh 6, the far mountains) is lit by the level's probe at the sky's origin | `sky::draw_h3` (**S**) |
 | A Halo 3 sky draws after Halo 2's fog screen pass, unfogged: Halo 3 fogs it by its own atmosphere alone | `sky::halo1_sky` ([retire-d3d-r5.md](../../graphics/retire-d3d-r5.md#the-sky-and-the-fog)) |
@@ -363,7 +377,7 @@ An effect with no part Halo 2 plays (Guardian's two are light volumes alone) lea
 | Sound scenery, giants and bipeds | each with its reason ([scenario.md](scenario.md)) |
 | Leaf systems (`lswd`), muffins (`mffn`) | `leaf system not converted: ...`, `muffins not converted: ...`, each on its own tag ("Leaf systems and muffins") |
 
-`h3_store_level::losses_key` records the losses of a tag the level reaches under `halo3\<scenario path>\objects.scnr` (they would refuse the level on their own key), each naming its tag. An object that fails to convert is not placed; its error is under its Halo 3 key.
+`losses.txt` lists omissions from converted objects under the original tag keys. An unresolved placement of an otherwise exported tag uses `h3_store_level::losses_key` under `halo3\<scenario path>\objects.scnr` so the error does not invalidate the exported tag. An object that fails to convert is not placed and its error names its Halo 3 key.
 
 ## Evidence
 

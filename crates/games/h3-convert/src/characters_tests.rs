@@ -644,7 +644,6 @@ fn damage_information_lands_in_new_damage_info() {
         collision_reporting_type: 8,
         response_reporting_type: 5,
         shield_effects: vec!["shield_depleted_effect"],
-        ..Default::default()
     };
     let d = Defs::builtin().group(FourCC(*b"hlmt")).unwrap();
     let mut r = defs::default_record(d);
@@ -1068,7 +1067,7 @@ fn model_targets_land_in_the_hlmt_targets_block() {
         lock_on_flags: 0x2 | 1 << 5,
         lock_on_distance: 15.0,
     };
-    let head = ModelTarget { marker: 2, size: 0.1, cone_angle: 3.14, damage_section_index: 1, lock_on_flags: 0x6, ..body };
+    let head = ModelTarget { marker: 2, size: 0.1, cone_angle: 2.5, damage_section_index: 1, lock_on_flags: 0x6, ..body };
     let gone = ModelTarget { marker: 3, ..body };
     let wide = ModelTarget { marker: 1, damage_section_index: 9, variant_index: 2, ..body };
     let d = Defs::builtin().group(FourCC(*b"hlmt")).unwrap();
@@ -1084,7 +1083,7 @@ fn model_targets_land_in_the_hlmt_targets_block() {
     assert_eq!(r.at("targets[0].flags"), Some(&Val::Int(0x2)), "Halo 3's bit 5 has no Halo 2 bit");
     assert_eq!(r.at("targets[0].variant_index"), Some(&Val::Int(-1)));
     assert_eq!(r.at("targets[1].marker"), Some(&Val::text("head")));
-    assert_eq!(r.at("targets[1].cone_angle"), Some(&Val::Float(3.14)));
+    assert_eq!(r.at("targets[1].cone_angle"), Some(&Val::Float(2.5)));
     assert_eq!(r.at("targets[1].damage_section_index"), Some(&Val::Int(1)));
     assert_eq!(r.at("targets[1].flags"), Some(&Val::Int(0x6)));
     assert_eq!(r.at("targets[2].marker"), None, "a target whose marker the model lacks is left out");

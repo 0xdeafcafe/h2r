@@ -2,7 +2,9 @@
 //! (`docs/games/h3/bitmaps.md`, "Store").
 //!
 //! The entry [`to_store`] reads one `bitm` of a map set, converts it
-//! ([`crate::bitmaps`]) and puts it through a [`Sink`]. The Halo 1 store
+//! ([`crate::bitmaps`]) and puts it through a [`Sink`]. Its two halves,
+//! [`read_bitmap`] (the map) and [`ReadBitmap::convert`] (no map), let an
+//! import convert on other threads. The Halo 1 store
 //! (`h1_store::Store`) is wired to `halo1\` keys, its own `<store>/halo1/`
 //! files and Halo 1 sources, so it is not a [`Sink`] yet; the doc lists what
 //! to parameterise. [`MemorySink`] is the sink the tests use.
@@ -12,7 +14,7 @@ use std::io::{Read, Seek};
 use h1_assets::models::{Converted, SELF_ID};
 use h1_store::key::Game;
 use h1_store::{Built, Outcome, Refs};
-use h3_map::bitmap::{Bitmap, Pages, read_levels};
+use h3_map::bitmap::{Bitmap, Fetched, Pages, fetch_levels};
 use h3_map::resource::{MapSet, Play, Zone};
 use map::FourCC;
 use tags::repo::TagKey;
@@ -84,16 +86,83 @@ pub struct Stored {
 }
 
 /// Converts the `bitm` `id` of `ctx.set.main` and puts it as
-/// `halo3\<path>.bitm`.
+/// `halo3\<path>.bitm`: [`read_bitmap`], [`ReadBitmap::convert`], then the
+/// sink.
 pub fn to_store<R: Read + Seek, S: Sink>(ctx: &mut Ctx<'_, R, S>, id: h3_map::TagId) -> Result<Stored> {
-    let name = ctx.set.main.tag_name(id).ok_or(h3_map::Error::TagNotFound)?.to_owned();
-    let tag = ctx.set.main.read_typed(id)?;
+    let read = read_bitmap(ctx.set, ctx.play, ctx.zone, ctx.pages, id)?;
+    let ConvertedBitmap { built, images } = read.convert()?;
+    let outcome = ctx.sink.put(&built)?;
+    Ok(Stored { key: built.tag.key.clone(), outcome, images })
+}
+
+/// A `bitm` read from its map: its tag and each image's pages
+/// ([`fetch_levels`]), in image order up to the first that did not read.
+/// [`ReadBitmap::convert`] needs no map, so it can run on another thread.
+pub struct ReadBitmap {
+    name: String,
+    key: TagKey,
+    bm: Bitmap,
+    /// One per image read; a read that panicked keeps its panic, which
+    /// [`ReadBitmap::convert`] resumes where the image is converted.
+    fetched: Vec<std::thread::Result<std::result::Result<Fetched, h3_map::Error>>>,
+}
+
+/// A converted `bitm`, ready for a [`Sink`].
+pub struct ConvertedBitmap {
+    /// The tag.
+    pub built: Built,
+    /// What each image became.
+    pub images: Vec<ConvertedImage>,
+}
+
+/// Reads the `bitm` `id` of `set.main` for [`ReadBitmap::convert`]: the
+/// part of [`to_store`] that needs the map.
+pub fn read_bitmap<R: Read + Seek>(
+    set: &mut MapSet<R>,
+    play: &Play,
+    zone: &Zone,
+    pages: &mut Pages,
+    id: h3_map::TagId,
+) -> Result<ReadBitmap> {
+    let name = set.main.tag_name(id).ok_or(h3_map::Error::TagNotFound)?.to_owned();
+    let tag = set.main.read_typed(id)?;
     let bm = Bitmap::read(&tag)?;
     let key = key(FourCC(*b"bitm"), &name)?;
-    let (set, play, zone, pages) = (&mut *ctx.set, ctx.play, ctx.zone, &mut *ctx.pages);
-    let (converted, images) = convert_with(&bm, |i| Ok(read_levels(set, play, zone, pages, &bm, id, i)?)).map_err(|e| named(&name, e))?;
-    let outcome = put_converted(ctx.sink, key.clone(), &converted)?;
-    Ok(Stored { key, outcome, images })
+    let mut fetched = Vec::with_capacity(bm.images.len());
+    for i in 0..bm.images.len() {
+        let one = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| fetch_levels(set, play, zone, pages, &bm, id, i)));
+        let stop = !matches!(one, Ok(Ok(_)));
+        fetched.push(one);
+        // The conversion stops at this image, so nothing after it is read.
+        if stop {
+            break;
+        }
+    }
+    Ok(ReadBitmap { name, key, bm, fetched })
+}
+
+impl ReadBitmap {
+    /// Its key, `halo3\<path>.bitm`.
+    pub fn key(&self) -> &TagKey {
+        &self.key
+    }
+
+    /// Converts the bitmap and lays it out as its tag. A bitmap names no
+    /// other tag, so it has no references but its own datum.
+    pub fn convert(self) -> Result<ConvertedBitmap> {
+        let ReadBitmap { name, key, bm, fetched } = self;
+        let mut fetched: Vec<_> = fetched.into_iter().map(Some).collect();
+        let (converted, images) = convert_with(&bm, |i| {
+            match fetched.get_mut(i).and_then(Option::take) {
+                Some(Ok(levels)) => Ok(levels?.levels()?),
+                Some(Err(panic)) => std::panic::resume_unwind(panic),
+                None => Err(Error::Invalid(format!("image {i} was not read"))),
+            }
+        })
+        .map_err(|e| named(&name, e))?;
+        let built = Built::new_in(Game::Halo3, key, &converted.root, &converted.raw, Some(SELF_ID), &Refs::new(), None)?;
+        Ok(ConvertedBitmap { built, images })
+    }
 }
 
 /// Lays out `converted` as the tag `key` and puts it. A bitmap names no other

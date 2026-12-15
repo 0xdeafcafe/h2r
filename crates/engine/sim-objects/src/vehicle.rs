@@ -107,12 +107,22 @@ guest_layout::record! {
         input_370 @ (0x370 - 0x12c): f32,
         input_374 @ (0x374 - 0x12c): f32,
         input_378 @ (0x378 - 0x12c): f32,
-        /// Body `+38b`: a byte [`decay_inputs`] sets to all ones.
+        /// Body `+38b`: the gear (`f1950` shifts it; `fe` and `ff` none), a
+        /// byte [`decay_inputs`] sets to all ones.
         hold @ (0x38b - 0x12c): u8,
         /// Body `+35c`: the pose channel weights of `f0760`.
         steer @ (0x35c - 0x12c): f32,
+        /// Body `+360` and `+364`: the front and back wheels' travel
+        /// within the definition's wheel circumference `+20c` (the jeep
+        /// update `f1f80` moves them, the back one not while `+348` bit 5
+        /// holds it); `f0760`'s `ground_speed` and `ground_speed_rear`
+        /// and the tyre exports of `f6d10` divide them by `+20c`.
         thrust @ (0x360 - 0x12c): f32,
         brake @ (0x364 - 0x12c): f32,
+        /// Body `+368` and `+36c`: the left and right treads' travel, which
+        /// the tank update `f1cd0` moves and `f6d10`'s tread exports divide
+        /// by `+20c`.
+        treads @ (0x368 - 0x12c): [f32; 2],
         /// Body `+398`: a byte over 255.
         analog @ (0x398 - 0x12c): u8,
         /// Body `+3bc`, `+3c4`, `+3c8`, `+3cc`: four handles the update
@@ -167,8 +177,15 @@ pub struct Definition {
     pub flags_2ac: u8,
     /// `+2e8` (`i32`): the contact records the mean is over.
     pub contacts: i32,
+    /// `+264`: the engine's top angular velocity
+    /// (`engine_maximum_angular_velocity`), which the engine word `+378`
+    /// is read over.
+    pub engine_top: f32,
     /// The block at `+2f4`, `+2f0` elements.
     pub blocks: Vec<Block>,
+    /// Its Halo 2 vehicle body's counts ([`crate::vehicle_body`]): whether
+    /// a pinning step keeps it ([`crate::steps::MovementSteps::vehicle_model`]).
+    pub body: crate::vehicle_body::Halo2Body,
 }
 
 /// One element of the definition block at `+2f4` (stride `4c`): the word
@@ -424,20 +441,30 @@ pub trait VehicleHost {
         std::future::ready(())
     }
 
-    /// A registered step's surface effect ([`StepEvent::MaterialEffect`]).
-    /// The default names the gap.
+    /// A registered step's surface contact ([`StepEvent::MaterialEffect`]),
+    /// once a tick for each point in contact. The default names the gap.
     #[allow(clippy::too_many_arguments)]
     fn step_material_effect(
         &mut self,
         _body: &mut ObjectRecord,
         _object: u32,
+        _point: u8,
         _material: Option<&'static str>,
         _position: [f32; 3],
         _direction: [f32; 3],
         _scale: f32,
-        _metal: bool,
+        _wheel: Option<u8>,
+        _slip: f32,
+        _speed: f32,
     ) -> impl Future<Output = ()> + Send {
         logging::gap!((), "vehicle: this host spawns no registered step's material effect");
+        std::future::ready(())
+    }
+
+    /// After a registered step's events: the contacts of `object` that
+    /// asked for no [`Self::step_material_effect`] this tick end. The
+    /// default keeps none.
+    fn step_contacts_end(&mut self, _body: &mut ObjectRecord, _object: u32) -> impl Future<Output = ()> + Send {
         std::future::ready(())
     }
 
@@ -487,6 +514,9 @@ struct StepView<'a, H: VehicleHost> {
     body: &'a mut ObjectRecord,
     model: crate::movement::MovementModel,
     datum: u32,
+    /// The definition's powered seats (`unit +0x1b8`): the seats whose
+    /// power Halo 2's unit update ramps ([`crate::steps::Control::power`]).
+    powered_seats: u32,
     stores: Option<crate::steps::HeldStores>,
     placed: Option<crate::steps::Body>,
     events: Vec<StepEvent>,
@@ -537,6 +567,11 @@ impl<H: VehicleHost> crate::steps::StepHost for StepView<'_, H> {
             jump: b.unit_field(crate::UnitPart::CONTROL_FLAGS) & JUMP_REQUEST != 0,
             ai: !b.unit_field(crate::UnitPart::ACTOR).is_none(),
             hover: b.part_field(VehiclePart::STATE) & HOVER != 0,
+            power: seat_power(
+                b.unit_field(crate::UnitPart::SEAT_POWER),
+                [!b.unit_field(crate::UnitPart::DRIVER).is_none(), !b.unit_field(crate::UnitPart::GUNNER).is_none()],
+                self.powered_seats,
+            ),
         })
     }
     fn with_structure(&mut self, f: &mut dyn FnMut(&crate::steps::StructureView<'_>)) -> bool {
@@ -555,6 +590,14 @@ impl<H: VehicleHost> crate::steps::StepHost for StepView<'_, H> {
     }
 }
 
+/// Each seat's power for a step (driver, gunner): Halo 2's ramped
+/// `power` (unit part `+0x130`, body `+0x25c`, raised by the unit update
+/// `0xc5f85` while the seat is held) for a seat the definition has a powered
+/// seat for, else 1 while the seat is `held` and 0 while it is empty.
+pub fn seat_power(power: [f32; 2], held: [bool; 2], powered_seats: u32) -> [f32; 2] {
+    std::array::from_fn(|i| if (i as u32) < powered_seats { power[i] } else { f32::from(u8::from(held[i])) })
+}
+
 /// Vehicle inputs come from the control packet (+0x148), including
 /// playback and the driver's forwarded low half-word. A biped's crouch
 /// state (+0x134 bit 23) is never set by a vehicle recording.
@@ -569,6 +612,66 @@ const HOVER: u8 = 1 << 2;
 /// selected another movement model. The flags travel in saved game state.
 pub fn scripted_motion(unit_flags: u32, state: u8) -> bool {
     unit_flags & (1 << 22) != 0 || state & HOVER != 0
+}
+
+/// Halo 2's vehicle step, registered under `halo2` like any game's
+/// (docs/dev/game-capabilities.md, "Vehicle physics"): its run is Halo 2's
+/// vehicle update ([`update`]), which the dispatch runs in place
+/// ([`crate::movement::Route::Native`]), so it costs no call and no
+/// allocation. It moves vehicles only; it claims every vehicle definition
+/// (Halo 2's form is the hub every game's drive meets), and [`update`]
+/// names the gap of one with no Halo 2 drive. It claims no biped format,
+/// so it never makes a format's vehicles ambiguous
+/// ([`crate::steps::MovementSteps::vehicle_model`]).
+pub struct Halo2Step;
+
+impl crate::steps::MovementStep for Halo2Step {
+    fn model(&self) -> crate::movement::MovementModel {
+        crate::movement::MovementModel::Halo2
+    }
+    fn serves(&self, kind: crate::movement::Kind) -> bool {
+        kind == crate::movement::Kind::Vehicle
+    }
+    fn claims(&self, _: sim_tags::formats::TagFormat) -> bool {
+        false
+    }
+    fn claims_vehicle(&self, _: u32, _: &mut dyn crate::steps::StepHost) -> bool {
+        true
+    }
+    fn native(&self) -> bool {
+        true
+    }
+    /// Not called: the dispatch runs Halo 2's update in place. A caller
+    /// that asks anyway gets a named gap, and Halo 2's update runs.
+    fn step(&self, _: crate::movement::Kind, _: u32, _: &mut dyn crate::steps::StepHost) -> crate::steps::Step {
+        crate::steps::Step::Unported("Halo 2's vehicle step is the vehicle update, run in place (Route::Native)")
+    }
+}
+
+/// Registers Halo 2's vehicle step ([`Halo2Step`]) in the process's
+/// registry: the composition root, once at startup, beside the other
+/// games' steps.
+pub fn register() {
+    crate::steps::register(std::sync::Arc::new(Halo2Step));
+}
+
+/// Runs `f` over a step's view of the vehicle (for a claim on its
+/// definition, [`crate::steps::MovementSteps::vehicle_claim`]), handing
+/// back any stores it took.
+fn with_view<H: VehicleHost, R>(
+    host: &mut H,
+    body: &mut ObjectRecord,
+    model: crate::movement::MovementModel,
+    datum: u32,
+    powered_seats: u32,
+    f: impl FnOnce(&mut StepView<'_, H>) -> R,
+) -> R {
+    let mut view = StepView { host, body, model, datum, powered_seats, stores: None, placed: None, events: Vec::new() };
+    let answer = f(&mut view);
+    if let Some(held) = view.stores.take() {
+        crate::steps::put_stores(held);
+    }
+    answer
 }
 
 /// One tick of `object` through the registered step of `model`: the
@@ -590,7 +693,16 @@ async fn registered<H: VehicleHost>(
 ) -> Option<u32> {
     let (answer, placed, events) = {
         let mut view =
-            StepView { host: &mut *host, body: &mut *body, model, datum, stores: None, placed: None, events: Vec::new() };
+            StepView {
+                host: &mut *host,
+                body: &mut *body,
+                model,
+                datum,
+                powered_seats: def.body.powered_seats,
+                stores: None,
+                placed: None,
+                events: Vec::new(),
+            };
         let answer = steps.step(model, crate::movement::Kind::Vehicle, object, &mut view);
         if let Some(held) = view.stores.take() {
             crate::steps::put_stores(held);
@@ -630,36 +742,68 @@ async fn step_events<H: VehicleHost>(
             StepEvent::Sound { sound, scale } => host.step_sound(body, object, sound, scale).await,
             StepEvent::RiderDamage => riders(host, body).await,
             StepEvent::CollisionDamage { scale } => host.step_collision_damage(body, object, scale).await,
-            StepEvent::MaterialEffect { material, position, direction, scale, metal } => {
-                host.step_material_effect(body, object, material, position, direction, scale, metal).await
+            StepEvent::MaterialEffect { point, material, position, direction, scale, wheel, slip, speed } => {
+                host.step_material_effect(body, object, point, material, position, direction, scale, wheel, slip, speed).await
             }
             StepEvent::Effect { position, forward, normal, scale } => {
                 host.step_effect(body, object, position, forward, normal, scale).await
             }
             StepEvent::Blur { on } => set_state(host, body, object, def, on).await,
-            StepEvent::Pose { steering, speed, thrust, brake, suspension } => {
-                pose(body, steering, speed, thrust, brake, &suspension)
+            StepEvent::Pose { steering, speed, slide, thrust, brake, treads, hover, flight, engine, gear, suspension } => {
+                let words = PoseWords { steering, speed, slide, wheels: [thrust, brake], treads, hover, flight, engine, gear };
+                pose(body, def, words, &suspension)
             }
             // The tail runs once, after every other event.
             StepEvent::Animate => animate = true,
         }
     }
+    host.step_contacts_end(body, object).await;
     if animate { tail(host, body, object, k, false).await | 1 } else { 1 }
 }
 
+/// [`StepEvent::Pose`]'s words, but the suspension.
+struct PoseWords {
+    steering: f32,
+    speed: f32,
+    slide: f32,
+    wheels: [f32; 2],
+    treads: [f32; 2],
+    hover: f32,
+    flight: f32,
+    engine: f32,
+    gear: u8,
+}
+
 /// [`StepEvent::Pose`]: the words the vehicle pose `f0760` weighs the
-/// converted graph's channels by ([`crate::vehicle_pose`]): the steering
-/// [`VehiclePart::STEER`] (`steering`), the speed [`VehiclePart::SPEED`]
-/// (`throttle` and the speed ratio), [`VehiclePart::THRUST`]
-/// (`ground_speed`) and [`VehiclePart::BRAKE`] over the definition's
-/// `+20c`, and the suspension levels at body `+398` its list entries read,
-/// one byte per suspension entry (`ff` is full). A level past the eighth
-/// has no byte and is a named gap.
-fn pose(body: &mut ObjectRecord, steering: f32, speed: f32, thrust: f32, brake: f32, suspension: &[u8]) {
-    body.set_part_field(VehiclePart::STEER, steering);
-    body.set_part_field(VehiclePart::SPEED, speed);
-    body.set_part_field(VehiclePart::THRUST, thrust);
-    body.set_part_field(VehiclePart::BRAKE, brake);
+/// graph's channels by ([`crate::vehicle_pose`]) and the vehicle's
+/// function exports (`f6d10`) read, where Halo 2's update leaves them:
+///
+/// | Word | Body | Read by `f6d10` as |
+/// |---|---|---|
+/// | `steering` | [`VehiclePart::STEER`] `+35c` | the turn over `+204`, `+208` |
+/// | `speed` | [`VehiclePart::SPEED`] `+354` | the speed over `+1f4`, `+1f8` (and `f0760`'s `throttle`) |
+/// | `slide` | [`VehiclePart::INPUT_358`] `+358` | the slide over `+22c`, `+230` |
+/// | `wheels` | [`VehiclePart::THRUST`] `+360`, [`VehiclePart::BRAKE`] `+364` | the tyres' travel over `+20c` (`f0760`'s `ground_speed`, `ground_speed_rear`) |
+/// | `treads` | [`VehiclePart::TREADS`] `+368`, `+36c` | the treads' travel over `+20c` |
+/// | `hover` | [`VehiclePart::INPUT_370`] `+370` | as is (the hover type `f4800` moves it toward its share of grounded points) |
+/// | `flight` | [`VehiclePart::INPUT_374`] `+374` | as is, and times the speed (the flier's thrust) |
+/// | `engine` | [`VehiclePart::INPUT_378`] `+378`, times the definition's `+264` | the engine's angular velocity over `+264` (`f1950` integrates it) |
+/// | `gear` | [`VehiclePart::HOLD`] `+38b` | `fe` and `ff` (none) silence the engine's mean |
+///
+/// and the suspension levels at body `+398` its list entries read, one
+/// byte per suspension entry (`ff` is full). A level past the eighth has
+/// no byte and is a named gap.
+fn pose(body: &mut ObjectRecord, def: &Definition, w: PoseWords, suspension: &[u8]) {
+    body.set_part_field(VehiclePart::STEER, w.steering);
+    body.set_part_field(VehiclePart::SPEED, w.speed);
+    body.set_part_field(VehiclePart::INPUT_358, w.slide);
+    body.set_part_field(VehiclePart::THRUST, w.wheels[0]);
+    body.set_part_field(VehiclePart::BRAKE, w.wheels[1]);
+    body.set_part_field(VehiclePart::TREADS, w.treads);
+    body.set_part_field(VehiclePart::INPUT_370, w.hover);
+    body.set_part_field(VehiclePart::INPUT_374, w.flight);
+    body.set_part_field(VehiclePart::INPUT_378, w.engine * def.engine_top);
+    body.set_part_field(VehiclePart::HOLD, w.gear);
     let n = suspension.len().min(SUSPENSION_LEVELS);
     let (end, len) = (SUSPENSION + n, body.body.len());
     let Some(levels) = body.body.get_mut(SUSPENSION..end) else {
@@ -746,6 +890,31 @@ fn flag(v: u32, bit: u32) -> bool {
     v >> bit & 1 != 0
 }
 
+/// The engine that last moved each vehicle, by object datum, and the tick
+/// it did: `world.object`'s `drive.moved_by`
+/// (docs/extensions/agent/agent-api-world.md, `drive`).
+static MOVERS: std::sync::Mutex<Option<std::collections::HashMap<u32, (u32, crate::movement::MovementModel)>>> =
+    std::sync::Mutex::new(None);
+
+/// Entries past this are dropped whole (a long session's dead datums).
+const MOVERS_KEPT: usize = 4096;
+
+fn note_mover(object: u32, tick: u32, model: crate::movement::MovementModel) {
+    let mut movers = MOVERS.lock().unwrap_or_else(|e| e.into_inner());
+    let map = movers.get_or_insert_with(Default::default);
+    if map.len() >= MOVERS_KEPT && !map.contains_key(&object) {
+        map.clear();
+    }
+    map.insert(object, (tick, model));
+}
+
+/// The tick `object`'s update last ran and the engine that moved it then:
+/// [`MovementModel::Halo2`](crate::movement::MovementModel::Halo2) for
+/// Halo 2's update, otherwise the registered step's model.
+pub fn mover(object: u32) -> Option<(u32, crate::movement::MovementModel)> {
+    MOVERS.lock().unwrap_or_else(|e| e.into_inner()).as_ref()?.get(&object).copied()
+}
+
 /// `efde0 (object) -> al`, and the high bytes of the `b9ef0` call's
 /// `eax` the register-level body returned with: the function's `eax`.
 pub async fn update<H: VehicleHost>(host: &mut H, body: &mut ObjectRecord, object: u32) -> u32 {
@@ -753,24 +922,42 @@ pub async fn update<H: VehicleHost>(host: &mut H, body: &mut ObjectRecord, objec
     let def = host.definition(body.field(ObjectCore::DEFINITION));
     // A registered step moves the vehicle and answers `true` for the update
     // (the shared dispatch, docs/games/h1/physics.md, "Which objects").
-    // The vehicle's game: the sandbox's Gameplay, or its format's under the
-    // level's own game (docs/games/h1/physics.md, "Which objects").
+    // A step that pins its format's vehicles keeps those whose definition
+    // has no complete Halo 2 body; otherwise Gameplay, or the definition's
+    // game under Native or scripted motion, selects the vehicle's game.
+    // The step claims the definition by the record it carries.
     let datum = body.field(ObjectCore::DEFINITION).raw();
     let format = host.definition_format(datum);
     let model = host.movement_model();
     let scripted = scripted_motion(body.unit_field(crate::UnitPart::FLAGS), body.part_field(VehiclePart::STATE));
-    let game = crate::movement::vehicle_game(model, host.own_game() || scripted, format);
     let steps = host.movement_steps();
-    let claim = steps.claim(game, crate::movement::Kind::Vehicle, format);
-    match crate::movement::route(game, crate::movement::Kind::Vehicle, crate::movement::Data { claim, globals: false }) {
+    let game = steps.vehicle_model(model, host.own_game() || scripted, format, def.body.complete());
+    let (driver, mut data) = with_view(host, body, game, datum, def.body.powered_seats, |view| steps.vehicle_claim(game, datum, view));
+    // Halo 2's step drives on the definition's Halo 2 drive. One with no
+    // friction and no hover points that carries another game's drive
+    // record has none of its own (a converted vehicle the level build refit
+    // no drive onto): it lacks the step's data, a named gap. Only the types
+    // that drive on points can be told this way (0 tread, 1 wheeled, 4
+    // hover): a flier, plane, boat or turret has no points in Halo 2's own
+    // definitions either.
+    if data.native && data.claim == crate::movement::Claim::Has && matches!(def.kind, 0 | 1 | 4) && def.blocks.is_empty() && def.contacts <= 0 {
+        let other = with_view(host, body, driver, datum, def.body.powered_seats, |view| steps.vehicle_record(driver, datum, view));
+        if other.is_some() {
+            data.claim = crate::movement::Claim::Lacks;
+        }
+    }
+    match crate::movement::route(driver, crate::movement::Kind::Vehicle, data) {
         crate::movement::Route::Gap(model) => crate::movement::note_gap(model, crate::movement::Kind::Vehicle, datum),
         crate::movement::Route::Registered(model) => {
             if let Some(eax) = registered(host, body, &steps, model, object, datum, &def, &k).await {
+                note_mover(object, host.clock().tick, model);
                 return eax;
             }
         }
-        crate::movement::Route::Halo2 => {}
+        // Halo 2's step: its update, below.
+        crate::movement::Route::Native(_) | crate::movement::Route::Halo2 => {}
     }
+    note_mover(object, host.clock().tick, crate::movement::MovementModel::Halo2);
     let gated = gate(body.field(ObjectCore::DAMAGE_FLAGS), &def);
     let mut changed = false;
     let mut cell = 0.0f32;
@@ -1090,6 +1277,8 @@ fn animation_wake(body: &ObjectRecord, k: &Constants, isolated: bool) -> bool {
     }
     word(0x7c) != k.idle_name || isolated
 }
+
+pub mod import;
 
 #[cfg(test)]
 mod tests;

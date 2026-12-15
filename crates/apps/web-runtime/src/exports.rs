@@ -113,6 +113,70 @@ pub extern "C" fn h2rt_disc_xbe(disc: u32) -> u32 {
     }
 }
 
+/// The page's file for another disc is held, for the next `h2rt_init`
+/// (`crate::extra`): `kind` 0 the Multiplayer Map Pack, 1 Halo 1, 2 Halo 3;
+/// its file handle is `2 + kind` (`gameWorker.ts`). Returns 0, or 1 for a
+/// kind the runtime does not know.
+#[unsafe(no_mangle)]
+pub extern "C" fn h2rt_extra_disc(kind: u32) -> u32 {
+    match crate::extra::Kind::from_code(kind) {
+        Some(k) => {
+            crate::extra::give(k);
+            0
+        }
+        None => 1,
+    }
+}
+
+/// The kept data root: the worker has opened the pack (`which` 0) and its
+/// index (1) as sync access handles (`host::pack_*`); the module installs the
+/// file system over them as `hostfs`'s. Before `h2rt_init`, which converts the Halo 1 disc and lists its levels. Returns 0
+/// with what the visit found in the result buffer (one line for the visitor).
+#[cfg(feature = "halo1")]
+#[unsafe(no_mangle)]
+pub extern "C" fn h2rt_data_open() -> u32 {
+    let line = crate::data_root::describe_opened(&crate::data_root::open());
+    log(&line);
+    set_result(line.into_bytes());
+    0
+}
+
+/// Write the data root's changes to the kept files. Returns 0 with the
+/// console line in the result buffer, or 1 with the named error.
+#[cfg(feature = "halo1")]
+#[unsafe(no_mangle)]
+pub extern "C" fn h2rt_data_sync() -> u32 {
+    match crate::data_root::sync() {
+        Ok(Some(s)) => {
+            let line = crate::data_root::describe_synced(&s);
+            log(&line);
+            set_result(line.into_bytes());
+            0
+        }
+        Ok(None) => 0,
+        Err(e) => fail(e),
+    }
+}
+
+/// What the boot did with the Halo 1 disc (`crate::halo1::at_boot`, which
+/// converts it and lists its levels while the machine boots), after
+/// `h2rt_init`. Returns 0 when it converted (the console line in the result
+/// buffer), 2 when there was nothing to say (the page gave no Halo 1 disc),
+/// or 1 with the named error in the result buffer: the page shows it to the
+/// visitor.
+#[cfg(feature = "halo1")]
+#[unsafe(no_mangle)]
+pub extern "C" fn h2rt_halo1_import() -> u32 {
+    match crate::halo1::take_outcome() {
+        Some(Ok(line)) => {
+            set_result(line.into_bytes());
+            0
+        }
+        Some(Err(e)) => fail(e),
+        None => 2,
+    }
+}
+
 /// Boot from the page's file `disc` with the lifted module: its
 /// `h2w_abi_version()`, its two sections, and where its `count` handlers
 /// are in this module's function table (`base`). Returns 0, or 1 with the

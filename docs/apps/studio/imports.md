@@ -1,6 +1,6 @@
 # Imports
 
-Status: Built. Halo 1 and Halo 3 conversions listed per game and group, with the running conversion's bar, gap counts by severity and the picked map's gaps by tag kind; Convert, Convert again and Open run the installer and Home's card open.
+Status: Built. Halo 1, Halo 3 and Campaign Evolved conversions listed per game and group, with the running conversion's bar, gap counts by severity and the picked map's gaps by tag kind; Convert, Convert again and Open run the installer and Home's card open.
 Code: `crates/apps/studio/src/app/imports.rs` (the reads and the actions), `app/imports_titles.rs` (titles and groups), `ui/imports_panel.rs` (the drawer tab), `api/imports.rs` (`imports.*`), `app/content_sources.rs` (`content_install_with`), `app/jobs/install.rs`, `crates/apps/ark-install/src/lib.rs` (`Ark::force`). Tests: `app/imports_tests.rs`, `app/imports_titles.rs`, `ui/imports_panel.rs`, `api/tests/imports_tests.rs`.
 Switch: none.
 
@@ -9,7 +9,7 @@ Select **Imports** in the footer to open or close it. Drag the top edge
 to resize it. Studio keeps Imports here even when a saved layout places it
 beside Inspector or in a floating window (`app/dock.rs`).
 
-The list shows which Halo 1 and Halo 3 maps are in the tag store, which
+The list shows which Halo 1, Halo 3 and Campaign Evolved maps are in the tag store, which
 failed and why, and what each conversion left out. Studio reads the files
 under `<data>/tags/<game>/` for conversions run by `h2 import`, `h2 play`
 or Studio (see [Halo 3 import](../../games/h3/import.md), "Console and log").
@@ -17,25 +17,41 @@ or Studio (see [Halo 3 import](../../games/h3/import.md), "Console and log").
 While a conversion runs, the footer shows its progress (`Imports (37 %)`).
 Open the drawer to see the progress bar and the latest line of output.
 
+Opening a Campaign Evolved container folder selects Campaign Evolved in the
+same game filter. Its container, file and asset rows appear as indexing and
+decoding progress, with errors beside the affected entries. Search and
+**Problems only** filter the inventory; picking an asset opens its detail in
+the drawer. Studio reads tag definitions from `H2_EVOLVED_DEFS`; the same
+inventory and on-demand reads are available through
+[`campaign-evolved.scan.state` and `campaign-evolved.scan.asset.open`](agent-api/agent-api.md).
+
 ```text
-[ Halo 1 | Halo 3 ]  [search]  [ ] Problems only        | Sierra 117
-v Sources and conversion ─────────────────────────────── | 010_jungle · campaign · from disc
-Converter h3.119 · last import 2026-12-11 15:46          | [Open] [Convert again] [Open log]
-Halo 3 (Xbox 360 disc)    11/14 converted      [Convert] | Left out (1,933)
-Maps ─────────────────────────────────────────────────── |   > Shaders (1,800)
-11 converted · 3 not converted                           |   > Effects (133)
-2,506 errors · 3 refused · 41,200 left out across 11 maps|
-v Campaign (10)                                          |
-  Sierra 117          010_jungle        1,933 left out   |
-  The Storm           040_voi           Not converted    |
-> Multiplayer (10)                                       |
-> Other (2)                                              |
+▣ Imports (37%)  11 converted · 3 not converted  [Halo 1|Halo 3]  [search]   Problems only ◯
+─────────────────────────────────────────────────────────────────────────────────────────────
+v Sources and conversion ───────────────────────────────────────────────────────────────────
+Converter h3.119 · last import 2026-12-11 15:46
+Halo 3 (Xbox 360 disc)    11/14 converted      [Convert]
+2,506 errors · 3 refused · 41,200 left out across 11 maps
+v Campaign (10)
+  Sierra 117          010_jungle        1,933 left out
+  The Storm           040_voi           Not converted
+> Multiplayer (10)
+> Other (2)
+
+a picked map, in the list's place:
+▣ Imports  [‹ Maps]  Sierra 117 · 010_jungle             [Open] [Convert again] [Open log]
+─────────────────────────────────────────────────────────────────────────────────────────────
+010_jungle · campaign · from disc
+Left out (1,933)
+  > Shaders (1,800)
+  > Effects (133)
 ```
 
-Both panes use the current density's window padding. Filters and conversion
-progress sit above the scrolling list. **Sources and conversion** starts folded when
-converted maps are available. Filter
-controls and action buttons wrap at the pane edge. Times are local.
+The panel has the drawer's head ([Drawer panels](design-standards.md#drawer-panels)):
+the converted counts, the game filter, search and **Problems only**.
+Conversion progress sits above the scrolling list. **Sources and
+conversion** starts folded when converted maps are available. A picked map
+takes the list's place; **‹ Maps** goes back to the list. Times are local.
 
 Each map has one full-width selection target, including maps with no status
 text. In a narrow pane the stem and status move below the title. Hover a
@@ -124,12 +140,14 @@ each map's `title` and `group`.
 | **Convert again** (a source all converted, or a converted map) | the same with `force`: every unit converts again (`Ark::force`, the `force` job parameter) | `imports.convert {…, force: true}` |
 | **Convert** / **Update** (a map) | converts the source that holds the map; one conversion converts every map of its source that needs it | `imports.convert {game, map}` |
 | **Open** | opens the converted level from its tag store and Halo 2 shared maps (`App::open_store_level`); the tab stays | `imports.open {game, map}` |
-| **Open log** | the selected map's last conversion log in the Imports detail pane | `imports.view {log: true}` |
+| **Open log** | the picked map's last conversion log, in its view under the head | `imports.view {log: true}` |
 | the tab | opening it, the game tab, search, Problems only, the picked map | `imports.view {open, game, query, problems, map}`, `imports.list`, `imports.log` |
 
+`imports.view {game: "campaign-evolved"}` selects the read-only Campaign Evolved tab. It reports `game: "campaign-evolved"`; `log: true` is refused on this tab because there is no conversion log; `map` cannot select a Halo map there.
+
 `imports.view {open: false}` puts the drawer away when Imports is the tab in
-front. `chain.layout {drawer: "imports"}` and the Workspace menu's Imports
-panel reach the same tab.
+front. `chain.layout {drawer: "imports"}` and View → Panels → Imports
+reach the same tab.
 
 Convert is refused while another install runs, for a source up to date
 without `force`, and for a game the disc folder holds no source of. An
@@ -144,8 +162,18 @@ Documented with their params and answers in
 
 ## Not built
 
-A conversion of one map alone, a per-map stale state from the converter's own
+A Halo 1 or Halo 3 conversion of one map alone, a per-map stale state from the converter's own
 stamp (a source's state stands for its maps), the loss list for Halo 1
 (its converter records errors only), and a title for a map the table does
 not know beyond its prettified stem (the scenario's own name is not read)
 are not built.
+
+## Campaign Evolved
+
+Choose Campaign Evolved in the game filter, then select E10 and choose
+**Import**. Studio uses the discovered source container, or asks for it,
+and asks for the definitions folder on the first import. The folder is
+remembered in the selected data root. The same list and picked-map view
+show the background stage, counts, losses and errors, and offer **Open**
+after completion. The current importer supports E10.
+[Import details](../../games/campaign-evolved/import.md#studio-import)

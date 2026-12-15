@@ -26,8 +26,9 @@
 //! entries (eight `f32` each), the material count (u32), per material its
 //! name (u16 length, UTF-8) and three definition indices (i16, -1 none).
 
+use hostfs as fs;
 use std::{
-    fs, io,
+    io,
     path::{Path, PathBuf},
 };
 
@@ -36,7 +37,7 @@ use crate::relight::sun_directory;
 /// The first four bytes of a pack.
 pub const MAGIC: [u8; 4] = *b"H2WP";
 /// The layout this code writes and reads.
-pub const VERSION: u32 = 5;
+pub const VERSION: u32 = 6;
 /// The oldest layout still read: its looks hold [`param::COUNT_V3`] values,
 /// the slope layers none.
 pub const OLDEST: u32 = 3;
@@ -128,7 +129,13 @@ pub mod param {
     pub const GRAZING: usize = FACING + 4;
     /// Texture level bias for the slope array. Zero uses the pixel footprint.
     pub const SLOPE_LOD_BIAS: usize = GRAZING + 4;
-    pub const COUNT: usize = SLOPE_LOD_BIAS + 1;
+    /// The values a version 5 pack's look held.
+    pub const COUNT_V5: usize = SLOPE_LOD_BIAS + 1;
+    /// How far the displacement array's offset (the main wave's
+    /// coordinates) moves a second, x and y. Paired normals scroll the
+    /// base normal by [`NORMAL_SCROLL`] instead.
+    pub const DISPLACEMENT_SCROLL: usize = COUNT_V5;
+    pub const COUNT: usize = DISPLACEMENT_SCROLL + 2;
 }
 
 /// A look's maps, by index into [`Look::maps`].
@@ -553,7 +560,7 @@ impl Pack {
             let name = String::from_utf8(take(len)?.to_vec()).map_err(|_| invalid("a look name that is not UTF-8"))?;
             let options = Options::from_bytes(take(8)?)?;
             let mut params = [0.0; param::COUNT];
-            let held = match version { 3 => param::COUNT_V3, 4 => param::COUNT_V4, _ => param::COUNT };
+            let held = match version { 3 => param::COUNT_V3, 4 => param::COUNT_V4, 5 => param::COUNT_V5, _ => param::COUNT };
             for p in &mut params[..held] {
                 *p = f32_of(take(4)?);
             }
@@ -628,12 +635,8 @@ impl Pack {
 
     /// Writes the pack to `path`, making its directory.
     pub fn write(&self, path: &Path) -> Result<(), PackError> {
-        if let Some(dir) = path.parent() {
-            fs::create_dir_all(dir)?;
-        }
-        let tmp = path.with_extension("h2wp.tmp");
-        fs::write(&tmp, self.to_bytes()?)?;
-        fs::rename(&tmp, path)?;
+        let bytes = self.to_bytes()?;
+        crate::write_whole(path, "h2wp.tmp", &bytes)?;
         Ok(())
     }
 
@@ -646,6 +649,8 @@ impl Pack {
 mod tests {
     use super::*;
 
+    // The fog colours are a retail level's values as stored, not 1/pi.
+    #[allow(clippy::approx_constant)]
     fn sample() -> Pack {
         let mut params = [0.0; param::COUNT];
         params[param::WAVE_HEIGHT] = 0.5;
@@ -745,6 +750,20 @@ mod tests {
         let from = 24 + 2 + p.looks[0].name.len() + 8 + param::COUNT_V4 * 4;
         b.drain(from..from + (param::COUNT - param::COUNT_V4) * 4);
         assert_eq!(Pack::parse(&b).unwrap(), p);
+    }
+
+    /// A version 5 pack is read with the displacement scroll at zero.
+    #[test]
+    fn a_version_5_pack_reads_with_a_still_displacement() {
+        let mut p = sample();
+        p.looks[0].params[param::SLOPE_LOD_BIAS] = 0.5;
+        let mut b = p.to_bytes().unwrap();
+        b[4..8].copy_from_slice(&5u32.to_le_bytes());
+        let from = 24 + 2 + p.looks[0].name.len() + 8 + param::COUNT_V5 * 4;
+        b.drain(from..from + (param::COUNT - param::COUNT_V5) * 4);
+        let back = Pack::parse(&b).unwrap();
+        assert_eq!(back, p);
+        assert_eq!(back.looks[0].params[param::DISPLACEMENT_SCROLL..], [0.0, 0.0]);
     }
 
     /// A version 3 pack (59 values a look) is read with its slope layers

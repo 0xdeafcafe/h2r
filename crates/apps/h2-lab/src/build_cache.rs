@@ -121,6 +121,17 @@ pub(super) fn check_cargo_command(cfg: &HostConfig, src: &Path, packages: &[Stri
     cargo_env(cfg, src, cargo)
 }
 
+/// `cargo <args>` for a test job: the repository's runner
+/// (`testrun::xtask_args`), in the same target, workers and environment as
+/// a check. The host's `H2_*` variables are dropped like a build's; the
+/// caller adds the disc's for `--disc`.
+pub(super) fn test_cargo_command(cfg: &HostConfig, src: &Path, args: &[String]) -> Command {
+    let mut cargo = cmd_drive::follow::niced(&cfg.cargo);
+    cargo.args(args);
+    cargo.env("CARGO_INCREMENTAL", "0");
+    cargo_env(cfg, src, cargo)
+}
+
 /// `cargo build --release -p h2-lab --bin h2-lab` of `src`, for host updates:
 /// the host's own program, in the same target and environment as [`cargo_command`].
 pub(super) fn lab_cargo_command(cfg: &HostConfig, src: &Path) -> Command {
@@ -586,7 +597,7 @@ fn largest_caches(log: &mut impl Write) -> Result<()> {
             found.push((size(&path).unwrap_or(0), path));
         }
     }
-    found.sort_by(|a, b| b.0.cmp(&a.0));
+    found.sort_by_key(|b| std::cmp::Reverse(b.0));
     for (bytes, path) in found.into_iter().take(12) {
         writeln!(log, "lab: holds {} GiB: {}", gib(bytes), path.display())?;
     }

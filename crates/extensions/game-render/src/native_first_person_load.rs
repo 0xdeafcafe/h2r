@@ -152,7 +152,11 @@ struct Summary {
 impl Drop for Summary {
     fn drop(&mut self) {
         let Self { name, loaded, refused } = self;
-        logging::warn!(target: "native_first_person", "{name}: {loaded} models native, {refused} left out");
+        if *refused == 0 {
+            logging::info!(target: "native_first_person", "{name}: {loaded} models native");
+        } else {
+            logging::warn!(target: "native_first_person", "{name}: {loaded} models native, {refused} left out");
+        }
     }
 }
 
@@ -195,7 +199,7 @@ pub fn spawn_worker(
     background::serve("native-first-person load", rx, move |batch| {
         let _lifetime = &lifetime;
         let Summary { loaded, refused, .. } = &mut summary;
-        let flow = {
+        {
             phase("lane".into());
             let Some(_load) = native_map::begin_load(timeline::setup::Stage::Objects, &current) else {
                 phase("stopped: the map moved on while waiting for the load lane".into());
@@ -369,8 +373,7 @@ pub fn spawn_worker(
             }
             models.set_phase(String::new());
             background::Flow::Continue
-        };
-        flow
+        }
     }).ok()?;
     Some(worker)
 }

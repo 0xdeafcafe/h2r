@@ -26,6 +26,7 @@ pub(crate) struct DisplayBytes {
     total: mem_watch::Gauge,
     scene: mem_watch::Gauge,
     game: mem_watch::Gauge,
+    pixels: mem_watch::Gauge,
 }
 
 impl Default for DisplayBytes {
@@ -33,7 +34,9 @@ impl Default for DisplayBytes {
         static TOTAL: mem_watch::Counter = mem_watch::Counter::new("native.display_target_bytes");
         static SCENE: mem_watch::Counter = mem_watch::Counter::new("native.display_scene_bytes");
         static GAME: mem_watch::Counter = mem_watch::Counter::new("native.display_game_bytes");
+        static PIXELS: mem_watch::Counter = mem_watch::Counter::new("native.display_raster_pixels");
         Self {
+            pixels: PIXELS.track(0),
             total: TOTAL.track(0),
             scene: SCENE.track(0),
             game: GAME.track(0),
@@ -42,7 +45,8 @@ impl Default for DisplayBytes {
 }
 
 impl DisplayBytes {
-    pub(crate) fn update(&mut self, table: &Table) {
+    pub(crate) fn update(&mut self, table: &Table, raster: (u32, u32)) {
+        self.pixels.set(u64::from(raster.0) * u64::from(raster.1));
         self.total.set(table.values().map(|kind| kind.bytes).sum());
         self.scene.set(table.get("scene").map_or(0, |k| k.bytes));
         self.game.set(table.get("game").map_or(0, |k| k.bytes));
@@ -149,12 +153,14 @@ mod tests {
             ("scene", kind(11)),
             ("game", kind(7)),
             ("clouds", kind(3)),
-        ]));
+        ]), (1920, 1080));
+        assert_eq!(bytes.pixels.get(), 1920 * 1080);
         assert_eq!(
             (bytes.total.get(), bytes.scene.get(), bytes.game.get()),
             (21, 11, 7)
         );
-        bytes.update(&Table::from([("scene", kind(5))]));
+        bytes.update(&Table::from([("scene", kind(5))]), (640, 480));
+        assert_eq!(bytes.pixels.get(), 640 * 480);
         assert_eq!(
             (bytes.total.get(), bytes.scene.get(), bytes.game.get()),
             (5, 5, 0)

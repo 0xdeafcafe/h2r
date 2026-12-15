@@ -119,7 +119,7 @@ marked **S** is from which windows use the array.
 | Global | Record | Retail name | Element | Slots | Stored at | Module | AI users | Read from outside the AI |
 |---|---|---|---:|---:|---|---|---:|---|
 | `[0x4f55d0]` | `AiGlobals` | block | `0x374` | 1 | `1c77d2` | `store` | 114 | units `ca700`, weapons `fd560`, cache `13bff0` `13ca80`, 5 builtins |
-| `[0x4f55cc]` | `PlayerSlots` | block | `0x1c` | 2 | `1c77f9` | `notices` | 12 | players `14c320` `14c540` |
+| `[0x4f55cc]` | `PlayerSlots` | block | `0x1c` | 2 in the guest, `Limits::player_slots` in the store | `1c77f9` | `notices` | 12 | players `14bc68` (`1c80f0`), `14b5ea` and `14b612` (`1c7fe0`), `14c320` `14c540` |
 | `[0x4f55f0]` | `Actor` | `actor` | `0x888` | 256 | `1dfb22` | `actors` | 767 | units `c6990` `c96b0` `caa60` `1147e0`, damage `d5de0` `d8cb0` `d91f4`, biped `dd7d0`, weapon `104150`, `226190`, builtin `2a7240` |
 | `[0x50241c]` | `Prop` | `prop` | `0xc4` | 256 | `25c1b3` | `perception` | 77 | none |
 | `[0x502418]` | `PropRef` | `prop_ref` | `0x3c` | 1024 | `25c1ec` | `perception` | 237 | none |
@@ -226,7 +226,13 @@ callback at `+0x10`) and 71 selectors or actions. Only these last two
 kinds have enter, leave, event and update slots. The action slots at
 `+0x44` and `+0x48` hold count and data on selectors.
 
-Local layer and timer edits run in `behaviour/callbacks.rs`. The remaining callbacks
+`behaviour/callbacks.rs` initialises action requests and runs entry and exit
+tests. A rejected request leaves the stack intact. Random durations draw from
+the World stream and round at the retail x87 stores. `behaviour/action.rs`
+writes the look, pose and target requests on the actor. `behaviour/joint.rs`
+clears references in the actor layer and the joint record together.
+
+The remaining callbacks
 use `engine::ai_update::callees::TABLE`, including the imported campaign's
 uncover hooks. Callback calls operate on the current actor layer or a
 request buffer. The dispatcher holds no actor borrow across a callback.
@@ -366,7 +372,7 @@ while the lane continues.
 | Systems | `1c83c0`, `1c81c0`, `1e2f50` (with `1e3b60`, `1e34e0`, `1e46c0`), `293830`, teardown `1e3240`, unit control `1e4390` |
 | Lifecycle roots | `1c79c0`, `1c79e0`, `1c7b20`, `1c7bb0`, `1c7f60`, `1c7f80`, `1c8560`, `1c8700`, `1c88c0`, `1c9f30`; the swarm table's `28d090` `28d170` `28d180` `28d320` `28d470` `28d560` `28d6f0` `28d840` |
 | Allocation | `1c7790` becomes `Ai::new`. In lane 1's windows: `1dfae0`, `28d930`, the reset `1c7fa0`, the flock table `292130`. In other windows, ported by their lanes and called through `x::ai`: `25c170` (lane 2), `200930` and `257d00` (lane 5), `20b930` (lane 4), and `1a6d80` with `1a6ea0` (outside every window; lane 6's table) |
-| Entries | units `1c9500` `1c95d0` `1c9c80` `1c9e10` `1ca260` `1e2a90` `1e3370` `1e4a10` `1e4f90` `1e5240` `1e54d0`; builtins `1c84a0` `1df5d0` `1df770` `1e1a00` `291b40` `291ea0` `292080` `2937a0` `2958a0`; players `1c7e70` `1c7fe0` `1c80f0` `1ca2d0` `1ca630` `1ca670`; damage `1c8440` `1e2570` `28fc50`; actor resets `1e1500` `1e23c0`, `1e4990`; perception `25c570` `25db60`; swarms `28fdf0`; the rest in the note |
+| Entries | units `1c9500` `1c95d0` `1c9c80` `1c9e10` `1ca260` `1e2a90` `1e3370` `1e4a10` `1e4f90` `1e5240` `1e54d0`; builtins `1c84a0` `1df5d0` `1df770` `1e1a00` `291b40` `291ea0` `292080` `2937a0` `2958a0`; players `1c7e70` `1c7fe0` `1c80f0` `1ca2d0` `1ca630` `1ca670`; damage `1c8440` `1e2570` `28fc50`; actor resets `1e1500` `1e23c0`, `1e4990`; perception `25c570` `25db60`; swarms `28fdf0` `290250` `290b90`; the rest in the note |
 | Folds | `engine/src/ai_update.rs` and its `player_slots`, `actors`, `slot_updates`, `teardown` |
 
 ```text
@@ -446,7 +452,8 @@ smoothing `2c2060` and the disc tangent geometry) is documented in the header of
 Ported as typed internals with no hook of their own: the tangent geometry (`2c0c40` `2c1c00` `2c1d90` `2c2740`
 `2c2910`), the open list (`2c3550` `2c35c0` `2c3cc0`), the search block (`2c3680` `2c3900` `2c39f0` `2c3d40` `2c4030`,
 `path/block.rs`: `Search::{add_node, start, expand, step, run}`) and the route search `2c41b0` (`path/route.rs`:
-`plan`). Retail's 64s (nodes, open list, discs, the four waypoints out) are `Limits` and `RouteLimits` values, and
+`plan`). Retail's 64s (nodes, open list, discs, the four waypoints out) are `block::Limits` and `RouteLimits`
+values, which the head takes from the store's `sim_ai::Limits` ("Fixed counts"), and
 the calls that leave the island (`26ccb0` `26c590` `2104b0` `210690`) are the `Cut` and `RouteCut`
 traits the region's entry binds to `x::` wrappers. The discs round a way (`2c0d60` `RouteCut::build_discs`, with the
 marker collectors `26f930` `26fbf0` `26fe20` and the tests `26f8f0`, `b9ce0`, `b8bd0` and `142570` it uses) are
@@ -464,10 +471,16 @@ vertex are `SmoothLimits`.
 
 The head is `path/head.rs`: `270930` (`f270930`), `270d90`, `26f3f0` and `270400`, which only `270930`
 reaches. `path/region.rs` binds `Gate`, `Cut`, `RouteCut` and `SmoothCut` to the `x::path` wrappers
-(`1fa6b0`, `26ccb0`, `26c590`, `26c4e0`, `2104b0`, `210690`, `272700`, `270240`, `26d100`;
-`322bd8` is `fp::acos`) and reads the pathfinding element, path state and actor from guest memory. The one
-`replaces_guest` entry is `270930` (`AI_PATH_REQUEST`); the other three leave the lift with it. The request's
-cache (`state+0x50`) is a named gap.
+(`1fa6b0`, `26ccb0`, `26c590`, `26c4e0`, `2104b0`, `210690`, `270240`, `26d100`;
+`322bd8` is `fp::acos`) and reads the pathfinding element and actor from guest memory, and the path state
+through `path::state` ([path-state.md](path-state.md)). Its `replaces_guest` entry is `270930` (`AI_PATH_REQUEST`,
+`path::search::ENTRIES`, installed by `sim_bridge::sim_ai_entries`): play runs the Rust head, smoothing and route
+search, and the other three leave the lift with it. The sector-graph search that fills the state and its readers
+(`2715a0`, `271630`, `270750`, `270640`, `272700`, `271fd0`, `271ef0`) are entries too. Its differential cases (`tests/differential/path/search.rs`, `objects.rs`) run the lifted
+body and the port over seeded path states, pathfinding elements and objects at `Limits::RETAIL`. The head
+takes its counts from `cx.ai.limits` (the game's store is built at `Limits::GAME`, "Fixed counts"). Named gaps,
+logged once: the request's cache (`state+0x50`), a path record naming a negative leg (`270d90`), and a
+`path_waypoints` past the answer block's 4 (held at 4).
 
 ### Lane 4: aim, fire, dialogue
 
@@ -568,8 +581,8 @@ Report in 12 lines: behaviours ported by index, gaps by name, questions.
 - AI entries and kernels are `async` behind host traits, as the sim-objects ports are, so any of them can reach a `Callouts::call` seam.
 - `AiHooks` are handed the tables they read (as `UnitHost` is) and never lock a store themselves; a hook re-entering a held `Arc<Mutex>` is a bug.
 - An entry is marked `replaces_guest` when no `gap!` remains under it. The Halo 1 combat timer registers `BEHAVIOUR_HELD` for `1a7cc0`. Its movement hook remains at `1e4390`. `265d30` (`AI_TARGET_SCORE`) is ported (`targeting::f265d30`, with `265050`, `265290`, `2651e0`, `265550`, `264940` and `265c30`; `28fb50` in `swarms`, `25d810` in `perception`); its entry is `replaces_guest`, and the Halo 1 `after` hook on that point runs over the port's result. The perception chain is ported for `264330` (`targeting`), `25d020`, `25c230`, `25c3a0`, `25bcb0`, `25bcf0`, `25ae40` and `25d420` (`perception`); `25b6b0`, `25b120`, `25b440`, `25a380`, `25b9f0`, `25c9d0` and `25cb60` are ported in `perception` (their `x::ai` wrappers run the Rust bodies), as are `1e4500` (`actors`) and the clump maintenance `268510` (`clumps`), and `26c180` (`perception`, with `26be90`). The clump queries `26b660` to `26bfa0` (less `26b7a0`, `26b230` and `26be90`, ported in `perception`) are ported in `clumps::queries`, with `20f040` as `x::game::f20f040`; the `x::ai` wrappers of `26ba40`, `26ba60`, `26bf10` and `26bfa0` run those ports, and `26bfa0` still calls `dfdb0`, `f1070`, `26d100` and `210420` as guest callouts. `268510` still calls `268700`, `268840`, `269870`, `26a210` and `26b290` as guest callouts, and the perception ports call `263810`, `26bfa0`, `26c2d0`, `26d0e0`, `1f4460` and `210850` the same way; the entries above them stay off `replaces_guest` until those are ported. The Halo 1 `after` hook on `265d30` runs over guest callers and over the entry; a Rust caller goes through `targeting::f265d30_scored`, which asks the host for the same hooks (`Host::target_score_after`, set for the guest by `sim_bridge::sim_ai_host::TARGET_SCORE_AFTER`, which `h1_ai_control` fills with the preference bonus). The differential oracle writes a case's `Fixture::tags` into the guest's memory with `AiTags::write_guest` (`sim-ai/src/tags/write.rs`), the inverse of `AiTags::load`: a tag's datum salt is kept when a fixture or the load gave it, and a slot's group is taken from the views that name it. `15e020` takes the reference word whole (its salt in the high half) at the `265d30` bonus site.
-- `sim_ai::ENTRIES` is data (`Sig` rows); `sim-bridge/src/sim_ai_entries.rs` installs each as an `implement_async` hook that builds the `AiCx` of one call (the AI imported from the guest, the objects the last entry left read again for what the guest wrote since (`sim-bridge/src/object_writes.rs`), the players, the tags, the stream, a `GuestHost`) and writes the stores back after. Not installed: `1c83c0`, which the AI row owns, `1c79e0` (the new map: the Firefight gate hooks inside it, `guest_layout::points::ai_gates`) and `25c170`, whose Rust body makes Rust arrays only while lifted readers of the guest's prop arrays remain. A new entry needs a `points::AI_*` point (the hook panics by name without one). Every other entry is installed with its point (`AI_PLAYER_NOTICE` `1ca2d0`, `AI_PLAYER_NOTICE_ACTOR` `1ca630`, `AI_ACTOR_RESET` `1e1500`, `AI_ACTOR_CLEAR_REFS` `1e23c0`, `AI_ACTOR_DAMAGE_NOTE` `1e2570`, `AI_CHARACTER_FLAGS` `1e4990`, `AI_PROP_REF_TAKE` `25c570`, `AI_PROP_REFS_SWEEP` `25db60`, `AI_SWARM_OBJECT_DROP` `28fc50`, `AI_SWARM_OBJECTS_CLEAR` `28fdf0`), each `replaces_guest` (the map lifecycle's `AI_MAP_DISPOSE` `1c7b20`, `AI_RECORDED_NEW_MAP` `1fb330` and `AI_RECORDED_DISPOSE_MAP` `1fb350` are installed without it, as `sim_ai::lifecycle`) with differential cases. The perception-kind table's out-of-range rows (`actors::position_record`, `f1e2570`) stay named `gap!`s that log and carry on.
-- The AI row (`engine/src/ai_update/row.rs`) refreshes the AI at `enter`, runs the six systems over the `Ai` in the shared `sim_ai::guest::AI` handle and scatters at `leave`; its callees are `ai_update::callees::TABLE` (generated: the 131 behaviour callbacks of the descriptor table and the groups the update reaches). Each AI callout scatters the dirty AI, objects and stream, calls the guest and refreshes them again; the AI's records stay in the guest and load on first touch ([ai-boundary.md](ai-boundary.md), "Two copies, one state").
+- `sim_ai::ENTRIES` is data (`Sig` rows); `sim-bridge/src/sim_ai_entries.rs` installs each as an `implement_async` hook that builds the `AiCx` of one call (the AI imported from the guest, the objects the last entry left read again for what the guest wrote since (`sim-bridge/src/object_writes.rs`), the players, the tags, the stream, a `GuestHost`) and writes the stores back after. Not installed: `1c83c0`, which the AI row owns, `1c79e0` (the new map: the Firefight gate hooks inside it, `guest_layout::points::ai_gates`) and `25c170`, whose Rust body makes Rust arrays only while lifted readers of the guest's prop arrays remain. A new entry needs a `points::AI_*` point (the hook panics by name without one). Every other entry is installed with its point (`AI_PLAYER_NOTICE` `1ca2d0`, `AI_PLAYER_NOTICE_ACTOR` `1ca630`, `AI_ACTOR_RESET` `1e1500`, `AI_ACTOR_CLEAR_REFS` `1e23c0`, `AI_ACTOR_DAMAGE_NOTE` `1e2570`, `AI_CHARACTER_FLAGS` `1e4990`, `AI_PROP_REF_TAKE` `25c570`, `AI_PROP_REFS_SWEEP` `25db60`, `AI_SWARM_OBJECT_DROP` `28fc50`, `AI_SWARM_OBJECTS_CLEAR` `28fdf0`, `AI_SWARM_SPAWN` `290250`, `AI_SWARM_SPAWNERS_RELEASE` `290b90`, and the player slots' six, "Fixed counts"), each `replaces_guest` (the map lifecycle's `AI_MAP_DISPOSE` `1c7b20`, `AI_RECORDED_NEW_MAP` `1fb330` and `AI_RECORDED_DISPOSE_MAP` `1fb350` are installed without it, as `sim_ai::lifecycle`) with differential cases. The perception-kind table's out-of-range rows (`actors::position_record`, `f1e2570`) stay named `gap!`s that log and carry on.
+- The AI row (`engine/src/ai_update/row.rs`) refreshes the AI at `enter`, runs the six systems over the `Ai` in the shared `sim_ai::guest::AI` handle and scatters at `leave`; its callees are `ai_update::callees::TABLE` (the guest descriptor callbacks and the groups the update reaches). Each AI callout scatters the dirty AI, objects and stream, calls the guest and refreshes them again; the AI's records stay in the guest and load on first touch ([ai-boundary.md](ai-boundary.md), "Two copies, one state").
 - The `Players` and `Game` stores are read, not written, by the callees in the set; a callee that writes them leaves them stale until a later row imports them.
 - Tests: `sim-ai/tests/differential/oracle.rs` runs each case against the lifted function (the guest's arrays laid out by `Ai::lay_out` above the image, callees answered by the lifted image). The object table is laid out the way the sim-objects differentials lay it (`lay_objects`: the array header behind `global::OBJECTS`, the headers, the bitmap, a body address for each seeded body, scattered with `ObjectTable::scatter`); the oracle's table and every callout's result are read back with `ObjectTable::import`, and `Cmp::Objects` compares the two tables' canonical bytes. The object memory pool (`[4de2ec]`) is laid out empty (`OBJECT_POOL_BYTES`, header with the region behind it, gap filling on), so a callee that allocates an object body (`18e2b0`) runs and its blocks come back with `ObjectTable::import`. A case whose function has no `Entry` is skipped (counted); it needs `H2_XBE`.
 - Each actor block is its own `record!` file (`storage = bytes`, `salt_bytes = 2`, as `sim-effects/src/table.rs`), so lanes never share one actor file.
@@ -597,18 +610,98 @@ read by hand):
 | `actors` | 256 | `1dfb09` | none in the 783 touchers | |
 | `tidy_items` | 256 | | `1c875c`, `1c8816` (`cmp dx, 0x100`) | ported (`top::f1c8700`) |
 | `props`, `prop_refs`, `tracks` | 256, 1024, 100 | `25c198`, `25c1d1`, `25c20a` | none | |
-| `clumps` | 20 | `1c786f` | `269bcb`: `cmp word [esp+0x14], 0x14`, a count of clumps in `269870` (**S**) | lane 16 |
+| `clumps` | 20 | `1c786f` | none: `269bcb` (`cmp word [esp+0x14], 0x14`) and `269d21` (`0x32`) bound a per-clump counter of the props `269870` makes (`269c26`) or keeps (`269d0e`), a budget, not the clump array's count | ported (`clumps::upkeep`, `CLUMP_PROPS_LOW_SCORE`, `CLUMP_PROPS`) |
 | `joints`, `firing_sets` | 20, 15 | `1c78a8`, `1c78ea` | none | |
 | `squads`, `squad_groups` | 335, 100 | `200974`, `2009ad` (retail, hooked) | none | |
 | `swarms` | 32 | `28d959` | none (the `and 0x1f` hits are bitmap words) | |
-| `swarm_spawners` | 5 | `28d9aa`, block `0x190` at `28d994` | `28e27f` (loop of 5 in `28e200`), `290272` (`cmp ax, 5` in `290250`), `290ba2` (loop of 5 in `290b90`), `2902b9` (a `0x190`-byte local copy of the block in `2902b0`) | swarms: 23 written functions, no lane |
+| `swarm_spawners` | 5 | `28d9aa`, block `0x190` at `28d994` | none lifted: `28e27f` (loop of 5 in `28e200`), `290272` (`cmp ax, 5` in `290250`, which answers 5 when no spawner is free) and `290ba2` (loop of 5 in `290b90`) are ported to walk the block's length. `2902b0` and `2909b0` take a spawner index and address the block by it; `2902b0`'s `0x190`-byte frame is its locals, not a copy of the block | ported (`swarms::f28e200`, `f290250`, `f290b90`); `290250` and `290b90` are entries (`AI_SWARM_SPAWN`, `AI_SWARM_SPAWNERS_RELEASE`) |
 | `flocks` | 10 | `1c796e` | none | |
 | `command_scripts` | 40 | `257d28` (retail, hooked) | none | |
-| `cs_records` | 10 | `257d61` (retail, hooked) | `258128`: `min(n, 10)` of a scenario count in `2580c0` (**S**: may be a participant bound, not the array's) | lane 5 |
+| `cs_records` | 10 | `257d61` (retail, hooked) | none: `258128` (`min(n, 10)` in `2580c0`) bounds the participants of one joint script record (`0x8c` bytes: the count at `+0xa`, 10 participants of `0xc` bytes from `+0x10`, then `+0x88` and `+0x8a`), not the joint script array's count | |
 | `vocalisations` | 15 | `20b992` | none | |
 | `pair_timers` | 8 | | `1df70b` (`cmp bp, 8`) | ported (`pair_timers::f1df6c0`); `sim_game::timers::MAX_TIMERS` is the guest table's size |
-| player slots | 2 | `1c77f9` (block `0x38`) | ported: `1c7fa0`, `1c7fe0`, `1c8010`, `1c80f0`, `1c8150`, `1c8180`, `1c81c0`, `1c8390`; retail: `1b8e7a` (`1b8d80`), `1bbcf8` (`1bbcc0`), `26692d` and `266b8b` (`266640`) | not in `Limits`: `records::PLAYER_SLOTS` until the retail four are ported |
+| `player_slots` | 2 | `1c77f9` (block `0x38`) | the guest's block: the lifted bodies of the players' swap `14c320` and delete `14c540` empty slots 0 and 1 (`[eax]`, `[eax + 0x1c]`), and their hooks empty the rest (below); the lifted copy of `266640` bounds the index it reads (`26692d`). Ported, over every slot: `1c7fa0`, `1c7fe0`, `1c8010`, `1c80f0`, `1c8150`, `1c8180`, `1c81c0` (`1c81cd`), `1c8390`, `1b8d80` (`1b8e7a`), `1bbcc0` (`1bbcf8`), `266640` (`26692d`, `266b8b`) | `Limits::player_slots`: `RETAIL` 2, `GAME` `sim_players::PLAYER_CAPACITY` (16). Slots 0 and 1 are the guest's block, the rest `Ai::more_player_slots` (the store's own, saved by `Ai::encode`, mirrored to their home in guest memory) |
+| `perception_per_tick` | 5 | `1e2f50` (the slice it marks `selected`, `+0x48`) | the lifted copy `engine/src/ai_update/actors.rs` (`select`, `let mut left = 5`), run only where the AI row is not the Rust one; `262ba0` reads the mark, not a count | `Limits::perception_per_tick`: `RETAIL` 5, `GAME` `u32::MAX` (every live actor). The cursor word (`AiGlobals +0x368`) is `-1` after a tick that selects every actor, which is retail's value when fewer than five are live |
 | teams | 16 | | `pair_timers::SIDE` (the 16 x 16 matrices) | `rules::Limits` holds the team count |
+| `path_nodes`, `path_open` | 64, 64 | none: a Rust value per segment (`path::block::Search`) | `2c3680` (`cmp word [block+0x2a], 0x40`, `cmp word [block+0xd2c], 0x40`); `2c41b0`'s chain (`cmp dx, 0x40`) is held to `path_nodes`; the request cache's four search blocks (`+0x15be4`, `0xdb0` bytes each, a named gap) | ported (`path::block`); `GAME`: 512 each |
+| `path_waypoints` | 4 | | `2c2060` (`cmp bx, 4`), `2c41b0` (`cmp word [a6], 4`); the answer block `270930` writes: 4 of `0x1c` at `+0x30`, count byte `+0x2d`, read by its caller `1f8a70` | ported; held at 4 by the answer block (`path::head::ANSWER_WAYPOINTS`) |
+| `path_reach` | 20 | | `2c2060` (`[0x45e17c]`, `400.0`, the square) | ported; `GAME` keeps 20: `270d90` cuts the legs at 40 units first |
+| `path_records` | `0x400` | the path state (`state+0xb0`, `0x44` bytes; a scratch-pool buffer) | `271630` (`cmp word [state+0xae], 0x400`), `271fd0` and `271630`'s push (`cmp word [state+0x110b0], 0x400`) | ported (`path::state`, [path-state.md](path-state.md)); past `0x400` the records, open list and hash are Rust-owned. `GAME` keeps `0x400` |
+| `path_cost` | `0x7fff` | a record's `+0x3c` and the open list's key (signed words) | `2713f0`, `271630` (`cmp eax, 0x7fff`) | ported; past `0x7fff` the state is Rust-owned. `GAME` keeps `0x7fff` |
+
+`Limits::GAME` is the game's (`Limits::default()`, `Ai::default()`, so `guest::AI`); `Limits::RETAIL` is the
+differentials' (`Ai::new()`, `case::Fixture`). Their route searches differ only in `path_nodes` and `path_open`: a search
+that fits in 64 of each is the same search at either. `sim_ai::stats::path_search` counts the searches, those
+that filled the block or the open list, and those that went past retail's 64; the agent's `world.ai` reports
+it as `path_search`. `sim_ai::stats::path_state` counts the sector-graph searches the same way against
+`path_records` and `path_cost` (`world.ai`'s `path_state`).
+
+Every array in the table above comes from the game-state block (`[0x4e6080]`, `0x3fe000` bytes): the
+makers allocate through `[0x510c2c]`, whose vtable's `0x124700` bumps the block's cursor `[0x4e6084]`
+(**E**, `h2 disasm 0x1dfae0`, `0x123b30`, `0x124700`). A raised count needs that room: the agent's
+[`memory.state`](../../extensions/agent/agent-api-world.md#memorystate) reads the block's free bytes
+and its least free this game, and `world.ai`'s `pools` each array's capacity, live count and marks.
+
+Guest records that still pin a path count, whatever `Limits` says:
+
+| Record | Count | Readers |
+|---|---|---|
+| the answer block of `270930` (the actor's stored path) | 4 waypoints, a byte count | `1f8a70` (lifted) and the movement code it hands the block to |
+| the path state's records, open list and sector hash (`state+0xb0`, `+0x110b0`, `+0x120b6`) | `Limits::path_records` and `path_cost`; the guest block at retail's, Rust-owned past them | every reader and writer is a port or an entry ([path-state.md](path-state.md)); the lifted `272020`, `272810`, `26c4e0`, `210be0` and `26f3f0`'s callees read a record through the address a port passes |
+| the request's cache (`state+0x50`, `+0x147b4` discs and `+0x15be4` search blocks, four slots) | 4 segments, 64 discs, 64 nodes | a named gap: the port plans as if there is none |
+| sector numbers | `u16` (`-1` none) in the pathfinding element's links, the path state (`+0x20`, a record's `+0x24`) and each waypoint's `+0x18` | every reader of the element and the state; the Rust side keeps them `i16` |
+
+The player slots hold every player the AI knows. `Ai::new` (`RETAIL`) has
+the guest's two; `Ai::default` (`Limits::GAME`) has one a player. A game of
+one or two players fills slots 0 and 1 the way retail does and leaves the
+rest empty, so its bytes match retail's. The entries `1c7fe0`, `1c8010`,
+`1c80f0`, `1c8150`, `1c8180`, `1c8390`, `1b8d80` and `1bbcc0` answer the
+lifted callers from the store (`AI_PLAYER_SLOTS_EMPTY`,
+`AI_LEVEL_PLAYER_SLOTS`, `AI_PLAYER_SLOT_ADD`, `AI_PLAYER_SLOT_INDEX`,
+`AI_PLAYER_SLOT_OF`, `AI_PLAYER_SLOTS_FORGET_OBJECT`, `AI_SEAT_HELD`,
+`AI_PLAYER_SEAT_NOTICE`).
+
+The store's own slots have a home in guest memory, so every slot has an
+address (`guest::home_slot_at`, mapped by `sim-bridge`'s
+`sim_ai_entries::install_player_slots`):
+
+```
+[0x4f55cc] -> | slot 0 | slot 1 |                          the guest's block, 0x38 bytes
+home       -> | "Aips" | slot 2 | slot 3 | ... | slot 15 |  0x18c bytes
+```
+
+A crossing in reads the home into `Ai::more_player_slots`, a crossing
+out writes it back (`Ai::refresh`, `Ai::scatter`). Its first word is
+zero until the first crossing out, and until then a crossing in leaves
+the store's slots alone. With no home (a harness) the store keeps them.
+
+| Function | Lifted callers | What they do with the answer |
+|---|---|---|
+| `1c8180` (`ebx` a player; `eax` the slot's address, 0 for none) | `1bbc00` (`1bbc32`), `1bbf40` (`1bc0b2`), `1fbac0` (`1fbbab`), the lifted copies of `267770` (`2678e0`), `267c50` (`2680ac`), `26ba60` (`26bb89`) | `1bbc00` writes `+4`, `+8`, `+0xa`; `1bbf40` reads them; `1fbac0` writes `+0xc`; the copies read `+0xc`. The answer is the guest block's slot or the home's (`notices::slot_address`), so each reaches any player's slot. `1bbcc0`, `1c9c80` and `25c050` also call it; they are entries that replace the guest |
+| `1c8150` (`edx` a player; `eax` the index, `0x0000ffff` for none) | `1bbf40` (`1bc0bb`), the lifted copy of `264940` (`264ad5`) | `1bbf40` compares it with the actor's `+0x31c`; `264940` stores it in the actor's `+0x310`. The one reader that indexes the block with `+0x310`, the lifted copy of `266640`, bounds it first (`26692d`: `cmp ax, 2`), so an index of 2 to 15 never reads past the block. `1e2570` also calls it; it is an entry that replaces the guest |
+
+The players' delete `14c540` and swap `14c320` stay lifted but for their
+AI part, which runs over the home at the moment the lifted body empties
+slots 0 and 1 (`notices::forget_player`, `guest::forget_player_at_home`;
+in engine mode 1 only, as retail):
+
+| Function | Hook | Player emptied |
+|---|---|---|
+| `14c540` delete | `before` on `PLAYERS_DELETE` (`14c540`) | `eax`, as the body empties slots 0 and 1 (`14c554`) |
+| `14c320` swap, each side | `before` on `ENGINE_PLAYERS_SWAPPED` (`158000`, called only from the swap, once a side) | `ebx`, the side's old datum, before the body empties slots 0 and 1 (`14c4ca`, `14c50f`) and calls `1c80f0` with the new one |
+
+The store's own slots also forget a player that has left the players
+array by another path (`notices::forget_departed_players`) before a
+player takes a slot (`1c80f0`) and before the update reads them
+(`1c81c0`). An entry's guest callouts lend the store's own slots to the
+shared store and take them back (`guest::lend_more_player_slots`).
+
+Tests: `sim-ai/src/player_slots_tests.rs` (three to sixteen players: the
+entries' answers, the home's mirror, the delete and the swap) and the
+`notices` and `top` differentials (one and two, `1c8150` and `1c8180`
+among them).
+
+The perception slice is `Limits::perception_per_tick` actors a tick from the rotating cursor (`actors::actor_update`). Under `RETAIL` the five and the cursor bytes are retail's. Under `GAME` every live actor is selected each tick, so a target seen or moved is refreshed the same tick; the cursor ends at none (`-1`), a value retail itself writes, so a lifted `1e2f50` that reads it afterwards starts from the first actor. The AI runs on the host only (`AiCx::is_client`); every session builds the store with `Ai::default`, so the rate is the build's, not a per-session setting. Tests: `actors::perception_rate_tests`.
 
 Not counts (checked): the `0xff` and `-1` bytes among the actor touchers,
 `0x14` stack adjustments, `1b404a` (`rep stosd` of `0x14` words, a clump-sized

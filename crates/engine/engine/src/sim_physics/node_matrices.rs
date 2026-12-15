@@ -6,12 +6,16 @@
 //!
 //! Both leaves run here through the exact `sim_native` bodies, with the
 //! same pushes, frame and return address the guest call would write, so
-//! the skeleton walk makes no guest calls at all. Every other callee stays
-//! a guest call that resumes here at its return site. The walk itself goes
+//! the skeleton walk makes no guest calls at all. The animation callees
+//! `16d940`, `e1670`, `a98b0`, `a9940`, `1c6440` and `1d3920` run as the
+//! leaf ports of `sim_native::pose_callees` where those cover the call
+//! (docs/engine/engine/pose-callees.md); every other callee, and a call a
+//! port declines, stays a guest call that resumes here at its return site. The walk itself goes
 //! to `crate::sim_anim::skeleton` (phase 1b)
 //! first; [`nodes`] runs it when that declines.
 use super::*;
 use crate::sim_native;
+use crate::sim_native::pose_callees as callees;
 
 pub const GUEST_CALLS: &[u32] = &[
     ROOT_SCALE,
@@ -167,6 +171,49 @@ fn root(c: &mut CpuAbi, g: &mut Guest, resume: u32) -> Result<()> {
     Ok(())
 }
 
+/// `call target` from `site` made by the callee's port
+/// (`sim_native::pose_callees`): true when the port ran and returned to
+/// `site`; false, with the CPU as before, when `impl.sim.pose-callees` is
+/// off or the port declines. The return address the port was entered with
+/// is the word the guest call pushes, so a decline leaves memory as the
+/// call will find it.
+fn direct(
+    c: &mut CpuAbi,
+    g: &mut Guest,
+    target: u32,
+    site: u32,
+    leaf: impl FnOnce(&mut CpuAbi, &mut Guest) -> callees::Leaf,
+) -> Result<bool> {
+    if !callees::enabled() {
+        return Ok(false);
+    }
+    let before = *c;
+    push(c, g, site)?;
+    let ran = match leaf(c, g)? {
+        Some(back) => {
+            debug_assert_eq!(back.target_pc, site);
+            true
+        }
+        None => {
+            *c = before;
+            false
+        }
+    };
+    callees::count(target, ran);
+    Ok(ran)
+}
+
+/// The guest call `target` from `site`, or its port in its place
+/// ([`direct`]): the site, where the walk resumes.
+macro_rules! callee {
+    ($c:ident, $g:ident, $target:expr, $site:expr, $leaf:expr) => {{
+        if !direct($c, $g, $target, $site, $leaf)? {
+            return $g.call($c, $target, $site);
+        }
+        $site
+    }};
+}
+
 fn leave(c: &mut CpuAbi, g: &Guest) -> Result<TransferAbi> {
     c.edi = pop(c, g)?;
     c.esi = pop(c, g)?;
@@ -258,10 +305,11 @@ pub(crate) fn update(c: &mut CpuAbi, g: &mut Guest, mut pc: u32) -> Result<Trans
                 c.edi = at(c.edi << 5, c.ebp);
                 if test8(c, c.eax & 1) {
                     c.eax = ld(g, c.esp, 0xfc)?;
-                    return g.call(c, ROOT_SCALE, SITES[0]);
+                    callee!(c, g, ROOT_SCALE, SITES[0], |c, g| callees::root_scale(c, g).map(Some))
+                } else {
+                    c.xmm[0] = [0; 16];
+                    0xbd196
                 }
-                c.xmm[0] = [0; 16];
-                0xbd196
             }
             0xbd191 => 0xbd196,
             0xbd196 => {
@@ -272,7 +320,7 @@ pub(crate) fn update(c: &mut CpuAbi, g: &mut Guest, mut pc: u32) -> Result<Trans
                 c.eax = at(c.esp, 0x74);
                 push(c, g, c.eax)?;
                 push(c, g, c.edi)?;
-                return g.call(c, COMPONENT_NODES, SITES[1]);
+                callee!(c, g, COMPONENT_NODES, SITES[1], callees::component_nodes)
             }
             0xbd1ac => {
                 c.ebp = g.u32(TAGS)?;
@@ -357,7 +405,7 @@ pub(crate) fn update(c: &mut CpuAbi, g: &mut Guest, mut pc: u32) -> Result<Trans
                         c.edx = ld(g, c.esp, 0x18)?;
                         push(c, g, c.edx)?;
                         push(c, g, c.ebp)?;
-                        return g.call(c, SEED_ORIENTATIONS, SITES[3]);
+                        callee!(c, g, SEED_ORIENTATIONS, SITES[3], |c, g| callees::seed_orientations(c, g).map(Some))
                     }
                 }
             }
@@ -457,7 +505,7 @@ pub(crate) fn update(c: &mut CpuAbi, g: &mut Guest, mut pc: u32) -> Result<Trans
                     0xbd38d
                 } else {
                     c.ecx = c.ebp;
-                    return g.call(c, ANIMATION_GRAPH, SITES[12]);
+                    callee!(c, g, ANIMATION_GRAPH, SITES[12], callees::animation_graph)
                 }
             }
             0xbd382 => {
@@ -527,7 +575,7 @@ pub(crate) fn update(c: &mut CpuAbi, g: &mut Guest, mut pc: u32) -> Result<Trans
                 } else {
                     c.ecx = ld(g, c.esp, 0xfc)?;
                     c.esi = at(c.esp, 0x2c);
-                    return g.call(c, MOTION_POSITION, SITES[13]);
+                    callee!(c, g, MOTION_POSITION, SITES[13], callees::motion_position)
                 }
             }
             0xbd437 => {
@@ -542,7 +590,7 @@ pub(crate) fn update(c: &mut CpuAbi, g: &mut Guest, mut pc: u32) -> Result<Trans
                 c.ecx = ld(g, c.esp, 0xfc)?;
                 c.esi = at(c.esp, 0x64);
                 c.edi = at(c.esp, 0x2c);
-                return g.call(c, MOTION_BASIS, SITES[14]);
+                callee!(c, g, MOTION_BASIS, SITES[14], callees::motion_basis)
             }
             0xbd467 => {
                 if test8(c, c.eax) {

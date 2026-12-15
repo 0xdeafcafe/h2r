@@ -525,15 +525,15 @@ fn store_level(game: level_store::key::Game, e: level_store::LevelEntry) -> Stor
     }
 }
 
-/// The store's levels, by stem: every entry `h2 import halo1` and
-/// `h2 import halo3` wrote. A level of each game is its own
+/// The store's levels, by stem, across all registered folders.
+/// A level of each game is its own
 /// ([`StoreLevel::map`] has the game in it, campaign or multiplayer); a
 /// bare stem two games hold is found as the first's
-/// (`level_store::key::Game::ALL`) by `level_store::LevelEntry::read`.
+/// (`level_store::key::Game::all()`) by `level_store::LevelEntry::read`.
 pub fn store_levels(data_root: &Path) -> Vec<StoreLevel> {
     let root = content::store::tags_root(data_root);
     let mut out: Vec<StoreLevel> = Vec::new();
-    for game in level_store::key::Game::ALL {
+    for game in level_store::key::Game::all() {
         for e in level_store::LevelEntry::list_in(game, &root) {
             let level = store_level(game, e);
             if out.iter().any(|l| l.map() == level.map()) {
@@ -546,7 +546,7 @@ pub fn store_levels(data_root: &Path) -> Vec<StoreLevel> {
     out
 }
 
-/// The levels of one game's store folder (`halo1`, `halo3`), by stem, with
+/// The levels of one game's store folder, by stem, with
 /// no other game's entry hiding one of the same stem.
 pub fn game_levels(data_root: &Path, game: level_store::key::Game) -> Vec<StoreLevel> {
     let root = content::store::tags_root(data_root);

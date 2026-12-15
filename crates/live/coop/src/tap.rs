@@ -64,6 +64,12 @@ impl InputTap for ScheduleTap {
             }
         }
     }
+
+    /// The schedule's frames are pads only: a direct look turn is not
+    /// exchanged, so no machine applies one and the peers stay in step.
+    fn look(&mut self, _handle: u32, turn: &mut xapi::tap::Turn) {
+        *turn = [0.0; 2];
+    }
 }
 
 #[cfg(test)]

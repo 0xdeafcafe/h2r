@@ -1,7 +1,7 @@
 # The macOS menu bar
 
 Status: Built (written without a macOS build or run; check it in the window).
-Code: `crates/apps/studio/src/ui/native_menu.rs` (the menus as data, the Studio side), `src/ui/native_menu/appkit.rs` (the NSMenu), `src/ui/menu_commands.rs`, `src/app/commands/menu_bar.rs`. Tests: `src/ui/native_menu.rs`.
+Code: `crates/apps/studio/src/ui/native_menu.rs` (the menus as data, the Studio side), `src/ui/native_menu/appkit.rs` (the NSMenu), `src/ui/menu_commands.rs`, `src/app/commands/catalogue.rs`, `src/app/commands/menu_bar.rs`. Tests: `src/ui/native_menu.rs`.
 Switch: none.
 
 On macOS Studio's menus are the system menu bar's. Elsewhere, and in the
@@ -9,40 +9,48 @@ headless screenshots, they are drawn in the window (`Studio::menu_bar`).
 
 ## One command list
 
-`native_menu::menus` lists the menus; each item is an `Entry` that runs the
-code the window's menu runs:
+`native_menu::menus` builds the menus from the command catalogue
+(`app/commands/catalogue.rs`, [frame.md](frame.md#menus)): each menu's
+groups in order, a separator between them, and a submenu for the groups
+`catalogue::SUBMENUS` names (File New, Open, Import, Export; View Gizmo,
+Snapping, Layout). Each item is an `Entry`:
 
 | Entry | Is | Runs |
 |---|---|---|
-| `Window(WindowItem)` | a row of `menu_bar::menu_items!` | `run_window_item`; enabled and checked by `item_enabled`, `item_checked` |
-| `Command(MenuCommand)` | a command of `app::commands` (Save, Undo, Quit ...) | its `Action`, enabled when `MenuCommand::item` has one |
-| `Clip(Command)` | Cut, Copy, Paste | `clip_command` for the panel that had the keys |
-| `Home`, `Review`, `Chat`, `CheatSheet` | the View and Help rows of the window's menu | the same toggles |
-| `Std(Std)` | About, Hide, Hide Others, Show All, Minimize, Zoom, Bring All to Front | AppKit's own actions, down the responder chain |
-| `Dock(DockItem)` | Reset layout, a layout preset, a panel | `App::reset_layout`, `App::toggle_panel`; a panel's row is checked while it is open |
+| `Def(&Def)` | a catalogue row | by its `Run`: a `WindowItem` through `run_window_item` (enabled and checked by `item_off`, `item_checked`); a `MenuCommand`'s `Action`; Cut, Copy, Paste through `clip_command` for the panel that had the keys; a page by its key; AppKit's own actions (About, Hide, Minimize, Zoom ...) down the responder chain |
+| `Panel(Panel)` | a row of View → Panels: a side or drawer panel (`Panel::closable`) | `App::toggle_panel`, checked while the panel is open |
+| `RulesFind`, `RulesSelectAll` | Edit's Find and Select All while the Rules editor has the keys | its Monaco model |
+
+Agent-only rows (Codex, Account) are not in the menu bar. An off item's
+tooltip in the window's menus says why; on macOS the reason is in the
+command bar and `shell.menus`.
 
 | Menu | Holds |
 |---|---|
 | Studio | About, Hide, Hide Others, Show All, Quit |
-| File | the open, export and import items, Save |
-| Edit | Undo, Redo, Cut, Copy, Paste, Duplicate, Delete, the command bar, quick open, the two allow switches |
-| View | frame, focus, the gizmo and snap items, overlay, Home, Review, Chat, Reset layout |
-| Game | the `View / Game` items: Play, Stop, Pair ... Edit |
-| Window | Minimize, Zoom, Bring All to Front, then Reset layout, the Default, Mapping and Content layouts, and a row for every panel of the dock ([frame.md](frame.md#docking)) |
+| File | New ▸, Open ▸, Save, Close scenario, Import ▸, Export ▸ |
+| Edit | Undo, Redo, Cut, Copy, Paste, Duplicate, Delete, Snap to ground, the two write rules |
+| View | Frame scenario, Frame selection, Gizmo ▸, Snapping ▸, Halo 1 overlay, Environment, Review, Chat, Layout ▸ (Lock layout, Side panel, Side panel on the other edge, Reset layout), Panels ▸ (every side and drawer panel, [frame.md](frame.md#docking)) |
+| Go | Command bar, Quick open, Get Started, World, Back, Forward, Next and Previous tab |
+| Game | Play, Stop, Pause, Resume, Step, Edit, Preview in game, the game switches, Pending edits |
+| Window | Minimize, Zoom, Bring All to Front |
 | Help | Keyboard shortcuts |
 
-The window's own menu holds a few more things that depend on the front
-document (its Check and Links submenus, the Preview switch, the project
-chip). On macOS they are reached through the command bar and the bar's
-buttons.
+Content and Engine are the global bar's ribbons, not menu bar menus.
+Without the system menu bar (`native_menu` off) `window_menu_bar` draws the
+same rows, keys and states in the window.
 
 ## Frame protocol
 
 At startup `Studio::install_native_menu` builds the NSMenu (`appkit::install`)
 and sets `native_menu`; `menu_bar` then draws nothing. Each item's tag is
-its index in `native_menu::flat`. Every frame `native_menu_frame` sets the
-enabled and check state that changed (`appkit::sync`) and runs the picks
-queued since (`appkit::take_picks`).
+its index in `native_menu::flat`. Every frame `native_menu_frame` works out
+each item's `State`: enabled, checked and its title. The title is the
+catalogue label, except a `MenuCommand`'s, which is `MenuItem::title`: Undo
+and Redo name the owner they act on ("Undo in ascension") while they can
+run. `appkit::sync` sets only what changed since the last frame, so AppKit
+sees a `setTitle:` only when an owner changes. The frame then runs the picks queued since
+(`appkit::take_picks`). The window-drawn bar shows the same titles.
 
 The AppKit target records the tag and its destination when the user picks
 the item. `about_to_wait` wakes the redraw so the next frame can deliver
@@ -50,13 +58,14 @@ the action even if focus has moved.
 
 ## Key equivalents
 
-An item's key is the one the shortcut table gives it (`app::shortcuts`,
-`WindowItem::info`), parsed by `Key::parse`. AppKit takes the key before
+An item's key is the one the shortcut table gives its catalogue row
+(`app::shortcuts`, `Def::shortcut`), parsed by `Key::parse`. AppKit takes the key before
 the window sees it, so only chords the system can own become equivalents:
 those with Cmd or Ctrl, and function keys. A bare letter (W, E, R, X, F)
 stays with the window. Cut, Copy, Paste, Undo, Redo, Duplicate and Delete
-(their meaning depends on the focused panel or text field), and Export map
-(its key means another thing on other surfaces) show no equivalent; their
+and Snap to ground (their meaning depends on the focused panel or text
+field), Export map, Back and Forward (their keys mean another thing on
+other surfaces) and Preview in game show no equivalent; their
 keys still reach the window's shortcut handling.
 
 With the macOS Rules spike enabled, the child first responder gets the

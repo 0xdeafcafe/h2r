@@ -326,6 +326,28 @@ pub fn string_id(m: &dyn GuestMemory, text: &str) -> Option<Option<u32>> {
     Some(ids.get(text).copied())
 }
 
+/// The index among the loaded globals' materials (`[0x4e034c]`, `+0x150`
+/// rows of `0xb4`, the name's string ID at `+0`) of the material named
+/// `text`, as a registered step names a surface: `None` when the map's
+/// strings or the globals cannot be read, `Some(None)` when no material
+/// has the name.
+pub fn global_material_index(m: &dyn GuestMemory, text: &str) -> Option<Option<u16>> {
+    let id = string_id(m, text)?;
+    let g = Memory(m);
+    let globals = g.u32(GLOBALS).ok().filter(|&a| a != 0)?;
+    let count = g.u32(globals.wrapping_add(GLOBAL_MATERIALS)).ok()?.min(MAX_MATERIALS);
+    let first = g.u32(globals.wrapping_add(GLOBAL_MATERIALS + 4)).ok()?;
+    let Some(id) = id else {
+        return Some(None);
+    };
+    for i in 0..count {
+        if g.u32(first.wrapping_add(i * GLOBAL_MATERIAL)).ok()? == id {
+            return Some(u16::try_from(i).ok());
+        }
+    }
+    Some(None)
+}
+
 #[cfg(test)]
 #[path = "step_structure_tests.rs"]
 mod tests;

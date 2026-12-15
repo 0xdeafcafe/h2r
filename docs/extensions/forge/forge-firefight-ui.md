@@ -89,8 +89,8 @@ Each piece copies one retail screen or HUD element, by tag.
 | First-use teaching | the training box | HUD kit `Training` |
 | Budget, a wave test's enemies left | The kit preview centres the four-digit budget across the pill body and cap. The live strip owns the budget in play. The enemy count keeps the two-digit pill. | HUD kit `Icon` (`Art::GrenadePill`) and `Text` (`Font::Lcd`) |
 | Budget fill, Firefight's enemies left | the energy sword's battery strip | HUD kit `Meter` (`Art::StripMeter`) |
-| Firefight's score, lives and bonus clock | the HUD's own text lines, above the score plate | HUD kit `Text` (`Font::Hud`) |
-| Firefight's set, rounds, waves and skulls | Halo 3: ODST's Firefight HUD for what is shown (a numeral, a circle a round, a bar a wave, a picture a skull); the pictures are strokes of ours drawn as the HUD draws a letter | HUD kit `Text` and `Gauge` (`font::skulls`) |
+| Firefight's enemies, lives count, set and bonus clock | the HUD's own text lines, above the score plate | HUD kit `Text` (`Font::Hud`) |
+| Firefight's rounds, waves, skulls and lives' mark | Halo 3: ODST's Firefight HUD for what is shown and in what order (a circle a round, a bar a wave, a badge a skull that is on, the lives beside a mark); the pictures are shapes of ours drawn as the HUD draws a letter, in its text colour | HUD kit `Gauge` (`font::skulls`) |
 | Reticle | centre of the monitor's picking ray | `game-render/src/hud_overlay/forge.rs` |
 | Wave and round banner | the timed centred line of the message routine | a HUD kit channel, `Banner` (slice K2) |
 | Held object, other monitors, link ends | the game's navpoint: arrow, waypoint marker, number | HUD kit `Navpoint` |
@@ -281,22 +281,22 @@ Moved to [forge-firefight-ui-session.md](forge-firefight-ui-session.md).
 
 A HUD kit `Hud` named `firefight` (`hud_kit_core::views::firefight`),
 fed by `hud::view_on` from the mode blob as it is ([firefight.md](../../formats/firefight/firefight.md),
-"The HUD"; [hud-kit.md](../../tools/hud-kit/hud-kit.md), "The Firefight HUD"): the score,
-lives and progress lines, the enemies meter, the set's numeral with the
-round and wave pips, the seven skull slots, all at the frame's bottom right
-above the retail score plate, and the banner, which is the game's own timed
-centred line (the `Banner` channel, K2). What is shown follows Halo 3:
-ODST's Firefight HUD. The elements, their places and their checks are
-there; a banner is an event (a set, round, skull or wave that begins), not
-a stage.
+"The HUD"; [hud-kit.md](../../tools/hud-kit/hud-kit.md), "The Firefight HUD"): the
+skulls on as a packed row of badges, under it the set and a pip for each
+round and wave, and under that the enemies and the lives beside their
+mark, all at the frame's bottom right over the retail score plate, which
+shows the score, and the banner, which is the game's own timed centred
+line (the `Banner` channel, K2). The elements,
+their places and their checks are there; a banner is an event (a set,
+round, skull or wave that begins), not a stage.
 
 **While editing** (built, FA3). A wave test in a Forge session draws
 the Firefight HUD from the same mode blob, by what the local user is
 (`hud::Scope`, `Scope::of(testing, in_monitor)`):
 
-| The user is | `ff.banner` | `ff.enemies`, `ff.progress`, `ff.score`, skulls | `ff.lives` | The monitor HUD |
+| The user is | `ff.banner` | `ff.enemies`, `ff.wave`, `ff.round`, skulls | `ff.lives` | The monitor HUD |
 |---|---|---|---|---|
-| in the monitor | shown | hidden, the pips too: the monitor's own pill shows the count | hidden | as it is, with `forge.enemies.*` in the grenade row's third place, after the budget and the rebuild pills |
+| in the monitor | shown | hidden: the monitor's own pill shows the count | hidden | as it is, with `forge.enemies.*` in the grenade row's third place, after the budget and the rebuild pills |
 | in the biped | shown | shown, in their match places | hidden: a test charges no lives | not drawn |
 
 - `hud::view_on(mode, slot, scope, screen, banner)` takes the scope

@@ -40,6 +40,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use content::campaign_list::{
     self as cl, Built, CampaignManifest, FREE, START_LEN, UI_CAMPAIGN_LEN, UI_LEVEL_LEN,
 };
+use hostfs::PathExt;
 use serde::{Deserialize, Serialize};
 
 use crate::layout_glue::Gm;
@@ -136,11 +137,11 @@ pub fn installed(
     let mut out = Vec::new();
     let mut lines = Vec::new();
     let root = data_root.join("campaigns");
-    let mut dirs: Vec<PathBuf> = std::fs::read_dir(&root)
+    let mut dirs: Vec<PathBuf> = hostfs::read_dir(&root)
         .into_iter()
         .flatten()
         .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| p.is_dir())
+        .filter(|p| p.fs_is_dir())
         .collect();
     let stored = store_campaigns(data_root);
     for key in [HALO1_KEY, "halo3"] {
@@ -152,7 +153,7 @@ pub fn installed(
     dirs.sort();
     for dir in dirs {
         let file = dir.join(cl::MANIFEST_FILE);
-        let text = match std::fs::read_to_string(&file) {
+        let text = match hostfs::read_to_string(&file) {
             Ok(text) => text,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 let Some(key) = dir.file_name().and_then(|v| v.to_str()) else { continue };
@@ -696,6 +697,7 @@ pub struct ProgressFile(pub BTreeMap<String, BTreeMap<String, CampaignProgress>>
 pub struct Progress {
     path: Option<PathBuf>,
     writable: bool,
+    saved: Option<fn()>,
     levels: BTreeMap<String, BTreeMap<u32, String>>,
     file: Mutex<ProgressFile>,
 }
@@ -706,7 +708,7 @@ impl Progress {
     /// Reads `path` (a missing or unreadable file is empty; an unreadable
     /// one is never overwritten).
     pub fn load(path: PathBuf) -> (Self, Option<String>) {
-        let (file, why, keep) = match std::fs::read_to_string(&path) {
+        let (file, why, keep) = match hostfs::read_to_string(&path) {
             Ok(t) => match toml::from_str(&t) {
                 Ok(f) => (f, None, true),
                 Err(e) => (
@@ -729,6 +731,7 @@ impl Progress {
             Progress {
                 path: Some(path),
                 writable: keep,
+                saved: None,
                 levels: BTreeMap::new(),
                 file: Mutex::new(file),
             },
@@ -741,6 +744,7 @@ impl Progress {
         Progress {
             path: None,
             writable: false,
+            saved: None,
             levels: BTreeMap::new(),
             file: Mutex::new(ProgressFile::default()),
         }
@@ -774,15 +778,25 @@ impl Progress {
         }
     }
 
+    /// A host with a separate directory index can flush it after a
+    /// successful atomic save.
+    pub fn on_saved(&mut self, saved: fn()) {
+        self.saved = Some(saved);
+    }
+
     fn with<R>(&self, f: impl FnOnce(&mut ProgressFile) -> (R, bool)) -> R {
         let mut file = self.file.lock().unwrap_or_else(|e| e.into_inner());
         let (r, changed) = f(&mut file);
         if changed
             && self.writable
             && let Some(path) = &self.path
-            && let Err(e) = write(path, &file)
         {
-            logging::warn!(target: "campaigns", "could not write {}: {e}", path.display());
+            if let Err(e) = write(path, &file) {
+                logging::warn!(target: "campaigns", "could not write {}: {e}", path.display());
+            } else if let Some(saved) = self.saved {
+                drop(file);
+                saved();
+            }
         }
         r
     }
@@ -932,12 +946,12 @@ impl Progress {
 
 fn write(path: &Path, file: &ProgressFile) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
+        hostfs::create_dir_all(dir)?;
     }
     let text = toml::to_string(file).map_err(std::io::Error::other)?;
     let tmp = path.with_extension("toml.tmp");
-    std::fs::write(&tmp, text)?;
-    std::fs::rename(tmp, path)
+    hostfs::write(&tmp, text)?;
+    hostfs::rename(tmp, path)
 }
 
 // ---------------------------------------------------------------------------
@@ -1048,6 +1062,16 @@ pub fn read_disc(disc: &Path) -> anyhow::Result<(Vec<String>, Vec<u32>, Vec<u32>
         e.size.into(),
     )
     .context("parsing mainmenu.map")?;
+    let (campaigns, maps) = mainmenu_ids(&mut m)?;
+    Ok((names, campaigns, maps))
+}
+
+/// Read the retail ids from an already open main menu. Browser discs
+/// supply their map reader directly and have no host file name.
+pub fn mainmenu_ids<R: std::io::Read + std::io::Seek>(
+    m: &mut map::Map<R>,
+) -> anyhow::Result<(Vec<u32>, Vec<u32>)> {
+    use anyhow::Context;
     let tag = m
         .globals()
         .map(|t| t.id)
@@ -1099,7 +1123,7 @@ pub fn read_disc(disc: &Path) -> anyhow::Result<(Vec<String>, Vec<u32>, Vec<u32>
             .iter()
             .map(|e| u32_at(e, 0)),
     );
-    Ok((names, campaigns, maps))
+    Ok((campaigns, maps))
 }
 
 fn has_installed_store_campaign(data_root: &Path) -> bool {
@@ -1144,6 +1168,12 @@ pub fn boot_state(data_root: &Path, disc: &Path, has_menu: bool) -> Option<State
     if !has_menu && built.is_empty() {
         return None;
     }
+    Some(state_for(data_root, built))
+}
+
+/// The shared progression and picker state for a host that already built
+/// the campaign records against its own disc's ids.
+pub fn state_for(data_root: &Path, built: Vec<Built>) -> State {
     let (mut progress, why) = Progress::load(data_root.join("campaigns").join(PROGRESS_FILE));
     progress.index_levels(&built);
     if let Some(w) = why {
@@ -1159,12 +1189,12 @@ pub fn boot_state(data_root: &Path, disc: &Path, has_menu: bool) -> Option<State
             b.levels.last().map_or(0, |l| l.map_id)
         );
     }
-    Some(State {
+    State {
         built,
         selection: Selection::default(),
         progress,
         cards: Default::default(),
-    })
+    }
 }
 
 #[cfg(test)]

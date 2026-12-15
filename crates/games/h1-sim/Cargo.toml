@@ -21,6 +21,9 @@ sim-core.workspace = true
 sim-havok.workspace = true
 sim-tags.workspace = true
 sim-world.workspace = true
+# The `vehicle.drive` reader and maker the level build calls (`drive_facets`).
+tags.workspace = true
+map.workspace = true
 
 [dev-dependencies]
 sim-collision = { workspace = true, features = ["synth"] }

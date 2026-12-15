@@ -6,6 +6,7 @@
 //! RAM, byte for byte, and the same CPU state, on both lane paths.
 use super::*;
 use crate::sim_physics::node_matrices::nodes;
+use runtime::Guest;
 use runtime::guest::Permissions;
 
 const RAM: u32 = 0x0080_0000;

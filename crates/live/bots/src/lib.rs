@@ -614,6 +614,10 @@ impl pad_source::PadSource for Brain {
         Some(Brain::combat_stats(self))
     }
 
+    fn firefight_view(&self) -> Option<firefight::PlanView> {
+        self.mind.firefight.view()
+    }
+
     fn order_bounce(&mut self, to: brain::Vec3, mode: bounce_route::Mode) -> bool {
         self.mind.order_bounce(to, mode);
         true
@@ -621,6 +625,14 @@ impl pad_source::PadSource for Brain {
 
     fn order(&mut self, order: Option<brain::Order>) -> bool {
         self.set_order(order);
+        true
+    }
+
+    fn direct(&mut self, order: brain::Order, engage: bool) -> bool {
+        self.held = None;
+        self.set_engage(engage);
+        self.mind.invalidate_routes();
+        self.set_order(Some(order));
         true
     }
 
@@ -757,6 +769,13 @@ impl Brain {
                 p.others.retain(|o| !firefight::is_actor(o.id));
             }
             firefight::normalise(p, ctx);
+            // The hunt's list, taken before the sight filter drops the
+            // actors out of view.
+            p.quarry.clear();
+            p.quarry
+                .extend(p.others.iter().filter(|o| firefight::is_actor(o.id)));
+        } else {
+            observation.perception.quarry.clear();
         }
         self.mind.set_firefight(ff);
         // A co-op campaign (crate::coop): the campaign's actors join the

@@ -1,0 +1,4774 @@
+{
+  "format": "incursion-templates/1",
+  "theme": "links",
+  "templates": [
+    {
+      "id": "link-blind-cut",
+      "name": "Blind Cut",
+      "kind": "join",
+      "inspired_by": [
+        "Halo 1: A monumental underground passage takes away the horizon and makes the return to daylight feel like a discovery.",
+        "Halo 2: A divided vehicle passage lets a driver choose which side of a defended obstruction to take at speed."
+      ],
+      "pitch": "The cliff swallows the road. Two hard bends put a stone wedge in your headlights. Cut inside its warm stripe or swing wide through the blue gloom. The daylight coming round the second corner is a different colour.",
+      "faction": "forerunner",
+      "footprint": {
+        "cells": [
+          4,
+          4
+        ],
+        "relief_wu": 24
+      },
+      "sketch": [
+        "###########|N|##",
+        "###########|.|##",
+        "###________|.|##",
+        "###|.........|##",
+        "###|...===...|##",
+        "###|.._______|##",
+        "###|.|##########",
+        "###|S|##########"
+      ],
+      "terrain": {
+        "seed": 41021,
+        "base": 2,
+        "relief": {
+          "amplitude": 0.8,
+          "scale": 32,
+          "octaves": 3,
+          "ridged": true,
+          "warp": 0.22
+        },
+        "features": [
+          {
+            "kind": "ridge",
+            "from": [
+              7,
+              30
+            ],
+            "to": [
+              7,
+              108
+            ],
+            "width": 19.55,
+            "height": 17
+          },
+          {
+            "kind": "ridge",
+            "from": [
+              120,
+              20
+            ],
+            "to": [
+              120,
+              101
+            ],
+            "width": 19.55,
+            "height": 17.5
+          },
+          {
+            "kind": "ridge",
+            "from": [
+              48,
+              30
+            ],
+            "to": [
+              107,
+              30
+            ],
+            "width": 19,
+            "height": 16
+          },
+          {
+            "kind": "ridge",
+            "from": [
+              20,
+              96
+            ],
+            "to": [
+              70,
+              96
+            ],
+            "width": 20.7,
+            "height": 17.5
+          },
+          {
+            "kind": "pad",
+            "at": [
+              32,
+              12
+            ],
+            "radius": 11,
+            "z": 2
+          },
+          {
+            "kind": "pad",
+            "at": [
+              96,
+              116
+            ],
+            "radius": 11,
+            "z": 2
+          },
+          {
+            "kind": "pad",
+            "at": [
+              64,
+              64
+            ],
+            "radius": 30.42,
+            "z": 2
+          },
+          {
+            "kind": "road",
+            "points": [
+              [
+                32,
+                0
+              ],
+              [
+                32,
+                40
+              ],
+              [
+                33,
+                49
+              ],
+              [
+                38,
+                56
+              ],
+              [
+                46,
+                59
+              ],
+              [
+                72,
+                59
+              ],
+              [
+                86,
+                60
+              ],
+              [
+                93,
+                65
+              ],
+              [
+                96,
+                74
+              ],
+              [
+                96,
+                90
+              ],
+              [
+                96,
+                128
+              ]
+            ],
+            "width": 4.2,
+            "shoulder": 1.5,
+            "grade_deg": 6,
+            "z": [
+              2,
+              2
+            ]
+          },
+          {
+            "kind": "road",
+            "points": [
+              [
+                32,
+                38
+              ],
+              [
+                32,
+                49
+              ],
+              [
+                34,
+                56
+              ],
+              [
+                40,
+                62
+              ],
+              [
+                49,
+                68
+              ],
+              [
+                56,
+                70
+              ],
+              [
+                80,
+                70
+              ],
+              [
+                87,
+                71
+              ],
+              [
+                93,
+                75
+              ],
+              [
+                96,
+                81
+              ],
+              [
+                96,
+                90
+              ]
+            ],
+            "width": 4.5,
+            "shoulder": 2,
+            "grade_deg": 6,
+            "z": [
+              2,
+              2
+            ]
+          }
+        ],
+        "blend": 6,
+        "materials": {
+          "flat": "role:ground.rock",
+          "steep": "role:cliff.rock",
+          "road": "role:road.dirt",
+          "peak": "role:ground.rock",
+          "peak_z": 14,
+          "steep_deg": 35
+        },
+        "allow_walls": true
+      },
+      "sites": [
+        {
+          "id": "south-mouth",
+          "note": "Two blunt stone cheeks frame a black rectangular opening with a single warm vertical inlay on the inside face.",
+          "at": [
+            32,
+            12
+          ],
+          "yaw_deg": 0,
+          "materials": {
+            "wall": "starter/forerunner_wall",
+            "floor": "starter/forerunner_floor",
+            "trim": "starter/forerunner_trim",
+            "rock": "role:cliff.rock"
+          },
+          "parts": [
+            {
+              "kind": "tower",
+              "at": [
+                -7,
+                0
+              ],
+              "size": [
+                3,
+                4
+              ],
+              "height": 9,
+              "legs": false
+            },
+            {
+              "kind": "tower",
+              "at": [
+                7,
+                0
+              ],
+              "size": [
+                3,
+                4
+              ],
+              "height": 9,
+              "legs": false
+            },
+            {
+              "kind": "wall",
+              "from": [
+                -8,
+                -2
+              ],
+              "to": [
+                -11,
+                -7
+              ],
+              "height": 5,
+              "thick": 1.5
+            },
+            {
+              "kind": "wall",
+              "from": [
+                8,
+                -2
+              ],
+              "to": [
+                11,
+                -7
+              ],
+              "height": 5,
+              "thick": 1.5
+            },
+            {
+              "kind": "slab",
+              "at": [
+                0,
+                0
+              ],
+              "size": [
+                16,
+                4
+              ],
+              "z": 7,
+              "thick": 1.5
+            }
+          ]
+        },
+        {
+          "id": "buried-gallery",
+          "note": "Continuous grey-blue wall runs and deep roof slabs enclose both bends, with cool recessed light confined to the slab joints.",
+          "at": [
+            64,
+            64
+          ],
+          "yaw_deg": 0,
+          "materials": {
+            "wall": "starter/forerunner_wall",
+            "floor": "starter/forerunner_floor",
+            "trim": "starter/forerunner_light",
+            "rock": "role:cliff.rock"
+          },
+          "parts": [
+            {
+              "kind": "wall",
+              "from": [
+                -38,
+                -52
+              ],
+              "to": [
+                -38,
+                11
+              ],
+              "height": 5.5,
+              "thick": 1.5
+            },
+            {
+              "kind": "wall",
+              "from": [
+                -26,
+                -52
+              ],
+              "to": [
+                -26,
+                -10
+              ],
+              "height": 5.5,
+              "thick": 1.5
+            },
+            {
+              "kind": "wall",
+              "from": [
+                -26,
+                -10
+              ],
+              "to": [
+                38,
+                -10
+              ],
+              "height": 5.5,
+              "thick": 1.5
+            },
+            {
+              "kind": "wall",
+              "from": [
+                38,
+                -10
+              ],
+              "to": [
+                38,
+                52
+              ],
+              "height": 5.5,
+              "thick": 1.5
+            },
+            {
+              "kind": "wall",
+              "from": [
+                26,
+                52
+              ],
+              "to": [
+                26,
+                11
+              ],
+              "height": 5.5,
+              "thick": 1.5
+            },
+            {
+              "kind": "wall",
+              "from": [
+                26,
+                11
+              ],
+              "to": [
+                -38,
+                11
+              ],
+              "height": 5.5,
+              "thick": 1.5
+            },
+            {
+              "kind": "slab",
+              "at": [
+                -32,
+                -41.5
+              ],
+              "size": [
+                14,
+                21
+              ],
+              "z": 6.5,
+              "thick": 1.2
+            },
+            {
+              "kind": "slab",
+              "at": [
+                -32,
+                -20.5
+              ],
+              "size": [
+                14,
+                21
+              ],
+              "z": 6.5,
+              "thick": 1.2
+            },
+            {
+              "kind": "slab",
+              "at": [
+                -19,
+                0.5
+              ],
+              "size": [
+                40,
+                22
+              ],
+              "z": 6.5,
+              "thick": 1.2
+            },
+            {
+              "kind": "slab",
+              "at": [
+                19,
+                0.5
+              ],
+              "size": [
+                40,
+                22
+              ],
+              "z": 6.5,
+              "thick": 1.2
+            },
+            {
+              "kind": "slab",
+              "at": [
+                32,
+                21.25
+              ],
+              "size": [
+                14,
+                20.5
+              ],
+              "z": 6.5,
+              "thick": 1.2
+            },
+            {
+              "kind": "slab",
+              "at": [
+                32,
+                41.75
+              ],
+              "size": [
+                14,
+                20.5
+              ],
+              "z": 6.5,
+              "thick": 1.2
+            },
+            {
+              "kind": "wall",
+              "from": [
+                -37,
+                7
+              ],
+              "to": [
+                -34,
+                10.5
+              ],
+              "height": 5.3,
+              "thick": 1
+            },
+            {
+              "kind": "wall",
+              "from": [
+                34,
+                -9.5
+              ],
+              "to": [
+                37,
+                -5
+              ],
+              "height": 5.3,
+              "thick": 1
+            }
+          ]
+        },
+        {
+          "id": "split-stone",
+          "note": "A solid central pier carries a thin amber inlay that bends towards the shorter southern lane.",
+          "at": [
+            64,
+            64
+          ],
+          "yaw_deg": 0,
+          "materials": {
+            "wall": "starter/forerunner_panel",
+            "floor": "starter/forerunner_floor",
+            "trim": "starter/forerunner_trim",
+            "rock": "role:ground.rock"
+          },
+          "parts": [
+            {
+              "kind": "tower",
+              "at": [
+                0,
+                0
+              ],
+              "size": [
+                10,
+                4
+              ],
+              "height": 5.3,
+              "legs": false
+            },
+            {
+              "kind": "wall",
+              "from": [
+                -5,
+                -1.7
+              ],
+              "to": [
+                -8,
+                0
+              ],
+              "height": 5.3,
+              "thick": 0.6
+            },
+            {
+              "kind": "wall",
+              "from": [
+                -8,
+                0
+              ],
+              "to": [
+                -5,
+                1.7
+              ],
+              "height": 5.3,
+              "thick": 0.6
+            },
+            {
+              "kind": "wall",
+              "from": [
+                5,
+                -1.7
+              ],
+              "to": [
+                8,
+                0
+              ],
+              "height": 5.3,
+              "thick": 0.6
+            },
+            {
+              "kind": "wall",
+              "from": [
+                8,
+                0
+              ],
+              "to": [
+                5,
+                1.7
+              ],
+              "height": 5.3,
+              "thick": 0.6
+            },
+            {
+              "kind": "cover",
+              "at": [
+                -12,
+                1
+              ],
+              "yaw_deg": 90,
+              "length": 2.5,
+              "height": 0.4
+            },
+            {
+              "kind": "cover",
+              "at": [
+                13,
+                1
+              ],
+              "yaw_deg": 90,
+              "length": 2.5,
+              "height": 0.4
+            }
+          ]
+        },
+        {
+          "id": "north-mouth",
+          "note": "A much taller pair of blunt pylons throws a long bar of hard sunlight across the exit apron.",
+          "at": [
+            96,
+            116
+          ],
+          "yaw_deg": 0,
+          "materials": {
+            "wall": "starter/forerunner_wall",
+            "floor": "starter/forerunner_floor",
+            "trim": "starter/forerunner_light",
+            "rock": "role:cliff.rock"
+          },
+          "parts": [
+            {
+              "kind": "tower",
+              "at": [
+                -7,
+                0
+              ],
+              "size": [
+                3,
+                4
+              ],
+              "height": 12,
+              "legs": false
+            },
+            {
+              "kind": "tower",
+              "at": [
+                7,
+                0
+              ],
+              "size": [
+                3,
+                4
+              ],
+              "height": 12,
+              "legs": false
+            },
+            {
+              "kind": "slab",
+              "at": [
+                0,
+                0
+              ],
+              "size": [
+                16,
+                4
+              ],
+              "z": 7,
+              "thick": 1.5
+            },
+            {
+              "kind": "wall",
+              "from": [
+                -8,
+                2
+              ],
+              "to": [
+                -11,
+                7
+              ],
+              "height": 4.5,
+              "thick": 1.2
+            },
+            {
+              "kind": "wall",
+              "from": [
+                8,
+                2
+              ],
+              "to": [
+                11,
+                7
+              ],
+              "height": 4.5,
+              "thick": 1.2
+            }
+          ]
+        }
+      ],
+      "lines": [
+        {
+          "id": "amber-cut",
+          "feel": "Fast, tight and exposed",
+          "via": [
+            "south-mouth",
+            "southern face of split-stone",
+            "north-mouth"
+          ],
+          "note": "Carry speed through the first bend and thread the short lane under the pier's defenders."
+        },
+        {
+          "id": "blue-sweep",
+          "feel": "Wide and forgiving",
+          "via": [
+            "south-mouth",
+            "outer wall of buried-gallery",
+            "northern face of split-stone",
+            "north-mouth"
+          ],
+          "note": "Take the broad outside arc and let the pier screen the crew until the two lanes meet at the north throat."
+        }
+      ],
+      "order": {
+        "text": "BEAT THE SEAL",
+        "kind": "race",
+        "win": "Cross the north mouth within 26 seconds of entering the south mouth, before the enemy finishes deploying outside.",
+        "result_next": "A fast crossing reveals a withdrawing Phantom above an empty roadside position in the next place. A slow crossing reveals its squad already occupying that position."
+      },
+      "encounters": [
+        {
+          "when": "enter",
+          "squads": [
+            {
+              "class": "grunt",
+              "count": 4,
+              "arrival": "foot",
+              "at": "split-stone"
+            },
+            {
+              "class": "jackal",
+              "count": 2,
+              "arrival": "foot",
+              "at": "northern face of split-stone"
+            }
+          ],
+          "note": "Their silhouettes first appear against the cool light beyond the first bend."
+        },
+        {
+          "when": "player past south-mouth",
+          "squads": [
+            {
+              "class": "elite",
+              "count": 2,
+              "arrival": "pod",
+              "at": "open ground east of south-mouth"
+            }
+          ],
+          "note": "The pods strike outside behind the vehicle and leave the entrance road clear."
+        },
+        {
+          "when": "player past split-stone",
+          "squads": [
+            {
+              "class": "grunt",
+              "count": 5,
+              "arrival": "phantom",
+              "at": "open apron west of north-mouth"
+            },
+            {
+              "class": "elite",
+              "count": 1,
+              "arrival": "phantom",
+              "at": "open apron west of north-mouth"
+            }
+          ],
+          "note": "The Phantom is visible through the exit only after the second turn."
+        }
+      ],
+      "joins": [
+        {
+          "edge": "s",
+          "at": [
+            32,
+            0
+          ],
+          "z": 2,
+          "kind": "tunnel"
+        },
+        {
+          "edge": "n",
+          "at": [
+            96,
+            128
+          ],
+          "z": 2,
+          "kind": "tunnel"
+        }
+      ],
+      "knobs": [
+        {
+          "name": "pier_length_wu",
+          "range": [
+            8,
+            12
+          ],
+          "effect": "Changes how long the two lanes hide each other while retaining both turning envelopes."
+        },
+        {
+          "name": "gallery_light_level",
+          "range": [
+            0.18,
+            0.42
+          ],
+          "effect": "Changes the cool ambient light under the roof while keeping the driving surface legible."
+        },
+        {
+          "name": "exit_drop_delay_s",
+          "range": [
+            5,
+            12
+          ],
+          "effect": "Sets how much time the driver has to clear the exit before the landing party forms up."
+        },
+        {
+          "name": "race_time_s",
+          "range": [
+            24,
+            32
+          ],
+          "effect": "Adjusts the deployment deadline for the convoy's current pace."
+        }
+      ],
+      "checks": [
+        "Sweep a 2 by 1 wu vehicle along both roads with at least 3 wu of clear height beneath every roof joint.",
+        "Prove that neither portal nor exterior sky is visible from either lane beside the centre of the pier before switching sun, sky and weather there.",
+        "After the last friendly clears the first bend, close the south approach with a rockfall at y 21, outside the active routes.",
+        "Prove both exterior aircraft approaches and pod impacts are clear of roof slabs and that neither arrival blocks the road."
+      ]
+    },
+    {
+      "id": "link-shattered-crossing",
+      "name": "Shattered Crossing",
+      "kind": "join",
+      "inspired_by": [
+        "Halo 1: A long exposed crossing gives the player time to read distant defenders and decide whether to commit.",
+        "Halo 3: A broken stretch of highway turns a vehicle's momentum into a route choice with a slower recovery below."
+      ],
+      "pitch": "The cutting opens onto a bridge with daylight where its middle should be. Two yellow stripes climb the broken lip. Keep your foot down for the jump or peel right and splash under the wreckage.",
+      "faction": "human",
+      "footprint": {
+        "cells": [
+          4,
+          5
+        ],
+        "relief_wu": 26
+      },
+      "sketch": [
+        "########N#######",
+        "####....+#######",
+        "####.###=#######",
+        "####....=..#####",
+        "########:~..####",
+        "########=##.####",
+        "#....B..+...####",
+        "##S#############"
+      ],
+      "terrain": {
+        "seed": 72104,
+        "base": 0,
+        "relief": {
+          "amplitude": 1.1,
+          "scale": 35,
+          "octaves": 3,
+          "ridged": true,
+          "warp": 0.28
+        },
+        "features": [
+          {
+            "kind": "ridge",
+            "from": [
+              7,
+              13
+            ],
+            "to": [
+              7,
+              103
+            ],
+            "width": 44.03,
+            "height": 13.52
+          },
+          {
+            "kind": "ridge",
+            "from": [
+              33,
+              15
+            ],
+            "to": [
+              91,
+              15
+            ],
+            "width": 37.8,
+            "height": 18
+          },
+          {
+            "kind": "ridge",
+            "from": [
+              16,
+              79
+            ],
+            "to": [
+              51,
+              79
+            ],
+            "width": 18.7,
+            "height": 8.9
+          },
+          {
+            "kind": "ridge",
+            "from": [
+              115,
+              48
+            ],
+            "to": [
+              115,
+              152
+            ],
+            "width": 43.91,
+            "height": 15.8
+          },
+          {
+            "kind": "ridge",
+            "from": [
+              15,
+              137
+            ],
+            "to": [
+              16,
+              154
+            ],
+            "width": 25.4,
+            "height": 12.1
+          },
+          {
+            "kind": "basin",
+            "at": [
+              70,
+              111
+            ],
+            "radius": 37,
+            "depth": 2,
+            "floor": 27
+          },
+          {
+            "kind": "pad",
+            "at": [
+              70,
+              112
+            ],
+            "radius": 34.5,
+            "z": 0
+          },
+          {
+            "kind": "pad",
+            "at": [
+              39,
+              51
+            ],
+            "radius": 43.4,
+            "z": 8
+          },
+          {
+            "kind": "pad",
+            "at": [
+              70,
+              75
+            ],
+            "radius": 7,
+            "z": 8
+          },
+          {
+            "kind": "pad",
+            "at": [
+              70,
+              150
+            ],
+            "radius": 17.64,
+            "z": 8
+          },
+          {
+            "kind": "pad",
+            "at": [
+              47,
+              119
+            ],
+            "radius": 7,
+            "z": 0
+          },
+          {
+            "kind": "road",
+            "points": [
+              [
+                16,
+                0
+              ],
+              [
+                16,
+                40
+              ],
+              [
+                17,
+                52
+              ],
+              [
+                22,
+                60
+              ],
+              [
+                30,
+                64
+              ],
+              [
+                40,
+                64
+              ],
+              [
+                54,
+                64
+              ]
+            ],
+            "width": 4.5,
+            "shoulder": 2.5,
+            "grade_deg": 8,
+            "z": [
+              8,
+              8
+            ]
+          },
+          {
+            "kind": "road",
+            "points": [
+              [
+                54,
+                64
+              ],
+              [
+                61,
+                65
+              ],
+              [
+                67,
+                69
+              ],
+              [
+                70,
+                75
+              ],
+              [
+                70,
+                79
+              ]
+            ],
+            "width": 4.5,
+            "shoulder": 2,
+            "grade_deg": 6,
+            "z": [
+              8,
+              8
+            ]
+          },
+          {
+            "kind": "road",
+            "points": [
+              [
+                54,
+                64
+              ],
+              [
+                68,
+                64
+              ]
+            ],
+            "width": 4.5,
+            "shoulder": 2,
+            "grade_deg": 6,
+            "z": [
+              8,
+              8
+            ]
+          },
+          {
+            "kind": "road",
+            "points": [
+              [
+                68,
+                64
+              ],
+              [
+                78,
+                64
+              ],
+              [
+                86,
+                68
+              ],
+              [
+                91,
+                76
+              ],
+              [
+                92,
+                86
+              ],
+              [
+                89,
+                97
+              ],
+              [
+                82,
+                106
+              ]
+            ],
+            "width": 4.5,
+            "shoulder": 3,
+            "grade_deg": 11,
+            "z": [
+              8,
+              0
+            ]
+          },
+          {
+            "kind": "road",
+            "points": [
+              [
+                82,
+                106
+              ],
+              [
+                76,
+                111
+              ],
+              [
+                70,
+                115
+              ],
+              [
+                59,
+                119
+              ],
+              [
+                48,
+                119
+              ]
+            ],
+            "width": 5,
+            "shoulder": 3,
+            "grade_deg": 6,
+            "z": [
+              0,
+              0
+            ]
+          },
+          {
+            "kind": "road",
+            "points": [
+              [
+                48,
+                119
+              ],
+              [
+                40,
+                121
+              ],
+              [
+                35,
+                127
+              ],
+              [
+                35,
+                135
+              ],
+              [
+                40,
+                141
+              ],
+              [
+                49,
+                145
+              ],
+              [
+                60,
+                146
+              ]
+            ],
+            "width": 4.5,
+            "shoulder": 3,
+            "grade_deg": 11,
+            "z": [
+              0,
+              8
+            ]
+          },
+          {
+            "kind": "road",
+            "points": [
+              [
+                60,
+                146
+              ],
+              [
+                66,
+                147
+              ],
+              [
+                70,
+                152
+              ],
+              [
+                70,
+                160
+              ]
+            ],
+            "width": 4.5,
+            "shoulder": 2,
+            "grade_deg": 6,
+            "z": [
+              8,
+              8
+            ]
+          },
+          {
+            "kind": "road",
+            "points": [
+              [
+                70,
+                145
+              ],
+              [
+                70,
+                152
+              ],
+              [
+                70,
+                160
+              ]
+            ],
+            "width": 4.5,
+            "shoulder": 2,
+            "grade_deg": 6,
+            "z": [
+              8,
+              8
+            ]
+          }
+        ],
+        "blend": 6,
+        "materials": {
+          "flat": "role:ground.dirt",
+          "steep": "role:cliff.rock",
+          "road": "role:road.dirt",
+          "peak": "role:ground.rock",
+          "peak_z": 16,
+          "steep_deg": 34
+        }
+      },
+      "sites": [
+        {
+          "id": "blind-notch",
+          "note": "High concrete retaining walls squeeze the road between two rock shoulders before a painted fork sign comes into view.",
+          "at": [
+            44,
+            64
+          ],
+          "yaw_deg": 0,
+          "materials": {
+            "wall": "starter/human_concrete",
+            "floor": "starter/human_floor",
+            "trim": "starter/human_metal",
+            "rock": "role:cliff.rock"
+          },
+          "parts": [
+            {
+              "kind": "wall",
+              "from": [
+                -20,
+                -6
+              ],
+              "to": [
+                13,
+                -6
+              ],
+              "height": 11,
+              "thick": 1.5
+            },
+            {
+              "kind": "wall",
+              "from": [
+                -24,
+                6
+              ],
+              "to": [
+                10,
+                6
+              ],
+              "height": 11,
+              "thick": 1.5
+            },
+            {
+              "kind": "wall",
+              "from": [
+                -24,
+                6
+              ],
+              "to": [
+                -30,
+                1
+              ],
+              "height": 9,
+              "thick": 1.5
+            },
+            {
+              "kind": "tower",
+              "at": [
+                10,
+                -5
+              ],
+              "size": [
+                2,
+                2
+              ],
+              "height": 5,
+              "legs": false
+            },
+            {
+              "kind": "cover",
+              "at": [
+                4,
+                4.5
+              ],
+              "yaw_deg": 0,
+              "length": 4,
+              "height": 0.4
+            }
+          ]
+        },
+        {
+          "id": "broken-deck",
+          "note": "Concrete piers support two blunt steel deck ends, with alternating yellow and bare steel panels climbing the launch lip.",
+          "at": [
+            70,
+            112
+          ],
+          "yaw_deg": 0,
+          "materials": {
+            "wall": "starter/human_concrete",
+            "floor": "starter/human_metal",
+            "trim": "starter/human_trim",
+            "rock": "role:cliff.rock"
+          },
+          "parts": [
+            {
+              "kind": "slab",
+              "at": [
+                0,
+                -23.5
+              ],
+              "size": [
+                5,
+                19
+              ],
+              "z": 8,
+              "thick": 1
+            },
+            {
+              "kind": "tower",
+              "at": [
+                0,
+                -23
+              ],
+              "size": [
+                3.5,
+                2.5
+              ],
+              "height": 7,
+              "legs": false
+            },
+            {
+              "kind": "tower",
+              "at": [
+                0,
+                -15
+              ],
+              "size": [
+                3.5,
+                2.5
+              ],
+              "height": 7,
+              "legs": false
+            },
+            {
+              "kind": "ramp",
+              "from": [
+                0,
+                -14,
+                8
+              ],
+              "to": [
+                0,
+                -6,
+                9.6
+              ],
+              "width": 5
+            },
+            {
+              "kind": "slab",
+              "at": [
+                0,
+                16
+              ],
+              "size": [
+                5,
+                34
+              ],
+              "z": 8,
+              "thick": 1
+            },
+            {
+              "kind": "tower",
+              "at": [
+                0,
+                12
+              ],
+              "size": [
+                3.5,
+                2.5
+              ],
+              "height": 7,
+              "legs": false
+            },
+            {
+              "kind": "tower",
+              "at": [
+                0,
+                23
+              ],
+              "size": [
+                3.5,
+                2.5
+              ],
+              "height": 7,
+              "legs": false
+            },
+            {
+              "kind": "slab",
+              "at": [
+                -2.35,
+                -23.5
+              ],
+              "size": [
+                0.5,
+                19
+              ],
+              "z": 8.3,
+              "thick": 0.3
+            },
+            {
+              "kind": "slab",
+              "at": [
+                2.35,
+                -23.5
+              ],
+              "size": [
+                0.5,
+                19
+              ],
+              "z": 8.3,
+              "thick": 0.3
+            },
+            {
+              "kind": "slab",
+              "at": [
+                -2.35,
+                20
+              ],
+              "size": [
+                0.5,
+                24
+              ],
+              "z": 8.3,
+              "thick": 0.3
+            },
+            {
+              "kind": "slab",
+              "at": [
+                2.35,
+                20
+              ],
+              "size": [
+                0.5,
+                24
+              ],
+              "z": 8.3,
+              "thick": 0.3
+            }
+          ]
+        },
+        {
+          "id": "gravel-bar",
+          "note": "A pale gravel shelf on the inside of the ford gives a stranded crew a clear turn towards the uphill road.",
+          "at": [
+            48,
+            119
+          ],
+          "yaw_deg": 0,
+          "materials": {
+            "wall": "starter/human_concrete",
+            "floor": "starter/human_floor",
+            "trim": "starter/human_trim",
+            "rock": "role:ground.rock"
+          },
+          "parts": [
+            {
+              "kind": "rocks",
+              "at": [
+                0,
+                -6
+              ],
+              "radius": 3,
+              "count": 5,
+              "size": [
+                0.5,
+                1.8
+              ]
+            },
+            {
+              "kind": "rocks",
+              "at": [
+                5,
+                6
+              ],
+              "radius": 2.5,
+              "count": 4,
+              "size": [
+                0.4,
+                1.4
+              ]
+            },
+            {
+              "kind": "cover",
+              "at": [
+                -2,
+                4.5
+              ],
+              "yaw_deg": 15,
+              "length": 3,
+              "height": 0.4
+            }
+          ]
+        },
+        {
+          "id": "north-abutment",
+          "note": "A signed maintenance hut and red-painted end blocks mark where the deck and the climbing ford road meet.",
+          "at": [
+            70,
+            150
+          ],
+          "yaw_deg": 0,
+          "materials": {
+            "wall": "starter/human_wall",
+            "floor": "starter/human_concrete",
+            "trim": "starter/human_trim",
+            "rock": "role:cliff.rock"
+          },
+          "parts": [
+            {
+              "kind": "room",
+              "at": [
+                7,
+                0
+              ],
+              "yaw_deg": 0,
+              "size": [
+                5,
+                6
+              ],
+              "height": 2.8,
+              "doors": [
+                {
+                  "side": "w",
+                  "offset": 0,
+                  "width": 0.7
+                }
+              ],
+              "roof": true
+            },
+            {
+              "kind": "cover",
+              "at": [
+                4,
+                -5
+              ],
+              "yaw_deg": 90,
+              "length": 3,
+              "height": 0.4
+            },
+            {
+              "kind": "cover",
+              "at": [
+                -4,
+                5
+              ],
+              "yaw_deg": 90,
+              "length": 3,
+              "height": 0.4
+            }
+          ]
+        }
+      ],
+      "lines": [
+        {
+          "id": "missing-span",
+          "feel": "Fast, exposed and committed",
+          "via": [
+            "blind-notch",
+            "broken-deck",
+            "north-abutment"
+          ],
+          "note": "Straighten up before the first pier, take the eight-wu kicker and clear the five-wu break onto a long level landing."
+        },
+        {
+          "id": "riverbed",
+          "feel": "Long, sheltered and forgiving",
+          "via": [
+            "blind-notch",
+            "east bank descent",
+            "beneath broken-deck",
+            "gravel-bar",
+            "north-abutment"
+          ],
+          "note": "Follow the unbroken dirt shelf down through shallow water, cross beneath the northern deck and climb the broad western switchback."
+        }
+      ],
+      "order": {
+        "text": "CARRY THE BEACON",
+        "kind": "carry",
+        "win": "Bring the convoy beacon through the north abutment in a friendly vehicle, recovering it from the gravel bed if its first carrier is lost.",
+        "result_next": "An intact first delivery brings a friendly supply flight low over the next road. A recovered beacon brings the same flight later, circling overhead while it reacquires the convoy."
+      },
+      "encounters": [
+        {
+          "when": "enter",
+          "squads": [
+            {
+              "class": "jackal",
+              "count": 3,
+              "arrival": "foot",
+              "at": "north-abutment"
+            },
+            {
+              "class": "grunt",
+              "count": 4,
+              "arrival": "foot",
+              "at": "gravel-bar"
+            }
+          ],
+          "note": "The two groups are first visible together when the road leaves the notch."
+        },
+        {
+          "when": "player past blind-notch",
+          "squads": [
+            {
+              "class": "elite",
+              "count": 2,
+              "arrival": "pod",
+              "at": "west bank above gravel-bar"
+            }
+          ],
+          "note": "The impacts draw the eye down towards the recovery road."
+        },
+        {
+          "when": "pace low for 20 s",
+          "squads": [
+            {
+              "class": "grunt",
+              "count": 5,
+              "arrival": "phantom",
+              "at": "open shelf east of north-abutment"
+            },
+            {
+              "class": "elite",
+              "count": 1,
+              "arrival": "phantom",
+              "at": "open shelf east of north-abutment"
+            }
+          ],
+          "note": "The flight clears the bridge axis before descending."
+        }
+      ],
+      "joins": [
+        {
+          "edge": "s",
+          "at": [
+            16,
+            0
+          ],
+          "z": 8,
+          "kind": "road"
+        },
+        {
+          "edge": "n",
+          "at": [
+            70,
+            160
+          ],
+          "z": 8,
+          "kind": "bridge"
+        }
+      ],
+      "knobs": [
+        {
+          "name": "gap_wu",
+          "range": [
+            4,
+            6
+          ],
+          "effect": "Moves the leading edge of the landing slab while preserving a level recovery run."
+        },
+        {
+          "name": "launch_rise_wu",
+          "range": [
+            1.3,
+            1.9
+          ],
+          "effect": "Changes the eight-wu kicker's pitch within the validated jump envelope."
+        },
+        {
+          "name": "ford_water_depth_wu",
+          "range": [
+            0.05,
+            0.18
+          ],
+          "effect": "Changes the splash and visibility of the pale submerged road."
+        },
+        {
+          "name": "north_guard_count",
+          "range": [
+            2,
+            5
+          ],
+          "effect": "Changes the pressure on the exposed landing without occupying its wheel tracks."
+        }
+      ],
+      "checks": [
+        "Verify the five-wu nominal gap and every selected kicker combination with the actual Warthog physics at attainable approach speed, including a safe landing margin.",
+        "Prove the ford has continuous driveable ground, no bridge pier in its swept path, at least 4 wu of overhead clearance and a recovery route from a missed jump.",
+        "Prove the notch hides both exterior horizons at the weather switch near [44,64], then close the rear cutting with a rockfall near [16,38].",
+        "Verify the deck meets both abutments flush at z 8, every road stays within its grade limit and both approaches reach the same northern exit."
+      ]
+    },
+    {
+      "id": "link-sunward-steps",
+      "name": "Sunward Steps",
+      "kind": "join",
+      "inspired_by": [
+        "Halo 2: A high road tracing a cliff repeatedly reveals the destination far below and lets the player measure progress against it.",
+        "Halo 3: A descending sequence of broad vehicle turns makes the terrain itself determine when a distant battle becomes immediate."
+      ],
+      "pitch": "The road folds back under your bonnet. For a few seconds the whole valley drops out of sight behind a black rock tooth. Then the last turn lays the next battlefield out below you, small enough to cover with your thumb.",
+      "faction": "natural",
+      "footprint": {
+        "cells": [
+          5,
+          5
+        ],
+        "relief_wu": 42
+      },
+      "sketch": [
+        "###N############",
+        "###....+.....###",
+        "#######..###..##",
+        "###....+.....###",
+        "##.#######^^^^##",
+        "##....V.....####",
+        "###########..###",
+        "############S###"
+      ],
+      "terrain": {
+        "seed": 60883,
+        "base": 10,
+        "relief": {
+          "amplitude": 1.8,
+          "scale": 42,
+          "octaves": 4,
+          "ridged": true,
+          "warp": 0.32
+        },
+        "features": [
+          {
+            "kind": "ridge",
+            "from": [
+              12,
+              146
+            ],
+            "to": [
+              145,
+              146
+            ],
+            "width": 71,
+            "height": 15.17
+          },
+          {
+            "kind": "ridge",
+            "from": [
+              16,
+              111
+            ],
+            "to": [
+              145,
+              111
+            ],
+            "width": 25.3,
+            "height": 9
+          },
+          {
+            "kind": "ridge",
+            "from": [
+              9,
+              62
+            ],
+            "to": [
+              9,
+              134
+            ],
+            "width": 25.5,
+            "height": 12.1
+          },
+          {
+            "kind": "ridge",
+            "from": [
+              46,
+              71
+            ],
+            "to": [
+              52,
+              88
+            ],
+            "width": 20.4,
+            "height": 5.06
+          },
+          {
+            "kind": "ridge",
+            "from": [
+              17,
+              43
+            ],
+            "to": [
+              43,
+              44
+            ],
+            "width": 20.4,
+            "height": 8.24
+          },
+          {
+            "kind": "ridge",
+            "from": [
+              22,
+              113
+            ],
+            "to": [
+              50,
+              113
+            ],
+            "width": 17,
+            "height": 8.1
+          },
+          {
+            "kind": "hill",
+            "at": [
+              108,
+              117
+            ],
+            "radius": 15,
+            "height": 10
+          },
+          {
+            "kind": "basin",
+            "at": [
+              119,
+              17
+            ],
+            "radius": 63,
+            "depth": 8,
+            "floor": 33
+          },
+          {
+            "kind": "pad",
+            "at": [
+              32,
+              155
+            ],
+            "radius": 9.26,
+            "z": 32
+          },
+          {
+            "kind": "pad",
+            "at": [
+              68,
+              134
+            ],
+            "radius": 7,
+            "z": 26
+          },
+          {
+            "kind": "pad",
+            "at": [
+              64,
+              98
+            ],
+            "radius": 10.65,
+            "z": 18
+          },
+          {
+            "kind": "pad",
+            "at": [
+              52,
+              59
+            ],
+            "radius": 8,
+            "z": 12
+          },
+          {
+            "kind": "pad",
+            "at": [
+              132,
+              5
+            ],
+            "radius": 7,
+            "z": 2
+          },
+          {
+            "kind": "road",
+            "points": [
+              [
+                32,
+                160
+              ],
+              [
+                32,
+                146
+              ],
+              [
+                35,
+                139
+              ],
+              [
+                42,
+                135
+              ],
+              [
+                52,
+                134
+              ],
+              [
+                68,
+                134
+              ]
+            ],
+            "width": 4.5,
+            "shoulder": 3,
+            "grade_deg": 10,
+            "z": [
+              32,
+              26
+            ]
+          },
+          {
+            "kind": "road",
+            "points": [
+              [
+                68,
+                134
+              ],
+              [
+                77,
+                132
+              ],
+              [
+                83,
+                127
+              ],
+              [
+                85,
+                120
+              ],
+              [
+                84,
+                112
+              ],
+              [
+                79,
+                105
+              ],
+              [
+                72,
+                100
+              ],
+              [
+                64,
+                98
+              ]
+            ],
+            "width": 3.8,
+            "shoulder": 2,
+            "grade_deg": 12,
+            "z": [
+              26,
+              18
+            ]
+          },
+          {
+            "kind": "road",
+            "points": [
+              [
+                68,
+                134
+              ],
+              [
+                108,
+                134
+              ],
+              [
+                120,
+                133
+              ],
+              [
+                129,
+                129
+              ],
+              [
+                135,
+                122
+              ],
+              [
+                137,
+                114
+              ],
+              [
+                134,
+                106
+              ],
+              [
+                127,
+                100
+              ],
+              [
+                117,
+                98
+              ],
+              [
+                89,
+                98
+              ],
+              [
+                64,
+                98
+              ]
+            ],
+            "width": 4.5,
+            "shoulder": 5,
+            "grade_deg": 7,
+            "z": [
+              26,
+              18
+            ]
+          },
+          {
+            "kind": "road",
+            "points": [
+              [
+                64,
+                98
+              ],
+              [
+                48,
+                98
+              ],
+              [
+                39,
+                96
+              ],
+              [
+                32,
+                90
+              ],
+              [
+                29,
+                82
+              ],
+              [
+                29,
+                73
+              ],
+              [
+                33,
+                65
+              ],
+              [
+                41,
+                60
+              ],
+              [
+                52,
+                59
+              ]
+            ],
+            "width": 4.5,
+            "shoulder": 3,
+            "grade_deg": 9,
+            "z": [
+              18,
+              12
+            ]
+          },
+          {
+            "kind": "road",
+            "points": [
+              [
+                52,
+                59
+              ],
+              [
+                79,
+                59
+              ],
+              [
+                102,
+                59
+              ],
+              [
+                114,
+                56
+              ],
+              [
+                123,
+                50
+              ],
+              [
+                130,
+                40
+              ],
+              [
+                132,
+                30
+              ],
+              [
+                132,
+                0
+              ]
+            ],
+            "width": 4.5,
+            "shoulder": 3,
+            "grade_deg": 9,
+            "z": [
+              12,
+              2
+            ]
+          }
+        ],
+        "blend": 8,
+        "materials": {
+          "flat": "role:ground.grass",
+          "steep": "role:cliff.rock",
+          "road": "role:road.dirt",
+          "peak": "role:ground.rock",
+          "peak_z": 29,
+          "steep_deg": 32
+        }
+      },
+      "sites": [
+        {
+          "id": "split-crown",
+          "note": "A pair of dark granite fins separates the pale inside track from the long grass-covered outer shelf.",
+          "at": [
+            68,
+            134
+          ],
+          "yaw_deg": 0,
+          "materials": {
+            "wall": "starter/forerunner_wall",
+            "floor": "starter/forerunner_floor",
+            "trim": "starter/forerunner_trim",
+            "rock": "role:cliff.rock"
+          },
+          "parts": [
+            {
+              "kind": "rocks",
+              "at": [
+                1,
+                7
+              ],
+              "radius": 3,
+              "count": 4,
+              "size": [
+                1.5,
+                4
+              ]
+            },
+            {
+              "kind": "rocks",
+              "at": [
+                -5,
+                -7
+              ],
+              "radius": 2.5,
+              "count": 5,
+              "size": [
+                0.5,
+                2.2
+              ]
+            },
+            {
+              "kind": "rocks",
+              "at": [
+                15,
+                5
+              ],
+              "radius": 2,
+              "count": 3,
+              "size": [
+                1.2,
+                2.5
+              ]
+            }
+          ]
+        },
+        {
+          "id": "outer-elbow",
+          "note": "A sunlit shoulder outside the widest bend gives slower vehicles room to straighten up before the return traverse.",
+          "at": [
+            137,
+            114
+          ],
+          "yaw_deg": 0,
+          "materials": {
+            "wall": "starter/forerunner_wall",
+            "floor": "starter/forerunner_floor",
+            "trim": "starter/forerunner_trim",
+            "rock": "role:ground.rock"
+          },
+          "parts": [
+            {
+              "kind": "rocks",
+              "at": [
+                8,
+                2
+              ],
+              "radius": 3,
+              "count": 6,
+              "size": [
+                0.6,
+                2.4
+              ]
+            },
+            {
+              "kind": "rocks",
+              "at": [
+                -11,
+                1
+              ],
+              "radius": 4,
+              "count": 6,
+              "size": [
+                1.2,
+                4
+              ]
+            }
+          ]
+        },
+        {
+          "id": "black-tooth",
+          "note": "A cleft between high, nearly black rock faces takes away the sky ahead and the view back up the bluff.",
+          "at": [
+            29,
+            82
+          ],
+          "yaw_deg": 0,
+          "materials": {
+            "wall": "starter/forerunner_wall",
+            "floor": "starter/forerunner_floor",
+            "trim": "starter/forerunner_trim",
+            "rock": "role:cliff.rock"
+          },
+          "parts": [
+            {
+              "kind": "rocks",
+              "at": [
+                -9,
+                0
+              ],
+              "radius": 4,
+              "count": 8,
+              "size": [
+                2,
+                5
+              ]
+            },
+            {
+              "kind": "rocks",
+              "at": [
+                10,
+                -2
+              ],
+              "radius": 3,
+              "count": 6,
+              "size": [
+                2,
+                5
+              ]
+            },
+            {
+              "kind": "rocks",
+              "at": [
+                -7,
+                -12
+              ],
+              "radius": 2.5,
+              "count": 4,
+              "size": [
+                1,
+                3
+              ]
+            }
+          ]
+        },
+        {
+          "id": "valley-lip",
+          "note": "One low boulder and a strip of sun-bleached grass frame an uninterrupted view down the final road into the next place.",
+          "at": [
+            52,
+            59
+          ],
+          "yaw_deg": 0,
+          "materials": {
+            "wall": "starter/forerunner_wall",
+            "floor": "starter/forerunner_floor",
+            "trim": "starter/forerunner_trim",
+            "rock": "role:ground.rock"
+          },
+          "parts": [
+            {
+              "kind": "rocks",
+              "at": [
+                2,
+                -6
+              ],
+              "radius": 2,
+              "count": 3,
+              "size": [
+                0.5,
+                1.3
+              ]
+            },
+            {
+              "kind": "rocks",
+              "at": [
+                8,
+                8
+              ],
+              "radius": 3,
+              "count": 5,
+              "size": [
+                1.5,
+                3.5
+              ]
+            }
+          ]
+        },
+        {
+          "id": "lower-bend",
+          "note": "A scattering of low stones breaks up the inside of the last bend while the outside opens into grass.",
+          "at": [
+            123,
+            50
+          ],
+          "yaw_deg": 0,
+          "materials": {
+            "wall": "starter/forerunner_wall",
+            "floor": "starter/forerunner_floor",
+            "trim": "starter/forerunner_trim",
+            "rock": "role:ground.rock"
+          },
+          "parts": [
+            {
+              "kind": "rocks",
+              "at": [
+                -8,
+                -6
+              ],
+              "radius": 3,
+              "count": 5,
+              "size": [
+                0.6,
+                2.1
+              ]
+            },
+            {
+              "kind": "rocks",
+              "at": [
+                8,
+                5
+              ],
+              "radius": 2,
+              "count": 4,
+              "size": [
+                0.4,
+                1.5
+              ]
+            }
+          ]
+        }
+      ],
+      "lines": [
+        {
+          "id": "inside-hook",
+          "feel": "Steep, quick and exposed",
+          "via": [
+            "split-crown",
+            "inside hairpin",
+            "black-tooth",
+            "valley-lip",
+            "lower-bend"
+          ],
+          "note": "Take the first descending track and hold the tightening return bend above the drop."
+        },
+        {
+          "id": "long-shelf",
+          "feel": "Broad, gradual and easy to recover",
+          "via": [
+            "split-crown",
+            "outer-elbow",
+            "black-tooth",
+            "valley-lip",
+            "lower-bend"
+          ],
+          "note": "Use the full width of the bluff to shed height slowly, joining the inside track before the dark cleft."
+        }
+      ],
+      "order": {
+        "text": "LEAD THEM DOWN",
+        "kind": "escort",
+        "win": "Bring at least one following friendly vehicle through the southern exit after it clears the blind cleft.",
+        "result_next": "Each surviving escort appears on a separate track across the next valley, kicking up a visible trail of dust. Missing escorts leave those tracks empty."
+      },
+      "encounters": [
+        {
+          "when": "enter",
+          "squads": [
+            {
+              "class": "grunt",
+              "count": 4,
+              "arrival": "foot",
+              "at": "outer-elbow"
+            },
+            {
+              "class": "jackal",
+              "count": 3,
+              "arrival": "foot",
+              "at": "inside hairpin above the lower traverse"
+            }
+          ],
+          "note": "Both groups are visible from the split, giving the driver time to read the choice."
+        },
+        {
+          "when": "player past split-crown",
+          "squads": [
+            {
+              "class": "elite",
+              "count": 2,
+              "arrival": "pod",
+              "at": "grassy shoulder east of the merge at [64,98]"
+            }
+          ],
+          "note": "The impacts land beyond the tracks and throw dust across the shared approach."
+        },
+        {
+          "when": "player past black-tooth",
+          "squads": [
+            {
+              "class": "grunt",
+              "count": 6,
+              "arrival": "phantom",
+              "at": "open grass east of lower-bend"
+            },
+            {
+              "class": "elite",
+              "count": 1,
+              "arrival": "phantom",
+              "at": "open grass east of lower-bend"
+            }
+          ],
+          "note": "The aircraft passes below the driver's eye line as the valley first comes into view."
+        }
+      ],
+      "joins": [
+        {
+          "edge": "n",
+          "at": [
+            32,
+            160
+          ],
+          "z": 32,
+          "kind": "descent"
+        },
+        {
+          "edge": "s",
+          "at": [
+            132,
+            0
+          ],
+          "z": 2,
+          "kind": "road"
+        }
+      ],
+      "knobs": [
+        {
+          "name": "inside_width_wu",
+          "range": [
+            3.5,
+            4.2
+          ],
+          "effect": "Changes the margin for error on the short hairpin."
+        },
+        {
+          "name": "outer_shoulder_wu",
+          "range": [
+            3,
+            4
+          ],
+          "effect": "Changes how much flat recovery ground follows the outside curve."
+        },
+        {
+          "name": "escort_count",
+          "range": [
+            1,
+            3
+          ],
+          "effect": "Changes how many friendly vehicles follow and how long the rear road must remain open."
+        },
+        {
+          "name": "valley_haze",
+          "range": [
+            0.1,
+            0.45
+          ],
+          "effect": "Changes the contrast of distant silhouettes while keeping the next objective readable from the lip."
+        },
+        {
+          "name": "lower_drop_lead_s",
+          "range": [
+            3,
+            9
+          ],
+          "effect": "Changes how far the landing party has spread by the time the convoy reaches the lower bend."
+        }
+      ],
+      "checks": [
+        "Sample both descending roads and the shared road against their grade limits, including the joins at z 26 and z 18, and sweep a following vehicle through every bend.",
+        "Prove old and new exterior horizons are occluded throughout the switch at black-tooth, with the new sun, sky and weather established before valley-lip.",
+        "Prove valley-lip has a clear view into loaded downstream terrain and that no foreground rocks obscure the next objective.",
+        "Trigger the rear rockfall on the upper traverse only after every surviving escort has passed the merge, and keep both lower roads open."
+      ]
+    },
+    {
+      "id": "link-pincer-pass",
+      "name": "Pincer Pass",
+      "kind": "region",
+      "inspired_by": [
+        "Halo 2: A moving convoy turns a long confined road into a succession of urgent decisions about which friendly vehicle needs help.",
+        "Halo 3: Enemy transports arriving on opposite sides of a travelling formation make stopping in the middle more dangerous than pressing on."
+      ],
+      "pitch": "A Phantom drops across the road ahead. In the mirror another one settles behind the last truck. The convoy is still moving. Take the high service road to get ahead of the lead truck or stay low and keep the column together.",
+      "faction": "mixed",
+      "footprint": {
+        "cells": [
+          5,
+          7
+        ],
+        "relief_wu": 30
+      },
+      "sketch": [
+        "#######N########",
+        "######.F..######",
+        "#####..##.######",
+        "####.##H#.######",
+        "####.####.######",
+        "#####...+#######",
+        "######.R..######",
+        "#######S########"
+      ],
+      "terrain": {
+        "seed": 84652,
+        "base": 3,
+        "relief": {
+          "amplitude": 1.6,
+          "scale": 38,
+          "octaves": 4,
+          "ridged": true,
+          "warp": 0.35
+        },
+        "features": [
+          {
+            "kind": "ridge",
+            "from": [
+              18,
+              10
+            ],
+            "to": [
+              22,
+              211
+            ],
+            "width": 42,
+            "height": 14.45
+          },
+          {
+            "kind": "ridge",
+            "from": [
+              139,
+              8
+            ],
+            "to": [
+              142,
+              216
+            ],
+            "width": 42,
+            "height": 14.45
+          },
+          {
+            "kind": "ridge",
+            "from": [
+              43,
+              62
+            ],
+            "to": [
+              37,
+              149
+            ],
+            "width": 19.3,
+            "height": 9.2
+          },
+          {
+            "kind": "ridge",
+            "from": [
+              115,
+              75
+            ],
+            "to": [
+              118,
+              167
+            ],
+            "width": 24,
+            "height": 11.4
+          },
+          {
+            "kind": "ridge",
+            "from": [
+              79,
+              87
+            ],
+            "to": [
+              81,
+              145
+            ],
+            "width": 20,
+            "height": 8.07
+          },
+          {
+            "kind": "hill",
+            "at": [
+              55,
+              188
+            ],
+            "radius": 19,
+            "height": 9
+          },
+          {
+            "kind": "hill",
+            "at": [
+              108,
+              40
+            ],
+            "radius": 16,
+            "height": 8
+          },
+          {
+            "kind": "pad",
+            "at": [
+              80,
+              32
+            ],
+            "radius": 17,
+            "z": 3
+          },
+          {
+            "kind": "pad",
+            "at": [
+              80,
+              65
+            ],
+            "radius": 11,
+            "z": 3
+          },
+          {
+            "kind": "pad",
+            "at": [
+              57,
+              116
+            ],
+            "radius": 10,
+            "z": 10
+          },
+          {
+            "kind": "pad",
+            "at": [
+              97,
+              116
+            ],
+            "radius": 32.93,
+            "z": 3
+          },
+          {
+            "kind": "pad",
+            "at": [
+              80,
+              166
+            ],
+            "radius": 12,
+            "z": 3
+          },
+          {
+            "kind": "pad",
+            "at": [
+              91,
+              190
+            ],
+            "radius": 18,
+            "z": 3
+          },
+          {
+            "kind": "road",
+            "points": [
+              [
+                80,
+                0
+              ],
+              [
+                80,
+                24
+              ],
+              [
+                78,
+                42
+              ],
+              [
+                78,
+                55
+              ],
+              [
+                80,
+                65
+              ]
+            ],
+            "width": 4.5,
+            "shoulder": 3,
+            "grade_deg": 6,
+            "z": [
+              3,
+              3
+            ]
+          },
+          {
+            "kind": "road",
+            "points": [
+              [
+                80,
+                65
+              ],
+              [
+                72,
+                70
+              ],
+              [
+                64,
+                80
+              ],
+              [
+                59,
+                94
+              ],
+              [
+                57,
+                108
+              ],
+              [
+                57,
+                116
+              ]
+            ],
+            "width": 3.8,
+            "shoulder": 3,
+            "grade_deg": 10,
+            "z": [
+              3,
+              10
+            ]
+          },
+          {
+            "kind": "road",
+            "points": [
+              [
+                57,
+                116
+              ],
+              [
+                57,
+                130
+              ],
+              [
+                60,
+                141
+              ],
+              [
+                66,
+                152
+              ],
+              [
+                73,
+                160
+              ],
+              [
+                80,
+                166
+              ]
+            ],
+            "width": 3.8,
+            "shoulder": 2,
+            "grade_deg": 10,
+            "z": [
+              10,
+              3
+            ]
+          },
+          {
+            "kind": "road",
+            "points": [
+              [
+                80,
+                65
+              ],
+              [
+                88,
+                71
+              ],
+              [
+                95,
+                83
+              ],
+              [
+                98,
+                97
+              ],
+              [
+                97,
+                116
+              ],
+              [
+                97,
+                133
+              ],
+              [
+                94,
+                147
+              ],
+              [
+                88,
+                158
+              ],
+              [
+                80,
+                166
+              ]
+            ],
+            "width": 4.5,
+            "shoulder": 4,
+            "grade_deg": 6,
+            "z": [
+              3,
+              3
+            ]
+          },
+          {
+            "kind": "road",
+            "points": [
+              [
+                80,
+                166
+              ],
+              [
+                78,
+                177
+              ],
+              [
+                79,
+                191
+              ],
+              [
+                80,
+                206
+              ],
+              [
+                80,
+                224
+              ]
+            ],
+            "width": 4.5,
+            "shoulder": 3,
+            "grade_deg": 6,
+            "z": [
+              3,
+              3
+            ]
+          }
+        ],
+        "blend": 8,
+        "materials": {
+          "flat": "role:ground.grass",
+          "steep": "role:cliff.rock",
+          "road": "role:road.dirt",
+          "peak": "role:ground.rock",
+          "peak_z": 21,
+          "steep_deg": 33
+        }
+      },
+      "sites": [
+        {
+          "id": "rear-flat",
+          "note": "A sunlit gravel turnout beside the straight approach gives the rear Phantom a landing patch visible in the driver's mirror.",
+          "at": [
+            80,
+            32
+          ],
+          "yaw_deg": 0,
+          "materials": {
+            "wall": "starter/human_concrete",
+            "floor": "starter/human_floor",
+            "trim": "starter/human_trim",
+            "rock": "role:ground.rock"
+          },
+          "parts": [
+            {
+              "kind": "cover",
+              "at": [
+                -6,
+                -6
+              ],
+              "yaw_deg": 90,
+              "length": 4,
+              "height": 0.4
+            },
+            {
+              "kind": "cover",
+              "at": [
+                -6,
+                6
+              ],
+              "yaw_deg": 90,
+              "length": 4,
+              "height": 0.4
+            },
+            {
+              "kind": "rocks",
+              "at": [
+                13,
+                -8
+              ],
+              "radius": 3,
+              "count": 5,
+              "size": [
+                0.6,
+                2.1
+              ]
+            },
+            {
+              "kind": "rocks",
+              "at": [
+                -13,
+                7
+              ],
+              "radius": 3,
+              "count": 5,
+              "size": [
+                0.7,
+                2.4
+              ]
+            }
+          ]
+        },
+        {
+          "id": "fork-post",
+          "note": "A numbered concrete post with olive steel panels and yellow arrows separates the low convoy road from the climbing maintenance track.",
+          "at": [
+            80,
+            65
+          ],
+          "yaw_deg": 0,
+          "materials": {
+            "wall": "starter/human_concrete",
+            "floor": "starter/human_floor",
+            "trim": "starter/human_trim",
+            "rock": "role:cliff.rock"
+          },
+          "parts": [
+            {
+              "kind": "tower",
+              "at": [
+                0,
+                9
+              ],
+              "size": [
+                2.5,
+                3
+              ],
+              "height": 5,
+              "legs": false
+            },
+            {
+              "kind": "wall",
+              "from": [
+                -1,
+                11
+              ],
+              "to": [
+                -2,
+                16
+              ],
+              "height": 1.3,
+              "thick": 0.6
+            },
+            {
+              "kind": "wall",
+              "from": [
+                1,
+                11
+              ],
+              "to": [
+                2,
+                16
+              ],
+              "height": 1.3,
+              "thick": 0.6
+            },
+            {
+              "kind": "cover",
+              "at": [
+                -7,
+                -4
+              ],
+              "yaw_deg": 90,
+              "length": 4,
+              "height": 0.4
+            },
+            {
+              "kind": "cover",
+              "at": [
+                7,
+                -4
+              ],
+              "yaw_deg": 90,
+              "length": 4,
+              "height": 0.4
+            }
+          ]
+        },
+        {
+          "id": "high-post",
+          "note": "A signed service hut sits in the cliff with a clear view over a notch in the central rock spine.",
+          "at": [
+            57,
+            116
+          ],
+          "yaw_deg": 0,
+          "materials": {
+            "wall": "starter/human_wall",
+            "floor": "starter/human_concrete",
+            "trim": "starter/human_metal",
+            "rock": "role:cliff.rock"
+          },
+          "parts": [
+            {
+              "kind": "room",
+              "at": [
+                -6,
+                0
+              ],
+              "yaw_deg": 0,
+              "size": [
+                5,
+                7
+              ],
+              "height": 3,
+              "doors": [
+                {
+                  "side": "e",
+                  "offset": 0,
+                  "width": 0.7
+                }
+              ],
+              "roof": true
+            },
+            {
+              "kind": "cover",
+              "at": [
+                4,
+                6
+              ],
+              "yaw_deg": 90,
+              "length": 3,
+              "height": 0.4
+            },
+            {
+              "kind": "cover",
+              "at": [
+                4,
+                -6
+              ],
+              "yaw_deg": 90,
+              "length": 3,
+              "height": 0.4
+            },
+            {
+              "kind": "slab",
+              "at": [
+                5,
+                0
+              ],
+              "size": [
+                4,
+                7
+              ],
+              "z": 0.15,
+              "thick": 0.15
+            }
+          ]
+        },
+        {
+          "id": "low-siding",
+          "note": "A violet shell traces one broad crescent against the eastern wall, its silver edges broken by two thin cyan slits.",
+          "at": [
+            97,
+            116
+          ],
+          "yaw_deg": 0,
+          "materials": {
+            "wall": "starter/covenant_wall",
+            "floor": "starter/covenant_panel",
+            "trim": "starter/covenant_light",
+            "rock": "role:cliff.rock"
+          },
+          "parts": [
+            {
+              "kind": "wall",
+              "from": [
+                6,
+                -10
+              ],
+              "to": [
+                9,
+                -7
+              ],
+              "height": 2.8,
+              "thick": 0.7
+            },
+            {
+              "kind": "wall",
+              "from": [
+                9,
+                -7
+              ],
+              "to": [
+                11,
+                -3
+              ],
+              "height": 4,
+              "thick": 0.7
+            },
+            {
+              "kind": "wall",
+              "from": [
+                11,
+                -3
+              ],
+              "to": [
+                11,
+                3
+              ],
+              "height": 5.8,
+              "thick": 0.7
+            },
+            {
+              "kind": "wall",
+              "from": [
+                11,
+                3
+              ],
+              "to": [
+                9,
+                7
+              ],
+              "height": 4,
+              "thick": 0.7
+            },
+            {
+              "kind": "wall",
+              "from": [
+                9,
+                7
+              ],
+              "to": [
+                6,
+                10
+              ],
+              "height": 2.8,
+              "thick": 0.7
+            },
+            {
+              "kind": "cover",
+              "at": [
+                6,
+                -4
+              ],
+              "yaw_deg": 65,
+              "length": 3,
+              "height": 0.4
+            },
+            {
+              "kind": "cover",
+              "at": [
+                6,
+                4
+              ],
+              "yaw_deg": 115,
+              "length": 3,
+              "height": 0.4
+            }
+          ]
+        },
+        {
+          "id": "front-flat",
+          "note": "The two tracks spill onto a wide gravel fan where a descending Phantom briefly fills the gap between the cliffs.",
+          "at": [
+            91,
+            190
+          ],
+          "yaw_deg": 0,
+          "materials": {
+            "wall": "starter/human_concrete",
+            "floor": "starter/human_floor",
+            "trim": "starter/human_trim",
+            "rock": "role:ground.rock"
+          },
+          "parts": [
+            {
+              "kind": "cover",
+              "at": [
+                -6,
+                -9
+              ],
+              "yaw_deg": 0,
+              "length": 4,
+              "height": 0.4
+            },
+            {
+              "kind": "cover",
+              "at": [
+                -5,
+                9
+              ],
+              "yaw_deg": 0,
+              "length": 4,
+              "height": 0.4
+            },
+            {
+              "kind": "rocks",
+              "at": [
+                12,
+                -10
+              ],
+              "radius": 3,
+              "count": 5,
+              "size": [
+                0.8,
+                2.8
+              ]
+            },
+            {
+              "kind": "rocks",
+              "at": [
+                10,
+                12
+              ],
+              "radius": 3,
+              "count": 4,
+              "size": [
+                0.6,
+                2.2
+              ]
+            }
+          ]
+        }
+      ],
+      "lines": [
+        {
+          "id": "service-shelf",
+          "feel": "Quick overtaking line with little room to recover",
+          "via": [
+            "rear-flat",
+            "fork-post",
+            "high-post",
+            "front-flat"
+          ],
+          "note": "Climb above the convoy, pass the slow trucks and descend ahead of them at the northern merge."
+        },
+        {
+          "id": "convoy-floor",
+          "feel": "Level, broad and protected by the rock spine",
+          "via": [
+            "rear-flat",
+            "fork-post",
+            "low-siding",
+            "front-flat"
+          ],
+          "note": "Stay with the trucks on the wide floor, using the shoulders to pass a stopped vehicle and regroup at the gravel fan."
+        }
+      ],
+      "order": {
+        "text": "KEEP THEM MOVING",
+        "kind": "escort",
+        "win": "Escort at least two of three supply trucks through the north edge, with each truck counting only after it has crossed under its own power.",
+        "result_next": "The surviving trucks are parked in the next place with their tailgates down. Three survivors supply a full roadside camp, two supply a smaller camp and fewer leave the survivors sheltering behind a single truck."
+      },
+      "encounters": [
+        {
+          "when": "enter",
+          "squads": [
+            {
+              "class": "grunt",
+              "count": 5,
+              "arrival": "foot",
+              "at": "low-siding"
+            },
+            {
+              "class": "jackal",
+              "count": 3,
+              "arrival": "foot",
+              "at": "high-post"
+            }
+          ],
+          "note": "The first pressure comes from beside the road while the convoy is still accelerating."
+        },
+        {
+          "when": "player past fork-post",
+          "squads": [
+            {
+              "class": "elite",
+              "count": 2,
+              "arrival": "phantom",
+              "at": "front-flat"
+            },
+            {
+              "class": "grunt",
+              "count": 6,
+              "arrival": "phantom",
+              "at": "front-flat"
+            },
+            {
+              "class": "brute",
+              "count": 3,
+              "arrival": "phantom",
+              "at": "east shoulder of rear-flat"
+            },
+            {
+              "class": "grunt",
+              "count": 4,
+              "arrival": "phantom",
+              "at": "east shoulder of rear-flat"
+            }
+          ],
+          "note": "Two separate Phantoms settle ahead and behind within three seconds of each other, leaving the central through-road open."
+        },
+        {
+          "when": "player past high-post or low-siding",
+          "squads": [
+            {
+              "class": "elite",
+              "count": 2,
+              "arrival": "pod",
+              "at": "rock shoulders on either side of the merge at [80,166]"
+            },
+            {
+              "class": "grunt",
+              "count": 4,
+              "arrival": "foot",
+              "at": "western edge of front-flat"
+            }
+          ],
+          "note": "The impacts bracket the merge as the lead truck rounds the last bend."
+        },
+        {
+          "when": "pace low for 20 s",
+          "squads": [
+            {
+              "class": "drone",
+              "count": 6,
+              "arrival": "foot",
+              "at": "cliff recess above low-siding"
+            }
+          ],
+          "note": "A single pursuing group pushes a stalled convoy forward without putting another obstruction in its path."
+        }
+      ],
+      "joins": [
+        {
+          "edge": "s",
+          "at": [
+            80,
+            0
+          ],
+          "z": 3,
+          "kind": "road"
+        },
+        {
+          "edge": "n",
+          "at": [
+            80,
+            224
+          ],
+          "z": 3,
+          "kind": "road"
+        }
+      ],
+      "knobs": [
+        {
+          "name": "truck_spacing_wu",
+          "range": [
+            8,
+            15
+          ],
+          "effect": "Changes how much road the column occupies when the rear aircraft arrives."
+        },
+        {
+          "name": "phantom_separation_s",
+          "range": [
+            0,
+            3
+          ],
+          "effect": "Offsets the two landings while keeping both visible during the same running fight."
+        },
+        {
+          "name": "shelf_height_wu",
+          "range": [
+            8,
+            11
+          ],
+          "effect": "Changes the service road's elevation and its view of the convoy, rebuilding both inclines within ten degrees."
+        },
+        {
+          "name": "rear_pressure_count",
+          "range": [
+            3,
+            7
+          ],
+          "effect": "Changes the size of the pursuing landing party."
+        },
+        {
+          "name": "convoy_speed_wu_s",
+          "range": [
+            4,
+            6
+          ],
+          "effect": "Changes how much time the player has to overtake and return to the column."
+        }
+      ],
+      "checks": [
+        "Drive all three trucks through the floor route at minimum spacing and prove a Warthog can pass a stopped truck on the siding.",
+        "Verify both aircraft have separate unobstructed approach and departure paths, with their landing footprints clear of the convoy's swept path.",
+        "Verify a Warthog can traverse the service shelf within its grade limits and rejoin ahead of a convoy travelling at the selected speed.",
+        "Keep the merge and exit driveable after every pod impact, and release the rear rockfall only after the last surviving truck clears the rear flat."
+      ]
+    },
+    {
+      "id": "link-falling-stars",
+      "name": "Falling Stars",
+      "kind": "region",
+      "inspired_by": [
+        "Halo 1: A broad outdoor basin gives approaching reinforcements a readable silhouette against the sky and leaves the player free to choose a defensive circuit.",
+        "Halo 2: A central installation draws successive enemy arrivals from different directions while a friendly aircraft provides a visible end to the hold.",
+        "Halo 3: An open vehicle arena lets the driver trade a close, dangerous orbit around an objective for a longer sheltered lap."
+      ],
+      "pitch": "A thin gold stripe climbs the relay in the middle of the bowl. The first pods punch into the grass as you reach it. Keep circling inside the signal lights until a Pelican drops through the dust to collect the relay crew.",
+      "faction": "mixed",
+      "footprint": {
+        "cells": [
+          7,
+          6
+        ],
+        "relief_wu": 29
+      },
+      "sketch": [
+        "#######N########",
+        "###....L....####",
+        "##..p.....p..###",
+        "#..###...##..###",
+        "#..p..R..p...###",
+        "##..#.....#..###",
+        "###...p.p...####",
+        "#######S########"
+      ],
+      "terrain": {
+        "seed": 93217,
+        "base": 14,
+        "relief": {
+          "amplitude": 1.4,
+          "scale": 44,
+          "octaves": 4,
+          "ridged": false,
+          "warp": 0.3
+        },
+        "features": [
+          {
+            "kind": "basin",
+            "at": [
+              112,
+              96
+            ],
+            "radius": 89,
+            "depth": 12,
+            "floor": 54
+          },
+          {
+            "kind": "ridge",
+            "from": [
+              12,
+              30
+            ],
+            "to": [
+              15,
+              161
+            ],
+            "width": 25.5,
+            "height": 11.6
+          },
+          {
+            "kind": "ridge",
+            "from": [
+              207,
+              30
+            ],
+            "to": [
+              209,
+              162
+            ],
+            "width": 24,
+            "height": 10.9
+          },
+          {
+            "kind": "ridge",
+            "from": [
+              34,
+              175
+            ],
+            "to": [
+              86,
+              180
+            ],
+            "width": 19.8,
+            "height": 9
+          },
+          {
+            "kind": "ridge",
+            "from": [
+              139,
+              180
+            ],
+            "to": [
+              190,
+              173
+            ],
+            "width": 21,
+            "height": 9.5
+          },
+          {
+            "kind": "hill",
+            "at": [
+              66,
+              111
+            ],
+            "radius": 13,
+            "height": 6
+          },
+          {
+            "kind": "hill",
+            "at": [
+              158,
+              83
+            ],
+            "radius": 13,
+            "height": 5
+          },
+          {
+            "kind": "hill",
+            "at": [
+              83,
+              63
+            ],
+            "radius": 10,
+            "height": 4
+          },
+          {
+            "kind": "hill",
+            "at": [
+              146,
+              131
+            ],
+            "radius": 10,
+            "height": 4
+          },
+          {
+            "kind": "pad",
+            "at": [
+              112,
+              96
+            ],
+            "radius": 20,
+            "z": 2
+          },
+          {
+            "kind": "pad",
+            "at": [
+              112,
+              145
+            ],
+            "radius": 17,
+            "z": 3
+          },
+          {
+            "kind": "pad",
+            "at": [
+              79,
+              91
+            ],
+            "radius": 10,
+            "z": 2
+          },
+          {
+            "kind": "pad",
+            "at": [
+              145,
+              101
+            ],
+            "radius": 10,
+            "z": 2
+          },
+          {
+            "kind": "pad",
+            "at": [
+              112,
+              51
+            ],
+            "radius": 11,
+            "z": 3
+          },
+          {
+            "kind": "pad",
+            "at": [
+              53,
+              92
+            ],
+            "radius": 9,
+            "z": 4
+          },
+          {
+            "kind": "road",
+            "points": [
+              [
+                112,
+                0
+              ],
+              [
+                112,
+                15
+              ],
+              [
+                112,
+                29
+              ],
+              [
+                112,
+                43
+              ],
+              [
+                112,
+                51
+              ]
+            ],
+            "width": 4.5,
+            "shoulder": 3,
+            "grade_deg": 14,
+            "z": [
+              14,
+              3
+            ]
+          },
+          {
+            "kind": "road",
+            "points": [
+              [
+                112,
+                51
+              ],
+              [
+                123,
+                57
+              ],
+              [
+                132,
+                67
+              ],
+              [
+                138,
+                80
+              ],
+              [
+                139,
+                95
+              ],
+              [
+                136,
+                111
+              ],
+              [
+                130,
+                123
+              ],
+              [
+                122,
+                135
+              ],
+              [
+                112,
+                145
+              ]
+            ],
+            "width": 4,
+            "shoulder": 2,
+            "grade_deg": 6,
+            "z": [
+              3,
+              3
+            ]
+          },
+          {
+            "kind": "road",
+            "points": [
+              [
+                112,
+                51
+              ],
+              [
+                96,
+                46
+              ],
+              [
+                80,
+                46
+              ],
+              [
+                66,
+                52
+              ],
+              [
+                56,
+                64
+              ],
+              [
+                51,
+                79
+              ],
+              [
+                51,
+                94
+              ],
+              [
+                54,
+                110
+              ],
+              [
+                62,
+                125
+              ],
+              [
+                75,
+                136
+              ],
+              [
+                92,
+                143
+              ],
+              [
+                112,
+                145
+              ]
+            ],
+            "width": 4.5,
+            "shoulder": 4,
+            "grade_deg": 7,
+            "z": [
+              3,
+              3
+            ]
+          },
+          {
+            "kind": "road",
+            "points": [
+              [
+                112,
+                51
+              ],
+              [
+                105,
+                63
+              ],
+              [
+                102,
+                76
+              ],
+              [
+                101,
+                88
+              ],
+              [
+                101,
+                101
+              ],
+              [
+                104,
+                114
+              ],
+              [
+                108,
+                128
+              ],
+              [
+                112,
+                145
+              ]
+            ],
+            "width": 4.2,
+            "shoulder": 2,
+            "grade_deg": 6,
+            "z": [
+              3,
+              3
+            ]
+          },
+          {
+            "kind": "road",
+            "points": [
+              [
+                101,
+                88
+              ],
+              [
+                105,
+                82
+              ],
+              [
+                112,
+                79
+              ],
+              [
+                120,
+                81
+              ],
+              [
+                126,
+                87
+              ],
+              [
+                128,
+                96
+              ],
+              [
+                125,
+                105
+              ],
+              [
+                118,
+                111
+              ],
+              [
+                110,
+                113
+              ],
+              [
+                104,
+                109
+              ],
+              [
+                101,
+                101
+              ]
+            ],
+            "width": 4,
+            "shoulder": 2,
+            "grade_deg": 6,
+            "z": [
+              3,
+              3
+            ]
+          },
+          {
+            "kind": "road",
+            "points": [
+              [
+                51,
+                94
+              ],
+              [
+                65,
+                92
+              ],
+              [
+                79,
+                91
+              ],
+              [
+                91,
+                90
+              ],
+              [
+                101,
+                88
+              ]
+            ],
+            "width": 4.2,
+            "shoulder": 2,
+            "grade_deg": 6,
+            "z": [
+              3,
+              3
+            ]
+          },
+          {
+            "kind": "road",
+            "points": [
+              [
+                128,
+                96
+              ],
+              [
+                139,
+                95
+              ],
+              [
+                145,
+                101
+              ]
+            ],
+            "width": 4,
+            "shoulder": 2,
+            "grade_deg": 6,
+            "z": [
+              3,
+              3
+            ]
+          },
+          {
+            "kind": "road",
+            "points": [
+              [
+                112,
+                145
+              ],
+              [
+                112,
+                157
+              ],
+              [
+                112,
+                171
+              ],
+              [
+                112,
+                184
+              ],
+              [
+                112,
+                192
+              ]
+            ],
+            "width": 4.5,
+            "shoulder": 3,
+            "grade_deg": 14,
+            "z": [
+              3,
+              14
+            ]
+          }
+        ],
+        "blend": 8,
+        "materials": {
+          "flat": "role:ground.grass",
+          "steep": "role:cliff.rock",
+          "road": "role:road.dirt",
+          "peak": "role:ground.rock",
+          "peak_z": 19,
+          "steep_deg": 34
+        }
+      },
+      "sites": [
+        {
+          "id": "relay",
+          "note": "A narrow grey-blue transmission blade rises from a chamfered stone plinth, with one amber inlay climbing its south face and cool light at the console.",
+          "at": [
+            112,
+            96
+          ],
+          "yaw_deg": 0,
+          "materials": {
+            "wall": "starter/forerunner_panel",
+            "floor": "starter/forerunner_floor",
+            "trim": "starter/forerunner_light",
+            "rock": "role:ground.rock"
+          },
+          "parts": [
+            {
+              "kind": "slab",
+              "at": [
+                0,
+                0
+              ],
+              "size": [
+                12,
+                12
+              ],
+              "z": 0.6,
+              "thick": 0.6
+            },
+            {
+              "kind": "tower",
+              "at": [
+                0,
+                1
+              ],
+              "size": [
+                3,
+                3
+              ],
+              "height": 14,
+              "legs": false
+            },
+            {
+              "kind": "tower",
+              "at": [
+                -2.5,
+                1
+              ],
+              "size": [
+                1.5,
+                3
+              ],
+              "height": 9,
+              "legs": false
+            },
+            {
+              "kind": "tower",
+              "at": [
+                2.5,
+                1
+              ],
+              "size": [
+                1.5,
+                3
+              ],
+              "height": 9,
+              "legs": false
+            },
+            {
+              "kind": "wall",
+              "from": [
+                -3,
+                2
+              ],
+              "to": [
+                -5,
+                5.5
+              ],
+              "height": 4,
+              "thick": 0.8
+            },
+            {
+              "kind": "wall",
+              "from": [
+                3,
+                2
+              ],
+              "to": [
+                5,
+                5.5
+              ],
+              "height": 4,
+              "thick": 0.8
+            },
+            {
+              "kind": "wall",
+              "from": [
+                -3,
+                -1
+              ],
+              "to": [
+                -5,
+                -4.5
+              ],
+              "height": 2.3,
+              "thick": 0.8
+            },
+            {
+              "kind": "wall",
+              "from": [
+                3,
+                -1
+              ],
+              "to": [
+                5,
+                -4.5
+              ],
+              "height": 2.3,
+              "thick": 0.8
+            },
+            {
+              "kind": "ramp",
+              "from": [
+                0,
+                -9,
+                0
+              ],
+              "to": [
+                0,
+                -6,
+                0.6
+              ],
+              "width": 3.5
+            },
+            {
+              "kind": "ramp",
+              "from": [
+                0,
+                9,
+                0
+              ],
+              "to": [
+                0,
+                6,
+                0.6
+              ],
+              "width": 3.5
+            },
+            {
+              "kind": "cover",
+              "at": [
+                0,
+                -3.5
+              ],
+              "yaw_deg": 0,
+              "length": 2,
+              "height": 1.1
+            },
+            {
+              "kind": "cover",
+              "at": [
+                -7,
+                0
+              ],
+              "yaw_deg": 90,
+              "length": 3,
+              "height": 0.4
+            },
+            {
+              "kind": "cover",
+              "at": [
+                7,
+                0
+              ],
+              "yaw_deg": 90,
+              "length": 3,
+              "height": 0.4
+            }
+          ]
+        },
+        {
+          "id": "south-fan",
+          "note": "Two low stone fins frame the first view of the relay and separate the descending road from the first pod field.",
+          "at": [
+            112,
+            51
+          ],
+          "yaw_deg": 0,
+          "materials": {
+            "wall": "starter/forerunner_wall",
+            "floor": "starter/forerunner_floor",
+            "trim": "starter/forerunner_trim",
+            "rock": "role:ground.rock"
+          },
+          "parts": [
+            {
+              "kind": "wall",
+              "from": [
+                -7,
+                -7
+              ],
+              "to": [
+                -7,
+                -2
+              ],
+              "height": 3.5,
+              "thick": 1.2
+            },
+            {
+              "kind": "wall",
+              "from": [
+                7,
+                -7
+              ],
+              "to": [
+                7,
+                -2
+              ],
+              "height": 3.5,
+              "thick": 1.2
+            },
+            {
+              "kind": "rocks",
+              "at": [
+                -14,
+                8
+              ],
+              "radius": 3,
+              "count": 5,
+              "size": [
+                0.6,
+                1.8
+              ]
+            },
+            {
+              "kind": "rocks",
+              "at": [
+                15,
+                -5
+              ],
+              "radius": 3,
+              "count": 4,
+              "size": [
+                0.5,
+                2
+              ]
+            }
+          ]
+        },
+        {
+          "id": "west-pocket",
+          "note": "A broken line of stone chest-high cover runs along the inside of the western rise, leaving a broad opening to the relay.",
+          "at": [
+            79,
+            91
+          ],
+          "yaw_deg": 0,
+          "materials": {
+            "wall": "starter/forerunner_wall",
+            "floor": "starter/forerunner_floor",
+            "trim": "starter/forerunner_trim",
+            "rock": "role:cliff.rock"
+          },
+          "parts": [
+            {
+              "kind": "cover",
+              "at": [
+                -4,
+                5
+              ],
+              "yaw_deg": 0,
+              "length": 5,
+              "height": 0.4
+            },
+            {
+              "kind": "cover",
+              "at": [
+                4,
+                5
+              ],
+              "yaw_deg": 0,
+              "length": 4,
+              "height": 0.4
+            },
+            {
+              "kind": "cover",
+              "at": [
+                0,
+                -6
+              ],
+              "yaw_deg": 0,
+              "length": 6,
+              "height": 0.4
+            },
+            {
+              "kind": "rocks",
+              "at": [
+                -5,
+                -11
+              ],
+              "radius": 3,
+              "count": 5,
+              "size": [
+                0.6,
+                2.4
+              ]
+            }
+          ]
+        },
+        {
+          "id": "east-pocket",
+          "note": "Two weathered stone blades cast narrow shadows over an exposed grass patch where incoming pods are easy to see.",
+          "at": [
+            145,
+            101
+          ],
+          "yaw_deg": 0,
+          "materials": {
+            "wall": "starter/forerunner_wall",
+            "floor": "starter/forerunner_floor",
+            "trim": "starter/forerunner_trim",
+            "rock": "role:ground.rock"
+          },
+          "parts": [
+            {
+              "kind": "tower",
+              "at": [
+                6,
+                -6
+              ],
+              "size": [
+                2,
+                3
+              ],
+              "height": 6,
+              "legs": false
+            },
+            {
+              "kind": "tower",
+              "at": [
+                6,
+                6
+              ],
+              "size": [
+                2,
+                3
+              ],
+              "height": 4,
+              "legs": false
+            },
+            {
+              "kind": "cover",
+              "at": [
+                2,
+                7
+              ],
+              "yaw_deg": 0,
+              "length": 4,
+              "height": 0.4
+            },
+            {
+              "kind": "rocks",
+              "at": [
+                12,
+                0
+              ],
+              "radius": 3,
+              "count": 5,
+              "size": [
+                0.6,
+                1.6
+              ]
+            }
+          ]
+        },
+        {
+          "id": "west-shelter",
+          "note": "A low olive field shelter with a signed east entrance and one red panel sits between the outer road and the rock wall.",
+          "at": [
+            53,
+            92
+          ],
+          "yaw_deg": 0,
+          "materials": {
+            "wall": "starter/human_wall",
+            "floor": "starter/human_concrete",
+            "trim": "starter/human_trim",
+            "rock": "role:cliff.rock"
+          },
+          "parts": [
+            {
+              "kind": "room",
+              "at": [
+                -8,
+                0
+              ],
+              "yaw_deg": 0,
+              "size": [
+                5,
+                7
+              ],
+              "height": 2.8,
+              "doors": [
+                {
+                  "side": "e",
+                  "offset": 0,
+                  "width": 0.7
+                }
+              ],
+              "roof": true
+            },
+            {
+              "kind": "cover",
+              "at": [
+                -7,
+                7
+              ],
+              "yaw_deg": 0,
+              "length": 4,
+              "height": 0.4
+            },
+            {
+              "kind": "cover",
+              "at": [
+                -7,
+                -7
+              ],
+              "yaw_deg": 0,
+              "length": 4,
+              "height": 0.4
+            }
+          ]
+        },
+        {
+          "id": "lift-field",
+          "note": "Four squat concrete markers pick out the corners of a clear grass landing square beneath the northern rim.",
+          "at": [
+            112,
+            145
+          ],
+          "yaw_deg": 0,
+          "materials": {
+            "wall": "starter/human_concrete",
+            "floor": "starter/human_floor",
+            "trim": "starter/human_trim",
+            "rock": "role:ground.rock"
+          },
+          "parts": [
+            {
+              "kind": "tower",
+              "at": [
+                -12,
+                -12
+              ],
+              "size": [
+                1.5,
+                1.5
+              ],
+              "height": 1.2,
+              "legs": false
+            },
+            {
+              "kind": "tower",
+              "at": [
+                12,
+                -12
+              ],
+              "size": [
+                1.5,
+                1.5
+              ],
+              "height": 1.2,
+              "legs": false
+            },
+            {
+              "kind": "tower",
+              "at": [
+                -12,
+                12
+              ],
+              "size": [
+                1.5,
+                1.5
+              ],
+              "height": 1.2,
+              "legs": false
+            },
+            {
+              "kind": "tower",
+              "at": [
+                12,
+                12
+              ],
+              "size": [
+                1.5,
+                1.5
+              ],
+              "height": 1.2,
+              "legs": false
+            },
+            {
+              "kind": "cover",
+              "at": [
+                -15,
+                0
+              ],
+              "yaw_deg": 90,
+              "length": 5,
+              "height": 0.4
+            },
+            {
+              "kind": "cover",
+              "at": [
+                15,
+                0
+              ],
+              "yaw_deg": 90,
+              "length": 5,
+              "height": 0.4
+            }
+          ]
+        }
+      ],
+      "lines": [
+        {
+          "id": "signal-ring",
+          "feel": "Fast, close and exposed to the falling pods",
+          "via": [
+            "south-fan",
+            "relay",
+            "inner driving circuit",
+            "lift-field"
+          ],
+          "note": "Run the tight circuit around the blade to keep the hold active and reach either side of the bowl quickly."
+        },
+        {
+          "id": "western-orbit",
+          "feel": "Long, sheltered and forgiving",
+          "via": [
+            "south-fan",
+            "west-shelter",
+            "west-pocket",
+            "relay",
+            "lift-field"
+          ],
+          "note": "Use the outer shelf to regroup, then return along the level western spoke before the hold loses progress."
+        },
+        {
+          "id": "east-sweep",
+          "feel": "Open ground with a clear view of incoming waves",
+          "via": [
+            "south-fan",
+            "east-pocket",
+            "relay",
+            "lift-field"
+          ],
+          "note": "Sweep around the east side, cut inward through the short spoke and leave through the northern landing field."
+        }
+      ],
+      "order": {
+        "text": "HOLD THE RELAY",
+        "kind": "hold",
+        "win": "Accumulate 75 seconds with a friendly player within 22 wu of the relay, then keep the crew alive until its Pelican touches down at lift-field. Progress pauses outside the ring and decays after eight seconds away.",
+        "result_next": "An uninterrupted hold sends the Pelican ahead to set down a fresh friendly vehicle beside the next road. An interrupted hold sends it away carrying casualties, visible climbing over the next ridge."
+      },
+      "encounters": [
+        {
+          "when": "enter",
+          "squads": [
+            {
+              "class": "grunt",
+              "count": 5,
+              "arrival": "foot",
+              "at": "west-pocket"
+            },
+            {
+              "class": "jackal",
+              "count": 3,
+              "arrival": "foot",
+              "at": "east-pocket"
+            }
+          ],
+          "note": "The first defenders occupy the edges, leaving a clear initial approach to the signal ring."
+        },
+        {
+          "when": "player past south-fan",
+          "squads": [
+            {
+              "class": "elite",
+              "count": 2,
+              "arrival": "pod",
+              "at": "southwestern grass at [91,70]"
+            },
+            {
+              "class": "grunt",
+              "count": 6,
+              "arrival": "pod",
+              "at": "southeastern grass at [135,59]"
+            }
+          ],
+          "note": "The first descending trails are visible against the far wall before the impacts."
+        },
+        {
+          "when": "player past 25 seconds of relay hold",
+          "squads": [
+            {
+              "class": "brute",
+              "count": 3,
+              "arrival": "pod",
+              "at": "grass north of west-pocket at [85,117]"
+            },
+            {
+              "class": "jackal",
+              "count": 4,
+              "arrival": "pod",
+              "at": "grass north of east-pocket at [151,118]"
+            },
+            {
+              "class": "drone",
+              "count": 5,
+              "arrival": "phantom",
+              "at": "outer eastern shelf at [174,110]"
+            }
+          ],
+          "note": "The Phantom sweeps across the rim while two staggered pod groups descend on opposite sides of the relay."
+        },
+        {
+          "when": "player past 50 seconds of relay hold",
+          "squads": [
+            {
+              "class": "elite",
+              "count": 3,
+              "arrival": "pod",
+              "at": "western grass at [79,78]"
+            },
+            {
+              "class": "grunt",
+              "count": 6,
+              "arrival": "pod",
+              "at": "eastern grass at [151,93]"
+            },
+            {
+              "class": "brute",
+              "count": 2,
+              "arrival": "pod",
+              "at": "northeastern grass at [133,119]"
+            }
+          ],
+          "note": "Three short volleys walk around the outside of the signal ring, leaving the northern flight corridor open."
+        },
+        {
+          "when": "order done",
+          "squads": [
+            {
+              "class": "grunt",
+              "count": 4,
+              "arrival": "foot",
+              "at": "outer eastern shelf"
+            }
+          ],
+          "note": "The remaining stragglers withdraw towards the rim as the friendly lift departs."
+        }
+      ],
+      "joins": [
+        {
+          "edge": "s",
+          "at": [
+            112,
+            0
+          ],
+          "z": 14,
+          "kind": "descent"
+        },
+        {
+          "edge": "n",
+          "at": [
+            112,
+            192
+          ],
+          "z": 14,
+          "kind": "road"
+        }
+      ],
+      "knobs": [
+        {
+          "name": "hold_duration_s",
+          "range": [
+            60,
+            100
+          ],
+          "effect": "Scales the hold and spaces the two reinforcement volleys at one and two thirds of its duration."
+        },
+        {
+          "name": "signal_radius_wu",
+          "range": [
+            20,
+            26
+          ],
+          "effect": "Changes how far a vehicle can range from the blade while keeping the inner circuit inside the signal."
+        },
+        {
+          "name": "pod_scatter_wu",
+          "range": [
+            1,
+            4
+          ],
+          "effect": "Varies impacts around each grass patch after rejecting roads, structures, friendlies and the landing field."
+        },
+        {
+          "name": "pod_interval_s",
+          "range": [
+            1.5,
+            4
+          ],
+          "effect": "Spreads each volley across a longer or shorter sequence of visible trails."
+        },
+        {
+          "name": "lift_approach_s",
+          "range": [
+            6,
+            14
+          ],
+          "effect": "Changes the time between a complete signal and the Pelican touching down."
+        }
+      ],
+      "checks": [
+        "Verify both rim roads stay below fourteen degrees and every circuit, spoke, shelter and landing field connects to the entry and exit by driveable ground.",
+        "Sweep the full inner circuit with a Warthog and prove its centre stays inside the smallest signal radius without touching the plinth, ramps or cover.",
+        "Reject pod impacts on roads, occupied ground or the lift corridor, and prove successive wrecks cannot close either route to the relay.",
+        "Reserve a clear 22 by 22 wu landing square and an unobstructed northern flight corridor, then verify the crew can walk from the relay to the Pelican while the vehicle exit remains usable."
+      ]
+    }
+  ]
+}

@@ -4,9 +4,10 @@
 //! stays one [`Callout`] with the registers and stack arguments retail sets.
 //!
 //! `dc5c0 (stack: object, out)`; `ret 8`. It gathers the unit's look and
-//! aim vectors and the body's flags, asks the physics prepare `1e5bb0` for
-//! the movement in `out`, then finishes by the body's movement state
-//! (`+3dc`, a jump table over 1 to 6):
+//! aim vectors and the body's flags, builds the movement block in
+//! `out` with the prepare `1e5bb0`, then finishes it by the body's movement
+//! state (`+3dc`, a jump table over 1 to 6). The prepare and the finishers
+//! are [`super::movement_block`]:
 //!
 //! | State | Does |
 //! |---|---|
@@ -14,7 +15,7 @@
 //! | 2 | `1e6360` with the body's `+2c4` and `+3a0` |
 //! | 3 | `1e67a0` with the byte `+34b` |
 //! | 6 | the vehicle-seat aim: a sweep (`1697c0`, twice) from the unit's position toward the seat's target, the clearance `df5f0`, then `1e6850` |
-//! | 4, 5 | `e59e0`, `1d0870` and `1cd510` into `1e67f0` (both entries of retail's table are `dd051`) |
+//! | 4, 5 | `e59e0` (the kernel [`super::movement_callees::vectors`]), `1d0870` and `1cd510` into `1e67f0` (both entries of retail's table are `dd051`) |
 //!
 //! Any other state indexes past retail's table into code; it is a named gap.
 //!
@@ -45,6 +46,7 @@ use guest_layout::Datum;
 use guest_layout::entry::GuestCall;
 use x87::abi::arith_op;
 
+use super::movement_block::{self, PrepareRegs};
 use crate::callout::Callout;
 use crate::damage::guest::{GuestMem, ONE, ZERO};
 use crate::projectile_hit::fpu::Fpu;
@@ -53,6 +55,10 @@ use crate::xmm::Xmm;
 /// Bytes of the frame below the entry's `ESP`: the locals, the four saved
 /// registers and the return address.
 pub const FRAME_BYTES: u32 = 0x10c;
+/// Retail's `ESP` at the entry of `1e5bb0` and `1e6360`, below `sp`: their
+/// stack words and the return address.
+const PREPARE_ARGS: u32 = 21 * 4 + 4;
+const STATE2_ARGS: u32 = 2 * 4 + 4;
 
 /// The guest functions.
 pub mod addr {
@@ -64,21 +70,11 @@ pub mod addr {
     pub const SWEEP: u32 = 0x0016_97c0;
     pub const SEAT_CLEARANCE: u32 = 0x000d_f5f0;
     pub const SEAT_AIM: u32 = 0x000d_f380;
-    pub const CROUCH_GATE: u32 = 0x000d_fa60;
     pub const IMPORT_FRACTION: u32 = 0x000d_1210;
-    pub const CROUCH_FORCED: u32 = 0x000e_0dc0;
-    pub const VECTORS: u32 = 0x000e_59e0;
-    pub const POST_STATE_GATE: u32 = 0x000e_4050;
     pub const NORMALIZE: u32 = 0x0003_0bf0;
     pub const REFERENCE: u32 = 0x0011_d090;
     pub const BODY_VELOCITY: u32 = 0x001d_0870;
     pub const COMPONENT: u32 = 0x001c_d510;
-    pub const PREPARE: u32 = 0x001e_5bb0;
-    pub const STATE1: u32 = 0x001e_6120;
-    pub const STATE2: u32 = 0x001e_6360;
-    pub const STATE3: u32 = 0x001e_67a0;
-    pub const STATE4: u32 = 0x001e_6850;
-    pub const STATE5: u32 = 0x001e_67f0;
     pub const DIFFICULTY_SCALE: u32 = 0x001e_96a0;
 }
 use addr as a;
@@ -188,8 +184,8 @@ pub async fn movement_input<H: Callout>(h: &mut H, entry: u32, object: u32, out:
             if b != 0 && h.read_u8(s(0x38)) == 0 {
                 let globals = h.read_u32(at::GAME_GLOBALS);
                 let g = h.read_u32(globals.wrapping_add(0x134));
-                let r = call!("movement crouch gate dfa60", GuestCall::new(a::CROUCH_GATE).eax(object).ebx(body).esi(g).edi(object));
-                x.r[0] = f32::from_bits(r.xmm0 as u32);
+                // `dfa60` (`movement_callees::crouch_gate`) leaves the gate in `xmm0`.
+                super::movement_callees::crouch_gate(h, sp.wrapping_sub(4), object, &mut x).await;
                 x.r[1] = h.f32_at(body.wrapping_add(0x2e4));
                 x.mul(1, h.f32_at(g.wrapping_add(0x78)));
                 x.r[5] = h.f32_at(ONE);
@@ -266,7 +262,7 @@ pub async fn movement_input<H: Callout>(h: &mut H, entry: u32, object: u32, out:
     h.write_u8(s(0x70), aim_bit);
 
     // The prepare: 21 stack words, first first.
-    let gate = call!("movement post state gate e4050", GuestCall::new(a::POST_STATE_GATE).eax(object).ebx(body).edi(object)).eax;
+    let gate = u32::from(super::post::landing_at(h, h.body(guest_layout::Datum(object))));
     let flags3 = (h.read_u32(body.wrapping_add(0x148)) >> 3) & 0xffff_ff01;
     let args = [
         object,
@@ -292,18 +288,8 @@ pub async fn movement_input<H: Callout>(h: &mut H, entry: u32, object: u32, out:
         h.read_u32(s(0x9c)),
     ];
     let state_at = body.wrapping_add(0x3dc);
-    let prepared = call!(
-        "movement prepare 1e5bb0",
-        GuestCall::new(a::PREPARE)
-            .eax(part)
-            .ecx(state_at)
-            .edx(h.read_u32(body.wrapping_add(0xb4)))
-            .ebx(body)
-            .esi(state_at)
-            .edi(out)
-            .xmm0(u128::from(x.r[5].to_bits()))
-            .args(args)
-    );
+    let regs = PrepareRegs { part, state_at, unit: h.read_u32(body.wrapping_add(0xb4)), out, scale: x.r[5].to_bits() };
+    movement_block::prepare(h, sp.wrapping_sub(PREPARE_ARGS), &mut x, regs, &args).await;
 
     match h.read_u8(state_at) {
         1 => {
@@ -315,37 +301,27 @@ pub async fn movement_input<H: Callout>(h: &mut H, entry: u32, object: u32, out:
             x.mul(0, m);
             let crouch = u32::from(h.read_u8(body.wrapping_add(0x348)) >> 7);
             let seat = u32::from(h.read_u32(part.wrapping_add(0x70)) == 0x0600_0085);
-            let call = GuestCall::new(a::STATE1)
-                .eax(out)
-                .edx(state_at)
-                .xmm0(u128::from(x.r[0].to_bits()))
-                .args([h.read_u32(s(0x38)), (def & !0xff) | seat, crouch, h.read_u32(body.wrapping_add(0x2c4))]);
-            call!("movement state 1 1e6120", call);
+            let args = [h.read_u32(s(0x38)), (def & !0xff) | seat, crouch, h.read_u32(body.wrapping_add(0x2c4))];
+            let xmm0 = x.r[0].to_bits();
+            movement_block::state1(h, &mut x, out, state_at, xmm0, args);
         }
         2 => {
-            // dc9aa dispatches in EDX, leaving the result of 1e5bb0 in EAX.
-            let call = GuestCall::new(a::STATE2)
-                .eax(prepared.eax)
-                .edi(out)
-                .ebx(body)
-                .xmm0(u128::from(h.read_u32(body.wrapping_add(0x3a0))))
-                .args([object, h.read_u32(body.wrapping_add(0x2c4))]);
-            call!("movement state 2 1e6360", call);
+            let scale = h.read_u32(body.wrapping_add(0x3a0));
+            let blend = h.read_u32(body.wrapping_add(0x2c4));
+            movement_block::state2(h, sp.wrapping_sub(STATE2_ARGS), &mut x, out, scale, object, blend).await;
         }
         3 => {
             let flag = u32::from(h.read_u8(body.wrapping_add(0x34b)) != 0);
-            let call = GuestCall::new(a::STATE3).eax(state_at).ecx(out).args([1, (prepared.eax & !0xff) | flag]);
-            call!("movement state 3 1e67a0", call);
+            movement_block::state3(h, state_at, out, 1, flag);
         }
         6 => seat_aim(h, &mut x, &mut f, sp, object, out, body, def).await,
         4 | 5 => {
-            call!("movement vectors e59e0", GuestCall::new(a::VECTORS).eax(object).ebx(s(0x3c)).esi(s(0x74)).edi(out));
+            super::movement_callees::vectors(h, sp.wrapping_sub(4), object, s(0x3c), s(0x74), &mut x).await;
             let ecx = h.read_u32(s(0xa8));
             call!("movement body velocity 1d0870", GuestCall::new(a::BODY_VELOCITY).eax(0).ecx(ecx).edi(s(0x2c)));
             let r = call!("movement component 1cd510", GuestCall::new(a::COMPONENT).eax(s(0xa0)).ecx(part));
             let word = h.read_u32(r.eax);
-            let call = GuestCall::new(a::STATE5).eax(out).ecx(s(0x3c)).edx(s(0x74)).args([word, s(0x2c)]);
-            call!("movement state 5 1e67f0", call);
+            movement_block::state5(h, out, s(0x3c), s(0x74), word, s(0x2c));
         }
         other => {
             logging::gap!(
@@ -478,10 +454,7 @@ async fn seat_aim<H: Callout>(h: &mut H, x: &mut Xmm, f: &mut Fpu, sp: u32, obje
         h.write_u8(s(0x13), 1);
     }
     let found = h.read_u8(s(0x13));
-    call!(
-        "movement state 6 1e6850",
-        GuestCall::new(a::STATE4).eax(out).ecx(s(0x3c)).edx(u32::from(found)).ebx(body).xmm0(u128::from(h.read_u32(s(0x14)))).args([s(0x8c)])
-    );
+    movement_block::state6(h, out, s(0x3c), u32::from(found), h.read_u32(s(0x14)), s(0x8c));
 }
 
 /// `dcbe8` to `dcf76`: the sight's two sweeps from the unit's position
@@ -511,7 +484,7 @@ async fn sweep_toward<H: Callout>(h: &mut H, x: &mut Xmm, _f: &mut Fpu, sp: u32,
     let own = h.read_u32(table.wrapping_add(h.read_u32(s(0x60))).wrapping_add(8));
     let def2 = h.definition(h.read_u32(own));
     call!("movement own position b9dd0", GuestCall::new(a::POSITION).eax(object).esi(s(0x18)).ebx(body).edi(own));
-    let forced = call!("movement crouch forced e0dc0", GuestCall::new(a::CROUCH_FORCED).eax(object).esi(object).ebx(body).edi(own)).eax as u8 != 0;
+    let forced = super::post::crouch_at(h, h.body(guest_layout::Datum(object))).is_some();
     x.r[1] = 0.0;
     if !forced {
         x.r[1] = h.f32_at(own.wrapping_add(0x2c4));

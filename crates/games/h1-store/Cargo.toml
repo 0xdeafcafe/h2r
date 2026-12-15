@@ -7,6 +7,8 @@ license.workspace = true
 autotests = false
 
 [dependencies]
+# The data root's file system: std::fs natively, the page's in the browser (docs/formats/hostfs/hostfs.md).
+hostfs.workspace = true
 # The host clock and process number (`timeline::host_clock`, `process_id`): std's panic in the browser.
 timeline = { path = "../../runtime/timeline" }
 h1-map = { path = "../h1-map" }

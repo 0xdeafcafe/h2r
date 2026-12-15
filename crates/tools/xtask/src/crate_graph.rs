@@ -571,7 +571,7 @@ hand_aim_glue hand_authority hand_interact shield_hand xr_projection vr_rig vr_g
 vr_capture vr_wide frame_writer aim_hit pickup_cue grunt_carry_glue middle_finger app_control render_record vr_tuning menu_panel vr_record vr_body \
 vr_cull_snapshot stream_perf eye_wire";
 const SPLIT_RENDER: &str = "scene_glue relight hud_native hud_overlay modal_blur_glue movie_display_glue \
-loading_host flare_store lights_agent cinematic_pass vr_grip_package vr_tuning_package sky_tags sky_light_package material_look_package lightmap_state rebake_job auto_rebake dynamic_prep instance_draw debug_views live_cubes \
+loading_host flare_store lights_agent cinematic_pass vr_grip_package vr_tuning_package sky_tags sky_light_package material_look_package lightmap_state rebake_job auto_rebake dynamic_prep instance_draw terrain_draw built_light debug_views live_cubes \
 agent_spawn_view agent_flycam";
 const SPLIT_RULES: &str = "rules firefight actor_net actor_net_link objective_hud";
 const SPLIT_SB: &str = "teabag player_bot player_goto";
@@ -721,12 +721,11 @@ pub fn file_edges(txt: &str, module: &str, mp: &[String], modset: &HashSet<Strin
     }
     for mo in REFERENCE.captures_iter(txt) {
         let head = mo.get(1).unwrap();
-        let k;
-        if head.as_str() == "crate" {
+        let k = if head.as_str() == "crate" {
             if b.get(head.end()..head.end() + 2) != Some(&b"::"[..]) {
                 continue;
             }
-            k = head.end() + 2;
+            head.end() + 2
         } else {
             let nsup = head.as_str().matches("super").count();
             let start = mo.get(0).unwrap().start();
@@ -735,8 +734,8 @@ pub fn file_edges(txt: &str, module: &str, mp: &[String], modset: &HashSet<Strin
             if nsup > full_len || full_len - nsup > 0 {
                 continue; // stays inside this module
             }
-            k = head.end();
-        }
+            head.end()
+        };
         let heads: Vec<String> = if b.get(k) == Some(&b'{') {
             group_heads(txt, k)
         } else {

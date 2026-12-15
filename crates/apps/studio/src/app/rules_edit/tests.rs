@@ -136,7 +136,10 @@ fn starters_open_by_name_and_files_save_and_open() {
     ed.open_starter("slayer").unwrap();
     assert_eq!(ed.text, rules::builtin::SLAYER);
     assert_eq!(ed.title, "Slayer (built in)");
-    assert!(ed.path.is_none() && ed.dirty());
+    // An untouched starter is clean: Save writes a copy.
+    assert!(ed.path.is_none() && !ed.dirty() && ed.is_starter());
+    ed.text.push_str("\n");
+    assert!(ed.dirty() && ed.is_starter());
     ed.open_starter("Infection (example)").unwrap();
     assert!(ed.text.contains("Infection"));
     assert!(ed.open_starter("no such").unwrap_err().contains("Slayer (built in)"));
@@ -820,4 +823,44 @@ fn a_tag_path_replaces_the_string_up_to_the_cursor() {
     let choices = completion_choices(text, cursor, &items);
     let br = choices.iter().find(|c| c.label.ends_with("battle_rifle")).expect("battle rifle offered");
     assert!(br.edit.text.contains("set_loadout(p, \"objects/weapons/rifle/battle_rifle/battle_rifle\", none)"), "{}", br.edit.text);
+}
+
+/// New, Open and a starter pick share one dirty check: a script with
+/// unsaved edits waits on Save, Discard or Cancel; Cancel keeps it, a file
+/// that does not read keeps it, and a failed Save keeps both the script
+/// and the question.
+#[test]
+fn a_replacement_of_a_changed_script_waits_and_never_drops_it() {
+    let mut app = crate::app::App::new();
+    app.rules.new_blank();
+    assert!(!app.rules.busy());
+    let edited = format!("{}\n// mine\n", app.rules.text);
+    app.rules.set_text(edited.clone());
+    assert!(app.rules.busy());
+    let missing = std::env::temp_dir().join("h2-no-such-script-b11.rules");
+    for next in [Replacement::Blank, Replacement::Starter("Firefight".into()), Replacement::Path(missing.clone())] {
+        assert_eq!(app.rules_replace(next.clone()), Ok(false), "{next:?}");
+        assert_eq!(app.rules.text, edited, "{next:?} replaced the script before the choice");
+        assert_eq!(app.rules.replacing, Some(next));
+        app.rules_resolve(Resolve::Cancel).unwrap();
+        assert!(app.rules.replacing.is_none());
+        assert_eq!(app.rules.text, edited);
+    }
+    // Discard of a file that does not read leaves the script.
+    app.rules_replace(Replacement::Path(missing)).unwrap();
+    assert!(app.rules_resolve(Resolve::Discard).is_err());
+    assert_eq!(app.rules.text, edited);
+    // Save with nowhere to save keeps the script and the question.
+    app.rules_replace(Replacement::Blank).unwrap();
+    if app.edit_target().is_none() {
+        assert!(app.rules_resolve(Resolve::Save).is_err());
+        assert_eq!(app.rules.text, edited);
+        assert_eq!(app.rules.replacing, Some(Replacement::Blank));
+    }
+    app.rules_resolve(Resolve::Discard).unwrap();
+    assert_eq!(app.rules.text, BLANK);
+    assert!(!app.rules.busy());
+    // A clean script is replaced at once.
+    assert_eq!(app.rules_replace(Replacement::Starter("Firefight".into())), Ok(true));
+    assert_eq!(app.rules.title, "Firefight (built in)");
 }

@@ -2,7 +2,7 @@
 
 Status: Built.
 Code: `crates/extensions/game-core/src/map_copy_direct.rs` (`advance`, `note_start`, `observe`, `idle`, `census`), `crates/extensions/game-core/src/map_copy.rs` (`paced_direct`), `crates/runtime/vfs/src/lib.rs` (`format_cache_device`, `blank_slots`, `note_slot_source`, `slot_removed`), `crates/runtime/vfs/src/host.rs` (`format_keeping`). Tests: `map_copy_direct::tests`, `crates/runtime/vfs/tests/storage.rs` (`the_cache_format_keeps_unchanged_slots_and_empties_the_slots_below`).
-Switch: `map-copy.direct`, `map-copy.keep` (both on by default for a player's boot), listed in [switches.md](switches.md).
+Switch: `map-copy.direct`, `map-copy.alias`, `map-copy.keep` (all on by default for a player's boot), listed in [switches.md](switches.md).
 
 Two ways a player's game spends less time on retail's cache-slot copy
 ([cache-slots.md](cache-slots.md)) while the game sees the results of its
@@ -44,6 +44,13 @@ lobby, at the last chunk. The last chunk is the game's: its job, its
 checksum, the compare with the header and the states after the payload.
 A read or write that moves less than a chunk stops the host at that chunk
 with nothing recorded for it, says so once (a `map_copy` warning naming the payload offset and the file's error, kept for `map_copy_direct::last_stop`), and the game copies the rest. The game meets the same read error at that chunk, and its copy fails with no word of why: the source's own line names the file (for a store level, `level maps: <path>: <raw hash and range>`).
+
+With `map-copy.alias` (on by default) the slot is bound as a VFS view of
+the source instead, and the host writes none of the payload: see
+[The copy machine binds the view](cache-slots.md#the-copy-machine-binds-the-view).
+The copy described here is what a bind that fails falls back to. A slot
+that was a view is not kept across launches: its file's header is the
+zeroed one, so the sample digest at N:'s next format does not match.
 
 `0x55bf24` is the copy's priority, not the map's type: the request's
 argument to `0x213d20`, raised in place when a caller asks again for the
@@ -151,3 +158,66 @@ screen, and a level played last time is copied again.
 - **Exactness.** The guest sees what a retail boot sees after a copy it
   made itself with the same bytes; the header's FILETIME is the one the
   copy stamped, which orders eviction between campaign slots only.
+
+### Bound slots across launches
+
+A slot the copy machine binds as a view of its source
+([slot views](cache-slots.md#slot-views)) holds no payload in its host
+file, so the kept-copy check above cannot judge it. Its binding is
+recorded instead and comes back with it. Code: `crates/runtime/vfs/src/lib.rs`
+(`persist_view`, `restore_view`, `restorable_views`, `slot_checksum`),
+`crates/runtime/vfs/src/state.rs` (`SavedView`).
+
+| Record | Where | Written |
+|---|---|---|
+| The binding: source volume, path, `v<SLOT_FORMAT> <identity>`, capacity | `<data>/metadata/slot-views/<partition>/<slot file>` | at the bind and at each write to the header overlay (the game's publish) |
+| The header overlay (0x800 bytes) | beside it, `<slot file>.header` | the same |
+| The payload checksum, by `v<SLOT_FORMAT> <identity> <from> <to>` | `<data>/metadata/slot-checksums/<hash of the key>` | when the first copy of a source completes it (`map_copy_direct::cache_checksum`) |
+
+```
+launch n    bind (state 11) -> record; publish header -> record + header
+launch n+1  N: format: record holds?  yes: keep the slot file (and empty the slots below)
+                                      no:  drop the record; the slot is copied
+            0x213970 opens the slot -> bound again, header put back
+                                    -> "vfs: slot N: bound (... nothing copied)"
+```
+
+- **When a record holds** (`Vfs::view_record`): `map-copy.keep` is on, the
+  row's capacity now (`vfs::Config::bindable_slots`, every row's word as
+  `campaign_cache::configure` leaves it, empty without `map-copy.alias`)
+  is the recorded one, the source's volume is mounted, its identity is the
+  recorded one and the header file is whole. Any other record is removed
+  and named once: `vfs: slot N: not bound again, it is copied: <why>`.
+- **At N:'s format** (`format_cache_device`) a slot whose record holds is
+  kept with its slot-sources record, without the sample-digest check of
+  its empty host file (`unchanged_slots` skips it), and counts as kept
+  for the slots below it (`blank_slots`).
+- **The bind comes back as the title opens the slot file**, existing
+  (`open_resolved`, `CreateInformation::Opened`): the boot's slot pass on
+  N:, and the first open on Z:, which is not formatted. A slot file the
+  title creates or overwrites drops its record; so do `unbind_slot_view`
+  (the next payload into the slot), its deletion and a plain format. A
+  map larger than a raised slot's host file
+  ([rows past the host files](cache-slots.md#rows-past-the-host-files))
+  comes back only this way.
+- **The checksum** is read through `PayloadFiles::stored_checksum`
+  (`Kernel::slot_checksum`) when the process has none in memory, so the
+  first copy of a source in a new process reads only its last chunk.
+- **Snapshots** carry the bindings and their headers (`VfsState::views`,
+  kernel snapshot version 5): a load binds exactly the saved views,
+  checking each source's identity (a changed one refuses the load,
+  `StateError::ViewSource`), drops any other, and rewrites the records to
+  match. Carrying them is a smaller change than rebinding from the records,
+  which hold the latest binding, not the snapshot's.
+- **Off.** Without `map-copy.keep` nothing is recorded or restored and
+  N:'s format removes the records; without `map-copy.alias` the rows are
+  not bindable and every record is dropped at the format.
+
+Tests: `crates/runtime/vfs/tests/slot_view.rs`
+(`a_bound_slot_comes_back_bound_after_a_relaunch`,
+`a_changed_source_drops_the_binding_and_the_slot_is_copied_again`,
+`the_cache_format_keeps_a_bound_slot_and_it_binds_again`,
+`a_slot_checksum_outlives_its_process`,
+`a_snapshot_restore_serves_the_bound_payload`), `map_copy_direct::tests`
+(`a_stored_checksum_makes_a_new_processes_first_copy_instant`),
+`campaign_cache::tests` (the bindable rows).

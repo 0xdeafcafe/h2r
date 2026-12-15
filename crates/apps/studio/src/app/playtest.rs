@@ -198,6 +198,50 @@ pub struct Batch {
     pub parallel: usize,
 }
 
+/// Where a match that gave no result died (docs/apps/studio/playtest.md,
+/// "Where a run died").
+#[derive(Clone, Debug, PartialEq)]
+pub struct Died {
+    /// The sim's run directory name of the match.
+    pub run: String,
+    /// The trial: the game type, seed and leg, as `slayer s3` or
+    /// `slayer s3 swapped`.
+    pub trial: String,
+    /// The last tick of the match's trace, when one was written.
+    pub tick: Option<u32>,
+    /// How far it got: `not started`, `playing`, `writing`, `report` or
+    /// `bounce block`.
+    pub phase: String,
+    /// How it ended: the child's exit status, or what the files said.
+    pub outcome: String,
+    /// Wall seconds from the batch's start.
+    pub wall_s: f32,
+}
+
+impl Died {
+    /// The `phase` of a match whose source said only why: where it got is
+    /// unknown.
+    pub const ENDED: &'static str = "ended";
+
+    /// `trial` as the match is named in a report.
+    pub fn trial_name(job: &JobId) -> String {
+        let leg = if job.swapped { " swapped" } else { "" };
+        format!("{} s{}{leg}", job.game_type, job.seed)
+    }
+
+    /// A match whose source said only why.
+    pub fn said(job: &JobId, wall_s: f32, why: &str) -> Died {
+        Died {
+            run: String::new(),
+            trial: Died::trial_name(job),
+            tick: None,
+            phase: Died::ENDED.into(),
+            outcome: why.to_owned(),
+            wall_s,
+        }
+    }
+}
+
 /// A match that ended.
 #[derive(Clone, Debug)]
 pub struct Finished {
@@ -207,6 +251,8 @@ pub struct Finished {
     pub trace: Result<Trace, String>,
     /// A superbounce match's `bounce` block of its report.
     pub bounce: Option<BounceReport>,
+    /// Where it died, when it gave no result and the source can say.
+    pub died: Option<Died>,
 }
 
 /// What a run needs of the world: the build, the mesh and the sim.
@@ -283,6 +329,7 @@ pub struct Run {
     bounce: Arc<Vec<(JobId, BounceReport)>>,
     practice: Arc<OnceLock<PracticeBatch>>,
     failed: Vec<(JobId, String)>,
+    died: Vec<(JobId, Died)>,
     started_s: f64,
     last_s: f64,
 }
@@ -299,6 +346,11 @@ impl Run {
 
     pub fn failed(&self) -> &[(JobId, String)] {
         &self.failed
+    }
+
+    /// Where each failed match died.
+    pub fn died(&self) -> &[(JobId, Died)] {
+        &self.died
     }
 
     /// Practice needs seeds with finished attempts to assess repeatability.
@@ -612,6 +664,7 @@ impl Runner {
             bounce: Arc::new(Vec::new()),
             practice: Arc::default(),
             failed: Vec::new(),
+            died: Vec::new(),
             started_s: now_s,
             last_s: now_s,
         });
@@ -635,8 +688,10 @@ impl Runner {
             }
             match f.trace {
                 Ok(_) if f.job.game_type == SUPERBOUNCE && f.bounce.is_none() => {
-                    run.failed
-                        .push((f.job, "the match's report has no bounce block".into()));
+                    let why = "the match's report has no bounce block";
+                    let died = f.died.unwrap_or_else(|| Died::said(&f.job, f.wall_s, why));
+                    run.died.push((f.job.clone(), died));
+                    run.failed.push((f.job, why.into()));
                 }
                 Ok(t) => {
                     if let Some(b) = f.bounce {
@@ -645,7 +700,11 @@ impl Runner {
                     }
                     Arc::make_mut(&mut run.traces).push((f.job, t));
                 }
-                Err(why) => run.failed.push((f.job, why)),
+                Err(why) => {
+                    let died = f.died.unwrap_or_else(|| Died::said(&f.job, f.wall_s, &why));
+                    run.died.push((f.job.clone(), died));
+                    run.failed.push((f.job, why));
+                }
             }
         }
         if run.done() >= run.total() {

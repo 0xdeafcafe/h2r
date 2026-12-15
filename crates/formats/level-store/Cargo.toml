@@ -9,6 +9,8 @@ license.workspace = true
 doc = ["games/h1/asset-store.md"]
 
 [dependencies]
+# The data root's file system: std::fs natively, the page's in the browser (docs/formats/hostfs/hostfs.md).
+hostfs.workspace = true
 map.workspace = true
 tags.workspace = true
 serde.workspace = true

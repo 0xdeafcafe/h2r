@@ -14,6 +14,8 @@ use crate::edit::def_of;
 use crate::level_sandbox::*;
 use crate::level_sandbox::level_of_stem;
 use content::LevelId;
+use crate::builders::BUILDERS_VERSION;
+use crate::level::image_paths;
 use crate::level_tests::temp;
 use crate::sandbox::{Resolved, Sandbox, resolve};
 
@@ -134,7 +136,7 @@ struct Fx {
 
 impl Drop for Fx {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(self.root.parent().unwrap());
+        let _ = hostfs::remove_dir_all(self.root.parent().unwrap());
     }
 }
 
@@ -164,10 +166,10 @@ fn write_entry(root: &std::path::Path, stem: &str, scenario: TagKey, source: lev
         info: Default::default(),
     };
     let dir = root.join(Game::Halo1.dir());
-    std::fs::create_dir_all(dir.join("levels")).unwrap();
-    std::fs::write(dir.join("levels").join(format!("{stem}.toml")), entry.to_toml()).unwrap();
+    hostfs::create_dir_all(dir.join("levels")).unwrap();
+    hostfs::write(dir.join("levels").join(format!("{stem}.toml")), entry.to_toml()).unwrap();
     let levels = LevelEntry::list_in(Game::Halo1, root).into_iter().map(|e| (e.stem.clone(), e)).collect();
-    std::fs::write(dir.join("revision"), level_store::revision("", &levels)).unwrap();
+    hostfs::write(dir.join("revision"), level_store::revision("", &levels)).unwrap();
 }
 
 /// An invented store: the sandboxes' tags; Halo 2's globals (the units of
@@ -176,7 +178,10 @@ fn write_entry(root: &std::path::Path, stem: &str, scenario: TagKey, source: lev
 /// that places a Halo 2 item `bb` has no row for, and a level `bad` whose
 /// weapon is missing from the store.
 fn fixture(name: &str) -> Fx {
+    #[cfg(not(target_arch = "wasm32"))]
     let dir = temp(name);
+    #[cfg(target_arch = "wasm32")]
+    let dir = PathBuf::from("/data").join(name);
     let root = dir.join("tags");
     let mut repo = tags::repo::TagRepo::create(&root).unwrap();
     for (g, p) in [
@@ -493,7 +498,7 @@ fn fixture(name: &str) -> Fx {
     }
     // `bad`'s weapon goes missing after the import.
     let gone = repo.path_of(&k("weap", "b\\broken"), None);
-    std::fs::remove_file(gone).unwrap();
+    hostfs::remove_file(gone).unwrap();
     let set = resolve(
         vec![
             Sandbox::parse("aa.sandbox.yaml", AA).unwrap(),
@@ -1421,20 +1426,90 @@ fn level_sandbox_a_native_file_without_a_manifest_is_the_discs_bytes() {
     assert_eq!(own.id, a.id);
 }
 
+/// A copy of image `id` under another id, its entry stamped `age` seconds
+/// before now and edited by `edit`.
+fn copy_image(fx: &Fx, id: &LevelId, other: &str, age: u64, edit: impl FnOnce(&mut ImageEntry)) -> LevelId {
+    let to: LevelId = other.parse().unwrap();
+    let (sp, xp) = image_paths(&fx.images, id);
+    let (tsp, txp) = image_paths(&fx.images, &to);
+    hostfs::copy(&sp, &tsp).unwrap();
+    hostfs::copy(&xp, &txp).unwrap();
+    let mut entry = read_entry(&fx.images, id).unwrap();
+    edit(&mut entry);
+    let path = entry_path(&fx.images, &to);
+    hostfs::write(&path, serde_json::to_vec(&entry).unwrap()).unwrap();
+    let when = std::time::SystemTime::now() - std::time::Duration::from_secs(age);
+    std::fs::File::options().write(true).open(&path).unwrap().set_modified(when).unwrap();
+    to
+}
+
 #[test]
 fn level_sandbox_sweep_drops_images_of_another_revision() {
     let fx = fixture("sweep");
     let a = fx.assemble("a10", "bb").unwrap();
     let h2 = fx.assemble("a10", "aa").unwrap();
-    assert_eq!(a.entry.as_ref().unwrap().revision.len(), 64, "{:?}", a.entry);
+    let entry = a.entry.as_ref().unwrap();
+    assert_eq!(entry.revision.len(), 64, "{:?}", a.entry);
+    assert_eq!(entry.revisions.get("halo1"), Some(&entry.revision));
+    assert_eq!((entry.builders, entry.build), (BUILDERS_VERSION, SANDBOX_BUILD_VERSION));
     // The current revision keeps both.
-    let rev = level_store::read_revision(level_store::key::Game::Halo1, &fx.root);
-    assert!(sweep(&fx.images, rev.as_deref()).is_empty());
+    assert!(sweep(&fx.images, &fx.root).is_empty());
     // Another revision drops the images built from the old one.
-    let gone = sweep(&fx.images, Some("not the revision"));
+    let revision = fx.root.join("halo1").join("revision");
+    let old = std::fs::read_to_string(&revision).unwrap();
+    std::fs::write(&revision, "not the revision").unwrap();
+    let gone = sweep(&fx.images, &fx.root);
     assert_eq!(gone.len(), 2, "{gone:?} for {:?} and {:?}", a.id, h2.id);
     assert!(read_entry(&fx.images, &a.id).is_none());
+    std::fs::write(&revision, old).unwrap();
     assert!(fx.assemble("a10", "bb").unwrap().built, "rebuilt");
+}
+
+#[test]
+fn level_sandbox_sweep_keeps_one_image_of_a_level_at_one_revision() {
+    // Halo 1 levels built twice at the same revision (another id, as after
+    // another package set): the newest stays.
+    let fx = fixture("sweep-dupes");
+    let a = fx.assemble("a10", "bb").unwrap();
+    let dupe = |n: char| n.to_string().repeat(64);
+    let older = copy_image(&fx, &a.id, &dupe('1'), 3600, |_| {});
+    let oldest = copy_image(&fx, &a.id, &dupe('2'), 7200, |_| {});
+    // Another sandbox of the level is not a duplicate.
+    let other = copy_image(&fx, &a.id, &dupe('3'), 7200, |e| e.sandbox = "aa".into());
+    let gone = sweep(&fx.images, &fx.root);
+    assert_eq!(gone.iter().copied().collect::<BTreeSet<_>>(), BTreeSet::from([older, oldest]));
+    assert!(read_entry(&fx.images, &a.id).is_some() && read_entry(&fx.images, &other).is_some());
+    assert!(!image_paths(&fx.images, &older).1.exists());
+    assert!(sweep(&fx.images, &fx.root).is_empty());
+}
+
+#[test]
+fn level_sandbox_sweep_compares_each_games_revision_and_the_builder() {
+    let fx = fixture("sweep-games");
+    let a = fx.assemble("a10", "bb").unwrap();
+    let h3 = fx.root.join("halo3");
+    std::fs::create_dir_all(&h3).unwrap();
+    std::fs::write(h3.join("revision"), "three").unwrap();
+    let h1 = a.entry.as_ref().unwrap().revision.clone();
+    // A mixed image: both games current.
+    let mixed = copy_image(&fx, &a.id, &"4".repeat(64), 10, |e| {
+        e.level = "mixed".into();
+        e.revision = format!("{h1}+three");
+        e.revisions = BTreeMap::from([("halo1".into(), h1.clone()), ("halo3".into(), "three".into())]);
+    });
+    // Halo 3's moved on, Halo 1's did not.
+    let behind = copy_image(&fx, &a.id, &"5".repeat(64), 10, |e| {
+        e.level = "behind".into();
+        e.revisions = BTreeMap::from([("halo1".into(), h1.clone()), ("halo3".into(), "two".into())]);
+    });
+    // An old builder.
+    let builder = copy_image(&fx, &a.id, &"6".repeat(64), 10, |e| {
+        e.level = "builder".into();
+        e.builders = BUILDERS_VERSION - 1;
+    });
+    let gone: BTreeSet<_> = sweep(&fx.images, &fx.root).into_iter().collect();
+    assert_eq!(gone, BTreeSet::from([behind, builder]));
+    assert!(read_entry(&fx.images, &mixed).is_some() && read_entry(&fx.images, &a.id).is_some());
 }
 
 #[test]
@@ -1459,6 +1534,44 @@ fn level_sandbox_the_vfs_builds_give_the_ids_they_build() {
     let other = levels.id("a10", "bb").unwrap().unwrap();
     assert_ne!(other, id);
     assert!(levels.image("bad", "bb").is_err());
+}
+
+/// Exercise the same path as a page with the two sandbox definitions
+/// and imported tags, but no precomputed catalogue or image.
+#[test]
+fn level_sandbox_reopens_a_qualified_level_through_the_vfs() {
+    use std::io::Read;
+    use vfs::level_map::LevelBuilds as _;
+
+    hostfs::scoped(Arc::new(hostfs::MemFs::new()), || {
+        let mut fx = fixture("vfs-reopen");
+        fx.set = crate::sandbox::resolve_in(
+            vec![
+                Sandbox::parse("aa.sandbox.yaml", AA).unwrap(),
+                Sandbox::parse("bb.sandbox.yaml", BB).unwrap(),
+            ],
+            &fx.root,
+        )
+        .unwrap();
+        let mut levels = SandboxLevels::new(
+            fx.root.clone(),
+            fx.images.clone(),
+            fx.set.clone(),
+            Vec::<crate::Loaded>::new(),
+        );
+        let image = levels.image("halo1_a10", NATIVE).unwrap().unwrap();
+        let id = image.id.parse().unwrap();
+        assert_eq!(read_entry(&fx.images, &id).unwrap().sandbox, "bb");
+        let hit = fx.assemble("halo1/a10", NATIVE).unwrap();
+        assert_eq!(hit.id, id);
+        assert!(!hit.built);
+        let mut file = vfs::store_map::open_image("halo1_a10", &image, fx.root.join("raw")).unwrap();
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes).unwrap();
+        assert_eq!(content_hash::Sha256::of(&bytes).to_string(), file.file_hash());
+        let map = Map::from_reader(Cursor::new(bytes)).unwrap();
+        assert!(names(&map).contains(r"b\mp"));
+    });
 }
 
 #[test]
@@ -1980,9 +2093,11 @@ fn level_of(cache_type: map::CacheType, game: Option<level_store::key::Game>) ->
 #[test]
 fn store_campaign_levels_use_the_native_campaign_limit() {
     use map::CacheType::{Campaign, Multiplayer};
-    let native = u64::from(map::writer::NATIVE_STORE_CAMPAIGN_FILE_LIMIT);
+    // Slot views are on until the boot says otherwise (`set_slot_views`),
+    // as `map-copy.alias` is: the campaign row is the view's 700 MiB.
+    let native = u64::from(map::writer::VIEW_STORE_CAMPAIGN_FILE_LIMIT);
     let retail = map::writer::cache_size_limit(Campaign).unwrap();
-    assert!(native > u64::from(map::writer::NATIVE_CAMPAIGN_FILE_LIMIT));
+    assert!(native > u64::from(map::writer::NATIVE_STORE_CAMPAIGN_FILE_LIMIT));
     assert_eq!(retail, 280 << 20);
     let h1 = Some(level_store::key::Game::Halo1);
     assert_eq!(file_size_limit(&level_of(Campaign, h1)), Some(native));
@@ -1993,7 +2108,7 @@ fn store_campaign_levels_use_the_native_campaign_limit() {
     // A retail Halo 2 level built under another game's sandbox (Zanzibar
     // under halo3) is served from the same grown slot.
     assert_eq!(file_size_limit(&level_of(Multiplayer, None)), store_mp);
-    assert!(store_mp.unwrap() > u64::from(map::writer::NATIVE_MULTIPLAYER_FILE_LIMIT));
+    assert!(store_mp > Some(u64::from(map::writer::NATIVE_MULTIPLAYER_FILE_LIMIT)));
     let cairo = level_of_stem("01b_spacestation", Campaign);
     assert_eq!(file_size_limit(&cairo), Some(native));
     assert_eq!(file_size_limit(&level_of(map::CacheType::MainMenu, None)), None);

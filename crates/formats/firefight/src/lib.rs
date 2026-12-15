@@ -13,14 +13,16 @@ mod def;
 pub mod director;
 pub mod scoring;
 pub mod script;
+pub mod spot;
 mod validate;
 mod wire;
 
 pub use content_hash::Sha256;
 pub use def::*;
-pub use director::{Command, Outcome, PlayerKill, Settings};
+pub use director::{Command, NO_ZONE, Outcome, PlayerKill, Settings};
 pub use scoring::ScoreReason;
 pub use script::ScriptRefusal;
+pub use spot::{Route, Spot, SpotRefusal};
 pub use validate::{HOST_ACTOR_CAPS, Limits, validate};
 
 /// The Firefight map kit's version (`firefight_kit` writes it into the map

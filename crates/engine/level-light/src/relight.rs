@@ -355,7 +355,7 @@ impl ObjectLight {
 /// What `engine::sim_lightmap::bundle::PageLight` asks of it; the game
 /// (`game-render`) implements the trait over these three.
 impl ObjectLight {
-    pub fn light(&self, page: i32, u: f32, v: f32, point: Option<[f32; 3]>) -> Option<[f32; 3]> {
+    pub fn light(&self, page: i32, u: f32, v: f32, _point: Option<[f32; 3]>) -> Option<[f32; 3]> {
         if !native_render::options::lightmaps_rebaked() {
             return None;
         }

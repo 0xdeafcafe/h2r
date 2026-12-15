@@ -50,7 +50,7 @@ recipe and lists the keys it takes.
 | `ios`, `iphone`, `ipad`, `tvos` | Release app (unsigned unless `team=` is supplied) in `ship/platform/<ios or tvos>/DerivedData/Build/Products` | Xcode, device SDK, rust-src |
 | `quest`, `quest-viewer` | Standalone APK and disc pack, or streaming viewer APK | [Android tools](../h2host/quest.md) |
 | `windows-dll [iso= out=]` | `ship/platform/windows/env.sh`, then `H2_EMIT_TARGET=windows cargo h2 build` into `out` (default `$TMPDIR/h2windows-gen`): `h2game.dll` and its stamp | llvm@22, lld@22, xwin and its splat |
-| `xbox [maps= module= iso= mappack= halo1= halo3= keys=]` | `ship/platform/xbox/build.sh`: the signed `h2recomp.msix` | as `windows-dll`, plus makemsix, osslsigncode, openssl |
+| `xbox [maps= module= iso= mappack= halo1= halo3= custom= customdata= keys=]` | `ship/platform/xbox/build.sh`: the signed `h2recomp.msix` | as `windows-dll`, plus makemsix, osslsigncode, openssl |
 | `xbox-deploy [ip=]` | `ship/platform/xbox/deploy.sh` with `H2_XBOX=ip` (default: `H2_XBOX`) | a console in Dev Mode, its Device Portal password in the keychain |
 | `test [cargo args]` | `cargo test --workspace` | Rust |
 | `check [--fix \| --crate NAME]` | `scripts/check.sh`: fmt, clippy, tests | Rust |
@@ -59,7 +59,8 @@ recipe and lists the keys it takes.
 
 ### Device actions
 
-In Studio, open **Home → [Device builds](../studio/home.md#device-builds)**.
+In Studio, open **Devices** in the global bar
+([device builds](../studio/agent-api/agent-api-workspace.md#device-builds)).
 Choose a target and action, then check the command before starting.
 The panel and the terminal use the same recipes. The job log stays in
 Studio if you switch pages.
@@ -108,6 +109,13 @@ Only enable the Xbox agent on a trusted network.
 - `halo1=` and `halo3=` take absolute ISO paths. Include either or both
   explicitly on standalone Quest, Apple or Xbox with `maps=all`. For
   `maps=external`, supply extra discs on `ios-data` or `tvos-data`.
+- `custom=NAME[,NAME…]` carries custom maps, the packages Studio made or
+  imported under `customdata=`, the absolute data root that holds their
+  `maps` folder. Same targets, actions and `maps=` rule as `halo1=`. The
+  pack step (`ship/platform/pack-content.sh`) copies each package's
+  `manifest.toml`, the files it names (each hashed file checked against
+  its manifest, so a stale map stops the build) and the newest baked
+  lightmap bundle of each BSP. Studio's receipts and sources stay behind.
 - `team=ABC1234567` selects an Apple team for this build or install.
   Use your 10-character team ID and sign in to Xcode. A build with no
   team is unsigned. An install with no team uses `DEVELOPMENT_TEAM` in
@@ -302,8 +310,17 @@ about it ([ghidra.md](ghidra.md)).
 
 ## CI
 
-Public code builds in CI on every push to `master` and pull request, one
-workflow per platform: [buck.yml](../../../.github/workflows/buck.yml)
+Public code builds in CI, one workflow per platform. Every push to
+`master` runs the short set: the repo checks and the wasm32 check
+(`ci.yml`), the Buck rules check (`buck.yml`, job `rules`) and the Linux
+host (`linux.yml`, clippy over the workspace and tests, reporting
+warnings without failing on them). The long set runs every six hours on
+`master`'s head, on pull requests and on manual dispatch: the macOS clippy
+and tests (`ci.yml`, job `macos`), the Buck build, Windows, iOS, Xbox and
+the XBE check. No workflow cancels or queues behind another run, so every
+push reports.
+
+The workflows: [buck.yml](../../../.github/workflows/buck.yml)
 (`//crates/apps/cli:h2` through Buck2, and `go -C scripts/buck run . update --check`,
 [buck.md](../../dev/buck.md#ci)), [ios.yml](../../../.github/workflows/ios.yml)
 ([ios.md](../h2host/ios.md#ci)), [xbox.yml](../../../.github/workflows/xbox.yml)

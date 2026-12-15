@@ -195,7 +195,7 @@ pub fn is_listed_race(v: &RaceVariant, ir: &rules::Ir) -> bool {
 /// ([`is_listed_race`]) and is not written. Returns the files' names.
 pub fn write(dir: &std::path::Path) -> Result<Vec<String>, String> {
     let (ir, _) = rules::ship(rules::builtin::RACE).map_err(|e| format!("{SCRIPT}: {e}"))?;
-    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    hostfs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let mut out = Vec::new();
     for v in RaceVariant::builtins() {
         if is_listed_race(&v, &ir) {
@@ -204,7 +204,7 @@ pub fn write(dir: &std::path::Path) -> Result<Vec<String>, String> {
         let b = v.bundle(rules::builtin::RACE)?;
         let name = format!("Halo 1 {}", portable::file_name(&b.name));
         let path = dir.join(&name);
-        std::fs::write(&path, b.canonical() + "\n")
+        hostfs::write(&path, b.canonical() + "\n")
             .map_err(|e| format!("{}: {e}", path.display()))?;
         out.push(name);
     }

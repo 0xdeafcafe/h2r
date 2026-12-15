@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 
+use hostfs::PathExt as _;
 use map::FourCC;
 use serde::{Deserialize, Serialize};
 use tags::repo::TagKey;
@@ -85,7 +86,7 @@ pub fn level_dir(game_dir: &std::path::Path, stem: &str) -> std::path::PathBuf {
 pub fn clouds_path(root: &std::path::Path, stem: &str) -> Option<std::path::PathBuf> {
     let (game, entry) = LevelEntry::find(root, stem).ok().flatten().or_else(|| {
         // A map name that is the scenario's basename and not the stem.
-        Game::ALL.into_iter().find_map(|g| {
+        Game::all().into_iter().find_map(|g| {
             LevelEntry::list_in(g, root)
                 .into_iter()
                 .find(|e| e.scenario.path.rsplit('\\').next().is_some_and(|b| b.eq_ignore_ascii_case(stem)))
@@ -95,10 +96,16 @@ pub fn clouds_path(root: &std::path::Path, stem: &str) -> Option<std::path::Path
     Some(level_dir(&root.join(game.dir()), &entry.stem).join(CLOUDS_FILE))
 }
 
-/// The level's picture in its folder ([`level_dir`]), as the import wrote it:
-/// a PNG (Halo 1's cards, `workspace::card::destinations`) or the JPEG a
-/// Halo 3 disc keeps. The map list reads the first that exists.
-pub const PREVIEW_FILES: [&str; 2] = ["preview.png", "preview.jpg"];
+/// The level's picture its own game's menu shows, as the import took it from
+/// the game's files (Halo 1's `ui.map` menu bitmaps, `h1_convert::ui::menu_preview`):
+/// the picture every list shows first (docs/games/h1/level-cards.md).
+pub const MENU_PICTURE: &str = "menu.png";
+
+/// The level's picture in its folder ([`level_dir`]), best first: the game's
+/// own menu picture ([`MENU_PICTURE`]), a rendered card or a user's picture
+/// (`preview.png`, Halo 1's rendered cards, `workspace::card::destinations`),
+/// or the JPEG a Halo 3 disc keeps. The map list reads the first that exists.
+pub const PREVIEW_FILES: [&str; 3] = [MENU_PICTURE, "preview.png", "preview.jpg"];
 
 /// A campaign insertion described by the level. Neither the slot nor
 /// the preload zone specifies a spawn or a script progression index.
@@ -145,7 +152,7 @@ impl LevelInfo {
 /// first of [`PREVIEW_FILES`] that is a file, `None` when the level has none.
 pub fn preview_path(game_dir: &std::path::Path, stem: &str) -> Option<std::path::PathBuf> {
     let dir = level_dir(game_dir, stem);
-    PREVIEW_FILES.iter().map(|f| dir.join(f)).find(|p| p.is_file())
+    PREVIEW_FILES.iter().map(|f| dir.join(f)).find(|p| p.fs_is_file())
 }
 
 /// One level the store holds: what the build on load starts from.
@@ -215,7 +222,7 @@ fn parse_key(s: &str) -> Option<TagKey> {
 
 impl LevelEntry {
     /// The entry of level `stem` in the store at `root`, in any game's
-    /// folder ([`Game::ALL`] order), read with nothing opened or created;
+    /// folder ([`Game::all()`] order), read with nothing opened or created;
     /// `None` when the store has no such level.
     pub fn read(root: &std::path::Path, stem: &str) -> Result<Option<Self>, Error> {
         Ok(Self::find(root, stem)?.map(|(_, e)| e))
@@ -228,7 +235,7 @@ impl LevelEntry {
         if let Some((game, bare)) = crate::key::split_qualified(stem) {
             return Ok(Self::read_in(game, root, bare)?.map(|e| (game, e)));
         }
-        for game in Game::ALL {
+        for game in Game::all() {
             if let Some(e) = Self::read_in(game, root, stem)? {
                 return Ok(Some((game, e)));
             }
@@ -246,7 +253,7 @@ impl LevelEntry {
     /// [`LevelEntry::read`] of `game`'s store folder.
     pub fn read_in(game: Game, root: &std::path::Path, stem: &str) -> Result<Option<Self>, Error> {
         let file = root.join(game.dir()).join("levels").join(format!("{stem}.toml"));
-        match std::fs::read_to_string(&file) {
+        match hostfs::read_to_string(&file) {
             Ok(text) => Self::from_toml(&file.display().to_string(), &text).map(Some),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(Error::Corrupt {
@@ -259,9 +266,9 @@ impl LevelEntry {
     /// Every level entry of the store at `root` that reads, in every game's
     /// folder, by stem, with nothing opened or created: what the game lists
     /// as levels. An entry that does not read is left out, and a stem two
-    /// games hold is the first's ([`Game::ALL`]).
+    /// games hold is the first's ([`Game::all()`]).
     pub fn list(root: &std::path::Path) -> Vec<Self> {
-        let mut out: Vec<_> = Game::ALL.into_iter().flat_map(|g| Self::list_in(g, root)).collect();
+        let mut out: Vec<_> = Game::all().into_iter().flat_map(|g| Self::list_in(g, root)).collect();
         // Stable sort keeps the first game's entry when two stems match.
         out.sort_by(|a, b| a.stem.cmp(&b.stem));
         out.dedup_by(|a, b| a.stem == b.stem);
@@ -270,7 +277,7 @@ impl LevelEntry {
 
     /// [`LevelEntry::list`] of `game`'s store folder.
     pub fn list_in(game: Game, root: &std::path::Path) -> Vec<Self> {
-        let Ok(dir) = std::fs::read_dir(root.join(game.dir()).join("levels")) else {
+        let Ok(dir) = hostfs::read_dir(root.join(game.dir()).join("levels")) else {
             return Vec::new();
         };
         let mut out: Vec<Self> = dir

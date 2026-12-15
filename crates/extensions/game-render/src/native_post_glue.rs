@@ -1134,7 +1134,7 @@ impl OpaqueEntry {
                 (t.clone(), v.clone())
             }
             None => {
-                let texture = device.create_texture(&wgpu::TextureDescriptor {
+                let texture = gfx::texture_memory::GLOW.create(device, &wgpu::TextureDescriptor {
                     label: Some("native glow X8 entry"),
                     size,
                     mip_level_count: 1,

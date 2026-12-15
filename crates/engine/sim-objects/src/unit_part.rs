@@ -153,6 +153,10 @@ guest_layout::record! {
         injury_ticks @ 0x19e: i16,
         injury_amount @ 0x1a0: u32,
         injury_source @ 0x1a4: Datum,
+        /// The seat facing's wander (`d0080`): a yaw folded into one turn,
+        /// and its rate a second, stepped by a random draw each update.
+        wander_yaw @ 0x1ac: f32,
+        wander_rate @ 0x1b0: f32,
         /// The ticks the unit's player has held the action in a detachable
         /// turret (`unit_update::detach`); Halo 2's code leaves these bytes
         /// alone, and nothing writes them for a game with no detach rule.

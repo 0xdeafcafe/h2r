@@ -10,13 +10,33 @@ struct Frame {
     // 0 lit, 1 wireframe, 2 normals, 3 depth, 4 overdraw, 5 and up the
     // lightmap modes (objects have none: drawn flat grey).
     depth: vec4<f32>,
-    // rgb ambient.
+    // rgb ambient. w is terrain texture repeats per unit, zero for ordinary UVs.
     ambient: vec4<f32>,
     // xyz towards the light (world, unit), w the diffuse strength.
     light: vec4<f32>,
     // x: the depth offset's units, y its slope's scale, in world units
     // (view distance); negative draws nearer.
     offset: vec4<f32>,
+    // Built ground's light (`model_gpu::BuiltLight`), in the lightmap
+    // page's units. rgb: the open sky's upper colour; w: 1 where the pass
+    // reads the live sun (`model_gpu::receive_source`).
+    sky_up: vec4<f32>,
+    // rgb: the open sky's lower colour.
+    sky_down: vec4<f32>,
+    // rgb: the warm bounce.
+    bounce: vec4<f32>,
+    // rgb: the sun's colour times power; w: 1 where there is a built light.
+    sun: vec4<f32>,
+    // Fixed jamb X and remaining lifetime for each opening.
+    front: vec4<f32>,
+    strength: vec4<f32>,
+    // The paint-in (`bodies::Formation::reveal`): x the front's distance
+    // from the join, y the span of the arrival keys, z the front's speed
+    // (units a second), w the noise seed. y zero: every piece drawn whole.
+    reveal: vec4<f32>,
+    // Its shape: x how far the wire leads the fill, y the light panels'
+    // width, z the noise on the front, w how far ground rises into place.
+    reveal_shape: vec4<f32>,
 };
 
 struct Instance {
@@ -77,12 +97,47 @@ fn apply_vector(m: M, v: vec3<f32>) -> vec3<f32> {
 
 struct V {
     @builtin(position) @invariant position: vec4<f32>,
-    @location(0) uv: vec2<f32>,
+    @location(0) uv: vec3<f32>,
     @location(1) normal: vec3<f32>,
     @location(2) @interpolate(flat) highlight: vec4<f32>,
     // One corner of the triangle by its index (see world.wgsl).
     @location(3) bary: vec3<f32>,
+    // The vertex's own light (`model_gpu::vertex_light`): r the share of
+    // the sky it sees, g the share of the sun, b the surface channel,
+    // a 1 where it has one and 0
+    // where the frame's light lights it.
+    @location(4) light: vec4<f32>,
+    // The world position.
+    @location(5) world: vec3<f32>,
+    // x the surface channel (`light.b`'s low four bits), y 1 for a
+    // vertex of the paint-in (`bodies::REVEAL_TAG`).
+    @location(6) @interpolate(flat) tags: vec2<u32>,
+    // The paint-in: xyz the face's outline functions (zero on an edge of
+    // its polygon, `reveal_corner`), w the arrival key's root, 0 to 1.
+    @location(7) reveal: vec4<f32>,
 };
+
+// A paint-in vertex's arrival key from its alpha (`bodies::RevealKeys`):
+// the low seven bits, the square root of its share of the span.
+fn sqrt_key(alpha: f32) -> f32 {
+    return f32(u32(round(alpha * 255.0)) & 127u) / 127.0;
+}
+
+// A corner class's outline functions. Over a face's fan (first corner,
+// second, any between, last) every edge of the polygon has one function
+// zero at both its ends, no diagonal does, and no function is zero on a
+// whole triangle, so `min` of the three is zero on the outline only.
+fn reveal_corner(corner: u32) -> vec3<f32> {
+    var e = vec3<f32>(1.0, 1.0, 0.0);
+    if (corner == 0u) {
+        e = vec3<f32>(0.0, 0.0, 1.0);
+    } else if (corner == 1u) {
+        e = vec3<f32>(0.0, 1.0, 0.0);
+    } else if (corner == 2u) {
+        e = vec3<f32>(1.0, 0.0, 0.0);
+    }
+    return e;
+}
 
 @vertex
 fn vs_main(
@@ -93,6 +148,7 @@ fn vs_main(
     @location(2) normal: vec3<f32>,
     @location(3) node_index: vec4<u32>,
     @location(4) weight: vec4<f32>,
+    @location(5) light: vec4<f32>,
 ) -> V {
     let inst = instances[instance];
     var p = vec3<f32>(0.0);
@@ -111,11 +167,28 @@ fn vs_main(
         p = p + w * apply_point(world, apply_point(inv, position));
         n = n + w * apply_vector(world, apply_vector(inv, normal));
     }
+    // The stream's blue byte: the surface channel low, the paint-in's tag
+    // and corner class high (`bodies::Formation::tagged`).
+    let blue = u32(round(light.b * 255.0));
+    let tagged = (blue & 16u) != 0u;
+    let key = sqrt_key(light.a);
+    if (tagged && frame.reveal.y > 0.0 && frame.ambient.w > 0.0 && frame.depth.w < 0.5) {
+        // Ground swells up into place behind the fill.
+        let lead = frame.reveal.x - key * key * frame.reveal.y;
+        let shape = frame.reveal_shape;
+        p.z = p.z - shape.w * (1.0 - smoothstep(-shape.x, shape.y, lead));
+    }
     var out: V;
+    out.tags = vec2<u32>(blue & 15u, u32(tagged));
+    out.reveal = vec4<f32>(reveal_corner((blue >> 5u) & 3u), select(1.0, key, tagged));
     out.position = frame.view_proj * vec4<f32>(p, 1.0);
-    out.uv = uv;
+    // A rising patch moves its body, so the height coordinate must be
+    // relative to the mesh like its XY coordinates.
+    out.uv = vec3<f32>(uv, -position.z * frame.ambient.w);
     out.normal = n;
     out.highlight = unpack4x8unorm(inst.highlight);
+    out.light = light;
+    out.world = p;
     let corner = vertex % 3u;
     out.bary = vec3<f32>(f32(corner == 0u), f32(corner == 1u), f32(corner == 2u));
     return out;
@@ -158,13 +231,239 @@ fn debug_color(mode: f32, v: V, lit: vec3<f32>) -> vec3<f32> {
     return vec3<f32>(0.5);
 }
 
+// The live sun's stand-ins: a pass that reads the sun's block and maps has
+// `model_gpu::LIVE_WGSL` in their place (`model_gpu::receive_source`).
+// live-sun-begin
+// rgb: the live sun's tint times its strength; a: the maps' lit fraction at
+// world point `at` (clip w `w`, unit normal `n`).
+fn live_sun(w: f32, at: vec3<f32>, n: vec3<f32>) -> vec4<f32> {
+    return vec4<f32>(1.0);
+}
+
+// How much of `at` the moving sun map covers, 0 to 1.
+fn live_cover(w: f32, at: vec3<f32>) -> f32 {
+    return 0.0;
+}
+
+// The light `e` under the live exposure.
+fn live_expose(e: vec3<f32>) -> vec3<f32> {
+    return e;
+}
+// live-sun-end
+
+// Surface dust on a separating stone and the upper corners it uncovers.
+// The small clumps fall together, without a changing noise seed or emission.
+fn gate_dust(colour: vec3f, lit: vec3f, p: vec3f, jamb: f32, remaining: f32,
+             web: bool, facing: f32, footprint: f32) -> vec3f {
+    let x = p.x - jamb;
+    let contact = select(1.0 - smoothstep(1.12, 1.36, abs(x)), 1.0, web);
+    if (contact <= 0.0 || p.z <= 7.0 || p.z >= 14.2) {
+        return colour;
+    }
+    let age = 1.0 - remaining;
+    let fall = age * (1.8 + 3.2 * age);
+    let sideways = p.y + x * 0.24;
+    let across = abs(sideways);
+    let height = p.z + fall;
+    // Keep the dust in two broken pockets at the shoulder of the arch.
+    let shoulder = select(6.75, 4.65, web);
+    let distance = abs(across - shoulder + (height - 12.0) * 0.42);
+    let pocket = 1.0 - smoothstep(0.35, 2.25, distance);
+    let band = 1.0 - smoothstep(0.25, 1.65, abs(height - 12.2 + 0.24 * sin(sideways * 2.4)));
+    let fade = smoothstep(0.0, 0.6, remaining) * smoothstep(7.0, 8.0, p.z);
+    let amount = pocket * band * contact * fade;
+    if (amount <= 0.0) {
+        return colour;
+    }
+    // Uneven, soft-edged grains. Filter away the fine contrast at a distance.
+    let uv = vec2f(sideways + height * 0.31, height) * vec2f(2.7, 1.9);
+    let cell = floor(uv);
+    let seed = fract(dot(cell, vec2f(0.618, 0.382)) + cell.x * cell.y * 0.137);
+    let r = length(fract(uv) - vec2f(0.38 + seed * 0.24, 0.5));
+    let grain = 1.0 - smoothstep(0.05, 0.18 + 0.19 * seed, r);
+    let fleck = mix(grain, 0.12, smoothstep(0.035, 0.18, footprint));
+    let occluded = colour * (1.0 - amount * (0.20 + 0.16 * fleck));
+    let grazing = 1.0 - smoothstep(0.08, 0.65, abs(facing));
+    let dust = vec3f(0.66, 0.60, 0.49) * lit;
+    return mix(occluded, dust, amount * (0.08 + 0.36 * fleck) * (0.5 + 0.5 * grazing));
+}
+
+// Six widths of stitched olive duck in one 2.56-unit tile. Tension
+// wrinkles gather at the lap. Fade the weave before it falls below a pixel.
+fn canvas(uv: vec2f, pixel: vec2f, up: f32) -> vec3f {
+    let panel = uv.x * 6.0;
+    let hem = abs(fract(panel + 0.5) - 0.5);
+    let lap = 1.0 - smoothstep(0.018, 0.038, hem);
+    let welt = 1.0 - smoothstep(0.002, 0.010, abs(hem - 0.026));
+    let grain = sin(uv.x * 1206.37) * sin(uv.y * 1005.31);
+    let width = max(pixel.x, pixel.y);
+    let ripple = sin(panel * 18.85 + 1.3 * sin(uv.y * 9.0 + panel));
+    let tension = ripple * (1.0 - smoothstep(0.0, 0.45, hem));
+    let folds = 0.065 * tension * (1.0 - smoothstep(0.01, 0.025, width));
+    let seam = (0.25 * lap - 0.19 * welt) * (1.0 - smoothstep(0.002, 0.012, pixel.x));
+    let thread = 0.075 * grain * (1.0 - smoothstep(0.001, 0.0025, width));
+    return vec3f(0.400, 0.420, 0.267) * (0.92 + 0.14 * max(up, 0.0) + folds - seam + thread);
+}
+
+// Coarse interlaced tapes. As a cell approaches four pixels, close the
+// apertures and fade the over/under contrast into the distant cloth.
+fn shade_mesh(uv: vec2f, pixel: vec2f) -> vec4f {
+    let grid = uv * 40.0;
+    let d = abs(fract(grid) - 0.5);
+    let size = max(pixel.x, pixel.y) * 40.0;
+    let resolved = 1.0 - smoothstep(0.09, 0.24, size);
+    let edge = max(d.x, d.y);
+    let warp = smoothstep(0.30, 0.36, d.x);
+    let weft = smoothstep(0.30, 0.36, d.y);
+    let over = fract(0.5 * (floor(grid.x + 0.5) + floor(grid.y + 0.5)));
+    let tape = mix(warp, weft, over * 2.0);
+    let ridge = 0.23 * tape - 0.12 * (1.0 - tape) - 0.15 * (1.0 - smoothstep(0.29, 0.40, edge));
+    let colour = vec3f(0.286, 0.318, 0.204) * (1.0 + resolved * ridge);
+    return vec4f(colour, select(1.0, 0.0, edge < 0.31 * resolved));
+}
+
+// The paint-in's noise: a hash and smooth value noise in -1..1, fixed by
+// the position and the seed alone, so a replay draws the same front.
+fn reveal_hash(c: vec3<i32>, seed: u32) -> f32 {
+    var h = (bitcast<u32>(c.x) * 0x8da6b343u) ^ (bitcast<u32>(c.y) * 0xd8163841u)
+          ^ (bitcast<u32>(c.z) * 0xcb1ab31fu) ^ (seed * 0x9e3779b9u);
+    h = (h ^ (h >> 16u)) * 0x7feb352du;
+    h = (h ^ (h >> 15u)) * 0x846ca68bu;
+    h = h ^ (h >> 16u);
+    return f32(h >> 8u) / 16777215.0;
+}
+
+fn reveal_noise(p: vec3f, seed: u32) -> f32 {
+    let i = vec3<i32>(floor(p));
+    let f = fract(p);
+    let u = f * f * (3.0 - 2.0 * f);
+    let a = mix(reveal_hash(i, seed), reveal_hash(i + vec3<i32>(1, 0, 0), seed), u.x);
+    let b = mix(reveal_hash(i + vec3<i32>(0, 1, 0), seed), reveal_hash(i + vec3<i32>(1, 1, 0), seed), u.x);
+    let c = mix(reveal_hash(i + vec3<i32>(0, 0, 1), seed), reveal_hash(i + vec3<i32>(1, 0, 1), seed), u.x);
+    let d = mix(reveal_hash(i + vec3<i32>(0, 1, 1), seed), reveal_hash(i + vec3<i32>(1, 1, 1), seed), u.x);
+    return mix(mix(a, b, u.y), mix(c, d, u.y), u.z) * 2.0 - 1.0;
+}
+
+// The paint-in (docs/engine/native-render/objects/native-objects-programs.md,
+// "Incursion passage formation"). `lead` is how far the fill has passed
+// the fragment, in world units, noise included. Far ahead: nothing. Ahead:
+// a faint wire on the face outlines, flickering in. At the fill: a bright
+// band of faceted hard-light panels, screen-door translucent, with a
+// rising scan line and glowing seams. Behind: the panels cool into the
+// material and an edge trace fades. Alpha 0 discards. `widths` are the
+// outline functions' and the ground lattice's screen derivatives, taken
+// in uniform control flow.
+fn reveal_paint(c: vec3f, v: V, n: vec3f, terrain: bool, outline_width: vec3f, lattice_width: vec2f) -> vec4f {
+    let r = frame.reveal;
+    let s = frame.reveal_shape;
+    let seed = u32(r.w);
+    let speed = max(r.z, 1e-3);
+    let t = r.x / speed;
+    let arrival = v.reveal.w * v.reveal.w * r.y;
+    let q = v.world * 0.21;
+    let wobble = 0.65 * reveal_noise(q, seed) + 0.35 * reveal_noise(q * 2.9 + vec3f(17.0), seed);
+    let lead = r.x - arrival + s.z * wobble;
+    if (lead < -s.x) {
+        return vec4f(c, 0.0);
+    }
+    // Pixels to the nearest outline: the face's polygon, or on ground a
+    // two-unit lattice that follows the heightfield.
+    var edge: f32;
+    if (terrain) {
+        let g = v.world.xy * 0.5;
+        let d = (0.5 - abs(fract(g) - 0.5)) / max(lattice_width, vec2f(1e-5));
+        edge = min(d.x, d.y);
+    } else {
+        let d = v.reveal.xyz / max(outline_width, vec3f(1e-5));
+        edge = min(d.x, min(d.y, d.z));
+    }
+    let wire = 1.0 - smoothstep(0.5, 1.75, edge);
+    // A fixed pattern a screen pixel (interleaved gradient noise): the
+    // panels' translucency is a steady screen door, not a shimmer.
+    let px = floor(v.position.xy);
+    let door = fract(52.9829189 * fract(0.06711056 * px.x + 0.00583715 * px.y));
+    let ice = vec3f(0.42, 0.88, 1.0);
+    let white = vec3f(0.86, 0.98, 1.0);
+    if (lead < 0.0) {
+        let near = 1.0 + lead / max(s.x, 1e-3);
+        // Each stretch of wire lights at its own moment and flickers
+        // until the fill reaches it.
+        let flick = reveal_hash(vec3<i32>(i32(floor(arrival * 0.5)), i32(floor(t * 20.0)), 3), seed);
+        let on = select(0.25, 1.0, flick < near * 1.4);
+        if (wire * on < 0.3) {
+            return vec4f(c, 0.0);
+        }
+        return vec4f(ice * (0.25 + 1.6 * near * near) * on, 1.0);
+    }
+    let band = max(s.y, 1e-3);
+    if (lead < band) {
+        let k = lead / band;
+        // The facets catch a fixed key light; the scan line sweeps up.
+        let facet = 0.45 + 0.55 * abs(dot(n, vec3f(0.36, -0.48, 0.80)));
+        let scan = pow(0.5 + 0.5 * sin(v.world.z * 4.0 - t * 12.0), 12.0);
+        let panel = ice * facet * (0.7 + 1.8 * scan);
+        // Translucent at the fill, solid by the back of the band.
+        if (wire < 0.5 && door > 0.3 + 0.7 * smoothstep(0.0, 0.7, k)) {
+            return vec4f(c, 0.0);
+        }
+        let hot = 1.0 - smoothstep(0.0, 0.2, k);
+        let body = mix(panel, c, smoothstep(0.35, 1.0, k));
+        return vec4f(body + white * (2.4 * hot + wire * (2.2 - 1.4 * k)), 1.0);
+    }
+    // Behind the band: the material, its edge trace and glow cooling off.
+    let age = (lead - band) / speed;
+    return vec4f(c + ice * (wire * 1.6 * exp(-age * 2.2) + 0.2 * exp(-age * 4.0)), 1.0);
+}
+
 @fragment
-fn fs_main(v: V) -> Out {
-    let base = textureSample(base_map, linear, v.uv);
+fn fs_main(v: V, @builtin(front_facing) front: bool) -> Out {
+    var base = textureSample(base_map, linear, v.uv.xy);
+    let channel = v.tags.x;
+    let pixel = fwidth(v.uv.xy);
+    let outline_width = fwidth(v.reveal.xyz);
+    let lattice_width = fwidth(v.world.xy * 0.5);
+    var hole = false;
     let len = length(v.normal);
-    var lit = frame.ambient.rgb;
+    var n = vec3<f32>(0.0, 0.0, 1.0);
+    var facing = 0.0;
     if (len > 1e-6) {
-        lit = lit + frame.light.w * max(dot(v.normal / len, frame.light.xyz), 0.0);
+        n = v.normal / len;
+        facing = max(dot(n, frame.light.xyz), 0.0);
+    }
+    if (channel == 9u) {
+        base = vec4f(canvas(v.uv.xy, pixel, n.z), 1.0);
+    } else if (channel == 10u) {
+        base = shade_mesh(v.uv.xy, pixel);
+        // A thin convex roof has two skins. Keep one optical layer so
+        // the far skin cannot fill the gaps at an oblique angle.
+        hole = !front || base.a == 0.0;
+    }
+    // A heightfield's horizontal axes are (+X, -Y). As it turns up a
+    // cliff, blend towards (+Y, -Z) and (+X, -Z), the same projections
+    // used on upright wall faces. Low grades keep a single texture read.
+    // The model pass binds only level zero, including on the side views.
+    if (frame.ambient.w > 0.0 && abs(n.z) < 0.95) {
+        let a = max(n * n - vec3<f32>(0.1), vec3<f32>(0.0));
+        let weights = a * a;
+        let side_x = textureSampleLevel(base_map, linear, vec2<f32>(-v.uv.y, v.uv.z), 0.0);
+        let side_y = textureSampleLevel(base_map, linear, v.uv.xz, 0.0);
+        base = (side_x * weights.x + side_y * weights.y + base * weights.z)
+             / (weights.x + weights.y + weights.z);
+    }
+    var lit = frame.ambient.rgb + frame.light.w * facing;
+    if (v.light.a > 0.5 && frame.sun.w > 0.5) {
+        // Built ground (`model_gpu::lit`): the open sky by the normal and
+        // the vertex's sky share, the sun by its facing and the vertex's
+        // sun share, as the cluster stage lights the level. Where the
+        // moving sun map covers the fragment the maps shadow it in the
+        // baked share's place.
+        let w = 1.0 / v.position.w;
+        let live = live_sun(w, v.world, n);
+        let seen = mix(v.light.g, 1.0, live_cover(w, v.world)) * live.a;
+        var e = mix(frame.sky_down.rgb, frame.sky_up.rgb, 0.5 + 0.5 * n.z);
+        e = e + frame.bounce.rgb * max(0.5 - 0.5 * n.z, 0.0);
+        e = e * v.light.r + frame.sun.rgb * live.rgb * facing * seen;
+        lit = live_expose(e) * 2.0;
     }
     var c = mix(base.rgb * lit, v.highlight.rgb, v.highlight.a);
     let mode = frame.depth.w;
@@ -173,6 +472,24 @@ fn fs_main(v: V) -> Out {
         c = mix(base.rgb, v.highlight.rgb, v.highlight.a);
     } else if (mode > 0.5) {
         c = debug_color(mode, v, c);
+    } else if (any(frame.strength > vec4f(0.0))) {
+        let footprint = length(fwidth(v.world));
+        if (channel >= 1u && channel <= 8u) {
+            let i = (channel - 1u) % 4u;
+            if (frame.strength[i] > 0.0) {
+                c = gate_dust(c, lit, v.world, frame.front[i], frame.strength[i],
+                              channel > 4u, dot(n, frame.light.xyz), footprint);
+            }
+        }
     }
-    return Out(vec4<f32>(c, 1.0), w_depth(v.position));
+    if (mode < 0.5 && v.tags.y == 1u && frame.reveal.y > 0.0) {
+        let painted = reveal_paint(c, v, n, frame.ambient.w > 0.0, outline_width, lattice_width);
+        c = painted.rgb;
+        hole = hole || painted.a == 0.0;
+    }
+    let depth = w_depth(v.position);
+    if (hole) {
+        discard;
+    }
+    return Out(vec4<f32>(c, 1.0), depth);
 }

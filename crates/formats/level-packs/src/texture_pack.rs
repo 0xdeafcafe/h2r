@@ -14,9 +14,10 @@
 //! length (u32) and bytes. Level `m` is `max(1, size >> m)` on each side,
 //! as rows of texels ([`Format::Rgba8`]) or of 4x4 blocks, tight.
 
+use hostfs as fs;
 use std::{
     collections::HashMap,
-    fs, io,
+    io,
     io::{Read, Seek, SeekFrom},
     path::{Path, PathBuf},
 };
@@ -343,12 +344,8 @@ impl Pack {
 
     /// Writes the pack to `path`, making its directory.
     pub fn write(&self, path: &Path) -> Result<(), PackError> {
-        if let Some(dir) = path.parent() {
-            fs::create_dir_all(dir)?;
-        }
-        let tmp = path.with_extension("h2tp.tmp");
-        fs::write(&tmp, self.to_bytes()?)?;
-        fs::rename(&tmp, path)?;
+        let bytes = self.to_bytes()?;
+        crate::write_whole(path, "h2tp.tmp", &bytes)?;
         Ok(())
     }
 

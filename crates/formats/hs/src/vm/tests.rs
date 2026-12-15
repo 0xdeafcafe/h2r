@@ -1327,3 +1327,214 @@ fn a_wake_the_engine_leaves_after_a_call_stops_the_thread() {
     assert_eq!(vm.command_status(0), 1, "held by an outside release");
     assert!(e.asked.iter().all(|&t| t == 0));
 }
+
+#[test]
+fn a_retail_scenario_gets_retail_limits() {
+    let mut b = B::default();
+    let l = log(&mut b, 1);
+    b.script("main", 0, VOID, l);
+    let s = b.build();
+    let (c, image) = (catalog(), image());
+    assert_eq!(VmLimits::for_scenario(&s), VmLimits::RETAIL);
+    assert_eq!(Vm::new(&s, &c, &image).limits(), VmLimits::RETAIL);
+    let vm = Vm::with_limits(&s, &c, &image, VmLimits::RETAIL).unwrap();
+    assert_eq!(vm.limits(), VmLimits::RETAIL);
+}
+
+/// Load `s` under retail limits (refused by `store`) and under its own,
+/// run one tick, and answer the `log` calls.
+fn past_retail(s: &Scenario, store: Store) -> (Vm<'_>, Run) {
+    let c: &'static Catalog = Box::leak(Box::new(catalog()));
+    let image: &'static VmImage = Box::leak(Box::new(image()));
+    let refused = Vm::with_limits(s, c, image, VmLimits::RETAIL).err().expect("retail refuses it");
+    assert_eq!(refused.store(), store);
+    assert!(refused.to_string().contains(store.name()), "{refused}");
+    let limits = VmLimits::for_scenario(s);
+    let mut vm = Vm::with_limits(s, c, image, limits).unwrap();
+    let mut run = Run::new(Policy::Neutral);
+    run.go(&mut vm, 1);
+    assert!(vm.faults().is_empty(), "{:?}", vm.faults());
+    (vm, run)
+}
+
+#[test]
+fn more_threads_than_retail_load_and_run_in_script_order() {
+    let mut b = B::default();
+    let n = VmLimits::RETAIL.thread_slots + 10;
+    for i in 0..n {
+        let l = log(&mut b, i as i16);
+        b.script(&format!("s{i}"), 0, VOID, l);
+    }
+    let s = b.build();
+    assert_eq!(VmLimits::for_scenario(&s).thread_slots, n + 1);
+    let (vm, run) = past_retail(&s, Store::Threads);
+    let want: Vec<(i32, i16)> = (0..n).map(|i| (0, i as i16)).collect();
+    assert_eq!(run.logs(), want);
+    for i in 0..n {
+        assert_eq!(vm.script_thread(i as u16), Some(i), "script {i} keeps its slot");
+    }
+}
+
+#[test]
+fn more_globals_than_retail_cells_load_and_run() {
+    let mut b = B::default();
+    let zero = b.short(0);
+    let n = VmLimits::RETAIL.global_cells - EXTERNAL_GLOBALS + 80;
+    for i in 0..n {
+        b.define_global(&format!("g{i}"), SHORT, zero);
+    }
+    let last = (n - 1) as u16;
+    let target = b.global(last, SHORT);
+    let five = b.short(5);
+    let set = b.call(op::SET, SHORT, &[target, five]);
+    let read = b.global(last, SHORT);
+    let l = b.call(op::LOG, VOID, &[read]);
+    let root = b.call(op::BEGIN, VOID, &[set, l]);
+    b.script("main", 0, VOID, root);
+    let s = b.build();
+    assert_eq!(VmLimits::for_scenario(&s).global_cells, EXTERNAL_GLOBALS + n);
+    let (vm, run) = past_retail(&s, Store::GlobalCells);
+    assert_eq!(run.logs(), [(0, 5)]);
+    assert_eq!(vm.global_by_name(&format!("g{last}")), Some(Value::Short(5)));
+}
+
+#[test]
+fn more_nodes_than_retail_load_and_run() {
+    let mut b = B::default();
+    let free = Node { salt: 0, opcode: 0, value_type: 0, flags: 0, next: Datum::NULL, string_offset: 0, data: 0 };
+    b.nodes.resize(VmLimits::RETAIL.syntax_nodes, free);
+    let l = log(&mut b, 9);
+    b.script("main", 0, VOID, l);
+    let s = b.build();
+    assert!(l.slot() >= VmLimits::RETAIL.syntax_nodes);
+    assert_eq!(VmLimits::for_scenario(&s).syntax_nodes, s.nodes().len());
+    let (_, run) = past_retail(&s, Store::SyntaxNodes);
+    assert_eq!(run.logs(), [(0, 9)]);
+}
+
+#[test]
+fn a_deeper_stack_than_retail_runs_under_a_raised_limit() {
+    // Static scripts 0..64 each call the next; the last logs.
+    const DEPTH: u16 = 64;
+    let mut b = B::default();
+    for i in 0..DEPTH {
+        let root = if i + 1 < DEPTH {
+            let next = b.call_script(i + 1, VOID);
+            b.call(op::BEGIN, VOID, &[next])
+        } else {
+            log(&mut b, 1)
+        };
+        b.script(&format!("level{i}"), 3, VOID, root);
+    }
+    let first = b.call_script(0, VOID);
+    b.script("main", 0, VOID, first);
+    let s = b.build();
+    let (c, image) = (catalog(), image());
+    let mut retail = Vm::new(&s, &c, &image);
+    let mut run = Run::new(Policy::Neutral);
+    run.go(&mut retail, 1);
+    assert_eq!(retail.faults().len(), 1);
+    assert_eq!(retail.faults()[0].error, VmError::StackOverflow);
+    assert!(run.logs().is_empty());
+
+    let deep = VmLimits { stack_bytes: 0x4000, ..VmLimits::for_scenario(&s) };
+    let mut vm = Vm::with_limits(&s, &c, &image, deep).unwrap();
+    let mut run = Run::new(Policy::Neutral);
+    run.go(&mut vm, 1);
+    assert!(vm.faults().is_empty(), "{:?}", vm.faults());
+    assert_eq!(run.logs(), [(0, 1)]);
+}
+
+/// Sleeps do not stop a thread within its tick (game globals `+0x1120`
+/// clear), so a `sleep_until` polls on in one execution.
+struct Spinning {
+    inner: RecordingEngine,
+}
+impl Engine for Spinning {
+    fn game_time(&self) -> i32 {
+        self.inner.game_time()
+    }
+    fn sleeps_yield(&self) -> bool {
+        false
+    }
+    fn random_seed(&mut self) -> &mut u32 {
+        self.inner.random_seed()
+    }
+    fn call(&mut self, call: EngineCall<'_>) -> Result<Cell, EngineError> {
+        self.inner.call(call)
+    }
+    fn object_type(&mut self, object: u32) -> Option<u8> {
+        self.inner.object_type(object)
+    }
+    fn object_from_name(&mut self, name: i16) -> u32 {
+        self.inner.object_from_name(name)
+    }
+    fn object_list_new(&mut self, objects: &[u32]) -> u32 {
+        self.inner.object_list_new(objects)
+    }
+    fn object_list_from_ai(&mut self, ai: u32) -> u32 {
+        self.inner.object_list_from_ai(ai)
+    }
+}
+
+#[test]
+fn more_steps_than_retail_run_under_a_raised_limit() {
+    // (sleep_until (begin (set n (+ n 1)) (>= n POLLS))) then (log 1): each
+    // poll is several dispatches, so POLLS of them pass 2^20.
+    const POLLS: f32 = 200_000.0;
+    let mut b = B::default();
+    let zero = b.real(0.0);
+    let n = b.define_global("n", REAL, zero);
+    let (target, read, one) = (b.global(n, REAL), b.global(n, REAL), b.real(1.0));
+    let sum = b.call(op::ADD, REAL, &[read, one]);
+    let set = b.call(op::SET, REAL, &[target, sum]);
+    let (again, limit) = (b.global(n, REAL), b.real(POLLS));
+    let done = b.call(op::GE, BOOL, &[again, limit]);
+    let condition = b.call(op::BEGIN, BOOL, &[set, done]);
+    let wait = b.call(op::SLEEP_UNTIL, VOID, &[condition]);
+    let l = log(&mut b, 1);
+    let root = b.call(op::BEGIN, VOID, &[wait, l]);
+    b.script("main", 0, VOID, root);
+    let s = b.build();
+    let (c, image) = (catalog(), image());
+
+    let mut retail = Vm::new(&s, &c, &image);
+    let mut e = Spinning { inner: RecordingEngine::new(Policy::Neutral) };
+    retail.initialize(&mut e).unwrap();
+    retail.update(&mut e);
+    assert_eq!(retail.faults().len(), 1);
+    assert_eq!(retail.faults()[0].error, VmError::StepLimit);
+    assert_eq!(e.inner.counts.get(&op::LOG), None);
+
+    let long = VmLimits { step_limit: 1 << 24, ..VmLimits::for_scenario(&s) };
+    let mut vm = Vm::with_limits(&s, &c, &image, long).unwrap();
+    let mut e = Spinning { inner: RecordingEngine::new(Policy::Neutral) };
+    vm.initialize(&mut e).unwrap();
+    vm.update(&mut e);
+    assert!(vm.faults().is_empty(), "{:?}", vm.faults());
+    assert_eq!(e.inner.counts.get(&op::LOG), Some(&1));
+    assert_eq!(vm.global_by_name("n"), Some(Value::Real(POLLS)));
+}
+
+#[test]
+fn a_scenario_past_its_limits_is_refused_by_name() {
+    let mut b = B::default();
+    for i in 0..3 {
+        let l = log(&mut b, i);
+        b.script(&format!("s{i}"), i as u16, VOID, l);
+    }
+    let s = b.build();
+    let (c, image) = (catalog(), image());
+    let three = VmLimits { thread_slots: 3, ..VmLimits::RETAIL };
+    let refused = Vm::with_limits(&s, &c, &image, three).err();
+    assert_eq!(refused, Some(LimitError::Exceeds { store: Store::Threads, needed: 4, limit: 3 }));
+    assert_eq!(refused.unwrap().to_string(), "the scripts need 4 thread slots; the limit is 3");
+
+    // A limit past what a handle addresses is refused whatever it holds.
+    let wide = VmLimits { syntax_nodes: crate::MAX_NODES + 1, ..VmLimits::RETAIL };
+    assert_eq!(
+        wide.admit(&s),
+        Err(LimitError::PastCeiling { store: Store::SyntaxNodes, limit: 0x10000, ceiling: 0xffff })
+    );
+    assert_eq!(VmLimits::CEILING.admit(&s), Ok(()));
+}

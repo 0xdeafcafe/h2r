@@ -247,6 +247,28 @@ fn a_sound_in_another_codec_is_a_named_error() {
     assert!(e.contains("compression 1"), "{e}");
 }
 
+#[test]
+fn only_an_entirely_null_adpcm_table_is_an_empty_sound() {
+    let mut s = sound(0, 1, 2);
+    s.codec.compression = 1;
+    for p in &mut s.ranges[0].permutations {
+        p.chunks.push(Chunk {
+            offset: u32::MAX,
+            size: 0,
+            flags: 0,
+            buffer_start: 0,
+            buffer_end: 0,
+        });
+    }
+    let read = |s: &Sound| convert(s, |_| panic!("no sample span")).unwrap_err();
+    assert!(matches!(read(&s), crate::Error::EmptySound(_)));
+    s.ranges[0].permutations[1].chunks[0].size = 36;
+    assert!(matches!(read(&s), crate::Error::Unsupported(_)));
+    s.ranges[0].permutations[1].chunks[0].size = 0;
+    s.ranges[0].permutations[1].sample_size = 64;
+    assert!(matches!(read(&s), crate::Error::Unsupported(_)));
+}
+
 fn guardian_like() -> LoopSource {
     let snd = |n: &str| Some(format!("sound\\levels\\x\\{n}"));
     LoopSource {

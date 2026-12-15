@@ -31,7 +31,10 @@ assets = { workspace = true, optional = true }
 map = { workspace = true, optional = true }
 # The bounce colour and glow a shader gives (`native_render::level_world::materials`), shared with the renderer.
 native-render = { path = "../../engine/native-render", optional = true }
+# A wide map's structure sections for the lightmap bake's scene (`level_geo::store`, docs/engine/wide-geometry.md).
+level-geo = { path = "../../engine/level-geo", optional = true }
 xiso = { workspace = true, optional = true }
+mappack-layout.workspace = true
 # `h2 lighting split`: the solver's shadow mask uses the state tables (CPU only).
 gfx = { path = "../../platform/gfx", default-features = false, optional = true }
 # `h2 lighting bake` and `h2 lighting rays`: the light bake's core and GPU tracer.
@@ -70,6 +73,8 @@ serde_json.workspace = true
 tokio.workspace = true
 # Sim configuration and `h2 live maps import` read TOML.
 toml = { workspace = true }
+# Simplifies a level over the web viewer's triangle budget (live_geometry.rs).
+meshopt = "0.7"
 # map.glb.gz beside map.glb, for the art server to send compressed.
 flate2 = { version = "1", optional = true }
 # `h2 live account/motd` talk to the service over HTTP or HTTPS.
@@ -85,7 +90,7 @@ sha2 = { workspace = true, features = ["asm"], optional = true }
 [features]
 # The windowed client's commands, as the `h2` bin's `desktop` feature has them.
 default = ["desktop"]
-desktop = ["dep:hs", "dep:tags", "dep:tags-material", "dep:shaders", "dep:font", "dep:assets", "dep:map", "dep:native-render", "dep:xiso", "dep:gfx", "dep:light-bake", "dep:scenario-edit", "dep:forge", "dep:forge-doc", "dep:h1-assets", "dep:h1-contract", "dep:h3-tags", "dep:h1-objects", "dep:xbe", "dep:sha2", "dep:kernel", "dep:input", "dep:live-hle", "dep:flate2", "dep:sha2", "dep:cli-common", "dep:map-pack", "cmd/desktop", "cmd-h1/desktop"]
+desktop = ["dep:hs", "dep:tags", "dep:tags-material", "dep:shaders", "dep:font", "dep:assets", "dep:map", "dep:native-render", "dep:level-geo", "dep:xiso", "dep:gfx", "dep:light-bake", "dep:scenario-edit", "dep:forge", "dep:forge-doc", "dep:h1-assets", "dep:h1-contract", "dep:h3-tags", "dep:h1-objects", "dep:xbe", "dep:sha2", "dep:kernel", "dep:input", "dep:live-hle", "dep:flate2", "dep:sha2", "dep:cli-common", "dep:map-pack", "cmd/desktop", "cmd-h1/desktop"]
 
 [dev-dependencies]
 tag-defs-data.workspace = true

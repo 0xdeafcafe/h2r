@@ -48,6 +48,8 @@ sim-script.workspace = true
 sim-world.workspace = true
 # The effects row's walk, kernels and store behind src/effects_seam (docs/engine/sim-effects/effects-parts.md).
 sim-effects.workspace = true
+# The decal shade's wide arm names the hit's surface (src/sim_lightmap/decal.rs).
+level-geo = { path = "../level-geo", default-features = false }
 # The gain-to-dB conversion the tick phases' sound-class fades take
 # (src/tick_phases/sound_classes.rs).
 sim-sound.workspace = true
@@ -79,6 +81,7 @@ runtime-glue = ["dep:runtime", "dep:mopp", "guest-layout/runtime-glue", "dep:sim
 differential = ["runtime-glue", "dep:analyze", "dep:xbe", "dep:ir", "dep:lift", "sim-core/override", "sim-collision-bridge/differential", "sim-collision/synth", "dep:tags", "dep:xiso", "dep:emit", "dep:lifted", "dep:variants"]
 
 [dev-dependencies]
+sim-objects = { workspace = true, features = ["synth"] }
 hs = { workspace = true, features = ["fixture"] }
 # Synthetic BSPs for the native adapter tests.
 sim-collision = { workspace = true, features = ["synth"] }

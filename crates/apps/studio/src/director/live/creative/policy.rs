@@ -1,0 +1,255 @@
+//! A local proposal model for unseen destinations. The solver still owns
+//! feasibility. Neither the teacher nor a text model runs during inference.
+//! Studio brief 723de5383bf16760cbc73f9bbee1a3da9fddffa8fc14a8e5fc9a11973fe9df8f
+//! supplied article guidance only (no approved cards).
+
+mod fit;
+
+use super::super::{
+    gate::{MenuOptions, Plan, Sequence, Zone},
+    place::{Approach, Design, Exit, Kind, MAX_INDEX, Scale, Side},
+};
+use serde_json::{Value, json};
+use std::sync::OnceLock;
+
+// Six observations, eight outdoor latents, eight recent controls, three
+// landscape frequencies, three recent tunnel controls and three tunnel latents.
+type Input = [f32; 31];
+// Eight shape logits, three landscape scores, side, approach, scale, exit,
+// objective, three sequence scores and three tunnel logits.
+type Output = [f32; 22];
+const KINDS: [Kind; 3] = [Kind::Freight, Kind::Shore, Kind::Landing];
+const SEQUENCES: [Sequence; 3] = [Sequence::Single, Sequence::Relay, Sequence::Either];
+
+struct Stream(u64);
+
+impl Stream {
+    // SplitMix64. Draws are isolated by request, independent of call order.
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9e3779b97f4a7c15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d049bb133111eb);
+        z ^ (z >> 31)
+    }
+
+    fn signed(&mut self) -> f32 {
+        (self.next() >> 40) as f32 / 8_388_608. - 1.
+    }
+}
+
+fn context(signals: [f32; 6], history: &[Design]) -> Input {
+    let mut x = [0.; 31];
+    x[..6].copy_from_slice(&signals.map(|s| 2. * s - 1.));
+    // Preserve a stronger imprint of the last place without dropping the
+    // older ones. A legacy design has no measured shape to feed back.
+    for design in history {
+        for value in &mut x[14..28] {
+            *value *= 0.45;
+        }
+        if let Some(shape) = design.shape {
+            for (dst, byte) in x[14..22].iter_mut().zip(shape) {
+                *dst += 0.55 * (f32::from(byte) / 127.5 - 1.);
+            }
+        }
+        for (dst, kind) in x[22..25].iter_mut().zip(KINDS) {
+            *dst += 0.55 * (if design.kind == kind { 1. } else { -0.5 });
+        }
+        if let Some(section) = design.section {
+            for (dst, byte) in x[25..28].iter_mut().zip(section) {
+                *dst += 0.55 * (f32::from(byte) / 127.5 - 1.);
+            }
+        }
+    }
+    x
+}
+
+fn vary(x: &mut Input, rng: &mut Stream) {
+    x[6..14].fill_with(|| rng.signed());
+    x[28..31].fill_with(|| rng.signed());
+}
+
+fn strongest(scores: &[f32]) -> usize {
+    (1..scores.len()).fold(0, |best, i| if scores[i] > scores[best] { i } else { best })
+}
+
+fn shape(y: &Output) -> [u8; 8] {
+    std::array::from_fn(|i| ((1. + y[i].tanh()) * 127.5).round() as u8)
+}
+
+fn section(y: &Output) -> [u8; 3] {
+    std::array::from_fn(|i| ((1. + y[19 + i].tanh()) * 127.5).round() as u8)
+}
+
+// scripts/incursion/space/local fits upward collision within 16 wu on
+// six multiplayer maps. Generated passages are outside that evaluation.
+// This estimates neither navigability nor a player's preference for cover.
+fn local_cover(mut rays: [f64; 2]) -> f64 {
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "PascalCase")]
+    struct Weights {
+        hidden: [[f64; 3]; 6],
+        readout: [f64; 7],
+    }
+    #[derive(serde::Deserialize)]
+    struct Profile {
+        schema: String,
+        horizon_wu: f64,
+        weights: Weights,
+    }
+    static PROFILE: OnceLock<Profile> = OnceLock::new();
+    let profile = PROFILE.get_or_init(|| {
+        let profile: Profile = serde_json::from_str(include_str!(
+            "../../../../../../../content/incursion/local-cover.json"
+        ))
+        .expect("embedded local cover profile");
+        assert_eq!(profile.schema, "incursion-local-cover-v1");
+        assert_eq!(profile.horizon_wu, 16.);
+        profile
+    });
+    rays.sort_by(f64::total_cmp);
+    let horizon = profile.horizon_wu;
+    let [near, far] = rays.map(|d| 2. * d.min(horizon).ln_1p() / horizon.ln_1p() - 1.);
+    let w = &profile.weights;
+    let mut z = w.readout[6];
+    for (i, &[a, b, bias]) in w.hidden.iter().enumerate() {
+        z += w.readout[i] * (a * near + b * far + bias).tanh();
+    }
+    1. / (1. + (-z).exp())
+}
+
+fn exit_logit(raw: f32, prior: Option<f64>) -> f32 {
+    prior.map_or(raw, |p| raw + (0.2 * (p - 0.5)) as f32)
+}
+
+fn decode(y: &Output, slot: u32, prior: Option<f64>) -> Plan {
+    let objective = if y[15] > 0. { Zone::Deck } else { Zone::Yard };
+    let exit = if exit_logit(y[14], prior) > 0. {
+        Exit::Tunnel
+    } else {
+        Exit::Pass
+    };
+    Plan {
+        design: Design {
+            shape: Some(shape(y)),
+            kind: KINDS[strongest(&y[8..11])],
+            side: if y[11] > 0. { Side::North } else { Side::South },
+            approach: if y[12] > 0. {
+                Approach::Switchback
+            } else {
+                Approach::Split
+            },
+            scale: if y[13] > 0. {
+                Scale::Wide
+            } else {
+                Scale::Compact
+            },
+            exit,
+            section: (slot < MAX_INDEX && exit == Exit::Tunnel).then(|| section(y)),
+        },
+        objective,
+        sequence: SEQUENCES[strongest(&y[16..19])],
+        // Required by the wire contract even in traversal. No arrivals.
+        squad_size: 1,
+        target: objective,
+    }
+}
+
+// Compare all prior places on the axes the new slot actually builds.
+// The terminal court omits the exit. Mirroring and kind alone earn no credit.
+fn layout(d: &Design, slot: u32) -> (Option<(bool, u8)>, Approach, Option<Exit>) {
+    let fork = d.shape.map(|s| (s[6] >= 128, (s[7] / 85).min(2)));
+    (fork, d.approach, (slot != MAX_INDEX).then_some(d.exit))
+}
+
+fn novelty(d: &Design, history: &[Design], slot: u32) -> (usize, Option<f32>) {
+    let key = layout(d, slot);
+    let repeats = history
+        .iter()
+        .filter(|old| layout(old, slot) == key)
+        .count();
+    let nearest = history
+        .iter()
+        .filter_map(|old| {
+            let (x, y) = (d.shape?, old.shape?);
+            Some(
+                x.iter()
+                    .zip(y)
+                    .map(|(&u, v)| f32::from(u.abs_diff(v)))
+                    .sum::<f32>()
+                    / (8. * 255.),
+            )
+        })
+        .reduce(f32::min);
+    (repeats, nearest)
+}
+
+fn prefer(a: &(usize, Option<f32>), b: &(usize, Option<f32>)) -> std::cmp::Ordering {
+    // Fewest repetitions wins outright. Continuous variation only breaks ties.
+    b.0.cmp(&a.0)
+        .then_with(|| a.1.unwrap_or_default().total_cmp(&b.1.unwrap_or_default()))
+}
+
+pub(in crate::director::live) fn propose(
+    seed: u32,
+    slot: u32,
+    signals: [f32; 6],
+    history: &[Design],
+    attempt: u32,
+) -> (Plan, Value) {
+    propose_with_menu(
+        seed,
+        slot,
+        signals,
+        history,
+        attempt,
+        MenuOptions::default(),
+    )
+}
+
+pub(super) fn propose_with_menu(
+    seed: u32,
+    slot: u32,
+    signals: [f32; 6],
+    history: &[Design],
+    attempt: u32,
+    menu: MenuOptions,
+) -> (Plan, Value) {
+    static FIT: OnceLock<fit::Policy> = OnceLock::new();
+    let policy = FIT.get_or_init(fit::train);
+    // At 0.6 wu over the centre line the common lower banks in
+    // forerunner::passage sit at ±7.4 wu. Use their fixed cross-section
+    // before choosing either roof, excluding any later tunnel ribs.
+    let prior = (slot < MAX_INDEX).then(|| local_cover([7.4, 7.4]));
+    let mut x = context(signals, history);
+    let mut rng = Stream((u64::from(seed) << 32) | (u64::from(slot) << 8) | u64::from(attempt));
+    // Fresh latent draws for solver retries. No slot number enters a head.
+    // Keep the most distinct whole proposal, never splice together heads
+    // from different draws or force a cadence of open and covered spaces.
+    let draws = if history.is_empty() { 1 } else { 24 };
+    let mut draw = |_| {
+        vary(&mut x, &mut rng);
+        let y = policy.predict(&x);
+        let mut plan = decode(&y, slot, prior);
+        // Rank what the player will see. A forced tunnel uses this same
+        // draw's section even when its unconstrained exit was a pass.
+        menu.apply(slot, &mut plan, Some(section(&y)));
+        let rank = novelty(&plan.design, history, slot);
+        (plan, y, rank)
+    };
+    let (plan, scores, (repeats, distance)) = (0..draws)
+        .map(&mut draw)
+        .max_by(|a, b| prefer(&a.2, &b.2))
+        .unwrap();
+    let receipt = json!({
+        "schema":"incursion-proposal-v1", "seed":seed, "slot":slot, "attempt":attempt,
+        "signals":signals, "history_len":history.len(), "draws":draws,
+        "layout_repeats":repeats, "nearest_separation":distance, "controls":plan.design.shape,
+        "section":plan.design.section, "head_scores":scores, "metrics":policy.metrics,
+        "cover_prior":prior, "effective_exit_logit":exit_logit(scores[14],prior),
+    });
+    (plan, receipt)
+}
+
+#[cfg(test)]
+mod tests;

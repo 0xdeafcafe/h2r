@@ -177,6 +177,7 @@ pub enum Kind {
 }
 
 impl Kind {
+    #[cfg(test)]
     const ALL: [Kind; 4] = [Kind::Rays, Kind::Paths, Kind::Rows, Kind::Whole];
 
     fn index(self) -> usize {

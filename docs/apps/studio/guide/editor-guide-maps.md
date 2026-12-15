@@ -280,11 +280,28 @@ concern).
 ### Save to the edit target, or export a map
 
 Your edits are lines in the edit target, a local package. In **Edit target**,
-select a local package or enter a name and click **Create package**.
+select a local package, or type a name and press Enter or click **Create and
+use package**. The name field has the keyboard as the picker opens. Under it
+the picker shows the package ID the name makes. When a package has that ID
+already, it says so and offers **Use existing** and **Create as** a free
+numbered ID; the name stays as typed, also when the write itself fails
+(`edit_target::new_package`, `App::choose_edit_target`).
 Every change, undo and redo updates the
 package's edit lines for the map (`edits/<map>.yaml`), and the document
 tab shows a `*` until **File > Save** (Cmd+S) writes the package's files.
 Saving keeps the disc or loose source map intact.
+
+A package holds tag edits and level geometry. Moved, added or removed
+objects (placements) are not edit lines, and nor are a curve's or another
+data field's bytes: Save says they are not saved, keeps the `*`, and opens
+**Export map...** for them. Save counts the tag edits the package's build
+applies on the map: an edit whose patch the build skips (its guard reads
+another value, or the patch is off) is named as not saved, with why.
+Choosing another edit target writes nothing: edits made before the switch
+stay in the package they went to, and Save names that package for them
+(it never counts the new target as holding them) and checks they are
+still there. Quitting asks the
+same way and offers **Export map...** in place of Save.
 
 A package is small: it holds only the difference from your disc's map,
 plus a description. The game finds it at boot. Pick it from
@@ -292,12 +309,14 @@ plus a description. The game finds it at boot. Pick it from
 [Map selection](../../../extensions/game/map-select.md)
 
 To keep working on a package later, open the same map, choose **File >
-Open package...** and click its row. The directory appears under the
-package name when the two differ.
+Open package...** and click its row under **Packages made for** the map.
+The directory appears under the package name when the two differ. The
+same dialog lists your local packages above, with or without a map open.
 
 **As a whole `.map` file.** Choose **File > Export map...**
 (Shift+Cmd+S) and pick the destination in your system's save window. The
-file is for use outside the game's package set.
+file is for use outside the game's package set. It is a copy: **Save**
+keeps writing where it did before.
 
 ### Playing your edited map
 
@@ -477,11 +496,11 @@ one tab at a time: Tool, Adjust, Image, Sequences, File.
 
 ### Start a new map
 
-**File > New map…** makes a map you can play straight away: a small
+**File > New scenario…** makes a map you can play straight away: a small
 lit courtyard with walls, a ramp and cover.
 
 1. Open your Halo 2 disc. The new map takes its tags from it.
-2. Choose **File > New map…**, type a name, pick **Multiplayer** or **Campaign**, and pick a starter tile (**Courtyard**, **Empty** or **Weapon range**).
+2. Choose **File > New scenario…**, type a name, pick **Multiplayer** or **Campaign**, and pick a starter tile (**Courtyard**, **Empty** or **Weapon range**).
 3. Click **Build map**. The map opens when it is built, in block-out with the Plan tool on, and it is listed
    under **Packages**.
 

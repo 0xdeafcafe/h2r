@@ -26,6 +26,10 @@ xbe.workspace = true
 xenos-ucode.workspace = true
 # The night reference inflates a Halo 1 Xbox map body (one zlib stream), as h1-map does.
 zlib-rs = "0.6"
+# `census-slots` (census_slots.rs): the image, its functions and their
+# instructions, through the recompiler's own analysis and decoder.
+analyze.workspace = true
+iced-x86 = { version = "1", default-features = false, features = ["std", "decoder", "intel"] }
 
 [lints]
 workspace = true

@@ -138,8 +138,9 @@ impl hooks::Feature for Firefight {
         b.calls_guest_slice(crate::firefight::guest::GUEST_CALLS);
         use hooks::Flow;
         use std::sync::atomic::Ordering;
-        // The two points of a line-of-sight test.
-        let scratch = b.guest_alloc(0x20, ::runtime::guest::Permissions::RW)?;
+        // The two points of a line-of-sight test, or one ground cast's
+        // vectors and record (`guest::GROUND_SCRATCH`).
+        let scratch = b.guest_alloc(crate::firefight::guest::GROUND_SCRATCH, ::runtime::guest::Permissions::RW)?;
         // AI on a Firefight map: retail's `ai_initialize_for_new_map`
         // leaves the AI uninitialised in every multiplayer game, and then
         // the engine places no actor. A kit map takes the campaign's path

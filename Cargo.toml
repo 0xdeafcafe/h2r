@@ -33,6 +33,7 @@ license = "WTFPL"
 [workspace.dependencies]
 mem-watch = { path = "crates/runtime/mem-watch" }
 hs = { path = "crates/formats/hs" }
+jma = { path = "crates/formats/jma" }
 tags = { path = "crates/formats/tags" }
 tag-repo-build = { path = "crates/formats/tag-repo-build" }
 tag-writers = { path = "crates/formats/tag-writers" }
@@ -49,6 +50,13 @@ movies = { path = "crates/formats/movies" }
 xbe = { path = "crates/formats/xbe" }
 h1-contract = { path = "crates/games/h1-contract" }
 h1-tags = { path = "crates/games/h1-tags" }
+h1-game = { path = "crates/games/h1-game" }
+h2-game = { path = "crates/games/h2-game" }
+h3-game = { path = "crates/games/h3-game" }
+campaign-evolved-game = { path = "crates/games/campaign-evolved-game" }
+campaign-evolved-map = { path = "crates/games/campaign-evolved-map" }
+campaign-evolved-import = { path = "crates/games/campaign-evolved-import" }
+campaign-evolved-tags = { path = "crates/games/campaign-evolved-tags" }
 h3-tags = { path = "crates/games/h3-tags" }
 host-log = { path = "crates/formats/host-log" }
 vr-grip = { path = "crates/formats/vr-grip" }
@@ -65,6 +73,7 @@ wasmgen-abi = { path = "crates/recompiler/wasmgen-abi" }
 lowering = { path = "crates/recompiler/lowering", default-features = false }
 simd = { path = "crates/recompiler/simd" }
 sim-core = { path = "crates/engine/sim-core" }
+game-registry = { path = "crates/engine/game-registry" }
 sim-effects = { path = "crates/engine/sim-effects" }
 hud-kit-core = { path = "crates/engine/hud-kit-core" }
 sim-ai = { path = "crates/engine/sim-ai" }
@@ -99,10 +108,13 @@ forge-doc = { path = "crates/formats/forge-doc" }
 rules = { path = "crates/formats/rules" }
 logging = { path = "crates/runtime/logging" }
 forge-build = { path = "crates/tools/forge-build" }
-path-array = { path = "crates/tools/path-array" }
 weapon-glyph = { path = "crates/tools/weapon-glyph" }
 light-bake = { path = "crates/tools/light-bake" }
 host-dirs = { path = "crates/formats/host-dirs" }
+hostfs = { path = "crates/formats/hostfs" }
+mappack-layout = { path = "crates/formats/mappack-layout" }
+vista-mcc-tags = { path = "crates/formats/vista-mcc-tags" }
+vista-mcc-map = { path = "crates/formats/vista-mcc-map" }
 live-proto = { path = "crates/live/live-proto" }
 live-net = { path = "crates/live/live-net" }
 live-server = { path = "crates/live/live-server" }
@@ -211,6 +223,14 @@ opt-level = 2
 [profile.dev.package.light-bake]
 opt-level = 2
 
+# The structure import compiles a level's collision BSP and cuts its faces
+# into rooms (the starter-map disc tests); unoptimised that is half a minute
+# for a multiplayer level and minutes for a campaign one.
+[profile.dev.package.collision-build]
+opt-level = 2
+[profile.dev.package.structure-import]
+opt-level = 2
+
 # Small codec and checksum crates that tests push whole images and maps
 # through. Unoptimised they run 10 to 50 times slower, and they compile in
 # seconds either way.
@@ -235,4 +255,7 @@ opt-level = 3
 [profile.dev.package.simd-adler32]
 opt-level = 3
 [profile.dev.package.sha2]
+opt-level = 3
+# The XMA decoder: a Halo 3 import decodes every sound through it.
+[profile.dev.package.xma]
 opt-level = 3

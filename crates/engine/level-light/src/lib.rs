@@ -1,4 +1,4 @@
-//! Level lighting with no guest (docs/dev/crate-structure.md, "Guest-free"):
+//! Level lighting with no guest (docs/dev/crate-structure.md, "What each domain may use"):
 //! what the game and Studio both read to light a level, from files and typed
 //! values only.
 //!

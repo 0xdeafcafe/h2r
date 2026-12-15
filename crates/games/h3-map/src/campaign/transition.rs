@@ -47,14 +47,17 @@ pub struct EntryVolume {
 pub struct Switch {
     /// Currently active zone and its exact BSP mask.
     pub from: usize,
+    /// BSP mask of `from`.
     pub from_mask: u32,
     /// Destination zone and its exact BSP mask.
     pub to: usize,
+    /// BSP mask of `to`.
     pub to_mask: u32,
     /// All target structures with their original lighting associations.
     pub members: Vec<ZoneMember>,
     /// Either list can contain multiple shapes for the same switch.
     pub prepare: Vec<EntryVolume>,
+    /// Trigger volumes that commit the switch (`zone_set:<name>:*`).
     pub commit: Vec<EntryVolume>,
 }
 
@@ -313,13 +316,13 @@ fn control(program: &Program, name: &str) -> Result<usize> {
 // A static insertion index of one leaves precisely the player-volume
 // disjunct for subsequent encounters. Check both sides of the wake guard, including
 // its binding to the same global as the preceding encounter.
-fn dispatch<'a>(
-    body: &'a [Expr],
+fn dispatch(
+    body: &[Expr],
     insertion: usize,
     previous: usize,
     next: usize,
     threshold: i16,
-) -> Result<(&'a Expr, &'a Expr)> {
+) -> Result<(&Expr, &Expr)> {
     let mut stages = body
         .windows(3)
         .filter(|rows| rows[2].builtin("if") && rows[2].args.get(1).is_some_and(|e| e.wakes(next)));

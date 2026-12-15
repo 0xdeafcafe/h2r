@@ -227,25 +227,42 @@ pub fn hash_sim_blocks(
     bytes: &mut Vec<u8>,
     blocks: &mut Vec<u64>,
 ) -> Option<(u32, u64)> {
+    if block == 0 {
+        return None;
+    }
+    let (base, ext) = capture_arena(guest, region, bytes)?;
+    Some((base, hash_captured_blocks(bytes, ext, block, blocks)))
+}
+
+/// Capture extension state on the same thread and boundary as the bytes.
+/// A worker hashing these later must never consult the live records.
+pub fn capture_arena(
+    guest: &Guest,
+    region: SimRegion,
+    bytes: &mut Vec<u8>,
+) -> Option<(u32, Option<u64>)> {
     let (base, len) = match region {
         SimRegion::Fixed { base, len } => (base, len),
         SimRegion::Indirect { pointer, len } => (guest.u32(pointer).ok()?, len),
     };
-    if base == 0 || block == 0 {
+    if base == 0 {
         return None;
     }
     bytes.resize(len as usize, 0);
     guest.read_bytes(base, bytes, 1).ok()?;
+    Some((base, sim_world::ext::digest()))
+}
+
+/// The pure part of [`hash_sim_blocks`]. `block` must be nonzero.
+pub fn hash_captured_blocks(
+    bytes: &[u8],
+    ext: Option<u64>,
+    block: usize,
+    blocks: &mut Vec<u64>,
+) -> u64 {
     blocks.clear();
-    blocks.extend(
-        bytes
-            .chunks(block)
-            .map(|c| hash_bytes(c.len() as u64, c)),
-    );
-    Some((
-        base,
-        fold_ext(hash_bytes(u64::from(len), bytes), sim_world::ext::digest()),
-    ))
+    blocks.extend(bytes.chunks(block).map(|c| hash_bytes(c.len() as u64, c)));
+    hash_arena(bytes, ext)
 }
 
 /// The arena's simulation-only hash: [`hash_sim`] with the render-side
@@ -865,6 +882,26 @@ mod tests {
             Some(hash_arena(&bytes, sim_world::ext::digest()))
         );
         assert_ne!(hash_arena(&bytes, None), hash_arena(&bytes, Some(1)));
+    }
+
+    #[test]
+    fn captured_blocks_include_the_tail_and_ignore_later_guest_writes() {
+        let mut g = guest_with(&[(0x10000, 0x1000)]);
+        let region = SimRegion::Fixed { base: 0x10000, len: 67 };
+        let mut bytes = Vec::new();
+        let (base, ext) = capture_arena(&g, region, &mut bytes).unwrap();
+        assert_eq!(base, 0x10000);
+        let expected = hash_sim(&g, region).unwrap();
+        g.set_u8(0x10042, 1).unwrap();
+        let mut blocks = vec![1; 5];
+        assert_eq!(hash_captured_blocks(&bytes, ext, 32, &mut blocks), expected);
+        let full = hash_bytes(32, &[0; 32]);
+        assert_eq!(blocks, [full, full, hash_bytes(3, &[0; 3])]);
+        assert_ne!(hash_sim(&g, region), Some(expected));
+        assert_eq!(
+            hash_captured_blocks(&bytes, Some(3), 32, &mut blocks),
+            hash_arena(&bytes, Some(3))
+        );
     }
 
     #[test]

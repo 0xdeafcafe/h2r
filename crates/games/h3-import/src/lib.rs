@@ -1,0 +1,32 @@
+//! Convert a Halo 3 disc to shared scenario, tag and material stores.
+//! Hosts supply an independently seekable disc reader and the data root.
+
+pub use h1_import::disc::DiscRef;
+
+#[cfg(test)]
+tag_defs_data::install_for_tests!();
+
+#[cfg(test)]
+fn repo_root() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(3)
+        .unwrap()
+        .to_owned()
+}
+
+#[cfg(any(test, feature = "fixtures"))]
+pub mod fixtures;
+
+pub mod h3_store_bsp_dirs;
+pub mod h3_store_console;
+pub mod h3_store_glyphs;
+pub mod h3_store_hud;
+pub mod h3_store_import;
+pub mod h3_store_info;
+pub mod h3_store_level;
+pub mod h3_store_maps;
+pub mod h3_store_losses;
+pub mod h3_store_packs;
+mod h3_store_memo;
+pub mod h3_store_strings;

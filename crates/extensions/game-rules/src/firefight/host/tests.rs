@@ -23,6 +23,13 @@ enum Call {
     Hover(u32, bool),
     Unload(u32),
     Park(u32),
+    FallAt(u32, Spot),
+    DropAt(Boarding, Vec<[f32; 3]>),
+}
+
+/// The hunt order a placed squad is given at the home base.
+fn hunted(slot: u8) -> Call {
+    Call::Squad(SquadOp::Hunt { slot, base: 0 })
 }
 
 struct FakeGame {
@@ -30,6 +37,8 @@ struct FakeGame {
     ai: Option<AiGlobals>,
     players: Vec<PlayerView>,
     actors: [u16; SQUAD_SLOTS],
+    /// Of them, the asleep or idle.
+    idle: [u16; SQUAD_SLOTS],
     kills: Vec<KillSeen>,
     player_kills: Vec<PlayerKill>,
     calls: Vec<Call>,
@@ -38,6 +47,8 @@ struct FakeGame {
     pods: Vec<Option<u32>>,
     flood_pods: usize,
     falls: Vec<Option<PodFall>>,
+    /// The play volume, when the structure's world box is read.
+    world: Option<[[f32; 3]; 2]>,
     /// The engine places no actor: every placement is refused.
     refuse_places: bool,
 }
@@ -52,6 +63,7 @@ impl FakeGame {
             }),
             players: vec![player(0, 0)],
             actors: [0; SQUAD_SLOTS],
+            idle: [0; SQUAD_SLOTS],
             kills: Vec::new(),
             player_kills: Vec::new(),
             calls: Vec::new(),
@@ -60,6 +72,7 @@ impl FakeGame {
             pods: Vec::new(),
             flood_pods: 0,
             falls: Vec::new(),
+            world: None,
             refuse_places: false,
         }
     }
@@ -101,6 +114,9 @@ impl Game for FakeGame {
     }
     fn actors_by_squad(&self) -> [u16; SQUAD_SLOTS] {
         self.actors
+    }
+    fn actors_idle_by_squad(&self) -> [u16; SQUAD_SLOTS] {
+        self.idle
     }
     fn sees(&self, _: [f32; 3]) -> bool {
         false
@@ -168,6 +184,17 @@ impl Game for FakeGame {
     }
     fn park_pod(&mut self, pod: u32) -> anyhow::Result<()> {
         self.calls.push(Call::Park(pod));
+        Ok(())
+    }
+    fn world_box(&self) -> Option<[[f32; 3]; 2]> {
+        self.world
+    }
+    fn fall_at(&mut self, pod: u32, at: Spot) -> anyhow::Result<()> {
+        self.calls.push(Call::FallAt(pod, at));
+        Ok(())
+    }
+    fn drop_squad_at(&mut self, boarding: Boarding, fly_in: Vec<[f32; 3]>) -> anyhow::Result<()> {
+        self.calls.push(Call::DropAt(boarding, fly_in));
         Ok(())
     }
 }
@@ -250,6 +277,7 @@ fn place(slot: u8, count: u16, zone: u8, weapon_tier: u8) -> Command {
         count,
         zone,
         weapon_tier,
+        at: None,
     }
 }
 
@@ -274,14 +302,94 @@ fn place_calls_the_squad_entry_with_class_and_count() {
     assert!(host.pre_tick(1, &mut game).is_empty());
     assert_eq!(
         game.calls,
-        [Call::Squad(SquadOp::Place(Placement {
-            slot: 3,
-            character: ELITE,
-            count: 4,
-            zone: 0,
-            team: KIT_TEAM,
-            weapon_tier: 2,
-        }))]
+        [
+            Call::Squad(SquadOp::Place(Placement {
+                slot: 3,
+                character: ELITE,
+                count: 4,
+                zone: 0,
+                team: KIT_TEAM,
+                weapon_tier: 2,
+                at: None,
+            })),
+            // The squad is sent at the players as it is placed.
+            hunted(3),
+        ]
+    );
+}
+
+/// A placement at a point carries the point to the squad entry: the zone
+/// stays the squad's, and the entry (integers alone) is one the log
+/// hashes. A squad the point's radius cannot hold is refused as it is
+/// applied, on every machine alike.
+#[test]
+fn a_placement_at_a_point_carries_the_point_to_the_squad_entry() {
+    let at = |radius: f32| {
+        let spot = ::firefight::Spot::from_world([10.0, -4.0, 6.25], Some(radius), Some(0.0)).unwrap();
+        (spot, Command::PlaceSquad { slot: 3, class: "elite".into(), count: 4, zone: 0, weapon_tier: 2, at: Some(spot) })
+    };
+    let mut game = FakeGame::new();
+    let mut host = start(Role::Replica, &game);
+    let (spot, command) = at(2.0);
+    feed(&mut host, [(1, command)]);
+    assert!(host.pre_tick(1, &mut game).is_empty());
+    assert_eq!(
+        game.calls,
+        [
+            Call::Squad(SquadOp::Place(Placement {
+                slot: 3,
+                character: ELITE,
+                count: 4,
+                zone: 0,
+                team: KIT_TEAM,
+                weapon_tier: 2,
+                at: Some(spot),
+            })),
+            hunted(3),
+        ]
+    );
+
+    let mut game = FakeGame::new();
+    let mut host = start(Role::Replica, &game);
+    feed(&mut host, [(1, at(0.5).1)]);
+    let errors = host.pre_tick(1, &mut game);
+    assert_eq!(errors.len(), 1);
+    assert_eq!(
+        errors[0].error.root_cause().to_string(),
+        "4 actors do not fit within 0.5 world units of the point, which holds 1"
+    );
+    assert!(game.calls.is_empty());
+}
+
+#[test]
+fn an_enemy_placement_is_ordered_to_hunt_and_an_ally_is_not() {
+    let mut game = FakeGame::two_teams();
+    let mut host = Host::start(Role::Replica, crossfire(), settings(), &game).unwrap();
+    feed(
+        &mut host,
+        [
+            (1, Command::Target { slot: 3, team: 1 }),
+            (1, place(3, 2, 0, 0)),
+            (1, place(5, 2, 0, 0)),
+            (1, Command::Ally { slot: 5, team: 1 }),
+        ],
+    );
+    assert!(host.pre_tick(1, &mut game).is_empty());
+    let squads: Vec<_> = game
+        .calls
+        .iter()
+        .map(|c| match c {
+            Call::Squad(SquadOp::Place(p)) => format!("place {}", p.slot),
+            Call::Squad(SquadOp::Hunt { slot, base }) => format!("hunt {slot} {base}"),
+            Call::Squad(SquadOp::Ally { slot, .. }) => format!("ally {slot}"),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    // The hunt follows its place, at the slot's target base; the ally's
+    // hold order replaces its hunt, and no hunt follows the ally.
+    assert_eq!(
+        squads,
+        ["place 3", "hunt 3 1", "place 5", "hunt 5 0", "ally 5"]
     );
 }
 
@@ -305,6 +413,7 @@ fn place_class(slot: u8, class: &str) -> Command {
         count: 2,
         zone: 0,
         weapon_tier: 0,
+        at: None,
     }
 }
 
@@ -325,8 +434,9 @@ fn each_class_the_kit_has_places_on_its_own_palette_row() {
     let rows: Vec<_> = game
         .calls
         .iter()
-        .map(|call| match call {
-            Call::Squad(SquadOp::Place(p)) => (p.slot, p.character),
+        .filter_map(|call| match call {
+            Call::Squad(SquadOp::Place(p)) => Some((p.slot, p.character)),
+            Call::Squad(SquadOp::Hunt { .. }) => None,
             other => panic!("{other:?}"),
         })
         .collect();
@@ -372,6 +482,7 @@ fn a_placement_the_kit_cannot_make_is_an_error_and_no_call() {
         count: 2,
         zone: 0,
         weapon_tier: 0,
+        at: None,
     };
     feed(
         &mut host,
@@ -541,13 +652,11 @@ fn a_map_without_the_kit_refuses_the_mode() {
         )))
     );
 
+    // A kit with no drop zone is the open kit: the mode starts on it.
     let mut no_zones = kit();
     no_zones.zones.clear();
     game.kit = Some(no_zones);
-    assert_eq!(
-        Host::start(Role::Host, holdout(), settings(), &game).err(),
-        Some(Refusal::NoZones)
-    );
+    assert!(Host::start(Role::Host, holdout(), settings(), &game).is_ok());
     assert!(game.calls.is_empty());
 }
 
@@ -622,7 +731,9 @@ fn expected_calls() -> Vec<Call> {
             zone: 0,
             team: KIT_TEAM,
             weapon_tier: 0,
+            at: None,
         })),
+        hunted(0),
         // 100 points, normal difficulty, Ghost at 1,100 thousandths.
         Call::Score(0, 110),
         Call::Respawn(0),
@@ -869,7 +980,7 @@ fn observed_carries_each_players_team_and_player_kills() {
             victim: 4,
         },
     ];
-    let seen = observe(&kit(), &BTreeMap::new(), 2, &SquadPods::new(0, 0), &game);
+    let seen = observe(&kit(), &BTreeMap::new(), 2, &SquadPods::new(0, 0), &[None; 2], &game);
     assert_eq!(
         seen.players,
         [
@@ -924,21 +1035,21 @@ fn zone_team_distance_is_from_each_teams_centre() {
         },
     ];
     let zone = kit().zones[0];
-    let seen = observe(&kit(), &BTreeMap::new(), 2, &SquadPods::new(0, 0), &game);
+    let seen = observe(&kit(), &BTreeMap::new(), 2, &SquadPods::new(0, 0), &[None; 2], &game);
     // All four units' centre is x 35: 5 world units from the zone at 40.
     assert_eq!(seen.zones[0].distance, 500);
     assert_eq!(seen.zones[0].team_distance, [3_000, 2_000]);
     assert_eq!(zone, [40.0, 0.0, 0.0]);
     // A team with no unit is as far as can be.
     game.players.retain(|p| p.team == 0);
-    let seen = observe(&kit(), &BTreeMap::new(), 2, &SquadPods::new(0, 0), &game);
+    let seen = observe(&kit(), &BTreeMap::new(), 2, &SquadPods::new(0, 0), &[None; 2], &game);
     assert_eq!(seen.zones[0].team_distance, [3_000, u32::MAX]);
     // One team: every player is team 0's.
     game.players.push(PlayerView {
         position: Some([60.0, 0.0, 0.0]),
         ..player(2, 1)
     });
-    let seen = observe(&kit(), &BTreeMap::new(), 1, &SquadPods::new(0, 0), &game);
+    let seen = observe(&kit(), &BTreeMap::new(), 1, &SquadPods::new(0, 0), &[None; 2], &game);
     assert_eq!(seen.zones[0].team_distance, [seen.zones[0].distance, u32::MAX]);
 }
 
@@ -1060,6 +1171,58 @@ fn an_operator_team_pool_is_the_one_the_director_spends() {
     }
     assert!(replica.pre_tick(2, &mut replay).is_empty());
     assert!(replay.calls.contains(&Call::TeamLives(1, 0)));
+}
+
+/// A skull an operator switches is the director's as well as the game's:
+/// its bit in the script's mask is what the HUD's skull slots and the
+/// score's skull factor read. Catch and Famine switched on by
+/// `firefight.command` were on in the game and in no slot of the HUD.
+/// Off clears the bit, and the director's other skulls are as they were.
+#[test]
+fn an_operators_skull_is_the_directors_and_the_huds() {
+    use crate::firefight::hud;
+    // Holdout: Ghost is round one's skull, Famine round two's.
+    let mut game = FakeGame::new();
+    let mut host = start(Role::Host, &game);
+    run(&mut host, &mut game, 0);
+    run(&mut host, &mut game, 1);
+    let before = host.director().unwrap().state().skulls;
+    assert!(!before.contains(&Skull::Catch) && !before.contains(&Skull::Famine));
+    host.set_held(true).unwrap();
+    for id in [Skull::Catch, Skull::Famine] {
+        host.append(2, Command::Skull { id, on: true }).unwrap();
+    }
+    assert!(host.pre_tick(2, &mut game).is_empty());
+    assert_eq!(game.calls.last(), Some(&Call::Skull(Skull::Famine, true)));
+    let mut with = before.clone();
+    with.extend([Skull::Catch, Skull::Famine]);
+    assert_eq!(host.director().unwrap().state().skulls, with);
+    let mode = hud::Mode::of(host.director().unwrap(), 2, None).unwrap();
+    assert_eq!(mode.skulls, hud::skull_mask(&with));
+    assert_ne!(mode.skulls & hud::skull_mask(&[Skull::Catch, Skull::Famine]), 0);
+    // On again changes nothing; off clears the one bit.
+    host.append(3, Command::Skull { id: Skull::Famine, on: true }).unwrap();
+    host.append(3, Command::Skull { id: Skull::Catch, on: false }).unwrap();
+    assert!(host.pre_tick(3, &mut game).is_empty());
+    assert_eq!(game.calls.last(), Some(&Call::Skull(Skull::Catch, false)));
+    with.remove(&Skull::Catch);
+    assert_eq!(host.director().unwrap().state().skulls, with);
+    let mode = hud::Mode::of(host.director().unwrap(), 3, None).unwrap();
+    assert_eq!(mode.skulls, hud::skull_mask(&with));
+    // Iron is the director's rule: it has no bit, and the game takes no call.
+    let calls = game.calls.len();
+    host.append(4, Command::Skull { id: Skull::Iron, on: true }).unwrap();
+    assert!(host.pre_tick(4, &mut game).is_empty());
+    assert!(!game.calls[calls..].iter().any(|call| matches!(call, Call::Skull(..))));
+    assert_eq!(host.director().unwrap().state().skulls, with);
+    // A replica keeps no director: the entry is the game's alone.
+    let mut replay = FakeGame::new();
+    let mut replica = start(Role::Replica, &replay);
+    for entry in host.log().since(0) {
+        replica.receive(entry.clone()).unwrap();
+    }
+    assert!(replica.pre_tick(2, &mut replay).is_empty());
+    assert!(replay.calls.contains(&Call::Skull(Skull::Catch, true)));
 }
 
 #[test]
@@ -1751,6 +1914,7 @@ fn placement(count: u16) -> Placement {
         zone: 0,
         team: KIT_TEAM,
         weapon_tier: 2,
+        at: None,
     }
 }
 
@@ -1773,6 +1937,7 @@ fn a_drop_squad_flies_the_ship_in_and_places_the_squad_into_it() {
                 ship: SHIP,
                 capacity: 4,
             }),
+            hunted(3),
         ]
     );
 }
@@ -1796,6 +1961,7 @@ fn a_pelican_drop_flies_the_pelican_at_its_own_hover_height() {
                 ticks: FLY_TICKS,
             }),
             Call::Drop(Boarding { placement: placement(2), ship: PELICAN, capacity: 3 }),
+            hunted(3),
         ]
     );
     // A path with no Pelican hover key sends the squad on foot.
@@ -1807,7 +1973,7 @@ fn a_pelican_drop_flies_the_pelican_at_its_own_hover_height() {
     };
     feed(&mut host, [(1, Command::DropSquad { slot, class, count, zone, weapon_tier, arrival: Arrival::Auto, ship: ShipKind::Pelican })]);
     assert!(host.pre_tick(1, &mut narrow).is_empty());
-    assert_eq!(narrow.calls, [Call::Squad(SquadOp::Place(placement(2)))]);
+    assert_eq!(narrow.calls, [Call::Squad(SquadOp::Place(placement(2))), hunted(3)]);
 }
 
 #[test]
@@ -1820,7 +1986,7 @@ fn a_drop_squad_without_a_ship_or_a_path_places_on_foot() {
         let mut host = start(Role::Replica, &game);
         feed(&mut host, [(1, drop_command(6))]);
         assert!(host.pre_tick(1, &mut game).is_empty());
-        assert_eq!(game.calls, [Call::Squad(SquadOp::Place(placement(6)))]);
+        assert_eq!(game.calls, [Call::Squad(SquadOp::Place(placement(6))), hunted(3)]);
     }
 }
 
@@ -1871,12 +2037,12 @@ fn the_director_is_told_of_the_ship_and_the_zones_it_can_fly_to() {
     });
     game.paths = vec![Some(ship_path()), None];
     let kit = game.kit().unwrap();
-    let seen = observe(&kit, &BTreeMap::new(), 1, &SquadPods::new(0, 0), &game);
+    let seen = observe(&kit, &BTreeMap::new(), 1, &SquadPods::new(0, 0), &[None; 2], &game);
     assert_eq!(
         seen.ship,
         ShipSeen::phantom(true, vec![true, false]).with(ShipKind::Pelican, true, vec![true, false])
     );
-    let seen = observe(&kit, &BTreeMap::new(), 1, &SquadPods::new(0, 0), &FakeGame::new());
+    let seen = observe(&kit, &BTreeMap::new(), 1, &SquadPods::new(0, 0), &[None; 2], &FakeGame::new());
     assert_eq!(
         seen.ship,
         ShipSeen::phantom(false, vec![false, false]).with(ShipKind::Pelican, false, vec![false, false])
@@ -1901,7 +2067,7 @@ fn an_ally_squad_takes_the_home_team_and_the_hold_order() {
     );
     assert!(host.pre_tick(1, &mut game).is_empty());
     assert_eq!(
-        game.calls[1..],
+        game.calls[2..],
         [
             Call::Squad(SquadOp::Ally { slot: 5, team: 1, base: 1 }),
             Call::Squad(SquadOp::Ally { slot: 6, team: 0, base: 0 }),
@@ -1913,7 +2079,7 @@ fn an_ally_squad_takes_the_home_team_and_the_hold_order() {
     game.players.retain(|p| p.team == 0);
     feed(&mut host, [(3, Command::Ally { slot: 5, team: 1 })]);
     assert_eq!(host.pre_tick(3, &mut game).len(), 1);
-    assert_eq!(game.calls.len(), 3);
+    assert_eq!(game.calls.len(), 4);
 }
 
 const POD: u32 = 0x777;
@@ -1989,7 +2155,7 @@ fn no_free_pod_places_the_squad_on_foot() {
     let mut host = start(Role::Replica, &game);
     feed(&mut host, [(1, pod_command(0))]);
     assert!(host.pre_tick(1, &mut game).is_empty());
-    assert_eq!(game.calls, [Call::Squad(SquadOp::Place(placement(2)))]);
+    assert_eq!(game.calls, [Call::Squad(SquadOp::Place(placement(2))), hunted(3)]);
 }
 
 #[test]
@@ -1999,7 +2165,7 @@ fn a_zone_without_a_fall_places_the_squad_on_foot() {
     let mut host = start(Role::Replica, &game);
     feed(&mut host, [(1, pod_command(0))]);
     assert!(host.pre_tick(1, &mut game).is_empty());
-    assert_eq!(game.calls, [Call::Squad(SquadOp::Place(placement(2)))]);
+    assert_eq!(game.calls, [Call::Squad(SquadOp::Place(placement(2))), hunted(3)]);
 }
 
 #[test]
@@ -2067,7 +2233,7 @@ fn a_flood_squad_never_takes_the_insertion_pod_and_goes_on_foot_without_a_flood_
     feed(&mut host, [(1, flood_drop(1))]);
     assert!(host.pre_tick(1, &mut game).is_empty());
     assert!(flown(&game).is_empty());
-    assert!(matches!(game.calls[..], [Call::Squad(SquadOp::Place(p))] if p.slot == 1));
+    assert!(matches!(game.calls[..], [Call::Squad(SquadOp::Place(p)), Call::Squad(SquadOp::Hunt { slot: 1, .. })] if p.slot == 1));
     assert_eq!(host.squad_pod_counts().fallbacks.get(&Fallback::NoFreePod), Some(&1));
 }
 
@@ -2075,7 +2241,393 @@ fn a_flood_squad_never_takes_the_insertion_pod_and_goes_on_foot_without_a_flood_
 fn the_director_sees_each_faction_pool_apart() {
     let game = two_pod_game(Some(FPOD));
     let host = start(Role::Host, &game);
-    let seen = observe(host.kit(), &BTreeMap::new(), 1, &SquadPods::new(1, 1), &game);
+    let seen = observe(host.kit(), &BTreeMap::new(), 1, &SquadPods::new(1, 1), &[None; 2], &game);
     assert_eq!((seen.pods.free, seen.pods.free_flood), (1, 1));
     assert!(seen.pods.flood_classes.contains("flood"));
+}
+
+/// The `Hunt` slots in the host's log, with the tick each was logged for.
+fn hunts_logged(host: &Host) -> Vec<(u32, u8)> {
+    host.log
+        .since(0)
+        .iter()
+        .filter_map(|e| match e.op {
+            Command::Hunt { slot } => Some((e.tick, slot)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn an_idle_squad_gets_one_hunt_and_not_another_for_a_renewal_window() {
+    let mut game = FakeGame::new();
+    game.actors[1] = 2;
+    game.idle[1] = 2;
+    let mut host = start(Role::Host, &game);
+    host.set_held(true).unwrap();
+    for tick in 0..HUNT_RENEW {
+        host.post_tick(tick, &game).unwrap();
+    }
+    assert_eq!(hunts_logged(&host), [(1, 1)]);
+    assert_eq!(host.hunt_renewals(), 1);
+    host.post_tick(HUNT_RENEW, &game).unwrap();
+    assert_eq!(hunts_logged(&host), [(1, 1), (HUNT_RENEW + 1, 1)]);
+    assert_eq!(host.hunt_renewals(), 2);
+}
+
+#[test]
+fn an_applied_hunt_holds_the_renewal_off_too() {
+    let mut game = FakeGame::new();
+    game.idle[0] = 1;
+    let mut host = start(Role::Host, &game);
+    host.set_held(true).unwrap();
+    host.append(10, Command::Hunt { slot: 0 }).unwrap();
+    assert!(host.pre_tick(10, &mut game).is_empty());
+    for tick in 11..10 + HUNT_RENEW {
+        host.post_tick(tick, &game).unwrap();
+    }
+    assert_eq!(host.hunt_renewals(), 0);
+    host.post_tick(10 + HUNT_RENEW, &game).unwrap();
+    assert_eq!(host.hunt_renewals(), 1);
+}
+
+#[test]
+fn a_squad_with_no_idle_actor_gets_no_hunt() {
+    let mut game = FakeGame::new();
+    game.actors[0] = 3;
+    let mut host = start(Role::Host, &game);
+    host.set_held(true).unwrap();
+    for tick in 0..300 {
+        host.post_tick(tick, &game).unwrap();
+    }
+    assert!(hunts_logged(&host).is_empty());
+    assert_eq!(host.hunt_renewals(), 0);
+}
+
+#[test]
+fn an_allied_slot_and_an_erased_slot_get_no_hunt() {
+    let mut game = FakeGame::new();
+    game.idle[0] = 1;
+    game.idle[1] = 1;
+    game.idle[2] = 1;
+    let mut host = start(Role::Host, &game);
+    host.set_held(true).unwrap();
+    host.allied[0] = true;
+    host.append(1, Command::EraseSquad { slot: 1 }).unwrap();
+    assert!(host.pre_tick(1, &mut game).is_empty());
+    for tick in 2..300 {
+        host.post_tick(tick, &game).unwrap();
+    }
+    let slots: BTreeSet<u8> = hunts_logged(&host).into_iter().map(|(_, s)| s).collect();
+    assert_eq!(slots, BTreeSet::from([2]));
+}
+
+/// The open map's play volume.
+const VOLUME: [[f32; 3]; 2] = [[-32.0, -224.0, -32.0], [1312.0, 224.0, 160.0]];
+
+/// The open kit: the classes and the slots, and no zone, base or order.
+fn open_kit() -> Kit {
+    Kit {
+        zones: Vec::new(),
+        bases: Vec::new(),
+        ..kit()
+    }
+}
+
+/// A game on the open kit with both ships, one squad pod and the volume.
+fn open_game() -> FakeGame {
+    let mut game = FakeGame::new();
+    game.kit = Some(open_kit());
+    game.world = Some(VOLUME);
+    game.ships[0] = Some(Ship { object: SHIP, capacity: 4 });
+    game.ships[1] = Some(Ship { object: PELICAN, capacity: 3 });
+    game.pods = vec![Some(POD)];
+    game
+}
+
+fn spot() -> Spot {
+    Spot::from_world([400.0, 50.0, 3.0], None, None).unwrap()
+}
+
+fn drop_at(slot: u8, arrival: Arrival, ship: ShipKind) -> Command {
+    Command::DropSquadAt {
+        slot,
+        class: "elite".into(),
+        count: 2,
+        zone: NO_ZONE,
+        weapon_tier: 2,
+        arrival,
+        ship,
+        at: spot(),
+    }
+}
+
+fn placement_at(slot: u8) -> Placement {
+    Placement {
+        slot,
+        character: ELITE,
+        count: 2,
+        zone: NO_ZONE,
+        team: KIT_TEAM,
+        weapon_tier: 2,
+        at: Some(spot()),
+    }
+}
+
+#[test]
+fn a_kit_with_no_zones_starts_and_places_its_squads_at_points() {
+    let mut game = open_game();
+    for role in [Role::Host, Role::Replica, Role::Client] {
+        assert!(Host::start(role, holdout(), settings(), &game).is_ok(), "{role:?}");
+    }
+    let mut host = start(Role::Replica, &game);
+    let no_zone = |slot, at| Command::PlaceSquad {
+        slot,
+        class: "elite".into(),
+        count: 2,
+        zone: NO_ZONE,
+        weapon_tier: 2,
+        at,
+    };
+    feed(
+        &mut host,
+        [
+            (1, no_zone(3, Some(spot()))),
+            // A squad with no point names a zone, and the kit has none.
+            (2, place(4, 2, 0, 0)),
+            (3, no_zone(4, None)),
+            (4, drop_at(3, Arrival::Foot, ShipKind::Phantom)),
+        ],
+    );
+    assert!(host.pre_tick(1, &mut game).is_empty());
+    assert_eq!(game.calls, [Call::Squad(SquadOp::Place(placement_at(3))), hunted(3)]);
+    let errors = host.pre_tick(2, &mut game);
+    assert_eq!(errors.len(), 1);
+    assert_eq!(errors[0].error.to_string(), "the kit has no zone 0");
+    let errors = host.pre_tick(3, &mut game);
+    assert_eq!(errors.len(), 1);
+    assert_eq!(errors[0].error.to_string(), "a squad with no zone is placed at a point");
+    assert!(host.pre_tick(4, &mut game).is_empty());
+    assert_eq!(game.calls[2..], [Call::Squad(SquadOp::Place(placement_at(3))), hunted(3)]);
+}
+
+#[test]
+fn a_pod_falls_to_a_point_and_its_squad_is_placed_around_it_on_landing() {
+    let mut game = open_game();
+    let mut host = start(Role::Host, &game);
+    host.set_held(true).unwrap();
+    let sent = host.append(1, drop_at(3, Arrival::Pod, ShipKind::Phantom)).unwrap();
+    assert!(host.pre_tick(1, &mut game).is_empty());
+    // The pod is the squad's; it flies once the ground under the point is
+    // found, and nothing is placed yet.
+    assert_eq!(game.calls, [Call::FallAt(POD, spot())]);
+    assert_eq!(host.squad_pod_counts().drops, 1);
+    let after = |host: &Host| {
+        host.log()
+            .since(sent.seq)
+            .iter()
+            .map(|e| (e.tick, e.op.clone()))
+            .collect::<Vec<_>>()
+    };
+    host.post_tick(1, &game).unwrap();
+    assert!(after(&host).is_empty());
+    // The landing is the host's entry, with the point, under a held
+    // director too.
+    host.post_tick(1 + FALL_TICKS - 1, &game).unwrap();
+    assert_eq!(
+        after(&host),
+        [(
+            1 + FALL_TICKS,
+            Command::PlaceSquad {
+                slot: 3,
+                class: "elite".into(),
+                count: 2,
+                zone: NO_ZONE,
+                weapon_tier: 2,
+                at: Some(spot()),
+            }
+        )]
+    );
+    assert!(host.pre_tick(1 + FALL_TICKS, &mut game).is_empty());
+    assert_eq!(game.calls[1..], [Call::Squad(SquadOp::Place(placement_at(3))), hunted(3)]);
+
+    // `auto` falls for a class that is not Covenant.
+    let mut game = open_game();
+    game.kit.as_mut().unwrap().pod_classes.insert("elite".into());
+    let mut host = start(Role::Replica, &game);
+    feed(&mut host, [(1, drop_at(3, Arrival::Auto, ShipKind::Phantom))]);
+    assert!(host.pre_tick(1, &mut game).is_empty());
+    assert_eq!(game.calls, [Call::FallAt(POD, spot())]);
+}
+
+/// The entries of `kind`'s errand in the log after `seq`, with their ticks.
+fn errand_entries(host: &Host, seq: u32, kind: ShipKind) -> Vec<(u32, Command)> {
+    host.log()
+        .since(seq)
+        .iter()
+        .filter(|e| match &e.op {
+            Command::ShipUnload { ship } | Command::ShipLeave { ship, .. } | Command::ShipHover { ship, .. } => {
+                *ship == kind
+            }
+            _ => false,
+        })
+        .map(|e| (e.tick, e.op.clone()))
+        .collect()
+}
+
+#[test]
+fn a_ship_flies_to_a_point_and_its_unload_and_leaving_are_the_hosts_entries() {
+    let mut game = open_game();
+    let mut host = start(Role::Host, &game);
+    host.set_held(true).unwrap();
+    host.append(1, drop_at(3, Arrival::Phantom, ShipKind::Phantom)).unwrap();
+    assert!(host.pre_tick(1, &mut game).is_empty());
+    // The point is nearest the volume's +y side: the Phantom comes in from
+    // it, 6 wu over the point, and goes on the same way.
+    let route = Route::to(spot().point(), hover_height(ShipKind::Phantom), VOLUME).unwrap();
+    assert_eq!(
+        (route.run_in, route.hover, route.run_out),
+        ([400.0, 224.0, 49.0], [400.0, 50.0, 9.0], [400.0, -190.0, 49.0])
+    );
+    assert_eq!(
+        game.calls,
+        [
+            Call::DropAt(
+                Boarding {
+                    placement: placement_at(3),
+                    ship: SHIP,
+                    capacity: 4,
+                },
+                route.fly_in()
+            ),
+            hunted(3),
+        ]
+    );
+    // While the Phantom is out a second squad for it is on foot around its
+    // point; the Pelican is free.
+    host.append(2, drop_at(4, Arrival::Phantom, ShipKind::Phantom)).unwrap();
+    host.append(2, drop_at(5, Arrival::Pelican, ShipKind::Pelican)).unwrap();
+    game.calls.clear();
+    assert!(host.pre_tick(2, &mut game).is_empty());
+    assert_eq!(game.calls.len(), 4, "{:?}", game.calls);
+    assert_eq!(game.calls[..2], [Call::Squad(SquadOp::Place(placement_at(4))), hunted(4)]);
+    assert!(matches!(&game.calls[2], Call::DropAt(b, _) if b.ship == PELICAN && b.capacity == 3));
+    // The director is not offered a ship that is on an errand.
+    let seen = observe(host.kit(), &BTreeMap::new(), 1, &SquadPods::new(0, 0), &host.errands, &game);
+    assert!(seen.ship.kinds.iter().all(|kind| !kind.ready));
+    // Each errand's three entries, at their ticks, under a held director.
+    let last = 2 + 2 * FLY_TICKS + UNLOAD_TICKS;
+    let head = host.head().seq;
+    for tick in 2..last {
+        host.post_tick(tick, &game).unwrap();
+    }
+    for (kind, at) in [(ShipKind::Phantom, 1), (ShipKind::Pelican, 2)] {
+        assert_eq!(
+            errand_entries(&host, head, kind),
+            [
+                (at + FLY_TICKS, Command::ShipUnload { ship: kind }),
+                (at + FLY_TICKS + UNLOAD_TICKS, Command::ShipLeave { ship: kind, zone: NO_ZONE }),
+                (at + 2 * FLY_TICKS + UNLOAD_TICKS, Command::ShipHover { ship: kind, on: false }),
+            ],
+            "{kind:?}"
+        );
+    }
+    // Applied, they unload the ship, fly it out along its route and end
+    // its hold.
+    game.calls.clear();
+    for tick in 3..=last {
+        assert!(host.pre_tick(tick, &mut game).is_empty());
+    }
+    let phantom: Vec<Call> = game
+        .calls
+        .iter()
+        .filter(|call| match call {
+            Call::Unload(ship) | Call::Hover(ship, _) => *ship == SHIP,
+            Call::Fly(launch) => launch.ship == SHIP,
+            _ => false,
+        })
+        .cloned()
+        .collect();
+    assert_eq!(
+        phantom,
+        [
+            Call::Unload(SHIP),
+            Call::Fly(Launch {
+                ship: SHIP,
+                path: route.fly_out(),
+                ticks: FLY_TICKS,
+            }),
+            Call::Hover(SHIP, false),
+        ]
+    );
+    // The hold's end frees the ship for the next squad.
+    host.append(last + 1, drop_at(6, Arrival::Ship, ShipKind::Phantom)).unwrap();
+    game.calls.clear();
+    assert!(host.pre_tick(last + 1, &mut game).is_empty());
+    assert!(matches!(&game.calls[0], Call::DropAt(b, _) if b.ship == SHIP), "{:?}", game.calls);
+}
+
+#[test]
+fn a_point_with_no_ground_takes_back_the_pod_and_the_ships_errand() {
+    let mut game = open_game();
+    let mut host = start(Role::Host, &game);
+    host.set_held(true).unwrap();
+    let pod = host.append(1, drop_at(3, Arrival::Pod, ShipKind::Phantom)).unwrap();
+    let ship = host.append(1, drop_at(4, Arrival::Phantom, ShipKind::Phantom)).unwrap();
+    assert!(host.pre_tick(1, &mut game).is_empty());
+    // The runtime looks under each point and finds nothing.
+    host.no_ground(pod.seq);
+    host.no_ground(ship.seq);
+    assert_eq!(host.squad_pod_counts().drops, 0);
+    assert_eq!(host.squad_pod_counts().fallbacks.get(&Fallback::NoGround), Some(&1));
+    // No squad lands and no ship is unloaded: the log goes no further.
+    for tick in 1..=1 + 2 * FLY_TICKS + UNLOAD_TICKS {
+        host.post_tick(tick, &game).unwrap();
+    }
+    assert_eq!(host.head().seq, ship.seq);
+    // The pod and the ship are free for the next arrival.
+    let next = 2 + 2 * FLY_TICKS + UNLOAD_TICKS;
+    host.append(next, drop_at(3, Arrival::Pod, ShipKind::Phantom)).unwrap();
+    host.append(next, drop_at(4, Arrival::Phantom, ShipKind::Phantom)).unwrap();
+    game.calls.clear();
+    assert!(host.pre_tick(next, &mut game).is_empty());
+    assert!(
+        matches!(&game.calls[..], [Call::FallAt(POD, _), Call::DropAt(..), Call::Squad(SquadOp::Hunt { slot: 4, .. })]),
+        "{:?}",
+        game.calls
+    );
+}
+
+#[test]
+fn a_drop_to_a_point_nothing_can_carry_is_on_foot_around_it() {
+    let mut no_ship = open_game();
+    no_ship.ships[0] = None;
+    let mut no_volume = open_game();
+    no_volume.world = None;
+    // The point lies outside this volume's sides.
+    let mut outside = open_game();
+    outside.world = Some([[0.0; 3], [100.0; 3]]);
+    let mut no_pod = open_game();
+    no_pod.pods = vec![None];
+    for (mut game, arrival) in [
+        (no_ship, Arrival::Phantom),
+        (no_volume, Arrival::Ship),
+        (outside, Arrival::Phantom),
+        (no_pod, Arrival::Pod),
+    ] {
+        let mut host = start(Role::Replica, &game);
+        feed(&mut host, [(1, drop_at(3, arrival, ShipKind::Phantom))]);
+        assert!(host.pre_tick(1, &mut game).is_empty());
+        assert_eq!(game.calls, [Call::Squad(SquadOp::Place(placement_at(3))), hunted(3)], "{arrival:?}");
+    }
+}
+
+#[test]
+fn a_ship_leaves_a_point_it_never_flew_to_by_name() {
+    let mut game = open_game();
+    let mut host = start(Role::Replica, &game);
+    feed(&mut host, [(1, Command::ShipLeave { ship: ShipKind::Pelican, zone: NO_ZONE })]);
+    let errors = host.pre_tick(1, &mut game);
+    assert_eq!(errors.len(), 1);
+    assert_eq!(errors[0].error.to_string(), "the pelican has flown to no point to leave from");
 }

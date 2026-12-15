@@ -43,8 +43,9 @@ pub(super) struct ObjectsPlan {
     pub token: u64,
     /// The view's own player, whose body (the third-person model, opaque
     /// parts) the plan keeps out of the view's draws and into the mirrors'
-    /// ([`split_by`]); `None` when the mirrors do not draw it.
-    pub own_body: Option<u32>,
+    /// ([`split_by`]) with each object attached to it (a held weapon);
+    /// empty when the mirrors do not draw it.
+    pub own_body: Vec<u32>,
     /// The layers besides 3.
     pub layers: LayerPlans,
     /// The Halo 1 opaque parts' ops, drawn after layer 3's.
@@ -170,7 +171,7 @@ impl Plan for ObjectsPlan {
                 let (draws, _, waits) = issue(draws, &states, &held, view);
                 render_bridge::frame_wait::planned(frame, "objects", waiting || waits);
                 // The owner's body draws in the mirrors alone.
-                let (draws, own) = split_by(draws, |(_, d)| d.instance, own_body.map(InstanceKey));
+                let (draws, own) = split_by(draws, |(_, d)| d.instance, &own_body.iter().map(|&h| InstanceKey(h)).collect::<Vec<_>>());
                 if !draws.is_empty() || !own.is_empty() {
                     let texaccum = frame_accumulation(&draws);
                     let pass = ObjectsPass {
@@ -202,14 +203,9 @@ impl Plan for ObjectsPlan {
 
 /// `items` without the ones whose instance is `own`, and those alone: the
 /// view's draws and the mirrors'. With no `own` every item is the view's.
-pub(super) fn split_by<T>(items: Vec<T>, instance: impl Fn(&T) -> InstanceKey, own: Option<InstanceKey>) -> (Vec<T>, Vec<T>) {
-    match own {
-        None => (items, Vec::new()),
-        Some(own) => {
-            let (mine, rest): (Vec<T>, Vec<T>) = items.into_iter().partition(|item| instance(item) == own);
-            (rest, mine)
-        }
-    }
+pub(super) fn split_by<T>(items: Vec<T>, instance: impl Fn(&T) -> InstanceKey, own: &[InstanceKey]) -> (Vec<T>, Vec<T>) {
+    let (mine, rest): (Vec<T>, Vec<T>) = items.into_iter().partition(|item| own.contains(&instance(item)));
+    (rest, mine)
 }
 
 /// Plans `instances` (`view`'s, the objects stage's) from `scene` and
@@ -491,7 +487,7 @@ mod tests {
             plan,
             view: 0,
             token: 0,
-            own_body: None,
+            own_body: Vec::new(),
             layers: LayerPlans { passes: Vec::new(), entry: entry(), sorted_of: Vec::new(), sorted: None },
             h1: vec![bind(), bind()],
             world: None,
@@ -583,10 +579,21 @@ mod own_body_tests {
     #[test]
     fn the_owners_draws_leave_the_view_and_go_to_the_mirrors() {
         let draws = vec![(0u32, InstanceKey(1)), (1, InstanceKey(9)), (2, InstanceKey(2)), (3, InstanceKey(9))];
-        let (view, mirrors) = split_by(draws.clone(), |d| d.1, Some(InstanceKey(9)));
+        let (view, mirrors) = split_by(draws.clone(), |d| d.1, &[InstanceKey(9)]);
         assert_eq!(view, [(0, InstanceKey(1)), (2, InstanceKey(2))]);
         assert_eq!(mirrors, [(1, InstanceKey(9)), (3, InstanceKey(9))]);
-        let (view, mirrors) = split_by(draws.clone(), |d| d.1, None);
+        let (view, mirrors) = split_by(draws.clone(), |d| d.1, &[]);
         assert_eq!((view, mirrors.len()), (draws, 0), "no owner to keep out: the view draws all");
+    }
+
+    /// The owner's body walk takes its attachments: the held weapons (one
+    /// a hand when dual wielding) draw with the body in the mirrors, never
+    /// in the view.
+    #[test]
+    fn the_weapons_the_owner_holds_leave_the_view_with_its_body() {
+        let draws = vec![(0u32, InstanceKey(1)), (1, InstanceKey(9)), (2, InstanceKey(5)), (3, InstanceKey(6))];
+        let (view, mirrors) = split_by(draws, |d| d.1, &[InstanceKey(9), InstanceKey(5), InstanceKey(6)]);
+        assert_eq!(view, [(0, InstanceKey(1))]);
+        assert_eq!(mirrors.len(), 3, "the body and both hands' weapons");
     }
 }

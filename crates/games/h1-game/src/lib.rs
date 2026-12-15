@@ -1,0 +1,79 @@
+//! Halo 1's manifest: its answer to every engine capability, as today's
+//! code behaves ([game-capabilities.md](../../../../docs/dev/game-capabilities.md)).
+//! An `owed` reply is the design; its note says what runs instead.
+
+use game_registry::{Capability, Game, Reply};
+
+/// Halo: Combat Evolved, model word `halo1`.
+pub struct Halo1;
+
+/// The one instance [`register`] hands the registry.
+pub static GAME: Halo1 = Halo1;
+
+/// Adds Halo 1 to the process's game registry.
+pub fn register() {
+    game_registry::register(&GAME);
+}
+
+impl Game for Halo1 {
+    fn key(&self) -> &'static str {
+        "halo1"
+    }
+
+    fn name(&self) -> &'static str {
+        "Halo: Combat Evolved"
+    }
+
+    #[deny(clippy::wildcard_enum_match_arm)]
+    fn answer(&self, capability: Capability) -> Reply {
+        match capability {
+            Capability::UnitMovement => Reply::own(
+                "h1-sim's biped step runs no live biped: Halo 2's update after a named gap (docs/games/h1/physics.md, \"What's left\")",
+            )
+            .owed(),
+            Capability::UnitAnimation => Reply::host("antr converted to jmad (h1-assets models/jmad.rs); Halo 2 plays it"),
+            Capability::UnitDualWield => Reply::derive(
+                "converted graphs have no dual classes (h1-assets jmad names.rs): a Halo 1 biped cannot hold two",
+            )
+            .owed(),
+            Capability::UnitHealth => {
+                Reply::own("the body does not heal; health packs refill it (game_core::health, HealthModel::Halo1)")
+            }
+            Capability::UnitHitAftermath => Reply::off("nothing after Halo 2's damage"),
+            Capability::Gravity => Reply::own("h1-sim Halo1Gravity scales the world's gravity"),
+            Capability::Floating => Reply::own("h1-sim Halo1Floats"),
+            Capability::Grenades => Reply::host("slots and counts in Halo 2's globals fields"),
+            Capability::GrenadeLaunch => Reply::own("h1-sim Halo1Launch: placement and velocity at release"),
+            Capability::Equipment => Reply::off("no deployable equipment; health packs are pickups"),
+            Capability::WeaponFire => Reply::host(
+                "triggers and barrels in Halo 2's fields (h1-objects arsenal.rs); a release cancels a repeat (weapon_steps)",
+            ),
+            Capability::WeaponDualWield => Reply::off(
+                "the set has no dual weapons: arsenal.rs keeps the low 16 flag bits, so bits 22 and 23 never set",
+            ),
+            Capability::Projectiles => Reply::host("Halo 2's projectile update on converted fields"),
+            Capability::VehicleDrive => Reply::own(
+                "h1-sim steps the h1mv record; drive_facets reads it into Halo 2's form and makes it from Halo 2's form",
+            ),
+            Capability::VehicleBehaviour => Reply::off("no rules beyond the drive"),
+            Capability::VehicleContacts => {
+                Reply::own("h1-sim Halo1Vehicles refuses structure and vehicle pairs (contact_filter.rs)")
+            }
+            Capability::VehicleDetach => Reply::off("no detachable turrets"),
+            Capability::Machines => Reply::host("Halo 2's device update on converted fields"),
+            Capability::Hud => Reply::own("converted HUD, swapped in at game start (game_core::hud_swap)"),
+            Capability::HudDualWield => Reply::own("draws both reticles (h1-objects h1hud/weapon.rs)"),
+            Capability::HudHealth => Reply::own("its health meter beside the shield meter (h1-convert health_hud)"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn answers_keep_the_rules() {
+        assert_eq!(GAME.problems(), []);
+    }
+}

@@ -17,6 +17,13 @@ pub struct AssetMaker;
 
 const METHODS: &[MethodDef] = &[
     def(
+        m::MAKE_KINDS,
+        "The capability table: model, shader, effect, material, bitmap and sound (bitmap first), each by its Classic maker (by hand or from a file) and its AI maker (a generator from words). Each cell names its maker, the methods it runs, what it takes in, its prerequisites with whether each is met now, its `state` (ready, needs, or none where Studio has no such maker, with why) and, for an AI maker, the image source (`codex` by default). Asks Codex for its sign-in when the last answer is a minute old. Nothing is generated or written",
+        r#"{"kind?":"bitmap|sound|model|shader|material|effect"}"#,
+        r#"{"kinds":"[{kind, label, classic: cell, ai: cell}]","source":"string"}"#,
+        r#"{"kind":"bitmap"}"#,
+    ),
+    def(
         m::MAKE_LIKE,
         "Make one like this: measure a bitmap image of the open map (size, format, mips, palette, stroke weight, transparency), cut a brief and start `n` candidates (default 3) with the default image source at the original's size. A Halo 2 asset takes the art bible's approved image cards (`reference.brief`); an asset of another game takes none unless `cards` names some, and `source` says which style source the brief used. The original's pixels are never sent: no reference goes with a job, the brief is words and numbers, and the original's PNG is kept under <data>/reference/make/ where a briefed job refuses it. Answers the set at once; make.like.result has the candidates and, when all have finished, a sheet with the original and the candidates side by side at game size. The owner's Keep is make.like.keep",
         r#"{"bitmap":"string","image?":"integer","n?":"integer (1 to 4)","notes?":"string (what the new picture is)","game?":"halo1|halo2|halo3 (default: the bitmap's tag path)","cards?":"[string] (card ids)"}"#,
@@ -25,9 +32,9 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::MAKE_LIKE_RESULT,
-        "A make.like set (the newest without `set`): its state, the measured traits, the style source with the cards cited, each candidate's picture, and the sheet (`scale` times game size, default 1) once every candidate has finished. A failed candidate carries the generator's `error` and `why`",
+        "A make.like set (the newest without `set`): its state, the measured traits, the style source with the cards cited, each candidate's picture, and the sheet (`scale` times game size, default 1) once every candidate has finished. `sheet_state` is pending, ready, failed (with `sheet_error`; it is built again only after the window's Retry preview) or none (no candidate made a picture). A failed candidate carries the generator's `error` and `why`",
         r#"{"set?":"integer","scale?":"integer (1 to 8)"}"#,
-        r#"{"set":"integer","state":"running|done|failed","traits":"object","source":"object","cite":"string","original":"{path}","candidates":"[{index,job,state,path?,size?,error?,why?}]","sheet":"path|null","kept":"object|null"}"#,
+        r#"{"set":"integer","state":"running|done|failed","traits":"object","source":"object","cite":"string","original":"{path}","candidates":"[{index,job,state,path?,size?,error?,why?}]","sheet":"path|null","sheet_state":"pending|ready|failed|none","sheet_error":"string|null","kept":"object|null"}"#,
         r#"{"scale":1}"#,
     ),
     def(
@@ -67,9 +74,9 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::MAKE_CODE_KEEP,
-        "The owner's Keep (refused to the Chat): a finished run's script, parameter values and a <name>.generator.json (script digest, params, output) into the package's generators/ folder, and its output imported as a bitmap (png) or sound (wav) item for `tag`, so the asset is remade from the script",
-        r#"{"id":"integer","package":"string","tag":"string"}"#,
-        r#"{"package":"string","tag":"string","generator":"{script, params}"}"#,
+        "The owner's Keep (refused to the Chat): a finished run's output imported as a bitmap (png) or sound (wav) item for `tag`, and its script, parameter values and a <name>.generator.json (script digest, params, output) in the asset's own recipe folder, generators/<source file without extension>/ (generators/bitmaps/rust/ for bitmaps/rust.png), so the asset is remade from the script. Both are written or neither: a failed import leaves the folder as it was. A recipe already in that folder is REFUSED unless `replace`; a script edited since the run is REFUSED (run it again)",
+        r#"{"id":"integer","package":"string","tag":"string","replace?":"bool"}"#,
+        r#"{"package":"string","tag":"string","generator":"{dir, script, params}"}"#,
         r#"{"id":1,"package":"mine","tag":"ui\\made"}"#,
     ),
 ];
@@ -82,6 +89,7 @@ impl Provider for AssetMaker {
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
         let p = P(params);
         Some(match method {
+            m::MAKE_KINDS => kinds(app, &p),
             m::MAKE_LIKE => like(app, &p),
             m::MAKE_LIKE_RESULT => like_result(app, &p),
             m::MAKE_LIKE_KEEP => like_keep(app, &p),
@@ -146,6 +154,22 @@ fn brief_for(
 
 fn image_param(p: &P) -> Result<usize, agent_proto::RpcError> {
     Ok(p.opt_usize("image")?.unwrap_or(0))
+}
+
+fn kinds(app: &mut App, p: &P) -> Reply {
+    use crate::app::asset_maker::{MakeKind, MakeRoute};
+    let only = match p.opt_str("kind")? {
+        Some(k) => Some(MakeKind::of(k).ok_or_else(|| bad(format!("kind: bitmap, sound, model, shader, material or effect, not {k:?}")))?),
+        None => None,
+    };
+    let cells = app.make_capabilities(true);
+    let cell = |k, r| cells.iter().find(|c| c.kind == k && c.route == r).map(|c| c.json());
+    let kinds: Vec<Value> = MakeKind::ALL
+        .into_iter()
+        .filter(|k| only.is_none_or(|o| o == *k))
+        .map(|k| json!({"kind": k.id(), "label": k.label(), "classic": cell(k, MakeRoute::Classic), "ai": cell(k, MakeRoute::Ai)}))
+        .collect();
+    Ok(json!({"kinds": kinds, "source": app.imagegen.source_name()}))
 }
 
 fn like(app: &mut App, p: &P) -> Reply {
@@ -286,5 +310,6 @@ fn code_result(app: &mut App, p: &P) -> Reply {
 }
 
 fn code_keep(app: &mut App, p: &P) -> Reply {
-    app.make_code_keep(p.u64("id")?, p.str("package")?, p.str("tag")?).map_err(super::import::copy_error)
+    let replace = if p.has("replace") { p.bool("replace")? } else { false };
+    app.make_code_keep(p.u64("id")?, p.str("package")?, p.str("tag")?, replace).map_err(super::import::copy_error)
 }

@@ -17,6 +17,8 @@ pub use game::*;
 mod beside;
 mod controller_lights;
 mod idle_audio;
+// Which main menu work a launch does (menu_work.rs).
+mod menu_work;
 // The game's content packages and `packages.list` (packages.rs).
 pub mod packages;
 // `store.status`: the tag store and the maps it serves (store_status.rs).
@@ -131,8 +133,23 @@ pub fn perf_env_note(
 /// HUD, the rules and the converters read. Every binary that can read a
 /// definition calls it first (`h2`'s `main`, Studio's); [`run`] and its
 /// variants call it too. Idempotent.
+///
+/// It registers the games' facet readers and makers the level build calls
+/// too ([`register_level_build`]), so every build that reads a tag
+/// assembles a sandbox level the same way (a headless host's, the lab's,
+/// Studio's and the desktop's).
 pub fn install_tag_definitions() {
     tags::defs::install(tag_defs_data::FILES);
+    register_level_build();
+}
+
+/// The guests' store namespaces and their readers and makers for facet fills
+/// (`tags::facets`, docs/dev/cross-game-data.md, "`vehicle.drive`"): Halo
+/// 1's, which `h1_sim::register` also registers beside its movement step.
+/// Idempotent.
+pub fn register_level_build() {
+    h1_sim::drive_facets::register();
+    campaign_evolved_import::register();
 }
 
 /// Register the retail image's hooked interior sites (the render sites, the
@@ -303,7 +320,15 @@ fn run_configured(
     sim: Option<(sim_glue::Sim, Option<telemetry::TelemetryConfig>)>,
     replay: Option<(theater::Replay, Instant)>,
 ) -> Result<RunReport> {
-    // The games behind the engine's seams (docs/dev/multi-game.md).
+    // The games the engine hosts and their capability answers, Halo 2
+    // first (docs/dev/game-capabilities.md).
+    h2_game::register();
+    h1_game::register();
+    h3_game::register();
+    campaign_evolved_game::register();
+    // The games behind the engine's seams (docs/dev/multi-game.md), Halo
+    // 2's included: its vehicle update is the `halo2` vehicle step.
+    sim_objects::vehicle::register();
     h1_sim::register();
     h3_sim::register();
     // The loaded map's strings, which name the structure's materials for
@@ -839,6 +864,12 @@ fn run_configured(
     } else {
         Ok(())
     };
+    if let Some(ready) = host.before_map.take()
+        && let Some(level) = timeline::launch::timed("Studio preview", ready).map_err(anyhow::Error::msg)?
+    {
+        anyhow::ensure!(host.level.is_none(), "Studio supplied two launch levels");
+        host.level = Some(level);
+    }
     let maps = map_override::dir();
     if let Some(dir) = maps.as_deref()
         && let Some(preview) = workspace::serve::StorePreview::read(dir)?
@@ -847,8 +878,13 @@ fn run_configured(
         levels.pin_preview(&preview.stem, &preview.hash, preview.imported)
             .map_err(anyhow::Error::msg)?;
     }
+    // With slot views the campaign row is past what slots 4 and 5's host
+    // files hold, and a store campaign builds up to it
+    // (docs/runtime/cache-slots.md, "Rows past the host files").
+    let slot_views = game::map_copy_direct::alias_enabled(features.switches());
+    workspace::level_sandbox::set_slot_views(slot_views);
     campaign_cache::configure(
-        &mut features, &loaded.runtime, &mut cfg, &store_campaign, store_multiplayer, maps.as_deref(),
+        &mut features, &loaded.runtime, &mut cfg, &store_campaign, store_multiplayer, maps.as_deref(), slot_views,
     )?;
     // The packages folder the precision and HUD swaps read their manifests from.
     let packages = map_override::packages_dir(&opts.data_root);
@@ -856,8 +892,15 @@ fn run_configured(
     let level_builds = cfg.levels.as_ref().map(|l| l.builds.clone());
     // Our campaigns' level pictures, added to mainmenu as the VFS serves it
     // (docs/games/h1-runtime/campaign-picker.md, "Pictures").
-    // A host without a menu needs no pictures.
-    let cards = campaigns.as_ref().filter(|_| has_menu).and_then(|s| {
+    // A host without a menu needs no pictures, nor does an editor boot into
+    // a level (menu_work.rs).
+    let pictures = menu_work::campaign_pictures(
+        has_menu,
+        level_boot::editor(),
+        host.level.is_some(),
+        editor_request.is_some(),
+    );
+    let cards = campaigns.as_ref().filter(|_| pictures).and_then(|s| {
         let levels: Vec<(String, String)> = s
             .built
             .iter()
@@ -1377,6 +1420,10 @@ fn run_configured(
     // Without local I/O the host has no speakers: audio is always the clock.
     #[cfg(not(feature = "local-io"))]
     let clock_only_audio = true;
+    sim_bridge::sim_sound::entries::skip_null_scene(
+        clock_only_audio && sim_mode.is_some()
+            && features.switches().implementation("sim.null-scene", true),
+    );
     #[cfg(not(feature = "local-io"))]
     let ds = opts.dsound
         .then(|| dsound_glue::install_clock_only(&loaded.runtime, &k, xbe_bytes))
@@ -1436,6 +1483,8 @@ fn run_configured(
         });
     }
     if let Some(audio) = &ds {
+        loaded.runtime.edit_dispatch(engine::voice_transform::register)
+            .map_err(anyhow::Error::msg)?;
         let mixer = audio.mixer();
         if clock_only_audio {
             mixer
@@ -1529,6 +1578,13 @@ fn run_configured(
     let coop_probe = coop_probe::parse(|k| std::env::var(k).ok()).map_err(anyhow::Error::msg)?;
     #[cfg(feature = "gpu")]
     let native_sources = k.vfs().map(|vfs| native_map::mount(vfs, map_rebind.clone(), &opts.data_root));
+    #[cfg(feature = "gpu")]
+    if native_sources.is_some() && render_hooks == film::RenderHooks::Gpu
+        && level_boot::editor() && level_boot::hold_requested()
+        && let Some(name) = level_name.as_deref()
+    {
+        native_objects_glue::prepare_editor_objects(name, &*loaded.runtime.memory());
+    }
     let editor_link = host.editor_link.take();
     // The live mirror's camera layer reads the sealed frame scene
     // (docs/apps/live-mirror/live-mirror.md, "Cameras"): why this run seals none.
@@ -1914,6 +1970,15 @@ fn run_configured(
             audit.add_method(&a.agent, Arc::clone(&loaded.runtime));
         }
     }
+    // Only the loop that actually runs this match may change the shared
+    // thinker. Building a feature registry can also be a profile query.
+    let overlap_bots = !replaying
+        && features.switches().feature(sim_glue::FEATURE, true)
+        && features.switches().implementation("sim.bot-overlap", false)
+        && sim_mode.as_ref().is_some_and(|s| {
+            let m = s.matched();
+            m.bots.len() > 1 && m.config.train.is_none() && !m.superbounce
+        });
     // Sim match metrics and match.* on the agent.
     if let Some(s) = &sim_mode {
         let playback = film.as_ref().filter(|f| f.has_engine_track()).map(|_| replaying);
@@ -2352,12 +2417,15 @@ fn run_configured(
     // Seal the game in play's film even when the loop below exits by error
     // or panic, skipping its teardown (`theater::Session::seal_on_drop`).
     let _film_seal = film.as_ref().and_then(|f| f.seal_on_drop());
+    let overlap_guard = overlap_bots.then(|| bots::phantom::global().overlap_for_match());
+    let _loop_clock = sim_mode.as_ref().map(|_| timeline::sim_loop::start());
     let first_slice = 0;
     let mut next_slice = 0;
     while next_slice < opts.max_slices {
         let slice = next_slice;
         next_slice += 1;
         if let Some(f) = &film {
+            let _film = timeline::sim_loop::host("film");
             f.observe_pause(&loaded.runtime.memory());
             if measure_recording {
                 f.measure_recording_pages(&loaded.runtime)?;
@@ -2437,6 +2505,7 @@ fn run_configured(
         }
         #[cfg(feature = "local-io")]
         if let Some(link) = voice_link.as_mut() {
+            let _voice = timeline::sim_loop::host("voice_link");
             link.pump();
         }
         if let Some(lights) = &mut controller_lights {
@@ -2445,6 +2514,7 @@ fn run_configured(
         if let Some(x) = &xa
             && timeline::host::INPUT
                 .time(|| {
+                    let _input = timeline::sim_loop::host("xapi");
                     xapi::service_input(
                         &loaded.runtime,
                         x,
@@ -2456,12 +2526,15 @@ fn run_configured(
             input_errors += 1;
         }
         if let Some(h) = &harness {
+            let _hook = timeline::sim_loop::host("slice_hooks");
             h.after_slice(&loaded.runtime, presents::presents());
         }
         if let Some(c) = &mut coverage {
+            let _hook = timeline::sim_loop::host("slice_hooks");
             c.tick();
         }
         if let Some(a) = &agent {
+            let _hook = timeline::sim_loop::host("agent");
             a.after_slice(&loaded.runtime, presents::presents());
         }
         // A `state.save` or `state.load` is due: run it here, between
@@ -2469,6 +2542,7 @@ fn run_configured(
         if let (Some(a), Some(shelf)) = (&agent, &shelf)
             && a.agent.snapshot_pending()
         {
+            let _snap = timeline::sim_loop::host("snapshots");
             let mut machine =
                 snap_host.machine(&mut m, &plan, &rebuilders, shelf, presents::presents());
             a.agent.run_snapshots(&mut machine);
@@ -2479,6 +2553,7 @@ fn run_configured(
         if let Some(shelf) = &shelf
             && sim_bounces::fork_pending()
         {
+            let _snap = timeline::sim_loop::host("snapshots");
             let forked = {
                 let mut machine =
                     snap_host.machine(&mut m, &plan, &rebuilders, shelf, presents::presents());
@@ -2497,10 +2572,14 @@ fn run_configured(
             }
         }
         if let Some(p) = &mut snapshot_probe {
+            let _snap = timeline::sim_loop::host("snapshots");
             p.after_slice(&m, &plan, || snap_host.blockers());
         }
         if let Some(a) = &ds
-            && let Err(e) = dsound_glue::advance(a, &k)
+            && let Err(e) = {
+                let _clock = timeline::sim_loop::host("audio_clock");
+                dsound_glue::advance(a, &k)
+            }
             && audio_errors.len() < 8
         {
             audio_errors.push(format!("slice {slice}: {e}"));
@@ -2510,12 +2589,16 @@ fn run_configured(
             r.tick(a);
         }
         if let Some(f) = &mut host.between_slices
-            && !f(&k)
+            && !{
+                let _pump = timeline::sim_loop::host("between_slices");
+                f(&k)
+            }
         {
             host_stop = true;
             break;
         }
         if !uploading_sim && let Some(f) = &film {
+            let _film = timeline::sim_loop::host("film");
             f.finish(false)?;
         }
         // Sim mode: the match is over (its end, its limits, match.stop).
@@ -2526,6 +2609,7 @@ fn run_configured(
             break;
         }
     }
+    drop(overlap_guard);
     drop(controller_lights);
     if let Some(audit) = &audit {
         audit.finish(&loaded.runtime)?;

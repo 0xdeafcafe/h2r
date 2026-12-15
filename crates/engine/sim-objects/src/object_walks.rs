@@ -69,6 +69,11 @@ pub enum PreVisit {
 
 /// The storage and callback boundary for the walk.
 pub trait WalkHost {
+    /// The comparison path releases the memory borrow after every live slot.
+    fn batch_reads(&self) -> bool {
+        true
+    }
+
     /// Lends memory for one synchronous visit. The borrow ends before a callback.
     fn read<T>(&self, visit: impl FnOnce(&dyn GuestMemory) -> T) -> T;
     fn set_u8(&mut self, at: u32, v: u8);
@@ -132,30 +137,39 @@ fn visit_next<T>(
     if (from as i32) < 0 {
         return Err(from);
     }
-    read(h, |m| {
-        let high = m.u32(objects.wrapping_add(layout::HIGH_WATER))?;
-        if from as i32 >= high as i32 {
-            return Ok(Err(from));
-        }
-        let bitmap = m.u32(objects.wrapping_add(layout::BITMAP))?;
-        let mut shape = None;
-        while let Some(index) = walk::next_live(from..high, |at| m.u32(bitmap.wrapping_add(4 * (at >> 5))))? {
-            let (stride, data) = match shape {
-                Some(pair) => pair,
-                None => {
-                    let pair = (m.u32(objects.wrapping_add(layout::ELEMENT_SIZE))?, m.u32(objects.wrapping_add(layout::DATA))?);
-                    shape = Some(pair);
-                    pair
-                }
-            };
-            let header = data.wrapping_add(stride.wrapping_mul(index));
-            if let Some(value) = visit(m, Slot { index, header })? {
-                return Ok(Ok((index, value)));
+    let batch = h.batch_reads();
+    loop {
+        let found = read(h, |m| {
+            let high = m.u32(objects.wrapping_add(layout::HIGH_WATER))?;
+            if from as i32 >= high as i32 {
+                return Ok(Err(from));
             }
-            from = index + 1;
+            let bitmap = m.u32(objects.wrapping_add(layout::BITMAP))?;
+            let mut shape = None;
+            while let Some(index) = walk::next_live(from..high, |at| m.u32(bitmap.wrapping_add(4 * (at >> 5))))? {
+                let (stride, data) = match shape {
+                    Some(pair) => pair,
+                    None => {
+                        let pair = (m.u32(objects.wrapping_add(layout::ELEMENT_SIZE))?, m.u32(objects.wrapping_add(layout::DATA))?);
+                        shape = Some(pair);
+                        pair
+                    }
+                };
+                let header = data.wrapping_add(stride.wrapping_mul(index));
+                if let Some(value) = visit(m, Slot { index, header })? {
+                    return Ok(Ok(Some((index, value))));
+                }
+                from = index + 1;
+                if !batch {
+                    return Ok(Ok(None));
+                }
+            }
+            Ok(Err(high))
+        })?;
+        if let Some(visit) = found {
+            return Ok(visit);
         }
-        Ok(Err(high))
-    })
+    }
 }
 
 fn phase(h: &mut impl WalkHost, on: bool) {

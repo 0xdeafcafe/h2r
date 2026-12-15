@@ -150,7 +150,7 @@ pub fn marker_aliases(names: &[&str]) -> Vec<(&'static str, usize)> {
         })
         .collect();
     for &(h2, h1) in GRIP_MARKERS {
-        if names.iter().any(|n| *n == h2) || out.iter().any(|(a, _)| *a == h2) {
+        if names.contains(&h2) || out.iter().any(|(a, _)| *a == h2) {
             continue;
         }
         if let Some(i) = names.iter().position(|n| n.eq_ignore_ascii_case(h1)) {
@@ -662,7 +662,7 @@ fn build_section(
             if four {
                 let x = extra_of(pi, vi);
                 let influences = [(v.nodes[0], v.weights[0]), (v.nodes[1], v.weights[1]), x[0], x[1]];
-                let (nodes, weights) = four_influences(influences, &local);
+                let (nodes, weights) = four_influences(influences, local);
                 positions.extend([0, 0]);
                 positions.extend(nodes);
                 positions.extend(weights);

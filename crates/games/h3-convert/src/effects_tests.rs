@@ -438,7 +438,7 @@ fn planned_particle_systems_are_written_and_left_out_ones_named() {
     let snd = TagKey::new(FourCC(*b"snd!"), "halo3\\sound\\fire");
     let sound = |_: FourCc, _: H3Id| Part::Kept(FourCC(*b"snd!"), snd.clone());
     let plan = vec![vec![Ok(flash_spec(&prt3))]];
-    let e = convert_with(&s, &[], &mut { sound.clone() }, Some(&plan)).unwrap();
+    let e = convert_with(&s, &[], &mut { sound }, Some(&plan)).unwrap();
     assert_eq!(e.parts, 2, "the sound and the particle system");
     let r = h2_record(&e);
     let Some(Val::Block(events)) = r.at("events") else { panic!("events") };
@@ -452,7 +452,7 @@ fn planned_particle_systems_are_written_and_left_out_ones_named() {
     let mut lossy = flash_spec(&prt3);
     lossy.lost = vec![crate::particles::PALETTE_LOSS.into(), "the swarm movement".into()];
     let plan = vec![vec![Ok(lossy.clone()), Ok(lossy)]];
-    let e = convert_with(&s, &[], &mut { sound.clone() }, Some(&plan)).unwrap();
+    let e = convert_with(&s, &[], &mut { sound }, Some(&plan)).unwrap();
     let named: Vec<&String> = e.losses.iter().filter(|l| l.starts_with("particle systems:")).collect();
     assert_eq!(named.len(), 1, "{:?}", e.losses);
     assert!(named[0].contains("palette") && named[0].contains("swarm movement") && named[0].ends_with("not carried"), "{named:?}");

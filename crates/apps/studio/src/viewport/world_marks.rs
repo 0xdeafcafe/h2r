@@ -55,6 +55,7 @@ pub(crate) struct Marks {
 
 impl Marks {
     /// Whether nothing is marked.
+    #[cfg(test)]
     pub(crate) fn is_empty(&self) -> bool {
         self.batches.fills.is_empty() && self.batches.wires.is_empty() && self.batches.glyphs.is_empty()
     }
@@ -119,17 +120,6 @@ impl Marks {
         let normal = geometry::normalize(geometry::cross(geometry::sub(b, a), geometry::sub(c, a)));
         for p in [a, b, c] {
             self.batches.fills.push(vertex(p, p, normal, color));
-        }
-    }
-
-    /// A flat translucent disc of `radius` world units about `center`.
-    pub(crate) fn disc(&mut self, center: Vec3, radius: f32, color: [f32; 4]) {
-        let at = |k: usize| {
-            let t = std::f32::consts::TAU * (k % RING_SEGMENTS) as f32 / RING_SEGMENTS as f32;
-            [center[0] + radius * t.cos(), center[1] + radius * t.sin(), center[2]]
-        };
-        for k in 0..RING_SEGMENTS {
-            self.tri(center, at(k), at(k + 1), color);
         }
     }
 
@@ -270,6 +260,7 @@ pub(crate) fn collect(
     }
     let mut marks = Marks::default();
     super::cinematics::world(app, &mut marks);
+    super::camera_track::world(app, &mut marks);
     super::decals::world(app, &mut marks);
     super::readiness::world(app, &mut marks);
     super::spots_overlay::world(app, &mut marks);

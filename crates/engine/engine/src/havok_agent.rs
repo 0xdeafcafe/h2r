@@ -40,6 +40,7 @@
 use std::collections::BTreeMap;
 
 use guest_layout::memory::{GuestMemory, MemFault};
+use sim_havok::halo::calls::Halo;
 use sim_havok::halo::{process, removal};
 use sim_havok::{convex, sphere};
 use sim_havok::jacobian::Fpu;
@@ -122,6 +123,17 @@ impl Words for GuestWords<'_> {
     }
 }
 
+/// Commit both pose updates before the next agent observes the sweep.
+pub(super) fn retime(m: &mut dyn GuestMemory, motion: u32, fraction: u32, step: u32) -> R<()> {
+    let words = GuestWords(m);
+    let mut journal = Journal::new(&words);
+    let fpu = Fpu { mxcsr: MXCSR_MASKS, control: X87_CONTROL };
+    sim_havok::motion_solve::retime(&mut journal, motion, fraction, step, fpu)
+        .unwrap_or_else(|reason| panic!("physics.substep: motion {motion:#x} at fraction {fraction:#x}: {reason:?}"));
+    let writes = journal.finish();
+    apply(m, writes)
+}
+
 /// The two island pair passes call the same process virtual, including
 /// the adaptive pass on a collector with no points.
 pub(crate) fn process_points(
@@ -154,15 +166,31 @@ pub(crate) fn process_points(
     Ok(action)
 }
 
-/// A positive cached bound with no manifold needs no query or manager.
-pub(crate) fn cached_separation(m: &mut dyn GuestMemory, args: convex::Args) -> R<bool> {
+/// The bytes below the convex call's entry `esp` that its frame and its
+/// callees' use: the call's `0x230`, the query's penetration solver's
+/// `0x3004` and the commit's, as `sim_physics::convex_agent::DEAD_STACK`.
+const CONVEX_DEAD_STACK: u32 = 0x1_0000;
+
+/// The convex agent's whole process call `0x2eeb40`
+/// (`convex::process_full`): the separated path, the closest-feature
+/// query, the manifold's add and refresh, and the manager's add
+/// (`0x318c10`) and removal (`0x318e60`) through Halo's ports. `args.esp`
+/// is the entry's stack pointer; the frame below it is dead at the
+/// return, so its stores are dropped. `false` when the model declines:
+/// nothing is written, and the pass makes the guest call, whose arm
+/// (`sim_physics::convex_agent`) runs the same model on the same memory
+/// and counts the decline by reason.
+pub(crate) fn convex_pair(m: &mut dyn GuestMemory, args: convex::Full) -> R<bool> {
     let words = GuestWords(m);
-    let j = Journal::new(&words);
+    let mut j = Journal::new(&words);
     let fpu = Fpu { mxcsr: MXCSR_MASKS, control: X87_CONTROL };
-    let bound = convex::cached_separation(&j, &args, fpu)
-        .unwrap_or_else(|reason| panic!("physics.convex: {args:x?}: {reason:x?}"));
-    let Some(bound) = bound else { return Ok(false) };
-    m.set_u32(args.agent.wrapping_add(convex::field::BOUND), bound)?;
+    let mut calls = Halo::new(fpu);
+    if convex::process_full(&mut j, &args, fpu, &mut calls).is_err() {
+        return Ok(false);
+    }
+    let mut writes = j.finish();
+    writes.retain(|&at, _| !(args.esp.saturating_sub(CONVEX_DEAD_STACK)..args.esp).contains(&at));
+    apply(m, writes)?;
     Ok(true)
 }
 

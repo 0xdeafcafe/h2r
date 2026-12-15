@@ -64,6 +64,8 @@ use cmd_drive::follow;
 use cmd_drive::watch;
 #[cfg(feature = "desktop")]
 mod fonts;
+mod campaign_evolved_cmd;
+mod campaign_evolved_import_cmd;
 #[cfg(feature = "desktop")]
 mod ghidra;
 #[cfg(feature = "desktop")]
@@ -113,6 +115,8 @@ mod firefight_kits;
 #[cfg(feature = "desktop")]
 mod import_cmd;
 #[cfg(feature = "desktop")]
+mod import_later;
+#[cfg(feature = "desktop")]
 mod package_prepare;
 #[cfg(feature = "desktop")]
 use cmd_dev::store_prepare;
@@ -126,6 +130,8 @@ mod play_cloud;
 mod lightmap_bake;
 #[cfg(feature = "desktop")]
 mod play_cmd;
+#[cfg(feature = "desktop")]
+mod starter_serve;
 #[cfg(feature = "desktop")]
 mod vr_cmd;
 #[cfg(feature = "desktop")]
@@ -199,6 +205,12 @@ fn main() -> Result<()> {
     if command.as_deref() == Some("complete") {
         return completion::run(&args.collect::<Vec<_>>());
     }
+    // Offline validation confines writes to the selected data root. Dispatch
+    // before regular startup tidies caches or registers the game image.
+    #[cfg(feature = "desktop")]
+    if command.as_deref() == Some("play") && args.as_slice().iter().any(|a| a == "--prepare-only") {
+        return starter_serve::native::prepare_only(args.as_slice());
+    }
     // Before anything logs: H2_LOG, the ring `log.read` reads, H2_LOG_JSON.
     logging::init();
     // Expired captures, old bakes and dead sockets, in the background at
@@ -269,6 +281,9 @@ fn desktop_command(cmd: String, mut args: impl Iterator<Item = String>) -> Resul
     if cmd == "font" {
         return fonts::run(args.collect());
     }
+    if cmd == "campaign-evolved" {
+        return campaign_evolved_cmd::run(args.collect());
+    }
     if cmd == "ghidra" {
         return ghidra::run(args.collect());
     }
@@ -283,6 +298,9 @@ fn desktop_command(cmd: String, mut args: impl Iterator<Item = String>) -> Resul
     }
     if cmd == "import" {
         let args: Vec<String> = args.collect();
+        if args.first().is_some_and(|word| word == "campaign-evolved") {
+            return campaign_evolved_import_cmd::import(&args[1..]);
+        }
         let r = match args.first().map(String::as_str) {
             Some("halo2") => import_cmd::run_halo2(&args[1..]),
             Some("halo1" | "halo3") => h1_cmd::run_import(args.clone()),

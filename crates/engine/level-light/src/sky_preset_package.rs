@@ -447,6 +447,11 @@ mod tests {
         assert_eq!(name("zanzibar", Some("h2"), None), Some("earth_coast"));
         assert_eq!(name("zanzibar", Some("h3"), None), Some("h3_last_resort"));
         assert_eq!(name("halo3_zanzibar", Some("h3"), None), Some("h3_last_resort"));
+        for map in ["070_waste", "halo3_070_waste"] {
+            assert_eq!(name(map, Some("h3"), Some(0)), Some("h3_ark"));
+            let plan = crate::sky_selection::plan(&p, map, Some("h3_ark"), &[]).unwrap().unwrap();
+            assert!(plan.own && plan.preset.bodies.is_empty());
+        }
         assert_eq!(name("zanzibar", None, None), Some("earth_coast"));
         // A level cut between skies: the slot named wins, the map's own default is the rest.
         assert_eq!(name("07a_highcharity", Some("h2"), None), Some("high_charity"));
@@ -504,7 +509,7 @@ mod tests {
         assert!(!hand(&listed(&p, "alpha_halo").preset, &dir).eye_above);
         // The hand is kept for the sky pass, and a map that is not the preset's own takes its cloud layer.
         let valhalla = hand(&listed(&p, "h3_valhalla").preset, &dir);
-        let layer = valhalla.cloud.clone().expect("valhalla's cloud layer");
+        let layer = valhalla.cloud.expect("valhalla's cloud layer");
         apply(Some((valhalla.clone(), false)));
         assert_eq!(handed(), Some(valhalla));
         assert_eq!(sky_clouds::get().map(|c| c.to_yaml()), Some(layer.to_yaml()));

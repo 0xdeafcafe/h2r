@@ -263,7 +263,7 @@ impl Store {
         if self.memo.pending.is_empty() {
             return Ok(());
         }
-        let mut f = std::fs::OpenOptions::new()
+        let mut f = hostfs::OpenOptions::new()
             .create(true)
             .append(true)
             .open(&path)?;

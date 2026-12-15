@@ -1788,6 +1788,9 @@ pub fn install_methods(agent: &agent::Agent) {
         out.map_err(|why| RpcError::new(code::UNAVAILABLE, why))
     });
     crate::hud_inputs_set::install(agent);
+    // The glow is the native HUD's, which a headless host does not build.
+    #[cfg(feature = "desktop-runtime")]
+    crate::hud_damage::install(agent);
 }
 
 fn tick(mem: &mut dyn GuestMemory, points_region: (u32, u32)) -> Result<(), MemFault> {

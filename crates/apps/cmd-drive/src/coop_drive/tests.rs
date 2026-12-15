@@ -366,7 +366,7 @@ fn three_games_with_no_invitation_reader_join_through_the_browser_and_start() {
         assert!(
             has(
                 &w.lines,
-                &format!("{g}: press a on screen 0xba row 5 (Custom Game Browser)")
+                &format!("{g}: press a on screen 0xba row 6 (Custom Game Browser)")
             ),
             "{all}"
         );
@@ -443,31 +443,70 @@ fn the_late_guest_joins_after_the_start() {
     assert!(
         has(
             &w.lines,
-            "Charlie: press a on screen 0xba row 5 (Custom Game Browser)"
+            "Charlie: press a on screen 0xba row 6 (Custom Game Browser)"
         ),
         "{all}"
     );
 }
 
 #[test]
-fn no_boot_press_for_a_minute_then_three_then_stuck() {
+fn no_boot_press_before_the_wait_then_a_until_stuck() {
     let mut d = Driver::new("Bravo", Role::Guest);
     d.line(0, "Bravo", "ui: screen 0x77 (window 5, slot 4)");
     let mut presses = Vec::new();
-    for t in (0..200_000).step_by(100) {
+    for t in (0..400_000).step_by(100) {
         if let Some(p) = d.poll(t) {
             presses.push((t, p.button));
         }
     }
     assert!(presses[0].0 >= BOOT_WAIT_MS, "{presses:?}");
     let buttons: Vec<_> = presses.iter().map(|p| p.1).collect();
-    assert_eq!(buttons, ["start", "a", "b"]);
+    assert_eq!(buttons, vec!["a"; BOOT_PRESSES as usize]);
     assert!(d.done());
     assert!(
         d.take_said()
             .iter()
-            .any(|s| s.contains("stuck: no main menu; screen 0x77"))
+            .any(|s| s.contains("stuck: no main menu after 12 boot presses; screen 0x77"))
     );
+}
+
+/// A fresh data folder (runs 20261214-131520 and later): the title
+/// screen, the new profile's name, then the account picker, all no
+/// screen, then the main menu.
+#[test]
+fn a_fresh_profile_is_pressed_through_to_the_main_menu() {
+    let mut d = Driver::new("Bravo", Role::Guest);
+    let title = "ui: screen none (slot 4: window 5 active 0x84537e90 pending 0x0 list [0xffff/0x4588b0]; slot 0: no window)";
+    let picker = "ui: screen none (slot 4: window 3 active 0x8453a000 pending 0x0 list [0x1/0x0]; slot 0: no window), dialog 0x14 dialog_live_signin (window 3, slot 4)";
+    d.line(0, "Bravo", title);
+    let mut presses = Vec::new();
+    let mut picker_at = None;
+    let mut main_at = None;
+    for t in (0..200_000).step_by(100) {
+        if let Some(p) = d.poll(t) {
+            presses.push(p.button);
+            // Two A presses (title, profile name) open the picker; A on
+            // the picker reaches the main menu.
+            if p.button == "a" && presses.len() == 2 {
+                picker_at = Some(t + 500);
+            } else if p.button == "a" && picker_at.is_some_and(|at| t > at) {
+                main_at = Some(t + 500);
+            }
+        }
+        if picker_at.is_some_and(|at| at == t) {
+            d.line(t, "Bravo", picker);
+        }
+        if main_at.is_some_and(|at| at == t) {
+            d.line(t, "Bravo", title);
+            d.line(t + 100, "Bravo", "coop-live: lobby mode 4294967295");
+        }
+        if main_at.is_some_and(|at| t > at + 200) {
+            break;
+        }
+    }
+    // Then DOWN toward Xbox Live from the main menu, as always.
+    assert_eq!(presses, ["a", "a", "down", "a", "down"], "{presses:?}");
+    assert!(!d.done());
 }
 
 #[test]
@@ -479,14 +518,18 @@ fn a_main_menu_that_comes_back_on_campaign_is_corrected() {
     w.run(&mut d, 600_000);
     let all = w.lines.join("\n");
     assert!(d.iter().all(|d| matches!(d.step, Step::Done)), "{all}");
-    // Bravo's fallback A landed on Campaign: B, DOWN, A.
+    // Bravo's fallback goes DOWN from Campaign to Xbox Live before its A
+    // (run 13 pressed A on Campaign), so it never opens the campaign.
+    let fallback = at_of(&w.lines, "Bravo: press a on screen none (Xbox Live, for the browser)");
     assert!(
-        has(
-            &w.lines,
-            "Bravo: press b on screen 0xee (the campaign: that was Campaign)"
-        ),
+        w.lines[..fallback]
+            .iter()
+            .rev()
+            .find(|l| l.contains("Bravo: press"))
+            .is_some_and(|l| l.contains("press down") && l.contains("to Xbox Live")),
         "{all}"
     );
+    assert!(!has(&w.lines, "Bravo: press b on screen 0xee"), "{all}");
     assert!(!has(&w.lines, "Alpha | ui: screen 0xd1"), "{all}");
 }
 
@@ -711,29 +754,76 @@ fn presses(d: &mut Driver, t: &mut u64, ms: u64) -> Vec<&'static str> {
     v
 }
 
+fn view(page: &str, rows: &[&str], focused: Option<u32>, game: Option<&str>) -> CampaignView {
+    CampaignView {
+        page: page.into(),
+        rows: rows.iter().map(|r| r.to_string()).collect(),
+        focused_row: focused,
+        game: game.map(str::to_string),
+    }
+}
+
+/// The pages as `ui.campaign` read them on run 20261214-145324's data
+/// (Halo 1 and Halo 2 installed).
 #[test]
 fn an_imported_campaign_is_picked_before_xbox_live() {
-    let mut d = Driver::new("Alpha", Role::Host { lobby: vec![] }).with_target(Some(target(2, 1)));
+    let mut d = Driver::new("Alpha", Role::Host { lobby: vec![] }).with_target(Some(target(0, 1)));
     d.line(0, "Alpha", "ui: screen none");
     d.line(10, "Alpha", "coop-live: lobby mode 4294967295");
     let mut t = 0;
     // The main menu: A on Campaign, nothing for Xbox Live yet.
     assert_eq!(presses(&mut d, &mut t, 5000), ["a"]);
-    // The picker (any screen of ours): DOWN to row 2, A.
-    d.line(t, "Alpha", "ui: screen 0x31 (window 1, slot 4)");
-    assert_eq!(presses(&mut d, &mut t, 6000), ["down", "down", "a"]);
-    // Campaign Options: back to the picker, then to the main menu.
-    d.line(t, "Alpha", "ui: screen 0xda (window 3, slot 4)");
-    assert_eq!(presses(&mut d, &mut t, 4000), ["b", "b"]);
-    // The main menu again: Xbox Live as always.
-    d.line(t, "Alpha", "ui: screen none");
+    assert!(d.wants_campaign());
+    // Campaign's home page: A on New Campaign (row 0).
+    d.campaign(t, view("home", &["new_campaign", "co_op"], Some(0), None));
+    assert_eq!(presses(&mut d, &mut t, 4000), ["a"]);
+    // The game picker, Halo 1 on row 0 with the cursor on Halo 2: UP, A.
+    d.campaign(t, view("picker", &["halo1", "halo2"], Some(1), None));
+    assert_eq!(presses(&mut d, &mut t, 4000), ["up", "a"]);
+    // Halo 1's levels page: back to the main menu.
+    d.campaign(t, view("levels", &[], None, Some("halo1")));
+    assert_eq!(presses(&mut d, &mut t, 5000), ["b", "b", "b"]);
+    // The main menu again (page `other`): Xbox Live as always.
+    d.campaign(t, view("other", &[], None, None));
     assert_eq!(presses(&mut d, &mut t, 4000), ["down", "a"]);
+    assert!(!d.wants_campaign());
     assert!(
         d.take_said()
             .iter()
             .any(|s| s.contains("picked the game halo1")),
     );
 }
+
+/// The levels page of another game is not the pick.
+#[test]
+fn another_games_levels_page_is_not_the_pick() {
+    let mut d = Driver::new("Alpha", Role::Host { lobby: vec![] }).with_target(Some(target(0, 1)));
+    d.line(0, "Alpha", "ui: screen none");
+    d.line(10, "Alpha", "coop-live: lobby mode 4294967295");
+    let mut t = 0;
+    presses(&mut d, &mut t, 5000);
+    d.campaign(t, view("home", &["new_campaign", "co_op"], Some(0), None));
+    presses(&mut d, &mut t, 4000);
+    d.campaign(t, view("picker", &["halo1", "halo2"], Some(0), None));
+    assert_eq!(presses(&mut d, &mut t, 4000), ["a"]);
+    d.campaign(t, view("levels", &[], None, Some("halo2")));
+    assert!(presses(&mut d, &mut t, 4000).is_empty());
+}
+
+/// Signing in flashes `0xb6` and `0xee` before the main menu: the host
+/// still picks its game first.
+#[test]
+fn the_sign_in_flash_of_campaign_screens_is_not_the_way_to_live() {
+    let mut d = Driver::new("Alpha", Role::Host { lobby: vec![] }).with_target(Some(target(0, 1)));
+    d.line(37_560, "Alpha", "ui: screen 0xb6 (window 1, slot 4)");
+    d.line(37_688, "Alpha", "ui: screen 0xee (window 1, slot 4)");
+    d.line(38_117, "Alpha", "ui: screen none (slot 4: window 5 active 0x84537e90 pending 0x84539070 list [0xffff/0x4588b0]; slot 0: no window)");
+    d.line(38_137, "Alpha", "coop-live: lobby mode 4294967295");
+    let mut t = 30_000;
+    assert_eq!(presses(&mut d, &mut t, 12_000), ["a"]);
+    assert!(d.wants_campaign(), "{:?}", d.step);
+}
+
 
 #[test]
 fn game_picker_retries_count_across_the_trips_through_boot() {
@@ -786,15 +876,41 @@ fn the_level_is_picked_in_the_lobby_before_the_guests_are_waited_for() {
     d.line(100, "Alpha", "coop-live: hosting a co-op campaign in the game's own lobby");
     assert!(matches!(d.step, Step::PickLevel { .. }));
     let mut t = 100;
-    d.line(t, "Alpha", "ui: screen 0x40 (window 5, slot 4)");
-    // Change Level is the lobby's row 1.
-    assert_eq!(presses(&mut d, &mut t, 5000), ["down", "a"]);
-    // The level list: DOWN to the level's place, A.
-    d.line(t, "Alpha", "ui: screen 0x0b (window 3, slot 4)");
-    assert_eq!(presses(&mut d, &mut t, 8000), ["down", "down", "down", "a"]);
-    // Back in the lobby: up to Start Game, then it waits for Bravo.
-    d.line(t, "Alpha", "ui: screen 0x40 (window 5, slot 4)");
-    assert_eq!(presses(&mut d, &mut t, 4000), ["up"]);
+    let rows = |labels: &[&str], focus: u32| Rows {
+        rows: labels.iter().enumerate().map(|(i, s)| (i as u32, s.to_string())).collect(),
+        focus: Some(focus),
+    };
+    let lobby = ["START GAME", "GAME SETUP"];
+    let setup = ["Change Level...", "Change Difficulty..."];
+    let levels = ["The Pillar of Autumn", "Halo", "The Truth and Reconciliation", "Halo", "Assault on the Control Room"];
+    // Nothing pressed until the lobby's rows are read with a focus.
+    assert!(presses(&mut d, &mut t, 3000).is_empty());
+    d.rows(t, Rows { focus: None, ..rows(&lobby, 0) });
+    assert!(presses(&mut d, &mut t, 2000).is_empty(), "no focus yet");
+    d.rows(t, rows(&lobby, 0));
+    // Side by side: RIGHT, not DOWN.
+    assert_eq!(presses(&mut d, &mut t, 3000), ["right", "a"], "Game Setup");
+    // Rows read before the presses settled are not taken.
+    d.rows(t, rows(&lobby, 1));
+    t += 2000;
+    d.rows(t, rows(&setup, 0));
+    assert_eq!(presses(&mut d, &mut t, 3000), ["a"], "Change Level");
+    t += 2000;
+    // The level by its name, not its place: a30 is the second "Halo"'s
+    // place, but the name finds the first; a name the list holds wins.
+    d.rows(t, rows(&levels, 0));
+    assert_eq!(presses(&mut d, &mut t, 3000), ["down", "a"], "the level");
+    t += 2000;
+    // A locked level: Continue.
+    d.rows(t, rows(&["Cancel", "Continue"], 0));
+    assert_eq!(presses(&mut d, &mut t, 3000), ["down", "a"], "Continue");
+    t += 2000;
+    // The level list still open over the lobby: B.
+    d.rows(t, Rows::default());
+    assert_eq!(presses(&mut d, &mut t, 3000), ["b"], "back to the lobby");
+    t += 2000;
+    d.rows(t, rows(&lobby, 1));
+    assert_eq!(presses(&mut d, &mut t, 3000), ["left"], "to Start Game");
     assert!(matches!(d.step, Step::Lobby { .. }));
     assert!(presses(&mut d, &mut t, 4000).is_empty());
     d.line(t, "Bravo", "coop-live: guest: joined Alpha's co-op session 839a");
@@ -821,4 +937,34 @@ fn a_level_list_that_never_opens_ends_stuck() {
             .iter()
             .any(|s| s.contains("stuck: the lobby's level list never took a30"))
     );
+}
+
+/// The Live menu reads as no screen (run 20261214-153656): the window 5
+/// screen after A on the players' screen is the Live menu, row 0, and the
+/// host goes from there to Co-op Campaign instead of A on OptiMatch.
+#[test]
+fn the_unnamed_live_menu_is_learnt_after_the_players_screen() {
+    let mut d = Driver::new("Alpha", Role::Host { lobby: vec![] });
+    d.line(0, "Alpha", "ui: screen none (slot 4: window 5 active 0x84539040 pending 0x0 list [0x1/0xe16d0000]; slot 0: no window)");
+    d.line(10, "Alpha", "coop-live: lobby mode 4294967295");
+    let mut t = 0;
+    assert_eq!(presses(&mut d, &mut t, 4000), ["down", "a"]);
+    d.line(t, "Alpha", "ui: screen 0x1e (window 5, slot 4), mode 3");
+    assert_eq!(presses(&mut d, &mut t, 3000), ["a"]);
+    d.line(t, "Alpha", "ui: screen none (slot 4: window 5 active 0x84539a80 pending 0x0 list [0x1/0xe2780000]; slot 0: no window)");
+    let p = presses(&mut d, &mut t, 8000);
+    assert_eq!(p.last(), Some(&"a"), "{p:?}");
+    assert!(p[..p.len() - 1].iter().all(|b| *b == "down"), "{p:?}");
+    assert_eq!(p.len() as u32, COOP_ROW + 1, "{p:?}");
+}
+
+/// The main menu came back on Xbox Live (row 1, run 20261214-160933): UP
+/// to Campaign before A, not A on Xbox Live.
+#[test]
+fn the_pick_starts_from_the_main_menus_remembered_row() {
+    let mut d = Driver::new("Alpha", Role::Host { lobby: vec![] }).with_target(Some(target(0, 1)));
+    d.line(0, "Alpha", "coop-live: lobby mode 4294967295");
+    d.line(10, "Alpha", "ui: screen none (slot 4: window 5 active 0x84539070 pending 0x0 list [0x1/0xe16e0001]; slot 0: no window)");
+    let mut t = 0;
+    assert_eq!(presses(&mut d, &mut t, 5000), ["up", "a"]);
 }

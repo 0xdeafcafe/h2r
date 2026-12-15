@@ -12,11 +12,16 @@ use cli_common::{default_disc, load_xbe, open_iso, safe_out};
 
 mod anim;
 mod anim_usage;
+mod cache_cmd;
+mod cache_import;
+mod cache_info;
+mod cache_vista_mcc;
 mod collision;
 mod effects;
 mod extract_shaders;
 mod firefight_cmd;
 mod forge_cmd;
+mod games_cmd;
 mod help_index;
 mod hs_lsp;
 mod hud_cmd;
@@ -64,7 +69,9 @@ fn main() -> Result<()> {
         "forge" => forge_cmd::run(rest),
         "package" => package_cmd::run(rest),
         "sandbox" => sandbox_cmd::run(rest),
+        "games" => games_cmd::run(rest),
         "map" => map_testbuild::run(rest),
+        "cache" => cache_cmd::run(rest),
         "testmap" => testmap_cmd::run(rest),
         "tags" if tag_repo_cmd::handles(&rest) => tag_repo_cmd::run(rest),
         "tags" if tag_project_cmd::handles(&rest) => tag_project_cmd::run(rest),

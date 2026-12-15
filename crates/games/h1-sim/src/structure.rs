@@ -312,8 +312,8 @@ impl<G: GuestRead> World for Structure<'_, G> {
             owner: header.owner,
             surface: header.surface,
             flags: header.flags,
-            breakable: header.breakable as u8,
-            material: header.material as u16,
+            breakable: header.breakable,
+            material: header.material,
         };
         Some((hit, feature))
     }
@@ -334,7 +334,7 @@ impl<G: GuestRead> World for Structure<'_, G> {
     /// right surface is `surface` takes the reverse edge, else the forward.
     fn surface_ring(&self, surface: u32) -> Option<Vec<RingEdge>> {
         let (geo, surface, placement) = self.surface_geometry(surface)?;
-        let first = u32::from(geo.surface(surface).ok()?.first_edge);
+        let first = geo.surface(surface).ok()?.first_edge;
         let none = |s: u16| if s == u16::MAX { u32::MAX } else { u32::from(s) };
         let mut out = Vec::new();
         let mut e = first;

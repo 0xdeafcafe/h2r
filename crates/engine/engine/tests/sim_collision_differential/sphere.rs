@@ -67,7 +67,7 @@ fn object_sphere_replays_the_scalar_ports_cpu_and_memory() {
     ] {
         // PE sticky, and the live game's MXCSR with PE clear, which the
         // port's inexact operations set.
-        for mxcsr in [0x1fa0, 0x1f80] {
+        for mxcsr in [0x1fa0, 0x1f80, 0x3f80, 0x5f80, 0x7f80] {
             let (mut guest, mut cpu) = fixture(start, center, delta_at, delta);
             let (mut oracle_guest, mut oracle_cpu) = fixture(start, center, delta_at, delta);
             cpu.mxcsr = mxcsr;
@@ -83,7 +83,7 @@ fn object_sphere_replays_the_scalar_ports_cpu_and_memory() {
             assert_eq!(bytes(&guest), bytes(&oracle_guest));
         }
     }
-    assert_eq!(world.stats().entries[Entry::ObjectSphere as usize].native, 14);
+    assert_eq!(world.stats().entries[Entry::ObjectSphere as usize].native, 35);
 }
 
 #[test]
@@ -114,8 +114,11 @@ fn object_sphere_declines_before_changing_cpu_or_memory() {
     for case in [1, 2, 4] {
         let (mut g, mut cpu) = fixture([2.0, 0.0, 0.0], [0.0; 3], DELTA, [-2.0, 0.0, 0.0]);
         match case {
-            // Rounding toward zero; PE clear alone runs (the live MXCSR).
-            1 => cpu.mxcsr |= 0x6000,
+            // Unmasked precision exception on an inexact projection.
+            1 => {
+                cpu.mxcsr = 0x0f80;
+                g.set_u32(START, 1.1f32.to_bits()).unwrap();
+            }
             2 => cpu.edx = UNMAPPED,
             4 => {
                 // The return word is mapped through an alias of the first
@@ -135,10 +138,10 @@ fn object_sphere_declines_before_changing_cpu_or_memory() {
         assert_eq!(bytes(&g), ram);
     }
     let stats = &world.stats().entries[Entry::ObjectSphere as usize];
-    for bail in [Bail::Env, Bail::Fault, Bail::Alias] {
+    for bail in [Bail::Float, Bail::Fault, Bail::Alias] {
         assert_eq!(stats.bails[bail as usize], 1);
     }
-    assert_eq!(stats.bails[Bail::Float as usize], 0, "the guest's MXCSR runs any operand");
+    assert_eq!(stats.bails[Bail::Env as usize], 0);
 }
 
 /// A denormal or NaN delta runs as the scalar port does, under the guest's MXCSR.

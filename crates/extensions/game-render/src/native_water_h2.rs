@@ -491,7 +491,7 @@ pub struct Built {
     /// The maps the pack's looks name.
     pub textures: texture_pack::Pack,
     /// The parts the water draws: the level's own passes skip them.
-    pub parts: HashSet<(Owner, u8)>,
+    pub parts: HashSet<(Owner, u32)>,
     /// Triangles that name a vertex the world lacks, left out.
     pub dropped: usize,
 }

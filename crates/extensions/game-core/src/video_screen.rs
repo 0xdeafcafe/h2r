@@ -214,7 +214,7 @@ pub static DISPLAY_HELP: [(&str, &str); 7] = [
 /// What each Graphics row says under the list, by its setting's key: what
 /// the values the page offers do and cost (docs/engine/native-render/post/graphics-options.md,
 /// "The rows"; the costs are that page's estimates).
-pub static GRAPHICS_HELP: [(&str, &str); 11] = [
+pub static GRAPHICS_HELP: [(&str, &str); 12] = [
     (
         "graphics.preset",
         "Retail is the game as it shipped. Enhanced sharpens it. Custom shows when a row below was changed.",
@@ -254,6 +254,10 @@ pub static GRAPHICS_HELP: [(&str, &str); 11] = [
     (
         "graphics.sharpen",
         "Off leaves the picture as it is. On sharpens fine detail a little with Glamour, 0.1 ms.",
+    ),
+    (
+        "graphics.soft_particles",
+        "Off cuts smoke hard where it meets a wall, as the game did. On fades it there, 0.1 ms.",
     ),
     (
         "graphics.vr_resolution",

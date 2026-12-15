@@ -11,10 +11,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}  # master runs finish (see ci.yml)
-
 env:
   CC: clang
   CXX: clang++
@@ -38,7 +34,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: ./.github/actions/lfs
       - name: Install Rust
-        run: scripts/ci/install-rust.sh
+        run: scripts/ci/install-rust.sh clippy
       - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
         with:
           version: v0.20.1
@@ -60,13 +56,34 @@ jobs:
         with:
           cache-on-failure: true
           cache-targets: false
-      # The h2 binary the last step starts is built here, once, so no later
-      # step compiles the cli on its own. Both commands run; the step fails
-      # if either does.
-      - name: Check workspace and tests, and build h2
+      # Clippy is the check: it reports every crate's warnings and lints on
+      # every push without failing on them. Its deny-by-default groups
+      # (correctness, suspicious) are lowered to warnings, so only a compile
+      # error fails the step; the allows match ci.yml's macOS job. The h2 binary the last step starts is built here, once, so no
+      # later step compiles the cli on its own. Both commands run; the step
+      # fails if either does.
+      # Studio's lib and its tests each take 6 GB or more in clippy, and run
+      # side by side; on the runner's 16 GB the kernel then kills the runner
+      # itself ("received a shutdown signal"). A 16 GB swap file gives the
+      # peak somewhere to go.
+      - name: Grow swap to 16 GB
+        run: |
+          sudo swapoff -a
+          sudo rm -f /mnt/swapfile /swapfile
+          sudo fallocate -l 16G /mnt/swapfile
+          sudo chmod 600 /mnt/swapfile
+          sudo mkswap /mnt/swapfile
+          sudo swapon /mnt/swapfile
+          free -h
+      - name: Clippy workspace and tests, and build h2
         run: |
           status=0
-          cargo check --locked --workspace --tests --keep-going || status=$?
+          cargo clippy --locked --workspace --all-targets --keep-going -- \
+            -A clippy::type_complexity -A clippy::too_many_arguments \
+            -A clippy::needless_range_loop -A clippy::identity_op \
+            -A clippy::chunks_exact_to_as_chunks -A clippy::manual_is_multiple_of \
+            -A clippy::large_enum_variant -A clippy::collapsible_if \
+            -W clippy::correctness -W clippy::suspicious || status=$?
           cargo build --locked -p cli --bin h2 || status=$?
           exit "$status"
       # The steps below are independent: each runs after a failure above,

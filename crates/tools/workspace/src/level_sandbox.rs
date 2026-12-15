@@ -20,7 +20,7 @@
 //! the build reads ([`revision_of`]), the identity of
 //! `extract.toml`, the builder version and the package set. A changed input
 //! is a new id, so a stale image is never served; nothing is compared at
-//! open beyond the id. [`sweep`] drops images whose recorded revision is not
+//! open beyond the id. [`sweep`] drops images whose recorded revisions are not
 //! the store's.
 //!
 //! The per-build parts are made from the resources the stored tags carry
@@ -46,6 +46,7 @@ use std::sync::Arc;
 use content::package::PackageId;
 use content::{BuiltInputs, LevelId, LevelInputs, MapId};
 use content_hash::{Hasher, Sha256};
+use hostfs::PathExt;
 use tag_writers::sounds::SoundGestalt;
 use tag_writers::locales::Locales;
 use map::build::{Block, TagPayload, TagSet};
@@ -72,7 +73,7 @@ pub use preview::Serves;
 
 /// The version of this build's own steps (the swaps, the per-build parts):
 /// part of every built image's id.
-pub const SANDBOX_BUILD_VERSION: u32 = 27;
+pub const SANDBOX_BUILD_VERSION: u32 = 36;
 /// Extension of an image's entry.
 pub const ENTRY_EXT: &str = "entry";
 
@@ -95,6 +96,18 @@ pub struct ImageEntry {
     /// `<store>/halo1/revision`, and for a Halo 3 level
     /// `<store>/halo3/revision` too; empty when it read no imported tag.
     pub revision: String,
+    /// The same revisions by game folder (`halo1`, `halo3`): what each
+    /// game's store held when the image was built. [`sweep`] compares each
+    /// against the store separately. Empty for an image that read no
+    /// imported tag.
+    #[serde(default)]
+    pub revisions: BTreeMap<String, String>,
+    /// [`BUILDERS_VERSION`] when the image was built.
+    #[serde(default)]
+    pub builders: u32,
+    /// [`SANDBOX_BUILD_VERSION`] when the image was built.
+    #[serde(default)]
+    pub build: u32,
     /// The keys of the sandbox's `starting` roles, in its order.
     pub starting: Vec<String>,
     /// Each tag of the image in another game's format: datum to format
@@ -132,7 +145,7 @@ pub fn entry_path(images: &Path, id: &LevelId) -> PathBuf {
 
 /// The entry of the image `id`, if it has one that reads.
 pub fn read_entry(images: &Path, id: &LevelId) -> Option<ImageEntry> {
-    serde_json::from_slice(&std::fs::read(entry_path(images, id)).ok()?).ok()
+    serde_json::from_slice(&hostfs::read(entry_path(images, id)).ok()?).ok()
 }
 
 /// A level of the store: where its scenario and the build's options come
@@ -146,7 +159,7 @@ pub struct LevelRef {
     pub cache_type: CacheType,
     /// The map's internal name.
     pub name: String,
-    /// An imported level's native sandbox (a Halo 1 or Halo 3 import);
+    /// An imported level's native sandbox;
     /// `None` for a retail Halo 2 map.
     pub halo1: Option<String>,
     /// The game whose store folder holds an imported level's entry; `None`
@@ -179,7 +192,7 @@ pub(crate) fn level_of_stem(stem: &str, cache_type: CacheType) -> LevelRef {
 pub const DEFAULT_GLOBALS: &str = "globals\\globals";
 
 /// The level `stem` of the store at `store`: a retail Halo 2 map (its
-/// manifest) or an imported level (its Halo 1 or Halo 3 entry); none is an
+/// manifest) or an imported level (its store entry); neither is an
 /// error.
 pub fn level_ref(store: &Path, stem: &str) -> Result<LevelRef, String> {
     let stem = stem.to_ascii_lowercase();
@@ -220,7 +233,7 @@ pub fn level_ref(store: &Path, stem: &str) -> Result<LevelRef, String> {
         .map_err(|e| format!("level {stem}: {e}"))?
         .ok_or_else(|| {
             format!(
-                "the store at {} has no level {stem} (no manifest, no Halo 1 or Halo 3 entry)",
+                "the store at {} has no manifest or imported entry for level {stem}",
                 store.display()
             )
         })?;
@@ -396,7 +409,7 @@ impl InputHashes {
     }
 
     fn extract(&mut self, repo: &TagRepo) -> Option<Sha256> {
-        let text = std::fs::read_to_string(repo.root().join(tags::repo::store::EXTRACT_FILE)).ok()?;
+        let text = hostfs::read_to_string(repo.root().join(tags::repo::store::EXTRACT_FILE)).ok()?;
         let file = Sha256::of(text.as_bytes());
         if let Some((previous, hash)) = self.extract
             && previous == file
@@ -470,13 +483,12 @@ fn built_inputs_with(
 }
 
 /// The store revisions a build of `level` reads (`games`: the games whose
-/// tags the build's sandboxes have, [`Resolved::games_of`]): Halo 1's when
-/// the level is a Halo 1 import or `games` has Halo 1, Halo 3's when the
-/// level is a Halo 3 import or `games` has Halo 3, joined by `+` in that
-/// order; empty for a retail level in Halo 2's own sandbox.
+/// tags the build's sandboxes have, [`Resolved::games_of`]): the level's
+/// store game and each game in `games`, joined by `+` in registry order.
+/// Empty for a retail level in Halo 2's own sandbox.
 pub fn revision_of(store: &Path, level: &LevelRef, games: &[level_store::key::Game]) -> String {
     use level_store::key::Game as G;
-    G::ALL
+    G::all()
         .into_iter()
         .filter(|game| level.game == Some(*game) || games.contains(game))
         .map(|game| level_store::read_revision(game, store).unwrap_or_default())
@@ -566,11 +578,26 @@ fn home_table(set: &TagSet, steps: &[crate::facets::Step]) -> BTreeMap<u32, BTre
     out
 }
 
+/// Whether the game binds cache slots as views of their sources
+/// (`map-copy.alias`), as the boot read it ([`set_slot_views`]). On until
+/// told, as the switch is.
+static SLOT_VIEWS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Sets whether the game process binds slot views (`map-copy.alias` with
+/// `map-copy.direct`), which raises a store campaign's limit
+/// ([`file_size_limit`]). The boot sets it before any level is built.
+pub fn set_slot_views(on: bool) {
+    SLOT_VIEWS.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// The file size a built image of `level` may reach, where it is not the
 /// cache type's (`map::writer::cache_size_limit`): a store campaign level is
-/// served from the native campaign slots (slots 4 and 5, grown to
-/// `NATIVE_STORE_CAMPAIGN_FILE_LIMIT` by `game_core::campaign_cache`, which the
-/// header validator reads for it), so that is its limit. This includes
+/// served from the native campaign slots (slots 4 and 5, grown by
+/// `game_core::campaign_cache`, which the header validator reads for it), so
+/// their row is its limit: `VIEW_STORE_CAMPAIGN_FILE_LIMIT` (700 MiB) when
+/// the slots are bound as views of their sources ([`set_slot_views`]), else
+/// `NATIVE_STORE_CAMPAIGN_FILE_LIMIT` (`map::writer::store_campaign_file_limit`).
+/// A build over it fails naming the level and the limit. This includes
 /// Halo 2 scenarios rebuilt from their manifests. A store multiplayer
 /// level of any game is served from slot 3, which the boot grows to
 /// `NATIVE_STORE_MULTIPLAYER_FILE_LIMIT` when the store holds one. So is a
@@ -581,7 +608,9 @@ fn home_table(set: &TagSet, steps: &[crate::facets::Step]) -> BTreeMap<u32, BTre
 /// `NATIVE_MULTIPLAYER_FILE_LIMIT`).
 pub fn file_size_limit(level: &LevelRef) -> Option<u64> {
     match level.cache_type {
-        CacheType::Campaign => Some(u64::from(map::writer::NATIVE_STORE_CAMPAIGN_FILE_LIMIT)),
+        CacheType::Campaign => Some(u64::from(map::writer::store_campaign_file_limit(
+            SLOT_VIEWS.load(std::sync::atomic::Ordering::Relaxed),
+        ))),
         CacheType::Multiplayer => {
             Some(u64::from(map::writer::NATIVE_STORE_MULTIPLAYER_FILE_LIMIT))
         }
@@ -657,8 +686,9 @@ fn check_layout(level: &LevelRef, target: &str, layout: &map::build::BuildLayout
     let bound = map::writer::max_metadata_size(level.cache_type).map_err(|e| fail(&e))?;
     if layout.memory_size > bound {
         return Err(fail(&format!(
-            "tag memory {:#x} is over the bound {bound:#x} for the cache type",
-            layout.memory_size
+            "tag memory {:#x} is over the bound {bound:#x} for the cache type (the tag arena grows by {:#x}, map::arena::GROWTH)",
+            layout.memory_size,
+            map::arena::GROWTH
         )));
     }
     Ok(())
@@ -713,6 +743,19 @@ fn prepare(
             .map_err(|e| fail(&e))?;
         variants.extend(extra);
     }
+    if level.game.is_some() {
+        // A wide render companion is stored beside its BSP. The guest scenario
+        // names the BSP only, so the build adds the companion to its roots.
+        let mut view = level_store::View::new(&mut repo, &variants);
+        if let Some(scenario) = view.read(&level.scenario).map_err(|e| fail(&e))? {
+            for bsp in scenario.references().into_iter().filter(|key| key.group.0 == *b"sbsp") {
+                let wide = TagKey::new(FourCC(*b"wgeo"), bsp.path);
+                if view.read(&wide).map_err(|e| fail(&e))?.is_some() && !roots.contains(&wide) {
+                    roots.push(wide);
+                }
+            }
+        }
+    }
     let mut view;
     let inner: &mut dyn TagSource = if level.halo1.is_some() || variants.len() > base_count {
         view = level_store::View::new(&mut repo, &variants);
@@ -736,7 +779,9 @@ fn prepare(
         src.pin_templates_to(Box::new(main));
     }
     src.prepare_materials(store).map_err(|e| fail(&e))?;
-    if level.game.is_some() && level.cache_type == CacheType::Campaign {
+    if level.cache_type == CacheType::Multiplayer {
+        src.multiplayer_seats(store).map_err(|e| fail(&e))?;
+    } else if level.game.is_some() && level.cache_type == CacheType::Campaign {
         src.campaign_seats(store).map_err(|e| fail(&e))?;
     }
     let (mut tagset, report, closure) = from_source(&mut src, &roots, &opts).map_err(|e| fail(&e))?;
@@ -758,7 +803,7 @@ fn prepare(
 pub(crate) fn refuse_lossy(tags: &[LooseTag]) -> Result<(), String> {
     let lossy: Vec<String> = tags
         .iter()
-        .filter(|t| !level_store::key::Game::ALL.iter().any(|game| game.owns(&t.key)))
+        .filter(|t| level_store::key::Game::of_key(&t.key).is_none())
         .filter_map(|t| {
             let tr = t.tree().filter(|tr| !tr.losses.is_empty())?;
             Some(format!("{} ({})", t.key, tr.losses.join("; ")))
@@ -889,11 +934,19 @@ fn settle<S: TagSource>(
                 sounds += 1;
             }
             UNIC => {
-                let rows = tag_writers::locales::rows_of(&bytes)
-                    .ok_or_else(|| why("the payload is not a string list's rows"))?;
-                tag_writers::locales::place(&rows, &mut locales, set, &mut block)
-                    .map_err(|e| why(&e.to_string()))?;
-                strings += rows.len();
+                // A stored list's rows are the list; the HUD's list served
+                // with carried vehicle prompts keeps its own rows and gains
+                // them (`SandboxSource::prompt_list`).
+                if let Some(rows) = tag_writers::locales::rows_of(&bytes) {
+                    tag_writers::locales::place(&rows, &mut locales, set, &mut block)
+                        .map_err(|e| why(&e.to_string()))?;
+                    strings += rows.len();
+                } else {
+                    let rows = tag_writers::locales::appended_rows_of(&bytes)
+                        .ok_or_else(|| why("the payload is not a string list's rows"))?;
+                    strings += tag_writers::locales::place_appended(&rows, &mut locales, set, &mut block)
+                        .map_err(|e| why(&e.to_string()))?;
+                }
             }
             _ => {
                 tag_writers::sky::place(&bytes, reach, &mut block)
@@ -1065,6 +1118,9 @@ fn assemble_with(
     let sandboxes = with_target(req.sandboxes.for_cache(level.cache_type), &target)?;
     let inputs = built_inputs_with(req.store, req.sandboxes, &level, &target, hashes)?;
     let revision = inputs.revision.clone();
+    let revisions = Mix::parse(&target)
+        .map(|mix| revisions_of(req.store, &level, &req.sandboxes.for_cache(level.cache_type).games_of(&mix)))
+        .unwrap_or_default();
     let id = image_id(&level, inputs, req.packages, recipe.as_ref().map(|r| r.key));
     let served_name = recipe.as_ref().map_or(level.stem.as_str(), |r| r.alias);
     let raw_root = req.store.join("raw");
@@ -1084,6 +1140,9 @@ fn assemble_with(
             hud: game_word(s.hud).into(),
             movement: game_word(s.movement).into(),
             revision: revision.clone(),
+            revisions: revisions.clone(),
+            builders: BUILDERS_VERSION,
+            build: SANDBOX_BUILD_VERSION,
             starting,
             formats: BTreeMap::new(),
             homes: BTreeMap::new(),
@@ -1142,7 +1201,7 @@ fn assemble_with(
     .map_err(|e| err(&level.stem, e))?;
     entry.formats = built.formats.words();
     entry.homes = built.homes;
-    std::fs::create_dir_all(req.images).map_err(|e| err(&level.stem, e))?;
+    hostfs::create_dir_all(req.images).map_err(|e| err(&level.stem, e))?;
     content::store::write_atomic(
         &entry_path(req.images, &id),
         &serde_json::to_vec(&entry).map_err(|e| err(&level.stem, e))?,
@@ -1168,15 +1227,43 @@ pub fn warm(req: &Request<'_>) -> Result<Assembled, String> {
     assemble_sandbox(req)
 }
 
-/// Delete the images whose recorded store revision is not `revision`
-/// (`<store>/halo1/revision`, `None` when the store has none): what
-/// `h2 import halo1` and `h2 tags extract` do after they change the store.
-/// An image that read no Halo 1 tag records an empty revision and stays.
-/// Returns the ids deleted.
-pub fn sweep(images: &Path, revision: Option<&str>) -> Vec<LevelId> {
-    let mut gone = Vec::new();
-    let Ok(dir) = std::fs::read_dir(images) else {
-        return gone;
+/// The store revision of each game a build of `level` reads, by game folder
+/// (the parts [`revision_of`] joins).
+pub fn revisions_of(
+    store: &Path,
+    level: &LevelRef,
+    games: &[level_store::key::Game],
+) -> BTreeMap<String, String> {
+    level_store::key::Game::ALL
+        .into_iter()
+        .filter(|game| level.game == Some(*game) || games.contains(game))
+        .map(|game| (game.dir().to_owned(), level_store::read_revision(game, store).unwrap_or_default()))
+        .collect()
+}
+
+/// [`sweep`] for the data root `data`: the images under `<data>/store/images`
+/// against the store at `<data>/tags`.
+pub fn sweep_data(data: &Path) -> Vec<LevelId> {
+    sweep(&data.join(crate::level::IMAGES_DIR), &content::store::tags_root(data))
+}
+
+/// Delete the images nothing builds any more, after an import or an
+/// extraction changed the store at `store` (`h2 import halo1`, `h2 import
+/// halo3`, `h2 tags extract`). An image goes when
+///
+/// - it was built by another [`BUILDERS_VERSION`] or [`SANDBOX_BUILD_VERSION`]
+///   (an entry that records neither is such an image);
+/// - a game revision it recorded is not that game's current one
+///   (`<store>/<game>/revision`), each game compared by itself, so an image
+///   built from `halo1` and `halo3` stays while both are current; or
+/// - another image of the same level, sandbox and revisions has a newer
+///   entry (the newest stays).
+///
+/// An image that read no imported tag records no revision and is only
+/// subject to the first and last rules. Returns the ids deleted.
+pub fn sweep(images: &Path, store: &Path) -> Vec<LevelId> {
+    let Ok(dir) = hostfs::read_dir(images) else {
+        return Vec::new();
     };
     let ids: BTreeSet<LevelId> = dir
         .flatten()
@@ -1185,18 +1272,50 @@ pub fn sweep(images: &Path, revision: Option<&str>) -> Vec<LevelId> {
             name.strip_suffix(&format!(".{ENTRY_EXT}"))?.parse().ok()
         })
         .collect();
+    let mut doomed = Vec::new();
+    // (level, sandbox, revisions) -> the newest image so far.
+    type Key = (String, String, Vec<(String, String)>);
+    let mut newest: BTreeMap<Key, (std::time::SystemTime, LevelId)> = BTreeMap::new();
     for id in ids {
         let Some(entry) = read_entry(images, &id) else {
             continue;
         };
-        if entry.revision.is_empty() || Some(entry.revision.as_str()) == revision {
+        let current = |game: &str| {
+            level_store::key::Game::from_dir(game).and_then(|g| level_store::read_revision(g, store))
+        };
+        let stale = entry.builders != BUILDERS_VERSION
+            || entry.build != SANDBOX_BUILD_VERSION
+            || entry.revisions.iter().any(|(game, rev)| current(game).unwrap_or_default() != *rev);
+        if stale {
+            doomed.push(id);
             continue;
         }
+        let when = hostfs::metadata(entry_path(images, &id))
+            .and_then(|m| m.modified())
+            .unwrap_or(std::time::UNIX_EPOCH);
+        let key: Key = (
+            entry.level.clone(),
+            entry.sandbox.clone(),
+            entry.revisions.iter().map(|(g, r)| (g.clone(), r.clone())).collect(),
+        );
+        match newest.get(&key).copied() {
+            Some((t, old)) if (t, old) > (when, id) => doomed.push(id),
+            Some((_, old)) => {
+                doomed.push(old);
+                newest.insert(key, (when, id));
+            }
+            None => {
+                newest.insert(key, (when, id));
+            }
+        }
+    }
+    let mut gone = Vec::new();
+    for id in doomed {
         let (sp, xp) = image_paths(images, &id);
         // The table first: without it the image is not used.
-        if std::fs::remove_file(&xp).is_ok() {
-            let _ = std::fs::remove_file(&sp);
-            let _ = std::fs::remove_file(entry_path(images, &id));
+        if hostfs::remove_file(&xp).is_ok() {
+            let _ = hostfs::remove_file(&sp);
+            let _ = hostfs::remove_file(entry_path(images, &id));
             gone.push(id);
         }
     }
@@ -1320,7 +1439,7 @@ impl SandboxLevels {
         // A retail level of the same name (Halo 2's `beavercreek`) is the
         // map the game names: the imported level of that stem is not
         // reached by it.
-        let retail = self.store.join("maps").join(format!("{stem}.txt")).is_file()
+        let retail = self.store.join("maps").join(format!("{stem}.txt")).fs_is_file()
             || crate::level::find_stem(&self.store, &stem).is_some();
         if !retail
             && level_store::LevelEntry::read(&self.store, &stem)
@@ -1355,7 +1474,7 @@ impl SandboxLevels {
         if level_store::LevelEntry::read(&self.store, &name)
             .map_err(|e| err(&name, e))?
             .is_some()
-            || self.store.join("maps").join(format!("{name}.txt")).is_file()
+            || self.store.join("maps").join(format!("{name}.txt")).fs_is_file()
             || crate::level::find_stem(&self.store, &name).is_some()
         {
             return Ok(Some(name));

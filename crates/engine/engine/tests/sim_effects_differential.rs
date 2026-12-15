@@ -14,9 +14,6 @@ const RAM: usize = 8 << 20;
 const STACK: u32 = 0x007f_0000;
 const EXIT: u32 = 0xffff_fffc;
 const NONE: u32 = u32::MAX;
-const HEADER: u32 = 0x0060_0000;
-const DATA: u32 = 0x0061_0000;
-const BUCKETS: u32 = 0x0062_0000;
 const TRAILS: u32 = 0x0063_0000;
 const TRAIL_DATA: u32 = 0x0063_1000;
 const TAGS: u32 = 0x0063_2000;
@@ -25,24 +22,6 @@ const CASES: u32 = 8;
 
 fn word(m: &mut FlatMemory, a: u32, v: u32) {
     assert!(m.load(a, &v.to_le_bytes()));
-}
-
-fn decal_fixture(m: &mut FlatMemory, c: &mut Cpu, case: u32) {
-    word(m, 0x004e_a950, HEADER);
-    word(m, 0x004e_a94c, BUCKETS);
-    word(m, HEADER + 0x44, DATA);
-    word(m, HEADER + 0x20, 16);
-    for bucket in 0..2048 {
-        word(m, BUCKETS + 4 * bucket, NONE);
-    }
-    // An occupied bucket on odd cases, so the old head gets its back link.
-    let (mode, cluster) = [(0u32, 0u32), (1, 5), (2, 9), (3, 0x1ff)][case as usize % 4];
-    if case % 2 == 1 {
-        word(m, BUCKETS + (mode * 512 + cluster) * 4, 0x8100_0001);
-    }
-    c.gpr[2] = mode;
-    c.gpr[3] = cluster;
-    c.gpr[7] = 0x8200_0002;
 }
 
 fn clock_fixture(m: &mut FlatMemory, c: &mut Cpu, case: u32) {
@@ -123,16 +102,10 @@ fn matches_at(port: &Port, pc: u32, stop_at: Option<u32>, prepare: Fixture) {
     }
 }
 
-const DECAL_LINK: u32 = 0x0017_ce00;
 const CONTRAIL_CLOCK: u32 = 0x0017_c040;
 
 fn at(base: u32) -> &'static Port {
     ports().find(|p| p.point.base == base).expect("port registered")
-}
-
-#[test]
-fn decal_link_bucket() {
-    matches_guest(at(DECAL_LINK), decal_fixture);
 }
 
 #[test]
@@ -246,9 +219,6 @@ fn damage_parts_match_lifted() {
 
 const POINTS_PTR: u32 = 0x004e_a940;
 const TRAILS_PTR: u32 = 0x004e_a944;
-const DECALS_PTR: u32 = 0x004e_a950;
-const CLOCK_PTR: u32 = 0x0051_0c54;
-const CLOCKP: u32 = 0x0064_3000;
 const PHDR: u32 = 0x0064_4000;
 const PDATA: u32 = 0x0064_5000;
 const EHDR: u32 = 0x0064_6000;
@@ -271,13 +241,6 @@ const EMIT0: u32 = 0x0064_e300;
 const DEFN: u32 = 0x0064_f000;
 const EVENTS: u32 = 0x0064_f100;
 
-const DECAL_ROOT: u32 = 0x0017_cc60;
-const DECAL_CLOCK: u32 = 0x0017_ccd0;
-const DECAL_UNLINK: u32 = 0x0017_d860;
-const DECAL_AFTER_CLOCK: u32 = 0x0017_cc8b;
-const DECAL_AFTER_RELEASE: u32 = 0x0017_cd7b;
-const DECAL_AFTER_CONVERT: u32 = 0x0017_cde4;
-const DELETE_DATUM: u32 = 0x0016_ba40;
 const CONTRAIL_TEARDOWN: u32 = 0x0017_c880;
 const CONTRAIL_FREED: u32 = 0x0017_c8d7;
 const BIRTH: u32 = 0x0024_7950;
@@ -288,8 +251,6 @@ const EVENT_STEP: u32 = 0x0017_92b0;
 const PARTICLE_UPDATE: u32 = 0x0024_7140;
 
 const A: u32 = 0x8100_0001;
-const B: u32 = 0x8200_0002;
-const P: u32 = 0x8300_0003;
 
 fn f(m: &mut FlatMemory, a: u32, v: f32) {
     word(m, a, v.to_bits());
@@ -309,161 +270,6 @@ fn frame(m: &mut FlatMemory, c: &mut Cpu, esp: u32, words: &[u32]) {
         word(m, esp + 4 * n as u32, *w);
     }
     c.gpr[4] = esp;
-}
-
-// Decals.
-
-fn rec(handle: u32) -> u32 {
-    DATA + (handle & 0xffff) * 0x40
-}
-
-fn decal_world(m: &mut FlatMemory) {
-    word(m, DECALS_PTR, HEADER);
-    word(m, 0x004e_a94c, BUCKETS);
-    word(m, HEADER + 0x44, DATA);
-    word(m, HEADER + 0x20, 16);
-    for bucket in 0..2048 {
-        word(m, BUCKETS + 4 * bucket, NONE);
-    }
-}
-
-fn chain(m: &mut FlatMemory, handle: u32, prev: u32, next: u32) {
-    word(m, rec(handle) + 0x30, prev);
-    word(m, rec(handle) + 0x34, next);
-}
-
-/// A decal alone, first, in the middle and last in its bucket, in a mode
-/// and cluster, and in the cluster-less bucket.
-fn unlink_fixture(m: &mut FlatMemory, c: &mut Cpu, case: u32) {
-    decal_world(m);
-    let (shape, mode, cluster) =
-        [(0u8, 1u8, 5u16), (1, 0, 0), (2, 2, 9), (3, 3, 0x1ff), (0, 0, 0xffff), (1, 1, 0xffff), (2, 1, 7), (3, 2, 3)][case as usize];
-    let head = if cluster == 0xffff { BUCKETS + 0x3800 } else { BUCKETS + (u32::from(mode) * 512 + u32::from(cluster)) * 4 };
-    put16(m, rec(A) + 0x0a, cluster);
-    put8(m, rec(A) + 3, mode);
-    match shape {
-        0 => {
-            word(m, head, A);
-            chain(m, A, NONE, B);
-            chain(m, B, A, NONE);
-        }
-        1 => {
-            word(m, head, A);
-            chain(m, A, NONE, NONE);
-        }
-        2 => {
-            word(m, head, P);
-            chain(m, P, NONE, A);
-            chain(m, A, P, B);
-            chain(m, B, A, NONE);
-        }
-        _ => {
-            word(m, head, P);
-            chain(m, P, NONE, A);
-            chain(m, A, P, NONE);
-        }
-    }
-    c.gpr[0] = A;
-}
-
-#[test]
-fn decal_unlink_bucket() {
-    matches_at(at(DECAL_UNLINK), DECAL_UNLINK, Some(DELETE_DATUM), unlink_fixture);
-}
-
-/// The root's entry: the decal is its own root, or another's piece.
-fn root_fixture(m: &mut FlatMemory, c: &mut Cpu, case: u32) {
-    decal_world(m);
-    word(m, rec(A) + 0x38, if case % 2 == 0 { A } else { 0x8200_0009 });
-    put8(m, rec(A) + 0x27, 0x40 + 9 * case as u8);
-    word(m, rec(A) + 0x3c, if case < 4 { NONE } else { B });
-    c.gpr[2] = A;
-}
-
-#[test]
-fn decal_root_entry() {
-    matches_guest(at(DECAL_ROOT), root_fixture);
-}
-
-/// After the clock step: `al` is its answer, `esi` the root's piece chain
-/// and `edi` the opacity byte the pieces take.
-fn root_site_fixture(m: &mut FlatMemory, c: &mut Cpu, case: u32) {
-    decal_world(m);
-    frame(m, c, STACK, &[0x1111_1111, 0x2222_2222, EXIT]);
-    let answer: u32 = if case >= 6 { 1 } else { 0 };
-    c.gpr[0] = answer | 0x5a00;
-    c.gpr[7] = 37 * case;
-    c.gpr[6] = [NONE, B, B, P, B, NONE][case as usize % 6];
-    word(m, rec(B) + 0x24, 0xff10_2030 ^ case);
-    word(m, rec(B) + 0x3c, if case % 2 == 0 { P } else { NONE });
-    word(m, rec(P) + 0x24, 0x0040_5060 + case);
-    word(m, rec(P) + 0x3c, NONE);
-}
-
-#[test]
-fn decal_root_after_clock() {
-    matches_at(at(DECAL_ROOT), DECAL_AFTER_CLOCK, None, root_site_fixture);
-}
-
-/// A decal's clock: a skipped one, a permanent one, one fading, and ones
-/// expired by age, with and without pieces and with a NaN lifetime.
-fn decal_clock_fixture(m: &mut FlatMemory, c: &mut Cpu, case: u32) {
-    decal_world(m);
-    word(m, CLOCK_PTR, CLOCKP);
-    f(m, CLOCKP + 4, 0.25);
-    word(m, CLOCKP + 8, 1000);
-    word(m, 0x0050_9448, 0x0064_3800);
-    word(m, BUCKETS + 0x3804, 5);
-    let (flags, life, window, ticks) = [
-        (2u8, 1.0f32, 0.5f32, 4u32),
-        (0, 0.0, 0.5, 4),
-        (0, 1.0, 0.5, 3),
-        (1, 1.0, 0.5, 8),
-        (0, 1.0, 0.5, 8),
-        (0, 1.0, 0.0, 2),
-        (0, f32::NAN, 0.5, 2),
-        (0, 5.0, 0.5, 4),
-    ][case as usize];
-    let r = rec(A);
-    word(m, r + 0x18, 1000 - ticks);
-    put8(m, r + 2, flags);
-    f(m, r + 0x1c, life);
-    f(m, r + 0x20, window);
-    word(m, r + 4, 0x1234_0000 + case);
-    word(m, r + 0x24, 0x00ff_8040);
-    word(m, r + 0x3c, NONE);
-    if case == 3 {
-        word(m, r + 0x3c, B);
-        put8(m, rec(B) + 2, 1);
-        word(m, rec(B) + 0x3c, NONE);
-    }
-    c.gpr[0] = A;
-}
-
-#[test]
-fn decal_clock_step_entry() {
-    matches_guest(at(DECAL_CLOCK), decal_clock_fixture);
-}
-
-/// After the geometry release or the fade's float-to-integer: the four
-/// saved registers, then the return; `esi` the record, `eax` the integer.
-fn decal_clock_site_fixture(m: &mut FlatMemory, c: &mut Cpu, case: u32) {
-    decal_world(m);
-    word(m, rec(A) + 0x24, 0x00ab_cdef);
-    frame(m, c, STACK, &[0x1111_1110, 0x2222_2220, 0x3333_3330, 0x4444_4440, EXIT]);
-    c.gpr[6] = rec(A);
-    c.gpr[0] = [0, 0x7f, 0xff, 0x80, 1, 0x1234_5678, 0xffff_ffff, 0x55][case as usize];
-    c.gpr[3] = 0x101 * case;
-}
-
-#[test]
-fn decal_clock_step_after_release() {
-    matches_at(at(DECAL_CLOCK), DECAL_AFTER_RELEASE, None, decal_clock_site_fixture);
-}
-
-#[test]
-fn decal_clock_step_after_convert() {
-    matches_at(at(DECAL_CLOCK), DECAL_AFTER_CONVERT, None, decal_clock_site_fixture);
 }
 
 // Contrails.

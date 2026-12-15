@@ -1368,9 +1368,9 @@ fn disc_the_sound_index_resolves_blank_rows_only_with_matching_layout() {
 #[test]
 #[ignore = "reads the Halo 3 disc ($H3_ISO)"]
 fn disc_narrows_blank_sounds_require_their_own_takes() {
-    use crate::sound::{Gestalt, samples};
+    use crate::sound::{Gestalt, available_samples, samples};
     let mut set = disc_indexed_set("chill").expect("set H3_ISO");
-    let zone = set.main.zone().unwrap();
+    let mut zone = set.main.zone().unwrap();
     let play = set.main.play().unwrap();
     let gestalt = Gestalt::read(&mut set.main).unwrap();
     let mut local = 0;
@@ -1409,6 +1409,21 @@ fn disc_narrows_blank_sounds_require_their_own_takes() {
                     format!("{name}: empty resource {index}, no populated entry in the disc index")
                 );
                 assert!(missing.insert(index));
+                assert_eq!(available_samples(&mut set, &zone, &play, id, &sound).unwrap(), None);
+                if missing.len() == 1 {
+                    let index_cache = set.resources.take();
+                    assert!(matches!(
+                        available_samples(&mut set, &zone, &play, id, &sound),
+                        Err(Error::NoSamples(_))
+                    ));
+                    set.resources = index_cache;
+                    zone.resources[index].flags = 1;
+                    assert!(matches!(
+                        available_samples(&mut set, &zone, &play, id, &sound),
+                        Err(Error::Invalid(_))
+                    ));
+                    zone.resources[index].flags = 0;
+                }
             }
             Err(e) => panic!("{name}: {e}"),
         }

@@ -1802,6 +1802,73 @@ fn a_sound_is_started_at_the_units_head_marker_as_a_dialogue_line_is() {
     );
 }
 
+/// A vehicle body in the world's objects array.
+fn push_vehicle(w: &mut World) -> DatumHandle {
+    const VEHICLE_BODY: u32 = 0x8030_0000;
+    let objects = objects::array(&w.g).unwrap().unwrap();
+    let (vehicle, header) = fake::push(&mut w.g, &objects);
+    header.set_kind(&mut w.g, objects::VEHICLE).unwrap();
+    header.set_body(&mut w.g, VEHICLE_BODY).unwrap();
+    w.g.map(VEHICLE_BODY, 0x400);
+    vehicle
+}
+
+#[test]
+fn a_unit_is_seated_by_the_seat_entry_with_the_vehicle_in_ebx_and_the_seat_label() {
+    const LABEL: u32 = 0x0800_0123;
+    for accept in [false, true] {
+        let mut w = world();
+        let vehicle = push_vehicle(&mut w);
+        let unit = w.unit;
+        let (out, calls, _) = one(
+            w,
+            Call::UnitEnter { unit, vehicle: vehicle.raw(), seat: Some(LABEL) },
+            |c, m| {
+                assert_eq!(c.target, guest_layout::points::UNIT_ENTER_VEHICLE.base);
+                if accept {
+                    body_of(m, unit).unwrap().set_parent(m, Some(vehicle)).unwrap();
+                }
+                Regs::default()
+            },
+        );
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].ebx, Some(vehicle.raw()));
+        assert_eq!(calls[0].args, [unit, LABEL]);
+        if accept {
+            let seated = out.unwrap();
+            assert_eq!(seated["seat"], hex(LABEL));
+            assert_eq!(seated["vehicle"], hex(vehicle.raw()));
+        } else {
+            // The routine says nothing when it seats no one: the parent does.
+            assert!(out.unwrap_err().message.contains("seated no one"));
+        }
+    }
+}
+
+#[test]
+fn a_seat_entry_for_a_gone_unit_or_vehicle_or_a_seatless_vehicle_makes_no_guest_call() {
+    let mut w = world();
+    let vehicle = push_vehicle(&mut w);
+    let unit = w.unit;
+    // No seat asked, and the vehicle's tag has no seats block to read one from.
+    let (out, calls, _) = one(
+        w,
+        Call::UnitEnter { unit, vehicle: vehicle.raw(), seat: None },
+        |_, _| Regs::default(),
+    );
+    assert!(out.unwrap_err().message.contains("no seats"));
+    assert!(calls.is_empty());
+    let w = world();
+    let unit = w.unit;
+    let (out, calls, _) = one(
+        w,
+        Call::UnitEnter { unit, vehicle: 0x1234_5678, seat: Some(1) },
+        |_, _| Regs::default(),
+    );
+    assert!(out.unwrap_err().message.contains("vehicle is gone"));
+    assert!(calls.is_empty());
+}
+
 #[test]
 fn a_sound_the_game_does_not_start_is_an_error() {
     let w = world();

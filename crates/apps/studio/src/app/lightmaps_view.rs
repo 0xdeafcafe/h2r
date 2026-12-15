@@ -1,8 +1,9 @@
-//! The Lightmaps window's state (docs/apps/studio/light-lens.md,
-//! "Lightmaps"): open or closed, the Bake confirm, and each BSP's atlas
-//! thumbnail, read from its bundle on a thread of its own (a bundle is large,
-//! and the window must not wait for it). `ui::lightmaps_window` draws it;
-//! `lighting.view` drives it.
+//! The lightmaps' preview in the World (docs/apps/studio/light-lens.md,
+//! "Lightmaps"): the Environment tool's Bake section shows each BSP's atlas
+//! thumbnail, read from its bundle on a thread of its own (a bundle is
+//! large, and the tool must not wait for it). `ui::light_bake` draws it;
+//! Content > Lightmaps and `lighting.view {open}` bring it forward
+//! ([`App::show_lightmaps`]).
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -10,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use level_packs::lightmap_bundle::{Bundle, rgb9e5_unpack};
 
 use super::App;
-use super::light_bake::{BakeAsk, Bsps, TIERS};
+use super::level_tab::LevelTab;
 use super::map_pack::Picture;
 
 /// The longest side of a thumbnail, in pixels.
@@ -20,14 +21,9 @@ const THUMB: usize = 128;
 /// or `Some(None)` for a bundle that has none to show.
 type Slot = Arc<Mutex<Option<Option<Arc<Picture>>>>>;
 
+/// Each BSP's atlas thumbnail, by bundle.
 #[derive(Default)]
 pub struct LightmapsView {
-    /// The window is shown.
-    pub open: bool,
-    /// Bake's confirm is asking.
-    pub confirm: bool,
-    /// The last refusal of a bake, under the rows.
-    pub note: Option<String>,
     thumbs: HashMap<PathBuf, Slot>,
 }
 
@@ -59,23 +55,39 @@ impl LightmapsView {
 }
 
 impl App {
-    /// Bakes every BSP of `map` at the tier the window holds (`light_bake.pick_tier`);
-    /// the window's Bake and `lighting.view {bake: true}` end here. A refusal
-    /// is the window's note.
-    pub fn lightmaps_bake(&mut self, map: &str) -> Result<u64, String> {
-        let ask = BakeAsk {
-            map: map.to_owned(),
-            bsps: Bsps::All,
-            tier: TIERS[self.light_bake.pick_tier.min(TIERS.len() - 1)].to_owned(),
-            pages: Vec::new(),
-            background: false,
-            memory: None,
-            resume: false,
-        };
-        let started = self.light_bake_start(ask);
-        self.lightmaps_view.note = started.as_ref().err().cloned();
-        self.lightmaps_view.confirm = false;
-        started
+    /// Content > Lightmaps and `lighting.view {open}`: the World's
+    /// Environment tool on its lightmaps' section ([`Self::lightmaps_section`]),
+    /// with the side panel shown even when the session kept it hidden. A
+    /// map that is not custom keeps the lighting it shipped with: the tool
+    /// shows its Lightmaps section and the status line says why there is
+    /// nothing to bake.
+    pub fn show_lightmaps(&mut self) -> Result<(), String> {
+        if !self.choose_level_tab(LevelTab::Environment) {
+            return Err("Open a level first: its lightmaps belong to it".to_owned());
+        }
+        let _ = self.env_tab_show(self.lightmaps_section());
+        let index = self.dock_index();
+        self.frame.docks[index].side_hidden = false;
+        if let Some(map) = self.light_bake_map(None)
+            && let Err(why) = self.light_bake_verdict(&map)
+        {
+            self.info(why);
+        }
+        Ok(())
+    }
+
+    /// The section that holds the open map's lightmaps: Bake for a custom
+    /// map, the only kind with that section (`ui::light::Tab::shown`), else
+    /// Lightmaps (`bounce`), the shipped lightmaps' brightness and set.
+    pub fn lightmaps_section(&self) -> &'static str {
+        if self.light_bake_custom_map().is_some() { "bake" } else { "bounce" }
+    }
+
+    /// The lightmaps' section is what the World's side panel shows.
+    pub fn lightmaps_shown(&self) -> bool {
+        self.level_tab() == Some(LevelTab::Environment)
+            && self.env_tab.now == self.lightmaps_section()
+            && self.frame.docks[self.dock_index()].side_open()
     }
 }
 

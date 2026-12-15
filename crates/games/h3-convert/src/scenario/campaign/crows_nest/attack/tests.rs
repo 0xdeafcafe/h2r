@@ -171,8 +171,8 @@ pub(in super::super) fn check<R: Read + Seek>(
                     }
                     id if id == covenant => match t {
                         ..=1450 => 3, // count alone cannot skip the departure signal
-                        ..=1699 => 4,
-                        ..=2399 => 1,
+                        1451..=1699 => 4,
+                        1700..=2399 => 1,
                         _ => 0,
                     },
                     id => panic!("unexpected living-count group {id:#x}"),

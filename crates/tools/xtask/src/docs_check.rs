@@ -112,9 +112,11 @@ const ENV_ABI: &[&str] = &[
     "H2_DIRECT_VIEW", "H2_EPILOGUE", "H2_EPILOGUE_BODY", "H2_EXIT_CALL", "H2_EXPORT", "H2_FIX_ABS", "H2_FLAT_NOTE",
     "H2_FLAT_OWNER", "H2_GATE_DROP", "H2_H", "H2_HALT", "H2_HCALL", "H2_ICALL", "H2_IJUMP", "H2_LOCALS_HOMED", "H2_PART_GOTO",
     "H2_PART_LENT", "H2_PART_RELEND", "H2_PREEMPT_LOCALS", "H2_RAISE", "H2_SETF", "H2_SPAN", "H2_SPAN_LD", "H2_SPAN_ST",
-    "H2_SSE_RUN", "H2_SSE_RUN_NF", "H2_UNDEFF", "H2_WRITE_XMM", "H2_XFER",
+    "H2_PAIR", "H2_PAIR_LD", "H2_PAIR_ST", "H2_SSE_RUN", "H2_SSE_RUN_NF", "H2_UNDEFF", "H2_WRITE_XMM", "H2_XFER",
     // A -D macro that only keys the compiler cache (emit/src/compile/pgo.rs).
     "H2_PGO_PROFILE",
+    // The generated C's guest RAM size, a -D macro (emit/src/compile.rs, `ram_size_flag`).
+    "H2_RAM_SIZE",
     // A placeholder in a usage message (`H2_NAME=VALUE`).
     "H2_NAME",
 ];
@@ -125,7 +127,7 @@ const MAX_LINES: usize = 600;
 
 /// docs/<group>/<crate>/...: a folder under a crate group's docs names a
 /// crate. These folders hold a family of crates, or code outside crates/.
-const TREE_FAMILIES: &[&str] = &["games/h1", "games/h3", "live/web"];
+const TREE_FAMILIES: &[&str] = &["games/h1", "games/h3", "games/campaign-evolved", "live/web"];
 /// Group-level folders that are not crates.
 const TREE_FOLDERS: &[&str] = &["notes"];
 /// Paths used as examples in doc comments, not citations.
@@ -576,7 +578,7 @@ impl Docs {
                 let doc = &m[1];
                 let section = m.get(2).map(|s| s.as_str());
                 let title = m.get(3).map(|s| s.as_str());
-                if CODE_REF_EXAMPLES.contains(&doc) {
+                if CODE_REF_EXAMPLES.contains(&doc) || in_external_url(text, m.get(1).unwrap().start()) {
                     continue;
                 }
                 if !self.exists(doc) {
@@ -798,6 +800,13 @@ pub fn evaluate(root: &Path, strict: bool, wanted: &[String], print: bool) -> Ou
     Outcome { failed, counts }
 }
 
+// A dependency notice may link to another project's docs in the same
+// line as a local reference. Only skip the path inside the URL.
+fn in_external_url(text: &str, start: usize) -> bool {
+    let prefix = text[..start].rsplit(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '`' | '<' | '>' | '(' | ')')).next().unwrap_or("");
+    prefix.contains("https://") || prefix.contains("http://")
+}
+
 /// Runs `docs-check <args>` from the repository `root`; the exit code.
 pub fn run(root: &Path, args: &[String]) -> Result<i32> {
     let strict = args.iter().any(|a| a == "--strict");
@@ -808,6 +817,13 @@ pub fn run(root: &Path, args: &[String]) -> Result<i32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn external_document_paths_do_not_hide_local_references() {
+        let line = "https://example.org/pkg/docs/remote.md and `docs/local.md` (../docs/relative.md)";
+        let refs: Vec<_> = CODE_REF.captures_iter(line).map(|m| in_external_url(line, m.get(1).unwrap().start())).collect();
+        assert_eq!(refs, [true, false, false]);
+    }
 
     #[test]
     fn posix_paths_behave_like_python() {

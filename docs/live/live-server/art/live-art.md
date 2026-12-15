@@ -100,7 +100,16 @@ layers keep their pictures; 25 exports the animated plasma pass on lift geometry
   planes; step 5) are not in its mesh but in a child node and mesh
   `backdrop_<index>` (`backdrop` on a single-BSP level) with
   `extras.backdrop: true`, same space and classes. A BSP without any
-  has no such child. Every retail multiplayer map has none. Each mesh has
+  has no such child. Every retail Halo 2 multiplayer map has none. A Halo 3
+  store multiplayer level's backdrop (a ring, far towers, off-map
+  structures) is small triangles, so it is told by where the game is
+  played: triangles whose centroid is outside the box of the scenario's
+  netgame flags and equipment, grown by 30% of its longest side (at least
+  25 units; `live_geometry::playable_box`, `split_outside`), go to the
+  backdrop child as well. Fewer than 8 netgame points leaves the level
+  whole. A Halo 3 level's shaders named for metal are not the `metal`
+  class (facing decides, as for an unnamed shader), so Forerunner
+  structures draw light grey like Halo 2's. Each mesh has
   one triangle primitive per surface class and look present: `POSITION`,
   `NORMAL` (both float VEC3), u16 indices and, when textured,
   `TEXCOORD_0` (float VEC2, as the game stores them: they tile). A
@@ -300,7 +309,11 @@ layers keep their pictures; 25 exports the animated plasma pass on lift geometry
   machines), is about the most a browser should be asked to fetch. Since
   `EXTRACTOR_VERSION` 13 the pictures are not in that count: Outskirts'
   `map.glb` is 17.5 MB and its `tex/` 2.9 MB; gzipped, `map.glb` is 6.3 MB
-  (Zanzibar 2.1 MB, 0.99 gzipped). The level is not simplified. Before
+  (Zanzibar 2.1 MB, 0.99 gzipped). A level over `LEVEL_TRIANGLE_BUDGET`
+  (600,000 triangles of BSPs and backdrops together, `live_geometry.rs`) has
+  every primitive simplified by the same ratio (meshoptimizer, bounded by
+  count, across seams; a clustering pass where that stays far over): only Halo 3's campaign levels, at 2 to 9 million triangles, are
+  over it. Before
   `EXTRACTOR_VERSION` 6 indices were u32.
 
 ### In the 3D viewer

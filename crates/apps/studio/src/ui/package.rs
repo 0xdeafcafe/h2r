@@ -1,16 +1,20 @@
 //! Package document and item authoring controls (docs/apps/studio/studio-flow.md).
 
 
-use crate::theme;
-use crate::ui::controls;
-use dear_imgui_rs::{Ui, WindowKey};
+use crate::theme::{self, ButtonKind};
+use crate::ui::controls::{self, HeadAction, PageHead};
+use dear_imgui_rs::{Key, SelectableFlags, TableColumnFlags, TableColumnWidth, Ui, WindowKey};
 use serde_json::{Value, json};
 use studio_proto::method as m;
 
 use crate::app::panel_state::Panel;
 use crate::ui::states;
 use crate::app::{Action, App};
-use crate::app::edit_target::slug_of;
+use crate::app::edit_target::{NewPackage, new_package as new_package_check};
+
+/// The widest the items table grows, and its Kind column.
+const ITEMS_MAX_W: f32 = 760.0;
+const KIND_W: f32 = 96.0;
 
 #[derive(Default)]
 pub(super) struct PackageUi {
@@ -74,25 +78,77 @@ fn command(actions: &mut Vec<Action>, method: &'static str, params: Value) {
     actions.push(Action::PackageCommand { method, params });
 }
 
-pub(super) fn new_package(ui: &Ui, name: &mut String, actions: &mut Vec<Action>) {
+const RENAME: &str = "##rename-package";
+
+/// Why Rename is off for `new` over the name the package has (`old`).
+fn rename_refusal(old: &str, new: &str) -> Option<&'static str> {
+    if new.trim().is_empty() {
+        Some("Enter a name")
+    } else if new.trim() == old {
+        Some("Type a new name")
+    } else {
+        None
+    }
+}
+
+/// **Rename…**: the name selected and taking the keyboard; Enter or
+/// **Rename** writes it, Escape or **Cancel** leaves it as it was. The id
+/// stays, and the popup says so.
+fn rename_popup(ui: &Ui, id: &str, old: &str, name: &mut String, actions: &mut Vec<Action>) {
+    let Some(_popup) = ui.begin_popup(RENAME) else {
+        return;
+    };
+    if ui.is_window_appearing() {
+        ui.set_keyboard_focus_here();
+    }
+    let enter = ui.input_text("Name", name).enter_returns_true(true).build();
+    controls::note(ui, &format!("The display name changes. The package ID stays {id}."), None);
+    let off = rename_refusal(old, name);
+    let (cancel, apply) = controls::action_group(ui, |row| {
+        (
+            row.action_off("Cancel", "package-rename-cancel", None),
+            row.primary_action_off("Rename", "package-rename-apply", off),
+        )
+    });
+    if cancel || ui.is_key_pressed(Key::Escape) {
+        ui.close_current_popup();
+    } else if (apply || enter) && off.is_none() {
+        command(actions, m::PACKAGE_SET, json!({"id": id, "path": "name", "value": name.trim()}));
+        ui.close_current_popup();
+    }
+}
+
+/// **New package…**: the name takes the keyboard, the id it makes is
+/// checked as it is typed (`edit_target::new_package`), and Enter or
+/// Create makes it only when that id is free.
+pub(super) fn new_package(ui: &Ui, app: &App, name: &mut String, actions: &mut Vec<Action>) {
     if crate::theme::ButtonKind::Secondary.draw(ui, "New package…") {
         name.clear();
         ui.open_popup("##new-package");
     }
     if let Some(_popup) = ui.begin_popup("##new-package") {
-        ui.input_text("Name", name).build();
-        let trimmed = name.trim();
-        let _disabled = ui.begin_disabled_with_cond(trimmed.is_empty());
-        if crate::theme::ButtonKind::Primary.draw(ui, "Create") {
-            command(actions, m::PACKAGE_NEW, json!({"id": slug_of(trimmed), "name": trimmed}));
+        if ui.is_window_appearing() {
+            ui.set_keyboard_focus_here();
+        }
+        let enter = ui.input_text("Name", name).enter_returns_true(true).build();
+        let check = new_package_check(name, &app.known_packages());
+        let off = check.refusal();
+        match &check {
+            NewPackage::Free(id) => controls::note(ui, &format!("Package ID {id}"), None),
+            NewPackage::Taken { .. } => controls::note(ui, off.as_deref().unwrap_or_default(), Some(theme::ERROR)),
+            NewPackage::Empty => {}
+        }
+        let create = {
+            let _disabled = ui.begin_disabled_with_cond(off.is_some());
+            crate::theme::ButtonKind::Primary.draw(ui, "Create")
+        };
+        if let NewPackage::Free(id) = &check
+            && (create || enter)
+        {
+            command(actions, m::PACKAGE_NEW, json!({"id": id, "name": name.trim()}));
             ui.close_current_popup();
         }
     }
-}
-
-/// A button with the reason it is off in its tooltip.
-fn button(ui: &Ui, label: &str, enabled: bool, reason: &str) -> bool {
-    crate::ui::controls::label_action(ui, label, (!enabled).then_some(reason))
 }
 
 pub(super) fn window(
@@ -109,11 +165,6 @@ pub(super) fn window(
             return;
         };
         let id = read["id"].as_str().unwrap_or_default();
-        ui.text(app.doc_title(crate::app::Doc::Package));
-        ui.text_disabled(format!("{id}  ·  {}", read["origin"].as_str().unwrap_or_default()));
-        if let Some(why) = read["why"].as_str() {
-            ui.text_wrapped(why);
-        }
         let pack_maps = app.mappack_maps();
         let maps = app.maps().iter().chain(pack_maps.iter().filter(|name| !app.maps().contains(name)));
         let items = read["items"].as_array().map_or(&[][..], Vec::as_slice);
@@ -125,9 +176,87 @@ pub(super) fn window(
             }
         };
         let map = selected(&st.map_choices);
+        let enabled = read["on"] == true;
+        let local = read["editable"] == true;
+        // One heading (the package's name), a secondary line with its id
+        // and origin, and one wrapping group of the package's commands:
+        // the kit's header, as every page has.
+        let title = app.doc_title(crate::app::Doc::Package);
+        let origin = read["origin"].as_str().unwrap_or_default();
+        let path = if origin.is_empty() { id.to_owned() } else { format!("{id}  \u{b7}  {origin}") };
+        let play_off = if !enabled {
+            Some("Enable the package to preview it")
+        } else if map.is_none() {
+            Some("Choose the map to preview")
+        } else {
+            None
+        };
+        let target_off = if !local {
+            Some("Built-in packages are read-only")
+        } else if read["target"] == true {
+            Some("Already the edit target")
+        } else {
+            None
+        };
+        let commands = [
+            HeadAction { text: "Build", id: "package-build", kind: ButtonKind::Primary, off: app.source().is_none().then_some("Open a map source first") },
+            HeadAction { text: "Play", id: "package-play", kind: ButtonKind::Secondary, off: play_off },
+            HeadAction { text: "Publish\u{2026}", id: "package-publish", kind: ButtonKind::Secondary, off: Some("Publishing needs Live package support (PK14)") },
+            HeadAction {
+                text: "Export\u{2026}",
+                id: "package-export",
+                kind: ButtonKind::Secondary,
+                off: (!(local && dialogs)).then_some("Export is available for local packages in the window"),
+            },
+            HeadAction { text: "Set as edit target", id: "package-target", kind: ButtonKind::Secondary, off: target_off },
+            // On the title's own line: a local package's display name
+            // changes, its id stays.
+            HeadAction {
+                text: "Rename\u{2026}",
+                id: "package-rename",
+                kind: ButtonKind::Secondary,
+                off: (!local).then_some("Built-in packages are read-only"),
+            },
+        ];
+        let clicked = controls::page_header(ui, &PageHead {
+            glyph: (theme::icon::PACKAGE, theme::DIM),
+            title: &title,
+            kind: "package",
+            path: &path,
+            write: None,
+            actions: &commands,
+        });
+        match clicked {
+            Some(0) => {
+                let mut params = json!({"id": id});
+                if let Some(map) = map {
+                    params["map"] = json!(map);
+                }
+                command(actions, m::PACKAGE_BUILD, params);
+            }
+            Some(1) => command(actions, m::PACKAGE_PLAY, json!({"id": id, "map": map})),
+            Some(3) => {
+                if let Some(path) = rfd::FileDialog::new().pick_folder() {
+                    command(actions, m::PACKAGE_EXPORT, json!({"id": id, "out": path.join(id)}));
+                }
+            }
+            Some(4) => command(actions, m::PACKAGE_TARGET, json!({"id": id})),
+            Some(5) => {
+                st.name = title.clone();
+                ui.open_popup(RENAME);
+            }
+            _ => {}
+        }
+        rename_popup(ui, id, &title, &mut st.name, actions);
+        if let Some(why) = read["why"].as_str() {
+            controls::note(ui, why, Some(theme::DIM));
+        }
+        // The map Build and Play take, its label on the picker's centre
+        // line, then the package's own switches.
+        ui.align_text_to_frame_padding();
         ui.text("Map");
         ui.same_line();
-        if let Some(_combo) = theme::combo(ui, "##map", &map.unwrap_or("All applicable maps"), 160.0) {
+        if let Some(_combo) = theme::combo(ui, "##map", map.unwrap_or("All applicable maps"), 160.0) {
             if ui.menu_item("All applicable maps") {
                 st.map_choices.insert(id.to_owned(), None);
             }
@@ -137,69 +266,58 @@ pub(super) fn window(
                 }
             }
         }
-        let map = selected(&st.map_choices);
-        if button(ui, "Build", app.source().is_some(), "Open a map source first") {
-            let mut params = json!({"id": id});
-            if let Some(map) = map {
-                params["map"] = json!(map);
-            }
-            command(actions, m::PACKAGE_BUILD, params);
-        }
-        ui.same_line();
-        let enabled = read["on"] == true;
-        if button(ui, "Play", enabled && map.is_some(),
-            if enabled { "Choose the map to preview" } else { "Enable the package to preview it" })
-        {
-            command(actions, m::PACKAGE_PLAY, json!({"id": id, "map": map}));
-        }
-        ui.same_line();
-        button(ui, "Publish...", false, "Publishing needs Live package support (PK14)");
-        ui.same_line();
-        let local = read["editable"] == true;
         if local {
+            ui.same_line();
             let mut on = enabled;
             if theme::checkbox(ui, "Enabled", &mut on) {
                 command(actions, m::PACKAGE_ENABLE, json!({"id": id, "on": on}));
             }
-            ui.same_line();
-        }
-        if button(ui, "Export…", local && dialogs, "Export is available for local packages in the window")
-            && let Some(path) = rfd::FileDialog::new().pick_folder()
-        {
-            command(actions, m::PACKAGE_EXPORT, json!({"id": id, "out": path.join(id)}));
-        }
-        if button(
-            ui,
-            "Set as edit target",
-            local && read["target"] != true,
-            if local { "Already the edit target" } else { "Built-in packages are read-only" },
-        ) {
-            command(actions, m::PACKAGE_TARGET, json!({"id": id}));
         }
         ui.same_line();
-        new_package(ui, &mut st.new_name, actions);
-        ui.separator();
+        new_package(ui, app, &mut st.new_name, actions);
 
-        ui.text(format!("Items ({})", items.len()));
-        for item in items {
-            let Some(asset) = item["asset"].as_str() else { continue };
-            let source = item["source"].as_str().unwrap_or(asset);
-            let kind = item["kind"].as_str().unwrap_or_default();
-            let open = if kind == "edits" && let Some(tag) = item["tag"].as_str() {
-                patch_row(ui, item, asset, tag)
-            } else {
-                let open = ui.selectable_config(format!("{source}  ({kind})##{asset}")).build();
-                if ui.is_item_hovered() {
-                    ui.tooltip(|| {
-                        ui.text(format!("Kind: {kind}"));
-                        ui.text(format!("Maps: {}", item["maps"]));
-                        ui.text(format!("Scope: {}", item["scope"]));
-                        ui.text(format!("Builds: {}", item["builds"]));
-                    });
+        // The items: aligned Name and Kind columns at a readable width.
+        if controls::page_section(ui, "package-items", "Items", Some(items.len()), true) {
+            let width = ui.content_region_avail()[0].min(ITEMS_MAX_W);
+            let flags = theme::table_flags();
+            let mut open_asset = None;
+            if let Some(_t) = ui.begin_table_with_sizing("##package-items", 2, flags, [width, 0.0], 0.0) {
+                ui.table_setup_column("Name", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(1.0)));
+                ui.table_setup_column("Kind", TableColumnFlags::NONE, Some(TableColumnWidth::Fixed(KIND_W)));
+                theme::table_head(ui, &[]);
+                for item in items {
+                    let Some(asset) = item["asset"].as_str() else { continue };
+                    let source = item["source"].as_str().unwrap_or(asset);
+                    let kind = item["kind"].as_str().unwrap_or_default();
+                    ui.table_next_row();
+                    ui.table_next_column();
+                    let open = if kind == "edits" && let Some(tag) = item["tag"].as_str() {
+                        patch_row(ui, item, asset, tag)
+                    } else {
+                        let open = ui
+                            .selectable_config(format!("{source}##{asset}"))
+                            .flags(SelectableFlags::SPAN_ALL_COLUMNS)
+                            .build();
+                        if ui.is_item_hovered() {
+                            ui.tooltip(|| {
+                                ui.text(format!("Kind: {kind}"));
+                                ui.text(format!("Maps: {}", item["maps"]));
+                                ui.text(format!("Scope: {}", item["scope"]));
+                                ui.text(format!("Builds: {}", item["builds"]));
+                            });
+                        }
+                        open
+                    };
+                    ui.table_next_column();
+                    ui.text_disabled(kind);
+                    if open {
+                        open_asset = Some(item);
+                    }
                 }
-                open
-            };
-            if open {
+            }
+            if let Some(item) = open_asset
+                && let Some(asset) = item["asset"].as_str()
+            {
                 let maps = item["maps"].as_array();
                 let map = maps
                     .and_then(|names| {
@@ -216,19 +334,6 @@ pub(super) fn window(
             }
         }
         if let Some(_manifest) = theme::tree_node(ui, "Manifest", "Manifest", dear_imgui_rs::TreeNodeFlags::empty()) {
-            if local && controls::ghost(ui, "Rename...", "Rename...") {
-                st.name = app.doc_title(crate::app::Doc::Package);
-                ui.open_popup("##rename-package");
-            }
-            if let Some(_popup) = ui.begin_popup("##rename-package") {
-                ui.input_text("Name", &mut st.name).build();
-                let name = st.name.trim();
-                let _disabled = ui.begin_disabled_with_cond(name.is_empty());
-                if crate::theme::ButtonKind::Secondary.draw(ui, "Rename") {
-                    command(actions, m::PACKAGE_SET, json!({"id": id, "path": "name", "value": name}));
-                    ui.close_current_popup();
-                }
-            }
             for (label, value) in [("Package", &read["package"]), ("Credit", &read["credit"]), ("Lock", &read["lock"])] {
                 ui.text_disabled(label);
                 ui.text_wrapped(serde_json::to_string_pretty(value).unwrap_or_default());
@@ -241,11 +346,12 @@ pub(super) fn window(
                 ui.text_wrapped(finding["message"].as_str().unwrap_or_default());
             }
         }
-        if let Some((method, result)) = &app.package_document.result {
+        // The last command in words (`package_doc::receipt`); its reply is
+        // in the Log.
+        if let Some((_, result)) = &app.package_document.result {
             ui.separator();
-            ui.text_disabled(method);
             match result {
-                Ok(value) => ui.text_wrapped(serde_json::to_string_pretty(value).unwrap_or_default()),
+                Ok(_) => ui.text_wrapped(app.package_document.receipt.as_deref().unwrap_or_default()),
                 Err(message) => ui.text_wrapped(message),
             }
         }
@@ -267,5 +373,40 @@ mod tests {
         assert_eq!(initial_map(maps.iter(), open, &[data, beta]), Some("beta"));
         let absent = json!({"changes_map":true, "maps":["gamma"]});
         assert_eq!(initial_map(maps.iter(), open, &[absent]), None);
+    }
+
+    #[test]
+    fn rename_applies_only_a_new_name() {
+        assert_eq!(rename_refusal("Review", "  "), Some("Enter a name"));
+        assert_eq!(rename_refusal("Review", "Review "), Some("Type a new name"));
+        assert_eq!(rename_refusal("Review", "ReviewUX"), None);
+    }
+
+    /// Rename sits in the page header, takes the keyboard with the name
+    /// selected, and Enter writes it.
+    #[test]
+    fn rename_takes_the_keyboard_and_enter_writes_it() {
+        use crate::script::{Button, Step};
+        let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = crate::headless::Headless::new([1280.0, 900.0], 1.0) else {
+            return;
+        };
+        let t = crate::app::map_cards_tests::Temp::new("package-rename");
+        let mut app = App::new();
+        app.set_data_root(t.0.join("data"));
+        crate::app::package_doc::new(&app.data_root(), "ux-5", "Review").unwrap();
+        app.dispatch(Action::OpenAsset { asset: "package:ux-5".into(), map: None });
+        h.capture(&mut app, 3).unwrap();
+        h.step(&mut app, &Step::Click("Rename\u{2026}###package-rename".into(), Button::Left)).unwrap();
+        h.step(&mut app, &Step::Wait(2)).unwrap();
+        // The whole name is selected: typing replaces it.
+        h.step(&mut app, &Step::Type("ReviewUX".into())).unwrap();
+        h.step(&mut app, &Step::Key(Key::Enter, 1)).unwrap();
+        h.capture(&mut app, 2).unwrap();
+        assert_eq!(app.package_document.name(), Some("ReviewUX"));
+        assert_eq!(
+            app.package_document.receipt.as_deref(),
+            Some("Renamed Review to ReviewUX. Package ID stays ux-5.")
+        );
     }
 }

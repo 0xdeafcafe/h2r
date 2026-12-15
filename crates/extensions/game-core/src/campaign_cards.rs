@@ -5,8 +5,9 @@
 //! globals' level list (`campaign_list::UI_LEVEL_PICTURE`, a `bitm`
 //! reference). Retail's are mainmenu's `ui\code_global_bitmaps\campaign0`
 //! to `campaign19`, one per list slot (15 used, the last 5 the free slots'
-//! own). A converted level's card is Halo 1's own picture (written at import
-//! as `<data>/campaigns/<key>/cards/<map>.png`, `h1_convert::ui`). The
+//! own). A converted level's card is its game's own menu picture, kept by the
+//! import beside the level (`level_store::MENU_PICTURE`, `h1_convert::ui`),
+//! else a rendered card (`<data>/campaigns/<key>/cards/<map>.png`, [`read_cards`]). The
 //! campaign picker supplies one additional card per game with art ([`picker`]).
 //!
 //! The VFS serves mainmenu with the cards as new tags ([`add_cards`], which
@@ -42,11 +43,13 @@ use tags::rgba_bitmap::Template;
 pub use ::campaign_cards::*;
 pub mod picker;
 
+use hostfs::PathExt;
+
 use crate::hires;
 
 /// A card file: an 8-bit RGBA or RGB PNG.
 pub fn read_png(path: &Path) -> Result<(u32, u32, Vec<u8>)> {
-    let d = png::Decoder::new(BufReader::new(std::fs::File::open(path)?));
+    let d = png::Decoder::new(BufReader::new(hostfs::File::open(path)?));
     let mut r = d.read_info()?;
     let mut buf = vec![0; r.output_buffer_size().context("png size")?];
     let info = r.next_frame(&mut buf)?;
@@ -73,16 +76,19 @@ pub fn read_cards(data_root: &Path, levels: &[(String, String)]) -> Vec<Card> {
             .join(key)
             .join(CARDS_DIR)
             .join(format!("{map}.png"));
-        // An authored campaign card wins. Store imports can also carry
-        // their original menu artwork as a PNG or JPEG beside the level.
-        let (path, image) = if path.is_file() {
+        // The level's own game's menu picture, kept by the import beside
+        // the level (`level_store::MENU_PICTURE`), wins; then an authored
+        // or rendered campaign card; then the level's other pictures (a
+        // rendered `preview.png`, a Halo 3 disc's JPEG).
+        let game_dir = level_store::key::Game::from_dir(key).map(|g| content::store::tags_root(data_root).join(g.dir()));
+        let menu = game_dir.as_ref().is_some_and(|d| level_store::level_dir(d, &map).join(level_store::MENU_PICTURE).fs_is_file());
+        let (path, image) = if !menu && path.fs_is_file() {
             let image = read_png(&path);
             (path, image)
         } else {
-            let Some(game) = level_store::key::Game::from_dir(key) else { continue };
-            let game_dir = content::store::tags_root(data_root).join(game.dir());
+            let Some(game_dir) = game_dir else { continue };
             let Some(path) = level_store::preview_path(&game_dir, &map) else { continue };
-            let image = std::fs::read(&path).map_err(anyhow::Error::from).and_then(|bytes| {
+            let image = hostfs::read(&path).map_err(anyhow::Error::from).and_then(|bytes| {
                 content::map_list::decode_image(&bytes)
                     .map(|(w, h, rgba)| (w as u32, h as u32, rgba))
                     .map_err(anyhow::Error::msg)

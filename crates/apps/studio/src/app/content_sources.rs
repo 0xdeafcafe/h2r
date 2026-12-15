@@ -136,8 +136,8 @@ pub fn opens(kind: Kind) -> Result<(), &'static str> {
         ),
         // Opened from the imported store, as the game builds it
         // (`app::store_levels`); a level not imported says so on its card.
-        Kind::Halo3Xbox => Ok(()),
-        Kind::Halo2Pc => Err("Halo 2 Vista maps are not supported"),
+        Kind::Halo3Xbox | Kind::Halo3XboxDlc => Ok(()),
+        Kind::Halo2Vista => Err("Studio does not read Halo 2 Vista maps; Install converts them for the game"),
     }
 }
 
@@ -297,11 +297,23 @@ impl App {
         let _ = std::thread::Builder::new().name("studio-level-pictures".into()).spawn(move || {
             let registry = super::level_catalog::registry();
             for source in &found.levels {
+                // The game's own menu pictures come first, read from the
+                // source's menu map (Halo 1's `ui.map`, Halo 2's
+                // `mainmenu.map`) whether or not it is open or imported.
+                let menu = if source.game == h1_store::finder::GAME {
+                    let stems: Vec<&str> = source.levels.iter().map(|l| l.stem.as_str()).collect();
+                    super::map_cards::halo1_menu_pictures(&source.path, &stems)
+                } else if source.game == level_sources::host::GAME {
+                    super::map_cards::halo2_menu_pictures(&source.path)
+                } else {
+                    Default::default()
+                };
                 for level in &source.levels {
-                    let picture = registry
-                        .picture(source, &level.stem, &data)
-                        .and_then(|bytes| content::map_list::decode_image(&bytes).ok())
-                        .and_then(|(w, h, rgba)| super::map_cards::picture(u32::try_from(w).ok()?, u32::try_from(h).ok()?, rgba));
+                    let picture = menu.get(&level.stem.to_ascii_lowercase()).cloned().or_else(|| {
+                        let bytes = registry.picture(source, &level.stem, &data)?;
+                        let (w, h, rgba) = content::map_list::decode_image(&bytes).ok()?;
+                        super::map_cards::picture(u32::try_from(w).ok()?, u32::try_from(h).ok()?, rgba)
+                    });
                     if tx.send(((source.path.clone(), level.stem.clone()), picture)).is_err() {
                         return;
                     }
@@ -488,7 +500,7 @@ impl App {
                     None => self.error(format!("{} has no map {map}", path.display())),
                 }
             }
-            Kind::Halo3Xbox => match store_levels::store_game(kind) {
+            Kind::Halo3Xbox | Kind::Halo3XboxDlc => match store_levels::store_game(kind) {
                 Some(game) => self.open_store_level(game, map),
                 None => self.error(format!("{map}: not a store level")),
             },

@@ -1,22 +1,34 @@
 # Halo 1 level cards
 
 Status: The Silent Cartographer camera frames the landing beach and bridge. Studio renders it from the imported level. Other cameras await review.
-Code: `crates/tools/workspace/src/card.rs` (`CardCamera`, `default_camera`, `destinations`, `build_native`), `crates/apps/studio/src/api/card.rs` (`card.list`, `card.render`), `crates/apps/cmd-h1/src/h1_cards.rs` (`h2 h1 cards`). Tests: `crates/tools/workspace/src/card_tests.rs`, `h1_cards.rs` (`mod tests`), `crates/apps/studio/src/api/tests.rs` (`card_render_one_level_from_the_store`, ignored).
+Code: `crates/games/h1-convert/src/ui.rs` (`menu_preview`), `crates/games/h1-import/src/import.rs` (`write_menu_picture`), `crates/tools/workspace/src/card.rs` (`CardCamera`, `default_camera`, `destinations`, `build_native`), `crates/apps/studio/src/api/card.rs` (`card.list`, `card.render`), `crates/apps/cmd-h1/src/h1_cards.rs` (`h2 h1 cards`). Tests: `crates/tools/workspace/src/card_tests.rs`, `h1_cards.rs` (`mod tests`), `crates/apps/studio/src/api/tests.rs` (`card_render_one_level_from_the_store`, ignored).
 Switch: none. The ignored render test reads `H2_CARD_LEVEL`, listed in [switches.md](../../runtime/switches.md).
 
-Each Halo 1 level's menu picture (the campaign level select's card and a
-multiplayer package's `preview.png`) is rendered from the level itself: the
-level built from the tag store under its native sandbox, drawn by Studio's
-offscreen renderer from a camera kept as content. Studio reports a card
-render error if it has no GPU adapter.
+Each Halo 1 level's picture is the one Halo 1's own menu shows, read from
+the disc's `ui.map`. A level the menu has no picture for (Halo PC's own
+maps, Custom Edition maps) gets a card rendered from the level itself:
+the level built from the tag store under its native sandbox, drawn by
+Studio's offscreen renderer from a camera kept as content. Studio reports
+a card render error if it has no GPU adapter.
 
-The Xbox disc also supplies the names, descriptions and campaign thumbnails
-for automatic imports. `h1_convert::ui::campaign_preview` reads the visible
-139×113 corner of each mission image in `ui.map`'s `sp_levels` sequence.
-The last image is the lock icon. `h1_store_import::menu_cards` fills missing
-`<data>/tags/halo1/levels/<map>/preview.png` files without replacing existing
-previews. A Studio campaign card takes precedence. A PC-only map with no
-disc name uses its stem.
+| Menu | Bitmap in `ui.map` | Images |
+|---|---|---|
+| Multiplayer map select | `ui\shell\bitmaps\mp_map_grafix` | 14: the 13 maps in `h1_convert::ui::MP_ORDER`, then a question mark |
+| Campaign level select | `ui\shell\bitmaps\sp_levels` | 11: the 10 levels in `CAMPAIGN_ORDER`, then a padlock |
+
+Each image is 256x128 DXT1; the picture is its visible 139x113 top-left
+corner (`h1_convert::ui::PREVIEW_SIZE`, `menu_preview`). The import
+(`h1_import::import::menu_cards`, every `h2 import halo1` with the Xbox
+disc) writes it as `<data>/tags/halo1/levels/<map>/menu.png`
+(`level_store::MENU_PICTURE`), replacing an older one, and the disc's
+names and descriptions beside it. A PC-only map with no disc name uses its
+stem.
+
+| Reader | Order |
+|---|---|
+| Select Map (`game_core::new_maps::store_packages`, `level_store::preview_path`) | `menu.png`, then the rendered `preview.png` |
+| The campaign level select (`game_core::campaign_cards::read_cards`) | `menu.png`, then the rendered `<data>/campaigns/halo1/cards/<level>.png`, then `preview.png` |
+| Studio (docs/apps/studio/editor-scenario.md, "The Maps list's cards") | the disc's `ui.map` itself, then `menu.png`, then the rendered card |
 
 ## How it works
 
@@ -98,7 +110,9 @@ scenario's player starting locations and each BSP's world bounds), through
 The shipped cards (10 campaign levels, 13 disc multiplayer maps, 6 Custom
 Edition maps) were made this way from the disc and the Custom Edition maps.
 
-## Where the pictures go
+## Where the rendered cards go
+
+The rendered cards stand in where a level has no `menu.png`.
 
 | Level | Destination | Read by |
 |---|---|---|

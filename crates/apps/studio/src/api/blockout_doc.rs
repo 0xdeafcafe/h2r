@@ -52,9 +52,9 @@ impl Provider for BlockoutDoc {
             ),
             def(
                 m::BLOCKOUT_BUILD,
-                "Builds the package's blockout.yaml into its map: the brushes become the level's structure BSP (cuts subtracted, faces inside another brush not drawn, lit by the template's sun and sky), their collision compiled and merged into the level's, and the template's spawns, flags and crates placed over it, as map.new does. The package is replaced (the map's placements are the template's again). Waits for the build; the receipt is the new report's `structure` (brush counts, faces, buried faces, triangles, collision surfaces, materials, `problems`: what collision_build::verify::check says of the merged level, empty when it passes). A running game is not reloaded. REFUSED when no source is open, the package was not made by map.new, a build is running, or a material is not picked; NO_DOCUMENT when there is no document; FAILED when the build fails, naming the brush",
+                "Builds the package's blockout.yaml into its map: the brushes become the level's structure BSP (cuts subtracted, faces inside another brush not drawn, lit by the template's sun and sky), their collision compiled and merged into the level's, and the template's spawns, flags and crates placed over it, as map.new does. The package is replaced (the map's placements are the template's again). Waits for the build; the receipt is the new report's `structure` (brush counts, faces, buried faces, triangles, collision surfaces, materials, `problems`: what collision_build::verify::check says of the merged level, empty when it passes), and `imported` when the package's structure is an imported mesh (structure.import), which the rebuild keeps. A running game is not reloaded. REFUSED when no source is open, the package was not made by map.new, a build is running, or a material is not picked; NO_DOCUMENT when there is no document; FAILED when the build fails, naming the brush",
                 r#"{"map?":"string (a package; default the open one)","template?":"courtyard|empty|range (default: the one the package was made from)"}"#,
-                r#"{"map":"string","dir":"string","map_id":"string","scenario":"string","opened":"boolean","structure":"{version,structure_brushes,clip_brushes,cut_brushes,piece_brushes,solids,faces,buried,triangles,collision_surfaces,materials,problems}"}"#,
+                r#"{"map":"string","dir":"string","map_id":"string","scenario":"string","opened":"boolean","structure":"{version,structure_brushes,clip_brushes,cut_brushes,piece_brushes,solids,faces,buried,triangles,collision_surfaces,materials,problems}","imported":"object|null (the import's report when the package's structure is an imported mesh)"}"#,
                 "{}",
             ),
         ]
@@ -251,7 +251,8 @@ fn build(app: &mut App, p: &P) -> Reply {
     let template = starter_map::Template::named(&template_name)
         .map_err(|e| invalid(format!("template: {e}")))?
         .with_structure(doc);
-    app.start_new_map_with(&title, kind, true, template)
+    let mesh = starter_map::load_mesh(&dir, &name).map_err(|e| err(code::FAILED, e.to_string()))?;
+    app.start_new_map_mesh(&title, kind, true, template, mesh)
         .map_err(|e| err(code::REFUSED, e))?;
     app.wait_new_map();
     if let Some(e) = app.new_map_error() {
@@ -278,5 +279,6 @@ fn build(app: &mut App, p: &P) -> Reply {
         "scenario": w.scenario,
         "opened": opened,
         "structure": fresh["structure"],
+        "imported": fresh["imported"],
     }))
 }

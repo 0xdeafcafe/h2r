@@ -1,7 +1,7 @@
 # Hot iteration: live tag edits and a hot host renderer
 
-Status: Partly built. The watched directory supports translated WGSL programs and Contact AO. The agent API also provides shader parameters, pass toggles, program dumps and journalled tag edits. See [What is left](#what-is-left).
-Code: `crates/extensions/agent/src/hot.rs`, `crates/extensions/agent-proto/src/hot.rs`, `crates/platform/hot-render/src/lib.rs`, `crates/engine/native-render/src/contact_ao.rs`. Tests: `crates/extensions/agent/src/hot/tests.rs`, `crates/platform/hot-render/src/tests.rs`, `contact_ao::tests`.
+Status: Partly built. The watched directory supports translated WGSL programs. The agent API also provides shader parameters, pass toggles, program dumps and journalled tag edits. See [What is left](#what-is-left).
+Code: `crates/extensions/agent/src/hot.rs`, `crates/extensions/agent-proto/src/hot.rs`, `crates/platform/hot-render/src/lib.rs`. Tests: `crates/extensions/agent/src/hot/tests.rs`, `crates/platform/hot-render/src/tests.rs`.
 Switch: none.
 
 Nothing here was established by running the game.
@@ -9,7 +9,6 @@ Nothing here was established by running the game.
 | What you edit | Loop | Mechanism |
 |---|---|---|
 | how a translated program shades | save a WGSL file, seen next frame | `render.*` overrides, parameters, toggles |
-| how Contact AO shades | save `contact_ao.wgsl`, applied after validation | `render.*` native shader override |
 | the values a tag feeds the renderer | `edit.set`, seen next frame | `edit.*` writes guest memory under a journal |
 
 ## Why
@@ -37,19 +36,16 @@ reloading host render code as a dylib:
   ends the run on a validation error; a failed check is a rejected
   override and the last good module keeps running.
 
-### Contact AO
+### Native shader requests
 
-On a native host, set Lighting to Dynamic (it turns Contact on). Copy
-`crates/engine/native-render/src/contact_ao.wgsl` into the root of the
-override directory with the same name. Saving it requests both Contact AO
-pipelines. The renderer validates them on a background worker for its game
-colour target and publishes the pair at a frame boundary.
+A native pass can register a WGSL filename with `Hub::declare_native_shader`.
+No game pass registers one. The hub tests exercise the request and validation
+cycle with a sample filename.
 
-Both stereo eyes and their scope passes use the same pipeline pair. A
-validation error keeps the active pair, and a newer request supersedes
-any older candidate still compiling. Remove the override file or turn
-`overrides` off to restore the stock shader. `render.overrides` reports
-the requested and active generations.
+The pass reads the latest request with `Hub::native_candidate` and reports
+validation at a frame boundary with `Hub::report_native`. A newer request
+supersedes an older candidate. A rejection keeps the active generation.
+Removing the file or turning `overrides` off requests the stock shader.
 
 Native passes also read live parameters and toggles where they expose
 them. Rust code changes to a pass require a host rebuild.
@@ -100,7 +96,6 @@ by re-registering (pipelines); nothing else on the host caches tag data.
 | a shader bitmap slot's image and LOD offset (`postprocess[0].bitmaps[n].image`, `.lod_offset`) | next frame | read at each draw with the datum (E `0x00016f60`, `0x0001b15c`); `shad.txt` marks them `applies=frame` |
 | bytes the D3D device made a host copy of | next draw that samples them | the write barrier (above) |
 | an override file, a parameter, the `overrides` toggle | next frame | the provider's once-a-frame look at the hub |
-| the `contact_ao.wgsl` override | the first frame after both pipelines validate | the frame graph pins the active Contact AO pair |
 | a `pass.*` toggle | next stage drawn | its setter switches a bit the frame graph reads at each stage (`native_render::passes`) |
 | the shader `parameters` block | never by itself | the draw path does not read it (shad.txt): edit the postprocess |
 | a bitmap's own header or LOD pointers | when the game reloads it | its texture cache already holds the pixels |

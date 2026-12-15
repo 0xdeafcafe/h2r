@@ -17,6 +17,8 @@ content.workspace = true
 host-dirs.workspace = true
 # Maps served from the tag store (store_map.rs): its skeletons and extents.
 tags.workspace = true
+# The data root's files: std::fs natively, memory in the browser.
+hostfs.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 # Anchored format operations and page size for disc mappings.

@@ -267,7 +267,7 @@ failed level is not listed and is named in `errors.txt`; a converter-bug
 failure stays until the converter changes.
 
 Tests: `cmd-h1` `h1_import_tests` (switch; finding `halo1.iso` in any case or
-by its XBE, never the game disc or `mappack.iso`) and `h1_store_import_tests`;
+by its XBE, never the game disc or `mappack.iso`) and `h1_import::import_tests`;
 `game_core` `level_boot` (`--level a30` resolves to the campaign and map ids).
 
 ## 8. Open questions

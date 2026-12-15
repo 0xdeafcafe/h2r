@@ -494,23 +494,66 @@ pub fn pose(j: &mut Journal, class: FreeClass, motion: u32, step: u32, fpu: Fpu)
     u.done()
 }
 
+/// Motion slot +0x74 in the adaptive collision pass. Undo the previous
+/// fraction of the sweep, then advance to the requested fraction. Both
+/// passes normalize the quaternion and rotate the local centre directly.
+/// The packed operations take the stored dt, while the sweep radius uses
+/// the product still in the x87 register.
+pub fn retime(j: &mut Journal, motion: u32, fraction: u32, step: u32, fpu: Fpu) -> Result<(), Fallback> {
+    use field::*;
+    let table = j.get(motion).ok_or(Fallback::Memory)?;
+    let slots = match j.get(table.wrapping_add(0x74)).ok_or(Fallback::Memory)? {
+        0x0031_a2b0 => (SLOT_E0, SLOT_F0),
+        0x0031_b700 => (SLOT_C0, SLOT_D0),
+        0x0024_dc50 => return Ok(()), // fixed and keyframed: ret 8
+        _ => return Err(Fallback::Motion),
+    };
+    let mut u = Units::new(j, fpu)?;
+    let mut m = Motion { j, at: motion };
+    let step = u.ld(step)?;
+    let old = u.ld(m.word(CENTER + 0xc)?)?;
+    let back = u.x.mul(step, old).neg();
+    let forward = u.x.mul(u.ld(fraction)?, step);
+    for dt in [back, forward] {
+        let stored = u.x.st(dt);
+        integrate_velocity(&mut u, &mut m, stored, false, slots, Some(dt))?;
+    }
+    m.put(CENTER + 0xc, fraction)?;
+    u.done()
+}
+
 /// The pose step every exporting type shares: the previous centre and its
 /// swept radius, the centre, the orientation (rate, Newton-normalised),
 /// its basis, and the translation, the local centre taken off through the
 /// new basis (`by_basis`, types 2 and 4) or the quaternion (3, 5, 6).
 fn integrate(u: &mut Units, m: &mut Motion, dt_bits: u32, by_basis: bool) -> Result<(), Fallback> {
+    integrate_velocity(u, m, dt_bits, by_basis, (field::LINEAR, field::ANGULAR), None)
+}
+
+fn integrate_velocity(
+    u: &mut Units,
+    m: &mut Motion,
+    dt_bits: u32,
+    by_basis: bool,
+    slots: (u32, u32),
+    sweep_dt: Option<F80>,
+) -> Result<(), Fallback> {
     use field::*;
-    let linear = m.vector(LINEAR)?;
+    let linear = m.vector(slots.0)?;
     let center = m.vector(CENTER)?;
     let t = u.sse.mul(splat(dt_bits), linear);
     let center_next = u.sse.add(center, t);
     m.put_vector(CENTER, center_next)?;
-    let angular = m.vector(ANGULAR)?;
+    let angular = m.vector(slots.1)?;
     let sq = u.sse.mul(angular, angular);
     let n = u.sse.hsum(sq);
     let r = u.sse.e.sqrt(n);
     let x = Fx { mode: u.x.mode };
-    let swept = x.st(x.mul(x.mul(u.ld(m.word(SWEEP)?)?, u.ld(dt_bits)?), u.ld(r)?));
+    let scale = u.ld(m.word(SWEEP)?)?;
+    let swept = x.st(match sweep_dt {
+        Some(dt) => x.mul(x.mul(u.ld(r)?, scale), dt),
+        None => x.mul(x.mul(scale, u.ld(dt_bits)?), u.ld(r)?),
+    });
     m.put_vector(PREVIOUS_CENTER, with_w(center, swept))?;
     let omega = u.sse.mul(splat(HALF_F32), angular) & u.mask;
     let q = m.vector(ORIENTATION)?;

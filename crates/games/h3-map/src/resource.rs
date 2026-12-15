@@ -534,12 +534,17 @@ pub struct MapSet<R> {
     pub cache: HashMap<usize, Arc<Vec<u8>>>,
     /// Source bitmap, sound, model buffer and animation group records from the same export, shared across levels.
     pub resources: Option<Arc<crate::resource_index::ResourceIndex<R>>>,
+    /// Small images a converter has read once, by bitmap tag of [`Self::main`]:
+    /// its width, height and RGBA8 texels, `None` when it did not read. A
+    /// particle gradient many effects name sits on a page of up to 60 MB,
+    /// which is then inflated once per set, not once per effect.
+    pub sprites: HashMap<TagId, Option<Arc<(usize, usize, Vec<u8>)>>>,
 }
 
 impl<R: Read + Seek> MapSet<R> {
     /// A set of just `main`.
     pub fn new(main: H3Map<R>) -> Self {
-        Self { main, shared: Vec::new(), cache: HashMap::new(), resources: None }
+        Self { main, shared: Vec::new(), cache: HashMap::new(), resources: None, sprites: HashMap::new() }
     }
 
     /// Adds a shared map under its file name (`shared.map`).

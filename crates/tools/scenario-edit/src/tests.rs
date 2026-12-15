@@ -920,7 +920,7 @@ fn disc_ascension_frames_its_structure_not_its_cloud_deck() {
         "{:?}",
         scene.stats
     );
-    let scene = &textured_world_scene(&source);
+    let scene = &textured_world_scene(source);
     assert!(
         scene.stats.textured * 2 > scene.stats.shaders,
         "{:?}",
@@ -3374,4 +3374,20 @@ fn sound_changes_save_beside_the_other_tools_and_a_refusal_refuses_the_save() {
     let e = save::write_patched(&mut open(src.clone()), &s, &mut sink).unwrap_err();
     assert!(e.to_string().contains("sound: its data is in a shared cache"), "{e}");
     assert!(sink.into_inner().is_empty());
+}
+
+#[test]
+fn the_string_fixture_reads_its_one_english_string_and_keeps_the_scenario() {
+    use tags::localization::{Language, Localization};
+    let bytes = fixture_with_string(0x0800_0001, "Hello");
+    let mut m = open(bytes.clone());
+    let loc = Localization::read(&mut m).unwrap();
+    let english = loc.table(Language::English);
+    assert_eq!(english.entries().len(), 1);
+    assert_eq!(english.entries()[0].id.0, 0x0800_0001);
+    assert_eq!(english.text_at(0).as_deref(), Some("Hello"));
+    assert!(loc.table(Language::German).entries().is_empty());
+    let (with, plain) = (read(bytes), read(fixture()));
+    assert_eq!(with.block(BlockKind::Weapons).len(), plain.block(BlockKind::Weapons).len());
+    assert_eq!(with.get(BlockKind::Weapons, 1, "position").unwrap(), plain.get(BlockKind::Weapons, 1, "position").unwrap());
 }

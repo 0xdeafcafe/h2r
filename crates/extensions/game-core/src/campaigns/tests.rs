@@ -294,9 +294,12 @@ fn a_campaign_past_the_free_slots_is_copied_into_our_memory() {
     assert_eq!(start[4].2, "scenarios\\solo\\a10\\a10");
     assert_eq!(start[13].2, "scenarios\\solo\\d40\\d40");
     let ui = ui_levels(&g);
-    // No picture named: free slots keep their own, the rest the list's first.
-    assert_eq!(ui[4].2, [BITM, 0xe000_0004]);
-    assert_eq!(ui[13].2, [BITM, 0xe000_0000]);
+    // Imported missions without art stay blank both in the reused slots
+    // and in the additional records. The original missions retain their art.
+    assert_eq!(ui[0].2, [BITM, 0xe000_0000]);
+    for (i, record) in ui[4..14].iter().enumerate() {
+        assert_eq!(record.2, [CARD_GROUP, FREE], "imported mission {i}");
+    }
     game_reads(&g, &b);
     assert!(extend(&mut g, &b, &REGION).unwrap().already);
 }

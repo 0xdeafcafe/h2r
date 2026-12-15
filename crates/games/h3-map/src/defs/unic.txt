@@ -1,0 +1,29 @@
+# multilingual_unicode_string_list: Halo 3 (Xbox 360) tag layout, big-endian. Offsets are bytes into the element.
+# Read on salvation.map (docs/games/h3/notes/2026-12-14-locale-layout.md): 0x50 bytes, 0x20 bytes no
+# field names, then per language of h3_map::level_info::LANGUAGES a (first row, row count) pair into that
+# language's table in the globals (h3_map::locale). Bytes no field names are raw spans.
+group unic 0x50 multilingual_unicode_string_list
+  0x20 u16 en_start
+  0x22 u16 en_count
+  0x24 u16 ja_start
+  0x26 u16 ja_count
+  0x28 u16 de_start
+  0x2a u16 de_count
+  0x2c u16 fr_start
+  0x2e u16 fr_count
+  0x30 u16 es_start
+  0x32 u16 es_count
+  0x34 u16 es_mx_start
+  0x36 u16 es_mx_count
+  0x38 u16 it_start
+  0x3a u16 it_count
+  0x3c u16 ko_start
+  0x3e u16 ko_count
+  0x40 u16 zh_tw_start
+  0x42 u16 zh_tw_count
+  0x44 u16 zh_cn_start
+  0x46 u16 zh_cn_count
+  0x48 u16 pt_start
+  0x4a u16 pt_count
+  0x4c u16 pl_start
+  0x4e u16 pl_count

@@ -62,6 +62,11 @@ fn kit_map(probe: bool) -> Map<Cursor<Vec<u8>>> {
 /// [`kit_map`] with these classes after the Elite: each a `char` tag
 /// named after it.
 fn kit_map_with(probe: bool, classes: &[&str]) -> Map<Cursor<Vec<u8>>> {
+    kit_map_at(probe, classes, None)
+}
+
+/// [`kit_map_with`], open (`park`): no zones, no bases.
+fn kit_map_at(probe: bool, classes: &[&str], park: Option<[f32; 3]>) -> Map<Cursor<Vec<u8>>> {
     let mut set = TagSet::new(map::CacheType::Multiplayer, "arena", "invented\\arena");
     for group in [b"scnr", b"char", b"bipd", b"weap"] {
         set.add_group(FourCC(*group), None, None);
@@ -114,15 +119,20 @@ fn kit_map_with(probe: bool, classes: &[&str]) -> Map<Cursor<Vec<u8>>> {
             )
         })
         .collect();
+    let (drops, bases) = match park {
+        Some(_) => (Vec::new(), Vec::new()),
+        None => (vec![zone()], vec![base(0), base(1)]),
+    };
     let kit = prepare(
         &mut map,
-        vec![zone()],
-        vec![base(0), base(1)],
+        drops,
+        bases,
         elite,
         (&character::invented_rows()).into(),
         &tags,
         probe,
         &[],
+        park,
     )
     .unwrap();
     let TagPayload::Built(root) = &mut set.tag_mut(scnr).unwrap().payload else {
@@ -250,7 +260,7 @@ fn a_class_carries_its_faction_through_the_kit() {
 fn a_class_name_the_record_cannot_hold_is_refused_by_name() {
     let zones = [zone()];
     for bad in ["Grunt", "", "has space", "a_name_that_is_far_too_long_to_fit"] {
-        let error = class_squads(&zones, 1, &[("elite", Faction::Covenant), (bad, Faction::Covenant)]).unwrap_err();
+        let error = class_squads(&zones, 1, &[("elite", Faction::Covenant), (bad, Faction::Covenant)], None).unwrap_err();
         assert!(error.contains(&format!("{bad:?}")), "{error}");
     }
     let error = class_squads(
@@ -261,6 +271,7 @@ fn a_class_name_the_record_cannot_hold_is_refused_by_name() {
             ("grunt", Faction::Covenant),
             ("grunt", Faction::Flood),
         ],
+        None,
     ).unwrap_err();
     assert!(error.contains("grunt is named twice"), "{error}");
 }
@@ -351,6 +362,9 @@ fn a_hunt_order_spans_only_its_base_and_a_base_without_areas_is_refused() {
         .map(|o| o.primary_areas.iter().map(|a| (a.zone, a.area)).collect())
         .collect();
     assert_eq!(spans, [vec![(1, 0), (1, 1)], vec![(3, 0)]]);
+    // A hunt forces the combat status (4); a hold order forces none.
+    assert!(orders.iter().all(|o| o.force_combat_status == 4));
+    assert!(hold_orders(&zones, &[1, 3]).unwrap().iter().all(|o| o.force_combat_status == 0));
     zones[3].areas.clear();
     let error = hunt_orders(&zones, &[1, 3]).unwrap_err();
     assert!(error.contains("ff_hunt_01"), "{error}");
@@ -378,4 +392,36 @@ fn each_base_has_a_hold_order_on_its_first_area() {
     zones[3].areas.clear();
     assert!(hold_orders(&zones, &[1, 3]).unwrap_err().contains("ff_hold_01"));
     assert!(hold_orders(&zones, &[]).unwrap_err().contains("Hold"));
+}
+
+#[test]
+fn an_open_kit_starts_every_slot_at_the_park_with_no_zones_or_orders() {
+    let park = [3.0, -4.0, 1.5];
+    let mut map = kit_map_at(false, &["grunt"], Some(park));
+    let ai = ScenarioAi::read_map(&mut map).unwrap();
+    assert!(ai.zones.is_empty());
+    assert!(ai.orders.is_empty());
+    assert_eq!(ai.character_palette.len(), 2);
+    let slots: Vec<&Squad> = ai.squads.iter().filter(|s| s.name.starts_with("ff_slot_")).collect();
+    assert_eq!(slots.len(), 16);
+    for (index, squad) in slots.iter().enumerate() {
+        assert_eq!(squad.name, format!("ff_slot_{index:02}"));
+        assert_eq!(squad.initial_zone, -1);
+        assert_eq!((squad.normal_count, squad.insane_count), (0, 0));
+        assert_eq!(squad.starting_locations.len(), OPEN_STARTS);
+        for start in &squad.starting_locations {
+            assert_eq!(start.position, park);
+            assert_eq!(start.reference_frame, -1);
+            assert_eq!(start.facing, [0.0, 0.0]);
+        }
+    }
+    // The class record is shaped like a slot squad.
+    let record: Vec<(&str, i16, usize)> = ai
+        .squads
+        .iter()
+        .filter_map(|s| {
+            Some((s.name.strip_prefix(CLASS_PREFIX)?, s.character, s.starting_locations.len()))
+        })
+        .collect();
+    assert_eq!(record, [("elite", 0, OPEN_STARTS), ("grunt", 1, OPEN_STARTS)]);
 }

@@ -1,6 +1,6 @@
 # Faster h2 builds and live iteration
 
-Status: Partly built. Mac build selection, incremental Quest packaging, the tool and preview dependency cuts, Contact AO reload and XR projection reload are built. Matched warm builds, headset verification and the workspace UI compiler cut remain open.
+Status: Partly built. Mac build selection, incremental Quest packaging, the tool and preview dependency cuts and XR projection reload are built. Matched warm builds, headset verification and the workspace UI compiler cut remain open.
 Code: `justfile` (`mac-play`), `ship/platform/quest/build.sh`, `crates/apps/cli/src/tools.rs`, `crates/extensions/game-vr/src/head_pose_server.rs`, `crates/engine/native-render/src/renderer.rs`.
 Switch: none.
 
@@ -91,7 +91,7 @@ checker on those pages.
 
 ### Shader and parameter reload
 
-- Add one native WGSL pass to the existing hot-render flow. Start with Contact AO on the 06b capture with Lighting set to Dynamic (which turns Contact on). Confirm `profile.gpu` sees the stage. Give the native pass its own stable shader source path under the override directory. Keep the embedded shader as stock. Prepare both Contact AO pipelines for the actual device, layouts, entry points and colour format, then capture validation results before publishing. Track requested, rejected and active generations through `render.*`. Discard candidates overtaken by a newer request. Swap the complete validated set at a frame boundary and pin one generation across both eye walks. Keep the last valid set available on rejection and stock available for revert.
+- Register a native WGSL pass with `Hub::declare_native_shader` and confirm `profile.gpu` sees the stage. Validate the complete pipeline set on the actual device before publishing it at a frame boundary. Pin one generation across both eye walks. Keep the last valid set on rejection and the embedded shader for revert.
 - Add the first repeat XR tuning value via the agent API, with type and range checks, explicit reset and readback. Use the existing GPU timestamps and CPU capture methods. Extend capture controls only for gaps found in the edit cases. Use the current map, camera and headset session for the before/after capture.
 
 **Acceptance**
@@ -106,7 +106,7 @@ throughout.
 
 Record save-to-active-frame time separately from the game performance impact.
 
-[Hot iteration](../platform/hot-render/hot-iteration.md) · [Contact AO pipeline](../../crates/engine/native-render/src/contact_ao.rs#L142) · [06b GPU capture](../engine/native-render/notes/2026-12-03-gpu-stage-times.md#each-graphics-row-at-4k)
+[Hot iteration](../platform/hot-render/hot-iteration.md) · [Native shader requests](../platform/hot-render/hot-iteration.md#native-shader-requests) · [06b GPU capture](../engine/native-render/notes/2026-12-03-gpu-stage-times.md#each-graphics-row-at-4k)
 
 ### Rust hot reload for XR
 

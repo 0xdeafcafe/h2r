@@ -49,6 +49,7 @@ impl DecoratorImages {
 
     /// Whether the pixels of the image are still held (nothing has
     /// uploaded them).
+    #[cfg(test)]
     pub fn holds_pixels(&self, bitmap: TagId, image: u32) -> bool {
         self.held().pixels.contains_key(&(bitmap, image))
     }

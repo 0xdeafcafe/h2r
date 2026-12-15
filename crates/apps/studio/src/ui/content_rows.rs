@@ -1,6 +1,7 @@
 //! What the Content and Engine menus' rows do that no [`Action`] of its own
 //! does: the Games home, the tag views, the Imports and lightmaps dialogs,
-//! the game type editors and the Engine's views of the running game. The bar
+//! the game type editors and the Engine's tests of the open level. The
+//! pages (Tag library, the Engine pages) are [`Action::OpenPage`]. The bar
 //! pushes [`Action::Row`] for a click and `shell.menu` runs the same
 //! action, so a row means one thing for the window and for an agent
 //! (docs/apps/studio/frame.md, "Content menu").
@@ -8,7 +9,7 @@
 use serde_json::Value;
 
 use super::frame;
-use crate::app::{Action, App, Doc};
+use crate::app::{Action, App};
 
 /// A menu row run by [`run`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -19,22 +20,14 @@ pub enum Row {
     Games,
     /// Content > All: every tag of every kind, with no filter.
     All,
-    /// Content > Tags: the tags of every map.
-    Tags,
     /// Content > Scenario tags: the open scenario's tags.
     MapTags,
-    /// Content > Lightmaps: the Lightmaps window (`ui::lightmaps_window`).
+    /// Content > Lightmaps: the World's Environment tool on its Bake section.
     Lightmaps,
     /// Content > Imports: the Imports dialog.
     Imports,
-    /// Content > Playlists.
-    Playlists,
-    /// Content > Game types: the .rules script editor.
+    /// The .rules script editor: the `rules` page ([`App::open_page`]).
     RulesScript,
-    /// Engine > Session, Rendering and Objects: views of the running game.
-    EngineSession,
-    EngineRendering,
-    EngineObjects,
     /// Engine > Playtests and Simulations.
     EngineSimulations,
     EnginePhysics,
@@ -54,56 +47,30 @@ impl Row {
     }
 }
 
-/// Leaves Home, the repository and the open link, which would otherwise
-/// stay in front of a game type editor.
-fn leave(app: &mut App) {
-    app.frame.home = false;
-    app.frame.repository = false;
-    app.frame.chain.restore(None);
-}
-
 /// Runs `row` as the bar's menu does.
 pub(crate) fn run(app: &mut App, row: Row) {
-    use crate::app::graph::Address;
     if let Some(why) = row.needs_scenario().filter(|_| !app.session.is_open()) {
         app.error(why);
         return;
     }
-    let game = |rest: &str| Address::Other { kind: "game".into(), rest: rest.into() };
     match row {
         Row::Maps => {
             // The window opens its picker on its next frame.
             let _ = app.dialog_set("scenarios", true, &Value::Null, true);
         }
+        // Home on its maps listing, the page the row names.
         Row::Games => {
             app.frame.home = true;
-            app.frame.devices = false;
+            app.frame.home_maps = true;
         }
         Row::All => {
             frame::show_repository(app);
             app.frame.tags_show_all = true;
         }
-        Row::Tags => frame::show_repository(app),
         Row::MapTags => frame::show_map_tags(app, false),
-        Row::Lightmaps => app.lightmaps_view.open = true,
+        Row::Lightmaps => app.dispatch(Action::OpenLightmaps),
         Row::Imports => app.imports_show(true, None),
-        Row::Playlists => {
-            leave(app);
-            app.dispatch(Action::SetTool(crate::app::ToolKind::Playlists));
-        }
-        Row::RulesScript => {
-            // The script's tab is registered before the editor opens a
-            // starter or a file.
-            if !app.rules.opened {
-                app.rules.opened = true;
-                app.sync_tool_tabs(false);
-            }
-            leave(app);
-            app.dispatch(Action::OpenDoc(Doc::Rules));
-        }
-        Row::EngineSession => frame::hop_lens(app, game("session"), "primary"),
-        Row::EngineRendering => frame::hop_lens(app, game("session"), "passes"),
-        Row::EngineObjects => frame::hop_lens(app, game("session"), "live"),
+        Row::RulesScript => app.dispatch(Action::OpenPage("rules".into())),
         Row::EnginePhysics | Row::MapReview | Row::EngineSimulations => {
             app.choose_level_tab(crate::app::level_tab::LevelTab::Playtest);
             app.physics_lab.open = matches!(row, Row::EnginePhysics);

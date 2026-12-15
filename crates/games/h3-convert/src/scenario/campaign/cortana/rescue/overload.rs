@@ -33,8 +33,9 @@ pub(super) fn bind(root: &mut Block, refs: &mut Refs, src: &Reactor) -> Result<(
     for (name, index) in MACHINES.into_iter().chain([DOOR]) {
         require_object(root, index, name, object_type::MACHINE)?;
     }
+    // The flood blockage has physics: the conversion writes it as a crate.
     for (name, index) in BLOCKAGES {
-        require_object(root, index, name, object_type::SCENERY)?;
+        require_scenery_or_crate(root, index, name)?;
     }
     let bodies = table(root, layout.offset, CRATE_PLACEMENT)?;
     let count = bodies.len() / CRATE_PLACEMENT;

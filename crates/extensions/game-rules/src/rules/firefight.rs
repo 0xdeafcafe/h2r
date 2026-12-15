@@ -216,6 +216,35 @@ impl FirefightHost {
         }
     }
 
+    /// Record a skull switched from outside the script (an operator's
+    /// `Skull`, once the host has applied it) in the script's `skulls`
+    /// mask, one bit a skull in [`SKULLS`]' order. The mask is the
+    /// director's skulls: the HUD's slots ([`FirefightHost::state`]), the
+    /// score's skull factor and the script's own switching read it. The
+    /// script sets the bits of its own entries as it makes them, so the
+    /// host records none of those. A skull switched off is no longer one
+    /// the bonus round added (`bonus_added`), so the round's end does not
+    /// take its bit a second time. `false`: the script keeps no bit for
+    /// the skull (Iron is the `iron` rule), and nothing is written.
+    pub fn set_skull(&mut self, skull: Skull, on: bool) -> bool {
+        let Some(k) = SKULLS.iter().position(|&s| s == skull) else {
+            return false;
+        };
+        let Some(mask) = self.vm.global("skulls") else {
+            return false;
+        };
+        let bit = 1i32 << k;
+        let next = if on { mask | bit } else { mask & !bit };
+        if next != mask {
+            self.vm.set_global("skulls", next);
+        }
+        let added = self.vm.global("bonus_added").unwrap_or(0);
+        if !on && added & bit != 0 {
+            self.vm.set_global("bonus_added", added & !bit);
+        }
+        true
+    }
+
     /// Set a team's shared pool from outside the script: a `TeamLives` the
     /// host applies, an operator's among them. The engine keeps no team
     /// pool, so the script's `pool_<team>` is the pool: the next step
@@ -598,6 +627,7 @@ fn command(call: &Call) -> Option<Command> {
             count: narrow_u16(*count)?,
             zone: narrow_u8(*zone)?,
             weapon_tier: narrow_u8(*tier)?,
+            at: None,
         },
         (
             id::FF_DROP_SQUAD,

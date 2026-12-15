@@ -2,12 +2,15 @@
 //! World"): always the game's own picture, while editing (the simulation
 //! at rest) and while playing. Studio draws no picture of the level: until
 //! the game's first frame here the pane is empty under one quiet line, and
-//! the gizmos, markers and labels are drawn over the game's picture.
+//! the gizmos, markers and labels are drawn over the game's picture. The
+//! Cinematics stage alone draws Studio's overlays with no game, still with
+//! no picture of the level (`ui::level_editors::Stage::Studio`).
 //!
-//! `Source::Draft` is left only for `world.source` (tests): it shows the
-//! empty pane. With no game on this level the World says why. **Bring the
-//! game here** is offered only for a game Studio started (the game's
-//! `rights.stop`).
+//! `Source::Draft` is left only for `world.source` (tests): no picture,
+//! under a card that says so. With no game on this level the World says
+//! why; a Halo 1 map read from its source names the way to a live view
+//! ([`Halo1Way`]). **Bring the game here** is offered only
+//! for a game Studio started (the game's `rights.stop`).
 use serde_json::{Value, json};
 
 use scenario_edit::layout::{self, Role};
@@ -21,7 +24,7 @@ pub enum Source {
     /// The game's frames: the World at all times.
     #[default]
     Game,
-    /// No picture (`world.source` for tests): the empty pane.
+    /// No picture (`world.source` for tests): a card says so.
     Draft,
 }
 
@@ -80,6 +83,36 @@ pub fn shown(asked: Source, at: &GameAt, own: bool) -> Shown {
 /// Why the game's picture is still: no game runs.
 pub const NO_GAME: &str = "The game is not running";
 
+/// The way to a live view of a Halo 1 map read from its source
+/// (docs/apps/studio/frame-world.md, "A Halo 1 map read from its source").
+/// The game runs no Halo 1 map: it plays the level imported into the tag
+/// store (`halo1_<map>`, `app::store_levels`), so the World offers that
+/// level, or its import.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Halo1Way {
+    /// The store holds the level: **Open imported level** opens it, and the
+    /// live view starts on it.
+    Open,
+    /// A conversion runs: **Show Imports** shows it.
+    Importing,
+    /// A source of the content folder holds the map: **Import Halo 1**.
+    Import,
+    /// No source of the content folder holds it: the card says where the
+    /// disc goes, with no button.
+    NoSource,
+}
+
+impl Halo1Way {
+    pub fn name(&self) -> &'static str {
+        match self {
+            Halo1Way::Open => "open",
+            Halo1Way::Importing => "importing",
+            Halo1Way::Import => "import",
+            Halo1Way::NoSource => "no_source",
+        }
+    }
+}
+
 /// The World's state in the frame.
 #[derive(Debug, Default)]
 pub struct World {
@@ -110,10 +143,35 @@ impl super::App {
         }
     }
 
+    /// The open Halo 1 map's lower-case stem and the way to its live view;
+    /// `None` with no Halo 1 map open.
+    pub fn halo1_way(&self) -> Option<(String, Halo1Way)> {
+        use h1_store::key::Game;
+        let stem = self.loaded_halo1()?.to_ascii_lowercase();
+        let way = if self.store_holds(Game::Halo1, &stem) {
+            Halo1Way::Open
+        } else if self.content_progress().is_some_and(|p| p.finished.is_none()) {
+            Halo1Way::Importing
+        } else if self
+            .imports_sources(Game::Halo1)
+            .iter()
+            .any(|s| s.maps.iter().any(|m| m.eq_ignore_ascii_case(&stem)))
+        {
+            Halo1Way::Import
+        } else {
+            Halo1Way::NoSource
+        };
+        Some((stem, way))
+    }
+
     /// What the World draws now. With no game here, the reason is the
     /// game's own when it ended or did not start (`play::exit`).
     pub fn world_shown(&self) -> Shown {
         let mut s = shown(self.frame.world.asked, &self.game_at(), self.pairing.resolver.may_stop().is_ok());
+        if let Some(name) = self.loaded_halo1() {
+            s.why = Some(format!("Halo 1 {name} is read from its source: the live view plays the imported level"));
+            return s;
+        }
         if self.frame.world.asked == Source::Game && self.game_at() == GameAt::Nowhere {
             if let Some(why) = self.pairing.start_failure.clone().or_else(|| self.pairing.exited.as_ref().map(|e| e.why.clone())) {
                 s.why = Some(why);
@@ -131,6 +189,7 @@ impl super::App {
             "why": s.why,
             "bring": s.bring,
             "here": places::here_map(self),
+            "halo1": self.halo1_way().map(|(map, way)| json!({"map": map, "way": way.name()})),
             "game": match self.game_at() {
                 GameAt::Nowhere => Value::Null,
                 GameAt::Here => json!({"map": places::here_map(self), "on_here": true}),

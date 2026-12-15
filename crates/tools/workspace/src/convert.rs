@@ -15,6 +15,10 @@
 //!   whose output is gone is converted again on its own. This includes a
 //!   partial output that disappeared after an error. A failure that made
 //!   nothing waits for a changed key or a forced run.
+//! - A converter may leave a unit that is to convert for a later run
+//!   ([`Converter::defers`]: the Halo 3 import before boot leaves its stale
+//!   maps whose entry is in place, docs/games/h3/import.md, "Prepare"). The unit is
+//!   listed in [`Converted::deferred`] and its stamp line is not touched.
 //! - With no input (no disc) and nothing converted before, the package is
 //!   off with the converter's reason: the stamp's `off` line, which
 //!   [`crate::GameSet::read`] reads ([`inputs_off`]). Outputs converted
@@ -40,7 +44,7 @@ use crate::game::PACKAGES_DIR;
 pub const STAMPS_DIR: &str = "stamps";
 
 /// The converters a recipe may name: the closed list, as the builders are.
-pub const CONVERTERS: [&str; 3] = ["halo1", "halo3", "map-pack"];
+pub const CONVERTERS: [&str; 4] = ["halo1", "halo2-vista", "halo3", "map-pack"];
 
 /// A `convert` item's source, `<name>.convert.toml`.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -135,6 +139,12 @@ pub trait Converter {
     /// The units `input` gives under `spec`'s settings, in order. A setting
     /// it does not know is an error.
     fn units(&self, input: &Input, spec: &ConvertSpec) -> Result<Vec<Unit>, String>;
+    /// Whether this run leaves `unit`, which is to convert, for a later run
+    /// ([`Converted::deferred`]): it is not converted and its stamp line is
+    /// left as it was, so it is still to convert next time. None by default.
+    fn defers(&self, _unit: &Unit) -> bool {
+        false
+    }
     /// Convert `todo`, calling `done` with each unit's name and outcome as
     /// it finishes. A unit it never calls `done` for is left for the next
     /// run. Every line the converter has for the person goes through `say`
@@ -334,6 +344,14 @@ pub struct Converted {
     pub not_retried: usize,
     /// Units a dry run ([`pending`]) found to convert, and did not.
     pub to_convert: usize,
+    /// Of the units to convert (in `to_convert`, or converted), those
+    /// converted before: a stamp line under another key, or their output
+    /// in place. The rest are new: a stale package is told from a new one
+    /// by this, not by the units it holds.
+    pub again: usize,
+    /// Units to convert that the converter left for a later run
+    /// ([`Converter::defers`]): in neither `ran` nor `to_convert`.
+    pub deferred: Vec<Ran>,
     pub off: Vec<InputOff>,
     pub failed: Vec<ConvertFailed>,
     pub skipped: Vec<Skipped>,
@@ -494,6 +512,7 @@ fn convert_item(
         })
         .collect();
     let mut todo = Vec::new();
+    let mut again = 0;
     {
         let st = &mut stamp.items[at];
         st.done.retain(|n, _| keys.contains_key(n));
@@ -505,7 +524,18 @@ fn convert_item(
                 out.held += 1;
             } else if st.failed.get(&u.name).is_some_and(|f| f.key == *key && (!f.had_output || made)) {
                 out.not_retried += 1;
+            } else if conv.defers(u) {
+                // Left for a later run: its stamp line stays as it is.
+                out.deferred.push(Ran {
+                    package: id.to_owned(),
+                    item: index,
+                    unit: u.name.clone(),
+                });
             } else {
+                let before = st.done.contains_key(&u.name)
+                    || st.failed.contains_key(&u.name)
+                    || u.output.as_deref().is_some_and(|o| conv.output_exists(o));
+                again += usize::from(before);
                 st.done.remove(&u.name);
                 st.failed.remove(&u.name);
                 todo.push(u.clone());
@@ -515,6 +545,7 @@ fn convert_item(
     if todo.is_empty() {
         return;
     }
+    out.again += again;
     if dry {
         out.to_convert += todo.len();
         return;
@@ -529,7 +560,7 @@ fn convert_item(
     let mut told: BTreeSet<String> = BTreeSet::new();
     // The converter's own lines and the per-unit lines share `say`.
     let said = RefCell::new(&mut *say);
-    let say = |line: String| (&mut **said.borrow_mut())(line);
+    let say = |line: String| (**said.borrow_mut())(line);
     conv.convert(&input, &spec, &todo, &mut |line| say(line), &mut |name, r| {
         let Some(&output) = wanted.get(name) else { return };
         if !told.insert(name.to_owned()) {

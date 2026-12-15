@@ -5,6 +5,7 @@
 //! word indexes the array, as retail does with no salt compare). The block `269e60` writes for its
 //! caller, the count word and the array of `269de0` are the caller's Rust blocks ([`Candidate`]).
 
+use sim_objects::marks::{self, Marks};
 use sim_world::Handle;
 
 use crate::cx::AiCx;
@@ -43,11 +44,11 @@ pub const PORTS: &[Port] = &[
 /// Functions of this module called from outside the AI.
 pub const ENTRIES: &[Entry] = &[];
 
-/// `[0x4de2fc]`: the visit generation; `0x4de300` is a word an object slot, the generation that last visited it.
-const VISIT_GENERATION: u32 = 0x004d_e2fc;
+/// `[0x4de2fc]`: the visit generation; the installed object marks (`sim_objects::marks`, retail's `0x4de300`)
+/// hold a word an object slot, the generation that last visited it.
+const VISIT_GENERATION: u32 = Marks::RETAIL.generation;
 /// `[0x4de2f8]`: a byte `26a740` holds set while it walks.
-const VISIT_ACTIVE: u32 = 0x004d_e2f8;
-const VISIT_STAMPS: u32 = 0x004d_e300;
+const VISIT_ACTIVE: u32 = Marks::RETAIL.active;
 
 /// `cvttss2si`: the all-ones-high "integer indefinite" for a NaN or a value out of range.
 fn cvtt(v: f32) -> i32 {
@@ -65,10 +66,13 @@ fn clamp01(v: f32) -> f32 {
     }
 }
 
-/// `bec70`: marks the object visited in this generation; false when it already was.
+/// `bec70`: marks the object visited in this generation; false when it already was, or when its slot is past
+/// the marks (a gap).
 fn visit(cx: &mut AiCx<'_>, object: u32) -> bool {
     let generation = cx.mem_u32(VISIT_GENERATION);
-    let at = VISIT_STAMPS + (object & 0xffff) * 4;
+    let Some(at) = marks::at_or_gap(&marks::current(), object, "ai clump membership bec70") else {
+        return false;
+    };
     if cx.mem_u32(at) == generation {
         return false;
     }

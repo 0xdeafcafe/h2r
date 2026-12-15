@@ -4,7 +4,9 @@ use crate::Bail;
 use sim_core::det::Fp;
 
 /// The terminal visit of a point walk. The guest leaves the node cursor
-/// in ECX, the signed distance in XMM1, and the x product in XMM2.
+/// in ECX, the signed distance in XMM1, and the x product in XMM2. On a
+/// wide BSP ([`Bsp::is_wide`]) the cursor is 0: it is the guest address of
+/// a node, and no address is made from a wide index.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PointResult {
     pub leaf: u32,
@@ -65,9 +67,12 @@ impl Bsp {
                     } else {
                         child & 0x7f_ffff
                     },
-                    node_cursor: self
-                        .block_addr(block::NODES)
-                        .wrapping_add(index * 8 + side as u32 * 2),
+                    node_cursor: if self.is_wide() {
+                        0
+                    } else {
+                        self.block_addr(block::NODES)
+                            .wrapping_add(index * 8 + side as u32 * 2)
+                    },
                     distance: dist,
                     x_product: x,
                 });

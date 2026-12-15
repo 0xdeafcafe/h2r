@@ -23,6 +23,11 @@ pub struct Batch {
     /// by the walk's answer ([`crate::native_particle_walk::origin`]), `None`
     /// from [`batches`].
     pub first_person: Option<u8>,
+    /// Where the walk's location was born in the world
+    /// ([`location_origin`]), the same for every batch of the walk: the
+    /// point the soft draw's side test reads for the whole system. `None`
+    /// from [`batches`], and where the location gives none.
+    pub origin: Option<[f32; 3]>,
 }
 
 /// One walk's batches and the input block's writes it makes
@@ -103,7 +108,10 @@ pub fn model_births(m: &dyn GuestMemory, call: Call, mxcsr: u32, fcw: u16) -> Re
 /// mirror's (`particle_mirror::Refused::name`) or `fault`.
 pub fn births(m: &dyn GuestMemory, call: Call, mxcsr: u32, fcw: u16) -> Result<Births, &'static str> {
     let w = pw::walk(m, call, mxcsr, fcw).map_err(pw::Refused::name)?;
-    Ok(Births { batches: batches(m, call.draw, &w.emitted)?, writes: w.writes })
+    let mut batches = batches(m, call.draw, &w.emitted)?;
+    let origin = location_origin(m, call.location);
+    batches.iter_mut().for_each(|b| b.origin = origin);
+    Ok(Births { batches, writes: w.writes })
 }
 
 /// `emitted`, drawn through `draw`, as batches: a run of particles with
@@ -124,10 +132,34 @@ pub fn batches(m: &dyn GuestMemory, draw: u32, emitted: &[Emitted]) -> Result<Ve
         let spawn = nm::spawn(&inputs, e.cached, position, axis, e.words, e.packed, e.particle);
         match out.last_mut() {
             Some(b) if b.key == key => b.spawns.push(spawn),
-            _ => out.push(Batch { key, spawns: vec![spawn], first_person: None }),
+            _ => out.push(Batch { key, spawns: vec![spawn], first_person: None, origin: None }),
         }
     }
     Ok(out)
+}
+
+/// Where the location `location` a walk draws was born in the world: its
+/// first emitter instance's (`location + 4` through [`pw::EMITTERS`],
+/// stride 0x4c) matrix position, `+0x34`, the origin a local-space walk
+/// places its particles from (`particle_walk`'s `Frame`, `0x00248450`). Read
+/// only, after the walk: a fault here changes nothing of the walk's.
+/// `None` where the location rides with the view (its byte 2 set: the
+/// position is camera-relative), it has no emitter, a read faults, or the
+/// position is not finite.
+pub fn location_origin(m: &dyn GuestMemory, location: u32) -> Option<[f32; 3]> {
+    if m.u8(location.wrapping_add(2)).ok()? != 0 {
+        return None;
+    }
+    let emitter = m.u32(location.wrapping_add(4)).ok()?;
+    if emitter == u32::MAX {
+        return None;
+    }
+    let table = m.u32(pw::EMITTERS).ok()?;
+    let base = m.u32(table.wrapping_add(0x44)).ok()?;
+    let instance = base.wrapping_add((emitter & 0xffff).wrapping_mul(0x4c));
+    let at = |i: u32| m.u32(instance.wrapping_add(0x34 + 4 * i)).ok().map(f32::from_bits);
+    let origin = [at(0)?, at(1)?, at(2)?];
+    origin.iter().all(|v| v.is_finite()).then_some(origin)
 }
 
 #[cfg(test)]
@@ -211,5 +243,28 @@ mod tests {
         assert_eq!(batches(&m, DRAW, &[emitted(0x100, 1.0)]), Err("orientation_3"));
         assert_eq!(batches(&m, 0x0100_0000, &[]), Ok(Vec::new()));
         assert_eq!(batches(&m, 0x0100_0000, &[emitted(0x100, 1.0)]), Err("fault"));
+    }
+    /// A location's origin is its first emitter instance's `+0x34`; a
+    /// location that rides with the view, one with no emitter and one
+    /// whose position is not a number give none.
+    #[test]
+    fn a_locations_origin_is_its_first_emitters_position() {
+        let mut m = FlatMemory::new(0x0041_0000, 0x0012_0000);
+        let (location, table, base) = (0x0041_1000, 0x0041_2000, 0x0041_3000);
+        m.set_u32(pw::EMITTERS, table).unwrap();
+        m.set_u32(table + 0x44, base).unwrap();
+        m.set_u32(location + 4, 0x1234_0002).unwrap();
+        let instance = base + 2 * 0x4c;
+        for (i, v) in [1.5f32, -2.0, 0.25].into_iter().enumerate() {
+            m.set_u32(instance + 0x34 + 4 * i as u32, v.to_bits()).unwrap();
+        }
+        assert_eq!(location_origin(&m, location), Some([1.5, -2.0, 0.25]));
+        m.set_u8(location + 2, 1).unwrap();
+        assert_eq!(location_origin(&m, location), None, "camera-relative");
+        m.set_u8(location + 2, 0).unwrap();
+        m.set_u32(instance + 0x38, f32::NAN.to_bits()).unwrap();
+        assert_eq!(location_origin(&m, location), None, "not a number");
+        m.set_u32(location + 4, u32::MAX).unwrap();
+        assert_eq!(location_origin(&m, location), None, "no emitter");
     }
 }

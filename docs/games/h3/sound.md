@@ -1,14 +1,14 @@
 # Halo 3 ambient sound in the Halo 2 engine
 
 Status: Partly built (slice 9 of [import.md](import.md)). The acoustics palette (background loops, inside cluster loops, sound environments) and every sound scenery (Valhalla's 77) convert and are placed. Not yet heard in game.
-Code: `crates/games/h3-map/src/sound.rs` (`snd!` through `ugh!`), `crates/games/h3-assets/src/sounds.rs` (decode, encode, store), `crates/games/h3-convert/src/acoustics.rs` (palettes, clusters), `crates/games/h3-convert/src/sound_scenery.rs` (`ssce`), `sound_placement` in `crates/games/h3-convert/src/scenario.rs`, `sounds()` in `crates/apps/cmd-h1/src/h3_store_import.rs`, `sound_scenery_step` in `crates/apps/cmd-h1/src/h3_store_level.rs`. Tests: `h3-map/src/sound_tests.rs`, `h3-assets/src/sounds_tests.rs`, `h3-convert/src/{acoustics_tests,sound_scenery_tests,scenario_tests}.rs`.
+Code: `crates/games/h3-map/src/sound.rs` (`snd!` through `ugh!`), `crates/games/h3-assets/src/sounds.rs` (decode, encode, store), `crates/games/h3-convert/src/acoustics.rs` (palettes, clusters), `crates/games/h3-convert/src/sound_scenery.rs` (`ssce`), `sound_placement` in `crates/games/h3-convert/src/scenario.rs`, `sounds()` in `crates/games/h3-import/src/h3_store_import.rs`, `sound_scenery_step` in `crates/games/h3-import/src/h3_store_level.rs`. Tests: `h3-map/src/sound_tests.rs`, `h3-assets/src/sounds_tests.rs`, `h3-convert/src/{acoustics_tests,sound_scenery_tests,scenario_tests}.rs`.
 Switch: none. Evidence: [notes/2026-12-05-sound-evidence.md](notes/2026-12-05-sound-evidence.md) (Guardian's sounds), [notes/2026-12-06-sound-scenery-evidence.md](notes/2026-12-06-sound-scenery-evidence.md) (sound scenery, Halo 2's cluster ambience).
 
 `h2 import halo3` visits every `snd!`, `lsnd` and `snde` in each source. It exports a loop's tracks once and visits the remaining standalone sounds independently of the scenario. Each failed conversion is recorded by key.
 
 The importer schedules each sound once per source. A loop’s tracks and details precede the first loop that uses them. Remaining sounds follow in tag order.
 
-The importer reads compressed samples on the calling thread and uses `import_workers::ordered` for up to four concurrent conversions. Each worker decodes, mixes, resamples, encodes and packs one sound. The caller writes tags and records variants and errors in source order, so each loop can reference only the sounds already written successfully.
+The importer reads compressed samples on the calling thread and uses `h1_import::workers::ordered` for up to four concurrent conversions. Each worker decodes, mixes, resamples, encodes and packs one sound. The caller writes tags and records variants and errors in source order, so each loop can reference only the sounds already written successfully.
 
 The run keeps up to 8,192 successful conversions as hashes and report totals, without retaining any audio. A SHA-256 digest covers the converter version, tag path, flags, class, codec, playback and scale, ranges, permutations, chunk metadata and resolved sample bytes. The digest excludes the resource datum because each map assigns its own.
 
@@ -68,7 +68,11 @@ A loop sound is whole permutations with no loop points; which follows which is t
 
 The export indexes populated sample resources on the disc alongside bitmap pages (`disc::resource_index`). `sound::samples` consults this index for a blank zone slot or a sound that owns an explicitly empty segment. The latter has the sound resource type, flags 2 and all six `play` fields set to −1, including both size indices. A conflicting owner or damaged local segment stays on the local validation path.
 
-The index requires the same sound path, codec, pitch ranges, permutations and chunk layout. Each chunk must fit the assembled resource and all matching copies must agree byte for byte. Missing samples, incompatible layouts and conflicting bytes have separate errors. `disc_campaign_empty_sound_segments_require_exact_indexed_samples` checks the campaign rows and compares the jail door sound to a direct disc read.
+The index requires the same sound path, codec, pitch ranges, permutations and chunk layout. Each chunk must fit the assembled resource and all matching copies must agree byte for byte. A missing index, malformed resource, incompatible layout or conflicting copy remains an error. `disc_campaign_empty_sound_segments_require_exact_indexed_samples` checks the campaign rows and compares the jail door sound to a direct disc read.
+
+The importer uses `sound::available_samples` to distinguish a fully vacant slot or explicitly empty segment with no populated copy anywhere on the indexed disc. It omits that sound and records its key and local slot in `import.log`. The strict `sound::samples` reader still reports missing samples.
+
+An Xbox ADPCM sound with zero play time and only zero-sample permutations, each with one null chunk, also produces a note. A populated unsupported codec remains an error.
 
 `disc_narrows_blank_sounds_require_their_own_takes` checks the indexed samples for Narrows and two ambiguous matches. The flag melee variants share their chunk layout but have different take names. The Elite and Master Chief Wraith driver entries share take names but have different sample counts. Neither permits substituting another sound.
 

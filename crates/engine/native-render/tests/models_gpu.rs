@@ -224,6 +224,11 @@ fn moved_model() -> Model {
 
 /// One posed object of model `m` drawn into a cleared target: its pixels.
 fn draw_posed(ctx: &gfx::GfxContext, gpu: &mut GpuModels, m: u32) -> Vec<u8> {
+    let (colour, _) = posed_targets(ctx, gpu, m);
+    read(ctx, &colour, wgpu::TextureAspect::All)
+}
+
+fn posed_targets(ctx: &gfx::GfxContext, gpu: &mut GpuModels, m: u32) -> (wgpu::Texture, wgpu::Texture) {
     let target = |format| {
         ctx.device.create_texture(&wgpu::TextureDescriptor {
             label: None,
@@ -275,7 +280,70 @@ fn draw_posed(ctx: &gfx::GfxContext, gpu: &mut GpuModels, m: u32) -> Vec<u8> {
     );
     arena.flush(&ctx.queue);
     ctx.queue.submit([enc.finish()]);
-    read(ctx, &color, wgpu::TextureAspect::All)
+    (color, depth)
+}
+
+#[test]
+fn shelter_mesh_leaves_depth_open_and_converges_to_opaque_at_distance() {
+    let Ok(ctx) = gfx::GfxContext::headless() else { return };
+    let mut gpu = GpuModels::new(&ctx.device, &ctx.queue);
+    gpu.debug_mode = Some(native_render::debug_mode::DebugMode::Lit);
+    gpu.lighting = Lighting { ambient: [1.0; 3], diffuse: 0.0, ..Lighting::DEFAULT };
+    let mut sample = |channel: u8, span: f32| {
+        let mut sheet = model();
+        for v in &mut sheet.vertices {
+            v.uv = [v.position[0], v.position[2]].map(|x| (x + 2.0) * span / 4.0);
+        }
+        // Offset the opposite skin by half a cell in both axes. If both
+        // contribute, the second weave fills almost all the openings.
+        sheet.vertices.extend_from_within(..);
+        for v in &mut sheet.vertices[4..] {
+            v.uv = v.uv.map(|x| x + 0.0125);
+        }
+        sheet.indices.extend([4, 6, 5, 5, 6, 7]);
+        sheet.draws[0].index_count = 12;
+        let m = gpu.add_model(&ctx.device, &ctx.queue, sheet, &mut |_| None);
+        assert!(gpu.set_vertex_light(&ctx.device, m, &[[255, 255, channel, 255]; 8]));
+        let (color, depth) = posed_targets(&ctx, &mut gpu, m);
+        let rgba = read(&ctx, &color, wgpu::TextureAspect::All);
+        let z = read(&ctx, &depth, wgpu::TextureAspect::DepthOnly);
+        let mut count = 0;
+        for (pixel, bytes) in rgba.chunks_exact(4).zip(z.chunks_exact(4)) {
+            let covered = pixel[0] != 0;
+            assert_eq!(covered, f32::from_le_bytes(bytes.try_into().unwrap()) < 1.0);
+            if covered {
+                assert!(pixel[1] > pixel[2] && pixel[1] < 180, "olive fabric {pixel:?}");
+                count += 1;
+            }
+        }
+        count
+    };
+    let canvas = sample(9, 0.04);
+    let mesh = sample(10, 0.04);
+    assert!(mesh > canvas / 4 && mesh < canvas * 4 / 5);
+    assert_eq!(sample(10, 1.0), canvas);
+}
+
+#[test]
+fn terrain_projects_by_height_on_a_cliff_and_regular_models_keep_their_uvs() {
+    let Ok(ctx) = gfx::GfxContext::headless() else {
+        eprintln!("no wgpu adapter; skipping");
+        return;
+    };
+    let mut gpu = GpuModels::new(&ctx.device, &ctx.queue);
+    gpu.lighting = Lighting { ambient: [1.0; 3], diffuse: 0.0, ..Lighting::DEFAULT };
+    // The posed square faces -X. Its authored UVs all land between
+    // the two rows. A cliff spans a full repeat from z=-2 to z=2.
+    let m = gpu.add_model(&ctx.device, &ctx.queue, model(), &mut |_| {
+        Some(Image::from_rgba(1, 2, vec![255, 0, 0, 255, 0, 0, 255, 255], Vec::new()))
+    });
+    let contrast = |px: &[u8]| {
+        let red = |y: u32| px[((y * SIZE + SIZE / 2) * 4) as usize];
+        red(SIZE / 2 - 6).abs_diff(red(SIZE / 2 + 5))
+    };
+    assert_eq!(contrast(&draw_posed(&ctx, &mut gpu, m)), 0);
+    gpu.terrain_frequency = Some(0.25);
+    assert!(contrast(&draw_posed(&ctx, &mut gpu, m)) > 230);
 }
 
 /// A live edit's model replaces the uploaded one under the same index

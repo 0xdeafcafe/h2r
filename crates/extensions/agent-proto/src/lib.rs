@@ -259,6 +259,9 @@ pub mod method {
     /// this boot serves them (docs/tools/workspace/asset-store.md, `store-maps`;
     /// `boot::store_status`).
     pub const STORE_STATUS: &str = "store.status";
+    /// The imported levels that convert after boot and where each stands
+    /// (docs/games/h3/import.md, "After boot"; `boot::store_status`).
+    pub const STORE_IMPORTS: &str = "store.imports";
     /// Test maps (docs/tools/scenario-edit/test-maps.md, [`crate::test_maps`]): the
     /// built-in recipes and the test maps built.
     pub const MAPS_TEST_LIST: &str = "maps.test.list";
@@ -353,6 +356,11 @@ pub mod method {
     /// {<index or name>: number|null}}`, `{clear: true}`): the sim never
     /// reads them. Answers the table held (docs/apps/studio/benches.md, H3).
     pub const HUD_INPUTS_SET: &str = "hud.inputs.set";
+    /// A local user's damage feedback (`{user?}`): the screen flash drawn
+    /// now, the recent hits with the glow each makes, the glows and what the
+    /// HUD draw did on its last frame (docs/extensions/agent/agent-api-host.md,
+    /// "Damage feedback: `hud.damage`").
+    pub const HUD_DAMAGE: &str = "hud.damage";
     /// The game type markers the last present drew, and what the 256
     /// budget left out ([`crate::MarkersParams`]).
     pub const RENDER_MARKERS: &str = "render.markers";
@@ -982,6 +990,97 @@ pub struct Object {
     /// movement bugs tick by tick.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub physics: Option<Physics>,
+    /// Vehicles only: the drive words the pose and the function exports
+    /// read, and which engine last moved it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drive: Option<Drive>,
+}
+
+/// A vehicle's drive words as Halo 2's update or a registered step left
+/// them: the words the vehicle pose (`f0760`) weighs its channels by and
+/// the function exports (`f6d10`) read (docs/extensions/agent/agent-api-world.md,
+/// `drive`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Drive {
+    /// Body `+354`: the speed.
+    pub speed: f64,
+    /// Body `+358`: the slide.
+    pub slide: f64,
+    /// Body `+35c`: the turn.
+    pub turn: f64,
+    /// Body `+378`: the engine's angular velocity.
+    pub engine: f64,
+    /// `engine` over the definition's `+264` (its top angular velocity):
+    /// the engine export, 0 to 1. Absent when the definition can't be read
+    /// or its top is 0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine_ratio: Option<f64>,
+    /// Body `+38b`: the gear; absent for `fe` and `ff` (none).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gear: Option<u8>,
+    /// Body `+370`: the hover word.
+    pub hover: f64,
+    /// Body `+374`: the thrust word (a flier's).
+    pub thrust: f64,
+    /// The front tyre (`+360`) then the back (`+364`).
+    pub tyres: [Tyre; 2],
+    /// Body `+368` and `+36c`: the left and right treads' travel.
+    pub treads: [f64; 2],
+    /// The definition's `+20c`, the wheel circumference the tyre and tread
+    /// exports divide by; absent when the definition can't be read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub circumference: Option<f64>,
+    /// Body `+398..+3a0`: the eight suspension levels (`ff` full).
+    pub suspension: [u8; 8],
+    /// The engine that last moved it: `halo2` (Halo 2's update) or a
+    /// registered step's model word (`halo1`, `halo3`). Absent before its
+    /// first update.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moved_by: Option<String>,
+    /// The game tick of that move; equal to the stamp's tick when it moved
+    /// on the tick just run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moved_tick: Option<u32>,
+    /// What the definition holds of Halo 2's vehicle body
+    /// (`sim_objects::vehicle_body`). Absent when the definition can't be
+    /// read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<DriveBody>,
+}
+
+/// A vehicle definition's Halo 2 body counts, and whether Halo 2's update
+/// can drive it on them.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DriveBody {
+    /// `vehi +0x2f0`.
+    pub friction_points: u32,
+    /// `vehi +0x2e8`.
+    pub anti_gravity_points: u32,
+    /// The wheel phantom's spheres (`phantom_shapes[0]`, every set): sphere
+    /// `i` is friction point `i`'s ground contact.
+    pub phantom_spheres: u32,
+    /// `phantom_shapes[0]` flags bit 0: the box the lift rays are cast in.
+    pub phantom_box: bool,
+    /// `unit +0x1b8`: a hover vehicle's and a flier's thrust and lift
+    /// scale by the driver's power, which needs one.
+    pub powered_seats: u32,
+    /// Halo 2's update can drive it on this body; a Halo 1 vehicle with
+    /// it is not pinned to Halo 1's step.
+    pub complete: bool,
+}
+
+/// One tyre's drive words.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Tyre {
+    /// Its travel within the wheel circumference.
+    pub travel: f64,
+    /// `travel` over the circumference: the tyre export, the turn of the
+    /// wheel, 0 to 1. Absent without the circumference.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spin: Option<f64>,
 }
 
 /// What decides whether a machine moves and draws moved

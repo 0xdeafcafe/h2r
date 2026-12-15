@@ -5,6 +5,8 @@ version.workspace = true
 license.workspace = true
 
 [dependencies]
+# The data root's file system: std::fs natively, the page's in the browser (docs/formats/hostfs/hostfs.md).
+hostfs.workspace = true
 timeline = { path = "../../runtime/timeline" }
 thiserror.workspace = true
 # The body of a Halo 1 Xbox map is one zlib stream, inflated in one pass

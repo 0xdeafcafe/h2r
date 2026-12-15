@@ -4,12 +4,14 @@ mod log;
 
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read, Write};
+use std::io::{self, Read, Seek, Write};
+use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::json;
@@ -179,26 +181,378 @@ impl Job {
     }
 }
 
+/// What `launchctl print` says about the job: its top-level fields only.
+#[derive(Debug, Default)]
 struct JobStatus {
     pid: Option<u32>,
+    /// `state`: `running`, `spawn scheduled`, `spawn failed`, ...
+    state: Option<String>,
+    /// `job state`, which some macOS versions print beside `state`.
+    job_state: Option<String>,
+    /// `last exit code`, as launchd prints it (`78: EX_CONFIG`).
+    last_exit: Option<String>,
+    /// `last exit reason` (`OS_REASON_CODESIGNING`).
+    last_exit_reason: Option<String>,
+    /// `properties` (`keepalive | runatload | penalty box | ...`).
+    properties: Option<String>,
+    program: Option<PathBuf>,
+    working_directory: Option<PathBuf>,
 }
 
 impl JobStatus {
     fn parse(output: &str) -> Self {
-        let pid = output.lines().find_map(|line| {
-            line.trim()
-                .strip_prefix("pid = ")
-                .and_then(|pid| pid.parse::<u32>().ok())
-                .filter(|pid| *pid > 0)
-        });
-        Self { pid }
+        let mut status = Self::default();
+        let mut depth = 0usize;
+        for line in output.lines() {
+            let line = line.trim();
+            if line.starts_with('}') {
+                depth = depth.saturating_sub(1);
+                continue;
+            }
+            if depth == 1
+                && let Some((key, value)) = line.split_once(" = ")
+            {
+                let text = || Some(value.to_owned());
+                match key {
+                    "pid" => status.pid = value.parse().ok().filter(|pid| *pid > 0),
+                    "state" => status.state = text(),
+                    "job state" => status.job_state = text(),
+                    "last exit code" => status.last_exit = text(),
+                    "last exit reason" => status.last_exit_reason = text(),
+                    "properties" => status.properties = text(),
+                    "program" => status.program = Some(value.into()),
+                    "working directory" => status.working_directory = Some(value.into()),
+                    _ => {}
+                }
+            }
+            if line.ends_with('{') {
+                depth += 1;
+            }
+        }
+        status
     }
+
+    fn exit_code(&self) -> Option<i32> {
+        let code = self.last_exit.as_deref()?;
+        code.split(':').next()?.trim().parse().ok()
+    }
+
+    fn in_penalty_box(&self) -> bool {
+        self.properties
+            .as_deref()
+            .is_some_and(|p| p.contains("penalty box"))
+    }
+
+    fn spawn_failed(&self) -> bool {
+        [&self.state, &self.job_state]
+            .into_iter()
+            .flatten()
+            .any(|state| state.contains("spawn failed"))
+    }
+
+    /// launchd stopped trying: waiting will not bring the host up.
+    fn gave_up(&self) -> bool {
+        self.pid.is_none() && (self.in_penalty_box() || self.spawn_failed())
+    }
+
+    fn summary(&self) -> String {
+        let mut parts = Vec::new();
+        for (name, value) in [
+            ("state", &self.state),
+            ("job state", &self.job_state),
+            ("last exit", &self.last_exit),
+            ("last exit reason", &self.last_exit_reason),
+            ("properties", &self.properties),
+        ] {
+            if let Some(value) = value {
+                parts.push(format!("{name} {value}"));
+            }
+        }
+        if parts.is_empty() {
+            "no state reported".into()
+        } else {
+            parts.join(", ")
+        }
+    }
+
+    fn to_json(&self) -> serde_json::Value {
+        json!({
+            "state": self.state,
+            "job_state": self.job_state,
+            "last_exit": self.last_exit,
+            "last_exit_reason": self.last_exit_reason,
+            "properties": self.properties,
+        })
+    }
+}
+
+/// How long install waits for the host to answer after loading it.
+const UP_TIMEOUT: Duration = Duration::from_secs(15);
+/// Lines of the stderr log a diagnosis shows.
+const TAIL_LINES: usize = 20;
+
+/// Why `path` cannot be run, or `None` when it can.
+fn unusable(path: &Path) -> Option<&'static str> {
+    match fs::metadata(path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Some("missing"),
+        Err(_) => Some("unreadable"),
+        Ok(m) if !m.is_file() => Some("not a file"),
+        Ok(m) if m.permissions().mode() & 0o111 == 0 => Some("not executable"),
+        Ok(_) => None,
+    }
+}
+
+fn same_path(a: &Path, b: &Path) -> bool {
+    match (a.canonicalize(), b.canonicalize()) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => a == b,
+    }
+}
+
+/// The host's reply on `socket` when the process answering is the one
+/// launchd runs.
+fn ask(status: Option<&JobStatus>, socket: &Path) -> Result<serde_json::Value, String> {
+    let status = status.ok_or("the LaunchAgent is not loaded")?;
+    let pid = status.pid.ok_or("launchd has no process for it")?;
+    let reply = host::local_status(socket)
+        .map_err(|e| format!("process {pid} does not answer on {}: {e:#}", socket.display()))?;
+    match reply["pid"].as_u64() {
+        Some(answered) if answered == u64::from(pid) => Ok(reply),
+        answered => Err(format!(
+            "{} is answered by process {answered:?}, not launchd's {pid}",
+            socket.display()
+        )),
+    }
+}
+
+/// The host's reply when it serves: running under launchd, answering on its
+/// socket, with its LAN listener bound. Else why not.
+fn check_live(status: Option<&JobStatus>, socket: &Path) -> Result<serde_json::Value, String> {
+    let reply = ask(status, socket)?;
+    if reply["listen"].is_null() {
+        return Err("the host serves no LAN listener".into());
+    }
+    Ok(reply)
+}
+
+/// Polls until the host serves, for up to [`UP_TIMEOUT`], or until launchd
+/// gives up on it.
+fn wait_up(
+    job: &Job,
+    ctl: &impl Launchctl,
+    socket: &Path,
+) -> Result<(Option<JobStatus>, Result<serde_json::Value, String>)> {
+    let deadline = Instant::now() + UP_TIMEOUT;
+    loop {
+        let status = job.status(ctl)?;
+        let live = check_live(status.as_ref(), socket);
+        let gave_up = status.as_ref().is_some_and(JobStatus::gave_up);
+        if live.is_ok() || gave_up || Instant::now() >= deadline {
+            return Ok((status, live));
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+}
+
+/// The last [`TAIL_LINES`] lines of `path`; empty when it is missing.
+fn tail(path: &Path) -> Vec<String> {
+    let Ok(mut file) = File::open(path) else {
+        return Vec::new();
+    };
+    let len = file.metadata().map_or(0, |m| m.len());
+    let mut bytes = Vec::new();
+    if file
+        .seek(io::SeekFrom::Start(len.saturating_sub(16 << 10)))
+        .and_then(|_| file.read_to_end(&mut bytes))
+        .is_err()
+    {
+        return Vec::new();
+    }
+    let text = String::from_utf8_lossy(&bytes);
+    let lines: Vec<_> = text.lines().map(str::to_owned).collect();
+    lines[lines.len().saturating_sub(TAIL_LINES)..].to_vec()
+}
+
+/// What most likely keeps the host down, from launchd's view of the job,
+/// the paths it names and the stderr log's tail.
+fn likely_causes(status: Option<&JobStatus>, stderr: &[String]) -> Vec<String> {
+    let mut causes = Vec::new();
+    let Some(status) = status else {
+        causes.push("the LaunchAgent is not loaded; `h2-lab host install` loads it".into());
+        return causes;
+    };
+    let config = status.exit_code() == Some(78) || status.spawn_failed();
+    if config {
+        let mut named = false;
+        if let Some(program) = &status.program
+            && let Some(why) = unusable(program)
+        {
+            causes.push(format!(
+                "launchd cannot run {}: it is {why} (EX_CONFIG)",
+                program.display()
+            ));
+            named = true;
+        }
+        if let Some(dir) = &status.working_directory
+            && !dir.is_dir()
+        {
+            causes.push(format!(
+                "the working directory {} is missing: was the checkout moved or renamed? (EX_CONFIG)",
+                dir.display()
+            ));
+            named = true;
+        }
+        if !named {
+            causes.push(
+                "launchd could not spawn the program (EX_CONFIG) although its program and \
+                 working directory exist now; loading it again retries"
+                    .into(),
+            );
+        }
+    }
+    if status
+        .last_exit_reason
+        .as_deref()
+        .is_some_and(|r| r.contains("CODESIGNING"))
+    {
+        causes.push(
+            "macOS refused the program's code signature; rebuild h2-lab and install again".into(),
+        );
+    }
+    if let Some(line) = stderr.iter().rev().find(|l| l.contains("binding LAN address")) {
+        let port = line
+            .split("binding LAN address ")
+            .nth(1)
+            .and_then(|rest| rest.split(|c: char| c == ':' || c.is_whitespace()).nth(1))
+            .and_then(|port| port.parse::<u16>().ok())
+            .unwrap_or(super::discovery::PORT);
+        causes.push(format!(
+            "another process holds the LAN port; `lsof -nP -iTCP:{port} -sTCP:LISTEN` names it"
+        ));
+    }
+    if status.in_penalty_box() {
+        causes.push(
+            "launchd holds the job in its penalty box after failed starts and will not retry \
+             soon; `h2-lab host install` boots it out and loads it again"
+                .into(),
+        );
+    }
+    if causes.is_empty() {
+        match (status.pid, status.exit_code()) {
+            (Some(_), _) => causes.push(
+                "the process runs but does not serve yet: it may still be starting, or be stuck \
+                 (see the stderr tail)"
+                    .into(),
+            ),
+            (None, Some(code)) if code != 0 => causes.push(format!(
+                "the host exited with {}; the stderr tail says why",
+                status.last_exit.as_deref().unwrap_or("an error")
+            )),
+            _ => causes.push("launchd has not started it yet".into()),
+        }
+    }
+    causes
+}
+
+/// The owner-facing account of a host that does not serve: what is wrong,
+/// what launchd says, the likely causes and the stderr log's tail.
+fn diagnosis(status: Option<&JobStatus>, down: &str, stderr_log: &Path) -> String {
+    let stderr = tail(stderr_log);
+    let mut out = format!("the lab host is not serving: {down}");
+    if let Some(status) = status {
+        out.push_str(&format!("\n  launchd: {}", status.summary()));
+    }
+    for cause in likely_causes(status, &stderr) {
+        out.push_str(&format!("\n  likely cause: {cause}"));
+    }
+    if stderr.is_empty() {
+        out.push_str(&format!(
+            "\n  {} is empty: the program wrote nothing (launchd may never have started it)",
+            stderr_log.display()
+        ));
+    } else {
+        out.push_str(&format!("\n  {} ends:", stderr_log.display()));
+        for line in &stderr {
+            out.push_str(&format!("\n    {line}"));
+        }
+    }
+    out
+}
+
+/// Issues a pairing code for `root` once the running host's reply shows it
+/// serves that root with the key the code pins.
+fn issue_code(root: &Path, live: &serde_json::Value) -> Result<String> {
+    let served = live["root"].as_str().map(PathBuf::from);
+    ensure!(
+        served.as_deref().is_some_and(|served| same_path(served, root)),
+        "the running host serves root {}, not {}; no code issued",
+        served.as_deref().map_or("(unknown)".into(), |s| s.display().to_string()),
+        root.display()
+    );
+    if let Some(served) = live["lan_pin"].as_str() {
+        ensure!(
+            served == lan::pin(root)?,
+            "the running host presents a TLS key other than the one {} holds; \
+             `h2-lab host install` restarts it on the current key; no code issued",
+            root.join("auth").display()
+        );
+    }
+    lan::new_pairing(root)
+}
+
+/// The addresses a driver can pair with: `listen` itself, or for a wildcard
+/// address each up, non-loopback IPv4 interface address with its port.
+fn lan_addresses(listen: SocketAddr) -> Vec<SocketAddr> {
+    if !listen.ip().is_unspecified() {
+        return vec![listen];
+    }
+    let mut out = Vec::new();
+    let mut list: *mut libc::ifaddrs = std::ptr::null_mut();
+    // SAFETY: getifaddrs fills `list`, freed below with freeifaddrs.
+    if unsafe { libc::getifaddrs(&mut list) } != 0 {
+        return out;
+    }
+    let mut node = list;
+    while !node.is_null() {
+        // SAFETY: `node` is a non-null entry of the list getifaddrs returned.
+        let entry = unsafe { &*node };
+        node = entry.ifa_next;
+        let up = entry.ifa_flags & libc::IFF_UP as u32 != 0;
+        if !up || entry.ifa_addr.is_null() {
+            continue;
+        }
+        // SAFETY: `ifa_addr` is non-null and starts with its address family.
+        if i32::from(unsafe { (*entry.ifa_addr).sa_family }) != libc::AF_INET {
+            continue;
+        }
+        // SAFETY: an AF_INET address is a sockaddr_in.
+        let sin = unsafe { &*entry.ifa_addr.cast::<libc::sockaddr_in>() };
+        let ip = Ipv4Addr::from(u32::from_be(sin.sin_addr.s_addr));
+        if !ip.is_loopback() && !ip.is_link_local() {
+            out.push(SocketAddr::from((ip, listen.port())));
+        }
+    }
+    // SAFETY: `list` came from getifaddrs and is freed once.
+    unsafe { libc::freeifaddrs(list) };
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// Whether something accepts connections on `addr` (loopback for a wildcard).
+fn port_taken(addr: SocketAddr) -> bool {
+    let target = if addr.ip().is_unspecified() {
+        SocketAddr::from((Ipv4Addr::LOCALHOST, addr.port()))
+    } else {
+        addr
+    };
+    TcpStream::connect_timeout(&target, Duration::from_millis(500)).is_ok()
 }
 
 pub(super) fn command(op: &str, args: &[String]) -> Result<()> {
     match op {
         "pair-code" => {
-            println!("{}", lan::new_pairing(&pairing_root(args)?)?);
+            println!("{}", pair_code(args)?);
             return Ok(());
         }
         "unpair" => {
@@ -294,22 +648,200 @@ fn pairing_root(args: &[String]) -> Result<PathBuf> {
     }
 }
 
+/// `pair-code`'s `--root` and `--socket`, either optional.
+fn pair_code_args(args: &[String]) -> Result<(Option<PathBuf>, Option<PathBuf>)> {
+    let (mut root, mut socket) = (None, None);
+    let mut it = args.iter();
+    while let Some(flag) = it.next() {
+        let slot = match flag.as_str() {
+            "--root" => &mut root,
+            "--socket" => &mut socket,
+            _ => {
+                return Err(super::HELP_HOST.error("expected only --root <DIR> and --socket <PATH>"));
+            }
+        };
+        let value = it
+            .next()
+            .ok_or_else(|| super::HELP_HOST.error(format!("{flag} needs a value")))?;
+        *slot = Some(PathBuf::from(value));
+    }
+    Ok((root, socket))
+}
+
+/// A pairing code for the host that serves now: the LaunchAgent when one is
+/// installed for the root, else a foreground host on the socket. Refuses,
+/// with why, when that host is down, so no code goes out that nobody honours.
+fn pair_code(args: &[String]) -> Result<String> {
+    let (root, socket) = pair_code_args(args)?;
+    if cfg!(target_os = "macos") && socket.is_none() {
+        let plist = plist_path()?;
+        if plist.try_exists()?
+            && let (Ok(installed_root), Ok(installed_socket)) = (
+                installed_path(&plist, "--root"),
+                installed_path(&plist, "--socket"),
+            )
+            && root.as_deref().is_none_or(|root| same_path(root, &installed_root))
+        {
+            let status = Job::current().status(&SystemLaunchctl)?;
+            return match check_live(status.as_ref(), &installed_socket) {
+                Ok(live) => issue_code(&installed_root, &live),
+                Err(down) => bail!(
+                    "{}\nNo code issued: `h2-lab host install` repairs and restarts it.",
+                    diagnosis(status.as_ref(), &down, &installed_root.join(ERR_LOG))
+                ),
+            };
+        }
+    }
+    let root = root.unwrap_or_else(|| super::cache_dir().join("lab"));
+    let socket = socket.unwrap_or_else(super::default_socket);
+    match host::local_status(&socket) {
+        Ok(live) if !live["listen"].is_null() => issue_code(&root, &live),
+        Ok(_) => bail!(
+            "the lab host on {} serves no LAN listener; restart it with --listen IP:PORT; no code issued",
+            socket.display()
+        ),
+        Err(error) => bail!(
+            "no lab host answers on {} ({error:#}); start one (`h2-lab host --listen 0.0.0.0:29422`) \
+             or install the LaunchAgent (`h2-lab host install`); no code issued",
+            socket.display()
+        ),
+    }
+}
+
+/// Checks and fixes every path the plist names before launchd sees it.
+/// Returns what it fixed; refuses, naming the path, what it cannot fix.
+fn settle_paths(cfg: &mut HostConfig) -> Result<Vec<String>> {
+    let mut notes = Vec::new();
+    // The checkout the host builds from and works in.
+    ensure!(
+        cfg.repo.is_dir(),
+        "the checkout {} is missing; pass --repo <DIR>",
+        cfg.repo.display()
+    );
+    // StandardOutPath and StandardErrorPath.
+    let logs = cfg.dir("logs");
+    fs::create_dir_all(&logs).with_context(|| format!("creating {}", logs.display()))?;
+    // The h2 the host plays with: `--h2`, else the source of `<root>/bin/h2`.
+    let Some(why) = unusable(&cfg.h2) else {
+        return Ok(notes);
+    };
+    let named = if cfg.explicit_h2 { "--h2" } else { "the h2 beside h2-lab" };
+    let built = built_h2_binary(cfg);
+    let stable = stable_h2(cfg);
+    let fallback = if let Some(built_why) = unusable(&built) {
+        // Without a build, an installed copy still serves the default.
+        ensure!(
+            !cfg.explicit_h2 && unusable(&stable).is_none(),
+            "{named} {} is {why}, and {} is {built_why}; build it \
+             (cargo build --release -p cli --bin h2) or pass --h2 <PATH>",
+            cfg.h2.display(),
+            built.display()
+        );
+        stable.clone()
+    } else {
+        built
+    };
+    if cfg.explicit_h2 && same_path(&cfg.h2, &stable) {
+        // `--h2` names the installed copy: put the build there.
+        install_binary(&fallback, &stable, cfg, None, false)?;
+        notes.push(format!(
+            "--h2 {} was {why}; installed {} there",
+            stable.display(),
+            fallback.display()
+        ));
+    } else {
+        notes.push(format!(
+            "{named} {} is {why}; using {}",
+            cfg.h2.display(),
+            fallback.display()
+        ));
+        cfg.h2 = fallback;
+    }
+    Ok(notes)
+}
+
+/// Why `<root>/bin/h2-lab`, the program launchd runs, cannot serve, or
+/// `None` when it runs and answers `host service-abi`.
+fn program_problem(cfg: &HostConfig) -> Option<String> {
+    let program = stable_binary(cfg);
+    if let Some(why) = unusable(&program) {
+        return Some(format!("{} is {why}", program.display()));
+    }
+    let answer = Command::new(&program)
+        .args(["host", "service-abi"])
+        .stdin(Stdio::null())
+        .output();
+    match answer {
+        Ok(out) if out.status.success() && out.stdout == format!("{SERVICE_ABI}\n").as_bytes() => {
+            None
+        }
+        Ok(_) => Some(format!("{} does not answer `host service-abi`", program.display())),
+        Err(e) => Some(format!("{} does not run: {e}", program.display())),
+    }
+}
+
+/// Boots the job out and waits until launchd has dropped it.
+fn unload(job: &Job, ctl: &impl Launchctl) -> Result<()> {
+    job.bootout(ctl)?;
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while job.status(ctl)?.is_some() {
+        ensure!(
+            Instant::now() < deadline,
+            "launchd still lists {LABEL} after bootout"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    Ok(())
+}
+
 fn install(job: &Job, ctl: &impl Launchctl, path: &Path, mut cfg: HostConfig) -> Result<()> {
     ensure!(cfg.lan.is_some(), "host install requires a LAN listener");
     if cfg.cargo.is_relative() && cfg.cargo.components().count() > 1 {
         cfg.cargo = std::env::current_dir()?.join(cfg.cargo);
     }
+    for note in settle_paths(&mut cfg)? {
+        eprintln!("lab: {note}");
+    }
     let args = launch_args(&cfg)?;
     let installed = path.try_exists()?;
-    if installed {
-        ensure!(
-            args == installed_args(path)?,
-            "the lab LaunchAgent has different settings; uninstall it before reinstalling"
-        );
-    }
     let loaded = job.status(ctl)?.is_some();
     ensure!(!loaded || installed, "{LABEL} is loaded without its plist");
-    if !loaded {
+    let same = installed && installed_args(path).is_ok_and(|old| old == args);
+    // A repaired plist is written again, in today's form.
+    let mut rewrite = !same;
+    if loaded {
+        // A serving host with these settings only needs a code. One that does
+        // not serve is diagnosed, booted out and loaded again below.
+        let socket = if same {
+            Ok(cfg.socket.clone())
+        } else {
+            installed_path(path, "--socket").map_err(|e| format!("{e:#}"))
+        };
+        let (status, live) = match &socket {
+            Ok(socket) => wait_up(job, ctl, socket)?,
+            Err(why) => (job.status(ctl)?, Err(why.clone())),
+        };
+        match live {
+            Ok(live) if same => {
+                println!("{}", issue_code(&cfg.root, &live)?);
+                return Ok(());
+            }
+            Ok(_) => bail!(
+                "the lab LaunchAgent serves with different settings; uninstall it before reinstalling"
+            ),
+            Err(down) => {
+                let root = installed_path(path, "--root").unwrap_or_else(|_| cfg.root.clone());
+                eprintln!(
+                    "lab: {}",
+                    diagnosis(status.as_ref(), &down, &root.join(ERR_LOG))
+                );
+                eprintln!("lab: booting the LaunchAgent out to load it again");
+                unload(job, ctl)?;
+                rewrite = true;
+            }
+        }
+    }
+    {
         let _activity = host::activity_lock(&cfg.root)?;
         match UnixStream::connect(&cfg.socket) {
             Ok(_) => bail!(
@@ -323,15 +855,33 @@ fn install(job: &Job, ctl: &impl Launchctl, path: &Path, mut cfg: HostConfig) ->
                 ) => {}
             Err(e) => return Err(e).with_context(|| format!("checking {}", cfg.socket.display())),
         }
-        fs::create_dir_all(cfg.dir("logs"))?;
-        if !installed || !stable_binary(&cfg).is_file() {
-            install_binary(&std::env::current_exe()?, &stable_binary(&cfg), &cfg, None, true)?;
-            if !cfg.explicit_h2 {
-                install_binary(&cfg.h2, &stable_h2(&cfg), &cfg, None, false)?;
-            }
+        if let Some(lan) = &cfg.lan
+            && port_taken(lan.addr)
+        {
+            bail!(
+                "something already listens on {} (another lab host?); \
+                 `lsof -nP -iTCP:{} -sTCP:LISTEN` names it; stop it before installing",
+                lan.addr,
+                lan.addr.port()
+            );
         }
-        let code = lan::new_pairing(&cfg.root)?;
-        if !installed {
+        let problem = program_problem(&cfg);
+        if !installed || problem.is_some() {
+            if installed
+                && let Some(problem) = &problem
+            {
+                eprintln!("lab: {problem}; installing {}", std::env::current_exe()?.display());
+            }
+            install_binary(&std::env::current_exe()?, &stable_binary(&cfg), &cfg, None, true)?;
+        }
+        let stable_h2 = stable_h2(&cfg);
+        if !cfg.explicit_h2
+            && !same_path(&cfg.h2, &stable_h2)
+            && (!installed || unusable(&stable_h2).is_some())
+        {
+            install_binary(&cfg.h2, &stable_h2, &cfg, None, false)?;
+        }
+        if rewrite {
             let path_env = std::env::var("PATH").context("PATH is needed for lab builds")?;
             let xml = plist(&cfg, &args, &path_env)?;
             replace(
@@ -359,11 +909,43 @@ fn install(job: &Job, ctl: &impl Launchctl, path: &Path, mut cfg: HostConfig) ->
             }
             return Err(error);
         }
-        println!("{code}");
-        return Ok(());
     }
-    println!("{}", lan::new_pairing(&cfg.root)?);
-    Ok(())
+    // The host takes the activity lock while it starts, so wait without it.
+    let mut up = wait_up(job, ctl, &cfg.socket)?;
+    if let Err(down) = &up.1 {
+        eprintln!(
+            "lab: {}",
+            diagnosis(up.0.as_ref(), down, &cfg.dir(ERR_LOG))
+        );
+        eprintln!("lab: booting the LaunchAgent out and loading it again");
+        unload(job, ctl)?;
+        job.bootstrap(ctl, path)?;
+        up = wait_up(job, ctl, &cfg.socket)?;
+    }
+    match up.1 {
+        Ok(live) => {
+            let at: Vec<_> = live["listen"]
+                .as_str()
+                .and_then(|addr| addr.parse().ok())
+                .map(lan_addresses)
+                .unwrap_or_default()
+                .iter()
+                .map(ToString::to_string)
+                .collect();
+            eprintln!(
+                "lab: the host serves (pid {}) on {}",
+                live["pid"],
+                if at.is_empty() { live["listen"].to_string() } else { at.join(", ") }
+            );
+            println!("{}", issue_code(&cfg.root, &live)?);
+            Ok(())
+        }
+        Err(down) => bail!(
+            "{}\nNo code issued. The LaunchAgent stays installed: fix the cause and run install \
+             again, or `h2-lab host uninstall`.",
+            diagnosis(up.0.as_ref(), &down, &cfg.dir(ERR_LOG))
+        ),
+    }
 }
 
 fn uninstall(job: &Job, ctl: &impl Launchctl, plist: &Path) -> Result<()> {
@@ -421,21 +1003,51 @@ fn status(job: &Job, ctl: &impl Launchctl, plist: &Path) -> Result<()> {
     let state = job.status(ctl)?;
     let installed = plist.try_exists()?;
     let pid = state.as_ref().and_then(|state| state.pid);
-    let live = if let Some(pid) = pid.filter(|_| installed) {
-        host::local_status(&installed_path(plist, "--socket")?)
-            .ok()
-            .filter(|reply| reply["pid"].as_u64() == Some(u64::from(pid)))
-    } else {
-        None
+    let socket = installed.then(|| installed_path(plist, "--socket").ok()).flatten();
+    let root = installed
+        .then(|| installed_path(plist, "--root").ok())
+        .flatten()
+        .unwrap_or_else(|| super::cache_dir().join("lab"));
+    let reply = match &socket {
+        Some(socket) => ask(state.as_ref(), socket),
+        None if installed => Err(format!("{} names no --socket", plist.display())),
+        None => Err("the LaunchAgent is not installed".into()),
     };
-    let status = json!({
+    let live = reply.as_ref().ok();
+    let serving = match &reply {
+        Ok(reply) if reply["listen"].is_null() => Err("the host serves no LAN listener".to_owned()),
+        Ok(_) => Ok(()),
+        Err(down) => Err(down.clone()),
+    };
+    let listen = live.and_then(|reply| reply["listen"].as_str());
+    let addresses: Vec<String> = listen
+        .and_then(|addr| addr.parse().ok())
+        .map(lan_addresses)
+        .unwrap_or_default()
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    let mut status = json!({
         "installed": installed,
         "loaded": state.is_some(),
         "running": pid.is_some(),
         "pid": pid,
-        "version": live.as_ref().and_then(|reply| reply.get("build_version")),
-        "build_commit": live.as_ref().and_then(|reply| reply.get("build_commit")),
+        "answering": live.is_some(),
+        "serving": serving.is_ok(),
+        "version": live.and_then(|reply| reply.get("build_version")),
+        "build_commit": live.and_then(|reply| reply.get("build_commit")),
+        "listen": listen,
+        "lan_addresses": addresses,
+        "launchd": state.as_ref().map(JobStatus::to_json),
     });
+    if let (true, Err(down)) = (installed, &serving) {
+        let stderr_log = root.join(ERR_LOG);
+        let stderr = tail(&stderr_log);
+        status["problem"] = json!(down);
+        status["likely_causes"] = json!(likely_causes(state.as_ref(), &stderr));
+        status["stderr_log"] = json!(stderr_log);
+        status["stderr_tail"] = json!(stderr);
+    }
     println!("{}", serde_json::to_string_pretty(&status)?);
     Ok(())
 }
@@ -448,6 +1060,12 @@ pub(super) fn managed(args: &[String]) -> Result<()> {
     let cfg = managed_config(args)?;
     let stdout = log::redirect(libc::STDOUT_FILENO, cfg.dir(OUT_LOG))?;
     let stderr = log::redirect(libc::STDERR_FILENO, cfg.dir(ERR_LOG))?;
+    if let Err(error) = std::env::set_current_dir(&cfg.repo) {
+        eprintln!(
+            "lab: checkout {}: {error}; builds fail until `h2-lab host install` names one that exists",
+            cfg.repo.display()
+        );
+    }
     let outcome = host::serve(cfg);
     if let Err(error) = &outcome {
         eprintln!("lab: {error:#}");
@@ -579,8 +1197,10 @@ fn plist(cfg: &HostConfig, args: &[String], path_env: &str) -> Result<String> {
         xml.push('\n');
     }
     xml.push_str("    </array>\n");
+    // No WorkingDirectory: launchd fails every spawn of a job whose working
+    // directory is gone (EX_CONFIG), as a renamed checkout leaves it, before
+    // the host can log why. The host changes to its checkout itself (`managed`).
     for (key, path) in [
-        ("WorkingDirectory", cfg.repo.clone()),
         ("StandardOutPath", cfg.dir(OUT_LOG)),
         ("StandardErrorPath", cfg.dir(ERR_LOG)),
     ] {
@@ -1066,6 +1686,7 @@ mod tests {
         ] {
             assert!(xml.contains(field), "{field} missing from {xml}");
         }
+        assert!(!xml.contains("WorkingDirectory"), "{xml}");
     }
 
     #[test]
@@ -1217,5 +1838,248 @@ mod tests {
             &*ctl.calls.borrow(),
             &want.map(|args| args.into_iter().map(OsString::from).collect::<Vec<_>>())
         );
+    }
+
+    /// `launchctl print` for a job launchd could not spawn, as the lab Mac
+    /// showed it, naming `program` and `dir`.
+    fn spawn_failed(program: &Path, dir: &Path) -> String {
+        format!(
+            "gui/501/com.0xdeafcafe.h2recomp.lab = {{\n\
+             \tactive count = 0\n\
+             \tpath = /Users/me/Library/LaunchAgents/com.0xdeafcafe.h2recomp.lab.plist\n\
+             \ttype = LaunchAgent\n\
+             \tstate = spawn scheduled\n\
+             \n\
+             \tprogram = {}\n\
+             \targuments = {{\n\
+             \t\t{}\n\
+             \t\thost\n\
+             \t\tserve-installed\n\
+             \t}}\n\
+             \n\
+             \tworking directory = {}\n\
+             \n\
+             \truns = 1\n\
+             \tlast exit code = 78: EX_CONFIG\n\
+             \tjob state = spawn failed\n\
+             \n\
+             \tresource coalition = {{\n\
+             \t\tID = 24371\n\
+             \t\tstate = active\n\
+             \t}}\n\
+             \n\
+             \tproperties = keepalive | runatload | penalty box | inferred program\n\
+             }}\n",
+            program.display(),
+            program.display(),
+            dir.display()
+        )
+    }
+
+    #[test]
+    fn launchctl_print_yields_its_top_level_fields() {
+        let status = JobStatus::parse(&spawn_failed(
+            Path::new("/lab/bin/h2-lab"),
+            Path::new("/src/h2r"),
+        ));
+        assert_eq!(status.pid, None);
+        // The coalition's nested `state = active` is not the job's.
+        assert_eq!(status.state.as_deref(), Some("spawn scheduled"));
+        assert_eq!(status.job_state.as_deref(), Some("spawn failed"));
+        assert_eq!(status.last_exit.as_deref(), Some("78: EX_CONFIG"));
+        assert_eq!(status.exit_code(), Some(78));
+        assert_eq!(status.program.as_deref(), Some(Path::new("/lab/bin/h2-lab")));
+        assert_eq!(status.working_directory.as_deref(), Some(Path::new("/src/h2r")));
+        assert!(status.in_penalty_box() && status.spawn_failed() && status.gave_up());
+        assert_eq!(
+            status.summary(),
+            "state spawn scheduled, job state spawn failed, last exit 78: EX_CONFIG, \
+             properties keepalive | runatload | penalty box | inferred program"
+        );
+
+        let running = JobStatus::parse("gui/501/x = {\n\tstate = running\n\tpid = 4321\n}\n");
+        assert_eq!(running.pid, Some(4321));
+        assert!(!running.gave_up());
+    }
+
+    #[test]
+    fn a_spawn_failure_names_the_path_launchd_cannot_use() {
+        let scratch = Scratch::new();
+        let repo = scratch.0.join("h2r");
+        fs::create_dir_all(&repo).unwrap();
+        let program = scratch.0.join("lab/bin/h2-lab");
+        let stderr = scratch.0.join("lab/logs/host.stderr.log");
+        fs::create_dir_all(stderr.parent().unwrap()).unwrap();
+        fs::write(&stderr, "").unwrap();
+        let diagnose = |program: &Path, dir: &Path| {
+            let status = JobStatus::parse(&spawn_failed(program, dir));
+            diagnosis(Some(&status), "launchd has no process for it", &stderr)
+        };
+
+        // The program is gone.
+        let text = diagnose(&program, &repo);
+        assert!(text.starts_with("the lab host is not serving: launchd has no process for it"));
+        assert!(text.contains("last exit 78: EX_CONFIG"), "{text}");
+        assert!(
+            text.contains(&format!("launchd cannot run {}: it is missing", program.display())),
+            "{text}"
+        );
+        assert!(text.contains("penalty box"), "{text}");
+        assert!(text.contains("is empty"), "{text}");
+        assert!(!text.contains("working directory"), "{text}");
+
+        // The program is there but not executable.
+        fs::create_dir_all(program.parent().unwrap()).unwrap();
+        fs::write(&program, "#!/bin/sh\n").unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(diagnose(&program, &repo).contains("it is not executable"));
+
+        // The checkout was renamed under the plist.
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        let renamed = scratch.0.join("h2recomp");
+        let text = diagnose(&program, &renamed);
+        assert!(
+            text.contains(&format!("the working directory {} is missing", renamed.display())),
+            "{text}"
+        );
+        assert!(!text.contains("launchd cannot run"), "{text}");
+
+        // Both exist: say so rather than guess.
+        assert!(diagnose(&program, &repo).contains("exist now"));
+    }
+
+    #[test]
+    fn a_host_that_exits_is_diagnosed_from_its_stderr_tail() {
+        let scratch = Scratch::new();
+        let stderr = scratch.0.join("host.stderr.log");
+        let mut log: String = (0..30).map(|n| format!("lab: line {n}\n")).collect();
+        log.push_str("lab: binding LAN address 0.0.0.0:29422: Address already in use (os error 48)\n");
+        fs::write(&stderr, log).unwrap();
+        let status = JobStatus::parse(
+            "gui/501/x = {\n\tstate = spawn scheduled\n\tlast exit code = 1\n\
+             \tproperties = keepalive | runatload\n}\n",
+        );
+        let text = diagnosis(Some(&status), "launchd has no process for it", &stderr);
+        assert!(text.contains("`lsof -nP -iTCP:29422 -sTCP:LISTEN`"), "{text}");
+        assert!(text.contains("ends:\n    lab: line 11\n"), "{text}");
+        assert!(!text.contains("line 10\n"), "{text}");
+        assert!(!text.contains("EX_CONFIG") && !text.contains("penalty box"), "{text}");
+
+        fs::write(&stderr, "lab: disc missing\n").unwrap();
+        let text = diagnosis(Some(&status), "launchd has no process for it", &stderr);
+        assert!(text.contains("the host exited with 1; the stderr tail says why"), "{text}");
+
+        let text = diagnosis(None, "the LaunchAgent is not loaded", &scratch.0.join("none"));
+        assert!(text.contains("`h2-lab host install` loads it"), "{text}");
+    }
+
+    #[test]
+    fn unusable_names_missing_and_unexecutable_files() {
+        let scratch = Scratch::new();
+        let file = scratch.0.join("h2");
+        assert_eq!(unusable(&file), Some("missing"));
+        assert_eq!(unusable(&scratch.0), Some("not a file"));
+        fs::write(&file, "").unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+        assert_eq!(unusable(&file), Some("not executable"));
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(unusable(&file), None);
+    }
+
+    fn executable(path: &Path, body: &str) {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, body).unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    #[test]
+    fn install_paths_are_fixed_or_refused_by_name() {
+        let scratch = Scratch::new();
+        let repo = scratch.0.join("h2r");
+        fs::create_dir_all(&repo).unwrap();
+        let base = || HostConfig {
+            root: scratch.0.join("lab"),
+            repo: repo.clone(),
+            h2: scratch.0.join("gone/h2"),
+            ..fixture()
+        };
+
+        // A missing checkout is refused by name; the log dir is made.
+        let mut cfg = HostConfig {
+            repo: scratch.0.join("h2recomp"),
+            ..base()
+        };
+        let error = settle_paths(&mut cfg).unwrap_err().to_string();
+        assert!(error.contains(&*scratch.0.join("h2recomp").to_string_lossy()), "{error}");
+
+        // --h2 is missing and nothing is built: refused naming both.
+        let mut cfg = base();
+        let error = settle_paths(&mut cfg).unwrap_err().to_string();
+        assert!(error.starts_with("--h2 "), "{error}");
+        assert!(error.contains("gone/h2 is missing"), "{error}");
+        assert!(error.contains("target/release/h2 is missing"), "{error}");
+        assert!(cfg.dir("logs").is_dir());
+
+        // With the checkout's build, a missing --h2 falls back to it.
+        let built = repo.join("target/release/h2");
+        executable(&built, "#!/bin/sh\n");
+        let mut cfg = base();
+        let notes = settle_paths(&mut cfg).unwrap();
+        assert_eq!(cfg.h2, built);
+        assert!(notes[0].contains("is missing; using"), "{notes:?}");
+
+        // --h2 naming the installed copy gets the build put there.
+        let mut cfg = HostConfig {
+            h2: stable_h2(&base()),
+            ..base()
+        };
+        let notes = settle_paths(&mut cfg).unwrap();
+        assert_eq!(cfg.h2, stable_h2(&cfg));
+        assert_eq!(unusable(&cfg.h2), None);
+        assert!(notes[0].contains("installed"), "{notes:?}");
+
+        // A default h2 that is gone falls back to the installed copy.
+        fs::remove_file(&built).unwrap();
+        let mut cfg = HostConfig {
+            explicit_h2: false,
+            ..base()
+        };
+        settle_paths(&mut cfg).unwrap();
+        assert_eq!(cfg.h2, stable_h2(&cfg));
+
+        // A usable --h2 is left alone.
+        let mut cfg = HostConfig {
+            h2: stable_h2(&base()),
+            ..base()
+        };
+        assert!(settle_paths(&mut cfg).unwrap().is_empty());
+    }
+
+    #[test]
+    fn pair_code_takes_a_root_and_a_socket() {
+        let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(pair_code_args(&[]).unwrap(), (None, None));
+        assert_eq!(
+            pair_code_args(&args(&["--socket", "/s", "--root", "/r"])).unwrap(),
+            (Some("/r".into()), Some("/s".into()))
+        );
+        assert!(pair_code_args(&args(&["--root"])).is_err());
+        assert!(pair_code_args(&args(&["--listen", "x"])).is_err());
+    }
+
+    #[test]
+    fn a_code_pins_the_key_and_root_the_running_host_serves() {
+        let scratch = Scratch::new();
+        let root = scratch.0.join("lab");
+        let pin = lan::pin(&root).unwrap();
+        let live = |root: &Path, pin: Option<&str>| json!({ "root": root, "lan_pin": pin });
+
+        assert_eq!(issue_code(&root, &live(&root, Some(pin.as_str()))).unwrap().len(), 64);
+        // An older host reports no pin: the root alone must match.
+        assert_eq!(issue_code(&root, &live(&root, None)).unwrap().len(), 64);
+        let other = issue_code(&root, &live(&scratch.0.join("other"), Some(pin.as_str())));
+        assert!(other.unwrap_err().to_string().contains("serves root"));
+        let stale = issue_code(&root, &live(&root, Some("0".repeat(64).as_str())));
+        assert!(stale.unwrap_err().to_string().contains("TLS key"));
     }
 }

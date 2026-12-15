@@ -97,10 +97,11 @@ a second checkout can be served the first one's build.
   of them `game`'s) and 5.4 GB of bundles, none of it shared through
   kache. With no debug info there are neither.
 - `opt-level = 3` for `miniz_oxide`, `zlib-rs`, `flate2`, `fdeflate`,
-  `png`, `zune-jpeg`, `ruzstd`, `crc32fast`, `adler2`, `simd-adler32`
-  and `sha2`: small codec and checksum crates that tests push whole
-  images and maps through. They compile in seconds either way and are
-  the classic 10 to 50 times slowdown at `opt-level = 0`.
+  `png`, `zune-jpeg`, `ruzstd`, `crc32fast`, `adler2`, `simd-adler32`,
+  `sha2` and `xma`: small codec and checksum crates that tests and dev
+  builds push whole images, maps and a Halo 3 import's sounds
+  through. They compile in seconds either way and are the classic 10 to
+  50 times slowdown at `opt-level = 0`.
 - `opt-level = 2` for `ui-raster`, the UI preview's canvas and blur
   (`crates/formats/ui-raster`). The tests that render every UI screen
   state (`game::core_whole_game_tests::ui_kit_screens`' `every_state_draws_without_a_disc` and
@@ -568,10 +569,22 @@ background (one at a time per target, through a `.prune-after.lock`
 directory; output in `<target>/prune-after.log`) and returns at once.
 It runs the target's own `debug/xtask` when it exists.
 
-- **Agents:** the PostToolUse hook in `.claude/settings.json` runs
-  `scripts/agent-hook prune-after-build` after each Bash command that ran `cargo`
-  or `h2 build`/`h2 emit` (not `cargo xtask prune` itself), and it starts
-  `prune-target-after` for the worktree the command ran in.
+- **Agent builds.** `scripts/agent-build` routes `cargo build`, `check`,
+  `clippy`, `xtask check` and `xtask test` through
+  `scripts/cargo-after --prebuilt-only`. On success or failure the wrapper
+  schedules cleanup of its own worktree's target and returns Cargo's exit
+  status. It skips help, version and dry-run queries, target directory
+  overrides and explicit manifest or config paths. A target triple still
+  builds under the same target directory.
+  `scripts/prune-target-after --prebuilt-only` can borrow the main
+  checkout's `target/debug/xtask` when the worktree has none. It runs
+  from the worktree with its resolved target as the explicit `--target`.
+  The sweep reads offline Cargo metadata. If neither binary exists it
+  skips cleanup to avoid starting another build.
+- **Claude sessions.** The PostToolUse hook in `.claude/settings.json`
+  runs `scripts/agent-hook prune-after-build` for other Cargo builds and
+  `h2 build`/`h2 emit`. It skips `cargo xtask prune` and Cargo commands
+  handled by the wrappers.
 - **Plain `cargo build` in the main checkout:** `scripts/cargo-after
   <cargo args>` runs cargo, then the same background sweep, and exits with
   cargo's status. Alias it (`alias cb="$PWD/scripts/cargo-after"`).
@@ -920,6 +933,9 @@ jobs) put sccache in front of rustc as a measured trial:
   and the job sets `RUSTC_WRAPPER=sccache`, `SCCACHE_GHA_ENABLED=true`
   (the store is the Actions cache) and `CARGO_INCREMENTAL=0`, which
   sccache needs.
+- The Linux job grows swap to 16 GB before clippy: studio's lib and
+  tests take 6 GB or more each in clippy, side by side, and on the
+  runner's 16 GB the kernel otherwise kills the runner mid-step.
 - sccache keys each rustc call by its inputs, so the workspace's own
   crates come from the cache when they have not changed. Swatinem's
   rust-cache does not keep those, which is why the release build of the

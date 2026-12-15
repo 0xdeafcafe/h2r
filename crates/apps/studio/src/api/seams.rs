@@ -104,8 +104,11 @@ pub trait Provider {
 
 /// Registers every tool's provider. Each lane adds its line here.
 pub fn register(api: &mut Api) {
+    api.register(Box::new(super::campaign_evolved_scan::EvolvedScanApi));
     // studio-tags: every field of any tag through the Tags tool's commands.
     api.register(Box::new(super::tag_fields::TagFields));
+    // The tags' draft, Save and checkpoints.
+    api.register(Box::new(super::tag_draft::TagDraft));
     api.register(Box::new(super::disc::Disc));
     // Forge map variants as documents and the Forge palette.
     api.register(Box::new(super::forge_variants::ForgeVariants));
@@ -136,6 +139,7 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::content::ContentApi));
     // The Imports view: Halo 1 and Halo 3 conversions, gaps and logs.
     api.register(Box::new(super::imports::ImportsApi));
+    api.register(Box::new(super::campaign_evolved_import::EvolvedImportApi));
     // The Links column, the Library, the Live lens and the Timeline (read-only).
     api.register(Box::new(super::bench::Bench));
     // What fills the Tags home beside the tree: Continue, a folder's gallery.
@@ -146,6 +150,8 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::light_tools::LightToolsApi));
     // The Environment tool's time of day: time of day and cycle type.
     api.register(Box::new(super::environment::EnvApi));
+    // The 3D sky's preset library: sky.list, .get, .set, .revert, .save, .new.
+    api.register(Box::new(super::sky::SkyApi));
     // Scatter and launchers: the Scenario lens's placement power tools.
     api.register(Box::new(super::place::PlaceApi));
     // The Water tool: surfaces placed on any open level (app::water).
@@ -182,6 +188,9 @@ pub fn register(api: &mut Api) {
     // The Cinematics panel: the open map's cutscenes, camera points and
     // their play in the paired game (docs/apps/studio/cinematics.md).
     api.register(Box::new(super::cinematics::Cinematics));
+    // Camera tracks: the trak editor, JMA import, checks, assignment and
+    // the paired game's preview (docs/apps/studio/camera-tracks.md).
+    api.register(Box::new(super::camera_track::CameraTracks));
     // The Encounters editor: a campaign level's squads, spawns, zones,
     // areas, firing positions and orders (docs/apps/studio/encounters.md).
     api.register(Box::new(super::encounters::Encounters));
@@ -242,6 +251,9 @@ pub fn register(api: &mut Api) {
     // tune.*: typed tag edits sent to the paired game with the refresh
     // each needs, waited on (api::tune).
     api.register(Box::new(super::tune::Tune::default()));
+    // director.*: watch the paired Firefight game, then nudge it
+    // (api::director).
+    api.register(Box::new(super::director::DirectorApi));
     // The game type script editor: open, check, save and reload a .rules
     // script (app::rules_edit).
     api.register(Box::new(super::game_script::GameScript));
@@ -291,6 +303,9 @@ pub fn register(api: &mut Api) {
     // blockout.gauges, .measure, .get and .build: a level's brushes judged
     // against the base's gauges and built into its map.
     api.register(Box::new(super::blockout_doc::BlockoutDoc));
+    // structure.import, .get and .export: a mesh file as a map's structure,
+    // what was imported, and a structure BSP written as a GLB.
+    api.register(Box::new(super::structure::Structure));
     // blockout.mode, .add, .set and .remove: the brushes edited as block-out
     // mode edits them, one undo step an edit, the Draft preview rebuilt.
     api.register(Box::new(super::blockout_edit::BlockoutEdit));
@@ -318,7 +333,7 @@ pub fn register(api: &mut Api) {
     // New lines: a character's clone says a line the disc lacks, the Chat
     // writes it, Keep adds it to the package (app::new_line).
     api.register(Box::new(super::voice_newline::VoiceNewLine));
-    // map.new: File > New map, a starter map built and opened
+    // map.new: File > New scenario, a starter map built and opened
     // (app::new_map, starter_map).
     api.register(Box::new(super::new_map::NewMap));
     // history.*: the authoring folder's Git history, status, diff, stage,

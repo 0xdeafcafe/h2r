@@ -294,7 +294,7 @@ decision, with no headset or app
 `--range` plays the weapon range map: the `range` template
 (`content/new-map/range.yaml`) built by `starter_map::build`, the code
 Studio's `map.new {template: "range"}` runs, over the disc's
-`coagulation`. `h2 vr` builds it with no Studio (`vr_cmd/range_map.rs`):
+`coagulation`. `h2 vr` builds it with no Studio (`starter_serve.rs`):
 the base and the shared caches are read from the disc (the first
 argument, else `H2_DISC`), and the map is saved as
 `<data>/range-map/coagulation.map` with a stamp (the build version, the

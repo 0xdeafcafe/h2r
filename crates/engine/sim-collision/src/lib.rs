@@ -22,22 +22,26 @@ pub mod bsp;
 pub mod clusters;
 pub mod hulls;
 pub mod layout;
+pub mod live_faces;
+pub mod live_floor;
 pub mod mem;
 pub mod mopp;
+pub mod patches;
 pub mod pill;
 pub mod queries;
 mod store;
+pub mod wide_level;
 mod world;
 
 #[cfg(any(test, feature = "synth"))]
 pub mod synth;
 
 pub use bsp::segment::{Hit, Outcome, Segment};
-pub use bsp::{Bsp, Consts};
+pub use bsp::{Bsp, Consts, Origin};
 pub use clusters::{Flood, FloodQuery, Topology, TopologyKey, Visit, VisitQuery};
 pub use mem::{Fault, GuestRead};
 pub use world::{
-    CONVEX_CASTS, CollisionWorld, EPOCH, Entry, EntryStats, RayParity, SourceFingerprint, Stats,
+    CONVEX_CASTS, CollisionWorld, EPOCH, Entry, EntryStats, LiveEvent, LiveStats, RayParity, SourceFingerprint, Stats,
     VectorParity, WORLD, invalidate, stats, take_bail,
 };
 
@@ -119,10 +123,13 @@ pub enum Bail {
     /// Entry F's `hkArray` is full and its growth (`0x002d91d0`) would take
     /// a memory-system route the allocator model does not cover.
     Grow,
+    /// An id does not fit the guest field a query writes it to
+    /// (`level_geo::Narrow`, `bsp::boundary`).
+    Narrow,
 }
 
 /// The number of [`Bail`] reasons.
-pub const BAILS: usize = 9;
+pub const BAILS: usize = 10;
 
 impl Bail {
     pub const ALL: [Bail; BAILS] = [
@@ -135,6 +142,7 @@ impl Bail {
         Bail::Trap,
         Bail::Budget,
         Bail::Grow,
+        Bail::Narrow,
     ];
 
     pub fn name(self) -> &'static str {
@@ -148,6 +156,7 @@ impl Bail {
             Bail::Trap => "trap",
             Bail::Budget => "budget",
             Bail::Grow => "grow",
+            Bail::Narrow => "narrow",
         }
     }
 }

@@ -6,7 +6,7 @@ from scratch and the asset catalogue. Proven offline on the owner's disc
 converter assembles its levels from the repository
 (`crates/games/h1-convert/src/scratch.rs`), and the builder's open points are in
 [map-builder.md](../map/map-builder.md), "Not verified".
-Code: `crates/formats/tags/src/repo.rs` (the data side: tag, file format, store), `crates/formats/tag-repo-build` (the builder side: `build.rs`, `extract.rs`, `compile.rs`, `laid.rs`), `crates/formats/tags/src/repo/skeleton.rs` (skeletons and extent tables), `crates/formats/tag-repo-build/src/normal.rs` (normal forms), `crates/formats/tag-repo-build/src/catalogue.rs` (the asset catalogue), `crates/formats/tags/src/schema/hash.rs` (layout hashes). Switch: none.
+Code: `crates/formats/tags/src/repo.rs` (the data side: tag, file format, store), `crates/formats/tag-repo-build` (the builder side: `build.rs`, `extract.rs`, `drive.rs`, `compile.rs`, `laid.rs`), `crates/formats/tags/src/repo/skeleton.rs` (skeletons and extent tables), `crates/formats/tag-repo-build/src/normal.rs` (normal forms), `crates/formats/tag-repo-build/src/catalogue.rs` (the asset catalogue), `crates/formats/tags/src/schema/hash.rs` (layout hashes). Switch: none.
 Evidence labels are those of
 [map-format.md](../map/map-format.md): **V** checked on the owner's disc, **Design**
 an implementation choice.
@@ -184,6 +184,7 @@ tags from many maps, the per-map couplings (below, "Open") decide which
 variant is right.
 
 ## Extraction (`h2 tags extract`)
+`tag_repo_build::drive::extract` is the driver: it takes the maps of a disc as readers (`MapInfo`, an `open` closure), puts the shared caches first, plans against the store (`plan_sets`) and runs `update`. `h2 tags extract` feeds it the files of an image opened by path; the browser feeds it the maps of the page's Halo 2 disc ([web-content.md](../../apps/web-runtime/web-content.md), "Halo 2's tags").
 
 ```sh
 h2 tags extract disc/halo2.iso [--out ~/h2-data/tags] [--maps lockout,01a_tutorial] [--verify] [--update]
@@ -306,7 +307,7 @@ SHA-256) and this build:
 
 | Case | Work |
 |---|---|
-| no record, or another `extractor` or `format` | empty the tree (tag files, manifests, group and string tables; raw resources by hash stay), then every map whole |
+| no record, or another `extractor` or `format` | empty the tree (tag files, manifests, group and string tables; raw resources by hash stay), then every map whole, then remove the raw resources nothing names ("Pruning raw resources") |
 | a map with no record or no manifest (new, or a run stopped inside it) | that map whole |
 | a map whose file hash changed | that map whole |
 | a map with no skeleton or extent table (`Why::Skeleton`: extracted before they existed) | that map whole |
@@ -326,6 +327,29 @@ update, moves maps that read the old main file to a variant of it,
 writes the first map's content as the main file, and points that map's
 entries at it, in that order, so it can be stopped and run again. Every
 map reads the same tags before and after.
+
+### Pruning raw resources
+
+A reset keeps `raw/` so the extraction need not write the files again;
+what the new tree no longer names is waste. `tags::repo::prune::prune_raws`
+removes each raw file under `<repo>/raw/` that nothing names:
+
+| Namer | Where |
+|---|---|
+| a tag file's raw resources | `<repo>/tags/**`, every game's tags |
+| a manifest's low-detail region | `<repo>/maps/<map>.txt` |
+| an extent table | every `*.extents` under the repository (`maps/`, the re-extract stash) |
+| a level image's extent table | `<data>/store/images/*.extents`, beside a repository at `<data>/tags` (`prune::beside`) |
+
+| Caller | When | Grace |
+|---|---|---|
+| `extract::update` (`h2 tags extract`, `compile::prepare`, Studio's extraction) | last, after a reset; the result is `Updated::pruned` and `h2 tags extract` prints it | a file written in the last hour stays (`prune::GRACE`): a level image build stores raw files before the table naming them |
+| Studio's `workspace.prune` | on demand | none |
+
+A tag file that does not decode, or an extent table that does not parse,
+stops the prune with nothing removed. Tested by `tags`
+`repo::prune::tests` and `tag_repo_build`
+`a_reset_extraction_prunes_raws_nothing_names`.
 
 ### The Map Pack
 

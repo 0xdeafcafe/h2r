@@ -23,9 +23,9 @@ use agent_proto::RpcError;
 
 const GET: MethodDef = def(
     m::WORLD_GET,
-    "The World's source (docs/apps/studio/frame.md, \"One World\"): `asked` is what was chosen (`game` or `draft`), `source` what is drawn. The Game shows only while a game is on the level Here; with none, or on another level, the Draft shows and `why` says (`The live view is on ascension`). `bring` is true when the game is Studio's own and on another level (Bring the game here)",
+    "The World's source (docs/apps/studio/frame.md, \"One World\"): `asked` is what was chosen (`game` or `draft`), `source` what is drawn. The Game shows only while a game is on the level Here; with none, or on another level, the Draft shows and `why` says (`The live view is on ascension`). `bring` is true when the game is Studio's own and on another level (Bring the game here). `halo1` is the open Halo 1 map read from its source and the way to its live view (docs/apps/studio/frame-world.md, \"A Halo 1 map read from its source\")",
     "{}",
-    r#"{"asked":"game|draft","source":"game|draft","why":"string|null","bring":"boolean","here":"string|null","game":"{map,on_here}|null"}"#,
+    r#"{"asked":"game|draft","source":"game|draft","why":"string|null","bring":"boolean","here":"string|null","halo1":"{map,way:open|importing|import|no_source}|null","game":"{map,on_here}|null"}"#,
     "null",
 );
 
@@ -33,7 +33,7 @@ const SOURCE: MethodDef = def(
     m::WORLD_SOURCE,
     "Choose what the World draws: the `game`'s own frames, or Studio's `draft`. The choice is kept; `world.get` says what is drawn when the game is not on this level",
     r#"{"source":"game|draft"}"#,
-    r#"{"asked":"game|draft","source":"game|draft","why":"string|null","bring":"boolean","here":"string|null","game":"{map,on_here}|null"}"#,
+    r#"{"asked":"game|draft","source":"game|draft","why":"string|null","bring":"boolean","here":"string|null","halo1":"{map,way:open|importing|import|no_source}|null","game":"{map,on_here}|null"}"#,
     r#"{"source":"draft"}"#,
 );
 

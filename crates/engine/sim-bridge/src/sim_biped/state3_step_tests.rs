@@ -1,7 +1,9 @@
 //! `e0ef0` ([`sim_objects::biped::state3_step`]) against the lifted body on
 //! one memory (`crate::lifted_diff`; needs `H2_XBE`, else each test passes
-//! without running). Every guest callee is a stub; what a callee would leave
-//! in the frame is written into it first, on both sides. The body, the
+//! without running). `e4050` runs in the lifted body; so do `e16b0`, `e1a80`
+//! and `e0e00`, which run as kernels on the typed side (their frames lie
+//! below the one compared). Other callees are stubs. What a callee
+//! would leave in the frame is written into it first, on both sides. The body, the
 //! cluster rows and the frame are compared. Each seed fills the body, the
 //! definitions and the frame with pseudo-random words, sets the words the
 //! step branches on, and picks the stubs' answers, mostly the ones that let
@@ -10,6 +12,7 @@
 use guest_layout::datum::layout::DATA;
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, Regs, Ret};
 use guest_layout::points;
+use sim_objects::biped::state1::addr as s1;
 use sim_objects::biped::state3_step::{self, addr as a};
 use sim_objects::x80::f80_from_f64;
 
@@ -31,6 +34,7 @@ const ROWS: u32 = 0x0064_3400;
 const RECS: u32 = 0x0064_4000;
 const PTRS: u32 = 0x0064_4400;
 const NODES: u32 = 0x0064_4800;
+const ANIMS: u32 = 0x0064_4c00;
 const OBJECT: u32 = 0xe200_0001;
 const TAG: u32 = 0xe3e3_0009;
 const TAG2: u32 = 0xe3e3_000a;
@@ -65,7 +69,9 @@ fn check(seed: u32, state: u8) -> bool {
     fill(&mut w, DEF2, 0x40, &mut rng);
     fill(&mut w, RECS, 0x400, &mut rng);
     fill(&mut w, NODES, 0x400, &mut rng);
-    fill(&mut w, t, 0x4c, &mut rng);
+    // The step's frame and the callees' frames below it.
+    fill(&mut w, t - 0x80, 0xcc, &mut rng);
+    fill(&mut w, ANIMS, 0x100, &mut rng);
     put(&mut w, points::OBJECTS.base, ARRAY);
     put(&mut w, ARRAY + DATA, DATA_PTR);
     put(&mut w, DATA_PTR + 12 + 8, BODY);
@@ -78,6 +84,9 @@ fn check(seed: u32, state: u8) -> bool {
     // The definition's flags, the body's state and flag words.
     put(&mut w, DEF + 0x1f0, rng.pick(&[0, 0, 0, 0x800]));
     w.push((BODY + 0x34b, vec![state]));
+    w.push((BODY + 0x3dc, vec![3]));
+    w.push((BODY + 0x399, vec![3]));
+    put(&mut w, BODY + 0x14, NONE);
     w.push((BODY + 0xc1, vec![rng.pick(&[0, 1, 1]) as u8]));
     w.push((BODY + 0x3fd, vec![rng.pick(&[0, 1, 1]) as u8]));
     w.push((BODY + 0x3fe, vec![rng.pick(&[0, 0, 1]) as u8]));
@@ -92,6 +101,15 @@ fn check(seed: u32, state: u8) -> bool {
     put(&mut w, row + 4, rng.pick(&[0x800, 0x800, 0x800, 0]));
     put(&mut w, row + 0x70, RECS);
     put(&mut w, row + 0x74, rng.pick(&[0, 1, 2, 3, 3, 0xffff_fffd]));
+    // The unit's record byte, channels and the row an index of none reads.
+    w.push((row + 0x18, vec![rng.pick(&[0, 1, 2, 0x80]) as u8]));
+    put(&mut w, row + 0x80, rng.pick(&[0, 1, 3]));
+    put(&mut w, ROWS.wrapping_add(0xffff * 0xa0) + 4, rng.pick(&[0, 0x800]));
+    // The animation start's definition entry and record list.
+    put(&mut w, DEF + 0x288, ANIMS);
+    w.push((BODY + 0x3ff, vec![rng.pick(&[0, 1]) as u8]));
+    w.push((BODY + 0x114, rng.pick(&[0, 52, 104]).to_le_bytes()[..2].to_vec()));
+    w.push((BODY + 0x116, 0x200u16.to_le_bytes().to_vec()));
     // The cluster object's answer (up to 7) indexes the records.
     for i in 0..8u32 {
         put(&mut w, RECS + 0x40 + 0x60 * i, PTRS + 0x10 * i);
@@ -119,22 +137,31 @@ fn check(seed: u32, state: u8) -> bool {
         (0x0045_dd1c, 2.0),
         (0x0045_dc28, -1.0),
         (0x0045_dc0c, 0.5),
+        (0x0045_df20, 0.1),
+        (s1::K_LIFT, 0.25),
+        (s1::K_W2, 0.75),
+        (s1::K_W3, 0.125),
     ] {
         putf(&mut w, at, v);
     }
 
     let pass = |rng: &mut Rng| u32::from(rng.next() % 8 != 0);
-    let (post, unit, gate, start, cluster) = (pass(&mut rng), pass(&mut rng), pass(&mut rng), pass(&mut rng), pass(&mut rng));
+    let (unit, gate, start, cluster) = (pass(&mut rng), pass(&mut rng), pass(&mut rng), pass(&mut rng));
     let animation = ANIMATIONS[rng.next() as usize % 4];
     let object_new = rng.pick(&[NONE, 5, 7, 7, 2]);
     let st0 = f80_from_f64(f64::from(0.5 + (rng.next() % 8) as f32 * 0.25));
     let stubs = [
-        Stub::new(a::POST_STATE_GATE, 0, 0, post),
         Stub::new(a::UNIT_GATE, 0, 0, unit),
         Stub::new(a::STATE_GATE, 1, 4, gate),
         Stub { script: animation, ..Stub::new(a::ANIMATION_READY, 1, 4, 0) },
         Stub { edx_low: true, ..Stub::new(a::SETTLE, 1, 4, 0) },
-        Stub::new(a::ANIMATION_START, 1, 4, start),
+        Stub::new(s1::F_B8840, 0, 0, 0),
+        Stub::new(s1::POSITION, 0, 0, 0),
+        Stub::new(s1::PLACE, 2, 8, start),
+        Stub::new(s1::UNIT_RESET, 0, 0, 0),
+        Stub { xmm0: rng.pick(&[0, 1.0f32.to_bits(), 0.5f32.to_bits()]), ..Stub::new(s1::FADE, 0, 0, 0) },
+        Stub::new(s1::CHANNEL_WEIGHT, 1, 4, 0),
+        Stub { xmm0: rng.pick(&[0, 1.0f32.to_bits()]), ..Stub::new(s1::RECORD_WEIGHT, 0, 0, 0) },
         Stub::new(a::CLUSTER, 1, 4, cluster),
         Stub::new(a::CLUSTER_OBJECT, 1, 4, object_new),
         Stub { st0: Some(st0), ..Stub::new(a::RANDOM_RANGE, 2, 8, 0) },
@@ -143,8 +170,6 @@ fn check(seed: u32, state: u8) -> bool {
         Stub::new(a::IMPULSE, 0, 0, 0),
         Stub::new(a::RECORD_INDEX, 0, 0, rng.pick(&[0, 1, 2, 0xffff])),
         Stub::new(a::FALLBACK, 1, 4, 0),
-        Stub::new(a::PERIODIC, 0, 0, 0),
-        Stub::new(a::TICK, 0, 0, 0),
         Stub::new(a::WAKE, 1, 4, 0),
         Stub::new(a::REQUEST, 2, 8, 0),
     ];

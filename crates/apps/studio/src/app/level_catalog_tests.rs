@@ -100,12 +100,12 @@ fn a_source_to_import_is_a_card_and_a_readable_one_lists_its_levels() {
     assert!(matches!(&ce_level.what, What::Open(OpenWith::Content { map, .. }) if map == "mymap"));
     let source = &tab.groups[0].entries[0];
     assert!(matches!(&source.what, What::Import { verb: "Import", .. }), "{:?}", source.what);
-    // Halo 2: DLC maps by mode, the Vista maps are detected and not supported.
+    // Halo 2: DLC maps by mode; the Vista maps are imported, not opened.
     let h2 = titles(&c, "halo2");
     let labels: Vec<_> = h2.iter().map(|g| g.0.as_str()).collect();
     assert_eq!(labels, ["Xbox DLC", "Xbox DLC \u{b7} Multiplayer", "Xbox DLC \u{b7} Shared / UI", "PC"]);
     let vista = &c.tabs.iter().find(|t| t.key == "halo2").unwrap().groups[3].entries[0];
-    assert!(matches!(vista.what, What::Unsupported(_)));
+    assert!(matches!(&vista.what, What::Import { verb: "Import", .. }), "{:?}", vista.what);
     // Once imported, an unreadable source's levels list dimmed, by mode.
     let id = {
         let f = app.content().unwrap();
@@ -197,7 +197,7 @@ fn the_json_lists_game_source_edition_and_state() {
     let ce = sources.iter().find(|s| s["source"] == "ce").unwrap();
     assert_eq!((ce["game"].as_str(), ce["edition"].as_str(), ce["availability"].as_str(), ce["opens"].as_bool()), (Some("halo1"), Some("Custom Edition"), Some("available"), Some(true)));
     let vista = sources.iter().find(|s| s["source"] == "halo2-vista").unwrap();
-    assert_eq!((vista["availability"].as_str(), vista["opens"].as_bool()), (Some("unsupported"), Some(false)));
+    assert_eq!((vista["availability"].as_str(), vista["opens"].as_bool()), (Some("available"), Some(false)));
     let level = j["levels"].as_array().unwrap().iter().find(|l| l["map"] == "bloodgulch").unwrap();
     assert_eq!((level["game"].as_str(), level["edition"].as_str(), level["mode"].as_str()), (Some("halo1"), Some("PC"), Some("multiplayer")));
 }
@@ -215,6 +215,50 @@ fn the_finders_agree_with_the_installers_scan() {
     from_scan.sort();
     from_finders.sort();
     assert_eq!(from_finders, from_scan);
+}
+
+#[test]
+fn opening_a_container_only_folder_lists_evolved_campaign_levels() {
+    let t = Temp::new("catalog-campaign-evolved-utoc");
+    let paks = t.0.join("Paks");
+    std::fs::create_dir_all(&paks).unwrap();
+    let stems = [115, 130, 150, 230, 240, 310, 320, 345, 420, 440, 510, 520, 530];
+    for stem in stems {
+        let mut head = vec![0u8; 0x90];
+        head[..16].copy_from_slice(&[
+            0x2D, 0x3D, 0x3D, 0x2D, 0x2D, 0x3D, 0x3D, 0x2D,
+            0x2D, 0x3D, 0x3D, 0x2D, 0x2D, 0x3D, 0x3D, 0x2D,
+        ]);
+        head[0x18..0x1C].copy_from_slice(&253u32.to_le_bytes());
+        head[0x50] = 9;
+        std::fs::write(paks.join(format!("pakchunk{stem}-Windows.utoc")), head).unwrap();
+        std::fs::write(paks.join(format!("pakchunk{stem}-Windows.ucas")), []).unwrap();
+    }
+
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    app.dispatch(Action::OpenSource(paks.clone()));
+    assert_eq!(app.take_source_outcome(), Some(Ok(())));
+    assert!(app.content_wait(std::time::Duration::from_secs(10)));
+    let found = app.content().expect("the registry scan finishes asynchronously");
+    let evolved = found.levels.iter().find(|source| source.game == campaign_evolved_view::GAME).unwrap();
+    assert_eq!(evolved.path, paks);
+    assert_eq!(evolved.levels.len(), 13);
+    let mut actual: Vec<_> = evolved.levels.iter().map(|l| l.stem.as_str()).collect();
+    actual.sort_unstable();
+    let mut expected: Vec<_> = stems.iter().map(|n| format!("pakchunk{n}-windows")).collect();
+    expected.sort();
+    assert_eq!(actual, expected.iter().map(String::as_str).collect::<Vec<_>>());
+
+    let catalog = app.level_catalog("");
+    let tab = catalog.tabs.iter().find(|tab| tab.key == campaign_evolved_view::GAME).unwrap();
+    let entries: Vec<_> = tab.groups.iter().flat_map(|group| &group.entries).collect();
+    assert_eq!(entries.len(), 13);
+    assert!(entries.iter().all(|entry| matches!(entry.what, What::Open(OpenWith::Evolved { .. }))));
+    let json = app.levels_json();
+    assert_eq!(json["sources"][0]["game"], campaign_evolved_view::GAME);
+    assert_eq!(json["sources"][0]["opens"], true);
+    assert_eq!(json["levels"].as_array().unwrap().len(), 13);
 }
 
 /// A level's picture is the one its game's finder reads from the user's own
@@ -244,6 +288,36 @@ fn a_levels_picture_is_read_by_its_games_finder() {
     assert_eq!((pic.width, pic.height), (4, 2));
     let without = tab.groups.iter().flat_map(|g| &g.entries).find(|e| e.stem == "bloodgulch");
     assert!(without.is_none_or(|e| e.picture.is_none()));
+}
+
+/// A level's own menu picture (the import's `menu.png`) is its card's
+/// picture over a rendered `preview.png` beside it.
+#[test]
+fn a_levels_menu_picture_comes_before_its_rendered_card() {
+    let t = Temp::new("catalog-menu-picture");
+    let dir = t.0.join("disc");
+    disc_folder(&dir);
+    let png = |w: u32, h: u32| {
+        let mut out = Vec::new();
+        image::RgbaImage::from_pixel(w, h, image::Rgba([10, 20, 30, 255]))
+            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+            .unwrap();
+        out
+    };
+    let level = t.0.join("data/tags/halo1/levels/mymap");
+    std::fs::create_dir_all(&level).unwrap();
+    std::fs::write(level.join("preview.png"), png(4, 2)).unwrap();
+    std::fs::write(level.join(h1_store::MENU_PICTURE), png(3, 1)).unwrap();
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    app.set_content_folder(dir.clone());
+    assert!(app.content_wait(std::time::Duration::from_secs(20)));
+    app.wait_level_pictures();
+    let c = app.level_catalog("");
+    let tab = c.tabs.iter().find(|t| t.key == "halo1").unwrap();
+    let e = tab.groups.iter().flat_map(|g| &g.entries).find(|e| e.stem == "mymap").unwrap();
+    let pic = e.picture.expect("a picture");
+    assert_eq!((pic.width, pic.height), (3, 1));
 }
 
 #[test]
@@ -443,4 +517,35 @@ fn games_keep_the_registry_order_and_content_comes_last() {
     let games: Vec<_> = super::level_catalog::registry().games().iter().map(|g| g.key).collect();
     let want: Vec<_> = games.into_iter().filter(|g| keys.contains(g)).collect();
     assert_eq!(keys, want);
+}
+
+#[test]
+fn get_started_counts_what_opens_what_to_import_and_an_empty_install() {
+    use super::level_catalog::{ContentSummary, StartState};
+
+    // Nothing looked at yet, then an empty folder: empty.
+    let t = Temp::new("catalog-start-empty");
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    assert_eq!(app.content_summary().state(), StartState::Looking);
+    std::fs::create_dir_all(t.0.join("disc")).unwrap();
+    app.set_content_folder(t.0.join("disc"));
+    assert!(app.content_wait(std::time::Duration::from_secs(20)));
+    let empty = app.content_summary();
+    assert_eq!((empty.levels, empty.to_import), (0, 0));
+    assert_eq!(empty.state(), StartState::Empty);
+
+    // A folder of sources not imported yet: missing content.
+    let t = Temp::new("catalog-start-missing");
+    let app = scanned(&t);
+    let summary = app.content_summary();
+    assert!(summary.to_import > 0, "{summary:?}");
+    assert_eq!(summary.state(), StartState::MissingContent);
+    assert_eq!(summary.json()["state"], "missing_content");
+
+    // An install outranks the rest; levels alone are ready.
+    let installing = ContentSummary { installing: Some(("ce:/disc/ce".into(), "Importing".into())), to_import: 2, ..summary.clone() };
+    assert_eq!(installing.state(), StartState::Installing);
+    let ready = ContentSummary { scanned: true, levels: 3, ..ContentSummary::default() };
+    assert_eq!(ready.state(), StartState::Ready);
 }

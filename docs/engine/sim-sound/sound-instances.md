@@ -2,7 +2,7 @@
 
 Status: Slices 1 to 4 built, slice 5 in progress (the exact port, its differential oracles, the events arm and the guest pool's voice trace are deleted; the feed's open items are left): `sound-clips` decodes and caches clips; `Sounds`, the chooser, the owners and the looping sounds exist in `sim-sound`; the bridge's entry bodies, the sound phase, `SoundLedger` and the mixer feed (stage D2) run at boot on every run, and the table's `Sounds` are the `World`'s sound store, saved in its snapshot section (`sim-bridge/src/world.rs`, [sim-world.md](../sim-world/sim-world.md)). Boot's table reads the map's tags (`guest_tags::Snapshot`) and levels (`GuestLevels`) from guest memory; the loop entries run on the table's loops with the `lsnd` reader (`guest_tags::loop_tag`); the start layer runs on the table's rows (`Sounds::starts`, `starts::plan`, `entries::start_layer`).
 Code: `crates/engine/sim-sound/src/{instances,chooser,owners,looping,starts,levels,feed}.rs`, `crates/engine/sim-bridge/src/sim_sound/{entries,owner_host,levels,gate,playback,promotion,ambience,clock,units,mixer_feed,scene}.rs`, `crates/engine/sim-bridge/src/world.rs`, `crates/platform/sound-clips`, `crates/extensions/game-core/src/sound_feed.rs`. Tests: the same files, named in [Slices](#slices).
-Switch: none; the table runs on every run.
+The table runs on every run. [Clock-only sim](../../runtime/switches.md) can omit the mixer scene.
 
 ```mermaid
 flowchart LR
@@ -193,7 +193,7 @@ The unit and script line tables' alive slot (`0x18c250`, body `0x18c3b0`) is als
 |---|---|
 | 3 to 5, position | the payload's position through the object's marker node matrix (`0xb8bd0` at `body + [body+0x116] + node * 0x34`, `0x142570`: scaled when the node's scale is not 1, then the three rows and the translation) |
 | 6, forward | the payload's forward turned by the node, packed 11 bits an axis, z highest (`0x188dd0`) |
-| 7 to 9, velocity | `0xba1d0`, the object's root velocity (guest call) |
+| 7 to 9, velocity | `0xba1d0`, the object's root velocity (`sim_objects::transforms::root_velocity`; its rigid body callee `0x1d09d0` stays a guest call) |
 | 10, 11, BSP location | the root object's `+0x28`, `+0x2c`; a unit with a custom animation (`0x11b930`) finds it again from the position (`0x11bed0`), a machine from its cell (`0x125360`, `0x249e20`, `0x249e60`) |
 | 0, byte 3 low nibble | `0x18d4b0`: space 1 (the high nibble) becomes 0 for the unit of a local player in a first or third person camera, or an object it holds |
 
@@ -231,7 +231,11 @@ The tick driver runs a 30th phase, `sound`, owned by Rust, after the 29 (`sim_br
 
 A facial sequence of more than 24 tracks reads the blend's frame past its previous-value array; it stays `unimplemented!`.
 
-The frame service does no sim work. It hands the outbox and a read-only `Scene` to the host.
+The frame service advances the guest clock and class transitions and hands
+the outbox and a read-only `Scene` to the host. In [clock-only sim](../../runtime/switches.md)
+with no connected mixer, `Table::service` drains and counts the same events
+after the clock update. It omits the mixer's source gains, effects, reverb
+and local player lookup, including diagnostics for faults in those reads.
 
 ## Looping sounds
 
@@ -349,7 +353,7 @@ The direct callers come from the lifted call graph; a pool reader is also reache
 | `0x125360` | `0x18c57a` | the first mapped user's listener, or 0, ported |
 | `0x125a90` | `0x232087` | the paused byte (`+0x7b`) and the pause time (`+0x80`, `0x3314b0`'s `[[0x411690]]`, `KeTickCount`: `sim_bridge::sim_sound::clock::system_time`); the channel calls are the host's |
 | `0x125d60` | loaders | nothing: the host mixes on its own thread |
-| `0x127400` `SOUND_LISTENERS_UPDATE` | `0x125c1e`, `0x18c07f` | the listener update, ported (`sim_bridge::sim_sound::listeners::update`): each user's listener row from its camera, or from the camera turned toward the unit's attachment (`0x11d6a0`, `0x11d950`, `0x11d610` in Rust); `0xcaf60` (the attachment), `0xba1d0` (the ear), `0x11bed0` (the BSP leaf), `0x11d000` (a perpendicular axis) and, with the stack argument set, `0x220790` (the environment record) stay guest calls; the frame reads these rows into `Scene::ears` |
+| `0x127400` `SOUND_LISTENERS_UPDATE` | `0x125c1e`, `0x18c07f` | the listener update, ported (`sim_bridge::sim_sound::listeners::update`): each user's listener row from its camera, or from the camera turned toward the unit's attachment (`0x11d6a0`, `0x11d950`, `0x11d610` in Rust); `0xcaf60` (the attachment), the ear's rigid body velocity `0x1d09d0` (the ear is the root velocity `0xba1d0`, `sim_objects::transforms::root_velocity`), `0x11bed0` (the BSP leaf), `0x11d000` (a perpendicular axis) and, with the stack argument set, `0x220790` (the environment record) stay guest calls; the frame reads these rows into `Scene::ears` |
 | `0x21a250`, `0x219c30` | object sound update `0x18a7b0` | `0x21a250`: `Table::loop_update`, below; `0x219c30`: nothing, the owner's per-listener distances it caches are read by `GuestLevels` at each admission |
 | `0x219070`, `0x219110`, `0x219430`, `0x2194a0` | `0x236299`, `0x20b140`, `0x20afb0` to `0x20b660`, `0x18d090` | `Chooser::choose` and `chooser::pick` over the gestalt's range and permutation rows; `0x219430` the range row's word `+6` when the tag's class sets flag bit 5, else -1 (tag data: the scripts index a bit array with it); `0x2194a0` the promotion bank row |
 
@@ -374,7 +378,9 @@ for the menu music ([the menu music fade](../native-render/ui/native-menus-overl
 
 A tag with flag bit 7 and a source with a spatial type (word 0 bits 24 to 27) keys its loop `tag | 0x6000`: one loop for every owner. The phase reads every live loop's tag and its sounds from the map before `step_loops` (`Snapshot::read_loop`).
 
-Each call that reaches a loop marks it touched (`Sounds::loop_touch`: retail stamps `+0x53` with the sound globals' frame byte `+0x7f`, `0x21a521`) and keeps the call's flag bit 1 (`+0x50` bit 1, `0x21abb0`). The phase, in a tick where a sound pass ran (the guest's object and dialogue passes set sound globals `+0x7e`, `0x18c121`, `0x22f843`, `0x248500`; retail tests it at `0x21b14d`, advances the frame stamp only then, `0x125cfa`, and the phase clears it as `0x125d0e` did), first frees every playing loop no call reached since the last such tick (`Sounds::free_unrefreshed_loops`, `0x21b0e0`'s first test at `0x21b163`, then `0x21b070`), unless flag bit 1 keeps it while a sound of it plays. A freed loop's sounds end with it: the loop owner's alive callback (`0x21bf00`, table `0x44a110`) answers no once the loop's datum is gone, so the next `step` ends each `OwnerGone` and no next segment starts. A vehicle or object that goes takes its loop and its sound with it, and a music loop that goes (the main menu's, once the map has started) does not play its long segment out beside the next loop's. The same holds for a loop `0x1257b0` deletes with its map. The callback's other test, the owner's companion row (`+0x54`, byte `+3` negative), is not kept with the companions. Object sounds (`0x18aa0a`, `0x18ab4b`) and the start layer's loops (`0x21d932`: ambience, music, a tag start's `Mode::Update` each walk) reach their loops every tick.
+Each call that reaches a loop marks it touched (`Sounds::loop_touch`: retail stamps `+0x53` with the sound globals' frame byte `+0x7f`, `0x21a521`) and keeps the call's flag bit 1 (`+0x50` bit 1, `0x21abb0`). The phase, in a tick where a sound pass ran (the guest's object and dialogue passes set sound globals `+0x7e`, `0x18c121`, `0x22f843`, `0x248500`; retail tests it at `0x21b14d`, advances the frame stamp only then, `0x125cfa`, and the phase clears it as `0x125d0e` did), first frees every playing loop no call reached since the last such tick (`Sounds::free_unrefreshed_loops`, `0x21b0e0`'s first test at `0x21b163`, then `0x21b070`), unless flag bit 1 keeps it while a sound of it plays. A freed loop's sounds end with it: the loop owner's alive callback (`0x21bf00`, table `0x44a110`) answers no once the loop's datum is gone, so the next `step` ends each `OwnerGone` and no next segment starts.
+
+A vehicle or object that goes takes its loop and its sound with it, and a music loop that goes (the main menu's, once the map has started) does not play its long segment out beside the next loop's. The same holds for a loop `0x1257b0` deletes with its map. The callback's other test, the owner's companion row (`+0x54`, byte `+3` negative), is not kept with the companions. Object sounds (`0x18aa0a`, `0x18ab4b`) and the start layer's loops (`0x21d932`: ambience, music, a tag start's `Mode::Update` each walk) reach their loops every tick.
 
 Tag readers with no state (`0x218c60` length, `0x218e50` mouth sample, `0x221810` class) stay guest code: they read tags only.
 
@@ -382,7 +388,7 @@ Tag readers with no state (`0x218c60` length, `0x218e50` mouth sample, `0x221810
 
 ### Lifecycle
 
-`sim_sound::lifecycle` is `0x1253d0` and `0x125600`. Create counts at `[0x4e6374]` and works only on the first call; dispose only on the last. Create takes everything from the game-state allocator (`[0x510800]` base, `[0x510804]` used, `[0x510808]` the CRC-32 register of each size, `0x11cc20`'s inline body) and allocates no pool or channel records: those are the table's.
+`sim_sound::lifecycle` is `0x1253d0` and `0x125600`. Create counts at `[0x4e6374]` and works only on the first call; dispose only on the last. Create takes everything from `0x11cc20`'s arena (`[0x510800]` base, `[0x510804]` used, `[0x510808]` the CRC-32 register of each size, `0x11cc20`'s inline body) and allocates no pool or channel records: those are the table's. That arena is not the game-state block (`[0x4e6080]`), which the AI arrays and most systems allocate from through `[0x510c2c]`.
 
 | Global | What | Kept in guest memory for |
 |---|---|---|

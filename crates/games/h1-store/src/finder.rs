@@ -90,7 +90,7 @@ impl Finder for Halo1 {
     /// [`crate::preview_path`]): `<data>/tags/halo1/levels/<stem>/preview.png`.
     fn picture(&self, _source: &Found, stem: &str, data: &std::path::Path) -> Option<Vec<u8>> {
         let dir = data.join("tags").join(crate::key::Game::Halo1.dir());
-        std::fs::read(crate::preview_path(&dir, stem)?).ok()
+        hostfs::read(crate::preview_path(&dir, stem)?).ok()
     }
 }
 
@@ -130,11 +130,12 @@ mod tests {
                 MapDir {
                     path: PathBuf::from("pc"),
                     maps: vec![map("bloodgulch", head(PC_RETAIL_VERSION, 1)), map("a10", head(PC_RETAIL_VERSION, 0))],
+                    tocs: Vec::new(),
                 },
-                MapDir { path: PathBuf::from("ce"), maps: vec![map("mymap", head(CE_VERSION, 1))] },
+                MapDir { path: PathBuf::from("ce"), maps: vec![map("mymap", head(CE_VERSION, 1))], tocs: Vec::new() },
                 // A Halo 2 folder and a bare resource map: not Halo 1's.
-                MapDir { path: PathBuf::from("h2"), maps: vec![map("lockout", head(8, 1))] },
-                MapDir { path: PathBuf::from("res"), maps: vec![map("bitmaps", vec![0u8; 0x800])] },
+                MapDir { path: PathBuf::from("h2"), maps: vec![map("lockout", head(8, 1))], tocs: Vec::new() },
+                MapDir { path: PathBuf::from("res"), maps: vec![map("bitmaps", vec![0u8; 0x800])], tocs: Vec::new() },
             ],
         };
         let mut r = Registry::new();

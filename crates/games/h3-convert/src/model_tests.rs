@@ -117,6 +117,22 @@ fn a_part_naming_a_material_the_model_lacks_is_an_error() {
     assert!(e.contains("material 1 of 1"), "{e}");
 }
 
+/// A part with no material (-1), as the invisible blockers' meshes have
+/// in a model of no materials, draws nothing in Halo 3 and is left out;
+/// another negative index is still an error.
+#[test]
+fn a_part_with_no_material_is_left_out() {
+    let mut m = model(vec![mesh(2, false)]);
+    m.meshes[0].mesh.parts[0].material = -1;
+    m.materials.clear();
+    let h1 = to_halo1(&m, false).unwrap();
+    assert_eq!(h1.geometries.len(), 1);
+    assert!(h1.geometries[0].parts.is_empty());
+    assert!(h1.shaders.is_empty());
+    m.meshes[0].mesh.parts[0].material = -2;
+    assert!(to_halo1(&m, false).is_err());
+}
+
 #[test]
 fn halogram_decal_and_water_methods_draw_transparent() {
     for g in ["rmhg", "rmd ", "rmw "] {
@@ -157,7 +173,7 @@ fn the_materials_name_their_placeholder_shaders() {
 // The owner's disc.
 
 #[test]
-fn only_a_vacant_slot_can_use_indexed_geometry() {
+fn partially_populated_slots_are_not_vacant() {
     use h3_map::resource::ResourceEntry;
     let empty = ResourceEntry {
         parent: H3Id(u32::MAX), salt: u16::MAX, type_index: 0xff, flags: 0, words: [0; 3], bits: 0,
@@ -187,18 +203,62 @@ fn indexed_geometry_checks_every_byte_and_reports_ambiguity() {
         (name.to_owned(), data)
     };
     let mut notes = vec![];
-    assert!(indexed_buffers("mesh", 109, &[], &mut notes).is_err());
-    assert!(indexed_buffers("mesh", 109, &[row("short", vec![1; 23])], &mut notes).is_err());
+    assert!(indexed_buffers("mesh", 109, &[], None, &mut notes).is_err());
+    assert!(indexed_buffers("mesh", 109, &[row("short", vec![1; 23])], None, &mut notes).is_err());
     let mut changed = vec![1; 24];
     changed[23] = 2;
     let rows = [row("first", vec![1; 24]), row("second", changed)];
-    let error = indexed_buffers("mesh", 109, &rows, &mut notes).unwrap_err().to_string();
+    assert_ne!(geometry::buffer_hash(&rows[0].1).unwrap(), geometry::buffer_hash(&rows[1].1).unwrap());
+    let error = indexed_buffers("mesh", 109, &rows, None, &mut notes).unwrap_err().to_string();
     assert!(error.contains("first and second disagree"), "{error}");
     assert!(notes.is_empty());
     let rows = [row("first", vec![1; 24]), row("second", vec![1; 28])];
-    let buffers = indexed_buffers("mesh", 109, &rows, &mut notes).unwrap();
+    assert_eq!(geometry::buffer_hash(&rows[0].1).unwrap(), geometry::buffer_hash(&rows[1].1).unwrap());
+    let mut different_format = rows[0].1.clone();
+    different_format.definition[65] ^= 1;
+    assert_ne!(geometry::buffer_hash(&rows[0].1).unwrap(), geometry::buffer_hash(&different_format).unwrap());
+    let mut local = rows[0].1.clone();
+    local.primary = None;
+    let mut wrong = local.clone();
+    wrong.fixups.insert(80, Target::Primary(1));
+    assert!(indexed_buffers("mesh", 109, &rows, Some(&wrong), &mut notes).is_err());
+    wrong = local.clone();
+    wrong.definition[68] ^= 1;
+    assert!(indexed_buffers("mesh", 109, &rows, Some(&wrong), &mut notes).is_err());
+    assert!(notes.is_empty());
+    let buffers = indexed_buffers("mesh", 109, &rows, Some(&local), &mut notes).unwrap();
     assert_eq!(buffers.vertex[0].data, vec![1; 24]);
     assert!(notes[0].contains("first, second"));
+    assert!(notes[0].contains("SHA-256"));
+}
+
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_finale_stripped_geometry_matches_the_local_definition() {
+    let Some(path) = crate::tests::iso_path() else { return };
+    let open = || std::fs::File::open(&path).map(std::io::BufReader::new);
+    let mut set = h3_map::disc::open_set(open, "120_halo").unwrap();
+    let name = r"objects\gear\forerunner\power_core_for\power_core_for";
+    let id = set.main.find_tag(name, FourCc::new("mode").unwrap()).unwrap();
+    let zone = set.main.zone().unwrap();
+    let entry = &zone.resources[2723];
+    assert_eq!(entry.parent, id);
+    assert!(entry.stripped_geometry(&zone, &set.main.play().unwrap()));
+    assert!(read(&mut set, id, "halo3\\").is_err());
+    set.resources = Some(std::sync::Arc::new(h3_map::disc::resource_index(open, |e| eprintln!("{e}")).unwrap()));
+    let model = read(&mut set, id, "halo3\\").unwrap();
+    assert_eq!(model.path, name);
+    assert!(!model.meshes.is_empty());
+    assert!(model.losses.iter().any(|s| s.contains("geometry resource 2723: exact disc buffers")));
+
+    // Zero import checksums occur on both the populated and stripped copies.
+    // There is still a definition, and the streams must agree by hash.
+    let name = r"objects\powerups\pistol_ammo\pistol_ammo";
+    let id = set.main.find_tag(name, FourCc::new("mode").unwrap()).unwrap();
+    assert_eq!(set.main.read_typed(id).unwrap().root.int("import_info_checksum"), Some(0));
+    let model = read(&mut set, id, "halo3\\").unwrap();
+    assert_eq!(model.meshes.len(), 1);
+    assert!(model.losses.iter().any(|s| s.contains("geometry resource 1195: exact disc buffers")));
 }
 
 #[test]

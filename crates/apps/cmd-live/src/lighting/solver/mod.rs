@@ -5,13 +5,10 @@ mod input;
 pub(super) mod lamp;
 mod report;
 mod scene;
-pub(in crate::lighting) use scene::drawn_tris;
 mod solve;
 
 pub(in crate::lighting) use input::ClusterLookup;
-pub(in crate::lighting) use scene::{BspSkies, GiGeometry, SkyRecord, bsp_sky_lights, gi_geometry, receiver_to_sky};
-#[cfg(test)]
-pub(in crate::lighting) use scene::lighting_sky;
+pub(in crate::lighting) use scene::{BspSkies, GiGeometry, SkyRecord, bsp_sky_lights, gi_geometry, opaque_vertices, receiver_to_sky, structure_sections};
 
 use anyhow::{Context, Result, ensure};
 use assets::ResourceFiles;

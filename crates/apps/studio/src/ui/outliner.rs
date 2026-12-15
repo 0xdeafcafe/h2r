@@ -1,5 +1,9 @@
 //! The Map home's Outliner (the scenario's placements, then the
 //! selection's Properties) and the placement list shared with Find placements.
+//! The level sits on top as a compact card (a thumbnail, the name, one
+//! summary line and the description's first lines) with every fact in the
+//! **Level details** fold under it, so the placement search stays in reach
+//! (docs/apps/studio/editor-scenario.md, "The level card").
 use scenario_edit::{BlockKind, Scenario};
 
 pub(super) use crate::app::{commands::placement_matches as matches, tag_api::placement_label as label};
@@ -7,6 +11,7 @@ pub(super) use crate::app::{commands::placement_matches as matches, tag_api::pla
 use dear_imgui_rs::{TableColumnFlags, TableColumnWidth, TableFlags, Ui};
 use crate::app::{Action, App};
 use crate::theme;
+use crate::ui::controls;
 use crate::viewport::Gpu;
 
 impl super::Studio {
@@ -24,90 +29,197 @@ impl super::Studio {
         if let Some(c) = app.compare() {
             super::compare_banner(ui, c);
         }
-        // Keep the placement filter in reach. Reading the level card, script
-        // table and cinematic rows is only useful while the details are open.
-        if app.session.scenario().is_some() && theme::fold(ui, "Level details##outliner-level-details", false) {
-            self.map_header(ui, app, gpu);
-            level_facts(ui, app);
+        // The card stays a few lines high, so the placement filter is in
+        // reach; what reads more (the map's header, the scripts, the
+        // cutscenes, the bounds) waits in the details.
+        if app.session.scenario().is_some() {
+            self.level_card(ui, app, gpu);
         }
-        let selected = app.session.selected().is_some() || app.session.selected_volume().is_some()
-            || app.session.selected_surface().is_some() || app.session.selected_nav().is_some();
+        // The inspector's own check, so a sky, clouds or sun pick (which
+        // clears the placement selection) still shows its Properties.
+        let selected = super::inspector::has_scene_pick(app);
         if selected {
             super::interact::panel(ui, super::interact::Panel::Fields);
         }
         self.placement_picker(ui, app, actions, true);
-        if selected {
-            theme::group_header(ui, "Properties");
-            super::inspector::draw(ui, &self.fonts, app, &mut self.inspector);
+        if !selected {
+            self.placement_tools(ui, app, gpu, actions);
+            return;
         }
+        // Properties scroll on their own under the Hierarchy, their
+        // heading pinned: the two scroll regions stack, so no scrollbar
+        // sits beside another and the panel itself does not scroll.
+        theme::group_header(ui, "Properties");
+        let height = ui.content_region_avail()[1].max(4.0 * theme::row_h());
+        theme::fixed_pane(ui, "##outliner-properties", [0.0, height], || {
+            super::interact::panel(ui, super::interact::Panel::Fields);
+            super::inspector::draw(ui, &self.fonts, app, &mut self.inspector);
+            self.placement_tools(ui, app, gpu, actions);
+        });
+    }
+
+    /// The placing options, place tools and modeling under the Outliner.
+    fn placement_tools(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, actions: &mut Vec<Action>) {
         super::tool_options::placement_group(ui, app, &mut self.viewport);
         super::place_tools::section(ui, app);
         super::modeling::section(ui, app, &mut self.modeling, gpu, &mut self.map_list, actions);
     }
 }
 
+/// The card's text keeps this much beside the thumbnail; a row narrower
+/// than that leaves the thumbnail to the details.
+const CARD_TEXT_MIN: f32 = 120.0;
+/// The thumbnail's narrowest and widest, and its tallest.
+const THUMB_W: (f32, f32) = (48.0, 96.0);
+const THUMB_H_MAX: f32 = 64.0;
+/// The description's lines on the card; the details hold all of it.
+const CARD_LINES: usize = 2;
+/// The tallest the details' picture is.
+const PICTURE_H_MAX: f32 = 180.0;
+
+/// The card's thumbnail `[w, h]` for a picture of `pic` pixels in a row
+/// `avail` wide: 30 % of the row within [`THUMB_W`], no taller than
+/// [`THUMB_H_MAX`], its aspect kept. `None` with no picture, or where the
+/// text beside it would keep less than [`CARD_TEXT_MIN`].
+fn thumb_size(avail: f32, pic: Option<[u32; 2]>, gap: f32) -> Option<[f32; 2]> {
+    let [pw, ph] = pic?;
+    if pw == 0 || ph == 0 {
+        return None;
+    }
+    let aspect = ph as f32 / pw as f32;
+    let mut w = (avail * 0.3).clamp(THUMB_W.0, THUMB_W.1);
+    let mut h = w * aspect;
+    if h > THUMB_H_MAX {
+        h = THUMB_H_MAX;
+        w = h / aspect;
+    }
+    (avail - w - gap >= CARD_TEXT_MIN).then(|| [w.round(), h.round()])
+}
+
+/// The first `max` of `lines`, and whether any were left out.
+fn clip_lines(mut lines: Vec<String>, max: usize) -> (Vec<String>, bool) {
+    let cut = lines.len() > max;
+    lines.truncate(max);
+    (lines, cut)
+}
+
+/// A picture `[w, h]` across `avail`, no taller than `h_max`, its aspect
+/// kept and never grown past its pixels.
+fn fit_picture(avail: f32, [pw, ph]: [u32; 2], h_max: f32) -> [f32; 2] {
+    let (pw, ph) = (pw.max(1) as f32, ph.max(1) as f32);
+    let scale = (avail / pw).min(h_max / ph).min(1.0);
+    [(pw * scale).round(), (ph * scale).round()]
+}
+
 impl super::Studio {
-    /// The level's name, picture and description, then the map's own
-    /// facts. Read from the map's header and card, kept until the level or
-    /// its edits change (`app.session.world_rev`).
-    fn map_header(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>) {
+    /// The level's card: the thumbnail, the name in bold, one summary
+    /// line (BSPs and faces) and the description's first
+    /// [`CARD_LINES`] lines, whole on hover; then the **Level details**
+    /// fold. A narrow row keeps the text and leaves the thumbnail to the
+    /// details.
+    fn level_card(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>) {
         let Some(map) = app.loaded_map().map(str::to_owned) else { return };
-        let rev = app.session.world_rev();
-        if self.map_facts.as_ref().is_none_or(|(m, r, _)| *m != map || *r != rev) {
-            self.map_facts = Some((map.clone(), rev, app.map_facts()));
-        }
         let card = app.level_card().map(|c| (c.name.clone(), c.description.clone(), c.picture.clone()));
         let (name, description, picture) = card.unwrap_or_else(|| (map.clone(), String::new(), None));
+        let summary = app.level_outline().summary();
+        let gap = theme::space().item_spacing[0];
+        let avail = ui.content_region_avail()[0].max(1.0);
+        let thumb = thumb_size(avail, picture.as_ref().map(|p| [p.width, p.height]), gap);
+        let tex = match (thumb, &picture) {
+            (Some(_), Some(pic)) => self.map_list.picture(gpu, "outliner-level", pic),
+            _ => None,
+        };
+        let has_thumb = thumb.is_some() && tex.is_some();
+        if let (Some(size), Some(tex)) = (thumb, tex) {
+            ui.image(tex, size);
+            ui.set_item_tooltip(&name);
+            ui.same_line_with_spacing(0.0, gap);
+        }
+        let mut cut = false;
+        ui.group(|| {
+            let room = ui.content_region_avail()[0].max(1.0);
+            {
+                let _bold = ui.push_font(self.fonts.bold);
+                let shown = controls::fit_text(ui, &name, room);
+                ui.text(&shown);
+                if shown != name {
+                    ui.set_item_tooltip(&name);
+                }
+            }
+            theme::caption_label(ui, &controls::fit_text(ui, &summary, room));
+            if !description.is_empty() {
+                let lines = controls::wrap_value(&description, room, |s| ui.calc_text_size(s)[0]);
+                let (lines, more) = clip_lines(lines, CARD_LINES);
+                cut = more;
+                let last = lines.len().saturating_sub(1);
+                for (i, line) in lines.iter().enumerate() {
+                    let line = if more && i == last { theme::fit(ui, &format!("{line}{}", theme::ELLIPSIS), room) } else { line.clone() };
+                    ui.text_colored(theme::DIM, &line);
+                }
+            }
+        });
+        if cut {
+            ui.set_item_tooltip(&description);
+        }
+        if controls::page_section(ui, "outliner-level-details", "Level details", None, false) {
+            let picture = picture.filter(|_| !has_thumb);
+            self.level_details(ui, app, gpu, &map, picture, cut.then_some(description.as_str()));
+        }
+    }
+
+    /// The details under the card: the picture when the card had no room
+    /// for it, the whole description when the card cut it, then the map's
+    /// facts in one label column, each value wrapped. The map's header is
+    /// read once a level and edit (`app.session.world_rev`).
+    fn level_details(
+        &mut self,
+        ui: &Ui,
+        app: &mut App,
+        gpu: &mut Gpu<'_>,
+        map: &str,
+        picture: Option<std::sync::Arc<crate::app::map_pack::Picture>>,
+        description: Option<&str>,
+    ) {
         if let Some(pic) = picture
             && let Some(tex) = self.map_list.picture(gpu, "outliner-level", &pic)
         {
-            let fit = (ui.content_region_avail()[0] / pic.width.max(1) as f32).min(1.0);
-            ui.image(tex, [pic.width as f32 * fit, pic.height as f32 * fit]);
+            ui.image(tex, fit_picture(ui.content_region_avail()[0], [pic.width, pic.height], PICTURE_H_MAX));
         }
-        theme::bold_text(ui, &self.fonts, &name);
-        if !description.is_empty() {
-            ui.text_disabled(crate::ui::controls::fit_text(ui, &description, ui.content_region_avail()[0]));
-            if ui.is_item_hovered() {
-                ui.set_item_tooltip(&description);
+        if let Some(description) = description {
+            let _ink = ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::DIM);
+            ui.text_wrapped(description);
+        }
+        let rev = app.session.world_rev();
+        if self.map_facts.as_ref().is_none_or(|(m, r, _)| m != map || *r != rev) {
+            self.map_facts = Some((map.to_owned(), rev, app.map_facts()));
+        }
+        let counts = app.level_counts();
+        let facts = self.map_facts.as_ref().and_then(|(_, _, f)| f.as_ref());
+        // A value not read is dim, and says why.
+        let header = |read: Option<String>| read.ok_or_else(|| "Not read: the map file did not open".to_owned());
+        let rows: [(&str, &str, Result<String, String>); 9] = [
+            ("Scenario", "", header(facts.map(|f| f.scenario_path.clone()))),
+            ("Size", "MB", header(facts.map(|f| f.megabytes()))),
+            ("Checksum", "", header(facts.map(|f| f.checksum_hex()))),
+            ("Game types", "", header(facts.map(|f| match f.game_types.as_slice() {
+                [] => "None: no game type's markers are placed".to_owned(),
+                types => types.join(", "),
+            }))),
+            ("Dimensions", "wu", counts.size.map(|_| counts.size_words()).ok_or_else(|| counts.size_words())),
+            ("BSPs", "", Ok(counts.bsps.to_string())),
+            ("Faces", "", Ok(theme::thousands(counts.faces))),
+            ("Scripts", "", counts.scripts.map(|_| counts.scripts_words()).ok_or_else(|| counts.scripts_words())),
+            ("Cinematics", "", counts.cinematics.map(|_| counts.cinematics_words()).ok_or_else(|| counts.cinematics_words())),
+        ];
+        let labels: Vec<(&str, &str)> = rows.iter().map(|(l, u, _)| (*l, *u)).collect();
+        let column = controls::section_column(ui, &labels);
+        for (label, unit, value) in &rows {
+            match value {
+                Ok(v) => controls::fact_row(ui, label, unit, v, column, None),
+                Err(why) => controls::fact_row(ui, label, "", why, column, Some(theme::DIM)),
             }
         }
-        let Some((_, _, Some(facts))) = &self.map_facts else { return };
-        ui.spacing();
-        theme::kv(ui, "Scenario", &facts.scenario_path);
-        theme::kv(ui, "Size", &format!("{:.1} MB", f64::from(facts.size) / (1024.0 * 1024.0)));
-        theme::kv(ui, "Checksum", &format!("{:08X}", facts.checksum));
-        if !facts.game_types.is_empty() {
-            theme::kv(ui, "Game types", &facts.game_types.join(", "));
-        }
-        ui.spacing();
     }
-}
-
-fn level_facts(ui: &Ui, app: &mut App) {
-    app.sync_cinematics();
-    let groups = app.bsp_groups();
-    let faces: usize = groups.iter().map(|g| g.faces()).sum();
-    let mut bounds = scenario_edit::geometry::Bounds::EMPTY;
-    for geom in app.bsp_geoms().iter().filter(|g| !g.is_empty()) {
-        bounds.add(geom.min);
-        bounds.add(geom.max);
-    }
-    let size = if !bounds.is_empty() {
-        let [x, y, z] = std::array::from_fn(|i| bounds.max[i] - bounds.min[i]);
-        format!("{x:.0} × {y:.0} × {z:.0} wu")
-    } else {
-        "Size unavailable".into()
-    };
-    theme::kv(ui, "BSPs", &groups.len().to_string());
-    ui.text_disabled(format!("{size}   ·   {faces} faces"));
-    let count = |n: Option<usize>, noun: &str| match n {
-        Some(1) => format!("1 {noun}"),
-        Some(n) => format!("{n} {noun}s"),
-        None => format!("{noun}s unavailable"),
-    };
-    let scripts = app.scripts_loaded().ok().map(|l| l.entries.iter().filter(|e| e.kind != "global").count());
-    let cinematics = app.cinematics.rows.as_ref().and_then(|r| r.as_ref().ok()).map(Vec::len);
-    ui.text_disabled(format!("{}   ·   {}", count(scripts, "script"), count(cinematics, "cinematic")));
 }
 
 /// Fit short trees to their contents, and scroll long trees above Properties.
@@ -161,10 +273,12 @@ impl Columns {
     }
 }
 
-pub(super) fn instance_table(ui: &Ui, count: usize, cols: Columns) -> Option<impl Drop + '_> {
-    let height = table_height(ui, count.min(6));
+/// A block's placements as a table with no scroll of its own: the
+/// Hierarchy pane is the one scroll region around every block, so a long
+/// block never puts a second scrollbar beside the pane's.
+pub(super) fn instance_table(ui: &Ui, cols: Columns) -> Option<impl Drop + '_> {
     let n = 1 + usize::from(cols.ty) + usize::from(cols.team);
-    let table = ui.begin_table_with_sizing("##instances", n, TableFlags::SCROLL_Y, [0.0, height], 0.0)?;
+    let table = ui.begin_table_with_sizing("##instances", n, TableFlags::NONE, [0.0, 0.0], 0.0)?;
     ui.table_setup_column("Name", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(1.3)));
     if cols.ty {
         ui.table_setup_column("Type", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(1.0)));
@@ -172,7 +286,6 @@ pub(super) fn instance_table(ui: &Ui, count: usize, cols: Columns) -> Option<imp
     if cols.team {
         ui.table_setup_column("Team", TableColumnFlags::NONE, Some(TableColumnWidth::Fixed(ui.calc_text_size("Neutral")[0])));
     }
-    ui.table_setup_scroll_freeze(0, 1);
     theme::table_head(ui, &[]);
     Some(table)
 }
@@ -324,6 +437,36 @@ pub fn click(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_card_keeps_its_text_and_leaves_a_narrow_rows_thumbnail_to_the_details() {
+        let wide = [400, 225];
+        // A side panel: 30 % of the row, its aspect kept.
+        assert_eq!(thumb_size(300.0, Some(wide), 6.0), Some([90.0, 51.0]));
+        // Never wider than 96 nor taller than 64.
+        assert_eq!(thumb_size(900.0, Some(wide), 6.0), Some([96.0, 54.0]));
+        assert_eq!(thumb_size(900.0, Some([100, 200]), 6.0), Some([32.0, 64.0]));
+        // A row that would keep the text under 120 pt has no thumbnail.
+        assert_eq!(thumb_size(179.0, Some(wide), 6.0), None);
+        assert!(thumb_size(180.0, Some(wide), 6.0).is_some());
+        assert_eq!(thumb_size(300.0, None, 6.0), None);
+        assert_eq!(thumb_size(300.0, Some([0, 10]), 6.0), None);
+    }
+
+    #[test]
+    fn a_long_description_shows_its_first_lines_and_says_it_was_cut() {
+        let lines = |n: usize| (0..n).map(|i| format!("line {i}")).collect::<Vec<_>>();
+        assert_eq!(clip_lines(lines(5), CARD_LINES), (lines(2), true));
+        assert_eq!(clip_lines(lines(2), CARD_LINES), (lines(2), false));
+        assert_eq!(clip_lines(Vec::new(), CARD_LINES), (Vec::new(), false));
+    }
+
+    #[test]
+    fn the_details_picture_fits_the_width_and_never_grows() {
+        assert_eq!(fit_picture(200.0, [400, 225], 180.0), [200.0, 113.0]);
+        assert_eq!(fit_picture(900.0, [640, 360], 180.0), [320.0, 180.0]);
+        assert_eq!(fit_picture(900.0, [50, 20], 180.0), [50.0, 20.0]);
+    }
 
     #[test]
     fn a_narrow_block_keeps_its_whole_match_count() {

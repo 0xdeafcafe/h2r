@@ -1,7 +1,11 @@
 //! `dc5c0` ([`sim_objects::biped::movement_input`]) against the lifted body
 //! on one memory (`crate::lifted_diff`; needs `H2_XBE`, else each test
-//! passes without running). Every guest callee is a stub; the body, the
-//! definition, the out block and the frame's locals are compared, and each
+//! passes without running). `e0dc0` and `e4050` run in the lifted body;
+//! `dfa60` and `e59e0` run there too, and as kernels on the typed side
+//! (`e59e0` with `1cdcd0` answering 0, so it reads only the matrix's
+//! origin, which the stubs write; its own differential covers the rest).
+//! Other callees are stubs. The test compares the body, the
+//! definition, the out block and the frame's locals and each
 //! callee's registers and stack arguments. A seed fills the body, the
 //! definition and the frame with pseudo-random words, sets the words the
 //! input branches on and picks the stubs' answers; the movement state (the
@@ -10,6 +14,7 @@
 use guest_layout::datum::layout::DATA;
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, Regs, Ret};
 use guest_layout::points;
+use sim_objects::biped::movement_callees::addr as mc;
 use sim_objects::biped::movement_input::{self, FRAME_BYTES, addr as a};
 
 use crate::lifted_diff::{Case, Rng, STACK, Stub, Writes, check_masked, fill, put, putf};
@@ -30,6 +35,8 @@ const VIEW: u32 = 0x0064_3c00;
 const VIEW2: u32 = 0x0064_3d00;
 const VIEW3: u32 = 0x0064_3e00;
 const CELLS: u32 = 0x0064_4000;
+const CROUCH_TABLE: u32 = 0x0064_4300;
+const CROUCH: u32 = 0x0064_4400;
 const OBJECT: u32 = 0xe200_0001;
 const OBJECT2: u32 = 0xe200_0002;
 const TAG: u32 = 0xe3e3_0009;
@@ -55,7 +62,7 @@ fn check(seed: u32, state: u8) -> bool {
     fill(&mut w, BODY, 0x600, &mut rng);
     fill(&mut w, BODY2, 0x600, &mut rng);
     fill(&mut w, DEF, 0x300, &mut rng);
-    fill(&mut w, OUT, 0x100, &mut rng);
+    fill(&mut w, OUT, 0x180, &mut rng);
     fill(&mut w, VEC, 0x40, &mut rng);
     fill(&mut w, VIEW3, 0x80, &mut rng);
     fill(&mut w, CELLS, 0x200, &mut rng);
@@ -74,6 +81,7 @@ fn check(seed: u32, state: u8) -> bool {
     // The tick, the unit table, the unit's view chain and the vector the
     // unit's view falls back to.
     put(&mut w, 0x0051_0c54, CLOCK_AT);
+    w.push((CLOCK_AT + 2, 30u16.to_le_bytes().to_vec()));
     putf(&mut w, CLOCK_AT + 4, 0.0333);
     put(&mut w, 0x0051_e9b8, UNIT_TABLE);
     put(&mut w, UNIT_TABLE + 0x44, UNITS);
@@ -104,7 +112,9 @@ fn check(seed: u32, state: u8) -> bool {
     w.push((BODY + 0x3f9, vec![rng.pick(&[0, 1]) as u8]));
     w.push((BODY + 0x39d, vec![rng.pick(&[0, 1, 3]) as u8]));
     w.push((BODY + 0x34b, vec![rng.pick(&[0, 1]) as u8]));
-    w.push((BODY + 0x348, vec![rng.pick(&[0, 2, 0x80, 0x82]) as u8]));
+    w.push((BODY + 0x348, vec![rng.pick(&[0, 1, 2, 3, 0x80, 0x82]) as u8]));
+    put(&mut w, BODY + 0x14, u32::MAX);
+    w.push((BODY + 0x399, vec![3]));
     put(&mut w, BODY + 0x148, rng.pick(&[0, 1, 8, 0x800, 0x808, 9]));
     put(&mut w, BODY + 0x134, rng.pick(&[0, 1 << 23]));
     put(&mut w, BODY + 0x390, rng.pick(&[OBJECT2, u32::MAX]));
@@ -127,9 +137,31 @@ fn check(seed: u32, state: u8) -> bool {
         (0x0045_dc0c, 0.5),
         (0x0045_dbbc, 0.25),
         (0x0044_ae90, 0.75),
+        (0x0045_df20, 0.1),
+        (0x0045_e528, 1.0),
+        (0x0045_e0dc, 0.5),
+        (0x0044_aed4, 0.1),
+        (0x0045_dc5c, 0.5),
+        (0x0045_dbcc, -1.0),
     ] {
         putf(&mut w, at, v);
     }
+    // The part plays nothing, so the prepare stops before the animation's
+    // motion (`unit_differential`'s `movement_block` runs the turn). The
+    // blocks' debug bytes and globals.
+    put(&mut w, BODY + 0x300 + 0x68, u32::MAX);
+    put(&mut w, BODY + 0x300, rng.pick(&[0, u32::MAX]));
+    w.push((0x0046_fcc4, vec![0]));
+    w.push((0x0051_e9bc, vec![rng.pick(&[0, 1]) as u8]));
+    put(&mut w, CLOCK_AT + 8, rng.next());
+    put(&mut w, UNITS + UNIT_INDEX * 160 + 4, rng.pick(&[0, 2]));
+    put(&mut w, 0x0046_87b0, VEC);
+    // The crouch gate `dfa60`: the crouch record, the globals' element.
+    fill(&mut w, CROUCH, 0x21c * 2, &mut rng);
+    put(&mut w, BODY + 0x13c, rng.pick(&[u32::MAX, 1, 1]));
+    put(&mut w, mc::CROUCH_TABLE, CROUCH_TABLE);
+    put(&mut w, CROUCH_TABLE + 0x44, CROUCH);
+    put(&mut w, CELLS + 0x20 + 0xf4, CELLS + 0x180);
     let stubs = [
         Stub::new(a::POSITION, 0, 0, 0),
         Stub::new(a::TARGET_ROOT, 0, 0, OBJECT2),
@@ -139,21 +171,15 @@ fn check(seed: u32, state: u8) -> bool {
         Stub::new(a::SWEEP, 6, 24, rng.pick(&[0, 1])),
         Stub::new(a::SEAT_CLEARANCE, 2, 8, 0),
         Stub::new(a::SEAT_AIM, 3, 12, 0),
-        Stub { xmm0: rng.pick(&[0, 0.5f32.to_bits(), 1.0f32.to_bits()]), ..Stub::new(a::CROUCH_GATE, 0, 0, 0) },
+        Stub { xmm0: rng.pick(&[0, 0.5f32.to_bits(), 1.0f32.to_bits()]), ..Stub::new(mc::CURVE, 0, 0, 0) },
         Stub { xmm0: rng.pick(&[0, 0.5f32.to_bits(), 1.0f32.to_bits()]), ..Stub::new(a::IMPORT_FRACTION, 0, 0, 0) },
-        Stub::new(a::CROUCH_FORCED, 0, 0, rng.pick(&[0, 1])),
-        Stub::new(a::VECTORS, 0, 0, 0),
-        Stub::new(a::POST_STATE_GATE, 0, 0, rng.pick(&[0, 1])),
+        // `e59e0`'s matrix origin (`ESP` at the call less `34` plus `28`).
+        Stub { effect: Some((t - 0x10, rng.next())), second: Some((t - 0xc, rng.next())), ..Stub::new(mc::WORLD_MATRIX, 1, 4, 0) },
+        Stub { effect: Some((t - 8, rng.next())), ..Stub::new(mc::BLOCK_FRAME, 2, 8, 0) },
         Stub { xmm0: rng.pick(&[0, 0.5f32.to_bits(), 1.0f32.to_bits()]), ..Stub::new(a::NORMALIZE, 0, 0, 0) },
         Stub::new(a::REFERENCE, 0, 0, 0),
         Stub::new(a::BODY_VELOCITY, 0, 0, 0),
         Stub::new(a::COMPONENT, 0, 0, VEC),
-        Stub::new(a::PREPARE, 21, 0x54, rng.pick(&[0, 1, 0x1234_5678])),
-        Stub::new(a::STATE1, 4, 16, 0),
-        Stub::new(a::STATE2, 2, 8, 0),
-        Stub::new(a::STATE3, 2, 8, 0),
-        Stub { edx_low: true, ..Stub::new(a::STATE4, 1, 4, 0) },
-        Stub::new(a::STATE5, 2, 8, 0),
         Stub { xmm0: rng.pick(&[0, 0.5f32.to_bits(), 1.0f32.to_bits()]), ..Stub::new(a::DIFFICULTY_SCALE, 1, 4, 0) },
     ];
     let case = Case {
@@ -164,7 +190,7 @@ fn check(seed: u32, state: u8) -> bool {
         stubs: &stubs,
         // The frame lowest 0x10 bytes hold retail pushed callee-saved registers
         // (the caller's, dead after return); the kernel has none to spill.
-        watch: &[(t + 0x10, FRAME_BYTES - 0x10), (BODY, 0x600), (BODY2, 0x600), (OUT, 0x100), (CELLS, 0x200)],
+        watch: &[(t + 0x10, FRAME_BYTES - 0x10), (BODY, 0x600), (BODY2, 0x600), (OUT, 0x180), (CELLS, 0x200)],
     };
     check_masked(&format!("dc5c0 seed {seed} state {state}"), &case, &entry_fn, 0)
 }

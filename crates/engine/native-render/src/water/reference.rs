@@ -93,9 +93,9 @@ pub fn compose(scene: [f32; 3], refraction: [f32; 3], reflection: [f32; 3], diff
     })
 }
 
-/// The surface's colour under the atmosphere: `lit * extinction + inscatter
-/// * exposure` (`lit` is exposed; the inscatter is not, as the atmosphere
-/// is added before the exposure).
+/// The surface's colour under the atmosphere: `lit * extinction +
+/// inscatter * exposure` (`lit` is exposed; the inscatter is not, as the
+/// atmosphere is added before the exposure).
 pub fn fogged(lit: [f32; 3], extinction: [f32; 3], inscatter: [f32; 3], exposure: f32) -> [f32; 3] {
     std::array::from_fn(|i| lit[i] * extinction[i] + inscatter[i] * exposure)
 }

@@ -116,7 +116,7 @@ pub(crate) struct SortedH1 {
 /// the sorted list ([`h3_render::world::sort_key`]).
 pub(crate) struct SortedH3 {
     pub key: native_render::layer_sort::SortKey,
-    pub part: (Owner, u8),
+    pub part: (Owner, u32),
 }
 
 impl ObjectTransparents {
@@ -271,7 +271,7 @@ fn display_factor() -> f32 {
 #[derive(Clone)]
 enum LayerRun {
     /// Structure parts, drawn by the world's layer set.
-    World(Vec<(Owner, u8)>),
+    World(Vec<(Owner, u32)>),
     /// Object pass draws, each with its model.
     Objects(Vec<(u32, PlannedDraw)>),
 }
@@ -368,7 +368,7 @@ impl LayerViewPass {
         })
     }
 
-    fn world_runs(&self) -> impl Iterator<Item = &[(Owner, u8)]> {
+    fn world_runs(&self) -> impl Iterator<Item = &[(Owner, u32)]> {
         self.runs.iter().filter_map(|r| match r {
             LayerRun::World(parts) => Some(parts.as_slice()),
             LayerRun::Objects(_) => None,
@@ -745,7 +745,7 @@ impl LayerViewPass {
     /// One run of structure parts, from the world's layer set, unculled,
     /// from the cull the runs before it left (`cull`).
     fn world_run(
-        &self, t: &ExternalAttachments, view: &ViewInputs, selected: &[(Owner, u8)],
+        &self, t: &ExternalAttachments, view: &ViewInputs, selected: &[(Owner, u32)],
         cull: &mut native_render::fog_gpu::RunningCull, colour: Option<&wgpu::TextureView>,
     ) -> Result<ExternalDraws, &'static str> {
         let ready = self.ready.as_ref().ok_or("world geometry unavailable")?;
@@ -775,7 +775,16 @@ impl LayerViewPass {
         }
         lit.set_debug_grey(native_render::debug_mode::objects_grey());
         let atmosphere = if self.objects_pass == Pass::Objects && native_render::surface_fog::object_layer(self.layer) {
-            native_render::surface_fog::current()
+            let camera = native_render::surface_fog::current();
+            if self.layer == native_render::frame_graph::reflections::LAYER {
+                native_render::surface_fog::scene_scale(t.lighting, camera)
+            } else {
+                camera
+            }
+        } else if self.objects_pass == Pass::TransparentObjects && self.layer == native_render::layers_load::TRANSPARENT_LAYER {
+            // The sorted handler draws reflective panes over the lit scene.
+            // Only bitmap cubes opt in. Leave the handler's own fog alone.
+            native_render::surface_fog::scene_scale(t.lighting, None)
         } else {
             None
         };
@@ -879,7 +888,7 @@ impl LayerViewPass {
             let lens = native_render::camera::display_camera(camera, display_factor());
             let [x, y, width, height] = [0.0, 0.0, t.size.0 as f32, t.size.1 as f32];
             let occlusion = Some((t.depth.texture(), &lens, PassViewport { x, y, width, height }, self.token));
-            let world_runs: Vec<&[(Owner, u8)]> = self.world_runs().collect();
+            let world_runs: Vec<&[(Owner, u32)]> = self.world_runs().collect();
             let mut guard = ready.gpu();
             let gpu = guard.as_mut().ok_or("world geometry unavailable")?;
             let (world, dispatch) = gpu.culled_layer_draws(

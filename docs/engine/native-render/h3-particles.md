@@ -130,7 +130,7 @@ Halo 3 particles reuse the Halo 2 particle stage ([native-particles.md](objects/
 | `particle_system::Definition`, `Property`, `ColourProperty` | extended with Halo 3's inputs and its seven look and emitter per-particle properties ("Open choices" 4) |
 | `particle_compute.wgsl` integration | gains Halo 3's physics and collider movements |
 | `particle_draw.wgsl` billboard, sprite table, `Blend`, distortion run | Halo 3's billboard styles and option set join as cases; `Blend` gains maximum, multiply add, the two `add_src_times_*`, inverse alpha and premultiplied alpha (`add_src_times_srcalpha` is 232 of Guardian's 482) |
-| `particle_set::System`, publish, `frame_graph/particles.rs` | one published system per Halo 3 system; slot 9 (`ViewSlot::Transparents`); eyes share one update |
+| `particle_set::System`, publish, `frame_graph/particles.rs` | one published system per Halo 3 system; slot 9 (`ViewSlot::Transparents`), at the sorted list's effects place, after its Halo 3 glass; eyes share one update |
 | `effect_bitmaps`, `SpriteBitmap` | Halo 3 sprites as converted `bitm` |
 | `h3::probe::Probes`, `h3` fog and exposure constants | the `lighting` (probe order 0 or 3) and `fog` options, the exposure divide |
 | `ribbons` stage | contrails, light volumes and beams when they come ("Halo 1 and Halo 2 later") |

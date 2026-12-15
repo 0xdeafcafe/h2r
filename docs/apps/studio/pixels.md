@@ -101,7 +101,8 @@ Shaded is not the game's look: no shader program, combiner, blend, alpha, specul
 ```
 ┌ Pixels ─────────────────────────────────────────────────────────────────────┐
 │ (✎)(▭)(▮)(⌖) │ (↶)(↷) │ [Size ▓▓▓░░] [Hardness ▓▓▓▓░] ■                   │
-│ ┌ Fit 1:1 (Colour|Alpha|Both) UV 64% ──────────┐ ┌ In use · 3              ┐ │
+│ 59 images  [▣][▣][▣][▣] … 0 · 256 x 256 · Dxt5   1 · 64 x 64 · Dxt1 …          │
+│ ┌ Fit 1:1 (Colour|Alpha|Both) UV 64% ──────────┐ ┌ Drawn by 3 … in ascension┐ │
 │ │                                              │ │ (Mapping|Shaded|Render…)│ │
 │ │                                              │ │ Bump map: lit normals   │ │
 │ │                                              │ │ [crate_a…] Next         │ │
@@ -117,8 +118,9 @@ Shaded is not the game's look: no shader program, combiner, blend, alpha, specul
 
 | Part | Does |
 |---|---|
-| tool strip | The four pens as drawn icons in one run (Brush, Erase, Fill, Picker; the name is the tooltip), a hairline, Undo and Redo as icon tools that grey with their reason, a hairline, then the brush as bars (`controls::value_bar` Size 1 to 128 px and Hardness 0 to 1; Fill shows `controls::count_bar` Tolerance 0 to 255 instead) and the colour as one `controls::swatch`. A bar's number shows only on hover or while dragged; a double-click types one |
-| view strip | **Fit** and **1:1**, the channels as a segment (**Colour** is opaque and the default, **Alpha** shows the alpha as grey, **Both** draws the colour over a checker), UV wires, and the zoom read out. The image stays fitted as the pane resizes until the wheel or **1:1** zooms it |
+| tool strip | The four pens as drawn icons in one run (Brush, Erase, Fill, Picker; the name is the tooltip), a hairline, Undo and Redo as icon tools that grey with their reason, a hairline, then the brush as bars (`controls::value_bar` Size 1 to 128 px and Hardness 0 to 1; Fill shows `controls::count_bar` Tolerance 0 to 255 instead) and the colour as one `controls::swatch`. A bar's number sits in its own well at the right; a double-click types one |
+| image strip | For a bitmap of the open map with more than one image: a thumbnail per image with its index, size and format (`StripImage::caption`, from `App::tag_media`), one decoded a frame; a click selects `images[n]` in Fields and Bytes (`NavAction::Go`). The document Pixels paints is image 0 |
+| view strip | **Fit** and **1:1**, the channels as a segment (**Colour** is opaque and the default, **Alpha** shows the alpha as grey, **Both** draws the colour over a checker), UV wires, and the zoom read out. The image opens at 1:1 when it fits the room and fitted when it does not (`open_zoom`), and keeps that as the pane resizes until the wheel, **Fit** or **1:1** zooms it |
 | canvas | the image as one texture at its zoom, every texel; wheel zooms; a drag is one stroke; the mip chosen shows read-only; the UV edges of the model open in the Modeling tool's edit mode (`pixels_wires`, from `session.mesh(active)`) are drawn over it |
 | In use | the 3D preview. **Mapping**, **Shaded** and a greyed **Rendered** (its tooltip says why) as a segment; under it the slot the bitmap fills (its tooltip lists what the mode leaves out). A button names the subject (its tooltip says why it is shown) and opens a picker with a search over the users (**In this scenario**, **Elsewhere in the map**, each tooltip naming the render model and the shaders) and the test shapes; **Next** walks the users. Under the picture, the triangles showing the bitmap and **Open**, which opens the object beside the bitmap (that view draws the map's bitmaps, not the unsaved paint). Beside the canvas while the canvas keeps 480 points, under it otherwise, both in view (`ui::pixels::layout`). Double-click resets the view |
 | Layers | one row per layer: an eye toggle, the name (faint while hidden), the active one selected; Add and Remove as icon tools (layer 0 stays) |

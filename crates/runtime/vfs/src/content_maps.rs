@@ -2,12 +2,12 @@
 
 use std::{
     collections::{BTreeMap, HashMap},
-    fs::File,
     io::{self, Read, Seek, SeekFrom},
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
 
+use std::fs::File;
 use content::{
     BaseRef, Data, Library, MapId, Package,
     patch::{FileSource, Overlay, Source},
@@ -68,6 +68,13 @@ impl ContentMaps {
             .unwrap_or_else(|e| e.into_inner())
             .get(&path.to_ascii_lowercase())
             .cloned()
+    }
+
+    /// The package served as the map `name` (its alias, else its base
+    /// map's name), when exactly one is.
+    pub fn by_name(&self, name: &str) -> Option<ContentMap> {
+        let path = self.path_for_name(name)?;
+        self.get(&path)
     }
 
     pub(crate) fn path_for_name(&self, name: &str) -> Option<String> {

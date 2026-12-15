@@ -1,0 +1,1370 @@
+//! The game worker is the sole writer. No Rush calls and no shared locks
+//! held across geometry work, game waits, or publication.
+use super::{
+    Config, MenuOptions, Shared,
+    creative::{Counts, Director},
+    gate::{Action, Decision, Plan, Zone},
+    place::{self, MAX_INDEX, Place},
+    watch::{Watch, remember},
+};
+use crate::director::{
+    expedition::{
+        driver::{self, Sample},
+        publish::publish_while,
+    },
+    obs::GameLink,
+};
+use serde_json::{Value, json};
+use std::{collections::VecDeque, sync::mpsc::SyncSender};
+
+const ENCOUNTER: &str = "incursion.encounter";
+const STATUS: &str = "incursion.status";
+
+#[derive(Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum NativeRole {
+    Crew,
+    Defender,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+struct NativeIdentity {
+    role: NativeRole,
+    slot: u8,
+    squad: u16,
+    actor: u32,
+    unit: u32,
+    team: u8,
+    class_row: u16,
+    character: u16,
+    opposed_to_player: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, serde::Deserialize)]
+struct NativeActor {
+    #[serde(flatten)]
+    id: NativeIdentity,
+    position: [f32; 3],
+    alive: bool,
+}
+
+#[derive(Clone, Copy)]
+struct NativeEncounter {
+    index: u32,
+    commit: u64,
+    generation: u64,
+    landings: [[f32; 3]; 2],
+    placement: Option<[NativeActor; 2]>,
+    roster: Option<[NativeActor; 2]>,
+}
+
+impl NativeEncounter {
+    fn sample(&mut self, status: &Value, epoch: u64) -> Result<(), String> {
+        let n = &status["native"];
+        if status["mode"] != "native"
+            || status["traversal"] != false
+            || status["phase"] != "active"
+            || n["phase"] != "active"
+            || status["epoch"] != epoch
+            || status["index"] != self.index
+            || n["commit"] != self.commit
+            || n["generation"] != self.generation
+            || n["mobile"] != false
+            || n["retired"] != false
+            || !status["error"].is_null()
+            || !n["error"].is_null()
+        {
+            let reason = status["error"]
+                .as_str()
+                .or_else(|| n["error"].as_str())
+                .or_else(|| status["native_refusal"].as_str())
+                .unwrap_or("missing or stale native receipt");
+            return Err(format!("Native Incursion unavailable: {reason}"));
+        }
+        let mut actors: [NativeActor; 2] = serde::Deserialize::deserialize(&n["actors"])
+            .map_err(|e| format!("invalid native roster: {e}"))?;
+        actors.sort_by_key(|a| a.id.slot);
+        let [crew, defender] = actors.map(|a| a.id);
+        let first = 2 * (self.index - 1);
+        let alive = actors.iter().filter(|a| a.alive).count();
+        let salted = |id: u32| id >> 16 != 0 && id as u16 != u16::MAX;
+        if u32::from(crew.slot) != first
+            || u32::from(defender.slot) != first + 1
+            || crew.role != NativeRole::Crew
+            || defender.role != NativeRole::Defender
+            || crew.opposed_to_player
+            || !defender.opposed_to_player
+            || crew.team >= 8
+            || defender.team != if crew.team == 0 { 1 } else { 0 }
+            || crew.squad == defender.squad
+            || crew.actor as u16 == defender.actor as u16
+            || crew.unit as u16 == defender.unit as u16
+            || crew.class_row != defender.class_row
+            || crew.character != defender.character
+            || actors.iter().any(|a| {
+                !salted(a.id.actor)
+                    || !salted(a.id.unit)
+                    || a.id.squad == u16::MAX
+                    || a.id.character == u16::MAX
+                    || a.id.class_row == u16::MAX
+                    || !a.position.iter().all(|v| v.is_finite())
+            })
+            || n["alive"] != alive
+            || status["alive"] != alive
+        {
+            return Err("invalid native roster or living count".into());
+        }
+        // A recovered Start can arrive several ticks late. Verify arrival
+        // against the frozen host receipt, even on our first observation.
+        let mut placement: [NativeActor; 2] = serde::Deserialize::deserialize(&n["placement"])
+            .map_err(|e| format!("missing native placement: {e}"))?;
+        placement.sort_by_key(|a| a.id.slot);
+        if self.placement.is_some_and(|p| p != placement)
+            || placement.iter().zip(&actors).any(|(a, b)| a.id != b.id)
+        {
+            return Err("native roster differs from placement receipt".into());
+        }
+        for (actor, at) in placement.iter().zip(self.landings) {
+            let [x, y, z] = actor.position;
+            if !actor.alive
+                || !actor.position.iter().all(|v| v.is_finite())
+                || (x - at[0]).hypot(y - at[1]).hypot(z - at[2]) > 1.0
+            {
+                return Err(format!(
+                    "unverified native landing for slot {}",
+                    actor.id.slot
+                ));
+            }
+        }
+        if let Some(previous) = self.roster
+            && previous
+                .iter()
+                .zip(&actors)
+                .any(|(old, new)| old.id != new.id || !old.alive && new.alive)
+        {
+            return Err("native roster changed identity or revived a member".into());
+        }
+        self.placement = Some(placement);
+        self.roster = Some(actors);
+        Ok(())
+    }
+
+    fn retire(self, link: &mut dyn GameLink, epoch: u64) -> Result<Value, String> {
+        let Self { index, commit, .. } = self;
+        let confirmed = |reply: &Value| {
+            reply["epoch"] == epoch
+                && reply["index"] == index
+                && reply["native"]["commit"] == commit
+                && reply["native"]["retired"] == true
+        };
+        let error = match link.call(
+            ENCOUNTER,
+            json!({"action":"stop","epoch":epoch,"index":index,"commit":commit}),
+        ) {
+            Ok(reply) if confirmed(&reply) => return Ok(reply),
+            Ok(_) => "missing native retirement receipt".to_string(),
+            Err(error) => error,
+        };
+        // A lost response can follow a completed erase. Recover the full
+        // receipt because it can also carry a late encounter failure.
+        if let Ok(reply) = link.call(STATUS, json!({"epoch":epoch,"index":index}))
+            && confirmed(&reply)
+        {
+            return Ok(reply);
+        }
+        Err(format!(
+            "native retirement unconfirmed for index {index}, commit {commit}: {error}"
+        ))
+    }
+}
+
+fn native_intent(place: &Place, counts: &Value, index: u32) -> Result<NativeEncounter, String> {
+    let corridor = &place.report["checks"]["native_corridor"];
+    let walk = &counts["walk"];
+    let commit = counts["commit"]
+        .as_u64()
+        .filter(|n| *n > 0)
+        .ok_or("missing native region receipt")?;
+    let generation = walk["generation"]
+        .as_u64()
+        .filter(|n| *n > 0)
+        .ok_or("missing native walk generation")?;
+    if generation != commit || walk["index"] != index || walk["y"] != place.deck[1] as i32 {
+        return Err("wrong native walk binding".into());
+    }
+    for key in ["surfaces", "sectors"] {
+        let refs: [u16; 5] = serde::Deserialize::deserialize(&walk[key])
+            .map_err(|_| format!("missing native walk {key}"))?;
+        if refs
+            .iter()
+            .enumerate()
+            .any(|(i, r)| *r == u16::MAX || refs[..i].contains(r))
+        {
+            return Err(format!("invalid native walk {key}"));
+        }
+    }
+    let landing = |key: &str| -> Result<[f32; 3], String> {
+        let point = |data: &Value| {
+            serde_json::from_value::<[f32; 3]>(data[key].clone())
+                .map_err(|_| format!("missing native {key}"))
+        };
+        let a = point(walk)?;
+        let b = point(corridor)?;
+        if a.into_iter()
+            .zip(b)
+            .any(|(x, y)| !x.is_finite() || !y.is_finite() || (x - y).abs() > 0.06)
+        {
+            return Err(format!("native {key} does not match solved ground"));
+        }
+        Ok(a)
+    };
+    // The lower stores floor shares dispatch XY. Both elevations must
+    // match the independently solved crossing before any web is cut.
+    for key in ["start", "deck", "below"] {
+        landing(key)?;
+    }
+    Ok(NativeEncounter {
+        index,
+        commit,
+        generation,
+        landings: [landing("crew")?, landing("defender")?],
+        placement: None,
+        roster: None,
+    })
+}
+
+fn require_traversal(status: &Value) -> Result<(), String> {
+    if status["phase"] == "traversal"
+        && status["traversal"] == true
+        && status["traversal_ready"] != false
+    {
+        return Ok(());
+    }
+    let reason = status["error"]
+        .as_str()
+        .or_else(|| status["phase"].as_str())
+        .unwrap_or("host did not confirm traversal");
+    Err(format!("Incursion traversal unavailable: {reason}"))
+}
+
+// The control is in the centre aisle, behind the window sill. Continue
+// the pilot's checked walk to the near dispatch window. The reverse order
+// follows the same waypoints back through the aisle and down the ramp.
+fn deck_route(place: &Place, traversal: bool) -> Vec<[f32; 3]> {
+    let mut route = place.to_deck.clone();
+    if !traversal {
+        let [x, y, z] = place.deck;
+        route.push([x - 3., y - y.signum() * 6., z]);
+    }
+    route
+}
+
+// Historical pilot only. A living patrol must have reached its post and
+// have a clear line across the solved static world. This is an opportunity
+// to notice the player, not a claim about native perception or facing.
+fn pilot_contact(place: &Place, status: &Value, player: [f32; 3]) -> bool {
+    status["alive"].as_u64().is_some_and(|n| n > 0)
+        && status["enemies"].as_array().is_some_and(|rows| {
+            rows.iter().any(|row| {
+                row["alive"] == true
+                    && row["arrived"] == true
+                    && serde_json::from_value::<[f32; 3]>(row["position"].clone())
+                        .is_ok_and(|pos| clear_view(place, pos, player))
+            })
+        })
+}
+
+fn clear_view(place: &Place, [x, y, z]: [f32; 3], [a, b, c]: [f32; 3]) -> bool {
+    let (dx, dy, dz) = (a - x, b - y, c - z);
+    let distance = dx.hypot(dy).hypot(dz);
+    if !(6.0..=45.0).contains(&distance) {
+        return false;
+    }
+    let eye = z + 0.6;
+    // Clip the eye segment against each convex solid, including thin walls.
+    for hull in place.instances.iter().flat_map(|i| &i.hulls) {
+        let (mut enter, mut leave) = (0f32, 1f32);
+        let blocked = hull.planes.iter().all(|&[nx, ny, nz, d]| {
+            let gap = d - (nx * x + ny * y + nz * eye);
+            let slope = nx * dx + ny * dy + nz * dz;
+            if slope > 0. {
+                leave = leave.min(gap / slope);
+            } else if slope < 0. {
+                enter = enter.max(gap / slope);
+            } else {
+                return gap >= 0.;
+            }
+            enter <= leave
+        });
+        if blocked {
+            return false;
+        }
+    }
+    // Half-unit terrain grid. Use the higher corner on each crossed cell.
+    let steps = (distance * 4.).ceil() as usize;
+    (0..=steps).all(|i| {
+        let t = i as f32 / steps as f32;
+        let (u, v) = (x + t * dx, y + t * dy);
+        let at = [(u / 32.).floor() as i32, (v / 32.).floor() as i32];
+        let Some(patch) = place.patches.iter().find(|p| p.at == at) else {
+            return false;
+        };
+        let col = ((u.rem_euclid(32.) * 2.) as usize).min(63);
+        let row = ((v.rem_euclid(32.) * 2.) as usize).min(63);
+        (row..=row + 1).all(|r| (col..=col + 1).all(|k| patch.z(k, r) < eye + t * dz))
+    })
+}
+
+struct Prepared {
+    place: Place,
+    plan: Plan,
+    source: &'static str,
+    decision: Option<u64>,
+}
+
+impl Prepared {
+    fn spare(index: u32, menu: MenuOptions) -> Result<Option<Self>, String> {
+        if index > MAX_INDEX {
+            return Ok(None);
+        }
+        let mut plan = Plan::default();
+        menu.apply(index, &mut plan, None);
+        let place = place::build(index, &plan.design)?;
+        Ok(Some(Self {
+            place,
+            plan,
+            source: "fallback",
+            decision: None,
+        }))
+    }
+}
+
+// The destination is already committed and recorded. Only the outgoing
+// portal can change here. Never retry a lost acknowledgement with a spare.
+fn open_portal(
+    link: &mut dyn GameLink,
+    shared: &Shared,
+    epoch: u64,
+    index: u32,
+    webs: &[String],
+    counts: &mut Value,
+    mut native: Option<&mut NativeEncounter>,
+) -> Result<bool, String> {
+    use crate::director::expedition::publish::remove_web;
+
+    for id in webs {
+        if !shared.lock().unwrap().active() {
+            return Ok(false);
+        }
+        let receipt = remove_web(link, epoch, id)?;
+        // Keep the full region totals and walk binding, but advance the
+        // tick and nonce together. A stop cannot erase an acknowledged cut.
+        counts["at"] = receipt["at"].clone();
+        counts["commit"] = receipt["commit"].clone();
+        counts["live_instances"] = receipt["live_instances"].clone();
+        let mut state = shared.lock().unwrap();
+        state.info["counts"] = counts.clone();
+        state.record(json!({"kind":"portal","index":index,"released":id,"counts":receipt}));
+        if let Some(owned) = native.as_deref_mut() {
+            let commit = counts["commit"]
+                .as_u64()
+                .filter(|n| *n > 0)
+                .ok_or_else(|| format!("missing native region commit after removing {id}"))?;
+            if commit <= owned.commit {
+                return Err(format!("stale native region commit after removing {id}"));
+            }
+            owned.commit = commit;
+        }
+    }
+    Ok(shared.lock().unwrap().active())
+}
+
+struct Run {
+    epoch: u64,
+    traversal: bool,
+    native: bool,
+    // The host can still own the previous pair after self.index advances.
+    native_encounter: Option<NativeEncounter>,
+    revision: u64,
+    index: u32,
+    place: Place,
+    current: Option<Plan>,
+    journey_counts: Counts,
+    pending: Option<(Prepared, Counts)>,
+    spare: Option<Prepared>,
+    encounter: Value,
+    watch: Watch,
+    director: Option<Director>,
+    redirect_zone: Option<Zone>,
+    recent: VecDeque<Value>,
+}
+
+impl Run {
+    fn new(epoch: u64, config: &Config) -> Result<Self, String> {
+        let place = place::canyon()?;
+        Ok(Self {
+            epoch,
+            traversal: config.traversal,
+            native: config.native,
+            native_encounter: None,
+            revision: 0,
+            index: 0,
+            journey_counts: Counts::default().including(&place)?,
+            place,
+            current: None,
+            pending: None,
+            spare: Prepared::spare(1, config.menu)?,
+            encounter: Value::Null,
+            watch: Watch::default(),
+            director: config.neural_seed.map(|_| Director::new(config.menu)),
+            redirect_zone: None,
+            recent: VecDeque::new(),
+        })
+    }
+
+    fn live(&self) -> bool {
+        self.index > 0 && !self.encounter.is_null() && self.encounter["phase"] != "bypass"
+    }
+
+    fn retire(
+        &mut self,
+        link: &mut dyn GameLink,
+        shared: &Shared,
+        previous: Option<u32>,
+    ) -> Result<(), String> {
+        let stop_error = |error: &String| {
+            shared
+                .lock()
+                .unwrap()
+                .record(json!({"kind":"stop_error","error":error}));
+        };
+        if let Some(owned) = self.native_encounter {
+            let reply = owned.retire(link, self.epoch).inspect_err(stop_error)?;
+            // Cleanup is final even if the host failed while we published.
+            // Release this nonce before propagating the encounter failure.
+            self.native_encounter = None;
+            let native = &reply["native"];
+            if reply["phase"] != "stopped"
+                || native["phase"] != "stopped"
+                || !reply["error"].is_null()
+                || !native["error"].is_null()
+            {
+                let reason = reply["error"]
+                    .as_str()
+                    .or_else(|| native["error"].as_str())
+                    .unwrap_or("unexpected terminal phase");
+                let error = format!(
+                    "native encounter failed for index {}, commit {}: {reason}",
+                    owned.index, owned.commit
+                );
+                shared
+                    .lock()
+                    .unwrap()
+                    .record(json!({"kind":"encounter_error",
+                    "index":owned.index,"error":error,"status":reply}));
+                return Err(error);
+            }
+        } else if !self.native
+            && let Some(index) = previous
+        {
+            link.call(
+                ENCOUNTER,
+                json!({"action":"stop","epoch":self.epoch,"index":index}),
+            )
+            .inspect_err(stop_error)?;
+        }
+        Ok(())
+    }
+
+    fn exclude_visit(&self, sample: &Sample) -> bool {
+        if !self.live() {
+            return false;
+        }
+        let status = &self.encounter;
+        let stale = status["at"]["map_ticks"]
+            .as_u64()
+            .is_none_or(|t| t.abs_diff(sample.tick) > 30);
+        let holding = status["objective_complete"] != true
+            && status["progress"].as_f64().is_some_and(|p| p > 0.);
+        if stale || holding {
+            return true;
+        }
+        // Progress can reset between reads as a relay advances. Exclude
+        // the capture rings even on the exact sample of a handoff.
+        let Some([x, y, z]) = sample.pos else {
+            return true;
+        };
+        let controls = [("yard", self.place.yard), ("deck", self.place.deck)];
+        controls.into_iter().any(|(name, [a, b, c])| {
+            let secured = status["secured"]
+                .as_array()
+                .is_some_and(|zones| zones.iter().any(|v| v == name));
+            (status["objective"] == name || status["sequence"] == "either" || secured)
+                && (x - a).hypot(y - b) <= 3.
+                && (z - c).abs() <= 1.5
+        })
+    }
+
+    // Sample before accepting a queued decision. A visit can end while the
+    // Director thinks, even when the plan revision hasn't changed.
+    fn track(&mut self, sample: &Sample, observe_only: bool) {
+        let zone = self.zone(sample, observe_only);
+        let forced = self.exclude_visit(sample);
+        self.watch.sample(sample, zone, forced);
+        if let Some(director) = &mut self.director {
+            director.sample(&self.place, &self.watch, sample, forced, &self.encounter);
+        }
+        let status = &self.encounter;
+        self.redirect_zone = match zone {
+            "deck" => Some(Zone::Deck),
+            "yard" => Some(Zone::Yard),
+            _ => None,
+        }
+        .filter(|_| {
+            !self.traversal
+                && self.live()
+                && self.watch.opportunity().is_some()
+                && status["phase"] == "active"
+                && status["objective_complete"] == false
+                && status["pending_target"].is_null()
+                && matches!(
+                    (status["target"].as_str(), zone),
+                    (Some("yard"), "deck") | (Some("deck"), "yard")
+                )
+                && sample
+                    .pos
+                    .is_some_and(|pos| pilot_contact(&self.place, status, pos))
+        });
+    }
+
+    fn at_exit(&self, [x, y, z]: [f32; 3]) -> bool {
+        if self.index != MAX_INDEX {
+            return x >= self.place.reveal_x;
+        }
+        // Reach the court between the pylons. The near edge is the trigger,
+        // and the far margin allows for a vehicle crossing between samples.
+        let [end, center, floor] = self.place.exit;
+        (self.place.reveal_x..=end + 6.).contains(&x)
+            && (y - center).abs() <= 11.
+            && (z - floor).abs() <= 1.5
+    }
+
+    fn zone(&self, sample: &Sample, observe_only: bool) -> &'static str {
+        let Some([x, y, z]) = sample.pos else {
+            return "unknown";
+        };
+        if observe_only {
+            return "pad";
+        }
+        if self.at_exit([x, y, z]) {
+            return "exit";
+        }
+        if x < self.place.entry[0] {
+            return "approach";
+        }
+        let near = |p: [f32; 3]| (p[0] - x).hypot(p[1] - y) <= 14. && (z - p[2]).abs() <= 1.5;
+        let [dx, dy, dz] = self.place.deck;
+        if self.index == 0 && near(self.place.deck) {
+            "rim"
+        } else if self.index > 0
+            && (x - dx).abs() <= 12.
+            && (y - dy).abs() <= 7.
+            && (z - dz).abs() <= 1.5
+        {
+            "deck"
+        } else if near(self.place.yard) {
+            "yard"
+        } else if y.abs() > 12. {
+            if y > 0. { "north" } else { "south" }
+        } else {
+            "road"
+        }
+    }
+
+    fn observe(&mut self, shared: &Shared, config: &Config, sample: &Sample, tx: &SyncSender<()>) {
+        let zone = self.zone(sample, config.observe_only);
+        let id = self.watch.sequence;
+        let tick = sample.tick;
+        let can_plan = self.index < MAX_INDEX && !self.watch.answered();
+        let can_redirect = self.redirect_zone.is_some() && self.watch.opportunity().is_some();
+        let pending = self.pending.as_ref().map(|(p, _)| {
+            let mut value = json!(p.plan);
+            value["decision"] = json!(p.decision);
+            value["source"] = json!(p.source);
+            value
+        });
+        let mut obs = json!({
+            "run":config.run_id,"epoch":self.epoch,"revision":self.revision,
+            "observation":id,"tick":tick,"index":self.index,"observe_only":config.observe_only,
+            "mode":config.mode(),"traversal":self.traversal && !self.native,"native":self.native,
+            "player":{"position":sample.pos,"in_vehicle":sample.in_vehicle,"dead":sample.dead,"zone":zone},
+            "place":if config.observe_only {json!("pad")} else if self.index == 0 {json!("canyon")}
+                else {self.place.report["design"].clone()},
+            "current":self.current,"encounter":self.encounter,"visit":self.watch.visit(),
+            "anchors":(!config.observe_only).then(||json!({
+                "entry":self.place.entry,"yard":self.place.yard,"deck_or_rim":self.place.deck,
+                "exit":self.place.exit,"forward":"+x","north":"+y"
+            })),
+            "pending":pending,"can_plan":can_plan,"can_redirect":can_redirect,
+            "gate":{"ready":!self.live() || self.encounter["objective_complete"]==true,
+                "terminal":self.index==MAX_INDEX,
+                "distance":sample.pos.filter(|_|!config.observe_only).map(|p|(self.place.reveal_x-p[0]).max(0.).round())},
+            "events":self.watch.events,"route":self.watch.route,"recent":self.recent,
+        });
+        // Even the first local fit runs outside the game state lock. Only
+        // the next sample can consume the resulting stamped decision.
+        let proposal = self.director.as_mut().and_then(|director| {
+            obs["signals"] = json!(director.signals());
+            obs["history"] = json!(director.history);
+            if !can_plan || sample.dead || sample.pos.is_none() {
+                return None;
+            }
+            director.propose(config.neural_seed?, tick)
+        });
+        let mut state = shared.lock().unwrap();
+        if !state.active() {
+            return;
+        }
+        state.phase = if config.observe_only {
+            "observing"
+        } else {
+            "playing"
+        };
+        state.gate.observe(
+            id,
+            self.revision,
+            tick,
+            self.watch.opportunity(),
+            can_plan,
+            can_redirect,
+        );
+        state.record(json!({"kind":"obs","obs":obs}));
+        if self.director.is_none() && self.watch.due(tick, config.scripted) {
+            state.push = Some(obs.clone());
+            let _ = tx.try_send(());
+        }
+        state.observation = obs;
+        if let Some((plan, receipt)) = proposal {
+            let mut input = json!(plan);
+            input["action"] = json!("plan");
+            input["reason"] = json!("Local traversal proposal from the observed route");
+            for field in ["run", "epoch", "revision", "observation"] {
+                input[field] = state.observation[field].clone();
+            }
+            let queued = state.act("neural", input);
+            if queued.is_err() {
+                self.director.as_mut().unwrap().applied(false);
+            }
+            state.record(json!({"kind":"proposal","observation":id,"policy":receipt,
+                "decision":queued.as_ref().ok().map(|q| &q["decision"]),"error":queued.as_ref().err()}));
+        }
+    }
+
+    fn act(
+        &mut self,
+        link: &mut dyn GameLink,
+        decision: &Decision,
+        tick: u64,
+    ) -> Result<Value, String> {
+        decision.fresh(self.revision, tick)?;
+        if decision.visit.is_some() && decision.visit != self.watch.opportunity() {
+            return Err("visit ended or already answered".into());
+        }
+        match &decision.request.action {
+            Action::Plan(plan) => {
+                if self.watch.answered() {
+                    return Err("visit already answered".into());
+                }
+                let (place, total) =
+                    self.journey_counts
+                        .checked(&self.place, self.index + 1, plan)?;
+                // Keep the last good plan on every failure.
+                let prepared = Prepared {
+                    place,
+                    plan: plan.clone(),
+                    source: decision.source,
+                    decision: Some(decision.id),
+                };
+                let supersedes = self
+                    .pending
+                    .replace((prepared, total))
+                    .and_then(|(p, _)| p.decision);
+                self.revision += 1;
+                Ok(json!({"action":"plan","supersedes":supersedes,"destination":self.index+1}))
+            }
+            Action::Redirect { target } => {
+                if decision.visit.is_none() || self.redirect_zone != Some(*target) {
+                    return Err("no longer a local patrol opportunity".into());
+                }
+                self.encounter = link.call(
+                    ENCOUNTER,
+                    json!({"action":"redirect","epoch":self.epoch,
+                    "index":self.index,"target":target}),
+                )?;
+                if self.encounter["pending_target"] != json!(target) {
+                    return Err("host did not confirm the patrol warning".into());
+                }
+                self.revision += 1;
+                self.watch.event(tick, "redirect_warned");
+                Ok(json!({"action":"redirect","target":target,
+                    "pending_target":self.encounter["pending_target"]}))
+            }
+            Action::Wait {} => Ok(json!({"action":"wait"})),
+        }
+    }
+
+    fn accept(&mut self, link: &mut dyn GameLink, shared: &Shared, tick: u64) {
+        let decision = shared.lock().unwrap().gate.queued.take();
+        if let Some(d) = decision {
+            let outcome = self.act(link, &d, tick);
+            if d.source == "neural"
+                && let Some(director) = &mut self.director
+            {
+                director.applied(outcome.is_ok());
+            }
+            if d.visit.is_some() && outcome.is_ok() {
+                self.watch.respond(match &d.request.action {
+                    Action::Plan(_) => "plan",
+                    Action::Redirect { .. } => "redirect",
+                    Action::Wait {} => "wait",
+                });
+            }
+            let row = json!({"kind":"apply","tick":tick,"decision":d.id,"source":d.source,
+                "reason":d.request.reason,"visit":d.visit,
+                "observation":d.request.observation,"obs_tick":d.obs_tick,"revision":self.revision,
+                "result":outcome.as_ref().ok(),"error":outcome.as_ref().err()});
+            shared.lock().unwrap().record(row.clone());
+            remember(&mut self.recent, 4, row);
+        }
+    }
+
+    fn update(
+        &mut self,
+        link: &mut dyn GameLink,
+        shared: &Shared,
+        tick: u64,
+    ) -> Result<(), String> {
+        if !self.live() {
+            return Ok(());
+        }
+        let status = link.call(STATUS, json!({"epoch":self.epoch,"index":self.index}))?;
+        if let Some(owned) = &mut self.native_encounter {
+            owned.sample(&status, self.epoch)?;
+        } else if self.traversal {
+            require_traversal(&status)?;
+        }
+        if matches!(
+            status["phase"].as_str(),
+            Some("failed" | "inactive" | "stopped")
+        ) {
+            // A host that cannot maintain this encounter must not silently
+            // grant the objective. Preserve an explicit, unrewarded bypass.
+            // The host ticker already retires failed patrols.
+            let earned = status["objective_complete"] == true
+                || self.encounter["objective_complete"] == true;
+            shared
+                .lock()
+                .unwrap()
+                .record(json!({"kind":"encounter_error","tick":tick,
+                "index":self.index,"status":status}));
+            self.watch.event(tick, "encounter_unavailable");
+            if status["objective"].is_string() && status["secured"].is_array() {
+                self.encounter = status.clone();
+            }
+            self.encounter["phase"] = json!("bypass");
+            self.encounter["error"] = status["error"].clone();
+            self.encounter["host_phase"] = status["phase"].clone();
+            self.encounter["objective_complete"] = json!(earned);
+            self.encounter["pending_target"] = Value::Null;
+            self.encounter["alive"] = json!(0);
+            self.encounter["enemies"] = json!([]);
+            return Ok(());
+        }
+        if status["secured"] != self.encounter["secured"] {
+            self.watch.event(tick, "control_secured");
+        }
+        if !self.encounter["pending_target"].is_null() && status["pending_target"].is_null() {
+            self.watch.event(
+                tick,
+                if status["target"] == self.encounter["pending_target"] {
+                    "squad_redirected"
+                } else {
+                    "redirect_cancelled"
+                },
+            );
+        }
+        if status["objective_complete"] == true && self.encounter["objective_complete"] != true {
+            self.watch.event(tick, "objective_complete");
+        }
+        if status["alive"] != self.encounter["alive"] {
+            self.watch.event(tick, "squad_changed");
+        }
+        if status["phase"] != self.encounter["phase"] {
+            self.watch.event(tick, "encounter_changed");
+        }
+        self.encounter = status;
+        Ok(())
+    }
+
+    fn reveal(
+        &mut self,
+        link: &mut dyn GameLink,
+        shared: &Shared,
+        tick: u64,
+    ) -> Result<(), String> {
+        let index = self.index + 1;
+        // The last eligible decision has already been applied. Close this
+        // revision before any upload, including a slow or paused handover.
+        {
+            let mut state = shared.lock().unwrap();
+            if !state.active() {
+                return Ok(());
+            }
+            state.observation = Value::Null;
+            state.push = None;
+            if let Some(d) = state.gate.retire(self.revision + 1) {
+                state.record(json!({"kind":"cancel","source":d.source,"decision":d.id,
+                    "tick":tick,"reason":"destination locked for publication"}));
+            }
+        }
+        // Reserve another checked continuation BEFORE opening this exit.
+        let menu = self.director.as_ref().map(|d| d.menu).unwrap_or_default();
+        let spare = Prepared::spare(index + 1, menu)?;
+        let publish_next = |game: &mut dyn GameLink, next: &Prepared| {
+            crate::director::expedition::publish::publish_destination(
+                game,
+                self.epoch,
+                &next.place.patches,
+                &next.place.instances,
+                &self.place.gate,
+                self.native
+                    .then_some((index, next.place.deck[1], &next.place.report)),
+                || shared.lock().unwrap().active(),
+            )
+        };
+        let backup = self.spare.take().ok_or("no checked continuation")?;
+        place::seam(&self.place, &backup.place)?;
+        let backup_total = self.journey_counts.including(&backup.place)?;
+        if !shared.lock().unwrap().active() {
+            return Ok(());
+        }
+        let (next, counts, total) = if let Some((proposal, proposed_total)) = self.pending.take() {
+            match publish_next(link, &proposal) {
+                Ok(Some(counts)) => (proposal, counts, proposed_total),
+                Ok(None) => return Ok(()),
+                Err(error) => {
+                    if !shared.lock().unwrap().active() {
+                        return Ok(());
+                    }
+                    // A lost acknowledgement is not proof of rejection.
+                    // Never replace terrain that might already be visible.
+                    let ground = link.call("world.patches", json!({}))?;
+                    let rows = ground["patches"].as_array().ok_or("missing patch list")?;
+                    if rows.iter().any(|p| {
+                        proposal
+                            .place
+                            .patches
+                            .iter()
+                            .any(|q| p["at"] == json!(q.at))
+                    }) {
+                        return Err(format!("cannot confirm region commit: {error}"));
+                    }
+                    shared
+                        .lock()
+                        .unwrap()
+                        .record(json!({"kind":"publish_error","tick":tick,
+                        "decision":proposal.decision,"error":error}));
+                    let Some(counts) = publish_next(link, &backup)? else {
+                        return Ok(());
+                    };
+                    (backup, counts, backup_total)
+                }
+            }
+        } else {
+            let Some(counts) = publish_next(link, &backup)? else {
+                return Ok(());
+            };
+            (backup, counts, backup_total)
+        };
+        // hot/region.rs swaps both sets and publishes collision before it
+        // replies. The next frame may be delayed or cancelled, but that
+        // cannot undo this commit. No fallible calls before accounting.
+        let retiring = self.live().then_some(self.index);
+        let why = if self.index == 0 {
+            "canyon_exit"
+        } else if self.encounter["objective_complete"] == true {
+            "earned_exit"
+        } else {
+            "bypass_exit"
+        };
+        self.encounter = Value::Null;
+        let Prepared {
+            place,
+            plan,
+            decision,
+            source,
+        } = next;
+        self.revision += 1;
+        self.index = index;
+        self.journey_counts = total;
+        self.watch.interrupt();
+        if let Some(director) = &mut self.director {
+            // Only the acknowledged publication enters model history. This
+            // includes the actual spare if the proposed upload was refused.
+            director.commit(plan.design);
+        }
+        {
+            let mut state = shared.lock().unwrap();
+            state.record(
+                json!({"kind":"reveal","tick":tick,"index":index,"source":source,
+                "decision":decision,"revision":self.revision,"plan":plan,"why":why,
+                "released":self.place.gate,"counts":counts,"journey_counts":total}),
+            );
+            state.info["previous_geometry"] = self.place.report.take();
+            state.info["geometry"] = place.report.clone();
+            state.info["index"] = json!(index);
+            state.info["revision"] = json!(self.revision);
+            state.info["current"] = json!(plan);
+            state.info["committed_by"] = json!(source);
+            state.info["committed_decision"] = json!(decision);
+            state.info["counts"] = counts.clone();
+            state.info["journey_counts"] = json!(total);
+            if let Some(director) = &self.director {
+                state.info["history"] = json!(director.history);
+            }
+        }
+        let mut counts = counts;
+        let webs = std::mem::take(&mut self.place.webs);
+        self.place = place;
+        self.current = Some(plan.clone());
+        self.spare = spare;
+        let mut native = self
+            .native
+            .then(|| native_intent(&self.place, &counts, index))
+            .transpose()?;
+        // The previous encounter still belongs to this run, even on Stop
+        // or a failed frame wait. Never send its cleanup to the new index.
+        let settled = driver::after_publish(link, self.epoch, &counts, || {
+            shared.lock().unwrap().active()
+        })
+        .and_then(|ready| {
+            if !ready {
+                return Ok(false);
+            }
+            open_portal(
+                link,
+                shared,
+                self.epoch,
+                index,
+                &webs,
+                &mut counts,
+                native.as_mut(),
+            )
+        });
+        self.retire(link, shared, retiring)?;
+        if !settled? || !shared.lock().unwrap().active() {
+            return Ok(());
+        }
+        let opened = counts["at"]["map_ticks"]
+            .as_u64()
+            .ok_or("region receipt has no map tick")?;
+        self.watch.event(opened, "destination_open");
+        // Traversal still checks the walking path and plays the full objective.
+        // Only the historical opposing-bot pilot needs arrival positions.
+        let arrivals = if self.traversal {
+            &[][..]
+        } else {
+            self.place.arrivals.as_slice()
+        };
+        let mut request = json!({"action":"start","epoch":self.epoch,"index":index,
+            "yard":self.place.yard,"deck":self.place.deck,"exit":self.place.exit,
+            "arrivals":arrivals,"to_deck":deck_route(&self.place, self.traversal),"squad_size":plan.squad_size,
+            "target":plan.target,"objective":plan.objective,"sequence":plan.sequence,
+            "traversal":self.traversal});
+        if let Some(owned) = native {
+            self.native_encounter = Some(owned);
+            let [start, deck] = owned.landings;
+            request["native"] = json!({"commit":owned.commit,"generation":owned.generation,
+                "start":start,"deck":deck});
+            request["squad_size"] = json!(1);
+        }
+        if !shared.lock().unwrap().active() {
+            self.native_encounter = None;
+            return Ok(());
+        }
+        let result = link.call(ENCOUNTER, request);
+        self.encounter = match result {
+            Ok(status) => status,
+            Err(error) => {
+                // Recover a lost acknowledgement. Only the historical pilot
+                // permits a bypass after a confirmed rejection.
+                let status = link.call(STATUS, json!({"epoch":self.epoch,"index":index}))?;
+                if status["phase"] == "inactive" {
+                    if self.traversal {
+                        self.native_encounter = None;
+                        let mode = if self.native { "native" } else { "traversal" };
+                        return Err(format!("Incursion {mode} {index} refused: {error}"));
+                    }
+                    shared
+                        .lock()
+                        .unwrap()
+                        .record(json!({"kind":"encounter_error","tick":tick,
+                        "index":index,"error":error}));
+                    self.watch.event(
+                        status["at"]["map_ticks"].as_u64().unwrap_or(opened),
+                        "encounter_unavailable",
+                    );
+                    json!({"phase":"bypass","error":error,"objective_complete":false,
+                        "objective":plan.objective,"sequence":plan.sequence,"secured":[],
+                        "pending_target":null,"traversal":self.traversal})
+                } else {
+                    status
+                }
+            }
+        };
+        if let Some(owned) = &mut self.native_encounter {
+            owned.sample(&self.encounter, self.epoch)?;
+        } else if self.traversal {
+            require_traversal(&self.encounter)?;
+        }
+        Ok(())
+    }
+}
+
+pub(super) fn drive(
+    link: &mut dyn GameLink,
+    shared: &Shared,
+    config: &Config,
+    tx: SyncSender<()>,
+) -> Result<(), String> {
+    if config.neural_seed.is_some() && (!config.traversal || config.observe_only || config.scripted)
+    {
+        return Err("The neural Director requires traversal only".into());
+    }
+    let epoch = driver::epoch(link)?;
+    if !config.observe_only {
+        if !link.has(ENCOUNTER) || !link.has(STATUS) {
+            return Err("paired game does not support Incursion encounters".into());
+        }
+        let host = link.call(STATUS, json!({"epoch":epoch,"index":1}))?;
+        if host["ready"] != true || host["phase"] != "inactive" {
+            return Err(host["refusal"]
+                .as_str()
+                .unwrap_or("Start a fresh private Incursion host")
+                .into());
+        }
+        if config.native && host["native_ready"] != true {
+            return Err(host["native_refusal"]
+                .as_str()
+                .unwrap_or("Host lacks native Incursion support")
+                .into());
+        }
+        if config.traversal && host["traversal_ready"] != true {
+            return Err(
+                "Traversal needs a compatible private Incursion host with zero Clankers".into(),
+            );
+        }
+        for (method, key) in [
+            ("world.patches", "patches"),
+            ("world.instances", "instances"),
+        ] {
+            if !link.call(method, json!({}))?[key]
+                .as_array()
+                .is_some_and(Vec::is_empty)
+            {
+                return Err("Start a fresh Incursion map before building the canyon".into());
+            }
+        }
+    }
+    let mut run = Run::new(epoch, config)?;
+    let first = driver::sample(link, epoch, None)?;
+    if !config.observe_only
+        && (first.dead
+            || !first.pos.is_some_and(|[x, y, z]| {
+                x.abs() <= 6.5 && y.abs() <= 6.5 && (-1.0..4.0).contains(&z)
+            }))
+    {
+        return Err("Start Incursion with the player alive on the pad".into());
+    }
+    // Launch Rush alongside the first staged upload so a cold session has
+    // the whole approach to answer. No game waits behind the model.
+    run.track(&first, config.observe_only);
+    run.observe(shared, config, &first, &tx);
+    if !config.observe_only && shared.lock().unwrap().active() {
+        let Some(counts) = publish_while(
+            link,
+            epoch,
+            &run.place.patches,
+            &run.place.instances,
+            &[],
+            &[],
+            || shared.lock().unwrap().active(),
+        )?
+        else {
+            return Ok(());
+        };
+        {
+            let mut state = shared.lock().unwrap();
+            state.info["geometry"] = run.place.report.clone();
+            state.info["counts"] = counts.clone();
+            state.info["journey_counts"] = json!(run.journey_counts);
+            state.record(json!({"kind":"canyon","tick":first.tick,"epoch":epoch}));
+            if !state.active() {
+                return Ok(());
+            }
+        }
+        if !driver::after_publish(link, epoch, &counts, || shared.lock().unwrap().active())? {
+            return Ok(());
+        }
+        driver::start(link, epoch)?;
+    }
+    let result = run.play(link, shared, config, &tx, first.tick);
+    // Retry an unconfirmed handover even if the new region has no encounter.
+    let previous = run.live().then_some(run.index);
+    if let Err(error) = run.retire(link, shared, previous) {
+        return Err(match result {
+            Err(cause) if cause != error => format!("{cause}. {error}"),
+            Err(cause) => cause,
+            Ok(()) => error,
+        });
+    }
+    result
+}
+
+impl Run {
+    fn play(
+        &mut self,
+        link: &mut dyn GameLink,
+        shared: &Shared,
+        config: &Config,
+        tx: &SyncSender<()>,
+        mut tick: u64,
+    ) -> Result<(), String> {
+        let mut respawn = false;
+        let mut checkpoint = [-4.5, 0., 1.];
+        while shared.lock().unwrap().active() {
+            let Some(mut sample) = driver::next_live(link, self.epoch, tick)? else {
+                self.watch.interrupt();
+                if let Some(director) = &mut self.director {
+                    director.interrupt();
+                }
+                continue;
+            };
+            if !shared.lock().unwrap().active() {
+                break;
+            }
+            tick = sample.tick;
+            if !config.observe_only {
+                if respawn && !sample.dead && sample.pos.is_some() {
+                    if !driver::restore(link, self.epoch, checkpoint)? {
+                        self.watch.event(tick, "recovered_on_foot");
+                    }
+                    respawn = false;
+                    continue;
+                }
+                respawn |= sample.dead;
+                if self.index > 0 && sample.pos.is_some_and(|p| p[0] >= self.place.entry[0]) {
+                    checkpoint = self.place.entry;
+                }
+                self.update(link, shared, tick)?;
+            }
+            self.track(&sample, config.observe_only);
+            self.accept(link, shared, tick);
+            let at_exit = !sample.dead && sample.pos.is_some_and(|p| self.at_exit(p));
+            let earned = !self.live() || self.encounter["objective_complete"] == true;
+            if !config.observe_only && at_exit && earned {
+                if self.index == MAX_INDEX {
+                    if self.native {
+                        self.retire(link, shared, None)?;
+                    }
+                    self.watch.event(tick, "route_complete");
+                    self.observe(shared, config, &sample, tx);
+                    break;
+                }
+                // Preserve any last-second turn or dismount on the old
+                // approach, but never push that position with the new
+                // encounter. Publication can take several game seconds.
+                self.reveal(link, shared, tick)?;
+                if !shared.lock().unwrap().active() {
+                    break;
+                }
+                // The reveal is already committed. A pause resumes the
+                // ordinary loop at the new index, without replaying it.
+                let Some(fresh) = driver::next_live(link, self.epoch, tick)? else {
+                    continue;
+                };
+                sample = fresh;
+                tick = sample.tick;
+                self.track(&sample, false);
+                respawn |= sample.dead;
+                if sample.pos.is_some_and(|p| p[0] >= self.place.entry[0]) {
+                    checkpoint = self.place.entry;
+                }
+            }
+            self.observe(shared, config, &sample, tx);
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn checked_reserves_keep_menu_objectives_and_nonterminal_exits() {
+        use super::super::gate::Sequence;
+        for (word, sequence, exit) in [
+            (5, Sequence::Single, place::Exit::Tunnel),
+            (10, Sequence::Relay, place::Exit::Pass),
+            (11, Sequence::Either, place::Exit::Pass),
+        ] {
+            let menu = MenuOptions::try_from(word).unwrap();
+            for index in 1..=MAX_INDEX {
+                let spare = Prepared::spare(index, menu).unwrap().unwrap();
+                assert_eq!(spare.plan.sequence, sequence);
+                assert!(spare.plan.design.section.is_none());
+                if index < MAX_INDEX {
+                    assert_eq!(spare.plan.design.exit, exit);
+                }
+            }
+            assert!(Prepared::spare(MAX_INDEX + 1, menu).unwrap().is_none());
+        }
+    }
+
+    #[test]
+    fn a_warned_move_requires_a_current_view_and_never_changes_the_order() {
+        struct Host(usize);
+        impl GameLink for Host {
+            fn has(&self, _: &str) -> bool {
+                true
+            }
+            fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
+                assert_eq!(method, ENCOUNTER);
+                assert_eq!(
+                    params,
+                    json!({"action":"redirect","epoch":17,"index":1,"target":"yard"})
+                );
+                self.0 += 1;
+                Ok(
+                    json!({"phase":"active","target":"deck","pending_target":"yard",
+                    "objective":"deck","objective_complete":false}),
+                )
+            }
+        }
+        let mut run = Run::new(17, &Config::default()).unwrap();
+        run.index = 1;
+        run.place = run.spare.take().unwrap().place;
+        let route = deck_route(&run.place, false);
+        let post = *route.last().unwrap();
+        assert_eq!(route[route.len() - 2], run.place.deck);
+        assert_eq!(deck_route(&run.place, true), run.place.to_deck);
+        let [x, y, z] = run.place.yard;
+        let yard = [x + 4., y, z];
+        run.encounter = json!({"phase":"active","target":"deck","pending_target":null,
+            "sequence":"either","objective":"deck","objective_complete":false,"alive":1,
+            "enemies":[{"alive":true,"arrived":true,"position":post}]});
+        let mut sample = Sample {
+            tick: 0,
+            pos: Some(run.place.deck),
+            dead: false,
+            in_vehicle: false,
+        };
+        for tick in (0..=120).step_by(6) {
+            sample.tick = tick;
+            run.encounter["at"]["map_ticks"] = json!(tick);
+            run.track(&sample, false);
+        }
+        assert!(run.watch.visit().is_null(), "a required control");
+        sample.pos = Some(yard);
+        for tick in (126..=246).step_by(6) {
+            sample.tick = tick;
+            run.encounter["at"]["map_ticks"] = json!(tick);
+            run.track(&sample, false);
+        }
+        assert_eq!(run.redirect_zone, Some(Zone::Yard));
+        let decision = Decision {
+            id: 1,
+            source: "rush",
+            obs_tick: 246,
+            visit: run.watch.opportunity(),
+            request: serde_json::from_value(json!({"action":"redirect","target":"yard",
+                "run":"trial","epoch":17,"revision":0,"observation":run.watch.sequence,
+                "reason":"Clear view of the yard."}))
+            .unwrap(),
+        };
+        let mut host = Host(0);
+        // Stepping back to the aisle puts the real sill in the way.
+        run.encounter["enemies"][0]["position"] = json!(run.place.deck);
+        sample.tick += 6;
+        run.track(&sample, false);
+        assert!(run.act(&mut host, &decision, sample.tick).is_err());
+        assert_eq!(host.0, 0);
+        run.encounter["enemies"][0]["position"] = json!(post);
+        sample.tick += 6;
+        run.track(&sample, false);
+        let result = run.act(&mut host, &decision, sample.tick).unwrap();
+        assert_eq!(host.0, 1);
+        assert_eq!(result["pending_target"], "yard");
+        assert_eq!(run.encounter["target"], "deck");
+        assert_eq!(run.encounter["objective"], "deck");
+        assert_eq!(run.watch.events.back().unwrap()["event"], "redirect_warned");
+    }
+
+    #[test]
+    fn the_yard_patrol_can_see_voluntary_visits_at_both_dispatch_windows() {
+        let mut run = Run::new(17, &Config::default()).unwrap();
+        run.index = 1;
+        for (side, scale) in [("north", "compact"), ("south", "wide")] {
+            let design = serde_json::from_value(json!({"side":side, "scale":scale})).unwrap();
+            run.place = place::build(1, &design).unwrap();
+            let [x, y, z] = run.place.deck;
+            let [a, b, c] = run.place.yard;
+            run.encounter = json!({"phase":"active","target":"yard","pending_target":null,
+                "sequence":"either","objective":"deck","objective_complete":false,"alive":1,
+                "enemies":[{"alive":true,"arrived":true,"position":run.place.yard}]});
+            for dx in [-3., 3.] {
+                run.watch.interrupt();
+                let window = [x + dx, y - y.signum() * 5.86, z];
+                assert!(
+                    clear_view(&run.place, window, [a + 4., b, c]),
+                    "{side} {dx}"
+                );
+                for tick in (0..=120).step_by(6) {
+                    let sample = Sample {
+                        tick,
+                        pos: Some(window),
+                        dead: false,
+                        in_vehicle: false,
+                    };
+                    run.encounter["at"]["map_ticks"] = json!(tick);
+                    run.track(&sample, false);
+                }
+                assert_eq!(run.redirect_zone, Some(Zone::Deck), "{side} {dx}");
+            }
+        }
+    }
+
+    #[test]
+    fn elevated_service_deck_and_terminal_have_real_boundaries() {
+        let mut run = Run::new(17, &Config::default()).unwrap();
+        run.index = MAX_INDEX;
+        run.place = place::build(MAX_INDEX, &Default::default()).unwrap();
+        let sample = |p| Sample {
+            tick: 0,
+            pos: Some(p),
+            dead: false,
+            in_vehicle: false,
+        };
+        let [x, y, z] = run.place.deck;
+        assert_eq!(run.zone(&sample([x, y, z]), false), "deck");
+        assert_ne!(run.zone(&sample([x, y, run.place.yard[2]]), false), "deck");
+        assert_ne!(run.zone(&sample([x, y + 9., z]), false), "deck");
+        let gate = run.place.reveal_x;
+        let floor = run.place.exit[2];
+        assert!(run.at_exit([gate, 0., floor]));
+        assert!(!run.at_exit([gate, 20., floor]));
+        assert!(!run.at_exit([gate, 0., floor + 8.]));
+        assert!(!run.at_exit([gate - 1., 0., floor]));
+    }
+}

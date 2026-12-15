@@ -17,6 +17,9 @@ use crate::stage::Frame;
 pub(crate) const EYES_GRACE_DRAWS: u64 = 120;
 
 pub struct Renderer {
+    /// A renderer can run without an app frame handoff. Shared devices
+    /// use one census registration regardless of how many owners draw.
+    _census: gfx::context::DeviceRegistration,
     ctx: gfx::GfxContext,
     /// The display's size in pixels.
     output: (u32, u32),
@@ -152,6 +155,7 @@ impl Renderer {
         let timer = gfx::timing::StageTimer::new(&ctx.device, &ctx.queue);
         timer.set_adapter(&ctx.adapter.get_info());
         Self {
+            _census: ctx.watch_resources(),
             ctx,
             output,
             targets: Targets::new(scale_for(output)),
@@ -248,7 +252,7 @@ impl Renderer {
             set.add_stats(&mut table);
             table.entry("sets").or_default().count += 1;
         }
-        self.target_bytes.update(&table);
+        self.target_bytes.update(&table, self.targets.size());
         crate::target_stats::publish(table);
     }
 
@@ -754,6 +758,26 @@ impl Renderer {
 mod tests {
     use super::*;
     use crate::stage::EyeFormat;
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn target_stats_register_a_renderer_without_an_app_handoff() {
+        let Ok(ctx) = gfx::GfxContext::headless() else { return };
+        let mut renderer = Renderer::with_options(ctx, (640, 480), RenderOptions::default());
+        let device = &renderer.ctx.device;
+        let _scene = renderer.targets.get(device, TargetRef::SceneColour).unwrap();
+        let _game = renderer.targets.get(device, TargetRef::Game(1)).unwrap();
+        let gpu = mem_watch::gpu::census();
+        assert!(gpu["wgpu.texture_count"] >= 2);
+        #[cfg(target_os = "macos")]
+        if renderer.ctx.adapter.get_info().backend == wgpu::Backend::Metal {
+            assert!(gpu["metal.current_allocated_bytes"] > 0);
+            for owner in ["scene", "game"] {
+                assert!(gpu[&format!("gfx.metal_{owner}_textures")] > 0);
+                assert!(gpu[&format!("gfx.metal_{owner}_bytes")] > 0);
+            }
+        }
+    }
 
     /// The eye stream reads `(2 * eye_w, eye_h)` while the headset's eyes
     /// are drawn, and nothing (the window is read instead) otherwise.

@@ -1,6 +1,7 @@
 //! The one frame (docs/apps/studio/frame.md): the global bar and the chain
-//! row (`bar`), then the workspace and the Drawer. The viewport or tag
-//! browser and the editor can be docked on either side or hidden.
+//! row (`bar`), then the workspace and the Drawer. The workspace is three
+//! fixed regions (`docking`): the page, the side panel at its left or right
+//! (hidden when asked), and the drawer.
 //!
 //! ```text
 //! +----------------------------------------------------------+
@@ -25,6 +26,7 @@ use dear_imgui_rs::{
 use super::{Studio, controls, map_is_visible};
 use crate::app::frame::{self, Drawer, NodeType};
 use crate::app::graph::Address;
+use crate::app::shell::{Body, LinkPage, Page};
 use crate::app::{Action, App, Doc, Surface};
 use crate::theme;
 use crate::viewport::Gpu;
@@ -141,7 +143,7 @@ fn regions(ui: &Ui, app: &App, top: f32) -> Regions {
     let all = Rect::new(pos[0], pos[1] + top, size[0], size[1] - top);
     let row_h = theme::DRAWER_ROW;
     let (above, drawer_row) = all.split_y(all.size[1] - row_h - PANE_GAP);
-    let above = if app.frame.home { all } else { above };
+    let above = if app.frame.home && !app.loads.busy() { all } else { above };
     let (main, drawer) = match active_drawer(app) {
         Some(_) => {
             let h = drawer_height(app, above.size[1]);
@@ -155,7 +157,7 @@ fn regions(ui: &Ui, app: &App, top: f32) -> Regions {
 }
 
 /// The share of `area`'s width the viewport or the tag tree takes when its
-/// split follows the window (`app::dock::Auto::Main`): a fixed share on the
+/// side panel follows the window (`app::dock::Dock::side_width` unset): a fixed share on the
 /// Repository, the share the Bench in front asks for in a level
 /// (`app::bench_share`), and what the tool column leaves when the tools are
 /// in front.
@@ -205,20 +207,123 @@ fn active_drawer(app: &App) -> Option<Drawer> {
     app.frame.drawer
 }
 
+/// The one action an empty bench offers.
+#[derive(Clone, Copy)]
+enum EmptyBench {
+    OpenScenario,
+    /// Home's Set up tag library page: no tags tree to list.
+    SetUpTags,
+    /// The open level's tags, which need no library.
+    BrowseLevel,
+    /// A recent tag, from Pick a tag.
+    OpenTag(map::TagId),
+}
+
+/// A Fields or Bytes tab whose tag the open map does not hold: one state
+/// in place of the form (`tags_side::lost_tag`), **Close tab** first and
+/// **Find by name**, which opens the command bar on the tag's name.
+/// Whether it drew. A browsed map, a Halo 1 level and no level at all
+/// keep their own views.
+fn lost_tag(ui: &Ui, app: &mut App) -> bool {
+    use crate::app::tags_side::{LOST_ACTIONS, lost_query};
+    let Some(Address::Tag { key, .. }) = app.frame.chain.current().map(|l| l.address.clone()) else {
+        return false;
+    };
+    if app.browsing().is_some() || app.loaded_halo1().is_some() {
+        return false;
+    }
+    let Some(map) = app.loaded_map().map(str::to_owned) else {
+        return false;
+    };
+    if crate::app::tag_api::find_tag(app.shown_tags(), &::workspace::edits::key_text(&key)).is_some() {
+        return false;
+    }
+    let (title, hint) = crate::app::tags_side::lost_tag(&map);
+    let height = ui.content_region_avail()[1];
+    match theme::empty_state_actions(ui, theme::icon::FILE, &title, &hint, &LOST_ACTIONS, Some(height)) {
+        Some(0) => {
+            if let Some(c) = app.frame.chain.cursor {
+                let _ = app.frame.chain.close(c);
+            }
+        }
+        Some(_) => {
+            let query = serde_json::json!({ "query": lost_query(&key.path), "mode": "open" });
+            if let Err(crate::app::dialogs::DialogError::Unknown(e) | crate::app::dialogs::DialogError::Refused(e) | crate::app::dialogs::DialogError::Invalid(e)) =
+                app.dialog_set("command-bar", true, &query, true)
+            {
+                app.error(format!("Find by name: {e}"));
+            }
+        }
+        None => {}
+    }
+    true
+}
+
+/// Recent tags Pick a tag lists at most.
+const RECENT_SHOWN: usize = 5;
+
+/// Whether the bench draws an empty state: the Tags tab with no tag open
+/// draws its one state there and the list beside stays quiet
+/// (`ui::library::draw`).
+pub(super) fn bench_is_empty(app: &App) -> bool {
+    bench_of(app) == Bench::Empty
+}
+
+/// The Tags tab's state with no tag open, centred: title, hint and its
+/// actions, the primary first; Pick a tag lists the recent tags under it.
+/// What was pressed.
+fn tags_empty(ui: &Ui, app: &App, state: &crate::app::tags_side::TagsEmpty) -> Option<EmptyBench> {
+    use crate::app::tags_side::{EmptyAction, TagsEmpty};
+    let glyph = theme::type_glyph::tags_home().0;
+    let title = state.title();
+    if *state == TagsEmpty::PickTag {
+        let recent: Vec<map::TagId> = app.saved_tags(true).into_iter().take(RECENT_SHOWN).collect();
+        if recent.is_empty() {
+            theme::empty_state(ui, glyph, &title, &state.hint(false));
+            return None;
+        }
+        // The title and the rows as one block, a third of the way down.
+        let [x0, y0] = ui.cursor_pos();
+        ui.set_cursor_pos([x0, y0 + (ui.content_region_avail()[1] * 0.3).max(0.0)]);
+        theme::empty_inline(ui, glyph, &title, &state.hint(true), None);
+        let doc = app.shown_tags();
+        let room = ui.content_region_avail()[0];
+        let w = room.min(280.0);
+        let x = ui.cursor_pos()[0] + ((room - w) * 0.5).max(0.0);
+        let mut picked = None;
+        for id in recent {
+            ui.set_cursor_pos([x, ui.cursor_pos()[1]]);
+            let text = crate::fields::row::reference_text(doc, id.0);
+            if ui.selectable_config(format!("{text}###tags-recent-{}", id.0)).size([w, 0.0]).build() {
+                picked = Some(id);
+            }
+        }
+        return picked.map(EmptyBench::OpenTag);
+    }
+    let acts = state.actions();
+    let labels: Vec<&str> = acts.iter().map(|(l, _)| l.as_str()).collect();
+    let hint = state.hint(false);
+    if labels.is_empty() {
+        theme::empty_state(ui, glyph, &title, &hint);
+        return None;
+    }
+    let height = ui.content_region_avail()[1];
+    theme::empty_state_actions(ui, glyph, &title, &hint, &labels, Some(height)).map(|i| match acts[i].1 {
+        EmptyAction::OpenLevel => EmptyBench::OpenScenario,
+        EmptyAction::SetUpLibrary => EmptyBench::SetUpTags,
+        EmptyAction::BrowseLevel => EmptyBench::BrowseLevel,
+    })
+}
+
 /// The workspace uses the repository layout when the global browser is
 /// active or there is no map canvas to show.
 fn repository(app: &App) -> bool {
     app.on_repository()
 }
 
+/// The Tags home in front ([`App::show_tags_home`]).
 pub(super) fn show_repository(app: &mut App) {
-    app.frame.home = false;
-    app.frame.repository = true;
-    if !app.frame.chain.current().is_some_and(|link| {
-        matches!(link.address, Address::Tag { .. }) && link.scope == frame::Scope::Everywhere
-    }) {
-        app.frame.chain.restore(None);
-    }
+    app.show_tags_home();
 }
 
 /// The Map home: back to the open level, on the tool it was left on. The
@@ -228,22 +333,20 @@ pub(super) fn show_map(app: &mut App) {
     if !app.choose_level_tab(tab) {
         app.frame.home = false;
         app.frame.repository = false;
+        // A link page over the map gives way to it.
+        if matches!(app.front_page(), Page::Link(_)) {
+            app.frame.chain.restore(app.scenario_link());
+        }
     }
 }
 
-/// Cmd+L (`toggle`) in a level: the map's tags. With one of its tags on
-/// the Bench, the Map tags column beside it shows (Cmd+L hides it again);
-/// else the Map home shows its **Map tags** tool (Cmd+L on it goes back to
-/// the Outliner).
+/// Cmd+L (`toggle`) in a level: the Map home's **Scenario tags** tool, the
+/// browser of the map's tags (Cmd+L on it goes back to the Outliner). A tag
+/// page has no list beside it: its Back and Forward and this tool replace it.
 pub(super) fn show_map_tags(app: &mut App, toggle: bool) {
     use crate::app::level_tab::LevelTab;
     app.frame.home = false;
     app.frame.repository = false;
-    if app.frame.chain.current().is_some_and(tag_head) {
-        app.frame.tags_column_hidden = toggle && !app.frame.tags_column_hidden;
-        return;
-    }
-    app.frame.tags_column_hidden = false;
     let next = if toggle && app.level_tab() == Some(LevelTab::Tags) { LevelTab::Outliner } else { LevelTab::Tags };
     app.choose_level_tab(next);
 }
@@ -272,19 +375,6 @@ enum Bench {
     Level,
     /// At Here on the Repository.
     Empty,
-}
-
-/// The Map tags column stands beside the Bench: a tag of the open level
-/// (not its scenario) is in front, the column is not hidden, and the Bench
-/// keeps 420 points for the tag beside it.
-fn tags_column(app: &App, link: &frame::Link, r: Rect) -> bool {
-    tag_head(link)
-        && !repository(app)
-        && app.session.is_open()
-        && app.browsing().is_none()
-        && !app.frame.tags_column_hidden
-        // The column narrows to its least before it hides (`tags_column_w`).
-        && r.size[0] >= COLUMN_MIN_W + TAG_MIN_W
 }
 
 fn tag_form(link: &frame::Link) -> bool {
@@ -405,68 +495,36 @@ pub(super) fn step(app: &mut App, forward: bool) {
     }
 }
 
-/// A vertical splitter `DIVIDER_W` wide centred on `x`: the pointer's x
-/// while it is dragged. Nothing is drawn at rest; hovered, a rule.
-fn splitter(ui: &Ui, id: &str, x: f32, y: f32, h: f32) -> Option<f32> {
-    let r = Rect::new(x - DIVIDER_W * 0.5, y, DIVIDER_W, h);
-    let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
-    let _min = ui.push_style_var(StyleVar::WindowMinSize([1.0, 1.0]));
-    let _bg = ui.push_style_color(StyleColor::WindowBg, [0.0; 4]);
-    pinned(ui.window(id), r, WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE)
-        .build(|| {
-            ui.invisible_button("##grip", r.size);
-            let active = ui.is_item_active();
-            if active || ui.is_item_hovered() {
-                ui.set_mouse_cursor(Some(dear_imgui_rs::MouseCursor::ResizeEW));
-                ui.get_window_draw_list()
-                    .add_line([x, y], [x, y + h], theme::DIM)
-                    .thickness(2.0)
-                    .build();
-                ui.set_item_tooltip("Drag to resize");
-            }
-            (active && ui.is_mouse_dragging(MouseButton::Left)).then(|| ui.io().mouse_pos()[0])
-        })
-        .flatten()
-}
-
-/// The Map tags column's width beside a tag: the user's, within the room.
-/// The Map tags column at its narrowest, and the room it leaves the tag.
-const COLUMN_MIN_W: f32 = 180.0;
-const TAG_MIN_W: f32 = 420.0;
-
-fn tags_column_w(app: &App, room: f32) -> f32 {
-    use super::sidebar_tags::COLUMN_W;
-    app.frame.widths.tags_column.unwrap_or(COLUMN_W).clamp(COLUMN_MIN_W, (room - TAG_MIN_W).max(COLUMN_MIN_W))
-}
-
-/// The lenses of a link: the bench's own first, the tag's after it.
+/// The lenses of a link: the bench's own first, the tag's after it. A
+/// tag's `patches` lens is **Changes** (`tags::changes`): the account of
+/// what differs, with the package patches folded under it.
 fn lenses(a: &Address) -> Vec<(&'static str, &'static str)> {
     let t = NodeType::of(a);
     match a {
         // A scenario is a tag in its tag lenses; the level it roots is
         // the Map home (`level_panel`), not a lens of the tag.
         Address::Tag { key, .. } if key.group.0 == *b"scnr" => {
-            vec![("fields", "Fields"), ("bytes", "Bytes"), ("live", "Live"), ("patches", "Patches")]
+            vec![("fields", "Fields"), ("bytes", "Bytes"), ("live", "Live"), ("patches", "Changes")]
         }
         Address::Tag { key, .. } if t == NodeType::TAG && key.group.0 == *b"weap" => vec![
             ("primary", "Fields"),
             ("vr", "VR poses"),
             ("bytes", "Bytes"),
             ("live", "Live"),
-            ("patches", "Patches"),
+            ("patches", "Changes"),
         ],
         // A type with no body of its own in `link_body` (a sky, a light,
         // an effect, a shader) shows the field form as its primary lens:
         // one Fields tab, not two that draw the same form.
         Address::Tag { .. } if !own_primary(a) => {
-            vec![("primary", "Fields"), ("bytes", "Bytes"), ("live", "Live"), ("patches", "Patches")]
+            vec![("primary", "Fields"), ("bytes", "Bytes"), ("live", "Live"), ("patches", "Changes")]
         }
         Address::Tag { .. } => vec![
             ("primary", t.destination),
             ("fields", "Fields"),
             ("bytes", "Bytes"),
             ("live", "Live"),
-            ("patches", "Patches"),
+            ("patches", "Changes"),
         ],
         Address::Other { kind, .. } if kind == "place" => {
             vec![("primary", "Place"), ("live", "Live"), ("patches", "Patches")]
@@ -514,9 +572,10 @@ pub(super) fn chip(ui: &Ui, app: &mut App, a: &Address, id: &str) -> bool {
     clicked
 }
 
-/// One hop along the chain from the bench in front.
+/// One hop along the chain from the bench in front, through the one
+/// resolver ([`App::hop_to`]).
 pub(super) fn hop(app: &mut App, a: Address) {
-    hop_lens(app, a, "primary");
+    app.hop_lens_to(a, "primary");
 }
 
 /// Open `a` fresh: the chain becomes that one link (a pick in a list, Cmd+K,
@@ -526,14 +585,6 @@ pub(super) fn open(app: &mut App, a: Address) {
     let ask = app.frame.repository.then_some("repository");
     let scope = frame::scope_for(&app.frame.chain, app.loaded_map(), ask);
     app.frame.chain.open(frame::Link { address: a, lens: "primary".into(), selection: None, scope });
-}
-
-/// One hop along the chain, the bench open on `lens`.
-pub(super) fn hop_lens(app: &mut App, a: Address, lens: &str) {
-    app.frame.home = false;
-    let ask = app.frame.repository.then_some("repository");
-    let scope = frame::scope_for(&app.frame.chain, app.loaded_map(), ask);
-    app.frame.chain.hop(frame::Link { address: a, lens: lens.into(), selection: None, scope });
 }
 
 impl Studio {
@@ -550,8 +601,14 @@ impl Studio {
         self.tags.follow_edit_scope(app);
         self.library.follow(app);
         self.frame_keys(ui, app);
+        app.sync_pages();
+        // The page in front and the body it draws: the one description the
+        // strip lights and `shell.tabs` answers (docs/apps/studio/frame.md,
+        // "Pages and focus"). The body is drawn from it, never picked here.
+        let page = app.front_page();
+        let shown = app.page_body(page);
         let r = regions(ui, app, top);
-        let docked = !(app.frame.home || self.first_start(app) || full_width_editor(app));
+        let docked = shown == Body::Dock;
         let _rounding = ui.push_style_var(StyleVar::WindowRounding(0.0));
         // The panes sit PANE_GAP apart over one RULE rectangle, so every
         // gap between two of them is one hairline.
@@ -565,60 +622,70 @@ impl Studio {
             )
             .filled(true)
             .build();
-        if app.frame.home || self.first_start(app) {
-            let _t = crate::perf::span("ui.first_start");
-            let can_resume = app.front_doc().is_some() || app.frame.repository || bench_of(app) != Bench::Empty || !app.home_front();
-            let window = pinned(ui.window("##first-start"), r.main, WindowFlags::empty());
-            let exit = window.build(|| {
-                super::workspace::first_start(
-                    ui, app, &mut self.workspace, &self.fonts, self.dialogs, actions, can_resume,
-                    &mut self.map_list, gpu,
-                )
-            }).flatten();
-            use super::workspace::HomeExit;
-            match exit {
-                Some(HomeExit::NewScenario) => {
-                    use crate::app::commands::menu_bar::WindowItem;
-                    self.run_window_item(WindowItem::NewMap, app, actions);
+        match shown {
+            Body::Home => {
+                let _t = crate::perf::span("ui.first_start");
+                let can_resume = app.front_doc().is_some() || app.frame.repository || bench_of(app) != Bench::Empty || !app.home_front();
+                let window = pinned(ui.window("##first-start"), r.main, WindowFlags::empty());
+                let exit = window.build(|| {
+                    super::workspace::first_start(
+                        ui, app, &mut self.workspace, &self.fonts, self.dialogs, actions, can_resume,
+                        &mut self.map_list, gpu,
+                    )
+                }).flatten();
+                use super::workspace::HomeExit;
+                match exit {
+                    Some(HomeExit::NewScenario) => {
+                        use crate::app::commands::menu_bar::WindowItem;
+                        self.run_window_item(WindowItem::NewMap, app, actions);
+                    }
+                    Some(HomeExit::Repository) => {
+                        self.workspace.home();
+                        show_repository(app);
+                    }
+                    Some(HomeExit::Packages) => {
+                        self.workspace.home();
+                        app.frame.repository = false;
+                        let name = app.write_target_name();
+                        app.frame.chain.restore(None);
+                        hop(app, Address::Other { kind: "pkg".into(), rest: name });
+                    }
+                    Some(HomeExit::GameTypes) => {
+                        self.workspace.home();
+                        actions.push(Action::GameSetup(crate::app::game_setup::SetupAction::Hub(true)));
+                    }
+                    Some(HomeExit::Editor) => {
+                        app.frame.home = false;
+                        self.workspace.home();
+                    }
+                    None => {}
                 }
-                Some(HomeExit::Repository) => {
-                    self.workspace.home();
-                    show_repository(app);
-                }
-                Some(HomeExit::Packages) => {
-                    self.workspace.home();
-                    app.frame.repository = false;
-                    let name = app.write_target_name();
-                    app.frame.chain.restore(None);
-                    hop(app, Address::Other { kind: "pkg".into(), rest: name });
-                }
-                Some(HomeExit::GameTypes) => {
-                    self.workspace.home();
-                    actions.push(Action::GameSetup(crate::app::game_setup::SetupAction::Hub(true)));
-                }
-                Some(HomeExit::Editor) => {
-                    app.frame.home = false;
-                    self.workspace.home();
-                }
-                None => {}
             }
-        } else if scripts_in_front(app) {
-            self.sidebar_tags.release(app);
-            if app.pairing.input.captured() && !app.game_window.popped() {
-                app.pairing.input.request_release();
+            Body::Scripts => {
+                self.sidebar_tags.release(app);
+                if app.pairing.input.captured() && !app.game_window.popped() {
+                    app.pairing.input.request_release();
+                }
+                let _dense = theme::density(ui, theme::Density::Compact);
+                self.scripts_bench(ui, app, r.main, actions);
             }
-            let _dense = theme::density(ui, theme::Density::Compact);
-            self.scripts_bench(ui, app, r.main, actions);
-        } else if cinematics_in_front(app) {
-            self.sidebar_tags.release(app);
-            self.cinematics_document(ui, app, gpu, r.main, actions);
-        } else if full_width_editor(app) {
-            self.bench(ui, app, gpu, r.main, actions);
-        } else {
-            let _t = crate::perf::span("ui.dock");
-            self.dock_body(ui, app, gpu, r.above, actions);
+            Body::Cinematics => {
+                self.sidebar_tags.release(app);
+                self.cinematics_document(ui, app, gpu, r.main, actions);
+            }
+            Body::Bench => self.bench(ui, app, gpu, r.main, actions),
+            Body::Page(page) => self.page(ui, app, page, r.main),
+            Body::Dock => {
+                let _t = crate::perf::span("ui.dock");
+                self.dock_body(ui, app, gpu, r.above, actions);
+            }
         }
-        if !app.frame.home {
+        app.frame.body_drawn = Some(shown.id());
+        app.check_body(page, shown);
+        if app.frame.home && app.loads.busy() {
+            // Returning Home during an open must leave Cancel reachable.
+            self.footer(ui, app, r.drawer_row);
+        } else if !app.frame.home {
             let _t = crate::perf::span("ui.drawer");
             // The dock draws the drawer's panels itself; a page that has no
             // dock keeps the drawer under it.
@@ -630,15 +697,23 @@ impl Studio {
         }
     }
 
-    /// An empty editor without a session also starts at Home.
-    fn first_start(&self, app: &App) -> bool {
-        bench_of(app) == Bench::Empty
-            && app.workspace_start_page()
-            && app.home_front()
-            && !app.frame.repository
-            && !app.session.is_open()
-            && app.loaded_halo1().is_none()
-            && app.halo2_map_entries().is_empty()
+    /// A link page that draws its own page over the whole width, whatever
+    /// the dock holds or hides: the Engine pages and Devices
+    /// (docs/apps/studio/frame.md, "Pages and focus"). Each opens with no
+    /// game paired and says how to pair one.
+    fn page(&mut self, ui: &Ui, app: &mut App, page: LinkPage, r: Rect) {
+        let _t = crate::perf::span("ui.page");
+        let title = format!("{}###page-body-{}", page.title(), page.key());
+        let window = pinned(ui.window(&title), r, WindowFlags::empty());
+        let (workspace, fonts, dialogs) = (&mut self.workspace, &self.fonts, self.dialogs);
+        window.build(|| match page {
+            LinkPage::Session => super::engine_session::draw(ui, app),
+            LinkPage::Rendering => super::engine_rendering::draw(ui, app),
+            LinkPage::Objects => super::engine_objects::draw(ui, app),
+            LinkPage::Devices => super::workspace::devices_page(ui, app, workspace, fonts, dialogs),
+            // The others draw their link on the Bench (`LinkPage::body`).
+            _ => {}
+        });
     }
 
     /// ` steps the divider; Cmd+L shows the map's tags in a level and the
@@ -714,25 +789,6 @@ impl Studio {
                 return;
             }
         }
-        // One of the open level's tags: the Map tags column stands at the
-        // Bench's left, so the next tag is one click away
-        // (docs/apps/studio/frame.md, "Map tags column").
-        let r = match &bench {
-            Bench::Link(link) if tags_column(app, link, r) => {
-                let (column, rest) = r.split_x(tags_column_w(app, r.size[0]));
-                let window = pinned(ui.window("Scenario tags###bench-map-tags"), column, WindowFlags::empty());
-                window.build(|| {
-                    let _compact = theme::density(ui, theme::Density::Compact);
-                    self.map_tags_column(ui, app);
-                });
-                let edge = column.pos[0] + column.size[0] + PANE_GAP * 0.5;
-                if let Some(x) = splitter(ui, "##map-tags-splitter", edge, r.pos[1], r.size[1]) {
-                    app.frame.widths.tags_column = Some((x - r.pos[0]).clamp(COLUMN_MIN_W, (r.size[0] - TAG_MIN_W).max(COLUMN_MIN_W)));
-                }
-                rest
-            }
-            _ => r,
-        };
         if bench == Bench::Tool {
             // An editor of today, unchanged inside, with its own header.
             self.tool_bench(ui, app, gpu, r, actions);
@@ -773,6 +829,10 @@ impl Studio {
             // The VR workspace has its own scene and test toolbar.
             Bench::Link(l) if l.lens == "primary"
                 && matches!(&l.address, Address::Other { kind, rest } if kind == "game" && rest == "vr") => 0.0,
+            // The Packages bench owns its one title (`package_bar::stack_screen`).
+            Bench::Link(l) if matches!(&l.address, Address::Other { kind, .. } if kind == "pkg") => 0.0,
+            // Strings and Fonts own their one title (`controls::page_header`).
+            Bench::Link(l) if matches!(&l.address, Address::Other { kind, .. } if kind == "text" || kind == "font") => 0.0,
             // A tag's head measures itself (`tag_header::height`).
             Bench::Link(l) if tag_head(l) || scenario_head(l) => 1.0,
             // Wide enough, the view picker shares the name row (item 9).
@@ -819,16 +879,6 @@ impl Studio {
             Bench::Empty => {}
             Bench::Level => {}
             Bench::Link(l) => {
-                if matches!(&l.address, Address::Other { kind, .. } if kind == "text") {
-                    let _title = ui.push_font(self.fonts.title);
-                    ui.text("Text");
-                    return;
-                }
-                if matches!(&l.address, Address::Other { kind, .. } if kind == "font") {
-                    let _title = ui.push_font(self.fonts.title);
-                    ui.text("Fonts");
-                    return;
-                }
                 if tag_head(l) {
                     self.tag_head_rows(ui, app, l, actions);
                     return;
@@ -1004,7 +1054,15 @@ impl Studio {
             Bench::Empty => {
                 let window = pinned(ui.window("##bench-empty"), r, WindowFlags::empty());
                 let no_map = app.loaded_map().is_none();
-                let open_one = window
+                // The prompt follows what the sidebar shows: the art
+                // bible's list, tags not there yet, or the tag tree.
+                let bible = self.library.showing_bible();
+                let level = app.loaded_map().map(|m| (m.to_owned(), app.shown_tags().tags().len()));
+                let state = crate::app::tags_side::TagsEmpty::of(
+                    level.as_ref().map(|(m, n)| (m.as_str(), *n)),
+                    self.library.library(),
+                );
+                let pressed = window
                     .build(|| {
                         if no_map && !repository(app) {
                             theme::empty_state_action(
@@ -1014,34 +1072,45 @@ impl Studio {
                                 "Open a scenario to see its level and tags.",
                                 "Open a scenario\u{2026}",
                             )
+                            .then_some(EmptyBench::OpenScenario)
+                        } else if bible {
+                            // An empty list says why here, once; a pick is asked for
+                            // only while there is a row to pick.
+                            match self.library.bible_empty().map(super::states::split_what) {
+                                Some((title, hint)) => theme::empty_state(ui, theme::icon::SEARCH, title, &hint),
+                                None => theme::empty_state(ui, theme::icon::IMAGE, "No card open", "Click a card or an article in the list to read it."),
+                            }
+                            None
                         } else {
-                            theme::empty_state(
-                                ui,
-                                theme::icon::FILE,
-                                "No tag open",
-                                "Select a folder to browse its contents or a tag to inspect it.",
-                            );
-                            false
+                            // The Tags tab's one state with no tag open: the
+                            // list beside stays quiet while this says it
+                            // (`app::tags_side::TagsEmpty`).
+                            tags_empty(ui, app, &state)
                         }
                     })
-                    .unwrap_or(false);
-                if open_one {
-                    use crate::app::commands::menu_bar::WindowItem;
-                    self.run_window_item(WindowItem::QuickOpen, app, actions);
+                    .flatten();
+                match pressed {
+                    Some(EmptyBench::OpenScenario) => {
+                        use crate::app::commands::menu_bar::WindowItem;
+                        self.run_window_item(WindowItem::QuickOpen, app, actions);
+                    }
+                    Some(EmptyBench::SetUpTags) => {
+                        self.workspace.set_up_tags();
+                        actions.push(Action::ShowHome);
+                    }
+                    Some(EmptyBench::BrowseLevel) => {
+                        actions.push(Action::Row(crate::ui::content_rows::Row::MapTags));
+                    }
+                    Some(EmptyBench::OpenTag(id)) => {
+                        actions.push(Action::Tag(crate::app::TagAction::Select(id)));
+                    }
+                    None => {}
                 }
             }
             // The level outside the Map home's column (`level_panel`).
             Bench::Level => self.scenario_window(ui, app, gpu, r, actions),
             Bench::Link(l) => self.link_body(ui, app, gpu, l, r, actions),
             Bench::Tool => {}
-        }
-    }
-
-    fn cinematic_request(&mut self, request: Option<super::cinematics::GameRequest>) {
-        use crate::play::pair::Request;
-        match request {
-            Some(super::cinematics::GameRequest::Start) => self.play.play.request(Request::Play),
-            None => {}
         }
     }
 
@@ -1058,7 +1127,17 @@ impl Studio {
         let lens = l.lens.as_str();
         match (&l.address, lens) {
             (_, "live") => self.live_window(ui, app, &l.address, r),
-            (Address::Tag { .. }, "patches") | (Address::Other { .. }, "patches") => {
+            (Address::Tag { .. }, "patches") => {
+                let _dense = theme::density(ui, theme::Density::Compact);
+                let window = pinned(ui.window("Changes###bench-changes"), r, WindowFlags::empty());
+                window.build(|| {
+                    if lost_tag(ui, app) {
+                        return;
+                    }
+                    self.changes_lens(ui, app, actions);
+                });
+            }
+            (Address::Other { .. }, "patches") => {
                 // The field sheet's lenses are data: the compact density.
                 let _dense = theme::density(ui, theme::Density::Compact);
                 next(r);
@@ -1068,6 +1147,9 @@ impl Studio {
                 let _dense = theme::density(ui, theme::Density::Compact);
                 let window = pinned(ui.window(&self.keys.bytes), r, WindowFlags::empty());
                 window.build(|| {
+                    if lost_tag(ui, app) {
+                        return;
+                    }
                     super::tags::hex(ui, app, &mut self.tags, &self.fonts, gpu, &mut self.map_list, actions);
                 });
             }
@@ -1087,7 +1169,7 @@ impl Studio {
             }
             // A string table is text: the string table of the map.
             (Address::Tag { .. }, "primary") if t == NodeType::TEXT => {
-                let window = pinned(ui.window("Text###bench-text"), r, WindowFlags::empty());
+                let window = pinned(ui.window("Strings###bench-text"), r, WindowFlags::empty());
                 window.build(|| self.text.draw(ui, app, gpu, &mut self.map_list));
             }
             // The structure BSP's World lens is a summary; the form is Fields.
@@ -1162,29 +1244,37 @@ impl Studio {
                 window.build(|| self.article.draw(ui, app, &self.fonts, rest));
             }
             (Address::Other { kind, .. }, _) if kind == "text" => {
-                let window = pinned(ui.window("Text###bench-text"), r, WindowFlags::empty());
+                let window = pinned(ui.window("Strings###bench-text"), r, WindowFlags::empty());
                 window.build(|| self.text.draw(ui, app, gpu, &mut self.map_list));
             }
             (Address::Other { kind, .. }, _) if kind == "font" => {
                 let window = pinned(ui.window("Fonts###bench-fonts"), r, WindowFlags::empty());
-                window.build(|| super::font_edit::draw(ui, app, gpu, &mut self.map_list));
+                let dialogs = self.dialogs;
+                window.build(|| super::font_edit::draw(ui, app, gpu, &mut self.map_list, dialogs));
             }
-            (Address::Other { kind, rest }, _) if kind == "cine" && rest == "drafts" => {
-                let window = pinned(ui.window("Cinematic drafts###bench-cinematic-drafts"), r, WindowFlags::empty());
-                window.build(|| super::cinematic_drafts::draw(ui, app, actions));
-            }
-            (Address::Other { kind, .. }, _) if kind == "cine" => {
-                app.sync_cinematics();
-                let window = pinned(ui.window(&self.keys.cinematics), r, WindowFlags::empty());
-                let request = window.build(|| super::cinematics::draw(ui, app, actions)).flatten();
-                self.cinematic_request(request);
+            // A cutscene and the drafts are the Cinematics page's: the
+            // panel has that one UI (docs/apps/studio/cinematics.md).
+            (Address::Other { kind, rest }, _) if kind == "cine" => {
+                let window = pinned(ui.window("Cinematics###bench-cine"), r, WindowFlags::empty());
+                window.build(|| {
+                    theme::empty_card(ui, &self.fonts, "Cutscenes open on the Cinematics page", || {
+                        if controls::action(ui, "Open Cinematics", "bench-cine-open") {
+                            if let Some((_, name)) = rest.split_once('/') {
+                                actions.push(Action::Cinematic(crate::app::cinematics::CinematicAction::Select(
+                                    name.to_owned(),
+                                )));
+                            }
+                            app.choose_level_tab(crate::app::level_tab::LevelTab::Cinematics);
+                        }
+                    });
+                });
             }
             (Address::Other { kind, .. }, _) if kind == "pkg" || kind == "patch" => {
                 let dialogs = self.dialogs;
                 let window = pinned(ui.window("Packages###bench-packages"), r, WindowFlags::empty());
                 window.build(|| {
                     super::package_bar::stack_screen(ui, app, dialogs, actions);
-                    super::patches::section(ui, app);
+                    super::patches::section(ui, app, false);
                 });
             }
             _ => {
@@ -1206,6 +1296,29 @@ impl Studio {
         window.build(|| self.scenario_panel(ui, app, gpu, actions));
     }
 
+    /// A tag's Changes lens (`tags::changes`): the account of what
+    /// differs, every column, with **Show beside the form** for a wide
+    /// page; under it, folded, the write target's package patches
+    /// (`patches::section`), each a column of a change.
+    fn changes_lens(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
+        let Some(id) = app.shown_tags().selected else {
+            ui.text_disabled("No tag is selected.");
+            return;
+        };
+        let st = &mut self.tags;
+        if app.tag_views.live.changes_beside == Some(false) {
+            if controls::ghost(ui, "Show beside the form", "changes-beside-show") {
+                app.tag_views.live.changes_beside = Some(true);
+            }
+            ui.set_item_tooltip("On a page 1700 points wide and up, the Changes stand beside the Fields form");
+        }
+        super::tags::changes::body(ui, app, &mut st.changes, &mut st.changes_view, id, super::tags::changes::Fit::Lens, actions);
+        theme::section_gap(ui);
+        if theme::fold(ui, "Package patches##changes-patches", false) {
+            super::patches::section(ui, app, true);
+        }
+    }
+
     /// The Fields lens: the tag's every field, Today's field panel.
     fn fields_window(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, r: Rect, actions: &mut Vec<Action>) {
         let key = self.keys.panels(self.scope).inspector.clone();
@@ -1214,6 +1327,9 @@ impl Studio {
         let window = pinned(ui.window(&key), r, WindowFlags::empty());
         window.build(|| {
             super::interact::panel(ui, super::interact::Panel::Fields);
+            if lost_tag(ui, app) {
+                return;
+            }
             super::tags::fields(ui, app, &mut self.tags, &self.fonts, self.dialogs, gpu, &mut self.map_list, actions);
         });
     }
@@ -1227,6 +1343,10 @@ impl Studio {
         let window = pinned(ui.window(&key), r, WindowFlags::empty());
         window.build(|| {
             super::interact::panel(ui, super::interact::Panel::Fields);
+            if let Some(view) = app.campaign_evolved_view() {
+                self.campaign_evolved_inspector(ui, app, view);
+                return;
+            }
             if let Some(view) = app.halo1_view() {
                 self.halo1_inspector(ui, app, view);
                 return;
@@ -1338,7 +1458,9 @@ impl Studio {
                 super::package::window(ui, app, &key, &mut self.package, self.dialogs, actions);
             }
             (Some(Doc::Rules), _) => self.rules_window(ui, app, r),
-            (Some(Doc::GameSetup), _) => self.game_setup_windows(ui, app, three, actions),
+            (Some(doc @ (Doc::Skulls | Doc::Campaigns | Doc::GameVariants | Doc::GameContent)), _) => {
+                self.game_setup_windows(ui, app, doc, three, actions);
+            }
             (_, Surface::Playlists) => self.playlist_windows(ui, app, three, actions),
             (_, Surface::UiScreens) => self.ui_screen_windows(ui, app, gpu, three, actions),
             (_, Surface::Hud) => self.hud_windows(ui, app, gpu, three, actions),
@@ -1400,11 +1522,11 @@ impl Studio {
                 let window = pinned(ui.window("Generate###drawer-generate"), generate, WindowFlags::empty());
                 window.build(|| super::image_gen::body(ui, app, dialogs, actions, &mut self.image_editor, gpu));
             }
-            Drawer::Imports => {
-                let (list, detail) = r.split_x(r.size[0] * 0.58);
-                super::imports_panel::list_pane(ui, app, list);
-                super::imports_panel::detail_pane(ui, app, detail);
+            Drawer::Review => {
+                next(r);
+                self.review_window(ui, app, actions, gpu);
             }
+            Drawer::Imports => super::imports_panel::pane(ui, app, r),
             Drawer::Console => {
                 let (log, console) = r.split_x((r.size[0] * 0.30).min(420.0));
                 next(log);
@@ -1417,11 +1539,6 @@ impl Studio {
     }
 
 
-}
-
-/// A drawer tab's label with its count, which is left off when there is none.
-fn counted(label: &str, n: usize) -> String {
-    if n == 0 { label.to_owned() } else { format!("{label} ({n})") }
 }
 
 /// What edits do, as a row of its own.
@@ -1465,31 +1582,16 @@ fn script_panes(r: Rect) -> (Rect, Rect) {
     }
 }
 
-pub(super) fn scripts_in_front(app: &App) -> bool {
-    level_document(app, crate::app::level_tab::LevelTab::Scripts)
-}
-
+/// The level's Cinematics page is in front ([`App::front_page`]).
 pub(super) fn cinematics_in_front(app: &App) -> bool {
-    level_document(app, crate::app::level_tab::LevelTab::Cinematics)
+    app.front_page() == Page::Cinematics
 }
 
-fn level_document(app: &App, tab: crate::app::level_tab::LevelTab) -> bool {
-    !app.frame.home
-        && app.session.is_open()
-        && app.loaded_halo1().is_none()
-        && app.level_tab() == Some(tab)
-        && level_panel::tools_front(app)
-}
-
+/// The page in front has the whole width, with no dock: the level's
+/// scripts or cinematics, a full-width editor or a page of its own
+/// ([`App::page_body`]).
 pub(super) fn full_width_editor(app: &App) -> bool {
-    if cinematics_in_front(app) || scripts_in_front(app) {
-        return true;
-    }
-    match bench_of(app) {
-        Bench::Tool => repository(app) || matches!(app.surface(), Surface::Package | Surface::UiScreens | Surface::Hud | Surface::Playlists | Surface::Textures),
-        Bench::Link(link) => matches!(link.address, Address::Other { kind, rest } if kind == "pkg" || kind == "game" && rest == "vr" || crate::app::films::is_kind(&kind)),
-        _ => false,
-    }
+    matches!(app.page_body(app.front_page()), Body::Scripts | Body::Cinematics | Body::Bench | Body::Page(_))
 }
 
 #[cfg(test)]
@@ -1530,5 +1632,74 @@ mod place_tests {
         assert_eq!(place_facts("this level", "level"), vec!["this level"]);
         assert_eq!(place_facts("3 maps", "disc"), vec!["3 maps", "disc"]);
         assert!(place_facts("not in the tree", "unknown").is_empty());
+    }
+}
+
+/// The body drawn is the one the frame's description names, and the strip
+/// lights that page (docs/apps/studio/frame.md, "Pages and focus").
+/// Skipped without a wgpu adapter.
+#[cfg(test)]
+mod page_tests {
+    use crate::app::shell::{LinkPage, Page};
+    use crate::app::{Action, App};
+    use crate::headless::Headless;
+    use crate::script::{Button, Step};
+
+    #[test]
+    fn the_body_drawn_is_the_front_pages_and_workspace_home_shows_home() {
+        let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([1280.0, 800.0], 1.0) else {
+            return;
+        };
+        let source = crate::app::map_cards_tests::Temp::new("frame-pages");
+        let path = source.0.join("invented.map");
+        std::fs::write(&path, scenario_edit::fixture::fixture()).unwrap();
+        let mut app = App::new();
+        app.set_data_root(source.0.join("data"));
+        app.dispatch(Action::OpenSource(path));
+        h.capture(&mut app, 4).unwrap();
+        let agrees = |app: &App, body: &str| {
+            let view = app.frame_view();
+            assert_eq!((view["body"].as_str(), view["agrees"].as_bool()), (Some(body), Some(true)), "{view}");
+        };
+        assert_eq!(app.front_page(), Page::World);
+        agrees(&app, "dock");
+
+        // VR over World: its own tab, lit, drawing the full-width bench.
+        app.dispatch(Action::OpenEngineVr);
+        h.capture(&mut app, 2).unwrap();
+        assert_eq!(app.front_page(), Page::Link(LinkPage::Vr));
+        assert!(h.scene.find("##document-tabs>###page-vr").is_ok());
+        agrees(&app, "bench");
+        h.step(&mut app, &Step::Click("##document-tabs>###document-Map".into(), Button::Left)).unwrap();
+        h.capture(&mut app, 2).unwrap();
+        assert_eq!(app.front_page(), Page::World);
+        assert!(h.scene.find("##document-tabs>###page-vr").is_ok(), "VR stays in the strip");
+        agrees(&app, "dock");
+
+        // The Engine pages and Devices draw their own page, whatever the
+        // dock shows or hides, and with no game paired say so.
+        for link in [LinkPage::Session, LinkPage::Rendering, LinkPage::Objects, LinkPage::Devices] {
+            app.dispatch(Action::OpenPage(link.key().into()));
+            h.capture(&mut app, 2).unwrap();
+            assert_eq!(app.front_page(), Page::Link(link));
+            assert!(h.scene.find(&format!("##document-tabs>###page-{}", link.key())).is_ok(), "{link:?}");
+            agrees(&app, crate::app::shell::Body::Page(link).id());
+        }
+        h.step(&mut app, &Step::Click("##document-tabs>###document-Map".into(), Button::Left)).unwrap();
+        h.capture(&mut app, 2).unwrap();
+        assert_eq!(app.front_page(), Page::World);
+        agrees(&app, "dock");
+
+        // Go > Get Started shows Home, and again leaves it there.
+        for _ in 0..2 {
+            let home = crate::app::commands::catalogue::get("home");
+            let go = crate::app::commands::catalogue::action(&app, home).expect("Get Started runs");
+            app.dispatch(go);
+            h.capture(&mut app, 2).unwrap();
+            assert_eq!(app.front_page(), Page::Home);
+            agrees(&app, "first_start");
+        }
+        assert_eq!(app.frame_view()["mismatches"]["count"], 0);
     }
 }

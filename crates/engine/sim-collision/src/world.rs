@@ -169,6 +169,41 @@ pub struct VectorParity {
     pub answered: u64,
 }
 
+/// One event of the live hull faces' path in entry I's collector, counted by
+/// [`CollisionWorld::count_live`] where it happens.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LiveEvent {
+    /// A cast that reached the live keys: its tree was spent and live hull
+    /// bodies were registered.
+    Cast,
+    /// Of those, a cast over a collection that is not the level's, so the
+    /// live faces were skipped.
+    NotLevel,
+    /// A live key handed to the walk's callbacks.
+    Offered,
+    /// A live key's child answered with the face's polygon.
+    Child,
+    /// A live key's child answered with the empty shape, the face being gone
+    /// from the published set.
+    Stale,
+    /// A live face's child cast that shortened the ray's fraction.
+    Hit,
+    /// A bail in the live path: gathering the keys or writing a child.
+    Bail,
+}
+
+/// The live path's counters since start ([`LiveEvent`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LiveStats {
+    pub casts: u64,
+    pub not_level: u64,
+    pub offered: u64,
+    pub children: u64,
+    pub stale: u64,
+    pub hits: u64,
+    pub bails: u64,
+}
+
 /// A snapshot of the world's counters. Diagnostic only: no kernel reads it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Stats {
@@ -205,6 +240,8 @@ pub struct Stats {
     pub precision: [u64; 4],
     /// Entry I's convex casts, by [`CONVEX_CASTS`].
     pub convex_casts: [u64; CONVEX_CASTS.len()],
+    /// The live hull faces' path in entry I ([`LiveEvent`]).
+    pub live: LiveStats,
 }
 
 /// The first eight distinct words have dedicated atomic counters. Additional
@@ -249,6 +286,7 @@ struct Counters {
     x87_control: [WordCounts<u16>; ENTRIES],
     ray: RayCounters,
     convex_casts: [AtomicU64; CONVEX_CASTS.len()],
+    live: [AtomicU64; 7],
     vector: Mutex<VectorParity>,
     context: Mutex<VectorParity>,
     instance: Mutex<VectorParity>,
@@ -526,12 +564,20 @@ impl CollisionWorld {
     /// The decoded BSP the guest names by `addr` (the pointer to its eight
     /// blocks), decoding it the first time. `consts` is read only when a
     /// decode is needed.
+    ///
+    /// A wide BSP the installed level names by `addr`
+    /// ([`crate::wide_level::named`]) comes first: its guest header is the
+    /// empty one the guest keeps, and nothing of it is decoded or held in
+    /// this world's budget (docs/engine/wide-geometry.md, "Interfaces").
     pub fn bsp(
         &self,
         g: &impl GuestRead,
         addr: u32,
         consts: impl FnOnce() -> Result<Consts, Bail>,
     ) -> Result<Arc<Bsp>, Bail> {
+        if let Some((_, wide)) = crate::wide_level::named(addr) {
+            return Ok(wide);
+        }
         let epoch = self.epoch.get();
         let memory = g.memory_revision();
         let header = Bsp::read_header(g, addr)?;
@@ -835,6 +881,11 @@ impl CollisionWorld {
         }
     }
 
+    /// Count one `event` of the live hull faces' path.
+    pub fn count_live(&self, event: LiveEvent) {
+        self.counters.live[event as usize].fetch_add(1, Ordering::Relaxed);
+    }
+
     pub fn stats(&self) -> Stats {
         let c = &self.counters;
         let load = |a: &AtomicU64| a.load(Ordering::Relaxed);
@@ -879,6 +930,15 @@ impl CollisionWorld {
             cluster_budget_reads: inner.cluster_budget_reads,
             precision,
             convex_casts: std::array::from_fn(|k| load(&c.convex_casts[k])),
+            live: LiveStats {
+                casts: load(&c.live[LiveEvent::Cast as usize]),
+                not_level: load(&c.live[LiveEvent::NotLevel as usize]),
+                offered: load(&c.live[LiveEvent::Offered as usize]),
+                children: load(&c.live[LiveEvent::Child as usize]),
+                stale: load(&c.live[LiveEvent::Stale as usize]),
+                hits: load(&c.live[LiveEvent::Hit as usize]),
+                bails: load(&c.live[LiveEvent::Bail as usize]),
+            },
         }
     }
 }
@@ -924,5 +984,29 @@ mod gate_tests {
         let v = world.stats().vector;
         assert_eq!((v.matched, v.mismatched, v.exits_matched), (2, 1, 1));
         assert_eq!(v.first_mismatch.as_deref(), Some("ECX"));
+    }
+
+    #[test]
+    fn each_live_event_is_counted_apart() {
+        static EPOCH: Epoch = Epoch::new();
+        let world = CollisionWorld::new(&EPOCH);
+        assert_eq!(world.stats().live, LiveStats::default());
+        for (event, times) in [
+            (LiveEvent::Cast, 7),
+            (LiveEvent::NotLevel, 2),
+            (LiveEvent::Offered, 5),
+            (LiveEvent::Child, 4),
+            (LiveEvent::Stale, 1),
+            (LiveEvent::Hit, 3),
+            (LiveEvent::Bail, 6),
+        ] {
+            for _ in 0..times {
+                world.count_live(event);
+            }
+        }
+        assert_eq!(
+            world.stats().live,
+            LiveStats { casts: 7, not_level: 2, offered: 5, children: 4, stale: 1, hits: 3, bails: 6 }
+        );
     }
 }

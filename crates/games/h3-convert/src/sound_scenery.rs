@@ -194,7 +194,7 @@ pub fn convert(src: &Source, prefix: &str, stored: &dyn Fn(&TagKey) -> bool) -> 
     let d = Defs::builtin().group(FourCC(*b"ssce")).expect("ssce definition");
     let mut r = defs::default_record(d);
     let set = |r: &mut defs::Record, p: &str, v: Val| r.set(p, v).map_err(|e| invalid(format!("{what}: {e}")));
-    set(&mut r, "object.object_type", Val::Enum(SOUND_SCENERY_TYPE.into()))?;
+    set(&mut r, "object.object_type", Val::Enum(SOUND_SCENERY_TYPE))?;
     set(&mut r, "object.bounding_radius", Val::Float(src.bounding_radius))?;
     set(&mut r, "object.bounding_offset", Val::floats(&src.bounding_offset))?;
     set(&mut r, "object.model", Val::tag(FourCC(*b"hlmt"), TagId::NULL))?;

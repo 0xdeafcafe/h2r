@@ -231,7 +231,7 @@ pub struct Live {
     pub(crate) variants: Arc<crate::game_variants::Variants>,
     /// Holds a variant's checks and its append together.
     pub(crate) variant_writes: tokio::sync::Mutex<()>,
-    /// Published Forge map variants (docs/live/live-server/api/live-api.md, "Map variants").
+    /// Published Forge map variants (docs/live/live-server/api/live-api-rules.md, "Map variants").
     pub(crate) map_variants: Arc<crate::map_variants::MapVariants>,
     /// Holds a map variant's checks and its append together.
     pub(crate) map_variant_writes: tokio::sync::Mutex<()>,

@@ -48,7 +48,7 @@ wire types in `crates/extensions/agent-proto/src/sim_arms.rs`.
 
 | Method | Access | Params and result |
 |---|---|---|
-| `sim.arms` | read | No parameters. Returns `subsystems`: `physics`, `objects`, `anim`, `collision`, `seats`, `effects`, `sound`, `effects-parts`, in that order. |
+| `sim.arms` | read | No parameters. Returns `subsystems`: `physics`, `objects`, `anim`, `collision`, `seats`, `effects`, `sound`, `effects-parts`, `pools`, in that order. |
 
 Each subsystem has `name`, `switch` (`impl.sim.native.<name>`, or `""`
 for a subsystem with no switch),
@@ -60,9 +60,10 @@ Each arm has `name`, `checked`, `matched`,
 `mismatched`, `answered` (calls Rust answered in the guest's place) and
 `declined` (calls left to the guest unchecked, summed over reasons).
 
+The physics arms end with two for the contact commit: `physics.contact.commit.guest_calls` (`answered`: the guest calls its arm made) and `physics.contact.commit.stranded` (`declined`: calls a kernel decline stopped after a guest call had run), from `sim_physics::parity::commit_counts`.
+
 The sources are `sim_physics::parity::status`, `sim_objects::functions::parity::status`
-(`objects.curve`), `sim_objects::functions::arm::status` (`objects.function`,
-whose `declined` adds its `dropped` audits), `sim_objects::native_walk::stats`
+(`objects.curve`), `sim_objects::native_walk::stats`
 (`objects.walk.<entry>`, one arm per walk-table body: `answered` its
 segments, `declined` its refused calls, nothing `checked`),
 the graph walk's `stats`, `sim_anim::manager::arm::stats`,
@@ -96,6 +97,14 @@ ran unchecked as `declined`
 ([effects-parts.md](../../engine/sim-effects/effects-parts.md)). A subsystem with its
 switch off reads zeros, so `clean` is false.
 
+`pools` is the guest's effect, light and particle arrays, on with no
+switch: one arm an array (`pools.effect`, `pools.effect_location`,
+`pools.light`, `pools.particle`, `pools.particle_emitter`,
+`pools.particle_system`, `pools.particle_location`), its `declined` the
+allocations the full array refused since the map loaded
+(`sim_effects::drops`). It is `clean` while nothing was refused
+([effects-parts.md](../../engine/sim-effects/effects-parts.md#pool-limits)).
+
 ```sh
 h2 agent sim.arms
 ```
@@ -117,6 +126,11 @@ the world's lights store). Code: `crates/extensions/game-render/src/lights_agent
 | `store_count` | the lights the sim's table holds |
 | `store_only` | handles the table holds and the guest's array does not |
 | `glow_count`, `glow` | the lights the renderer made in the last frames, each view's, under Lighting Dynamic; empty under Retail. First the glow lights of glowing objects ([glow-lights.md](../../engine/native-render/lighting/glow-lights.md); none with `glow.lights` 0), each: `source` (`glow`), `view`, `object` (its handle), `definition`, `model`, `region` (which of its model's glowing regions), `position` (the region's centre on its node's pose), `radius`, `area` (the region's glowing area, world units squared), `colour` (linear, full weight), `strength`, `weight` (its fade). Then the emitted lights ([emitted-lights.md](../../engine/native-render/lighting/emitted-lights.md); none with `emitted.lights` 0), each: `source` (`plasma` for a bolt in flight, `shield_hit`, `shield_pop`), `view`, `object` (the bolt or the shielded unit), `definition`, `position`, `radius`, `colour`, `weight` |
+
+A glow row with `source: "structure"` identifies a compact emissive patch
+by its `bsp` and `shader` tag handles and its BSP-local `region` index.
+Its position, colour, radius, area, strength and fade weight use the same
+units as object glow.
 
 Each light: `handle`, `slot`, `flags` with `active` (bit 1), `linked`
 (bit 3, in the cluster lists) and `timed` (bit 4, faded over the
@@ -181,7 +195,7 @@ game exposes these counters at a tick boundary. See the
 
 | Method | Access | Params and result |
 |---|---|---|
-| `collision.stats` | read | No parameters. Returns `switch`, `entries`, `decodes`, `decode_failures`, `flushes`, `bsps`, `mopps`, `bytes`, `array_bytes`, `budget_bytes`, `ring_fallbacks`, `cluster_budget_reads`, `precision` (aggregate single, reserved, double and extended x87 calls at C and D), `convex_casts` (entry I's convex casts by shape: `polygon`, `vertices`, `sphere`, `capsule`, `box`, `triangle`, and `swept` for those reached through a sweep shape), `vector` and `context` (C’s and D’s crossing exits under `answered`), and `instance`, `flood`, `visit`, `query` and `ray`, which stay zero in a running game: they hold the differential tests' comparisons. |
+| `collision.stats` | read | No parameters. Returns `switch`, `entries`, `decodes`, `decode_failures`, `flushes`, `bsps`, `mopps`, `bytes`, `array_bytes`, `budget_bytes`, `ring_fallbacks`, `cluster_budget_reads`, `precision` (aggregate single, reserved, double and extended x87 calls at C and D), `convex_casts` (entry I's convex casts by shape: `polygon`, `vertices`, `sphere`, `capsule`, `box`, `triangle`, and `swept` for those reached through a sweep shape), `live` (entry I's live hull faces since boot: `casts`, `not_level`, `offered`, `children`, `stale`, `hits`, `bails`; [below](#live-hull-faces-collisionstatslive)), `vector` and `context` (C’s and D’s crossing exits under `answered`), and `instance`, `flood`, `visit`, `query` and `ray`, which stay zero in a running game: they hold the differential tests' comparisons. |
 | `collision.trace` | read | `{start, delta, flags}` where `start` and `delta` are three finite binary32 world coordinates and `flags` is an unsigned 32-bit whole-query mask. |
 | `collision.sources` | read | No parameters. Checks the source fingerprints of each resident native BSP and MOPP against guest RAM. |
 | `collision.sources.clear` | claim | No parameters. Returns the same check and drops all resident entries from the collision world at that tick boundary. |
@@ -203,6 +217,38 @@ ground gives `hit_type: 3` and a shorter fraction than terrain alone.
 
 ```sh
 h2 agent collision.trace '{"start":[0,0,1],"delta":[0,0,-2],"flags":1}'
+```
+
+### Live hull faces: `collision.stats.live`
+
+`live` counts the steps that carry a live hull's face to a ray
+([havok-structure.md](../../engine/sim-havok/havok-structure.md), "Live hull
+faces"), since boot, each where it happens
+(`sim_collision::LiveEvent`, `CollisionWorld::count_live`). A drop that sinks
+shows which step was missing:
+
+| Field | Counts |
+|---|---|
+| `casts` | collector casts that asked for live keys: the tree was spent, live bodies were registered and a face was held (`CollectorCast::gather_live`) |
+| `not_level` | of those, casts whose collection was not the level's, so the live faces were skipped |
+| `offered` | live keys handed to the walk's callbacks (`CollectorCast::live_key`) |
+| `children` | live keys answered with the face's polygon (`callbacks::level_child_counted`) |
+| `stale` | live keys answered with the empty shape: the face was no longer published |
+| `hits` | child casts on a live face that shortened the ray's fraction (`Resume::Ray` in `CollectorCast::next`) |
+| `bails` | bails in the live path: gathering the keys or writing a child |
+
+A ray that never reaches a live face leaves `offered` unchanged; keys that
+are offered and never answered show as `offered - children - stale`.
+
+`live` counts rays only. A body's box query, and the contacts between shapes
+that a vehicle's wheel collector `0x001822f0` takes, are counted by
+`live_faces::stats`, the `body` block of `world.instances` and
+`world.patches`: `keys` and `patch_keys` appended to the queries, `children`
+answered with a polygon, `stale` and `declined`. A wheel's contact with a
+live face moves `body.keys` and `body.children`, not `live`.
+
+```sh
+h2 agent collision.stats | jq .live
 ```
 
 Each row in `entries` gives the `name` and eight-digit guest `addr`, the
@@ -599,6 +645,7 @@ disc. Registered by `crates/apps/boot/src/store_status.rs`; the maps are
 | Method | Access | Params and result |
 |---|---|---|
 | `store.status` | read | `{}` → `{root, exists, served, maps, stale, broken, images}` |
+| `store.imports` | read | `{}` → `{levels, pending}` |
 
 - `root`: the store's directory; `exists`: whether it is a tag
   repository.
@@ -617,4 +664,18 @@ disc. Registered by `crates/apps/boot/src/store_status.rs`; the maps are
 
 ```sh
 h2 agent store.status
+```
+
+`store.imports` lists the imported levels that convert after boot
+([Halo 3, After boot](../../games/h3/import.md#after-boot)), in queue order;
+`game_core::level_imports` holds them.
+
+- `levels`: each `game` (`halo3`), `level` (the stem), `state`
+  (`waiting`, `converting`, `done`, `failed` with `why`), `wanted` (a load
+  waits for it, so it goes first) and `line` (its conversion's last line).
+- `pending`: how many are waiting or converting. Empty `levels` when the
+  start left nothing for later (always, unless `H2_IMPORT_LATER=1`).
+
+```sh
+h2 agent store.imports
 ```

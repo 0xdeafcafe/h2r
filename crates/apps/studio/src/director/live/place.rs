@@ -1,0 +1,263 @@
+//! Solve a Director proposal without touching the running world. Every
+//! destination fits the same west and east ports, so a new proposal needs
+//! neither the previous mesh nor a rewrite of ground under a player.
+
+use crate::director::{site::Instance, terrain::Patch};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+mod check;
+mod ground;
+mod kit;
+mod native;
+pub(crate) mod neural;
+
+type Point = [f32; 3];
+
+// Six rows, from the cell behind the start pad through column 38, use
+// 240 of the 256 live patches. The final destination has a turning court.
+pub(super) const MAX_INDEX: u32 = 4;
+const CANYON: f32 = 224.;
+const WIDTH: f32 = 256.;
+const BED: f32 = 4.;
+const DECK: f32 = BED + 3.5;
+// Front to back, measured from the join in the last two roofed bays.
+const WEB_OFFSETS: [f32; 3] = [9., 6., 3.];
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub(super) struct Design {
+    pub(super) kind: Kind,
+    pub(super) side: Side,
+    pub(super) approach: Approach,
+    pub(super) scale: Scale,
+    pub(super) exit: Exit,
+    /// Outer span, inner bend, timing, elevation, relief, cut, crosslink, vault.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) shape: Option<[u8; 8]>,
+    /// Tunnel shoulder projection, skylight position and aperture width.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) section: Option<[u8; 3]>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Kind {
+    #[default]
+    Freight,
+    Shore,
+    Landing,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Side {
+    #[default]
+    North,
+    South,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Approach {
+    #[default]
+    Split,
+    Switchback,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Scale {
+    #[default]
+    Compact,
+    Wide,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Exit {
+    #[default]
+    Tunnel,
+    Pass,
+}
+
+#[derive(Debug)]
+pub(super) struct Place {
+    pub patches: Vec<Patch>,
+    pub instances: Vec<Instance>,
+    pub gate: Vec<String>,
+    pub webs: Vec<String>,
+    pub reveal_x: f32,
+    pub entry: Point,
+    pub yard: Point,
+    pub deck: Point,
+    pub exit: Point,
+    pub arrivals: Vec<Point>,
+    pub waypoints: Vec<Point>,
+    pub(super) alternative: Vec<Point>,
+    shape: Option<[u8; 8]>,
+    pub to_deck: Vec<Point>,
+    pub report: Value,
+}
+
+pub(super) fn canyon() -> Result<Place, String> {
+    Layout {
+        index: 0,
+        x: 0.,
+        len: CANYON,
+        design: Design {
+            exit: Exit::Pass,
+            ..Design::default()
+        },
+    }
+    .solve()
+}
+
+pub(super) fn build(index: u32, design: &Design) -> Result<Place, String> {
+    if !(1..=MAX_INDEX).contains(&index) {
+        return Err(format!("destination index must be in 1..={MAX_INDEX}"));
+    }
+    if design.section.is_some()
+        && (design.shape.is_none() || design.exit != Exit::Tunnel || index == MAX_INDEX)
+    {
+        return Err("section requires shape and a nonterminal tunnel exit".into());
+    }
+    Layout::destination(index, *design).solve()
+}
+
+struct Layout {
+    index: u32,
+    x: f32,
+    len: f32,
+    design: Design,
+}
+
+impl Layout {
+    fn destination(index: u32, design: Design) -> Self {
+        Self {
+            index,
+            x: CANYON + WIDTH * (index - 1) as f32,
+            len: WIDTH,
+            design,
+        }
+    }
+
+    fn side(&self) -> f32 {
+        if self.design.side == Side::North {
+            1.
+        } else {
+            -1.
+        }
+    }
+
+    fn depth(&self) -> f32 {
+        if self.design.scale == Scale::Wide {
+            34.
+        } else {
+            23.
+        }
+    }
+
+    fn solve(&self) -> Result<Place, String> {
+        self.with_ground(self.ground()?)
+    }
+
+    fn with_ground(&self, patches: Vec<Patch>) -> Result<Place, String> {
+        let canyon = self.index == 0;
+        let terminal = self.index == MAX_INDEX;
+        let (instances, gate) = self.structures(&patches)?;
+        if gate.is_empty() != terminal {
+            return Err("incorrect gate for slot".into());
+        }
+        let x = self.x;
+        let y = self.side() * self.depth();
+        let yard = if canyon {
+            [x + 152., 0., BED]
+        } else {
+            [x + 96., 0., BED]
+        };
+        let deck = if canyon {
+            self.line(96., false)
+        } else {
+            [x + 116., y, DECK]
+        };
+        let to_deck = if canyon {
+            (96..=152)
+                .rev()
+                .step_by(4)
+                .map(|u| self.line(u as f32, false))
+                .collect()
+        } else {
+            vec![
+                yard,
+                [x + 76., y * 0.4, BED],
+                [x + 62., y, BED],
+                [x + 68., y, BED],
+                [x + 104., y, DECK],
+                deck,
+            ]
+        };
+        let arrivals = if canyon {
+            Vec::new()
+        } else {
+            [(-8., -8.), (-4., -8.), (4., -8.), (8., -8.)]
+                .map(|(a, b)| [yard[0] + a, b * self.side(), BED])
+                .into()
+        };
+        let end = if terminal { self.len - 44. } else { self.len };
+        let waypoints = (0..=end as i32)
+            .step_by(4)
+            .map(|u| self.line(u as f32, false))
+            .collect::<Vec<_>>();
+        let alternative = (0..=if canyon { 152 } else { 96 })
+            .step_by(4)
+            .map(|u| self.line(u as f32, true))
+            .collect::<Vec<_>>();
+        let mut result = Place {
+            patches,
+            webs: if terminal {
+                Vec::new()
+            } else {
+                (0..WEB_OFFSETS.len())
+                    .map(|i| format!("live.{}.web.{i}:0", self.index))
+                    .collect()
+            },
+            instances,
+            gate,
+            reveal_x: if terminal {
+                x + end - 4.
+            } else {
+                // Past the blind bend, twelve units before the front leaves.
+                x + self.len - 24.
+            },
+            entry: if canyon { [0.; 3] } else { [x + 8., 0., BED] },
+            yard,
+            deck,
+            exit: [x + end, 0., BED],
+            arrivals,
+            waypoints,
+            alternative,
+            shape: self.design.shape,
+            to_deck,
+            report: Value::Null,
+        };
+        let mut checks = check::verify(&result, &result.alternative)?;
+        if !canyon {
+            checks["native_corridor"] =
+                native::verify(&result).map_err(|why| format!("front ramp navigation: {why}"))?;
+        }
+        result.report = json!({
+            "index":self.index, "design":(!canyon).then_some(self.design), "terminal":terminal,
+            "entry":result.entry,"yard":yard,"deck":deck,"exit":result.exit,
+            "to_deck":result.to_deck,"arrivals":result.arrivals,"reveal_x":result.reveal_x,
+            "waypoints":result.waypoints,"alternative":result.alternative,"checks":checks,
+            "patches":result.patches.len(),"instances":result.instances.len(),"gate":result.gate,
+            "webs":result.webs,
+        });
+        if let Some(predictions) = self.experimental_roof_finishes() {
+            result.report["experimental_roof_finishes"] = json!(predictions);
+        }
+        Ok(result)
+    }
+}
+
+pub(super) use check::{seam, sweep};
+
+#[cfg(test)]
+mod tests;

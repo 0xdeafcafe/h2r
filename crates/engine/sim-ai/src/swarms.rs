@@ -31,12 +31,16 @@ pub const PORTS: &[Port] = &[
     (0x28fc50, "swarms::f28fc50"),
     (0x28fdf0, "swarms::f28fdf0"),
     (0x28fb50, "swarms::f28fb50"),
+    (0x290250, "swarms::f290250"),
+    (0x290b90, "swarms::f290b90"),
 ];
 
 /// Functions of this module called from outside the AI.
 pub const ENTRIES: &[Entry] = &[
     Entry::new(0x28fc50, Sig::new(&[Reg::Eax, Reg::Edi], 1, RetKind::None), thunk_28fc50).replaces_guest(),
     Entry::new(0x28fdf0, Sig::new(&[Reg::Eax], 0, RetKind::None), thunk_28fdf0).replaces_guest(),
+    Entry::new(0x290250, Sig::new(&[], 7, RetKind::Eax), thunk_290250).replaces_guest().reads_no_tags(),
+    Entry::new(0x290b90, Sig::new(&[], 1, RetKind::None), thunk_290b90).replaces_guest().reads_no_tags(),
 ];
 
 type Fut<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = Ret> + Send + 'a>>;
@@ -55,6 +59,20 @@ fn thunk_28fdf0<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
     })
 }
 
+fn thunk_290250<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+    Box::pin(async move {
+        let words = std::array::from_fn(|i| args.stack(i));
+        Ret::eax(f290250(cx, words).await)
+    })
+}
+
+fn thunk_290b90<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+    Box::pin(async move {
+        f290b90(cx, args.stack(0));
+        Ret::none()
+    })
+}
+
 /// The swarm in the slot `raw` names.
 fn swarm<'a>(cx: &'a AiCx<'_>, raw: u32) -> &'a crate::records::Swarm {
     match cx.ai.swarms.handle_at(raw as u16).and_then(|h| cx.ai.swarms.get(h)) {
@@ -63,7 +81,7 @@ fn swarm<'a>(cx: &'a AiCx<'_>, raw: u32) -> &'a crate::records::Swarm {
     }
 }
 
-fn swarm_mut<'a>(cx: &'a mut AiCx<'_>, raw: u32) -> &'a mut crate::records::Swarm {
+pub(crate) fn swarm_mut<'a>(cx: &'a mut AiCx<'_>, raw: u32) -> &'a mut crate::records::Swarm {
     let Some(h) = cx.ai.swarms.handle_at(raw as u16) else {
         panic!("sim-ai: swarm slot {:#x} is free", raw & 0xffff);
     };
@@ -243,6 +261,48 @@ pub async fn f290040(cx: &mut AiCx<'_>, sw: Handle) {
         let next = next_object(cx, object);
         f28ff90(cx, object).await;
         object = next;
+    }
+}
+
+/// `290250` (stack 0 to 6 seven words, `ret 0x1c`): the swarm table's entry, which `1ca290` forwards a
+/// character effect to (the character, the ticks, the effect's object, the node, the part's two words and
+/// the location). The first spawner whose count (`+0x4c`, signed) is not above 0 spawns: `2902b0` with the
+/// seven words and the spawner's index as its eighth, and `eax` is what it answers. With every spawner busy
+/// `eax` is the spawner count. Retail walks five (`290272`: `cmp ax, 5`, and answers 5 when none is free);
+/// the walk is the spawner block's length, `Limits::swarm_spawners`. `2902b0` takes the index only and
+/// addresses the block by it, so it holds no count.
+pub async fn f290250(cx: &mut AiCx<'_>, words: [u32; 7]) -> u32 {
+    let Some(index) = cx.ai.swarm_spawners.iter().position(|s| s.count() as i16 <= 0) else {
+        return cx.ai.swarm_spawners.len() as u32;
+    };
+    let mut stack = [0u32; 8];
+    stack[..7].copy_from_slice(&words);
+    stack[7] = index as u32;
+    x::ai::f2902b0(cx, stack).await
+}
+
+/// `290b90` (stack 0 an object, `ret 4`): every spawner whose first handle (`+0`) is the object lets go:
+/// the swarm it made (`+0x48`) has its spawned byte (`+0x31`) cleared, and the first handle, the swarm and
+/// the count (`+0x4c`) are reset to none, none and 0. Retail walks five (`290ba2`: `mov edi, 5`); the walk
+/// is the spawner block's length, `Limits::swarm_spawners`. Retail writes the byte by the swarm's index
+/// without its salt; a free slot's bytes are cleared when the slot is taken (`16b840`), so a free slot is
+/// left alone here.
+pub fn f290b90(cx: &mut AiCx, object: u32) {
+    let ai = &mut *cx.ai;
+    for spawner in ai.swarm_spawners.iter_mut() {
+        if spawner.first() != object {
+            continue;
+        }
+        let made = spawner.swarm();
+        if made != NONE
+            && let Some(h) = ai.swarms.handle_at(made as u16)
+            && let Some(s) = ai.swarms.get_mut(h)
+        {
+            s.set_spawned(0);
+        }
+        spawner.set_first(NONE);
+        spawner.set_swarm(NONE);
+        spawner.set_count(0);
     }
 }
 

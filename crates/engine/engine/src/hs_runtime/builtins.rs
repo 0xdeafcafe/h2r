@@ -199,27 +199,6 @@ pub fn runs_in_guest(evaluate: u32) -> bool {
     !RETAIL_EVALUATORS.contains(&evaluate) || HOOKED.contains(&evaluate)
 }
 
-#[cfg(test)]
-mod hooked_tests {
-    use super::*;
-
-    /// A hooked or rebound evaluator has no Rust body: [`run`] answers a body
-    /// before the evaluator, so it would bypass the hook, and
-    /// `replaces_guest_at` lets the lift prune the entry the hook's feature
-    /// needs, which turns the feature off at install. Halo 1 b30's
-    /// `h1-ai-control` (`0x2ab6c0`) and `h1-conversations` and
-    /// `h1-script-builtins` (`0x2ab130`) were off for it.
-    #[test]
-    fn no_hooked_evaluator_has_a_rust_body() {
-        for (evaluator, name) in evaluators() {
-            assert!(
-                !HOOKED.contains(&evaluator),
-                "{name} ({evaluator:#010x}) runs in the guest; give it no sim_script::natives body"
-            );
-        }
-    }
-}
-
 /// A retail builtin with no Rust body: a named gap ([`logging::gap!`]). It
 /// logs once and answers none for an object type, zero for any other, so
 /// the script runs on; the call never falls back to the lifted evaluator.
@@ -402,4 +381,25 @@ pub(super) fn object_position(m: &dyn GuestMemory, object: u32, out: &mut [u32; 
         *word = (((t(7 + i) * d[2] + t(4 + i) * d[1]) + t(1 + i) * d[0]) + t(10 + i)).to_bits();
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod hooked_tests {
+    use super::*;
+
+    /// A hooked or rebound evaluator has no Rust body: [`run`] answers a body
+    /// before the evaluator, so it would bypass the hook, and
+    /// `replaces_guest_at` lets the lift prune the entry the hook's feature
+    /// needs, which turns the feature off at install. Halo 1 b30's
+    /// `h1-ai-control` (`0x2ab6c0`) and `h1-conversations` and
+    /// `h1-script-builtins` (`0x2ab130`) were off for it.
+    #[test]
+    fn no_hooked_evaluator_has_a_rust_body() {
+        for (evaluator, name) in evaluators() {
+            assert!(
+                !HOOKED.contains(&evaluator),
+                "{name} ({evaluator:#010x}) runs in the guest; give it no sim_script::natives body"
+            );
+        }
+    }
 }

@@ -2,6 +2,7 @@
 //! `0x00244980`), J (the whole segment query `0x001697c0`) and the
 //! object-reference sphere pretest `0x0011e5e0`. See
 //! docs/engine/sim-collision/collision-queries-entries.md.
+pub mod hull_light;
 pub mod instance;
 pub mod object_flags;
 pub mod placement_test;

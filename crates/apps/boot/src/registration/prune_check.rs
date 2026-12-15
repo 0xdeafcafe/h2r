@@ -541,6 +541,10 @@ fn the_audio_cut_keeps_the_container_and_voice_callbacks() {
         assert_eq!(c.replaced.entries[&entry].feature, "host:dsound");
         assert!(c.keep.dropped.contains_key(&entry), "codec entry {entry:#x}");
     }
+    for k in engine::voice_transform::KERNELS {
+        assert_eq!(c.replaced.entries[&k.entry].feature, "host:dsound");
+        assert!(c.keep.dropped.contains_key(&k.entry), "still lifted {}", k.name);
+    }
     for entry in [
         dsound::register::COMPLETION_DPC_TARGET,
         0x0037_ad25, // CDirectSoundStream::Process
@@ -558,7 +562,6 @@ fn the_audio_cut_keeps_the_container_and_voice_callbacks() {
         0x0037_f38a, 0x0037_f3a8, // DirectSound helpers that XPP still calls
         0x0041_1143, 0x0041_0e77, 0x0041_12dc, // optional local communicator
         0x0035_5708, 0x0035_59f8, 0x0036_7d6e, // codec drivers and the reachable voice path
-        0x0035_fba0, 0x0036_0710, 0x0036_12c0, 0x0036_1e30, // direct transform calls
     ] {
         assert!(c.keep.kept.contains(&entry), "missing guest audio code {entry:#x}");
     }

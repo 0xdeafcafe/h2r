@@ -418,6 +418,7 @@ pub(crate) fn perception_with(
     out.observations.held_power.clear();
     out.observations.takes.clear();
     out.others.clear();
+    out.quarry.clear();
     out.pickups.clear();
     grenades.clear();
     if let Some(sites) = &mut out.observations.supplies {

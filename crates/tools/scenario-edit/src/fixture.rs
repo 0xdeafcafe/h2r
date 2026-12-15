@@ -186,6 +186,39 @@ pub mod encounters_at {
     pub const TRIGGERS: usize = 0xfc0;
 }
 
+/// [`fixture`] with one string in its English locale table: `key`
+/// reads `text` (`tags::Localization::read`). The globals are a fifth
+/// tag (`globals\locale`), big enough for the nine locale descriptors at
+/// `+0x188`, and the header names it; the first tag stays the metadata's
+/// anchor. The table's index and text lie past the metadata.
+pub fn fixture_with_string(key: u32, text: &str) -> Vec<u8> {
+    const GLOBALS_AT: usize = 0x1300;
+    const GLOBALS_SIZE: usize = 0x284;
+    const LOCALE_INDEX: usize = 0x3800;
+    const LOCALE_TEXT: usize = 0x3810;
+    assert!(LOCALE_TEXT + text.len() < FILE && !text.contains('\0'));
+    let mut b = fixture();
+    let mut names = NAMES.to_vec();
+    names.extend(b"globals\\locale\0");
+    tag_names(&mut b, &names);
+    let mut classes = CLASSES.to_vec();
+    classes.push(*b"matg");
+    let mut payloads = PAYLOADS.to_vec();
+    payloads.push((GLOBALS_AT, GLOBALS_SIZE));
+    tag_index(&mut b, &classes, &payloads);
+    put(&mut b, INDEX + 16, id(4).0);
+    // English is the first descriptor: one row, its text NUL-ended.
+    let english = META_FILE + GLOBALS_AT + 0x188;
+    put(&mut b, english + 8, 1);
+    put(&mut b, english + 0xc, text.len() as u32 + 1);
+    put(&mut b, english + 0x10, LOCALE_INDEX as u32);
+    put(&mut b, english + 0x14, LOCALE_TEXT as u32);
+    put(&mut b, LOCALE_INDEX, key);
+    put(&mut b, LOCALE_INDEX + 4, 0);
+    b[LOCALE_TEXT..LOCALE_TEXT + text.len()].copy_from_slice(text.as_bytes());
+    b
+}
+
 /// [`fixture`] with an invented campaign encounter: two squad groups
 /// (`assault`, and `reserve` inside it), two squads (`grunts`: two spawns,
 /// the second its own character; `elites`: one), one zone `zone_a` with

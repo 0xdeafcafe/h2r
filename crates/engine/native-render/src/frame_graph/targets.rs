@@ -71,7 +71,7 @@ pub const ACCUMULATION: GameTarget = entry(1, GUEST.0, GUEST.1, GameFormat::Line
 impl GameTarget {
     /// Allocate this table entry at its physical render extent.
     pub fn allocate(&self, device: &wgpu::Device, label: &str, size: (u32, u32)) -> Target {
-        Target::new(device, label, size, self.format.native(), u32::from(self.levels))
+        Target::allocate(&gfx::texture_memory::GAME, device, label, size, self.format.native(), u32::from(self.levels))
     }
 }
 
@@ -140,7 +140,18 @@ pub struct Target {
 
 impl Target {
     pub(crate) fn new(device: &wgpu::Device, label: &str, size: (u32, u32), format: wgpu::TextureFormat, levels: u32) -> Self {
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
+        Self::allocate(&gfx::texture_memory::AUXILIARY, device, label, size, format, levels)
+    }
+
+    fn allocate(
+        owner: &'static gfx::texture_memory::Owner,
+        device: &wgpu::Device,
+        label: &str,
+        size: (u32, u32),
+        format: wgpu::TextureFormat,
+        levels: u32,
+    ) -> Self {
+        let texture = owner.create(device, &wgpu::TextureDescriptor {
             label: Some(label),
             size: wgpu::Extent3d { width: size.0.max(1), height: size.1.max(1), depth_or_array_layers: 1 },
             mip_level_count: levels.max(1),
@@ -285,10 +296,11 @@ pub struct Targets {
     /// is on, or that has lake mirrors, without Reflections: Full
     /// ([`Self::glass_view`]).
     glass_view: Option<gfx::external::ReflectionCopies>,
-    /// The lake mirrors' two colours and their one depth at the scene's
+    /// The lake mirrors' two colours and their depth keyed by the scene's
     /// size ([`Self::lake`], `super::lake`), made at the first use.
     lake: Option<((u32, u32), [Target; 2], Target)>,
     lake_used: u64,
+    lake_history: super::lake::History,
     /// The 3D sky's far models' private colour and depth at the scene's
     /// size ([`Self::far_layer`]), made at the first use.
     far: Option<((u32, u32), Target, Target)>,
@@ -342,7 +354,7 @@ pub const IDLE_DRAWS: u64 = 1800;
 /// [`Targets::early_view`]).
 fn one_texel_copies(device: &wgpu::Device, label: &str) -> gfx::external::ReflectionCopies {
     let texture = |what: &str, format| {
-        device.create_texture(&wgpu::TextureDescriptor {
+        gfx::texture_memory::AUXILIARY.create(device, &wgpu::TextureDescriptor {
             label: Some(&format!("{label} {what}")),
             size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
             mip_level_count: 1,
@@ -374,7 +386,7 @@ fn one_texel_copies(device: &wgpu::Device, label: &str) -> gfx::external::Reflec
 
 impl Targets {
     pub fn new(scale: RenderScale) -> Self {
-        Self { scale, shadow_floor: 1, colour: None, previous_colour: None, scene: Default::default(), depth: None, game: Default::default(), unbound_depth: Default::default(), smaa: None, glamour: None, clouds: None, reflection: None, glass_view: None, lake: None, lake_used: 0, far: None, far_used: 0, probes: Default::default(), probes_shared: false, early_view: None, stereo: None, stereo_peeks: Vec::new(), tick: 0, reflection_used: 0, stereo_used: 0, last_used: 0, copies: Default::default() }
+        Self { scale, shadow_floor: 1, colour: None, previous_colour: None, scene: Default::default(), depth: None, game: Default::default(), unbound_depth: Default::default(), smaa: None, glamour: None, clouds: None, reflection: None, glass_view: None, lake: None, lake_used: 0, lake_history: Default::default(), far: None, far_used: 0, probes: Default::default(), probes_shared: false, early_view: None, stereo: None, stereo_peeks: Vec::new(), tick: 0, reflection_used: 0, stereo_used: 0, last_used: 0, copies: Default::default() }
     }
 
     /// The two display buffers at 0x00509354 alternate on a game present.
@@ -472,10 +484,10 @@ impl Targets {
             TargetRef::None => None,
             TargetRef::PreviousDisplay => self.previous_colour.clone(),
             TargetRef::SceneColour => Some(
-                self.colour.get_or_insert_with(|| Target::new(device, "scene colour", size, COLOUR_FORMAT, 1)).clone(),
+                self.colour.get_or_insert_with(|| Target::allocate(&gfx::texture_memory::SCENE, device, "scene colour", size, COLOUR_FORMAT, 1)).clone(),
             ),
             TargetRef::SceneDepth => {
-                Some(self.depth.get_or_insert_with(|| Target::new(device, "scene depth", size, DEPTH_FORMAT, 1)).clone())
+                Some(self.depth.get_or_insert_with(|| Target::allocate(&gfx::texture_memory::SCENE, device, "scene depth", size, DEPTH_FORMAT, 1)).clone())
             }
             TargetRef::Game(_) | TargetRef::GameLevel { .. } | TargetRef::Slot(_) | TargetRef::Aux(_) => {
                 let shape = guest_target(r)?;
@@ -533,7 +545,7 @@ impl Targets {
             return copies.clone();
         }
         let texture = |label, format| {
-            device.create_texture(&wgpu::TextureDescriptor {
+            gfx::texture_memory::AUXILIARY.create(device, &wgpu::TextureDescriptor {
                 label: Some(label),
                 size: wgpu::Extent3d { width: size.0.max(1), height: size.1.max(1), depth_or_array_layers: 1 },
                 mip_level_count: 1,
@@ -570,21 +582,27 @@ impl Targets {
     }
 
     /// Lake mirror `slot`'s colour (of [`shaders::psh::ssr::LAKES`]) and the
-    /// mirrors' depth, at the scene's size and formats: what a lake's
+    /// mirrors' depth, in the scene's formats: what a lake's
     /// mirror draws into (`super::lake`). Made at the first use and again
     /// when the scene's size changes.
-    pub(crate) fn lake(&mut self, device: &wgpu::Device, slot: usize) -> (Target, Target) {
-        let size = self.size();
+    pub(crate) fn lake(&mut self, device: &wgpu::Device, slot: usize, filtered: bool) -> (Target, Target) {
+        let scene = self.size();
+        let size = super::lake::target_size(scene, filtered);
         self.lake_used = self.tick;
         self.last_used = self.tick;
-        let made = self.lake.as_ref().is_some_and(|(at, _, _)| *at == size);
+        let made = self.lake.as_ref().is_some_and(|(at, _, depth)| *at == scene && depth.size == size);
         if !made {
             let colours = [0, 1].map(|n| Target::new(device, &format!("lake mirror {n}"), size, COLOUR_FORMAT, 1));
             let depth = Target::new(device, "lake mirror depth", size, DEPTH_FORMAT, 1);
-            self.lake = Some((size, colours, depth));
+            self.lake_history = Default::default();
+            self.lake = Some((scene, colours, depth));
         }
         let (_, colours, depth) = self.lake.as_ref().expect("lake mirrors made");
         (colours[slot.min(colours.len() - 1)].clone(), depth.clone())
+    }
+
+    pub(super) fn reuse_lake(&mut self, slot: usize, image: Option<super::lake::Image>) -> bool {
+        self.lake_history.reuse(self.tick, slot, image)
     }
 
     /// The 3D sky's far models' own colour and depth at the scene's size
@@ -606,8 +624,7 @@ impl Targets {
     }
 
     /// The lake mirrors' colours as the layer-8 passes read them
-    /// (`ReflectionCopies::mirrors`), when they are made at the scene's
-    /// size.
+    /// (`ReflectionCopies::mirrors`), when they belong to the current scene size.
     pub(crate) fn lake_views(&self) -> Option<[wgpu::TextureView; 2]> {
         let size = self.size();
         self.lake.as_ref().filter(|(at, _, _)| *at == size).map(|(_, colours, _)| [colours[0].view.clone(), colours[1].view.clone()])
@@ -627,7 +644,14 @@ impl Targets {
     /// `plans`' probes as `render.stats` reads them
     /// (`super::probe::Schedules::stats`).
     pub(crate) fn probe_stats(&self, plans: &[super::probe::ProbePlan]) -> Vec<super::probe::ProbeStats> {
-        self.probes.lock().unwrap_or_else(|e| e.into_inner()).schedules.stats(plans)
+        let set = self.probes.lock().unwrap_or_else(|e| e.into_inner());
+        let mut stats = set.schedules.stats(plans);
+        for row in &mut stats {
+            if let Some((_, cube, _)) = set.cubes.iter().find(|(v, _, _)| *v == row.view) {
+                row.objects = cube.objects;
+            }
+        }
+        stats
     }
 
     /// `f` of game view `view`'s probe (`super::probe`): its cube and the

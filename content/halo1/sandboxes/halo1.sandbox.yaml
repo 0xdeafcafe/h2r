@@ -40,6 +40,19 @@ player:
 # cyborg's converted Halo 1 unit HUD in every HUD interface.
 donors:
   unit: player.multiplayer
+  # A Halo 2 or Halo 3 vehicle with no counterpart of its type here (its
+  # role empty, its alias of another type) takes the Halo 1 tuning of the
+  # row for its type word (0 tread, 1 wheeled, 4 hover, 5 flying) for its `h1mv` record.
+  # A type with no row (2, a boat: no sandbox has a multiplayer one) is a build error
+  # naming the vehicle and the row (`vehicle.drive`, docs/dev/cross-game-data.md).
+  vehicle.type0: vehicle.scorpion
+  vehicle.type1: vehicle.warthog
+  vehicle.type4: vehicle.ghost
+  vehicle.type5: vehicle.banshee
+  # 3, a plane (Halo 3's Hornet, a vtol): Halo 1's only plane is the Pelican
+  # dropship, no multiplayer vehicle to tune a flown one from. A plane keeps its own update,
+  # a named gap (`NO_TYPE_DONOR`).
+  vehicle.type3: none
 # Halo 1's globals as the import stores them: water sounds, grenade rows,
 # the multiplayer announcer and falling damage
 # (docs/games/h1/assets/global-sounds.md).
@@ -106,15 +119,16 @@ characters:
   flood.infection:     { biped: 'halo1\characters\flood_infection\flood_infection' }
   sentinel:            { biped: 'halo1\characters\sentinel\sentinel' }
   monitor:             { biped: 'halo1\characters\monitor\monitor' }
-  # Original bodies built on the gameplay rigs. Partial stores can lack them.
+  # CE adaptations of the installed Halo 2 bodies. Partial stores can lack them.
   brute:               { biped: 'halo1\characters\brute\brute', keep_if_missing: true }
   bugger:              { biped: 'halo1\characters\bugger\bugger', keep_if_missing: true }
-# Only these three roles prefer a specialised weapon. The local aliases
+# Only these four roles prefer a specialised weapon. The local aliases
 # below supply a CE HUD and keep partial installations playable.
 weapon_ports:
   weapon.brute.plasma: { path: 'halo1\weapons\brute plasma pistol\brute plasma pistol' }
   weapon.spiker:       { from: halo3 }
   weapon.brute.shot:   { from: halo2 }
+  weapon.gravity.hammer: { from: halo3 }
 aliases:
   # Halo 2 weapons Halo 1 lacks, sent to the nearest of its own by role.
   weapon.rifle.battle:   weapon.rifle.automatic

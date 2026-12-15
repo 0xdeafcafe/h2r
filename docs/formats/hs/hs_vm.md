@@ -86,7 +86,8 @@ a runtime trace before anyone "fixes" them.
 
 ## Threads
 
-Thread datum `0x418` bytes (array `0x004f9384`, 320 slots, `0x00208ff0`):
+Thread datum `0x418` bytes (array `0x004f9384`, 320 slots at `0x00208ff0`;
+the load sizes it for the map, [Limits](#limits)):
 
 | Field | Meaning |
 |---|---|
@@ -310,7 +311,7 @@ new-map initialiser `0x002090a0`, so the guest never creates a thread:
 
 | Event | What happens |
 |---|---|
-| Map load (`0x002090a0`, reached by `0x0020a750` after the string fixup) | The guest's own early outs and state (threads cleared, `[0x4f9388]` 1, `[0x4f938c]` -1); `Scenario::read_memory`, `Catalog::from_memory` and `VmImage::from_memory` read the loaded map's scripts, the builtin table and the evaluator shapes from guest memory; a cell is created for each scenario global; `Vm::initialize`. A map whose scripts do not read panics by name. |
+| Map load (`0x002090a0`, reached by `0x0020a750` after the string fixup) | The guest's thread records and cells sized for the map (`hs_pool::prepare`); the guest's own early outs and state (threads cleared, `[0x4f9388]` 1, `[0x4f938c]` -1); `Scenario::read_memory`, `Catalog::from_memory` and `VmImage::from_memory` read the loaded map's scripts, the builtin table and the evaluator shapes from guest memory; the limits are the guest arrays' ([Limits](#what-pins-each-limit-in-the-game)); a cell is created for each scenario global; `Vm::initialize`. A map whose scripts do not read or do not fit is refused by name (below). |
 | Tick phase 8 | `hs_update::run`: scripts off returns; else the scheduler pass, then the object-list sweep. |
 | Console evaluation with scripts off | The map's scripts load through the guest's new-map entry (so every hook on `0x002090a0` runs), the expression runs on a transient thread, and `hs_runtime::dispose` (`0x00209290`: thread flag cleared, global cells past the externals deleted, scripts off) ends it. |
 | Each parked call | A hooked or rebound evaluator only (below): the VM's thread pool and scenario globals are written into the guest pools, the call frame is laid out, the guest evaluator runs, its answer is read back (above). |
@@ -628,20 +629,98 @@ immediate director `0x1554b0(0)` and observer `0x16f280(1e-4)` updates
 entries run them first, before the frame reads the camera. Retail runs them at
 the call; the two entries are async and cannot run inside a sync leaf.
 
+## Limits
+
+Retail sizes each script store once, whatever the map. The VM takes each
+as a field of `hs::vm::VmLimits` (`crates/formats/hs/src/vm/limits.rs`),
+sized by the level's script data at load:
+
+| Field | Retail (`VmLimits::RETAIL`) | Retail evidence | A map's need (`Need::of`) |
+|---|---|---|---|
+| `thread_slots` | `0x140` | `0x00208ff0`, 320 records of `0x418` | scheduled (startup, dormant, continuous) scripts + 1 free slot |
+| `global_cells` | 3,072 (the first `0x41d` the engine's) | `0x00208ff0` | `0x41d` + scenario globals |
+| `syntax_nodes` | `0x9000` | `0x0020a700` (`push 9000h`) | the node table's count, free slots included |
+| `stack_bytes` | `0x400` | the record's inline stack from `+0x18` | not sized by the map |
+| `step_limit` | 2^20 | none: a host bound | not sized by the map |
+
+`VmLimits::for_scenario` raises each retail number to the map's need, so
+a retail map gets `RETAIL` exactly: the same thread slots, salts and
+order, and the same saved state. `with_thread_slots` raises the thread
+count for a run that wants more. `Vm::new` and `ScriptRuntime::new` take
+`for_scenario`; `Vm::with_limits` and `ScriptRuntime::with_limits` take
+any limits and refuse a scenario they do not hold before anything runs,
+naming the store (`LimitError::Exceeds`, "the scripts need N syntax
+nodes; the limit is M"). A saved state with more thread slots than the
+limit is refused on import.
+
+`VmLimits::CEILING` is what a handle addresses, whatever the limits say,
+and a limit past it is refused (`LimitError::PastCeiling`):
+
+| Store | Ceiling | Why |
+|---|---|---|
+| threads | `0x10000` | a thread handle and the slot an `EngineCall` names are 16 bits |
+| global cells | `0x41d + 0x7fff` | a scenario global is the low 15 bits of a global word |
+| syntax nodes | `0xffff` | a node is the low 16 bits of its datum; slot `0xffff` would be none |
+
+The node index is not widened in Rust: the datum is the tag's own
+encoding (`scnr+0x238`'s `next` and child words, each definition's
+root), the guest's syntax array and thread frames hold it, and the saved
+state writes frame expressions as datums. Inside the VM a slot is
+already a `usize` (`Datum::slot`).
+
+Tests in `crates/formats/hs/src/vm/tests.rs`: a retail scenario gets
+`RETAIL` (`a_retail_scenario_gets_retail_limits`); a scenario past each
+retail number is refused under `RETAIL` and runs under limits sized for
+it (`more_threads_than_retail_load_and_run_in_script_order`,
+`more_globals_than_retail_cells_load_and_run`,
+`more_nodes_than_retail_load_and_run`,
+`a_deeper_stack_than_retail_runs_under_a_raised_limit`,
+`more_steps_than_retail_run_under_a_raised_limit`); the refusals by name
+(`a_scenario_past_its_limits_is_refused_by_name`). The game's limits from
+the guest arrays: `the_guest_arrays_are_the_running_game_s_limits` in
+`crates/engine/engine/src/hs_runtime/tests.rs`.
+
+### What pins each limit in the game
+
+The VM's stores are Rust: threads and frames in its pool, cells in a
+`Vec` of the map's size, nodes in the decoded `Scenario`. The guest's
+arrays stay because readers outside the VM use them at fixed addresses.
+`engine::hs_runtime::guest_limits` takes the running game's limits from
+those arrays as the load left them, so a retail map runs under `RETAIL`,
+and a map past one is refused by name (key `map-scripts-unread`, below)
+and loads with its scripts off:
+
+| Limit | Guest array | Sized by | Reader that pins it |
+|---|---|---|---|
+| `thread_slots` | records `[0x4f9384]` | `engine::hs_pool::prepare` at the load | a guest evaluator's frame on its thread's record (`hs_guest::provision`, `answer`); the command-script code's delete of its thread (`hs_guest::adopt_deletions`); `hs.threads` |
+| `global_cells` | cells `[0x4f9380]` | `engine::hs_pool::prepare` at the load | `sync_globals`, `pull_globals`, the store hooks (`on_global_stored`), the Halo 1 runtime's AI, command-list and conversation hooks by address, `hs.globals`, `hs.eval` |
+| `syntax_nodes` | syntax array `[0x4f9394]` | `engine::hs_syntax::prepare` before each attach (`0x20a750`) | the guest evaluators: `0x00209ae0` casts a call's value to its node's type |
+| `stack_bytes`, `step_limit` | none | | Rust only: a guest record holds only the root and one call frame |
+
+Both arrays are game state, so a checkpoint copies them, but nothing
+reads them back from it: a revert rebuilds the VM from the `hs` record.
+`hs_pool::prepare` (`crates/engine/engine/src/hs_pool.rs`) runs in
+`hs_runtime::initialize` before the threads are cleared. A retail-sized
+table leaves the arrays as retail made them. A larger global table puts
+the cell values in the tail of the thread allocation and gives up thread
+records for them (`hs_pool::capacities`), so a map with many globals has
+fewer than 320 thread slots. `hs_syntax::prepare` is the `hs-runtime`
+feature's hook on `0x20a750` for every map: above `0x9000` slots the
+array's bitmap moves to an `0x2000`-byte one covering `0xffff`. The Halo 1
+converter refuses a level by the same rule (`hs_pool::limits`,
+`VmLimits::admit_need`), so a converted level never reaches the refusal
+at load.
+
 ## Host policies
 
 These are not retail behaviour. Each reports a `Fault`, stops that thread and
-leaves the others running. The first two are `hs::vm::VmLimits`
-(`VmLimits::RETAIL` holds retail's numbers; `Vm::with_limits` and
-`ScriptRuntime::with_limits` take larger ones; a saved state needing more
-thread slots than the limit is refused on import):
+leaves the others running:
 
-- the 1,024-byte stack, counted as `0x10` per frame plus the evaluator's
-  cursor reservations (`stack_bytes`);
-- a dispatch limit of 2^20 per execution (`step_limit`);
-- the thread pool's `0x140` slots (`thread_slots`; the guest mirror
-  ([`hs_guest`](#guest-adapter)) holds `0x140` records, so a larger pool
-  runs on the Rust VM only);
+- the frame stack, counted as `0x10` per frame plus the evaluator's
+  cursor reservations, past `stack_bytes` (`StackOverflow`);
+- more than `step_limit` dispatches in one execution (`StepLimit`);
+- a full thread pool (`ThreadPoolFull`) when a console, value or command
+  thread is asked for;
 - null casts and null evaluators;
 - argument type mismatches, which the guest would read as garbage;
 - an initialiser that sleeps.
@@ -689,8 +768,9 @@ with the map's line and stops that map.
 
 A map whose script tables do not read from guest memory
 (`engine::hs_runtime::read_tables`: for example a node table shorter than
-the scripts reach, `node 0x... is out of bounds`) is a named gap, not a
-panic. `initialize` logs once, target `hs`, key `map-scripts-unread`, with
+the scripts reach, `node 0x... is out of bounds`), or whose scripts the
+guest's arrays do not hold (`hs_runtime::guest_limits`, [Limits](#what-pins-each-limit-in-the-game)),
+is a named gap, not a panic. `initialize` logs once, target `hs`, key `map-scripts-unread`, with
 the scenario header's five `(count, address)` pairs (`header_summary`) and
 the tag loader's state (`loader_summary`), and leaves scripts off as `dispose` does (`scripts_off`: the thread pool flag and
 `hs_update::ENABLED` cleared, no VM held); the map loads without scripts.

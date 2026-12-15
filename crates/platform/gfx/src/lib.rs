@@ -76,6 +76,8 @@ pub mod state;
 pub mod swizzle;
 pub mod texture;
 #[cfg(feature = "gpu")]
+pub mod texture_memory;
+#[cfg(feature = "gpu")]
 pub mod timing;
 #[cfg(feature = "gpu")]
 pub mod translate;

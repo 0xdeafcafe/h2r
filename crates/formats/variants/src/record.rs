@@ -466,10 +466,12 @@ impl GameVariant {
     }
 
     /// The game record for a Firefight director wave set in a lobby or hopper.
+    /// Slayer's score to win (setting 2) and time limit (10) are none, so
+    /// the match ends only when the director's own rules end it.
     pub fn firefight(name: &str, teams: u8, prefix: [u8; 8]) -> Result<Self, RecordError> {
         let mut record = Self::stock(GameType::Slayer).expect("Slayer has a stock record");
         record.set_name(name)?;
-        for (setting, value) in [(91, i32::from(teams == 2)), (1, 0), (10, 0), (16, 1)] {
+        for (setting, value) in [(91, i32::from(teams == 2)), (1, 0), (2, 0), (10, 0), (16, 1)] {
             record.set(SettingId(setting), value)?;
         }
         let mut ext = record.ext();
@@ -1420,6 +1422,15 @@ mod tests {
             assert!(b[TYPE_AREA].iter().all(|&x| x == 0), "{ty:?}");
             assert_eq!(&b[0x4c..0xe0], &was[0x4c..0xe0], "{ty:?}: the common settings stay");
         }
+    }
+
+    #[test]
+    fn a_firefight_record_has_no_score_to_win_and_no_time_limit() {
+        let v = GameVariant::firefight("Firefight", 1, [9; 8]).unwrap();
+        let score = GameType::Slayer.score_setting().unwrap();
+        assert_eq!(v.get(score), Some(0), "no score to win");
+        assert_eq!(v.get(SettingId(10)), Some(0), "no time limit");
+        assert_ne!(GameVariant::stock(GameType::Slayer).unwrap().get(score), Some(0), "Slayer's own default has one");
     }
 
     #[test]

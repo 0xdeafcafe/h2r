@@ -179,11 +179,43 @@ pub(crate) fn plan(roof: &Roof, grounds: &[V3]) -> Vec<Option<Fall>> {
         .collect()
 }
 
-/// The falls of a build, by drop zone and by starting location.
+/// [`plan`] for an open build (`crate::Mode::Open`), whose sky no collision
+/// closes: a bare pad's collision ends at the pad, and the ground is laid
+/// at run time. The fall is the whole [`FALL_HEIGHT`] wherever nothing
+/// solid stands in the column that high over the ground.
+pub(crate) fn plan_open(roof: &Roof, grounds: &[V3]) -> Vec<Option<Fall>> {
+    grounds
+        .iter()
+        .map(|&ground| {
+            if !ground.iter().all(|x| x.is_finite()) {
+                return None;
+            }
+            let top = ground[2] + FALL_HEIGHT;
+            let offsets = [[0.0, 0.0], [RING, 0.0], [-RING, 0.0], [0.0, RING], [0.0, -RING]];
+            offsets
+                .iter()
+                .all(|[dx, dy]| {
+                    roof.open(
+                        [ground[0] + dx, ground[1] + dy, ground[2] + LIFT],
+                        [ground[0] + dx, ground[1] + dy, top],
+                    )
+                })
+                .then_some(Fall {
+                    top: [ground[0], ground[1], top],
+                    ground,
+                })
+        })
+        .collect()
+}
+
+/// The falls of a build, by drop zone and by starting location, and an
+/// open build's fall over its park (`crate::Mode::Open`), which has no
+/// point set: the squad pods wait at its top when no zone has a fall.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Falls {
     pub zones: Vec<Option<Fall>>,
     pub starts: Vec<Option<Fall>>,
+    pub park: Option<Fall>,
 }
 
 impl Falls {
@@ -304,7 +336,9 @@ pub(crate) fn author<R: Read + Seek>(
     fields: &mut Vec<(usize, u32, Block)>,
     ship_sets: Vec<PointSet>,
 ) -> Result<Option<Authored>> {
-    let squad_first = falls.zones.iter().flatten().next();
+    // The squad pods wait over the first zone with a fall, else (an open
+    // build) over the park.
+    let squad_first = falls.zones.iter().flatten().next().or(falls.park.as_ref());
     let player_first = falls.starts.iter().flatten().next();
     if squad_first.is_none() && player_first.is_none() {
         return Ok(None);
@@ -403,6 +437,7 @@ pub(crate) fn author<R: Read + Seek>(
             .any(|s| s.name.starts_with(FALL_PREFIX) || s.name.starts_with(PLAYER_FALL_PREFIX)),
         "the base already has {FALL_PREFIX}NN or {PLAYER_FALL_PREFIX}NN point sets"
     );
+    let ship_made = !ship_sets.is_empty();
     sets.extend(ship_sets);
     let mut set_of = |prefix: &str, number: usize, fall: &Fall| {
         added += 0x30 + 0x3c * POINTS.len();
@@ -435,6 +470,11 @@ pub(crate) fn author<R: Read + Seek>(
         if let Some(fall) = fall {
             mine.push(set_of(PLAYER_FALL_PREFIX, number, fall));
         }
+    }
+    // An open build whose pods wait over the park and whose starts have no
+    // fall makes no point set: the map's scripting data stays as it is.
+    if !ship_made && mine.is_empty() {
+        return Ok(Some(Authored { bytes: added }));
     }
     sets.extend(mine);
     let authored = ScenarioAi {

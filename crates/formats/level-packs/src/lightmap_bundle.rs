@@ -19,7 +19,7 @@
 //!
 //! A [`Basis::Halo2`] page may carry a `shade<n>` layer (`Rg8Unorm`) a sun
 //! after its base mips, `p<page>.m<mip>.shade<n>` with mips of its own
-//! (docs/rewrites/native-render/lighting/lighting-tiers.md, "Retail: the
+//! (docs/engine/native-render/lighting/lighting-tiers.md, "Retail: the
 //! shade layer"): the sun's edge as a signed distance and a penumbra
 //! width, over the page's crop at the page's shade density ([`Shade`],
 //! [`ShadeShape`]).
@@ -27,8 +27,9 @@
 //! Texels are row-major; mip `m` of a page is `max(1, size >> m)` on each
 //! side. [`irradiance`] evaluates a texel of either basis, and
 //! [`Bundle::drawn_shade`] rebuilds the shade the arm draws.
+use hostfs as fs;
 use std::{
-    fs, io,
+    io,
     path::{Path, PathBuf},
 };
 
@@ -1207,12 +1208,7 @@ impl Bundle {
             source,
         };
         let bytes = crate::frame::pack(&bytes).map_err(io)?;
-        if let Some(dir) = path.parent() {
-            fs::create_dir_all(dir).map_err(io)?;
-        }
-        let tmp = path.with_extension("h2lm.tmp");
-        fs::write(&tmp, bytes).map_err(io)?;
-        fs::rename(&tmp, path).map_err(io)
+        crate::write_whole(path, "h2lm.tmp", &bytes).map_err(io)
     }
 
     /// The other bundles in `kept`'s directory of `kept`'s basis, origin

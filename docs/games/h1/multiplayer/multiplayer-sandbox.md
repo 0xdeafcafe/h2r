@@ -27,7 +27,7 @@ installation, then stores references by key. Race flags are race checkpoints
 
 **Multiplayer-only imports.** With the Halo 1 Xbox disc supplied, even
 `--only bloodgulch` takes the biped and arms from the first campaign map
-in disc order that contains the Elite. `h1_store_import::elite_hands`
+in disc order that contains the Elite. `h1_import::import::elite_hands`
 converts the biped through `h1_objects::to_store` and follows its loose
 references to convert the assets it needs. This includes the shield's
 generated `shad` alongside its `stem` and `spas`. The importer fits the
@@ -97,7 +97,9 @@ The Halo 1 sandbox's Elite keeps its biped's own eye heights. A standalone conve
 
 For an installed [external weapon port](../asset-store.md), `workspace::sandbox_source::first_person` keeps the item’s own model and clips. It creates a private `jmad` for each distinct graph in `weap.first_person`, updates resource owners and links between those graphs, and fills an absent character slot with the available model and graph together. A partial pair is a build error.
 
-`h1_convert::first_person::bind_hands` checks the primary model’s joint names and parents against the cyborg rig. It maps `base` to `frame bone24`, the hands to the corresponding `wriste` nodes, and finger joints by name so the Elite graph can omit the middle fingers. The item and camera nodes retain their names. The shared graphs and native Halo 1 items remain unchanged. `crates/tools/workspace/tests/elite_arms_store.rs` checks both arm models against the installed graphs.
+`h1_convert::first_person::bind_hands` checks the primary model’s joint names and parents against the cyborg rig. It maps `base` to `frame bone24`, the hands to the corresponding `wriste` nodes, and finger joints by name. When the Elite graph omits the middle fingers, both CE hand models use the complete pair. A port with no complete graph reports the item and hand model.
+
+The item and camera nodes retain their names. The shared graphs and native Halo 1 items remain unchanged. `crates/tools/workspace/tests/elite_arms_store.rs` checks both arm models against the installed graphs.
 
 **The player's camera and hands.** A rebuilt biped names its model's Halo 1 markers in the unit's marker fields (`h1_objects::rebuild::UNIT_MARKERS`): `head` for the camera, `right hand` and `left hand` for the weapons. Offsets and the disc check: [reference](notes/2026-12-05-multiplayer-sandbox-reference.md#the-players-camera-and-hands).
 
@@ -123,6 +125,14 @@ scenery. "Collision" (above) has how.
 
 **Object and scenery textures (Built, `textures::ModelTemplate`).** Each Halo 1 model shader gets a Halo 2 `shad` copy on `tex_bump` with Halo 1's base and detail maps. A `soso` with a reflection is rebuilt on `tex_bump_env` with half its multipurpose map's red as the reflection mask, since the stem's lighting pass doubles it (`h1bitmaps::mask::red_into_alpha`, `halo2_reflection_mask`); detail maps tile by the shader's own scale; a base with alpha is alpha-tested (`tex_bump_alpha_test_single_pass`) with a flat bump cut out where the base is, since the stem's depth and shadow passes kill by the bump's alpha. The object converter and the tag store bind these derived maps by one rule (`h1_convert::shad::bindings`), so a level built from the store draws them too. A glass (`sgla`) draws on `one_alpha_env` with its diffuse map (`+0x158`) as the picture and its reflection map (`+0xac`) as the cube. Map offsets, the mask evidence and the tests: [reference](notes/2026-12-05-multiplayer-sandbox-reference.md#object-and-scenery-textures).
 
+**Flowing water.** Timberland's stream (`schi`) multiplies a stationary
+colour mask by a tile that scrolls once every six seconds. Its two-sided
+waterfall (`scex`) uses the mask's alpha for all four channels and samples
+the same tile twice, with four- and eight-second periods. The second
+multiply doubles both colour and alpha. `shad::program::waves` recognises
+these operations from the maps and builds a sorted layer-15 pass with
+source-alpha blending, depth testing and no depth writes.
+
 **Additive chicago chains and plasma `sotr`.** An additive `schi` or `scex` whose maps multiply is rebuilt on `two_add_clouds`, a plasma `sotr` (seven stages over four maps) on `plasma_alpha`, and every additive transparent shader fades as Halo 1's fade mode says (`shad::Tint`). Stage programs, the disc inventory, brightness maths and tests: [reference](notes/2026-12-05-multiplayer-sandbox-reference.md#additive-chicago-chains-the-view-angle-fade-and-plasma-sotr).
 
 An additive `sotr` whose only stage multiplies two 2D textures also uses
@@ -141,10 +151,17 @@ See the [byte table and XBE jump table](notes/2026-12-05-multiplayer-sandbox-ref
 When building the level, `workspace::sandbox_source::SandboxSource::swap_lists`
 resolves each entry through `sandbox::Resolved::list_entry`.
 
-The optional `weapon_list` table maps one role to another after resolving
-aliases. Both roles must name `weap` tags in this sandbox and the destination
-must be a direct choice. Scenario placements, character loadouts and item
-collections keep their original role mappings.
+The optional `weapon_list` table applies to the installed role, following
+an alias only when the direct role is absent. Both roles must name `weap`
+tags in this sandbox and the destination must be a direct choice.
+Scenario placements, character loadouts and item collections keep their
+original role mappings.
+
+A list entry for an installed Gravity Hammer keeps the Hammer. Its CE alias,
+the AI-only energy sword, lacks a player HUD, so its player alternative
+supplies the plasma rifle panel. The private first-person graph copies bind
+to CE hands. The Hammer keeps its Halo 3 format and [smash and lunge
+effects](../../h3/weapon-sim.md#melee).
 
 Halo 1's `weapon_list` in `content/halo1/sandboxes/halo1.sandbox.yaml`
 maps the energy sword role to the plasma rifle for variant starts. The

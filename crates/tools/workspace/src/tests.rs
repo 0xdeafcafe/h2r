@@ -503,6 +503,7 @@ fn every_kind_has_a_builder_in_manifest_order() {
             Kind::Lightmap,
             Kind::Water,
             Kind::SkyPreset,
+            Kind::Cinematic,
         ]
     );
 }
@@ -926,6 +927,7 @@ fn edits_text_reads_back_to_the_same_entries() {
                 op: Op::Add,
                 like: Some(0),
                 index: None,
+                to: None,
             }],
             set: vec![
                 SetLine::from_json("damage_lower_bound", &serde_json::json!(12.5)).unwrap(),

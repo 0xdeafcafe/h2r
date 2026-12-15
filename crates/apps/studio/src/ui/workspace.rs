@@ -1,6 +1,8 @@
-//! Studio Home and the tag repository's first-run setup
-//! (docs/tools/workspace/tag-workspace.md, "First start").
+//! Get Started (Home) and the tag repository's first-run setup
+//! (docs/apps/studio/home.md, "Get Started";
+//! docs/tools/workspace/tag-workspace.md, "First start").
 mod devices;
+mod get_started;
 
 use std::path::PathBuf;
 
@@ -10,7 +12,7 @@ use super::controls;
 use crate::app::{Action, App};
 use crate::theme::{self, Fonts};
 
-/// The view in Home, until the user enters an editor.
+/// The view in Get Started, until the user enters an editor.
 #[derive(Clone, Copy, Default)]
 enum Page {
     #[default]
@@ -44,22 +46,25 @@ pub struct WorkspaceUi {
     note: Option<String>,
     map_filter: String,
     source_path: String,
+    /// Why the last Continue was refused, until the next one.
+    continue_note: Option<String>,
     /// A loose map opens as part of opening its source.
     opening_map: Option<PathBuf>,
 }
 
 impl WorkspaceUi {
+    /// The Devices page in front: a page of the strip, one of it, over
+    /// whatever was in front, which stays as it was
+    /// (docs/apps/studio/frame.md, "Pages and focus").
     pub(super) fn device_builds(&mut self, app: &mut App) {
-        if app.frame.home && app.frame.devices {
+        use crate::app::shell::{LinkPage, Page};
+        if app.front_page() == Page::Link(LinkPage::Devices) {
             return;
         }
-        // Leave the active editor intact. ShowHome would switch scopes.
-        self.home();
-        app.frame.home = true;
-        app.frame.devices = true;
         if app.pairing.input.captured() && !app.game_window.popped() {
             app.pairing.input.request_release();
         }
+        app.dispatch(Action::OpenPage(LinkPage::Devices.key().into()));
         self.devices.open();
     }
 
@@ -71,6 +76,12 @@ impl WorkspaceUi {
     pub(super) fn home(&mut self) {
         self.page = Page::Home;
         self.opening_map = None;
+    }
+
+    /// Home opens on Set up tag library: the empty bench's action with no tags
+    /// tree to list.
+    pub(super) fn set_up_tags(&mut self) {
+        self.page = Page::Extract;
     }
 }
 
@@ -101,149 +112,73 @@ pub(super) fn first_start(
     pictures: &mut super::map_list::MapListUi,
     gpu: &mut crate::viewport::Gpu<'_>,
 ) -> Option<HomeExit> {
+    if std::mem::take(&mut app.frame.home_extract) {
+        st.page = Page::Extract;
+    }
+    if std::mem::take(&mut app.frame.home_maps) {
+        st.page = Page::Maps;
+    }
+    // Get Started spreads its hero and galleries across a wide column; the
+    // setup and Maps pages keep a reading column.
+    let home = matches!(st.page, Page::Home);
     let width = ui.content_region_avail()[0];
-    let devices = app.frame.home && app.frame.devices;
-    let column = width.min(if devices { 1180.0 } else { 680.0 });
+    let column = if home {
+        use theme::welcome::{HOME_MARGIN, HOME_MAX_W};
+        (width - 2.0 * HOME_MARGIN).clamp(width.min(320.0), HOME_MAX_W)
+    } else {
+        width.min(680.0)
+    };
     let [x, y] = ui.cursor_pos();
-    let top = if devices { 4.0 } else { 20.0 };
-    ui.set_cursor_pos([x + (width - column) / 2.0, y + top]);
-    let _spacing = ui.push_style_var(StyleVar::ItemSpacing([10.0, if devices { 6.0 } else { 10.0 }]));
+    ui.set_cursor_pos([x + (width - column) / 2.0, y + 20.0]);
+    let _spacing = ui.push_style_var(StyleVar::ItemSpacing([10.0, 10.0]));
     let mut exit = None;
-    // Devices has its own scroll position, independent of the Maps list.
-    let pane = if devices { "##devices-content" } else { "##home-content" };
-    theme::panel_pane(ui, pane, column, WindowFlags::empty(), || {
-        if devices {
-            {
-                let _font = ui.push_font(fonts.title);
-                ui.align_text_to_frame_padding();
-                ui.text("Device builds");
-            }
-            controls::same_line_if_fits(ui, "Home");
-            if controls::breadcrumb(ui, "Home", "workspace-home-back", false) {
-                app.frame.devices = false;
-                st.home();
-                return;
-            }
-            if can_resume {
-                controls::same_line_if_fits(ui, "Return to editor");
-                if controls::action(ui, "Return to editor", "workspace-resume") {
-                    app.frame.devices = false;
-                    exit = Some(HomeExit::Editor);
-                    return;
-                }
-            }
-            st.devices.draw(ui, app, fonts, dialogs);
+    theme::panel_pane(ui, "##home-content", column, WindowFlags::empty(), || {
+        if home {
+            // The hero names the page; it opens on it.
+            exit = get_started::draw(ui, app, st, actions, can_resume, pictures, gpu);
             return;
         }
-        let title = match st.page {
-            Page::Home => "Home",
-            Page::Extract => "Set up Tags",
-            Page::Maps => "Maps",
-        };
-        {
+        let title = if matches!(st.page, Page::Maps) { "Maps" } else { "Set up tag library" };
+        let title_h = {
             let _font = ui.push_font(fonts.title);
             ui.text(title);
-        }
-        if !matches!(st.page, Page::Home) {
-            ui.same_line();
-            if controls::breadcrumb(ui, "Home", "workspace-home-back", false) {
-                st.home();
-                return;
-            }
+            ui.item_rect_size()[1]
+        };
+        // The link centred on the title's line, not hung from its top.
+        ui.same_line();
+        let [x, y] = ui.cursor_pos();
+        ui.set_cursor_pos([x, y + ((title_h - theme::control_h()) * 0.5).round()]);
+        if controls::breadcrumb(ui, "Get Started", "workspace-home-back", false) {
+            st.home();
+            return;
         }
         ui.spacing();
         exit = match st.page {
-            Page::Home => {
-                let target = destinations(ui, app, st, fonts, can_resume);
-                if target.is_none() && matches!(st.page, Page::Home)
-                    && super::tags_side::recent_levels(ui, app, gpu, actions, pictures, fonts)
-                {
-                    Some(HomeExit::Editor)
-                } else {
-                    target
-                }
-            }
-            Page::Extract => extract(ui, app, st, dialogs),
-            Page::Maps => maps(ui, app, st, dialogs, actions),
+            Page::Maps => maps(ui, app, st, dialogs, actions, pictures, gpu),
+            Page::Home | Page::Extract => extract(ui, app, st, dialogs),
         };
     });
     exit
 }
 
-fn destinations(
-    ui: &Ui,
-    app: &mut App,
-    st: &mut WorkspaceUi,
-    fonts: &Fonts,
-    can_resume: bool,
-) -> Option<HomeExit> {
-    let ready = app.tags_root().join("repo.txt").is_file() || app.workspace.progress().is_some();
-    let repo_detail = if ready {
-        "Browse tags and inspect their references."
-    } else {
-        "Extract tags from a Halo 2 source to browse and inspect them."
-    };
-    if destination(ui, fonts, "Tags###home-repository", repo_detail) {
-        if ready {
-            return Some(HomeExit::Repository);
+/// The Devices page (`LinkPage::Devices`): device builds in a centred
+/// column, with a scroll of its own. It needs no document, level or
+/// device: the panel says what is missing.
+pub(super) fn devices_page(ui: &Ui, app: &mut App, st: &mut WorkspaceUi, fonts: &Fonts, dialogs: bool) {
+    st.devices.open_once();
+    let width = ui.content_region_avail()[0];
+    let column = width.min(1180.0);
+    let [x, y] = ui.cursor_pos();
+    ui.set_cursor_pos([x + (width - column) / 2.0, y + 4.0]);
+    let _spacing = ui.push_style_var(StyleVar::ItemSpacing([10.0, 6.0]));
+    theme::panel_pane(ui, "##devices-content", column, WindowFlags::empty(), || {
+        {
+            let _font = ui.push_font(fonts.title);
+            ui.align_text_to_frame_padding();
+            ui.text("Device builds");
         }
-        st.page = Page::Extract;
-    }
-    if destination(
-        ui,
-        fonts,
-        "Content Packages###home-packages",
-        "Manage packages, patches, and their load order.",
-    ) {
-        return Some(HomeExit::Packages);
-    }
-    if destination(
-        ui,
-        fonts,
-        "Rules###home-game-types",
-        "Browse rule scripts and set up their maps.",
-    ) {
-        return Some(HomeExit::GameTypes);
-    }
-    if destination(
-        ui,
-        fonts,
-        "Maps###home-maps",
-        "Browse maps or start a new map.",
-    ) {
-        st.page = Page::Maps;
-    }
-    if destination(
-        ui,
-        fonts,
-        "Device builds###home-devices",
-        if app.device_build.busy() {
-            "A device job is running. View its output or cancel it."
-        } else {
-            "Build, install and debug on iPhone, iPad, Apple TV, Quest or Xbox."
-        },
-    ) {
-        st.device_builds(app);
-    }
-    if can_resume && controls::action(ui, "Return to editor", "workspace-resume") {
-        return Some(HomeExit::Editor);
-    }
-    None
-}
-
-fn destination(ui: &Ui, fonts: &Fonts, label: &str, description: &str) -> bool {
-    let clicked = {
-        let _font = ui.push_font(fonts.medium);
-        let _align = ui.push_style_var(StyleVar::SelectableTextAlign([0.0, 0.5]));
-        // A selectable reaches half the item spacing past each side of the
-        // column; with none it spans the column and no more.
-        let _span = ui.push_style_var(StyleVar::ItemSpacing([0.0, 10.0]));
-        ui.selectable_config(label).size([0.0, 29.0]).build()
-    };
-    let _dim = ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::DIM);
-    ui.text_wrapped(description);
-    ui.separator();
-    clicked
+        st.devices.draw(ui, app, fonts, dialogs);
+    });
 }
 
 /// Set up the tag store from an image, a loose map, or a folder of maps.
@@ -254,6 +189,12 @@ fn extract(ui: &Ui, app: &mut App, st: &mut WorkspaceUi, dialogs: bool) -> Optio
             st.disc = path.display().to_string();
         }
     }
+    // What the setup is for, and what already works without it.
+    controls::note(
+        ui,
+        "The tag library holds every map's tags, extracted once, so the Tags page can browse and search them. New tag already works without it.",
+        None,
+    );
     theme::section(ui, "Halo 2 source");
     ui.set_next_item_width(ui.content_region_avail()[0]);
     ui.input_text("##workspace-disc", &mut st.disc)
@@ -338,8 +279,10 @@ fn maps(
     st: &mut WorkspaceUi,
     dialogs: bool,
     actions: &mut Vec<Action>,
+    pictures: &mut super::map_list::MapListUi,
+    gpu: &mut crate::viewport::Gpu<'_>,
 ) -> Option<HomeExit> {
-    let opened = st.opening_map.as_ref().is_some_and(|path| {
+    let opened =st.opening_map.as_ref().is_some_and(|path| {
         app.source().is_some_and(|source| source.path() == path)
             && (app.loaded_map().is_some() || app.session.reference().is_some())
             && app.pending().is_none()
@@ -348,7 +291,7 @@ fn maps(
         st.opening_map = None;
         return Some(HomeExit::Editor);
     }
-    if controls::picker(ui, "New map", "workspace-new-map") {
+    if controls::picker(ui, "New scenario", "workspace-new-map") {
         return Some(HomeExit::NewScenario);
     }
     if dialogs {
@@ -393,7 +336,7 @@ fn maps(
         .build();
     let filter = st.map_filter.to_lowercase();
     // What the disc folder holds, one section per game (`h2 ark`'s scan).
-    if super::content_home::draw(ui, app, &filter, actions) {
+    if super::content_home::draw(ui, app, &filter, actions, pictures, gpu) {
         return Some(HomeExit::Editor);
     }
     theme::section(ui, "Open in Studio");
@@ -472,8 +415,13 @@ mod tests {
     use crate::headless::Headless;
     use crate::script::{Button, Step};
 
+    /// Devices is a page of the strip, one of it: the bar's Devices opens
+    /// it over the dirty tag in front, which keeps its edits, and the tag's
+    /// tab brings the tag back as it was (docs/apps/studio/frame.md,
+    /// "Pages and focus").
     #[test]
     fn global_devices_preserves_the_unsaved_editor_and_the_active_document() {
+        use crate::app::shell::{LinkPage, Page};
         use crate::app::{Doc, shell_tests};
 
         let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
@@ -487,32 +435,45 @@ mod tests {
         shell_tests::set(&mut app, shell_tests::kit_id(), "count", serde_json::json!(9));
         h.capture(&mut app, 3).unwrap();
         assert!(app.doc_dirty(kit));
-        let before = (app.scope(), app.front_doc(), app.nav_location());
+        let before = (app.scope(), app.front_doc());
         let click = |label: &str| Step::Click(label.into(), Button::Left);
         let devices = "##studio-bar>###bar-devices";
-        assert!(h.scene.find("##document-tabs>###document-devices").is_err());
+        assert!(h.scene.find("##document-tabs>###page-devices").is_err());
         h.step(&mut app, &click(devices)).unwrap();
-        assert!(app.frame.home && app.frame.devices);
+        h.capture(&mut app, 2).unwrap();
+        assert_eq!(app.front_page(), Page::Link(LinkPage::Devices));
+        assert!(h.scene.find("##document-tabs>###page-devices").is_ok());
+        assert_eq!(app.frame_view()["body"], "page:devices");
         assert_eq!(app.front_doc(), Some(kit));
         assert!(app.doc_dirty(kit));
-        h.step(&mut app, &click("Return to editor###workspace-resume")).unwrap();
-        assert!(!app.frame.home && !app.frame.devices);
-        assert_eq!((app.scope(), app.front_doc(), app.nav_location()), before);
-        assert!(app.doc_dirty(kit));
 
-        // Selecting a different document exits the workspace directly.
+        // Twice is still one page.
         h.step(&mut app, &click(devices)).unwrap();
-        h.step(&mut app, &click("##document-tabs>###document-Map")).unwrap();
-        assert_eq!(app.front_doc(), Some(Doc::Map));
-        assert!(!app.frame.home && !app.frame.devices);
+        let pages = app.strip_pages();
+        assert_eq!(pages.iter().filter(|p| **p == Page::Link(LinkPage::Devices)).count(), 1);
+
+        // The tag's tab brings it back; Devices stays in the strip.
+        app.dispatch(Action::FocusDoc(kit));
+        h.capture(&mut app, 2).unwrap();
+        assert_eq!(app.front_page(), Page::Doc(kit));
+        assert_eq!((app.scope(), app.front_doc()), before);
         assert!(app.doc_dirty(kit));
+        assert!(h.scene.find("##document-tabs>###page-devices").is_ok());
+
+        // Closed, the page under it shows again.
+        app.open_page("devices").unwrap();
+        app.close_link_page(LinkPage::Devices);
+        assert_eq!(app.front_page(), Page::Doc(kit));
         app.dispatch(Action::ShowHome);
         h.capture(&mut app, 2).unwrap();
-        assert!(h.scene.find("Device builds###home-devices").is_ok());
+        assert!(h.scene.find("Devices###home-devices").is_ok());
     }
 
+    /// Devices opens with nothing open at all, and a target request opens
+    /// it once.
     #[test]
     fn global_devices_opens_without_a_document_and_consumes_target_requests_once() {
+        use crate::app::shell::{LinkPage, Page};
         use crate::device_build::{State, Target};
 
         let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
@@ -528,18 +489,20 @@ mod tests {
         assert!(h.scene.find("win:##document-tabs").is_err());
         let click = |label: &str| Step::Click(label.into(), Button::Left);
         h.step(&mut app, &click("##studio-bar>###bar-devices")).unwrap();
-        assert!(app.frame.devices);
-        h.step(&mut app, &click("###workspace-home-back")).unwrap();
-        assert!(app.frame.home && !app.frame.devices);
+        h.capture(&mut app, 2).unwrap();
+        assert_eq!(app.front_page(), Page::Link(LinkPage::Devices));
+        assert!(h.scene.find("##devices-content").is_ok() || h.scene.find("win:##devices-content").is_ok());
+        app.close_link_page(LinkPage::Devices);
+        assert_ne!(app.front_page(), Page::Link(LinkPage::Devices));
         app.device_build.open_target = Some(Target::Quest);
         h.capture(&mut app, 3).unwrap();
-        assert!(app.frame.devices);
+        assert_eq!(app.front_page(), Page::Link(LinkPage::Devices));
         assert!(app.device_build.open_target.is_none());
         assert_eq!(app.device_build.state, State::Idle);
         app.dispatch(Action::ShowHome);
         h.capture(&mut app, 2).unwrap();
-        assert!(app.frame.home && !app.frame.devices);
-        assert!(h.scene.find("Device builds###home-devices").is_ok());
+        assert_eq!(app.front_page(), Page::Home);
+        assert!(h.scene.find("Devices###home-devices").is_ok());
     }
 
     /// Home's Maps page shows the disc folder by game: a source's header
@@ -571,7 +534,7 @@ mod tests {
         app.set_content_folder(disc.clone());
         assert!(app.content_wait(std::time::Duration::from_secs(10)));
         h.capture(&mut app, 2).unwrap();
-        h.step(&mut app, &Step::Click("Maps###home-maps".into(), Button::Left))
+        h.step(&mut app, &Step::Click("###home-maps".into(), Button::Left))
             .unwrap();
         h.capture(&mut app, 2).unwrap();
         assert!(h.scene.find("###content-0-alpha").is_ok(), "the Custom Edition map's card");
@@ -601,23 +564,28 @@ mod tests {
             h.scene.windows
         );
         let click = |label: &str| Step::Click(label.into(), Button::Left);
-        assert!(h.scene.find("Tags").is_ok());
-        assert!(h.scene.find("Content Packages").is_ok());
-        assert!(h.scene.find("Maps###home-maps").is_ok());
-        h.step(&mut app, &click("Content Packages###home-packages"))
+        assert!(h.scene.find("Tag library###home-repository").is_ok());
+        assert!(h.scene.find("Packages###home-packages").is_ok());
+        assert!(h.scene.find("###get-started-new").is_ok());
+        assert!(h.scene.find("###get-started-continue").is_err(), "no session, no Continue");
+        assert!(h.scene.find("###home-maps").is_ok());
+        // No session and nothing open: the welcome hero holds Open level,
+        // and no tile repeats it.
+        assert_eq!(drawn(&h, "###get-started-open"), 1);
+        h.step(&mut app, &click("Packages###home-packages"))
             .unwrap();
         assert!(h.scene.find("win:bench-packages").is_ok());
         app.dispatch(Action::ShowHome);
         h.capture(&mut app, 2).unwrap();
-        h.step(&mut app, &click("Tags###home-repository"))
+        h.step(&mut app, &click("Tag library###home-repository"))
             .unwrap();
         assert!(h.scene.find("Extract every map").is_ok());
-        h.step(&mut app, &click("Home###workspace-home-back"))
+        h.step(&mut app, &click("Get Started###workspace-home-back"))
             .unwrap();
-        h.step(&mut app, &click("Maps###home-maps")).unwrap();
+        h.step(&mut app, &click("###home-maps")).unwrap();
         assert!(
             h.scene
-                .find("New map…###workspace-new-map")
+                .find("New scenario…###workspace-new-map")
                 .is_ok()
         );
         let source = t.0.join("source");
@@ -636,9 +604,142 @@ mod tests {
         tags::repo::TagRepo::create(app.tags_root()).unwrap();
         app.dispatch(Action::ShowHome);
         h.capture(&mut app, 2).unwrap();
-        h.step(&mut app, &click("Tags###home-repository"))
+        // Back with a level open: the hero returns to it, Open level is a tile.
+        assert!(h.scene.find("Return to editor###workspace-resume").is_ok());
+        assert_eq!(drawn(&h, "###get-started-open"), 1);
+        h.step(&mut app, &click("Tag library###home-repository"))
             .unwrap();
         assert_eq!(app.loaded_map(), Some("loose"));
         assert!(app.frame.repository);
+    }
+
+    /// How many drawn widgets carry `id`.
+    fn drawn(h: &Headless, id: &str) -> usize {
+        h.scene.items.iter().filter(|i| i.label.contains(id)).count()
+    }
+
+    /// A saved session under `data`, as the last run wrote it.
+    fn session(data: &std::path::Path, snap: serde_json::Value) {
+        let dir = data.join("studio");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("session.json"), snap.to_string()).unwrap();
+    }
+
+    /// Every ordinary start opens on Get Started. Continue says what it
+    /// reopens, stays off while what it needs is gone, and applies only
+    /// on the click.
+    #[test]
+    fn get_started_continues_only_a_session_that_checks_out() {
+        use crate::app::ToolKind;
+
+        let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([1280.0, 1400.0], 2.0) else {
+            return;
+        };
+        let click = |label: &str| Step::Click(label.into(), Button::Left);
+        let t = crate::app::map_cards_tests::Temp::new("ws-continue");
+
+        // Its source is gone: Continue is off and applies nothing.
+        let gone = t.0.join("gone");
+        session(&gone, serde_json::json!({"tool": ToolKind::Hud.title(), "source": t.0.join("gone.iso")}));
+        let mut app = crate::App::new();
+        app.set_data_root(gone);
+        app.load_session_snapshot();
+        h.capture(&mut app, 4).unwrap();
+        assert!(app.frame.home);
+        assert!(h.scene.find("###get-started-continue").is_ok());
+        assert_eq!(drawn(&h, "###get-started-open"), 1, "Open level is a tile while Continue leads");
+        h.step(&mut app, &click("###get-started-continue")).unwrap();
+        assert_ne!(app.tool, ToolKind::Hud);
+        assert!(app.continue_check().is_some_and(|plan| !plan.ok()));
+
+        // A session that checks out: nothing applies until Continue.
+        let kept = t.0.join("kept");
+        session(&kept, serde_json::json!({"tool": ToolKind::Hud.title()}));
+        let mut app = crate::App::new();
+        app.set_data_root(kept);
+        app.load_session_snapshot();
+        h.capture(&mut app, 4).unwrap();
+        assert_ne!(app.tool, ToolKind::Hud, "an ordinary start applies nothing");
+        h.step(&mut app, &click("###get-started-continue")).unwrap();
+        assert_eq!(app.tool, ToolKind::Hud);
+        assert!(app.continue_check().is_none());
+    }
+
+    /// After a run that did not end, Get Started offers Start safe beside a
+    /// checked Continue; Continue restores the held session.
+    #[test]
+    fn get_started_after_an_interrupted_run_offers_start_safe_and_continue() {
+        use crate::app::ToolKind;
+
+        let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([1280.0, 1400.0], 2.0) else {
+            return;
+        };
+        let t = crate::app::map_cards_tests::Temp::new("ws-interrupted");
+        let data = t.0.join("data");
+        session(&data, serde_json::json!({"tool": ToolKind::Hud.title()}));
+        std::fs::write(data.join("studio").join("running.marker"), "not a process").unwrap();
+        let mut app = crate::App::new();
+        app.set_data_root(data);
+        app.begin_run(true);
+        app.load_session_snapshot();
+        h.capture(&mut app, 4).unwrap();
+        assert!(h.scene.find("Start safe###workspace-safe-start").is_ok());
+        assert!(h.scene.find("###get-started-forget").is_err(), "Start safe stands for Forget");
+        h.step(&mut app, &Step::Click("###get-started-continue".into(), Button::Left)).unwrap();
+        assert_eq!(app.tool, ToolKind::Hud);
+        assert!(app.frame.safe_start.is_none());
+        app.end_run();
+    }
+
+    /// Open level is the one level picker; with nothing to list, its empty
+    /// state opens a source, so a first start reaches a level without tags,
+    /// packages or the Maps page.
+    #[test]
+    fn open_level_is_the_level_picker_and_its_empty_state_opens_a_source() {
+        let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([1280.0, 1400.0], 2.0) else {
+            return;
+        };
+        let click = |label: &str| Step::Click(label.into(), Button::Left);
+        let t = crate::app::map_cards_tests::Temp::new("ws-open-level");
+        let mut app = crate::App::new();
+        app.set_data_root(t.0.join("data"));
+        app.load_session_snapshot();
+        h.capture(&mut app, 4).unwrap();
+        h.step(&mut app, &click("Open level###get-started-open")).unwrap();
+        h.capture(&mut app, 3).unwrap();
+        assert!(h.scene.find("##here-source-path").is_ok(), "the picker's empty state");
+        let source = t.0.join("source");
+        std::fs::create_dir(&source).unwrap();
+        std::fs::write(source.join("loose.map"), scenario_edit::fixture::fixture()).unwrap();
+        h.step(&mut app, &click("##here-source-path")).unwrap();
+        h.step(&mut app, &Step::Type(source.display().to_string())).unwrap();
+        h.step(&mut app, &click("Open###here-source-open")).unwrap();
+        app.wait_loads();
+        assert_eq!(app.source().map(|s| s.path().to_owned()), Some(source));
+    }
+
+    /// The Tags home with no tags tree says one state across the list and
+    /// the centre: the centre offers Set up tag library, which opens Home's
+    /// Set up tag library page, and the list stays quiet.
+    #[test]
+    fn tags_with_no_tree_offer_set_up_tags() {
+        let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([1280.0, 900.0], 1.0) else {
+            return;
+        };
+        let t = crate::app::map_cards_tests::Temp::new("tags-no-tree");
+        let mut app = crate::App::new();
+        app.set_data_root(t.0.join("data"));
+        app.show_tags_home();
+        h.capture(&mut app, 3).unwrap();
+        assert!(h.scene.find("Set up tag library###tags-setup").is_ok());
+        assert!(h.scene.find("Set up tag library###tags-setup-repository").is_err(), "the list is quiet");
+        h.step(&mut app, &Step::Click("Set up tag library###tags-setup".into(), Button::Left)).unwrap();
+        h.capture(&mut app, 2).unwrap();
+        assert!(app.frame.home);
+        assert!(h.scene.find("Extract every map").is_ok(), "Home's Set up tag library page");
     }
 }

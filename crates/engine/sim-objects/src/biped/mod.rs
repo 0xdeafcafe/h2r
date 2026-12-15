@@ -21,15 +21,22 @@ pub mod impact;
 pub mod jump;
 pub mod local_pose;
 pub mod look;
+pub mod movement_block;
+pub mod movement_callees;
 pub mod movement_input;
 pub mod movement_step;
 pub mod notice;
+pub mod place;
 pub mod request;
+pub mod seat;
 pub mod post;
+pub mod queries;
 pub mod state;
+pub mod state1;
 pub mod state3;
 pub mod state3_step;
 pub mod step_host;
+pub mod turn;
 pub mod update;
 pub mod walk;
 
@@ -219,12 +226,14 @@ pub trait BipedHost {
     /// `edi` `out` (three words it fills).
     async fn body_velocity(&mut self, index: u32, component: u32, out: u32);
 
-    /// `e3380`, a vehicle's seat update: stack: the object.
+    /// `e3380`, the seat update: stack: the object; the live host runs
+    /// [`seat::seat_update`].
     async fn seat_update(&mut self, object: u32);
     /// `e3700`, the seat's exit test: `eax` the object. A biped in state 1
     /// falling faster than the globals' falling element's `+5c` takes its
     /// distance damage (`+28`) and may be deleted (`b8540`); it does not
-    /// take the unit out of its seat (that is action `1e`, `e68c0`).
+    /// take the unit out of its seat (that is action `1e`, `e68c0`). The
+    /// live host runs [`seat::seat_exit`].
     async fn seat_exit(&mut self, object: u32);
     /// `30bf0`: `eax` `vector` (three words, normalised in place); the
     /// length's bits (`xmm0`).
@@ -238,19 +247,21 @@ pub trait BipedHost {
     /// `+3dc`), stack: `forward` (body `+70`).
     async fn move_vectors(&mut self, out: u32, up: u32, state: u32, forward: u32);
     /// `e24f0`, the movement step: stack: the object, `record`, `out`; `al`.
-    async fn movement_step(&mut self, object: u32, record: u32, out: u32) -> bool;
+    async fn movement_step(&mut self, object: u32, record: u32, out: u32, ids: &crate::biped_leaves::KindIds) -> bool;
     /// The animation request half of `e24f0` for a biped a registered step
     /// moved ([`movement_step::animation_request`]): stack: the object,
     /// `record`, `out`. The body is not moved.
     async fn animation_request(&mut self, object: u32, record: u32, out: u32);
     /// `e0ef0`, the state 3 step: stack: the object; `al`.
     async fn state3_step(&mut self, object: u32) -> bool;
-    /// `e3910`, the state 3 turn: `eax` the object.
+    /// `e3910`, the state 3 turn: `eax` the object; the live host runs
+    /// [`turn::state3_turn`].
     async fn state3_turn(&mut self, object: u32);
     /// `10f340`: `eax` the object, stack: a request word, an animation name;
     /// `al`, whether the object's animation can play it.
     async fn animation_ready(&mut self, object: u32, request: u32, name: u32) -> bool;
-    /// `113e40`: `eax` the object; `al`.
+    /// `113e40`: `eax` the object; `al`. The live host runs
+    /// [`queries::post_state`].
     async fn post_state(&mut self, object: u32) -> bool;
     /// `b58c0`: stack: the entity (body `+d4`), `flags`.
     async fn entity_event(&mut self, entity: u32, flags: u32);
@@ -753,7 +764,7 @@ pub(crate) mod fake {
         async fn move_vectors(&mut self, _: u32, up: u32, state: u32, forward: u32) {
             self.log.push(format!("move_vectors({up:#x}, {state:#x}, {forward:#x})"));
         }
-        async fn movement_step(&mut self, object: u32, _: u32, _: u32) -> bool {
+        async fn movement_step(&mut self, object: u32, _: u32, _: u32, _: &crate::biped_leaves::KindIds) -> bool {
             self.log.push(format!("movement_step({object:#x})"));
             false
         }

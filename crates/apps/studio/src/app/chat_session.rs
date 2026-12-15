@@ -240,24 +240,17 @@ pub fn start_args(
     agent: Option<Harness>,
     prompt: Option<&Path>,
 ) -> Vec<String> {
-    let mut args: Vec<String> = ["session", "start", "--cwd"].map(str::to_owned).into();
-    args.push(cwd.display().to_string());
-    if let Some(agent) = agent {
-        args.extend(["--agent".to_owned(), agent.id().to_owned()]);
+    super::rush_run::SessionSpec {
+        id: id.to_owned(),
+        cwd: cwd.to_owned(),
+        agent,
+        name: NAME.to_owned(),
+        prompt: prompt.map(Path::to_owned),
+        meta: vec![META.to_owned(), format!("studioBinding={}", binding_key(env))],
+        env: env.to_vec(),
+        ..Default::default()
     }
-    args.extend(["--session-id".to_owned(), id.to_owned()]);
-    args.extend(["--name".to_owned(), NAME.to_owned()]);
-    if let Some(prompt) = prompt {
-        args.extend(["--prompt-file".to_owned(), prompt.display().to_string()]);
-    }
-    args.extend(["--meta".to_owned(), META.to_owned()]);
-    args.extend(["--meta".to_owned(), format!("studioBinding={}", binding_key(env))]);
-    for (k, v) in env {
-        args.push("--env".to_owned());
-        args.push(format!("{k}={v}"));
-    }
-    args.push("--json".to_owned());
-    args
+    .args()
 }
 
 /// `rush session info`: whether Rush knows the session (exit 0) or not.
@@ -753,6 +746,7 @@ mod tests {
         let mut next = App::new();
         next.set_data_root(data.path().to_owned());
         next.load_session_snapshot();
+        next.continue_session().unwrap();
         assert_eq!(next.chat_session(), Some(ID));
 
         // A value that is not a UUID is not opened.

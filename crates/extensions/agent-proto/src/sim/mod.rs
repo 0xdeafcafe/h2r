@@ -144,6 +144,9 @@ pub mod method {
     /// frame ([`super::AnimateParams`]): host only, never in a co-op
     /// session. Not in [`EDITS`]: it changes no placement.
     pub const OBJECT_ANIMATE: &str = "world.object.animate";
+    /// Seat a unit in a vehicle through the guest's own seat entry
+    /// ([`super::UnitEnterParams`]): host only, never in a co-op session.
+    pub const UNIT_ENTER: &str = "sim.unit.enter";
 
     /// The edit methods above.
     pub const EDITS: &[&str] =
@@ -185,6 +188,7 @@ pub mod method {
         PLACEMENT_EDIT,
         PLACEMENT_FILL,
         OBJECT_ANIMATE,
+        UNIT_ENTER,
     ];
 }
 
@@ -687,6 +691,23 @@ pub struct AnimateParams {
     pub animation: String,
 }
 
+/// `sim.unit.enter`: a unit put in a vehicle's seat by the guest's seat
+/// entry (`UNIT_ENTER_VEHICLE`, `0x11ade0`), as the script call
+/// `unit_enter_vehicle` does.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UnitEnterParams {
+    /// `player.<index>` (that player's unit) or a unit as `world.object`
+    /// spells it (`actor.12340000`).
+    pub unit: String,
+    /// The vehicle, as `world.object` spells it (`vehicle.12340000`).
+    pub vehicle: String,
+    /// The seat's label in the vehicle tag (`warthog_d`), a string ID the
+    /// loaded map names. Default: the vehicle's first seat, the driver's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seat: Option<String>,
+}
+
 /// `recording.play`: a recorded animation of the loaded scenario
 /// (`scnr +0x110`) played on a player's unit by the recording player
 /// (`0x1fb360`), as the script call `recording_play` and its relatives do.
@@ -978,6 +999,24 @@ mod tests {
             assert!(p.slot_name().is_err());
         }
         assert!(serde_json::from_value::<MarkParams>(json!({"slots": 1})).is_err());
+    }
+
+    #[test]
+    fn unit_enter_params_take_a_seat_by_name_and_refuse_unknown_fields() {
+        let p: UnitEnterParams =
+            serde_json::from_value(json!({"unit": "player.0", "vehicle": "vehicle.12340000"})).unwrap();
+        assert_eq!((p.unit.as_str(), p.seat), ("player.0", None));
+        let p: UnitEnterParams = serde_json::from_value(
+            json!({"unit": "player.0", "vehicle": "vehicle.12340000", "seat": "warthog_p"}),
+        )
+        .unwrap();
+        assert_eq!(p.seat.as_deref(), Some("warthog_p"));
+        assert!(serde_json::from_value::<UnitEnterParams>(json!({"unit": "player.0"})).is_err());
+        assert!(serde_json::from_value::<UnitEnterParams>(
+            json!({"unit": "a", "vehicle": "b", "seats": 1})
+        )
+        .is_err());
+        assert!(method::ALL.contains(&method::UNIT_ENTER));
     }
 
     #[test]

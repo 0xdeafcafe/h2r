@@ -103,11 +103,12 @@ fn ensure_builds_missing_and_stale_kits_only() {
     assert_eq!(pkg.package.name, "court");
     assert_eq!(pkg.package.mode.as_deref(), Some("firefight"));
     assert_eq!(pkg.base.map, "court");
-    // A kit stamped before the variant shape is stale and is rebuilt.
+    // A kit stamped before the variant shape is stale and is rebuilt. So is one stamped before
+    // the ships (`variant` alone).
     let stamp_file = dir.join(".firefight-kit-court.stamp");
     let stamp = std::fs::read_to_string(&stamp_file).unwrap();
-    assert!(stamp.trim_end().ends_with("variant"), "{stamp}");
-    std::fs::write(&stamp_file, stamp.replace(" variant", "")).unwrap();
+    assert!(stamp.trim_end().ends_with("variant ships"), "{stamp}");
+    std::fs::write(&stamp_file, stamp.replace(" variant ships", " variant")).unwrap();
     assert_eq!(pending_with(&court(1), &dir), [testkit::NAME], "the old shape is stale");
     std::fs::write(&stamp_file, stamp).unwrap();
     // Current: no build, and the disc is not read.
@@ -268,4 +269,41 @@ fn waterworks_fits_the_grown_tag_arena() {
         "{:?}",
         reports[0]
     );
+}
+
+/// A kit built with no ship donors (no tag tree) says in its report what it
+/// lacks and why, rather than quietly walking its squads in.
+#[test]
+fn a_kit_built_without_donors_names_what_it_lacks() {
+    let dir = scratch("no-donors");
+    let _ = std::fs::remove_dir_all(&dir);
+    let disc = Disc::new(&[(testkit::NAME, testkit::court())]);
+    let reports = ensure_with(&court(1), &disc, &rows, &dir);
+    let Outcome::Built { ship, pods, .. } = &reports[0].outcome else {
+        panic!("{reports:?}");
+    };
+    let ship = ship.as_ref().expect("the dropship is reported");
+    assert!(!ship.kept && ship.why.is_some(), "{ship:?}");
+    let pods = pods.as_ref().expect("the pods are reported");
+    assert!(!pods.kept && pods.why.is_some(), "{pods:?}");
+    let notes = reports[0].notes();
+    assert!(notes.iter().any(|n| n.starts_with("Court: no Phantom (")), "{notes:?}");
+    assert!(notes.iter().any(|n| n.starts_with("Court: no drop pods (")), "{notes:?}");
+    assert!(
+        reports[0].line().is_none(),
+        "a kit without ships is built, not refused"
+    );
+    // A current kit has nothing to say.
+    let again = ensure_with(&court(1), &disc, &rows, &dir);
+    assert!(again[0].notes().is_empty());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A tag tree with no donor manifest, or none at all, gives no ship donors.
+#[test]
+fn a_tree_without_the_donors_gives_no_ships() {
+    let disc = Disc::new(&[]);
+    assert!(Ships::read(std::path::Path::new("/no/such/tags"), &disc).is_none());
+    assert_eq!(SHIP_DONORS[0], "03a_oldmombasa", "the Phantom and the pod come from Outskirts");
+    assert!(HOVER_MAPS.contains(&SHIP_DONORS[0]) && HOVER_MAPS.contains(&SHIP_DONORS[1]));
 }

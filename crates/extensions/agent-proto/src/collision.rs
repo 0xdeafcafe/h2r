@@ -103,6 +103,33 @@ pub struct Stats {
     pub visit: VectorParity,
     #[serde(default)]
     pub query: VectorParity,
+    /// The live hull faces' path in entry I's collector (`sim_collision::live_faces`).
+    #[serde(default)]
+    pub live: LiveStats,
+}
+
+/// Entry I's live hull faces, since boot. A ground added to a running match
+/// reaches a wheel's ray only through these steps, so each counts where it
+/// happens: `offered - children - stale` is keys whose child never came.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct LiveStats {
+    /// Collector casts that asked for live keys: the tree was spent and live
+    /// hull bodies were registered and a face was held.
+    pub casts: u64,
+    /// Of those, casts over a collection that is not the level's, so the
+    /// live faces were skipped.
+    pub not_level: u64,
+    /// Live keys handed to the walk's callbacks.
+    pub offered: u64,
+    /// Live children answered with a face's polygon.
+    pub children: u64,
+    /// Live children answered with the empty shape: the face was no longer
+    /// published.
+    pub stale: u64,
+    /// Child casts on a live face that shortened the ray's fraction.
+    pub hits: u64,
+    /// Bails in the live path (gathering the keys, writing a child).
+    pub bails: u64,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

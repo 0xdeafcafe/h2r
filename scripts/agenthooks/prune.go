@@ -19,12 +19,15 @@ import (
 
 var (
 	pruneBuildRe = regexp.MustCompile(`(?:^|[\s;&|(])(?:cargo\s|(?:\S*/)?h2\s+(?:build|emit)\b)`)
+	// agent-build handles its own Cargo commands, including dry runs.
+	wrappedCargoRe = regexp.MustCompile(`(?:^|[\s;&|(])(?:\S*/)?agent-build\s+cargo\b`)
 	// Sweeping or pruning is not a build.
 	pruneSkipRe = regexp.MustCompile(`cargo\s+xtask\s+prune|prune-target-after|cargo-after`)
 	pruneCdRe   = regexp.MustCompile(`^\s*cd\s+(\S+)\s*(?:&&|;)`)
 )
 
 func isBuild(command string) bool {
+	command = wrappedCargoRe.ReplaceAllString(command, " ")
 	return pruneBuildRe.MatchString(command) && !pruneSkipRe.MatchString(command)
 }
 

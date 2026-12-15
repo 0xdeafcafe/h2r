@@ -119,7 +119,16 @@ impl FourUvs {
     /// The generic and Chicago layouts place the same transform at
     /// different offsets. Unused texture coordinates stay at identity.
     pub(super) fn read_maps(
+        map: &H1Map, maps: &[u8], fields: (usize, usize, usize), animation: usize,
+    ) -> Result<Self> {
+        Self::read_with_first_flags(map, maps, fields, animation, 0)
+    }
+
+    /// The caller's pixel shader handles these exact flags on its first
+    /// sample. All remaining maps must use ordinary colour and wrapping.
+    pub(super) fn read_with_first_flags(
         map: &H1Map, maps: &[u8], (stride, bitmap, uv): (usize, usize, usize), animation: usize,
+        first_flags: u16,
     ) -> Result<Self> {
         if maps.len() > 4 * stride || maps.len() % stride != 0 {
             return Err(Error::Invalid("invalid transparent texture stage count"));
@@ -127,10 +136,11 @@ impl FourUvs {
         let mut axes = [Axis { scale: 1.0, ..Axis::default() }; 8];
         for (k, m) in maps.chunks_exact(stride).enumerate() {
             let r = TagRef::read(m, bitmap).unwrap();
+            let flags = if k == 0 { first_flags } else { 0 };
             if r.group != Group::new(b"bitm")
                 || r.id.is_none()
                 || shad::h1_texture_kind(map, r.id) != Some(h1_map::bitmap::ImageKind::D2)
-                || word(m, 0) != 0
+                || word(m, 0) != flags
                 || scalar(m, uv + 16) != 0.0
                 || word(m, animation + 32) != 0
                 || word(m, animation + 34) != 0

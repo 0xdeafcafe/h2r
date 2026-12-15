@@ -30,7 +30,14 @@ weapon, the 20 of the measured table; docs/extensions/game/vr-head-look.md,
 loader read it loose from `content/lighting`, and the packages under the
 data root are laid over it. The bundles it bakes stay on the machine that baked them.
 
-`halo1` and `map-pack` hold recipes (`convert` items), not maps: the
-converters read the user's own Halo 1 and Map Pack discs at prepare time
-and write under the data root (`h2 package prepare`;
+`halo1`, `halo2-vista` and `map-pack` hold recipes (`convert` items), not
+maps: the converters read the user's own Halo 1 disc, Halo 2 Vista maps and
+Map Pack disc at prepare time and write under the data root (`h2 package prepare`;
 docs/apps/studio/studio-redesign.md, "Conversions").
+
+`map-images` is not a package (no `package.toml`, nothing baked): the
+official pictures of maps whose own files carry none, one folder a game
+(`map-images/halo3/<stem>.jpg`, the Halo 3 DLC maps), with `SOURCES.tsv`
+naming each one's URL and fetch date. Studio's Open level picker reads
+them from the checkout (`h3_map::level_info::FALLBACK_PICTURES`;
+docs/apps/studio/editor-scenario.md, "The Maps list's cards").

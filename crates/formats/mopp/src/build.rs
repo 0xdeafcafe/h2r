@@ -258,8 +258,14 @@ fn node(prims: &mut [Prim], mut f: Frame, mut r: Region) -> Vec<u8> {
 
 /// Compile `surfaces` into a MOPP code object.
 pub fn build(surfaces: &[Surface]) -> Code {
-    let mut min = [f32::INFINITY; 3];
-    let mut max = [f32::NEG_INFINITY; 3];
+    build_in(surfaces, None)
+}
+
+/// Include the region bodies can query when choosing the origin and
+/// scale. Only real surfaces enter the tree and receive keys.
+fn build_in(surfaces: &[Surface], region: Option<crate::Aabb>) -> Code {
+    let mut min = region.as_ref().map_or([f32::INFINITY; 3], |b| b.min);
+    let mut max = region.as_ref().map_or([f32::NEG_INFINITY; 3], |b| b.max);
     for s in surfaces {
         for v in &s.vertices {
             for a in 0..3 {
@@ -337,5 +343,66 @@ pub fn build(surfaces: &[Surface]) -> Code {
 /// keyed as structure surfaces (`0x20000000 | index`). The block's element
 /// size is one byte; its count is the returned length.
 pub fn build_structure(bsp: &tags::collision::Bsp) -> Vec<u8> {
-    build(&crate::geom::structure_surfaces(bsp)).to_block()
+    build_structure_in(bsp, None)
+}
+
+/// A structure with a query region wider than its permanent surfaces.
+/// Havok converts the whole query box to fixed point before walking the
+/// tree, even when only live geometry can contribute a contact.
+pub fn build_structure_in(bsp: &tags::collision::Bsp, region: Option<crate::Aabb>) -> Vec<u8> {
+    build_in(&crate::geom::structure_surfaces(bsp), region).to_block()
+}
+
+#[test]
+fn far_live_ground_fits_the_box_query_without_becoming_a_permanent_face() {
+    use crate::{Aabb, query_box};
+
+    let surfaces = [Surface {
+        key: 0x2000_0000,
+        vertices: vec![[-6.4, -6.4, 0.0], [6.4, -6.4, 0.0], [0.0, 6.4, 0.0]],
+    }];
+    let region = Aabb {
+        min: [-32.0, -224.0, -32.0],
+        max: [1312.0, 224.0, 160.0],
+    };
+    let far = Aabb {
+        min: [1295.0, 207.0, -1.0],
+        max: [1297.0, 209.0, 1.0],
+    };
+    let limit = f64::from(0x1000_0000);
+    assert!(build(&surfaces).to_full(0, far.max[0]) > limit);
+    let code = build_in(&surfaces, Some(region));
+    for a in 0..3 {
+        assert!(code.to_full(a, far.max[a]).abs() < limit);
+    }
+    assert!(query_box(&code, &far).unwrap().is_empty());
+    let pad = Aabb { min: [-1.0; 3], max: [1.0; 3] };
+    assert_eq!(query_box(&code, &pad).unwrap(), [surfaces[0].key]);
+}
+
+/// A wide structure's program keys its collidables as type 7, a 29-bit
+/// index (docs/engine/wide-geometry.md, "Physics keys"): keys past the
+/// 16-bit edge and at the 29-bit top come back whole from a box query.
+#[test]
+fn type_7_keys_past_16_bits_come_back_whole() {
+    use crate::{Aabb, query_box};
+
+    let wide = |index: u32| 7 << 29 | index;
+    let square = |x: f32| vec![[x, 0.0, 0.0], [x + 1.0, 0.0, 0.0], [x + 1.0, 1.0, 0.0], [x, 1.0, 0.0]];
+    let surfaces = [
+        Surface { key: wide(0), vertices: square(0.0) },
+        Surface { key: wide(0xffff), vertices: square(4.0) },
+        Surface { key: wide(0x1_0000), vertices: square(8.0) },
+        Surface { key: wide((1 << 29) - 1), vertices: square(12.0) },
+    ];
+    let code = build(&surfaces);
+    for s in &surfaces {
+        let x = s.vertices[0][0];
+        let over = Aabb { min: [x + 0.25, 0.25, -0.5], max: [x + 0.75, 0.75, 0.5] };
+        assert_eq!(query_box(&code, &over).unwrap(), [s.key], "{:#010x}", s.key);
+    }
+    let all = Aabb { min: [-1.0, -1.0, -1.0], max: [14.0, 2.0, 1.0] };
+    let mut keys = query_box(&code, &all).unwrap();
+    keys.sort_unstable();
+    assert_eq!(keys, surfaces.iter().map(|s| s.key).collect::<Vec<_>>());
 }

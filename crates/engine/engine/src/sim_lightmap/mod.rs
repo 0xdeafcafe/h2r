@@ -22,6 +22,9 @@
 //!   (`0x001697c0`, natively), its structure hit `0x0014ac60` and its
 //!   hit on an object whose render model has lighting blocks
 //!   `0x0014a8e0`, the sky `0x000d1a30`;
+//! - [`decal`]: the decal shade `0x000d47d0` over the store, through
+//!   [`object`]'s structure hit and the sample `0x000d16d0`
+//!   ([`sample::lightmap_sample`]);
 //! - [`answer`]: the `0x000d1e10` hook's body, for every caller;
 //! - [`record_call`]: the `0x0003ddd0` hook's body, for every caller
 //!   ([`crate::render::object_lighting::record`]);
@@ -42,6 +45,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
 pub mod bundle;
+pub mod decal;
 pub mod object;
 pub mod sample;
 pub mod store;
@@ -558,8 +562,9 @@ pub fn tick_sample(c: &CpuAbi, g: &mut runtime::Guest, entry: u32, fill: Fill) -
 }
 
 /// The three visit epochs of entry J, their active bytes and their mark
-/// arrays: the object visit's (`0x004de2f8..0x004e0300`) and the cluster
-/// flood's and instance walk's (`0x004e7411..` to the players globals).
+/// arrays: the object visit's (its in-use byte and generation, then the
+/// installed marks, `sim_objects::marks`) and the cluster flood's and
+/// instance walk's (`0x004e7411..` to the players globals).
 /// The retail tick takes no sample here (`0x0003dfe0` is the frame step's,
 /// docs/engine/sim-bridge/sim-render-split.md, "6. Render scratch and
 /// stamps"), so the ray's marks and epoch bumps are the render's: the tick's
@@ -567,14 +572,18 @@ pub fn tick_sample(c: &CpuAbi, g: &mut runtime::Guest, entry: u32, fill: Fill) -
 struct VisitMarks(Vec<(u32, Vec<u8>)>);
 
 impl VisitMarks {
-    const SPANS: [(u32, u32); 2] = [
-        (0x004d_e2f8, 0x004e_0300),
-        (0x004e_7411, guest_layout::points::PLAYER_GLOBALS.base),
-    ];
+    /// The cluster flood's and the instance walk's, which do not move.
+    const FLOODS: (u32, u32) = (0x004e_7411, guest_layout::points::PLAYER_GLOBALS.base);
+
+    fn spans() -> [(u32, u32); 3] {
+        let [(active, words), (base, bytes)] = ::sim_objects::marks::current().spans();
+        [(active, active + words), (base, base + bytes), Self::FLOODS]
+    }
 
     fn take(g: &impl Memory) -> Result<Self, GuestFault> {
-        let mut spans = Vec::with_capacity(Self::SPANS.len());
-        for (from, to) in Self::SPANS {
+        let spans_at = Self::spans();
+        let mut spans = Vec::with_capacity(spans_at.len());
+        for (from, to) in spans_at {
             let mut bytes = vec![0u8; (to - from) as usize];
             g.read_bytes(from, &mut bytes, 1)?;
             spans.push((from, bytes));

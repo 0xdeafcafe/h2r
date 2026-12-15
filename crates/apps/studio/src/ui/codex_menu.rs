@@ -1,4 +1,4 @@
-//! Codex settings inside Content > New picture. The CLI owns sign-in.
+//! Codex settings inside File > New picture. The CLI owns sign-in.
 
 use dear_imgui_rs::Ui;
 

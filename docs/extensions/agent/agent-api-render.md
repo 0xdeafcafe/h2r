@@ -78,12 +78,10 @@ h2 agent profile.entries '{"ranges":[["0x337000","0x388000"]]}'   # the network 
   word: `target`, the registers it set (`eax` to `edi`), its first four
   stack arguments (`arg0` to `arg3`), and what the callee's kind names. An
   AI callee (`ai_*`) names `actor` (its `eax`, the actor update's callees'
-  argument). `havok_pair_substep` names its `pair` (its `arg1`), the
-  pair's `agent` and the agent's table `agent_vt`, and for each body
-  `body_a`/`body_b` (the collidable), `entity_a`/`entity_b` and
-  `object_a`/`object_b` (the Halo object of the entity's component, left
-  out when it has none). `havok_agent_collide` names the leaf agent
-  from `ecx` and the two collidables from its first two arguments.
+  argument). `havok_agent_collide` names its leaf `agent` from `ecx` and
+  its table `agent_vt`. For each of its first two arguments it reports
+  the collidable (`body_a` or `body_b`), the entity (`entity_a` or `entity_b`)
+  and its Halo object when present (`object_a` or `object_b`).
   Nested shapes report their own address and the root entity and object.
   The manager's process runs inside the pair pass. A new sphere contact's
   `havok_contact_add` reports the manager in `ecx` and the contact pointer
@@ -694,10 +692,10 @@ the native renderer. Code: `native_render::frame_graph::probe::stats`,
 |---|---|
 | `probes[].view` | the game view, from 0 |
 | `probes[].centre` | the world point the faces are drawn from: the camera, the eyes' midpoint in VR, or a close subject's head (`probe::subject`) |
-| `probes[].faces_drawn` | faces drawn since the cube was made: six for a new cube, a cut or a jump, then the shared budget of 2 a frame |
+| `probes[].faces_drawn` | faces drawn since the cube was made. World-material probes share one face per update. Other probes draw six for a new cube, cut or jump and then two per frame. |
 | `probes[].whole` | every face has been drawn |
-| `probes[].age_frames` | frames since the oldest face was drawn: at most 3 for one view, 12 for four |
-| `probes[].objects` | objects drawn in the faces: 0, the faces hold the world and the sky |
+| `probes[].age_frames` | frames since the oldest face was drawn |
+| `probes[].objects` | distinct object spheres admitted to the last face drawn. Only Full probes serving world materials alone include objects. |
 | `marked_draws.probe` | marked draws whose rows held a drawn probe |
 | `marked_draws.mirror` | marked draws whose rows held lake mirrors and no probe |
 | `marked_draws.cube` | marked draws that read the material's cube: no rows (Retail, a stage drawn before its view's rows) or rows with neither |
@@ -905,6 +903,53 @@ written to clip slots. PNG readback and encoding may slow capture.
 
 The state is in `crates/extensions/game-render/src/render_agent/clip.rs`.
 
+### `render.record`
+
+`render.record` records a windowed game's presented picture to a video
+while it plays, with a sidecar that maps each video frame to its game
+tick. `render.capture_clip` refuses a windowed game, and a film cannot
+replay agent writes, so this is how a lab run gets a video.
+
+| Method | Access | Params | Result |
+|---|---|---|---|
+| `render.record.start` | read | `{fps?, width?, name?}`: `fps` 1 to 30 (15), `width` 320 to 1920 (960), `name` a folder name of `[a-z0-9-]{1,40}` (`rec-<id>`) | `{id, path, fps, width, height, encoder}` |
+| `render.record.status` | read | none | `{recording, id, path, frames, dropped, seconds, encoder, error?}` |
+| `render.record.stop` | read | none | the status fields, after the encoder is closed; `path` is the recording's folder |
+
+One recording runs at a time: a second `start` is `BUSY`, and `stop` with
+nothing recording is `UNAVAILABLE`. `start` is `UNAVAILABLE` when the
+picture feed is not ready, as `render.picture.open` is. When nothing is
+recording, `status` reports the newest finished recording.
+
+The folder is `<cache directory>/frames/records/<name>/`, where the
+cache directory is `agent_proto::cache_dir()`. A name that is already a
+folder there is refused. It holds:
+
+| File | Content |
+|---|---|
+| `video.mp4` | H.264 (`libx264`, `yuv420p`, `+faststart`) when `ffmpeg` is on `PATH`, at `/opt/homebrew/bin/ffmpeg` or at `/usr/local/bin/ffmpeg` (`encoder` is `ffmpeg`) |
+| `frame-000000.jpg` onward | JPEGs of quality 80 when there is no `ffmpeg` (`encoder` is `jpeg`) |
+| `frames.jsonl` | one line per written frame, `{"frame":N,"tick":T,"present":P,"time_ms":M}`; line N is video frame N, `tick` is `null` when the game has none, `time_ms` counts from the start |
+
+The picture worker (the `agent-picture` thread) takes the newest presented
+frame every `1/fps`, scales it to the recording's size and hands it to a
+writer thread over a queue of four frames. A frame offered to a full queue
+is dropped and counted in `dropped`, so a slow encoder never stalls the
+game or the worker. The sidecar holds exactly the frames the encoder took.
+The size is fixed at `start` from the window's size: the picture's aspect
+kept, never scaled up, each side even. A window resized later is scaled to
+that size.
+
+A recording ends on `stop`, when the agent shuts down, or when the encoder
+fails; the failure shows as `error` in `status` with `recording` false.
+`stop` waits for the encoder to finish, so a long video holds the call for
+as long as `ffmpeg` takes to close the file.
+
+Under `h2 lab`, the result's `path` is under the cache directory's
+`frames/`, which the host relays into the run's `shots/` (see
+[Lab runs](../../apps/cli/lab-runs.md)). The code is
+`crates/extensions/agent/src/picture/record.rs`.
+
 ### Picture feed: `render.picture`
 
 A client shows the game's presented frames live: Studio's Game panel
@@ -929,11 +974,19 @@ the rate `published` rises; compare it with the picture's own `frames`
 to tell frames never published (the render thread, or the GPU behind it)
 from frames the picture did not take (the worker, the copy, the client).
 
+`timing` sums where the readbacks' time has gone since the game started,
+in milliseconds over `readbacks`: `grab_ms` is the whole readback, and
+inside it `submit_ms` (the copy's `queue.submit`), `wait_ms` (until the
+GPU maps the buffer) and `copy_ms` (out of the mapping,
+`gfx::readback::ReadTiming`); `scale_ms` is the CPU scale of `scales`
+frames after it. The difference of two statuses names the stage that
+holds a slow picture or recording.
+
 | Method | Access | Params | Result |
 |---|---|---|---|
 | `render.picture.open` | read | `{width?, fps?, transport?}` | `{id, transport, path?, size, format, fps, at}`; then a `picture` event per frame (ring, surface) or binary frames (stream) |
 | `render.picture.close` | read | `{id}` | `{closed}`: whether the picture was open |
-| `render.picture.status` | read | none | `{pictures: [{id, transport, frames, written, dropped}], readbacks, surface_copies, handoff, error}` |
+| `render.picture.status` | read | none | `{pictures: [{id, transport, frames, written, dropped}], readbacks, surface_copies, handoff, timing, error}` |
 
 `transport` is `ring` (the default), `stream` or `surface`. `width` is
 the widest frame wanted, 16 to 2560; a frame keeps its aspect, fits a

@@ -81,6 +81,7 @@ pub mod game_seam;
 pub mod game_shared;
 pub mod havok_bracket;
 pub mod havok_evict;
+pub mod havok_level_agents;
 pub mod havok_level_body;
 pub mod havok_passes;
 pub mod havok_pressure;
@@ -128,6 +129,8 @@ pub mod record_callees;
 pub mod record_close;
 pub mod sim_tick;
 pub mod store_stats;
+// Guest address to system and name, for the nested timing by call target.
+pub mod guest_owner;
 pub mod countdown_requests;
 pub mod hs_update;
 pub mod ai_update;
@@ -142,6 +145,8 @@ pub mod tick_poses;
 pub mod native_cache_flush;
 #[cfg(feature = "runtime-glue")]
 pub mod sim_physics;
+#[cfg(feature = "runtime-glue")]
+pub mod voice_transform;
 
 // The guest boundary and the named points live in guest-layout
 // (docs/dev/crate-structure.md, S2); other crates name them there.

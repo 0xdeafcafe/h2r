@@ -12,6 +12,7 @@ fn place(slot: u8) -> Command {
         count: 1,
         zone: 0,
         weapon_tier: 0,
+        at: None,
     }
 }
 
@@ -392,6 +393,7 @@ fn commands_have_canonical_integer_json() {
         count: 4,
         zone: 7,
         weapon_tier: 1,
+        at: None,
     };
     let value = serde_json::to_value(&command).unwrap();
     assert_eq!(

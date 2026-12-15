@@ -76,6 +76,9 @@ pub struct LibraryUi {
     keyboard: bool,
     /// The Art bible list shows in place of the tags.
     bible: bool,
+    /// The repository's sidebar drew the Art bible list last frame (the
+    /// mode can be on while the list is not offered).
+    bible_shown: bool,
     bible_state: super::reference::BibleUi,
 }
 
@@ -101,6 +104,26 @@ impl LibraryUi {
             }
             _ => Vec::new(),
         }
+    }
+
+    /// Whether the sidebar shows the art bible's list in place of the
+    /// tags, so the empty bench asks for a card, not a tag.
+    pub(super) fn showing_bible(&self) -> bool {
+        self.bible_shown
+    }
+
+    /// Why the art bible list beside shows no row, if it shows none.
+    pub(super) fn bible_empty(&self) -> Option<&'static str> {
+        self.bible_state.empty
+    }
+
+    /// The tag library as the list finds it: listed, missing, building or
+    /// failed (`app::tags_side::Library`).
+    pub(super) fn library(&self) -> crate::app::tags_side::Library<'_> {
+        crate::app::tags_side::Library::of(match &self.read {
+            Some((_, Err(e))) => Some(e.as_str()),
+            _ => None,
+        })
     }
 
     /// Select a tag (a click on its gallery card).
@@ -225,6 +248,17 @@ fn has_group(tag_group: &str, wanted: &str) -> bool {
     tag_group.trim().eq_ignore_ascii_case(wanted.trim())
 }
 
+/// What New tag opens with from the tree: the selected tag's folder and
+/// type, else the type a `bipd:` search token names. The package is the
+/// page in front's ([`super::new_tag::open_with`]).
+fn new_tag_context(selected: Option<&str>, group: Option<&str>) -> crate::app::assets::NewTagContext {
+    let mut context = selected.map(crate::app::assets::NewTagContext::of_tag).unwrap_or_default();
+    if context.group.is_none() {
+        context.group = group.and_then(tags::defs::parse_fourcc);
+    }
+    context
+}
+
 /// The Map filter: `shared` keeps a tag every picked map holds, otherwise
 /// only a tag the picked maps hold and no other map does.
 fn map_filter(held: &[String], picked: &[String], shared: bool) -> bool {
@@ -333,7 +367,7 @@ pub fn draw(
     repo: bool,
     _gpu: &mut Gpu<'_>,
     _pictures: &mut MapListUi,
-    _actions: &mut Vec<Action>,
+    actions: &mut Vec<Action>,
 ) {
     st.follow(app);
     if id != "map-tags" && std::mem::take(&mut app.frame.tags_show_all) {
@@ -457,21 +491,24 @@ pub fn draw(
     // The ghost's text, not its padding, ends at the content edge.
     ui.same_line_with_pos((right - picker_w + ui.clone_style().frame_padding()[0]).max(0.0));
     if super::controls::picker_text(ui, "New tag", new_id) {
-        match &map {
-            Some(map) => super::new_tag::open(app, crate::app::assets::NewTagScope::Map(map.clone())),
-            None => super::new_tag::open(app, crate::app::assets::NewTagScope::Repository),
-        }
+        use crate::app::assets::NewTagScope;
+        let scope = map.clone().map_or(NewTagScope::Repository, NewTagScope::Map);
+        super::new_tag::open_with(app, scope, new_tag_context(st.selected.as_deref(), tk.group.as_deref()));
     }
     // The art bible's cards, beside the tags, where cards or notes exist.
-    if map.is_none() && super::reference::ready(app) {
+    let bible_offered = map.is_none() && super::reference::ready(app);
+    if bible_offered {
         let mode = super::controls::segmented(ui, &["Tag list", "Art bible"], &format!("library-mode-{id}"), usize::from(st.bible));
         if let Some(i) = mode {
             st.bible = i == 1;
         }
-        if st.bible {
-            super::reference::library(ui, app, &mut st.bible_state, &mut st.text, id, repo);
-            return;
-        }
+    }
+    if map.is_none() {
+        st.bible_shown = bible_offered && st.bible;
+    }
+    if bible_offered && st.bible {
+        super::reference::library(ui, app, &mut st.bible_state, &mut st.text, id, repo);
+        return;
     }
     // One row: the search takes what the combos leave, at least 160 pt.
     // Under that the combos take a row of their own, each half the width.
@@ -578,19 +615,48 @@ pub fn draw(
     let view = match answer {
         Ok(view) => view,
         Err(e) => {
-            // An index that is still building says how far, wrapped to the pane.
-            let building = e.contains("is building");
-            let title = if building { "Building the tag index" } else { "Tags are unavailable" };
-            let hint = if building {
-                e.split_once(": ").map_or(e.as_str(), |(_, rest)| rest.split(" (").next().unwrap_or(rest))
-            } else {
-                e.as_str()
-            };
-            // Nothing counted yet: the disc is still being read.
-            let hint = if building && hint.starts_with("0 of 0") { "Reading the disc\u{2026}" } else { hint };
-            // From the top left, as the tree is, not a block in the middle.
-            theme::section(ui, title);
-            ui.text_wrapped(hint);
+            // With no tag open the centre draws the tab's one state
+            // (`Studio::bench_body`, `app::tags_side::TagsEmpty`) and the
+            // list stays quiet, so the two never disagree. With a tag open
+            // the list says it here, from the top left as the tree is.
+            let level = (id != "map-tags" && app.session.is_open())
+                .then(|| app.loaded_map().map(|m| (m.to_owned(), app.shown_tags().tags().len())))
+                .flatten();
+            let state = crate::app::tags_side::TagsEmpty::of(
+                level.as_ref().map(|(m, n)| (m.as_str(), *n)),
+                crate::app::tags_side::Library::of(Some(e.as_str())),
+            );
+            if super::frame::bench_is_empty(app) && state.list_quiet() {
+                return;
+            }
+            theme::section(ui, state.title());
+            ui.text_wrapped(state.hint(false));
+            for (k, (label, act)) in state.actions().into_iter().enumerate() {
+                if k > 0 {
+                    super::controls::same_line_if_fits(ui, label.split("###").next().unwrap_or(&label));
+                }
+                let (text, sid) = label.split_once("###").unwrap_or((label.as_str(), "tags-empty"));
+                // The first is the primary action; the rest are links.
+                let pressed = if k == 0 {
+                    super::controls::action(ui, text, sid)
+                } else {
+                    super::controls::ghost(ui, text, sid)
+                };
+                if pressed {
+                    match act {
+                        crate::app::tags_side::EmptyAction::SetUpLibrary => {
+                            app.frame.home_extract = true;
+                            actions.push(Action::ShowHome);
+                        }
+                        crate::app::tags_side::EmptyAction::BrowseLevel => {
+                            actions.push(Action::Row(crate::ui::content_rows::Row::MapTags));
+                        }
+                        crate::app::tags_side::EmptyAction::OpenLevel => {
+                            actions.push(Action::ShowHome);
+                        }
+                    }
+                }
+            }
             return;
         }
     };
@@ -928,6 +994,20 @@ mod tests {
 
     fn bitmap(path: &str) -> Tag {
         Tag { path: path.into(), group: "bitm".into(), address: format!("tag:bitm:{path}") }
+    }
+
+    #[test]
+    fn new_tag_starts_beside_the_selected_tag_else_on_the_searched_type() {
+        let rifle = new_tag_context(Some("tag:weap:objects\\weapons\\rifle"), Some("ligh"));
+        assert_eq!(rifle.folder.as_deref(), Some("objects\\weapons\\"));
+        assert_eq!(rifle.group, Some(map::FourCC(*b"weap")));
+        assert_eq!(rifle.package, None);
+        let searched = new_tag_context(None, Some("ligh"));
+        assert_eq!((searched.folder, searched.group), (None, Some(map::FourCC(*b"ligh"))));
+        // A tag at the root has no folder; a token too short is no type.
+        let root = new_tag_context(Some("tag:weap:rifle"), Some("bip"));
+        assert_eq!((root.folder, root.group), (None, Some(map::FourCC(*b"weap"))));
+        assert_eq!(new_tag_context(None, Some("bip")), Default::default());
     }
 
     #[test]

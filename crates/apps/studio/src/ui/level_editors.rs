@@ -1,12 +1,13 @@
-//! The Map home's Cinematics tool, and the read-only rows a raw Halo 1
-//! map shows in place of a tool.
+//! The Map home's Cinematics page and the dock's Cinematics tool (both
+//! `cinematics::document`), and the read-only rows a raw Halo 1 map shows
+//! in place of a tool.
 
 use dear_imgui_rs::{Ui, WindowFlags};
 
 use super::frame::{Rect, pinned};
 use crate::viewport::Gpu;
 
-use super::{Studio, cinematic_drafts, cinematics, controls};
+use super::{Studio, cinematics, controls};
 use crate::app::{Action, App};
 use crate::theme;
 
@@ -34,6 +35,22 @@ pub(super) fn reference_tags(ui: &Ui, app: &App, label: &str, groups: &[&[u8; 4]
     true
 }
 
+/// What the Cinematics page's stage shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Stage {
+    /// The game's picture, once it has a frame in this level
+    /// (`PlayUi::show_engine_picture`), with Studio's overlays over it.
+    Game,
+    /// Studio's own view: the World camera's overlays over an empty pane.
+    Studio,
+}
+
+impl Stage {
+    pub(super) fn of(play: &super::play::PlayUi, app: &App) -> Self {
+        if play.show_engine_picture(app) { Stage::Game } else { Stage::Studio }
+    }
+}
+
 impl Studio {
     /// The Encounters editor (docs/apps/studio/encounters.md).
     pub(super) fn level_encounters(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
@@ -44,7 +61,10 @@ impl Studio {
     }
 
     /// Cinematics owns the space above the drawer. The upper pane is the
-    /// same running game as World, never a second scene or camera.
+    /// same running game as World, never a second scene or camera, once
+    /// its picture has a frame here; until then, or with no game, it is
+    /// Studio's own view from the World camera, so the cutscene's camera
+    /// path and the playhead's frustum show without a game ([`Stage`]).
     pub(super) fn cinematics_document(
         &mut self,
         ui: &Ui,
@@ -63,19 +83,35 @@ impl Studio {
                 theme::placed_pane(ui, "##cine-stage", [x, y], [w, h],
                     WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE,
                     dear_imgui_rs::ChildFlags::NONE, || {
-                        self.play.prepare_world(app, [w, h]);
+                        self.play.prepare_world(app);
+                        self.play.size_world(ui, app);
                         let now = std::time::Instant::now();
                         if let Some(picture) = app.pairing.picture.as_mut() {
                             picture.show(now);
                             picture.poll(now);
                         }
-                        if self.play.show_engine_picture(app) {
-                            self.play.level_game(ui, app, gpu, &mut self.viewport, &mut self.hint,
-                                false, &mut stage_actions);
-                        } else {
-                            self.viewport.hide_surface();
-                            ui.dummy([w, h]);
-                            self.play.overlay(ui, app, Some(stage));
+                        match Stage::of(&self.play, app) {
+                            Stage::Game => self.play.level_game(ui, app, gpu, &mut self.viewport,
+                                &mut self.hint, false, &mut stage_actions),
+                            Stage::Studio => {
+                                // Studio's own view from the World camera: no
+                                // picture of the level, the overlays Studio
+                                // draws while no game does (the cutscene's
+                                // path and the playhead's frustum among them,
+                                // `viewport::cinematics::overlay`), and the
+                                // camera flies as over the game's picture.
+                                let origin = ui.cursor_screen_pos();
+                                ui.invisible_button("##cine-studio-view", [w, h]);
+                                let world = crate::viewport::World {
+                                    origin,
+                                    size: [w, h],
+                                    camera: *app.session.camera(),
+                                    steer: true,
+                                    cancel: false,
+                                };
+                                self.viewport.draw(ui, app, gpu, &world, &mut stage_actions);
+                                self.play.overlay(ui, app, Some(stage));
+                            }
                         }
                         theme::settle_cursor(ui);
                     });
@@ -91,22 +127,58 @@ impl Studio {
         let stage = Rect { pos: [x, y], size: [w, stage_h.max(1.0)] };
         let tracks = Rect { pos: [x, y + stage_h + 1.0], size: [w, (h - stage_h - 1.0).max(1.0)] };
         self.viewport_window(ui, app, gpu, stage, actions);
-        let key = self.keys.cinematics.clone();
-        pinned(ui.window(&key), tracks, WindowFlags::empty()).build(|| {
-            self.level_cinematics(ui, app, actions);
-        });
+        self.halo1_camera_tracks(ui, app, tracks);
     }
 
-    pub(super) fn level_cinematics(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
-        if reference_tags(ui, app, "Camera tracks", &[b"trak"]) {
+    /// The dock's Cinematics tool: the same page as the Cinematics body,
+    /// with the game view left to the World panel (one running game, one
+    /// picture of it).
+    pub(super) fn cinematics_tool(&mut self, ui: &Ui, app: &mut App, rect: Rect, actions: &mut Vec<Action>) {
+        if app.halo1_view().is_some() {
+            self.halo1_camera_tracks(ui, app, rect);
             return;
         }
-        if theme::fold(ui, "Drafts", true) {
-            cinematic_drafts::draw(ui, app, actions);
-        }
-        app.sync_cinematics();
-        if let Some(cinematics::GameRequest::Start) = cinematics::draw(ui, app, actions) {
+        let [x, y] = rect.pos;
+        let [w, h] = rect.size;
+        let request = cinematics::document(ui, app, [x, y, w, h], actions, &mut |ui, _app, stage| {
+            let [x, y, w, h] = stage;
+            theme::placed_pane(ui, "##cine-stage", [x, y], [w, h], WindowFlags::NO_SCROLLBAR,
+                dear_imgui_rs::ChildFlags::NONE, || {
+                    ui.text_disabled("The game view is the World panel's.");
+                    theme::settle_cursor(ui);
+                });
+        });
+        if let Some(cinematics::GameRequest::Start) = request {
             self.play.play.request(crate::play::pair::Request::Play);
         }
+    }
+
+    /// Raw Halo 1's camera tracks, read-only, in a pinned window at `rect`.
+    fn halo1_camera_tracks(&self, ui: &Ui, app: &App, rect: Rect) {
+        let key = self.keys.cinematics.clone();
+        pinned(ui.window(&key), rect, WindowFlags::empty()).build(|| {
+            reference_tags(ui, app, "Camera tracks", &[b"trak"]);
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// With no game the Cinematics stage is Studio's own view, so the
+    /// cutscene's camera path and frustum are seen; asking for the game
+    /// does not change that until its picture has a frame here.
+    #[test]
+    fn the_cinematics_stage_is_studios_own_view_with_no_game() {
+        let mut app = App::new();
+        let mut play = super::super::play::PlayUi::default();
+        assert_eq!(Stage::of(&play, &app), Stage::Studio);
+        // World asks for the game: the stage waits for a frame of it, and
+        // shows Studio's view meanwhile.
+        app.frame.world.asked = crate::app::world::Source::Game;
+        play.prepare_world(&mut app);
+        assert!(play.level_game_visible());
+        assert_eq!(Stage::of(&play, &app), Stage::Studio);
     }
 }

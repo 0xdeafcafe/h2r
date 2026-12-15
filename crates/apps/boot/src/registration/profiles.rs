@@ -272,8 +272,8 @@ const LIBRARY_DATA_WORDS: &[(u32, &str)] = &[
 /// Library entries the host answers in every boot, by the override of the
 /// layer that owns them: the Bink API ([`bink_hle`]), the D3D entries
 /// (`render_bridge::guest_entries`) and the XAPI input, memory unit and
-/// device-type statics ([`xapi`]), DirectSound and WMA ([`dsound`]), Live,
-/// and [`LIBRARY_DATA_WORDS`]. Boot refuses a switch
+/// device-type statics ([`xapi`]), DirectSound and WMA ([`dsound`]), the XHV
+/// FFTs ([`engine::voice_transform`]), Live and [`LIBRARY_DATA_WORDS`]. Boot refuses a switch
 /// that leaves one without its override ([`check_host_answers`]).
 pub fn host_answers() -> BTreeMap<u32, emit::pruned::Root> {
     use bink_hle::addr::*;
@@ -309,6 +309,9 @@ pub fn host_answers() -> BTreeMap<u32, emit::pruned::Root> {
     }
     for (entry, point, _) in dsound::xwma::ENTRIES {
         add(entry, point, "dsound");
+    }
+    for kernel in engine::voice_transform::KERNELS {
+        add(kernel.entry, kernel.name, "dsound");
     }
     for o in xapi::register::OVERRIDES {
         add(o.addr, o.name, "xapi");

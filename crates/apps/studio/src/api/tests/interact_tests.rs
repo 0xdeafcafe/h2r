@@ -531,13 +531,15 @@ fn dropped_files_say_what_they_do_or_why_not() {
     assert!(why.contains(".rules"), "{why}");
     let map = call(&mut api, &mut app, m::DROP_CHECK, files(&["/tmp/lockout.map"]));
     assert!(map["does"].as_str().unwrap().contains("source"), "{map}");
-    for (file, word) in [("/tmp/crate.obj", ".obj"), ("/tmp/walk.glb", "animation"), ("/tmp/a.docx", ".docx")] {
-        let why = refusal(&mut api, &mut app, m::DROP_APPLY, files(&[file]));
-        assert!(why.contains(word), "{why}");
-    }
+    let why = refusal(&mut api, &mut app, m::DROP_APPLY, files(&["/tmp/a.docx"]));
+    assert!(why.contains(".docx"), "{why}");
     // One file that is refused refuses the drop, before any is imported.
-    let mixed = call(&mut api, &mut app, m::DROP_CHECK, files(&["/tmp/boing.wav", "/tmp/crate.obj"]));
+    let mixed = call(&mut api, &mut app, m::DROP_CHECK, files(&["/tmp/boing.wav", "/tmp/a.docx"]));
     assert_eq!(mixed["ok"], false);
+    // A mesh is dropped on its own (structure_tests has what one does).
+    let mesh = call(&mut api, &mut app, m::DROP_CHECK, files(&["/tmp/boing.wav", "/tmp/crate.obj"]));
+    assert_eq!(mesh["ok"], false);
+    assert!(mesh.to_string().contains("on its own"), "{mesh}");
     for bad in [
         json!({"payload": {"files": []}, "target": {"window": {}}}),
         json!({"payload": {"tag": "tag:weap:objects\\test\\blaster"}, "target": {"window": {}}}),

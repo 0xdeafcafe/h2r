@@ -653,14 +653,21 @@ World is checkpointed.
 For an edit confined to existing bodies, `ObjectReads::publish_update`
 checks the watch epoch, stamp, coverage and pending writes, and the
 array's allocation state. With an unchanged arena,
-`ObjectTable::publish_bodies` writes each changed body once and updates its
-baseline. Only the World's object watch is muted for those stores. Its
+`ObjectTable::publish_bodies` compares 64-byte blocks and writes one span
+from the first changed block through the last. It copies the same span
+into the baseline. Only the World's object watch is muted for those stores. Its
 stamp advances so it cannot vouch for an older copy.
 
 Every other reader continues to see the writes. A header or heap change, an intervening
 guest edit or missing watch coverage uses `scatter_dirty_at` with its
 word merge. A listed read recounts live slots only if a handle or
 allocation state changed.
+
+When no header or occupancy bit changed, `ObjectTable::read_listed` uses
+the body index directly. For a body still at its indexed address and
+equal to its baseline, it reads from the first touched page through the
+last, clipped to the body. It copies the changed span into the record
+and baseline. A moved or divergent body goes through the slot reader.
 
 A layout change, a
 sim epoch bump (`sim_core::epoch::SIM`) or a memory with no runtime guest

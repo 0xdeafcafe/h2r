@@ -222,6 +222,8 @@ mod tests {
 
     /// A hand with its fingers in a slightly curled rest, each bone 3 cm
     /// along its parent's x, and the names' parents.
+    // A four-place test quaternion, kept as written (not FRAC_1_SQRT_2).
+    #[allow(clippy::approx_constant)]
     fn rig() -> (Vec<NodeMatrix>, Vec<Option<FingerBone>>, usize) {
         let bones: Vec<_> = NAMES.iter().map(|n| FingerBone::from_node_name(n)).collect();
         let parent = |name: &str| -> Option<usize> {

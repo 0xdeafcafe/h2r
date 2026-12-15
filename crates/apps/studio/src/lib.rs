@@ -43,6 +43,8 @@ tag_defs_data::install_for_tests!();
 #[cfg(feature = "native")]
 pub mod ai;
 #[cfg(feature = "native")]
+pub mod director;
+#[cfg(feature = "native")]
 pub mod api;
 #[cfg(feature = "native")]
 pub mod app;
@@ -52,6 +54,8 @@ pub mod camera;
 pub mod concepts;
 #[cfg(feature = "native")]
 pub mod device_build;
+#[cfg(feature = "native")]
+pub mod device_discovery;
 #[cfg(feature = "native")]
 pub mod look;
 #[cfg(feature = "native")]
@@ -136,6 +140,7 @@ pub fn context(ini: Option<std::path::PathBuf>) -> (Context, theme::Fonts) {
     let mut flags = io.config_flags();
     flags.insert(ConfigFlags::DOCKING_ENABLE);
     io.set_config_flags(flags);
+    install_clipboard(&mut ctx);
     settle(&mut ctx);
     let fonts = theme::load_fonts(&mut ctx);
     theme::apply(ctx.style_mut());
@@ -150,10 +155,26 @@ pub fn context(ini: Option<std::path::PathBuf>) -> (Context, theme::Fonts) {
 pub fn game_window_context(ctx: &mut Context) {
     ctx.set_ini_filename(None::<std::path::PathBuf>)
         .expect("no ini path");
+    install_clipboard(ctx);
     settle(ctx);
     theme::load_body_font(ctx);
     theme::apply(ctx.style_mut());
 }
+
+/// The system clipboard behind every copy button: without a platform
+/// backend Dear ImGui keeps copied text in its own buffer, so the toast says
+/// "Copied" and the pasteboard never changes. Left as ImGui's default when
+/// the desktop clipboard cannot be opened (and in the browser build).
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+fn install_clipboard(ctx: &mut Context) {
+    match dear_imgui_rs::SystemClipboard::new() {
+        Ok(clipboard) => ctx.set_clipboard_backend(clipboard),
+        Err(err) => eprintln!("studio: no system clipboard: {err}"),
+    }
+}
+
+#[cfg(not(all(feature = "native", not(target_arch = "wasm32"))))]
+fn install_clipboard(_ctx: &mut Context) {}
 
 /// What every Studio context shares: windows move by their title bars only
 /// (so dragging in a picture never drags the window), and no ID-conflict
@@ -164,4 +185,20 @@ fn settle(ctx: &mut Context) {
     let io = ctx.io_mut();
     io.set_config_windows_move_from_title_bar_only(true);
     io.set_config_debug_highlight_id_conflicts(false);
+    recoverable_errors(io, cfg!(test));
+}
+
+/// Dear ImGui's recoverable user errors (a window that ends on a cursor
+/// set past its content, a missing pop, an `End` too many) abort Studio
+/// through `__assert_rtn` while `ConfigErrorRecoveryEnableAssert` is on: a
+/// whole-window abort from `ImGui::End()` under `dock_panel`
+/// (docs/apps/studio/frame-world.md, "World never closes"). In the window
+/// they are logged (`[imgui-error]` in ImGui's debug log and its error
+/// tooltip) and recovered; the tests (`assert`) keep the abort, so a
+/// headless frame still fails on one.
+pub(crate) fn recoverable_errors(io: &mut dear_imgui_rs::Io, assert: bool) {
+    io.set_config_error_recovery(true);
+    io.set_config_error_recovery_enable_assert(assert);
+    io.set_config_error_recovery_enable_debug_log(true);
+    io.set_config_error_recovery_enable_tooltip(true);
 }

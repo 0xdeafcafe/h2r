@@ -1782,12 +1782,17 @@ fn install_scripts(
     .map_err(|e| invalid(format!("scripts: {e}")))?;
     crate::scripts::compile::add_startup_placements(&mut c, &s.target, INITIAL_SCRIPT, initial)
         .map_err(|e| invalid(format!("scripts: {e}")))?;
-    let (threads, _) = engine::hs_pool::capacities(c.globals.len() as u32)
+    // The limits the running game will load these scripts under
+    // (engine::hs_pool::limits): a level they do not fit is refused here,
+    // by the same rule the load refuses it with.
+    let limits = engine::hs_pool::limits(c.globals.len() as u32)
         .ok_or_else(|| invalid("scenario globals exceed HaloScript storage"))?;
-    let persistent = c.scripts.iter().filter(|s| u16::from_le_bytes([s[32], s[33]]) <= 2).count();
-    if persistent >= threads as usize {
-        return Err(invalid(format!("{persistent} persistent scripts leave no free thread in {threads}")));
-    }
+    let need = hs::vm::Need {
+        syntax_nodes: c.nodes.len(),
+        globals: c.globals.len(),
+        scheduled: c.scripts.iter().filter(|s| u16::from_le_bytes([s[32], s[33]]) <= 2).count(),
+    };
+    limits.admit_need(need).map_err(|e| invalid(format!("scripts: {e}")))?;
     if let Some(op) = s.catalog.index_of("cinematic_screen_effect_set_video")
         && t.nodes.iter().any(|n| n.live() && !n.atom() && !n.script_call() && n.opcode() == op)
     {

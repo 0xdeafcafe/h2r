@@ -26,6 +26,7 @@ evidence. No disassembly listings or game data.
 | [sim-tier-writes.md](../../recompiler/emit/sim-tier-writes.md) | everything `game_tick` `0x137fe0` reaches | method: static census of the tick's stores |
 | [anim-sampling.md](../sim-anim/anim-sampling.md) | animation sampling `0x2798a0` and everything below it | Rust (`sim-anim`) + adapter, native only |
 | [skeleton-walk.md](skeleton-walk.md) | `bd090`'s node loop over the pose matrix `0x1421f0` and the composition `0x142a60` | Rust (`sim-anim`) + adapter, wherever `bd090` runs natively |
+| [pose-callees.md](pose-callees.md) | `bd090`'s animation callees `16d940`, `e1670`, `a98b0`, `a9940`, `1c6440`, `1d3920` | Rust (`sim_native::pose_callees`) at `bd090`'s call sites, declining to the guest where a callee reaches guest code; `impl.sim.pose-callees` |
 | [markers.md](markers.md) | `b8d30`'s marker lookup: the group scan `1d8f00` and the transform fill `1d8f50` | Rust (`sim-anim`) + adapter, native only, wherever the marker port or the subsystem entry runs |
 | [palette.md](palette.md) | `16760c`'s first-person bone palette: the identity fill and the model-node overlay | Rust (`sim-anim`) + adapter, native only, wherever the first-person pose port runs |
 | [first-person-filters.md](first-person-filters.md) | first-person seat axes and both weapon slots (`166d75`), including axis damping (`11eed0`) | Rust (`engine::sim_anim::first_person_filters`) with guest callouts |
