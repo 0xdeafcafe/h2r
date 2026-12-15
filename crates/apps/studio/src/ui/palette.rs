@@ -32,7 +32,7 @@ use map::FourCC;
 use tags::repo::TagKey;
 
 mod identity;
-mod keys;
+pub(super) mod keys;
 use keys::{Filter, Shortcut};
 
 const POPUP: &str = "Command bar###palette";

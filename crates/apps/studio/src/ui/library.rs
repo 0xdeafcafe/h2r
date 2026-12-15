@@ -613,7 +613,14 @@ pub fn draw(
         Err(e) => {
             // An index that is still building says how far, wrapped to the pane.
             let building = e.contains("is building");
-            let title = if building { "Building the tag index" } else { "Tags are unavailable" };
+            let failed = e.starts_with("the Index failed");
+            let title = if building {
+                "Building the tag index"
+            } else if failed {
+                "Tags are unavailable"
+            } else {
+                "No tag library yet"
+            };
             let hint = if building {
                 e.split_once(": ").map_or(e.as_str(), |(_, rest)| rest.split(" (").next().unwrap_or(rest))
             } else {
@@ -624,19 +631,20 @@ pub fn draw(
             // From the top left, as the tree is, not a block in the middle.
             theme::section(ui, title);
             // A build under way or one that failed says so (`api::nodes::index_of`).
-            if building || e.starts_with("the Index failed") {
+            if building || failed {
                 ui.text_wrapped(hint);
                 return;
             }
-            // No repository: set one up (Home's Set up Tags), or browse the
-            // open level's tags, which need none.
+            // No tag library: what it is for and that New tag needs none, then a
+            // link to Home's Set up tag library (the bench beside has the
+            // primary action), or the open level's tags, which need none.
             let level = id != "map-tags" && app.session.is_open();
             ui.text_wrapped(if level {
-                "The tag repository is not set up. Browse this level's tags now, or set up the repository to browse every map's."
+                "Extracting the maps' tags lets you browse every map's. Browse this level's tags now; New tag works without it."
             } else {
-                "The tag repository is not set up. Set it up to browse every map's tags."
+                "Extracting the maps' tags lets you browse every map's. New tag works without it."
             });
-            if super::controls::action(ui, "Set up repository", "tags-setup-repository") {
+            if super::controls::ghost(ui, "Set up tag library", "tags-setup-repository") {
                 app.frame.home_extract = true;
                 actions.push(Action::ShowHome);
             }

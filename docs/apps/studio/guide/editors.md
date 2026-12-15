@@ -55,7 +55,7 @@ Keep Simulation open to retain the sample history.
 
 ## Edit assets
 
-The Scenario home's **Scenario tags** tool (Cmd+L) searches the current level. **Content → Tag repo**
+The Scenario home's **Scenario tags** tool (Cmd+L) searches the current level. **Content → Tag library**
 browses the wider collection. Use **Path** to find a folder, **Related** for
 direct references and **Similar** to compare candidates. A tag document can
 offer a specialised editor alongside **Fields**, **Bytes**, **Live** and **Patches**.
@@ -69,7 +69,7 @@ offer a specialised editor alongside **Fields**, **Bytes**, **Live** and **Patch
 | Inspect a burst or sprite | Open an effect (`effe`) or particle (`prt3`). Compare Rendered and Schematic. [Effects](../rich-editors.md#effects-particles-decals-and-sky) |
 | Edit looping audio or voice lines | Open a looping sound (`lsnd`) for [music](../rich-editors.md#music-looping-sounds). Search for a character or `announcer` for **Setup** and **Lines**. [Voices](editor-guide-content.md#announcer-lines) |
 | Edit menus and in-game graphics | **Engine → UI** for [screens](editor-guide-content.md), **Engine → HUD** for [meters and text](../../../tools/hud-edit/hud-editor.md). |
-| Find reference material | **Content → Tag repo → Art bible** when [references](../visual-bible.md) are available. Open a [concept board](../concepts.md) or material proposal from **Review**. |
+| Find reference material | **Content → Tag library → Art bible** when [references](../visual-bible.md) are available. Open a [concept board](../concepts.md) or material proposal from **Review**. |
 | Bring in a level from another game | **Content → Imports…** shows conversion status and logs for Halo 1 and Halo 3. [Imports](../imports.md) |
 
 ## Script, play and publish

@@ -78,7 +78,7 @@ impl WorkspaceUi {
         self.opening_map = None;
     }
 
-    /// Home opens on Set up Tags: the empty bench's action with no tags
+    /// Home opens on Set up tag library: the empty bench's action with no tags
     /// tree to list.
     pub(super) fn set_up_tags(&mut self) {
         self.page = Page::Extract;
@@ -124,7 +124,7 @@ pub(super) fn first_start(
     theme::panel_pane(ui, "##home-content", column, WindowFlags::empty(), || {
         let title = match st.page {
             Page::Home => "Get Started",
-            Page::Extract => "Set up Tags",
+            Page::Extract => "Set up tag library",
             Page::Maps => "Maps",
         };
         {
@@ -224,6 +224,12 @@ fn extract(ui: &Ui, app: &mut App, st: &mut WorkspaceUi, dialogs: bool) -> Optio
             st.disc = path.display().to_string();
         }
     }
+    // What the setup is for, and what already works without it.
+    controls::note(
+        ui,
+        "The tag library holds every map's tags, extracted once, so the Tags page can browse and search them. New tag already works without it.",
+        None,
+    );
     theme::section(ui, "Halo 2 source");
     ui.set_next_item_width(ui.content_region_avail()[0]);
     ui.input_text("##workspace-disc", &mut st.disc)
@@ -591,7 +597,7 @@ mod tests {
             h.scene.windows
         );
         let click = |label: &str| Step::Click(label.into(), Button::Left);
-        assert!(h.scene.find("Tag repo###home-repository").is_ok());
+        assert!(h.scene.find("Tag library###home-repository").is_ok());
         assert!(h.scene.find("Game content###home-packages").is_ok());
         assert!(h.scene.find("###get-started-new").is_ok());
         assert!(h.scene.find("###get-started-continue").is_err(), "no session, no Continue");
@@ -601,7 +607,7 @@ mod tests {
         assert!(h.scene.find("win:bench-packages").is_ok());
         app.dispatch(Action::ShowHome);
         h.capture(&mut app, 2).unwrap();
-        h.step(&mut app, &click("Tag repo###home-repository"))
+        h.step(&mut app, &click("Tag library###home-repository"))
             .unwrap();
         assert!(h.scene.find("Extract every map").is_ok());
         h.step(&mut app, &click("Get Started###workspace-home-back"))
@@ -628,7 +634,7 @@ mod tests {
         tags::repo::TagRepo::create(app.tags_root()).unwrap();
         app.dispatch(Action::ShowHome);
         h.capture(&mut app, 2).unwrap();
-        h.step(&mut app, &click("Tag repo###home-repository"))
+        h.step(&mut app, &click("Tag library###home-repository"))
             .unwrap();
         assert_eq!(app.loaded_map(), Some("loose"));
         assert!(app.frame.repository);
@@ -736,8 +742,8 @@ mod tests {
         assert_eq!(app.source().map(|s| s.path().to_owned()), Some(source));
     }
 
-    /// The Tags home with no tags tree offers Set up repository, which opens
-    /// Home's Set up Tags page, rather than a selection it cannot make.
+    /// The Tags home with no tags tree offers Set up tag library, which opens
+    /// Home's Set up tag library page, rather than a selection it cannot make.
     #[test]
     fn tags_with_no_tree_offer_set_up_tags() {
         let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
@@ -749,10 +755,10 @@ mod tests {
         app.set_data_root(t.0.join("data"));
         app.show_tags_home();
         h.capture(&mut app, 3).unwrap();
-        assert!(h.scene.find("Set up repository###tags-setup-repository").is_ok());
-        h.step(&mut app, &Step::Click("Set up repository###tags-setup-repository".into(), Button::Left)).unwrap();
+        assert!(h.scene.find("Set up tag library###tags-setup-repository").is_ok());
+        h.step(&mut app, &Step::Click("Set up tag library###tags-setup-repository".into(), Button::Left)).unwrap();
         h.capture(&mut app, 2).unwrap();
         assert!(app.frame.home);
-        assert!(h.scene.find("Extract every map").is_ok(), "Home's Set up Tags page");
+        assert!(h.scene.find("Extract every map").is_ok(), "Home's Set up tag library page");
     }
 }

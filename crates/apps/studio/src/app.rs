@@ -1000,6 +1000,10 @@ pub struct App {
     /// Where a source with no `default.xbe` or shared maps of its own finds
     /// Halo 2's (`set_halo2_fallback`; a Halo 1 level card's built map).
     halo2_fallback: Option<PathBuf>,
+    /// How the last [`Action::OpenSource`] went, for the level picker that
+    /// asked: it keeps its path and says why when the source did not open
+    /// (`App::take_source_outcome`).
+    source_outcome: Option<Result<(), String>>,
     pkg_cards: map_cards::CardSet,
     /// The open Halo 1 source and its maps.
     h1: Option<h1_view::view::H1Source>,
@@ -1312,6 +1316,7 @@ impl App {
             h2_cards: Default::default(),
             h1_cards: Default::default(),
             halo2_fallback: None,
+            source_outcome: None,
             pkg_cards: Default::default(),
             h1: None,
             h1_maps: Vec::new(),
@@ -2761,14 +2766,29 @@ impl App {
     }
 
     fn open_source(&mut self, path: &Path) {
+        let opened = self.open_source_checked(path);
+        if let Err(e) = &opened {
+            self.error(e.clone());
+        }
+        self.source_outcome = Some(opened);
+    }
+
+    /// How the last [`Action::OpenSource`] went, taken: `None` when none ran
+    /// since (the unsaved-changes prompt holds it).
+    pub(crate) fn take_source_outcome(&mut self) -> Option<Result<(), String>> {
+        self.source_outcome.take()
+    }
+
+    /// [`Action::OpenSource`], answering why the source did not open.
+    fn open_source_checked(&mut self, path: &Path) -> Result<(), String> {
         let _scope = mem_watch::scope("studio.map");
         // The Map Pack is told by its contents. It joins the open source
         // rather than replacing it: its maps need the Halo 2 disc's caches.
         if self.try_open_mappack(path) {
-            return;
+            return Ok(());
         }
         if self.try_open_halo1(path) {
-            return;
+            return Ok(());
         }
         match MapSource::open(path) {
             Ok(source) => {
@@ -2815,8 +2835,9 @@ impl App {
                     ToolKind::Scripts => self.sync_scripts(),
                     ToolKind::Textures => self.sync_textures(),
                 }
+                Ok(())
             }
-            Err(e) => self.error(format!("{}: {e:#}", path.display())),
+            Err(e) => Err(format!("{}: {e:#}", path.display())),
         }
     }
 

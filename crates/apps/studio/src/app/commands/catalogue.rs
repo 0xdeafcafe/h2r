@@ -324,9 +324,9 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("import-mesh", M::File, "New", i::FOLDER_OPEN, "New scenario from mesh...", "Build a scenario around a GLB, glTF or OBJ mesh", R::Window(W::ImportMesh)),
     def("new-playlist", M::File, "New", i::PLUS, "New playlist file", "An empty playlist file in the Playlists editor", R::Command(MenuCommand::NewPlaylist)),
     def("default-playlist", M::File, "New", i::PLUS, "New playlist file from the default lineup", "The game's own playlists, ready to edit", R::Command(MenuCommand::DefaultPlaylist)),
-    def("open-source", M::File, "Open", i::FOLDER_OPEN, "Open disc or scenario...", "Open a disc image or a .map file", R::Window(W::OpenSource)).key(K::OpenSource),
+    def("open-source", M::File, "Open", i::FOLDER_OPEN, "Open disc or map...", "Open a disc image or a .map file", R::Window(W::OpenSource)).key(K::OpenSource),
     def("open-folder", M::File, "Open", i::FOLDER, "Open maps folder...", "Open a folder of .map files", R::Window(W::OpenFolder)),
-    def("open-package", M::File, "Open", i::PACKAGE_OPEN, "Open package...", "The packages made for the open scenario", R::Window(W::OpenPackage)),
+    def("open-package", M::File, "Open", i::PACKAGE_OPEN, "Open package...", "A local package, or one made for the open scenario", R::Window(W::OpenPackage)),
     def("open-playlist", M::File, "Open", i::FOLDER_OPEN, "Open playlist file...", "Open a playlist file in the Playlists editor", R::Window(W::OpenPlaylist)),
     def("save", M::File, "Save", i::SAVE, "Save", "Save the document in front", R::Command(MenuCommand::Save)).key(K::Save),
     def("close-scenario", M::File, "Save", i::CLOSE, "Close scenario", "Close the open scenario, asking about its edits", R::Window(W::CloseScenario)),
@@ -406,7 +406,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("new-map", M::Content, "Scenario", i::MAP_PLUS, "New scenario...", "Name a scenario, pick a starter and build it", R::Window(W::NewMap)),
     def("forge", M::Content, "Scenario", i::PENCIL_RULER, "Forge", "Edit the open level as a map variant", R::Act(forge)).when(scenario),
     def("lightmaps", M::Content, "Scenario", i::SPARKLES, "Lightmaps", "Each BSP's lightmap, the shading views, and Bake", R::Act(lightmaps)).when(scenario),
-    def("tags", M::Content, "Library", i::TREE, "Tag repo", "Browse every tag in the store, across all maps", R::Page("tags")),
+    def("tags", M::Content, "Library", i::TREE, "Tag library", "Browse every tag in the store, across all maps", R::Page("tags")),
     def("text", M::Content, "Library", i::LANGUAGES, "Strings", "Search and edit the maps' strings and labels", R::Page("strings")),
     def("fonts", M::Content, "Library", i::TYPE, "Fonts", "Edit the game's fonts, glyph by glyph", R::Page("fonts")),
     def("films", M::Content, "Library", i::FILM, "Captures", "Watch recorded games and browse your screenshots", R::Page("films")),
@@ -653,7 +653,7 @@ mod tests {
         assert_eq!(heads, ["Scenario", "Library", "Game content", "Sources"]);
         let labels = |ids: &[&str]| ids.iter().map(|id| get(id).label).collect::<Vec<_>>();
         assert_eq!(labels(&content[0].1), ["Scenarios", "New scenario...", "Forge", "Lightmaps"]);
-        assert_eq!(labels(&content[1].1), ["Tag repo", "Strings", "Fonts", "Captures"]);
+        assert_eq!(labels(&content[1].1), ["Tag library", "Strings", "Fonts", "Captures"]);
         assert_eq!(labels(&content[2].1), ["Game content", "Game variants", "Clips", "Playlists", "Skulls", "Campaigns"]);
         assert_eq!(labels(&content[3].1), ["Games", "Imports..."]);
         let engine = groups(Menu::Engine);

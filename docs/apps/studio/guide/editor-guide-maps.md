@@ -280,7 +280,12 @@ concern).
 ### Save to the edit target, or export a map
 
 Your edits are lines in the edit target, a local package. In **Edit target**,
-select a local package or enter a name and click **Create package**.
+select a local package, or type a name and press Enter or click **Create and
+use package**. The name field has the keyboard as the picker opens. Under it
+the picker shows the package ID the name makes. When a package has that ID
+already, it says so and offers **Use existing** and **Create as** a free
+numbered ID; the name stays as typed, also when the write itself fails
+(`edit_target::new_package`, `App::choose_edit_target`).
 Every change, undo and redo updates the
 package's edit lines for the map (`edits/<map>.yaml`), and the document
 tab shows a `*` until **File > Save** (Cmd+S) writes the package's files.
@@ -304,8 +309,9 @@ plus a description. The game finds it at boot. Pick it from
 [Map selection](../../../extensions/game/map-select.md)
 
 To keep working on a package later, open the same map, choose **File >
-Open package...** and click its row. The directory appears under the
-package name when the two differ.
+Open package...** and click its row under **Packages made for** the map.
+The directory appears under the package name when the two differ. The
+same dialog lists your local packages above, with or without a map open.
 
 **As a whole `.map` file.** Choose **File > Export map...**
 (Shift+Cmd+S) and pick the destination in your system's save window. The

@@ -462,26 +462,35 @@ a netgame flag with its type, and the spawn a starting point.
 Double-click a package in the Packages root, choose it in Go to
 anything, or follow a package link to open its document. The document
 shows the manifest, credit, lock and items. An item opens through the same
-`item:` route as its Browser row. Local packages can be renamed in the
-manifest and set as the edit target.
+`item:` route as its Browser row. Local packages can be renamed and set as
+the edit target.
 
 Its header is the kit's page header (`controls::page_header`): the
 package's name as the one heading, a line with `package`, its id and
-origin, and **Build**, **Play**, **Publish...**, **Export...** and **Set as
-edit target** in one wrapping group, each greyed with its reason. Under it
+origin, and **Build**, **Play**, **Publish...**, **Export...**, **Set as
+edit target** and **Rename...** in one wrapping group, each greyed with its
+reason. **Rename...** opens with the name selected and taking the keyboard;
+Enter or **Rename** writes it, Escape or **Cancel** leaves it. It changes the
+display name only, and says that the package ID stays. Under it
 the **Map** picker (its label on the picker's centre line), **Enabled**
 and **New package...**, then **Items** as a table of aligned Name and
 Kind columns, at most 760 pt wide (`ui/package.rs`).
 
 **Check**, **Build**, **Play** and **Export...** use the corresponding
-`package.*` calls and show their replies. Build takes a map of the open
+`package.*` calls. The page and the status bar say what each did in words
+(`package_doc::receipt`: "Renamed Review to ReviewUX. Package ID stays
+ux-5."); the Log keeps the reply. The global bar's **Package ▾** names the
+edit target by its display name, its tooltip adding the ID. Build takes a map of the open
 source or all applicable maps. Play takes one map and uses the paired
 game. Export creates a folder with the manifest, lock and named files.
 **Publish...** is disabled pending the Live package service (PK14 in
 [studio-redesign.md](studio-redesign.md)).
 
 **New package...** in the Packages root or the package document creates
-a local package, makes it the edit target and opens it. **Add to package**
+a local package, makes it the edit target and opens it. Its name field has
+the keyboard and Enter creates; the ID the name makes is checked as it is
+typed (`edit_target::new_package`), and a taken one is named before
+anything closes. **Add to package**
 in the shared header adds a manifest item for a source already in the
 selected local package. A tag header supplies its tag path to the form.
 

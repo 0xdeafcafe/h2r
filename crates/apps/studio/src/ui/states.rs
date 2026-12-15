@@ -374,6 +374,29 @@ pub fn draw(ui: &Ui, state: &State, card: bool) {
     }
 }
 
+/// [`draw`] for an empty state with a second command beside its own: a
+/// disc or map, and a folder of maps (`Fix::OpenFolder`).
+pub fn draw_with_also(ui: &Ui, state: &State, also: Fix) {
+    let State::Empty(e) = state else {
+        return draw(ui, state, false);
+    };
+    let Some(fix) = e.fix.filter(|_| !e.quiet) else {
+        return draw(ui, state, false);
+    };
+    record(Kind::Empty, &e.what);
+    let (title, hint) = split_what(&e.what);
+    let glyph = panel_glyph(&crate::probe::current_window());
+    let avail = ui.content_region_avail()[1];
+    let centre = (avail > EMPTY_CENTRE_MIN_H).then_some(avail);
+    let first = format!("{}##state-{}", fix.label(), e.what);
+    let second = format!("{}##state-also-{}", also.label(), e.what);
+    match theme::empty_state_actions(ui, glyph, title, hint, &[&first, &second], centre) {
+        Some(0) => press(fix),
+        Some(_) => press(also),
+        None => {}
+    }
+}
+
 /// A docked panel's own state ([`App::panel_state`]), drawn. Whether the
 /// panel's content follows: not under an empty state, nor while what the
 /// content reads is still loading ([`Panel::blocked_by`]).
@@ -454,12 +477,44 @@ mod tests {
         );
         assert!(shown.iter().all(|s| s.window == "states-test"), "{shown:?}");
         assert_eq!(shown[2].text, "No pending edits");
-        for label in ["Cancel", "New playlist file", "Show the log", "?", "Open a disc or scenario..."] {
+        for label in ["Cancel", "New playlist file", "Show the log", "?", "Open disc or map..."] {
             assert!(
                 h.scene.items.iter().any(|i| i.label.split("##").next() == Some(label)),
                 "no {label} button in {:?}",
                 h.scene.items
             );
         }
+    }
+
+    /// A disc or map and a folder of maps are offered side by side, named
+    /// as File > Open names them.
+    #[test]
+    fn an_empty_state_offers_a_disc_or_map_and_a_maps_folder_side_by_side() {
+        let turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = crate::headless::Headless::new([640.0, 480.0], 1.0) else {
+            return;
+        };
+        let shown = h
+            .draw(|ui| {
+                let window = ui
+                    .window("States###states-also")
+                    .size([600.0, 440.0], dear_imgui_rs::Condition::Always);
+                window.build(|| {
+                    let state = State::empty_with("No campaign level is installed: open a disc", Fix::OpenSource);
+                    draw_with_also(ui, &state, Fix::OpenFolder);
+                });
+            })
+            .unwrap();
+        drop(turn);
+        assert_eq!(shown.iter().map(|s| s.kind).collect::<Vec<_>>(), [Kind::Empty]);
+        let button = |label: &str| {
+            h.scene
+                .items
+                .iter()
+                .find(|i| i.label.split("##").next() == Some(label))
+                .unwrap_or_else(|| panic!("no {label} button in {:?}", h.scene.items))
+        };
+        let (disc, folder) = (button("Open disc or map..."), button("Open maps folder..."));
+        assert_eq!(disc.rect[1], folder.rect[1], "on one row");
     }
 }

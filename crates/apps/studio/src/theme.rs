@@ -2905,6 +2905,39 @@ pub fn empty_state_action(ui: &Ui, icon: &str, title: &str, hint: &str, action: 
     empty_block(ui, icon, title, hint, Some(action), Some(ui.content_region_avail()[1]), None)
 }
 
+/// [`empty_state_action`] with several commands side by side under it,
+/// the row centred; centred down `centre_height` when given. Which was
+/// pressed.
+pub(crate) fn empty_state_actions(
+    ui: &Ui,
+    icon: &str,
+    title: &str,
+    hint: &str,
+    actions: &[&str],
+    centre_height: Option<f32>,
+) -> Option<usize> {
+    let gap = ui.clone_style().item_spacing()[0];
+    let row = actions.iter().map(|a| ui.calc_text_size(shown(a))[0] + 20.0).sum::<f32>()
+        + gap * actions.len().saturating_sub(1) as f32;
+    let wrap = (ui.content_region_avail()[0] - 24.0).clamp(40.0, EMPTY_WRAP);
+    let mut pressed = None;
+    let contents = || {
+        // The group starts at the wrap's left edge: the row is centred in it.
+        let [gx, gy] = ui.cursor_screen_pos();
+        ui.set_cursor_screen_pos([gx + ((wrap - row) * 0.5).max(0.0).round(), gy]);
+        for (i, a) in actions.iter().enumerate() {
+            if i > 0 {
+                ui.same_line_with_spacing(0.0, gap);
+            }
+            if button(ui, a, ButtonKind::Secondary) {
+                pressed = Some(i);
+            }
+        }
+    };
+    empty_block(ui, icon, title, hint, None, centre_height, Some(Box::new(contents)));
+    pressed
+}
+
 /// An empty state drawn where the cursor is (centred
 /// across, not down), for a state inside a list or a form.
 pub(crate) fn empty_inline(ui: &Ui, icon: &str, title: &str, hint: &str, action: Option<&str>) -> bool {

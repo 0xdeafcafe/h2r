@@ -112,7 +112,7 @@ footer drawer or a second library.
 | The environment | Scenario > **Environment** ([light-lens.md](light-lens.md)): time and weather, sky, lighting and bake, power tools folded. The hour and cycle are the viewport's time bar's | **View > Environment** (Shift+Cmd+L) |
 | The map's structure | Scenario > **Geometry**: areas by BSP, cluster and instance, the mesh tools | a double-click on a surface |
 | Running it | Scenario > **Playtest**, **Scripts**, **Cinematics** | the tool rail |
-| Content across maps | the **Tags** home: the tree of every map and package, search, the new-tag picker | the Tags tab; **Content > Tag repo** |
+| Content across maps | the **Tags** home: the tree of every map and package, search, the new-tag picker | the Tags tab; **Content > Tag library** |
 | Work waiting or running | the footer: **Jobs** (the edits not yet in the game, and generation), **Problems**, **Console** | the footer's row |
 
 **One editor per tag.** A tag opens the same editor from either home, in
@@ -478,7 +478,7 @@ tag whose maps differ is followed by one line per variant, named by its
 maps as words (`07a_highcharity` is Gravemind); the variant's hash is in
 the tooltip. The list is read again when a filter changes, on **Read the
 tree and the packages again** and when the first-start page comes or
-goes. The **...** menu holds **Open disc or scenario...**, **Open folder of
+goes. The **...** menu holds **Open disc or map...**, **Open folder of
 maps...**, **Import sound...**, **Add model...** and the reload; its
 tooltip shows the source the maps are read from. While no map is open the
 viewport shows the source's map grid (`ui/map_list.rs`), which also
