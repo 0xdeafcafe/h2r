@@ -134,7 +134,10 @@ impl Skeleton {
                 ui.set_item_tooltip(row_tip(row, depth < row.depth));
                 if row.node == selected && bring {
                     let step = ui.cursor_pos()[1] - row_top;
-                    ui.set_scroll_y(centred_scroll(row_top, step, ui.cursor_start_pos()[1], ui.window_size()[1]));
+                    // The rows' start in the same (unscrolled) terms as `row_top`:
+                    // `cursor_start_pos` is already moved by the scroll.
+                    let start = ui.cursor_start_pos()[1] + ui.scroll_y();
+                    ui.set_scroll_y(centred_scroll(row_top, step, start, ui.window_size()[1]));
                 }
                 if clicked {
                     let mouse = ui.io().mouse_pos()[0];

@@ -72,12 +72,19 @@ pub fn column(ui: &Ui, id: &str, size: [f32; 2], side: Side, body: impl FnOnce()
 const CUE_H: f32 = 28.0;
 
 /// While more of the column is below its foot: a fade from clear to the
-/// sidebar over its last [`CUE_H`] points and a chevron pointing down, on
-/// a window of its own over the cards (their bodies are windows drawn
-/// over the column's own list), that takes no input. Placed inside what
-/// the column already holds, it adds nothing to its height.
+/// sidebar over its last [`CUE_H`] points and a chevron pointing down. It
+/// is drawn over the column's cards (their bodies are windows of their
+/// own, drawn over the column's list) on the foreground, clipped to the
+/// column, and adds nothing to the column's layout: an item there would
+/// make the column taller than what it holds, and the cue keep itself.
+/// None while a popup is open, which the foreground would draw over.
 fn more_below(ui: &Ui) {
     if ui.scroll_max_y() - ui.scroll_y() <= 1.0 {
+        return;
+    }
+    // SAFETY: a query of the current context's popup stack, on the UI thread.
+    let popup = unsafe { dear_imgui_rs::sys::igIsPopupOpen_Str(c"".as_ptr(), dear_imgui_rs::sys::ImGuiPopupFlags_AnyPopup as _) };
+    if popup {
         return;
     }
     let [x, y] = ui.window_pos();
@@ -85,18 +92,12 @@ fn more_below(ui: &Ui) {
     // Clear of the scrollbar, which shows where the column is.
     let w = (full - ui.clone_style().scrollbar_size()).max(1.0);
     let top = y + h - CUE_H;
-    ui.set_cursor_screen_pos([x, top]);
-    let _bg = ui.push_style_color(StyleColor::ChildBg, [0.0; 4]);
-    ui.child_window("##more-below")
-        .size([w, CUE_H])
-        .flags(WindowFlags::NO_INPUTS | WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE)
-        .build(ui, || {
-            let clear = theme::faded(theme::SIDEBAR, 0.0);
-            let dl = ui.get_window_draw_list();
-            dl.add_rect_filled_multicolor([x, top], [x + w, top + CUE_H], clear, clear, theme::SIDEBAR, theme::SIDEBAR);
-            drop(dl);
-            theme::chevron_on(&theme::paint(), [x + w * 0.5, top + CUE_H - 14.0], theme::Chevron::Down, 8.0, theme::DIM);
-        });
+    let clear = theme::faded(theme::SIDEBAR, 0.0);
+    let dl = ui.get_foreground_draw_list();
+    let _clip = dl.push_clip_rect([x, y], [x + w, y + h], false);
+    dl.add_rect_filled_multicolor([x, top], [x + w, y + h], clear, clear, theme::SIDEBAR, theme::SIDEBAR);
+    let [cx, cy] = [(x + w * 0.5).round(), top + CUE_H - 14.0];
+    dl.add_polyline(vec![[cx - 4.0, cy - 2.0], [cx, cy + 2.0], [cx + 4.0, cy - 2.0]], theme::DIM).thickness(1.5).build();
 }
 
 /// A folded column: a [`RAIL`] wide strip `h` tall at the cursor, the

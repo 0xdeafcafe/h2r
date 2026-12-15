@@ -98,17 +98,22 @@ fn draw(ui: &Ui, id: &str, head: CardHead<'_>, fill: bool, body: impl FnOnce()) 
     let mut pressed = None;
     let mut toggled = false;
     let _id = ui.push_id(id);
-    // A body sized to what it holds is measured on its first frame, and
-    // drawn from the second: the card shows nothing until then, not an
-    // empty box.
+    // A body sized to what it holds is measured on its first frame (Dear
+    // ImGui shows it from the second): on that frame the card draws no
+    // band and no frame, so it is never an empty box. The body itself is
+    // drawn as always, so it is measured.
     let unmeasured = !fill && open && first_frame(ui);
-    if unmeasured {
-        clip_out([x, y]);
-    }
     theme::beneath(
         ui,
         || {
+            if unmeasured {
+                clip_out([x, y]);
+            }
             pressed = band_parts(ui, &head, [x, y], w, band, pad, open, &mut toggled);
+            if unmeasured {
+                // SAFETY: pops the clip `clip_out` pushed, on the UI thread.
+                unsafe { dear_imgui_rs::sys::igPopClipRect() };
+            }
             ui.set_cursor_screen_pos([x, y + band]);
             if !open {
                 ui.dummy([w, 0.0]);
@@ -124,6 +129,9 @@ fn draw(ui: &Ui, id: &str, head: CardHead<'_>, fill: bool, body: impl FnOnce()) 
             ui.child_window("##card-body").size([w, h]).child_flags(flags).build(ui, body);
         },
         |_, max| {
+            if unmeasured {
+                return;
+            }
             let bottom = max[1].max(y + band);
             let p = theme::paint();
             let r = theme::CARD_R;
@@ -139,10 +147,6 @@ fn draw(ui: &Ui, id: &str, head: CardHead<'_>, fill: bool, body: impl FnOnce()) 
             p.add_rect([x + 0.5, y + 0.5], [x + w - 0.5, bottom - 0.5], theme::LINE_STRONG).rounding(r).build();
         },
     );
-    if unmeasured {
-        // SAFETY: pops the clip `clip_out` pushed, on the UI thread.
-        unsafe { dear_imgui_rs::sys::igPopClipRect() };
-    }
     if toggled && let Some(o) = head.fold {
         *o = !*o;
     }
@@ -211,20 +215,22 @@ fn band_parts(
 }
 
 thread_local! {
-    /// The frame each card body was first drawn in, by its ImGui id.
-    static FIRST: RefCell<HashMap<u32, usize>> = RefCell::new(HashMap::new());
+    /// The frame each card body was first drawn in, by its context and
+    /// ImGui id: two windows (or two headless runs) never share one.
+    static FIRST: RefCell<HashMap<(usize, u32), usize>> = RefCell::new(HashMap::new());
 }
 
 /// Whether this frame is the first the card whose id is on the stack is
 /// drawn in: its body, sized to fit, has not been measured yet.
 fn first_frame(ui: &Ui) -> bool {
-    let key = ui.get_id("##card-body").raw();
+    // SAFETY: reads the current context's address on the UI thread.
+    let context = unsafe { dear_imgui_rs::sys::igGetCurrentContext() } as usize;
+    let key = (context, ui.get_id("##card-body").raw());
     let frame = ui.frame_count();
     FIRST.with(|f| *f.borrow_mut().entry(key).or_insert(frame) == frame)
 }
 
-/// Clip everything drawn until the matching pop, the card's body window
-/// with it (a child clips to its parent's clip rectangle), to nothing.
+/// Clip what is drawn until the matching pop (the card's band) to nothing.
 fn clip_out(at: [f32; 2]) {
     let p = dear_imgui_rs::sys::ImVec2_c { x: at[0], y: at[1] };
     // SAFETY: pushes a clip rectangle on the current window, on the UI
