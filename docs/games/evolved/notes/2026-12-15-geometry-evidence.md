@@ -2,6 +2,20 @@
 
 Supports [geometry](../geometry.md).
 
+## 2026-12-15: collision-derived grey box
+
+Commit: `ce87d589d5`. Method: `e10_census` and the install-gated `evolved-convert` tests, with the paths and commands below. The parser branch is merged at `af9c34a056`.
+
+BSP 9's first instance definition has 68 planes, 56 collision surfaces, 90 edges and 36 vertices; its `render bsp`, separate `surfaces` and triangle-mapping blocks are empty. Its first vertex is `[-1.9804788, -12.366538, -0.75094074]`; the first surface uses material 0 and begins at edge 0. Its collision rings fan to 68 triangles.
+
+Across all eleven BSPs, every instance definition has a nonempty `collision info.surfaces` block. Every definition's `render bsp`, separate `surfaces` and `surface to triangle mapping` blocks are empty.
+
+BSP 1 yields 942,197 grey-box triangles, 2,826,591 independent vertices and indices, and nine material parts after duplicate removal. Its 771 source definitions and 1,852 placements avoid the 880,397-surface flattened collision BSP. The largest source definition has 6,590 surfaces, below the 8,191-surface instance-physics key limit. The writer reports 4,176 pathfinding-only source surfaces, one negligible source polygon and 4,220 coincident two-sided source polygons in the definition-level loss counts; these counts do not multiply by placements.
+
+BSP 9 yields 174,999 grey-box triangles, 524,997 independent vertices and indices, and ten material parts after duplicate removal. Its largest source definition has 1,924 surfaces. The converter keeps the original collision tree when it can represent it and rebuilds definitions containing pathfinding-only faces without those faces. Coplanar overlaps it cannot disjoint cause a named refusal.
+
+With both install variables set, `scripts/agent-build cargo xtask test -p evolved-convert` passes all eleven tests. The install test constructs a map for each BSP, writes the retail structure and instance collision, produces a wide twin, and reads the wide section and an instance collision BSP through host readers. This is not a game boot or a visual check.
+
 ## 2026-12-15: E10 mesh and collision census
 
 Commit: `0fc0d78742`, with parser merge `51c71b1665`. On the owner's install, `EVOLVED_PAKS` names `Meteorite/Content/Paks` and `EVOLVED_DEFINITIONS` the external `haloce_evolved` definitions. Build `scripts/agent-build cargo build -p evolved-convert --example e10_census`, then run `target/debug/examples/e10_census` with those variables. The install-gated `scripts/agent-build cargo xtask test -p evolved-convert` reads all eleven BSP tags.
