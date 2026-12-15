@@ -165,18 +165,27 @@ fn fill(n: usize) -> f32 {
     (n as f32 / MAX_RECORDS as f32).clamp(0.0, 1.0)
 }
 
-/// A thin bar `width` wide filled to `fraction`; `tip` is its tooltip.
-fn share_bar(ui: &Ui, width: f32, fraction: f32, tip: &str) {
+/// The bar's thickness: thick enough to compare two by eye.
+const SHARE_BAR_H: f32 = 6.0;
+
+/// A share `width` wide: a bar filled to `fraction`, then its number
+/// (`shown`, `12.5%`) in a well at the right as wide as `widest`, so a
+/// column of them lines up; `tip` is its tooltip.
+fn share_bar(ui: &Ui, width: f32, fraction: f32, shown: &str, widest: &str, tip: &str) {
     let h = theme::CONTROL_H_COMPACT;
     ui.dummy([width, h]);
     let [x, y] = ui.item_rect_min();
-    let (top, bottom) = (y + (h - 4.0) * 0.5, y + (h + 4.0) * 0.5);
+    let well = ui.calc_text_size(widest)[0].max(ui.calc_text_size(shown)[0]);
+    let track = (width - well - 6.0).max(8.0);
+    let (top, bottom) = (y + ((h - SHARE_BAR_H) * 0.5).round(), y + ((h + SHARE_BAR_H) * 0.5).round());
     let dl = theme::paint();
-    dl.add_rect([x, top], [x + width, bottom], theme::BG).rounding(2.0).filled(true).build();
+    dl.add_rect([x, top], [x + track, bottom], theme::BG).rounding(2.0).filled(true).build();
     if fraction > 0.0 {
-        let end = x + (width * fraction).max(2.0);
-        dl.add_rect([x, top], [end.min(x + width), bottom], theme::faded(theme::ACCENT, 0.6)).rounding(2.0).filled(true).build();
+        let end = x + (track * fraction).max(2.0);
+        dl.add_rect([x, top], [end.min(x + track), bottom], theme::faded(theme::ACCENT, 0.6)).rounding(2.0).filled(true).build();
     }
+    let text_w = ui.calc_text_size(shown)[0];
+    dl.add_text([x + width - text_w, y + ((h - ui.text_line_height()) * 0.5).round()], theme::DIM, shown);
     ui.set_item_tooltip(tip);
 }
 
@@ -196,16 +205,13 @@ fn playlist_row(ui: &Ui, h: &EditHopper, selected: bool, bad: bool) -> bool {
         controls::paint_mark(ui, &dl, Mark::Font(icon::ALERT), [right - 8.0, y + height * 0.5], theme::ERROR);
         right -= 22.0;
     }
+    // Its entries as a count, faint at the right: a number the title
+    // keeps its room beside, where a bar with no key would crowd it.
     if !unused {
-        let bar = 44.0;
-        let (top, bottom) = (y + (height - 4.0) * 0.5, y + (height + 4.0) * 0.5);
-        dl.add_rect([right - bar, top], [right, bottom], theme::BG).rounding(2.0).filled(true).build();
-        let end = right - bar + (bar * fill(h.records.len())).max(2.0);
-        dl.add_rect([right - bar, top], [end.min(right), bottom], theme::faded(theme::ACCENT, 0.6))
-            .rounding(2.0)
-            .filled(true)
-            .build();
-        right -= bar + 8.0;
+        let count = h.records.len().to_string();
+        let w = theme::caption_width(ui, &count);
+        theme::caption_text(ui, &dl, [right - w, y + ((height - theme::CAPTION_SIZE) * 0.5).round()], theme::FAINT, &count);
+        right -= w + 8.0;
     }
     let number = format!("{:>2}", h.index + 1);
     theme::caption_text(ui, &dl, [x + 8.0, y + ((height - theme::CAPTION_SIZE) * 0.5).round()], theme::DIM, &number);
@@ -304,10 +310,13 @@ pub fn entries(ui: &Ui, app: &mut App, fonts: &Fonts, actions: &mut Vec<Action>)
             ui.same_line_with_spacing(0.0, 12.0);
             controls::mark_badge(ui, Mark::Font(icon::USERS), &type_name(h.hopper_type), theme::ACCENT);
             ui.same_line_with_spacing(0.0, 8.0);
+            let entries = format!("{}/{MAX_RECORDS}", h.records.len());
             share_bar(
                 ui,
-                90.0,
+                120.0,
                 fill(h.records.len()),
+                &entries,
+                &format!("{MAX_RECORDS}/{MAX_RECORDS}"),
                 &format!("{} of {MAX_RECORDS} entries", h.records.len()),
             );
         }
@@ -417,7 +426,8 @@ const MAP_MIN: f32 = 130.0;
 const VARIANT_MIN: f32 = 150.0;
 /// The Weight column: the number alone, under its heading.
 const WEIGHT_W: f32 = 56.0;
-const CHANCE_W: f32 = 56.0;
+/// The Chance column: a bar and its share to one decimal (`100.0%`).
+const CHANCE_W: f32 = 104.0;
 const NUMBER_W: f32 = 24.0;
 
 /// How the entries table lays out at `avail` points: the pickers side by
@@ -495,7 +505,8 @@ fn entries_table(
             fr.changed(ui, c, key(("weight", sel, i)));
             ui.table_next_column();
             let chance = chances.get(i).copied().unwrap_or(0.0) as f32;
-            share_bar(ui, ui.content_region_avail()[0], chance, &format!("{:.1}% of the matches", 100.0 * chance));
+            let percent = format!("{:.1}%", 100.0 * chance);
+            share_bar(ui, ui.content_region_avail()[0], chance, &percent, "100.0%", &format!("{percent} of the matches"));
             ui.table_next_column();
             if wide {
                 row_tools(ui, i, n, &mut op);

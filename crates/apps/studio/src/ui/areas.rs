@@ -74,6 +74,17 @@ pub(super) fn bsp_list(ui: &Ui, app: &mut App, viewport: &mut ViewportView, acti
 /// The gap between two cells of the area grid.
 const CELL_GAP: f32 = 2.0;
 
+/// The cells a row of `n` takes where `fit` fit across: as few rows as
+/// `fit` allows, the cells spread evenly over them, so the last row is
+/// never one cell stranded under full ones (7 at 6 a row: 4 and 3).
+fn balanced_columns(n: usize, fit: usize) -> usize {
+    let fit = fit.max(1);
+    if n <= fit {
+        return n.max(1);
+    }
+    n.div_ceil(n.div_ceil(fit))
+}
+
 /// What a cell's tooltip says: the area, its size, and what a click does.
 fn cell_tip(r: &AreaRow) -> String {
     if r.local {
@@ -134,13 +145,17 @@ pub(super) fn picker(ui: &Ui, app: &mut App, id: &str, actions: &mut Vec<Action>
             if rows.is_empty() {
                 return;
             }
+            // What the bars measure, said once over the cells.
             if many || !g.instances.is_empty() {
-                ui.text_disabled(title);
+                ui.text_disabled(format!("{title} \u{b7} bars: faces, against the largest"));
+            } else {
+                ui.text_disabled("Bars: faces, against the largest");
             }
             let most = rows.iter().map(|r| r.faces).max().unwrap_or(0);
-            let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
+            let fit = (((ui.content_region_avail()[0] + CELL_GAP) / (controls::SIZE_CELL[0] + CELL_GAP)).floor() as usize).max(1);
+            let cols = balanced_columns(rows.len(), fit);
             for (i, r) in rows.iter().enumerate() {
-                if i > 0 && ui.item_rect_max()[0] + CELL_GAP + controls::SIZE_CELL[0] <= right {
+                if i % cols != 0 {
                     ui.same_line_with_spacing(0.0, CELL_GAP);
                 }
                 let press = controls::size_cell(
@@ -186,6 +201,16 @@ fn close_viewport_picker(ui: &Ui, id: &str) {
 mod tests {
     use super::*;
     use geometry_edit::{Target, TargetKind};
+
+    #[test]
+    fn cells_spread_over_their_rows_with_none_stranded() {
+        assert_eq!(balanced_columns(7, 6), 4);
+        assert_eq!(balanced_columns(19, 6), 5);
+        assert_eq!(balanced_columns(12, 6), 6);
+        assert_eq!(balanced_columns(3, 6), 3);
+        assert_eq!(balanced_columns(5, 1), 1);
+        assert_eq!(balanced_columns(0, 6), 1);
+    }
 
     fn row(local: bool) -> AreaRow {
         AreaRow {

@@ -920,13 +920,13 @@ pub fn size_cell(ui: &Ui, id: &str, text: &str, share: f32, selected: bool, fain
     };
     let tw = theme::caption_width(ui, text);
     theme::caption_text(ui, &dl, [(x + (w - tw) * 0.5).round(), y + 4.0], ink(ui, colour), text);
-    let (bx, by) = (x + 5.0, y + h - 8.0);
+    let (bx, by) = (x + 5.0, y + h - 9.0);
     let span = w - 10.0;
-    dl.add_rect([bx, by], [bx + span, by + 3.0], ink(ui, theme::RULE)).rounding(1.5).filled(true).build();
+    dl.add_rect([bx, by], [bx + span, by + 4.0], ink(ui, theme::RULE)).rounding(2.0).filled(true).build();
     let fill = span * share.clamp(0.0, 1.0);
     if fill > 0.0 {
         let bar = if selected { theme::ACCENT } else if faint { theme::FAINT } else { theme::DIM };
-        dl.add_rect([bx, by], [bx + fill.max(2.0), by + 3.0], ink(ui, bar)).rounding(1.5).filled(true).build();
+        dl.add_rect([bx, by], [bx + fill.max(2.0), by + 4.0], ink(ui, bar)).rounding(2.0).filled(true).build();
     }
     theme::nav_ring(ui);
     record(Kind::Tool, &label);
