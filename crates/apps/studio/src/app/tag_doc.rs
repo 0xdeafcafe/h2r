@@ -940,6 +940,12 @@ impl TagDoc {
                 {
                     return Err(SCENARIO_OWNED.into());
                 }
+                if let Some(other) = self.sharer(tag, address, len) {
+                    return Err(format!(
+                        "{address:#x} is in {}'s data, which this tag shares: an edit here would change {} too, so it is refused",
+                        other.name, other.name
+                    ));
+                }
             }
             Region::Bsp(space) if address - space.virtual_base < 16 => {
                 return Err("the BSP region header is read-only".into());
@@ -947,6 +953,28 @@ impl TagDoc {
             Region::Bsp(_) => {}
         }
         Ok(region)
+    }
+
+    /// Another tag whose own payload holds bytes of `address..address+len`
+    /// when they lie outside `tag`'s: a block or data the map stores once
+    /// and points two tags at (two shaders' parameters). A write there
+    /// would land in the other tag's bytes, be its change in the dirty
+    /// marks, the diff and the package, and reach both in the game.
+    fn sharer(&self, tag: TagId, address: u32, len: u32) -> Option<&TagEntry> {
+        let end = u64::from(address) + u64::from(len);
+        let within = |t: &TagEntry| {
+            u64::from(t.address) <= u64::from(address) && end <= u64::from(t.address) + u64::from(t.size)
+        };
+        if self.tag(tag).is_some_and(within) {
+            return None;
+        }
+        self.tags().iter().find(|t| {
+            t.id != tag
+                && t.bsp.is_none()
+                && t.size > 0
+                && u64::from(t.address) < end
+                && u64::from(address) < u64::from(t.address) + u64::from(t.size)
+        })
     }
 
     fn put(&mut self, (region, address): (Region, u32), bytes: &[u8]) {
@@ -1855,6 +1883,21 @@ impl TagDoc {
                 .range(t.address..)
                 .next()
                 .is_some_and(|(&a, _)| a - t.address < t.size)
+        })
+    }
+    /// The addresses in the tag's own payload whose byte differs from the
+    /// source, in order: what an edit line of the tag has to account for
+    /// (`app/edit_lines.rs`).
+    pub fn changed_addresses(&self, id: TagId) -> Vec<u32> {
+        let (Some(l), Some(t)) = (self.loaded.as_ref(), self.tag(id)) else {
+            return Vec::new();
+        };
+        l.overlay.get(&t.region()).map_or_else(Vec::new, |bytes| {
+            bytes
+                .range(t.address..)
+                .take_while(|&(&a, _)| a - t.address < t.size)
+                .map(|(&a, _)| a)
+                .collect()
         })
     }
     /// Whether `id` is in the project. A tag the disc ships comes in with
