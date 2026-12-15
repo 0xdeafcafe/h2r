@@ -51,30 +51,21 @@ pub(super) fn draw(ui: &Ui, app: &mut App, dialogs: bool) {
     });
 }
 
-/// The head: the mark with the picked count, the map and what is picked,
-/// the kind filter, the search and the commands.
+/// The head (`controls::page_head`): the mark, **Extract** and the map,
+/// then the kind filter, the search and the commands; the counts (the
+/// tags of each kind, what is picked) are the body's stat line under it.
 fn head(ui: &Ui, app: &mut App, all: &[extract::Item], shown: &[extract::Item]) {
     let picked = app.extract.picked.len();
-    let mark = drawer::Mark {
-        glyph: icon::PACKAGE_OPEN,
-        count: if picked == 0 { String::new() } else { picked.to_string() },
-        tone: theme::ACCENT,
-    };
-    let mut head = drawer::head(ui, "Extract", Some(&mark));
     let map = app.shown_map_name().unwrap_or("no map open").to_owned();
-    head.summary(&[(map, theme::DIM), (format!("{picked} picked"), theme::DIM)]);
-    let counts: Vec<String> = std::iter::once(format!("All {}", all.len()))
-        .chain(Kind::ALL.iter().map(|k| format!("{} {}", k.label(), all.iter().filter(|i| i.kind == *k).count())))
-        .collect();
-    let options: Vec<drawer::Segment<'_>> = counts.iter().map(|c| (c.as_str(), None)).collect();
+    let labels: Vec<&str> = std::iter::once("All").chain(Kind::ALL.iter().map(|k| k.label())).collect();
+    let options: Vec<drawer::Segment<'_>> = labels.iter().map(|c| (*c, None)).collect();
+    let mut stats = vec![(format!("{} tags", all.len()), theme::DIM)];
+    stats.extend(Kind::ALL.iter().map(|k| (format!("{} {}", all.iter().filter(|i| i.kind == *k).count(), k.label()), theme::DIM)));
+    stats.push((format!("{picked} picked"), if picked == 0 { theme::DIM } else { theme::ACCENT }));
     let current = match app.extract.kinds.as_slice() {
         [k] => Kind::ALL.iter().position(|x| x == k).map_or(0, |i| i + 1),
         _ => 0,
     };
-    if let Some(i) = head.filter("Kind", "extract-kind", &options, current) {
-        app.extract.kinds = if i == 0 { Vec::new() } else { vec![Kind::ALL[i - 1]] };
-    }
-    head.search("extract-search", "Search paths or a folder", &mut app.extract.query, 260.0);
     let running = app.extract.job.is_some();
     let off = if running {
         Some("An extraction is running")
@@ -90,8 +81,17 @@ fn head(ui: &Ui, app: &mut App, all: &[extract::Item], shown: &[extract::Item]) 
         drawer::Act::button("Clear", "extract-clear", ButtonKind::Ghost).off((picked == 0).then_some("Nothing is picked")),
         drawer::Act::button("Extract", "extract-run", ButtonKind::Primary).off(off).tip("Write the picked tags into the output folder"),
     ];
-    let clicked = head.actions(&acts);
+    use controls::page_head::{GAP, acts_width, filter_width};
+    const SEARCH_W: f32 = 260.0;
+    let right = filter_width(ui, &options) + SEARCH_W + acts_width(ui, &acts) + 2.0 * GAP;
+    let mut head = controls::page_head(ui, (icon::PACKAGE_OPEN, theme::DIM), "Extract", &map, right);
+    if let Some(i) = head.filter("extract-kind", &options, current) {
+        app.extract.kinds = if i == 0 { Vec::new() } else { vec![Kind::ALL[i - 1]] };
+    }
+    head.search("extract-search", "Search paths or a folder", &mut app.extract.query, SEARCH_W);
+    let clicked = head.acts(&acts);
     head.end();
+    controls::stat_line(ui, &stats);
     match clicked {
         Some(0) => {
             for i in shown {

@@ -34,6 +34,8 @@ mod page;
 pub use page::*;
 pub mod popup_anchor;
 pub use popup_anchor::{begin_popup_below, open_popup_below, open_popup_from};
+pub mod page_head;
+pub use page_head::{page_head, stat_line};
 pub mod anchored;
 pub use anchored::{Anchor, Host, anchored_window, toast_window};
 mod framing;

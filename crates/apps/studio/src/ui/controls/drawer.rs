@@ -78,7 +78,7 @@ fn text_y(ui: &Ui, top: f32, h: f32) -> f32 {
 }
 
 /// A panel's head bar under construction: the mark and title at the left,
-/// then filters, a summary and a search in reading order, then the
+/// then filters and a summary in reading order, then the
 /// commands at the right edge ([`Head::actions`]); [`Head::end`] rules it
 /// off from the body. Each part that does not fit beside the last starts
 /// a line of its own.
@@ -222,7 +222,7 @@ impl<'a> Act<'a> {
         }
     }
 
-    fn width(&self, ui: &Ui) -> f32 {
+    pub(super) fn width(&self, ui: &Ui) -> f32 {
         match self {
             Act::Button { text, id, kind, .. } => theme::action_width(ui, &format!("{text}###{id}"), *kind),
             Act::Switch { text, .. } => super::switch_width(ui, text),
@@ -311,13 +311,6 @@ impl<'ui> Head<'ui> {
         }
         self.at(full);
         segments(ui, id, options, selected)
-    }
-
-    /// A search field `width` wide (less where the line is narrower).
-    pub fn search(&mut self, id: &str, hint: &str, text: &mut String, width: f32) -> bool {
-        let width = width.min(self.right - self.left).max(60.0);
-        self.at(width);
-        theme::search(self.ui, id, hint, text, width)
     }
 
     /// Any other part `width` wide, in reading order.

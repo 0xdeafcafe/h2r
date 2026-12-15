@@ -32,7 +32,7 @@ use super::controls::{self, Dial, ViewState};
 use crate::app::App;
 use crate::app::anim::{AnimError, Drive, FacePose, node_label, parent_of};
 use crate::app::pose::{self, Angle, Backdrop, Light, View};
-use crate::theme::{self, ValueBar, icon};
+use crate::theme::{self, ButtonKind, ValueBar, icon};
 use crate::viewport::Gpu;
 
 /// The bones' and the inspector's columns.
@@ -171,53 +171,52 @@ pub(super) fn draw(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PoseUi) {
     }
 }
 
-/// The page's name, the character and the pose's commands.
+/// The page's head (`controls::page_head`): the mark, **Pose**, the
+/// character as its subtitle, and the pose's commands; then the last
+/// message as the body's stat line.
 fn head(ui: &Ui, app: &mut App) {
-    {
-        let _title = theme::push_title(ui);
-        ui.align_text_to_frame_padding();
-        theme::type_glyph::lead(ui, (icon::RUN, theme::DIM));
-        ui.text("Pose");
-    }
-    ui.same_line();
-    ui.align_text_to_frame_padding();
+    use controls::drawer::Act;
     let name = app.pose.character.as_ref().map(|c| c.name.clone());
-    controls::readout(ui, name.as_deref().unwrap_or("No character"), None);
-    ui.same_line();
-    if controls::action(ui, "Choose character...", "pose-choose") {
-        app.pose_open_picker();
+    let history = app.pose_history().ok();
+    let mut acts = vec![Act::button("Choose character...", "pose-choose", ButtonKind::Secondary)
+        .tip("Pick a character of the map the Tags tool shows")];
+    if let Some([undo, redo]) = history {
+        acts.push(Act::button("Undo", "pose-undo", ButtonKind::Secondary).off((!undo).then_some("Nothing to undo")));
+        acts.push(Act::button("Redo", "pose-redo", ButtonKind::Secondary).off((!redo).then_some("Nothing to redo")));
+        acts.push(Act::button("Reset pose", "pose-reset-all", ButtonKind::Secondary)
+            .tip("Every bone back to the model's rest pose, one step"));
+        acts.push(Act::button("Mirror pose", "pose-mirror-all", ButtonKind::Secondary)
+            .tip("Swap the pose left for right across the character's middle"));
     }
-    ui.set_item_tooltip("Pick a character of the map the Tags tool shows");
-    if let Ok([undo, redo]) = app.pose_history() {
-        ui.same_line();
-        if controls::action_off(ui, "Undo", "pose-undo", (!undo).then_some("Nothing to undo")) {
+    let right = controls::page_head::acts_width(ui, &acts);
+    let mut band = controls::page_head(ui, (icon::RUN, theme::DIM), "Pose", name.as_deref().unwrap_or("No character"), right);
+    let clicked = band.acts(&acts);
+    band.end();
+    match clicked {
+        Some(0) => app.pose_open_picker(),
+        Some(1) => {
             let _ = app.pose_undo(false);
         }
-        ui.same_line();
-        if controls::action_off(ui, "Redo", "pose-redo", (!redo).then_some("Nothing to redo")) {
+        Some(2) => {
             let _ = app.pose_undo(true);
         }
-        ui.same_line();
-        if controls::action(ui, "Reset pose", "pose-reset-all") {
+        Some(3) => {
             let r = app.pose_reset(None).map(|n| format!("Back to rest: {n} keys removed")).map_err(|e| e.to_string());
             said(app, r);
         }
-        ui.set_item_tooltip("Every bone back to the model's rest pose, one step");
-        ui.same_line();
-        if controls::action(ui, "Mirror pose", "pose-mirror-all") {
+        Some(4) => {
             let r = app.pose_mirror(None).map(|b| format!("Mirrored: {} bones", b.len())).map_err(|e| e.to_string());
             said(app, r);
         }
-        ui.set_item_tooltip("Swap the pose left for right across the character's middle");
+        _ => {}
     }
     if let Some(s) = &app.pose.said {
         let (text, colour) = match s {
-            Ok(t) => (t.as_str(), theme::DIM),
-            Err(t) => (t.as_str(), theme::ERROR),
+            Ok(t) => (t.clone(), theme::DIM),
+            Err(t) => (t.clone(), theme::ERROR),
         };
-        controls::readout(ui, text, Some(colour));
+        controls::stat_line(ui, &[(text, colour)]);
     }
-    ui.separator();
 }
 
 /// The picker: a search, then the map's posable objects by kind, each row
