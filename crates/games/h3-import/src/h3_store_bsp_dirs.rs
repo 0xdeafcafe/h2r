@@ -214,6 +214,7 @@ mod tests {
         let f = std::fs::File::create(dir.join("textures.h2tp")).unwrap();
         if let Some(t) = when {
             f.set_modified(t).unwrap();
+            age_dir(dir, t);
         }
     }
 
@@ -264,6 +265,12 @@ mod tests {
     }
 
     /// A bundle file in `dir` of `tier`, written at `when` (now when `None`).
+    /// A folder last written at `t`, as an old leftover's is: the sweep
+    /// reads the folder's own time beside its files'.
+    fn age_dir(dir: &Path, t: SystemTime) {
+        std::fs::File::open(dir).unwrap().set_modified(t).unwrap();
+    }
+
     fn bundle(dir: &Path, name: &str, tier: &str, when: Option<SystemTime>) -> PathBuf {
         use level_packs::lightmap_bundle::{Bundle, Manifest};
         use content_hash::Sha256;
@@ -273,6 +280,7 @@ mod tests {
         Bundle::halo2(manifest, Vec::new()).write(&path).unwrap();
         if let Some(t) = when {
             std::fs::File::options().write(true).open(&path).unwrap().set_modified(t).unwrap();
+            age_dir(dir, t);
         }
         path
     }
