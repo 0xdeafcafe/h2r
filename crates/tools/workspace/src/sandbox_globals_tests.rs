@@ -500,7 +500,7 @@ mod materials {
     /// A sheet of one Halo 3 material for element `index`: the fence, on
     /// `alias`, friction 0.9, restitution 0.1, density 3, its own small
     /// sound and no medium one.
-    fn sheet(index: i16, alias: &str) -> Tree {
+    pub(super) fn sheet(index: i16, alias: &str) -> Tree {
         let mut t = T::new(0x284);
         let m = t.block(0, GLOBAL_MATERIALS, 1, x::ELEMENT, 0);
         string(&mut t, m, x::NAME, "hard_metal_thin_hum_fence");
@@ -1019,7 +1019,18 @@ fn halo2_globals(key: &TagKey) -> LooseTag {
         })
         .collect();
     rec.set("player_representations", Val::Block(reps)).unwrap();
+    // Every build reads the globals' material names; Halo 3's sheet names this one as its alias.
+    let el = def.child("materials").expect("materials");
+    let mut material = default_record(el);
+    material.set("name", Val::String(tags::defs::Str::Text("default".into()))).unwrap();
+    rec.set("materials", Val::Block(vec![material])).unwrap();
     encode(def, key.clone(), &rec, Region::Metadata).unwrap()
+}
+
+/// Halo 3's global materials sheet as the store holds it: one material on
+/// the globals' `default`, after the globals' one.
+fn halo3_materials_sheet() -> LooseTag {
+    LooseTag { key: k(b"matg", h1_convert::materials::sheet::PATH), body: Body::Tree(materials::sheet(1, "default")) }
 }
 
 const HALO3_SANDBOX: &str = r"
@@ -1051,6 +1062,7 @@ fn a_build_gives_the_globals_the_player_numbers_of_its_sandbox() {
     let mut tags = vec![
         scenario,
         halo2_globals(&matg),
+        halo3_materials_sheet(),
         LooseTag { key: sheet_key.clone(), body: Body::Tree(player_sheet()) },
         T::new(4).loose(k(b"bipd", r"halo3\mp")),
     ];
@@ -1093,6 +1105,7 @@ fn a_retail_levels_player_numbers_go_in_a_tag_of_their_own() {
     let tags = vec![
         encode(def, scnr.clone(), &rec, Region::Metadata).unwrap(),
         halo2_globals(&matg),
+        halo3_materials_sheet(),
         LooseTag { key: sheet_key, body: Body::Tree(player_sheet()) },
         T::new(4).loose(k(b"bipd", r"halo3\mp")),
     ];
@@ -1145,6 +1158,7 @@ fn a_grenade_slot_the_store_cannot_build_is_dropped_not_the_level() {
     let tags = vec![
         encode(def, scnr.clone(), &rec, Region::Metadata).unwrap(),
         halo2_globals(&matg),
+        halo3_materials_sheet(),
         sheet.loose(sheet_key),
         T::new(4).loose(k(b"bipd", r"halo3\mp")),
         T::new(4).loose(good.clone()),
@@ -1192,6 +1206,7 @@ fn first_person_timing_follows_the_weapons_graph_independently_of_movement() {
     let tags = vec![
         encode(def, scnr.clone(), &rec, Region::Metadata).unwrap(),
         halo2_globals(&matg),
+        halo3_materials_sheet(),
         LooseTag { key: sheet, body: Body::Tree(player_sheet()) },
         T::new(4).loose(k(b"bipd", r"halo3\mp")),
         T::new(4).loose(k(b"bipd", r"objects\characters\masterchief\masterchief_mp")),
