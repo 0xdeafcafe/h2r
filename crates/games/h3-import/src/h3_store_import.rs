@@ -67,7 +67,10 @@ use crate::h3_store_packs::{PackFiles, Written};
 /// Rebuild Covenant scenarios with movable crash debris bound to crate placements.
 /// Score rows draw Halo 3's unfilled meter as a backing under the fill.
 /// The empty shield's glow is drawn, pulsed by the walk.
-pub const CONVERTER: u32 = 260;
+/// A vehicle's phantom carries all four of Halo 3's sphere sets.
+/// Damage effects carry their response's directional flash (the HUD's damage glow); a
+/// damage response's classes come before the effect's own player responses.
+pub const CONVERTER: u32 = 262;
 
 /// Keep the multiplayer batch first, then convert missions in campaign order.
 /// This keeps existing multiplayer imports and fresh installs in the same
@@ -82,6 +85,13 @@ pub fn source_maps(source: Maps) -> Result<Vec<String>> {
     let mut maps = playable(source)?;
     maps.sort_by_key(|stem| h3_map::campaign::playable_mission(stem));
     Ok(maps)
+}
+
+/// Whether the playable map `stem` is a campaign mission (not a
+/// multiplayer map): what the import before boot leaves for later when it
+/// is stale (docs/games/h3/import.md, "Prepare").
+pub fn campaign_level(stem: &str) -> bool {
+    h3_map::campaign::playable_mission(&stem.to_ascii_lowercase())
 }
 
 /// All playable map headers shared by native and browser imports, sorted by stem.
@@ -1294,6 +1304,10 @@ fn import_map(r: &Request, shared: &Shared, store: &mut Store, glyphs: &mut Weap
         let line = MapReport::cached(store, &source.stem);
         say(line.line());
         return Ok(line);
+    }
+    if source.level == LevelKind::Campaign {
+        // A campaign level takes minutes and says its line only when done.
+        say(format!("{}: converting, a campaign level takes several minutes", source.stem));
     }
     let map_started = Instant::now();
     let mut set = indexed_set(r.source(), &source.stem, &mut run.bitmaps, say)?;

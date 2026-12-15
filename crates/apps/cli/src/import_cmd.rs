@@ -15,6 +15,12 @@
 //! a version bump of any source makes it stale. The picker of plain
 //! `h2 import` ([`cmd_import`]), `h2 import halo2`, and the start of
 //! `h2 play` share [`Import`]. Explicit picks bypass the freshness probe.
+//!
+//! The start of `h2 play`, `run` and `serve` leaves stale Halo 3 campaign
+//! levels for after boot ([`at_start`], `Defer::StaleCampaign`): they
+//! convert one at a time in the background ([`crate::import_later`]), each
+//! through [`levels_later`], a picked one first (docs/games/h3/import.md,
+//! "After boot"). `H2_IMPORT_WAIT` on converts them before boot.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
@@ -22,6 +28,7 @@ use std::path::{Path, PathBuf};
 use ark_install::{Ark, Import, discovery::Snapshot};
 use cli_help::Help;
 use cmd_import::schedule::{Part, parts_of, run_stale};
+use crate::h3_store_import::package::Defer;
 use cmd_import::{Event, Scan};
 
 /// Which converters this run has: `--no-halo1`, `H2_HALO1=0` and the like.
@@ -85,19 +92,39 @@ fn start_enabled_with(no_flag: bool, env: Option<&str>) -> bool {
     !no_flag && !off
 }
 
-/// At the start of `h2 play`, `run` and `serve`: imports every source the
-/// disc folder holds that is stale, with no question, and logs one line per
-/// source. Never fails: the game starts with what is there.
-pub fn at_start(disc: &Path, data: &Path, enable: Enable, no_import: bool) {
-    if !start_enabled(no_import) {
-        return;
-    }
+/// Whether the start leaves stale campaign levels for after boot: not with
+/// `H2_IMPORT_WAIT` set to `1`, `true`, `yes` or `on`, which converts every
+/// stale level before boot.
+pub fn start_defers() -> bool {
+    start_defers_with(std::env::var("H2_IMPORT_WAIT").ok().as_deref())
+}
+
+fn start_defers_with(env: Option<&str>) -> bool {
+    !env.is_some_and(|v| ["1", "true", "yes", "on"].contains(&v.trim().to_ascii_lowercase().as_str()))
+}
+
+/// The disc folder's snapshot for the game disc `disc`. The start and the
+/// later conversion of its levels ([`levels_later`]) read the same one, so
+/// their Halo 3 input, and with it their stamp keys, agree.
+fn snapshot_of(disc: &Path) -> Snapshot {
     let folder = if disc.is_dir() {
         disc.to_path_buf()
     } else {
         disc.parent().map_or_else(|| PathBuf::from("."), Path::to_path_buf)
     };
-    let snapshot = Snapshot::gather(&folder, disc.is_file().then_some(disc));
+    Snapshot::gather(&folder, disc.is_file().then_some(disc))
+}
+
+/// At the start of `h2 play`, `run` and `serve`: imports every source the
+/// disc folder holds that is stale, with no question, and logs one line per
+/// source, except the stale Halo 3 campaign levels ([`start_defers`]). The
+/// stems of those, which convert after boot ([`crate::import_later`]).
+/// Never fails: the game starts with what is there.
+pub fn at_start(disc: &Path, data: &Path, enable: Enable, no_import: bool) -> Vec<String> {
+    if !start_enabled(no_import) {
+        return Vec::new();
+    }
+    let snapshot = snapshot_of(disc);
     let mut parts = parts_found(&snapshot.scan, enable);
     // The Halo 2 disc the game was given is a source even when it is not
     // in the folder's top levels (`h2 play --disc elsewhere/halo2.iso`).
@@ -105,9 +132,12 @@ pub fn at_start(disc: &Path, data: &Path, enable: Enable, no_import: bool) {
         parts.insert(0, Part::Halo2);
     }
     if parts.is_empty() {
-        return;
+        return Vec::new();
     }
     let mut real = Import::from_snapshot(&snapshot, data.to_owned());
+    if start_defers() {
+        real.halo3_defer = Defer::StaleCampaign;
+    }
     // The screen's log rows (a `; ` list grouped, the prefix split off),
     // one per line.
     let say = |s: &str| cmd_import::log::plain(s, None).iter().for_each(|l| eprintln!("import: {l}"));
@@ -122,9 +152,66 @@ pub fn at_start(disc: &Path, data: &Path, enable: Enable, no_import: bool) {
                 });
                 lines.iter().for_each(|line| say(line));
             }
+            let later: Vec<String> = real.deferred.iter().cloned().collect();
+            if !later.is_empty() {
+                say(&format!(
+                    "halo3: {} campaign level(s) convert after boot, one at a time ({}); a level picked before then converts first",
+                    later.len(),
+                    later.join(", ")
+                ));
+            }
+            later
         }
-        Err(_) => eprintln!("import: stopped; the game starts with what is there"),
+        Err(_) => {
+            eprintln!("import: stopped; the game starts with what is there");
+            Vec::new()
+        }
     }
+}
+
+/// `h2 package prepare --level <stem>...`, the child the later conversion
+/// runs ([`crate::import_later`]): converts the stale Halo 3 levels named,
+/// from the same disc folder snapshot as the start, and leaves every other
+/// stale map as it is; then rebuilds the store's levels index. It holds the
+/// later lock ([`later_lock`]) while it converts, so the workers of two
+/// games never write the store at once. An error when a level did not
+/// convert.
+pub fn levels_later(disc: &Path, data: &Path, levels: &[String]) -> anyhow::Result<()> {
+    let _lock = later_lock(data)?;
+    let snapshot = snapshot_of(disc);
+    let mut real = Import::from_snapshot(&snapshot, data.to_owned());
+    real.halo3_defer = Defer::AllBut(levels.iter().map(|l| l.to_ascii_lowercase()).collect());
+    let rep = run_stale(&[Part::Halo3], &mut real, &mut |s| println!("{s}"));
+    rep.lines.iter().for_each(|l| println!("{l}"));
+    real.notes.iter().for_each(|l| println!("{l}"));
+    if let Some((p, e)) = rep.failed.first() {
+        anyhow::bail!("{}: {e}", p.name());
+    }
+    // The next start and Studio read the store's levels from it.
+    match boot::finish_stamp::refresh_levels(data, boot::store_status::build_levels_index) {
+        Ok(n) => println!("store levels index rebuilt ({n} tags)"),
+        Err(e) => println!("store levels index not rebuilt: {e}; the next start rebuilds it"),
+    }
+    Ok(())
+}
+
+/// The lock a later conversion holds while it writes the Halo 3 store,
+/// `<data>/packages/stamps/halo3-later.lock`; waited for while another
+/// game's worker holds it.
+fn later_lock(data: &Path) -> anyhow::Result<std::fs::File> {
+    use anyhow::Context as _;
+    let dir = data.join(workspace::PACKAGES_DIR).join(workspace::STAMPS_DIR);
+    std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
+    let path = dir.join("halo3-later.lock");
+    let f = std::fs::File::options()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(&path)
+        .with_context(|| format!("opening {}", path.display()))?;
+    f.lock().with_context(|| format!("locking {}", path.display()))?;
+    Ok(f)
 }
 
 /// Parse once and give the picker and the installer the same folder snapshot.
@@ -225,6 +312,14 @@ mod tests {
         assert_eq!(parts_found(&scan, Enable::ALL), [Halo2, MapPack, Halo2Vista, Halo1, Halo3]);
         let no3 = Enable { halo3: false, ..Enable::ALL };
         assert_eq!(parts_found(&scan, no3), [Part::Halo2, Part::MapPack, Part::Halo2Vista, Part::Halo1]);
+    }
+
+    #[test]
+    fn the_wait_switch_converts_campaign_levels_before_boot() {
+        assert!(start_defers_with(None));
+        assert!(start_defers_with(Some("0")));
+        assert!(!start_defers_with(Some("1")));
+        assert!(!start_defers_with(Some(" On ")));
     }
 
     #[test]

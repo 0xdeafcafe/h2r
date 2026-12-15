@@ -11,9 +11,9 @@ use super::{Points, wheeled};
 
 /// The friction points and their markers (module docs).
 pub(super) fn points(donor: &Record, own: &OwnDrive, t0: &[f32; 3], q0: &[f32; 4]) -> Result<Points, String> {
-    let mut own = own.clone();
+    let mut own = wheeled::ground(own);
     for p in &mut own.points {
         p.steers = false;
     }
-    wheeled::points(donor, &own, t0, q0)
+    wheeled::write(donor, &own, t0, q0)
 }

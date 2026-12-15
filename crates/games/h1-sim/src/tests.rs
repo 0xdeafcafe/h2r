@@ -618,12 +618,24 @@ fn vehicle_route(
     format: sim_tags::formats::TagFormat,
     definition: u32,
 ) -> sim_objects::movement::Route {
+    vehicle_route_body(model, own_game, format, definition, false)
+}
+
+/// [`vehicle_route`] for a definition with or without a complete Halo 2
+/// body (`sim_objects::vehicle_body::Halo2Body::complete`).
+fn vehicle_route_body(
+    model: sim_objects::movement::MovementModel,
+    own_game: bool,
+    format: sim_tags::formats::TagFormat,
+    definition: u32,
+    halo2_body: bool,
+) -> sim_objects::movement::Route {
     use sim_objects::movement::{Data, Kind, route};
     let mut steps = sim_objects::steps::MovementSteps::default();
     crate::seam::register_in(&mut steps);
     let mut host = Host::new(definition);
     host.tags.tag(MADE, *b"vehi", 0x60_0000, self::definition(Some(ENTRY)));
-    let game = steps.vehicle_model(model, own_game, format);
+    let game = steps.vehicle_model(model, own_game, format, halo2_body);
     let claim = steps.claim_vehicle(game, definition, &mut host);
     route(game, Kind::Vehicle, Data { claim, globals: false })
 }
@@ -640,10 +652,13 @@ fn gameplay_and_the_definitions_record_pick_whether_halo_1s_step_moves_a_vehicle
     for format in [TagFormat::Halo2, TagFormat::Halo3] {
         assert_eq!(vehicle_route(Halo1, false, format, HALO2), Route::Gap(Halo1), "{format:?}");
     }
-    // Halo 2 and Halo 3: a Halo 1 vehicle is pinned to Halo 1's step (its
-    // refit Halo 2 drive does not drive yet); the rest run Halo 2's update.
+    // Halo 2 and Halo 3: a Halo 1 vehicle with no complete Halo 2 body is
+    // pinned to Halo 1's step; one with it (a refit drive, wheel phantom
+    // and all) and the rest run Halo 2's update.
     for model in [Halo2, Halo3] {
         assert_eq!(vehicle_route(model, false, TagFormat::Halo1, VEHI), Route::Registered(Halo1), "{model}");
+        assert_eq!(vehicle_route_body(model, false, TagFormat::Halo1, VEHI, true), Route::Halo2, "{model}");
+        assert_eq!(vehicle_route_body(Halo1, false, TagFormat::Halo1, VEHI, true), Route::Registered(Halo1));
         assert_eq!(vehicle_route(model, false, TagFormat::Halo1, HALO2), Route::Gap(Halo1), "{model}: no entry");
         for definition in [MADE, HALO2] {
             assert_eq!(vehicle_route(model, false, TagFormat::Halo2, definition), Route::Halo2, "{model}");

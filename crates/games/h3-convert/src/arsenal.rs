@@ -674,8 +674,9 @@ pub const RESPONSE_CAMERA: &[(&str, &str)] = &[
 /// duration, fade, intensity and colour, and the two vibration durations
 /// and functions); the camera impulse and shake of one class land in the
 /// effect's own fields when the effect has none (`own_camera`: it has),
-/// the `All` class before `Unshielded` before `Shielded`. What Halo 2 has
-/// no field for is returned named: the motion blur and directional flash,
+/// the `All` class before `Unshielded` before `Shielded`; the directional
+/// flash lands in the effect's Halo 3 extension ([`directional_flash`]).
+/// What Halo 2 has no field for is returned named: the motion blur,
 /// the `ignore_on_no_damage` flag, a flash blend mode taken at its nearest
 /// and the camera numbers of a second class.
 pub fn damage_response_classes(
@@ -702,9 +703,6 @@ pub fn damage_response_classes(
         };
         if nonzero(&["motion_blur_duration", "motion_blur_effect_scale", "motion_blur_cap_scale", "motion_blur_center_falloff_scale"])? {
             note(&mut lost, "damage response: motion blur: Halo 2 has none (by design: Halo 2's damage has no screen blur to set)".into());
-        }
-        if nonzero(&["directional_flash_duration", "size", "inner_scale", "outer_scale"])? {
-            note(&mut lost, "damage response: directional flash: Halo 2's damage indicator is the HUD's (by design: the HUD's own indicator shows the hit's direction)".into());
         }
         if int(e, "flags")? & 1 != 0 {
             note(&mut lost, "damage response: ignore_on_no_damage: Halo 2's player response has no such flag (by design: Halo 2's response has no per-class flags)".into());
@@ -770,7 +768,74 @@ pub fn damage_response_classes(
             note(&mut lost, format!("damage response: camera impulse and shake of the {} class: Halo 2 has one set (by design: Halo 2's damage effect has one camera impulse and shake)", names[*ty as usize]));
         }
     }
+    for why in directional_flash(r, classes)? {
+        note(&mut lost, why);
+    }
     Ok((out, lost))
+}
+
+/// A damage response's directional flash (`drdf` class `+0x38..+0x5c`) in
+/// the `jpt!`'s Halo 3 extension, which the HUD's damage glow reads
+/// (docs/games/h3/hud.md, "Damage glow"). Each flashing class (a duration
+/// above 0) fills its slot, shielded or unshielded, with its duration,
+/// fade and colour; an `all` class fills both, and a class of the slot's
+/// own type wins over it. The size, inner and outer scale are the first
+/// flashing class's; a later class whose three differ is returned named.
+/// With no flashing class every field is 0, which draws no glow.
+pub fn directional_flash(r: &mut Record, classes: &[Struct]) -> Result<Vec<String>> {
+    let mut lost = Vec::new();
+    let mut duration = [0.0f32; 2];
+    let mut fade = [0i64; 2];
+    let mut colour = [vec![0.0f32; 4], vec![0.0f32; 4]];
+    let mut own = [false; 2];
+    let mut shape: Option<[f32; 3]> = None;
+    for e in classes {
+        let seconds = float(e, "directional_flash_duration")?;
+        if seconds <= 0.0 {
+            continue;
+        }
+        let ty = int(e, "type")?;
+        let c = match num(e, "directional_flash_flash_color")? {
+            Num::Floats(v) if v.len() == 4 => v,
+            other => return Err(invalid(format!("drdf directional_flash_flash_color: {other:?} is not four floats"))),
+        };
+        let slots: &[usize] = match ty {
+            0 => &[0],
+            1 => &[1],
+            _ => &[0, 1],
+        };
+        for &k in slots {
+            if ty == 2 && own[k] {
+                continue;
+            }
+            own[k] |= ty != 2;
+            duration[k] = seconds;
+            fade[k] = int(e, "directional_flash_fade_function")?;
+            colour[k] = c.clone();
+        }
+        let s = [float(e, "size")?, float(e, "inner_scale")?, float(e, "outer_scale")?];
+        match shape {
+            None => shape = Some(s),
+            Some(first) if first != s => {
+                let why = "damage response: directional flash: a second class's size, inner and outer scale differ from the first's: the first's are kept (by design: the extension carries one shape)".to_owned();
+                if !lost.contains(&why) {
+                    lost.push(why);
+                }
+            }
+            Some(_) => {}
+        }
+    }
+    let [size, inner, outer] = shape.unwrap_or([0.0; 3]);
+    put(r, "h3_directional_flash_duration", Num::Floats(duration.to_vec()))?;
+    put(r, "h3_directional_flash_fade_shielded", Num::Int(fade[0]))?;
+    put(r, "h3_directional_flash_fade_unshielded", Num::Int(fade[1]))?;
+    put(r, "h3_directional_flash_size", Num::Float(size))?;
+    put(r, "h3_directional_flash_inner_scale", Num::Float(inner))?;
+    put(r, "h3_directional_flash_outer_scale", Num::Float(outer))?;
+    let [shielded, unshielded] = colour;
+    put(r, "h3_directional_flash_shielded_color", Num::Floats(shielded))?;
+    put(r, "h3_directional_flash_unshielded_color", Num::Floats(unshielded))?;
+    Ok(lost)
 }
 
 /// A damage response's (`drdf`) classes as a whole Halo 2 damage effect of no
@@ -784,6 +849,31 @@ pub fn damage_response_effect(classes: &[Struct]) -> Result<(Record, Vec<String>
     let (responses, lines) = damage_response_classes(&mut r, child(d, "player_responses"), classes, false)?;
     set(&mut r, "player_responses", Val::Block(responses))?;
     Ok((r, lines))
+}
+
+/// What a damage effect that names a damage response tells of its own
+/// player responses' screen flash ([`responses_with_classes`]).
+pub const OWN_FLASH_SUPERSEDED: &str = "player responses: the effect's own screen flash is left out (by design: the damage response it names is its hit feedback; its classes' flash, whose intensity is 0 on the retail maps, is the one written)";
+
+/// A damage effect's own player responses (`own`) with the classes of the
+/// damage response it names (`classes`, [`damage_response_classes`]): the
+/// classes first, so Halo 2's pick of the first response of a hit's class
+/// (`0x00153dc3`, docs/engine/sim-objects/damage-flash.md) takes the
+/// damage response's, then the effect's own with their screen flash
+/// cleared (type none, duration and intensity 0; the vibration kept).
+/// Answers whether one of the effect's own had a flash to clear.
+pub fn responses_with_classes(own: &mut Vec<Record>, classes: Vec<Record>) -> Result<bool> {
+    let mut flashed = false;
+    for x in own.iter_mut() {
+        let lit = |n: &str| matches!(x.at(n), Some(Val::Float(v)) if *v != 0.0);
+        flashed |= lit("duration") && lit("maximum_intensity");
+        put(x, "type", Num::Int(0))?;
+        put(x, "duration", Num::Float(0.0))?;
+        put(x, "maximum_intensity", Num::Float(0.0))?;
+    }
+    let rest = std::mem::replace(own, classes);
+    own.extend(rest);
+    Ok(flashed)
 }
 
 /// The damage flag bits (`jpt! +0x14`) both games share: 0 to 15 but 11
@@ -2080,7 +2170,8 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
             responses.push(x);
         }
         // The damage response (`drdf`) the effect names: its classes are more player responses
-        // and, when the effect has no camera impulse or shake of its own, its camera.
+        // and, when the effect has no camera impulse or shake of its own, its camera. They go
+        // first and the effect's own lose their screen flash ([`responses_with_classes`]).
         match reference(s, "damage_response", "drdf") {
             Ok(None) => {}
             Ok(Some(id)) => match self.set.main.read_typed(id) {
@@ -2088,9 +2179,12 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
                     let own = float(s, "impulse_duration")? != 0.0 || float(s, "shake_duration")? != 0.0;
                     let classes = t.root.block("classes").unwrap_or_default();
                     let (more, lines) = damage_response_classes(&mut r, rd, classes, own)?;
-                    responses.extend(more);
+                    let flashed = responses_with_classes(&mut responses, more)?;
                     for why in lines {
                         self.loss(&key, why);
+                    }
+                    if flashed {
+                        self.loss(&key, OWN_FLASH_SUPERSEDED.to_owned());
                     }
                 }
                 Err(e) => self.loss(&key, format!("damage_response: did not read, left out: {e}")),

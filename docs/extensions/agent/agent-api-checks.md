@@ -645,6 +645,7 @@ disc. Registered by `crates/apps/boot/src/store_status.rs`; the maps are
 | Method | Access | Params and result |
 |---|---|---|
 | `store.status` | read | `{}` → `{root, exists, served, maps, stale, broken, images}` |
+| `store.imports` | read | `{}` → `{levels, pending}` |
 
 - `root`: the store's directory; `exists`: whether it is a tag
   repository.
@@ -663,4 +664,18 @@ disc. Registered by `crates/apps/boot/src/store_status.rs`; the maps are
 
 ```sh
 h2 agent store.status
+```
+
+`store.imports` lists the imported levels that convert after boot
+([Halo 3, After boot](../../games/h3/import.md#after-boot)), in queue order;
+`game_core::level_imports` holds them.
+
+- `levels`: each `game` (`halo3`), `level` (the stem), `state`
+  (`waiting`, `converting`, `done`, `failed` with `why`), `wanted` (a load
+  waits for it, so it goes first) and `line` (its conversion's last line).
+- `pending`: how many are waiting or converting. Empty `levels` when the
+  start left nothing for later (or `H2_IMPORT_WAIT=1`).
+
+```sh
+h2 agent store.imports
 ```

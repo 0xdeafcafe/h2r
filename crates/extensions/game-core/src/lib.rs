@@ -136,6 +136,8 @@ pub mod host_mem;
 pub mod host_perf;
 pub mod hot_glue;
 pub mod hud;
+#[cfg(feature = "desktop-runtime")]
+pub mod hud_damage;
 pub mod hud_inputs_set;
 pub mod hud_kit;
 pub mod hud_kit_world;
@@ -148,6 +150,7 @@ pub mod keyboard_glue;
 pub mod lab_takeover;
 pub mod layout_glue;
 pub mod level_boot;
+pub mod level_imports;
 pub mod lobby_mode;
 pub mod lobby_start;
 pub mod lobby_tabs;

@@ -23,7 +23,7 @@
 //! | `homes` | (optionally) per facet of the catalogue, the models this sandbox's objects carry that facet for, when more than the sandbox's own ([`crate::facets`]) |
 //! | `zoom_donors` | (optionally) weapon roles, most preferred first, whose HUD gives the zoom pieces a zooming weapon of another game lacks, among those that fit its zoom equally ([`crate::sandbox_zoom_hud`]); a role's row may say `no_zoom_hud: true` |
 //! | `zoom_labels` | (optionally) per weapon HUD tag path, the magnifications its baked zoom label widgets (`2x`, `5x`, `10x`) show, in zoom order; a foreign weapon whose own magnifications differ gets a copy of the HUD whose labels are a text widget drawing the held weapon's magnification ([`crate::sandbox_zoom_hud`]) |
-//! | `donors` | (optionally) per kind (`unit`, `weapon`), the role whose object fills a facet the ladder finds no role or alias for ([`crate::facets`], rung 4); per vehicle type (`vehicle.type1`, wheeled), the role whose drive a vehicle of that type with no role or alias takes (`vehicle.drive`, `sandbox_source::vehicle_drive`) |
+//! | `donors` | (optionally) per kind (`unit`, `weapon`), the role whose object fills a facet the ladder finds no role or alias for ([`crate::facets`], rung 4); per vehicle type (`vehicle.type1`, wheeled), the role whose drive a vehicle of that type with no role or alias takes (`vehicle.drive`, `sandbox_source::vehicle_drive`), or `none`: the sandbox has no vehicle to tune that type from, and such a vehicle is left with that named gap |
 //!
 //! [`Resolved::compose`] builds a sandbox from the parts of several by axis
 //! (docs/games/h1/asset-store.md, "Mixed sandboxes").
@@ -46,6 +46,11 @@ pub const SUFFIX: &str = ".sandbox.yaml";
 
 /// What a `keep` entry may be: placement kinds the swap leaves alone.
 pub const KEEP: &[&str] = &["scripted"];
+
+/// A `donors.vehicle.type<N>` row's word for a type the sandbox has no
+/// vehicle to tune from: a vehicle of that type is left with that named
+/// gap rather than failing the build.
+pub const NO_DONOR: &str = "none";
 
 /// A game, for the health model and the HUD of a build.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -718,6 +723,9 @@ impl Sandbox {
             }
             let named = match role.as_str() {
                 "player.multiplayer" | "player.campaign" => true,
+                // A vehicle type the sandbox has no donor for, said so
+                // (`vehicle_drive::NO_TYPE_DONOR`).
+                NO_DONOR => kind.starts_with("vehicle.type"),
                 "player.elite" => doc.player.elite.is_some(),
                 r => matches!(roles.get(r), Some(Row::Tag(_))),
             };
