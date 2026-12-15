@@ -165,6 +165,8 @@ pub struct Drawn {
     pub marked: bool,
     /// The view, guest pixels: left, top, right, bottom.
     pub window: [f32; 4],
+    /// The hits as the draw took them (its camera, its age), newest first.
+    pub lit: Vec<Lit>,
     /// The slots drawn, newest first.
     pub glows: Vec<Glow>,
     /// The overlay's cells.
@@ -210,9 +212,11 @@ pub fn overlay(mem: &dyn GuestMemory, user: u32, walks: &[walk::DefinitionWalk])
     if !(w > 0.0 && h > 0.0) {
         return None;
     }
-    let glows = glows(mem, user, w / h);
+    let lit = lit(mem, user, w / h);
+    let glows: Vec<Glow> = lit.iter().filter_map(|l| l.glow).take(damage_glow::SLOTS).collect();
     let cells = damage_glow::mesh([left, top, right, bottom], &glows);
     keep(user, |d| {
+        d.lit = lit;
         d.glows = glows.clone();
         d.cells = cells.len();
     });
@@ -239,6 +243,14 @@ pub fn rect(glow: &Glow, rect: [f32; 4]) -> [f32; 4] {
     [(cx - r).max(left), (cy - r).max(top), (cx + r).min(right), (cy + r).min(bottom)]
 }
 
+
+/// [`rect`] in a view `window` (guest pixels) as the same part of an
+/// output `out` the HUD's frame is stretched over: each axis scaled.
+pub fn rect_on(glow: &Glow, window: [f32; 4], out: [f32; 4]) -> [f32; 4] {
+    let r = rect(glow, window);
+    let (sx, sy) = ((out[2] - out[0]) / (window[2] - window[0]), (out[3] - out[1]) / (window[3] - window[1]));
+    [out[0] + (r[0] - window[0]) * sx, out[1] + (r[1] - window[1]) * sy, out[0] + (r[2] - window[0]) * sx, out[1] + (r[3] - window[1]) * sy]
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -263,6 +275,17 @@ mod tests {
         let v = shape(&m, 3, 511.5 / 1023.0);
         assert!((v - 0.6).abs() < 1e-3, "{v}: halfway between 0.4 and 0.8");
         assert_eq!(shape(&m, 9, 0.5), 0.5, "past the eight: linear");
+    }
+
+    /// The HUD's 640 by 480 frame stretched over 1280 by 720: a glow at the
+    /// right edge, 0.35 of the height, lands at x 944 to 1280, y 108 to 612.
+    #[test]
+    fn a_drawn_glow_maps_onto_the_output_the_frame_is_stretched_over() {
+        let g = Glow { centre: [4.0 / 3.0 / 2.0, 0.0], radius: 0.35, peak: 0.2, wash: 0.025, rgb: [0.9, 0.0, 0.0] };
+        let r = rect_on(&g, [0.0, 0.0, 640.0, 480.0], [0.0, 0.0, 1280.0, 720.0]);
+        for (got, want) in r.iter().zip([944.0, 108.0, 1280.0, 612.0]) {
+            assert!((got - want).abs() < 1e-2, "{r:?}");
+        }
     }
 
     #[test]

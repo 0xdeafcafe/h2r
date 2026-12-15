@@ -13,13 +13,15 @@
 //!   (`damage_flash::fade_drawn`), with their cover, or null;
 //! - `hits`: the user's hits of the last few seconds, newest first, each
 //!   with what the HUD's glow takes from it
-//!   (`render_bridge::native_hud::damage_glow::lit`);
-//! - `glows`: the slots a Halo-3-style HUD draws now (at most four);
+//!   (`render_bridge::native_hud::damage_glow::lit`), as the HUD's last draw
+//!   took them (its camera and window; `read_at`), or as they stand when the
+//!   HUD drew no glow;
+//! - `glows`: the slots that draw took (at most four);
 //! - `drawn`: what the HUD draw did on its last frame
 //!   (`damage_glow::drawn`), or null before one.
 //!
-//! A slot's `rect` is in the view's guest pixels and `rect_1280x720` in a
-//! 1280 by 720 view of the same aspect rule (height units), so a reading
+//! A slot's `rect` is in the view's guest pixels and `rect_1280x720` the same
+//! part of a 1280 by 720 output the view is stretched over, so a reading
 //! compares with a capture.
 
 use agent_proto::{RpcError, code, method};
@@ -57,7 +59,8 @@ fn flash_json(f: &Flash) -> Value {
     })
 }
 
-/// A slot in a view `view` (left, top, right, bottom) and in 1280 by 720.
+/// A slot in a view `view` (left, top, right, bottom, guest pixels) and on a
+/// 1280 by 720 output the view is stretched over.
 pub fn glow_json(g: &Glow, view: [f32; 4]) -> Value {
     let side = if g.centre[0].abs() < 1e-4 && g.centre[1].abs() < 1e-4 {
         "centre"
@@ -71,9 +74,9 @@ pub fn glow_json(g: &Glow, view: [f32; 4]) -> Value {
     json!({
         "side": side,
         "centre": g.centre, "radius": g.radius,
-        "peak_alpha": g.peak, "wash_alpha": g.wash, "rgb": g.rgb,
+        "alpha": g.peak, "wash_alpha": g.wash, "rgb": g.rgb,
         "rect": damage_glow::rect(g, view),
-        "rect_1280x720": damage_glow::rect(g, [0.0, 0.0, 1280.0, 720.0]),
+        "rect_1280x720": damage_glow::rect_on(g, view, [0.0, 0.0, 1280.0, 720.0]),
     })
 }
 
@@ -85,11 +88,11 @@ fn hit_json(l: &Lit, view: [f32; 4]) -> Value {
     };
     json!({
         "tick": l.hit.tick,
-        "age_s": l.age,
+        "age": l.age,
         "effect": format!("{:#010x}", l.hit.effect.raw()),
         "shielded": l.hit.shielded,
         "from_world": l.hit.from,
-        "from_view": l.view,
+        "direction": l.view,
         "source": source,
         "flash": flash,
         "strength": l.strength,
@@ -137,8 +140,19 @@ pub fn read(m: &dyn GuestMemory, user: u32) -> Value {
         .filter(|[l, t, r, b]| r > l && b > t)
         .unwrap_or([0.0, 0.0, 640.0, 480.0]);
     let aspect = (view[2] - view[0]) / (view[3] - view[1]);
-    let lit = damage_glow::lit(m, user, aspect);
-    let glows: Vec<Value> = lit.iter().filter_map(|l| l.glow).take(4).map(|g| glow_json(&g, view)).collect();
+    // The hits and slots as the HUD draw took them, with its camera and its
+    // window; the camera record between frames is not the view's. With no
+    // draw yet (no marker, another HUD), the hits as they stand.
+    let last = damage_glow::drawn(user).filter(|d| d.marked);
+    let (lit, glows, glow_view, read_at) = match &last {
+        Some(d) => (d.lit.clone(), d.glows.clone(), d.window, json!({ "from": "hud draw", "tick": d.tick })),
+        None => {
+            let lit = damage_glow::lit(m, user, aspect);
+            let glows: Vec<Glow> = lit.iter().filter_map(|l| l.glow).take(4).collect();
+            (lit, glows, view, json!({ "from": "now", "tick": damage_flash::now(m).ok() }))
+        }
+    };
+    let glows: Vec<Value> = glows.iter().map(|g| glow_json(g, glow_view)).collect();
     let flash = damage_flash::showing(m, user).ok().flatten().map(|s| {
         json!({
             "type": s.kind, "priority": s.priority, "fade": s.fade,
@@ -162,7 +176,8 @@ pub fn read(m: &dyn GuestMemory, user: u32) -> Value {
         "fade_drawn": damage_flash::fade_drawn(m).ok().flatten().map(|(mode, fraction, colour)| json!({
             "mode": mode, "fraction": fraction, "colour_argb": colour, "drawn": cover_json(mode, colour, fraction),
         })),
-        "hits": lit.iter().map(|l| hit_json(l, view)).collect::<Vec<_>>(),
+        "read_at": read_at,
+        "hits": lit.iter().map(|l| hit_json(l, glow_view)).collect::<Vec<_>>(),
         "glows": glows,
         "drawn": drawn,
     })

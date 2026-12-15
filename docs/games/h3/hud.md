@@ -237,13 +237,13 @@ effect draws Halo 2's flash and, under this HUD, Halo 3's default glow; a
 Halo 1 effect draws its own Halo 1 flash and the default glow.
 
 A hit from the right, from the tags (`impact_bullet_fast`, the battle
-rifle; `impact_bullet_slow` is the same at 0.5 s), on a 1280 by 720 view
+rifle; `impact_bullet_slow` is the same at 0.5 s), on the HUD's window
 under the Design mapping above:
 
 | | Full shield | Shield 0 |
 |---|---|---|
-| Edge | right, centred at (1280, 360) | the same |
-| Extent | radius 0.35 x 720 = 252 px: x 1028 to 1280, y 108 to 612 | the same |
+| Edge | right, centred on the window's right edge | the same |
+| Extent | radius 0.35 of the window's height: in a 640 by 480 window x 472 to 640, y 72 to 408; that window stretched over 1280 by 720, x 944 to 1280, y 108 to 612 (`hud.damage` `rect_1280x720`) | the same |
 | Colour | (0, 0.5, 0.75) | (0.9, 0, 0) |
 | Peak alpha | 0.5 x 0.4 = 0.2 at the edge point (0.158 two ticks in), 0.025 wash over the whole view | the same |
 | Duration | 0.6 s (18 ticks), fade 3: `x^2` of the part left (the table the image holds at 3, [damage-flash.md](../../engine/sim-objects/damage-flash.md)), so it is strongest at the hit and drops fast | the same |
