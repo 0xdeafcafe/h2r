@@ -104,8 +104,8 @@ mod tests {
         }
         g.put_u32(STREAM_HEAD, 0x10).put_u32(STREAM_END, 0x10);
         g.put_u32(agent + 0xc, 0x3000).put_u32(agent + 0x10, 2);
-        g.put_u32(0x3000, 7).put_u32(0x3008, 0x5007).put_u32(0x300c, 8).put_u32(0x3014, 0x5008);
-        g.put_u32(0x5007, 0x5100).put_u32(0x5008, 0x5100).put_u32(0x5110, 0x9010);
+        g.put_u32(0x3000, 7).put_u32(0x3008, 0x5004).put_u32(0x300c, 8).put_u32(0x3014, 0x5008);
+        g.put_u32(0x5004, 0x5100).put_u32(0x5008, 0x5100).put_u32(0x5110, 0x9010);
         g.put_u32(a, shape_a).put_u32(a + 8, 0x2400).put_u32(shape_a, 0x2b00).put_u32(0x2b18, 0x9018);
         g.put_u32(b, tree).put_u32(b + 8, 0x2700).put_u32(tree + 0xc, container);
         g.put_u32(container, 0x2a00).put_u32(0x2a34, 0x9034);
@@ -137,6 +137,6 @@ mod tests {
         });
         assert_eq!(run.result, Ok(Ret::new(0x10, 0x10)));
         let calls: Vec<(u32, Option<u32>)> = run.calls.iter().map(|c| (c.target, c.ecx)).collect();
-        assert_eq!(calls, [(0x9018, Some(shape_a)), (0x9034, Some(container)), (0x9010, Some(0x5007)), (0x9034, Some(container)), (0x9010, Some(0x5008))]);
+        assert_eq!(calls, [(0x9018, Some(shape_a)), (0x9034, Some(container)), (0x9010, Some(0x5004)), (0x9034, Some(container)), (0x9010, Some(0x5008))]);
     }
 }
