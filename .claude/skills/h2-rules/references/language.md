@@ -17,7 +17,7 @@ requires player.weapons, hud.message   // optional, at most 32, no repeats
 ```
 
 Then any order: `const`, `option`, `palette`, `enum`, `label`, `var`, `table`,
-`fn`, `on`.
+`fn`, `on`, `preset`.
 `//` starts a comment. A statement ends at a newline, `;` or `}`. Strings
 take `\"`, `\\` and `\n`. A number with a fraction (`0.5`, `1.25`) is a
 `fixed`; a whole number is an `int`. A number followed by `s` or `t` is a
@@ -33,7 +33,7 @@ Types (`rules::types::TABLE`): `slayer ctf assault oddball koth juggernaut
 territories` (the retail ones, each with a built-in script `uses` may name)
 and `party firefight siege`. `type`, `uses` and `points` are header
 words only at the start of a line; in a handler they are names. A script
-with `uses` holds header lines, `settings`, `quick` and `about` only.
+with `uses` holds header lines, `settings`, `quick`, `about` and presets only.
 `carrier`, `list` and `scoring` lines are refused (`header.retired`).
 
 Modules: `use "waves.rules"` alone on a top-level line reads that file's
@@ -43,6 +43,30 @@ header, a file is read once, a cycle is an error naming both files, and
 the most is 32 files and 256 KiB in all. `h2 rules check|build|run|sim|
 settings` and `h2 rules lsp` read the files beside the script; an error
 in a module prints with the module's path and its line.
+
+## Presets
+
+A preset is a named variant of the game type, a top-level block over the
+script's own `settings` ([rules-presets.md](../../../../docs/formats/rules/rules-presets.md)):
+
+```text
+preset "Pro" {
+    about "Fifty kills, no radar."   // optional, at most 150 characters
+    score_limit = 50                 // a row of rules::settings::TABLE
+    kill_points = 2                  // one of the script's options
+    pace = fast                      // an enum option: the value's name
+    setting_15 = 1                   // a record setting no row names
+}
+preset "Quick" { time_limit = 300s }
+```
+
+One line each, or `;` between them. A line names a settings row (checked
+as in `settings`), one of the script's options (its type and range), or
+`setting_<n>` (a whole number; a number a row names is `setting.raw`).
+At most 32 presets (`preset.many`); a name is 1 to 31 characters, no `|`,
+unique ignoring case (`preset.name`, `preset.twice`). Presets are not in
+the blob: adding one leaves the script's hash alone. `preset` is a header
+word only before a string; a handler may name a variable `preset`.
 
 ## Types
 

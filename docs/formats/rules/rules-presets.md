@@ -132,6 +132,8 @@ preset compiles back to the same preset
 
 ## Related
 
+- [rules-editors.md](rules-editors.md#what-the-editors-do): what the
+  language server and the grammars do in a preset block.
 - [rules-variants.md](../variants/rules-variants.md): the `settings`
   block, the record of a script.
 - [variants.md](../variants/variants.md): the record and `.h2variant`.

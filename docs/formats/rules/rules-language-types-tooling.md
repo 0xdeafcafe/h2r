@@ -69,6 +69,12 @@ not a front-end type: each row's kind (bool, int, seconds, choice,
 percent) says what it takes, and the checker folds it as it folds a
 constant.
 
+A preset's lines are checked as the settings block's, and an option's
+line against the option's type and range
+([rules-presets.md](rules-presets.md#the-block)). The editor reads the two
+blocks alike: completion, hover, definition, the outline, tokens and the
+formatter ([rules-editors.md](rules-editors.md#what-the-editors-do)).
+
 **Hover** shows a type on every name: `lead: player?`. Where the
 checker narrows it, a second line says so:
 ``Here `lead: player` (not none here: checked on line 41).``
