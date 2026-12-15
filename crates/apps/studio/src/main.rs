@@ -1567,10 +1567,16 @@ impl ApplicationHandler for Runner {
             _ => self.redraw.wake(std::time::Instant::now(), "input"),
         }
         match event {
-            WindowEvent::Resized(size) => win.resize(size.width, size.height),
+            // A new size is drawn in the same step of a live resize, so macOS
+            // never shows the last frame stretched to it.
+            WindowEvent::Resized(size) => {
+                win.resize(size.width, size.height);
+                win.window.request_redraw();
+            }
             WindowEvent::ScaleFactorChanged { .. } => {
                 let size = win.window.inner_size();
                 win.resize(size.width, size.height);
+                win.window.request_redraw();
             }
             WindowEvent::Focused(focused) if id == win.window.id() => {
                 win.studio.play.play.window_focus(&self.app, focused);

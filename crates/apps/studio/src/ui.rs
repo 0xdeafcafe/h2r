@@ -563,6 +563,8 @@ impl Studio {
     pub fn frame(&mut self, ui: &Ui, app: &mut App, api: &mut crate::api::Api, gpu: &mut Gpu<'_>) {
         use crate::perf::span;
         states::begin(self.fonts);
+        // The system's Reduce Motion snaps every transition (theme::motion).
+        theme::motion::set_reduced(theme::motion::system_reduced());
         app.tool_options.shown = None;
         // The Bitmaps canvas drawn in the frame before is the one a PNG
         // dropped now goes into (`Textures::png_drop`).
@@ -733,6 +735,14 @@ impl Studio {
         theme::float_shadows();
         // The text field being typed in keeps one steady outline.
         theme::active_field_ring();
+        // A popup or tooltip that opened fades in; then, while any
+        // transition is still under way, the next frame is drawn at full
+        // rate, and a settled window idles (docs/apps/studio/design-standards.md,
+        // "Motion").
+        theme::fade_floating();
+        if theme::motion::settle(ui) {
+            crate::perf::keep_drawing("motion");
+        }
         // The states drawn, and the buttons pressed on them.
         let (shown, fixes) = states::end();
         self.states = shown;

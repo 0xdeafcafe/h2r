@@ -165,18 +165,18 @@ pub fn head_tabs<'ui>(ui: &'ui Ui, glyph: &str, id: &str, names: &[&str], select
         let (clicked, hovered, held) = theme::press_box(ui, &label, [w, h]);
         record(Kind::Tab, &label);
         let dl = theme::paint();
-        if (hovered || held) && !on {
-            dl.add_rect([at, y + 2.0], [at + w, y + h - 2.0], if held { theme::PRESS } else { theme::HOVER })
-                .rounding(theme::CONTROL_R)
-                .filled(true)
-                .build();
+        if let Some(fill) = theme::eased_fill(None, (!on).then_some(theme::HOVER), (!on).then_some(theme::PRESS), hovered, held) {
+            dl.add_rect([at, y + 2.0], [at + w, y + h - 2.0], fill).rounding(theme::CONTROL_R).filled(true).build();
         }
         let medium = on.then(|| theme::push_medium(ui)).flatten();
         let shown_w = ui.calc_text_size(name)[0];
-        dl.add_text([(at + (w - shown_w) * 0.5).round(), ty], if on || hovered { theme::TEXT } else { theme::DIM }, name);
+        let ink = if on { theme::TEXT } else { theme::eased_ink(theme::DIM, theme::TEXT, hovered, held) };
+        dl.add_text([(at + (w - shown_w) * 0.5).round(), ty], ink, name);
         drop(medium);
         if on {
-            dl.add_rect([at + TAB_PAD, y + h - 2.0], [at + w - TAB_PAD, y + h], theme::ACCENT).filled(true).build();
+            let key = ui.get_id(&format!("##{id}-underline")).raw();
+            let (l, r) = theme::slid_span(ui, key, at + TAB_PAD, at + w - TAB_PAD);
+            dl.add_rect([l, y + h - 2.0], [r, y + h], theme::ACCENT).filled(true).build();
         }
         theme::nav_ring(ui);
         if clicked && !on {
@@ -432,6 +432,8 @@ pub fn segments(ui: &Ui, id: &str, options: &[Segment<'_>], selected: usize) -> 
         dl.add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + h - 0.5], theme::CONTROL_BORDER).rounding(theme::CONTROL_R).build();
     }
     let mut picked = None;
+    let pill = ui.get_id(&format!("##{id}-pill")).raw();
+    let layers = theme::Layers::split();
     for (i, o) in options.iter().enumerate() {
         if i > 0 {
             ui.same_line_with_spacing(0.0, 0.0);
@@ -442,22 +444,28 @@ pub fn segments(ui: &Ui, id: &str, options: &[Segment<'_>], selected: usize) -> 
         record(Kind::Tab, &label);
         let on = i == selected;
         let [ix, iy] = ui.item_rect_min();
-        let fill = match (held, on, hovered) {
-            (true, ..) => Some(theme::PRESS),
-            (_, true, true) => Some(theme::BOX_HOVER),
-            (_, true, _) => Some(theme::ACTIVE_CONTROL),
-            (_, _, true) => Some(theme::HOVER),
-            _ => None,
-        };
+        let fill = theme::eased_fill(
+            on.then_some(theme::ACTIVE_CONTROL),
+            Some(if on { theme::BOX_HOVER } else { theme::HOVER }),
+            Some(theme::PRESS),
+            hovered,
+            held,
+        );
         let dl = theme::paint();
         if let Some(fill) = fill {
-            dl.add_rect([ix + 2.0, iy + 2.0], [ix + sw - 2.0, iy + h - 2.0], fill)
-                .rounding(theme::CONTROL_R - 1.0)
-                .filled(true)
-                .build();
+            // The current segment's pill slides from the one picked before,
+            // under the labels.
+            let (l, r) = if on {
+                theme::slid_span(ui, pill, ix + 2.0, ix + sw - 2.0)
+            } else {
+                (ix + 2.0, ix + sw - 2.0)
+            };
+            layers.fills();
+            dl.add_rect([l, iy + 2.0], [r, iy + h - 2.0], fill).rounding(theme::CONTROL_R - 1.0).filled(true).build();
+            layers.labels();
         }
         let ty = text_y(ui, iy, h);
-        let ink = if on || hovered || held { theme::TEXT } else { theme::DIM };
+        let ink = if on { theme::TEXT } else { theme::eased_ink(theme::DIM, theme::TEXT, hovered, held) };
         dl.add_text([ix + SEG_PAD, ty], ink, o.0);
         if let Some(n) = o.1 {
             let at = ix + SEG_PAD + ui.calc_text_size(o.0)[0] + SEG_COUNT_GAP;
@@ -671,13 +679,14 @@ impl<'a> Row<'a> {
             return RowHit { clicked, double, hovered: over, min, max, trailing: self.trailing };
         }
         let dl = theme::paint();
-        let fill = match (self.selected, over, held) {
-            (_, _, true) => Some(if self.selected { theme::SELECT_PRESS } else { theme::PRESS }),
-            (true, true, _) => Some(theme::SELECT_HOVER),
-            (true, false, _) => Some(theme::SELECT),
-            (false, true, _) => Some(theme::HOVER),
-            _ => None,
-        };
+        let sel = self.selected;
+        let fill = theme::eased_fill(
+            sel.then_some(theme::SELECT),
+            Some(if sel { theme::SELECT_HOVER } else { theme::HOVER }),
+            Some(if sel { theme::SELECT_PRESS } else { theme::PRESS }),
+            over,
+            held,
+        );
         if let Some(fill) = fill {
             dl.add_rect(min, max, fill).filled(true).build();
         }

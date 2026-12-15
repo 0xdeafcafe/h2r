@@ -165,6 +165,15 @@ pub fn loading(ui: &Ui, state: &Loading) -> bool {
     if state.quiet {
         return false;
     }
+    // A load shorter than `LOADING_SHOW` never flashes its spinner: the
+    // line is held empty until then (docs/apps/studio/design-standards.md,
+    // "Motion"). One key per ID scope, so a step whose words change as it
+    // goes keeps its wait.
+    let shown = theme::motion::fade_ui(ui, ui.get_id("##loading").raw(), true, LOADING_SHOW, 0.0);
+    if shown < 1.0 {
+        ui.dummy([BAR_WIDTH, ui.text_line_height()]);
+        return false;
+    }
     match state.fraction {
         Some(fraction) => ui
             .progress_bar(fraction)
@@ -180,6 +189,9 @@ pub fn loading(ui: &Ui, state: &Loading) -> bool {
     ui.same_line();
     theme::button(ui, &format!("Cancel##state-cancel-{}", state.step), ButtonKind::Ghost)
 }
+
+/// How long a load runs before its spinner shows (seconds).
+pub const LOADING_SHOW: f32 = 0.15;
 
 /// [`loading`] for a step with no bar and no cancel.
 pub fn loading_step(ui: &Ui, step: &str) {
