@@ -110,7 +110,8 @@ impl App {
         ]
         .into_iter()
         .filter(|&t| match t {
-            ToolKind::Tags | ToolKind::Scripts | ToolKind::Scenario => map,
+            ToolKind::Tags => map || self.tool_dirty(t),
+            ToolKind::Scripts | ToolKind::Scenario => map,
             t => !undo || self.tool_dirty(t),
         })
         .map(EditOwner::Tool)
@@ -143,7 +144,10 @@ impl App {
                 ToolKind::Playlists => (self.hoppers.can_undo(), self.hoppers.can_redo()),
                 ToolKind::UiScreens => (self.ui_can_undo_redo(false), self.ui_can_undo_redo(true)),
                 ToolKind::Hud => self.hud.session.as_ref().map_or((false, false), |s| (s.can_undo(), s.can_redo())),
-                ToolKind::Tags => (self.tags.can_undo(), self.tags.can_redo()),
+                ToolKind::Tags => {
+                    let doc = self.shown_tags();
+                    (doc.can_undo(), doc.can_redo())
+                }
                 // The compiles into the map's scripts.
                 ToolKind::Scripts => self.scripts.edit.as_ref().map_or((false, false), |d| {
                     let (undo, redo) = d.depth();
@@ -231,6 +235,10 @@ impl App {
             EditOwner::Font => self.font_edit.open.as_ref().map_or("Fonts", |o| o.name.as_str()).to_owned(),
             EditOwner::Cinematic => self.cinematics.selected.clone().unwrap_or_else(|| "Cinematics".to_owned()),
             EditOwner::Tool(ToolKind::Scenario) => self.loaded_map().unwrap_or("Scenario").to_owned(),
+            // The Tags tool's own edits are the browsed maps'.
+            EditOwner::Tool(ToolKind::Tags) if self.tool_dirty(ToolKind::Tags) => {
+                format!("Tags \u{b7} {}", self.browse_unsaved().join(", "))
+            }
             EditOwner::Tool(tool) => tool.title().to_owned(),
         }
     }

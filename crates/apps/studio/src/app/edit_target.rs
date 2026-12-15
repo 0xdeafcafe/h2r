@@ -26,6 +26,12 @@
 //!
 //! Choosing another package writes nothing: the draft stays the draft, and
 //! the next Save files it in the package chosen then.
+//!
+//! A map browsed in the Tags tool (`app/tag_browse.rs`) is a second document
+//! on the same path ([`TagsOf::Browsed`]): its three layers, its draft
+//! lines, its Changes account and its Save are these, with the map it is
+//! of and new patches scoped to that map alone; only the session hand-off
+//! and the recovery file are the open map's.
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -145,19 +151,12 @@ pub struct EditState {
     pub(super) held_asset: Option<super::assets::CreateAsset>,
     pub(crate) new_tag: Option<super::assets::NewTagDraft>,
     held_save: Option<HeldSave>,
-    /// The map's tag document the notices below are for.
-    rev: Option<u64>,
-    /// Notices already shown, so each is said once.
-    said: BTreeSet<String>,
+    /// The open map's draft notes; a browsed map's are its own
+    /// (`tag_browse::Browse::notes`).
+    pub(super) open: DraftNotes,
     /// Save left edits a package cannot hold: the window offers Export
     /// map... for them (`App::take_export_offer`).
     export_offer: bool,
-    /// The last Save's receipt, for the document it saved.
-    pub(super) receipt: Option<SaveReceipt>,
-    /// What the last Save could not make Saved, by `(tag, line path)`: the
-    /// state the Changes account gives the line while the draft still
-    /// holds it.
-    pub(super) left: BTreeMap<(String, String), State>,
     /// A recovery file an earlier run left for the open map, set aside.
     pub(super) recovered: Option<PathBuf>,
     /// The open map's checkpoints (`app/tag_checkpoint.rs`).
@@ -169,6 +168,34 @@ pub struct EditState {
     /// (`App::tag_refusal`): the side panel's inspector says it under the
     /// tag's fields, so a refusal never needs another page.
     pub(super) refused: Option<(map::TagId, String)>,
+}
+
+/// What Save and the Changes account keep of one tag document's draft:
+/// the notices said, the last Save's receipt and what it left.
+#[derive(Default)]
+pub struct DraftNotes {
+    /// The document load the notes are for.
+    rev: Option<u64>,
+    /// Notices already shown, so each is said once.
+    said: BTreeSet<String>,
+    /// The last Save's receipt, for the document it saved.
+    pub(super) receipt: Option<SaveReceipt>,
+    /// What the last Save could not make Saved, by `(tag, line path)`: the
+    /// state the Changes account gives the line while the draft still
+    /// holds it.
+    pub(super) left: BTreeMap<(String, String), State>,
+}
+
+/// Which tag document an edit, a Save or the Changes account is of: the
+/// open map's (`App::tags`) or the map's browsed in the Tags tool
+/// (`App::tag_browse`; the open map's while none is). Both are edited,
+/// kept as a draft and saved the same way: Save files the draft as
+/// patches scoped to the document's map in the edit target, and the disc
+/// is never written (module docs).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TagsOf {
+    Open,
+    Browsed,
 }
 
 enum HeldSave {
@@ -248,7 +275,7 @@ pub(super) fn tag_by_ref(doc: &TagDoc, r: &str) -> Option<TagId> {
 
 /// A tag command on the document alone, as `App::run_map_tag` runs it,
 /// without handing the bytes to the session.
-fn run_on(doc: &mut TagDoc, action: TagAction) -> Result<(), String> {
+pub(super) fn run_on(doc: &mut TagDoc, action: TagAction) -> Result<(), String> {
     match action {
         TagAction::Write(w) => doc.write(w),
         TagAction::Block { tag, pair, layout, op } => doc.block_op(tag, pair, &layout, &op),
@@ -376,9 +403,60 @@ impl App {
     /// draft again: a refused command leaves the tags, the session's
     /// patches and the recovery file as they were.
     pub(crate) fn roll_back_tags(&mut self, mark: usize) {
-        if self.tags.undo_len() > mark {
-            self.tags.rollback(mark);
-            self.push_tag_patches();
+        self.roll_back_tags_of(TagsOf::Open, mark);
+    }
+
+    /// [`Self::roll_back_tags`] on document `of`.
+    pub(crate) fn roll_back_tags_of(&mut self, of: TagsOf, mark: usize) {
+        let of = self.resolve_of(of);
+        let doc = self.tags_of_mut(of);
+        if doc.undo_len() > mark {
+            doc.rollback(mark);
+            if of == TagsOf::Open {
+                self.push_tag_patches();
+            }
+        }
+    }
+
+    /// The document the Tags tool shows and edits: the browsed map's while
+    /// one is browsed, else the open map's.
+    pub(crate) fn shown_of(&self) -> TagsOf {
+        if self.tag_browse.is_some() { TagsOf::Browsed } else { TagsOf::Open }
+    }
+
+    /// `of`, the open map's when no map is browsed.
+    fn resolve_of(&self, of: TagsOf) -> TagsOf {
+        if self.tag_browse.is_some() { of } else { TagsOf::Open }
+    }
+
+    /// Tag document `of`.
+    pub(crate) fn tags_of(&self, of: TagsOf) -> &TagDoc {
+        match (of, &self.tag_browse) {
+            (TagsOf::Browsed, Some(b)) => &b.doc,
+            _ => &self.tags,
+        }
+    }
+
+    /// Tag document `of`, to change.
+    pub(crate) fn tags_of_mut(&mut self, of: TagsOf) -> &mut TagDoc {
+        match (of, &mut self.tag_browse) {
+            (TagsOf::Browsed, Some(b)) => &mut b.doc,
+            _ => &mut self.tags,
+        }
+    }
+
+    fn notes_of(&mut self, of: TagsOf) -> &mut DraftNotes {
+        match (of, &mut self.tag_browse) {
+            (TagsOf::Browsed, Some(b)) => &mut b.notes,
+            _ => &mut self.edits.open,
+        }
+    }
+
+    /// The map document `of` is of: the browsed map, else the session's.
+    pub(crate) fn map_of(&self, of: TagsOf) -> Option<String> {
+        match (of, &self.tag_browse) {
+            (TagsOf::Browsed, Some(b)) => Some(b.map.clone()),
+            _ => self.session.map_name().map(str::to_owned),
         }
     }
 
@@ -572,18 +650,27 @@ impl App {
     /// line cannot say named in the log once, as a notice: the change itself
     /// is done, and the command that made it is answered as done.
     pub(crate) fn doc_lines(&mut self, only: Option<TagId>) -> Lines {
-        if self.edits.rev != self.tags.for_rev {
-            self.edits.rev = self.tags.for_rev;
-            self.edits.said.clear();
-            self.edits.left.clear();
-            self.edits.receipt = None;
+        self.doc_lines_of(TagsOf::Open, only)
+    }
+
+    /// [`Self::doc_lines`] of document `of`.
+    pub(crate) fn doc_lines_of(&mut self, of: TagsOf, only: Option<TagId>) -> Lines {
+        let of = self.resolve_of(of);
+        let for_rev = self.tags_of(of).for_rev;
+        let notes = self.notes_of(of);
+        if notes.rev != for_rev {
+            notes.rev = for_rev;
+            notes.said.clear();
+            notes.left.clear();
+            notes.receipt = None;
         }
+        let doc = self.tags_of(of);
         let now = match only {
-            Some(tag) => edit_lines::of_one(&self.tags, tag),
-            None => edit_lines::of_doc(&self.tags),
+            Some(tag) => edit_lines::of_one(doc, tag),
+            None => edit_lines::of_doc(doc),
         };
         for why in &now.skipped {
-            if self.edits.said.insert(why.clone()) {
+            if self.notes_of(of).said.insert(why.clone()) {
                 self.notice(format!("needs Export map (no edit line says it): {why}"));
             }
         }
@@ -628,14 +715,22 @@ impl App {
         out
     }
 
-    /// Save the draft of the open map's tags, or of tag `only`, to package
+    /// Save the draft of document `of`'s tags, or of tag `only`, to package
     /// `pkg` (module docs). New patches reach `reach`, else the bench's
-    /// maps (`App::default_maps`). Answers the receipt, verified from the
-    /// package's build receipt for the open map; an `Err` is a package that
-    /// does not read (nothing was written).
-    pub(crate) fn save_tags(&mut self, pkg: &str, only: Option<TagId>, reach: Option<Maps>) -> Result<SaveReceipt, String> {
-        let map = self.session.map_name().ok_or("open a map first")?.to_owned();
-        let lines = self.doc_lines(only);
+    /// maps (`App::default_maps`), or for a browsed map that map alone.
+    /// Answers the receipt, verified from the package's build receipt for
+    /// the document's map; an `Err` is a package that does not read
+    /// (nothing was written).
+    pub(crate) fn save_tags(
+        &mut self,
+        of: TagsOf,
+        pkg: &str,
+        only: Option<TagId>,
+        reach: Option<Maps>,
+    ) -> Result<SaveReceipt, String> {
+        let of = self.resolve_of(of);
+        let map = self.map_of(of).ok_or("open a map first")?;
+        let lines = self.doc_lines_of(of, only);
         let mut list = self
             .patches_read(pkg)
             .map_err(|e| format!("{pkg}'s patches do not read, so nothing was saved: {e}"))?;
@@ -667,7 +762,15 @@ impl App {
         edits.retain(|e| !e.set.is_empty() || !e.block.is_empty());
         let scope: BTreeMap<String, Maps> = edits
             .iter()
-            .map(|e| (e.tag.clone(), reach.clone().unwrap_or_else(|| self.default_maps(&e.tag))))
+            .map(|e| {
+                let maps = reach.clone().unwrap_or_else(|| match of {
+                    // A browsed map's edit is that map's: the bench's
+                    // scope is the open map's.
+                    TagsOf::Browsed => Maps::Names(vec![map.clone()]),
+                    TagsOf::Open => self.default_maps(&e.tag),
+                });
+                (e.tag.clone(), maps)
+            })
             .collect();
         let maps_for = |tag: &str| scope.get(tag).cloned().unwrap_or_else(|| Maps::Names(vec![map.clone()]));
         let mut out = SaveReceipt {
@@ -735,8 +838,9 @@ impl App {
             }
         }
         for tag in &settled {
-            if let Some(id) = tag_by_ref(&self.tags, tag) {
-                self.tags.settle_tag(id);
+            let doc = self.tags_of_mut(of);
+            if let Some(id) = tag_by_ref(doc, tag) {
+                doc.settle_tag(id);
             }
         }
         // Saved changes of these tags that another package holds.
@@ -759,10 +863,13 @@ impl App {
             }
         }
         out.elsewhere = also.into_iter().map(|(p, n)| format!("also changed by {p} ({n})")).collect();
-        self.edits.left.retain(|(t, _), _| !settled.contains(t));
-        self.edits.left.extend(left);
-        self.edits.receipt = Some(out.clone());
-        self.sync_edit_lines();
+        let notes = self.notes_of(of);
+        notes.left.retain(|(t, _), _| !settled.contains(t));
+        notes.left.extend(left);
+        notes.receipt = Some(out.clone());
+        if of == TagsOf::Open {
+            self.sync_edit_lines();
+        }
         Ok(out)
     }
 
@@ -780,6 +887,27 @@ impl App {
         // First, before this document writes its own (empty) draft.
         self.set_aside_draft(&map);
         let was_dirty = self.session.is_dirty();
+        let mut doc = std::mem::take(&mut self.tags);
+        let failed = self.fold_saved(&mut doc, &map);
+        self.tags = doc;
+        self.push_tag_patches();
+        if !was_dirty {
+            self.session.mark_saved();
+        }
+        for why in failed {
+            self.notice(format!("not in Saved: {why}"));
+        }
+    }
+
+    /// Apply every patch the enabled local packages give `map`, in load
+    /// order as the build's receipt applies them, to `doc`, and fold the
+    /// result into its Saved layer: the open map's on open, a browsed map's
+    /// as it is browsed (`App::open_browse`). Answers what did not apply.
+    /// A document whose edits go to no package (a test's) is left alone.
+    pub(super) fn fold_saved(&mut self, doc: &mut TagDoc, map: &str) -> Vec<String> {
+        if !self.edits.armed {
+            return Vec::new();
+        }
         let mut failed = Vec::new();
         for pkg in self.stack_packages() {
             if self.patches_read(&pkg).map_or(true, |l| l.is_empty()) {
@@ -788,23 +916,17 @@ impl App {
             let Ok((list, receipt)) = self.patches_receipt(&pkg) else {
                 continue;
             };
-            let on_map = receipt.maps.iter().find(|(m, _)| m.eq_ignore_ascii_case(&map)).map(|(_, r)| r.clone());
+            let on_map = receipt.maps.iter().find(|(m, _)| m.eq_ignore_ascii_case(map)).map(|(_, r)| r.clone());
             for p in &list {
-                if verdict(&list, on_map.as_ref(), &p.id, &map).is_some() {
+                if verdict(&list, on_map.as_ref(), &p.id, map).is_some() {
                     continue;
                 }
                 let e = TagEdit { tag: p.tag.clone(), was: None, block: p.block.clone(), set: p.set.clone() };
-                failed.extend(apply_edit(&mut self.tags, &e).into_iter().map(|w| format!("{pkg} {}: {w}", p.id)));
+                failed.extend(apply_edit(doc, &e).into_iter().map(|w| format!("{pkg} {}: {w}", p.id)));
             }
         }
-        self.tags.fold_base();
-        self.push_tag_patches();
-        if !was_dirty {
-            self.session.mark_saved();
-        }
-        for why in failed {
-            self.notice(format!("not in Saved: {why}"));
-        }
+        doc.fold_base();
+        failed
     }
 
     /// A recovery file a run left for `map` (it did not end): set aside
@@ -865,11 +987,15 @@ impl App {
     }
 
     /// The Changes account (`app/tag_changes.rs`) of tag `only`, or of
-    /// every tag: each unsaved change of the draft, then, with `saved`,
-    /// each line the local packages give the open map.
+    /// every tag of the document the Tags tool shows: each unsaved change
+    /// of the draft, then, with `saved`, each line the local packages give
+    /// its map.
     pub fn tag_records(&mut self, only: Option<TagId>, saved: bool) -> Vec<Record> {
-        let lines = self.doc_lines(only);
+        let of = self.shown_of();
+        let lines = self.doc_lines_of(of, only);
         let target = self.patch_package(None);
+        let left = self.notes_of(of).left.clone();
+        let doc = self.tags_of(of);
         let mut out: Vec<Record> = lines
             .items
             .iter()
@@ -877,7 +1003,7 @@ impl App {
                 let key = (i.tag_ref.clone(), if i.kind == LineKind::Set { i.line.clone() } else { i.addr.path.as_str().to_owned() });
                 let state = match &i.needs_export {
                     Some(why) => State::NeedsExport(why.clone()),
-                    None => self.edits.left.get(&key).cloned().unwrap_or(State::Unsaved),
+                    None => left.get(&key).cloned().unwrap_or(State::Unsaved),
                 };
                 Record {
                     addr: i.addr.clone(),
@@ -887,14 +1013,14 @@ impl App {
                     state,
                     package: Some(target.clone()),
                     patch: None,
-                    owners: self.tags.owners(i.addr.tag, i.addr.at, i.addr.len).tags,
+                    owners: doc.owners(i.addr.tag, i.addr.at, i.addr.len).tags,
                 }
             })
             .collect();
         if !saved {
             return out;
         }
-        let Some(map) = self.session.map_name().map(str::to_owned) else {
+        let Some(map) = self.map_of(of) else {
             return out;
         };
         for pkg in self.stack_packages() {
@@ -902,8 +1028,9 @@ impl App {
                 continue;
             };
             let on_map = receipt.maps.iter().find(|(m, _)| m.eq_ignore_ascii_case(&map)).map(|(_, r)| r.clone());
+            let doc = self.tags_of(of);
             for p in &list {
-                let Some(tag) = tag_by_ref(&self.tags, &p.tag) else {
+                let Some(tag) = tag_by_ref(doc, &p.tag) else {
                     continue;
                 };
                 if only.is_some_and(|o| o != tag) {
@@ -915,7 +1042,7 @@ impl App {
                     Some(why) => State::Skipped(why),
                 };
                 for l in &p.set {
-                    let Ok(addr) = tag_api::addr(&self.tags, tag, &l.path) else {
+                    let Ok(addr) = tag_api::addr(doc, tag, &l.path) else {
                         continue;
                     };
                     // A field the draft changes again is its unsaved record.
@@ -923,10 +1050,10 @@ impl App {
                         continue;
                     }
                     let read = |b: Option<Vec<u8>>| b.map_or(serde_json::Value::Null, |b| serde_json::json!(::workspace::hex_text(&b)));
-                    let disc = read(self.tags.read_disc(tag, addr.at, addr.len));
-                    let now = read(self.tags.read(tag, addr.at, addr.len));
+                    let disc = read(doc.read_disc(tag, addr.at, addr.len));
+                    let now = read(doc.read(tag, addr.at, addr.len));
                     out.push(Record {
-                        owners: self.tags.owners(tag, addr.at, addr.len).tags,
+                        owners: doc.owners(tag, addr.at, addr.len).tags,
                         addr,
                         disc,
                         saved: serde_json::to_value(&l.value).unwrap_or_default(),
@@ -978,9 +1105,12 @@ impl App {
         Ok(out)
     }
 
-    /// The last Save's receipt for the open map's document.
+    /// The last Save's receipt for the document the Tags tool shows.
     pub fn save_receipt(&self) -> Option<&SaveReceipt> {
-        self.edits.receipt.as_ref()
+        match &self.tag_browse {
+            Some(b) => b.notes.receipt.as_ref(),
+            None => self.edits.open.receipt.as_ref(),
+        }
     }
 }
 

@@ -514,3 +514,77 @@ fn tag_changes_and_tag_save_over_the_api() {
     assert_eq!(v["changes"][0]["patch"], "p-0001");
     assert_eq!(v["changes"][0]["package"], "mine");
 }
+
+/// A map browsed in the Tags tool is edited as the open map is: `tag.set`
+/// stages a pending edit of that map (the Changes account and the
+/// unsaved-edits list hold it), Save files it in the edit target as a
+/// patch over that map alone, the map file and its Disc value stay as
+/// shipped, a fresh browse reads it as Saved, and setting the disc's
+/// value back takes it out of the package.
+#[test]
+fn a_browsed_maps_edit_is_pending_then_saved_over_it_and_the_disc_is_kept() {
+    let t = Temp::new("edit-browsed");
+    let mut app = open(&t, true);
+    // A sibling of the loose map stands in for the disc's shared.map.
+    let shared = t.0.join("shared.map");
+    std::fs::write(&shared, crate::app::tag_tests::map()).unwrap();
+    let shipped = std::fs::read(&shared).unwrap();
+    let api = Api::new();
+    api.call(&mut app, m::TAG_BROWSE, json!({"map": "shared"})).unwrap();
+    assert_eq!(app.browsing(), Some("shared"));
+    let tag = weap_ref(&app);
+    let speed = |app: &App| crate::app::tag_api::read_tag(app.shown_tags(), weap_id()).unwrap()["fields"]["speed"].clone();
+    let disc = |app: &App| {
+        let doc = app.shown_tags();
+        let at = doc.tag(weap_id()).unwrap().address;
+        doc.read_disc(weap_id(), at, 4).unwrap()
+    };
+
+    api.call(&mut app, m::TAG_SET, json!({"tag": tag, "path": "speed", "value": 4.0})).unwrap();
+    assert_eq!(speed(&app), json!(4.0));
+    // Pending: the Changes account and the unsaved-edits list hold it, and
+    // nothing is written yet.
+    let changes = api.call(&mut app, m::TAG_CHANGES, json!({"tag": tag})).unwrap();
+    assert_eq!(changes["unsaved"], json!(1), "{changes}");
+    let row = &changes["changes"][0];
+    assert_eq!((row["state"].as_str(), row["path"].as_str()), (Some("unsaved"), Some("speed")), "{row}");
+    assert_eq!((&row["disc"], &row["draft"]), (&json!(2.5), &json!(4.0)), "{row}");
+    assert!(app.tool_dirty(crate::app::ToolKind::Tags));
+    let rows = app.unsaved_rows();
+    assert!(
+        rows.iter().any(|(e, label)| *e == crate::app::pending_edits::PendingEdit::Tool(crate::app::ToolKind::Tags) && label.contains("shared")),
+        "{rows:?}"
+    );
+    assert!(!edits_path(&app).exists());
+    // The open map has none of it.
+    assert_eq!(crate::app::tag_api::read_tag(&app.tags, weap_id()).unwrap()["fields"]["speed"], json!(2.5));
+
+    save(&mut app);
+    // Saved to the overlay: one patch, over shared alone.
+    let list = ::workspace::patches::parse(&read(&edits_path(&app))).unwrap();
+    assert_eq!(list.len(), 1, "{list:?}");
+    assert_eq!(list[0].tag, tag);
+    assert_eq!(list[0].maps, ::content::package::Maps::Names(vec!["shared".into()]));
+    assert_eq!((list[0].set[0].path.as_str(), list[0].set[0].value.as_f64()), ("speed", Some(4.0)));
+    assert_eq!(app.save_receipt().map(|r| r.applied), Some(1));
+    assert_eq!(unsaved(&mut app), 0);
+    assert!(!app.tool_dirty(crate::app::ToolKind::Tags));
+    // The disc is untouched: the map file and the Disc value.
+    assert_eq!(std::fs::read(&shared).unwrap(), shipped);
+    assert_eq!(disc(&app), 2.5f32.to_le_bytes());
+
+    // A fresh browse reads the package's edit as Saved, over the disc.
+    api.call(&mut app, m::TAG_BROWSE, json!({})).unwrap();
+    assert!(app.browse_kept.is_empty(), "a saved browse is not kept");
+    api.call(&mut app, m::TAG_BROWSE, json!({"map": "shared"})).unwrap();
+    assert_eq!(speed(&app), json!(4.0));
+    assert_eq!(disc(&app), 2.5f32.to_le_bytes());
+    assert_eq!(unsaved(&mut app), 0);
+
+    // The disc's value again: Save takes the line out of the package.
+    api.call(&mut app, m::TAG_SET, json!({"tag": tag, "path": "speed", "value": 2.5})).unwrap();
+    save(&mut app);
+    let list = ::workspace::patches::parse(&read(&edits_path(&app))).unwrap_or_default();
+    assert!(list.iter().all(|p| p.set.iter().all(|l| l.path != "speed")), "{list:?}");
+    assert_eq!(std::fs::read(&shared).unwrap(), shipped);
+}

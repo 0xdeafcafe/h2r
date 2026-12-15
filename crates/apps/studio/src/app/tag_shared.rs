@@ -21,6 +21,8 @@ pub struct SharedAsk {
     pub others: Vec<String>,
     /// The edit, run again on **Edit both**.
     pub action: TagAction,
+    /// The document it is of: the open map's or a browsed map's.
+    pub of: super::edit_target::TagsOf,
 }
 
 /// The tag a tag edit writes, when it names one.
@@ -51,14 +53,14 @@ pub fn others_named(why: &str) -> Vec<String> {
 impl App {
     /// Hold `action`, which `why` refused as a write into shared data, for
     /// the tab to answer. Whether it was such a refusal.
-    pub(crate) fn hold_shared(&mut self, action: &TagAction, why: &str) -> bool {
+    pub(crate) fn hold_shared(&mut self, of: super::edit_target::TagsOf, action: &TagAction, why: &str) -> bool {
         if !why.starts_with(SHARED_PREFIX) {
             return false;
         }
         let Some(tag) = action_tag(action) else {
             return false;
         };
-        self.edits.shared_ask = Some(SharedAsk { tag, others: others_named(why), action: action.clone() });
+        self.edits.shared_ask = Some(SharedAsk { tag, others: others_named(why), action: action.clone(), of });
         true
     }
 
@@ -95,8 +97,8 @@ impl App {
             return;
         };
         if both {
-            self.tags.allow_shared(ask.tag);
-            self.run_map_tag(ask.action);
+            self.tags_of_mut(ask.of).allow_shared(ask.tag);
+            self.run_tag_on(ask.of, ask.action);
         }
     }
 

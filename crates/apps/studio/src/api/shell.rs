@@ -170,7 +170,7 @@ fn open(app: &mut App, p: &P) -> Reply {
         if app.browsing().is_some() {
             return Err(err(
                 code::REFUSED,
-                "a browsed map's tags are read-only: shell.open {\"map\": ...} opens the map first",
+                "a browsed map's tags open in place in the Tags tool, not as tabs (tabs are the open map's tags): shell.open {\"map\": ...} opens the map first",
             ));
         }
         Doc::Tag(super::tag_fields::resolve(app, p)?)

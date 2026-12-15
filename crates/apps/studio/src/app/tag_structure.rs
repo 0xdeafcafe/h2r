@@ -669,8 +669,8 @@ impl App {
         }
     }
 
-    /// Run a list command on the open map's tags as one undo step, through
-    /// the edit gate: what the bar, the table and `tag.block.*` run.
+    /// Run a list command on the tags the Tags tool shows (the open map's
+    /// or a browsed map's) as one undo step, through the edit gate: what the bar, the table and `tag.block.*` run.
     pub(crate) fn structure(&mut self, cmd: Command) -> Result<Outcome, String> {
         // Forge mode refuses tag edits, whoever asks (`app::forge_mode`).
         if self.forge_mode.on
@@ -678,10 +678,10 @@ impl App {
         {
             return Err(format!("Forge mode: {why}"));
         }
-        let label = step_label(&list(&self.tags, cmd.tag, &cmd.path)?, &cmd.op);
+        let label = step_label(&list(self.shown_tags(), cmd.tag, &cmd.path)?, &cmd.op);
         let mut outcome = None;
         self.tag_step(label, |app| {
-            outcome = Some(run(&mut app.tags, &cmd)?);
+            outcome = Some(run(app.shown_tags_mut(), &cmd)?);
             Ok(())
         })?;
         outcome.ok_or_else(|| "the command made no change".to_owned())

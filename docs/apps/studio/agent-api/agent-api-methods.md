@@ -822,10 +822,14 @@ Notes on some:
   known incoming links. `disc.favourite` pins or unpins a tag, and
   `disc.saved` lists favourites and recent visits. [Tag browsing](../editor-tags.md)
 - **Other maps and tag bundles.** `tag.browse {"map": "shared"}` shows
-  another map of the source in the Tags tool, read-only (`shared`,
+  another map of the source in the Tags tool (`shared`,
   `single_player_shared`, `mainmenu`, any level); `tag.browse {}` goes
-  back to the open map. `tag.list`, `tag.read`, `tag.set` (refused),
-  `tag.resources` and `tag.export` then work on the browsed map;
+  back to the open map. `tag.list`, `tag.read`, `tag.set`, `tag.reset`,
+  `tag.block.*`, `tag.reference {clear}`, `tag.changes`, `tag.save`,
+  `tag.resources` and `tag.export` then work on the browsed map: its
+  edits are a draft of its own, and `doc.save` (File > Save) files them
+  in the edit target (else `scratch`) as patches over that map alone,
+  never into its file ([editor-tags.md](../editor-tags.md#browsing-other-maps-and-where-tags-live));
   `tag.tree`, `tag.refs` and `tag.read {"raw": true}` use the open map.
   `tag.list` searches the inspected map (`query`: words each in
   `group:name`; `path`: a folder) and marks each tag with `elsewhere`

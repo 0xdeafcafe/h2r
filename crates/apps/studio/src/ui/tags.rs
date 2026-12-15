@@ -559,12 +559,10 @@ pub fn fields(
 /// Why this tag cannot be edited here, whole on a band over the form (the
 /// head's write chip says **Read only** and keeps the reason in its
 /// tooltip), then **Edit in a map** where a map can write it. A browsed
-/// map's tag has no band: the chip names the map browsed.
+/// map's tags are edited as the open map's are.
 fn access_band(ui: &Ui, app: &mut App, st: &mut TagsUi, t: &TagEntry, key: &TagKey, actions: &mut Vec<Action>) {
-    let browsing = app.browsing().is_some();
     match &t.access {
         Access::Edit => {}
-        Access::Read(_) if browsing => {}
         Access::Read(why) => {
             super::controls::view_state(ui, super::controls::ViewState::ReadOnly, "Read only here", why, None);
             if *why == crate::app::tag_doc::TOO_SHORT {
@@ -575,7 +573,7 @@ fn access_band(ui: &Ui, app: &mut App, st: &mut TagsUi, t: &TagEntry, key: &TagK
             super::controls::view_state(ui, super::controls::ViewState::ReadOnly, "Not editable here", why, None);
         }
     }
-    if t.access != Access::Edit || browsing {
+    if t.access != Access::Edit {
         edit_elsewhere(ui, app, st, key, actions);
     }
 }
@@ -1419,7 +1417,7 @@ impl<'a> TagHeader<'a> {
                 .map_or_else(|| path.to_owned(), |edits| format!("{path} · {edits}")),
         ];
         if let Some(map) = &self.browsed {
-            lines.push(format!("in {map}, browsed read-only"));
+            lines.push(format!("in {map}, browsed"));
         }
         lines.extend(self.bsp.iter().chain(&self.shared).cloned());
         if let Some(link) = self.link {

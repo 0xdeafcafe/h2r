@@ -481,7 +481,8 @@ impl App {
 
     /// The tag the owner is looking at, as `<group>:<path>`, with its
     /// context: the front tag tab, else the Tags tool's selection. `None`
-    /// with no editable tag (a browsed map's tags are read-only).
+    /// with no tag of the open map (the chat's edits are steps of the open
+    /// map's document, `app/agent_edit.rs`; a browsed map's are not).
     pub fn active_tag_context(&self) -> Option<(String, EditContext)> {
         if self.browsing().is_some() {
             return None;
