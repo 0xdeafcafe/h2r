@@ -250,6 +250,48 @@ visible.
 | **Error** in red with no cause or next step | `view_state` with the cause and an action, or `field_note` under the field |
 | A **Saved** word or badge of the view's own | The header's write chip |
 
+## Drawer panels
+
+The six drawer panels (Console, Problems, Jobs, Pending edits, Imports,
+Review) share one shape, built from `ui/controls/drawer.rs`. A panel
+draws a head, then a body of rows under section heads, or its one empty
+state.
+
+```text
+⚠ Problems (3)  3 errors          [All 4|Checks 1|UI 3|HUD 0]          Notes ◯  [↻ Check]
+──────────────────────────────────────────────────────────────────────────────────────────
+ Checks 1 ─────────────────────────────────────────────────────────────────────────────
+▌⚠  Image missing                                                        UI · screen/0
+ ▸ ⚠  Bitmap too large                                       Checks · 4 occurrences
+    ✓  Sierra 117                                     Done · 1:01   [☑] [maps: 1] [Revert]
+```
+
+| Part | Call | Rule |
+|---|---|---|
+| Mark | `drawer::mark` | The panel's glyph, count and the count's tone. The footer tab and the head both read it, so they never disagree |
+| Head | `drawer::head` | The mark's glyph in the accent, the title in Medium, the count in the footer's pill. Then, in reading order, the summary, the filter, a search; the commands end at the right edge. A part that does not fit starts a line of its own. `Head::end` rules the head off across the pane |
+| Summary | `Head::summary` | Passive counts, dot separated, each in its tone (`3 errors · 1 warning`) |
+| Filter | `Head::filter` | One well of text segments, the current one raised, each with its row count. Segments that do not fit become a menu (**Source: UI 3 ▾**). Segment ids are `{id}-{i}` |
+| Commands | `Head::actions`, `Act` | Buttons, switches and passive notes at the right edge. One primary at most |
+| Section | `drawer::section` | A row-high head inside the body: the title in Medium dim, the faint count, a hairline |
+| Row | `drawer::Row` | `row_h` high, square, the control inset. A glyph in its tone, the title (cut, whole on hover), a faint detail at the right. Hover fill under the pointer; selected is the select fill with a 2 pt accent rule at the left. A row that folds others has a chevron; the rows it folds are indented one glyph column. A running job's row sweeps a 2 pt bar along its foot |
+| Row controls | `Row::trailing`, `RowHit::trailing`, `RowHit::end` | A row's own controls (a switch, **Revert**, **Review**) sit at its right in room the row leaves; the row's hover covers them |
+| Empty | `drawer::empty` | One state for the panel, centred in the body: glyph, bold title, a dim hint naming the next step and at most one button |
+
+| Pattern | Rule | Examples |
+|---|---|---|
+| Two panes side by side | Both heads share a height, so their rules line up. The second pane's head may be bare: no title, only its filter | Console's Log and Terminal |
+| A list and its item | The list's rows on the left and the item beside them where the item is a glance. Where the item is a page of its own, it takes the panel's place under a head whose **‹ Maps** goes back | Review and Jobs; Imports |
+| One Copy | A log has one Copy button at the head's right: **Copy 3 lines** while lines are picked, else **Copy all**. Its right edge stays put as its words change. A click on the one row picked, or Escape, lets the pick go | Log, a job's output |
+| Rows touch | Log rows have no gap between them, so a picked run is one band | Log, a job's output |
+
+The footer's tab for an open panel has the accent glyph, the Medium label
+and the accent underline; its count is the head's pill. Code:
+`ui/frame/footer.rs`, `ui/problems.rs`, `ui/review.rs`, `ui/console.rs`,
+`ui/console/jobs.rs`, `ui/console/log.rs`, `ui/patches.rs`,
+`ui/play.rs` (`patches_window`), `ui/imports_panel.rs`, `ui.rs`
+(`log_window`).
+
 ## Toolbar controls
 
 | Element | Treatment |
