@@ -2975,6 +2975,41 @@ points! { ALL;
     OBJECT_NODES_NOTIFY @ 0x000b_e1d0: [fn(object: eax) ret 0], Hot; "docs/engine/sim-objects/object-update.md";
     /// The physics component's transform and velocities into the object.
     OBJECT_COMPONENT_TRANSFORM @ 0x000b_c5e0: [fn(object: stack 0) ret 4], Hot; "docs/engine/sim-objects/object-update.md";
+    // The post-update shell's and the node matrices' callees (`sim_objects::post_pose`).
+    /// Whether the component's rigid body moved this tick.
+    PHYSICS_COMPONENT_MOVED @ 0x001d_1c10: [fn(record: esi) -> al ret 0], Hot; "docs/engine/sim-objects/object-update.md";
+    /// Whether the component has a transform to give (`eax` its rigid body count).
+    PHYSICS_COMPONENT_HAS_TRANSFORM @ 0x001d_1ca0: [fn(bodies: eax, record: edi) -> al ret 0], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The component's transform into a `34`-byte matrix.
+    PHYSICS_COMPONENT_TRANSFORM @ 0x001d_4360: [fn(record: edi, out: stack 0) ret 4], Hot; "docs/engine/sim-objects/object-update.md";
+    /// A world forward and up made relative to the object's parent node.
+    OBJECT_BASIS_TO_PARENT @ 0x000b_91d0: [fn(object: eax, forward: esi, up: edi) ret 0], Hot; "docs/engine/sim-objects/object-update.md";
+    /// A rigid body's linear velocity into `out`.
+    RIGID_BODY_LINEAR_VELOCITY @ 0x001d_09d0: [fn(index: eax, out: ecx, record: edx) ret 0], Hot; "docs/engine/sim-objects/object-update.md";
+    /// A rigid body's angular velocity into `out`.
+    RIGID_BODY_ANGULAR_VELOCITY @ 0x001d_0ad0: [fn(index: eax, out: ecx, record: edx) ret 0], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The component settles (body `+c0` bit 11).
+    PHYSICS_COMPONENT_SETTLE @ 0x001d_96d0: [fn(component: eax) ret 0], Hot; "docs/engine/sim-objects/object-update.md";
+    /// Whether the object is being removed.
+    OBJECT_REMOVING @ 0x000b_9ce0: [fn(object: ecx) -> al ret 0], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The object's own lights (body `+04` bit 6).
+    OBJECT_LIGHTS_REFRESH @ 0x000c_1720: [fn(object: stack 0, lights: stack 1, lists: stack 2) ret 12], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The object's node matrices and their count (written at `count`).
+    OBJECT_NODE_MATRICES_OF @ 0x000b_8c00: [fn(object: eax, count: stack 0) -> eax ret 4], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The type nodes dispatch: slot `+74` of every ancestry level.
+    OBJECT_TYPE_NODES @ 0x0010_9140: [fn(object: ebx, count: stack 0, matrices: stack 1) ret 8], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The physics component's nodes into the keep mask.
+    PHYSICS_COMPONENT_NODES @ 0x001d_3920: [fn(component: stack 0, mask: stack 1, scale: stack 2) ret 12], Hot; "docs/engine/engine/pose-callees.md";
+    /// Each skeleton node's default rotation and translation into its orientation record.
+    SKELETON_SEED_ORIENTATIONS @ 0x0016_d940: [fn(definition: stack 0, out: stack 1) ret 8], Hot; "docs/engine/engine/pose-callees.md";
+    /// The animation's orientations (`bd090`'s animate).
+    OBJECT_ANIMATE @ 0x000b_db60: [fn(count: eax, mask: ecx, object: edx, skeleton: stack 0, animation: stack 1, out: stack 2) ret 12], Hot; "docs/engine/sim-objects/object-update.md";
+    /// An animation channel's graph entry.
+    ANIMATION_CHANNEL_GRAPH @ 0x001c_6440: [fn(channel: ecx) -> eax ret 0], Hot; "docs/engine/engine/pose-callees.md";
+    /// The object's motion position (`al` 1 when it gave one).
+    OBJECT_MOTION_POSITION @ 0x000a_98b0: [fn(object: ecx, out: esi) -> al ret 0], Hot; "docs/engine/engine/pose-callees.md";
+    /// The object's motion basis (`al` 1 when it gave one).
+    OBJECT_MOTION_BASIS @ 0x000a_9940: [fn(object: ecx, up: esi, forward: edi) -> al ret 0], Hot; "docs/engine/engine/pose-callees.md";
     /// Set position, forward and up (any may be null); `al` 0 when a position was outside the world.
     OBJECT_SET_TRANSFORM @ 0x000b_7430: [fn(object: stack 0, position: stack 1, forward: stack 2, up: stack 3, connect: stack 4, refresh: stack 5, notify: stack 6, value: stack 7, keep: stack 8) -> al ret 36], Hot; "docs/engine/sim-objects/object-update.md";
     /// Set linear and angular velocity (either may be null); `quiet` skips the replication mark.
