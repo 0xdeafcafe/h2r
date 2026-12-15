@@ -34,6 +34,14 @@ const EXIT: u32 = 0xffff_fffc;
 const STUB: u32 = 0x0060_0fe0;
 const LOG: u32 = 0x0075_f000;
 
+/// The return sites of the removal's listener calls (`0x00318e60`'s world,
+/// entity and constraint walks): a stub called there does not reject.
+const REMOVAL_SITES: [u32; 3] = [0x0031_83e3, 0x0031_5db4, 0x0031_82d1];
+/// A stub listener's `+0x04` bit: called from the removal on guest memory,
+/// it points the constraint's island past guest memory, so the removal
+/// declines after that call.
+const UNLINK_STRANDS: u32 = 0x400;
+
 const MANAGER: u32 = 0x0075_0000;
 const M_VTABLE: u32 = 0x0075_0200;
 const WORLD: u32 = 0x0075_0400;
@@ -152,7 +160,7 @@ fn stub(m: &mut FlatMemory, this: u32, esp: u32) {
         return;
     }
     let does = m.read_u32(this + 4).unwrap();
-    if does & 1 != 0 {
+    if does & 1 != 0 && !REMOVAL_SITES.contains(&ret) {
         word(m, arg + commit::event::REJECT, 1);
     }
     if does & 2 != 0 {
@@ -533,8 +541,11 @@ fn stub_guest(g: &mut runtime::Guest, cpu: &mut runtime::CpuAbi, esp: u32) {
         cpu.eax = get(g, MANAGER);
     } else {
         let does = get(g, this + 4);
-        if does & 1 != 0 {
+        if does & 1 != 0 && !REMOVAL_SITES.contains(&ret) {
             g.set_u32(arg + commit::event::REJECT, 1).unwrap();
+        }
+        if does & UNLINK_STRANDS != 0 && REMOVAL_SITES.contains(&ret) {
+            g.set_u32(MANAGER + commit::manager::CONSTRAINT + 0x14, PAST_RAM).unwrap();
         }
         if does & 2 != 0 {
             let entry = get(g, this + 8);
@@ -1083,6 +1094,171 @@ fn a_decline_after_an_effect_call_strands_the_call() {
         assert_eq!((regs.ebx, regs.ebp, regs.esi, regs.edi, regs.esp), (0x1111, 0x2222, 0x3333, 0x4444, STACK + 0x14), "{why}: kept, ret 0x10");
         assert!(flat(&g, &base).bytes == held.bytes, "{why}: nothing of the declined advance written");
         assert_eq!(g.u32(FX_LOG).unwrap(), 1, "{why}: the one effect call made");
+    }
+}
+
+// The manager's removal answered in Rust by the arm (`M_VTABLE + 8` the
+// image's `0x00318e60`, `sim_havok::halo::resume::removal`): a listener it
+// does not transcribe is a `Next::Guest` at retail's stack inside the
+// removal, made here by [`stub_guest`] as the runtime would make it; the
+// lifted side runs `0x00318e60` with the same stubs answered in place.
+
+use sim_havok::halo::removal::MANAGER_REMOVE;
+
+/// A first point whose world contact walk meets a stub listener with
+/// `does` (appended, so the walk calls it first; the only one when
+/// `alone`), the manager's removal the image's and the world's constraint
+/// listeners stubs at `vt[+0x0c]` too.
+fn removal_world(r: &mut Rng, m: &mut FlatMemory, class: u32, does: u32, alone: bool) {
+    first_world(r, m, class);
+    word(m, M_VTABLE + 8, MANAGER_REMOVE);
+    word(m, L_VTABLE + 0x0c, STUB);
+    if alone {
+        word(m, WORLD + 0xb8, 0);
+    }
+    let l = LISTENERS + 0x20 * 16;
+    let data = m.read_u32(WORLD + 0xb4).unwrap();
+    let count = m.read_u32(WORLD + 0xb8).unwrap();
+    word(m, l, L_VTABLE);
+    word(m, l + 4, does);
+    word(m, l + 8, data + 4 * count);
+    word(m, data + 4 * count, l);
+    word(m, WORLD + 0xb8, count + 1);
+}
+
+/// A call out the removal answered in Rust left at `call`, made by
+/// [`stub_guest`]: the stub's convention (thiscall, one argument, `ret 4`)
+/// at one of the removal's walk sites.
+fn removal_call(g: &mut runtime::Guest, cpu: &mut runtime::CpuAbi, call: GuestCall, why: &str) {
+    assert_eq!((call.target, call.pop), (STUB, 4), "{why}: the stub's convention");
+    assert!(REMOVAL_SITES.contains(&call.ret), "{why}: a site the removal names: {call:x?}");
+    assert_eq!((cpu.esp, cpu.ecx), (call.esp + 4, call.ecx), "{why}: esp and ecx at the call out");
+    assert_eq!(g.u32(call.esp).unwrap(), call.ret, "{why}: retail's return address");
+    cpu.esp = call.esp;
+    stub_guest(g, cpu, call.esp);
+    cpu.ecx = 0xdead_0001;
+    cpu.edx = 0xdead_0002;
+}
+
+/// The arm to its return as [`drive_arm`], the removal's calls out made by
+/// [`removal_call`]. How it ended and the removal's calls out; `None` when
+/// the removal's port declined before any and went to the guest whole.
+fn drive_removal(g: &mut runtime::Guest, cpu: &mut runtime::CpuAbi, why: &str) -> Option<(Committed, u32)> {
+    let (mut drive, mut next) = Drive::begin(cpu, g).unwrap_or_else(|f| panic!("{why}: declined {f:?}"));
+    let mut out = 0;
+    loop {
+        match next {
+            Next::Done(done) => return Some((done, out)),
+            Next::Call(call) if call.target == MANAGER_REMOVE => return None,
+            Next::Call(call) => {
+                assert_eq!((cpu.esp, cpu.ecx, call.target), (call.esp + 4, call.this, STUB), "{why}: esp, ecx and the target");
+                cpu.esp = call.esp;
+                stub_guest(g, cpu, call.esp);
+                cpu.ecx = 0xdead_0001;
+                cpu.edx = 0xdead_0002;
+            }
+            Next::Guest(call) => {
+                removal_call(g, cpu, call, why);
+                out += 1;
+            }
+        }
+        next = drive.resume(cpu, g).unwrap_or_else(|f| panic!("{why}: declined {f:?} after {} calls", drive.calls));
+    }
+}
+
+/// A first point of each class rejected by a stub listener, the removal
+/// answered in Rust: its world walk meets the stub listeners again (the
+/// rejecting one first), each a `Next::Guest` inside the removal with
+/// retail's stack, and the registers and every byte outside the dead stack
+/// (the stub log with each call's `esp` and return address included) equal
+/// the lifted call's, `0x00318e60` and its walks run in the interpreter.
+#[test]
+fn the_arm_runs_the_removal_in_rust_with_its_calls_out_as_the_lifted_call() {
+    let Some((image, base)) = ram() else { return };
+    let mut code = code(image);
+    for f in [0x318e60, 0x3183b0, 0x315d90, 0x31bc90, 0x30ca30, 0x3182b0, 0x316060, 0x279740, 0x315fb0] {
+        code.prime(f);
+    }
+    let (mut removed, mut handed, mut out) = (0, 0, 0);
+    for seed in 0..96u64 {
+        let mut r = Rng(0x318e_6000 + seed);
+        let mut mem = base.clone();
+        removal_world(&mut r, &mut mem, CLASSES[(seed % 3) as usize], 1, false);
+        stack(&mut mem);
+        let fpu = fpu(seed);
+        let why = format!("seed {seed} {fpu:x?}");
+        let mut g = guest(&mem);
+        let mut regs = entry_cpu(fpu);
+        let Some((done, calls_out)) = drive_removal(&mut g, &mut regs, &why) else {
+            handed += 1;
+            continue;
+        };
+        let mut cpu = lifted::cpu::to_interp(&entry_cpu(fpu));
+        cpu.eip = commit::ADD;
+        run(&mut code, &mut cpu, &mut mem);
+        let after = lifted::cpu::from_interp(&cpu);
+        assert!(matches!(done, Committed::Rejected { .. }), "{why}: the stub rejects: {done:x?}");
+        assert_eq!(regs.eax, after.eax, "{why}: rejected");
+        assert_eq!((regs.ebx, regs.ebp, regs.esi, regs.edi, regs.esp), (0x1111, 0x2222, 0x3333, 0x4444, STACK + 0x14), "{why}: kept, ret 0x10");
+        let mut model = flat(&g, &base);
+        clear_frame([&mut mem, &mut model]);
+        assert_eq!(first_difference(&mem, &model), None, "{why}: first different byte");
+        assert!(calls_out >= 1, "{why}: the rejecting listener is called from the removal");
+        removed += 1;
+        out += calls_out;
+    }
+    assert!(removed > 32, "removed {removed} handed over {handed} calls out {out}");
+}
+
+/// The removal declining after its first call out has run (the stub
+/// points the constraint's island past guest memory): the decline comes
+/// after a guest call, so the arm cannot hand the removal to the guest.
+/// Through `parity::commit_resume` it is counted as stranded, logged as a
+/// gap (a panic under `H2_GAPS=panic`, caught here), and the call returns
+/// as a full manager's does, nothing of the declined advance written.
+#[test]
+fn a_decline_after_a_removal_call_out_strands_the_call() {
+    let Some((_, base)) = ram() else { return };
+    for seed in 0..12u64 {
+        let mut r = Rng(0x318e_6f00 + seed);
+        let mut mem = base.clone();
+        removal_world(&mut r, &mut mem, CLASSES[(seed % 3) as usize], 1 | UNLINK_STRANDS, true);
+        stack(&mut mem);
+        let fpu = fpu(seed);
+        let why = format!("seed {seed} {fpu:x?}");
+        let mut g = guest(&mem);
+        let mut cpu = entry_cpu(fpu);
+        let (mut drive, mut next) = Drive::begin(&mut cpu, &mut g).unwrap_or_else(|f| panic!("{why}: declined {f:?}"));
+        loop {
+            match next {
+                Next::Call(call) => {
+                    assert_ne!(call.target, MANAGER_REMOVE, "{why}: the removal is answered in Rust");
+                    cpu.esp = call.esp;
+                    stub_guest(&mut g, &mut cpu, call.esp);
+                    next = drive.resume(&mut cpu, &mut g).unwrap_or_else(|f| panic!("{why}: declined {f:?}"));
+                }
+                Next::Guest(call) => {
+                    removal_call(&mut g, &mut cpu, call, &why);
+                    break;
+                }
+                Next::Done(_) => panic!("{why}: returned before the removal's call out"),
+            }
+        }
+        let held = flat(&g, &base);
+        let mut again = drive.clone();
+        let mut regs = cpu;
+        assert_eq!(again.resume(&mut regs, &mut g).err(), Some(commit::Fallback::Memory), "{why}: the replay past the call declines");
+        assert!(flat(&g, &base).bytes == held.bytes, "{why}: a declined resume writes nothing");
+        let stranded = parity::commit_counts().1;
+        let mut regs = cpu;
+        let got = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| parity::commit_resume(&mut drive, &mut regs, &mut g)));
+        assert!(parity::commit_counts().1 > stranded, "{why}: counted as stranded");
+        if let Ok(next) = got {
+            assert_eq!(next, CommitNext::Return { target: EXIT }, "{why}: the call returns");
+        }
+        assert_eq!(regs.eax, B | 0xffff, "{why}: a full manager's eax");
+        assert_eq!((regs.ebx, regs.ebp, regs.esi, regs.edi, regs.esp), (0x1111, 0x2222, 0x3333, 0x4444, STACK + 0x14), "{why}: kept, ret 0x10");
+        assert!(flat(&g, &base).bytes == held.bytes, "{why}: nothing of the declined advance written");
     }
 }
 
