@@ -74,12 +74,12 @@ fn sx16<H: GuestMem + ?Sized>(h: &H, at: u32) -> u32 {
 }
 
 /// The channels block: body plus the word at `+33e`.
-fn channels<H: GuestMem + ?Sized>(h: &H, body: u32) -> u32 {
+pub(crate) fn channels<H: GuestMem + ?Sized>(h: &H, body: u32) -> u32 {
     body.wrapping_add(sx16(h, body.wrapping_add(0x33e)))
 }
 
 /// The animation block: body plus the word at `+12a`.
-fn anim_block<H: GuestMem + ?Sized>(h: &H, body: u32) -> u32 {
+pub(crate) fn anim_block<H: GuestMem + ?Sized>(h: &H, body: u32) -> u32 {
     body.wrapping_add(sx16(h, body.wrapping_add(0x12a)))
 }
 

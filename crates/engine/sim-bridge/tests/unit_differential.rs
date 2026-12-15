@@ -420,8 +420,8 @@ mod anim {
         let c = |target, args, regs, masks, reads| Callee { target, args, regs, masks, reads };
         vec![
             // `113910`, `10eef0`, `10eea0`, `10ee70`, `111010`, `10ee20`,
-            // `110fc0`, `10dc70` and `10eaf0` are Rust on the typed side
-            // (`sim_units::anim_leaves`) and the lifted bodies on the other:
+            // `110fc0`, `10dc70`, `10eaf0` and `1103a0` are Rust on the typed
+            // side (`sim_units::anim_leaves`) and the lifted bodies on the other:
             // their own callees are the stubs (`1d9320`, `c7070`, `1ce180`).
             c(0x1d9320, 0, &[ECX], &[], &[]),
             // `1daea0` (the clip's element) is the lifted body on one side and
@@ -451,7 +451,6 @@ mod anim {
             c(0xa7670, 0, &[EAX], &[], &[]),
             c(0xd6bc0, 1, &[], &[], &[]),
             c(0xc7070, 0, &[ECX], &[], &[]),
-            c(0x1103a0, 3, &[], &[(2, 0xff)], &[]),
             c(0x10f430, 7, &[EAX], &[], &[]),
             c(0x1ccba0, 0, &[EAX], &[], &[]),
             c(0x1060a0, 0, &[EAX, ECX], &[], &[]),
@@ -576,6 +575,16 @@ mod anim {
         // and bit words.
         put(mem, b + 0x14c, r.pick(&[0x0600_0086, 0x0600_0085, 0x0600_0084, 0x0500_00cb, 0x0700_0039, 0x55]));
         let c = b + LIM;
+        // `1103a0`: the word `+13c`, the seat bytes `+212` and `+213` (their
+        // words are the `+218` ones above), the seated objects' word `+17c`,
+        // and the channel name `+a4` and flag `+b0`.
+        put(mem, b + 0x13c, r.pick(&[NONE, 0, 7]));
+        put8(mem, b + 0x212, &[r.pick(&[0xff, 0, 1, 3]) as u8, r.pick(&[0xff, 0, 2]) as u8]);
+        for body in [UNIT_BODY, PARENT_BODY] {
+            put8(mem, body + 0x17c, &(r.pick(&[0, 1, 0xffff]) as u16).to_le_bytes());
+        }
+        put(mem, c + 0xa4, r.pick(&[0x0a00_022d, 0x0c00_06b3, 0x0500_000a, 0x0900_0008, NONE]));
+        put8(mem, c + 0xb0, &[r.pick(&[0, 0x10]) as u8]);
         put8(mem, c + 2, &[r.pick(&[0, 1, 9]) as u8]);
         put8(mem, c + 3, &[r.pick(&[0, 1, 4]) as u8]);
         put8(mem, c + 0x36, &(r.pick(&[0xffff, 0]) as u16).to_le_bytes());

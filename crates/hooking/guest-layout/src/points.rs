@@ -3462,6 +3462,9 @@ points! { ALL;
     /// The unit's default animation name for its state `+14c`; `byte` (in
     /// `dl`) steps two of them, `arg` 0 lets the block's request run.
     UNIT_DEFAULT_ANIM_NAME @ 0x0010_eef0: [fn(unit: eax, byte: edx, arg: stack 0) -> eax ret 4], Hot; "docs/engine/sim-objects/object-update.md";
+    /// Whether the unit may start the animation `name`, from its overlay
+    /// and channel names; `byte` answers for one overlay rule.
+    UNIT_ANIM_NAME_ALLOWED @ 0x0011_03a0: [fn(unit: stack 0, name: stack 1, byte: stack 2) -> al ret 12], Hot; "docs/engine/sim-objects/object-update.md";
     // Slice 7a of docs/engine/sim-objects/sim-rewrite-objects.md: the biped update.
     /// Biped update: slot `+40` of `bipd`.
     BIPED_UPDATE @ 0x000d_d360: [fn(object: stack 0) -> al ret 4], Hot; "docs/engine/sim-objects/object-update.md";
