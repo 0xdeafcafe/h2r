@@ -1,31 +1,43 @@
-//! ick's About window and the ".ASS Error!" photo
+//! ick's About window and its .ASS Error photo
 //! (docs/apps/studio/native-menu.md, "About"). ick draws the window
 //! itself on every host, so it looks the same on macOS, where the app
 //! menu's About ick opens it in place of AppKit's panel, and everywhere
 //! else. `shell.dialog {id: "about"}` opens it too (`app::dialogs`).
 //!
 //! ```text
-//! +-----------------------------------------------------------------+
-//! | About ick                                                     x |
-//! |  ick    the Halo 2 editing kit, again ...          [   OK   ]  |
-//! |         the H2EK homage                            +---------+  |
-//! |         commit and build date                      |  photo  |  |
-//! |         credits                                    |         |  |
-//! |                                                    |.ASS Err!|  |
-//! +-----------------------------------------------------------------+
+//! +----------------------------------------------------------------------+
+//! | About ick                                                          x |
+//! | +------+  ick                                         +-----------+  |
+//! | | mark |  The Halo 2 editing kit, again.              |           |  |
+//! | +------+  Version, Commit, Built, Platform            |   photo   |  |
+//! |           After H2EK -----------------------------    |  240x480  |  |
+//! |           the homage, wrapped to the column           |           |  |
+//! |           Where things are -----------------------    |           |  |
+//! |           [Cmd+K] Command bar  [Cmd+P] Quick open     +-----------+  |
+//! |           Credits, the source link                    |  caption  |  |
+//! |                                                       +-----------+  |
+//! | [Copy version info]                                           [ OK ] |
+//! +----------------------------------------------------------------------+
 //! ```
+//!
+//! The left column is ick's icon (`app_icon::ick::icon`: the owner's
+//! `assets/about/logo.png` when there is one, else the drawn mascot; the
+//! icon `ick.app` and the unbundled Dock tile carry), as a texture. The
+//! middle column wraps every line to its width and scrolls if a short
+//! window leaves it too little room, so nothing is cut.
 //!
 //! The right column is an homage to the Halo 2 Editing Kit's Error Report,
 //! which showed a small photo of a man's bare backside captioned
-//! ".ASS Error!", a pun on its `.ass` export format. Ours is clothed.
+//! ".ASS Error!", a pun on its `.ass` export format. Ours is clothed and
+//! has its own line ([`CAPTION`]).
 //!
 //! The photo is `assets/about/ass.jpg`, compiled in (`include_bytes!`,
-//! kept out of LFS by `.gitattributes`) and decoded once. The frame is
-//! [`FRAME_W`] by [`FRAME_H`] points (240 x 480, 1:2 portrait), its
-//! caption strip drawn over the bottom [`CAPTION_H`] points (56) inside
-//! the frame. The image is expected at 480 x 960 pixels (2x for Retina);
-//! any other size is scaled to cover the frame, centred, the overflow
-//! cropped, never stretched.
+//! kept out of LFS by `.gitattributes`) and decoded once. It fills a
+//! [`FRAME_W`] by [`FRAME_H`] point frame (240 x 480, 1:2 portrait) edge to
+//! edge; the caption sits in a [`CAPTION_H`] point band (36) below it, the
+//! two one bordered card. The image is expected at 480 x 960 pixels (2x for
+//! Retina); any other size is scaled to cover the frame, centred, the
+//! overflow cropped, never stretched.
 //!
 //! [`ass_error`] is the one widget for the photo and its caption: the
 //! About window draws it full size, and the Problems drawer draws it
@@ -37,39 +49,59 @@ use std::sync::{Arc, OnceLock};
 
 use dear_imgui_rs::{TextureId, Ui, WindowFlags};
 
-use super::{controls, map_list::MapListUi};
+use super::{controls, interact, map_list::MapListUi};
 use crate::app::App;
 use crate::app::map_pack::Picture;
+use crate::app::shortcuts::{self, Command};
 use crate::theme::{self, ButtonKind, Fonts};
 use crate::viewport::Gpu;
 
 /// The popup's title and id.
 pub(super) const POPUP: &str = concat!("About ", crate::product!(), "###about");
 
-/// The frame's size in points: 1:2 portrait, tall and narrow like H2EK's.
+/// The photo's frame in points: 1:2 portrait, tall and narrow like H2EK's.
 pub(crate) const FRAME_W: f32 = 240.0;
 pub(crate) const FRAME_H: f32 = 480.0;
-/// The caption strip's height, inside the frame at its foot.
-pub(crate) const CAPTION_H: f32 = 56.0;
-/// The caption, white on dark as H2EK set it.
-const CAPTION: &str = ".ASS Error!";
+/// The caption band's height, below the photo.
+pub(crate) const CAPTION_H: f32 = 36.0;
+/// The caption: H2EK's ".ASS Error!", groaned at the second time round.
+pub(crate) const CAPTION: &str = "Not this .ASS again";
+/// The caption's size in the full-size card, SemiBold.
+const CAPTION_SIZE: f32 = 18.0;
+/// The thinnest band the drawer's small card keeps.
+const CAPTION_MIN_H: f32 = 16.0;
 
 /// The photo, 480 x 960 pixels.
 static PHOTO_JPEG: &[u8] = include_bytes!("../../assets/about/ass.jpg");
 
-/// The left column (the wordmark), the middle (the words), the gap.
-const LEFT_W: f32 = 72.0;
-const MIDDLE_W: f32 = 320.0;
-const GAP: f32 = 20.0;
+/// The mark's size in the left column, and the pixels it is rendered at
+/// (2x and more, for Retina).
+const MARK_PT: f32 = 96.0;
+const MARK_PX: u32 = 256;
+
+/// The columns: the mark, the words, the photo's card, and the gap between.
+const LEFT_W: f32 = MARK_PT;
+const MIDDLE_W: f32 = 380.0;
+const GAP: f32 = 24.0;
+/// The columns' height: the card, photo and caption band.
+const COLUMN_H: f32 = FRAME_H + CAPTION_H;
+/// The footer's buttons.
 const OK_W: f32 = 88.0;
-/// The OK row above the photo.
-const OK_ROW: f32 = 36.0;
+/// How long "Copy version info" says it copied, in seconds.
+const COPIED_FOR: f64 = 1.5;
+/// The source's home (README.md, "Get the code").
+const SOURCE_URL: &str = "https://github.com/0xdeafcafe/h2r";
 
 thread_local! {
     /// The photo's texture, once uploaded.
     static TEXTURE: Cell<Option<TextureId>> = const { Cell::new(None) };
-    /// A widget drew the photo this frame: the next frame keeps it uploaded.
+    /// The mark's texture, once uploaded.
+    static MARK: Cell<Option<TextureId>> = const { Cell::new(None) };
+    /// A widget drew the photo or the mark this frame: the next frame keeps
+    /// them uploaded.
     static WANTED: Cell<bool> = const { Cell::new(false) };
+    /// When "Copy version info" was last pressed (`Ui::time`).
+    static COPIED_AT: Cell<f64> = const { Cell::new(f64::NEG_INFINITY) };
 }
 
 /// The photo decoded, once per process. `None` if the file is not a
@@ -84,14 +116,24 @@ fn photo() -> Option<&'static Arc<Picture>> {
         .as_ref()
 }
 
-/// Upload the photo when a widget drew it last frame (`Studio::frame`,
-/// which has the GPU). The pictures cache keeps the one texture.
+/// ick's mark (`app_icon::ick::icon`: the owner's logo.png, else the drawn
+/// mascot), once per process.
+fn mark() -> &'static Arc<Picture> {
+    static MARK_PICTURE: OnceLock<Arc<Picture>> = OnceLock::new();
+    MARK_PICTURE.get_or_init(|| Arc::new(Picture { width: MARK_PX, height: MARK_PX, rgba: app_icon::ick::icon(MARK_PX) }))
+}
+
+/// Upload the photo and the mark when a widget drew one last frame
+/// (`Studio::frame`, which has the GPU). The pictures cache keeps the
+/// textures.
 pub(super) fn upload(gpu: &mut Gpu<'_>, pictures: &mut MapListUi) {
     if !WANTED.with(|w| w.replace(false)) {
         return;
     }
     let id = photo().and_then(|p| pictures.picture(gpu, "about:ass", p));
     TEXTURE.with(|t| t.set(id));
+    let id = pictures.picture(gpu, "about:ick", mark());
+    MARK.with(|t| t.set(id));
 }
 
 /// The part of a `w` x `h` picture that covers a 1:2 frame, centred:
@@ -113,49 +155,105 @@ fn cover_uv(w: f32, h: f32) -> ([f32; 2], [f32; 2]) {
     }
 }
 
-/// The photo in its frame with the ".ASS Error!" strip across its foot,
-/// `height` points tall and half as wide (the About window's is
-/// [`FRAME_H`]; the caption scales with it).
+/// The card [`ass_error`] draws `height` points tall: `(width, photo,
+/// band)`, the photo exactly twice as tall as wide in whole points, the
+/// caption band the rest.
+pub(crate) fn card(height: f32) -> (f32, f32, f32) {
+    let band = (CAPTION_H * height / COLUMN_H).round().max(CAPTION_MIN_H).min(height * 0.5);
+    let width = ((height - band) * FRAME_W / FRAME_H).floor().max(1.0);
+    let photo = width * FRAME_H / FRAME_W;
+    (width, photo, height - photo)
+}
+
+/// The caption's size for a card `width` points wide with a `band`
+/// point band: [`CAPTION_SIZE`] at full size, smaller where the line
+/// would cross the card's edges or fill the band.
+fn caption_size(width: f32, band: f32, measured: f32) -> f32 {
+    let room = (width - 2.0 * (8.0 * width / FRAME_W).max(3.0)).max(1.0);
+    let scale = width / FRAME_W;
+    let fit = if measured > 0.0 { CAPTION_SIZE * room / measured } else { CAPTION_SIZE };
+    (CAPTION_SIZE * scale).max(9.0).min(fit).min(band * 0.62)
+}
+
+/// The photo filling its 1:2 frame, the caption in a band below it, one
+/// bordered card `height` points tall ([`card`] gives its width; the About
+/// window's is [`COLUMN_H`]).
 pub(crate) fn ass_error(ui: &Ui, height: f32) {
     WANTED.with(|w| w.set(true));
-    let scale = height / FRAME_H;
-    let (w, h) = (FRAME_W * scale, height);
-    let [x, y] = ui.cursor_screen_pos();
-    ui.dummy([w, h]);
-    let (a, b) = ([x, y], [x + w, y + h]);
+    let (w, photo_h, band) = card(height);
+    let [x, y] = ui.cursor_screen_pos().map(f32::round);
+    ui.dummy([w, height]);
     let hovered = ui.is_item_hovered();
+    let (a, b) = ([x, y], [x + w, y + height]);
+    let split = y + photo_h;
     let dl = ui.get_window_draw_list();
     let clip = dl.push_clip_rect(a, b, true);
     match (TEXTURE.with(Cell::get), photo()) {
         (Some(tex), Some(p)) => {
             let (uv0, uv1) = cover_uv(p.width as f32, p.height as f32);
-            dl.add_image(tex, a, b, uv0, uv1, [1.0; 4]);
+            dl.add_image(tex, a, [b[0], split], uv0, uv1, theme::IMAGE);
         }
         // The frame before the upload, or no picture.
-        _ => dl.add_rect(a, b, theme::PANEL).filled(true).build(),
+        _ => dl.add_rect(a, [b[0], split], theme::PANEL).filled(true).build(),
     }
-    // The caption strip, inside the frame at its foot.
-    let strip = CAPTION_H * scale;
-    dl.add_rect([x, y + h - strip], b, [0.0, 0.0, 0.0, 0.82]).filled(true).build();
+    dl.add_rect([x, split], b, theme::BG).filled(true).build();
     {
-        let _font = theme::push_title_at(ui, (24.0 * scale).max(9.0));
+        let measured = {
+            let _font = theme::push_title_at(ui, CAPTION_SIZE);
+            ui.calc_text_size(CAPTION)[0]
+        };
+        let _font = theme::push_title_at(ui, caption_size(w, band, measured));
         let size = ui.calc_text_size(CAPTION);
-        let at = [(x + (w - size[0]) * 0.5).round(), (y + h - strip + (strip - size[1]) * 0.5).round()];
-        dl.add_text(at, [1.0; 4], CAPTION);
+        let at = [(x + (w - size[0]) * 0.5).round(), (split + (band - size[1]) * 0.5).round()];
+        dl.add_text(at, theme::TEXT, CAPTION);
     }
+    // The rule between photo and band, then the card's edge, both inside it.
+    dl.add_line([x, split + 0.5], [b[0], split + 0.5], theme::CONTROL_BORDER).build();
     dl.add_rect([x + 0.5, y + 0.5], [b[0] - 0.5, b[1] - 0.5], theme::CONTROL_BORDER).thickness(1.0).build();
     drop(clip);
     drop(dl);
     if hovered {
-        ui.tooltip_text("After the Halo 2 Editing Kit's Error Report: .ass was its export format");
+        ui.tooltip_text("After the Halo 2 Editing Kit's Error Report and its \".ASS Error!\": .ass was its export format");
     }
 }
 
-/// What the build was made from, `a1987da master · built 2026-12-15 14:02 UTC`
-/// (the game's watermark's `BuildInfo`, `crates/apps/app/build.rs`).
-fn build_line() -> String {
+/// ick's mark, `size` points square (a plain plate before the upload).
+fn mark_image(ui: &Ui, size: f32) {
+    WANTED.with(|w| w.set(true));
+    let [x, y] = ui.cursor_screen_pos().map(f32::round);
+    ui.dummy([size, size]);
+    let dl = ui.get_window_draw_list();
+    match MARK.with(Cell::get) {
+        Some(tex) => dl.add_image(tex, [x, y], [x + size, y + size], [0.0; 2], [1.0; 2], theme::IMAGE),
+        None => {
+            let inset = size * 0.1;
+            dl.add_rect([x + inset, y + inset], [x + size - inset, y + size - inset], theme::BG)
+                .rounding(size * 0.18)
+                .filled(true)
+                .build();
+        }
+    }
+}
+
+/// What the build is, a row each: `(label, value)`. The commit, branch
+/// and time are the game watermark's `BuildInfo` (`crates/apps/app/build.rs`).
+fn build_rows() -> [(&'static str, String); 4] {
     let b = ::app::BuildInfo::baked();
-    format!("{} {}  \u{b7}  built {}", b.sha, b.branch, ::app::watermark::utc_minute(b.unix))
+    [
+        ("Version", env!("CARGO_PKG_VERSION").to_owned()),
+        ("Commit", format!("{} on {}", b.sha, b.branch)),
+        ("Built", ::app::watermark::utc_minute(b.unix)),
+        ("Platform", format!("{} {}", std::env::consts::OS, std::env::consts::ARCH)),
+    ]
+}
+
+/// The build rows as "Copy version info" copies them: one line each.
+fn version_text() -> String {
+    let mut s = format!("{} (h2studio)\n", crate::brand::PRODUCT);
+    for (label, value) in build_rows() {
+        s.push_str(&format!("{label}: {value}\n"));
+    }
+    s
 }
 
 /// Draw the About window while it is asked for: the menu's About ick
@@ -164,53 +262,92 @@ pub(super) fn window(ui: &Ui, app: &mut App, fonts: &Fonts) {
     let asked = app.dialogs.take_want("about");
     let mut want = asked.unwrap_or_else(|| ui.is_popup_open(POPUP));
     let pad = theme::DIALOG_PADDING;
-    let content = [LEFT_W + GAP + MIDDLE_W + GAP + FRAME_W, OK_ROW + FRAME_H];
+    let footer = theme::space().section_gap + theme::control_h();
+    let content = [LEFT_W + GAP + MIDDLE_W + GAP + FRAME_W, COLUMN_H + footer];
     let size = [content[0] + 2.0 * pad[0] + 4.0, content[1] + 2.0 * pad[1] + theme::DIALOG_HEADER_H + 4.0];
     let still = WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE;
     controls::dialog(ui, POPUP, &mut want, size, size, || {
-        let pane = |id: &str, width: f32, body: &mut dyn FnMut()| {
-            ui.child_window(id).size([width, content[1]]).flags(still).build(ui, body);
-        };
-        pane("##about-mark", LEFT_W, &mut || theme::wordmark(ui, fonts));
+        ui.child_window("##about-mark").size([LEFT_W, COLUMN_H]).flags(still).build(ui, || mark_image(ui, MARK_PT));
         ui.same_line_with_spacing(0.0, GAP);
-        pane("##about-words", MIDDLE_W, &mut || words(ui, fonts));
+        // The words take a scrollbar rather than cut when they outgrow it.
+        ui.child_window("##about-words").size([MIDDLE_W, COLUMN_H]).build(ui, || words(ui, fonts));
         ui.same_line_with_spacing(0.0, GAP);
-        let mut ok = false;
-        pane("##about-photo", FRAME_W, &mut || {
-            // OK at the top right of the photo's column, as H2EK had it.
-            ui.set_cursor_pos_x(FRAME_W - OK_W);
-            ok = ButtonKind::Primary.draw_sized(ui, "OK###about-ok", OK_W);
-            theme::enter_ring(ui);
-            ui.set_cursor_pos([0.0, OK_ROW]);
-            ass_error(ui, FRAME_H);
-        });
-        ok || controls::enter_pressed(ui)
+        ui.child_window("##about-photo").size([FRAME_W, COLUMN_H]).flags(still).build(ui, || ass_error(ui, COLUMN_H));
+        footer_row(ui, content[0])
     });
     app.dialogs.show("about", want);
 }
 
-/// The middle column: what ick is, its lineage, the build, the credits.
+/// The footer: Copy version info at the left, OK, the primary, at the
+/// right. Whether OK (or Enter) closes the window.
+fn footer_row(ui: &Ui, width: f32) -> bool {
+    theme::section_gap(ui);
+    let copied = ui.time() - COPIED_AT.with(Cell::get) < COPIED_FOR;
+    let label = if copied { "Copied###about-copy" } else { "Copy version info###about-copy" };
+    let copy_w = theme::action_width(ui, "Copy version info", ButtonKind::Secondary);
+    if ButtonKind::Secondary.draw_sized(ui, label, copy_w) {
+        interact::set_system_text(ui, &version_text());
+        COPIED_AT.with(|t| t.set(ui.time()));
+    }
+    ui.same_line_with_spacing(0.0, (width - copy_w - OK_W).max(theme::space().item_spacing[0]));
+    let ok = ButtonKind::Primary.draw_sized(ui, "OK###about-ok", OK_W);
+    theme::enter_ring(ui);
+    ok || controls::enter_pressed(ui)
+}
+
+/// The middle column: what ick is, the build, the H2EK homage, where
+/// things are, the credits. Every line wraps at the column's edge.
 fn words(ui: &Ui, fonts: &Fonts) {
-    ui.text_wrapped("the Halo 2 editing kit, again: h2studio, launched with h2 studio");
-    ui.dummy([0.0, 6.0]);
-    theme::caption(
+    theme::title(ui, fonts, crate::brand::PRODUCT);
+    controls::note(ui, "The Halo 2 editing kit, again. The app is h2studio; h2 studio starts it.", Some(theme::DIM));
+    ui.dummy([0.0, 4.0]);
+    for (label, value) in build_rows() {
+        theme::kv(ui, label, &value);
+    }
+
+    theme::group_header(ui, "After H2EK");
+    controls::note(
         ui,
-        fonts,
-        "Bungie's Halo 2 Editing Kit made the tags, the levels and the .ass exports. \
-         Its Error Report showed a photo of a bare backside captioned .ASS Error!; \
-         the one at the right keeps the joke, with clothes on.",
-        None,
+        "The Halo 2 Editing Kit made the tags and levels of Halo 2 for Windows and exported its \
+         scenes as .ass files. Its Error Report showed a bare backside captioned .ASS Error!. ick \
+         keeps the joke, trousers on; the photo turns up in the Problems drawer too when a check \
+         ends with warnings and no errors.",
+        Some(theme::DIM),
     );
-    ui.dummy([0.0, 10.0]);
-    theme::caption(ui, fonts, &build_line(), Some(theme::FAINT));
-    ui.dummy([0.0, 10.0]);
-    theme::caption(
+
+    theme::group_header(ui, "Where things are");
+    key_hints(ui);
+    controls::note(ui, "Panels: View > Panels. The game's switches: the Game menu.", Some(theme::FAINT));
+
+    theme::group_header(ui, "Credits");
+    controls::note(ui, "Made by the h2recomp contributors.", Some(theme::DIM));
+    ui.text_link_open_url("github.com/0xdeafcafe/h2r", SOURCE_URL);
+    let _caption = ui.push_font(fonts.caption);
+    controls::note(
         ui,
-        fonts,
-        "Made by the h2recomp contributors. Halo 2 and H2EK are Bungie's and Microsoft's; \
-         ick is not made or endorsed by either.",
+        "Halo 2 and H2EK are Bungie's and Microsoft's; ick is not made or endorsed by either.",
         Some(theme::FAINT),
     );
+}
+
+/// The keys to the rest of ick, from the shortcut table
+/// (`app::shortcuts`), two to a row where the column has room for two.
+fn key_hints(ui: &Ui) {
+    let hints = [
+        (shortcuts::text(Command::CommandBar), "Command bar"),
+        (shortcuts::text(Command::Palette), "Quick open"),
+        (shortcuts::text(Command::CheatSheet), "All shortcuts"),
+        (shortcuts::panel_text("Play"), "Play"),
+    ];
+    let hints: Vec<_> = hints.iter().filter(|(key, _)| !key.is_empty()).collect();
+    let half = (ui.content_region_avail()[0] * 0.5).floor();
+    let pairs = hints.iter().all(|(key, what)| theme::key_hint_width(ui, key, what) <= half - 12.0);
+    for (i, (key, what)) in hints.iter().enumerate() {
+        if pairs && i % 2 == 1 {
+            ui.same_line_with_pos(half);
+        }
+        theme::key_hint(ui, key, what);
+    }
 }
 
 #[cfg(test)]
@@ -227,5 +364,31 @@ mod tests {
         assert_eq!(cover_uv(100.0, 100.0), ([0.25, 0.0], [0.75, 1.0]));
         // A taller one crops top and bottom.
         assert_eq!(cover_uv(100.0, 400.0), ([0.0, 0.25], [1.0, 0.75]));
+    }
+
+    #[test]
+    fn the_card_keeps_the_photo_one_by_two_with_the_band_below() {
+        // Full size: the 240 x 480 frame and the 36 pt band, exactly.
+        assert_eq!(card(COLUMN_H), (FRAME_W, FRAME_H, CAPTION_H));
+        // The drawer's sizes: whole points, 1:2, the band the rest.
+        for h in [60.0, 97.0, 133.0, 160.0] {
+            let (w, photo, band) = card(h);
+            assert_eq!(photo, 2.0 * w, "1:2 at {h}");
+            assert_eq!(w.fract(), 0.0, "whole points at {h}");
+            assert!(band >= CAPTION_MIN_H && (photo + band - h).abs() < 1e-3, "band {band} at {h}");
+        }
+    }
+
+    #[test]
+    fn the_caption_fits_its_card() {
+        // Full size it is the design size when the line fits.
+        assert_eq!(caption_size(FRAME_W, CAPTION_H, 180.0), CAPTION_SIZE);
+        // A line too wide for the card shrinks until it fits.
+        let s = caption_size(FRAME_W, CAPTION_H, 300.0);
+        assert!(s < CAPTION_SIZE && 300.0 * s / CAPTION_SIZE <= FRAME_W - 16.0, "{s}");
+        // A small card never lets the line cross its edges.
+        let (w, _, band) = card(100.0);
+        let s = caption_size(w, band, 180.0);
+        assert!(180.0 * s / CAPTION_SIZE <= w, "{s} in {w}");
     }
 }

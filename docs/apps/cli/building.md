@@ -344,14 +344,14 @@ h2 update --app-dir /Applications   # put the app somewhere else
 ick.app/Contents/
   Info.plist          red.forbes.h2recomp.ick, named ick, developer tools
   MacOS/ick           sh: exec <install dir>/h2 studio
-  Resources/AppIcon.icns   the ick wordmark, Inter SemiBold, drawn at install
+  Resources/AppIcon.icns   ick's icon (app_icon::ick), made at install
 ```
 
 | Part | What it does |
 | --- | --- |
 | Launcher | Runs `h2 studio` from the folder `h2` was installed in. It sets the build settings the update ran with (`H2_OPT`, `H2_DEBUG`, `H2_CPU`, `H2_TIER`, `H2_DISC`, `H2_IMAGE`, `H2_DATA`, `H2_OBJ_CACHE`), which a Dock launch does not have, so Studio checks the same image as `h2 play` from the shell. It also sets `H2_STUDIO_APP`, so Studio keeps the bundle's icon. Output goes to `~/Library/Logs/ick.log`. With no `h2` there, it shows an alert. |
 | One process | The launcher execs `h2`, and `h2 studio` execs `h2studio`, so Studio runs in the process Launch Services started for `ick.app`: one Dock tile, named `ick`, with the bundle's icon. |
-| Icon | The `ick` wordmark on Studio's dark plate, rendered at the ten iconset sizes with `ab_glyph`, then `iconutil`. It comes from the font, so nothing generated is committed. |
+| Icon | `app_icon::ick::png` at the ten iconset sizes, then `iconutil`: the owner's `crates/apps/studio/assets/about/logo.png` when the checkout has one ([the logo slot](../studio/native-menu.md#the-logo-slot)), else ick's drawn mascot ([native-menu.md](../studio/native-menu.md#icks-mark)), the same icon the About window and the unbundled editor's Dock tile show. Drop in a logo and rerun `just mac-studio-dock` to use it; nothing generated is committed. |
 | Reinstall | Builds the new bundle beside the old one, signs it ad hoc (`codesign --force --deep --sign -`), then swaps it in with one `renamex_np(RENAME_SWAP)` and runs `lsregister -f`. The path never goes missing, so the Dock tile, which follows the path, stays. An app with another bundle id at that path is refused. |
 | `--dock` | Reads `defaults read com.apple.dock persistent-apps`. With no tile for the app's path, it adds one (`defaults write com.apple.dock persistent-apps -array-add`) and restarts the Dock (`killall Dock`). With a tile, it does nothing. Only `--dock` or `just mac-studio-dock` touches the Dock. |
 
