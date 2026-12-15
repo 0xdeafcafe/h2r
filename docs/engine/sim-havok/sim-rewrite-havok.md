@@ -13,7 +13,7 @@ report's `havok.world` component); the shadow's `compare_only` arm for
 guest-authoritative candidates; the broadphase batch update's, the
 island integrate's and the deactivation test's
 answering arms (§9.5, [havok-integrate.md](havok-integrate.md)); the
-structure polygon builder's answering arm (slice 4,
+structure polygon builder whole, its lifted body pruned (slice 4,
 [havok-structure.md](havok-structure.md)); slice 5's answering arms
 ([havok-convex.md](havok-convex.md)): the convex agent's separated
 pairs, the closest-feature query whole (its shapes' virtuals, triangle
@@ -820,7 +820,6 @@ answered and declined since start.
 | `physics.mopp.box` | `300150` | compare-only |
 | `physics.island.integrate` | `316a20`, `ret 4` | answers |
 | `physics.island.deactivation` | `316b30`, `ret 8` | answers |
-| `physics.structure.polygon` | `1edd00`, `ret 0x14` | answers |
 | `physics.agent.convex` | `2eeb40`, `ret 0x10` | answers |
 | `physics.agent.query` | `3048a0`, `ret 0x14` | answers |
 | `physics.agent.point` | `302c70`, `ret` | answers |
@@ -868,12 +867,12 @@ answered and declined since start.
   and esp. Its declines are counted by reason (`havok.islands`'s
   `deactivation`). The integrate phase `30fef0` is Rust stages in the
   shell; `sim_havok::integrate_phase` is its oracle.
-- **Structure polygon.** The same at `1edd00`, the builder every
-  child-shape getter of the structure's containers calls
-  ([havok-structure.md](havok-structure.md)). The prediction is the
-  shape's words with eax and ecx the shape, edx the tail, ebx, ebp, esi
-  and edi and esp; declines `memory`, `ring`, `float`, `unobserved`
-  (`havok.islands`'s `polygon`).
+- **Structure polygon.** Not an arm: `1edd00`, the builder every
+  child-shape getter of the structure's containers calls, is one
+  `replaces_guest` implement and its lifted body is pruned
+  ([havok-structure.md](havok-structure.md#the-builders-entry)). Every
+  call is answered in Rust; a call retail has no defined answer for gets
+  the empty shape and a gap.
 - **Convex agent.** The same at `2eeb40`, the convex agent's process
   call ([havok-convex.md](havok-convex.md)), on the separated-pair path
   only (a manifold with points has them removed through the manager, in

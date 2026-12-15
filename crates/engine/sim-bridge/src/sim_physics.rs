@@ -11,10 +11,10 @@ pub struct NativePhysics;
 /// replay the retail frame at their resume sites,
 /// and the kernels they absorb answer every call they cover
 /// (`engine::sim_physics::parity`): the broadphase batch update, the
-/// island integrate, the deactivation test, the
-/// structure polygon builder, the convex agent's process call, the
-/// closest-feature query, the add-point call and the contact commit. A
-/// call a kernel cannot take is counted by reason. The two
+/// island integrate, the deactivation test, the convex agent's process
+/// call, the closest-feature query, the add-point call and the contact
+/// commit. A call a kernel cannot take is counted by reason. The structure
+/// polygon builder is Rust whole (`engine::sim_physics::structure_polygon`). The two
 /// unconstrained-motion methods and the integer MOPP box query are
 /// compared with the guest at every call. The label names the hooks.
 pub const PHYSICS: &str = "sim.native.physics";
@@ -229,26 +229,20 @@ fn install_physics(b: &mut Builder) {
         .resumes(integrate.resumes)
         .context_only()
         .after_feature("sim-submix");
-    // The structure polygon builder: a declined call runs the lifted
-    // original. Ordered as the other world entries.
-    let polygon = &points::HAVOK_STRUCTURE_POLYGON;
+    // The structure polygon builder, whole: every call is answered in Rust
+    // (one retail has no defined answer for gets the empty shape and a
+    // gap), so its lifted body leaves the lift
+    // (docs/engine/sim-havok/havok-structure.md, "The builder's entry").
     b.raw()
-        .implement(polygon, PHYSICS, move |cpu, ctx, pc| {
-            if pc == polygon.base {
-                let step = {
-                    let mut mem = ctx.memory();
-                    parity::polygon_enter(cpu, &mut mem)
-                };
-                if let Step::Answered { target } = step {
-                    return Ok(TransferAbi::ret(target));
-                }
-            }
-            original(cpu, ctx, pc, false)
+        .implement(&points::HAVOK_STRUCTURE_POLYGON, PHYSICS, |cpu, ctx, _| {
+            let mut mem = ctx.memory();
+            engine::sim_physics::structure_polygon::entry(cpu, &mut mem)
         })
         .context_only()
+        .replaces_guest()
         .after_feature("sim-submix");
-    // The convex agent's process call, as the polygon builder: a declined
-    // call runs the lifted original. Ordered as the other world entries.
+    // The convex agent's process call: a declined call runs the lifted
+    // original. Ordered as the other world entries.
     let convex = &points::HAVOK_CONVEX_PROCESS;
     b.raw()
         .implement(convex, PHYSICS, move |cpu, ctx, pc| {
@@ -474,6 +468,11 @@ mod tests {
             let hook = plan.chains[&point.base].implement.as_ref().unwrap();
             assert_eq!(hook.label, PHYSICS);
             assert!(hook.continuation_sites().0.is_empty(), "{:?}", point.name);
+        }
+        // The polygon builder and the closest-feature query have no lifted
+        // body to fall back to.
+        for point in [&points::HAVOK_STRUCTURE_POLYGON, &points::HAVOK_CLOSEST_QUERY] {
+            assert!(plan.chains[&point.base].implement.as_ref().unwrap().replaces_guest(), "{:?}", point.name);
         }
         // The broadphase batch is one implementation; both motion methods
         // and the MOPP box query keep their observer pairs.

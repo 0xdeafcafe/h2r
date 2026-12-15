@@ -141,7 +141,6 @@ fn islands_method(v: Value) -> Result<Value, RpcError> {
         fallbacks: fallbacks(&by_reason),
         integrate: takeover_arm(&engine::sim_physics::parity::ISLAND_INTEGRATE, &sim_havok::island_integrate::fallbacks()),
         deactivation: takeover_arm(&engine::sim_physics::parity::DEACTIVATION, &sim_havok::deactivation::fallbacks()),
-        polygon: takeover_arm(&engine::sim_physics::parity::STRUCTURE_POLYGON, &sim_havok::structure::fallbacks()),
         convex: takeover_arm(&engine::sim_physics::parity::CONVEX_AGENT, &sim_havok::convex::fallbacks()),
         query: takeover_arm(&engine::sim_physics::parity::CONVEX_QUERY, &sim_havok::closest::fallbacks()),
         point: takeover_arm(&engine::sim_physics::parity::CONTACT_POINT, &sim_havok::contact_point::fallbacks()),
@@ -367,8 +366,6 @@ mod tests {
         assert!(read().integrate.fallbacks[1].count > after.integrate.fallbacks[1].count);
         let reasons: Vec<_> = after.deactivation.fallbacks.iter().map(|f| f.reason.as_str()).collect();
         assert_eq!(reasons, ["memory", "deactivator", "object", "float", "monitor", "unobserved"]);
-        let reasons: Vec<_> = after.polygon.fallbacks.iter().map(|f| f.reason.as_str()).collect();
-        assert_eq!(reasons, ["memory", "ring", "float", "unobserved"]);
         let reasons: Vec<_> = after.convex.fallbacks.iter().map(|f| f.reason.as_str()).collect();
         assert_eq!(reasons, ["memory", "closest", "points", "float", "monitor", "unobserved"]);
         let reasons: Vec<_> = after.query.fallbacks.iter().map(|f| f.reason.as_str()).collect();

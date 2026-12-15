@@ -2511,8 +2511,8 @@ fn the_integrate_phase_corpus_holds_for_600_steps() {
 
 // ---- the structure polygon builder `0x001edd00` ----------------------------
 
-use engine::sim_physics::structure_polygon as polygon_arm;
-use sim_havok::structure::{self as structure, Fallback as PolygonDecline};
+use engine::sim_physics::structure_polygon::{self as polygon_arm, Plan};
+use sim_havok::structure::{self as structure, Refusal};
 
 const BUILDER: u32 = 0x001e_dd00;
 const POLY_BSP: u32 = 0x0070_0000;
@@ -2533,11 +2533,16 @@ struct PolyCall {
 /// words (a NaN or a denormal now and then), and on odd seeds a transform
 /// whose scale is one or not.
 fn poly_surface(r: &mut Rng, m: &mut FlatMemory, transformed: bool) -> PolyCall {
+    let n = 3 + r.below(6);
+    poly_ring(r, m, transformed, n)
+}
+
+/// [`poly_surface`] with a ring of `n` edges.
+fn poly_ring(r: &mut Rng, m: &mut FlatMemory, transformed: bool, n: u32) -> PolyCall {
     let surface = r.below(0x8000);
     word(m, POLY_BSP + structure::BSP_SURFACES, POLY_RECORD.wrapping_sub(surface.wrapping_mul(8)));
     word(m, POLY_BSP + structure::BSP_EDGES, POLY_EDGES);
     word(m, POLY_BSP + structure::BSP_VERTICES, POLY_VERTICES);
-    let n = 3 + r.below(6);
     let mut edges: Vec<u32> = Vec::new();
     while edges.len() < n as usize {
         let e = r.below(2000);
@@ -2600,8 +2605,8 @@ fn poly_stack(m: &mut FlatMemory, a: &structure::Args) {
     }
 }
 
-/// Run the lifted builder and check its registers.
-fn run_builder(code: &mut lifted::Original, m: &mut FlatMemory, a: &structure::Args, mxcsr: u32, why: &str) {
+/// Run the lifted builder and check its registers; returns its MXCSR.
+fn run_builder(code: &mut lifted::Original, m: &mut FlatMemory, a: &structure::Args, mxcsr: u32, why: &str) -> u32 {
     poly_stack(m, a);
     let mut cpu = Cpu { gpr: [0, a.shape, 0, 0x1111, STACK, 0x2222, 0x3333, a.transform], eip: BUILDER, ..Cpu::default() };
     cpu.mxcsr = mxcsr;
@@ -2609,6 +2614,7 @@ fn run_builder(code: &mut lifted::Original, m: &mut FlatMemory, a: &structure::A
     let after = abi_cpu(&cpu);
     assert_eq!((after.eax, after.ecx, after.edx, after.esp), (a.shape, a.shape, a.tail, STACK + 0x18), "{why}: eax, ecx, edx, ret 0x14");
     assert_eq!((after.ebx, after.ebp, after.esi, after.edi), (0x1111, 0x2222, 0x3333, a.transform), "{why}");
+    after.mxcsr
 }
 
 fn builder_code(image: &Image) -> lifted::Original {
@@ -2617,8 +2623,20 @@ fn builder_code(image: &Image) -> lifted::Original {
     code
 }
 
+/// The builder's entry registers for `a`, with `mxcsr`.
+fn poly_cpu(a: &structure::Args, mxcsr: u32) -> runtime::CpuAbi {
+    runtime::CpuAbi { ecx: a.shape, edi: a.transform, ebx: 0x1111, ebp: 0x2222, esi: 0x3333, esp: STACK, mxcsr, ..runtime::CpuAbi::default() }
+}
+
+/// The guest's RAM as a flat memory.
+fn flat(g: &Guest, base: &FlatMemory) -> FlatMemory {
+    let start = g.mappings()[0].physical_start as usize;
+    FlatMemory { bytes: g.physical_ram()[start..start + RAM].to_vec(), ..base.clone() }
+}
+
 /// Seeded surfaces, untransformed and transformed under every rounding
-/// mode: the shape's words equal the lifted builder's, byte for byte.
+/// mode: the shape's words and the MXCSR flags equal the lifted builder's,
+/// byte for byte.
 #[test]
 fn structure_polygons_match_the_lifted_builder() {
     let Some((image, base)) = ram() else { return };
@@ -2631,21 +2649,23 @@ fn structure_polygons_match_the_lifted_builder() {
         let before = mem.clone();
         let view = Flat(&before);
         let mut j = Journal::new(&view);
-        let n = structure::build(&mut j, &call.args, mxcsr).unwrap_or_else(|f| panic!("seed {seed}: declined {f:?}"));
+        let mut env = mxcsr;
+        let n = structure::build_in(&mut j, &call.args, &mut env).unwrap_or_else(|f| panic!("seed {seed}: refused {f:?}"));
         assert_eq!(n, call.vertices, "seed {seed}");
         let mut expected = before.clone();
         apply(&mut expected, j);
         let why = format!("seed {seed} ({n} vertices, transform {:#x}) mxcsr {mxcsr:#x}", call.args.transform);
-        run_builder(&mut code, &mut mem, &call.args, mxcsr, &why);
+        let lifted_mxcsr = run_builder(&mut code, &mut mem, &call.args, mxcsr, &why);
+        assert_eq!(lifted_mxcsr, env, "{why}: the MXCSR flags");
         clear_frame([&mut mem, &mut expected], 0x14);
         assert_eq!(first_difference(&mem, &expected), None, "{why}: first different byte");
     }
 }
 
-/// The arm end to end: an audited call's prediction matches the lifted
-/// answer, and an applied one leaves memory and the registers as it does.
+/// The entry end to end: a captured call's prediction matches the lifted
+/// answer, and the answered call leaves memory and the registers as it does.
 #[test]
-fn the_polygon_arm_answers_as_the_lifted_builder() {
+fn the_polygon_entry_answers_as_the_lifted_builder() {
     let Some((image, base)) = ram() else { return };
     let mut code = builder_code(image);
     for seed in 0..32u64 {
@@ -2653,57 +2673,133 @@ fn the_polygon_arm_answers_as_the_lifted_builder() {
         let mut mem = base.clone();
         let call = poly_surface(&mut r, &mut mem, seed % 2 == 1);
         poly_stack(&mut mem, &call.args);
-        let cpu = runtime::CpuAbi { ecx: POLY_SHAPE, edi: call.args.transform, ebx: 0x1111, ebp: 0x2222, esi: 0x3333, esp: STACK, mxcsr: 0x1f80, ..runtime::CpuAbi::default() };
-        let prediction = polygon_arm::capture(&cpu, &guest(&mem)).unwrap_or_else(|f| panic!("seed {seed}: declined {f:?}"));
+        let cpu = poly_cpu(&call.args, 0x1f80);
+        let Ok(Plan::Answer(prediction)) = polygon_arm::capture(&cpu, &guest(&mem)) else { panic!("seed {seed}: no held answer") };
         assert_eq!(prediction.vertices, call.vertices);
         let mut lifted = mem.clone();
-        run_builder(&mut code, &mut lifted, &call.args, 0x1f80, &format!("seed {seed}"));
+        let lifted_mxcsr = run_builder(&mut code, &mut lifted, &call.args, 0x1f80, &format!("seed {seed}"));
         let mut answered = cpu;
-        (answered.eax, answered.edx, answered.esp) = (POLY_SHAPE, call.args.tail, STACK + 0x18);
-        assert!(prediction.matches(&answered, &guest(&lifted)), "seed {seed}: the audit matches the lifted answer");
+        (answered.eax, answered.edx, answered.esp, answered.mxcsr) = (POLY_SHAPE, call.args.tail, STACK + 0x18, lifted_mxcsr);
+        assert!(prediction.matches(&answered, &guest(&lifted)), "seed {seed}: the prediction matches the lifted answer");
         let mut applied = guest(&mem);
         let mut regs = cpu;
-        assert!(prediction.apply(&mut regs, &mut applied), "seed {seed}");
-        assert_eq!((regs.eax, regs.ecx, regs.edx, regs.esp), (POLY_SHAPE, POLY_SHAPE, call.args.tail, STACK + 0x18));
-        let start = applied.mappings()[0].physical_start as usize;
-        let mut model = FlatMemory { bytes: applied.physical_ram()[start..start + RAM].to_vec(), ..base.clone() };
+        let (target, built) = polygon_arm::answer(&mut regs, &mut applied).unwrap();
+        assert_eq!((target, built), (EXIT, Ok(call.vertices)), "seed {seed}");
+        assert_eq!((regs.eax, regs.ecx, regs.edx, regs.esp, regs.mxcsr), (POLY_SHAPE, POLY_SHAPE, call.args.tail, STACK + 0x18, lifted_mxcsr));
+        let mut model = flat(&applied, &base);
         clear_frame([&mut lifted, &mut model], 0x14);
         assert_eq!(first_difference(&lifted, &model), None, "seed {seed}: first different byte");
     }
 }
 
-/// A ring that never closes, a transform under an unmasked MXCSR and an
-/// unaligned shape: declined with nothing written, each reason counted.
+/// The calls the builder once sent to its lifted body, where retail's
+/// behaviour is defined: an unaligned shape (retail's unaligned stores),
+/// a transform under an MXCSR with an exception unmasked that nothing
+/// raises, and stores that share physical bytes through an aliased
+/// mapping (retail's order decides). Each is answered as retail answers it.
 #[test]
-fn polygons_the_model_does_not_cover_are_declined_and_counted() {
+fn polygons_retail_defines_are_answered_as_the_lifted_builder() {
+    let Some((image, base)) = ram() else { return };
+    let mut code = builder_code(image);
+    for (case, transformed, mxcsr) in [("unaligned", false, 0x1f80), ("unaligned", true, 0x1f80), ("unmasked", true, 0x1f00), ("unmasked", false, 0x1f00)] {
+        for seed in 0..16u64 {
+            let mut r = Rng(0xdef0_0000 + seed);
+            let mut mem = base.clone();
+            let mut call = poly_surface(&mut r, &mut mem, transformed);
+            if case == "unaligned" {
+                call.args.shape = POLY_SHAPE + 1 + (seed % 3) as u32;
+            }
+            poly_stack(&mut mem, &call.args);
+            let why = format!("{case} seed {seed} mxcsr {mxcsr:#x}");
+            let mut lifted = mem.clone();
+            let lifted_mxcsr = run_builder(&mut code, &mut lifted, &call.args, mxcsr, &why);
+            let mut g = guest(&mem);
+            let mut cpu = poly_cpu(&call.args, mxcsr);
+            let (_, built) = polygon_arm::answer(&mut cpu, &mut g).unwrap();
+            assert_eq!(built, Ok(call.vertices), "{why}");
+            assert_eq!((cpu.eax, cpu.edx, cpu.esp, cpu.mxcsr), (call.args.shape, call.args.tail, STACK + 0x18, lifted_mxcsr), "{why}");
+            let mut model = flat(&g, &base);
+            clear_frame([&mut lifted, &mut model], 0x14);
+            assert_eq!(first_difference(&lifted, &model), None, "{why}: first different byte");
+        }
+    }
+    // Aliased: two virtual pages over one physical page, the shape across
+    // them so that vertex 254 (`+0x1000`) shares bytes with the header
+    // (`+0x00`). Retail stores in order: the header, the vertices over it,
+    // then the tail at `+0x08` over vertex 254's `z`.
+    const W1: u32 = 0x0100_0000;
+    let mut r = Rng(0xa11a_5000);
+    let mut mem = base.clone();
+    let mut call = poly_ring(&mut r, &mut mem, false, 255);
+    poly_stack(&mut mem, &call.args);
+    let mut lifted = mem.clone();
+    run_builder(&mut code, &mut lifted, &call.args, 0x1f80, "aliased");
+    let len = 0x20 + 16 * 255;
+    let mut want = lifted.bytes[POLY_SHAPE as usize..(POLY_SHAPE + len) as usize].to_vec();
+    let top: Vec<u8> = want[0x1000..0x1010].to_vec();
+    want[..0x10].copy_from_slice(&top);
+    want[8..12].copy_from_slice(&call.args.tail.to_le_bytes());
+    want[0x1008..0x100c].copy_from_slice(&call.args.tail.to_le_bytes());
+    let mut g = guest(&mem);
+    let page = g.mappings()[0].physical_start + 0x0074_0000;
+    g.map(W1, 0x1000, page, Permissions::RW).unwrap();
+    g.map(W1 + 0x1000, 0x1000, page, Permissions::RW).unwrap();
+    call.args.shape = W1 + 0xff0;
+    let mut cpu = poly_cpu(&call.args, 0x1f80);
+    assert!(matches!(polygon_arm::capture(&cpu, &g), Ok(Plan::Direct(_))), "the stores alias");
+    let (_, built) = polygon_arm::answer(&mut cpu, &mut g).unwrap();
+    assert_eq!(built, Ok(255));
+    assert_eq!((cpu.eax, cpu.edx, cpu.esp), (call.args.shape, call.args.tail, STACK + 0x18));
+    let mut got = vec![0u8; len as usize];
+    g.read_bytes(call.args.shape, &mut got, 1).unwrap();
+    assert!(got == want, "aliased: the shape is retail's, in retail's order");
+}
+
+/// The calls retail has no defined answer for, one per reason: an
+/// unmapped read, a ring that never closes, a raised unmasked exception,
+/// an unwritable store and a store into the builder's frame. Each gets the
+/// empty shape and the frame popped; nothing else is written.
+#[test]
+fn polygons_retail_does_not_define_get_the_empty_shape() {
     let Some((_, base)) = ram() else { return };
-    for (reason, transformed) in [(PolygonDecline::Ring, false), (PolygonDecline::Float, true), (PolygonDecline::Memory, false)] {
+    for reason in Refusal::ALL {
         let mut r = Rng(0xdec4_0000 + reason as u64);
         let mut mem = base.clone();
-        let call = poly_surface(&mut r, &mut mem, transformed);
-        let mut cpu = runtime::CpuAbi { ecx: POLY_SHAPE, edi: call.args.transform, esp: STACK, mxcsr: 0x1f80, ..runtime::CpuAbi::default() };
+        let mut call = poly_surface(&mut r, &mut mem, reason == Refusal::Float);
+        let mut mxcsr = 0x1f80;
         match reason {
+            Refusal::Fault => word(&mut mem, POLY_BSP + structure::BSP_VERTICES, 0x0f00_0000),
             // The first edge's next edge is itself, from whichever side.
-            PolygonDecline::Ring => {
+            Refusal::Ring => {
                 let first = mem.read_u32(POLY_RECORD).unwrap() >> 16;
                 let at = POLY_EDGES + 12 * first;
                 let next = mem.read_u32(at + 4).unwrap();
                 let second = if next & 0xffff == first { next >> 16 } else { next & 0xffff };
                 word(&mut mem, POLY_EDGES + 12 * second + 4, second | second << 16);
             }
-            PolygonDecline::Float => cpu.mxcsr = 0x1f00,
-            _ => cpu.ecx = POLY_SHAPE + 2,
+            // A signalling NaN scale under an unmasked invalid.
+            Refusal::Float => {
+                word(&mut mem, POLY_TRANSFORM, 0x7fa0_0000);
+                mxcsr = 0x1f00;
+            }
+            // The vertices run past the end of the guest's memory.
+            Refusal::Unwritable => call.args.shape = RAM as u32 - 0x30,
+            Refusal::Frame => call.args.shape = STACK - 0x10,
         }
         poly_stack(&mut mem, &call.args);
         let mut g = guest(&mem);
-        let index = PolygonDecline::ALL.iter().position(|f| *f == reason).unwrap();
-        let before = structure::fallbacks()[index].1;
-        let declined = parity::status()[7].3;
-        assert!(matches!(parity::polygon_enter(&mut cpu, &mut g), Step::Guest), "{reason:?}");
-        assert!(structure::fallbacks()[index].1 > before, "{reason:?} counted");
-        assert!(parity::status()[7].3 > declined, "{reason:?} counted on the arm");
-        let start = g.mappings()[0].physical_start as usize;
-        assert!(g.physical_ram()[start..start + RAM] == mem.bytes[..], "{reason:?}: nothing written");
+        let mut cpu = poly_cpu(&call.args, mxcsr);
+        assert!(matches!(polygon_arm::capture(&cpu, &g), Err(why) if why == reason), "{reason:?}");
+        let (target, built) = polygon_arm::answer(&mut cpu, &mut g).unwrap();
+        assert_eq!((target, built), (EXIT, Err(reason)));
+        assert_eq!((cpu.eax, cpu.ecx, cpu.esp, cpu.mxcsr), (call.args.shape, call.args.shape, STACK + 0x18, mxcsr), "{reason:?}");
+        let mut want = mem.clone();
+        let shape = call.args.shape;
+        assert!(want.load(shape + 6, &1u16.to_le_bytes()) && want.load(shape + 8, &0u32.to_le_bytes()));
+        word(&mut want, shape, structure::EMPTY_VTABLE);
+        let mut got = flat(&g, &base);
+        clear_frame([&mut want, &mut got], 0x14);
+        assert_eq!(first_difference(&got, &want), None, "{reason:?}: only the empty shape is written");
     }
 }
 
@@ -2953,10 +3049,10 @@ fn convex_calls_the_model_does_not_cover_are_declined_and_counted() {
         let mut g = guest(&mem);
         let index = ConvexDecline::ALL.iter().position(|f| *f == reason).unwrap();
         let before = convex::fallbacks()[index].1;
-        let declined = parity::status()[7].3;
+        let declined = parity::status()[6].3;
         assert!(matches!(parity::convex_enter(&mut cpu, &mut g), Step::Guest), "{reason:?}");
         assert!(convex::fallbacks()[index].1 > before, "{reason:?} counted");
-        assert!(parity::status()[7].3 > declined, "{reason:?} counted on the arm");
+        assert!(parity::status()[6].3 > declined, "{reason:?} counted on the arm");
         assert_eq!(cpu.esp, STACK, "{reason:?}: the frame is the guest's");
         let start = g.mappings()[0].physical_start as usize;
         assert!(g.physical_ram()[start..start + RAM] == mem.bytes[..], "{reason:?}: nothing written");
