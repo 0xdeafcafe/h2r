@@ -312,6 +312,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 - [markers.md](engine/engine/markers.md): `b8d30`'s marker lookup (the group scan `1d8f00` and the transform fill `1d8f50`) as one Rust call, `sim_anim::model_markers`, native only
 - [palette.md](engine/engine/palette.md): the first-person bone palette of `16760c` (the identity fill and the model-node overlay) as one Rust call, `sim_anim::palette`, native only
 - [animation-manager.md](engine/sim-anim/animation-manager.md): channel advance, graph lookup, preload and selector fallback
+- [animation-cache.md](engine/sim-anim/animation-cache.md): the animation cache's data store: retail's carve `0x123230` and the per-map store sized to the loaded map's largest resource
 - [unit-pose.md](engine/engine/unit-pose.md): the unit pose entry, aim channels, angle projection, overlay callouts and return-site fallback
 - [first-person-filters.md](engine/engine/first-person-filters.md): the first-person seat and weapon-slot update `166d75`, including the inline axis filter `11eed0`
 - [sim-effects.md](engine/sim-effects/sim-effects.md): phase 6 effects, particles, contrails and decals ports, always installed, and their parity arm

@@ -1091,6 +1091,10 @@ points! { ALL;
     /// through the animation cache when needed and stamps the cache entry's
     /// use (`+0x14`). The tick requests (`0x001236f0`), the render gets.
     ANIMATION_RESOURCE_GET @ 0x0012_37e0: [opaque], Optional, Hot; "docs/retail/engine-map/README.md";
+    /// The animation cache turned on for a new map (`0x18ec60`, after the
+    /// map's tags load and before `0x12c1e0` hands the arena's free pages
+    /// to the pool); the cache is sized to the map after it.
+    ANIMATION_CACHE_MAP_START @ 0x0012_33a0: [fn() ret 0], Optional; "docs/engine/sim-anim/animation-cache.md";
     /// The particle systems' per-view update the render reaches from the
     /// object and effect draw paths: their visibility and location stamps.
     PARTICLE_VIEW_UPDATE @ 0x0017_4420: [fn(a0: stack 0, a1: stack 1, a2: stack 2, a3: stack 3) ret 16], Optional; "docs/engine/native-render/objects/native-particles.md";

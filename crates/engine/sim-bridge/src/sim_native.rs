@@ -238,6 +238,7 @@ fn install_anim(b: &mut Builder, exports: &[AnimBody]) {
     install_anim_bodies(b, exports);
     install_anim_points(b);
     observe_anim_invalidate(b);
+    fit_anim_cache(b);
 }
 
 /// The pose bodies and manager rows in `exports`. Each replaces its guest
@@ -562,6 +563,17 @@ fn observe_anim_invalidate(b: &mut Builder) {
     for (point, label) in ANIM_INVALIDATE {
         b.raw().observe_before(point, label, |_| engine::sim_anim::invalidate());
     }
+}
+
+/// The animation cache sized to the map just loaded, after `0x1233a0` turns
+/// it on and before the pool takes the arena's free pages
+/// (docs/engine/sim-anim/animation-cache.md).
+fn fit_anim_cache(b: &mut Builder) {
+    b.raw().after(&points::ANIMATION_CACHE_MAP_START, "anim-cache-fit", |c| {
+        let mut memory = c.ctx.runtime().memory();
+        manager::resource_size::fit_to_map(&mut memory)?;
+        Ok(())
+    });
 }
 
 /// The collision queries' hook label. The native collision world is the
