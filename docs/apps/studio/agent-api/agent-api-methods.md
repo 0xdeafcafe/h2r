@@ -70,6 +70,7 @@ before anything runs (`INVALID_PARAMS`). Indices are 0-based throughout
 | `reference` | `list {faction?, kind?, state?, use?, dir?}`, `read {id, dir?}`, `check {id?, dir?}`, `capture {id, only?, dir?}`, `sample {path, regions?, palette?, picks?}`, `measure {id, key, value, unit, source, method, capture?, region?, note?, dir?}`, `brief {for, cards?, plan?, budget?, allow_proposed?, faction?, index?, freeze?, dir?}`, `sources {query?, file?}` ([Reference cards](agent-api-media.md#reference-cards)) |
 | `model` | `list {group?}`, `read {tag, variant?}`, `render {tag, view?, variant?, character?, biped?, pose?, hands?, size?, camera?, out?}`, `check {tag, variant?}`, each with `map?` and `pogo?` ([Models and customisation](agent-api-models.md#models-and-customisation)); `setup.read {tag}`, `setup.set {tag, ...}` ([The Model tab](agent-api-models.md#the-model-tab-setup-player-and-port)); `colors`, `emblem` (planned) |
 | `anim` | `list {tag}`, `pose {tag, animation, frame?, overlay?, model?, size?, out?}`, `read`, `new`, `duplicate`, `key`, `nodes {doc, query?, filter?}`, `key_pose {doc, frame, nodes?, channels?, model?}`, `keys {doc, op, from, to?, by?, at?}`, `check`, `save`, `retarget`, `import` ([Model poses](agent-api-models.md#model-poses)); `play {tag, animation?, frame?, ...}`, `sample {tag, ...}`, `port {from, to, animations, map?, labels?, save?}` ([The Model tab](agent-api-models.md#the-model-tab-setup-player-and-port)) |
+| `pose` | `open {character?}`, `get`, `set {node, rotation?, angles?, translation?, select?}`, `reset {node?}`, `mirror {node?}`, `undo {redo?}`, `presets`, `preset.save {name}`, `preset.apply {name}`, `mouth {weight}`, `lipsync {sound, at_ms}`, `render {path?, size?, view?, backdrop?, light?}` ([The Pose page](agent-api-pose.md)) |
 | `custom` (planned) | `list`, `set` |
 
 `view.camera` returns the pose (`yaw`, `pitch`, `distance`, `target`)
@@ -217,7 +218,7 @@ Notes on some:
   the schema's structural view instead. The scenario tag's edits stay with
   the Scenario tool: `tag.set` paths `netgame_flags[0].position` and
   `tag.block.*` on `netgame_flags` run as the matching `scenario.*` calls.
-- **Field rows.** `tag.fields {tag, path?, unnamed?}` returns `{fields:
+- **Field rows.** `tag.data {tag, path?, unnamed?}` returns `{fields:
   [...]}` for the root or a block element such as `parts[1]`. Offsets
   such as `+0x8[1]` also select a block element. The rows are the field
   panel's (`fields::rows`, [tag-editing.md](../tag-editing.md)), in its
@@ -445,31 +446,49 @@ Notes on some:
   default 16) rows of `{at, colour}` over the input 0 to 1. The blob
   does not say it is a colour, so the caller picks the field.
 - **The field panel.** `tag.view {tag?, path?, field?, search?,
-  changed?, unnamed?, show_as?}` drives the Tags tool's panel and
+  changed?, unnamed?, show_as?, tab?, view?, aside_folded?}` drives the Tags tool's panel and
   returns what it shows. `tag` selects a tag in the Tags tool. `path`,
   a list element (`parts[1]`, or by offset `+0x8[1]`), shows that
   element as the whole panel, as its **Open alone** does; empty shows
   the root. `field`, a `tag.set` path, focuses that field through the
   navigation (as `nav.go`), which opens its lists and its Unnamed
   fields group; on its own it is shown from the root, and it clears the
-  filters. `search` sets the filter row's **Search fields** (empty
+  filters. `search` sets the filter row's **Find a field** (empty
   clears it) and `changed` sets **Changed only**; with either on, the
   hit list replaces the rows, as `tag.find` describes. `unnamed` sets
   **Show unnamed fields**. `show_as: {path, as}` sets how an unnamed
   value is shown (`decimal`, `whole_number`, `hex`, or null for the
   guess from its bits), kept for that field of every tag of the group
-  and saved with the layout. With no params it only reads. The result
-  is `{tag, tabs, tab, path, breadcrumbs, field, search, changed,
-  unnamed, rows, unnamed_hidden, header}`: `tabs` is `[{id, label}]`,
-  **Fields** first then the tag views of its group
-  (`fields::rich::TAG_VIEWS`), and `tab` the one shown; the `tab` param
-  shows one (`fields`, or a view of the group), refused by name when the
-  group has none; `path` is the element shown (by field
+  and saved with the layout. `aside_folded` folds the tag page's side
+  panel to its 28 pt rail, the body taking its width, or opens it: the
+  user's setting for every tag, saved with the layout, as the panel's
+  fold, its rail and Alt+Cmd+0 set it
+  ([design-standards.md](../design-standards.md#the-tag-document-grid)).
+  With no params it only reads. The result
+  is `{tag, tabs, tab, view, default_tab, scope, state, read_only, path,
+  breadcrumbs, field, search, changed, unnamed, rows, unnamed_hidden,
+  header, aside_folded, location}`: `tabs` is the page's tabs in order,
+  `[{id, label, mark}]`, the kind tab first (`wave`, `shader`, `weapon`;
+  none on a kind without one), then `data`, `bytes`, `live` and `changes`
+  ([tag-editing.md](../tag-editing.md#tabs)); `mark` is
+  `{kind: "unsaved", count}` on Changes while the draft holds unsaved
+  changes, `{kind: "live"}` (or `"sending"`) on Live while a game takes
+  the edits, else null. `tab` and `view` are the tab shown and the view
+  inside it (a weapon's `overview`, `vr_poses`), `default_tab` the one the
+  tag opens on. The `tab` param shows a tab and `view` a view of the kind
+  tab (a view alone is the kind tab's), each refused naming the ones the
+  tag has; the page in front takes the tab when it is the tag's, and the
+  field sheet shows the kind tab's tag view or the form. `scope` is the
+  head's scope chip, `{package, label, reach, maps}` (`reach` its words,
+  `every map (4)`, `maps` null while the index is not ready); `state` is
+  `ready`, `missing` or `no_definition` (no layout: Bytes shows it);
+  `read_only` the reason nothing here can be changed, null when it can.
+  `path` is the element shown (by field
   names, empty for the root), `breadcrumbs` its crumbs as drawn
   (`weap: objects\test\blaster`, then `Parts 1 scope` per list step),
-  `rows` the element's `tag.fields` rows the panel shows - with a
+  `rows` the element's `tag.data` rows the panel shows - with a
   search or **Changed only** on, the hit list's rows, each a
-  `tag.fields` row of the field it found - `unnamed_hidden` the
+  `tag.data` row of the field it found - `unnamed_hidden` the
   unnamed rows in a folded group (`unnamed: true` adds them to `rows`;
   0 with a filter on), `field` the focused path, `search` the panel's
   search text (empty when none) and `changed` its **Changed only**, and
@@ -479,13 +498,14 @@ Notes on some:
   saved with the map.` with no game), and the search budget's sentence
   last when the walk stopped. The datum and address are not in it.
   `location` is the tab's view of the tag (`app/tag_view.rs`), null for
-  a tag no tab has shown: `{address, lens, selected, path_bar, top_row,
+  a tag no tab has shown: `{address, tab, selected, path_bar, top_row,
   scroll, class, own_first, drawer, widths, panes}`, `selected` the
   selected row's address `{tag, path, at, len}`, `path_bar` the path
   bar's crumbs as drawn and `top_row` the path of the form's topmost
   visible row they name, `scroll` each pane's (`form`, `outline`,
   `aside`), `class` the width class (`narrow`, `medium`, `wide`), and
-  `panes` each pane's rectangle as last drawn
+  `panes` each pane's rectangle as last drawn (`path_bar`, `outline`,
+  `form`, `aside`, `rail` while folded, `second`, `drawer`)
   ([tag-editing.md](../tag-editing.md#one-view-per-tab)).
 - **The outline.** `tag.outline {tag?, at?, own_first?}` answers one
   level of the tag page's outline (`ui/tags/outline.rs`): with no `at`
@@ -674,7 +694,7 @@ Notes on some:
   `{text, value}` when `tag.set` would add it, or `{text, refused}` with
   why it cannot (docs/apps/studio/string-ids.md). Any
   other field is refused with `INVALID_PARAMS`.
-- **Bytes and reset.** `tag.bytes {tag, path?, offset?, len?, fields?,
+- **Bytes and reset.** `tag.bytes {tag, path?, offset?, len?, structure?,
   at?, big?, find?, find_as?}` returns the bytes of an element (the root
   by default, or a block element such as `parts[1]`), of one field, or of
   a range from the tag's start (`offset`, `len`; to the tag's end by
@@ -684,7 +704,7 @@ Notes on some:
   tag's start. `hex` is the bytes now and `file_hex` the loaded file's,
   null when the file has none; `changed` is the runs that differ. The
   spans are the element's fields at offsets from `address` and tile it,
-  or the one field; a range has none. `fields: true` adds `fields:
+  or the one field; a range has none. `structure: true` adds `fields:
   [{offset, len, path, tone, type, value, target?, tag?}]`, the fields
   over the bytes as the Bytes lens tints them (`tone` one of `number`,
   `choice`, `string_id`, `reference`, `pointer`, `payload`, `pad`,
@@ -722,7 +742,7 @@ Notes on some:
   ([live-editors.md](../live-editors.md), "The registry";
   `app::kinds::KINDS`). It returns `{kinds, default, groups, target}`:
   `kinds` has one row per kind with `label`, `groups`, `editor`
-  (`field_panel`, `scenario`, `modeling`, `textures`, `audition`,
+  (`tag_data_panel`, `scenario`, `modeling`, `textures`, `audition`,
   `hud`, `ui_screens`, `scripts`, `animation`), `preview` (`none`, `viewport`,
   `model_render`, `thumbnails`, `waveform`, `tool`, `reports`),
   `subject` (`none`, `level`, `placement`, `swatch`, `loop`, `play`),
@@ -735,7 +755,7 @@ Notes on some:
   `group` (up to four characters, as `tag.list` writes it) the reply is
   that group's line alone; a group no row names gets the default. It
   needs no open map.
-- **Subject.** `tag.open {tag, bay?, pad?, yaw?}` opens the tag in the editor its kind
+- **Subject.** `tag.open {tag, bay?, pad?, yaw?, tab?, view?}` opens the tag in the editor its kind
   gets (as `shell.open` does) and makes it the subject
   ([live-editors.md](../live-editors.md), "The subject"). On the content
   stage `bay` (`flat`, `day`, `dark`: the lighting), `pad` (0 the subject
@@ -743,8 +763,12 @@ Notes on some:
   the player's spawn) say where it stands; a bay or pad the layout lacks
   is `INVALID_PARAMS`, and an object already standing is taken off and
   made again where asked. A `tag.open` without them clears the choice
-  ([content-stage.md](../content-stage.md), "Looking at one object"). It returns `tag`,
-  `group`, `name`, `kind`, `editor`, `preview`, `front` and `subject`,
+  ([content-stage.md](../content-stage.md), "Looking at one object"). `tab` opens the
+  page on one of its tabs and `view` on a view of its kind tab, as
+  `tag.view` takes them; without them the page opens where its last visit
+  left it, else on its kind tab. It returns `tag`, `group`, `name`,
+  `kind`, `editor`, `preview`, `front`, `tab`, `view` (the tab shown) and
+  `subject`,
   the place the subject has in the scene Studio's play last saw:
   `{rule, show, scene, at, yaw, note}`. `scene` is `level` (an own game
   runs the open level; `at` is the viewport camera's focus), `stage` (the

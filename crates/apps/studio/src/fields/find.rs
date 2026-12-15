@@ -33,7 +33,7 @@ pub const BUDGET: &str = "Search stopped after 5,000 list items. Open a list and
 /// One field the search or **Changed only** found.
 #[derive(Clone, Debug)]
 pub struct Hit {
-    /// The field's `tag.fields` row, as the panel draws it in its own
+    /// The field's `tag.data` row, as the panel draws it in its own
     /// element (its `path` is from the tag's root).
     pub row: Value,
     /// The crumbs from the tag to the hit's element, as drawn.

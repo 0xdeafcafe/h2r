@@ -950,7 +950,7 @@ pub fn strip_of(media: &serde_json::Value) -> Vec<StripImage> {
         .unwrap_or_default()
 }
 
-/// The Fields and Bytes path of a bitmap's image `n`: `images[n]`.
+/// The Tag data and Bytes path of a bitmap's image `n`: `images[n]`.
 pub fn image_path(n: usize) -> String {
     format!("images[{n}]")
 }

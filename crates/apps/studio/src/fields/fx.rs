@@ -911,7 +911,7 @@ pub fn draw_effect(ui: &Ui, app: &App, tag: TagId, cx: &mut ViewCx<'_, '_>, acti
         number_row(ui, doc, tag, &fx::path(&ev.element, 0x4), "Skip fraction", ev.skip_fraction, cx.panel, actions);
         if ev.beams + ev.accelerations > 0 {
             ui.text_disabled(format!(
-                "{} beams and {} accelerations (Fields shows them; no consumer is traced)",
+                "{} beams and {} accelerations (Tag data shows them; no consumer is traced)",
                 ev.beams, ev.accelerations
             ));
         }
@@ -942,10 +942,10 @@ pub fn draw_effect(ui: &Ui, app: &App, tag: TagId, cx: &mut ViewCx<'_, '_>, acti
     curve::draw(ui, doc, cx.panel, actions);
 }
 
-/// Why the tag has no view, with **Fields** to fall back on.
+/// Why the tag has no view, with **Tag data** to fall back on.
 fn refused(ui: &Ui, why: &str) {
     ui.text_colored(theme::WARN, format!("{} {why}", icon::ALERT));
-    ui.text_disabled("The Fields tab shows every field of this tag.");
+    ui.text_disabled("Tag data shows every field of this tag.");
 }
 
 /// A part's type group in words.

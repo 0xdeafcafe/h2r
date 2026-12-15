@@ -255,9 +255,11 @@ pub static STEAM_SPEAKER: Def = Def {
     label: "Steam Pad Speaker",
     help: "With no DualSense speaker, a Steam Controller's trackpads buzz the pitch \
            and loudness of the sounds the controller-speaker routes pick, as haptics \
-           (docs/platform/input/steam-controller.md). Controller Speaker must be on too.",
+           (docs/platform/input/steam-controller.md). Controller Speaker must be on too. \
+           Off by default: the speakers already play these sounds, so the buzz \
+           arrives as a late second copy.",
     kind: Kind::Bool,
-    default: Value::Bool(true),
+    default: Value::Bool(false),
     env: Some("H2_STEAM_SPEAKER"),
     flag: None,
     aliases: &[],

@@ -56,7 +56,7 @@ pub use face::{Drive, FacePose, FaceWeight, mouth_weight};
 pub use document::transfer::{RetargetOptions, Transfer};
 pub use document::rig::{
     DocStatus, KeyedPose, NodeFilter, branch, RangeEdit, SavedMark, SkeletonRow, ValueFrom, channel_value,
-    copy_pose, edit_range, key_values, node_label, parent_of, pose_values, skeleton_rows, tracks,
+    copy_pose, edit_range, key_values, node_label, parent_of, pose_values, skeleton_rows, tracks, tree_order,
 };
 
 /// The renders' background, sRGB-encoded: `model.render`'s own.
@@ -603,6 +603,10 @@ pub struct Anim {
     pub(crate) face_actors: HashMap<TagId, TagId>,
     /// Each document's last save, by document ([`App::anim_doc_status`]).
     saved: HashMap<u64, SavedMark>,
+    /// The Pose page's one-frame documents ([`App::anim_new_pose`]): kept
+    /// out of the graph's drafts and the unsaved-edits list, since the
+    /// page, not the Animation window, owns them.
+    posing: std::collections::HashSet<u64>,
 }
 
 fn model_defaults(piece: &Piece) -> Vec<NodeDefault> {

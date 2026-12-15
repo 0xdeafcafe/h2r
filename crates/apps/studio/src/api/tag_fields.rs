@@ -38,18 +38,18 @@ const READ: MethodDef = MethodDef {
 };
 const SET: MethodDef = MethodDef {
     name: m::TAG_SET,
-    summary: "Set a field by its path from the tag's root (`parts[1].speed`, or `+0x14` for an unnamed one) to the JSON tag.read shows for it: numbers or arrays, enum names, flag-name lists, strings for string IDs, \"group:name\" or null for references. One undo step. The scenario's placements: <block>[<i>].<field>. `<field>#data` sets a data reference's payload (hex, any length). A write into data another tag holds is refused naming it until `shared: \"both\"` answers Edit both for the tab (tag.owners)",
-    params: r#"{"tag":"string","path":"string","value":"any","shared?":"\"both\"","raw?":"boolean"}"#,
+    summary: "Set a field by its path from the tag's root (`parts[1].speed`, or `+0x14` for an unnamed one) to the JSON tag.read shows for it: numbers or arrays, enum names, flag-name lists, strings for string IDs, \"group:name\" or null for references. One undo step. The scenario's placements: <block>[<i>].<field>. `<field>#data` sets a data reference's payload (hex, any length). A write into data another tag holds is refused naming it until `shared: \"both\"` answers Edit both for the tab (tag.owners). A number outside the field's definition range (`range` in tag.data: degrees for an angle) is refused REFUSED, naming the range, unless `force: true`; nothing is clamped",
+    params: r#"{"tag":"string","path":"string","value":"any","shared?":"\"both\"","raw?":"boolean","force?":"boolean (write a value outside the field's range)"}"#,
     result: r#"{"value":"any","raw?":"any","unit?":"string","raw_unit?":"string"}"#,
     example: r#"{"tag":"itmc","path":"+0x8","value":7}"#,
     planned: None,
 };
 
 const FIELDS: MethodDef = def(
-    m::TAG_FIELDS,
-    "The field panel's rows for a tag or one block element, as the Tags tool and the inspector draw them (fields::rows): the named rows, then the Unnamed fields group's (padding last). Each row has the label in words, the type in words, the unit, whether the field is named, editable (else read_only says why), edited (file_value is the file's value), when a change takes effect, the chip the row shows (only with a game connected) and the tag.set path. `unnamed: false` leaves the unnamed rows out. `view` is the field's definition `view=` word (a colour form or `function`), else null. `mark` is the row's change bar: unsaved, edited (a package changes it), unknown (a choice value nothing names) or null. An angle's value and file_value are degrees, its stored radians in raw (raw_unit radians)",
+    m::TAG_DATA,
+    "The field panel's rows for a tag or one block element, as the Tags tool and the inspector draw them (fields::rows): the named rows, then the Unnamed fields group's (padding last). Each row has the label in words, the type in words, the unit, whether the field is named, editable (else read_only says why), edited (file_value is the file's value), when a change takes effect, the chip the row shows (only with a game connected) and the tag.set path. `unnamed: false` leaves the unnamed rows out. `view` is the field's definition `view=` word (a colour form or `function`), else null. `range` is the definition's `min=`/`max=`/`step=` in the shown unit (degrees for an angle), null without one; `out_of_range` flags a value outside it (it is never clamped). `mark` is the row's change bar: unsaved, edited (a package changes it), unknown (a choice value nothing names) or null. An angle's value and file_value are degrees, its stored radians in raw (raw_unit radians)",
     r#"{"tag":"string|integer","path?":"string (block element, e.g. parts[0])","unnamed?":"boolean (default true)"}"#,
-    r#"{"fields":"[{name,offset,kind,size,value,description,evidence,section,label,named,type,unit,axes?:[string],editable,read_only,edited,file_value,effect:{id,text,why},chip,live:{kind,text}|null,path,summary,view:string|null,mark:string|null,raw?,raw_unit?,choices?:[{value,name}],bits?:[{bit,name}],groups?:[string],count?,capacity?,show_as?}]"}"#,
+    r#"{"fields":"[{name,offset,kind,size,value,description,evidence,section,label,named,type,unit,axes?:[string],editable,read_only,edited,file_value,effect:{id,text,why},chip,live:{kind,text}|null,path,summary,view:string|null,range:{min,max,step,unit,words}|null,out_of_range:boolean,mark:string|null,raw?,raw_unit?,choices?:[{value,name}],bits?:[{bit,name}],groups?:[string],count?,capacity?,show_as?}]"}"#,
     r#"{"tag":"itmc"}"#,
 );
 
@@ -134,9 +134,9 @@ fn rows(
 
 const VIEW: MethodDef = def(
     m::TAG_VIEW,
-    "Drive the Tags tool's field panel and read what it shows. `tag` selects a tag in the Tags tool; `path` (a list element, `parts[1]`) shows that element as the whole panel, as Open alone does (empty for the root); `field` (a tag.set path) focuses a field, opening its lists and its Unnamed fields group (alone, from the root, and clearing the filters); `search` sets the filter row's Search fields (empty clears it); `changed` sets Changed only; `unnamed` sets Show unnamed fields; `show_as` sets how an unnamed value is shown (`as` null for the guess), kept for that field of every tag of the kind; `tab` shows one of the tag's `tabs` (`fields`, or a tag view of its group), refused when the group has no such view. With none it only reads. `path` is the element shown and `breadcrumbs` its crumbs as drawn, `rows` the rows the panel shows of it — with a search or Changed only on, the hit list's rows, each a `tag.fields` row of the field it found — `unnamed_hidden` the unnamed rows in a folded group (0 with a filter on), `header` the header's lines as drawn, with the search budget's sentence last when the walk stopped at 5,000 list items; `location` the tab's view of the tag (its lens, the selected field's address, the path bar's crumbs and the top row they name, each pane's scroll, the width class and the panes' rectangles), null for a tag no tab has shown",
-    r#"{"tag?":"string|integer","path?":"string (a list element shown alone, parts[1]; empty for the root)","field?":"string","search?":"string","changed?":"boolean","unnamed?":"boolean","show_as?":"{path: string, as: decimal|whole_number|hex|null}","tab?":"string"}"#,
-    r#"{"tag":"string|null","path":"string","breadcrumbs":"[string]","field":"string|null","search":"string (empty when none)","changed":"boolean","unnamed":"boolean","rows":"[tag.fields row]","unnamed_hidden":"integer","header":"[string]","tabs":"[{id,label}]","tab":"string (the tab shown)","location":"{address,lens,selected:{tag,path,at,len}|null,path_bar:[string],top_row,scroll:{form,outline,aside},class:narrow|medium|wide,own_first,drawer,widths,panes}|null"}"#,
+    "Drive the Tags tool's field panel and read what it shows. `tag` selects a tag in the Tags tool; `path` (a list element, `parts[1]`) shows that element as the whole panel, as Open alone does (empty for the root); `field` (a tag.set path) focuses a field, opening its lists and its Unnamed fields group (alone, from the root, and clearing the filters); `search` sets the filter row's Find a field (empty clears it); `changed` sets Changed only; `unnamed` sets Show unnamed fields; `show_as` sets how an unnamed value is shown (`as` null for the guess), kept for that field of every tag of the kind; `tab` shows one of the tag's page `tabs` (its kind tab, `data`, `bytes`, `live`, `changes`) and `view` one of its kind tab's views (a weapon's `overview`, `vr_poses`; a view alone is the kind tab's), each refused naming the ones the tag has; the page in front takes the tab when it is the tag's; `aside_folded` folds the tag page's side panel (the preview, a sound's player, Links, History) to its 28 pt rail, giving the body its width, or opens it: the user's setting for every tag, saved with the layout, as the panel's fold, its rail and Alt+Cmd+0 set it. With none it only reads. `aside_folded` answers the setting. `tabs` are the page's tabs in order, Changes marked `unsaved` with the head's count and Live `live` while a game takes the edits (`sending` while one is on its way); `tab` and `view` the tab shown, `default_tab` the one the tag opens on; `scope` the head's scope chip (the package edits are saved into, the maps they reach); `state` `ready`, `missing` or `no_definition` (no layout: Bytes shows it); `read_only` why nothing here can be changed, null when it can. `path` is the element shown and `breadcrumbs` its crumbs as drawn, `rows` the rows the panel shows of it — with a search or Changed only on, the hit list's rows, each a `tag.data` row of the field it found — `unnamed_hidden` the unnamed rows in a folded group (0 with a filter on), `header` the header's lines as drawn, with the search budget's sentence last when the walk stopped at 5,000 list items; `location` the tab's view of the tag (its tab, the selected field's address, the path bar's crumbs and the top row they name, each pane's scroll, the width class and the panes' rectangles), null for a tag no tab has shown",
+    r#"{"tag?":"string|integer","path?":"string (a list element shown alone, parts[1]; empty for the root)","field?":"string","search?":"string","changed?":"boolean","unnamed?":"boolean","show_as?":"{path: string, as: decimal|whole_number|hex|null}","tab?":"string (a page tab id)","view?":"string (a view of the kind tab)","aside_folded?":"boolean"}"#,
+    r#"{"tag":"string|null","path":"string","breadcrumbs":"[string]","field":"string|null","search":"string (empty when none)","changed":"boolean","unnamed":"boolean","rows":"[tag.data row]","unnamed_hidden":"integer","header":"[string]","tabs":"[{id,label,mark:{kind:unsaved,count}|{kind:live|sending}|null}]","tab":"string (the page tab shown)","view":"string|null (the view inside the kind tab)","default_tab":"string (the tab the tag opens on)","scope":"{package,label,reach,maps:integer|null}","state":"ready|missing|no_definition","read_only":"string|null (why nothing here can be changed)","aside_folded":"boolean","location":"{address,tab,selected:{tag,path,at,len}|null,path_bar:[string],top_row,scroll:{form,outline,aside},class:narrow|medium|wide,own_first,drawer,widths,panes:{path_bar,outline,form,aside,rail,second,drawer}}|null"}"#,
     r#"{"tag":"itmc","search":"reload"}"#,
 );
 
@@ -206,27 +206,32 @@ fn view(app: &mut App, p: &P) -> Reply {
             None => app.tag_fields.show_as.remove(&key),
         };
     }
-    if let Some(v) = p.get("tab") {
-        let want = v
-            .as_str()
-            .ok_or_else(|| err(code::INVALID_PARAMS, "tab: a string"))?;
-        let tag = need("tab")?;
-        let group = app.shown_tags().tag(tag).map_or(FourCC(*b"????"), |t| t.group);
-        if panel::rich::tab(group, want) != want {
-            let have: Vec<_> = panel::rich::tabs(group).iter().map(|t| t.id).collect();
-            return Err(err(
-                code::REFUSED,
-                format!("tab: no tab `{want}` on this tag; it has {}", have.join(", ")),
-            ));
-        }
-        app.tag_fields.tab = want.to_owned();
+    if let Some(v) = p.get("aside_folded") {
+        app.frame.aside_folded = v
+            .as_bool()
+            .ok_or_else(|| err(code::INVALID_PARAMS, "aside_folded: a boolean"))?;
+    }
+    if p.has("tab") || p.has("view") {
+        let tag = need(if p.has("tab") { "tab" } else { "view" })?;
+        let view = p.opt_str("view")?;
+        let shown = app.tag_tab_shown(tag).map(|s| s.tab);
+        let want = match p.opt_str("tab")? {
+            Some(t) => t.to_owned(),
+            // A view alone is one of the kind tab's.
+            None => app
+                .tag_address(tag)
+                .and_then(|a| crate::app::frame::kind_tab_of(&a))
+                .map_or_else(|| shown.unwrap_or("data").to_owned(), |k| k.id.to_owned()),
+        };
+        app.show_tag_tab(tag, &want, view)
+            .map_err(|why| err(code::REFUSED, why))?;
     }
     let Some(tag) = selected else {
         return Ok(json!({
-            "tag": null, "tabs": [], "tab": panel::rich::FIELDS_TAB, "path": "", "breadcrumbs": [], "field": null,
+            "tag": null, "tabs": [], "tab": null, "view": null, "default_tab": null, "path": "", "breadcrumbs": [], "field": null,
             "search": app.tag_fields.search, "changed": app.tag_fields.changed,
             "unnamed": app.tag_fields.unnamed, "rows": [],
-            "unnamed_hidden": 0, "header": [],
+            "unnamed_hidden": 0, "header": [], "aside_folded": app.frame.aside_folded,
         }));
     };
     let doc = app.shown_tags();
@@ -281,15 +286,35 @@ fn view(app: &mut App, p: &P) -> Reply {
     if let Some(why) = budget {
         header.push(why);
     }
-    let group = doc.tag(tag).map_or(FourCC(*b"????"), |t| t.group);
-    let tabs: Vec<Value> = panel::rich::tabs(group)
-        .iter()
-        .map(|t| json!({"id": t.id, "label": t.label}))
-        .collect();
+    let state = match doc.tag(tag) {
+        None => "missing",
+        Some(_) if crate::ui::tags::coverage(doc, tag).is_none() => "no_definition",
+        Some(_) => "ready",
+    };
+    let editable = doc.tag(tag).is_some_and(|t| t.access == crate::app::tag_doc::Access::Edit);
+    // The page's tabs (docs/apps/studio/tag-editing.md, "Tabs"), Changes
+    // marked with the head's unsaved count and Live while a game takes edits.
+    let address = app.tag_address(tag);
+    let unsaved = match editable {
+        true => crate::ui::tags::changes::unsaved(app, &mut Default::default(), tag),
+        false => 0,
+    };
+    let unsaved = if unsaved == crate::ui::controls::UNCOUNTED { 0 } else { unsaved };
+    let live = crate::ui::frame::live_mark(app, Some(tag));
+    let tabs = address.as_ref().map_or_else(Vec::new, |a| crate::ui::frame::tabs_json(a, unsaved, live));
+    let (shown_tab, shown_view) = app.tag_tab_shown(tag).map_or((None, None), |s| (Some(s.tab), s.view));
+    let default_tab = address.as_ref().map(crate::app::frame::default_tab);
+    let mut scope = crate::ui::frame::scope_json(app, tag);
+    let read_only = scope.as_object_mut().and_then(|o| o.remove("read_only")).unwrap_or(Value::Null);
     Ok(json!({
         "tag": format!("{:#010x}", tag.0),
         "tabs": tabs,
-        "tab": panel::rich::tab(group, &app.tag_fields.tab),
+        "tab": shown_tab,
+        "view": shown_view,
+        "default_tab": default_tab,
+        "scope": scope,
+        "state": state,
+        "read_only": read_only,
         "path": element,
         "breadcrumbs": crumbs,
         "field": field,
@@ -299,6 +324,7 @@ fn view(app: &mut App, p: &P) -> Reply {
         "rows": shown,
         "unnamed_hidden": unnamed_hidden,
         "header": header,
+        "aside_folded": app.frame.aside_folded,
         "location": super::tag_outline::location(app, tag),
     }))
 }
@@ -586,10 +612,10 @@ fn choices(app: &mut App, p: &P) -> Reply {
 
 const BYTES: MethodDef = def(
     m::TAG_BYTES,
-    "The bytes of a tag's element (the root, or a block element such as `parts[1]`), of one field (a tag.set path) or of a range (`offset`, `len`), as the Bytes lens shows them: the address, the offset from the tag's start, the size, the bytes now and in the loaded file as hex, the element's field spans and the runs changed from the file. `fields` lists the fields over the bytes as the lens tints them (with block and data targets and referenced tags); `at` reads the bytes there as every type the inspector shows (`big` for big-endian); `find` with `find_as` (hex, text, i32, u32, f32, string_id, tag_ref, tag_id) finds every place in the tag",
-    r#"{"tag":"string|integer","path?":"string (an element or a field; default the root)","offset?":"integer (a range from the tag's start, instead of path)","len?":"integer (default to the tag's end, at most 65536)","fields?":"bool","at?":"integer (an offset from the tag's start)","big?":"bool","find?":"string","find_as?":"string (default hex)"}"#,
+    "The bytes of a tag's element (the root, or a block element such as `parts[1]`), of one field (a tag.set path) or of a range (`offset`, `len`), as the Bytes lens shows them: the address, the offset from the tag's start, the size, the bytes now and in the loaded file as hex, the element's field spans and the runs changed from the file. `structure` lists the fields over the bytes as the lens tints them (with block and data targets and referenced tags); `at` reads the bytes there as every type the inspector shows (`big` for big-endian); `find` with `find_as` (hex, text, i32, u32, f32, string_id, tag_ref, tag_id) finds every place in the tag",
+    r#"{"tag":"string|integer","path?":"string (an element or a field; default the root)","offset?":"integer (a range from the tag's start, instead of path)","len?":"integer (default to the tag's end, at most 65536)","structure?":"bool","at?":"integer (an offset from the tag's start)","big?":"bool","find?":"string","find_as?":"string (default hex)"}"#,
     r#"{"address":"integer","offset":"integer","size":"integer","hex":"string","file_hex":"string|null","spans":"[{offset,size,name,named}]","changed":"[{offset,len}]","fields?":"[{offset,len,path,tone,type,value,target?:{offset,count},tag?}]","fields_truncated?":"bool","readings?":"{at,big,field,values:{i8,u8,i16,u16,i32,u32,i64,u64,f32,angle,string_id,tag_ref,tag_id,fourcc,string}}","find?":"{hits:[offset],truncated}"}"#,
-    r#"{"tag":"itmc","offset":0,"len":64,"fields":true,"at":0}"#,
+    r#"{"tag":"itmc","offset":0,"len":64,"structure":true,"at":0}"#,
 );
 
 const RESET: MethodDef = def(
@@ -631,7 +657,7 @@ fn bytes(app: &mut App, p: &P) -> Reply {
     let q = Query {
         path,
         range: offset.map(|o| (o, len)),
-        fields: p.bool("fields")?,
+        fields: p.bool("structure")?,
         at: word("at")?,
         big: p.bool("big")?,
         find,
@@ -1113,7 +1139,7 @@ impl Provider for TagFields {
     fn call(&mut self, app: &mut App, method: &str, params: &serde_json::Value) -> Option<Reply> {
         let p = P(params);
         match method {
-            m::TAG_FIELDS => return Some(fields(app, &p)),
+            m::TAG_DATA => return Some(fields(app, &p)),
             m::TAG_VIEW => return Some(view(app, &p)),
             m::TAG_OUTLINE => return Some(super::tag_outline::outline(app, &p)),
             m::TAG_CHOICES => return Some(choices(app, &p)),
@@ -1197,7 +1223,7 @@ impl TagFields {
             m::TAG_SET => {
                 let path = p.str("path")?;
                 let mut value = p.get("value").cloned().unwrap_or(Value::Null);
-                // An angle takes the degrees the row and `tag.fields` show,
+                // An angle takes the degrees the row and `tag.data` show,
                 // its stored radians with `raw: true` (finding 15).
                 let raw = p.bool("raw")?;
                 let angle = tag_api::resolve(app.shown_tags(), id, path).is_ok_and(|(_, _, f)| panel::row::is_angle(&f));
@@ -1212,6 +1238,14 @@ impl TagFields {
                     Some(other) => {
                         return Err(err(code::INVALID_PARAMS, format!("shared: \"both\" edits the data with the tags that share it, not {other:?}")));
                     }
+                }
+                // A number out of the field's definition range is refused,
+                // with the range, unless forced (app/field_range.rs).
+                if !p.bool("force")?
+                    && let Ok((_, _, f)) = tag_api::resolve(app.shown_tags(), id, path)
+                    && let Some(why) = crate::app::field_range::refusal(&f, &crate::app::field_range::numbers(&value))
+                {
+                    return Err(err(code::REFUSED, why));
                 }
                 let action = tag_api::set_field(app.shown_tags(), id, path, &value)
                     .map_err(|e| err(code::INVALID_PARAMS, format!("{path}: {e}")))?;

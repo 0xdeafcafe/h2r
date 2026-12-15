@@ -1196,7 +1196,7 @@ mod tests {
         // The Steam Controller's rows step and save like the speaker's.
         assert_eq!(
             press(&m, List::Controls, 8),
-            Chosen::Stepped("steam_pad.speaker: false".into())
+            Chosen::Stepped("steam_pad.speaker: true".into())
         );
         assert_eq!(drawn(&m, List::Controls, 9), s("Trackpad Aim", "5"));
         press(&m, List::Controls, 9);

@@ -2,8 +2,10 @@
 //! "The tag sheet"): under 1100 points the form alone with a drawer over
 //! its right edge; from 1100 the outline, the form and the aside; from
 //! 1700 a second pane between the form and the aside. Controls never grow
-//! with the window: extra width goes to the aside, then the second pane,
-//! then the form's margin. Pure: the page draws what [`panes`] answers.
+//! with the window and the aside keeps its width for the class: extra
+//! width goes to the second pane, then the form's margin. Folded, the aside is a
+//! [`RAIL`] at the right edge and the form takes the rest. Pure: the page
+//! draws what [`panes`] answers.
 
 use crate::app::tag_view::PaneWidths;
 
@@ -12,15 +14,21 @@ pub const MEDIUM_FROM: f32 = 1100.0;
 pub const WIDE_FROM: f32 = 1700.0;
 /// The path bar's height, pinned under the head.
 pub const PATH_BAR_H: f32 = 28.0;
-/// The grip between two panes.
-pub const GRIP: f32 = 8.0;
+/// The splitter between two panes: a 1 pt line the panes stand either
+/// side of, its drag target [`GRIP_HIT`] wide, centred on the line.
+pub const GRIP: f32 = 1.0;
+pub const GRIP_HIT: f32 = 7.0;
 /// The outline: its width on a medium page, on a wide one, and the range
 /// a drag keeps it in.
 pub const OUTLINE: (f32, f32) = (200.0, 240.0);
 pub const OUTLINE_RANGE: (f32, f32) = (160.0, 320.0);
-/// The aside: as the outline.
+/// The aside: its width on a medium page and on a wide one (a drag keeps
+/// it in its range).
 pub const ASIDE: (f32, f32) = (320.0, 400.0);
 pub const ASIDE_RANGE: (f32, f32) = (240.0, 400.0);
+/// The rail the aside folds to: its unfold button and one icon for each
+/// of its parts, down the page's right edge.
+pub const RAIL: f32 = 28.0;
 /// The form's least and its rows' most.
 pub const FORM: (f32, f32) = (560.0, 760.0);
 /// The drawer's width over a narrow form.
@@ -82,6 +90,8 @@ pub struct Panes {
     pub form: Span,
     pub second: Option<Span>,
     pub aside: Option<Span>,
+    /// The folded aside's rail, at the right edge where the aside would be.
+    pub rail: Option<Span>,
     /// Over the form's right edge, not beside it.
     pub drawer: Option<Span>,
 }
@@ -91,7 +101,7 @@ pub struct Panes {
 pub struct Ask {
     /// The widths dragged to.
     pub widths: PaneWidths,
-    /// The aside is not folded away (`⟩`).
+    /// The aside is open; folded, it is a [`RAIL`] at the right edge.
     pub aside: bool,
     /// Something occupies the second pane.
     pub second: bool,
@@ -108,7 +118,7 @@ pub fn panes(width: f32, ask: Ask) -> Panes {
             let w = DRAWER_W.min(width);
             Span { x: width - w, w }
         });
-        return Panes { class, outline: None, form: Span { x: 0.0, w: width }, second: None, aside: None, drawer };
+        return Panes { class, outline: None, form: Span { x: 0.0, w: width }, second: None, aside: None, rail: None, drawer };
     }
     let wide = class == Class::Wide;
     let clamp = |w: f32, (lo, hi): (f32, f32)| w.clamp(lo, hi);
@@ -118,8 +128,10 @@ pub fn panes(width: f32, ask: Ask) -> Panes {
     } else {
         0.0
     };
+    // Folded, the aside leaves its rail and a grip's gap before it.
+    let rail = if ask.aside { 0.0 } else { RAIL + GRIP };
     let grips = |aside: f32| GRIP + if aside > 0.0 { GRIP } else { 0.0 };
-    let mut form = width - outline - aside - grips(aside);
+    let mut form = width - outline - aside - grips(aside) - rail;
     // Too little form: the aside gives way first, then the outline.
     if form < FORM.0 && aside > 0.0 {
         let give = (FORM.0 - form).min(aside - ASIDE_RANGE.0).max(0.0);
@@ -130,12 +142,6 @@ pub fn panes(width: f32, ask: Ask) -> Panes {
         let give = (FORM.0 - form).min(outline - OUTLINE_RANGE.0).max(0.0);
         outline -= give;
         form += give;
-    }
-    // Room to spare: an aside left at its default grows first.
-    if form > FORM.1 && aside > 0.0 && ask.widths.aside.is_none() {
-        let take = (form - FORM.1).min(ASIDE_RANGE.1 - aside).max(0.0);
-        aside += take;
-        form -= take;
     }
     let outline_span = Span { x: 0.0, w: outline };
     let form_x = outline + GRIP;
@@ -148,7 +154,8 @@ pub fn panes(width: f32, ask: Ask) -> Panes {
     }
     let form_span = Span { x: form_x, w: form.max(1.0) };
     let aside_span = (aside > 0.0).then(|| Span { x: width - aside, w: aside });
-    Panes { class, outline: Some(outline_span), form: form_span, second, aside: aside_span, drawer: None }
+    let rail_span = (!ask.aside).then(|| Span { x: width - RAIL, w: RAIL });
+    Panes { class, outline: Some(outline_span), form: form_span, second, aside: aside_span, rail: rail_span, drawer: None }
 }
 
 #[cfg(test)]
@@ -159,7 +166,7 @@ mod tests {
     const PAGES: [f32; 3] = [860.0, 1240.0, 1880.0];
 
     fn side_by_side(p: &Panes) -> Vec<Span> {
-        [p.outline, Some(p.form), p.second, p.aside].into_iter().flatten().collect()
+        [p.outline, Some(p.form), p.second, p.aside, p.rail].into_iter().flatten().collect()
     }
 
     #[test]
@@ -201,7 +208,7 @@ mod tests {
         let wide = panes(1880.0, Ask { second: true, ..open });
         assert_eq!(wide.outline.unwrap().w, 240.0);
         assert_eq!(wide.form.w, 760.0);
-        assert_eq!(wide.aside.unwrap().w, 400.0);
+        assert_eq!(wide.aside.unwrap().w, ASIDE.1, "a wide page's aside");
         let second = wide.second.expect("the second pane");
         assert!(second.w >= 400.0, "about 440: {second:?}");
     }
@@ -216,8 +223,13 @@ mod tests {
 
     #[test]
     fn a_folded_aside_gives_the_form_its_room() {
+        let open = panes(1240.0, Ask { aside: true, ..Ask::default() });
         let p = panes(1240.0, Ask::default());
         assert_eq!(p.aside, None);
-        assert_eq!(p.form.end(), 1240.0);
+        assert_eq!(p.rail, Some(Span { x: 1240.0 - RAIL, w: RAIL }), "the rail at the right edge");
+        assert_eq!(p.form.end(), 1240.0 - RAIL - GRIP, "the form runs to the rail");
+        assert_eq!(p.form.w - open.form.w, ASIDE.0 - RAIL, "folding frees the aside's width less the rail's");
+        assert_eq!(open.rail, None);
+        assert_eq!(panes(860.0, Ask::default()).rail, None, "a narrow page has a drawer, not a rail");
     }
 }

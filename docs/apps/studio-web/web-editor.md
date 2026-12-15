@@ -114,7 +114,7 @@ A failure in the host, the worker or the module comes back as `failed`; closing 
 | Menu bar | File (Open disc image, Open game folder, Open map files, Continue with *name*, Open package or project (gated), Save patched copy, Close map, Back to h2r), Edit (Undo, Redo), View (the panels, Unnamed fields, Reset layout), Tools (each gated tool, with why), Help; the status at its right |
 | Maps | the open disc's maps by file and kind, the open one selected, the path, scenario and size as a tooltip; with no disc, Continue with *name* and the two pickers |
 | Tags | a filter on `group:path`, or the tree by group and folder (`tree::TagTree`) |
-| Fields | breadcrumbs, then the rows of `tag.fields`: lists open their elements, enums are combos, flags are checkboxes, the rest is typed text written by `tag.set` on Enter; read-only rows say why |
+| Tag data | breadcrumbs, then the rows of `tag.data`: lists open their elements, enums are combos, flags are checkboxes, the rest is typed text written by `tag.set` on Enter; read-only rows say why |
 | Viewport | "The scenario viewport is not in the browser yet." |
 | Log | each open, write, undo, save, refusal and failure |
 | Not in the browser | the table of `gated::GATED` |
@@ -128,9 +128,9 @@ The layout is `Keys::layout` in `shell.rs` (Maps over Tags on the left), applied
 | `session.methods` | | every method with its params and result |
 | `session.status` | | the map, tags edited, changed runs and bytes, `can_undo`, `can_redo` |
 | `tag.list` | `group?`, `name?`, `limit?` | `total` and `{id, group, name, size, access, edited}` |
-| `tag.fields` | `tag`, `path?` (a list element), `unnamed?` | the rows: path, label, type, value, file value, edited, editable or `read_only`, choices, bits, groups, count |
+| `tag.data` | `tag`, `path?` (a list element), `unnamed?` | the rows: path, label, type, value, file value, edited, editable or `read_only`, choices, bits, groups, count |
 | `tag.elements` | `tag`, `path` (a list), `offset?`, `limit?` | `count` and each element's path |
-| `tag.set` | `tag`, `path`, `value` | the value as `tag.fields` shows it; one undo step |
+| `tag.set` | `tag`, `path`, `value` | the value as `tag.data` shows it; one undo step |
 | `doc.undo`, `doc.redo` | | `done`, `can_undo`, `can_redo`, `log` |
 | `doc.diff` | | each changed metadata run and the tags it touches |
 

@@ -46,6 +46,7 @@ pub mod host_quit;
 pub mod host_window;
 pub mod host_shot;
 pub mod host_memory;
+pub mod host_threads;
 pub mod memory_forensics;
 pub mod memory_serve;
 pub mod hot;
@@ -229,6 +230,8 @@ pub mod method {
     pub const HOST_PERF: &str = "host.perf";
     /// Recent tick cost and process resource use.
     pub const HOST_METRICS: &str = "host.metrics";
+    /// CPU per thread name over a short window (`host_threads`).
+    pub const HOST_THREADS: &str = "host.threads";
     /// Process footprint, recent samples, registered counters and saved reports.
     pub const HOST_MEMORY: &str = "host.memory";
     /// The map load's progress as the host tracks it, answered on the

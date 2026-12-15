@@ -69,3 +69,33 @@ fn studio_perf_refuses_a_window_it_does_not_keep() {
         assert_eq!(code_of(api.call(&mut app, m::STUDIO_PERF, params.clone())), code::INVALID_PARAMS, "{params}");
     }
 }
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+fn studio_threads_answers_the_change_since_the_last_call() {
+    let t = Temp::new("threads");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    // The first call only starts the window.
+    assert_eq!(
+        code_of(api.call(&mut app, m::STUDIO_THREADS, json!({}))),
+        agent_proto::code::UNAVAILABLE
+    );
+    // A named thread burns CPU for a while between the calls.
+    let burner = std::thread::Builder::new()
+        .name("h2-thr-burn".into())
+        .spawn(|| {
+            let end = Instant::now() + Duration::from_millis(150);
+            let mut x = 0u64;
+            while Instant::now() < end {
+                x = std::hint::black_box(x.wrapping_add(1));
+            }
+        })
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(50));
+    let v = api.call(&mut app, m::STUDIO_THREADS, json!({})).unwrap();
+    burner.join().unwrap();
+    assert!(v["window_ms"].as_u64().unwrap() >= 50, "{v}");
+    assert!(v["threads"].is_array(), "{v}");
+    assert!(v.get("process_cpu_percent").is_some(), "{v}");
+}

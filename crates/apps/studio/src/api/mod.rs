@@ -27,7 +27,7 @@ use crate::App;
 
 mod ai;
 mod aim;
-mod anim;
+pub(crate) mod anim;
 mod areas;
 pub(crate) mod bsp_mesh;
 mod bsp_whole;
@@ -67,6 +67,7 @@ mod fonts;
 mod films;
 mod docs;
 mod content;
+mod extract;
 mod imports;
 mod disc;
 mod forge_variants;
@@ -104,6 +105,7 @@ mod bench_draft;
 mod world;
 mod light_tools;
 mod lighting;
+mod pose;
 mod physics_lab;
 mod environment;
 mod sky;
@@ -137,7 +139,7 @@ mod tune;
 mod director;
 mod playlists;
 mod playtest;
-mod scenario;
+pub(crate) mod scenario;
 pub(crate) mod camera_track;
 pub(crate) mod cinematic_authored;
 pub(crate) mod cinematic_marks;
@@ -181,6 +183,7 @@ pub(crate) use view::preview_picture;
 mod voice;
 mod voice_clone;
 mod voice_newline;
+mod voice_inventory;
 mod nodes;
 mod chain;
 mod patches;
@@ -641,9 +644,9 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::CHAIN_GET,
-        "The chain (docs/apps/studio/frame.md, \"Chain\"): Here (the open level, or none) then each hop with its chip, bench lens, selection and edit scope; `cursor` is the link whose bench shows (null: Here alone). Chips carry no reach until the Index is ready; the global bar's parts are under `global`",
+        "The chain (docs/apps/studio/frame.md, \"Chain\"): Here (the open level, or none) then each hop with its chip, bench tab, selection and edit scope; `cursor` is the link whose bench shows (null: Here alone). Chips carry no reach until the Index is ready; the global bar's parts are under `global`",
         "{}",
-        r#"{"here":"{map|null}","links":"[{index,address,chip,lens,selection,scope}]","cursor":"integer|null","bench":"{index,address,chip,lens,selection,scope,edit_strip}|null","can_back":"boolean","can_forward":"boolean","global":"{edit_target,package_default,write_target,waiting,game}"}"#,
+        r#"{"here":"{map|null}","links":"[{index,address,chip,tab,selection,scope}]","cursor":"integer|null","bench":"{index,address,chip,tab,selection,scope,edit_strip}|null","can_back":"boolean","can_forward":"boolean","global":"{edit_target,package_default,write_target,waiting,game}"}"#,
         "{}",
     ),
     def(
@@ -697,14 +700,14 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::CHAIN_OPEN,
-        "Open `address` on a fresh chain (one link) and show its bench; with `follow` it is one hop instead: a link added after the bench in front (an address already on the chain up to the cursor only updates its `lens` and `selection`). `lens` is `primary` or, on a tag, fields, bytes, live, patches. The scope of the link's edits is `scope` (`level`: the open level only, `repository`: every map), else the bench in front's, else the open level's when the hop starts at Here. REFUSED for an address not in the tree (an address of a kind the Index does not hold yet is taken as is); needs the Index (NOT_YET while it builds)",
-        r#"{"address":"string","follow?":"boolean","lens?":"string","selection?":"string","scope?":"level|repository"}"#,
-        r#"{"hopped":"boolean","cursor":"integer","link":"{index,address,chip,lens,selection,scope}"}"#,
+        "Open `address` on a fresh chain (one link) and show its bench; with `follow` it is one hop instead: a link added after the bench in front (an address already on the chain up to the cursor only updates its `tab` and `selection`). `tab` is `primary` or, on a tag, data, bytes, live, changes. The scope of the link's edits is `scope` (`level`: the open level only, `repository`: every map), else the bench in front's, else the open level's when the hop starts at Here. REFUSED for an address not in the tree (an address of a kind the Index does not hold yet is taken as is); needs the Index (NOT_YET while it builds)",
+        r#"{"address":"string","follow?":"boolean","tab?":"string","selection?":"string","scope?":"level|repository"}"#,
+        r#"{"hopped":"boolean","cursor":"integer","link":"{index,address,chip,tab,selection,scope}"}"#,
         r#"{"address":"tag:weap:objects\\weapons\\rifle"}"#,
     ),
     def(
         m::CHAIN_BACK,
-        "Back along the chain: one link, or to link `to` (-1 for Here). Nothing closes: the links stay and chain.forward returns; the bench of the link reached shows with the lens and selection it was left in. REFUSED at Here",
+        "Back along the chain: one link, or to link `to` (-1 for Here). Nothing closes: the links stay and chain.forward returns; the bench of the link reached shows with the tab and selection it was left in. REFUSED at Here",
         r#"{"to?":"integer (a link index behind the cursor, or -1 for Here)"}"#,
         r#"{"cursor":"integer|null","bench":"link|null"}"#,
         "{}",
@@ -809,9 +812,9 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SHELL_TABS,
-        "The document tabs in order and the one in front (null, with home true, when the Home tab is in front): each tab's id (what doc.* takes), kind, title, the tool it shows in, its editor for a tag, dirty, and its own undo and redo. A tag's tab says whether it is the preview tab (`preview`) and where its edits go (`scope`: `map` for this map only, `all` for every map that uses the tag, null when the map may not write it). A pure read: it syncs nothing and starts nothing (the window's own frame keeps the tabs). `body` is the body the last frame drew under the bar (`first_start`, `scripts`, `cinematics`, `bench` or `dock`; null before any frame). `frame` is the frame's description: the front page's `key` and the `body` it draws, the last frame's body (`drawn`) and whether they `agree`, the `strip` (World pinned first), the focus `history` (tab keys, least recent first) and the `mismatches` kept. Each tab answers its stable `key`",
+        "The document tabs in order and the one in front (null, with home true, when the Home tab is in front): each tab's id (what doc.* takes), kind, title, the tool it shows in, its editor and `tab` (the tab it opens on: `data` as Tag data, else its kind tab) for a tag, dirty, and its own undo and redo. A tag's tab says whether it is the preview tab (`preview`) and where its edits go (`scope`: `map` for this map only, `all` for every map that uses the tag, null when the map may not write it). A pure read: it syncs nothing and starts nothing (the window's own frame keeps the tabs). `body` is the body the last frame drew under the bar (`first_start`, `scripts`, `cinematics`, `bench` or `dock`; null before any frame). `frame` is the frame's description: the front page's `key` and the `body` it draws, the last frame's body (`drawn`) and whether they `agree`, the `strip` (World pinned first), the focus `history` (tab keys, least recent first) and the `mismatches` kept. Each tab answers its stable `key`",
         "{}",
-        r#"{"front":"string|null","home":"boolean","body":"string|null","tool":"string","scope":"string","tabs":"[{doc,key,kind,title,tool,dirty,can_undo,can_redo,front,editor?,id?,group?,map?,preview?,scope?}]","frame":"{front,body,drawn,agrees,strip:[{key,title,pinned,front}],history,mismatches:{count,kept}}"}"#,
+        r#"{"front":"string|null","home":"boolean","body":"string|null","tool":"string","scope":"string","tabs":"[{doc,key,kind,title,tool,dirty,can_undo,can_redo,front,editor?,tab?,id?,group?,map?,preview?,scope?}]","frame":"{front,body,drawn,agrees,strip:[{key,title,pinned,front}],history,mismatches:{count,kept}}"}"#,
         "null",
     ),
     def(
@@ -837,8 +840,8 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SHELL_OPEN,
-        "Open a tag of the open map as a tab, in the editor its group gets (the scenario tag is the map's own tab), and bring it to the front. With map, that map opens first (refused over unsaved edits unless discard); a map alone brings its tab forward. `asset` takes an asset id: `voice:<id>` opens the voice document (tab `voice:<id>`, on Setup while the voice has no dataset, else Lines), `tag:<group>:<path>` opens the tag as the Browser does, `item:<package>:<n>` opens a package item, `package:<id>` opens the package document and `forge:<map>:<file>` a Forge map variant. With `fields` a `tag:` asset opens as fields: its tab shows the field panel in place of its group's editor (`editor` field_panel and `fields` true on the tab) until it is opened without. With `preview` a `tag` opens in the preview tab, as a single click in a tag list does: the next preview takes its place, and an edit or opening it again without `preview` keeps it (`preview` false on the tab). `page` opens a page by its key, as shell.tabs lists it under frame.strip, and takes nothing else; it runs the menu rows' and the strip's own command, and there is one of each page, so a page already open comes forward: `home`, `world`, `tags`, `scripts`, `cinematics`, the link pages `session`, `rendering`, `objects`, `devices`, `vr`, `films`, `packages`, `strings` and `fonts`, `ui` and `hud` (open with no screen or HUD in them), an open tab's key or id, or a tool document's name (`playlists`, `rules`, `game-setup`, `forge`, `package`) that opens it. None needs a game, headset or screen: each page says what it is missing. An unknown key is INVALID_PARAMS with the strip's keys; a page that cannot open now (World with no level) is REFUSED",
-        r#"{"asset?":"string (voice:<id>, tag:<group>:<path>, item:<package>:<n>, package:<id> or forge:<map>:<file>)","fields?":"boolean","page?":"string (a page key from shell.tabs frame.strip, home, or a tool document's name)","tag?":"string|integer (an id, group:path, path.group or a group with one tag)","map?":"string","discard?":"boolean","preview?":"boolean"}"#,
+        "Open a tag of the open map as a tab, in the editor its group gets (the scenario tag is the map's own tab), and bring it to the front. With map, that map opens first (refused over unsaved edits unless discard); a map alone brings its tab forward. `asset` takes an asset id: `voice:<id>` opens the voice document (tab `voice:<id>`, on Setup while the voice has no dataset, else Lines), `tag:<group>:<path>` opens the tag as the Browser does, `item:<package>:<n>` opens a package item, `package:<id>` opens the package document and `forge:<map>:<file>` a Forge map variant. With `tab` `data` a `tag:` asset opens as Tag data: its tab shows the field panel in place of its group's editor (`editor` tag_data_panel and `tab` `data` on the tab, which otherwise names the tag's first tab) until it is opened without. With `preview` a `tag` opens in the preview tab, as a single click in a tag list does: the next preview takes its place, and an edit or opening it again without `preview` keeps it (`preview` false on the tab). `page` opens a page by its key, as shell.tabs lists it under frame.strip, and takes nothing else; it runs the menu rows' and the strip's own command, and there is one of each page, so a page already open comes forward: `home`, `world`, `tags`, `scripts`, `cinematics`, the link pages `session`, `rendering`, `objects`, `devices`, `vr`, `films`, `packages`, `strings` and `fonts`, `ui` and `hud` (open with no screen or HUD in them), an open tab's key or id, or a tool document's name (`playlists`, `rules`, `game-setup`, `forge`, `package`) that opens it. None needs a game, headset or screen: each page says what it is missing. An unknown key is INVALID_PARAMS with the strip's keys; a page that cannot open now (World with no level) is REFUSED",
+        r#"{"asset?":"string (voice:<id>, tag:<group>:<path>, item:<package>:<n>, package:<id> or forge:<map>:<file>)","tab?":"data","page?":"string (a page key from shell.tabs frame.strip, home, or a tool document's name)","tag?":"string|integer (an id, group:path, path.group or a group with one tag)","map?":"string","discard?":"boolean","preview?":"boolean"}"#,
         r#"{"tab":"{doc,kind,title,tool,dirty,can_undo,can_redo,front,...}|null","front":"string|null","page?":"string (with page: the key in front)","home?":"boolean","frame?":"object (with page: as shell.tabs frame)","log":"[string]"}"#,
         r#"{"tag":"itmc:objects\\test\\kit"}"#,
     ),
@@ -864,13 +867,6 @@ pub const METHODS: &[MethodDef] = &[
         r#"{"group":"scnr"}"#,
     ),
     def(
-        m::TAG_READ,
-        "A tag as structured JSON: its blocks, references and string IDs from the layout schema, named fields where a registry knows them",
-        r#"{"tag":"string (0x... id, or name[.group])","depth?":"integer (default 1)","elements?":"integer (per block, default 8)","hex?":"boolean"}"#,
-        r#"{"id":"string","group":"string","name":"string|null","size":"integer","fields":"[field]"}"#,
-        r#"{"tag":"scnr"}"#,
-    ),
-    def(
         m::TAG_FOLLOW,
         "Follow one reference (a tag.refs path, or its position in that list) to the tag it names",
         r#"{"tag":"string","ref":"string|integer"}"#,
@@ -890,34 +886,6 @@ pub const METHODS: &[MethodDef] = &[
         r#"{"tag":"string","from?":"string","maps?":"string|[string]","package?":"string","label?":"string","preflight?":"boolean"}"#,
         r#"{"package":"string","patch":"{id,tag,op,maps,maps_text,effect}","resolution":"{applies,of,variants,skipped,lacks,summary,effect}","closure":"[{map,summary,added,held,raw_bytes,ok,blockers,notes,tags:[{tag,named_by,held,raw_bytes,shared_pointers,campaign_shared}]}]","ok":"boolean","problems":"[string]","text":"string","wrote":"boolean","receipt?":"{maps,applies,skips,off}"}"#,
         r#"{"tag":"weap:objects\\weapons\\rifle","from":"alpha","maps":["beta"],"preflight":true}"#,
-    ),
-    def(
-        m::TAG_SET,
-        "Set a field of a tag. The scenario's placement fields (path <block>[<i>].<field>) work now; other tags take the studio-tags registry",
-        r#"{"tag":"string","path":"string","value":"any"}"#,
-        r#"{"value":"any"}"#,
-        r#"{"tag":"scnr","path":"netgame_flags[0].position","value":[1,2,3]}"#,
-    ),
-    def(
-        m::TAG_BLOCK_ADD,
-        "Add an element to a tag block. The scenario's placement blocks work now (refused where they can't grow safely); other tags take the studio-tags registry",
-        r#"{"tag":"string","path":"string (a block)","like?":"integer"}"#,
-        r#"{"index":"integer"}"#,
-        r#"{"tag":"scnr","path":"starting_locations","like":0}"#,
-    ),
-    def(
-        m::TAG_BLOCK_REMOVE,
-        "Remove an element of a tag block (the last element takes its slot), where removal is safe",
-        r#"{"tag":"string","path":"string (a block)","index":"integer"}"#,
-        r#"{"removed":"boolean"}"#,
-        r#"{"tag":"scnr","path":"netgame_flags","index":0}"#,
-    ),
-    def(
-        m::TAG_BLOCK_DUPLICATE,
-        "Duplicate an element of a tag block",
-        r#"{"tag":"string","path":"string (a block)","index":"integer"}"#,
-        r#"{"index":"integer"}"#,
-        r#"{"tag":"scnr","path":"starting_locations","index":0}"#,
     ),
     def(
         m::SCENARIO_BLOCKS,
@@ -1138,7 +1106,7 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SHELL_DIALOG,
-        "Open (`open` true, the default) or close a dialog by `id` (shell.dialogs lists them), as its menu item and its Cancel do. A dialog whose state ick holds switches at once; the window's own popups (Scenarios, Open package, About) are queued for its next frame (`open` then says what was asked) and REFUSED without a window. `fields` presets the New scenario dialog: `name`, `kind` (multiplayer or campaign) and `starter` (a map.templates name). Press its Build with map.new",
+        "Open (`open` true, the default) or close a dialog by `id` (shell.dialogs lists them), as its menu item and its Cancel do. A tool's id (make, image-editor, model-editor, history, clouds, shortcuts) opens or closes its page of the strip, one tab each. A dialog whose state ick holds switches at once; the window's own popups (Scenarios, Open package, About) are queued for its next frame (`open` then says what was asked) and REFUSED without a window. `fields` presets the New scenario dialog: `name`, `kind` (multiplayer or campaign) and `starter` (a map.templates name). Press its Build with map.new",
         r#"{"id":"string (play-setup, command-bar, new-map, new-asset, lightmaps, imports, new-tag, scenarios, open-package or about)","open?":"boolean (default true)","fields?":"{name?,kind?,starter?} for new-map or {query?,mode?:all|open} for command-bar"}"#,
         r#"{"id":"string","open":"boolean","queued":"string"}"#,
         r#"{"id":"new-map","fields":{"name":"Hill","starter":"empty"}}"#,
@@ -1501,7 +1469,7 @@ impl Api {
         }
         // A call may write a package: the window's cached set is read
         // again (`app::package_set`). The window's own reads do not.
-        if !matches!(method, m::STUDIO_PERF | m::RULES_VIEW) && !method.starts_with("session.") {
+        if !matches!(method, m::STUDIO_PERF | m::STUDIO_THREADS | m::RULES_VIEW) && !method.starts_with("session.") {
             app.packages_changed();
         }
         for p in &mut self.providers {

@@ -24,6 +24,7 @@ digests only).
 
 | What | Where | Whose |
 |---|---|---|
+| ick's app icon | `crates/apps/app-icon/assets/ick.png` | Cortana from Bungie's Halo 2, rendered from the owner's disc in Studio and on Cairo Station. The character belongs to Microsoft. |
 | The room's game case cover, the disc's face and the dashboard's orb | `web/public/halo2/room/cover.webp` | The retail Halo 2 box art: the owner's own picture, supplied with `room:cover` |
 | The browser menu's score | `web/src/halo2/assets/menu-score.mp3` | The retail `mainmenu.map` cue, extracted from the owner's disc |
 | The Games screen's badge pictures (controller, helmet, crowned skull, difficulty emblems, ladder, Xbox) | Not in the repo: the server's game art (`menu/*` keys), extracted from each owner's own disc by `h2 live assets extract` | The retail `mainmenu.map` menu screens' pictures |

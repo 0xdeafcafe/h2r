@@ -167,7 +167,7 @@ pub fn is_dialogue(tag: &str) -> bool {
 }
 
 /// The leaf of a tag path.
-fn leaf(tag: &str) -> &str {
+pub fn leaf(tag: &str) -> &str {
     tag.rsplit('\\').next().unwrap_or(tag)
 }
 
@@ -305,6 +305,16 @@ pub trait LineSource {
         sound: &DialogueSound,
         permutation: usize,
     ) -> Result<Decoded, String>;
+    /// Cancel was asked: the build stops before its next map. A source
+    /// that cannot be cancelled says no.
+    fn cancelled(&self) -> bool {
+        false
+    }
+    /// Where the build is: `done` of `maps` maps read, `clips` kept so
+    /// far, `map` the one it reads next (empty at the end).
+    fn reading(&mut self, done: usize, maps: usize, clips: usize, map: &str) {
+        let _ = (done, maps, clips, map);
+    }
 }
 
 /// The subtitles of a map: every `unic` tag's English entries, by string
@@ -568,7 +578,7 @@ impl TextFrom {
         }
     }
 
-    fn parse(s: &str) -> Option<TextFrom> {
+    pub fn parse(s: &str) -> Option<TextFrom> {
         Some(match s {
             "subtitle" => TextFrom::Subtitle,
             "asr" => TextFrom::Asr,
@@ -787,6 +797,55 @@ pub fn pick_reference<'a>(lines: &'a [Line], wanted: Option<&str>) -> Result<&'a
         })
 }
 
+// ---- the cleaning ----
+
+/// A permutation the cleaning kept: trimmed mono speech and its spectrum.
+#[derive(Clone, Debug)]
+pub struct Clean {
+    /// Mono, its silence trimmed to the pads, at the decoded rate.
+    pub trimmed: Vec<i16>,
+    pub rate: u32,
+    /// The trimmed length.
+    pub ms: u64,
+    pub analysis: Analysis,
+}
+
+/// The reasons [`clean`] leaves a permutation out, in the order it tries
+/// them (`decode` is the builder's, for a permutation that does not decode).
+pub const DROPS: [&str; 6] = ["decode", "silent", "too_short", "too_long", "clipped", "radio"];
+
+/// The builder's cleaning of one decoded permutation of the tag `tag`
+/// (normalised, [`norm`]): downmixed, its silence trimmed, then left out
+/// when silent, shorter or longer than the filter's bounds, clipped, or a
+/// radio (by its path or its spectrum). The error is the reason (one of
+/// [`DROPS`]) and what was measured. `voice.inventory` runs the same
+/// cleaning without writing anything.
+pub fn clean(d: &Decoded, tag: &str, filter: &Filter) -> Result<Clean, (&'static str, String)> {
+    let mono = downmix(&d.pcm, d.channels);
+    let Some((trimmed, _)) = audio::trim_silence(&mono, d.rate, HEAD_PAD_MS, TAIL_PAD_MS) else {
+        return Err(("silent", "no sample over -50 dBFS".into()));
+    };
+    let ms = trimmed.len() as u64 * 1000 / u64::from(d.rate.max(1));
+    if ms < filter.min_ms {
+        return Err(("too_short", format!("{ms} ms")));
+    }
+    if ms > filter.max_ms {
+        return Err(("too_long", format!("{ms} ms")));
+    }
+    let a = analyse(&trimmed, d.rate);
+    if a.clipped_share > filter.max_clipped_share {
+        return Err(("clipped", format!("{:.2}% at full scale", a.clipped_share * 100.0)));
+    }
+    let radio = tag.split('\\').any(|part| part.contains("radio")) || filter.radio(&a);
+    if radio && !filter.keep_radio {
+        return Err((
+            "radio",
+            format!("{:.3} under 250 Hz, {:.4} over 4 kHz", a.low_share, a.high_share),
+        ));
+    }
+    Ok(Clean { trimmed, rate: d.rate, ms, analysis: a })
+}
+
 // ---- the build ----
 
 /// What to read and keep.
@@ -883,7 +942,15 @@ pub fn build(
         None => src.maps(),
     };
     let mut seen: HashSet<String> = HashSet::new();
-    'maps: for map in maps {
+    let count = maps.len();
+    'maps: for (done, map) in maps.into_iter().enumerate() {
+        if src.cancelled() {
+            // The clips were cleared for this build: the old manifest
+            // names clips that are gone.
+            let _ = std::fs::remove_file(dir.join(MANIFEST));
+            return Err(VoiceError::Model("cancelled".into()));
+        }
+        src.reading(done, count, r.lines.len(), &map);
         let sounds = match src.dialogue(&map) {
             Ok(s) => s,
             Err(e) => {
@@ -940,44 +1007,13 @@ pub fn build(
                     }
                 };
                 r.decoded += 1;
-                let mono = downmix(&d.pcm, d.channels);
-                let Some((trimmed, _)) =
-                    audio::trim_silence(&mono, d.rate, HEAD_PAD_MS, TAIL_PAD_MS)
-                else {
-                    r.left_out("silent", &s.name, "no sample over -50 dBFS".into());
-                    continue;
+                let (trimmed, a) = match clean(&d, &n, &opts.filter) {
+                    Ok(c) => (c.trimmed, c.analysis),
+                    Err((why, detail)) => {
+                        r.left_out(why, &s.name, detail);
+                        continue;
+                    }
                 };
-                let ms = trimmed.len() as u64 * 1000 / u64::from(d.rate.max(1));
-                if ms < opts.filter.min_ms {
-                    r.left_out("too_short", &s.name, format!("{ms} ms"));
-                    continue;
-                }
-                if ms > opts.filter.max_ms {
-                    r.left_out("too_long", &s.name, format!("{ms} ms"));
-                    continue;
-                }
-                let a = analyse(&trimmed, d.rate);
-                if a.clipped_share > opts.filter.max_clipped_share {
-                    r.left_out(
-                        "clipped",
-                        &s.name,
-                        format!("{:.2}% at full scale", a.clipped_share * 100.0),
-                    );
-                    continue;
-                }
-                let radio =
-                    n.split('\\').any(|part| part.contains("radio")) || opts.filter.radio(&a);
-                if radio && !opts.filter.keep_radio {
-                    r.left_out(
-                        "radio",
-                        &s.name,
-                        format!(
-                            "{:.3} under 250 Hz, {:.4} over 4 kHz",
-                            a.low_share, a.high_share
-                        ),
-                    );
-                    continue;
-                }
                 let levels = meter::measure(&trimmed, 1, d.rate);
                 let id = clip_id(&s.name, p);
                 let path = clips.join(format!("{id}.wav"));
@@ -1006,6 +1042,7 @@ pub fn build(
             }
         }
     }
+    src.reading(count, count, r.lines.len(), "");
     write_manifest(&dir.join(MANIFEST), &r.lines)?;
     let summary = json!({
         "character": character,

@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 pub mod announcer;
 mod halo2_disc;
 pub mod anim;
+pub mod pose;
 pub mod audition;
 pub mod sound_mouth;
 pub mod lipsync;
@@ -21,6 +22,7 @@ pub mod ground;
 pub mod commands;
 pub mod edit_owner;
 pub mod content_sources;
+pub mod content_library;
 pub mod disc;
 pub mod disc_search;
 pub mod disc_values;
@@ -45,6 +47,7 @@ pub mod env_tab;
 pub mod lightmaps_view;
 pub mod slot_art;
 pub mod field_clip;
+pub mod field_range;
 pub mod interact;
 mod editing;
 mod library;
@@ -167,6 +170,7 @@ pub mod rush_bin;
 pub mod rush_run;
 pub mod activity;
 pub mod jobs;
+pub mod extract;
 pub mod imports;
 pub mod campaign_evolved_import;
 pub mod imports_titles;
@@ -187,6 +191,7 @@ pub mod ui_screens;
 pub mod voice_batch;
 pub mod new_line;
 pub mod voices;
+pub mod voice_inventory;
 pub mod forge_mode;
 pub mod forge_palette;
 pub mod forge_variants;
@@ -612,7 +617,7 @@ pub enum Action {
     /// editor, or open a voice, package, or authored item in its document
     /// (`app::assets`). Tag editors use the supplied map or the open map.
     OpenAsset { asset: String, map: Option<String> },
-    /// **Open as fields**: open a tag's tab in the field panel, whatever
+    /// **Open as Tag data**: open a tag's tab in the field panel, whatever
     /// editor its group gets (`app::assets`). Open puts it back.
     OpenFields { asset: String, map: Option<String> },
     /// Make and open a package item in the edit target.
@@ -1001,7 +1006,7 @@ pub struct App {
     /// The Browser's link view: Where used or Show edits
     /// (`app::assets::browse`).
     pub browse: assets::Browse,
-    /// The tag tabs opened as fields: each shows the field panel in
+    /// The tag tabs opened as Tag data: each shows the field panel in
     /// place of its group's editor (`Action::OpenFields`).
     pub(crate) fields_only: std::collections::BTreeSet<map::TagId>,
     /// The Forge map variant open as a document (`app::forge_variants`).
@@ -1127,6 +1132,8 @@ pub struct App {
     pub mesh_ask: Option<structure::MeshAsk>,
     /// The Imports view: Halo 1 and Halo 3 conversions (`imports`).
     pub imports: imports::Imports,
+    /// The Extract tool: the picked tags, the options and a run (`extract`).
+    pub extract: extract::Extract,
     /// The playtest result the layers draw and the Playtest panel lists
     /// (`app::playtest_shown`).
     pub playtest: playtest_shown::Shown,
@@ -1240,6 +1247,8 @@ pub struct App {
     pub audition: audition::Audition,
     /// Model poses: the graph read, its clips and the models that use it.
     pub anim: anim::Anim,
+    /// The Pose page (`app::pose`; docs/apps/studio/pose-studio.md).
+    pub pose: pose::PoseStudio,
     /// The Model tab's state (`model_view`), shared with `model.setup.*`
     /// and `anim.play`.
     pub model_view: model_view::ModelView,
@@ -1317,6 +1326,7 @@ impl App {
             lighting_tool: Default::default(),
             mesh_ask: None,
             imports: Default::default(),
+            extract: Default::default(),
             playtest: Default::default(),
             readiness: Default::default(),
             map_review: Default::default(),
@@ -1446,6 +1456,7 @@ impl App {
             last_tag_import: None,
             audition: Default::default(),
             anim: Default::default(),
+            pose: Default::default(),
             model_view: Default::default(),
             announcer: Default::default(),
             voices: Default::default(),
@@ -1890,6 +1901,7 @@ impl App {
             }
         }
         self.sync_pages();
+        self.sync_tool_pages();
     }
 
     fn run_action(&mut self, action: Action) {
@@ -3216,6 +3228,8 @@ mod audition_tests;
 mod sound_mouth_tests;
 #[cfg(test)]
 pub(crate) mod map_cards_tests;
+#[cfg(test)]
+pub(crate) mod content_library_tests;
 #[cfg(test)]
 mod map_pack_tests;
 #[cfg(test)]

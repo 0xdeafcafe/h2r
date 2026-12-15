@@ -76,6 +76,8 @@ pub struct PaneRects {
     pub outline: Option<[f32; 4]>,
     pub form: Option<[f32; 4]>,
     pub aside: Option<[f32; 4]>,
+    /// The folded aside's rail.
+    pub rail: Option<[f32; 4]>,
     pub second: Option<[f32; 4]>,
     pub drawer: Option<[f32; 4]>,
 }
@@ -203,14 +205,14 @@ impl TagView {
         Self { address: address.to_owned(), ..Self::default() }
     }
 
-    /// The view's location as `tag.view` answers it: the lens (the chain
+    /// The view's location as `tag.view` answers it: the tab (the chain
     /// link's), the selection, the path bar, the top row, the scroll and
     /// the panes.
-    pub fn location(&self, lens: &str) -> Value {
+    pub fn location(&self, tab: &str) -> Value {
         let rect = |r: Option<[f32; 4]>| r.map(|r| json!(r));
         json!({
             "address": self.address,
-            "lens": lens,
+            "tab": tab,
             "selected": self.selected.as_ref().map(|a| json!({
                 "tag": format!("{:#010x}", a.tag.0),
                 "path": a.path.as_str(),
@@ -229,6 +231,7 @@ impl TagView {
                 "outline": rect(self.drawn.outline),
                 "form": rect(self.drawn.form),
                 "aside": rect(self.drawn.aside),
+                "rail": rect(self.drawn.rail),
                 "second": rect(self.drawn.second),
                 "drawer": rect(self.drawn.drawer),
             },
@@ -364,8 +367,8 @@ mod tests {
     #[test]
     fn a_fresh_view_lists_its_own_fields_first() {
         assert!(TagView::new("tag:weap:a").own_first);
-        let location = TagView::new("tag:weap:a").location("fields");
-        assert_eq!(location["lens"], "fields");
+        let location = TagView::new("tag:weap:a").location("data");
+        assert_eq!(location["tab"], "data");
         assert!(location["selected"].is_null());
     }
 }

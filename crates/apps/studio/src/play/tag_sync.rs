@@ -46,7 +46,7 @@ impl Effect {
         Self::NotKnown,
     ];
 
-    /// The API's id (`mirror.pending`, `tag.fields`).
+    /// The API's id (`mirror.pending`, `tag.data`).
     pub fn id(self) -> &'static str {
         match self {
             Self::Now => "now",

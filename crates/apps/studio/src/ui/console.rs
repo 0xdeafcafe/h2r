@@ -54,17 +54,22 @@ impl TagRequest {
         Self { subject, view }
     }
 
-    pub(super) fn button_width(ui: &Ui) -> f32 {
-        theme::action_width(ui, &ask_label(), theme::ButtonKind::Secondary)
-    }
-
     pub(super) fn chip_width(&self, ui: &Ui) -> f32 {
         self.view.as_ref().map_or(0.0, |v| ui.calc_text_size(ask::chip(v))[0])
     }
 
-    pub(super) fn draw(self, ui: &Ui, chip_width: f32, actions: &mut Vec<Action>) {
+    /// The tag's request button, the sparkles alone when `icon`: a narrow
+    /// head's (docs/apps/studio/tag-editing.md, "The tag sheet").
+    pub(super) fn draw_as(self, ui: &Ui, icon: bool, chip_width: f32, actions: &mut Vec<Action>) {
         let off = "Open a tag you can edit to ask about it";
-        ask::button(ui, "ask-agent-tag", self.subject, self.view, Some(chip_width), off, actions);
+        let label = if icon { icon::SPARKLES.to_owned() } else { ask_label() };
+        ask::button(ui, &label, "ask-agent-tag", self.subject, self.view, Some(chip_width), off, actions);
+    }
+
+    /// The button's width as [`Self::draw_as`] draws it.
+    pub(super) fn width_as(ui: &Ui, icon: bool) -> f32 {
+        let label = if icon { icon::SPARKLES.to_owned() } else { ask_label() };
+        theme::action_width(ui, &label, theme::ButtonKind::Secondary)
     }
 }
 
@@ -77,7 +82,7 @@ pub(crate) fn ask_about_squad(
     actions: &mut Vec<Action>,
 ) {
     let off = "Open a level to ask about its squads";
-    ask::button(ui, "ask-agent-squad", subject, view, None, off, actions);
+    ask::button(ui, &ask_label(), "ask-agent-squad", subject, view, None, off, actions);
 }
 
 #[derive(Clone, Copy, Default, Debug, Eq, PartialEq)]

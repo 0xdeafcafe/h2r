@@ -29,6 +29,8 @@ mod light;
 mod light_bake;
 mod mesh_ask;
 mod imports_page;
+mod tool_pages;
+mod extract_page;
 mod light_dialog;
 mod light_ab;
 mod light_inspect;
@@ -38,6 +40,7 @@ mod physics_lab;
 mod light_env;
 mod light_sky;
 mod light_sky3d;
+mod pose_page;
 /// The Clouds editor (the `clds` tag's own editor); `fields::rich` names its tab.
 pub(crate) mod clouds_editor;
 pub mod library;
@@ -144,7 +147,7 @@ pub mod rules_slot;
 use std::path::PathBuf;
 
 use dear_imgui_rs::{
-    Condition, Key, ListClipper, MouseButton, StyleVar, Ui, WindowFlags, WindowHoveredFlags,
+    Key, ListClipper, MouseButton, StyleVar, Ui, WindowFlags, WindowHoveredFlags,
 };
 use editor_core::Status;
 use scenario_edit::BlockKind;
@@ -306,6 +309,8 @@ pub struct Studio {
     pixels: pixels::PixelsUi,
     /// The Animation window over the Tags tool's selected `jmad`.
     anim: anim::AnimUi,
+    /// The Pose page (`LinkPage::Pose`): its stage and dials.
+    pose: pose_page::PoseUi,
     /// The voice document (`Doc::Voice`): the announcer and the clones.
     voices: voices::VoicesUi,
     playtest_ui: playtest::PlaytestUi,
@@ -376,19 +381,13 @@ impl Studio {
         let step = &held.step;
         let vp = ui.main_viewport();
         let (pos, size) = (vp.work_pos(), vp.work_size());
-        let width = ui.calc_text_size(step)[0] + 80.0;
         let flags = WindowFlags::NO_DECORATION
             | WindowFlags::NO_MOVE
             | WindowFlags::NO_DOCKING
             | WindowFlags::NO_SAVED_SETTINGS
             | WindowFlags::NO_NAV_FOCUS
             | WindowFlags::ALWAYS_AUTO_RESIZE;
-        ui.window("##studio-busy")
-            .flags(flags)
-            .position(
-                [pos[0] + (size[0] - width).max(0.0) * 0.5, pos[1] + size[1] * 0.4],
-                Condition::Always,
-            )
+        controls::anchored_window(ui, "##studio-busy", controls::Host { pos, size }, controls::Anchor::Centre, [0.0, 0.0], flags)
             .build(|| states::loading_step(ui, step));
     }
 
@@ -477,6 +476,7 @@ impl Studio {
             music: music::MusicUi::default(),
             pixels: pixels::PixelsUi::default(),
             anim: anim::AnimUi::default(),
+            pose: pose_page::PoseUi::default(),
             voices: voices::VoicesUi::default(),
             playtest_ui: playtest::PlaytestUi::default(),
             forge_variant: Default::default(),
@@ -548,6 +548,7 @@ impl Studio {
         app.light_queue_tick();
         app.films_tick();
         app.poll_content();
+        app.extract_tick();
         game_script::poll(app);
         self.play.update(app);
         app.sync_tabs();
@@ -557,6 +558,8 @@ impl Studio {
     pub fn frame(&mut self, ui: &Ui, app: &mut App, api: &mut crate::api::Api, gpu: &mut Gpu<'_>) {
         use crate::perf::span;
         states::begin(self.fonts);
+        // The system's Reduce Motion snaps every transition (theme::motion).
+        theme::motion::set_reduced(theme::motion::system_reduced());
         app.tool_options.shown = None;
         // The Bitmaps canvas drawn in the frame before is the one a PNG
         // dropped now goes into (`Textures::png_drop`).
@@ -583,6 +586,8 @@ impl Studio {
         app.films_tick();
         // The disc folder's sources and an install's end, for Home.
         app.poll_content();
+        // The Extract tool's run: one tag a frame.
+        app.extract_tick();
         // An outside editor's saves of the game type script, before the
         // game link sends the reload they queue.
         game_script::poll(app);
@@ -597,6 +602,8 @@ impl Studio {
         // scope names the editor a document with no address opens in; the
         // frame itself never changes shape with it.
         app.sync_tabs();
+        app.sync_tool_pages();
+        model_edit::sync(app, &mut self.modeling.model_edit);
         self.scope = app.scope();
         let scope = self.scope;
         let scope_changed = self.previous_scope != Some(scope);
@@ -631,7 +638,6 @@ impl Studio {
             let _t = span("ui.menu");
             self.menu_bar(ui, app, &mut actions);
         }
-        interact::sheet(ui);
         interact::files_overlay(ui);
         // The game asked to the front: Here shows the game's picture.
         if std::mem::take(&mut app.preview.focus_game) {
@@ -681,25 +687,9 @@ impl Studio {
         self.command_panel(app);
         self.frame_body(ui, app, gpu, bar::height() + tabs_height, &mut actions);
         self.previous_scope = Some(scope);
-        {
-            let _t = span("ui.image_gen");
-            // The image editor over any bench, opened from a bitmap's slot
-            // (app::image_gen), and the project's history.
-            image_gen::window(ui, app, self.dialogs, &mut actions, &mut self.image_editor, gpu);
-            asset_maker::window(ui, app, self.dialogs);
-            new_asset::window(ui, app, &mut self.new_asset_ui, gpu);
-            history::window(ui, app, &mut self.history, &mut actions);
-        }
-        {
-            let _t = span("ui.model_edit");
-            // The model editor, while a model section is in edit mode.
-            model_edit::window(ui, app, &mut self.modeling.model_edit, gpu, &mut self.map_list, &mut actions);
-        }
-        {
-            let _t = span("ui.clouds_editor");
-            // The Clouds editor's window, its state the Tags tab's too.
-            clouds_editor::window(ui, app, &mut self.tags.clouds, gpu);
-        }
+        // Make's script runs tick with its page shut; the tools draw on
+        // their pages (`tool_pages`).
+        asset_maker::tick(app);
         self.modals(ui, app, &mut actions);
         about::window(ui, app, &self.fonts);
         self.popup_was_open = ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP);
@@ -725,6 +715,14 @@ impl Studio {
         theme::float_shadows();
         // The text field being typed in keeps one steady outline.
         theme::active_field_ring();
+        // A popup or tooltip that opened fades in; then, while any
+        // transition is still under way, the next frame is drawn at full
+        // rate, and a settled window idles (docs/apps/studio/design-standards.md,
+        // "Motion").
+        theme::fade_floating();
+        if theme::motion::settle(ui) {
+            crate::perf::keep_drawing("motion");
+        }
         // The states drawn, and the buttons pressed on them.
         let (shown, fixes) = states::end();
         self.states = shown;
@@ -798,7 +796,7 @@ impl Studio {
         }
         match interact::focused() {
             Some(interact::Panel::Viewport) if map => Context::Viewport,
-            Some(interact::Panel::Fields) => Context::Fields,
+            Some(interact::Panel::TagData) => Context::TagData,
             Some(interact::Panel::Outliner) if map => Context::Outliner,
             _ if map => Context::Scene,
             _ => Context::Global,
@@ -821,7 +819,7 @@ impl Studio {
         use shortcuts::Command as C;
         let clip = |a: ClipAction| Some(Action::Clipboard(a));
         match context {
-            Context::Fields => {
+            Context::TagData => {
                 // Rows picked with Cmd/Ctrl-click or Shift-click copy as
                 // a group; a group on the clipboard pastes through its
                 // review (fields/paste.rs).
@@ -1017,7 +1015,7 @@ impl Studio {
                         return;
                     }
                 }
-                C::CheatSheet => interact::toggle_sheet(),
+                C::CheatSheet => interact::toggle_sheet(app),
                 C::OpenSource => self.open_source_dialog(actions),
                 C::Save => {
                     // The page in front's save, as File > Save runs it
@@ -1046,6 +1044,9 @@ impl Studio {
                         bsp_edit::open_light_lens(app);
                     }
                 }
+                // The tag page's side panel, the user's setting on every tag.
+                C::ToggleAside => app.frame.aside_folded = !app.frame.aside_folded,
+                C::TagTab(n) => frame::pick_tag_tab(app, usize::from(n)),
                 C::Peek => {
                     app.frame.peek = match app.frame.peek {
                         Some(_) => None,
@@ -1099,7 +1100,7 @@ impl Studio {
                     // A search box on screen takes it (`interact::find_target`);
                     // with none focused or drawn, the surface's panel.
                     interact::find(interact::find_target(match app.surface() {
-                        Surface::Tags => Panel::Fields,
+                        Surface::Tags => Panel::TagData,
                         Surface::Scripts => Panel::Scripts,
                         _ if map => Panel::Outliner,
                         _ => Panel::Page,
@@ -1115,11 +1116,11 @@ impl Studio {
                         continue;
                     }
                     // Rows picked for a group copy go first.
-                    if context == Context::Fields && interact::picked_rows().is_some() {
+                    if context == Context::TagData && interact::picked_rows().is_some() {
                         interact::clear_rows();
                         continue;
                     }
-                    if context == Context::Fields && app.surface() == Surface::Tags {
+                    if context == Context::TagData && app.surface() == Surface::Tags {
                         if app.session.is_open() {
                             actions.push(Action::Navigate(NavAction::Back));
                         }
@@ -2278,7 +2279,6 @@ impl Studio {
         }
 
         new_tag::modal(ui, app, actions);
-        light_dialog::modal(ui, app);
         new_map_dialog::modal(ui, app, actions);
         dialog_sync::close_stale(ui, app);
 

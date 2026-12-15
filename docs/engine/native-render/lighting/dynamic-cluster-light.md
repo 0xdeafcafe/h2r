@@ -208,7 +208,7 @@ its own wall's probe.
 |---|---|---|---|
 | Sky | escapes | visibility, one L1 (4 numbers) | the open sky's colour (the outdoor record's upper hemisphere) |
 | Sun bounce | hits a surface the sun reaches | albedo times `N.L`, RGB L1 | the cluster's sun colour and strength |
-| Emissive | hits a glowing material, or a surface a placed light reaches | radiance, RGB L1 | 1 |
+| Emissive | hits a surface a placed light reaches; glowing surfaces light the probe directly (below) | radiance, RGB L1 | 1 |
 
 | Step | Where |
 |---|---|
@@ -219,6 +219,7 @@ its own wall's probe.
 | A probe whose hit rays are mostly back faces is inside solid; it takes the mean of its valid neighbours | `gi_volume::fill_inside` |
 | A hit's albedo and glow: the shader's base map mean (luminance held to 0.05 to 0.85), self-illumination map mean times colour times power | `level_world::materials` (shared with `cmd-live`'s `lighting::gi::disc`) |
 | Placed lights (`ClusterSet::lights`) light the surfaces the rays hit, with a shadow ray | `trace_probe` |
+| Glowing triangles are cut along their longest edge to pieces of at most 0.5 units and gathered by material, 0.5-unit cell and facing into patches (the cell widens past 4,096 patches). Each valid probe takes each patch it faces with a shadow ray: radiance times the patch's solid angle (its area towards the probe over `r²`, `r²` held at least the area). The rays add no glow: a 64-ray count of which rays hit a small, bright strip gave isolated lit probes, cyan blotches a cell across | `gi_volume::{emitters, Emitter, EMITTER_PATCH, trace_probe}` |
 | The bake runs on its own thread off the load; until it lands the header's flag is zero and the stage keeps the hemisphere | `GiVolume::start`, `GiVolume::ready` |
 | The sun bounce is baked again in the background when the sun moves 3 degrees; the texture is rewritten when it lands | `GiVolume::poll`, `ProgramSet::volume_frame` |
 | One RGBA16F 3D atlas: each grid has nine slots (sky, four sun coefficients, four emissive) side by side along x; grids stack along z | `gi_volume::{Layout, pack, GiGpu}`, `DYNAMIC_GI_BINDINGS` |

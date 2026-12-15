@@ -97,6 +97,9 @@ impl Headless {
         studio.defer_slow = false;
         // Screenshots want the camera where it was put, not gliding there.
         studio.viewport.camera.smooth = false;
+        // And every control at rest or fully hovered, never mid-ease: a test
+        // of the motion itself turns it back on (`theme::motion::force_reduced`).
+        crate::theme::motion::force_reduced(Some(true));
         // Menu requests are serviced by the ImGui frame, just as in the window.
         let mut api = crate::api::Api::new();
         api.window = true;
@@ -120,6 +123,26 @@ impl Headless {
             mouse: [-1.0e4, -1.0e4],
             ctx,
         })
+    }
+
+    /// Resize the window to `size` points before the next frame, as a
+    /// user dragging its edge does.
+    pub fn resize(&mut self, size: [f32; 2]) {
+        if size == self.size {
+            return;
+        }
+        let px = Self::pixels(size, self.scale);
+        self.target = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("studio screenshot"),
+            size: wgpu::Extent3d { width: px[0], height: px[1], depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        self.size = size;
     }
 
     fn pixels(size: [f32; 2], scale: f32) -> [u32; 2] {
@@ -566,6 +589,12 @@ mod tag_page;
 
 #[cfg(all(test, unix))]
 mod tag_search;
+
+#[cfg(all(test, unix))]
+mod tag_head_shots;
+
+#[cfg(all(test, unix))]
+mod flicker;
 
 /// Writes a captured frame to `$H2_STUDIO_SHOT_DIR` when it is set, as
 /// `<test>-<n>.png` (the thread's name, which is the test's under a test
@@ -1944,7 +1973,7 @@ mod tests {
         app.frame.chain.restore(None);
         app.frame.chain.hop(crate::app::frame::Link {
             address: crate::app::graph::Address::tag(&key),
-            lens: "primary".into(),
+            lens: "data".into(),
             selection: None,
             scope: crate::app::frame::Scope::Everywhere,
         });
@@ -1976,19 +2005,19 @@ mod tests {
         pick_disc_blaster(&mut h, &mut app, Button::Left);
         h.frames(&mut app, 2).unwrap();
         assert_eq!(app.tags.selected, Some(tag_tests::weap_id()));
-        // The head says where edits go and holds Tag actions; the fold of
-        // the preview and Links is on its view row, under them.
+        // The head says where edits go and holds Tag actions; the side
+        // panel's fold is on the panel's own top edge, under them.
         let (chip, words) = h.studio.tags.drawn.chip.clone().expect("the write chip is drawn");
         assert!(words.contains("All scenarios") || words.contains("map"), "{words}");
         let (menu, _) = h.scene.find("###tag-head-more").unwrap();
-        if let Ok((fold, _)) = h.scene.find("##tag-aside-hide") {
+        if let Ok((fold, _)) = h.scene.find("##tag-aside-fold") {
             assert!(fold[1] >= menu[3] && fold[1] >= chip[3], "{fold:?} {menu:?} {chip:?}");
-            h.step(&mut app, &click("##tag-aside-hide")).unwrap();
+            h.step(&mut app, &click("##tag-aside-fold")).unwrap();
             h.frames(&mut app, 2).unwrap();
-            assert!(app.frame.widths.links_hidden);
-            h.step(&mut app, &click("##tag-aside-show")).unwrap();
+            assert!(app.frame.aside_folded);
+            h.step(&mut app, &click("##tag-aside-unfold")).unwrap();
             h.frames(&mut app, 2).unwrap();
-            assert!(!app.frame.widths.links_hidden);
+            assert!(!app.frame.aside_folded);
         }
         h.step(&mut app, &click("Flags")).unwrap();
         h.step(&mut app, &click("Quiet##b1")).unwrap();
@@ -2143,7 +2172,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// The Tags tool draws exactly the rows `tag.fields` returns, and a row
+    /// The Tags tool draws exactly the rows `tag.data` returns, and a row
     /// shows when a change takes effect only with a game connected: none
     /// unpaired; with the fake game viewing, the list's `After reload`.
     #[cfg(unix)]
@@ -2167,11 +2196,11 @@ mod tests {
         let weap = format!("{:#010x}", tag_tests::weap_id().0);
         let mut same_rows = |h: &Headless, app: &mut App| {
             let fields = api
-                .call(app, m::TAG_FIELDS, serde_json::json!({ "tag": weap }))
+                .call(app, m::TAG_DATA, serde_json::json!({ "tag": weap }))
                 .unwrap();
             let rows = fields["fields"].as_array().unwrap().clone();
             let drawn = &h.studio.tags.panel.drawn;
-            assert_eq!(drawn.len(), rows.len(), "one drawn row per tag.fields row");
+            assert_eq!(drawn.len(), rows.len(), "one drawn row per tag.data row");
             for (d, r) in drawn.iter().zip(&rows) {
                 assert_eq!(r["path"], d.path.as_str());
                 assert_eq!(r["label"], d.label.as_str());

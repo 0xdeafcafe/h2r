@@ -1,13 +1,13 @@
 # Project history in Git
 
 Status: G1 built (create or open, status, diff, stage, commit, restore, per-asset log) and G2 local branches (list, recent commits, fork, safe switch, stale-view refusal, Studio drafts shown apart). Merge, remotes and LFS hosting are not built.
-Code: `crates/tools/workspace/src/history.rs` (the `git` calls, the rules, the switch checks), `crates/apps/studio/src/api/history.rs` (`history.*`), `app/history.rs` (state, `App::history_drafts`), `ui/history.rs` (the History window).
-Tests: `workspace/src/history_tests.rs`, `studio/src/api/tests/history_tests.rs`, the window's checks in `ui/history.rs`.
+Code: `crates/tools/workspace/src/history.rs` (the `git` calls, the rules, the switch checks), `crates/apps/studio/src/api/history.rs` (`history.*`), `app/history.rs` (state, `App::history_drafts`), `ui/history.rs` (the History page, [frame.md](frame.md#tool-pages)).
+Tests: `workspace/src/history_tests.rs`, `studio/src/api/tests/history_tests.rs`, the page's checks in `ui/history.rs`.
 Switch: none.
 
 A project's authoring folder can be a Git repository. Studio runs the user's `git`, so the
 history is theirs and works with their terminal, hooks and credential helper. Studio works
-only in the repository opened or started in the History window: it never pushes, fetches,
+only in the repository opened or started on the History page: it never pushes, fetches,
 forces, or touches another repository.
 
 | Piece | Rule |
@@ -98,5 +98,5 @@ that carries the state shown.
 | Item | Note |
 |---|---|
 | Merge, rebase, branch delete or rename | not started; Studio refuses a switch while one of the user's is under way |
-| Package saves and builds routed through the authoring root | the window works on any folder, but the package document still writes under `<data>/packages` |
+| Package saves and builds routed through the authoring root | the page works on any folder, but the package document still writes under `<data>/packages` |
 | Remotes, fetch, push, LFS object checks | not started |

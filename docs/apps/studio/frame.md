@@ -1,4 +1,4 @@
-| Path | The tags' folders as a collapsible tree with a count on each (`ui/tag_tree.rs`). Words keep only the matching tags: every folder on a match's path opens and a folder with no match is gone. One shut under the words opens again when they change, and clearing them gives back the folders open before (`tag_tree::Folds`).# The frame: Content, Chain, Bench
+# The frame: Content, Chain, Bench
 
 Studio opens on [Get Started](home.md#get-started) at every ordinary launch: **Open level**, **New scenario** and the recent levels, with **Continue** for the last session, then **Devices**, **Packages**, **Game content**, **Tag library** and **Disc and maps**.
 
@@ -20,7 +20,7 @@ The words, one each across the window and the guide:
 
 | Part | Scope | State |
 |---|---|---|
-| Global bar | global | **Content**, **Engine**, [**Devices**](agent-api/agent-api-workspace.md#device-builds), **Live**, **Package** (named for the write target), reload status, **Search** (⌘K), and at the right the active game and its session menu. `chain.get` reports the write target, the waiting count and the game under `global`. |
+| Global bar | global | **Content**, **Engine**, **Tools**, [**Devices**](agent-api/agent-api-workspace.md#device-builds), **Live**, **Package** (named for the write target), reload status, **Search** (⌘K), and at the right the active game and its session menu. `chain.get` reports the write target, the waiting count and the game under `global`. |
 | Documents | the two homes, then open editors | one row: the **World** \| **Tags** switch between the two homes at its left ([studio-redesign.md](studio-redesign.md#two-homes)), a divider, then the tag and tool tabs. The home shown and the document in front are raised with an accent rule. The Scenarios picker is in the bar's Content menu |
 | Chain | your path | breadcrumbs for followed links at the right end of the document row (`ui/chain_row.rs`, drawn by `ui/document_tabs.rs`). The level tab represents the root scenario |
 | Here | the Scenario home, or the Tags home | the scenario viewport, or the tag tree of every map and package |
@@ -62,7 +62,7 @@ place, and none is listed in two (`document_tabs.rs`, a test in
 
 | Item | Place |
 |---|---|
-| Menus (Content, Engine, Live, Package, the game's session) | the global bar, and nothing else; the menu bar's menus are the system's ([Menus](#menus)) |
+| Menus (Content, Engine, Tools, Live, Package, the game's session) | the global bar, and nothing else; the menu bar's menus are the system's ([Menus](#menus)) |
 | Device builds and job status | **Devices** in the global bar opens the Devices page; its job status stays on the button. The button stays at rest while the page is open: the strip's tab is the one mark of the open page (`ui::bar`) |
 | The two homes, **World** and **Tags** | the switch at the left of the document row; the main region shows the one in front and draws no tab of its own |
 | Open maps and documents (a tag, a script, a package), and the link pages (Session, Rendering, Objects, Devices, Imports, VR, Captures, Packages, Strings, Fonts) | the document row: the link pages after the switch, then the documents, each in open order |
@@ -146,6 +146,8 @@ toggle.
 | Session, Rendering, Objects | `session`, `rendering`, `objects` | its own page (`page:<key>`): `ui::engine_session`, `ui::engine_rendering`, `ui::engine_objects` |
 | Devices | `devices` | its own page (`page:devices`): device builds |
 | Imports | `imports` | its own page (`page:imports`): the Halo 1, Halo 3 and Campaign Evolved conversions, the maps on the left and the picked map beside them ([imports.md](imports.md)) |
+| Pose | `pose` | its own page (`page:pose`): the Pose page ([pose-studio.md](pose-studio.md)) |
+| Make, Image editor, Model editor, History, Clouds, Keyboard shortcuts, New picture, Generate lightmaps | `make`, `image-editor`, `model-editor`, `history`, `clouds`, `shortcuts`, `new-asset`, `generate-lightmaps` | its own page (`page:<key>`): the tool, under its page header ([Tool pages](#tool-pages)) |
 | VR, Captures, Packages, Strings, Fonts | `vr`, `films`, `packages`, `strings`, `fonts` | `bench` (full width), the link with its head |
 | UI, HUD | `ui`, `hud` | `bench`: their tool's document tab, open with no screen or HUD in it |
 | Playlists, Skulls, Campaigns, Game variants | `playlists`, `skulls`, `campaigns`, `game-variants` | `bench`: a tab of its own, open with nothing in it until it is closed |
@@ -157,17 +159,20 @@ toggle.
 **Link pages.** A link page is a page a chain link opens with no document
 tab of its own (`LinkPage`): `game:vr`, `game:session`, `game:rendering`,
 `game:objects`, `devices:builds`, `imports:Imports`, `films:`/`film:`/`shot:`,
-`pkg:`, `text:`, `font:`. A face of the game (`game:face/...`) is no page: it is
+`pkg:`, `text:`, `font:`, `pose:`, which the Tools menu, `pose.open` and
+`shell.open` open, and the tools' `tool:<key>`. A face of the game
+(`game:face/...`) is no page: it is
 the inspector's, on the Bench of the page in front. A link page joins the
 strip the first time its link is in front, from any open
 (`App::sync_pages`), and keeps the link it was left on. Its tab brings that
 link back; a middle-click or **Close page** takes it off the strip. None
-draws in the dock, whose Bench can be hidden: the Engine pages, Devices
-and Imports draw their own page, the others the full-width Bench.
+draws in the dock, whose Bench can be hidden: the Engine pages, Devices,
+Imports, Pose, Extract and the tool pages draw their own page, the others
+the full-width Bench.
 
 **Opening a page.** Every page opens one way, by its key
-(`App::open_page`, run as `Action::OpenPage`): the Content and Engine menu
-rows, the bar's **Devices**, the strip and `shell.open {page}`. There is one
+(`App::open_page`, run as `Action::OpenPage`): the Content, Engine and
+Tools menu rows, the bar's **Devices**, the strip and `shell.open {page}`. There is one
 of each page; opening one that is open brings it forward.
 
 | Menu row | Key | With nothing to show |
@@ -177,10 +182,13 @@ of each page; opening one that is open brings it forward.
 | Engine > UI, HUD | `ui`, `hud` | no screen or HUD: the tab opens empty (`Tabs::hold`) and stays until it is closed |
 | Devices (the bar) | `devices` | no device: the Devices panel says what is missing |
 | Content > Imports... | `imports` | no disc folder or store: its list says the folder and the store hold no maps |
+| Tools > Pose | `pose` | no map, or no character yet: the page says which and offers **Choose character...** (`ui::pose_page`) |
+| Tools > Extract | `extract` | no map in front: the list says there is nothing to extract |
 | Content > Tag library | `tags` | the Tags home, indexing or empty |
 | Content > Strings, Fonts, Captures | `strings`, `fonts`, `films` | their own empty states |
 | Content > Skulls, Campaigns, Playlists; the command bar's Rules script editor | `skulls`, `campaigns`, `playlists`, `rules` | the tab opens empty and stays until it is closed |
 | Content > Game content, Game variants | `game-content`, `game-content:variant` | Game content, every row or only the variants |
+| Help > Keyboard shortcuts (Cmd+/) | `shortcuts` | the table; Cmd+/ again, Escape or Close closes it |
 
 `home`, `world`, `scripts` and `cinematics` open the same way; World,
 Scripts and Cinematics need a level (refused without one). The old open
@@ -193,6 +201,7 @@ other tabs (`App::strip_pages`). The switch draws the same order. Tabs of
 one name are told apart by the nearest part of their key that differs
 (`kit · test` beside `kit · other`, `told_apart` in
 `ui/document_tabs/words.rs`).
+
 
 **Deep links.** Every link to a page or an item resolves in one place,
 `App::go` (`Dest` in `app/shell/view.rs`; `Action::Go` queues one), so the
@@ -282,6 +291,44 @@ key), `body`, `drawn` (the last frame's), `agrees`, `strip` (each page's
 first) and `mismatches` (`count` since the start, `kept`). Each tab also
 answers its `key`.
 
+### Tool pages
+
+A tool is a tab; a modal only asks. Every tool or editor Studio has opens
+as one page of the strip, never as a window over the frame
+(`app/shell/tool_pages.rs`, `ui/tool_pages.rs`):
+
+| Tool | Key | Opened by | Its switch |
+|---|---|---|---|
+| Make | `make` | the image editor's **Make one like this** and **Make with code** | `maker.ui.open` |
+| Image editor | `image-editor` | **Generate** on a bitmap's slot (Textures, a HUD bitmap, a UI picture) | `image_panel.open` |
+| Model editor | `model-editor` | a model section entering edit mode | edit mode (`ui::model_edit::sync`) |
+| History | `history` | the inspector's and Tags' **History** | `history.shown` |
+| Clouds | `clouds` | the Environment tool's Clouds group, the inspector's Clouds panel, a click on the clouds | `environment.clouds_editor` |
+| Keyboard shortcuts | `shortcuts` | Help > Keyboard shortcuts, Cmd+/ | none |
+| New picture | `new-asset` | Content > New picture..., File > New, the command bar, `asset.new.open` | `new_asset.form.open` |
+| Generate lightmaps | `generate-lightmaps` | the Environment tool's Bake section | `light_bake.dialog.open` |
+
+- **One tab each.** Opening a tool that is open brings its tab forward.
+  `shell.open {page: "<key>"}` and `shell.dialog {id: "<key>"}` open the
+  same tab; `shell.dialog {id, open: false}` closes it.
+- **In step.** `App::sync_tool_pages` keeps each switch and its tab
+  together from what changed since the last frame: the switch on opens the
+  tab, the tab opened turns the switch on, closing either closes the other.
+  The model editor's tab follows edit mode: a section entering it brings
+  the tab forward unless the tab was closed on that section, and edit mode
+  ending closes it.
+- **The page.** The tool's page header (`controls::page_header`: its glyph,
+  its name, `tool`, and the section or bitmap it is on), then the tool's
+  controls and body, scrolling under it.
+- **State.** A tool's state is the app's, so its tab comes back as it was
+  left, and closing it loses nothing: no tool page asks before it closes.
+
+What stays a modal asks a question and blocks: Save, Discard or Cancel; a
+destructive confirm; a one-field prompt (Rename, Save to scenario); a pick
+from a short list (a tag, a colour, a variant to start from); and the OS
+file picker. Each is centred and can't be dragged
+([design-standards.md](design-standards.md#views-are-anchored)).
+
 ### Docking
 
 The window under the page strip is three fixed regions (`app::dock`, drawn
@@ -354,7 +401,7 @@ The viewport's share follows what is in front of the Bench
 | Class | In front | Here | Bench |
 |---|---|---|---|
 | World | Here, a placement, the level's scenario or structure, a brush, a cinematic | 75 % | 25 %, at least 360 pt |
-| Form | a tag with no editor of its own, a string table, the Fields, Bytes, Live and Patches lens of any tag | 50 % | 50 % |
+| Form | a tag with no editor of its own, a string table, the Tag data, Bytes, Live and Changes lens of any tag | 50 % | 50 % |
 | Editor | the primary lens of a bitmap, material, model, sound, animation, HUD or screen; a package, the game | 20 %, hidden under 260 pt | 80 % |
 
 The backtick key and `chain.layout {here}` set the share for the class in
@@ -445,7 +492,7 @@ text as its tooltip; the gate reads it as cut, not as a picker.
 | Row menus | a row with many commands has one **Filter v** or ellipsis menu, not a run of inline words: the field panel's filters are one **Filter** menu beside its search, and a list's commands one ellipsis menu on its hovered line ([tag-editing.md](tag-editing.md#lists-blocks)) |
 | Names | fixed controls have distinct names. Breadcrumb labels come from the project and their position gives them context |
 | Actions | keep commands out of navigation groups. The **Documents** overflow menu follows the document tabs; the Maps picker is in the bar's **Content** menu |
-| Global bar | **Content** and **Engine** open grouped command ribbons ([Menus](#menus)). Content groups Scenario, Library, Game content and Sources. Engine groups Interface and Live game. **Live** shows the signed-in name and account controls. Package, Search and the game link follow. |
+| Global bar | **Content**, **Engine** and **Tools** open grouped command ribbons ([Menus](#menus)). Content groups Scenario, Library, Game content and Sources. Engine groups Interface and Live game. Tools groups Characters (the Pose page). **Live** shows the signed-in name and account controls. Package, Search and the game link follow. |
 | Chain row | shares the document row. A hairline precedes the breadcrumbs when any are shown. The current breadcrumb is underlined |
 | Document strip | the **Scenario** \| **Tags** switch, a divider, then the tag and tool tabs, with **Documents** if they overflow. **Scenario** is on the switch while a map is open; a click on it is the way back to the level from any tag |
 | Bench header | view tabs, with a picker at narrow widths. A tag's title band groups name and actions, path and edit destination above its lenses ([tag-editing.md](tag-editing.md#the-tag-sheet)) |
@@ -610,7 +657,7 @@ each level in the session.
 |---|---|
 | Width | Tools take a quarter of the room, bounded to 340–420 points. On narrower windows the Outliner can shrink to 256 points including the tool rail. The viewport keeps 260 where space permits (`level_panel::width`) |
 | Resize | Drag the divider. A share asked for (`chain.layout {here}`, the backtick key) replaces a dragged width |
-| Kept | The session keeps the layout and whether the tag sheet's aside is folded (`Frame::widths`, `app/restore.rs`); each tag tab keeps its own pane widths (`app/tag_view.rs`) |
+| Kept | The session keeps the layout (`Frame::widths`, `app/restore.rs`); the layout's file keeps whether the tag sheet's aside is folded to its rail, the user's for every tag (`Frame::aside_folded`, `frame::aside_ini`); each tag tab keeps its own pane widths (`app/tag_view.rs`) |
 
 | Tool | In the column |
 |---|---|
@@ -719,7 +766,7 @@ row of it.
 | Type, narrowed | Words, a chip or Find uses list every group with a match, in name order. Words open every group with a match; one shut under them opens again when the words change. A lone group opens |
 | Group | Folded until opened. Its header has the chevron in its own glyph column, the toned-down type glyph, the plural name, the faint count and, at the right, the group's total size. A group the registry and kinds don't name is called by its file kind in words (**Planar fog**), never its raw code (`group_title`). Its rows are in by one glyph column: their names stand under the group's name and their sizes in the column of its total. The type shows in the header only |
 | Mixed rows | A row of **Recent**, **Edited** or **This level** has its type glyph in the groups' glyph column, so every name in the list starts at one edge |
-| Path | The tags' folders as a collapsible tree with a count on each (`ui/tag_tree.rs`). A filter opens every folder with a match; one closed under a filter opens again when the words change. A newly active tag has its folders opened and is scrolled to; **Reveal current** does it again |
+| Path | The tags' folders as a collapsible tree with a count on each (`ui/tag_tree.rs`). Words keep only the matching tags: every folder on a match's path opens and a folder with no match is gone. One shut under the words opens again when they change, and clearing them gives back the folders open before (`tag_tree::Folds`).
 | Related | **Uses** and **Used by** of the anchor, direct references only, each with the field that holds it (`map_tags::neighbors::related`) |
 | Similar | Up to 100 tags of the anchor's type that share name words, folders or dependencies, best first, each with why (`neighbors::similar`). Never the anchor. A word or dependency held by most of the type is not counted |
 | Anchor | The tag Related and Similar list. Coming from Type or Path it is the active tag (in front, else on the chain, else the one being edited, else last clicked). It stays while neighbours are opened; **Centre on** the active tag, or **Show Related/Similar to this** on a row's menu, moves it |
@@ -755,8 +802,8 @@ takes no focus or clicks.
 
 | When | The card shows |
 |---|---|
-| At once | Name, type, game, literal path, whether the shown map holds the tag and how many maps do |
-| After 0.27 s (`PEEK_DELAY`) | The draft bitmap or a framed model, a silent waveform, a tinted decal or a particle render for `effe` and `prt3`. A shader or legacy particle can show a labelled source bitmap |
+| At once | Name, type, game, literal path, whether the shown map holds the tag and how many maps do; for a picture or a sound, its slot at its final size with a skeleton in it ([Preview slots](design-standards.md#preview-slots)) |
+| After 0.27 s (`PEEK_DELAY`) | The draft bitmap or a framed model, fitted in a 320 by 240 slot, or a silent waveform in a 56 pt band, fading in over the skeleton a frame after the delay; a tinted decal or a particle render for `effe` and `prt3`. A shader or legacy particle can show a labelled source bitmap |
 | Space on a sound | Plays or stops it (and does not peek). Leaving the row stops it. Space typed into a search box does not audition |
 | Mouse button down, or Esc | No card |
 
@@ -778,10 +825,10 @@ answers `preview` and `scope` per tag tab, and `shell.open {tag, preview}`
 opens a tag in the preview tab ([agent-api.md](agent-api/agent-api.md)).
 
 Every open that puts a tag in front (a Browser row, Go to, `shell.open`,
-**Open as fields**) brings the Bench to it as a tab click does
+**Open as Tag data**) brings the Bench to it as a tab click does
 (`App::bench_follows`): the selected tab, the header and the work area
 name one document. A link already on the tag (one a row or reference
-hopped to) is kept; Open as fields sets its lens to Fields, whatever lens
+hopped to) is kept; Open as Tag data sets its tab to Tag data, whatever tab
 an earlier visit left.
 
 Raw Halo 1 maps open as read-only references. Their tabs list the source

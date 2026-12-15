@@ -5,7 +5,7 @@ Code: `crates/apps/studio/src/app/model_view.rs` (`ModelView`, `App::model_setup
 Switch: none.
 
 An `hlmt`, `mode`, `bipd`, `vehi` or `weap` tag has a **Model** tab beside
-**Fields** in the Tags tool. It draws the tag's model with one
+**Tag data** in the Tags tool. It draws the tag's model with one
 permutation a region, edits the `hlmt`'s variants, plays the model's
 animations on it, and ports clips onto it from another graph. The window
 and the agent API (`model.setup.*`, `anim.play`, `anim.sample`,
@@ -14,7 +14,7 @@ write goes through the Tags tool's document as an ordinary edit with
 undo, or through a package as an animation item.
 
 ```
- Show  All fields | Model editor
+ Show  Tag data | Model editor
  Camera ▾  View ▾                         3,912 vertices · 6,024 triangles
 ┌──────────────────────────────────────────────────────────────────────┐
 │                       the posed model (well)                         │

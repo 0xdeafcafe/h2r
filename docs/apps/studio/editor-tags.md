@@ -19,7 +19,7 @@ tags go out to and come back from tag bundles (below).
 
 The editor reads names and `doc="..."` descriptions from the checked-in tag
 definitions. Hold the pointer over a field to see its description, offset and evidence. The
-detail row shows the same description, and `tag.fields` exposes it to
+detail row shows the same description, and `tag.data` exposes it to
 scripts.
 
 Offset labels identify fields whose purpose is still unknown. See [the field-name research note](../../tools/workspace/notes/tag-field-names.md).
@@ -410,10 +410,9 @@ Over and in place of a tag's form:
 
 | State | Where | Says | Actions |
 |---|---|---|---|
-| First tag ever opened | one line over the form | `⌘F finds a field · ⌘[ goes back · ⌘S saves` (`tags_side::FIRST_TAG_HINT`) | **Got it**, which leaves `<data root>/studio/hints/first-tag` so it never shows again |
-| Read only | a blue band over the form | the whole reason, never cut (`ui/tags.rs` `access_band`) | **Edit in a map** where a map can write it |
+| Read only | a blue band over the form | the whole reason, never cut (`ui/tags.rs` `access_band`) | **Editable tags beside it** when the layout is the reason |
 | No layout for the group | the form | **Studio has no field names for this tag** · Bytes shows it raw. A structure BSP keeps its own dump | **Open Bytes** |
-| Lost tag | a Fields or Bytes tab whose tag the open map does not hold | **This tag is not in ascension** · Its map was closed, or it was never in this one. (`ui/frame.rs` `lost_tag`) | **Close tab** · **Find by name**, the command bar on its name |
+| Lost tag | a Tag data or Bytes tab whose tag the open map does not hold | **This tag is not in ascension** · Its map was closed, or it was never in this one. (`ui/frame.rs` `lost_tag`) | **Close tab** · **Find by name**, the command bar on its name |
 
 #### Previews
 
@@ -447,7 +446,7 @@ a change takes effect and why the field is read-only; under **Developer
 details** it gives the path for `tag.set`, the offset, address, bytes and
 evidence text. The bytes themselves are a structured hex editor: the
 field tree, the grid tinted by field and the inspector of typed values,
-sharing the selected row with Fields ([bytes-lens.md](bytes-lens.md));
+sharing the selected row with Tag data ([bytes-lens.md](bytes-lens.md));
 **Field details** and **Data and resources** (the tag's data and
 resources, with a bitmap preview) fold below the inspector. `tag.bytes`
 and `tag.reset` are the window's bytes and its reset
@@ -479,7 +478,7 @@ draws the element at `path` (per step, a block field's offset and the
 element index; empty is the root) and pushes `Action::Tag` commands.
 
 The panel draws the rows of `fields::rows` (`fields/row.rs`), which makes
-no UI calls; `tag.fields` returns the same rows
+no UI calls; `tag.data` returns the same rows
 ([tag-editing.md](tag-editing.md), "One row model"). A row is one line:
 a dot when the value differs from the loaded file, the label in words
 (the definition's `label=`, else the name with underscores as spaces,
@@ -569,7 +568,7 @@ top to bottom on one scroll.
 
 ```
  [In project]
- [Search fields]  [ ] Changed only   [ ] Show unnamed fields   [v^] [^v]
+ [Find a field]   [ ] Changed only   [ ] Show unnamed fields   [v^] [^v]
  Speed  wu/s [ 2.5000 ]
  Spread  deg [ 0.2500 ]
  Mode        [ Auto            v]
@@ -734,5 +733,5 @@ opened, the drop-down's pick, Open alone and Back),
 `headless::tests::the_tags_tool_edits_a_field_through_its_widgets`,
 which clicks the tree and a flag through the test-engine hooks, and
 `headless::tests::tag_rows_match_tag_fields_and_chips_need_a_game`
-(the drawn rows equal `tag.fields`, with no chip unpaired and the
+(the drawn rows equal `tag.data`, with no chip unpaired and the
 list's chip with the fake game viewing).

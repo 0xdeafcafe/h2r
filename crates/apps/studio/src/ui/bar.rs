@@ -116,9 +116,7 @@ pub(super) fn draw(
     let _border = ui.push_style_var(StyleVar::WindowBorderSize(0.0));
     let _padding = ui.push_style_var(StyleVar::WindowPadding([EDGE, 0.0]));
     let _bg = ui.push_style_color(StyleColor::WindowBg, theme::BAR_BG);
-    ui.window("##studio-bar")
-        .flags(flags)
-        .position(pos, Condition::Always)
+    controls::anchored_window(ui, "##studio-bar", controls::Host::main(ui), controls::Anchor::TopLeft, [0.0, 0.0], flags)
         .size([width, bar_height], Condition::Always)
         .build(|| {
             let _popups = theme::popup_padding(ui);
@@ -144,6 +142,7 @@ pub(super) fn draw(
             let nav_width = spacing
                 + controls::menu_width(ui, "Content")
                 + controls::menu_width(ui, "Engine")
+                + controls::menu_width(ui, "Tools")
                 + controls::menu_width(ui, &live_label(app))
                 + super::package_bar::width(ui, app);
             // "Update ready", "Game out of date", "Restart needed": at the
@@ -181,6 +180,8 @@ pub(super) fn draw(
             super::chain_row::maps_popup(ui, app, level.picker, level.pictures, level.gpu, content_at);
             ui.same_line();
             catalogue_menu(ui, app, actions, Menu::Engine, "The game's interface and the running game");
+            ui.same_line();
+            catalogue_menu(ui, app, actions, Menu::Tools, "Pose a character; take content out of your maps as files");
             ui.same_line();
             // A launcher at rest like Content and Engine beside it: the open
             // Devices page is marked once, by its tab in the strip.

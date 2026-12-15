@@ -91,6 +91,9 @@ pub struct FakeLauncher {
     pub fail_say: Option<String>,
     /// While set, `train` waits (a job that is still running).
     pub hold: Arc<AtomicBool>,
+    /// Set by a sidecar's stopper (a cancelled job): a waiting `train`
+    /// ends as a killed sidecar's call does.
+    pub stopped: Arc<AtomicBool>,
 }
 
 impl FakeLauncher {
@@ -209,10 +212,16 @@ impl Sidecar for FakeSidecar {
                 let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
                 while self.launcher.hold.load(Ordering::SeqCst) && std::time::Instant::now() < until
                 {
+                    if self.launcher.stopped.load(Ordering::SeqCst) {
+                        return Err(VoiceError::Model("the voice sidecar stopped".into()));
+                    }
                     std::thread::sleep(std::time::Duration::from_millis(1));
                 }
                 for i in 1..=3 {
-                    progress(&Progress::new("train", i, 3));
+                    // As the real one reports it: the mean loss in the text.
+                    let mut p = Progress::new("train", i, 3);
+                    p.text = Some(format!("loss {:.4}", 1.0 / i as f64));
+                    progress(&p);
                 }
                 let w = out.join("model.safetensors");
                 std::fs::write(&w, b"").unwrap();
@@ -221,6 +230,11 @@ impl Sidecar for FakeSidecar {
             "hello" | "prepare" => Ok(json!({"backend": params["backend"]})),
             other => Err(VoiceError::Model(format!("no op {other}"))),
         }
+    }
+
+    fn stopper(&self) -> Option<super::sidecar::Stopper> {
+        let stopped = self.launcher.stopped.clone();
+        Some(Box::new(move || stopped.store(true, Ordering::SeqCst)))
     }
 }
 
@@ -286,7 +300,11 @@ impl LineSource for FakeLines {
         Ok(m.sounds
             .iter()
             .enumerate()
-            .filter(|(_, (name, _))| super::dataset::is_dialogue(name))
+            .filter(|(_, (name, _))| {
+                // A stored tag (`halo1\sound\dialog\...`) is one under its prefix.
+                super::dataset::is_dialogue(name)
+                    || name.split_once('\\').is_some_and(|(_, rest)| super::dataset::is_dialogue(rest))
+            })
             .map(|(i, (name, _))| DialogueSound {
                 id: i as u32,
                 name: name.clone(),

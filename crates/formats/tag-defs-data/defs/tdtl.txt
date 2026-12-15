@@ -4,15 +4,15 @@ group tdtl 0x70 align 4
   0x2 enum16 kind values=standard|weapon_to_projectile|projectile_from_weapon
   0x4 string marker
   0x8 pad 0x38 -- V zero on Xbox
-  0x40 f32[2] distance_fade
+  0x40 f32[2] distance_fade min=0
   0x48 pad 0x20 -- V zero on Xbox
   0x68 block layers 0xec align 4
     0x0 flags16 flags bits=basis_marker_relative|spread_by_external_input|collide_with_stuff|no_perspective_midpoints
     0x2 i16 subdivision
-    0x4 f32 length
+    0x4 f32 length min=0
     0x8 i16 copies
     0xa pad 0x2 -- V zero on Xbox
-    0xc f32 instance_spread_angle unit=degrees
+    0xc f32 instance_spread_angle unit=degrees min=0
     0x10 f32 instance_rotation_period
     0x14 pad 0x8 -- V zero on Xbox
     0x1c tagref material_effect

@@ -2,12 +2,16 @@
 //! disc folder holds (`app::content_sources`, `h2 import`'s scan), one section
 //! per game. Each source is a header row (icon, name, size, map count, its
 //! install chip and Install or Update) and its maps are cards below; a kind
-//! Studio cannot open shows its cards dimmed with the reason.
+//! ick cannot open shows its cards dimmed with the reason. The library's
+//! tabs (My, Official, Downloaded; `app::content_library`) sit over them and
+//! draw their cards in the same wells.
 use cmd_import::{Game, Kind, Source};
 use dear_imgui_rs::{StyleColor, Ui};
 
-use super::{controls, states};
+use super::controls::{self, ViewState};
 use super::map_list::MapListUi;
+use super::states;
+use crate::app::content_library::{self as library, Go, Item, Section};
 use crate::app::content_sources::{opens, source_id};
 use crate::app::panel_state::Loading;
 use crate::app::{Action, App};
@@ -184,25 +188,7 @@ fn cards(
             ui.same_line_with_spacing(0.0, CARD_GAP);
         }
         shown += 1;
-        let inset = controls::row_inset();
-        let text = controls::fit_text(ui, &label, CARD[0] - 2.0 * inset - THUMB_W - 3.0);
-        // The card's well, under the selectable's hover and press.
-        let [x, y] = ui.cursor_screen_pos();
-        ui.get_window_draw_list()
-            .add_rect([x, y], [x + CARD[0], y + CARD[1]], theme::INPUT)
-            .rounding(theme::CONTROL_R)
-            .filled(true)
-            .build();
-        // The name inset from the well's edge and on its centre line: the
-        // selectable's own text (flush with its top left) is hidden.
-        let ink = ui.style_color(StyleColor::Text);
-        let open = {
-            let _hide = ui.push_style_color(StyleColor::Text, [0.0; 4]);
-            ui.selectable_config(format!("{text}###content-{at}-{map}")).size(CARD).build()
-        };
-        let top = y + ((CARD[1] - ui.text_line_height()) * 0.5).round();
-        ui.get_window_draw_list().add_text([x + 3.0 + THUMB_W + inset, top], theme::faded(ink, ui.clone_style().alpha()), &text);
-        thumb(ui, app, s, map, [x + 3.0, y + 3.0], [x + 3.0 + THUMB_W, y + CARD[1] - 3.0], pictures, gpu);
+        let open = card(ui, &label, &format!("content-{at}-{map}"), |a, b| thumb(ui, app, s, map, a, b, pictures, gpu));
         if open {
             actions.push(Action::OpenContent {
                 kind: s.kind,
@@ -219,6 +205,168 @@ fn cards(
         ui.text_disabled("No scenarios match your search.");
     }
     picked
+}
+
+/// One card at the cursor: the [`CARD`] well, its picture at the left (drawn
+/// by `thumb` over the box it is given) and `label` cut to fit, on the
+/// card's centre line; `widget` is its id. Whether it was clicked.
+fn card(ui: &Ui, label: &str, widget: &str, thumb: impl FnOnce([f32; 2], [f32; 2])) -> bool {
+    let inset = controls::row_inset();
+    let text = controls::fit_text(ui, label, CARD[0] - 2.0 * inset - THUMB_W - 3.0);
+    // The card's well, under the selectable's hover and press.
+    let [x, y] = ui.cursor_screen_pos();
+    ui.get_window_draw_list()
+        .add_rect([x, y], [x + CARD[0], y + CARD[1]], theme::INPUT)
+        .rounding(theme::CONTROL_R)
+        .filled(true)
+        .build();
+    // The name inset from the well's edge and on its centre line: the
+    // selectable's own text (flush with its top left) is hidden.
+    let ink = ui.style_color(StyleColor::Text);
+    let open = {
+        let _hide = ui.push_style_color(StyleColor::Text, [0.0; 4]);
+        ui.selectable_config(format!("{text}###{widget}")).size(CARD).build()
+    };
+    let top = y + ((CARD[1] - ui.text_line_height()) * 0.5).round();
+    ui.get_window_draw_list().add_text([x + 3.0 + THUMB_W + inset, top], theme::faded(ink, ui.clone_style().alpha()), &text);
+    thumb([x + 3.0, y + 3.0], [x + 3.0 + THUMB_W, y + CARD[1] - 3.0]);
+    open
+}
+
+/// The library's tabs (`app::content_library`): My, Official and
+/// Downloaded, each named with the count of its cards `filter` keeps. The
+/// tab picked moves `section`.
+pub(super) fn tabs(ui: &Ui, app: &App, section: &mut Section, filter: &str) {
+    let names: Vec<String> = Section::ALL
+        .iter()
+        .map(|&s| {
+            let n = library::items(app, s).iter().filter(|i| library::matches(i, filter)).count();
+            format!("{} \u{b7} {n}", s.label())
+        })
+        .collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let at = Section::ALL.iter().position(|s| *s == *section).unwrap_or(1);
+    if let Some(i) = controls::section_tabs(ui, "home-content-tab", &names, at) {
+        *section = Section::ALL[i];
+    }
+}
+
+/// What a click on a library card asks of Home.
+pub(super) enum Picked {
+    /// Leave for where the card goes, its actions pushed.
+    Go(Go),
+    /// The empty state's New scenario.
+    NewScenario,
+}
+
+/// A library section's cards that `filter` keeps, as a wrapping grid of
+/// [`card`]s (`app::content_library::items`); its empty state when there
+/// are none. What was picked.
+pub(super) fn library_cards(
+    ui: &Ui,
+    app: &App,
+    section: Section,
+    filter: &str,
+    actions: &mut Vec<Action>,
+    pictures: &mut MapListUi,
+    gpu: &mut Gpu<'_>,
+) -> Option<Picked> {
+    let all = library::items(app, section);
+    let shown: Vec<&Item> = all.iter().filter(|i| library::matches(i, filter)).collect();
+    if shown.is_empty() {
+        if !all.is_empty() {
+            controls::view_state(ui, ViewState::NoMatches, "No content matches your search", "Every word typed must be in a card's name, kind, game or source.", None);
+            return None;
+        }
+        return match section {
+            Section::Mine => controls::view_state(
+                ui,
+                ViewState::Empty,
+                "Nothing of yours yet",
+                "Map packages you make, your content packages and the open game type script show here.",
+                Some(("New scenario", "content-library-new")),
+            )
+            .then_some(Picked::NewScenario),
+            _ => {
+                controls::view_state(
+                    ui,
+                    ViewState::Empty,
+                    "Nothing downloaded",
+                    "Mod packages from Live or an import, and maps opened from outside the disc folder, show here.",
+                    None,
+                );
+                None
+            }
+        };
+    }
+    grid(ui, app, &shown, actions, pictures, gpu)
+}
+
+/// `items` as a wrapping grid of cards; a card that cannot open is dimmed,
+/// its reason on hover. Where the one clicked goes.
+fn grid(ui: &Ui, app: &App, items: &[&Item], actions: &mut Vec<Action>, pictures: &mut MapListUi, gpu: &mut Gpu<'_>) -> Option<Picked> {
+    let avail = ui.content_region_avail()[0];
+    let per_row = (((avail + CARD_GAP) / (CARD[0] + CARD_GAP)).floor() as usize).max(1);
+    let mut picked = None;
+    for (n, item) in items.iter().enumerate() {
+        if n % per_row != 0 {
+            ui.same_line_with_spacing(0.0, CARD_GAP);
+        }
+        let open = {
+            let _off = ui.begin_disabled_with_cond(item.off.is_some());
+            card(ui, &item.title, &item.widget, |a, b| item_thumb(ui, app, item, a, b, pictures, gpu))
+        };
+        if open && item.off.is_none() {
+            actions.extend(item.actions.iter().cloned());
+            picked = Some(Picked::Go(item.go));
+        }
+        if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
+            let mut tip = format!("{} \u{b7} {}\n{}", item.title, item.source, item.detail);
+            if let Some(d) = &item.description {
+                tip.push_str(&format!("\n{d}"));
+            }
+            if let Some(why) = item.off {
+                tip.push_str(&format!("\n{why}"));
+            }
+            ui.set_item_tooltip(tip);
+        }
+    }
+    picked
+}
+
+/// A library card's picture over `a`..`b` (`content_library::picture`),
+/// else the poster of its game and mode ([`POSTER_OTHER`] for a package).
+///
+/// [`POSTER_OTHER`]: theme::welcome::POSTER_OTHER
+fn item_thumb(ui: &Ui, app: &App, item: &Item, a: [f32; 2], b: [f32; 2], pictures: &mut MapListUi, gpu: &mut Gpu<'_>) {
+    let room = [b[0] - a[0], b[1] - a[1]];
+    let drawn = library::picture(app, &item.pic).and_then(|pic| {
+        let texture = pictures.picture(gpu, &format!("library-{}", item.id), &pic)?;
+        let (uv0, uv1) = theme::welcome::cover([pic.width, pic.height], room);
+        ui.get_window_draw_list().add_image(texture, a, b, uv0, uv1, [1.0, 1.0, 1.0, 1.0]);
+        Some(())
+    });
+    if drawn.is_none() {
+        let mode = match item.mode {
+            "Campaign" => level_sources::Mode::Campaign,
+            "Multiplayer" => level_sources::Mode::Multiplayer,
+            _ => level_sources::Mode::Shared,
+        };
+        let poster = theme::welcome::poster_of(item.game.map_or("", Game::key), mode);
+        theme::welcome::poster(ui, &theme::paint(), a, b, poster, "", 0.0);
+    }
+}
+
+/// The Halo 1 maps converted from the user's discs, as cards under the disc
+/// folder's sections (Official). Whether one was picked.
+pub(super) fn converted(ui: &Ui, app: &App, filter: &str, actions: &mut Vec<Action>, pictures: &mut MapListUi, gpu: &mut Gpu<'_>) -> bool {
+    let all = library::converted(app);
+    let shown: Vec<&Item> = all.iter().filter(|i| library::matches(i, filter)).collect();
+    if shown.is_empty() {
+        return false;
+    }
+    theme::section(ui, "Converted from Halo 1");
+    grid(ui, app, &shown, actions, pictures, gpu).is_some()
 }
 
 /// Map `map` of source `s`'s picture over `a`..`b`, cropped to cover it,

@@ -305,7 +305,7 @@ fn the_library_lists_every_tag_with_reach_and_origin() {
     let blaster = rows.iter().find(|r| r["address"] == BLASTER).unwrap();
     assert_eq!(blaster["in_maps"], "2 maps");
     assert_eq!(blaster["origin"], "disc");
-    assert_eq!(blaster["opens_in"], "Fields");
+    assert_eq!(blaster["opens_in"], "Tag data");
     assert_eq!(blaster["changed_by"], json!([]));
     // The open level holds it and it is placeable: place, not bring.
     assert_eq!(blaster["here"], true);

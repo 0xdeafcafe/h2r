@@ -26,7 +26,7 @@ fn index(t: &Temp) -> std::sync::Arc<Index> {
 fn a_group_has_one_type_and_one_destination() {
     for (g, mark, dest) in [
         ("bitm", 'B', "Pixels"),
-        ("weap", 'T', "Fields"),
+        ("weap", 'T', "Tag data"),
         ("hlmt", 'M', "Model"),
         ("shad", 'H', "Material"),
         ("snd!", 'S', "Wave"),
@@ -67,7 +67,7 @@ fn every_group_of_the_bench_table_resolves_to_its_destination() {
         (&["ltmp", "sky ", "fog ", "fpch", "ligh", "736b7920", "666f6720"][..], 'L', "Light"),
         (&["scnr", "sbsp"][..], 'L', "World"),
         (&["hlmt", "mode", "coll", "phmo"][..], 'M', "Model"),
-        (&["weap", "part", "decs", "zzzz"][..], 'T', "Fields"),
+        (&["weap", "part", "decs", "zzzz"][..], 'T', "Tag data"),
     ] {
         for g in groups {
             let t = NodeType::of_group(g);
@@ -310,4 +310,15 @@ fn the_drawer_height_round_trips_with_the_widths() {
     let w = Widths { drawer: Some(240.0), ..Widths::default() };
     assert_eq!(Widths::restore(&w.snapshot()).drawer, Some(240.0));
     assert_eq!(Widths::restore(&Widths::default().snapshot()).drawer, None);
+}
+
+/// The side panel's fold is the user's: it round-trips through the
+/// layout's file in its own section, and a file without it leaves the
+/// panel open.
+#[test]
+fn the_side_panels_fold_round_trips_through_the_ini() {
+    assert!(aside_from_ini(&format!("[Window][Tags]\nPos=0,0\n\n{}[Studio][Tags]\n", aside_ini(true))));
+    assert!(!aside_from_ini(&aside_ini(false)));
+    assert!(!aside_from_ini(""));
+    assert!(!aside_from_ini("[Studio][Tags]\nAsideFolded=1\n"), "only its own section counts");
 }

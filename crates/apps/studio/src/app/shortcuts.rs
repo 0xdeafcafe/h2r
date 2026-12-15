@@ -30,7 +30,7 @@ pub enum Context {
     /// A BSP area or model section is in edit mode.
     MeshEdit,
     /// A field panel (the Inspector, the Tags form) has the focus.
-    Fields,
+    TagData,
     /// The Browser has the focus.
     Browser,
     /// The Textures canvas.
@@ -55,7 +55,7 @@ impl Context {
         Context::Viewport,
         Context::Outliner,
         Context::MeshEdit,
-        Context::Fields,
+        Context::TagData,
         Context::Browser,
         Context::Form,
         Context::Textures,
@@ -71,7 +71,7 @@ impl Context {
             Context::Global => None,
             Context::Viewport | Context::Outliner | Context::MeshEdit => Some(Context::Scene),
             Context::Scene
-            | Context::Fields
+            | Context::TagData
             | Context::Browser
             | Context::Textures
             | Context::UiScreens
@@ -110,7 +110,7 @@ impl Context {
             Context::Viewport => "viewport",
             Context::Outliner => "outliner",
             Context::MeshEdit => "mesh-edit",
-            Context::Fields => "fields",
+            Context::TagData => "data",
             Context::Browser => "browser",
             Context::Textures => "textures",
             Context::UiScreens => "ui-screens",
@@ -129,7 +129,7 @@ impl Context {
             Context::Viewport => "Viewport (under the mouse or focused)",
             Context::Outliner => "Scene list",
             Context::MeshEdit => "Edit mode",
-            Context::Fields => "Fields",
+            Context::TagData => "Tag data",
             Context::Browser => "Browser",
             Context::Textures => "Textures",
             Context::UiScreens => "UI Screens",
@@ -196,6 +196,9 @@ const fn alt(key: &'static str) -> Chord {
 const fn shift_alt(key: &'static str) -> Chord {
     Chord { key, cmd: false, ctrl: false, shift: true, alt: true }
 }
+const fn alt_cmd(key: &'static str) -> Chord {
+    Chord { key, cmd: true, ctrl: false, shift: false, alt: true }
+}
 const fn ctrl(key: &'static str) -> Chord {
     Chord { key, cmd: false, ctrl: true, shift: false, alt: false }
 }
@@ -250,6 +253,12 @@ pub enum Command {
     PreviewInGame,
     /// The open level's Environment tool (View > Environment).
     LightLens,
+    /// Fold the tag page's side panel to its rail, or show it again
+    /// (`App::frame.aside_folded`, the user's setting).
+    ToggleAside,
+    /// The tag page's tab by its place, 1 the first (its kind tab or Tag
+    /// data, `frame::tag_tabs`).
+    TagTab(u8),
     /// The previous or next row of the Scene list.
     RowUp,
     RowDown,
@@ -325,6 +334,12 @@ pub const TABLE: &[Shortcut] = &[
     shell(shift_cmd("]"), X::Global, C::NextPage, "The next page of the strip"),
     shell(shift_cmd("["), X::Global, C::PreviousPage, "The page before"),
     shell(cmd("W"), X::Global, C::ClosePage, "Close the page in front"),
+    shell(alt_cmd("0"), X::Global, C::ToggleAside, "Fold the tag page's side panel to its rail, or show it"),
+    shell(alt_cmd("1"), X::Global, C::TagTab(1), "The tag page's first tab (its kind tab, else Tag data)"),
+    shell(alt_cmd("2"), X::Global, C::TagTab(2), "The tag page's second tab"),
+    shell(alt_cmd("3"), X::Global, C::TagTab(3), "The tag page's third tab"),
+    shell(alt_cmd("4"), X::Global, C::TagTab(4), "The tag page's fourth tab"),
+    shell(alt_cmd("5"), X::Global, C::TagTab(5), "The tag page's fifth tab"),
     panel(key("F5"), X::Global, "Play"),
     panel(shift("F5"), X::Global, "Stop the game"),
     panel(key("P"), X::Global, "Pause or resume the game"),
@@ -399,11 +414,11 @@ pub const TABLE: &[Shortcut] = &[
     // Edit mode: the keymap's own rows follow in `all`.
     panel(key("Tab"), X::MeshEdit, "Leave edit mode"),
     // A field panel.
-    shell(cmd("C"), X::Fields, C::Copy, "Copy the selected field's value (a list: its elements), or the fields picked with Cmd-click and Shift-click"),
-    shell(cmd("X"), X::Fields, C::Cut, "Cut the shown element of the selected list"),
-    shell(cmd("V"), X::Fields, C::Paste, "Paste onto the selected field, or review pasting copied fields onto its element"),
-    shell(cmd("D"), X::Fields, C::Duplicate, "Duplicate the shown element of the selected list"),
-    shell(key("Escape"), X::Fields, C::StepOut, "Step out: drop the picked fields, else back from the tag followed"),
+    shell(cmd("C"), X::TagData, C::Copy, "Copy the selected field's value (a list: its elements), or the fields picked with Cmd-click and Shift-click"),
+    shell(cmd("X"), X::TagData, C::Cut, "Cut the shown element of the selected list"),
+    shell(cmd("V"), X::TagData, C::Paste, "Paste onto the selected field, or review pasting copied fields onto its element"),
+    shell(cmd("D"), X::TagData, C::Duplicate, "Duplicate the shown element of the selected list"),
+    shell(key("Escape"), X::TagData, C::StepOut, "Step out: drop the picked fields, else back from the tag followed"),
     // The Browser.
     shell(cmd("C"), X::Browser, C::Copy, "Copy the selected tag's path"),
     // A field being typed in (Dear ImGui's own).
@@ -655,7 +670,7 @@ mod tests {
         assert!(silent[0].contains("hides global"), "{silent:?}");
         // Said, it stands; and two contexts neither inside the other never clash.
         assert!(clashes(&[row(X::Global, "a", false), row(X::Viewport, "b", true)]).is_empty());
-        assert!(clashes(&[row(X::Fields, "a", false), row(X::Scene, "b", false)]).is_empty());
+        assert!(clashes(&[row(X::TagData, "a", false), row(X::Scene, "b", false)]).is_empty());
     }
 
     /// The camera flies with W, A, S, D, Q and E while the right button is
@@ -714,7 +729,7 @@ mod tests {
         // The level's copy, the field panel's copy, and the same key in a
         // context with no row of its own falls to no one.
         assert_eq!(resolve(X::Viewport, cmd("C")), Some(C::Copy));
-        assert_eq!(resolve(X::Fields, cmd("C")), Some(C::Copy));
+        assert_eq!(resolve(X::TagData, cmd("C")), Some(C::Copy));
         assert_eq!(resolve(X::Textures, cmd("C")), None);
         // Global rows reach every context.
         assert_eq!(resolve(X::Outliner, cmd("Z")), Some(C::Undo));
@@ -782,7 +797,7 @@ mod tests {
         // Every context with a row has a section, in the sheet's order.
         let titles: Vec<&str> = sheet.iter().map(|(c, _)| c.title()).collect();
         assert_eq!(titles.first(), Some(&"Everywhere"));
-        assert!(titles.contains(&"Edit mode") && titles.contains(&"Fields"));
+        assert!(titles.contains(&"Edit mode") && titles.contains(&"Tag data"));
         let edit = &sheet.iter().find(|(c, _)| *c == X::MeshEdit).unwrap().1;
         assert!(edit.contains(&("Cmd+B".to_owned(), "Bevel".to_owned())), "{edit:?}");
         assert!(edit.contains(&("Tab".to_owned(), "Leave edit mode".to_owned())));
@@ -795,7 +810,7 @@ mod tests {
             assert_eq!(c.chain().last(), Some(&X::Global));
         }
         assert!(X::Viewport.within(X::Scene) && !X::Scene.within(X::Viewport));
-        assert!(!X::Fields.within(X::Scene));
+        assert!(!X::TagData.within(X::Scene));
     }
 
     /// The gizmo keys are the table's: Scale is Shift+S (R rotates in the
@@ -811,6 +826,7 @@ mod tests {
             (C::ExportMap, "Shift+Cmd+S"),
             (C::LightLens, "Shift+Cmd+L"),
             (C::Home, "Cmd+1"),
+            (C::ToggleAside, "Alt+Cmd+0"),
         ] {
             assert_eq!(text(command), want, "{command:?}");
         }
@@ -820,7 +836,7 @@ mod tests {
         assert_eq!(panel_text("Play"), "F5");
         assert_eq!(panel_text("Stop the game"), "Shift+F5");
         assert_eq!(panel_text("No such row"), "");
-        assert_eq!(label_in(X::Fields, C::Copy).map(|l| l.starts_with("Copy the selected field")), Some(true));
+        assert_eq!(label_in(X::TagData, C::Copy).map(|l| l.starts_with("Copy the selected field")), Some(true));
         assert_eq!(label_in(X::Viewport, C::Copy), Some("Copy the selected placements"));
         assert_eq!(label_in(X::Textures, C::Copy), None);
     }

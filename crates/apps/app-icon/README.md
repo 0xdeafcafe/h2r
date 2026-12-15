@@ -1,15 +1,17 @@
 # app-icon
 
-The app icons where no bundle carries one. Bare executables have no `.icns` for macOS to show, so `h2 play` gives its Dock tile the game's plated icon from the art in `content/app-icon`, and `h2studio` gives its tile ick's icon: the owner's `logo.png` in `crates/apps/studio/assets/about/` when the checkout has one, else ick's mascot, which this crate draws from shapes. `ick.app` builds its `.icns` from the same icon.
+`h2 play` uses the game's plated icon from `content/app-icon`. The unbundled
+`h2studio` Dock tile, About window and `ick.app` bundle share the Cortana
+portrait in `assets/ick.png`. A personal or checkout `logo.png` overrides it.
 
 ## Where it sits
 
-`apps`. No workspace dependencies. Used by `app`, `studio` and `cli`.
+`apps`. Uses `host-dirs` for personal artwork. Used by `app`, `studio` and `cli`.
 
 ## Layout
 
 - `src/lib.rs`: the embedded PNG (`DOCK_PNG`), `decode`, `encode`, `set_dock_icon` (the plated game icon) and `set_dock_icon_png` (any PNG).
-- `src/ick.rs`: ick's icon: `icon` and `png` (the logo slot, else the mark), `render` (the drawn mascot at any size), `LOGO_PATH`.
+- `src/ick.rs` resolves the logo overrides, scales the embedded portrait and draws a fallback if decoding fails.
 
 ## Tests
 

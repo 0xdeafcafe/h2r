@@ -1,0 +1,186 @@
+# Extract
+
+Status: Partly built. Sounds, models, bitmaps, strings and placements are written; BSP geometry, sound permutation names and an `h2` command are not.
+Code: `crates/apps/studio/src/app/extract.rs` (`Options`, `App::extract_*`), `app/extract/{sound,wav,model,bitmap,data}.rs` (a kind each), `ui/extract_page.rs` (the page), `api/extract.rs` (`extract.plan`, `extract.run`), `crates/apps/cmd-live/src/live_models.rs` (`write_glb`, `pieces`, `pose_mesh`). Tests: `app/extract_tests.rs`, `app/extract/wav.rs`, `api/tests/extract_tests.rs`.
+Switch: none.
+
+**Tools > Extract** opens a page of the strip that writes tags of the map
+in front (the open level, or the map the Tags tool browses) out as
+standard files: WAV and FLAC, glTF 2.0 and OBJ, PNG and DDS, JSON and CSV.
+It reads the user's own disc and maps through the readers Studio already
+has, so a file holds what Studio shows. Nothing it writes goes into the
+repository.
+
+```text
+▣ Extract 3  ascension · 3 picked   [All|Sounds|Models|Bitmaps|Strings|Scenarios]  [Search]  [Pick shown] [Clear] [Extract]
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[■■■□□□] Extracting objects\weapons\rifle\rifle · 1 of 3
+ v Sounds (12)                │ Output  [<data>/extract/ascension   ] [Choose…] [Reveal]
+ ▌blaster               snd!  │ Sounds  ◯ FLAC beside each WAV   ● JSON sidecar
+ v Models (4)                 │ Models  ◯ OBJ  ● Materials  ● Skeleton  ● Markers  ◯ Animations ...
+  rifle                 weap  │ Bitmaps [Six faces|A cross]  ◯ DDS
+                              │ Last run
+                              │  ✓ snd!:blaster   2 files                       [Reveal]
+```
+
+## How it works
+
+```text
+pick ──► Options ──► App::extract_plan_item ──► files it would write   (extract.plan)
+                 └─► App::extract_start ──► App::extract_tick, a tag a frame ──► Written rows
+                 └─► App::extract_item (extract.run, synchronous)
+```
+
+1. **Pick.** The left pane lists every tag of the map that Extract writes,
+   grouped by kind. A click toggles a tag; **Pick shown** picks everything
+   the search and kind filter leave. The search takes words of the path,
+   so a folder is its words (`weapons rifle`).
+2. **Plan.** `App::extract_plan_item` reads each tag (its permutations,
+   variants, images) and names the files without writing them.
+3. **Run.** **Extract** queues the picks (`App::extract_start`).
+   `App::extract_tick` writes one tag a frame, called from the frame loop
+   in `ui.rs`. The footer's activity element shows the run
+   (`App::extract_progress`, [activity.md](activity.md)), and a click on it
+   opens this page. Each tag's row lists its files, or its error, with
+   **Reveal**.
+4. **Paths.** A tag writes under its own path in the output folder:
+   `objects\weapons\rifle\rifle` becomes `<out>/objects/weapons/rifle/rifle.*`
+   (`base_path`). The default folder is `<data>/extract/<map>`.
+
+| Kind | Groups | Read by | Files |
+|---|---|---|---|
+| Sound | `snd!` | the audition's decoder (`App::sound_info`, `App::sound_clip`) | `<stem>.r<range>.p<perm>.wav` (sound-edit's `Wave::to_wav`), `.flac` beside it, `<stem>.sound.json` |
+| Model | `mode`, `hlmt`, `bipd`, `vehi`, `weap`, `scen`, `bloc`, `eqip`, `mach`, `ctrl`, `garb`, `ssce` | the Model tab's resolve (`model_view::resolve`), `RenderModelGeometry`, the player's `Chain` | `<stem>.glb`, `.obj` and `.mtl`, `<stem>.textures/*.png`, `<stem>.materials.json`, `.collision.glb`, `.physics.glb` |
+| Bitmap | `bitm` | `tags::DecodedTag`, `assets::decode_image` | `<stem>.png` (or per image), `.dds`, `<stem>.bitmap.json` |
+| Strings | `unic` | the locale tables (`tags::localization`), as `strings.list` | `<stem>.strings.json` or `.strings.csv` |
+| Scenario | `scnr` | `scenario_edit::Scenario::read`, `scenario.get`'s fields | `<stem>.placements.json` |
+
+### Sounds
+
+Each permutation of each pitch range becomes a 16-bit WAV at its own rate
+and channel count. A FLAC beside it, when asked, holds the same samples
+in verbatim frames: lossless, not compressed (`app/extract/wav.rs`, the
+only FLAC writer in the repository). The JSON sidecar has the header
+(rate, encoding, compression, class, flags), the playback row and each
+permutation's file, frames, length, gain and skip fraction. Permutations
+are named by index: no reader decodes their names yet.
+
+### Models
+
+A model resolves as the Model tab resolves it: an object to its `hlmt`,
+an `hlmt` to its render model and graph, a `mode` to itself and the
+first `hlmt` that uses it. The render model is cut into drawn pieces and
+written by Live's glb writer (`cmd_live::live_models::write_glb`), so a
+glb here is built as Live's models are.
+
+- **Sets.** A set is one mesh: per region, the permutation its variant
+  draws (the likeliest the render model has), else the region's first,
+  as the game draws. Each written variant is a set. A model without
+  variants is one set, `default`.
+- **Files.** With **One file, a node each**, one glb holds a node per set,
+  each skinned to the one skeleton. With **A file each**, a set writes
+  `<stem>.<set>.glb`.
+- **Skeleton.** The render model's nodes are the skin's joints
+  (`joint_<node>`), in the rest pose, with each vertex's four node
+  weights as JOINTS_0 and WEIGHTS_0.
+- **Markers.** Each marker is an empty node `marker_<name>` (`_1`, `_2`
+  for repeats) under its joint.
+- **Animations.** The model's graph and the graphs it inherits from are
+  read by the Model tab's player (`app/anim/player.rs`, `Chain::sample`),
+  a frame at a time at 30 frames a second. An overlay adds its change from
+  its first frame to the rest pose.
+- **Materials.** A shader's look is Live's (`material_look_for` over its
+  decoded maps): a base colour, an emissive map, a metallic-roughness map
+  from the specular mask and the change-colour mask, embedded in the glb.
+  The same maps are PNGs under `<stem>.textures/`, and
+  `<stem>.materials.json` has each shader's path, template, bitmaps and
+  tag fields.
+- **Labels.** The mesh is named after the tag; joints, markers and sets
+  after their names in the tags. `asset.extras` holds the tag, the render
+  model, the up axis and the scale.
+- **Collision and physics.** The `hlmt`'s collision and physics models,
+  read by their OBJ writers (`Collision::to_obj`, `PhysicsModel::to_obj`),
+  become `<stem>.collision.glb` and `<stem>.physics.glb`, a node per
+  region, permutation and BSP (or polyhedron).
+- **Frame.** Y up (glTF's) turns the game's `(x, y, z)` into
+  `(x, z, -y)`; Z up keeps the game's axes. Metres scale by 3.048 (a
+  world unit is ten feet); world units keep the game's numbers. Points,
+  normals, joints, markers and clip frames all move together
+  (`model::reframe`).
+- **OBJ.** One `o` per set, `usemtl` per material and `<stem>.mtl`
+  naming the PNGs. UVs are flipped to OBJ's bottom-left origin.
+
+### Bitmaps
+
+Each image's base mip is a PNG. A bitmap of one image is `<stem>.png`;
+otherwise frame `f` of sequence `s` is `<stem>.s<s>.f<f>.png`, and an
+image in no sequence is `<stem>.i<n>.png`. A cube map writes six faces
+(`.px`, `.nx`, `.py`, `.ny`, `.pz`, `.nz`) or one cross: four faces
+across (-X, +Z, +X, -Z) with +Y above and -Y below +Z. A volume writes a
+PNG per slice. The DDS, when asked, is uncompressed 32-bit BGRA with every
+decoded mip, and its cube or volume flags. `<stem>.bitmap.json` has each
+image's size, format, kind, sequence, frame and files.
+
+### Strings and placements
+
+A `unic` writes each key's id, name and text in every language: JSON, or
+CSV with a column per language. The map's scenario writes every placement
+block (scenery, vehicles, weapons, starting locations, netgame flags ...)
+with each entry's fields, as `scenario.get` answers them. A scenario other
+than the map's own is refused.
+
+## Interfaces
+
+| Option | API key | Values | Default |
+|---|---|---|---|
+| FLAC beside each WAV | `flac` | bool | off |
+| Sound JSON | `sound_json` | bool | on |
+| OBJ | `obj` | bool | off |
+| Variants | `variants` | `"all"` or names | all |
+| Variant files | `variant_files` | `nodes`, `separate` | `nodes` |
+| Regions | `regions` | `"all"` or names | all |
+| Permutations | `permutations` | `variant`; `each` (a set per permutation, `<region>/<perm>`); names (per region, the first it has) | `variant` |
+| LODs | `lods` | `finest`; `all` (a set per distinct level, `<set>/lod<k>`, 5 the finest) | `finest` |
+| Materials | `materials` | bool | on |
+| Skeleton | `skeleton` | bool | on |
+| Markers | `markers` | bool | on |
+| Animations | `animations` | `false`, `"all"`, names | `false` |
+| Collision, physics | `collision`, `physics` | bool | off |
+| Up | `up` | `y`, `z` | `y` |
+| Units | `units` | `metres`, `world` | `metres` |
+| Cube maps | `cube` | `faces`, `cross` | `faces` |
+| DDS | `dds` | bool | off |
+| Strings | `strings` | `json`, `csv` | `json` |
+
+The page sets the same options; its Variants, Regions, Permutations and
+Clips fields take comma-separated names (`*` for each permutation). The
+agent API is `extract.plan` and `extract.run`
+([agent-api.md](agent-api/agent-api.md#extract)).
+
+## Rules and limits
+
+- A tag of a group no kind covers is skipped, with why.
+- A run is one at a time; `extract.run {wait: false}` and **Extract** are
+  refused while one is under way.
+- A sound whose every permutation fails to decode is an error; one that
+  fails alone is a note.
+- Separate parts of a vehicle (turrets) are not split out: the model is
+  one skinned mesh per set.
+- BSP geometry is not written. `App::export_structure` writes an open
+  level's BSP as OBJ without lightmap UVs; a glb with them is not built.
+- There is no `h2 extract-assets`: the `h2` CLI and `h2-tools` do not
+  depend on Studio. `h2 studio extract.run` reaches the same code through
+  a running Studio.
+
+## Not verified
+
+- Retail models, sounds and bitmaps: the tests use invented maps only.
+  How Blender and other glTF readers show retail skins, overlays and
+  change-colour maps is not checked.
+
+## Related
+
+- [Model tab](model-tab.md): the resolve, picks and player Extract reads through.
+- [live-art-models.md](../../live/live-server/art/live-art-models.md): Live's glb writer.
+- [activity.md](activity.md): the footer's activity element.
+- [frame.md](frame.md#pages-and-focus): pages of the strip.

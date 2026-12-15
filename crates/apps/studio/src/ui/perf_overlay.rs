@@ -30,9 +30,9 @@ impl PerfOverlay {
         let Some((_, s)) = &self.shown else { return };
         let mut open = true;
         let mut reset = false;
-        ui.window("Performance###perf-overlay")
+        // Over the work area's top right corner, under the bar, growing left and down.
+        controls::anchored_window(ui, "Performance###perf-overlay", controls::Host::main(ui), controls::Anchor::TopRight, [12.0, crate::theme::BAR + 8.0], WindowFlags::NO_FOCUS_ON_APPEARING)
             .size([360.0, 0.0], Condition::FirstUseEver)
-            .flags(WindowFlags::NO_DOCKING | WindowFlags::NO_FOCUS_ON_APPEARING)
             .opened(&mut open)
             .build(|| {
                 ui.text(format!(

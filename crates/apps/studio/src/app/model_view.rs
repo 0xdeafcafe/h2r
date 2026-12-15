@@ -266,7 +266,7 @@ pub struct Variant {
 impl Variant {
     /// The permutation the variant draws for `region` when `has` it: the
     /// likeliest (the first of equals) the render model has.
-    fn likeliest(&self, region: &str, has: &[String]) -> Option<&str> {
+    pub(crate) fn likeliest(&self, region: &str, has: &[String]) -> Option<&str> {
         let r = self.regions.iter().find(|r| r.region == region)?;
         r.permutations
             .iter()
@@ -413,7 +413,7 @@ fn text(v: &Value) -> String {
 }
 
 /// The `hlmt`'s variants and region names from the Tags tool's document.
-fn read_variants(doc: &TagDoc, hlmt: TagId) -> Result<(Vec<Variant>, Vec<String>), String> {
+pub(crate) fn read_variants(doc: &TagDoc, hlmt: TagId) -> Result<(Vec<Variant>, Vec<String>), String> {
     let tag = tag_api::read_tag(doc, hlmt)?;
     let fields = &tag["fields"];
     let rows = |v: &Value| v.as_array().cloned().unwrap_or_default();
@@ -445,7 +445,7 @@ fn read_variants(doc: &TagDoc, hlmt: TagId) -> Result<(Vec<Variant>, Vec<String>
 
 /// `tag`'s model: an object's through its `hlmt` (a collection's first
 /// entry), an `hlmt`'s own, a `mode` with the first `hlmt` that draws it.
-fn resolve(ctx: &Context, tag: TagId) -> Result<Target, String> {
+pub(crate) fn resolve(ctx: &Context, tag: TagId) -> Result<Target, String> {
     let group = ctx.catalog.get(tag).ok_or("no such tag")?.group;
     let from_hlmt = |hlmt: TagId, default_variant: Option<usize>| -> Result<Target, String> {
         let r = ctx

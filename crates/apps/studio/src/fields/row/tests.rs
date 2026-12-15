@@ -267,6 +267,7 @@ fn field(offset: u32, kind: Kind) -> Field {
         reserved: false,
         axes: Vec::new(),
         view: None,
+        range: None,
     }
 }
 
@@ -522,8 +523,8 @@ fn reserved_storage_is_readable_but_refuses_edits_and_reset() {
     assert!(set_field(&app.tags, id, "speed", &serde_json::json!(2.0)).is_ok());
 }
 
-/// An angle's row and `tag.fields` agree (finding 15): the row's box
-/// shows the stored radians in degrees, `tag.fields` answers the same
+/// An angle's row and `tag.data` agree (finding 15): the row's box
+/// shows the stored radians in degrees, `tag.data` answers the same
 /// degrees with the radians as `raw`, and `tag.set` takes degrees back to
 /// the same radians.
 #[test]
@@ -562,7 +563,7 @@ fn an_angle_row_and_tag_fields_agree_in_degrees() {
 }
 
 /// A row's change bar: Unsaved over everything (Save changes it), then an
-/// unnamed choice, then Edited (a package changes it); `tag.fields` names
+/// unnamed choice, then Edited (a package changes it); `tag.data` names
 /// the same mark.
 #[test]
 fn a_rows_mark_puts_unsaved_first_then_an_unknown_choice() {

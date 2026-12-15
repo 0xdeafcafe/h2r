@@ -64,7 +64,9 @@ use cmd_drive::follow;
 use cmd_drive::watch;
 #[cfg(feature = "desktop")]
 mod fonts;
+#[cfg(feature = "desktop")]
 mod campaign_evolved_cmd;
+#[cfg(feature = "desktop")]
 mod campaign_evolved_import_cmd;
 #[cfg(feature = "desktop")]
 mod ghidra;
@@ -181,6 +183,9 @@ fn main() -> Result<()> {
     // The zero of the launch's step times (`launch:` line, load.timeline's
     // boot load).
     timeline::launch::begin();
+    // The games, before any subcommand runs: a sandbox file names its games
+    // by their keys, and the level store's games are theirs.
+    boot::register_games();
     // The tag definitions, before any command reads one.
     boot::install_tag_definitions();
     // The game's map bases for `h2 live mod-capture`, which reaches them

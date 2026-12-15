@@ -5,15 +5,15 @@
 # custom playbacks) stay unnamed.
 group ugh! 0x58 align 4
   0x0 block playbacks 0x38 align 4 -- E snd! flags 0x400/0x800 take the distances from the sound class instead of playback +0x0/+0x4 (0x00124fc0, 0x00125010, 0x0012ac20); stride V (docs/games/h1/assets/sounds.md:134,158; tag_writers gestalt.rs:39)
-    0x0 f32 minimum_distance -- E 0x00124fc0/0x0012ac20 read in place of the class minimum unless snd! flag 0x400 (docs/games/h1/assets/sounds.md:158)
-    0x4 f32 maximum_distance -- E 0x00125010/0x0012ac20 read in place of the class maximum unless snd! flag 0x800 (docs/games/h1/assets/sounds.md:158)
-    0x8 f32 skip_fraction -- V fraction of plays skipped
+    0x0 f32 minimum_distance min=0 -- E 0x00124fc0/0x0012ac20 read in place of the class minimum unless snd! flag 0x400 (docs/games/h1/assets/sounds.md:158)
+    0x4 f32 maximum_distance min=0 -- E 0x00125010/0x0012ac20 read in place of the class maximum unless snd! flag 0x800 (docs/games/h1/assets/sounds.md:158)
+    0x8 f32 skip_fraction min=0 max=1 -- V fraction of plays skipped
     0xc f32 bend_per_second
     0x10 f32 gain_base
     0x14 f32 gain_variance
     0x18 i16[2] random_pitch_bounds axes=min|max
-    0x1c f32 inner_cone_angle unit=degrees
-    0x20 f32 outer_cone_angle unit=degrees
+    0x1c f32 inner_cone_angle unit=degrees min=0
+    0x20 f32 outer_cone_angle unit=degrees min=0
     0x24 f32 outer_cone_gain
     0x28 flags32 flags bits=override_azimuth|override_3d_gain|override_speaker_gain
     0x2c f32 azimuth
@@ -77,7 +77,7 @@ group ugh! 0x58 align 4
   0x48 block promotions 0x1c align 4
     0x0 block rules 0x10 align 4
       0x0 i16 pitch_range_index
-      0x2 i16 maximum_playing_count
+      0x2 i16 maximum_playing_count min=0
       0x4 f32 suppression_time
       0x8 u32[2] promotion_cache reserved=1 -- V two compiled rule words following suppression time
     0x8 block runtime_timers 0x4 align 4

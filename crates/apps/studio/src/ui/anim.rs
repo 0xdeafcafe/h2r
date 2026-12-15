@@ -26,7 +26,7 @@ use crate::viewport::Gpu;
 mod checks;
 mod edit;
 mod pose;
-mod skeleton;
+pub(crate) mod skeleton;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Clip {
@@ -165,7 +165,7 @@ pub fn window(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut AnimUi) {
         .then(|| app.shown_tags().selected)
         .flatten()
         .and_then(|id| {
-            // A tab opened as fields shows the field panel alone.
+            // A tab opened as Tag data shows the field panel alone.
             if app.as_fields(id) {
                 return None;
             }
@@ -1141,7 +1141,7 @@ fn gizmo(
 
 /// The world matrix has only rigid transforms and uniform scale. Invert the
 /// parent basis directly so a gizmo edits the child in its own local space.
-fn parent_local(world: [f32; 16], parent: Option<Mat4>) -> Result<[f32; 16], String> {
+pub(crate) fn parent_local(world: [f32; 16], parent: Option<Mat4>) -> Result<[f32; 16], String> {
     let Some(parent) = parent else {
         return Ok(world);
     };

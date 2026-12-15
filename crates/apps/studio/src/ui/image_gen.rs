@@ -1,4 +1,4 @@
-//! The Generate window (docs/apps/studio/guide/editor-guide.md, "Generating an
+//! The image editor page (docs/apps/studio/guide/editor-guide.md, "Generating an
 //! image"): a prompt, the references the user picks (the other images of
 //! the slot's bitmap, and PNG files), then the job's state and Apply,
 //! Accept, Discard and Regenerate. The Textures tool's inspector, a HUD
@@ -14,7 +14,7 @@ pub(super) use editor::Editor;
 pub(super) use editor::{picture, sample};
 use std::path::PathBuf;
 
-use dear_imgui_rs::{Condition, Ui};
+use dear_imgui_rs::{Ui};
 
 use crate::app::asset_maker::{MakeKind, MakeRoute};
 use crate::app::image_gen::{GenInput, ImageAction, RefInput};
@@ -34,7 +34,9 @@ fn alpha_label(a: Alpha) -> &'static str {
     }
 }
 
-pub fn window(
+/// The image editor page's body (`LinkPage::ImageEditor`,
+/// docs/apps/studio/frame.md, "Tool pages").
+pub fn page(
     ui: &Ui,
     app: &mut App,
     dialogs: bool,
@@ -42,21 +44,9 @@ pub fn window(
     editor: &mut Editor,
     gpu: &mut Gpu<'_>,
 ) {
-    if !app.image_panel.open {
-        return;
-    }
     app.imagegen.poll();
-    let mut open = true;
-    ui.window("Image editor###image-gen")
-        .size([540.0, 720.0], Condition::FirstUseEver)
-        .opened(&mut open)
-        .build(|| {
-            body(ui, app, dialogs, actions, editor, gpu);
-            super::reference::style_aside(ui, app, "image-editor", &[], true);
-        });
-    if !open {
-        app.image_panel.open = false;
-    }
+    body(ui, app, dialogs, actions, editor, gpu);
+    super::reference::style_aside(ui, app, "image-editor", &[], true);
 }
 
 pub(super) fn body(
@@ -118,7 +108,7 @@ pub(super) fn body(
             app.maker.ui.line = why;
         }
     }
-    ui.set_item_tooltip("Open the Make window on this image: a brief from its measured traits, candidates beside it");
+    ui.set_item_tooltip("Open the Make page on this image: a brief from its measured traits, candidates beside it");
     ui.same_line();
     if crate::theme::ButtonKind::Secondary.draw(ui, "Make with code##gen-make-code") {
         app.maker.ui.like = Some((bitmap.clone(), image));
@@ -127,7 +117,7 @@ pub(super) fn body(
             app.maker.ui.line = why;
         }
     }
-    ui.set_item_tooltip("Open the Make window: ask the Chat for a generator script");
+    ui.set_item_tooltip("Open the Make page: ask the Chat for a generator script");
     theme::section(ui, "Prompt");
     ui.input_text_multiline("##gen-prompt", &mut app.image_panel.prompt, [-1.0, 80.0])
         .build();

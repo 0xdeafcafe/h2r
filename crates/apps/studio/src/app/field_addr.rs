@@ -1,7 +1,7 @@
 //! One address for a field (docs/apps/studio/editor-tags.md, "The document";
 //! docs/apps/studio/bytes-lens.md, "How it works"): the tag, the unique
 //! field path, the storage region and the byte range. The same
-//! [`FieldAddr`] is the Fields row, the Bytes selection, the search hit,
+//! [`FieldAddr`] is the Tag data row, the Bytes selection, the search hit,
 //! the Changes row, the Back location, **Copy path** and the `tag.set`
 //! path.
 //!

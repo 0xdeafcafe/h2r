@@ -31,7 +31,7 @@ before its slice starts.
 | One command layer for the window and the API | built | `App::dispatch`, `App::perform` (`app.rs`), `api/mod.rs` |
 | Document tabs: a tab per open document, each with its own undo stack; a tag's editor from its group; `shell.tabs`, `shell.open`, `shell.focus`, `shell.close` (SH1) | built, with a strip below the global bar | `app/shell.rs`, `api/shell.rs`, `TagDoc::undo_tag` |
 | The browser's rows: the Tags root by path with variants over `TagRepo`, the Packages and Live roots, Kind, Map, search, badges, `asset.list`, `asset.thumb` (a package's PNG bitmap item, a bitmap tag of the open map), `asset.copy`, `asset.where_used`, `asset.edits`, `asset.drop` (SH2, FL13, FL16, FL17) | built | `app/assets.rs`, `app/assets/{browse,thumbs,drop}.rs`, `api/assets.rs` |
-| The browser panel: the three roots, the Kind and Map pickers, the search box, rows with badges and variant lines, open by double-click, **New from this...**, **Open as fields**, the **Where used** and **Show edits** views, bitmap thumbnails, a dropped source file (SH2, FL11, FL13, FL15 to FL17) | built | `ui/browser.rs`, `Action::OpenAsset`, `Action::CreateAsset`, `Action::OpenFields`, `Action::WhereUsed`, `Action::ShowEdits`, `Action::DropFile` |
+| The browser panel: the three roots, the Kind and Map pickers, the search box, rows with badges and variant lines, open by double-click, **New from this...**, **Open as Tag data**, the **Where used** and **Show edits** views, bitmap thumbnails, a dropped source file (SH2, FL11, FL13, FL15 to FL17) | built | `ui/browser.rs`, `Action::OpenAsset`, `Action::CreateAsset`, `Action::OpenFields`, `Action::WhereUsed`, `Action::ShowEdits`, `Action::DropFile` |
 | Forge map variants as documents saved as `map-variant` items, and the Forge palette as a Browser kind (FL14, FL18) | built | `app/forge_variants.rs`, `app/assets/forge.rs`, `ui/forge_variant.rs`, `api/forge_variants.rs` ([studio-flow.md](studio-flow.md), "Forge variants and items") |
 | The kind registry: which editor and preview a tag group gets | built | `app/kinds.rs`, `tag.kinds` |
 | The field panel and its row model | built | `fields.rs`, `fields/row.rs` |
@@ -121,7 +121,7 @@ a document tab. No editor lives only under the scenario: the Scenario home's
 tools are the map's own (its placements, its tags, its environment, its
 structure, its runs), and none of them is a list of one tag type with a
 second editor inside it. The scenario's primary view is the Scenario home;
-its **Fields**, **Bytes**, **Live** and **Patches** lenses are the tag
+its **Tag data**, **Bytes**, **Live** and **Changes** tabs are the tag
 editor's, as for any tag, and going back to the Scenario tab leaves them.
 
 **Scope is shown on the tag.** The head's write chip names the package
@@ -505,7 +505,7 @@ A row's right-click menu and the list itself hold the rest
 | Part | Does | Code |
 |---|---|---|
 | **Where used**, **Show edits** | replace the list with the asset's users, or the items that change it; **Clear** brings the list back | `app/assets/browse.rs` |
-| **Open as fields** | opens a tag's tab in the field panel in place of its group's editor | `Action::OpenFields` |
+| **Open as Tag data** | opens a tag's tab in the field panel in place of its group's editor | `Action::OpenFields` |
 | Thumbnails | a bitmap tag the open map holds, and a package's PNG bitmap item, draw their picture a line high; hovering shows it larger | `app/assets/thumbs.rs` |
 | A dropped file | a WAV, a PNG or a model YAML dropped on the window becomes an item of the package the Packages root shows or has selected, else of the edit target; any other file opens as a source | `app/assets/drop.rs` |
 | **Forge variants**, **Forge items** | two kinds of the Kind picker | `app/forge_variants.rs`, `app/assets/forge.rs` |
@@ -678,7 +678,7 @@ Every row above is a method. The shell's own, in
 | `asset.copy {asset, package?, to?}` | New from this |
 | `asset.where_used {asset}`, `asset.edits {asset}` | the Browser's link views |
 | `asset.drop {file, package?}` | a dropped source file into a package |
-| `shell.open {asset, fields: true}` | Open as fields |
+| `shell.open {asset, tab: "data"}` | Open as Tag data |
 | `forge.variant.*`, `forge.items` | Forge map variants and the Forge palette |
 | `problems.list {source?}` | the Problems panel |
 | `shell.state` | each panel's state, as above in "States" |
@@ -1552,14 +1552,14 @@ the page asks for it when it opens, on any tab, and until it lands the
 tab draws a spinner line naming the map being read over the shape of a
 permutation row and a waveform band. The read decodes and measures every
 permutation and reads its mouth curve once; Play, the rows and the
-Fields tab's player then answer from that cache. A row for each
+Tag data tab's player then answer from that cache. A row for each
 permutation says its place, length, integrated loudness and peak, and the
 length of its mouth curve (`App::sound_rows`, the numbers
 `sound.measure` gives each permutation); a permutation that does not
 decode keeps its row with the reason. The waveform and the mouth track
 sit under the rows on one time axis; an **Actor** row picks whose head
 draws beside the mouth track with its `talk` overlay at the playhead's
-weight ([rich-editors.md](rich-editors.md), "Lipsync face"). The Fields
+weight ([rich-editors.md](rich-editors.md), "Lipsync face"). The Tag data
 tab's aside keeps a play toggle and the length only. `sound.read`,
 `sound.play`, `sound.stop`, `sound.mouth`, `sound.face`,
 `sound.measure` and `lipsync.*` are the API; they wait for a read of the
@@ -1814,10 +1814,9 @@ waits for the return to World.
 | Tab, Shift+Tab, Enter, Esc | A field being typed in | The next field, the one before, keep, put back |
 | Cmd+/ | Everywhere | The shortcut sheet |
 
-The sheet (Cmd+/, **Help > Keyboard shortcuts**) is drawn from the table,
-a section per context. It stays inside the work area with a 12 pt inset
-at any size, restored or dragged (`interact::fit_sheet`), and its table
-scrolls under the fixed note. The menus take their key text from the table
+The sheet (Cmd+/, **Help > Keyboard shortcuts**) is a page of the strip
+(`shortcuts`, [frame.md](frame.md#tool-pages)) drawn from the table, a
+section per context; its table scrolls under the fixed note. The menus take their key text from the table
 (`shortcuts::text`), and `shortcut.list` returns the rows.
 
 ### Interaction over the API

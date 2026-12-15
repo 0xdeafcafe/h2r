@@ -90,7 +90,7 @@ impl super::Studio {
                     && !matches!(app.frame.side.thumbs.get(address), Thumb::Failed(_))
                     && let Ok(Address::Tag { key, .. }) = Address::parse(address)
                 {
-                    super::tags::preview::offer(ui, &key, "Double-click to open · Alt-double-click for Fields");
+                    super::tags::preview::offer(ui, &key, "Double-click to open · Alt-double-click for Tag data");
                 }
                 super::interact::drag_source(ui, leaf, || crate::app::interact::Payload::Tag(address.clone()));
                 if clicked {

@@ -202,7 +202,7 @@ impl App {
             self.frame.chain.open(link);
         } else {
             let lens = match doc {
-                Doc::Tag(id) if self.as_fields(id) => "fields",
+                Doc::Tag(id) if self.as_fields(id) => "data",
                 _ => "primary",
             };
             self.frame.chain.open(Link {
@@ -212,20 +212,20 @@ impl App {
                 scope: self.loaded_map().map_or(Scope::Everywhere, |map| Scope::Level(map.to_owned())),
             });
         }
-        // The level's tab shows the level: its scenario as a tag (Fields,
-        // Bytes, Live, Patches) is the tag editor's, asked for from a tag list.
+        // The level's tab shows the level: its scenario as a tag (Tag data,
+        // Bytes, Live, Changes) is the tag editor's, asked for from a tag list.
         if matches!(doc, Doc::Map)
             && let Some(i) = self.frame.chain.cursor
             && let Some(link) = self.frame.chain.links.get_mut(i)
-            && super::TAG_LENSES.contains(&link.lens.as_str())
+            && super::TAG_TABS.contains(&link.lens.as_str())
         {
             link.lens = "primary".into();
         }
         self.fields_lens_for(doc);
     }
 
-    /// A tag opened as fields shows the field panel whatever lens its link
-    /// remembered: an explicit Open as fields wins over the last visit's
+    /// A tag opened as Tag data shows the field panel whatever lens its link
+    /// remembered: an explicit Open as Tag data wins over the last visit's
     /// editor (a graph's Motion, which declines a tag marked as fields).
     fn fields_lens_for(&mut self, doc: Doc) {
         if let Doc::Tag(id) = doc
@@ -233,7 +233,7 @@ impl App {
             && let Some(i) = self.frame.chain.cursor
             && let Some(link) = self.frame.chain.links.get_mut(i)
         {
-            link.lens = "fields".into();
+            link.lens = "data".into();
         }
     }
 
@@ -484,5 +484,78 @@ impl App {
             Err(e) => self.error(format!("tags: {e}")),
         }
         true
+    }
+}
+
+/// A tag's page tab, as `tag.view` and `tag.open` read it: the tab and the
+/// view inside it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TabShown {
+    pub tab: &'static str,
+    pub view: Option<String>,
+}
+
+impl App {
+    /// The address of tag `id` of the tags shown.
+    pub(crate) fn tag_address(&self, id: map::TagId) -> Option<Address> {
+        self.shown_tags().tag(id).map(|t| Address::tag(&TagKey::new(t.group, &t.name)))
+    }
+
+    /// The front link, when it is the page of the tag at `a`.
+    fn front_link_of(&mut self, a: &Address) -> Option<&mut Link> {
+        let Address::Tag { key, .. } = a else { return None };
+        let c = self.frame.chain.cursor?;
+        self.frame.chain.links.get_mut(c).filter(|l| matches!(&l.address, Address::Tag { key: k, .. } if k == key))
+    }
+
+    /// Show page tab `tab` of tag `id` (and its kind tab's `view`,
+    /// docs/apps/studio/tag-editing.md, "Tabs"): the field sheet's tag view
+    /// follows (a kind tab's, else the form), and the page in front, when
+    /// it is the tag's, takes the tab's lens. An unknown tab or view is
+    /// refused with the ones the tag has.
+    pub(crate) fn show_tag_tab(&mut self, id: map::TagId, tab: &str, view: Option<&str>) -> Result<(), String> {
+        let a = self.tag_address(id).ok_or("no such tag")?;
+        let Some(lens) = super::lens_of(&a, tab, view) else {
+            let kind = super::kind_tab_of(&a);
+            if let (Some(view), Some(k)) = (view, kind.filter(|k| k.id == tab)) {
+                let have: Vec<String> = k.views.iter().map(|(_, label)| super::view_word(label)).collect();
+                return Err(if have.is_empty() {
+                    format!("view: {tab} has no views, so none is `{view}`")
+                } else {
+                    format!("view: no view `{view}` in {tab}; it has {}", have.join(", "))
+                });
+            }
+            if view.is_some() && super::tag_tabs(&a).iter().any(|(t, _)| *t == tab) {
+                return Err(format!("view: {tab} has no views"));
+            }
+            let have: Vec<&str> = super::tag_tabs(&a).into_iter().map(|(t, _)| t).collect();
+            return Err(format!("tab: no tab `{tab}` on this tag; it has {}", have.join(", ")));
+        };
+        let rich = match super::kind_tab_of(&a) {
+            Some(k) if k.id == tab => k.rich.unwrap_or(crate::fields::rich::DATA_TAB),
+            _ => crate::fields::rich::DATA_TAB,
+        };
+        self.tag_fields.tab = rich.to_owned();
+        if let Some(link) = self.front_link_of(&a) {
+            link.lens = lens.to_owned();
+        }
+        Ok(())
+    }
+
+    /// The page tab tag `id` shows: the front link's when it is the tag's
+    /// page, else what the field sheet shows (its kind tab's tag view, or
+    /// Tag data).
+    pub(crate) fn tag_tab_shown(&mut self, id: map::TagId) -> Option<TabShown> {
+        let a = self.tag_address(id)?;
+        if let Some(lens) = self.front_link_of(&a).map(|l| l.lens.clone()) {
+            return Some(TabShown { tab: super::tab_of(&a, &lens), view: super::view_of(&a, &lens) });
+        }
+        let kind = super::kind_tab_of(&a);
+        let tab = match kind {
+            Some(k) if k.rich.is_some_and(|r| r == self.tag_fields.tab) => k.id,
+            _ => "data",
+        };
+        let view = kind.filter(|k| k.id == tab).and_then(|_| super::view_of(&a, "primary"));
+        Some(TabShown { tab, view })
     }
 }

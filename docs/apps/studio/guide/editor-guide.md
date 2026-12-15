@@ -118,8 +118,9 @@ full resolution so their text reads. Section 13 says how they are made.
    draft takes the voice matched by its path (change it in the picker). For a sound without a voice match, open a character in
    **Voices** and use the **Replaces** picker in that voice's **Lines** pane to
    select a dialogue sound from the open map. [Code](../../../../crates/apps/studio/src/app/voices.rs)
-2. If the voice is **not trained**, click **Set up** in the pane: the one-time
-   setup shows its progress on this Mac. Type the line (or **Write with
+2. If the voice is **not trained**, click **Train <name>'s voice** in the pane: the
+   one-time setup shows its steps and live progress on this Mac, and ends
+   on **Voice ready** with a first line to **Play**. Type the line (or **Write with
    Chat** from a scene), click **Generate**, compare the three takes'
    waveforms and use **Play** to hear them.
    [Code](../../../../crates/apps/studio/src/ui/voices/new_line.rs)

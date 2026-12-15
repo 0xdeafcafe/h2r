@@ -175,26 +175,97 @@ on one grid (`ui/controls/sheet.rs`, drawn by `fields::Cx::label` and
 `Cx::tail`):
 
 ```
-▌ │ Label .............. ? │ control  S 96 · M 208 · L fill │ unit 48 │ ⋯ 24
+▌ │ Label ......... ? │ value: the room up to 280 │ unit 48 │ ⋯ 24
+▌ │ Label ......... ? │ wide: the room up to 560            │ ⋯ 24
 ```
 
 | Part | Rule |
 |---|---|
-| Change bar | 2 pt at the row's left, its full height: amber for Unsaved (the draft differs from Saved), accent for Edited (a package changes it), amber for a choice value nothing names; none otherwise. `tag.fields` answers the same `mark` |
-| Label | A fixed column: 200 pt on a page, 180 on a page under 1100 pt, 132 in a side panel (440 pt or narrower). A longer label is cut at its end, whole on hover; never wrapped beside its control |
+| Change bar | 2 pt in the gutter left of the grid's edge, the row's full height: amber for Unsaved (the draft differs from Saved), accent for Edited (a package changes it), amber for a choice value nothing names; none otherwise. `tag.data` answers the same `mark` |
+| Label | The section's column, only as wide as its widest label needs with its `?` (`Grid::fitted`): at least 96 pt, at most 200 on a page, 180 on a page under 1100 pt, 132 in a side panel (440 pt or narrower). A longer label is cut at its end, whole on hover; never wrapped beside its control |
 | `?` | At the label column's right edge while the row is under the pointer or selected. Hover shows the field's help, storage and range, path, offset and length, its Disc and Saved values and an eye where the preview reads the field; a click pins it |
-| Control | One x for every control of a width class: S (96: a number), M (208: a choice, a name, a colour, a vector's three 64 pt boxes, a range), L (the rest of the row: a reference, a switches well, a curve). A row with less than an S beside its label puts its control under the label, and a side panel always puts an L there; the label then wraps |
-| Unit | A column of its own after the control (48 pt, 32 in a side panel), faint, so numbers align whatever their unit. An HDR colour's multiplier sits there |
+| Control | One x for every control, after the label column, and one width rule: every value (a number, a choice, a switches well, a name, a colour, a vector's boxes together, a range) takes the room up to 280 pt (`sheet::VALUE`), so a number is as wide as a choice; a reference, a curve or data the room up to 560 (`sheet::WIDE`). No control runs the page's width. A row with less than 96 pt beside its label puts its control under the label, and a side panel always puts a wide one there; the label then wraps |
+| Unit | A column of its own right after the value column (48 pt, 32 in a side panel), faint, so numbers align whatever their unit and each unit reads beside its value. An HDR colour's multiplier sits there |
 | `⋯` | The row menu at the right edge, on hover: Copy value, Copy path, copy and paste fields, Reset to saved, Reset to disc, View as (a float run), Show in Bytes. A right-click on the label opens it too |
 | Notes | Under the control, from its x: a refused input in the error tone, a reversed range in amber. Each row is one group, so the next row starts under its tallest part at any scale |
 
 A section head is one centre line: the title in the medium font, a
 hairline, the faint count and `⋯` (**Copy section**) at the right.
 
+Values in a data view's rows draw quietly (`theme::quiet_fields`,
+`Face::Field`): the input fill and no border at rest, the border under
+the pointer. A value that cannot change draws read only
+([Control states](#control-states)).
+
+### The tag document grid
+
+Every part of a tag document stands on one grid (`ui/tags/grid.rs`, its
+constants public for a tab's own content to fit to): six docked bands,
+one left edge, one row height, one gap scale, the Sheet row's label and
+value rules, and the aside's one width.
+
+```text
+ EDGE 12                                                              EDGE 12
+A│▣ sound_name  snd!  (● Local scratch · lockout only ▾)  3 unsaved   ‹ › │ Ask  Tag actions ▾  Save│ HEAD_H 56
+ │  sound › weapons › … › sound_name ⎘                                                            │
+B│Wave   Tag data   Bytes   Live ●   Changes ● 3                     [Overview|VR poses]        ⟩│ TABS_H 32
+C│(the tab's tools: Find a field, filters)                                                       │ TOOLBAR_H 34
+D│Sound › Flags                                                                                 ⎘│ PATH_BAR_H 28
+E├─ outline 200 ─┬1┬──────────────── form ──────────────────┬1┬──── aside 320 ────┐  one top edge
+ │Outline      ⋯ │ │▌Label ..... ? │ value ≤ 280 │ unit │ ⋯ │ │Preview ────────── ⟩│
+ │▾ Sound     13 │ │▌Label ..... ? │ value ≤ 280 │      │ ⋯ │ │ well, Links        │
+F│Flags · 2 selected       ! 1 problem       ● Live edits   Halo 2 · 4.2 KB · 3 maps                │ STATUS_H 24
+```
+
+Folded, the aside is a rail 28 wide (`layout::RAIL`) at the right edge,
+a grip from the form, which takes the rest:
+
+```text
+├─ outline 200 ─┬1┬──────────────────────── form ──────────────────────────┬1┬28┐
+│Outline      ⋯ │ │▌Label ..... ? │ value ≤ 280 │ unit │                 ⋯ │ │ ⟨│  unfold
+│▾ Weapon    61 │ │▌Label ..... ? │ value ≤ 280 │      │                 ⋯ │ │ ◉│  preview (a sound: its player)
+│               │ │                                                      │ │ ⋔│  Links
+│               │ │                                                      │ │ ≡│  History
+└───────────────┴─┴──────────────────────────────────────────────────────┴─┴──┘
+```
+
+| Measure | Value | Name |
+|---|---|---|
+| The edge, left and right | 12 | `grid::EDGE` |
+| Head, one row of commands | 56 (+34 for a second row under 560 wide) | `HEAD_H`, `HEAD_ROW2_H`, `HEAD_TWO_ROWS_UNDER` |
+| Tabs | 32 | `TABS_H` |
+| Toolbar | 34 | `TOOLBAR_H` |
+| Path bar | 28 | `PATH_BAR_H` |
+| Status bar | 24 | `STATUS_H` |
+| A grip between panes | a 1 pt line, a 7 pt target | `GRIP`, `GRIP_HIT` |
+| Gaps | 8 in a row, 2 between rows, 12 between section cards | `GAP`, `ROW_GAP`, `SECTION_GAP` |
+| Aside, folded | 320 (400 wide), rail 28 | `ASIDE`, `RAIL_W` |
+
+| Band | Rule |
+|---|---|
+| Edge | `grid::EDGE`. The head's kind tile, the first tab's words, the toolbar's first control, the first crumb's text, the outline's text, the field labels and the status bar's first fact stand on it; hover fills hang into the edge left of it, and a field's change bar takes the gutter (`grid::GUTTER`, 8 pt). Every band and pane window takes it as its horizontal padding |
+| A, head | `ui/frame/tag_header.rs`. Left, on the title's centre line: the kind tile (32, corner 8), the title, the kind chip (`snd!`; `· Halo 1` for another game's tag), the scope chip (`● package · reach ▾`, its dot amber while unsaved, green once saved into the package; **Read only** with an eye glyph when nothing can change, the reason on hover) and **3 unsaved**, which opens Changes. Under them, the path cut in its middle (whole on hover) and Copy. Right: Back and Forward (a right-click lists the page's history), a divider, Ask, **Tag actions** and **Save** (64 wide, the primary button while there is something to save). Under 900 wide Ask and Tag actions are icons; under 720 the path drops its middle crumbs and the kind chip drops; under 560 the commands take a second row |
+| B, tabs | `ui/frame/tag_tabs.rs`. Underline tabs from the edge, 20 between them, the selected one's words in text colour over a 2 pt accent line: the kind tab, then **Tag data**, **Bytes**, **Live** and **Changes** (`frame::tag_tabs`). Changes carries an amber dot and the unsaved count; Live a green dot while a game takes edits (blue while one is on its way). At the right: the fold of the side panel, the drawer's buttons on a narrow page, and a kind tab's views as a segmented switch (a weapon's **Overview** and **VR poses**) |
+| C, toolbar | The tab's own tools: on Tag data the one Find a field and its filters |
+| D, path bar | The selected field's crumbs, or the place of the form's top row (its section, lists and elements) while nothing is selected. The last crumb is plain emphasised text, never a tab's underline |
+| E, body | Panes with no inset, a 1 pt grip between two (a 7 pt target), each pane's first row on one top edge. The outline 200 (240 on a wide page) only where a tag has two places to go among its sections and lists; the form; the aside 320 (400 on a wide page) |
+| Aside | Its head on the top edge: its first part's title (**Preview**, **Sound** for a sound), a hairline and the fold `⟩` at the right (`tags::aside_head`). Folded, a rail of `layout::RAIL` 28 (`tags::aside_rail`): `⟨` at its top, then one icon for each part (the preview or a sound's player, Links, History), a section gap under `⟨`; any of them opens it. Alt+Cmd+0, the fold on the tab row and `tag.view {aside_folded}` fold and open it. The fold is the user's, kept in the layout's file (`[Studio][Frame]`, `frame::aside_ini`) for every tag |
+| F, status bar | `ui/tags/status.rs`, `##bench-status`. Left the selection (the field's place, its offset and size), middle the problems' count, right the live state in a word with its sentence on hover (`tag_header::delivery`; a click opens Live), then the format, the size and the maps holding the tag. Under 720 wide the format and the size drop |
+| Rows | `grid::row()`: a control's height at the density drawn, 22 in the field sheet. Sheet rows ([The Sheet row](#the-sheet-row)); section heads are one centre line |
+
+No hint, count or selection stands anywhere the grid does not put one:
+a count belongs to its section head or outline node, and a row or node
+is selected only when the author selected it.
+
+The page's key words come from one table, `ui/tags/keys.rs`
+(`keys::TAG_PAGE`): each command's tooltip says its keys from there
+(`keys::tip`), so a menu, a button and the help never disagree.
+
 ### The write chip
 
 A page that writes has one write chip in its header, first among its
-commands. It is the only place a view says where an edit goes and
+commands. A tag page says it in its head's scope chip ([The tag document
+grid](#the-tag-document-grid)), with the same dots and words. It is the only place a view says where an edit goes and
 whether it is written: no view draws its own **Saved** or save wording
 beside it.
 
@@ -202,7 +273,6 @@ beside it.
 |---|---|---|
 | `WriteChip::To` with `unsaved > 0` | Amber dot, `package · scope`, **3 unsaved** | Changes not yet written |
 | `WriteChip::To` with `unsaved == 0` | Faint ring, `package · scope` | The document matches its file |
-| `WriteChip::Patched` | Green dot, `package · scope`, **saved p-0001 · 1 map change**; the tooltip says the map's changes stay until it is exported | A tag sheet whose write target holds a patch for the tag (`ui/frame/tag_header.rs`): the last patch written apart from how the open map still differs from its file, which a save to a package never clears. Whether the game has it is the sheet's Live menu beside the chip |
 | `WriteChip::ReadOnly(why)` | Eye glyph, **Read only**; `why` on hover | Nothing here can change. The page turns Save off with the same reason |
 
 `unsaved` comes from comparing the document with its file, never from a
@@ -388,13 +458,13 @@ Every tool and editor page is built from the controls below
 | No row for a value that is not there | A control with no value is not drawn. A section with none shows one quiet line, or waits |
 | A colour is one swatch | A red, green and blue triple is never three rows |
 
-**Exception: the Fields page.** A tag's raw **Fields** view keeps its
+**Exception: the Tag data page.** A tag's raw **Tag data** view keeps its
 dense rows of name and typed value with number boxes, as Guerilla and
 Bonobo lay tags out. Rule 1 covers every other page. Its rows are Sheet
-rows ([The Sheet row](#the-sheet-row)): a fixed label column with `?`,
-the control at its width class (a number 96 pt), the unit in its own
-column and the row menu at the right edge, so the controls of a width
-class start at one x on any page; an empty list is one quiet line, and three or more
+rows ([The Sheet row](#the-sheet-row)): a label column as wide as the section needs with `?`,
+every value at one width (the room up to 280 pt), the unit in its own
+column after it and the row menu at the right edge, so every control
+starts at one x on any page; an empty list is one quiet line, and three or more
 fold behind **Show empty (n)**; an open list has a strip of element
 chips whose menu inserts, copies, pastes, moves and deletes
 ([editor-tags.md](editor-tags.md), "The form").
@@ -455,7 +525,7 @@ and the page matches it.
 | A deliberate layout | One mockup a page, kept in the page's doc. No form that scrolls |
 | Polish | Hover and press states on everything, even spacing and alignment, visible feedback while dragging |
 | An empty state | With nothing to edit the page shows what to do, and the one action that starts it |
-| Number boxes | None. Only the raw Fields page has them |
+| Number boxes | None. Only the raw Tag data page has them |
 
 ### Geometry kinds
 
@@ -601,7 +671,86 @@ open the pill's menu with a state's button (`Fix::PairGame`).
 These stay at the mouse: context menus (a right click), the viewport's
 key menus (Add, the pie, Tool), and lists a menu's row opens (More's
 tool lists, View's grid steps, a package's Rename…), which open where
-that row was. Dialogs are centred (`controls::dialog`, `auto_dialog`).
+that row was. Modals are centred ([Views are anchored](#views-are-anchored)); a tool is a page ([A tool is a tab](#a-tool-is-a-tab-a-modal-only-asks)).
+
+### A tool is a tab; a modal only asks
+
+A tool or an editor (Make, the image editor, the model editor, History,
+Clouds, the keyboard shortcuts, New picture, Generate lightmaps) opens as one page of the strip, with the
+page layout: its page header, then its controls and body. Opening it again
+brings the same tab forward; its state is kept while another tab is in
+front. Nothing that is a place to work opens as a window over the frame
+([frame.md](frame.md#tool-pages)).
+
+A modal only asks, and blocks until answered:
+
+| Stays a modal | Examples |
+|---|---|
+| Save, Discard or Cancel | unsaved edits on close or open, Quit |
+| A destructive confirm | Revert, Reset, Overwrite, Replace, Restore |
+| A one-field prompt | Rename, Save to scenario, New game type script |
+| A pick from a short list | a tag, a colour, a bitmap, a built-in variant |
+| The OS file picker | Open, Import, Export |
+
+A new tool gets a `LinkPage` and its `tool:<key>` address, never a
+window; a new modal goes through `controls::dialog` or `auto_dialog`.
+
+### Views are anchored
+
+Nothing in Studio drifts. Every window is one of four kinds, each held to
+a place it is re-placed at every frame:
+
+| Kind | Held to | How |
+|---|---|---|
+| Pane, and a tool's page | a region of the frame's docking layout; a tool is a page of the strip ([A tool is a tab](#a-tool-is-a-tab-a-modal-only-asks)) | `frame::pinned`, `frame::pane` (`PANE` flags) |
+| Overlay (toolbar, chip, tool panel, peek card, completion list) | a named corner or edge of its host rect, a fixed offset in | `controls::anchored_window(ui, name, host, Anchor::TopRight, offset, flags)` |
+| Modal (it asks) | the main window's centre | `controls::dialog`, `auto_dialog`, `theme::dialog_surface` |
+| Toast | the bottom-right corner, one stack | `controls::toast_window` |
+
+Tooltips and popups follow [Popups open beside their button](#popups-open-beside-their-button).
+
+```
+host rect
+┌──────────────────────────────────────┐
+│TopLeft           Top         TopRight│
+│                                      │
+│Left             Centre          Right│
+│                                      │
+│BottomLeft       Bottom    BottomRight│
+└──────────────────────────────────────┘
+```
+
+The offset points inward from the anchor. The pivot is the anchor's
+fraction (0, 0.5 or 1 on each axis), so a window grows away from its
+anchor: anchored right grows left, anchored bottom grows up.
+
+`ui/controls/anchored.rs` holds the helpers. `Host` is the rect a window
+hangs off (`Host::main` for the main window's work area, `Host::rect`,
+`Host::point` for a caret or a field). `anchored_window` sets the next
+window's position every frame with the anchor's fraction as its pivot,
+and adds `ANCHORED` (`NO_MOVE | NO_SAVED_SETTINGS | NO_DOCKING |
+NO_COLLAPSE`); the caller chains size, `opened` and `build`, never
+`.position` or `.flags`. Modals (`dialog_surface`) re-centre every frame
+and take `NO_MOVE`.
+
+The layout file can't bring an old place back: `lib.rs::context` drops its
+`[Window]` sections on load (`anchored::without_window_places`).
+
+Left movable, and why (`MOVABLE` in `anchored.rs`):
+
+- `crates/apps/studio/src/web/shell.rs`: the browser build's panels dock into its own dock space,
+  which is their region; a user may float or redock them.
+- `headless/`: the test harness's own test windows.
+
+The checks, in `anchored.rs`'s tests:
+
+- `anchored_views_leave_no_free_window` scans `src/` and fails on any
+  `ui.window(` outside a test module that is not wrapped by `pinned(` or
+  `pane(` and not in `MOVABLE`, and on a `MOVABLE` entry with nothing
+  left to allow.
+- `anchored_views_keep_their_offsets_as_the_window_resizes` and
+  `anchored_views_hold_in_studios_frame_as_it_resizes` resize the headless
+  window between frames and check every anchored window keeps its offset.
 
 ### Menu bars
 
@@ -651,6 +800,7 @@ shows the hand.
 | Raised (secondary, danger, field button, combo) | `#303A49` and a 1 pt drop edge below | `#3A4658` | `#283140`, no drop edge | as rest | `#4D5B72`, `#6F8099` under the pointer, held or open |
 | Primary (one per pane, Medium white text) | `#6250E0` and the drop edge | `#6F5CEB` | `#5443C4` | as rest | `#9B8AFF` (the accent), `#AEA2FF` under the pointer |
 | Well (chip, filter chip) | `#0D1015` | `#262E3A` | `#212833` | `#2E2D55`, hover `#38366A` | `#4D5B72`, `#6F8099` under the pointer |
+| Field (a value in a data view's rows, `theme::quiet_fields`) | `#0D1015` | `#262E3A` | `#212833` | as rest | none at rest, `#6F8099` under the pointer |
 | Checkbox | well, `#4D5B72` border | `#262E3A`, `#6F8099` border | `#212833` | tick on `#AAB4C3`, `#E8EDF4` under the pointer, `#8E9BAE` held | as rest |
 
 A bare control's hover and press follow the surface it is drawn on
@@ -670,6 +820,17 @@ Keyboard focus is a 2 pt accent ring inside the hit area on any of them,
 in place of its border; a primary button's is `#E8EDF4`, as violet on
 violet would vanish. Text inputs and number fields keep the well and take
 the ring while editing.
+
+A number field is a text box (`theme::number_box`): one click puts the
+caret in with the value selected, ready to type. Enter, Tab or a click
+away commits; Escape puts the value back; Up and Down step it by one,
+ten with Shift. Only its handle, the 14 pt `‹›` at its right end, scrubs
+the value by a drag; the text never does.
+
+A value that cannot change is read only (`theme::read_only`), never an
+input that refuses: its text faint, no frame and no hover, no scrub
+handle, and the not-allowed cursor over it. A field button in the scope
+draws no face and no chevron.
 
 Shared drawing lives in `crates/apps/studio/src/theme.rs`, `theme/type_glyph.rs`, `theme/tool_glyph.rs`, `ui/controls.rs` and `ui/controls/visual.rs`. [Frame controls](frame.md#controls)
 
@@ -732,18 +893,22 @@ The Bytes view's eight roles have an ink each, 4.5:1 or more on the well;
 
 A frame is drawn only while something changes: an animation asks for
 frames while it runs and stops when it ends. Nothing loops at rest. With
-the system's Reduce Motion on every duration is 0 and the looping forms
-are still. The timings are the constants `theme::ANIM_*`, in seconds; the
-controls do not animate with them yet.
+the system's Reduce Motion on (`accessibilityDisplayShouldReduceMotion`,
+read once a second) every duration is 0 and the looping forms are still.
+The timings are the constants `theme::ANIM_*`, in seconds.
 
 | What | Motion | Time |
 |---|---|---|
 | Hover fill on rows, ghost buttons, tabs | fade in, fade out | 0.08, 0.14 (`ANIM_HOVER_IN`, `_OUT`) |
-| A press, a selection moving, an error on a field | none: at once | 0 |
+| A press | lands at once, lets go over 0.08 | 0, 0.08 |
+| A selection moving in a list, an error on a field | none: at once | 0 |
 | A tab's underline, a segmented pill | slides to the new place, ease-out cubic | 0.16 (`ANIM_MOVE`) |
 | A switch's thumb and track | slides and cross-fades | 0.12 (`ANIM_SWITCH`) |
 | A fold's chevron | turns; the body appears at once | 0.10 (`ANIM_FOLD`) |
-| A popup, a menu, a tooltip | fades in and rises 4 pt; closes at once | 0.09 (`ANIM_POPUP`) |
+| A popup, a menu | fades in and rises 4 pt; closes at once | 0.09 (`ANIM_POPUP`) |
+| A tooltip | opens 0.4 s into a hover, fades in; a neighbour's within 0.3 s swaps in at once | 0.4, 0.09 (`TOOLTIP_DELAY`, `ANIM_POPUP`, `TOOLTIP_SWAP`) |
+| A preview's picture or waveform | fades in over its skeleton, same rectangle | 0.12 (`ANIM_PREVIEW`) |
+| A load's spinner (`states::loading`) | shows only once the load has run 0.15 s: a short load never flashes it | 0.15 (`states::LOADING_SHOW`) |
 | A keyboard focus ring | fades in | 0.08 (`ANIM_FOCUS`) |
 | A toast | slides in 12 pt and fades; fades out | 0.16, 0.20 (`ANIM_TOAST_IN`, `_OUT`) |
 | A determinate bar | eases to each new value | 0.12 (`ANIM_PROGRESS`) |
@@ -752,3 +917,67 @@ controls do not animate with them yet.
 
 The three looping forms run only while what they report runs and its row
 is on screen.
+
+### How the controls move
+
+`theme::motion` holds one value per key, a `u32`: the item's ImGui id, or
+a strip's id for its underline or pill.
+
+| Call | Does | Starts at |
+|---|---|---|
+| `fade(key, on, rise, fall)` | linear 0 to 1 while `on`, back to 0 | 0 |
+| `slide(key, target, dur)` | ease-out cubic to `target`, from where it is when the target moves | its target: nothing moves on first sight |
+| `item_states(hovered, held)` | the last item's hover and press, for painters with no `Ui` | rest |
+
+- A key no frame touches for two frames is dropped, so a control that
+  scrolls back into view starts at rest.
+- Two callers that give one key different targets in a frame make it
+  snap from then on, never animate forever.
+- One step is at most 1/30 s: the first frame after an idle wait does not
+  finish an 80 ms hover in one jump.
+
+The shared controls draw through it:
+
+| Control | What eases |
+|---|---|
+| `paint_face` (buttons of every kind, icon, toggle and rail buttons, chips, field buttons, map cards, menu rows) | fill and border, rest to hover to press; the drop edge goes as it is pressed |
+| button, icon, tool, search and menu-button labels | ink, `DIM` to `TEXT` |
+| `tree_row`, `tree_node`, folds, the drawer's `Row` | row fill, hover and press |
+| tabs (`tab_face`, the drawer's strip) | hover fill and ink; the underline slides (`slid_span`) |
+| segments (`theme::segmented`, `drawer::segments`) | underline or pill slides under the labels (`Layers`) |
+| a menu row's switch | knob slides, track fills (`ANIM_SWITCH`) |
+| checkbox, combo, splitters | fill, border, rule |
+| field rows (`fields::hierarchy::row_backdrop`), Bytes cells | hover fill, cell outline |
+
+### Hover
+
+- A clickable control shows the hand cursor (`press_box`).
+- Stacked rows tile: `row_press_box` reaches each row's hit box down over
+  the item spacing to the next row at the same pitch, and a tree node or
+  a field row holds its hover over that spacing, so the pointer never
+  falls between rows.
+- Moving within an item keeps its look steady.
+
+### The idle rule
+
+`Studio::frame` ends with `theme::fade_floating` and `motion::settle`:
+while any value is between rest and target it asks for the next frame
+(`perf::keep_drawing("motion")`); a settled frame asks for nothing and the
+window idles. Headless captures snap every ease
+(`motion::force_reduced(Some(true))`) so a picture is never mid-fade.
+
+### Preview slots
+
+A preview that loads (the tag hover card's picture and waveform, the Tags
+gallery's thumbnails) is laid out at its final size from the first frame,
+so its card never changes shape (`theme::preview_slot`).
+
+| Part | Look |
+|---|---|
+| Slot | the hover card's 4:3 at the card's width, a bitmap fitted and centred in it; a 56 pt waveform band |
+| Skeleton, until read | the input well, the kind's glyph faint in its middle |
+| Media | fades in over the skeleton; ready on first sight, shown at once |
+| A read that stalls its frame | waits one frame, so the skeleton shows first |
+
+Measured by `headless::flicker` (still pages compared pixel by pixel, a
+pointer swept across rows, the idle rule, a card's rectangle).

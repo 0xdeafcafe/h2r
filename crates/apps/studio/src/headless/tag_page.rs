@@ -13,7 +13,7 @@ use crate::ui::tags::layout::{Class, GRIP};
 /// The reference windows.
 const SIZES: [[f32; 2]; 3] = [[900.0, 640.0], [1280.0, 800.0], [1920.0, 1080.0]];
 
-/// The weapon's page in front, as a hop from Here.
+/// The weapon's page in front on its Tag data tab, as a hop from Here.
 fn open_weapon(h: &mut Headless, app: &mut App) {
     // The page alone at the reference width: World beside off.
     app.frame.world_beside = Some(false);
@@ -21,7 +21,7 @@ fn open_weapon(h: &mut Headless, app: &mut App) {
     app.frame.chain.restore(None);
     app.frame.chain.hop(crate::app::frame::Link {
         address: crate::app::graph::Address::tag(&key),
-        lens: "primary".into(),
+        lens: "data".into(),
         selection: None,
         scope: crate::app::frame::Scope::Everywhere,
     });
@@ -104,14 +104,30 @@ fn the_tag_page_lays_out_at_each_reference_window() {
             }
         }
 
-        // A wheel over the form: the path bar names the topmost visible row.
+        // A wheel over the form: with nothing selected, the path bar names
+        // the topmost visible row's place and never a field nobody picked.
         h.mouse([(form[0] + form[2]) * 0.5, (form[1] + form[3]) * 0.5], false);
         h.step(&mut app, &Step::Wheel(-6.0)).unwrap();
         h.frames(&mut app, 3).unwrap();
         let view = &app.tag_views.live;
         let top = view.top_row.clone().expect("a top row");
-        let row = h.studio.tags.panel.drawn.iter().find(|d| d.path == top).expect("the top row is drawn");
-        assert_eq!(view.path_bar.last(), Some(&row.label), "{size:?}: the path bar ends at the top row: {:?}", view.path_bar);
+        assert!(h.studio.tags.panel.drawn.iter().any(|d| d.path == top), "the top row is drawn");
+        let place: Vec<String> = crate::ui::tags::path_bar_trail(app.shown_tags(), crate::app::tag_tests::weap_id(), &top, false);
+        assert_eq!(view.path_bar, place, "{size:?}: the path bar names the top row's place");
+        assert!(h.studio.tags.panel.selected.is_none(), "{size:?}: nothing is selected until the author picks");
+
+        // One left edge: the first tab's words and the path bar's first
+        // crumb stand on it (a tab's hit area reaches half its 20 pt gap
+        // left of its words, a crumb's hover fill its own padding).
+        let tab = h.scene.find("##tag-tab-weapon").map(|(r, _)| r);
+        let crumb = h.scene.find("###tag-path-0").map(|(r, _)| r);
+        if let (Ok(tab), Ok(crumb)) = (tab, crumb) {
+            let compact = crate::theme::Density::Compact.space().bar_control_pad;
+            assert!(
+                ((tab[0] + 10.0) - (crumb[0] + compact)).abs() < 0.5,
+                "{size:?}: the tabs and the crumbs share one edge: {tab:?} {crumb:?}"
+            );
+        }
 
         // The gate's geometry checks, on the page's own windows.
         let items = h.scene.items.clone();
@@ -209,6 +225,60 @@ fn back_restores_the_tag_lens_selection_and_scroll() {
     drop(turn);
 }
 
+/// The weapon of `app/tag_tests.rs` with no named list: one section and
+/// nothing else, a sound's shape.
+fn flat_registry() -> &'static ::tags::registry::Registry {
+    static R: std::sync::OnceLock<::tags::registry::Registry> = std::sync::OnceLock::new();
+    R.get_or_init(|| {
+        let schema = ::tags::schema::Schema::parse(
+            "group scnr 0x10 align 4\ngroup weap 0x10 align 4\n  0x8 block 0xc align 4\n    0x0 tagref\n",
+        )
+        .unwrap();
+        let mut defs = ::tags::defs::Defs::default();
+        defs.parse_into("test", "group weap 0x10\n  0x0 f32 speed\n  0x4 flags16 flags bits=loud|quiet\n  0x6 enum16 mode values=off|on|auto\n")
+            .unwrap();
+        ::tags::registry::Registry::build(&schema, &defs)
+    })
+}
+
+/// A tag with nowhere to go (one section, no list) has no outline: the
+/// form takes its column, its labels on the path bar's edge, and the path
+/// bar names the section alone. One PNG each for it and the weapon in
+/// `<temp>/studio-frame-shots/` (`tag-page-flat-1280x800.png`).
+#[test]
+fn a_tag_with_one_section_has_no_outline_and_one_edge() {
+    let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let size = [1280.0, 800.0];
+    let Some(mut h) = super::gate::renderer(size, 1.0) else {
+        return;
+    };
+    let dir = temp("flat");
+    let (mut app, ..) = crate::app::tag_tests::app_with_registry(&dir, crate::app::tag_tests::map(), flat_registry());
+    h.frames(&mut app, 4).unwrap();
+    open_weapon(&mut h, &mut app);
+    let shots = super::frame_shots::out_dir();
+    let _ = std::fs::create_dir_all(&shots);
+    h.screenshot(&mut app, 4, &shots.join("tag-page-flat-1280x800.png")).unwrap();
+    let view = app.tag_views.live.clone();
+    assert!(view.drawn.outline.is_none(), "no outline for one section: {:?}", view.drawn);
+    assert_eq!(view.path_bar.len(), 1, "the section alone: {:?}", view.path_bar);
+    let rect = |label: &str| h.scene.find(label).map(|(r, _)| r).unwrap_or_else(|_| panic!("{label} is drawn"));
+    let (speed, mode, crumb) = (rect("Speed##label"), rect("Mode##label"), rect("###tag-path-0"));
+    let compact = crate::theme::Density::Compact.space();
+    // A selectable's rectangle may take half the item spacing each side.
+    let half = compact.item_spacing[0] * 0.5;
+    let edge = crumb[0] + compact.bar_control_pad;
+    assert!((speed[0] - edge).abs() <= half + 0.5, "the labels stand on the edge: {speed:?} {crumb:?}");
+    assert!((speed[0] - mode[0]).abs() < 0.5);
+    // A number is as wide as a choice.
+    let (number, choice) = (rect("##v-0"), rect("Auto###choose"));
+    assert!((number[0] - choice[0]).abs() < 0.5, "one value column: {number:?} {choice:?}");
+    assert!(((number[2] - number[0]) - (choice[2] - choice[0])).abs() < 0.5, "one value width: {number:?} {choice:?}");
+    assert!(choice[2] - choice[0] <= crate::ui::controls::sheet::VALUE + 0.5, "no value runs the page: {choice:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+    drop(turn);
+}
+
 /// The Bytes lens at a wide, a medium and a narrow window
 /// (docs/apps/studio/bytes-lens.md, "Layout"): its toolbar's controls
 /// drawn, the grid in a pane of its own with the field tree and the
@@ -252,5 +322,60 @@ fn the_bytes_lens_lays_out_at_each_width() {
         assert!(found.is_empty(), "{size:?}: {found:#?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
+    drop(turn);
+}
+
+/// The side panel folds to its rail and back (docs/apps/studio/design-standards.md,
+/// "The tag document grid"): its fold stands on the panel's top edge;
+/// folded, the form runs to the rail, the panel's width less the rail's
+/// freed for the tab's body, the rail's top on the form's; its unfold
+/// brings the panel back at its width. One PNG of the folded page in `<temp>/studio-frame-shots/`
+/// (`tag-page-folded-1280x800.png`).
+#[test]
+fn folding_the_side_panel_frees_its_width_for_the_body() {
+    use crate::ui::tags::layout::RAIL;
+    let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let size = [1280.0, 800.0];
+    let Some(mut h) = super::gate::renderer(size, 1.0) else {
+        return;
+    };
+    let dir = temp("fold");
+    let (mut app, ..) = crate::app::tag_tests::app(&dir);
+    app.frame.aside_folded = false;
+    h.frames(&mut app, 4).unwrap();
+    open_weapon(&mut h, &mut app);
+    let open = app.tag_views.live.drawn;
+    let (form, aside) = (open.form.expect("the form"), open.aside.expect("the side panel at 1280"));
+    assert!(open.rail.is_none(), "no rail beside an open panel: {open:?}");
+    let (fold, _) = h.scene.find("##tag-aside-fold").expect("the fold on the panel's head");
+    assert!((fold[1] - aside[1]).abs() < 0.5, "the fold stands on the panel's top edge: {fold:?} {aside:?}");
+    assert!(fold[2] <= aside[2] + 0.5 && fold[0] >= aside[0], "inside the panel: {fold:?} {aside:?}");
+
+    h.step(&mut app, &Step::Click("##tag-aside-fold".into(), crate::script::Button::Left)).unwrap();
+    h.frames(&mut app, 2).unwrap();
+    assert!(app.frame.aside_folded, "the fold is the user's setting");
+    let folded = app.tag_views.live.drawn;
+    let shots = super::frame_shots::out_dir();
+    let _ = std::fs::create_dir_all(&shots);
+    h.screenshot(&mut app, 4, &shots.join("tag-page-folded-1280x800.png")).unwrap();
+    assert!(folded.aside.is_none(), "folded: {folded:?}");
+    let rail = folded.rail.expect("the rail");
+    let wide = folded.form.expect("the form");
+    assert!((rail[2] - rail[0] - RAIL).abs() < 0.5 && (rail[2] - aside[2]).abs() < 0.5, "the rail at the right edge: {rail:?}");
+    assert!((rail[1] - wide[1]).abs() < 0.5, "the rail's top on the form's: {rail:?} {wide:?}");
+    assert!(wide[2] + GRIP <= rail[0] + 0.5, "the form stops before the rail: {wide:?} {rail:?}");
+    let freed = (wide[2] - wide[0]) - (form[2] - form[0]);
+    assert!((freed - (aside[2] - aside[0] - RAIL)).abs() < 1.0, "the panel's width less the rail's is freed: {freed} {form:?} {wide:?}");
+    for id in ["##tag-aside-unfold", "##tag-rail-preview", "##tag-rail-links", "##tag-rail-history"] {
+        let (r, _) = h.scene.find(id).unwrap_or_else(|_| panic!("{id} on the rail"));
+        assert!(r[0] >= rail[0] - 0.5 && r[2] <= rail[2] + 0.5, "{id} inside the rail: {r:?} {rail:?}");
+    }
+    h.step(&mut app, &Step::Click("##tag-aside-unfold".into(), crate::script::Button::Left)).unwrap();
+    h.frames(&mut app, 2).unwrap();
+    assert!(!app.frame.aside_folded);
+    let back = app.tag_views.live.drawn;
+    assert_eq!(back.aside.map(|a| a[2] - a[0]), Some(aside[2] - aside[0]), "the panel comes back at its width");
+    assert!(back.rail.is_none());
+    let _ = std::fs::remove_dir_all(&dir);
     drop(turn);
 }

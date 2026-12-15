@@ -92,6 +92,8 @@ pub mod method {
     /// Frame timing: frame ms, p95, max, the costliest stages, the
     /// allocations per frame and the redraw mode (studio's `perf`).
     pub const STUDIO_PERF: &str = "studio.perf";
+    /// CPU per thread name since the last call (studio's `api::perf`).
+    pub const STUDIO_THREADS: &str = "studio.threads";
     /// Whether a newer Studio or game is on disk, and what waits on a restart.
     pub const STUDIO_UPDATE: &str = "studio.update";
     /// Restart Studio, or the game it started.
@@ -112,6 +114,9 @@ pub mod method {
     /// The disc folder's sources (`h2 ark`'s scan) with their install
     /// state and maps (Home's content sections).
     pub const CONTENT_SOURCES: &str = "content.sources";
+    /// The Maps page's content library: the cards of its My, Official and
+    /// Downloaded tabs, filtered by a search.
+    pub const CONTENT_LIST: &str = "content.list";
     /// Install one of them as a console job (`install-content`).
     pub const CONTENT_INSTALL: &str = "content.install";
 
@@ -122,6 +127,11 @@ pub mod method {
     pub const IMPORTS_CONVERT: &str = "imports.convert";
     pub const IMPORTS_OPEN: &str = "imports.open";
     pub const IMPORTS_VIEW: &str = "imports.view";
+
+    /// The Extract tool: tags of the map in front written out as glb, wav,
+    /// png and json (docs/apps/studio/extract.md).
+    pub const EXTRACT_PLAN: &str = "extract.plan";
+    pub const EXTRACT_RUN: &str = "extract.run";
 
     /// Each BSP's lightmap on disk, the bake's state and the World's
     /// lighting views in one answer (docs/apps/studio/light-lens.md, "Lightmaps").
@@ -356,7 +366,7 @@ pub mod method {
     pub const STAGE_CAMERA: &str = "stage.camera";
 
     pub const TAG_LIST: &str = "tag.list";
-    pub const TAG_FIELDS: &str = "tag.fields";
+    pub const TAG_DATA: &str = "tag.data";
     pub const TAG_VIEW: &str = "tag.view";
     pub const TAG_OUTLINE: &str = "tag.outline";
     pub const TAG_FIND: &str = "tag.find";
@@ -498,6 +508,8 @@ pub mod method {
     pub const VOICE_CHARACTERS: &str = "voice.characters";
     pub const VOICE_DATASET_BUILD: &str = "voice.dataset.build";
     pub const VOICE_DATASET_STATUS: &str = "voice.dataset.status";
+    // What the sources hold for voice datasets, read only (api/voice_inventory.rs).
+    pub const VOICE_INVENTORY: &str = "voice.inventory";
     pub const VOICE_CLONE_TRAIN: &str = "voice.clone.train";
     pub const VOICE_CLONE_SAY: &str = "voice.clone.say";
     // The Voices batch: many lines at once (api/voice_clone.rs).
@@ -509,6 +521,7 @@ pub mod method {
     // (api/voice_newline.rs).
     pub const VOICE_NEWLINE_VOICES: &str = "voice.newline.voices";
     pub const VOICE_NEWLINE_SETUP: &str = "voice.newline.setup";
+    pub const VOICE_NEWLINE_CANCEL: &str = "voice.newline.cancel";
     pub const VOICE_NEWLINE_START: &str = "voice.newline.start";
     pub const VOICE_NEWLINE_WRITE: &str = "voice.newline.write";
     pub const VOICE_NEWLINE_OFFER: &str = "voice.newline.offer";
@@ -1120,6 +1133,21 @@ pub mod method {
     pub const ANIM_NODES: &str = "anim.nodes";
     pub const ANIM_KEY_POSE: &str = "anim.key_pose";
     pub const ANIM_KEYS: &str = "anim.keys";
+    // The Pose page (api/pose.rs; docs/apps/studio/pose-studio.md): a
+    // character of the map posed bone by bone, its mouth by hand or by a
+    // sound, presets, mirror, and the stage drawn.
+    pub const POSE_OPEN: &str = "pose.open";
+    pub const POSE_GET: &str = "pose.get";
+    pub const POSE_SET: &str = "pose.set";
+    pub const POSE_RESET: &str = "pose.reset";
+    pub const POSE_MIRROR: &str = "pose.mirror";
+    pub const POSE_UNDO: &str = "pose.undo";
+    pub const POSE_PRESETS: &str = "pose.presets";
+    pub const POSE_PRESET_SAVE: &str = "pose.preset.save";
+    pub const POSE_PRESET_APPLY: &str = "pose.preset.apply";
+    pub const POSE_MOUTH: &str = "pose.mouth";
+    pub const POSE_LIPSYNC: &str = "pose.lipsync";
+    pub const POSE_RENDER: &str = "pose.render";
     // The Model tab (docs/apps/studio/model-tab.md): a model's variants
     // and picks, its animations (inherited ones too) played on it, and
     // clips ported from another graph.

@@ -1168,3 +1168,41 @@ fn a_text_string_offers_nothing() {
     let l = complete(src, p(3, "    say(victim, \"h".len() as u32));
     assert!(l.is_empty(), "{:?}", labels(&l));
 }
+
+#[test]
+fn inlay_hints_name_parameters_and_label_settings() {
+    let src = "rules \"T\" 1\ntype slayer\nsettings {\n    respawn_time = 3s\n}\n\nfn reward(who: player, amount: int) {\n    score(who, amount)\n}\n\non kill(victim, killer) {\n    reward(killer, 5)\n    reward(killer, amount)\n}\n";
+    let all = Range { start: p(0, 0), end: p(20, 0) };
+    let hints = inlay_hints(src, all);
+    let at = |line: u32| hints.iter().filter(|h| h.position.line == line).map(|h| h.label.as_str()).collect::<Vec<_>>();
+    // `reward(killer, 5)`: both parameters are named; `reward(killer, amount)`
+    // names the first only (the second argument is called what it is).
+    assert_eq!(at(11), ["who:", "amount:"]);
+    assert_eq!(at(12), ["who:"]);
+    assert!(hints.iter().filter(|h| h.kind == Some(PARAMETER_HINT)).all(|h| h.label.ends_with(':')));
+    // The setting's value says what it is, after the value.
+    let setting = hints.iter().find(|h| h.position.line == 3).expect("a setting hint");
+    assert!(setting.label.ends_with("3 s"), "{}", setting.label);
+    assert_eq!(setting.position.character, 21);
+    assert!(setting.padding_left && setting.kind.is_none());
+    // Only the asked lines.
+    assert!(inlay_hints(src, Range { start: p(3, 0), end: p(3, 0) }).iter().all(|h| h.position.line == 3));
+}
+
+#[test]
+fn lenses_sit_over_the_header_and_each_handler() {
+    let lenses = code_lenses(SRC);
+    let titles: Vec<&str> = lenses.iter().map(|l| l.command.title.as_str()).collect();
+    assert_eq!(&titles[..2], ["Check", "Run in game"]);
+    assert_eq!(lenses[0].command.command, lens_command::CHECK);
+    assert_eq!(lenses[1].command.command, lens_command::RUN);
+    assert_eq!(lenses[0].range.start.line, 0);
+    // SRC has two handlers (`on kill`, `on timer`), each with its cost.
+    let costs: Vec<_> = lenses.iter().filter(|l| l.command.command == lens_command::NONE).collect();
+    assert_eq!(costs.len(), 2, "{titles:?}");
+    assert!(costs[0].command.title.starts_with("worst case "));
+    assert_eq!(costs[0].range.start.line, 15);
+    // A script that does not build still has its header lenses, and no costs.
+    let broken = code_lenses("rules \"T\" 1\ntype slayer\non kill(v, k) {\n    nope(\n");
+    assert_eq!(broken.len(), 2);
+}

@@ -133,6 +133,10 @@ h2 agent profile.counters
 h2 agent --timeout 90 capture 600
 ```
 
+`h2 agent hostthreads [MS]` (`host.threads`) says which thread names burn
+the CPU over a window. In Studio, `studio.threads` gives the same view
+since its previous call (the first call answers `UNAVAILABLE`).
+
 `host.metrics` reports process CPU, RSS and tick cost after its first
 complete tick window. Read its sample age when looking at a load or
 pause. `render.stats` reports render pipeline counters and interpolated

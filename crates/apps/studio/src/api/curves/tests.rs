@@ -330,7 +330,7 @@ fn read_gives_the_typed_sets() {
     assert_eq!(r["read_only"], EVALUATED_AS_ZERO);
 
     // A function row carries its curve; a plain field does not.
-    let rows = call(&mut api, &mut app, m::TAG_FIELDS, json!({"tag": "weap"}));
+    let rows = call(&mut api, &mut app, m::TAG_DATA, json!({"tag": "weap"}));
     let row = |name: &str| {
         rows["fields"]
             .as_array()

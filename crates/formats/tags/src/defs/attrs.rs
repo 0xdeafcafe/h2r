@@ -165,3 +165,103 @@ pub fn check_word(word: &str) -> bool {
         .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
         && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
+
+/// The values a numeric field may take (`min=`, `max=`, `step=`), in the
+/// unit its editors show: degrees for an angle (`Unit::is_angle`, stored
+/// in radians), the value itself otherwise. Every component of an array
+/// has the same range. A bound the definition leaves out is the storage
+/// type's. `step` is the increment a slider moves by; a value off the step
+/// is not out of range.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Range {
+    pub min: Option<f64>,
+    pub max: Option<f64>,
+    pub step: Option<f64>,
+}
+
+impl Range {
+    /// Whether `value`, in the shown unit, is below `min` or above `max`.
+    /// A value the definition does not bound (NaN aside) is in range.
+    pub fn outside(&self, value: f64) -> bool {
+        if value.is_nan() {
+            return self.min.is_some() || self.max.is_some();
+        }
+        self.min.is_some_and(|m| value < m) || self.max.is_some_and(|m| value > m)
+    }
+
+    /// Whether it bounds anything (a `step` alone does not).
+    pub fn bounds(&self) -> bool {
+        self.min.is_some() || self.max.is_some()
+    }
+
+    /// The range in words: `0 to 1`, `at least 0`, `at most 90`, with the
+    /// unit's word when there is one (`0 to 180 degrees`).
+    pub fn words(&self, unit: Option<Unit>) -> String {
+        let n = |x: f64| {
+            let s = format!("{x}");
+            s.strip_suffix(".0").map(str::to_owned).unwrap_or(s)
+        };
+        let span = match (self.min, self.max) {
+            (Some(a), Some(b)) => format!("{} to {}", n(a), n(b)),
+            (Some(a), None) => format!("at least {}", n(a)),
+            (None, Some(b)) => format!("at most {}", n(b)),
+            (None, None) => "any value".to_owned(),
+        };
+        match unit {
+            Some(u) => format!("{span} {}", u.word().replace('_', " ")),
+            None => span,
+        }
+    }
+
+    /// Parses the `min=`, `max=` and `step=` values of a field of the given
+    /// storage (`int`: an integer of `bytes`, `signed`; else a float).
+    /// `None` when none is given. A bound is a finite number, `min` not
+    /// above `max`, `step` above zero; an integer field's bounds are whole
+    /// numbers its storage holds.
+    pub fn parse(
+        min: Option<&str>,
+        max: Option<&str>,
+        step: Option<&str>,
+        int: Option<(u8, bool)>,
+    ) -> Result<Option<Range>, String> {
+        if min.is_none() && max.is_none() && step.is_none() {
+            return Ok(None);
+        }
+        let num = |key: &str, v: Option<&str>| -> Result<Option<f64>, String> {
+            let Some(v) = v else { return Ok(None) };
+            let x: f64 = v.parse().map_err(|_| format!("{key}={v}: a number"))?;
+            if !x.is_finite() {
+                return Err(format!("{key}={v}: a finite number"));
+            }
+            Ok(Some(x))
+        };
+        let r = Range { min: num("min", min)?, max: num("max", max)?, step: num("step", step)? };
+        if let (Some(a), Some(b)) = (r.min, r.max)
+            && a > b
+        {
+            return Err(format!("min={a} is above max={b}"));
+        }
+        if r.step.is_some_and(|s| s <= 0.0) {
+            return Err("step needs a number above 0".to_owned());
+        }
+        if let Some((bytes, signed)) = int {
+            let bits = 8 * u32::from(bytes);
+            let (lo, hi) = if signed {
+                (-(2f64.powi(bits as i32 - 1)), 2f64.powi(bits as i32 - 1) - 1.0)
+            } else {
+                (0.0, 2f64.powi(bits as i32) - 1.0)
+            };
+            for (key, v) in [("min", r.min), ("max", r.max), ("step", r.step)] {
+                if let Some(x) = v {
+                    if x.fract() != 0.0 {
+                        return Err(format!("{key}={x}: an integer field takes whole numbers"));
+                    }
+                    if key != "step" && !(lo..=hi).contains(&x) {
+                        return Err(format!("{key}={x}: outside the field's storage ({lo} to {hi})"));
+                    }
+                }
+            }
+        }
+        Ok(Some(r))
+    }
+}

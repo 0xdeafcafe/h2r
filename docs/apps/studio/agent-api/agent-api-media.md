@@ -691,7 +691,7 @@ are refused with `tag`.
 ## Voices
 
 `voice.characters`, `voice.dataset.build`, `voice.dataset.status`,
-`voice.clone.train`, `voice.clone.say` and the batch (`voice.say_batch`,
+`voice.inventory`, `voice.clone.train`, `voice.clone.say` and the batch (`voice.say_batch`,
 `voice.batch.status`, `voice.batch.run`, `voice.batch.save`) (`api/voice_clone.rs`; new lines, below, `api/voice_newline.rs`; over
 `app/voices.rs` and `app/announcer.rs`) clone a game character's voice from
 the user's own disc and say new lines with it, all on this machine. The
@@ -726,6 +726,50 @@ defaults to true). An unknown character without `paths` is
 `failed`, `stage`, `done`, `total`, `text`, `log`, `result` or `why`), and
 each built character's `dataset`, last `build` and `model` (`trained`,
 `checkpoint`).
+
+**`voice.inventory {game?, map?, character?, text?, ambiguous_only?, list?,
+offset?, limit?, refresh?, wait?, detail?}`** (`api/voice_inventory.rs`,
+over `app/voice_inventory.rs` and `voice/inventory.rs`) reports what the
+sources hold for voice datasets, read only: every dialogue sound of the
+open disc's maps and of the level store's Halo 1 and Halo 3 levels, cleaned
+and paired as the dataset builder does it
+([voice-cloning.md](../voice-cloning.md), "Inventory"). The first call
+starts the read and answers `state: reading` with `progress` (`done`,
+`total` maps, `map`, `elapsed_ms`); `wait` returns when it ends; `refresh`
+reads again. Once read it answers `state: ready`, `read_at_ms`, `took_ms`
+and the report:
+
+| Field | Holds |
+|---|---|
+| `games[]` | `game` (registry key), `name`, `maps`, and the `total` fields for that game |
+| `total` | `tags`, `clips`, `seconds`, `kept {clips, seconds}`, `text {subtitle, asr, pending, none}` (each `{clips, seconds}`), `alignment`, `coverage`, `dropped` |
+| `alignment` | kept clips by their best match `exact`, `normalised`, `fuzzy`, `unmatched_clips`; `ambiguous_tags`; `subtitles`, `unmatched_subtitles`, `contested_subtitles` (claimed by several tags) |
+| `coverage` | `paired_seconds`, `usable_seconds`, `by_seconds` (paired over usable), `paired`, `usable`, `by_count` |
+| `dropped` | the cleaning's drops: `decode`, `silent`, `too_short`, `too_long`, `clipped`, `radio` |
+| `maps[]`, `characters[]` | per map and per (game, character): `clips`, `kept`, `kept_seconds`, `subtitle`, `asr`, `pending`, `none`, `coverage` |
+| `rows` | `{list, total, offset, limit, items}`: a page of `clips`, `ambiguous`, `unmatched_subtitles` or `unmatched_clips` |
+| `maps_failed`, `filter` | maps that did not read, with why; the cleaning's bounds |
+
+The filters (`game`: a key, a name or a word such as `ce`; `map`;
+`character`: a voice id, `code:<speaker>` or `folder:<path>`; `text`:
+`subtitle`, `asr`, `pending` or `none`) apply to the counts and the rows;
+a subtitle has no character or text source, so only `game` and `map`
+filter the subtitle counts.
+
+`ambiguous_only` keeps the ambiguous tags and
+contested subtitles and lists them: a tag row has its `candidates`
+(`string_id`, `kind`, `score`), a subtitle row its `claimed_by` (`tag`,
+`kind`, `score`). `limit` is 1 to 500 (default 50).
+
+A clip row has `game`,
+`map`, `tag`, `perm`, `id`, `character`, `duration_ms`, `state` (`kept` or
+`dropped`), `dropped`, `text_from`, `match`, `candidates` and `ambiguous`.
+
+No subtitle or transcript text is in the report; `detail {tag, perm?}`
+adds that one clip's row with its `text`, `paired` string id and
+candidates. A bad `list` or `text` is `INVALID_PARAMS`; no disc open and
+no imported level is `REFUSED`. It writes nothing: no dataset, manifest,
+transcript or cache file, no sidecar, no training.
 
 **`voice.clone.train {character, steps?, min_minutes?, backend?}`** starts
 the fine-tune on the character's lines with text as a background job
@@ -793,7 +837,8 @@ way round.
 | Method | Step |
 |---|---|
 | `voice.newline.voices {tag?}` | Each character with its state: `not trained`, `training` (its setup runs; `detail` and `setup.line` read `Step 3 of 4: ...`) or `ready`; `suggested` is the voice a `tag` maps to. Read-only |
-| `voice.newline.setup {character, train?, min_minutes?, backend?, wait?}` | The one-time setup: dataset from the open disc, the Whisper's text, the local model, the fine-tune (`train` false stops before it). One job at a time; a failed chain starts again from the top. `wait` blocks until it ends |
+| `voice.newline.setup {character, train?, min_minutes?, backend?, wait?}` | The one-time setup: dataset from the open disc, the Whisper's text, the local model, the fine-tune (`train` false stops before it). One job at a time; a failed chain starts again from the top. `wait` blocks until it ends. A chain that did work ends with `sample`, a first line said in the new voice; a stopped one gives `reached` |
+| `voice.newline.cancel {character}` | Stops a running setup: the dataset build before its next map, a transcription before its next batch, a fine-tune at once (its sidecar is killed); the shared model's install runs on. The step becomes `cancelled` |
 | `voice.newline.start {tag?, character?, context?, text?}` | A draft. `tag` is the game sound it goes beside; the character defaults to the voice its path maps to |
 | `voice.newline.write {draft, context?, count?}` | Asks the Chat (Studio's Rush session) for variants of the scene `context`. REFUSED without a Chat session. The Chat is sent the character's name, the scene and the tag's path: never a dataset line or audio |
 | `voice.newline.offer {draft, lines}` | The variants (the Chat's answer, or an agent's own): 1 to 12 lines of up to 500 characters; a draft with no text takes the first |
@@ -806,7 +851,7 @@ way round.
 | `voice.newline.discard {draft}` | Drops a draft |
 
 ```text
-voices -> setup (once) -> start -> write -> offer -> pick -> generate -> status {waveform} -> play -> keep
+voices -> setup (once; cancel stops it) -> start -> write -> offer -> pick -> generate -> status {waveform} -> play -> keep
 ```
 
 ## Look

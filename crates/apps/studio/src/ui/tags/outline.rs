@@ -25,6 +25,8 @@ use crate::app::disc::DiscAction;
 use crate::fields::{self, row};
 use crate::theme;
 
+/// The outline's head.
+const OUTLINE: &str = "Outline";
 /// Fields an outline reads looking for unsaved changes in one build: past
 /// it a node is left unmarked rather than the frame slowed.
 const MARK_BUDGET: usize = 20_000;
@@ -135,6 +137,17 @@ pub fn section_order(fields: &[Field], own_first: bool) -> Vec<String> {
         out.sort_by_key(depth);
     }
     out
+}
+
+/// Whether the outline has somewhere to go: two places at least among the
+/// tag's sections and its named lists. A tag of one section and no list
+/// (a sound's Sound, 13 fields) has nothing to navigate, so the page
+/// draws no outline and gives the form its width.
+pub fn navigable(doc: &TagDoc, tag: TagId) -> bool {
+    let Some(layout) = doc.layout(tag) else { return false };
+    let sections = section_order(&layout.fields, false).len();
+    let lists = layout.fields.iter().filter(|f| f.named && matches!(f.kind, Kind::Block(_))).count();
+    sections + lists >= 2
 }
 
 /// The outline's rows for `tag`, from its root. Empty when the tag has no
@@ -361,10 +374,37 @@ pub fn draw(ui: &Ui, app: &mut App, st: &mut super::TagsUi, id: TagId, actions: 
     }
 }
 
-/// The outline's menu row: the order and the unnamed fields.
+/// The outline's head: **Outline** as a section head (the title in the
+/// Medium font, a hairline, `⋯` at the right on the same centre line,
+/// `sheet::section_head`'s look), the `⋯` opening the outline's menu: the
+/// order of its sections.
 fn menu_row(ui: &Ui, app: &mut App) {
     let view = &mut app.tag_views.live;
-    if let Some(_menu) = crate::ui::controls::menu(ui, "Outline", "tag-outline-menu", "The outline's order and what it lists") {
+    let at = ui.cursor_screen_pos();
+    let w = ui.content_region_avail()[0].max(1.0);
+    let h = theme::control_h();
+    let title_w = {
+        let _medium = theme::push_medium(ui);
+        ui.calc_text_size(OUTLINE)[0]
+    };
+    let place = crate::ui::controls::sheet::HeadPlace::measured(at, w, h, title_w, 0.0, ui.text_line_height());
+    ui.set_cursor_screen_pos(place.title);
+    {
+        let _medium = theme::push_medium(ui);
+        ui.text(OUTLINE);
+    }
+    let [x0, _, y] = place.rule;
+    let x1 = place.dots[0] - crate::ui::controls::sheet::GAP;
+    if x1 > x0 {
+        ui.get_window_draw_list().add_line([x0, y], [x1, y], theme::RULE).build();
+    }
+    ui.set_cursor_screen_pos(place.dots);
+    if theme::inset_dots(ui, "##tag-outline-more", "The outline's order", h) {
+        ui.open_popup("##tag-outline-menu");
+    }
+    ui.set_cursor_screen_pos([at[0], at[1] + h]);
+    ui.dummy([1.0, 0.0]);
+    if let Some(_menu) = ui.begin_popup("##tag-outline-menu") {
         theme::checkbox(ui, "Own fields first##outline-own-first", &mut view.own_first);
         ui.set_item_tooltip("The type's own section first (Weapon before Item before Object); off lists the sections as the tag stores them");
     }
@@ -462,6 +502,7 @@ mod tests {
             unit: None,
             axes: Vec::new(),
             view: None,
+            range: None,
         }
     }
 

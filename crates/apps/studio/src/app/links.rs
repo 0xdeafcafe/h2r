@@ -180,7 +180,7 @@ fn editor(e: Editor, label: &'static str) -> EditorRow {
 
 fn editor_label(e: Editor) -> &'static str {
     match e {
-        Editor::FieldPanel => "Fields",
+        Editor::TagDataPanel => "Tag data",
         Editor::Scenario => "Scenario",
         Editor::Modeling => "Model",
         Editor::Textures => "Textures",
@@ -192,14 +192,14 @@ fn editor_label(e: Editor) -> &'static str {
     }
 }
 
-/// The editors of a tag: its kind's own, **Fields** (every tag has it)
+/// The editors of a tag: its kind's own, **Tag data** (every tag has it)
 /// and the editors of other kinds that work on it.
 fn tag_editors(key: &TagKey) -> Vec<EditorRow> {
     let group = fourcc_text(key.group);
     let own = kinds::kind(key.group).editor;
     let mut out = vec![editor(own, editor_label(own))];
-    if own != Editor::FieldPanel {
-        out.push(editor(Editor::FieldPanel, "Fields"));
+    if own != Editor::TagDataPanel {
+        out.push(editor(Editor::TagDataPanel, "Tag data"));
     }
     if kind_of(&group) == "Objects" {
         out.push(editor(Editor::Modeling, "Model"));
@@ -353,8 +353,8 @@ fn item_links(set: &GameSet, package: &str, n: usize) -> Result<Links, String> {
         }
         ItemKind::Edits => {
             out.editors = vec![EditorRow {
-                id: Editor::FieldPanel.id(),
-                label: "Fields",
+                id: Editor::TagDataPanel.id(),
+                label: "Tag data",
                 why_not: None,
             }];
             let text = item

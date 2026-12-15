@@ -1,5 +1,9 @@
-//! ick's mark: Studio's app icon, drawn from shapes at any size
+//! Studio's app icon and the procedural fallback
 //! (docs/apps/studio/native-menu.md, "ick's mark").
+//!
+//! About, the unbundled Dock tile and the macOS packager share [`icon`].
+//! Personal and checkout logos override the embedded Cortana portrait.
+//! [`render`] draws the fallback if the embedded PNG cannot be decoded.
 //!
 //! ```text
 //!   +--------------------------+
@@ -19,13 +23,6 @@
 //! below the head alone fills it, without the hand, the scanlines or the
 //! word, and at 16 px without the brows, so the eyes and mouth still read.
 //!
-//! One source for every place ick shows its icon: the About window's
-//! left column, the unbundled editor's Dock tile and `ick.app`'s
-//! `AppIcon.icns` (`crates/apps/cli/src/studio_app.rs`) all take [`icon`],
-//! which is the owner's `crates/apps/studio/assets/about/logo.png` when
-//! the checkout has one ([`LOGO_PATH`], read when asked, no rebuild) and
-//! this drawing ([`render`]) otherwise. Nothing generated is committed.
-//!
 //! The shapes sit on a 1024 grid: Apple's icon plate (824 square, corner
 //! radius 185, centred) and the drawing inside it. Each pixel takes the
 //! signed distance to each shape, so edges are antialiased at every size;
@@ -36,7 +33,15 @@ use std::sync::OnceLock;
 
 use crate::Rgba;
 
-/// The owner's logo, when the checkout ick was built from has one: any
+/// ick's 1024 px master, also available after the build checkout is gone.
+const BUNDLED_LOGO: &[u8] = include_bytes!("../assets/ick.png");
+
+/// Personal artwork shared by ick and the app packager across checkouts.
+pub fn artwork_dir() -> Option<std::path::PathBuf> {
+    Some(host_dirs::config()?.join("ick"))
+}
+
+/// The checkout's logo, when the checkout ick was built from has one: any
 /// PNG, centre-cropped to a square and scaled to each size.
 pub const LOGO_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../studio/assets/about/logo.png");
 
@@ -81,8 +86,7 @@ const X_HEIGHT: f32 = 128.0;
 const BASELINE: f32 = 858.0;
 const WORD_X: [f32; 3] = [348.0, 472.0, 596.0];
 
-/// The icon at `size` px square, straight RGBA8, row by row: the owner's
-/// logo when there is one ([`LOGO_PATH`]), else the drawn mark.
+/// The selected icon at `size` px square, straight RGBA8, row by row.
 pub fn icon(size: u32) -> Vec<u8> {
     match logo() {
         Some(logo) => scale_square(logo, size),
@@ -95,14 +99,21 @@ pub fn png(size: u32) -> Result<Vec<u8>, String> {
     crate::encode(&Rgba { width: size, height: size, pixels: icon(size) })
 }
 
-/// The owner's logo, read and decoded once per process.
+/// Resolve the overrides and bundled portrait once per process.
 fn logo() -> Option<&'static Rgba> {
     static LOGO: OnceLock<Option<Rgba>> = OnceLock::new();
     LOGO.get_or_init(|| {
-        let bytes = std::fs::read(LOGO_PATH).ok()?;
-        crate::decode(&bytes).ok().filter(|l| l.width > 0 && l.height > 0)
-    })
-    .as_ref()
+        let personal = artwork_dir().map(|dir| dir.join("logo.png"));
+        load_logo(personal.as_deref(), std::path::Path::new(LOGO_PATH))
+    }).as_ref()
+}
+
+fn load_logo(personal: Option<&std::path::Path>, checkout: &std::path::Path) -> Option<Rgba> {
+    personal
+        .into_iter()
+        .chain([checkout])
+        .find_map(|path| crate::decode(&std::fs::read(path).ok()?).ok())
+        .or_else(|| crate::decode(BUNDLED_LOGO).ok())
 }
 
 /// `src` centre-cropped to a square and scaled to `size`: each output
@@ -329,6 +340,25 @@ fn arc(p: V, c: V, r: f32, a0: f32, a1: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn personal_artwork_wins_and_an_invalid_file_falls_through() {
+        let valid = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/AppIcon-512.png");
+        let invalid = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ick.rs");
+        let bundled = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/ick.png");
+        let logo = crate::decode(crate::DOCK_PNG).unwrap();
+        assert_eq!(load_logo(Some(&valid), &bundled).as_ref(), Some(&logo));
+        assert_eq!(load_logo(Some(&invalid), &valid).as_ref(), Some(&logo));
+    }
+
+    #[test]
+    fn a_clean_install_uses_the_bundled_portrait() {
+        let missing = std::path::Path::new("");
+        let logo = load_logo(None, missing).expect("bundled ick portrait");
+        assert_eq!((logo.width, logo.height), (1024, 1024));
+        assert_eq!(logo.pixels[3], 0);
+        assert_eq!(at(&logo.pixels, 1024, [512.0, 512.0])[3], 255);
+    }
 
     /// The pixel at grid point `at` of a `size` render.
     fn at(px: &[u8], size: u32, at: V) -> [u8; 4] {

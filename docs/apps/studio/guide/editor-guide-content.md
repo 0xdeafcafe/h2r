@@ -110,7 +110,7 @@ signin-code/code-wrong --ui-press up,right`.
 menu icon, a screen's art, a HUD widget's picture or any texture. It is
 on a selected picture in **Selected** here, on a bitmap widget in the
 HUD tool, and as **Generate...** in the Textures tool's PNG panel. Each
-opens the **Image editor** window on that image of the map open in
+opens the **Image editor** page on that image of the map open in
 Studio (for a menu, open your `mainmenu` map first).
 
 1. **Image** is the image the picture goes into; the line under it gives
@@ -536,8 +536,9 @@ target. Buttons that are off say why.
 A line for one sound is also made from the sound itself. A dialogue
 sound's editor ends with a **Lines** pane: **New line** starts a line this
 character never said. Pick the voice (each is listed as not trained,
-training or ready; a voice that is not set up has a one-time **Set up**
-that runs on this Mac and shows its progress), type the line or press
+training or ready; a voice that is not set up has a one-time **Train <name>'s voice**
+that runs on this Mac: its four steps, live progress and **Cancel**, ending
+on **Voice ready** with a first line to play), type the line or press
 **Write with Chat** with a scene and pick one of the Chat's variants, then
 **Generate**: three takes, each with its waveform, to **Play**. **Keep**
 makes the take a `sound` item of the edit target, with its subtitle.
@@ -551,6 +552,13 @@ one of their own lines (name one under **Reference line**, or leave it to
 Studio), and brought to the loudness of their lines on the disc.
 **Fine-tune** trains the clone on the whole dataset for a closer voice; it
 needs about ten minutes of their speech and takes a while.
+
+**Inventory**, under Setup, shows what your disc and your imported Halo 1
+and Halo 3 levels hold for voices before you build anything: per game, the
+minutes of usable speech, how many lines have a subtitle, a transcript or
+are still waiting, and the share of speech with a subtitle. **Read
+sources** reads every map once (it changes no file); hover a game for its
+matches and the lines it could not pair.
 
 Everything stays on your Mac: the clips, the transcripts, the model and
 the lines are under `<data>/voices/` and Studio's caches, and nothing is

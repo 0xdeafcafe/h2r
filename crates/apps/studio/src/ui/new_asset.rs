@@ -1,4 +1,5 @@
-//! The New picture window (docs/apps/studio/new-asset.md): Content > New
+//! The New picture page (docs/apps/studio/new-asset.md; a page of the
+//! strip, docs/apps/studio/frame.md, "Tool pages"): Content > New
 //! picture..., File and the command bar open it. Pick what to make, say what it shows, choose a size, an
 //! art brief and the package, press **Make picture**; the picture is
 //! previewed (a texture tiled twice over, to see its seams), **Keep** puts
@@ -33,7 +34,6 @@ const ROWS: usize = 12;
 /// How often the briefs are listed again.
 const LIST_EVERY: Duration = Duration::from_secs(2);
 
-const POPUP: &str = "New picture###new-asset";
 const BRIEF_POPUP: &str = "Art brief###new-asset-brief-dialog";
 
 /// What the window holds besides the app's fields: the preview on the GPU,
@@ -94,31 +94,13 @@ impl Pictures {
     }
 }
 
-/// The dialog, up while `app.new_asset.form.open` is (the agent's
-/// `asset.new.open` sets it too). It sizes to what it holds, capped by the
-/// work area, so it scrolls only when that overflows: a fixed 560 pt
-/// height put a thumb nearly as tall as its track beside a form that all
-/// but fitted.
-pub fn window(ui: &Ui, app: &mut App, st: &mut Pictures, gpu: &mut Gpu<'_>) {
-    let up = ui.is_popup_open(POPUP);
-    if app.new_asset.form.open && !up {
-        ui.open_popup(POPUP);
-    } else if !app.new_asset.form.open && !up {
-        return;
-    }
-    let mut open = true;
-    let Some(modal) = controls::auto_dialog(ui, POPUP, Some(&mut open)) else {
-        app.new_asset.form.open = false;
-        return;
-    };
+/// The New picture page's body (`LinkPage::NewPicture`,
+/// docs/apps/studio/frame.md, "Tool pages"), open while
+/// `app.new_asset.form.open` is (the agent's `asset.new.open` sets it too).
+/// Cancel and Keep turn the switch off, which closes the page.
+pub fn page(ui: &Ui, app: &mut App, st: &mut Pictures, gpu: &mut Gpu<'_>) {
     app.imagegen.poll();
     body(ui, app, st, gpu);
-    let close = !app.new_asset.form.open || ui.is_key_pressed(Key::Escape);
-    if close {
-        ui.close_current_popup();
-    }
-    drop(modal);
-    app.new_asset.form.open = open && !close;
 }
 
 /// The fields' width in this window.

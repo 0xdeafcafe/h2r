@@ -81,12 +81,13 @@ there is a tree and none yet; a finished extraction starts it again.
 
 What Home's Maps page shows ([home.md](../home.md)): the disc folder's
 sources by content, using the [shared import snapshot](../../cli/import.md#discovery-and-execution).
-The code is `api/content.rs` over `app/content_sources.rs`; the tests are
+The code is `api/content.rs` over `app/content_sources.rs` and `app/content_library.rs`; the tests are
 `api/tests/content_tests.rs`.
 
 | Method | Params | Answers |
 |---|---|---|
 | `content.sources` | `{folder?, wait?}` | `folder`, `scanning` (true until the first look lands), `fingerprint` (`Scan::fingerprint`, 16 hex), `sources` and `unknown` (`{path, reason}` for each `.iso` and `.map` no kind matched), and `last_install` (`{source, ok, error}`). Each source: `id`, `kind` (`halo2`, `mappack`, `dlc`, `halo2-vista`, `halo1-xbox`, `halo1-pc`, `ce`, `halo3`, `halo3-dlc`), `label`, `game`, `path`, `bytes`, `maps` (lower-case stems), `state` (`new`, `stale`, `probe_failed`, `installed`, `installing`, `unsupported`), `opens` and `why_not` (whether Studio opens its maps), and while it installs `job` and `progress` (`{done, total, line}`). `folder` looks in another folder from now on; `wait` holds the call up to 10 s for the first look |
+| `content.list` | `{section?, query?, wait?}` | The Maps page's library tabs ([home.md](../home.md#the-maps-page), `app/content_library.rs`): `sections` (`{section, label, count}` for `my`, `official` and `downloaded`, each counting the cards `query` keeps) and `items`, the cards of `section` (every tab's when absent). Each card: `id`, `section`, `title`, `kind` (`Map`, `Package`, `Content package`, `Game type script`, `Converted Halo 1 map`), `game`, `mode`, `source` (the chip: `Halo 2 disc`, `ick`, `Edit target`, `Converted`, `Mod package`, `Opened file`), `detail`, `description`, `picture` (whether it has one), `modified` (Unix seconds or `null`), `opens` and `why_not`. `query` keeps the cards holding every word of it; `wait` holds the call up to 10 s for the first look at the disc folder. A `section` that is none of the three is `INVALID_PARAMS` |
 | `content.install` | `{source}` | `{job, source}`: the background job `install-content` started (`job.log` has its lines). `source` is an `id`, or a kind when the folder holds one source of it. `REFUSED` while another install runs, for an unsupported source, for one installed and up to date, or for one the folder does not hold |
 
 The folder is the one `H2_DISC` names (its folder when it names a file),
@@ -318,11 +319,11 @@ global, layout}`: `layout` includes the viewport share (`here`), its source
 home's tool for the open level (`level_tab`) and the Scenario tags list (`tags`).
 With no level open, `level_tab` is null.
 
-Each link has its `chip`, `lens`, `selection` and `scope`; chips
-have no reach while the Index builds. `chain.open {address, follow?, lens?,
+Each link has its `chip`, `tab`, `selection` and `scope`; chips
+have no reach while the Index builds. `chain.open {address, follow?, tab?,
 selection?, scope?}` opens the address on a fresh chain, and with `follow`
 is one hop from the bench in front (`REFUSED` for an address not in the tree,
-`INVALID_PARAMS` for a lens the node lacks); `chain.back {to?}` moves back
+`INVALID_PARAMS` for a tab the node lacks); `chain.back {to?}` moves back
 one link or to link `to` (`-1`: Here) and closes nothing, `REFUSED` at
 Here; `chain.forward` returns along the links a hop has not dropped;
 `chain.close {index}` drops link `index` and the links past it (`REFUSED`
@@ -374,7 +375,7 @@ order, `shown` counts the listed tags and `total` the map's.
 sets neither. `groups` is the type grouping in every view.
 
 ```sh
-h2 studio chain.open '{"address":"tag:bitm:objects\\pixels","lens":"bytes"}'
+h2 studio chain.open '{"address":"tag:bitm:objects\\pixels","tab":"bytes"}'
 h2 studio chain.back '{}'
 h2 studio chain.layout '{"level_tab":"environment","here":50}'
 h2 studio chain.layout '{"level_tab":"tags","tags":{"types":["bitmap","shader"],"text":"rifle"}}'

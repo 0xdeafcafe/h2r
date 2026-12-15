@@ -7,7 +7,7 @@
 //! live on a paired game through `edit.batch`), saved with **Save** into
 //! the tag's `content/sky` source.
 //!
-//! It opens as a window from the Environment tool's Clouds group, the
+//! It opens as a page of the strip from the Environment tool's Clouds group, the
 //! inspector's Clouds panel and a click on the clouds in the viewport
 //! (`EnvState::clouds_editor`), and as the **Clouds** tab of a `clds`
 //! tag in Tags ([`tab`]). Both draw [`body`] with the one state.
@@ -20,7 +20,7 @@
 //! (docs/apps/studio/design-standards.md, "Visual tools").
 use std::time::Instant;
 
-use dear_imgui_rs::{Condition, Key, MouseButton, Ui};
+use dear_imgui_rs::{Key, MouseButton, Ui};
 use dear_imgui_wgpu::ExternalTextureId;
 use map::TagId;
 use sky_clouds::SkyClouds;
@@ -99,19 +99,10 @@ impl CloudsEditorUi {
     }
 }
 
-/// The window, while `EnvState::clouds_editor` is set.
-pub fn window(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, gpu: &mut Gpu<'_>) {
-    if !app.pairing.environment.clouds_editor {
-        return;
-    }
-    let mut open = true;
-    ui.window("Clouds###clouds-editor")
-        .size([980.0, 660.0], Condition::FirstUseEver)
-        .opened(&mut open)
-        .build(|| body(ui, app, st, gpu));
-    if !open {
-        app.pairing.environment.clouds_editor = false;
-    }
+/// The Clouds page's body (`LinkPage::Clouds`, docs/apps/studio/frame.md,
+/// "Tool pages"), open while `EnvState::clouds_editor` is set.
+pub fn page(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, gpu: &mut Gpu<'_>) {
+    body(ui, app, st, gpu);
 }
 
 /// The `clds` tab of tag `tag` in Tags: the editor, when the tag is the
@@ -119,11 +110,11 @@ pub fn window(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, gpu: &mut Gpu<'_>
 pub fn tab(ui: &Ui, app: &mut App, tag: TagId, st: &mut CloudsEditorUi, gpu: &mut Gpu<'_>) {
     let doc = clouds::find(app).ok().and_then(|t| t.doc);
     if doc != Some(tag) {
-        controls::readout(ui, "This clds tag is not the open scenario's: the Clouds editor edits the map's own. Its fields are under All fields.", None);
+        controls::readout(ui, "This clds tag is not the open scenario's: the Clouds editor edits the map's own. Its fields are under Tag data.", None);
         return;
     }
     if app.pairing.environment.clouds_editor {
-        controls::readout(ui, "The Clouds editor is open in its window.", None);
+        controls::readout(ui, "The Clouds editor is open on its page.", None);
         return;
     }
     body(ui, app, st, gpu);
@@ -185,11 +176,11 @@ pub fn body(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, gpu: &mut Gpu<'_>) 
 /// the narrow column, the style tiles wrapping, the picture the column's
 /// width with its handles, the wind's play and Undo under it, then the
 /// body, the wind and the light. The section's head says where the tag
-/// lives (Add and Remove) and its foot saves it, so the window's head is
-/// not drawn. While the window is open the section says so.
+/// lives (Add and Remove) and its foot saves it, so the page's head is
+/// not drawn. While the page is open the section says so.
 pub fn inline(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, gpu: &mut Gpu<'_>) {
     if app.pairing.environment.clouds_editor {
-        controls::readout(ui, "The Clouds editor is open in its window.", None);
+        controls::readout(ui, "The Clouds editor is open on its page.", None);
         return;
     }
     let Ok(t) = clouds::find(app) else { return };
@@ -205,7 +196,7 @@ pub fn inline(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, gpu: &mut Gpu<'_>
         clouds::undo(app);
     }
     ui.same_line();
-    if controls::ghost(ui, "Open in a window", "clouds-inline-window") {
+    if controls::ghost(ui, "Open on its page", "clouds-inline-window") {
         clouds::open_editor(app);
     }
     side(ui, app, st, &layer);

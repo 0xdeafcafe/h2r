@@ -96,6 +96,9 @@ impl Progress {
     }
 }
 
+/// Kills a running sidecar from another thread: a job's cancel.
+pub type Stopper = Box<dyn Fn() + Send + Sync>;
+
 /// A running sidecar.
 pub trait Sidecar: Send {
     /// Runs `op` and waits for its answer, passing on its progress.
@@ -105,6 +108,12 @@ pub trait Sidecar: Send {
         params: Value,
         progress: &mut dyn FnMut(&Progress),
     ) -> Result<Value, VoiceError>;
+
+    /// What kills it while a call waits, so the call ends at once (a
+    /// cancelled fine-tune). `None`: it cannot be stopped that way.
+    fn stopper(&self) -> Option<Stopper> {
+        None
+    }
 }
 
 /// Installs and starts sidecars.
@@ -399,5 +408,11 @@ impl Sidecar for Whisper {
             "train" => Err(self.refuse("fine-tune")),
             other => Err(VoiceError::Model(format!("no op {other:?}"))),
         }
+    }
+
+    /// None: whisper-cli runs once per batch, so a cancel lands between
+    /// batches.
+    fn stopper(&self) -> Option<Stopper> {
+        None
     }
 }
