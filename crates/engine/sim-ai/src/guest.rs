@@ -173,6 +173,60 @@ fn reader_slot() -> MutexGuard<'static, Option<GuestReader>> {
     READER.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// Guest memory through the reader installed now ([`set_reader`], [`reading`]), for a read outside
+/// a memory closure: a free object or player slot's stale element ([`crate::slots`]). With no
+/// reader every read faults.
+pub(crate) struct ReaderMem(Option<GuestReader>);
+
+impl ReaderMem {
+    pub(crate) fn current() -> Self {
+        assert!(!CROSSING.with(|c| c.get()), "sim-ai: a guest read inside a crossing's memory closure");
+        #[cfg(test)]
+        if let Some(r) = THREAD_READER.with(|t| t.borrow().clone()) {
+            return Self(Some(r));
+        }
+        Self(reader_slot().clone())
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    static THREAD_READER: std::cell::RefCell<Option<GuestReader>> = const { std::cell::RefCell::new(None) };
+}
+
+/// For a test: `f` with `r` as this thread's reader for [`ReaderMem`], whatever the process's is, so
+/// tests that read guest memory outside a crossing run side by side.
+#[cfg(test)]
+pub(crate) fn with_thread_reader<R>(r: GuestReader, f: impl FnOnce() -> R) -> R {
+    struct Restore(Option<GuestReader>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            THREAD_READER.with(|t| *t.borrow_mut() = self.0.take());
+        }
+    }
+    let _restore = Restore(THREAD_READER.with(|t| t.borrow_mut().replace(r)));
+    f()
+}
+
+impl guest_layout::Mem for ReaderMem {
+    fn read_bytes(&self, addr: u32, buf: &mut [u8]) -> Result<(), Fault> {
+        match &self.0 {
+            Some(r) => r(addr, buf),
+            None => Err(Fault { addr, len: buf.len() as u32, write: false }),
+        }
+    }
+}
+
+/// `out` from guest memory at `addr` through the reader installed now ([`ReaderMem`]): what retail
+/// reads past a table the port holds a copy of. A read that faults, or no reader, is zero, as an
+/// unmapped guest read is.
+pub(crate) fn guest_bytes(addr: u32, out: &mut [u8]) {
+    use guest_layout::Mem as _;
+    if ReaderMem::current().read_bytes(addr, out).is_err() {
+        out.fill(0);
+    }
+}
+
 /// The reader an in-place slot is loaded through, from here on: a harness's, over memory it
 /// keeps for the process.
 pub fn set_reader(r: GuestReader) {
@@ -262,7 +316,13 @@ impl<T: RecordImage> sim_world::Source<T> for InPlace<T> {
         bytes.clear();
         bytes.resize(T::SIZE, 0);
         let at = self.data.wrapping_add(u32::from(index) * T::SIZE as u32);
-        reader(at, &mut bytes).unwrap_or_else(|f| panic!("sim-ai: {} slot {index}: {f:?}", self.array));
+        // A slot past the array's mapping (a guest handle of none, read unchecked as retail does)
+        // reads zero, as an unmapped guest read does.
+        if reader(at, &mut bytes).is_err() {
+            logging::gap!((), "sim-ai gap: {} element read faults; read as zero", self.array);
+            bytes.clear();
+            bytes.resize(T::SIZE, 0);
+        }
         let record = T::from_retail(&bytes);
         LOAD_BUF.with(|b| b.set(bytes));
         record
@@ -865,6 +925,7 @@ impl Ai {
     /// writers are authoritative until a port owns them. A part the guest has not made keeps its
     /// empty form.
     fn read_in<M: Mem + ?Sized>(&mut self, m: &M, take: Take, keep: Option<&dyn sim_objects::Unwritten>) -> Result<(), ImportError> {
+        self.stale.clear();
         let g = Globals::read(m);
         let mut index = 0usize;
         macro_rules! pool {

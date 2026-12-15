@@ -2,9 +2,13 @@
 //! ([`super::levels`]): the unit's `c6b90`, the biped's `de3b0`, the
 //! vehicle's `f6d10`, the projectile's `fbe70` and the device's `106d70`
 //! (docs/engine/sim-objects/object-update.md, "Slice 3 bodies"). The
-//! register-level bodies `engine::sim_objects::functions::{unit, biped,
-//! vehicle, projectile, device}` are the oracle; this is the same
-//! arithmetic as plain Rust calls.
+//! kernels `crate::unit_import`, `crate::biped_import`,
+//! `crate::vehicle::import`, `crate::projectile::import` and
+//! `crate::device::import`, which the typed entries
+//! (`sim_bridge::sim_type_imports_a`, `sim_bridge::sim_type_imports_b`,
+//! `sim_bridge::sim_vehicle_import`) run and the lifted differential
+//! checks, are the oracle; this is the same arithmetic over Rust-owned
+//! data.
 //!
 //! Each handler answers `Some((value, active))` for a name it knows, with
 //! active "value above zero", and `None` for one it does not (retail's `al`

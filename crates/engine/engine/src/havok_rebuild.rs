@@ -172,7 +172,9 @@ pub fn entry(cx: Cx) -> EntryFuture {
         let mut pass = Rebuild::new(block);
         let mut eax = 0;
         loop {
-            match cx.write(|m| pass.advance(m, eax))? {
+            let next = cx.write(|m| pass.advance(m, eax));
+            crate::havok_timer::stamp(&cx)?;
+            match next? {
                 Next::Done => return Ok(Ret::new(0, 0)),
                 Next::Call(want) => eax = cx.call(want.guest_call_reserving(FRAME)).await?.eax,
             }

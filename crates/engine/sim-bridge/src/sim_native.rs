@@ -91,11 +91,9 @@ impl Feature for SimNative {
         }
         // The hand ports at points no subsystem body owns: the transform
         // composition, the root transform and the pose matrix, reached
-        // from guest callers outside the object bodies.
+        // from guest callers outside the typed entries.
         for &(point, name, body) in ENTRIES {
-            let owned = owns_anim(point.base)
-                || crate::sim_objects::owns(point.base)
-                || crate::sim_seats::owns(point.base);
+            let owned = owns_anim(point.base) || crate::sim_seats::owns(point.base);
             if owned {
                 continue;
             }
@@ -1038,7 +1036,6 @@ mod tests {
             if owns_anim(point.base) {
                 assert_eq!(hook.label, ANIM, "{name}");
             } else {
-                assert!(!crate::sim_objects::owns(point.base), "{name}");
                 assert_eq!(hook.label, name);
             }
         }
@@ -1096,7 +1093,6 @@ mod tests {
         registry.add(&SimNative::for_tests()).unwrap();
         registry.add(&crate::sim_physics::NativePhysics).unwrap();
         let plan = registry.build(&Base).unwrap();
-        assert!(!crate::sim_objects::owns(points::UNIT_AIM_UPDATE.base));
         for point in [&points::UNIT_AIM_UPDATE, &points::FIRST_PERSON_FILTER_UPDATE] {
             let hook = plan.chains[&point.base].implement.as_ref().unwrap();
             assert_eq!(hook.label, ANIM, "{}", point.name);

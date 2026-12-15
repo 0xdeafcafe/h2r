@@ -191,6 +191,19 @@ pub struct Entry {
     replaces: bool,
     tags_only: Option<TagsThunk>,
     no_tags: bool,
+    game: GameReads,
+}
+
+/// What an entry's hook reads of the game before the call ([`Entry::game_reads`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GameReads {
+    /// The engine's globals and engine object, the game time and the stream's word; the stream written back.
+    Full,
+    /// The engine mode word `[[0x4e6948] + 8]` only, as retail's body reads it first: no engine object,
+    /// no time, no stream.
+    Mode,
+    /// Nothing.
+    None,
 }
 
 /// The body of an entry that reads the AI's tags and its arguments and nothing else: a hook may
@@ -199,7 +212,7 @@ pub type TagsThunk = fn(&crate::tags::AiTags, &Args) -> Ret;
 
 impl Entry {
     pub const fn new(addr: u32, sig: Sig, call: Thunk) -> Self {
-        Self { addr, sig, call, replaces: false, tags_only: None, no_tags: false }
+        Self { addr, sig, call, replaces: false, tags_only: None, no_tags: false, game: GameReads::Full }
     }
     /// Marks the entry as reading only the tags and its arguments: `body` gives what `call` gives,
     /// with no store.
@@ -229,5 +242,23 @@ impl Entry {
     /// Whether the entry's body reads the AI's tags.
     pub const fn reads_tags(&self) -> bool {
         !self.no_tags
+    }
+    /// Marks the entry as reading no game: its body reads neither `cx.game`, `cx.tick` nor `cx.rng`, so
+    /// its hook reads none of the engine's globals, the game time or the stream's word before the call and
+    /// writes no stream after, as retail's body reads none of them. The player slot walks run where no
+    /// engine is set (`1c7fe0` at a map's load, `14b5ea`), so the engine table's word there is no object.
+    pub const fn reads_no_game(mut self) -> Self {
+        self.game = GameReads::None;
+        self
+    }
+    /// Marks the entry as reading only the engine mode of the game (`cx.engine_mode()`), as retail's body
+    /// reads `[[0x4e6948] + 8]` and nothing else of it: its hook reads no engine object, time or stream.
+    pub const fn reads_only_engine_mode(mut self) -> Self {
+        self.game = GameReads::Mode;
+        self
+    }
+    /// What the entry's hook reads of the game.
+    pub const fn game_reads(&self) -> GameReads {
+        self.game
     }
 }

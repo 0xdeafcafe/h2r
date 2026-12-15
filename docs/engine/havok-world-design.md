@@ -248,7 +248,7 @@ below is one of those holds.
 | Ports that run lifted for an uncovered case | 5 | island solve (the shell's own solve stops by name on a decline, never running it), the four allocator entries (`Controls::{Island, Memory}`) | a lane after HV4, HV11 |
 | Shadow registrations and the audit sample (one call in 64) | all | `shadow::register(.., SIM_PHYSICS, ..)`, `sim.arms`' physics rows | HV12 |
 | Declared guest calls | 10 lists | `sim_physics::GUEST_CALL_LISTS` physics entries, `tick_phases::physics_activity::GUEST_CALLS`, `havok_shell::CALLEES` (25: the deactivators' and motions' virtuals and the actions' step are kernels or named gaps) | each slice trims its own |
-| Oracle ports at register level | 3 | `sim_physics/{havok,weld,support}.rs` with `SOLVER_SITES` 8, weld 18, support 12 (tests only) | HV4, HV8a, HV8b |
+| Oracle ports at register level | 2 | `sim_physics/{havok,support}.rs` with `SOLVER_SITES` 8, support 12 (tests only); the weld pass is a structural port (`sim_physics/weld.rs`, no resume sites) | HV4, HV8a, HV8b |
 | Vtable words in `.rdata` | 1,079 indirect sites' targets | every Havok and Halo shape, agent, motion, constraint and listener vtable | HV12 |
 
 The last row needs a lifter rule, since a data pointer is always a root. HV12
@@ -290,10 +290,12 @@ time (callouts replace in-guest calls) and are judged with HV4 to HV6.
 - Allocation order and sizes are retail's, LIFO pushes included, because
   heap addresses are state and overflow use is behaviour (`0x278e80` flags
   an island when the use changes).
-- The monitor stream is off: `[0x480154] >= [0x480158]`, and the shell's
-  timer object `[0x47f044]` is null (**S**: its three calls, `0x2d8910`,
-  `0x2d8890` and `0x2d8ab0`, are the monitor's). The row panics by name
-  otherwise.
+- The monitor stream may be open: the ports write retail's records
+  ([havok-step.md](sim-havok/havok-step.md#timer-stream)). With the timer
+  object `[0x47f044]` live the shell makes retail's three monitor calls as
+  guest calls: `0x2d8910(0x1e8480)` (the buffer reserved) and `0x2d8890`
+  (rewound) before the step, `0x2d8ab0` (the records read into the timer,
+  `ecx` the timer) after it.
 - A class with no port is a panic naming its vtable, never a guess. The
   HV8c census decides which classes get ports.
 - The step runs outside the tick too: `0x1c2b10` steps once per save,

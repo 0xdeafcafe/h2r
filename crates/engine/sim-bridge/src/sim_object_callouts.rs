@@ -11,6 +11,7 @@
 //! | `fd910` (`WEAPONS_DEFERRED_FIRE`) | `ret` | | `deferred_fire` | `baeb0`, `fd980` |
 //! | `bf380` (`OBJECTS_COLLECT`) | `ret` | | `collect` | each pass's `pre` and `main` |
 //! | `bf1c0` (`OBJECTS_COLLECT_GATE`) | `eax` mode, `esi` done; `ret` | `al` | `collect_gate` | none |
+//! | `bf240` (`OBJECTS_COLLECT_GATHER`) | stack: mode, scratch, size; `ret c` | | `collect_gather` | none |
 //! | `bb050` (`OBJECT_SPATIAL_VISIT`) | stack: lists, types, location, centre, radius, out, capacity; `ret 1c` | `ax` | `spatial_visit` | `14a5b0`, `b8940`, `b8a10` |
 //! | `bb430` (`OBJECT_CLUSTER_OBJECTS`) | stack: lists, count, clusters, capacity, out; `ret 14` | `ax` | `mark_walks::cluster_objects` | none |
 //! | `bec70` (`OBJECT_MARK`) | `eax` object; `ret` | `al` | `mark_walks::mark_object` | none |
@@ -19,13 +20,12 @@
 //! | `14b6a0` (`PLAYERS_BSP_SWITCH`) | `ret` | `eax` | `mark_walks::players_bsp_switch` | `b9dd0`, `b75a0`, `168f40`, `df5f0`, `6b380`, `1c7e70`, `14e0f0`, `152340` |
 //! | `b67c0` (`OBJECTS_INITIALIZE`) | `ret` | `eax` | `object_storage::initialize` at `LIMITS`; a raised pool's marks installed (`marks::install`), else `marks::reset` | `d4830`, `1088e0`, `bffa0`, `16b570`, `123dd0`, `163ba0`, `11c9c0`, `296270` |
 //!
-//! `collect` runs `collect_gate` as Rust; both read `sim_objects::limits::LIMITS`.
+//! `collect` runs `collect_gate` as Rust and calls each pass's `pre`, the
+//! second pass's `bf240`, as a guest call; the three read
+//! `sim_objects::limits::LIMITS`.
 //! The marks readers (`bb050` and the last five) take each object's
 //! mark from `sim_objects::marks::current()` (docs/engine/sim-objects/object-update.md,
 //! "Visit marks").
-//!
-//! The register-level bodies in `engine::sim_objects::callouts` serve the
-//! native walk table alone.
 
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, GuestCall, Regs, Ret};
 use guest_layout::{Datum, points};
@@ -48,12 +48,13 @@ mod tests;
 pub const LABEL: &str = "walk callouts: typed";
 
 /// The points whose lifted bodies these replace.
-pub const REPLACED: [&points::Point; 12] = [
+pub const REPLACED: [&points::Point; 13] = [
     &points::OBJECT_REPLICATED_TRANSFORM,
     &points::OBJECT_TYPE_NEW,
     &points::WEAPONS_DEFERRED_FIRE,
     &points::OBJECTS_COLLECT,
     &points::OBJECTS_COLLECT_GATE,
+    &points::OBJECTS_COLLECT_GATHER,
     &points::OBJECT_SPATIAL_VISIT,
     &points::OBJECT_CLUSTER_OBJECTS,
     &points::OBJECT_MARK,
@@ -164,6 +165,14 @@ pub async fn collect_gate_entry(cx: Cx) -> EntryResult {
     Ok(Ret::new(eax, 0))
 }
 
+/// `bf240 (mode, scratch, size)`; `ret c`. No guest call.
+pub async fn collect_gather_entry(cx: Cx) -> EntryResult {
+    let scratch = cx.arg(1)?;
+    let mut host = Host::new(&cx);
+    let eax = object_callouts::collect_gather(&mut host, &LIMITS, scratch);
+    Ok(Ret::new(eax, 12))
+}
+
 /// `bb050 (lists, types, location, centre, radius, out, capacity) -> ax`;
 /// `ret 1c`.
 pub async fn spatial_visit_entry(cx: Cx) -> EntryResult {
@@ -233,7 +242,7 @@ pub async fn objects_initialize_entry(cx: Cx) -> EntryResult {
     Ok(Ret::new(made.eax, 0))
 }
 
-/// The twelve run no guest body.
+/// The thirteen run no guest body.
 fn install(b: &mut Builder) {
     b.raw()
         .implement_async(&points::OBJECT_REPLICATED_TRANSFORM, LABEL, |cx| -> EntryFuture { Box::pin(replicated_transform_entry(cx)) })
@@ -242,6 +251,7 @@ fn install(b: &mut Builder) {
     b.raw().implement_async(&points::WEAPONS_DEFERRED_FIRE, LABEL, |cx| -> EntryFuture { Box::pin(deferred_fire_entry(cx)) }).replaces_guest();
     b.raw().implement_async(&points::OBJECTS_COLLECT, LABEL, |cx| -> EntryFuture { Box::pin(collect_entry(cx)) }).replaces_guest();
     b.raw().implement_async(&points::OBJECTS_COLLECT_GATE, LABEL, |cx| -> EntryFuture { Box::pin(collect_gate_entry(cx)) }).replaces_guest();
+    b.raw().implement_async(&points::OBJECTS_COLLECT_GATHER, LABEL, |cx| -> EntryFuture { Box::pin(collect_gather_entry(cx)) }).replaces_guest();
     b.raw().implement_async(&points::OBJECT_SPATIAL_VISIT, LABEL, |cx| -> EntryFuture { Box::pin(spatial_visit_entry(cx)) }).replaces_guest();
     b.raw().implement_async(&points::OBJECT_CLUSTER_OBJECTS, LABEL, |cx| -> EntryFuture { Box::pin(cluster_objects_entry(cx)) }).replaces_guest();
     b.raw().implement_async(&points::OBJECT_MARK, LABEL, |cx| -> EntryFuture { Box::pin(mark_object_entry(cx)) }).replaces_guest();

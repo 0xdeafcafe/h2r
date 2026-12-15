@@ -590,10 +590,12 @@ pub async fn f266540(cx: &mut AiCx<'_>, actor: Handle) {
     if told != 0 || hostile == 0 || !(o2c >= TWO) {
         return;
     }
-    let Some(track) = perception::f25d740(cx, target) else {
-        panic!("sim-ai: 0x266540: the target reference {target:#x} has no track (retail reads through a null)");
-    };
-    let block = l2::track_block(l2::track(cx.ai, track));
+    let track = perception::f25d740(cx, target).unwrap_or_else(|| {
+        // `2665dc`: `25d740` answers a null block for a reference with no track, and the reads
+        // through it are zero.
+        crate::gap!(NONE, "266540: a target reference with no track reads its block through a null", 0x2665dcu32)
+    });
+    let block = l2::track_block_or_null(cx.ai, track);
     let (state, seen) = (rd16(block, 0) as i16, rd32(block, 0x14));
     if seen == NONE || state >= 9 {
         return;

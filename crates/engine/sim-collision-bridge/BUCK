@@ -40,6 +40,7 @@ workspace_library(
     version = "0.1.0",
     deps = [
         "//build/third-party/rust:smallvec",
+        "//crates/engine/level-geo:level-geo",
         "//crates/engine/sim-anim:sim-anim",
         "//crates/engine/sim-collision:sim-collision",
         "//crates/engine/sim-core:sim-core",
@@ -66,6 +67,7 @@ workspace_test(
     version = "0.1.0",
     deps = [
         "//build/third-party/rust:smallvec",
+        "//crates/engine/level-geo:level-geo",
         "//crates/engine/sim-anim:sim-anim",
         "//crates/engine/sim-collision:sim-collision",
         "//crates/engine/sim-core:sim-core",

@@ -1,6 +1,5 @@
 //! The item update `10b4d0` as a typed entry (docs/engine/sim-objects/object-update.md,
-//! "Typed guest callouts"; slice K5 of docs/engine/sim-world/sim-world-design.md),
-//! replacing the register-level body of `engine::sim_objects::item`.
+//! "Typed guest callouts"; slice K5 of docs/engine/sim-world/sim-world-design.md).
 //!
 //! The kernel is `sim_objects::item::update`; [`ItemCalls`] is the live
 //! host, on the same body sync as `sim_vehicle::VehicleCalls` (the objects
@@ -403,7 +402,7 @@ pub async fn update_entry(cx: Cx) -> EntryResult {
     Ok(Ret::new(eax, 4))
 }
 
-/// The points whose register-level bodies this replaces.
+/// The points this replaces.
 pub const REPLACED: [&points::Point; 1] = [&points::ITEM_UPDATE];
 
 /// This module's row in the typed entry registry (`crate::typed_entries`).
@@ -417,8 +416,7 @@ pub(crate) fn install(b: &mut Builder) {
     b.raw()
         .implement_async(&points::ITEM_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(update_entry(cx)) })
         .replaces_guest();
-    // No register-level body of these is in the body table: they are not
-    // in `REPLACED`.
+    // Not in `REPLACED`, so `typed_entries::label` does not name these.
     b.raw()
         .implement_async(&points::ITEM_FOLLOW, FOLLOW_LABEL, |cx| -> EntryFuture { Box::pin(follow_entry(cx)) })
         .replaces_guest();

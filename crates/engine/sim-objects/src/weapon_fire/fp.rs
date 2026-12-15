@@ -37,8 +37,12 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "not modelled")]
-    fn floor_of_nan_is_a_named_panic() {
-        floor(f64::NAN);
+    fn floor_of_nan_or_infinity_is_a_gap_that_keeps_the_value() {
+        if let Some(v) = logging::gap::probe(|| floor(f64::NAN)) {
+            assert!(v.is_nan());
+        }
+        if let Some(v) = logging::gap::probe(|| floor(f64::INFINITY)) {
+            assert_eq!(v, f64::INFINITY);
+        }
     }
 }

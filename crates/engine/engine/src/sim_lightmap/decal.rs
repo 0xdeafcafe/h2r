@@ -17,14 +17,13 @@
 //! | Map | The surface | The answer |
 //! |---|---|---|
 //! | retail | `0x0014ac60` on the placement's record ([`super::object`]'s `structure_hit`) | the lifted body's |
-//! | wide | the hit's `SurfaceId` | the default colour through a named gap: a wide structure's leaf triangle runs are written empty, and no wide lightmap block exists yet |
+//! | wide | `0x0014ac60` on the placement's record, its wide hit naming the leaf and plane and the `wgeo` lit block the run (`structure_hit`'s wide arm; docs/engine/wide-geometry.md, "Lightmap leaf runs") | the lifted body's, over the store's wide sections; a placement J kept no wide hit for (a copied record) is a named gap with the default colour |
 //!
 //! `0x0014ac60` writes its frame and the hit, and reads a byte of its frame
 //! it may not have set (`[esp+0x12]` at `0x0014ae25`), so they are guest
 //! memory at retail's addresses below the shade's ESP, as for the object
 //! sample.
 
-use level_geo::SurfaceId;
 use sim_effects::decal_build::emit::Shade;
 
 use super::object::structure_hit;
@@ -56,8 +55,9 @@ pub enum Under {
     /// shade's ESP at its entry (its return address there, the placement's
     /// pointer above) as retail's call at `0x00180fca` would leave it.
     Retail { esp: u32, placement: u32 },
-    /// A wide map: the hit's surface.
-    Wide(SurfaceId),
+    /// A wide map: as [`Under::Retail`], the placement's record holding the
+    /// wide hit J kept for it this tick.
+    Wide { esp: u32, placement: u32 },
 }
 
 /// `0x000d47d0`.
@@ -66,11 +66,14 @@ pub fn surface_shade<M: Memory>(g: &mut M, store: &Store, fpu: Fpu, under: Under
     let unlit = Shade { colour, lit: false };
     let (esp, placement) = match under {
         Under::Retail { esp, placement } => (esp, placement),
-        Under::Wide(_) => {
-            return logging::gap!(
-                Ok(unlit),
-                "decal shade: a wide map's surface has no lightmap triangles to sample (docs/engine/wide-geometry.md, What the guest keeps); the default colour"
-            );
+        Under::Wide { esp, placement } => {
+            if g.u32(LIGHTMAP)? != 0 && !kept_wide_hit(g, placement)? {
+                return logging::gap!(
+                    Ok(unlit),
+                    "decal shade: J kept no wide hit for the placement at {placement:#x} (a copied record) to find its lightmap triangle by (docs/engine/wide-geometry.md, Lightmap leaf runs); the default colour"
+                );
+            }
+            (esp, placement)
         }
     };
     if g.u32(LIGHTMAP)? == 0 {
@@ -85,7 +88,15 @@ pub fn surface_shade<M: Memory>(g: &mut M, store: &Store, fpu: Fpu, under: Under
     Ok(Shade { colour: sampled.unwrap_or(colour), lit: false })
 }
 
-/// `0x000d47d6..0x000d47ed`: `[[0x004686d4]+4]`, three floats.
+/// Whether J kept a wide hit for the record at `record` this tick
+/// (`[[0x510c54] + 8]`, as J keys it).
+fn kept_wide_hit<M: Memory>(g: &M, record: u32) -> Result<bool, GuestFault> {
+    let time = g.u32(guest_layout::points::GAME_TIME.base)?;
+    let tick = if time == 0 { 0 } else { g.u32(time.wrapping_add(8))? };
+    Ok(sim_collision::wide_level::hit_of(record, tick).is_some())
+}
+
+/// `0x000d47d6..0x000d47ed`:`[[0x004686d4]+4]`, three floats.
 pub fn default_colour<M: Memory>(g: &M) -> Result<[u32; 3], GuestFault> {
     let at = g.u32(DEFAULT)?.wrapping_add(4);
     Ok([g.u32(at)?, g.u32(at.wrapping_add(4))?, g.u32(at.wrapping_add(8))?])
@@ -175,19 +186,21 @@ mod tests {
         );
     }
 
-    /// A wide map's surface is a named gap that answers the default colour.
-    /// Under `H2_GAPS=panic` (every xtask run) the gap panics.
+    /// On a wide map, a placement J kept no wide hit for is a named gap that
+    /// answers the default colour. Under `H2_GAPS=panic` (every xtask run)
+    /// the gap panics.
     #[test]
-    fn a_wide_surface_is_a_gap_with_the_default_colour() {
+    fn a_wide_placement_with_no_wide_hit_is_a_gap_with_the_default_colour() {
         let result = std::panic::catch_unwind(|| {
             let mut m = world();
-            surface_shade(&mut m, &Store::empty(), FPU, Under::Wide(SurfaceId::new(40_000))).unwrap()
+            m.set_u32(LIGHTMAP, 0x0012_0000).unwrap();
+            surface_shade(&mut m, &Store::empty(), FPU, Under::Wide { esp: ESP, placement: PLACEMENT }).unwrap()
         });
         match result {
             Ok(shade) => assert_eq!(shade, Shade { colour: default(), lit: false }),
             Err(e) => {
                 let text = e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default();
-                assert!(text.contains("a wide map's surface has no lightmap triangles"), "{text}");
+                assert!(text.contains("J kept no wide hit for the placement"), "{text}");
             }
         }
     }

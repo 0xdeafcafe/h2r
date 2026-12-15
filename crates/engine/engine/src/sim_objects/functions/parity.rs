@@ -123,10 +123,14 @@ fn port(cpu: &mut CpuAbi, guest: &Guest, input: u32, range: u32) -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use super::super::lo;
     use super::*;
     use runtime::guest::Permissions;
     use std::sync::Mutex;
+
+    /// The low lane of `xmm[i]`.
+    fn lo(c: &CpuAbi, i: usize) -> u32 {
+        u128::from_le_bytes(c.xmm[i]) as u32
+    }
 
     /// The counters are process-wide: tests of the arm run one at a time.
     static ARM: Mutex<()> = Mutex::new(());

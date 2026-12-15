@@ -41,7 +41,7 @@ use crate::typed_entries::TypedEntries;
 /// The label of the entries.
 pub const LABEL: &str = "wake and getters: typed";
 
-/// The points whose register-level bodies these replace.
+/// The points these replace.
 pub const REPLACED: [&points::Point; 14] = [
     &points::ANIMATION_VALID,
     &points::OBJECT_WAKE,

@@ -1,6 +1,7 @@
 use super::*;
 use runtime::{Guest, guest::Permissions};
 use sim_havok::heap::{GLOBALS, HEADER, HEAP_SIZE};
+use sim_havok::mem::ClassPages;
 
 const BASE: u32 = 0x0080_0000;
 const TOTAL: usize = (HEADER + HEAP_SIZE) as usize;
@@ -26,7 +27,7 @@ fn set_base(g: &mut Guest, base: u32) {
 
 fn compare(store: &mut PhysicsStore, g: &mut Guest, copied: usize) {
     assert_eq!(store.import(g), copied);
-    let full = Heap::import(|at, buf| GuestMemory::read(g, at, buf).ok()).unwrap();
+    let full = Heap::import(store.limit, |at, buf| GuestMemory::read(g, at, buf).ok()).unwrap();
     assert_eq!(store.encode(), full.encode());
 }
 
@@ -75,14 +76,20 @@ fn physics_reads_all_after_restore_relocation_release_and_remapping() {
     compare(&mut store, &mut g, TOTAL);
 }
 
+/// A size word neither retail's nor the limit's is refused by name (a gap,
+/// no panic): the store keeps its last heap, and the next good header is
+/// read whole.
 #[test]
-#[should_panic(expected = "Havok heap")]
 fn physics_revalidates_the_size_word_on_dirty_pages() {
     let mut g = guest();
     let mut store = PhysicsStore::new(Heap::default());
     compare(&mut store, &mut g, TOTAL);
+    let kept = store.heap.clone();
     g.write(BASE - HEADER, [0; 4]).unwrap();
-    store.import(&mut g);
+    assert_eq!(store.import(&mut g), 0);
+    assert_eq!(store.heap, kept);
+    set_base(&mut g, BASE);
+    compare(&mut store, &mut g, TOTAL);
 }
 
 #[test]
@@ -114,4 +121,65 @@ fn disabling_the_heap_watch_copies_every_byte_and_breaks_the_read_chain() {
     assert_eq!(store.import_with_watch(&mut g, false), TOTAL);
     compare(&mut store, &mut g, TOTAL);
     compare(&mut store, &mut g, 0);
+}
+
+/// A heap reserved under a raised limit is taken at its size: imported
+/// whole, refreshed page by page, saved and restored. Under retail's
+/// limit the same heap is refused and the store keeps its last one.
+#[test]
+fn a_raised_heap_imports_and_round_trips_at_the_limits_size() {
+    let raised = ClassPages::new(0x80);
+    let size = raised.heap_bytes();
+    let total = (HEADER + size) as usize;
+    let mut g = guest();
+    g.write(BASE - HEADER, size.to_le_bytes()).unwrap();
+    g.write(BASE + size - 1, [0x5a]).unwrap();
+    let mut store = PhysicsStore::with_limit(Heap::default(), raised);
+    compare(&mut store, &mut g, total);
+    assert_eq!(store.heap.bytes.len(), total);
+    assert_eq!(*store.heap.bytes.last().unwrap(), 0x5a);
+    let raised_body = store.encode();
+    compare(&mut store, &mut g, 0);
+    g.write(BASE + HEAP_SIZE + 0x10, [3]).unwrap();
+    compare(&mut store, &mut g, 4096);
+    let saved = store.decode(Heap::VERSION, &store.encode()).unwrap();
+    let before = store.heap.clone();
+    g.write(BASE + 0x40, [4]).unwrap();
+    compare(&mut store, &mut g, 4096);
+    store.install(saved);
+    assert_eq!(store.heap, before);
+    compare(&mut store, &mut g, total);
+    // Retail's heap still imports under the raised limit.
+    set_base(&mut g, BASE);
+    compare(&mut store, &mut g, TOTAL);
+    // Under retail's limit the raised heap is refused, not a panic.
+    g.write(BASE - HEADER, size.to_le_bytes()).unwrap();
+    let mut retail = PhysicsStore::with_limit(Heap::default(), ClassPages::RETAIL);
+    assert_eq!(retail.import(&mut g), 0);
+    assert_eq!(retail.heap, Heap::default());
+    assert!(retail.decode(Heap::VERSION, &raised_body).is_err(), "a raised save under retail's limit");
+    assert!(retail.decode(Heap::VERSION, &store.encode()).is_ok(), "retail's own heap still decodes");
+}
+
+/// A heap whose pages fault is refused by name (a gap, no panic): the
+/// store keeps its last heap, and the heap mapped again is read whole.
+#[test]
+fn an_unreadable_heap_keeps_the_last_good_one() {
+    let mut g = guest();
+    let mut store = PhysicsStore::new(Heap::default());
+    g.write(BASE + 0x40, [5]).unwrap();
+    compare(&mut store, &mut g, TOTAL);
+    let kept = store.heap.clone();
+    // The block gone, its base still set.
+    g.unmap(START, LEN).unwrap();
+    assert_eq!(store.import(&mut g), 0);
+    assert_eq!(store.heap, kept);
+    assert_eq!(store.import_with_watch(&mut g, false), 0, "unwatched too");
+    assert_eq!(store.heap, kept);
+    // Back, with new bytes: one whole read.
+    g.map(START, LEN, RAM + LEN, Permissions::RW).unwrap();
+    set_base(&mut g, BASE);
+    g.write(BASE + 0x40, [6]).unwrap();
+    compare(&mut store, &mut g, TOTAL);
+    assert_eq!(store.heap.bytes[HEADER as usize + 0x40], 6);
 }

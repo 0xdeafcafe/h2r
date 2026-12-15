@@ -31,7 +31,8 @@ pub(crate) mod node_matrices;
 pub(crate) mod spatial;
 pub(crate) mod visit;
 pub(crate) mod unit_aim;
-mod weld;
+pub mod weld;
+pub mod weld_leaves;
 mod weapon_slots;
 mod broadphase;
 mod motion;
@@ -40,7 +41,7 @@ mod world;
 
 pub type Result<T> = std::result::Result<T, GuestFault>;
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Controls { Integer, Sse, Mixed, Trig, Camera, Weld, World, Memory, Island }
+enum Controls { Integer, Sse, Mixed, Trig, Camera, World, Memory, Island }
 
 pub struct Port {
     pub point: &'static Point,
@@ -126,10 +127,11 @@ pub const PHYSICS_PORTS: &[Port] = {
 /// replaces them owns the switch now (docs/engine/sim-rewrite.md section 8).
 /// The additive-layer node evaluator runs under `0x2798a0`, which
 /// the animation group replaces whole (docs/engine/sim-anim/anim-sampling.md).
-/// The object walks, the per-object updates, change colours, the light
-/// record update and the unit update's shell are object bodies
-/// (`crate::sim_objects`); their `oracle.*` names
-/// are labels, not switches. The unit aim port stays in `PORTS` under its
+/// The object walks are tick rows (`crate::tick_phases::object_walks`);
+/// the spatial visit, the per-object updates, change colours and the unit
+/// update are typed entries (`sim_bridge::typed_entries`); the light
+/// record update runs in `lights_seam`. Their `oracle.*` names are labels,
+/// not switches. The unit aim port stays in `PORTS` under its
 /// label, and the unit movement body runs the same code
 /// (`unit_aim::step`). The observer camera is a seat
 /// (`crate::sim_seats::camera`), always installed.
@@ -139,13 +141,12 @@ pub const ORACLES: &[Port] = {
     &[
         // The Havok per-function ports retired by the physics subsystem
         // (sim-rewrite-havok.md, slice 8): their bodies are the differential
-        // oracles for the phase 5 kernels (sim_havok::solver, support, weld).
+        // oracles for the phase 5 kernels (sim_havok::solver, support).
         Port {
             generated_sites: havok::SOLVER_REST,
             ..port(&HAVOK_SOLVER, "oracle.havok_solver", Mixed, havok::SOLVER_SITES, havok::solve)
         },
         port(&HAVOK_CLOSEST_QUERY, "oracle.havok_support_vertices", Mixed, support::SITES, support::vertices),
-        port(&HAVOK_WELD_CONTACTS, "oracle.havok_weld", Weld, weld::SITES, weld::contacts),
         port(&OBJECT_SPATIAL_VISIT, "oracle.spatial_visit", Sse, &visit::SITES, visit::objects),
         port(&OBJECT_SPATIAL_PORTAL, "oracle.spatial_portal", Mixed, &[], spatial::portal),
         port(&OBJECTS_PRE_PHYSICS, "oracle.objects_pre_physics", Integer, &objects::PRE_SITES, objects::pre),
@@ -155,7 +156,7 @@ pub const ORACLES: &[Port] = {
         port(&OBJECT_CHANGE_COLORS, "oracle.object_change_colors", Sse, &colors::SITES, colors::update),
         // Slice 5: the light record update's oracle (the live walk is `lights_seam`).
         port(&LIGHT_RECORD_UPDATE, "oracle.light_record", Sse, light::SITES, light::update),
-        // Slice 6a: the unit update's shell is a body (`crate::sim_objects::unit`).
+        // The unit update is a typed entry (`sim_bridge::sim_units`).
         port(&UNIT_UPDATE, "oracle.unit_update", Integer, &objects::UNIT_SITES, objects::unit),
         // Other codecs are guest calls that resume at the call's return.
         port(&ANIM_ADDITIVE_NODES, "sim.native.anim", Sse, &crate::sim_native::evaluator::ADDITIVE_SITES, crate::sim_native::evaluator::additive),
@@ -233,7 +234,6 @@ pub fn supported(port: &Port, cpu: &CpuAbi, guest: &Guest) -> bool {
         // The entry appends a monitor record while the stream is on.
         Island => world::monitor_off(guest) && island_solve::supported(cpu, guest),
         Sse => cpu.mxcsr & 0x1f80 == 0x1f80,
-        Weld => x87_masked && weld::supported(guest),
         World => {
             let masked = x87_masked && cpu.mxcsr & 0x1f80 == 0x1f80;
             masked && cpu.x87.control & 0xc00 == 0 && world::monitor_off(guest)
@@ -254,9 +254,12 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("engine::sim_physics::unit_aim", unit_aim::GUEST_CALLS),
     ("engine::sim_physics::weapon_slots", weapon_slots::GUEST_CALLS),
     ("engine::sim_physics::world", world::GUEST_CALLS),
+    ("engine::sim_physics::weld_leaves", weld_leaves::GUEST_CALLS),
+    ("engine::sim_physics::weld", weld::GUEST_CALLS),
 ];
 
-/// Physics segments also installed by the object bodies in sim-native.
+/// Physics segments whose guest calls the object installer in sim-native
+/// declares as well.
 pub const OBJECT_GUEST_CALL_LISTS: &[&[u32]] = &[
     node_matrices::GUEST_CALLS,
     unit_aim::GUEST_CALLS,

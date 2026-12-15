@@ -84,7 +84,11 @@ fn block_34(cx: &AiCx, character: u32, at: u32) -> (u32, i16) {
 /// As [`block_34`], none when the chain has no such block.
 fn block_34_opt(cx: &AiCx, character: u32, at: u32) -> Option<(u32, i16)> {
     let tags = cx.tags;
-    let e = tags.l2.chain_block(character, 0x34, at)?.element(0).expect("a counted block has its first element");
+    // A counted block the views hold no bytes of (a null address) reads zeros, as retail's read of it.
+    let e = match tags.l2.chain_block(character, 0x34, at)?.element(0) {
+        Some(e) => e.to_vec(),
+        None => logging::gap!(vec![0; 0xc], "sim-ai: block_34: a counted block the views hold no bytes of; read as zero"),
+    };
     Some((u32::from_le_bytes([e[0], e[1], e[2], e[3]]), i16::from_le_bytes([e[4], e[5]])))
 }
 
@@ -189,10 +193,7 @@ async fn place(cx: &mut AiCx<'_>, actor: Handle, squad: u32, unit: Option<u32>, 
     x::ai::f1e1150(cx, actor, team).await;
     if squad != NONE {
         let team_byte = cx.actor(actor).team();
-        let Some(h) = cx.ai.squads.handle_at(squad as u16) else {
-            panic!("sim-ai: place (0x1e0160): squad slot {:#x} is free", squad & 0xffff)
-        };
-        let record = cx.ai.squads.get_mut(h).expect("live");
+        let record = crate::slot_mut!(cx.ai, squads, squad);
         if record.o76() == 0 && team_byte != 0 {
             record.set_o76(team_byte as u8);
         }
@@ -322,17 +323,15 @@ pub async fn f1e04a0(cx: &mut AiCx<'_>, primary: u32, character: u32, unit: u32,
 /// their body's `+0xb1`) are the candidates, and one is drawn from them (one draw).
 pub fn f1e06b0(cx: &mut AiCx, character: u32) -> u32 {
     let tags = cx.tags;
-    let Some(image) = tags.l2.chars.get(&(character as u16)) else {
-        panic!("sim-ai: f1e06b0 (0x1e06b0): tag {character:#010x} is not a loaded character")
-    };
-    let block = image.blocks.get(&0x2c).unwrap_or_else(|| panic!("sim-ai: f1e06b0 (0x1e06b0): +0x2c is not a character block"));
-    let element = |i: usize| block.element(i).expect("a counted block has its elements");
+    // A tag the views do not hold as a character reads as retail reads it (`Lane2Tags::char_count`).
+    let count = tags.l2.char_count(character, 0x2c);
+    let element = |i: usize| tags.l2.char_element(character, 0x2c, i as i32);
     let dword = |e: &[u8]| u32::from_le_bytes([e[0], e[1], e[2], e[3]]);
-    if block.count < 1 {
+    if count < 1 {
         return 0;
     }
-    if block.count == 1 {
-        return dword(element(0));
+    if count == 1 {
+        return dword(&element(0));
     }
     let mut seen = [0u8; VARIANT_TYPES];
     let mut it = ActorIter::new(false);
@@ -350,9 +349,9 @@ pub fn f1e06b0(cx: &mut AiCx, character: u32) -> u32 {
     }
     let mut best: i16 = 0x7fff;
     let mut picks: Vec<u8> = Vec::new();
-    for i in 0..block.count as usize {
+    for i in 0..count as usize {
         let e = element(i);
-        if dword(e) == 0 {
+        if dword(&e) == 0 {
             continue;
         }
         let ty = i16::from_le_bytes([e[4], e[5]]);
@@ -373,7 +372,7 @@ pub fn f1e06b0(cx: &mut AiCx, character: u32) -> u32 {
     }
     let r = cx.rng.next_u32() >> 16;
     let drawn = ((r * picks.len() as u32) >> 16) as i16;
-    dword(element(usize::from(picks[drawn as usize])))
+    dword(&element(usize::from(picks[drawn as usize])))
 }
 
 /// The element of the scenario's block at `+0x98` (count) and `+0x9c` (address) a word names, its dword `+4`: the word as

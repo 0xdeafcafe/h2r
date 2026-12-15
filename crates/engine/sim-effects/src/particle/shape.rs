@@ -128,7 +128,7 @@ pub fn sample(r: &dyn Retail, values: &[u32], prop: u32) -> f32 {
         usize::try_from(i)
             .ok()
             .and_then(|i| values.get(i).copied())
-            .unwrap_or_else(|| panic!("particles: shape: property {prop:#x} reads input {i}, outside the {} the particle holds", values.len()))
+            .unwrap_or_else(|| logging::gap!(0, "particles: shape: a property reads an input outside the {} the particle holds (retail reads the frame past them); it reads 0", values.len()))
     };
     let input = through_x87(value(r.half(prop)));
     let range = through_x87(value(r.half(prop.wrapping_add(2))));
@@ -152,9 +152,12 @@ pub fn sample(r: &dyn Retail, values: &[u32], prop: u32) -> f32 {
         Answer::Declined(Decline::Float) => logging::gap!(0, "particles: shape: the typed curve declined property {prop:#x} on the float environment (0x246cd0)"),
     };
     let blob = r.word(prop.wrapping_add(0xc));
-    assert!(blob != 0, "particles: shape: property {prop:#x} has no function blob (retail dereferences it)");
     let mut y = f(bits);
-    if r.byte(blob.wrapping_add(1)) & 0xf0 == 0 {
+    if blob == 0 {
+        // Retail reads page zero: the flags byte is 0 and so are `min` and `max`.
+        logging::gap!((), "particles: shape: a property has no function blob (retail reads page zero); its range is 0..0");
+        y = 0.0;
+    } else if r.byte(blob.wrapping_add(1)) & 0xf0 == 0 {
         let (min, max) = (f(r.word(blob.wrapping_add(4))), f(r.word(blob.wrapping_add(8))));
         // `comiss 0, y; ja` then `comiss y, 1; jbe`: a NaN passes.
         y = y.clamp(0.0, ONE);
@@ -191,7 +194,7 @@ impl Fpu {
     pub(super) fn step(&mut self, what: &str, run: impl FnOnce(&mut X87Abi) -> u32) {
         let code = run(&mut self.0);
         if code & abi::status::MASK != abi::status::OK || self.0.status & abi::SW_ES != 0 {
-            panic!("particles: shape: the x87 model refuses the {what} ({code:#x})");
+            logging::gap!((), "particles: shape: the x87 model refuses the {what} ({code:#x}); the step goes on");
         }
     }
 
@@ -241,7 +244,7 @@ impl Fpu {
     pub(super) fn store(&mut self, pop: bool) -> u32 {
         let (code, st) = abi::st_f32(&self.0, 0);
         if code & abi::status::MASK != abi::status::OK {
-            panic!("particles: shape: the x87 model refuses the store ({code:#x})");
+            logging::gap!((), "particles: shape: the x87 model refuses the store ({code:#x}); the step goes on");
         }
         abi::store_commit(&mut self.0, st.status, pop);
         st.value
@@ -258,15 +261,19 @@ impl Fpu {
     /// `0x259d0(lo, hi)`: one draw of `stream` scaled into `[lo, hi)`, left in
     /// `st0`.
     pub(super) fn range(&mut self, stream: &mut u32, lo: f32, hi: f32) {
-        *stream = random::range(&mut self.0, *stream, UNIT, lo.to_bits(), hi.to_bits()).unwrap_or_else(|_| panic!("particles: shape: the x87 model refuses the range draw"));
+        let from = *stream;
+        *stream = random::range(&mut self.0, from, UNIT, lo.to_bits(), hi.to_bits()).unwrap_or_else(|_| logging::gap!(from, "particles: shape: the x87 model refuses the range draw; the stream stays"));
     }
 }
 
 /// Which shape `params` names.
-pub fn kind(r: &dyn Retail, params: u32) -> u32 {
+pub fn kind(r: &dyn Retail, params: u32) -> Option<u32> {
     let k = r.word(params.wrapping_add(at::KIND));
-    assert!(k < 10, "particles: shape {k} of emitter block {params:#x} (retail's jump table has ten)");
-    k
+    if k >= 10 {
+        // Retail jumps through a table of ten with this index.
+        return logging::gap!(None, "particles: shape: an emitter block names shape {k}, past retail's jump table of ten; the particle keeps its origin and no direction");
+    }
+    Some(k)
 }
 
 /// `0x249170`: the newborn's rate, spin, position and direction.
@@ -276,7 +283,8 @@ pub fn shape(r: &dyn Retail, p: &mut Particle, params: u32, inputs: &Inputs<'_>,
     birth::finish(p, sample_at(at::LIFESPAN), sample_at(at::SPIN));
     let basis = || inputs.basis.map(|b| [f(b[0]), f(b[1])]).unwrap_or_else(|| logging::gap!([0.0, 0.0], "particles: shape: shape 6 or 7 without the effect's two basis floats (0x249170)"));
     let mut x = Fpu::new();
-    match kind(r, params) {
+    let Some(k) = kind(r, params) else { return };
+    match k {
         0 => {
             let a = {
                 let d = birth::draw(stream);
@@ -557,11 +565,16 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "retail's jump table has ten")]
-    fn a_shape_past_the_table_is_a_named_panic() {
+    fn a_shape_past_the_table_is_a_gap_with_no_shape() {
         let mut bytes = vec![0u8; 0x80];
         bytes[0x78] = 10;
         let s = Space { base: 0, bytes };
-        kind(&s, 0);
+        let got = logging::gap::probe(|| kind(&s, 0));
+        if let Some(k) = got {
+            assert_eq!(k, None);
+        }
+        let mut ok = vec![0u8; 0x80];
+        ok[0x78] = 9;
+        assert_eq!(kind(&Space { base: 0, bytes: ok }, 0), Some(9));
     }
 }

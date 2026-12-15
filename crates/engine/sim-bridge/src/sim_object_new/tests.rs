@@ -304,7 +304,7 @@ fn a_type_past_the_table_fails_before_the_allocation() {
     let mut w = world(&mut r);
     put16(&mut w.writes, def(0), 13);
     put(&mut w.writes, PLACEMENT, TAG);
-    let (calls, eax) = typed(&w);
+    let (calls, eax) = logging::gap::carry_on(|| typed(&w));
     assert_eq!(eax, NONE);
     assert!(!calls.contains(&ALLOC), "{calls:x?}");
 }
@@ -323,7 +323,7 @@ fn a_negative_node_block_frees_the_datum() {
     w.stubs.push(Stub::new(ALLOC, 1, 4, handle(1)));
     w.stubs.push(Stub::new(BLOCK_RESERVE, 3, 12, 1));
     w.stubs.push(Stub::new(TAG_READY, 0, 0, 1));
-    let (calls, eax) = typed(&w);
+    let (calls, eax) = logging::gap::carry_on(|| typed(&w));
     assert_eq!(eax, NONE);
     assert_eq!(calls.last(), Some(&BODY_FREE), "{calls:x?}");
     assert!(!calls.contains(&TYPE_NEW), "{calls:x?}");

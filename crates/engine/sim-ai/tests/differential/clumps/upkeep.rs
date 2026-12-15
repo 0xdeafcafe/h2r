@@ -75,7 +75,7 @@ fn two_clumps(f: &mut Fixture) {
 /// `one_clump` and a structure bsp of two clusters with no rows.
 fn with_bsp(f: &mut Fixture) {
     one_clump(f);
-    f.tags.l2 = Lane2Tags::default().with_bsp_sound(BspSound { clusters: 2, fine: None, coarse: None, rows: Vec::new() });
+    f.tags.l2 = Lane2Tags::default().with_bsp_sound(BspSound { clusters: 2, fine: None, coarse: None, rows: Vec::new(), ..Default::default() });
 }
 
 /// The three floats of a position as the words a pointer block holds.

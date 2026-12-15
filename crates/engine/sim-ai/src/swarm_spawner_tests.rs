@@ -144,3 +144,17 @@ fn a_spawner_past_the_fifth_lets_go_of_the_object() {
     assert_eq!((other.first(), other.count()), (0xe1e5_000a, 1));
     assert!(w.probe.calls.is_empty());
 }
+
+/// `28fbc7`: a swarm object with no block (`+0x134` set) ends the chain and is weighed at the point its
+/// null block reads, zero: the only object is the nearest. A gap.
+#[test]
+fn a_swarm_object_with_no_block_is_weighed_at_zero_and_ends_the_chain() {
+    let mut w = World::wide();
+    let mut body = vec![0u8; 0x400];
+    body[0x134..0x138].copy_from_slice(&1u32.to_le_bytes());
+    let object = w.objects.alloc(sim_objects::ObjectRecord { body_size: 0x400, body, ..Default::default() }).expect("room").raw();
+    let sw = w.ai.swarms.alloc(Swarm::default()).expect("room");
+    w.ai.swarms.get_mut(sw).expect("live").set_object(object);
+    let found = logging::gap::carry_on(|| with_cx!(w, cx, crate::swarms::nearest(&mut cx, sw.raw(), [1.0, 0.0, 0.0], NONE)));
+    assert_eq!(found, object);
+}

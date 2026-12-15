@@ -474,12 +474,31 @@ fn a_position_kind_releases_the_old_payload_and_takes_the_object_position() {
     assert_eq!(addrs(&w), vec![0x1fc350, 0xb9dd0, 0x1fc2f0], "the same kind tells nothing");
 }
 
+/// A new kind outside the init table is a gap (a panic under `H2_GAPS=panic`): the kind is stored and
+/// no payload is made.
 #[test]
-fn a_kind_outside_the_tables_stops_by_name() {
+fn a_new_kind_outside_the_init_table_is_a_gap_and_makes_no_payload() {
     let mut w = World::new();
     let mut l = link(0, 0);
-    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| with_cx!(w, cx, actor_tail::f1e54d0(&mut cx, &mut l, 7).await)));
-    assert!(r.is_err());
+    if logging::gap::panics() {
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| with_cx!(w, cx, actor_tail::f1e54d0(&mut cx, &mut l, 7).await)));
+        assert!(r.is_err());
+    }
+    let mut l = link(0, 0);
+    logging::gap::carry_on(|| with_cx!(w, cx, actor_tail::f1e54d0(&mut cx, &mut l, 7).await));
+    assert_eq!(l[0] as u8, 7);
+    assert!(addrs(&w).is_empty());
+}
+
+/// An old kind of 7 to 12 runs past the release table into the init table (`1e54e1`): kind 9 makes
+/// kind 3's payload (`1ec570`) and the link keeps kind 9.
+#[test]
+fn an_old_kind_past_the_release_table_runs_an_init_row() {
+    let mut w = World::new();
+    let mut l = link(9, 0);
+    logging::gap::carry_on(|| with_cx!(w, cx, actor_tail::f1e54d0(&mut cx, &mut l, 2).await));
+    assert_eq!(l[0] as u8, 9, "the jump lands on the tail with the kind unchanged");
+    assert_eq!(addrs(&w), vec![0x1ec570]);
 }
 
 #[test]

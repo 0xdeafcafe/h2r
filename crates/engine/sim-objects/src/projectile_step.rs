@@ -29,7 +29,7 @@
 //!
 //! **Stack variables.** `xmm3` is zero at every use after the sub-step's
 //! head, and `faa30` leaves `xmm2`, `xmm3`, `xmm4` as it found them (the
-//! register-level body read them after the call); the kernel keeps those
+//! lifted function reads them after the call); the kernel keeps those
 //! values in locals, which is the same only if the callee does.
 
 use guest_layout::Field;

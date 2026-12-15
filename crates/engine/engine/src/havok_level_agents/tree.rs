@@ -18,10 +18,9 @@ use guest_layout::entry::{Cx, EntryFuture, Ret};
 use guest_layout::memory::{GuestMemory, MemFault};
 
 use super::children::{self, Frame, CHILD_BYTES};
+use crate::havok_timer::{stamp, HEAD as STREAM_HEAD};
 
 pub const PROCESS: u32 = 0x002e_a410;
-const STREAM_HEAD: u32 = 0x0048_0154;
-const STREAM_END: u32 = 0x0048_0158;
 /// The tree's frame: the 256-byte child-shape buffer, then the
 /// collidable.
 const BUFFER: u32 = 0x000;
@@ -30,22 +29,20 @@ const FRAME_BYTES: u32 = 0x110;
 
 type R<T> = Result<T, MemFault>;
 
-/// A timer record: none while the stream is off, as retail. On, retail
-/// writes `{tag, rdtsc}`; a timestamp has no port, so the record is not
-/// written and the gap is logged.
-pub fn marker(m: &dyn GuestMemory) -> R<()> {
-    let (head, end) = (m.u32(STREAM_HEAD)?, m.u32(STREAM_END)?);
-    if head < end {
-        logging::gap!(
-            (),
-            "physics.level_agents: the timer stream is on ({head:#x} below {end:#x}) at the BV-tree agent 0x2ea410; its rdtsc records are not written"
-        );
-    }
-    Ok(())
+/// The records' tags: the agent's entry, after the update, the exit.
+pub const TAG_ENTRY: u32 = 0x0041_2ac8;
+pub const TAG_CHILDREN: u32 = 0x0041_2ab8;
+pub const TAG_EXIT: u32 = 0x0041_29fc;
+
+/// A timer record `{tag, rdtsc}` while the stream is open
+/// ([`crate::havok_timer::record`]); its time is stamped by the driver.
+/// `true` when written.
+pub fn marker(m: &mut dyn GuestMemory, tag: u32) -> R<bool> {
+    crate::havok_timer::record(m, tag)
 }
 
-/// The typed entry at `0x2ea410`. eax is the stream head, the last word
-/// retail reads with the stream off.
+/// The typed entry at `0x2ea410`. eax is retail's: the low word of the exit
+/// record's `rdtsc` when it is written, else the stream head it read.
 pub fn entry(cx: Cx) -> EntryFuture {
     Box::pin(async move {
         let e = cx.entry();
@@ -53,7 +50,8 @@ pub fn entry(cx: Cx) -> EntryFuture {
         let (a, b, input, collector) = (cx.arg(0)?, cx.arg(1)?, cx.arg(2)?, cx.arg(3)?);
         let f = Frame::below(e.esp, e.esp, FRAME_BYTES + 0x10);
         let (buffer, collidable) = (f.at(BUFFER), f.at(COLLIDABLE));
-        cx.read(|m| marker(m))?;
+        cx.write(|m| marker(m, TAG_ENTRY))?;
+        stamp(&cx)?;
         children::update(&cx, f.base, agent, a, b, input, children::CREATE).await?;
         let (mut at, end, container) = cx.write(|m| -> R<(u32, u32, u32)> {
             let count = m.u32(agent.wrapping_add(0x10))?;
@@ -61,10 +59,11 @@ pub fn entry(cx: Cx) -> EntryFuture {
             let motion = m.u32(b.wrapping_add(8))?;
             m.set_u32(collidable.wrapping_add(8), motion)?;
             m.set_u32(collidable.wrapping_add(0xc), b)?;
-            marker(m)?;
+            marker(m, TAG_CHILDREN)?;
             let container = m.u32(m.u32(b)?.wrapping_add(0xc))?;
             Ok((data, data.wrapping_add(count.wrapping_mul(CHILD_BYTES)), container))
         })?;
+        stamp(&cx)?;
         while at != end {
             let key = cx.read(|m| m.u32(at))?;
             let shape = children::vcall(&cx, f, container, 0x34, &[key, buffer]).await?;
@@ -77,11 +76,9 @@ pub fn entry(cx: Cx) -> EntryFuture {
             children::vcall(&cx, f, child, 0x10, &[a, collidable, input, collector]).await?;
             at = at.wrapping_add(CHILD_BYTES);
         }
-        let head = cx.read(|m| -> R<u32> {
-            marker(m)?;
-            m.u32(STREAM_HEAD)
-        })?;
-        Ok(Ret::new(head, 0x10))
+        let (head, written) = cx.write(|m| -> R<(u32, bool)> { Ok((m.u32(STREAM_HEAD)?, marker(m, TAG_EXIT)?)) })?;
+        let time = stamp(&cx)?;
+        Ok(Ret::new(if written { time.unwrap_or(head) } else { head }, 0x10))
     })
 }
 
@@ -90,6 +87,7 @@ mod tests {
     use super::*;
     use guest_layout::entry::{self, GuestCall, Regs};
     use guest_layout::testing::FakeGuest;
+    use crate::havok_timer::END as STREAM_END;
 
     /// With the cache on and the AABB unchanged, the update returns at
     /// once; the two children then get their shapes and their calls, in
@@ -106,8 +104,8 @@ mod tests {
         }
         g.put_u32(STREAM_HEAD, 0x10).put_u32(STREAM_END, 0x10);
         g.put_u32(agent + 0xc, 0x3000).put_u32(agent + 0x10, 2);
-        g.put_u32(0x3000, 7).put_u32(0x3008, 0x5007).put_u32(0x300c, 8).put_u32(0x3014, 0x5008);
-        g.put_u32(0x5007, 0x5100).put_u32(0x5008, 0x5100).put_u32(0x5110, 0x9010);
+        g.put_u32(0x3000, 7).put_u32(0x3008, 0x5004).put_u32(0x300c, 8).put_u32(0x3014, 0x5008);
+        g.put_u32(0x5004, 0x5100).put_u32(0x5008, 0x5100).put_u32(0x5110, 0x9010);
         g.put_u32(a, shape_a).put_u32(a + 8, 0x2400).put_u32(shape_a, 0x2b00).put_u32(0x2b18, 0x9018);
         g.put_u32(b, tree).put_u32(b + 8, 0x2700).put_u32(tree + 0xc, container);
         g.put_u32(container, 0x2a00).put_u32(0x2a34, 0x9034);
@@ -139,6 +137,6 @@ mod tests {
         });
         assert_eq!(run.result, Ok(Ret::new(0x10, 0x10)));
         let calls: Vec<(u32, Option<u32>)> = run.calls.iter().map(|c| (c.target, c.ecx)).collect();
-        assert_eq!(calls, [(0x9018, Some(shape_a)), (0x9034, Some(container)), (0x9010, Some(0x5007)), (0x9034, Some(container)), (0x9010, Some(0x5008))]);
+        assert_eq!(calls, [(0x9018, Some(shape_a)), (0x9034, Some(container)), (0x9010, Some(0x5004)), (0x9034, Some(container)), (0x9010, Some(0x5008))]);
     }
 }

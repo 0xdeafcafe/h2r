@@ -4597,6 +4597,7 @@ dependencies = [
  "h1-store",
  "hostfs",
  "iced-x86",
+ "level-geo",
  "map",
  "mopp",
  "rules",
@@ -4604,6 +4605,7 @@ dependencies = [
  "serde",
  "serde_yaml_ng",
  "shaders",
+ "sim-collision-bridge",
  "sky-clouds",
  "tag-defs-data",
  "tag-repo-build",
@@ -10187,6 +10189,7 @@ name = "sim-collision-bridge"
 version = "0.1.0"
 dependencies = [
  "guest-layout",
+ "level-geo",
  "logging",
  "mopp",
  "runtime",

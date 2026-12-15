@@ -28,8 +28,7 @@
 //!
 //! An entry returns `eax` (or `al`) and pops its arguments; the other
 //! registers it leaves are the callees' (EBX, ESI, EDI, EBP are the
-//! caller's), where the register-level bodies reproduced retail's
-//! scratch values: no caller reads them.
+//! caller's), not retail's scratch values: no caller reads them.
 //!
 //! Rust callers whose host reads the guest's memory in place call the
 //! kernels directly with a host lent their `Cx` and stack reserve
@@ -49,7 +48,7 @@ mod tests;
 /// The label of the entries.
 pub const LABEL: &str = "transforms: typed";
 
-/// The points whose register-level bodies these replace.
+/// The points these replace.
 pub const REPLACED: [&points::Point; 6] = [
     &points::OBJECT_SET_TRANSFORM,
     &points::OBJECT_SET_VELOCITY,

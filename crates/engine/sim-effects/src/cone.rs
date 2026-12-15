@@ -49,13 +49,13 @@ pub const ZERO: u32 = 0x0045_dbd8;
 pub const MXCSR: u32 = 0x1f80;
 
 fn x(what: &str, r: Result<u32, Refused>) -> u32 {
-    r.unwrap_or_else(|_| panic!("effects: cone: the x87 model refuses the {what}"))
+    r.unwrap_or_else(|_| logging::gap!(0, "effects: cone: the x87 model refuses the {what}; it answers 0"))
 }
 
 fn step(s: &mut X87Abi, what: &str, run: impl FnOnce(&mut X87Abi) -> u32) {
     let code = run(s);
     if code & abi::status::MASK != abi::status::OK || s.status & abi::SW_ES != 0 {
-        panic!("effects: cone: the x87 model refuses the {what} ({code:#x})");
+        logging::gap!((), "effects: cone: the x87 model refuses the {what} ({code:#x}); the step goes on");
     }
 }
 
@@ -79,7 +79,7 @@ fn unary(s: &mut X87Abi, op: u32) {
 fn store(s: &mut X87Abi, pop: bool) -> u32 {
     let (code, st) = abi::st_f32(s, 0);
     if code & abi::status::MASK != abi::status::OK {
-        panic!("effects: cone: the x87 model refuses the store ({code:#x})");
+        logging::gap!((), "effects: cone: the x87 model refuses the store ({code:#x}); the step goes on");
     }
     abi::store_commit(s, st.status, pop);
     st.value

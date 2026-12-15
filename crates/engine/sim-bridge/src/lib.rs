@@ -40,6 +40,7 @@ pub mod sim_biped_leaves;
 pub mod sim_creature;
 pub mod sim_item;
 pub mod sim_hit_readers;
+pub mod sim_glass;
 pub mod sim_units;
 pub mod sim_vehicle;
 pub mod step_structure;
@@ -63,6 +64,7 @@ pub mod sim_damage_leaves;
 pub mod sim_placement_respawn;
 pub mod sim_pool_setup;
 pub mod sim_physics_components;
+pub mod sim_havok_heap;
 pub mod sim_damage_appliers;
 pub mod sim_damage_flash;
 pub mod sim_object_writers;
@@ -115,7 +117,6 @@ pub const GUEST_CALL_GROUPS: &[&[(&str, &[u32])]] = &[
     engine::sim_anim::GUEST_CALL_LISTS,
     engine::sim_effects::GUEST_CALL_LISTS,
     engine::sim_native::GUEST_CALL_LISTS,
-    engine::sim_objects::GUEST_CALL_LISTS,
     engine::sim_physics::GUEST_CALL_LISTS,
     engine::sim_seats::GUEST_CALL_LISTS,
 ];

@@ -109,7 +109,7 @@ fn body(w: &mut Writes, rng: &mut Rng) {
 
 /// One input to `0x10b850`: the world, the body, J's record and the
 /// marker block in the frame as the callees leave them; and its stubs.
-fn follow_case(rng: &mut Rng) -> (Writes, Vec<Stub>) {
+fn follow_case(rng: &mut Rng, f: u32) -> (Writes, Vec<Stub>) {
     let mut w = Writes::new();
     world(&mut w, rng);
     body(&mut w, rng);
@@ -137,31 +137,31 @@ fn follow_case(rng: &mut Rng) -> (Writes, Vec<Stub>) {
     // The contact's and the attached move's frames below the follow's (the
     // marker block as `b8d30` leaves it), then the frame (the four saved
     // registers below it are not compared).
-    fill(&mut w, F - 0x100, 0xe0, rng);
-    w.push((F - 0x20, vec![0; 0x30]));
-    fill(&mut w, F + 0x10, follow::FRAME - 0x10, rng);
-    let record = F + follow::slot::RECORD;
+    fill(&mut w, f - 0x100, 0xe0, rng);
+    w.push((f - 0x20, vec![0; 0x30]));
+    fill(&mut w, f + 0x10, follow::FRAME - 0x10, rng);
+    let record = f + follow::slot::RECORD;
     put(&mut w, record, rng.pick(&[0, 1, 1, 2, 3, 3, 4, 4]));
     match rng.next() % 3 {
         0 => {
-            putf(&mut w, F + follow::slot::NORMAL, 0.0);
-            putf(&mut w, F + follow::slot::NORMAL + 4, 0.0);
-            putf(&mut w, F + follow::slot::NORMAL + 8, 1.0);
+            putf(&mut w, f + follow::slot::NORMAL, 0.0);
+            putf(&mut w, f + follow::slot::NORMAL + 4, 0.0);
+            putf(&mut w, f + follow::slot::NORMAL + 8, 1.0);
         }
         1 => {
-            putf(&mut w, F + follow::slot::NORMAL, 0.6);
-            putf(&mut w, F + follow::slot::NORMAL + 4, 0.0);
-            putf(&mut w, F + follow::slot::NORMAL + 8, 0.8);
+            putf(&mut w, f + follow::slot::NORMAL, 0.6);
+            putf(&mut w, f + follow::slot::NORMAL + 4, 0.0);
+            putf(&mut w, f + follow::slot::NORMAL + 8, 0.8);
         }
         _ => {}
     }
-    put(&mut w, F + follow::slot::OBJECT, rng.pick(&[OTHER, OBJECT]));
-    put(&mut w, F + follow::slot::SURFACE, rng.next() % 4);
-    byte(&mut w, F + follow::slot::HIT_FLAGS, rng.pick(&[0, 0x20, 0x21]) as u8);
+    put(&mut w, f + follow::slot::OBJECT, rng.pick(&[OTHER, OBJECT]));
+    put(&mut w, f + follow::slot::SURFACE, rng.next() % 4);
+    byte(&mut w, f + follow::slot::HIT_FLAGS, rng.pick(&[0, 0x20, 0x21]) as u8);
     if rng.next() % 2 == 0 {
         // A slow approach, so the hit slides or rests.
-        fill(&mut w, F + follow::slot::OLD_VELOCITY, 12, rng);
-        putf(&mut w, F + follow::slot::OLD_VELOCITY + 8, -0.25);
+        fill(&mut w, f + follow::slot::OLD_VELOCITY, 12, rng);
+        putf(&mut w, f + follow::slot::OLD_VELOCITY + 8, -0.25);
     }
 
     let marker = Stub { ecx_low: true, ..Stub::new(follow::addr::MARKER, 3, 12, rng.pick(&[0, 1, 0x1_0000])) };
@@ -195,7 +195,7 @@ fn follow_case(rng: &mut Rng) -> (Writes, Vec<Stub>) {
 fn the_follow_matches_the_lifted_body() {
     for seed in 0..600 {
         let mut rng = Rng::new(seed);
-        let (writes, stubs) = follow_case(&mut rng);
+        let (writes, stubs) = follow_case(&mut rng, F);
         let case = Case {
             point: points::ITEM_FOLLOW.base,
             writes: &writes,
@@ -348,6 +348,77 @@ fn the_contact_matches_the_lifted_body() {
             watch: &[(f + 0xc, contact::FRAME - 0xc), (BODY, BODY_BYTES)],
         };
         if !check_balanced(&format!("item contact, seed {seed}"), &case, &contact_fn, u32::MAX) {
+            return;
+        }
+    }
+}
+
+fn update_fn(cx: Cx) -> EntryFuture {
+    Box::pin(update_entry(cx))
+}
+
+/// The network mode's record `GAME_GLOBALS` points at.
+const GLOBALS: u32 = 0x0060_2e00;
+
+/// The update `10b4d0` over the follow's world, with the update's own
+/// callees stubbed: the fall or the holder's attached move, the spin, the
+/// wake, the timer's delete with its effect, the definition call and the
+/// follow. The follow, the spin and the attached move run as themselves on
+/// both sides, at the frames `10b4d0`'s calls give them; the typed side
+/// reads the image's RAM besides the case's writes
+/// ([`crate::lifted_diff::check_image`]), for the constants the update
+/// reads (`4687bc`, `45dc84`, the damage record's initial words).
+#[test]
+fn the_update_matches_the_lifted_body() {
+    for seed in 0..400 {
+        let mut rng = Rng::new(seed);
+        let (mut w, mut stubs) = follow_case(&mut rng, STACK - CALL_ESP - follow::FRAME);
+        // The slot's header in full: the record reads its flags, cluster
+        // and body size.
+        byte(&mut w, HEADERS + 3 * 12 + 2, 1);
+        half(&mut w, HEADERS + 3 * 12 + 4, 0);
+        half(&mut w, HEADERS + 3 * 12 + 6, BODY_BYTES as u16);
+        put(&mut w, points::GAME_GLOBALS.base, GLOBALS);
+        byte(&mut w, GLOBALS + 0xc, rng.pick(&[0, 4]) as u8);
+        // The update's own fields: the special word against the image's,
+        // the ground mode, the timer, the holder and node, the follow.
+        let special = rng.next() as u16;
+        half(&mut w, 0x0046_86c4, special);
+        half(&mut w, BODY + 0x130, rng.pick(&[u32::from(special), u32::from(special ^ 1)]) as u16);
+        byte(&mut w, BODY + 0x136, rng.pick(&[0, 8]) as u8);
+        half(&mut w, BODY + 0x12e, rng.pick(&[0, 0, 1, 2, 0xffff]) as u16);
+        put(&mut w, BODY + 0x13c, rng.pick(&[NONE, OTHER]));
+        byte(&mut w, BODY + 0x13b, (rng.next() % 4) as u8);
+        put(&mut w, BODY + 0xc8, rng.pick(&[NONE, OBJECT]));
+        // Not attached: the delete's origin walks no parent chain.
+        put(&mut w, BODY + 0x14, NONE);
+        put(&mut w, DEFINITION + 0x104, rng.pick(&[0, 1, NONE]));
+        put(&mut w, DEFINITION + 0x110, rng.pick(&[NONE, 7]));
+        put(&mut w, DEFINITION + 0x128, rng.pick(&[NONE, 9]));
+        // `10b4d0`'s frame.
+        fill(&mut w, STACK - FRAME, FRAME, &mut rng);
+        stubs.extend([
+            Stub { eax_low: true, ..Stub::new(GROUND_TEST, 0, 0, rng.pick(&[0, 1, 0x100])) },
+            Stub::new(points::OBJECT_GET_TYPED.base, 1, 4, rng.pick(&[0, OTHER])),
+            Stub::new(TRANSFORM, 1, 4, rng.next()),
+            Stub::new(FALL, 2, 8, rng.next()),
+            Stub::new(points::OBJECT_WAKE_FOR_POST.base, 0, 0, rng.next()),
+            Stub::new(BEFORE_DELETE, 0, 0, rng.next()),
+            Stub::new(LOCATION_CALL, 0, 0, rng.next()),
+            Stub::new(EFFECT_NEW, 2, 8, rng.next()),
+            Stub::new(DELETE_EFFECT, 4, 16, rng.next()),
+            Stub::new(points::OBJECT_DELETE.base, 1, 4, rng.next()),
+            Stub::new(DEFINITION_CALL, 1, 4, rng.next()),
+        ]);
+        let case = Case {
+            point: points::ITEM_UPDATE.base,
+            writes: &w,
+            regs: Regs { eax: 0x1357_9bdf, ecx: 0x1234_5678, edx: 0x9abc_def0, ebx: 0x0bad_f00d, ..Regs::default() },
+            stack: &[OBJECT],
+            stubs: &stubs,
+            watch: &[(BODY, BODY_BYTES)],
+        };
+        if !crate::lifted_diff::check_image(&format!("item update, seed {seed}"), &case, &update_fn, u32::MAX) {
             return;
         }
     }

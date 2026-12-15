@@ -95,6 +95,10 @@ pub enum Error {
         /// The bound.
         max: usize,
     },
+    /// A collision BSP past a `u16` field could not be written in the wide
+    /// form ([`collision::LevelBsp::mopp`]).
+    #[error("the wide collision: {0}")]
+    CollisionWide(String),
     /// The Halo 1 map couldn't be read.
     #[error(transparent)]
     H1(#[from] h1_map::Error),

@@ -649,10 +649,10 @@ fn a_decline_before_any_guest_call_leaves_the_call_to_the_lifted_body() {
     let mut cpu = entry_cpu(fpu(0));
     let index = commit::Fallback::ALL.iter().position(|f| *f == commit::Fallback::First).unwrap();
     let before = commit::fallbacks()[index].1;
-    let declined = parity::status()[9].3;
+    let declined = parity::status()[parity::index::CONTACT_COMMIT].3;
     assert!(parity::commit_begin(&mut cpu, &mut g).is_none());
     assert!(commit::fallbacks()[index].1 > before, "counted by reason");
-    assert!(parity::status()[9].3 > declined, "counted on the arm");
+    assert!(parity::status()[parity::index::CONTACT_COMMIT].3 > declined, "counted on the arm");
     assert_eq!((cpu.esp, cpu.ecx, cpu.eax), (STACK, MANAGER, B), "the registers are the guest's");
     assert!(flat(&g, &base).bytes == mem.bytes, "nothing written");
 }

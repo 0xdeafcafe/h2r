@@ -235,19 +235,54 @@ impl Wide {
         Some(Wide { id, bsp: bsp.clone(), edges: level.edges(id)?.clone() })
     }
 
-    /// The surface gather starts from: the hit J kept for the placement's
-    /// record in `tick`. None (a gap, once) when J kept none there or kept
-    /// one on another BSP: the decal is not built.
-    pub(crate) fn seed(&self, record: u32, tick: u32) -> Option<SurfaceId> {
-        match wide_level::surface_of(record, tick) {
-            Some((bsp, surface)) if bsp == self.id => Some(SurfaceId::new(surface.get())),
-            Some((bsp, _)) => logging::gap!(
+    /// The surface gather starts from. The hit J kept for the placement's
+    /// record in `tick` when it is on this BSP: the placement is J's own
+    /// record on three of `DECAL_CREATE`'s four routes. Otherwise the
+    /// placement is a copy (the effect part's record, or the instance
+    /// route's copy moved into the definition's space), which keeps the
+    /// hit's position and plane: the surface is the one a short segment
+    /// along the plane's normal through the position meets
+    /// ([`Wide::probe`]). None (a gap, once) when that meets nothing: the
+    /// decal is not built.
+    pub(crate) fn seed(&self, record: u32, tick: u32, placement: &Placement) -> Option<SurfaceId> {
+        if let Some((bsp, surface)) = wide_level::surface_of(record, tick) {
+            if bsp == self.id {
+                return Some(SurfaceId::new(surface.get()));
+            }
+        }
+        match self.probe(placement) {
+            Some(surface) => Some(surface),
+            None => logging::gap!(
                 None,
-                "decal setup: the placement at {record:#x} holds a hit on wide BSP {bsp}, and the call names wide BSP {}; no decal",
+                "decal setup: the placement at {record:#x} holds no hit on wide BSP {} and no surface lies under its position; no decal",
                 self.id
             ),
-            None => logging::gap!(None, "decal setup: the placement at {record:#x} holds no wide hit in tick {tick}; no decal"),
         }
+    }
+
+    /// The surface a segment from `PROBE` units in front of the
+    /// placement's position to `PROBE` behind it, along its plane's
+    /// normal, meets first, front or back face.
+    pub(crate) fn probe(&self, placement: &Placement) -> Option<SurfaceId> {
+        use sim_collision::bsp::segment::Segment;
+        let p = placement.position.map(f32::from_bits);
+        let n = [0, 1, 2].map(|i| f32::from_bits(placement.plane[i]));
+        let start: [f32; 3] = std::array::from_fn(|i| p[i] + n[i] * PROBE);
+        let delta: [f32; 3] = std::array::from_fn(|i| -2.0 * n[i] * PROBE);
+        let q = Segment {
+            flags: 3,
+            breakable_count: 0,
+            mask: 0,
+            start: start.map(f32::to_bits),
+            delta: delta.map(f32::to_bits),
+            fraction: 1.0f32.to_bits(),
+            listed: 0,
+            prev_leaf: NONE,
+            prev_kind: 0,
+            plane: NONE,
+        };
+        let out = self.bsp.vector_test(&NoGuest, &q, 0, 0, 1.0f32.to_bits()).ok()?;
+        out.hit.map(|h| SurfaceId::new(h.surface))
     }
 
     fn surface(&self, surface: SurfaceId) -> Option<SurfaceInfo> {
@@ -541,5 +576,19 @@ impl Allocator for Placed {
     }
     fn next_stamp(&mut self) {
         logging::gap!((), "decal draw: the draw stamps nothing")
+    }
+}
+
+/// How far in front of and behind a copied placement [`Wide::probe`]
+/// looks for its surface.
+const PROBE: f32 = 1.0 / 64.0;
+
+/// The guest memory a wide BSP's walk is given: it reads none (no
+/// breakable mask, its rings in the block), so any read faults.
+struct NoGuest;
+
+impl sim_collision::GuestRead for NoGuest {
+    fn read(&self, addr: u32, _: &mut [u8]) -> Result<(), sim_collision::Fault> {
+        Err(sim_collision::Fault { addr })
     }
 }

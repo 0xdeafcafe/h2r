@@ -38,7 +38,7 @@
 use super::store::{ALIGN, Layout, MAGIC, Primary, span};
 use super::{
     BAD, BAD_CHILD, BAD_PLANE, Bsp, Consts, HASH_SEED, HEADER_WORDS, LEAF, Leaf, MAX_RING, NONE,
-    Node, Node2d, Origin, Ref, RingEdge, SURFACE_BREAKABLE, Surface, block, half, hash, pick,
+    Node, Node2d, Origin, Ref, RingEdge, Surface, block, half, hash, pick,
     projection_axes, ref_row, ring, word,
 };
 use crate::{Bail, GuestRead};
@@ -48,6 +48,9 @@ use std::ops::Range;
 use std::sync::RwLock;
 
 pub use level_geo::{GeoLimits, Narrow};
+/// The neutral form a level's collision is authored in
+/// ([`WideBsp::from_source`]).
+pub use level_geo::wide_bsp as source;
 
 const _: () = assert!(
     cfg!(target_endian = "little"),
@@ -468,6 +471,37 @@ fn check_bsp(bsp: &WideBsp) -> Result<(), Narrow> {
     Ok(())
 }
 
+/// Surface `surface`'s ring from edge `first`, walked as the guest's
+/// `read_ring` walks its blocks: an edge whose right surface is this one
+/// gives its end vertex then its start and leads to its reverse edge, any
+/// other its start then its end and its forward edge, until the walk is
+/// back at `first`. None when it names an edge or vertex past the arrays
+/// or does not close within [`MAX_RING`] edges (or the edge count).
+///
+/// The guest compares the right surface as an `i16`; a surface index
+/// below `0x8000`, which is every surface of a BSP within retail's limit,
+/// compares the same as a `u32`, and a wider BSP's is the `u32`.
+fn source_ring(edges: &[WideEdge], vertices: &[WideVertex], surface: u32, first: u32) -> Option<Vec<RingEdge>> {
+    let vertex = |i: u32| vertices.get(i as usize).map(|v| v.point);
+    let mut out = Vec::new();
+    let mut e = first;
+    for _ in 0..edges.len().min(MAX_RING) {
+        let r = edges.get(e as usize)?;
+        let right = r.surface[1] == surface;
+        let [start, end] = r.vertex;
+        let [a, b] = if right { [end, start] } else { [start, end] };
+        out.push(RingEdge {
+            a: vertex(a)?,
+            b: vertex(b)?,
+        });
+        e = r.edge[usize::from(right)];
+        if e == first {
+            return Some(out);
+        }
+    }
+    None
+}
+
 /// Ring bytes, raw edges first, within which a wide BSP packs its short
 /// rings into groups ([`ring::Rings::new`]): the map budget a guest
 /// decode packs within, so both make the same groups.
@@ -497,19 +531,17 @@ impl Bsp {
     /// [`decode_collision`] checks one (the layout's widths and the rules
     /// of `check_bsp`), and refused by name.
     ///
-    /// A surface with the breakable flag ([`SURFACE_BREAKABLE`]) is refused
-    /// (`geo: surface: breakable <index>`): a breakable surface's state is
-    /// a bit in the guest's per-structure mask, indexed by its `u8`, and a
-    /// wide BSP has none, so the queries pass no mask for one.
+    /// A surface with the breakable flag ([`super::SURFACE_BREAKABLE`]) keeps it
+    /// and its `u8` breakable index: the pane's state is a bit in the
+    /// guest's per-structure mask, which the queries read under the mask
+    /// and count the caller passes, as on a guest decode
+    /// (docs/engine/wide-geometry.md, "Glass").
     pub fn from_wide(wide: &WideBsp, consts: &Consts, name: Option<u32>) -> Result<Bsp, Narrow> {
         check_widths(n32(wide.nodes.len()), n32(wide.leaves.len()), n32(wide.refs.len()))?;
         if wide.axis.len() != wide.planes.len() {
             return Err(refuse("bsp", "axis", n32(wide.axis.len())));
         }
         check_bsp(wide)?;
-        if let Some(i) = wide.surfaces.iter().position(|s| s.flags & SURFACE_BREAKABLE != 0) {
-            return Err(refuse("surface", "breakable", n32(i)));
-        }
         let zero_ok = compared1(consts.zero);
         let refs: Vec<Ref> = wide
             .refs
@@ -544,6 +576,154 @@ impl Bsp {
 }
 
 impl WideBsp {
+    /// The record of a neutral BSP ([`source::WideBsp`]), derived as
+    /// [`Bsp::decode`] and [`Bsp::wide`] derive it from the guest's blocks:
+    ///
+    /// - each plane's axis, the matcher's pick under a zero of 0;
+    /// - each node's plane (none past the planes, [`BAD_PLANE`]) and a
+    ///   child that names no node ([`BAD_CHILD`]);
+    /// - each leaf's stored flags byte, the first reference's bits 16 to
+    ///   22 above the flag;
+    /// - each reference's projection row and pick flags under
+    ///   `consts.zero`;
+    /// - each surface's ring, walked from its first edge as the guest
+    ///   walks it (at most [`MAX_RING`] edges; a ring that does not close
+    ///   or names an edge or vertex past the arrays is none, length 0).
+    ///
+    /// A retail BSP read into the neutral form
+    /// (`level_geo::wide_bsp::read_sbsp`) gives the record the guest
+    /// decode gives. A first reference past the leaf's 23 bits is refused
+    /// (`geo: leaf: first reference <value>`).
+    pub fn from_source(src: &source::WideBsp, consts: &Consts) -> Result<WideBsp, Narrow> {
+        let planes = src.planes.clone();
+        let axis = planes.iter().map(|p| pick([p[0], p[1], p[2]], 0).axis as u8).collect();
+        let (n_nodes, n_planes) = (src.nodes.len(), planes.len());
+        let nodes = src
+            .nodes
+            .iter()
+            .map(|n| {
+                let p = n.plane as i32;
+                let mut bad = 0;
+                let plane = if p >= 0 && (p as usize) < n_planes {
+                    planes[p as usize]
+                } else {
+                    bad |= BAD_PLANE;
+                    [0; 4]
+                };
+                for side in 0..2 {
+                    let c = n.child[side];
+                    if c & LEAF == 0 && c as usize >= n_nodes {
+                        bad |= BAD_CHILD[side];
+                    }
+                }
+                Node {
+                    plane,
+                    child: n.child,
+                    plane_index: n.plane,
+                    bad,
+                    reserved: [0; 3],
+                }
+            })
+            .collect();
+        let leaves = src
+            .leaves
+            .iter()
+            .map(|l| {
+                if l.first_ref >= source::LEAF_FIRST_LIMIT {
+                    return Err(refuse("leaf", "first reference", l.first_ref));
+                }
+                Ok(Leaf {
+                    flags: (l.flag & 1) | ((l.first_ref >> 16) as u8) << 1,
+                    ref_count: l.ref_count,
+                    first_low: l.first_ref as u16,
+                })
+            })
+            .collect::<Result<_, _>>()?;
+        let zero_ok = compared1(consts.zero);
+        let refs = src
+            .refs
+            .iter()
+            .map(|r| {
+                let (row, flags) = ref_row(&planes, r.plane, r.flip, consts.zero, zero_ok);
+                Ref {
+                    plane: r.plane,
+                    node: r.node,
+                    row,
+                    flags,
+                    flip: u8::from(r.flip),
+                    reserved: 0,
+                }
+            })
+            .collect();
+        let nodes_2d = src
+            .nodes_2d
+            .iter()
+            .map(|n| Node2d {
+                a: n.plane[0],
+                b: n.plane[1],
+                d: n.plane[2],
+                child: n.child,
+            })
+            .collect();
+        let edges: Vec<WideEdge> = src
+            .edges
+            .iter()
+            .map(|e| WideEdge {
+                vertex: e.vertex,
+                edge: e.edge,
+                surface: e.surface,
+            })
+            .collect();
+        let vertices: Vec<WideVertex> = src
+            .vertices
+            .iter()
+            .map(|v| WideVertex {
+                point: v.point,
+                edge: v.edge,
+            })
+            .collect();
+        let mut rings = Vec::new();
+        let surfaces = src
+            .surfaces
+            .iter()
+            .enumerate()
+            .map(|(index, s)| {
+                let (ring, ring_len) = match source_ring(&edges, &vertices, n32(index), s.first_edge) {
+                    Some(r) => {
+                        let at = n32(rings.len());
+                        rings.extend_from_slice(&r);
+                        (at, n32(r.len()))
+                    }
+                    None => (NONE, 0),
+                };
+                Surface {
+                    plane: s.plane,
+                    first_edge: s.first_edge,
+                    flags: s.flags,
+                    breakable: s.breakable,
+                    material: s.material,
+                    flip: u8::from(s.flip),
+                    reserved: [0; 3],
+                    ring,
+                    ring_len,
+                    packed_ring: NONE,
+                }
+            })
+            .collect();
+        Ok(WideBsp {
+            nodes,
+            planes,
+            axis,
+            leaves,
+            refs,
+            nodes_2d,
+            surfaces,
+            rings,
+            edges,
+            vertices,
+        })
+    }
+
     /// FNV-1a over every column's length and bytes, in block order: the
     /// [`Bsp::source_hash`] of a BSP built from this record.
     pub fn source_hash(&self) -> u64 {

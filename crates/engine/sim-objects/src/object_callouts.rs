@@ -1,4 +1,4 @@
-//! The walks' callouts `a9570`, `108a90`, `fd910`, `bf380` and `bb050` as
+//! The walks' callouts `a9570`, `108a90`, `fd910`, `bf380`, `bf240` and `bb050` as
 //! typed kernels over a [`Callout`] host (docs/engine/sim-bridge/lifted-to-rust-map.md,
 //! "Walk callouts"), read at their addresses in the retail image. Each
 //! keeps its callees as guest calls, made where retail makes them: `E` is
@@ -17,11 +17,12 @@
 //! | [`deferred_fire`] | `()`; `ret` | `14` | `baeb0`, `fd980` |
 //! | [`collect`] | `()`; `ret` | `2a04` (`_chkstk`), then `ebx`, `ebp`, `esi`, `edi` | each pass's `pre` and `main` |
 //! | [`collect_gate`] | `(mode: eax, done: esi) -> al`; `ret` | `edi` (mode 3) | none |
+//! | [`collect_gather`] | `(mode, scratch, size)`; `ret c` | none | none |
 //! | [`spatial_visit`] | `(lists, types, location, centre, radius, out, capacity) -> ax`; `ret 1c` | `420`, then `ebx`, `ebp`, `esi`, `edi` | `14a5b0`, `b8940`, `b8a10` |
 //!
 //! Each returns the `eax` retail leaves; the callers read `al` or `ax`.
-//! [`collect`] runs [`collect_gate`] as Rust, and both take their sizes
-//! and thresholds from an [`ObjectLimits`] ([`crate::limits::LIMITS`] in
+//! [`collect`] runs [`collect_gate`] as Rust, and the three collector
+//! kernels take their sizes and thresholds from an [`ObjectLimits`] ([`crate::limits::LIMITS`] in
 //! play). [`collect`] counts its modes, its gate's no answers and its
 //! passes in [`collect_counts`], from the last map load.
 
@@ -54,6 +55,11 @@ pub const DEFERRED_FIRE_ONE: u32 = points::WEAPON_DEFERRED_FIRE_ONE.base;
 /// `bf1c0 (eax mode, esi done) -> al`; `ret`: [`collect_gate`], no guest
 /// call.
 pub const COLLECT_GATE: u32 = points::OBJECTS_COLLECT_GATE.base;
+/// `bf240 (mode, scratch, size)`; `ret c`: [`collect_gather`], no guest
+/// call. The second pass's `pre` in [`COLLECT_TABLE`].
+pub const COLLECT_GATHER: u32 = points::OBJECTS_COLLECT_GATHER.base;
+/// The game globals: byte `+c` is 4 on a client.
+pub const GAME_GLOBALS: u32 = guest_layout::global::GAME_GLOBALS.base;
 /// `14a5b0 (cluster, centre, radius, capacity, out) -> ax`; `ret 14`.
 pub const CLUSTER_FLOOD: u32 = points::COLLISION_CLUSTER_FLOOD.base;
 /// `b8940 (ebx next; cluster, bounds) -> eax`; `ret 8`.
@@ -120,9 +126,10 @@ pub const REPLICATED_RECORD_FRAME: u32 = 0x34;
 pub const TYPE_NEW_FRAME: u32 = 0xc;
 /// `fd910`'s: `sub esp, 14`.
 pub const DEFERRED_FRAME: u32 = 0x14;
-/// `bf380`'s: the probe's `2a04`, `ebx`, `ebp`, `esi`, `edi`. Its `S` is
-/// `E - COLLECT_FRAME`.
-pub const COLLECT_FRAME: u32 = 0x2a14;
+/// `bf380`'s at retail's limits: the probe's `2a04`, `ebx`, `ebp`, `esi`,
+/// `edi`. Its `S` is `E - limits.collect_frame()`, this at
+/// [`ObjectLimits::RETAIL`].
+pub const COLLECT_FRAME: u32 = ObjectLimits::RETAIL.collect_frame();
 /// `bb050`'s: `sub esp, 420`, `ebx`, `ebp`, `esi`, `edi`. Its `S` is
 /// `E - VISIT_FRAME`.
 pub const VISIT_FRAME: u32 = 0x430;
@@ -266,9 +273,10 @@ pub async fn deferred_fire<H: Callout>(h: &mut H, entry: u32) -> u32 {
     }
 }
 
-/// `bf380`; `ret`. `S = E - 2a14`: the done bytes `S+12` (a pass's) and
-/// `S+13` (the gate's), the buffer `S+14` (`200`), the scratch `S+214`
-/// (`2800`). The stack probe leaves its return address at `E-4` and the
+/// `bf380`; `ret`. `S = E - limits.collect_frame()` (retail `2a14`): the
+/// done bytes `S+12` (a pass's) and `S+13` (the gate's), the buffer `S+14`
+/// (`200`), the scratch `S+214` (`limits.collect_scratch`, retail `2800`,
+/// up to `E`). The stack probe leaves its return address at `E-4` and the
 /// entry `ecx` at `E-8`; it is no guest call here.
 ///
 /// The mode: with phase state `+1` set, 1 when `+2` is clear, else 0;
@@ -279,14 +287,15 @@ pub async fn deferred_fire<H: Callout>(h: &mut H, entry: u32) -> u32 {
 /// state's word `+4` is below `32`, else 2. Then the passes from `440578`
 /// while [`collect_gate`] (`bf1c0`, run as Rust over the same `limits`)
 /// answers yes: a pass whose type bits hold the mode (and, gated, only
-/// with the gate's done byte set) calls `pre(mode, scratch, 2800)` once
-/// (`ret c`) and `main(mode, scratch, 2800, S+12, buffer, 200)` (`ret
-/// 18`); a set `S+12` repeats the pass. The phase state's `+1` and `+2`
-/// are cleared at every end. `ebx`, `ecx` are the entry's.
+/// with the gate's done byte set) calls `pre(mode, scratch, size)` once
+/// (`ret c`) and `main(mode, scratch, size, S+12, buffer, 200)` (`ret
+/// 18`), `size` the scratch's; a set `S+12` repeats the pass. The phase
+/// state's `+1` and `+2` are cleared at every end. `ebx`, `ecx` are the entry's.
 pub async fn collect<H: Callout>(h: &mut H, limits: &ObjectLimits, entry: u32, ebx: u32, ecx: u32) -> u32 {
     h.write_u32(entry.wrapping_sub(4), COLLECT_PROBE_RETURN);
     h.write_u32(entry.wrapping_sub(8), ecx);
-    let s = entry.wrapping_sub(COLLECT_FRAME);
+    let frame = limits.collect_frame();
+    let s = entry.wrapping_sub(frame);
     let state = h.read_u32(PHASE_STATE);
     let mode;
     if h.read_u8(state.wrapping_add(1)) != 0 {
@@ -346,8 +355,8 @@ pub async fn collect<H: Callout>(h: &mut H, limits: &ObjectLimits, entry: u32, e
                         .ebx(low(ebx, 0))
                         .esi(done)
                         .edi(pass)
-                        .args([mode, scratch, 0x2800])
-                        .reserve(COLLECT_FRAME);
+                        .args([mode, scratch, limits.collect_scratch])
+                        .reserve(frame);
                     h.call("collect pass pre", c).await;
                 }
                 pre_ran = true;
@@ -362,8 +371,8 @@ pub async fn collect<H: Callout>(h: &mut H, limits: &ObjectLimits, entry: u32, e
                 .ebx(low(ebx, 1))
                 .esi(done)
                 .edi(pass)
-                .args([mode, scratch, 0x2800, pass_done, s.wrapping_add(0x14), 0x200])
-                .reserve(COLLECT_FRAME);
+                .args([mode, scratch, limits.collect_scratch, pass_done, s.wrapping_add(0x14), 0x200])
+                .reserve(frame);
             h.call("collect pass main", c).await;
             if h.read_u8(pass_done) != 0 {
                 continue;
@@ -492,6 +501,50 @@ pub fn collect_gate<H: GuestMem>(h: &mut H, limits: &ObjectLimits, entry: u32, m
     let gated = free < limits.gated_heap_free as i32 || slots < limits.gated_slots_free as i32;
     h.write_u8(done, gated.into());
     low(objects, more.into())
+}
+
+/// `bf240 (mode, scratch, size)`; `ret c`: the collector's root pass `pre`
+/// (the pass of types `f`, whose `main` `bf2c0` takes one handle from the
+/// end of the list each call and deletes it). It walks the root objects,
+/// the phase state's list at `+8` linked through body `+1c`, and appends
+/// each object with no parent (body `+14` none) to `scratch`: `[scratch]`
+/// the count (zeroed first), `[scratch + 4 + 4i]` the handles. On a client
+/// (the game globals' byte `+c` is 4) an object with a `+d4` is left out.
+/// The walk ends at the list's end or once the count reaches
+/// `limits.slots` (retail's `cmp edi, 0x800` at `0xbf272`, `jae`), so at
+/// most one handle per slot; [`collect`] sizes the scratch from the same
+/// limits ([`ObjectLimits::collect_scratch`]). `mode` and `size` are
+/// unread, as in retail. Retail's `eax`: `[0x4de2f4]` for an empty list,
+/// else the last body read.
+pub fn collect_gather<H: GuestMem>(h: &mut H, limits: &ObjectLimits, scratch: u32) -> u32 {
+    let state = h.read_u32(PHASE_STATE);
+    h.write_u32(scratch, 0);
+    let mut next = h.read_u32(state.wrapping_add(8));
+    if next == NONE {
+        return state;
+    }
+    let globals = h.read_u32(GAME_GLOBALS);
+    let objects = h.read_u32(points::OBJECTS.base);
+    let mut eax = state;
+    loop {
+        let count = h.read_u32(scratch);
+        if count >= limits.slots {
+            return eax;
+        }
+        let data = h.read_u32(objects.wrapping_add(0x44));
+        let body = h.read_u32(data.wrapping_add((next & 0xffff).wrapping_mul(12)).wrapping_add(8));
+        eax = body;
+        let client_owned = h.read_u8(globals.wrapping_add(0xc)) == 4 && h.read_u32(body.wrapping_add(0xd4)) != NONE;
+        if !client_owned && h.read_u32(body.wrapping_add(0x14)) == NONE {
+            h.write_u32(scratch.wrapping_add(4).wrapping_add(count.wrapping_mul(4)), next);
+            let n = h.read_u32(scratch);
+            h.write_u32(scratch, n.wrapping_add(1));
+        }
+        next = h.read_u32(body.wrapping_add(0x1c));
+        if next == NONE {
+            return eax;
+        }
+    }
 }
 
 fn clear_asked<H: GuestMem>(h: &mut H, state: u32) {
@@ -822,8 +875,10 @@ mod tests {
             assert!(h.calls.is_empty());
             return None;
         }
-        assert_eq!(h.read_u32(ENTRY - COLLECT_FRAME - 4), COLLECT_GATE_RETURN);
+        let frame = limits.collect_frame();
+        assert_eq!(h.read_u32(ENTRY - frame - 4), COLLECT_GATE_RETURN);
         let main = h.calls.iter().find(|c| c.target == MAIN).expect("the pass's main ran");
+        assert_eq!(main.args[1..3], [ENTRY - frame + 0x214, limits.collect_scratch], "the scratch and its size");
         Some(main.args[0])
     }
 
@@ -854,5 +909,72 @@ mod tests {
         let before = collect_counts::read();
         assert_eq!(collect_mode(&mut world(0x10_0000, 0x800, 0, 0), &ObjectLimits::RETAIL), None);
         assert!(collect_counts::read().idle > before.idle);
+    }
+
+    const DATA: u32 = 0x0020_0000;
+    const BODIES: u32 = 0x0100_0000;
+    const GLOBALS: u32 = 0x3200;
+    const SCRATCH: u32 = 0x0080_0000;
+
+    fn root(slot: u32) -> u32 {
+        ((0xe000 + slot) << 16) | slot
+    }
+
+    /// `roots` root objects in one list, slot order; `parented` and
+    /// `owned` pick the bodies with a parent (`+14`) and a `+d4`. The game
+    /// globals' byte `+c` is `network`.
+    fn roots(roots: u32, network: u8, parented: impl Fn(u32) -> bool, owned: impl Fn(u32) -> bool) -> Host {
+        let mut h = world(0, 0, 0, 0);
+        h.write_u32(ARRAY + 0x44, DATA);
+        h.write_u32(GAME_GLOBALS, GLOBALS);
+        h.write_u8(GLOBALS + 0xc, network);
+        h.write_u32(STATE + 8, if roots == 0 { NONE } else { root(0) });
+        for slot in 0..roots {
+            let body = BODIES + slot * 0x100;
+            h.write_u32(DATA + slot * 12 + 8, body);
+            h.write_u32(body + 0x14, if parented(slot) { root(slot ^ 1) } else { NONE });
+            h.write_u32(body + 0xd4, if owned(slot) { 7 } else { NONE });
+            h.write_u32(body + 0x1c, if slot + 1 < roots { root(slot + 1) } else { NONE });
+        }
+        h.write_u32(SCRATCH, 0x5555_5555);
+        h
+    }
+
+    fn gathered(h: &Host) -> Vec<u32> {
+        (0..h.read_u32(SCRATCH)).map(|i| h.read_u32(SCRATCH + 4 + 4 * i)).collect()
+    }
+
+    #[test]
+    fn the_gather_takes_the_unparented_roots_and_on_a_client_the_unowned() {
+        let mut h = roots(6, 0, |s| s == 2, |s| s == 4);
+        assert_eq!(collect_gather(&mut h, &ObjectLimits::RETAIL, SCRATCH), BODIES + 5 * 0x100, "the last body read");
+        assert_eq!(gathered(&h), [0, 1, 3, 4, 5].map(root));
+        let mut h = roots(6, 4, |s| s == 2, |s| s == 4);
+        collect_gather(&mut h, &ObjectLimits::RETAIL, SCRATCH);
+        assert_eq!(gathered(&h), [0, 1, 3, 5].map(root));
+        let mut h = roots(0, 0, |_| false, |_| false);
+        assert_eq!(collect_gather(&mut h, &ObjectLimits::RETAIL, SCRATCH), STATE, "an empty list answers the phase state");
+        assert_eq!(h.read_u32(SCRATCH), 0);
+    }
+
+    /// Retail stops at `0x800` handles; a pool of 4,096 gathers them all,
+    /// and the scratch `collect` hands it holds them.
+    #[test]
+    fn the_gather_holds_a_pool_of_4096() {
+        let raised = ObjectLimits::scaled(4096, 2 << 20);
+        let mut h = roots(4096, 0, |_| false, |_| false);
+        assert_eq!(collect_gather(&mut h, &ObjectLimits::RETAIL, SCRATCH), BODIES + 0x7ff * 0x100, "stops before reading slot 800");
+        assert_eq!(h.read_u32(SCRATCH), 0x800);
+        assert_eq!(h.read_u32(SCRATCH + 4 + 4 * 0x800), 0, "nothing past retail's 2,048");
+        let mut h = roots(4096, 0, |_| false, |_| false);
+        assert_eq!(collect_gather(&mut h, &raised, SCRATCH), BODIES + 4095 * 0x100);
+        let all = gathered(&h);
+        assert_eq!(all.len(), 4096);
+        assert!(all.iter().enumerate().all(|(s, &r)| r == root(s as u32)));
+        assert!(4 + 4 * 4096 <= raised.collect_scratch, "the scratch holds the count and every handle");
+        // A longer list than the pool stops at the pool.
+        let mut h = roots(4100, 0, |_| false, |_| false);
+        collect_gather(&mut h, &raised, SCRATCH);
+        assert_eq!(h.read_u32(SCRATCH), 4096);
     }
 }

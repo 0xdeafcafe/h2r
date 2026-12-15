@@ -11,7 +11,9 @@
 //!
 //! | Key | Kept ([`keeps`]) | Child ([`write_child`]) |
 //! |---|---|---|
-//! | type 7 naming a collidable with a polygon | yes | its polygon, as [`sim_havok::structure::build_live_bits`] writes it |
+//! | type 7 naming a collidable with a polygon, no pane or a whole one | yes | its polygon, as [`sim_havok::structure::build_live_bits`] writes it |
+//! | type 7 naming a broken pane (its bit clear in the guest's mask) | no | its polygon, should a caller ask |
+//! | type 7 naming a pane whose mask word does not read | no: a gap, logged once | its polygon, should a caller ask |
 //! | type 6, a live face still published | yes | the live face's polygon ([`super::live_child::write_face`]) |
 //! | type 6, stale | no | the empty shape |
 //! | type 7 naming nothing, any other type | no: a gap, logged once | the empty shape, a gap logged once |
@@ -23,10 +25,10 @@
 //! collidable's material row, its ring in the builder's winding.
 
 use super::ray::callbacks::empty_shape;
-use crate::glue::Memory;
+use crate::glue::{Memory, Words as GuestWords};
 use crate::preflight::CollisionMemory;
 use runtime::GuestFault;
-use sim_collision::live_faces::{self, Lookup};
+use sim_collision::live_faces;
 use sim_collision::wide_level::{self, StructureGeo, physics};
 use sim_havok::mem::{Journal, Words};
 use sim_havok::structure::build_live_bits;
@@ -38,55 +40,25 @@ pub fn active() -> Option<Arc<StructureGeo>> {
     wide_level::structure_geo()
 }
 
-/// What a level key is on a wide map.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Answer {
-    /// Type 7, naming a collidable with a polygon.
-    Polygon,
-    /// Type 6, a live face still published.
-    Live,
-    /// Type 6, a live face gone or edited.
-    Stale,
-    /// Type 7, naming no collidable with a polygon: the program and the
-    /// collidables disagree.
-    Unknown,
-    /// Any other type, which names guest geometry a wide map does not
-    /// have.
-    Foreign(u32),
-}
+/// What a level key is on a wide map: one definition, in `sim-collision`
+/// beside the collidables and the live faces it reads, which the native
+/// level agents in `engine` share.
+pub use sim_collision::wide_level::KeyAnswer as Answer;
 
-/// What `key` is on a wide map whose collidables are `geo`.
-pub fn answer(geo: &StructureGeo, key: u32) -> Answer {
-    match physics::key_type(key) {
-        physics::KEY_TYPE if geo.polygon(key).is_some() => Answer::Polygon,
-        physics::KEY_TYPE => Answer::Unknown,
-        live_faces::KEY_TYPE => match live_faces::face(key) {
-            Lookup::Live(_) => Answer::Live,
-            Lookup::Stale => Answer::Stale,
-        },
-        kind => Answer::Foreign(kind),
-    }
+/// What `key` is on a wide map whose collidables are `geo`, a pane's
+/// state read from the guest's mask in `g` ([`wide_level::GuestPanes`]).
+pub fn answer(g: &impl Memory, geo: &StructureGeo, key: u32) -> Answer {
+    Answer::of(geo, key, &wide_level::GuestPanes(&GuestWords(g)))
 }
 
 /// Whether the level's filter keeps `key` on a wide map: a type 7 key
-/// that names a collidable with a polygon, or a live face still
-/// published. A stale live key is dropped as on any map; any other key is
-/// dropped and logged once as a gap: the level's program was not written
-/// over the collidables.
-pub fn keeps(geo: &StructureGeo, key: u32) -> bool {
-    match answer(geo, key) {
-        Answer::Polygon | Answer::Live => true,
-        Answer::Stale => false,
-        Answer::Unknown => logging::gap!(
-            false,
-            "physics: wide key {key:#010x} names no collidable with a polygon (the level has {}); dropped",
-            geo.len()
-        ),
-        Answer::Foreign(kind) => logging::gap!(
-            false,
-            "physics: level key {key:#010x} of type {kind} on a wide map, whose guest collision is empty; dropped"
-        ),
-    }
+/// that names a collidable with a polygon (no pane, or a pane whose bit in
+/// the guest's mask in `g` is set), or a live face still published. A
+/// broken pane and a stale live key are dropped as on any map; any other
+/// key is dropped and logged once as a gap: the level's program was not
+/// written over the collidables, or a pane's mask word does not read.
+pub fn keeps(g: &impl Memory, geo: &StructureGeo, key: u32) -> bool {
+    wide_level::keeps(geo, key, &wide_level::GuestPanes(&GuestWords(g))).unwrap_or_else(|reason| logging::gap!(false, "physics: {reason}"))
 }
 
 struct View<'a, M>(&'a M);
@@ -232,6 +204,7 @@ pub(crate) mod tests {
     #[test]
     fn every_key_type_has_its_answer_on_a_wide_map() {
         let geo = level();
+        let g = guest();
         assert_eq!(geo.len(), 3 + 0x1_0000);
         let last = physics::pack(0x1_0002).unwrap();
         let c = geo.collidable(0x1_0002).unwrap();
@@ -250,24 +223,86 @@ pub(crate) mod tests {
             (0x8000_0000, Answer::Foreign(4)),
             (0xa001_0000, Answer::Foreign(5)),
         ] {
-            assert_eq!(answer(&geo, key), want, "{key:#010x}");
+            assert_eq!(answer(&g, &geo, key), want, "{key:#010x}");
         }
         // A type 6 key no face holds is stale, on a wide map as on any.
-        assert_eq!(answer(&geo, live_faces::key(0xfff0, 3)), Answer::Stale);
-        assert!(keeps(&geo, 0xe000_0000) && keeps(&geo, last));
-        assert!(!keeps(&geo, live_faces::key(0xfff0, 3)));
+        assert_eq!(answer(&g, &geo, live_faces::key(0xfff0, 3)), Answer::Stale);
+        assert!(keeps(&g, &geo, 0xe000_0000) && keeps(&g, &geo, last));
+        assert!(!keeps(&g, &geo, live_faces::key(0xfff0, 3)));
+    }
+
+    /// Invented: a structure pane (breakable 3, key 0), a placement's pane
+    /// (placement 0, breakable 40, key 1) and a plain surface (key 2), with
+    /// the guest's mask at `ARENA + 0x2000` for structure 0, every pane
+    /// whole.
+    fn panes() -> (Guest, StructureGeo) {
+        let mut g = guest();
+        let table = ARENA + 0x2000;
+        g.set_u32(data::BREAKABLE_BITS, table).unwrap();
+        g.set_u16(data::BREAKABLE_INDEX, 0).unwrap();
+        // The structure's word for panes 0..32 (`table + 1`, unaligned as
+        // `0x00184000` reads it) and placement 0's second word (40 >> 5).
+        g.set_u32(table + 1, 1 << 3).unwrap();
+        g.set_u32(table + 0x201 + 4, 1 << 8).unwrap();
+        let mut geo = StructureGeo::new();
+        let triangle = [[0.0, 0.0, 2.0], [0.0, 1.0, 2.0], [1.0, 0.0, 2.0]].map(bits);
+        let mut order = physics::order(2, &[(1, 1)]);
+        let (own, plain, placed) = (order.next().unwrap(), order.next().unwrap(), order.next().unwrap());
+        geo.push_pane(own, &triangle, 4, Some(3)).unwrap();
+        geo.push_pane(placed, &triangle, 4, Some(40)).unwrap();
+        geo.push(plain, &triangle, 4).unwrap();
+        (g, geo)
+    }
+
+    #[test]
+    fn a_broken_pane_is_dropped_by_the_guests_mask_and_a_whole_one_kept() {
+        let (mut g, geo) = panes();
+        let keys = [0xe000_0000, 0xe000_0001, 0xe000_0002];
+        assert_eq!(keys.map(|k| answer(&g, &geo, k)), [Answer::Polygon; 3]);
+        // Break the structure's pane: its bit clears, the others stand.
+        g.set_u32(ARENA + 0x2000 + 1, 0).unwrap();
+        assert_eq!(keys.map(|k| answer(&g, &geo, k)), [Answer::Broken, Answer::Polygon, Answer::Polygon]);
+        assert_eq!(keys.map(|k| keeps(&g, &geo, k)), [false, true, true]);
+        // Break the placement's: its word is the instance's, not the structure's.
+        g.set_u32(ARENA + 0x2000 + 0x201 + 4, 0).unwrap();
+        assert_eq!(keys.map(|k| keeps(&g, &geo, k)), [false, false, true]);
+    }
+
+    /// Map reset (`0x00183ec0`, `rep stosd` of `0x1080` words and one byte
+    /// of ones from `[0x4ed280]`) reads no surface: on a wide map it makes
+    /// every pane whole for the key filter as on any map.
+    #[test]
+    fn map_reset_s_fill_of_the_mask_makes_every_wide_pane_whole() {
+        let (mut g, geo) = panes();
+        let table = ARENA + 0x2000;
+        g.set_u32(table + 1, 0).unwrap();
+        g.set_u32(table + 0x201 + 4, 0).unwrap();
+        let keys = [0xe000_0000, 0xe000_0001, 0xe000_0002];
+        assert_eq!(keys.map(|k| keeps(&g, &geo, k)), [false, false, true]);
+        for at in 0..0x1080 * 4 + 1 {
+            g.set_u8(table + at, 0xff).unwrap();
+        }
+        assert_eq!(keys.map(|k| keeps(&g, &geo, k)), [true; 3]);
+    }
+
+    #[test]
+    #[should_panic(expected = "names a pane whose mask word")]
+    fn a_pane_whose_mask_does_not_read_is_a_gap() {
+        let (mut g, geo) = panes();
+        g.set_u32(data::BREAKABLE_BITS, 0x8000_0000).unwrap();
+        keeps(&g, &geo, 0xe000_0000);
     }
 
     #[test]
     #[should_panic(expected = "of type 1 on a wide map")]
     fn a_retail_key_on_a_wide_map_is_a_gap() {
-        keeps(&level(), 0x2000_0003);
+        keeps(&guest(), &level(), 0x2000_0003);
     }
 
     #[test]
     #[should_panic(expected = "names no collidable with a polygon")]
     fn a_wide_key_past_the_collidables_is_a_gap() {
-        keeps(&level(), physics::pack(3 + 0x1_0000).unwrap());
+        keeps(&guest(), &level(), physics::pack(3 + 0x1_0000).unwrap());
     }
 
     #[test]

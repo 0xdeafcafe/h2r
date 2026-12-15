@@ -89,7 +89,23 @@ pub static CONVEX_QUERY: Arm = Arm::new("physics.agent.query");
 pub static CONTACT_POINT: Arm = Arm::new("physics.agent.point");
 pub static CONTACT_COMMIT: Arm = Arm::new("physics.contact.commit");
 
-static ARMS: [&Arm; 10] = [
+/// Each arm's place in [`status`], so a test reads an arm by name and a
+/// removed arm cannot shift the others silently.
+pub mod index {
+    pub const BROADPHASE: usize = 0;
+    pub const MOTION_POSE: usize = 1;
+    pub const MOTION_FORCES: usize = 2;
+    pub const MOPP_BOX: usize = 3;
+    pub const ISLAND_INTEGRATE: usize = 4;
+    pub const DEACTIVATION: usize = 5;
+    pub const CONVEX_AGENT: usize = 6;
+    pub const CONVEX_QUERY: usize = 7;
+    pub const CONTACT_POINT: usize = 8;
+    pub const CONTACT_COMMIT: usize = 9;
+    pub const COUNT: usize = 10;
+}
+
+static ARMS: [&Arm; index::COUNT] = [
     &BROADPHASE,
     &MOTION_POSE,
     &MOTION_FORCES,
@@ -113,7 +129,7 @@ pub(super) fn compare(arm: &Arm, matched: bool) {
 
 /// The arms' counts since start, in table order, for tests and reports:
 /// (name, matched, mismatched, declined).
-pub fn status() -> [(&'static str, u64, u64, u64); 10] {
+pub fn status() -> [(&'static str, u64, u64, u64); index::COUNT] {
     ARMS.map(|a| {
         (
             a.name,
@@ -544,6 +560,25 @@ mod tests {
             (a.matched.load(Ordering::Relaxed), a.mismatched.load(Ordering::Relaxed), a.declined.load(Ordering::Relaxed))
         };
         assert_eq!((read(&A), read(&B)), ((2, 0, 1), (0, 1, 0)));
+    }
+
+    #[test]
+    fn the_named_indexes_point_at_their_arms() {
+        let named: [(usize, &Arm); index::COUNT] = [
+            (index::BROADPHASE, &BROADPHASE),
+            (index::MOTION_POSE, &MOTION_POSE),
+            (index::MOTION_FORCES, &MOTION_FORCES),
+            (index::MOPP_BOX, &MOPP_BOX),
+            (index::ISLAND_INTEGRATE, &ISLAND_INTEGRATE),
+            (index::DEACTIVATION, &DEACTIVATION),
+            (index::CONVEX_AGENT, &CONVEX_AGENT),
+            (index::CONVEX_QUERY, &CONVEX_QUERY),
+            (index::CONTACT_POINT, &CONTACT_POINT),
+            (index::CONTACT_COMMIT, &CONTACT_COMMIT),
+        ];
+        for (i, arm) in named {
+            assert!(std::ptr::eq(ARMS[i], arm), "index {i} is {}, not {}", ARMS[i].name, arm.name);
+        }
     }
 
     #[test]

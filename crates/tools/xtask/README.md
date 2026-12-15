@@ -23,6 +23,7 @@ cargo xtask crate-table [--check]   # the crate table in docs/ARCHITECTURE.md
 cargo xtask docs-check [--strict] [PATH...]   # the docs against the repository
 cargo xtask docs-move --only graphics/ [--apply]   # move pages, repoint citations
 cargo xtask census-slots [--pruned DIR] [--md PATH]   # hard-coded object and physics counts in the image
+cargo xtask census-slots --limit-sites                # the object pool's limit sites and their status
 ```
 
 | Option | Meaning |
@@ -65,7 +66,10 @@ The modules:
   `analyze` finds and decodes them with iced-x86; `--pruned` reads the
   lift's `h2gen_pruned.c` for each function's status (lifted, replaced,
   dropped). Output is TSV on stdout and `--md PATH` for a markdown table;
-  `--function ADDR` reports every listed immediate in that function too
+  `--function ADDR` reports every listed immediate in that function too.
+  `--limit-sites` prints the rows that pin the object pool with the
+  status read by hand (`LIMIT_SITES`: ported, hooked, harmless, open) and
+  exits 1 on an unreviewed row
   (docs/engine/sim-objects/notes/2026-12-15-slot-count-census.md).
 
 How the affected set, the ledger and the test run work is in

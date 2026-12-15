@@ -369,6 +369,17 @@ impl ClassPages {
     }
 }
 
+/// The page limit the heap was made at: the usable size `0x00146b30`
+/// stores below the heap's base ([`ClassPages::of_heap`]). `None` with no
+/// heap, an unreadable word or a size no limit gives.
+pub fn pages_in_effect(j: &Journal) -> Option<ClassPages> {
+    let base = j.get(crate::heap::BASE_GLOBAL)?;
+    if base == 0 {
+        return None;
+    }
+    ClassPages::of_heap(j.get(base.wrapping_sub(crate::heap::HEADER))?)
+}
+
 /// `0x0022c830`: the class pool's allocation, free list first, then the
 /// bump page, carving a page's worth of free blocks for small classes.
 /// The call counter moves even when the answer is null.
@@ -493,15 +504,27 @@ pub struct System {
     pub directory: u32,
     pub classes: u32,
     pub borrowed: u32,
+    /// The class pool's page limit [`System::allocate`] and
+    /// [`System::free`] run under.
+    pub pages: ClassPages,
 }
 
 impl System {
+    /// The pools, under the page limit the heap was made at
+    /// ([`pages_in_effect`]), or retail's with no heap or a header that
+    /// names none.
     pub fn read(j: &Journal) -> Option<Self> {
+        Self::read_in(j, pages_in_effect(j).unwrap_or(ClassPages::RETAIL))
+    }
+
+    /// The pools, under `pages`.
+    pub fn read_in(j: &Journal, pages: ClassPages) -> Option<Self> {
         Some(Self {
             mode: j.get(l::POOL_MODE)?,
             directory: j.get(l::DIRECTORY_POOL)?,
             classes: j.get(l::CLASS_POOL)?,
             borrowed: j.get(l::BORROWED_POOL)?,
+            pages,
         })
     }
 
@@ -509,7 +532,7 @@ impl System {
     /// class pool, then the borrowed directory pool; a null from both
     /// reaches the overflow object, which declines.
     pub fn allocate(&self, j: &mut Journal, size: u32) -> Option<u32> {
-        self.allocate_in(j, size, ClassPages::RETAIL)
+        self.allocate_in(j, size, self.pages)
     }
 
     /// [`System::allocate`] with the class pool under `pages`.
@@ -533,7 +556,7 @@ impl System {
     /// `0x00147320`: the pool whose address range holds `ptr` takes it back.
     /// Ranges compare signed, as retail's `jg`/`jge` do.
     pub fn free(&self, j: &mut Journal, ptr: u32, size: u32) -> Option<()> {
-        self.free_in(j, ptr, size, ClassPages::RETAIL)
+        self.free_in(j, ptr, size, self.pages)
     }
 
     /// [`System::free`] with the class pool under `pages`: a block on a
@@ -1113,6 +1136,25 @@ mod retail_tests {
         assert_eq!(ClassPages::of_heap(p.heap_bytes() + 4), None);
         // The borrowed pool object stays under the skipped page.
         assert!(base + 0x105410 < p.page(CLS, 0x76));
+    }
+
+    /// `System::read` takes the limit from the heap's header: a raised
+    /// size gives its pages, retail's size, no heap or a size no limit
+    /// gives reads retail's.
+    #[test]
+    fn the_system_reads_the_limit_its_heap_names() {
+        let mut h = Heap::default();
+        let pages = |h: &mut Heap| system(h, 2).pages;
+        assert_eq!(pages(&mut h), ClassPages::RETAIL, "no heap");
+        let base = CLS - l::CLASS_POOL_AT;
+        let raised = ClassPages::new(0x90);
+        h.0.insert(crate::heap::BASE_GLOBAL, base);
+        h.0.insert(base - crate::heap::HEADER, raised.heap_bytes());
+        assert_eq!(pages(&mut h), raised);
+        h.0.insert(base - crate::heap::HEADER, crate::heap::HEAP_SIZE);
+        assert_eq!(pages(&mut h), ClassPages::RETAIL);
+        h.0.insert(base - crate::heap::HEADER, raised.heap_bytes() + 4);
+        assert_eq!(pages(&mut h), ClassPages::RETAIL, "a size no limit gives");
     }
 
     /// Every word an allocation changed between the counters and the

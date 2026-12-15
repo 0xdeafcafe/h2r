@@ -3,9 +3,12 @@
 //! update (phase 3)"): `bab40` OBJECT_FUNCTION_VALUE, its export
 //! evaluator `ba8c0`, the import dispatcher `108d90`, the base level's
 //! import handler `bcc20`, and `13bb90`'s output range over the curve
-//! kernel [`super::curve`]. The register-level segment bodies in
-//! `engine::sim_objects::functions` are the oracle (docs/engine/sim-objects/object-update.md,
-//! "Slice 3 bodies"); this is the same arithmetic as plain Rust calls.
+//! kernel [`super::curve`] (docs/engine/sim-objects/object-update.md,
+//! "Slice 3 bodies"). The kernels in `super::values` and
+//! `crate::base_import`, which the typed entries
+//! (`sim_bridge::sim_function_values`, `sim_bridge::sim_type_imports_a`)
+//! run and the lifted differential checks, are the oracle; this is the
+//! same arithmetic over Rust-owned data.
 //!
 //! **Rust-owned data.** A [`Library`] is built once per map: the image
 //! constants ([`Constants`]), the shape and wave tables ([`Tables`]), and

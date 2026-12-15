@@ -57,7 +57,10 @@ fn short(sample: u32) -> u16 {
 pub fn new_particle(table: &mut ParticleTable, emitter: Handle, stream: &mut u32, system_age: u32) -> Option<Handle> {
     let handle = table.particles.alloc(Particle::default())?;
     let first = {
-        let e = table.emitters.get_mut(emitter).unwrap_or_else(|| panic!("particles: birth into emitter {:#x}, which is not live", emitter.raw()));
+        let Some(e) = table.emitters.live_mut(emitter, "new_particle: emitter") else {
+            table.particles.free(handle).ok();
+            return None;
+        };
         let first = e.first();
         e.set_first(handle.raw());
         first
@@ -93,7 +96,11 @@ pub fn owed(acc: &mut f32, rate: f32) -> u32 {
     while *acc + BIRTH_EPSILON >= 1.0 {
         *acc -= 1.0;
         births += 1;
-        assert!(births <= MAX_BIRTHS, "particles: an emitter owes more than {MAX_BIRTHS} births in one tick");
+        if births > MAX_BIRTHS {
+            logging::gap!((), "particles birth::owed: an emitter owes more than {MAX_BIRTHS} births in one tick; the rest is dropped");
+            *acc = 0.0;
+            break;
+        }
     }
     births
 }

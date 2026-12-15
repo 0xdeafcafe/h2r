@@ -10,13 +10,42 @@
 //! and with the same counts, and every float operation is the lifted
 //! code's, operand for operand.
 //!
-//! What a wide BSP does not have, it does not read: a breakable surface's
-//! mask bit (`Bsp::from_wide` refuses breakable surfaces), and the guest's
-//! 2D child `0xffff`, which the guest walk takes as surface `0x7fff`; a
-//! decoded none ([`NONE`]) lists nothing.
+//! A pane (a surface with the breakable flag) is tested against the
+//! guest's mask the caller passes ([`PaneMask`]), as `0x1de2c0` tests it
+//! (docs/engine/wide-geometry.md, "Glass"). What a wide BSP does not have,
+//! it does not read: the guest's 2D child `0xffff`, which the guest walk
+//! takes as surface `0x7fff`; a decoded none ([`NONE`]) lists nothing.
 use super::boundary::SURFACE;
-use super::{BAD, BAD_CHILD, BAD_PLANE, Bsp, LEAF, MAX_DEPTH, NONE, Node, Ref, WideEdge, WideVertex, pick};
-use crate::Bail;
+use super::{
+    BAD, BAD_CHILD, BAD_PLANE, Bsp, LEAF, MAX_DEPTH, NONE, Node, Ref, SURFACE_BREAKABLE, Surface, WideEdge,
+    WideVertex, pick,
+};
+use crate::{Bail, GuestRead};
+
+/// The breakable mask a volume search reads, as `0x1dde10`'s caller passes
+/// it: `count` in `cx`, the mask words' address in `edx`. A surface with
+/// the breakable flag whose index is below `count` (both as `i16`) and
+/// whose bit is clear in the words at `mask` is a broken pane, and
+/// `0x1de2c0` lists nothing of it.
+#[derive(Clone, Copy)]
+pub struct PaneMask<'a> {
+    pub g: &'a dyn GuestRead,
+    pub mask: u32,
+    pub count: u16,
+}
+
+impl PaneMask<'_> {
+    /// Whether `surface` is a broken pane: its mask word read as the guest
+    /// reads it, `[mask + 4 * (index >> 5)]`.
+    pub fn broken(&self, surface: &Surface) -> Result<bool, Bail> {
+        if surface.flags & SURFACE_BREAKABLE == 0 || i16::from(surface.breakable) >= self.count as i16 {
+            return Ok(false);
+        }
+        let b = u32::from(surface.breakable);
+        let word = self.g.u32(self.mask.wrapping_add(4 * (b >> 5)))?;
+        Ok(word & (1 << (b & 31)) == 0)
+    }
+}
 use crate::queries::sphere::Sphere;
 use sim_core::det::Fp;
 use std::cmp::Ordering;
@@ -85,6 +114,8 @@ struct Walk<'a> {
     center: [u32; 3],
     radius: u32,
     mode: Mode,
+    /// The caller's breakable mask; none tests no pane.
+    panes: Option<PaneMask<'a>>,
     /// The recorded planes: the plane index and whether it is recorded
     /// flipped (the guest's `plane | 0xffff8000`).
     planes: Vec<(u32, bool)>,
@@ -106,7 +137,8 @@ impl Bsp {
     /// columns, `wide_level::WideEdges`). Runs in the caller's `fp`
     /// ([`Fp::for_guest`] gathers the guest's flags); an operand the
     /// guest would fault on is [`Bail::Float`], an index out of range or
-    /// a ring that does not close [`Bail::Data`].
+    /// a ring that does not close [`Bail::Data`]. No pane counts as broken;
+    /// a caller that passes a mask searches with [`Bsp::volume_search_masked`].
     pub fn volume_search(
         &self,
         edges: &[WideEdge],
@@ -116,6 +148,23 @@ impl Bsp {
         radius: u32,
         mode: Mode,
     ) -> Result<Found, Bail> {
+        self.volume_search_masked(edges, vertices, fp, center, radius, mode, None)
+    }
+
+    /// [`Bsp::volume_search`] under the caller's breakable mask: a broken
+    /// pane lists nothing, as on a guest BSP. A mask word that does not
+    /// read is the guest reader's fault.
+    #[allow(clippy::too_many_arguments)]
+    pub fn volume_search_masked(
+        &self,
+        edges: &[WideEdge],
+        vertices: &[WideVertex],
+        fp: &mut Fp,
+        center: [u32; 3],
+        radius: u32,
+        mode: Mode,
+        panes: Option<PaneMask<'_>>,
+    ) -> Result<Found, Bail> {
         let mut walk = Walk {
             bsp: self,
             edges,
@@ -124,6 +173,7 @@ impl Bsp {
             center,
             radius,
             mode,
+            panes,
             planes: Vec::new(),
             found: Found::default(),
         };
@@ -327,7 +377,13 @@ impl Walk<'_> {
     /// meets, each listed; the surface is listed when either pass hit or
     /// the projected centre is inside its ring.
     fn surface(&mut self, surface: u32, at: Projected) -> Result<(), Bail> {
-        let first = self.bsp.surfaces.get(surface as usize).ok_or(Bail::Data)?.first_edge;
+        let s = *self.bsp.surfaces.get(surface as usize).ok_or(Bail::Data)?;
+        if let Some(panes) = self.panes {
+            if panes.broken(&s)? {
+                return Ok(());
+            }
+        }
+        let first = s.first_edge;
         let ring = self.ring(surface, first)?;
         let [cx, cy, cz] = self.center;
         let radius_squared = self.fp.mul(self.radius, self.radius);

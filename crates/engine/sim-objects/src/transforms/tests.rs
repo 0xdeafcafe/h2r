@@ -1,8 +1,7 @@
 //! The transform and bounds kernels over a flat synthetic memory and a fake
 //! host that records its callouts. Synthetic values only; the image
 //! constants the kernels read are written here. The differential against
-//! the register-level bodies and the lifted ones is
-//! `sim_bridge::sim_transforms`'s.
+//! the lifted functions is `sim_bridge::sim_transforms`'s.
 
 use super::*;
 use std::future::Future;

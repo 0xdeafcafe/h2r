@@ -123,6 +123,10 @@ pub const AUDIBILITY: usize = 0x34;
 /// Most vertices or indices one section holds (`u16` counts and indices).
 pub const SECTION_MAX: usize = 0xffff;
 
+/// The wide render path: a cluster past one section's `u16` indices.
+#[path = "structure_wide.rs"]
+pub mod wide;
+
 /// Vertex stream types written, with their strides
 /// (docs/formats/tags/structure-bsp.md, "Section struct and its blocks").
 /// Every retail multiplayer structure section has these five (0x30 in all
@@ -488,10 +492,18 @@ pub fn raw_block(s: &Section, kind: impl Fn(u16) -> u16) -> (Vec<u8>, Vec<[u8; 1
         (2, 0x38, 3, lightmap),
         (2, 0x38, 4, incident),
     ];
+    encode_block(&resources)
+}
+
+/// A section's raw block and resource table from its resources, each
+/// `(kind, field, element size or descriptor index, bytes)`: kind 0 a
+/// block (its count patched into the section struct), 1 data (its size
+/// patched, the bytes 16-aligned in the loaded block), 2 a vertex buffer.
+pub(crate) fn encode_block(resources: &[(u8, u16, u16, Vec<u8>)]) -> (Vec<u8>, Vec<[u8; 16]>) {
     let mut section = vec![0u8; SECTION];
     let mut data = Vec::new();
     let mut table = Vec::new();
-    for (kind, field, secondary, bytes) in &resources {
+    for (kind, field, secondary, bytes) in resources {
         match kind {
             0 => put32(
                 &mut section,
@@ -643,20 +655,23 @@ pub fn shader_bitmaps(set: &TagSet, shader: TagId) -> Vec<TagId> {
 /// count 0) the pass takes the object branch and reads the render entry's
 /// null object (E `0x0004539c`, converter version 7).
 pub fn visibility_mopp(s: &Section) -> (Vec<u8>, Vec<u8>) {
-    let surfaces: Vec<mopp::Surface> = s
-        .parts
+    let boxes: Vec<[f32; 6]> = s.parts.iter().map(|p| part_sphere(s, p).2).collect();
+    visibility_boxes(&boxes)
+}
+
+/// [`visibility_mopp`] over the parts' boxes (`[x min, x max, y min, y
+/// max, z min, z max]`), one leaf a part keyed by its index.
+pub fn visibility_boxes(boxes: &[[f32; 6]]) -> (Vec<u8>, Vec<u8>) {
+    let surfaces: Vec<mopp::Surface> = boxes
         .iter()
         .enumerate()
-        .map(|(k, p)| {
-            let (_, _, b) = part_sphere(s, p);
-            mopp::Surface {
-                key: k as u32,
-                vertices: vec![[b[0], b[2], b[4]], [b[1], b[3], b[5]]],
-            }
+        .map(|(k, b)| mopp::Surface {
+            key: k as u32,
+            vertices: vec![[b[0], b[2], b[4]], [b[1], b[3], b[5]]],
         })
         .collect();
     let code = mopp::build(&surfaces);
-    let n = s.parts.len();
+    let n = boxes.len();
     let order = leaf_order(&code);
     debug_assert_eq!(order.len(), n, "one leaf per subpart");
     let mut table = vec![0u16; 2 * n];
@@ -759,7 +774,9 @@ impl Templates {
 /// Everything a converted structure is made of.
 #[derive(Debug, Clone)]
 pub struct Structure<'a> {
-    /// The collision BSP, converted.
+    /// The collision BSP, converted; on a level past a `u16` field
+    /// ([`Structure::write_wide_collision`]) the empty one a wide twin's
+    /// `sbsp` keeps.
     pub collision: &'a Bsp,
     /// Collision materials to write (at least one past the largest surface
     /// material).
@@ -1066,7 +1083,7 @@ impl Structure<'_> {
             return Vec::new();
         };
         let mut out = vec![(PREDICT_CLUSTER_GEOMETRY, c as u16, sbsp)];
-        if s.indices.is_empty() {
+        if s.parts.is_empty() {
             return out;
         }
         if let Some(page) = s.page
@@ -1110,6 +1127,88 @@ impl Structure<'_> {
     /// a new raw resource, and adds the BSP section. Returns its index in
     /// [`TagSet::bsps`].
     pub fn write(&self, set: &mut TagSet, sbsp: TagId, ltmp: TagId) -> Result<usize> {
+        self.write_with(set, sbsp, ltmp, None, None)
+    }
+
+    /// [`Structure::write`] (or with `runs`, [`Structure::write_wide`]) for
+    /// a level whose collision BSP is past a `u16` field and goes in its
+    /// `wgeo` tag: the `sbsp` keeps the empty collision header a wide twin
+    /// keeps (every block field zero, docs/engine/wide-geometry.md, "What
+    /// reads the emptied collision"), and its leaf runs, one per leaf of
+    /// `collision`, from `collision`'s tree. [`Structure::collision`] must
+    /// be empty. Returns the section and the wide render's sections (none
+    /// without `runs`).
+    pub fn write_wide_collision(
+        &self,
+        set: &mut TagSet,
+        sbsp: TagId,
+        ltmp: TagId,
+        runs: Option<&[wide::WideRun]>,
+        collision: &level_geo::wide_bsp::WideBsp,
+    ) -> Result<(usize, Vec<level_geo::WideSection>)> {
+        if *self.collision != Bsp::default() {
+            return Err(Error::Invalid("a wide collision's sbsp keeps an empty collision BSP"));
+        }
+        match runs {
+            None => Ok((self.write_with(set, sbsp, ltmp, None, Some(collision))?, Vec::new())),
+            Some(runs) => self.write_wide_with(set, sbsp, ltmp, runs, Some(collision)),
+        }
+    }
+
+    /// [`Structure::write`] for a structure on the wide render path
+    /// ([`wide`]): `runs` holds each cluster's geometry, and each of
+    /// [`Structure::sections`] is its run's part table
+    /// ([`wide::WideRun::part_table`]). The `sbsp` keeps each cluster's
+    /// part table (ranges zero, no vertices, indices or subparts, the
+    /// visibility code over the parts' boxes) and the cluster's bounds;
+    /// the returned sections, one per cluster, are the `wgeo` render
+    /// block's. Refused, naming the cluster, when a section is not its
+    /// run's part table.
+    pub fn write_wide(
+        &self,
+        set: &mut TagSet,
+        sbsp: TagId,
+        ltmp: TagId,
+        runs: &[wide::WideRun],
+    ) -> Result<(usize, Vec<level_geo::WideSection>)> {
+        self.write_wide_with(set, sbsp, ltmp, runs, None)
+    }
+
+    fn write_wide_with(
+        &self,
+        set: &mut TagSet,
+        sbsp: TagId,
+        ltmp: TagId,
+        runs: &[wide::WideRun],
+        collision: Option<&level_geo::wide_bsp::WideBsp>,
+    ) -> Result<(usize, Vec<level_geo::WideSection>)> {
+        let clusters = self.clusters();
+        if runs.len() != clusters {
+            return Err(Error::Invalid("the wide runs are not one per cluster"));
+        }
+        for (s, run) in self.sections.iter().zip(runs) {
+            if *s != run.part_table() {
+                return Err(Error::Invalid("a wide cluster's section is not its run's part table"));
+            }
+        }
+        let section = self.write_with(set, sbsp, ltmp, Some(runs), collision)?;
+        let wide = runs.iter().map(|r| r.to_wide(|m| self.part_kind(m))).collect();
+        Ok((section, wide))
+    }
+
+    fn write_with(
+        &self,
+        set: &mut TagSet,
+        sbsp: TagId,
+        ltmp: TagId,
+        runs: Option<&[wide::WideRun]>,
+        wide_collision: Option<&level_geo::wide_bsp::WideBsp>,
+    ) -> Result<usize> {
+        // The tree the leaf runs follow: the wide BSP's on a wide level.
+        let tree: &dyn crate::collision::Tree = match wide_collision {
+            Some(w) => w,
+            None => self.collision,
+        };
         let clusters = self.clusters();
         if clusters > 512 {
             return Err(Error::TooBig {
@@ -1122,6 +1221,7 @@ impl Structure<'_> {
         let empty = Section::default();
         for c in 0..clusters {
             let s = self.sections.get(c).unwrap_or(&empty);
+            let run = runs.and_then(|r| r.get(c));
             let at = CLUSTER * c;
             let b = &mut cluster_elements.bytes[at..at + CLUSTER];
             // Section info, as retail fills it. Shadow-casting triangles
@@ -1172,18 +1272,19 @@ impl Structure<'_> {
             put16(b, 0xc, opaque_vertices); // opaque vertices
             put16(b, 0xe, opaque_parts); // opaque parts
             put16(b, 0x12, shadow_triangles as u16); // shadow-casting rigid triangles
-            if !s.indices.is_empty() {
+            if !s.indices.is_empty() || run.is_some_and(|r| !r.parts.is_empty()) {
                 put16(b, 0x16, COMPRESSION_FLAGS);
             }
-            put16(b, 0x24, parts); // subparts
+            // A wide cluster's part table has no subparts, as a twin's.
+            put16(b, 0x24, if run.is_some() { 0 } else { parts }); // subparts
             if s.page.is_some() && self.lightmap_bitmap != TagId::NULL {
                 put16(b, 0x26, LIGHTING_FLAGS);
             }
             // An empty cluster's bounds are inverted, as retail's are.
-            let bounds = if s.vertices.is_empty() {
-                [f32::MAX, -f32::MAX].repeat(3).try_into().expect("6")
-            } else {
-                s.bounds()
+            let bounds = match run {
+                Some(r) if !r.vertices.is_empty() => r.bounds(),
+                _ if s.vertices.is_empty() => [f32::MAX, -f32::MAX].repeat(3).try_into().expect("6"),
+                _ => s.bounds(),
             };
             for (k, v) in bounds.iter().enumerate() {
                 b[0x54 + 4 * k..0x58 + 4 * k].copy_from_slice(&v.to_le_bytes());
@@ -1235,14 +1336,10 @@ impl Structure<'_> {
                 put16(&mut list.bytes, PREDICTED_RESOURCE * k + 2, index);
                 list.tag_id((PREDICTED_RESOURCE * k + 4) as u32, tag);
             }
-            let (block, table) = raw_block(s, |m| {
-                let from = self.materials.get(usize::from(m)).copied().unwrap_or(0);
-                self.templates
-                    .part_kinds
-                    .get(from)
-                    .copied()
-                    .unwrap_or(PART_KIND)
-            });
+            let (block, table) = match run {
+                Some(r) if !r.parts.is_empty() => r.part_table_block(|m| self.part_kind(m)),
+                _ => raw_block(s, |m| self.part_kind(m)),
+            };
             put32(b, 0x2c, block.len() as u32);
             put32(b, 0x30, SECTION as u32);
             put32(b, 0x34, (block.len() - RAW_FRAME - SECTION) as u32);
@@ -1301,7 +1398,7 @@ impl Structure<'_> {
             let c = self.sound.leaves.get(k).copied().unwrap_or(0);
             if usize::from(c) < clusters { c } else { 0 }
         };
-        let lists = crate::leaf_triangles::leaf_triangles(self.collision, self.sections, |k| {
+        let lists = crate::leaf_triangles::leaf_triangles(tree, self.sections, |k| {
             usize::from(leaf_cluster(k))
         });
         let (leaves, leaf_triangles) = crate::leaf_triangles::runs(&lists, leaf_cluster)?;
@@ -1318,7 +1415,7 @@ impl Structure<'_> {
         root.put_f32(0x1c, self.vehicle_limits.0)
             .put_f32(0x20, self.vehicle_limits.1)
             .put_f32(0x1c0, 0.0);
-        root.block(0x2c, self.collision.leaves.len() as u32, leaves);
+        root.block(0x2c, tree.leaf_count() as u32, leaves);
         if !leaf_triangles.is_empty() {
             root.block(
                 0x4c,

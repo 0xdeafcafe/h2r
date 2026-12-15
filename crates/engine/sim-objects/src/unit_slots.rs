@@ -354,7 +354,8 @@ pub async fn unit_pose<H: Callout>(h: &mut H, entry: u32, unit: u32, s: [u32; 3]
             let off = h.read_u16(b.wrapping_add(0x33e)) as i16 as i32 as u32;
             if h.read_u16(off.wrapping_add(b).wrapping_add(0x36)) == 0xffff {
                 esi = l(0x1c);
-                let c = GuestCall::new(BLOCK_SCALE).eax(h.read_u32(l(0x18))).ebx(NONE).esi(esi).edi(edi);
+                // `ecx` is the offset still: `1cc150` pushes it as its out word's slot.
+                let c = GuestCall::new(BLOCK_SCALE).eax(h.read_u32(l(0x18))).ebx(NONE).esi(esi).edi(edi).ecx(off);
                 h.call("unit pose scale 1cc150", c).await;
                 if h.read_u16(l(0x1e)) != 0xffff {
                     let handle = h.read_u32(l(0x1c));

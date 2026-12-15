@@ -26,10 +26,7 @@ pub fn f272a00(cx: &mut AiCx, actor: Handle) -> Option<(u8, u16)> {
 pub fn style_of(cx: &mut AiCx, actor: Handle) -> Option<crate::tags::StyleTag> {
     let script = cx.actor(actor).command_script();
     if script != NONE {
-        let Some(h) = cx.ai.command_scripts.handle_at(script as u16) else {
-            panic!("sim-ai: command script slot {:#x} is free", script & 0xffff);
-        };
-        let c = cx.ai.command_scripts.get(h).expect("live");
+        let c = crate::slot!(cx.ai, command_scripts, script);
         if c.style_set() != 0 {
             return Some(cx.tags.style(c.style_tag()));
         }
@@ -38,10 +35,7 @@ pub fn style_of(cx: &mut AiCx, actor: Handle) -> Option<crate::tags::StyleTag> {
     if squad == NONE {
         return None;
     }
-    let Some(h) = cx.ai.squads.handle_at(squad as u16) else {
-        panic!("sim-ai: squad slot {:#x} is free", squad & 0xffff);
-    };
-    let scenario_squad = cx.ai.squads.get(h).expect("live").scenario_squad();
+    let scenario_squad = crate::slot!(cx.ai, squads, squad).scenario_squad();
     if scenario_squad == -1 {
         return None;
     }

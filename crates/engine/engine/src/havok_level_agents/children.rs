@@ -10,20 +10,24 @@
 //! | 2 | x87: `t = input[+8] * [0x45dbbc]`, then `t + input[+8]` (binary32 stores) | [`widen`] |
 //! | 3 | `[A]->vt[+0x18](relative, t + tolerance, aabb)` | a guest call |
 //! | 4 | byte `[0x461f08]` set: every lane of `\|agent[+0x30] - max\|` and then of `\|agent[+0x20] - min\|` (the mask `0x455940`) not above `t` returns at once (eax 1) | [`within`] |
-//! | 5 | the AABB to `agent + 0x20`; a query array on the frame (128 inline words, capacity `0x80000080`); `[B]->vt[+0x30](aabb, query)` | a guest call |
+//! | 5 | the AABB to `agent + 0x20`; a query array on the frame (128 inline words, capacity `0x80000080`); `[B]->vt[+0x30](aabb, query)` | a guest call; on a wide map the level's box query is [`super::wide::query`] |
 //! | 6 | byte `[0x480398]` set: the linear walk (stale children destroyed and removed in place, then new keys inserted at their query index); clear: the merge (the keys sorted by `0x2e9360`, the children and keys merged into a LIFO array `0x2e93e0`, the agent's array regrown when short and overwritten, the LIFO array freed `0x2e9480`) | [`linear`], [`merge`], [`sort`] |
-//! | 7 | a new key: the container `[[B] + 0xc]`'s `vt[+0x34](key, buffer)`, then the filter `[input + 4]`'s `vt[0](out, input, A, collidable, container, key)`; its byte set: the create callback `(A, collidable, input, [agent + 8])` (`0x2e90f0` inline: `[[input] + 0x18c + 4 (32 type(A) + type(B))]`), clear: the empty agent `0x4805a4` (`0x301a40` inline) | [`child`], [`create`] |
+//! | 7 | a new key: the container `[[B] + 0xc]`'s `vt[+0x34](key, buffer)`, then the filter `[input + 4]`'s `vt[0](out, input, A, collidable, container, key)`; its byte set: the create callback `(A, collidable, input, [agent + 8])` (`0x2e90f0` inline: `[[input] + 0x18c + 4 (32 type(A) + type(B))]`), clear: the empty agent `0x4805a4` (`0x301a40` inline) | [`child`], [`create`]; on a wide map a type 7 key's shape is [`super::wide::child_shape`] |
 //! | 8 | the query array's storage freed when it grew (`[0x480118]->vt[+0x14]`) | [`update`] |
 //!
 //! The array regrowth `0x2d9160` is [`reserve`] over the memory system's
-//! two virtuals. Every virtual is a guest call.
-use guest_layout::entry::{Cx, EntryError, EntryFuture, GuestCall, Ret};
+//! two virtuals. Every virtual is a guest call but the level shape's two on
+//! a wide map ([`super::wide`]).
+use guest_layout::entry::{Cx, EntryError, EntryFuture, FpEffect, GuestCall, Ret};
 use guest_layout::memory::{GuestMemory, MemFault};
 use sim_havok::fp::X87;
 use sim_havok::jacobian::Fpu;
 use sim_havok::mem::{Journal, Words};
 
 use crate::havok_shell::{MXCSR_MASKS, X87_CONTROL};
+
+/// MXCSR's six sticky exception flags.
+pub const MXCSR_FLAGS: u32 = 0x3f;
 
 pub const UPDATE: u32 = 0x002e_96a0;
 /// The create callback the BV-tree agent passes.
@@ -71,7 +75,7 @@ pub const FRAME_BYTES: u32 = KEYS + 4 * INLINE;
 type R<T> = Result<T, MemFault>;
 
 /// The guest's words, for a journal.
-struct GuestWords<'a>(&'a dyn GuestMemory);
+pub(super) struct GuestWords<'a>(pub(super) &'a dyn GuestMemory);
 
 impl Words for GuestWords<'_> {
     fn get(&self, addr: u32) -> Option<u32> {
@@ -99,17 +103,40 @@ impl Frame {
     }
 }
 
+/// The MXCSR an entry's SSE arithmetic runs under: the guest's at entry
+/// (the step's, every exception masked), its flags cleared so that what
+/// the arithmetic raises can be told apart.
+pub fn sse_control(cx: &Cx) -> u32 {
+    cx.mxcsr().unwrap_or(MXCSR_MASKS) & !MXCSR_FLAGS
+}
+
+/// The exception flags an entry's SSE arithmetic left in `after`, for the
+/// CPU's MXCSR ([`FpEffect`]).
+pub fn sse_flags(cx: &Cx, after: u32) {
+    if after & MXCSR_FLAGS != 0 {
+        cx.fp(FpEffect { mxcsr: Some((!0, after & MXCSR_FLAGS)), x87_status: None });
+    }
+}
+
+/// What an entry's x87 instructions left in the status word ([`X87::exit`]).
+pub fn x87_flags(cx: &Cx, x: &X87) {
+    cx.fp(FpEffect { mxcsr: None, x87_status: Some(x.exit()) });
+}
+
 /// `this->vt[slot](args)`, thiscall.
+/// Named for the debug live-in check: every virtual a level agent calls
+/// takes `this` in ecx, which the call sets, and the table lists none of
+/// them (the test in `super`).
 pub async fn vcall(cx: &Cx, f: Frame, this: u32, slot: u32, args: &[u32]) -> Result<u32, EntryError> {
     let target = cx.read(|m| -> R<u32> { m.u32(m.u32(this)?.wrapping_add(slot)) })?;
     let call = GuestCall::new(target).ecx(this).args(args.iter().copied()).reserve(f.reserve);
-    Ok(cx.call(call).await?.eax)
+    Ok(cx.call_as("a level agent's virtual", call).await?.eax)
 }
 
 /// `target(args)`, cdecl.
 pub async fn ccall(cx: &Cx, f: Frame, target: u32, args: &[u32]) -> Result<u32, EntryError> {
     let call = GuestCall::new(target).args(args.iter().copied()).reserve(f.reserve);
-    Ok(cx.call(call).await?.eax)
+    Ok(cx.call_as("a level agent's cdecl callee", call).await?.eax)
 }
 
 /// The memory system's allocate, `vt[+0x10](bytes, 0x12)`.
@@ -178,36 +205,38 @@ fn move12(m: &mut dyn GuestMemory, from: u32, to: u32) -> R<()> {
 }
 
 /// Step 1: `0x2da4d0` with `out` = `rel`, the transposed rotation `B`'s.
-pub fn relative(m: &mut dyn GuestMemory, rel: u32, a: u32, b: u32) -> R<()> {
+pub fn relative(m: &mut dyn GuestMemory, rel: u32, a: u32, b: u32, mxcsr: u32) -> R<u32> {
     let bt = m.u32(b.wrapping_add(8))?.wrapping_add(0x20);
     let at = m.u32(a.wrapping_add(8))?.wrapping_add(0x20);
     let words = GuestWords(m);
     let mut j = Journal::new(&words);
-    let fpu = Fpu { mxcsr: MXCSR_MASKS, control: X87_CONTROL };
-    if sim_havok::gjk::relative(&mut j, rel, bt, at, fpu).is_err() {
+    let fpu = Fpu { mxcsr, control: X87_CONTROL };
+    let Ok(after) = sim_havok::gjk::relative_mxcsr(&mut j, rel, bt, at, fpu) else {
         // Masked, so only memory: a transform unmapped or not 16-aligned,
         // where `movaps` faults.
         return Err(MemFault { addr: bt, len: 0x40, write: false });
-    }
+    };
     let writes = j.finish();
     for (at, w) in writes {
         m.set_u32(at, w)?;
     }
-    Ok(())
+    Ok(after)
 }
 
 /// Step 2: `(t, t + tolerance)` for `t = tolerance * scale`, as the x87
-/// computes them under the game's control word.
-pub fn widen(tolerance: u32, scale: u32) -> (u32, u32) {
+/// computes them under the game's control word (`fld`, `fmul`, `fstp`,
+/// `fld`, `fadd`, `fstp`), and what those six leave in the status word
+/// ([`X87::exit`]).
+pub fn widen(tolerance: u32, scale: u32) -> (u32, u32, (u16, u16)) {
     let mut x = X87::new(X87_CONTROL);
     let t = x.mul32(tolerance, scale);
     let w = t.and_then(|t| x.add32(t, tolerance));
     match (t, w) {
-        (Some(t), Some(w)) => (t, w),
+        (Some(t), Some(w)) => (t, w, x.exit()),
         _ => logging::gap!(
             {
                 let t = (f64::from(f32::from_bits(tolerance)) * f64::from(f32::from_bits(scale))) as f32;
-                (t.to_bits(), ((f64::from(t) + f64::from(f32::from_bits(tolerance))) as f32).to_bits())
+                (t.to_bits(), ((f64::from(t) + f64::from(f32::from_bits(tolerance))) as f32).to_bits(), x.exit())
             },
             "physics.level_agents: the x87 tolerance {tolerance:#x} * {scale:#x} reported a fault under {X87_CONTROL:#x}; host binary64 used"
         ),
@@ -215,12 +244,17 @@ pub fn widen(tolerance: u32, scale: u32) -> (u32, u32) {
 }
 
 /// Step 4, one bound: no lane of `|cached - new|` (`subps`, `andps`) is
-/// above `t` (`cmpltps`, `movmskps & 7`).
-pub fn within(cached: [u32; 4], new: [u32; 4], mask: [u32; 4], t: u32) -> bool {
-    (0..3).all(|i| {
-        let d = (f32::from_bits(cached[i]) - f32::from_bits(new[i])).to_bits() & mask[i];
-        !(f32::from_bits(t) < f32::from_bits(d))
-    })
+/// above `t` (`cmpltps`, `movmskps & 7`), all four lanes computed under
+/// `mxcsr`, which takes their exception flags. An unmasked exception (the
+/// game masks them all) is a gap, answered as not within.
+pub fn within(mxcsr: &mut u32, cached: [u32; 4], new: [u32; 4], mask: [u32; 4], t: u32) -> bool {
+    let pack = |v: [u32; 4]| v.iter().rev().fold(0u128, |a, &w| (a << 32) | u128::from(w));
+    let d = simd::subps(mxcsr, pack(cached), pack(new)).map(|d| d & pack(mask));
+    let lt = d.and_then(|d| simd::cmpps(mxcsr, pack([t; 4]), d, 1));
+    match lt {
+        Ok(lt) => (0..3).all(|i| (lt >> (32 * i)) as u32 == 0),
+        Err(_) => logging::gap!(false, "physics.level_agents: an unmasked SSE exception in the cached AABB test under {:#x}", *mxcsr),
+    }
 }
 
 fn lanes(m: &dyn GuestMemory, at: u32) -> R<[u32; 4]> {
@@ -292,7 +326,7 @@ pub async fn child(cx: &Cx, k: Make, q: u32) -> Result<u32, EntryError> {
     let f = k.frame;
     let (collidable, out, shape_buffer) = (f.at(COLLIDABLE), f.at(OUT), f.at(SHAPE));
     let key = cx.read(|m| m.u32(q))?;
-    let shape = vcall(cx, f, k.container, 0x34, &[key, shape_buffer]).await?;
+    let shape = super::wide::child_shape(cx, f, k.container, key, shape_buffer).await?;
     cx.write(|m| -> R<()> {
         m.set_u32(collidable.wrapping_add(4), key)?;
         m.set_u32(collidable, shape)
@@ -356,7 +390,9 @@ pub async fn local_new(cx: &Cx, f: Frame, local: u32, n: u32, element: u32) -> R
 /// `0x2e9480` on `local` (`0x2faf50` for 48-byte elements): the storage back to the LIFO (`vt[+0x28]` when
 /// it is the last heap block `+0x14` or there is none, else the cursor
 /// moved back), then the data freed when the array grew.
-pub async fn local_free(cx: &Cx, f: Frame, local: u32, element: u32) -> Result<(), EntryError> {
+/// The eax retail returns: the capacity word when the array never grew
+/// (negative, not owned), else the free's.
+pub async fn local_free(cx: &Cx, f: Frame, local: u32, element: u32) -> Result<u32, EntryError> {
     let (n, storage, memory) = cx.read(|m| -> R<(u32, u32, u32)> {
         Ok((m.u32(local.wrapping_add(0x10))?, m.u32(local.wrapping_add(0xc))?, m.u32(MEMORY)?))
     })?;
@@ -374,32 +410,39 @@ pub async fn local_free(cx: &Cx, f: Frame, local: u32, element: u32) -> Result<(
         })?,
     }
     let capacity = cx.read(|m| m.u32(local.wrapping_add(8)))?;
-    if (capacity as i32) >= 0 {
-        let data = cx.read(|m| m.u32(local))?;
-        free(cx, f, data, (capacity & !NOT_OWNED).wrapping_mul(element)).await?;
+    if (capacity as i32) < 0 {
+        return Ok(capacity);
     }
-    Ok(())
+    let data = cx.read(|m| m.u32(local))?;
+    free(cx, f, data, (capacity & !NOT_OWNED).wrapping_mul(element)).await
 }
 
 /// `0x2e96a0` with its frame below `top`. The eax it returns.
 pub async fn update(cx: &Cx, top: u32, agent: u32, a: u32, b: u32, input: u32, create: u32) -> Result<u32, EntryError> {
     let f = Frame::below(cx.entry().esp, top, FRAME_BYTES + 0x10);
     let (rel, aabb, query) = (f.at(REL), f.at(AABB), f.at(QUERY));
-    cx.write(|m| relative(m, rel, a, b))?;
+    let control = sse_control(cx);
+    let after = cx.write(|m| relative(m, rel, a, b, control))?;
     let (tolerance, scale, shape_a) =
         cx.read(|m| -> R<(u32, u32, u32)> { Ok((m.u32(input.wrapping_add(8))?, m.u32(TOLERANCE_SCALE)?, m.u32(a)?)) })?;
-    let (t, wide) = widen(tolerance, scale);
+    let (t, wide, x87) = widen(tolerance, scale);
+    sse_flags(cx, after);
+    cx.fp(FpEffect { mxcsr: None, x87_status: Some(x87) });
     vcall(cx, f, shape_a, 0x18, &[rel, wide, aabb]).await?;
+    let mut sse = control;
     let fresh = cx.read(|m| -> R<Option<([u32; 4], [u32; 4])>> {
         let (min, max) = (lanes(m, aabb)?, lanes(m, aabb.wrapping_add(0x10))?);
         if m.u8(CACHE_ON)? != 0 {
             let mask = lanes(m, ABS_MASK)?;
-            if within(lanes(m, agent.wrapping_add(0x30))?, max, mask, t) && within(lanes(m, agent.wrapping_add(0x20))?, min, mask, t) {
+            if within(&mut sse, lanes(m, agent.wrapping_add(0x30))?, max, mask, t)
+                && within(&mut sse, lanes(m, agent.wrapping_add(0x20))?, min, mask, t)
+            {
                 return Ok(None);
             }
         }
         Ok(Some((min, max)))
     })?;
+    sse_flags(cx, sse);
     let Some((min, max)) = fresh else {
         return Ok(1);
     };
@@ -411,7 +454,7 @@ pub async fn update(cx: &Cx, top: u32, agent: u32, a: u32, b: u32, input: u32, c
         m.set_u32(query.wrapping_add(8), NOT_OWNED | INLINE)?;
         m.u32(b)
     })?;
-    vcall(cx, f, tree, 0x30, &[aabb, query]).await?;
+    super::wide::query(cx, f, tree, aabb, query).await?;
     let (is_linear, container, manager) = cx.write(|m| -> R<(bool, u32, u32)> {
         let linear = m.u8(LINEAR)? != 0;
         let container = m.u32(tree.wrapping_add(0xc))?;
@@ -638,7 +681,8 @@ async fn merge(cx: &Cx, k: Make, agent: u32, query: u32) -> Result<(), EntryErro
         }
         Ok(())
     })?;
-    local_free(cx, f, local, CHILD_BYTES).await
+    local_free(cx, f, local, CHILD_BYTES).await?;
+    Ok(())
 }
 
 /// A made child: its agent at `+8`, then its key (read again) at `+0`.

@@ -10,6 +10,9 @@ doc = ["engine/sim-collision/collision-queries.md"]
 
 [dependencies]
 sim-collision.workspace = true
+# The neutral collision writer (`wide_twin::Writer`) implements
+# `level_geo::entry::CollisionWriter`.
+level-geo = { path = "../level-geo" }
 mopp = { path = "../../formats/mopp" }
 sim-core.workspace = true
 runtime.workspace = true
