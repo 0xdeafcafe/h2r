@@ -6,8 +6,8 @@ docs/images/** filter=lfs diff=lfs merge=lfs -text
 *.jpeg filter=lfs diff=lfs merge=lfs -text
 *.webp filter=lfs diff=lfs merge=lfs -text
 *.gif filter=lfs diff=lfs merge=lfs -text
-# ick's About photo is compiled in (include_bytes!) and the owner's logo is
-# read as a picture (app_icon::ick::LOGO_PATH), so both stay real files.
+# ick embeds both defaults with include_bytes! even in checkouts without LFS.
+crates/apps/app-icon/assets/ick.png -filter -diff -merge binary
 crates/apps/studio/assets/about/*.jpg -filter -diff -merge binary
 crates/apps/studio/assets/about/*.png -filter -diff -merge binary
 content/announcer/*.wav filter=lfs diff=lfs merge=lfs -text
