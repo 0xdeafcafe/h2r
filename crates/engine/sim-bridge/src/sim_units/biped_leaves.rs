@@ -15,6 +15,7 @@
 //! | `10cf50` | `ecx` item | `al` | `item::flags::held` | |
 //! | `10ca00` | stack: out; `ret 4` | `al` | `item::flags::first_counted` | `baeb0`, at `E-18` |
 //! | `10ccc0` | `eax` item | | `item::flags::refresh` | `15e300`, at `E-c` |
+//! | `10b010` | `esi` item, `xmm6` scale, stack: a, b; `ret 8` | | `item::push::push` | `b7740`, `1c4b00`, `b9b90`, `b7360`, `bba20`, at `E-14` |
 //!
 //! Each answers every caller, lifted or Rust; no entry runs a lifted body.
 //! The biped's state 3 step (`state3_step`), seat aim (`movement_input`)
@@ -25,7 +26,7 @@ use guest_layout::entry::{Cx, EntryFuture, EntryResult, Ret};
 use guest_layout::points;
 use hooks::Builder;
 use sim_objects::biped::{clearance, fallback, seat_aim, state_steps};
-use sim_objects::item::{flags, upright};
+use sim_objects::item::{flags, push, upright};
 use sim_objects::unit_update::anim_notice;
 
 use super::kernels::Rt;
@@ -34,7 +35,7 @@ use super::kernels::Rt;
 pub const LABEL: &str = "biped leaves: typed";
 
 /// The points whose lifted bodies these replace.
-pub const REPLACED: [&points::Point; 10] = [
+pub const REPLACED: [&points::Point; 11] = [
     &points::BIPED_CLEARANCE,
     &points::BIPED_STATE_FALLBACK,
     &points::BIPED_STATE4_FINISH,
@@ -45,6 +46,7 @@ pub const REPLACED: [&points::Point; 10] = [
     &points::ITEM_HELD,
     &points::ITEM_FIRST_COUNTED,
     &points::ITEM_FLAGS_REFRESH,
+    &points::ITEM_PUSH,
 ];
 
 /// The guest functions the kernels call.
@@ -74,6 +76,10 @@ pub const GUEST_CALLS: &[u32] = &[
     flags::addr::B9B90,
     flags::addr::NEXT,
     flags::addr::NOTICE,
+    push::addr::SET_VELOCITY,
+    push::addr::C4B00,
+    push::addr::WAKE,
+    push::addr::WAKE_POST,
 ];
 
 /// `df5f0 (object: eax, out: ecx; height, radius: stack)`; `ret 8`.
@@ -160,6 +166,16 @@ pub async fn refresh_entry(cx: Cx) -> EntryResult {
     Ok(Ret::new(eax, 0))
 }
 
+/// `10b010 (item: esi, scale: xmm6; a, b: stack)`; `ret 8`.
+pub async fn push_entry(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let (a, b) = (f32::from_bits(cx.arg(0)?), f32::from_bits(cx.arg(1)?));
+    let scale = f32::from_bits(e.xmm_hi[3] as u32);
+    let mut rt = Rt::new(&cx, e.esp.wrapping_sub(0xc));
+    let eax = push::push(&mut rt, e.esp, e.esi, scale, a, b, e.ebx, e.edi).await;
+    Ok(Ret::new(eax, 8))
+}
+
 /// The entries run no guest body: [`REPLACED`]'s guest code is left out
 /// of the lift.
 pub(crate) fn install(b: &mut Builder) {
@@ -173,4 +189,5 @@ pub(crate) fn install(b: &mut Builder) {
     b.raw().implement_async(&points::ITEM_HELD, LABEL, |cx| -> EntryFuture { Box::pin(held_entry(cx)) }).replaces_guest();
     b.raw().implement_async(&points::ITEM_FIRST_COUNTED, LABEL, |cx| -> EntryFuture { Box::pin(first_counted_entry(cx)) }).replaces_guest();
     b.raw().implement_async(&points::ITEM_FLAGS_REFRESH, LABEL, |cx| -> EntryFuture { Box::pin(refresh_entry(cx)) }).replaces_guest();
+    b.raw().implement_async(&points::ITEM_PUSH, LABEL, |cx| -> EntryFuture { Box::pin(push_entry(cx)) }).replaces_guest();
 }

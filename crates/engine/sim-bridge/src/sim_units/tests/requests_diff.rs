@@ -858,3 +858,46 @@ mod item_flags {
         }
     }
 }
+
+// Items: `10b010`. The harness starts `xmm6` at 0 on both sides.
+
+mod item_push {
+    use super::*;
+    use crate::lifted_diff::fill;
+    use crate::sim_units::biped_leaves;
+    use sim_objects::item::push::addr as pu;
+
+    fn e_push(cx: Cx) -> EntryFuture {
+        Box::pin(biped_leaves::push_entry(cx))
+    }
+
+    #[test]
+    fn the_typed_push_matches_10b010() {
+        if Image::get().is_none() {
+            return;
+        }
+        for seed in 1..=300u32 {
+            let mut r = Rng::new(seed);
+            let Some(mut writes) = super::world(&mut r) else { return };
+            fill(&mut writes, BODY + 0x70, 0x18, &mut r);
+            writes.push((STACK - 0x20, vec![0; 0x20]));
+            put(&mut writes, pu::SMALL, image_word(pu::SMALL)?);
+            let mut b9b90 = Stub::new(pu::B9B90, 1, 4, r.next());
+            b9b90.edx_low = true;
+            // `1c4b00` writes the velocity back (one word changed at times).
+            let mut back = Stub::new(pu::C4B00, 2, 8, r.next());
+            back.effect = Some((STACK - 0xc + 4 * (r.next() % 3), r.pick(&[0, 0, 0x4000_0000])));
+            let stubs = [Stub::new(pu::SET_VELOCITY, 1, 4, r.next()), back, b9b90, Stub::new(pu::WAKE, 0, 0, r.next()), Stub::new(pu::WAKE_POST, 0, 0, r.next())];
+            let item = r.pick(&[UNIT, UNIT, NONE]);
+            let case = Case {
+                point: 0x0010_b010,
+                writes: &writes,
+                regs: Regs { esi: item, ebx: r.next(), edi: r.next(), edx: r.next(), ..Default::default() },
+                stack: &[r.float().to_bits(), r.float().to_bits()],
+                stubs: &stubs,
+                watch: &[(STACK - 0xc, 0xc)],
+            };
+            check_balanced(&format!("10b010 seed {seed}"), &case, &e_push, 0);
+        }
+    }
+}

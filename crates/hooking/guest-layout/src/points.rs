@@ -3658,6 +3658,9 @@ points! { ALL;
     ITEM_FIRST_COUNTED @ 0x0010_ca00: [fn(out: stack 0) -> al ret 4], Hot; "docs/engine/sim-objects/object-update.md";
     /// The item's flag bit 3 refreshed, and a type 2 item's notice.
     ITEM_FLAGS_REFRESH @ 0x0010_ccc0: [fn(item: eax) ret 0], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The item's push: a velocity from its frame by `xmm6`, `a` and `b`, set,
+    /// and the item woken when it moves.
+    ITEM_PUSH @ 0x0010_b010: [fn(item: esi, a: stack 0, b: stack 1) ret 8], Hot; "docs/engine/sim-objects/object-update.md";
     /// Fills the physics step's input record (`0x1e68a0`) and, by the
     /// state, its fields `+44`, `+48`, `+4c`.
     BIPED_PHYSICS_INPUT @ 0x000d_d0d0: [fn(object: stack 0, record: stack 1, flag: stack 2) ret 12], Hot; "docs/engine/sim-objects/object-update.md";
