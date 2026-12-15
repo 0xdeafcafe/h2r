@@ -1064,6 +1064,53 @@ points! { ALL;
     CREATURE_PROBE_PLACEMENT_NEW @ 0x000b_7930: [fn(placement: esi, definition: stack 0, owner: stack 1, source: stack 2) ret 12], Optional; "docs/live/actor-net/notes/creature-entity.md";
     /// Allocate and place an object from a placement record.
     CREATURE_PROBE_OBJECT_NEW @ 0x000b_7b40: [fn(placement: stack 0) -> eax ret 4], Optional; "docs/live/actor-net/notes/creature-entity.md";
+    // Object creation's callees (docs/engine/sim-bridge/lifted-to-rust-map.md, "Object creation").
+    /// The placement's fixup before creation, when its `+18` bit 4 is clear.
+    OBJECT_PLACEMENT_FIXUP @ 0x0010_8a40: [fn(placement: ebx) ret 0]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// The preparation `b7b40` runs for types 0, 1, 7, 11 and 12 (type in `ecx`, its bit in `edx`, the descriptor in `esi`).
+    OBJECT_NEW_KIND_PREPARE @ 0x0014_6bf0: [opaque]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// The query whose answer is body `+4` bit 31 of a new object; it takes two out pointers in `b7b40`'s frame.
+    OBJECT_NEW_FLAG_QUERY @ 0x000b_f9a0: [fn(object: ecx, a: stack 0, b: stack 1) -> al ret 8]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// The notice an object's change of state sends (object in `esi`).
+    OBJECT_ANNOUNCE @ 0x000b_8b70: [fn(object: esi) ret 0]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// Look an animation graph up into a record: the model tag in `edx`, the record in `esi`, the graph in `edi`.
+    ANIMATION_GRAPH_FIND @ 0x001c_b0d0: [fn(tag: edx, record: esi, graph: edi, flag: stack 0) -> al ret 4]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// Release the animation record `ANIMATION_RECORDS_INIT` built.
+    ANIMATION_RECORDS_RELEASE @ 0x001c_b0a0: [fn(record: eax) ret 0]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// Size one block of an object's body: the field's offset, the size and the alignment.
+    OBJECT_BLOCK_RESERVE @ 0x000b_c380: [fn(object: eax, field: stack 0, size: stack 1, align: stack 2) -> al ret 12]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// The check of a placement's tag that ends `b7b40`'s block sizing; zero fails the creation.
+    OBJECT_NEW_TAG_READY @ 0x001c_3930: [fn(tag: ecx) -> al ret 0]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// The type delete dispatch `b7b40` runs when the type new refuses.
+    OBJECT_TYPE_DELETE @ 0x0010_8bf0: [fn(object: ebx) ret 0]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// Apply the placement's word `+c` to a new object.
+    OBJECT_PLACEMENT_C_APPLY @ 0x000b_a540: [fn(object: eax, word: ecx) ret 0]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// Apply the placement's word `+ac` to a new object.
+    OBJECT_PLACEMENT_AC_APPLY @ 0x000b_a590: [fn(object: stack 0, word: stack 1) ret 8]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// Apply the placement's word `+74` and its block `+78` to a new object.
+    OBJECT_PLACEMENT_74_APPLY @ 0x000b_e240: [fn(block: ecx, word: edx, object: stack 0, word2: stack 1, block2: stack 2) ret 12]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// Start a new object's animation, when its body names a graph (`+12a`).
+    OBJECT_ANIMATION_NEW @ 0x000b_a3d0: [fn(object: eax) ret 0]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// Refresh an object (`b7b40`, the transforms, the machine).
+    OBJECT_REFRESH @ 0x000b_d020: [fn(object: stack 0) ret 4]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// Find an object's location into the record at `edi`; `al` whether one was found.
+    OBJECT_LOCATE @ 0x000b_f510: [fn(object: stack 0, location: edi) -> al ret 4]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// Connect an object at a location record (none: find one).
+    OBJECT_CONNECT @ 0x000b_8600: [fn(object: stack 0, location: stack 1) ret 8]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// A notice `b7b40` sends a new object after its wake.
+    OBJECT_NEW_NOTIFY_A @ 0x000b_8890: [fn(object: stack 0) ret 4]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// The notice after `OBJECT_NEW_NOTIFY_A` (object in `esi`).
+    OBJECT_NEW_NOTIFY_B @ 0x000b_e690: [fn(object: esi) ret 0]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// The type dispatch `b7b40` runs once the new object is set up.
+    OBJECT_TYPE_NEW_NOTIFY @ 0x0010_8b80: [fn(object: ebx) ret 0]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// Start an effect on an object: the object in `edx`, the point in `ebx`, the effect tag and three words on the stack.
+    EFFECT_AT_OBJECT @ 0x0017_6780: [fn(object: edx, at: ebx, effect: stack 0, a: stack 1, b: stack 2, c: stack 3) ret 16]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// Free the rasterizer entries a new object's index owns.
+    OBJECT_RASTER_ENTRIES_FREE @ 0x0002_e1e0: [fn(object: eax) ret 0]; "docs/engine/sim-bridge/sim-render-split.md";
+    /// The last notice of `b7b40` (object in `edx`).
+    OBJECT_NEW_NOTIFY_C @ 0x0010_9390: [fn(object: edx) ret 0]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// Whether a new object that keeps body `+4` bit 17 is deleted again.
+    OBJECT_NEW_DELETE_GATE @ 0x000b_8820: [fn() -> al ret 0]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
     /// Apply an object transform and update its placement in the world.
     CREATURE_PROBE_OBJECT_POSITION @ 0x000b_75a0: [fn(position: eax, forward: ecx, up: edx, object: stack 0, a: stack 1, b: stack 2) ret 12], Optional; "docs/live/actor-net/notes/creature-entity.md";
     /// Select replica physics for an object at its initial placement.
