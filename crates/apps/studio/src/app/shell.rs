@@ -705,7 +705,7 @@ impl App {
                 .session
                 .as_ref()
                 .map_or_else(|| "HUD".to_owned(), |s| s.name.clone()),
-            Doc::Rules => self.rules.title.clone(),
+            Doc::Rules => self.rules.display_name(),
             Doc::Skulls => "Skulls".to_owned(),
             Doc::Campaigns => "Campaigns".to_owned(),
             Doc::GameContent => "Game content".to_owned(),

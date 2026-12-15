@@ -522,6 +522,11 @@ pub(super) fn field_menu<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str) -> O
     dropdown(ui, text, id, tip, Some(ui.content_region_avail()[0]), || false, || {})
 }
 
+/// [`field_menu`] `width` wide, for a form whose fields share one width.
+pub(super) fn field_menu_w<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, width: f32) -> Option<PopupToken<'ui>> {
+    dropdown(ui, text, id, tip, Some(width.min(ui.content_region_avail()[0])), || false, || {})
+}
+
 fn dropdown<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, field_width: Option<f32>, drag_over: impl FnOnce() -> bool, prepare: impl FnOnce()) -> Option<PopupToken<'ui>> {
     let label = format!("{text}###{id}");
     let list = format!("##{id}-list");

@@ -674,6 +674,28 @@ impl RulesEditor {
         Ok(())
     }
 
+    /// What the tab and the page head call the script: a built-in's or an
+    /// example's label as it was opened ("Slayer (built in)"), else the
+    /// name its `rules "Name"` line declares, else its title.
+    pub fn display_name(&self) -> String {
+        if self.is_starter() {
+            return self.title.clone();
+        }
+        declared_name(&self.text).unwrap_or_else(|| self.title.clone())
+    }
+
+    /// What a first Save names the script's file after: a script with no
+    /// file and no starter behind it (one made by `rules.open {source}`)
+    /// goes by its declared name, else by its title.
+    pub fn save_name(&self) -> String {
+        if self.path.is_none() && !self.is_starter() {
+            if let Some(name) = declared_name(&self.text) {
+                return name;
+            }
+        }
+        self.title.clone()
+    }
+
     /// A built-in or example script, opened and not yet saved anywhere:
     /// its Save writes a copy (`ui/game_script.rs`, **Save a copy**).
     pub fn is_starter(&self) -> bool {
@@ -1283,6 +1305,13 @@ pub enum DiskPoll {
     Took,
     /// The file and the buffer both changed: [`RulesEditor::conflict`].
     Asked,
+}
+
+/// The name a script declares on its `rules "Name"` line.
+pub fn declared_name(src: &str) -> Option<String> {
+    let rest = src.lines().map(str::trim_start).find_map(|l| l.strip_prefix("rules \""))?;
+    let name = rest.split('"').next()?.trim();
+    (!name.is_empty()).then(|| name.to_owned())
 }
 
 /// A script's file name from its title: the name before any

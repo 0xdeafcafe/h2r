@@ -147,16 +147,7 @@ pub fn game_type_page(
 ) {
     replace_dialog(ui, app);
     let lens = app.game_setup.game_type.lens;
-    let labels: Vec<String> =
-        Lens::ALL.iter().map(|l| if app.game_type_dirty(*l) { format!("{} \u{2022}", l.label()) } else { l.label().to_owned() }).collect();
-    let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
-    let at = Lens::ALL.iter().position(|l| *l == lens).unwrap_or(0);
-    if let Some(i) = controls::segmented(ui, &labels, "game-type-lens", at) {
-        actions.push(Action::GameSetup(SetupAction::Lens(Lens::ALL[i])));
-    }
-    ui.set_item_tooltip("Rules and Presets are one file and save together; Map setup saves the map's own");
-    ui.same_line();
-    ui.text_disabled(theme::fit(ui, &app.rules.title, ui.content_region_avail()[0]));
+    head(ui, app, lens, actions);
     match lens {
         Lens::Rules => window(ui, app, fonts, dialogs),
         Lens::Presets => {
@@ -168,6 +159,68 @@ pub fn game_type_page(
             crate::ui::game_setup::map_setup_lens(ui, app, st, actions);
         }
     }
+}
+
+/// The page head: the game type's name, the lenses and Save at its right;
+/// then, under it, whether the lens in front is saved and where Save
+/// writes. Rules and Presets are one file and save together; Map setup
+/// saves the map's own.
+fn head(ui: &Ui, app: &mut App, lens: Lens, actions: &mut Vec<Action>) {
+    use controls::drawer::{Act, Segment};
+    use controls::page_head::{GAP, acts_width, filter_width};
+    let file = matches!(lens, Lens::Rules | Lens::Presets);
+    let save = if file && app.rules.is_starter() { "Save a copy" } else { "Save" };
+    let save = format!("{} {save}", icon::SAVE);
+    let refusal = app.game_type_save_refusal(lens);
+    let tip = match lens {
+        Lens::Rules | Lens::Presets if app.rules.is_starter() => {
+            "Save this built-in game type as your own copy in the package: its rules and presets together (Cmd+S)"
+        }
+        Lens::Rules | Lens::Presets => "Save the game type's file: its rules and its presets together (Cmd+S)",
+        Lens::MapSetup => "Save the map setup to the open map's own file (Cmd+S)",
+    };
+    let acts = [Act::button(&save, "game-type-save", theme::ButtonKind::Primary).off(refusal.as_deref()).tip(tip)];
+    let options: Vec<Segment<'_>> = Lens::ALL.iter().map(|l| (l.label(), None)).collect();
+    let at = Lens::ALL.iter().position(|l| *l == lens).unwrap_or(0);
+    let right = filter_width(ui, &options) + GAP + acts_width(ui, &acts);
+    let title = app.rules.display_name();
+    let mut band = controls::page_head(ui, (icon::SWORDS, theme::DIM), &title, "Game type", right);
+    let picked = band.filter("game-type-lens", &options, at);
+    let pressed = band.acts(&acts);
+    band.end();
+    if let Some(i) = picked {
+        actions.push(Action::GameSetup(SetupAction::Lens(Lens::ALL[i])));
+    }
+    if pressed == Some(0) {
+        actions.push(match lens {
+            Lens::Rules | Lens::Presets => Action::SaveRules,
+            Lens::MapSetup => Action::GameSetup(SetupAction::SaveLens(Lens::MapSetup)),
+        });
+    }
+    // The Rules lens says the same on its own status row.
+    if lens == Lens::Rules {
+        return;
+    }
+    let mut parts = Vec::new();
+    let unsaved = |what: &str| (format!("{what} unsaved"), theme::WARN);
+    match lens {
+        // A game type with no map setup has nothing to say here.
+        Lens::MapSetup if app.game_type_info().map_mode.is_none() => {}
+        Lens::MapSetup if app.game_type_dirty(Lens::MapSetup) => parts.push(unsaved("Map setup")),
+        Lens::MapSetup => parts.push(("Map setup saved".to_owned(), theme::DIM)),
+        _ if app.game_type_dirty(Lens::Presets) => parts.push(unsaved("Rules and presets")),
+        _ if app.rules.path.is_none() => parts.push(("Not saved".to_owned(), theme::DIM)),
+        _ => parts.push(("Saved".to_owned(), theme::DIM)),
+    }
+    if file {
+        let place = match app.rules_save_place() {
+            Some(p) if p.copy => format!("Save writes a copy: {} in {}", p.file, p.package),
+            Some(p) => format!("Save writes {} in {}", p.file, p.package),
+            None => "No edit target yet: the first Save asks for a package".to_owned(),
+        };
+        parts.push((place, theme::DIM));
+    }
+    controls::stat_line(ui, &parts);
 }
 
 const REPLACE_POPUP: &str = "Unsaved script###rules-replace";
@@ -344,7 +397,7 @@ fn spike(ui: &Ui, app: &mut App, fonts: &Fonts) {
     }
 }
 
-/// The controls in groups: the file (New, Open, Save), the text (Symbols,
+/// The controls in groups: the file (New, Open; Save is the page head's), the text (Symbols,
 /// Back, Format, Rename), where it goes (Export, Open in) and the game (the
 /// reload mode, Reload in game, Reload on save). A narrow window puts
 /// Format, Rename, Export and Open in under **More**, and the game group
@@ -359,20 +412,8 @@ fn toolbar(ui: &Ui, app: &mut App, fonts: &Fonts, dialogs: bool) {
         open(app, &path);
     }
     ui.set_item_tooltip("Open a .rules file");
-    ui.same_line();
-    // A built-in or example script, untouched or not, is no file of the
-    // user's: its Save writes a copy into the package.
-    let starter = app.rules.is_starter();
-    let save = if starter { "Save a copy" } else { "Save" };
-    if controls::ghost(ui, &format!("{} {save}", icon::SAVE), "rules-save") {
-        app.dispatch(crate::app::Action::SaveRules);
-    }
-    ui.set_item_tooltip(match (starter, app.rules.reload_on_save) {
-        (true, true) => "Save this built-in script as your own copy in the package, and reload it into the game (Cmd+S)",
-        (true, false) => "Save this built-in script as your own copy in the package (Cmd+S)",
-        (false, true) => "Save the script and reload it into the game (Cmd+S)",
-        (false, false) => "Save the script (Cmd+S)",
-    });
+    // Save is the page head's: a built-in or example script, untouched or
+    // not, is no file of the user's, and its Save writes a copy.
 
     controls::strip_rule(ui);
     symbols_picker(ui, app);

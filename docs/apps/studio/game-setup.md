@@ -51,15 +51,17 @@ Game content (the whole bench)
 +-------------------------------------------------------------------------------+
 
 Game type page: Team Rush
-+---------------------------------------------------------------+
-| [Rules | Presets | Map setup]   Team Rush                      |
-| [Save] Unsaved changes                                        |
-| PRESETS (3)          | Long rush  2 values [▶ Playtest] [Export…] [⋯] |
-| ▌Long rush 2 values  | Name  [Long rush]   About [            ]     |
-|  Rush      1 value   | ── Scoring ──  Score limit [50]  0 to 255  |
-| [+ New preset]       | ── Script options ──                       |
-| [Import .h2variant…] |                                            |
-+---------------------------------------------------------------+
++-------------------------------------------------------------------------------+
+| ⚔ Team Rush  Game type                [Rules|Presets|Map setup]  [Save]       |
+| Rules and presets unsaved · Save writes rules/team_rush.rules in rules-example |
+| PRESETS (3)          | Long rush  5 values  [▶ Playtest] [Export…] [⋯]         |
+| ▌Long rush 5 values  | Name   [Long rush        ]                              |
+|  Rush      1 value   | About  [                 ]                              |
+| [+ New preset]       | ⌄ Match options 5    Score to win [50]                   |
+| [Import .h2variant…] | ⌄ Player options 9   Shields [Overshields ⌄]  Motion (○) |
+|                      | › Team options 3                                         |
+|                      | ⌄ Weapon options 8   Starting weapon [Magnum ⌄]          |
++-------------------------------------------------------------------------------+
 
 Firefight editor (Map home)          Siege editor (Map home)
 +--------------------------------+   +--------------------------------+
@@ -260,9 +262,17 @@ loads; a failed save keeps it. The request waits whole
 (`game_type::Held`): its lens opens only once the script is replaced, and
 Cancel puts back the page and lens it came from.
 
-The Rules lens's header shows where Save writes (`App::rules_save_place`):
-the opened file when it is in the edit target, else **Opened from** the
-file read and **Save copy to** `rules/<name>` in the target.
+The page head holds the game type's name, the lenses and **Save**
+(`game_script::head`); the Rules toolbar has no Save of its own. Under the
+head a status line gives the lens's state (**Rules and presets unsaved**,
+**Not saved**, **Saved**; **Map setup unsaved** or **saved**) and where
+Save writes (`App::rules_save_place`): the opened file when it is in the
+edit target, else a copy at `rules/<name>` in the target.
+
+A game type opened from text (`rules.open` with `source`) is named by its
+`rules "Name"` line until it has a file (`RulesEditor::display_name`):
+its tab reads that name, and its first Save writes `<name>.rules`
+(`RulesEditor::save_name`).
 
 ### Presets lens
 
@@ -273,9 +283,9 @@ is written back into that text (`Preset` → `rules::preset::render` →
 
 | Area | Holds |
 |---|---|
-| Head | **Save** and the file's state, **Unsaved changes** or **Saved** |
+| Head | the page head: the game type's name, the lenses, **Save**; the status line under it |
 | List | the presets in source order, each with how many values it sets (its about as its tooltip); **New preset** (a free name, nothing set; off at 32 presets) and **Import .h2variant...** |
-| Form | the preset's name and value count, **Playtest**, **Export .h2variant...** and **⋯** (**Duplicate**, **Delete...**, which asks first); **Name** (Enter renames) and **About**; the record's settings by page (`Schema::pages_for`): a switch for a setting whose two values are Off and On (No and Yes, Disabled and Enabled), a menu of the values the game offers, a number field without the disc; then the script's own options |
+| Form | the preset's name and value count, **Playtest**, **Export .h2variant...** and **⋯** (**Duplicate**, **Delete...**, which asks first); **Name** (Enter renames) and **About**; the record's settings in the variant's sections (`Schema::pages_for`), each a fold that opens when it holds a value the preset sets; then **Script options** |
 
 The form is a `variants::VariantEditor` over the record the preset makes
 (`variants::game_type::record_for_preset`, opened with
@@ -283,17 +293,26 @@ The form is a `variants::VariantEditor` over the record the preset makes
 preset's lines (`game_type::preset_of`), refusing a change the preset
 cannot hold.
 
+Each setting gets the control its values call for (`game_presets::control_of`):
+
+| Setting | Control | Read from |
+|---|---|---|
+| two values, off and on | switch | the disc's choices; else `rules::settings::TABLE`'s `Bool`, or bounds `0..=1` |
+| named values (shields, weapons, vehicle sets, respawn modifier) | menu of the names | the disc's choices; else the table's `Choice` names, a value it does not name shown as `N (unnamed)` |
+| a real number | number field, the unit in its label (**Time limit (seconds)**) | the rest |
+
 A number field keeps what is typed, one draft per setting
 (`PresetsPage::drafts`), and commits it on Enter, Tab or a click
-elsewhere; Escape puts back the value. Beside the field it says the
-values the setting holds (`0 to 255`, `presets::setting_bounds`). Text
-that is not one of them stays at its field with why and blocks Save,
+elsewhere; Escape puts back the value. It shows no range until it
+refuses a value: text outside what the setting holds
+(`presets::setting_bounds`) stays at its field with why and blocks Save,
 Export and Playtest until corrected.
 
-Without the disc's definitions,
-settings no source names sit under **Advanced > Unidentified settings**,
-and the settings note says how they were read
-(`editor_core::variant_sources::NO_DISC`).
+Without the disc's definitions the sections are the built-in model's
+(`variants::schema::FALLBACK_SECTIONS`, one per setting:
+`fallback_section`), settings no source names sit in a closed
+**Unidentified settings** fold, and the settings note says how they were
+read (`editor_core::variant_sources::NO_DISC`).
 
 Each change is one step of the lens's own history (`PresetsPage::steps`):
 Edit > Undo and Redo, and Cmd+Z, while the lens is in front put back the
