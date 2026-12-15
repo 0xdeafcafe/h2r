@@ -224,6 +224,7 @@ impl Key {
         Some(Bsp {
             addr,
             header,
+            origin: super::Origin::Guest,
             hash,
             fingerprint: consts.fingerprint(hash),
             mapped_overhead,

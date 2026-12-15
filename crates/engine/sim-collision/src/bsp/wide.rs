@@ -31,14 +31,21 @@
 //! holds in a narrower field, and every value [`Bsp::decode`] derives
 //! (a node's plane and bad bits, a plane's axis, a ring's range), and
 //! refuses by name ([`Narrow`], `geo: <record>: <field> <value>`).
+//!
+//! [`Bsp::from_wide`] builds a queryable BSP from one BSP of a block, with
+//! no guest bytes behind it ([`Origin::Wide`]);
+//! [`crate::wide_level`] installs a level's and keeps the ids of its hits.
 use super::store::{ALIGN, Layout, MAGIC, Primary, span};
 use super::{
-    BAD, BAD_CHILD, BAD_PLANE, Bsp, LEAF, Leaf, MAX_RING, NONE, Node, Node2d, Ref, RingEdge,
-    Surface, block, half, pick, word,
+    BAD, BAD_CHILD, BAD_PLANE, Bsp, Consts, HASH_SEED, HEADER_WORDS, LEAF, Leaf, MAX_RING, NONE,
+    Node, Node2d, Origin, Ref, RingEdge, Surface, block, half, hash, pick, projection_axes, ref_row,
+    ring, word,
 };
 use crate::{Bail, GuestRead};
 use level_geo::ids::{check, widen_u16};
+use sim_core::lanes::compared1;
 use std::ops::Range;
+use std::sync::RwLock;
 
 pub use level_geo::{GeoLimits, Narrow};
 
@@ -128,6 +135,13 @@ impl Bsp {
     /// and its guest edge and vertex blocks widened. A guest read that
     /// faults is the error.
     pub fn wide(&self, g: &impl GuestRead) -> Result<WideBsp, Bail> {
+        if self.is_wide() {
+            // Its edges and vertices stayed in the block it was built from.
+            return Err(crate::data_bail(
+                "Bsp::wide",
+                format_args!("{:#010x} was built from a collision block", self.addr),
+            ));
+        }
         let mut rings = Vec::new();
         let mut surfaces = Vec::with_capacity(self.surfaces.len());
         for (index, s) in self.surfaces.iter().enumerate() {
@@ -332,12 +346,7 @@ fn decode_bsp(
     check("bsp", "planes", planes.into(), limits.planes.into())?;
     check("bsp", "edges", edges.into(), limits.edges.into())?;
     check("bsp", "vertices", vertices.into(), limits.vertices.into())?;
-    // The decoded layout's own widths: a node child with bit 23 set is a
-    // leaf, below it a node; a leaf's index is the child's low 23 bits,
-    // all ones none; a leaf names its first reference in 23 bits.
-    check("bsp", "nodes", nodes.into(), LEAF.into())?;
-    check("bsp", "leaves", leaves.into(), (LEAF - 1).into())?;
-    check("bsp", "references", refs.into(), LEAF.into())?;
+    check_widths(nodes, leaves, refs)?;
 
     let len = bytes.len() as u64;
     let base = u64::from(offset);
@@ -370,6 +379,15 @@ fn decode_bsp(
     };
     check_bsp(&bsp)?;
     Ok(bsp)
+}
+
+/// The decoded layout's own widths: a node child with bit 23 set is a
+/// leaf, below it a node; a leaf's index is the child's low 23 bits, all
+/// ones none; a leaf names its first reference in 23 bits.
+fn check_widths(nodes: u32, leaves: u32, refs: u32) -> Result<(), Narrow> {
+    check("bsp", "nodes", nodes.into(), LEAF.into())?;
+    check("bsp", "leaves", leaves.into(), (LEAF - 1).into())?;
+    check("bsp", "references", refs.into(), LEAF.into())
 }
 
 /// Is `index` one of `count` records, or none?
@@ -450,5 +468,97 @@ fn check_bsp(bsp: &WideBsp) -> Result<(), Narrow> {
     Ok(())
 }
 
+/// Ring bytes, raw edges first, within which a wide BSP packs its short
+/// rings into groups ([`ring::Rings::new`]): the map budget a guest
+/// decode packs within, so both make the same groups.
+const WIDE_RING_BUDGET: u64 = crate::world::MAP_BUDGET;
+
+impl Bsp {
+    /// A queryable BSP from a collision block's record, with no guest
+    /// bytes behind it ([`Origin::Wide`]). The kernels read it as they read
+    /// a guest decode: the same columns, every ring cached.
+    ///
+    /// What a guest decode takes from the guest is made here:
+    ///
+    /// - the address: `name`, the guest pointer of the empty header the
+    ///   guest keeps for it, or none (0);
+    /// - the header: all zero, the empty header's counts with no block
+    ///   pointers, so nothing reads guest edges or vertices;
+    /// - the source hash: FNV-1a over the record's columns
+    ///   ([`WideBsp::source_hash`]), and the fingerprint from it and
+    ///   `consts`;
+    /// - each reference's projection row and pick flags: recomputed from
+    ///   its plane and flip under `consts.zero`, as [`Bsp::decode`] makes
+    ///   them, whatever the record holds;
+    /// - the projection table: `consts.projection`.
+    ///
+    /// `consts` is the image's ([`Consts`]), so a wide BSP answers as the
+    /// guest decode of the same records would. The record is checked as
+    /// [`decode_collision`] checks one (the layout's widths and the rules
+    /// of `check_bsp`), and refused by name.
+    pub fn from_wide(wide: &WideBsp, consts: &Consts, name: Option<u32>) -> Result<Bsp, Narrow> {
+        check_widths(n32(wide.nodes.len()), n32(wide.leaves.len()), n32(wide.refs.len()))?;
+        if wide.axis.len() != wide.planes.len() {
+            return Err(refuse("bsp", "axis", n32(wide.axis.len())));
+        }
+        check_bsp(wide)?;
+        let zero_ok = compared1(consts.zero);
+        let refs: Vec<Ref> = wide
+            .refs
+            .iter()
+            .map(|r| {
+                let (row, flags) =
+                    ref_row(&wide.planes, r.plane, r.flipped(), consts.zero, zero_ok);
+                Ref { row, flags, ..*r }
+            })
+            .collect();
+        let mut surfaces = wide.surfaces.clone();
+        let rings = ring::Rings::new(wide.rings.clone(), &mut surfaces, WIDE_RING_BUDGET);
+        let hash = wide.source_hash();
+        Ok(Bsp {
+            addr: name.unwrap_or(0),
+            header: [0; HEADER_WORDS],
+            origin: Origin::Wide,
+            mapped_overhead: 0,
+            nodes: wide.nodes.clone().into(),
+            planes: wide.planes.clone().into(),
+            axis: wide.axis.clone().into(),
+            leaves: wide.leaves.clone().into(),
+            refs: refs.into(),
+            nodes_2d: wide.nodes_2d.clone().into(),
+            surfaces: surfaces.into(),
+            ring: RwLock::new(Some(rings)),
+            projection: consts.projection.map(projection_axes),
+            hash,
+            fingerprint: consts.fingerprint(hash),
+        })
+    }
+}
+
+impl WideBsp {
+    /// FNV-1a over every column's length and bytes, in block order: the
+    /// [`Bsp::source_hash`] of a BSP built from this record.
+    pub fn source_hash(&self) -> u64 {
+        let [nodes, planes, axis, leaves, refs, nodes_2d, surfaces] = self.primary().bytes();
+        let columns: [&[u8]; 10] = [
+            nodes,
+            planes,
+            axis,
+            leaves,
+            refs,
+            nodes_2d,
+            surfaces,
+            bytemuck::cast_slice(&self.rings),
+            bytemuck::cast_slice(&self.edges),
+            bytemuck::cast_slice(&self.vertices),
+        ];
+        columns.iter().fold(HASH_SEED, |h, bytes| {
+            hash(hash(h, &(bytes.len() as u64).to_le_bytes()), bytes)
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod query_tests;

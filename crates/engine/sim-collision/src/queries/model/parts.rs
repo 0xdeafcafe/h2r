@@ -208,9 +208,12 @@ mod tests {
         let hit = Hit {
             fraction: 0.25f32.to_bits(),
             plane_addr: BASE + 0x2000,
+            crossed: 0,
             leaf: 5,
             surface: 2,
             plane: 1,
+            surface_plane: 1,
+            flip: false,
             flags: 0,
             breakable: 0,
             material: 11,
