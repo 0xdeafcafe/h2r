@@ -6,7 +6,7 @@
 //! nearest tag that has the block; retail returns its address in the tag data, here the element's bytes
 //! (a `Vec<u8>` the caller reads fields of at the offsets of `crates/formats/tag-defs-data/defs/char.txt`).
 //! A pick at or past a block's count is the block's first element, as retail does; a pick below zero reads
-//! before the block, which stops by name.
+//! before the block, a gap that reads what retail reads there from guest memory (`crate::tags::retail`).
 
 use sim_world::Handle;
 
@@ -15,7 +15,8 @@ use crate::entry::{Entry, Port};
 use crate::foreign;
 use crate::fp;
 use crate::tags::{CharBlock3c, CharWeapon};
-use crate::tags_l2::{CharImage, RawBlock};
+use crate::tags::retail;
+use crate::tags_l2::{CHAR_BLOCKS, CharImage, RawBlock};
 use crate::x;
 
 const NONE: u32 = u32::MAX;
@@ -43,33 +44,67 @@ pub const PORTS: &[Port] = &[
 /// Functions of this module called from outside the AI (the hooks come in a later lane).
 pub const ENTRIES: &[Entry] = &[];
 
-/// The tags of `character`'s parent chain, nearest first.
-fn chain<'a>(cx: &'a AiCx, character: u32, what: &str, addr: u32) -> Vec<&'a CharImage> {
+/// A tag of a character's parent chain: its datum and its image when the views hold it as a character.
+type Link<'a> = (u32, Option<&'a CharImage>);
+
+/// The tags of `character`'s parent chain, nearest first. A tag the views do not hold as a character is
+/// read as retail reads it, a character's words from whatever tag it is (its parent at `+8`); a chain
+/// that loops ends, where retail walks it for ever. Each is a gap.
+fn chain<'a>(cx: &'a AiCx, character: u32, _what: &str, _addr: u32) -> Vec<Link<'a>> {
     let mut out = Vec::new();
     let mut at = character;
     while at != NONE {
-        let Some(tag) = cx.tags.l2.chars.get(&(at as u16)) else {
-            panic!("sim-ai: {what} ({addr:#x}): tag {at:#010x} is not a loaded character");
+        let tag = cx.tags.l2.chars.get(&(at as u16));
+        let parent = match tag {
+            Some(t) => t.parent,
+            None => {
+                logging::gap!((), "sim-ai: actor_tail: a tag in a character's chain is no loaded character; read as retail reads it");
+                retail::u32(retail::definition(at).wrapping_add(8))
+            }
         };
-        out.push(tag);
+        out.push((at, tag));
         if out.len() > 0x1_0000 {
-            panic!("sim-ai: {what} ({addr:#x}): the parent chain of {character:#010x} loops");
+            logging::gap!((), "sim-ai: actor_tail: a character's parent chain loops; the walk ends");
+            break;
         }
-        at = tag.parent;
+        at = parent;
     }
     out
 }
 
-fn block_of(tag: &CharImage, off: u32, addr: u32) -> &RawBlock {
-    tag.blocks.get(&off).unwrap_or_else(|| panic!("sim-ai: ({addr:#x}): +{off:#x} is not a character block"))
+/// A tag's block at `off`: its count, and its elements as the views hold them, if they do.
+struct Block<'a> {
+    tag: u32,
+    off: u32,
+    count: i32,
+    view: Option<&'a RawBlock>,
 }
 
-fn element(block: &RawBlock, index: i32, addr: u32) -> Vec<u8> {
-    if index < 0 {
-        panic!("sim-ai: ({addr:#x}): pick {index} is before the block");
+/// `link`'s block at `off` (one of [`CHAR_BLOCKS`]): the view's, else the count retail reads at
+/// `[tag + off]`.
+fn block_of<'a>(link: Link<'a>, off: u32, _addr: u32) -> Block<'a> {
+    let view = link.1.and_then(|t| t.blocks.get(&off));
+    let count = match view {
+        Some(b) => b.count,
+        None => retail::i32(retail::definition(link.0).wrapping_add(off)),
+    };
+    Block { tag: link.0, off, count, view }
+}
+
+/// The element `index` of `block`, the first for an index at or past the count: the view's bytes, else
+/// (an index before the block, a block the views hold no bytes of) what retail reads at
+/// `[tag + off + 4] + index * stride`.
+fn element(block: &Block, index: i32, _addr: u32) -> Vec<u8> {
+    let at = if index >= block.count { 0 } else { index };
+    if let Some(e) = usize::try_from(at).ok().and_then(|i| block.view?.element(i)) {
+        return e.to_vec();
     }
-    let at = if index >= block.count { 0 } else { index as usize };
-    block.element(at).unwrap_or_else(|| panic!("sim-ai: ({addr:#x}): a counted block holds no element {at}")).to_vec()
+    logging::gap!((), "sim-ai: actor_tail: an element of a character block the views do not hold; read as retail reads it");
+    let stride = CHAR_BLOCKS.iter().find(|(o, _)| *o == block.off).map_or(0, |(_, s)| *s);
+    let base = retail::u32(retail::definition(block.tag).wrapping_add(block.off + 4));
+    let mut out = vec![0; stride as usize];
+    crate::guest::guest_bytes(base.wrapping_add((at as u32).wrapping_mul(stride)), &mut out);
+    out
 }
 
 /// The element `index` picks of the nearest block at `off` with a count above zero, none when no tag has one.
@@ -78,7 +113,7 @@ fn nearest(cx: &AiCx, character: u32, off: u32, index: i32, addr: u32) -> Option
         .into_iter()
         .map(|tag| block_of(tag, off, addr))
         .find(|b| b.count > 0)
-        .map(|b| element(b, index, addr))
+        .map(|b| element(&b, index, addr))
 }
 
 /// The pick of an actor's style at the byte `+0x29 + pick`: its signed value less one when set, else the style's
@@ -180,7 +215,7 @@ pub fn f1e51a0(cx: &mut AiCx, actor: Handle) -> Option<Vec<u8>> {
             } else {
                 0
             };
-            element(b, pick, 0x1e51a0)
+            element(&b, pick, 0x1e51a0)
         })
 }
 
@@ -202,9 +237,9 @@ fn keyed(cx: &AiCx, character: u32, off: u32, key: u32, addr: u32) -> Option<Vec
         let block = block_of(tag, off, addr);
         // The loop's index is a word: `movsx ecx, di`.
         for i in 0..block.count.clamp(0, i32::from(i16::MAX)) as usize {
-            let e = block.element(i).unwrap_or_else(|| panic!("sim-ai: ({addr:#x}): a counted block holds no element {i}"));
+            let e = element(&block, i as i32, addr);
             if u32::from_le_bytes([e[4], e[5], e[6], e[7]]) == key {
-                return Some(e.to_vec());
+                return Some(e);
             }
         }
     }
@@ -255,18 +290,49 @@ pub const LINK_WORDS: usize = 48;
 /// `1e54d0` (`edi` a control link, stack 0 the new kind, `ret 4`): the link takes the kind. A kind of 4 or 5 lets go
 /// of what it held (`1fc350`); the payload is made for the new kind: 1 `1f03e0`, 2 zero (and the zero vector),
 /// 3 `1ec570`, 4 and 5 the object's position (`b9dd0`) through `1fc2f0` (5 sets its flag), 6 `1eb640`. A change
-/// to or from kind 3, 4 or 5 tells the object (`1c3770`). A kind outside 1 to 6 (or 0 as the old kind) is a
-/// jump table retail indexes without a bound: a named stop.
+/// to or from kind 3, 4 or 5 tells the object (`1c3770`). Retail indexes both jump tables without a bound: an old
+/// kind of 7 to 12 runs init row `old - 6` and returns; any other kind outside the tables is a gap.
 pub async fn f1e54d0(cx: &mut AiCx<'_>, link: &mut [u32; LINK_WORDS], new: u8) {
     let old = link[0] as u8;
     let object = link[1];
     match old {
         0 | 1 | 2 | 3 | 6 => {}
         4 | 5 => x::ai::f1fc350(cx, object, &mut link[4..]).await,
-        _ => panic!("sim-ai: f1e54d0 (0x1e54d0): the old kind {old} has no row in the release table"),
+        7..=12 => {
+            // `1e54e1`: `jmp [(old - 1) * 4 + 0x1e559c]` runs past the six release rows into the init
+            // table (`0x1e55b4`): the payload is made for kind `old - 6` and the jump lands on the tail
+            // with the kind byte still `old`, so nothing more changes. `bl` (the 4/5 flag) is not
+            // loaded yet on that path; the port passes 0.
+            crate::gap!((), "1e54d0: an old link kind past the release table runs an init row", 0x1e54e1u32);
+            init_link(cx, link, old - 6, false).await;
+            return;
+        }
+        _ => {
+            // Past both tables retail jumps to whatever word follows them; the port lets nothing go.
+            crate::gap!((), "1e54d0: an old link kind past both jump tables", 0x1e54e1u32);
+        }
     }
     link[0] = (link[0] & !0xff) | u32::from(new);
-    match new {
+    if (1..=6).contains(&new) {
+        init_link(cx, link, new, new == 5).await;
+    } else {
+        // `1e54fe`: kind 0 takes the sixth release row (`0x1e54f4`) and loops there for ever; a kind
+        // past six jumps through the word after the init table. The port makes no payload.
+        crate::gap!((), "1e54d0: a new link kind outside the init table", 0x1e54feu32);
+    }
+    if old == new {
+        return;
+    }
+    if matches!(old, 3..=5) || matches!(new, 3..=5) {
+        x::ai::f1c3770(cx, link[1], false).await;
+    }
+}
+
+/// `1e54d0`'s init table (`0x1e55b4`), row `kind` (1 to 6): the payload `kind` is made with; `five` is the
+/// flag rows 4 and 5 pass `1fc2f0` (`bl == 5`).
+async fn init_link(cx: &mut AiCx<'_>, link: &mut [u32; LINK_WORDS], kind: u8, five: bool) {
+    let object = link[1];
+    match kind {
         1 => x::ai::f1f03e0(cx, &mut link[4..]).await,
         2 => {
             link[4] = 0;
@@ -277,15 +343,9 @@ pub async fn f1e54d0(cx: &mut AiCx<'_>, link: &mut [u32; LINK_WORDS], new: u8) {
         3 => x::ai::f1ec570(cx, &mut link[4..]).await,
         4 | 5 => {
             let at = x::obj::fb9dd0(cx, object).await;
-            x::ai::f1fc2f0(cx, &mut link[4..], at, new == 5).await;
+            x::ai::f1fc2f0(cx, &mut link[4..], at, five).await;
         }
         6 => x::ai::f1eb640(cx, &mut link[4..]).await,
-        _ => panic!("sim-ai: f1e54d0 (0x1e54d0): the new kind {new} has no row in the init table"),
-    }
-    if old == new {
-        return;
-    }
-    if matches!(old, 3..=5) || matches!(new, 3..=5) {
-        x::ai::f1c3770(cx, link[1], false).await;
+        _ => unreachable!("init_link takes a row of the init table, 1 to 6"),
     }
 }

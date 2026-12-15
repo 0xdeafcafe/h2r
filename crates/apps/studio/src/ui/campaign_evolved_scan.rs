@@ -69,7 +69,9 @@ impl Rows {
                         }
                     },
                     "asset" => {
-                        self.classes[0].insert(text(event, "class").to_owned());
+                        if !text(event, "class").is_empty() {
+                            self.classes[0].insert(text(event, "class").to_owned());
+                        }
                         let key = (text(event, "container").to_owned(), text(event, "name").to_owned());
                         if let Some(&i) = self.asset_index.get(&key) {
                             if event["status"] == "opening" { self.assets[i]["status"] = event["status"].clone(); }
@@ -134,8 +136,9 @@ pub(super) fn draw(ui: &Ui, app: &mut App, query: &str, only_errors: bool) {
         ui.set_next_item_width(140.0);
         ui.combo_simple_string("##campaign-evolved-state", &mut rows.status, &["All states", "Ready", "On demand", "Errors"]);
         if ui.content_region_avail()[0] >= 440.0 { ui.same_line(); }
-        let classes: Vec<_> = std::iter::once("All types".to_owned()).chain(rows.classes[rows.kind].iter().cloned()).collect();
-        let mut class = classes.iter().position(|c| *c == rows.class).unwrap_or(0);
+        let mut classes: Vec<_> = std::iter::once("All types".to_owned()).chain(rows.classes[rows.kind].iter().cloned()).collect();
+        if !rows.class.is_empty() && !classes.contains(&rows.class) { classes.push(rows.class.clone()); }
+        let mut class = if rows.class.is_empty() { 0 } else { classes.iter().position(|c| *c == rows.class).unwrap_or(0) };
         ui.set_next_item_width(140.0);
         if ui.combo_simple_string("##campaign-evolved-type", &mut class, &classes) {
             rows.class = if class == 0 { String::new() } else { classes[class].clone() };

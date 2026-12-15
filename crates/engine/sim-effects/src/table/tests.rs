@@ -115,10 +115,23 @@ fn a_detach_reaches_the_attachment_at_the_next_scatter() {
 }
 
 #[test]
-#[should_panic(expected = "effects: detach of slot 1, which is not live")]
-fn a_detach_of_a_free_slot_panics_by_name() {
+fn a_detach_of_a_free_slot_is_a_gap_and_still_releases_the_attachment() {
     let mut t = EffectTable::import(&guest()).unwrap().unwrap();
-    t.detach(1, 0);
+    let done = logging::gap::probe(|| t.detach(1, 0));
+    if done.is_some() {
+        assert!(t.handle_at(1).is_none());
+    }
+}
+
+#[test]
+fn a_location_chain_past_the_heads_reads_none_and_drops_the_write() {
+    let mut e = Effect::default();
+    let read = logging::gap::probe(|| e.location_head(Effect::LOCATION_SLOTS));
+    assert!(read.is_none_or(|v| v == NONE));
+    let wrote = logging::gap::probe(|| e.set_location_head(Effect::LOCATION_SLOTS + 3, 5));
+    if wrote.is_some() {
+        assert_eq!(e.location_head(0), 0);
+    }
 }
 
 /// The fields the walk's callees use sit where retail keeps them.
@@ -655,7 +668,9 @@ fn empty_guest(capacity: u32) -> FlatRam {
     w(&mut ram, HEADER + 0x20, &(capacity as i32).to_le_bytes());
     w(&mut ram, HEADER + 0x24, &(STRIDE as i32).to_le_bytes());
     w(&mut ram, HEADER + 0x40, &0xe566u16.to_le_bytes());
-    w(&mut ram, HEADER + 0x44, &DATA.to_le_bytes());
+    // The elements lie past the global that points at the array (`ARRAY`, 0x4ea93c): from `DATA`,
+    // slot 87 holds it, and the scatter would write over it.
+    w(&mut ram, HEADER + 0x44, &(BASE + 0x1_0000).to_le_bytes());
     w(&mut ram, HEADER + 0x48, &BITMAP.to_le_bytes());
     ram
 }

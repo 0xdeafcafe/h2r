@@ -1,7 +1,7 @@
 # Choose Rules shows every game type at once (docs/formats/variants/community-gametypes.md,
 # "Choose Rules"; docs/extensions/game/ui-in-maps.md, "Retail edits as data"). The
 # disc's list shows nine rows, seven of them its own game types. Ours
-# (Party Games, Firefight, Siege) make ten, so the list shows ten and
+# (Party Games, Firefight, Siege, Incursion) make eleven and
 # none is off the bottom. This is Settings, Game Variants
 # (screen 60), whose seven panes each have the list.
 screen: 'ui\screens\game_shell\mp_game_select\game_engine_category_listing'
@@ -10,4 +10,4 @@ pane: 0
 edits:
   - op: set_list_rows
     block: list
-    rows: 10
+    rows: 11

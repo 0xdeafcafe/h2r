@@ -565,6 +565,38 @@ impl ObjectTable {
         self.pool.get(h).map(|r| (h, r))
     }
 
+    /// The object in `raw`'s slot as retail's unchecked read (`handle & 0xffff`) finds it when the
+    /// slot is free: `datum_delete` (`16ba40`) clears only the salt word, so the header stays (the
+    /// table's own for a slot freed since the last scatter, else the guest's at the array's data
+    /// address), and its body is `body_size` bytes at its body address in `m`. A read that faults,
+    /// or a table no import placed, gives zero bytes, as an unmapped guest read does.
+    pub fn stale_at<M: Mem + ?Sized>(&self, m: &M, raw: u32) -> ObjectRecord {
+        let slot = raw as u16;
+        let grave = self.graves.lock().unwrap().iter().find(|(g, _)| *g == slot).map(|(_, b)| *b);
+        let header = grave.unwrap_or_else(|| {
+            let mut b = [0u8; STRIDE as usize];
+            let at = self.data_addr.wrapping_add(u32::from(slot) * STRIDE);
+            if self.data_addr == 0 || m.read_bytes(at, &mut b).is_err() {
+                b = [0; STRIDE as usize];
+            }
+            b
+        });
+        let body_size = u16::from_le_bytes([header[6], header[7]]);
+        let body_addr = u32::from_le_bytes([header[8], header[9], header[10], header[11]]);
+        let mut body = vec![0u8; usize::from(body_size)];
+        if body_addr == 0 || m.read_bytes(body_addr, &mut body).is_err() {
+            body.fill(0);
+        }
+        ObjectRecord {
+            flags: header[2],
+            kind: header[3],
+            cluster: u16::from_le_bytes([header[4], header[5]]),
+            body_size,
+            body_addr,
+            body,
+        }
+    }
+
     /// The handle of the live object in `slot`.
     pub fn handle_at(&self, slot: u16) -> Option<Handle> {
         self.pool.handle_at(slot)
@@ -2060,5 +2092,65 @@ mod frame_copy_tests {
         copy.get_mut(first).unwrap().body[0] = 9;
         assert_eq!(table.get(first).unwrap().body, vec![1, 2, 3]);
         assert_eq!(copy.alloc(ObjectRecord::default()).unwrap(), table.alloc(ObjectRecord::default()).unwrap());
+    }
+}
+
+#[cfg(test)]
+mod stale_at_tests {
+    use super::*;
+
+    /// Guest bytes from `base`; a read outside them faults.
+    struct Bytes {
+        base: u32,
+        bytes: Vec<u8>,
+    }
+
+    impl Mem for Bytes {
+        fn read_bytes(&self, addr: u32, buf: &mut [u8]) -> Result<(), Fault> {
+            let fault = Fault { addr, len: buf.len() as u32, write: false };
+            let at = addr.checked_sub(self.base).ok_or(fault)? as usize;
+            let src = self.bytes.get(at..at + buf.len()).ok_or(fault)?;
+            buf.copy_from_slice(src);
+            Ok(())
+        }
+    }
+
+    const BODY: u32 = 0x8000_0100;
+
+    fn guest() -> Bytes {
+        Bytes { base: BODY, bytes: vec![7, 8, 9, 10] }
+    }
+
+    #[test]
+    fn a_slot_freed_since_the_scatter_reads_its_grave_header_and_guest_body() {
+        let mut table = ObjectTable::new(4, OBJECT_NAME);
+        let h = table.alloc(ObjectRecord { kind: 3, cluster: 5, body_size: 4, body_addr: BODY, body: vec![1; 4], ..Default::default() }).unwrap();
+        table.delete(h).unwrap();
+        let r = table.stale_at(&guest(), h.raw());
+        assert_eq!((r.kind, r.cluster, r.body_size, r.body_addr), (3, 5, 4, BODY));
+        assert_eq!(r.body, vec![7, 8, 9, 10], "the body as the guest holds it");
+    }
+
+    #[test]
+    fn a_slot_with_no_grave_reads_the_guests_header() {
+        let mut table = ObjectTable::new(4, OBJECT_NAME);
+        table.data_addr = BODY - 0x100;
+        let mut bytes = vec![0u8; 0x100];
+        // Slot 1's header: salt 0 (free), flags 2, kind 1, cluster 6, body 4 bytes at BODY.
+        bytes[12..24].copy_from_slice(&[0, 0, 2, 1, 6, 0, 4, 0, 0x00, 0x01, 0x00, 0x80]);
+        bytes.extend_from_slice(&[7, 8, 9, 10]);
+        let m = Bytes { base: BODY - 0x100, bytes };
+        let r = table.stale_at(&m, 0xe26f_0001);
+        assert_eq!((r.flags, r.kind, r.cluster, r.body_addr), (2, 1, 6, BODY));
+        assert_eq!(r.body, vec![7, 8, 9, 10]);
+    }
+
+    #[test]
+    fn no_array_or_a_faulting_read_is_zero() {
+        let table = ObjectTable::new(4, OBJECT_NAME);
+        assert_eq!(table.stale_at(&guest(), 2), ObjectRecord::default());
+        let mut placed = ObjectTable::new(4, OBJECT_NAME);
+        placed.data_addr = 0x10;
+        assert_eq!(placed.stale_at(&guest(), 2), ObjectRecord::default());
     }
 }

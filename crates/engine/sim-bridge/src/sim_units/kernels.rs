@@ -118,6 +118,9 @@ impl GuestMem for Rt {
     fn enter(&mut self, lowest: u32) {
         self.low = self.low.min(lowest);
     }
+    fn place(&mut self, esp: u32) {
+        self.low = esp;
+    }
 }
 
 impl Callout for Rt {

@@ -42,13 +42,13 @@ pub const ENTRIES: &[Entry] = &[
     Entry::new(0x1c9a00, Sig::new(&[], 0, RetKind::None), thunk_1c9a00).replaces_guest(),
     Entry::new(0x1c9c80, Sig::new(&[Reg::Eax, Reg::Edx], 4, RetKind::None), thunk_1c9c80).replaces_guest(),
     // The player slots past the guest's two: every function that walks the slots for a lifted caller.
-    Entry::new(0x1c8010, Sig::new(&[], 0, RetKind::None), thunk_1c8010).replaces_guest().reads_no_tags(),
-    Entry::new(0x1c80f0, Sig::new(&[Reg::Esi], 0, RetKind::None), thunk_1c80f0).replaces_guest().reads_no_tags(),
+    Entry::new(0x1c8010, Sig::new(&[], 0, RetKind::None), thunk_1c8010).replaces_guest().reads_no_tags().reads_only_engine_mode(),
+    Entry::new(0x1c80f0, Sig::new(&[Reg::Esi], 0, RetKind::None), thunk_1c80f0).replaces_guest().reads_no_tags().reads_only_engine_mode(),
     Entry::new(0x1b8d80, Sig::new(&[Reg::Eax, Reg::Ebx], 2, RetKind::Al), thunk_1b8d80).replaces_guest().reads_no_tags(),
     Entry::new(0x1bbcc0, Sig::new(&[Reg::Eax, Reg::Ecx], 1, RetKind::None), thunk_1bbcc0).replaces_guest().reads_no_tags(),
     // The slot lookups: every lifted caller finds any player's slot (`slot_address`).
-    Entry::new(0x1c8150, Sig::new(&[Reg::Edx], 0, RetKind::Eax), thunk_1c8150).replaces_guest().reads_no_tags(),
-    Entry::new(0x1c8180, Sig::new(&[Reg::Ebx], 0, RetKind::Eax), thunk_1c8180).replaces_guest().reads_no_tags(),
+    Entry::new(0x1c8150, Sig::new(&[Reg::Edx], 0, RetKind::Eax), thunk_1c8150).replaces_guest().reads_no_tags().reads_no_game(),
+    Entry::new(0x1c8180, Sig::new(&[Reg::Ebx], 0, RetKind::Eax), thunk_1c8180).replaces_guest().reads_no_tags().reads_no_game(),
 ];
 
 /// `1c8150`'s `eax`: the slot's index, or `0x0000ffff` for none (`mov ax, si` over the loop's count).
@@ -341,10 +341,7 @@ pub async fn f1c95d0(cx: &mut AiCx<'_>, object: u32, source: u32, kind: i16, amo
         let clump = cx.actor(actor).clump();
         let (mut cl, mut dl) = (false, true);
         if clump != NONE {
-            let Some(h) = cx.ai.clumps.handle_at(clump as u16) else {
-                panic!("sim-ai: clump slot {:#x} is free", clump & 0xffff);
-            };
-            cl = cx.ai.clumps.get(h).expect("live").o26() < 3;
+            cl = crate::slot!(cx.ai, clumps, clump).o26() < 3;
         }
         match kind {
             3 => {
@@ -388,11 +385,8 @@ pub async fn f1c95d0(cx: &mut AiCx<'_>, object: u32, source: u32, kind: i16, amo
     if prop == NONE {
         return;
     }
-    let Some(h) = cx.ai.props.handle_at(prop as u16) else {
-        panic!("sim-ai: prop slot {:#x} is free", prop & 0xffff);
-    };
     let add = if amount > 1.0 { 1.0 } else { amount };
-    let p = cx.ai.props.get_mut(h).expect("live");
+    let p = crate::slot_mut!(cx.ai, props, prop);
     p.set_o2c(p.o2c() + add);
 }
 
@@ -406,30 +400,21 @@ pub async fn f1c9a00(cx: &mut AiCx<'_>) {
         let mut pr = cx.actor(a).prop_refs();
         while pr != NONE {
             let (prop, object, next, track) = {
-                let Some(h) = cx.ai.prop_refs.handle_at(pr as u16) else {
-                    panic!("sim-ai: prop reference slot {:#x} is free", pr & 0xffff);
-                };
-                let r = cx.ai.prop_refs.get(h).expect("live");
+                let r = crate::slot!(cx.ai, prop_refs, pr);
                 (r.prop(), r.object(), r.next(), r.track())
             };
             let object_team: i16 = cx.obj(object).field(foreign::UNIT_TEAM_138);
             {
-                let Some(h) = cx.ai.props.handle_at(prop as u16) else {
-                    panic!("sim-ai: prop slot {:#x} is free", prop & 0xffff);
-                };
                 let hostile = crate::x::game::f1df560(cx, team, object_team).await;
                 let other = crate::actors::f1df5d0(cx, team, object_team).await;
-                let p = cx.ai.props.get_mut(h).expect("live");
+                let p = crate::slot_mut!(cx.ai, props, prop);
                 p.set_team(object_team);
                 p.set_o23(u8::from(hostile));
                 p.set_o24(u8::from(other));
             }
             if track != NONE {
                 let value = crate::x::ai::f265d30(cx, a, Handle::from_raw(pr)).await;
-                let Some(t) = cx.ai.tracks.handle_at(track as u16) else {
-                    panic!("sim-ai: track slot {:#x} is free", track & 0xffff);
-                };
-                cx.ai.tracks.get_mut(t).expect("live").set_o_ac(value);
+                crate::slot_mut!(cx.ai, tracks, track).set_o_ac(value);
             }
             pr = next;
         }
@@ -592,19 +577,12 @@ pub async fn f1c9c80(cx: &mut AiCx<'_>, object: u32, source: u32, kind: i16, amo
     if have_carrier && carrier_actor != NONE {
         let r = crate::x::ai::f25d770(cx, carrier_actor, object).await;
         if r != NONE {
-            let Some(rh) = cx.ai.prop_refs.handle_at(r as u16) else {
-                panic!("sim-ai: prop reference slot {:#x} is free", r & 0xffff);
-            };
-            let prop = cx.ai.prop_refs.get(rh).expect("live").prop();
-            let track = crate::x::ai::f25d740(cx, rh);
-            if let Some(t) = track {
-                let tr = cx.ai.tracks.get_mut(t).expect("live");
+            let prop = crate::slot!(cx.ai, prop_refs, r).prop();
+            if let Some(t) = crate::x::ai::f25d740(cx, Handle::from_raw(r)) {
+                let tr = crate::slot_mut!(cx.ai, tracks, t);
                 tr.set_o54(tr.o54() + 0.2);
             }
-            let Some(ph) = cx.ai.props.handle_at(prop as u16) else {
-                panic!("sim-ai: prop slot {:#x} is free", prop & 0xffff);
-            };
-            let p = cx.ai.props.get_mut(ph).expect("live");
+            let p = crate::slot_mut!(cx.ai, props, prop);
             p.set_o28(amount + p.o28());
         }
         let link = cx.obj(carrier).field(foreign::UNIT_ACTOR_13C);
@@ -639,36 +617,28 @@ pub async fn f1c9c80(cx: &mut AiCx<'_>, object: u32, source: u32, kind: i16, amo
     }
 }
 
-/// The prop in the slot `raw` names (the low word, no salt compare).
+/// The prop in the slot `raw` names (the low word, no salt compare; a free slot as [`crate::slots`]).
+#[track_caller]
 pub(crate) fn prop_at<'a>(cx: &'a AiCx<'_>, raw: u32) -> &'a crate::records::Prop {
-    match cx.ai.props.handle_at(raw as u16).and_then(|h| cx.ai.props.get(h)) {
-        Some(p) => p,
-        None => panic!("sim-ai: prop slot {:#x} is free", raw & 0xffff),
-    }
+    crate::slot!(cx.ai, props, raw)
 }
 
-/// The track in the slot `raw` names (the low word, no salt compare).
+/// The track in the slot `raw` names (the low word, no salt compare; a free slot as [`crate::slots`]).
+#[track_caller]
 pub(crate) fn track_at<'a>(cx: &'a AiCx<'_>, raw: u32) -> &'a crate::records::Track {
-    match cx.ai.tracks.handle_at(raw as u16).and_then(|h| cx.ai.tracks.get(h)) {
-        Some(t) => t,
-        None => panic!("sim-ai: track slot {:#x} is free", raw & 0xffff),
-    }
+    crate::slot!(cx.ai, tracks, raw)
 }
 
 /// The prop in the slot `raw` names, writable.
+#[track_caller]
 pub(crate) fn prop_at_mut<'a>(cx: &'a mut AiCx<'_>, raw: u32) -> &'a mut crate::records::Prop {
-    let Some(h) = cx.ai.props.handle_at(raw as u16) else {
-        panic!("sim-ai: prop slot {:#x} is free", raw & 0xffff);
-    };
-    cx.ai.props.get_mut(h).expect("a handle just read is live")
+    crate::slot_mut!(cx.ai, props, raw)
 }
 
 /// The track in the slot `raw` names, writable.
+#[track_caller]
 pub(crate) fn track_at_mut<'a>(cx: &'a mut AiCx<'_>, raw: u32) -> &'a mut crate::records::Track {
-    let Some(h) = cx.ai.tracks.handle_at(raw as u16) else {
-        panic!("sim-ai: track slot {:#x} is free", raw & 0xffff);
-    };
-    cx.ai.tracks.get_mut(h).expect("a handle just read is live")
+    crate::slot_mut!(cx.ai, tracks, raw)
 }
 
 /// `1ca2d0` (stdcall: `flag`): the first prop reference, in slot order, whose actor sees its prop
@@ -783,7 +753,7 @@ pub async fn f1ca2d0(cx: &mut AiCx<'_>, flag: bool) -> u32 {
         if !(12.0 > distance) {
             continue;
         }
-        let seen_at = cx.ai.tracks.get(track).expect("live").o80();
+        let seen_at = crate::slot!(cx.ai, tracks, track).o80();
         if now.wrapping_sub(seen_at as i32) < ticks_of(5.0) {
             return holder;
         }

@@ -986,6 +986,10 @@ pub(crate) fn run_with_theater(
             "Incursion menu options require private --offline --level incursion play"
         );
     }
+    // Capture only overrides supplied by the caller. A starter installs its
+    // own map below, which must not disable the next trip from the lobby.
+    #[cfg(unix)]
+    let external_map = env_set("H2_MAP_DIR");
     let mut native_incursion = false;
     if let Some((name, _)) = &mut requested {
         // Lab --serve adds --endless. This is already Incursion's default,
@@ -1251,13 +1255,17 @@ pub(crate) fn run_with_theater(
         // (gpu-lightmaps.md, "Rebuild at launch"): each game's side of its seam.
         h3_convert::rebuild::register();
     }
-    // The launcher owns the window. Leave Studio, lab and override maps alone.
     #[cfg(unix)]
-    let menu_launch = (editor.is_none() && !env_set("H2_LAB_JOB_ID") && !env_set("H2_MAP_DIR"))
-        .then(|| replay.install(closer.clone(), opts.data_root.clone()));
+    let menu_launch = if let Some(reason) = incursion_menu::blocked(editor.is_some(), env_set("H2_LAB_JOB_ID"), external_map) {
+        boot::incursion_menu::unavailable(reason);
+        None
+    } else {
+        Some(replay.install(closer.clone(), opts.data_root.clone()))
+    };
     // Lab games have their own external Director and lifetime.
     let companion = if native_incursion && !env_set("H2_LAB_JOB_ID") {
-        Some(incursion::Companion::start(&opts.data_root, closer.clone(), lobby.map(|c| c.options))?)
+        let banner = config.banner.get_or_insert_with(app::Banner::new).clone();
+        Some(incursion::Companion::start(&opts.data_root, banner, lobby.map(|c| c.options))?)
     } else {
         None
     };
@@ -1853,17 +1861,22 @@ fn tier_banner(code: Arc<boot::game_code::GameCode>) -> app::Banner {
 /// image.
 #[cfg(unix)]
 fn restart_in_place() -> Option<boot::game_code::Restart> {
-    restart_in_place_with(std::env::args_os().skip(1).collect())
+    restart_in_place_with(std::env::args_os().skip(1).collect(), false)
 }
 
 /// [`restart_in_place`] with `args` in place of this start's.
 #[cfg(unix)]
-fn restart_in_place_with(args: Vec<std::ffi::OsString>) -> Option<boot::game_code::Restart> {
+fn restart_in_place_with(args: Vec<std::ffi::OsString>, private_incursion: bool) -> Option<boot::game_code::Restart> {
     use std::os::unix::process::CommandExt;
     let exe = std::env::current_exe().ok()?;
     Some(Arc::new(move || {
         let mut c = std::process::Command::new(&exe);
         c.args(&args);
+        if private_incursion {
+            // Only play-owned starter maps reach this handoff. The new
+            // process prepares its own map without changing the parent.
+            c.env_remove("H2_MAP_DIR");
+        }
         // SAFETY: only async-signal-safe libc calls on a local set. The
         // signal mask survives exec, and `watch_signals` blocked SIGINT and
         // SIGTERM; the new start must begin with them unblocked.

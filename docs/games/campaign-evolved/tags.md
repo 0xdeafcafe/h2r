@@ -18,6 +18,11 @@ tree. Supply the class registry at run time, using the
 [`haloce_evolved` registry dump](https://github.com/camden-smallwood/definitions/tree/main/haloce_evolved)
 as the source for definitions.
 
+`Definitions::load_dir` rejects a directory with no tag-class JSON files.
+The game's Paks folder contains assets rather than schemas. Studio validates
+the scenario (`scnr`) and structure BSP (`sbsp`) definitions before saving a
+definitions folder.
+
 ```sh
 h2 campaign-evolved dump CONTAINER.utoc NAME.uasset --definitions DIR
 ```

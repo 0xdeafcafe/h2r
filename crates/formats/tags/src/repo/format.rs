@@ -13,7 +13,7 @@
 //! | losses | `u32` string index each |
 //! | nodes | `u32` data offset, `u32` count, `u32` element size, `u32` align, `u32` first fixup, `u32` fixups |
 //! | fixups | `u32` offset in the node, `u8` kind, 3 zero bytes, `u32` value |
-//! | data | the nodes' bytes, each at its alignment from the start of data |
+//! | data | `u32` byte length, then the nodes' bytes, each at its alignment from the start of data (no padding before it) |
 //!
 //! Fixup kinds: 0 block and 1 data reference (value: child node), 2 datum
 //! (ref index), 3 string ID (string index), 4 raw (raw index), 5 BSP

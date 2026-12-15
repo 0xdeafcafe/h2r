@@ -249,8 +249,10 @@ impl VehicleHost for Fake {
     fn child(&self, _: Datum) -> Child {
         self.child.expect("a child")
     }
+    /// The floats set, zero past them (a fixture with hover points and no
+    /// contacts written).
     fn contact_floats(&self, count: usize) -> Vec<f32> {
-        self.floats[..count].to_vec()
+        (0..count).map(|i| self.floats.get(i).copied().unwrap_or(0.0)).collect()
     }
     fn contacts_reset(&mut self) {
         self.log("contacts_reset");

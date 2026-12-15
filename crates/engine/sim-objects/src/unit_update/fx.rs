@@ -186,6 +186,13 @@ pub(crate) fn jbe(flags: u32) -> bool {
 /// second value is the guest's answer in `xmm0`: the length, or zero for a
 /// vector that stayed.
 pub(crate) fn normalise(v: [f32; 3], small: f32) -> ([f32; 3], f32) {
+    let (v, xmm0, _) = normalise_framed(v, small);
+    (v, xmm0)
+}
+
+/// [`normalise`], and the word its frame holds at the end: the length as
+/// stored (`fst [esp]` over the pushed `ecx`), in both outcomes.
+pub(crate) fn normalise_framed(v: [f32; 3], small: f32) -> ([f32; 3], f32, f32) {
     let mut x = Fx::new();
     x.fld(v[2]);
     x.fld(v[1]);
@@ -208,11 +215,11 @@ pub(crate) fn normalise(v: [f32; 3], small: f32) -> ([f32; 3], f32) {
     let short = !jbe(x.fcomip(1));
     x.fstp_st(0);
     if short {
-        return (v, 0.0);
+        return (v, 0.0, len);
     }
     let mut s = crate::sse::Sse::new();
     let inv = s.div(1.0, len);
-    ([s.mul(v[0], inv), s.mul(inv, v[1]), s.mul(inv, v[2])], len)
+    ([s.mul(v[0], inv), s.mul(inv, v[1]), s.mul(inv, v[2])], len, len)
 }
 
 #[cfg(test)]
@@ -222,10 +229,10 @@ mod tests {
     /// A step the model refuses is a gap that returns, not a panic.
     #[test]
     fn a_refused_step_is_a_gap_not_a_panic() {
-        ok(abi::status::UNMODELLED);
-        ok(abi::status::MF);
-        ok(abi::status::SUPPRESS);
         ok(abi::status::OK);
+        for code in [abi::status::UNMODELLED, abi::status::MF, abi::status::SUPPRESS] {
+            let _ = logging::gap::probe(|| ok(code));
+        }
     }
 
     #[test]

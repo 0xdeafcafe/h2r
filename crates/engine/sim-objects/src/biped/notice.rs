@@ -46,10 +46,16 @@ const CHANNELS: Off<u16> = Off::new(0x33e);
 /// pair; at least `floor` (a compare that keeps `floor` unless the speed is
 /// greater).
 pub fn speed(host: &impl BipedHost, name: u32, block_name: u32, flag: u8, floor: f32) -> f32 {
-    let base = f32::from_bits(host.read32(K_BASE));
+    speed_of(f32::from_bits(host.read32(K_BASE)), f32::from_bits(host.read32(K_SLOW)), name, block_name, flag, floor)
+}
+
+/// [`speed`] over its two image words: `base` (`[4454e4]`) and `slow`
+/// (`[45dcd0]`). The unit notice (`crate::unit_update::anim_notice`) runs
+/// it too.
+pub fn speed_of(base: f32, slow: f32, name: u32, block_name: u32, flag: u8, floor: f32) -> f32 {
     let mut speed = base;
     if SLOW_NAMES.contains(&name) {
-        speed = f32::from_bits(host.read32(K_SLOW));
+        speed = slow;
     }
     if flag != 0 {
         speed = base;
@@ -84,7 +90,7 @@ fn channels(host: &impl BipedHost, object: u32) -> usize {
 /// channels block's bit 1 then follows `1cc0a0` over the reset `113740`.
 /// With neither a change nor a request that moves (`a4` the block's name or
 /// [`PROBE`], and no `a6`) the notice ends. Last the speed ([`speed`], with
-/// `a1`'s low byte as the flag and `a5` as the floor): over `[45dbd8]` and
+/// the change as the flag and `a5` as the floor): over `[45dbd8]` and
 /// with the block's bit 4 (`+6c`) clear it is the object's rate (`ba350`),
 /// then `113410`.
 pub async fn notice<H: BipedHost>(host: &mut H, flags: u32, object: u32, a: [u32; 6]) -> u8 {
@@ -129,7 +135,8 @@ pub async fn notice<H: BipedHost>(host: &mut H, flags: u32, object: u32, a: [u32
     } else if !moves {
         return answer;
     }
-    let rate = speed(host, a4, name, a1 as u8, f32::from_bits(a5));
+    // `dl` is the change byte retail writes over `a1` (`10f50d`, `10f51a`).
+    let rate = speed(host, a4, name, u8::from(change), f32::from_bits(a5));
     if rate > f32::from_bits(host.read32(K_ZERO)) && (host.rec(object).body_u8(at + block::FLAGS) >> 4) & 1 == 0 {
         host.object_rate(object, rate.to_bits()).await;
     }

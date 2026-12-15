@@ -28,7 +28,16 @@ The target compares next area with current area. Ratios above 1.35 mean opening.
 
 ## Evaluation
 
-Refit from scratch for each whole-map holdout. Halo 2 campaign folds keep 05a_deltaapproach with 05b_deltatowers, 01a_tutorial with 01b_spacestation and 07a_highcharity with 07b_forerunnership. Explicit Halo 2 single player also groups 06a_sentinelwalls with 06b_floodzone. Halo 1 single player groups a10/d40, a50/d20 and b40/c40. Halo 3 single player groups 040_voi/050_floodvoi. For campaign split selection, remove an optional `game/<game>/sp/` path and matching title prefix such as `halo3_` before matching the map stem. Aliases retain their own per-map scores. Multiplayer uses whole map names without campaign grouping. This requires at least two independent groups. Within training, give each map equal mass and divide that mass equally among its directed windows. Both frequency baselines use those same rows and weights.
+Refit from scratch for each whole-map holdout. Halo 2 campaign folds use
+the [surface trainer's mission families](../../surfaces/README.md). With
+`-mode sp`, hold out each of the 01, 03, 04, 05, 06, 07 and 08 mission
+pairs together. The introduction belongs to the 07 family if it supplies
+walks. Omitting both flags preserves the legacy 01, 05 and 07 pairs only.
+Halo 1 single player groups a10/d40, a50/d20 and b40/c40. Halo 3 single
+player groups 040_voi/050_floodvoi/110_hc for the shared Voi setting
+and ship sequence lineage described in the surface trainer's guide.
+
+For campaign split selection, remove an optional `game/<game>/sp/` path and matching title prefix such as `halo3_` before matching the map stem. Aliases retain their own per-map scores. Multiplayer uses whole map names without campaign grouping. This requires at least two independent groups. Within training, give each map equal mass and divide that mass equally among its directed windows. Both frequency baselines use those same rows and weights.
 
 The pooled predictor uses unconditional training class frequencies. The area predictor conditions them on the current footprint, with lower-inclusive cuts at 4, 8, 16, 24, 32, 40 and 48 square world units. Empty bins use the pooled predictor. Multiclass Brier sums squared error across the three probabilities, averages across a map's directed windows and finally averages across maps. Negative deltas favour the network. The exported model and frequency tables fit all maps.
 

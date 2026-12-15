@@ -209,18 +209,40 @@ pub fn arrange(mode: Mode, offer: Offer, actions: &[i16]) -> Option<Vec<i16>> {
     (out != actions).then_some(out)
 }
 
+pub(crate) fn generated_map(mode: Mode, variant: Option<&variants::GameVariant>) -> bool {
+    mode == Mode::Multiplayer && variant.is_some_and(crate::incursion_menu::is_incursion)
+}
+
+/// Recheck the selection on input too, in case the host changed rules
+/// while another player had a picker open.
+pub(crate) fn map_locked(m: &dyn GuestMemory) -> bool {
+    crate::incursion_menu::custom(m)
+        && generated_map(lobby_start::mode(), crate::pause_change_map::lobby_variant(m).as_ref())
+}
+
 /// The rows the hook writes for a list built with `actions`, or why it
 /// writes none: a list the game built empty, or an arrangement that would
 /// leave it empty, is named on the log instead of shown as an empty Game
 /// Setup (no quiet fallback). `None` with no error: the list stays as built.
-pub fn rows_to_write(mode: Mode, offer: Offer, actions: &[i16]) -> Result<Option<Vec<i16>>, String> {
+pub fn rows_to_write(
+    mode: Mode,
+    offer: Offer,
+    actions: &[i16],
+    variant: Option<&variants::GameVariant>,
+) -> Result<Option<Vec<i16>>, String> {
     if actions.is_empty() {
         return Err(format!(
             "the Game Setup list was built with no rows in {} (the variant's engine gave the lobby none)",
             mode.label()
         ));
     }
-    match arrange(mode, offer, actions) {
+    let mut rows = arrange(mode, offer, actions);
+    // Keep Change Map until arrange has identified the custom lobby.
+    if actions.contains(&CHANGE_MAP) && generated_map(mode, variant) {
+        rows.get_or_insert_with(|| actions.to_vec())
+            .retain(|a| !matches!(*a, CHANGE_MAP | MAP_VARIANT_ACTION));
+    }
+    match rows {
         Some(rows) if rows.is_empty() => Err(format!(
             "arranging the Game Setup list in {} would leave no rows of {actions:?}; it stays as built",
             mode.label()
@@ -877,6 +899,11 @@ fn row_chosen(c: &mut Call, me: &LobbyMode, request_at: u32) -> Result<Flow, Gue
         let lobby_map = mem.u32(crate::h1_options_row::LOBBY_MAP).ok();
         (action, player, stack, lobby_map)
     };
+    if matches!(action, Some(CHANGE_MAP | MAP_VARIANT_ACTION))
+        && map_locked(&*c.ctx.runtime().memory())
+    {
+        return c.ret(8).map(Flow::Return);
+    }
     if action == Some(THEATER_ACTION) {
         if let (Some(open), Some(player)) = (&me.theater, player) {
             let profile = crate::skulls_menu::profile_of(&*c.ctx.runtime().memory(), player);
@@ -992,6 +1019,13 @@ fn load_state(bytes: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
+/// At the Split Screen row's test only, take the direct path to the
+/// players screen (0x230a42). The other arm opens dialog 0x78 whose
+/// confirmation calls 0x6cb60 and signs every controller out of Live.
+fn skip_split_screen_sign_out(cpu: &mut runtime::CpuAbi) {
+    cpu.eax &= !0xff;
+}
+
 impl hooks::Feature for LobbyMode {
     fn manifest(&self) -> Manifest {
         Manifest::new(
@@ -1008,6 +1042,16 @@ impl hooks::Feature for LobbyMode {
         use guest_layout::points::{
             SQUAD_SETTINGS_LIST_CTOR as CTOR, SQUAD_SETTINGS_ROW_CHOSEN, SQUAD_SETTINGS_ROW_TEXT,
         };
+        b.raw()
+            .before(
+                &guest_layout::points::lobby_sites::SPLIT_SCREEN_SIGN_OUT,
+                "stay signed in to Live for Split Screen",
+                |c| {
+                    skip_split_screen_sign_out(c.cpu);
+                    Ok(Flow::Continue)
+                },
+            )
+            .context_only();
         // The texts: a slot each, served to TEXT_SET by our locale source.
         let len = IDS.len * crate::ui_kit::screen::SLOT_LEN;
         let base = b.guest_alloc(len.next_multiple_of(0x1000), Permissions::RW)?;
@@ -1051,7 +1095,8 @@ impl hooks::Feature for LobbyMode {
                 let mut mem = rt.memory();
                 let Ok(actions) = h1row::setup_actions(&*mem, list) else { return Ok(()) };
                 let mode = lobby_start::mode();
-                let rows = match rows_to_write(mode, offer, &actions) {
+                let variant = crate::pause_change_map::lobby_variant(&*mem);
+                let rows = match rows_to_write(mode, offer, &actions, variant.as_ref()) {
                     Ok(Some(rows)) if rows != actions => rows,
                     Ok(_) => return Ok(()),
                     Err(why) => {

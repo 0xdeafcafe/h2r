@@ -451,7 +451,13 @@ mod anim {
             c(0xa7670, 0, &[EAX], &[], &[]),
             c(0xd6bc0, 1, &[], &[], &[]),
             c(0xc7070, 0, &[ECX], &[], &[]),
-            c(0x10f430, 7, &[EAX], &[], &[]),
+            // `10f430` is Rust on the typed side (`anim_notice`) and the lifted
+            // body on the other; what both call are its callees (`ba350`
+            // below).
+            c(0x1cd070, 5, &[EAX, ECX], &[], &[]),
+            c(0x113740, 0, &[EAX], &[], &[]),
+            c(0x1cc0a0, 0, &[ESI], &[], &[]),
+            c(0x113410, 1, &[], &[], &[]),
             c(0x1ccba0, 0, &[EAX], &[], &[]),
             c(0x1060a0, 0, &[EAX, ECX], &[], &[]),
             c(0x1ce180, 3, &[ECX, EDX, EDI], &[], &[]),

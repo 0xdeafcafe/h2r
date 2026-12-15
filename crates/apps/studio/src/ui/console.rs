@@ -106,6 +106,11 @@ pub(super) struct ConsoleUi {
 }
 
 impl ConsoleUi {
+    pub fn open_director(&mut self) {
+        self.view = View::Director;
+        self.focus = 3;
+    }
+
     pub fn keyboard_active(&self) -> bool {
         self.shell_focused || self.form.active()
     }
@@ -385,7 +390,7 @@ mod tests {
     #[test]
     fn the_director_view_is_the_third_tab_and_takes_no_keyboard() {
         let mut console = ConsoleUi::default();
-        console.view = View::Director;
+        console.open_director();
         assert_eq!(console.view as usize, 2);
         assert!(!console.keyboard_active());
         assert!(!console.chat_open());

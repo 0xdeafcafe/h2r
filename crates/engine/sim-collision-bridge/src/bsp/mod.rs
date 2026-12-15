@@ -19,7 +19,7 @@ pub mod volume_tree;
 #[cfg(test)]
 mod volume_tests;
 
-pub use point::{location, point_to_leaf};
+pub use point::{leaf_at, location, point_to_leaf};
 
 use sim_collision::bsp::NONE;
 use crate::glue::{Memory, add_flags};

@@ -90,10 +90,7 @@ fn prop_live(cx: &AiCx<'_>, raw: u32) -> bool {
 /// swarm's first object, and a member's next is the dword at `+0xc` of the block its word `+0x13a` points at,
 /// none when its dword `+0x134` is set.
 fn mark_swarm_members(cx: &mut AiCx<'_>, swarm: u32, stamp: u32) {
-    let Some(sh) = cx.ai.swarms.handle_at(swarm as u16) else {
-        panic!("sim-ai: swarm slot {:#x} is free", swarm & 0xffff);
-    };
-    let mut member = cx.ai.swarms.get(sh).expect("live").object();
+    let mut member = crate::slot!(cx.ai, swarms, swarm).object();
     while member != NONE {
         let next = if l2::body_u32(cx, member, 0x134) == 0 {
             let off = i32::from(l2::body_u16(cx, member, 0x13a) as i16);

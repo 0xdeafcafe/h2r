@@ -664,6 +664,10 @@ impl Studio {
             self.show_drawer = Some(crate::app::frame::Drawer::Jobs);
         }
         self.review_focus(app);
+        if std::mem::take(&mut self.play.director_requested) {
+            self.console.open_director();
+            self.show_drawer = Some(crate::app::frame::Drawer::Console);
+        }
         if let Some(d) = self.show_drawer.take() {
             app.frame.home = false;
             app.frame.drawer = Some(d);

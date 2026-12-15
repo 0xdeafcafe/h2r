@@ -23,6 +23,7 @@ pub mod embedded;
 pub mod forge_overlay;
 pub mod fps;
 pub mod frame;
+pub mod incursion_feedback;
 pub mod input_pump;
 #[cfg(not(any(target_os = "tvos", target_os = "ios", target_os = "android")))]
 pub mod keymap;

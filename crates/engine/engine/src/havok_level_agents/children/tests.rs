@@ -109,7 +109,7 @@ fn the_merge_makes_keeps_and_destroys_in_key_order() {
     let (mut g, callee) = world(false, &[9, 3, 12]);
     stack(&mut g);
     let run = entry::testing::run(&entry, g, regs(), callee);
-    assert_eq!(run.result, Ok(Ret::new(NOT_OWNED | INLINE, 0x10)));
+    assert_eq!(run.result.map(|r| (r.eax, r.pop)), Ok((NOT_OWNED | INLINE, 0x10)));
     assert_eq!(
         targets(&run.calls),
         [
@@ -148,7 +148,7 @@ fn the_linear_walk_removes_in_place_and_inserts_at_the_key_index() {
     let (mut g, callee) = world(true, &[9, 3]);
     stack(&mut g);
     let run = entry::testing::run(&entry, g, regs(), callee);
-    assert_eq!(run.result, Ok(Ret::new(NOT_OWNED | INLINE, 0x10)));
+    assert_eq!(run.result.map(|r| (r.eax, r.pop)), Ok((NOT_OWNED | INLINE, 0x10)));
     assert_eq!(
         targets(&run.calls),
         [
@@ -180,13 +180,16 @@ fn a_cached_aabb_within_the_tolerance_returns_at_once() {
         g.put_f32(AGENT + 0x20 + 4 * i, i as f32 + 0.2);
     }
     let run = entry::testing::run(&entry, g, regs(), callee);
-    assert_eq!(run.result, Ok(Ret::new(1, 0x10)));
+    assert_eq!(run.result.map(|r| (r.eax, r.pop)), Ok((1, 0x10)));
     assert_eq!(targets(&run.calls), [(GET_AABB, Some(SHAPE_A))]);
 }
 
 #[test]
 fn the_tolerance_widens_as_the_x87_does() {
-    assert_eq!(widen(0.5f32.to_bits(), 0.5f32.to_bits()), (0.25f32.to_bits(), 0.75f32.to_bits()));
+    let (t, w, (and, or)) = widen(0.5f32.to_bits(), 0.5f32.to_bits());
+    assert_eq!((t, w), (0.25f32.to_bits(), 0.75f32.to_bits()));
+    // Exact: no flag, C1 clear and replaced.
+    assert_eq!((and, or), (!0x0200, 0));
 }
 
 #[test]
@@ -194,9 +197,12 @@ fn within_is_every_lane_not_above_the_tolerance_and_nan_is_within() {
     let mask = [0x7fff_ffff; 4];
     let v = |x: [f32; 4]| x.map(f32::to_bits);
     let t = 0.5f32.to_bits();
-    assert!(within(v([1.0, 2.0, 3.0, 99.0]), v([1.5, 1.5, 3.0, 0.0]), mask, t));
-    assert!(!within(v([1.0, 2.0, 3.0, 0.0]), v([1.0, 2.0, 3.6, 0.0]), mask, t));
-    assert!(within(v([f32::NAN, 2.0, 3.0, 0.0]), v([1.0, 2.0, 3.0, 0.0]), mask, t));
+    let mut mxcsr = 0x1f80;
+    assert!(within(&mut mxcsr, v([1.0, 2.0, 3.0, 99.0]), v([1.5, 1.5, 3.0, 0.0]), mask, t));
+    assert_eq!(mxcsr, 0x1f80, "exact differences raise nothing");
+    assert!(!within(&mut mxcsr, v([1.0, 2.0, 3.0, 0.0]), v([1.0, 2.0, 3.6, 0.0]), mask, t));
+    assert!(within(&mut mxcsr, v([f32::NAN, 2.0, 3.0, 0.0]), v([1.0, 2.0, 3.0, 0.0]), mask, t));
+    assert_eq!(mxcsr & 1, 1, "cmpltps on a NaN raises IE");
 }
 
 #[test]

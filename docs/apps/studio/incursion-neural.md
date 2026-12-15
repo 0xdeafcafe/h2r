@@ -12,6 +12,26 @@ uses the local Open kit and packed navigation. A matching `h2studio`
 runs the Director headlessly and prints the seed and trace directory.
 Leave that run under the companion's control.
 
+### Rate a Director action
+
+During desktop gameplay press **↑** to like the latest action or **↓** to
+dislike it. A two-second notice names the target. An opposite vote changes
+the rating.
+
+Holding a key or voting the same way twice adds no extra vote.
+The arrows retain their normal function in menus and text entry.
+
+The private companion reports the starting canyon, a committed destination
+or a confirmed patrol warning. Hidden plans and individual gate cuts leave
+the target unchanged. A vote rates the latest reported action even after
+backtracking. Feedback stays local and does not change play or train a model.
+
+The game saves `feedback.jsonl` beside `incursion.jsonl` in the printed trace
+directory. Each line contains `action`, `vote` and `voted_at_ms`. Use the last
+vote for each combination of run, kind, index, tick and elapsed_ms.
+
+### Launch options
+
 **Menu play** passes the selected Incursion variant's options to the
 companion at launch. Both settings default to Director.
 
@@ -44,15 +64,29 @@ The [host](../../extensions/agent/agent-api-sim.md#incursion-encounters)
 runs captures and rewards. Studio opens the earned gates.
 
 Native play also requires `incursion.status.native_ready`. Check
-`native_refusal` if unavailable. At each destination the host checks
-one native AI ally three quarters up the front ramp and one defender
-two world units onto the upper landing against the walk binding, class
-and teams. The seam and control remain navigation checks. A segment
+`native_refusal` if unavailable. The portal opens first. A living player
+within 42 world units horizontally of the ally or past its X coordinate
+on either fork activates the encounter.
+
+The host checks one ally on the
+ramp and one to three defenders on the upper landing against the walk
+binding, class and teams. Defenders stand three units apart.
+
+Vehicle
+travel at reveal and clearing the last group with the ally alive each
+add one defender. A player death resets the next group to one.
+
+An ally can transfer squads when boarding. The host verifies the seat
+and actor identity, then leaves the receiving squad intact on retirement.
+If the private Director fails, the desktop shows an error and keeps the
+game open. Restart Incursion to resume directed play.
+
+The seam and control remain navigation checks. A segment
 between the posts at 0.6 world units above each floor must clear the
 solid hulls. This checks geometry only. Placement failure ends the run.
 
 Studio reports `mode: "native"`, `native: true` and `traversal: false`.
-The encounter's `native.actors` list identifies the pair and `mobile: false`
+The encounter's `native.actors` list identifies the roster and `mobile: false`
 indicates that no travel orders are issued. The [Rush pilot](director.md#incursion-pilot)
 uses opposing bots and separate redirect rules.
 
@@ -91,7 +125,8 @@ foot or a qualified return, just like a deck.
 |---|---|
 | `draws` | Draw one whole proposal with no history, otherwise 24. |
 | `layout_repeats` | Prefer the fewest matches among committed destinations. Compare approach, presence of a foot crossing, vault type and exit. Ignore exit for every comparison in slot 4, which ends in a turning court. |
-| `nearest_separation` | Break ties by maximising the distance to the closest previous shaped design. Distance is the mean absolute difference across eight shape bytes divided by 255. With no comparable design the value is null. |
+| `nearest_separation` | Raw distance to the closest previous shaped design, measured as the mean absolute difference across eight shape bytes divided by 255. |
+| `ranking`, `affinity` | Responsive ranking breaks ties on the sum of distance and affinity. Affinity rewards road choice, driving, exploration, visits and returns. Neutral evidence adds zero. Both scores are null without a previous shaped design. |
 
 Studio fits a local 31 → 32 → 22 network once from synthetic design
 examples. Its inputs combine six player signals, eleven seeded values
@@ -104,12 +139,15 @@ estimates local overhead cover from opposing side clearances. Its
 [training samples](../../../scripts/incursion/space/README.md) come from
 Studio collision queries. The shared passage has 7.4 world units on
 each side at eye height, so every proposal gets the same estimate.
+
 This is a fixed influence on close decisions. Player signals and
 history enter through the layout network.
 
 The receipt keeps the raw exit score in `head_scores[14]`. Add
 `0.2 × (cover_prior − 0.5)` to obtain `effective_exit_logit`. A positive
-score selects a tunnel. Mapping a local ceiling to a whole passage
+score selects a tunnel before menu overrides.
+
+Mapping a local ceiling to a whole passage
 and choosing this weight are design decisions. Neither the survey
 nor the [offline concept study](../../../scripts/incursion/concepts/README.md)
 measures player preference.
@@ -131,7 +169,7 @@ changes the five bays between the mouth and the sealed end.
 | 2 | Skylights in bays 1 and 4, 2 and 4, or 2 and 5, with breaks at 85 and 170 | A return favours light farther along the bend |
 | 3 | Opening length along the road grows from 3.2 to 5.2 world units | Driving and lookout interest favour wider openings |
 
-These are tendencies. The network can also choose a pass. A section
+The network can also choose a pass. A section
 requires a shape and a nonterminal tunnel. A shaped tunnel without a
 section derives its dimensions from the fork's relief, cut and vault.
 The policy receipt reports `section` as null when unused.
@@ -146,6 +184,7 @@ without direct evidence for a setting as estimates.
 Studio embeds [the Halo 2 profiles](../../../content/incursion/halo2-surfaces.json).
 It checks the source game and availability before using the profile.
 Other games and concept notes stay outside this fit.
+
 For tunnels with a section, `report.experimental_roof_finishes` lists
 five predictions in travel order. The section and bay determine a
 repeatable sample from the open or covered Forerunner profile. Each

@@ -171,19 +171,15 @@ fn root(sum: f32) -> f32 {
 }
 
 /// The vocalisation `raw` names, taken as retail takes it: by the handle's low word with no salt compare. A free
-/// slot is where retail reads whatever the array holds: a named crash.
+/// slot is a gap at the caller and the guest's stale element ([`crate::slots`]).
+#[track_caller]
 fn vocalisation(ai: &Ai, raw: u32) -> &Vocalisation {
-    match ai.vocalisations.handle_at(raw as u16).and_then(|h| ai.vocalisations.get(h)) {
-        Some(v) => v,
-        None => panic!("sim-ai: vocalisation slot {:#x} is free", raw & 0xffff),
-    }
+    crate::slot!(ai, vocalisations, raw)
 }
 
+#[track_caller]
 fn vocalisation_mut(ai: &mut Ai, raw: u32) -> &mut Vocalisation {
-    let Some(h) = ai.vocalisations.handle_at(raw as u16) else {
-        panic!("sim-ai: vocalisation slot {:#x} is free", raw & 0xffff);
-    };
-    ai.vocalisations.get_mut(h).expect("a handle just read is live")
+    crate::slot_mut!(ai, vocalisations, raw)
 }
 
 /// The address of the dialogue globals' entry `entry` in the guest, which the callees are passed.
@@ -217,8 +213,7 @@ pub async fn f210020(cx: &mut AiCx<'_>, object: u32) {
                         cx.obj_mut(speaker).set_field(held, NONE);
                     }
                 }
-                let h = cx.ai.vocalisations.handle_at(at as u16).expect("the vocalisation was just read");
-                let _ = cx.ai.vocalisations.free(h);
+                crate::slots::delete(&mut cx.ai.vocalisations, "vocalisation", at);
             }
             at = next;
         }
@@ -624,7 +619,7 @@ pub async fn f210c90(cx: &mut AiCx<'_>, a: Located, b: [f32; 3]) -> [f32; 3] {
 
 /// The vector the axes row `(b + 2a)` of the table at `table` names: component `k` is the input's component the
 /// row's word `k` says (a row is three words, six bytes). A word outside 0 to 2 is where retail reads past the
-/// vector: a named crash.
+/// vector on its stack: a gap, read as zero.
 fn permute(cx: &mut AiCx<'_>, table: u32, a: i16, b: u8, v: [f32; 3]) -> [f32; 3] {
     let row = (i32::from(b) + i32::from(a) * 2).wrapping_mul(6) as u32;
     let at = table.wrapping_add(row);
@@ -632,7 +627,9 @@ fn permute(cx: &mut AiCx<'_>, table: u32, a: i16, b: u8, v: [f32; 3]) -> [f32; 3
         let word = i32::from(r16(cx, at.wrapping_add(k)) as i16);
         match usize::try_from(word) {
             Ok(i) if i < 3 => v[i],
-            _ => panic!("sim-ai: the axes table names component {word}, past the vector"),
+            // Retail reads the float `word` places from the vector on its stack: a local the port
+            // does not have, read as zero.
+            _ => crate::gap!(0.0, "210d10: the axes table names component past the vector; read as zero", 0x210d10u32),
         }
     };
     [pick(cx, 0), pick(cx, 2), pick(cx, 4)]

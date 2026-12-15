@@ -157,8 +157,8 @@ roles **S**):
 `0x557c44` to `0x557c48`, read by six behaviours, are words of the
 `0x557c40` block `1a7cc0` fills (`edi` `0x557c40` at `1a7ce9`).
 
-The squad pool's retail capacity is raised by `engine/src/campaign_squad_pool.rs`;
-that capacity becomes the `Pool`'s.
+The guest arrays are made at `Limits`' counts, or a reservation's, by `engine/src/ai_pools/`
+([ai-pools.md](ai-pools.md)); the guest's capacity becomes the `Pool`'s.
 
 The actor is one record of nested blocks. The boundaries are **S**: they
 are the bucketed displacements of the functions that index the actor array,
@@ -198,9 +198,15 @@ Not in the store:
 | A path being built or searched | `path::Search`, a value on the system's stack (**S**: `2c0bf0` to `2c4e10` name no global of their own) | transient |
 | A path an actor follows | the actor's `movement` block | saved with the actor |
 
-An index past a block that retail does not bound (a seat, a region, a plane,
-a negative stance index) and a tag of the wrong group stop by name in the
-view, where retail reads whatever lies there. `1e3b60` for a character with
+A read the views do not hold reads what retail reads there, from guest memory
+(`sim-ai/src/tags/retail.rs`), once a gap per site: an index past a block
+that retail does not bound (a seat, a region, a plane, a squad, a negative
+stance index), a tag of the wrong group (`tag_get` reads any tag's
+definition), and views read with no scenario, bsp or globals tag (an entry
+that reads no tag). A character's parent chain that loops ends as a chain
+with no such block, where retail walks it for ever; a tag in a chain that
+`Lane2Tags::chain_block` walks and the views hold no character of ends that
+walk (the borrowed block has no guest copy to lend). `1e3b60` for a character with
 no block at `+0x34` anywhere in its parent chain (`1e4990` returns 0) goes on
 with that null pointer: its only read through it is `test byte [eax], 2`
 (`1e3cc5`), the byte at guest address 0, which the game never writes, so the
@@ -516,7 +522,7 @@ Report in 12 lines: ported, gaps by name, entries marked, questions.
 | Systems | `201c80` (with `201df0`, `201ea0`, `202370`, `2024c0`, `202720`, `203360`); row 4 `1fb510`; per actor `204ca0`, `258660`; `AI_COMMAND_UPDATE` `259430`; lifecycle `200d80` |
 | Named points | `AI_SQUAD_PLACE` `201520`, `AI_ERASE` `2736c0`, `AI_SET_TEAM` `275b60`, `AI_SET_ORDERS` `275cb0` |
 | Entries | the 85 builtin entries (the note lists each); bipeds `1fa3a0` `1faf30` `1faf80` `1fb6f0` `1fb7e0`; physics `1fa810` `1faa20` `1faeb0` `277840`; vehicle `2053c0` |
-| Folds | `engine/src/ai_update/squads.rs`, `engine/src/campaign_squad_pool.rs`; row 4 `1fb510` and `[0x4f5724]` are built (`tick_phases/recording_playback.rs`, `sim_players::screen::Playbacks`); the rest of the recorded animation window has no home yet |
+| Folds | `engine/src/ai_update/squads.rs`, `engine/src/ai_pools/squads.rs`; row 4 `1fb510` and `[0x4f5724]` are built (`tick_phases/recording_playback.rs`, `sim_players::screen::Playbacks`); the rest of the recorded animation window has no home yet |
 
 ```text
 Lane 5 of docs/engine/sim-ai/ai-port-plan.md: squads, orders, command scripts, recorded animation.
@@ -569,7 +575,7 @@ Report in 12 lines: behaviours ported by index, gaps by name, questions.
 | G1 | compiles, generates `x`, runs every `case!` against the lifted body with `H2_XBE` | per-function differentials; a failing case goes back to its lane with the first differing field |
 | G2 | retargets `engine/tests/ai_update/*` to the typed systems: import, run, scatter, compare | the seven system differentials |
 | G3 | row 3 and row 4 become `World` rows; remaining seams are ledger lines | `scripts/sim-parity.sh` on the `ai-combat` scenario and on new ones with actors in a vehicle, in a command script and dying |
-| G4 | records flip to `fields`; `x` is rewritten away; `engine/src/ai_update/`, `ai_update.rs` and `campaign_squad_pool.rs` are deleted; each case's expected values become a golden file | `h2 analyze --prune-report` drops the AI windows; `untyped-bytes.toml` reads 0 |
+| G4 | records flip to `fields`; `x` is rewritten away; `engine/src/ai_update/`, `ai_update.rs` and `ai_pools/squads.rs` are deleted; each case's expected values become a golden file | `h2 analyze --prune-report` drops the AI windows; `untyped-bytes.toml` reads 0 |
 
 ## Rules and limits
 
@@ -598,7 +604,7 @@ allocators `1c7790`, `1dfae0`, `25c170` and `28d930` size their pools from
 `x::ai` wrappers (`limits::after_retail_allocation`): the guest's arrays
 become the store's, the limit takes the guest's count, and a guest array
 shorter than its limit is a named gap. An import sets the array limits to
-the guest's counts (`campaign_squad_pool`'s reservation included).
+the guest's counts (`ai_pools`' wide rows and reservation included, [ai-pools.md](ai-pools.md)).
 
 A count raised past retail is safe only where no retail function repeats it.
 These do (**E**: `h2 graph touches <global>`, then `h2 disasm` of each

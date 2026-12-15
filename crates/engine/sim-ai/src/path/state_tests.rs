@@ -121,7 +121,11 @@ fn the_shape_is_retails_at_retails_limits() {
     assert_eq!((w.records, w.hash, w.wide), (0x800, 0x2000, true));
     assert_eq!(w.bucket(0x241), 0x241 << 3);
     assert!(Shape::of(&Limits { path_cost: 0x8000, ..Limits::RETAIL }).wide, "a wider cost alone is Rust-owned");
-    assert_eq!(Shape::of(&wide_limits(0x10_0000)).records, 0xffff, "held to the header's word");
+    assert_eq!(
+        logging::gap::carry_on(|| Shape::of(&wide_limits(0x10_0000))).records,
+        0xffff,
+        "held to the header's word, a gap"
+    );
 }
 
 #[test]

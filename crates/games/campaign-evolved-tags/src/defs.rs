@@ -46,6 +46,12 @@ impl Definitions {
                 )));
             }
         }
+        if classes.is_empty() {
+            return Err(Error::Invalid(format!(
+                "{}: no tag definitions found. Select the haloce_evolved schema JSON directory, not the game's Paks folder",
+                dir.display()
+            )));
+        }
         Ok(Self { classes, groups })
     }
 

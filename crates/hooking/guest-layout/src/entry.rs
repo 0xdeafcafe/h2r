@@ -103,6 +103,10 @@ pub struct GuestCall {
     /// the same word on the call that follows them (docs/engine/havok-world-design.md,
     /// slice HV2). `None` leaves it as the last guest code left it.
     pub mxcsr: Option<(u32, u32)>,
+    /// The x87 status word becomes `(status & and) | or` before the call: the
+    /// flags and condition codes the body's own x87 instructions left
+    /// ([`FpEffect`]). `None` leaves it as the last guest code left it.
+    pub x87_status: Option<(u16, u16)>,
     pub args: Vec<u32>,
     /// Bytes below the entry `ESP` the call leaves alone.
     pub reserve: u32,
@@ -286,11 +290,29 @@ pub struct Ret {
     /// it pops, such as `bab40`'s saved `ecx` carrying its result byte).
     /// `None` leaves `ecx` as the body's guest calls left it.
     pub ecx: Option<u32>,
+    /// The MXCSR becomes `(mxcsr & and) | or` at the return: the exception
+    /// flags the body's own SSE arithmetic raised ([`FpEffect`]). `None`
+    /// leaves it as the body's guest calls left it.
+    pub mxcsr: Option<(u32, u32)>,
+    /// The x87 status word becomes `(status & and) | or` at the return, as
+    /// [`GuestCall::x87_status`].
+    pub x87_status: Option<(u16, u16)>,
+    /// A tail transfer (retail's `jmp` to another function after its frame
+    /// is gone): the registers go back as for a return, but `ESP` stays the
+    /// entry's, the return address still on the stack, and execution jumps
+    /// to this address, whose own `ret` returns to the caller. `pop` must
+    /// be 0.
+    pub tail: Option<u32>,
 }
 
 impl Ret {
     pub fn new(eax: u32, pop: u16) -> Self {
-        Ret { eax, pop, esi: None, xmm0: None, ecx: None }
+        Ret { eax, pop, esi: None, xmm0: None, ecx: None, mxcsr: None, x87_status: None, tail: None }
+    }
+
+    /// Jumps to `target` with `ESP` at the entry's ([`Ret::tail`]).
+    pub fn tail(eax: u32, target: u32) -> Self {
+        Ret { tail: Some(target), ..Ret::new(eax, 0) }
     }
 
     /// Returns `v` in `xmm0` (`movss`: the upper bits zero).
@@ -307,6 +329,41 @@ impl Ret {
     pub fn with_ecx(mut self, ecx: u32) -> Self {
         self.ecx = Some(ecx);
         self
+    }
+}
+
+/// What a body's own float instructions do to the CPU's float state, as
+/// `(and, or)` masks: the MXCSR's sticky exception flags its SSE arithmetic
+/// raises, and the x87 status word's flags and condition codes its x87
+/// instructions leave. A body records them with [`Cx::fp`] as it runs; the
+/// effects gathered so far go out on the next guest call
+/// ([`GuestCall::mxcsr`], [`GuestCall::x87_status`]) or on the return
+/// ([`Ret::mxcsr`], [`Ret::x87_status`]), so the callee and the caller see
+/// them where retail's instructions left them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FpEffect {
+    pub mxcsr: Option<(u32, u32)>,
+    pub x87_status: Option<(u16, u16)>,
+}
+
+/// `first` then `then`, as one `(and, or)`.
+fn compose<T>(first: Option<(T, T)>, then: Option<(T, T)>) -> Option<(T, T)>
+where
+    T: Copy + std::ops::BitAnd<Output = T> + std::ops::BitOr<Output = T>,
+{
+    match (first, then) {
+        (None, x) | (x, None) => x,
+        (Some((a1, o1)), Some((a2, o2))) => Some((a1 & a2, (o1 & a2) | o2)),
+    }
+}
+
+impl FpEffect {
+    /// `self`, then `later`.
+    pub fn then(self, later: FpEffect) -> FpEffect {
+        FpEffect { mxcsr: compose(self.mxcsr, later.mxcsr), x87_status: compose(self.x87_status, later.x87_status) }
+    }
+    pub fn is_none(&self) -> bool {
+        self.mxcsr.is_none() && self.x87_status.is_none()
     }
 }
 
@@ -357,6 +414,13 @@ pub trait Mem: Send + Sync {
     fn process(&self) -> Option<Arc<dyn Mem>> {
         None
     }
+    /// The next value of the guest's time-stamp counter, the one `rdtsc` reads
+    /// (`runtime::tsc`), when this is the process's memory; `None` for a
+    /// harness's. Called with no memory closure open: the counter's clock
+    /// takes the kernel lock, which comes before guest memory.
+    fn tsc(&self) -> Option<u64> {
+        None
+    }
 }
 
 impl<G: GuestMemory + Send> Mem for Mutex<G> {
@@ -373,6 +437,9 @@ impl<M: Mem + ?Sized> Mem for Arc<M> {
     fn process(&self) -> Option<Arc<dyn Mem>> {
         (**self).process()
     }
+    fn tsc(&self) -> Option<u64> {
+        (**self).tsc()
+    }
 }
 
 enum Slot {
@@ -387,6 +454,10 @@ struct Inner {
     entry: Regs,
     /// The guest's MXCSR at entry, where the caller knows it.
     mxcsr: Option<u32>,
+    /// The guest's x87 control word at entry, where the caller knows it.
+    x87_control: Option<u16>,
+    /// The float effects not yet handed out ([`FpEffect`]).
+    fp: Mutex<FpEffect>,
     slot: Mutex<Slot>,
 }
 
@@ -401,6 +472,8 @@ impl Cx {
             mem: Box::new(mem),
             entry,
             mxcsr: None,
+            x87_control: None,
+            fp: Mutex::new(FpEffect::default()),
             slot: Mutex::new(Slot::Idle),
         }))
     }
@@ -411,8 +484,27 @@ impl Cx {
             mem: Box::new(mem),
             entry,
             mxcsr: Some(mxcsr),
+            x87_control: None,
+            fp: Mutex::new(FpEffect::default()),
             slot: Mutex::new(Slot::Idle),
         }))
+    }
+    /// [`Self::with_mxcsr`] with the guest's x87 control word at `control`
+    /// too (the runtime's entries: `hooks::entry::start_with`).
+    pub fn with_fpu(mem: impl Mem + 'static, entry: Regs, mxcsr: u32, control: u16) -> Self {
+        Cx(Arc::new(Inner {
+            mem: Box::new(mem),
+            entry,
+            mxcsr: Some(mxcsr),
+            x87_control: Some(control),
+            fp: Mutex::new(FpEffect::default()),
+            slot: Mutex::new(Slot::Idle),
+        }))
+    }
+    /// The guest's x87 control word at entry, or `None` for a context made
+    /// without it (a harness's).
+    pub fn x87_control(&self) -> Option<u16> {
+        self.0.x87_control
     }
     /// The guest's MXCSR at entry, or `None` for a context made without it
     /// (a harness's).
@@ -422,6 +514,12 @@ impl Cx {
     /// The registers at entry (`esp` points at the return address).
     pub fn entry(&self) -> Regs {
         self.0.entry
+    }
+    /// The guest's next `rdtsc` value ([`Mem::tsc`]), or `None` for a context
+    /// whose memory has no counter (a harness's). Never call it inside
+    /// [`Cx::read`] or [`Cx::write`].
+    pub fn tsc(&self) -> Option<u64> {
+        self.0.mem.tsc()
     }
     /// The process's guest memory behind this entry, if it is the process's ([`Mem::process`]):
     /// a handle a reader may keep after the entry ends.
@@ -485,6 +583,16 @@ impl Cx {
         }
     }
 
+    /// Records what the body's own float instructions did ([`FpEffect`]),
+    /// after what it recorded before.
+    pub fn fp(&self, effect: FpEffect) {
+        let mut fp = self.0.fp.lock().unwrap_or_else(|e| e.into_inner());
+        *fp = fp.then(effect);
+    }
+    /// The float effects recorded since the last call or return, taken.
+    pub fn take_fp(&self) -> FpEffect {
+        std::mem::take(&mut *self.0.fp.lock().unwrap_or_else(|e| e.into_inner()))
+    }
     fn slot(&self) -> std::sync::MutexGuard<'_, Slot> {
         self.0.slot.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -499,7 +607,11 @@ pub struct CallFuture {
 impl Future for CallFuture {
     type Output = Result<Regs, EntryError>;
     fn poll(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Self::Output> {
-        if let Some(call) = self.call.take() {
+        if let Some(mut call) = self.call.take() {
+            // The body's float effects so far happen before the call's own MXCSR.
+            let fp = self.cx.take_fp();
+            call.mxcsr = compose(fp.mxcsr, call.mxcsr);
+            call.x87_status = compose(fp.x87_status, call.x87_status);
             *self.cx.slot() = Slot::Want(call);
             return Poll::Pending;
         }
@@ -528,7 +640,12 @@ pub enum Step {
 pub fn poll(fut: &mut EntryFuture, cx: &Cx) -> Step {
     let mut task = Context::from_waker(Waker::noop());
     match fut.as_mut().poll(&mut task) {
-        Poll::Ready(r) => Step::Done(r),
+        Poll::Ready(r) => Step::Done(r.map(|mut ret| {
+            let fp = cx.take_fp();
+            ret.mxcsr = compose(fp.mxcsr, ret.mxcsr);
+            ret.x87_status = compose(fp.x87_status, ret.x87_status);
+            ret
+        })),
         Poll::Pending => {
             let mut slot = cx.slot();
             match std::mem::replace(&mut *slot, Slot::Made) {
@@ -581,6 +698,15 @@ pub mod testing {
         let mut calls = Vec::new();
         let result = loop {
             match poll(&mut fut, &cx) {
+                Step::Done(Ok(ret)) if ret.tail.is_some() => {
+                    // The tail transfer, answered as a call made at the entry's
+                    // `ESP`: the callee's `eax` and pops are the entry's.
+                    let t = ret.tail.unwrap_or_default();
+                    let c = GuestCall::new(t).eax(ret.eax).ebx(regs.ebx).esi(ret.esi.unwrap_or(regs.esi)).edi(regs.edi);
+                    let out = callee(&c, &mut *mem.lock().unwrap());
+                    calls.push(c);
+                    break Ok(Ret { eax: out.eax, tail: None, ..ret });
+                }
                 Step::Done(r) => break r,
                 Step::Call(c) => {
                     let out = {
@@ -751,6 +877,21 @@ mod tests {
         };
         let run = testing::run(&f, g, regs, |_, _| unreachable!());
         assert_eq!(run.result, Ok(Ret::new(2, 8)));
+    }
+
+    /// A tail transfer is the last call, made with the entry's `eax`,
+    /// `ebx`, `esi` and `edi`; its `eax` is the entry's answer.
+    #[test]
+    fn a_tail_transfer_is_answered_as_the_last_call() {
+        let f = boxed(|_cx| Box::pin(async move { Ok(Ret::tail(5, 0x1234)) }));
+        let regs = Regs { ebx: 1, esi: 2, edi: 3, esp: 0x7000, ..Default::default() };
+        let run = testing::run(&f, FakeGuest::new(), regs, |c, _| {
+            assert_eq!((c.target, c.eax, c.ebx, c.esi, c.edi), (0x1234, Some(5), Some(1), Some(2), Some(3)));
+            Regs { eax: 9, ..Default::default() }
+        });
+        assert_eq!(run.result, Ok(Ret::new(9, 0)));
+        assert_eq!(run.calls.len(), 1);
+        assert_eq!(run.calls[0].reserve, 0);
     }
 
     #[test]

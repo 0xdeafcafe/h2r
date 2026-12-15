@@ -117,7 +117,7 @@ mod local_pose_tests;
 /// The label of the entries.
 pub const LABEL: &str = "biped: typed";
 
-/// The points whose register-level bodies these replace.
+/// The points these replace.
 pub const REPLACED: [&points::Point; 9] = [
     &points::UNIT_ACTIONS_UPDATE,
     &points::BIPED_ACTION,

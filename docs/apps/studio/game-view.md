@@ -41,6 +41,19 @@ the host.
 map, tick and placement beside the link and the picture
 ([agent-api-pairing.md](agent-api/agent-api-pairing.md)).
 
+### Local games
+
+Open the game link menu at the right of the bar. **Local games** lists
+games that answered on this computer, with their map and process ID
+or socket name. Start `h2` if the list is empty. The finder checks every
+second in the background. **Rescan** requests another check.
+
+Click **Connect** beside a game to open it in View mode. **Send edits
+to game** is off. **Disconnect game** leaves the game running. The
+picker stays hidden while a session is active, starting or reconnecting.
+The menu uses `play::pair::Finder` and queues `Request::Pair` only on a
+click (`ui::play::lab`).
+
 ### Pair over lab
 
 **Pair over lab** pairs the one session with a game on a paired lab Mac, for

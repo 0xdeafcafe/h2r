@@ -24,7 +24,7 @@
 //! A triangle on no node's plane is never matched by the engine, so it
 //! gets no entry.
 
-use tags::collision::{Bsp, Child};
+use crate::collision::{Kid, Tree};
 
 use crate::structure::Section;
 use crate::{Error, Result};
@@ -61,17 +61,13 @@ impl LeafTriangle {
 /// Each leaf's entries, in triangle order: for leaf `k`, the triangles of
 /// section `cluster(k)` that lie on one of its ancestors' planes and
 /// reach it.
-pub fn leaf_triangles(
-    bsp: &Bsp,
+pub fn leaf_triangles<T: Tree + ?Sized>(
+    bsp: &T,
     sections: &[Section],
     cluster: impl Fn(usize) -> usize,
 ) -> Vec<Vec<LeafTriangle>> {
-    let mut out = vec![Vec::new(); bsp.leaves.len()];
-    let root = if bsp.nodes.is_empty() {
-        Child::Leaf(0)
-    } else {
-        Child::Node(0)
-    };
+    let mut out = vec![Vec::new(); bsp.leaf_count()];
+    let root = if bsp.node_count() == 0 { Kid::Leaf(0) } else { Kid::Node(0) };
     for (c, s) in sections.iter().enumerate() {
         for (t, tri) in s.indices.chunks_exact(3).enumerate() {
             let Ok(triangle) = u16::try_from(t) else { break };
@@ -126,22 +122,22 @@ pub fn runs(
 /// Sends `poly` down the tree from `child`, calling `reached(leaf, node)`
 /// at each leaf a piece of it reaches below a node whose plane it lies
 /// on (`node` the nearest).
-fn descend(bsp: &Bsp, child: Child, poly: Vec<[f32; 3]>, mut reached: impl FnMut(usize, u32)) {
+fn descend<T: Tree + ?Sized>(bsp: &T, child: Kid, poly: Vec<[f32; 3]>, mut reached: impl FnMut(usize, u32)) {
     let mut stack = vec![(child, poly, None::<u32>)];
     while let Some((child, poly, on)) = stack.pop() {
         let n = match child {
-            Child::None => continue,
-            Child::Leaf(k) => {
+            Kid::Solid => continue,
+            Kid::Leaf(k) => {
                 if let Some(node) = on {
-                    reached(k as usize, node);
+                    reached(k, node);
                 }
                 continue;
             }
-            Child::Node(n) => n,
+            Kid::Node(n) => n,
         };
-        let Some(node) = bsp.nodes.get(n as usize) else { continue };
-        let Some(plane) = bsp.planes.get(usize::from(node.plane)) else { continue };
-        let [a, b, c, d] = plane.0;
+        let Some((plane, back, front)) = bsp.node(n) else { continue };
+        let Some([a, b, c, d]) = bsp.plane(plane) else { continue };
+        let n = n as u32;
         let dist: Vec<f32> = poly.iter().map(|p| a * p[0] + b * p[1] + c * p[2] - d).collect();
         let side = |x: f32| {
             if x > ON_PLANE {
@@ -154,19 +150,20 @@ fn descend(bsp: &Bsp, child: Child, poly: Vec<[f32; 3]>, mut reached: impl FnMut
         };
         let sides: Vec<i8> = dist.iter().map(|&x| side(x)).collect();
         if sides.iter().all(|&s| s == 0) {
-            stack.push((node.back, poly.clone(), Some(n)));
-            stack.push((node.front, poly, Some(n)));
+            stack.push((back, poly.clone(), Some(n)));
+            stack.push((front, poly, Some(n)));
         } else if sides.iter().all(|&s| s >= 0) {
-            stack.push((node.front, poly, on));
+            stack.push((front, poly, on));
         } else if sides.iter().all(|&s| s <= 0) {
-            stack.push((node.back, poly, on));
+            stack.push((back, poly, on));
         } else {
+            let (front_kid, back_kid) = (front, back);
             let (front, back) = split(&poly, &dist, &sides);
             if front.len() >= 3 {
-                stack.push((node.front, front, on));
+                stack.push((front_kid, front, on));
             }
             if back.len() >= 3 {
-                stack.push((node.back, back, on));
+                stack.push((back_kid, back, on));
             }
         }
     }
@@ -245,6 +242,17 @@ mod tests {
     /// instead of the lightmap under it. Each triangle on the room's
     /// floor and ceiling is now in leaf 0's run under the node of its
     /// plane; the standing one, on no node's plane, is not.
+    /// The neutral wide form of the room gives the same runs: one walk
+    /// reads both forms ([`crate::collision::Tree`]).
+    #[test]
+    fn the_wide_form_gives_the_same_runs() {
+        let room = crate::tests::room();
+        let narrow = crate::collision::convert(&room).unwrap();
+        let wide = crate::collision::wide(&room).unwrap();
+        let sections = room_sections();
+        assert_eq!(leaf_triangles(&wide, &sections, |_| 0), leaf_triangles(&narrow, &sections, |_| 0));
+    }
+
     #[test]
     fn the_rooms_floor_and_ceiling_are_in_its_leaf_under_their_planes_nodes() {
         let bsp = crate::collision::convert(&crate::tests::room()).unwrap();

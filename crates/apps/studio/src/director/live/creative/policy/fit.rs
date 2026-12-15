@@ -11,7 +11,7 @@ const EPOCHS: usize = 16;
 const WIDTH: usize = 32;
 const SEED: u64 = 0x8e71_62fb;
 
-fn supervise(x: &Input) -> Output {
+pub(super) fn supervise(x: &Input) -> Output {
     let [
         high,
         drive,

@@ -1,8 +1,9 @@
 //! The vehicle level's import handler `f6d10` (docs/engine/sim-objects/object-update.md,
 //! "Slice 3 bodies"): 30 names in a binary-search tree of string IDs, five
-//! more reached by `sub edi` chains. The register-level body
-//! `engine::sim_objects::functions::vehicle` is the oracle; this is the
-//! same arithmetic as plain Rust calls.
+//! more reached by `sub edi` chains. The kernel `crate::vehicle::import`,
+//! which the typed entry (`sim_bridge::sim_vehicle_import`) runs and the
+//! lifted differential checks, is the oracle; this is the same arithmetic
+//! over Rust-owned data.
 //!
 //! Most names are a ratio `f78b0 (x, y)` of a speed-like quantity over a
 //! limit: `x / y` (a `divss`) when `|y|` is above the floor `[45dc70]`,

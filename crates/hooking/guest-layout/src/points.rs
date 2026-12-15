@@ -461,6 +461,12 @@ points! { ALL;
     SIM_MOPP_RAY @ 0x0030_09e0: [fn(query: ecx, state: stack 0, program: stack 1, segment: stack 2) ret 12], Hot; "docs/live/sim-bench/sim-budget.md";
     OBJECT_TRANSFORM_COMPOSE @ 0x0014_2a60: [fn(parent: ecx, child: edx, out: stack 0) -> eax ret 4], Hot; "docs/live/sim-bench/sim-budget.md";
     OBJECT_POSE_MATRIX @ 0x0014_21f0: [fn(out: stack 0, pose: stack 1) ret 8], Hot; "docs/live/sim-bench/sim-budget.md";
+    /// A 13-word matrix's inverse into `out` (`engine::light_frusta::inverse_words`).
+    MATRIX_INVERSE @ 0x0014_1590: [fn(out: eax, matrix: ecx) ret 0], Hot; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// A quaternion to the nine basis words at `out` (`sim_anim::markers::basis`).
+    QUATERNION_BASIS @ 0x0014_1e10: [fn(out: eax, quaternion: ecx) ret 0], Hot; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// A matrix to an orientation (rotation, translation, scale) at `out`.
+    MATRIX_ORIENTATION @ 0x0014_2360: [fn(out: eax, matrix: esi) ret 0], Hot; "docs/engine/sim-bridge/lifted-to-rust-map.md";
     /// The animation graph's node walk: every node reached from node 0
     /// through the child and sibling links posed and composed with its
     /// parent's matrix (`root` for node 0) into `matrices`.
@@ -803,6 +809,12 @@ points! { ALL;
     AI_SPAWN_AT_SQUAD_START @ 0x0020_3780: [fn(context: eax, start: ecx, squad: stack 0, flags: stack 1) -> eax ret 8]; "docs/games/h1-runtime/ai-control.md";
     AI_SQUADS_ALLOCATE @ 0x0020_0930: [fn() ret 0]; "docs/games/h1-runtime/ai-control.md";
     AI_SQUADS_INITIALIZE @ 0x0020_0b30: [fn() ret 0]; "docs/games/h1/ai/ai.md";
+    /// The game-state allocator's `+0` (vtable `0x453498`): stdcall `(bytes)`, the block's
+    /// bump cursor `[0x4e6084]` moved by the bytes rounded up to 4 and the size CRC fed.
+    GAME_STATE_ALLOCATE @ 0x0012_4700: [fn(bytes: stack 0) -> eax ret 4]; "docs/engine/sim-ai/ai-pools.md";
+    /// `data_initialize_contiguous`: EBX the count, EDX the element size, ECX the alignment,
+    /// the stack the buffer, the name and the allocator (`ret 0xc`). An ABI override.
+    DATUM_ARRAY_INITIALIZE_CONTIGUOUS @ 0x0016_b5f0: [fn(count: ebx, size: edx, alignment: ecx, buffer: stack 0, name: stack 1, allocator: stack 2) -> eax ret 12]; "docs/engine/sim-ai/ai-pools.md";
     /// The frame's local tick batch and its elapsed seconds output.
     GAME_UPDATE_TICKS @ 0x0013_7f70: [fn(ticks: eax, elapsed: ebx) ret 0]; "docs/games/h1-runtime/script-builtins.md";
     /// Per-frame gameplay updates after the local simulation batch.
@@ -866,7 +878,9 @@ points! { ALL;
     FIRST_PERSON_POSE_UPDATE @ 0x0016_760c: [opaque], Hot; "docs/live/sim-bench/sim-budget.md";
     FIRST_PERSON_FILTER_UPDATE @ 0x0016_6d75: [opaque], Hot; "docs/live/sim-bench/sim-budget.md";
     LIGHT_RECORD_UPDATE @ 0x000c_0c80: [fn(light: stack 0) ret 4], Hot; "docs/live/sim-bench/sim-budget.md";
-    HAVOK_WELD_CONTACTS @ 0x002f_a2f0: [opaque], Hot; "docs/live/sim-bench/sim-budget.md";
+    /// The welding agents' process call, a structural port
+    /// (`engine::sim_physics::weld`, docs/engine/sim-havok/havok-collide.md, "The weld pass").
+    HAVOK_WELD_CONTACTS @ 0x002f_a2f0: [fn(agent: ecx, a: stack 0, b: stack 1, input: stack 2, out: stack 3) ret 16], Hot; "docs/engine/sim-havok/havok-collide.md";
     HAVOK_SOLVER @ 0x0031_c940: [opaque], Hot; "docs/live/sim-bench/sim-budget.md";
     /// The physics checkpoint bracket: takes every object's body out of the
     /// world and steps it once, for a save, a revert or a rebuild. An async
@@ -948,6 +962,30 @@ points! { ALL;
     /// also appends the face keys the query box meets
     /// (docs/engine/sim-havok/havok-structure.md).
     HAVOK_LEVEL_KEYS @ 0x001e_ece0: [fn(array: esi, shape: stack 0) ret 4], Hot; "docs/engine/sim-havok/havok-structure.md";
+    /// The pane break: pane `breakable` of instance `instance` (`-1` the
+    /// structure) takes `packet`'s damage, the seed surface naming its
+    /// material; a break clears the pane's bit of the glass mask
+    /// `[0x4ed280]`, floods its surfaces with shards (`0x00184440`) and
+    /// tells peers. Called by the projectile (`0xfb2b9`), melee
+    /// (`0xcfe25`), area damage (`0x184397`) and Havok contacts
+    /// (`0x1da4f5`). Typed in Rust (`sim_bridge::sim_glass`), the shatter
+    /// with it; on a wide map both read the wide BSP
+    /// (docs/engine/wide-geometry.md, "Glass").
+    PANE_BREAK @ 0x0018_4060: [fn(instance: eax, breakable: stack 0, packet: stack 1, seed: stack 2) ret 12], Optional; "docs/engine/wide-geometry.md";
+    /// Area damage on glass: each pane the packet's sphere (centre
+    /// `packet + 0x30`, the damage tag's radius) meets, by the structure's
+    /// second collision shape `[0x4f55b0]` and its key rows, takes the pane
+    /// break. Called by the area damage applier after its objects. Typed in
+    /// Rust (`sim_bridge::sim_glass`); on a wide map, which has no such
+    /// shape, the panes are found on the wide BSPs
+    /// (docs/engine/wide-geometry.md, "Glass").
+    PANE_AREA @ 0x0018_4250: [fn(packet: stack 0) ret 4], Optional; "docs/engine/wide-geometry.md";
+    /// The panes' sync numbering: at game start (`0x6af30`) and from
+    /// `0x183ee0`, numbers each breakable pane of the structure and of each
+    /// cluster's instances into groups of 32 for peers. Typed in Rust
+    /// (`sim_bridge::sim_glass::numbers`); on a wide map the surfaces are
+    /// the wide BSPs' (docs/engine/wide-geometry.md, "Glass").
+    PANE_NUMBERS @ 0x0018_5630: [fn() ret 0], Optional; "docs/engine/wide-geometry.md";
     HAVOK_STRUCTURE_POLYGON @ 0x001e_dd00: [fn(shape: ecx, transform: edi, bsp: stack 0, flag: stack 1, owner: stack 2, surface: stack 3, tail: stack 4) -> eax ret 20], Hot; "docs/engine/sim-havok/havok-structure.md";
     /// The convex agent's process call, which the convex agent
     /// `0x00412c48` and the biped wrapper's agent call
@@ -970,8 +1008,40 @@ points! { ALL;
     /// push and pop on any pool's descriptor.
     HAVOK_ALLOC @ 0x0022_c300: [fn(pool: ecx, size: stack 0, tag: stack 1) -> eax ret 8], Hot; "docs/engine/sim-havok/havok-step.md";
     HAVOK_FREE @ 0x0022_c320: [fn(pool: ecx, block: stack 0, size: stack 1, tag: stack 2) ret 12], Hot; "docs/engine/sim-havok/havok-step.md";
+    /// The class pool's allocate (vtable `0x00457620` slot `+0x10`): a
+    /// typed entry at the heap's page limit
+    /// (`sim_bridge::sim_havok_heap`; havok-step.md, "Page limit").
+    HAVOK_CLASS_ALLOC @ 0x0022_c830: [fn(pool: ecx, size: stack 0, tag: stack 1) -> eax ret 8], Hot; "docs/engine/sim-havok/havok-step.md";
+    /// The dispatcher's free (vtable `0x0045378c`): routes a block by
+    /// address to its pool's free, `vt[+0x14]` (`sim_bridge::sim_havok_heap`).
+    HAVOK_DISPATCH_FREE @ 0x0014_7320: [fn(dispatcher: ecx, block: stack 0, size: stack 1, tag: stack 2) -> eax ret 12], Hot; "docs/engine/sim-havok/havok-step.md";
+    /// The dispatcher's free of a block with its size in a header (vtable
+    /// `0x0045378c` slot `+4`): routes by address to its pool's `vt[+4]`.
+    HAVOK_DISPATCH_FREE_HEADED @ 0x0014_7160: [fn(dispatcher: ecx, block: stack 0) -> eax ret 4], Hot; "docs/engine/sim-havok/havok-step.md";
+    /// The dispatcher's free of an aligned block (vtable `0x0045378c` slot
+    /// `+0xc`): routes by address to its pool's `vt[+0xc]`.
+    HAVOK_DISPATCH_FREE_ALIGNED @ 0x0014_7240: [fn(dispatcher: ecx, block: stack 0) -> eax ret 4], Hot; "docs/engine/sim-havok/havok-step.md";
+    /// The physics memory pressure level, 0 to 3 (`engine::havok_pressure::level`).
+    HAVOK_PRESSURE_LEVEL @ 0x0014_6fd0: [fn() -> eax ret 0]; "docs/engine/sim-havok/havok-step.md";
+    /// The class pool's report (`0x1c4590`'s level 3 report): sizes, counts
+    /// and usage at the heap's limit (`sim_bridge::sim_havok_heap`).
+    HAVOK_CLASS_REPORT @ 0x0022_cb00: [fn(pool: eax, report: edx) -> eax ret 0]; "docs/engine/sim-havok/havok-step.md";
+    /// The overflow pool, built on first use (`[0x004798a0]`).
+    HAVOK_OVERFLOW_POOL @ 0x0014_6e30: [fn() -> eax ret 0]; "docs/engine/sim-havok/havok-step.md";
     HAVOK_LIFO_ALLOC @ 0x002d_7020: [fn(pool: ecx, request: stack 0) -> eax ret 4], Hot; "docs/engine/sim-havok/havok-step.md";
     HAVOK_LIFO_FREE @ 0x002d_7090: [fn(pool: ecx, block: stack 0, request: stack 1) ret 8], Hot; "docs/engine/sim-havok/havok-step.md";
+    /// The weld pass's leaves, Rust kernels with typed entries
+    /// (`engine::sim_physics::weld_leaves`, docs/engine/sim-havok/havok-collide.md,
+    /// "The weld pass"): a 3x3 rotation of a vector by a matrix's three
+    /// columns, the candidate record copy, the candidate array's setup,
+    /// release and push, the weld test and the weld.
+    HAVOK_ROTATE @ 0x002d_a730: [fn(out: ecx, matrix: stack 0, vector: stack 1) -> eax ret 8], Hot; "docs/engine/sim-havok/havok-collide.md";
+    HAVOK_WELD_TEST @ 0x002f_97e0: [fn(out: stack 0, query: stack 1, candidate: stack 2, tolerances: stack 3) -> eax ret 16], Hot; "docs/engine/sim-havok/havok-collide.md";
+    HAVOK_WELD_ASSIGN @ 0x002f_9b40: [fn(dst: ecx, src: stack 0) -> eax ret 4], Hot; "docs/engine/sim-havok/havok-collide.md";
+    HAVOK_WELD_ARRAY_NEW @ 0x002f_9c10: [fn(array: ecx, capacity: stack 0) -> eax ret 4], Hot; "docs/engine/sim-havok/havok-collide.md";
+    HAVOK_WELD_ARRAY_FREE @ 0x002f_9ca0: [fn(array: ecx) ret 0], Hot; "docs/engine/sim-havok/havok-collide.md";
+    HAVOK_WELD_PUSH @ 0x002f_9e80: [fn(array: ecx) -> eax ret 0], Hot; "docs/engine/sim-havok/havok-collide.md";
+    HAVOK_WELD @ 0x002f_a0d0: [fn(agent: ecx, query: stack 0, array: stack 1, from: stack 2, count: stack 3, tolerances: stack 4) -> eax ret 20], Hot; "docs/engine/sim-havok/havok-collide.md";
     /// The world broadphase's batch update, the sweep's virtual at slot
     /// `+0x14` of the broadphase behind `W+0xc4`.
     HAVOK_BROADPHASE_BATCH @ 0x002e_0350: [opaque], Hot; "docs/engine/sim-havok/sim-rewrite-havok.md";
@@ -1295,6 +1365,8 @@ points! { ALL;
     /// through the animation cache when needed and stamps the cache entry's
     /// use (`+0x14`). The tick requests (`0x001236f0`), the render gets.
     ANIMATION_RESOURCE_GET @ 0x0012_37e0: [opaque], Optional, Hot; "docs/retail/engine-map/README.md";
+    /// The animation cache's request for a graph's resource record (`eax`, `cl` 1), from the clip preload `0x1dd9d0` and its `0x1dd840`.
+    ANIMATION_RESOURCE_REQUEST @ 0x0012_36f0: [fn(resource: eax, request: ecx) ret 0], Hot; "docs/engine/engine/pose-callees.md";
     /// The animation cache turned on for a new map (`0x18ec60`, after the
     /// map's tags load and before `0x12c1e0` hands the arena's free pages
     /// to the pool); the cache is sized to the map after it.
@@ -3187,10 +3259,24 @@ points! { ALL;
     OBJECT_TYPE_NODES @ 0x0010_9140: [fn(object: ebx, count: stack 0, matrices: stack 1) ret 8], Hot; "docs/engine/sim-objects/object-update.md";
     /// The physics component's nodes into the keep mask.
     PHYSICS_COMPONENT_NODES @ 0x001d_3920: [fn(component: stack 0, mask: stack 1, scale: stack 2) ret 12], Hot; "docs/engine/engine/pose-callees.md";
+    /// A rigid body's Havok transform into a node matrix (`eax` the rigid body, `ecx` the component record, `esi` the matrix).
+    PHYSICS_RIGID_BODY_NODE_MATRIX @ 0x001d_08e0: [fn(index: eax, record: ecx, out: esi) ret 0], Hot; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// The physics component's node tree: the orientations of the nodes under the posed ones (recursive).
+    PHYSICS_COMPONENT_NODE_TREE @ 0x001d_3d20: [fn(record: ecx, node: stack 0, mask: stack 1, local: stack 2, orientations: stack 3, count: stack 4) ret 20], Hot; "docs/engine/sim-bridge/lifted-to-rust-map.md";
     /// Each skeleton node's default rotation and translation into its orientation record.
     SKELETON_SEED_ORIENTATIONS @ 0x0016_d940: [fn(definition: stack 0, out: stack 1) ret 8], Hot; "docs/engine/engine/pose-callees.md";
     /// The animation's orientations (`bd090`'s animate).
     OBJECT_ANIMATE @ 0x000b_db60: [fn(count: eax, mask: ecx, object: edx, skeleton: stack 0, animation: stack 1, out: stack 2) ret 12], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The index of the highest bit set in a node mask's first `count` bits, or -1 (`OBJECT_ANIMATE`'s count trim).
+    NODE_MASK_HIGHEST @ 0x0013_e530: [fn(count: eax, mask: edi) -> eax ret 0], Hot; "docs/engine/sim-objects/object-update.md";
+    /// A graph's element for a packed clip (the graph's own, or a slot's parent graph's), with its resource preload; 0 for none.
+    ANIMATION_GRAPH_ELEMENT @ 0x001d_aea0: [fn(graph: edx, clip: stack 0) -> eax ret 4], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The animation block's base pose into the orientations (`OBJECT_ANIMATE`'s, weight 1.0).
+    OBJECT_ANIMATION_BASE_POSE @ 0x001c_d590: [fn(block: stack 0, skeleton: stack 1, weight: stack 2, mask: stack 3, out: stack 4, zero: stack 5, object: stack 6) ret 28], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The animation block's overlay layers over the orientations.
+    OBJECT_ANIMATION_LAYERS @ 0x000b_d970: [fn(object: stack 0, skeleton: stack 1, block: stack 2, mask: stack 3, count: stack 4, out: stack 5) ret 24], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The animation block's blend (`+64`) over the orientations, `ebx` the count as a half-word.
+    OBJECT_ANIMATE_NODE_BLEND @ 0x001d_9470: [fn(blend: eax, out: ecx, count: ebx, mask: stack 0, node: stack 1) ret 8], Hot; "docs/engine/sim-objects/object-update.md";
     /// An animation channel's graph entry.
     ANIMATION_CHANNEL_GRAPH @ 0x001c_6440: [fn(channel: ecx) -> eax ret 0], Hot; "docs/engine/engine/pose-callees.md";
     /// The object's motion position (`al` 1 when it gave one).
@@ -3505,6 +3591,8 @@ points! { ALL;
     VEHICLE_POSE_CALLBACK @ 0x000f_06e0: [fn(object: stack 0, graph: stack 1, record: stack 2, weight: stack 3, a: stack 4, scale: stack 5, frame: stack 6) ret 28], Hot; "docs/engine/sim-objects/object-update.md";
     /// Animation channel evaluate: the channel record in `ebx` sampled at `weight` into the pose (the device pose `0x107000` calls it per live channel).
     ANIMATION_CHANNEL_EVALUATE @ 0x001c_6f60: [fn(channel: ebx, weight: stack 0, a: stack 1, b: stack 2, c: stack 3) ret 16]; "docs/engine/sim-objects/object-update.md";
+    /// A channel's frame from a float frame position (its element through `1daea0`).
+    ANIMATION_CHANNEL_SET_FRAME @ 0x001c_6560: [fn(channel: eax, frame: stack 0) ret 4]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
     /// Physics component update: the component record (`0xa0` bytes) stepped by `value` (the crate update `0x11bce0` passes 1.0).
     PHYSICS_COMPONENT_UPDATE @ 0x001d_24a0: [fn(component: stack 0, value: stack 1) ret 8]; "docs/engine/sim-objects/object-update.md";
     // The unit pose `0x112070`'s guest callees (`sim_objects::unit_slots`).
@@ -3605,6 +3693,22 @@ points! { ALL;
     /// Whether the unit may start the animation `name`, from its overlay
     /// and channel names; `byte` answers for one overlay rule.
     UNIT_ANIM_NAME_ALLOWED @ 0x0011_03a0: [fn(unit: stack 0, name: stack 1, byte: stack 2) -> al ret 12], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The unit's request of the animation slot `k` (below 8): the
+    /// slot's name to the notice `10f430`, its request name started.
+    UNIT_ANIM_SLOT_REQUEST @ 0x0010_ff40: [fn(slot: ecx, unit: stack 0, a: stack 1, b: stack 2, out: stack 3, c: stack 4, d: stack 5) -> al ret 24], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The graph's `10000551` restarted on the unit's channel `C+dc`.
+    UNIT_ANIM_CHANNEL_RESTART @ 0x0011_4330: [fn(unit: eax) ret 0], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The animation notice: the request `a1..a6` of the object's animation
+    /// block, with `flags`; `al` whether it started.
+    UNIT_ANIM_NOTICE @ 0x0010_f430: [fn(flags: eax, object: stack 0, a1: stack 1, a2: stack 2, a3: stack 3, a4: stack 4, a5: stack 5, a6: stack 6) -> al ret 28], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The unit takes a weapon in the way `mode` (0 to 7) names; `al` whether
+    /// it did.
+    UNIT_ADD_WEAPON @ 0x000c_d0c0: [fn(unit: stack 0, weapon: stack 1, mode: stack 2) -> al ret 12], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The camouflage switched on or off (the unit's mode, ticks, flag bit 3
+    /// and rate), then the state's sound (`c5890`).
+    UNIT_CAMO_SET @ 0x000c_5740: [fn(unit: eax, on: stack 0) ret 4], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The globals' sound for a unit state, played on the object in `esi`.
+    UNIT_STATE_SOUND @ 0x000c_5890: [fn(state: eax) ret 0], Hot; "docs/engine/sim-objects/object-update.md";
     // Slice 7a of docs/engine/sim-objects/sim-rewrite-objects.md: the biped update.
     /// Biped update: slot `+40` of `bipd`.
     BIPED_UPDATE @ 0x000d_d360: [fn(object: stack 0) -> al ret 4], Hot; "docs/engine/sim-objects/object-update.md";
@@ -3665,6 +3769,37 @@ points! { ALL;
     BIPED_JUMP_UPDATE @ 0x000e_4680: [fn(object: edi) -> al ret 0], Hot; "docs/engine/sim-objects/object-update.md";
     /// Apply a jump along the biped's up axis relative to its moving support.
     BIPED_JUMP @ 0x000e_4770: [fn(object: stack 0) -> al ret 4], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The biped's state fallback (the state 3 step's other states): the
+    /// pose, rate and notice reset, then the push by the clearance.
+    BIPED_STATE_FALLBACK @ 0x000e_18d0: [fn(object: eax, push: stack 0) ret 4], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The biped's clearance: its raised position, standing height and radius.
+    BIPED_CLEARANCE @ 0x000d_f5f0: [fn(object: eax, out: ecx, height: stack 0, radius: stack 1) ret 8], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The state 4 finish: the action request `6000086`, then the movement
+    /// block's words cleared.
+    BIPED_STATE4_FINISH @ 0x000e_6f90: [fn(object: eax) ret 0], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The state timer: by the kind `e5980` names, the movement state machine,
+    /// `e5750` or `e5790`.
+    BIPED_STATE_TIMER @ 0x000e_5930: [fn(object: eax) ret 0], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The seat aim pull: `point` moved toward the body's targets by a
+    /// weight from `from`'s height.
+    BIPED_SEAT_AIM @ 0x000d_f380: [fn(object: eax, point: stack 0, from: stack 1, arg: stack 2) ret 12], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The item's upright frame: the up from the image, the forward squared
+    /// to it, then the frame set.
+    ITEM_UPRIGHT @ 0x0010_b360: [fn(item: stack 0) ret 4], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The item's drop reset: `b9b90`, then `+13a` and bit 5 of `+12c` clear.
+    ITEM_DROP_RESET @ 0x0010_c850: [fn(item: ecx) ret 0], Hot; "docs/engine/sim-objects/object-update.md";
+    /// Whether the item is held: bit 0 of `+12c` set, bit 1 clear.
+    ITEM_HELD @ 0x0010_cf50: [fn(item: ecx) -> al ret 0], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The first object of mask `1c` whose count `+12e` is above 0, into `out`.
+    ITEM_FIRST_COUNTED @ 0x0010_ca00: [fn(out: stack 0) -> al ret 4], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The item's flag bit 3 refreshed, and a type 2 item's notice.
+    ITEM_FLAGS_REFRESH @ 0x0010_ccc0: [fn(item: eax) ret 0], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The item's push: a velocity from its frame by `xmm6`, `a` and `b`, set,
+    /// and the item woken when it moves.
+    ITEM_PUSH @ 0x0010_b010: [fn(item: esi, a: stack 0, b: stack 1) ret 8], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The recent damage's decay: the count steps, the sum and the pending
+    /// decay by their rates, and both at 0 retire the count.
+    DAMAGE_RECENT_DECAY @ 0x000d_8b50: [fn(rates: edx, count: esi, pending: ebx, sum: edi, flag: stack 0) -> al ret 4], Hot; "docs/engine/sim-objects/object-update.md";
     /// Fills the physics step's input record (`0x1e68a0`) and, by the
     /// state, its fields `+44`, `+48`, `+4c`.
     BIPED_PHYSICS_INPUT @ 0x000d_d0d0: [fn(object: stack 0, record: stack 1, flag: stack 2) ret 12], Hot; "docs/engine/sim-objects/object-update.md";
@@ -3810,6 +3945,8 @@ points! { ALL;
     WEAPON_DEFERRED_FIRE_ONE @ 0x000f_d980: [fn(weapon: stack 0) ret 4]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
     /// Whether the collector runs another pass in `mode`; writes the done byte at `[esi]`.
     OBJECTS_COLLECT_GATE @ 0x000b_f1c0: [fn(mode: eax, done: esi) -> al ret 0]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// The collector's root pass `pre`: the unattached root objects into the scratch (a count, then the handles), at most the pool's slots.
+    OBJECTS_COLLECT_GATHER @ 0x000b_f240: [fn(mode: stack 0, scratch: stack 1, size: stack 2) ret 12]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
     /// A cluster's first collideable object reference: the handle, its bounds at `[bounds]`, the next reference at `[ebx]`.
     OBJECT_CLUSTER_FIRST_COLLIDEABLE @ 0x000b_8940: [fn(next: ebx, cluster: stack 0, bounds: stack 1) -> eax ret 8]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
     /// The same for the cluster's other list.
@@ -3831,8 +3968,6 @@ points! { ALL;
     AIM_TARGET_CANDIDATE @ 0x001a_56c0: [fn(params: stack 0, object: stack 1, point: stack 2, direction: stack 3, range: stack 4, width: stack 5, scale: stack 6, a: stack 7, candidates: stack 8, count: stack 9, b: stack 10) -> eax ret 44]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
     /// The players' pass after a structure switch: each player's root object moves by the switch record's shift, the other players are placed by the switching one, every player's `+2a` word becomes none.
     PLAYERS_BSP_SWITCH @ 0x0014_b6a0: [fn() -> eax ret 0]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
-    /// A unit's placement for the players' pass: `out` and the two words (the second a height).
-    UNIT_PLACEMENT @ 0x000d_f5f0: [fn(unit: eax, out: ecx, a: stack 0, height: stack 1) ret 8]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
     /// The next player of an iterator (`+4` the array, `+8` the handle, `+c` the index); `al` 0 at the end.
     PLAYER_ITERATOR_NEXT @ 0x0006_b380: [fn(iterator: esi) -> al ret 0]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
     /// The players' pass calls it for each other player before it moves (`edi` the loaded structure word `[4686c4]`).

@@ -86,6 +86,15 @@ identifies the full restore path. AL still holds the read result from
 `0x124640`. The callbacks can change it before `0x124380` returns.
 Header rejections, short reads and ordinary reverts skip this reset.
 
+## AI arrays outside the block
+
+Under `H2_AI_POOLS=wide`, AI arrays past the block's room live outside it.
+The `ai-pools` feature keeps their copy with each slot a save writes and puts
+it back when a revert runs the state callbacks (return address `0x124099`).
+A full restore, and the load of a saved image at `0x1240b0`, drop the copies
+as a named gap: the file holds the block only
+([ai-pools.md](../engine/sim-ai/ai-pools.md#outside-the-block)).
+
 ## SaveMeta.xbx initial allocation
 
 Generated XCreateSaveGame at `0x330f74` passes a one-byte initial allocation for

@@ -69,9 +69,17 @@ pub(super) fn portal(c: &mut CpuAbi, g: &mut Guest, _pc: u32) -> Result<Transfer
     c.edx = g.u32(c.edx.wrapping_add(0x18))?;
     let index = c.eax as i16 as i32 as u32;
     c.ebp = c.ecx.wrapping_add(index.wrapping_mul(36));
-    c.ecx = g.u32(c.ebp.wrapping_add(4))?.wrapping_shl(4);
+    let plane_index = g.u32(c.ebp.wrapping_add(4))?;
+    c.ecx = plane_index.wrapping_shl(4);
     c.eax = g.u32(c.edx.wrapping_add(12))?.wrapping_add(c.ecx);
     let sp = c.esp;
+    // A wide structure's guest header holds no planes: the portal's plane
+    // comes from the installed wide BSP the header names, copied below the
+    // frame, past every slot the test and its callees use.
+    let wide_plane = wide_plane(g, c.edx, plane_index, sp)?;
+    if let Some(at) = wide_plane {
+        c.eax = at;
+    }
     g.set_u32(sp.wrapping_add(12), c.ebp)?;
     let (plane, center) = (c.eax, c.edi);
     let mut x = load_fpu(c);
@@ -126,10 +134,43 @@ pub(super) fn portal(c: &mut CpuAbi, g: &mut Guest, _pc: u32) -> Result<Transfer
     push(c, g, c.esi)?;
     let base = g.u32(c.eax.wrapping_add(12))?;
     c.esi = arithmetic(c, base, c.ecx, false);
+    if let Some(at) = wide_plane {
+        c.esi = at;
+    }
     c.eax = c.esi;
     push(c, g, AXIS_RETURN)?;
     dominant_axis(c, g)?;
     project(c, g)
+}
+
+/// How far below the test's frame (`sp`) a wide plane is copied: the
+/// deepest the test and its two callees write is `sp - 0x1c` (the polygon
+/// test's three saves under its return address and count).
+const WIDE_PLANE_BELOW: u32 = 0x40;
+
+/// The wide arm (docs/engine/wide-geometry.md, "What reads the emptied
+/// collision"): when `header` names an installed wide BSP, its plane
+/// `index` as the guest's four words, copied to `sp - WIDE_PLANE_BELOW`,
+/// and that address; `None` on a retail BSP. A plane the wide BSP does
+/// not have is refused as a read of the plane a retail header would have
+/// named, never a guess.
+fn wide_plane(g: &mut Guest, header: u32, index: u32, sp: u32) -> Result<Option<u32>> {
+    let Some((_, bsp)) = sim_collision::wide_level::named(header) else {
+        return Ok(None);
+    };
+    let Some(&words) = bsp.planes.get(index as usize) else {
+        return Err(GuestFault {
+            addr: index,
+            len: 16,
+            access: runtime::guest::Access::Read,
+            reason: runtime::guest::FaultReason::InvalidOperation,
+        });
+    };
+    let at = sp.wrapping_sub(WIDE_PLANE_BELOW);
+    for (k, word) in words.into_iter().enumerate() {
+        g.set_u32(at.wrapping_add(4 * k as u32), word)?;
+    }
+    Ok(Some(at))
 }
 
 fn magnitude(g: &Guest, x: &mut X87, at: u32) -> Result<u32> {
@@ -342,4 +383,114 @@ fn project(c: &mut CpuAbi, g: &mut Guest) -> Result<TransferAbi> {
     c.esi = pop(c, g)?;
     c.ebx = pop(c, g)?;
     leave(c, g, hit)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use runtime::guest::Permissions;
+    use sim_collision::wide_level::{self, WideLevel};
+    use sim_collision::{Bsp, synth};
+
+    /// Unmapped by every other test of this crate, so the installed wide
+    /// level names nothing they read.
+    const DATA: u32 = 0x0076_0000;
+    const STRUCTURE: u32 = DATA;
+    const PORTALS: u32 = DATA + 128;
+    const PLANES: u32 = DATA + 384;
+    const CENTER: u32 = DATA + 512;
+    const HEADER: u32 = DATA + 640;
+    const POLYGON: u32 = DATA + 768;
+    const STACK: u32 = DATA + 0x8000;
+    const RETURN: u32 = 0x00ab_cdef;
+    /// Where the wall's BSP is written to decode it into its wide form.
+    const SOURCE: u32 = 0x0077_0000;
+
+    /// The portal test's inputs (as the differential's fixture lays them
+    /// out): portal 1 on plane 0, a square polygon, a sphere at `center`.
+    /// `planes` is the header's plane array: the wall's plane on a retail
+    /// header, 0 on a wide one.
+    fn guest(planes: u32, center: [f32; 3]) -> Guest {
+        let mut g = Guest::new();
+        g.map_zeroed(DATA, 0x9000, Permissions::RW).unwrap();
+        g.map_zeroed(PROJECTION_AXES & !0xfff, 0x1000, Permissions::RW).unwrap();
+        g.map_zeroed(STRUCTURE_GLOBAL & !0xfff, 0x1000, Permissions::RW).unwrap();
+        // The code pages `finish_fpu` reads each last x87 instruction from
+        // (`0x14a3be`, `0x12087b`, `0x14a51f`): zeros, the same on both sides.
+        g.map_zeroed(0x0012_0000, 0x1000, Permissions::RW).unwrap();
+        g.map_zeroed(0x0014_a000, 0x1000, Permissions::RW).unwrap();
+        for (i, axis) in synth::CONSTS.projection.into_iter().flatten().enumerate() {
+            g.set_u16(PROJECTION_AXES + 2 * i as u32, axis as u16).unwrap();
+        }
+        g.set_u32(STRUCTURE + 0x60, PORTALS).unwrap();
+        g.set_u32(STRUCTURE + 0x18, HEADER).unwrap();
+        g.set_u32(HEADER + 12, planes).unwrap();
+        g.set_u32(STRUCTURE_GLOBAL, HEADER).unwrap();
+        let portal = PORTALS + 36;
+        g.set_u32(portal + 4, 0).unwrap();
+        g.set_u32(portal + 16, 0.0f32.to_bits()).unwrap();
+        g.set_u32(portal + 20, 1.0f32.to_bits()).unwrap();
+        g.set_u32(portal + 28, 4).unwrap();
+        g.set_u32(portal + 32, POLYGON).unwrap();
+        let square = [[0.0, -2.0, -2.0], [0.0, 2.0, -2.0], [0.0, 2.0, 2.0], [0.0, -2.0, 2.0]];
+        for (i, p) in square.into_iter().flatten().enumerate() {
+            g.set_u32(POLYGON + 4 * i as u32, f32::to_bits(p)).unwrap();
+        }
+        for (k, w) in [1.0f32, 0.0, 0.0, 0.0].into_iter().enumerate() {
+            g.set_u32(PLANES + 4 * k as u32, w.to_bits()).unwrap();
+        }
+        for (k, v) in center.into_iter().enumerate() {
+            g.set_u32(CENTER + 4 * k as u32, v.to_bits()).unwrap();
+        }
+        g.set_u32(STACK, RETURN).unwrap();
+        g.set_u32(STACK + 4, 3.75f32.to_bits()).unwrap();
+        g
+    }
+
+    fn run(g: &mut Guest) -> (CpuAbi, u32) {
+        let mut c = CpuAbi { eax: 0xabc0_0001, ecx: CENTER, edx: STRUCTURE, esp: STACK, mxcsr: 0x1f80, ..CpuAbi::default() };
+        c.x87.control = 0x027f;
+        let t = portal(&mut c, g, 0).unwrap();
+        (c, t.target_pc)
+    }
+
+    /// The wall's BSP (plane 0 is `x = 0`, the plane the retail header
+    /// holds) as an installed wide level named by `HEADER`.
+    fn level() -> WideLevel {
+        let wall = synth::wall(0);
+        let mut image = synth::Image::new(SOURCE, wall.size() as usize);
+        wall.write(SOURCE, |a, b| image.put(a, b));
+        let header = Bsp::read_header(&image, SOURCE).unwrap();
+        let wide = Bsp::decode(&image, SOURCE, header, &synth::CONSTS).unwrap().wide(&image).unwrap();
+        let mut level = WideLevel::new();
+        level.add(Bsp::from_wide(&wide, &synth::CONSTS, Some(HEADER)).unwrap()).unwrap();
+        level
+    }
+
+    /// The portal test over a wide header (no guest planes) answers as
+    /// over the retail header holding the same plane, through the plane
+    /// reject, the sphere and the polygon tests, and refuses a plane the wide
+    /// BSP lacks.
+    #[test]
+    fn a_wide_header_answers_the_portal_test_from_the_installed_plane() {
+        let centers = [[1.0f32, -0.75, 0.25], [10.0, 0.0, 0.0], [-1.0, 3.5, 0.0], [0.5, 0.5, -0.5]];
+        let retail: Vec<_> = centers.iter().map(|&p| run(&mut guest(PLANES, p))).collect();
+        wide_level::install(level());
+        let wide: Vec<_> = centers.iter().map(|&p| run(&mut guest(0, p))).collect();
+        let mut missing = guest(0, centers[0]);
+        missing.set_u32(PORTALS + 36 + 4, 5).unwrap();
+        let mut c = CpuAbi { eax: 0xabc0_0001, ecx: CENTER, edx: STRUCTURE, esp: STACK, mxcsr: 0x1f80, ..CpuAbi::default() };
+        let refused = portal(&mut c, &mut missing, 0);
+        wide_level::install(WideLevel::new());
+        for (i, (r, w)) in retail.iter().zip(&wide).enumerate() {
+            assert_eq!(r.1, RETURN, "case {i}");
+            // A plane reject leaves the plane's address in eax's upper bytes:
+            // the header's on retail, the copy below the frame on a wide
+            // map. Callers read al.
+            let al = |c: &CpuAbi| CpuAbi { eax: c.eax & 0xff, ..*c };
+            assert_eq!((al(&r.0), r.1), (al(&w.0), w.1), "case {i}");
+        }
+        assert_eq!(retail[1].0.eax & 0xff, 0, "the plane rejects a sphere 10 from it");
+        assert_eq!(refused.unwrap_err().addr, 5, "plane 5 is past the wall's one plane");
+    }
 }

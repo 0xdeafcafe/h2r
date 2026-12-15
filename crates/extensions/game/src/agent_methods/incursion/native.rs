@@ -1,4 +1,4 @@
-//! Two open-kit squads facing one another across the published ramp crest.
+//! One allied squad faces up to three defenders across the published ramp crest.
 //! The game owns their perception and movement. A binding is no proof of travel.
 use super::*;
 use calls::IncursionRegion;
@@ -15,16 +15,27 @@ pub(super) struct Intent {
 }
 
 impl Intent {
+    // The region's standing sweep covers the entire landing centreline
+    // (x + 104 through x + 117). Start at x + 106 and stop at x + 112,
+    // clear of the control at x + 116. No client-supplied extra coordinates.
+    fn post(self, i: usize) -> Point {
+        if i == 0 {
+            return self.start;
+        }
+        let [x, y, z] = self.deck;
+        [x + 3. * (i - 1) as f32, y, z]
+    }
+
     pub fn check(self, p: &Plan) -> Result<(), RpcError> {
         if !(1..=4).contains(&p.index)
             || self.commit == 0
             || self.generation == 0
             || !p.traversal
-            || p.squad_size != 1
+            || !(1..=3).contains(&p.squad_size)
             || !p.arrivals.is_empty()
         {
             return Err(invalid(
-                "native needs a committed destination, one member per side and no bot arrivals",
+                "native needs a committed destination, 1..3 defenders and no bot arrivals",
             ));
         }
         let x = 224. + 256. * (p.index - 1) as f32;
@@ -58,6 +69,7 @@ struct Job {
     region: IncursionRegion,
     intent: Intent,
     index: u8,
+    defenders: u8,
     home: u8,
     cancelled: Arc<AtomicBool>,
     owned: Arc<Mutex<Roster>>,
@@ -68,9 +80,9 @@ struct Roster {
     // A placement may have run even if its roster read failed.
     attempted: Vec<(u8, u16)>,
     members: Vec<Member>,
-    // A lost Start reply may be recovered after either actor has moved
-    // or died. Preserve the first settled pair through retirement.
-    placement: Option<[Member; 2]>,
+    // A lost Start reply may be recovered after any actor has moved
+    // or died. Preserve the first settled roster through retirement.
+    placement: Option<Vec<Member>>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -78,6 +90,8 @@ struct Member {
     role: &'static str,
     slot: u8,
     squad: u16,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    rider_squad: Option<u16>,
     actor: u32,
     unit: u32,
     team: u8,
@@ -89,8 +103,43 @@ struct Member {
 }
 
 impl Member {
+    fn same_pair(&self, a: &sim_state::ActorView) -> bool {
+        self.actor == a.datum && self.unit == a.unit
+    }
+
     fn owns(&self, a: &sim_state::ActorView) -> bool {
-        self.squad == a.squad && self.actor == a.datum && self.unit == a.unit
+        self.squad == a.squad && self.same_pair(a)
+    }
+
+    // A seat transfer changes squad membership, never our erase authority.
+    // visit_ai_units already verified reciprocal salted links and no player.
+    fn verified_rider(&self, m: &dyn GuestMemory, a: &sim_state::ActorView) -> Result<bool, String> {
+        use guest_layout::{DatumHandle, Unit, object::DEPLETED};
+        let read = |e| format!("native rider read: {e:?}");
+        if self.role != "crew" || !self.same_pair(a)
+            || self.team != a.team || self.character != a.character
+        {
+            return Ok(false);
+        }
+        let Some((objects::BIPED, body)) = objects::get(m, DatumHandle(a.unit)).map_err(read)? else {
+            return Ok(false);
+        };
+        let unit = Unit::at(body.addr);
+        if unit.team(m).map_err(read)? != i16::from(self.team) {
+            return Ok(false);
+        }
+        // A confirmed transfer survives dismount, including on Stop.
+        if self.rider_squad == Some(a.squad) {
+            return Ok(true);
+        }
+        let Some(parent) = body.parent(m).map_err(read)? else {
+            return Ok(false);
+        };
+        let Some((objects::VEHICLE, vehicle)) = objects::get(m, parent).map_err(read)? else {
+            return Ok(false);
+        };
+        Ok(unit.seat(m).map_err(read)? >= 0
+            && vehicle.damage_flags(m).map_err(read)? & DEPLETED == 0)
     }
 }
 
@@ -101,40 +150,44 @@ impl Roster {
         intent: Intent,
         index: u8,
         home: u8,
+        defenders: u8,
     ) -> Result<(), String> {
         let first = self.placement.is_none();
         if first {
-            self.verify_placement(index, home)?;
+            self.verify_placement(index, home, defenders)?;
         }
         sample_members(m, &mut self.members, intent, first)?;
         if first {
-            let [crew, defender] = self.members.as_slice() else {
-                return Err("missing verified native pair".into());
-            };
-            self.placement = Some([crew.clone(), defender.clone()]);
+            self.placement = Some(self.members.clone());
         }
         Ok(())
     }
 
-    fn verify_placement(&self, index: u8, home: u8) -> Result<(), String> {
-        let [crew, defender] = self.members.as_slice() else {
-            return Err("native placement did not supply both squads".into());
-        };
-        let [approach, dispatch] = slots(index);
-        if self.attempted.as_slice() != [(approach, crew.squad), (dispatch, defender.squad)]
-            || [crew.slot, defender.slot] != [approach, dispatch]
-            || [crew.role, defender.role] != ["crew", "defender"]
-            || crew.squad == defender.squad
-            || crew.actor as u16 == defender.actor as u16
-            || crew.unit as u16 == defender.unit as u16
-            || crew.team != home
-            || defender.team != if home == 0 { 1 } else { 0 }
-            || crew.opposed_to_player
-            || !defender.opposed_to_player
-            || crew.class_row != defender.class_row
-            || crew.character != defender.character
+    fn verify_placement(&self, index: u8, home: u8, defenders: u8) -> Result<(), String> {
+        if !(1..=3).contains(&defenders)
+            || self.members.len() != 1 + usize::from(defenders)
+            || self.attempted.len() != self.members.len()
         {
-            return Err("native placement does not match the two reserved squads".into());
+            return Err("native placement did not supply all requested squads".into());
+        }
+        let crew = &self.members[0];
+        let away = if home == 0 { 1 } else { 0 };
+        for (i, (member, slot)) in self.members.iter().zip(slots(index)).enumerate() {
+            if self.attempted[i] != (slot, member.squad)
+                || member.slot != slot
+                || member.role != (if i == 0 { "crew" } else { "defender" })
+                || member.team != (if i == 0 { home } else { away })
+                || member.opposed_to_player != (i != 0)
+                || member.class_row != crew.class_row
+                || member.character != crew.character
+                || self.members[..i].iter().any(|other| {
+                    member.squad == other.squad
+                        || member.actor as u16 == other.actor as u16
+                        || member.unit as u16 == other.unit as u16
+                })
+            {
+                return Err(format!("native placement does not match reserved slot {slot}"));
+            }
         }
         Ok(())
     }
@@ -189,8 +242,17 @@ fn checked_rows(
         .iter()
         .filter(|o| slot_squad.is_none_or(|s| s == o.squad))
     {
-        if rows.iter().any(|a| member.owns(a)) {
-            continue;
+        if let Some(a) = rows.iter().find(|a| member.same_pair(a)) {
+            if member.owns(a)
+                || (!members.iter().any(|o| o.squad == a.squad)
+                    && member.verified_rider(m, a)?)
+            {
+                continue;
+            }
+            return Err(format!(
+                "unverified native transfer in slot {} from squad {} to {}",
+                member.slot, member.squad, a.squad
+            ));
         }
         if pool
             .get(m, DatumHandle(member.actor))
@@ -251,9 +313,40 @@ fn local_team(m: &dyn GuestMemory) -> Result<u8, String> {
         .ok_or_else(|| "no local Incursion team".into())
 }
 
-fn slots(index: u8) -> [u8; 2] {
-    let first = 2 * (index - 1);
-    [first, first + 1]
+fn slots(index: u8) -> [u8; 4] {
+    let first = 4 * (index - 1);
+    [first, first + 1, first + 2, first + 3]
+}
+
+// Region binding already sweeps a standing body against the entire live
+// ramp and landing. Check movable objects too, including unoccupied vehicles.
+#[cfg(any(feature = "rules", test))]
+fn clear_post(m: &dyn GuestMemory, point: Point) -> Result<(), String> {
+    use guest_layout::{ObjectHeader, object::ObjectType};
+    let read = |e| format!("native clearance read: {e:?}");
+    let pool = objects::array(m).map_err(read)?.ok_or("missing native object pool")?;
+    for row in pool.live_iter_all(m).map_err(read)? {
+        let (_, header) = row.map_err(read)?;
+        let h = ObjectHeader::at(header.addr);
+        if !matches!(
+            h.object_type(m).map_err(read)?,
+            Some(ObjectType::Biped | ObjectType::Vehicle | ObjectType::Crate)
+        ) {
+            continue;
+        }
+        let body = h.object(m).map_err(read)?.ok_or("missing native obstacle body")?;
+        let centre = body.bound_center(m).map_err(read)?;
+        let radius = body.bound_radius(m).map_err(read)?;
+        if !radius.is_finite() || radius < 0. || !centre.iter().all(|v| v.is_finite()) {
+            return Err("unreadable native obstacle bounds".into());
+        }
+        let [x, y, z] = point;
+        let closest = [x, y, centre[2].clamp(z, z + 1.6)];
+        if distance2(centre, closest) <= (radius + 0.55).powi(2) {
+            return Err("native start blocked by a unit or crate".into());
+        }
+    }
+    Ok(())
 }
 
 impl Job {
@@ -289,7 +382,7 @@ impl Job {
 
     fn sample(&self, m: &dyn GuestMemory) -> Result<(), String> {
         self.binding()?;
-        self.roster().sample(m, self.intent, self.index, self.home)
+        self.roster().sample(m, self.intent, self.index, self.home, self.defenders)
     }
 }
 
@@ -299,15 +392,16 @@ fn sample_members(
     intent: Intent,
     first: bool,
 ) -> Result<(), String> {
-    let [crew, defender] = members else {
-        return Err("native placement did not supply both squads".into());
-    };
-    // Keep the last complete pair if either observation fails.
-    let mut next = [crew.clone(), defender.clone()];
+    // Keep the last complete roster if any observation fails.
+    let mut next = members.to_vec();
     let rows = checked_rows(m, &next, None)?;
-    for member in &mut next {
-        let row = rows.iter().find(|a| member.owns(a));
+    for (i, member) in next.iter_mut().enumerate() {
+        let row = rows.iter().find(|a| member.same_pair(a));
         if let Some(a) = row {
+            if first && !member.owns(a) {
+                return Err("native squad changed during placement".into());
+            }
+            member.rider_squad = (!member.owns(a)).then_some(a.squad);
             let unit = objects::get(m, guest_layout::DatumHandle(a.unit))
                 .map_err(|e| format!("native unit read: {e:?}"))?
                 .ok_or("lost native unit")?
@@ -338,11 +432,7 @@ fn sample_members(
             // checked_rows verified a depleted body or a known death.
             member.alive = false;
         }
-        let at = if member.role == "crew" {
-            intent.start
-        } else {
-            intent.deck
-        };
+        let at = intent.post(i);
         if !member.position.iter().all(|v| v.is_finite())
             || first && (!member.alive || distance2(at, member.position) > 1.0)
         {
@@ -351,6 +441,11 @@ fn sample_members(
                 member.slot
             ));
         }
+    }
+    if first && next.iter().enumerate().any(|(i, a)| {
+        next[..i].iter().any(|b| distance2(a.position, b.position) < 2.25)
+    }) {
+        return Err("native actors settled too close together".into());
     }
     members.clone_from_slice(&next);
     Ok(())
@@ -419,6 +514,7 @@ impl Native {
             region,
             intent,
             index: p.index as u8,
+            defenders: p.squad_size,
             home,
             cancelled: Arc::default(),
             owned: Arc::default(),
@@ -566,8 +662,13 @@ mod tests {
         assert!(Encounter::new(p, 1, 1).pilot.is_none());
         assert_eq!(
             (1..=4).flat_map(slots).collect::<Vec<_>>(),
-            (0..8).collect::<Vec<_>>()
+            (0..16).collect::<Vec<_>>()
         );
+        for count in 1..=3 {
+            let mut p = plan();
+            p.squad_size = count;
+            p.check().unwrap();
+        }
         for change in [
             (|p: &mut Plan| p.index = 2) as fn(&mut Plan),
             |p| p.native.as_mut().unwrap().deck[2] = 4.,
@@ -577,7 +678,8 @@ mod tests {
             |p| p.native.as_mut().unwrap().commit = 0,
             |p| p.native.as_mut().unwrap().start[1] = -23.,
             |p| p.to_deck.clear(),
-            |p| p.squad_size = 2,
+            |p| p.squad_size = 0,
+            |p| p.squad_size = 4,
             |p| p.arrivals.push([1.; 3]),
             |p| p.traversal = false,
         ] {
@@ -592,6 +694,7 @@ mod tests {
             role: "crew",
             slot: 0,
             squad: 7,
+            rider_squad: None,
             actor: 0x10001,
             unit: 0x20002,
             team: 0,
@@ -617,13 +720,18 @@ mod tests {
     }
 
     fn active_pair() -> (FakeGuest, Datums<Actor>, Datums<Header>, [Member; 2]) {
+        active_roster::<2>()
+    }
+
+    fn active_roster<const N: usize>() -> (FakeGuest, Datums<Actor>, Datums<Header>, [Member; N]) {
         let mut m = FakeGuest::new();
         let pool = fake::datums::<Actor>(&mut m, 0x1_0000, 4);
         let units = fake::datums::<Header>(&mut m, 0x2_0000, 4);
         m.put_u32(global::ACTORS.base, pool.array.addr)
             .put_u32(global::OBJECTS.base, units.array.addr);
         let intent = plan().native.unwrap();
-        let mut roster: [Member; 2] = std::array::from_fn(|i| {
+        let mut roster: [Member; N] = std::array::from_fn(|i| {
+            let team = u8::from(i != 0);
             let (id, actor) = fake::push(&mut m, &pool);
             let (handle, header) = fake::push(&mut m, &units);
             let body = Object::at(0x3_0000 + i as u32 * 0x1000);
@@ -631,30 +739,78 @@ mod tests {
             header.set_body(&mut m, body.addr).unwrap();
             actor.set_unit(&mut m, Some(handle)).unwrap();
             actor.set_squad(&mut m, 7 + i as u32).unwrap();
-            actor.set_team(&mut m, i as i16).unwrap();
+            actor.set_team(&mut m, i16::from(team)).unwrap();
             actor
                 .set_character(&mut m, Some(DatumHandle(0x9000_0002)))
                 .unwrap();
             let unit = body.as_unit();
             unit.set(&mut m, Unit::ACTOR, Datum(id.raw())).unwrap();
             unit.set(&mut m, Unit::PLAYER, Datum::NONE).unwrap();
-            unit.set(&mut m, Unit::TEAM, i as i16).unwrap();
+            unit.set(&mut m, Unit::TEAM, i16::from(team)).unwrap();
             body.set(&mut m, Object::PARENT, Datum::NONE).unwrap();
-            body.set(&mut m, Object::POSITION, [intent.start, intent.deck][i])
+            body.set(&mut m, Object::POSITION, intent.post(i))
                 .unwrap();
             Member {
                 actor: id.raw(),
                 unit: handle.raw(),
                 squad: 7 + i as u16,
-                role: ["crew", "defender"][i],
+                role: if i == 0 { "crew" } else { "defender" },
                 slot: i as u8,
-                team: i as u8,
-                opposed_to_player: i == 1,
+                team,
+                opposed_to_player: i != 0,
                 ..member()
             }
         });
         sample_members(&m, &mut roster, intent, true).unwrap();
         (m, pool, units, roster)
+    }
+
+    #[test]
+    fn every_defender_must_settle_at_its_own_landing_post() {
+        let (mut m, _, _, members) = active_roster::<4>();
+        let intent = plan().native.unwrap();
+        let mut roster = Roster {
+            attempted: members.iter().map(|a| (a.slot, a.squad)).collect(),
+            members: members.to_vec(),
+            placement: None,
+        };
+        assert_eq!(intent.post(2), [333., 23., 7.5]);
+        assert_eq!(intent.post(3), [336., 23., 7.5]);
+        assert!(roster.verify_placement(1, 0, 2).is_err());
+        roster.members[3].actor = members[2].actor ^ 0x10000;
+        assert!(roster.verify_placement(1, 0, 3).is_err());
+        roster.members[3] = members[3].clone();
+        let last = Object::at(0x3_3000);
+        last.set(&mut m, Object::POSITION, intent.post(2)).unwrap();
+        assert!(roster.sample(&m, intent, 1, 0, 3).is_err());
+        assert!(roster.placement.is_none());
+        // Both within one unit of their assigned posts, but crowded together.
+        let middle = Object::at(0x3_2000);
+        middle.set(&mut m, Object::POSITION, [334., 23., 7.5]).unwrap();
+        last.set(&mut m, Object::POSITION, [335., 23., 7.5]).unwrap();
+        assert!(roster.sample(&m, intent, 1, 0, 3).is_err());
+        assert!(roster.placement.is_none());
+        middle.set(&mut m, Object::POSITION, intent.post(2)).unwrap();
+        last.set(&mut m, Object::POSITION, intent.post(3)).unwrap();
+        roster.sample(&m, intent, 1, 0, 3).unwrap();
+        assert_eq!(roster.placement.as_ref().unwrap().len(), 4);
+        last.as_unit().set(&mut m, Unit::TEAM, 0).unwrap();
+        assert!(roster.sample(&m, intent, 1, 0, 3).is_err());
+    }
+
+    #[test]
+    fn a_vehicle_can_block_only_the_later_landing_post() {
+        let (mut m, _, units, _) = active_pair();
+        let intent = plan().native.unwrap();
+        let (_, header) = fake::push(&mut m, &units);
+        let car = Object::at(0x4_0000);
+        m.map(car.addr, Unit::SIZE);
+        header.set_body(&mut m, car.addr).unwrap();
+        header.set_kind(&mut m, objects::VEHICLE).unwrap();
+        car.set(&mut m, Object::BOUND_CENTER, intent.post(3)).unwrap();
+        car.set(&mut m, Object::BOUND_RADIUS, 1.5).unwrap();
+        clear_post(&m, intent.post(2)).unwrap();
+        assert!(clear_post(&m, intent.post(3)).is_err());
     }
 
     #[test]
@@ -665,17 +821,17 @@ mod tests {
             members: pair.to_vec(),
             placement: None,
         };
-        roster.verify_placement(1, 0).unwrap();
-        assert!(roster.verify_placement(2, 0).is_err());
-        assert!(roster.verify_placement(1, 1).is_err());
+        roster.verify_placement(1, 0, 1).unwrap();
+        assert!(roster.verify_placement(2, 0, 1).is_err());
+        assert!(roster.verify_placement(1, 1, 1).is_err());
         roster.members[1].actor = pair[0].actor;
-        assert!(roster.verify_placement(1, 0).is_err());
+        assert!(roster.verify_placement(1, 0, 1).is_err());
         roster.members[1] = pair[1].clone();
         roster.members[1].unit = pair[0].unit;
-        assert!(roster.verify_placement(1, 0).is_err());
+        assert!(roster.verify_placement(1, 0, 1).is_err());
         roster.members[1] = pair[1].clone();
         roster.attempted.pop();
-        assert!(roster.verify_placement(1, 0).is_err());
+        assert!(roster.verify_placement(1, 0, 1).is_err());
     }
 
     #[test]
@@ -691,15 +847,15 @@ mod tests {
         let mut moved = intent.start;
         moved[0] += 2.;
         crew.set(&mut m, Object::POSITION, moved).unwrap();
-        assert!(roster.sample(&m, intent, 1, 0).is_err());
+        assert!(roster.sample(&m, intent, 1, 0, 1).is_err());
         assert!(roster.placement.is_none());
         crew.set(&mut m, Object::POSITION, intent.start).unwrap();
-        roster.sample(&m, intent, 1, 0).unwrap();
+        roster.sample(&m, intent, 1, 0, 1).unwrap();
         crew.set(&mut m, Object::POSITION, moved).unwrap();
         Object::at(0x3_1000)
             .set(&mut m, Object::DAMAGE_FLAGS, object::DEPLETED)
             .unwrap();
-        roster.sample(&m, intent, 1, 0).unwrap();
+        roster.sample(&m, intent, 1, 0, 1).unwrap();
         let placement = roster.placement.as_ref().unwrap();
         assert_eq!(placement[0].position, intent.start);
         assert!(placement[1].alive);
@@ -794,6 +950,49 @@ mod tests {
         assert!(sample_members(&m, &mut roster, plan().native.unwrap(), false).is_err());
         assert!(owned_slot(&m, 8, &roster).is_err());
         assert!(owned_slot(&m, 7, &roster).unwrap());
+    }
+
+    #[test]
+    fn a_verified_crew_transfer_survives_dismount_without_owning_the_vehicle_squad() {
+        let (mut m, pool, units, mut roster) = active_pair();
+        let intent = plan().native.unwrap();
+        let actor = pool.get(&m, DatumHandle(roster[0].actor)).unwrap().unwrap();
+        let rider = Object::at(0x3_0000);
+        let (parent, header) = fake::push(&mut m, &units);
+        let vehicle = Object::at(0x4_0000);
+        m.map(vehicle.addr, Unit::SIZE);
+        header.set_body(&mut m, vehicle.addr).unwrap();
+        header.set_kind(&mut m, objects::VEHICLE).unwrap();
+        actor.set_squad(&mut m, 23).unwrap();
+        rider.set(&mut m, Object::PARENT, Datum(parent.raw())).unwrap();
+        rider.set(&mut m, Object::BOUND_CENTER, [19., 2., 4.]).unwrap();
+        rider.as_unit().set(&mut m, Unit::SEAT, -1).unwrap();
+        assert!(sample_members(&m, &mut roster, intent, false).is_err());
+        assert!(owned_slot(&m, 7, &roster).is_err());
+        rider.as_unit().set(&mut m, Unit::SEAT, 1).unwrap();
+        assert!(!owned_slot(&m, 7, &roster).unwrap());
+        assert!(sample_members(&m, &mut roster, intent, true).is_err());
+        sample_members(&m, &mut roster, intent, false).unwrap();
+        assert_eq!(roster[0].position, [19., 2., 4.]);
+        assert_eq!(roster[0].squad, 7);
+        assert_eq!(roster[0].rider_squad, Some(23));
+        assert!(owned_slot(&m, 23, &roster).is_err());
+        rider.set(&mut m, Object::PARENT, Datum::NONE).unwrap();
+        rider.as_unit().set(&mut m, Unit::SEAT, -1).unwrap();
+        sample_members(&m, &mut roster, intent, false).unwrap();
+        assert!(roster[0].alive);
+        assert!(!owned_slot(&m, 7, &roster).unwrap());
+        actor.set_squad(&mut m, 24).unwrap();
+        assert!(sample_members(&m, &mut roster, intent, false).is_err());
+        actor.set_squad(&mut m, 23).unwrap();
+        rider.as_unit().set(&mut m, Unit::TEAM, 1).unwrap();
+        assert!(owned_slot(&m, 7, &roster).is_err());
+        rider.as_unit().set(&mut m, Unit::TEAM, 0).unwrap();
+        let (_, extra) = fake::push(&mut m, &pool);
+        extra.set_squad(&mut m, 7).unwrap();
+        extra.set_unit(&mut m, None).unwrap();
+        assert!(sample_members(&m, &mut roster, intent, false).is_err());
+        assert!(owned_slot(&m, 7, &roster).is_err());
     }
 
     #[test]

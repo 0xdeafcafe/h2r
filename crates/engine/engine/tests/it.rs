@@ -25,6 +25,8 @@ mod first_person_leaves_differential;
 mod glow_differential;
 #[path = "layer_differential.rs"]
 mod layer_differential;
+#[path = "level_agents_differential.rs"]
+mod level_agents_differential;
 #[path = "player_leave_differential.rs"]
 mod player_leave_differential;
 #[path = "player_set_differential.rs"]
@@ -121,6 +123,10 @@ mod sim_native_differential;
 mod sim_parity;
 #[path = "sim_physics_differential.rs"]
 mod sim_physics_differential;
+#[path = "weld_differential.rs"]
+mod weld_differential;
+#[path = "weld_leaves_differential.rs"]
+mod weld_leaves_differential;
 #[path = "sim_physics_kernel.rs"]
 mod sim_physics_kernel;
 #[path = "sim_seats_differential.rs"]

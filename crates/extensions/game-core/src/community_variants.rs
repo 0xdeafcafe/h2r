@@ -104,10 +104,11 @@ pub enum Row {
     PartyGames,
     Firefight,
     Siege,
+    Incursion,
 }
 
 impl Row {
-    pub const ALL: [Row; 3] = [Row::PartyGames, Row::Firefight, Row::Siege];
+    pub const ALL: [Row; 4] = [Row::PartyGames, Row::Firefight, Row::Siege, Row::Incursion];
 
     /// The custom row of this script type. Retail types use the existing rows.
     pub fn of_type(ty: Type) -> Option<Row> {
@@ -119,6 +120,7 @@ impl Row {
             Row::PartyGames => Type::Party,
             Row::Firefight => Type::Firefight,
             Row::Siege => Type::Siege,
+            Row::Incursion => Type::Incursion,
         }
     }
 
@@ -128,6 +130,7 @@ impl Row {
             Row::PartyGames => 1,
             Row::Firefight => 2,
             Row::Siege => 3,
+            Row::Incursion => 4,
         }
     }
 
@@ -147,6 +150,7 @@ impl Row {
             Row::PartyGames => "PARTY GAMES",
             Row::Firefight => "FIREFIGHT",
             Row::Siege => "SIEGE",
+            Row::Incursion => "INCURSION",
         }
     }
 
@@ -154,6 +158,7 @@ impl Row {
         match self {
             Row::Firefight => "Fight waves of AI enemies.",
             Row::Siege => "Capture the sites and break through the defenders' line.",
+            Row::Incursion => "Solo expedition. The Director generates its own map as you explore.",
             Row::PartyGames => {
                 "Zombies, jousting, superbounce practice: the party games and tricks the community made up for custom games."
             }
@@ -165,6 +170,7 @@ impl Row {
             Row::PartyGames => 0x7d,
             Row::Firefight => 0x74,
             Row::Siege => 0x77,
+            Row::Incursion => 0x7a,
         }
     }
     pub fn label_id(self) -> u32 {

@@ -45,7 +45,7 @@ pub mod contrail_ribbon;
 pub mod frame_ledger;
 pub mod read_census;
 pub mod depth_of_field;
-pub mod campaign_squad_pool;
+pub mod ai_pools;
 pub mod filter_step;
 pub mod fog_fans;
 pub mod fog_layers;
@@ -92,6 +92,7 @@ pub mod havok_agent;
 pub mod havok_array;
 pub mod havok_split;
 pub mod havok_shell;
+pub mod havok_timer;
 pub mod lights_seam;
 pub mod players_seam;
 pub mod tick_phases;
@@ -102,7 +103,7 @@ pub mod hs_object_lists;
 pub mod hs_pool;
 pub mod hs_runtime;
 pub mod hs_syntax;
-// Historical fixed-size partition fixture; the runtime reserves campaign_squad_pool.
+// Historical fixed-size partition fixture; the runtime reserves `ai_pools::squads`.
 #[cfg(test)]
 mod squad_pool;
 pub mod ui_backdrop;

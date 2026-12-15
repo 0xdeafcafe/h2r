@@ -386,10 +386,10 @@ fn the_party_games_row_holds_the_party_and_practice_scripts() {
             "Race",
             "VIP",
             "Headhunter",
-            "Incursion"
         ]
     );
     assert_eq!(under(Row::Siege), ["Siege"]);
+    assert_eq!(under(Row::Incursion), ["Incursion"]);
 }
 
 /// A built-in variant record at `at` named `name`, of type `ty`, with no

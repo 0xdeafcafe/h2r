@@ -664,7 +664,7 @@ async fn drop_item(cx: &Cx, unit: u32, body: u32, definition: u32, held: u32) {
     }
 }
 
-/// The points whose register-level bodies this replaces.
+/// The points this replaces.
 pub const REPLACED: [&points::Point; 4] = [
     &points::UNIT_GRENADE_START,
     &points::UNIT_GRENADE_PICKUP,

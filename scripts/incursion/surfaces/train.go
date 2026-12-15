@@ -171,6 +171,10 @@ func classify(r row, game bool) (vec, int) {
 		if strings.HasSuffix(strings.ToLower(text), "steel light") {
 			a[3] = 0
 		}
+		// Floodgate's "blown open" describes hull damage.
+		if r.Game == "halo3" && strings.EqualFold(strings.ReplaceAll(text, "\\", "/"), "halo3/levels/solo/050_floodvoi/shaders/cov_blown_open_metal") {
+			marks[0] = false
+		}
 		for _, j := range []int{3, 2, 1, 0} {
 			if a[j] > 0 {
 				a = vec{}
@@ -515,11 +519,21 @@ func splitUnits(game string, groups []string) [][]string {
 				id = "cruiser"
 			case "halo1/b40", "halo1/c40":
 				id = "control-room"
-			case "halo3/040_voi", "halo3/050_floodvoi":
+			case "halo3/040_voi", "halo3/050_floodvoi", "halo3/110_hc":
 				id = "voi"
 			}
 			if game == "halo2" {
 				id = "game/halo2/" + stem
+				switch stem {
+				case "03a_oldmombasa", "03b_newmombasa":
+					id = "03ab"
+				case "04a_gasgiant", "04b_floodlab":
+					id = "04ab"
+				case "00a_introduction":
+					id = "07ab"
+				case "08a_deltacliffs", "08b_deltacontrol":
+					id = "08ab"
+				}
 			}
 		}
 		if game == "halo2" {

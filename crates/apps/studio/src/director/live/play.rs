@@ -48,14 +48,33 @@ struct NativeActor {
     alive: bool,
 }
 
-#[derive(Clone, Copy)]
 struct NativeEncounter {
     index: u32,
     commit: u64,
     generation: u64,
-    landings: [[f32; 3]; 2],
-    placement: Option<[NativeActor; 2]>,
-    roster: Option<[NativeActor; 2]>,
+    landings: Vec<[f32; 3]>,
+    placement: Option<Vec<NativeActor>>,
+    roster: Option<Vec<NativeActor>>,
+}
+
+// Each destination owns four consecutive host slots. Unused slots stay
+// reserved until retirement, so a smaller party never shifts the next.
+const NATIVE_SLOTS: u32 = 4;
+
+fn approaching_post(pos: Option<[f32; 3]>, dead: bool, [x, y, _]: [f32; 3]) -> bool {
+    !dead && pos.is_some_and(|[a, b, _]| a >= x || (x - a).hypot(y - b) <= 42.)
+}
+
+fn defenders(in_vehicle: bool, died: bool, previous: Option<&NativeEncounter>) -> u8 {
+    if died {
+        return 1;
+    }
+    let cleared = previous
+        .and_then(|e| e.roster.as_deref()?.split_first())
+        .is_some_and(|(crew, enemies)| {
+            crew.alive && !enemies.is_empty() && enemies.iter().all(|d| !d.alive)
+        });
+    1 + u8::from(in_vehicle) + u8::from(cleared)
 }
 
 impl NativeEncounter {
@@ -81,28 +100,36 @@ impl NativeEncounter {
                 .unwrap_or("missing or stale native receipt");
             return Err(format!("Native Incursion unavailable: {reason}"));
         }
-        let mut actors: [NativeActor; 2] = serde::Deserialize::deserialize(&n["actors"])
+        let mut actors: Vec<NativeActor> = serde::Deserialize::deserialize(&n["actors"])
             .map_err(|e| format!("invalid native roster: {e}"))?;
+        if actors.len() != self.landings.len() || !(2..=4).contains(&actors.len()) {
+            return Err("invalid native roster size".into());
+        }
         actors.sort_by_key(|a| a.id.slot);
-        let [crew, defender] = actors.map(|a| a.id);
-        let first = 2 * (self.index - 1);
+        let crew = actors[0].id;
+        let first = NATIVE_SLOTS * (self.index - 1);
         let alive = actors.iter().filter(|a| a.alive).count();
         let salted = |id: u32| id >> 16 != 0 && id as u16 != u16::MAX;
-        if u32::from(crew.slot) != first
-            || u32::from(defender.slot) != first + 1
-            || crew.role != NativeRole::Crew
-            || defender.role != NativeRole::Defender
-            || crew.opposed_to_player
-            || !defender.opposed_to_player
-            || crew.team >= 8
-            || defender.team != if crew.team == 0 { 1 } else { 0 }
-            || crew.squad == defender.squad
-            || crew.actor as u16 == defender.actor as u16
-            || crew.unit as u16 == defender.unit as u16
-            || crew.class_row != defender.class_row
-            || crew.character != defender.character
-            || actors.iter().any(|a| {
-                !salted(a.id.actor)
+        let enemy = if crew.team == 0 { 1 } else { 0 };
+        if crew.team >= 8
+            || actors.iter().enumerate().any(|(i, a)| {
+                let expected = if i == 0 {
+                    NativeRole::Crew
+                } else {
+                    NativeRole::Defender
+                };
+                u32::from(a.id.slot) != first + i as u32
+                    || a.id.role != expected
+                    || a.id.opposed_to_player != (i != 0)
+                    || (i != 0 && a.id.team != enemy)
+                    || a.id.class_row != crew.class_row
+                    || a.id.character != crew.character
+                    || actors[..i].iter().any(|other| {
+                        other.id.squad == a.id.squad
+                            || other.id.actor as u16 == a.id.actor as u16
+                            || other.id.unit as u16 == a.id.unit as u16
+                    })
+                    || !salted(a.id.actor)
                     || !salted(a.id.unit)
                     || a.id.squad == u16::MAX
                     || a.id.character == u16::MAX
@@ -116,15 +143,16 @@ impl NativeEncounter {
         }
         // A recovered Start can arrive several ticks late. Verify arrival
         // against the frozen host receipt, even on our first observation.
-        let mut placement: [NativeActor; 2] = serde::Deserialize::deserialize(&n["placement"])
+        let mut placement: Vec<NativeActor> = serde::Deserialize::deserialize(&n["placement"])
             .map_err(|e| format!("missing native placement: {e}"))?;
         placement.sort_by_key(|a| a.id.slot);
-        if self.placement.is_some_and(|p| p != placement)
+        if placement.len() != actors.len()
+            || self.placement.as_ref().is_some_and(|p| p != &placement)
             || placement.iter().zip(&actors).any(|(a, b)| a.id != b.id)
         {
             return Err("native roster differs from placement receipt".into());
         }
-        for (actor, at) in placement.iter().zip(self.landings) {
+        for (actor, at) in placement.iter().zip(&self.landings) {
             let [x, y, z] = actor.position;
             if !actor.alive
                 || !actor.position.iter().all(|v| v.is_finite())
@@ -136,7 +164,7 @@ impl NativeEncounter {
                 ));
             }
         }
-        if let Some(previous) = self.roster
+        if let Some(previous) = &self.roster
             && previous
                 .iter()
                 .zip(&actors)
@@ -149,8 +177,8 @@ impl NativeEncounter {
         Ok(())
     }
 
-    fn retire(self, link: &mut dyn GameLink, epoch: u64) -> Result<Value, String> {
-        let Self { index, commit, .. } = self;
+    fn retire(&self, link: &mut dyn GameLink, epoch: u64) -> Result<Value, String> {
+        let (index, commit) = (self.index, self.commit);
         let confirmed = |reply: &Value| {
             reply["epoch"] == epoch
                 && reply["index"] == index
@@ -178,7 +206,15 @@ impl NativeEncounter {
     }
 }
 
-fn native_intent(place: &Place, counts: &Value, index: u32) -> Result<NativeEncounter, String> {
+fn native_intent(
+    place: &Place,
+    counts: &Value,
+    index: u32,
+    count: u8,
+) -> Result<NativeEncounter, String> {
+    if !(1..=3).contains(&count) {
+        return Err("native encounter needs one to three defenders".into());
+    }
     let corridor = &place.report["checks"]["native_corridor"];
     let walk = &counts["walk"];
     let commit = counts["commit"]
@@ -223,11 +259,22 @@ fn native_intent(place: &Place, counts: &Value, index: u32) -> Result<NativeEnco
     for key in ["start", "deck", "below"] {
         landing(key)?;
     }
+    // The entire dispatch strip through the control is checked for
+    // support and headroom by place::native. Reserve room around the ring.
+    let mut landings = vec![landing("crew")?];
+    let [x, y, z] = landing("defender")?;
+    for i in 0..count {
+        let post = [x + 3. * f32::from(i), y, z];
+        if post[0] >= place.deck[0] - 3. {
+            return Err("native defender overlaps the deck control".into());
+        }
+        landings.push(post);
+    }
     Ok(NativeEncounter {
         index,
         commit,
         generation,
-        landings: [landing("crew")?, landing("defender")?],
+        landings,
         placement: None,
         roster: None,
     })
@@ -383,8 +430,12 @@ struct Run {
     epoch: u64,
     traversal: bool,
     native: bool,
-    // The host can still own the previous pair after self.index advances.
+    // The host can still own the previous squad after self.index advances.
     native_encounter: Option<NativeEncounter>,
+    died_since_reveal: bool,
+    // A checked placement is not yet a host-owned squad. Keep the final
+    // portal receipt until the player reaches the approach.
+    awaiting_crew: Option<(NativeEncounter, Value)>,
     revision: u64,
     index: u32,
     place: Place,
@@ -407,6 +458,8 @@ impl Run {
             traversal: config.traversal,
             native: config.native,
             native_encounter: None,
+            died_since_reveal: false,
+            awaiting_crew: None,
             revision: 0,
             index: 0,
             journey_counts: Counts::default().including(&place)?,
@@ -438,8 +491,9 @@ impl Run {
                 .unwrap()
                 .record(json!({"kind":"stop_error","error":error}));
         };
-        if let Some(owned) = self.native_encounter {
+        if let Some(owned) = &self.native_encounter {
             let reply = owned.retire(link, self.epoch).inspect_err(stop_error)?;
+            let (index, commit) = (owned.index, owned.commit);
             // Cleanup is final even if the host failed while we published.
             // Release this nonce before propagating the encounter failure.
             self.native_encounter = None;
@@ -454,14 +508,13 @@ impl Run {
                     .or_else(|| native["error"].as_str())
                     .unwrap_or("unexpected terminal phase");
                 let error = format!(
-                    "native encounter failed for index {}, commit {}: {reason}",
-                    owned.index, owned.commit
+                    "native encounter failed for index {index}, commit {commit}: {reason}"
                 );
                 shared
                     .lock()
                     .unwrap()
                     .record(json!({"kind":"encounter_error",
-                    "index":owned.index,"error":error,"status":reply}));
+                    "index":index,"error":error,"status":reply}));
                 return Err(error);
             }
         } else if !self.native
@@ -508,6 +561,7 @@ impl Run {
     // Sample before accepting a queued decision. A visit can end while the
     // Director thinks, even when the plan revision hasn't changed.
     fn track(&mut self, sample: &Sample, observe_only: bool) {
+        self.died_since_reveal |= sample.dead;
         let zone = self.zone(sample, observe_only);
         let forced = self.exclude_visit(sample);
         self.watch.sample(sample, zone, forced);
@@ -810,8 +864,9 @@ impl Run {
         &mut self,
         link: &mut dyn GameLink,
         shared: &Shared,
-        tick: u64,
+        sample: &Sample,
     ) -> Result<(), String> {
+        let tick = sample.tick;
         let index = self.index + 1;
         // The last eligible decision has already been applied. Close this
         // revision before any upload, including a slow or paused handover.
@@ -900,10 +955,17 @@ impl Run {
         self.encounter = Value::Null;
         let Prepared {
             place,
-            plan,
+            mut plan,
             decision,
             source,
         } = next;
+        if self.native {
+            plan.squad_size = defenders(
+                sample.in_vehicle,
+                std::mem::take(&mut self.died_since_reveal),
+                self.native_encounter.as_ref(),
+            );
+        }
         self.revision += 1;
         self.index = index;
         self.journey_counts = total;
@@ -940,7 +1002,7 @@ impl Run {
         self.spare = spare;
         let mut native = self
             .native
-            .then(|| native_intent(&self.place, &counts, index))
+            .then(|| native_intent(&self.place, &counts, index, plan.squad_size))
             .transpose()?;
         // The previous encounter still belongs to this run, even on Stop
         // or a failed frame wait. Never send its cleanup to the new index.
@@ -982,12 +1044,37 @@ impl Run {
             "target":plan.target,"objective":plan.objective,"sequence":plan.sequence,
             "traversal":self.traversal});
         if let Some(owned) = native {
-            self.native_encounter = Some(owned);
-            let [start, deck] = owned.landings;
             request["native"] = json!({"commit":owned.commit,"generation":owned.generation,
-                "start":start,"deck":deck});
-            request["squad_size"] = json!(1);
+                "start":owned.landings[0],"deck":owned.landings[1]});
+            self.awaiting_crew = Some((owned, request));
+            self.encounter = json!({"phase":"approach","index":index,
+                "objective":plan.objective,"sequence":plan.sequence,"objective_complete":false});
+            return Ok(());
         }
+        self.start_encounter(link, shared, tick, opened, request)
+    }
+
+    fn approach(&mut self, link: &mut dyn GameLink, shared: &Shared, sample: &Sample) -> Result<(), String> {
+        let Some((owned, _)) = &self.awaiting_crew else { return Ok(()) };
+        // The posts face one another. Starting them back at the previous
+        // gate lets the encounter resolve before the player sees the ramp.
+        // Crossing the post also counts, even on the opposite fork.
+        if !approaching_post(sample.pos, sample.dead, owned.landings[0]) {
+            return Ok(());
+        }
+        let (owned, request) = self.awaiting_crew.take().unwrap();
+        self.native_encounter = Some(owned);
+        self.start_encounter(link, shared, sample.tick, sample.tick, request)?;
+        if self.native_encounter.is_some() {
+            self.watch.event(sample.tick, "crew_activated");
+            shared.lock().unwrap().record(json!({"kind":"crew_activated","index":self.index,
+                "tick":sample.tick,"player":sample.pos,"native":self.encounter["native"]}));
+        }
+        Ok(())
+    }
+
+    fn start_encounter(&mut self, link: &mut dyn GameLink, shared: &Shared, tick: u64, opened: u64, request: Value) -> Result<(), String> {
+        let index = self.index;
         if !shared.lock().unwrap().active() {
             self.native_encounter = None;
             return Ok(());
@@ -1014,6 +1101,7 @@ impl Run {
                         status["at"]["map_ticks"].as_u64().unwrap_or(opened),
                         "encounter_unavailable",
                     );
+                    let plan = self.current.as_ref().ok_or("missing encounter plan")?;
                     json!({"phase":"bypass","error":error,"objective_complete":false,
                         "objective":plan.objective,"sequence":plan.sequence,"secured":[],
                         "pending_target":null,"traversal":self.traversal})
@@ -1166,7 +1254,11 @@ impl Run {
                 if self.index > 0 && sample.pos.is_some_and(|p| p[0] >= self.place.entry[0]) {
                     checkpoint = self.place.entry;
                 }
-                self.update(link, shared, tick)?;
+                if self.awaiting_crew.is_some() {
+                    self.approach(link, shared, &sample)?;
+                } else {
+                    self.update(link, shared, tick)?;
+                }
             }
             self.track(&sample, config.observe_only);
             self.accept(link, shared, tick);
@@ -1184,7 +1276,7 @@ impl Run {
                 // Preserve any last-second turn or dismount on the old
                 // approach, but never push that position with the new
                 // encounter. Publication can take several game seconds.
-                self.reveal(link, shared, tick)?;
+                self.reveal(link, shared, &sample)?;
                 if !shared.lock().unwrap().active() {
                     break;
                 }
@@ -1195,6 +1287,7 @@ impl Run {
                 };
                 sample = fresh;
                 tick = sample.tick;
+                self.approach(link, shared, &sample)?;
                 self.track(&sample, false);
                 respawn |= sample.dead;
                 if sample.pos.is_some_and(|p| p[0] >= self.place.entry[0]) {
@@ -1210,6 +1303,17 @@ impl Run {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn crew_waits_for_a_live_approach_on_either_fork() {
+        let post = [319., 23., 4.];
+        assert!(!approaching_post(None, false, post));
+        assert!(!approaching_post(Some([209., 23., 1.]), false, post));
+        assert!(!approaching_post(Some([303., 23., 1.]), true, post));
+        assert!(approaching_post(Some([277., 23., 1.]), false, post));
+        assert!(approaching_post(Some([320., -34., 1.]), false, post));
+        assert_eq!(defenders(true, true, None), 1);
+    }
 
     #[test]
     fn checked_reserves_keep_menu_objectives_and_nonterminal_exits() {

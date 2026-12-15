@@ -102,12 +102,18 @@ pub struct GeoCaps {
     /// the object portal sphere test `0x14a370`
     /// (`engine::sim_physics::spatial::portal`) reads a portal's plane from
     /// the structure collision BSP's plane array (`bsp + 0xc`), which a
-    /// wide `sbsp` keeps empty, and has no wide arm. A `collision` block
-    /// needs it as well (docs/engine/wide-geometry.md, "What reads the
+    /// wide `sbsp` keeps empty, so it takes the plane from the installed
+    /// wide BSP the header names. A `collision` block needs it as well (docs/engine/wide-geometry.md, "What reads the
     /// emptied collision").
     pub guest_planes: bool,
     /// Decals built on wide surfaces.
     pub decals: bool,
+    /// The lightmap sample under a wide hit: the structure hit `0x14ac60`
+    /// (`engine::sim_lightmap::object::ray`) finds the triangle through the
+    /// `lit` block's leaf run ([`crate::lit`]) and the section the
+    /// lightmap store holds for the owner. A `lit` block needs it, and the
+    /// hit readers (docs/engine/wide-geometry.md, "Lightmap leaf runs").
+    pub lit: bool,
 }
 
 impl GeoCaps {
@@ -125,10 +131,14 @@ impl GeoCaps {
         // disc polygon sweep has run and a wide twin's program keys type 7
         // and stands a body in a game (docs/engine/wide-geometry.md, W4).
         physics: false,
-        // No wide arm yet in the portal sphere test `0x14a370`.
+        // Built (the portal sphere test `0x14a370`'s wide arm), off until its
+        // test has run.
         guest_planes: false,
         // Built (`sim_bridge::sim_decal_build::world::Wide`), off until its
         // tests have run and a decal lands on a wide twin in a game.
         decals: false,
+        // Built (`engine::sim_lightmap::object::ray`'s wide arm), off until
+        // its tests have run.
+        lit: false,
     };
 }

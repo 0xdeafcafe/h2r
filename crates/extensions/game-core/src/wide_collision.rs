@@ -9,10 +9,13 @@
 //! | `GAME_STATE_REVERT` | after: a checkpoint may name another structure | installs it if it changed |
 //! | snapshot load | the guest is restored | installs the restored structure's |
 //!
-//! The block, with the tag's path refs block when it has one, is read from
+//! The block, with the tag's path refs and lit blocks when it has them, is read from
 //! the player's map through `native_map::open` and
 //! `native_render::load::wide_collision`, under the same admission as the
-//! render block; the install is `sim_collision_bridge::wide_install`. A
+//! render block; the install is `sim_collision_bridge::wide_install`. With
+//! it, the structure's wide sections, each packed into the retail block it
+//! encodes to, go to the lightmap store (`engine::sim_lightmap::install_wide`),
+//! which the lightmap sample under a wide hit reads. A
 //! map with no `wgeo` tag reads its tag index once per structure and
 //! installs nothing. The headless host (no `gpu` feature) has no reader
 //! for the map file, so it installs nothing; its map loader refuses a
@@ -22,6 +25,7 @@ use std::sync::Mutex;
 
 use guest_layout::points;
 use native_render::load;
+use engine::sim_lightmap::{Info, Resource, WideBlock};
 use runtime::Guest;
 use sim_collision_bridge::wide_install;
 
@@ -67,6 +71,7 @@ impl hooks::Feature for WideCollision {
 fn unload() {
     *INSTALLED.lock().unwrap_or_else(|e| e.into_inner()) = None;
     wide_install::uninstall();
+    engine::sim_lightmap::uninstall_wide();
 }
 
 /// Installs the loaded structure's wide BSPs unless they are installed
@@ -92,11 +97,15 @@ fn refresh<G: Deref<Target = Guest>>(guest: impl Fn() -> G) {
     }
     *installed = None;
     wide_install::uninstall();
-    let (map, index, _) = &key;
+    engine::sim_lightmap::uninstall_wide();
+    let (map, index, structure) = &key;
     match read(map, *index) {
         Ok(None) => {}
-        Ok(Some(c)) => match wide_install::install(&guest(), &c.block, &c.limits, c.path_refs.as_deref()) {
-            Ok(n) => logging::info!(target: "wide_collision", "{map} structure {index}: {n} wide collision BSPs installed"),
+        Ok(Some((c, sections))) => match wide_install::install(&guest(), &c.block, &c.limits, c.path_refs.as_deref(), c.lit) {
+            Ok(n) => {
+                logging::info!(target: "wide_collision", "{map} structure {index}: {n} wide collision BSPs installed");
+                engine::sim_lightmap::install_wide(*structure, sections);
+            }
             Err(e) => logging::error!(target: "wide_collision", "{map} structure {index}: the wide collision BSPs are not installed: {e}"),
         },
         Err(e) => logging::error!(target: "wide_collision", "{map} structure {index}: the wgeo collision block does not read: {e}"),
@@ -106,13 +115,45 @@ fn refresh<G: Deref<Target = Guest>>(guest: impl Fn() -> G) {
     *installed = Some(key);
 }
 
-/// The collision block of the map's structure `index`, if it has one.
-fn read(map: &str, index: u16) -> Result<Option<load::WideCollision>, load::Error> {
+/// The collision block of the map's structure `index`, if it has one, and
+/// its wide sections as the lightmap store takes them: one per owner of
+/// the `wgeo` render block (clusters, then instanced definitions), each
+/// encoded to the retail raw block it packs into
+/// (`level_geo::render::WideSection::to_retail_block`); none for a section
+/// with no geometry, or one past the guest's `u16` fields, which is logged
+/// and gives its owner no lightmap triangle.
+fn read(map: &str, index: u16) -> Result<Option<(load::WideCollision, Vec<Option<WideBlock>>)>, load::Error> {
     let (mut native, files) = crate::native_map::open(map)?;
     let bsps = load::scenario_bsps(&mut native)?;
     let Some(&(bsp, _)) = bsps.get(usize::from(index)) else {
         return Err(format!("the scenario has no structure {index}").into());
     };
     let mut raw = crate::world_read::Raw(files);
-    load::wide_collision(&mut native, &mut raw, bsp)
+    let Some(c) = load::wide_collision(&mut native, &mut raw, bsp)? else {
+        return Ok(None);
+    };
+    let sections = match load::wide_geometry(&mut native, &mut raw, bsp)? {
+        None => Vec::new(),
+        Some(geo) => geo
+            .sections
+            .iter()
+            .enumerate()
+            .map(|(i, s)| match s.to_retail_block() {
+                Ok(Some(e)) => Some(WideBlock {
+                    info: Info { raw: 0, size: e.block.len() as u32, section: e.section_size },
+                    resources: e.resources.iter().map(|r| Resource::from_entry(&r.encode())).collect(),
+                    bytes: e.block,
+                }),
+                Ok(None) => None,
+                Err(e) => {
+                    logging::error!(
+                        target: "wide_collision",
+                        "{map} structure {index} section {i}: not in the guest's layout ({e}); the lightmap sample finds no triangle on it"
+                    );
+                    None
+                }
+            })
+            .collect(),
+    };
+    Ok(Some((c, sections)))
 }

@@ -3,7 +3,7 @@
 //! the idle test `c85c0`, the
 //! direction clamp `cba50` and the seat iterator `d0620`, `d0690`. Each runs
 //! the kernel the update runs (`sim_objects::unit_update::{idle, clamp,
-//! SeatWalk}`) and answers what retail's register-level body answered: `al`
+//! SeatWalk}`) and answers what retail's function answered: `al`
 //! (the other registers are dead to every caller,
 //! `cargo xtask probe sim-liveness`). The iterator is the six-word record in guest
 //! memory the damage walk keeps on its frame: `d0620` writes its top, its

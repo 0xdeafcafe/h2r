@@ -574,7 +574,7 @@ fn incursion_off(m: &Model, blockout: bool) -> Option<&'static str> {
 }
 
 fn incursion(ui: &Ui, status: &Value, off: Option<&str>) -> Option<Intent> {
-    theme::group_header(ui, "Incursion · Adaptive Director");
+    theme::group_header(ui, "Incursion · Manual Rush pilot");
     let state = status["state"].as_str().unwrap_or("idle");
     let mut intent = None;
     if matches!(state, "starting" | "observing" | "playing" | "stopping") {
@@ -583,9 +583,10 @@ fn incursion(ui: &Ui, status: &Value, off: Option<&str>) -> Option<Intent> {
             intent = Some(Intent::Incursion(json!({"action":"stop"})));
         }
     } else {
-        ui.text_wrapped("Start on the Incursion pad. Both modes open one Codex session through Rush. Observe records proposals without changing the game.");
+        ui.text_wrapped("The game starts its own neural Director automatically. You can play Incursion without pairing or starting anything here.");
+        ui.text_wrapped("For a separate test, pair a fresh Incursion pad. Both options use Codex through Rush. Observe leaves the game unchanged.");
         controls::action_group(ui, |row| {
-            for (label, id, observe) in [("Start Incursion", "incursion-start", false), ("Observe", "incursion-watch", true)] {
+            for (label, id, observe) in [("Start Rush pilot", "incursion-start", false), ("Observe", "incursion-watch", true)] {
                 if row.action_off(label, id, off) {
                     intent = Some(Intent::Incursion(json!({"action":"start","source":"rush","observe_only":observe})));
                 }

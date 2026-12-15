@@ -166,6 +166,34 @@ impl PlayersState {
         self.players.iter()
     }
 
+    /// The player in `raw`'s slot as retail's unchecked read (`handle & 0xffff`) finds it when
+    /// the slot is free: `datum_delete` (`16ba40`) clears only the salt word, so the bytes stay
+    /// (the player as freed, for a slot freed since the last scatter; else the guest's element in
+    /// the array `[PLAYERS]` names). A read that faults, or no array, gives zero bytes, as an
+    /// unmapped guest read does.
+    pub fn stale_at<M: Mem + ?Sized>(&self, m: &M, raw: u32) -> Player {
+        let slot = raw as u16;
+        let stride = PLAYER_SIZE as usize;
+        if let Some((_, b)) = self.graves.lock().unwrap().iter().find(|(g, _)| *g == slot) {
+            if b.len() == stride {
+                return Player::from_retail(b);
+            }
+        }
+        let mut bytes = vec![0u8; stride];
+        let read = |bytes: &mut [u8]| -> Result<bool, Fault> {
+            let Some(addr) = guest_layout::global::PLAYERS.pointer(m)? else {
+                return Ok(false);
+            };
+            let data = Span::<M, { DatumArray::SIZE as usize }>::read(m, addr).get(DatumArray::DATA)?;
+            m.read_bytes(data.wrapping_add(u32::from(slot) * PLAYER_SIZE), bytes)?;
+            Ok(true)
+        };
+        if !matches!(read(&mut bytes), Ok(true)) {
+            bytes.fill(0);
+        }
+        Player::from_retail(&bytes)
+    }
+
     /// The canonical section bytes: the pool's (free slots keep their
     /// place), then the globals and the first-person blocks, each with its
     /// address.

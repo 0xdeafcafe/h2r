@@ -22,8 +22,10 @@
 //! placement's transform, which answer Havok's type 7 keys
 //! ([`crate::mopp::wide_keys`]).
 use crate::bsp::{Read, consts};
+use sim_collision::bsp::SURFACE_BREAKABLE;
 use sim_collision::bsp::wide::GeoLimits;
-use sim_collision::wide_level::{self, StructureGeo, WideLevel, physics};
+use sim_collision::bsp::wide::source::{self, WidePlacement};
+use sim_collision::wide_level::{self, Lit, StructureGeo, WideLevel, physics};
 use sim_havok::structure::{self, Transform};
 use sim_collision::{GuestRead, layout};
 
@@ -80,9 +82,17 @@ pub fn names(g: &impl GuestRead) -> Result<Vec<u32>, String> {
 /// the structure's collidables ([`structure_geo`]), which answer its
 /// physics keys, and `path_refs`, the `wgeo` path refs block's ref of each
 /// structure surface (`level_geo::paths`), which answer a wide structure
-/// hit's sector; one per surface of the structure BSP, or the level is
-/// refused by name.
-pub fn level(g: &impl GuestRead, block: &[u8], limits: &GeoLimits, path_refs: Option<&[u32]>) -> Result<WideLevel, String> {
+/// hit's sector, one per surface of the structure BSP; and `lit`, the
+/// `wgeo` lit block (`level_geo::lit`), which answers the leaf runs of
+/// lightmap triangles under a wide hit, one owner per BSP of the block. A
+/// count that disagrees refuses the level by name.
+pub fn level(
+    g: &impl GuestRead,
+    block: &[u8],
+    limits: &GeoLimits,
+    path_refs: Option<&[u32]>,
+    lit: Option<Lit>,
+) -> Result<WideLevel, String> {
     let consts = consts(g).map_err(|b| format!("the matcher constants cannot be read ({b:?})"))?;
     let names = names(g)?;
     let (_, structure) = active(g).ok_or("no structure is loaded")?;
@@ -99,6 +109,9 @@ pub fn level(g: &impl GuestRead, block: &[u8], limits: &GeoLimits, path_refs: Op
     level.set_physics(geo);
     if let Some(refs) = path_refs {
         level.set_path_refs(first, refs.to_vec()).map_err(|n| n.to_string())?;
+    }
+    if let Some(lit) = lit {
+        level.set_lit(first, lit).map_err(|n| n.to_string())?;
     }
     Ok(level)
 }
@@ -135,7 +148,7 @@ pub fn structure_geo(
 ) -> Result<StructureGeo, String> {
     let read = |at: u32| g.u32(at).map_err(|f| format!("structure read at {:#x} faulted", f.addr));
     let bsp = |id: u32| level.bsp(first.wrapping_add(id));
-    let own = bsp(0).ok_or("the level holds no structure BSP")?;
+    bsp(0).ok_or("the level holds no structure BSP")?;
     let definitions = read(structure.wrapping_add(INSTANCE_COUNT))?;
     let count = read(structure.wrapping_add(PLACEMENT_COUNT))?;
     if count > MAX_PLACEMENTS {
@@ -143,38 +156,66 @@ pub fn structure_geo(
     }
     let records = if count == 0 { 0 } else { read(structure.wrapping_add(PLACEMENTS))? };
     let mut placements = Vec::with_capacity(count as usize);
-    let mut transforms = Vec::with_capacity(count as usize);
     for p in 0..count {
         let at = records.wrapping_add(PLACEMENT_STRIDE.wrapping_mul(p));
         let definition = g
             .u16(at.wrapping_add(PLACEMENT_DEFINITION))
             .map_err(|f| format!("placement {p} read at {:#x} faulted", f.addr))? as i16;
-        let id = u32::try_from(definition).ok().filter(|&d| d < definitions).map(|d| d + 1);
+        let mut placement = WidePlacement {
+            definition: u32::try_from(definition).unwrap_or(source::NONE),
+            ..WidePlacement::default()
+        };
+        // The transform is read only for a placement that keys something.
+        if placement.definition < definitions && bsp(placement.definition + 1).is_some() {
+            let w = |k: u32| read(at.wrapping_add(4 * k));
+            for (r, row) in placement.basis.iter_mut().enumerate() {
+                for (i, v) in row.iter_mut().enumerate() {
+                    *v = w(1 + 3 * r as u32 + i as u32)?;
+                }
+            }
+            placement.scale = w(0)?;
+            placement.translation = [w(10)?, w(11)?, w(12)?];
+        }
+        placements.push(placement);
+    }
+    placed_geo(&placements, definitions, level, first)
+}
+
+/// The collidables of a structure whose BSPs `level` holds from id
+/// `first` (the structure's, then each of its `definitions`'), placed by
+/// `placements` (the neutral form, `level_geo::wide_bsp`), as
+/// [`structure_geo`] reads them from guest memory: a placement whose
+/// definition is none or past `definitions`, or has no BSP, keys nothing.
+pub fn placed_geo(
+    placements: &[WidePlacement],
+    definitions: u32,
+    level: &WideLevel,
+    first: u32,
+) -> Result<StructureGeo, String> {
+    let bsp = |id: u32| level.bsp(first.wrapping_add(id));
+    let own = bsp(0).ok_or("the level holds no structure BSP")?;
+    let mut keyed = Vec::with_capacity(placements.len());
+    let mut transforms = Vec::with_capacity(placements.len());
+    for p in placements {
+        let id = Some(p.definition).filter(|&d| d < definitions).map(|d| d + 1);
         match id.and_then(|id| Some((id, bsp(id)?))) {
             Some((id, b)) => {
-                placements.push((id, b.surfaces.len() as u32));
-                let w = |k: u32| read(at.wrapping_add(4 * k));
-                let mut basis = [[0; 3]; 3];
-                for (r, row) in basis.iter_mut().enumerate() {
-                    for (i, v) in row.iter_mut().enumerate() {
-                        *v = w(1 + 3 * r as u32 + i as u32)?;
-                    }
-                }
+                keyed.push((id, b.surfaces.len() as u32));
                 transforms.push(Some(Transform {
-                    scale: w(0)?,
-                    basis,
-                    translation: [w(10)?, w(11)?, w(12)?],
+                    scale: p.scale,
+                    basis: p.basis,
+                    translation: p.translation,
                 }));
             }
             None => {
-                placements.push((0, 0));
+                keyed.push((0, 0));
                 transforms.push(None);
             }
         }
     }
     let mut geo = StructureGeo::new();
     let own_surfaces = own.surfaces.len() as u32;
-    for c in physics::order(own_surfaces, &placements) {
+    for c in physics::order(own_surfaces, &keyed) {
         let Some(b) = bsp(c.bsp) else {
             return Err(format!("the level holds no BSP {}", c.bsp));
         };
@@ -189,17 +230,25 @@ pub fn structure_geo(
             }
             _ => ring,
         };
-        geo.push(c, &ring, surface.material).map_err(|n| n.to_string())?;
+        let pane = (surface.flags & SURFACE_BREAKABLE != 0).then_some(surface.breakable);
+        geo.push_pane(c, &ring, surface.material, pane).map_err(|n| n.to_string())?;
     }
     Ok(geo)
 }
 
 /// Installs the loaded structure's wide BSPs from its collision `block`,
-/// with its `path_refs` block's refs when it has one ([`level`]),
+/// with its `path_refs` block's refs and its `lit` block when it has
+/// them ([`level`]),
 /// replacing any level before, and returns how many BSPs there are. An
 /// error leaves no level installed.
-pub fn install(g: &runtime::Guest, block: &[u8], limits: &GeoLimits, path_refs: Option<&[u32]>) -> Result<usize, String> {
-    match level(&Read(g, (0, 0)), block, limits, path_refs) {
+pub fn install(
+    g: &runtime::Guest,
+    block: &[u8],
+    limits: &GeoLimits,
+    path_refs: Option<&[u32]>,
+    lit: Option<Lit>,
+) -> Result<usize, String> {
+    match level(&Read(g, (0, 0)), block, limits, path_refs, lit) {
         Ok(level) => {
             let n = level.len();
             wide_level::install(level);
@@ -271,7 +320,7 @@ mod tests {
         assert_eq!(names(&mem), Ok(vec![HEADER, DEFS + INSTANCE_BSP]));
 
         let block = encode_collision(&[wall(), wall()]);
-        let n = install(&g, &block, &GeoLimits::RETAIL, None).unwrap();
+        let n = install(&g, &block, &GeoLimits::RETAIL, None, None).unwrap();
         assert_eq!(n, 2);
         let (id, bsp) = wide_level::named(HEADER).unwrap();
         assert_eq!((id, bsp.is_wide()), (0, true));
@@ -300,7 +349,7 @@ mod tests {
         g.set_u16(PLACED + PLACEMENT_STRIDE + PLACEMENT_DEFINITION, 7).unwrap();
 
         let block = encode_collision(&[wall(), wall()]);
-        let level = level(&Read(&g, (0, 0)), &block, &GeoLimits::RETAIL, None).unwrap();
+        let level = level(&Read(&g, (0, 0)), &block, &GeoLimits::RETAIL, None, None).unwrap();
         let geo = level.physics().unwrap();
         let n = wall().surfaces.len() as u32;
         assert_eq!(geo.len() as u32, 2 * n, "the structure's, then placement 0's");
@@ -336,15 +385,27 @@ mod tests {
         let block = encode_collision(&[wall(), wall()]);
         let n = wall().surfaces.len();
         let refs: Vec<u32> = (0..n as u32).map(|s| 0x8000_0000 | s).collect();
-        let l = level(&Read(&g, (0, 0)), &block, &GeoLimits::RETAIL, Some(&refs)).unwrap();
+        let l = level(&Read(&g, (0, 0)), &block, &GeoLimits::RETAIL, Some(&refs), None).unwrap();
         for (s, &r) in refs.iter().enumerate() {
             assert_eq!(l.path_ref(0, s as u32), Some(r));
         }
         assert_eq!(l.path_ref(1, 0), None, "the definition's BSP has none");
-        let none = level(&Read(&g, (0, 0)), &block, &GeoLimits::RETAIL, None).unwrap();
+        let none = level(&Read(&g, (0, 0)), &block, &GeoLimits::RETAIL, None, None).unwrap();
         assert_eq!(none.path_ref(0, 0), None);
-        let e = level(&Read(&g, (0, 0)), &block, &GeoLimits::RETAIL, Some(&refs[1..])).unwrap_err();
+        let e = level(&Read(&g, (0, 0)), &block, &GeoLimits::RETAIL, Some(&refs[1..]), None).unwrap_err();
         assert_eq!(e, format!("geo: path refs: surfaces {}", n - 1));
+    }
+
+    #[test]
+    fn the_level_takes_one_lit_owner_per_bsp() {
+        let g = guest();
+        let block = encode_collision(&[wall(), wall()]);
+        let lit = |n: usize| Lit { owners: vec![Default::default(); n] };
+        let l = level(&Read(&g, (0, 0)), &block, &GeoLimits::RETAIL, None, Some(lit(2))).unwrap();
+        assert_eq!(l.lit().map(|(first, lit)| (first, lit.owners.len())), Some((0, 2)));
+        assert!(level(&Read(&g, (0, 0)), &block, &GeoLimits::RETAIL, None, None).unwrap().lit().is_none());
+        let e = level(&Read(&g, (0, 0)), &block, &GeoLimits::RETAIL, None, Some(lit(3))).unwrap_err();
+        assert_eq!(e, "geo: lit: owners 3");
     }
 
     #[test]
@@ -352,14 +413,14 @@ mod tests {
         let g = guest();
         // One BSP for a structure with an instance definition.
         let block = encode_collision(&[wall()]);
-        let refused = install(&g, &block, &GeoLimits::RETAIL, None).unwrap_err();
+        let refused = install(&g, &block, &GeoLimits::RETAIL, None, None).unwrap_err();
         assert_eq!(refused, "geo: collision: names 2");
         assert!(!wide_level::installed());
 
         let mut unloaded = guest();
         unloaded.set_u16(layout::BSP_INDEX, u16::MAX).unwrap();
         let block = encode_collision(&[wall(), wall()]);
-        assert_eq!(install(&unloaded, &block, &GeoLimits::RETAIL, None), Err("no structure is loaded".into()));
+        assert_eq!(install(&unloaded, &block, &GeoLimits::RETAIL, None, None), Err("no structure is loaded".into()));
         assert!(!wide_level::installed());
     }
 }

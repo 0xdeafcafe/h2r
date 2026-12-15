@@ -164,6 +164,7 @@ pub async fn name_allowed<H: Callout>(h: &mut H, entry: Option<u32>, unit: Datum
         held = h.read_u8(a.wrapping_add(0x14)) & 0x10 != 0;
     }
     if let Some(e) = entry {
+        h.place(e.wrapping_sub(FRAME));
         h.write_u8(e.wrapping_add(4), 1);
         h.write_u32(e.wrapping_sub(4), seat_word);
         h.write_u32(e.wrapping_sub(8), c);

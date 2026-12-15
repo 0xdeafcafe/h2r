@@ -123,6 +123,22 @@ impl Host for Glue {
         crate::skulls_model::gpu::custom_widget(mem, widget)
     }
 
+    fn ui_bitmap(&self, mem: &dyn GuestMemory, widget: u32, part: &mut frame_scene::Overlay) {
+        use game_core::hires::lobby;
+
+        if !lobby::incursion(mem, widget) {
+            return;
+        }
+        if lobby::picture().is_none() {
+            part.items.clear();
+            return;
+        }
+        let (tag, image) = lobby::KEY;
+        for item in &mut part.items {
+            item.material.texture = frame_scene::OverlayTexture::Bitmap { tag, image };
+        }
+    }
+
     fn replaces_menu(&self) -> bool {
         crate::hud_overlay::forge::covers_menu()
     }

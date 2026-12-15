@@ -345,7 +345,10 @@ func TestCampaignAliasHoldouts(t *testing.T) {
 		{"halo1", "a10", "d40"}, {"halo1", "a50", "d20"}, {"halo1", "b40", "c40"},
 		{"halo2", "01a_tutorial", "01b_spacestation"}, {"halo2", "05a_deltaapproach", "05b_deltatowers"},
 		{"halo2", "06a_sentinelwalls", "06b_floodzone"}, {"halo2", "07a_highcharity", "07b_forerunnership"},
-		{"halo3", "040_voi", "050_floodvoi"},
+		{"halo2", "03a_oldmombasa", "03b_newmombasa"}, {"halo2", "04a_gasgiant", "04b_floodlab"},
+		{"halo2", "00a_introduction", "07a_highcharity"}, {"halo2", "08a_deltacliffs", "08b_deltacontrol"},
+		{"halo3", "040_voi", "050_floodvoi"}, {"halo3", "050_floodvoi", "110_hc"},
+		{"halo3", "040_voi", "110_hc"},
 	} {
 		game, a, b := tc[0], tc[1], tc[2]
 		sp, mp := cohort{game, "sp"}, cohort{game, "mp"}
@@ -361,5 +364,10 @@ func TestCampaignAliasHoldouts(t *testing.T) {
 	}
 	if legacy.group("06a_sentinelwalls") == legacy.group("06b_floodzone") || legacy.group("halo2_05a_deltaapproach") == legacy.group("05b_deltatowers") {
 		t.Fatal("legacy holdouts changed")
+	}
+	for _, name := range []string{"00a_introduction", "03a_oldmombasa", "04a_gasgiant", "08a_deltacliffs"} {
+		if legacy.group(name) != name {
+			t.Fatal("legacy holdout merged", name)
+		}
 	}
 }

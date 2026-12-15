@@ -1,7 +1,7 @@
 //! `bc5e0 (object: stack 0)`; `ret 4`: the physics component's transform
 //! and velocities into the object, and body `+c1` bit 0 ("attached to an
-//! early mover"), transcribed from the register-level body
-//! (`engine::sim_objects::post`).
+//! early mover"), transcribed from
+//! retail's function.
 //!
 //! The frame is `sub esp, 58`, `ebx` and `edi`; with the component active
 //! (body `+c0` bit 6) also `ebp` and `esi`. `S` is `ESP` after all four

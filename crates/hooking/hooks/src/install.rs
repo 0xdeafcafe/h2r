@@ -26,8 +26,8 @@ pub const AFTER_HOOKS: &str = "feature: after hooks";
 
 /// Tell every implementation that asked ([`HookRef::when_shared`](crate::HookRef::when_shared))
 /// that its chain holds another hook besides it, at the point's own
-/// address: a body the object update fuses (`sim_bridge::sim_objects`)
-/// then sends calls through its chain, so those hooks run around the body
+/// address: an animation row another row calls directly
+/// (`sim_bridge::sim_native`) then sends calls through its chain, so those hooks run around the body
 /// as around the original. [`Plan::install`] calls it with the chains it
 /// places.
 pub fn guard_shared_bodies<'a>(chains: impl IntoIterator<Item = &'a Chain>) {

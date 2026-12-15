@@ -193,17 +193,11 @@ pub async fn f25c3a0(cx: &mut AiCx<'_>, actor: Handle, reference: u32, kind: u32
     crate::perception::f25c3a0(cx, actor, reference, kind as i16).await;
 }
 
-/// `25d740` (`ecx` a prop reference): the reference's track, none when it has none. Typed
-/// here: the callee only follows the reference's `+0x14` into the track array.
-pub fn f25d740(cx: &mut AiCx, reference: sim_world::Handle) -> Option<Handle> {
-    let track = cx.ai.prop_refs.get(reference).expect("the reference is live").track();
-    if track == u32::MAX {
-        return None;
-    }
-    match cx.ai.tracks.handle_at(track as u16) {
-        Some(h) => Some(h),
-        None => panic!("sim-ai: track slot {:#x} is free", track & 0xffff),
-    }
+/// `25d740` (`ecx` a prop reference): the slot of the reference's track, none when it has none
+/// (`perception::f25d740`).
+#[track_caller]
+pub fn f25d740(cx: &AiCx, reference: sim_world::Handle) -> Option<u32> {
+    crate::perception::f25d740(cx, reference.raw())
 }
 
 /// `25d810` (`eax` an object, stack 0 an actor, stack 1 a flag byte): the actor's prop reference to

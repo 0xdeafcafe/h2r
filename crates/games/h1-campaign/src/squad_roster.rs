@@ -114,7 +114,7 @@ fn select(src: &mut H1Ai, uses: &Uses, groups: usize) -> crate::Result<Selection
                 if !named {
                     return false;
                 }
-            } else if !engine::campaign_squad_pool::holds(count, groups)
+            } else if !engine::ai_pools::squads::holds(count, groups)
                 && !named
                 && !initially_created
                 && !uses.dynamic_place
@@ -376,7 +376,7 @@ mod tests {
             }
             let count: usize = ai.encounters.iter().map(|e| e.squads.len()).sum();
             assert!(
-                engine::campaign_squad_pool::holds(count, ai.encounters.len()),
+                engine::ai_pools::squads::holds(count, ai.encounters.len()),
                 "{level} {count}"
             );
             if level == "a50" {

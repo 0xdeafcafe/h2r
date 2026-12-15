@@ -228,6 +228,32 @@ fn bsps_are_region_tags_and_the_descriptor_is_one_field() {
     assert_eq!(sbsp.raws, vec![vec![1, 2, 3, 4, 5, 6, 7, 8]]);
 }
 
+/// The wide render path's `wgeo` tag, which nothing names, goes to the
+/// store with the level whatever `extra` says, at its BSP's key, with its
+/// render block; a build from the store reaches it as the BSP's companion.
+#[test]
+fn the_wide_geometry_goes_with_its_bsp() {
+    let mut f = fixture();
+    let raw = f.level.set.add_raw(vec![9; 16], 0x200);
+    let mut root = Block::zeroed(0x5c);
+    root.raw(0x30, RawRef::Local(raw));
+    tag(&mut f.level.set, b"wgeo", "levels\\m\\m", root);
+    let out = to_loose(&f.level, &|_| false).unwrap();
+    let keys: Vec<String> = out.tags.iter().map(|t| t.tag.key.to_string()).collect();
+    assert_eq!(
+        keys,
+        [
+            "halo1\\levels\\m\\m.scnr",
+            "halo1\\levels\\m\\m.sbsp",
+            "halo1\\levels\\m\\m.ltmp",
+            "halo1\\levels\\m\\m.wgeo"
+        ]
+    );
+    let wgeo = &out.tags[3];
+    assert_eq!(wgeo.raws, vec![vec![9; 16]]);
+    assert_eq!(tags::repo::companion(&out.tags[1].tag.key), Some(wgeo.tag.key.clone()));
+}
+
 #[test]
 fn a_tag_of_an_extra_group_is_the_levels_own() {
     let mut f = fixture();

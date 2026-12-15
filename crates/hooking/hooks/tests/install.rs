@@ -514,6 +514,42 @@ fn an_async_implementation_is_a_chains_body() {
     assert_eq!(call(&rt, LEAF, 21).eax, 42);
 }
 
+/// `hooks::entry` hands an async body the guest's MXCSR at the call
+/// (`Cx::mxcsr`) and writes back the `ecx` it answers (`Ret::ecx`); one
+/// that answers none leaves the caller's.
+#[test]
+fn an_async_body_sees_the_guests_mxcsr_and_answers_ecx() {
+    use hooks::{EntryFuture, Ret};
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let rt = runtime();
+    let mut r = Registry::new(Switches::defaults());
+    let record = Arc::clone(&seen);
+    r.add(&from_fn("async", move |b| {
+        let record = Arc::clone(&record);
+        b.raw().implement_async(&points::GAME_ACTIVATE, "mxcsr", move |cx| -> EntryFuture {
+            record.lock().unwrap().push(cx.mxcsr());
+            let e = cx.entry();
+            Box::pin(async move {
+                let ret = Ret::new(7, 0);
+                // `edi` 1 asks for an `ecx`.
+                Ok(if e.edi == 1 { ret.with_ecx(0x1234_5678) } else { ret })
+            })
+        });
+        Ok(())
+    }))
+    .unwrap();
+    r.build(&at(&points::GAME_ACTIVATE)).unwrap().install(&rt).unwrap();
+    for (mxcsr, edi, ecx) in [(0x1f80, 1, 0x1234_5678), (0x9fc0, 0, 0xc0de)] {
+        rt.memory().set_u32(STACK, HARNESS_EXIT).unwrap();
+        let mut cpu = CpuAbi { esp: STACK, edi, ecx: 0xc0de, mxcsr, ..Default::default() };
+        let mut ctx = ExecCtx::new(Arc::clone(&rt), 1);
+        let t = Runner::default().run(&mut cpu, &mut ctx, LEAF);
+        assert!(matches!(ctx.event(t.event_id), Some(Event::HarnessExit)), "{:?}", ctx.event(t.event_id));
+        assert_eq!((cpu.eax, cpu.ecx), (7, ecx), "mxcsr {mxcsr:#x}");
+    }
+    assert_eq!(*seen.lock().unwrap(), [Some(0x1f80), Some(0x9fc0)]);
+}
+
 /// `render-timing` on the fixture: `MAIN` stands in for
 /// `render_frame_and_present` and the leaf it calls for
 /// `render_game_views`; the other stages are missing and dropped.

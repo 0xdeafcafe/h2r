@@ -2,7 +2,7 @@
 //! matrices", slice 4). After the tick's phases, every object whose body
 //! still carries the dirty-pose bit (flags bit 30) without the hold bit
 //! (bit 29) has its shared node matrices built by `0x000bd090`, the tick's
-//! own build (`sim_objects/pose.rs` when the native walk holds it), which
+//! own build (the typed entry `sim_bridge::sim_post_pose`), which
 //! clears bit 30, then, if that build set bit 30 again for a model with
 //! render-only nodes, the setup's own evaluation of them ([`render_only`]).
 //! The object setup then finds no dirty pose, so its pose
@@ -25,7 +25,7 @@
 //! guest call per node only when the kernel declines.
 //!
 //! Each part is a seam of its own in the sim report's breakdown (`poses/…`,
-//! [`crate::store_stats`]): the builds, the animate, the native walk, the
+//! [`crate::store_stats`]): the builds, the animate, the
 //! guest node loop, the scan and the overlay preloads.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};

@@ -14,6 +14,8 @@ fn hit(record: u32, tick: u32, surface: u32) -> WideHit {
         surface: SurfaceId::new(surface),
         plane: PlaneId::new(0),
         flip: false,
+        flags: 0,
+        breakable: 0,
     }
 }
 
@@ -41,6 +43,28 @@ fn a_result_that_is_not_a_wide_hit_forgets_the_record_s_hits() {
     assert!(!hits.forget_record(0x100));
     assert_eq!((hits.surface(0x100, 7), hits.surface(0x100, 8)), (None, None));
     assert_eq!(hits.surface(0x200, 8), Some((0, SurfaceId::new(3))));
+}
+
+/// The pane break's seed: the latest hit of the tick on the BSP and pane.
+#[test]
+fn the_latest_hit_of_the_tick_on_a_pane_seeds_its_break() {
+    let pane = |record: u32, tick: u32, surface: u32, breakable: u8| WideHit {
+        flags: crate::bsp::SURFACE_BREAKABLE,
+        breakable,
+        ..hit(record, tick, surface)
+    };
+    let mut hits = WideHits::new();
+    hits.insert(pane(0x100, 7, 1, 4));
+    hits.insert(pane(0x200, 7, 2, 4));
+    hits.insert(pane(0x300, 7, 3, 5));
+    hits.insert(hit(0x400, 7, 9));
+    hits.insert(pane(0x500, 6, 8, 4));
+    let surface = |hits: &WideHits, bsp, breakable, tick| hits.latest_pane(bsp, breakable, tick).map(|h| h.surface.get());
+    assert_eq!(surface(&hits, 0, 4, 7), Some(2), "the latest of the tick");
+    assert_eq!(surface(&hits, 0, 5, 7), Some(3));
+    assert_eq!(surface(&hits, 0, 0, 7), None, "a hit without the breakable flag is no pane");
+    assert_eq!(surface(&hits, 0, 4, 6), Some(8));
+    assert_eq!(surface(&hits, 1, 4, 7), None, "another BSP's");
 }
 
 /// The rest record: a held hit outlives its tick, the record's next copy
@@ -160,6 +184,29 @@ fn a_level_answers_each_structure_surface_s_path_ref() {
     assert_eq!(level.path_ref(first + 1, 0), None, "a definition's BSP has no refs");
 }
 
+#[test]
+fn a_level_holds_its_lit_block_one_owner_per_bsp() {
+    use level_geo::lit::{Lit, Owner};
+    const AT: u32 = 0x1000;
+    let b = synth::wall(0);
+    let mut img = Image::new(0, AT as usize + b.size() as usize);
+    b.write(AT, |a, d| img.put(a, d));
+    let header = Bsp::read_header(&img, AT).unwrap();
+    let wide = Bsp::decode(&img, AT, header, &CONSTS).unwrap().wide(&img).unwrap();
+    let block = encode_collision(&[wide.clone(), wide]);
+    let mut level = WideLevel::new();
+    assert!(level.lit().is_none(), "no block");
+    let first = level.add_block(&block, &GeoLimits::RETAIL, &CONSTS, &[]).unwrap();
+    let lit = |n: usize| Lit { owners: vec![Owner::default(); n] };
+    // An owner for a BSP the level lacks, or a first it lacks, sets nothing.
+    assert_eq!(level.set_lit(first, lit(3)).unwrap_err().to_string(), "geo: lit: owners 3");
+    assert_eq!(level.set_lit(9, lit(1)).unwrap_err().to_string(), "geo: lit: bsp 9");
+    assert!(level.lit().is_none());
+    level.set_lit(first, lit(2)).unwrap();
+    let (id, held) = level.lit().unwrap();
+    assert_eq!((id, held.owners.len()), (first, 2));
+}
+
 /// The one test of the installed level, so no other test of this crate
 /// sees a level installed: the readers, J's held hits and the world's
 /// lookup. The name is an address no other test's BSP lies at.
@@ -233,4 +280,74 @@ fn the_installed_level_answers_the_readers() {
     assert!(named(NAME).is_none());
     assert_eq!(surface_of(RECORD, 6), None, "the hits go with their level");
     assert_eq!(held_surface_of(REST), None, "and the held ones");
+}
+
+/// Panes answered from a list of the broken ones, or a mask that does not
+/// read at `0x1234`.
+struct Broken(Vec<Pane>, bool);
+
+impl Panes for Broken {
+    fn whole(&self, pane: Pane) -> Result<bool, u32> {
+        if self.1 {
+            return Err(0x1234);
+        }
+        Ok(!self.0.contains(&pane))
+    }
+}
+
+#[test]
+fn a_broken_pane_s_key_is_dropped_and_no_gap() {
+    let tri = [[0.0f32, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]].map(|p| p.map(f32::to_bits));
+    let mut geo = StructureGeo::new();
+    let mut order = physics::order(2, &[(1, 1)]);
+    let (own, plain, placed) = (order.next().unwrap(), order.next().unwrap(), order.next().unwrap());
+    let a = geo.push_pane(own, &tri, 0, Some(3)).unwrap();
+    let b = geo.push_pane(placed, &tri, 0, Some(3)).unwrap();
+    let c = geo.push(plain, &tri, 0).unwrap();
+    let structure = Pane { breakable: 3, instance: u32::MAX };
+    let instance = Pane { breakable: 3, instance: 0 };
+    assert_eq!(geo.pane(0), Some(structure));
+    assert_eq!(geo.pane(1), Some(instance));
+    assert_eq!(geo.pane(2), None);
+    let whole = |k| KeyAnswer::of(&geo, k, &Whole);
+    assert_eq!([a, b, c].map(whole), [KeyAnswer::Polygon; 3]);
+    // The structure's pane 3 broken: its key goes, the instance's pane 3
+    // (another bit) and the plain surface stand.
+    let broken = Broken(vec![structure], false);
+    assert_eq!([a, b, c].map(|k| KeyAnswer::of(&geo, k, &broken)), [KeyAnswer::Broken, KeyAnswer::Polygon, KeyAnswer::Polygon]);
+    assert_eq!([a, b, c].map(|k| keeps(&geo, k, &broken)), [Ok(false), Ok(true), Ok(true)]);
+    // A mask that does not read is a gap for a pane's key only.
+    let unread = Broken(vec![], true);
+    assert_eq!(KeyAnswer::of(&geo, a, &unread), KeyAnswer::MaskUnread(0x1234));
+    assert!(keeps(&geo, a, &unread).unwrap_err().contains("mask word at 0x00001234"));
+    assert_eq!(keeps(&geo, c, &unread), Ok(true));
+}
+
+#[test]
+fn the_guest_s_mask_is_read_as_retail_s_pane_test_reads_it() {
+    // [0x4ed280] = 0x1000, structure 2: its panes at 0x1000 + 1 + 64, an
+    // instance's at 0x1000 + 0x201 + 0x800 + instance.
+    use crate::GuestRead;
+    struct Mem;
+    impl GuestRead for Mem {
+        fn read(&self, addr: u32, dst: &mut [u8]) -> Result<(), crate::Fault> {
+            let word: u32 = match addr {
+                PANE_BITS => 0x1000,
+                crate::layout::BSP_INDEX => 2,
+                // Structure panes 32..64, pane 33 whole.
+                0x1045 => 1 << 1,
+                // Instance 5's panes 0..32, pane 7 whole.
+                0x1a06 => 1 << 7,
+                _ => return Err(crate::Fault { addr }),
+            };
+            dst.copy_from_slice(&word.to_le_bytes()[..dst.len()]);
+            Ok(())
+        }
+    }
+    let panes = GuestPanes(&Mem);
+    assert_eq!(panes.whole(Pane { breakable: 33, instance: u32::MAX }), Ok(true));
+    assert_eq!(panes.whole(Pane { breakable: 34, instance: u32::MAX }), Ok(false));
+    assert_eq!(panes.whole(Pane { breakable: 7, instance: 5 }), Ok(true));
+    assert_eq!(panes.whole(Pane { breakable: 6, instance: 5 }), Ok(false));
+    assert_eq!(panes.whole(Pane { breakable: 40, instance: 5 }), Err(0x1a0a));
 }

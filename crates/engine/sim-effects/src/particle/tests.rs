@@ -510,3 +510,62 @@ fn a_guest_array_past_retails_size_imports_and_scatters_whole() {
     guest_layout::Mem::read_bytes(&ram, EMITTERS, &mut word).unwrap();
     assert_eq!(word, [0; 4]);
 }
+
+// ---- Gaps: a handle or chain word that names a free slot ----
+
+#[test]
+fn a_free_slot_is_a_gap_in_the_checked_accessors() {
+    let (mut t, _, emitter, handles) = table(system_flag::ACTIVE, &[particle(0.0, 1.0)]);
+    let freed = handles[0];
+    t.particles.free(freed).unwrap();
+    assert!(t.emitters.live(emitter, "test").is_some());
+    assert!(t.emitters.chain(emitter.raw(), "test").is_some());
+    let live = logging::gap::probe(|| t.particles.live(freed, "test").is_none());
+    assert!(live.unwrap_or(true));
+    let chain = logging::gap::probe(|| t.particles.chain(freed.raw(), "test").is_none());
+    assert!(chain.unwrap_or(true));
+    let live_mut = logging::gap::probe(|| t.particles.live_mut(freed, "test").is_none());
+    assert!(live_mut.unwrap_or(true));
+}
+
+#[test]
+fn an_update_of_a_free_system_is_skipped() {
+    let (mut t, system, emitter, _) = table(system_flag::ACTIVE, &[particle(0.0, 1.0)]);
+    t.systems.free(system).unwrap();
+    let mut env = Probe::default();
+    let mut bounds = fresh_bounds();
+    let c = call(system, emitter, 0.1);
+    let got = logging::gap::probe(|| {
+        let u = update::update(&mut t, &mut env, &c, &mut bounds);
+        (u.died, u.skipped)
+    });
+    if let Some(got) = got {
+        assert_eq!(got, (0, true));
+        assert!(env.deaths.is_empty());
+    }
+}
+
+#[test]
+fn an_update_whose_list_reaches_a_free_slot_cuts_the_list_there() {
+    let (mut t, system, emitter, handles) = table(system_flag::ACTIVE, &[particle(0.0, 1.0), particle(0.0, 1.0)]);
+    t.particles.free(handles[1]).unwrap();
+    let mut env = Probe::default();
+    let mut bounds = fresh_bounds();
+    let c = call(system, emitter, 0.1);
+    let got = logging::gap::probe(|| update::update(&mut t, &mut env, &c, &mut bounds).skipped);
+    if let Some(skipped) = got {
+        assert!(!skipped);
+        assert_eq!(t.particles.get(handles[0]).unwrap().next, NONE);
+    }
+}
+
+#[test]
+fn linking_a_location_into_a_free_system_changes_nothing() {
+    let (mut t, system, _, _) = table(system_flag::ACTIVE, &[]);
+    let loc = t.locations.alloc(Default::default()).unwrap();
+    t.systems.free(system).unwrap();
+    let done = logging::gap::probe(|| super::clock::link_location(&mut t, system, loc));
+    if done.is_some() {
+        assert!(t.systems.get(system).is_none());
+    }
+}

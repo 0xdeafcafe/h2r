@@ -911,6 +911,37 @@ mod tests {
         assert!(h.studio.play.play.live_edits);
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn the_link_menu_connects_only_the_chosen_local_game_in_view_mode() {
+        use crate::play::{pair::Finder, testing::fake};
+        use agent_proto::{Endpoint, sim::SessionKind};
+        use std::{sync::Arc, time::Duration};
+
+        let Some((_turn, mut h)) = headless() else { return };
+        let mut app = App::new();
+        let first = fake::Game::start("pick-a", "example", SessionKind::Local);
+        let second = fake::Game::start("pick-b", "example", SessionKind::Local);
+        let paths = [first.path.clone(), second.path.clone()];
+        let play = &mut h.studio.play.play;
+        play.finder = Finder::with_scan(Arc::new(move || {
+            agent_proto::discover::scan_paths(&paths, Duration::from_secs(5), false)
+        }));
+        fake::until(play, &mut app, "both games", |p, _| p.finder.running().len() == 2);
+        h.frames(&mut app, 3).unwrap();
+        let click = |label: &str| Step::Click(label.into(), Button::Left);
+        h.step(&mut app, &click("##studio-bar>###link-pill")).unwrap();
+        h.step(&mut app, &click("###local-rescan")).unwrap();
+        assert!(h.scene.find("###lab-pair").is_ok());
+        assert!(h.studio.play.play.endpoint().is_none());
+        h.step(&mut app, &click(&format!("###local-connect-{}", second.path.display()))).unwrap();
+        let play = &mut h.studio.play.play;
+        fake::until(play, &mut app, "chosen game", |p, _| p.map() == Some("example"));
+        assert_eq!(play.endpoint(), Some(&Endpoint::Unix(second.path.clone())));
+        assert!(!play.live_edits);
+        assert!(!play.link_view(&app).can_stop);
+    }
+
     /// The bar's menus act as one menu bar: with one open the pointer over
     /// a sibling opens that one instead, Left and Right step to the
     /// neighbour, and with none open a hover shows what the menu holds.
