@@ -1,17 +1,17 @@
-//! The "Generate lightmaps..." dialog (docs/apps/studio/light-lens.md,
-//! "Generate lightmaps"): a modal that bakes the current map, ticked maps
+//! The Generate lightmaps page (docs/apps/studio/light-lens.md,
+//! "Generate lightmaps"; a page of the strip, docs/apps/studio/frame.md,
+//! "Tool pages"): it bakes the current map, ticked maps
 //! or every map one after another (`app::light_queue`), at a tier and a
 //! memory profile. Once started it shows each map's bar and the whole
 //! queue's; closing it leaves the queue running. Opened from the
 //! Environment tool's Bake group and the Content menu.
-use dear_imgui_rs::{Key, StyleColor, Ui};
+use dear_imgui_rs::{StyleColor, Ui};
 
 use super::controls;
 use crate::app::App;
 use crate::app::light_queue::{Dialog, Item, ItemState, Scope, Section};
 use crate::theme;
 
-pub(super) const POPUP: &str = "Generate lightmaps###light-dialog";
 /// The dialog's inner width, points.
 const WIDTH: f32 = 540.0;
 const SCOPE_LABELS: [&str; 3] = ["Current map", "Maps...", "All custom maps"];
@@ -19,25 +19,14 @@ const BSP_LABELS: [&str; 2] = ["All BSPs", "One BSP"];
 const TIER_LABELS: [&str; 3] = ["Draft", "Standard", "Final"];
 const MEMORY_LABELS: [&str; 3] = ["Low", "Balanced", "High"];
 
-/// Draws the dialog while it is open.
-pub(super) fn modal(ui: &Ui, app: &mut App) {
-    if !app.light_bake.dialog.open {
-        return;
-    }
-    if !ui.is_popup_open(POPUP) {
-        ui.open_popup(POPUP);
-    }
-    let mut shown = true;
-    let Some(_modal) = controls::auto_dialog(ui, POPUP, Some(&mut shown)) else {
-        if !shown {
-            app.light_bake.dialog.open = false;
-        }
-        return;
-    };
+/// The Generate lightmaps page's body (`LinkPage::GenerateLightmaps`,
+/// docs/apps/studio/frame.md, "Tool pages"), open while
+/// `light_bake.dialog.open` is: the setup form, or the queue once it runs.
+/// Closing it leaves the queue running.
+pub(super) fn page(ui: &Ui, app: &mut App) {
     let show_queue = !app.light_bake.queue.items.is_empty() && !app.light_bake.dialog.setup;
     let close = if show_queue { queue_view(ui, app) } else { form(ui, app) };
-    if close || ui.is_key_pressed(Key::Escape) {
-        ui.close_current_popup();
+    if close {
         app.light_bake.dialog.open = false;
     }
 }

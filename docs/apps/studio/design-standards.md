@@ -660,7 +660,7 @@ that row was. Modals are centred ([Views are anchored](#views-are-anchored)); a 
 ### A tool is a tab; a modal only asks
 
 A tool or an editor (Make, the image editor, the model editor, History,
-Clouds, the keyboard shortcuts) opens as one page of the strip, with the
+Clouds, the keyboard shortcuts, New picture, Generate lightmaps) opens as one page of the strip, with the
 page layout: its page header, then its controls and body. Opening it again
 brings the same tab forward; its state is kept while another tab is in
 front. Nothing that is a place to work opens as a window over the frame

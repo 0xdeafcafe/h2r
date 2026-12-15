@@ -1,11 +1,12 @@
 //! Studio's tools as pages of the strip (docs/apps/studio/frame.md, "Tool
-//! pages"): Make, the image editor, the model editor, History, Clouds and
-//! the keyboard shortcuts each open as one tab of the document strip, a
-//! [`LinkPage`], never as a window over the frame. A second open brings
-//! the same tab forward.
+//! pages"): Make, the image editor, the model editor, History, Clouds, the
+//! keyboard shortcuts, New picture and Generate lightmaps each open as one
+//! tab of the document strip, a [`LinkPage`], never as a window over the
+//! frame. A second open brings the same tab forward.
 //!
 //! Most tools keep the switch they always had (`maker.ui.open`,
-//! `image_panel.open`, `history.shown`, `environment.clouds_editor`), set by
+//! `image_panel.open`, `history.shown`, `environment.clouds_editor`,
+//! `new_asset.form.open`, `light_bake.dialog.open`), set by
 //! the buttons and calls that open them. [`App::sync_tool_pages`] keeps
 //! each switch and its tab in step, both ways, from what changed since the
 //! last frame: the switch turned on opens the tab (or brings it forward),
@@ -17,9 +18,17 @@
 use super::LinkPage;
 use crate::app::App;
 
-/// The tools that are pages, in the order `shell.dialogs` lists them.
-pub const TOOL_PAGES: [LinkPage; 6] =
-    [LinkPage::Make, LinkPage::ImageEditor, LinkPage::ModelEditor, LinkPage::History, LinkPage::Clouds, LinkPage::Shortcuts];
+/// The tools that are pages.
+pub const TOOL_PAGES: [LinkPage; 8] = [
+    LinkPage::Make,
+    LinkPage::ImageEditor,
+    LinkPage::ModelEditor,
+    LinkPage::History,
+    LinkPage::Clouds,
+    LinkPage::Shortcuts,
+    LinkPage::NewPicture,
+    LinkPage::GenerateLightmaps,
+];
 
 /// Each switched tool's switch and tab as the last sync saw them.
 #[derive(Clone, Debug, Default)]
@@ -56,6 +65,8 @@ impl App {
             LinkPage::ImageEditor => self.image_panel.open,
             LinkPage::History => self.history.shown,
             LinkPage::Clouds => self.pairing.environment.clouds_editor,
+            LinkPage::NewPicture => self.new_asset.form.open,
+            LinkPage::GenerateLightmaps => self.light_bake.dialog.open,
             _ => return None,
         })
     }
@@ -66,6 +77,8 @@ impl App {
             LinkPage::ImageEditor => self.image_panel.open = on,
             LinkPage::History => self.history.shown = on,
             LinkPage::Clouds => self.pairing.environment.clouds_editor = on,
+            LinkPage::NewPicture => self.new_asset.form.open = on,
+            LinkPage::GenerateLightmaps => self.light_bake.dialog.open = on,
             _ => {}
         }
     }

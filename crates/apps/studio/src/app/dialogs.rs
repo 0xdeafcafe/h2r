@@ -2,12 +2,12 @@
 //! that opens and closes them (docs/apps/studio/agent-api/agent-api.md,
 //! "Dialogs"). The window's buttons and `shell.dialog` run the same
 //! switches, so an agent sees what a click sees. A dialog whose state the
-//! app holds (New map, New asset, Generate lightmaps, Imports, New tag) is
-//! switched here at once; a popup only the window draws (the Scenarios
-//! picker, Open package, About) is queued for its next frame, and the window
-//! reports what it shows. A tool (Make, the image editor, the model
-//! editor, History, Clouds, the keyboard shortcuts) is a page, not a
-//! dialog: its id opens and closes its tab ([`App::open_tool_page`]).
+//! app holds (New map, Imports, New tag) is switched here at once; a popup
+//! only the window draws (the Scenarios picker, Open package, About) is
+//! queued for its next frame, and the window reports what it shows. A tool
+//! (New picture, Make, the image editor, the model editor, History, Clouds,
+//! the keyboard shortcuts) is a page, not a dialog: its id opens and closes
+//! its tab ([`App::open_tool_page`]).
 
 use serde_json::{Value, json};
 use starter_map::Kind;
@@ -29,7 +29,7 @@ pub const DIALOGS: &[DialogInfo] = &[
     DialogInfo { id: "play-setup", label: "Play setup", about: "Choose the level's sandbox and starting loadout", window: false },
     DialogInfo { id: "command-bar", label: "Command bar", about: "Search commands and destinations without running a result", window: false },
     DialogInfo { id: "new-map", label: "New scenario", about: "Name a scenario, pick a starter and build it", window: false },
-    DialogInfo { id: "new-asset", label: "New asset", about: "Make a picture with Codex and keep it in a package", window: false },
+    DialogInfo { id: "new-asset", label: "New asset", about: "The New picture page: make a picture with Codex and keep it in a package", window: false },
     DialogInfo { id: "imports", label: "Imports", about: "The Imports page: Halo 1, Halo 3 and Campaign Evolved conversions, failures and gaps", window: false },
     DialogInfo { id: "new-tag", label: "New tag", about: "Make a tag in a package", window: false },
     // The tools: each opens its page of the strip (docs/apps/studio/frame.md, "Tool pages").
@@ -39,6 +39,7 @@ pub const DIALOGS: &[DialogInfo] = &[
     DialogInfo { id: "history", label: "History", about: "The History page: the project's commits, branches and restores", window: false },
     DialogInfo { id: "clouds", label: "Clouds", about: "The Clouds editor page", window: false },
     DialogInfo { id: "shortcuts", label: "Keyboard shortcuts", about: "The keyboard shortcuts page", window: false },
+    DialogInfo { id: "generate-lightmaps", label: "Generate lightmaps", about: "The Generate lightmaps page: bake maps one after another and follow the queue", window: false },
     DialogInfo { id: "scenarios", label: "Scenarios", about: "The picker that opens a scenario", window: true },
     DialogInfo { id: "open-package", label: "Open package", about: "A local package, or one made for the open scenario", window: true },
     DialogInfo { id: "about", label: concat!("About ", crate::product!()), about: "ick's mark, the version, the credits and the .ASS Error photo", window: true },
@@ -128,7 +129,6 @@ impl App {
     pub fn dialog_open(&self, id: &str) -> bool {
         match id {
             "new-map" => self.dialogs.new_map.is_some(),
-            "new-asset" => self.new_asset.form.open,
             "imports" => self.imports_visible(),
             "new-tag" => self.edits.new_tag.is_some(),
             _ if tool_page(id).is_some() => tool_page(id).is_some_and(|page| self.link_page_open(page)),
@@ -186,7 +186,6 @@ impl App {
                 self.dialogs.new_map = Some(form);
             }
             ("new-map", false) => self.dialogs.new_map = None,
-            ("new-asset", _) => self.new_asset.form.open = open,
             ("imports", _) => self.imports_show(open, None),
             (id, open) if tool_page(id).is_some() => match tool_page(id) {
                 Some(page) if open => self.open_tool_page(page),

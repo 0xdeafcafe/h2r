@@ -677,13 +677,9 @@ impl Studio {
         self.command_panel(app);
         self.frame_body(ui, app, gpu, bar::height() + tabs_height, &mut actions);
         self.previous_scope = Some(scope);
-        {
-            let _t = span("ui.new_asset");
-            // Make's script runs tick with its page shut; the tools draw
-            // on their pages (`tool_pages`).
-            asset_maker::tick(app);
-            new_asset::window(ui, app, &mut self.new_asset_ui, gpu);
-        }
+        // Make's script runs tick with its page shut; the tools draw on
+        // their pages (`tool_pages`).
+        asset_maker::tick(app);
         self.modals(ui, app, &mut actions);
         about::window(ui, app, &self.fonts);
         self.popup_was_open = ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP);
@@ -2264,7 +2260,6 @@ impl Studio {
         }
 
         new_tag::modal(ui, app, actions);
-        light_dialog::modal(ui, app);
         new_map_dialog::modal(ui, app, actions);
         dialog_sync::close_stale(ui, app);
 

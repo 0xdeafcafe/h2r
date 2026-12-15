@@ -146,7 +146,7 @@ toggle.
 | Session, Rendering, Objects | `session`, `rendering`, `objects` | its own page (`page:<key>`): `ui::engine_session`, `ui::engine_rendering`, `ui::engine_objects` |
 | Devices | `devices` | its own page (`page:devices`): device builds |
 | Imports | `imports` | its own page (`page:imports`): the Halo 1, Halo 3 and Campaign Evolved conversions, the maps on the left and the picked map beside them ([imports.md](imports.md)) |
-| Make, Image editor, Model editor, History, Clouds, Keyboard shortcuts | `make`, `image-editor`, `model-editor`, `history`, `clouds`, `shortcuts` | its own page (`page:<key>`): the tool, under its page header ([Tool pages](#tool-pages)) |
+| Make, Image editor, Model editor, History, Clouds, Keyboard shortcuts, New picture, Generate lightmaps | `make`, `image-editor`, `model-editor`, `history`, `clouds`, `shortcuts`, `new-asset`, `generate-lightmaps` | its own page (`page:<key>`): the tool, under its page header ([Tool pages](#tool-pages)) |
 | VR, Captures, Packages, Strings, Fonts | `vr`, `films`, `packages`, `strings`, `fonts` | `bench` (full width), the link with its head |
 | UI, HUD | `ui`, `hud` | `bench`: their tool's document tab, open with no screen or HUD in it |
 | Playlists, Skulls, Campaigns, Game variants | `playlists`, `skulls`, `campaigns`, `game-variants` | `bench`: a tab of its own, open with nothing in it until it is closed |
@@ -300,6 +300,8 @@ as one page of the strip, never as a window over the frame
 | History | `history` | the inspector's and Tags' **History** | `history.shown` |
 | Clouds | `clouds` | the Environment tool's Clouds group, the inspector's Clouds panel, a click on the clouds | `environment.clouds_editor` |
 | Keyboard shortcuts | `shortcuts` | Help > Keyboard shortcuts, Cmd+/ | none |
+| New picture | `new-asset` | Content > New picture..., File > New, the command bar, `asset.new.open` | `new_asset.form.open` |
+| Generate lightmaps | `generate-lightmaps` | the Environment tool's Bake section | `light_bake.dialog.open` |
 
 - **One tab each.** Opening a tool that is open brings its tab forward.
   `shell.open {page: "<key>"}` and `shell.dialog {id: "<key>"}` open the

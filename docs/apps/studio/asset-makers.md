@@ -141,7 +141,7 @@ until it finishes. With all slots running, a new request returns `busy`.
 | Make one like this | the image open in the Image editor, optional words, three candidates |
 | Make with code | the script's name and path, **Ask the Chat to write it** and **Run**; both are off until the name and path will do |
 | From the Image editor | its **Make one like this** and **Make with code** buttons open the Make page with Bitmap by AI maker or Bitmap by Classic chosen (`App::make_choose`, `ui/image_gen.rs`), skipping the table |
-| Destination | Choose a local package or create one [inline](new-asset.md#the-window), then enter a tag path. Both routes share this destination. Only **Keep** writes the asset. |
+| Destination | Choose a local package or create one [inline](new-asset.md#the-page), then enter a tag path. Both routes share this destination. Only **Keep** writes the asset. |
 | Candidates | the newest set made like the image the page is on (`App::make_like_latest`), never another image's; the comparison sheet pending, **Open comparison** once ready, or its failure with **Retry preview**; then **Keep** on each finished candidate, off until the sheet is ready. The page's Keep refuses a set made like another image (`App::make_like_keep_for`) |
 | Script output | the newest run of the script in the field (`App::make_code_latest`) and the kind it makes. Keep is offered only to the maker of that kind: a WAV script under Bitmap says to choose Sound (`App::make_code_keep_as` refuses the mismatch) |
 | Keep | what it writes (tag and source file, and for a script its recipe folder) or why it cannot (`check_target`, [new-asset.md](new-asset.md#how-it-works)). Choosing another maker clears the draft values and the last line (`App::make_choose`) |

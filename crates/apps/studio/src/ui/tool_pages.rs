@@ -18,7 +18,7 @@ use dear_imgui_rs::{Ui, WindowFlags};
 
 use super::controls::{self, PageHead};
 use super::frame::{Rect, pinned};
-use super::{Studio, asset_maker, clouds_editor, history, image_gen, interact, model_edit};
+use super::{Studio, asset_maker, clouds_editor, history, image_gen, interact, light_dialog, model_edit, new_asset};
 use crate::app::shell::LinkPage;
 use crate::app::{Action, App};
 use crate::viewport::Gpu;
@@ -61,6 +61,8 @@ impl Studio {
                 LinkPage::History => history::page(ui, app, &mut self.history, actions),
                 LinkPage::Clouds => clouds_editor::page(ui, app, &mut self.tags.clouds, gpu),
                 LinkPage::Shortcuts => interact::sheet_page(ui, app),
+                LinkPage::NewPicture => new_asset::page(ui, app, &mut self.new_asset_ui, gpu),
+                LinkPage::GenerateLightmaps => light_dialog::page(ui, app),
                 _ => {}
             });
         });
@@ -118,11 +120,13 @@ mod tests {
     #[test]
     fn tool_pages_keep_their_switch_and_tab_in_step() {
         use crate::app::Action;
-        let openers: [(LinkPage, fn(&mut App), fn(&App) -> bool); 4] = [
+        let openers: [(LinkPage, fn(&mut App), fn(&App) -> bool); 6] = [
             (LinkPage::Make, |a| a.maker.ui.open = true, |a| a.maker.ui.open),
             (LinkPage::ImageEditor, |a| a.image_panel.open = true, |a| a.image_panel.open),
             (LinkPage::History, |a| a.dispatch(Action::HistoryWindow(true)), |a| a.history.shown),
             (LinkPage::Clouds, crate::app::clouds::open_editor, |a| a.pairing.environment.clouds_editor),
+            (LinkPage::NewPicture, |a| a.new_asset.form.open = true, |a| a.new_asset.form.open),
+            (LinkPage::GenerateLightmaps, |a| a.light_bake.dialog.open = true, |a| a.light_bake.dialog.open),
         ];
         for (page, open, on) in openers {
             let mut app = App::new();

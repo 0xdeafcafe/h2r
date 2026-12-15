@@ -84,10 +84,14 @@ pub enum LinkPage {
     Clouds,
     /// The keyboard shortcuts (`tool:shortcuts`).
     Shortcuts,
+    /// The New picture tool (`tool:new-asset`; docs/apps/studio/new-asset.md).
+    NewPicture,
+    /// Generate lightmaps: the bake queue's setup and progress (`tool:generate-lightmaps`).
+    GenerateLightmaps,
 }
 
 impl LinkPage {
-    pub const ALL: [LinkPage; 16] = [
+    pub const ALL: [LinkPage; 18] = [
         LinkPage::Vr,
         LinkPage::Session,
         LinkPage::Rendering,
@@ -104,6 +108,8 @@ impl LinkPage {
         LinkPage::History,
         LinkPage::Clouds,
         LinkPage::Shortcuts,
+        LinkPage::NewPicture,
+        LinkPage::GenerateLightmaps,
     ];
 
     /// The page a link to `address` opens, if it opens one. A face of the
@@ -129,6 +135,8 @@ impl LinkPage {
             ("tool", "history") => LinkPage::History,
             ("tool", "clouds") => LinkPage::Clouds,
             ("tool", "shortcuts") => LinkPage::Shortcuts,
+            ("tool", "new-asset") => LinkPage::NewPicture,
+            ("tool", "generate-lightmaps") => LinkPage::GenerateLightmaps,
             (k, _) if crate::app::films::is_kind(k) => LinkPage::Films,
             _ => return None,
         })
@@ -153,6 +161,8 @@ impl LinkPage {
             LinkPage::History => "history",
             LinkPage::Clouds => "clouds",
             LinkPage::Shortcuts => "shortcuts",
+            LinkPage::NewPicture => "new-asset",
+            LinkPage::GenerateLightmaps => "generate-lightmaps",
         }
     }
 
@@ -179,6 +189,8 @@ impl LinkPage {
             LinkPage::History => "History",
             LinkPage::Clouds => "Clouds",
             LinkPage::Shortcuts => "Keyboard shortcuts",
+            LinkPage::NewPicture => "New picture",
+            LinkPage::GenerateLightmaps => "Generate lightmaps",
         }
     }
 
@@ -196,7 +208,9 @@ impl LinkPage {
             | LinkPage::ModelEditor
             | LinkPage::History
             | LinkPage::Clouds
-            | LinkPage::Shortcuts => Body::Page(self),
+            | LinkPage::Shortcuts
+            | LinkPage::NewPicture
+            | LinkPage::GenerateLightmaps => Body::Page(self),
             LinkPage::Vr | LinkPage::Films | LinkPage::Packages | LinkPage::Strings | LinkPage::Fonts => Body::Bench,
         }
     }
@@ -222,6 +236,8 @@ impl LinkPage {
             LinkPage::History => other("tool", "history"),
             LinkPage::Clouds => other("tool", "clouds"),
             LinkPage::Shortcuts => other("tool", "shortcuts"),
+            LinkPage::NewPicture => other("tool", "new-asset"),
+            LinkPage::GenerateLightmaps => other("tool", "generate-lightmaps"),
         }
     }
 }
@@ -262,6 +278,8 @@ impl Body {
             Body::Page(LinkPage::History) => "page:history",
             Body::Page(LinkPage::Clouds) => "page:clouds",
             Body::Page(LinkPage::Shortcuts) => "page:shortcuts",
+            Body::Page(LinkPage::NewPicture) => "page:new-asset",
+            Body::Page(LinkPage::GenerateLightmaps) => "page:generate-lightmaps",
             Body::Page(_) => "page",
         }
     }

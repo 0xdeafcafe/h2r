@@ -130,6 +130,8 @@ fn destination(kind: &str, rest: &str) -> &'static str {
         ("tool", "history") => icon::DIFF,
         ("tool", "clouds") => icon::MOUNTAIN,
         ("tool", "shortcuts") => icon::COMMAND,
+        ("tool", "new-asset") => icon::PALETTE,
+        ("tool", "generate-lightmaps") => icon::ZAP,
         (crate::app::films::LIBRARY | crate::app::films::FILM, _) => icon::FILM,
         (crate::app::films::SHOT, _) => icon::IMAGE,
         ("text", _) => strings_page().0,

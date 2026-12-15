@@ -473,6 +473,8 @@ fn link_tip(link: LinkPage) -> &'static str {
         LinkPage::History => "History: the project's commits, branches and restores",
         LinkPage::Clouds => "Clouds: the open scenario's cloud layers",
         LinkPage::Shortcuts => "Keyboard shortcuts: every key, from the one shortcut table",
+        LinkPage::NewPicture => "New picture: make a picture with Codex and keep it in a package",
+        LinkPage::GenerateLightmaps => "Generate lightmaps: bake this map, some maps or every map, and the queue's progress",
     }
 }
 
