@@ -800,8 +800,12 @@ impl Win {
         if let Some(mhz) = window.current_monitor().and_then(|m| m.refresh_rate_millihertz()) {
             studio::play::picture::set_display_hz(mhz.div_ceil(1000));
         }
-        // The editor runs unbundled: give its Dock tile the app icon.
-        app_icon::set_dock_icon();
+        // Unbundled, the editor gives its Dock tile the app icon. Run from
+        // ick.app (its launcher sets H2_STUDIO_APP), the bundle's icon stays
+        // (crates/apps/cli/src/studio_app.rs).
+        if std::env::var_os("H2_STUDIO_APP").is_none() {
+            app_icon::set_dock_icon();
+        }
         let instance = gfx::instance();
         let surface = instance.create_surface(window.clone())?;
         // The game's own device setup (`gfx::GfxContext`): the World viewport

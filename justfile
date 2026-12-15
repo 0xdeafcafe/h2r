@@ -87,16 +87,27 @@ install *args:
     cargo build --release --locked -p cli --bin h2
     h2_install_bins "$dir" h2
 
-# Build h2 and ick (h2studio) in one go and install both [dir=~/.cargo/bin]
+# Build h2 and ick (h2studio) in one go and install both, with ick.app on macOS [dir=~/.cargo/bin app_dir=~/Applications]
 [group('install')]
 install-studio *args:
     #!/usr/bin/env bash
     set -euo pipefail
     . scripts/just.sh
-    dir="$HOME/.cargo/bin"
-    h2_args "dir" "$@"
+    dir="$HOME/.cargo/bin" app_dir=
+    h2_args "dir app_dir" "$@"
     cargo h2-all --release
     h2_install_bins "$dir" h2 h2studio
+    h2_install_app "$dir" "$app_dir"
+
+# Add ick.app to the Dock, once; writes the app first (h2 update --app-only --dock) [dir=~/.cargo/bin app_dir=~/Applications]
+[group('install')]
+dock *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    . scripts/just.sh
+    dir="$HOME/.cargo/bin" app_dir=
+    h2_args "dir app_dir" "$@"
+    h2_install_app "$dir" "$app_dir" --dock
 
 # Fast update: rebuild and install only what changed (h2 update) [pull=1 dry=1 image=0 dir=]
 [group('install')]

@@ -145,6 +145,8 @@ mod settings_cmd;
 #[cfg(feature = "desktop")]
 mod update_cmd;
 #[cfg(feature = "desktop")]
+mod studio_app;
+#[cfg(feature = "desktop")]
 use cmd_live::forge_looks;
 #[cfg(feature = "desktop")]
 use cmd::tunnel;
