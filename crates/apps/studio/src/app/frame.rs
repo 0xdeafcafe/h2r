@@ -439,6 +439,10 @@ pub struct Frame {
     /// The widths the user dragged (the Map home's tool panel, the tag
     /// sheet's Links), kept by the session.
     pub widths: Widths,
+    /// The tag page's side panel (the preview, a sound's player, Links
+    /// and History) is folded to its rail (`ui/tags.rs`, `aside_rail`):
+    /// the user's, saved in the layout's file ([`aside_ini`]), not per tag.
+    pub aside_folded: bool,
     /// The Tags home's Map filter and View by (`ui/library.rs`).
     pub tags_home: TagsHome,
     /// The bar's Content > All asked the Tags home to show everything: its
@@ -493,8 +497,6 @@ pub struct Widths {
     pub map_panel_collapsed: bool,
     /// The tag sheet's Links panel.
     pub links: Option<f32>,
-    /// The Links panel is folded away.
-    pub links_hidden: bool,
     /// The drawer's height (Jobs, Problems, Console) when it is open; None
     /// is the default share of the frame.
     pub drawer: Option<f32>,
@@ -506,7 +508,6 @@ impl Widths {
             "map_panel": self.map_panel,
             "map_panel_collapsed": self.map_panel_collapsed,
             "links": self.links,
-            "links_hidden": self.links_hidden,
             "drawer": self.drawer,
         })
     }
@@ -517,10 +518,33 @@ impl Widths {
             map_panel: width("map_panel"),
             map_panel_collapsed: value["map_panel_collapsed"].as_bool().unwrap_or_default(),
             links: width("links"),
-            links_hidden: value["links_hidden"].as_bool().unwrap_or_default(),
             drawer: width("drawer"),
         }
     }
+}
+
+/// The ini section the frame's own settings are saved in, after the
+/// layout's (`main.rs`, `shutdown`).
+const FRAME_INI_SECTION: &str = "[Studio][Frame]";
+
+/// The frame's settings as an ini section: `AsideFolded=1` while the tag
+/// page's side panel is folded to its rail ([`Frame::aside_folded`]).
+pub fn aside_ini(folded: bool) -> String {
+    format!("{FRAME_INI_SECTION}\nAsideFolded={}\n", u8::from(folded))
+}
+
+/// Whether an ini text keeps the tag page's side panel folded (open where
+/// it says nothing).
+pub fn aside_from_ini(text: &str) -> bool {
+    let mut inside = false;
+    for line in text.lines().map(str::trim) {
+        if line.starts_with('[') {
+            inside = line == FRAME_INI_SECTION;
+        } else if inside && let Some(v) = line.strip_prefix("AsideFolded=") {
+            return v == "1";
+        }
+    }
+    false
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

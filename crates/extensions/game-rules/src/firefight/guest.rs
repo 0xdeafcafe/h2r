@@ -923,8 +923,44 @@ pub async fn place_squad_around(
     spot: ::firefight::Spot,
     scratch: u32,
 ) -> anyhow::Result<()> {
-    use ::firefight::spot::{GROUND_ABOVE, GROUND_BELOW, seed};
     let parts = placement_parts(cx, kit, &p)?;
+    place_around(cx, parts, p, spot, scratch).await
+}
+
+/// A campaign Marine in a private Incursion match joins the local multiplayer
+/// team. Ordinary Firefight placement still uses the Human faction's own team.
+pub async fn place_incursion_marine(
+    cx: &Cx,
+    kit: &KitLayout,
+    p: Placement,
+    spot: ::firefight::Spot,
+    scratch: u32,
+) -> anyhow::Result<()> {
+    let mut parts = placement_parts(cx, kit, &p)?;
+    anyhow::ensure!(
+        p.team < 8
+            && p.zone < 16
+            && kit.zones.len() == 16
+            && kit.bases.is_empty()
+            && kit.factions.get(&p.character) == Some(&Faction::Human)
+            && kit
+                .classes
+                .iter()
+                .any(|(name, row)| name == "marine" && *row == p.character),
+        "expected the allied Marine in an open Incursion kit"
+    );
+    parts.team = p.team;
+    place_around(cx, parts, p, spot, scratch).await
+}
+
+async fn place_around(
+    cx: &Cx,
+    parts: Parts<'_>,
+    p: Placement,
+    spot: ::firefight::Spot,
+    scratch: u32,
+) -> anyhow::Result<()> {
+    use ::firefight::spot::{GROUND_ABOVE, GROUND_BELOW, seed};
     spot.check_count(p.count)?;
     let records = cx
         .read(|m| Ok::<_, MemFault>(block(m, squad_record(m, parts.squad)?, scenario::SQUAD_STARTS)?.len()))

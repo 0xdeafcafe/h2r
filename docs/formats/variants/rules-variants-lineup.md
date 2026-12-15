@@ -58,14 +58,18 @@ entries; retail uses 0 to 38 and the store 94 to 100).
 | VIP | `party` | none | `vip.rules`: a VIP per team, worth `vip_points` to kill, the role passing to a teammate; the script ends the round at the score limit |
 | Headhunter | `party` | none | `headhunter.rules`: a death drops the victim's skulls and one more as an Oddball skull at the body (`p.unit`); a pickup carries up to `skull_cap`; the map's hills are the drop zones, one at a time, moving on `zone_time` (or staying with `moving_zones` off); standing in the zone banks every skull carried; the script ends the round at the score limit |
 | Siege | `siege` | none | `siege.rules`: the map's territory and CTF flags are its zones, and neither is required of the script, but the start gate refuses a map with no site and no final stand ([rules-start-gate.md](../rules/rules-start-gate.md)) - with no territory the assault goes straight at the flag stand, with no stand the sites are the whole assault, and a run the gate does not guard with neither draws the round at its start ([rules-engine.md](../rules/rules-engine.md#phases-attack-and-defend)); players spawn unarmed (`starting_weapon = none`, our added choice) and `set_loadout` arms each side; one life a round (`lives = 1`, our added choice) holds each death for its side's respawn wave |
-| Incursion | `party` | none | `incursion.rules` supplies the private expedition launch settings. If the script runs on an unprepared map, it announces the missing launcher and ends the round without a winner. |
+| Incursion | `incursion` | none | The private host awards Merit for completed objectives, cleared squads and Marine survival. |
 
 Incursion's Quick Options put Objectives and Exits ahead of respawn time,
 starting weapon and shields. The launch record stores Objectives in bits
-0–1 (Director, Single, Relay, Either) and Exits in bits 2–3 (Director,
+0–1 (Director, Sweep, Recover, Extract) and Exits in bits 2–3 (Director,
 Tunnels, Passes) of the script options word. Director is the default for
 both. The private launcher reads the choices before preparing the map and
 starts a team game with unlimited lives and no score or time limit.
+
+The portable bundle carries the Incursion script and defaults to cycling
+daylight. The guest uses its team-capable Slayer record for compatibility.
+Only the expedition awards points. A kill alone scores nothing.
 
 Siege, Gun Game, Race, VIP and Headhunter, like Superbounce, are scripted
 modes after the settings scripts and are examples too (`builtin::examples`).

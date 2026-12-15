@@ -29,6 +29,9 @@ pub struct Game {
     pub sandbox_refusal: Option<String>,
     /// `render.flycam`'s free camera.
     pub flycam: bool,
+    /// `render.sun`'s clock: the time of day in hours, and its speed.
+    pub sun_time: Option<f64>,
+    pub sun_speed: f64,
 }
 
 impl Default for Game {
@@ -38,6 +41,8 @@ impl Default for Game {
             kind: "local",
             mode: "campaign",
             god: false,
+            sun_time: None,
+            sun_speed: 0.0,
             speed: 1.0,
             cheats_refused: None,
             snapshots: vec!["quick", "before_the_bridge"],
@@ -205,6 +210,19 @@ impl Game {
                 } else {
                     Ok(json!({"on": false, "speed": 1.0}))
                 }
+            }
+            // native_render::sun_live::answer.
+            "render.sun" => {
+                if !p["speed"].is_null() {
+                    self.sun_speed = p["speed"].as_f64().ok_or("speed is clock hours a game second")?;
+                }
+                if p.get("time").is_some() {
+                    self.sun_time = p["time"].as_f64();
+                }
+                Ok(json!({"tag": {"yaw": -50.0, "pitch": 35.0}, "live": {
+                    "yaw": -50.0, "pitch": 35.0, "scale": 1.0, "sweeping": false,
+                    "time": self.sun_time, "speed": self.sun_speed, "orbit_day": 0.0, "light": null,
+                }}))
             }
             // native_render::debug_mode::mode_call.
             "render.mode" => Ok(json!({"mode": "lit", "projection": "full", "modes": [

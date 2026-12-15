@@ -67,9 +67,9 @@ The report lists the five clipped surfaces in key order, the sector
 sequences and the measured points. A failed check rejects the proposal.
 
 The line from the seam approach to the dispatch control runs into the
-crest. The ally starts three quarters up the ramp in sector 2 and the
-defender starts two units onto the deck in sector 3. Studio and the host
-clip the entire segment between the posts against every solid at an
+crest. The ally starts 4.5 wu short of the crest in sector 2. Defenders
+stand in sector 3 at 2, 5 and 8 wu from the control toward the ramp.
+Studio and the host clip all three lines from the ally against every solid at an
 assumed eye height of 0.6 wu. The report gives `crew`, `defender` and
 `eye_height`. Native perception and response remain up to the game.
 
@@ -100,8 +100,19 @@ sets `+0x50` to the flight's global surface. Instance and object stay
 empty. An unmatched live hit in the bound layout gets no keys.
 
 The check excludes the rest of the yard, the other descent and moving
-obstructions. The Open kit supplies no area orders. A walk receipt
-establishes floor bindings only.
+obstructions. A walk receipt establishes floor bindings only.
+
+The campaign starter supplies one zone for each of the 16 possible
+flights. `crates/tools/firefight-kit/src/ai/flights.rs` generates these
+zones against the full sector table and verifies them after packing.
+The Marine's hold order covers two positions on the ascending ramp.
+The defenders' hunt order covers four positions on the landing. The
+disconnected downstairs witness belongs to neither area.
+
+Once all actors settle, the host rechecks the publication and ownership
+and sends `AI_SET_ORDERS` to each living squad still on foot. It leaves
+perception and path selection to the game. Compare later positions with
+`native.placement` to check actual travel.
 
 ## How it works
 

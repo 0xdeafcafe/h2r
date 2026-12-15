@@ -74,7 +74,7 @@ fn defenders(in_vehicle: bool, died: bool, previous: Option<&NativeEncounter>) -
         .is_some_and(|(crew, enemies)| {
             crew.alive && !enemies.is_empty() && enemies.iter().all(|d| !d.alive)
         });
-    1 + u8::from(in_vehicle) + u8::from(cleared)
+    2 + u8::from(in_vehicle || cleared)
 }
 
 impl NativeEncounter {
@@ -89,6 +89,7 @@ impl NativeEncounter {
             || n["commit"] != self.commit
             || n["generation"] != self.generation
             || n["mobile"] != false
+            || n["area_orders"] != true
             || n["retired"] != false
             || !status["error"].is_null()
             || !n["error"].is_null()
@@ -122,10 +123,12 @@ impl NativeEncounter {
                     || a.id.role != expected
                     || a.id.opposed_to_player != (i != 0)
                     || (i != 0 && a.id.team != enemy)
-                    || a.id.class_row != crew.class_row
-                    || a.id.character != crew.character
+                    // Open campaign rows are Marine, Elite, then Grunt.
+                    || a.id.class_row != 1 + i.min(2) as u16
                     || actors[..i].iter().any(|other| {
-                        other.id.squad == a.id.squad
+                        (a.id.class_row == other.id.class_row)
+                            != (a.id.character == other.id.character)
+                            || other.id.squad == a.id.squad
                             || other.id.actor as u16 == a.id.actor as u16
                             || other.id.unit as u16 == a.id.unit as u16
                     })
@@ -260,16 +263,10 @@ fn native_intent(
         landing(key)?;
     }
     // The entire dispatch strip through the control is checked for
-    // support and headroom by place::native. Reserve room around the ring.
+    // support and headroom by place::native. Occupy the control first.
     let mut landings = vec![landing("crew")?];
-    let [x, y, z] = landing("defender")?;
-    for i in 0..count {
-        let post = [x + 3. * f32::from(i), y, z];
-        if post[0] >= place.deck[0] - 3. {
-            return Err("native defender overlaps the deck control".into());
-        }
-        landings.push(post);
-    }
+    let posts = pathfind::incursion::defenders(landing("defender")?);
+    landings.extend_from_slice(&posts[..usize::from(count)]);
     Ok(NativeEncounter {
         index,
         commit,
@@ -834,7 +831,9 @@ impl Run {
             self.encounter["enemies"] = json!([]);
             return Ok(());
         }
-        if status["secured"] != self.encounter["secured"] {
+        if status["secured"].as_array().map_or(0, Vec::len)
+            > self.encounter["secured"].as_array().map_or(0, Vec::len)
+        {
             self.watch.event(tick, "control_secured");
         }
         if !self.encounter["pending_target"].is_null() && status["pending_target"].is_null() {
@@ -973,7 +972,7 @@ impl Run {
         if let Some(director) = &mut self.director {
             // Only the acknowledged publication enters model history. This
             // includes the actual spare if the proposed upload was refused.
-            director.commit(plan.design);
+            director.commit(&plan);
         }
         {
             let mut state = shared.lock().unwrap();
@@ -1313,6 +1312,8 @@ mod tests {
         assert!(approaching_post(Some([277., 23., 1.]), false, post));
         assert!(approaching_post(Some([320., -34., 1.]), false, post));
         assert_eq!(defenders(true, true, None), 1);
+        assert_eq!(defenders(false, false, None), 2);
+        assert_eq!(defenders(true, false, None), 3);
     }
 
     #[test]

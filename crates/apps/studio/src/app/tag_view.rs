@@ -76,6 +76,8 @@ pub struct PaneRects {
     pub outline: Option<[f32; 4]>,
     pub form: Option<[f32; 4]>,
     pub aside: Option<[f32; 4]>,
+    /// The folded aside's rail.
+    pub rail: Option<[f32; 4]>,
     pub second: Option<[f32; 4]>,
     pub drawer: Option<[f32; 4]>,
 }
@@ -229,6 +231,7 @@ impl TagView {
                 "outline": rect(self.drawn.outline),
                 "form": rect(self.drawn.form),
                 "aside": rect(self.drawn.aside),
+                "rail": rect(self.drawn.rail),
                 "second": rect(self.drawn.second),
                 "drawer": rect(self.drawn.drawer),
             },

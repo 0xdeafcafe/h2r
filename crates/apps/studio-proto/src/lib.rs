@@ -112,6 +112,9 @@ pub mod method {
     /// The disc folder's sources (`h2 ark`'s scan) with their install
     /// state and maps (Home's content sections).
     pub const CONTENT_SOURCES: &str = "content.sources";
+    /// The Maps page's content library: the cards of its My, Official and
+    /// Downloaded tabs, filtered by a search.
+    pub const CONTENT_LIST: &str = "content.list";
     /// Install one of them as a console job (`install-content`).
     pub const CONTENT_INSTALL: &str = "content.install";
 
@@ -509,6 +512,7 @@ pub mod method {
     // (api/voice_newline.rs).
     pub const VOICE_NEWLINE_VOICES: &str = "voice.newline.voices";
     pub const VOICE_NEWLINE_SETUP: &str = "voice.newline.setup";
+    pub const VOICE_NEWLINE_CANCEL: &str = "voice.newline.cancel";
     pub const VOICE_NEWLINE_START: &str = "voice.newline.start";
     pub const VOICE_NEWLINE_WRITE: &str = "voice.newline.write";
     pub const VOICE_NEWLINE_OFFER: &str = "voice.newline.offer";

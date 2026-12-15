@@ -140,6 +140,21 @@ impl TagSource for View {
 
     fn read(&mut self, key: &TagKey) -> repo::Result<Option<repo::LooseTag>> {
         let tag = self.repo.read(key)?;
+        // Outskirts shares one obstacle effect between Marines and Grunts.
+        // The closure writer needs a tree under each referenced name. Only
+        // materialize a whole same-format effect from this exact donor.
+        if key.group == FourCC(*b"jpt!")
+            && let Some(repo::Body::Alias { owner, offset: 0 }) = tag.as_ref().map(|t| &t.body)
+            && owner.group == key.group
+            && self.held.contains(key)
+            && self.held.contains(owner)
+            && let Some(repo::LooseTag { body: repo::Body::Tree(tree), .. }) = self.repo.read(owner)?
+        {
+            return Ok(Some(repo::LooseTag {
+                key: key.clone(),
+                body: repo::Body::Tree(tree),
+            }));
+        }
         // An older extraction can omit an animation's static poses
         // when a packed quaternion looks like a pointer. Read the
         // graph again under the current schema from this same donor's

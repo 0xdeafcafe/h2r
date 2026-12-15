@@ -1150,6 +1150,7 @@ impl hooks::Feature for LobbyMode {
                 },
             )
             .optional();
+        b.frame().on_tick("Start a prepared Incursion", crate::incursion_menu::advance);
         // Leaving the lobby clears its mode, the reason line and the
         // playlists a switch found missing.
         b.raw()
@@ -1157,6 +1158,7 @@ impl hooks::Feature for LobbyMode {
                 &points::PARTY_LEAVE,
                 "the lobby's mode ends with it",
                 |_| {
+                    crate::incursion_menu::cancel_start();
                     lobby_start::clear();
                     crate::lobby_tabs::clear_notice();
                     crate::lobby_tabs::switch::forget_playlists();

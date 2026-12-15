@@ -864,3 +864,25 @@ fn a_replacement_of_a_changed_script_waits_and_never_drops_it() {
     assert_eq!(app.rules_replace(Replacement::Starter("Firefight".into())), Ok(true));
     assert_eq!(app.rules.title, "Firefight (built in)");
 }
+
+#[test]
+fn a_lines_hints_and_lenses_read_as_one_note_after_it() {
+    let mut r = RulesEditor::default();
+    r.text = "rules \"T\" 1\ntype slayer\nsettings {\n    respawn_time = 3s\n}\n\nfn reward(who: player, amount: int) {\n    score(who, amount)\n}\n\non kill(victim, killer) {\n    reward(killer, 5)\n}\n".to_string();
+    let a = r.refresh().clone();
+    let notes = line_notes(&a.hints, &a.lenses);
+    let at = |line: usize| notes.iter().find(|n| n.line == line).unwrap_or_else(|| panic!("no note on {line}: {notes:?}"));
+    // The header: Check and Run in game, as links.
+    let head = at(0);
+    assert!(head.text.is_empty(), "{head:?}");
+    assert_eq!(
+        head.links,
+        [("Check".to_string(), LensAction::Check), ("Run in game".to_string(), LensAction::Run)]
+    );
+    // A setting reads its value out; a call names its parameters.
+    assert!(at(3).text.ends_with("3 s"), "{:?}", at(3));
+    assert_eq!(at(11).text, "(who, amount)");
+    // A handler states its worst case.
+    assert!(at(10).text.starts_with("worst case "), "{:?}", at(10));
+    assert!(at(10).links.is_empty());
+}

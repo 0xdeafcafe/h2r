@@ -1,16 +1,17 @@
 //! **New line**, in a sound's **Lines** pane: a game character says a line
 //! the disc does not have. The voice is picked in a list that shows each
-//! one's state (not trained, training, ready), a voice that is not set up
-//! shows its one-time setup as a progress line, the line is typed or
-//! written by the Chat, **Generate** makes three takes to audition by
-//! their waveform, and **Keep** adds one to the edit target package. All
-//! the work is the app's ([`crate::app::new_line`]); the agent API's
-//! `voice.newline.*` runs the same calls. docs/apps/studio/voice-cloning.md,
-//! "New lines".
-use dear_imgui_rs::Ui;
+//! one's state (not trained, training, ready); a voice that is not set up
+//! starts its one-time setup here, and the setup draws as the training
+//! view ([`super::training`]: its four steps, live feed and **Voice
+//! ready**). The line is typed or written by the Chat, **Generate** makes
+//! three takes to audition by their waveform, and **Keep** adds one to the
+//! edit target package. All the work is the app's
+//! ([`crate::app::new_line`]); the agent API's `voice.newline.*` runs the
+//! same calls. docs/apps/studio/voice-cloning.md, "New lines".
+use dear_imgui_rs::{StyleColor, Ui};
 
-use super::{action, clock};
-use crate::app::new_line::{Asked, Step, TAKES};
+use super::{action, clock, training};
+use crate::app::new_line::{Asked, TAKES};
 use crate::app::voice_batch::RowState;
 use crate::app::{Action, App};
 use crate::theme::{self, icon};
@@ -36,22 +37,34 @@ pub(crate) fn pane(ui: &Ui, app: &mut App, tag: &str) {
     };
     let _id = ui.push_id(id as usize);
     voice_row(ui, app, id);
-    let Some(d) = app.voices.new_lines.draft(id) else {
+    let Some(c) = app.voices.new_lines.draft(id).and_then(|d| d.character.clone()) else {
         return;
     };
-    let ready = d.character.is_some();
-    if !ready {
+    let Some(voice) = app.new_line_voice(&c) else {
+        return;
+    };
+    let shown = training::view(ui, app, &c, voice.name);
+    if shown.as_ref().is_some_and(|s| s.running) {
+        // The line waits for the voice: the view is the pane's work.
         return;
     }
-    let voice = d.character.as_deref().and_then(|c| app.new_line_voice(c));
-    let can_say = voice.as_ref().is_some_and(|v| v.dataset);
+    if !voice.dataset {
+        return;
+    }
+    let primary = !shown.as_ref().is_some_and(|s| s.stopped);
+    ui.dummy([0.0, 4.0]);
+    editor(ui, app, id, voice.name, primary);
+}
 
-    // The scene and the line.
-    ui.set_next_item_width(-1.0);
+/// The line, Generate, the Chat's help, the takes and Keep.
+fn editor(ui: &Ui, app: &mut App, id: u64, name: &str, primary: bool) {
+    {
+        let _b = theme::push_bold(ui);
+        ui.text("New line");
+    }
+    ui.same_line();
+    ui.text_disabled(format!("Say something in {name}'s voice"));
     if let Some(d) = app.voices.new_lines.draft_mut(id) {
-        ui.input_text("##new-line-scene", &mut d.context)
-            .hint("The scene: what is happening when this is said (for Write with Chat)")
-            .build();
         ui.set_next_item_width(-1.0);
         ui.input_text_multiline("##new-line-text", &mut d.text, [-1.0, 48.0]).build();
     }
@@ -65,6 +78,27 @@ pub(crate) fn pane(ui: &Ui, app: &mut App, tag: &str) {
             d.variants.clone(),
         )
     };
+
+    // Generate, the pane's verb.
+    let gen_off = if busy {
+        Some("The takes are being made")
+    } else if text_empty {
+        Some("Type the line, or write it with the Chat")
+    } else {
+        None
+    };
+    let label = format!("{} Generate", icon::SOUND);
+    let generate = if primary {
+        crate::ui::controls::primary_action_off(ui, &label, "new-line-generate", gen_off)
+    } else {
+        crate::ui::controls::action_off(ui, &label, "new-line-generate", gen_off)
+    };
+    if generate && let Err(e) = app.new_line_generate(id, None, TAKES) {
+        ui.text_colored(theme::WARN, e.to_string());
+    }
+
+    // The Chat writes it from the scene.
+    ui.same_line();
     let write_off = if app.chat_session().is_none() {
         Some("The Chat has no session yet: open View > Chat first")
     } else if !has_context {
@@ -74,12 +108,17 @@ pub(crate) fn pane(ui: &Ui, app: &mut App, tag: &str) {
     } else {
         None
     };
-    if action(ui, &format!("{} Write with Chat##new-line-write", icon::SCROLL), write_off) {
-        if let Err(e) = app.new_line_write(id, 5, None) {
-            ui.text_colored(theme::WARN, e.to_string());
-        }
+    if action(ui, &format!("{} Write with Chat##new-line-write", icon::SCROLL), write_off)
+        && let Err(e) = app.new_line_write(id, 5, None)
+    {
+        ui.text_colored(theme::WARN, e.to_string());
     }
-    ui.same_line();
+    if let Some(d) = app.voices.new_lines.draft_mut(id) {
+        ui.set_next_item_width(-1.0);
+        ui.input_text("##new-line-scene", &mut d.context)
+            .hint("The scene, for Write with Chat: what is happening when this is said")
+            .build();
+    }
     match &asked {
         Some(Asked::Sending) => ui.text_disabled("Asking the Chat..."),
         Some(Asked::Sent) if variants.is_empty() => {
@@ -94,22 +133,6 @@ pub(crate) fn pane(ui: &Ui, app: &mut App, tag: &str) {
             let _ = app.new_line_pick(id, i + 1);
         }
     }
-
-    // Generate.
-    let gen_off = if busy {
-        Some("The takes are being made".to_owned())
-    } else if text_empty {
-        Some("Type the line, or write it with the Chat".to_owned())
-    } else if !can_say {
-        Some("Set the voice up first".to_owned())
-    } else {
-        None
-    };
-    if action(ui, &format!("{} Generate##new-line-generate", icon::SOUND), gen_off.as_deref())
-        && let Err(e) = app.new_line_generate(id, None, TAKES)
-    {
-        ui.text_colored(theme::WARN, e.to_string());
-    }
     takes(ui, app, id);
     let kept: Vec<_> = app
         .voices
@@ -118,6 +141,7 @@ pub(crate) fn pane(ui: &Ui, app: &mut App, tag: &str) {
         .map(|d| d.kept.clone())
         .unwrap_or_default();
     for k in kept {
+        let _c = ui.push_style_color(StyleColor::Text, theme::OK);
         ui.text_wrapped(format!("{} Kept {} in {}", icon::CHECK, k.tag, k.package));
     }
     if crate::theme::ButtonKind::Ghost.draw(ui, "Done##new-line-discard") {
@@ -126,17 +150,19 @@ pub(crate) fn pane(ui: &Ui, app: &mut App, tag: &str) {
     ui.separator();
 }
 
-/// The voice picker, and under it the voice's setup.
+/// The voice picker, and beside it what the voice is or how to set it up.
+/// A voice with a setup says the rest in the training view under it.
 fn voice_row(ui: &Ui, app: &mut App, id: u64) {
     let current = app.voices.new_lines.draft(id).and_then(|d| d.character.clone());
     let voices = app.new_line_voices();
     let preview = match current.as_deref().and_then(|c| voices.iter().find(|v| v.id == c)) {
-        Some(v) => format!("{}: {}", v.name, v.state),
+        Some(v) => v.name.to_owned(),
         None => "Pick the character".to_owned(),
     };
+    ui.align_text_to_frame_padding();
     ui.text("Voice");
     ui.same_line();
-    if let Some(_combo) = theme::combo(ui, "##new-line-voice", &preview, 260.0) {
+    if let Some(_combo) = theme::combo(ui, "##new-line-voice", &preview, 220.0) {
         for v in &voices {
             let on = current.as_deref() == Some(v.id);
             if ui
@@ -157,44 +183,22 @@ fn voice_row(ui: &Ui, app: &mut App, id: u64) {
     let Some(v) = voices.iter().find(|v| v.id == c) else {
         return;
     };
+    if app.voices.new_lines.setup(&c).is_some() {
+        return;
+    }
     ui.same_line();
-    ui.text_disabled(&v.detail);
-    let setup = app.voices.new_lines.setup(&c).cloned();
-    match setup.as_ref().map(|s| &s.step) {
-        Some(Step::Failed(why)) => {
-            ui.text_colored(
-                theme::WARN,
-                format!("{} Setup stopped: {}", icon::ALERT, voice::readable(why)),
-            );
-            if crate::theme::ButtonKind::Ghost.draw(ui, format!("Try again##new-line-setup-{c}")) {
-                let _ = app.new_line_setup(&c, true, None);
-            }
+    if v.state == "not trained" {
+        if action(ui, &format!("Train {}'s voice##new-line-setup-{c}", v.name), None) {
+            let _ = app.new_line_setup(&c, true, None);
         }
-        Some(s) if s.running() => {
-            let line = app.setup_line(setup.as_ref().expect("setup"));
-            crate::ui::states::spinner(ui);
-            ui.same_line();
-            ui.text_colored(theme::ACCENT, line);
-            ui.same_line();
-            if crate::theme::ButtonKind::Ghost.draw(ui, format!("Cancel##new-line-setup-cancel-{c}")) {
-                app.new_line_setup_cancel(&c);
-            }
-            if ui.is_item_hovered() {
-                ui.tooltip_text("Stops the setup before its next step; a step already running finishes on its own");
-            }
-        }
-        _ if v.state == "not trained" => {
-            if action(
-                ui,
-                &format!("Set up {} (one time, on this Mac)##new-line-setup-{c}", v.name),
-                None,
-            ) {
-                let _ = app.new_line_setup(&c, true, None);
-            }
-            ui.same_line();
-            ui.text_disabled("Builds the voice from your disc: nothing leaves the machine");
-        }
-        _ => {}
+        ui.same_line();
+        ui.text_disabled(if v.dataset {
+            v.detail.as_str()
+        } else {
+            "One time, on this Mac, from your disc: nothing leaves the machine"
+        });
+    } else {
+        ui.text_disabled(&v.detail);
     }
 }
 
@@ -268,7 +272,7 @@ fn wave(ui: &Ui, said: &crate::app::announcer::Said) {
         let x = origin[0] + i as f32;
         let top = mid - f32::from(*high) / 32768.0 * height * 0.5;
         let bottom = mid - f32::from(*low) / 32768.0 * height * 0.5;
-        dl.add_rect([x, top], [x + 1.0, bottom.max(top + 1.0)], theme::OK)
+        dl.add_rect([x, top], [x + 1.0, bottom.max(top + 1.0)], theme::ACCENT)
             .filled(true)
             .build();
     }

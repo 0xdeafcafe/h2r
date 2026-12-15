@@ -586,6 +586,26 @@ impl Locator {
         self.open_named(key).map(|(_, map, files, id)| (map, files, id))
     }
 
+    /// The maps it knows, in order.
+    pub(crate) fn names(&self) -> Vec<String> {
+        self.homes.iter().map(|h| h.name.clone()).collect()
+    }
+
+    /// Map `name` opened, with the files its raw pointers select.
+    pub(crate) fn open_map(&self, name: &str) -> Result<(AnyMap, assets::ResourceFiles), String> {
+        let home = self
+            .homes
+            .iter()
+            .find(|h| h.name.eq_ignore_ascii_case(name))
+            .ok_or_else(|| format!("{name} is not a map of the source"))?;
+        let map = open_reader(file_reader(&home.path)?, home.bounds, &home.name)?;
+        let mut files = assets::ResourceFiles::new();
+        for (file, path, base, length) in &home.raw {
+            let _ = files.set(*file, assets::Region { path: path.clone(), base: *base, length: *length });
+        }
+        Ok((map, files))
+    }
+
     /// [`Self::open`] with the name of the map that held the tag.
     pub(crate) fn open_named(
         &self,

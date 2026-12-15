@@ -2,7 +2,7 @@
 //! by the driver and the geometry. At a boundary the profile is independent
 //! of the model's proposal.
 
-use super::{Approach, BED, Kind, Layout, MAX_INDEX, Patch, Point};
+use super::{Approach, BED, Kind, Layout, MAX_INDEX, Patch, Point, Scale};
 use crate::director::{
     templates,
     terrain::{CELLS, SAMPLES, Z_UNITS},
@@ -64,7 +64,15 @@ impl Layout {
         let t = (self.len - u) / 64.;
         // Leave the last four units square to the join. Both wheel tracks
         // then reach the seam on this place's checked ground.
-        self.side() * 14. * window(t, 0.0625, 0.5, 0.5, 1.)
+        let bend = 14. * window(t, 0.0625, 0.5, 0.5, 1.);
+        // Shift the first half of the bend toward the first roof break.
+        // The second half, including the gate sightline, stays invariant.
+        // The swept walls, road, and terrain all sample this same curve.
+        let shift = self.design.section.map_or(0., |[_, position, _]| {
+            let phase = (128. - f32::from(position)) / 128.;
+            3. * phase * window(t, 0.5, 0.75, 0.75, 1.)
+        });
+        self.side() * (bend + shift)
     }
 
     pub(super) fn line(&self, u: f32, alternative: bool) -> Point {
@@ -270,6 +278,24 @@ impl Layout {
         if let Some(shape) = self.design.shape
             && u <= 88.
         {
+            // Carve the outside of the high road. Keep the two wheel tracks,
+            // median, walk, booth and both port profiles unchanged.
+            let outside = -self.side() * y - (-self.side() * a).max(-self.side() * b);
+            let peak_at = 36. + 16. * f32::from(shape[2]) / 255.;
+            let reach = window(u, 16., peak_at, peak_at + 10., 86.);
+            let bank = ease((outside - 7.) / 6.) * (1. - ease((outside - 23.) / 15.));
+            let relief = f32::from(shape[4]) / 255.;
+            let target = match self.design.scale {
+                Scale::Compact => za.max(zb) + 10. + 8. * relief + 3. * stone + 2. * crag,
+                Scale::Wide => BED + 1.5 * stone + 2. * crag,
+            };
+            let change = target - floor;
+            floor += reach
+                * bank
+                * match self.design.scale {
+                    Scale::Compact => change.max(0.),
+                    Scale::Wide => change.min(0.),
+                };
             (splitter, crossing) =
                 fork::median(shape, u, y, [x, a, za], [x, b, zb], stone, &mut floor);
             // Return the station bank to grade beneath the kiosk. Leave

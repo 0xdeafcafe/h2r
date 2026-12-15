@@ -307,7 +307,7 @@ Voices are assets, and making a line is part of editing a sound.
   preview (`ui/voices/lines.rs` `sound_pane`). The pane is the batch's
   rows whose target is this sound (`App::sound_lines`) and, above them, the
   **New line** draft (`ui/voices/new_line.rs`, [voice-cloning.md](voice-cloning.md),
-  "New lines"): voice picker with states, setup progress, the scene, **Write
+  "New lines"): voice picker with states, the training view of a setup, the scene, **Write
   with Chat**, **Generate** (three takes), **Play**, **Keep**. A row with the
   sound as its target (`App::sound_new_line`, one row per sound) **Say**s; the
   said line draws its waveform under the original's on the same axis

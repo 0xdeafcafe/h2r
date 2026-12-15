@@ -4,7 +4,7 @@
 pub(super) mod policy;
 
 use super::{
-    gate::Plan,
+    gate::{Plan, Sequence},
     place::{self, Design, MAX_INDEX, Place},
     watch::{MAX_GAP, Watch},
 };
@@ -77,13 +77,22 @@ pub(super) fn compose(p: &Value) -> Result<Value, String> {
     let mut previous = place::canyon()?;
     let mut counts = Counts::default().including(&previous)?;
     let mut history = Vec::new();
+    let mut last_task = None;
     let mut journey = Vec::new();
     for signals in inputs {
         let index = history.len() as u32 + 1;
         let mut rejections = Vec::new();
         let mut accepted = None;
         for attempt in 0..ATTEMPTS {
-            let (plan, receipt) = policy::propose(seed, index, signals, &history, attempt);
+            let (plan, receipt) = policy::propose_with_menu(
+                seed,
+                index,
+                signals,
+                &history,
+                attempt,
+                super::MenuOptions::default(),
+                last_task,
+            );
             match counts.checked(&previous, index, &plan) {
                 Ok((next, total)) => {
                     counts = total;
@@ -104,6 +113,7 @@ pub(super) fn compose(p: &Value) -> Result<Value, String> {
             "policy":receipt,"attempt":attempt,"rejections":rejections,"seam_checked":true}),
         );
         history.push(plan.design);
+        last_task = Some(plan.sequence);
         previous = next;
     }
     Ok(json!({"source":"neural","seed":seed,"traversal":true,"journey":journey,"counts":counts}))
@@ -260,6 +270,7 @@ fn discretionary(place: &Place, old: [f32; 3], pos: [f32; 3], status: &Value) ->
 pub(super) struct Director {
     pub menu: super::MenuOptions,
     pub history: Vec<Design>,
+    last_task: Option<Sequence>,
     evidence: Evidence,
     last: Option<(Signals, u64)>,
     motion_rounds: u32,
@@ -291,8 +302,9 @@ impl Director {
         self.evidence.anchor = None;
     }
 
-    pub fn commit(&mut self, design: Design) {
-        self.history.push(design);
+    pub fn commit(&mut self, plan: &Plan) {
+        self.history.push(plan.design);
+        self.last_task = Some(plan.sequence);
         self.evidence = Evidence::default();
         self.last = None;
         self.motion_rounds = 0;
@@ -334,6 +346,7 @@ impl Director {
             &self.history,
             self.attempt,
             self.menu,
+            self.last_task,
         ))
     }
 

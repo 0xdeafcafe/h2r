@@ -46,7 +46,7 @@ fn place(id: &str) -> Option<(u8, &str)> {
     (!name.is_empty()).then_some((digit - b'0', name))
 }
 
-fn ground(id: &str) -> Option<u8> {
+pub(crate) fn ground(id: &str) -> Option<u8> {
     let (slot, name) = place(id)?;
     let (x, y) = name.strip_prefix("ground.")?.split_once('.')?;
     x.parse::<i32>().ok()?;

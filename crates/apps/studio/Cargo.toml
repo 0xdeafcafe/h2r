@@ -87,7 +87,9 @@ level-light = { path = "../../engine/level-light", default-features = false, opt
 # The browser's package set (src/app/assets.rs): `GameSet`, edit files.
 workspace = { path = "../../tools/workspace", optional = true }
 editor-core = { path = "../../tools/editor-core", optional = true }
-scenario-edit = { path = "../../tools/scenario-edit", optional = true }
+# Its features are h2 desktop's, named, so h2 and h2studio share one build of it
+# and everything above it (docs/dev/build-speed.md, "One feature set").
+scenario-edit = { path = "../../tools/scenario-edit", default-features = false, features = ["native-preview"], optional = true }
 pathfind = { path = "../../formats/pathfind", optional = true }
 starter-map = { path = "../../tools/starter-map", optional = true }
 # Mesh files in and out of a map's structure (src/api/structure.rs).
@@ -144,7 +146,8 @@ frame-types = { path = "../../platform/frame-types", optional = true }
 level-frame = { path = "../../engine/level-frame", optional = true }
 # The game's sky stage with no guest, in the level's frame (src/viewport/level.rs;
 # docs/engine/native-render/objects/native-objects-sky-host.md). `boot` already depends on it.
-game-render = { path = "../../extensions/game-render", optional = true }
+# Named features, not `default`: the set h2 desktop resolves.
+game-render = { path = "../../extensions/game-render", default-features = false, features = ["gpu"], optional = true }
 frame-scene = { path = "../../engine/frame-scene", optional = true }
 # The converted map card's PNG.
 assets = { workspace = true, optional = true }
@@ -177,7 +180,8 @@ jma = { workspace = true, optional = true }
 xbe = { workspace = true, optional = true }
 # The UI Screens tool: our game screens' pages, preview and checks
 # (boot::ui_kit; docs/extensions/game/ui-builder.md).
-boot = { workspace = true, optional = true }
+# Named features, not `default`: the set h2 desktop resolves.
+boot = { path = "../boot", default-features = false, features = ["gpu", "movie-playback", "local-io", "test-maps", "rules"], optional = true }
 # The games a tag path or a search word names (api::tag_search).
 game-registry.workspace = true
 campaign-evolved-import = { path = "../../games/campaign-evolved-import", optional = true }

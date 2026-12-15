@@ -39,9 +39,19 @@ player's graphics settings.
 | Cycle | Saved start and period | Same |
 | Scripted | Script controls the sun | Same |
 
+Private Incursion uses a shorter day when **Day-night cycle** is **On**
+and the map has no saved hour, sun direction or schedule. It starts at
+14:00, reaches 18:00 after two game minutes, midnight after five and
+06:00 after eight. A full day takes twelve game minutes.
+
+Pausing holds the clock. Each new destination shares the same clock.
+**Map default** keeps the original sun or the saved environment. A saved fixed hour,
+dragged sun, cycle or script takes precedence in Incursion even with
+the option on.
+
 The first BSP load passes the active variant's decision from
 `game_render::sky_light_package::ensure` to
-`level_light::sky_light_package::ensure_for_match`. Its `match_start`
+`level_light::sky_light_package::ensure_for_level`. Its `match_start`
 sets the clock once per map load and preserves sky bodies, sun strength
 and clouds. Crossing a BSP boundary keeps the same clock. Worlds with
 a fixed sun keep their direction.

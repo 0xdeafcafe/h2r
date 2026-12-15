@@ -11,6 +11,8 @@ use map::{FourCC, Map, TagId, TagQuery};
 use crate::ground::Marker;
 
 pub(crate) mod character;
+mod flights;
+pub(crate) use flights::verify_flights;
 #[cfg(test)]
 mod tests;
 
@@ -24,11 +26,12 @@ pub const ELITE_UNIT: &str = r"objects\characters\elite\elite_mp";
 pub(crate) struct Elite<'a> {
     pub rows: &'a character::EliteRows,
     pub unit_path: &'a str,
+    pub incursion: bool,
 }
 
 impl<'a> From<&'a character::EliteRows> for Elite<'a> {
     fn from(rows: &'a character::EliteRows) -> Self {
-        Self { rows, unit_path: ELITE_UNIT }
+        Self { rows, unit_path: ELITE_UNIT, incursion: false }
     }
 }
 
@@ -73,9 +76,9 @@ pub(crate) struct AiBlocks {
 pub(crate) const OPEN_STARTS: usize = 8;
 
 /// The kit's AI: the character, the palette, the slot and class squads,
-/// the drop and base zones, and the Hunt and Hold orders. An open kit
-/// (`park`, `crate::Mode::Open`) has no zones and no orders, and each
-/// slot squad starts [`OPEN_STARTS`] times at the park.
+/// the drop and base zones, and the Hunt and Hold orders. Open kits park
+/// each slot's [`OPEN_STARTS`] starting positions. Only the Incursion
+/// variant adds zones and orders for its published ramp.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn prepare<R: Read + Seek>(
     map: &mut Map<R>,
@@ -137,9 +140,15 @@ pub(crate) fn prepare<R: Read + Seek>(
     let base_zones: Vec<usize> = (drops.len()..drops.len() + bases.len()).collect();
     let mut zones = drops;
     zones.extend(bases);
-    // An open kit has no bases to order a squad to: its zones and orders
-    // blocks are written empty.
-    let orders = if park.is_some() {
+    // Incursion orders use the same ordinal scheme, one per flight.
+    let orders = if body.incursion {
+        if park.is_none() || probe || !zones.is_empty() {
+            return Err("Incursion requires parked slots and no static arena".into());
+        }
+        let (flights, orders) = flights::prepare(map).map_err(|e| e.to_string())?;
+        zones = flights;
+        orders
+    } else if park.is_some() {
         zones.clear();
         Vec::new()
     } else {

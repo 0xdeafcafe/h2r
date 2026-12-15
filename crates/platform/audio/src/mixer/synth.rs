@@ -30,7 +30,9 @@
 use std::collections::BTreeMap;
 use std::ops::Range;
 
-use super::{Bus, MixInId, Mixer, Route, STARVE_WINDOW_MS, Tap, begin_taps, route_voice, to_side};
+use super::{
+    Bus, MixInId, Mixer, Route, STARVE_WINDOW_MS, Tap, add_scaled, begin_taps, route_voice, to_side,
+};
 use crate::dsound::{BufferId, Listener, StreamId, VoiceOutput, VoiceParams, mb_to_gain};
 use crate::route::{self, Dest};
 use crate::fx::FxState;
@@ -585,9 +587,7 @@ impl Synth {
         if let (Some(r), true) = (self.reverb.as_mut(), reverb_live) {
             scratch.fill(0.0);
             r.process(&rin, &mut scratch);
-            for (o, w) in out.iter_mut().zip(&scratch) {
-                *o += w * master;
-            }
+            add_scaled(out, &scratch, master);
         }
         self.clock += frames as u64;
         // Ids are never reused, so a voice nothing has carried for a while is

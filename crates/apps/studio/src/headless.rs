@@ -1996,19 +1996,19 @@ mod tests {
         pick_disc_blaster(&mut h, &mut app, Button::Left);
         h.frames(&mut app, 2).unwrap();
         assert_eq!(app.tags.selected, Some(tag_tests::weap_id()));
-        // The head says where edits go and holds Tag actions; the fold of
-        // the preview and Links is on its view row, under them.
+        // The head says where edits go and holds Tag actions; the side
+        // panel's fold is on the panel's own top edge, under them.
         let (chip, words) = h.studio.tags.drawn.chip.clone().expect("the write chip is drawn");
         assert!(words.contains("All scenarios") || words.contains("map"), "{words}");
         let (menu, _) = h.scene.find("###tag-head-more").unwrap();
-        if let Ok((fold, _)) = h.scene.find("##tag-aside-hide") {
+        if let Ok((fold, _)) = h.scene.find("##tag-aside-fold") {
             assert!(fold[1] >= menu[3] && fold[1] >= chip[3], "{fold:?} {menu:?} {chip:?}");
-            h.step(&mut app, &click("##tag-aside-hide")).unwrap();
+            h.step(&mut app, &click("##tag-aside-fold")).unwrap();
             h.frames(&mut app, 2).unwrap();
-            assert!(app.frame.widths.links_hidden);
-            h.step(&mut app, &click("##tag-aside-show")).unwrap();
+            assert!(app.frame.aside_folded);
+            h.step(&mut app, &click("##tag-aside-unfold")).unwrap();
             h.frames(&mut app, 2).unwrap();
-            assert!(!app.frame.widths.links_hidden);
+            assert!(!app.frame.aside_folded);
         }
         h.step(&mut app, &click("Flags")).unwrap();
         h.step(&mut app, &click("Quiet##b1")).unwrap();

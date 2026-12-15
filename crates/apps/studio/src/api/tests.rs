@@ -663,8 +663,9 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             // The fake sidecar installed and Cortana's dataset built.
             super::voice_clone::test_setup(app, true, true);
         }
-        m::VOICE_NEWLINE_SETUP => {
-            // Nothing installed or built: the chain does it all.
+        m::VOICE_NEWLINE_SETUP | m::VOICE_NEWLINE_CANCEL => {
+            // Nothing installed or built: the chain does it all (or, for a
+            // cancel, has nothing running to stop).
             super::voice_clone::test_setup(app, false, false);
         }
         m::VOICE_NEWLINE_WRITE
@@ -1481,6 +1482,32 @@ fn tag_bytes_gives_a_range_with_its_fields_readings_finds_and_changes() {
     ] {
         assert_eq!(code_of(api.call(&mut app, m::TAG_BYTES, bad.clone())), code::INVALID_PARAMS, "{bad}");
     }
+}
+
+/// `tag.view aside_folded` folds the tag page's side panel and opens it
+/// again: the user's setting, the same with any tag or none, answered back;
+/// a value that is not a boolean is refused and changes nothing.
+#[test]
+fn tag_view_folds_the_side_panel_as_the_users_setting() {
+    use crate::app::tag_tests;
+    let t = Temp::new("tag-view-aside");
+    let (mut app, ..) = tag_tests::app(&t.0);
+    let mut api = Api::new();
+    assert!(!app.frame.aside_folded, "open to start");
+    let none = call(&mut api, &mut app, m::TAG_VIEW, json!({"aside_folded": true}));
+    assert_eq!(none["aside_folded"], true, "with no tag selected too: {none}");
+    assert!(app.frame.aside_folded);
+    let weap = format!("{:#010x}", tag_tests::weap_id().0);
+    let read = call(&mut api, &mut app, m::TAG_VIEW, json!({"tag": weap}));
+    assert_eq!(read["aside_folded"], true, "the tag shows the user's fold");
+    assert_eq!(
+        code_of(api.call(&mut app, m::TAG_VIEW, json!({"aside_folded": "yes"}))),
+        code::INVALID_PARAMS
+    );
+    assert!(app.frame.aside_folded);
+    let open = call(&mut api, &mut app, m::TAG_VIEW, json!({"aside_folded": false}));
+    assert_eq!(open["aside_folded"], false);
+    assert!(!app.frame.aside_folded);
 }
 
 /// `tag.elements` titles a list's elements by the block's `title=` field,
