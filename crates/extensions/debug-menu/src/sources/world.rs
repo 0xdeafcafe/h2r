@@ -157,8 +157,8 @@ fn time_rows(a: &[Answer], menu: Option<&str>) -> Vec<Row> {
         Err(e) => return vec![problem("Time of day", e)],
     };
     // The game holds both as f32: a value a hair off a named one is that one.
-    let named = |x: f64, names: &mut dyn Iterator<Item = f64>| names.find(|n| (n - x).abs() < 1e-3).unwrap_or(x);
-    let now = v["live"]["time"].as_f64().map(|t| named(t, &mut TIMES.iter().map(|(_, h)| *h)));
+    let named = |x: f64, names: &[f64]| names.iter().copied().find(|n| (n - x).abs() < 1e-3).unwrap_or(x);
+    let now = v["live"]["time"].as_f64().map(|t| named(t, &TIMES.map(|(_, h)| h)));
     let mut times = vec![(json!(null), "the map's own".to_owned())];
     times.extend(TIMES.iter().map(|(name, h)| (json!(h), format!("{name} {}", clock(*h)))));
     if let Some(t) = now
@@ -169,7 +169,7 @@ fn time_rows(a: &[Answer], menu: Option<&str>) -> Vec<Row> {
     }
     let time = Row::choice("Time of day", now.map_or(json!(null), |t| json!(t)), times, Setter::new(RENDER_SUN, json!({}), "time"))
         .about("moves the sun of Dynamic lighting and the 3D sky; the map's own puts the level's sun back");
-    let speed = named(v["live"]["speed"].as_f64().unwrap_or(0.0), &mut CYCLES.iter().map(|(s, _)| *s));
+    let speed = named(v["live"]["speed"].as_f64().unwrap_or(0.0), &CYCLES.map(|(s, _)| s));
     let mut cycles: Vec<_> = CYCLES.iter().map(|(s, name)| (json!(s), (*name).to_owned())).collect();
     if !CYCLES.iter().any(|(s, _)| *s == speed) {
         cycles.push((json!(speed), format!("{speed} hours a second")));
