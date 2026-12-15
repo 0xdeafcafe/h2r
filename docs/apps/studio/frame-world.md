@@ -14,7 +14,11 @@ own picture: the open map's game, at rest while editing
 draws no picture of the level. **Play**, **Walk here** and **Launch** mount
 the simulation in the same game; **Stop** unmounts it and the World stays
 the game's picture at the same camera (`Play::back_to_map`). **Play here**
-in Block-out brings the test forward at the camera's ground point.
+in Block-out brings the test forward at the camera's ground point. The
+Cinematics page's stage is the one view that draws before the game's first
+frame: Studio's overlays alone, the cutscene's path and the playhead's
+frustum, with no picture of the level under them
+([cinematics.md](cinematics.md#camera-points)).
 
 The World has one draw path, `ViewportView::draw` (`viewport.rs`): the
 game's frame is the backdrop (`ui/game_view.rs`), and with the editor
