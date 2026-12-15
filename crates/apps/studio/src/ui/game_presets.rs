@@ -341,7 +341,9 @@ struct Typed {
 
 /// The record's settings by section, each a fold: the first open, and the
 /// ones holding a value the preset sets; a section's settings each a
-/// control of its own kind. The ones no source names are under Advanced.
+/// control of its own kind. A setting no source names (`Setting <n>`) is
+/// not shown: the form leaves its value as the preset has it, and the Rules
+/// lens shows any line that sets one.
 fn settings(ui: &Ui, app: &mut App, p: &rules::preset::Preset, actions: &mut Vec<Action>) {
     let drafts = app.game_setup.presets.drafts.clone();
     let mut typed = Typed::default();
@@ -350,7 +352,6 @@ fn settings(ui: &Ui, app: &mut App, p: &rules::preset::Preset, actions: &mut Vec
         let Some(v) = e.current() else { return };
         let carrier = v.game_type().engine() as u8;
         let set = presets::preset_setting_ids(p, carrier);
-        let mut unnamed = Vec::new();
         for (n, page) in e.schema().pages_for(v.game_type()).into_iter().enumerate() {
             let shown: Vec<SettingId> = page
                 .settings
@@ -358,9 +359,6 @@ fn settings(ui: &Ui, app: &mut App, p: &rules::preset::Preset, actions: &mut Vec
                 .copied()
                 .filter(|id| {
                     let named = e.schema().settings.get(id).is_some_and(|d| !presets::unidentified(*id, &d.title));
-                    if !named {
-                        unnamed.push(*id);
-                    }
                     named && v.get(*id).is_some()
                 })
                 .collect();
@@ -372,16 +370,6 @@ fn settings(ui: &Ui, app: &mut App, p: &rules::preset::Preset, actions: &mut Vec
                 for id in shown {
                     setting(ui, e, v, id, carrier, &drafts, &mut typed, actions);
                 }
-            }
-        }
-        unnamed.retain(|id| v.get(*id).is_some());
-        if !unnamed.is_empty() && theme::fold_count(ui, "Unidentified settings##preset-unnamed", unnamed.len(), false) {
-            ui.text_wrapped(
-                "No source names these yet: the record stores them, so they are kept as numbers. \
-                 A name needs the disc's setting definitions.",
-            );
-            for id in unnamed {
-                setting(ui, e, v, id, carrier, &drafts, &mut typed, actions);
             }
         }
     }

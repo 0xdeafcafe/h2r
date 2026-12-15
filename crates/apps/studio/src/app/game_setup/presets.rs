@@ -708,7 +708,7 @@ pub fn draft_problem(id: SettingId, text: &str) -> Option<String> {
 }
 
 /// A setting no source names: the built-in model's `Setting <n>`. The
-/// form keeps these under Advanced.
+/// form does not show these.
 pub fn unidentified(id: SettingId, title: &str) -> bool {
     title == format!("Setting {}", id.0)
 }
