@@ -360,11 +360,89 @@ pub struct HeroLine<'a> {
     pub text: &'a str,
 }
 
+/// A level keeps its own art. Cortana occupies the right side of an
+/// otherwise empty banner, or sits beside the name in the heading.
+#[derive(Clone, Copy)]
+pub enum HeroArt {
+    Level(TextureId, [u32; 2]),
+    Portrait(TextureId),
+    Poster,
+}
+
+const BRAND_H: f32 = 48.0;
+const PORTRAIT_INK: [f32; 4] = rgb(155, 201, 248);
+
+/// Hang the portrait from the top of the banner by the neck, leaning
+/// toward the text. Keep its original leftward glance when inverted.
+fn portrait_point([x, y]: [f32; 2], w: f32, h: f32, [u, v]: [f32; 2]) -> [f32; 2] {
+    let side = (h * 1.41).min(w * 0.46);
+    let (sin, cos) = 16.0_f32.to_radians().sin_cos();
+    let (dx, dy) = (u - 0.56, 0.77 - v);
+    [x + w * 0.81 + side * (dx * cos - dy * sin), y + side * (dx * sin + dy * cos)]
+}
+
+/// The wordmark and the kit's name share a line. Drop the description
+/// first on a narrow page, keeping the name and portrait together.
+pub fn masthead(ui: &Ui, picture: Option<(TextureId, [u32; 2])>, portrait: Option<TextureId>) -> HeroArt {
+    let [x, y] = ui.cursor_screen_pos();
+    let w = ui.content_region_avail()[0].max(1.0);
+    let art = match (picture, portrait) {
+        (Some((texture, size)), _) => HeroArt::Level(texture, size),
+        (_, Some(texture)) if w >= HERO_NARROW => HeroArt::Portrait(texture),
+        _ => HeroArt::Poster,
+    };
+    let dl = paint();
+    let mut left = x;
+    if let Some(texture) = portrait.filter(|_| !matches!(art, HeroArt::Portrait(_))) {
+        let a = [x, y - 6.0];
+        let b = [x + 62.0, y + 56.0];
+        ui.get_window_draw_list().add_image(texture, a, b, [0.0; 2], [1.0; 2], ink(IMAGE));
+        let clear = ink(faded(super::CANVAS, 0.0));
+        let base = ink(super::CANVAS);
+        dl.add_gradient([x, y + 34.0], b, [clear, clear, base, base]);
+        left += 66.0;
+    }
+    let mid = y + BRAND_H * 0.5;
+    let end = super::wordmark(ui, [left, mid]);
+    {
+        let _caption = CAPTION_FONT.with(Cell::get).map(|f| ui.push_font(f));
+        let label = "HALO 2 EDITING KIT";
+        if end + 32.0 + tracked_width(ui, label) <= x + w {
+            let rule = end.round() + 15.5;
+            dl.add_line([rule, mid - 9.0], [rule, mid + 9.0], ink(CONTROL_BORDER)).build();
+            tracked(ui, &dl, [end + 32.0, (mid - ui.text_line_height() * 0.5 + 1.0).round()], ink(DIM), label);
+        }
+    }
+    ui.dummy([w, BRAND_H]);
+    art
+}
+
+/// The blue of the hologram gathers at the right. Keep the left dark
+/// across the full height of the text and actions.
+fn portrait_banner(ui: &Ui, dl: &Paint, a: [f32; 2], b: [f32; 2], texture: TextureId) {
+    let (w, h) = (b[0] - a[0], b[1] - a[1]);
+    let _clip = dl.clip(a, b);
+    let dark = ink(rgb(12, 19, 32));
+    let lit = ink(rgb(38, 65, 98));
+    let deep = ink(rgb(14, 26, 44));
+    dl.add_gradient(a, b, [deep, lit, deep, dark]);
+    {
+        let radius = w * 0.78;
+        let centre = [a[0] + w * 1.05, b[1] + radius * 0.66];
+        for (r, alpha) in [(radius, 0.20), (radius * 0.965, 0.09)] {
+            dl.add_arc(centre, r, PI, 2.0 * PI, ink(faded(PORTRAIT_INK, alpha)), 1.0);
+        }
+    }
+    let uv = [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]];
+    let [p, q, r, s] = uv.map(|point| portrait_point(a, w, h, point));
+    ui.get_window_draw_list().add_image_quad(texture, p, q, r, s, uv[0], uv[1], uv[2], uv[3], ink(IMAGE));
+    let (clear, shade) = (ink(black(0.0)), ink(black(0.32)));
+    dl.add_gradient(a, [b[0], a[1] + 16.0], [shade, shade, clear, clear]);
+}
+
 /// What the hero shows.
 pub struct HeroLook<'a> {
-    /// The level's picture and its size in pixels: the backdrop, and the
-    /// framed picture at the right on a wide hero. None: the poster.
-    pub picture: Option<(TextureId, [u32; 2])>,
+    pub art: HeroArt,
     pub poster: Poster,
     /// The poster's glyph, faint at its top right.
     pub glyph: &'a str,
@@ -395,11 +473,16 @@ pub fn hero(ui: &Ui, look: &HeroLook<'_>) -> HeroRoom {
     let pad = if w < HERO_NARROW { HERO_PAD_NARROW } else { HERO_PAD };
     let share = lerp(HERO_MIN_SHARE, HERO_MIN_SHARE_TALL, look.tall);
     let least = (w * share).clamp(HERO_MIN_H[0], lerp(HERO_MIN_H[1], HERO_MIN_H_TALL, look.tall)).round();
-    let frame = look.picture.filter(|_| w >= HERO_FRAME_FROM).map(|(texture, size)| {
+    let frame = if let HeroArt::Level(texture, size) = look.art && w >= HERO_FRAME_FROM {
         let fw = (w * 0.34).clamp(HERO_FRAME_W[0], HERO_FRAME_W[1]).min((least - 2.0 * pad) * 1.6).round();
-        (texture, size, fw, (fw * 10.0 / 16.0).round())
-    });
-    let text_w = (w - 2.0 * pad - frame.map_or(0.0, |f| f.2 + pad)).clamp(1.0, HERO_TEXT_MAX);
+        Some((texture, size, fw, (fw * 10.0 / 16.0).round()))
+    } else {
+        None
+    };
+    let portrait = matches!(look.art, HeroArt::Portrait(_));
+    let accent = if portrait { PORTRAIT_INK } else { look.poster.ink };
+    let reserve = if portrait { w * 0.44 } else { frame.map_or(0.0, |f| f.2 + pad) };
+    let text_w = (w - 2.0 * pad - reserve).clamp(1.0, HERO_TEXT_MAX);
     let cap = caption_line(ui);
     let line = ui.text_line_height();
     let (titles, title_line) = {
@@ -423,15 +506,16 @@ pub fn hero(ui: &Ui, look: &HeroLook<'_>) -> HeroRoom {
     let (a, b) = ([x, y], [x + w, y + h]);
     let dl = paint();
     {
-        let _clip = dl.clip(a, b);
-        match look.picture {
-            Some((texture, size)) => {
+        match look.art {
+            HeroArt::Level(texture, size) => {
+                let _clip = dl.clip(a, b);
                 backdrop(ui, a, b, texture, size);
                 dl.add_gradient(a, b, HERO_SCRIM.map(|alpha| ink(black(alpha))));
             }
-            None => poster(ui, &dl, a, b, look.poster, look.glyph, 0.0),
+            HeroArt::Portrait(texture) => portrait_banner(ui, &dl, a, b, texture),
+            HeroArt::Poster => poster(ui, &dl, a, b, look.poster, look.glyph, 0.0),
         }
-        dl.add_rect(a, [x + HERO_RAIL, b[1]], ink(look.poster.ink)).filled(true).build();
+        dl.add_rect(a, [x + HERO_RAIL, b[1]], ink(accent)).filled(true).build();
     }
     if let Some((texture, size, fw, fh)) = frame {
         let at = [x + w - pad - fw, (y + (h - fh) * 0.5).round()];
@@ -448,7 +532,7 @@ pub fn hero(ui: &Ui, look: &HeroLook<'_>) -> HeroRoom {
     let mut ty = (y + (h - text_h) * 0.5).round();
     {
         let _caption = CAPTION_FONT.with(Cell::get).map(|f| ui.push_font(f));
-        tracked(ui, &dl, [tx, ty], ink(look.poster.ink), &look.eyebrow.to_uppercase());
+        tracked(ui, &dl, [tx, ty], ink(accent), &look.eyebrow.to_uppercase());
     }
     ty += cap + 8.0;
     {
@@ -646,6 +730,21 @@ pub fn start_tile(ui: &Ui, label: &str, size: [f32; 2], tile: &TileLook<'_>) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn portrait_hangs_from_the_top_clear_of_the_words() {
+        for w in [HERO_NARROW, 720.0, 900.0, HOME_MAX_W] {
+            for h in [196.0, 260.0, 340.0, 520.0] {
+                let at = |uv| portrait_point([0.0; 2], w, h, uv);
+                let text_end = HERO_PAD + (w * 0.56 - 2.0 * HERO_PAD).min(HERO_TEXT_MAX);
+                assert!(at([1.0, 0.91])[1] < 0.0);
+                for uv in [[0.29, 0.38], [0.53, 0.12], [0.75, 0.62], [0.44, 0.68]] {
+                    let [x, y] = at(uv);
+                    assert!(x > text_end && x < w && y > 0.0 && y < h);
+                }
+            }
+        }
+    }
 
     #[test]
     fn cover_crops_the_long_side_and_never_stretches() {

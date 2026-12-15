@@ -84,14 +84,16 @@ layout. Give the field picker and its list clipper the same row pitch.
 When a picker opens inside a form, Escape dismisses just the picker.
 
 Unsaved changes and the edit target require an explicit answer. Both
-keep Cancel and Escape and omit the title bar close button. Every
-unsaved-changes prompt (a tool's own, the pending-edits list, Skulls and
+keep Cancel and Escape and omit the title bar close button.
+
+Every unsaved-changes prompt (a tool's own, the pending-edits list, Skulls and
 Campaigns' New and Open) puts its buttons in one order: Cancel, Discard,
 then the save. Enter alone runs the save, outside a text field, and the
 save button carries the focus ring so the key's target shows
 (`controls::enter_pressed`, `theme::enter_ring`). Over one row the list's
-save names the action ("Save and close"). While a new
-map builds, the dialog disables Cancel and stays open until the job ends.
+save names the action ("Save and close").
+
+While a new map builds, the dialog disables Cancel and stays open until the job ends.
 Closing the lightmap queue leaves its jobs running.
 
 `ui/controls/actions.rs`, `form.rs`, `list.rs`, `pane.rs` and `page.rs` test
@@ -658,8 +660,9 @@ Content and Engine use the same command ribbon
 (`ui/controls/ribbon.rs`): each group a 300 pt column of rich rows under
 its heading, with a distinct icon tint. The groups and rows come from the
 command catalogue (`app/commands/catalogue.rs`, [frame.md](frame.md#menus)),
-which also gives their order in `shell.menus`. A row shows its one-line
-explanation, or why it is off; the page in front is marked current. An
+which also gives their order in `shell.menus`.
+
+A row explains the command or why it is off. The ribbon marks the current page. An
 explanation is at most 44 characters, the column's room (the catalogue's
 test holds it). When width runs short, the columns wrap as units.
 
@@ -813,7 +816,8 @@ a lone glyph in place of a picture.
 | Part | Rule | Tokens |
 |---|---|---|
 | Column | The work area less 24 pt each side, at most 1400 pt, centred; 28 pt between blocks | `HOME_MARGIN`, `HOME_MAX_W`, `HOME_GAP` |
-| Hero | Square, full width. The level's picture full bleed (`welcome::cover`), darkened and softened (`welcome::backdrop`), under a scrim dark at the words' side, framed again at the right from 720 pt; else its poster. A 3 pt rail and the eyebrow in the poster's ink, the name in SemiBold 34, at most two lines each of name and description, the words at most 560 pt wide. One primary action | `HERO_*` |
+| Masthead | Set ick in SemiBold 36 beside a hairline and the kit name in tracked capitals. Omit the kit name if it would wrap. Show the small portrait here whenever the banner has other artwork | `BRAND_H`, `TRACKING` |
+| Hero | Square, full width. The level's picture full bleed (`welcome::cover`), darkened and softened (`welcome::backdrop`), under a scrim dark at the words' side, framed again at the right from 720 pt. Without a level picture, use the portrait from 640 pt and a poster below that. A 3 pt rail and the eyebrow in the banner accent, the name in SemiBold 34, at most two lines each of name and description, the words at most 560 pt wide. One primary action | `HERO_*` |
 | Card | Whole rows only, at most two, with **More levels…** in the heading for the rest. A raised card with a 16:9 picture on top (at rest a step darker, whole under the pointer), its name in Medium and its line in caption. A caption pill on the picture says when; the open level has the accent border | `CARD_*` |
 | Poster | Lit top to deep foot of its tone, a sheen at the top left, a ring's arc, the kind's glyph at 26 % and the name in SemiBold 20 with a shadow. White on both its tones keeps 4.5:1 (the module's test holds it) | `POSTER_*`, `POSTER_NAME_SIZE` |
 | Tile | A raised card: a 34 pt badge of its accent at 16 % with the icon at 18 pt, the title in Medium, a chevron, what it opens in caption under them, and a wash of the accent at its top left. All tiles of a grid share the tallest's height, and a tile given less room ends its words with an ellipsis; the rows are as even as they fall (`welcome::balanced`) | `TILE_*`, `RIBBON_INKS` |
