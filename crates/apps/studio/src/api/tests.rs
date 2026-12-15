@@ -210,6 +210,14 @@ fn flag_position(app: &App) -> [f32; 3] {
         .unwrap()
 }
 
+/// The Campaign Evolved install the examples name as `$PAKS`: the user's
+/// (`CAMPAIGN_EVOLVED_PAKS`), else an empty folder of the test's.
+fn evolved_paks(t: &Temp) -> PathBuf {
+    let paks = std::env::var_os("CAMPAIGN_EVOLVED_PAKS").map(PathBuf::from).unwrap_or_else(|| t.path("paks"));
+    std::fs::create_dir_all(&paks).unwrap();
+    paks
+}
+
 /// The example params of `d` with the test's paths and values in.
 fn example(d: &MethodDef, t: &Temp, _app: &mut App) -> Value {
     let mut text = d.example.to_owned();
@@ -233,9 +241,14 @@ fn example(d: &MethodDef, t: &Temp, _app: &mut App) -> Value {
         text = text.replace("$CONTENT", &folder.display().to_string());
     }
     if text.contains("$PAKS") {
-        if let Some(paks) = std::env::var_os("CAMPAIGN_EVOLVED_PAKS") {
-            text = text.replace("$PAKS", &std::path::PathBuf::from(paks).display().to_string());
-        }
+        text = text.replace("$PAKS", &evolved_paks(t).display().to_string());
+    }
+    if text.contains("$DEFINITIONS") {
+        // An empty folder stands in for the schemas: the scan opens and
+        // notes that it could not load them.
+        let defs = std::env::var_os("CAMPAIGN_EVOLVED_DEFINITIONS").map(PathBuf::from).unwrap_or_else(|| t.path("definitions"));
+        std::fs::create_dir_all(&defs).unwrap();
+        text = text.replace("$DEFINITIONS", &defs.display().to_string());
     }
     if text.contains("$SCREEN") {
         let first = crate::app::UiScreens::tree()[0].0;
@@ -699,6 +712,57 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
                 c(m::VOLUME_REMOVE, json!({"kind": "kill", "index": 0}));
                 c(m::VOLUME_REMOVE, json!({"index": 1}));
             }
+        }
+        // The cutscene map with `intro` shown (the scrub shows it), a
+        // marker to move or take away, and a view fitted for a pan.
+        m::CINEMATIC_SKIM
+        | m::CINEMATIC_MARKERS
+        | m::CINEMATIC_MARKER_ADD
+        | m::CINEMATIC_MARKER_SET
+        | m::CINEMATIC_MARKER_REMOVE
+        | m::CINEMATIC_STAGE
+        | m::CINEMATIC_VIEW => {
+            let dir = t.path("cinematics");
+            std::fs::create_dir_all(&dir).unwrap();
+            let map = crate::app::cinematics::tests::cutscene_source(&dir, true);
+            c(m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
+            c(m::CINEMATIC_SCRUB, json!({"name": "intro", "tick": 0}));
+            if matches!(name, m::CINEMATIC_MARKER_SET | m::CINEMATIC_MARKER_REMOVE) {
+                c(m::CINEMATIC_MARKER_ADD, json!({"tick": 30}));
+            }
+            if name == m::CINEMATIC_VIEW {
+                c(m::CINEMATIC_VIEW, json!({"zoom": 4.0}));
+            }
+        }
+        // The blaster sound of `sound.*`'s map, for Extract to write.
+        m::EXTRACT_RUN => {
+            *app = crate::app::tag_tests::app_with_registry(
+                &t.0,
+                super::sound::tests::sound_map(),
+                crate::app::tag_tests::registry(),
+            )
+            .0;
+            app.audition.headless = true;
+        }
+        // The first call only starts the window the example reads.
+        m::STUDIO_THREADS => {
+            let _ = api.call(app, m::STUDIO_THREADS, json!({}));
+        }
+        // A finished scan of the examples' containers, with no install
+        // read: the examples' asset and file are indexed in it.
+        "campaign-evolved.scan.state"
+        | "campaign-evolved.scan.asset.open"
+        | "campaign-evolved.scan.asset.select"
+        | "campaign-evolved.scan.file.select"
+        | "campaign-evolved.scan.view" => {
+            let paks = evolved_paks(t).display().to_string();
+            let at = |file: &str| format!("{paks}/{file}");
+            let (c0, c510, c1) = (at("pakchunk0-Windows.utoc"), at("pakchunk510-Windows.utoc"), at("pakchunk1-Windows.pak"));
+            app.campaign_evolved_scan = Some(crate::app::campaign_evolved_scan::Scan::seeded(
+                PathBuf::from(&paks),
+                &[(&c0, "Tags/example-scen", "scenario"), (&c510, "Tags/example-scenario", "scenario")],
+                &[(&c1, "WwiseAudio/example.wem", 9)],
+            ));
         }
         m::CINEMATIC_LIST
         | m::CINEMATIC_READ
@@ -2198,10 +2262,7 @@ fn every_method_in_methods_has_a_test() {
                         | m::LIGHT_INSPECT
                         // The invented level has no light to edit or place
                         // (api/tests/lighting_tests.rs).
-                                                // The invented stickman.s map has no sound to lip-sync
-                        // (api/tests/pose_tests.rs drives the mouth by weight).
-                        | m::POSE_LIPSYNC
-| m::LIGHT_EDIT
+                        | m::LIGHT_EDIT
                         | m::LIGHT_PLACE
                         // A time of day needs a level or a game (api/tests/env_tests.rs).
                         | m::ENV_SET
@@ -2233,6 +2294,23 @@ fn every_method_in_methods_has_a_test() {
             // The invented map has no locale table to name a string of
             // (api/strings.rs tests the write over a package).
             (None, Err(e)) if d.name == m::STRINGS_SET && e.code == code::REFUSED => {}
+            // No invented map holds both a posable character and a sound:
+            // the stickman is built tag by tag and the voiced sound is a
+            // patched fixture, and the two do not combine. sound.face reads
+            // the same curve (api/anim/face_tests.rs), pose_tests.rs the
+            // page's mouth and its refusals.
+            (None, Err(e))
+                if d.name == m::POSE_LIPSYNC
+                    && e.code == code::INVALID_PARAMS
+                    && e.message.contains("no tag named") => {}
+            // An import reads a level of the user's installed game against
+            // its schemas: the example names placeholder paths, and no import
+            // ran for a progress to read (api/campaign_evolved_import.rs
+            // checks the refusals; `campaign_evolved_open_indexes_…` reads
+            // the install when CAMPAIGN_EVOLVED_PAKS is set).
+            (None, Err(e))
+                if matches!(d.name, "campaign-evolved.import" | "campaign-evolved.import.progress")
+                    && e.code == code::REFUSED => {}
             // No edit target is set here; app/ground_tests.rs sets one.
             (None, Err(e)) if d.name == m::GROUND_SAVE && e.code == code::NO_TARGET => {}
             // No tag tree under the test's data root: the build and the

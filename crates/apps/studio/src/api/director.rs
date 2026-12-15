@@ -113,7 +113,7 @@ const METHODS: &[MethodDef] = &[
         "The places `open_place` may open on a map, by id: {map?} (default the paired game's map in a run; the name is matched without case). Each is `{id, note, cells, open}`; the spec is never listed. Open to the Director's session. INVALID_PARAMS with no map named and no run on",
         r#"{"map?":"string"}"#,
         r#"{"map":"string","places":"[{id,note,cells,open}]"}"#,
-        "null",
+        r#"{"map":"Coagulation"}"#,
     ),
     def(
         m::DIRECTOR_TEMPLATES,
