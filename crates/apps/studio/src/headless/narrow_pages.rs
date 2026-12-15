@@ -26,14 +26,14 @@ fn checked(h: &mut Headless, app: &mut App, name: &str, windows: &[&str], also: 
     also(h);
     let mine = |w: &str| windows.iter().any(|n| w.contains(n));
     let (items, scene_windows) = (h.scene.items.clone(), h.scene.windows.clone());
-    let mut found: Vec<String> = crate::ui::controls::check(&items, &h.controls).into_iter().filter(|f| mine(f)).collect();
+    let mut found: Vec<String> = crate::ui::controls::check(&items, &h.controls).into_iter().filter(|f| mine(f.as_str())).collect();
     let widths = super::gate::text_widths(h, items.iter());
     found.extend(
         crate::layout_check::check(&items, &scene_windows, size)
             .into_iter()
             .chain(crate::layout_check::check_items(&items, &scene_windows))
             .chain(crate::layout_check::check_text(&items, |t| widths.get(t).copied()))
-            .filter(|f| mine(&f.window))
+            .filter(|f| mine(f.window.as_str()))
             .map(|f| f.line()),
     );
     assert!(found.is_empty(), "{name} at {size:?}: {found:#?}");
