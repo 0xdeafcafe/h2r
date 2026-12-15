@@ -77,6 +77,7 @@ pub mod sse;
 pub mod store;
 pub mod table;
 pub mod trail_spawn;
+pub mod transforms;
 pub mod unit;
 pub mod unit_part;
 pub mod unit_update;

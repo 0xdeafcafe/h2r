@@ -7,9 +7,11 @@
 //! the AI callees fill through pointers is the retail function's own, at the
 //! same place under the entry's `esp` (`Scratch`, rounded up and aligned to
 //! the entry's `esp`). `118b10` and its callee `211680` (with `290190`'s
-//! body), `119c10` and the world position `b9dd0` are Rust:
+//! body), `119c10`, the world position `b9dd0`, the root velocity `ba1d0`
+//! and the velocity setter `b7740` are Rust:
 //! `sim_objects::creature::{state_flag, take_pending, parent::parent_check}`,
-//! `sim_objects::world_position`.
+//! `sim_objects::world_position`, and `sim_objects::transforms` through
+//! `crate::sim_transforms` (their callouts below the frame).
 //!
 //! | Entry | In | Out |
 //! |---|---|---|
@@ -21,7 +23,7 @@
 //! | `118f90` | `edx` block | the block |
 //! | `119380` | stack: object, `&block` | `al`; the block |
 //! | `1197b0` | stack: object | |
-//! | `ba1d0` | `eax` object, `ecx` `&frame`, stack: 0 | the frame |
+//! | `1d09d0` (`ba1d0`'s) | `eax` index, `edx` component record, `ecx` `&frame` | the frame |
 //! | `1e5bb0` | `eax` block, `ecx` state, `edx` component, `edi` `&out`, `xmm0`, stack: 21 words | the out block |
 //! | `1e6360` | `edi` `&out`, `xmm0`, stack: object, 0 | the out block |
 //! | `1e5af0` | `eax` `&out`, `ecx` up, `edx` state, stack: forward | |
@@ -39,7 +41,7 @@
 //! | `11d180` | `eax`, `esi` `&vector`, `ebx` body `+7c`, `edi` `&out`, stack: direction | |
 //! | `b75a0` | `eax` position, `ecx` forward, `edx` up, stack: object, pointer, 0 | |
 //! | `b93b0` | stack: best, object, word | |
-//! | `b7740` | `eax` object, `ecx` `&vector`, `edi` 0, stack: 0 | |
+//! | `b58c0` (`b7740`'s) | stack: entity, `10` | |
 //! | `b9b90` | `dl` 0, stack: object | |
 //! | `b7360` | `eax` object | |
 //! | `11a140` | `ebx` object | |
@@ -171,7 +173,8 @@ impl CreatureHost for CreatureCalls {
         self.go("creature unparented 1197b0", GuestCall::new(UNPARENTED).args([object])).await;
     }
     async fn root_velocity(&mut self, object: u32, out: u32) {
-        self.go("creature root velocity ba1d0", GuestCall::new(points::OBJECT_ROOT_VELOCITY.base).eax(object).ecx(out).args([0])).await;
+        // `ba1d0`, typed: its rigid body callouts go below the frame.
+        crate::sim_transforms::root_velocity_at(&self.cx, self.scratch.bytes + self.extra, object, out, 0).await;
     }
     async fn ai_update(&mut self, block: u32, state: u32, component: u32, out: u32, threshold: u32, args: [u32; 21]) {
         let g = GuestCall::new(AI_UPDATE).eax(block).ecx(state).edx(component).edi(out).xmm0(u128::from(threshold)).args(args);
@@ -254,8 +257,8 @@ impl CreatureHost for CreatureCalls {
         self.go("creature b93b0", GuestCall::new(B93B0).args([best, object, word])).await;
     }
     async fn set_velocity(&mut self, object: u32, vector: u32) {
-        let g = GuestCall::new(points::OBJECT_SET_VELOCITY.base).eax(object).ecx(vector).edi(0).args([0]);
-        self.go("creature set velocity b7740", g).await;
+        // `b7740`, typed: its replication callout goes below the frame.
+        crate::sim_transforms::set_velocity_at(&self.cx, self.scratch.bytes + self.extra, object, vector, 0, false).await;
     }
     async fn replica_physics(&mut self, object: u32) {
         self.go("creature replica physics b9b90", GuestCall::new(REPLICA_PHYSICS).edx(0).args([object])).await;
@@ -322,7 +325,8 @@ const CALLS: &[u32] = &[
     FRAME_INIT,
     ATTACHMENTS,
     UNPARENTED,
-    points::OBJECT_ROOT_VELOCITY.base,
+    sim_objects::transforms::addr::RIGID_LINEAR,
+    sim_objects::transforms::addr::RIGID_ANGULAR,
     AI_UPDATE,
     AI_CONVERT,
     AI_VECTORS,
@@ -340,7 +344,7 @@ const CALLS: &[u32] = &[
     ORIENT,
     points::CREATURE_PROBE_OBJECT_POSITION.base,
     B93B0,
-    points::OBJECT_SET_VELOCITY.base,
+    sim_objects::transforms::addr::REPLICATION_DIRTY,
     REPLICA_PHYSICS,
     points::OBJECT_WAKE.base,
     COUNTDOWN_END,
