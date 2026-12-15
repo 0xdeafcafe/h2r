@@ -257,7 +257,10 @@ pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &theme::Fonts, top: f32, actio
                 ui.same_line_with_spacing(0.0, theme::SEGMENT_GAP);
             }
             let word = if plan.words.shows(i, current) { s.word } else { "" };
-            if controls::document_tab_marked(ui, word, &s.id, s.on, Some(s.glyph), None, false) {
+            // A glyph alone keeps its word as the control's hidden name,
+            // so the probe and agents still find it by what it says.
+            let name = if word.is_empty() { format!("##{}", s.word) } else { word.to_owned() };
+            if controls::document_tab_marked(ui, &name, &s.id, s.on, Some(s.glyph), None, false) {
                 go = Some(s.go);
             }
             let tip = if word.is_empty() { s.tip.clone() } else { s.tip.split_once(": ").map_or(s.tip.clone(), |(_, rest)| capitalised(rest)) };

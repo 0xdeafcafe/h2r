@@ -58,7 +58,7 @@ page's subject; every value is dragged, none is typed into a box
 | Header | the data-view kit's page header ([design-standards.md](design-standards.md), "Data views"; `ui::light_env::header`): **Environment**, the environment file's whole path (cut in the middle when long, whole on hover), and the write chip: `environment/<map>.json · This map` with a dot and the count of what is unsaved: the draft's values its file lacks (`ui::light_env::unsaved`, from the docs themselves as `EnvState::dirty` compares them, the clouds left out), plus the fields of a cloud or world draft over its `content/sky` source (`ui::light_env::env_write`), each named under the header with the file it saves into; a faint ring when none are. Then **Save** (the time of day, then each cloud or world draft into its source: `environment::save_all`), **Revert** (all of them back: `environment::revert_all`) and **Reset to game**, greyed with the reason while there is nothing to do. A failed save is a Failed band under it with the reason and **Save again**, kept until a save goes through or nothing is unsaved. No other line of the tool says the environment is saved |
 | Lighting | **Retail \| Dynamic** as segments named **Lighting**, and under them one visible line: the lighting shown, what it draws, and the one it is compared against with what that draws (`ui::light::mode_line`; the World's Lighting menu, `ui::play::lighting_menu`, sets the same choice; Studio's game starts under the game's own lighting) |
 | The day | [The day](#the-day): the sky bar and the time tiles (`ui::light_env::day`) |
-| Sun | the ball, the yaw and pitch dials, the strength, the sweep and its speed, the sun's height over the day (`ui::light_env::sun`) |
+| Sun | the ball with the yaw and pitch dials and the strength beside it; under them the sweep and its speed, then the sun's height over the day, both rows as wide as the panel (`ui::light_env::sun`) |
 | Sky | the sky and atmosphere dials and their **Save to scenario…** |
 | Clouds | [Clouds](#clouds): where the `clds` tag (the cloud tag) lives with **Add clouds** or **Remove clouds**, the cover tiles, the Clouds editor inline and **Save clouds** ([Clouds and the world as tags](#clouds-and-the-world-as-tags)) |
 | World | the `wrld` tag's (the world tag's) kind and fields, **Add world** or **Remove world**, **Save world** ([Clouds and the world as tags](#clouds-and-the-world-as-tags)), then the map's [Night and Adaptive exposure](#time-of-day), then [Water](#water) |
@@ -96,7 +96,7 @@ map's script moves the sun.
 | Reset (shown for a custom sun) | click | `environment::reset_sun` |
 | Strength | a bar, 0 to 2, its number a multiplier (×) of the sky's sun | `environment::set_strength` |
 | Sweep | an icon switch: the day runs | `environment::set_playing` |
-| Speed | segments: 1 min, 6 min, 24 min, 2 h, Real | `environment::set_speed` with `SPEEDS` |
+| Speed | segments: 1 min, 6 min, 24 min, 2 h, Real; a **Speed: …** menu of the same when the segments do not fit beside the sweep (`controls::choice`) | `environment::set_speed` with `SPEEDS` |
 | Height over the day | the sun's elevation from midnight to midnight with the hour marked. Drag along it to scrub the hour | `set_hour` |
 
 ### Clouds

@@ -156,7 +156,7 @@ pub(super) fn draw(
             let search_min = theme::search_button_width(ui);
             let compact_game = controls::status_menu_width(ui, "Game");
             let (badge, tint) = device_status(app.device_build.state);
-            let device_glyph = Some((icon::PACKAGE, tint));
+            let device_glyph = Some((icon::MONITOR_SMARTPHONE, tint));
             let nav_room = width - 2.0 * EDGE - nav_width - update_width - spacing;
             let full_device_width = theme::document_tab_marked_width(ui, "Devices", device_glyph, badge) + spacing;
             let (device_word, device_badge, device_width) = if full_device_width + search_min + compact_game <= nav_room {

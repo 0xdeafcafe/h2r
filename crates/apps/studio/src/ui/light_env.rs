@@ -316,11 +316,19 @@ pub(super) fn sun(ui: &Ui, app: &mut App) {
         let bar = ValueBar { label: "Strength", lo: 0.0, hi: crate::play::sun::SCALE_MAX, decimals: 2, unit: "\u{d7}" };
         set_strength = controls::value_bar(ui, "env-strength", &mut strength, 150.0, bar);
         ui.set_item_tooltip("The sun's strength by day (1: the sky's); night fades it to 0");
-        set_playing = controls::icon_toggle(ui, Mark::Drawn(ToolGlyph::Sweep), "env-sweep", "Run the day round and round", &mut playing);
-        ui.same_line();
-        set_speed = theme::segmented(ui, "env-speed", &SPEED_NAMES, &mut speed);
-        ui.set_item_tooltip("Real minutes one whole day lasts while the sweep runs");
     });
+    // The sweep and its speeds under the ball and dials, as wide as the
+    // day's curve under them; a speed menu when the tabs do not fit.
+    let width = ui.content_region_avail()[0].clamp(160.0, WIDTH_MAX);
+    let left = ui.cursor_screen_pos()[0];
+    set_playing = controls::icon_toggle(ui, Mark::Drawn(ToolGlyph::Sweep), "env-sweep", "Run the day round and round", &mut playing);
+    ui.same_line();
+    let room = left + width - ui.cursor_screen_pos()[0];
+    if let Some(i) = controls::choice(ui, "Speed", &SPEED_NAMES, "env-speed", speed, room) {
+        speed = i;
+        set_speed = true;
+    }
+    ui.set_item_tooltip("Real minutes one whole day lasts while the sweep runs");
     if moved {
         said = env::set_sun(app, yaw, pitch).err();
     }
@@ -338,7 +346,6 @@ pub(super) fn sun(ui: &Ui, app: &mut App) {
     }
 
     // The sun's elevation over the day; a drag along it scrubs the hour.
-    let width = ui.content_region_avail()[0].clamp(160.0, WIDTH_MAX);
     let heights: Vec<f32> = (0..=48).map(|i| sun_cycle::pose(i as f32 * 0.5).pitch).collect();
     if let Some(at) = controls::mini_curve(ui, "env-sun-path", &heights, [width, PATH_HEIGHT], Some(hour / 24.0)) {
         said = env::set_hour(app, at * 24.0).err();

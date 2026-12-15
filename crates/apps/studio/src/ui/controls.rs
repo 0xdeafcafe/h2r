@@ -30,6 +30,8 @@ mod pane;
 pub use pane::*;
 mod page;
 pub use page::*;
+mod framing;
+pub use framing::{Framing, centred, framing_flags, framing_items, picture_room};
 
 /// The mark that ends a menu's label. It is recorded in [`Drawn::shown`] and
 /// drawn as a stroke (`theme::chevron`), never as text, so the fonts need
@@ -410,6 +412,26 @@ pub fn segmented_off(
 pub fn segmented_width(ui: &Ui, options: &[String]) -> f32 {
     let tabs: f32 = options.iter().map(|o| theme::tab_width(ui, o, None)).sum();
     tabs + theme::SEGMENT_GAP * options.len().saturating_sub(1) as f32
+}
+
+/// One of `options` in `width`: the [`segmented`] tabs while they fit,
+/// else a compact menu that names `label` and the current option and
+/// lists every option, so none is cut at the pane's edge. The tabs keep
+/// their `{id}-{i}` IDs, as do the menu's rows; the menu is `id`. The
+/// index picked.
+pub fn choice(ui: &Ui, label: &str, options: &[&str], id: &str, selected: usize, width: f32) -> Option<usize> {
+    let owned: Vec<String> = options.iter().map(|o| (*o).to_owned()).collect();
+    if segmented_width(ui, &owned) <= width {
+        return segmented(ui, options, id, selected);
+    }
+    let current = options.get(selected).copied().unwrap_or("\u{2014}");
+    rich_menu(ui, &format!("{label}: {current}"), id, label, || {
+        options
+            .iter()
+            .enumerate()
+            .map(|(i, o)| MenuItem::new(i, format!("{id}-{i}"), "", *o, "").current(i == selected).row())
+            .collect()
+    })
 }
 
 /// Whether `n` options are a choice: a segmented control of one is not drawn.
