@@ -14,6 +14,9 @@ const HISTORY: usize = 40;
 pub(super) struct CommandBar {
     sources: Option<CommandSources>,
     recent: Vec<String>,
+    /// The call being answered is the Chat's (`scope::Actor::Chat`): the
+    /// method a row runs passes the Chat's scope as a call of its own would.
+    pub(super) chat: bool,
 }
 
 impl CommandBar {
@@ -122,6 +125,20 @@ impl Api {
         };
         if args.is_some_and(|o| !o.is_empty()) && !matches!(row.target, BarTarget::Registered(_)) {
             return Err(err(code::INVALID_PARAMS, "this command takes no arguments"));
+        }
+        // The Chat's `command.run` is no way round its scope: the method the
+        // row runs is refused as the Chat's own call of it would be.
+        if self.commands.chat {
+            let inner = match &row.target {
+                BarTarget::Registered(def) => Some((def.name, p.get("params").cloned().unwrap_or(Value::Null))),
+                BarTarget::Method { name, params } => Some((*name, params.clone())),
+                _ => None,
+            };
+            if let Some((name, params)) = inner
+                && let Some(e) = super::scope::chat_call_refusal(&agent_proto::Request::new(0, name, params))
+            {
+                return Err(e);
+            }
         }
         let result = match row.target {
             BarTarget::Registered(def) => self.call(

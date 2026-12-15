@@ -1834,11 +1834,14 @@ impl Api {
         let watch = if chat { app.agent_watch() } else { None };
         let parks = matches!(inc.request.method.as_str(), m::REVIEW_WAIT | m::GAME_WAIT_FRAME);
         if !parks || inc.request.id.is_none() {
+            // `command.run` runs a row's method under the Chat's scope too.
+            self.commands.chat = chat;
             let mut r = if matches!(inc.actor, scope::Actor::Director | scope::Actor::Incursion(_)) {
                 director::as_director(|| self.handle(app, inc.request.clone()))
             } else {
                 self.handle(app, inc.request.clone())
             };
+            self.commands.chat = false;
             if let Some(w) = watch {
                 app.agent_attribute(w, &inc.request.method, &inc.request.params, &mut r);
             }
