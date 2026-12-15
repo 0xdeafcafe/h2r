@@ -381,8 +381,6 @@ the runtime, which runs the hook, then the body.
 - The harness dresses only units whose linked objects are pool objects;
   a linked object of another type, and `10f5f0`'s names beyond the two
   the bodies test for, are read only from the code.
-- The Halo 1 drive model's hook with the body guarded is read from the
-  installer (`hooks::install::guard_shared_bodies`), not run.
 
 ## Related
 
