@@ -48,10 +48,11 @@ a run leaves out (`--no-mappack`, `--no-halo1`, `--no-halo3`, or `H2_MAPPACK=0`,
 `H2_HALO1=0`, `H2_HALO3=0`) are not run; `--no-import` or `H2_IMPORT=0` skips
 the import whole (lab, CI).
 
-A stale Halo 3 campaign level does not hold up the boot: the start leaves it
-for after boot (`Defer::StaleCampaign`), says which in one `import: halo3:`
-line, and converts it in the background while the game runs, a picked level
-first ([Halo 3, After boot](../../games/h3/import.md#after-boot)).
+A stale Halo 3 map (multiplayer or campaign) whose level entry is in place
+does not hold up the boot: the start leaves it for after boot
+(`Defer::Stale`), says which in one `import: halo3:` line, and converts it in
+the background while the game runs, multiplayer maps first and a picked level
+before all ([Halo 3, After boot](../../games/h3/import.md#after-boot)).
 `H2_IMPORT_WAIT=1` converts them before boot. `h2 import` and
 `h2 package prepare` always convert every stale map.
 
