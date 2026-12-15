@@ -643,10 +643,31 @@ uses it as template, pass or vertex shader
 |---|---|
 | world material programs | `native_world_glue::refresh_shaders` compiles each native material built from the tag again, as the load does (`material_programs`, limited to those materials), and puts it in place with `GpuWorld::refresh_programs` (`ProgramSet::refresh`). `MaterialProgram::change_to` sorts the change: `Constants` (the vertex and pixel uniforms, the rigid program's vertex constants) rewrites the material's uniform buffers and its rigid slots in place; `Program` (module, stage image, sampler, texture shape, signedness, inputs, pass state, rigid module) builds that material's `Gpu`, rigid program and batch groups again, binding the lightmap pages the load uploaded. Materials that do not use the tag are not touched. All or nothing: a material with no program or a stage that does not decode refuses the lot |
 | world materials on the D3D path | nothing: their draws read the edit from guest memory |
-| fog, water, layers, lights, decorators, opaque pass | they hold their own compiled copy; when one draws an edited shader (`FogView::programs`, `WaterData::programs`, `LayerData::programs`, `LightsWorld::draws_material`, `DecoratorLooks::shaders`, or an opaque pass whose programs or stage recipe differ, `opaque_materials::Library::same_for`) the world reloads (`native_map_work::reload_bsp_swap`), naming them in the log |
+| fog, water, layers, lights, decorators, opaque pass | they hold their own compiled copy; when one draws an edited shader (`FogView::programs`, `WaterData::programs`, `LayerData::programs`, `LightsWorld::draws_material`, `DecoratorLooks::shaders`, or an opaque pass whose programs or stage recipe differ, `opaque_materials::Library::same_for`) the world's own materials take the edit in place first, then the world reloads (`native_map_work::reload_bsp_swap`) to build their copies again, naming them in the log |
 | world, when a refresh cannot hold | an edited material that no longer compiles, or that would draw other parts than it does, reloads the world |
 | objects | `native_objects_glue::refresh_models` loads each resident model with a part whose shader is built from the tag (`LitObjects::model_shaders`) again, as a `Model` edit does |
 | first person | `native_first_person_glue` drops its map state; the next ask loads the viewmodels by map name, through the overlay |
+
+### Applied paths
+
+Each native copy counts how it took a drain of live edits
+(`render_bridge::native_edits::applied`), logs it at debug under
+`live_edits`, and `edit.paths` answers the totals:
+
+| Path | What it is | Taken by |
+|---|---|---|
+| `in_place` | rewritten where it lies, nothing built again | a shader whose constants changed, a texture, a lightmap page, a gel, a section of the same counts |
+| `refresh` | built again beside the old copy and swapped in | a shader whose program changed (stages, samplers, state), an edited or shader-edited model |
+| `reload` | the world loaded again as a swap | a grown section, a structure or lightmap field, a shader the fog, water, layers, lights or decorators draw (after the in-place refresh), a refresh that cannot hold |
+| `skipped` | left out | a tag or shader edit on a map whose file holds none (`unbacked`) |
+
+A light's, fog's or any other group's field write rebuilds no native
+copy: the guest reads the field where it lies at its next frame. A
+world that draws reconstructed lightmap pages (an offline bake) keeps
+them through a shader's constants, a texture and a reload (the old world
+draws as it was until the swap); a replaced section, an edited lightmap
+page or a rebuilt material program drops them, and the world draws
+retail's (`RefreshPlan::relit_by`).
 
 ### Tag-write notices
 

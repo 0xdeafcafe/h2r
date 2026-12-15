@@ -332,6 +332,16 @@ pub(crate) fn permit(s: SessionView, p: &Value, epoch: u64) -> Result<(), RpcErr
     Ok(())
 }
 
+/// `edit.paths`: the native copies' live edits since the game started, by
+/// path (`render_bridge::native_edits::applied_counts`).
+fn edit_paths() -> Value {
+    let mut out = serde_json::Map::new();
+    for (path, n) in render_bridge::native_edits::applied_counts() {
+        out.insert(path.id().into(), json!(n));
+    }
+    Value::Object(out)
+}
+
 pub(crate) fn check_epoch(p: &Value, epoch: u64) -> Result<(), RpcError> {
     if p.get("epoch").is_some_and(|v| v.as_u64() != Some(epoch)) {
         return Err(RpcError::new(code::INVALID_REQUEST, "the map epoch changed"));
@@ -507,6 +517,7 @@ pub fn add_edit_methods(
             Ok(ed.overlay())
         })
     });
+    agent.add_method(method::EDIT_PATHS, Access::Read, |_| Ok(edit_paths()));
     // A new map drops the overlay, the raw journal and the stages, and
     // releases the edit arena, at its first tick rather than at the next
     // edit call: the old offsets and blocks mean nothing in it.
