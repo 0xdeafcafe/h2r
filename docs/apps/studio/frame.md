@@ -185,7 +185,7 @@ of each page; opening one that is open brings it forward.
 | Engine > UI, HUD | `ui`, `hud` | no screen or HUD: the tab opens empty (`Tabs::hold`) and stays until it is closed |
 | Devices (the bar) | `devices` | no device: the Devices panel says what is missing |
 | Content > Imports... | `imports` | no disc folder or store: its list says the folder and the store hold no maps |
-| Tools > Pose | `pose` | no map, or no character yet: the page says which and offers **Choose character...** (`ui::pose_page`) |
+| Tools > Pose | `pose` | no map, or no character yet: the page says which and offers **Choose character...** (`ui::pose`) |
 | Tools > Extract | `extract` | no map in front: the list says there is nothing to extract |
 | Content > Tag library | `tags` | the Tags home, indexing or empty |
 | Content > Strings, Fonts, Captures | `strings`, `fonts`, `films` | their own empty states |

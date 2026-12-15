@@ -4756,7 +4756,7 @@ pub(crate) fn dialog_surface<'ui>(
     let _radius = ui.push_style_var(StyleVar::WindowRounding(POPUP_R));
     let _border = ui.push_style_var(StyleVar::WindowBorderSize(1.0));
     let _inset = ui.push_style_var(StyleVar::WindowPadding(DIALOG_PADDING));
-    let _header = ui.push_style_var(StyleVar::FramePadding([DIALOG_PADDING[0], (DIALOG_HEADER_H - TITLE_SIZE) * 0.5]));
+    let _header = ui.push_style_var(StyleVar::FramePadding([DIALOG_PADDING[0], (DIALOG_HEADER_H - PANE_TITLE_SIZE) * 0.5]));
     // Centred on the main window every frame and never dragged
     // (docs/apps/studio/design-standards.md, "Views are anchored").
     if ui.is_popup_open(id) {

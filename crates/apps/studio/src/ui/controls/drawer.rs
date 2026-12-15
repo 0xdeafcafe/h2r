@@ -222,6 +222,38 @@ impl<'a> Act<'a> {
         }
     }
 
+    /// Draw it at the cursor, its tooltip on hover; whether it was pressed
+    /// or switched.
+    pub(super) fn draw(&self, ui: &Ui) -> bool {
+        match self {
+            Act::Button { text, id, kind, off, tip } => {
+                let hit = super::command(ui, &format!("{text}###{id}"), *kind, *off);
+                if off.is_none() && !tip.is_empty() {
+                    ui.set_item_tooltip(tip);
+                }
+                hit
+            }
+            Act::Switch { text, id, on, tip } => {
+                let hit = super::switch(ui, text, id, *on);
+                if !tip.is_empty() {
+                    ui.set_item_tooltip(tip);
+                }
+                hit
+            }
+            Act::Note { text, ink, tip } => {
+                let h = theme::control_h();
+                let [nx, ny] = ui.cursor_screen_pos();
+                ui.dummy([self.width(ui), h]);
+                theme::paint().add_text([nx, text_y(ui, ny, h)], *ink, text);
+                record(Kind::Readout, text);
+                if !tip.is_empty() && ui.is_item_hovered() {
+                    ui.set_item_tooltip(tip);
+                }
+                false
+            }
+        }
+    }
+
     pub(super) fn width(&self, ui: &Ui) -> f32 {
         match self {
             Act::Button { text, id, kind, .. } => theme::action_width(ui, &format!("{text}###{id}"), *kind),

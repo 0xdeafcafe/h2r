@@ -1,7 +1,7 @@
 # The editor's agent API: the Pose page
 
 Status: Built. The page's gaps are in [pose-studio.md](../pose-studio.md#rules-and-limits).
-Code: `crates/apps/studio/src/api/pose.rs` (`PoseApi`). Tests: `crates/apps/studio/src/api/tests/pose_tests.rs`, `crates/apps/studio/src/app/pose_tests.rs`.
+Code: `crates/apps/studio/src/api/pose/mod.rs` (`PoseApi`), `crates/apps/studio/src/api/pose/controls.rs` (the stage's controls). Tests: `crates/apps/studio/src/api/tests/pose_tests.rs`, `crates/apps/studio/src/app/pose_tests.rs`.
 Switch: none.
 
 `pose.*` drives the Pose page ([pose-studio.md](../pose-studio.md)) through
@@ -18,11 +18,17 @@ case) or index.
 | Method | Params | Reply |
 |---|---|---|
 | `pose.open` | `{character?}` | `{characters: [{tag, name, group, graph}], character: {tag, name, group, graph, bones} or null}` |
-| `pose.get` | `{}` | `{character, bones, selected, mouth, can_undo, can_redo, view, notes}` |
+| `pose.characters` | `{query?}` | `{reading, read, total, maps: [{map, characters: [{object, name, group}]}]}` |
+| `pose.get` | `{}` | `{character, bones, selected, mouth, can_undo, can_redo, undo_step, panels, view, notes}` |
 | `pose.set` | `{node, rotation?, angles?, translation?, select?}` | `{node, changed, bone}` |
+| `pose.ik` | `{node, target?, pole?, pin?}` | `{node, upper, lower, end, pole, pinned}` |
+| `pose.look` | `{to?}` | `{point, head, neck}` |
+| `pose.select` | `{node?, step?}` | `{selected, name}` |
 | `pose.reset` | `{node?}` | `{removed}` |
 | `pose.mirror` | `{node?}` | `{wrote: [bone]}` |
-| `pose.undo` | `{redo?}` | `{moved, can_undo, can_redo}`: the newest step of the graph's document, as the page's Undo and Cmd+Z take |
+| `pose.undo` | `{redo?}` | `{moved, can_undo, can_redo, undo_step, redo_step}`: the newest step of the graph's document, as Cmd+Z takes it; `undo_step` and `redo_step` name a pose step, null for another document's |
+| `pose.camera` | `{view?, frame?, zoom?, orbit?, reset?}` | `{yaw, pitch, zoom, pan}` |
+| `pose.panel` | `{left?, right?, right_folded?, drawer?, tool?, space?, bones_hidden?}` | `{left, right, right_folded, drawer, tool, space, bones_hidden}` |
 | `pose.presets` | `{}` | `{presets: [{name, from, bones}]}` |
 | `pose.preset.save` | `{name}` | `{name, bones, path}` |
 | `pose.preset.apply` | `{name}` | `{bones, missing}` |
@@ -41,9 +47,25 @@ case) or index.
   are keyed (the rest are the model's rest); `world` is the posed
   model-space matrix. `mouth` is `{weight, drive, talk, sound, at_ms,
   ticks, byte}`; `drive` is `talk`, `jaw` or `none`.
+- `pose.characters` lists every map's posable objects as the picker
+  does, the shown map first; while the catalogue is read on its worker
+  `reading` is true and `read` is below `total`.
+- `pose.get`'s `undo_step` names the step Edit > Undo takes (`Rotate
+  l_forearm`); `panels` is `pose.panel`'s reply.
 - `pose.set` takes `rotation` or `angles` (not both) and/or
   `translation`. A bone the skeleton lacks and nothing to set are
   `REFUSED`.
+- `pose.ik` reaches the arm or leg `node` (a hand or a foot) ends to
+  `target` (model space, as `world`), the elbow or knee toward `pole`,
+  one step (`Undo Move r_hand (IK)`); `pin` holds the end in place while
+  the bones above it turn. A bone that ends no limb is `REFUSED`.
+- `pose.look` turns the head (70 %) and neck (30 %) from the Look point
+  to `to`, one step; a skeleton with no head bone is `REFUSED`.
+- `pose.select` selects `node` (null for none) or takes a `step` from
+  the selection (`parent`, `child`, `previous`, `next`, `opposite`).
+- `pose.camera` and `pose.panel` move the camera and set the page's
+  tabs, rail, drawer, tool, axes and bones as the stage's keys do; none
+  of them is on the undo stack.
 - `pose.reset` puts one bone, or with no `node` every bone, back at rest
   in one step.
 - `pose.mirror {node}` copies the bone onto its opposite (the name with
@@ -60,7 +82,7 @@ case) or index.
   sound is `REFUSED`.
 - `pose.render` draws the stage's picture through the native preview
   renderer to a PNG outside Git (default `<out>/pose/<name>.png`).
-  `view` is `front`, `side` or `three_quarter`, framed on the character;
+  `view` is `front`, `side`, `three_quarter` or `back`, framed on the character;
   `backdrop` is `dark`, `mid` or `light`; `light` is `camera`, `top` or
   `rim`. Each defaults to the stage's own. With no renderer `png` is
   null and a note says why.
@@ -69,7 +91,9 @@ case) or index.
 
 `pose.*` runs its examples in `every_method_in_methods_has_a_test` on the
 invented stickman (`api::anim::tests::anim_map`), opened on the page first;
-`pose.lipsync`'s example is refused there, as the map has no sound.
+`pose.lipsync`'s, `pose.ik`'s and `pose.look`'s examples are refused there, as the
+map has no sound and the stickman no hand, foot or head (`app/pose_ik.rs`
+checks IK and Look on an invented arm and neck).
 `api/tests/pose_tests.rs` checks the picker's list and the page in front,
 the rest pose read back, a turn as one undo step and its redo, a bone and
 the whole pose reset, the mirror refused for a bone with no side and the

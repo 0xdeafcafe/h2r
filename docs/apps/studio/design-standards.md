@@ -52,6 +52,10 @@ Use `controls::action_off` for a disabled command with a reason.
 | `controls::list_row` and `ListRow` | Give a choice one full-width hit area, its label `row_inset` (the control inset, 8 or 6) in from the fill on every state and on the row's centre line. Use `keep_open` for a picker with a separate Apply step | History, Play setup, Physics, Forge |
 | `controls::option_row` | Size a menu or combo option from its text. Keep the full ID and the list row pitch at either density | Rules, Play, models, voices and VR |
 | `controls::list_heading_space` | Reserve one row in a scrolling list for a heading with custom paint | Cmd+K sections |
+| `controls::card`, `card_filling` and `card_filling_above` | Hold one group of controls that belong together on a panel ([Cards](#cards)) | Pose |
+| `controls::dock::column`, `rail` and `corner` | Dock a column on the sidebar surface with its inner hairline, fold it to a 28 pt rail of icons, pin a bar in a corner of a stage ([Docked columns and stage corners](#docked-columns-and-stage-corners)) | Pose |
+| `controls::scrub_bar` and `transport` | Scrub through frames or a sound in a 28 pt well; Play, Loop, the readout and the speed before it ([Scrub bar](#scrub-bar)) | Animation, Pose |
+| `controls::thumb_row` | A two-line row with a 36 pt picture, a meta line, chips and a trailing command ([Thumb row](#thumb-row)) | the components page |
 | `theme::group_header` and `controls::section_tabs` | Separate a group of controls or switch inspector pages | Pose channels, Environment |
 
 `theme::Space` supplies the sizes. Read them through `theme::space()` at
@@ -322,6 +326,54 @@ visible.
 | A value cut with an ellipsis | `fact_row`, which wraps |
 | **Error** in red with no cause or next step | `view_state` with the cause and an action, or `field_note` under the field |
 | A **Saved** word or badge of the view's own | The header's write chip |
+
+## Cards
+
+A card (`ui/controls/card.rs`) is one group of controls that belong
+together, raised on its panel, so a panel's groups never run together on
+one fill.
+
+```text
+┌──────────────────────────────────────────┐
+│ ▾ Title  12                  [Act] [Act] │  head band, CARD_HEAD
+├──────────────────────────────────────────┤  RULE
+│  body, CARD_PAD in                       │  CARD
+└──────────────────────────────────────────┘  1 pt LINE_STRONG, radius 8, drop edge
+```
+
+| Part | Rule |
+|---|---|
+| Head band | `CARD_HEAD_H` (30, 26 compact). The title in SemiBold 13, cut with … to the room; a faint count after it (`CardHead::count`); ghost commands anchored right (`CardHead::acts`, the drawer's `Act`), the index of the one pressed returned |
+| Fold | `CardHead::fold`: a chevron before the title, and the band left of the commands is one hit area. Folded, the card is its band alone |
+| Body | A window of its own inside `CARD_PAD` (12 × 10, 10 × 8 compact), as tall as what it holds; `card_filling` takes the pane's height left, for a body ending in a list that scrolls, and `card_filling_above` the height left but what the cards under it take (Pose's Skeleton above its Face card). On the frame a card as tall as its body first appears, its band and frame are not drawn as its body is laid out and measured, so it never shows as an empty box and its content is never held back a frame |
+| Between | `card_gap()` (12). The first card in a pane stands at its top |
+
+## Docked columns and stage corners
+
+A page with a stage between side panels docks them (`ui/controls/dock.rs`).
+
+| Part | Rule |
+|---|---|
+| Column | `dock::column`: the `SIDEBAR` surface, its body `EDGE` (12) in and scrolling on its own, a 1 pt `LINE` down the edge that faces the stage. While more of it is below its foot, a fade to the sidebar and a down chevron sit over its last 28 pt. They are drawn on the foreground, so they take no input and add nothing to the column's height, and are not drawn when a popup is open |
+| Rail | `dock::rail`: the column folded to 28 pt, its parts as `icon_tool`s one under another, the one shown selected |
+| Corner bar | `dock::corner`: controls pinned 8 pt in from a corner of the stage on the overlay surface with a 1 pt `LINE_STRONG` edge, growing away from the corner as they change; its rectangle comes back so the stage keeps clicks on it off the picture |
+
+## Scrub bar
+
+`controls::scrub_bar` (`ui/controls/scrub.rs`) is a `WELL` 28 pt tall:
+frame ticks (every fifth taller, thinned under 4 pt apart) or a waveform
+(brighter where played) inside, a range in `SELECT_HOVER`, marks as 1 pt
+`ACCENT` lines, and the playhead a 1 pt `TEXT` line with a 9 pt grab.
+`controls::transport` puts Play, the Loop switch, the readout and the
+speed menu before it on one line, and says which was used
+(`TransportHit`).
+
+## Thumb row
+
+`controls::thumb_row` (`ui/controls/list.rs`) is a 44 pt list row: an
+optional 36 pt picture (a texture, or a glyph on the well), the title,
+a dim meta line with chips after it, and an optional trailing icon
+button. Both lines are cut with … to the row.
 
 ## Page head
 

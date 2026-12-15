@@ -40,7 +40,7 @@ mod physics_lab;
 mod light_env;
 mod light_sky;
 mod light_sky3d;
-mod pose_page;
+mod pose;
 /// The Clouds editor (the `clds` tag's own editor); `fields::rich` names its tab.
 pub(crate) mod clouds_editor;
 pub mod library;
@@ -312,7 +312,7 @@ pub struct Studio {
     /// The Animation window over the Tags tool's selected `jmad`.
     anim: anim::AnimUi,
     /// The Pose page (`LinkPage::Pose`): its stage and dials.
-    pose: pose_page::PoseUi,
+    pose: pose::PoseUi,
     /// The voice document (`Doc::Voice`): the announcer and the clones.
     voices: voices::VoicesUi,
     playtest_ui: playtest::PlaytestUi,
@@ -478,7 +478,7 @@ impl Studio {
             music: music::MusicUi::default(),
             pixels: pixels::PixelsUi::default(),
             anim: anim::AnimUi::default(),
-            pose: pose_page::PoseUi::default(),
+            pose: pose::PoseUi::default(),
             voices: voices::VoicesUi::default(),
             playtest_ui: playtest::PlaytestUi::default(),
             forge_variant: Default::default(),
@@ -1027,7 +1027,12 @@ impl Studio {
                     let rules_menu = app.rules_view.enabled
                         && self.native_menu
                         && app.visible_doc() == Some(crate::app::Doc::Rules);
-                    if !rules_menu {
+                    if app.pose_in_front() {
+                        // Pose saves the pose: the Poses tab's name takes the keys.
+                        app.pose.panels.left = crate::app::pose::LeftTab::Poses;
+                        app.pose.panels.drawer = app.pose.panels.drawer.map(|_| crate::app::pose::LeftTab::Poses);
+                        app.pose.panels.save_asked = true;
+                    } else if !rules_menu {
                         match app.save_action() {
                             Ok(action) => actions.push(action),
                             Err(why) => app.info(why),
@@ -1047,6 +1052,8 @@ impl Studio {
                     }
                 }
                 // The tag page's side panel, the user's setting on every tag.
+                // Pose's right column when Pose is in front.
+                C::ToggleAside if app.pose_in_front() => app.pose.panels.right_folded = !app.pose.panels.right_folded,
                 C::ToggleAside => app.frame.aside_folded = !app.frame.aside_folded,
                 C::TagTab(n) => frame::pick_tag_tab(app, usize::from(n)),
                 C::Peek => {

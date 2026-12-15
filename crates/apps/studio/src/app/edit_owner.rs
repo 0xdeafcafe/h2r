@@ -8,11 +8,12 @@
 //! the active tool) that has a step to take. When none has and the map is
 //! dirty, the stacks the map's unsaved mark counts (the scenario session,
 //! tags, bitmaps, scripts) and the other dirty tools follow
-//! ([`App::edit_fallback`]). The Fonts page with a font open is the one
-//! link page with a stack of its own: the font is the whole chain, and a
-//! step it lacks is off rather than taken from an editor behind the page.
-//! The Cinematics page is the cinematic's history alone
-//! ([`EditOwner::Cinematic`]). The game type page's Presets lens is its
+//! ([`App::edit_fallback`]). The Fonts page with a font open and the Pose
+//! page with a character are the link pages with stacks of their own: the
+//! font, or the pose (its graph's document, `EditOwner::Doc(Doc::Tag(graph))`,
+//! its steps named "Undo Rotate l_forearm"), is the whole chain, and a step it lacks is off rather than taken
+//! from an editor behind the page. The Cinematics page is the cinematic's
+//! history alone ([`EditOwner::Cinematic`]). The game type page's Presets lens is its
 //! own history (`App::presets_step`). A document drawn over the Engine bench
 //! (Skulls, Campaigns, the game type page, Game content) is its own stack,
 //! never the Playlists tool's behind it, and while it holds unsaved edits
@@ -58,8 +59,8 @@ impl App {
             return vec![EditOwner::Font];
         }
         // The Pose page with a character on it claims the keys for the pose,
-        // a document of its graph: the head's Undo and Redo take the same
-        // step.
+        // a document of its graph: the Edit menu, Cmd+Z and pose.undo take
+        // the same step.
         if self.front_page() == super::shell::Page::Link(super::shell::LinkPage::Pose)
             && let Some(c) = &self.pose.character
         {
@@ -170,7 +171,7 @@ impl App {
         // never falls through to an editor behind the page (undoing another
         // document stays an explicit choice, made in that document). Nor does it from a
         // document page holding unsaved edits it has no step for.
-        if front.is_some() || self.fonts_in_front() || self.front_doc_unstepped() {
+        if front.is_some() || self.fonts_in_front() || self.pose_in_front() || self.front_doc_unstepped() {
             return front;
         }
         self.edit_fallback(undo).into_iter().find(can)
@@ -191,6 +192,12 @@ impl App {
     /// font's alone.
     fn fonts_in_front(&self) -> bool {
         matches!(self.front_page(), super::shell::Page::Link(super::shell::LinkPage::Fonts)) && self.font_edit.open.is_some()
+    }
+
+    /// The Pose page is in front with a character on it: Undo and Redo are
+    /// its graph's document's, and a step it lacks is off.
+    pub(crate) fn pose_in_front(&self) -> bool {
+        matches!(self.front_page(), super::shell::Page::Link(super::shell::LinkPage::Pose)) && self.pose.character.is_some()
     }
 
     /// Undo can run: the menu enables it on this, and `Action::Undo` runs
@@ -307,8 +314,25 @@ impl App {
     pub fn edit_menu_text(&self, undo: bool) -> String {
         let verb = if undo { "Undo" } else { "Redo" };
         match self.edit_owner(undo) {
-            Some(owner) => format!("{verb} in {}", self.edit_owner_name(owner)),
+            Some(owner) => match self.edit_step_title(owner, undo) {
+                Some(step) => format!("{verb} {step}"),
+                None => format!("{verb} in {}", self.edit_owner_name(owner)),
+            },
             None => capital(&self.edit_nothing_text(undo)),
+        }
+    }
+
+    /// The name of the step `owner` would take, for a stack that names its
+    /// steps: the pose's, on its graph's document while the Pose page is in
+    /// front ("Rotate l_forearm"). Others say whose step it is.
+    fn edit_step_title(&self, owner: EditOwner, undo: bool) -> Option<String> {
+        match owner {
+            EditOwner::Doc(Doc::Tag(graph))
+                if self.pose_in_front() && self.pose.character.as_ref().is_some_and(|c| c.graph == graph) =>
+            {
+                self.pose_step_title(undo)
+            }
+            _ => None,
         }
     }
 

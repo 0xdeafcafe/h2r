@@ -1547,6 +1547,18 @@ impl App {
             .map(|(_, stack)| stack)
     }
 
+    /// The number of the step Undo (`undo`) or Redo of tag `id`'s document
+    /// takes next, whichever stack holds it: for a stack that names its
+    /// own steps (the pose's) to tell whether the step is its.
+    pub(super) fn doc_next_serial(&self, id: TagId, undo: bool) -> Option<u64> {
+        let top = self.doc_top(id).map(|(_, serial)| serial);
+        if undo {
+            return top;
+        }
+        let floor = top.unwrap_or(0);
+        self.doc_stacks(id).filter_map(|stack| self.stack_redo(stack, id, floor).filter(|s| *s > floor)).min()
+    }
+
     /// The number of the newest step of tag `id` not undone in `stack`.
     fn stack_top(&self, stack: Stack, id: TagId) -> Option<u64> {
         match stack {

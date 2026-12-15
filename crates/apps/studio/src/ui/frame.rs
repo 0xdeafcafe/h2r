@@ -698,7 +698,7 @@ impl Studio {
             }
             LinkPage::Devices => super::workspace::devices_page(ui, app, workspace, fonts, dialogs),
             LinkPage::Imports => super::imports_page::draw(ui, app, dialogs),
-            LinkPage::Pose => super::pose_page::draw(ui, app, gpu, pose),
+            LinkPage::Pose => super::pose::draw(ui, app, gpu, pose),
             LinkPage::Extract => super::extract_page::draw(ui, app, dialogs),
             // The others draw their link on the Bench (`LinkPage::body`).
             _ => {}

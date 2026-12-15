@@ -127,6 +127,97 @@ pub fn list_heading_space(ui: &Ui) {
     ui.dummy([ui.content_region_avail()[0].max(1.0), theme::row_h()]);
 }
 
+/// A [`thumb_row`]'s picture: a texture, or a glyph in its colour on the
+/// well where there is none yet.
+#[derive(Clone, Copy, Debug)]
+pub enum RowThumb<'a> {
+    // The pictures of lines, captures and the picker come with their rows.
+    #[allow(dead_code)]
+    Image(dear_imgui_rs::TextureId),
+    Glyph(&'a str, [f32; 4]),
+}
+
+/// A two-line row: an optional 36 pt picture at the left, the title and a
+/// dim meta line under it, chips after the meta, and an optional trailing
+/// ghost icon (its glyph and tooltip).
+#[derive(Clone, Copy, Debug)]
+pub struct ThumbRow<'a> {
+    pub thumb: Option<RowThumb<'a>>,
+    pub title: &'a str,
+    pub meta: &'a str,
+    pub chips: &'a [&'a str],
+    pub trailing: Option<(&'a str, &'a str)>,
+    pub selected: bool,
+}
+
+/// What a press on a [`thumb_row`] hit.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ThumbHit {
+    pub row: bool,
+    pub trailing: bool,
+}
+
+/// A thumb row's height.
+pub const THUMB_ROW_H: f32 = 44.0;
+const THUMB: f32 = 36.0;
+
+/// A [`ThumbRow`] across the width left at the cursor.
+pub fn thumb_row(ui: &Ui, id: &str, r: ThumbRow<'_>) -> ThumbHit {
+    let width = ui.content_region_avail()[0].max(1.0);
+    let [x, y] = ui.cursor_screen_pos();
+    let inset = row_inset();
+    let trail = theme::control_h();
+    let mut hit = ThumbHit::default();
+    hit.row = ListRow::new(&format!("###{id}"), r.selected).height(THUMB_ROW_H).draw_with_width(ui, width);
+    let after = ui.cursor_screen_pos();
+    let dl = theme::paint();
+    let mut left = x + inset;
+    if let Some(t) = r.thumb {
+        let top = y + ((THUMB_ROW_H - THUMB) * 0.5).round();
+        let (a, b) = ([left, top], [left + THUMB, top + THUMB]);
+        match t {
+            RowThumb::Image(tex) => ui.get_window_draw_list().add_image(tex, a, b, [0.0; 2], [1.0; 2], theme::IMAGE),
+            RowThumb::Glyph(glyph, colour) => {
+                dl.add_rect(a, b, theme::WELL).filled(true).rounding(theme::CONTROL_R).build();
+                let _icon = theme::icon_size(ui, theme::ICON_BUTTON_SIZE);
+                let [gw, gh] = ui.calc_text_size(glyph);
+                dl.add_text([(left + (THUMB - gw) * 0.5).round(), (top + (THUMB - gh) * 0.5).round()], colour, glyph);
+            }
+        }
+        dl.add_rect([a[0] + 0.5, a[1] + 0.5], [b[0] - 0.5, b[1] - 0.5], theme::LINE_STRONG).rounding(theme::CONTROL_R).build();
+        left += THUMB + 10.0;
+    }
+    let right = x + width - inset - if r.trailing.is_some() { trail + 6.0 } else { 0.0 };
+    let room = (right - left).max(1.0);
+    let line = ui.text_line_height();
+    let top = y + ((THUMB_ROW_H - 2.0 * line - 2.0) * 0.5).round();
+    dl.add_text([left, top], theme::TEXT, &theme::fit(ui, r.title, room));
+    let meta = theme::fit(ui, r.meta, room);
+    dl.add_text([left, top + line + 2.0], theme::DIM, &meta);
+    let mut cx = left + ui.calc_text_size(&meta)[0] + 8.0;
+    for chip in r.chips {
+        let cw = theme::caption_width(ui, chip) + 10.0;
+        if cx + cw > right {
+            break;
+        }
+        let cy = top + line + 2.0;
+        dl.add_rect([cx, cy], [cx + cw, cy + line], theme::WELL).filled(true).rounding(theme::CONTROL_R).build();
+        theme::caption_text(ui, &dl, [cx + 5.0, cy + ((line - theme::CAPTION_SIZE) * 0.5).round() - 1.0], theme::FAINT, chip);
+        cx += cw + 4.0;
+    }
+    drop(dl);
+    if let Some((glyph, tip)) = r.trailing {
+        ui.set_cursor_screen_pos([x + width - inset - trail, y + ((THUMB_ROW_H - trail) * 0.5).round()]);
+        hit.trailing = theme::icon_button(ui, glyph, &format!("{id}-trailing"), tip, false);
+        if hit.trailing {
+            hit.row = false;
+        }
+        ui.set_cursor_screen_pos(after);
+        ui.dummy([0.0, 0.0]);
+    }
+    hit
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
