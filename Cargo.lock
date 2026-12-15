@@ -3205,6 +3205,8 @@ name = "evolved-convert"
 version = "0.1.0"
 dependencies = [
  "collision-build",
+ "evolved-map",
+ "evolved-tags",
  "h1-convert",
  "level-geo",
  "map",

@@ -1,17 +1,47 @@
-//! Parser-independent bridge for the decoded source fields. The eventual
-//! `evolved-tags::Struct` implementation is supplied when that crate lands.
+//! Conversion from decoded Campaign Evolved BSP records.
 
-use crate::{Bsp, CollisionFace, MaterialSoup};
+use crate::{Bsp, CollisionFace, Instance, MaterialSoup};
 
 /// The subset of the promised parser's `Struct` accessors used here.
 pub trait Fields: Sized {
     fn block(&self, name: &str) -> Option<&[Self]>;
     fn structure(&self, name: &str) -> Option<&Self>;
     fn integer(&self, name: &str) -> Option<i64>;
+    fn real(&self, name: &str) -> Option<f32>;
     fn flags(&self, name: &str) -> Option<u64>;
     fn point3(&self, name: &str) -> Option<[f32; 3]>;
     fn plane3(&self, name: &str) -> Option<[f32; 4]>;
     fn reference_path(&self, name: &str) -> Option<&str>;
+}
+
+impl Fields for evolved_tags::Struct {
+    fn block(&self, n: &str) -> Option<&[Self]> {
+        self.block(n)
+    }
+    fn structure(&self, n: &str) -> Option<&Self> {
+        self.structure(n)
+    }
+    fn integer(&self, n: &str) -> Option<i64> {
+        self.integer(n)
+    }
+    fn real(&self, n: &str) -> Option<f32> {
+        self.real(n)
+    }
+    fn flags(&self, n: &str) -> Option<u64> {
+        self.flags(n)
+    }
+    fn point3(&self, n: &str) -> Option<[f32; 3]> {
+        self.point3(n)
+    }
+    fn plane3(&self, n: &str) -> Option<[f32; 4]> {
+        match self.get(n) {
+            Some(evolved_tags::Value::Plane3(p)) => Some(*p),
+            _ => None,
+        }
+    }
+    fn reference_path(&self, n: &str) -> Option<&str> {
+        self.reference(n).map(|r| r.path.as_str())
+    }
 }
 
 fn index<T: Fields>(s: &T, name: &str) -> Result<usize, String> {
@@ -39,7 +69,9 @@ pub fn from_fields<T: Fields>(name: &str, root: &T) -> Result<Bsp, String> {
     let temporary = render
         .block("per mesh temporary")
         .ok_or("missing per mesh temporary")?;
-    let raw = temporary.get(mesh_index).ok_or("missing mesh raw data")?;
+    let raw = temporary.get(mesh_index).ok_or(
+        "render vertex and index data are absent from per mesh temporary; api resource is opaque",
+    )?;
     // Definition's per_mesh_raw_data_flags bit 1 is triangle lists.
     if raw.flags("flags").ok_or("missing raw index flags")? & 2 == 0 {
         return Err("raw indices are not triangle lists".into());
@@ -112,7 +144,48 @@ pub fn from_fields<T: Fields>(name: &str, root: &T) -> Result<Bsp, String> {
         name: name.into(),
         materials: soups,
         collision: None,
+        instances: instances(root)?,
     })
+}
+
+/// Extract placement transforms and mesh references in source units.
+pub fn instances<T: Fields>(root: &T) -> Result<Vec<Instance>, String> {
+    let rows = root
+        .block("instanced geometry instances")
+        .unwrap_or_default();
+    rows.iter()
+        .enumerate()
+        .map(|(i, row)| {
+            let missing = |field: &str| format!("instance {i}: missing {field}");
+            let scale = row.real("scale").ok_or_else(|| missing("scale"))?;
+            let basis =
+                ["forward", "left", "up"].map(|name| row.point3(name).ok_or_else(|| missing(name)));
+            let [forward, left, up] = basis;
+            let position = row.point3("position").ok_or_else(|| missing("position"))?;
+            let instance = Instance {
+                scale,
+                basis: [forward?, left?, up?],
+                position,
+                definition: row
+                    .integer("instance definition")
+                    .ok_or_else(|| missing("instance definition"))?,
+                mesh: row
+                    .integer("mesh_index")
+                    .ok_or_else(|| missing("mesh_index"))?,
+                compression: row
+                    .integer("compression_index")
+                    .ok_or_else(|| missing("compression_index"))?,
+            };
+            if !std::iter::once(instance.scale)
+                .chain(instance.position)
+                .chain(instance.basis.into_iter().flatten())
+                .all(f32::is_finite)
+            {
+                return Err(format!("instance {i}: non-finite transform"));
+            }
+            Ok(instance)
+        })
+        .collect()
 }
 
 /// Extract collision faces from an inline `raw_items` collision BSP. This
@@ -265,16 +338,64 @@ pub fn from_tag<T: Fields>(name: &str, root: &T) -> Result<Bsp, String> {
     Ok(bsp)
 }
 
+/// Read a structure BSP's asset and decode it through the tag parser.
+pub fn read_structure(
+    container: &mut evolved_map::Container,
+    name: &str,
+    definitions: &evolved_tags::Definitions,
+) -> Result<Bsp, String> {
+    let tag = evolved_tags::read_tag(container, name, definitions).map_err(|e| e.to_string())?;
+    if tag.group != "sbsp" {
+        return Err(format!("{name}: expected sbsp, found {}", tag.group));
+    }
+    from_tag(name, &tag.root).map_err(|e| format!("{name}: {e}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::collections::BTreeMap;
+
+    #[test]
+    fn parser_contract_reads_invented_instance() {
+        use evolved_tags::{Field, Struct, Value};
+        let field = |name: &str, value| Field {
+            name: name.into(),
+            ty: String::new(),
+            definition: String::new(),
+            value,
+        };
+        let row = Struct {
+            fields: vec![
+                field("scale", Value::Real(2.0)),
+                field("forward", Value::Point3([1., 0., 0.])),
+                field("left", Value::Point3([0., 1., 0.])),
+                field("up", Value::Point3([0., 0., 1.])),
+                field("position", Value::Point3([3., 4., 5.])),
+                field("instance definition", Value::Integer(7)),
+                field("mesh_index", Value::Integer(8)),
+                field("compression_index", Value::Integer(9)),
+            ],
+        };
+        let root = Struct {
+            fields: vec![field(
+                "instanced geometry instances",
+                Value::Block(vec![row]),
+            )],
+        };
+        let result = instances(&root).unwrap();
+        assert_eq!(
+            (result[0].scale, result[0].position, result[0].mesh),
+            (2.0, [3., 4., 5.], 8)
+        );
+    }
 
     #[derive(Default)]
     struct Fake {
         blocks: BTreeMap<&'static str, Vec<Fake>>,
         structs: BTreeMap<&'static str, Fake>,
         ints: BTreeMap<&'static str, i64>,
+        reals: BTreeMap<&'static str, f32>,
         flags: BTreeMap<&'static str, u64>,
         points: BTreeMap<&'static str, [f32; 3]>,
         planes: BTreeMap<&'static str, [f32; 4]>,
@@ -289,6 +410,9 @@ mod tests {
         }
         fn integer(&self, n: &str) -> Option<i64> {
             self.ints.get(n).copied()
+        }
+        fn real(&self, n: &str) -> Option<f32> {
+            self.reals.get(n).copied()
         }
         fn flags(&self, n: &str) -> Option<u64> {
             self.flags.get(n).copied()

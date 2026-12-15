@@ -20,6 +20,19 @@ pub struct Bsp {
     pub materials: Vec<MaterialSoup>,
     /// Source collision faces, when decoded; none selects invented render collision.
     pub collision: Option<Vec<CollisionFace>>,
+    /// Source instanced-geometry placements; mesh and definition are source indices.
+    pub instances: Vec<Instance>,
+}
+
+/// A source placement's uniform scale, basis, translation and references.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Instance {
+    pub scale: f32,
+    pub basis: [[f32; 3]; 3],
+    pub position: [f32; 3],
+    pub definition: i64,
+    pub mesh: i64,
+    pub compression: i64,
 }
 
 /// A collision polygon in source units, wound toward empty space.
@@ -76,6 +89,7 @@ pub fn stand_in() -> Scenario {
                 triangles,
             }],
             collision: None,
+            instances: Vec::new(),
         }],
         player_start: [0.0, 0.0, 0.5],
     }
@@ -128,6 +142,27 @@ mod tests {
     }
 
     #[test]
+    fn source_collision_is_independent_of_drawn_triangles() {
+        let mut bsp = stand_in().bsps.remove(0);
+        bsp.collision = Some(vec![CollisionFace {
+            points: vec![
+                [-2., -2., -2.],
+                [2., -2., -2.],
+                [2., 2., -2.],
+                [-2., 2., -2.],
+            ],
+            material_index: 0,
+            two_sided: false,
+        }]);
+        let compiled = compile_collision(&bsp).unwrap();
+        assert!(compiled.report.dropped.is_empty());
+        let hit = collision_build::query::vector(&compiled.bsp, [0.2, 0.1, 1.], [0.2, 0.1, -3.])
+            .hit
+            .unwrap();
+        assert!((hit.t - 0.75).abs() < 0.001);
+    }
+
+    #[test]
     fn stand_in_render_round_trips_through_host_reader() {
         let source = stand_in();
         let limits = level_geo::GeoLimits {
@@ -159,6 +194,7 @@ mod tests {
         let bsp = Bsp {
             name: "large".into(),
             collision: None,
+            instances: Vec::new(),
             materials: vec![MaterialSoup {
                 material: "placeholder".into(),
                 material_index: 0,
@@ -435,6 +471,9 @@ pub fn write_structure(
     globals: &[u16],
 ) -> Result<usize, String> {
     use h1_convert::structure::{self, Mesh, Sound, Structure, Templates, Vertex};
+    if !bsp.instances.is_empty() {
+        return Err("source instance geometry is not written".into());
+    }
     if shaders.len() != globals.len() || shaders.is_empty() {
         return Err("shader and global material tables must be equally sized and nonempty".into());
     }

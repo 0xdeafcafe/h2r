@@ -12,5 +12,7 @@ workspace = true
 collision-build = { path = "../../tools/collision-build" }
 level-geo = { path = "../../engine/level-geo" }
 h1-convert = { path = "../h1-convert" }
+evolved-map = { path = "../evolved-map" }
+evolved-tags = { path = "../evolved-tags" }
 map.workspace = true
 tags.workspace = true
