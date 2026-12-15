@@ -14,8 +14,8 @@
 //! [`Marks::RETAIL`] is retail's storage; no lifted code reads or writes
 //! the marks (the last readers are typed kernels in
 //! [`crate::mark_walks`]). A larger pool ([`crate::limits::ObjectLimits`]) needs
-//! its marks elsewhere: whoever sizes the pool allocates them and calls
-//! [`install`]; the in-use byte and the generation stay at retail's
+//! its marks elsewhere: [`crate::object_storage::initialize`] allocates
+//! them from the game-state block and its entry calls [`install`]; the in-use byte and the generation stay at retail's
 //! addresses. [`current`] is what the entries pass to the kernels.
 
 use crate::limits::{LIMITS, ObjectLimits};

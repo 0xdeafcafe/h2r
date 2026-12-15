@@ -1,4 +1,4 @@
-//! The eleven typed entries against their lifted bodies (`crate::lifted_diff`;
+//! The twelve typed entries against their lifted bodies (`crate::lifted_diff`;
 //! needs `H2_XBE`, else each differential passes without running), over
 //! seeded worlds. Every guest callee is a stub on both sides, the type
 //! slots and the collector's passes at addresses the world's tables name;
@@ -910,4 +910,66 @@ fn the_typed_players_bsp_switch_matches_14b6a0() {
         assert_eq!(calls.last().map(|c| c.target), Some(mark_walks::SWITCH_AFTER), "{name}: 152340 ends the pass");
     }
     assert!(reached.iter().all(|&n| n > 50), "the cases reach every path ({reached:?})");
+}
+
+fn objects_initialize_fn(cx: Cx) -> EntryFuture {
+    Box::pin(objects_initialize_entry(cx))
+}
+
+/// `b67c0`'s game-state block, the array and heap its stubs answer.
+const STATE_BLOCK: u32 = 0x0064_0000;
+const STATE_USED: u32 = 0x100;
+const STATE_SPAN: u32 = 0x2400;
+
+/// `b67c0` at retail's limits against the lifted body, which runs its
+/// two `1cabc0` calls in the interpreter: the block's image (the phase
+/// state cleared, the cursor), the globals it sets, the marks' words
+/// cleared, the size words and `1cabc0`'s argument slots. `163ba0` is
+/// called at two frames, so the case holds the calls' values, not their
+/// `ESP` (the unit tests in `sim_objects::object_storage` hold the
+/// reserves).
+#[test]
+fn the_typed_objects_initialize_matches_b67c0() {
+    use sim_objects::object_storage as storage;
+    let mut r = Rng::new(0x000b_67c0);
+    for case_no in 0..40 {
+        let mut w = Writes::new();
+        put(&mut w, guest_layout::global::GAME_STATE_BASE.base, STATE_BLOCK);
+        put(&mut w, guest_layout::global::GAME_STATE_USED.base, STATE_USED + 4 * (r.next() % 16));
+        put(&mut w, guest_layout::global::GAME_STATE_TOP.base, 0x1_4000);
+        put(&mut w, guest_layout::global::GAME_STATE_ALLOCATOR.base, r.next());
+        junk(&mut w, STATE_BLOCK, STATE_SPAN, &mut r);
+        junk(&mut w, 0x004d_e2d0, 0x30, &mut r);
+        junk(&mut w, 0x004d_e300, 0x2000, &mut r);
+        junk(&mut w, STACK - 0x140, 0x140, &mut r);
+        let named = leak((0..4).map(|_| Answer { eax: r.next(), effect: None }).collect());
+        let stubs = [
+            Stub::new(storage::OBJECT_STATE_NEW, 0, 0, r.next()),
+            Stub::new(storage::OBJECT_TYPES_INITIALIZE, 0, 0, r.next()),
+            Stub::new(storage::LIGHTS_INITIALIZE, 0, 0, r.next()),
+            Stub::new(storage::DATA_NEW, 3, 12, r.next()),
+            Stub::new(storage::POOL_NEW, 1, 4, r.next()),
+            Stub::new(storage::SIZE_CRC, 1, 4, r.next()),
+            Stub::new(storage::STRING_FORMAT, 3, 0, r.next()),
+            Stub { script: named, ..Stub::new(storage::DATA_NEW_NAMED, 1, 4, 0) },
+        ];
+        let case = Case {
+            point: points::OBJECTS_INITIALIZE.base,
+            writes: &w,
+            regs: Regs { ecx: r.next(), ..regs() },
+            stack: &[],
+            stubs: &stubs,
+            watch: &[
+                (STATE_BLOCK, STATE_SPAN),
+                (guest_layout::global::GAME_STATE_USED.base, 4),
+                (points::OBJECTS.base, 4),
+                (0x004d_e2d0, 0x30),
+                (0x004d_e300, 0x2000),
+                (STACK - 4, 4),
+                (STACK - storage::CLUSTERS_ENTRY, 0x10),
+                (STACK - storage::CLUSTERS_ENTRY - 0x104, 4),
+            ],
+        };
+        check_balanced(&format!("b67c0 case {case_no}"), &case, &objects_initialize_fn, u32::MAX);
+    }
 }

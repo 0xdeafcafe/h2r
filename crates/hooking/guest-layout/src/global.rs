@@ -73,6 +73,28 @@ crate::globals! { GLOBALS;
     /// them, at `+ 4 * (handle & 0xffff)`, ending at [`OBJECTS`]. A pool
     /// past 2,048 slots keeps its marks elsewhere (`sim_objects::marks`).
     OBJECT_MARKS @ 0x004d_e300; "docs/engine/sim-objects/object-update.md";
+    /// The object handle table `b67c0` takes from the game-state block
+    /// (`0xa00` bytes, 640 words).
+    OBJECT_HANDLE_TABLE @ 0x004d_e2d0; "docs/engine/sim-objects/object-update.md";
+    /// The objects' cluster tables `1cabc0` makes: `{heads, cluster
+    /// references, reference clusters}`, the other list then the
+    /// collideable one.
+    OBJECT_CLUSTERS_OTHER @ 0x004d_e2d4; "docs/engine/sim-objects/object-update.md";
+    OBJECT_CLUSTERS_COLLIDEABLE @ 0x004d_e2e0; "docs/engine/sim-objects/object-update.md";
+    /// The object body heap's state (`0x123dd0`'s pool).
+    OBJECT_HEAP @ 0x004d_e2ec; "docs/engine/sim-objects/object-update.md";
+    /// A byte `b67c0` clears, then the collector's `0x84`-byte phase state.
+    OBJECT_PHASE_BYTE @ 0x004d_e2f0; "docs/engine/sim-objects/object-update.md";
+    OBJECT_PHASE_STATE @ 0x004d_e2f4; "docs/engine/sim-objects/object-update.md";
+    /// The game-state block's bytes taken from the bottom (the cursor, an
+    /// offset from [`GAME_STATE_BASE`]) and from the top.
+    GAME_STATE_USED @ 0x004e_6084; "docs/extensions/agent/agent-api-world.md";
+    GAME_STATE_TOP @ 0x004e_6088; "docs/extensions/agent/agent-api-world.md";
+    /// The CRC every size the block hands out is fed to (`0x163ba0`).
+    GAME_STATE_CRC @ 0x004e_608c; "docs/extensions/agent/agent-api-world.md";
+    /// The game-state allocator object (vtable `0x453498`, `+0` the bump
+    /// `0x124700`).
+    GAME_STATE_ALLOCATOR @ 0x0051_0c2c; "docs/extensions/agent/agent-api-world.md";
     /// Pointer to the lights datum array (`0x110`-byte elements, the salt
     /// first: docs/engine/sim-objects/object-update.md, "Slice 5 bodies").
     LIGHTS @ 0x004e_030c; "docs/engine/sim-objects/object-update.md";

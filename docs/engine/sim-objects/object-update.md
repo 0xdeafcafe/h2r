@@ -289,9 +289,46 @@ pick no mode, the gate's no answers that end a run, and the passes'
 `CACHE_TAGS_LOAD` observer). The agent API reads them with the pool's
 fill in [`sim.pools`](../../extensions/agent/agent-api-world.md#simpools).
 
-The pool's storage is retail's: `b67c0` sizes the array and the heap;
-`ObjectLimits` sizes neither. The visit marks are sized from it
-("Visit marks").
+The pool's storage is sized from `LIMITS` too ("Object storage").
+
+## Object storage
+
+`b67c0` (`objects_initialize`) is a typed entry marked `replaces_guest`
+(`sim_bridge::sim_object_callouts`, point `OBJECTS_INITIALIZE`) over
+`sim_objects::object_storage::initialize`, which takes an
+`ObjectLimits`; the entry passes `LIMITS`. Everything comes from the
+game-state block (`[0x4e6080]`, cursor `[0x4e6084]`, top `[0x4e6088]`):
+
+| Piece | Retail | Sized by |
+|---|---|---|
+| objects array `[0x4e0300]` | `data_new(0x800, 0xc)` (`16b570`) | `slots` |
+| body heap `[0x4de2ec]` | `game_state_pool_new(0x100000)` (`123dd0`) | `heap_bytes` |
+| phase state `[0x4de2f4]` | `0x84` bytes, cleared | fixed |
+| marks' words `0x4de2f8..0x4e0300` | cleared | fixed (retail's array) |
+| handle table `[0x4de2d0]` | `0xa00` bytes (640 words) | fixed |
+| cluster tables `[0x4de2e0]`, `[0x4de2d4]` | `1cabc0`: `0x800` bytes of heads, `cluster <name>` and `<name> cluster` arrays of `0x800` | heads fixed; both arrays `slots` |
+| a raised pool's marks | none | `4 * slots`, the block's last take |
+
+`1cabc0` runs in Rust for the objects (its guest calls `163ba0`,
+`11c9c0`, `296270`); the lights' table still calls it. Its
+`mov ebx, 0x800` sizes both the heads and the arrays, but the heads are
+one word per structure cluster (`bb430` indexes them by cluster), so only
+the arrays scale.
+
+Past retail's size the entry first checks the block
+(`object_storage::check_room`): the pool's bytes
+(`object_storage::arena_bytes`, with `data_new`'s and
+`game_state_pool_new`'s rounding) against `0x3fe000 - used - top`, and
+the marks at the cursor against `marks::check`. A refusal logs one gap
+and the pool is made at `RETAIL`. A raised pool's marks are installed
+(`marks::install`); at `RETAIL` the entry resets them to retail's array.
+`LIMITS` is `RETAIL`, so only the tests reach the raised path.
+
+At `RETAIL` the entry matches the lifted body, which runs both `1cabc0`
+calls (`the_typed_objects_initialize_matches_b67c0`: the block's image,
+its cursor, the globals, the cleared marks). The unit tests in
+`object_storage` run `scaled(4096, 0x200000)`: the array's count, the
+2 MiB heap, the marks' place, and a block without room.
 
 ## Visit marks
 
@@ -319,8 +356,8 @@ where the marks are:
 | `install(m)`, `current()`, `reset()` | the placement the entries hand the kernels; `install` refuses (`marks::Refusal`) more than `0x7fff` slots, more than 2,048 in retail's array, an unaligned or wrapping array, or one that overlaps `0x4de2f8..0x4e0340` |
 | `at_or_gap(m, handle, walk)` | a reader's mark address; past the array a gap (logged once per walk) and `None`, which the walk treats as marked |
 
-Whoever sizes a larger pool allocates and clears the array, then calls
-`install`. The Rust readers take every mark from the installed
+The `b67c0` entry allocates and clears a larger pool's array, then calls
+`install` ("Object storage"). The Rust readers take every mark from the installed
 placement:
 
 | Reader | Retail | Code |

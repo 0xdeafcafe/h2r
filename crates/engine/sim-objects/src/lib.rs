@@ -62,6 +62,7 @@ pub mod limits;
 pub mod machine;
 pub mod mark_walks;
 pub mod marks;
+pub mod object_storage;
 pub mod machine_rules;
 pub mod machine_slots;
 pub mod light_link;

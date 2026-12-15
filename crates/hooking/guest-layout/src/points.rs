@@ -3763,6 +3763,21 @@ points! { ALL;
     PLAYERS_BSP_SWITCH_MOVE @ 0x0014_e0f0: [fn(player: stack 0, unit: stack 1, point: stack 2, facing: stack 3) ret 16]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
     /// The players' pass ends with it.
     PLAYERS_BSP_SWITCH_AFTER @ 0x0015_2340: [fn() -> eax ret 0]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    // The object pool's storage (docs/engine/sim-objects/object-update.md, "Object storage").
+    /// `objects_initialize`: the objects array, the body heap, the phase state, the marks' words, the handle table and the two cluster tables.
+    OBJECTS_INITIALIZE @ 0x000b_67c0: [fn() -> eax ret 0]; "docs/engine/sim-objects/object-update.md";
+    /// The first of `objects_initialize`'s calls: `0x354` bytes from the game-state allocator.
+    OBJECT_STATE_NEW @ 0x000d_4830: [fn() ret 0]; "docs/engine/sim-objects/object-update.md";
+    /// Copies the object type descriptors' pointers from `0x468630` to `0x4e0330`.
+    OBJECT_TYPES_INITIALIZE @ 0x0010_88e0: [fn() ret 0]; "docs/engine/sim-objects/object-update.md";
+    /// `data_new`: a named datum array of `count` elements from an allocator object.
+    DATA_NEW @ 0x0016_b570: [fn(count: eax, allocator: edi, name: stack 0, size: stack 1, flags: stack 2) -> eax ret 12]; "docs/hooking/guest-layout/datum_new.md";
+    /// `game_state_pool_new`: a memory pool of `bytes` bumped from the game-state block.
+    GAME_STATE_POOL_NEW @ 0x0012_3dd0: [fn(bytes: eax, name: stack 0) -> eax ret 4]; "docs/retail/engine-map/shell.md";
+    /// Formats into a buffer of `capacity` bytes (cdecl, more arguments after `format`); `eax` the buffer.
+    STRING_FORMAT @ 0x0011_c9c0: [fn(buffer: esi, capacity: edi, format: stack 0) -> eax ret 0]; "docs/engine/sim-objects/object-update.md";
+    /// A datum array named after `name`, `count` elements of `element + 0xc` bytes, from the game-state allocator.
+    DATA_NEW_NAMED @ 0x0029_6270: [fn(name: eax, count: ebx, element: stack 0) -> eax ret 4]; "docs/engine/sim-objects/object-update.md";
 }
 
 /// The point at `base`, if the table names one.
