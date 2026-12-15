@@ -497,11 +497,15 @@ impl Image {
 }
 
 /// A PC image's chain (its `pixels`, as [`unpack_vista`] gives them) in
-/// the Xbox form this engine's decoders read: the format kept; a single
-/// 2D level of a format the decoders read linear is made linear (rows
-/// padded to 64 bytes), anything else uncompressed is swizzled; cube faces
-/// padded to 128 bytes, the chain padded to 128. A DXT chain is cut to the
-/// levels the Xbox stores, and `mip_count` says so.
+/// the Xbox form this engine's decoders read: the format kept; an
+/// uncompressed image whose sides are powers of two is swizzled, and only
+/// a single 2D level that is not, of a format the decoders read linear, is
+/// made linear (rows padded to 64 bytes); cube faces padded to 128 bytes,
+/// the chain padded to 128. The Xbox maps swizzle every power-of-two image
+/// outside the HUD and UI cache policies, and an object or structure pass
+/// refuses a linear stage image (`native_render::stage_images`), so a
+/// power-of-two picture made linear would draw nothing there. A DXT chain
+/// is cut to the levels the Xbox stores, and `mip_count` says so.
 pub fn from_pc(pc: &Image) -> Result<Image> {
     let s = Shape::of(pc)?;
     let t = texel(pc.format)?;
@@ -516,7 +520,7 @@ pub fn from_pc(pc: &Image) -> Result<Image> {
         return Err(Error::Invalid("bitmap format has no Xbox form"));
     }
     let levels = if dxt { s.levels.min(stored_dxt_levels(s.w, s.h)) } else { s.levels };
-    let linear = !dxt && has_linear_form(pc.format) && levels == 1 && s.faces == 1 && s.d == 1;
+    let linear = !dxt && !s.pow2() && has_linear_form(pc.format) && levels == 1 && s.faces == 1 && s.d == 1;
     let swizzled = !dxt && !linear;
     if swizzled && !s.pow2() {
         return Err(Error::Invalid("bitmap image can be neither linear nor swizzled (not a power of two)"));

@@ -166,7 +166,7 @@ fn bitmaps_go_to_vista_and_back() {
 
 #[test]
 fn a_widened_format_is_written_with_its_bytes() {
-    // A single A4R4G4B4 level: linear on the Xbox, A8R8G8B8 on Vista.
+    // A single A4R4G4B4 level: swizzled on the Xbox, A8R8G8B8 on Vista.
     let x = pc_bitmap::from_pc(&picture(4, 4, PixelFormat::Argb4444, 0, 32)).unwrap();
     let pixels = x.pixels.clone();
     let xbox = bitmap(&[(x, pixels.clone())]);

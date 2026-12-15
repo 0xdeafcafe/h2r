@@ -1,6 +1,6 @@
 # A Halo 2 Vista map as an Xbox map (`pc-tags::import`)
 
-Status: Partly built. The owner's two Vista multiplayer maps import whole and build as Xbox-layout maps that read back. Both load in the game, reach gameplay and draw their level; the sky does not draw ([In the game](#in-the-game)). Shaders no rule fits are approximated, lightmap pages are quantised to their palettes, and tags only Vista's shared map holds are left out.
+Status: Partly built. The owner's two Vista multiplayer maps import whole and build as Xbox-layout maps that read back. Both load in the game, reach gameplay and draw their level; whether the sky draws with own pictures laid out swizzled is not yet seen ([In the game](#in-the-game)). Shaders no rule fits are approximated, lightmap pages are quantised to their palettes, and tags only Vista's shared map holds are left out.
 Code: `crates/formats/pc-tags/src/import.rs` (`VistaImport`, `to_xbox_map`, `to_xbox_map_from`, `to_xbox_map_over_store`, `ImportReport`, `Reached`), `crates/formats/pc-tags/src/import_sounds.rs` (`settle`, `Settled`), `crates/formats/pc-tags/src/import_shaders.rs` (`to_xbox_shader`, `nearest_template`, `How`, `Usual`, `Learned`). `crates/apps/h2-tools/src/cache_import.rs` (`h2 cache import`), `crates/apps/ark-install/src/vista.rs` (the `halo2-vista` converter of `h2 import`). Tests: `crates/formats/pc-tags/src/import_tests.rs`, `crates/formats/pc-tags/src/import_sounds_tests.rs`, `crates/formats/pc-tags/src/import_shaders_tests.rs`.
 Switch: none.
 
@@ -308,7 +308,26 @@ holding both imported levels, driven with `game.load` and
 | Phase `gameplay`, 90 ticks | yes; no panic, no unmapped read | yes |
 | HUD, first-person weapon | draw | draw |
 | The level's own geometry | draws, textured and lightmapped; no material rejected | draws; 274 of 276 materials (2 rejected: "stage 0 bitmap is a linear texture"), 2 parts of one cluster have no opaque program |
-| The sky | does not draw: its shader has no pass the renderer takes | does not draw, the same |
+| The sky | does not draw: its dome's own stage picture was linear ([Linear pictures](#linear-pictures)) | does not draw, the same |
+
+### Linear pictures
+
+The levels above were built when `pc_bitmap::from_pc` laid every
+one-level uncompressed picture out linear. A level's sky dome borrows a
+store `shad` whose stage 2 names a picture the Vista map owns, a single
+power-of-two X8R8G8B8 level, so it went linear. The object pass refuses a
+linear stage image (`crates/engine/native-render/src/stage_images.rs`,
+`decode`), the dome's layer-15 pass does not compile, and its part has no
+draw. The plan then meets only the camouflage and overlay parts compiled
+over every part of the model in that layer, and names the cause
+`LayerPlanRefusal::Shader` ("pass 0: Shader" in the gap line,
+`crates/engine/native-render/src/object_program_gpu.rs`,
+`plan_layer_record`), not the compile refusal. The two rejected materials
+of the second level are the same cause.
+
+`from_pc` lays out a power-of-two picture swizzled and only a
+non-power-of-two one linear, as the Xbox maps do outside the HUD and UI
+([pc-bitmaps.md](../tags/pc-bitmaps.md#layout-on-the-xbox)).
 
 ## Not verified
 
@@ -316,6 +335,7 @@ holding both imported levels, driven with `game.load` and
 - Why a re-slotted `shad` differs from the store's of the same name, and whether it draws the same.
 - Whether a refitted or approximated `shad` renders right on the Xbox engine.
 - Whether a settled own sound plays in the game.
+- Whether the sky and the two rejected materials draw with their pictures swizzled: the levels have not been built and loaded again.
 
 ## Related
 
