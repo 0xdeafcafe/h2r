@@ -265,6 +265,7 @@ impl Bar {
             "label": self.label,
             "count": self.count,
             "capacity": self.capacity,
+            "opens": super::table::Opens::of(self.count).id(),
             "open": self.open,
             "element": self.element.as_ref().map(|(i, _)| *i),
             "element_text": self.element.as_ref().map(|(_, text)| text.clone()),
@@ -517,6 +518,7 @@ mod tests {
             Buttons { add: full, insert: full, duplicate: full, delete: None, delete_all: None }
         );
         assert_eq!(bar.json()["position"], "1 of 2");
+        assert_eq!(bar.json()["opens"], "chips");
         assert_eq!(bar.json()["buttons"]["delete"], Value::Null);
 
         shown.set_open(weap, "parts", true);

@@ -376,3 +376,43 @@ fn a_rows_reset_puts_the_file_value_back() {
     app.dispatch(Action::Undo);
     assert_eq!(speed(&app), 4.0, "the reset is one step");
 }
+
+/// `tag.table` reads a page of a list's element table with its head: the
+/// count and room, where its changes are kept and why each command is
+/// off. A sort and a filter keep the real indices; `compare` lays two
+/// elements side by side; a bad sort or compare is refused.
+#[test]
+fn table_reads_a_page_with_its_head() {
+    let t = Temp::new("form-table");
+    let (mut app, mut api, weap) = weapon(&t);
+    let parts = |extra: Value| {
+        let mut p = json!({"tag": weap, "path": "parts"});
+        for (k, v) in extra.as_object().unwrap() {
+            p[k] = v.clone();
+        }
+        p
+    };
+    let v = call(&mut api, &mut app, m::TAG_TABLE, parts(json!({})));
+    assert_eq!((v["count"].clone(), v["matched"].clone()), (json!(2), json!(2)));
+    assert_eq!(v["opens"], "chips");
+    assert_eq!(v["columns"], json!(["item", "value"]));
+    assert_eq!(v["rows"][0]["title"], "kit");
+    assert_eq!(v["rows"][1]["cells"][1], 9);
+    assert_eq!(v["head"], "2 elements \u{b7} full (2 of 2)");
+    assert_eq!(v["destination"], "export_map");
+    assert_eq!(v["full"], true);
+    assert!(v["commands"]["add"].as_str().unwrap().contains("full"));
+    assert_eq!(v["commands"]["delete"], Value::Null);
+    assert_eq!(v["index_fields"], json!([]));
+
+    let sorted = call(&mut api, &mut app, m::TAG_TABLE, parts(json!({"sort": "-value"})));
+    assert_eq!(sorted["rows"][0]["index"], 1, "a sort keeps the real indices");
+    let found = call(&mut api, &mut app, m::TAG_TABLE, parts(json!({"filter": "=9"})));
+    assert_eq!((found["matched"].clone(), found["rows"][0]["index"].clone()), (json!(1), json!(1)));
+    let compared = call(&mut api, &mut app, m::TAG_TABLE, parts(json!({"compare": [0, 1]})));
+    assert_eq!(compared["compare"]["differing"], 2);
+    for bad in [json!({"sort": "nope"}), json!({"compare": [0, 5]}), json!({"columns": ["nope"]})] {
+        assert_eq!(code_of(api.call(&mut app, m::TAG_TABLE, parts(bad.clone()))), code::INVALID_PARAMS, "{bad}");
+    }
+    assert!(!app.is_dirty(), "a table only reads");
+}

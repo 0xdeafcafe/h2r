@@ -393,6 +393,7 @@ pub mod method {
     pub const TAG_BLOCK_MOVE: &str = "tag.block.move";
     pub const TAG_REFERENCE: &str = "tag.reference";
     pub const TAG_FORM: &str = "tag.form";
+    pub const TAG_TABLE: &str = "tag.table";
     pub const TAG_BROWSE: &str = "tag.browse";
     pub const TAG_RESOURCES: &str = "tag.resources";
     pub const TAG_EXPORT: &str = "tag.export";
