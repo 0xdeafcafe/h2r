@@ -320,6 +320,24 @@ index are the guest's. `Bsp::from_wide` refuses a surface with the
 breakable flag (`SURFACE_BREAKABLE`, 8) by name
 (`geo: surface: breakable <index>`).
 
+So a twin cannot carry a retail map's glass: its writer clears the flag
+and the pane is solid for good. Keeping the flag in the block would not
+make it breakable, because every step that breaks a pane or skips a broken
+one reads the guest's copy of the surface or the hit:
+
+| Step | Reads | On a wide map |
+|---|---|---|
+| A shot or contact breaks a pane | J's record `+0x58` (the surface's breakable byte), and `0x1da550` for a contact whose polygon has flag `0x08` (the surface's `+5` byte through `[bsp + 0x2c]`) | J writes none for a wide hit, and a type 7 polygon has no flags |
+| The queries skip a broken pane | the mask `0x4ed280` by the surface's byte, under the breakable count and mask the caller passes | the wide queries pass no mask |
+| Havok skips a broken pane | the key filter `0x1ef451` on a type 1 key; the second program (`+0x204`, the breakable surfaces' MOPP) | the key pass keeps every type 7 key; the twin orphans the second program |
+| Map reset makes every pane whole | `0x183ec0` fills the mask; `0x185630` and `0x1ef6d0` loop over the guest surfaces | the guest surfaces are empty |
+
+Carrying them is its own slice: the wide hit, the polygon and the queries
+each take the wide surface's breakable byte, the mask stays the guest's.
+`h2 maps widen` prints how many surfaces it made solid per structure
+(`N breakable surfaces made solid`), and the disc test
+`every_disc_structure_twins_its_collision` totals them over the disc.
+
 Three lifted readers do not take such a hit as it is
 ([geometry id sinks](notes/2026-12-14-geometry-id-sinks.md)), and W3 answers each in Rust:
 
@@ -717,7 +735,6 @@ stay lifted. The builder reads the guest's BSP, so a wide map's
 - `twin::write` with the real collision writer runs only through
   `h2 maps widen`: the unit tests give it a stand-in, and the disc test
   runs the writer on each `sbsp` but not the whole twin.
-- A breakable surface is solid on a twin: the writer clears its flag.
 - Frame time, collision cost and memory on a Halo 3 level at run time.
 - That a wide BSP's leaf ids index the structure's own leaf table
   (`[structure+0x30]`), as R's leaf list and J's locations take them:
