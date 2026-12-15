@@ -488,7 +488,7 @@ impl super::App {
         let Some(metadata) = scan.inspection() else { return };
         let container = metadata["container"].as_str().unwrap_or("").to_owned();
         let name = metadata["name"].as_str().unwrap_or("").to_owned();
-        let id = format!("campaign-evolved:{}", json!([scan.id(),container,name]));
+        let id = format!("campaign-evolved:{}", json!([container,name]));
         let source = super::assets::SourceAsset {
             id: id.clone(), package: String::new(), key: None,
             view: super::assets::SourceView::CampaignEvolved { scan: scan.id(), container, name, metadata },
