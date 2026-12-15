@@ -475,6 +475,27 @@ Notes on some:
   and read-only notes, how a change reaches the game (`Changes are
   saved with the map.` with no game), and the search budget's sentence
   last when the walk stopped. The datum and address are not in it.
+  `location` is the tab's view of the tag (`app/tag_view.rs`), null for
+  a tag no tab has shown: `{address, lens, selected, path_bar, top_row,
+  scroll, class, own_first, drawer, widths, panes}`, `selected` the
+  selected row's address `{tag, path, at, len}`, `path_bar` the path
+  bar's crumbs as drawn and `top_row` the path of the form's topmost
+  visible row they name, `scroll` each pane's (`form`, `outline`,
+  `aside`), `class` the width class (`narrow`, `medium`, `wide`), and
+  `panes` each pane's rectangle as last drawn
+  ([tag-editing.md](../tag-editing.md#one-view-per-tab)).
+- **The outline.** `tag.outline {tag?, at?, own_first?}` answers one
+  level of the tag page's outline (`ui/tags/outline.rs`): with no `at`
+  the sections, the type's own first while `own_first` (the tab's
+  switch by default); with `at`, a node's `key` (`s:item`, `b:parts`,
+  `el:parts`), its children: a section's blocks and its folded
+  `Empty lists` and `Unnamed` nodes, a block's shown element, an
+  element's own blocks. The result is `{tag, own_first, at, nodes}`,
+  each node `{key, depth, kind, label, count, open, marked, path}`:
+  `kind` one of `section`, `block`, `element`, `unnamed`, `empty`;
+  `count` the fields of a section or the elements of a block; `marked`
+  unsaved changes inside; `path` where a click takes the form. It only
+  reads; a key not in the outline is refused.
 - **Field search.** `tag.find {tag, query?, path?, changed?, unnamed?,
   ranked?, limit?}` returns the fields the panel's filter row finds
   (`fields::find`): `{hits: [{path, breadcrumbs, label, type, value,

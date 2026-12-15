@@ -24,7 +24,7 @@ The words, one each across the window and the guide:
 | Documents | the two homes, then open editors | one row: the **World** \| **Tags** switch between the two homes at its left ([studio-redesign.md](studio-redesign.md#two-homes)), a divider, then the tag and tool tabs. The home shown and the document in front are raised with an accent rule. The Scenarios picker is in the bar's Content menu |
 | Chain | your path | breadcrumbs for followed links at the right end of the document row (`ui/chain_row.rs`, drawn by `ui/document_tabs.rs`). The level tab represents the root scenario |
 | Here | the Scenario home, or the Tags home | the scenario viewport, or the tag tree of every map and package |
-| Bench | one asset | the active editor. A tag of the open level stands beside the [Scenario tags column](#map-tags-column); tag forms include the head's write chip, view row and search, a preview, Links and the fields |
+| Bench | one asset | the active editor. A tag page is the whole Bench: the head's write chip and **Save**, the view row and search, the path bar, then the outline, the fields and the aside by width ([tag-editing.md](tag-editing.md#the-tag-sheet)) |
 | Drawer | work waiting or running | Jobs (background tasks and logs), Pending edits (the edits not yet in the game, and generation), Problems, Console, Imports (Halo 1 and 3 conversions, [imports.md](imports.md)) |
 
 ## The window
@@ -50,8 +50,8 @@ The words, one each across the window and the guide:
 **View → Layout** and **View → Panels** control the layout ([Docking](#docking)): three
 fixed regions (the page, the side panel at its left or right, the drawer),
 a layout kept per workspace, and the lock that keeps it as it is. While the
-layout is editable, drag a divider to size the side panel or the drawer; the
-Scenario tags column beside a tag has a grip of its own.
+layout is editable, drag a divider to size the side panel or the drawer; a tag page's outline
+and aside have grips of their own.
 
 ### Where each kind of item goes
 
@@ -332,8 +332,9 @@ The World's tools sit on the side panel's **rail** (`rail_tools`,
 ([agent-api-workspace.md](agent-api/agent-api-workspace.md#layout)).
 
 While a tag of an open level is on the Bench, the World and the tag tree take
-no room (`ui/frame.rs` `parks_home`): the editor has the width, with the
-[Scenario tags column](#map-tags-column) as its navigator. The game, the camera
+no room (`ui/frame.rs` `parks_home`): the editor has the width; Back, Forward
+and their history menu, and the **Scenario tags** tool (Cmd+L), are its
+navigators. The game, the camera
 and the selection are untouched, so going back to the level finds them as they
 were, and a parked World releases captured input.
 
@@ -372,13 +373,12 @@ stack use the full work area. The Drawer uses the space above its row when it is
 | a bench of [benches.md](benches.md) (design) | its destination's link is in front |
 | how to fill it | nothing open |
 
-The Scenario home's **Scenario tags** tool shows the tags of the current map, and
-the Scenario tags column beside a tag on the Bench
+The Scenario home's **Scenario tags** tool shows the tags of the current map
 ([Scenario tags](#map-tags), `ui::frame::show_map_tags`). **Content → Tag library**
 or the **Tags** tab opens the Tags home while the map stays open; the
 **Scenario** tab or **Go → World** goes back to the scenario.
-In a map Cmd+L shows or hides the Scenario tags column beside a tag, and
-switches the Scenario home between **Scenario tags** and **Outliner** elsewhere;
+In a map Cmd+L switches the Scenario home between **Scenario tags** and
+**Outliner**;
 outside a map it opens the Tags home.
 
 The chain and the app stay in step (`App::sync_bench`, once a frame): one
@@ -603,7 +603,7 @@ each level in the session.
 |---|---|
 | Width | Tools take a quarter of the room, bounded to 340–420 points. On narrower windows the Outliner can shrink to 256 points including the tool rail. The viewport keeps 260 where space permits (`level_panel::width`) |
 | Resize | Drag the divider. A share asked for (`chain.layout {here}`, the backtick key) replaces a dragged width |
-| Kept | The session keeps the layout, with the Scenario tags column's width and the tag sheet's aside (`Frame::widths`, `app/restore.rs`) |
+| Kept | The session keeps the layout and whether the tag sheet's aside is folded (`Frame::widths`, `app/restore.rs`); each tag tab keeps its own pane widths (`app/tag_view.rs`) |
 
 | Tool | In the column |
 |---|---|
@@ -653,17 +653,6 @@ tag is one row of it.
 filters, and answers the groups
 ([agent-api-workspace.md](agent-api/agent-api-workspace.md)).
 
-### Map tags column
-
-While a tag of the open level (not its scenario) is on the Bench, the same
-list stands at the Bench's left, 260 points wide (`ui/sidebar_tags.rs`
-`map_tags_column`, the window `bench-map-tags`): **Scenario tags** and the count,
-the path filter, the row of type chips and the groups, sharing the Scenario tags tool's
-filters. The tag in front is its selected row. The column narrows, down to
-180 points, to keep 420 points for the tag beside it, and shows while the
-Bench has room for both; its close button or Cmd+L hides it, and
-Cmd+L shows it again.
-
 ### Tag hover card
 
 Use `h1` or `h3` at the start of a search in Scenario tags or the Library
@@ -692,7 +681,7 @@ VS Code:
 
 | Gesture | Tab |
 |---|---|
-| Click in a tag list (Scenario tags, the Scenario tags column, the Tags home, a Links row) | The **preview** tab: its name faint with a dotted rule; the next preview takes its place (`App::frame.tab_open`, `Tabs::open_tag`) |
+| Click in a tag list (Scenario tags, the Tags home, a Links row) | The **preview** tab: its name faint with a dotted rule; the next preview takes its place (`App::frame.tab_open`, `Tabs::open_tag`) |
 | Double-click, **Keep open** on the tab's menu, a double-click on the tab, an edit of the tag | The tab is kept: the next preview opens a tab of its own (`App::pin_doc`) |
 | Cmd/Ctrl-click, middle-click (a list row, a Links row, a reference's **Open**) | A kept tab just after the front one; the front stays (`App::open_tag_beside`, `Action::OpenTagBeside`) |
 
