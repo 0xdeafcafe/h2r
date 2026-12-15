@@ -1298,6 +1298,10 @@ fn import_map(r: &Request, shared: &Shared, store: &mut Store, glyphs: &mut Weap
         say(line.line());
         return Ok(line);
     }
+    if source.level == LevelKind::Campaign {
+        // A campaign level takes minutes and says its line only when done.
+        say(format!("{}: converting, a campaign level takes several minutes", source.stem));
+    }
     let map_started = Instant::now();
     let mut set = indexed_set(r.source(), &source.stem, &mut run.bitmaps, say)?;
     let (campaign, menu) = if source.level == LevelKind::Campaign {
