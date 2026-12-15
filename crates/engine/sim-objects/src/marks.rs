@@ -11,8 +11,9 @@
 //! the address of a slot's mark from it ([`Marks::at`]), never from a
 //! number of its own.
 //!
-//! [`Marks::RETAIL`] is retail's storage, which the lifted readers that
-//! remain also use. A larger pool ([`crate::limits::ObjectLimits`]) needs
+//! [`Marks::RETAIL`] is retail's storage; no lifted code reads or writes
+//! the marks (the last readers are typed kernels in
+//! [`crate::mark_walks`]). A larger pool ([`crate::limits::ObjectLimits`]) needs
 //! its marks elsewhere: whoever sizes the pool allocates them and calls
 //! [`install`]; the in-use byte and the generation stay at retail's
 //! addresses. [`current`] is what the entries pass to the kernels.

@@ -1,4 +1,4 @@
-//! The ten typed entries against their lifted bodies (`crate::lifted_diff`;
+//! The eleven typed entries against their lifted bodies (`crate::lifted_diff`;
 //! needs `H2_XBE`, else each differential passes without running), over
 //! seeded worlds. Every guest callee is a stub on both sides, the type
 //! slots and the collector's passes at addresses the world's tables name;
@@ -144,6 +144,10 @@ fn retail_esp(target: u32) -> u32 {
         mark_walks::ATTACH => STACK - mark_walks::MARKER_CHILDREN_LOOP_FRAME - 0xc - 4,
         mark_walks::CONE_FLOOD => AIM_S - 0x10 - 0x1c - 4,
         mark_walks::AIM_CANDIDATE => AIM_S - 0x10 - 0x2c - 4,
+        mark_walks::WORLD_POSITION | mark_walks::PLAYER_NEXT | mark_walks::SWITCH_PLAYER | mark_walks::SWITCH_AFTER => SWITCH_T - 4,
+        mark_walks::SET_POSITION => SWITCH_T - 0xc - 4,
+        mark_walks::POINT_TEST | mark_walks::SWITCH_MOVE => SWITCH_T - 0x10 - 4,
+        mark_walks::UNIT_PLACEMENT => SWITCH_T - 8 - 4,
         t => panic!("no retail ESP for {t:#x}"),
     }
 }
@@ -794,4 +798,116 @@ fn the_typed_aim_candidates_matches_1a54a0() {
 
 fn aim_candidates_fn(cx: Cx) -> EntryFuture {
     Box::pin(aim_candidates_entry(cx))
+}
+
+fn players_bsp_switch_fn(cx: Cx) -> EntryFuture {
+    Box::pin(players_bsp_switch_entry(cx))
+}
+
+/// `14b6a0`'s player globals, scenario, its switch records, points and
+/// other points, and the player rows (`0x21c` each).
+const SWITCH_GLOBALS: u32 = 0x0060_e000;
+const SCENARIO_AT: u32 = 0x0060_e100;
+const SWITCHES: u32 = 0x0060_e200;
+const SWITCH_POINTS: u32 = 0x0060_e400;
+const OTHER_POINTS: u32 = 0x0060_e600;
+const SWITCH_ROWS: u32 = 0x0062_0000;
+const SWITCH_ROW: u32 = 0x21c;
+/// `14b6a0`'s `T`.
+const SWITCH_T: u32 = STACK - mark_walks::BSP_SWITCH_FRAME;
+
+#[test]
+fn the_typed_players_bsp_switch_matches_14b6a0() {
+    let mut r = Rng::new(0x0014_b6a0);
+    // No switch pending, a switch with no shift and one player, a shift
+    // that moves, the other players placed.
+    let mut reached = [0usize; 4];
+    for case_no in 0..1500 {
+        let mut w = world();
+        let generation = r.next();
+        put(&mut w, VISIT_ACTIVE, r.next());
+        put(&mut w, VISIT_ACTIVE + 4, generation);
+        for slot in 0..8 {
+            let marked = if r.next() % 5 == 0 { generation.wrapping_add(1) } else { r.next() };
+            put(&mut w, VISIT_MARKS + 4 * slot, marked);
+            let parent = if slot > 0 && r.next() % 3 == 0 { handle(r.next() % slot) } else { NONE };
+            put(&mut w, body(slot) + 0x14, parent);
+        }
+        let switch = r.pick(&[0xffff, 0, 1, 1]);
+        let count = r.pick(&[0, 1, 2, 4, NONE]);
+        put(&mut w, guest_layout::global::PLAYER_GLOBALS.base, SWITCH_GLOBALS);
+        put(&mut w, SWITCH_GLOBALS, count);
+        put(&mut w, SWITCH_GLOBALS + 0xa4, switch | (r.next() << 16));
+        put(&mut w, SWITCH_GLOBALS + 0xa8, (0xec00 << 16) | r.pick(&[0, 1, 2]));
+        put(&mut w, guest_layout::global::SCENARIO.base, SCENARIO_AT);
+        put(&mut w, SCENARIO_AT + 0x134, SWITCHES);
+        put(&mut w, SCENARIO_AT + 0x1e4, SWITCH_POINTS);
+        put(&mut w, SCENARIO_AT + 0x10c, OTHER_POINTS);
+        // Switch records 0 and 1, 14 bytes each: `+0` an other point (no
+        // none: retail reads it unchecked), `+6`..`+c` points or none.
+        for k in 0..14 {
+            let v = if k % 7 == 0 { r.pick(&[0, 1, 2]) } else { r.pick(&[0xffff, 0, 1, 2]) };
+            put16(&mut w, SWITCHES + 2 * k, v as u16);
+        }
+        // Points 0 to 2 of each table.
+        for k in 0..3 * 0x38 / 4 {
+            putf(&mut w, SWITCH_POINTS + 4 * k, r.float());
+        }
+        for k in 0..3 * 0x44 / 4 {
+            putf(&mut w, OTHER_POINTS + 4 * k, r.float());
+        }
+        put(&mut w, 0x0046_86c4, r.next());
+        putf(&mut w, 0x0045_dbc0, 1.0);
+        put(&mut w, guest_layout::global::PLAYERS.base, PLAYERS_AT);
+        put(&mut w, PLAYERS_AT + 0x24, SWITCH_ROW);
+        put(&mut w, PLAYERS_AT + 0x44, SWITCH_ROWS);
+        put(&mut w, PLAYERS_AT + 0x38, r.pick(&[0, 1, 3, 3]));
+        put(&mut w, PLAYERS_AT + 0x48, PLAYER_BITS);
+        put(&mut w, PLAYER_BITS, r.next() & 7);
+        for row in 0..3 {
+            put(&mut w, SWITCH_ROWS + row * SWITCH_ROW + 0x2c, if r.next() % 4 == 0 { NONE } else { handle(r.next() % 8) });
+            junk(&mut w, SWITCH_ROWS + row * SWITCH_ROW + 0x28, 4, &mut r);
+        }
+        junk(&mut w, SWITCH_T + 0x10, 0x3c, &mut r);
+        let t = SWITCH_T;
+        let world_position = Stub { effect: Some((t + 0x20, r.float().to_bits())), second: Some((t + 0x24, r.float().to_bits())), ..Stub::new(mark_walks::WORLD_POSITION, 0, 0, r.next()) };
+        let tests = leak((0..6).map(|_| Answer { eax: r.pick(&[0, 0, 1, 0x100, 0x101]), effect: Some((t + 0x30, r.float().to_bits())) }).collect());
+        let nexts = leak(
+            (0..4)
+                .map(|i| Answer { eax: if i < 3 && r.next() % 4 != 0 { 1 } else { 0x200 }, effect: Some((t + 0x34, (0xec00 << 16) | r.pick(&[0, 1, 2]))) })
+                .collect(),
+        );
+        let stubs = [
+            world_position,
+            Stub::new(mark_walks::SET_POSITION, 3, 12, r.next()),
+            Stub { script: tests, ..Stub::new(mark_walks::POINT_TEST, 4, 16, 0) },
+            Stub { effect: Some((t + 0x18, r.float().to_bits())), second: Some((t + 0x2c, r.float().to_bits())), ..Stub::new(mark_walks::UNIT_PLACEMENT, 2, 8, r.next()) },
+            Stub { script: nexts, ..Stub::new(mark_walks::PLAYER_NEXT, 0, 0, 0) },
+            Stub::new(mark_walks::SWITCH_PLAYER, 0, 0, r.next()),
+            Stub::new(mark_walks::SWITCH_MOVE, 4, 16, r.next()),
+            Stub::new(mark_walks::SWITCH_AFTER, 0, 0, r.next()),
+        ];
+        let rows: Vec<(u32, u32)> = (0..3).map(|row| (SWITCH_ROWS + row * SWITCH_ROW + 0x28, 4)).collect();
+        let mut watch = vec![(VISIT_MARKS, 0x20), (VISIT_ACTIVE, 8), (SWITCH_GLOBALS + 0xa4, 4), (t + 0x10, 0x3c)];
+        watch.extend(rows);
+        for slot in 0..8 {
+            watch.push((body(slot) + 0x14, 4));
+        }
+        let case = Case { point: points::PLAYERS_BSP_SWITCH.base, writes: &w, regs: regs(), stack: &[], stubs: &stubs, watch: &watch };
+        let name = format!("14b6a0 case {case_no}");
+        let calls = both(&name, &case, &players_bsp_switch_fn);
+        let moved = calls.iter().any(|c| c.target == mark_walks::SET_POSITION);
+        let placed = calls.iter().any(|c| c.target == mark_walks::UNIT_PLACEMENT);
+        reached[if switch == 0xffff {
+            0
+        } else if placed {
+            3
+        } else if moved {
+            2
+        } else {
+            1
+        }] += 1;
+        assert_eq!(calls.last().map(|c| c.target), Some(mark_walks::SWITCH_AFTER), "{name}: 152340 ends the pass");
+    }
+    assert!(reached.iter().all(|&n| n > 50), "the cases reach every path ({reached:?})");
 }

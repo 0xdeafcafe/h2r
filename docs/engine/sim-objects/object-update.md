@@ -306,14 +306,15 @@ each object it reaches with it. Retail's layout (`b67c0` clears all
 0x4e0300       [OBJECTS], then the structure globals to 0x4e0340
 ```
 
-No reader checks the index: it is the handle's low 16 bits, so a slot at
-2,048 or above would overwrite `[0x4e0300]`. `sim_objects::marks` owns
+Retail's readers do not check the index: it is the handle's low 16 bits,
+so in retail's array a slot at 2,048 or above would overwrite
+`[0x4e0300]`. `sim_objects::marks` owns
 where the marks are:
 
 | Item | What it is |
 |---|---|
 | `Marks { active, generation, base, slots }` | one placement; `at(handle)` is `base + 4 * (handle & 0xffff)`, `None` past `slots` |
-| `Marks::RETAIL` | `0x4de300`, 2,048 slots: what the lifted readers use too |
+| `Marks::RETAIL` | `0x4de300`, 2,048 slots: retail's array |
 | `Marks::sized(base, &limits)` | `limits.slots` marks at `base`; the in-use byte and the generation stay at retail's addresses |
 | `install(m)`, `current()`, `reset()` | the placement the entries hand the kernels; `install` refuses (`marks::Refusal`) more than `0x7fff` slots, more than 2,048 in retail's array, an unaligned or wrapping array, or one that overlaps `0x4de2f8..0x4e0340` |
 | `at_or_gap(m, handle, walk)` | a reader's mark address; past the array a gap (logged once per walk) and `None`, which the walk treats as marked |
@@ -330,9 +331,9 @@ placement:
 | view object rows | `1320f0` | `render_bridge::native_scene_lists::object_rows` |
 | AI clump marks | `263210`, `269250`..`26a740` | `sim_ai::clumps::{upkeep::mark, membership::visit}` |
 | entry J's render sample | | `engine::sim_lightmap::VisitMarks` |
-| cluster objects, mark object, marker children, aim candidates | `bb430`, `bec70`, `13c5a0`, `1a54a0` | `sim_objects::mark_walks` (typed entries in `sim_bridge::sim_object_callouts`; [lifted-to-rust-map.md](../sim-bridge/lifted-to-rust-map.md), "Marks readers") |
+| cluster objects, mark object, marker children, aim candidates, players' BSP pass | `bb430`, `bec70`, `13c5a0`, `1a54a0`, `14b6a0` | `sim_objects::mark_walks` (typed entries in `sim_bridge::sim_object_callouts`; [lifted-to-rust-map.md](../sim-bridge/lifted-to-rust-map.md), "Marks readers") |
 
-Still lifted, at retail's array: the players' BSP pass `14b6a0`. Until it is ported no slot at 2,048 or above may exist.
+No lifted code reads or writes the marks array.
 
 `sim_collision::layout::OBJECT_MARKS` and `OBJECT_MARK_SLOTS` name
 retail's array for the kernels' tests; the kernels take the array and the

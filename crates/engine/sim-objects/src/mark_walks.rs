@@ -11,6 +11,7 @@
 //! | [`mark_object`] | `(object: eax) -> al`; `ret` | `esi` | none |
 //! | [`marker_children`] | `(object: esi, name: eax, a, b) -> eax`; `ret 8` | `70`, then `ebp`, `ebx`, `edi` | `b8d30`, `b9a90`, `b8ee0` |
 //! | [`aim_candidates`] | `(params, cluster, point, direction, a, candidates, b) -> eax`; `ret 1c` | the probe's `2410`, then `ebp`, `edi`, `ebx`, `esi` | `14a6d0`, `1a56c0` (`bb430` and `16bc00` run as Rust) |
+//! | [`players_bsp_switch`] | `()`; `ret` | `3c`, then `ebx`, `ebp`, `esi`, `edi` | `b9dd0`, `b75a0`, `168f40`, `df5f0`, `6b380`, `1c7e70`, `14e0f0`, `152340` (`16bc00` runs as Rust) |
 //!
 //! A slot past the marks is a gap (logged once per walk) and counts as
 //! marked: the object is skipped and nothing is written past the array.
@@ -51,7 +52,21 @@ pub const DETACH: u32 = points::OBJECT_UNPARENT.base;
 pub const ATTACH: u32 = points::OBJECT_ATTACH.base;
 
 /// Every fixed guest function the kernels call.
-pub const GUEST_CALLS: [u32; 5] = [MARKER_TRANSFORMS, DETACH, ATTACH, CONE_FLOOD, AIM_CANDIDATE];
+pub const GUEST_CALLS: [u32; 13] = [
+    MARKER_TRANSFORMS,
+    DETACH,
+    ATTACH,
+    CONE_FLOOD,
+    AIM_CANDIDATE,
+    WORLD_POSITION,
+    SET_POSITION,
+    POINT_TEST,
+    UNIT_PLACEMENT,
+    PLAYER_NEXT,
+    SWITCH_PLAYER,
+    SWITCH_MOVE,
+    SWITCH_AFTER,
+];
 
 /// The objects array's data pointer.
 const DATA: u32 = 0x44;
@@ -471,6 +486,270 @@ pub async fn aim_candidates<H: Callout>(h: &mut H, marks: &Marks, entry: u32, ec
     candidates
 }
 
+/// `14b6a0`'s frame below `E`: `sub esp, 3c`, `ebx`, `ebp`, `esi`, `edi`.
+/// Its `T` is `E - BSP_SWITCH_FRAME`; every call is made there.
+pub const BSP_SWITCH_FRAME: u32 = 0x4c;
+/// `b9dd0 (object: eax, out: esi)`; `ret`: the object's world position.
+pub const WORLD_POSITION: u32 = points::OBJECT_WORLD_POSITION.base;
+/// `b75a0 (position: eax, forward: ecx, up: edx; object, a, b)`; `ret c`.
+pub const SET_POSITION: u32 = points::CREATURE_PROBE_OBJECT_POSITION.base;
+/// `168f40 (flags, point, a, b) -> al`; `ret 10`: the point is in the
+/// world's solid (and nudged).
+pub const POINT_TEST: u32 = points::COLLISION_POINT_TEST.base;
+/// `df5f0 (unit: eax, out: ecx; a, height)`; `ret 8`.
+pub const UNIT_PLACEMENT: u32 = points::UNIT_PLACEMENT.base;
+/// `6b380 (iterator: esi) -> al`; `ret`: the next player.
+pub const PLAYER_NEXT: u32 = points::PLAYER_ITERATOR_NEXT.base;
+/// `1c7e70 (player: eax, bsp: edi)`; `ret`.
+pub const SWITCH_PLAYER: u32 = points::PLAYERS_BSP_SWITCH_PLAYER.base;
+/// `14e0f0 (player, unit, point, facing)`; `ret 10`.
+pub const SWITCH_MOVE: u32 = points::PLAYERS_BSP_SWITCH_MOVE.base;
+/// `152340`; `ret`.
+pub const SWITCH_AFTER: u32 = points::PLAYERS_BSP_SWITCH_AFTER.base;
+/// The player globals' pending switch (`i16`, none `ffff`) and the
+/// switching player.
+const PENDING_SWITCH: u32 = 0xa4;
+const SWITCHING_PLAYER: u32 = 0xa8;
+/// A player row's size in `14b6a0`'s own index (`imul esi, 21c`) and the
+/// word it clears in every row.
+const PLAYER_ROW: u32 = 0x21c;
+const PLAYER_CLEARED: u32 = 0x2a;
+/// The scenario's switch records (14 bytes), points (`38`, the position
+/// at `+24`) and other points (`44`, the position at `+24`).
+const SCENARIO_SWITCHES: u32 = 0x134;
+const SCENARIO_POINTS: u32 = 0x1e4;
+const SCENARIO_OTHER_POINTS: u32 = 0x10c;
+/// The flags `14b6a0` hands the point test (`push 800005`).
+const POINT_TEST_FLAGS: u32 = 0x0080_0005;
+/// `[45dbc0]`, `1.0`: the lift on the facing point.
+const LIFT: u32 = 0x0045_dbc0;
+/// The loaded structure's word, `1c7e70`'s `edi`.
+const LOADED_BSP: u32 = 0x0046_86c4;
+
+fn f(v: u32) -> f32 {
+    f32::from_bits(v)
+}
+
+/// The position (`+24`) of record `index` (sign-extended) of the scenario
+/// table whose pointer is at `scenario + table`, `size` bytes a record.
+fn scenario_point<H: GuestMem>(h: &H, scenario: u32, table: u32, size: u32, index: u16) -> u32 {
+    let at = h.read_u32(scenario.wrapping_add(table));
+    (index as i16 as i32 as u32).wrapping_mul(size).wrapping_add(at).wrapping_add(0x24)
+}
+
+/// `14b6a0`; `ret`: the players' pass after a structure switch. With the
+/// player globals' pending switch not none, its scenario record (`+8`
+/// the target point, `+6` the source point or else `+0` an other point)
+/// gives a shift; the walk bumps the generation, holds the in-use byte,
+/// and moves each player's unit's root parent not yet marked by the shift
+/// (`b9dd0`, then `b75a0`). With more than one player, the record's
+/// `+a` and `+c` points (each nudged out of the solid by `168f40` until it
+/// says no) and the switching player's unit (`df5f0`) place every other
+/// player (`1c7e70`, `14e0f0`) through the player iterator `6b380`; the
+/// pending switch becomes none. Every player's word `+2a` becomes none
+/// (the slot walk `16bc00` inline), then `152340`; `eax` is its answer.
+/// The locals at `T+13..T+48` are written where retail writes them.
+pub async fn players_bsp_switch<H: Callout>(h: &mut H, marks: &Marks, entry: u32) -> u32 {
+    let t = entry.wrapping_sub(BSP_SWITCH_FRAME);
+    let at = move |k: u32| t.wrapping_add(k);
+    let call = |c: GuestCall| c.reserve(BSP_SWITCH_FRAME);
+    let globals = h.read_u32(global::PLAYER_GLOBALS.base);
+    let pending = h.read_u16(globals.wrapping_add(PENDING_SWITCH));
+    if pending != 0xffff {
+        let players = h.read_u32(global::PLAYERS.base);
+        let player = h.read_u32(globals.wrapping_add(SWITCHING_PLAYER));
+        let scenario = h.read_u32(global::SCENARIO.base);
+        let record = sx16(u32::from(pending))
+            .wrapping_mul(0xe)
+            .wrapping_add(h.read_u32(scenario.wrapping_add(SCENARIO_SWITCHES)));
+        let row = (player & 0xffff).wrapping_mul(PLAYER_ROW).wrapping_add(h.read_u32(players.wrapping_add(PLAYER_DATA)));
+        h.write_u32(at(0x18), scenario);
+        h.write_u32(at(0x14), row);
+        let target = h.read_u16(record.wrapping_add(8));
+        if target != 0xffff {
+            let to = scenario_point(h, scenario, SCENARIO_POINTS, 0x38, target);
+            let source = h.read_u16(record.wrapping_add(6));
+            let from = if source != 0xffff {
+                scenario_point(h, scenario, SCENARIO_POINTS, 0x38, source)
+            } else {
+                scenario_point(h, scenario, SCENARIO_OTHER_POINTS, 0x44, h.read_u16(record))
+            };
+            let shift: [u32; 3] = {
+                let mut sse = Sse::new();
+                std::array::from_fn(|k| {
+                    let k = 4 * k as u32;
+                    sse.sub(f(h.read_u32(to.wrapping_add(k))), f(h.read_u32(from.wrapping_add(k)))).to_bits()
+                })
+            };
+            let generation = h.read_u32(marks.generation).wrapping_add(1);
+            for (k, v) in shift.into_iter().enumerate() {
+                h.write_u32(at(0x2c + 4 * k as u32), v);
+            }
+            h.write_u32(marks.generation, generation);
+            h.write_u8(marks.active, 1);
+            h.write_u32(at(0x40), players);
+            h.write_u32(at(0x48), NONE);
+            loop {
+                let array = h.read_u32(at(0x40));
+                let index = next_index(h, array, h.read_u32(at(0x48)).wrapping_add(1));
+                if index == NONE {
+                    break;
+                }
+                let size = h.read_u32(array.wrapping_add(PLAYER_SIZE));
+                let prow = size.wrapping_mul(index).wrapping_add(h.read_u32(array.wrapping_add(PLAYER_DATA)));
+                h.write_u32(at(0x48), index);
+                if prow == 0 {
+                    break;
+                }
+                let unit = h.read_u32(prow.wrapping_add(PLAYER_UNIT));
+                if unit == NONE {
+                    continue;
+                }
+                let data = h.read_u32(h.read_u32(points::OBJECTS.base).wrapping_add(DATA));
+                let mut root = unit;
+                loop {
+                    let body = h.read_u32(data.wrapping_add((root & 0xffff).wrapping_mul(12)).wrapping_add(8));
+                    let parent = h.read_u32(body.wrapping_add(PARENT));
+                    if parent == NONE {
+                        break;
+                    }
+                    root = parent;
+                }
+                let generation = h.read_u32(marks.generation);
+                let Some(mark) = marks::at_or_gap(marks, root, "players bsp switch 14b6a0") else {
+                    continue;
+                };
+                if h.read_u32(mark) == generation {
+                    continue;
+                }
+                h.write_u32(mark, generation);
+                let position = at(0x20);
+                h.call("players bsp switch b9dd0", call(GuestCall::new(WORLD_POSITION).eax(root).esi(position))).await;
+                {
+                    let mut sse = Sse::new();
+                    for (k, d) in shift.into_iter().enumerate() {
+                        let p = position.wrapping_add(4 * k as u32);
+                        let v = sse.add(f(h.read_u32(p)), f(d)).to_bits();
+                        h.write_u32(p, v);
+                    }
+                }
+                let c = GuestCall::new(SET_POSITION).eax(position).ecx(0).edx(0).args([root, 0, 0]);
+                h.call("players bsp switch b75a0", call(c)).await;
+            }
+            h.write_u8(marks.active, 0);
+        }
+        if h.read_u32(h.read_u32(global::PLAYER_GLOBALS.base)) as i32 > 1 {
+            place_others(h, t, scenario, record, row).await;
+        }
+        let globals = h.read_u32(global::PLAYER_GLOBALS.base);
+        h.write_u16(globals.wrapping_add(PENDING_SWITCH), 0xffff);
+    }
+    let players = h.read_u32(global::PLAYERS.base);
+    let mut index = 0;
+    loop {
+        index = next_index(h, players, index);
+        if index == NONE {
+            break;
+        }
+        let size = h.read_u32(players.wrapping_add(PLAYER_SIZE));
+        let prow = size.wrapping_mul(index).wrapping_add(h.read_u32(players.wrapping_add(PLAYER_DATA)));
+        if prow == 0 {
+            break;
+        }
+        h.write_u16(prow.wrapping_add(PLAYER_CLEARED), 0xffff);
+        index = index.wrapping_add(1);
+    }
+    h.call("players bsp switch 152340", call(GuestCall::new(SWITCH_AFTER))).await.eax
+}
+
+/// `168f40 (800005, T+2c, -1, -1)` until it answers `al` 0.
+async fn nudge<H: Callout>(h: &mut H, t: u32) {
+    loop {
+        let c = GuestCall::new(POINT_TEST).args([POINT_TEST_FLAGS, t.wrapping_add(0x2c), NONE, NONE]).reserve(BSP_SWITCH_FRAME);
+        if h.call("players bsp switch 168f40", c).await.eax & 0xff == 0 {
+            break;
+        }
+    }
+}
+
+/// Three words from `from` to `to`, one at a time.
+fn copy_point<H: GuestMem>(h: &mut H, from: u32, to: u32) {
+    for k in 0..3 {
+        let v = h.read_u32(from.wrapping_add(4 * k));
+        h.write_u32(to.wrapping_add(4 * k), v);
+    }
+}
+
+/// `6b380 (esi T+2c)`: whether the iterator gave a player.
+async fn player_next<H: Callout>(h: &mut H, t: u32) -> bool {
+    let c = GuestCall::new(PLAYER_NEXT).esi(t.wrapping_add(0x2c)).reserve(BSP_SWITCH_FRAME);
+    h.call("players bsp switch 6b380", c).await.eax & 0xff != 0
+}
+
+/// `14b890..14ba4c`: the other players' placement, with more than one
+/// player. `record` is the switch record, `row` the switching player's.
+async fn place_others<H: Callout>(h: &mut H, t: u32, scenario: u32, record: u32, row: u32) {
+    let at = move |k: u32| t.wrapping_add(k);
+    let mut facing = false;
+    h.write_u8(at(0x13), 0);
+    let point = h.read_u16(record.wrapping_add(0xa));
+    if point != 0xffff {
+        let from = scenario_point(h, scenario, SCENARIO_POINTS, 0x38, point);
+        copy_point(h, from, at(0x2c));
+        nudge(h, t).await;
+        copy_point(h, at(0x2c), at(0x20));
+        h.write_u8(at(0x13), 1);
+    }
+    let towards = h.read_u16(record.wrapping_add(0xc));
+    if towards != 0xffff {
+        let from = scenario_point(h, scenario, SCENARIO_POINTS, 0x38, towards);
+        copy_point(h, from, at(0x2c));
+        nudge(h, t).await;
+        let (x, y, z) = (h.read_u32(at(0x2c)), h.read_u32(at(0x30)), h.read_u32(at(0x34)));
+        h.write_u32(at(0x44), z);
+        let lifted = Sse::new().add(f(z), f(h.read_u32(LIFT))).to_bits();
+        facing = true;
+        h.write_u32(at(0x3c), x);
+        h.write_u32(at(0x40), y);
+        h.write_u32(at(0x44), lifted);
+    }
+    let unit = h.read_u32(row.wrapping_add(PLAYER_UNIT));
+    let c = GuestCall::new(UNIT_PLACEMENT).eax(unit).ecx(at(0x2c)).args([at(0x1c), at(0x18)]).reserve(BSP_SWITCH_FRAME);
+    h.call("players bsp switch df5f0", c).await;
+    if h.read_u8(at(0x13)) != 0 {
+        let z = Sse::new().add(f(h.read_u32(at(0x28))), f(h.read_u32(at(0x18)))).to_bits();
+        h.write_u32(at(0x28), z);
+    } else {
+        let c = GuestCall::new(POINT_TEST).args([POINT_TEST_FLAGS, at(0x2c), NONE, NONE]).reserve(BSP_SWITCH_FRAME);
+        if h.call("players bsp switch 168f40", c).await.eax & 0xff != 0 {
+            return;
+        }
+        copy_point(h, at(0x2c), at(0x20));
+    }
+    let players = h.read_u32(global::PLAYERS.base);
+    h.write_u32(at(0x30), players);
+    h.write_u32(at(0x38), NONE);
+    h.write_u32(at(0x34), NONE);
+    if !player_next(h, t).await {
+        return;
+    }
+    loop {
+        let globals = h.read_u32(global::PLAYER_GLOBALS.base);
+        let player = h.read_u32(at(0x34));
+        if player != h.read_u32(globals.wrapping_add(SWITCHING_PLAYER)) {
+            let c = GuestCall::new(SWITCH_PLAYER).eax(player).edi(h.read_u32(LOADED_BSP)).reserve(BSP_SWITCH_FRAME);
+            h.call("players bsp switch 1c7e70", c).await;
+            let facing_at = if facing { at(0x3c) } else { 0 };
+            let unit = h.read_u32(h.read_u32(at(0x14)).wrapping_add(PLAYER_UNIT));
+            let c = GuestCall::new(SWITCH_MOVE).args([player, unit, at(0x20), facing_at]).reserve(BSP_SWITCH_FRAME);
+            h.call("players bsp switch 14e0f0", c).await;
+        }
+        if !player_next(h, t).await {
+            break;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -625,6 +904,13 @@ mod tests {
                     self.mem.write_u16(c.args[5], 0);
                     1
                 }
+                // The origin, at `esi`.
+                WORLD_POSITION => {
+                    for k in 0..3 {
+                        self.mem.write_u32(c.esi.unwrap_or_default() + 4 * k, 0);
+                    }
+                    0x5151_9dd0
+                }
                 // One more candidate per object.
                 AIM_CANDIDATE => c.args[9] + 1,
                 t => 0x5151_0000 | (t & 0xffff),
@@ -771,5 +1057,64 @@ mod tests {
         assert_eq!(block_on(aim_candidates(&mut h, &Marks::RETAIL, ENTRY, 0)), 0, "the range is not above zero");
         assert!(h.calls.is_empty());
         assert_eq!(h.mem.read_u32(ENTRY - 4), AIM_PROBE_RETURN);
+    }
+
+    #[test]
+    fn past_2048_slots_players_bsp_switch_moves_through_the_relocated_array() {
+        let marks = raised();
+        let mut h = Host { mem: Mem::new(), calls: Vec::new(), found: 0 };
+        let m = &mut h.mem;
+        // One player counted (no placement), switch 1 pending: target
+        // point 2 at (5, 6, 7), source point 0 at (1, 1, 1).
+        let (pg, scenario, switches, pts) = (0x0065_0000, 0x0065_0100, 0x0065_0200, 0x0065_0400);
+        m.write_u32(global::PLAYER_GLOBALS.base, pg);
+        m.write_u32(pg, 1);
+        m.write_u16(pg + PENDING_SWITCH, 1);
+        m.write_u32(pg + SWITCHING_PLAYER, 0xec00_0000);
+        m.write_u32(global::SCENARIO.base, scenario);
+        m.write_u32(scenario + SCENARIO_SWITCHES, switches);
+        m.write_u32(scenario + SCENARIO_POINTS, pts);
+        m.write_u16(switches + 0xe + 8, 2);
+        m.write_u16(switches + 0xe + 6, 0);
+        for (k, (to, from)) in [(5.0f32, 1.0f32), (6.0, 1.0), (7.0, 1.0)].into_iter().enumerate() {
+            m.write_u32(pts + 2 * 0x38 + 0x24 + 4 * k as u32, to.to_bits());
+            m.write_u32(pts + 0x24 + 4 * k as u32, from.to_bits());
+        }
+        // Two players: units at slots `900` and `a00`, `a00` on a parent
+        // at slot `b00`.
+        let (players, rows, bits) = (0x0064_0000, 0x0064_1000, 0x0064_0200);
+        m.write_u32(global::PLAYERS.base, players);
+        m.write_u32(players + PLAYER_SIZE, PLAYER_ROW);
+        m.write_u32(players + PLAYER_DATA, rows);
+        m.write_u32(players + PLAYER_HIGH_WATER, 2);
+        m.write_u32(players + PLAYER_BITS, bits);
+        m.write_u32(bits, 3);
+        m.write_u32(rows + PLAYER_UNIT, 0xe200_0900);
+        m.write_u32(rows + PLAYER_ROW + PLAYER_UNIT, 0xe200_0a00);
+        let headers = 0x0061_0000;
+        m.write_u32(points::OBJECTS.base, 0x0062_0000);
+        m.write_u32(0x0062_0000 + DATA, headers);
+        for (slot, parent) in [(0x900, NONE), (0xa00, 0xe200_0b00), (0xb00, NONE)] {
+            let body = 0x0100_0000 + slot * 0x100;
+            m.write_u32(headers + slot * 12 + 8, body);
+            m.write_u32(body + PARENT, parent);
+        }
+        let before = globals(&h.mem);
+        let eax = block_on(players_bsp_switch(&mut h, &marks, ENTRY));
+        assert_eq!(eax, 0x5151_0000 | (SWITCH_AFTER & 0xffff), "152340's eax");
+        let moved: Vec<u32> = h.calls.iter().filter(|c| c.target == SET_POSITION).map(|c| c.args[0]).collect();
+        assert_eq!(moved, [0xe200_0900, 0xe200_0b00], "each root once");
+        let t = ENTRY - BSP_SWITCH_FRAME;
+        let shifted: Vec<f32> = (0..3).map(|k| f32::from_bits(h.mem.read_u32(t + 0x20 + 4 * k))).collect();
+        assert_eq!(shifted, [4.0, 5.0, 6.0], "the position b9dd0 left (the origin here) plus the shift");
+        for slot in [0x900, 0xb00] {
+            assert_eq!(h.mem.read_u32(MOVED + 4 * slot), 1, "slot {slot:#x}");
+        }
+        assert_eq!(h.mem.read_u32(MOVED + 4 * 0xa00), 0);
+        assert!(h.calls.iter().all(|c| c.esp(ENTRY) >= ENTRY - BSP_SWITCH_FRAME - 0x10 - 4));
+        assert_eq!(h.mem.read_u16(pg + PENDING_SWITCH), 0xffff);
+        assert_eq!((h.mem.read_u16(rows + PLAYER_CLEARED), h.mem.read_u16(rows + PLAYER_ROW + PLAYER_CLEARED)), (0xffff, 0xffff));
+        assert_eq!(h.mem.read_u8(marks.active), 0);
+        assert_eq!(globals(&h.mem), before, "0x4e0300..0x4e0340");
     }
 }
