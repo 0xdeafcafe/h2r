@@ -1,13 +1,13 @@
 //! The unit animation callees' typed entries (`sim_units::anim_leaves`)
 //! against their lifted bodies, each run alone over the pool: `10dc70`,
 //! `10eaf0`, `10ee70`, `10eea0`, `110fc0`, `111010`, `113910`, `10ee20`
-//! (its tail jump to `e6800` runs as the lifted body) and `10eef0`. The
-//! three callees left (`1d9320`, `c7070`, `1ce180`) are seeded stubs on
+//! (its tail jump to `e6800` runs as the lifted body), `10eef0` and `1103a0`.
+//! The three callees left (`1d9320`, `c7070`, `1ce180`) are seeded stubs on
 //! both sides, logged with the registers and stack words they read; the
 //! two sides must leave the same log, the same objects, the same answer
-//! (`al`, or `eax` for `10ee70` and `10eef0`), the same popped bytes, and
-//! the same random seed and `10eef0` frame words; the lifted body must
-//! leave the x87 stack as it found it.
+//! (`al`, or `eax` for `10ee70`, `10eef0` and `1103a0`), the same popped
+//! bytes, and the same random seed and frame words of `10eef0` and
+//! `1103a0`; the lifted body must leave the x87 stack as it found it.
 //!
 //! Needs the user's XBE (`lifted::image`); skipped without it.
 
@@ -180,6 +180,26 @@ where
     F: std::future::Future<Output = EntryResult> + Send + 'static,
     W: Fn(&ir::interp::FlatMemory, u64) -> Guest,
 {
+    run_with(root, what, regs, |_| args.to_vec(), pop, cmp, world, entry)
+}
+
+/// [`run`] with stack arguments read from each case's world.
+#[allow(clippy::too_many_arguments)]
+fn run_with<F, W, E>(
+    root: u32,
+    what: &str,
+    regs: impl Fn(&Guest) -> [u32; 8],
+    args_of: impl Fn(&Guest) -> Vec<u32>,
+    pop: u32,
+    cmp: Reads,
+    world: W,
+    entry: E,
+) -> (usize, usize, Log)
+where
+    E: Fn(Cx) -> F,
+    F: std::future::Future<Output = EntryResult> + Send + 'static,
+    W: Fn(&ir::interp::FlatMemory, u64) -> Guest,
+{
     let Some(image) = Image::get() else { return (0, 0, Log::new()) };
     let ram = ram(image);
     let (mut yes, mut all, mut calls) = (0, 0, Log::new());
@@ -187,10 +207,11 @@ where
         let mut lg = world(&ram, seed);
         let tg = world(&ram, seed);
         let r = regs(&lg);
-        let (ll, leax, esp) = lifted(image, &mut lg, root, r, args, seed);
+        let args = args_of(&lg);
+        let (ll, leax, esp) = lifted(image, &mut lg, root, r, &args, seed);
         assert_eq!(esp, STACK + 4 + pop, "{what} seed {seed}: the popped bytes");
         let tr = Regs { eax: r[0], ecx: r[1], edx: r[2], ebx: r[3], esi: r[6], edi: r[7], ..Default::default() };
-        let (tl, teax, tpop, tg) = typed(tg, tr, args, &entry, seed);
+        let (tl, teax, tpop, tg) = typed(tg, tr, &args, &entry, seed);
         assert_eq!(tpop, pop, "{what} seed {seed}: the typed entry's pop");
         assert_eq!(ll, tl, "{what} seed {seed}: the callouts");
         match cmp {
@@ -199,8 +220,9 @@ where
         }
         same_objects(&lg, &tg, what, seed);
         assert_eq!(words(&lg, RANDOM_SEED_AT, 2), words(&tg, RANDOM_SEED_AT, 2), "{what} seed {seed}: the random stream");
-        // Only `10eef0` writes words of its frame a caller could see: its
-        // argument slot and the word it keeps under its return address.
+        // Only `10eef0` and `1103a0` write words of their frames a caller
+        // could see: the argument slot and the word kept under the return
+        // address.
         if pop != 0 {
             assert_eq!(words(&lg, STACK - 4, 1), words(&tg, STACK - 4, 1), "{what} seed {seed}: the kept word");
             assert_eq!(words(&lg, STACK + 4, 1), words(&tg, STACK + 4, 1), "{what} seed {seed}: the argument slot");
@@ -451,4 +473,68 @@ fn the_typed_default_name_matches_10eef0() {
         requested += calls.len();
     }
     assert!(requested > 20, "some cases request the name ({requested})");
+}
+
+// `1103a0`.
+
+/// The names `1103a0` is asked about: those its name sets hold, and
+/// others.
+const ASKED: [u32; 10] =
+    [0x0600_008c, 0x0400_000c, 0x0900_06b2, 0x0600_008d, 0x0c00_0043, 0x0d00_0042, 0x0900_0015, 0x0a00_0017, 0x0900_0017, 0x55];
+/// Where the world keeps the name and the byte argument the case passes.
+const ASK_AT: u32 = 0x0060_7500;
+
+/// The word `+13c`, the seat bytes `+212` and `+213` and the words they
+/// pick, the seated objects' word `+17c`, the animation block's flag `+14`
+/// and overlay `+7c` (one of each of the switch's rules, neighbours and
+/// others), and the channels block's name `+a4` and flag `+b0`; the name and byte
+/// argument the case passes, at `ASK_AT`.
+fn name_allowed_world(ram: &ir::interp::FlatMemory, seed: u64) -> Guest {
+    let mut g = pool_image(ram, seed);
+    let mut r = Rng(seed.wrapping_mul(0x4f1b_bcdc_bfa5_3e0b) | 1);
+    let b = body_at(UNIT);
+    w32(&mut g, b + 0x13c, r.pick(&[NONE, 0, 7, 7]));
+    w8(&mut g, b + 0x212, r.pick(&[0xff, 0, 1, 2, 0x80]) as u8);
+    w8(&mut g, b + 0x213, r.pick(&[0xff, 0, 1, 2]) as u8);
+    let seated = [NONE, handle(UNIT), handle(DRIVER_SLOT), handle(GUNNER_SLOT), handle(VEHICLE)];
+    for k in 0..3 {
+        w32(&mut g, b + 0x218 + 4 * k, r.pick(&seated));
+    }
+    // The byte `80` picks the word 128 below `+218`.
+    w32(&mut g, b + 0x18, r.pick(&seated));
+    for slot in [UNIT, DRIVER_SLOT, GUNNER_SLOT, VEHICLE] {
+        w16(&mut g, body_at(slot) + 0x17c, r.pick(&[0, 1, 0x7fff, 0x8000, 0xffff]) as u16);
+    }
+    let a = b + u32::from(ANIM_AT);
+    w8(&mut g, a + 0x14, r.pick(&[0, 0x10, 0xef, 0xff]) as u8);
+    let overlays = [
+        0x0a00_022d, 0x0400_076c, 0x0500_076b, 0x0a00_003e, 0x1000_006c, 0x0500_0024, 0x0a00_0040, 0x0b00_05b2, 0x1400_05b3,
+        0x0400_004a, 0x0500_00c3, 0x0a00_0010, 0x0a00_002d, 0x0900_06b2, 0x0800_001c, 0x0a00_001d, 0x0b00_05b8, 0x0c00_05b7,
+        0x0600_008c, 0x0600_008d, 0x0c00_0043, 0x0d00_0042, 0x0700_005c, 0x0a00_000f, 0x0900_000e, 0x0a00_0011, 0x0a00_0041,
+        0x0a00_000e, 0x0700_000d, NONE, 0,
+    ];
+    w32(&mut g, a + 0x7c, r.pick(&overlays));
+    let channels = [0x0a00_022d, 0x0b00_022e, 0x0d00_022c, 0x0c00_06b3, 0x0500_000a, 0x1400_05b3, 0x0c00_0077, 0x0b00_022f, 0x55, NONE];
+    w32(&mut g, b + C + 0xa4, r.pick(&channels));
+    w8(&mut g, b + C + 0xb0, r.pick(&[0, 0x10, 0xff]) as u8);
+    w32(&mut g, ASK_AT, r.pick(&ASKED));
+    w32(&mut g, ASK_AT + 4, r.pick(&[0, 1, 0x80, 0x1234_5600]));
+    g
+}
+
+#[test]
+fn the_typed_name_allowed_matches_1103a0() {
+    let args = |g: &Guest| vec![handle(UNIT), g.u32(ASK_AT).unwrap(), g.u32(ASK_AT + 4).unwrap()];
+    let (yes, all, calls) = run_with(
+        0x0011_03a0,
+        "1103a0",
+        |_| REGS,
+        args,
+        12,
+        Reads::Eax,
+        name_allowed_world,
+        anim_leaves::name_allowed_entry,
+    );
+    assert_eq!(calls.len(), all, "one c7070 a case");
+    assert!(all == 0 || (yes > 50 && yes < all - 50), "the cases answer both ways ({yes} of {all})");
 }

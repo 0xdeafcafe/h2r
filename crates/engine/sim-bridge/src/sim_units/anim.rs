@@ -21,7 +21,6 @@
 //! | `e4300`, `114330`, `a7670`, `10f5f0` | `eax` unit | `al` / `eax` |
 //! | `11b710` | `eax` unit, stack: name | |
 //! | `d6bc0` | stack: unit | |
-//! | `1103a0` | stack: unit, B, byte | `al` |
 //! | `10f430` | `eax` flags, stack: unit, A, k, k, B, 0, 0 | `al` |
 //! | `1ccba0`, `1c63f0` | `eax` block or channel | |
 //! | `1060a0` | `eax` weapon, `ecx` unit | |
@@ -30,8 +29,9 @@
 //! | `ba350` | `esi` unit, stack: k | |
 //!
 //! `113910`, `10eef0`, `10eea0`, `10ee70`, `111010`, `10ee20`, `110fc0`,
-//! `10dc70` and `10eaf0` are Rust (`sim_objects::unit_update::anim_leaves`,
-//! entries in `super::anim_leaves`), run over [`Rt`] at the `ESP` retail's
+//! `10dc70`, `10eaf0` and `1103a0` are Rust
+//! (`sim_objects::unit_update::{anim_leaves, anim_state}`, entries in
+//! `super::anim_leaves`), run over [`Rt`] at the `ESP` retail's
 //! call gives each, the table out before and back after as for a callout;
 //! their own guest calls (`1d9320`, `c7070`, `1ce180`) go below that frame.
 
@@ -39,7 +39,7 @@ use engine::animation_manager::{Channel, Manager, Update};
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, GuestCall, Ret};
 use guest_layout::{Datum, points};
 use hooks::Builder;
-use sim_objects::unit_update::anim_leaves;
+use sim_objects::unit_update::{anim_leaves, anim_state};
 use sim_objects::unit_update::{self, AnimHost, SeatFrame};
 
 use super::{LABEL, UnitCalls};
@@ -208,8 +208,10 @@ impl AnimHost for UnitCalls {
         self.callout("animation c7070", GuestCall::new(0x000c_7070).ecx(unit.raw())).await.eax as u8 != 0
     }
     async fn c_1103a0(&mut self, unit: Datum, b: u32, byte: u8) -> bool {
-        let g = GuestCall::new(0x0011_03a0).args([unit.raw(), b, u32::from(byte)]);
-        self.callout("animation names 1103a0", g).await.eax as u8 != 0
+        let (mut rt, entry) = self.leaf(12, anim_state::FRAME);
+        let eax = anim_state::name_allowed(&mut rt, Some(entry), unit, b, byte).await;
+        self.reload();
+        eax as u8 != 0
     }
     async fn c_10f430(&mut self, unit: Datum, flags: u32, a: u32, b: u32, ks: [u32; 2]) -> bool {
         let g = GuestCall::new(0x0010_f430).eax(flags).args([unit.raw(), a, ks[0], ks[1], b, 0, 0]);
@@ -309,7 +311,6 @@ pub const GUEST_CALLS: &[u32] = &[
     0x000a_7670,
     0x000d_6bc0,
     0x000c_7070,
-    0x0011_03a0,
     0x0010_f430,
     0x001c_cba0,
     0x0010_60a0,

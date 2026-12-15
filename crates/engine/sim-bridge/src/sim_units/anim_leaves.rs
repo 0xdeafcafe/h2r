@@ -1,7 +1,7 @@
 //! The callees of the unit animation state `111650` that are typed, as
 //! entries marked `replaces_guest` (docs/engine/sim-bridge/lifted-to-rust-map.md,
-//! "Unit callouts"). The kernels are `sim_objects::unit_update::anim_leaves`,
-//! over [`Rt`] (guest memory, guest calls below the kernel's frame):
+//! "Unit callouts"). The kernels are `sim_objects::unit_update::anim_leaves`
+//! and `anim_state`, over [`Rt`] (guest memory, guest calls below the kernel's frame):
 //!
 //! | Entry | In | Out | Kernel | Guest calls |
 //! |---|---|---|---|---|
@@ -14,17 +14,21 @@
 //! | `113910` | `eax` unit | `al` | `timers_tick` | `1d9320 (ecx timer) -> al`, five times |
 //! | `10ee20` | `ecx` block | `al` | `block_done` (`e6800` inline) | |
 //! | `10eef0` | `eax` unit, `dl` byte, stack: arg; `ret 4` | `eax` | `default_name` (`10f630` inline) | `1ce180 (ecx, edx 7000101, edi block; name, 1, 0)` |
+//! | `1103a0` | stack: unit, name, byte; `ret 0xc` | `eax` | `anim_state::name_allowed` | `c7070 (eax as retail leaves it, ecx unit) -> al`, at `E-1c` |
 //!
 //! `111650` runs the kernels directly (`super::anim`), each at the `ESP`
 //! retail's call gives it; these entries answer the guest calls left: the
-//! biped's post state (`113e40`, `sim_biped`) calls `10ee20`, and the
-//! vehicle's `ea8e0` calls `10eef0` with `arg` 1. `eax` past `al` is not
-//! retail's (no caller reads it). No entry runs a lifted body.
+//! biped's post state (`113e40`, `sim_biped`) calls `10ee20`, the
+//! vehicle's `ea8e0` calls `10eef0` with `arg` 1, and the lifted `10ff40`
+//! calls `1103a0`. Where the table says `al`, `eax` past it is not
+//! retail's (no caller reads it); `1103a0`'s whole `eax` is. No entry runs
+//! a lifted body.
 
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, Ret};
 use guest_layout::{Datum, points};
 use hooks::Builder;
 use sim_objects::unit_update::anim_leaves::{self, addr};
+use sim_objects::unit_update::anim_state;
 
 use super::kernels::Rt;
 
@@ -32,7 +36,7 @@ use super::kernels::Rt;
 pub const LABEL: &str = "unit animation leaves: typed";
 
 /// The points whose lifted bodies these replace.
-pub const REPLACED: [&points::Point; 9] = [
+pub const REPLACED: [&points::Point; 10] = [
     &points::UNIT_ANIM_SCALES_STEP,
     &points::UNIT_ANIM_WEIGHTS_BLEND,
     &points::ANIM_VECTOR_TAIL,
@@ -42,6 +46,7 @@ pub const REPLACED: [&points::Point; 9] = [
     &points::UNIT_ANIM_TIMERS_TICK,
     &points::ANIM_BLOCK_DONE,
     &points::UNIT_DEFAULT_ANIM_NAME,
+    &points::UNIT_ANIM_NAME_ALLOWED,
 ];
 
 /// The guest functions the kernels call.
@@ -112,7 +117,16 @@ pub async fn default_name_entry(cx: Cx) -> EntryResult {
     Ok(Ret::new(name, 4))
 }
 
-/// The nine run no guest body: [`REPLACED`]'s guest code is left out of
+/// `1103a0 (unit, name, byte: stack) -> eax`; `ret 0xc`.
+pub async fn name_allowed_entry(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let (unit, name, byte) = (Datum(cx.arg(0)?), cx.arg(1)?, cx.arg(2)? as u8);
+    let mut rt = Rt::new(&cx, e.esp.wrapping_sub(anim_state::FRAME));
+    let eax = anim_state::name_allowed(&mut rt, Some(e.esp), unit, name, byte).await;
+    Ok(Ret::new(eax, 12))
+}
+
+/// The ten run no guest body: [`REPLACED`]'s guest code is left out of
 /// the lift.
 pub(crate) fn install(b: &mut Builder) {
     b.raw().implement_async(&points::UNIT_ANIM_SCALES_STEP, LABEL, |cx| -> EntryFuture { Box::pin(scales_step_entry(cx)) }).replaces_guest();
@@ -128,5 +142,7 @@ pub(crate) fn install(b: &mut Builder) {
         .replaces_guest();
     b.raw().implement_async(&points::ANIM_BLOCK_DONE, LABEL, |cx| -> EntryFuture { Box::pin(block_done_entry(cx)) }).replaces_guest();
     b.raw().implement_async(&points::UNIT_DEFAULT_ANIM_NAME, LABEL, |cx| -> EntryFuture { Box::pin(default_name_entry(cx)) })
+        .replaces_guest();
+    b.raw().implement_async(&points::UNIT_ANIM_NAME_ALLOWED, LABEL, |cx| -> EntryFuture { Box::pin(name_allowed_entry(cx)) })
         .replaces_guest();
 }
