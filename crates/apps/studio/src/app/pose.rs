@@ -409,6 +409,9 @@ pub struct PoseStudio {
     pub backdrop: Backdrop,
     pub light: Light,
     pub characters: Picker<CharacterRow>,
+    /// Every map's characters, for the picker with no map open
+    /// (`app::pose_catalog`).
+    pub catalog: super::pose_catalog::Catalog,
     pub sounds: Picker<(TagId, String)>,
     /// The last command's outcome, or why it was refused.
     pub said: Option<Result<String, String>>,
@@ -589,31 +592,13 @@ impl App {
     /// each one whose model names an animation graph.
     pub fn pose_characters(&self) -> Result<Vec<CharacterRow>, String> {
         let mut map = self.open_shown_map().map_err(|e| format!("the map: {e}"))?;
-        let ctx = Context::read(&mut map).map_err(|e| format!("the map's tags: {e}"))?;
-        let mut out: Vec<CharacterRow> = ctx
-            .catalog
-            .tags
-            .values()
-            .filter(|t| tags::object::is_object_group(t.group))
-            .filter_map(|t| {
-                let (_, model) = scenario_edit::object_collision::resolve(&ctx, t.id).ok()?;
-                let graph = model?.animation?.id;
-                (graph != TagId::NULL).then(|| CharacterRow {
-                    object: t.id,
-                    name: t.name.clone().unwrap_or_else(|| id_text(t.id)),
-                    group: tags::defs::fourcc_text(t.group),
-                    graph,
-                })
-            })
-            .collect();
-        out.sort_by(|a, b| (&a.group, &a.name).cmp(&(&b.group, &b.name)));
-        Ok(out)
+        characters_in(&mut map)
     }
 
-    /// The character picker's rows, read when it opens.
+    /// Open the character picker: every map's characters
+    /// ([`App::pose_catalog`], read on a worker as it draws).
     pub fn pose_open_picker(&mut self) {
         self.pose.characters.open = true;
-        self.pose.characters.rows = Some(self.pose_characters());
     }
 
     /// Put `object` on the page: its graph's pose document (a new one the
@@ -955,3 +940,27 @@ pub fn draw(
 #[cfg(test)]
 #[path = "pose_tests.rs"]
 mod tests;
+
+/// The objects of `map` the page can pose: each one whose model names an
+/// animation graph, by group and name.
+pub fn characters_in<R: std::io::Read + std::io::Seek>(map: &mut map::Map<R>) -> Result<Vec<CharacterRow>, String> {
+    let ctx = Context::read(map).map_err(|e| format!("the map's tags: {e}"))?;
+    let mut out: Vec<CharacterRow> = ctx
+        .catalog
+        .tags
+        .values()
+        .filter(|t| tags::object::is_object_group(t.group))
+        .filter_map(|t| {
+            let (_, model) = scenario_edit::object_collision::resolve(&ctx, t.id).ok()?;
+            let graph = model?.animation?.id;
+            (graph != TagId::NULL).then(|| CharacterRow {
+                object: t.id,
+                name: t.name.clone().unwrap_or_else(|| id_text(t.id)),
+                group: tags::defs::fourcc_text(t.group),
+                graph,
+            })
+        })
+        .collect();
+    out.sort_by(|a, b| (&a.group, &a.name).cmp(&(&b.group, &b.name)));
+    Ok(out)
+}
