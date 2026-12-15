@@ -31,6 +31,7 @@
 //! | `1027b0`, `102100`, `fdd50` | the input, gate and magazine tick callees (`callee_entries`) | |
 //! | `102f70`, `106280`, `1061c0`, `105fa0`, `103ce0`, `103e60`, `103f60` | the holder, fire and counter callees (`callee_entries`) | |
 //! | `102fb0`, `ba7f0` | the trigger step and the overheat effect (`callee_entries`) | |
+//! | `fdc70`, `102c60`, `105be0`, `105dd0` | the magazine notice and finish, the graph reset and the animation event's sound (`callee_entries`) | |
 //!
 //! The guest callees they run are the typed lookup `badc0` and the unit's
 //! `cd660` and `cbd50`.
@@ -72,7 +73,7 @@ pub fn offhand_aim_for(unit: u32, weapon: u32) -> Option<[f32; 3]> {
 pub const LABEL: &str = "weapon fire: typed";
 
 /// The points whose lifted bodies these replace.
-pub const REPLACED: [&points::Point; 49] = [
+pub const REPLACED: [&points::Point; 53] = [
     &points::WEAPON_HELD_BY,
     &points::WEAPON_OWNER,
     &points::WEAPON_IN_HANDS,
@@ -122,11 +123,18 @@ pub const REPLACED: [&points::Point; 49] = [
     &points::WEAPON_MAGAZINE_TICK,
     &points::WEAPON_TRIGGER_STEP,
     &points::WEAPON_OVERHEAT_EFFECT,
+    &points::WEAPON_MAGAZINE_NOTICE,
+    &points::WEAPON_MAGAZINE_FINISH,
+    &points::WEAPON_READY_RESET,
+    &points::WEAPON_READY_SOUND,
 ];
 
 /// The guest callees the entries run, declared so the lift keeps them. The
-/// holder `101ec0` is a typed entry (`sim_weapon_leaves`), reached through
-/// its hook, so it is not listed.
+/// holder `101ec0` (`sim_weapon_leaves`) and the unit action `e68c0`
+/// (`sim_biped`) are typed entries, reached through their hooks, so they
+/// are not listed; nor are the module's own entries (the magazine notice
+/// `fdc70` and finish `102c60`, the graph reset `105be0` and the event
+/// callback `105dd0` among them).
 pub const GUEST_CALLS: &[u32] = &[
     addr::GET_TYPED,
     addr::UNIT_CAN_ACT,
@@ -142,7 +150,6 @@ pub const GUEST_CALLS: &[u32] = &[
     addr::SHOT_TELL,
     states::TRIGGER_NOTICE,
     triggers::DELETE,
-    triggers::MAGAZINE_NOTICE,
     eye_kernel::CROSS,
     eye_kernel::EYE_SHIFT,
     eye_kernel::NORMALIZE,
@@ -182,8 +189,6 @@ pub const GUEST_CALLS: &[u32] = &[
     ready::READY_FIND_ACTION,
     ready::READY_SET_RATE,
     ready::READY_RUN,
-    ready::READY_CALLBACK,
-    ready::READY_RESET,
     ready::READY_RELEASE_A,
     start::START_MODE_GATE,
     start::START_IMPORT_FRACTION,
@@ -191,7 +196,6 @@ pub const GUEST_CALLS: &[u32] = &[
     start::START_FEEDBACK,
     start::START_SLOT,
     magazine::MARK,
-    magazine::FINISH,
     step::OWNER_NOTICE,
     step::HOLDER_NOTICE,
     step::HEAT_CUE,
@@ -467,6 +471,10 @@ pub(crate) fn install(b: &mut Builder) {
     b.raw().implement_async(&points::WEAPON_MAGAZINE_TICK, LABEL, boxed!(magazine_tick)).replaces_guest();
     b.raw().implement_async(&points::WEAPON_TRIGGER_STEP, LABEL, boxed!(trigger_step)).replaces_guest();
     b.raw().implement_async(&points::WEAPON_OVERHEAT_EFFECT, LABEL, boxed!(overheat_effect)).replaces_guest();
+    b.raw().implement_async(&points::WEAPON_MAGAZINE_NOTICE, LABEL, boxed!(magazine_notice)).replaces_guest();
+    b.raw().implement_async(&points::WEAPON_MAGAZINE_FINISH, LABEL, boxed!(magazine_finish)).replaces_guest();
+    b.raw().implement_async(&points::WEAPON_READY_RESET, LABEL, boxed!(ready_reset)).replaces_guest();
+    b.raw().implement_async(&points::WEAPON_READY_SOUND, LABEL, boxed!(ready_sound)).replaces_guest();
 }
 
 #[cfg(test)]

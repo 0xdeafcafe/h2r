@@ -3046,6 +3046,14 @@ points! { ALL;
     WEAPON_TRIGGER_STEP @ 0x0010_2fb0: [fn(weapon: stack 0, barrel: stack 1) ret 8], Hot; "docs/engine/sim-bridge/lifted-to-rust-map.md";
     /// The overheat effect: the owner definition's effect started with the owner body's record list, then flagged and sent.
     WEAPON_OVERHEAT_EFFECT @ 0x000b_a7f0: [fn(owner: stack 0, a: stack 1, b: stack 2, c: stack 3) -> eax ret 16], Hot; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// A held weapon's magazine change told to its holder: the unit action `e68c0` with code 0 or 1 (first hand) or 10 or 11 (second hand) for magazine 0 or 1.
+    WEAPON_MAGAZINE_NOTICE @ 0x000f_dc70: [fn(weapon: stack 0, magazine: stack 1) -> al ret 8], Hot; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// A magazine refill's end: the feedback by the flag and the slot state, then slot selector 5.
+    WEAPON_MAGAZINE_FINISH @ 0x0010_2c60: [fn(weapon: eax, magazine: esi, flag: stack 0) -> eax ret 4], Hot; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// Resets the weapon body's animation graph fields (`+250` to `+25b`).
+    WEAPON_READY_RESET @ 0x0010_5be0: [fn(weapon: eax) -> eax ret 0], Hot; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// The weapon's animation event callback: a kind 1 event's sound started on the weapon at its marker, or at the default vectors.
+    WEAPON_READY_SOUND @ 0x0010_5dd0: [fn(weapon: stack 0, frame: stack 1, event: stack 2) -> eax ret 12], Hot; "docs/engine/sim-bridge/lifted-to-rust-map.md";
     /// The game-state test the flag leaves ask in game mode 2: `al` from the game engine globals' mode (`+180`) and word (`+22c`).
     GAME_STATE_TEST @ 0x0015_9d40: [fn() -> al ret 0], Hot; "docs/engine/sim-objects/object-update.md";
     // Slice K: the barrel fire's leaves (`sim_objects::weapon_fire::leaves`).
