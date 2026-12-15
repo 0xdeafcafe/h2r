@@ -1,12 +1,15 @@
-//! The typed `0x1cec30` against the lifted one on one memory
-//! (`crate::lifted_diff`; needs `H2_XBE`, else each differential passes
-//! without running), at retail's count: the allocator is a stub, `0x16b5f0`
-//! runs lifted on one side and as `DatumArray::initialize_contiguous` on the
-//! other, and the block's bytes and the global must match. The block starts
-//! full of junk, so a byte either side writes and the other does not shows.
+//! The typed `0x1cec30` and `0x146b30` against the lifted ones on one
+//! memory (`crate::lifted_diff`; needs `H2_XBE`, else each differential
+//! passes without running), at retail's sizes. For `0x1cec30` the
+//! allocator is a stub, `0x16b5f0` runs lifted on one side and as
+//! `DatumArray::initialize_contiguous` on the other, and the block's bytes
+//! and the global must match; the block starts full of junk, so a byte
+//! either side writes and the other does not shows. For `0x146b30`
+//! `VirtualAlloc` and `GetLastError` are stubs, and the base and the
+//! header words must match.
 //!
-//! A count over retail's, which no lifted body makes, runs on the typed
-//! side alone.
+//! Sizes over retail's, which no lifted body makes, run on the typed side
+//! alone.
 
 use super::*;
 use crate::lifted_diff::{Case, STACK, Stub, Writes, check, put};
@@ -146,4 +149,123 @@ fn a_count_past_a_handles_index_stays_retail() {
     assert_eq!(limits(PhysicsLimits::scaled(0)), PhysicsLimits::RETAIL);
     assert_eq!(limits(PhysicsLimits::scaled(0x800)), PhysicsLimits::scaled(0x800));
     assert_eq!(LIMITS, PhysicsLimits::RETAIL);
+}
+
+// ---- the Havok heap's reservation 0x146b30 --------------------------------
+
+/// Where the stub `VirtualAlloc` puts the heap: page-aligned, as it does.
+const HEAP_BLOCK: u32 = 0x0060_0000;
+/// `GetLastError`'s answer.
+const LAST_ERROR: u32 = 0x57;
+
+fn heap_retail(cx: Cx) -> EntryFuture {
+    Box::pin(heap_entry(cx, ClassPages::RETAIL))
+}
+
+fn heap_case(name: &str, block: u32) {
+    let mut w = Writes::new();
+    put(&mut w, BASE_GLOBAL, JUNK);
+    // The header words below the base, and either side of them.
+    junk(&mut w, HEAP_BLOCK + 0xff0, 0x20);
+    let stubs = [
+        Stub::new(points::VIRTUAL_ALLOC.base, 4, 0x10, block),
+        Stub::new(points::FREE_FAILED.base, 0, 0, LAST_ERROR),
+    ];
+    let watch = [(BASE_GLOBAL, 4), (HEAP_BLOCK + 0xff0, 0x20)];
+    let case = Case {
+        point: points::HAVOK_HEAP_RESERVE.base,
+        writes: &w,
+        regs: regs(),
+        stack: &[],
+        stubs: &stubs,
+        watch: &watch,
+    };
+    check(name, &case, &heap_retail);
+}
+
+#[test]
+fn the_heap_reservation_makes_what_the_lifted_one_makes() {
+    heap_case("146b30 retail", HEAP_BLOCK);
+}
+
+/// No block: the base is 0 and `eax` is `GetLastError`'s.
+#[test]
+fn a_failed_heap_reservation_leaves_the_base_0_as_the_lifted_one_does() {
+    heap_case("146b30 failed", 0);
+}
+
+/// Runs the heap entry at `pages`, `VirtualAlloc` answering each call
+/// from `answers` in turn; the run and the sizes asked.
+fn run_heap(pages: ClassPages, answers: &[u32]) -> (testing::Run, Vec<u32>) {
+    let mut g = FakeGuest::new();
+    g.map(STACK - 0x3000, 0x3800);
+    g.put_u32(BASE_GLOBAL, JUNK);
+    g.map(HEAP_BLOCK, 0x2000);
+    let entry = move |cx: Cx| -> EntryFuture { Box::pin(heap_entry(cx, pages)) };
+    let mut asked = Vec::new();
+    let mut n = 0;
+    let run = testing::run(&entry, g, Regs { esp: STACK, ..regs() }, |c, _| {
+        if c.target == points::FREE_FAILED.base {
+            return Regs { eax: LAST_ERROR, ..Default::default() };
+        }
+        assert_eq!(c.target, points::VIRTUAL_ALLOC.base);
+        assert_eq!((c.args[0], c.args[2], c.args[3]), (0, 0x10_1000, 4));
+        asked.push(c.args[1]);
+        let eax = answers[n.min(answers.len() - 1)];
+        n += 1;
+        Regs { eax, ..Default::default() }
+    });
+    (run, asked)
+}
+
+#[test]
+fn retail_reserves_0x106470_and_stores_0x105470() {
+    let (run, asked) = run_heap(ClassPages::RETAIL, &[HEAP_BLOCK]);
+    assert_eq!(asked, [0x10_6470]);
+    assert_eq!(run.result.clone().unwrap().eax, HEAP_BLOCK);
+    let base = HEAP_BLOCK + 0x1000;
+    let m = &run.guest;
+    assert_eq!(m.u32(BASE_GLOBAL).unwrap(), base);
+    assert_eq!(m.u32(base - 8).unwrap(), 0x10_5470);
+    assert_eq!(m.u32(base - 4).unwrap(), 0x1000);
+}
+
+/// A raised page limit reserves the grown heap and stores its size,
+/// which `ClassPages::of_heap` reads back as the limit.
+#[test]
+fn a_raised_page_limit_reserves_the_grown_heap() {
+    let pages = ClassPages::new(0xf0);
+    let (run, asked) = run_heap(pages, &[HEAP_BLOCK]);
+    assert_eq!(asked, [pages.reservation()]);
+    let base = HEAP_BLOCK + 0x1000;
+    let size = run.guest.u32(base - 8).unwrap();
+    assert_eq!(size, pages.heap_bytes());
+    assert_eq!(ClassPages::of_heap(size), Some(pages));
+}
+
+/// A raised reservation the guest refuses: once more at retail's size,
+/// and the heap is retail's.
+#[test]
+fn a_refused_raised_reservation_falls_to_retails_heap() {
+    let pages = ClassPages::new(0xf0);
+    let (run, asked) = run_heap(pages, &[0, HEAP_BLOCK]);
+    assert_eq!(asked, [pages.reservation(), 0x10_6470]);
+    let base = HEAP_BLOCK + 0x1000;
+    assert_eq!(run.guest.u32(BASE_GLOBAL).unwrap(), base);
+    assert_eq!(run.guest.u32(base - 8).unwrap(), 0x10_5470);
+    // Refused both times: no heap, GetLastError's eax.
+    let (run, asked) = run_heap(pages, &[0]);
+    assert_eq!(asked, [pages.reservation(), 0x10_6470]);
+    assert_eq!(run.guest.u32(BASE_GLOBAL).unwrap(), 0);
+    assert_eq!(run.result.clone().unwrap().eax, LAST_ERROR);
+}
+
+#[test]
+fn a_page_limit_outside_the_bounds_stays_retail() {
+    let r = PhysicsLimits::RETAIL;
+    assert_eq!(limits(r.with_heap_pages(0x75)), r);
+    assert_eq!(limits(r.with_heap_pages(PhysicsLimits::MAX_HEAP_PAGES + 1)), r);
+    assert_eq!(limits(r.with_heap_pages(0xf0)), r.with_heap_pages(0xf0));
+    // Each part on its own: a bad count leaves a good page limit.
+    assert_eq!(limits(PhysicsLimits::scaled(0).with_heap_pages(0xf0)), r.with_heap_pages(0xf0));
 }
