@@ -182,6 +182,8 @@ fn three_and_four_players_each_take_a_slot_at_the_level_defaults() {
 #[test]
 fn a_player_joining_later_takes_the_first_empty_slot_past_the_guests_two() {
     let mut w = World::new(16);
+    // The level defaults empty every slot, the guest's two included (the store leaves its block zero).
+    with_cx!(w, cx, f1c8010(&mut cx));
     let players = w.players(4);
     for &p in &players {
         with_cx!(w, cx, f1c80f0(&mut cx, p));
@@ -189,6 +191,7 @@ fn a_player_joining_later_takes_the_first_empty_slot_past_the_guests_two() {
     assert_eq!(&w.slot_players()[..5], &[players[0], players[1], players[2], players[3], NONE]);
     // Outside the campaign no player takes a slot, as retail's.
     let mut w = World::new(16);
+    with_cx!(w, cx, f1c8010(&mut cx));
     w.mode(2);
     let p = w.players(3)[2];
     with_cx!(w, cx, f1c80f0(&mut cx, p));
@@ -279,6 +282,8 @@ fn a_third_and_fourth_player_taking_a_seat_are_noticed_and_faced_by_the_riders_a
     let mut w = World::new(4);
     let players = w.players(4);
     with_cx!(w, cx, f1c8010(&mut cx));
+    // The level defaults zero the globals; the level's reset (`1c79f6`) enables the AI after them.
+    w.ai.globals.set_enabled(1);
     let vehicle = w.object(1);
     let rider = w.object(0);
     let actor = w.actor(2);
