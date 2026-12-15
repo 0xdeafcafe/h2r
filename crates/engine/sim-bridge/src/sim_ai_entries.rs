@@ -29,7 +29,7 @@ use crate::sim_ai_host::GuestHost;
 const NOT_INSTALLED: [u32; 3] = [0x001c_83c0, 0x0025_c170, 0x001c_79e0];
 
 /// The point of each installed entry, by address.
-const POINTS: [&Point; 50] = [
+const POINTS: [&Point; 52] = [
     &points::AI_UPDATE_BEHAVIORS,
     &points::AI_BEHAVIOUR_MARK_STACK,
     &points::AI_BEHAVIOUR_FIND,
@@ -54,6 +54,8 @@ const POINTS: [&Point; 50] = [
     &points::AI_PROP_REFS_SWEEP,
     &points::AI_SWARM_OBJECT_DROP,
     &points::AI_SWARM_OBJECTS_CLEAR,
+    &points::AI_SWARM_SPAWN,
+    &points::AI_SWARM_SPAWNERS_RELEASE,
     &points::AI_MAP_DISPOSE,
     &points::AI_RECORDED_NEW_MAP,
     &points::AI_RECORDED_DISPOSE_MAP,
