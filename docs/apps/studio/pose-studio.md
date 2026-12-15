@@ -154,7 +154,11 @@ sound through Studio's audio and moves **At** with it.
 
 The stage and `pose.render` draw through the native preview renderer
 (`Portrait`, the Lit debug mode): base maps, one key light from the light
-choice, no game shaders. The game's own object draw
+choice, no game shaders. A part whose game shader is an illuminated bump
+and environment map draws as its base map alone, so it can read as a dark
+solid: the frame of 04b_floodlab's `door_tron_lg_containment_shield`
+(part 0.0, `tex_bump_env_illum_combined`, opaque) is a black slab behind
+the door (`model.parts` lists each part's shader and template). The game's own object draw
 (`game-render` `native_objects_glue::host::HostObjects`,
 [native-objects-host.md](../../engine/native-render/objects/native-objects-host.md))
 cannot host the page yet. It lacks:

@@ -419,12 +419,20 @@ fn the_frame_screens_render_with_one_shape() {
     assert!(rect(&h, "###outliner").is_none());
     h.step(&mut app, &Step::Click("###find-placements".into(), Button::Left)).unwrap();
     shot(&mut h, &mut app, &dir, "2-placing-here-75");
-    // A fold row's label is its title and key (`tree::Line::label`), its
-    // count ("\u{d7}2") the faint meta; a fold is only made of two or more.
+    // The picker's own tree (the popup over the side panel's): a fold
+    // row's label is its title and key (`tree::Line::label`), its count
+    // ("\u{d7}2") the faint meta; a fold is only made of two or more.
+    let picker: Vec<(&str, &str)> = h
+        .scene
+        .items
+        .iter()
+        .filter(|i| i.window.contains("viewport-placement-picker") && i.label.contains("Weapons"))
+        .map(|i| (i.label.as_str(), i.window.as_str()))
+        .collect();
     assert!(
-        h.scene.items.iter().any(|i| i.label.starts_with("blaster###fold-Weapons-")),
-        "the two blasters fold: {:?}",
-        h.scene.items.iter().filter(|i| i.window.contains("viewport-placement-picker")).map(|i| &i.label).collect::<Vec<_>>()
+        picker.iter().any(|(l, _)| l.contains("###fold-Weapons-") && l.to_ascii_lowercase().starts_with("blaster")),
+        "the two blasters fold in the picker: its Weapons rows {picker:?}; every Weapons row {:?}",
+        h.scene.items.iter().filter(|i| i.label.contains("Weapons")).map(|i| (&i.label, &i.window)).collect::<Vec<_>>()
     );
     h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
     app.filter.clear();
@@ -868,8 +876,14 @@ fn the_repository_is_a_tree_with_the_tags_fields_and_links() {
     let head = rect(&h, "bench-head").expect("the form's header");
     assert!(tree[2] <= head[0] + 1.0, "the tree is left of the fields: {tree:?} {head:?}");
     assert!(rect(&h, "bench-links").is_none());
-    // One Links section with its chips, and the path row's copy button.
-    h.scene.find("###tag-links-all").expect("the Links section is in the tag form");
+    // Links is an aside part (tag-editing.md): beside the form where the page
+    // has an aside, else behind its drawer button on the tab row. One
+    // Links section with its chips, and the path row's copy button.
+    if h.scene.find("tag-drawer-links").is_ok() {
+        h.step(&mut app, &Step::Click("tag-drawer-links".into(), Button::Left)).unwrap();
+        h.frames(&mut app, 2).unwrap();
+    }
+    h.scene.find("###tag-links-all").expect("the Links part is in the aside or the drawer");
     h.scene.find("##tag-path-copy").expect("the path row has a copy button");
     assert!(h.scene.find("###tag-links-References").is_err(), "no References fold beside Links");
     drop(turn);
