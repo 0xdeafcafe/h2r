@@ -1394,6 +1394,7 @@ dependencies = [
  "dhat",
  "dsound",
  "emit",
+ "evolved-map",
  "film",
  "firefight-kit",
  "flate2",

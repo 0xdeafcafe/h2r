@@ -236,8 +236,10 @@ impl Toc {
         }
         p += method_count * name_length;
 
-        // The directory index, when the container is indexed.
-        let (mount_point, packages) = if flags & 8 != 0 {
+        // The directory index, when the container is indexed; a container
+        // may set the flag and still carry none (the shared pool,
+        // `pakchunk0`).
+        let (mount_point, packages) = if flags & 8 != 0 && dir_size > 0 {
             need(&mut p, dir_size, "directory index")?;
             let dir = read_directory(&bytes[p..p + dir_size])?;
             p += dir_size;

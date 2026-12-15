@@ -82,6 +82,18 @@ fn pakchunk115_reads_every_chunk() {
 }
 
 #[test]
+fn shared_pool_lists_every_file() {
+    let Some(paks) = paks() else { return };
+    let c = open(&paks, "pakchunk0-Windows");
+    // The shared pool mounts at the engine root and lists everything the
+    // game shares across levels.
+    assert_eq!(c.mount_point(), "../../../");
+    assert_eq!(c.toc.chunks.len(), 122_800);
+    assert_eq!(c.toc.blocks.len(), 1_099_338);
+    assert_eq!(c.packages().len(), 114_330);
+}
+
+#[test]
 fn level_pak_files_are_empty_stubs() {
     let Some(paks) = paks() else { return };
     let pak = Pak::open(&paks.join("pakchunk340-Windows.pak")).unwrap();

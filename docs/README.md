@@ -5,7 +5,7 @@
 | Task | Guides |
 |---|---|
 | Build for your device | [Build recipes](apps/cli/building.md) · [Linux and SteamOS](apps/app/steamos.md) · [Quest VR](extensions/game/vr-head-look.md) |
-| Import maps and mix sandboxes | [Halo 1](#halo-1-in-halo-2) · [Halo 3](#halo-3-in-halo-2) · [Sandbox settings](games/h1/asset-store.md#settings) |
+| Import maps and mix sandboxes | [Halo 1](#halo-1-in-halo-2) · [Halo 3](#halo-3-in-halo-2) · [Campaign Evolved](#campaign-evolved) · [Sandbox settings](games/h1/asset-store.md#settings) |
 | [Create content in Studio](#studio) | [Editor guide](apps/studio/guide/editor-guide.md) · [Block out a map](apps/studio/blockout.md) · [Cinematics](apps/studio/cinematics.md) · [VR editor](apps/studio/vr-editor.md) |
 | Play online or host a game | [h2 live](live/live.md) · [Co-op](live/coop/live-coop.md) · [Hosting](live/live-server/live-hosting.md) |
 | [Game features](#game-features-and-enhancements) | [Rules engine](formats/rules/rules-engine.md) · [Game variants](formats/variants/community-gametypes.md) · [Day-night cycles](engine/native-render/lighting/day-night.md#map-and-match-defaults) |
@@ -426,6 +426,12 @@ Each guide gives its implementation status. Dated notes record tests and measure
 - [Terrain highlights and layer weights](games/h3/notes/2026-12-14-terrain-highlights.md)
 - Rendering data · [Beam and effect scenery](games/h3/notes/2026-12-11-beam-effect-scenery-evidence.md), [Foliage sway](games/h3/notes/2026-12-11-foliage-sway-evidence.md), [Donor bitmaps](games/h3/notes/2026-12-11-h3-donor-bitmaps-and-2d-pairs-evidence.md), [Halograms](games/h3/notes/2026-12-11-halogram-options-evidence.md), [Terrain and contrails](games/h3/notes/2026-12-11-terrain-env-contrail-colourfn-evidence.md), [Spline curves](games/h3/notes/2026-12-12-h3-spline2-piece.md).
 - [Character materials](games/h3/notes/2026-12-06-character-materials-evidence.md), [HUD](games/h3/notes/2026-12-06-hud-evidence.md), [Pit and Sandtrap bitmaps](games/h3/notes/2026-12-06-pit-sandtrap-bitmaps-evidence.md), [Riverworld materials](games/h3/notes/2026-12-06-riverworld-materials-evidence.md), [Sky](games/h3/notes/2026-12-06-sky-evidence.md), [Sound scenery](games/h3/notes/2026-12-06-sound-scenery-evidence.md), [Water shaders](games/h3/notes/2026-12-06-water-shader-evidence.md), [World atmosphere](games/h3/notes/2026-12-06-world-atmosphere-evidence.md)
+
+## Campaign Evolved
+
+| Topic | Guides and notes |
+|---|---|
+| The game's containers | [Containers](games/evolved/containers.md) · [Level survey](games/evolved/notes/2026-12-15-level-survey.md) |
 
 ## Halo 1 in Halo 2
 
