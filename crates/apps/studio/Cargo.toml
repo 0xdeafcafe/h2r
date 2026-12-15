@@ -161,6 +161,7 @@ sim-sound = { workspace = true, optional = true }
 # The tag editor's field registry (schema structure + definition names),
 # and the tags tree the workspace keeps (src/app/workspace.rs).
 tags.workspace = true
+h3-tags.workspace = true
 tag-repo-build.workspace = true
 tags-material.workspace = true
 # Sparse animation documents and edit history (docs/apps/studio/studio-redesign.md).

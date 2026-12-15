@@ -104,8 +104,8 @@ fn read_png(data: &Path, p: &P) -> Result<(String, Vec<u8>), agent_proto::RpcErr
     let pack =
         Pack::read(&path).map_err(|e| err(code::FAILED, format!("{}: {e}", path.display())))?;
     let entry = pack
-        .get(tags::h3_shader::map_key(bitmap))
-        .or_else(|| pack.get(tags::h3_shader::map_key(&format!("halo3\\{bitmap}"))))
+        .get(h3_tags::shader::map_key(bitmap))
+        .or_else(|| pack.get(h3_tags::shader::map_key(&format!("halo3\\{bitmap}"))))
         .ok_or_else(|| {
             err(
                 code::REFUSED,
@@ -216,7 +216,7 @@ mod tests {
         let pack = Pack {
             structure_checksum: 4,
             textures: vec![texture_pack::Texture {
-                key: tags::h3_shader::map_key(bitmap),
+                key: h3_tags::shader::map_key(bitmap),
                 width: 1,
                 height: 1,
                 format: texture_pack::Format::Rgba8,

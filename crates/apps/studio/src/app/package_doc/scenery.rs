@@ -376,6 +376,7 @@ fn placement_edit(
         op: Op::Add,
         like: None,
         index: None,
+        to: None,
     };
     if append_palette {
         edit.block.push(append("scenery_palette"));
