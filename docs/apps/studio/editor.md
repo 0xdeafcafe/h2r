@@ -212,7 +212,8 @@ anything, Cmd/Ctrl+Z to undo and Shift+Cmd/Ctrl+Z or
 Cmd/Ctrl+Y redo (in the front document), F5 Play, Shift+F5 stop the
 game the editor started, and Cmd/Ctrl+Q quit. In the scenario tool,
 Cmd/Ctrl+D duplicate and Delete or Backspace delete (the whole
-selection), F frame the selection, Home frame all, W/E/R gizmo mode, X
+selection, with World in front and its viewport or Scene list holding
+the keys), F frame the selection, Home frame all, W/E/R gizmo mode, X
 local or world axes, and T (over the viewport, paired) teleport the player
 to the cursor.
 Dropping a disc image, map or folder on the window

@@ -244,7 +244,20 @@ fn select_in_fields(map: &ByteMap, doc: &TagDoc, id: TagId, i: usize, panel: &mu
     let n = &map.nodes[k];
     let layout = n.layout.clone()?;
     let prefix = n.path.strip_suffix(n.label.as_str()).unwrap_or_default().to_owned();
-    panel.selected = Some(Selected { tag: id, at: n.element, layout: layout.clone(), address: n.address, prefix, path: n.path.clone(), shape: doc.shape_rev() });
+    panel.selected = Some(Selected {
+        tag: id,
+        at: n.element,
+        layout: layout.clone(),
+        address: n.address,
+        prefix,
+        path: n.path.clone(),
+        shape: doc.shape_rev(),
+        origin: doc.element_origin(id, n.element).ok(),
+    });
+    // The keys act on the row the form shows selected, as a click there.
+    if let Ok((_, _, f)) = tag_api::resolve(doc, id, &n.path) {
+        crate::ui::interact::pick_field(id, &n.path, matches!(f.kind, tags::registry::Kind::Block(_)));
+    }
     panel.bytes = Some(Element { tag: id, at: n.element, layout });
     if let Ok(focus) = tag_api::field_focus(doc, id, &n.path) {
         panel.focus_field(id, focus);

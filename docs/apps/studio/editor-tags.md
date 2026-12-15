@@ -323,6 +323,14 @@ resources, with a bitmap preview) fold below the inspector. `tag.bytes`
 and `tag.reset` are the window's bytes and its reset
 (`byte_map::bytes_json`, `tag_api::reset`).
 
+The file value, **Reset to file value** and the changed mark compare a
+field with its own element's value in the file. `TagDoc` keeps where
+each element of a list changed by an insert, a removal, a copy or a grow
+lay in the file (`TagDoc::element_origin`), and each step's undo and
+redo put that back, so an element that moved to another slot keeps its
+own file value. A new element has none: its fields show as changed and
+Reset is off with the reason.
+
 The fields' header (`tags::header_top`; `tag.view` returns its lines)
 is the kind and name (`Weapon  blaster`: the group's `title=`, else its
 code), the tag's path with the unsaved count (`objects\test\blaster ·
@@ -454,7 +462,7 @@ top to bottom on one scroll.
 | Value width | a value's box is as wide as its type needs: 120 pt a number (a vector, a box per component), 220 pt a choice, 260 pt a string ID. A tag reference, a colour and text use the row. The type is in the row's tooltip, not on the row | `fields::natural_width`, `Cx::value_width` |
 | Label column | the data-view kit's field row ([design-standards.md](design-standards.md#data-views)): each section measures its own label column, its widest label and unit held to 45 % of the width, and its values start at that column's edge. The unit sits faint at the column's end. Where the value would be under 120 pt, or a label is longer than the column, the value goes under the label, which wraps rather than being cut. A nested element measures its own column at its depth | `controls::FieldPlace`, `Cx::column_of`, `Cx::label` |
 | Row menu | a label's right-click: **Copy N fields**, **Paste N fields** and **Reset to file value** (off, with why, when the field has its file value or cannot be put back), one undo step | `Cx::row_menu`, `tag_api::reset` |
-| Selection | a 2 pt accent bar and a fill mark the selected row (and every picked row) and the selected list's header; the rail of the element the selected field is in is drawn in the accent. A row under the pointer is filled faintly. The selected row keeps its field when a list changes under it: an insert, duplicate or removal before its element moves it with the element, and a removal of the element itself clears it | `fields/hierarchy.rs`, `PanelState::keep_selection`, `TagDoc::block_ops_since` |
+| Selection | a 2 pt accent bar and a fill mark the selected row (and every picked row) and the selected list's header; the rail of the element the selected field is in is drawn in the accent. A row under the pointer is filled faintly. The selected row keeps its field when a list changes under it: an insert, duplicate or removal before its element moves it with the element, an undo, redo or load finds the element again by where it lay in the file, and a removal of the element itself (or a new element those cannot follow) clears it. The keys' pick (what Cmd+C, Cmd+X, Cmd+V and Cmd+D act on), the picked rows and the picked elements move or clear with it, so a paste goes where the form shows the selection | `fields/hierarchy.rs`, `PanelState::keep_selection`, `TagDoc::block_ops_since`, `fields::refound_path`, `ui::interact::moved_field` |
 | Section header | the section's title, the number of its rows and **Copy section**; a rule marks where the element's own fields resume | `hierarchy::section_words` |
 | List line | a banded header: the name folds the list on a click; then its count and the element stepper; **More** (the ellipsis) while the line is hovered or the list is open. An open list's element is indented under it beside a rail; a folded one is the header alone | `fields/block_bar.rs` |
 | Scope line | over an open list's element: `Editing Parts 0  kit`, with each element it is inside (`Parts 1 › Bones 0`, indices as in `parts[1]`) and, with a chunk picked, how many. The tooltip gives the `tag.set` path | `Cx::scope_line`, `hierarchy::scope_words` |

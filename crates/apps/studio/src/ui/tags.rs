@@ -1324,6 +1324,12 @@ fn field_details(
             }
         }
     }
+    // A new element has no file value to go back to.
+    if r.edited
+        && let Err(why) = doc.element_origin(id, r.address - r.field.offset)
+    {
+        ui.text_disabled(why);
+    }
     ui.text_wrapped(format!("{} {}", r.effect.sentence(), r.why));
     if let Some(why) = r.read_only {
         ui.text_colored(theme::WARN, why);
@@ -1353,11 +1359,13 @@ fn file_value(doc: &TagDoc, id: TagId, r: &fields::Row) -> Option<String> {
     if matches!(f.kind, tags::registry::Kind::Block(_) | tags::registry::Kind::Data) {
         return None;
     }
-    let file = doc.read_source(id, r.address, f.kind.width())?;
+    // Its own element's, wherever list edits moved it
+    // (`TagDoc::element_origin`).
+    let at = r.address - f.offset;
+    let file = doc.read_origin(id, at, f.offset, f.kind.width()).ok().flatten()?;
     if let Some((name, _)) = crate::app::disc_values::reference_display(doc, &f.kind, file) {
         return Some(name);
     }
-    let at = r.address - f.offset;
     Some(match tag_api::value_of(doc, id, at, f, file) {
         serde_json::Value::String(text) => text,
         other => other.to_string(),

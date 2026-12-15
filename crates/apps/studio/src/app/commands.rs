@@ -93,16 +93,11 @@ impl MenuCommand {
         let playlists = app.tool == ToolKind::Playlists;
         let open = app.session.is_open();
         let selected = app.session.selected().is_some();
-        let scene = app.tool == ToolKind::Scenario;
         const SCENARIO: &str = "Open a scenario first";
         const PLAYLISTS: &str = "Switch to Playlists";
-        let selection = if !scene {
-            Some("Switch to World")
-        } else if !selected {
-            Some("Select a placement first")
-        } else {
-            None
-        };
+        // The keys' own check (`ui.rs` `clip_command`): World in front,
+        // its viewport or Outliner holding the keys, a placement selected.
+        let selection = app.placement_edit_refusal(true);
         // The action, or why there is none.
         let (action, off) = match self {
             Self::Save => {
@@ -771,6 +766,27 @@ pub fn field_name(kind: BlockKind, field: &str) -> Result<&'static str, String> 
 }
 
 impl App {
+    /// Why the keys and the Edit menu don't edit the level's placements
+    /// now (Delete, Duplicate, Snap to ground, and Cut, Copy and Paste of
+    /// placements), `None` when they do. World must be the page in front
+    /// and its viewport or its Outliner hold the keys
+    /// (`frame.placement_keys`, which the window sets each frame); with
+    /// `needs_selection`, a placement must be selected too. Behind another
+    /// page the selection stays as it is for the return to World. The
+    /// keys (`ui.rs` `clip_command`) and the menus
+    /// ([`MenuCommand::item`]) share this check.
+    pub(crate) fn placement_edit_refusal(&self, needs_selection: bool) -> Option<&'static str> {
+        if self.tool != ToolKind::Scenario || self.front_page() != super::shell::Page::World {
+            Some("Switch to World")
+        } else if !self.frame.placement_keys {
+            Some("Click the viewport or the Outliner first")
+        } else if needs_selection && self.session.selected().is_none() {
+            Some("Select a placement first")
+        } else {
+            None
+        }
+    }
+
     pub(super) fn go_to(&mut self, selection: Selection) {
         match selection {
             Selection::Tag(tag) => {

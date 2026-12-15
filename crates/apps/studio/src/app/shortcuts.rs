@@ -23,7 +23,7 @@ pub enum Context {
     /// A level shows (the Scene surface), whichever of its panels is
     /// focused, the field panels excepted.
     Scene,
-    /// The mouse is over the viewport.
+    /// The mouse is over the viewport, or its window has the focus.
     Viewport,
     /// The Scene tab has the focus and the mouse is off the viewport.
     Outliner,
@@ -126,7 +126,7 @@ impl Context {
         match self {
             Context::Global => "Everywhere",
             Context::Scene => "Level",
-            Context::Viewport => "Viewport (under the mouse)",
+            Context::Viewport => "Viewport (under the mouse or focused)",
             Context::Outliner => "Scene list",
             Context::MeshEdit => "Edit mode",
             Context::Fields => "Fields",

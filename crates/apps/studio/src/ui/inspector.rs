@@ -649,6 +649,18 @@ fn nav_pick(ui: &Ui, app: &mut App, pick: scenario_edit::nav_view::NavPick) {
     }
 }
 
+/// Whether the inspector has a scene pick to show, in [`draw`]'s order: a
+/// picked sky, clouds or sun, a trigger volume, a collision surface, a
+/// navigation pick, a placement. The Outliner draws Properties only then
+/// (`ui/outliner.rs`), so a pick on open sky or the sun shows there too.
+pub fn has_scene_pick(app: &App) -> bool {
+    app.pairing.environment.picked.is_some()
+        || app.session.selected_volume().is_some()
+        || app.session.selected_surface().is_some()
+        || app.session.selected_nav().is_some()
+        || app.session.selected().is_some()
+}
+
 /// Draw the inspector for the selection and apply its edits.
 pub fn draw(ui: &Ui, fonts: &theme::Fonts, app: &mut App, state: &mut InspectorState) {
     if let Some(pick) = app.pairing.environment.picked {
