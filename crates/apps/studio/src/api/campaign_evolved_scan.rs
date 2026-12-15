@@ -10,16 +10,16 @@ use crate::App;
 
 const OPEN: MethodDef = def(
     "campaign-evolved.scan.open",
-    "Open a folder of Campaign Evolved containers for a live, read-only inventory. Indexing and tag decoding happen on a worker; poll campaign-evolved.scan.state for updates. Opening another source cancels this scan.",
-    r#"{"path":"string (folder)","definitions?":"string (directory of tag definition JSON)","discard?":"boolean"}"#,
-    r#"{"id":"integer","cursor":"integer","done":"boolean","has_more":"boolean","opens_pending":"integer","assets_processed":"integer","containers_found":"integer","containers_indexed":"integer","assets_total":"integer","assets_decoded":"integer","current":"string|null","events":"[object]"}"#,
+    "Open one Campaign Evolved container or a folder for a live, read-only inventory. Indexing and tag decoding happen on a worker; poll campaign-evolved.scan.state for updates. Opening another source cancels this scan.",
+    r#"{"path":"string (.utoc, .pak or folder)","definitions?":"string (directory of tag definition JSON)","discard?":"boolean"}"#,
+    r#"{"id":"integer","cursor":"integer","done":"boolean","has_more":"boolean","opens_pending":"integer","assets_processed":"integer","containers_found":"integer","containers_indexed":"integer","assets_total":"integer","assets_decoded":"integer","assets_deferred":"integer","errors":"integer","source":"string","current":"string|null","events":"[object]"}"#,
     r#"{"path":"$PAKS","definitions":"$DEFINITIONS"}"#,
 );
 const STATE: MethodDef = def(
     "campaign-evolved.scan.state",
     "Read a live folder inventory. Pass the cursor from the preceding response to receive only subsequent events; cursor 0 starts from the first page. Keep polling while has_more is true. The counters and current work are a fresh snapshot.",
     r#"{"cursor?":"integer (default 0)"}"#,
-    r#"{"id":"integer","cursor":"integer","done":"boolean","has_more":"boolean","opens_pending":"integer","assets_processed":"integer","containers_found":"integer","containers_indexed":"integer","assets_total":"integer","assets_decoded":"integer","current":"string|null","events":"[object]"}"#,
+    r#"{"id":"integer","cursor":"integer","done":"boolean","has_more":"boolean","opens_pending":"integer","assets_processed":"integer","containers_found":"integer","containers_indexed":"integer","assets_total":"integer","assets_decoded":"integer","assets_deferred":"integer","errors":"integer","source":"string","current":"string|null","events":"[object]"}"#,
     r#"{"cursor":0}"#,
 );
 
@@ -30,31 +30,81 @@ const ASSET_OPEN: MethodDef = def(
     r#"{"id":"integer","container":"string","name":"string","status":"scheduled"}"#,
     r#"{"container":"$PAKS/pakchunk0-Windows.utoc","name":"Tags/example-scen"}"#,
 );
+const SELECT: MethodDef = def(
+    "campaign-evolved.scan.asset.select",
+    "Select an indexed asset in the main read-only inspector without decoding it. The source browser stays open.",
+    r#"{"container":"string","name":"string"}"#,
+    r#"{"asset":"object"}"#,
+    r#"{"container":"$PAKS/pakchunk510-Windows.utoc","name":"Tags/example-scenario"}"#,
+);
+const INSPECT: MethodDef = def(
+    "campaign-evolved.scan.asset.state",
+    "Read the selected asset's metadata and bounded root fields after asset.open completes.",
+    "{}",
+    r#"{"asset":"object|null"}"#,
+    "{}",
+);
+const FILE_SELECT: MethodDef = def(
+    "campaign-evolved.scan.file.select",
+    "Select an indexed package file in the main read-only inspector. Shows metadata without executing or decoding Unreal packages.",
+    r#"{"container":"string","name":"string"}"#,
+    r#"{"asset":"object"}"#,
+    r#"{"container":"$PAKS/pakchunk1-Windows.pak","name":"WwiseAudio/example.wem"}"#,
+);
+const VIEW: MethodDef = def(
+    "campaign-evolved.scan.view",
+    "Read or change the source browser's container, file kind, type and state filters. Empty container/type strings mean all. Search and errors-only use imports.view.",
+    r#"{"container?":"string","kind?":"tags|files","type?":"string","state?":"all|ready|on_demand|error"}"#,
+    r#"{"container":"string","kind":"tags|files","type":"string","state":"string"}"#,
+    r#"{"state":"on_demand"}"#,
+);
 
 pub struct EvolvedScanApi;
 impl Provider for EvolvedScanApi {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![OPEN, STATE, ASSET_OPEN]
+        vec![OPEN, STATE, ASSET_OPEN, SELECT, INSPECT, FILE_SELECT, VIEW]
     }
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
         let p = P(params);
         match method {
             "campaign-evolved.scan.open" => Some(open(app, &p)),
+            "campaign-evolved.open" => Some(open(app, &p)),
             "campaign-evolved.scan.state" => Some(state(app, &p)),
             "campaign-evolved.scan.asset.open" => Some(open_asset(app, &p)),
+            "campaign-evolved.scan.asset.select" => Some(select(app, &p)),
+            "campaign-evolved.scan.file.select" => Some((|| {
+                let scan = app.campaign_evolved_scan().ok_or_else(|| err(code::NO_DOCUMENT, "no container browser is open"))?;
+                let asset = scan.select_file(p.str("container")?, p.str("name")?).map_err(|why| err(code::REFUSED, why))?;
+                app.campaign_evolved_inspect_selection();
+                Ok(serde_json::json!({"asset":asset}))
+            })()),
+            "campaign-evolved.scan.asset.state" => Some(Ok(serde_json::json!({"asset":app.campaign_evolved_scan().and_then(|s| s.inspection())}))),
+            "campaign-evolved.scan.view" => Some((|| {
+                let scan = app.campaign_evolved_scan().ok_or_else(|| err(code::NO_DOCUMENT, "no container browser is open"))?;
+                let mut view = scan.view();
+                for key in ["container", "kind", "type", "state"] {
+                    if let Some(value) = p.opt_str(key)? { view[key] = serde_json::json!(value); }
+                }
+                scan.set_view(view.clone()).map_err(|why| err(code::INVALID_PARAMS, why))?;
+                Ok(view)
+            })()),
             _ => None,
         }
     }
 }
 
 fn open(app: &mut App, p: &P) -> Reply {
-    let path = PathBuf::from(p.str("path")?);
+    let mut path = PathBuf::from(p.str("path")?);
+    if path.is_dir() && let Some(map) = p.opt_str("map")? {
+        path = crate::app::campaign_evolved_scan::resolve_container(&path, map)
+            .ok_or_else(|| err(code::INVALID_PARAMS, "container is not in this folder"))?;
+    }
     let definitions = p.opt_str("definitions")?.map(PathBuf::from);
     let discard = p.bool("discard")?;
-    if !path.is_dir() {
+    if !path.is_dir() && !(path.is_file() && path.extension().and_then(|s| s.to_str()).is_some_and(|s| s.eq_ignore_ascii_case("pak") || s.eq_ignore_ascii_case("utoc"))) {
         return Err(err(
             code::INVALID_PARAMS,
-            format!("{} is not a folder", path.display()),
+            format!("{} is not a container or folder", path.display()),
         ));
     }
     if let Some(defs) = &definitions {
@@ -75,6 +125,13 @@ fn open(app: &mut App, p: &P) -> Reply {
     Ok(scan.snapshot(0))
 }
 
+fn select(app: &mut App, p: &P) -> Reply {
+    let scan = app.campaign_evolved_scan().ok_or_else(|| err(code::NO_DOCUMENT, "no container browser is open"))?;
+    let asset = scan.select_asset(p.str("container")?, p.str("name")?).map_err(|why| err(code::REFUSED, why))?;
+    app.campaign_evolved_inspect_selection();
+    Ok(serde_json::json!({"asset":asset}))
+}
+
 fn state(app: &App, p: &P) -> Reply {
     let cursor = p.opt_usize("cursor")?.unwrap_or(0);
     let scan = app
@@ -84,7 +141,7 @@ fn state(app: &App, p: &P) -> Reply {
     Ok(scan.snapshot(cursor))
 }
 
-fn open_asset(app: &App, p: &P) -> Reply {
+fn open_asset(app: &mut App, p: &P) -> Reply {
     let container = p.str("container")?;
     let name = p.str("name")?;
     let scan = app
@@ -93,8 +150,10 @@ fn open_asset(app: &App, p: &P) -> Reply {
         .ok_or_else(|| err(code::NO_DOCUMENT, "no Campaign Evolved folder scan is open"))?;
     scan.open_asset(container, name)
         .map_err(|why| err(code::REFUSED, why))?;
+    let id = scan.id();
+    app.campaign_evolved_inspect_selection();
     Ok(
-        serde_json::json!({"id": scan.id(), "container": container, "name": name, "status": "scheduled"}),
+        serde_json::json!({"id": id, "container": container, "name": name, "status": "scheduled"}),
     )
 }
 
@@ -146,6 +205,52 @@ mod tests {
         let state = api.call(&mut app, "campaign-evolved.scan.state", json!({})).unwrap();
         assert_eq!(first["id"], state["id"]);
         assert!(app.campaign_evolved_scan_request.is_none());
+    }
+
+    #[test]
+    fn single_pak_uses_background_scan_and_replacement_cancels_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let pak = dir.path().join("one.pak");
+        std::fs::write(&pak, b"bad").unwrap();
+        let mut app = App::new();
+        let mut api = super::super::Api::new();
+        let first = api.call(&mut app, "campaign-evolved.open", json!({"path":pak})).unwrap();
+        assert!(first["id"].is_number());
+        let old = app.campaign_evolved_scan().unwrap().clone();
+        assert!(old.select_asset("missing", "tag").is_err());
+        let second = api.call(&mut app, "campaign-evolved.scan.open", json!({"path":dir.path()})).unwrap();
+        assert_ne!(first["id"], second["id"]);
+        assert!(old.open_asset("missing", "tag").unwrap_err().contains("cancelled"));
+        assert!(api.call(&mut app, "campaign-evolved.scan.asset.state", json!({})).unwrap()["asset"].is_null());
+    }
+
+    #[test]
+    fn remembered_definitions_are_shared_by_source_browser_and_imports() {
+        let data = tempfile::tempdir().unwrap();
+        let definitions = data.path().join("definitions");
+        let source = data.path().join("source");
+        std::fs::create_dir(&definitions).unwrap();
+        std::fs::create_dir(&source).unwrap();
+        let mut app = App::new();
+        app.set_data_root(data.path().to_owned());
+        app.campaign_evolved_remember_definitions(&definitions).unwrap();
+        assert_eq!(app.campaign_evolved_definitions(), Some(definitions.clone()));
+        // The explicit UI action must also accept legacy-only/empty folders.
+        app.dispatch(crate::app::Action::SelectEvolvedMap { path: source, map: String::new() });
+        assert_eq!(app.campaign_evolved_scan().unwrap().definitions(), Some(definitions.as_path()));
+    }
+
+    #[test]
+    fn browser_filters_validate_before_replacing_the_view() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = App::new();
+        let mut api = super::super::Api::new();
+        api.call(&mut app, "campaign-evolved.scan.open", json!({"path":dir.path()})).unwrap();
+        let wanted = json!({"kind":"files","state":"error","type":"uasset"});
+        let view = api.call(&mut app, "campaign-evolved.scan.view", wanted).unwrap();
+        assert_eq!(view["kind"], "files");
+        assert_eq!(api.call(&mut app, "campaign-evolved.scan.view", json!({"state":"unknown"})).unwrap_err().code, code::INVALID_PARAMS);
+        assert_eq!(api.call(&mut app, "campaign-evolved.scan.view", json!({})).unwrap(), view);
     }
 
     #[test]

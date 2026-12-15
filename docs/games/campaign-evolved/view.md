@@ -25,3 +25,18 @@ The picker finder recognizes Campaign Evolved's Windows `.utoc` containers
 by their IoStore header. `crates/games/campaign-evolved-view` also reads legacy `.pak`
 directory indexes for a directly opened archive; a `.pak` has no scenario
 facts unless it is an IoStore level container.
+
+## Studio browser
+
+The synchronous `campaign-evolved-view` reader remains available to tools.
+Studio opens both single containers and folders with the worker in
+`crates/apps/studio/src/app/campaign_evolved_scan.rs`. It indexes packages
+before decoding tag payloads and publishes rows through a cursor-based API.
+The [container browser API](../../apps/studio/agent-api/campaign-evolved.md)
+describes its counters, selection and inspection results.
+
+The Imports drawer filters by container, search words, file kind and state.
+Selecting a row opens cached metadata in a read-only source document. **Inspect**
+decodes the selected Halo tag on demand and shows bounded root fields.
+The source browser stays visible, and package files expose metadata while
+Unreal visual decoders are unavailable.

@@ -74,7 +74,7 @@ mod tests {
             .call(
                 &mut app,
                 "campaign-evolved.import",
-                &json!({"container":"missing.utoc","stem":"e10"}),
+                &json!({"container":"missing.utoc","stem":"e10","definitions":data.path().join("missing-definitions")}),
             )
             .unwrap()
             .unwrap_err();

@@ -1655,6 +1655,7 @@ impl App {
                 super::assets::SourceView::Sound { .. } => "audition",
                 super::assets::SourceView::Model(_) => "modeling",
                 super::assets::SourceView::VrGrip(_) => "vr_grip",
+                super::assets::SourceView::CampaignEvolved { .. } => "campaign_evolved_source",
             });
         }
         if let Some(item) = &tab.item {
