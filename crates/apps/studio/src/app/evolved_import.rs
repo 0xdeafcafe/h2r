@@ -1,0 +1,146 @@
+//! Background Campaign Evolved imports.
+use super::App;
+use serde_json::{Value, json};
+use std::{
+    collections::BTreeMap,
+    path::PathBuf,
+    sync::{Mutex, OnceLock},
+    thread,
+};
+
+#[derive(Default)]
+struct Jobs {
+    next: u64,
+    definitions: Option<PathBuf>,
+    jobs: BTreeMap<u64, Value>,
+}
+fn jobs() -> &'static Mutex<Jobs> {
+    static JOBS: OnceLock<Mutex<Jobs>> = OnceLock::new();
+    JOBS.get_or_init(Default::default)
+}
+fn update(id: u64, f: impl FnOnce(&mut Value)) {
+    if let Some(v) = jobs().lock().unwrap().jobs.get_mut(&id) {
+        f(v);
+    }
+}
+fn stage(id: u64, name: &str, done: usize) {
+    update(id, |v| {
+        v["stage"] = json!(name);
+        v["done"] = json!(done);
+    });
+}
+
+impl App {
+    pub fn evolved_import_start(
+        &mut self,
+        container: &str,
+        stem: &str,
+        data: Option<&str>,
+        definitions: Option<&str>,
+    ) -> Result<Value, String> {
+
+        if !stem.eq_ignore_ascii_case("e10") {
+            return Err("only E10 is supported by the importer".into());
+        }
+        if container.trim().is_empty() {
+            return Err("container is required".into());
+        }
+        let data = data
+            .filter(|s| !s.trim().is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| self.data_root());
+        let settings = data.join("studio").join("evolved-definitions.json");
+        let mut state = jobs().lock().unwrap();
+        let supplied = definitions
+            .filter(|s| !s.trim().is_empty())
+            .map(PathBuf::from);
+        let defs = supplied
+            .clone()
+            .or_else(|| state.definitions.clone())
+            .or_else(|| {
+                std::fs::read(&settings)
+                    .ok()
+                    .and_then(|b| serde_json::from_slice::<PathBuf>(&b).ok())
+            })
+            .ok_or("definitions folder is not set")?;
+        if !defs.is_dir() {
+            return Err(format!(
+                "definitions folder does not exist: {}",
+                defs.display()
+            ));
+        }
+        let container = PathBuf::from(container);
+        if !container.is_file() {
+            return Err(format!("container does not exist: {}", container.display()));
+        }
+        if state.jobs.values().any(|v| v["status"] == "running") {
+            return Err("a Campaign Evolved import is already running".into());
+        }
+        if supplied.is_some() {
+            std::fs::create_dir_all(settings.parent().unwrap())
+                .map_err(|e| format!("saving definitions folder: {e}"))?;
+            std::fs::write(
+                &settings,
+                serde_json::to_vec(&defs).map_err(|e| e.to_string())?,
+            )
+            .map_err(|e| format!("saving definitions folder: {e}"))?;
+        }
+        state.definitions = Some(defs.clone());
+        self.set_data_root(data.clone());
+        self.imports_forget();
+
+        state.next += 1;
+        let id = state.next;
+        state.jobs.insert(id, json!({"id": id, "status":"running", "stage":"read_scenario", "done":0, "total":4, "losses":{}, "error":null, "level":"evolved/e10"}));
+        drop(state);
+        thread::spawn(move || {
+            let run = || -> Result<(), String> {
+                let scenario = evolved_import::source::read_e10_scenario(&container, &defs)?;
+                stage(id, "write_tags", 1);
+                let store = content::store::tags_root(&data);
+                let report = evolved_import::import_e10_with_scenario(
+                    &store,
+                    &evolved_import::e10_scenario_preview(&scenario),
+                    &scenario,
+                )?;
+                update(id, |v| {
+                    v["losses"] = json!(report.losses);
+                    v["counts"] = json!({"bsps":report.bsps,"triangles":report.triangles,"collision_surfaces":report.collision_surfaces,"placements":report.placements.iter().map(|(k,c)| (*k,json!({"placed":c.placed,"substituted":c.substituted,"omitted":c.omitted}))).collect::<BTreeMap<_,_>>(),"substitutions":report.substitutions});
+                });
+                stage(id, "index", 2);
+                boot::finish_stamp::refresh_levels(&data, boot::store_status::build_levels_index)?;
+                stage(id, "store_scenario", 3);
+                evolved_import::source::store_e10_scenario(&store, &scenario)?;
+                Ok(())
+            };
+            match std::panic::catch_unwind(run) {
+                Ok(Ok(())) => update(id, |v| {
+                    v["status"] = json!("done");
+                    v["stage"] = json!("done");
+                    v["done"] = json!(4);
+                }),
+                result => {
+                    let error = match result {
+                        Ok(Err(e)) => e,
+                        Err(_) => "import worker panicked".into(),
+                        _ => unreachable!(),
+                    };
+                    update(id, |v| {
+                        v["status"] = json!("failed");
+                        v["error"] = json!(error);
+                    });
+                }
+            }
+        });
+        Ok(json!({"id":id}))
+    }
+    pub fn evolved_import_progress(&self, id: u64) -> Result<Value, String> {
+        jobs()
+            .lock()
+            .unwrap()
+            .jobs
+            .get(&id)
+            .cloned()
+            .ok_or_else(|| format!("unknown import {id}"))
+    }
+}

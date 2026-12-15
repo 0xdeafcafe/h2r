@@ -161,6 +161,7 @@ pub mod rush_bin;
 pub mod rush_run;
 pub mod jobs;
 pub mod imports;
+pub mod evolved_import;
 pub mod imports_titles;
 pub mod cross_game;
 pub mod light_bake;
@@ -1258,6 +1259,7 @@ impl Default for App {
 
 impl App {
     pub fn new() -> Self {
+        ::evolved_import::register();
         let codex: std::sync::Arc<crate::codex_link::CodexLink> = Default::default();
         let imagegen = crate::imagegen::ImageGen::with_source(crate::imagegen::source_with(|| {
             std::sync::Arc::new(crate::codex_link::Linked(std::sync::Arc::clone(&codex)))

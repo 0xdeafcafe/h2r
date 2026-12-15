@@ -32,6 +32,20 @@ fn ready(t: &Temp) -> (App, Api) {
 }
 
 #[test]
+fn imports_lists_and_selects_registered_evolved_store() {
+    let t = Temp::new("imports-evolved");
+    let (mut app, mut api) = ready(&t);
+    let levels = ::content::store::tags_root(&t.path("data")).join("evolved/levels");
+    std::fs::create_dir_all(&levels).unwrap();
+    std::fs::write(levels.join("e10.toml"), "stem = \"e10\"\nkind = \"campaign\"\nsource = \"disc\"\nsandbox = \"halo2\"\nscenario = \"scnr:evolved\\\\levels\\\\e10\"\n").unwrap();
+    let list = call(&mut api, &mut app, m::IMPORTS_LIST, json!({"game":"evolved", "refresh":true}));
+    assert_eq!(list["games"][0]["maps"][0]["map"], "e10");
+    assert_eq!(list["games"][0]["maps"][0]["state"], "converted");
+    let view = call(&mut api, &mut app, m::IMPORTS_VIEW, json!({"game":"evolved", "open":true}));
+    assert_eq!(view["game"], "evolved");
+}
+
+#[test]
 fn imports_list_states_each_map_and_its_gaps() {
     let t = Temp::new("imports-list");
     let (mut app, mut api) = ready(&t);
@@ -61,7 +75,7 @@ fn imports_list_states_each_map_and_its_gaps() {
     assert_eq!(g["sources"][0]["install"], "probe_failed");
     // Both games answer by default; Halo 3's store is empty.
     let both = call(&mut api, &mut app, m::IMPORTS_LIST, json!({}));
-    assert_eq!(both["games"].as_array().unwrap().len(), 2);
+    assert_eq!(both["games"].as_array().unwrap().len(), h1_store::key::Game::all().len());
     assert_eq!(both["games"][1]["maps"], json!([]));
     // A state and a search narrow the list.
     let failed = call(&mut api, &mut app, m::IMPORTS_LIST, json!({"game": "halo1", "state": "failed"}));

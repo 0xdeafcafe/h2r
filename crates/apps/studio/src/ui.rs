@@ -27,6 +27,7 @@ mod light;
 mod light_bake;
 mod mesh_ask;
 mod imports_panel;
+mod evolved_import_panel;
 mod light_dialog;
 mod light_ab;
 mod light_inspect;

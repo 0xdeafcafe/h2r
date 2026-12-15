@@ -56,7 +56,7 @@ fn wrapped(ui: &Ui, text: &str, colour: [f32; 4]) {
 
 /// The game the tab shows.
 fn current_game(app: &App) -> Game {
-    Game::ALL[app.imports.tab.min(Game::ALL.len() - 1)]
+    Game::all()[app.imports.tab.min(Game::all().len() - 1)]
 }
 
 /// The left pane: tabs, search, the summary, the sources and the maps.
@@ -75,10 +75,11 @@ pub(super) fn detail_pane(ui: &Ui, app: &mut App, r: Rect) {
 }
 
 fn list_body(ui: &Ui, app: &mut App) {
+    super::evolved_import_panel::draw(ui, app);
     let width = ui.content_region_avail()[0];
-    let labels: Vec<&str> = Game::ALL.iter().map(|g| crate::app::store_levels::label(*g)).collect();
+    let labels: Vec<&str> = Game::all().iter().map(|g| crate::app::store_levels::label(*g)).collect();
     controls::action_group(ui, |row| {
-        let tab = app.imports.tab.min(Game::ALL.len() - 1);
+        let tab = app.imports.tab.min(Game::all().len() - 1);
         if let Some(i) = row.item(0.0, |ui| controls::segmented(ui, &labels, "imports-game", tab)) {
             app.imports.tab = i;
             app.imports.picked = None;

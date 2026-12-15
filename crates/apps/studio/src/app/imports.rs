@@ -61,7 +61,7 @@ pub fn game_named(id: &str) -> Option<StoreGame> {
 /// The Imports view's state (`App::imports`).
 #[derive(Default)]
 pub struct Imports {
-    /// The tab: an index of [`StoreGame::ALL`].
+    /// The tab: an index of [`StoreGame::all`].
     pub tab: usize,
     /// The search over the maps.
     pub query: String,
@@ -438,7 +438,7 @@ impl App {
             return read.clone();
         }
         let tags = ::content::store::tags_root(&self.data_root());
-        let read: Vec<GameRead> = StoreGame::ALL.into_iter().map(|g| read_game(&tags, g)).collect();
+        let read: Vec<GameRead> = StoreGame::all().into_iter().map(|g| read_game(&tags, g)).collect();
         self.imports.read = Some((Instant::now(), read.clone()));
         read
     }
@@ -569,7 +569,7 @@ impl App {
         let last = self.content_last_install().map(|(s, r)| json!({"source": s, "ok": r.is_ok(), "error": r.as_ref().err()}));
         let query = query.trim().to_lowercase();
         let mut games = Vec::new();
-        for game in StoreGame::ALL {
+        for game in StoreGame::all() {
             if only.is_some_and(|g| g != game) {
                 continue;
             }
@@ -693,7 +693,7 @@ impl App {
     /// the drawer away when it is the one in front.
     pub fn imports_show(&mut self, open: bool, game: Option<StoreGame>) {
         if let Some(g) = game {
-            self.imports.tab = StoreGame::ALL.iter().position(|x| *x == g).unwrap_or(0);
+            self.imports.tab = StoreGame::all().iter().position(|x| *x == g).unwrap_or(0);
         }
         if open {
             self.frame.home = false;

@@ -1,6 +1,6 @@
 # Imports
 
-Status: Built. Halo 1 and Halo 3 conversions listed per game and group, with the running conversion's bar, gap counts by severity and the picked map's gaps by tag kind; Convert, Convert again and Open run the installer and Home's card open.
+Status: Built. Halo 1, Halo 3 and Campaign Evolved conversions listed per game and group, with the running conversion's bar, gap counts by severity and the picked map's gaps by tag kind; Convert, Convert again and Open run the installer and Home's card open.
 Code: `crates/apps/studio/src/app/imports.rs` (the reads and the actions), `app/imports_titles.rs` (titles and groups), `ui/imports_panel.rs` (the drawer tab), `api/imports.rs` (`imports.*`), `app/content_sources.rs` (`content_install_with`), `app/jobs/install.rs`, `crates/apps/ark-install/src/lib.rs` (`Ark::force`). Tests: `app/imports_tests.rs`, `app/imports_titles.rs`, `ui/imports_panel.rs`, `api/tests/imports_tests.rs`.
 Switch: none.
 
@@ -9,7 +9,7 @@ Select **Imports** in the footer to open or close it. Drag the top edge
 to resize it. Studio keeps Imports here even when a saved layout places it
 beside Inspector or in a floating window (`app/dock.rs`).
 
-The list shows which Halo 1 and Halo 3 maps are in the tag store, which
+The list shows which Halo 1, Halo 3 and Campaign Evolved maps are in the tag store, which
 failed and why, and what each conversion left out. Studio reads the files
 under `<data>/tags/<game>/` for conversions run by `h2 import`, `h2 play`
 or Studio (see [Halo 3 import](../../games/h3/import.md), "Console and log").
@@ -144,8 +144,16 @@ Documented with their params and answers in
 
 ## Not built
 
-A conversion of one map alone, a per-map stale state from the converter's own
+A Halo 1 or Halo 3 conversion of one map alone, a per-map stale state from the converter's own
 stamp (a source's state stands for its maps), the loss list for Halo 1
 (its converter records errors only), and a title for a map the table does
 not know beyond its prettified stem (the scenario's own name is not read)
 are not built.
+
+## Campaign Evolved
+
+The Campaign Evolved import section takes a source container, level stem,
+owner-supplied definitions folder and optional data root. It shows the
+background import's stage, counts, losses and errors, and offers Open after
+completion. The definitions folder is remembered in the selected data root.
+The current importer supports E10. [Import details](../../games/evolved/import.md#studio-import)

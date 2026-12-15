@@ -32,11 +32,17 @@ impl Provider for EvolvedImportApi {
         let p = P(params);
         Some(match method {
             "evolved.import" => (|| {
-                app.evolved_import_start(p.str("container")?, p.str("stem")?, p.opt_str("data")?, p.opt_str("definitions")?)
-                    .map_err(|e| err(code::REFUSED, e))
+                app.evolved_import_start(
+                    p.str("container")?,
+                    p.str("stem")?,
+                    p.opt_str("data")?,
+                    p.opt_str("definitions")?,
+                )
+                .map_err(|e| err(code::REFUSED, e))
             })(),
             "evolved.import.progress" => (|| {
-                app.evolved_import_progress(p.u64("id")?).map_err(|e| err(code::REFUSED, e))
+                app.evolved_import_progress(p.u64("id")?)
+                    .map_err(|e| err(code::REFUSED, e))
             })(),
             _ => return None,
         })
@@ -52,12 +58,31 @@ mod tests {
     fn evolved_import_rejects_bad_params_and_unknown_job() {
         let mut provider = EvolvedImportApi;
         let mut app = App::new();
-        let bad = provider.call(&mut app, "evolved.import", &json!({"stem":"e10"})).unwrap().unwrap_err();
+        let data = tempfile::tempdir().unwrap();
+        app.set_data_root(data.path().to_path_buf());
+        let bad = provider
+            .call(&mut app, "evolved.import", &json!({"stem":"e10"}))
+            .unwrap()
+            .unwrap_err();
         assert_eq!(bad.code, code::INVALID_PARAMS);
-        let unknown = provider.call(&mut app, "evolved.import.progress", &json!({"id": 999})).unwrap().unwrap_err();
+        let unknown = provider
+            .call(&mut app, "evolved.import.progress", &json!({"id": 999}))
+            .unwrap()
+            .unwrap_err();
         assert_eq!(unknown.code, code::REFUSED);
-        let missing = provider.call(&mut app, "evolved.import", &json!({"container":"missing.utoc","stem":"e10"})).unwrap().unwrap_err();
+        let missing = provider
+            .call(
+                &mut app,
+                "evolved.import",
+                &json!({"container":"missing.utoc","stem":"e10"}),
+            )
+            .unwrap()
+            .unwrap_err();
         assert_eq!(missing.code, code::REFUSED);
-        assert!(missing.message.to_lowercase().contains("definition"), "{}", missing.message);
+        assert!(
+            missing.message.to_lowercase().contains("definition"),
+            "{}",
+            missing.message
+        );
     }
 }
