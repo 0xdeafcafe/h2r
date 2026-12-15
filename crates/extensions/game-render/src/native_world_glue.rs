@@ -431,6 +431,11 @@ impl Host for Glue {
         )
     }
 
+    fn water_parts(&self, mem: &dyn GuestMemory) -> Vec<(Owner, u32)> {
+        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        current_ready(&state, mem).map(|ready| ready.h2_water_parts.iter().copied().collect()).unwrap_or_default()
+    }
+
     fn retire_bsp(&self) {
         self.retire_stale_bsp();
     }

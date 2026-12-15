@@ -200,6 +200,49 @@ pub fn guest_lights(m: &dyn GuestMemory) -> Option<Vec<GuestLight>> {
     Some(out)
 }
 
+/// The guest's active lights as `world.pick` names them: each one's handle,
+/// origin, what made it (`placed`, `object`, `effect`), its placement,
+/// owner and marker, and its `ligh` tag's name by tag index (`name`). Only
+/// the records are read, not the gather's verdicts `sim.lights` adds.
+pub fn picked_lights(m: &dyn GuestMemory, name: &dyn Fn(u32) -> Option<String>) -> Vec<agent_proto_render::PickedLight> {
+    let Some(ptr) = m.u32(light::ARRAY_POINTER).ok().filter(|&p| p != 0) else {
+        return Vec::new();
+    };
+    let array = DatumArray::at(ptr);
+    let Ok(header) = array.header(m) else {
+        return Vec::new();
+    };
+    if header.element_size != RECORD_SIZE as i32 {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for index in 0..header.high_water.max(0) {
+        let Ok(Some(h)) = array.handle_of(m, index) else { continue };
+        let Ok(addr) = array.element_addr(m, index) else { continue };
+        let mut bytes = [0u8; RECORD_SIZE];
+        // A free slot keeps its bytes; its salt word is zero.
+        if h.0 >> 16 == 0 || m.read(addr, &mut bytes).is_err() {
+            continue;
+        }
+        let r = LightRecord::parse(&bytes);
+        if r.flags & ACTIVE == 0 {
+            continue;
+        }
+        let placed = r.flags & light::flags::PLACED != 0;
+        out.push(agent_proto_render::PickedLight {
+            handle: h.0,
+            position: r.position,
+            definition: (!r.definition.is_none()).then(|| name(r.definition.0 & 0xffff)).flatten(),
+            source: source(&r),
+            placement: placed.then(|| i32::from_le_bytes(bytes[PLACEMENT..PLACEMENT + 4].try_into().expect("four bytes"))),
+            owner: (!r.driver_object.is_none()).then_some(r.driver_object.0)
+                .or_else(|| (!r.parent_object.is_none()).then_some(r.parent_object.0)),
+            marker: r.parent_marker.map(u32::from),
+        });
+    }
+    out
+}
+
 /// One glow light as `sim.lights`' `glow` row: source `glow`, the object
 /// that glows and which of its model's glowing regions, where the light
 /// is, how far it reaches, the region's area, its colour at full weight and
