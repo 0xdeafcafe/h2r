@@ -3811,6 +3811,7 @@ dependencies = [
  "shaders",
  "sim-bench",
  "sim-bridge",
+ "sim-collision-bridge",
  "sim-objects",
  "sim-sound",
  "sim-world",

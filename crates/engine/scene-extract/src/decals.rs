@@ -474,7 +474,7 @@ mod tests {
     }
 
     /// Every item and vertex of the sealed view.
-    fn drawn(b: SceneBuilder) -> (Vec<DecalItem>, Vec<Vec<DecalVertex>>, u32) {
+    fn drawn(mut b: SceneBuilder) -> (Vec<DecalItem>, Vec<Vec<DecalVertex>>, u32) {
         let s = b.seal(Stamp::default()).unwrap();
         s.check().unwrap();
         let items = s.decals_of(&s.views[0]).to_vec();
