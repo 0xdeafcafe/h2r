@@ -49,6 +49,7 @@ blank.
 | Normal | 1440 x 900 |
 | Scale | 1x, 2x (the font atlas follows) |
 | Workspaces | every `ToolKind` in its scope, Project and Package; together they show every panel |
+| Narrow pages | the game setup pages at 900 x 640 and 1280 x 800, 1x (`game_setup_pages_fit_their_panes_at_900_and_1280`): Playlists on the default lineup, Skulls with a changed set, Campaigns with three games' missions and one inspected, Game variants empty and with a Slayer variant open; overlap, clipped, unreachable, outside, narrow and text-cut, in the page's own panes |
 
 | Check | Fails when |
 |---|---|

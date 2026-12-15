@@ -414,6 +414,100 @@ fn ui_gate_draws_every_workspace_in_every_fixture_without_geometry_findings() {
     );
 }
 
+/// The narrow sizes the game setup pages were reviewed at: the 900 x 640
+/// window, where a page's panes are narrowest, and 1280 x 800.
+const NARROW_SIZES: [[f32; 2]; 2] = [[900.0, 640.0], [1280.0, 800.0]];
+
+/// A game setup page in the state the narrow check draws it in.
+fn game_setup_page(app: &mut App, page: &str) {
+    use crate::app::game_setup::SetupAction;
+    use crate::app::game_setup::campaign::CampaignEdit;
+    use crate::app::game_setup::game_variants::VariantsEdit;
+    use crate::app::game_setup::skulls::SkullsEdit;
+    let setup = |app: &mut App, a: SetupAction| app.dispatch(Action::GameSetup(a));
+    let key = match page {
+        // The default lineup: Rumble Pit's sixteen entries, each a map and
+        // a variant picker, a weight, a chance and the row's tools.
+        "playlists" => {
+            app.dispatch(Action::NewDefaultHopper);
+            "playlists"
+        }
+        // A changed set with a long-named skull inspected.
+        "skulls" => {
+            setup(app, SetupAction::Skulls(SkullsEdit::Name("A skull set with a name long enough to wrap".into())));
+            setup(app, SetupAction::Skulls(SkullsEdit::Switch { index: 11, on: true }));
+            "skulls"
+        }
+        // Missions of three games, the first inspected.
+        "campaigns" => {
+            let missions = [("halo1", "a10", "The Pillar of Autumn"), ("halo2", "03a_oldmombasa", "Outskirts"), ("halo3", "010_jungle", "Sierra 117")];
+            setup(app, SetupAction::Campaign(CampaignEdit::Info(serde_json::json!({"key": "a_campaign_key", "name": "A campaign of every game"}))));
+            for (game, map, name) in missions {
+                setup(app, SetupAction::Campaign(CampaignEdit::Add { game: game.into(), map: map.into(), name: name.into(), at: None }));
+            }
+            setup(app, SetupAction::Campaign(CampaignEdit::Select(Some(0))));
+            "campaigns"
+        }
+        // Nothing open: the form's one prompt.
+        "game-variants-empty" => "game-variants",
+        "game-variants" => {
+            setup(app, SetupAction::Variants(VariantsEdit::New(::variants::GameType::Slayer)));
+            "game-variants"
+        }
+        other => panic!("no game setup page {other}"),
+    };
+    app.open_page(key).unwrap();
+}
+
+/// Design review #1, #6, #9 and #11: the game setup pages at 900 x 640
+/// and 1280 x 800, each drawn in its own panes (the Playlists and game
+/// setup windows) with nothing overlapping, cut by its pane, past it,
+/// squeezed under the minimum width, or with its label wider than it.
+#[test]
+fn game_setup_pages_fit_their_panes_at_900_and_1280() {
+    let tmp = Temp::new("ui-gate-game-setup");
+    let pages = ["playlists", "skulls", "campaigns", "game-variants-empty", "game-variants"];
+    let own = |window: &str| {
+        let id = window_id(window);
+        id.contains("playlists") || id.starts_with("game-setup")
+    };
+    let mut found: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut drawn = 0;
+    for size in NARROW_SIZES {
+        let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(mut h) = renderer(size, 1.0) else {
+            return;
+        };
+        let mut seen: Vec<(String, Vec<crate::probe::Item>)> = Vec::new();
+        for page in pages {
+            h.studio.play.play = crate::play::Play::new();
+            let mut app = App::new();
+            app.set_data_root(tmp.0.join(format!("data-{page}")));
+            game_setup_page(&mut app, page);
+            h.frames(&mut app, 6).unwrap();
+            let at = format!("{page}/{}x{}", size[0], size[1]);
+            let panes = h.scene.windows.iter().filter(|w| own(&w.name)).count();
+            assert!(panes >= 3, "{at}: the page's three panes were not drawn");
+            drawn += 1;
+            let mut checks = layout_check::check(&h.scene.items, &h.scene.windows, size);
+            checks.extend(layout_check::check_items(&h.scene.items, &h.scene.windows));
+            for f in checks.into_iter().filter(|f| own(&f.window)) {
+                found.entry(key(&f)).or_default().push(format!("{at} {}", f.line()));
+            }
+            seen.push((at, h.scene.items.clone()));
+        }
+        let widths = text_widths(&mut h, seen.iter().flat_map(|(_, items)| items));
+        for (at, items) in &seen {
+            for f in layout_check::check_text(items, |t| widths.get(t).copied()).into_iter().filter(|f| own(&f.window)) {
+                found.entry(key(&f)).or_default().push(format!("{at} {}", f.line()));
+            }
+        }
+        drop(turn);
+    }
+    assert!(drawn > 0);
+    assert!(found.is_empty(), "{found:#?}");
+}
+
 /// The gate's eyes work end to end: a frame drawn with an overlap, a
 /// button cut by its window and one past it is found by the same probe and
 /// checks the workspaces go through.
