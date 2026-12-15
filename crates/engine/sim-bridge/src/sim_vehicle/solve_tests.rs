@@ -5,7 +5,9 @@
 //! `H2_XBE`, else each test passes without running). Every guest callee is
 //! a stub, the CRT's `fmod` popping its two x87 operands and answering in
 //! `st(0)`; the tread and wheel updates run the solver kernel on the typed
-//! side and the lifted `2056e0` on the other, over the same stubs. Compared:
+//! side and the lifted `2056e0` on the other, over the same stubs, and the
+//! solver runs the contact forces the same way (the kernel against the
+//! lifted `206090`, its callees stubbed as in `forces_tests`). Compared:
 //! the callout log (registers, stack arguments, `fmod`'s x87 operands),
 //! `eax` and the bytes popped, the lifted x87 stack back where it started,
 //! and every byte the functions write: their locals and stack argument
@@ -17,12 +19,13 @@
 //! branches); the words the functions branch or index on are set by the
 //! case: the gear and engine bytes, the friction rows' flags, the contact
 //! count, the contacts' mask bytes, the physics component and its rigid
-//! body's virtual table.
+//! body's virtual table, and the forces' words (`forces_tests`).
 //!
 //! Branches no seed reaches: the solver's mask loop stopping at `10000h`
 //! contacts (a buffer holds far fewer), and `fmod`'s own classes (the stub
 //! answers one value; the CRT is not ported here).
 
+use super::forces_tests::{below_solve, forces_fill, forces_frame, forces_stubs, forces_world};
 use super::physics_tests::{Rng, fill, put, putf, regs, world};
 use super::*;
 use crate::lifted_diff::{Case, STACK, Stub, check_balanced};
@@ -31,37 +34,40 @@ use sim_objects::vehicle_physics::{f1cd0, f1f80, solve};
 
 const BODY: u32 = 0x0064_1000;
 const DEF: u32 = 0x0064_2400;
-const BUF: u32 = 0x0064_8000;
-const OBJECT: u32 = 0xe200_0001;
+pub(super) const BUF: u32 = 0x0064_8000;
+pub(super) const OBJECT: u32 = 0xe200_0001;
 /// The buffer's contact set the solver and the wheels read: `+44` the
 /// count, `+48` the friction rows.
 pub(super) const SET: u32 = 0x0064_9800;
-const FRICTION_ROWS: u32 = 0x0064_9880;
+pub(super) const FRICTION_ROWS: u32 = 0x0064_9880;
 /// The physics components' array, its data and the body's component (slot
 /// 1), then the chain to the rigid body and its virtual table.
 const COMPONENTS: u32 = 0x0064_9a00;
-const COMPONENT_DATA: u32 = 0x0064_9b00;
+pub(super) const COMPONENT_DATA: u32 = 0x0064_9b00;
 const HOLDER: u32 = 0x0064_9c80;
-const MOTION: u32 = 0x0064_9d00;
-const RIGID: u32 = 0x0064_9d80;
-const VTABLE: u32 = 0x0064_9dc0;
+pub(super) const MOTION: u32 = 0x0064_9d00;
+pub(super) const RIGID: u32 = 0x0064_9d80;
+pub(super) const VTABLE: u32 = 0x0064_9dc0;
 /// The rigid body's transform virtual: any address, a stub on both sides.
 const TRANSFORM: u32 = 0x00ee_0000;
 /// The solver's optional force and torque vectors.
-const FORCE: u32 = 0x0064_9e00;
-const TORQUE: u32 = 0x0064_9e10;
+pub(super) const FORCE: u32 = 0x0064_9e00;
+pub(super) const TORQUE: u32 = 0x0064_9e10;
 /// The contact blocks the types and the solver touch (`+b00` on).
-const BLOCKS: u32 = BUF + 0xb00;
-const BLOCKS_LEN: u32 = 0x400;
+pub(super) const BLOCKS: u32 = BUF + 0xb00;
+pub(super) const BLOCKS_LEN: u32 = 0x400;
 
 /// The solver's world on top of a type's: the component chain, the
 /// constants, the contact set (`set`, at `[BUF + 4]` when `point_buffer`)
-/// with `count` contacts and their mask bytes, and the contact blocks.
+/// with `count` contacts and their mask bytes, the contact blocks, and the
+/// contact forces' world (`forces_tests`; the case owns the set's first
+/// words when `point_buffer`).
 pub(super) fn solve_world(w: &mut Vec<(u32, Vec<u8>)>, rng: &mut Rng, set: u32, point_buffer: bool, count: u32) {
     const PICK: [f32; 6] = [0.01, 1.0, 100.0, 1.0e4, 3.0, 0.5];
     for at in [0x0045_e5d8u32, 0x0045_e5d4, 0x0044_56b4, 0x0044_56b8, 0x0045_dbd8] {
         putf(w, at, PICK[(rng.next() >> 7) as usize % PICK.len()]);
     }
+    forces_fill(w, rng, set, point_buffer);
     put(w, BODY + 0xb4, 0xe5e5_0001);
     put(w, solve::addr::COMPONENTS, COMPONENTS);
     put(w, COMPONENTS + 0x44, COMPONENT_DATA);
@@ -83,6 +89,7 @@ pub(super) fn solve_world(w: &mut Vec<(u32, Vec<u8>)>, rng: &mut Rng, set: u32, 
         put(w, FRICTION_ROWS + 0x4c * i + 4, [0, 4, 8, 0xc, 0x13, 0x2a][(r >> 4) as usize % 6]);
     }
     fill(w, FORCE, 0x20, rng);
+    forces_world(w, rng, set, point_buffer);
 }
 
 /// The stack below `top` (a type's frame, or the entry), as random floats:
@@ -92,17 +99,19 @@ pub(super) fn fill_stack(w: &mut Vec<(u32, Vec<u8>)>, rng: &mut Rng, top: u32) {
     fill(w, from, top - from, rng);
 }
 
-/// The solver's guest callees, as stubs: the contact forces answer `al`
-/// from `seed`.
+/// The solver's guest callees and the contact forces' (the forces run
+/// as the kernel on the typed side, the lifted `206090` on the other), as
+/// stubs.
 pub(super) fn solve_stubs(seed: u32) -> Vec<Stub> {
-    vec![
-        Stub::new(solve::addr::FORCES, 3, 12, [0, 1, 0x100, 0xff01][(seed >> 1) as usize % 4]),
+    let mut stubs = vec![
         Stub::new(solve::addr::ROOT_VELOCITY, 1, 4, 0),
         Stub::new(TRANSFORM, 1, 4, 0),
         Stub::new(solve::addr::PRODUCT, 0, 0, 0x0070_0400),
         Stub::new(solve::addr::TRANSPOSE, 0, 0, 0x0070_0123),
         Stub::new(solve::addr::IMPULSE, 1, 4, 0x0dd0_0001),
-    ]
+    ];
+    stubs.extend(forces_stubs(seed));
+    stubs
 }
 
 /// The solver's frame for an entry `ESP` of `entry`: its locals above the
@@ -168,6 +177,7 @@ fn the_typed_f1cd0_matches_the_lifted_one() {
         // The locals hold whatever was there: random, on both sides.
         fill(&mut w, a + 0xc, 0x10, &mut rng);
         let solver = a - 0x18;
+        forces_frame(&mut w, &mut rng, below_solve(solver));
         let (locals, len) = solve_locals(solver);
         let mut stubs = type_stubs(seed);
         stubs.extend(solve_stubs(seed));
@@ -185,7 +195,7 @@ fn the_typed_f1cd0_matches_the_lifted_one() {
                 (solver + 4, 0x10),
                 (locals, len),
                 (BODY, 0x400),
-                (BUF, 0x100),
+                (BUF, 0x400),
                 (BLOCKS, BLOCKS_LEN),
             ],
         };
@@ -202,6 +212,7 @@ fn the_typed_f1f80_matches_the_lifted_one() {
         let (mut w, mut rng) = type_world(seed, STACK);
         fill(&mut w, a + 0x10, 0x30, &mut rng);
         let solver = a - 0x18;
+        forces_frame(&mut w, &mut rng, below_solve(solver));
         let (locals, len) = solve_locals(solver);
         let mut stubs = type_stubs(seed);
         stubs.extend(solve_stubs(seed));
@@ -222,7 +233,7 @@ fn the_typed_f1f80_matches_the_lifted_one() {
                 (solver + 4, 0x10),
                 (locals, len),
                 (BODY, 0x400),
-                (BUF, 0x100),
+                (BUF, 0x400),
                 (BLOCKS, BLOCKS_LEN),
             ],
         };
@@ -235,7 +246,8 @@ fn the_typed_f1f80_matches_the_lifted_one() {
 #[test]
 fn the_typed_contact_solve_matches_the_lifted_one() {
     for seed in 1..=400 {
-        let (w, mut rng) = type_world(seed, STACK);
+        let (mut w, mut rng) = type_world(seed, STACK);
+        forces_frame(&mut w, &mut rng, below_solve(STACK));
         let force = if seed & 0x10 != 0 { FORCE } else { 0 };
         let torque = if seed & 0x20 != 0 { TORQUE } else { 0 };
         let fraction = [0.0f32, 0.5, -1.0, 3.0, 1.0e-3, -0.0][(rng.next() >> 9) as usize % 6];
@@ -247,7 +259,7 @@ fn the_typed_contact_solve_matches_the_lifted_one() {
             regs: regs(),
             stack: &[OBJECT, BUF, fraction.to_bits(), force, torque],
             stubs: &stubs,
-            watch: &[(STACK + 4, 0x14), (locals, len), (BODY, 0x400), (BUF, 0x100), (BLOCKS, BLOCKS_LEN)],
+            watch: &[(STACK + 4, 0x14), (locals, len), (BODY, 0x400), (BUF, 0x400), (BLOCKS, BLOCKS_LEN)],
         };
         if !check_balanced(&format!("2056e0 seed {seed}"), &case, &solve_fn, u32::MAX) {
             return;
