@@ -177,6 +177,8 @@ xbe = { workspace = true, optional = true }
 # The UI Screens tool: our game screens' pages, preview and checks
 # (boot::ui_kit; docs/extensions/game/ui-builder.md).
 boot = { workspace = true, optional = true }
+# The games a tag path or a search word names (api::tag_search).
+game-registry.workspace = true
 campaign-evolved-import = { path = "../../games/campaign-evolved-import", optional = true }
 host-dirs.workspace = true
 # Films & Screenshots reads the film header (docs/apps/studio/films.md).

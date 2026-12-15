@@ -10998,6 +10998,7 @@ dependencies = [
  "frame-scene",
  "frame-types",
  "game-core",
+ "game-registry",
  "game-render",
  "geometry-edit",
  "gfx",
