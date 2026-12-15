@@ -13,9 +13,14 @@ game type walkthroughs.
 The name lives in one place, `crates/apps/studio/src/brand.rs`: `PRODUCT`
 is the window title (`<front tab> — ick`, the front tab named as the
 strip shows it, `App::front_tab_name`, `brand::title`), the macOS app
-menu, the About panel, the process name, the browser tab, Get Started's
+menu, the About window, the process name, the browser tab, Get Started's
 wordmark (`theme::wordmark`) and `h2 studio --help`. The docs call it
 Studio.
+
+**About.** The app menu's About ick opens ick's own About window on every
+host: the wordmark, what ick is, the build's commit and date, the credits,
+and a framed ".ASS Error!" photo after the Halo 2 Editing Kit's Error
+Report ([native-menu.md](native-menu.md#about)).
 
 The editor reads game data from your own disc at run time.
 

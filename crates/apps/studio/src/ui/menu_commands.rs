@@ -66,6 +66,7 @@ impl Studio {
                 [frame::panel_index(app)]
             .locked
             .then_some("The layout is locked: unlock it first"),
+            About => None,
             NewMap | NewAsset | DeviceBuilds | CommandBar | QuickOpen | Move | Rotate | Scale | Local | SnapGrid
             | SnapAngles | SlideGround | PauseEditing | GameAudio | Review | Chat | CheatSheet | Back | Forward => None,
         }
@@ -94,6 +95,10 @@ impl Studio {
 
     pub(super) fn run_window_item(&mut self, item: WindowItem, app: &mut App, actions: &mut Vec<Action>) {
         match item {
+            // ick's own About window (`ui::about`), on every host.
+            About => {
+                let _ = app.dialog_set("about", true, &serde_json::Value::Null, true);
+            }
             NewMap => {
                 app.dialogs.new_map = Some(Default::default());
             }

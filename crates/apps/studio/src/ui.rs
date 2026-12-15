@@ -4,6 +4,7 @@
 //! Drawer; then the modals. The frame places the panes for the current
 //! kind of asset. Document edits go back to [`App`] as [`Action`]s.
 
+mod about;
 mod bar;
 mod bsp_edit;
 mod bsp_summary;
@@ -587,6 +588,8 @@ impl Studio {
         self.play.game_view.retain_feed(app.pairing.picture.as_ref(), gpu);
         let paired = self.play.play.is_paired();
         self.grip_view.service(app, api, gpu, paired);
+        // The About photo, uploaded once a widget shows it (`ui::about`).
+        about::upload(gpu, &mut self.map_list);
         // What the agent API opened or closed since the last frame. The
         // scope names the editor a document with no address opens in; the
         // frame itself never changes shape with it.
@@ -691,6 +694,7 @@ impl Studio {
             clouds_editor::window(ui, app, &mut self.tags.clouds, gpu);
         }
         self.modals(ui, app, &mut actions);
+        about::window(ui, app, &self.fonts);
         self.popup_was_open = ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP);
         if scope_changed || !actions.is_empty()
             || ui.is_mouse_clicked(MouseButton::Left) || self.palette.is_open(ui)
