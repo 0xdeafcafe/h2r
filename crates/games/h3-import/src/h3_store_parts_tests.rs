@@ -64,3 +64,35 @@ fn map_parts_take_the_store_version_for_a_source_with_no_line_and_write_through(
     // was taken: the store's later version does not make it current.
     assert_eq!(again.of("guardian"), Some(legacy.as_str()));
 }
+
+#[test]
+fn a_map_whose_packs_are_gone_rebuilds_them_alone_when_its_job_inputs_are_recorded() {
+    let now = converter_version();
+    let current = redo(Some(&now), &now);
+    assert_eq!(without_packs(current.clone(), true), Redo::Steps(vec![PACKS]));
+    // With no recorded inputs the packs' object maps are not known: whole.
+    assert_eq!(without_packs(current, false), Redo::Whole);
+    let hud = redo(Some(&with("hud", HUD - 1)), &now);
+    assert_eq!(without_packs(hud, true), Redo::Steps(vec!["hud", PACKS]));
+    assert_eq!(without_packs(Redo::Whole, true), Redo::Whole);
+}
+
+#[test]
+fn job_inputs_write_through_and_read_back_with_and_without_object_methods() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut jobs = JobInputs::load(dir.path());
+    assert_eq!(jobs.of("guardian"), None);
+    let guardian = MapJob { bsps: 1, objects: vec!["objects\\a\\shaders\\a".into(), "objects\\b\\shaders\\b".into()] };
+    let sandbox = MapJob { bsps: 2, objects: Vec::new() };
+    jobs.done("guardian", guardian.clone()).unwrap();
+    jobs.done("sandbox", sandbox.clone()).unwrap();
+    // A line that does not read is left out; the others stand.
+    let path = dir.path().join(JOBS_FILE);
+    let mut text = std::fs::read_to_string(&path).unwrap();
+    text.push_str("broken\tnot a count\n");
+    std::fs::write(&path, text).unwrap();
+    let again = JobInputs::load(dir.path());
+    assert_eq!(again.of("guardian"), Some(&guardian));
+    assert_eq!(again.of("sandbox"), Some(&sandbox));
+    assert_eq!(again.of("broken"), None);
+}
