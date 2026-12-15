@@ -143,3 +143,16 @@ level MOPP keys structure surfaces as type 1 and collidable instance
 placements as type 2, using their transformed collision bounds. See
 `level_geo::store::structure_geo`, `game_core::wide_collision` and
 `h1_convert::instances::Instances::level_mopp`.
+
+The owner's headless run with batched allocator reads still stopped before
+the first map tick. It consumed 3 min 33 s of CPU in 4 min 44 s. Four
+separate imports on the original binary also stopped before gameplay. The
+opening BSP, the opening BSP without instance collision, and the opening
+BSP without wide render last logged the object delete report and delete
+cells calls. BSP 11 alone last logged the player cluster visibility call.
+
+The first four probes shared the scenario writer and some source scenario
+data. They also shared structure metadata from the same writer. The
+narrow probe kept the retail seed render and collision. The scenario
+bisection keeps the source scenario over authored floors in one case and
+uses the real opening structure with reduced scenario blocks in the others.
