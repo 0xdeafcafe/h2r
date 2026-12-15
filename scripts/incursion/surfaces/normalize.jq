@@ -19,6 +19,10 @@ def h3_local_context($owner; $family):
   elif $owner=="dlc/midship" and ($family|test("^midship_panel_[fg]_(blue|purple)$")) then "covenant"
   elif $owner=="dlc/docks" and ($family|test("^metals/(docks_industrial_grating(_alpha)?|metal_modular_panel(_dark|_trim)?|metal_rollup_panel)$")) then "human"
   elif $owner=="dlc/armory" and ($family|test("^armory_vertical_concrete$")) then "human"
+  # Sierra 117's dam, and Tsavo Highway's base, cavern and fallen tether.
+  # Keep the borrowed 020_base shaders out of the latter's local evidence.
+  elif $owner=="solo/010_jungle" and ($family|test("^(concrete/concrete_spillway(_side)?|metal/metal_floodgate)$")) then "human"
+  elif $owner=="solo/030_outskirts" and ($family|test("^(hb_concrete_floor_smooth_out|out_metal_floorplate_cavern|out_tether_dark_girder_metal)$")) then "human"
   elif ($structural|not) then null
   elif $owner|test("^(dlc/(armory|bunkerworld|docks|ghosttown|lockout|spacecamp|warehouse)|multi/(cyberdyne|deadlock|zanzibar)|solo/020_base)$") then "human"
   elif $owner|test("^(multi/(chill|construct|isolation|salvation|shrine)|dlc/(fortress|sandbox|sidewinder))$") then "forerunner"

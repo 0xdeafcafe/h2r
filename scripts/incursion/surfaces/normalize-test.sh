@@ -144,8 +144,14 @@ dlc spacecamp human metal_rail metal_red
 dlc warehouse human metal_roof metal_red
 multi zanzibar human zan_metal_factory_ibeam metal_red
 solo 010_jungle human concrete/concrete_wall_waterline_ext metal_wall
+solo 010_jungle human concrete/concrete_spillway concrete/concrete_spillway_broken
+solo 010_jungle human concrete/concrete_spillway_side concrete_spillway_side
+solo 010_jungle human metal/metal_floodgate metal/metal_tank_storage
 solo 020_base human hb_metal_arch_unwrap_a hb_metal_hvac2
 solo 030_outskirts human concrete_bridge panel_wall
+solo 030_outskirts human hb_concrete_floor_smooth_out hb_metal_painted_yellow
+solo 030_outskirts human out_metal_floorplate_cavern out_metal_floor_panel_03
+solo 030_outskirts human out_tether_dark_girder_metal out_tether_dark_girder
 solo 040_voi human factory_metal_roof panel_wall
 solo 050_floodvoi human factory_metal_roof flood_panel_wall
 solo 100_citadel forerunner panel_hall_floor panel_floor
@@ -165,6 +171,9 @@ solo 120_halo forerunner 120_panel_deco_trim 120_panel_deco_trim_extra
 LOCATIONS
 
 # These are mission-specific even when the borrowed path itself matches.
+jq '.map="halo3_030_outskirts"' "$work/halo3/halo3_020_base.json" "$work/halo3/halo3_010_jungle.json" > "$work/halo3/other.json"
+jq -c --arg mode sp -f "$filter" "$work/halo3/other.json" |
+  jq -se 'length==10 and all(.[]; .faction=="unknown")' >/dev/null
 jq '.map="halo3_070_waste"' "$work/halo3/halo3_120_halo.json" > "$work/halo3/other.json"
 jq -c --arg mode sp -f "$filter" "$work/halo3/other.json" |
   jq -se 'all(.[]; .faction=="unknown")' >/dev/null
