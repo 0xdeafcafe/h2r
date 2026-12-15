@@ -645,6 +645,127 @@ fn the_installed_hosts_graph_element_matches_1c6440() {
     }
 }
 
+// Without the image: the installed host's gaps, and a running `bd090`
+// under an MXCSR that unmasks an exception.
+
+/// A stack page of the fake guests, and an address no fake guest maps.
+const FAKE_STACK: u32 = 0x0010_0800;
+const NOWHERE: u32 = 0xdead_0000;
+
+/// The installed host (ports on) over `g`, its entry `ESP` at `esp`.
+fn fake_host(g: FakeGuest, esp: u32) -> Calls {
+    let mxcsr = 0x1f80;
+    let cx = Cx::with_mxcsr(std::sync::Mutex::new(g), Regs { esp, ..Regs::default() }, mxcsr);
+    Calls::pose_under(&cx, true, mxcsr)
+}
+
+fn stack_guest() -> FakeGuest {
+    let mut g = FakeGuest::new();
+    g.map(FAKE_STACK - 0x800, 0x1000);
+    g
+}
+
+/// Polls a host method that makes no guest call to its end.
+fn poll_now<F: std::future::Future>(f: F) -> F::Output {
+    use std::task::{Context, Poll, Waker};
+    let mut f = std::pin::pin!(f);
+    match f.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
+        Poll::Ready(v) => v,
+        Poll::Pending => panic!("the host made a guest call"),
+    }
+}
+
+/// A Rust leaf that faults (the pose matrix's record, or the return
+/// address at an unmapped `ESP`) is a gap: no answer, and the call goes to
+/// the guest.
+#[test]
+fn a_rust_leaf_that_faults_is_a_gap() {
+    if logging::gap::panics() {
+        return;
+    }
+    let c = GuestCall::new(a::POSE_MATRIX).args([NOWHERE, NOWHERE]);
+    assert!(fake_host(stack_guest(), FAKE_STACK).rust(&c).is_none(), "the record faults");
+    assert!(fake_host(FakeGuest::new(), NOWHERE + 0x800).rust(&c).is_none(), "the return address faults");
+}
+
+/// A getter whose kernel faults is a gap; one that reads answers `eax`.
+#[test]
+fn a_getter_that_faults_is_a_gap() {
+    if logging::gap::panics() {
+        return;
+    }
+    let mut g = stack_guest();
+    g.map(0x0020_0000, 0x20);
+    let h = fake_host(g, FAKE_STACK);
+    assert!(h.rust(&GuestCall::new(a::MASK_EMPTY).ecx(NOWHERE)).is_none());
+    let r = h.rust(&GuestCall::new(a::MASK_EMPTY).ecx(0x0020_0000)).expect("a mapped mask");
+    assert_eq!(r.eax as u8, 1, "eight zero words");
+}
+
+/// A walk that faults is a gap and declines (the kernel then poses node by
+/// node); the guest-only host declines without walking.
+#[test]
+fn a_walk_that_faults_declines() {
+    if logging::gap::panics() {
+        return;
+    }
+    let mut h = fake_host(stack_guest(), FAKE_STACK);
+    assert!(!h.walk(NOWHERE));
+    let cx = Cx::new(std::sync::Mutex::new(stack_guest()), Regs { esp: FAKE_STACK, ..Regs::default() });
+    assert!(!Calls::new(&cx).walk(FAKE_STACK - 0x100));
+}
+
+/// The after-root and type pose dispatchers, the animate and `1c6440`'s
+/// element: a frame (or a dry pass) that faults is a gap, `None`, and the
+/// call goes to the guest.
+#[test]
+fn a_frame_that_faults_is_a_gap() {
+    if logging::gap::panics() {
+        return;
+    }
+    let h = fake_host(FakeGuest::new(), NOWHERE + 0x800);
+    assert!(poll_now(h.dispatcher(&GuestCall::new(a::AFTER_ROOT).ebx(OBJECT).args([0]))).is_none());
+    assert!(poll_now(h.dispatcher(&GuestCall::new(a::TYPE_POSE).ebx(OBJECT).args([0, 0, 0]))).is_none());
+    assert!(poll_now(h.animate(&GuestCall::new(a::ANIMATE).eax(1).ecx(0).edx(OBJECT).args([0, 0, 0]))).is_none());
+    let h = fake_host(stack_guest(), FAKE_STACK);
+    assert!(poll_now(h.graph_element(FAKE_STACK - 4, NOWHERE)).is_none());
+}
+
+fn unmasked_entry(cx: Cx) -> EntryFuture {
+    let h = Calls::pose_under(&cx, true, 0x1d80);
+    Box::pin(node_matrices_with(cx, h))
+}
+
+/// A running `bd090` under an MXCSR that unmasks an exception: the root
+/// transform of an object without a model, Rust under a masked one, is a
+/// guest call.
+#[test]
+fn an_unmasked_mxcsr_makes_a_running_bd090s_leaves_guest_calls() {
+    if logging::gap::panics() {
+        return;
+    }
+    let mut g = stack_guest();
+    g.put_u32(FAKE_STACK + 4, OBJECT);
+    g.put_u32(points::OBJECTS.base, ARRAY);
+    g.put_u32(ARRAY + DATA, DATA_PTR);
+    g.put_u32(DATA_PTR + 12 + 8, BODY);
+    g.map(BODY, 0x400);
+    g.put_u32(BODY, TAG);
+    g.put_u32(points::TAG_ENTRIES.base, TAGS);
+    g.put_u32(TAGS + (TAG & 0xffff) * 16 + 8, DEF);
+    // Not a biped, no model.
+    g.put_u8(DEF, 1);
+    g.put_u32(DEF + 0x38, NONE);
+    g.put_u16(BODY + 0x116, 0x300);
+    g.put_u32(BODY + 0xb4, NONE);
+    g.put_u16(BODY + 0x112, 0xffff);
+    g.put_u32(BODY + 0x14, NONE);
+    let run = testing::run(&unmasked_entry, g, Regs { esp: FAKE_STACK, ..Regs::default() }, |_, _| Regs::default());
+    run.result.clone().unwrap_or_else(|e| panic!("bd090: {e}"));
+    let targets: Vec<u32> = run.calls.iter().map(|c| c.target).collect();
+    assert_eq!(targets, [a::ROOT_TRANSFORM]);
+}
+
 // `bef30`.
 
 fn attachments_fn(cx: Cx) -> EntryFuture {
