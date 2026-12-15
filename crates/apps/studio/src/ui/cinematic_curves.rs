@@ -208,7 +208,7 @@ pub fn toggle(ui: &Ui, dl: &DrawListMut<'_>, app: &App, t: &Track, at: [f32; 2],
         return;
     }
     let open = app.cinematics.curves.open.contains(&t.name.to_ascii_lowercase());
-    let (x, y) = (at[0] + head - 34.0, at[1] + (h - 14.0) * 0.5);
+    let (x, y) = (at[0] + head - 58.0, at[1] + (h - 14.0) * 0.5);
     ui.set_cursor_screen_pos([x, y]);
     ui.invisible_button(format!("##cv-toggle-{}", t.name), [14.0, 14.0]);
     let hot = ui.is_item_hovered();
@@ -742,7 +742,7 @@ mod tests {
     /// 310 is, and its marks are the scene's from its start on.
     #[test]
     fn a_clip_draws_where_its_cue_starts() {
-        let view = View { zoom: 2.0, pan: 100.0, snap: true };
+        let view = View { zoom: 2.0, pan: 100.0, snap: true, range: None };
         let clip = local_view(view, 300);
         assert_eq!(clip.x(10.0), view.x(310.0));
         assert_eq!(clip.tick(view.x(310.0)), 10.0);

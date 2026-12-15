@@ -440,6 +440,10 @@ pub struct ViewportView {
     picture_marks: picture_marks::PictureMarks,
     /// The time-of-day bar and the sun's handle.
     daylight: daylight::Daylight,
+    /// Leave the time-of-day bar and the sun's handle out: the Cinematics
+    /// stage, where the script lights the scene and the picture sits on the
+    /// transport (docs/apps/studio/cinematics.md, "The document").
+    pub(crate) no_daylight: bool,
     /// What the overlays' world marks keep between frames.
     world_marks: world_marks::State,
 }
@@ -494,6 +498,7 @@ impl ViewportView {
             selection_chip: None,
             picture_marks: Default::default(),
             daylight: Default::default(),
+            no_daylight: false,
             world_marks: Default::default(),
         }
     }
@@ -645,7 +650,8 @@ impl ViewportView {
         water_tool::panel(ui, app, origin, size);
         water_tool::looks_popup(ui, app);
         // The time-of-day bar along the foot and the sun's handle in the sky.
-        let (over_day, using_day) = self.daylight.run(ui, app, origin, size, &drawn_by);
+        let (over_day, using_day) =
+            if self.no_daylight { (false, false) } else { self.daylight.run(ui, app, origin, size, &drawn_by) };
         // The editing mode's floating palette: its tools, Done and Esc.
         let over_done = self.status_done(ui, app, origin, size, actions);
         let (over_day, using_day) = (over_day || over_done, using_day);

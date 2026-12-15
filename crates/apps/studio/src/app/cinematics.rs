@@ -1,4 +1,8 @@
-//! The Cinematics panel's document (docs/apps/studio/cinematics.md, slices 1
+//! The Cinematics            // An in and out range is a place in one cutscene.
+            self.cinematics.view.range = None;
+            // An in and out range is a place in one cutscene.
+            self.cinematics.view.range = None;
+ panel's document (docs/apps/studio/cinematics.md, slices 1
 //! and 2): the open map's cutscenes, their timelines, and its camera
 //! points as they are edited.
 //!
@@ -47,6 +51,7 @@ pub mod set_piece;
 pub mod take;
 pub mod timeline;
 pub mod timeline_edit;
+pub mod words;
 
 use std::collections::BTreeMap;
 
@@ -259,6 +264,8 @@ pub enum CinematicAction {
     Preview(bool),
     /// Move a playing preview's playhead to now (the panel, each frame).
     Tick,
+    /// Clear what the game said last (the inspector's band).
+    Dismiss,
     /// Have the Scene viewport look through the playhead's camera.
     Follow(bool),
     /// Studio's own play loops at the cutscene's end (a continuous script
@@ -1141,6 +1148,8 @@ impl super::App {
         // a Delete or the inspector must not reach them.
         if self.cinematics.selected.as_deref().is_none_or(|s| !s.eq_ignore_ascii_case(&row_name)) {
             self.cinematic_curves_reset();
+            // An in and out range is a place in one cutscene.
+            self.cinematics.view.range = None;
         }
         self.cinematics.selected = Some(row_name.clone());
         self.cinematics.playhead = 0;
@@ -1361,6 +1370,10 @@ impl super::App {
             CinematicAction::Tick => {
                 self.cinematic_seek_pump();
                 self.cinematic_preview_tick(std::time::Instant::now());
+                Ok(())
+            }
+            CinematicAction::Dismiss => {
+                self.cinematics.game = None;
                 Ok(())
             }
             CinematicAction::Follow(on) => {
