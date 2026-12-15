@@ -17,6 +17,8 @@
 //! header and frees the block through the allocator the header names,
 //! whatever its size.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use guest_layout::datum::{DatumArray, flags, layout};
 
 use crate::limits::PhysicsLimits;
@@ -45,14 +47,34 @@ pub const fn bytes(count: u32) -> u32 {
     pool_setup::bytes(count, SIZE) + (1 << ALIGNMENT_BITS) - 1
 }
 
+/// Raised setups the allocator refused, so made at retail's count: each
+/// is one `gap` line (logged once per count) and one count here.
+pub static REFUSED: AtomicU64 = AtomicU64::new(0);
+
 /// `1cec30` at `limits`: the block from the allocator, the array laid out
 /// in it, its contiguous flag set and [`ARRAY`] stored. The array's
 /// address, or 0 when the allocator answered 0 (the global is then 0, as
-/// retail leaves it).
+/// retail leaves it). A count over retail's that the allocator refuses
+/// (`0x11ca20` answers 0 when `VirtualAlloc` fails) is a gap, logged once
+/// and counted in [`REFUSED`], and the allocator is asked again for
+/// retail's count.
 pub async fn initialize<H: PoolHost + Send>(h: &mut H, limits: PhysicsLimits) -> Result<u32, H::Error> {
-    let count = limits.components;
+    let mut count = limits.components;
     let allocator = h.mem(|m| m.u32(ALLOCATOR))?;
-    let at = h.alloc(allocator, bytes(count)).await?;
+    let mut at = h.alloc(allocator, bytes(count)).await?;
+    let retail = PhysicsLimits::RETAIL.components;
+    if at == 0 && count > retail {
+        logging::warn_once!(
+            target: "gap",
+            "physics components: the allocator refused {:#x} bytes for {} components; the array stays at retail's {}",
+            bytes(count),
+            count,
+            retail
+        );
+        REFUSED.fetch_add(1, Ordering::Relaxed);
+        count = retail;
+        at = h.alloc(allocator, bytes(count)).await?;
+    }
     h.mem(|m| {
         if at != 0 {
             let a = DatumArray::at(at);

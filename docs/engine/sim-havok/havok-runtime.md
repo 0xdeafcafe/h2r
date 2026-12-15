@@ -465,6 +465,10 @@ bytes(count) = 0x4c + 0xf + count * 0xa0 + ceil(count / 32) * 4
 
 The game runs at `PhysicsLimits::RETAIL` (`PHYSICS_LIMITS`), with no switch.
 A count outside `1..=0x7fff` logs a `gap` once and the array stays at 512.
+A raised count the allocator refuses (`0x0011ca20` answers 0 when
+`VirtualAlloc` fails) is a `gap`, logged once and counted in
+`physics_components::REFUSED`; the allocator is asked again for 512. At
+512 a refusal is retail's: one call, the global 0.
 
 The allocator is a `VirtualAlloc` of the bytes asked (`0x0011ca20`:
 `0x003312cc` with `MEM_COMMIT | MEM_TOP_DOWN`). The array is outside the
@@ -496,7 +500,8 @@ So class (b) needs no port past the setup.
 Proof: `sim_physics_components/tests.rs` runs the entry against the lifted
 `0x001cec30` at `RETAIL` (`lifted_diff`, the allocator a stub, `0x16b5f0`
 lifted), with a block and with an allocator answering 0, and runs the entry
-alone at 2,048 components.
+alone at 2,048 components and at a raised count the allocator refuses
+once and twice.
 
 ## Open
 

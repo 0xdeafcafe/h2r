@@ -83,6 +83,12 @@ fn an_allocation_of_0_leaves_the_global_0_as_the_lifted_one_does() {
 /// Runs the typed entry at `limits` over a block at `block`; the run and
 /// the bytes the allocator was asked for.
 fn run_typed(limits: PhysicsLimits, block: u32) -> (testing::Run, Vec<u32>) {
+    run_answered(limits, block, &[block])
+}
+
+/// [`run_typed`] with the allocator answering each call from `answers` in
+/// turn (the last repeats); the block mapped at `block`.
+fn run_answered(limits: PhysicsLimits, block: u32, answers: &[u32]) -> (testing::Run, Vec<u32>) {
     let len = pc::bytes(limits.components);
     let mut g = FakeGuest::new();
     g.map(STACK - 0x3000, 0x3800);
@@ -95,7 +101,8 @@ fn run_typed(limits: PhysicsLimits, block: u32) -> (testing::Run, Vec<u32>) {
         assert_eq!(c.target, pc::ALLOCATE);
         assert_eq!(c.ecx, Some(OBJECT));
         asked.extend_from_slice(&c.args);
-        Regs { eax: block, ..Default::default() }
+        let eax = answers[(asked.len() - 1).min(answers.len() - 1)];
+        Regs { eax, ..Default::default() }
     });
     (run, asked)
 }
@@ -268,4 +275,39 @@ fn a_page_limit_outside_the_bounds_stays_retail() {
     assert_eq!(limits(r.with_heap_pages(0xf0)), r.with_heap_pages(0xf0));
     // Each part on its own: a bad count leaves a good page limit.
     assert_eq!(limits(PhysicsLimits::scaled(0).with_heap_pages(0xf0)), r.with_heap_pages(0xf0));
+}
+
+// ---- 0x11ca20 refusing a raised count --------------------------------------
+
+/// The allocator refuses the raised block (`0x11ca20` answers 0 when its
+/// `VirtualAlloc` fails): one refusal counted, one gap line (logged once),
+/// and the array is made at retail's count from a second call.
+#[test]
+fn a_refused_raised_count_makes_the_array_at_retails_count() {
+    const COUNT: u32 = 0x801;
+    let before = pc::REFUSED.load(std::sync::atomic::Ordering::Relaxed);
+    let (run, asked) = run_answered(PhysicsLimits::scaled(COUNT), BLOCK, &[0, BLOCK]);
+    assert_eq!(asked, [pc::bytes(COUNT), 0x1409b]);
+    assert_eq!(pc::REFUSED.load(std::sync::atomic::Ordering::Relaxed) - before, 1);
+    assert_eq!(run.result.clone().unwrap().eax, 0);
+    let m = &run.guest;
+    assert_eq!(m.u32(pc::ARRAY).unwrap(), BLOCK);
+    assert_eq!(m.u32(BLOCK + layout::MAXIMUM_COUNT).unwrap(), 0x200);
+    assert_eq!(m.u32(BLOCK + layout::BITMAP).unwrap(), m.u32(BLOCK + layout::DATA).unwrap() + 0x200 * pc::SIZE);
+
+    // Refused both times: the global is 0, as retail leaves it. One test
+    // holds every raised refusal, so the count moves by exactly these.
+    let (run, asked) = run_answered(PhysicsLimits::scaled(COUNT), BLOCK, &[0]);
+    assert_eq!(asked, [pc::bytes(COUNT), 0x1409b]);
+    assert_eq!(run.guest.u32(pc::ARRAY).unwrap(), 0);
+    assert_eq!(pc::REFUSED.load(std::sync::atomic::Ordering::Relaxed) - before, 2);
+}
+
+/// At retail's count a refusal is retail's: one call, no retry, nothing
+/// counted.
+#[test]
+fn a_refused_retail_count_is_not_retried() {
+    let (run, asked) = run_answered(PhysicsLimits::RETAIL, BLOCK, &[0]);
+    assert_eq!(asked, [0x1409b]);
+    assert_eq!(run.guest.u32(pc::ARRAY).unwrap(), 0);
 }
