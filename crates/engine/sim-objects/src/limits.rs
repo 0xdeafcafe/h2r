@@ -78,6 +78,50 @@ impl Default for ObjectLimits {
 /// The limits the kernels run with.
 pub const LIMITS: ObjectLimits = ObjectLimits::RETAIL;
 
+/// The physics component array's size
+/// (docs/engine/sim-havok/havok-runtime.md, "The component pool").
+/// Retail makes it in `1cec30` at `0x200` components of `0xa0` bytes (`mov
+/// ebx, 0x200` at `0x1cec5b`), from the system allocator `[0x468758]`
+/// outside the game-state block; every reader takes the count from the
+/// array's header. [`crate::physics_components::initialize`] makes it at
+/// [`PhysicsLimits::components`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct PhysicsLimits {
+    /// Physics components: the array's maximum count, stored at
+    /// `[0x51e9b8]`.
+    pub components: u32,
+}
+
+impl PhysicsLimits {
+    /// Retail's 512 components.
+    pub const RETAIL: Self = Self::scaled(0x200);
+
+    /// The most components an array may hold: a component's index is the
+    /// low word of a datum handle (property `0x2001`, object `+0xb4`), a
+    /// signed 16-bit index as the object pool's is.
+    pub const MAX_COMPONENTS: u32 = 0x7fff;
+
+    /// An array of `components`.
+    pub const fn scaled(components: u32) -> Self {
+        Self { components }
+    }
+
+    /// Whether the count is one the array may hold: at least 1, at most
+    /// [`Self::MAX_COMPONENTS`].
+    pub const fn fits(&self) -> bool {
+        self.components != 0 && self.components <= Self::MAX_COMPONENTS
+    }
+}
+
+impl Default for PhysicsLimits {
+    fn default() -> Self {
+        Self::RETAIL
+    }
+}
+
+/// The physics limits the game runs with: retail's.
+pub const PHYSICS_LIMITS: PhysicsLimits = PhysicsLimits::RETAIL;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -100,5 +144,17 @@ mod tests {
         assert_eq!((r.collect_heap_free, r.collect_slots_free), (0x1_9999, 0xcc));
         assert_eq!((r.pass_heap_free, r.pass_slots_free), (0x3_3333, 0x199));
         assert_eq!((r.gated_heap_free, r.gated_slots_free), (0xcccc, 0x66));
+    }
+
+    #[test]
+    fn physics_retail_is_the_immediate_of_1cec30() {
+        assert_eq!(PhysicsLimits::RETAIL.components, 0x200);
+        assert_eq!(PHYSICS_LIMITS, PhysicsLimits::RETAIL);
+        assert_eq!(PhysicsLimits::default(), PhysicsLimits::RETAIL);
+        assert!(PhysicsLimits::RETAIL.fits());
+        assert!(PhysicsLimits::scaled(0x800).fits());
+        assert!(PhysicsLimits::scaled(PhysicsLimits::MAX_COMPONENTS).fits());
+        assert!(!PhysicsLimits::scaled(0x8000).fits());
+        assert!(!PhysicsLimits::scaled(0).fits());
     }
 }

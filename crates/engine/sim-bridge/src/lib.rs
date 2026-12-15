@@ -61,6 +61,7 @@ pub mod sim_damage_update;
 pub mod sim_damage_leaves;
 pub mod sim_placement_respawn;
 pub mod sim_pool_setup;
+pub mod sim_physics_components;
 pub mod sim_damage_appliers;
 pub mod sim_object_writers;
 pub mod typed_entries;
