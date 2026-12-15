@@ -441,6 +441,7 @@ dependencies = [
  "cmd-import",
  "cmd-live",
  "content",
+ "evolved-map",
  "h1-map",
  "h1-store",
  "h3-map",
@@ -3202,6 +3203,7 @@ dependencies = [
 name = "evolved-map"
 version = "0.1.0"
 dependencies = [
+ "level-sources",
  "lztans",
  "thiserror 2.0.21",
 ]

@@ -11,6 +11,9 @@ use xiso::{Entry, Xiso};
 
 /// Bytes of map header kept per map: Halo 1 and Halo 2 headers are `0x800`.
 pub const HEAD_LEN: usize = 0x800;
+/// Bytes of a container index's fixed head kept per `.utoc` (the UE5
+/// IoStore toc header).
+pub const TOC_HEAD_LEN: usize = 0x90;
 /// The XBE is a few MB; anything far bigger is not one.
 const XBE_MAX: u32 = 64 << 20;
 
@@ -71,6 +74,25 @@ pub struct MapDir {
     pub path: PathBuf,
     /// Its maps, by stem.
     pub maps: Vec<MapFile>,
+    /// Its container indexes (`.utoc`), by stem.
+    pub tocs: Vec<TocFile>,
+}
+
+/// A container index file of a folder: a `.utoc`, with its fixed head,
+/// enough for a finder to claim it by content and read its chunk count,
+/// flags and container id.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TocFile {
+    /// Loose file path.
+    pub path: PathBuf,
+    /// File size in bytes.
+    pub bytes: u64,
+    /// Modification time since the epoch.
+    pub mtime: Duration,
+    /// The file stem, lower case.
+    pub stem: String,
+    /// Up to [`TOC_HEAD_LEN`] bytes from the file's start.
+    pub head: Vec<u8>,
 }
 
 /// A folder and its immediate subfolders, read.
@@ -135,8 +157,10 @@ impl Facts {
 
     fn read_files(&mut self, dir: &Path, entries: Vec<PathBuf>) {
         let mut maps = Vec::new();
+        let mut tocs = Vec::new();
         for path in entries {
-            if !ext_is(&path, "iso") && !ext_is(&path, "map") {
+            let is_toc = ext_is(&path, "utoc");
+            if !is_toc && !ext_is(&path, "iso") && !ext_is(&path, "map") {
                 continue;
             }
             let meta = std::fs::metadata(&path);
@@ -147,6 +171,17 @@ impl Facts {
             let mtime = meta.as_ref().map(modified).unwrap_or_default();
             if ext_is(&path, "iso") {
                 self.discs.push(read_disc(&path, bytes, mtime));
+            } else if is_toc {
+                // A container index: its fixed head is enough for a finder
+                // to claim it by content.
+                let mut head = Vec::with_capacity(TOC_HEAD_LEN);
+                if File::open(&path)
+                    .and_then(|mut f| f.take(TOC_HEAD_LEN as u64).read_to_end(&mut head))
+                    .is_err()
+                {
+                    head.clear();
+                }
+                tocs.push(TocFile { stem: crate::stem_of(&path), path, bytes, mtime, head });
             } else {
                 let mut head = Vec::with_capacity(HEAD_LEN);
                 let result = File::open(&path)
@@ -160,9 +195,10 @@ impl Facts {
                 maps.push(MapFile { stem: crate::stem_of(&path), path, bytes, mtime, head, error });
             }
         }
-        if !maps.is_empty() {
+        if !maps.is_empty() || !tocs.is_empty() {
             maps.sort_by(|a, b| a.stem.cmp(&b.stem));
-            self.dirs.push(MapDir { path: dir.to_owned(), maps });
+            tocs.sort_by(|a, b| a.stem.cmp(&b.stem));
+            self.dirs.push(MapDir { path: dir.to_owned(), maps, tocs });
         }
     }
 }

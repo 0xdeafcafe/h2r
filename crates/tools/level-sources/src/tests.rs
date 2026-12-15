@@ -131,3 +131,42 @@ fn a_picture_comes_from_the_finder_of_the_sources_game_only() {
     assert_eq!(r.picture(&src("a"), "no", Path::new(".")), None);
     assert_eq!(r.picture(&src("c"), "yes", Path::new(".")), None, "a game with no finder has none");
 }
+
+#[test]
+fn gather_reads_container_indexes_and_discovery_groups_them() {
+    struct Tocs;
+    impl Finder for Tocs {
+        fn game(&self) -> GameInfo {
+            GameInfo { key: "guest", label: "Guest", order: 9 }
+        }
+        fn disc(&self, _: &Disc) -> Claim { Claim::Unclaimed }
+        fn map(&self, _: &MapFile) -> Claim { Claim::Unclaimed }
+        fn mode(&self, _: &MapFile) -> Mode { Mode::Shared }
+        fn container(&self, toc: &TocFile) -> Claim {
+            if toc.head.get(0..4) == Some(b"-==-") {
+                Claim::Source("guest-tocs", "Edition")
+            } else {
+                Claim::Unclaimed
+            }
+        }
+        fn container_level(&self, toc: &TocFile) -> Level {
+            Level { stem: toc.stem.clone(), mode: Mode::Shared }
+        }
+    }
+    let t = tempfile::tempdir().unwrap();
+    let mut head = vec![0u8; facts::TOC_HEAD_LEN];
+    head[0..4].copy_from_slice(b"-==-");
+    write(t.path(), "a.utoc", &head);
+    write(t.path(), "b.utoc", &head);
+    write(t.path(), "other.txt", b"no");
+    let facts = Facts::gather(t.path());
+    assert_eq!(facts.dirs[0].tocs.len(), 2);
+    assert_eq!(facts.dirs[0].tocs[0].stem, "a");
+    assert_eq!(facts.dirs[0].tocs[0].head.len(), facts::TOC_HEAD_LEN);
+    let mut r = Registry::new();
+    r.register(Box::new(Tocs));
+    let found = r.find(&facts);
+    assert_eq!(found.len(), 1, "one source for the folder");
+    assert_eq!(found[0].path, t.path());
+    assert_eq!(found[0].levels.len(), 2);
+}
