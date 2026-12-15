@@ -120,6 +120,15 @@ use std::collections::BTreeMap;
 /// Guest words, read only here; the adapter applies a finished journal.
 pub trait Words {
     fn get(&self, addr: u32) -> Option<u32>;
+
+    /// Read contiguous aligned words in guest byte order.
+    fn read_words(&self, addr: u32, bytes: &mut [u8]) -> Option<()> {
+        for (i, word) in bytes.chunks_exact_mut(4).enumerate() {
+            let at = addr.checked_add(u32::try_from(i).ok()?.checked_mul(4)?)?;
+            word.copy_from_slice(&self.get(at)?.to_le_bytes());
+        }
+        Some(())
+    }
 }
 
 /// Reads see this journal's writes; the base never changes until the
@@ -140,6 +149,28 @@ impl<'a> Journal<'a> {
             return None;
         }
         self.writes.get(&addr).copied().or_else(|| self.base.get(addr))
+    }
+
+    fn read_words(&self, addr: u32, bytes: &mut [u8]) -> Option<()> {
+        if addr & 3 != 0 || bytes.len() % 4 != 0 {
+            return None;
+        }
+        if bytes.is_empty() {
+            return Some(());
+        }
+        let last = addr.checked_add(u32::try_from(bytes.len() - 4).ok()?)?;
+        if self.base.read_words(addr, bytes).is_none() {
+            // A journal word can cover an unreadable base word.
+            for (i, word) in bytes.chunks_exact_mut(4).enumerate() {
+                word.copy_from_slice(&self.get(addr + i as u32 * 4)?.to_le_bytes());
+            }
+            return Some(());
+        }
+        for (&at, &value) in self.writes.range(addr..=last) {
+            let offset = (at - addr) as usize;
+            bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        Some(())
     }
 
     pub fn byte(&self, addr: u32) -> Option<u8> {
@@ -239,9 +270,17 @@ fn read_directory(j: &Journal, pool: u32) -> Option<(u32, Pool)> {
         return None;
     }
     let mut blocks = Vec::with_capacity(count as usize);
-    for i in 0..count {
-        let slot = directory_slot(base, bytes, i);
-        blocks.push(Block { offset: j.get(slot)?, bytes: j.get(slot + 4)? });
+    if count != 0 {
+        // The guest lays these adjacent in descending address order. Reading
+        // them as one span avoids two guest memory translations per entry.
+        let mut slots = vec![0; count as usize * 8];
+        j.read_words(directory_slot(base, bytes, count - 1), &mut slots)?;
+        for slot in slots.rchunks_exact(8) {
+            blocks.push(Block {
+                offset: u32::from_le_bytes(slot[..4].try_into().unwrap()),
+                bytes: u32::from_le_bytes(slot[4..].try_into().unwrap()),
+            });
+        }
     }
     Some((base, Pool::gather(bytes, blocks)?))
 }
@@ -923,6 +962,43 @@ mod retail_tests {
         let before = h.0.clone();
         assert_eq!(h.run(|j| directory_free(j, DIR, base + 1)), Some(0));
         assert_eq!(h.0, before);
+    }
+
+    #[test]
+    fn populated_directory_reads_one_range_and_sees_pending_writes() {
+        use std::cell::Cell;
+
+        struct Counted<'a> {
+            heap: &'a Heap,
+            words: Cell<usize>,
+            ranges: Cell<usize>,
+        }
+
+        impl Words for Counted<'_> {
+            fn get(&self, addr: u32) -> Option<u32> {
+                self.words.set(self.words.get() + 1);
+                self.heap.get(addr)
+            }
+
+            fn read_words(&self, addr: u32, bytes: &mut [u8]) -> Option<()> {
+                self.ranges.set(self.ranges.get() + 1);
+                self.heap.read_words(addr, bytes)
+            }
+        }
+
+        let mut heap = Heap::default();
+        vtables(&mut heap);
+        directory(&mut heap, DIR);
+        let base = DIR + 0x30;
+        for i in 0..512 {
+            assert_eq!(heap.run(|j| directory_allocate(j, DIR, 16)), Some(base + i * 16));
+        }
+        let guest = Counted { heap: &heap, words: Cell::new(0), ranges: Cell::new(0) };
+        let mut j = Journal::new(&guest);
+        j.put(directory_slot(base, DIR_BYTES_, 1) + 4, 0).unwrap();
+        assert_eq!(directory_allocate(&mut j, DIR, 16), Some(base + 16));
+        assert_eq!(guest.ranges.get(), 1);
+        assert!(guest.words.get() < 12);
     }
 
     #[test]
