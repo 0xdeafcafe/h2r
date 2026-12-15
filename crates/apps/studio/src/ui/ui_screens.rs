@@ -217,7 +217,8 @@ fn ours_row(ui: &Ui, item: &Item, cx: &mut Cx<'_>) {
     let flags = if cx.open || picked { dear_imgui_rs::TreeNodeFlags::DEFAULT_OPEN } else { dear_imgui_rs::TreeNodeFlags::empty() };
     // A screen with unsaved edits is marked, whichever is shown.
     let edited = cx.dirty.iter().any(|d| d == screen);
-    let label = format!("{}  {}{}", icon::LAYERS, if edited { "* " } else { "" }, item.label);
+    let lead = format!("{}  ", icon::LAYERS);
+    let label = format!("{lead}{}{}", if edited { "* " } else { "" }, item.label);
     let node = crate::theme::tree_node(ui, &format!("ui-{screen}"), &label, flags);
     if edited {
         ui.set_item_tooltip(format!("{screen}.yaml has unsaved edits"));
@@ -663,8 +664,8 @@ mod tests {
         // Narrower than one key: the key keeps its width, cut to the row.
         assert_eq!(pad_layout(40.0, 56.0, 6.0), (false, 40.0));
         // Both layouts hold every key once.
-        let keys = |rows: &[&[(Input, &str)]]| {
-            let mut k: Vec<&str> = rows.iter().flat_map(|r| r.iter().map(|(_, l)| *l)).collect();
+        let keys = |rows: &[&[(Input, &'static str)]]| {
+            let mut k: Vec<&'static str> = rows.iter().flat_map(|r| r.iter().map(|(_, l)| *l)).collect();
             k.sort_unstable();
             k
         };

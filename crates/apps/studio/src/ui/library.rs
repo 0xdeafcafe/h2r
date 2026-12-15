@@ -654,9 +654,7 @@ pub fn draw(
                 actions.push(Action::ShowHome);
             }
             if level {
-                if !bench_offers {
-                    super::controls::same_line_if_fits(ui, "Browse this level's tags");
-                }
+                super::controls::same_line_if_fits(ui, "Browse this level's tags");
                 if super::controls::action(ui, "Browse this level's tags", "tags-browse-level") {
                     actions.push(Action::Row(crate::ui::content_rows::Row::MapTags));
                 }

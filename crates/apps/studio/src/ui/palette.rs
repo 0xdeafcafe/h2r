@@ -103,7 +103,7 @@ enum Section {
     Panels,
     Objects,
     Other,
-
+}
 
 impl Section {
     fn of(kind: &str) -> Section {
