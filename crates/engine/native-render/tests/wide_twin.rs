@@ -5,6 +5,11 @@
 //! render block and read back under `GeoLimits::RETAIL`, gives the world
 //! builder the same input (`load::section_input_wide`) as the retail
 //! section (`load::section_input`), and still fits retail's limits.
+//! `every_disc_map_twin_builds_its_source_world` writes each map's render
+//! twin (`level_geo::twin::write` with no collision writer: the collision
+//! twin's checks are `sim_collision_differential`'s `disc/wide_twin.rs`),
+//! loads both through the loader, and holds each section's opaque-vertex
+//! count to its source owner's.
 #![cfg(feature = "gpu")]
 
 use std::io::{BufReader, Cursor};
@@ -154,4 +159,127 @@ fn every_disc_section_survives_the_wide_block() {
         compared_maps += 1;
     }
     assert!(compared_maps > 0, "a map with structure on the disc");
+}
+
+/// The map file `bytes` with the disc's shared maps, as the loader reads
+/// its raw blocks.
+fn raw_of(shared: &[(ResourceFile, Arc<[u8]>)], bytes: Arc<[u8]>) -> Raw {
+    let mut files = assets::ResourceFiles::new();
+    for (sel, b) in shared {
+        files.set_bytes(*sel, b.clone());
+    }
+    files.set_bytes(ResourceFile::Local, bytes);
+    Raw(files)
+}
+
+/// What one structure's world builds into, every float as its bits: the
+/// section streams the builder gathered and the draw lists.
+fn world_streams_and_draws(w: &native_render::world::World) -> (Vec<u8>, Vec<u8>, Vec<u32>, String, String, String) {
+    (
+        bytemuck::cast_slice(&w.vertices).to_vec(),
+        bytemuck::cast_slice(&w.program_vertices).to_vec(),
+        w.indices.clone(),
+        format!("{:?}", w.draws),
+        format!("{:?}", w.transparents),
+        format!("{:?}", w.sections),
+    )
+}
+
+/// The render twin's map half: every disc map written as its wide twin
+/// (`level_geo::twin::write`, `h2 maps widen`) to a temporary directory,
+/// read back, and both the source and the twin loaded through the loader
+/// (`load::wide_geometry`, `load::load_world`): the twin's structures are
+/// wide, and each builds the same section streams and draw lists as its
+/// source. Run with `cargo xtask test -p native-render --disc -E
+/// 'test(every_disc_map_twin_builds_its_source_world)'`.
+#[test]
+#[ignore = "reads the Halo 2 disc ($H2_DISC)"]
+fn every_disc_map_twin_builds_its_source_world() {
+    use native_render::load::{load_world, wide_geometry};
+    let disc = std::env::var_os("H2_DISC").expect("set H2_DISC");
+    let mut iso = xiso::Xiso::open(BufReader::new(std::fs::File::open(&disc).unwrap())).unwrap();
+    let entries = iso.entries().unwrap();
+    let file_name = |e: &xiso::Entry| e.path.rsplit(['/', '\\']).next().unwrap_or_default().to_owned();
+    let mut shared = Vec::new();
+    for (sel, name) in [
+        (ResourceFile::MainMenu, "mainmenu.map"),
+        (ResourceFile::Shared, "shared.map"),
+        (ResourceFile::SinglePlayerShared, "single_player_shared.map"),
+    ] {
+        if let Some(e) = entries.iter().find(|e| file_name(e) == name) {
+            let bytes: Arc<[u8]> = iso.read(e).unwrap().into();
+            shared.push((sel, bytes));
+        }
+    }
+    let dir = std::env::temp_dir().join(format!("h2-wide-twin-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut maps: Vec<_> = entries.iter().filter(|e| file_name(e).ends_with(".map")).collect();
+    maps.sort_by_key(|e| file_name(e));
+    let mut twinned = 0;
+    for entry in maps {
+        let name = file_name(entry);
+        let local: Arc<[u8]> = iso.read(entry).unwrap().into();
+        let mut source = map::Map::from_reader(Cursor::new(local.to_vec())).unwrap();
+        let bsps = match scenario_bsps(&mut source) {
+            Ok(b) if !b.is_empty() => b,
+            _ => {
+                eprintln!("{name}: no structure");
+                continue;
+            }
+        };
+        let twin = level_geo::twin::write(&mut source, None).unwrap_or_else(|e| panic!("{name}: the twin: {e}"));
+        let path = dir.join(&name);
+        std::fs::write(&path, &twin.bytes).unwrap();
+        let twin_bytes: Arc<[u8]> = std::fs::read(&path).unwrap().into();
+        std::fs::remove_file(&path).unwrap();
+        let mut wide = map::Map::from_reader(Cursor::new(twin_bytes.to_vec())).unwrap();
+        wide.validate_checksum().unwrap_or_else(|e| panic!("{name}: the twin's checksum: {e}"));
+        let mut source_raw = raw_of(&shared, local.clone());
+        let mut twin_raw = raw_of(&shared, twin_bytes);
+        for (index, &(bsp, _)) in bsps.iter().enumerate() {
+            let at = format!("{name} structure {index}");
+            assert!(
+                wide_geometry(&mut source, &mut source_raw, bsp).unwrap().is_none(),
+                "{at}: the source is not wide"
+            );
+            let geo = wide_geometry(&mut wide, &mut twin_raw, bsp)
+                .unwrap_or_else(|e| panic!("{at}: the twin's wide geometry: {e}"))
+                .unwrap_or_else(|| panic!("{at}: the twin has no wgeo tag for the structure"));
+            // Each section with geometry carries its owner's opaque-vertex
+            // count, which the twin zeroes in the sbsp.
+            let structure = StructureRender::read(&mut source, bsp).unwrap_or_else(|e| panic!("{at}: {e}"));
+            let headers = structure
+                .clusters
+                .iter()
+                .map(|c| &c.geometry)
+                .chain(structure.instance_definitions.iter().map(|d| &d.geometry));
+            for (si, (s, header)) in geo.sections.iter().zip(headers).enumerate() {
+                if !s.is_empty() {
+                    assert_eq!(s.opaque_vertices, u32::from(header.info.unknown_0c), "{at} section {si}: opaque vertices");
+                }
+            }
+            let a = load_world(&mut source, &mut source_raw, index, None).unwrap_or_else(|e| panic!("{at}: source: {e}"));
+            let b = load_world(&mut wide, &mut twin_raw, index, Some(&geo)).unwrap_or_else(|e| panic!("{at}: twin: {e}"));
+            let (a, b) = (world_streams_and_draws(&a.world), world_streams_and_draws(&b.world));
+            for (field, same) in [
+                ("vertices", a.0 == b.0),
+                ("program vertices", a.1 == b.1),
+                ("indices", a.2 == b.2),
+                ("draws", a.3 == b.3),
+                ("transparents", a.4 == b.4),
+                ("sections", a.5 == b.5),
+            ] {
+                assert!(same, "{at}: the twin's {field} differ from the source's");
+            }
+        }
+        let s: Vec<String> = twin
+            .structures
+            .iter()
+            .map(|s| format!("{} sections, {} undecoded, {} block bytes", s.sections, s.undecoded.len(), s.render_bytes))
+            .collect();
+        eprintln!("{name}: twin {} bytes; {}", twin.bytes.len(), s.join("; "));
+        twinned += 1;
+    }
+    let _ = std::fs::remove_dir(&dir);
+    assert!(twinned > 0, "a map with structure on the disc");
 }

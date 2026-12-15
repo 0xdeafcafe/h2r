@@ -794,18 +794,23 @@ the simulation reads the table. It answers `{held: {"<byte>": value}}`.
 
 `hud.damage {user?}` reads what a hit shows one local user (`user` 0 to 3,
 default 0), so a hit is checkable without a screenshot
-(`game_core::hud_damage`). It answers:
+(`game_core::hud_damage`). A windowed game answers it; a headless host has
+no native HUD and does not register it. It answers:
 
 | Field | Meaning |
 |---|---|
 | `user`, `shielded`, `view` | the user, whether its unit's shield is above 0, the HUD window (left, top, right, bottom) in pixels, 640 by 480 when none is read |
-| `flash` | the full-screen flash now showing, or null: `type` (1 lighten), `priority`, `fade`, `colour_argb`, `peak` (the written intensity), `intensity` (this frame's, after the fade), `ticks_left`, `duration_ticks`, `seconds_left` ([damage-flash.md](../../engine/sim-objects/damage-flash.md)) |
-| `hits[]` | the unit's recent hits: `tick`, `age_s`, `effect` (the `jpt!` datum), `shielded` at the hit, `from_world` and `from_view` (the direction it came from), `source` (`effect`; `default: <name>` from the HUD's game; `none: ...` says why nothing lights), the `flash` used, `strength` (0 to 1 after the fade) and its `glow` |
-| `glows[]` | each lit glow slot, up to four: `side` (`left`, `right`, `top`, `bottom`, `centre`), `centre` and `radius` in view units, `peak_alpha`, `wash_alpha`, `rgb`, `rect` in view pixels and `rect_1280x720` |
+| `flash` | the full-screen flash now showing, or null: `type` (1 lighten), `priority`, `fade`, `colour_argb`, `peak` (the written intensity), `intensity` (this frame's, after the fade), `ticks_left`, `duration_ticks`, `seconds_left`, `drawn` (a lighten flash's `cover_alpha`, colour alpha times intensity, and `added_rgb`: pixel = added + scene times one less cover; null for another type) ([damage-flash.md](../../engine/sim-objects/damage-flash.md)) |
+| `feedback` | the last call of the damage feedback for the user, or null: `tick`, `effect`, `scale` (its argument, 1 for a bullet's hit) and `scale_shape` (its transition, the peak's factor), `shielded`, `on_foot`, `response` (the index picked) and `response_duration`, `preset` (`long`, `short`, `own` for a converted effect, `gated`, `no response`), `written` (the tint took it) and `flash` (what the path writes: `type`, `priority`, `duration`, `fade`, `intensity`, `peak`, `colour_argb`, `peak_cover`) |
+| `fade_drawn` | the fade words the last view's frame drew from (`0x00485870`, a scripted fade too), or null: `mode`, `fraction`, `colour_argb`, `drawn` (`cover_alpha`, `added_rgb`) |
+| `hits[]` | the unit's recent hits: `tick`, `age` (seconds), `effect` (the `jpt!` datum), `shielded` at the hit, `from_world` and `direction` (where it came from in the camera's right, up and forward), `source` (`effect`; `default: <name>` from the HUD's game; `none: ...` says why nothing lights), the `flash` used, `strength` (0 to 1 after the fade) and its `glow` |
+| `glows[]` | each lit glow slot, up to four: `side` (`left`, `right`, `top`, `bottom`, `centre`), `centre` and `radius` in view heights, `alpha` (at the centre), `wash_alpha`, `rgb`, `rect` in the view's guest pixels and `rect_1280x720` (the same part of a 1280 by 720 output the view is stretched over) |
+| `read_at` | where `hits` and `glows` come from: `{from: "hud draw", tick}`, the HUD's last draw of the glow with its camera and window, or `{from: "now"}` when the HUD drew no glow (no marker) |
 | `drawn` | the HUD's last draw of the glow: `tick`, `marked` (the HUD has the marker widget), `window`, `glows`, `cells`, `placed` (the host was placed this frame) |
 
-A glow listed under `glows` but missing from `drawn` names the step that
-dropped it: no marker, no placed host, or no cells.
+`glows` are the slots the draw took; with `drawn.cells` 0 or `drawn.placed`
+false they were taken but not drawn, and with `drawn.marked` false the HUD
+has no glow widget.
 
 ### Crawling the menus
 

@@ -115,8 +115,9 @@ pub fn program_text(program: u64) -> String {
 }
 
 impl Overrides {
-    pub(crate) fn has_drafts(&self) -> bool {
-        !self.drafts.is_empty()
+    /// Each pass with a draft, for the unsaved-edits list's rows.
+    pub(crate) fn draft_keys(&self) -> impl Iterator<Item = Key> + '_ {
+        self.drafts.keys().copied()
     }
 
     /// The text being edited for `key`, if it has been edited.

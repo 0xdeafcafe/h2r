@@ -1641,7 +1641,7 @@ pub struct PickTransparent {
     /// The part's instanced-geometry placement.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub instance: Option<u16>,
-    pub part: u8,
+    pub part: u32,
     /// The layer that draws it: 15, or 5, 7, 8, 20 and the like.
     pub layer: u8,
     /// The part's shader tag name.
@@ -1711,7 +1711,7 @@ pub mod pick_kind {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PickPart {
     pub layer: u8,
-    pub part: u8,
+    pub part: u32,
     /// The `render.toggle` name that hides exactly this part.
     pub toggle: String,
 }
@@ -1739,7 +1739,7 @@ pub struct PickHit {
     pub material: Option<u16>,
     /// A structure hit's part in its section, and the triangle in it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub part: Option<u8>,
+    pub part: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub triangle: Option<u32>,
     /// A structure hit's barycentric weights of the point in the triangle,

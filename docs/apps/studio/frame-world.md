@@ -14,7 +14,11 @@ own picture: the open map's game, at rest while editing
 draws no picture of the level. **Play**, **Walk here** and **Launch** mount
 the simulation in the same game; **Stop** unmounts it and the World stays
 the game's picture at the same camera (`Play::back_to_map`). **Play here**
-in Block-out brings the test forward at the camera's ground point.
+in Block-out brings the test forward at the camera's ground point. The
+Cinematics page's stage is the one view that draws before the game's first
+frame: Studio's overlays alone, the cutscene's path and the playhead's
+frustum, with no picture of the level under them
+([cinematics.md](cinematics.md#camera-points)).
 
 The World has one draw path, `ViewportView::draw` (`viewport.rs`): the
 game's frame is the backdrop (`ui/game_view.rs`), and with the editor
@@ -62,10 +66,10 @@ reason; `game.status`' `recovery` reports the screen and `world` the phase, map,
 ### World never closes
 
 The World is the level's picture and the game's loading and recovery
-screen. It sits in the main region, which never hides: the Workspace and
-Window menus list no World row, and no layout, reset, restore or
+screen. It sits in the main region, which never hides: View → Panels
+lists no World row, and no layout, reset, restore or
 `layout.set` hides it (`Panel::closable`, `app::dock::Region::Main`,
-`ui/bar.rs`, `ui/native_menu.rs`). It does not float and does not move to
+`ui/native_menu.rs`). It does not float and does not move to
 another region ([frame.md](frame.md#docking)). Tests:
 `studio::app::dock::tests::the_main_region_never_hides`,
 `studio::api::tests::layout_tests::the_side_panel_moves_hides_and_comes_back`.
@@ -324,12 +328,14 @@ The reads live in `play/engine/live.rs` on `app.pairing.engine_live`:
   `engine.live` is called for it. With no page shown for five seconds the
   worker ends and its connection closes. Nothing is read per frame on the
   window's thread.
-- **States.** `offline` says how to pair a game (Start the game on an open
-  level); `waiting`; `failed` with the reason; `ready`. Each part of Objects
-  keeps its last value and its own age when its call fails (a map load
-  refuses `world.query`), and the failed calls are listed under the age
-  line. A method the game lacks (`game.code` off `h2 play`) is named, not
-  counted as a failure.
+- **States.** `offline` names the page under its glyph and offers the one
+  way to get a game: **Start the game** on an open level, else **Pair a
+  game...**, which opens the bar's game link menu (`Fix::PairGame`);
+  `waiting`; `failed` with the reason; `ready`. Each part of Objects keeps
+  its last value and its own age when its call fails (a map load refuses
+  `world.query`), and the failed calls are listed under the age line. A
+  method the game lacks (`game.code` off `h2 play`) is named, not counted as
+  a failure.
 - **Objects filter.** Words naming a kind (`weapon`, `vehicle`, ...) go to
   `world.query` as `kind`, the rest as `tag` (part of the definition's
   name), so the filter covers every object, not just the page read. Prev and
@@ -337,8 +343,11 @@ The reads live in `play/engine/live.rs` on `app.pairing.engine_live`:
   empty, and when a filter keeps nothing.
 - **Selection.** A row's id stays selected through refreshes, pages and
   filters, and is read with `world.object` each refresh; when it leaves the
-  world it reads "Gone" until cleared. Hold stops the reads and keeps what
-  is shown.
+  world it reads "Gone" until cleared. Hold pauses the once-a-second
+  refresh and keeps what is shown; a row chosen, a filter or a page is
+  still read once (`Live::pump` reads a dirty gate, and a page with nothing
+  read yet), and "Reading the object" shows only while that read is asked
+  or under way.
 
 `engine.live {page, filter?, offset?, select?, hold?}` answers what a page
 shows and shows it, so an agent reads the same numbers. Only read methods

@@ -517,6 +517,22 @@ fn an_empty_stream_set_is_not_a_vertex_count() {
         .unwrap()
         .unwrap();
     assert_eq!((s.vertex_count(), s.parts.len()), (0, 0));
+    // A wide map's part table: the part, its ranges zero, and nothing else.
+    let mut part = default_resources().remove(0);
+    for at in [6, 8, 0xa, 0xc] {
+        put16(&mut part.3, at, 0);
+    }
+    let (mut p, mut raw) = bsp_with(&[part]);
+    for o in [0, 2] {
+        put16(&mut p, 0x200 + o, 0);
+    }
+    let s = decode(&p).unwrap().clusters[0]
+        .geometry
+        .load(&mut raw, Some(8))
+        .unwrap()
+        .unwrap();
+    assert_eq!((s.vertex_count(), s.parts.len(), s.indices.len()), (0, 1, 0));
+    assert_eq!(s.parts[0].material, 7);
 }
 
 // ---- B3: tiling -----------------------------------------------------------

@@ -69,6 +69,14 @@ const UNDO: MethodDef = def(
     "{}",
 );
 
+const CHECK: MethodDef = def(
+    m::RECORDING_CHECK,
+    "Check a recording's playback in the paired game against the open map's stream (docs/apps/studio/cinematics.md, \"Checks against the game\"). Without stop: the game captures a player's unit (unit.capture.start) and plays the recording on it (recording.play, as that method, path included); let the recording's ticks run. With stop: the capture ends (unit.capture.stop) and its samples are lined up with the stream decoded a sample a tick (the lead is the captured ticks before the play's first): each channel's largest difference and the first stream tick out of tolerance (throttle 0.01, facing, aiming and looking 0.5 degrees, flags and weapons exact), and matches when every tick was played within them. The stream is the open map's as it is now, so a take or a curve edit is checked once the game holds it (game.start plays the edited copy). REFUSED without a paired, running game that lists recording.play and unit.capture.start, with a capture already running (start) or none (stop), and for a stream that does not decode",
+    r#"{"name":"string (case-insensitive)","unit?":"player.<n> (default player.0)","stop?":"boolean"}"#,
+    r#"{"recording":"string","unit":"string","ticks":"integer (the stream's)","started?":"{capture:{unit,first_tick},played:{player,recording,index,unit,path}} (start)","matches?":"boolean","captured?":"integer","lead?":"integer","compared?":"integer","channels?":"[{channel:throttle|facing|aiming|looking|flags|weapon|second_weapon,max,first_off:integer|null}] (stop)","stopped?":"string (why the game ended the capture early)"}"#,
+    r#"{"name":"arrive"}"#,
+);
+
 const DEFAULT_LIMIT: usize = 1000;
 const MAX_LIMIT: usize = 20_000;
 
@@ -77,7 +85,7 @@ pub struct Recordings;
 
 impl Provider for Recordings {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![LIST, READ, PLAY, PATH, WRITE, REMOVE, UNDO]
+        vec![LIST, READ, PLAY, PATH, WRITE, REMOVE, UNDO, CHECK]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -89,6 +97,7 @@ impl Provider for Recordings {
             m::RECORDING_WRITE => Some(write(app, &P(params))),
             m::RECORDING_REMOVE => Some(remove(app, &P(params))),
             m::RECORDING_UNDO => Some(undo(app, &P(params))),
+            m::RECORDING_CHECK => Some(check(app, &P(params))),
             _ => None,
         }
     }
@@ -314,6 +323,59 @@ pub(crate) fn play_on(app: &mut App, recording: &str, player: u16, mode: Option<
     app.pairing.path.start(recording, player);
     answer["path"] = json!({"recording": recording, "player": player, "points": 0});
     Ok(answer)
+}
+
+/// `recording.check`: start a capture of a player's unit and play the
+/// recording on it, or stop the capture and compare it with the open
+/// map's stream (`app::recording_check`).
+fn check(app: &mut App, p: &P) -> Reply {
+    use crate::api::cinematics::game_call;
+    use agent_proto::possess::{CAPTURE_START, CAPTURE_STOP};
+    let name = p.str("name")?;
+    let unit = p.opt_str("unit")?.unwrap_or("player.0");
+    let player = unit
+        .strip_prefix("player.")
+        .and_then(|n| n.parse::<u16>().ok())
+        .ok_or_else(|| err(code::INVALID_PARAMS, format!("unit: player.<n>, not {unit:?}")))?;
+    let stop = p.bool("stop")?;
+    let rows = rows(app)?;
+    let row = rows
+        .iter()
+        .find(|r| r.recorded.name.eq_ignore_ascii_case(name))
+        .ok_or_else(|| err(code::INVALID_PARAMS, format!("name: no recording {name:?} (recording.list lists them)")))?;
+    let recording = row.recorded.name.clone();
+    // The unit control version as the curves read it.
+    let version = match row.recorded.control_version {
+        v @ 1..=4 => v,
+        _ => 1,
+    };
+    let expected = hs::recording_curves::decode_samples(hs::recording::Game::Halo2, version, &row.recorded.stream)
+        .map_err(|why| err(code::REFUSED, format!("recording {recording}: {why}")))?;
+    let unit = format!("player.{player}");
+    let mut out = json!({"recording": recording, "unit": unit, "ticks": expected.len()});
+    if !stop {
+        let capture = game_call(app, CAPTURE_START, json!({"player": unit}))?;
+        let played = match play_on(app, &recording, player, Some("play")) {
+            Ok(v) => v,
+            Err(e) => {
+                // Nothing plays: the capture is ended, not left running.
+                let _ = game_call(app, CAPTURE_STOP, json!({}));
+                return Err(e);
+            }
+        };
+        out["started"] = json!({"capture": capture, "played": played});
+        return Ok(out);
+    }
+    let capture = game_call(app, CAPTURE_STOP, json!({}))?;
+    let captured = crate::app::cinematics::take::samples(&capture).map_err(|why| err(code::FAILED, why))?;
+    let report = crate::app::recording_check::compare(&expected, &captured);
+    if let (Value::Object(o), Value::Object(r)) = (&mut out, report.json()) {
+        o.extend(r);
+    }
+    if let Some(why) = capture["stopped"].as_str() {
+        out["stopped"] = json!(why);
+    }
+    Ok(out)
 }
 
 fn refusal(r: Refusal) -> RpcError {

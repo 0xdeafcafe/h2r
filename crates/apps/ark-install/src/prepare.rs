@@ -10,7 +10,7 @@
 use std::path::{Path, PathBuf};
 
 use cmd_h1::h1_import::package::Halo1;
-use cmd_h1::h3_store_import::package::Halo3;
+use cmd_h1::h3_store_import::package::{Defer, Halo3};
 use cmd_live::mappack_cmd::package::MapPack;
 use workspace::{Converted, Converter, GameSet};
 
@@ -33,6 +33,9 @@ pub struct Opts {
     /// The loose Halo 3 maps (`h3x/`), when the caller scanned for them;
     /// else the converter looks in the game disc's folder.
     pub halo3_maps: Option<Vec<PathBuf>>,
+    /// The stale Halo 3 maps this run leaves for later ([`Defer`]): the
+    /// start of `h2 play`, `run` and `serve` leaves the campaign levels.
+    pub halo3_defer: Defer,
 }
 
 /// Run the set's `convert` items for the game disc `disc` into `data`.
@@ -63,6 +66,7 @@ fn walk(disc: &Path, data: &Path, o: &Opts, dry: bool, say: &mut dyn FnMut(Strin
         force: o.force,
         iso: o.halo3_iso.clone(),
         loose: o.halo3_maps.clone(),
+        defer: o.halo3_defer.clone(),
     };
     let map_pack = MapPack {
         game_disc: disc.to_owned(),

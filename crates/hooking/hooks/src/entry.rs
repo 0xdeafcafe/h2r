@@ -210,7 +210,7 @@ pub fn start_with(
     make: impl FnOnce(Cx) -> EntryFuture,
 ) -> Result<TransferAbi, GuestFault> {
     let entry = regs(cpu);
-    let cx = Cx::new(RtMem(Arc::clone(ctx.runtime())), entry);
+    let cx = Cx::with_mxcsr(RtMem(Arc::clone(ctx.runtime())), entry, cpu.mxcsr);
     let nest = timeline::nest::enter(timeline::nest::Kind::Rust, at);
     let fut = make(cx.clone());
     drive(cpu, ctx, Running { cx, fut, entry, render: false, setter: None, _nest: nest }, at)
@@ -236,7 +236,7 @@ pub(crate) fn start_render_with(
     make: impl FnOnce(Cx) -> EntryFuture,
 ) -> Result<TransferAbi, GuestFault> {
     let entry = regs(cpu);
-    let cx = Cx::new(RenderMem, entry);
+    let cx = Cx::with_mxcsr(RenderMem, entry, cpu.mxcsr);
     let rt = Arc::clone(ctx.runtime());
     let generation = setter_generation(&setter, ctx);
     let mut mem = rt.memory();
@@ -335,6 +335,9 @@ fn transfer(
             let e = r.entry;
             (cpu.eax, cpu.ebx, cpu.esi, cpu.edi, cpu.ebp, cpu.esp) =
                 (ret.eax, e.ebx, ret.esi.unwrap_or(e.esi), e.edi, e.ebp, e.esp);
+            if let Some(x) = ret.ecx {
+                cpu.ecx = x;
+            }
             if let Some(x) = ret.xmm0 {
                 cpu.xmm[0] = u128::from(x).to_le_bytes();
             }

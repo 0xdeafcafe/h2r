@@ -123,6 +123,7 @@ pub mod material_look;
 pub mod lightmap;
 pub mod water;
 pub mod sky_preset;
+pub mod cinematic;
 pub mod project;
 pub mod project_build;
 mod recipe;
@@ -227,7 +228,7 @@ pub use convert::{
     STAMPS_DIR, Skipped, Stamp, Unit, UnitFailed, convert, inputs_off, pending, stamp_path, unit_key,
 };
 pub use delta::{image, unimage};
-pub use edit::{BlockLine, Op, SetLine, TagEdit, edits_text, parse_edits};
+pub use edit::{BlockLine, Op, SetLine, TagEdit, edits_text, hex_bytes, hex_text, parse_edits};
 pub use firefight_sets::sets as wave_sets;
 pub use game::{
     CACHE_DIR, Entry, GameSet, Listed, LoosePackage, Off, Origin, PACKAGES_DIR, baked, loose,

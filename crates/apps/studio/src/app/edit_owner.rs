@@ -8,7 +8,18 @@
 //! the active tool) that has a step to take. When none has and the map is
 //! dirty, the stacks the map's unsaved mark counts (the scenario session,
 //! tags, bitmaps, scripts) and the other dirty tools follow
-//! ([`App::edit_fallback`]). Whether a direction can run, what runs and
+//! ([`App::edit_fallback`]). The Fonts page with a font open is the one
+//! link page with a stack of its own: the font is the whole chain, and a
+//! step it lacks is off rather than taken from an editor behind the page.
+//! The Cinematics page is the cinematic's history alone
+//! ([`EditOwner::Cinematic`]). The open game variant's form (the Game
+//! variants tab, or the game type page's Variants lens) is the variant's
+//! stack alone, as the font is. A document drawn over the Engine bench
+//! (Skulls, Campaigns, the game type page, Game content) is its own stack,
+//! never the Playlists tool's behind it, and while it holds unsaved edits
+//! it has no step for, nothing behind it is taken either: its newest edit
+//! comes first.
+//! Whether a direction can run, what runs and
 //! what the menu says are all this one lookup, so they cannot disagree. A
 //! dirty editor that has no step still shows in [`App::dirty_names`], and
 //! Undo's message names it.
@@ -25,6 +36,15 @@ pub enum EditOwner {
     Water,
     /// The Environment tab's history.
     Environment,
+    /// The open font's own stack, while the Fonts page is in front: the
+    /// header's Undo and Redo and the keys take the same step
+    /// (`App::font_step`).
+    Font,
+    /// The cinematic's history, while the Cinematics page is in front: its
+    /// points, shots and curves in the order they were edited. The page's
+    /// Undo and Redo and the keys run the same call
+    /// (`App::cinematic_history_step`).
+    Cinematic,
     /// A tool's stack: for the scenario, the plan draft, block-out
     /// document, edit-mode target or session in that order (the one
     /// `App::undo_redo` runs).
@@ -34,6 +54,29 @@ pub enum EditOwner {
 impl App {
     /// The owners Undo and Redo try, front first.
     fn edit_chain(&self) -> Vec<EditOwner> {
+        // The Fonts page with a font open claims the keys for the font.
+        if self.fonts_in_front() {
+            return vec![EditOwner::Font];
+        }
+        // Home and a link page (Strings, Session, Devices, ...) show no
+        // editor's stack: the tool behind them is not in front, so a step
+        // from it reveals it first ([`Self::edit_run`]).
+        if matches!(self.front_page(), super::shell::Page::Home | super::shell::Page::Link(_)) {
+            return Vec::new();
+        }
+        // The Cinematics page claims the keys for the cinematic: a step it
+        // lacks falls to the stacks the map's unsaved mark counts, brought
+        // forward and named, never silently to the session behind the page.
+        if matches!(self.front_page(), super::shell::Page::Cinematics) {
+            return vec![EditOwner::Cinematic];
+        }
+        // The open game variant's form in front (its own tab, or the game
+        // type page's Variants lens) claims the keys whatever tool is
+        // behind it: the menu, the keys and the form's Undo take the same
+        // step, and a step it lacks is off.
+        if self.variant_form_in_front() {
+            return vec![EditOwner::Doc(Doc::GameVariants)];
+        }
         // A document in front claims the key outright.
         if let Some(doc) = self.undo_target() {
             return vec![EditOwner::Doc(doc)];
@@ -80,6 +123,8 @@ impl App {
             EditOwner::Doc(doc) => self.doc_can(doc),
             EditOwner::Water => (self.water.can_undo(), self.water.can_redo()),
             EditOwner::Environment => (self.environment_can_undo(true), self.environment_can_undo(false)),
+            EditOwner::Font => self.font_edit.open.as_ref().map_or((false, false), |o| (o.can_undo(), o.can_redo())),
+            EditOwner::Cinematic => self.cinematic_can(),
             EditOwner::Tool(tool) => match tool {
                 ToolKind::Scenario => {
                     if self.plan_takes_undo() {
@@ -116,7 +161,51 @@ impl App {
             let (u, r) = self.edit_can(*o);
             if undo { u } else { r }
         };
-        self.edit_chain().into_iter().find(can).or_else(|| self.edit_fallback(undo).into_iter().find(can))
+        let front = self.edit_chain().into_iter().find(can);
+        // With a font open on the Fonts page, or a game variant's form in
+        // front, a step it lacks is off: it never falls through to an
+        // editor behind the page (undoing another document stays an
+        // explicit choice, made in that document). Nor does it from a
+        // document page holding unsaved edits it has no step for.
+        if front.is_some() || self.fonts_in_front() || self.variant_form_in_front() || self.front_doc_unstepped() {
+            return front;
+        }
+        self.edit_fallback(undo).into_iter().find(can)
+    }
+
+    /// The document page in front holds unsaved edits it has no step
+    /// for (a script's text, whose undo is the text's own): a step from an
+    /// editor behind it would jump ahead of its newer edits, so there is
+    /// none.
+    fn front_doc_unstepped(&self) -> bool {
+        match self.front_page() {
+            super::shell::Page::Doc(doc) => !matches!(doc, Doc::Tag(_)) && self.doc_dirty(doc),
+            _ => false,
+        }
+    }
+
+    /// The Fonts page is in front with a font open: Undo and Redo are the
+    /// font's alone.
+    fn fonts_in_front(&self) -> bool {
+        matches!(self.front_page(), super::shell::Page::Link(super::shell::LinkPage::Fonts)) && self.font_edit.open.is_some()
+    }
+
+    /// The open game variant's form is in front: the Game variants tab,
+    /// or the game type page on its Variants lens showing that variant. A
+    /// retail type's page shows no form for a variant of another retail
+    /// type (`App::variants_elsewhere`), so the keys are not its there.
+    fn variant_form_in_front(&self) -> bool {
+        let Some(e) = self.game_setup.variants.editor() else { return false };
+        let Some(v) = e.current() else { return false };
+        match self.front_page() {
+            super::shell::Page::Doc(Doc::GameVariants) => true,
+            super::shell::Page::Doc(Doc::Rules) => {
+                let retail = self.game_type_info().retail;
+                self.game_setup.game_type.lens == super::game_setup::game_type::Lens::Variants
+                    && retail.is_none_or(|t| t == v.game_type())
+            }
+            _ => false,
+        }
     }
 
     /// Undo can run: the menu enables it on this, and `Action::Undo` runs
@@ -132,21 +221,30 @@ impl App {
     /// What the owner is called to the person: the tab, the tool or the map.
     pub fn edit_owner_name(&self, owner: EditOwner) -> String {
         match owner {
+            EditOwner::Doc(Doc::Skulls) if !self.game_setup.skulls.set.name.is_empty() => self.game_setup.skulls.set.name.clone(),
+            EditOwner::Doc(Doc::Campaigns) if !self.game_setup.campaign.info.name.is_empty() => {
+                self.game_setup.campaign.info.name.clone()
+            }
             EditOwner::Doc(doc) => self.doc_title(doc),
             EditOwner::Water => "Water".into(),
             EditOwner::Environment => "Environment".into(),
+            EditOwner::Font => self.font_edit.open.as_ref().map_or("Fonts", |o| o.name.as_str()).to_owned(),
+            EditOwner::Cinematic => self.cinematics.selected.clone().unwrap_or_else(|| "Cinematics".to_owned()),
             EditOwner::Tool(ToolKind::Scenario) => self.loaded_map().unwrap_or("Scenario").to_owned(),
             EditOwner::Tool(tool) => tool.title().to_owned(),
         }
     }
 
     /// Take one step from the owner of `undo`, or say why there is none.
-    /// A step from an editor behind the one in front brings that editor
-    /// forward, so the change is in sight, and says whose step it was
-    /// ("Undid in ascension").
+    /// A step from an editor behind the page in front brings that editor
+    /// forward first, so the change happens in sight, and says whose step
+    /// it was ("Undid in ascension").
     pub(super) fn edit_run(&mut self, undo: bool) {
         let owner = self.edit_owner(undo);
         let behind = owner.filter(|o| !self.edit_chain().contains(o));
+        if let Some(owner) = behind {
+            self.bring_owner_forward(owner);
+        }
         match owner {
             Some(EditOwner::Doc(doc)) => self.undo_redo_doc(doc, undo),
             Some(EditOwner::Water) => {
@@ -155,11 +253,12 @@ impl App {
             Some(EditOwner::Environment) => {
                 self.environment_undo_redo(undo);
             }
+            Some(EditOwner::Font) => self.font_step(!undo),
+            Some(EditOwner::Cinematic) => self.run_cinematic(super::CinematicAction::Undo { redo: !undo }),
             Some(EditOwner::Tool(tool)) => self.undo_redo(tool, undo),
             None => self.edit_nothing(undo),
         }
         if let Some(owner) = behind {
-            self.bring_owner_forward(owner);
             let name = self.edit_owner_name(owner);
             self.info(format!("{} in {name}", if undo { "Undid" } else { "Redid" }));
         }
@@ -173,7 +272,21 @@ impl App {
             EditOwner::Environment => {
                 self.choose_level_tab(super::level_tab::LevelTab::Environment);
             }
+            EditOwner::Font => self.open_link_page(super::shell::LinkPage::Fonts),
+            EditOwner::Cinematic => {
+                if let Err(why) = self.open_page("cinematics") {
+                    self.error(why);
+                }
+            }
             EditOwner::Tool(tool) => self.bring_tool_forward(tool),
+        }
+        // A link page or Home in front still hides it: the one resolver
+        // brings the tool's page forward (World for a level's tools).
+        if matches!(self.front_page(), super::shell::Page::Home | super::shell::Page::Link(_))
+            && let EditOwner::Tool(tool) = owner
+            && let Err(why) = self.go(super::shell::Dest::Tool(tool))
+        {
+            self.error(why);
         }
     }
 
@@ -188,6 +301,11 @@ impl App {
     fn edit_nothing_text(&self, undo: bool) -> String {
         let verb = if undo { "undo" } else { "redo" };
         let dirty = self.dirty_names();
+        // A document page whose edits have no step says so by name.
+        let verb = match self.front_page() {
+            super::shell::Page::Doc(doc) if self.front_doc_unstepped() => format!("{verb} in {}", self.doc_title(doc)),
+            _ => verb.to_owned(),
+        };
         if dirty.is_empty() {
             format!("nothing to {verb}")
         } else {

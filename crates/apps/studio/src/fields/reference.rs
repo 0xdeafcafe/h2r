@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use tags::registry::Kind;
 use tags::repo::TagKey;
 
-use super::{Cx, Row, command, picker, reference_action, row};
+use super::{Cx, Row, command, picker, reference_jump, row};
 use crate::app::tag_bundle::ImportOptions;
 use crate::app::{Action, TagAction, TagDoc, TagWrite, tag_api};
 use crate::theme;
@@ -175,10 +175,13 @@ impl Cx<'_, '_> {
         }
         let gap = 2.0;
         let has_more = self.form && !empty;
+        // A form reserves the menu's slot on every reference row, so Open
+        // and Clear keep one column whether the reference is set or empty.
+        let more_slot = self.form;
         let padding = 2.0 * theme::space().bar_control_pad;
         let actions_width = ui.calc_text_size("Open")[0] + ui.calc_text_size("Clear")[0]
             + 2.0 * (padding + gap)
-            + if has_more { theme::control_h() + gap } else { 0.0 };
+            + if more_slot { theme::control_h() + gap } else { 0.0 };
         let room = (ui.content_region_avail()[0] - self.trailing).max(1.0);
         // Keep the path legible in a narrow inspector. Actions wrap to a
         // second line, still aligned with the value column.
@@ -240,12 +243,14 @@ impl Cx<'_, '_> {
         if (open || middle)
             && let Some(target) = target
         {
-            // In the same editor, with Back to return; or in a tab of its own.
+            // Its tab through App::go (the inspector: along its trail, with
+            // Back to return); or, Cmd-clicked, in a tab beside this one.
             let io = ui.io();
             if middle || io.key_ctrl() || io.key_super() {
                 self.actions.push(Action::OpenTagBeside(target.id));
             } else {
-                self.actions.push(reference_action(self.trail, &self.prefix, &r.field.name, target.id));
+                let jump = reference_jump(doc, self.trail, &self.prefix, &r.field.name, target.id, self.st.browsing);
+                self.actions.push(jump);
             }
         }
         ui.same_line_with_spacing(0.0, gap);
@@ -270,6 +275,9 @@ impl Cx<'_, '_> {
             if theme::inset_dots(ui, "ref-more", "Import over the target", theme::control_h()) {
                 ui.open_popup("ref-more-list");
             }
+        } else if more_slot && inline {
+            ui.same_line_with_spacing(0.0, gap);
+            ui.dummy([theme::control_h(), theme::control_h()]);
         }
         if !fits && let Some(full) = full {
             ui.set_cursor_pos_x(value_x);

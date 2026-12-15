@@ -133,13 +133,6 @@ pub fn draw(
     let selected = list.selected.and_then(|id| list.get(id)).cloned();
     let width = (ui.content_region_avail()[0] * 0.34).clamp(220.0, 420.0);
     theme::panel_pane(ui, "##review-rows", width, WindowFlags::empty(), || {
-        if rows.is_empty() {
-            ui.text_disabled(if st.filter.is_some() {
-                "No items in this state."
-            } else {
-                "Nothing to review: agents add their work with review.add."
-            });
-        }
         for item in &rows {
             st.shown.push(item.id);
             let (color, glyph) = tone(item.state);
@@ -164,9 +157,17 @@ pub fn draw(
     });
     ui.same_line();
     theme::panel_pane(ui, "##review-item", 0.0, WindowFlags::empty(), || {
+        // One empty state for the page, in the wide pane: with no rows
+        // the list is quiet and nothing asks for a pick.
         match &selected {
             Some(item) => detail(ui, app, st, item, actions, gpu),
-            None => ui.text_disabled("Pick an item on the left: its target opens beside it."),
+            None if rows.is_empty() && st.filter.is_some() => {
+                theme::empty_state(ui, icon::SEARCH, "No items in this state", "Pick another state above, or All.");
+            }
+            None if rows.is_empty() => {
+                theme::empty_state(ui, icon::INBOX, "Nothing to review", "Agents add their work here with review.add.");
+            }
+            None => theme::empty_state(ui, icon::INBOX, "No item open", "Pick an item on the left: its target opens beside it."),
         }
     });
 }

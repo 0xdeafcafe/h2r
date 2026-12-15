@@ -30,6 +30,8 @@ png.workspace = true
 scenario-edit = { path = "../scenario-edit", default-features = false }
 # The map a level is read from.
 map.workspace = true
+# A wide map's structure sections (`level_geo::store`, docs/engine/wide-geometry.md).
+level-geo = { path = "../../engine/level-geo" }
 # A bitmap's pixels (`assets::ResourceFiles`).
 assets.workspace = true
 # The record of an imported structure (`structure.yaml`).

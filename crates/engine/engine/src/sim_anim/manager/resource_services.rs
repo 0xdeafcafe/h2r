@@ -6,6 +6,9 @@ use crate::sim_physics::{arithmetic, byte, logic};
 
 const CACHE: u32 = 0x4e3b54;
 const PLACED: u32 = 0x4e3b48;
+// The page pool's allocate and renumber: Rust entries
+// (`sim_bridge::sim_page_pool`, docs/engine/sim-effects/page-pool.md) the
+// transfers reach; their callbacks below are guest calls from that Rust.
 const ALLOCATE: u32 = 0x13d370;
 const RENORMALISE: u32 = 0x13d230;
 const ALLOCATE_DATUM: u32 = 0x16b910;

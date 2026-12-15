@@ -38,6 +38,14 @@ pub trait HostBackend: Send {
     /// `poll`, at most once per sync. Default: nothing to consume.
     fn state_read(&mut self, _id: HostPadId) {}
 
+    /// The direct look turn (`crate::look::Turn`) pad `id`'s newest state
+    /// carries: what the motion the guest has not read yet turns, if the
+    /// guest read it now. Asked after each `poll`, spent like that state
+    /// ([`state_read`](Self::state_read)). Default: none.
+    fn look_turn(&mut self, _id: HostPadId) -> crate::look::Turn {
+        [0.0; 2]
+    }
+
     /// Drive the pad's rumble motors. Default: no rumble.
     fn set_rumble(&mut self, _id: HostPadId, _rumble: Rumble) {}
 

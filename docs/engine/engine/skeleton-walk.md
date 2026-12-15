@@ -16,6 +16,8 @@ Code: `crates/engine/sim-anim/src/skeleton.rs` (`build_matrices`, `pose`,
 `crates/engine/engine/src/sim_anim/graph_walk/tests.rs`,
 `crates/engine/engine/tests/sim_physics_differential.rs`
 (`object_node_matrices`),
+`crates/engine/sim-bridge/src/sim_post_pose/tests.rs` (the typed entry
+with its Rust leaves and walk against the lifted `bd090`),
 `crates/engine/engine/tests/sim_anim_graph_differential.rs`.
 `bd090`'s walk always runs in Rust, with no switch; a walk it declines
 is a `Decline` and runs the port's per-node loop (Rust, no guest call).
@@ -31,13 +33,19 @@ the same, so the guest cannot tell which ran.
 
 ## How it works
 
-`bd090` runs natively as the register-level port
-`engine::sim_physics::node_matrices` (as the body `sim_objects::pose`
-in the walk table; or as the port
-`sim.port.pose_matrix`). At the
-loop's entry (`bd50c`, node count above 1, `esi` 1) it calls
-`engine::sim_anim::skeleton::walk`, and runs its own per-node loop `nodes`
-only when that returns `false`.
+In play `bd090` is the typed entry `sim_bridge::sim_post_pose::node_matrices_entry`
+over the kernel `sim_objects::post_pose::node_matrices`. At the loop's
+entry (`bd50c`, node count above 1) the kernel asks its host's `Walk`,
+which calls `engine::sim_anim::skeleton::walk` on guest memory with `esp`
+the kernel's frame and `esi` 1, and runs its own per-node loop only when
+that returns `false`; that loop's `1421f0` and `142a60` are Rust leaves
+too. The register-level port `engine::sim_physics::node_matrices` (the
+body `sim_objects::pose`, and the port `sim.port.pose_matrix`) makes the
+same call at the same point and stays as the oracle. `walk` takes any
+`sim_native::Memory`: the guest for the port, the entry's memory for the
+typed entry. Its alias test translates addresses through
+`Memory::physical_read`, so over a memory that does not translate it
+compares virtual ranges.
 
 1. **Gather** (`plan`). From `bd090`'s frame: the skeleton definition
    `[esp+14]` (node count `+48`, node array `+4c`, parent `i16` at `+4` of
@@ -95,7 +103,8 @@ before anything reads them.
 
 ## Interfaces
 
-- Entered only from `bd090`'s loop entry, by both the port and the objects
+- Entered only from `bd090`'s loop entry, by the typed entry's `Walk`
+  (`sim_bridge::sim_post_pose::Calls`) and by the port and the objects
   body; nothing else calls it.
 - Writes nothing outside the loop's own write set: the matrices of posed
   nodes, `[55ebb4]` and `[55ebb0]`, and the 16 bytes below `esp`.
@@ -277,7 +286,7 @@ that is not mapped declines a call the guest would complete.
 ## Not verified
 
 - Run parity: `h2 sim diff` against the lifted build at the defaults
-  (the walk table runs `bd090`), identical `state_hashes_v1`; the
+  (the typed entry runs `bd090`), identical `state_hashes_v1`; the
   cross-architecture arm.
 - The time saved per tick on Waterworks.
 - The graph walk in a run: `anim.graph_walk`, over the sim-budget matches and a campaign

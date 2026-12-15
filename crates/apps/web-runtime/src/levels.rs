@@ -91,7 +91,11 @@ impl Menu {
         let campaign: Vec<_> = levels.iter().filter(|l| l.kind == Kind::Campaign).map(|l| l.stem.clone()).collect();
         let multiplayer = levels.iter().any(|l| l.kind == Kind::Multiplayer);
         let mut cfg = vfs::Config::new(&self.data, mappack_layout::HALO2_TITLE);
-        game::campaign_cache::configure(features, rt, &mut cfg, &campaign, multiplayer, None)
+        // The page's VFS is grown, not built from `cfg`, so it answers no
+        // raised slot rows: the campaign row stays at what the slot files
+        // hold, and a store campaign builds up to that.
+        workspace::level_sandbox::set_slot_views(false);
+        game::campaign_cache::configure(features, rt, &mut cfg, &campaign, multiplayer, None, false)
             .map_err(|e| format!("map cache: {e:#}"))?;
         Ok(cfg.extra_cache_bytes)
     }

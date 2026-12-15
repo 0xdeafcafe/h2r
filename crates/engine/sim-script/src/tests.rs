@@ -151,12 +151,20 @@ fn the_thread_limit_is_a_parameter_of_the_runtime() {
     rt.initialize(&mut engine).unwrap();
     let state = rt.vm.export_state();
 
-    // A state with threads does not fit a pool of none; a larger pool takes it.
-    let none = VmLimits { thread_slots: 0, ..VmLimits::RETAIL };
-    let mut small = hs::vm::Vm::with_limits(&scenario, &catalog, &image, none);
-    assert!(small.import_state(state.clone()).is_err());
+    // Two scheduled scripts and a free slot do not fit a pool of two: the
+    // load refuses it by name. A larger pool takes the state.
+    let two = VmLimits { thread_slots: 2, ..VmLimits::RETAIL };
+    let refused = ScriptRuntime::with_limits(&scenario, &catalog, &image, new_shared(), two).err();
+    assert_eq!(
+        refused,
+        Some(hs::vm::StateError::Limits(hs::vm::LimitError::Exceeds {
+            store: hs::vm::Store::Threads,
+            needed: 3,
+            limit: 2,
+        }))
+    );
     let more = VmLimits { thread_slots: 4096, ..VmLimits::RETAIL };
-    let mut big = hs::vm::Vm::with_limits(&scenario, &catalog, &image, more);
+    let mut big = hs::vm::Vm::with_limits(&scenario, &catalog, &image, more).unwrap();
     big.import_state(state).unwrap();
     assert_eq!(big.limits(), more);
 }

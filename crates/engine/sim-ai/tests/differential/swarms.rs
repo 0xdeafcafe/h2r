@@ -82,6 +82,40 @@ fn block_without_actor(f: &mut Fixture) {
     seed::set_u32(f, object, seed::SWARM_BLOCK as u32 + 4, u32::MAX);
 }
 
+/// The five spawners each busy (count 1), no first handle and no swarm.
+fn spawners_busy(f: &mut Fixture) {
+    swarm_and_actor(f);
+    for s in f.ai.swarm_spawners.iter_mut() {
+        s.set_first(u32::MAX);
+        s.set_swarm(u32::MAX);
+        s.set_count(1);
+    }
+}
+
+/// As [`spawners_busy`], spawner 3 free (count 0): `290250` hands index 3 to `2902b0`, whose object word
+/// (stack 2) is none.
+fn spawner_three_free(f: &mut Fixture) {
+    spawners_busy(f);
+    f.ai.swarm_spawners[3].set_count(0);
+}
+
+/// The object `290b90` is given.
+const SPAWNED_OBJECT: u32 = 0xe1e5_0007;
+
+/// As [`spawners_busy`], spawner 2 holds [`SPAWNED_OBJECT`] and the swarm in slot 0 (marked spawned), spawner 4
+/// holds it with no swarm, spawner 1 holds another object.
+fn spawners_hold_object(f: &mut Fixture) {
+    spawners_busy(f);
+    let sw = f.ai.swarms.handle_at(0).expect("slot 0 is live");
+    f.ai.swarms.get_mut(sw).expect("live").set_spawned(1);
+    let s = &mut f.ai.swarm_spawners[2];
+    s.set_first(SPAWNED_OBJECT);
+    s.set_swarm(sw.raw());
+    s.set_count(3);
+    f.ai.swarm_spawners[4].set_first(SPAWNED_OBJECT);
+    f.ai.swarm_spawners[1].set_first(0xe1e5_0008);
+}
+
 pub fn cases() -> Vec<Case> {
     use Cmp::*;
     vec![
@@ -120,5 +154,10 @@ pub fn cases() -> Vec<Case> {
         sim_ai::case!(0x28fb50, "a swarm with no object", seed: swarm_and_actor, args: Args::none().with_reg(Reg::Ecx, 0).with_mem(Slot::Stack(0), &[0; 6]).with_stack(1, u32::MAX), compare: [Ret]),
         sim_ai::case!(0x28fb50, "the one object, not the given one", seed: one_object, args: Args::none().with_reg(Reg::Ecx, 0).with_mem(Slot::Stack(0), &[0, 0, 0, 0, 0, 0]).with_stack(1, u32::MAX), compare: [Ret, Mem]),
         sim_ai::case!(0x290040, "idle packets for a swarm", seed: swarm_and_actor, args: Args::none().with_reg(Reg::Eax, 0), compare: [Swarms, Objects]),
+        // Stack 0 to 6: the character, the ticks, the object, the node, the part's two words, the location.
+        sim_ai::case!(0x290250, "every spawner busy: eax is the count", seed: spawners_busy, args: Args::none().with_stack(0, u32::MAX).with_stack(2, u32::MAX), compare: [Ret, Swarms, SwarmSpawners, Rng]),
+        sim_ai::case!(0x290250, "spawner 3 free, no object", seed: spawner_three_free, args: Args::none().with_stack(0, u32::MAX).with_stack(2, u32::MAX), compare: [Ret, Actors, Swarms, SwarmSpawners, Objects, Rng]),
+        sim_ai::case!(0x290b90, "no spawner holds the object", seed: spawners_busy, args: Args::none().with_stack(0, SPAWNED_OBJECT), compare: [Swarms, SwarmSpawners]),
+        sim_ai::case!(0x290b90, "two spawners let go, one swarm unmarked", seed: spawners_hold_object, args: Args::none().with_stack(0, SPAWNED_OBJECT), compare: [Swarms, SwarmSpawners]),
     ]
 }

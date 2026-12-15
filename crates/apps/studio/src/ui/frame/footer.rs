@@ -19,7 +19,7 @@ struct Tab {
 }
 
 impl Tab {
-    fn all(app: &mut App) -> [Self; 5] {
+    fn all(app: &mut App) -> [Self; Drawer::ALL.len()] {
         use crate::api::checks::Severity;
         let count = |n: usize| if n == 0 { String::new() } else { n.to_string() };
         let (problems, worst) = app.problems.badge();
@@ -66,6 +66,12 @@ impl Tab {
                 drawer: Drawer::Imports,
                 glyph: icon::PACKAGE,
                 count: progress.unwrap_or_default(),
+                tone: theme::ACCENT,
+            },
+            Self {
+                drawer: Drawer::Review,
+                glyph: icon::CHECK,
+                count: count(app.reviews.count(crate::app::review::State::Pending)),
                 tone: theme::ACCENT,
             },
         ]
@@ -153,13 +159,13 @@ impl Cell {
     }
 }
 
-struct Layout {
-    tabs: [Cell; 5],
+struct Layout<const N: usize> {
+    tabs: [Cell; N],
     compact: bool,
     status: Cell,
 }
 
-fn layout(row: Rect, widths: [f32; 5], has_status: bool) -> Layout {
+fn layout<const N: usize>(row: Rect, widths: [f32; N], has_status: bool) -> Layout<N> {
     let cy = row.pos[1] + row.size[1] * 0.5;
     let mut x = row.pos[0] + theme::BAR_PAD_X;
     let right = row.pos[0] + row.size[0] - theme::BAR_PAD_X;
@@ -208,7 +214,7 @@ impl Studio {
                 return;
             }
             let tabs = Tab::all(app);
-            let (alert, note) = match (app.workspace.progress(), app.status()) {
+            let (alert, note) = match (app.workspace.progress(), app.status_bar()) {
                 (Some((frac, line)), _) => (false, format!("{line}  {:.0}%", frac * 100.0)),
                 (_, Some(editor_core::Status::Error(s))) => (true, s.clone()),
                 (_, Some(editor_core::Status::Info(s))) => (false, s.clone()),
@@ -216,7 +222,7 @@ impl Studio {
             };
             let bounds = layout(
                 row,
-                std::array::from_fn(|i| tabs[i].width(ui)),
+                tabs.each_ref().map(|t| t.width(ui)),
                 opening.is_some() || !note.is_empty(),
             );
             for (tab, cell) in tabs.iter().zip(bounds.tabs) {
@@ -265,8 +271,10 @@ fn opening_status(ui: &Ui, cell: Cell, step: &str) -> bool {
 fn status(ui: &Ui, app: &mut App, mut cell: Cell, alert: bool, full: &str) {
     let short = crate::ui::console::short_paths(full).replace(['\n', '\r', '\t'], " ");
     let room = cell.w - 2.0 * PAD - ICON - GAP;
+    // A sentence is cut at its end, never in its middle: the paths in it
+    // are already short, and the whole line is the tooltip.
     let label = if room >= 30.0 {
-        theme::fit_middle(ui, &short, room)
+        theme::fit(ui, &short, room)
     } else {
         String::new()
     };

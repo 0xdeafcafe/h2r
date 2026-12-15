@@ -114,6 +114,82 @@ fn a_campaign_mixes_games_reorders_and_saves() {
     assert_eq!(code_of(r), code::REFUSED);
 }
 
+/// skulls.save and campaign.save over a different set or campaign: left
+/// out, `replace` refuses naming the one there, which stays; false saves a
+/// copy under a free name; true overwrites it, as the page's Replace.
+#[test]
+fn a_save_over_a_different_set_or_campaign_takes_the_pages_choice() {
+    let t = Temp::new("save-replace");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    call(&mut api, &mut app, m::PACKAGE_NEW, json!({"id": "r", "name": "r"}));
+    let set_name = |api: &mut Api, app: &mut App, name: &str, skull: &str| {
+        call(api, app, m::SKULLS_OPEN, json!({"new": true}));
+        call(api, app, m::SKULLS_SET, json!({"name": name, "skull": skull, "on": true}));
+    };
+    set_name(&mut api, &mut app, "Winter Storm", "iron");
+    let first = call(&mut api, &mut app, m::SKULLS_SAVE, json!({"package": "r"}))["path"].as_str().unwrap().to_owned();
+    set_name(&mut api, &mut app, "Winter-Storm", "low_gravity");
+    let r = api.call(&mut app, m::SKULLS_SAVE, json!({"package": "r"}));
+    match r {
+        Err(e) => assert!(e.code == code::REFUSED && e.message.contains("Winter Storm"), "{}", e.message),
+        Ok(v) => panic!("saved over Winter Storm: {v}"),
+    }
+    let copy = call(&mut api, &mut app, m::SKULLS_SAVE, json!({"package": "r", "replace": false}));
+    assert_ne!(copy["path"].as_str(), Some(first.as_str()), "a copy beside it");
+    assert_eq!(call(&mut api, &mut app, m::SKULLS_LIST, json!({}))["name"], "Winter-Storm 2");
+    let kept = call(&mut api, &mut app, m::SKULLS_OPEN, json!({"package": "r", "path": first}));
+    assert_eq!(kept["on"], json!(["iron"]), "Winter Storm is kept");
+    set_name(&mut api, &mut app, "Winter-Storm", "low_gravity");
+    let replaced = call(&mut api, &mut app, m::SKULLS_SAVE, json!({"package": "r", "replace": true}));
+    assert_eq!(replaced["path"].as_str(), Some(first.as_str()));
+    let now = call(&mut api, &mut app, m::SKULLS_OPEN, json!({"package": "r", "path": first}));
+    assert_eq!(now["on"], json!(["low_gravity"]), "replaced, as chosen");
+
+    let tour = |api: &mut Api, app: &mut App, name: &str| {
+        call(api, app, m::CAMPAIGN_EDIT, json!({"new": true, "info": {"key": "tour", "name": name}, "add": {"game": "halo1", "map": "a10"}}));
+    };
+    tour(&mut api, &mut app, "Winter tour");
+    call(&mut api, &mut app, m::CAMPAIGN_SAVE, json!({"package": "r"}));
+    tour(&mut api, &mut app, "Summer tour");
+    assert_eq!(code_of(api.call(&mut app, m::CAMPAIGN_SAVE, json!({"package": "r"}))), code::REFUSED);
+    let copy = call(&mut api, &mut app, m::CAMPAIGN_SAVE, json!({"package": "r", "replace": false}));
+    assert_eq!(copy["path"], "campaigns/tour_2/campaign.toml");
+    tour(&mut api, &mut app, "Autumn tour");
+    let replaced = call(&mut api, &mut app, m::CAMPAIGN_SAVE, json!({"package": "r", "replace": true}));
+    assert_eq!(replaced["path"], "campaigns/tour/campaign.toml");
+    let name_at = |api: &mut Api, app: &mut App, path: &str| {
+        call(api, app, m::CAMPAIGN_OPEN, json!({"package": "r", "path": path}))["campaign"]["name"].clone()
+    };
+    assert_eq!(name_at(&mut api, &mut app, "campaigns/tour/campaign.toml"), "Autumn tour", "replaced, as chosen");
+    assert_eq!(name_at(&mut api, &mut app, "campaigns/tour_2/campaign.toml"), "Summer tour");
+}
+
+/// campaign.edit's `undo_remove` is the page's Undo Remove: the removed
+/// mission back in its place with its settings; with none removed it is
+/// refused and changes nothing.
+#[test]
+fn campaign_edit_undoes_a_remove() {
+    let t = Temp::new("campaign-undo");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    for map in ["a10", "b30", "c10"] {
+        call(&mut api, &mut app, m::CAMPAIGN_EDIT, json!({"add": {"game": "halo1", "map": map}}));
+    }
+    call(&mut api, &mut app, m::CAMPAIGN_EDIT, json!({"mission": 1, "set": {"difficulty": "heroic", "coop": 2}}));
+    let before = call(&mut api, &mut app, m::CAMPAIGN_STATUS, json!({}))["missions"].clone();
+    let r = call(&mut api, &mut app, m::CAMPAIGN_EDIT, json!({"remove": 1}));
+    assert_eq!(r["missions"].as_array().unwrap().len(), 2);
+    assert_eq!(r["removed"], json!({"map": "b30", "at": 1}));
+    let r = call(&mut api, &mut app, m::CAMPAIGN_EDIT, json!({"undo_remove": true}));
+    assert_eq!(r["missions"], before, "back in its place with its settings");
+    assert_eq!(r["removed"], Value::Null);
+    let r = api.call(&mut app, m::CAMPAIGN_EDIT, json!({"move": {"from": 0, "to": 2}, "undo_remove": true}));
+    assert_eq!(code_of(r), code::REFUSED);
+    let s = call(&mut api, &mut app, m::CAMPAIGN_STATUS, json!({}));
+    assert_eq!(s["missions"], before, "a refused call changes nothing");
+}
+
 #[test]
 fn firefight_places_marks_edits_waves_and_saves_a_variant() {
     let t = Temp::new("firefight");
@@ -328,11 +404,12 @@ fn content_forge_turns_the_mode_on_with_the_variant_in_front() {
 }
 
 #[test]
-fn the_content_menu_lists_forge_and_rules_lists_game_variants() {
+fn the_content_menu_lists_forge_and_game_content() {
     let rows = crate::app::commands::menu_bar::entries(&App::new());
-    for (id, label, menu) in [("menu:forge", "Forge", "Content"), ("menu:game-variants", "Game variants", "Rules")] {
+    for (id, label, place) in [("menu:forge", "Forge", "Content › Scenario · "), ("menu:game-content", "Game content", "Content › Game content · ")] {
         let row = rows.iter().find(|r| r.id == id).unwrap_or_else(|| panic!("{id} is in the command bar"));
-        assert_eq!((row.label.as_str(), row.detail.as_str()), (label, menu));
+        assert_eq!(row.label, label);
+        assert!(row.detail.starts_with(place), "{id}: {}", row.detail);
     }
 }
 
@@ -523,4 +600,87 @@ fn a_changed_variant_is_never_replaced_or_closed_without_a_choice() {
     call(&mut api, &mut app, m::VARIANTS_SET, json!({"name": "Second"}));
     let closed = call(&mut api, &mut app, m::VARIANTS_OPEN, json!({"close": true, "discard": true}));
     assert!(closed["open"].is_null(), "{closed}");
+}
+
+#[test]
+fn undo_in_the_edit_menu_takes_the_variant_pages_step_while_it_is_in_front() {
+    let t = Temp::new("variants-undo");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let open = call(&mut api, &mut app, m::VARIANTS_OPEN, json!({"new": "slayer"}));
+    let name = open["open"]["name"].clone();
+    call(&mut api, &mut app, m::VARIANTS_SET, json!({"name": "Renamed"}));
+    assert_eq!(app.front_doc(), Some(crate::app::Doc::GameVariants));
+    assert!(app.edit_menu_text(true).starts_with("Undo in "), "{}", app.edit_menu_text(true));
+    // The same step as the page's own Undo and Redo.
+    let v = call(&mut api, &mut app, m::DOC_UNDO, json!({}));
+    assert_eq!(v["done"], true, "{v}");
+    assert_eq!(call(&mut api, &mut app, m::VARIANTS_LIST, json!({}))["open"]["name"], name);
+    call(&mut api, &mut app, m::DOC_REDO, json!({}));
+    assert_eq!(call(&mut api, &mut app, m::VARIANTS_LIST, json!({}))["open"]["name"], "Renamed");
+}
+
+/// Closing the game type page asks only about the drafts the close takes
+/// away: the variant is left alone while its own tab is open (and closing
+/// that tab leaves it to the game type page); with both to ask about, the
+/// script and the variant are a row each, named, saved on their own, and
+/// Discard puts back only the rows listed.
+#[test]
+fn closing_the_game_type_asks_only_about_the_drafts_it_drops() {
+    use crate::app::game_setup::game_variants::VariantsEdit;
+    use crate::app::pending_edits::{Draft, Item, PendingEdit};
+    use crate::app::{Answer, Doc};
+    let t = Temp::new("game-type-close");
+    let mut app = app(&t);
+    let edit = |app: &mut App, e: VariantsEdit| app.dispatch(Action::GameSetup(SetupAction::Variants(e)));
+    edit(&mut app, VariantsEdit::New(variants::GameType::Slayer));
+    edit(&mut app, VariantsEdit::Name("Draft".into()));
+    assert!(app.game_setup.variants.dirty());
+    app.open_page("game-variants").unwrap();
+    app.rules.open_starter("slayer").unwrap();
+    app.rules.text.push_str(" changed");
+    app.sync_tabs();
+    let open = |app: &App, doc: Doc| app.tabs().iter().any(|t| t.doc == doc);
+    assert!(open(&app, Doc::Rules) && open(&app, Doc::GameVariants));
+    let rows = |app: &App| app.pending_list().map(|l| l.edits.clone()).unwrap_or_default();
+    let is_rules = |e: &PendingEdit| matches!(e, PendingEdit::Draft(Draft { item: Item::Rules { .. }, .. }));
+    let is_variant = |e: &PendingEdit| matches!(e, PendingEdit::Draft(Draft { item: Item::GameVariant { .. }, .. }));
+
+    // The variant's own tab is open: the close asks about the script alone.
+    app.dispatch(Action::CloseDoc(Doc::Rules));
+    let held = rows(&app);
+    assert_eq!(held.len(), 1, "{held:?}");
+    assert!(is_rules(&held[0]), "{held:?}");
+    app.resolve(Answer::Discard);
+    assert!(!open(&app, Doc::Rules));
+    assert!(!app.rules.dirty(), "Discard put the script back");
+    assert!(app.game_setup.variants.dirty(), "the variant its own tab holds is kept");
+    assert_eq!(open_name(&mut app).as_deref(), Some("Draft"));
+
+    // The game type page open again: closing the variant's tab leaves the
+    // variant to it, with nothing to ask.
+    app.rules.open_starter("slayer").unwrap();
+    app.rules.text.push_str(" changed");
+    app.sync_tabs();
+    app.dispatch(Action::CloseDoc(Doc::GameVariants));
+    assert!(app.pending_list().is_none(), "{:?}", rows(&app));
+    assert!(!open(&app, Doc::GameVariants) && app.game_setup.variants.dirty());
+
+    // Now the close takes both: a named row each, each with its own Save.
+    app.dispatch(Action::CloseDoc(Doc::Rules));
+    let held = rows(&app);
+    assert_eq!(held.len(), 2, "{held:?}");
+    let script = held.iter().find(|e| is_rules(e)).cloned().expect("the script's row");
+    let variant = held.iter().find(|e| is_variant(e)).cloned().expect("the variant's row");
+    assert!(script.saves_here() && variant.saves_here());
+    assert!(script.label(&app).starts_with("Rules script · "), "{}", script.label(&app));
+    assert_eq!(variant.label(&app), "Game variant · Draft");
+
+    // The variant's Save writes the variant alone; the script still waits.
+    app.save_pending_row(&variant);
+    assert!(!app.game_setup.variants.dirty(), "the variant saved");
+    assert_eq!(rows(&app), [script.clone()]);
+    assert!(app.rules.dirty() && open(&app, Doc::Rules));
+    app.resolve(Answer::Discard);
+    assert!(!open(&app, Doc::Rules) && !app.rules.dirty());
 }

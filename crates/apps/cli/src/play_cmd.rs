@@ -1018,6 +1018,7 @@ pub(crate) fn run_with_theater(
         if let Some((iso, stem)) = lab_map {
             let source = crate::h3_store_import::package::Halo3 {
                 game_disc: disc.clone(), data: data.clone(), force: false, iso: None, loose: None,
+                defer: crate::h3_store_import::package::Defer::Nothing,
             };
             let report = source.run(&iso, &[stem], &mut |s| eprintln!("import: {s}"))?;
             for map in report.maps {
@@ -1160,6 +1161,11 @@ pub(crate) fn run_with_theater(
     }
     if config.banner.is_none() && building_clang.is_some() {
         config.banner = Some(tier_banner(Arc::clone(&game_code)));
+    }
+    // Levels left for after boot say so in the corner, and say which one
+    // a load waits for (docs/games/h3/import.md, "After boot").
+    if config.banner.is_none() && boot::level_imports::imports().levels().iter().any(|l| l.state.pending()) {
+        config.banner = Some(imports_banner());
     }
     if let Some(c) = frame_stats {
         timeline::phase::start(c).context("starting frame stats")?;
@@ -1747,6 +1753,30 @@ impl app::EditorPlateSource for EditorPlateSource {
         };
         self.0.set_mark_frame_status(availability);
     }
+}
+
+/// The corner notice while imported levels convert after boot
+/// (`boot::level_imports::notice_text`), read every two seconds; cleared
+/// when none is left.
+fn imports_banner() -> app::Banner {
+    use boot::level_imports::{imports, notice_text};
+    let banner = app::Banner::new();
+    let b = banner.clone();
+    let notice = || notice_text(&imports().levels()).map(|text| app::Notice { kind: app::NoticeKind::Info, text });
+    b.set(notice());
+    let spawned = std::thread::Builder::new().name("imports-status".into()).spawn(move || loop {
+        std::thread::sleep(Duration::from_secs(2));
+        let n = notice();
+        let done = n.is_none();
+        b.set(n);
+        if done {
+            return;
+        }
+    });
+    if let Err(e) = spawned {
+        eprintln!("import: the corner notice for the levels converting after boot did not start ({e})");
+    }
+    banner
 }
 
 /// The window's banner while clang builds the full-speed image in the

@@ -1,4 +1,4 @@
-//! The New map dialog (docs/apps/studio/editor-scenario.md, "New map"):
+//! The New scenario dialog (docs/apps/studio/editor-scenario.md, "New map"):
 //! File > New scenario... and `shell.dialog {id: "new-map"}` open it. A name, a
 //! kind and a starter (the tiles `map.templates` lists, each with what it is
 //! and what a map made from it holds), then **Build map**. The build runs
@@ -9,14 +9,14 @@
 
 use std::cell::OnceCell;
 
-use dear_imgui_rs::{Key, StyleVar, Ui};
+use dear_imgui_rs::{ChildFlags, Key, StyleVar, Ui};
 use starter_map::{Kind, Template};
 
 use super::{controls, states};
 use crate::app::{Action, App};
 use crate::theme::{self, icon};
 
-pub(super) const POPUP: &str = "New map###new-map";
+pub(super) const POPUP: &str = "New scenario###new-map";
 
 /// The kinds, as the dialog lists them, each with what it makes.
 const KINDS: [(Kind, &str, &str); 2] = [
@@ -24,12 +24,22 @@ const KINDS: [(Kind, &str, &str); 2] = [
     (Kind::Campaign, "Campaign", "The player's start, one squad and its firing positions"),
 ];
 
-/// The starter tiles in a row; a starter past them starts the next row.
-const TILES_A_ROW: usize = 3;
+/// The clear margin a dialog keeps from the work area's edges
+/// (`controls::auto_dialog`).
+const DIALOG_MARGIN: f32 = 16.0;
 
-/// The width of a row of starter tiles.
-fn tiles_width() -> f32 {
-    TILES_A_ROW as f32 * theme::MENU_TILE_W + (TILES_A_ROW - 1) as f32 * theme::MENU_TILE_GAP
+/// The starter tiles in a row for `n` starters and `room` points: all on
+/// one row when they fit, else rows of equal length, so four make 2 × 2
+/// and never 3 + 1.
+fn tiles_a_row(n: usize, room: f32) -> usize {
+    let fit = ((room + theme::MENU_TILE_GAP) / (theme::MENU_TILE_W + theme::MENU_TILE_GAP)).floor().max(1.0) as usize;
+    let rows = n.div_ceil(fit.min(n).max(1)).max(1);
+    n.div_ceil(rows).max(1)
+}
+
+/// The width of a row of `columns` starter tiles.
+fn tiles_width(columns: usize) -> f32 {
+    columns as f32 * theme::MENU_TILE_W + columns.saturating_sub(1) as f32 * theme::MENU_TILE_GAP
 }
 
 thread_local! {
@@ -76,8 +86,15 @@ pub(super) fn modal(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         });
     });
 
+    let count = STARTERS.with(|cell| cell.get().map_or(0, Vec::len));
+    // One inner width for the name, the help and the starters: the row of
+    // tiles, every starter on one row when the work area has the room.
+    let columns = tiles_a_row(count, controls::dialog_width(ui, f32::MAX));
+    let width = tiles_width(columns);
+    let left = ui.cursor_pos()[0];
+
     theme::section(ui, "Name");
-    ui.set_next_item_width(tiles_width());
+    ui.set_next_item_width(width);
     ui.input_text("##new-map-name", &mut form.title).hint("Hill").build();
 
     theme::section(ui, "Kind");
@@ -87,41 +104,72 @@ pub(super) fn modal(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         at = i;
         form.kind = KINDS[i].0;
     }
-    ui.text_disabled(KINDS[at].2);
+    {
+        let _wrap = ui.push_text_wrap_pos(left + width);
+        ui.text_disabled(KINDS[at].2);
+    }
 
     theme::section(ui, "Starter");
-    let refusal = STARTERS.with(|cell| {
-        let starters = cell.get().expect("the starters are read");
-        let _gap = ui.push_style_var(StyleVar::ItemSpacing([theme::MENU_TILE_GAP, theme::MENU_TILE_GAP]));
-        for (i, (name, template)) in starters.iter().enumerate() {
-            if i % TILES_A_ROW != 0 {
-                ui.same_line();
-            }
-            let (clicked, _) =
-                theme::menu_tile(ui, &format!("##new-map-starter-{name}"), (glyph(name), theme::DIM), &template.title, form.template == *name);
-            ui.set_item_tooltip(controls::tooltip(short(&template.description)));
-            if clicked {
-                form.template = *name;
-            }
-        }
-        // What the starter is and what the map holds, so the map is known
-        // to be playable before Build (`map.templates` answers the same).
-        let (_, chosen) = starters.iter().find(|(name, _)| *name == form.template).unwrap_or(&starters[0]);
-        {
-            let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + tiles_width());
-            ui.text(short(&chosen.description));
-            ui.text_disabled(crate::api::new_map_holds_line(chosen, form.kind));
-        }
-        app.new_map_refusal_for(chosen, form.kind)
-    });
+    // The tiles and what the chosen one holds scroll on their own on a
+    // short window, so the reason and Cancel and Build map stay in view.
+    let line = ui.text_line_height_with_spacing();
+    let spacing = ui.clone_style().item_spacing()[1];
+    let footer = 3.0 * line + theme::control_h() + 3.0 * spacing + theme::DIALOG_PADDING[1];
+    let tallest = ui.main_viewport().work_size()[1] - 2.0 * DIALOG_MARGIN;
+    let body_max = (tallest - ui.cursor_pos()[1] - footer).max(theme::MENU_TILE_H);
+    let rows = count.div_ceil(columns);
+    let body_h = rows as f32 * theme::MENU_TILE_H + rows.saturating_sub(1) as f32 * theme::MENU_TILE_GAP + 3.0 * line;
+    let scrollbar = if body_h > body_max { ui.clone_style().scrollbar_size() } else { 0.0 };
+    controls::next_popup_size([0.0, 0.0], [f32::MAX, body_max]);
+    let mut refusal = None;
+    ui.child_window("##new-map-starters")
+        .size([width + scrollbar, 0.0])
+        .child_flags(ChildFlags::AUTO_RESIZE_Y)
+        .build(ui, || {
+            refusal = STARTERS.with(|cell| {
+                let starters = cell.get().expect("the starters are read");
+                {
+                    let _gap = ui.push_style_var(StyleVar::ItemSpacing([theme::MENU_TILE_GAP, theme::MENU_TILE_GAP]));
+                    for (i, (name, template)) in starters.iter().enumerate() {
+                        if i % columns != 0 {
+                            ui.same_line();
+                        }
+                        let (clicked, _) = theme::menu_tile(
+                            ui,
+                            &format!("##new-map-starter-{name}"),
+                            (glyph(name), theme::DIM),
+                            &template.title,
+                            form.template == *name,
+                        );
+                        ui.set_item_tooltip(controls::tooltip(short(&template.description)));
+                        if clicked {
+                            form.template = *name;
+                        }
+                    }
+                }
+                // What the starter is and what the map holds, so the map is
+                // known to be playable before Build (`map.templates`
+                // answers the same).
+                let (_, chosen) = starters.iter().find(|(name, _)| *name == form.template).unwrap_or(&starters[0]);
+                {
+                    let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + width);
+                    ui.text(short(&chosen.description));
+                    ui.text_disabled(crate::api::new_map_holds_line(chosen, form.kind));
+                }
+                app.new_map_refusal_for(chosen, form.kind)
+            });
+        });
 
     let name = starter_map::template::map_name(&form.title);
     ui.spacing();
-    match (&name, &refusal) {
-        (_, Some(why)) => ui.text_disabled(why),
-        (Err(e), None) if !form.title.trim().is_empty() => ui.text_disabled(e.to_string()),
-        (Ok(n), None) => ui.text_disabled(format!("Made as maps/{n}/")),
-        _ => {}
+    {
+        let _wrap = ui.push_text_wrap_pos(left + width);
+        match (&name, &refusal) {
+            (_, Some(why)) => ui.text_disabled(why),
+            (Err(e), None) if !form.title.trim().is_empty() => ui.text_disabled(e.to_string()),
+            (Ok(n), None) => ui.text_disabled(format!("Made as maps/{n}/")),
+            _ => {}
+        }
     }
     if let Some(secs) = running {
         states::loading_step(ui, &format!("Building the map, {secs} s so far"));
@@ -155,5 +203,22 @@ pub(super) fn modal(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         ui.close_current_popup();
     } else {
         app.dialogs.new_map = Some(form);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn starters_fill_one_row_or_rows_of_equal_length() {
+        // Room for every starter: one row.
+        assert_eq!(tiles_a_row(4, tiles_width(4)), 4);
+        // Room for three: four make 2 × 2, never 3 + 1.
+        assert_eq!(tiles_a_row(4, tiles_width(3)), 2);
+        assert_eq!(tiles_a_row(3, tiles_width(3)), 3);
+        assert_eq!(tiles_a_row(5, tiles_width(3)), 3);
+        assert_eq!(tiles_a_row(4, 10.0), 1);
+        assert_eq!(tiles_a_row(0, tiles_width(3)), 1);
     }
 }

@@ -7,9 +7,16 @@
 //! count, one raw-resource reference per block and the scenario structure
 //! slot the tag is for. Each block is a raw resource of explicit
 //! little-endian fields with offsets from its own start, so it reads the
-//! same wherever the map puts it. Only the `render` block is defined; the
-//! other four references are reserved and none, and [`Root::admit`]
-//! refuses a root that places one.
+//! same wherever the map puts it. The `render`, `collision` and `path_refs`
+//! blocks are defined; the other two references are reserved and none.
+//! [`Root::admit`] refuses a root that places a block the build has no
+//! reader for: [`GeoCaps::BUILT`] reads `render`, refuses `collision` until
+//! its hit readers, its physics and its guest plane readers are on and
+//! `path_refs` until its hit
+//! readers are, and no build reads a reserved one. The `collision` block's
+//! codec is `sim_collision::bsp::wide` (`encode_collision`,
+//! `decode_collision`): `sim-collision` depends on this crate, not the
+//! other way round. The `path_refs` block's is [`crate::paths`].
 
 use std::fmt;
 
@@ -25,8 +32,9 @@ pub const GROUP: [u8; 4] = *b"wgeo";
 /// The root's size in bytes.
 pub const SIZE: usize = 0x5c;
 
-/// The root and block format this code writes and reads.
-pub const VERSION: u32 = 1;
+/// The root and block format this code writes and reads: 2, the render
+/// block's section table holding each section's opaque-vertex count.
+pub const VERSION: u32 = 2;
 
 /// Every `u32` of the root by its field name, at its offset: the version,
 /// the [`GeoLimits`] fields in their order, the section count; then, past
@@ -51,10 +59,10 @@ pub const LAYOUT: &[(&str, usize)] = &[
 /// name, the pointer's offset (the size follows it).
 pub const RAW: &[(&str, &str, usize)] = &[
     ("render_raw", "render_size", 0x30),
-    ("reserved_1_raw", "reserved_1_size", 0x38),
-    ("reserved_2_raw", "reserved_2_size", 0x40),
-    ("reserved_3_raw", "reserved_3_size", 0x48),
-    ("reserved_4_raw", "reserved_4_size", 0x50),
+    ("collision_raw", "collision_size", 0x38),
+    ("path_refs_raw", "path_refs_size", 0x40),
+    ("reserved_2_raw", "reserved_2_size", 0x48),
+    ("reserved_3_raw", "reserved_3_size", 0x50),
 ];
 
 /// A raw resource: where the map put its bytes and how many there are.
@@ -81,8 +89,15 @@ pub struct Root {
     pub section_count: u32,
     /// The render block ([`encode_render`]).
     pub render: RawRef,
+    /// The collision block: the structure BSP and each instanced geometry
+    /// definition's, in `sim_collision::Bsp`'s decoded layout
+    /// (`sim_collision::bsp::wide::encode_collision`).
+    pub collision: RawRef,
+    /// The path refs block: each surface of the structure BSP mapped to
+    /// its pathfinding ref ([`crate::paths`]).
+    pub path_refs: RawRef,
     /// Room for the later blocks; none until they are defined.
-    pub reserved: [RawRef; 4],
+    pub reserved: [RawRef; 2],
     /// The scenario's structure slot (`scnr+0x210`, the element index) whose
     /// BSP this geometry is: a map with several structures has one tag per
     /// slot, matched by this field and not by the tag's name.
@@ -97,7 +112,9 @@ impl Root {
             limits,
             section_count,
             render: RawRef::NONE,
-            reserved: [RawRef::NONE; 4],
+            collision: RawRef::NONE,
+            path_refs: RawRef::NONE,
+            reserved: [RawRef::NONE; 2],
             structure: 0,
         }
     }
@@ -123,7 +140,7 @@ impl Root {
         for w in words {
             out.extend_from_slice(&w.to_le_bytes());
         }
-        for r in std::iter::once(&self.render).chain(&self.reserved) {
+        for r in [&self.render, &self.collision, &self.path_refs].into_iter().chain(&self.reserved) {
             out.extend_from_slice(&r.offset.to_le_bytes());
             out.extend_from_slice(&r.size.to_le_bytes());
         }
@@ -166,20 +183,32 @@ impl Root {
             },
             section_count: w(0x2c),
             render: raw(0x30),
-            reserved: [raw(0x38), raw(0x40), raw(0x48), raw(0x50)],
+            collision: raw(0x38),
+            path_refs: raw(0x40),
+            reserved: [raw(0x48), raw(0x50)],
             structure: w(0x58),
         })
     }
 
     /// Whether a build with `caps` reads every block this root places
     /// (docs/engine/wide-geometry.md, "Admission"): the `render` block needs
-    /// [`GeoCaps::render`]; the four reserved references have no block
-    /// defined, so no build reads one that is not none.
+    /// [`GeoCaps::render`], the `collision` block [`GeoCaps::collision`],
+    /// [`GeoCaps::hit_readers`], [`GeoCaps::physics`] and
+    /// [`GeoCaps::guest_planes`], the `path_refs`
+    /// block [`GeoCaps::collision`] and [`GeoCaps::hit_readers`] (its reader
+    /// is the sector of a wide hit); the two reserved references have no
+    /// block defined, so no build reads one that is not none.
     pub fn admit(&self, caps: &GeoCaps) -> Result<(), Error> {
         if self.render != RawRef::NONE && !caps.render {
             return Err(Error::Unread("render"));
         }
-        match RAW[1..]
+        if self.collision != RawRef::NONE && !(caps.collision && caps.hit_readers && caps.physics && caps.guest_planes) {
+            return Err(Error::Unread("collision"));
+        }
+        if self.path_refs != RawRef::NONE && !(caps.collision && caps.hit_readers) {
+            return Err(Error::Unread("path_refs"));
+        }
+        match RAW[3..]
             .iter()
             .zip(&self.reserved)
             .find(|(_, r)| **r != RawRef::NONE)
@@ -241,7 +270,7 @@ impl From<Narrow> for Error {
 //   u32 section count
 //   per section, a table entry of `ENTRY` bytes:
 //     u32 offset, vertex count, index count, part count, subpart count,
-//     stream count
+//     stream count, opaque-vertex count (the section info's `+0xc`)
 //   per section, at its offset:
 //     parts: u16 kind, flags, material, 0; u32 first index, index count,
 //       first subpart, subpart count, raw length; the raw bytes, padded to 4
@@ -251,7 +280,7 @@ impl From<Narrow> for Error {
 //       (vertex count × stride), padded to 4
 
 /// Bytes of one section's table entry.
-const ENTRY: usize = 24;
+const ENTRY: usize = 28;
 /// Bytes of a part before its raw bytes.
 const PART: usize = 0x1c;
 /// Bytes of a subpart.
@@ -331,6 +360,7 @@ pub fn encode_render(sections: &[WideSection]) -> Vec<u8> {
             n32(s.parts.len()),
             n32(s.subparts.len()),
             n32(s.streams.len()),
+            s.opaque_vertices,
         ];
         let at = table + ENTRY * i;
         for (k, w) in entry.into_iter().enumerate() {
@@ -384,11 +414,17 @@ fn u32_at(b: &[u8], at: usize) -> u32 {
 }
 
 /// The checks against the limits that need only the table entry.
-fn check_entry(vertex_count: u32, part_count: u32, limits: &GeoLimits) -> Result<(), Error> {
+fn check_entry(vertex_count: u32, part_count: u32, opaque: u32, limits: &GeoLimits) -> Result<(), Error> {
     check(
         "section",
         "vertices",
         vertex_count.into(),
+        limits.section_vertices.into(),
+    )?;
+    check(
+        "section",
+        "opaque vertices",
+        opaque.into(),
         limits.section_vertices.into(),
     )?;
     check(
@@ -412,7 +448,7 @@ fn within(what: &'static str, first: u32, count: u32, len: usize) -> Result<(), 
 /// One section at `r`'s position, with the counts of its table entry.
 fn decode_section(
     r: &mut Reader<'_>,
-    [vertex_count, index_count, part_count, subpart_count, stream_count]: [u32; 5],
+    [vertex_count, index_count, part_count, subpart_count, stream_count, opaque_vertices]: [u32; 6],
     limits: &GeoLimits,
 ) -> Result<WideSection, Error> {
     let indices_max = u64::from(limits.section_indices);
@@ -515,6 +551,7 @@ fn decode_section(
         indices,
         parts,
         subparts,
+        opaque_vertices,
     })
 }
 
@@ -529,7 +566,7 @@ pub fn decode_render(bytes: &[u8], limits: &GeoLimits) -> Result<Vec<WideSection
     for (i, e) in table.chunks_exact(ENTRY).enumerate() {
         let w = |k: usize| u32_at(e, 4 * k);
         let offset = w(0);
-        let counts = [w(1), w(2), w(3), w(4), w(5)];
+        let counts = [w(1), w(2), w(3), w(4), w(5), w(6)];
         if u64::from(offset) > len {
             return Err(Error::Offset {
                 section: i as u32,
@@ -537,7 +574,7 @@ pub fn decode_render(bytes: &[u8], limits: &GeoLimits) -> Result<Vec<WideSection
                 len,
             });
         }
-        check_entry(counts[0], counts[2], limits)?;
+        check_entry(counts[0], counts[2], counts[5], limits)?;
         let mut at = Reader {
             bytes,
             at: offset as usize,
@@ -616,13 +653,25 @@ mod tests {
             offset: 0x4000_0000,
             size: 0x1234,
         };
+        root.collision = RawRef {
+            offset: 0x4000_2000,
+            size: 0x80,
+        };
+        root.path_refs = RawRef {
+            offset: 0x4000_3000,
+            size: 0x14,
+        };
         root.structure = 1;
         assert_eq!(Root::decode(&root.encode()), Ok(root));
+        let bytes = root.encode();
+        assert_eq!((u32_at(&bytes, 0x38), u32_at(&bytes, 0x3c)), (0x4000_2000, 0x80));
+        assert_eq!((u32_at(&bytes, 0x40), u32_at(&bytes, 0x44)), (0x4000_3000, 0x14));
+        assert_eq!((u32_at(&bytes, 0x48), u32_at(&bytes, 0x54)), (u32::MAX, 0));
         let e = Root::decode(&root.encode()[..SIZE - 1]).unwrap_err();
         assert!(matches!(e, Error::Truncated { what: "root", .. }), "{e}");
         let mut other = root.encode();
-        other[0] = 2;
-        assert_eq!(Root::decode(&other), Err(Error::Version(2)));
+        other[0] = 1;
+        assert_eq!(Root::decode(&other), Err(Error::Version(1)));
     }
 
     #[test]
@@ -639,14 +688,16 @@ mod tests {
         };
         assert_eq!(root.admit(&none), Err(Error::Unread("render")));
         // A reserved block has no reader, whatever the build has.
-        root.reserved[2] = RawRef {
+        root.reserved[1] = RawRef {
             offset: 0x200,
             size: 8,
         };
         let all = GeoCaps {
             render: true,
             collision: true,
+            hit_readers: true,
             physics: true,
+            guest_planes: true,
             decals: true,
         };
         let e = root.admit(&all).unwrap_err();
@@ -657,6 +708,95 @@ mod tests {
         );
         // A root with no block placed is admitted by any build.
         assert_eq!(Root::new(GeoLimits::RETAIL, 0).admit(&none), Ok(()));
+    }
+
+    #[test]
+    fn a_collision_block_is_refused_until_its_hit_readers_and_physics_are_on() {
+        assert!(GeoCaps::BUILT.collision && !GeoCaps::BUILT.hit_readers && !GeoCaps::BUILT.physics);
+        let mut root = Root::new(GeoLimits::RETAIL, 1);
+        root.render = RawRef {
+            offset: 0x40,
+            size: 0x100,
+        };
+        root.collision = RawRef {
+            offset: 0x140,
+            size: 0x200,
+        };
+        let e = root.admit(&GeoCaps::BUILT).unwrap_err();
+        assert_eq!(e, Error::Unread("collision"));
+        assert_eq!(
+            e.to_string(),
+            "wgeo: the collision block has no reader in this build"
+        );
+        // Readers without the queries, the queries and readers without the
+        // physics, or the physics alone are refused alike; all three admit it.
+        let readers_only = GeoCaps {
+            collision: false,
+            hit_readers: true,
+            physics: true,
+            ..GeoCaps::BUILT
+        };
+        assert_eq!(root.admit(&readers_only), Err(Error::Unread("collision")));
+        let no_physics = GeoCaps {
+            collision: true,
+            hit_readers: true,
+            physics: false,
+            ..GeoCaps::BUILT
+        };
+        assert_eq!(root.admit(&no_physics), Err(Error::Unread("collision")));
+        let physics_only = GeoCaps {
+            collision: true,
+            hit_readers: false,
+            physics: true,
+            ..GeoCaps::BUILT
+        };
+        assert_eq!(root.admit(&physics_only), Err(Error::Unread("collision")));
+        let with = GeoCaps {
+            collision: true,
+            hit_readers: true,
+            physics: true,
+            guest_planes: true,
+            ..GeoCaps::BUILT
+        };
+        assert_eq!(root.admit(&with), Ok(()));
+        // The portal sphere test without its wide arm refuses it too.
+        let no_planes = GeoCaps {
+            guest_planes: false,
+            ..with
+        };
+        assert_eq!(root.admit(&no_planes), Err(Error::Unread("collision")));
+        // The same root through its bytes, as the loader reads it.
+        let read = Root::decode(&root.encode()).unwrap();
+        assert_eq!(read.admit(&GeoCaps::BUILT), Err(Error::Unread("collision")));
+        assert_eq!(read.admit(&with), Ok(()));
+        // A root with no collision block needs neither.
+        root.collision = RawRef::NONE;
+        assert_eq!(root.admit(&GeoCaps::BUILT), Ok(()));
+    }
+
+    #[test]
+    fn a_path_refs_block_is_refused_until_its_hit_readers_are_on() {
+        let mut root = Root::new(GeoLimits::RETAIL, 1);
+        root.path_refs = RawRef {
+            offset: 0x400,
+            size: 0x10,
+        };
+        let e = root.admit(&GeoCaps::BUILT).unwrap_err();
+        assert_eq!(e, Error::Unread("path_refs"));
+        assert_eq!(e.to_string(), "wgeo: the path_refs block has no reader in this build");
+        let readers = GeoCaps {
+            hit_readers: true,
+            ..GeoCaps::BUILT
+        };
+        assert_eq!(root.admit(&readers), Ok(()));
+        let no_queries = GeoCaps {
+            collision: false,
+            ..readers
+        };
+        assert_eq!(root.admit(&no_queries), Err(Error::Unread("path_refs")));
+        let read = Root::decode(&root.encode()).unwrap();
+        assert_eq!(read.path_refs, root.path_refs);
+        assert_eq!(read.admit(&GeoCaps::BUILT), Err(Error::Unread("path_refs")));
     }
 
     /// A limit wide enough for `big`.
@@ -714,6 +854,8 @@ mod tests {
                 unknown_4: 0xffff,
                 part: 0,
             }],
+            // Past retail's u16 when `n` is.
+            opaque_vertices: n - 1,
         }
     }
 

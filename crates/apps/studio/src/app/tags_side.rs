@@ -676,6 +676,182 @@ pub fn waveform_picture(peaks: &[[i16; 2]], width: u32, height: u32) -> Picture 
     Picture { width: w as u32, height: h as u32, rgba }
 }
 
+// ---- The first tag ever opened (docs/apps/studio/editor-tags.md, "Empty and first-run states") ----
+
+/// The one line over the first tag form ever opened, with **Got it**.
+pub const FIRST_TAG_HINT: &str = "\u{2318}F finds a field \u{b7} \u{2318}[ goes back \u{b7} \u{2318}S saves";
+
+/// The marker **Got it** leaves under the data root.
+fn first_tag_marker(data: &Path) -> PathBuf {
+    data.join("studio").join("hints").join("first-tag")
+}
+
+/// Whether the first-tag line was dismissed under `data`.
+pub fn first_tag_seen(data: &Path) -> bool {
+    first_tag_marker(data).exists()
+}
+
+/// **Got it**: the line never shows again under `data`.
+pub fn dismiss_first_tag(data: &Path) -> std::io::Result<()> {
+    let marker = first_tag_marker(data);
+    if let Some(dir) = marker.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::write(marker, b"")
+}
+
+// ---- The Tags tab with no tag open (docs/apps/studio/editor-tags.md, "Empty and first-run states") ----
+
+/// The tag library as the Tags tab finds it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Library<'a> {
+    /// Listed: the tree has the tags.
+    Ready,
+    /// Not set up: no tags tree to index.
+    Missing,
+    /// Being built: how far (`3 of 31 maps read`).
+    Building(&'a str),
+    /// The index failed: why.
+    Failed(&'a str),
+}
+
+impl<'a> Library<'a> {
+    /// The library from the list's read error, if the list has one.
+    pub fn of(error: Option<&'a str>) -> Self {
+        match error {
+            None => Library::Ready,
+            Some(e) if e.contains("is building") => Library::Building(building_progress(e)),
+            Some(e) if e.starts_with("the Index failed") => Library::Failed(e),
+            Some(_) => Library::Missing,
+        }
+    }
+}
+
+/// How far a building index is, from its error: `3 of 31 maps read`, or
+/// `Reading the disc…` before anything is counted.
+pub fn building_progress(error: &str) -> &str {
+    let rest = error.split_once(": ").map_or(error, |(_, rest)| rest.split(" (").next().unwrap_or(rest));
+    if rest.starts_with("0 of 0") { "Reading the disc\u{2026}" } else { rest }
+}
+
+/// The one state the Tags tab draws with no tag open, across the list and
+/// the centre, so the two never disagree. The setup task has one name
+/// everywhere: **Set up tag library**.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TagsEmpty {
+    /// No level, no library.
+    NoTags,
+    /// A level is open, no library: its tags need none.
+    LevelReady { level: String, tags: usize },
+    /// The library is building; an open level's tags are browsable meanwhile.
+    Building { progress: String, level: Option<String> },
+    /// The library's index failed.
+    Failed { reason: String },
+    /// The tags are listed: pick one.
+    PickTag,
+}
+
+/// What a [`TagsEmpty`] action does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EmptyAction {
+    OpenLevel,
+    SetUpLibrary,
+    BrowseLevel,
+}
+
+/// The setup task's one name.
+pub const SET_UP_LIBRARY: &str = "Set up tag library";
+
+impl TagsEmpty {
+    /// The state for an open level (its name and tag count) and the library.
+    pub fn of(level: Option<(&str, usize)>, library: Library) -> Self {
+        match (library, level) {
+            (Library::Ready, _) => TagsEmpty::PickTag,
+            (Library::Building(p), l) => TagsEmpty::Building { progress: p.to_owned(), level: l.map(|(n, _)| n.to_owned()) },
+            (Library::Failed(r), _) => TagsEmpty::Failed { reason: r.to_owned() },
+            (Library::Missing, Some((level, tags))) => TagsEmpty::LevelReady { level: level.to_owned(), tags },
+            (Library::Missing, None) => TagsEmpty::NoTags,
+        }
+    }
+
+    pub fn title(&self) -> String {
+        match self {
+            TagsEmpty::NoTags => "No tags to browse".to_owned(),
+            TagsEmpty::LevelReady { level, .. } => format!("{level}'s tags are ready"),
+            TagsEmpty::Building { .. } => "Building the tag library".to_owned(),
+            TagsEmpty::Failed { .. } => "Tags are unavailable".to_owned(),
+            TagsEmpty::PickTag => "Pick a tag".to_owned(),
+        }
+    }
+
+    /// The hint under the title. `recent` is whether recent tags follow.
+    pub fn hint(&self, recent: bool) -> String {
+        match self {
+            TagsEmpty::NoTags => "Open a level, or set up the tag library to browse every map's tags.".to_owned(),
+            TagsEmpty::LevelReady { tags, .. } => {
+                let n = grouped(*tags);
+                let what = if *tags == 1 { "tag" } else { "tags" };
+                format!("{n} {what} in this level. The library adds every other map.")
+            }
+            TagsEmpty::Building { progress, level: Some(level) } => {
+                format!("{progress}. {level}'s tags are browsable meanwhile.")
+            }
+            TagsEmpty::Building { progress, level: None } => progress.clone(),
+            TagsEmpty::Failed { reason } => reason.clone(),
+            TagsEmpty::PickTag if recent => "Pick one in the list, or a recent one:".to_owned(),
+            TagsEmpty::PickTag => "Pick a folder or a tag in the list.".to_owned(),
+        }
+    }
+
+    /// Its actions, the primary first: each a label with a stable id
+    /// (`text###id`) and what it does.
+    pub fn actions(&self) -> Vec<(String, EmptyAction)> {
+        let set_up = (format!("{SET_UP_LIBRARY}###tags-setup"), EmptyAction::SetUpLibrary);
+        let browse = |level: &str| (format!("Browse {level}'s tags###tags-browse-level"), EmptyAction::BrowseLevel);
+        match self {
+            TagsEmpty::NoTags => vec![("Open level\u{2026}###tags-open-level".to_owned(), EmptyAction::OpenLevel), set_up],
+            TagsEmpty::LevelReady { level, .. } => vec![browse(level), set_up],
+            TagsEmpty::Building { level: Some(level), .. } => vec![browse(level)],
+            TagsEmpty::Building { level: None, .. } | TagsEmpty::PickTag => Vec::new(),
+            TagsEmpty::Failed { .. } => vec![set_up],
+        }
+    }
+
+    /// Whether the list beside stays quiet while the centre draws this
+    /// state: always, but for a listed library, whose list is the pick.
+    pub fn list_quiet(&self) -> bool {
+        !matches!(self, TagsEmpty::PickTag)
+    }
+}
+
+/// A tab whose tag the open map does not hold: its title and hint
+/// (docs/apps/studio/editor-tags.md, "Empty and first-run states").
+pub fn lost_tag(map: &str) -> (String, String) {
+    (format!("This tag is not in {map}"), "Its map was closed, or it was never in this one.".to_owned())
+}
+
+/// The lost tab's actions, the primary first: close it, or find the tag
+/// by its name.
+pub const LOST_ACTIONS: [&str; 2] = ["Close tab###tag-lost-close", "Find by name###tag-lost-find"];
+
+/// The name **Find by name** searches for: the path's last part.
+pub fn lost_query(path: &str) -> &str {
+    path.rsplit(|c| c == '\\' || c == '/').next().unwrap_or(path)
+}
+
+/// `n` with a comma between thousands (`4,505`).
+fn grouped(n: usize) -> String {
+    let digits = n.to_string();
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -840,5 +1016,70 @@ mod tests {
         assert_eq!(at(1, 3), [0x1D, 0x1D, 0x1D]);
         assert_eq!(at(1, 4), [0xCC, 0x79, 0xA7]);
         assert_eq!(waveform_picture(&[], 4, 4).rgba.len(), 64);
+    }
+
+    /// Every state of the Tags tab with no tag open: one title, one hint,
+    /// the primary action first, and the setup task named one way.
+    #[test]
+    fn the_tags_tab_says_one_state_with_one_primary_action() {
+        let building = "the Index is building: 3 of 31 maps read (workspace.status has it under `index`)";
+        assert_eq!(Library::of(Some(building)), Library::Building("3 of 31 maps read"));
+        assert_eq!(building_progress("the Index is building: 0 of 0 maps read (x)"), "Reading the disc\u{2026}");
+        assert_eq!(Library::of(Some("the Index failed: disc gone")), Library::Failed("the Index failed: disc gone"));
+        assert_eq!(Library::of(Some("no tags tree")), Library::Missing);
+        assert_eq!(Library::of(None), Library::Ready);
+
+        let none = TagsEmpty::of(None, Library::Missing);
+        assert_eq!(none.title(), "No tags to browse");
+        let acts = none.actions();
+        assert_eq!(acts.iter().map(|a| a.1).collect::<Vec<_>>(), [EmptyAction::OpenLevel, EmptyAction::SetUpLibrary]);
+        assert!(acts[1].0.starts_with("Set up tag library###"));
+
+        let level = TagsEmpty::of(Some(("ascension", 4505)), Library::Missing);
+        assert_eq!(level.title(), "ascension's tags are ready");
+        assert_eq!(level.hint(false), "4,505 tags in this level. The library adds every other map.");
+        assert_eq!(level.actions()[0].1, EmptyAction::BrowseLevel);
+        assert!(level.list_quiet(), "the list and the centre are one state");
+
+        let b = TagsEmpty::of(Some(("ascension", 4505)), Library::Building("3 of 31 maps read"));
+        assert_eq!(b.title(), "Building the tag library");
+        assert!(b.hint(false).starts_with("3 of 31 maps read."));
+        assert_eq!(b.actions().len(), 1);
+
+        let pick = TagsEmpty::of(Some(("ascension", 4505)), Library::Ready);
+        assert_eq!(pick.title(), "Pick a tag");
+        assert!(pick.actions().is_empty() && !pick.list_quiet());
+        assert_ne!(pick.hint(true), pick.hint(false));
+
+        // No state names the setup any other way.
+        for s in [none, level, b, pick, TagsEmpty::Failed { reason: "x".into() }] {
+            let words = format!("{} {} {:?}", s.title(), s.hint(true), s.actions());
+            assert!(!words.contains("Set up Tags") && !words.contains("repository"), "{words}");
+        }
+    }
+
+    /// The first-tag line shows until **Got it**, then never under that
+    /// data root.
+    #[test]
+    fn the_first_tag_line_shows_until_got_it() {
+        let dir = std::env::temp_dir().join(format!("h2-editor-first-tag-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(!first_tag_seen(&dir));
+        dismiss_first_tag(&dir).unwrap();
+        assert!(first_tag_seen(&dir));
+        assert!(FIRST_TAG_HINT.contains("\u{2318}F") && FIRST_TAG_HINT.contains("\u{2318}S"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A lost tab names the map, offers Close tab first and finds the tag
+    /// by its last name.
+    #[test]
+    fn a_lost_tab_names_the_map_and_finds_by_name() {
+        let (title, hint) = lost_tag("ascension");
+        assert_eq!(title, "This tag is not in ascension");
+        assert!(!hint.is_empty());
+        assert!(LOST_ACTIONS[0].starts_with("Close tab###"));
+        assert_eq!(lost_query(r"objects\weapons\rifle\battle_rifle"), "battle_rifle");
+        assert_eq!(lost_query("rifle"), "rifle");
     }
 }

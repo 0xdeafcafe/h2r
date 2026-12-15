@@ -259,6 +259,9 @@ pub mod method {
     /// this boot serves them (docs/tools/workspace/asset-store.md, `store-maps`;
     /// `boot::store_status`).
     pub const STORE_STATUS: &str = "store.status";
+    /// The imported levels that convert after boot and where each stands
+    /// (docs/games/h3/import.md, "After boot"; `boot::store_status`).
+    pub const STORE_IMPORTS: &str = "store.imports";
     /// Test maps (docs/tools/scenario-edit/test-maps.md, [`crate::test_maps`]): the
     /// built-in recipes and the test maps built.
     pub const MAPS_TEST_LIST: &str = "maps.test.list";

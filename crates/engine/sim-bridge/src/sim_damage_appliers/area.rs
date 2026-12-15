@@ -7,7 +7,7 @@
 //! |---|---|---|
 //! | `bb050` query | stack: 0, mode, point `+1c`, point `+24`, radius, list, limit | `ax` count |
 //! | `badc0` lookup | `eax` handle; stack: kind mask | `eax` |
-//! | `d74e0` apply | stack: the record copy, handle, 0 | none |
+//! | `d74e0` apply | the Rust kernel `area_object::area_object`, entered below the frame: the record copy, handle, 0 | none |
 //! | `184250` after | stack: record | none |
 
 use sim_objects::damage::area::{self, AreaDef, AreaHost, AreaLimits, MODE_SILENT};
@@ -16,7 +16,6 @@ use super::*;
 
 const QUERY: u32 = 0x000b_b050;
 const LOOKUP: u32 = 0x000b_adc0;
-const APPLY: u32 = 0x000d_74e0;
 const AFTER: u32 = 0x0018_4250;
 /// The proximity table's pointer.
 const PROXIMITY: u32 = 0x004e_8c24;
@@ -29,7 +28,7 @@ const LIST: u32 = 0xc0;
 const RECORD_BYTES: usize = 0x88;
 
 /// The callees, for the lift's keep list.
-pub(super) const CALLS: &[u32] = &[QUERY, LOOKUP, APPLY, AFTER];
+pub(super) const CALLS: &[u32] = &[QUERY, LOOKUP, AFTER];
 
 struct AreaCalls {
     cx: Cx,
@@ -151,8 +150,10 @@ impl AreaHost for AreaCalls {
     }
 
     async fn apply(&mut self, h: Datum) {
-        let c = GuestCall::new(APPLY).args([self.scratch.at(COPY), h.raw(), 0]);
-        self.go("damage area apply d74e0", c).await;
+        // `d74e0` runs as Rust, entered below the frame as its call would.
+        let mut rt = callees::Rt::new(&self.cx, self.scratch.base);
+        let e = sections::entered_below(self.scratch.base, 3);
+        sim_objects::damage::area_object::area_object(&mut rt, e, self.scratch.at(COPY), h.raw(), 0).await;
     }
 
     fn mode_is_silent(&self) -> bool {

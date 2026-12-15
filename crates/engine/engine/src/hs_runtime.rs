@@ -65,15 +65,16 @@ pub use builtins::{Outcome, after_delete as resume_rust_builtin_after_delete, ev
 
 use crate::hs_guest;
 use crate::hs_object_lists::{self, LISTS, NODES};
-use crate::hs_pool::{EXTERNALS, GLOBALS, THREADS};
+use crate::hs_pool::{self, EXTERNALS, GLOBALS, THREADS};
+use crate::hs_syntax;
 use guest_layout::datum::{DatumArray, layout};
 use guest_layout::entry::{Cx, EntryError, GuestCall};
 use guest_layout::handle::DatumHandle;
 use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::points;
 use hs::vm::{
-    Answer, Category, Cell, Engine, EngineCall, EngineError, GuestText, HsType, Pass, PendingCall, Started, StringRef, TextRef,
-    Vm, VmImage,
+    Answer, Category, Cell, Engine, EngineCall, EngineError, GuestText, HsType, Pass, PendingCall, Started, Store, StringRef,
+    TextRef, Vm, VmImage, VmLimits,
 };
 use sim_script::{ScriptRuntime, Shared};
 use hs::{Catalog, Scenario};
@@ -527,16 +528,51 @@ fn loader_summary(m: &dyn GuestMemory) -> String {
     )
 }
 
-/// A VM over the loaded map's tables, read from memory. The tables are
-/// leaked, one set per map load.
+/// The limits the running game gives the loaded map's scripts: the guest's
+/// arrays as the load left them ([`hs_pool::prepare`], `hs_syntax::prepare`
+/// before the attach), with retail's stack and step bound. A retail map
+/// gets [`VmLimits::RETAIL`]. Each array is read at its fixed size by a
+/// reader outside the VM, so a scenario past one is refused by name:
+///
+/// | Limit | Guest array | What reads it there |
+/// |---|---|---|
+/// | thread slots | thread records `[0x4f9384]` | a guest evaluator's frame on its thread's record (`hs_guest::provision`, `hs_guest::answer`); the command-script code's delete of its thread (`hs_guest::adopt_deletions`) |
+/// | global cells | cells `[0x4f9380]` | [`sync_globals`], [`pull_globals`] and the store hooks ([`on_global_stored`]); the Halo 1 runtime's AI, command-list and conversation hooks by address |
+/// | syntax nodes | syntax array `[0x4f9394]` | the guest evaluators: `0x00209ae0` casts a call's value to its node's type |
+fn guest_limits(m: &dyn GuestMemory, scenario: &Scenario) -> Result<VmLimits, String> {
+    let capacity = |pointer: u32| -> Result<usize, MemFault> {
+        let count = DatumArray::at(m.u32(pointer)?).header_field(m, layout::MAXIMUM_COUNT)?;
+        Ok(count.max(0) as usize)
+    };
+    let unread = |e: MemFault| format!("script storage unreadable at {:#010x}", e.addr);
+    let limits = VmLimits {
+        thread_slots: capacity(THREADS).map_err(unread)?,
+        global_cells: capacity(GLOBALS).map_err(unread)?,
+        syntax_nodes: hs_syntax::covered(m).map_err(unread)? as usize,
+        ..VmLimits::RETAIL
+    };
+    limits.admit(scenario).map_err(|e| {
+        let held = match e.store() {
+            Store::Threads => "the guest's thread records [0x4f9384], where a guest evaluator's frame is laid",
+            Store::GlobalCells => "the guest's global cells [0x4f9380], which the store hooks read",
+            Store::SyntaxNodes => "the guest's syntax array [0x4f9394], which the guest evaluators read",
+        };
+        format!("{e} ({held})")
+    })?;
+    Ok(limits)
+}
+
+/// A VM over the loaded map's tables, read from memory, under the guest's
+/// limits ([`guest_limits`]). The tables are leaked, one set per map load.
 fn build(m: &dyn GuestMemory) -> Result<(ScriptRuntime<'static>, u32), String> {
     let (scenario, catalog, image) = read_tables(m)?;
+    let limits = guest_limits(m, &scenario)?;
     let (scenario, catalog, image) =
         (&*Box::leak(Box::new(scenario)), &*Box::leak(Box::new(catalog)), &*Box::leak(Box::new(image)));
     let base = m.u32(points::SCENARIO.base).map_err(|e| format!("scenario pointer: {e:?}"))?;
     let strings = m.u32(base + STRINGS).map_err(|e| format!("string data: {e:?}"))?;
-    let mut vm = ScriptRuntime::new(scenario, catalog, image, Shared::default())
-        .map_err(|e| format!("script runtime: {e:?}"))?;
+    let mut vm = ScriptRuntime::with_limits(scenario, catalog, image, Shared::default(), limits)
+        .map_err(|e| format!("script runtime: {e}"))?;
     render_calls::natives().bind(&mut vm.vm, catalog);
     Ok((vm, strings))
 }
@@ -573,26 +609,46 @@ pub async fn initialize(cx: &Cx, reserve: u32) -> Result<(), EntryError> {
 fn start(cx: &Cx) -> Result<Pass, EntryError> {
     *RUNTIME.lock().unwrap_or_else(|e| e.into_inner()) = Held(None);
     calls::clear();
+    // The guest's thread records and cells sized for the map, before the
+    // threads are cleared; a global table no layout holds is refused.
+    let sized = cx.write(|m| -> Result<Result<(), String>, MemFault> {
+        let scenario = m.u32(points::SCENARIO.base)?;
+        if scenario != 0 {
+            let definitions = m.u32(scenario + 0x1c0)?;
+            if hs_pool::capacities(definitions).is_none() {
+                return Ok(Err(format!(
+                    "{definitions} scenario globals leave no thread record in the guest's script storage (engine::hs_pool)"
+                )));
+            }
+        }
+        hs_pool::prepare(m)?;
+        Ok(Ok(()))
+    })?;
     if !cx.write(|m| begin(m))? {
         return Ok(Pass::Done);
     }
-    let built = cx.read(|m| build(m).map_err(|e| format!("{e} ({})", header_summary(m))));
+    let built = sized
+        .and_then(|()| cx.read(|m| build(m)))
+        .map_err(|e| cx.read(|m| format!("{e} ({})", header_summary(m))));
     let (mut vm, strings) = match built {
         Ok(vm) => vm,
         Err(why) => {
-            // A named gap: the map loads with its scripts off.
+            // A named gap (tables that do not read, or scripts past the
+            // guest's storage): the map loads with its scripts off.
             logging::log_once!(
                 error,
                 target: "hs",
                 key: "map-scripts-unread",
-                "hs_runtime: the loaded map's scripts do not read, so the map runs with scripts off: {why}"
+                "hs_runtime: the loaded map's scripts do not load, so the map runs with scripts off: {why}"
             );
             cx.write(|m| scripts_off(m))?;
             return Ok(Pass::Done);
         }
     };
     let globals = vm.scenario().globals().len();
-    // Scenario globals have cells in the guest pool for the life of the map.
+    // Scenario globals have cells in the guest pool for the life of the map
+    // (a cell already live is kept); the limits checked that the pool holds
+    // them all.
     cx.write(|m| -> Result<(), MemFault> {
         let cells = DatumArray::at(m.u32(GLOBALS)?);
         for i in 0..globals as i32 {

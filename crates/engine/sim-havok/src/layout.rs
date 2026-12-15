@@ -149,6 +149,11 @@ pub const CLASS_PAGES: u32 = 0x4340;
 pub const CLASS_PAGE_BYTES: u32 = 0x2000;
 pub const CLASS_PAGE_MAX: u32 = 0x76;
 pub const CLASSES: u32 = 17;
+/// Pages a limit past [`CLASS_PAGE_MAX`] steps over (`mem::ClassPages`):
+/// page `0x76` would start at the counters (`+0xf0340..+0xf03cc`) and run
+/// over the borrowed pool object (heap base `+0x105410`) and retail's heap
+/// end (base `+0x105470`).
+pub const CLASS_PAGE_SKIP: u32 = 1;
 
 // Havok arrays (`0x002d91d0` grows them): data pointer, count, then the
 // capacity with bit 31 set when the array does not own its data.

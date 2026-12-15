@@ -1,7 +1,7 @@
 # The damage flash: what a hit paints over the screen
 
 Status: Built. Not seen in a game run (see "Not verified").
-Code: `crates/engine/engine/src/sim_objects/damage_flash.rs` (pick, apply, read), `crates/engine/sim-bridge/src/sim_damage_flash.rs` (the hooks), `crates/hooking/guest-layout/src/points.rs` (`DAMAGE_FLASH`). Tests: `damage_flash`'s, `sim_objects`' `a_converted_effects_flash_wraps_the_damage_feedback`, `h3_convert`'s `a_damage_responses_classes_come_before_the_effects_own_flashless_responses`.
+Code: `crates/engine/engine/src/sim_objects/damage_flash.rs` (pick, apply, read), `crates/engine/sim-bridge/src/sim_damage_flash.rs` (the hooks), `crates/hooking/guest-layout/src/points.rs` (`DAMAGE_FLASH`). `crates/engine/render-bridge/src/native_hud/fade.rs` (the draw). Tests: `damage_flash`'s, `sim_objects`' `a_converted_effects_flash_wraps_the_damage_feedback`, `h3_convert`'s `a_damage_responses_classes_come_before_the_effects_own_flashless_responses`.
 Switch: none.
 
 A hit to a local player's unit gives that user a full-screen flash from
@@ -37,17 +37,17 @@ a flag byte). E, read with `h2 disasm`:
 | Pick `0x153dc3` | `player_responses` (`jpt! +0x6c`, `0x4c` each): the first whose `response_type` is not the other class's (`all` serves both) | none picked: no flash, no rumble |
 | Gate `0x153df0` | the picked response's `duration` (`+0x8`) and `maximum_intensity` (`+0x10`), each above 0.05 | failed: no flash, rumble and camera still run |
 | Copy `0x153e2e` | `+0x4..+0x24` (type, priority, duration, fade, intensity, colour) to a local | |
-| Overwrite `0x153e3c..0x153ed3` | the response's duration above 0.5 and the unit's word `+0x1fc` none | everything copied but nothing kept, below |
-| Shape `0x153eeb` | the scale argument through the very late transition | the intensity is times it |
+| Overwrite `0x153e3c..0x153ed3` | the response's duration above 0.5 and the unit's seat `+0x1fc` none (on foot) | everything copied but nothing kept, below |
+| Shape `0x153eeb` | the scale argument (report `+0x34`: the damage packet's `+0x5c` times `+0x54`, both 1.0 from `0x000d6660`; the projectile's strength lands in `+0x54`) through transition 2, `x^0.25` | the intensity is times it: 1 for a bullet's hit |
 | Write `0x154d70` | the current flash's priority and ticks left | the tint, unless a higher priority flash has longer left than the new one lasts; a type whose mode (`0x468cec`) is 0 writes nothing |
 
 The overwrite, from the image's data:
 
-| | Long (duration above 0.5) | Short |
+| | Long (duration above 0.5, on foot) | Short |
 |---|---|---|
 | Duration | 0.8 s | 0.2 s shielded, 0.3 s unshielded |
 | Intensity | 0.6 | 0.3 |
-| Fade | late | linear |
+| Fade | 1: `x^0.5` of the ticks left over the duration | linear |
 | Type, priority | lighten, medium | lighten, medium |
 | Colour (alpha first) | (1, 0, 0.6, 0.8) shielded, (1, 1, 0, 0) unshielded | the same |
 
@@ -63,6 +63,29 @@ view: lighten is source one, destination one less source alpha, so the
 colour is ARGB times the intensity, added over the scene darkened by
 `alpha * intensity`. Halo 2's alpha 1 makes a 0.6 red a 60% red wash; an
 alpha of 0 adds the colour without darkening.
+
+The tables `0x0017ca10` reads (`0x0046bd48`, in the image) are `x^0.5`,
+`x^0.25`, `x^2`, `x^4` and a cosine for functions 1 to 5. The native fade
+(`render_bridge::native_hud::fade`) draws the same words with the same
+blend and combiner constant; the view's fade words (`0x00485870`) are the
+ones `0x00154310` leaves at the context's `+0x270`.
+
+## Retail is this strong
+
+A Halo 2 battle rifle bullet on an unshielded Spartan on foot: the
+unshielded response lasts 0.75 s, so the long flash; scale 1. It covers
+60% of the scene in flat red at the hit and fades by `x^0.5` of the ticks
+left over 24 ticks (pixel = `(0.6, 0, 0) * k + scene * (1 - 0.6 k)`, `k`
+the fade):
+
+| Ticks after the hit | 0 | 6 | 12 | 18 | 23 | 24 |
+|---|---|---|---|---|---|---|
+| Cover | 0.60 | 0.52 | 0.42 | 0.30 | 0.12 | 0 |
+
+Shielded, the response lasts 0.5 s, not over 0.5: the short flash, teal
+(0, 0.6, 0.8) at 0.3, linear over 6 ticks, covering 30% at the hit. Seated
+in a vehicle, every hit takes the short flash. Test:
+`a_battle_rifle_hit_without_shields_covers_60_percent_of_the_screen_in_red`.
 
 ## A converted effect's own flash
 
@@ -84,17 +107,16 @@ A retail `jpt!` keeps Halo 2's flash.
 
 | Source | What its converter writes | What shows |
 |---|---|---|
-| Halo 1 | Halo 1's flash words as they stand into all three responses (`h1_objects::arsenal::damage`, its screen flash paragraph in [rebuild-effects.md](../../games/h1/objects/rebuild-effects.md)) | Halo 1's flash. The pistol bullet: lighten, 0.4 s, early, 0.8, ARGB (0, 1, 1, 1), so white added over the scene, 12 ticks |
+| Halo 1 | Halo 1's flash words as they stand into all three responses (`h1_objects::arsenal::damage`, its screen flash paragraph in [rebuild-effects.md](../../games/h1/objects/rebuild-effects.md)) | Halo 1's flash. The pistol bullet: lighten, 0.4 s, fade 3 (`x^2` of the ticks left), 0.8, ARGB (0, 1, 1, 1): white added over the scene, nothing covered, 12 ticks |
 | Halo 3 | the damage response's classes first, then the effect's own responses with no flash ([weapons.md](../../games/h3/weapons.md), "Damage responses") | the class's full-screen flash, intensity 0 on the disc's maps: none. The hit shows as the HUD's glow ([hud.md](../../games/h3/hud.md), "Damage glow") |
 | Halo 2 | | Halo 2's own, the table above |
 
-The read: `hud.damage`'s `flash` (`damage_flash::showing`; [agent-api-host.md](../../extensions/agent/agent-api-host.md), "Damage feedback: `hud.damage`").
+The read: `hud.damage`'s `flash` (`damage_flash::showing`, with the cover drawn), `feedback` (the last call: scale in, the path, the flash written; `damage_flash::last`, kept for every call by the hook) and `fade_drawn` (`damage_flash::fade_drawn`; [agent-api-host.md](../../extensions/agent/agent-api-host.md), "Damage feedback: `hud.damage`").
 
 ## Not verified
 
 - No game run has shown a converted effect's flash, nor a Halo 1 hit
   next to Halo 1 itself: how Halo 1 draws a lighten flash with alpha 0 is
   read from Halo 2's draw, not Halo 1's.
-- The scale argument (`damage data +0x34` from `0xca2e0`) is not named;
-  the very late transition of it scales both games' flashes.
-- The unit word `+0x1fc` that gates the long flash is not named.
+- The scale for an area hit (its falloff in the packet's `+0x54`) is not
+  read in a run.

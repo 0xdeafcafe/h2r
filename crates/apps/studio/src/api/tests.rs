@@ -54,6 +54,7 @@ mod inspect_tests;
 mod disc_tests;
 mod links_tests;
 mod tag_form_tests;
+mod tag_outline_tests;
 mod mesh_tool_tests;
 mod model_edit_tests;
 mod areas_tests;
@@ -65,6 +66,7 @@ mod forge_tests;
 mod live_account_tests;
 mod mods_tests;
 mod camera_track_tests;
+mod cinematic_authoring_tests;
 mod packages_tests;
 mod edit_target_tests;
 mod doc_save_tests;
@@ -479,7 +481,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             std::fs::write(&map, collection_map()).unwrap();
             c(m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
         }
-        m::TAG_BLOCK_INSERT | m::TAG_BLOCK_CLEAR | m::TAG_BLOCK_MOVE | m::TAG_REFERENCE | m::TAG_FORM => {
+        m::TAG_BLOCK_INSERT | m::TAG_BLOCK_CLEAR | m::TAG_BLOCK_MOVE | m::TAG_REFERENCE | m::TAG_FORM | m::TAG_TABLE => {
             // The invented weapon with two parts in a full block
             // (app/tag_tests.rs); an insert needs room made first.
             let map = t.path("weapon.map");
@@ -494,6 +496,25 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
                     json!({"tag": "weap", "path": "parts", "index": 0}),
                 );
             }
+        }
+        m::TAG_COPY_CHANGES => {
+            // The invented weapon, and package `first` holding a saved
+            // change of it for every map.
+            let map = t.path("weapon.map");
+            std::fs::write(&map, crate::app::tag_tests::map()).unwrap();
+            app.tags = crate::app::TagDoc::new(crate::app::tag_tests::registry());
+            call(api, app, m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
+            app.sync_tags();
+            let tag = crate::app::edit_lines::tag_ref(&app.tags, crate::app::tag_tests::weap_id()).unwrap();
+            let data = app.data_root();
+            crate::app::package_doc::new(&data, "first", "First").unwrap();
+            crate::app::package_doc::new(&data, "second", "Second").unwrap();
+            let line = ::workspace::SetLine::from_json("speed", &json!(4.0)).unwrap();
+            let all = ::content::package::Maps::Scope(::content::package::MapScope::All);
+            app.patches_write("first", &[::workspace::patches::Patch::set("p-0001", &tag, all, line)]).unwrap();
+        }
+        m::TAG_CHECKPOINT_RESTORE => {
+            call(api, app, m::TAG_CHECKPOINT_ADD, json!({"tag": "itmc", "name": "before"}));
         }
         m::FUNCTION_READ | m::FUNCTION_SET | m::FUNCTION_SAMPLE | m::FUNCTION_COLOURS => {
             // A map whose weapon tag has invented function fields.
@@ -633,6 +654,16 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             let map = crate::app::cinematics::tests::cutscene_source(&dir, true);
             c(m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
         }
+        m::CINE_NEW
+        | m::CINE_SAVE
+        | m::CINE_SHOT_IMPORT
+        | m::CINEMATIC_POINT_ADD
+        | m::CINEMATIC_POINT_REMOVE
+        | m::CINEMATIC_FLAG_ADD
+        | m::CINEMATIC_FLAG_SET
+        | m::CINEMATIC_FLAG_REMOVE
+        | m::CINEMATIC_TITLE_SET
+        | m::CINEMATIC_TITLE_REMOVE => cinematic_authoring_tests::setup(api, app, t, name),
         m::ENCOUNTERS_LIST | m::ENCOUNTERS_SELECT | m::ENCOUNTERS_EDIT | m::ENCOUNTERS_CHECK | m::ENCOUNTERS_LIVE => {
             // The invented campaign encounter (two squads, one zone).
             let map = t.path("encounters.map");
@@ -652,6 +683,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::RECORDING_LIST
         | m::RECORDING_READ
         | m::RECORDING_PLAY
+        | m::RECORDING_CHECK
         | m::RECORDING_WRITE
         | m::RECORDING_REMOVE
         | m::RECORDING_UNDO
@@ -1942,6 +1974,7 @@ fn every_method_in_methods_has_a_test() {
                         | m::PACKAGE_PLAY
                         | m::PROJECT_PLAY
                         | m::RECORDING_PLAY
+                        | m::RECORDING_CHECK
                         | m::CINEMATIC_PLAY
                         | m::CINEMATIC_STOP
                         | m::SCRIPT_EVAL
@@ -2365,6 +2398,9 @@ fn pair_status_carries_link_view() {
 
     let t = Temp::new("pair-link");
     let mut app = app(&t);
+    // No game at rest is asked for: the pill would say Preparing
+    // (`live_view_pill_says_what_the_world_says`).
+    app.pairing.live_world = false;
     let mut play = Play::new();
     let mut api = Api::new();
     play.update(&mut app);
@@ -2380,6 +2416,32 @@ fn pair_status_carries_link_view() {
     assert_eq!(status["state"], "connected");
     assert_eq!(status["link"]["state"], "viewing");
     assert_eq!(status["link"]["text"], play.link_view(&app).text);
+}
+
+/// The bar's pill and the World say one state: Preparing while a game at
+/// rest is asked for, and the start's failure with why once it failed.
+#[test]
+fn live_view_pill_says_what_the_world_says() {
+    use crate::play::launch::{NO_H2, NO_H2_MARK};
+    use crate::play::{LinkTone, Play};
+
+    let t = Temp::new("pill-world");
+    let mut app = app(&t);
+    let play = Play::new();
+    app.pairing.live_world = true;
+    let level = app.session.map_name().unwrap().to_owned();
+    // The World's line for the same state (`ui::play::render_wait_line`).
+    assert_eq!(play.link_view(&app).text, crate::play::preparing(&level));
+
+    app.pairing.start_failure = Some(NO_H2.to_owned());
+    let view = play.link_view(&app);
+    assert_eq!(view.text, "Live view couldn't start");
+    assert_eq!(view.tone, LinkTone::Error);
+    assert!(view.why.as_deref().is_some_and(|why| why.contains(NO_H2_MARK)));
+
+    app.pairing.start_failure = None;
+    app.pairing.live_world = false;
+    assert_eq!(play.link_view(&app).text, "No live view");
 }
 
 #[cfg(unix)]
@@ -4277,13 +4339,9 @@ fn the_gizmo_and_the_text_fields_go_through_the_api_commands() {
     }
     ui.hoppers.seal();
     let long = "x".repeat(200);
-    ui.hoppers.edit(|hs| {
-        PlaylistEdit::Description {
-            playlist: 2,
-            text: long.clone(),
-        }
-        .apply(hs)
-        .unwrap()
+    let refused = ui.hoppers.edit_with(|hs, _| {
+        let e = PlaylistEdit::Description { playlist: 2, text: long.clone() };
+        (e.apply(hs), None)
     });
     call(
         &mut api,
@@ -4291,16 +4349,29 @@ fn the_gizmo_and_the_text_fields_go_through_the_api_commands() {
         m::DOC_OPEN,
         json!({"playlists": hop(&t2).display().to_string()}),
     );
-    call(
-        &mut api,
-        &mut agent,
-        m::PLAYLIST_SET,
-        json!({"playlist": 2, "title": "Team", "description": long}),
-    );
+    // Too long for the format: refused whole by the edit and the call
+    // alike, never cut short, and the call's title does not apply either.
+    let why = refused.unwrap().unwrap_err();
+    assert!(why.contains("200 bytes") && why.contains("shorten it"), "{why}");
+    let e = api
+        .call(&mut agent, m::PLAYLIST_SET, json!({"playlist": 2, "title": "Team", "description": long}))
+        .unwrap_err();
+    assert_eq!(e.code, code::REFUSED);
+    call(&mut api, &mut agent, m::PLAYLIST_SET, json!({"playlist": 2, "title": "Team"}));
     assert_eq!(ui.hoppers.hoppers(), agent.hoppers.hoppers());
-    // Clipped to the format's room by the edit, not the widget.
-    let d = &ui.hoppers.hoppers().unwrap()[2].description;
-    assert!(d.len() < 200, "{}", d.len());
+}
+
+/// Blind review #7: a title past the file's 15 bytes is refused with the
+/// text it would fit as, by bytes not characters, and nothing is cut.
+#[test]
+fn an_overlong_playlist_title_is_refused_not_shortened() {
+    let e = PlaylistEdit::Title { playlist: 0, text: "abcdefghijklmnop1234".into() };
+    let why = e.text_refusal().expect("20 bytes is past 15");
+    assert!(why.contains("\"abcdefghijklmno\""), "{why}");
+    // Two bytes a letter: eight of them are already past the room.
+    let accents = PlaylistEdit::Title { playlist: 0, text: "éééééééé".into() };
+    assert!(accents.text_refusal().is_some());
+    assert!(PlaylistEdit::Title { playlist: 0, text: "Rumble Pit".into() }.text_refusal().is_none());
 }
 
 #[test]

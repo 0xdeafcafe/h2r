@@ -47,7 +47,7 @@ fn every_panel_sits_in_one_region() {
     }
     assert_eq!(Panel::Bench.region(), Region::Side);
     assert_eq!(Panel::Tags.region(), Region::Side, "the map's tags are a World tool");
-    assert_eq!(Panel::Imports.region(), Region::Drawer, "Imports is one of the drawer's five");
+    assert_eq!(Panel::Imports.region(), Region::Drawer, "Imports is one of the drawer's six");
 }
 
 #[test]
@@ -155,4 +155,23 @@ fn a_layout_kept_before_the_regions_were_fixed_gives_the_default() {
     }
     let bad_width = Dock::restore(&json!({"side": "left", "side_width": -4.0}));
     assert_eq!(bad_width, Dock { side: Side::Left, ..Dock::default() });
+}
+
+/// The Review panel is a tab of the drawer: under the page and the side
+/// panel, never over a column of either.
+#[test]
+fn the_review_panel_sits_in_the_drawer_under_the_page() {
+    assert_eq!(Panel::Review.region(), Region::Drawer);
+    assert_eq!(Panel::Review.drawer(), Some(Drawer::Review));
+    assert_eq!(Panel::of_drawer(Drawer::Review), Panel::Review);
+    let review = |region: Region| if region == Region::Drawer { Some(Panel::Review) } else { fronts(region) };
+    let placed = place(&Dock::default(), &review);
+    let drawer = leaf(&placed, Region::Drawer);
+    assert_eq!(drawer.active, Panel::Review);
+    for page in [leaf(&placed, Region::Main), leaf(&placed, Region::Side)] {
+        let (a, b) = (drawer.rect, page.rect);
+        let across = a.x < b.x + b.w && b.x < a.x + a.w;
+        let down = a.y < b.y + b.h && b.y < a.y + a.h;
+        assert!(!(across && down), "the Review panel {a:?} covers {b:?}");
+    }
 }

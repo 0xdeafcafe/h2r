@@ -19,6 +19,7 @@ crate_tree(
     files = [
         ":src",
         "//:Cargo.lock",
+        "//crates/formats/map:src",
         "//crates/formats/xbe:src",
         "//crates/recompiler/analyze:src",
         "//crates/recompiler/clif:src",
@@ -38,6 +39,7 @@ crate_tree(
     files = [
         ":all",
         "//:Cargo.lock",
+        "//crates/formats/map:src",
         "//crates/formats/xbe:src",
         "//crates/recompiler/analyze:src",
         "//crates/recompiler/clif:src",

@@ -100,7 +100,7 @@ const METHODS: &[MethodDef] = &[
         m::UI_EDITS,
         "The edits: the sink of the screen shown, each edited screen's file and YAML, the retail widgets moved, the retail blocks added or edited, the stand-in texts, what is unsaved, the checkout",
         "{}",
-        r#"{"sink":"ours|retail|null","selected":"string|null","ours":"[{screen,file,yaml}]","ours_dirty":"boolean","retail":"{tag: {id: rect}}","retail_blocks":"{tag: {added: [id], edited: [id], header: boolean}}","stand_ins":"{string: text}","retail_dirty":"boolean","checkout":"string|null","changed_on_disk":"[string]"}"#,
+        r#"{"sink":"ours|retail|null","selected":"string|null","ours":"[{screen,file,yaml}]","ours_dirty":"boolean","typed":"{id,text}|null","retail":"{tag: {id: rect}}","retail_blocks":"{tag: {added: [id], edited: [id], header: boolean}}","stand_ins":"{string: text}","retail_dirty":"boolean","checkout":"string|null","changed_on_disk":"[string]"}"#,
         "null",
     ),
     def(
@@ -165,7 +165,7 @@ pub(super) fn edited(app: &mut App, id: &str) -> Reply {
     let sink = need_pick(app)?;
     let widget = app.ui_screens.edit_widget_json(id).unwrap_or(Value::Null);
     let dirty = match sink {
-        Sink::Ours => app.ui_screens.edit.ours.dirty(),
+        Sink::Ours => app.ui_screens.edit.dirty(),
         Sink::Retail => app.session.is_dirty(),
     };
     Ok(json!({
@@ -273,7 +273,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
         }
         m::UI_SAVE => match sink {
             Sink::Ours => {
-                let dirty = app.ui_screens.edit.ours.dirty_screens();
+                let dirty = app.ui_screens.edit.dirty_screens();
                 let checkout = app.ui_screens.edit.ours.checkout_path().map(PathBuf::from);
                 edit(app, EditAction::Save)?;
                 let written: Vec<String> = match checkout {

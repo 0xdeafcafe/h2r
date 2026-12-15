@@ -1,4 +1,4 @@
-//! Effects, particles, contrails and decals, phase 6 of the simulation
+//! Effects, particles and contrails, phase 6 of the simulation
 //! rewrite (docs/engine/sim-effects/sim-effects.md; design docs/engine/sim-rewrite.md,
 //! "Effects (phase 6)"). Always installed, with no switch.
 //!
@@ -108,85 +108,6 @@ mod tests {
         );
         // The old switch no longer parses.
         assert!(Switches::parse("impl.sim.native.effects").is_err());
-    }
-
-    #[test]
-    fn decal_root_finishes_after_a_callee_stops_and_returns() {
-        use runtime::{Dispatch, Event, Runner, Runtime, exec::HARNESS_EXIT, guest::Permissions};
-
-        const ROOT: u32 = 0x17cc60;
-        const CLOCK: u32 = 0x17ccd0;
-        const CALLEE_CONTINUE: u32 = 0x300000;
-        const STACK: u32 = 0x7f0800;
-        const POOL: u32 = 0x600000;
-        const DATA: u32 = 0x600800;
-        const ROOT_HANDLE: u32 = 0x8100_0001;
-        const CHILD_HANDLE: u32 = 0x8100_0002;
-
-        let mut memory = Guest::new();
-        memory.map_zeroed(0, 0x800000, Permissions::RWX).unwrap();
-        memory.set_u32(STACK, HARNESS_EXIT).unwrap();
-        memory.set_u32(0x4ea950, POOL).unwrap();
-        memory.set_u32(POOL + 0x44, DATA).unwrap();
-        memory.set_u32(POOL + 0x20, 16).unwrap();
-        memory.set_u32(DATA + 0x40 + 0x38, ROOT_HANDLE).unwrap();
-        memory.set_u32(DATA + 0x40 + 0x3c, CHILD_HANDLE).unwrap();
-        memory.set_u8(DATA + 0x40 + 0x27, 0x6a).unwrap();
-        memory.set_u32(DATA + 0x80 + 0x24, 0xff12_3456).unwrap();
-        memory.set_u32(DATA + 0x80 + 0x3c, u32::MAX).unwrap();
-
-        let mut dispatch = Dispatch::default();
-        dispatch
-            .register_generated_rust(CLOCK, |cpu, _, _| {
-                assert_eq!(cpu.eax, ROOT_HANDLE);
-                Ok(TransferAbi::stop(0))
-            })
-            .unwrap();
-        dispatch
-            .register_generated_rust(CALLEE_CONTINUE, |cpu, ctx, _| {
-                cpu.eax = 0;
-                ctx.memory().ret(cpu, 0)
-            })
-            .unwrap();
-        let runtime = Runtime::new(memory, dispatch);
-        let mut registry = Registry::new(Switches::defaults());
-        registry
-            .add(&hooks::from_fn("decal-root-test", |b| {
-                b.snapshot(hooks::SnapshotPolicy::Stateless);
-                let port = ports().find(|port| port.point.base == ROOT).unwrap();
-                install_port(b, port);
-                b.calls_guest_at(CLOCK, "DECAL_UPDATE_LIFETIME");
-                Ok(())
-            }))
-            .unwrap();
-        let plan = registry.build(&Base).unwrap();
-        plan.install(&runtime).unwrap();
-
-        let mut cpu = CpuAbi {
-            esp: STACK,
-            edx: ROOT_HANDLE,
-            esi: 7,
-            edi: 9,
-            ..Default::default()
-        };
-        let mut ctx = ExecCtx::new(runtime.clone(), 1);
-        let runner = Runner::default();
-        let stop = runner.run(&mut cpu, &mut ctx, ROOT);
-        assert_eq!(stop, TransferAbi::stop(0));
-        assert_eq!(ctx.live_continuations().len(), 1);
-        assert_eq!(
-            runtime.memory().u32(DATA + 0x80 + 0x24).unwrap(),
-            0xff12_3456
-        );
-
-        let done = runner.run(&mut cpu, &mut ctx, CALLEE_CONTINUE);
-        assert!(matches!(ctx.event(done.event_id), Some(Event::HarnessExit)));
-        assert!(ctx.live_continuations().is_empty());
-        assert_eq!((cpu.esp, cpu.esi, cpu.edi), (STACK + 4, 7, 9));
-        assert_eq!(
-            runtime.memory().u32(DATA + 0x80 + 0x24).unwrap(),
-            0x6a12_3456
-        );
     }
 
     #[test]

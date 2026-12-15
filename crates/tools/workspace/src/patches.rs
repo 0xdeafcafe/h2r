@@ -20,8 +20,8 @@
 //!
 //! | Op | Lowers to | Guard |
 //! |---|---|---|
-//! | `set` | an `edits` item of one entry, `maps` the maps that apply | each line's `from`, read from the variant the map holds |
-//! | `block` | an `edits` item of one entry | none |
+//! | `set` | an `edits` item of one entry, `maps` the maps that apply; a line may also be raw bytes at an offset (`+0x14`) or a data payload (`#data`, [`crate::edit`]) | each line's `from`, read from the variant the map holds (hex bytes, or the payload's SHA-256) |
+//! | `block` | an `edits` item of one entry: `add`, `remove` and `move` lines | none |
 //! | `raw` | the `bitmap`, `sound` or `model` item of the tag's group, `replaces` = `was` | the builder's own `replaces` check |
 //! | `new` | a `tag` item; with `like`, the item's file is derived (`like: <tag>`), so the copy is a new tag over the tag it copies | none |
 //! | `take` | a `tag` item whose file is `take: <map>` (derived): the project build adds the tag and what it reaches that the map lacks | a Halo 2 donor map holds the tag as main content, a converted donor level ([`World::donors`]) holds it cleanly; a map that holds it is skipped |
@@ -839,16 +839,18 @@ pub fn preflight(list: &[Patch], world: &World, guard: &mut Guard<'_>) -> Result
 
 // ---- the window's journal -------------------------------------------------
 
-/// The window's edit lines for the tags it changed this session
-/// (`touched`) said over `list`: a line the document now holds updates or
-/// makes a `set` patch; a line it no longer holds (an undo to the file's
-/// bytes) takes its patch out. Only patches that reach `open_map` are the
-/// document's; other patches stay as they are. `maps_for` is the scope a new
-/// patch takes (the strip's), and `reaches` whether a patch's `maps` reaches
-/// the open map. Answers whether anything changed.
+/// The window's edit lines said over `list`: a line the document now holds
+/// updates or makes a `set` patch; a line the document wrote to this list
+/// (`owns`, by tag and field path) that it no longer holds (an undo to the
+/// file's bytes) takes its patch out. Lines the document did not write stay,
+/// also on a tag it changed: another package's or another session's line is
+/// never removed by an edit of a neighbouring field. Only patches that reach
+/// `open_map` are the document's; other patches stay as they are. `maps_for`
+/// is the scope a new patch takes (the strip's), and `reaches` whether a
+/// patch's `maps` reaches the open map. Answers whether anything changed.
 pub fn journal(
     list: &mut Vec<Patch>,
-    touched: &BTreeSet<String>,
+    owns: &dyn Fn(&str, &str) -> bool,
     now: &[TagEdit],
     reaches: &dyn Fn(&Maps) -> bool,
     maps_for: &dyn Fn(&str) -> Maps,
@@ -861,13 +863,17 @@ pub fn journal(
             .find(|l| l.path == path)
             .cloned()
     };
+    let mut emptied = BTreeSet::new();
     for p in list.iter_mut() {
         let plain = p.block.is_empty() && p.raw.is_none() && p.new.is_none() && p.take.is_none();
-        if !plain || p.set.is_empty() || !touched.contains(&p.tag) || !reaches(&p.maps) {
+        if !plain || p.set.is_empty() || !reaches(&p.maps) {
             continue;
         }
         let tag = p.tag.clone();
-        p.set.retain(|l| lines_of(&tag, &l.path).is_some());
+        p.set.retain(|l| lines_of(&tag, &l.path).is_some() || !owns(&tag, &l.path));
+        if p.set.is_empty() {
+            emptied.insert(p.id.clone());
+        }
         for l in &mut p.set {
             if let Some(n) = lines_of(&tag, &l.path) {
                 l.value = n.value;
@@ -877,10 +883,7 @@ pub fn journal(
             }
         }
     }
-    list.retain(|p| {
-        let plain = p.block.is_empty() && p.raw.is_none() && p.new.is_none() && p.take.is_none();
-        !(plain && p.set.is_empty() && touched.contains(&p.tag) && reaches(&p.maps))
-    });
+    list.retain(|p| !emptied.contains(&p.id));
     for e in now {
         for l in &e.set {
             let held = list.iter().any(|p| {
@@ -896,6 +899,104 @@ pub fn journal(
         }
     }
     text(list).unwrap_or_default() != before
+}
+
+/// Where [`file_draft`] put each line: `(tag, path, patch id)` for a `set`
+/// line, `(tag, patch id)` for a tag's `block` lines (one patch per tag
+/// and Save), and the `(tag, path)` resets it took out.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Filed {
+    pub sets: Vec<(String, String, String)>,
+    pub blocks: Vec<(String, String)>,
+    pub reset: Vec<(String, String)>,
+}
+
+/// A Save of a draft into `list` (docs/apps/studio/editor-tags.md, "The
+/// document"): each tag's `block` lines, relative to what the packages
+/// already give, become one new `block` patch appended to the list (so it
+/// applies after the patches it builds on, and before the `set` patches
+/// made after it); each `set` line (fields, `+0x` bytes, `#data`
+/// payloads) updates the plain `set` patch of the list that holds its
+/// field over the open map (`reaches`), or makes a new one scoped
+/// `maps_for`; for a tag with block lines, only a patch after its block
+/// patch, since the line's index is after them. `resets` are fields the draft took back to the disc's
+/// value: their lines in plain `set` patches over the open map come out,
+/// and a patch left with none goes.
+pub fn file_draft(
+    list: &mut Vec<Patch>,
+    now: &[TagEdit],
+    resets: &[(String, String)],
+    reaches: &dyn Fn(&Maps) -> bool,
+    maps_for: &dyn Fn(&str) -> Maps,
+) -> Filed {
+    let mut out = Filed::default();
+    let plain = |p: &Patch| p.block.is_empty() && p.raw.is_none() && p.new.is_none() && p.take.is_none();
+    for e in now {
+        // With block lines, a `set` line's index is after them: it goes in
+        // a patch after the block patch, never one that applies before.
+        let mut after = 0;
+        if !e.block.is_empty() {
+            let id = next_id(list);
+            list.push(Patch {
+                id: id.clone(),
+                label: None,
+                tag: e.tag.clone(),
+                maps: maps_for(&e.tag),
+                on: true,
+                block: e.block.clone(),
+                set: Vec::new(),
+                raw: None,
+                new: None,
+                take: None,
+            });
+            out.blocks.push((e.tag.clone(), id));
+            after = list.len();
+        }
+        for l in &e.set {
+            let held = list[after..].iter_mut().find(|p| {
+                plain(&**p) && p.tag == e.tag && reaches(&p.maps) && p.set.iter().any(|x| x.path == l.path)
+            });
+            let id = match held {
+                Some(p) => {
+                    let x = p.set.iter_mut().find(|x| x.path == l.path).expect("found above");
+                    x.value = l.value.clone();
+                    if x.from.is_none() {
+                        x.from = l.from.clone();
+                    }
+                    p.id.clone()
+                }
+                None => {
+                    let id = next_id(list);
+                    list.push(Patch::set(&id, &e.tag, maps_for(&e.tag), l.clone()));
+                    id
+                }
+            };
+            out.sets.push((e.tag.clone(), l.path.clone(), id));
+        }
+    }
+    // After the new patches: an id a reset frees is never given again.
+    if !resets.is_empty() {
+        let mut emptied = BTreeSet::new();
+        for p in list.iter_mut() {
+            if !plain(p) || p.set.is_empty() || !reaches(&p.maps) {
+                continue;
+            }
+            let tag = p.tag.clone();
+            let before = p.set.len();
+            p.set.retain(|l| {
+                let gone = resets.iter().any(|(t, path)| *t == tag && *path == l.path);
+                if gone {
+                    out.reset.push((tag.clone(), l.path.clone()));
+                }
+                !gone
+            });
+            if p.set.is_empty() && before > 0 {
+                emptied.insert(p.id.clone());
+            }
+        }
+        list.retain(|p| !emptied.contains(&p.id));
+    }
+    out
 }
 
 /// Rewrite the `maps` of patch `id`; the edit is not redone.

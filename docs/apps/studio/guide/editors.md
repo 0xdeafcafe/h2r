@@ -55,7 +55,7 @@ Keep Simulation open to retain the sample history.
 
 ## Edit assets
 
-The Scenario home's **Scenario tags** tool (Cmd+L) searches the current level. **Content → Tag repo**
+The Scenario home's **Scenario tags** tool (Cmd+L) searches the current level. **Content → Tag library**
 browses the wider collection. Use **Path** to find a folder, **Related** for
 direct references and **Similar** to compare candidates. A tag document can
 offer a specialised editor alongside **Fields**, **Bytes**, **Live** and **Patches**.
@@ -69,7 +69,7 @@ offer a specialised editor alongside **Fields**, **Bytes**, **Live** and **Patch
 | Inspect a burst or sprite | Open an effect (`effe`) or particle (`prt3`). Compare Rendered and Schematic. [Effects](../rich-editors.md#effects-particles-decals-and-sky) |
 | Edit looping audio or voice lines | Open a looping sound (`lsnd`) for [music](../rich-editors.md#music-looping-sounds). Search for a character or `announcer` for **Setup** and **Lines**. [Voices](editor-guide-content.md#announcer-lines) |
 | Edit menus and in-game graphics | **Engine → UI** for [screens](editor-guide-content.md), **Engine → HUD** for [meters and text](../../../tools/hud-edit/hud-editor.md). |
-| Find reference material | **Content → Tag repo → Art bible** when [references](../visual-bible.md) are available. Open a [concept board](../concepts.md) or material proposal from **Review**. |
+| Find reference material | **Content → Tag library → Art bible** when [references](../visual-bible.md) are available. Open a [concept board](../concepts.md) or material proposal from **Review**. |
 | Bring in a level from another game | **Content → Imports…** shows conversion status and logs for Halo 1 and Halo 3. [Imports](../imports.md) |
 
 ## Script, play and publish
@@ -77,8 +77,8 @@ offer a specialised editor alongside **Fields**, **Bytes**, **Live** and **Patch
 | Task | Where to work |
 |---|---|
 | Write level logic | **Scripts** lists the open map's [HaloScript definitions and globals](../rich-editors.md#scripts). |
-| Write multiplayer rules | **Content → Game type scripts** opens the [`.rules` editor](../rules-editor.md). **Game variants** configures a mode without changing its source. |
-| Make waves or plan an assault | **Rules → Game content** lists [Firefight and Siege](../game-setup.md#game-content) with their **Map setup**. **Test my waves** opens Forge, where **Test waves** starts the run. **Walk phases** checks Siege logic without playing the map. |
+| Write multiplayer rules | The command bar's **Rules script editor** opens the [`.rules` editor](../rules-editor.md). **Game variants** configures a mode without changing its source. |
+| Make waves or plan an assault | **Content → Game content** lists [Firefight and Siege](../game-setup.md#game-content) with their **Map setup**; the command bar's **Firefight** and **Siege** open their editors. **Test my waves** opens Forge, where **Test waves** starts the run. **Walk phases** checks Siege logic without playing the map. |
 | Place objects in a map variant | **Content → Forge**. Check the active variant before saving or playing. [Forge](../studio-flow.md) |
 | Organise games | **Content → Playlists**, **Skulls** or **Campaigns** for rotations, modifiers or mission order. [Variants and playlists](editor-guide-variants.md) |
 | Run a map or compare setups | Use [Play setup](../editor-play.md) for sandbox and multiplayer loadout. The level's **Playtest** tab offers [readiness and runs](../playtest.md). |

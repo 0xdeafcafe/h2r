@@ -3,8 +3,14 @@
 //! switch of map, language or package never drops one. A draft is keyed by
 //! map, language, string id and the package a save writes to
 //! (docs/apps/studio/agent-api/agent-api-extensions.md, "Strings").
+//!
+//! Each draft keeps when it last changed, and while a journal is set (a
+//! window run, `App::start_draft_journal`) every change writes the drafts
+//! to it, so a run that does not end leaves them to recover
+//! (`app/draft_journal.rs`).
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 /// One drafted string: the map and language it is for, the id in the
 /// canonical hex `strings.list` gives, and the package a save writes to.
@@ -63,11 +69,58 @@ impl DraftGroup {
 #[derive(Default)]
 pub struct StringDrafts {
     drafts: BTreeMap<DraftKey, String>,
+    /// The group Review in the unsaved-edits list asked the Strings page
+    /// to show, until the page takes it (`ui::text`).
+    pub show: Option<DraftGroup>,
+    /// The group the Strings page lists (its map, language and package),
+    /// set each frame the page draws its list: what File > Save and Cmd+S
+    /// write there (`App::save_shown_strings`). **Save all** on the page
+    /// writes the rest.
+    pub listed: Option<DraftGroup>,
+    /// When each draft last changed, in Unix seconds: what the journal
+    /// keeps and the recovery list shows.
+    stamps: BTreeMap<DraftKey, u64>,
+    /// The journal every change is written to, while one is set
+    /// (`draft_journal::JOURNAL`).
+    pub(crate) journal: Option<PathBuf>,
+    /// Drafts a run that did not end left in its journal, not yet put back
+    /// or dropped: Get Started's recovery list (`draft_journal`).
+    pub(crate) recovered: Vec<super::draft_journal::Recovered>,
+    /// Bumped by each string write (`strings.set`, `strings.reset`,
+    /// `strings.draft.save`): the Strings page lists again when it moves,
+    /// so a save from the menu or the agent API never leaves the old text
+    /// showing.
+    revision: u64,
 }
 
 impl StringDrafts {
     pub fn set(&mut self, key: DraftKey, text: String) {
+        self.set_at(key, text, super::tags_side::now());
+    }
+
+    /// [`Self::set`] with the time it changed: a recovered draft keeps its
+    /// own.
+    pub fn set_at(&mut self, key: DraftKey, text: String, at: u64) {
+        if self.drafts.get(&key) == Some(&text) {
+            return;
+        }
+        self.stamps.insert(key.clone(), at);
         self.drafts.insert(key, text);
+        self.persist();
+    }
+
+    /// When `key`'s draft last changed.
+    pub fn changed_at(&self, key: &DraftKey) -> Option<u64> {
+        self.stamps.get(key).copied()
+    }
+
+    /// Write the drafts to the journal, when one is set.
+    fn persist(&self) {
+        if let Some(path) = &self.journal
+            && let Err(why) = super::draft_journal::write(path, self)
+        {
+            eprintln!("h2-editor: unsaved text was not journaled to {}: {why}", path.display());
+        }
     }
 
     pub fn get(&self, key: &DraftKey) -> Option<&str> {
@@ -76,7 +129,12 @@ impl StringDrafts {
 
     /// Drop one draft; whether there was one.
     pub fn remove(&mut self, key: &DraftKey) -> bool {
-        self.drafts.remove(key).is_some()
+        self.stamps.remove(key);
+        let had = self.drafts.remove(key).is_some();
+        if had {
+            self.persist();
+        }
+        had
     }
 
     pub fn len(&self) -> usize {
@@ -85,6 +143,17 @@ impl StringDrafts {
 
     pub fn is_empty(&self) -> bool {
         self.drafts.is_empty()
+    }
+
+    /// A string write landed: the listings read before it are out of date.
+    pub fn wrote(&mut self) {
+        self.revision += 1;
+    }
+
+    /// How many string writes have landed: a listing read at another
+    /// revision is out of date.
+    pub fn revision(&self) -> u64 {
+        self.revision
     }
 
     /// The drafts `filter` matches, in key order.
@@ -120,7 +189,12 @@ impl StringDrafts {
     pub fn discard(&mut self, filter: &DraftFilter) -> usize {
         let before = self.drafts.len();
         self.drafts.retain(|k, _| !filter.matches(k));
-        before - self.drafts.len()
+        self.stamps.retain(|k, _| !filter.matches(k));
+        let gone = before - self.drafts.len();
+        if gone > 0 {
+            self.persist();
+        }
+        gone
     }
 }
 

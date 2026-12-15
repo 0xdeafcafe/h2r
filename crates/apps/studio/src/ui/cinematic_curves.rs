@@ -536,11 +536,11 @@ pub fn editor(ui: &Ui, app: &App, tracks: &[Track], g: &Geo<'_>, actions: &mut V
     }
     ui.same_line();
     if controls::ghost(ui, "Undo", "cv-undo") {
-        actions.push(Action::Cinematic(CinematicAction::CurveStep { redo: false }));
+        actions.push(Action::Cinematic(CinematicAction::Undo { redo: false }));
     }
     ui.same_line();
     if controls::ghost(ui, "Redo", "cv-redo") {
-        actions.push(Action::Cinematic(CinematicAction::CurveStep { redo: true }));
+        actions.push(Action::Cinematic(CinematicAction::Undo { redo: true }));
     }
     ui.same_line();
     if controls::ghost(ui, "Close", "cv-close") {

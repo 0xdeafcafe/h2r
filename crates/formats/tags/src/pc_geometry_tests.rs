@@ -472,6 +472,38 @@ fn a_particle_model_converts_its_inline_stream() {
 }
 
 #[test]
+fn a_decorator_set_converts_its_inline_stream() {
+    // Invented rows: position, normal, tangent, bitangent, coordinate.
+    let s = std::f32::consts::FRAC_1_SQRT_2;
+    let row = |p: [f32; 3], uv: [f32; 2]| {
+        let words = u32s(&[
+            pack_normpacked3([0.0, s, s]),
+            pack_normpacked3([1.0, 0.0, 0.0]),
+            pack_normpacked3([0.0, -s, s]),
+        ]);
+        [f32s(&p), words, f32s(&uv)].concat()
+    };
+    let rows = [row([1.5, -3.0, 0.25], [0.0, 1.0]), row([-2.0, 4.0, 8.0], [0.375, 2.5])].concat();
+    let xbox = inline_section(0x20, Vec::new(), &[(0, 0x33, 32, rows.clone())]);
+    let pc = to_pc(&xbox).unwrap();
+    let got = inline_streams(&pc, &[0]);
+    assert_eq!((got[0].0, got[0].1, got[0].2.len()), (0x31, 56, 112));
+    for (v, x) in got[0].2.chunks_exact(56).zip(rows.chunks_exact(32)) {
+        assert_eq!(v[..12], x[..12], "position copied");
+        let want: Vec<f32> = (0..3).flat_map(|k| unpack_normpacked3(u32_at(x, 12 + 4 * k))).collect();
+        assert_eq!(floats_of(&v[12..48]), want, "vectors unpacked in order");
+        assert_eq!(v[48..], x[24..], "coordinate copied");
+    }
+    let kinds: Vec<_> = pc_streams(&pc).unwrap().iter().map(|s| (s.field, s.slot, s.kind, s.count)).collect();
+    assert_eq!(kinds, [(0, None, PcVertexKind::DecoratorVertex, 2)]);
+    assert_eq!(from_pc(&pc, Packing::NONE).unwrap(), xbox);
+    // A vector the Xbox word cannot hold.
+    let far = [f32s(&[0.0; 3]), f32s(&[0.0, 1.5, 0.0]), f32s(&[0.0; 6]), f32s(&[0.0; 2])].concat();
+    let pc = inline_section(0x20, Vec::new(), &[(0, 0x31, 56, far)]);
+    assert!(from_pc(&pc, Packing::NONE).is_err());
+}
+
+#[test]
 fn an_inline_descriptor_past_the_section_is_refused() {
     let data = SectionData::new(
         vec![0; 0x20],
@@ -550,15 +582,15 @@ fn types_without_a_settled_counterpart_are_refused() {
         )
     };
     // Xbox four-node positions, the Halo 3 colour and the decorator set's
-    // vertices (no Vista map here holds one).
-    for (t, s) in [(0x0a, 16), (0x2e, 4), (0x33, 32), (0x1b, 8), (0x07, 12)] {
+    // float vertices (no map here holds them).
+    for (t, s) in [(0x0a, 16), (0x2e, 4), (0x32, 56), (0x1b, 8), (0x07, 12)] {
         let err = to_pc(&model(t, s, 2)).unwrap_err();
         assert!(
             matches!(err, Error::VertexType { platform: "Xbox", type_id, stride } if type_id == t && stride == s),
             "{err}"
         );
     }
-    for (t, s) in [(0x2e, 3), (0x08, 20), (0x19, 12), (0x03, 16), (0x31, 56)] {
+    for (t, s) in [(0x2e, 3), (0x08, 20), (0x19, 12), (0x03, 16), (0x31, 32)] {
         let block = model(t, s, 2);
         let err = from_pc(&block, Packing::from_flags(3)).unwrap_err();
         assert!(
@@ -681,4 +713,66 @@ fn vista_render_model_sections_read_with_the_pc_kinds() {
         checked > 0,
         "no render model section with a raw block in {dir}"
     );
+}
+
+#[test]
+fn water_quads_and_vista_triangles_are_each_others_inverse() {
+    // Two quads of an invented 3 by 2 grid, corners around each quad.
+    let quads = [0u16, 3, 4, 1, 1, 4, 5, 2];
+    let triangles = quads_to_triangles(&quads).unwrap();
+    assert_eq!(triangles, [0, 3, 1, 1, 3, 4, 1, 4, 2, 2, 4, 5]);
+    assert_eq!(triangles_to_quads(&triangles).unwrap(), quads);
+    assert!(quads_to_triangles(&quads[..6]).is_err(), "not whole quads");
+    assert!(triangles_to_quads(&triangles[..9]).is_err(), "not whole pairs");
+    // A pair that does not share the diagonal b-d is not a quad.
+    let mut apart = triangles.clone();
+    apart[4] = 2;
+    assert!(triangles_to_quads(&apart).is_err());
+}
+
+/// A water section: u16 `indices` at `+0x20` and one float position
+/// stream of `n` vertices.
+fn water(indices: &[u16], n: usize) -> EncodedSection {
+    let positions: Vec<f32> = (0..n).flat_map(|i| [i as f32, 1.0, -0.5 * i as f32]).collect();
+    let indices = indices.iter().flat_map(|i| i.to_le_bytes()).collect();
+    section(
+        &STRUCTURE_SECTION,
+        vec![res(ResourceKind::Block, 0x20, 2, indices)],
+        &[(0x01, 12, f32s(&positions))],
+    )
+}
+
+fn index_block(e: &EncodedSection) -> (Vec<u16>, u32) {
+    let data = open(e).unwrap();
+    let ix = data
+        .resource(ResourceKind::Block, WATER_INDICES, 0)
+        .unwrap()
+        .chunks_exact(2)
+        .map(|c| u16_at(c, 0))
+        .collect();
+    (ix, u32_at(&data.section, usize::from(WATER_INDICES)))
+}
+
+#[test]
+fn a_water_section_changes_its_indices_and_keeps_its_stream() {
+    let quads = [0u16, 3, 4, 1, 1, 4, 5, 2];
+    let xbox = water(&quads, 6);
+    let pc = water_to_pc(&xbox).unwrap();
+    assert_eq!(
+        index_block(&pc),
+        (vec![0, 3, 1, 1, 3, 4, 1, 4, 2, 2, 4, 5], 12),
+        "six indices a quad, and the struct's count follows"
+    );
+    assert_eq!(streams(&pc), streams(&xbox), "float positions are copied");
+    assert_eq!(water_from_pc(&pc).unwrap(), xbox);
+    // The ordinary conversion leaves indices alone.
+    assert_eq!(index_block(&to_pc(&xbox).unwrap()), (quads.to_vec(), 8));
+}
+
+#[test]
+fn vista_water_triangles_that_are_not_quads_are_refused() {
+    let pc = water(&[0, 3, 1, 1, 4, 3], 6);
+    assert!(water_from_pc(&pc).is_err());
+    let odd = water(&[0, 3, 1], 6);
+    assert!(water_from_pc(&odd).is_err());
 }

@@ -122,8 +122,8 @@ pub fn refusal(action: &Action) -> Option<&'static str> {
         Action::Bsp(_) | Action::Model(_) | Action::SetAllowUnverifiedGeometry(_) | Action::SetAllowGrowth(_) => GEOMETRY,
         Action::Area(AreaAction::Mode(AreaMode::Geometry) | AreaAction::Edit(_)) => GEOMETRY,
         Action::Look(_) | Action::ShaderOverride(_) | Action::Bitmap(_) | Action::Image(_) => HIDDEN[1].1,
-        Action::Tag(_) | Action::InspectorTag(_) | Action::TagImport { .. } => HIDDEN[2].1,
-        Action::SaveMapAs(_) => "Forge mode exports the variant, not the map",
+        Action::Tag(_) | Action::Structure(_) | Action::InspectorTag(_) | Action::TagImport { .. } => HIDDEN[2].1,
+        Action::SaveMapAs(_) | Action::ExportMap(_) => "Forge mode exports the variant, not the map",
         Action::OpenSource(_)
         | Action::SelectMap(_)
         | Action::SelectHalo1Map(_)
@@ -875,6 +875,7 @@ mod tests {
             Action::BuildGround,
             Action::GestureScale(2.0),
             Action::SaveMapAs(t.0.join("x.map")),
+            Action::ExportMap(t.0.join("x.map")),
         ] {
             let e = app.perform(action.clone(), true).unwrap_err();
             assert!(e.to_string().starts_with("Forge mode: "), "{action:?}: {e}");

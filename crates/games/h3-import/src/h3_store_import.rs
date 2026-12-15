@@ -87,6 +87,13 @@ pub fn source_maps(source: Maps) -> Result<Vec<String>> {
     Ok(maps)
 }
 
+/// Whether the playable map `stem` is a campaign mission (not a
+/// multiplayer map): what the import before boot leaves for later when it
+/// is stale (docs/games/h3/import.md, "Prepare").
+pub fn campaign_level(stem: &str) -> bool {
+    h3_map::campaign::playable_mission(&stem.to_ascii_lowercase())
+}
+
 /// All playable map headers shared by native and browser imports, sorted by stem.
 pub fn playable_maps(iso: &DiscRef) -> Result<Vec<String>> {
     playable(Maps::disc(iso))
@@ -1297,6 +1304,10 @@ fn import_map(r: &Request, shared: &Shared, store: &mut Store, glyphs: &mut Weap
         let line = MapReport::cached(store, &source.stem);
         say(line.line());
         return Ok(line);
+    }
+    if source.level == LevelKind::Campaign {
+        // A campaign level takes minutes and says its line only when done.
+        say(format!("{}: converting, a campaign level takes several minutes", source.stem));
     }
     let map_started = Instant::now();
     let mut set = indexed_set(r.source(), &source.stem, &mut run.bitmaps, say)?;

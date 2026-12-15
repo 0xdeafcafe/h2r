@@ -138,6 +138,15 @@ a live face's polygon gives them no key to decode.
 [havok-structure.md](../../engine/sim-havok/havok-structure.md#live-hull-faces)
 has the keys' life and limits.
 
+Type 7 is not retail's either: a wide structure's collidable
+(`level_geo::physics`), `7 << 29 | index`, the index 29 bits into the
+structure's collidables in their key order (the structure BSP's surfaces,
+then each placement's definition surfaces). A wide structure's program
+keys its collidables this way (`mopp::build` over the keyed polygons takes
+any `u32` key), and on a wide map the level's key pass and child getter
+answer it ([wide-geometry.md](../../engine/wide-geometry.md#physics-keys)).
+Retail's filter has no entry for it.
+
 ### Diagonals and frame floors (V)
 
 Retail programs place a surface past a diagonal plane by one unit more

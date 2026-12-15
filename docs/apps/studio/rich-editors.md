@@ -1193,7 +1193,9 @@ string key can repeat across tags with different text. The list therefore
 groups by tag and key: one row per key of a tag, its identifier name
 resolved through the map's string list, and its text in each language the
 key has. `language` narrows the languages shown, `query` searches names,
-IDs and the shown texts, and `tag` narrows to one tag. Text is decoded the
+IDs and the shown texts, and `tag` narrows to one tag. Each row names the
+other tags that hold its key (`shared`), since a write changes the key in
+every one. Text is decoded the
 way the engine does, so a lossy character is U+FFFD.
 
 The write is a package's, never the map's bytes. `strings.set {id,
@@ -1205,8 +1207,9 @@ locale table of each changed language is re-encoded
 the new text), placed as two raw resources, and pointed at by that
 language's `matg` descriptor. Rows keep their places, so no `unic` span
 moves. `strings.set {stage: true}` and `strings.draft.list`, `.save` and
-`.discard` hold edits in the app until they are saved. The Text bench is the view: **Content** > **Text**
-([frame.md](frame.md#content)).
+`.discard` hold edits in the app until they are saved. The Text page is the view, a
+list and a detail on the data-view kit: **Content** > **Text**
+([frame-content.md](frame-content.md#content)).
 
 ### Effects, particles, decals and sky
 
@@ -1345,6 +1348,7 @@ already a namespace there (player models and looks), so poses use `anim.*`.
 | `recording.undo` | `{redo?}` | `{changed}` |
 | `recording.play` | `{name, unit?: "player.<n>", mode?: play\|delete\|hover}` | the game's answer `{player, recording, index, unit}` and `path`; `REFUSED` without a paired, running game that lists it, with the game's reason when it refuses |
 | `recording.path` | `{clear?, limit?}` | `{recording, player, count, points, truncated}`: the unit positions kept since the last play |
+| `recording.check` | `{name, unit?}`, then `{name, stop: true}` | start: the game captures the unit (`unit.capture.start`) and plays the recording on it (`started: {capture, played}`); stop: the capture against the open map's stream, `{matches, captured, lead, compared, channels: [{channel, max, first_off}], stopped?}` ([cinematics.md](cinematics.md#checks-against-the-game)) |
 | `recording.capture` | `{name, unit, start?, stop?}` (K4) | forwarded to the paired game; `REFUSED` without one |
 
 ### The game's agent API

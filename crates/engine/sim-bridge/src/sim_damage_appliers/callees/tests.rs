@@ -199,6 +199,10 @@ fn the_typed_scale_matches_the_lifted_one() {
                                 w.u32(sim_objects::damage::scale::RANDOM, SEED_PTR).u32(SEED_PTR, 0x1234_5678);
                                 w.u32(W::body(2) + 0x24c, u32::MAX).u32(W::body(2) + 0x12c, actor).u16(W::body(2) + 0x138, 0);
                                 w.u32(W::body(1) + 0x134, 0x8000_0000);
+                                // `d7ae0` (lifted on one side, Rust on the other): the
+                                // table's count and element size, the victim's salt, and
+                                // the `+13c` of the body the lookup answers.
+                                w.u32(ARRAY + 0x38, 8).u32(ARRAY + 0x24, 12).u16(DATA_PTR + 12, 0xe200).u32(W::body(2) + 0x13c, 0xe001_0007);
                                 w.u32(GAME_TYPE, game_type);
                                 w.u32(sim_objects::damage::scale::WORLD, WORLD_AT).u32(WORLD_AT + 0xc14, 1);
                                 w.u32(sim_objects::damage::scale::RELATION_TABLE + 4, u32::from(relation_table));
@@ -211,7 +215,6 @@ fn the_typed_scale_matches_the_lifted_one() {
                                 let stubs = [
                                     Stub { xmm0: 0, ..Stub::new(LOOKUP, 1, 4, W::body(2)) },
                                     Stub::new(AI_MODIFIER, 1, 4, 0),
-                                    Stub::new(OWNER_CHAIN, 0, 0, 0x77),
                                     Stub { xmm0: 0.5f32.to_bits(), ..Stub::new(RELATION, 0, 0, 0) },
                                     Stub { xmm0: 0.75f32.to_bits(), ..Stub::new(DIFFICULTY, 1, 4, 0) },
                                 ];

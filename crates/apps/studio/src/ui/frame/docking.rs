@@ -30,6 +30,9 @@ use crate::app::level_tab::LevelTab;
 #[derive(Default)]
 pub(crate) struct DockUi {
     seen_tool: Option<Option<LevelTab>>,
+    /// The rail's front tool and list height the last frame drew: a change
+    /// of either scrolls the front tool into view.
+    rail_seen: Option<(Panel, i32)>,
 }
 
 fn rect_of(a: Area) -> Rect {
@@ -46,7 +49,7 @@ pub(super) fn available(app: &App, panel: Panel) -> bool {
     match panel {
         Panel::World => (map_is_visible(app) || app.loaded_halo1().is_some()) && !home_parked(app),
         Panel::Library => !home_parked(app),
-        Panel::Console | Panel::Problems | Panel::Jobs | Panel::Patches | Panel::Imports => true,
+        Panel::Console | Panel::Problems | Panel::Jobs | Panel::Patches | Panel::Imports | Panel::Review => true,
         Panel::Bench => !level_panel::tools_front(app),
         _ => !repository(app) && app.level_tab().is_some(),
     }
@@ -70,6 +73,13 @@ pub(super) fn front_of(app: &App, region: Region) -> Option<Panel> {
 /// The rail of tool icons at the side panel's outer edge, and one icon in it.
 pub(crate) const RAIL_W: f32 = 40.0;
 const RAIL_ICON: f32 = 32.0;
+/// From one icon's top to the next's, and the list's inset at each end.
+const RAIL_STEP: f32 = RAIL_ICON + 2.0;
+const RAIL_INSET: f32 = 4.0;
+/// The overflow control under a rail too short for its icons.
+const RAIL_MORE: f32 = 26.0;
+/// The overflow control's list of the tools out of view.
+const RAIL_MORE_LIST: &str = "##side-rail-more-list";
 /// The head over a tool's body: the tool's name.
 const RAIL_HEAD: f32 = 28.0;
 
@@ -93,6 +103,51 @@ fn rail_rest(place: Area, rail: Rect) -> Rect {
     let w = (place.w - rail.size[0] - GAP).max(1.0);
     let x = if rail.pos[0] <= place.x { place.x + rail.size[0] + GAP } else { place.x };
     Rect::new(x, place.y, w, place.h)
+}
+
+/// The height of a rail's list of `n` icons, its insets included.
+fn rail_list_h(n: usize) -> f32 {
+    2.0 * RAIL_INSET + n as f32 * RAIL_STEP - (RAIL_STEP - RAIL_ICON)
+}
+
+/// Where icon `i` lies in the list: its top and bottom.
+fn rail_icon_span(i: usize) -> [f32; 2] {
+    let top = RAIL_INSET + i as f32 * RAIL_STEP;
+    [top, top + RAIL_ICON]
+}
+
+/// The rail split for `n` icons: the list, and under it the overflow
+/// control when the list does not fit (the drawer squeezed the side).
+fn rail_split(rail: Rect, n: usize) -> (Rect, Option<Rect>) {
+    if rail_list_h(n) <= rail.size[1] {
+        return (rail, None);
+    }
+    let (list, more) = rail.cut_top((rail.size[1] - RAIL_MORE).max(1.0));
+    (list, Some(more))
+}
+
+/// The scroll that brings icon `i` of `n` wholly into a list `h` tall
+/// scrolled to `scroll`, moving it as little as it can.
+fn rail_reveal(scroll: f32, h: f32, n: usize, i: usize) -> f32 {
+    let [top, bottom] = rail_icon_span(i);
+    let to = if top - RAIL_INSET < scroll {
+        top - RAIL_INSET
+    } else if bottom + RAIL_INSET > scroll + h {
+        bottom + RAIL_INSET - h
+    } else {
+        scroll
+    };
+    to.clamp(0.0, (rail_list_h(n) - h).max(0.0))
+}
+
+/// The icons of `n` not wholly in a list `h` tall scrolled to `scroll`.
+fn rail_hidden(scroll: f32, h: f32, n: usize) -> Vec<usize> {
+    (0..n)
+        .filter(|&i| {
+            let [top, bottom] = rail_icon_span(i);
+            top < scroll - 0.5 || bottom > scroll + h + 0.5
+        })
+        .collect()
 }
 
 impl Studio {
@@ -183,25 +238,78 @@ impl Studio {
         });
     }
 
-    /// The rail: one icon a tool, top down, the front one lit. Answers the
-    /// icon clicked.
+    /// The rail: one icon a tool, top down, the front one lit. A rail too
+    /// short for its icons scrolls with the wheel, brings the front tool
+    /// into view when it or the rail's height changes, and shows under the
+    /// list how many tools are out of view, as a list to pick from.
+    /// Answers the tool picked.
     fn dock_rail(&mut self, ui: &Ui, tools: &[Panel], active: Panel, rail: Rect) -> Option<Panel> {
-        let flags = WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE;
+        let (list, more) = rail_split(rail, tools.len());
+        let seen = (active, list.size[1].round() as i32);
+        let reveal = self.dock_ui.rail_seen != Some(seen);
+        self.dock_ui.rail_seen = Some(seen);
+        let front = tools.iter().position(|p| *p == active);
+        // The wheel scrolls it; a scrollbar would not fit beside the icons.
+        let flags = WindowFlags::NO_SCROLLBAR;
         let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
         let _min = ui.push_style_var(StyleVar::WindowMinSize([1.0, 1.0]));
         let _surface = ui.push_style_color(StyleColor::WindowBg, theme::INPUT);
-        pinned(ui.window("##side-rail"), rail, flags)
+        let (mut out, scroll) = pinned(ui.window("##side-rail"), list, flags)
             .build(|| {
                 let x = ((ui.window_size()[0] - RAIL_ICON) * 0.5).round();
                 let mut out = None;
                 for (n, panel) in tools.iter().enumerate() {
                     let Some(tab) = panel.tool() else { continue };
-                    ui.set_cursor_pos([x, 4.0 + n as f32 * (RAIL_ICON + 2.0)]);
+                    ui.set_cursor_pos([x, rail_icon_span(n)[0]]);
                     if controls::level_tab(ui, tab, RAIL_ICON, *panel == active, tab.label()) {
                         out = Some(*panel);
                     }
                 }
-                out
+                // The list ends at its inset, so the last icon scrolls clear.
+                ui.set_cursor_pos([x, rail_list_h(tools.len()) - 1.0]);
+                ui.dummy([1.0, 1.0]);
+                let mut scroll = ui.scroll_y();
+                if reveal && let Some(i) = front {
+                    let to = rail_reveal(scroll, ui.window_size()[1], tools.len(), i);
+                    if to != scroll {
+                        ui.set_scroll_y(to);
+                        scroll = to;
+                    }
+                }
+                (out, scroll)
+            })
+            .unwrap_or((None, 0.0));
+        if let Some(more) = more {
+            let hidden: Vec<Panel> = rail_hidden(scroll, list.size[1], tools.len()).into_iter().map(|i| tools[i]).collect();
+            out = self.rail_more(ui, &hidden, active, more).or(out);
+        }
+        out
+    }
+
+    /// Under a rail too short for its icons: "+N", the tools out of view;
+    /// a click lists them to pick from. Answers the tool picked.
+    fn rail_more(&mut self, ui: &Ui, hidden: &[Panel], active: Panel, r: Rect) -> Option<Panel> {
+        let flags = WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE;
+        pinned(ui.window("##side-rail-more"), r, flags)
+            .build(|| {
+                if hidden.is_empty() {
+                    return None;
+                }
+                let names: Vec<&str> = hidden.iter().filter_map(|p| p.tool()).map(|t| t.label()).collect();
+                ui.set_cursor_pos([2.0, ((r.size[1] - theme::control_h()) * 0.5).max(0.0).round()]);
+                if controls::ghost(ui, &format!("+{}", hidden.len()), "side-rail-more") {
+                    ui.open_popup(RAIL_MORE_LIST);
+                }
+                ui.set_item_tooltip(format!("Out of view: {}. Scroll the rail or pick one here.", names.join(", ")));
+                let rows: Vec<controls::MenuRow<Panel>> = hidden
+                    .iter()
+                    .filter_map(|p| {
+                        let tab = p.tool()?;
+                        let (glyph, colour) = theme::type_glyph::level_tab(tab);
+                        Some(controls::MenuItem::new(*p, format!("side-rail-more-{}", tab.label()), glyph, tab.label(), "").colour(colour).current(*p == active).row())
+                    })
+                    .collect();
+                ui.begin_popup(RAIL_MORE_LIST).and_then(|_list| controls::rich_rows(ui, &rows, false))
             })
             .flatten()
     }
@@ -227,7 +335,7 @@ impl Studio {
                 let _t = crate::perf::span("ui.bench");
                 self.bench(ui, app, gpu, r, actions);
             }
-            Panel::Console | Panel::Problems | Panel::Jobs | Panel::Patches | Panel::Imports => {
+            Panel::Console | Panel::Problems | Panel::Jobs | Panel::Patches | Panel::Imports | Panel::Review => {
                 if let Some(d) = panel.drawer() {
                     self.drawer_body(ui, app, gpu, d, r, actions);
                 }
@@ -335,6 +443,36 @@ mod tests {
         let (placed, area) = place_of(&dock);
         let leaf = placed.leaves.iter().find(|l| l.region == Region::Side).unwrap();
         assert_eq!(rail_rect(leaf.rect, area).pos[0], 0.0);
+    }
+
+    /// Ten tools need 346 points. Squeezed to 160 by the drawer, the rail
+    /// keeps an overflow control under its list, scrolls Playtest (the
+    /// ninth) into view, and the control counts the rest. A tall rail has
+    /// no control and hides nothing.
+    #[test]
+    fn a_squeezed_rail_scrolls_to_its_front_tool_and_counts_the_hidden() {
+        let n = 10;
+        assert_eq!(rail_list_h(n), 346.0);
+        let tall = Rect::new(0.0, 0.0, RAIL_W, 400.0);
+        assert_eq!(rail_split(tall, n), (tall, None));
+        assert!(rail_hidden(0.0, 400.0, n).is_empty());
+        assert_eq!(rail_reveal(0.0, 400.0, n, 9), 0.0, "all in view: no scroll");
+
+        let squeezed = Rect::new(0.0, 0.0, RAIL_W, 160.0);
+        let (list, more) = rail_split(squeezed, n);
+        let more = more.expect("an overflow control");
+        assert_eq!(list.size[1] + more.size[1], 160.0);
+        let h = list.size[1];
+        assert_eq!(rail_hidden(0.0, h, n), [3, 4, 5, 6, 7, 8, 9], "at the top the lower tools are out of view");
+        let to = rail_reveal(0.0, h, n, 8);
+        let [top, bottom] = rail_icon_span(8);
+        assert!(top >= to && bottom <= to + h, "Playtest in view: {to}");
+        assert!(!rail_hidden(to, h, n).contains(&8));
+        assert!(rail_hidden(to, h, n).contains(&0), "the top ones go out of view");
+        // Back up to the first: the scroll returns to the top.
+        assert_eq!(rail_reveal(to, h, n, 0), 0.0);
+        // Never past the list's end.
+        assert!(rail_reveal(0.0, h, n, 9) <= rail_list_h(n) - h);
     }
 
     #[test]

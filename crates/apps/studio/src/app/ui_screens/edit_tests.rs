@@ -429,3 +429,254 @@ fn template_slots_are_found() {
     );
     assert!(slots("no slots {} here").is_empty());
 }
+
+#[test]
+fn quitting_with_one_unsaved_screen_lists_it_with_its_own_save() {
+    let t = Temp::new("quit-save");
+    let path = t.0.join("content/ui/screens/kit.example.yaml");
+    std::fs::write(&path, include_str!("../../../../../../content/ui/screens/kit.example.yaml")).unwrap();
+    let mut app = app(&t);
+    edit(&mut app, EditAction::SetText { id: "title".into(), text: "Quit title".into() }).unwrap();
+    app.dispatch(Action::Quit);
+    assert!(!app.should_quit());
+    // The screen's own question has no Save, so it is the list's row,
+    // named by its file.
+    let rows = app.pending_list().map(|l| l.edits.clone()).unwrap();
+    assert_eq!(rows.len(), 1);
+    let row = rows[0].clone();
+    assert_eq!(row.label(&app), format!("UI screen · {SCREEN}.yaml"));
+    assert!(row.saves_here());
+    app.save_pending_row(&row);
+    assert!(std::fs::read_to_string(&path).unwrap().contains("Quit title"));
+    assert!(!app.tool_dirty(ToolKind::UiScreens));
+    assert!(app.should_quit(), "nothing is left, so Quit goes on");
+}
+
+/// Writes `screen`'s shipped file into the checkout `t`.
+fn shipped(t: &Temp, screen: &str) -> PathBuf {
+    let path = ours::file_of(&t.0, screen);
+    let text = std::fs::read_to_string(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../content/ui/screens").join(format!("{screen}.yaml")),
+    )
+    .unwrap();
+    std::fs::write(&path, text).unwrap();
+    path
+}
+
+/// Shows `screen`'s first state.
+fn show(app: &mut App, screen: &str) -> Pick {
+    let state = UiScreens::tree()
+        .into_iter()
+        .find(|(n, _)| *n == screen)
+        .map(|(_, s)| s[0].clone())
+        .unwrap();
+    let pick = Pick::Native { screen: screen.into(), state };
+    app.dispatch(Action::UiPick(pick.clone()));
+    pick
+}
+
+/// Types `text` into widget `id`'s field, as the window's field does,
+/// without Enter.
+fn type_into(app: &mut App, id: &str, text: &str) {
+    let pick = app.ui_screens.pick.clone().unwrap();
+    let shown = widget(app, id).text().unwrap().to_owned();
+    app.ui_screens.edit.text_field(&pick, id, &shown).text = text.to_owned();
+}
+
+/// Text typed and not entered is unsaved, and Save writes it: the file
+/// says what the field says (the blind review's finding 1).
+#[test]
+fn save_writes_the_text_still_in_the_field() {
+    let t = Temp::new("typed-save");
+    let path = shipped(&t, SCREEN);
+    let mut app = app(&t);
+    edit(&mut app, EditAction::Select(Some("title".into()))).unwrap();
+    type_into(&mut app, "title", "Example One");
+    edit(&mut app, EditAction::CommitText).unwrap();
+    type_into(&mut app, "title", "Example OneTwo");
+    assert!(app.tool_dirty(ToolKind::UiScreens), "typed text is an unsaved edit");
+    assert_eq!(app.ui_screens.edit.dirty_screens(), [SCREEN]);
+    edit(&mut app, EditAction::Save).unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("Example OneTwo"), "{text}");
+    assert!(!app.tool_dirty(ToolKind::UiScreens));
+    assert_eq!(widget(&mut app, "title").text(), Some("Example OneTwo"));
+
+    // Text the screen refuses (a slot Rust doesn't fill) stops the save
+    // and stays in the field.
+    type_into(&mut app, "title", "Example {nope}");
+    assert!(edit(&mut app, EditAction::Save).unwrap_err().contains("slot"));
+    assert_eq!(app.ui_screens.edit.pending_text().map(|d| d.text.as_str()), Some("Example {nope}"));
+    assert!(std::fs::read_to_string(&path).unwrap().contains("Example OneTwo"));
+}
+
+/// Two screens' `title`s are two fields: what was typed on one is that
+/// screen's edit when another is shown, and the other's field starts
+/// from its own text (finding 2).
+#[test]
+fn a_field_is_its_screens_widget_not_any_widget_of_that_id() {
+    let t = Temp::new("typed-two");
+    let first = shipped(&t, SCREEN);
+    let second = shipped(&t, "account");
+    let mut app = app(&t);
+    edit(&mut app, EditAction::Select(Some("title".into()))).unwrap();
+    type_into(&mut app, "title", "Example One");
+    let pick = show(&mut app, "account");
+    assert_eq!(app.ui_screens.edit.selected.as_deref(), Some("title"));
+    assert_eq!(app.ui_screens.edit.ours.dirty_screens(), [SCREEN], "committed on its own screen");
+    let field = app.ui_screens.edit.text_field(&pick, "title", "Live account");
+    assert_eq!(field.text, "Live account");
+    field.text.push('X');
+    edit(&mut app, EditAction::Save).unwrap();
+    assert!(std::fs::read_to_string(&first).unwrap().contains("Example One"));
+    let text = std::fs::read_to_string(&second).unwrap();
+    assert!(text.contains("Live accountX") && !text.contains("Example"), "{text}");
+}
+
+/// Undo takes back an entered text and one still typed, and the field
+/// shows what came back, as a new field (finding 13).
+#[test]
+fn undo_refills_the_field_with_what_came_back() {
+    let t = Temp::new("typed-undo");
+    let mut app = app(&t);
+    edit(&mut app, EditAction::Select(Some("title".into()))).unwrap();
+    let pick = app.ui_screens.pick.clone().unwrap();
+    type_into(&mut app, "title", "ExampleABC");
+    edit(&mut app, EditAction::CommitText).unwrap();
+    let was = app.ui_screens.edit.text_field(&pick, "title", "ExampleABC").generation;
+    app.dispatch(Action::Undo);
+    assert_eq!(widget(&mut app, "title").text(), Some("Example"));
+    let field = app.ui_screens.edit.text_field(&pick, "title", "Example");
+    assert_eq!(field.text, "Example");
+    assert_ne!(field.generation, was, "a new field, so the window drops what the old one held");
+
+    type_into(&mut app, "title", "ExampleXYZ");
+    assert!(app.can_undo());
+    app.dispatch(Action::Undo);
+    assert_eq!(widget(&mut app, "title").text(), Some("Example"));
+    assert_eq!(app.ui_screens.edit.text_field(&pick, "title", "Example").text, "Example");
+    assert!(!app.tool_dirty(ToolKind::UiScreens));
+    // Escape drops what was typed.
+    type_into(&mut app, "title", "Gone");
+    edit(&mut app, EditAction::DropText).unwrap();
+    assert!(!app.tool_dirty(ToolKind::UiScreens));
+}
+
+/// A file changed on disk under unsaved edits: Revert screen puts back
+/// the disk's doc, not the one first read, and the next save keeps the
+/// change from outside (finding 3).
+#[test]
+fn revert_after_a_change_on_disk_takes_the_disks() {
+    let t = Temp::new("revert-disk");
+    let path = shipped(&t, SCREEN);
+    let mut app = app(&t);
+    edit(&mut app, EditAction::SetText { id: "title".into(), text: "Local draft".into() }).unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(&path, text.replace("\"Example\"", "\"External\"")).unwrap();
+    edit(&mut app, EditAction::Reload).unwrap();
+    assert_eq!(widget(&mut app, "title").text(), Some("Local draft"));
+    assert_eq!(app.ui_screens.edit.ours.changed_on_disk(), [SCREEN]);
+    edit(&mut app, EditAction::Revert(None)).unwrap();
+    assert_eq!(widget(&mut app, "title").text(), Some("External"));
+    assert!(!app.tool_dirty(ToolKind::UiScreens));
+    assert!(app.ui_screens.edit.ours.changed_on_disk().is_empty());
+    edit(&mut app, EditAction::Move { id: "description".into(), dx: 2, dy: 0, merge: false }).unwrap();
+    edit(&mut app, EditAction::Save).unwrap();
+    let saved = std::fs::read_to_string(&path).unwrap();
+    assert!(saved.contains("External") && !saved.contains("Local draft"), "{saved}");
+}
+
+/// Closing UI Screens with two edited screens asks about each file, with
+/// its own Save; Discard then drops only what is left (finding 6).
+#[test]
+fn closing_ui_screens_asks_about_each_edited_file() {
+    use crate::app::Answer;
+    use crate::app::pending_edits::{Item, PendingEdit};
+    let t = Temp::new("close-two");
+    let first = shipped(&t, SCREEN);
+    let second = shipped(&t, "account");
+    let mut app = app(&t);
+    edit(&mut app, EditAction::SetText { id: "title".into(), text: "Example One".into() }).unwrap();
+    show(&mut app, "account");
+    edit(&mut app, EditAction::SetText { id: "title".into(), text: "Live accountX".into() }).unwrap();
+    app.dispatch(Action::CloseDoc(crate::app::Doc::Ui));
+    let rows = app.pending_list().map(|l| l.edits.clone()).expect("held on the list");
+    let screens: Vec<&str> = rows
+        .iter()
+        .filter_map(|e| match e {
+            PendingEdit::Draft(d) => match &d.item {
+                Item::UiScreen { screen } => Some(screen.as_str()),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect();
+    assert_eq!(screens, ["account", SCREEN]);
+    app.save_pending_row(&rows[1]);
+    assert!(std::fs::read_to_string(&first).unwrap().contains("Example One"));
+    assert!(!std::fs::read_to_string(&second).unwrap().contains("Live accountX"));
+    assert_eq!(app.ui_screens.edit.dirty_screens(), ["account"]);
+    assert_eq!(app.pending_list().map(|l| l.edits.len()), Some(1), "account is still asked about");
+    app.resolve(Answer::Discard);
+    assert!(!app.tool_dirty(ToolKind::UiScreens));
+    assert!(std::fs::read_to_string(&first).unwrap().contains("Example One"));
+}
+
+/// File > Save (Cmd+S) on UI Screens is the inspector's Save: on while a
+/// screen of ours is edited or typed into, off once saved, and off with
+/// why when there is no checkout to write into (finding 12).
+#[test]
+fn file_save_saves_the_edited_screens() {
+    use crate::app::Doc;
+    let t = Temp::new("file-save");
+    let path = shipped(&t, SCREEN);
+    let mut app = app(&t);
+    assert!(app.doc_save_action(Doc::Ui).is_none(), "nothing to save yet");
+    edit(&mut app, EditAction::Select(Some("title".into()))).unwrap();
+    type_into(&mut app, "title", "Example Saved");
+    let save = app.doc_save_action(Doc::Ui).expect("an edited screen saves");
+    assert!(matches!(save, Action::UiEdit(EditAction::Save)), "{save:?}");
+    assert_eq!(app.ui_save_off(), None);
+    app.dispatch(save);
+    assert!(std::fs::read_to_string(&path).unwrap().contains("Example Saved"));
+    assert!(app.doc_save_action(Doc::Ui).is_none());
+
+    app.ui_screens.edit.ours.set_checkout(None);
+    edit(&mut app, EditAction::SetText { id: "title".into(), text: "Kept".into() }).unwrap();
+    assert!(app.ui_save_off().is_some_and(|why| why.contains("checkout")));
+}
+
+/// A refused save says the edits stay, not that the edit failed, and the
+/// refusal stays with its screen: another screen shows none (finding 19).
+#[test]
+fn a_refused_save_keeps_its_edits_and_its_screen() {
+    let t = Temp::new("save-refused");
+    let mut app = app(&t);
+    app.ui_screens.edit.ours.set_checkout(None);
+    edit(&mut app, EditAction::SetText { id: "title".into(), text: "Kept".into() }).unwrap();
+    assert!(!app.ui_screens.edit.last_error_saving);
+    let e = edit(&mut app, EditAction::Save).unwrap_err();
+    assert!(e.contains("stay in memory"), "{e}");
+    assert!(app.ui_screens.edit.last_error_saving, "a save's refusal");
+    assert!(app.tool_dirty(ToolKind::UiScreens));
+    show(&mut app, "account");
+    assert_eq!(app.ui_screens.edit.last_error, None, "the refusal was the other screen's");
+    assert!(app.tool_dirty(ToolKind::UiScreens));
+}
+
+/// The tab's unsaved mark is every screen's edits, so its title names the
+/// edited screen when another is shown (finding 20).
+#[test]
+fn the_tab_names_the_edited_screen_when_another_shows() {
+    use crate::app::Doc;
+    let t = Temp::new("tab-title");
+    let mut app = app(&t);
+    edit(&mut app, EditAction::SetText { id: "title".into(), text: "Example One".into() }).unwrap();
+    let edited = app.doc_title(Doc::Ui);
+    assert!(!edited.contains("changed"), "the edited screen is the one shown: {edited}");
+    show(&mut app, "account");
+    let title = app.doc_title(Doc::Ui);
+    assert!(title.starts_with("account / "), "{title}");
+    assert!(title.ends_with(&format!(" · {SCREEN} changed")), "{title}");
+    assert!(app.doc_dirty(Doc::Ui));
+}

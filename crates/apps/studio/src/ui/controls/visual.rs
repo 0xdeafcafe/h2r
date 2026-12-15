@@ -385,8 +385,9 @@ pub fn icon_tabs(ui: &Ui, id: &str, tabs: &[(Mark, &str)], selected: usize) -> O
 }
 
 /// A value set by dragging its bar (`theme::value_bar`): the fill is the
-/// value, the label sits inside, the number shows on hover or drag, and a
-/// double-click types one.
+/// value, the label sits inside, the number shows in the text colour in its
+/// own well at the right (the fill never runs under it), and a double-click
+/// types one.
 pub fn value_bar(ui: &Ui, id: &str, v: &mut f32, width: f32, bar: ValueBar<'_>) -> bool {
     theme::value_bar(ui, id, v, width, bar)
 }
@@ -919,13 +920,13 @@ pub fn size_cell(ui: &Ui, id: &str, text: &str, share: f32, selected: bool, fain
     };
     let tw = theme::caption_width(ui, text);
     theme::caption_text(ui, &dl, [(x + (w - tw) * 0.5).round(), y + 4.0], ink(ui, colour), text);
-    let (bx, by) = (x + 5.0, y + h - 8.0);
+    let (bx, by) = (x + 5.0, y + h - 9.0);
     let span = w - 10.0;
-    dl.add_rect([bx, by], [bx + span, by + 3.0], ink(ui, theme::RULE)).rounding(1.5).filled(true).build();
+    dl.add_rect([bx, by], [bx + span, by + 4.0], ink(ui, theme::RULE)).rounding(2.0).filled(true).build();
     let fill = span * share.clamp(0.0, 1.0);
     if fill > 0.0 {
         let bar = if selected { theme::ACCENT } else if faint { theme::FAINT } else { theme::DIM };
-        dl.add_rect([bx, by], [bx + fill.max(2.0), by + 3.0], ink(ui, bar)).rounding(1.5).filled(true).build();
+        dl.add_rect([bx, by], [bx + fill.max(2.0), by + 4.0], ink(ui, bar)).rounding(2.0).filled(true).build();
     }
     theme::nav_ring(ui);
     record(Kind::Tool, &label);
@@ -950,6 +951,34 @@ pub fn mark_badge(ui: &Ui, mark: Mark, text: &str, colour: [f32; 4]) {
         ink(ui, theme::geo::BADGE_INK),
         text,
     );
+    record(Kind::Readout, text);
+}
+
+/// The width a [`count_badge`] of `text` takes.
+pub fn count_badge_width(ui: &Ui, text: &str) -> f32 {
+    6.0 + 16.0 + 3.0 + theme::caption_width(ui, text) + 7.0
+}
+
+/// A passive count or fact (`39 built-in`): `mark` and `text` in the dim
+/// ink inside a hairline outline, no fill, so it never outweighs a control
+/// beside it. A solid [`mark_badge`] is for a selection or an exceptional
+/// state. Not a control.
+pub fn count_badge(ui: &Ui, mark: Mark, text: &str) {
+    let h = theme::CONTROL_H_COMPACT;
+    let w = count_badge_width(ui, text);
+    let [x, y] = ui.cursor_screen_pos();
+    ui.dummy([w, h]);
+    let dl = theme::paint();
+    dl.add_rect([x + 0.5, y + 1.5], [x + w - 0.5, y + h - 1.5], ink(ui, theme::RULE_STRONG)).rounding(theme::CONTROL_R).build();
+    paint_mark(ui, &dl, mark, [x + 6.0 + 8.0, y + h * 0.5], ink(ui, theme::FAINT));
+    theme::caption_text(
+        ui,
+        &dl,
+        [x + 6.0 + 16.0 + 3.0, y + ((h - theme::CAPTION_SIZE) * 0.5).round() - 1.0],
+        ink(ui, theme::DIM),
+        text,
+    );
+    drop(dl);
     record(Kind::Readout, text);
 }
 

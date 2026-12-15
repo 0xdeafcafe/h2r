@@ -281,8 +281,9 @@ Two answers, in order:
   It's a rotation of the drawn camera only. The guest still reads the same
   input at the same poll, and the next tick's real aim replaces the
   prediction. A mismatch shows as a small correction, never as a simulation
-  change. Mouse look already becomes stick deflection per 1/60 s
-  ([input.md](../../platform/input/input.md)), which keeps the rule a function of input alone.
+  change. Mouse look is a turn of a fixed angle per count applied to the
+  facing in the pad read ([input.md](../../platform/input/input.md#mouse-look)), so its
+  prediction is the pending turn itself.
 
 #### Render thread, frame budget, VRR
 

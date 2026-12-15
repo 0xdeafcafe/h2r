@@ -420,6 +420,11 @@ pub struct Frame {
     pub level_fit: Option<(scenario_edit::geometry::Camera, f32, bool)>,
     /// The World picture's aspect as the last frame drew it.
     pub picture_aspect: Option<f32>,
+    /// The World's viewport or its Outliner had the keys at the last
+    /// frame (`ui.rs` `shortcuts` sets it from the keys' context): the
+    /// keys' and the Edit menu's placement edits need it
+    /// (`App::placement_edit_refusal`).
+    pub placement_keys: bool,
     /// The open level whose scenario the chain has started at.
     pub level_started: Option<String>,
     /// The picked block-out brush as `sync_bench` last saw it.
@@ -428,13 +433,11 @@ pub struct Frame {
     pub map_tags: super::map_tags::MapTags,
     /// The tab the next tag opened from a tag list gets.
     pub tab_open: TabOpen,
-    /// The Map tags column beside a level's tag is hidden (Cmd+L shows it).
-    pub tags_column_hidden: bool,
     /// The tag head's **World beside** switch (`ui/frame.rs`
     /// `parks_home`): unset follows the user's share for the bench.
     pub world_beside: Option<bool>,
-    /// The widths the user dragged (the Map home's tool panel, the Map
-    /// tags column, the tag sheet's Links), kept by the session.
+    /// The widths the user dragged (the Map home's tool panel, the tag
+    /// sheet's Links), kept by the session.
     pub widths: Widths,
     /// The Tags home's Map filter and View by (`ui/library.rs`).
     pub tags_home: TagsHome,
@@ -442,6 +445,12 @@ pub struct Frame {
     /// next draw clears the search, type, origin and map filters (and the
     /// Art bible mode) once.
     pub tags_show_all: bool,
+    /// Home opens on its Set up tag library page next (the Tags home's **Set up
+    /// repository**); `ui/workspace.rs` `first_start` takes it once.
+    pub home_extract: bool,
+    /// Home opens on its Disc and maps page next (Content > Games);
+    /// `ui/workspace.rs` `first_start` takes it once.
+    pub home_maps: bool,
     /// What fills the Tags home beside the tree (`app::tags_side`).
     pub side: super::tags_side::TagsSide,
     /// The layout of the fixed regions (the side panel's edge, whether it
@@ -482,8 +491,6 @@ pub struct Widths {
     pub map_panel: Option<f32>,
     /// The tool panel is folded to its rail of icons.
     pub map_panel_collapsed: bool,
-    /// The Map tags column beside a tag on the Bench.
-    pub tags_column: Option<f32>,
     /// The tag sheet's Links panel.
     pub links: Option<f32>,
     /// The Links panel is folded away.
@@ -498,7 +505,6 @@ impl Widths {
         json!({
             "map_panel": self.map_panel,
             "map_panel_collapsed": self.map_panel_collapsed,
-            "tags_column": self.tags_column,
             "links": self.links,
             "links_hidden": self.links_hidden,
             "drawer": self.drawer,
@@ -510,7 +516,6 @@ impl Widths {
         Self {
             map_panel: width("map_panel"),
             map_panel_collapsed: value["map_panel_collapsed"].as_bool().unwrap_or_default(),
-            tags_column: width("tags_column"),
             links: width("links"),
             links_hidden: value["links_hidden"].as_bool().unwrap_or_default(),
             drawer: width("drawer"),
@@ -606,10 +611,12 @@ pub enum Drawer {
     Patches,
     /// The Halo 1 and Halo 3 conversions (docs/apps/studio/imports.md).
     Imports,
+    /// The work agents left for the owner's verdict (`ui/review.rs`).
+    Review,
 }
 
 impl Drawer {
-    pub const ALL: [Drawer; 5] = [Drawer::Console, Drawer::Problems, Drawer::Jobs, Drawer::Patches, Drawer::Imports];
+    pub const ALL: [Drawer; 6] = [Drawer::Console, Drawer::Problems, Drawer::Jobs, Drawer::Patches, Drawer::Imports, Drawer::Review];
 
     pub fn id(self) -> &'static str {
         match self {
@@ -618,6 +625,7 @@ impl Drawer {
             Drawer::Jobs => "jobs",
             Drawer::Patches => "patches",
             Drawer::Imports => "imports",
+            Drawer::Review => "review",
         }
     }
 
@@ -628,6 +636,7 @@ impl Drawer {
             Drawer::Jobs => "Jobs",
             Drawer::Patches => "Pending edits",
             Drawer::Imports => "Imports",
+            Drawer::Review => "Review",
         }
     }
 

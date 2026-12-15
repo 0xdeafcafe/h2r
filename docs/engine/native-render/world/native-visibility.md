@@ -245,6 +245,7 @@ record has its own encoding and sentinel.
 | Mask | a partly clipped object whose body `+7` has `0x80` takes the next clip mask (`+0xa5e` counts them, the words from `+0xa60`, 16 bytes each) with its cluster's ordinal bit; a listing through another cluster adds its bit. Mask 0 when all 512 are used |
 | Full list | the list holds one fewer than its capacity, but a mask is allocated all the same |
 | Declines | a slot stamped with the epoch, a slot under two salts, an unmapped body, and the sky pass's ordinal for a mask |
+| Stamps | the object visit marks: the epoch is the generation `[0x4de2fc]`, a slot's stamp its mark in the installed array (`sim_objects::marks::current()`, retail's `0x4de300 + 4 · slot`). A slot past the array reads as unstamped and refuses the write (`Layout`); see [object-update.md](../../sim-objects/object-update.md), "Visit marks" |
 | Lights | `lights::gather::gather` over a world whose `stamped` holds the lights whose `+0xc` is the epoch; each listed light is stamped |
 
 ### The light views

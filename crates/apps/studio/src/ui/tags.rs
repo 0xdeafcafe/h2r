@@ -1,9 +1,9 @@
-//! The Tags tool's field and resource windows: the Bench's tag sheet (its
-//! path row, edit line, Links and the form) and its Bytes lens. Actions go through the same navigation and
+//! The Tags tool's field and resource windows: the Bench's tag sheet (a
+//! read-only band when due, the form, the preview and Links) and its Bytes lens. Actions go through the same navigation and
 //! editing commands as the scene inspector.
 use std::{collections::{HashMap, HashSet}, path::PathBuf};
 
-use dear_imgui_rs::{ListClipper, Ui};
+use dear_imgui_rs::{ChildFlags, ListClipper, Ui, WindowFlags};
 use editor_core::tag_bundle;
 use map::{FourCC, TagId};
 use serde_json::Value;
@@ -15,6 +15,7 @@ use crate::app::frame::{Link, Scope, TabOpen};
 use crate::app::graph::Address;
 use crate::app::tag_tree;
 use crate::app::disc::DiscAction;
+use crate::app::shell::Dest;
 use crate::app::{Action, App, NavAction, TagAction, tag_api};
 use crate::fields::{self, PanelState};
 use crate::play::issues::IssueIndex;
@@ -30,6 +31,14 @@ use crate::viewport::Gpu;
 mod disc;
 #[path = "tag_preview.rs"]
 pub(crate) mod preview;
+mod aside;
+pub(in crate::ui) mod drawer;
+pub(crate) mod layout;
+pub(crate) mod outline;
+mod path_bar;
+
+/// The form of a tag whose group has no layout here: what it says, once.
+const NO_LAYOUT: (&str, &str) = ("Studio has no field names for this tag", "Bytes shows it raw.");
 
 /// Resources the inspector lists at most.
 const RESOURCES_SHOWN: usize = 200;
@@ -77,6 +86,31 @@ pub struct TagsUi {
     opening_for_edit: Option<EditScope>,
     /// The folded lists' facts for the tag in front (`more`).
     more: Option<MoreFacts>,
+    /// The Bench head drew the view switch and the search this frame
+    /// (`frame::tag_header`), so the sheet leaves them out. The sheet
+    /// takes it each frame.
+    pub(in crate::ui) in_head: bool,
+    /// Where the last frame drew the page's parts.
+    pub drawn: SheetDrawn,
+    /// Frames left to put a view brought back to the front at its
+    /// scroll ([`TagsUi::show_view`]).
+    restore: u8,
+    /// The second pane's occupant ([`second_pane`]).
+    second: Option<Box<dyn SecondPane>>,
+}
+
+/// Where the last frame drew a tag page's parts, in screen points: what
+/// its layout tests read.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SheetDrawn {
+    /// The head's top edge: the page's top.
+    pub top: f32,
+    /// The head's bottom edge.
+    pub bottom: f32,
+    /// The write chip's rectangle (`[x0, y0, x1, y1]`) and its words.
+    pub chip: Option<([f32; 4], String)>,
+    /// The top of the form's first row, or of the first hit of a search.
+    pub first_row: Option<f32>,
 }
 
 struct EditScope {
@@ -95,9 +129,9 @@ impl TagsUi {
         })
     }
 
-    /// The scope chip's click: the link in front takes `scope`, and the
+    /// A scope picked in the head's **Tag actions** menu: the link in front takes `scope`, and the
     /// tag keeps it for the package while the map is open.
-    fn set_scope(&mut self, app: &mut App, key: &TagKey, scope: Scope) {
+    pub(in crate::ui) fn set_scope(&mut self, app: &mut App, key: &TagKey, scope: Scope) {
         let address = Address::tag(key);
         if let Some(link) = app.frame.chain.cursor.and_then(|i| app.frame.chain.links.get_mut(i))
             && link.address == address
@@ -160,18 +194,10 @@ impl TagsUi {
     }
 }
 
-fn scope_glyph(scope: &Scope) -> &'static str {
-    if matches!(scope, Scope::Everywhere) { icon::LAYERS } else { icon::MAP }
-}
-
-/// The Bench head already spells out the scope and the write target.
-fn scope_chip(ui: &Ui, app: &mut App, st: &mut TagsUi, key: &TagKey, scope: &Scope) {
-    let on = matches!(scope, Scope::Everywhere);
-    let glyph = scope_glyph(scope);
-    let clicked = super::controls::filter_chip(ui, Some((glyph, theme::DIM)), scope.label(), "tag-scope", on);
-    if !clicked && !ui.is_item_hovered() {
-        return;
-    }
+/// Where this tag's edits reach, as the Bench head's **Tag actions** menu
+/// offers it: this scenario only, or every map that uses the tag. The
+/// write chip names the choice; a pick sets it for the tag in front.
+pub(in crate::ui) fn scope_items(ui: &Ui, app: &mut App, st: &mut TagsUi, key: &TagKey, scope: &Scope) {
     let package = app.patch_package(None);
     let here = app.loaded_map().map(str::to_owned);
     let maps = match app.index().ok().and_then(|ix| ix.reach(&Address::tag(key))).map(|m| m.len()) {
@@ -179,28 +205,24 @@ fn scope_chip(ui: &Ui, app: &mut App, st: &mut TagsUi, key: &TagKey, scope: &Sco
         Some(n) => format!("{n} maps"),
         None => "the maps".to_owned(),
     };
-    let (next, tip) = match (scope, &here) {
-        (Scope::Level(m), _) => (
-            Some(Scope::Everywhere),
-            format!(
-                "This scenario: edits to this tag apply to {m} only. They are kept in {package} as a patch for {m}.\n\
-                 Click to apply them to every map that uses the tag ({maps})."
-            ),
-        ),
-        (Scope::Everywhere, Some(m)) => (
-            Some(Scope::Level(m.clone())),
-            format!(
-                "All scenarios: edits to this tag apply to every map that uses it ({maps}). They are kept in {package}.\n\
-                 Click to apply them to {m} only."
-            ),
-        ),
-        (Scope::Everywhere, None) => (
-            None,
-            format!("All scenarios: edits to this tag apply to every map that uses it ({maps}). They are kept in {package}."),
-        ),
+    let level = match (scope, &here) {
+        (Scope::Level(m), _) => Some(m.clone()),
+        (Scope::Everywhere, m) => m.clone(),
     };
-    ui.set_item_tooltip(&tip);
-    if clicked && let Some(next) = next {
+    let mut pick = None;
+    if let Some(m) = &level {
+        let on = matches!(scope, Scope::Level(_));
+        if ui.selectable_config(format!("{} This scenario only###tag-scope-level", icon::MAP)).selected(on).build() && !on {
+            pick = Some(Scope::Level(m.clone()));
+        }
+        ui.set_item_tooltip(format!("Edits to this tag apply to {m} only. They are kept in {package} as a patch for {m}."));
+    }
+    let on = matches!(scope, Scope::Everywhere);
+    if ui.selectable_config(format!("{} All scenarios###tag-scope-all", icon::LAYERS)).selected(on).build() && !on {
+        pick = Some(Scope::Everywhere);
+    }
+    ui.set_item_tooltip(format!("Edits to this tag apply to every map that uses it ({maps}). They are kept in {package}."));
+    if let Some(next) = pick {
         st.set_scope(app, key, next);
     }
 }
@@ -216,54 +238,100 @@ fn clipped_rows(ui: &Ui, len: usize, mut draw: impl FnMut(usize)) {
 }
 
 /// The sheet's width from which the aside (preview, Links, history)
-/// stands beside the form instead of over it.
-const WIDE: f32 = 760.0;
-/// The aside's width on a wide sheet before it is dragged: its least and most.
-const ASIDE: (f32, f32) = (240.0, 340.0);
-/// A dragged aside's floor, and the form's beside it.
-const ASIDE_MIN: f32 = 200.0;
-const FORM_MIN: f32 = 380.0;
-/// The grip between the form and the aside.
-const GRIP: f32 = 8.0;
+/// stands beside the form; under it the aside's parts open in a drawer
+/// over the form (`layout::Class`).
+pub(in crate::ui) const WIDE: f32 = layout::MEDIUM_FROM;
 
-/// The form and the aside side by side with a grip between them. Each
-/// takes the whole height left in the panel and scrolls on its own (one
-/// point short of it, so the panel itself never scrolls): `body` draws
-/// pane 0, `left` wide, then pane 1 in the rest. The aside's width while
-/// the grip is dragged.
-fn form_and_aside(ui: &Ui, left: f32, mut body: impl FnMut(usize)) -> Option<f32> {
-    let height = (ui.content_region_avail()[1] - 1.0).max(ui.text_line_height_with_spacing() * 8.0);
-    let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
-    theme::inset_pane(ui, "##tag-form", [left, height], || body(0));
-    ui.same_line_with_spacing(0.0, 0.0);
-    ui.invisible_button("##tag-aside-grip", [GRIP, height]);
+/// Frames a view brought back to the front sets its panes' scroll for:
+/// a pane's scroll is clamped to the last frame's content, which was the
+/// other tab's.
+const RESTORE_FRAMES: u8 = 3;
+
+/// What fills the second pane of a page 1700 points wide and up: Compare,
+/// the Changes table or a pinned tag (docs/apps/studio/tag-editing.md,
+/// "The tag sheet"). The page hosts it; the lanes that build those fill it.
+pub trait SecondPane {
+    /// Its id in `tag.view`'s panes.
+    fn id(&self) -> &'static str;
+    fn draw(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>);
+}
+
+/// The second pane's occupant for the tab in front; none leaves the room
+/// to the form.
+pub fn second_pane(st: &mut TagsUi) -> Option<&mut (dyn SecondPane + 'static)> {
+    st.second.as_deref_mut()
+}
+
+impl TagsUi {
+    /// Bring the view of the tag at `address` to the front: the view in
+    /// front is parked with its tab (its search, open bars, selection and
+    /// open elements), and the tag's own view is put back, or a fresh one
+    /// for a tag not seen (`app::tag_view`). Called by the head and the
+    /// page each frame; only a change of tag does anything.
+    pub(in crate::ui) fn show_view(&mut self, app: &mut App, address: &str) {
+        if app.tag_views.live.address == address {
+            return;
+        }
+        self.panel.store(app);
+        let out = (app.tag_fields.take_view(), self.panel.take_view(), self.focus.take());
+        let Some((settings, panel, focus)) = app.tag_views.switch(address, out) else { return };
+        app.tag_fields.put_view(settings);
+        self.panel.put_view(panel);
+        self.panel.reread_settings(app);
+        self.focus = focus;
+        self.restore = RESTORE_FRAMES;
+    }
+}
+
+/// Take the form to the field or list at `path` of `id`: through the
+/// navigation on the open map, the Disc browser on a browsed one.
+pub(in crate::ui) fn go_to(app: &App, id: TagId, path: &str, actions: &mut Vec<Action>) {
+    match app.browsing() {
+        Some(map) => actions.push(Action::Disc(DiscAction::Open { map: map.to_owned(), tag: id, field: Some(path.to_owned()) })),
+        None => actions.push(Action::Navigate(NavAction::Go { tag: id, path: Some(path.to_owned()), element: None })),
+    }
+}
+
+/// A vertical grip `h` high at screen `[x, y]` between two panes: the
+/// pointer's x while it is dragged.
+fn grip(ui: &Ui, id: &str, [x, y]: [f32; 2], h: f32) -> Option<f32> {
+    ui.set_cursor_screen_pos([x, y]);
+    ui.invisible_button(id, [layout::GRIP, h.max(1.0)]);
     let active = ui.is_item_active();
     let hot = active || ui.is_item_hovered();
     if hot {
         ui.set_mouse_cursor(Some(dear_imgui_rs::MouseCursor::ResizeEW));
     }
-    let (min, max) = (ui.item_rect_min(), ui.item_rect_max());
-    let x = ((min[0] + max[0]) * 0.5).round();
-    theme::splitter_line(&ui.get_window_draw_list(), [x, min[1]], [x, max[1]], hot, active);
-    let dragged = (active && ui.is_mouse_dragging(dear_imgui_rs::MouseButton::Left))
-        .then(|| right - ui.io().mouse_pos()[0] - GRIP * 0.5);
-    ui.same_line_with_spacing(0.0, 0.0);
-    theme::inset_pane(ui, "##tag-aside", [0.0, height], || body(1));
-    dragged
+    let mid = (x + layout::GRIP * 0.5).round();
+    theme::splitter_line(&ui.get_window_draw_list(), [mid, y], [mid, y + h], hot, active);
+    (active && ui.is_mouse_dragging(dear_imgui_rs::MouseButton::Left)).then(|| ui.io().mouse_pos()[0])
+}
+
+/// One pane of the page at screen `at`, `size`, scrolling on its own: its
+/// scroll is put back while `restore` and kept in `scroll` otherwise.
+fn pane(ui: &Ui, id: &str, at: [f32; 2], size: [f32; 2], restore: bool, scroll: &mut f32, body: impl FnOnce()) {
+    theme::placed_pane(ui, id, at, size, WindowFlags::empty(), ChildFlags::ALWAYS_USE_WINDOW_PADDING, || {
+        if restore {
+            ui.set_scroll_y(*scroll);
+        }
+        body();
+        if !restore {
+            *scroll = ui.scroll_y();
+        }
+    });
 }
 
 /// The selected tag's sheet (docs/apps/studio/tag-editing.md, "The tag
-/// sheet"). The Bench head names the tag with its type chip; the sheet
-/// goes on with the path row (the path cut in the middle, Copy, the size,
-/// the group's own editor and **Tag**), the edit line (where edits go and
-/// the scope chip, then a status chip only when the tag is not plainly
-/// editable: **Read only** says why once, in its tooltip), then the form,
-/// editable at once. A
-/// wide sheet puts the preview, Links and the history beside the form; a
-/// narrow one stacks the preview and Links above it and the history under
-/// it. Export, import and favourites are on the **Tag** menu. A group with
-/// a tag view shows its tab too (`fields::rich`), drawn with the GPU for
-/// its pictures.
+/// sheet"). The Bench head names the tag, says where edits go on its write
+/// chip, and holds the view switch, the one search and the **Tag actions**
+/// menu (`frame::tag_header`). Under it the path bar names where the form
+/// is, pinned, then the body by the page's width (`layout`): the outline,
+/// the form, the second pane and the aside, each scrolling on its own; on
+/// a narrow page the form alone, the aside's parts in a drawer over its
+/// right edge. A tag that cannot be edited here says why, whole, on a band
+/// above the form. A group with a tag view draws it in place of the form
+/// when the view switch picks it (`fields::rich`), with the GPU for its
+/// pictures. Each tab keeps its own view (`TagsUi::show_view`).
 #[allow(clippy::too_many_arguments)]
 pub fn fields(
     ui: &Ui,
@@ -275,6 +343,8 @@ pub fn fields(
     pictures: &mut MapListUi,
     actions: &mut Vec<Action>,
 ) {
+    let in_head = std::mem::take(&mut st.in_head);
+    st.drawn.first_row = None;
     let doc = app.shown_tags();
     let Some(id) = doc.selected else {
         states::panel(ui, app, Panel::Inspector);
@@ -288,124 +358,207 @@ pub fn fields(
     st.header = heading.probe_lines();
     let key = TagKey::new(t.group, &t.name);
     let address = Address::tag(&key);
+    st.show_view(app, &address.to_string());
     if t.access == Access::Edit && app.browsing().is_none() {
         st.keep_scope(app, &key);
     }
     let width = ui.content_region_avail()[0];
-    path_row(ui, app, st, &t, &heading, &key, dialogs, actions);
-    let status = heading.draw_status(ui);
-    if t.access != Access::Edit || app.browsing().is_some() {
-        edit_elsewhere(ui, app, st, &key, status, actions);
-    }
+    access_band(ui, app, st, &t, &key, actions);
     let sound = matches!(&t.group.0, b"snd!" | b"lsnd");
-    if width >= WIDE && app.frame.widths.links_hidden {
-        tag_fields(ui, fonts, app, st, dialogs, gpu, pictures, actions);
-    } else if width >= WIDE {
-        // The aside keeps the width it was dragged to (`Frame::widths`).
-        let most = (width - FORM_MIN - GRIP).max(ASIDE_MIN);
-        let aside_w = app.frame.widths.links.unwrap_or((width * 0.26).clamp(ASIDE.0, ASIDE.1)).clamp(ASIDE_MIN, most);
-        let dragged = form_and_aside(ui, width - aside_w - GRIP, |pane| {
-            if pane == 0 {
-                tag_fields(ui, fonts, app, st, dialogs, gpu, pictures, actions);
-                return;
+    // The outline and the path bar follow the field form, not a group's
+    // own editor or a tag with no layout.
+    let form = !matches!(t.access, Access::None(_))
+        && coverage(app.shown_tags(), id).is_some()
+        && fields::rich::tag_view(t.group, fields::rich::tab(t.group, &st.panel.settings.tab)).is_none();
+    let restore = st.restore > 0;
+    st.restore = st.restore.saturating_sub(1);
+    let ask = layout::Ask {
+        widths: app.tag_views.live.widths,
+        aside: !app.frame.widths.links_hidden,
+        second: st.second.is_some(),
+        drawer: app.tag_views.live.drawer.is_some(),
+    };
+    let mut panes = layout::panes(width, ask);
+    if !form && let Some(o) = panes.outline.take() {
+        panes.form = layout::Span { x: 0.0, w: panes.form.end() - o.x };
+    }
+    let narrow = panes.class == layout::Class::Narrow;
+    let mut drawn = crate::app::tag_view::PaneRects::default();
+    if form {
+        let [x, y] = ui.cursor_screen_pos();
+        let row = theme::control_h();
+        ui.set_cursor_screen_pos([x, y + ((layout::PATH_BAR_H - row) * 0.5).round()]);
+        path_bar::draw(ui, app, st, id, narrow, actions);
+        drawn.path_bar = Some([x, y, x + width, y + layout::PATH_BAR_H]);
+        ui.set_cursor_screen_pos([x, y + layout::PATH_BAR_H]);
+    }
+    let [ox, oy] = ui.cursor_screen_pos();
+    let height = (ui.content_region_avail()[1] - 1.0).max(ui.text_line_height_with_spacing() * 8.0);
+    let rect = |s: layout::Span| [ox + s.x, oy, ox + s.end(), oy + height];
+    // The hit list stands in the outline column while it has one (the
+    // seam the field search fills, `outline::results`), else in the form.
+    let filtering = !st.panel.settings.search.is_empty() || st.panel.settings.changed;
+    let hits_in_form = filtering && panes.outline.is_none();
+    let mut scroll = app.tag_views.live.scroll;
+    if let Some(o) = panes.outline {
+        pane(ui, "##tag-outline", [ox + o.x, oy], [o.w, height], restore, &mut scroll.outline, || {
+            if !outline::results(ui, app, st, id, actions) {
+                outline::draw(ui, app, st, id, actions);
             }
-            let edge = ui.content_region_avail()[0];
-            let well = preview::Visual::well_height(edge);
-            st.visual.draw_in_well(ui, app, &key, gpu, pictures, "tag-form", well);
-            if sound {
-                st.sound.draw(ui, app, id, t.group.0 == *b"lsnd");
-            }
-            links(ui, app, st, &address, t.id, LINK_ROWS.0, actions);
-            more(ui, app, st, &t, actions);
         });
-        if let Some(w) = dragged {
-            app.frame.widths.links = Some(w.clamp(ASIDE_MIN, most));
+        drawn.outline = Some(rect(o));
+        if let Some(x) = grip(ui, "##tag-outline-grip", [ox + o.end(), oy], height) {
+            let (lo, hi) = layout::OUTLINE_RANGE;
+            app.tag_views.live.widths.outline = Some((x - ox).clamp(lo, hi));
         }
-    } else {
-        let well = preview::Visual::well_height(ui.content_region_avail()[0]);
-        st.visual.draw_in_well(ui, app, &key, gpu, pictures, "tag-form", well);
-        if sound {
-            st.sound.draw(ui, app, id, t.group.0 == *b"lsnd");
+    }
+    let f = panes.form;
+    pane(ui, "##tag-form", [ox + f.x, oy], [f.w, height], restore, &mut scroll.form, || {
+        tag_fields(ui, fonts, app, st, dialogs, gpu, pictures, in_head, hits_in_form, actions);
+    });
+    drawn.form = Some(rect(f));
+    if let Some(s) = panes.second
+        && let Some(second) = second_pane(st)
+    {
+        theme::placed_pane(ui, "##tag-second", [ox + s.x, oy], [s.w, height], WindowFlags::empty(), ChildFlags::ALWAYS_USE_WINDOW_PADDING, || {
+            second.draw(ui, app, actions);
+        });
+        drawn.second = Some(rect(s));
+    }
+    if let Some(a) = panes.aside {
+        if let Some(x) = grip(ui, "##tag-aside-grip", [ox + a.x - layout::GRIP, oy], height) {
+            let (lo, hi) = layout::ASIDE_RANGE;
+            app.tag_views.live.widths.aside = Some((ox + width - x).clamp(lo, hi));
         }
-        tag_fields(ui, fonts, app, st, dialogs, gpu, pictures, actions);
-        links(ui, app, st, &address, t.id, LINK_ROWS.1, actions);
-        more(ui, app, st, &t, actions);
+        pane(ui, "##tag-aside", [ox + a.x, oy], [a.w, height], restore, &mut scroll.aside, || {
+            aside::draw(ui, app, st, &t, &key, gpu, pictures, sound, LINK_ROWS.0, actions);
+        });
+        drawn.aside = Some(rect(a));
+    }
+    if let Some(d) = panes.drawer
+        && let Some(part) = app.tag_views.live.drawer
+    {
+        theme::placed_pane(ui, "##tag-drawer", [ox + d.x, oy], [d.w, height], WindowFlags::empty(), ChildFlags::ALWAYS_USE_WINDOW_PADDING | ChildFlags::BORDERS, || {
+            drawer::draw(ui, app, st, part, &t, &key, gpu, pictures, sound, actions);
+        });
+        drawn.drawer = Some(rect(d));
+        if ui.is_key_pressed(dear_imgui_rs::Key::Escape) && !ui.io().want_text_input() {
+            app.tag_views.live.drawer = None;
+        }
+    }
+    // Where the form is: its topmost visible row, for the path bar, and
+    // the selection's address (`tag.view`).
+    let region = st.panel.selected.as_ref().map(|s| crate::app::byte_map::region_of(app.shown_tags(), s.tag));
+    let view = &mut app.tag_views.live;
+    if !restore {
+        view.scroll = scroll;
+    }
+    view.drawn = drawn;
+    view.class = panes.class.id();
+    if form && !hits_in_form {
+        let top = st
+            .panel
+            .drawn_y
+            .iter()
+            .position(|y| *y >= oy - 1.0)
+            .and_then(|i| st.panel.drawn.get(i))
+            .map(|d| d.path.clone());
+        if top.is_some() || st.panel.drawn.is_empty() {
+            view.top_row = top;
+        }
+    }
+    view.selected = st.panel.selected.as_ref().map(|s| {
+        let len = s.layout.fields.iter().find(|g| s.at + g.offset == s.address).map_or(0, |g| g.kind.width());
+        crate::app::field_addr::FieldAddr {
+            tag: s.tag,
+            path: crate::app::field_addr::FieldPath::new(s.path.clone()),
+            region: region.unwrap_or_default(),
+            at: s.address,
+            len,
+        }
+    });
+}
+
+/// Why this tag cannot be edited here, whole on a band over the form (the
+/// head's write chip says **Read only** and keeps the reason in its
+/// tooltip), then **Edit in a map** where a map can write it. A browsed
+/// map's tag has no band: the chip names the map browsed.
+fn access_band(ui: &Ui, app: &mut App, st: &mut TagsUi, t: &TagEntry, key: &TagKey, actions: &mut Vec<Action>) {
+    let browsing = app.browsing().is_some();
+    match &t.access {
+        Access::Edit => {}
+        Access::Read(_) if browsing => {}
+        Access::Read(why) => {
+            super::controls::view_state(ui, super::controls::ViewState::ReadOnly, "Read only here", why, None);
+            if *why == crate::app::tag_doc::TOO_SHORT {
+                related_editable(ui, app, t);
+            }
+        }
+        Access::None(why) => {
+            super::controls::view_state(ui, super::controls::ViewState::ReadOnly, "Not editable here", why, None);
+        }
+    }
+    if t.access != Access::Edit || browsing {
+        edit_elsewhere(ui, app, st, key, actions);
     }
 }
 
-/// The sheet's first row: the size, the unsaved count and the BSP; at the
-/// right the scope switch, preview toggle and **Tag**. The Bench head has the path.
-#[allow(clippy::too_many_arguments)]
-fn path_row(
-    ui: &Ui,
-    app: &mut App,
-    st: &mut TagsUi,
-    t: &TagEntry,
-    heading: &TagHeader<'_>,
-    key: &TagKey,
-    dialogs: bool,
-    actions: &mut Vec<Action>,
-) {
-    let mut facts = vec![crate::app::map_tags::size_text(t.size)];
-    facts.extend(heading.unsaved.iter().chain(&heading.bsp).cloned());
-    ui.align_text_to_frame_padding();
-    ui.text_disabled(facts.join(" \u{b7} "));
-    // The developer facts: the datum, the address and the layout's coverage.
-    if ui.is_item_hovered() {
-        let mut dev = format!("Datum {:#010x}, at {:#010x}, {} bytes", t.id.0, t.address, t.size);
-        if let Some(line) = coverage(app.shown_tags(), t.id) {
-            dev = format!("{dev} \u{b7} {line}");
-        }
-        ui.set_item_tooltip(dev);
+/// Whether `other` sits beside `this` by path: the same leaf name, a leaf
+/// that extends it (`flag_base_bump`), or the same folder. Where to edit an
+/// object whose own layout blocks it: its model, shaders and bitmaps.
+pub(crate) fn related_path(this: &str, other: &str) -> bool {
+    fn split(p: &str) -> (&str, &str) {
+        p.rsplit_once('\\').unwrap_or(("", p))
     }
-    // All dedicated editors have a lens tab. Only the scenario itself
-    // opens outside that set of tabs, in the World view.
-    let address = Address::tag(key);
-    let current = app.frame.chain.current().filter(|l| l.address == address);
-    let scope = current.filter(|_| t.access == Access::Edit && app.browsing().is_none()).map(|l| l.scope.clone());
-    let scenario = key.group.0 == *b"scnr" && current.is_some_and(|l| l.lens != "primary");
-    let wide = ui.content_region_avail()[0] >= WIDE;
-    let gap = ui.clone_style().item_spacing()[0];
-    // menu_width includes the trailing gap, which is the gap to the previous item here.
-    let menu = super::controls::menu_width(ui, "Tag");
-    let scope_width = scope.as_ref().map(|scope| {
-        super::controls::filter_chip_width(ui, Some(scope_glyph(scope)), scope.label())
-    });
-    let mut width = menu + scope_width.map_or(0.0, |w| w + gap);
-    if scenario {
-        width += theme::action_width(ui, "Open scenario", theme::ButtonKind::Secondary) + gap;
+    let ((dir, leaf), (other_dir, other_leaf)) = (split(this), split(other));
+    let (leaf, other_leaf) = (leaf.to_ascii_lowercase(), other_leaf.to_ascii_lowercase());
+    other_leaf == leaf
+        || other_leaf.starts_with(&format!("{leaf}_"))
+        || (!dir.is_empty() && other_dir.eq_ignore_ascii_case(dir))
+}
+
+/// The most related tags the band lists.
+const RELATED_SHOWN: usize = 8;
+
+/// Under a band whose reason is the layout (`tag_doc::TOO_SHORT`): the
+/// editable tags beside this one by path (`related_path`), each opening
+/// as a tag list's click does.
+fn related_editable(ui: &Ui, app: &mut App, t: &TagEntry) {
+    let related: Vec<(String, String)> = app
+        .shown_tags()
+        .tags()
+        .iter()
+        .filter(|o| o.id != t.id && o.access == Access::Edit && !o.name.starts_with('#') && related_path(&t.name, &o.name))
+        .take(RELATED_SHOWN)
+        .map(|o| (Address::tag(&TagKey::new(o.group, &o.name)).to_string(), format!("{}  \u{b7}  {}", o.group_label(), o.name)))
+        .collect();
+    if related.is_empty() {
+        return;
     }
-    if wide {
-        width += theme::control_h() + gap;
+    super::controls::note(ui, "Editable tags beside it:", None);
+    let mut open = None;
+    for (i, (address, label)) in related.iter().enumerate() {
+        if ui.selectable_config(format!("{label}##tag-related-{i}")).build() {
+            open = Some(address.clone());
+        }
     }
-    let room = ui.content_region_avail()[0];
-    if ui.item_rect_max()[0] + width <= ui.cursor_screen_pos()[0] + room {
-        ui.same_line_with_pos(ui.cursor_pos()[0] + room - width + gap);
+    if let Some(address) = open {
+        let map = crate::app::places::here_map(app);
+        super::library::open_editor(app, &address, map.as_deref());
     }
-    super::controls::action_group(ui, |row| {
-        if let (Some(scope), Some(size)) = (&scope, scope_width) {
-            row.item(size, |ui| scope_chip(ui, app, st, key, scope));
-        }
-        if scenario && row.action_off("Open scenario", "tag-open-scenario", None) {
-            if let Some(map) = app.browsing() {
-                actions.push(Action::SelectMap(map.into()));
-            } else if let Some(link) = app.frame.chain.cursor.and_then(|i| app.frame.chain.links.get_mut(i)) {
-                link.lens = "primary".into();
-            }
-        }
-        if wide {
-            let hidden = &mut app.frame.widths.links_hidden;
-            let (id, tip, dir) = if *hidden {
-                ("tag-aside-show", "Show the preview and Links", theme::Chevron::Left)
-            } else {
-                ("tag-aside-hide", "Fold the preview and Links away", theme::Chevron::Right)
-            };
-            if row.item(theme::control_h(), |ui| theme::chevron_button(ui, id, tip, dir)) {
-                *hidden = !*hidden;
-            }
-        }
-        row.item(menu - gap, |ui| tag_menu(ui, app, st, t, dialogs, actions));
-    });
+}
+
+/// The tag's facts for the head's **Tag actions** menu: its size and its
+/// BSP, and the developer facts for that line's tooltip (the datum, the
+/// address and the layout's coverage).
+pub(in crate::ui) fn facts(app: &App, t: &TagEntry) -> (String, String) {
+    let mut words = vec![crate::app::map_tags::size_text(t.size)];
+    words.extend(tag_tree::bsp_label(t));
+    let mut dev = format!("Datum {:#010x}, at {:#010x}, {} bytes", t.id.0, t.address, t.size);
+    if let Some(line) = coverage(app.shown_tags(), t.id) {
+        dev = format!("{dev} \u{b7} {line}");
+    }
+    (words.join(" \u{b7} "), dev)
 }
 
 /// What the sheet's folded lists hold for the tag in front, read once a
@@ -418,7 +571,7 @@ struct MoreFacts {
 
 /// Under the form or the aside: History and Resources, lists that fold. A
 /// list with nothing in it is not drawn; the datum and the address are in
-/// the size's tooltip on the path row.
+/// the tooltip of the head menu's facts line (`facts`).
 fn more(ui: &Ui, app: &mut App, st: &mut TagsUi, t: &TagEntry, actions: &mut Vec<Action>) {
     let set = app.package_set();
     let map = app.shown_map_name().or_else(|| app.session.map_name()).map(str::to_owned);
@@ -454,10 +607,10 @@ fn more(ui: &Ui, app: &mut App, st: &mut TagsUi, t: &TagEntry, actions: &mut Vec
     }
 }
 
-fn tag_menu(ui: &Ui, app: &mut App, st: &mut TagsUi, t: &TagEntry, dialogs: bool, actions: &mut Vec<Action>) {
-    let Some(_menu) = super::controls::menu(ui, "Tag", "tag-more", "Favourite, export and import") else {
-        return;
-    };
+/// The tag's own items of the head's **Tag actions** menu: favourite,
+/// export (with or without what it references and its resource bytes) and
+/// import over it.
+pub(in crate::ui) fn tag_menu_items(ui: &Ui, app: &mut App, st: &mut TagsUi, t: &TagEntry, dialogs: bool, actions: &mut Vec<Action>) {
     let pinned = app.tag_is_favourite(t.id);
     if ui.selectable_config(if pinned { "Remove favourite" } else { "Add favourite" }).build() {
         actions.push(Action::Disc(DiscAction::Favourite { tag: t.id, on: !pinned }));
@@ -488,7 +641,7 @@ fn tag_menu(ui: &Ui, app: &mut App, st: &mut TagsUi, t: &TagEntry, dialogs: bool
 /// **Edit in a map**, for a tag this sheet may not write. The menu lists
 /// maps that hold it, and every map at once. A pick opens that map with
 /// the tag's tab in front, its scope set (`TagsUi::follow_edit_scope`).
-fn edit_elsewhere(ui: &Ui, app: &mut App, st: &mut TagsUi, key: &TagKey, inline: bool, actions: &mut Vec<Action>) {
+fn edit_elsewhere(ui: &Ui, app: &mut App, st: &mut TagsUi, key: &TagKey, actions: &mut Vec<Action>) {
     if key.group.0 == *b"scnr" {
         return;
     }
@@ -497,9 +650,6 @@ fn edit_elsewhere(ui: &Ui, app: &mut App, st: &mut TagsUi, key: &TagKey, inline:
     let total = maps.len();
     maps.retain(|name| !crate::app::tag_browse::opens_as_tags(name));
     let Some(home) = maps.first().cloned() else { return };
-    if inline {
-        super::controls::same_line_if_fits(ui, "Edit in a map");
-    }
     let Some(_menu) = super::controls::menu(ui, "Edit in a map", "tag-edit-in", "Open a map that holds this tag, to edit it there") else {
         return;
     };
@@ -543,6 +693,9 @@ struct LinkRow {
     note: Option<String>,
     tip: String,
     target: LinkTarget,
+    /// The links this row stands for: the same tag through the same field
+    /// is one row ([`merge_same`]).
+    times: usize,
 }
 
 /// One kind of link, with the count the Index or graph has for it.
@@ -574,10 +727,58 @@ fn index_rows(groups: &[Value], edges: &[&str], doc: &TagDoc) -> (usize, Vec<Lin
                 note,
                 tip: target.to_string(),
                 target: LinkTarget::Node(target),
+                times: 1,
             });
         }
     }
     (count, rows)
+}
+
+/// One row for the links that reach the same tag through the same field
+/// (the same tip): the row counts them instead of repeating its line.
+fn merge_same(rows: Vec<LinkRow>) -> Vec<LinkRow> {
+    let mut out: Vec<LinkRow> = Vec::with_capacity(rows.len());
+    for row in rows {
+        if let Some(same) = out.iter_mut().find(|r| r.tip == row.tip) {
+            same.times += row.times;
+        } else {
+            out.push(row);
+        }
+    }
+    out
+}
+
+/// One row per destination: the links that reach the same tag through
+/// different fields stand on one row, its fields joined under it
+/// (`predicted_resources[1, 5, 9]`, `aside::join_paths`).
+fn by_destination(rows: Vec<LinkRow>) -> Vec<LinkRow> {
+    let key = |t: &LinkTarget| match t {
+        LinkTarget::Disc { map, tag, .. } => format!("{map}#{tag}"),
+        LinkTarget::Node(a) => a.to_string(),
+    };
+    let mut out: Vec<(String, LinkRow, Vec<String>)> = Vec::with_capacity(rows.len());
+    for row in rows {
+        let k = key(&row.target);
+        match out.iter_mut().find(|(at, ..)| *at == k) {
+            Some((_, same, notes)) => {
+                same.times += row.times;
+                notes.extend(row.note);
+            }
+            None => {
+                let notes = row.note.clone().into_iter().collect();
+                out.push((k, row, notes));
+            }
+        }
+    }
+    out.into_iter()
+        .map(|(_, mut row, notes)| {
+            if notes.len() > 1 {
+                let paths: Vec<&str> = notes.iter().map(String::as_str).collect();
+                row.note = Some(aside::join_paths(&paths));
+            }
+            row
+        })
+        .collect()
 }
 
 /// The graph's rows: each target and the field the link goes through. An
@@ -595,6 +796,7 @@ fn disc_rows(links: &[disc::DiscLink], incoming: bool) -> Vec<LinkRow> {
                 tag: l.tag,
                 field: if incoming { l.focus.clone() } else { None },
             },
+            times: 1,
         })
         .collect()
 }
@@ -651,7 +853,11 @@ fn links(ui: &Ui, app: &mut App, st: &mut TagsUi, address: &Address, tag: TagId,
     let groups: Vec<LinkGroup> = kinds
         .into_iter()
         .filter(|(_, _, (count, rows))| *count > 0 || !rows.is_empty())
-        .map(|(id, label, (count, rows))| LinkGroup { id, label, count: count.max(rows.len()), rows })
+        .map(|(id, label, (count, rows))| {
+            let rows = by_destination(merge_same(rows));
+            let listed = rows.iter().map(|r| r.times).sum::<usize>();
+            LinkGroup { id, label, count: count.max(listed), rows }
+        })
         .collect();
     if groups.is_empty() {
         let none = if st.links.as_ref().is_some_and(|(_, d)| d.is_some()) {
@@ -691,18 +897,20 @@ fn links(ui: &Ui, app: &mut App, st: &mut TagsUi, address: &Address, tag: TagId,
     }
     let mut open = None;
     for g in groups.iter().filter(|g| st.links_only.is_none_or(|id| id == g.id)) {
-        theme::list_caption(ui, &format!("{} {}", g.label, g.count));
+        // The chip above carries the total: the caption names the kind.
+        theme::list_caption(ui, g.label);
         let all = st.links_only.is_some() || st.links_open.contains(g.id);
         let shown = if all { g.rows.len() } else { g.rows.len().min(rows) };
         for (i, row) in g.rows[..shown].iter().enumerate() {
             let row_id = format!("{}-{i}", g.id);
             let _id = ui.push_id(row_id.as_str());
+            let label = link_label(ui, row, g.rows.iter().filter(|r| r.name == row.name).count() > 1);
             let tree = theme::TreeRow {
                 depth: 0,
                 open: None,
                 selected: false,
                 icon: Some(row.glyph),
-                label: &row.name,
+                label: &label,
                 note: row.note.as_deref(),
                 trailing: None,
             };
@@ -728,13 +936,29 @@ fn links(ui: &Ui, app: &mut App, st: &mut TagsUi, address: &Address, tag: TagId,
         {
             st.links_open.insert(g.id);
         }
-        if all && g.count > g.rows.len() {
-            ui.text_disabled(format!("{} more not listed", g.count - g.rows.len()));
+        let listed = g.rows.iter().map(|r| r.times).sum::<usize>();
+        if all && g.count > listed {
+            ui.text_disabled(format!("{} more not listed", g.count - listed));
         }
     }
     let Some((i, group, beside, keep)) = open else { return };
     let Some(row) = groups.iter().find(|g| g.id == group).and_then(|g| g.rows.get(i)) else { return };
     open_link(app, address, &row.target, beside, keep, actions);
+}
+
+/// A Links row's label: the name, with how many links it stands for. A
+/// name that repeats in its kind is shortened first so the field beside
+/// it (`attachments[1].type`), the one thing that tells the rows apart,
+/// keeps its room (`theme::tree_row` drops a note that does not fit).
+fn link_label(ui: &Ui, row: &LinkRow, repeated: bool) -> String {
+    let name = if row.times > 1 { format!("{} \u{d7}{}", row.name, row.times) } else { row.name.clone() };
+    let Some(note) = row.note.as_deref().filter(|_| repeated) else {
+        return name;
+    };
+    // `tree_row` at depth 0: 28 pt for the gutter and glyph, 8 at the
+    // right, and 6 between the label and its note.
+    let room = ui.content_region_avail()[0] - 36.0 - theme::caption_width(ui, note) - 6.0;
+    theme::fit(ui, &name, room.max(0.0))
 }
 
 /// Open a Links row: in a tab beside the front one, a kept tab, or the
@@ -775,8 +999,40 @@ fn open_link(app: &mut App, from: &Address, target: &LinkTarget, beside: bool, k
             field: field.clone(),
         })),
         LinkTarget::Node(Address::Map(map)) => actions.push(Action::SelectMap(map.clone())),
-        LinkTarget::Node(target @ Address::Tag { .. }) => super::frame::hop_lens(app, target.clone(), super::library::editor_lens(target)),
-        LinkTarget::Node(target) => super::frame::hop(app, target.clone()),
+        // A reference or a used-by row goes through the one resolver of
+        // deep links (`App::go`), as every other link does.
+        LinkTarget::Node(target @ Address::Tag { .. }) => actions.push(Action::Go(Dest::Hop {
+            address: target.clone(),
+            lens: super::library::editor_lens(target).to_owned(),
+        })),
+        LinkTarget::Node(target) => actions.push(Action::Go(Dest::Hop { address: target.clone(), lens: "primary".into() })),
+    }
+}
+
+/// Whether this run has seen the first-tag line dismissed (read from the
+/// data root once).
+static FIRST_TAG_SEEN: std::sync::OnceLock<std::sync::atomic::AtomicBool> = std::sync::OnceLock::new();
+
+/// The one line over the first tag form ever opened (`tags_side::FIRST_TAG_HINT`),
+/// until **Got it** (docs/apps/studio/editor-tags.md, "Empty and first-run states").
+fn first_tag_line(ui: &Ui, app: &mut App) {
+    use std::sync::atomic::Ordering;
+    // Tests open many first tags under fresh data roots: the line would
+    // shift every form they measure. Its rule is `tags_side`'s, tested there.
+    if cfg!(test) {
+        return;
+    }
+    let seen = FIRST_TAG_SEEN.get_or_init(|| crate::app::tags_side::first_tag_seen(&app.data_root()).into());
+    if seen.load(Ordering::Relaxed) {
+        return;
+    }
+    super::controls::readout(ui, crate::app::tags_side::FIRST_TAG_HINT, None);
+    super::controls::same_line_if_fits(ui, "Got it");
+    if super::controls::ghost(ui, "Got it", "tags-first-tag-ok") {
+        seen.store(true, Ordering::Relaxed);
+        if let Err(e) = crate::app::tags_side::dismiss_first_tag(&app.data_root()) {
+            app.error(format!("Remember the tip: {e}"));
+        }
     }
 }
 
@@ -788,6 +1044,8 @@ fn tag_fields(
     dialogs: bool,
     gpu: &mut Gpu<'_>,
     pictures: &mut MapListUi,
+    in_head: bool,
+    hits_in_form: bool,
     actions: &mut Vec<Action>,
 ) {
     let doc = app.shown_tags();
@@ -806,14 +1064,26 @@ fn tag_fields(
         return;
     }
     st.panel.follow(app);
+    first_tag_line(ui, app);
+    let doc = app.shown_tags();
+    let Some(t) = doc.tag(id) else { return };
     if coverage(doc, id).is_none() {
-        // No layout: the bytes only.
+        // No layout: a structure BSP keeps its own dump; any other tag says
+        // so once and offers Bytes, which shows it raw.
         if t.bsp.is_some() {
             if let Some(bytes) = doc.read_source(id, t.address, t.size) {
                 theme::panel_body(ui, "##bsp-bytes", || bsp_hex(ui, fonts, bytes));
             }
-        } else if let Some(b) = doc.read(id, t.address, t.size.min(4096)) {
-            ui.text(fields::hex_lines(&b));
+        } else if super::controls::view_state(
+            ui,
+            super::controls::ViewState::NoSource,
+            NO_LAYOUT.0,
+            NO_LAYOUT.1,
+            Some(("Open Bytes", "tag-open-bytes")),
+        ) && let Some(c) = app.frame.chain.cursor
+            && let Some(link) = app.frame.chain.links.get_mut(c)
+        {
+            link.lens = "bytes".into();
         }
         return;
     }
@@ -826,9 +1096,10 @@ fn tag_fields(
     {
         st.panel.problem = None;
     }
-    // A group with tag views has a tab bar: Fields, then its views.
+    // A group with tag views picks one on the head's view switch; a sheet
+    // with no tag head draws its own tab bar: Fields, then its views.
     let shown = fields::rich::tab(t.group, &st.panel.settings.tab);
-    if let Some(chosen) = fields::rich::tab_bar(ui, t.group, shown) {
+    if !in_head && let Some(chosen) = fields::rich::tab_bar(ui, t.group, shown) {
         let mut settings = st.panel.settings.clone();
         settings.tab = chosen.to_owned();
         st.panel.set_settings(settings);
@@ -904,16 +1175,128 @@ fn tag_fields(
         }
         st.focus = focus;
     }
-    // The filter row sits above the rows: Search fields, then one Filter
-    // menu (Changed only, Show unnamed fields, and the lists' open and fold).
+    // The one search sits on the head's view row; a sheet with no tag
+    // head draws it above the rows.
+    if !in_head {
+        search_row(ui, st, id, ui.content_region_avail()[0]);
+    }
+    st.drawn.first_row = Some(ui.cursor_screen_pos()[1]);
+    if hits_in_form && (!st.panel.settings.search.is_empty() || st.panel.settings.changed) {
+        // Hits replace the rows: a flat list of breadcrumb and value.
+        hits(ui, app, st, &steps, issues, false, actions);
+    } else {
+        // Nothing is pinned over the rows: the header scrolls with them, in
+        // the window (docs/apps/studio/tag-editing.md, "Panels on short windows").
+        fields::panel_with_marks(
+            ui,
+            doc,
+            id,
+            &path,
+            &mut st.panel,
+            actions,
+            fields::PanelRoot::Tags(scene),
+            &mut inspector::tag_field_marks(ui, issues, &mut resolution),
+        );
+    }
+    if let Some(action) = resolution {
+        app.pairing.requests.push(Request::Apply(action));
+    }
+    st.panel.store(app);
+}
+
+/// The flat hit list of the form's search or Changed only: each hit's
+/// crumbs and name, its value beside it (under it when `stacked`, in a
+/// column too narrow for both). A click goes to the field and clears the
+/// search, so the form shows its rows.
+#[allow(clippy::too_many_arguments)]
+fn hits(
+    ui: &Ui,
+    app: &App,
+    st: &mut TagsUi,
+    steps: &[tag_api::ElementStep],
+    issues: &IssueIndex,
+    stacked: bool,
+    actions: &mut Vec<Action>,
+) {
+    let doc = app.shown_tags();
+    let Some(id) = doc.selected else { return };
+    let found = fields::find::find_from(
+        doc,
+        id,
+        &mut steps.to_vec(),
+        st.panel.link,
+        issues,
+        &st.panel.settings.search,
+        st.panel.settings.changed,
+        st.panel.settings.unnamed,
+    );
+    if let Some(why) = found.why {
+        ui.text_colored(theme::WARN, why);
+    }
+    clipped_rows(ui, found.hits.len(), |i| {
+        let hit = &found.hits[i];
+        let _id = ui.push_id(hit.row["path"].as_str().unwrap_or_default());
+        // The element's crumbs name where the field is; the header
+        // already names the tag, so its crumb is left out.
+        let trail = hit.breadcrumbs.iter().skip(1).cloned().collect::<Vec<_>>().join(" > ");
+        let label = if trail.is_empty() {
+            hit.row["label"].as_str().unwrap_or_default().to_owned()
+        } else {
+            format!("{trail} > {}", hit.row["label"].as_str().unwrap_or_default())
+        };
+        let value = &hit.value;
+        if ui.selectable_config(format!("{label}##hit")).build() {
+            let path = hit.row["path"].as_str().unwrap_or_default().to_owned();
+            go_to(app, id, &path, actions);
+            // Going there shows the field's rows, not the hit list.
+            let mut settings = st.panel.settings.clone();
+            settings.search.clear();
+            settings.changed = false;
+            st.panel.set_settings(settings);
+        }
+        if stacked {
+            ui.indent_by(12.0);
+            ui.text_disabled(value);
+            ui.unindent_by(12.0);
+        } else {
+            ui.same_line_with_pos(fields::LABEL);
+            ui.text_disabled(value);
+        }
+    });
+}
+
+/// The hit list in the outline column (`outline::results`), from the
+/// element the navigation shows.
+fn hit_list(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId, actions: &mut Vec<Action>) {
+    let element = match app.browsing() {
+        None => {
+            let location = app.nav_location();
+            let here = location.tag() == Some(id);
+            location.element.filter(|_| here)
+        }
+        Some(_) => None,
+    };
+    let steps = element
+        .as_deref()
+        .and_then(|e| tag_api::element_steps(app.shown_tags(), id, e).ok())
+        .unwrap_or_default();
+    let issues = if app.browsing().is_some() { IssueIndex::empty() } else { inspector::issues(app) };
+    hits(ui, app, st, &steps, issues, true, actions);
+    st.panel.store(app);
+}
+
+/// The one search of a tag's form: **Search fields** `width` wide less
+/// the menu (at least 120), then one **Filter** menu (Changed only, Show
+/// unnamed fields, and the lists' open and fold). The Bench head draws it
+/// on its view row (`frame::tag_header`); a sheet with no tag head, above
+/// the rows.
+pub(in crate::ui) fn search_row(ui: &Ui, st: &mut TagsUi, id: TagId, width: f32) {
     let mut settings = st.panel.settings.clone();
     let lists = st.panel.expandable(id);
-    let active = usize::from(settings.changed) + usize::from(settings.unnamed);
-    let label = if active > 0 { format!("Filter \u{b7} {active}") } else { "Filter".to_owned() };
-    let avail = ui.content_region_avail()[0];
+    let label = filter_label(&settings);
     let menu_w = super::controls::menu_width(ui, &label);
-    super::interact::find_here(ui, super::interact::Panel::Fields);
-    crate::theme::search(ui, "##field-search", "Search fields", &mut settings.search, (avail - menu_w).max(120.0));
+    let find = super::interact::find_asked(super::interact::Panel::Fields);
+    crate::theme::search_focus(ui, "##field-search", "Search fields", &mut settings.search, (width - menu_w).max(120.0), find);
     ui.same_line();
     let mut expand = None;
     if let Some(_menu) = super::controls::menu(
@@ -944,67 +1327,12 @@ fn tag_fields(
         st.panel.apply_expand(id, &mut settings, what);
     }
     st.panel.set_settings(settings);
-    if !st.panel.settings.search.is_empty() || st.panel.settings.changed {
-        // Hits replace the rows: a flat list of breadcrumb and value.
-        let found = fields::find::find_from(
-            doc,
-            id,
-            &mut steps.clone(),
-            st.panel.link,
-            issues,
-            &st.panel.settings.search,
-            st.panel.settings.changed,
-            st.panel.settings.unnamed,
-        );
-        if let Some(why) = found.why {
-            ui.text_colored(theme::WARN, why);
-        }
-        clipped_rows(ui, found.hits.len(), |i| {
-            let hit = &found.hits[i];
-            let _id = ui.push_id(hit.row["path"].as_str().unwrap_or_default());
-            // The element's crumbs name where the field is; the header
-            // already names the tag, so its crumb is left out.
-            let trail = hit.breadcrumbs.iter().skip(1).cloned().collect::<Vec<_>>().join(" > ");
-            let label = if trail.is_empty() {
-                hit.row["label"].as_str().unwrap_or_default().to_owned()
-            } else {
-                format!("{trail} > {}", hit.row["label"].as_str().unwrap_or_default())
-            };
-            let value = &hit.value;
-            if ui.selectable_config(format!("{label}##hit")).build() {
-                let path = hit.row["path"].as_str().unwrap_or_default().to_owned();
-                if let Some(map) = app.browsing() {
-                    actions.push(Action::Disc(DiscAction::Open { map: map.to_owned(), tag: id, field: Some(path) }));
-                } else {
-                    actions.push(Action::Navigate(NavAction::Go { tag: id, path: Some(path), element: None }));
-                }
-                // Going there shows the field's rows, not the hit list.
-                let mut settings = st.panel.settings.clone();
-                settings.search.clear();
-                settings.changed = false;
-                st.panel.set_settings(settings);
-            }
-            ui.same_line_with_pos(fields::LABEL);
-            ui.text_disabled(value);
-        });
-    } else {
-        // Nothing is pinned over the rows: the header scrolls with them, in
-        // the window (docs/apps/studio/tag-editing.md, "Panels on short windows").
-        fields::panel_with_marks(
-            ui,
-            doc,
-            id,
-            &path,
-            &mut st.panel,
-            actions,
-            fields::PanelRoot::Tags(scene),
-            &mut inspector::tag_field_marks(ui, issues, &mut resolution),
-        );
-    }
-    if let Some(action) = resolution {
-        app.pairing.requests.push(Request::Apply(action));
-    }
-    st.panel.store(app);
+}
+
+/// The **Filter** menu's words: the count of filters on after it.
+pub(in crate::ui) fn filter_label(settings: &fields::Settings) -> String {
+    let active = usize::from(settings.changed) + usize::from(settings.unnamed);
+    if active > 0 { format!("Filter \u{b7} {active}") } else { "Filter".to_owned() }
 }
 
 fn resource_list(ui: &Ui, doc: &TagDoc, id: TagId) {
@@ -1090,38 +1418,6 @@ impl<'a> TagHeader<'a> {
         }
     }
 
-    /// The status chips. **Read only** when the tag is not written here, the
-    /// whole reason its tooltip; where a change goes while a game is
-    /// linked; **Shared** with the shared-cache note. A tag that cannot be
-    /// read says why in words. Whether anything was drawn.
-    fn draw_status(&self, ui: &Ui) -> bool {
-        let mut drawn = false;
-        match self.access {
-            // The Bench head already names the map being browsed read-only.
-            Access::Read(_) if self.browsed.is_some() => {}
-            Access::Read(why) => status_chip(ui, &mut drawn, "Read only", why),
-            Access::None(why) => {
-                if drawn {
-                    ui.same_line();
-                }
-                drawn = true;
-                ui.text_colored(theme::WARN, short_reason(why));
-                if short_reason(why).len() < why.len() {
-                    ui.set_item_tooltip(*why);
-                }
-            }
-            Access::Edit => match self.link {
-                Some(fields::Link::Viewing) => status_chip(ui, &mut drawn, "Queued in Patches", "A game is connected, viewing: changes wait in Patches until you turn Edit on"),
-                Some(fields::Link::Editing) => status_chip(ui, &mut drawn, "Sent to the game", "A game is connected: changes are sent as you make them"),
-                _ => {}
-            },
-        }
-        if let Some(shared) = &self.shared {
-            status_chip(ui, &mut drawn, "Shared", shared);
-        }
-        drawn
-    }
-
     /// Keep the established `tag.view` facts and order independent of the layout.
     fn probe_lines(&self) -> Vec<String> {
         let path = self.path.unwrap_or(&self.name);
@@ -1147,26 +1443,6 @@ impl<'a> TagHeader<'a> {
     }
 }
 
-/// One chip of the sheet's status, after what the line already has
-/// (`drawn`), with `tip` on hover.
-fn status_chip(ui: &Ui, drawn: &mut bool, text: &str, tip: &str) {
-    if *drawn {
-        ui.same_line();
-        ui.align_text_to_frame_padding();
-    }
-    *drawn = true;
-    theme::link_badge(ui, crate::play::LinkTone::View, text);
-    if ui.is_item_hovered() {
-        ui.set_item_tooltip(tip);
-    }
-}
-
-/// A reason's first clause, for the one-line status: up to its first
-/// colon or opening bracket.
-fn short_reason(why: &str) -> &str {
-    why.split([':', '(']).next().unwrap_or(why).trim_end()
-}
-
 /// How a change reaches the game, by the game link: saved with the map,
 /// waiting in Pending, or sent as it is made (with what an unmarked field
 /// means).
@@ -1184,7 +1460,7 @@ pub(crate) fn link_lines(link: fields::Link) -> &'static [&'static str] {
     }
 }
 
-/// The layout's coverage, in the size's tooltip on the path row: how many
+/// The layout's coverage, in the tooltip of the head menu's facts line: how many
 /// of its fields have names. None without a layout.
 pub(crate) fn coverage(doc: &TagDoc, id: TagId) -> Option<String> {
     let layout = doc.layout(id)?;
@@ -1390,6 +1666,12 @@ fn field_details(
             }
         }
     }
+    // A new element has no file value to go back to.
+    if r.edited
+        && let Err(why) = doc.element_origin(id, r.address - r.field.offset)
+    {
+        ui.text_disabled(why);
+    }
     ui.text_wrapped(format!("{} {}", r.effect.sentence(), r.why));
     if let Some(why) = r.read_only {
         ui.text_colored(theme::WARN, why);
@@ -1419,11 +1701,13 @@ fn file_value(doc: &TagDoc, id: TagId, r: &fields::Row) -> Option<String> {
     if matches!(f.kind, tags::registry::Kind::Block(_) | tags::registry::Kind::Data) {
         return None;
     }
-    let file = doc.read_source(id, r.address, f.kind.width())?;
+    // Its own element's, wherever list edits moved it
+    // (`TagDoc::element_origin`).
+    let at = r.address - f.offset;
+    let file = doc.read_origin(id, at, f.offset, f.kind.width()).ok().flatten()?;
     if let Some((name, _)) = crate::app::disc_values::reference_display(doc, &f.kind, file) {
         return Some(name);
     }
-    let at = r.address - f.offset;
     Some(match tag_api::value_of(doc, id, at, f, file) {
         serde_json::Value::String(text) => text,
         other => other.to_string(),
@@ -1437,4 +1721,25 @@ fn bsp_hex(ui: &Ui, fonts: &Fonts, bytes: &[u8]) {
         let row = &bytes[at..(at + 16).min(bytes.len())];
         ui.text(format!("{at:08x}  {}", fields::hex(row)));
     });
+}
+
+#[cfg(test)]
+mod related_tests {
+    use super::related_path;
+
+    #[test]
+    fn a_tag_is_related_by_its_leaf_its_extensions_and_its_folder() {
+        let scenery = "objects\\multi\\flag_base\\flag_base";
+        // The model, the bitmaps and the shader of the same object.
+        assert!(related_path(scenery, "objects\\multi\\flag_base\\flag_base"));
+        assert!(related_path(scenery, "objects\\multi\\flag_base\\bitmaps\\flag_base_bump"));
+        assert!(related_path(scenery, "shaders\\multi\\FLAG_BASE"));
+        assert!(related_path(scenery, "objects\\multi\\flag_base\\flag_stand"));
+        // Another object, and a name that only starts the same.
+        assert!(!related_path(scenery, "objects\\multi\\ball\\ball"));
+        assert!(!related_path(scenery, "objects\\multi\\flag_baseline\\x"));
+        // A tag at the root has no folder to share.
+        assert!(!related_path("flag", "other"));
+        assert!(related_path("flag", "flag_illum"));
+    }
 }

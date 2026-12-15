@@ -25,6 +25,7 @@ pub mod disc;
 pub mod disc_search;
 pub mod disc_values;
 pub mod byte_map;
+pub mod field_addr;
 pub mod game_window;
 pub mod window_capture;
 mod favourites;
@@ -56,6 +57,7 @@ mod map_facts;
 pub use map_facts::MapFacts;
 pub mod map_pack;
 pub mod map_text;
+pub mod draft_journal;
 pub mod string_drafts;
 pub mod pending_edits;
 pub mod blockout;
@@ -103,11 +105,13 @@ pub mod simulation;
 pub mod external;
 pub mod rules_edit;
 pub mod rules_view;
+pub mod camera_keys;
 pub mod cinematic_drafts;
 pub mod cinematics;
 pub mod encounters;
 pub mod game_setup;
 pub mod encounters_live;
+pub mod recording_check;
 pub mod recordings;
 pub mod script_edit;
 pub mod scripts;
@@ -127,6 +131,10 @@ pub mod tag_api;
 pub mod tag_browse;
 pub mod tag_bundle;
 pub mod tag_doc;
+pub mod tag_changes;
+pub mod tag_checkpoint;
+pub mod tag_structure;
+pub mod tag_view;
 pub mod assets;
 pub mod content_tree;
 pub mod links;
@@ -186,6 +194,7 @@ pub mod props;
 pub mod world;
 pub mod workspace;
 pub use commands::{PlaylistEdit, Refused};
+pub use doc_save::PlaylistPlace;
 pub use edit_target::{EditChoice, EditState, Picker};
 pub use library::{Compare, block_of, kind_of, markers as library_markers, tris as library_tris};
 pub use hud::HudTool;
@@ -318,8 +327,13 @@ pub enum Action {
     SaveVoiceClip { file: PathBuf, clip: String },
     /// **Keep** on a take of a new line: its sound goes to the edit target.
     KeepNewLine { draft: u64, take: usize },
-    /// **Export map...**: write the edited map as a whole `.map` file.
+    /// Save As: write the edited map as a whole `.map` file and make that
+    /// file the map's Save destination (`doc.save_as`, and Save once a
+    /// file is the destination).
     SaveMapAs(PathBuf),
+    /// **Export map...**: write the edited map as a whole `.map` file, a
+    /// copy. Save keeps its destination.
+    ExportMap(PathBuf),
     /// The answer to the first-edit picker.
     ChooseEditTarget(EditChoice),
     /// Open the first-edit picker with no change held: **Add to project**
@@ -540,9 +554,29 @@ pub enum Action {
     /// (`App::open_page`): every menu row that opens a page and
     /// `shell.open {page}` run this.
     OpenPage(String),
+    /// A deep link by where it points ([`shell::Dest`], `App::go`): a
+    /// queued route (a field's reference to a placement) resolves where
+    /// every other one does.
+    Go(shell::Dest),
+    /// Close the page in front as the strip's **Close page** does
+    /// (`App::close_front_page`): Go > Close page and Cmd+W.
+    ClosePage,
+    /// Save (File > Save, Cmd+S) on the Strings page: the drafts of the
+    /// map, language and package it lists (`App::save_shown_strings`).
+    SaveStrings,
+    /// The Strings page's **Save all**: every string draft, group by
+    /// group (`App::save_strings`).
+    SaveAllStrings,
     OpenText,
     /// The Font editor's bench (docs/apps/studio/fonts.md).
     OpenFonts,
+    /// Open this font of the Font editor's origin. With the open font's
+    /// edits unsaved it waits on the one unsaved-edits list.
+    OpenFont(String),
+    /// Save the open font to its output file (`App::font_save`): the
+    /// Fonts header's Save, and File > Save and Cmd+S while Fonts is in
+    /// front (`App::save_action`).
+    SaveFont,
     /// Content > Forge: Forge mode on for the open level, with its variant
     /// document in front (docs/apps/studio/studio-flow.md, "Forge mode").
     OpenForge,
@@ -550,6 +584,8 @@ pub enum Action {
     LeaveForge,
     /// Content > Films & Screenshots: the browser (docs/apps/studio/films.md).
     OpenFilms,
+    /// Content > Clips: the browser showing the films with saved clips.
+    OpenClips,
     /// A Content or Engine menu row with no command of its own
     /// (`ui::content_rows`).
     Row(crate::ui::content_rows::Row),
@@ -684,6 +720,9 @@ pub enum Action {
     // Tags.
     /// A tag editor command: select a tag, write a field, change a block.
     Tag(TagAction),
+    /// A list command with what changes with it (a deep copy, index
+    /// fields renumbered), one undo step (`app::tag_structure`).
+    Structure(tag_structure::Command),
     /// An inspector edit always targets the open map's tag document.
     InspectorTag(TagAction),
     /// Open a tag from a shared cache by group and name.
@@ -793,9 +832,12 @@ impl Action {
             }
             Action::HudOpenLevel | Action::HudOpenMap(_) | Action::HudOpenPackage(_) => dirty(ToolKind::Hud),
             Action::CloseDoc(Doc::Map) => dirty_map(),
-            // The script's text stays in the editor when its tab closes.
+            // A tab that holds its own edits asks through the one unsaved-edits
+            // list (`App::doc_edits`); its text or set stays for the next open.
             // A variant with unsaved edits refuses to close (`App::close_doc`).
-            Action::CloseDoc(Doc::Rules | Doc::Voice | Doc::Forge | Doc::GameSetup | Doc::SourceAsset(_)) => None,
+            Action::CloseDoc(
+                Doc::Rules | Doc::Voice | Doc::Forge | Doc::Skulls | Doc::Campaigns | Doc::GameVariants | Doc::GameContent | Doc::SourceAsset(_),
+            ) => None,
             Action::CloseDoc(doc) => doc.holder().and_then(dirty),
             _ => None,
         }
@@ -822,6 +864,31 @@ pub enum Answer {
     Cancel,
 }
 
+/// Whether `line` is still the state of what is in front (`front`) at
+/// `now` seconds: logged with the same tab in front, and an information
+/// line no older than [`STATUS_INFO_SECS`].
+fn status_current(line: &LogLine, front: Option<Doc>, now: f64) -> bool {
+    line.front == front && (matches!(line.status, Status::Error(_)) || now - line.at <= STATUS_INFO_SECS)
+}
+
+#[cfg(test)]
+mod status_bar_tests {
+    use super::*;
+
+    #[test]
+    fn the_status_bar_shows_only_the_front_documents_current_line() {
+        let line = |status, front| LogLine { status, at: 10.0, quiet: false, debug: false, notice: false, front };
+        let failed = line(Status::Error("package did not open".into()), None);
+        // Still nothing in front: the failure is the state.
+        assert!(status_current(&failed, None, 500.0));
+        // A package opened since: the old failure is the Console's.
+        assert!(!status_current(&failed, Some(Doc::Package), 11.0));
+        let said = line(Status::Info("Map Pack opened".into()), Some(Doc::Map));
+        assert!(status_current(&said, Some(Doc::Map), 10.0 + STATUS_INFO_SECS));
+        assert!(!status_current(&said, Some(Doc::Map), 10.1 + STATUS_INFO_SECS));
+    }
+}
+
 /// A log line.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LogLine {
@@ -833,7 +900,20 @@ pub struct LogLine {
     /// Detail for debugging (a command line, an index summary): hidden
     /// from the Log unless its filter asks, never in the status bar.
     pub debug: bool,
+    /// An error that reports, not refuses: a change done whose result
+    /// cannot be kept somewhere (an edit no package line can say,
+    /// [`App::notice`]). [`App::perform`] does not count it as the action's
+    /// refusal.
+    pub notice: bool,
+    /// The tab in front when it was logged: the status bar shows the line
+    /// only while that tab still is ([`App::status_bar`]).
+    pub front: Option<Doc>,
 }
+
+/// How long the status bar shows an information line before it leaves it
+/// to the Console; an error stays while its tab is in front, until a later
+/// line supersedes it.
+pub const STATUS_INFO_SECS: f64 = 12.0;
 
 /// The whole studio state.
 pub struct App {
@@ -930,6 +1010,10 @@ pub struct App {
     /// Where a source with no `default.xbe` or shared maps of its own finds
     /// Halo 2's (`set_halo2_fallback`; a Halo 1 level card's built map).
     halo2_fallback: Option<PathBuf>,
+    /// How the last [`Action::OpenSource`] went, for the level picker that
+    /// asked: it keeps its path and says why when the source did not open
+    /// (`App::take_source_outcome`).
+    source_outcome: Option<Result<(), String>>,
     pkg_cards: map_cards::CardSet,
     /// The open Halo 1 source and its maps.
     h1: Option<h1_view::view::H1Source>,
@@ -1100,6 +1184,9 @@ pub struct App {
     /// How the field panel shows unnamed fields, saved with the layout
     /// (`fields::Settings`).
     pub tag_fields: crate::fields::Settings,
+    /// Each tag tab's view: the one in front and the parked ones
+    /// (`app::tag_view`).
+    pub tag_views: tag_view::TagViews,
     /// The selected tag's shared-map line, for the tag and revision.
     tag_homes: std::cell::RefCell<Option<(map::TagId, u64, Option<String>, Option<String>)>>,
     /// Another map of the source shown read-only in the Tags tool (a
@@ -1242,6 +1329,7 @@ impl App {
             h2_cards: Default::default(),
             h1_cards: Default::default(),
             halo2_fallback: None,
+            source_outcome: None,
             pkg_cards: Default::default(),
             h1: None,
             h1_maps: Vec::new(),
@@ -1307,6 +1395,7 @@ impl App {
             maker: Default::default(),
             reference: Default::default(),
             tag_fields: Default::default(),
+            tag_views: Default::default(),
             tag_homes: Default::default(),
             tag_browse: None,
             interact: Default::default(),
@@ -1394,6 +1483,12 @@ impl App {
     pub fn loaded_map(&self) -> Option<&str> {
         self.loaded.as_deref()
     }
+    /// Name the loaded map without reading one, for tests of the calls
+    /// keyed on it.
+    #[cfg(test)]
+    pub(crate) fn set_loaded_map(&mut self, map: &str) {
+        self.loaded = Some(map.to_owned());
+    }
     pub fn saved_path(&self) -> Option<&Path> {
         self.saved_path.as_deref()
     }
@@ -1423,7 +1518,7 @@ impl App {
             ToolKind::Hud => self.hud.is_dirty(),
             // Our screens' edits are files of the checkout; a retail
             // screen's are the map's, as the tag editor's are.
-            ToolKind::UiScreens => self.ui_screens.edit.ours.dirty(),
+            ToolKind::UiScreens => self.ui_screens.edit.dirty(),
             // The tag editor's edits are the map's: the scenario session
             // saves them and its dirty mark counts them.
             ToolKind::Tags | ToolKind::Scripts | ToolKind::Package => false,
@@ -1446,44 +1541,12 @@ impl App {
     }
 
     /// Drafts can outlive their tabs. Ask about all of them, including
-    /// documents outside the current map or the selected editor.
+    /// documents outside the current map or the selected editor: the
+    /// unsaved-edits list's draft rows, the map layouts and the cutscene
+    /// drafts, by name.
     fn unsaved_drafts(&self) -> Vec<String> {
-        let mut names: Vec<_> = self.pixels.unsaved().map(|tag| format!("Pixels · {tag}")).collect();
-        if let Some(font) = &self.font_edit.open && font.unsaved() {
-            names.push(format!("Font · {}", font.name));
-        }
-        for (i, source) in self.source_assets.iter().enumerate() {
-            if let Some(source) = source && self.doc_dirty(Doc::SourceAsset(i)) {
-                names.push(format!("VR pose · {}", source.title()));
-            }
-        }
-        names.extend(self.unsaved_animations().map(|name| format!("Animation · {name}")));
-        if self.shader_overrides.has_drafts() {
-            names.push("Shader overrides".into());
-        }
-        if self.rules.dirty() {
-            names.push("Rules script".into());
-        }
-        if self.doc_dirty(Doc::Forge) {
-            names.push("Forge variant".into());
-        }
-        if self.game_setup.variants.dirty() {
-            names.push("Game variant".into());
-        }
-        if self.game_setup.skulls.dirty() {
-            names.push("Skull set".into());
-        }
-        let campaign = &self.game_setup.campaign;
-        if campaign.dirty() && campaign != &game_setup::campaign::CampaignEditor::default() {
-            names.push("Campaign".into());
-        }
-        if self.firefight_dirty() {
-            names.push("Firefight layout".into());
-        }
-        if self.game_setup.siege.dirty() {
-            names.push("Siege layout".into());
-        }
-        names
+        let rows = self.draft_rows().into_iter().chain(self.map_mode_rows(None)).chain(self.cinematic_draft_rows());
+        rows.map(|row| row.label(self)).collect()
     }
     /// The agent API socket the status bar names in a tooltip.
     pub fn agent_socket(&self) -> Option<&std::path::Path> {
@@ -1549,6 +1612,15 @@ impl App {
         self.log.iter().rev().find(|l| !l.quiet).map(|l| &l.status)
     }
 
+    /// What the status bar shows: [`Self::status`] while it is the current
+    /// document's state, never an old result. A line logged with another
+    /// tab in front (an open that failed before this one) is left to the
+    /// Console, as is an information line older than [`STATUS_INFO_SECS`].
+    pub fn status_bar(&self) -> Option<&Status> {
+        let line = self.log.iter().rev().find(|l| !l.quiet)?;
+        status_current(line, self.tabs.front(), self.started.elapsed().as_secs_f64()).then_some(&line.status)
+    }
+
     /// The document name and its unsaved mark, shared by both title bars.
     pub(crate) fn document_caption(&self) -> Option<String> {
         let what = match self.tool {
@@ -1612,6 +1684,16 @@ impl App {
         }
         self.push(status, false);
     }
+    /// An error line that reports and does not refuse: the action it came
+    /// from was done, and the line says what of it is not kept (a tag
+    /// change no package line can say). The window shows it as an error;
+    /// [`Self::perform`] answers the action as done.
+    pub fn notice(&mut self, msg: impl Into<String>) {
+        self.push(Status::Error(msg.into()), false);
+        if let Some(line) = self.log.last_mut() {
+            line.notice = true;
+        }
+    }
     fn push(&mut self, status: Status, quiet: bool) {
         self.logged += 1;
         self.log.push(LogLine {
@@ -1619,6 +1701,8 @@ impl App {
             at: self.started.elapsed().as_secs_f64(),
             quiet,
             debug: false,
+            notice: false,
+            front: self.tabs.front(),
         });
         if self.log.len() > LOG_LIMIT {
             let extra = self.log.len() - LOG_LIMIT;
@@ -1687,7 +1771,7 @@ impl App {
                 ToolKind::Playlists => self.run(Action::SaveHopper),
                 ToolKind::Hud => self.error("save the HUD edits with Save as..."),
                 ToolKind::UiScreens => {
-                    if let Err(e) = self.ui_screens.edit.ours.save() {
+                    if let Err(e) = self.ui_save_ours() {
                         self.error(e);
                     }
                 }
@@ -1695,7 +1779,7 @@ impl App {
                 ToolKind::Tags | ToolKind::Scripts | ToolKind::Package => {}
             },
             Answer::SaveAs(path) => match tool {
-                ToolKind::Scenario => self.run(Action::SaveMapAs(path)),
+                ToolKind::Scenario => self.run(Action::ExportMap(path)),
                 ToolKind::Playlists => self.run(Action::SaveHopperAs(path)),
                 ToolKind::Hud => self.run(Action::HudSaveAs(path)),
                 ToolKind::Textures => self.run(Action::SaveMapAs(path)),
@@ -1723,6 +1807,7 @@ impl App {
             ToolKind::Hud => self.hud = HudTool::default(),
             ToolKind::UiScreens => {
                 self.ui_screens.edit.ours.discard();
+                self.ui_screens.edit.drop_text();
                 self.ui_screens.redraw_edits();
             }
             ToolKind::Textures => {
@@ -1782,7 +1867,7 @@ impl App {
             Action::SelectMap(_) | Action::SelectHalo1Map(_) | Action::OpenMapPack(_) | Action::OpenContent { .. }
             | Action::OpenStoreLevel { .. } | Action::OpenPackageEntry(_) | Action::OpenAsset { .. } | Action::OpenFields { .. }
             | Action::SetTool(_) | Action::Show(_) | Action::OpenDoc(_)
-            | Action::OpenText | Action::OpenFonts | Action::OpenForge | Action::OpenFilms | Action::OpenFilm(_) | Action::OpenShot(_) | Action::OpenEngineVr | Action::OpenPage(_) | Action::OpenCinematicDrafts { .. }
+            | Action::OpenText | Action::OpenFonts | Action::OpenForge | Action::OpenFilms | Action::OpenClips | Action::OpenFilm(_) | Action::OpenShot(_) | Action::OpenEngineVr | Action::OpenPage(_) | Action::Go(_) | Action::OpenCinematicDrafts { .. }
         ) {
             self.frame.home = false;
             if self.frame.repository && matches!(&action, Action::SelectMap(_)) {
@@ -1833,6 +1918,7 @@ impl App {
                     self.saved_path = Some(path);
                 }
             }
+            Action::ExportMap(path) => self.export_map(&path),
             Action::SaveHopper if self.edits.uses_target() => {
                 self.save_to_target(action);
             }
@@ -2150,6 +2236,8 @@ impl App {
             // (`App::open_page`) until each caller names the page.
             Action::OpenText => self.open_link_page(shell::LinkPage::Strings),
             Action::OpenFonts => self.open_link_page(shell::LinkPage::Fonts),
+            Action::OpenFont(name) => self.font_open(&name),
+            Action::SaveFont => self.font_save(),
             Action::OpenForge => self.open_forge(),
             Action::LeaveForge => {
                 if let Err(e) = self.forge_mode_set(false) {
@@ -2157,6 +2245,10 @@ impl App {
                 }
             }
             Action::OpenFilms => self.open_films(),
+            Action::OpenClips => {
+                self.open_films();
+                self.films.kind = films::Kind::Clips;
+            }
             Action::Row(row) => crate::ui::content_rows::run(self, row),
             Action::OpenFilm(path) => self.open_film(&path),
             Action::OpenShot(path) => self.open_shot(&path),
@@ -2167,6 +2259,18 @@ impl App {
                     self.error(why);
                 }
             }
+            Action::Go(dest) => {
+                if let Err(why) = self.go(dest) {
+                    self.error(why);
+                }
+            }
+            Action::ClosePage => {
+                if let Err(why) = self.close_front_page() {
+                    self.info(why);
+                }
+            }
+            Action::SaveStrings => self.save_shown_strings(),
+            Action::SaveAllStrings => self.save_strings(),
             Action::SetTool(tool) => {
                 self.set_tool(tool);
                 self.follow_tool(tool);
@@ -2185,6 +2289,13 @@ impl App {
             }
             Action::UiPick(pick) => {
                 self.sync_ui_disc();
+                // The text typed into the field is the screen's it was
+                // typed on, made an edit there before another shows; the
+                // last refusal was about that screen too.
+                if self.ui_screens.pick.as_ref() != Some(&pick) {
+                    self.ui_settle_text();
+                    self.ui_screens.edit.last_error = None;
+                }
                 if let Err(e) = self.ui_screens.select(pick) {
                     self.error(format!("{e:#}"));
                 }
@@ -2245,6 +2356,7 @@ impl App {
             }
             Action::HudRefused(why) => self.error(why),
             Action::Tag(a) => self.run_tag(a),
+            Action::Structure(c) => self.run_structure(c),
             Action::Script(a) => self.run_script(a),
             Action::Cinematic(a) => self.run_cinematic(a),
             Action::Encounter(a) => self.run_encounter(a),
@@ -2352,12 +2464,24 @@ impl App {
                 }
                 done
             }
+            // The receipt names the change and the playlist ("Undid
+            // Description change in Rumble Pit"), read from the step
+            // itself, and that playlist comes forward.
             ToolKind::Playlists => {
-                if undo {
-                    self.hoppers.undo()
-                } else {
-                    self.hoppers.redo()
+                let before = self.hoppers.hoppers().map(<[_]>::to_vec);
+                let done = if undo { self.hoppers.undo() } else { self.hoppers.redo() };
+                if done {
+                    let change = before.zip(self.hoppers.hoppers()).and_then(|(b, a)| commands::playlist_change(&b, a));
+                    let verb = if undo { "Undid" } else { "Redid" };
+                    match change {
+                        Some((i, what)) => {
+                            self.hopper_selected = i;
+                            self.info(format!("{verb} {what}"));
+                        }
+                        None => self.info(format!("{verb} a step past the save")),
+                    }
                 }
+                done
             }
             ToolKind::UiScreens => self.ui_undo_redo(undo),
             // The map's scripts are the map document's while the Scripts
@@ -2394,7 +2518,7 @@ impl App {
             (true, _)
                 if !matches!(
                     tool,
-                    ToolKind::Scenario | ToolKind::Tags | ToolKind::Hud | ToolKind::UiScreens
+                    ToolKind::Scenario | ToolKind::Tags | ToolKind::Hud | ToolKind::UiScreens | ToolKind::Playlists
                 ) =>
             {
                 self.info(if undo { "undone" } else { "redone" })
@@ -2443,7 +2567,11 @@ impl App {
             .map_err(|e| e.to_string())
             .and_then(|mut m| self.tags.load(&mut m).map_err(|e| e.to_string()));
         match r {
-            Ok(()) => self.mark_elsewhere(),
+            Ok(()) => {
+                // Saved: the disc with what the enabled packages give the map.
+                self.apply_saved_baseline();
+                self.mark_elsewhere();
+            }
             Err(e) => {
                 self.tags.error = Some(e.clone());
                 self.error(format!("tags: {e}"));
@@ -2452,7 +2580,9 @@ impl App {
         self.tag_preview = None;
     }
 
-    /// Hand the tag editor's changed runs to the session, which saves them.
+    /// Hand the tag editor's changed runs to the session, which saves them
+    /// with the map, and write the draft's recovery file
+    /// (`App::sync_edit_lines`).
     fn push_tag_patches(&mut self) {
         if !self.tags.is_open() {
             return;
@@ -2673,14 +2803,29 @@ impl App {
     }
 
     fn open_source(&mut self, path: &Path) {
+        let opened = self.open_source_checked(path);
+        if let Err(e) = &opened {
+            self.error(e.clone());
+        }
+        self.source_outcome = Some(opened);
+    }
+
+    /// How the last [`Action::OpenSource`] went, taken: `None` when none ran
+    /// since (the unsaved-changes prompt holds it).
+    pub(crate) fn take_source_outcome(&mut self) -> Option<Result<(), String>> {
+        self.source_outcome.take()
+    }
+
+    /// [`Action::OpenSource`], answering why the source did not open.
+    fn open_source_checked(&mut self, path: &Path) -> Result<(), String> {
         let _scope = mem_watch::scope("studio.map");
         // The Map Pack is told by its contents. It joins the open source
         // rather than replacing it: its maps need the Halo 2 disc's caches.
         if self.try_open_mappack(path) {
-            return;
+            return Ok(());
         }
         if self.try_open_halo1(path) {
-            return;
+            return Ok(());
         }
         match MapSource::open(path) {
             Ok(source) => {
@@ -2727,8 +2872,9 @@ impl App {
                     ToolKind::Scripts => self.sync_scripts(),
                     ToolKind::Textures => self.sync_textures(),
                 }
+                Ok(())
             }
-            Err(e) => self.error(format!("{}: {e:#}", path.display())),
+            Err(e) => Err(format!("{}: {e:#}", path.display())),
         }
     }
 
@@ -2811,21 +2957,115 @@ impl App {
                     self.game_maps_stale = true;
                 }
             }
-            SaveTarget::EditTarget(Some(id)) => {
-                self.sync_edit_lines();
-                self.info(format!("the edits are lines in {id}"));
-                // Level geometry is no edit line: it goes in as a map patch
-                // (docs/apps/studio/bsp-editing.md, "Saving").
-                if self.modeling.session.has_changes() || !self.modeling.session.collision_boxes().is_empty() {
-                    self.run_bsp(bsp_edit::BspAction::Save { package: Some(id) });
-                }
-            }
+            SaveTarget::EditTarget(Some(id)) => self.save_to_edit_target(&id),
             SaveTarget::EditTarget(None) => {
                 self.edits.picker.get_or_insert_with(Picker::default);
             }
             SaveTarget::Nothing => self.error("open an editable map first"),
         }
         self.light_bake_saved();
+    }
+
+    /// **Export map...**: the whole map to `path`, a copy; Save keeps its
+    /// destination. A map whose Save goes to an edit target has no other
+    /// home for its placements, so there the copy counts as saved; a map
+    /// with a file or map package of its own stays unsaved until Save
+    /// writes there.
+    fn export_map(&mut self, path: &Path) {
+        self.push_bitmap_changes();
+        if let Some(why) = self.save_refusal(path) {
+            return self.error(why);
+        }
+        let n = match self.session.export_to(path) {
+            Ok(n) => n,
+            Err(e) => return self.error(e.to_string()),
+        };
+        let home = match self.save_target() {
+            SaveTarget::File(file) => Some(file.display().to_string()),
+            SaveTarget::Package(dir) => Some(dir.display().to_string()),
+            SaveTarget::EditTarget(_) | SaveTarget::Nothing => None,
+        };
+        match home {
+            Some(home) => self.info(format!("exported {} ({n} bytes); Save still writes {home}", path.display())),
+            None => {
+                self.session.mark_saved();
+                self.info(format!("exported {} ({n} bytes)", path.display()));
+            }
+        }
+    }
+
+    /// File > Save for a map with no home of its own: the tags' draft is
+    /// filed as patches in package `id` (`App::save_tags`), and the level
+    /// geometry goes in as its map patch (docs/apps/studio/bsp-editing.md,
+    /// "Saving"). The other edits (`Session::edits_beyond_lines`:
+    /// placements first) are neither, so Save names them as not saved and
+    /// asks the window for Export map... The map counts as saved only when
+    /// the package holds every edit: the tag edits counted are those the
+    /// package's build receipt applies on the map, not the lines asked for;
+    /// a line its guard skips, that is off or misses the map, and a change
+    /// no line can say are named as not saved and stay in the draft.
+    fn save_to_edit_target(&mut self, id: &str) {
+        let mut held = Vec::new();
+        let mut missed = Vec::new();
+        let mut elsewhere = Vec::new();
+        let map = self.session.map_name().unwrap_or("the map").to_owned();
+        if !self.edits.uses_target() {
+            // A test's document: its changes go to no package.
+            if !edit_lines::of_doc(&self.tags).changed.is_empty() {
+                missed.push("the tag changes (edits do not go to a package here)".to_owned());
+            }
+        } else {
+            match self.save_tags(id, None, None) {
+                Ok(r) => {
+                    if r.applied > 0 {
+                        held.push(edit_target::tag_edits(r.applied));
+                    }
+                    missed.extend(r.skipped.iter().map(|s| format!("{s} (in {id})")));
+                    missed.extend(r.failed.iter().cloned());
+                    elsewhere.extend(r.elsewhere.iter().cloned());
+                    if let Some(why) = r.needs_export.first() {
+                        missed.push(format!(
+                            "a tag change no edit line can say ({why}): Export map... writes it with the whole map"
+                        ));
+                        // The map stays unsaved: the whole map is the one
+                        // file that holds the change.
+                        self.offer_export();
+                    }
+                }
+                Err(e) => missed.push(format!("the tag edits ({e})")),
+            }
+        }
+        if self.modeling.session.has_changes() || !self.modeling.session.collision_boxes().is_empty() {
+            match self.save_bsp(Some(id)) {
+                Ok(saved) => held.push(format!("the level geometry ({})", saved.patch.unwrap_or(saved.to))),
+                Err(e) => missed.push(format!("the level geometry ({e})")),
+            }
+            self.push_geometry_changes();
+        }
+        let beyond = self.session.edits_beyond_lines();
+        let mut said = Vec::new();
+        if !held.is_empty() {
+            said.push(format!("saved {} in {id}", held.join(" and ")));
+        }
+        said.extend(elsewhere);
+        if beyond.is_empty() && missed.is_empty() {
+            self.session.mark_saved();
+            return self.info(if said.is_empty() {
+                format!("{map} has no edits to save")
+            } else {
+                said.join("; ")
+            });
+        }
+        let mut not = missed;
+        if !beyond.is_empty() {
+            not.push(format!(
+                "{map}'s {}: {id} holds tag edits and level geometry only, so Export map... writes them with the whole map",
+                beyond.join(", ")
+            ));
+            self.offer_export();
+        }
+        let wrote = if said.is_empty() { String::new() } else { format!("{}. ", said.join("; ")) };
+        self.error(format!("{wrote}Not saved: {}", not.join("; ")));
     }
 
     /// Save the open map as a map package, as the scenario crate writes it
@@ -2888,7 +3128,7 @@ impl App {
 #[cfg(test)]
 pub(crate) mod tag_tests;
 #[cfg(test)]
-mod tag_data_tests;
+pub(crate) mod tag_data_tests;
 #[cfg(test)]
 mod audition_tests;
 #[cfg(test)]

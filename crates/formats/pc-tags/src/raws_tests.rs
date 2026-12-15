@@ -9,7 +9,7 @@ use tags::geometry_write::{EncodedSection, ResourceData, SectionData, encode_sec
 use tags::pc_bitmap::{self, FLAG_PC, FLAG_SWIZZLED, Image};
 use tags::pc_geometry::{self, PcVertexKind};
 use tags::repo::{Body, Error, LooseTag, Node, Origin, RawRes, Result, TagKey, Tree, Value, sha256};
-use tags::structure::BUCKET_SECTION;
+use tags::structure::{BUCKET_SECTION, STRUCTURE_SECTION};
 use tags::{PixelFormat, TextureKind};
 
 const KEY: &str = "test\\resources";
@@ -166,7 +166,7 @@ fn bitmaps_go_to_vista_and_back() {
 
 #[test]
 fn a_widened_format_is_written_with_its_bytes() {
-    // A single A4R4G4B4 level: linear on the Xbox, A8R8G8B8 on Vista.
+    // A single A4R4G4B4 level: swizzled on the Xbox, A8R8G8B8 on Vista.
     let x = pc_bitmap::from_pc(&picture(4, 4, PixelFormat::Argb4444, 0, 32)).unwrap();
     let pixels = x.pixels.clone();
     let xbox = bitmap(&[(x, pixels.clone())]);
@@ -190,7 +190,49 @@ fn p8_bump_to_vista_is_refused_naming_the_tag() {
     let pixels = bump.pixels.clone();
     let xbox = bitmap(&[(bump, pixels.clone())]);
     let e = to_pc(&xbox, PcKind::Vista, &mut reader(&store_of([&pixels]))).unwrap_err().to_string();
-    assert!(e.contains(KEY) && e.contains("P8 bump"), "{e}");
+    assert!(e.contains(KEY) && e.contains("P8 bump") && e.contains("--disc"), "{e}");
+    let e = to_pc_with_bump_palette(&xbox, PcKind::Vista, None, &mut reader(&store_of([&pixels]))).unwrap_err();
+    assert!(e.to_string().contains("P8 bump"), "{e}");
+}
+
+#[test]
+fn p8_bump_to_vista_widens_through_the_given_palette() {
+    let mut bump = picture(4, 4, PixelFormat::P8Bump, 0, 128);
+    bump.flags = FLAG_SWIZZLED;
+    let pixels = bump.pixels.clone();
+    let xbox = bitmap(&[(bump.clone(), pixels.clone())]);
+    // An invented table, every entry opaque.
+    let palette: [u32; 256] = std::array::from_fn(|i| 0xff00_0000 | (i as u32) * 0x0001_0101);
+    let pc = to_pc_with_bump_palette(&xbox, PcKind::Vista, Some(&palette), &mut reader(&store_of([&pixels]))).unwrap();
+    let want = pc_bitmap::to_pc_with_bump_palette(&bump, &palette).unwrap();
+    assert_eq!(want.format, PixelFormat::Xrgb8888);
+    assert_eq!(pc_bitmap::unpack_vista(&pc.made[0].1).unwrap(), want.pixels);
+    let e = &tree(&pc.tag).nodes[1].bytes[..0x74];
+    assert_eq!(half(e, 0xc), pc_bitmap::format_id(PixelFormat::Xrgb8888));
+    assert_eq!(half(e, 0xe) & (FLAG_PC | FLAG_SWIZZLED), FLAG_PC);
+    assert_eq!(word(e, 0x34), pc.made[0].1.len() as u32);
+    assert!(pc.approximated.is_empty(), "P8 bump is exact: {:?}", pc.approximated);
+}
+
+#[test]
+fn plain_p8_widens_through_the_palette_as_an_approximation() {
+    let mut p8 = picture(4, 4, PixelFormat::P8, 0, 16);
+    p8.flags = FLAG_SWIZZLED;
+    let a8 = xbox_images().remove(0);
+    let pixels = p8.pixels.clone();
+    let xbox = bitmap(&[a8.clone(), (p8.clone(), pixels.clone())]);
+    let store = store_of([&a8.1, &pixels]);
+    let e = to_pc(&xbox, PcKind::Vista, &mut reader(&store)).unwrap_err().to_string();
+    assert!(e.contains(KEY) && e.contains("image 1 is P8,") && e.contains("--disc"), "{e}");
+    // An invented table, every entry opaque.
+    let palette: [u32; 256] = std::array::from_fn(|i| 0xff00_0000 | (i as u32) * 0x0001_0101);
+    let pc = to_pc_with_bump_palette(&xbox, PcKind::Vista, Some(&palette), &mut reader(&store)).unwrap();
+    assert_eq!(pc.approximated.len(), 1, "{:?}", pc.approximated);
+    assert!(pc.approximated[0].starts_with("image 1 is P8 (not bump)"), "{:?}", pc.approximated);
+    let want = pc_bitmap::to_pc_with_bump_palette(&p8, &palette).unwrap();
+    let e = &tree(&pc.tag).nodes[1].bytes[0x74..0x74 * 2];
+    assert_eq!(half(e, 0xc), pc_bitmap::format_id(want.format));
+    assert!(pc.made.iter().any(|(_, b)| pc_bitmap::unpack_vista(b).is_ok_and(|p| p == want.pixels)));
 }
 
 #[test]
@@ -295,6 +337,14 @@ struct Place {
 }
 
 const SBSP_INSTANCE: Place = Place {
+    group: b"sbsp",
+    root: 0x23c,
+    block: 0x138,
+    element: 0xc8,
+    raw: 0x28,
+};
+/// A water definition's geometry info (`sbsp +0x214`, the info at `+0x10`).
+const SBSP_WATER: Place = Place {
     group: b"sbsp",
     root: 0x23c,
     block: 0x214,
@@ -460,4 +510,368 @@ fn decorator_geometry_with_an_inline_descriptor_goes_to_vista_and_back() {
     let back = to_xbox(&pc.tag, PcKind::Vista, &mut reader(&made)).unwrap();
     assert_eq!(back.tag, xbox, "the tree comes back");
     assert_eq!(back.made[0].1, s.block, "the Xbox block comes back");
+}
+
+/// A water section (`0x44` bytes) of `n` vertices: u16 `indices` at `+0x20`
+/// and float positions in the stream at `+0x38`.
+fn water_section(indices: &[u16], n: usize) -> EncodedSection {
+    let res = |kind, field, secondary, bytes: Vec<u8>| ResourceData {
+        kind,
+        unknown_1: 2,
+        field,
+        secondary,
+        declared_size: bytes.len() as u32,
+        bytes: Some(bytes),
+    };
+    let mut descriptor = vec![0u8; 0x20];
+    descriptor[0] = 0x01;
+    descriptor[1] = 12;
+    let positions: Vec<f32> = (0..n).flat_map(|i| [i as f32, 0.5 * i as f32, 0.0]).collect();
+    let resources = vec![
+        res(ResourceKind::Block, 0x20, 2, bytes_of(indices, u16::to_le_bytes)),
+        res(ResourceKind::Block, 0x38, 0x20, descriptor),
+        res(ResourceKind::VertexBuffer, 0x38, 0, bytes_of(&positions, f32::to_le_bytes)),
+    ];
+    encode_section(&STRUCTURE_SECTION, &SectionData::new(vec![0; 0x44], resources)).unwrap()
+}
+
+/// The u16 indices of a section's block at `+0x20` and the count its
+/// struct holds there.
+fn water_indices(s: &EncodedSection) -> (Vec<u16>, u32) {
+    let r = s.resources.iter().find(|r| r.kind == ResourceKind::Block && r.field_offset == 0x20).unwrap();
+    let at = 8 + s.section_size as usize + r.offset.unwrap() as usize;
+    let ix = s.block[at..at + r.size as usize].chunks_exact(2).map(|c| half(c, 0)).collect();
+    (ix, word(&s.block, 8 + 0x20))
+}
+
+#[test]
+fn water_quads_become_vista_triangles_and_come_back() {
+    // Two quads of an invented 3 by 2 grid.
+    let quads = [0u16, 3, 4, 1, 1, 4, 5, 2];
+    let s = water_section(&quads, 6);
+    let xbox = geometry_tag(&SBSP_WATER, &s, 0);
+    let pc = to_pc(&xbox, PcKind::Vista, &mut reader(&store_of([&s.block]))).unwrap();
+    let want = pc_geometry::water_to_pc(&s).unwrap();
+    assert_eq!(pc.made.len(), 1);
+    assert_eq!(pc.made[0].1, want.block, "the Vista block");
+    assert_eq!(water_indices(&want), (vec![0, 3, 1, 1, 3, 4, 1, 4, 2, 2, 4, 5], 12));
+    let made = store_of(pc.made.iter().map(|(_, b)| b));
+    let back = to_xbox(&pc.tag, PcKind::Vista, &mut reader(&made)).unwrap();
+    assert_eq!(back.tag, xbox, "the tree comes back");
+    assert_eq!(back.made[0].1, s.block, "the Xbox block comes back");
+    assert_eq!(water_indices(&s), (quads.to_vec(), 8));
+}
+
+#[test]
+fn indices_outside_a_water_definition_are_left_as_they_are() {
+    let quads = [0u16, 3, 4, 1, 1, 4, 5, 2];
+    let s = water_section(&quads, 6);
+    let xbox = geometry_tag(&SBSP_INSTANCE, &s, 0);
+    // Float positions are the same bytes on both sides, so nothing changes.
+    let pc = to_pc(&xbox, PcKind::Vista, &mut reader(&store_of([&s.block]))).unwrap();
+    assert_eq!((pc.tag, pc.made.len()), (xbox, 0));
+    assert_eq!(water_indices(&pc_geometry::to_pc(&s).unwrap()), (quads.to_vec(), 8));
+}
+
+/// An invented palette: entry `i` is `0xff000000 | i * step`.
+fn ramp(step: u32) -> [u32; 256] {
+    std::array::from_fn(|i| 0xff00_0000 | (i as u32) * step)
+}
+
+/// An `ltmp` of one group naming the test bitmap, with `palettes` and the
+/// cluster and instance render infos `(page, palette)`.
+fn lightmap_tag(palettes: &[[u32; 256]], clusters: &[(i16, i8)], instances: &[(i16, i8)]) -> LooseTag {
+    let mut root = node(0x104, 1, vec![(0x80, Value::Block(1))]);
+    put32(&mut root.bytes, 0x80, 1);
+    let bitmap = TagKey::new(FourCC(*b"bitm"), KEY);
+    let mut group = node(
+        0x68,
+        1,
+        vec![
+            (0x8, Value::Block(2)),
+            (0x1c, Value::Ref(bitmap)),
+            (0x28, Value::Block(3)),
+            (0x48, Value::Block(4)),
+        ],
+    );
+    put32(&mut group.bytes, 0x8, palettes.len() as u32);
+    put32(&mut group.bytes, 0x28, clusters.len() as u32);
+    put32(&mut group.bytes, 0x48, instances.len() as u32);
+    let mut table = node(0x400, palettes.len() as u32, Vec::new());
+    table.bytes = palettes.iter().flatten().flat_map(|w| w.to_le_bytes()).collect();
+    let infos = |list: &[(i16, i8)]| {
+        let mut n = node(4, list.len() as u32, Vec::new());
+        n.bytes = list.iter().flat_map(|&(page, palette)| {
+            let p = page.to_le_bytes();
+            [p[0], p[1], palette as u8, 0]
+        }).collect();
+        n
+    };
+    tag(b"ltmp", vec![root, group, table, infos(clusters), infos(instances)], Vec::new())
+}
+
+/// A Vista lightmap bitmap of 2x2 `A8R8G8B8` pages, each LOD 0 packed.
+fn vista_lightmap(pages: &[[u32; 4]]) -> (LooseTag, HashMap<[u8; 32], Vec<u8>>) {
+    let images: Vec<(Image, Vec<u8>)> = pages
+        .iter()
+        .map(|texels| {
+            let pixels: Vec<u8> = texels.iter().flat_map(|t| t.to_le_bytes()).collect();
+            let image = Image {
+                width: 2,
+                height: 2,
+                depth: 1,
+                kind: TextureKind::D2,
+                format: PixelFormat::Argb8888,
+                mip_count: 0,
+                flags: 0x201,
+                pixels: Vec::new(),
+            };
+            (image, pc_bitmap::pack_vista(&pixels))
+        })
+        .collect();
+    let store = store_of(images.iter().map(|(_, p)| p));
+    (bitmap(&images), store)
+}
+
+fn words(bytes: &[u8]) -> Vec<u32> {
+    bytes.as_chunks::<4>().0.iter().map(|t| u32::from_le_bytes(*t)).collect()
+}
+
+#[test]
+fn lightmap_pages_pair_each_page_with_its_palettes() {
+    let (grey, red) = (ramp(0x0001_0101), ramp(0x0001_0000));
+    // Page 0: palette 1 twice; page 1: palette -1; page 2: palettes 0
+    // then 1; an unlit info (page -1).
+    let ltmp = lightmap_tag(&[grey, red], &[(0, 1), (1, -1), (2, 0)], &[(0, 1), (-1, -1), (2, 1)]);
+    let found = lightmap_pages(&ltmp).unwrap();
+    assert_eq!(found.len(), 1);
+    let (bitmap, pages) = &found[0];
+    assert_eq!(*bitmap, TagKey::new(FourCC(*b"bitm"), KEY));
+    let named = |page: u16| pages.palettes.get(&page).map(|v| v.iter().map(|p| (p.group, p.index)).collect::<Vec<_>>());
+    assert_eq!(named(0), Some(vec![(0, 1)]), "a palette named twice is listed once");
+    assert_eq!(named(1), None);
+    assert_eq!(named(2), Some(vec![(0, 0), (0, 1)]), "first named first");
+    assert_eq!(*pages.palettes[&0][0].colours, red);
+    assert_eq!(pages.colour.iter().copied().collect::<Vec<_>>(), [1]);
+}
+
+#[test]
+fn a_render_info_past_the_palettes_is_refused() {
+    let e = lightmap_pages(&lightmap_tag(&[ramp(1)], &[(0, 3)], &[])).unwrap_err().to_string();
+    assert!(e.contains(KEY) && e.contains("palette 3 of 1"), "{e}");
+}
+
+#[test]
+fn vista_lightmap_pages_become_p8_through_their_palettes() {
+    let (grey, red) = (ramp(0x0001_0101), ramp(0x0001_0000));
+    let ltmp = lightmap_tag(&[grey, red], &[(0, 1), (1, -1), (2, 0)], &[(2, 1)]);
+    let pages = lightmap_pages(&ltmp).unwrap().remove(0).1;
+    let (vista, store) = vista_lightmap(&[
+        [red[10], red[20], red[30], red[40]],
+        [0xff12_3456; 4],
+        [grey[1], grey[2], grey[3], 0x0080_8040],
+        [grey[9]; 4],
+    ]);
+    let x = to_xbox_with_lightmap(&vista, PcKind::Vista, Some(&pages), &mut reader(&store)).unwrap();
+    let t = tree(&x.tag);
+    let element = |i: usize| &t.nodes[1].bytes[i * 0x74..][..0x74];
+    // Page 0: P8, Xbox flags, the indices of its entries.
+    assert_eq!(half(element(0), 0xc), pc_bitmap::format_id(PixelFormat::P8));
+    assert_eq!(half(element(0), 0xe), 0x1209);
+    let page0 = x.made.iter().find(|(r, _)| *r == t.raws[0]).unwrap();
+    assert_eq!(&page0.1[..4], [10, 20, 30, 40], "2x2 swizzled reads row-major");
+    assert_eq!(word(element(0), 0x34), page0.1.len() as u32);
+    // Page 1 (palette -1) and page 3 (named by nothing) stay 32-bit.
+    assert_eq!(half(element(1), 0xc), pc_bitmap::format_id(PixelFormat::Argb8888));
+    assert_eq!(half(element(3), 0xc), pc_bitmap::format_id(PixelFormat::Argb8888));
+    assert_eq!(half(element(2), 0xc), pc_bitmap::format_id(PixelFormat::P8));
+    let how: Vec<(u32, bool)> = x.pages.iter().map(|p| (p.image, p.approximated())).collect();
+    assert_eq!(how, [(0, false), (1, false), (2, true), (3, true)]);
+    assert!(matches!(x.pages[1].how, PageHow::Colour));
+    assert!(matches!(x.pages[3].how, PageHow::Unnamed));
+    let PageHow::Palette { group: 0, index: 0, fit, others: 1 } = x.pages[2].how else {
+        panic!("page 2: {:?}", x.pages[2].how)
+    };
+    assert_eq!((fit.texels, fit.exact, fit.translucent), (4, 3, 1));
+}
+
+#[test]
+fn p8_lightmap_pages_go_back_to_vista_through_the_same_palette() {
+    let (grey, red) = (ramp(0x0001_0101), ramp(0x0001_0000));
+    let ltmp = lightmap_tag(&[grey, red], &[(0, 1), (1, -1)], &[]);
+    let pages = lightmap_pages(&ltmp).unwrap().remove(0).1;
+    let texels = [red[10], red[20], red[30], red[40]];
+    let (vista, store) = vista_lightmap(&[texels]);
+    let x = to_xbox_with_lightmap(&vista, PcKind::Vista, Some(&pages), &mut reader(&store)).unwrap();
+    let made = store_of(x.made.iter().map(|(_, b)| b));
+    let pc = to_pc_with_palettes(&x.tag, PcKind::Vista, None, Some(&pages), &mut reader(&made)).unwrap();
+    let e = &tree(&pc.tag).nodes[1].bytes[..0x74];
+    assert_eq!(half(e, 0xc), pc_bitmap::format_id(PixelFormat::Argb8888));
+    assert_eq!(half(e, 0xe), 0x201, "Vista's lightmap flags");
+    assert_eq!(words(&pc_bitmap::unpack_vista(&pc.made[0].1).unwrap()), texels);
+    assert_eq!(word(e, 0x34), pc.made[0].1.len() as u32);
+    // Without the palettes the P8 page is refused, as any P8 image is.
+    assert!(to_pc(&x.tag, PcKind::Vista, &mut reader(&made)).is_err());
+    assert!(pc.approximated.is_empty(), "{:?}", pc.approximated);
+    // With the scene palette given too, the page still takes its own
+    // palette and is not the plain-P8 approximation.
+    let scene = ramp(0x0000_0101);
+    let both = to_pc_with_palettes(&x.tag, PcKind::Vista, Some(&scene), Some(&pages), &mut reader(&made)).unwrap();
+    assert_eq!(words(&pc_bitmap::unpack_vista(&both.made[0].1).unwrap()), texels);
+    assert!(both.approximated.is_empty(), "{:?}", both.approximated);
+}
+
+#[test]
+fn a_p8_page_named_with_no_palette_or_two_is_refused_to_vista() {
+    let (grey, red) = (ramp(0x0001_0101), ramp(0x0001_0000));
+    let (vista, store) = vista_lightmap(&[[grey[1]; 4]]);
+    let both = lightmap_pages(&lightmap_tag(&[grey, red], &[(0, 0)], &[])).unwrap().remove(0).1;
+    let x = to_xbox_with_lightmap(&vista, PcKind::Vista, Some(&both), &mut reader(&store)).unwrap();
+    let made = store_of(x.made.iter().map(|(_, b)| b));
+    let two = lightmap_pages(&lightmap_tag(&[grey, red], &[(0, 0), (0, 1)], &[])).unwrap().remove(0).1;
+    let e = to_pc_with_palettes(&x.tag, PcKind::Vista, None, Some(&two), &mut reader(&made)).unwrap_err().to_string();
+    assert!(e.contains("2 palettes"), "{e}");
+    let none = lightmap_pages(&lightmap_tag(&[grey], &[(5, 0)], &[])).unwrap().remove(0).1;
+    let e = to_pc_with_palettes(&x.tag, PcKind::Vista, None, Some(&none), &mut reader(&made)).unwrap_err().to_string();
+    assert!(e.contains("no render info"), "{e}");
+}
+
+/// Two section infos (elements 0 and 1 of the instance block) naming one
+/// resource table node, as a tree read from a cache file names one node
+/// for tables of the same bytes; raws 0 and 1.
+fn shared_table_tag(a: &EncodedSection, b: &EncodedSection) -> LooseTag {
+    assert_eq!(a.resources, b.resources, "the test's tables are the same bytes");
+    let p = &SBSP_INSTANCE;
+    let mut root = node(p.root, 1, vec![(p.block, Value::Block(1))]);
+    put32(&mut root.bytes, p.block as usize, 2);
+    let (r0, r1) = (p.raw, p.element + p.raw);
+    let mut info = node(
+        p.element,
+        2,
+        vec![(r0, Value::Raw(0)), (r0 + 0x10, Value::Block(2)), (r1, Value::Raw(1)), (r1 + 0x10, Value::Block(2))],
+    );
+    for (r, s) in [(r0 as usize, a), (r1 as usize, b)] {
+        put32(&mut info.bytes, r + 4, s.block.len() as u32);
+        put32(&mut info.bytes, r + 8, s.section_size);
+        put32(&mut info.bytes, r + 0xc, s.resource_size);
+        put32(&mut info.bytes, r + 0x10, s.resources.len() as u32);
+    }
+    let mut table = node(0x10, a.resources.len() as u32, Vec::new());
+    table.bytes = a.resources.iter().flat_map(BlockResource::encode).collect();
+    tag(p.group, vec![root, info, table], vec![local(&a.block), local(&b.block)])
+}
+
+/// Element `i`'s section as the tree names it: its block (from `store`)
+/// and its own table node, sizes and resources.
+fn element_section(t: &LooseTag, i: u32, store: &HashMap<[u8; 32], Vec<u8>>) -> EncodedSection {
+    let t = tree(t);
+    let at = SBSP_INSTANCE.element * i + SBSP_INSTANCE.raw;
+    let info = &t.nodes[1];
+    let field = |o: u32| info.fields.iter().find(|(f, _)| *f == o).map(|(_, v)| v.clone());
+    let (Some(Value::Raw(r)), Some(Value::Block(n))) = (field(at), field(at + 0x10)) else {
+        panic!("element {i} names a raw and a table");
+    };
+    let table = &t.nodes[n as usize];
+    assert_eq!(word(&info.bytes, at as usize + 0x10), table.count, "the table count");
+    let resources = table
+        .bytes
+        .chunks_exact(BlockResource::SIZE)
+        .map(|e| {
+            let offset = word(e, 0xc);
+            BlockResource {
+                kind: match e[0] {
+                    0 => ResourceKind::Block,
+                    1 => ResourceKind::Data,
+                    _ => ResourceKind::VertexBuffer,
+                },
+                unknown_1: e[1],
+                unknown_2: half(e, 2),
+                field_offset: half(e, 4),
+                secondary: half(e, 6),
+                size: word(e, 8),
+                offset: (offset != u32::MAX).then_some(offset),
+            }
+        })
+        .collect();
+    let block = store[&t.raws[r as usize].hash].clone();
+    assert_eq!(word(&info.bytes, at as usize + 4) as usize, block.len(), "the block size");
+    EncodedSection {
+        block,
+        resources,
+        section_size: word(&info.bytes, at as usize + 8),
+        resource_size: word(&info.bytes, at as usize + 0xc),
+    }
+}
+
+#[test]
+fn infos_sharing_a_table_node_each_convert_against_the_table_as_read() {
+    // Same stream types and sizes, other vertices: one table, two blocks
+    // whose Vista tables are again the same bytes.
+    let a = structure_section();
+    let b = section(&[
+        (0x01, 12, bytes_of(&[7.0f32, 6.0, 5.0, 4.0, 3.0, 2.0], f32::to_le_bytes)),
+        (0x18, 8, bytes_of(&[0.5f32, 0.5, 0.0, 1.0], f32::to_le_bytes)),
+        (0x1b, 12, frames()),
+    ]);
+    let xbox = shared_table_tag(&a, &b);
+    let pc = to_pc(&xbox, PcKind::Vista, &mut reader(&store_of([&a.block, &b.block]))).unwrap();
+    let made = store_of(pc.made.iter().map(|(_, b)| b));
+    for (i, s) in [(0, &a), (1, &b)] {
+        let got = element_section(&pc.tag, i, &made);
+        assert_eq!(got, pc_geometry::to_pc(s).unwrap(), "element {i} reads back as its Vista section");
+    }
+    assert_eq!(tree(&pc.tag).nodes.len(), 3, "the Vista tables are the same bytes: still one node");
+    let back = to_xbox(&pc.tag, PcKind::Vista, &mut reader(&made)).unwrap();
+    assert_eq!(back.tag, xbox, "the tree comes back");
+}
+
+#[test]
+fn infos_sharing_a_table_node_whose_new_tables_differ_get_a_node_each() {
+    // One table (one 12-byte stream of two vertices each), but a float
+    // position stays 12 bytes a vertex on Vista and a tangent frame
+    // becomes 36: the Vista tables differ.
+    let a = section(&[(0x01, 12, bytes_of(&[1.0f32, 2.0, 3.0, 4.0, 5.0, 6.0], f32::to_le_bytes))]);
+    let b = section(&[(0x1b, 12, frames())]);
+    let xbox = shared_table_tag(&a, &b);
+    let mut store = store_of([&a.block, &b.block]);
+    let pc = to_pc(&xbox, PcKind::Vista, &mut reader(&store)).unwrap();
+    store.extend(store_of(pc.made.iter().map(|(_, b)| b)));
+    assert_eq!(tree(&pc.tag).nodes.len(), 4, "element 1 gets a table node of its own");
+    for (i, s) in [(0, &a), (1, &b)] {
+        let got = element_section(&pc.tag, i, &store);
+        assert_eq!(got, pc_geometry::to_pc(s).unwrap(), "element {i} reads back as its Vista section");
+    }
+    let back = to_xbox(&pc.tag, PcKind::Vista, &mut reader(&store)).unwrap();
+    store.extend(store_of(back.made.iter().map(|(_, b)| b)));
+    for (i, s) in [(0, &a), (1, &b)] {
+        assert_eq!(element_section(&back.tag, i, &store), *s, "element {i} comes back to the Xbox");
+    }
+}
+
+#[test]
+fn infos_sharing_a_raw_and_a_table_share_the_new_ones() {
+    // Two blocks of the same bytes are one raw in a tree read from a
+    // cache file, and their tables one node.
+    let a = structure_section();
+    let xbox = shared_table_tag(&a, &a);
+    let one_raw = {
+        let mut t = xbox.clone();
+        if let Body::Tree(tree) = &mut t.body {
+            tree.raws.truncate(1);
+            let at = SBSP_INSTANCE.element + SBSP_INSTANCE.raw;
+            for (o, v) in &mut tree.nodes[1].fields {
+                if *o == at {
+                    *v = Value::Raw(0);
+                }
+            }
+        }
+        t
+    };
+    let mut store = store_of([&a.block]);
+    let pc = to_pc(&one_raw, PcKind::Vista, &mut reader(&store)).unwrap();
+    store.extend(store_of(pc.made.iter().map(|(_, b)| b)));
+    assert_eq!(tree(&pc.tag).raws.len(), 1, "the same new block: still one raw");
+    for i in 0..2 {
+        assert_eq!(element_section(&pc.tag, i, &store), pc_geometry::to_pc(&a).unwrap());
+    }
 }

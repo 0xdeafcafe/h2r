@@ -2,7 +2,9 @@
 //! lifted bodies on one memory (`crate::lifted_diff`; needs `H2_XBE`, else
 //! each test passes without running). Every guest callee but the slide
 //! `2053c0` (a Rust leaf the typed side runs and the lifted side runs as
-//! the original) is a stub; what a callee would leave in the frame (the
+//! the original) and the contact solver `2056e0` (the kernel on the typed
+//! side, the lifted body on the other, its callees stubbed as in
+//! `solve_tests`) is a stub; what a callee would leave in the frame (the
 //! velocity, the matrices) is written into it first, on both sides. The
 //! body, the buffer and the frame are compared.
 //!
@@ -11,6 +13,8 @@
 //! branch), then the words the bodies branch on are set by the case.
 
 use super::*;
+use super::forces_tests::{below_solve, forces_frame};
+use super::solve_tests::{SET, fill_stack, solve_stubs, solve_world};
 use crate::lifted_diff::{Case, STACK, Stub, check_masked};
 use guest_layout::datum::layout::DATA;
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, Regs, Ret};
@@ -20,7 +24,7 @@ const DATA_PTR: u32 = 0x0064_0100;
 const BODY: u32 = 0x0064_1000;
 const TAGS: u32 = 0x0064_2000;
 const DEF: u32 = 0x0064_2400;
-const CLOCK_AT: u32 = 0x0064_2c00;
+pub(super) const CLOCK_AT: u32 = 0x0064_2c00;
 const BUF: u32 = 0x0064_8000;
 const OBJECT: u32 = 0xe200_0001;
 const TAG: u32 = 0xe3e3_0009;
@@ -122,6 +126,10 @@ pub(super) fn world(seed: u32, def_len: u32) -> Writes {
             putf(&mut w, BODY + at, 0.0);
         }
     }
+    // The rest of the buffer (the contact forces' anti-gravity points),
+    // from its own generator so the draws above stay as they were.
+    let mut more = Rng(seed.wrapping_mul(0x6c8e_9cf5) | 1);
+    fill(&mut w, BUF + 0x100, 0x300, &mut more);
     w
 }
 
@@ -149,17 +157,21 @@ mod f2360_case {
         let t = STACK - FRAME_BYTES;
         let mut w = world(seed, 0x300);
         let mut rng = Rng(seed ^ 0x9e37_79b9 | 1);
-        // The frame: whatever the callees leave there.
+        // The frame: whatever the callees leave there; below it, the
+        // solver's (`solve_tests`).
         fill(&mut w, t, FRAME_BYTES, &mut rng);
-        let stubs = [
+        solve_world(&mut w, &mut rng, SET, true, seed % 4);
+        fill_stack(&mut w, &mut rng, t);
+        forces_frame(&mut w, &mut rng, below_solve(t - 0x18));
+        let mut stubs = vec![
             Stub { xmm0: 0.7f32.to_bits(), ..Stub::new(a::UNIT_SCALE, 0, 0, 0) },
             Stub::new(a::ROOT_VELOCITY, 1, 4, 0),
             Stub::new(a::INVERT, 0, 0, 0),
             Stub::new(a::MULTIPLY, 1, 4, 0),
             Stub::new(a::TRACE, 0, 0, 0),
             Stub::new(a::ORIENT, 0, 0, 0),
-            Stub::new(a::SOLVE, 5, 0x14, 0),
         ];
+        stubs.extend(solve_stubs(seed));
         let case = Case {
             point: 0x000f_2360,
             writes: &w,
@@ -168,7 +180,7 @@ mod f2360_case {
             stubs: &stubs,
             // The frame's locals; the four saved registers below them are the
             // caller's, which the typed kernel never sees.
-            watch: &[(t + 0x10, FRAME_BYTES - 0x10), (BODY, 0x400), (BUF, 0x100), (0x0055_eff4, 8)],
+            watch: &[(t + 0x10, FRAME_BYTES - 0x10), (BODY, 0x400), (BUF, 0x400), (0x0055_eff4, 8)],
         };
         check_masked(&format!("f2360 seed {seed}"), &case, &entry_fn, 0)
     }

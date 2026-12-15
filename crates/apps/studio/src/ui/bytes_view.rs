@@ -13,6 +13,7 @@ use dear_imgui_rs::{Key, ListClipper, MouseButton, Ui, sys};
 use map::TagId;
 
 use crate::app::byte_map::{self, ByteMap, FindMode, NodeKind, Reading, Tone};
+use crate::app::field_addr::{FieldAddr, FieldPath};
 use crate::app::{Action, App, TagAction, TagDoc, tag_api};
 use crate::fields::{Element, PanelState, Selected};
 use crate::theme::{self, Fonts, icon};
@@ -73,6 +74,8 @@ pub struct BytesView {
     find_note: Option<String>,
     big: bool,
     diff: bool,
+    /// The change runs **‹ change** and **change ›** walk and **Changes**
+    /// lists, and the tag and edit they were read at.
     changes: Vec<(u32, u32)>,
     changes_for: Option<(TagId, u64)>,
     bookmarks: Vec<Bookmark>,
@@ -227,6 +230,53 @@ impl BytesView {
         }
         self.select(offset, len);
     }
+
+    /// Select the field, element or data bytes a path names (`path#data`
+    /// for a data reference's bytes), in the tree, the grid and Fields.
+    /// Whether the path names a node whose bytes are in the tag.
+    pub fn select_path(&mut self, path: &FieldPath) -> bool {
+        match self.map.by_field_path(path) {
+            Some(i) if self.map.in_tag(self.map.nodes[i].address) => {
+                self.pick_node(i);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// The node the path bar, the inspector and the Descriptor / Data
+    /// switch speak of: the tree's pick, else the field under the cursor.
+    fn current(&self) -> Option<usize> {
+        self.node.or_else(|| self.map.leaf_at(self.map.base + self.cursor))
+    }
+
+    /// The selection as a [`FieldAddr`], for Fields, Changes and Back.
+    pub fn selected_addr(&self, doc: &TagDoc) -> Option<FieldAddr> {
+        let tag = self.map.tag?;
+        self.map.addr(self.current()?, byte_map::region_of(doc, tag))
+    }
+
+    /// The change runs, read again after an edit (`byte_map::change_runs`).
+    fn refresh_changes(&mut self, doc: &TagDoc, id: TagId) {
+        if self.changes_for != Some((id, doc.rev())) {
+            self.changes = byte_map::change_runs(doc, &self.map);
+            self.changes_for = Some((id, doc.rev()));
+        }
+    }
+
+    /// Go to the next change run (`forward`) or the one before, and its
+    /// field. Whether there was one.
+    fn step_change(&mut self, forward: bool) -> bool {
+        let Some((o, n)) = byte_map::step_change(&self.changes, self.cursor, forward) else {
+            return false;
+        };
+        if let Some(i) = self.map.leaf_at(self.map.base + o) {
+            self.reveal(i);
+            self.to_fields = Some(i);
+        }
+        self.select(o, n);
+        true
+    }
 }
 
 /// Make node `i` the Fields lens's selected row and open its lists there.
@@ -244,7 +294,20 @@ fn select_in_fields(map: &ByteMap, doc: &TagDoc, id: TagId, i: usize, panel: &mu
     let n = &map.nodes[k];
     let layout = n.layout.clone()?;
     let prefix = n.path.strip_suffix(n.label.as_str()).unwrap_or_default().to_owned();
-    panel.selected = Some(Selected { tag: id, at: n.element, layout: layout.clone(), address: n.address, prefix });
+    panel.selected = Some(Selected {
+        tag: id,
+        at: n.element,
+        layout: layout.clone(),
+        address: n.address,
+        prefix,
+        path: n.path.clone(),
+        shape: doc.shape_rev(),
+        origin: doc.element_origin(id, n.element).ok(),
+    });
+    // The keys act on the row the form shows selected, as a click there.
+    if let Ok((_, _, f)) = tag_api::resolve(doc, id, &n.path) {
+        crate::ui::interact::pick_field(id, &n.path, matches!(f.kind, tags::registry::Kind::Block(_)));
+    }
     panel.bytes = Some(Element { tag: id, at: n.element, layout });
     if let Ok(focus) = tag_api::field_focus(doc, id, &n.path) {
         panel.focus_field(id, focus);
@@ -303,6 +366,9 @@ pub fn draw(
     let refusal = byte_map::refusal(doc, id, app.browsing().is_some());
     toolbar(ui, doc, v, id);
     legend(ui, v, refusal);
+    v.refresh_changes(doc, id);
+    path_bar(ui, doc, v, id);
+    data_switch(ui, v);
     let code = ui.push_font(fonts.code);
     let cw = ui.calc_text_size("0")[0];
     code.pop();
@@ -320,6 +386,86 @@ pub fn draw(
         inspector(ui, doc, v, id, fonts, refusal, actions);
         extra(actions);
     });
+}
+
+/// The path bar: the selection's crumbs (a list with its count, an element
+/// by index and title, the field), each selecting its node; at the right
+/// **Copy path** and the change steps, counted as Changes counts them.
+fn path_bar(ui: &Ui, doc: &TagDoc, v: &mut BytesView, id: TagId) {
+    let crumbs = v.current().map(|i| v.map.crumbs(doc, id, i)).unwrap_or_default();
+    let mut picked = None;
+    if crumbs.is_empty() {
+        controls::readout(ui, "Nothing selected", Some(theme::FAINT));
+    }
+    for (k, c) in crumbs.iter().enumerate() {
+        if k > 0 {
+            ui.same_line();
+            controls::readout(ui, "\u{203a}", Some(theme::FAINT));
+            ui.same_line();
+        }
+        if controls::ghost(ui, &c.text, &format!("bytes-crumb-{k}")) {
+            picked = Some(c.node);
+        }
+    }
+    let n = v.changes.len();
+    let steps = ["\u{2039} change", "change \u{203a}"];
+    let words = format!("{n} {}", if n == 1 { "change" } else { "changes" });
+    let room = ui.calc_text_size(&words)[0]
+        + steps.iter().map(|s| ui.calc_text_size(s)[0] + 16.0).sum::<f32>()
+        + ui.calc_text_size(icon::COPY)[0]
+        + 64.0;
+    let right = ui.cursor_pos()[0] + ui.content_region_avail()[0];
+    ui.same_line_with_pos((right - room).max(ui.cursor_pos()[0]));
+    if controls::ghost(ui, icon::COPY, "bytes-copy-path")
+        && let Some(addr) = v.selected_addr(doc)
+    {
+        set_clipboard(ui, addr.path.as_str());
+    }
+    if ui.is_item_hovered() {
+        ui.set_item_tooltip("Copy path");
+    }
+    ui.same_line();
+    controls::readout(ui, &words, Some(theme::DIM));
+    for (k, s) in steps.iter().enumerate() {
+        ui.same_line();
+        let forward = k == 1;
+        let none = byte_map::step_change(&v.changes, v.cursor, forward).is_none();
+        let _off = ui.begin_disabled_with_cond(none);
+        if controls::ghost(ui, s, &format!("bytes-change-{k}")) {
+            v.step_change(forward);
+        }
+    }
+    if let Some(i) = picked {
+        v.pick_node(i);
+    }
+}
+
+/// A data reference has two places: its descriptor (size and pointer) and
+/// its bytes. The switch shows for a data field or its bytes and moves the
+/// selection between them.
+fn data_switch(ui: &Ui, v: &mut BytesView) {
+    let Some(i) = v.current() else {
+        return;
+    };
+    let Some(other) = v.map.data_pair(i) else {
+        return;
+    };
+    let on_data = v.map.nodes[i].kind == NodeKind::Payload;
+    let payload = if on_data { i } else { other };
+    let data = format!("Data {} bytes", crate::ui::library::grouped(v.map.nodes[payload].len as usize));
+    ui.align_text_to_frame_padding();
+    controls::readout(ui, "Showing", Some(theme::DIM));
+    ui.same_line();
+    let Some(pick) = controls::segmented(ui, &["Descriptor", &data], "bytes-data-switch", usize::from(on_data)) else {
+        return;
+    };
+    let field = if on_data { other } else { i };
+    let to = if pick == 1 { payload } else { field };
+    if v.map.in_tag(v.map.nodes[to].address) {
+        v.pick_node(to);
+    } else {
+        v.note = Some("the data's bytes lie outside this tag's bytes: tag.bytes reads them as path#data".to_owned());
+    }
 }
 
 fn toolbar(ui: &Ui, doc: &TagDoc, v: &mut BytesView, id: TagId) {
@@ -516,8 +662,14 @@ fn tree(ui: &Ui, doc: &TagDoc, v: &mut BytesView, id: TagId, fonts: &Fonts) {
             ui.dummy([ui.text_line_height() * 0.8, ui.text_line_height()]);
         }
         ui.same_line();
-        let value = byte_map::value_text(doc, id, n);
-        let label = if value.is_empty() { n.label.clone() } else { format!("{}  {value}", n.label) };
+        // An element reads by its index and title (`12 reticle_sniper`), as
+        // the path bar does; a field by its name and value.
+        let label = if n.kind == NodeKind::Element {
+            v.map.words(doc, id, i)
+        } else {
+            let value = byte_map::value_text(doc, id, n);
+            if value.is_empty() { n.label.clone() } else { format!("{}  {value}", n.label) }
+        };
         let bold = (n.kind == NodeKind::Element).then(|| ui.push_font(fonts.bold));
         if ui.selectable_config(format!("{label}##bytes-node-{i}")).selected(v.node == Some(i)).build() {
             picked = Some(i);
@@ -859,12 +1011,19 @@ fn inspector(
     if let Some(i) = v.map.leaf_at(base + v.cursor) {
         let n = v.map.nodes[i].clone();
         let bold = ui.push_font(fonts.bold);
-        ui.text(&n.path);
+        ui.text_wrapped(&n.path);
         bold.pop();
         ui.text_disabled(format!("{} · +{:#x} · {} bytes", n.type_label(), v.map.offset(n.address), n.len));
         let value = byte_map::value_text(doc, id, &n);
+        // The whole value, wrapped, never cut; Copy takes all of it.
         if !value.is_empty() {
             ui.text_wrapped(&value);
+            if controls::ghost(ui, &format!("{} Copy value", icon::COPY), "bytes-copy-value") {
+                set_clipboard(ui, &value);
+            }
+        }
+        if let Some(values) = byte_map::values(doc, id, &n) {
+            three_values(ui, &values);
         }
         if let Some(t) = n.target
             && v.map.in_tag(t)
@@ -887,7 +1046,7 @@ fn inspector(
                 actions.push(Action::Tag(TagAction::Select(target)));
             }
         }
-        if controls::ghost(ui, "Select the field", "bytes-select-field") {
+        if controls::ghost(ui, "Show in Fields", "bytes-select-field") {
             v.pick_node(i);
         }
         ui.separator();
@@ -967,6 +1126,34 @@ fn inspector(
     }
 }
 
+/// The field's Disc, Saved and Draft readings on one line: Saved in the
+/// accent where a package changes it (edited), Draft in amber where it is
+/// unsaved.
+fn three_values(ui: &Ui, values: &byte_map::Values) {
+    let none = "-";
+    let disc = values.disc.as_deref().unwrap_or(none);
+    let saved = values.saved.as_deref().unwrap_or(disc);
+    let edited = saved != disc;
+    let unsaved = values.draft != saved;
+    let parts = [
+        ("Disc", disc, theme::TEXT),
+        ("Saved", saved, if edited { theme::ACCENT } else { theme::TEXT }),
+        ("Draft", values.draft.as_str(), if unsaved { theme::WARN } else { theme::TEXT }),
+    ];
+    for (k, (word, value, tone)) in parts.into_iter().enumerate() {
+        if k > 0 {
+            ui.same_line();
+        }
+        controls::readout(ui, word, Some(theme::DIM));
+        ui.same_line();
+        let shown = controls::fit_text(ui, value, 90.0);
+        controls::readout(ui, &shown, Some(tone));
+        if shown != value {
+            ui.set_item_tooltip(value);
+        }
+    }
+}
+
 fn bookmarks(ui: &Ui, v: &mut BytesView, id: TagId) {
     if !theme::fold(ui, "Bookmarks##bytes-bookmarks", true) {
         return;
@@ -1001,15 +1188,7 @@ fn changes(ui: &Ui, doc: &TagDoc, v: &mut BytesView, id: TagId, refusal: Option<
     if !theme::fold(ui, "Changes from the file##bytes-changes", true) {
         return;
     }
-    if v.changes_for != Some((id, doc.rev())) {
-        let now = doc.read(id, v.map.base, v.map.size);
-        let file = doc.read_source(id, v.map.base, v.map.size);
-        v.changes = match (now, file) {
-            (Some(n), Some(f)) => byte_map::diff_runs(&n, f),
-            _ => Vec::new(),
-        };
-        v.changes_for = Some((id, doc.rev()));
-    }
+    v.refresh_changes(doc, id);
     if v.changes.is_empty() {
         ui.text_disabled("No byte differs from the loaded file.");
         return;
@@ -1109,5 +1288,57 @@ mod tests {
         v.sync(doc, id, &mut panel);
         assert_eq!(v.selection(), (6, 7));
         assert_eq!(v.node, v.map.by_path("mode"));
+    }
+
+    /// One selection: a Fields row selects its bytes, a path picked here
+    /// (by its FieldAddr path) selects the Fields row, and back.
+    #[test]
+    fn a_fields_selection_is_the_bytes_range_and_back() {
+        let (app, _t) = test_app("bytes-view-addr");
+        let doc = app.shown_tags();
+        let id = crate::app::tag_tests::weap_id();
+        let mut v = BytesView::default();
+        let mut panel = PanelState::default();
+        v.sync(doc, id, &mut panel);
+        assert!(v.select_path(&FieldPath::new("parts[1].value")));
+        v.sync(doc, id, &mut panel);
+        let s = panel.selected.clone().unwrap();
+        assert_eq!(s.path, "parts[1].value");
+        let addr = v.selected_addr(doc).unwrap();
+        assert_eq!((addr.path.as_str(), addr.at, addr.len), ("parts[1].value", s.address, 4));
+        assert_eq!(v.selection(), (addr.at - v.map.base, addr.at - v.map.base + 3));
+        // A Fields pick of another row moves the range and the address.
+        panel.selected = Some(Selected { address: crate::app::tag_tests::WEAP + 6, path: "mode".into(), prefix: String::new(), ..s });
+        v.sync(doc, id, &mut panel);
+        assert_eq!(v.selected_addr(doc).unwrap().path.as_str(), "mode");
+        assert!(!v.select_path(&FieldPath::new("nothing")));
+    }
+
+    /// `path#data` selects a data reference's bytes, and the Descriptor /
+    /// Data pair moves between them and the descriptor.
+    #[test]
+    fn hash_data_selects_the_payload() {
+        let dir = std::env::temp_dir().join(format!("h2-editor-bytes-view-data-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let _t = Temp(dir.clone());
+        let app = crate::app::tag_data_tests::app_with_inner_data(&dir);
+        let doc = app.shown_tags();
+        let id = crate::app::tag_tests::weap_id();
+        let mut v = BytesView::default();
+        let mut panel = PanelState::default();
+        v.sync(doc, id, &mut panel);
+        assert!(v.select_path(&FieldPath::new("blob#data")));
+        let at = crate::app::tag_data_tests::INNER - v.map.base;
+        assert_eq!(v.selection(), (at, at + 5));
+        let data = v.current().unwrap();
+        assert_eq!(v.map.nodes[data].kind, NodeKind::Payload);
+        assert_eq!(v.selected_addr(doc).unwrap().path.as_str(), "blob#data");
+        // Fields selects the data field itself.
+        v.sync(doc, id, &mut panel);
+        assert_eq!(panel.selected.as_ref().map(|s| s.path.as_str()), Some("blob"));
+        assert!(v.select_path(&FieldPath::new("blob")));
+        assert_eq!(v.map.data_pair(v.current().unwrap()), Some(data));
+        assert_eq!(v.selection(), (0x30, 0x37), "the descriptor");
     }
 }

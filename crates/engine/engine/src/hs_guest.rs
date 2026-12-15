@@ -17,6 +17,10 @@
 //! 4. [`answer`]: its `0x00209ae0` cast the value to the node's type, wrote
 //!    it through the root's destination and popped the frame. A frame left
 //!    above the root means the body is not fixed-signature: an error.
+//!
+//! Every VM thread needs a record here, so the pool's record count is the
+//! running game's thread limit (`hs_runtime::guest_limits`); the VM's
+//! frames stay in Rust, so its stack limit is not the record's.
 use guest_layout::GuestMemory;
 use guest_layout::DatumHandle;
 use guest_layout::datum::{DatumArray, layout};

@@ -1,7 +1,8 @@
 //! The object table's writers, installed over the guest functions they
 //! replace (`sim_objects::writers`, docs/engine/sim-objects/object-update.md,
 //! "Table writers"): the parent detach `b9890`, the body free with its
-//! datum delete `bc300`, the body allocation `bc280` and the pool's
+//! datum delete `bc300` (which also drops the wide hit an item's rest
+//! record held, `sim_collision::wide_level::release_held`), the body allocation `bc280` and the pool's
 //! compaction `18e470`. Each runs on the World's object table, which holds
 //! the object memory pool's header and block headers too, so the writer's
 //! body touches no guest memory. Around it the hook reads the guest's
@@ -69,6 +70,9 @@ fn detach(cpu: &mut CpuAbi, g: &mut Guest) -> TransferAbi {
 fn free(cpu: &mut CpuAbi, g: &mut Guest) -> TransferAbi {
     let word = |g: &Guest, at: u32| g.u32(at).unwrap_or_else(|f| unimplemented!("objects: free: a read at {at:#x}: {f:?}"));
     let (target, object) = (word(g, cpu.esp), Handle::from_raw(word(g, cpu.esp.wrapping_add(4))));
+    // An item's rest record goes with its body: so does the wide hit held
+    // for it (`crate::sim_hit_readers::sites`, docs/engine/wide-geometry.md).
+    sim_collision::wide_level::release_held(object.raw());
     with_table(|t| writers::free_synced(&mut GuestMem(g), t, object)).unwrap_or_else(|e| unimplemented!("objects: free {object:?}: {e:?}"));
     cpu.esp = cpu.esp.wrapping_add(8);
     TransferAbi::ret(target)
