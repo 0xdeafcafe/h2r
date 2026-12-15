@@ -4185,15 +4185,17 @@ fn tags_browse_a_shared_cache_and_round_trip_through_a_bundle() {
     let q = call(&mut api, &mut app, m::TAG_LIST, json!({"query": "itmc kit"}));
     assert_eq!(q["total"], 1);
 
-    // A shared cache, read-only.
+    // A shared cache, edited as the open map is: its own draft, the open
+    // map's tag untouched.
     let b = call(&mut api, &mut app, m::TAG_BROWSE, json!({"map": "shared"}));
     assert_eq!((b["map"].clone(), b["browsing"].clone(), b["total"].clone()), (json!("shared"), json!(true), json!(4)));
     let kit = call(&mut api, &mut app, m::TAG_READ, json!({"tag": "itmc"}));
-    assert!(kit["access"]["read_only"].is_string(), "{kit}");
-    let e = api
-        .call(&mut app, m::TAG_SET, json!({"tag": "itmc", "path": "+0x8", "value": 7}))
-        .unwrap_err();
-    assert_eq!(e.code, code::REFUSED, "{}", e.message);
+    assert_eq!(kit["access"], "edit", "{kit}");
+    let v = call(&mut api, &mut app, m::TAG_SET, json!({"tag": "itmc", "path": "+0x8", "value": 7}));
+    assert_eq!(v["value"], 7);
+    assert_eq!(call(&mut api, &mut app, m::TAG_READ, json!({"tag": "itmc"}))["edited"], true, "the browsed kit's draft");
+    assert_eq!(app.shown_map_name(), Some("shared"));
+    assert_eq!(crate::app::tag_api::read_tag(&app.tags, fixture::id(3)).unwrap()["edited"], false, "the open map's kit is its own");
     let res = call(&mut api, &mut app, m::TAG_RESOURCES, json!({"tag": "itmc"}));
     assert_eq!(res["raw"], json!([]));
     assert_eq!(res["media"], Value::Null);
@@ -4204,6 +4206,8 @@ fn tags_browse_a_shared_cache_and_round_trip_through_a_bundle() {
     let back = call(&mut api, &mut app, m::TAG_BROWSE, json!({}));
     assert_eq!(back["map"], "example");
     assert_eq!(back["browsing"], false);
+    assert_eq!(call(&mut api, &mut app, m::TAG_READ, json!({"tag": "itmc"}))["edited"], false, "the open map's kit");
+    assert_eq!(app.browse_unsaved(), ["shared"], "the browse keeps its unsaved edit");
 
     // Export, edit, import: the edit is gone, as one undo step.
     let out = t.path("out/kit.h2tag");

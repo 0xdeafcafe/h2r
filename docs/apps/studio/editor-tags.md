@@ -111,7 +111,9 @@ bytes hold some of the edited bytes (a block or data the map stores once
 for two tags). The first write into another tag's bytes is refused,
 naming it; **Edit both** (`TagDoc::allow_shared`, `tag.set` with
 `shared: "both"`) answers for the tab, and the write is then both tags'
-change.
+change. A write through a tag's fields into bytes no tag's payload holds
+(a list stored past its index entry's size) is that tag's change
+(`TagDoc::is_changed`).
 
 **Checkpoints** (`app/tag_checkpoint.rs`): a named copy of a tag's draft
 (its bytes that differ from Saved and its lists' origins,

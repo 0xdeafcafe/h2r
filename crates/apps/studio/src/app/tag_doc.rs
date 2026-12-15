@@ -546,9 +546,11 @@ pub struct TagDoc {
     /// The tabs that answered **Edit both** for shared data
     /// ([`Self::allow_shared`]), asked once per tab.
     shared_ok: std::collections::BTreeSet<TagId>,
-    /// The `(address, length)` of every metadata write a tab made into data
-    /// another tag holds, by the writing tag: a changed byte there is the
-    /// writer's change as well as the holder's ([`Self::is_changed`]).
+    /// The `(address, length)` of every metadata write a tab made past its
+    /// own payload, by the writing tag: into data another tag holds, or into
+    /// a list its fields reach that no tag's payload holds. A changed byte
+    /// there is the writer's change, and the holder's too
+    /// ([`Self::is_changed`]).
     shared_writes: BTreeMap<TagId, std::collections::BTreeSet<(u32, u32)>>,
 }
 
@@ -1055,6 +1057,9 @@ impl TagDoc {
         }
         let entry = self.tag(tag).ok_or("no such tag")?;
         let region = entry.region();
+        let own = address
+            .checked_sub(entry.address)
+            .is_some_and(|offset| u64::from(offset) + u64::from(len) <= u64::from(entry.size));
         let l = self.loaded.as_ref().ok_or("no scenario is open")?;
         if l.src_range(region, address, len).is_none() {
             return Err(format!("{address:#x} is outside the tag's address space"));
@@ -1089,7 +1094,10 @@ impl TagDoc {
                 }
                 let shared = !others.is_empty();
                 drop(others);
-                if shared {
+                // Past its own payload: data another tag holds, or a list
+                // its fields reach that no tag's payload holds (a grown
+                // list is the tag's through its pair, `grown`).
+                if shared || (!own && !self.is_grown_room(address)) {
                     self.shared_writes.entry(tag).or_default().insert((address, len));
                 }
             }
@@ -2009,8 +2017,9 @@ impl TagDoc {
     }
 
     /// Any byte in the tag's own payload differs from the source, or any
-    /// byte its tab wrote into data another tag holds: a shared change is
-    /// every owner's (docs/apps/studio/editor-tags.md, "The document").
+    /// byte its tab wrote past it (data another tag holds, a list no
+    /// payload holds): a shared change is every owner's
+    /// (docs/apps/studio/editor-tags.md, "The document").
     pub fn is_changed(&self, id: TagId) -> bool {
         let (Some(l), Some(t)) = (self.loaded.as_ref(), self.tag(id)) else {
             return false;
@@ -2135,6 +2144,15 @@ impl TagDoc {
                 {
                     let end = u64::from(a) + u64::from(n) * u64::from(size);
                     addresses.extend(o.range(a..).take_while(|&(&x, _)| u64::from(x) < end).map(|(&x, _)| x));
+                }
+            }
+            // What its tab wrote into a list no tag's payload holds.
+            if let (Some(ranges), Some(o)) = (self.shared_writes.get(&tag), l.overlay.get(&region)) {
+                for &(at, len) in ranges {
+                    if self.sharers(tag, at, len).is_empty() {
+                        let end = u64::from(at) + u64::from(len);
+                        addresses.extend(o.range(at..).take_while(|&(&x, _)| u64::from(x) < end).map(|(&x, _)| x));
+                    }
                 }
             }
         }
