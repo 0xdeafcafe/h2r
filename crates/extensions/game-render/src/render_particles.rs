@@ -82,13 +82,19 @@ fn answer(set: &Set, eye: Option<[f32; 3]>, surfaces: Option<&dyn SurfaceSource>
             sheet: None,
             flags: None,
             sequence: None,
+            origin: s.born,
             behind_surface: None,
             sprites: Vec::new(),
         });
         // First-person particles take no surface (their view is the
         // weapon's).
         if let (Some(source), Some(eye)) = (surfaces, eye.filter(|_| s.first_person.is_none())) {
-            let behind = s.births.iter().filter(|b| behind_surface(source, eye, b.position)).count();
+            // One answer for the system at its origin, as the draw's side
+            // test; one with no origin tests each particle's centre.
+            let behind = match s.born {
+                Some(at) => if behind_surface(source, eye, at) { s.births.len() } else { 0 },
+                None => s.births.iter().filter(|b| behind_surface(source, eye, b.position)).count(),
+            };
             systems.last_mut().expect("just pushed").behind_surface = Some(behind as u32);
         }
         if p.sprites == Some(true) {
@@ -166,6 +172,7 @@ mod tests {
             blend,
             births,
             first_person: None,
+            born: None,
         }
     }
 
@@ -252,11 +259,20 @@ mod tests {
         let smoke = system("fx\\particles\\smoke", Blend::Additive, vec![born([0.0, 0.0, -0.5], 0.0), born([1.0, 0.0, 0.5], 0.0)]);
         let mut held = system("fx\\particles\\held", Blend::Additive, vec![born([0.0, 0.0, -0.5], 0.0)]);
         held.first_person = Some(0);
-        let set = Set { systems: vec![smoke, held] };
+        // A detonation born on the glass scatters centres both sides of
+        // it: the system answers by its origin, all in front.
+        let mut blast = system("fx\\particles\\blast", Blend::Additive, vec![born([0.0, 0.0, -0.5], 0.0), born([1.0, 0.0, 0.5], 0.0)]);
+        blast.born = Some([0.0, 0.0, 0.0]);
+        // Born under the glass: every particle behind it.
+        let mut under = blast.clone();
+        under.born = Some([0.0, 0.0, -1.0]);
+        let set = Set { systems: vec![smoke, held, blast, under] };
         let r = answer(&set, Some([0.0, 0.0, 2.0]), Some(&Floor), &RenderParticlesParams::default());
         assert_eq!(r.surface_parts, Some(1));
-        assert_eq!(r.systems[0].behind_surface, Some(1), "the one under the floor");
+        assert_eq!(r.systems[0].behind_surface, Some(1), "no origin: the one centre under the floor");
         assert_eq!(r.systems[1].behind_surface, None, "first person takes no surface");
+        assert_eq!((r.systems[2].origin, r.systems[2].behind_surface), (Some([0.0, 0.0, 0.0]), Some(0)), "born on the glass");
+        assert_eq!(r.systems[3].behind_surface, Some(2), "born under it");
         let none = answer(&set, Some([0.0, 0.0, 2.0]), None, &RenderParticlesParams::default());
         assert_eq!((none.surface_parts, none.systems[0].behind_surface), (None, None));
     }

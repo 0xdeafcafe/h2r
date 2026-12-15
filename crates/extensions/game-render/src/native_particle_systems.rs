@@ -543,6 +543,7 @@ fn retail(batches: Vec<Batch>, generation: u64) -> Vec<System> {
             blend: part.blend,
             births: batch.spawns,
             first_person: batch.first_person,
+            born: batch.origin,
         });
     }
     drop(parts);
