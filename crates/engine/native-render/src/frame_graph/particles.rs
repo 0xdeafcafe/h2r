@@ -300,6 +300,10 @@ struct Drawn {
     first_person: bool,
     /// Its sprite texture, which its smoke's splat samples.
     texture: wgpu::TextureView,
+    /// Its own view bytes, the view's with the system's origin
+    /// (`View::origin`), where the surfaces' side test reads it: a world
+    /// system the walk gave an origin, under a drawn surface pass.
+    own_view: Option<Vec<u8>>,
 }
 
 /// The systems in draw order as runs of the same kind: `(kind, count)`, the
@@ -557,7 +561,15 @@ impl ParticleStage {
                 p
             };
             note(|s| s.drawn += 1);
-            drawn.push(Drawn { pooled, system: index, first_person: system.first_person.is_some(), texture });
+            // The side of the surfaces the whole system is on is read at its
+            // origin (`crate::surface_depth`); one with none tests each
+            // particle's centre, through the view's own bytes.
+            let own_view = system.born.filter(|_| surface_pass.is_some() && system.first_person.is_none()).map(|b| {
+                let mut v = view_uniform;
+                v.origin = [b[0], b[1], b[2], 1.0];
+                v.as_bytes().to_vec()
+            });
+            drawn.push(Drawn { pooled, system: index, first_person: system.first_person.is_some(), texture, own_view });
         }
         // The smoke's shadow: the world's blended systems splatted from the
         // sun, then the scene under them shaded, before any particle draws.
@@ -628,8 +640,10 @@ impl ParticleStage {
                 let mut fresh = Vec::new();
                 for (n, (g, d)) in guards.iter_mut().zip(&drawn).enumerate() {
                     let system = &set.systems[d.system];
-                    let (src, at) = match (&first_person, d.first_person) {
-                        (Some((src, at)), true) => (src, *at),
+                    let own = d.own_view.as_ref().map(|bytes| arena.stage(&device, &queue, bytes));
+                    let (src, at) = match (&first_person, d.first_person, &own) {
+                        (_, _, Some((src, at))) => (src, *at),
+                        (Some((src, at)), true, _) => (src, *at),
                         _ => (&view_src, view_at),
                     };
                     uploads.copy(src, at, &g.view, 0, view_bytes.len() as u64);
@@ -860,6 +874,7 @@ mod tests {
             blend: Blend::Alpha,
             births: vec![Spawn { position: [8.0, 0.0, 0.0], lifetime: 1.0, ..Default::default() }; births],
             first_person: None,
+            born: None,
         }
     }
 

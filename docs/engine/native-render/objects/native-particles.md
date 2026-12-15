@@ -1057,13 +1057,16 @@ in every game. An explosion seen through a window still draws.
 | The surfaces | the structure's transparent parts that the view's sorted list draws before the effects' place (class below `layer_sort::EFFECT_CLASS`). This covers Halo 2's and Halo 1's structure glass and Halo 3's parts. The glue (`native_layers_glue::sorted_plan`, `StructureSurfaces`) gives them to the effects' place (`frame_graph::EffectsPlace::surfaces`, `Stage::surfaces`), and the particle stage reads them there |
 | Not surfaces | a part that only adds light: every pass blends Add with destination factor One, or writes no colour (`surface_depth::adds_light`, `GpuWorld::is_surface`). Glow cards and light shafts hide nothing |
 | The depth | `surface_depth::SurfacePass`: one depth-only pass per view and eye into a `Depth32Float` target that is cleared to 1.0. It uses one `draw_indexed` per surface part from the world's placed vertices and indices (`GpuWorld::surfaces`). The nearest surface wins (`LessEqual`). The fragment writes the same W-buffer value that the scene's depth holds. The pass runs in the particle stage's commands before its particle passes, and only when the view draws soft and has a surface |
-| The side test | once per particle, in the vertex stage (`vs_soft`, `vs_early_soft`, `surface_side`). The centre is projected to its pixel through `view.viewport`, and its depth is compared with the surfaces' depth there. A centre nearer than the surface, with no surface at that pixel, or off screen is on the camera's side: every fragment of that particle takes `min(opaque, surface)` as the depth behind it, for both the cut and the fade. A centre behind the surface keeps the opaque depth alone. The answer is flat across the quad (`Out.surface`), so a particle is never split along the glass |
-| The flag | `particle_system::depth::SURFACES` (4) in `view.depth.w`, set on the view uniform only when the pass drew. First-person particles never take it |
+| The tested point | the system's origin: where its effect location was born, the same point for all of its particles (`particle_set::System::born`, `View::origin`). The walk gives it as the location's first emitter instance's matrix position, `+0x34` (`render_bridge::particle_births::location_origin`). A detonation that scatters its particle centres both sides of a glass floor is on one side, its origin's. A system with no origin tests each particle's centre: a location that rides with the camera (byte 2 set: its position is camera-relative), one whose read faults or is not finite, first-person systems, and the pogo layers. A moving emitter (one attached to a projectile or an object) gives its origin as of this tick, not where each particle was born |
+| The bias | the tested point moves 0.05 world units towards the eye (`depth::SURFACE_BIAS`), so an effect born on the glass (a grenade lying on it, an impact on it) is on the camera's side and does not change sides from frame to frame |
+| The side test | once per particle, in the vertex stage (`vs_soft`, `vs_early_soft`, `surface_side`). The tested point is projected to its pixel through `view.viewport`, and its depth is compared with the surfaces' depth there. A point nearer than the surface, with no surface at that pixel, or off screen is on the camera's side: every fragment of the particle takes `min(opaque, surface)` as the depth behind it, for both the cut and the fade, wherever the particle's own centre lies. A point behind the surface keeps the opaque depth alone, so an explosion seen through a window still draws. The answer is flat across the quad (`Out.surface`), so a particle is never split along the glass |
+| The flag | `particle_system::depth::SURFACES` (4) in `view.depth.w`, set on the view uniform only when the pass drew. A system with an origin gets view bytes of its own with `View::origin` set (`Drawn::own_view`), staged into its pooled view buffer. First-person particles never take the flag |
 | Off | Soft Particles Off draws the retail test: no surface pass, no binding 18 read |
 
 ```
-eye ----- glass ----- centre      centre behind the glass: opaque depth only
-eye ----- centre ---- glass       centre in front: depth = min(opaque, glass)
+eye ----- glass ----- origin      origin behind the glass: opaque depth only
+eye ----- origin ---- glass       origin in front: depth = min(opaque, glass)
+                                  for every particle, centres below the glass too
 ```
 
 **Cost.** The cost is one depth-only pass for each view and eye, made up
@@ -1079,16 +1082,18 @@ not take the surfaces. Their draw has no soft path, and a strip has no
 single centre to test a side from.
 
 **Checking it.** `render.particles` gives `surface_parts` for the main
-view and `behind_surface` for each system: the particles whose eye-to-
-centre segment crosses a surface triangle. This is the CPU copy of the
-side test (`surface_depth::behind_surface`). On a glass floor, a cloud
-standing on the floor reads `behind_surface: 0`. The same cloud seen from
-under the glass reads `live`.
+view, and `origin` and `behind_surface` for each system. `behind_surface`
+is the CPU copy of the side test (`surface_depth::behind_surface`): with
+an origin it is 0 or `live`, as the eye-to-origin segment, biased, crosses
+a surface triangle; without one it counts the centres whose segment does.
+On a glass floor, a detonation on the floor reads `behind_surface: 0`.
+The same detonation seen from under the glass reads `live`.
 
 Tests:
 `surface_depth::tests::the_side_of_a_glass_floor_is_the_eyes_segment_crossing_it`,
 `a_part_that_only_adds_light_is_no_surface`,
-`render_particles::tests::particles_seen_through_a_surface_count_behind_it`.
+`render_particles::tests::particles_seen_through_a_surface_count_behind_it`,
+`particle_births::tests::a_locations_origin_is_its_first_emitters_position`.
 
 #### Sun and smoke shadows
 

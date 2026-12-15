@@ -1443,11 +1443,19 @@ pub struct RenderParticleSystem {
     pub flags: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sequence: Option<[i64; 3]>,
-    /// The particles whose centre the main view sees through a surface (a
-    /// transparent structure part the list draws before the effects, glass):
-    /// their eye-to-centre segment crosses one, so they are hidden by the
-    /// opaque depth only. The rest of `live` take the surfaces as occluders
-    /// too (docs/engine/native-render/objects/native-particles.md,
+    /// Where the system was born in the world (its effect location's
+    /// emitter origin), the point the soft draw's side test reads for all
+    /// its particles; absent where the walk gives none (a location riding
+    /// with the camera, a pogo layer), and those test each centre.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<[f32; 3]>,
+    /// The particles the main view sees through a surface (a transparent
+    /// structure part the list draws before the effects, glass), by the
+    /// draw's side test: with an `origin`, 0 or `live` as the eye-to-origin
+    /// segment crosses one; else each eye-to-centre segment; the point
+    /// moved 0.05 world units towards the eye first. Those are hidden by
+    /// the opaque depth only; the rest of `live` take the surfaces as
+    /// occluders too (docs/engine/native-render/objects/native-particles.md,
     /// "Surfaces in front"). Absent when the view hands the particles no
     /// surfaces.
     #[serde(default, skip_serializing_if = "Option::is_none")]

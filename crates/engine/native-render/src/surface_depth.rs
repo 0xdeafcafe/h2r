@@ -81,12 +81,19 @@ pub fn crosses(eye: [f32; 3], centre: [f32; 3], triangle: [[f32; 3]; 3]) -> bool
     t > 1e-4 && t < 1.0 - 1e-4
 }
 
-/// Whether a surface of `source` lies between `eye` and `centre`: the
-/// CPU's form of the draw's side test (`particle_draw.wgsl`
-/// `surface_side`), which reads the surfaces' depth at the centre's pixel.
-pub fn behind_surface(source: &dyn SurfaceSource, eye: [f32; 3], centre: [f32; 3]) -> bool {
+/// Whether a surface of `source` lies between `eye` and the point `at`
+/// (a system's origin, or a particle's centre) moved
+/// [`depth::SURFACE_BIAS`](crate::particle_system::depth::SURFACE_BIAS)
+/// towards the eye: the CPU's form of the draw's side test
+/// (`particle_draw.wgsl` `surface_side`), which reads the surfaces' depth
+/// at that point's pixel. A point on the glass is in front.
+pub fn behind_surface(source: &dyn SurfaceSource, eye: [f32; 3], at: [f32; 3]) -> bool {
+    let to_eye = [eye[0] - at[0], eye[1] - at[1], eye[2] - at[2]];
+    let reach = (to_eye[0] * to_eye[0] + to_eye[1] * to_eye[1] + to_eye[2] * to_eye[2]).sqrt();
+    let k = crate::particle_system::depth::SURFACE_BIAS.min(reach) / reach.max(1e-6);
+    let tested = [at[0] + to_eye[0] * k, at[1] + to_eye[1] * k, at[2] + to_eye[2] * k];
     let mut behind = false;
-    source.triangles(&mut |t| behind |= !behind && crosses(eye, centre, t));
+    source.triangles(&mut |t| behind |= !behind && crosses(eye, tested, t));
     behind
 }
 
@@ -135,6 +142,7 @@ struct View {
     depth: vec4<f32>,
     eye: vec4<f32>,
     viewport: vec4<f32>,
+    origin: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> view: View;
@@ -357,6 +365,8 @@ mod tests {
         assert!(behind_surface(&Floor, below, [0.2, 0.1, 0.5]));
         assert!(!behind_surface(&Floor, below, [0.2, 0.1, -0.5]));
         assert!(!behind_surface(&Floor, above, [0.0, 0.0, 0.0]), "on the glass itself");
+        assert!(!behind_surface(&Floor, above, [0.0, 0.0, -0.04]), "within the bias under it: in front");
+        assert!(behind_surface(&Floor, above, [0.0, 0.0, -0.06]), "past the bias");
         assert!(!behind_surface(&Floor, above, [5.0, 0.0, -0.5]), "past the panel's edge");
         let [a, _] = floor();
         let flipped = [a[0], a[2], a[1]];

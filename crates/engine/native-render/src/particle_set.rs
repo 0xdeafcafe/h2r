@@ -54,6 +54,13 @@ pub struct System {
     /// the world of the camera that view was sealed with, so the stage draws
     /// it with [`first_person_camera`]: that pose under the lens drawn.
     pub first_person: Option<u8>,
+    /// Where the system was born in the world: its effect location's
+    /// emitter origin, the same for all its particles. The soft draw's
+    /// side test reads the surfaces there for the whole system
+    /// (`View::origin`, docs/engine/native-render/objects/native-particles.md,
+    /// "Surfaces in front"); `None` where the walk gives none, and those
+    /// systems test each particle's centre.
+    pub born: Option<[f32; 3]>,
 }
 
 /// The camera a first-person system is drawn with: the pose it was sealed
@@ -137,6 +144,7 @@ pub fn view(camera: &RenderCamera) -> View {
         depth: [rule.full_scale, 0.0, rule.full_scale, depth::FLOOR as f32],
         eye: [camera.position[0], camera.position[1], camera.position[2], 1.0],
         viewport: [0.0; 4],
+        origin: [0.0; 4],
     }
 }
 
