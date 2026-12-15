@@ -7,6 +7,7 @@ use crate::campaign::{scripts::ZoneAction, transition::Switch};
 mod return_waves;
 pub use return_waves::{REINFORCEMENT, VOLUME};
 
+/// Crash objects in `lockc02_start`: beam machines, tower glass, crater shield, sky scenery and the citadel door.
 pub const NAMES: [&str; 9] = [
     "beam_diag_right",
     "beam_vert_right",
@@ -18,16 +19,26 @@ pub const NAMES: [&str; 9] = [
     "cov_capital_ship",
     "citadel_entry_door01",
 ];
+/// The Flood squads the crash places, in script order.
 pub const WAVES: [&str; 3] = ["lock_c03_flood01", "lock_c03_flood02", "lock_c04_flood01"];
+/// The editor folder of debris scenery both crash branches create.
 pub const FOLDER: &str = "flood_chunks";
+/// Zone trigger name that commits `set_cell_c_exit`.
 pub const EXIT: &str = "zone_set:set_cell_c_exit";
 
+/// The third tower crash in `lockc02_start` and the return waves after it.
 pub struct Crash<'a> {
+    /// The crash and return Flood squads.
     pub actors: Allies,
+    /// Indices of [NAMES] in the scenario's object names.
     pub objects: [usize; 9],
+    /// Scenery rows in the `flood_chunks` editor folder.
     pub chunks: Vec<usize>,
+    /// The automatic switch from `set_cell_c_int02` to `set_cell_c_exit`.
     pub exit: Switch,
+    /// Trigger volume row of `vol_lock_c04_exit`.
     pub exterior: usize,
+    /// Body of the `cinematic_fade_to_gameplay` script.
     pub handoff: &'a Expr,
 }
 
@@ -314,6 +325,7 @@ fn waves<R: Read + Seek>(
     Ok(actors)
 }
 
+/// Reads and checks the crash, its objects, waves and exit switch.
 pub fn read<'a, R: Read + Seek>(map: &H3Map<R>, m: &Mission, p: &'a Program) -> Result<Crash<'a>> {
     let root = |name: &str| -> Result<&'a Expr> { Ok(&p.scripts[p.script(name, "static")?].root) };
     let upper = &p.scripts[p.script("lockc02_start", "dormant")?].root;
