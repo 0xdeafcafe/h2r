@@ -156,6 +156,7 @@ pub(crate) mod sound_measure;
 mod tag_fields;
 mod tag_io;
 mod tag_names;
+mod tag_outline;
 mod tag_search;
 mod tags;
 mod ui_check;
