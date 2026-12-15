@@ -1,7 +1,8 @@
 //! The Patches list (docs/tools/workspace/tag-workspace.md, "Patches"): the
-//! write target's patches, each with its op, the maps it applies to (drawn
-//! in the warning colour when it is one level only), where it stands over
-//! them, on and off, a maps picker that rescopes it and **Revert**. The
+//! write target's patches, each named by its tag, the field's label path
+//! and the change (the id, op and whole tag in its tooltip), the maps it
+//! applies to (drawn in the warning colour when it is one level only), a
+//! maps picker that rescopes it, **Revert** and its on/off switch. The
 //! picker's counts (variants, skips, maps that lack the tag) are computed
 //! before a scope is chosen (`App::picker_rows`). Drawn at the top of the
 //! Patches window (`ui::play`), under [`unsaved`]: the unsaved documents
@@ -22,16 +23,6 @@ enum Ask {
     Toggle(String, bool),
     Revert(String),
     Rescope(String, Maps),
-}
-
-/// The tag's last path segment, for a patch with no label.
-fn short(tag: &str) -> String {
-    let path = tag.split_once(':').map_or(tag, |(_, p)| p);
-    format!(
-        "{}:{}",
-        tag.split(':').next().unwrap_or(""),
-        path.rsplit('\\').next().unwrap_or(path)
-    )
 }
 
 /// The unsaved documents and drafts, the one list Quit asks about
@@ -63,9 +54,11 @@ pub(super) fn unsaved(ui: &Ui, app: &mut App) -> bool {
     true
 }
 
-/// The write target's patches, under a section head naming the package
-/// and what its patches reach (`Scratch · 0 maps`): each a drawer row with
-/// its switch, its maps picker and **Revert**. `quiet` (rows drawn above)
+/// The write target's patches, under a section head naming the package,
+/// the count and, at its right, what they reach (`Scratch 5 ── 1 map`):
+/// each a drawer row of the tag's type glyph, its name, the field and the
+/// change, where it applies, then **Maps…** (the picker), **Revert** and
+/// its switch. `quiet` (rows drawn above)
 /// keeps an empty list to one line, so the drawer never says it holds
 /// nothing.
 pub(super) fn section(ui: &Ui, app: &mut App, quiet: bool) {
@@ -73,7 +66,7 @@ pub(super) fn section(ui: &Ui, app: &mut App, quiet: bool) {
     let mut name = view.package.chars();
     let name: String = name.next().map_or_else(String::new, |c| c.to_uppercase().chain(name).collect());
     let reach = if view.receipt.is_empty() { "0 maps" } else { view.receipt.as_str() };
-    drawer::section(ui, &format!("{name} \u{b7} {reach}"), (!view.rows.is_empty()).then_some(view.rows.len()));
+    drawer::section_note(ui, &name, (!view.rows.is_empty()).then_some(view.rows.len()), reach);
     if let Some(e) = &view.error {
         crate::ui::message::line(ui, "patches-1", e, theme::ERROR);
     }
@@ -88,36 +81,52 @@ pub(super) fn section(ui: &Ui, app: &mut App, quiet: bool) {
     let mut open_picker: Option<String> = None;
     for r in &view.rows {
         let _id = ui.push_id(r.id.as_str());
-        let name = r.label.clone().unwrap_or_else(|| short(&r.tag));
-        let title = format!("{}  {}  {}", r.id, r.op, name);
-        let maps = format!("maps: {}###maps", r.maps);
+        // The row says what changed: the label the patch was given, else
+        // the tag's name and the field's label path with the change. The
+        // id, the op and the whole tag are the tooltip's.
+        let title = match &r.label {
+            Some(label) => format!("{label} \u{b7} {}", r.name),
+            None if r.what.is_empty() => r.name.clone(),
+            None => format!("{} \u{b7} {}", r.name, r.what),
+        };
+        let meta = format!("{} \u{b7} {}", r.reach, r.effect);
+        let tip = [
+            format!("{} \u{b7} {} \u{b7} {}", r.id, r.op, r.tag),
+            r.what.clone(),
+            format!("Applies to {} ({}); {}", r.maps, r.reach, r.effect),
+            r.summary.clone(),
+        ]
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n");
         let widths = [
-            theme::control_h(),
-            theme::action_width(ui, &maps, ButtonKind::Ghost),
+            theme::action_width(ui, "Maps\u{2026}###maps", ButtonKind::Ghost),
             theme::action_width(ui, "Revert###revert", ButtonKind::Ghost),
+            controls::switch_width(ui, ""),
         ];
-        let (meta, ink) = if r.level_only { ("level only", theme::WARN) } else { (r.effect, theme::FAINT) };
-        let tip = [title.as_str(), r.summary.as_str(), r.effect].iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join("\n");
+        let glyph = r.group.map_or((theme::icon::FILE, theme::DIM), theme::type_glyph::tag);
         let hit = drawer::Row::new("##patch-row", &title)
+            .glyph(glyph.0, if r.on { glyph.1 } else { theme::FAINT })
             .ink(if r.on { theme::TEXT } else { theme::DIM })
-            .meta(meta, ink)
+            .meta(&meta, if r.level_only { theme::WARN } else { theme::FAINT })
             .tip(&tip)
             .trailing(drawer::trailing_width(&widths))
             .draw(ui);
         hit.trailing(ui);
-        let mut on = r.on;
-        if theme::checkbox(ui, "##on", &mut on) {
-            ask = Some(Ask::Toggle(r.id.clone(), on));
-        }
-        ui.set_item_tooltip(if r.on { "On: the patch applies. Click to turn it off" } else { "Off. Click to apply it again" });
-        ui.same_line_with_spacing(0.0, drawer::GAP);
-        if controls::ghost(ui, &format!("maps: {}", r.maps), "maps") {
+        if controls::ghost(ui, "Maps\u{2026}", "maps") {
             open_picker = Some(r.id.clone());
         }
+        ui.set_item_tooltip(&format!("Applies to {}. Pick the maps it applies to", r.maps));
         ui.same_line_with_spacing(0.0, drawer::GAP);
         if controls::ghost(ui, "Revert", "revert") {
             ask = Some(Ask::Revert(r.id.clone()));
         }
+        ui.same_line_with_spacing(0.0, drawer::GAP);
+        if controls::switch(ui, "", "on", r.on) {
+            ask = Some(Ask::Toggle(r.id.clone(), !r.on));
+        }
+        ui.set_item_tooltip(if r.on { "On: the patch applies. Click to turn it off" } else { "Off. Click to apply it again" });
         hit.end(ui);
     }
     if let Some(id) = open_picker {
