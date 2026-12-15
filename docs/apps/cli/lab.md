@@ -33,7 +33,7 @@ h2 lab studio <id|player>       --TLS-->  one agent session on that game
 |---|---|
 | [The lab: player consent, game opens and memory limits](lab-consent.md) | When a job waits for the player, what happens when the player opens a game, and the memory limits. |
 | [The lab: lightmap bakes](lab-bakes.md) | `h2 lab bake`: lightmap bundles baked on the host into its own data root, resumable. |
-| [The lab: driving runs, hosts, benchmarks and recordings](lab-runs.md) | The agent API on a run, own-data play, the dedicated System Link host, sim benchmarks, Theater runs and recordings. |
+| [The lab: driving runs, hosts, benchmarks and recordings](lab-runs.md) | The agent API on a run, own-data play, the dedicated System Link host, sim benchmarks, build-time benchmarks, test runs, Theater runs and recordings. |
 
 ## Setting up the laptop
 
@@ -324,6 +324,22 @@ The check compiles tests without executing them. A skipped check returns
 a failure status. Supply one to 32 distinct package names and
 omit image features and build variables. Older hosts reject the request.
 
+### Run tests on the host
+
+`h2 lab test` runs the repository's test runner, `cargo xtask test`, on
+the host's checkout at a commit, in the same checkout and target as a
+check. `--disc` adds the disc tier with the host's disc, for suites that
+need the retail XBE or ISO. Job kind `test` uses the normal queue,
+consent and player hold. The job's `test.log` holds the output, and
+`meta.json` holds a summary: passed, failed and ignored counts and each
+failed test with its panic message. `--wait` prints the summary and exits
+1 when a test failed. Detail: [Test runs](lab-runs.md#test-runs).
+
+```sh
+h2 lab test --host lab-mac --name "map suite" --branch master -p map --wait
+h2 lab test --host lab-mac --name "disc tier" -p engine --disc --wait --to /tmp/lab
+```
+
 ### Compiler cache maintenance
 
 `h2 lab status` reports the configured Rust wrapper and its source,
@@ -526,7 +542,11 @@ and wait in arrival order. `h2 lab status` shows the active job in
 `queued`, and `max_jobs`, which is always 1. `--max-jobs` accepts only 1.
 `h2 lab wait <id> [--timeout S]` exits 0 when the job completes
 or is skipped, 1 when it fails or is stopped, and 3 when it is still
-going. `h2 lab stop <id>` stops a pending request or sends SIGTERM to
+going. With `--until running` it returns once the job runs instead: for a
+run that recorded an agent socket, once its game accepts a connection
+there. It then exits 0, 1 when the job ended first (failed, stopped,
+skipped or done) and 3 at the timeout; the answer carries `running`
+(`wait_running` and `until_running`, `crates/apps/h2-lab/src/host.rs`). `h2 lab stop <id>` stops a pending request or sends SIGTERM to
 the job's process group, then SIGKILL 5 s later.
 
 A lab game closes its window when its guest thread returns, whether at the
@@ -627,7 +647,7 @@ job lifecycle, the image cache, Git bundle sync, artifact transfers, and
 `lab agent`, `bench` and `sim` against a fake game and a fake `h2 sim`
 that hands out staged reports. No test runs the real `h2 sim` through the
 lab, or a real `h2 lab buildtime` build loop on a host: its arguments,
-edit, result rows, request checks and Cargo command are unit tested. No test runs a real `h2 lab bake`: its request checks, command line, consent request and summary are unit tested. Unit tests cover pairing
+edit, result rows, request checks and Cargo command are unit tested. No test runs a real `h2 lab bake`: its request checks, command line, consent request and summary are unit tested. No test runs a real `cargo xtask test` through `h2 lab test`: a fake cargo stands in for it, and the summary parser is unit tested on hand-written nextest and libtest output. Unit tests cover pairing
 expiry, single use, rejected keys and replays, and LaunchAgent generation
 and lifecycle commands through a fake controller. Synthetic log feed tests
 cover job transitions, overlapping jobs, log growth and rotation, and

@@ -83,7 +83,7 @@ fn rejected_tags_survive_cache_hits_and_clear_on_successful_reconversion() {
     let mut cached = Summary { maps: vec![hit], shared: Vec::new() };
     cast_diagnostics(&mut store, &mut cached.shared, false).unwrap();
     assert_eq!(cached.rejection_count(), 2);
-    assert!(unit_result(&cached, "guardian").unwrap_err().contains("level registered with 1 unresolved"));
+    unit_result(&cached, "guardian").unwrap();
     let why = cached.check_complete().unwrap_err().to_string();
     assert!(why.contains("guardian") && why.contains("shared-cast") && !why.contains("other"), "{why}");
     store.clear_level_errors("guardian");
@@ -105,8 +105,12 @@ fn incomplete_import_keeps_both_map_failures_and_entered_tag_rejections() {
     let clean = MapReport { stem: "clean".into(), skipped: true, ..MapReport::default() };
     let shared = MapReport { stem: "shared-cast".into(), errors: entered.errors.clone(), ..MapReport::default() };
     let sum = Summary { maps: vec![entered, failed, clean], shared: vec![shared] };
-    let why = unit_result(&sum, "chill").unwrap_err();
-    assert!(why.contains("level registered with 2 unresolved") && why.contains("errors.txt"), "{why}");
+    unit_result(&sum, "chill").unwrap();
+    let mut unregistered = Summary::default();
+    let mut lost = MapReport { stem: "lost".into(), ..MapReport::default() };
+    lost.errors.push((built(Game::Halo3, "levels\\lost", 1).tag.key, "bitmap".into()));
+    unregistered.maps.push(lost);
+    assert!(unit_result(&unregistered, "lost").unwrap_err().contains("1 unresolved"));
     assert_eq!(unit_result(&sum, "missing").unwrap_err(), "bad map");
     assert!(unit_result(&sum, "unreported").is_err());
     unit_result(&sum, "clean").unwrap();
@@ -221,12 +225,8 @@ fn reused_sounds_select_the_right_variant_for_each_source() {
         // Same header and path, different payload.
         sound.playback[0] = marker;
         let prepared = SoundOut { sound, report: Default::default() }.prepare(key.clone()).unwrap();
-        let receipt = SoundReceipt {
-            output: prepared.stored_inputs(CONVERTER),
-            bytes: 0,
-            longest_ms: 0,
-            notes: Vec::new(),
-        };
+        let receipt = Receipt::converted(key.clone(), &prepared.encoded(), 0, 0, Vec::new());
+        assert_eq!(receipt.output, prepared.stored_inputs(CONVERTER));
         (prepared, receipt)
     };
     let (first, main) = prepare(1);
@@ -246,10 +246,118 @@ fn reused_sounds_select_the_right_variant_for_each_source() {
     let riverworld = source_of("riverworld", LevelKind::Multiplayer);
     let mut sink = StoreSink { store: &mut store, source: &riverworld, variants: &mut variants };
     assert_eq!(absent.reuse(&mut sink, &key).unwrap(), None);
-    assert_eq!(main.reuse(&mut sink, &key).unwrap(), Some(Outcome::Reused { variant: None }));
+    assert_eq!(main.reuse(&mut sink, &key).unwrap(), Some((Outcome::Reused { variant: None }, None)));
     assert!(sink.variants.is_empty());
-    assert_eq!(alternate.reuse(&mut sink, &key).unwrap(), Some(Outcome::Reused { variant: Some(hash.clone()) }));
+    assert_eq!(alternate.reuse(&mut sink, &key).unwrap(), Some((Outcome::Reused { variant: Some(hash.clone()) }, None)));
     assert_eq!(sink.variants[&key], hash);
+}
+
+/// A sound receipt taken under an older converter is put again from the
+/// stored file, main or variant, with the outcome a conversion under this
+/// converter would get, and the memo file keeps it from run to run.
+#[test]
+fn a_sound_receipt_outlives_a_converter_change_and_the_run() {
+    use h1_assets::sounds::convert::{ConvertedSound, snd};
+    use h3_assets::sounds::SoundOut;
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open_game(Game::Halo3, dir.path()).unwrap();
+    let key = TagKey::new(FourCC(*b"snd!"), r"halo3\sound\example");
+    let prepare = |marker: u8| {
+        let mut sound = ConvertedSound {
+            header: [0; snd::LEN],
+            playback: [0; 0x38],
+            scale: [0; 0x14],
+            ranges: Vec::new(),
+            promotion: None,
+        };
+        sound.playback[0] = marker;
+        SoundOut { sound, report: Default::default() }.prepare(key.clone()).unwrap()
+    };
+    // Receipts from an older converter carry its hashes: each is served
+    // from the file whose bytes it names, not from its inputs hash.
+    let older = |prepared: &h3_assets::sounds::PreparedSound| Receipt {
+        converter: CONVERTER - 1,
+        output: prepared.stored_inputs(CONVERTER - 1),
+        fresh: false,
+        ..Receipt::converted(key.clone(), &prepared.encoded(), 7, 9, vec!["mixed down".into()])
+    };
+    let (first, second) = (prepare(1), prepare(2));
+    let (main, alternate) = (older(&first), older(&second));
+    let mut variants = BTreeMap::new();
+    let guardian = source_of("guardian", LevelKind::Multiplayer);
+    let mut sink = StoreSink { store: &mut store, source: &guardian, variants: &mut variants };
+    assert_eq!(first.store(&mut sink).unwrap().outcome, Outcome::New);
+    let construct = source_of("construct", LevelKind::Multiplayer);
+    let mut sink = StoreSink { store: &mut store, source: &construct, variants: &mut variants };
+    let Outcome::Variant(hash) = second.store(&mut sink).unwrap().outcome else {
+        panic!("different sample payload should produce a variant")
+    };
+
+    // A store whose index holds no line of these inputs (nothing was
+    // committed), as after a converter raise; the files and raws stay.
+    let mut store = Store::open_game(Game::Halo3, dir.path()).unwrap();
+    variants.clear();
+    let riverworld = source_of("riverworld", LevelKind::Multiplayer);
+    let mut sink = StoreSink { store: &mut store, source: &riverworld, variants: &mut variants };
+    let (outcome, again) = main.reuse(&mut sink, &key).unwrap().expect("the main file serves it");
+    assert_eq!(outcome, Outcome::Reused { variant: None });
+    let again = again.expect("put again under this converter");
+    assert_eq!((again.converter, again.output, again.content), (CONVERTER, prepare(1).stored_inputs(CONVERTER), main.content));
+    let (outcome, _) = alternate.reuse(&mut sink, &key).unwrap().expect("the variant serves it");
+    assert_eq!(outcome, Outcome::Variant(hash.clone()));
+    assert_eq!(sink.variants[&key], hash);
+    // Under this converter the store now decides it without the file.
+    assert_eq!(again.reuse(&mut sink, &key).unwrap(), Some((Outcome::Reused { variant: None }, None)));
+    // Another key's receipt, or one whose bytes no file holds, converts.
+    let other = TagKey::new(FourCC(*b"snd!"), r"halo3\sound\other");
+    assert_eq!(main.reuse(&mut sink, &other).unwrap(), None);
+    let gone = Receipt { content: [0; 32], ..main.clone() };
+    assert_eq!(gone.reuse(&mut sink, &key).unwrap(), None);
+
+    // The file keeps every receipt; `--force` serves only this run's.
+    let memo_dir = dir.path().join("memo");
+    let fp = |n: u8| h1_store::InputsHash([n; 32]);
+    let mut memo = Memo::load(&memo_dir, false);
+    memo.extend(vec![(fp(1), again.clone()), (fp(2), main.clone())]);
+    memo.save(&memo_dir).unwrap();
+    let loaded = Memo::load(&memo_dir, false);
+    assert_eq!(loaded.serves(&fp(1)), Some(&Receipt { fresh: false, ..again.clone() }));
+    assert_eq!(loaded.serves(&fp(2)), Some(&main));
+    assert_eq!(loaded.serves(&fp(3)), None);
+    let mut forced = Memo::load(&memo_dir, true);
+    assert_eq!(forced.serves(&fp(1)), None);
+    forced.extend(vec![(fp(1), again.clone())]);
+    assert_eq!(forced.serves(&fp(1)), Some(&again));
+
+    // The bitmap memo keeps its own file and only `bitm` keys.
+    let bitmap = Receipt {
+        key: TagKey::new(FourCC(*b"bitm"), r"halo3\bitmaps\example"),
+        bytes: 0,
+        longest_ms: 0,
+        notes: Vec::new(),
+        ..again.clone()
+    };
+    let mut bitmaps = Memo::load_bitmaps(&memo_dir, false);
+    assert_eq!(bitmaps.serves(&fp(1)), None);
+    bitmaps.extend(vec![(fp(4), bitmap.clone()), (fp(5), again.clone())]);
+    bitmaps.save(&memo_dir).unwrap();
+    let bitmaps = Memo::load_bitmaps(&memo_dir, false);
+    assert_eq!(bitmaps.serves(&fp(4)), Some(&Receipt { fresh: false, ..bitmap }));
+    assert_eq!(bitmaps.serves(&fp(5)), None);
+    assert_eq!(Memo::load(&memo_dir, false).serves(&fp(2)), Some(&main));
+}
+
+/// A bitmap's fingerprint names its disc, map and path: another map's tag
+/// of the same path, or another disc, is another bitmap.
+#[test]
+fn a_bitmap_fingerprint_names_its_disc_map_and_path() {
+    let (a, b) = ([1u8; 32], [2u8; 32]);
+    let fp = bitmap_fingerprint(&a, "guardian", r"levels\shared\bitmaps\x");
+    assert_eq!(fp, bitmap_fingerprint(&a, "guardian", r"levels\shared\bitmaps\x"));
+    assert_ne!(fp, bitmap_fingerprint(&b, "guardian", r"levels\shared\bitmaps\x"));
+    assert_ne!(fp, bitmap_fingerprint(&a, "riverworld", r"levels\shared\bitmaps\x"));
+    assert_ne!(fp, bitmap_fingerprint(&a, "guardian", r"levels\shared\bitmaps\y"));
 }
 
 #[test]

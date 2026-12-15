@@ -225,6 +225,22 @@ if [ "$1" = check ]; then
   [ "$*" != "check --locked --tests -p check-fails" ] || exit 101
   exit 0
 fi
+if [ "$1" = xtask ]; then
+  [ -n "$CARGO_BUILD_JOBS" ] && [ "$CARGO_INCREMENTAL" = 0 ] && [ -z "$H2_LEAK" ] || exit 2
+  echo "fake xtask: $* disc=$H2_DISC xbe=$H2_XBE"
+  echo "    Starting 3 tests across 1 binary (1 test skipped)"
+  case "$*" in
+    *fails*)
+      echo "        FAIL [   0.010s] fails tests::broken"
+      echo "--- STDERR:              fails tests::broken ---"
+      echo "thread 'tests::broken' panicked at src/lib.rs:3:5:"
+      echo "it broke"
+      echo "     Summary [   0.100s] 3 tests run: 2 passed, 1 failed, 1 skipped"
+      exit 1;;
+  esac
+  echo "     Summary [   0.100s] 3 tests run: 3 passed, 1 skipped"
+  exit 0
+fi
 gate="$(dirname "$0")/cargo.hold"
 waits=0
 while [ -f "$gate" ]; do
@@ -1290,6 +1306,60 @@ fn cargo_checks_sync_log_and_trim_without_publishing_or_invalidating_an_image() 
 }
 
 #[test]
+fn test_jobs_run_the_runner_on_the_checkout_and_summarize_its_output() {
+    let lab = Lab::with_host_options("test", &["--target-limit", "0"]);
+    git(&lab.dev, &["checkout", "-qb", "test-branch"]);
+    fs::write(lab.dev.join("README"), "test this revision\n").unwrap();
+    git(&lab.dev, &["commit", "-qam", "test"]);
+    let head = git(&lab.dev, &["rev-parse", "HEAD"]);
+    // The host's disc folder: `--disc` passes its image and XBE.
+    fs::write(lab.dir.join("default.xbe"), b"xbe").unwrap();
+    let to = lab.dir.join("fetched");
+    let to = to.to_str().unwrap();
+
+    let out = ok(&lab.lan(&[
+        "test", "--name", "suite", "--branch", "test-branch", "-p", "map", "--disc", "--wait", "--to", to,
+    ]));
+    let job = &json(&out)["job"];
+    assert_eq!(job["kind"], "test");
+    assert_eq!(job["name"], "suite");
+    assert_eq!(job["state"], "done");
+    assert_eq!(job["commit"], head.as_str());
+    assert_eq!(job["tests"]["passed"], 3);
+    assert_eq!(job["tests"]["failed"], 0);
+    assert_eq!(job["tests"]["ignored"], 1);
+    assert!(out.contains("\ntests: 3 passed, 0 failed, 1 ignored\n"), "{out}");
+    let id = job["id"].as_str().unwrap();
+    let text = fs::read_to_string(lab.dir.join("fetched").join(id).join("test.log")).unwrap();
+    assert!(text.contains("fake xtask: xtask test -p map --disc disc="), "{text}");
+    assert!(text.contains("halo2.iso xbe=") && text.contains("default.xbe"), "{text}");
+    assert_eq!(git(&lab.root.join("src/current"), &["rev-parse", "HEAD"]), head);
+    assert!(variants(&lab.root).is_empty());
+    assert_eq!(fs::read_dir(lab.root.join("target")).unwrap().count(), 0);
+
+    // A failing test fails the job and the command, and names the test.
+    let failure = lab.local(&[
+        "test", "--name", "broken", "--rev", &head, "-p", "fails", "-E", "test(broken)", "--wait", "--to", to,
+    ]);
+    assert_eq!(failure.status.code(), Some(1));
+    let stdout = String::from_utf8_lossy(&failure.stdout);
+    let failed = &json(&stdout)["job"];
+    assert_eq!(failed["state"], "failed");
+    assert_eq!(failed["tests"]["failures"][0]["name"], "fails tests::broken");
+    assert_eq!(failed["tests"]["failures"][0]["message"][1], "it broke");
+    assert!(stdout.contains("\nFAILED fails tests::broken\n"), "{stdout}");
+    let id = failed["id"].as_str().unwrap();
+    let text = fs::read_to_string(lab.dir.join("fetched").join(id).join("test.log")).unwrap();
+    // The filter is one argument, and without --disc no disc variable is set.
+    assert!(text.contains("fake xtask: xtask test -p fails --filter=test(broken) disc= xbe=\n"), "{text}");
+
+    // `runs` lists the job with its summary.
+    let runs = ok(&lab.local(&["runs"]));
+    assert!(runs.contains(&format!("{id} test failed exit 1")), "{runs}");
+    assert!(runs.contains("    FAILED fails tests::broken"), "{runs}");
+}
+
+#[test]
 fn the_build_caches_can_be_capped_independently_of_the_published_image() {
     let lab = Lab::with_host_options("caps", &["--obj-cache-limit", "0", "--target-limit", "0"]);
     // The object cache is the shared one beside the lab root.
@@ -1488,6 +1558,45 @@ fn wait_for_run_log(root: &Path, id: &str) -> String {
         assert!(t.elapsed() < Duration::from_secs(10), "no run.log for {id}");
         std::thread::sleep(Duration::from_millis(20));
     }
+}
+
+#[test]
+fn agent_calls_and_wait_until_running_wait_out_the_build() {
+    let lab = Lab::named("until");
+    // Fake cargo waits while this file exists.
+    let gate = lab.dir.join("cargo.hold");
+    fs::write(&gate, b"").unwrap();
+    let v = json(&ok(&lab.local(&[
+        "run", "--name", "Synthetic job", "--rev", "HEAD", "--level", "ascension", "--serve",
+    ])));
+    let id = v["id"].as_str().unwrap().to_owned();
+    // Still building: a bounded wait times out.
+    let early = lab.local(&["wait", &id, "--until", "running", "--timeout", "0.5"]);
+    assert_eq!(early.status.code(), Some(3), "{}", String::from_utf8_lossy(&early.stderr));
+    let early = json(&String::from_utf8_lossy(&early.stdout));
+    assert_eq!(early["running"], false);
+    assert_ne!(early["job"]["state"], "running");
+
+    std::thread::scope(|s| {
+        // An agent call on the building run waits for it instead of refusing.
+        let call = s.spawn(|| lab.local(&["agent", &id, "socket"]));
+        std::thread::sleep(Duration::from_millis(500));
+        assert!(!call.is_finished(), "the call waits for the build");
+        fs::remove_file(&gate).unwrap();
+        let (socket, _listener) = open_agent_socket(&lab.root, &id);
+        assert_eq!(ok(&call.join().unwrap()).trim_end(), socket.to_str().unwrap());
+        let running = lab.local(&["wait", &id, "--until", "running", "--timeout", "30"]);
+        assert_eq!(running.status.code(), Some(0));
+        let running = json(&String::from_utf8_lossy(&running.stdout));
+        assert_eq!(running["running"], true);
+        assert_eq!(running["job"]["state"], "running");
+        ok(&lab.local(&["stop", &id]));
+        let _ = lab.local(&["wait", &id, "--timeout", "10"]);
+    });
+    // Ended: --until running exits 1.
+    let ended = lab.local(&["wait", &id, "--until", "running", "--timeout", "5"]);
+    assert_eq!(ended.status.code(), Some(1));
+    assert_eq!(json(&String::from_utf8_lossy(&ended.stdout))["job"]["state"], "stopped");
 }
 
 #[test]

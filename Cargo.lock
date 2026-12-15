@@ -956,10 +956,13 @@ dependencies = [
  "gfx",
  "guest-layout",
  "h1-contract",
+ "h1-game",
  "h1-render",
  "h1-runtime",
  "h1-sim",
  "h1-tags",
+ "h2-game",
+ "h3-game",
  "h3-render",
  "h3-sim",
  "h3-tags",
@@ -3902,6 +3905,10 @@ name = "game-markers"
 version = "0.1.0"
 
 [[package]]
+name = "game-registry"
+version = "0.1.0"
+
+[[package]]
 name = "game-render"
 version = "0.1.0"
 dependencies = [
@@ -4542,6 +4549,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "h1-game"
+version = "0.1.0"
+dependencies = [
+ "game-registry",
+]
+
+[[package]]
 name = "h1-import"
 version = "0.1.0"
 dependencies = [
@@ -4742,6 +4756,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "h2-game"
+version = "0.1.0"
+dependencies = [
+ "game-registry",
+]
+
+[[package]]
 name = "h2-lab"
 version = "0.1.0"
 dependencies = [
@@ -4791,6 +4812,10 @@ dependencies = [
  "firefight-kit",
  "forge-build",
  "forge-doc",
+ "game-registry",
+ "h1-game",
+ "h2-game",
+ "h3-game",
  "hs",
  "hud-kit",
  "level-geo",
@@ -4913,6 +4938,13 @@ dependencies = [
  "wgpu",
  "xbe",
  "xiso",
+]
+
+[[package]]
+name = "h3-game"
+version = "0.1.0"
+dependencies = [
+ "game-registry",
 ]
 
 [[package]]

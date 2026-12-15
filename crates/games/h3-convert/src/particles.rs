@@ -974,23 +974,34 @@ pub fn look_key(base: &TagKey, look: &Look) -> TagKey {
 /// The tint of the gradient bitmap `path` of `set` ([`gradient_tint`]).
 /// `None` when the bitmap is not in the map, does not decode or is black.
 pub fn palette_tint<R: Read + Seek>(set: &mut h3_map::resource::MapSet<R>, path: &str) -> Option<[f32; 3]> {
-    let (w, h, rgba) = palette_texels(set, path)?;
-    gradient_tint(w, h, &rgba)
+    let texels = palette_texels(set, path)?;
+    gradient_tint(texels.0, texels.1, &texels.2)
 }
 
 /// The stops of the gradient bitmap `path` of `set` ([`gradient_stops`]).
 pub fn palette_stops<R: Read + Seek>(set: &mut h3_map::resource::MapSet<R>, path: &str) -> Option<[u32; 4]> {
-    let (w, h, rgba) = palette_texels(set, path)?;
-    gradient_stops(w, h, &rgba)
+    let texels = palette_texels(set, path)?;
+    gradient_stops(texels.0, texels.1, &texels.2)
 }
 
-fn palette_texels<R: Read + Seek>(set: &mut h3_map::resource::MapSet<R>, path: &str) -> Option<(usize, usize, Vec<u8>)> {
+/// The gradient bitmap `path`'s texels (its first sprite), read once per set
+/// (`MapSet::sprites`): effects name the same few gradients many times.
+fn palette_texels<R: Read + Seek>(set: &mut h3_map::resource::MapSet<R>, path: &str) -> Option<std::sync::Arc<(usize, usize, Vec<u8>)>> {
     let id = set.main.find_tag(path, FourCc::new("bitm")?)?;
+    if let Some(known) = set.sprites.get(&id) {
+        return known.clone();
+    }
+    let read = read_palette(set, id);
+    set.sprites.insert(id, read.clone());
+    read
+}
+
+fn read_palette<R: Read + Seek>(set: &mut h3_map::resource::MapSet<R>, id: H3Id) -> Option<std::sync::Arc<(usize, usize, Vec<u8>)>> {
     let tag = set.main.read_typed(id).ok()?;
     let bm = h3_map::bitmap::Bitmap::read(&tag).ok()?;
     let mut pages = h3_map::bitmap::Pages::default();
     let (w, h, rgba) = crate::hud::sprite_texels(set, &mut pages, &bm, id, 0).ok()?;
-    Some((w as usize, h as usize, rgba))
+    Some(std::sync::Arc::new((w as usize, h as usize, rgba)))
 }
 
 /// The four colours (packed ARGB, opaque) a gradient of RGBA8 texels `w` by
