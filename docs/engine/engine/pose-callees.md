@@ -3,7 +3,9 @@
 Status: Partly built. Six of `bd090`'s animation callees are Rust leaf
 ports. In the typed entry the small flag leaves (`b8bd0`, `bf5a0`,
 `bfc90`, `bff10`, `bfe80`, `bfed0`, `bfe20`, `b6780`) and the after-root
-dispatcher `1090d0` are Rust too; the animate `bdb60` stays a guest call.
+dispatcher `1090d0` are Rust too, and so is the animate `bdb60` (its kernel
+`sim_objects::post_pose::animate`; its element, base pose, layers and
+blend are guest calls).
 Code: `crates/engine/engine/src/sim_native/pose_callees.rs`, called from
 `crates/engine/sim-bridge/src/sim_post_pose.rs` (`Calls::rust`, the typed
 entry in play) and `crates/engine/engine/src/sim_physics/node_matrices.rs`
@@ -33,7 +35,7 @@ guest call pushes the same word to the same address.
 | `16d940(definition, out)` | `seed_orientations` | always: each node's rotation `+0x18` and translation `+0xc` into its record, scale 1.0 | never |
 | `e1670(eax handle)` | `root_scale` | always: zero unless body `+0x34b` is 1 and `+0x3dc` is 3, else the fade `1ec640` of the record at `+0x3ec`, times `[45ded8]` | never |
 | `a98b0`, `a9940(ecx handle)` | `motion_position`, `motion_basis` | false for an attached object, one without motion (`+0xd8` bit 0), a mode `[[4cf77c] + 8]` other than 4 or 5, no motion `+0xd4`, or a dead record (byte `+0x20b2`) | a live record: `a9820` makes a virtual call |
-| `1c6440(ecx channel)` | `animation_graph` | the clip's element in the graph or the slot's parent graph (`1daea0`), with the preload `1dd9d0` closed | both preload gates `[510c20]` and `[510c21]` set |
+| `1c6440(ecx channel)` | `animation_graph` | the clip's element in the graph or the slot's parent graph (`1daea0`), with the preload `1dd9d0` closed | both preload gates `[510c20]` and `[510c21]` set (the typed `bd090` then runs the element and preload in Rust, below) |
 | `1d3920(component, mask, scale)` | `component_nodes` | flags `+4` bit 9 set, or node count `+0x74` at or below 0 | the node loop, which makes virtual calls |
 
 The fade `1ec640` is `1 - (now - start) · seconds · rate` with
@@ -74,8 +76,14 @@ that reaches the function's return writes its stores, in order.
   port's dry pass declines, and the guest call faults itself.
 - The dry pass compares virtual addresses. A store into a page that
   another virtual address aliases is not seen through the alias.
-- `1c6440` declines whenever the preload is on: then every resolved
-  element is a guest call.
+- `1c6440` declines whenever the preload is on. The typed `bd090`'s host
+  then runs `sim_post_pose::Calls::graph_element`: a dry pass reads the
+  element, the gates and the variant chain (`1daea0`, `1dafc0`, `1dd9d0`,
+  `1dd840`), and each streamed element whose resource byte `+10` is set
+  is one guest call of the cache request `1236f0` at retail's `ESP`. A
+  fault in the dry pass, or a chain past 4096 variants, is a gap and the
+  guest call. The oracle body (`sim_physics::node_matrices`) makes the
+  guest call.
 
 ## Evidence
 
@@ -89,6 +97,10 @@ that reaches the function's return writes its stores, in order.
   architectural state, under six MXCSR modes; records over the nodes
   they copy, NaN and infinite seconds, a slot past the count, an element
   that sums to zero, the component's frame at four alignments.
+- `sim_post_pose::tests::the_installed_hosts_graph_element_matches_1c6440`
+  (`H2_XBE`): `Calls::graph_element` against the lifted `1c6440` over
+  seeded graphs (own and parent graph, aliases, variant chains, streamed
+  flags, resource bytes, gates on and off), each `1236f0` a stub.
 - `sim_physics_differential::object_node_matrices` and the
   `sim_objects_differential` shells run `bd090` with the switch off: their
   fixtures answer these callees as guest calls.

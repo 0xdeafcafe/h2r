@@ -1,5 +1,5 @@
 //! The post-update shell's typed entries against the lifted `bc5e0`,
-//! `bd090`, `be1d0` and `bef30` (`crate::lifted_diff`; needs `H2_XBE`, else
+//! `bd090`, `bdb60`, `be1d0` and `bef30` (`crate::lifted_diff`; needs `H2_XBE`, else
 //! each test passes without running). Every callee is a stub on both sides
 //! (but those the installed `bd090` runs in Rust, which run lifted on the
 //! lifted side in its `Rust` and `Ports` checks); what a stubbed callee
@@ -29,7 +29,7 @@ use runtime::exec::HARNESS_EXIT;
 use sim_objects::post_pose::addr as a;
 
 use super::*;
-use crate::lifted_diff::{Case, Rng, STACK, Stub, Writes, check_masked, fill, put};
+use crate::lifted_diff::{Case, Rng, STACK, Stub, Writes, check_balanced, check_masked, fill, put};
 
 const ARRAY: u32 = 0x0066_0000;
 const DATA_PTR: u32 = 0x0066_0100;
@@ -195,7 +195,8 @@ enum Pose {
     Stubs,
     /// The installed host with the pose callees' ports off: the pose
     /// matrix, the composition, the root transform, the eight getters, the
-    /// after-root dispatcher and the walk.
+    /// after-root dispatcher, the walk and the animate `bdb60` (its kernel,
+    /// with `13e530` and `109050` in Rust and its four guest callees stubs).
     Rust,
     /// [`Pose::Rust`] and the ports of `16d940`, `e1670`, `1d3920`, `a98b0`
     /// and `a9940`, in a world where each takes its call.
@@ -234,6 +235,8 @@ fn image_bytes(w: &mut Writes, image: &Image, at: u32, len: u32) {
 const DESCRIPTOR: u32 = 0x0066_6400;
 const LEVELS: u32 = 0x0066_6500;
 const AFTER_ROOT_SLOT: u32 = 0x0066_7000;
+/// The levels' `+6c` slot, which the type pose `109050` calls.
+const POSE_SLOT: u32 = 0x0066_7100;
 /// The motion state `[4cf77c]` the motion ports read (mode at `+8`).
 const MOTION_STATE: u32 = 0x004c_f77c;
 const MOTION_AT: u32 = 0x0066_6200;
@@ -301,6 +304,11 @@ fn check_pose(seed: u32, mode: Pose) -> bool {
         // not reached (its own differential holds it).
         put(&mut w, BODY + 0x180, NONE);
     }
+    if mode == Pose::Rust {
+        // The animate `bdb60` runs (lifted, or its kernel): its block names
+        // the model's tag as its graph, or none.
+        put(&mut w, BODY + 0x180, r.pick(&[NONE, MODEL_TAG, MODEL_TAG]));
+    }
     put(&mut w, a::MASK_INIT, r.pick(&[0, 1, 0x100]));
     let nodes = r.pick(&[0, 1, 2, 5, 9]);
     put(&mut w, SKELETON + 0x48, nodes);
@@ -328,6 +336,7 @@ fn check_pose(seed: u32, mode: Pose) -> bool {
         let level = LEVELS + 0x80 * i;
         put(&mut w, DESCRIPTOR + 0x84 + 4 * i, level);
         put(&mut w, level + 0x70, r.pick(&[AFTER_ROOT_SLOT, 0]));
+        put(&mut w, level + 0x6c, r.pick(&[POSE_SLOT, 0]));
     }
     put(&mut w, DESCRIPTOR + 0x84 + 4 * levels, 0);
     // The leaves' constants and the pose matrix's cutoff, set or not yet.
@@ -340,7 +349,13 @@ fn check_pose(seed: u32, mode: Pose) -> bool {
     put(&mut w, POSE_INIT_FLAGS, r.pick(&[0, 1, 0x100]));
     put(&mut w, POSE_NORM_THRESHOLD, r.pick(&[0, 0x2edb_e6ff, 0x3c23_d70a]));
     let yes = |r: &mut Rng| r.pick(&[0, 1, 1, 0x100]);
-    let mut stubs = vec![stub(a::ANIMATE, 3, 0), stub(a::ANIMATION_GRAPH, 0, GRAPH), stub(AFTER_ROOT_SLOT, 2, 0)];
+    let mut stubs = vec![stub(a::ANIMATION_GRAPH, 0, GRAPH), stub(AFTER_ROOT_SLOT, 2, 0)];
+    if mode == Pose::Stubs {
+        stubs.push(stub(a::ANIMATE, 3, 0));
+    } else {
+        stubs.extend(animate_stubs(&mut r));
+        stubs.push(stub(POSE_SLOT, 4, 0));
+    }
     if mode != Pose::Ports {
         stubs.extend([
             Stub { xmm0: r.next(), ..stub(a::ROOT_SCALE, 0, 0) },
@@ -414,7 +429,8 @@ fn the_installed_node_matrices_with_rust_leaves_match_bd090() {
 }
 
 /// The installed host with the pose callees' ports on, each taking its
-/// call: the guest calls left are the animate `bdb60` and the type slots.
+/// call: the guest calls left are the animate's four callees and the type
+/// slots.
 #[test]
 fn the_installed_node_matrices_with_the_ports_on_match_bd090() {
     for seed in 1..=600 {
@@ -436,6 +452,319 @@ fn the_installed_host_runs_under_the_entrys_mxcsr() {
     }
     let h = Calls::pose(&cx(0x1d80), true);
     assert_eq!((h.mxcsr, h.leaves), (0x1d80, Leaves::Guest), "an unmasked exception");
+}
+
+// `bdb60`.
+
+/// The animate's guest callees, stubbed on both sides: the graph element,
+/// the base pose, the layers and the blend.
+fn animate_stubs(r: &mut Rng) -> [Stub; 4] {
+    [
+        stub(a::GRAPH_ELEMENT, 1, r.next()),
+        stub(a::BASE_POSE, 7, r.next()),
+        stub(a::LAYERS, 6, r.next()),
+        stub(a::BLEND, 2, r.next()),
+    ]
+}
+
+fn animate_stubs_entry(cx: Cx) -> EntryFuture {
+    let h = AnimateCalls::new(&cx, false);
+    Box::pin(animate_with(cx, h))
+}
+
+fn animate_rust_entry(cx: Cx) -> EntryFuture {
+    let h = AnimateCalls::new(&cx, true);
+    Box::pin(animate_with(cx, h))
+}
+
+const BLOCK: u32 = 0x0066_5800;
+const MASK_AT: u32 = 0x0066_5900;
+const OUT: u32 = 0x0066_5a00;
+
+/// One seeded `bdb60`: with `rust`, the type pose `109050` runs its kernel
+/// on the typed side and its lifted body on the lifted side, its `+6c`
+/// slots stubs; else `109050` is a stub on both. The count trim `13e530`
+/// is Rust on the typed side always. `eax` is compared, and the x87 and
+/// SSE state the lifted body leaves.
+fn check_animate(seed: u32, rust: bool) -> bool {
+    let mut r = Rng::new(seed);
+    let mut w = Writes::new();
+    objects(&mut w);
+    fill(&mut w, BODY, 0x200, &mut r);
+    fill(&mut w, BLOCK, 0x70, &mut r);
+    // A mask of up to 64 nodes, its words zero or not, and the word
+    // before it (`13e530` with a count of 0 reads it).
+    fill(&mut w, MASK_AT - 4, 0x24, &mut r);
+    for k in 0..2 {
+        if r.pick(&[0, 1]) == 0 {
+            put(&mut w, MASK_AT + 4 * k, 0);
+        }
+    }
+    put(&mut w, points::TAG_ENTRIES.base, TAGS);
+    put(&mut w, TAGS + (MODEL_TAG & 0xffff) * 16 + 8, MODEL);
+    put(&mut w, BLOCK, r.pick(&[NONE, MODEL_TAG, MODEL_TAG, MODEL_TAG]));
+    put(&mut w, BLOCK + 0x68, r.pick(&[NONE, 7, 7, 7]));
+    half(&mut w, BLOCK + 6, r.pick(&[0xffff, 1, 2, 3]) as u16);
+    byte(&mut w, BLOCK + 0x65, r.pick(&[0, 0, 1]) as u8);
+    byte(&mut w, BLOCK + 0x67, r.pick(&[0, 1, 2, 3]) as u8);
+    // `109050`: the body's type, its descriptor and up to two levels, each
+    // `+6c` slot a stub or none.
+    let kind = r.pick(&[0, 1, 2]);
+    byte(&mut w, BODY + 0xaa, kind as u8);
+    put(&mut w, sim_objects::object_walks::DESCRIPTORS + 4 * kind, DESCRIPTOR);
+    let levels = r.pick(&[0, 1, 2]);
+    for i in 0..levels {
+        let level = LEVELS + 0x80 * i;
+        put(&mut w, DESCRIPTOR + 0x84 + 4 * i, level);
+        put(&mut w, level + 0x6c, r.pick(&[POSE_SLOT, 0]));
+    }
+    put(&mut w, DESCRIPTOR + 0x84 + 4 * levels, 0);
+    let mut stubs = animate_stubs(&mut r).to_vec();
+    stubs.push(if rust { stub(POSE_SLOT, 4, 0) } else { stub(a::TYPE_POSE, 3, r.next()) });
+    let count = r.pick(&[0, 1, 5, 31, 32, 33, 40, 64]);
+    let mask = r.pick(&[0, MASK_AT, MASK_AT]);
+    let case = Case {
+        point: points::OBJECT_ANIMATE.base,
+        writes: &w,
+        regs: Regs { eax: count, ecx: mask, edx: OBJECT, ebx: 0x4444, ebp: 0x5555, esi: 0x6666, edi: 0x7777, ..Default::default() },
+        stack: &[SKELETON, BLOCK, OUT],
+        stubs: &stubs,
+        // The saved registers, the arguments and the mask.
+        watch: &[(STACK - 0x10, 0x20), (MASK_AT, 0x20)],
+    };
+    let entry: &EntryFn = if rust { &animate_rust_entry } else { &animate_stubs_entry };
+    check_balanced(&format!("bdb60 seed {seed} (rust {rust})"), &case, entry, u32::MAX)
+}
+
+#[test]
+fn the_typed_animate_matches_bdb60() {
+    for seed in 1..=600 {
+        if !check_animate(seed, false) {
+            return;
+        }
+    }
+}
+
+/// The type pose `109050` as Rust (its kernel), as the installed entry
+/// runs it.
+#[test]
+fn the_typed_animate_with_the_type_pose_in_rust_matches_bdb60() {
+    for seed in 1..=600 {
+        if !check_animate(seed, true) {
+            return;
+        }
+    }
+}
+
+// `1c6440` with the preload on.
+
+const CHANNEL: u32 = 0x0066_5b00;
+const GRAPH_DEF: u32 = 0x0066_6800;
+const PARENT_DEF: u32 = 0x0066_6900;
+const ELEMENTS: u32 = 0x0066_6a00;
+const PARENT_ELEMENTS: u32 = 0x0066_7200;
+const SLOTS: u32 = 0x0066_6d00;
+const TABLE: u32 = 0x0066_6e00;
+const GRAPH_TAG: u32 = 0xe3e3_000c;
+const PARENT_TAG: u32 = 0xe3e3_000d;
+
+fn graph_entry(cx: Cx) -> EntryFuture {
+    Box::pin(async move {
+        let h = Calls::pose_under(&cx, true, harness_mxcsr());
+        let e = cx.entry();
+        let eax = h.graph_element(e.esp, e.ecx).await.expect("the dry pass reads");
+        let ret: guest_layout::entry::EntryResult = Ok(Ret::new(eax, 0));
+        ret
+    })
+}
+
+/// Six elements at `at`: the streamed flag `+16` bit 4, the resource index
+/// `+24`, an alias `+30` and the next variant `+32` (always later, so each
+/// chain ends).
+fn graph_elements(w: &mut Writes, r: &mut Rng, at: u32) {
+    fill(w, at, 6 * 0x6c, r);
+    for i in 0..6 {
+        let e = at + i * 0x6c;
+        byte(w, e + 0x16, (r.next() as u8 & !0x10) | r.pick(&[0, 0x10, 0x10]) as u8);
+        put(w, e + 0x24, r.pick(&[0, 1, 2, 3]));
+        let alias = r.next() % 6;
+        half(w, e + 0x30, r.pick(&[0xffff, 0xffff, alias]) as u16);
+        let next = if i < 5 { r.pick(&[0xffff, i + 1, 5]) } else { 0xffff };
+        half(w, e + 0x32, next as u16);
+    }
+}
+
+/// One seeded `1c6440` as the installed `bd090`'s host runs it when the
+/// leaf port declines: the element and the preload in Rust, each cache
+/// request `1236f0` a stub on both sides; `eax` the element.
+fn check_graph(seed: u32) -> bool {
+    let mut r = Rng::new(seed);
+    let mut w = Writes::new();
+    put(&mut w, points::TAG_ENTRIES.base, TAGS);
+    put(&mut w, TAGS + (GRAPH_TAG & 0xffff) * 16 + 8, GRAPH_DEF);
+    put(&mut w, TAGS + (PARENT_TAG & 0xffff) * 16 + 8, PARENT_DEF);
+    let index = r.pick(&[0, 1, 2, 0xffff]);
+    let slot = r.pick(&[0xffff, 0xffff, 0, 1]);
+    put(&mut w, CHANNEL, GRAPH_TAG);
+    put(&mut w, CHANNEL + 4, (index << 16) | slot);
+    for (def, elements) in [(GRAPH_DEF, ELEMENTS), (PARENT_DEF, PARENT_ELEMENTS)] {
+        fill(&mut w, def, 0xb4, &mut r);
+        put(&mut w, def + 0x30, elements);
+        put(&mut w, def + 0xb0, TABLE);
+        graph_elements(&mut w, &mut r, elements);
+    }
+    put(&mut w, GRAPH_DEF + 0x4c, 2);
+    put(&mut w, GRAPH_DEF + 0x50, SLOTS);
+    fill(&mut w, SLOTS, 0x40, &mut r);
+    put(&mut w, SLOTS + 4, PARENT_TAG);
+    put(&mut w, SLOTS + 0x24, r.pick(&[PARENT_TAG, PARENT_TAG]));
+    fill(&mut w, TABLE, 4 * 20, &mut r);
+    for k in 0..4 {
+        byte(&mut w, TABLE + 20 * k + 0x10, r.pick(&[0, 1, 0x80]) as u8);
+    }
+    for gate in callees::PRELOAD_ON {
+        byte(&mut w, gate, r.pick(&[0, 1, 1, 1]) as u8);
+    }
+    let stubs = [stub(a::RESOURCE_REQUEST, 0, r.next())];
+    let case = Case {
+        point: points::ANIMATION_CHANNEL_GRAPH.base,
+        writes: &w,
+        regs: Regs { eax: 0x1111, ecx: CHANNEL, edx: 0x3333, ebx: 0x4444, ebp: 0x5555, esi: 0x6666, edi: 0x7777, ..Default::default() },
+        stack: &[],
+        stubs: &stubs,
+        watch: &[(CHANNEL, 8)],
+    };
+    check_balanced(&format!("1c6440 seed {seed}"), &case, &graph_entry, u32::MAX)
+}
+
+#[test]
+fn the_installed_hosts_graph_element_matches_1c6440() {
+    for seed in 1..=600 {
+        if !check_graph(seed) {
+            return;
+        }
+    }
+}
+
+// Without the image: the installed host's gaps, and a running `bd090`
+// under an MXCSR that unmasks an exception.
+
+/// A stack page of the fake guests, and an address no fake guest maps.
+const FAKE_STACK: u32 = 0x0010_0800;
+const NOWHERE: u32 = 0xdead_0000;
+
+/// The installed host (ports on) over `g`, its entry `ESP` at `esp`.
+fn fake_host(g: FakeGuest, esp: u32) -> Calls {
+    let mxcsr = 0x1f80;
+    let cx = Cx::with_mxcsr(std::sync::Mutex::new(g), Regs { esp, ..Regs::default() }, mxcsr);
+    Calls::pose_under(&cx, true, mxcsr)
+}
+
+fn stack_guest() -> FakeGuest {
+    let mut g = FakeGuest::new();
+    g.map(FAKE_STACK - 0x800, 0x1000);
+    g
+}
+
+/// Polls a host method that makes no guest call to its end.
+fn poll_now<F: std::future::Future>(f: F) -> F::Output {
+    use std::task::{Context, Poll, Waker};
+    let mut f = std::pin::pin!(f);
+    match f.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
+        Poll::Ready(v) => v,
+        Poll::Pending => panic!("the host made a guest call"),
+    }
+}
+
+/// A Rust leaf that faults (the pose matrix's record, or the return
+/// address at an unmapped `ESP`) is a gap: no answer, and the call goes to
+/// the guest.
+#[test]
+fn a_rust_leaf_that_faults_is_a_gap() {
+    if logging::gap::panics() {
+        return;
+    }
+    let c = GuestCall::new(a::POSE_MATRIX).args([NOWHERE, NOWHERE]);
+    assert!(fake_host(stack_guest(), FAKE_STACK).rust(&c).is_none(), "the record faults");
+    assert!(fake_host(FakeGuest::new(), NOWHERE + 0x800).rust(&c).is_none(), "the return address faults");
+}
+
+/// A getter whose kernel faults is a gap; one that reads answers `eax`.
+#[test]
+fn a_getter_that_faults_is_a_gap() {
+    if logging::gap::panics() {
+        return;
+    }
+    let mut g = stack_guest();
+    g.map(0x0020_0000, 0x20);
+    let h = fake_host(g, FAKE_STACK);
+    assert!(h.rust(&GuestCall::new(a::MASK_EMPTY).ecx(NOWHERE)).is_none());
+    let r = h.rust(&GuestCall::new(a::MASK_EMPTY).ecx(0x0020_0000)).expect("a mapped mask");
+    assert_eq!(r.eax as u8, 1, "eight zero words");
+}
+
+/// A walk that faults is a gap and declines (the kernel then poses node by
+/// node); the guest-only host declines without walking.
+#[test]
+fn a_walk_that_faults_declines() {
+    if logging::gap::panics() {
+        return;
+    }
+    let mut h = fake_host(stack_guest(), FAKE_STACK);
+    assert!(!h.walk(NOWHERE));
+    let cx = Cx::new(std::sync::Mutex::new(stack_guest()), Regs { esp: FAKE_STACK, ..Regs::default() });
+    assert!(!Calls::new(&cx).walk(FAKE_STACK - 0x100));
+}
+
+/// The after-root and type pose dispatchers, the animate and `1c6440`'s
+/// element: a frame (or a dry pass) that faults is a gap, `None`, and the
+/// call goes to the guest.
+#[test]
+fn a_frame_that_faults_is_a_gap() {
+    if logging::gap::panics() {
+        return;
+    }
+    let h = fake_host(FakeGuest::new(), NOWHERE + 0x800);
+    assert!(poll_now(h.dispatcher(&GuestCall::new(a::AFTER_ROOT).ebx(OBJECT).args([0]))).is_none());
+    assert!(poll_now(h.dispatcher(&GuestCall::new(a::TYPE_POSE).ebx(OBJECT).args([0, 0, 0]))).is_none());
+    assert!(poll_now(h.animate(&GuestCall::new(a::ANIMATE).eax(1).ecx(0).edx(OBJECT).args([0, 0, 0]))).is_none());
+    let h = fake_host(stack_guest(), FAKE_STACK);
+    assert!(poll_now(h.graph_element(FAKE_STACK - 4, NOWHERE)).is_none());
+}
+
+fn unmasked_entry(cx: Cx) -> EntryFuture {
+    let h = Calls::pose_under(&cx, true, 0x1d80);
+    Box::pin(node_matrices_with(cx, h))
+}
+
+/// A running `bd090` under an MXCSR that unmasks an exception: the root
+/// transform of an object without a model, Rust under a masked one, is a
+/// guest call.
+#[test]
+fn an_unmasked_mxcsr_makes_a_running_bd090s_leaves_guest_calls() {
+    if logging::gap::panics() {
+        return;
+    }
+    let mut g = stack_guest();
+    g.put_u32(FAKE_STACK + 4, OBJECT);
+    g.put_u32(points::OBJECTS.base, ARRAY);
+    g.put_u32(ARRAY + DATA, DATA_PTR);
+    g.put_u32(DATA_PTR + 12 + 8, BODY);
+    g.map(BODY, 0x400);
+    g.put_u32(BODY, TAG);
+    g.put_u32(points::TAG_ENTRIES.base, TAGS);
+    g.put_u32(TAGS + (TAG & 0xffff) * 16 + 8, DEF);
+    // Not a biped, no model.
+    g.put_u8(DEF, 1);
+    g.put_u32(DEF + 0x38, NONE);
+    g.put_u16(BODY + 0x116, 0x300);
+    g.put_u32(BODY + 0xb4, NONE);
+    g.put_u16(BODY + 0x112, 0xffff);
+    g.put_u32(BODY + 0x14, NONE);
+    let run = testing::run(&unmasked_entry, g, Regs { esp: FAKE_STACK, ..Regs::default() }, |_, _| Regs::default());
+    run.result.clone().unwrap_or_else(|e| panic!("bd090: {e}"));
+    let targets: Vec<u32> = run.calls.iter().map(|c| c.target).collect();
+    assert_eq!(targets, [a::ROOT_TRANSFORM]);
 }
 
 // `bef30`.

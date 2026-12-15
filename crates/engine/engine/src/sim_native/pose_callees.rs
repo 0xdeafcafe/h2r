@@ -47,7 +47,7 @@ const SCALE_FACTOR: u32 = 0x0045_ded8;
 /// The motion queries' state: `+4` the records, `+8` the mode.
 const MOTION_STATE: u32 = 0x004c_f77c;
 /// The preload's two gates: both set, it requests the resource.
-const PRELOAD_ON: [u32; 2] = [0x0051_0c20, 0x0051_0c21];
+pub const PRELOAD_ON: [u32; 2] = [0x0051_0c20, 0x0051_0c21];
 /// Return addresses the ports push for their inner calls.
 const AFTER_FADE: u32 = 0x000e_16a4;
 const AFTER_ELEMENT: u32 = 0x001c_6466;
