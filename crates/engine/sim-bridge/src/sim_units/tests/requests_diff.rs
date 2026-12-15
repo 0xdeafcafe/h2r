@@ -901,3 +901,56 @@ mod item_push {
         }
     }
 }
+
+// `d8b50`.
+
+mod recent {
+    use super::*;
+    use crate::sim_units::biped_leaves;
+    use sim_objects::damage::recent::addr as rc;
+
+    const RATES: u32 = 0x0060_3500;
+    const COUNT: u32 = 0x0060_3600;
+    const PEND: u32 = 0x0060_3604;
+    const SUM: u32 = 0x0060_3608;
+    const TICKS: u32 = 0x0060_3700;
+
+    fn e_recent(cx: Cx) -> EntryFuture {
+        Box::pin(biped_leaves::recent_entry(cx))
+    }
+
+    #[test]
+    fn the_typed_recent_matches_d8b50() {
+        if Image::get().is_none() {
+            return;
+        }
+        let small = [0.0f32, 0.0005, 0.1, 0.5, 2.0, -1.0];
+        for seed in 1..=600u32 {
+            let mut r = Rng::new(seed);
+            let mut w: Writes = Vec::new();
+            for off in [0x30, 0x34, 0x38, 0x3c] {
+                putf(&mut w, RATES + off, small[r.next() as usize % small.len()]);
+            }
+            w.push((COUNT, vec![r.pick(&[0xff, 0, 1, 5, 30, 0x7f, 0x80]) as u8]));
+            putf(&mut w, PEND, small[r.next() as usize % small.len()]);
+            putf(&mut w, SUM, small[r.next() as usize % small.len()]);
+            put(&mut w, rc::TICK_RATE, TICKS);
+            w.push((TICKS, vec![0; 2]));
+            w.push((TICKS + 2, (r.pick(&[30, 60, 1]) as u16).to_le_bytes().to_vec()));
+            for at in [rc::K_RATE, rc::K_ONE, rc::K_FLOOR] {
+                put(&mut w, at, image_word(at)?);
+            }
+            w.push((STACK - 8, vec![0; 8]));
+            let regs = Regs { eax: r.next(), edx: r.pick(&[0, RATES]), esi: COUNT, ebx: PEND, edi: SUM, ..Default::default() };
+            let case = Case {
+                point: 0x000d_8b50,
+                writes: &w,
+                regs,
+                stack: &[r.pick(&[0, 1, 0x100])],
+                stubs: &[],
+                watch: &[(COUNT, 12), (STACK - 8, 8)],
+            };
+            check_balanced(&format!("d8b50 seed {seed}"), &case, &e_recent, u32::MAX);
+        }
+    }
+}

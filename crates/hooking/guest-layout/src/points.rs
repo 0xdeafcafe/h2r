@@ -3661,6 +3661,9 @@ points! { ALL;
     /// The item's push: a velocity from its frame by `xmm6`, `a` and `b`, set,
     /// and the item woken when it moves.
     ITEM_PUSH @ 0x0010_b010: [fn(item: esi, a: stack 0, b: stack 1) ret 8], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The recent damage's decay: the count steps, the sum and the pending
+    /// decay by their rates, and both at 0 retire the count.
+    DAMAGE_RECENT_DECAY @ 0x000d_8b50: [fn(rates: edx, count: esi, pending: ebx, sum: edi, flag: stack 0) -> al ret 4], Hot; "docs/engine/sim-objects/object-update.md";
     /// Fills the physics step's input record (`0x1e68a0`) and, by the
     /// state, its fields `+44`, `+48`, `+4c`.
     BIPED_PHYSICS_INPUT @ 0x000d_d0d0: [fn(object: stack 0, record: stack 1, flag: stack 2) ret 12], Hot; "docs/engine/sim-objects/object-update.md";

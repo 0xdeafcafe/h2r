@@ -584,6 +584,7 @@ How the bodies keep the contract is in "Slice 10 body" below.
 | `10ca00` | `ITEM_FIRST_COUNTED` | `(out: stack 0) -> al`; `ret 4` | typed entry (`item::flags`); `baeb0` its guest call |
 | `10ccc0` | `ITEM_FLAGS_REFRESH` | `(item: eax)`; `ret` | typed entry (`item::flags`); `15e300` its guest call |
 | `10b010` | `ITEM_PUSH` | `(item: esi, scale: xmm6; a, b: stack)`; `ret 8` | typed entry (`item::push`); five guest calls |
+| `d8b50` | `DAMAGE_RECENT_DECAY` | `(rates: edx, count: esi, pending: ebx, sum: edi; flag: stack 0) -> al`; `ret 4`. Called from the damage update (`sim_damage_update`, a guest call) and lifted code | typed entry (`damage::recent`); no calls |
 
 How the bodies keep the contract is in "Slice 6c bodies" below.
 

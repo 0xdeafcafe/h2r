@@ -1,4 +1,4 @@
-//! Biped and item functions the lifted code and the Rust ports call as
+//! Biped, item and unit damage functions the lifted code and the Rust ports call as
 //! guest functions, as typed entries marked `replaces_guest`
 //! (docs/engine/sim-bridge/lifted-to-rust-map.md, "Biped leaves"), over
 //! [`Rt`] (guest memory, guest calls below the kernel's frame):
@@ -16,6 +16,7 @@
 //! | `10ca00` | stack: out; `ret 4` | `al` | `item::flags::first_counted` | `baeb0`, at `E-18` |
 //! | `10ccc0` | `eax` item | | `item::flags::refresh` | `15e300`, at `E-c` |
 //! | `10b010` | `esi` item, `xmm6` scale, stack: a, b; `ret 8` | | `item::push::push` | `b7740`, `1c4b00`, `b9b90`, `b7360`, `bba20`, at `E-14` |
+//! | `d8b50` | `edx` rates, `esi` count, `ebx` pending, `edi` sum, stack: flag; `ret 4` | `al` | `damage::recent::recent` | |
 //!
 //! Each answers every caller, lifted or Rust; no entry runs a lifted body.
 //! The biped's state 3 step (`state3_step`), seat aim (`movement_input`)
@@ -26,6 +27,7 @@ use guest_layout::entry::{Cx, EntryFuture, EntryResult, Ret};
 use guest_layout::points;
 use hooks::Builder;
 use sim_objects::biped::{clearance, fallback, seat_aim, state_steps};
+use sim_objects::damage::recent;
 use sim_objects::item::{flags, push, upright};
 use sim_objects::unit_update::anim_notice;
 
@@ -35,7 +37,7 @@ use super::kernels::Rt;
 pub const LABEL: &str = "biped leaves: typed";
 
 /// The points whose lifted bodies these replace.
-pub const REPLACED: [&points::Point; 11] = [
+pub const REPLACED: [&points::Point; 12] = [
     &points::BIPED_CLEARANCE,
     &points::BIPED_STATE_FALLBACK,
     &points::BIPED_STATE4_FINISH,
@@ -47,6 +49,7 @@ pub const REPLACED: [&points::Point; 11] = [
     &points::ITEM_FIRST_COUNTED,
     &points::ITEM_FLAGS_REFRESH,
     &points::ITEM_PUSH,
+    &points::DAMAGE_RECENT_DECAY,
 ];
 
 /// The guest functions the kernels call.
@@ -176,6 +179,16 @@ pub async fn push_entry(cx: Cx) -> EntryResult {
     Ok(Ret::new(eax, 8))
 }
 
+/// `d8b50 (rates: edx, count: esi, pending: ebx, sum: edi; flag: stack 0) -> al`;
+/// `ret 4`.
+pub async fn recent_entry(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let flag = cx.arg(0)?;
+    let mut rt = Rt::new(&cx, e.esp.wrapping_sub(8));
+    let eax = recent::recent(&mut rt, e.esp, e.eax, e.edx, e.esi, e.ebx, e.edi, flag);
+    Ok(Ret::new(eax, 4))
+}
+
 /// The entries run no guest body: [`REPLACED`]'s guest code is left out
 /// of the lift.
 pub(crate) fn install(b: &mut Builder) {
@@ -190,4 +203,5 @@ pub(crate) fn install(b: &mut Builder) {
     b.raw().implement_async(&points::ITEM_FIRST_COUNTED, LABEL, |cx| -> EntryFuture { Box::pin(first_counted_entry(cx)) }).replaces_guest();
     b.raw().implement_async(&points::ITEM_FLAGS_REFRESH, LABEL, |cx| -> EntryFuture { Box::pin(refresh_entry(cx)) }).replaces_guest();
     b.raw().implement_async(&points::ITEM_PUSH, LABEL, |cx| -> EntryFuture { Box::pin(push_entry(cx)) }).replaces_guest();
+    b.raw().implement_async(&points::DAMAGE_RECENT_DECAY, LABEL, |cx| -> EntryFuture { Box::pin(recent_entry(cx)) }).replaces_guest();
 }
