@@ -522,6 +522,34 @@ impl App {
         let source = self.source.as_ref().ok_or("Open a map source to preview this tag")?;
         Ok(Locator::new(source, &maps))
     }
+
+    /// [`Self::tag_locator`], and while the Index knows no map that holds
+    /// `key` (not built yet, or it missed the tag) every map of the source:
+    /// the shared caches and the main menu first, then the levels. A read
+    /// that must find a tag with no map open (the Wave tab) asks this.
+    pub(crate) fn tag_locator_anywhere(&mut self, key: &tags::repo::TagKey) -> Result<Locator, String> {
+        let mut maps = self
+            .index()
+            .ok()
+            .and_then(|ix| ix.reach(&super::graph::Address::tag(key)))
+            .unwrap_or_default();
+        let source = self
+            .source
+            .as_ref()
+            .ok_or("No disc is open: open the Halo 2 disc or its maps folder to read this tag")?;
+        if maps.is_empty() {
+            let names = source.map_names();
+            let shared = SHARED_CACHES
+                .iter()
+                .filter_map(|(_, cache)| names.iter().find(|n| n.eq_ignore_ascii_case(cache)));
+            for name in shared.chain(names.iter()) {
+                if !maps.iter().any(|m| m.eq_ignore_ascii_case(name)) {
+                    maps.push(name.clone());
+                }
+            }
+        }
+        Ok(Locator::new(source, &maps))
+    }
 }
 
 /// One map of a source: its file and region, and the files its raw
@@ -555,6 +583,14 @@ impl Locator {
     /// The first map that holds tag `key`, opened, with the files its raw
     /// pointers select and the tag's id.
     pub(crate) fn open(&self, key: &tags::repo::TagKey) -> Result<(AnyMap, assets::ResourceFiles, TagId), String> {
+        self.open_named(key).map(|(_, map, files, id)| (map, files, id))
+    }
+
+    /// [`Self::open`] with the name of the map that held the tag.
+    pub(crate) fn open_named(
+        &self,
+        key: &tags::repo::TagKey,
+    ) -> Result<(String, AnyMap, assets::ResourceFiles, TagId), String> {
         for home in &self.homes {
             let Ok(map) = file_reader(&home.path).and_then(|reader| open_reader(reader, home.bounds, &home.name)) else {
                 continue;
@@ -572,7 +608,7 @@ impl Locator {
                 for (file, path, base, length) in &home.raw {
                     let _ = files.set(*file, assets::Region { path: path.clone(), base: *base, length: *length });
                 }
-                return Ok((map, files, id));
+                return Ok((home.name.clone(), map, files, id));
             }
         }
         Err("No available source map holds this tag".into())

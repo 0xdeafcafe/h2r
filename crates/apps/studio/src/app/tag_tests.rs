@@ -1586,3 +1586,37 @@ fn a_field_name_two_fields_share_addresses_neither() {
     assert_eq!(app.tags.read(id, WEAP + 4, 2).unwrap(), before, "the other flags field is untouched");
     assert_eq!(fields(&app)["+0x8"], json!(["unaffected_by_gravity"]));
 }
+
+/// Starting a New line on a sound sets its voice up, and the setup's
+/// dataset reads every map of the source through the Tags tool
+/// (`voices::AppLines`). The map shown before comes back whole: the tag a
+/// page has open stays selected and loaded, browsed map or open one.
+#[test]
+fn starting_a_new_line_leaves_the_documents_tag_selected_and_loaded() {
+    let t = Temp::new("new-line-keeps");
+    let (mut app, ..) = app(&t.0);
+    std::fs::write(t.0.join("shared.map"), map()).unwrap();
+    app.maps = vec!["example".into(), "shared".into()];
+    let run_setup = |app: &mut App| {
+        let id = app.new_line_start(Some(r"sound\dialog\multiplayer\games\names\assault"), None, "", "").unwrap();
+        let character = app.voices.new_lines.draft(id).and_then(|d| d.character.clone()).expect("a voice");
+        app.new_line_setup(&character, true, None).unwrap();
+        // Queued, then the dataset read over the maps.
+        app.poll_new_lines();
+        app.poll_new_lines();
+    };
+    // A browsed map's tag.
+    app.dispatch(Action::BrowseTags(Some("shared".into())));
+    tag(&mut app, TagAction::Select(weap_id()));
+    run_setup(&mut app);
+    assert_eq!(app.browsing(), Some("shared"));
+    assert_eq!(app.shown_tags().selected, Some(weap_id()));
+    assert!(app.shown_tags().tag(weap_id()).is_some(), "the tag is loaded");
+    // The open map's tag.
+    app.dispatch(Action::BrowseTags(None));
+    tag(&mut app, TagAction::Select(weap_id()));
+    run_setup(&mut app);
+    assert_eq!(app.browsing(), None);
+    assert_eq!(app.shown_tags().selected, Some(weap_id()));
+    assert_eq!(read_tag(app.shown_tags(), weap_id()).unwrap()["fields"]["speed"], json!(2.5));
+}

@@ -128,7 +128,8 @@ const SPOKES: usize = 8;
 /// The width of a progress bar beside its step.
 const BAR_WIDTH: f32 = 140.0;
 
-fn spinner(ui: &Ui) {
+/// A spinner a text line high, in the line's flow.
+pub(crate) fn spinner(ui: &Ui) {
     let size = ui.text_line_height();
     let at = ui.cursor_screen_pos();
     ui.dummy([size, size]);

@@ -516,6 +516,9 @@ impl Studio {
         if app.audition.is_playing() {
             return Some("sound");
         }
+        if app.audition.is_reading() {
+            return Some("sound-read");
+        }
         if app.workspace.progress().is_some() {
             return Some("workspace");
         }

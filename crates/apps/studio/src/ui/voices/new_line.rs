@@ -172,7 +172,16 @@ fn voice_row(ui: &Ui, app: &mut App, id: u64) {
         }
         Some(s) if s.running() => {
             let line = app.setup_line(setup.as_ref().expect("setup"));
+            crate::ui::states::spinner(ui);
+            ui.same_line();
             ui.text_colored(theme::ACCENT, line);
+            ui.same_line();
+            if crate::theme::ButtonKind::Ghost.draw(ui, format!("Cancel##new-line-setup-cancel-{c}")) {
+                app.new_line_setup_cancel(&c);
+            }
+            if ui.is_item_hovered() {
+                ui.tooltip_text("Stops the setup before its next step; a step already running finishes on its own");
+            }
         }
         _ if v.state == "not trained" => {
             if action(
