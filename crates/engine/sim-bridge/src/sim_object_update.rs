@@ -71,7 +71,7 @@ pub const TYPED: TypedEntries = TypedEntries {
 /// `ESP` at the kernel's `low`, so the bytes retail pushed lie above the
 /// callee's frame.
 pub(crate) struct Host {
-    : Cx,
+    cx: Cx,
 }
 
 impl UpdateHost for Host {

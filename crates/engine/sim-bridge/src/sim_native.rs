@@ -1,4 +1,4 @@
-            let owned = owns_anim(point.base) || crate::sim_seats::owns(point.base);//! Independently selectable simulation replacements for the base Xbox image.
+//! Independently selectable simulation replacements for the base Xbox image.
 use hooks::{BuildError, Builder, Feature, Manifest, SnapshotPolicy};
 use engine::sim_anim::manager;
 use sim_collision::{Bail, Entry};
