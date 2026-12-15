@@ -517,8 +517,9 @@ pub const SET_POSITION: u32 = points::CREATURE_PROBE_OBJECT_POSITION.base;
 /// `168f40 (flags, point, a, b) -> al`; `ret 10`: the point is in the
 /// world's solid (and nudged).
 pub const POINT_TEST: u32 = points::COLLISION_POINT_TEST.base;
-/// `df5f0 (unit: eax, out: ecx; a, height)`; `ret 8`.
-pub const UNIT_PLACEMENT: u32 = points::UNIT_PLACEMENT.base;
+/// `df5f0 (unit: eax, out: ecx; height, radius)`; `ret 8`: the biped clearance.
+/// Its typed entry answers the call (`sim_units::biped_leaves`).
+pub const UNIT_PLACEMENT: u32 = points::BIPED_CLEARANCE.base;
 /// `6b380 (iterator: esi) -> al`; `ret`: the next player.
 pub const PLAYER_NEXT: u32 = points::PLAYER_ITERATOR_NEXT.base;
 /// `1c7e70 (player: eax, bsp: edi)`; `ret`.
