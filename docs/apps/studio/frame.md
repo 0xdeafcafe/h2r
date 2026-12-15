@@ -609,7 +609,7 @@ each level in the session.
 | Tool | In the column |
 |---|---|
 | Outliner | **Level details** starts collapsed and holds the map card, path, file metadata, game types, dimensions and counts. Placements appear by kind. Counts stay visible beside shortened names. Expand a kind for instances and applicable teams. In a narrow table, hover a named instance for its type. Unnamed instances show their type or palette name in dim text with a small index suffix. Pick an instance to select and frame it. **Properties** edits the selection. **Placement tool** groups nudge, snap, gizmo and creation settings |
-| Scenario tags | Every tag the map holds, by type ([Scenario tags](#map-tags)) |
+| Scenario tags | Every tag the map holds, and the picked tag's fields under the list ([Scenario tags](#map-tags)) |
 | Environment | Time and weather, sky, lighting and bake ([light-lens.md](light-lens.md)) |
 | Geometry | Structure areas by BSP, cluster and instance, face counts and the selected area's mesh tools |
 | Playtests and Simulations | The test's start, its checks and results |
@@ -621,32 +621,65 @@ Scripts and Cinematics use the document area. World returns to the level
 outliner. **Devices** stays available on Home and displays the active
 build status while you work.
 
-Opening a tag from Scenario tags or a reference brings its editor to
+A tag picked in Scenario tags is edited under its list, beside the World
+([Map tags](#map-tags)); a reference opened elsewhere brings its editor to
 the Bench. Selecting a block-out brush or plan mark in the viewport
 shows its properties in the column until the selection changes.
 
 ### Map tags
 
 The **Scenario tags** tool lists every tag the open map holds
-(`ui/sidebar_tags.rs` `map_tags_tool`, `app/map_tags.rs`). The scenario
-tag is one row of it.
+(`ui/sidebar_tags.rs` `map_tags_tool`, `app/map_tags.rs`), and edits the
+tag picked in it under the list, beside the World. The scenario tag is one
+row of it.
+
+```text
+05b_deltatowers ─────────────────────── 7,970 tags
+[ Path, type · h1 / h3                            ]
+[ Type | Path | Related | Similar ]
+[All] [◆ Weapon] [◆ Vehicle] [◆ Biped] [+12]
+┌ one scroll ─────────────────────────────────────┐
+│ Recent ───────────────────────────────────────  │
+│    ◆  battle_rifle                     12.3 KB  │
+│ Edited 1 ─────────────────────────────────────  │
+│    ◆  delta_sky  Edited                 2.1 KB  │
+│ This level ───────────────────────────────────  │
+│    ◆  05b_deltatowers                  1.2 MB   │
+│    ◆  05b_deltatowers_bsp0             8.4 MB   │
+│ ›  ◆  Weapons  14                      2.6 MB   │
+│ ⌄  ◆  Vehicles  6                      1.9 MB   │
+│           ghost                        310 KB   │
+│ All types 58 ─────────────────────────────────  │
+│ ›  ◆  Bitmaps  1,019                  42.0 MB   │
+└─────────────────────────────────────────────────┘
+─────────────────────────────────────────────────── (while a tag is picked)
+‹  ◆ ghost                                  ⤢  ✕
+   Vehicle · 310 KB · objects\vehicles\ghost\ghost
+┌ the tag's fields, a scroll of their own ────────┐
+```
 
 | Part | Behaviour |
 |---|---|
-| Arrangement | **Type**, **Path**, **Related** or **Similar** (`map_tags::Arrange`), shared by the tool and the column. The chips, filter and Find uses apply to all four |
-| Type | One group per tag group, with its toned-down type glyph, plural name and count, in name order. A group the registry and kinds don't name is called by its file kind in words (**Planar fog**), never its raw code (`sidebar_tags.rs` `group_title`). The type shows in the header only; a row has the name and the size. The first opens on first use; a path filter opens every group with a match |
+| Head | The map's name and how many tags it holds, on the drawer kit's section rule (`drawer::section_note`) |
+| Arrangement | **Type**, **Path**, **Related** or **Similar** (`map_tags::Arrange`) in the drawer kit's segments (`drawer::segments`; a panel too narrow for them gets the compact segmented control). The chips, filter and Find uses apply to all four |
+| List | One scroll region, every line one row high, drawn by one clipper; no group scrolls on its own. Rows are the drawer kit's (`drawer::Row`): hover fill, the select fill with a 2 pt accent rule, one left edge |
+| Type, at first | With no words, chip or Find uses: **Recent** (the last five tags picked, `App::saved_tags`), **Edited** (the tags changed in this session, `TagDoc::is_changed`), **This level** (the scenario, structure and sky tags one by one, then the Weapons, Vehicles and Bipeds groups folded), then **All types**, every other group folded, in name order (`sidebar_tags.rs` `lines`) |
+| Type, narrowed | Words, a chip or Find uses list every group with a match, in name order. Words open every group with a match; one shut under them opens again when the words change. A lone group opens |
+| Group | Folded until opened. Its header has the chevron in its own glyph column, the toned-down type glyph, the plural name, the faint count and, at the right, the group's total size. A group the registry and kinds don't name is called by its file kind in words (**Planar fog**), never its raw code (`group_title`). Its rows are in by one glyph column: their names stand under the group's name and their sizes in the column of its total. The type shows in the header only |
+| Mixed rows | A row of **Recent**, **Edited** or **This level** has its type glyph in the groups' glyph column, so every name in the list starts at one edge |
 | Path | The tags' folders as a collapsible tree with a count on each (`ui/tag_tree.rs`). A filter opens every folder with a match; one closed under a filter opens again when the words change. A newly active tag has its folders opened and is scrolled to; **Reveal current** does it again |
 | Related | **Uses** and **Used by** of the anchor, direct references only, each with the field that holds it (`map_tags::neighbors::related`) |
 | Similar | Up to 100 tags of the anchor's type that share name words, folders or dependencies, best first, each with why (`neighbors::similar`). Never the anchor. A word or dependency held by most of the type is not counted |
-| Anchor | The tag Related and Similar list. Coming from Type or Path it is the active tag (in front, else on the chain, else last clicked). It stays while neighbours are opened; **Centre on** the active tag, or **Show Related/Similar to this** on a row's menu, moves it |
-| Chips | One row: **All**, then the types the map holds, Weapon, Vehicle, Biped, Bitmap and Model first, then Shader, Equipment, Projectile, Scenery, Effect, Particle, Sound, Animation, Collision and Structure. The ones that don't fit are behind **+N**, a picker with a search box over every type; chips that are on take the row's room first, and **+N** counts any still hidden. Chips are multi-select; none on is All |
+| Anchor | The tag Related and Similar list. Coming from Type or Path it is the active tag (in front, else on the chain, else the one being edited, else last clicked). It stays while neighbours are opened; **Centre on** the active tag, or **Show Related/Similar to this** on a row's menu, moves it |
+| Chips | One row, 6 points apart (`drawer::GAP`): **All**, then the types the map holds, Weapon, Vehicle, Biped, Bitmap and Model first, then Shader, Equipment, Projectile, Scenery, Effect, Particle, Sound, Animation, Collision and Structure. The ones that don't fit are behind **+N**, a picker with a search box over every type; chips that are on take the row's room first, and **+N** counts any still hidden. Chips are multi-select; none on is All |
 | Filter | Every word is in the tag's path (either slash) or names its type (group code, kind or file extension). While words filter, each group leads with exact names, then name prefixes, then name parts, then folder matches |
 | Count | While the list is narrowed it says how many of the map's tags show (`map_tags::count_text`) |
-| Row | The path's last part, the size, then one mark: **uses it** or **used by it** against the tag hovered or in front, else **Edited** for a tag changed in this session or in a package, else **This scenario only** for a tag no other map holds. A list under 400 points wide (the column) drops **This scenario only** and Path's group code, so the name has the room. A read-only tag's name is dim; an unmarked converted tag says its game (`h3`). Hover shows the [tag hover card](#tag-hover-card) with the full path, type, size and how far the tag reaches (**This scenario only**, **shared by 4 maps**) |
+| Row | The name (the path's last part) bright, then one mark in its tone: **uses it** or **used by it** (accent) against the tag hovered or being edited, else **Edited** (warning ink) for a tag changed in this session or in a package, else **This scenario only** for a tag no other map holds; the size faint at the right. A list under 400 points wide drops **This scenario only** and Path's group code, so the name has the room. A read-only tag's name is dim; an unmarked converted tag says its game (`h3`). Hover shows the [tag hover card](#tag-hover-card) with the full path, type, size and how far the tag reaches (**This scenario only**, **shared by 4 maps**) |
 | Hover | The rows that use the tag and the rows it uses are marked, and its placements are outlined in the viewport |
-| Click | Opens the tag in its editor on the Bench (`library::open_editor`) in the preview tab ([Opening tags](#opening-tags)); the scenario tag shows its fields. A double-click keeps the tab, Cmd/Ctrl-click opens a tab beside the front one, Alt-click or **Open as Fields** on the row's menu shows the fields |
+| Click | Edits the tag under the list, beside the World (`sidebar_tags.rs` `edit_pane`): no page, tab or focus changes. The row stays selected and the tag becomes the map's selected tag (`TagAction::Select`, kept among the recent ones). Cmd/Ctrl-click opens a kept tab beside the front one instead |
+| Editor | Under the list, 60% of the tool's height. Its head has Back (after a reference was opened), the type glyph and name, **Open in a tab** (the whole editor in a kept tab, [Opening tags](#opening-tags)) and Close, over a faint line of type, size and path, and why a tag cannot be written when it cannot. The tag's fields (`fields::panel`) scroll on their own. Every edit goes to the open map's document as the inspector's do (`Action::InspectorTag`), so the World shows it live. A reference's **Open** moves the editor to that tag in place; Back returns |
 | Drag | Onto a reference field, a list's bar, the viewport or a palette ([studio-redesign.md](studio-redesign.md#drag-and-drop)) |
-| Right-click | **Open as Fields**, **Show Related to this**, **Show Similar to this**, **Copy path**, **Open in Tags** (the Tags home at the tag, its scope All maps), **Find uses** |
+| Right-click | **Open in a tab**, **Copy path**, **Open in Tags** (the Tags home at the tag, its scope All maps), **Find uses**, **Show Related to this**, **Show Similar to this** |
 | Find uses | Lists only the tags that reach the tag (`tag_api::uses`) and outlines the placements that use it in the viewport. **Show all tags** ends it |
 | Selection | The tags of the placements selected in the view are marked, and their groups open |
 
@@ -682,7 +715,7 @@ VS Code:
 
 | Gesture | Tab |
 |---|---|
-| Click in a tag list (Scenario tags, the Tags home, a Links row) | The **preview** tab: its name faint with a dotted rule; the next preview takes its place (`App::frame.tab_open`, `Tabs::open_tag`) |
+| Click in a tag list (the Tags home, a Links row; Scenario tags edits in place, [Map tags](#map-tags)) | The **preview** tab: its name faint with a dotted rule; the next preview takes its place (`App::frame.tab_open`, `Tabs::open_tag`) |
 | Double-click, **Keep open** on the tab's menu, a double-click on the tab, an edit of the tag | The tab is kept: the next preview opens a tab of its own (`App::pin_doc`) |
 | Cmd/Ctrl-click, middle-click (a list row, a Links row, a reference's **Open**) | A kept tab just after the front one; the front stays (`App::open_tag_beside`, `Action::OpenTagBeside`) |
 

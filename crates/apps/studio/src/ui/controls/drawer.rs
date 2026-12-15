@@ -544,6 +544,8 @@ pub struct Row<'a> {
     glyph: Option<(&'a str, [f32; 4])>,
     meta: &'a str,
     meta_ink: [f32; 4],
+    note: &'a str,
+    note_ink: [f32; 4],
     selected: bool,
     trailing: f32,
     tip: Option<&'a str>,
@@ -572,6 +574,8 @@ impl<'a> Row<'a> {
             glyph: None,
             meta: "",
             meta_ink: theme::FAINT,
+            note: "",
+            note_ink: theme::FAINT,
             selected: false,
             trailing: 0.0,
             tip: None,
@@ -594,6 +598,14 @@ impl<'a> Row<'a> {
     pub fn meta(mut self, meta: &'a str, ink: [f32; 4]) -> Self {
         self.meta = meta;
         self.meta_ink = ink;
+        self
+    }
+
+    /// A short word after the title, in `ink` (a count, a mark such as
+    /// **Edited**): kept while the title keeps half the room, else left out.
+    pub fn note(mut self, note: &'a str, ink: [f32; 4]) -> Self {
+        self.note = note;
+        self.note_ink = ink;
         self
     }
 
@@ -622,8 +634,10 @@ impl<'a> Row<'a> {
         self
     }
 
-    /// A row that folds the rows under it: a chevron before its glyph,
-    /// down while `open`.
+    /// A row that folds the rows under it: a chevron in a glyph column of
+    /// its own before its glyph, down while `open`, so the glyphs of the
+    /// rows it folds ([`Row::indent`] 1) stand under its glyph and their
+    /// titles under its title.
     pub fn fold(mut self, open: bool) -> Self {
         self.fold = Some(open);
         self
@@ -669,8 +683,8 @@ impl<'a> Row<'a> {
         let mut left = x + inset + f32::from(self.indent) * (GLYPH + GAP);
         if let Some(open) = self.fold {
             let dir = if open { theme::Chevron::Down } else { theme::Chevron::Right };
-            theme::chevron_on(&dl, [left + 6.0, y + h * 0.5], dir, 6.0, theme::DIM);
-            left += 12.0 + GAP;
+            theme::chevron_on(&dl, [left + GLYPH * 0.5, y + h * 0.5], dir, 6.0, theme::DIM);
+            left += GLYPH + GAP;
         }
         if let Some((glyph, tone)) = self.glyph {
             let gw = ui.calc_text_size(glyph)[0];
@@ -681,8 +695,14 @@ impl<'a> Row<'a> {
         let meta_w = if self.meta.is_empty() { 0.0 } else { ui.calc_text_size(self.meta)[0].min((right - left) * 0.45) };
         let meta = if meta_w > 0.0 { theme::fit(ui, self.meta, meta_w) } else { String::new() };
         let title_room = (right - left - if meta_w > 0.0 { meta_w + 2.0 * GAP } else { 0.0 }).max(0.0);
-        let title = theme::fit(ui, self.title, title_room);
+        let note_w = if self.note.is_empty() { 0.0 } else { ui.calc_text_size(self.note)[0] + GAP };
+        let noted = note_w > 0.0 && title_room - note_w >= title_room * 0.5;
+        let title = theme::fit(ui, self.title, if noted { title_room - note_w } else { title_room });
         dl.add_text([left, ty], self.title_ink, &title);
+        if noted {
+            let tw = ui.calc_text_size(&title)[0];
+            dl.add_text([left + tw + GAP, ty], self.note_ink, self.note);
+        }
         if !meta.is_empty() {
             let mw = ui.calc_text_size(&meta)[0];
             dl.add_text([right - mw, ty], self.meta_ink, &meta);
