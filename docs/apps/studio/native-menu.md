@@ -68,7 +68,7 @@ a window-drawn dialog, so a headless Studio refuses it
 
 | Part | Holds |
 |---|---|
-| Left | ick's icon at 96 pt, a texture of `app_icon::ick::icon`: the [logo slot](#the-logo-slot) when it is filled, else the drawn [mark](#icks-mark) |
+| Left | ick's [portrait](#icks-mark) at 96 pt, rendered by `app_icon::ick::icon` with an optional [logo override](#the-logo-slot) |
 | Middle, 380 pt | the name and what ick is; Version, Commit (sha on branch), Built and Platform as `theme::kv` rows (`app::BuildInfo::baked`, the game watermark's commit, branch and build time from `crates/apps/app/build.rs`); **After H2EK**, the homage; **Where things are**, key hints from the shortcut table (`app::shortcuts::text`, `panel_text`: Command bar, Quick open, All shortcuts, Play), two to a row when both fit; **Credits**, the source link and the trademark line. Every line wraps at the column's edge (`controls::note`, `kv`); text that outgrows the column scrolls it, nothing is cut |
 | Right | the photo card (`ui::about::photo_card`) |
 | Footer | **Copy version info** at the left puts the build rows on the clipboard (one `label: value` line each, after `ick (h2studio)`) and reads **Copied** for 1.5 s; **OK**, the primary, at the right, carries the Enter ring. Enter, Escape and the close button dismiss the window |
@@ -83,7 +83,7 @@ format). `ui::about::photo_card` draws it.
 | Caption band | 36 pt below the photo, Studio's `BG`, a 1 pt rule between them: "Not this .ASS again" in white, SemiBold 18, centred; smaller where it would cross the card's edges (`caption_size`) |
 | Border | 1 pt `CONTROL_BORDER` round the card, inside it |
 | Image | About reads `ass.jpg` from the user's ick folder once per process. A missing or unreadable photo falls back to the bundled `crates/apps/studio/assets/about/ass.jpg` |
-| Expected size | 480 x 960 px (2x for Retina), under 200 KB |
+| Bundled picture | 1102 x 1704 px, centred on the middle 852 px of the width |
 | Other sizes | scaled to cover the frame, centred, overflow cropped, never stretched |
 
 Keep personal artwork in the `ick` folder under the [host config directory](../../runtime/vfs/storage.md#host-directories)
@@ -100,7 +100,7 @@ warnings, as H2EK's Error Report did.
 
 ick uses the first readable `logo.png` in the user's ick folder or
 `crates/apps/studio/assets/about/`, in that order. If neither loads,
-ick draws its [mark](#icks-mark).
+ick uses its [embedded portrait](#icks-mark).
 
 | | |
 |---|---|
@@ -108,14 +108,15 @@ ick draws its [mark](#icks-mark).
 | Read | once per process from `app_icon::ick::artwork_dir()`, then `app_icon::ick::LOGO_PATH` in the build checkout |
 | Used by | the About window's left column, the unbundled `h2studio` Dock tile and `ick.app`'s `AppIcon.icns`, which `h2 update` and `just mac-studio-dock` write. All take `app_icon::ick::icon`, which scales the logo to each size (each pixel the alpha-weighted mean of the pixels under it) |
 | Size | 1024 x 1024 px covers every iconset size; draw it on Apple's grid (an 824 px plate) to match other Dock icons |
-| Git | `.gitattributes` keeps `assets/about/*.png` out of LFS, so a committed logo is the picture, not a pointer. An unreadable file falls back to the drawn mark |
+| Git | `.gitattributes` keeps the bundled icon and photo available in checkouts without LFS |
 
 ### ick's mark
 
-`app_icon::ick` (`crates/apps/app-icon/src/ick.rs`) draws ick's mascot
-from shapes at any pixel size: an original holographic head pulling the
-"got the ick" face. It is no one's likeness. Nothing generated is
-committed.
+`app_icon::ick` embeds `crates/apps/app-icon/assets/ick.png`, a 1024 px
+square portrait of Cortana with the ick wordmark. The binary can render
+every size without access to the build checkout.
+
+If the embedded PNG fails to decode, `render` draws a fallback mascot.
 
 ```text
 +--------------------------+

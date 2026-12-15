@@ -3,7 +3,7 @@
 //!
 //! `h2 update` writes it to `~/Applications/ick.app` (`--app-dir` picks
 //! another folder): an Info.plist, a launcher script, and ick's icon
-//! (`app_icon::ick`: the owner's logo.png, else the drawn mascot).
+//! (`app_icon::ick` uses the bundled portrait unless overridden).
 //! The launcher execs the installed `h2 studio`, which execs `h2studio`,
 //! so the editor runs in the process Launch Services started for the
 //! bundle: one Dock tile, under the bundle's name and icon. A reinstall

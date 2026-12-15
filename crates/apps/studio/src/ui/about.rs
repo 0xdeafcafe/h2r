@@ -21,7 +21,7 @@
 //! ```
 //!
 //! The left column is ick's icon (`app_icon::ick::icon`: the owner's
-//! personal or checkout `logo.png` when there is one, else the drawn mascot; the
+//! personal or checkout `logo.png` when there is one, else the bundled portrait; the
 //! icon `ick.app` and the unbundled Dock tile carry), as a texture. The
 //! middle column wraps every line to its width and scrolls if a short
 //! window leaves it too little room, so nothing is cut.
@@ -72,7 +72,7 @@ const CAPTION_SIZE: f32 = 18.0;
 /// The thinnest band the drawer's small card keeps.
 const CAPTION_MIN_H: f32 = 16.0;
 
-/// The photo, 480 x 960 pixels.
+/// The bundled photo. The card centre-crops it to 1:2 at display time.
 static PHOTO_JPEG: &[u8] = include_bytes!("../../assets/about/ass.jpg");
 
 /// The mark's size in the left column, and the pixels it is rendered at
@@ -124,8 +124,7 @@ fn about_photo() -> Option<&'static Arc<Picture>> {
     }).as_ref().or_else(photo)
 }
 
-/// ick's mark (`app_icon::ick::icon`: the owner's logo.png, else the drawn
-/// mascot), once per process.
+/// ick's mark, once per process.
 fn mark() -> &'static Arc<Picture> {
     static MARK_PICTURE: OnceLock<Arc<Picture>> = OnceLock::new();
     MARK_PICTURE.get_or_init(|| Arc::new(Picture { width: MARK_PX, height: MARK_PX, rgba: app_icon::ick::icon(MARK_PX) }))
