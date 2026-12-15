@@ -1,6 +1,7 @@
 //! Two queries of a biped's animation as typed kernels
 //! (docs/engine/sim-world/sim-world-design.md, slice K3), transcribed from
-//! the disassembly; each keeps its one guest callee as a [`Callout`].
+//! the disassembly. `113e40` calls `10ee20` as Rust (`block_done`); `e1670`
+//! keeps its one guest callee as a [`Callout`].
 //!
 //! | Entry | In | Out |
 //! |---|---|---|
@@ -9,7 +10,8 @@
 //!
 //! `113e40` answers 1 when the animation block (body `+12a`, a signed
 //! offset; none at address 0) has a name at `+68`, a graph (`+0` and `+6`
-//! not all ones), `+6c` bit 0 clear, and `10ee20` (`ecx` the block) answers
+//! not all ones), `+6c` bit 0 clear, and `10ee20` (`ecx` the block, the
+//! typed `unit_update::anim_leaves::block_done`) answers
 //! 0. The biped and vehicle updates read it.
 //!
 //! `e1670` is the root scale the pose builder applies: 0 unless the body's
@@ -21,13 +23,12 @@ use guest_layout::entry::GuestCall;
 
 use crate::callout::Callout;
 use crate::sse::Sse;
+use crate::unit_update::anim_leaves::block_done;
 
 const NONE: u32 = u32::MAX;
 
 /// The guest functions and constants.
 pub mod addr {
-    /// `10ee20 (block: ecx) -> al`.
-    pub const BLOCK_BUSY: u32 = 0x0010_ee20;
     /// `1ec640 (record: eax) -> xmm0`.
     pub const FADE: u32 = 0x001e_c640;
     /// The root scale's factor.
@@ -50,9 +51,9 @@ pub async fn post_state<H: Callout>(h: &mut H, object: u32) -> bool {
     {
         return false;
     }
-    // `or eax, -1` and `mov edx, [ecx+68h]` before the call.
-    let g = GuestCall::new(BLOCK_BUSY).eax(NONE).ecx(block).edx(name);
-    h.call("biped post state 10ee20", g).await.eax as u8 == 0
+    // `10ee20`, in Rust (`ecx` the block; retail's `eax` -1 and `edx` the
+    // name are not read): 0 is the answer.
+    !block_done(&*h, block)
 }
 
 /// `e1670 (object: eax) -> xmm0`.

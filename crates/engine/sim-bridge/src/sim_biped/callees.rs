@@ -1,9 +1,10 @@
-//! Twelve functions the biped update reaches as typed entries
+//! Thirteen functions the biped update reaches as typed entries
 //! (docs/engine/sim-world/sim-world-design.md, slice K3): the seat update
 //! `e3380`, the seat exit `e3700`, the state 3 turn `e3910`, the post state
 //! `113e40` and the root scale `e1670`, over `sim_objects::biped::{seat,
-//! turn, queries}`; the animation start `e16b0`, periodic `e1a80` and tick
-//! `e0e00` (`biped::state1`), which `e0ef0` runs; the crouch gate `dfa60`,
+//! turn, queries}`; the animation start `e16b0`, periodic `e1a80`, tick
+//! `e0e00` (`biped::state1`), which `e0ef0` runs, and the placement `e1b60`
+//! (`biped::place`), which the first two run in Rust; the crouch gate `dfa60`,
 //! vectors `e59e0`, crouch walk `e0c70` and state record `e2e90`
 //! (`biped::movement_callees`), which `dc5c0` and `e24f0` run. The biped
 //! host ([`super::BipedCalls`]) runs the first four kernels directly, and
@@ -22,6 +23,7 @@
 //! | `e1670` | `eax` object | `xmm0` |
 //! | `e16b0` | stack: object, `ret 4` | `al` |
 //! | `e1a80`, `e0e00` | `eax` object | none |
+//! | `e1b60` | `edi` object, stack: `&position`, weight, `ret 8` | `eax` |
 //! | `dfa60` | `eax` object | `xmm0` |
 //! | `e59e0` | `eax` object, `ebx` `&look`, `esi` `&position` | the vectors |
 //! | `e0c70` | `ecx` word, `ebx` object | none |
@@ -29,7 +31,8 @@
 //!
 //! `eax` after the first three is whatever their last callee left in
 //! retail, which no caller reads; so is `e1670`'s, and that of the last
-//! six. `e16b0` answers in `al` only.
+//! six. `e16b0` answers in `al` only; `e1b60` with the whole `eax` of its
+//! last callee, or 0.
 //!
 //! | Callee | In | Out |
 //! |---|---|---|
@@ -47,11 +50,12 @@
 //! | `d7b80` | `eax` from `d66d0`, `ecx` `&packet`, `ebx` its flags, `esi` body, `edi` object, stack: `&packet`, object, -1, -1, -1, 0 | |
 //! | `a7670` | `eax` object | `al` |
 //! | `b8540` | stack: object | |
-//! | `10ee20` | `eax` -1, `ecx` block, `edx` the block's `+68` | `al` |
 //! | `1ec640` | `eax` `&record` | `xmm0` |
 //! | `b8840` | `eax` object, `ebx` body, `edi` unit | |
 //! | `1c3770` | stack: object, 0 | |
-//! | `e1b60` | `edi` object, `ebx`, `esi`, stack: `&position`, weight; `ret 8` | `al` |
+//! | `181bd0` | `eax`, `edi` object, `ebx`, `esi`, stack: `&record`; `ret 4` | the record |
+//! | `e1c40` | `edi` object, `ebx` weight, `esi` record, stack: object, `&position`, weight, record, -1, -1, 0; `ret 0x1c` | `al` |
+//! | `e23e0` | `eax` answer, `ecx` `&mask`, `edx` `&record`, `ebx` weight, `esi` record, `edi` object, stack: object, `&position`, weight, `&record`, `&mask`, record, answer; `ret 0x1c` | `eax` |
 //! | `1d1540` | `ecx` unit, `eax`, `ebx`, `esi`, `edi` | |
 //! | `1d1230` | `eax` record, `ecx` unit | `xmm0` |
 //! | `1ec5f0` | `eax` `&record` | `xmm0` |
@@ -65,7 +69,7 @@
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, Regs, Ret};
 use guest_layout::points;
 use hooks::Builder;
-use sim_objects::biped::{movement_callees as mc, queries, seat, state1, turn};
+use sim_objects::biped::{movement_callees as mc, place, queries, seat, state1, turn};
 use sim_objects::xmm::Xmm;
 
 use crate::sim_damage_appliers::callees::Rt;
@@ -106,12 +110,13 @@ pub(crate) const CALLS: &[u32] = &[
     seat::addr::KEEP,
     seat::addr::DELETE,
     turn::addr::NORMALIZE,
-    queries::addr::BLOCK_BUSY,
     queries::addr::FADE,
     state1::addr::POSITION,
     state1::addr::F_B8840,
     state1::addr::REQUEST,
-    state1::addr::PLACE,
+    place::addr::SELECT,
+    place::addr::TRY,
+    place::addr::APPLY,
     state1::addr::UNIT_RESET,
     state1::addr::RECORD_WEIGHT,
     state1::addr::FADE,
@@ -200,6 +205,15 @@ pub async fn state1_tick(cx: Cx) -> EntryResult {
     Ok(Ret::new(0, 0))
 }
 
+/// `e1b60 (object: edi, position, weight: stack) -> eax`; `ret 8`.
+pub async fn state1_place(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let (position, weight) = (cx.arg(0)?, cx.arg(1)?);
+    let mut rt = Rt::new(&cx, e.esp);
+    let eax = place::place(&mut rt, e.esp, e.edi, e.ebx, e.esi, position, weight).await;
+    Ok(Ret::new(eax, 8))
+}
+
 /// `dfa60 (object: eax) -> xmm0`.
 pub async fn crouch_gate(cx: Cx) -> EntryResult {
     let e = cx.entry();
@@ -248,6 +262,8 @@ pub(crate) fn install(b: &mut Builder) {
     b.raw().implement_async(&points::BIPED_ANIMATION_START, LABEL, |cx| -> EntryFuture { Box::pin(animation_start(cx)) }).replaces_guest();
     b.raw().implement_async(&points::BIPED_STATE1_PERIODIC, LABEL, |cx| -> EntryFuture { Box::pin(state1_periodic(cx)) }).replaces_guest();
     b.raw().implement_async(&points::BIPED_STATE1_TICK, LABEL, |cx| -> EntryFuture { Box::pin(state1_tick(cx)) }).replaces_guest();
+    // Not in `REPLACED`: no register-level body of it is in the body table.
+    b.raw().implement_async(&points::BIPED_STATE1_PLACE, LABEL, |cx| -> EntryFuture { Box::pin(state1_place(cx)) }).replaces_guest();
     b.raw().implement_async(&points::BIPED_CROUCH_GATE, LABEL, |cx| -> EntryFuture { Box::pin(crouch_gate(cx)) }).replaces_guest();
     b.raw().implement_async(&points::BIPED_MOVEMENT_VECTORS, LABEL, |cx| -> EntryFuture { Box::pin(movement_vectors(cx)) }).replaces_guest();
     b.raw().implement_async(&points::BIPED_CROUCH_WALK, LABEL, |cx| -> EntryFuture { Box::pin(crouch_walk(cx)) }).replaces_guest();

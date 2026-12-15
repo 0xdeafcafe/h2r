@@ -28,8 +28,10 @@
 //! `+b0`), the new velocity at `+14`, the next position at `+28`, the
 //! angular velocity at `+4c`, the probe vector at `+b4`, the marker block
 //! at `+cc` and its matrix copied to `+58`. Every callee is one guest call
-//! at the `ESP` retail's call gives it (`GUEST_CALLS`); the spin runs as
-//! Rust at the `ESP` of retail's call.
+//! at the `ESP` retail's call gives it (`GUEST_CALLS`); the contact
+//! `10c880` (`super::contact`), the attached move `10d710`
+//! (`super::attached`) and the spin run as Rust at the `ESP` of retail's
+//! call.
 //!
 //! At the rest record's write (`0x10bd78`, `ITEM_REST_WRITE`) the kernel
 //! calls [`FollowHost::rest_write`] with the frame and the body: the hook
@@ -104,9 +106,11 @@ pub mod addr {
     pub const MOVE: u32 = 0x0010_9a00;
     /// `(flags, &start, &delta, ignore, -1, &record)`: `al` a hit.
     pub const QUERY: u32 = 0x0016_97c0;
-    /// `ecx` `&velocity`, `esi` `&record`; `(object, &next)`: the contact.
+    /// `ecx` `&velocity`, `esi` `&record`; `(object, &next)`: the contact
+    /// (`super::super::contact`, in Rust).
     pub const CONTACT: u32 = 0x0010_c880;
-    /// `eax` `&point`, `edi` `&normal`; `(object, &out)`: the attached move.
+    /// `eax` `&point`, `edi` `&normal`; `(object, &out)`: the attached move
+    /// (`super::super::attached`, in Rust).
     pub const ATTACHED_MOVE: u32 = 0x0010_d710;
     /// `edx` (`dl` 1); `(object)`.
     pub const SET_ANGULAR: u32 = 0x000b_9b90;
@@ -139,8 +143,6 @@ pub const GUEST_CALLS: &[u32] = &[
     addr::SETTLE,
     addr::MOVE,
     addr::QUERY,
-    addr::CONTACT,
-    addr::ATTACHED_MOVE,
     addr::SET_ANGULAR,
     addr::NODE_MATRICES,
     addr::TO_LOCAL,

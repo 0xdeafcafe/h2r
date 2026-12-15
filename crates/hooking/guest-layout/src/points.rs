@@ -2944,6 +2944,11 @@ points! { ALL;
     ITEM_FOLLOW @ 0x0010_b850: [fn(object: stack 0) -> eax ret 4], Hot; "docs/engine/sim-objects/object-update.md";
     /// Item spin: the turn axis, sine and cosine (`+158`, `+164`, `+168`) from the angular velocity.
     ITEM_SPIN @ 0x0010_d5f0: [fn(object: eax) ret 0], Hot; "docs/engine/sim-objects/object-update.md";
+    /// Item attached move: the node marker turned onto the axis, placed at the point, and the
+    /// body's position to `out` (the update's holder, the follow's rest).
+    ITEM_ATTACHED_MOVE @ 0x0010_d710: [fn(point: eax, axis: edi, object: stack 0, out: stack 1) -> eax ret 8], Hot; "docs/engine/sim-objects/object-update.md";
+    /// Item contact: the hit's effect (`0x188180`) and sound (`0x1895f0`), the follow's report of a hit.
+    ITEM_CONTACT @ 0x0010_c880: [fn(velocity: ecx, record: esi, object: stack 0, next: stack 1) -> eax ret 8], Hot; "docs/engine/sim-objects/object-update.md";
     /// Scenery update: slot `+40` of `scen`.
     SCENERY_UPDATE @ 0x0010_a2f0: [fn(object: stack 0) -> al ret 4], Hot; "docs/engine/sim-objects/object-update.md";
     /// Device update: slot `+40` of `devi` (machines, controls and light fixtures inherit it).
@@ -3537,6 +3542,9 @@ points! { ALL;
     /// Sub-state 1's tick: the fade of body `+3ec` weighed into each of the
     /// unit's channels (`0x1d35d0`).
     BIPED_STATE1_TICK @ 0x000e_0e00: [fn(object: eax) ret 0], Hot; "docs/engine/sim-world/sim-world-design.md";
+    /// Sub-state 1's placement: the unit's current record (`0x181bd0`) tried at the position and
+    /// weight (`0xe1c40`) and applied (`0xe23e0`); `eax` the last one's.
+    BIPED_STATE1_PLACE @ 0x000e_1b60: [fn(object: edi, position: stack 0, weight: stack 1) -> eax ret 8], Hot; "docs/engine/sim-world/sim-world-design.md";
     /// The movement input's crouch gate: 1, or the crouch record's curve.
     BIPED_CROUCH_GATE @ 0x000d_fa60: [fn(object: eax) -> xmm0 ret 0], Hot; "docs/engine/sim-world/sim-world-design.md";
     /// The movement input's position and look vector in the world, by the

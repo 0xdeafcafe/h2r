@@ -3,8 +3,10 @@
 //! the disassembly: the entry `e16b0` that `e0ef0` makes from sub-state 0,
 //! and the periodic `e1a80` and tick `e0e00` it runs each tick after. Every
 //! guest callee stays one [`Callout`] with the registers and stack
-//! arguments retail sets; the frames are retail's, so a callee handed a
-//! pointer into one reads what retail wrote there.
+//! arguments retail sets, but `e1b60`, which both `e16b0` and `e1a80` call
+//! as Rust ([`super::place`]) at the `ESP` retail's call gives it; the
+//! frames are retail's, so a callee handed a pointer into one reads what
+//! retail wrote there.
 //!
 //! | Kernel | In | Out |
 //! |---|---|---|
@@ -53,7 +55,8 @@ pub mod addr {
     pub const POSITION: u32 = 0x000b_9dd0;
     pub const F_B8840: u32 = 0x000b_8840;
     pub const REQUEST: u32 = 0x001c_3770;
-    /// `e1b60 (object: edi, stack: &position, weight) -> al`; `ret 8`.
+    /// `e1b60 (object: edi, stack: &position, weight) -> eax`; `ret 8`: in
+    /// Rust, `biped::place::place`.
     pub const PLACE: u32 = 0x000e_1b60;
     /// `1d1540 (unit: ecx)`.
     pub const UNIT_RESET: u32 = 0x001d_1540;
@@ -143,9 +146,14 @@ pub async fn animation_start<H: Callout>(h: &mut H, entry: u32, object: u32) -> 
     let mut al = if (h.read_u32(edi.wrapping_add(4)) >> 11) & 1 != 0 {
         let weight = h.read_u32(l(0x14));
         edi = object;
-        let r = h.call("biped animation start place e1b60", GuestCall::new(PLACE).ebx(body).esi(pos).edi(object).args([pos, weight])).await;
-        h.write_u8(l(0xe), r.eax as u8);
-        r.eax as u8
+        // `e1b60`, in Rust: `push weight; push &position; call` below `A - 4`.
+        // Then back at `A - 4` for `1d1540`, on a host whose lowest frame
+        // can rise (one whose lowest only falls keeps it below `e1b60`'s
+        // frame; `1d1540` takes no stack arguments).
+        let eax = super::place::place(h, a.wrapping_sub(0x10), object, body, pos, pos, weight).await;
+        h.enter(a.wrapping_sub(4));
+        h.write_u8(l(0xe), eax as u8);
+        eax as u8
     } else {
         h.read_u8(l(0xe))
     };
@@ -210,7 +218,8 @@ pub async fn periodic<H: Callout>(h: &mut H, entry: u32, object: u32) {
     h.write_u32(l(8), x);
     h.write_u32(l(0xc), y);
     h.write_u32(l(0x10), z);
-    h.call("biped periodic place e1b60", GuestCall::new(PLACE).ebx(record).esi(unit).edi(object).args([l(8), weight])).await;
+    // `e1b60`, in Rust: two pushes below `B - 8`, and the call.
+    super::place::place(h, b.wrapping_sub(0x14), object, record, unit, l(8), weight).await;
 }
 
 /// `e0e00 (object: eax)`. `B` is `ESP` after `edi`: the weight at `B + 4`,

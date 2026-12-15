@@ -1,8 +1,9 @@
-//! The follow and the spin against their lifted bodies over seeded worlds
-//! (`crate::lifted_diff`, which needs the base XBE). The follow's callees
-//! are stubs; the spin it calls runs as itself on both sides (the lifted
-//! `10d5f0` and the Rust kernel), so the cases check the follow's call of
-//! it too.
+//! The follow, the spin, the attached move and the contact against their
+//! lifted bodies over seeded worlds (`crate::lifted_diff`, which needs the
+//! base XBE). The follow's guest callees are stubs; the spin, the contact
+//! and the attached move it calls run as themselves on both sides (the
+//! lifted bodies and the Rust kernels), so the cases check the follow's
+//! calls of them too.
 
 use super::*;
 use crate::lifted_diff::{Case, Rng, STACK, Stub, Writes, check_balanced, fill, put, putf};
@@ -32,6 +33,9 @@ const TAG: u32 = 0x0005_0002;
 const OTHER_TAG: u32 = 0x0007_0006;
 /// The body's bytes the cases fill.
 const BODY_BYTES: u32 = 0x170;
+/// What `1201a0` answers the contact: below 0, inside, above 3 (clamped to
+/// 1) and NaN.
+const WEIGHTS: [u32; 6] = [0, 0x3fc0_0000, 0x40c0_0000, 0xc040_0000, 0x7fc0_0000, 0x4000_0000];
 
 fn follow_fn(cx: Cx) -> EntryFuture {
     Box::pin(follow_entry(cx))
@@ -120,7 +124,20 @@ fn follow_case(rng: &mut Rng) -> (Writes, Vec<Stub>) {
         half(&mut w, SURFACES + 8 * s + 6, rng.pick(&[0, 1, 0xffff]) as u16);
     }
 
-    // The frame (the four saved registers below it are not compared).
+    // The parent none, so the attached move runs.
+    put(&mut w, BODY + 0x14, rng.pick(&[NONE, NONE, 0]));
+    // The contact's words: the weighed vector, the definitions' effect,
+    // byte and sound.
+    put(&mut w, 0x0046_87bc, ZERO + 0x10);
+    put(&mut w, DEFINITION + 0x58, rng.pick(&[NONE, 7]));
+    byte(&mut w, DEFINITION + 0x1a, rng.next() as u8);
+    byte(&mut w, OTHER_DEFINITION + 0x1a, rng.next() as u8);
+    put(&mut w, DEFINITION + 0x100, rng.pick(&[NONE, 9]));
+
+    // The contact's and the attached move's frames below the follow's (the
+    // marker block as `b8d30` leaves it), then the frame (the four saved
+    // registers below it are not compared).
+    fill(&mut w, F - 0x100, 0xe0, rng);
     w.push((F - 0x20, vec![0; 0x30]));
     fill(&mut w, F + 0x10, follow::FRAME - 0x10, rng);
     let record = F + follow::slot::RECORD;
@@ -153,8 +170,11 @@ fn follow_case(rng: &mut Rng) -> (Writes, Vec<Stub>) {
         Stub::new(follow::addr::SETTLE, 1, 4, rng.next()),
         Stub::new(follow::addr::MOVE, 3, 12, rng.pick(&[0, 1, 0x100])),
         Stub::new(follow::addr::QUERY, 6, 0x18, rng.pick(&[0, 1, 1, 1, 0x100])),
-        Stub::new(follow::addr::CONTACT, 2, 8, 0),
-        Stub::new(follow::addr::ATTACHED_MOVE, 2, 8, 0),
+        Stub { xmm0: rng.pick(&WEIGHTS), ..Stub::new(contact::addr::WEIGH, 0, 0, rng.next()) },
+        Stub::new(contact::addr::EFFECT, 8, 0x20, rng.next()),
+        Stub::new(contact::addr::MATERIAL, 0, 0, rng.next()),
+        Stub::new(contact::addr::SOUND, 1, 4, rng.next()),
+        Stub::new(attached::addr::MATRIX, 0, 0, rng.next()),
         Stub::new(follow::addr::SET_ANGULAR, 1, 4, 0),
         Stub::new(follow::addr::NODE_MATRICES, 1, 4, MATRICES),
         Stub::new(follow::addr::TO_LOCAL, 0, 0, 0),
@@ -211,6 +231,123 @@ fn the_spin_matches_the_lifted_body() {
         };
         // No caller reads its `eax`.
         if !check_balanced(&format!("item spin, seed {seed}"), &case, &spin_fn, 0) {
+            return;
+        }
+    }
+}
+
+fn attached_fn(cx: Cx) -> EntryFuture {
+    Box::pin(attached_move_entry(cx))
+}
+
+fn contact_fn(cx: Cx) -> EntryFuture {
+    Box::pin(contact_entry(cx))
+}
+
+/// The axis, the point and the out vector `0x10d710` is handed.
+const AXIS: u32 = 0x0060_2a00;
+const POINT: u32 = 0x0060_2a20;
+const OUT: u32 = 0x0060_2a40;
+
+#[test]
+fn the_attached_move_matches_the_lifted_body() {
+    let f = STACK - attached::FRAME;
+    for seed in 0..500 {
+        let mut rng = Rng::new(seed);
+        let mut w = Writes::new();
+        world(&mut w, &mut rng);
+        body(&mut w, &mut rng);
+        put(&mut w, BODY + 0x14, rng.pick(&[NONE, NONE, NONE, 0]));
+        byte(&mut w, BODY + 0x12c, rng.pick(&[0, 0, 0x10, 1]) as u8);
+        // The marker block as `b8d30` leaves it, and the frame.
+        fill(&mut w, f, attached::FRAME, &mut rng);
+        let up = STACK - attached::FRAME + attached::slot::MARKER_UP;
+        match rng.next() % 4 {
+            // The axis opposite the marker's up: the square branch.
+            0 => {
+                for (k, v) in [0.6f32, 0.0, 0.8].into_iter().enumerate() {
+                    putf(&mut w, up + 4 * k as u32, v);
+                    putf(&mut w, AXIS + 4 * k as u32, -v);
+                }
+            }
+            // Unit vectors that turn.
+            1 => {
+                for (k, (u, a)) in [(0.0f32, 0.6f32), (0.0, 0.0), (1.0, 0.8)].into_iter().enumerate() {
+                    putf(&mut w, up + 4 * k as u32, u);
+                    putf(&mut w, AXIS + 4 * k as u32, a);
+                }
+            }
+            _ => fill(&mut w, AXIS, 12, &mut rng),
+        }
+        fill(&mut w, POINT, 12, &mut rng);
+        w.push((OUT, vec![0; 12]));
+        let point = rng.pick(&[POINT, POINT, 0]);
+        let out = rng.pick(&[OUT, OUT, 0]);
+        let stubs = [
+            Stub { ecx_low: true, ..Stub::new(attached::addr::MARKER, 3, 12, rng.pick(&[0, 1, 1, 0x1_0000])) },
+            Stub { xmm0: 1.0f32.to_bits(), ..Stub::new(attached::addr::NORMALIZE, 0, 0, rng.next()) },
+            Stub::new(attached::addr::MATRIX, 0, 0, rng.next()),
+            Stub::new(attached::addr::MARKER_PLACE, 2, 8, rng.next()),
+        ];
+        let case = Case {
+            point: points::ITEM_ATTACHED_MOVE.base,
+            writes: &w,
+            regs: Regs { eax: point, ecx: 0x1234_5678, edx: 0x9abc_def0, ebx: 0x0bad_f00d, edi: AXIS, ..Regs::default() },
+            stack: &[OBJECT, out],
+            stubs: &stubs,
+            // The frame above the three saved registers, the out slot and
+            // vector, and the body.
+            watch: &[(f + 0xc, attached::FRAME - 0xc), (STACK + 4, 8), (OUT, 12), (BODY, BODY_BYTES)],
+        };
+        if !check_balanced(&format!("item attached move, seed {seed}"), &case, &attached_fn, u32::MAX) {
+            return;
+        }
+    }
+}
+
+/// The velocity, J's record and the next position `0x10c880` is handed.
+const VELOCITY: u32 = 0x0060_2b00;
+const RECORD: u32 = 0x0060_2c00;
+const NEXT: u32 = 0x0060_2d00;
+
+#[test]
+fn the_contact_matches_the_lifted_body() {
+    let f = STACK - contact::FRAME;
+    for seed in 0..500 {
+        let mut rng = Rng::new(seed);
+        let mut w = Writes::new();
+        world(&mut w, &mut rng);
+        body(&mut w, &mut rng);
+        put(&mut w, 0x0046_87bc, ZERO + 0x10);
+        put(&mut w, 0x0046_87a4, ZERO);
+        fill(&mut w, ZERO, 12, &mut rng);
+        put(&mut w, DEFINITION + 0x58, rng.pick(&[NONE, 7]));
+        byte(&mut w, DEFINITION + 0x1a, rng.next() as u8);
+        byte(&mut w, OTHER_DEFINITION + 0x1a, rng.next() as u8);
+        put(&mut w, DEFINITION + 0x100, rng.pick(&[NONE, 9, 9]));
+        fill(&mut w, VELOCITY, 12, &mut rng);
+        fill(&mut w, NEXT, 12, &mut rng);
+        fill(&mut w, RECORD, 0x50, &mut rng);
+        put(&mut w, RECORD, rng.pick(&[0, 1, 3, 4, 4]));
+        put(&mut w, RECORD + 0x40, rng.pick(&[OTHER, OBJECT]));
+        half(&mut w, RECORD + 0x24, rng.next() as u16);
+        fill(&mut w, f, contact::FRAME, &mut rng);
+        let stubs = [
+            Stub { xmm0: rng.pick(&WEIGHTS), ..Stub::new(contact::addr::WEIGH, 0, 0, rng.next()) },
+            Stub::new(contact::addr::EFFECT, 8, 0x20, rng.next()),
+            Stub::new(contact::addr::MATERIAL, 0, 0, rng.next()),
+            Stub::new(contact::addr::SOUND, 1, 4, rng.next()),
+        ];
+        let case = Case {
+            point: points::ITEM_CONTACT.base,
+            writes: &w,
+            regs: Regs { eax: 0x1357_9bdf, ecx: VELOCITY, edx: 0x9abc_def0, ebx: 0x0bad_f00d, esi: RECORD, ..Regs::default() },
+            stack: &[OBJECT, NEXT],
+            stubs: &stubs,
+            // The frame above the three saved registers.
+            watch: &[(f + 0xc, contact::FRAME - 0xc), (BODY, BODY_BYTES)],
+        };
+        if !check_balanced(&format!("item contact, seed {seed}"), &case, &contact_fn, u32::MAX) {
             return;
         }
     }
