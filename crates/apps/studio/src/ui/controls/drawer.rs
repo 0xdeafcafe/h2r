@@ -97,6 +97,8 @@ pub struct Head<'ui> {
     right: f32,
     /// Where the last part drawn ends; `None` before the first.
     end: Option<f32>,
+    /// The foot of the lowest part, screen y.
+    bottom: f32,
 }
 
 /// Start a panel's head: `mark`'s glyph in the accent, `title` in the
@@ -107,7 +109,7 @@ pub fn head<'ui>(ui: &'ui Ui, title: &str, mark: Option<&Mark>) -> Head<'ui> {
     let right = x + ui.content_region_avail()[0];
     let h = theme::control_h();
     if title.is_empty() {
-        return Head { ui, left: x, right, end: None };
+        return Head { ui, left: x, right, end: None, bottom: y + h };
     }
     let title_w = {
         let _medium = theme::push_medium(ui);
@@ -131,7 +133,7 @@ pub fn head<'ui>(ui: &'ui Ui, title: &str, mark: Option<&Mark>) -> Head<'ui> {
     if let Some(m) = mark {
         count_pill(ui, [x + glyph_w + title_w + GAP, y + h * 0.5], m);
     }
-    Head { ui, left: x, right, end: Some(x + w) }
+    Head { ui, left: x, right, end: Some(x + w), bottom: y + h }
 }
 
 /// A segment of a [`Head::filter`]: its word and, when known, how many
@@ -192,9 +194,14 @@ impl<'ui> Head<'ui> {
         self.end.is_some_and(|end| end + gap + width <= self.right)
     }
 
-    /// Note where the part just drawn ends.
-    fn mark_end(&mut self) {
-        self.end = Some(self.ui.item_rect_max()[0]);
+    /// [`Head::place`] a part `width` wide and note where it ends, from
+    /// its width rather than the last item (a menu's popup has items of
+    /// its own).
+    fn at(&mut self, width: f32) {
+        self.place(width);
+        let [x, y] = self.ui.cursor_screen_pos();
+        self.end = Some(x + width);
+        self.bottom = self.bottom.max(y + theme::control_h());
     }
 
     /// A summary beside the title: `parts` in their tones, dot separated,
@@ -207,7 +214,7 @@ impl<'ui> Head<'ui> {
         let sep = " \u{b7} ";
         let sep_w = ui.calc_text_size(sep)[0];
         let w = parts.iter().map(|(t, _)| ui.calc_text_size(t)[0]).sum::<f32>() + sep_w * (parts.len() - 1) as f32;
-        self.place(w);
+        self.at(w);
         let h = theme::control_h();
         let [x, y] = ui.cursor_screen_pos();
         ui.dummy([w, h]);
@@ -224,7 +231,6 @@ impl<'ui> Head<'ui> {
             dl.add_text([at, ty], *tone, text);
             at += ui.calc_text_size(text)[0];
         }
-        self.mark_end();
     }
 
     /// The panel's one filter: `options` as segments of one well, the
@@ -241,7 +247,7 @@ impl<'ui> Head<'ui> {
         if full > self.right - self.left {
             let shown = seg_text(options[selected.min(options.len() - 1)]);
             let menu = format!("{label}: {shown}");
-            self.place(super::menu_width(ui, &menu));
+            self.at(super::menu_width(ui, &menu) - ui.clone_style().item_spacing()[0]);
             let mut picked = None;
             if let Some(_menu) = super::menu(ui, &menu, &format!("{id}-menu"), label) {
                 for (i, o) in options.iter().enumerate() {
@@ -250,30 +256,23 @@ impl<'ui> Head<'ui> {
                     }
                 }
             }
-            self.mark_end();
             return picked;
         }
-        self.place(full);
-        let picked = segments(ui, id, options, selected);
-        self.mark_end();
-        picked
+        self.at(full);
+        segments(ui, id, options, selected)
     }
 
     /// A search field `width` wide (less where the line is narrower).
     pub fn search(&mut self, id: &str, hint: &str, text: &mut String, width: f32) -> bool {
         let width = width.min(self.right - self.left).max(60.0);
-        self.place(width);
-        let changed = theme::search(self.ui, id, hint, text, width);
-        self.mark_end();
-        changed
+        self.at(width);
+        theme::search(self.ui, id, hint, text, width)
     }
 
     /// Any other part `width` wide, in reading order.
     pub fn item<R>(&mut self, width: f32, draw: impl FnOnce(&Ui) -> R) -> R {
-        self.place(width);
-        let out = draw(self.ui);
-        self.mark_end();
-        out
+        self.at(width);
+        draw(self.ui)
     }
 
     /// The panel's commands, ending at the right edge: on the head's line
@@ -329,7 +328,8 @@ impl<'ui> Head<'ui> {
             }
             x += w + GAP;
         }
-        self.mark_end();
+        self.end = Some(self.right);
+        self.bottom = self.bottom.max(y + theme::control_h());
         pressed
     }
 
@@ -338,13 +338,11 @@ impl<'ui> Head<'ui> {
     pub fn end(self) {
         let ui = self.ui;
         let pad = theme::space().item_spacing[1].max(4.0);
-        let [_, bottom] = ui.item_rect_max();
-        let y = (bottom + pad).round() + 0.5;
+        let y = (self.bottom + pad).round() + 0.5;
         let left = ui.window_pos()[0];
         let w = ui.window_size()[0];
         theme::paint().add_line([left, y], [left + w, y], theme::RULE).build();
-        let [x, _] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([x, y + pad + 1.0]);
+        ui.set_cursor_screen_pos([self.left, y + pad + 1.0]);
         ui.dummy([0.0, 0.0]);
     }
 }
