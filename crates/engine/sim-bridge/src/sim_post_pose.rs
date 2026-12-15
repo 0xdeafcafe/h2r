@@ -1,7 +1,7 @@
 //! The post-update shell's typed entries (docs/engine/sim-bridge/lifted-to-rust-map.md,
 //! "Post-update shell and node matrices"), replacing the register-level
 //! bodies of `engine::sim_objects::{post, pose}` and the lifted `bdb60`, `1d3920`,
-//! `a9820`, `a98b0` and `a9940`. All are installed and marked
+//! `1d3d20`, `a9820`, `a98b0` and `a9940`. All are installed and marked
 //! `replaces_guest` but the motion query `a9820`, whose lifted callers keep
 //! its body.
 //!
@@ -13,6 +13,7 @@
 //! | `be1d0` | `OBJECT_NODES_NOTIFY` | `eax` object; `ret` | `nodes_notify` |
 //! | `bef30` | `OBJECT_ATTACHMENTS` | stack: object, lights, lists, recurse, keep; `ret 14` | `attachments` |
 //! | `1d3920` | `PHYSICS_COMPONENT_NODES` | stack: record, mask, scale; `ret c` | `component_nodes` |
+//! | `1d3d20` | `PHYSICS_COMPONENT_NODE_TREE` | `ecx` record; stack: node, mask, local, orientations, count; `ret 14` | `node_tree` |
 //! | `a9820` | `OBJECT_REPLICATED_READ` | `ecx` object; stack: record; `ret 4` | `motion::query` |
 //! | `a98b0` | `OBJECT_MOTION_POSITION` | `ecx` object, `esi` out; `ret` | `motion::position` |
 //! | `a9940` | `OBJECT_MOTION_BASIS` | `ecx` object, `esi` up, `edi` forward; `ret` | `motion::basis` |
@@ -42,8 +43,11 @@
 //! kernel (`object_update::type_after_root`, its type slots guest calls).
 //! The component nodes `1d3920` run their kernel
 //! (`sim_objects::post_pose::component_nodes`) in place over [`NestedCalls`]
-//! where the leaf port declines or the ports are off: its virtual calls,
-//! `1d08e0` and `1d3d20` guest calls, the composition a Rust leaf.
+//! where the leaf port declines or the ports are off: its virtual calls and
+//! `1d08e0` guest calls, the composition a Rust leaf, and the node tree
+//! `1d3d20` its kernel (`sim_objects::post_pose::node_tree`) over
+//! [`LeafCalls`], its inverse `141590`, basis `141e10` and orientation
+//! `142360` guest calls.
 //! The motion `a98b0` and `a9940` run their kernels
 //! (`sim_objects::post_pose::motion`) in place over [`NestedCalls`] where
 //! the leaf port declines (the motion record is live): the query `a9820`
@@ -85,7 +89,10 @@
 //! | `1d3920` component nodes (under [`Calls::new`]) | stack: record, `&mask`, scale |
 //! | shape `+18`, rigid body `+34` (`1d3920`, virtual) | `ecx` this, `eax`, `edx`, `ebx` node, `esi`, `edi` as retail; `+34` stack: index, buffer |
 //! | `1d08e0` rigid body matrix (`1d3920`) | `eax` rigid body, `ecx` record, `edx` matrices, `ebx` node, `esi` out, `edi` parent |
-//! | `1d3d20` node tree (`1d3920`) | `eax` `&local`, `ecx`, `ebx` record, `edx` orientations, `edi` tree; stack: 0, mask, `&local`, orientations, count |
+//! | `1d3d20` node tree (`1d3920`) | `eax` `&local`, `ecx`, `ebx` record, `edx` orientations, `edi` tree; stack: 0, mask, `&local`, orientations, count (under [`Calls::new`]) |
+//! | `141590` inverse (`1d3d20`) | `eax` `&S+28`, `ecx` the parent's matrix, `edx` the parent's matrix less the block offset, `ebx` parent, `esi` node, `edi` matrices |
+//! | `141e10` basis (`1d3d20`) | `eax` the node's matrix `+4`, `ecx` the default rotation, `edx` the node's matrix, `ebx` matrices, `esi` node, `edi` the default record |
+//! | `142360` orientation (`1d3d20`) | `eax` the orientation, `ecx` orientations, `edx` as `142a60` left it, `ebx` parent, `esi` `&S+5c`, `edi` matrices |
 //! | `b8bd0` parent node | `eax` parent; stack: node |
 //! | `16d940` seed (port off) | stack: skeleton, orientations |
 //! | `bf5a0`, `bfc90` | `eax`, `ecx` object |
@@ -121,7 +128,7 @@ use sim_objects::damage::guest::GuestMem;
 use sim_objects::object_getters::{self as getters, TrimStack};
 use sim_objects::object_update;
 use sim_objects::post_pose::node_matrices::Walk;
-use sim_objects::post_pose::{addr, animate, attachments, component_nodes, component_transform, motion, node_matrices, nodes_notify};
+use sim_objects::post_pose::{addr, animate, attachments, component_nodes, component_transform, motion, node_matrices, node_tree, nodes_notify};
 
 use crate::callouts::call;
 use crate::typed_entries::TypedEntries;
@@ -130,8 +137,9 @@ use crate::typed_entries::TypedEntries;
 pub const LABEL: &str = "post-update shell: typed";
 
 /// The points whose register-level bodies these replace.
-pub const REPLACED: [&points::Point; 9] = [
+pub const REPLACED: [&points::Point; 10] = [
     &points::PHYSICS_COMPONENT_NODES,
+    &points::PHYSICS_COMPONENT_NODE_TREE,
     &points::OBJECT_REPLICATED_READ,
     &points::OBJECT_MOTION_POSITION,
     &points::OBJECT_MOTION_BASIS,
@@ -186,6 +194,9 @@ pub const GUEST_CALLS: &[u32] = &[
     addr::RESOURCE_REQUEST,
     addr::RIGID_NODE_MATRIX,
     addr::NODE_TREE,
+    addr::INVERT,
+    addr::TO_BASIS,
+    addr::TO_ORIENTATION,
 ];
 
 /// The MXCSR a host runs its Rust leaves under when its entry carries none
@@ -393,6 +404,29 @@ impl Calls {
         let inner = Calls { cx: self.cx.clone(), low: self.low, leaves: self.leaves, mxcsr: self.mxcsr };
         let mut h = NestedCalls { calls: inner, rust: true };
         let eax = component_nodes::component_nodes(&mut h, esp, r).await;
+        Some(Regs { eax, ..Regs::default() })
+    }
+
+    /// `1d3d20`, the node tree, as Rust from `1d3920`'s kernel: its kernel
+    /// (`sim_objects::post_pose::node_tree`) entered at the call's `ESP`
+    /// over [`LeafCalls`], the composition a Rust leaf, the inverse
+    /// `141590`, the basis `141e10` and the orientation `142360` guest
+    /// calls. `None` (a gap) when its frame does not write.
+    async fn node_tree(&self, c: &GuestCall) -> Option<Regs> {
+        let esp = match self.framed(c, |_, esp| Ok(esp)) {
+            Ok(esp) => esp,
+            Err(f) => {
+                return logging::gap!(None, "component nodes 1d3920: the node tree frame faulted at {:#x}; 1d3d20 is a guest call", f.addr);
+            }
+        };
+        let e = self.cx.entry();
+        let r = node_tree::In {
+            record: c.ecx.unwrap_or(e.ecx),
+            saved: [c.ebx.unwrap_or(e.ebx), e.ebp, c.esi.unwrap_or(e.esi), c.edi.unwrap_or(e.edi)],
+        };
+        let inner = Calls { cx: self.cx.clone(), low: self.low, leaves: self.leaves, mxcsr: self.mxcsr };
+        let mut h = LeafCalls { calls: inner };
+        let eax = node_tree::node_tree(&mut h, esp, r).await;
         Some(Regs { eax, ..Regs::default() })
     }
 
@@ -805,6 +839,63 @@ impl Callout for NestedCalls {
                 return r;
             }
         }
+        if c.target == addr::NODE_TREE && self.calls.leaves != Leaves::Guest {
+            if let Some(r) = self.calls.node_tree(&c).await {
+                return r;
+            }
+        }
+        call(&self.calls.cx, what, c).await
+    }
+}
+
+/// The host of the node tree `1d3d20`'s kernel and of its typed entry:
+/// [`Calls`]' memory and frame, the leaves [`Calls`] answers in Rust (the
+/// composition `142a60`), every other callee a guest call. A type of its
+/// own, so the futures do not nest in themselves.
+pub struct LeafCalls {
+    calls: Calls,
+}
+
+impl GuestMem for LeafCalls {
+    fn read_u8(&self, at: u32) -> u8 {
+        self.calls.read_u8(at)
+    }
+    fn read_u16(&self, at: u32) -> u16 {
+        self.calls.read_u16(at)
+    }
+    fn read_u32(&self, at: u32) -> u32 {
+        self.calls.read_u32(at)
+    }
+    fn write_u8(&mut self, at: u32, v: u8) {
+        self.calls.write_u8(at, v)
+    }
+    fn write_u16(&mut self, at: u32, v: u16) {
+        self.calls.write_u16(at, v)
+    }
+    fn write_u32(&mut self, at: u32, v: u32) {
+        self.calls.write_u32(at, v)
+    }
+    fn header(&self, h: Datum) -> u32 {
+        self.calls.header(h)
+    }
+    fn definition(&self, tag: u32) -> u32 {
+        self.calls.definition(tag)
+    }
+    fn info(&mut self, h: Datum) -> u32 {
+        self.calls.info(h)
+    }
+    fn enter(&mut self, lowest: u32) {
+        self.calls.enter(lowest)
+    }
+}
+
+impl Callout for LeafCalls {
+    async fn call(&mut self, what: &'static str, c: GuestCall) -> Regs {
+        let reserve = self.calls.cx.entry().esp.wrapping_sub(self.calls.low);
+        let c = c.reserve(reserve);
+        if let Some(r) = self.calls.rust(&c) {
+            return r;
+        }
         call(&self.calls.cx, what, c).await
     }
 }
@@ -891,6 +982,22 @@ async fn component_nodes_with(cx: Cx, mut h: NestedCalls) -> EntryResult {
     Ok(Ret::new(eax, 12))
 }
 
+/// `1d3d20 (record: ecx; node, mask, local, orientations, count)`; `ret 14`:
+/// the composition as Rust under a masked MXCSR (the entry's), the inverse,
+/// basis and orientation guest calls.
+pub async fn node_tree_entry(cx: Cx) -> EntryResult {
+    let h = LeafCalls { calls: Calls::pose(&cx, false) };
+    node_tree_with(cx, h).await
+}
+
+/// `1d3d20` over `h`.
+async fn node_tree_with(cx: Cx, mut h: LeafCalls) -> EntryResult {
+    let e = cx.entry();
+    let r = node_tree::In { record: e.ecx, saved: [e.ebx, e.ebp, e.esi, e.edi] };
+    let eax = node_tree::node_tree(&mut h, e.esp, r).await;
+    Ok(Ret::new(eax, 0x14))
+}
+
 /// `a9820 (object: ecx; record)`; `ret 4`: the motion query, the record
 /// class's `+88` a guest call.
 pub async fn motion_query_entry(cx: Cx) -> EntryResult {
@@ -941,6 +1048,9 @@ pub const TYPED: TypedEntries = TypedEntries { entries: &[(LABEL, &REPLACED)], c
 /// (docs/recompiler/emit/lift-pruning.md, "The replaced list"); the
 /// query's lifted callers `a969e`, `a970c` and `a97ac` keep its body.
 pub(crate) fn install(b: &mut Builder) {
+    b.raw()
+        .implement_async(&points::PHYSICS_COMPONENT_NODE_TREE, LABEL, |cx| -> EntryFuture { Box::pin(node_tree_entry(cx)) })
+        .replaces_guest();
     b.raw().implement_async(&points::OBJECT_REPLICATED_READ, LABEL, |cx| -> EntryFuture { Box::pin(motion_query_entry(cx)) });
     b.raw()
         .implement_async(&points::OBJECT_MOTION_POSITION, LABEL, |cx| -> EntryFuture { Box::pin(motion_position_entry(cx)) })

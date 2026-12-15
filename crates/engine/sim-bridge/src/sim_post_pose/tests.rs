@@ -676,13 +676,37 @@ fn nodes_rust_entry(cx: Cx) -> EntryFuture {
     Box::pin(component_nodes_with(cx, h))
 }
 
-/// One seeded `1d3920`: two rigid bodies over a tree of eight nodes, each
-/// rigid body's shape and transform virtual calls stubs, `1d08e0` and
-/// `1d3d20` stubs; the composition `142a60` a stub on both sides
-/// (`rust` false) or its Rust leaf against its lifted body. `eax`, the
-/// mask, the node matrices, the frame's local mask and matrix, and the x87
-/// and SSE state are compared.
-fn check_nodes(seed: u32, rust: bool) -> bool {
+fn tree_entry(cx: Cx) -> EntryFuture {
+    let h = LeafCalls { calls: Calls::pose_under(&cx, false, harness_mxcsr()) };
+    Box::pin(node_tree_with(cx, h))
+}
+
+/// The skeleton's default node records (`0x60` bytes each) and the local
+/// mask `1d3d20` is handed alone.
+const SKELETON_NODES: u32 = 0x0066_b000;
+const LOCAL_MASK: u32 = 0x0066_b400;
+
+/// What [`check_nodes`] runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Nodes {
+    /// `1d3920`, the composition and `1d3d20` stubs on both sides.
+    Stubs,
+    /// `1d3920` as the installed hosts run it: the composition its Rust
+    /// leaf and `1d3d20` its kernel, against their lifted bodies.
+    Rust,
+    /// `1d3d20` alone from node 0, the composition its Rust leaf.
+    Tree,
+}
+
+/// One seeded `1d3920` or `1d3d20`: two rigid bodies over a tree of eight
+/// nodes (each node's parent an earlier one or none, the child and sibling
+/// links to match), each rigid body's shape and transform virtual calls
+/// stubs, `1d08e0` a stub, and `1d3d20`'s inverse `141590`, basis `141e10`
+/// and orientation `142360` stubs; the composition `142a60` and `1d3d20` as
+/// [`Nodes`] says. `eax`, the masks, the node matrices and orientations,
+/// the frame's local mask and matrix, and the x87 and SSE state are
+/// compared.
+fn check_nodes(seed: u32, mode: Nodes) -> bool {
     let entry = STACK;
     let s = component_nodes::frame(entry);
     let mut r = Rng::new(seed);
@@ -698,19 +722,34 @@ fn check_nodes(seed: u32, rust: bool) -> bool {
     put(&mut w, MODEL + 4, SKELETON_TAG);
     put(&mut w, MODEL + 0x24, TREE_TAG);
     put(&mut w, SKELETON + 0x48, r.pick(&[0, 3, 3]));
+    put(&mut w, SKELETON + 0x4c, SKELETON_NODES);
+    fill(&mut w, SKELETON_NODES, 8 * 0x60, &mut r);
     half(&mut w, BODY + 0x112, r.pick(&[0xffff, 0x200]) as u16);
     half(&mut w, BODY + 0x116, 0x300);
     // The tree: eight node records, each naming a node; each node's parent
-    // an earlier one or none.
+    // an earlier one or none, and the child (`+a`) and sibling (`+8`)
+    // links of the parents' child lists.
     put(&mut w, TREE + 0x3c, TREE_NODES);
     put(&mut w, TREE + 0xcc, TREE_LINKS);
     fill(&mut w, TREE_NODES, 8 * 0x90, &mut r);
     fill(&mut w, TREE_LINKS, 8 * 12, &mut r);
+    let mut parents = [0xffff_u32; 8];
     for k in 0..8 {
         half(&mut w, TREE_NODES + 0x90 * k, r.pick(&[k, k, (k + 3) % 8, 0xffff]) as u16);
         let any = r.next() % k.max(1);
         let parent = if k == 0 { 0xffff } else { r.pick(&[0xffff, k - 1, 0, any]) };
+        parents[k as usize] = parent;
         half(&mut w, TREE_LINKS + 12 * k + 6, parent as u16);
+    }
+    for k in 0..8u32 {
+        let children: Vec<u32> = (0..8u32).filter(|&c| parents[c as usize] == k).collect();
+        half(&mut w, TREE_LINKS + 12 * k + 0xa, children.first().copied().unwrap_or(0xffff) as u16);
+        for (i, &c) in children.iter().enumerate() {
+            half(&mut w, TREE_LINKS + 12 * c + 8, children.get(i + 1).copied().unwrap_or(0xffff) as u16);
+        }
+        if parents[k as usize] == 0xffff {
+            half(&mut w, TREE_LINKS + 12 * k + 8, 0xffff);
+        }
     }
     // The record and its rigid bodies.
     put(&mut w, RECORD + 4, r.next() & !0x200 | r.pick(&[0, 0, 0, 0x200]));
@@ -739,6 +778,7 @@ fn check_nodes(seed: u32, rust: bool) -> bool {
     fill(&mut w, NODE_MASK, 0x20, &mut r);
     let word = r.next();
     put(&mut w, NODE_MASK, r.pick(&[0, 0, 0x10, word]));
+    fill(&mut w, LOCAL_MASK, 0x20, &mut r);
     image_or_one(&mut w);
     fill(&mut w, s + 0x3c, 0x54, &mut r);
     let any = r.next();
@@ -747,21 +787,44 @@ fn check_nodes(seed: u32, rust: bool) -> bool {
         stub(SHAPE_TYPE, 0, r.pick(&[0, 1, 6, 0x106])),
         stub(a::RIGID_NODE_MATRIX, 0, 0),
         stub(RIGID_TRANSFORM, 2, XFORM),
-        stub(a::NODE_TREE, 5, r.next()),
+        stub(a::INVERT, 0, 0),
+        stub(a::TO_BASIS, 0, 0),
+        stub(a::TO_ORIENTATION, 0, 0),
     ];
-    if !rust {
+    if mode == Nodes::Stubs {
+        stubs.push(stub(a::NODE_TREE, 5, r.next()));
         stubs.push(stub(a::COMPOSE, 1, 0));
     }
-    let case = Case {
-        point: points::PHYSICS_COMPONENT_NODES.base,
-        writes: &w,
-        regs: Regs { eax: 0x1111, ecx: 0x2222, edx: 0x3333, ebx: 0x4444, ebp: 0x5555, esi: 0x6666, edi: 0x7777, ..Default::default() },
-        stack: &[RECORD, NODE_MASK, scale],
-        stubs: &stubs,
-        watch: &[(NODE_MASK, 0x20), (BODY + 0x300, 8 * 0x34), (s + 0x3c, 0x54), (s, 12), (entry - 4, 4)],
+    let orientations = r.pick(&[0, BODY + 0x200]);
+    let entry_fn: &EntryFn = match mode {
+        Nodes::Stubs => &nodes_stubs_entry,
+        Nodes::Rust => &nodes_rust_entry,
+        Nodes::Tree => &tree_entry,
     };
-    let entry: &EntryFn = if rust { &nodes_rust_entry } else { &nodes_stubs_entry };
-    check_balanced(&format!("1d3920 seed {seed} (rust {rust})"), &case, entry, u32::MAX)
+    let (point, stack) = if mode == Nodes::Tree {
+        (points::PHYSICS_COMPONENT_NODE_TREE.base, vec![0, NODE_MASK, LOCAL_MASK, orientations, 8])
+    } else {
+        (points::PHYSICS_COMPONENT_NODES.base, vec![RECORD, NODE_MASK, scale])
+    };
+    let ecx = if mode == Nodes::Tree { RECORD } else { 0x2222 };
+    // `1d3920`'s frame, or `1d3d20`'s top frame (its saved registers,
+    // locals and matrices; below it the calls' return addresses differ).
+    let frame = if mode == Nodes::Tree {
+        [(node_tree::frame(entry), 0x90), (entry - 4, 4)]
+    } else {
+        [(s + 0x3c, 0x54), (s, 12)]
+    };
+    let mut watch = vec![(NODE_MASK, 0x20), (LOCAL_MASK, 0x20), (BODY + 0x200, 0x100 + 8 * 0x34), (entry - 4, 4)];
+    watch.extend(frame);
+    let case = Case {
+        point,
+        writes: &w,
+        regs: Regs { eax: 0x1111, ecx, edx: 0x3333, ebx: 0x4444, ebp: 0x5555, esi: 0x6666, edi: 0x7777, ..Default::default() },
+        stack: &stack,
+        stubs: &stubs,
+        watch: &watch,
+    };
+    check_balanced(&format!("{point:#x} seed {seed} ({mode:?})"), &case, entry_fn, u32::MAX)
 }
 
 /// `[45dbc0]`, the 1.0 the local matrix starts with, from the image.
@@ -774,17 +837,27 @@ fn image_or_one(w: &mut Writes) {
 #[test]
 fn the_typed_component_nodes_match_1d3920() {
     for seed in 1..=600 {
-        if !check_nodes(seed, false) {
+        if !check_nodes(seed, Nodes::Stubs) {
             return;
         }
     }
 }
 
-/// The composition as its Rust leaf, as the installed hosts run it.
+/// The composition as its Rust leaf and the node tree as its kernel, as
+/// the installed hosts run them.
 #[test]
-fn the_typed_component_nodes_with_the_rust_composition_match_1d3920() {
+fn the_typed_component_nodes_with_the_rust_composition_and_node_tree_match_1d3920() {
     for seed in 1..=600 {
-        if !check_nodes(seed, true) {
+        if !check_nodes(seed, Nodes::Rust) {
+            return;
+        }
+    }
+}
+
+#[test]
+fn the_typed_node_tree_matches_1d3d20() {
+    for seed in 1..=600 {
+        if !check_nodes(seed, Nodes::Tree) {
             return;
         }
     }

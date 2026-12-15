@@ -461,6 +461,12 @@ points! { ALL;
     SIM_MOPP_RAY @ 0x0030_09e0: [fn(query: ecx, state: stack 0, program: stack 1, segment: stack 2) ret 12], Hot; "docs/live/sim-bench/sim-budget.md";
     OBJECT_TRANSFORM_COMPOSE @ 0x0014_2a60: [fn(parent: ecx, child: edx, out: stack 0) -> eax ret 4], Hot; "docs/live/sim-bench/sim-budget.md";
     OBJECT_POSE_MATRIX @ 0x0014_21f0: [fn(out: stack 0, pose: stack 1) ret 8], Hot; "docs/live/sim-bench/sim-budget.md";
+    /// A 13-word matrix's inverse into `out` (`engine::light_frusta::inverse_words`).
+    MATRIX_INVERSE @ 0x0014_1590: [fn(out: eax, matrix: ecx) ret 0], Hot; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// A quaternion to the nine basis words at `out` (`sim_anim::markers::basis`).
+    QUATERNION_BASIS @ 0x0014_1e10: [fn(out: eax, quaternion: ecx) ret 0], Hot; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// A matrix to an orientation (rotation, translation, scale) at `out`.
+    MATRIX_ORIENTATION @ 0x0014_2360: [fn(out: eax, matrix: esi) ret 0], Hot; "docs/engine/sim-bridge/lifted-to-rust-map.md";
     /// The animation graph's node walk: every node reached from node 0
     /// through the child and sibling links posed and composed with its
     /// parent's matrix (`root` for node 0) into `matrices`.
