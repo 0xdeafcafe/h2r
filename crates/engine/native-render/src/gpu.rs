@@ -1588,7 +1588,7 @@ impl GpuWorld {
     /// does more than add light ([`GpuWorld::is_surface`]), as its range of
     /// the world's indices over the world-space vertex buffer. `None` when
     /// none is.
-    pub fn surfaces(&self, parts: impl IntoIterator<Item = (Owner, u8)>) -> Option<crate::surface_depth::Surfaces> {
+    pub fn surfaces(&self, parts: impl IntoIterator<Item = (Owner, u32)>) -> Option<crate::surface_depth::Surfaces> {
         let ranges: Vec<std::ops::Range<u32>> = parts
             .into_iter()
             .filter_map(|(owner, part)| self.world.transparent(owner, part))

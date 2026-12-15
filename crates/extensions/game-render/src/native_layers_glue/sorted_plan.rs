@@ -70,7 +70,7 @@ impl TransparentsPlan {
         // The structure's parts and the Halo 3 parts resolve against their
         // own world; parts of two worlds never share one source.
         let h3_ready = objects.h3_ready.as_ref().filter(|r| ready.as_ref().is_none_or(|w| Arc::ptr_eq(w, r)));
-        let surface_parts: Vec<(Owner, u8)> = world
+        let surface_parts: Vec<(Owner, u32)> = world
             .iter()
             .zip(&keys)
             .filter(|&(_, k)| ready.is_some() && before_effects(k))
@@ -205,7 +205,7 @@ fn place_effects<O, H1, H3>(
 /// parts.
 pub(crate) struct StructureSurfaces {
     pub ready: Arc<Ready>,
-    pub parts: Vec<(Owner, u8)>,
+    pub parts: Vec<(Owner, u32)>,
 }
 
 impl SurfaceSource for StructureSurfaces {
