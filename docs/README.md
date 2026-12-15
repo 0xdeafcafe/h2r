@@ -432,7 +432,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 
 | Topic | Guides and notes |
 |---|---|
-| The game's containers | [Containers](games/evolved/containers.md) · [Level survey](games/evolved/notes/2026-12-15-level-survey.md) |
+| The game's containers | [Containers](games/evolved/containers.md) · [Level survey](games/evolved/notes/2026-12-15-level-survey.md) · [E10 content evidence](games/evolved/notes/2026-12-15-e10-content-evidence.md) |
 | Import E10 | [Tag store and campaign level](games/evolved/import.md) |
 | Tag payloads | [Typed tags](games/evolved/tags.md) · [E10 tag evidence](games/evolved/notes/2026-12-15-tag-payload-evidence.md) |
 

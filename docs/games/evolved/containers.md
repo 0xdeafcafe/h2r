@@ -130,3 +130,5 @@ The format was decoded against the install directly and cross-checked
 with umodel's `IOStoreFileSystem.cpp` (gildor2/UEViewer) and CUE4Parse's
 `FIoStoreTocResource` (FabianFG/CUE4Parse); the `.pak` index against
 trumank/repak.
+
+See the [E10 content evidence note](notes/2026-12-15-e10-content-evidence.md) for a tag-class census, UE level inventory, wrapper references, and baseline test results.
