@@ -1,5 +1,5 @@
 //! The post-update shell's typed entries against the lifted `bc5e0`,
-//! `bd090`, `be1d0` and `bef30` (`crate::lifted_diff`; needs `H2_XBE`, else
+//! `bd090`, `bdb60`, `be1d0` and `bef30` (`crate::lifted_diff`; needs `H2_XBE`, else
 //! each test passes without running). Every callee is a stub on both sides
 //! (but those the installed `bd090` runs in Rust, which run lifted on the
 //! lifted side in its `Rust` and `Ports` checks); what a stubbed callee
@@ -29,7 +29,7 @@ use runtime::exec::HARNESS_EXIT;
 use sim_objects::post_pose::addr as a;
 
 use super::*;
-use crate::lifted_diff::{Case, Rng, STACK, Stub, Writes, check_masked, fill, put};
+use crate::lifted_diff::{Case, Rng, STACK, Stub, Writes, check_balanced, check_masked, fill, put};
 
 const ARRAY: u32 = 0x0066_0000;
 const DATA_PTR: u32 = 0x0066_0100;
@@ -195,7 +195,8 @@ enum Pose {
     Stubs,
     /// The installed host with the pose callees' ports off: the pose
     /// matrix, the composition, the root transform, the eight getters, the
-    /// after-root dispatcher and the walk.
+    /// after-root dispatcher, the walk and the animate `bdb60` (its kernel,
+    /// with `13e530` and `109050` in Rust and its four guest callees stubs).
     Rust,
     /// [`Pose::Rust`] and the ports of `16d940`, `e1670`, `1d3920`, `a98b0`
     /// and `a9940`, in a world where each takes its call.
@@ -234,6 +235,8 @@ fn image_bytes(w: &mut Writes, image: &Image, at: u32, len: u32) {
 const DESCRIPTOR: u32 = 0x0066_6400;
 const LEVELS: u32 = 0x0066_6500;
 const AFTER_ROOT_SLOT: u32 = 0x0066_7000;
+/// The levels' `+6c` slot, which the type pose `109050` calls.
+const POSE_SLOT: u32 = 0x0066_7100;
 /// The motion state `[4cf77c]` the motion ports read (mode at `+8`).
 const MOTION_STATE: u32 = 0x004c_f77c;
 const MOTION_AT: u32 = 0x0066_6200;
@@ -301,6 +304,11 @@ fn check_pose(seed: u32, mode: Pose) -> bool {
         // not reached (its own differential holds it).
         put(&mut w, BODY + 0x180, NONE);
     }
+    if mode == Pose::Rust {
+        // The animate `bdb60` runs (lifted, or its kernel): its block names
+        // the model's tag as its graph, or none.
+        put(&mut w, BODY + 0x180, r.pick(&[NONE, MODEL_TAG, MODEL_TAG]));
+    }
     put(&mut w, a::MASK_INIT, r.pick(&[0, 1, 0x100]));
     let nodes = r.pick(&[0, 1, 2, 5, 9]);
     put(&mut w, SKELETON + 0x48, nodes);
@@ -328,6 +336,7 @@ fn check_pose(seed: u32, mode: Pose) -> bool {
         let level = LEVELS + 0x80 * i;
         put(&mut w, DESCRIPTOR + 0x84 + 4 * i, level);
         put(&mut w, level + 0x70, r.pick(&[AFTER_ROOT_SLOT, 0]));
+        put(&mut w, level + 0x6c, r.pick(&[POSE_SLOT, 0]));
     }
     put(&mut w, DESCRIPTOR + 0x84 + 4 * levels, 0);
     // The leaves' constants and the pose matrix's cutoff, set or not yet.
@@ -340,7 +349,12 @@ fn check_pose(seed: u32, mode: Pose) -> bool {
     put(&mut w, POSE_INIT_FLAGS, r.pick(&[0, 1, 0x100]));
     put(&mut w, POSE_NORM_THRESHOLD, r.pick(&[0, 0x2edb_e6ff, 0x3c23_d70a]));
     let yes = |r: &mut Rng| r.pick(&[0, 1, 1, 0x100]);
-    let mut stubs = vec![stub(a::ANIMATE, 3, 0), stub(a::ANIMATION_GRAPH, 0, GRAPH), stub(AFTER_ROOT_SLOT, 2, 0)];
+    let mut stubs = vec![stub(a::ANIMATION_GRAPH, 0, GRAPH), stub(AFTER_ROOT_SLOT, 2, 0)];
+    if mode == Pose::Stubs {
+        stubs.push(stub(a::ANIMATE, 3, 0));
+    } else {
+        stubs.extend(animate_stubs(&mut r));
+    }
     if mode != Pose::Ports {
         stubs.extend([
             Stub { xmm0: r.next(), ..stub(a::ROOT_SCALE, 0, 0) },
@@ -414,7 +428,8 @@ fn the_installed_node_matrices_with_rust_leaves_match_bd090() {
 }
 
 /// The installed host with the pose callees' ports on, each taking its
-/// call: the guest calls left are the animate `bdb60` and the type slots.
+/// call: the guest calls left are the animate's four callees and the type
+/// slots.
 #[test]
 fn the_installed_node_matrices_with_the_ports_on_match_bd090() {
     for seed in 1..=600 {
@@ -436,6 +451,108 @@ fn the_installed_host_runs_under_the_entrys_mxcsr() {
     }
     let h = Calls::pose(&cx(0x1d80), true);
     assert_eq!((h.mxcsr, h.leaves), (0x1d80, Leaves::Guest), "an unmasked exception");
+}
+
+// `bdb60`.
+
+/// The animate's guest callees, stubbed on both sides: the graph element,
+/// the base pose, the layers and the blend.
+fn animate_stubs(r: &mut Rng) -> [Stub; 4] {
+    [
+        stub(a::GRAPH_ELEMENT, 1, r.next()),
+        stub(a::BASE_POSE, 7, r.next()),
+        stub(a::LAYERS, 6, r.next()),
+        stub(a::BLEND, 2, r.next()),
+    ]
+}
+
+fn animate_stubs_entry(cx: Cx) -> EntryFuture {
+    let h = AnimateCalls::new(&cx, false);
+    Box::pin(animate_with(cx, h))
+}
+
+fn animate_rust_entry(cx: Cx) -> EntryFuture {
+    let h = AnimateCalls::new(&cx, true);
+    Box::pin(animate_with(cx, h))
+}
+
+const BLOCK: u32 = 0x0066_5800;
+const MASK_AT: u32 = 0x0066_5900;
+const OUT: u32 = 0x0066_5a00;
+
+/// One seeded `bdb60`: with `rust`, the type pose `109050` runs its kernel
+/// on the typed side and its lifted body on the lifted side, its `+6c`
+/// slots stubs; else `109050` is a stub on both. The count trim `13e530`
+/// is Rust on the typed side always. `eax` is compared, and the x87 and
+/// SSE state the lifted body leaves.
+fn check_animate(seed: u32, rust: bool) -> bool {
+    let mut r = Rng::new(seed);
+    let mut w = Writes::new();
+    objects(&mut w);
+    fill(&mut w, BODY, 0x200, &mut r);
+    fill(&mut w, BLOCK, 0x70, &mut r);
+    // A mask of up to 64 nodes, its words zero or not, and the word
+    // before it (`13e530` with a count of 0 reads it).
+    fill(&mut w, MASK_AT - 4, 0x24, &mut r);
+    for k in 0..2 {
+        if r.pick(&[0, 1]) == 0 {
+            put(&mut w, MASK_AT + 4 * k, 0);
+        }
+    }
+    put(&mut w, points::TAG_ENTRIES.base, TAGS);
+    put(&mut w, TAGS + (MODEL_TAG & 0xffff) * 16 + 8, MODEL);
+    put(&mut w, BLOCK, r.pick(&[NONE, MODEL_TAG, MODEL_TAG, MODEL_TAG]));
+    put(&mut w, BLOCK + 0x68, r.pick(&[NONE, 7, 7, 7]));
+    half(&mut w, BLOCK + 6, r.pick(&[0xffff, 1, 2, 3]) as u16);
+    byte(&mut w, BLOCK + 0x65, r.pick(&[0, 0, 1]) as u8);
+    byte(&mut w, BLOCK + 0x67, r.pick(&[0, 1, 2, 3]) as u8);
+    // `109050`: the body's type, its descriptor and up to two levels, each
+    // `+6c` slot a stub or none.
+    let kind = r.pick(&[0, 1, 2]);
+    byte(&mut w, BODY + 0xaa, kind as u8);
+    put(&mut w, sim_objects::object_walks::DESCRIPTORS + 4 * kind, DESCRIPTOR);
+    let levels = r.pick(&[0, 1, 2]);
+    for i in 0..levels {
+        let level = LEVELS + 0x80 * i;
+        put(&mut w, DESCRIPTOR + 0x84 + 4 * i, level);
+        put(&mut w, level + 0x6c, r.pick(&[POSE_SLOT, 0]));
+    }
+    put(&mut w, DESCRIPTOR + 0x84 + 4 * levels, 0);
+    let mut stubs = animate_stubs(&mut r).to_vec();
+    stubs.push(if rust { stub(POSE_SLOT, 4, 0) } else { stub(a::TYPE_POSE, 3, r.next()) });
+    let count = r.pick(&[0, 1, 5, 31, 32, 33, 40, 64]);
+    let mask = r.pick(&[0, MASK_AT, MASK_AT]);
+    let case = Case {
+        point: points::OBJECT_ANIMATE.base,
+        writes: &w,
+        regs: Regs { eax: count, ecx: mask, edx: OBJECT, ebx: 0x4444, ebp: 0x5555, esi: 0x6666, edi: 0x7777, ..Default::default() },
+        stack: &[SKELETON, BLOCK, OUT],
+        stubs: &stubs,
+        // The saved registers, the arguments and the mask.
+        watch: &[(STACK - 0x10, 0x20), (MASK_AT, 0x20)],
+    };
+    let entry: &EntryFn = if rust { &animate_rust_entry } else { &animate_stubs_entry };
+    check_balanced(&format!("bdb60 seed {seed} (rust {rust})"), &case, entry, u32::MAX)
+}
+
+#[test]
+fn the_typed_animate_matches_bdb60() {
+    for seed in 1..=600 {
+        if !check_animate(seed, false) {
+            return;
+        }
+    }
+}
+
+/// The type pose `109050` as Rust (its kernel), as the installed entry
+/// runs it.
+#[test]
+fn the_typed_animate_with_the_type_pose_in_rust_matches_bdb60() {
+    for seed in 1..=600 {
+        if !check_animate(seed, true) {
+            return;
+        }
+    }
 }
 
 // `bef30`.

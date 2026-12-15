@@ -1,7 +1,7 @@
 //! The post-update shell's typed kernels (docs/engine/sim-objects/object-update.md,
 //! "Slice 4 bodies"; docs/engine/sim-bridge/lifted-to-rust-map.md, "Post-update
 //! shell and node matrices"): the physics component's transform `bc5e0`,
-//! the node matrices `bd090`, the node-matrix notify `be1d0` and the
+//! the node matrices `bd090`, its animate `bdb60`, the node-matrix notify `be1d0` and the
 //! attachment refresh `bef30`.
 //!
 //! Each is a transcription of the retail function over a [`Callout`] host:
@@ -14,6 +14,7 @@
 //!
 //! [`Callout`]: crate::callout::Callout
 
+pub mod animate;
 pub mod attachments;
 pub mod component_transform;
 pub mod node_matrices;
@@ -22,7 +23,7 @@ pub mod nodes_notify;
 /// The datum none.
 pub(crate) const NONE: u32 = u32::MAX;
 
-/// The guest functions and globals the four read and call.
+/// The guest functions and globals the five read and call.
 pub mod addr {
     use guest_layout::points;
 
@@ -110,6 +111,22 @@ pub mod addr {
     pub const COMPOSE: u32 = points::OBJECT_TRANSFORM_COMPOSE.base;
     /// `1090d0 (ebx object, matrix)`; `ret 4`: the after-root dispatcher.
     pub const AFTER_ROOT: u32 = points::OBJECT_TYPE_AFTER_ROOT.base;
+
+    // `bdb60`'s callees, in call order.
+    /// `13e530 (eax count, edi mask) -> eax`: the highest bit set (Rust in
+    /// the kernel, `animate::highest_bit`).
+    pub const MASK_HIGHEST: u32 = points::NODE_MASK_HIGHEST.base;
+    /// `1daea0 (edx graph; clip) -> eax`; `ret 4`: the graph's element.
+    pub const GRAPH_ELEMENT: u32 = points::ANIMATION_GRAPH_ELEMENT.base;
+    /// `1cd590 (block, skeleton, 1.0, mask, out, 0, object)`; `ret 1c`.
+    pub const BASE_POSE: u32 = points::OBJECT_ANIMATION_BASE_POSE.base;
+    /// `bd970 (object, skeleton, block, mask, count, out)`; `ret 18`.
+    pub const LAYERS: u32 = points::OBJECT_ANIMATION_LAYERS.base;
+    /// `109050 (ebx object; mask, count, out)`; `ret c`: the type pose
+    /// dispatcher.
+    pub const TYPE_POSE: u32 = points::OBJECT_TYPE_POSE.base;
+    /// `1d9470 (eax blend, ecx out, ebx count; mask, node)`; `ret 8`.
+    pub const BLEND: u32 = points::OBJECT_ANIMATION_BLEND.base;
 
     /// The orientation block of an object with none of its own.
     pub const SHARED_ORIENTATIONS: u32 = 0x004d_c2f0;

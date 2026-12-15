@@ -3143,6 +3143,16 @@ points! { ALL;
     SKELETON_SEED_ORIENTATIONS @ 0x0016_d940: [fn(definition: stack 0, out: stack 1) ret 8], Hot; "docs/engine/engine/pose-callees.md";
     /// The animation's orientations (`bd090`'s animate).
     OBJECT_ANIMATE @ 0x000b_db60: [fn(count: eax, mask: ecx, object: edx, skeleton: stack 0, animation: stack 1, out: stack 2) ret 12], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The index of the highest bit set in a node mask's first `count` bits, or -1 (`OBJECT_ANIMATE`'s count trim).
+    NODE_MASK_HIGHEST @ 0x0013_e530: [fn(count: eax, mask: edi) -> eax ret 0], Hot; "docs/engine/sim-objects/object-update.md";
+    /// A graph's element for a packed clip (the graph's own, or a slot's parent graph's), with its resource preload; 0 for none.
+    ANIMATION_GRAPH_ELEMENT @ 0x001d_aea0: [fn(graph: edx, clip: stack 0) -> eax ret 4], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The animation block's base pose into the orientations (`OBJECT_ANIMATE`'s, weight 1.0).
+    OBJECT_ANIMATION_BASE_POSE @ 0x001c_d590: [fn(block: stack 0, skeleton: stack 1, weight: stack 2, mask: stack 3, out: stack 4, zero: stack 5, object: stack 6) ret 28], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The animation block's overlay layers over the orientations.
+    OBJECT_ANIMATION_LAYERS @ 0x000b_d970: [fn(object: stack 0, skeleton: stack 1, block: stack 2, mask: stack 3, count: stack 4, out: stack 5) ret 24], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The animation block's blend (`+64`) over the orientations, `ebx` the count as a half-word.
+    OBJECT_ANIMATION_BLEND @ 0x001d_9470: [fn(blend: eax, out: ecx, count: ebx, mask: stack 0, node: stack 1) ret 8], Hot; "docs/engine/sim-objects/object-update.md";
     /// An animation channel's graph entry.
     ANIMATION_CHANNEL_GRAPH @ 0x001c_6440: [fn(channel: ecx) -> eax ret 0], Hot; "docs/engine/engine/pose-callees.md";
     /// The object's motion position (`al` 1 when it gave one).

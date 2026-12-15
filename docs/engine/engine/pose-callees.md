@@ -3,7 +3,9 @@
 Status: Partly built. Six of `bd090`'s animation callees are Rust leaf
 ports. In the typed entry the small flag leaves (`b8bd0`, `bf5a0`,
 `bfc90`, `bff10`, `bfe80`, `bfed0`, `bfe20`, `b6780`) and the after-root
-dispatcher `1090d0` are Rust too; the animate `bdb60` stays a guest call.
+dispatcher `1090d0` are Rust too, and so is the animate `bdb60` (its kernel
+`sim_objects::post_pose::animate`; its element, base pose, layers and
+blend are guest calls).
 Code: `crates/engine/engine/src/sim_native/pose_callees.rs`, called from
 `crates/engine/sim-bridge/src/sim_post_pose.rs` (`Calls::rust`, the typed
 entry in play) and `crates/engine/engine/src/sim_physics/node_matrices.rs`
