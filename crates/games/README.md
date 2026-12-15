@@ -10,6 +10,7 @@ Every crate for one game other than Halo 2: Halo 1, Halo 3 and later. A crate he
 | [`h1-convert`](h1-convert/) | Halo 1 multiplayer maps converted to Halo 2 tags. |
 | [`h1-map`](h1-map/) | Halo 1 Xbox cache file reader. |
 | [`evolved-map`](evolved-map/) | Halo: Campaign Evolved (UE5) container reader: the IoStore `.utoc`/`.ucas` pairs and legacy `.pak`s (docs/games/evolved/containers.md). |
+| [`evolved-tags`](evolved-tags/) | Campaign Evolved tag definitions and typed payload trees ([tags.md](../../docs/games/evolved/tags.md)). |
 | [`h1-objects`](h1-objects/) | Halo 1 sandbox objects as Halo 2 tags. |
 | [`h1-runtime`](h1-runtime/) | Hooks only converted Halo 1 maps need. |
 | [`h1-sim`](h1-sim/) | Halo 1 vehicle and biped physics as a native sim system (docs/games/h1/physics.md). |

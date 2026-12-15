@@ -1,0 +1,98 @@
+# Halo: Campaign Evolved tags
+
+Status: Reference. The typed decoder is built.
+Code: [decode.rs](../../../crates/games/evolved-tags/src/decode.rs).
+Tests: [e10.rs](../../../crates/games/evolved-tags/tests/e10.rs).
+Switch: none.
+
+```text
+.utoc + .ucas → .ubulk → layout + data → typed tag
+                                              ↑
+                                    class definition
+```
+
+A tag asset has a mount-relative `.uasset` name and a sibling `.ubulk`
+package. The latter supplies the tag payload. `evolved_tags::read_tag`
+selects the tag class from the payload group and decodes it into a typed
+tree. Supply the class registry at run time, using the
+[`haloce_evolved` registry dump](https://github.com/camden-smallwood/definitions/tree/main/haloce_evolved)
+as the source for definitions.
+
+```sh
+h2 evolved dump CONTAINER.utoc NAME.uasset --definitions DIR
+```
+
+## Header and layout tables
+
+The payload uses little-endian numeric fields and stores tag groups in
+reverse byte order. The `ylgt` chunk at `0xa4` contains the layout section
+chain, starting at `0xb0`. The top-level `tadb` follows `ylgt`.
+
+Each chunk header is four magic bytes and two `u32` words. The second
+word is the body length in bytes, excluding the 12-byte header. Chunk
+boundaries need no alignment.
+
+| Offset | Field |
+|---|---|
+| `0x24` | Lead words `1, 2, 0xffffffff` |
+| `0x30` | Reversed group |
+| `0x34` | Class definition version |
+| `0x3c` | `MALB` followed by `!gat` |
+| `0x4c` | `yalb` layout header |
+| `0x74` | String table byte length |
+| `0xa4` | `ylgt` layout chunk header |
+
+| Section | Body |
+|---|---|
+| `*rts` | NUL-terminated layout names. The layout refers to their byte offsets within this body. |
+| `x+zs` | Layout string offsets |
+| `][zs` | Triples associated with layout string lists |
+| `nbsc`, `mntd` | Layout auxiliary tables |
+| `!rra` | Array rows of three words: name offset, fixed count, element struct index |
+| `tfgt` | Field type rows of three words: name offset, inline byte size, child flag |
+| `sarg` | Field rows of three words: name offset, type index, definition parameter |
+| `2vlb` | Block rows of three words: name offset, maximum count, element struct index. The last row supplies the root block. |
+| `2vcr`, `[==]` | Resource and interop layout tables |
+| `4vts` | Struct rows of 28 bytes: 16-byte identifier, name offset, first field index, trailing word |
+| `tadb` | Tag data containing one root `lbgt` |
+
+A struct's field list ends at its terminator. The field type supplies its
+inline width for scalar fields. For a pad the field's definition parameter
+supplies the width. Structs and fixed arrays derive their inline widths
+from their member layouts.
+
+## Tag data
+
+An `lbgt` body starts with a count and a wrapper flag. The inline bytes
+for all elements follow in one contiguous slab.
+
+Flag zero adds one
+`tsgt` per element after the slab, including empty wrappers. Flag one
+ends the body at the slab. A zero-count block still has an `lbgt` header
+and the two body words.
+
+A `tsgt` contains the element's child chunks in field order. Both of
+its header words carry its body length. An inline struct uses a nested
+`tsgt`, even when empty. An inline fixed array appends each element's
+children directly to the containing `tsgt`.
+
+| Field | Child chunk | Body |
+|---|---|---|
+| Block | `lbgt` | Count, wrapper flag, inline slab and element chunks |
+| Inline struct | `tsgt` | Child chunks |
+| String ID | `isgt` | Text bytes, with no trailing NUL |
+| Tag reference | `frgt` | Reversed group then path bytes, with an empty body for a null reference |
+| Data | `adgt` | Data bytes. The field’s first inline word holds the byte count. |
+| Pageable resource | `c\0gt` | Opaque resource payload |
+
+The scenario's zero-size effect scenery data struct occupies an unnamed
+custom slot in the embedded layout. Its inline width is zero and it
+still emits an empty `tsgt`. The external definition identifies the
+slot.
+
+The tree exposes the numeric ID of a string ID field. Pageable resources,
+API interop records and unsupported scalar types come through as raw bytes.
+The dump command limits traversal depth, elements per collection and total
+output.
+
+See [Containers](containers.md) and [E10 tag evidence](notes/2026-12-15-tag-payload-evidence.md).
