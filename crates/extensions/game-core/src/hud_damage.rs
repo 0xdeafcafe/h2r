@@ -4,7 +4,13 @@
 //! `{user?}` (0 to 3, default 0) answers, at a game boundary:
 //!
 //! - `flash`: the screen flash the frame draws now
-//!   (`engine::sim_objects::damage_flash::showing`), or null;
+//!   (`engine::sim_objects::damage_flash::showing`), or null, with the
+//!   cover a lighten flash puts on screen (`damage_flash::lighten`);
+//! - `feedback`: the last call of Halo 2's damage feedback for the user
+//!   (`damage_flash::last`): the scale in, the path (`long`, `short`,
+//!   `own`, `gated`, `no response`) and the flash it wrote, or null;
+//! - `fade_drawn`: the fade words the last view's frame drew from
+//!   (`damage_flash::fade_drawn`), with their cover, or null;
 //! - `hits`: the user's hits of the last few seconds, newest first, each
 //!   with what the HUD's glow takes from it
 //!   (`render_bridge::native_hud::damage_glow::lit`);
@@ -91,6 +97,36 @@ fn hit_json(l: &Lit, view: [f32; 4]) -> Value {
     })
 }
 
+
+/// What a lighten flash of `colour` at `intensity` puts on screen; `null`
+/// for another mode, whose blend is not a cover.
+fn cover_json(mode: u32, colour: [f32; 4], intensity: f32) -> Value {
+    if mode != 1 {
+        return Value::Null;
+    }
+    let (cover, added) = damage_flash::lighten(colour, intensity);
+    json!({ "cover_alpha": cover, "added_rgb": added })
+}
+
+fn feedback_json(f: &damage_flash::Feedback) -> Value {
+    json!({
+        "tick": f.tick,
+        "effect": format!("{:#010x}", f.effect),
+        "scale": f.scale,
+        "scale_shape": f.scale_shape,
+        "shielded": f.shielded,
+        "on_foot": f.on_foot,
+        "response": f.response,
+        "response_duration": f.response_duration,
+        "preset": f.path.name(),
+        "written": f.written,
+        "flash": f.flash.map(|r| json!({
+            "type": r.kind, "priority": r.priority, "duration": r.duration, "fade": r.fade,
+            "intensity": r.intensity, "peak": r.intensity * f.scale_shape, "colour_argb": r.colour,
+            "peak_cover": cover_json(u32::from(r.kind), r.colour, r.intensity * f.scale_shape),
+        })),
+    })
+}
 /// The read for local user `user`.
 pub fn read(m: &dyn GuestMemory, user: u32) -> Value {
     let view = scene_extract::hud::screen(m)
@@ -108,6 +144,7 @@ pub fn read(m: &dyn GuestMemory, user: u32) -> Value {
             "type": s.kind, "priority": s.priority, "fade": s.fade,
             "colour_argb": s.colour, "peak": s.peak, "intensity": s.intensity,
             "ticks_left": s.ticks_left, "duration_ticks": s.duration_ticks, "seconds_left": s.seconds_left,
+            "drawn": cover_json(m.u16(damage_flash::MODES + 2 * u32::from(s.kind)).map_or(0, u32::from), s.colour, s.intensity),
         })
     });
     let drawn = damage_glow::drawn(user).map(|d| {
@@ -121,6 +158,10 @@ pub fn read(m: &dyn GuestMemory, user: u32) -> Value {
         "shielded": damage_flash::shielded(m, user).ok().flatten(),
         "view": view,
         "flash": flash,
+        "feedback": damage_flash::last(user).map(|f| feedback_json(&f)),
+        "fade_drawn": damage_flash::fade_drawn(m).ok().flatten().map(|(mode, fraction, colour)| json!({
+            "mode": mode, "fraction": fraction, "colour_argb": colour, "drawn": cover_json(mode, colour, fraction),
+        })),
         "hits": lit.iter().map(|l| hit_json(l, view)).collect::<Vec<_>>(),
         "glows": glows,
         "drawn": drawn,
@@ -138,6 +179,19 @@ pub fn install(agent: &agent::Agent) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Halo 2's red at its long peak covers 60% of the scene and adds 0.6
+    /// red; a darken flash has no cover.
+    #[test]
+    fn a_lighten_flash_reads_as_its_cover_and_what_it_adds() {
+        let v = cover_json(1, [1.0, 1.0, 0.0, 0.0], 0.6);
+        assert!((v["cover_alpha"].as_f64().unwrap() - 0.6).abs() < 1e-6, "{v}");
+        assert!((v["added_rgb"][0].as_f64().unwrap() - 0.6).abs() < 1e-6, "{v}");
+        assert_eq!(v["added_rgb"][1], 0.0);
+        let white = cover_json(1, [0.0, 1.0, 1.0, 1.0], 0.5);
+        assert_eq!(white["cover_alpha"], 0.0, "alpha 0 adds and covers nothing");
+        assert_eq!(cover_json(2, [1.0; 4], 1.0), Value::Null);
+    }
 
     #[test]
     fn the_user_is_0_to_3_and_nothing_else_is_taken() {

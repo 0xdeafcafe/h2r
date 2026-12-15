@@ -25,7 +25,9 @@ use guest_layout::memory::{GuestMemory, MemFault};
 use crate::tick_phases::screen_shake::{BLOCK, PLAYERS, TIME};
 
 /// The transition tables `0x0017ca10` reads, 1024 bytes a function
-/// (linear, late, very late, early, very early, cosine, zero, one).
+/// (linear, late, very late, early, very early, cosine, zero, one): table 1
+/// is `x^0.5`, 2 `x^0.25`, 3 `x^2`, 4 `x^4`, 5 the cosine (the bytes the
+/// image holds, `h1_sim::functions::map_table` builds the same).
 pub const SHAPES: u32 = 0x0046_bd48;
 /// The tint mode of each flash type (`i16`, none to tint); 0 draws nothing
 /// (`0x00154d99`, `0x0015445b`).
@@ -76,8 +78,13 @@ impl Response {
 /// The response Halo 2 picks for a hit (`0x00153dc3`): the first that is
 /// not the other class's. `None` when there is none.
 pub fn pick(responses: &[Response], shielded: bool) -> Option<&Response> {
+    pick_index(responses, shielded).map(|i| &responses[i])
+}
+
+/// The index of the response [`pick`] picks.
+pub fn pick_index(responses: &[Response], shielded: bool) -> Option<usize> {
     let other = if shielded { 1 } else { 0 };
-    responses.iter().find(|r| r.response_type != other)
+    responses.iter().position(|r| r.response_type != other)
 }
 
 /// Local user `user`'s screen record.
@@ -88,18 +95,14 @@ pub fn screen(m: &dyn GuestMemory, user: u32) -> Result<u32, MemFault> {
 /// Whether local user `user`'s unit has shield above 0, as `0x00153d53..
 /// 0x00153dc1` reads it; `None` with no player or no unit.
 pub fn shielded(m: &dyn GuestMemory, user: u32) -> Result<Option<bool>, MemFault> {
-    let player = m.u32(m.u32(PLAYERS)?.wrapping_add(0xc + 4 * user))?;
-    if player == u32::MAX {
-        return Ok(None);
-    }
-    let players = m.u32(m.u32(PLAYER_DATA)?.wrapping_add(0x44))?;
-    let unit = m.u32(players.wrapping_add((player & 0xffff) * 0x21c + 0x2c))?;
-    if unit == u32::MAX {
-        return Ok(None);
-    }
-    let objects = m.u32(m.u32(OBJECT_DATA)?.wrapping_add(0x44))?;
-    let object = m.u32(objects.wrapping_add((unit & 0xffff) * 12 + 8))?;
+    let Some(object) = unit_object(m, user)? else { return Ok(None) };
     Ok(Some(m.f32(object.wrapping_add(SHIELD))? > 0.0))
+}
+
+/// The very late transition of the feedback's scale argument, which the
+/// peak is times (`0x00153ee6`).
+pub fn scale_shape(m: &dyn GuestMemory, scale: f32) -> f32 {
+    shape(m, VERY_LATE, scale)
 }
 
 /// The game's transition `fade` at `x` (0 to 1) from its table, as
@@ -178,7 +181,7 @@ pub fn apply(m: &mut dyn GuestMemory, user: u32, r: &Response, scale: f32) -> Re
         return Ok(false);
     }
     let ticks = rate * r.duration;
-    let intensity = r.intensity * shape(m, VERY_LATE, scale);
+    let intensity = r.intensity * scale_shape(m, scale);
     let words = [
         u32::from(r.kind) | u32::from(r.priority) << 16,
         ticks.to_bits(),
@@ -237,6 +240,147 @@ pub fn showing(m: &dyn GuestMemory, user: u32) -> Result<Option<Showing>, MemFau
     }))
 }
 
+
+/// The unit's seat word (`0x00153e7d`, `guest_layout::unit` `SEAT`): none
+/// (`0xffff`) on foot.
+const SEAT: u32 = 0x1fc;
+/// The view context's fade words (`0x00485600 + 0x270`): mode, fraction,
+/// colour ARGB, as the frame's fade `0x00040890` reads them.
+pub const FADE_DRAWN: u32 = 0x0048_5870;
+
+/// Local user `user`'s unit object, as `0x00153d53..0x00153da8` reads it;
+/// `None` with no player or no unit.
+fn unit_object(m: &dyn GuestMemory, user: u32) -> Result<Option<u32>, MemFault> {
+    let player = m.u32(m.u32(PLAYERS)?.wrapping_add(0xc + 4 * user))?;
+    if player == u32::MAX {
+        return Ok(None);
+    }
+    let players = m.u32(m.u32(PLAYER_DATA)?.wrapping_add(0x44))?;
+    let unit = m.u32(players.wrapping_add((player & 0xffff) * 0x21c + 0x2c))?;
+    if unit == u32::MAX {
+        return Ok(None);
+    }
+    let objects = m.u32(m.u32(OBJECT_DATA)?.wrapping_add(0x44))?;
+    Ok(Some(m.u32(objects.wrapping_add((unit & 0xffff) * 12 + 8))?))
+}
+
+/// The game tick (`[0x00510c54] + 8`).
+pub fn now(m: &dyn GuestMemory) -> Result<u32, MemFault> {
+    m.u32(m.u32(TIME)?.wrapping_add(8))
+}
+
+/// Whether local user `user`'s unit sits in no seat (`+0x1fc` none).
+pub fn on_foot(m: &dyn GuestMemory, user: u32) -> Result<Option<bool>, MemFault> {
+    let Some(object) = unit_object(m, user)? else { return Ok(None) };
+    Ok(Some(m.u16(object.wrapping_add(SEAT))? == 0xffff))
+}
+
+/// Which flash Halo 2's feedback writes for a picked response.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Path {
+    /// No response is the hit's class: no flash, no rumble.
+    NoResponse,
+    /// The response's duration or intensity is at most 0.05: no flash.
+    Gated,
+    /// The response lasts over 0.5 s and the unit is on foot: 0.8 s at 0.6,
+    /// fade 1 (`0x00153e87`).
+    Long,
+    /// Otherwise: 0.2 s shielded, 0.3 s unshielded, at 0.3, linear
+    /// (`0x00153e9f`).
+    Short,
+    /// A converted effect's response as its tag writes it (the hook).
+    Own,
+}
+
+impl Path {
+    pub fn name(self) -> &'static str {
+        match self {
+            Path::NoResponse => "no response",
+            Path::Gated => "gated",
+            Path::Long => "long",
+            Path::Short => "short",
+            Path::Own => "own",
+        }
+    }
+}
+
+/// The gate both the duration and the intensity must pass (`0x0045dc1c`).
+const GATE: f32 = 0.05;
+/// Over this duration the long flash is taken (`0x0045dbbc`).
+const LONG_OVER: f32 = 0.5;
+
+/// Halo 2's own flash for response `r` (`0x00153df0..0x00153ed3`), before
+/// the scale: the path and the flash it writes, `None` past the gate.
+pub fn preset(r: &Response, shielded: bool, on_foot: bool) -> (Path, Option<Response>) {
+    if !(r.duration > GATE && r.intensity > GATE) {
+        return (Path::Gated, None);
+    }
+    // Colour alpha 1 (`0x0045dbc0`); teal (0, 0.6, 0.8) or red (1, 0, 0).
+    let colour = if shielded { [1.0, 0.0, 0.6, 0.8] } else { [1.0, 1.0, 0.0, 0.0] };
+    let base = Response { response_type: r.response_type, kind: 1, priority: 1, colour, ..*r };
+    if r.duration > LONG_OVER && on_foot {
+        return (Path::Long, Some(Response { duration: 0.8, intensity: 0.6, fade: 1, ..base }));
+    }
+    let duration = if shielded { 0.2 } else { 0.3 };
+    (Path::Short, Some(Response { duration, intensity: 0.3, fade: 0, ..base }))
+}
+
+/// One call of the feedback as the hook saw it, for the agent's read.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Feedback {
+    /// The game tick it ran on.
+    pub tick: u32,
+    /// The `jpt!` datum.
+    pub effect: u32,
+    /// The scale argument, and its very late transition the peak is times.
+    pub scale: f32,
+    pub scale_shape: f32,
+    pub shielded: bool,
+    pub on_foot: bool,
+    /// The index of the picked response, and its own duration.
+    pub response: Option<usize>,
+    pub response_duration: f32,
+    pub path: Path,
+    /// The flash the path writes, before the scale; `None` for none.
+    pub flash: Option<Response>,
+    /// Whether the tint took it (`0x00154d70`'s priority rule).
+    pub written: bool,
+}
+
+static LAST: std::sync::Mutex<[Option<Feedback>; 4]> = std::sync::Mutex::new([None; 4]);
+
+/// Keep `f` as local user `user`'s last feedback.
+pub fn remember(user: u32, f: Feedback) {
+    if let Some(slot) = LAST.lock().unwrap_or_else(|e| e.into_inner()).get_mut(user as usize) {
+        *slot = Some(f);
+    }
+}
+
+/// Local user `user`'s last feedback, if any.
+pub fn last(user: u32) -> Option<Feedback> {
+    LAST.lock().unwrap_or_else(|e| e.into_inner()).get(user as usize).copied().flatten()
+}
+
+/// What a lighten flash puts on screen at `intensity`, as the fade
+/// `0x00040890` draws mode 1: the colour times the intensity is the
+/// constant (`0x00131e50`), blended source one, dest one less source alpha
+/// (`0x000409b2`). So `cover` (colour alpha times intensity) is how much of
+/// the scene is covered and `added` (each colour channel times intensity) is
+/// what is added over it: pixel = `added + scene * (1 - cover)`.
+pub fn lighten(colour: [f32; 4], intensity: f32) -> (f32, [f32; 3]) {
+    (colour[0] * intensity, [colour[1] * intensity, colour[2] * intensity, colour[3] * intensity])
+}
+
+/// The fade words the last view's frame drew from (`0x00485870`): mode,
+/// fraction and colour; `None` for mode 0.
+pub fn fade_drawn(m: &dyn GuestMemory) -> Result<Option<(u32, f32, [f32; 4])>, MemFault> {
+    let mode = m.u32(FADE_DRAWN)?;
+    if mode == 0 {
+        return Ok(None);
+    }
+    let f = |k: u32| m.f32(FADE_DRAWN + 4 * k);
+    Ok(Some((mode, f(1)?, [f(2)?, f(3)?, f(4)?, f(5)?])))
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -293,6 +437,52 @@ mod tests {
         assert!(!apply(&mut m, 0, &Response { intensity: 0.0, ..r }, 1.0).unwrap());
     }
 
+    /// Table `k` of `0x0046bd48` as the image holds it: `x^p` in bytes.
+    fn table(m: &mut FakeGuest, k: u32, p: f64) {
+        let bytes: Vec<u8> = (0..1024).map(|i| ((i as f64 / 1023.0).powf(p) * 255.0) as u8).collect();
+        m.put(SHAPES + (k << 10), &bytes);
+    }
+
+    /// Halo 2's battle rifle bullet on an unshielded Spartan on foot: the
+    /// unshielded response lasts 0.75 s (over 0.5), so the long flash, 0.8 s
+    /// at 0.6 with fade 1 (`x^0.5` of the ticks left), alpha 1 red. A
+    /// bullet's scale is 1 (the packet's `+0x54` and `+0x5c`, 1.0 from
+    /// `0x000d6660`), whose very late transition is 1. Drawn by lighten, the
+    /// cover is the intensity: 60% of the scene at the hit.
+    #[test]
+    fn a_battle_rifle_hit_without_shields_covers_60_percent_of_the_screen_in_red() {
+        let unshielded = Response { response_type: 1, kind: 1, priority: 2, duration: 0.75, fade: 0, intensity: 0.5, colour: [0.25, 0.25, 0.0, 0.0] };
+        let shielded = Response { response_type: 0, duration: 0.5, priority: 1, colour: [0.25, 0.0, 0.5, 0.75], ..unshielded };
+        let (path, flash) = preset(&unshielded, false, true);
+        assert_eq!(path, Path::Long);
+        let flash = flash.unwrap();
+        assert_eq!((flash.duration, flash.intensity, flash.fade, flash.colour), (0.8, 0.6, 1, [1.0, 1.0, 0.0, 0.0]));
+        assert_eq!(preset(&unshielded, false, false).0, Path::Short, "seated: the short flash");
+        let (path, teal) = preset(&shielded, true, true);
+        assert_eq!(path, Path::Short, "0.5 s is not over 0.5");
+        let teal = teal.unwrap();
+        assert_eq!((teal.duration, teal.intensity, teal.fade, teal.colour), (0.2, 0.3, 0, [1.0, 0.0, 0.6, 0.8]));
+        assert_eq!(preset(&Response { intensity: 0.05, ..shielded }, true, true), (Path::Gated, None));
+
+        let mut m = guest();
+        table(&mut m, 1, 0.5);
+        table(&mut m, 2, 0.25);
+        assert!((scale_shape(&m, 1.0) - 1.0).abs() < 1e-6);
+        assert!(apply(&mut m, 0, &flash, 1.0).unwrap());
+        let at = screen(&m, 0).unwrap();
+        let cover = |m: &mut FakeGuest, left: u16| {
+            m.put(at + TINT_TICKS, &left.to_le_bytes());
+            let s = showing(&*m, 0).unwrap().unwrap();
+            assert_eq!(s.duration_ticks, 24.0);
+            let (cover, added) = lighten(s.colour, s.intensity);
+            assert_eq!(added, [cover, 0.0, 0.0]);
+            cover
+        };
+        for (left, want) in [(24, 0.6), (18, 0.518), (12, 0.424), (6, 0.299), (1, 0.12)] {
+            let c = cover(&mut m, left);
+            assert!((c - want).abs() < 0.005, "{left} ticks left: {c}, not {want}");
+        }
+    }
     #[test]
     fn putting_the_tint_back_keeps_the_records_other_bits() {
         let mut m = guest();

@@ -10,10 +10,14 @@
 //! tag wrote it (`engine::sim_objects::damage_flash`). A retail `jpt!` is
 //! left to Halo 2's own flash. The engine names no game: the test is the
 //! tag's extension word.
+//!
+//! Every call, converted or not, is kept as the user's last feedback
+//! (`damage_flash::remember`): the scale argument, the path Halo 2 takes
+//! (`damage_flash::preset`) and whether the tint took it, for `hud.damage`.
 
 use std::sync::{Arc, Mutex};
 
-use engine::sim_objects::damage_flash::{self, Response, Tint};
+use engine::sim_objects::damage_flash::{self, Feedback, Path, Response, Tint};
 use guest_layout::Datum;
 use guest_layout::memory::GuestMemory;
 use guest_layout::points;
@@ -21,7 +25,7 @@ use hooks::{Builder, Flow};
 use sim_tags::generated::Jpt;
 
 /// The hooks' label.
-pub const LABEL: &str = "damage flash: a converted effect's own";
+pub const LABEL: &str = "damage flash: a converted effect's own, and every call kept";
 
 /// `tags::defs::EXTENSION_SIGNATURE`: the bytes `h2ex`.
 const SIGNATURE: u32 = u32::from_le_bytes(*b"h2ex");
@@ -33,6 +37,8 @@ struct Pending {
     scale: f32,
     responses: Vec<Response>,
     tint: Tint,
+    converted: bool,
+    feedback: Feedback,
 }
 
 static PENDING: Mutex<Option<Pending>> = Mutex::new(None);
@@ -58,22 +64,42 @@ pub fn converted(j: &Jpt) -> bool {
     j.extension_signature == SIGNATURE || j.h1_extension_signature == SIGNATURE
 }
 
-/// The `jpt!` `effect` when it is a converted one.
-pub fn converted_effect(m: &dyn GuestMemory, effect: u32) -> Option<Arc<Jpt>> {
-    crate::tag_store::record_in::<Jpt>(m, Datum(effect)).filter(|j| converted(j))
-}
-
-/// Put the tint back and write the response the hit picks.
-fn own_flash(m: &mut dyn GuestMemory, p: &Pending) {
+/// Put the tint back and write the response the hit picks; answers whether
+/// it wrote.
+fn own_flash(m: &mut dyn GuestMemory, p: &Pending) -> bool {
     if p.tint.write(m, p.user).is_err() {
-        return;
+        return false;
     }
     let Ok(Some(shielded)) = damage_flash::shielded(m, p.user) else {
-        return;
+        return false;
     };
-    if let Some(r) = damage_flash::pick(&p.responses, shielded) {
-        let _ = damage_flash::apply(m, p.user, r, p.scale);
-    }
+    damage_flash::pick(&p.responses, shielded).is_some_and(|r| damage_flash::apply(m, p.user, r, p.scale).unwrap_or(false))
+}
+
+/// What the feedback will do with `responses` for local user `user`.
+pub fn feedback(m: &dyn GuestMemory, user: u32, effect: u32, scale: f32, responses: &[Response], converted: bool) -> Option<Feedback> {
+    let shielded = damage_flash::shielded(m, user).ok()??;
+    let on_foot = damage_flash::on_foot(m, user).ok()?.unwrap_or(false);
+    let response = damage_flash::pick_index(responses, shielded);
+    let picked = response.map(|i| responses[i]);
+    let (path, flash) = match picked {
+        None => (Path::NoResponse, None),
+        Some(r) if converted => (Path::Own, r.flashes().then_some(r)),
+        Some(r) => damage_flash::preset(&r, shielded, on_foot),
+    };
+    Some(Feedback {
+        tick: damage_flash::now(m).unwrap_or(0),
+        effect,
+        scale,
+        scale_shape: damage_flash::scale_shape(m, scale),
+        shielded,
+        on_foot,
+        response,
+        response_duration: picked.map_or(0.0, |r| r.duration),
+        path,
+        flash,
+        written: false,
+    })
 }
 
 pub fn install(b: &mut Builder) {
@@ -89,9 +115,11 @@ pub fn install(b: &mut Builder) {
                 }
                 let rt = Arc::clone(c.ctx.runtime());
                 let mem = rt.memory();
-                let j = converted_effect(&*mem, effect)?;
+                let j = crate::tag_store::record_in::<Jpt>(&*mem, Datum(effect))?;
+                let (responses, converted) = (responses(&j), converted(&j));
                 let tint = Tint::read(&*mem, user).ok()?;
-                Some(Pending { user, scale, responses: responses(&j), tint })
+                let feedback = feedback(&*mem, user, effect, scale, &responses, converted)?;
+                Some(Pending { user, scale, responses, tint, converted, feedback })
             })();
             *PENDING.lock().unwrap_or_else(|e| e.into_inner()) = pending;
             Ok(Flow::Continue)
@@ -104,7 +132,12 @@ pub fn install(b: &mut Builder) {
             };
             let rt = Arc::clone(c.ctx.runtime());
             let mut mem = rt.memory();
-            own_flash(&mut *mem, &p);
+            let written = if p.converted {
+                own_flash(&mut *mem, &p)
+            } else {
+                Tint::read(&*mem, p.user).is_ok_and(|t| t != p.tint)
+            };
+            damage_flash::remember(p.user, Feedback { written, ..p.feedback });
             Ok(())
         })
         .optional();
