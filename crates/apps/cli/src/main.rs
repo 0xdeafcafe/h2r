@@ -64,7 +64,9 @@ use cmd_drive::follow;
 use cmd_drive::watch;
 #[cfg(feature = "desktop")]
 mod fonts;
+#[cfg(feature = "desktop")]
 mod campaign_evolved_cmd;
+#[cfg(feature = "desktop")]
 mod campaign_evolved_import_cmd;
 #[cfg(feature = "desktop")]
 mod ghidra;
