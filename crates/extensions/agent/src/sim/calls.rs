@@ -1051,9 +1051,9 @@ async fn prepare_spawn(
     Ok(())
 }
 
-/// `sim.spawn` and Forge make an ownerless object the same way: the
+/// `sim.spawn`, Incursion and Forge make an ownerless object the same way: the
 /// placement [`prepare_spawn`] fills, then `object_new`.
-async fn spawn(
+pub async fn spawn(
     cx: &Cx,
     scratch: u32,
     tag: u32,

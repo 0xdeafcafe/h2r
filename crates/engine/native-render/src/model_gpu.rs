@@ -16,6 +16,38 @@ use crate::model::{Model, ModelVertex, NodeMatrix};
 
 const SHADER: &str = include_str!("models.wgsl");
 
+/// One local beam for generated geometry. Eye lamps follow the rendered
+/// camera (including a blended frame), vehicle lamps stay on their marker.
+#[derive(Clone, Copy, Debug)]
+pub struct Lamp {
+    pub origin: [f32; 3],
+    pub axis: Option<[f32; 3]>,
+    pub colour: [f32; 3],
+    pub half_angle: f32,
+    pub falloff: f32,
+    pub cutoff: f32,
+}
+
+impl Lamp {
+    fn rows(self, camera: &RenderCamera) -> [[f32; 4]; 3] {
+        let (origin, axis, focus) = match self.axis {
+            Some(axis) => (self.origin, axis, 1.0),
+            None => {
+                // A detached camera or a spectator cannot carry the player's light.
+                let d2 = (0..3).map(|i| (camera.position[i] - self.origin[i]).powi(2)).sum::<f32>();
+                if !d2.is_finite() || d2 > 1.0 {
+                    return Default::default();
+                }
+                (camera.position, camera.forward, crate::glow_lights::spot_focus())
+            }
+        };
+        let [x, y, z] = origin;
+        let [a, b, c] = axis;
+        let [r, g, b_light] = self.colour;
+        [[x, y, z, self.cutoff], [a, b, c, self.half_angle.tan() / focus], [r, g, b_light, self.falloff]]
+    }
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
 struct FrameUniform {
@@ -38,6 +70,7 @@ struct FrameUniform {
     /// Per-channel jamb positions and remaining lifetimes, then the
     /// paint-in and its shape (`bodies::Formation`), in that order.
     formation: [[f32; 4]; 4],
+    lamp: [[f32; 4]; 3],
 }
 
 impl FrameUniform {
@@ -321,6 +354,7 @@ pub struct GpuModels {
     /// `None` lights every vertex by `lighting`.
     pub built: Option<BuiltLight>,
     pub(crate) formation: [[f32; 4]; 4],
+    pub(crate) lamp: Option<Lamp>,
     /// The pass that reads the live sun, made the first time a built light
     /// asks for it.
     receive: Option<Receive>,
@@ -476,6 +510,7 @@ impl GpuModels {
             terrain_frequency: None,
             built: None,
             formation: [[0.0; 4]; 4],
+            lamp: None,
             receive: None,
             receiving: false,
             depth_offset: None,
@@ -707,6 +742,7 @@ impl GpuModels {
             bounce,
             sun,
             formation: self.formation,
+            lamp: self.lamp.map(|l| l.rows(camera)).unwrap_or_default(),
         };
         uploads.write(&self.frame, 0, bytemuck::bytes_of(&u));
         let node_bytes: &[u8] = bytemuck::cast_slice(&self.current.nodes);
@@ -871,6 +907,24 @@ pub const INSTANCE_RECORD_SIZE: usize = std::mem::size_of::<InstanceRecord>();
 mod tests {
     use super::*;
     use crate::pass_state::DepthOffset;
+
+    #[test]
+    fn only_a_nearby_eye_carries_the_beam_and_a_vehicle_keeps_its_marker() {
+        let mut camera = RenderCamera {
+            position: [1.0, 0.0, 0.6], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0],
+            fov: 1.0, projection_xy: None, viewport: [0, 0, 480, 640], near: 0.1, far: 100.0,
+        };
+        let lamp = Lamp {
+            origin: [1.0, 0.0, 0.0], axis: None, colour: [0.5; 3],
+            half_angle: 0.4, falloff: 2.0, cutoff: 6.0,
+        };
+        assert_eq!(lamp.rows(&camera)[0], [1.0, 0.0, 0.6, 6.0]);
+        camera.position[0] = -4.0;
+        assert_eq!(lamp.rows(&camera), [[0.0; 4]; 3]);
+        let mounted = Lamp { axis: Some([0.0, 1.0, 0.0]), ..lamp }.rows(&camera);
+        assert_eq!(mounted[0], [1.0, 0.0, 0.0, 6.0]);
+        assert_eq!(&mounted[1][..3], &[0.0, 1.0, 0.0]);
+    }
 
     fn near(a: [f32; 3], b: [f32; 3]) -> bool {
         a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-5)

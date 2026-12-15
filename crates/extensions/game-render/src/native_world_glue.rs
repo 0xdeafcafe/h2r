@@ -500,7 +500,7 @@ impl Host for Glue {
         true
     }
 
-    fn begin_frame(&self) {
+    fn begin_frame(&self, mem: &dyn GuestMemory) {
         let running = crate::native_map::running_name();
         let incursion = agent::hot::region::is_incursion(running.as_deref());
         let (retired, world) = {
@@ -517,7 +517,7 @@ impl Host for Glue {
         }
         if let Some(world) = world {
             let preload = world.instance_preload.lock().unwrap_or_else(|e| e.into_inner()).take();
-            crate::instance_draw::frame_with_preload(preload);
+            crate::instance_draw::frame_with_preload(preload, Some(mem));
         } else if incursion {
             // No current world yet. Retire the last map's bodies without
             // starting first-use reads ahead of the BSP's material set.

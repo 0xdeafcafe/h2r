@@ -274,6 +274,26 @@ fn havok_part(m: &dyn GuestMemory, f: &Figures, marks: &Marks) -> Value {
     })
 }
 
+fn effect_pool(m: &dyn GuestMemory, pool: sim_effects::drops::Pool) -> Option<ArrayHead> {
+    let header = m.u32(pool.global()).ok().filter(|h| *h != 0)?;
+    ArrayHead::read(m, header)
+}
+
+/// Read the live header independently of the configured capacity. A missing
+/// array must stay distinguishable from an empty one.
+fn effects(m: &dyn GuestMemory, p: &mut Peaks, g: &Game) -> Value {
+    let mut rows = json!({});
+    for (pool, declined) in sim_effects::drops::all() {
+        let head = effect_pool(m, pool);
+        let marks = head.as_ref().map(|a| note_array(p, g, pool.name(), a));
+        let mut row = array(head.as_ref(), marks);
+        row["declined"] = json!(declined);
+        row["retail_limit"] = json!(pool.retail());
+        rows[pool.name()] = row;
+    }
+    rows
+}
+
 /// `sim.pools`' answer.
 fn pools(m: &dyn GuestMemory, p: &mut Peaks, g: &Game) -> Value {
     let f = Figures::read(m);
@@ -325,6 +345,10 @@ fn pools(m: &dyn GuestMemory, p: &mut Peaks, g: &Game) -> Value {
         "components": components,
         "havok": havok_part(m, &f, &marks),
         "cluster_lists": clusters,
+        "effects": effects(m, p, g),
+        "ai": crate::ai::pools(m, p, g),
+        "path_search": crate::ai::path_search(sim_ai::stats::path_search()),
+        "path_state": crate::ai::path_state(sim_ai::stats::path_state()),
     })
 }
 
@@ -352,7 +376,14 @@ pub fn install(agent: &Agent) {
         ctx.reader.with_guest(&mut |m| {
             let m: &dyn GuestMemory = m;
             let f = Figures::read(m);
-            peaks::with(|p| note(m, &f, p, &game));
+            peaks::with(|p| {
+                note(m, &f, p, &game);
+                for pool in sim_effects::drops::Pool::ALL {
+                    if let Some(head) = effect_pool(m, pool) {
+                        note_array(p, &game, pool.name(), &head);
+                    }
+                }
+            });
         });
     });
 }
@@ -404,6 +435,10 @@ mod tests {
     fn an_empty_guest_answers_nulls_not_a_fault() {
         let (mut p, g) = (Peaks::new(), Game::default());
         let v = pools(&FakeGuest::new(), &mut p, &g);
+        assert_eq!(v["effects"].as_object().unwrap().len(), 7);
+        assert!(v["effects"]["particle"]["capacity"].is_null());
+        assert!(v["effects"]["particle"]["declined"].is_u64());
+        assert!(v["ai"].is_array() && v["path_search"]["full_nodes"].is_u64());
         assert!(v["objects"]["capacity"].is_null() && v["objects"]["heap"]["size"].is_null());
         assert!(v["objects"]["heap"]["largest_free_block"].is_null());
         assert!(v["objects"]["raise"]["extra_bytes"].is_null());

@@ -32,6 +32,7 @@ use native_render::model_gpu::{BuiltLight, Lighting};
 use crate::built_light::{self, Item, Key};
 
 mod formation;
+mod lamp;
 pub(crate) use formation::ground as incursion_ground;
 
 // The blue byte of the existing vertex light stream. Channels 1..=8
@@ -162,6 +163,7 @@ fn built_groups(
                 terrain_frequency: None,
                 built: None,
                 lights: Vec::new(),
+                lamp: None,
                 formation: bodies::Formation { spans, ..Default::default() },
                 depth_offset: Some(instance_models::DEPTH_OFFSET),
             }, ranges))
@@ -486,10 +488,10 @@ static BUILT: Mutex<Option<((u64, u64, bool), Vec<(&'static str, InstanceGroup)>
 /// the renderer draws them. The sun is the world's, as the frame's sun pass
 /// last noted it; the ambient the level's objects'.
 pub fn frame() {
-    frame_with_preload(None);
+    frame_with_preload(None, None);
 }
 
-pub(crate) fn frame_with_preload(preload: Option<Preload>) {
+pub(crate) fn frame_with_preload(preload: Option<Preload>, mem: Option<&dyn guest_layout::GuestMemory>) {
     instances::consumers().set_drawn(true);
     let (rev, all) = instances::latest();
     let to_sun = native_render::glamour::sun();
@@ -599,6 +601,12 @@ pub(crate) fn frame_with_preload(preload: Option<Preload>) {
         &pieces,
         &mut out,
     );
+    if incursion {
+        let lamp = mem.and_then(lamp::player);
+        for group in out.iter_mut().filter(|g| g.built.is_some()) {
+            group.lamp = lamp;
+        }
+    }
     bodies::publish_instances(out);
 }
 

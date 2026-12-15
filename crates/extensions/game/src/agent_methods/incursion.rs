@@ -79,6 +79,8 @@ struct Plan {
     traversal: bool,
     #[serde(default)]
     native: Option<native::Intent>,
+    #[serde(default)]
+    flyover: i8,
 }
 
 #[derive(Debug, Deserialize)]
@@ -143,10 +145,13 @@ impl Plan {
     }
 
     fn check(&self) -> Result<(), RpcError> {
+        if !(-1..=1).contains(&self.flyover) || (self.flyover != 0 && self.native.is_none()) {
+            return Err(invalid("flyover needs native crews and direction -1, 0 or 1"));
+        }
         if let Some(intent) = self.native {
             intent.check(self)?;
         }
-        if !(1..=4).contains(&self.squad_size) || self.arrivals.len() > 4 {
+        if (self.native.is_none() && !(1..=4).contains(&self.squad_size)) || self.arrivals.len() > 4 {
             return Err(invalid(
                 "squad_size must be 1..4 with at most four arrivals",
             ));
@@ -648,7 +653,7 @@ impl Encounter {
         }
         let native_started = if let Some(n) = &mut self.native {
             let was_active = n.activated;
-            n.advance(m, calls)?;
+            n.advance(m, calls, tick)?;
             if self.stopped || !n.activated {
                 return Ok(());
             }
@@ -998,7 +1003,7 @@ pub(super) fn install(agent: &Agent, calls: Shared) {
         let result = ctx.with_guest(|m| {
             if e.stopped {
                 if let Some(n) = &mut e.native {
-                    n.advance(m, &calls).map_err(unavailable)?;
+                    n.advance(m, &calls, tick).map_err(unavailable)?;
                 }
                 return Ok(());
             }

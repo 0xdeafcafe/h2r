@@ -330,7 +330,7 @@ impl Feature for NativeMapWork {
         });
         if needs_bsp {
             b.render_row(hooks::render_rows::At::Start, hooks::Kind::ObserveBefore, "native_bsp_publish", |rt, _| {
-                    crate::native_world::begin_frame();
+                    crate::native_world::begin_frame(&*rt.memory());
                     crate::native_world::load_active_bsp(&*rt.memory());
                 })
                 .context_only();

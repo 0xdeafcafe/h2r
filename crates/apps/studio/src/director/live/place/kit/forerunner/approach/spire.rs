@@ -4,7 +4,7 @@
 use super::super::{BED, FLOOR, Face, Hull, Kit, Layout, MASS, PANEL, SLOT, Section};
 
 impl Layout {
-    pub(super) fn spire(&self, kit: &mut Kit) {
+    pub(in super::super) fn spire(&self, kit: &mut Kit) {
         let at = [89., 0., self.ground_height(89., 0.) - BED];
         let mut foot = Section::default();
         let mut crown = Section::default();

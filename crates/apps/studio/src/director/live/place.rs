@@ -97,16 +97,23 @@ pub(super) struct Place {
 }
 
 pub(super) fn canyon() -> Result<Place, String> {
-    Layout {
-        index: 0,
-        x: 0.,
-        len: CANYON,
-        design: Design {
-            exit: Exit::Pass,
-            ..Design::default()
-        },
+    Layout::start(Design { exit: Exit::Pass, ..Design::default() }).solve()
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Opening {
+    Facility,
+    Terrace,
+    Beach,
+    Alpine,
+}
+
+pub(super) fn opening(design: Design) -> Result<Place, String> {
+    if design.shape.is_none() || design.section.is_some() {
+        return Err("opening requires shape and no destination section".into());
     }
-    .solve()
+    Layout::start(design).solve()
 }
 
 pub(super) fn build(index: u32, design: &Design) -> Result<Place, String> {
@@ -129,6 +136,19 @@ struct Layout {
 }
 
 impl Layout {
+    fn start(design: Design) -> Self {
+        Self { index: 0, x: 0., len: CANYON, design }
+    }
+
+    fn opening(&self) -> Option<Opening> {
+        (self.index == 0 && self.design.shape.is_some()).then_some(match (self.design.exit, self.design.scale) {
+            (Exit::Tunnel, Scale::Compact) => Opening::Facility,
+            (Exit::Tunnel, Scale::Wide) => Opening::Terrace,
+            (Exit::Pass, Scale::Compact) => Opening::Alpine,
+            (Exit::Pass, Scale::Wide) => Opening::Beach,
+        })
+    }
+
     fn destination(index: u32, design: Design) -> Self {
         Self {
             index,
@@ -233,7 +253,8 @@ impl Layout {
             arrivals,
             waypoints,
             alternative,
-            shape: self.design.shape,
+            // Only destinations have the shaped fork and crossing.
+            shape: if canyon { None } else { self.design.shape },
             to_deck,
             report: Value::Null,
         };
@@ -250,6 +271,10 @@ impl Layout {
             "patches":result.patches.len(),"instances":result.instances.len(),"gate":result.gate,
             "webs":result.webs,
         });
+        if let Some(opening) = self.opening() {
+            result.report["opening"] = json!(opening);
+            result.report["design"] = json!(self.design);
+        }
         if let Some(predictions) = self.experimental_roof_finishes() {
             result.report["experimental_roof_finishes"] = json!(predictions);
         }

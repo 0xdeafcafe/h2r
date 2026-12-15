@@ -91,7 +91,7 @@ pub trait Host: Send + Sync {
     fn retire_bsp(&self) {}
 
     /// Publish completed worker resources before the frame draws its views.
-    fn begin_frame(&self) {}
+    fn begin_frame(&self, _mem: &dyn GuestMemory) {}
 
     /// Starts the shared BSP load once the scene binds its world palettes.
     fn load_bsp(&self, _mem: &dyn GuestMemory, _bsp: u32) -> bool {
@@ -189,9 +189,9 @@ pub(crate) fn retire_bsp() {
     if let Some(host) = host { host.retire_bsp(); }
 }
 
-pub(crate) fn begin_frame() {
+pub(crate) fn begin_frame(mem: &dyn GuestMemory) {
     let host = HOST.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    if let Some(host) = host { host.begin_frame(); }
+    if let Some(host) = host { host.begin_frame(mem); }
 }
 
 /// Both a scene base layer and the dynamic light pass can be the first

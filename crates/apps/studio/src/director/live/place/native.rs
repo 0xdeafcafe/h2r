@@ -190,9 +190,9 @@ pub(super) fn verify(place: &Place) -> Result<Value, String> {
     let stores = bind(4, below)?;
     let [crew, defender] = incursion::posts(&quads).map(|p| floor(place, p));
     bind(2, crew)?;
-    for post in incursion::defenders(defender) {
+    for (i, post) in incursion::defenders(defender).into_iter().enumerate() {
         let at = floor(place, post);
-        bind(3, at)?;
+        bind(incursion::defender_surface(i), at)?;
         if let Some(item) = place.instances.iter().find(|i| {
             i.hulls
                 .iter()

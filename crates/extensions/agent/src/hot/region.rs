@@ -4,6 +4,7 @@
 
 mod navigation;
 pub use navigation::{Walk, walk};
+pub use pathfind::incursion::{LANDING_GUARDS, MAX_DEFENDERS, defenders};
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};

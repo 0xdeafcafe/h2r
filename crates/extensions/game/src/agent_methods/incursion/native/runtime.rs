@@ -182,7 +182,12 @@ impl Job {
             let spot = ::firefight::Spot::from_world(
                 point,
                 Some(0.),
-                Some(if i == 0 { 0. } else { std::f32::consts::PI }),
+                // The climbing patrol approaches the crest from the west.
+                Some(if (1..=LANDING_GUARDS).contains(&i) {
+                    std::f32::consts::PI
+                } else {
+                    0.
+                }),
             )
             .map_err(|e| e.to_string())?;
             let p = Placement {

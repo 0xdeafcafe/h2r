@@ -290,6 +290,20 @@ fn passage_response(d: &Design, history: &[Design], signals: [f32; 6]) -> f32 {
         + 0.12 * travel * sky
 }
 
+static FIT: OnceLock<fit::Policy> = OnceLock::new();
+
+// At spawn travel is neutral and no objective has been visited. Reuse
+// the learned shelter and span heads with a separate slot-zero stream.
+pub(in crate::director::live) fn opening(seed: u32, attempt: u32) -> (Design, Value) {
+    let mut x = context([0.5, 0.5, 0.5, 0., 0., 0.], &[]);
+    let mut rng = Stream((u64::from(seed) << 32) | u64::from(attempt));
+    vary(&mut x, &mut rng);
+    let scores = FIT.get_or_init(fit::train).predict(&x);
+    let mut design = decode(&scores, 0, None).design;
+    design.section = None;
+    (design, json!({"seed":seed,"attempt":attempt,"head_scores":scores}))
+}
+
 #[allow(clippy::too_many_arguments)]
 fn select(
     seed: u32,
@@ -301,7 +315,6 @@ fn select(
     last_task: Option<Sequence>,
     strategy: Strategy,
 ) -> (Plan, Value) {
-    static FIT: OnceLock<fit::Policy> = OnceLock::new();
     let policy = FIT.get_or_init(fit::train);
     // At 0.6 wu over the centre line the common lower banks in
     // forerunner::passage sit at ±7.4 wu. Use their fixed cross-section

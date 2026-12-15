@@ -37,6 +37,9 @@ struct Frame {
     // Its shape: x how far the wire leads the fill, y the light panels'
     // width, z the noise on the front, w how far ground rises into place.
     reveal_shape: vec4<f32>,
+    lamp_origin: vec4f, // world origin, cutoff distance (zero disables)
+    lamp_axis: vec4f,   // forward, slope of the cone
+    lamp_colour: vec4f, // scaled RGB, distance where fading starts
 };
 
 struct Instance {
@@ -492,6 +495,17 @@ fn fs_main(v: V, @builtin(front_facing) front: bool) -> Out {
         e = e + frame.bounce.rgb * max(0.5 - 0.5 * n.z, 0.0);
         e = e * v.light.r + frame.sun.rgb * live.rgb * facing * live.a;
         lit = live_expose(e) * 2.0;
+    }
+    if (frame.lamp_origin.w > 0.0) {
+        let ray = v.world - frame.lamp_origin.xyz;
+        let axis = normalize(frame.lamp_axis.xyz);
+        let axial = dot(ray, axis);
+        if (axial > 0.0 && axial < frame.lamp_origin.w) {
+            let radius = 0.05 + axial * frame.lamp_axis.w;
+            let spot = 1.0 - smoothstep(0.65 * radius, radius, length(ray - axial * axis));
+            let fade = 1.0 - smoothstep(frame.lamp_colour.w, frame.lamp_origin.w, axial);
+            lit += frame.lamp_colour.rgb * (spot * fade * max(0.0, dot(n, -normalize(ray))));
+        }
     }
     var c = mix(base.rgb * lit, v.highlight.rgb, v.highlight.a);
     let mode = frame.depth.w;
