@@ -619,7 +619,7 @@ fn the_layers_draw_in_the_games_order() {
 /// with no centre before every other, ties in the set's order.
 #[test]
 fn transparents_draw_back_to_front() {
-    let k = |n: u32| (Owner::Cluster(n), 0u8);
+    let k = |n: u32| (Owner::Cluster(n), 0u32);
     let centres = HashMap::from([
         (k(0), [1.0, 0.0, 0.0]),
         (k(1), [5.0, 0.0, 0.0]),
@@ -641,7 +641,7 @@ fn transparents_draw_back_to_front() {
 /// and material, with how many.
 #[test]
 fn unbound_layer_parts_are_named() {
-    let part = |n: u32, m: u16| ((Owner::Cluster(n), 0u8), (0, 6, None, m));
+    let part = |n: u32, m: u16| ((Owner::Cluster(n), 0u32), (0, 6, None, m));
     let plan = StaticLayer {
         parts: vec![part(0, 4), part(1, 4), part(2, 7)],
         ..Default::default()

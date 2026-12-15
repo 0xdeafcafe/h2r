@@ -1,8 +1,13 @@
 //! The vehicle update `efde0`, its gate `f1320` and its contact reset
 //! `f06c0` as typed entries (docs/engine/sim-objects/object-update.md, "Typed guest
 //! callouts"; slice K4 of docs/engine/sim-world/sim-world-design.md), replacing the
-//! register-level bodies of `engine::sim_objects::vehicle`, and the pose
-//! channels `f0760` and `f06e0` ([`pose`]).
+//! register-level bodies of `engine::sim_objects::vehicle`, the pose
+//! channels `f0760` and `f06e0` ([`pose`]), and the vehicle physics types
+//! `f1cd0` and `f1f80` with the contact solver `2056e0`
+//! (`sim_objects::vehicle_physics::{f1cd0, f1f80, solve}`, which the
+//! update's kernels also call directly). The solver calls the contact
+//! forces kernel `vehicle_physics::forces` directly, so its callees
+//! (`crate::sim_vehicle_forces::GUEST_CALLS`) are this row's too.
 //!
 //! The kernels are `sim_objects::vehicle::{update, gate, reset_contacts}`;
 //! [`VehicleCalls`] is the live host. The object walk runs against the guest
@@ -234,8 +239,16 @@ pub const GUEST_CALLS: &[u32] = &[
     vehicle_gather::addr::NORMALIZE,
     vehicle_gather::addr::ROW_FINISH,
     vehicle_gather::addr::ROW_PLACE,
-    points::VEHICLE_TREAD_UPDATE.base,
-    points::VEHICLE_WHEEL_UPDATE.base,
+    vehicle_physics::f1cd0::addr::ENGINE_LOAD,
+    vehicle_physics::f1cd0::addr::ENGINE,
+    vehicle_physics::f1cd0::addr::GEAR_POWER,
+    vehicle_physics::f1cd0::addr::FRACTION,
+    vehicle_physics::f1cd0::addr::CONTACTS,
+    vehicle_physics::f1cd0::addr::AFTER,
+    vehicle_physics::f1cd0::addr::FMOD,
+    vehicle_physics::f1f80::addr::BEFORE,
+    vehicle_physics::f1f80::addr::MATRIX,
+    vehicle_physics::f1f80::addr::COMPOSE,
     vehicle_physics::f2360::addr::UNIT_SCALE,
     vehicle_physics::f2360::addr::INVERT,
     vehicle_physics::f2360::addr::MULTIPLY,
@@ -248,7 +261,9 @@ pub const GUEST_CALLS: &[u32] = &[
     vehicle_physics::f4800::addr::TIMER_TEST,
     vehicle_physics::f4800::addr::FRACTION,
     vehicle_physics::f4800::addr::PRODUCT,
-    points::VEHICLE_CONTACT_SOLVE.base,
+    vehicle_physics::solve::addr::PRODUCT,
+    vehicle_physics::solve::addr::TRANSPOSE,
+    vehicle_physics::solve::addr::IMPULSE,
     vehicle_effects::addr::MARKERS,
     vehicle_effects::addr::SWEEP,
     vehicle_effects::addr::CONE,
@@ -868,49 +883,57 @@ impl VehicleHost for VehicleCalls {
     }
 
     async fn physics(&mut self, body: &mut ObjectRecord, object: u32, kind: u16, cell: f32) {
+        // Each type is a kernel over guest memory
+        // (`sim_objects::vehicle_physics`), the body flushed before and read
+        // again after; its guest callees go below the scratch frame, and
+        // each ends in the contact solver `2056e0`, a kernel it calls
+        // directly. A kernel that writes its stack arguments' slots (`f1cd0`,
+        // `f1f80`, the solver) enters below the words retail's call would
+        // push, written there first, so the update's frame keeps its bytes.
         let buffer = self.s(CONTACTS);
         let target = self.u32_at(JUMP_TABLE + 4 * u32::from(kind));
-        let c = match target {
-            0xf007f => GuestCall::new(points::VEHICLE_TREAD_UPDATE.base).ebx(object).args([buffer]),
-            0xf0090 => GuestCall::new(points::VEHICLE_WHEEL_UPDATE.base).args([object, buffer]),
-            0xf00a0 => {
-                // `f2360`: the kernel over guest memory
-                // (`sim_objects::vehicle_physics::f2360`), the body flushed
-                // before and read again after; the solver `2056e0` it ends
-                // in is its one guest call with the matrix leaves.
-                self.flush(body);
-                let entry = self.scratch.base;
+        if target == 0xf00e9 {
+            // Type 2: no physics of its own.
+            return;
+        }
+        let base = self.scratch.base;
+        let push = |host: &Self, words: &[u32]| {
+            let entry = base.wrapping_sub(4 * words.len() as u32 + 4);
+            host.put(entry.wrapping_add(4), words);
+            entry
+        };
+        self.flush(body);
+        match target {
+            0xf007f => {
+                let entry = push(&*self, &[buffer]);
                 let mut rt = Rt::new(&self.cx, entry);
-                vehicle_physics::f2360::f2360(&mut rt, entry, object, buffer).await;
-                self.reload(body);
-                return;
+                vehicle_physics::f1cd0::f1cd0(&mut rt, entry, object, buffer).await;
+            }
+            0xf0090 => {
+                let entry = push(&*self, &[object, buffer]);
+                let mut rt = Rt::new(&self.cx, entry);
+                vehicle_physics::f1f80::f1f80(&mut rt, entry, object, buffer).await;
+            }
+            0xf00a0 => {
+                let mut rt = Rt::new(&self.cx, base);
+                vehicle_physics::f2360::f2360(&mut rt, base, object, buffer).await;
             }
             0xf00b0 => {
-                // `f3010`: the kernel over guest memory
-                // (`sim_objects::vehicle_physics::f3010`), as `f2360`.
-                self.flush(body);
-                let entry = self.scratch.base;
-                let mut rt = Rt::new(&self.cx, entry);
-                vehicle_physics::f3010::f3010(&mut rt, entry, object, buffer, cell.to_bits()).await;
-                self.reload(body);
-                return;
+                let mut rt = Rt::new(&self.cx, base);
+                vehicle_physics::f3010::f3010(&mut rt, base, object, buffer, cell.to_bits()).await;
             }
             0xf00c5 => {
-                // `f4800`: the kernel over guest memory
-                // (`sim_objects::vehicle_physics::f4800`), as `f2360`.
-                self.flush(body);
-                let entry = self.scratch.base;
-                let mut rt = Rt::new(&self.cx, entry);
-                vehicle_physics::f4800::f4800(&mut rt, entry, object, buffer).await;
-                self.reload(body);
-                return;
+                let mut rt = Rt::new(&self.cx, base);
+                vehicle_physics::f4800::f4800(&mut rt, base, object, buffer).await;
             }
-            0xf00d5 => GuestCall::new(points::VEHICLE_CONTACT_SOLVE.base).args([object, buffer, 0, 0, 0]),
-            // Type 2: no physics of its own.
-            0xf00e9 => return,
+            0xf00d5 => {
+                let entry = base.wrapping_sub(0x18);
+                let mut rt = Rt::new(&self.cx, entry);
+                vehicle_physics::solve::pushed(&mut rt, entry, [object, buffer, 0, 0, 0]).await;
+            }
             other => unimplemented!("vehicle: type {kind}'s jump table entry {other:#x} is none of the cases of efde0"),
-        };
-        self.on(body, "vehicle type physics", c).await;
+        }
+        self.reload(body);
     }
 
     async fn f6010(&mut self, body: &mut ObjectRecord, object: u32) {
@@ -1464,20 +1487,61 @@ pub async fn reset_entry(cx: Cx) -> EntryResult {
     Ok(Ret::new(buffer, 0))
 }
 
-/// The points whose register-level bodies this replaces.
-pub const REPLACED: [&points::Point; 5] = [
+/// `f1cd0 (object: ebx; contacts: stack 0)`; `ret 4`: the kernel
+/// `vehicle_physics::f1cd0` over guest memory, its guest callees below its
+/// frame.
+pub async fn tread_entry(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let buffer = cx.arg(0)?;
+    let mut rt = Rt::new(&cx, e.esp);
+    let eax = vehicle_physics::f1cd0::f1cd0(&mut rt, e.esp, e.ebx, buffer).await;
+    Ok(Ret::new(eax, 4))
+}
+
+/// `f1f80 (object: stack 0, contacts: stack 1)`; `ret 8`: the kernel
+/// `vehicle_physics::f1f80`.
+pub async fn wheel_entry(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let (object, buffer) = (cx.arg(0)?, cx.arg(1)?);
+    let mut rt = Rt::new(&cx, e.esp);
+    let eax = vehicle_physics::f1f80::f1f80(&mut rt, e.esp, object, buffer).await;
+    Ok(Ret::new(eax, 8))
+}
+
+/// `2056e0 (object, contacts, fraction, force, torque: stack 0 to 4)`;
+/// `ret 14h`: the kernel `vehicle_physics::solve`.
+pub async fn solve_entry(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let args = [cx.arg(0)?, cx.arg(1)?, cx.arg(2)?, cx.arg(3)?, cx.arg(4)?];
+    let [object, buffer, fraction, force, torque] = args;
+    let mut rt = Rt::new(&cx, e.esp);
+    let eax = vehicle_physics::solve::solve(&mut rt, e.esp, object, buffer, fraction, force, torque).await;
+    Ok(Ret::new(eax, 0x14))
+}
+
+/// The points whose register-level bodies this replaces, and the vehicle
+/// physics functions the update's kernels call directly.
+pub const REPLACED: [&points::Point; 8] = [
     &points::VEHICLE_UPDATE,
     &points::VEHICLE_UPDATE_GATE,
     &points::VEHICLE_CONTACTS_RESET,
     &points::VEHICLE_POSE_CHANNELS,
     &points::VEHICLE_POSE_CALLBACK,
+    &points::VEHICLE_TREAD_UPDATE,
+    &points::VEHICLE_WHEEL_UPDATE,
+    &points::VEHICLE_CONTACT_SOLVE,
 ];
 
+/// This module's row in the typed entry registry (`crate::typed_entries`).
+pub const TYPED: crate::typed_entries::TypedEntries = crate::typed_entries::TypedEntries {
+    entries: &[(LABEL, &REPLACED)],
+    calls: &[GUEST_CALLS, pose::GUEST_CALLS, crate::sim_vehicle_forces::GUEST_CALLS],
+    install,
+};
+
 pub(crate) fn install(b: &mut Builder) {
-    b.calls_guest_slice(GUEST_CALLS);
-    b.calls_guest_slice(pose::GUEST_CALLS);
     // No arm of any of them runs its guest body: a case a kernel cannot
-    // make panics by name, and the callees are declared above.
+    // make panics by name, and the callees are declared in [`TYPED`].
     b.raw()
         .implement_async(&points::VEHICLE_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(update_entry(cx)) })
         .replaces_guest();
@@ -1498,6 +1562,15 @@ pub(crate) fn install(b: &mut Builder) {
         .implement_async(&points::VEHICLE_POSE_CALLBACK, LABEL, |cx| -> EntryFuture {
             Box::pin(pose::callback_entry(cx))
         })
+        .replaces_guest();
+    b.raw()
+        .implement_async(&points::VEHICLE_TREAD_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(tread_entry(cx)) })
+        .replaces_guest();
+    b.raw()
+        .implement_async(&points::VEHICLE_WHEEL_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(wheel_entry(cx)) })
+        .replaces_guest();
+    b.raw()
+        .implement_async(&points::VEHICLE_CONTACT_SOLVE, LABEL, |cx| -> EntryFuture { Box::pin(solve_entry(cx)) })
         .replaces_guest();
 }
 
@@ -1522,6 +1595,10 @@ mod physics_tests;
 mod delete_tests;
 #[cfg(test)]
 mod type_tests;
+#[cfg(test)]
+mod solve_tests;
+#[cfg(test)]
+mod forces_tests;
 
 /// A stepped vehicle's contact hold for one mass point
 /// ([`VehicleCalls::step_material_effect`]): its kind (13 rolling, 14

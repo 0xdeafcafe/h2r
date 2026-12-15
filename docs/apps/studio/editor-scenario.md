@@ -14,9 +14,12 @@ shown while no map is open) opens it, unless the open map has unsaved edits
 (the guard asks). **File > Export map...** asks for the path of a whole
 `.map` export, a copy (`Action::ExportMap`): Save keeps its destination.
 The base map stays untouched. **Save** writes the edit target's package
-(tag edits and level geometry; placements are no edit line, so Save names
-them as not saved and opens Export map, `App::save_to_edit_target`) and **Open package...** opens a map package in
-`<data>/maps` (scenario-editor.md §5, [maps.md](../../formats/content/maps.md) §8).
+(tag edits and level geometry; placements and a tag change no edit line
+says, such as a curve's data bytes, are not, so Save names them as not
+saved, keeps the map unsaved and opens Export map, `App::save_to_edit_target`) and **Open package...** lists the local packages (each opens as its package
+document, as search opens it) and, with a scenario open, the map packages
+made for it in `<data>/maps` (scenario-editor.md §5,
+[maps.md](../../formats/content/maps.md) §8).
 
 ### Properties
 
@@ -40,7 +43,7 @@ its words and titles `app/props.rs`.
 
 | Part | What it does |
 |---|---|
-| Header | Kind glyph and a readable title: the hill and corner, the teleporter channel with its sender and receiver counts, the team's flag or bomb, the spawn's team, the item and its respawn, else the script name or palette name. The caption gives the team and `<Block> #index`. **<** and **>** step through the kind (one placement selected), wrapping. Frame puts it in view; Copy copies the whole selection |
+| Header | Kind glyph and a readable title: the hill and corner, the teleporter channel with its sender and receiver counts, the team's flag or bomb, the spawn's team, the item and its respawn, else the script name or palette name. The title and caption wrap rather than cut; when the title does not fit beside the tools, the tools take their own line under it. The caption gives the team and `<Block> #index`. **<** and **>** step through the kind (one placement selected), wrapping. Frame puts it in view; Copy copies the whole selection |
 | Label column | The field's plain name for this kind (a flag's identifier reads Channel, Territory or Corner set by its type), its unit once (**wu**, **deg**, **s**), the schema help as the label's tooltip. Dim when the value is the map's own; bright with an accent square when edited. Click the square to put back the map's value (one undo step for the whole selection). Placements added in the session have no square. The column is 104 pt, or 45 % of a narrow panel while the value keeps 120 pt; a label that does not fit it, or a row too narrow for both, puts its value on the line under it, never cutting the label (`props::place`) |
 | Position | Three short bars with the axis colour stripe and the letter inside. The bars share one span, centred on zero, that widens fourfold when a value outgrows it (at the finest, 60 steps of half the nudge step each side). The fill is the value; the number sits in its own well at the right; double-click types one, held to the span |
 | Rotation | Roll, pitch, yaw as X, Y, Z in degrees, as the viewport's gizmo |
@@ -390,7 +393,7 @@ the shared controls (`ui/new_map_dialog.rs`):
 |---|---|
 | **Name** | the map's title; the line under the starters says where it is made (`maps/<name>/`) |
 | **Kind** | **Multiplayer** or **Campaign**, with a line of what it makes |
-| **Starter** | one tile for each starter `map.templates` lists, under the same names (**Courtyard**, **Empty**, **Weapon range**, **Incursion**), three a row; the one picked says what it is and what a map made from it holds for the kind picked |
+| **Starter** | one tile for each starter `map.templates` lists, under the same names (**Courtyard**, **Empty**, **Weapon range**, **Incursion**), all on one row when the work area has the room, else rows of equal length (2 × 2); the one picked says what it is and what a map made from it holds for the kind picked. The name, the help lines and the tiles share the row's width. On a short window the tiles and their description scroll on their own, so the line under them and the buttons stay in view |
 | **Cancel** and **Build map** | **Build map** is off until the name is a map name and the base map is there, and its tooltip says which |
 
 Studio builds Halo 2 maps as a derived package that opens ready to play

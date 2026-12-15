@@ -448,6 +448,50 @@ fn the_log_is_bounded_and_suggests_save_names() {
 
 // ---------- playlists ----------
 
+/// Blind review #35: the Playlists page with no file is the page, not an
+/// untitled document: the tab says Playlists, Save is off with the same
+/// reason as Save playlist file, and only the list shows the empty state.
+#[test]
+fn an_empty_playlists_page_is_no_document() {
+    use crate::app::panel_state::{Panel, State};
+    let mut app = App::new();
+    app.open_page("playlists").unwrap();
+    assert_eq!(app.doc_title(Doc::Playlists), "Playlists");
+    assert_eq!(app.save_action().unwrap_err(), crate::app::shell::NO_PLAYLIST_FILE);
+    let quiet = |s: State| matches!(s, State::Empty(e) if e.quiet);
+    assert!(!quiet(app.panel_state(Panel::PlaylistEntries)), "the entries ask for the file, once");
+    assert!(quiet(app.panel_state(Panel::PlaylistList)) && quiet(app.panel_state(Panel::PlaylistInspector)));
+    app.dispatch(Action::NewDefaultHopper);
+    assert_eq!(app.doc_title(Doc::Playlists), "untitled playlists");
+    assert!(app.save_action().is_ok());
+}
+
+/// Blind review #41 and #42: a playlist's receipts name it and what
+/// changed: removing it says so and how to bring it back, Undo removal
+/// does, and Undo and Redo name the field and the playlist and bring that
+/// playlist forward.
+#[test]
+fn playlist_receipts_name_the_playlist_and_the_change() {
+    let mut app = App::new();
+    app.dispatch(Action::NewDefaultHopper);
+    let last = |app: &App| app.log().last().map(|l| l.status.text().to_owned()).unwrap_or_default();
+    let was = app.hoppers.hoppers().unwrap()[0].clone();
+    app.dispatch(Action::EditPlaylist(PlaylistEdit::Clear { playlist: 0 }));
+    let said = last(&app);
+    assert!(said.starts_with("Rumble Pit: removed when the file is saved") && said.contains("Undo removal"), "{said}");
+    app.dispatch(Action::EditPlaylist(PlaylistEdit::Restore { playlist: 0 }));
+    assert_eq!(last(&app), "Rumble Pit: brought back");
+    assert_eq!(app.hoppers.hoppers().unwrap()[0], was, "back whole");
+    app.dispatch(Action::EditPlaylist(PlaylistEdit::Description { playlist: 0, text: "AB".into() }));
+    assert_eq!(last(&app), "Rumble Pit: description set");
+    app.hopper_selected = 5;
+    app.dispatch(Action::UndoIn(ToolKind::Playlists));
+    assert_eq!(last(&app), "Undid Description change in Rumble Pit");
+    assert_eq!(app.hopper_selected, 0, "the playlist it changed comes forward");
+    app.dispatch(Action::RedoIn(ToolKind::Playlists));
+    assert_eq!(last(&app), "Redid Description change in Rumble Pit");
+}
+
 fn hopper_file(t: &Temp) -> PathBuf {
     let p = t.0.join("multiplayer_hopper.dat");
     std::fs::write(&p, hopper_edit::fixture::sample().build()).unwrap();
@@ -524,6 +568,71 @@ fn quitting_asks_about_each_tool_with_unsaved_edits() {
     assert!(!app.should_quit());
     app.resolve(Answer::Discard);
     assert!(app.pending().is_none() && app.should_quit());
+}
+
+/// Blind-5 ux #5: Undo on the Skulls page takes the skull set's newest
+/// edit, never the playlist edit behind the page; with the set's history
+/// spent it reaches the playlist, names it and brings it forward. A set
+/// holding an edit it has no step for blocks Undo rather than letting a
+/// hidden step jump ahead of it.
+#[test]
+fn undo_on_skulls_takes_the_set_first_then_names_the_editor_behind() {
+    use super::game_setup::{SetupAction, skulls::SkullsEdit};
+    use super::shell::Page;
+    let t = Temp::new("undo-skulls-first");
+    let mut app = app_with(&t);
+    app.dispatch(Action::NewDefaultHopper);
+    app.hoppers.edit(|h| h[0].title = "Changed".into());
+    app.open_page("skulls").unwrap();
+    assert_eq!(app.front_page(), Page::Doc(Doc::Skulls));
+    app.dispatch(Action::GameSetup(SetupAction::Skulls(SkullsEdit::Switch { index: 11, on: true })));
+    assert_eq!(app.edit_owner(true), Some(EditOwner::Doc(Doc::Skulls)));
+    assert_eq!(app.edit_menu_text(true), "Undo in My skulls");
+    app.dispatch(Action::Undo);
+    assert!(app.game_setup.skulls.set.on.is_empty() && !app.doc_dirty(Doc::Skulls));
+    assert!(app.tool_dirty(ToolKind::Playlists), "the playlist edit is untouched");
+    assert_eq!(app.front_page(), Page::Doc(Doc::Skulls));
+    app.dispatch(Action::Redo);
+    assert_eq!(app.game_setup.skulls.set.on, ["iron"]);
+    // A name typed letter by letter is one step.
+    for name in ["W", "Wi", "Win"] {
+        app.dispatch(Action::GameSetup(SetupAction::Skulls(SkullsEdit::Name(name.into()))));
+    }
+    app.dispatch(Action::Undo);
+    assert_eq!(app.game_setup.skulls.set.name, "My skulls");
+    assert_eq!(app.game_setup.skulls.set.on, ["iron"]);
+    app.dispatch(Action::Undo);
+    assert!(!app.doc_dirty(Doc::Skulls), "the Switch went back too");
+    // An edit with no step: nothing behind the page is taken.
+    app.game_setup.skulls.set.description = Some("untracked".into());
+    assert_eq!(app.edit_owner(true), None, "the set's own edit comes before the playlist's");
+    assert!(app.edit_menu_text(true).starts_with("Nothing to undo in Skulls"), "{}", app.edit_menu_text(true));
+    app.game_setup.skulls.set.description = None;
+    // The set clean and its history spent: Undo reaches the playlist.
+    assert!(!app.doc_dirty(Doc::Skulls));
+    assert_eq!(app.edit_owner(true), Some(EditOwner::Tool(ToolKind::Playlists)));
+    app.dispatch(Action::Undo);
+    assert!(!app.tool_dirty(ToolKind::Playlists));
+    assert_eq!(app.front_page(), Page::Doc(Doc::Playlists), "the playlist comes forward");
+}
+
+/// Blind-5 ux #23: the Pending edits drawer lists an unsaved playlist,
+/// the row Quit asks about, rather than saying it holds nothing.
+#[test]
+fn the_pending_edits_drawer_lists_unsaved_documents() {
+    use super::panel_state::{Panel, State};
+    use super::pending_edits::{PendingEdit, Scope};
+    let t = Temp::new("drawer-unsaved");
+    let mut app = app_with(&t);
+    assert!(app.unsaved_rows().is_empty());
+    assert!(matches!(app.panel_state(Panel::Patches), State::Empty(_)));
+    app.dispatch(Action::NewDefaultHopper);
+    app.hoppers.edit(|h| h[0].title = "Changed".into());
+    let rows = app.unsaved_rows();
+    assert_eq!(rows.iter().map(|(e, _)| e.clone()).collect::<Vec<_>>(), app.pending_edits(Scope::Exit));
+    assert_eq!(rows[0].0, PendingEdit::Tool(ToolKind::Playlists));
+    assert_eq!(rows[0].1, "Playlists");
+    assert_eq!(app.panel_state(Panel::Patches), State::Ready);
 }
 
 // ---------- packages and Halo 1 ----------

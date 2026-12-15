@@ -1,13 +1,14 @@
 //! The unsaved-edits dialog that Quit, Restart, another map, a tab's Close
 //! (named in it) and Open show (`app/pending_edits.rs`): one row an edit, each with Save
 //! (where the list can save it) and Review, the reason a row did not save
-//! or could not be reviewed under it, then Cancel, Discard and Save all.
+//! or could not be reviewed under it, then Cancel, Discard and Save all
+//! ("Save and close" over one row), which Enter runs.
 //! Drawn inside the open unsaved-changes popup.
 
 use dear_imgui_rs::{Key, Ui};
 
 use super::controls;
-use crate::app::pending_edits::PendingEdit;
+use crate::app::pending_edits::{PendingEdit, PendingList};
 use crate::app::{Action, Answer, App, Doc};
 use crate::theme;
 
@@ -18,9 +19,23 @@ fn doing(app: &App, action: Option<&Action>) -> (String, &'static str) {
         Some(Action::Quit) => ("quitting".into(), "Discard and quit"),
         Some(Action::RestartStudio) => ("restarting".into(), "Discard and restart"),
         Some(Action::CloseDoc(Doc::Map)) => (format!("closing the scenario {}", app.doc_title(Doc::Map)), "Discard and close"),
+        // Its title is the screen shown, not the edits the close drops.
+        Some(Action::CloseDoc(Doc::Ui)) => ("closing the UI Screens tab".into(), "Discard and close"),
         Some(Action::CloseDoc(doc)) => (format!("closing the {} tab", app.doc_title(*doc)), "Discard and close"),
         Some(Action::OpenFont(_)) => ("opening another font".into(), "Discard and open"),
         _ => ("opening another map".into(), "Discard and open"),
+    }
+}
+
+/// The Discard button's words: what it drops, when that is a count of
+/// files (closing UI Screens drops every edited screen, a row each).
+fn discard_words(action: Option<&Action>, list: &PendingList, plain: &str) -> String {
+    match action {
+        Some(Action::CloseDoc(Doc::Ui)) => {
+            let n = list.edits.len();
+            format!("Discard changes to {n} screen{}", if n == 1 { "" } else { "s" })
+        }
+        _ => plain.to_owned(),
     }
 }
 
@@ -36,11 +51,17 @@ pub(super) fn draw(ui: &Ui, app: &mut App) {
         return;
     };
     let (what, discard_label) = doing(app, app.pending());
+    let discard_label = discard_words(app.pending(), &list, discard_label);
     let width = controls::dialog_width(ui, 460.0);
     let n = list.edits.len();
     let wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + width);
     ui.text(format!("{n} unsaved edit{} would be lost by {what}.", if n == 1 { "" } else { "s" }));
     ui.text_disabled("Save writes a row here; Review opens it in its editor.");
+    // What this list's saves already wrote: Cancel does not take a written
+    // file back, so the list says so.
+    for receipt in &list.saved {
+        ui.text_colored(theme::OK, format!("{} Saved {receipt}", theme::icon::CHECK));
+    }
     drop(wrap);
     let notes = list.edits.iter().filter(|e| list.failure(e).is_some() || list.review_failure(e).is_some()).count();
     let rows = list.edits.len() + notes;
@@ -88,10 +109,17 @@ pub(super) fn draw(ui: &Ui, app: &mut App) {
         return;
     }
     let none_save = list.edits.iter().all(|e| !e.saves_here()).then_some("Save these in their editors (Review)");
+    // Cancel, Discard, then the save, which Enter runs when it can
+    // (ringed); Escape is Cancel.
+    let save_label = save_label(list.edits.len(), &discard_label);
+    let enter = none_save.is_none() && controls::enter_pressed(ui);
     let answer = controls::action_group(ui, |row| {
         let cancel = row.ghost("Cancel", "pending-cancel") || ui.is_key_pressed(Key::Escape);
-        let discard = row.button(discard_label, theme::ButtonKind::Danger);
-        let save = row.primary_action_off("Save all", "pending-save-all", none_save);
+        let discard = row.button(&discard_label, theme::ButtonKind::Danger);
+        let save = row.primary_action_off(&save_label, "pending-save-all", none_save) || enter;
+        if none_save.is_none() {
+            theme::enter_ring(ui);
+        }
         if cancel {
             Some(Answer::Cancel)
         } else if discard {
@@ -107,9 +135,26 @@ pub(super) fn draw(ui: &Ui, app: &mut App) {
     }
 }
 
+/// The list's save: "Save all" over several rows; over one, the discard
+/// label's words with Save ("Save and close" beside "Discard and close").
+fn save_label(rows: usize, discard: &str) -> String {
+    match discard.strip_prefix("Discard") {
+        Some(rest) if rows == 1 => format!("Save{rest}"),
+        _ => "Save all".to_owned(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Blind-5 ux #40: one row's save says what it does with the action.
+    #[test]
+    fn one_row_saves_and_closes() {
+        assert_eq!(save_label(1, "Discard and close"), "Save and close");
+        assert_eq!(save_label(1, "Discard and quit"), "Save and quit");
+        assert_eq!(save_label(2, "Discard and close"), "Save all");
+    }
 
     /// The dialog names the tab a close takes: the scenario by its map,
     /// another tab by its title.
@@ -122,5 +167,19 @@ mod tests {
         assert_eq!(what, "closing the Game variants tab");
         assert!(doing(&app, Some(&Action::CloseDoc(Doc::Map))).0.starts_with("closing the scenario "));
         assert_eq!(doing(&app, Some(&Action::Quit)).0, "quitting");
+    }
+
+    /// Closing UI Screens names the tool, not the screen shown, and its
+    /// Discard counts the screens it drops (the blind review's finding 6).
+    #[test]
+    fn closing_ui_screens_counts_what_discard_drops() {
+        use crate::app::pending_edits::{Draft, Item};
+        let app = App::new();
+        assert_eq!(doing(&app, Some(&Action::CloseDoc(Doc::Ui))).0, "closing the UI Screens tab");
+        let row = |s: &str| PendingEdit::Draft(Draft { label: s.into(), page: None, item: Item::UiScreen { screen: s.into() } });
+        let list = PendingList { edits: vec![row("a"), row("b")], ..Default::default() };
+        let close = Action::CloseDoc(Doc::Ui);
+        assert_eq!(discard_words(Some(&close), &list, "Discard and close"), "Discard changes to 2 screens");
+        assert_eq!(discard_words(Some(&Action::Quit), &list, "Discard and quit"), "Discard and quit");
     }
 }

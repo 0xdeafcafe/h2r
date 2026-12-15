@@ -83,10 +83,16 @@ impl PartialEq for PackageMap {
     }
 }
 
-/// Why a start found no `h2` binary. It begins with [`NO_H2_MARK`], which
-/// the World's status screen reads to offer **Locate h2…** in place of a
-/// retry that cannot find it either (`ui/play/recovery.rs`).
-pub const NO_H2: &str = "no h2 binary: Locate h2… picks it (the h2 field under Advanced in the Game panel), or build it beside the editor (cargo build --release -p cli --bin h2) or install it (cargo install --path crates/apps/cli)";
+/// Why a start found no `h2` binary: one plain sentence. It begins with
+/// [`NO_H2_MARK`], which the World's status screen reads to offer
+/// **Locate h2…** in place of a retry that cannot find it either, with the
+/// commands to copy under **More** ([`H2_BUILD`], [`H2_INSTALL`];
+/// `ui/play/recovery.rs`).
+pub const NO_H2: &str = "no h2 binary: Locate h2… picks one, or build h2 beside the editor";
+/// Builds `h2` beside the editor, from a checkout.
+pub const H2_BUILD: &str = "cargo build --release -p cli --bin h2";
+/// Installs `h2` where [`find_h2`] looks, from a checkout.
+pub const H2_INSTALL: &str = "cargo install --path crates/apps/cli";
 /// How [`NO_H2`] begins.
 pub const NO_H2_MARK: &str = "no h2 binary";
 
@@ -688,12 +694,33 @@ impl Launch {
         parked.spawn_inner(log, true)
     }
 
+    /// The `--set`s an `h2` older than Studio is started without
+    /// (`play::h2_settings`), as far as its probe has answered.
+    pub fn dropped_sets(&self) -> Vec<String> {
+        let (prog, args, _) = self.command();
+        let known = super::h2_settings::known(&prog, std::time::Duration::ZERO);
+        super::h2_settings::fit(args, known.as_deref()).map(|(_, dropped)| dropped).unwrap_or_default()
+    }
+
     fn spawn_inner(&self, log: &Path, opening: bool) -> std::io::Result<OwnedChild> {
-        let (prog, mut args, env) = self.command();
+        use std::io::Write;
+        let (prog, args, env) = self.command();
+        // A `--set` the found h2 doesn't know (one older than Studio) is
+        // left out when the start can go without it, else refused in one
+        // sentence (docs/apps/studio/game-view.md, "An h2 older than Studio").
+        let known = if args.iter().any(|a| a == "--set") {
+            super::h2_settings::known(&prog, super::h2_settings::PROBE_WAIT)
+        } else {
+            None
+        };
+        let (mut args, dropped) = super::h2_settings::fit(args, known.as_deref()).map_err(std::io::Error::other)?;
         if opening {
             args.extend(["--editor-view".into(), "-".into()]);
         }
-        let out = std::fs::File::create(log)?;
+        let mut out = std::fs::File::create(log)?;
+        for set in &dropped {
+            writeln!(out, "studio: {} It starts without {set}; rebuild h2 to have it.", super::h2_settings::older(set.split('=').next().unwrap_or(set)))?;
+        }
         let err = out.try_clone()?;
         std::process::Command::new(prog)
             .args(args)

@@ -33,8 +33,12 @@
 //! them.
 //!
 //! Hooks this adds: the implementation of `EFFECT_PART_CREATE` (the only
-//! one there; `host_audit`'s observers stay outside it) and an
-//! `observe_before` on `CACHE_TAGS_LOAD` beside the other arms' resets.
+//! one there; `host_audit`'s observers stay outside it), an
+//! `observe_before` on `CACHE_TAGS_LOAD` beside the other arms' resets, the
+//! agent's observers on the effect locations, and an `observe_after` on
+//! `datum_new` (`0x16b840`) that counts the effect, light and particle
+//! arrays' refusals ([`sim_effects::drops`]): a -1 whose `edx` is one of
+//! their headers.
 
 use std::sync::{Mutex, MutexGuard};
 
@@ -573,6 +577,10 @@ const LOCATION_MAKE: Point = Point::new("EFFECT_LOCATION_MAKE", 0x0017_85c0, Sig
 /// The datum free `0x16ba40` (`eax` handle, `edx` the pool), watched for
 /// the effect locations array.
 const DATUM_FREE: Point = Point::new("datum_delete", 0x0016_ba40, Sig::Opaque, "docs/extensions/agent/agent-api-world.md");
+/// The datum allocation `0x16b840` (`edx` the array, kept; `eax` the handle,
+/// -1 when the array is full), watched for the effect, light and particle
+/// arrays' refusals ([`sim_effects::drops`]).
+const DATUM_NEW: Point = Point::new("datum_new", 0x0016_b840, Sig::Opaque, "docs/engine/sim-effects/effects-parts.md");
 /// The effect creation `0x178360` (`eax` the effect's handle).
 const EFFECT_LOCATIONS_START: Point = Point::new("EFFECT_LOCATIONS_START", 0x0017_8360, Sig::Opaque, "docs/extensions/agent/agent-api-world.md");
 /// The effects datum array's pointer.
@@ -640,8 +648,21 @@ impl Feature for SimEffectsParts {
                 });
             }
         }).context_only().optional();
+        b.raw().observe_after(&DATUM_NEW, "pool drops", |o| {
+            if o.cpu.eax != u32::MAX {
+                return;
+            }
+            let pool = {
+                let mem = o.guest();
+                sim_effects::drops::Pool::of_header(o.cpu.edx, |w| mem.u32(w).ok())
+            };
+            if let Some(pool) = pool {
+                sim_effects::drops::note(pool);
+            }
+        }).context_only().optional();
         b.raw().observe_before(&points::CACHE_TAGS_LOAD, "effect part arm: reset", |_| {
             parts().reset();
+            sim_effects::drops::reset();
             sim_effects::scene::QUEUE.lock().unwrap_or_else(|e| e.into_inner()).clear();
         });
         Ok(())
@@ -660,6 +681,8 @@ mod tests {
             registry.add(&SimEffectsParts).unwrap();
             let plan = registry.build(&Base).unwrap();
             assert!(plan.chains.contains_key(&points::EFFECT_PART_CREATE.base));
+            // The pools' refusals are watched at `datum_new`.
+            assert!(plan.chains.contains_key(&DATUM_NEW.base));
             // No observer compares the leaves: the arms are Rust's alone.
             assert!(!plan.chains.contains_key(&points::DAMAGE_AREA_APPLY.base));
         }

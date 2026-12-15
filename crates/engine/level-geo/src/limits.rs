@@ -81,19 +81,41 @@ impl Default for GeoLimits {
 pub struct GeoCaps {
     /// Render sections from the `render` block.
     pub render: bool,
-    /// The structure BSP's collision from a `collision` block.
+    /// The structure's collision BSPs, and its instanced geometry
+    /// definitions', from a `collision` block: the queries, the volume
+    /// search and its records answer a wide BSP, and the loader installs
+    /// the block.
     pub collision: bool,
-    /// Physics keys into the wide collidables.
+    /// The Rust readers of a wide hit's ids, which replace the lifted
+    /// readers of a hit record's leaf, surface and plane words. A
+    /// `collision` block needs them as well
+    /// (docs/engine/wide-geometry.md, "Admission").
+    pub hit_readers: bool,
+    /// Havok on the wide collidables: the key pass `0x1eece0` and the child
+    /// getter `0x1ef950` answer type 7 keys ([`crate::physics`]) from the
+    /// installed level and never run their lifted bodies on a wide map. A
+    /// `collision` block needs it as well: its guest BSPs are empty, so
+    /// the level shape has nothing else to collide with
+    /// (docs/engine/wide-geometry.md, "Admission").
     pub physics: bool,
     /// Decals built on wide surfaces.
     pub decals: bool,
 }
 
 impl GeoCaps {
-    /// What this build reads: the render block alone.
+    /// What this build reads: the render block, and the collision block's
+    /// queries and loader. A map that places a collision block is still
+    /// refused: its hit readers and its physics are built and not yet
+    /// checked against the game.
     pub const BUILT: Self = Self {
         render: true,
-        collision: false,
+        collision: true,
+        // Built (`sim_hit_readers`), off until their differentials against
+        // `0x10cf80` and `0x1fa3a0` have run.
+        hit_readers: false,
+        // Built (`sim_collision_bridge::mopp::wide_keys`), off until the
+        // disc polygon sweep has run and a wide twin's program keys type 7
+        // and stands a body in a game (docs/engine/wide-geometry.md, W4).
         physics: false,
         decals: false,
     };

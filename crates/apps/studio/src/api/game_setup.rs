@@ -601,7 +601,8 @@ fn variants_use(app: &mut App, p: &P) -> Reply {
     let (playlist, entry) = if p.has("playlist") || p.has("entry") {
         (p.usize("playlist")?, p.usize("entry")?)
     } else {
-        app.game_setup.variants.target.ok_or_else(|| invalid("give playlist and entry, launch, or pick an entry with variants.target"))?
+        // The entry picked, wherever moves have put it since.
+        app.variants_target().ok_or_else(|| invalid("give playlist and entry, launch, or pick an entry with variants.target"))?
     };
     app.variants_use(playlist, entry).map_err(refused)?;
     Ok(json!({"used": format!("playlist {playlist} entry {entry}")}))

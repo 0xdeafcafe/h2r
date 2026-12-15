@@ -6,8 +6,8 @@
 //! trigger_deadzone = 0.03
 //!
 //! [mouse]                   # optional
-//! look = true               # mouse motion drives the right stick
-//! sensitivity = 0.04        # stick deflection per mouse count per 1/60 s
+//! look = true               # mouse motion turns the player (input::look)
+//! sensitivity = 0.04        # direct: 0.04 * 3 = 0.12 degrees a count; stick: deflection per count per 1/60 s
 //! invert_y = false
 //!
 //! [bind]                    # control = [inputs]; omitted controls keep the defaults

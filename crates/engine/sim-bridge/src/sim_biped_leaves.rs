@@ -109,6 +109,13 @@ pub async fn airborne(cx: Cx) -> EntryResult {
     Ok(Ret::new(u32::from(biped_leaves::airborne(&b, ticks)), 0))
 }
 
+/// This module's row in the typed entry registry (`crate::typed_entries`).
+pub const TYPED: crate::typed_entries::TypedEntries = crate::typed_entries::TypedEntries {
+    entries: &[(LABEL, &REPLACED)],
+    calls: &[],
+    install,
+};
+
 pub(crate) fn install(b: &mut Builder) {
     b.raw().implement_async(&points::OBJECT_CARRIER, LABEL, |cx| -> EntryFuture { Box::pin(carrier(cx)) }).replaces_guest();
     b.raw().implement_async(&points::GAME_SECONDS_TO_TICKS, LABEL, |cx| -> EntryFuture { Box::pin(seconds_to_ticks(cx)) }).replaces_guest();

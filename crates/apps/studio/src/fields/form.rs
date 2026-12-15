@@ -283,7 +283,7 @@ pub fn bars(
         let Some((count, address)) = doc.block(tag, pair, child) else {
             continue;
         };
-        let path = format!("{prefix}{}", f.name);
+        let path = format!("{prefix}{}", crate::app::tag_api::step_name(layout, f));
         let scene = doc.scene_block(tag, pair).is_some();
         let read_only = row::reason(&f.kind, scene, refusal);
         let element = (count > 0).then(|| {
@@ -362,7 +362,7 @@ impl Cx<'_, '_> {
             .fields
             .iter()
             .filter(|f| matches!(f.kind, Kind::Block(_)))
-            .map(|f| format!("{}{}", self.prefix, f.name))
+            .map(|f| format!("{}{}", self.prefix, crate::app::tag_api::step_name(layout, f)))
             .collect();
         if !lists.is_empty() {
             self.st.expandable = Some((self.tag, self.prefix.clone(), lists));

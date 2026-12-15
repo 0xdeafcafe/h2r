@@ -3,31 +3,37 @@
 //! (docs/apps/studio/studio-redesign.md, "The document strip").
 //!
 //! The front document keeps its tab before anything else. The map's name
-//! goes first, then the words of the switches not in front, then the word
-//! of the one in front; only then is the front tab's name cut.
+//! goes first, then the words of the switches not in front one at a time
+//! from the right end, then the word of the one in front; only then is the
+//! front tab's name cut. The switches on the left keep their places as
+//! one more document opens.
 use std::ops::Range;
 
 /// The narrowest the front tab's name is cut to.
 pub(super) const MIN_FRONT: f32 = 56.0;
 
-/// Which workspace switches carry their word beside their glyph.
+/// Which workspace switches carry their word beside their glyph: the
+/// first `upto`, and the one in front while `current`. The rest are
+/// glyphs, each named by its tooltip.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Words {
-    /// Every switch: `World  Tags  Scripts  Cinematics`.
-    All,
-    /// The switch in front only; the others are glyphs.
-    Current,
-    /// Glyphs only, each named by its tooltip.
-    None,
+pub(super) struct Words {
+    pub upto: usize,
+    pub current: bool,
 }
 
 impl Words {
+    /// Glyphs only.
+    pub(super) const NONE: Words = Words { upto: 0, current: false };
+    /// The switch in front only.
+    pub(super) const CURRENT: Words = Words { upto: 0, current: true };
+
+    /// Every one of `n` switches: `World  Tags  Scripts  Cinematics`.
+    pub(super) fn all(n: usize) -> Words {
+        Words { upto: n, current: true }
+    }
+
     pub(super) fn shows(self, i: usize, current: Option<usize>) -> bool {
-        match self {
-            Words::All => true,
-            Words::Current => current == Some(i),
-            Words::None => false,
-        }
+        i < self.upto || (self.current && current == Some(i))
     }
 }
 
@@ -73,21 +79,26 @@ pub(super) fn switches_width(need: &Need, words: Words) -> f32 {
 
 /// The most the strip shows while the front tab stays on it whole.
 pub(super) fn plan(need: &Need) -> Plan {
-    let full = switches_width(need, Words::All);
+    let n = need.full.len();
+    let full = switches_width(need, Words::all(n));
     if need.note > 0.0 && full + need.note + need.all <= need.room {
-        return Plan { words: Words::All, note: true, switches: full, front_max: None };
+        return Plan { words: Words::all(n), note: true, switches: full, front_max: None };
     }
     let front = need.front.map_or(0.0, |w| w + need.more);
-    for words in [Words::All, Words::Current, Words::None] {
+    // One word at a time from the right end, so a document that needs a
+    // little room takes a little (blind-5 design #5: all ten went at once,
+    // 381 pt), then the word of the switch in front.
+    let steps = (0..=n).rev().map(|upto| Words { upto, current: true }).chain([Words::NONE]);
+    for words in steps {
         let switches = switches_width(need, words);
         let left = need.room - switches;
         if need.all <= left || front <= left {
             return Plan { words, note: false, switches, front_max: None };
         }
     }
-    let switches = switches_width(need, Words::None);
+    let switches = switches_width(need, Words::NONE);
     let front_max = need.front.map(|_| (need.room - switches - need.more).max(MIN_FRONT));
-    Plan { words: Words::None, note: false, switches, front_max }
+    Plan { words: Words::NONE, note: false, switches, front_max }
 }
 
 /// Keep the front tab on the strip when there is room for it. The list
@@ -129,36 +140,36 @@ mod tests {
     #[test]
     fn the_switch_reads_in_full_with_the_map_name_when_everything_fits() {
         let p = plan(&need(1200.0, Some(150.0), 600.0));
-        assert_eq!(p, Plan { words: Words::All, note: true, switches: 306.0, front_max: None });
+        assert_eq!(p, Plan { words: Words::all(4), note: true, switches: 306.0, front_max: None });
     }
 
     #[test]
     fn the_map_name_goes_before_the_switch_words() {
         let p = plan(&need(800.0, Some(150.0), 600.0));
-        assert_eq!((p.words, p.note), (Words::All, false));
+        assert_eq!((p.words, p.note), (Words::all(4), false));
     }
 
     #[test]
     fn neighbours_overflow_before_the_switch_loses_its_words() {
         // 306 of switch, 150 + 40 for the front tab and +n: the words stay.
         let p = plan(&need(500.0, Some(150.0), 900.0));
-        assert_eq!((p.words, p.note, p.front_max), (Words::All, false, None));
+        assert_eq!((p.words, p.note, p.front_max), (Words::all(4), false, None));
     }
 
     #[test]
     fn the_front_tab_takes_the_inactive_words_then_the_current_one() {
-        // Current: 70 + 3 * 28 + 6 = 160 of switch.
+        // World's word alone (it is in front): 70 + 3 * 28 + 6 = 160.
         let p = plan(&need(360.0, Some(150.0), 900.0));
-        assert_eq!((p.words, p.switches), (Words::Current, 160.0));
+        assert_eq!((p.words, p.switches), (Words { upto: 1, current: true }, 160.0));
         // Glyphs only: 4 * 28 + 6 = 118.
         let p = plan(&need(310.0, Some(150.0), 900.0));
-        assert_eq!((p.words, p.switches, p.front_max), (Words::None, 118.0, None));
+        assert_eq!((p.words, p.switches, p.front_max), (Words::NONE, 118.0, None));
     }
 
     #[test]
     fn the_front_name_is_cut_only_when_glyphs_are_not_enough() {
         let p = plan(&need(250.0, Some(150.0), 900.0));
-        assert_eq!(p.words, Words::None);
+        assert_eq!(p.words, Words::NONE);
         assert_eq!(p.front_max, Some(250.0 - 118.0 - 40.0));
         let p = plan(&need(150.0, Some(150.0), 900.0));
         assert_eq!(p.front_max, Some(MIN_FRONT));
@@ -167,16 +178,29 @@ mod tests {
     #[test]
     fn with_a_switch_in_front_only_the_switch_must_fit() {
         let p = plan(&need(320.0, None, 900.0));
-        assert_eq!(p.words, Words::All);
+        assert_eq!(p.words, Words::all(4));
+        // 70 + 60 + 2 * 28 + 6 = 192: the two words on the right go.
         let p = plan(&need(200.0, None, 900.0));
-        assert_eq!(p.words, Words::Current);
+        assert_eq!(p.words, Words { upto: 2, current: true });
     }
 
     #[test]
     fn with_no_switch_in_front_current_is_glyphs_only() {
         let mut n = need(250.0, Some(100.0), 900.0);
         n.current = None;
-        assert_eq!(switches_width(&n, Words::Current), switches_width(&n, Words::None));
+        assert_eq!(switches_width(&n, Words::CURRENT), switches_width(&n, Words::NONE));
+    }
+
+    /// Blind-5 design #5: a document in front that needs a little room
+    /// takes the words on the right end only; World and Tags keep theirs
+    /// and their places.
+    #[test]
+    fn one_more_document_takes_words_from_the_right_end_only() {
+        let mut n = need(400.0, Some(150.0), 900.0);
+        n.current = None;
+        let p = plan(&n);
+        assert_eq!((p.words, p.switches), (Words { upto: 2, current: true }, 192.0));
+        assert!(p.words.shows(0, None) && p.words.shows(1, None) && !p.words.shows(2, None));
     }
 
     #[test]

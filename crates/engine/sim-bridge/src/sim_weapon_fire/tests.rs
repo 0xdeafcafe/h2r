@@ -19,6 +19,7 @@ mod fire_step;
 mod fire_effects;
 mod fire_eye;
 mod fire_leaves;
+mod fire_magazine;
 mod fire_origin;
 mod fire_shots;
 mod fire_slot;

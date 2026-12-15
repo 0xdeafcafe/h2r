@@ -14,8 +14,11 @@
 //! The Cinematics page is the cinematic's history alone
 //! ([`EditOwner::Cinematic`]). The open game variant's form (the Game
 //! variants tab, or the game type page's Variants lens) is the variant's
-//! stack alone, as the font is, and the Campaigns page is its removed
-//! missions ([`EditOwner::Campaign`]).
+//! stack alone, as the font is. A document drawn over the Engine bench
+//! (Skulls, Campaigns, the game type page, Game content) is its own stack,
+//! never the Playlists tool's behind it, and while it holds unsaved edits
+//! it has no step for, nothing behind it is taken either: its newest edit
+//! comes first.
 //! Whether a direction can run, what runs and
 //! what the menu says are all this one lookup, so they cannot disagree. A
 //! dirty editor that has no step still shows in [`App::dirty_names`], and
@@ -42,10 +45,6 @@ pub enum EditOwner {
     /// Undo and Redo and the keys run the same call
     /// (`App::cinematic_history_step`).
     Cinematic,
-    /// The open campaign's removed missions, while the Campaigns page is
-    /// in front: Undo puts the last one back, as the page's Undo Remove
-    /// does. Redo has no step.
-    Campaign,
     /// A tool's stack: for the scenario, the plan draft, block-out
     /// document, edit-mode target or session in that order (the one
     /// `App::undo_redo` runs).
@@ -77,9 +76,6 @@ impl App {
         // step, and a step it lacks is off.
         if self.variant_form_in_front() {
             return vec![EditOwner::Doc(Doc::GameVariants)];
-        }
-        if self.front_page() == super::shell::Page::Doc(Doc::Campaigns) {
-            return vec![EditOwner::Campaign];
         }
         // A document in front claims the key outright.
         if let Some(doc) = self.undo_target() {
@@ -129,7 +125,6 @@ impl App {
             EditOwner::Environment => (self.environment_can_undo(true), self.environment_can_undo(false)),
             EditOwner::Font => self.font_edit.open.as_ref().map_or((false, false), |o| (o.can_undo(), o.can_redo())),
             EditOwner::Cinematic => self.cinematic_can(),
-            EditOwner::Campaign => (!self.game_setup.campaign.removed.is_empty(), false),
             EditOwner::Tool(tool) => match tool {
                 ToolKind::Scenario => {
                     if self.plan_takes_undo() {
@@ -170,11 +165,23 @@ impl App {
         // With a font open on the Fonts page, or a game variant's form in
         // front, a step it lacks is off: it never falls through to an
         // editor behind the page (undoing another document stays an
-        // explicit choice, made in that document).
-        if front.is_some() || self.fonts_in_front() || self.variant_form_in_front() {
+        // explicit choice, made in that document). Nor does it from a
+        // document page holding unsaved edits it has no step for.
+        if front.is_some() || self.fonts_in_front() || self.variant_form_in_front() || self.front_doc_unstepped() {
             return front;
         }
         self.edit_fallback(undo).into_iter().find(can)
+    }
+
+    /// The document page in front holds unsaved edits it has no step
+    /// for (a script's text, whose undo is the text's own): a step from an
+    /// editor behind it would jump ahead of its newer edits, so there is
+    /// none.
+    fn front_doc_unstepped(&self) -> bool {
+        match self.front_page() {
+            super::shell::Page::Doc(doc) => !matches!(doc, Doc::Tag(_)) && self.doc_dirty(doc),
+            _ => false,
+        }
     }
 
     /// The Fonts page is in front with a font open: Undo and Redo are the
@@ -214,12 +221,15 @@ impl App {
     /// What the owner is called to the person: the tab, the tool or the map.
     pub fn edit_owner_name(&self, owner: EditOwner) -> String {
         match owner {
+            EditOwner::Doc(Doc::Skulls) if !self.game_setup.skulls.set.name.is_empty() => self.game_setup.skulls.set.name.clone(),
+            EditOwner::Doc(Doc::Campaigns) if !self.game_setup.campaign.info.name.is_empty() => {
+                self.game_setup.campaign.info.name.clone()
+            }
             EditOwner::Doc(doc) => self.doc_title(doc),
             EditOwner::Water => "Water".into(),
             EditOwner::Environment => "Environment".into(),
             EditOwner::Font => self.font_edit.open.as_ref().map_or("Fonts", |o| o.name.as_str()).to_owned(),
             EditOwner::Cinematic => self.cinematics.selected.clone().unwrap_or_else(|| "Cinematics".to_owned()),
-            EditOwner::Campaign => self.game_setup.campaign.info.name.clone(),
             EditOwner::Tool(ToolKind::Scenario) => self.loaded_map().unwrap_or("Scenario").to_owned(),
             EditOwner::Tool(tool) => tool.title().to_owned(),
         }
@@ -245,10 +255,6 @@ impl App {
             }
             Some(EditOwner::Font) => self.font_step(!undo),
             Some(EditOwner::Cinematic) => self.run_cinematic(super::CinematicAction::Undo { redo: !undo }),
-            // The page's Undo Remove: Redo has no step, so never runs here.
-            Some(EditOwner::Campaign) => self.run_game_setup(super::game_setup::SetupAction::Campaign(
-                super::game_setup::campaign::CampaignEdit::UndoRemove,
-            )),
             Some(EditOwner::Tool(tool)) => self.undo_redo(tool, undo),
             None => self.edit_nothing(undo),
         }
@@ -272,7 +278,6 @@ impl App {
                     self.error(why);
                 }
             }
-            EditOwner::Campaign => self.focus_tab(Doc::Campaigns),
             EditOwner::Tool(tool) => self.bring_tool_forward(tool),
         }
         // A link page or Home in front still hides it: the one resolver
@@ -296,6 +301,11 @@ impl App {
     fn edit_nothing_text(&self, undo: bool) -> String {
         let verb = if undo { "undo" } else { "redo" };
         let dirty = self.dirty_names();
+        // A document page whose edits have no step says so by name.
+        let verb = match self.front_page() {
+            super::shell::Page::Doc(doc) if self.front_doc_unstepped() => format!("{verb} in {}", self.doc_title(doc)),
+            _ => verb.to_owned(),
+        };
         if dirty.is_empty() {
             format!("nothing to {verb}")
         } else {

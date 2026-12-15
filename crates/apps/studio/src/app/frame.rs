@@ -447,9 +447,12 @@ pub struct Frame {
     /// next draw clears the search, type, origin and map filters (and the
     /// Art bible mode) once.
     pub tags_show_all: bool,
-    /// Home opens on its Set up Tags page next (the Tags home's **Set up
+    /// Home opens on its Set up tag library page next (the Tags home's **Set up
     /// repository**); `ui/workspace.rs` `first_start` takes it once.
     pub home_extract: bool,
+    /// Home opens on its Disc and maps page next (Content > Games);
+    /// `ui/workspace.rs` `first_start` takes it once.
+    pub home_maps: bool,
     /// What fills the Tags home beside the tree (`app::tags_side`).
     pub side: super::tags_side::TagsSide,
     /// The layout of the fixed regions (the side panel's edge, whether it
@@ -614,10 +617,12 @@ pub enum Drawer {
     Patches,
     /// The Halo 1 and Halo 3 conversions (docs/apps/studio/imports.md).
     Imports,
+    /// The work agents left for the owner's verdict (`ui/review.rs`).
+    Review,
 }
 
 impl Drawer {
-    pub const ALL: [Drawer; 5] = [Drawer::Console, Drawer::Problems, Drawer::Jobs, Drawer::Patches, Drawer::Imports];
+    pub const ALL: [Drawer; 6] = [Drawer::Console, Drawer::Problems, Drawer::Jobs, Drawer::Patches, Drawer::Imports, Drawer::Review];
 
     pub fn id(self) -> &'static str {
         match self {
@@ -626,6 +631,7 @@ impl Drawer {
             Drawer::Jobs => "jobs",
             Drawer::Patches => "patches",
             Drawer::Imports => "imports",
+            Drawer::Review => "review",
         }
     }
 
@@ -636,6 +642,7 @@ impl Drawer {
             Drawer::Jobs => "Jobs",
             Drawer::Patches => "Pending edits",
             Drawer::Imports => "Imports",
+            Drawer::Review => "Review",
         }
     }
 

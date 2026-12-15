@@ -182,7 +182,7 @@ mod tests {
             }
             world.transparents.push(TransparentDraw {
                 owner: Owner::Cluster(7),
-                part: first_index as u8,
+                part: first_index,
                 material: u16::from(x == 3.0),
                 lightmap: None,
                 first_index,

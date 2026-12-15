@@ -354,9 +354,13 @@ fn disc_spartan_landing_dead_matches_the_retail_decode() {
     }
     let (root, raw) = convert(&g).unwrap();
     // Retail-sized resources: one 4.2 MB resource overran the guest's
-    // 4 MiB animation cache.
+    // 4 MiB animation cache before it fitted itself to the map.
     assert!(raw.len() > 1, "{} resource(s)", raw.len());
-    assert!(raw.iter().all(|(r, _)| r.len() <= ANIMATION_CACHE_MIN));
+    assert!(raw.iter().all(|(r, _)| r.len() <= ANIMATION_BLOB_MAX));
+    // A blob no cache can hold is refused, naming the animation and the bound.
+    assert!(check_blob(ANIMATION_BLOB_MAX, "g: a").is_ok());
+    let refused = check_blob(ANIMATION_BLOB_MAX + 1, "g: huge").unwrap_err().to_string();
+    assert!(refused.contains("g: huge") && refused.contains(&format!("{ANIMATION_BLOB_MAX:#x}")), "{refused}");
     assert!(root.bytes.len() == 0xbc);
     eprintln!("losses: {:?}", g.losses);
 }

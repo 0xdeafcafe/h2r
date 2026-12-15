@@ -269,7 +269,7 @@ impl Frame {
         let mem = ReadMemory(g);
         let objects = objects::array(g)
             .ok()??
-            .live(g, bots::vehicle::read::OBJECT_LIMIT)
+            .live_all(g)
             .ok()?
             .into_iter()
             .filter_map(|(h, _)| native_render::objects::read_object(&mem, h.raw()))

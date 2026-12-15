@@ -251,7 +251,11 @@ impl App {
         let source = self.session.source().cloned().ok_or("no scenario is open")?;
         let mut map = source.open().map_err(|e| e.to_string())?;
         let Some(model) = model else {
-            return Ok(geometry_edit::list(&mut map));
+            // A wide twin's counts are its `wgeo` render block's, which, like
+            // the part tables it is checked against, is in the map's own file.
+            let local = source.open().map_err(|e| e.to_string())?;
+            let mut raw = RawFiles::new(vec![(map::ResourceFile::Local, local)]);
+            return Ok(geometry_edit::list(&mut map, &mut raw));
         };
         let mut raw = RawFiles::open(&source).map_err(|e| e.to_string())?;
         geometry_edit::list_model(&mut map, &mut raw, model).map_err(|e| e.to_string())

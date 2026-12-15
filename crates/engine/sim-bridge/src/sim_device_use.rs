@@ -1,8 +1,8 @@
 //! Using a device as typed Rust over typed guest callouts
 //! (docs/engine/sim-objects/devices.md, "Slice 4"): the round reset
 //! `1073c0`, the control's press `107840`, `11b9d0` and `11ba50`, the
-//! device tests `107870` and `1078f0`, the interaction test `1516c0` and
-//! the notify `107520`.
+//! device tests `107870` and `1078f0`, the interaction test `1516c0`, the
+//! notify `107520` and the group set `1071e0`.
 //!
 //! The kernels are `sim_objects::device_use`, `async` over [`UseHost`].
 //! [`UseCalls`] is the live host: it reads and writes the body and the
@@ -13,7 +13,8 @@
 //! | Callee | Registers in (all others dead) | Out |
 //! |---|---|---|
 //! | `b7360` mark | `eax` object | `eax` |
-//! | `1071e0` group set | stack: group, value | `al` |
+//! | `baeb0` object iterator next | stack: the iterator | `eax` the body, 0 at the end |
+//! | `b58c0` effect flags | stack: effect, `0x800` | none |
 //! | `107430` group set at once | `xmm0` the value, stack: group | none |
 //! | `b8d30` marker | `ecx` 0, `ebx` the block, stack: object, name, 1 | `ax` the count |
 //! | `cafc0` view | `eax` a 12-byte block, `ecx` the unit | none |
@@ -22,7 +23,9 @@
 //!
 //! The trigger `107980` is [`crate::sim_device::DeviceCalls::trigger_eax`],
 //! the update's own. The blocks the callees take live in a frame below the
-//! entry's `ESP` that every callout reserves.
+//! entry's `ESP` that every callout reserves; the group set's iterator is
+//! its top 16 bytes, where retail's lies. The machine update runs the group
+//! set through [`UseCalls::below`], its frame under the machine's.
 
 use guest_layout::datum::layout::DATA;
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, GuestCall, Ret};
@@ -38,7 +41,8 @@ use crate::sim_device::{DEVICE_GROUPS, DeviceCalls};
 pub const LABEL: &str = "device use: typed";
 
 const MARK_CHAIN: u32 = 0x000b_7360;
-const GROUP_SET: u32 = 0x0010_71e0;
+const OBJECT_NEXT: u32 = 0x000b_aeb0;
+const EFFECT_FLAGS: u32 = 0x000b_58c0;
 const GROUP_SET_AT_ONCE: u32 = 0x0010_7430;
 const MARKER_GET: u32 = 0x000b_8d30;
 const VIEW: u32 = 0x000c_afc0;
@@ -54,22 +58,47 @@ const FRAME: u32 = 0x80;
 const VIEW_AT: u32 = 0x00;
 const MARKER_AT: u32 = 0x10;
 const RECORD_AT: u32 = 0x60;
+/// The group set's iterator: the 16 bytes under its return address.
+const ITERATOR_AT: u32 = FRAME - 0x10;
+/// Where `107980`'s entry `esp` lies under the group set's.
+const GROUP_TRIGGER_DEPTH: u32 = 0x28;
 
 /// Every guest function the entries call: the lift keeps them although the
 /// replaced bodies were their callers (docs/recompiler/emit/lift-pruning.md).
 /// The trigger's own callouts are `sim_device`'s.
-pub const GUEST_CALLS: &[u32] = &[MARK_CHAIN, GROUP_SET, GROUP_SET_AT_ONCE, MARKER_GET, VIEW, AIM, CANDIDATE];
+pub const GUEST_CALLS: &[u32] = &[MARK_CHAIN, OBJECT_NEXT, EFFECT_FLAGS, GROUP_SET_AT_ONCE, MARKER_GET, VIEW, AIM, CANDIDATE];
 
-/// The live host: the entry's `Cx` and the frame the callees' blocks live in.
+/// How a typed update reaches the small functions this lane ported (the
+/// group set here, the creature's leaves in `sim_creature`): as their Rust
+/// kernels (play), or as guest calls, for a differential whose lifted
+/// update still calls them and stubs them on both sides.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Leaves {
+    Rust,
+    Guest,
+}
+
+/// The live host: the entry's `Cx`, the frame the callees' blocks live in
+/// and how far the frame's top lies under the entry's `ESP`.
 pub struct UseCalls {
     cx: Cx,
     frame: Scratch,
+    depth: u32,
 }
 
 impl UseCalls {
     pub fn new(cx: Cx) -> Self {
         let frame = Scratch::new(&cx, FRAME);
-        UseCalls { cx, frame }
+        UseCalls { cx, frame, depth: 0 }
+    }
+
+    /// A host whose frame's top lies `depth` (rounded up to 16) under the
+    /// entry's `ESP`, so a caller's frame above it stays whole: the machine
+    /// update's group set.
+    pub fn below(cx: Cx, depth: u32) -> Self {
+        let depth = depth.next_multiple_of(16);
+        let frame = Scratch { base: cx.entry().esp.wrapping_sub(depth + FRAME), bytes: depth + FRAME };
+        UseCalls { cx, frame, depth }
     }
 
     fn read<T>(&self, what: &str, addr: u32, f: impl FnOnce(&dyn guest_layout::memory::GuestMemory) -> Result<T, MemFault>) -> T {
@@ -101,8 +130,14 @@ impl UseHost for UseCalls {
     fn set_u32(&mut self, addr: u32, v: u32) {
         self.write(addr, &v.to_le_bytes());
     }
+    fn set_u16(&mut self, addr: u32, v: u16) {
+        self.write(addr, &v.to_le_bytes());
+    }
     fn peek_u32(&self, addr: u32) -> u32 {
         self.cx.read(|m| m.u32(addr)).unwrap_or(0)
+    }
+    fn iterator(&self) -> u32 {
+        self.frame.at(ITERATOR_AT)
     }
 
     fn object_array(&self) -> u32 {
@@ -137,7 +172,21 @@ impl UseHost for UseCalls {
     }
 
     async fn group_set(&mut self, group: u32, value: f32) -> u32 {
-        self.go("device use group set 1071e0", GuestCall::new(GROUP_SET).args([group, value.to_bits()])).await
+        u32::from(device_use::group_set(self, group, value).await)
+    }
+
+    async fn object_next(&mut self, iterator: u32) -> u32 {
+        self.go("device use object next baeb0", GuestCall::new(OBJECT_NEXT).args([iterator])).await
+    }
+
+    async fn attach_effect(&mut self, effect: u32, flags: u32) {
+        self.go("device use effect flags b58c0", GuestCall::new(EFFECT_FLAGS).args([effect, flags])).await;
+    }
+
+    async fn group_trigger(&mut self, object: u32, field: u32) -> u32 {
+        let body = self.object_body(object);
+        let mut device = DeviceCalls { cx: self.cx.clone(), object, body };
+        device.trigger_eax(object, field, self.depth + GROUP_TRIGGER_DEPTH).await
     }
 
     async fn group_set_immediate(&mut self, group: u32, value: f32) {
@@ -266,8 +315,24 @@ async fn control_prompt_entry(cx: Cx) -> EntryResult {
     Ok(Ret::new(eax, 0))
 }
 
+/// `1071e0 (group: stack 0, value: stack 1) -> al`; `ret 8`. A value
+/// clamped is stored over its own argument first, as retail does. The
+/// `eax` above `al` is a leftover no caller reads; 0 here.
+async fn group_set_entry(cx: Cx) -> EntryResult {
+    let (group, value) = (cx.arg(0)?, f32::from_bits(cx.arg(1)?));
+    let at = cx.entry().esp.wrapping_add(8);
+    let mut h = UseCalls::new(cx);
+    let clamped = device_use::clamp_unit(value);
+    if clamped.to_bits() != value.to_bits() {
+        h.set_u32(at, clamped.to_bits());
+    }
+    let al = device_use::group_set(&mut h, group, value).await;
+    Ok(Ret::new(u32::from(al), 8))
+}
+
 /// The points whose register-level bodies this replaces.
-pub const REPLACED: [&points::Point; 10] = [
+pub const REPLACED: [&points::Point; 11] = [
+    &points::DEVICE_GROUP_SET,
     &points::DEVICE_ROUND_RESET,
     &points::CONTROL_PRESS,
     &points::CONTROL_TOUCH,
@@ -280,8 +345,15 @@ pub const REPLACED: [&points::Point; 10] = [
     &points::CONTROL_PROMPT,
 ];
 
+/// This module's row in the typed entry registry (`crate::typed_entries`).
+pub const TYPED: crate::typed_entries::TypedEntries = crate::typed_entries::TypedEntries {
+    entries: &[(LABEL, &REPLACED)],
+    calls: &[GUEST_CALLS],
+    install,
+};
+
 pub(crate) fn install(b: &mut Builder) {
-    b.calls_guest_slice(GUEST_CALLS);
+    b.raw().implement_async(&points::DEVICE_GROUP_SET, LABEL, |cx| -> EntryFuture { Box::pin(group_set_entry(cx)) }).replaces_guest();
     b.raw().implement_async(&points::DEVICE_ROUND_RESET, LABEL, |cx| -> EntryFuture { Box::pin(round_reset_entry(cx)) }).replaces_guest();
     b.raw().implement_async(&points::CONTROL_PRESS, LABEL, |cx| -> EntryFuture { Box::pin(control_press_entry(cx)) }).replaces_guest();
     b.raw().implement_async(&points::CONTROL_TOUCH, LABEL, |cx| -> EntryFuture { Box::pin(control_touch_entry(cx)) }).replaces_guest();
@@ -297,3 +369,6 @@ pub(crate) fn install(b: &mut Builder) {
         .replaces_guest();
     b.raw().implement_async(&points::CONTROL_PROMPT, LABEL, |cx| -> EntryFuture { Box::pin(control_prompt_entry(cx)) }).replaces_guest();
 }
+
+#[cfg(test)]
+mod tests;

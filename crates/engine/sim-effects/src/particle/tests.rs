@@ -5,7 +5,7 @@ use super::records::{Emitter, Image, NONE, Particle, System, flag, system_flag};
 use super::emitter::{BirthEvent, Ground, Interface, Tail};
 use super::shape::Retail;
 use super::stepper::{Env as StepEnv, Place, Scene, Stepper, SystemSpec, TICK};
-use super::table::{ParticleStore, ParticleTable, Shared, lock};
+use super::table::{EMITTERS, PARTICLES, ParticleLimits, ParticleStore, ParticleTable, Shared, lock};
 use super::update::{self, Call, Env, include_in_bounds};
 
 #[derive(Default)]
@@ -439,4 +439,74 @@ fn a_freed_particle_keeps_its_body_and_only_its_salt_clears() {
     assert_eq!(&after[..2], &[0, 0], "the salt clears");
     assert_eq!(&after[2..], &want[2..], "the body, edits included, is not zeroed");
     assert_ne!(&after[2..], &vec![0u8; size as usize - 2][..]);
+}
+
+#[test]
+fn the_default_table_is_retails_and_the_stepper_holds_more() {
+    assert_eq!(ParticleLimits::default(), ParticleLimits::RETAIL);
+    assert_eq!(
+        ParticleTable::new().limits(),
+        ParticleLimits { particles: 1024, emitters: 256, systems: 128, locations: 256 }
+    );
+    assert_eq!(Stepper::new().table().limits(), ParticleLimits::RAISED);
+}
+
+/// A raised table hands out the handles a retail one does, in its order,
+/// and goes on past retail's count; a full pool refuses and counts it.
+#[test]
+fn a_raised_table_allocates_past_retail_with_retails_handles_below_it() {
+    let n = ParticleLimits::RETAIL.particles;
+    let mut retail = ParticleTable::new();
+    let mut raised = ParticleTable::with_limits(ParticleLimits::RAISED);
+    let a: Vec<Handle> = (0..n).map(|_| retail.particles.alloc(Particle::default()).unwrap()).collect();
+    let b: Vec<Handle> = (0..n + 16).map(|_| raised.particles.alloc(Particle::default()).unwrap()).collect();
+    assert_eq!(a[..], b[..n as usize]);
+    assert!(b.iter().enumerate().all(|(i, h)| usize::from(h.index()) == i));
+    assert_eq!(retail.particles.alloc(Particle::default()), None);
+    assert_eq!((retail.particles.dropped(), raised.particles.dropped()), (1, 0));
+    // Each pool counts its own refusals.
+    for _ in 0..=ParticleLimits::RETAIL.systems {
+        retail.systems.alloc(System::default());
+    }
+    assert_eq!((retail.systems.dropped(), retail.emitters.dropped()), (1, 0));
+    // A save and restore keeps every handle; the counts are not state.
+    let back = raised.decode(ParticleTable::VERSION, &raised.encode()).unwrap();
+    assert_eq!(back.limits(), ParticleLimits::RAISED);
+    assert!(b.iter().all(|&h| back.particles.get(h).is_some()));
+    assert_eq!(back.particles.dropped(), 0);
+}
+
+/// A guest particle array larger than retail's is read and written at its
+/// own size; an array not made is retail's, empty.
+#[test]
+fn a_guest_array_past_retails_size_imports_and_scatters_whole() {
+    use guest_layout::{FlatRam, MemMut};
+    const HEADER: u32 = 0x0052_0000;
+    const BITMAP: u32 = 0x0052_0100;
+    const DATA: u32 = 0x0052_1000;
+    let capacity = ParticleLimits::RETAIL.particles + 100;
+    let mut ram = FlatRam::new(0x0051_0000, 0x10_0000);
+    let w = |ram: &mut FlatRam, at: u32, v: &[u8]| ram.write_bytes(at, v).unwrap();
+    w(&mut ram, PARTICLES, &HEADER.to_le_bytes());
+    w(&mut ram, HEADER, &0x6170u16.to_le_bytes());
+    w(&mut ram, HEADER + 0x20, &(capacity as i32).to_le_bytes());
+    w(&mut ram, HEADER + 0x24, &(Particle::SIZE as i32).to_le_bytes());
+    w(&mut ram, HEADER + 0x40, &0xe170u16.to_le_bytes());
+    w(&mut ram, HEADER + 0x44, &DATA.to_le_bytes());
+    w(&mut ram, HEADER + 0x48, &BITMAP.to_le_bytes());
+    let mut t = ParticleTable::import(&ram).unwrap();
+    assert_eq!(t.particles.capacity(), capacity);
+    assert_eq!(t.emitters.capacity(), ParticleLimits::RETAIL.emitters);
+    let made: Vec<Handle> =
+        (0..capacity).map(|i| t.particles.alloc(Particle { age: i as f32, ..Particle::default() }).unwrap()).collect();
+    assert_eq!(t.particles.alloc(Particle::default()), None);
+    assert_eq!(t.particles.dropped(), 1);
+    t.scatter(&mut ram).unwrap();
+    let back = ParticleTable::import(&ram).unwrap();
+    assert_eq!(back.encode(), t.encode());
+    assert_eq!(back.particles.get(made[capacity as usize - 1]).unwrap().age, (capacity - 1) as f32);
+    // The emitters' global is still 0: nothing was written for it.
+    let mut word = [0u8; 4];
+    guest_layout::Mem::read_bytes(&ram, EMITTERS, &mut word).unwrap();
+    assert_eq!(word, [0; 4]);
 }

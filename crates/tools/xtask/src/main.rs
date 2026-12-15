@@ -3,6 +3,7 @@
 //! "Gates"). See README.md beside this crate.
 
 mod builds;
+mod census_slots;
 mod crate_graph;
 mod crate_table;
 mod docs_check;
@@ -55,6 +56,10 @@ Commands:
   docs-move  move docs pages by scripts/docs-pathmap.tsv and repoint every
              citation: `--only PREFIX | --pages FILE | --all [--apply]`
              definitions; `--check` only says whether the file is stale
+  census-slots  the instructions in the retail image that hard-code the object
+             pool or physics component counts beside their globals, as TSV
+             (`--xbe PATH`, `--pruned PATH`, `--md PATH`, `--function ADDR`;
+             docs/engine/sim-objects/notes/2026-12-15-slot-count-census.md)
 
 Options:
   --base <rev>       compare against the merge base with <rev> (default origin/master)
@@ -175,8 +180,9 @@ fn main() {
 }
 
 /// The repository commands (`crate-graph`, `crate-table`, `docs-check`,
-/// `docs-move`) take their own flags and read the tree directly, so they run
-/// before the test runner's option parsing and its `cargo metadata`. The exit
+/// `docs-move`, `census-slots`) take their own flags and read the tree or the
+/// image directly, so they run before the test runner's option parsing and
+/// its `cargo metadata`. The exit
 /// code, or `None` when `args` name another command.
 fn repo_command(args: &[String]) -> Option<i32> {
     let (command, rest) = args.split_first()?;
@@ -185,6 +191,7 @@ fn repo_command(args: &[String]) -> Option<i32> {
         "crate-table" => crate_table::run,
         "docs-check" => docs_check::run,
         "docs-move" => docs_move::run,
+        "census-slots" => census_slots::run,
         _ => return None,
     };
     let code = match docs_check::repo_root().and_then(|root| handler(&root, rest)) {

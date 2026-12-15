@@ -50,19 +50,33 @@ pub struct Segment {
     pub plane: u32,
 }
 
-/// The surface a hit accepted, as R `+0..+0x18` records it.
+/// The surface a hit accepted, as R `+0..+0x18` records it, with its ids
+/// at 32 bits (docs/engine/wide-geometry.md, "Ids at the guest boundary").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Hit {
     /// `+0`: the entry fraction of the leaf segment.
     pub fraction: u32,
-    /// `+4`: the guest address of the crossed plane.
+    /// `+4`: the guest address of the crossed plane. A wide BSP has no
+    /// guest planes, so it is 0 there: read [`Hit::crossed`] from
+    /// [`Bsp::planes`]. No address is ever made from a wide index.
     pub plane_addr: u32,
+    /// The crossed plane's index, sign-extended as the context's `+0x24`
+    /// holds it ([`Outcome::plane`] at the hit).
+    pub crossed: u32,
     /// `+8`: the leaf the surface was looked up in.
     pub leaf: u32,
     /// `+0xc`: the surface index.
     pub surface: u32,
-    /// `+0x10`: the surface's plane word, sign-extended (bit 15 flips).
+    /// `+0x10`: the surface's plane word, sign-extended (bit 15 flips),
+    /// packed by [`boundary::plane_word`]. On a wide BSP ([`Bsp::is_wide`])
+    /// it is 0, the word a live hull's hit leaves: the guest gets no
+    /// surface plane word there, and the ids are [`Hit::surface_plane`]
+    /// and [`Hit::flip`].
     pub plane: u32,
+    /// The surface's plane index.
+    pub surface_plane: u32,
+    /// The surface lies on its plane flipped (the guest's bit 15).
+    pub flip: bool,
     /// `+0x14`, `+0x15`, `+0x16`.
     pub flags: u8,
     pub breakable: u8,
@@ -181,6 +195,27 @@ pub mod context {
 }
 
 impl Outcome {
+    /// What R and the context show the guest of a walk on a wide BSP
+    /// (docs/engine/wide-geometry.md, "Ids at the guest boundary"): a hit
+    /// keeps its fraction, flags and material, and has no plane address,
+    /// leaf, surface, plane word or breakable index (`+4` 0, `+8` and `+0xc`
+    /// none, `+0x10` 0, `+0x15` 0); the context's crossed plane is none.
+    /// Each names guest BSP memory a wide BSP does not have, and no lifted
+    /// caller of C or D reads one after a level walk (the census in
+    /// docs/engine/notes/2026-12-14-geometry-id-sinks.md). The leaf list
+    /// and the previous leaf stay: a leaf names the structure's own leaf
+    /// table, which the guest keeps.
+    pub fn hide_wide_ids(&mut self) {
+        if let Some(h) = &mut self.hit {
+            h.plane_addr = 0;
+            h.leaf = NONE;
+            h.surface = NONE;
+            h.plane = 0;
+            h.breakable = 0;
+        }
+        self.plane = NONE;
+    }
+
     /// The context fields the caller reads after the walk.
     pub fn write_context<E>(
         &self,
@@ -475,12 +510,27 @@ impl<G: GuestRead> Walk<'_, G> {
                 let skip = (surface.flags & 2 != 0 && bits & 8 != 0)
                     || (surface.flags & 8 != 0 && bits & 0x10 != 0);
                 if !skip {
+                    // The guest's 15-bit word exists only for a guest BSP,
+                    // whose planes it was widened from, so it always fits.
+                    let plane = if self.bsp.is_wide() {
+                        0
+                    } else {
+                        boundary::plane_word(surface.plane, surface.flipped())?
+                    };
+                    let plane_addr = if self.bsp.is_wide() {
+                        0
+                    } else {
+                        self.bsp.plane_addr(self.out.plane)
+                    };
                     self.out.hit = Some(Hit {
                         fraction: t0,
-                        plane_addr: self.bsp.plane_addr(self.out.plane),
+                        plane_addr,
+                        crossed: self.out.plane,
                         leaf: lookup,
                         surface: s,
-                        plane: boundary::plane_word(surface.plane, surface.flipped())?,
+                        plane,
+                        surface_plane: surface.plane,
+                        flip: surface.flipped(),
                         flags: surface.flags,
                         breakable: surface.breakable,
                         material: surface.material,

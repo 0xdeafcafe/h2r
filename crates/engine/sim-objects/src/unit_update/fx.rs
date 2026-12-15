@@ -9,11 +9,14 @@ use x87::abi::{self, X87Abi, arith_op, src_kind, unary_op};
 /// The control word the game thread runs under.
 const CONTROL: u16 = 0x027f;
 
+/// A step the model refuses is a gap at its call site: the stack keeps what the
+/// model left and the step goes on.
+#[track_caller]
 fn ok(code: u32) {
-    assert!(
-        code & abi::status::MASK == abi::status::OK,
-        "unit_update: the x87 model does not take this step ({code:#x})"
-    );
+    if code & abi::status::MASK != abi::status::OK {
+        let at = std::panic::Location::caller();
+        logging::gap!((), "unit_update fx ({at}): the x87 model does not take this step ({code:#x})");
+    }
 }
 
 /// An x87 stack.
@@ -26,6 +29,10 @@ impl Fx {
     /// `fld dword`.
     pub(crate) fn fld(&mut self, v: f32) {
         ok(abi::ld_f32(&mut self.0, v.to_bits()));
+    }
+    /// `fild dword`.
+    pub(crate) fn fild(&mut self, v: i32) {
+        ok(abi::ld_int(&mut self.0, i64::from(v)));
     }
     /// `fld st(i)`.
     pub(crate) fn fld_st(&mut self, i: u32) {
@@ -211,6 +218,15 @@ pub(crate) fn normalise(v: [f32; 3], small: f32) -> ([f32; 3], f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A step the model refuses is a gap that returns, not a panic.
+    #[test]
+    fn a_refused_step_is_a_gap_not_a_panic() {
+        ok(abi::status::UNMODELLED);
+        ok(abi::status::MF);
+        ok(abi::status::SUPPRESS);
+        ok(abi::status::OK);
+    }
 
     #[test]
     fn acos_domain_preserves_nan_payload_and_stack() {

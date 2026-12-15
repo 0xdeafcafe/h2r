@@ -554,6 +554,9 @@ struct LinkRow {
     note: Option<String>,
     tip: String,
     target: LinkTarget,
+    /// The links this row stands for: the same tag through the same field
+    /// is one row ([`merge_same`]).
+    times: usize,
 }
 
 /// One kind of link, with the count the Index or graph has for it.
@@ -585,10 +588,25 @@ fn index_rows(groups: &[Value], edges: &[&str], doc: &TagDoc) -> (usize, Vec<Lin
                 note,
                 tip: target.to_string(),
                 target: LinkTarget::Node(target),
+                times: 1,
             });
         }
     }
     (count, rows)
+}
+
+/// One row for the links that reach the same tag through the same field
+/// (the same tip): the row counts them instead of repeating its line.
+fn merge_same(rows: Vec<LinkRow>) -> Vec<LinkRow> {
+    let mut out: Vec<LinkRow> = Vec::with_capacity(rows.len());
+    for row in rows {
+        if let Some(same) = out.iter_mut().find(|r| r.tip == row.tip) {
+            same.times += row.times;
+        } else {
+            out.push(row);
+        }
+    }
+    out
 }
 
 /// The graph's rows: each target and the field the link goes through. An
@@ -606,6 +624,7 @@ fn disc_rows(links: &[disc::DiscLink], incoming: bool) -> Vec<LinkRow> {
                 tag: l.tag,
                 field: if incoming { l.focus.clone() } else { None },
             },
+            times: 1,
         })
         .collect()
 }
@@ -662,7 +681,11 @@ fn links(ui: &Ui, app: &mut App, st: &mut TagsUi, address: &Address, tag: TagId,
     let groups: Vec<LinkGroup> = kinds
         .into_iter()
         .filter(|(_, _, (count, rows))| *count > 0 || !rows.is_empty())
-        .map(|(id, label, (count, rows))| LinkGroup { id, label, count: count.max(rows.len()), rows })
+        .map(|(id, label, (count, rows))| {
+            let rows = merge_same(rows);
+            let listed = rows.iter().map(|r| r.times).sum::<usize>();
+            LinkGroup { id, label, count: count.max(listed), rows }
+        })
         .collect();
     if groups.is_empty() {
         let none = if st.links.as_ref().is_some_and(|(_, d)| d.is_some()) {
@@ -702,18 +725,20 @@ fn links(ui: &Ui, app: &mut App, st: &mut TagsUi, address: &Address, tag: TagId,
     }
     let mut open = None;
     for g in groups.iter().filter(|g| st.links_only.is_none_or(|id| id == g.id)) {
-        theme::list_caption(ui, &format!("{} {}", g.label, g.count));
+        // The chip above carries the total: the caption names the kind.
+        theme::list_caption(ui, g.label);
         let all = st.links_only.is_some() || st.links_open.contains(g.id);
         let shown = if all { g.rows.len() } else { g.rows.len().min(rows) };
         for (i, row) in g.rows[..shown].iter().enumerate() {
             let row_id = format!("{}-{i}", g.id);
             let _id = ui.push_id(row_id.as_str());
+            let label = link_label(ui, row, g.rows.iter().filter(|r| r.name == row.name).count() > 1);
             let tree = theme::TreeRow {
                 depth: 0,
                 open: None,
                 selected: false,
                 icon: Some(row.glyph),
-                label: &row.name,
+                label: &label,
                 note: row.note.as_deref(),
                 trailing: None,
             };
@@ -739,13 +764,29 @@ fn links(ui: &Ui, app: &mut App, st: &mut TagsUi, address: &Address, tag: TagId,
         {
             st.links_open.insert(g.id);
         }
-        if all && g.count > g.rows.len() {
-            ui.text_disabled(format!("{} more not listed", g.count - g.rows.len()));
+        let listed = g.rows.iter().map(|r| r.times).sum::<usize>();
+        if all && g.count > listed {
+            ui.text_disabled(format!("{} more not listed", g.count - listed));
         }
     }
     let Some((i, group, beside, keep)) = open else { return };
     let Some(row) = groups.iter().find(|g| g.id == group).and_then(|g| g.rows.get(i)) else { return };
     open_link(app, address, &row.target, beside, keep, actions);
+}
+
+/// A Links row's label: the name, with how many links it stands for. A
+/// name that repeats in its kind is shortened first so the field beside
+/// it (`attachments[1].type`), the one thing that tells the rows apart,
+/// keeps its room (`theme::tree_row` drops a note that does not fit).
+fn link_label(ui: &Ui, row: &LinkRow, repeated: bool) -> String {
+    let name = if row.times > 1 { format!("{} \u{d7}{}", row.name, row.times) } else { row.name.clone() };
+    let Some(note) = row.note.as_deref().filter(|_| repeated) else {
+        return name;
+    };
+    // `tree_row` at depth 0: 28 pt for the gutter and glyph, 8 at the
+    // right, and 6 between the label and its note.
+    let room = ui.content_region_avail()[0] - 36.0 - theme::caption_width(ui, note) - 6.0;
+    theme::fit(ui, &name, room.max(0.0))
 }
 
 /// Open a Links row: in a tab beside the front one, a kept tab, or the
@@ -1001,8 +1042,8 @@ pub(in crate::ui) fn search_row(ui: &Ui, st: &mut TagsUi, id: TagId, width: f32)
     let lists = st.panel.expandable(id);
     let label = filter_label(&settings);
     let menu_w = super::controls::menu_width(ui, &label);
-    super::interact::find_here(ui, super::interact::Panel::Fields);
-    crate::theme::search(ui, "##field-search", "Search fields", &mut settings.search, (width - menu_w).max(120.0));
+    let find = super::interact::find_asked(super::interact::Panel::Fields);
+    crate::theme::search_focus(ui, "##field-search", "Search fields", &mut settings.search, (width - menu_w).max(120.0), find);
     ui.same_line();
     let mut expand = None;
     if let Some(_menu) = super::controls::menu(

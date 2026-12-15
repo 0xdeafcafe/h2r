@@ -74,11 +74,19 @@ move, resize or retype its widgets.
   - **Selected**: the selected widget's rectangle as numbers you can
     type, its text, its font, justification and colour, **Copy JSON**
     (the widget as the agent API gives it), **Revert widget**,
-    **Revert screen** and **Save**. Our screens save into the checkout
-    the editor was started from (`content/ui/screens/<name>.yaml`);
-    outside a checkout Save is refused. When a file changes on disk the
-    screen reloads it, unless you have unsaved edits to it, in which
-    case it says so. A retail screen's edits are changes to your
+    **Revert screen** and **Save**. Text you type counts as an unsaved
+    edit straight away: Enter or clicking away makes it an edit, Esc
+    puts the widget's text back, and Save, Undo, closing and picking
+    another widget or screen take what the field shows. Our screens save
+    into the checkout the editor was started from
+    (`content/ui/screens/<name>.yaml`), with **Save** or File > Save;
+    outside a checkout Save is off and the edits stay in memory. When a
+    file changes on disk the screen reloads it, unless you have unsaved
+    edits to it, in which case it says so and **Revert screen** takes the
+    file's version. Closing the tab or quitting lists each edited screen
+    file with its own **Save**; the tab's title names an edited screen
+    when another is shown, and the list on the left marks it. A retail
+    screen's edits are changes to your
     `mainmenu` map (open it first), saved with the map. A picture has
     **Generate image...** ([Generating an image](#generating-an-image)).
     Some widgets
@@ -177,8 +185,10 @@ for the corresponding agent methods.
 The **Review** panel lists what agents left for you: a picture for a
 bitmap, a screen, a tag, or a sketch read, each with a title and the
 agent's note. It is
-a tab of the bottom dock in every scope, beside **Log** and
-**Problems**, and Go to anything opens it as **Review**. Agents add to it
+the **Review** tab of the drawer under the page in every scope, beside
+**Console** and **Problems**, so it never covers the World or a column.
+An item an agent or the Chat opens shows it, and Go to anything opens it
+as **Review**. Agents add to it
 with `review.add` and `image.generate`'s `review`
 ([Reviews](../agent-api/agent-api-media.md#reviews)).
 

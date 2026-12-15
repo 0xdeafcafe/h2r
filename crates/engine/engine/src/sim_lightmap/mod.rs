@@ -22,6 +22,9 @@
 //!   (`0x001697c0`, natively), its structure hit `0x0014ac60` and its
 //!   hit on an object whose render model has lighting blocks
 //!   `0x0014a8e0`, the sky `0x000d1a30`;
+//! - [`decal`]: the decal shade `0x000d47d0` over the store, through
+//!   [`object`]'s structure hit and the sample `0x000d16d0`
+//!   ([`sample::lightmap_sample`]);
 //! - [`answer`]: the `0x000d1e10` hook's body, for every caller;
 //! - [`record_call`]: the `0x0003ddd0` hook's body, for every caller
 //!   ([`crate::render::object_lighting::record`]);
@@ -42,6 +45,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
 pub mod bundle;
+pub mod decal;
 pub mod object;
 pub mod sample;
 pub mod store;

@@ -246,7 +246,9 @@ the window and the API stay one path.
 - **UI screen edits.** `api/ui_edit.rs` registers `UiEdit` for the
   `ui.*` edit methods over `Action::UiEdit` (`app/ui_screens/edit.rs`),
   the same edits the canvas makes. Our screens' edits change their YAML
-  docs and `ui.save` writes the sources named in the checkout’s UI package; a retail screen's
+  docs and `ui.save` writes the sources named in the checkout’s UI package (text typed into
+  the window's field and not entered, which `ui.edits` reports as `typed`, is made an edit
+  first); a retail screen's
   are tag writes on the open `mainmenu` map, undone with it and saved by
   `doc.save`. Each edit answers with the widget and the checks' findings
   on the edited view; `ui.animate` writes a transition's filmstrip PNG
@@ -687,7 +689,7 @@ refused edit changes nothing, even when the call made several.
 | `variants.set` | `name?`, `settings?` `{id or title: number, bool or choice label}` | edits the open variant, every change or none, and answers `{open, file}` |
 | `variants.save` | `replace?` | writes `<data>/game-variants/<name>.h2variant`; when that file holds a different variant it is kept and this one is saved as a copy under a free name (renamed to match), unless `replace`; `REFUSED` with none open, no name or a setting the game rejects; answers `{path, name}` |
 | `variants.use` | `playlist` and `entry` (from 0), or `launch`; none of the three uses the entry `variants.target` picked | gives a playlist entry the record, or saves and starts it in Launch |
-| `variants.target` | `playlist` and `entry` (from 0), or `clear` | the playlist entry the page gives the variant to, as the entry dialog picks it; answers `target` and the `entries` of the open playlist file; `REFUSED` for an entry it lacks |
+| `variants.target` | `playlist` and `entry` (from 0), or `clear` | the playlist entry the page gives the variant to, as the entry dialog picks it, held by the entry's key so moves never turn it into another entry; answers `target` (its row now, and a label with playlist, row, map and variant) and the `entries` of the open playlist file; `REFUSED` for an entry it lacks |
 | `variants.picker` | `which` (`builtin` or `entry`), `open` | shows or closes the Start from a built-in variant dialog or the entry dialog; with no `open` the state `{builtin, entry}`; the entry dialog is `REFUSED` with no playlist file open |
 | `game_content.list` | `search?`, `kind?` (`game-type`, `script`, `variant`, `map-variant`, `film`) | Game content: `shown`, `pick`, `focus` and `rows` (`id`, `kind`, `title`, `source`, `settings`, `checks`, `ok`, `usage`, `game_type`, `map_mode`, `actions`) |
 | `game_content.open` | `id?`, `action?` (`edit-script`, `edit-variants`, `map-setup`, `playtest`, `open`), `discard?` | with no `id` shows Game content; else runs the action (default the row's first); `UNSAVED` when it would replace a changed script or variant, unless `discard`; answers `{said, front, game_type, lens}` |

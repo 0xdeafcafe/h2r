@@ -211,8 +211,68 @@ fn active_drawer(app: &App) -> Option<Drawer> {
 #[derive(Clone, Copy)]
 enum EmptyBench {
     OpenScenario,
-    /// Home's Set up Tags page: no tags tree to list.
+    /// Home's Set up tag library page: no tags tree to list.
     SetUpTags,
+    /// The open level's tags, which need no library.
+    BrowseLevel,
+    /// A recent tag, from Pick a tag.
+    OpenTag(map::TagId),
+}
+
+/// Recent tags Pick a tag lists at most.
+const RECENT_SHOWN: usize = 5;
+
+/// Whether the bench draws an empty state: the Tags tab with no tag open
+/// draws its one state there and the list beside stays quiet
+/// (`ui::library::draw`).
+pub(super) fn bench_is_empty(app: &App) -> bool {
+    bench_of(app) == Bench::Empty
+}
+
+/// The Tags tab's state with no tag open, centred: title, hint and its
+/// actions, the primary first; Pick a tag lists the recent tags under it.
+/// What was pressed.
+fn tags_empty(ui: &Ui, app: &App, state: &crate::app::tags_side::TagsEmpty) -> Option<EmptyBench> {
+    use crate::app::tags_side::{EmptyAction, TagsEmpty};
+    let glyph = theme::type_glyph::tags_home().0;
+    let title = state.title();
+    if *state == TagsEmpty::PickTag {
+        let recent: Vec<map::TagId> = app.saved_tags(true).into_iter().take(RECENT_SHOWN).collect();
+        if recent.is_empty() {
+            theme::empty_state(ui, glyph, &title, &state.hint(false));
+            return None;
+        }
+        // The title and the rows as one block, a third of the way down.
+        let [x0, y0] = ui.cursor_pos();
+        ui.set_cursor_pos([x0, y0 + (ui.content_region_avail()[1] * 0.3).max(0.0)]);
+        theme::empty_inline(ui, glyph, &title, &state.hint(true), None);
+        let doc = app.shown_tags();
+        let room = ui.content_region_avail()[0];
+        let w = room.min(280.0);
+        let x = ui.cursor_pos()[0] + ((room - w) * 0.5).max(0.0);
+        let mut picked = None;
+        for id in recent {
+            ui.set_cursor_pos([x, ui.cursor_pos()[1]]);
+            let text = crate::fields::row::reference_text(doc, id.0);
+            if ui.selectable_config(format!("{text}###tags-recent-{}", id.0)).size([w, 0.0]).build() {
+                picked = Some(id);
+            }
+        }
+        return picked.map(EmptyBench::OpenTag);
+    }
+    let acts = state.actions();
+    let labels: Vec<&str> = acts.iter().map(|(l, _)| l.as_str()).collect();
+    let hint = state.hint(false);
+    if labels.is_empty() {
+        theme::empty_state(ui, glyph, &title, &hint);
+        return None;
+    }
+    let height = ui.content_region_avail()[1];
+    theme::empty_state_actions(ui, glyph, &title, &hint, &labels, Some(height)).map(|i| match acts[i].1 {
+        EmptyAction::OpenLevel => EmptyBench::OpenScenario,
+        EmptyAction::SetUpLibrary => EmptyBench::SetUpTags,
+        EmptyAction::BrowseLevel => EmptyBench::BrowseLevel,
+    })
 }
 
 /// The workspace uses the repository layout when the global browser is
@@ -1027,7 +1087,11 @@ impl Studio {
                 // The prompt follows what the sidebar shows: the art
                 // bible's list, tags not there yet, or the tag tree.
                 let bible = self.library.showing_bible();
-                let missing = self.library.tags_missing();
+                let level = app.loaded_map().map(|m| (m.to_owned(), app.shown_tags().tags().len()));
+                let state = crate::app::tags_side::TagsEmpty::of(
+                    level.as_ref().map(|(m, n)| (m.as_str(), *n)),
+                    self.library.library(),
+                );
                 let pressed = window
                     .build(|| {
                         if no_map && !repository(app) {
@@ -1040,32 +1104,18 @@ impl Studio {
                             )
                             .then_some(EmptyBench::OpenScenario)
                         } else if bible {
-                            theme::empty_state(ui, theme::icon::IMAGE, "No card open", "Click a card or an article in the list to read it.");
+                            // An empty list says why here, once; a pick is asked for
+                            // only while there is a row to pick.
+                            match self.library.bible_empty().map(super::states::split_what) {
+                                Some((title, hint)) => theme::empty_state(ui, theme::icon::SEARCH, title, &hint),
+                                None => theme::empty_state(ui, theme::icon::IMAGE, "No card open", "Click a card or an article in the list to read it."),
+                            }
                             None
-                        } else if missing == Some(true) {
-                            theme::empty_state(ui, theme::icon::FILE, "Building the tag index", "Tags open here once it is read.");
-                            None
-                        } else if missing == Some(false) {
-                            theme::empty_state_action(
-                                ui,
-                                theme::icon::FILE,
-                                "No tags yet",
-                                "Extract the tags from a Halo 2 source to browse them here.",
-                                "Set up Tags\u{2026}",
-                            )
-                            .then_some(EmptyBench::SetUpTags)
                         } else {
-                            // With no index there is nothing to select: the
-                            // list beside says why and offers Set up Tags.
-                            let hint = if !repository(app) || app.index_now().is_some() {
-                                "Select a folder to browse its contents or a tag to inspect it."
-                            } else if app.index_status()["state"] == "building" {
-                                "Tags open here once the index is built."
-                            } else {
-                                "Tags open here once the list beside has them."
-                            };
-                            theme::empty_state(ui, theme::icon::FILE, "No tag open", hint);
-                            None
+                            // The Tags tab's one state with no tag open: the
+                            // list beside stays quiet while this says it
+                            // (`app::tags_side::TagsEmpty`).
+                            tags_empty(ui, app, &state)
                         }
                     })
                     .flatten();
@@ -1077,6 +1127,12 @@ impl Studio {
                     Some(EmptyBench::SetUpTags) => {
                         self.workspace.set_up_tags();
                         actions.push(Action::ShowHome);
+                    }
+                    Some(EmptyBench::BrowseLevel) => {
+                        actions.push(Action::Row(crate::ui::content_rows::Row::MapTags));
+                    }
+                    Some(EmptyBench::OpenTag(id)) => {
+                        actions.push(Action::Tag(crate::app::TagAction::Select(id)));
                     }
                     None => {}
                 }
@@ -1235,7 +1291,7 @@ impl Studio {
                 let window = pinned(ui.window("Packages###bench-packages"), r, WindowFlags::empty());
                 window.build(|| {
                     super::package_bar::stack_screen(ui, app, dialogs, actions);
-                    super::patches::section(ui, app);
+                    super::patches::section(ui, app, false);
                 });
             }
             _ => {
@@ -1452,6 +1508,10 @@ impl Studio {
                 let dialogs = self.dialogs;
                 let window = pinned(ui.window("Generate###drawer-generate"), generate, WindowFlags::empty());
                 window.build(|| super::image_gen::body(ui, app, dialogs, actions, &mut self.image_editor, gpu));
+            }
+            Drawer::Review => {
+                next(r);
+                self.review_window(ui, app, actions, gpu);
             }
             Drawer::Imports => {
                 let (list, detail) = r.split_x(r.size[0] * 0.58);

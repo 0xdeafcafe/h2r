@@ -1,24 +1,38 @@
 //! The World's status screen, drawn over the World in place of the game's
 //! picture (`play::recovery`; docs/apps/studio/game-view.md, "The World's
-//! status screen"): the phase, the map, the attempt, the host and the
-//! reason, the start's steps, one primary action for the phase, **Stop**
-//! and a **More** menu with the other way out, **Copy details**, **Open
-//! log** and **Open crash report**, and each file's path to copy. An
-//! open that fails says why beside the actions, with **Copy file path**.
-//! The log's tail and the crash report's
-//! frames fold under **Technical details**. The whole screen is a pane of
-//! the World's own rectangle that scrolls, so nothing falls outside it at
-//! any size. Only the level's own picture ever shows after it: nothing of
-//! an earlier map is held behind it.
+//! status screen"): one card, centred in the World, that says it all once.
+//!
+//! ```text
+//! ╭──────────────────────────────────────────────╮
+//! │ Title                     (the phase's words) │
+//! │ The reason, one line, cut at 200 characters   │
+//! │ the state's own line (exit code, restarts)    │
+//! │ [Primary action] [Stop] [More ▾]              │
+//! │ phase · map · attempt · host                  │
+//! │ ▸ Technical details                           │
+//! ╰──────────────────────────────────────────────╯
+//! ```
+//!
+//! One primary action for the phase, **Stop** while something runs and a
+//! **More** menu with the other way out, **Copy details**, **Open log** and
+//! **Open crash report**, and each file's path to copy. An open that fails
+//! says why beside the actions, with **Copy file path**. The whole reason,
+//! the first failure, the log's tail and the crash report's frames fold
+//! under **Technical details**. A start that found no `h2`, or an `h2`
+//! older than Studio (`play::h2_settings`), says so in one sentence and
+//! offers **Locate h2…**. The card sits in a pane of the World's own
+//! rectangle that scrolls, so nothing falls outside it at any size. Only
+//! the level's own picture ever shows after it: nothing of an earlier map
+//! is held behind it.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 
-use dear_imgui_rs::{ChildFlags, Ui, WindowFlags};
+use dear_imgui_rs::{ChildFlags, StyleColor, StyleVar, Ui, WindowFlags};
 
-use crate::play::exit;
 use crate::play::recovery::{self as rec, Crashed, Phase, Recovery, Starting, Step};
 use crate::play::run::Record;
+use crate::play::{exit, h2_settings};
 use crate::theme::{self, icon};
 use crate::ui::controls::{self, MenuItem, MenuRow, action_group};
 
@@ -80,8 +94,9 @@ const fn offer(act: Act, label: &'static str, id: &'static str) -> Offer {
 /// **Restart game** after an exit, **Start live view** after a stop. A
 /// start under way has none (Stop is beside it).
 pub(super) fn primary(r: &Recovery, phase: Phase) -> Option<Offer> {
-    // No h2 to start: picking one is the way on, not a retry.
-    if names_no_h2(r) && phase_off(phase, Act::Retry).is_none() {
+    // No h2 to start, or one older than Studio: picking one is the way
+    // on, not a retry.
+    if (names_no_h2(r) || names_older_h2(r)) && phase_off(phase, Act::Retry).is_none() {
         return Some(offer(Act::LocateH2, "Locate h2\u{2026}", "world-locate-h2"));
     }
     match (r, phase) {
@@ -100,6 +115,12 @@ pub(super) fn primary(r: &Recovery, phase: Phase) -> Option<Offer> {
 /// The reason is that no `h2` binary was found (`launch::NO_H2`).
 pub(super) fn names_no_h2(r: &Recovery) -> bool {
     r.reason().is_some_and(|why| why.contains(crate::play::launch::NO_H2_MARK))
+}
+
+/// The reason is an `h2` older than Studio (`h2_settings::OLDER_MARK`):
+/// a retry runs the same `h2` again.
+pub(super) fn names_older_h2(r: &Recovery) -> bool {
+    r.reason().is_some_and(|why| why.contains(h2_settings::OLDER_MARK))
 }
 
 /// The other way out in **More**: on a dropped link with Studio's own
@@ -240,49 +261,137 @@ pub(super) fn draw(ui: &Ui, [x, y, w, h]: [f32; 4], s: &Screen<'_>) -> Option<Ac
     act
 }
 
+thread_local! {
+    /// The card's height last frame, to centre it this frame.
+    static CARD_H: Cell<f32> = const { Cell::new(0.0) };
+}
+
+/// The card's inset: a dialog body's, smaller in a short pane.
+pub(super) fn card_pad(compact: bool) -> [f32; 2] {
+    if compact { [8.0, 6.0] } else { [16.0, 14.0] }
+}
+
+/// The card's top inside a pane `h` tall for a card `card_h` tall: a
+/// little above the middle, and near the top in a short pane or for a card
+/// taller than the pane, which then scrolls.
+pub(super) fn card_top(h: f32, card_h: f32, compact: bool) -> f32 {
+    if compact {
+        return 8.0;
+    }
+    ((h - card_h) * 0.45).round().max(8.0)
+}
+
+/// The one card, centred in the World: everything the screen says, drawn
+/// once.
 fn body(ui: &Ui, w: f32, h: f32, s: &Screen<'_>) -> Option<Act> {
     let compact = h < COMPACT_H;
-    let [left, top, width] = column(w, h);
+    let [left, _, width] = column(w, h);
+    let top = card_top(h, CARD_H.with(Cell::get), compact);
     let [ox, oy] = ui.cursor_screen_pos();
     ui.set_cursor_screen_pos([ox + left, oy + top]);
-    let _group = ui.begin_group();
-    let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + width);
-    head(ui, s, compact, width);
-    // The way out comes before the details, so it is in view in any pane.
-    let act = actions(ui, s);
-    ui.text_disabled(context_line(s.phase, s.map, s.run));
-    if let Some(first) = &s.run.first_failure
-        && first.run.as_ref().map(|f| f.id) != s.run.current.as_ref().map(|c| c.id)
-    {
-        let id = first.run.as_ref().map(|f| format!("run {}", f.id)).unwrap_or_default();
-        ui.text_colored(theme::DIM, format!("First failure ({id}): {}", first.why));
-    }
-    if let Recovery::Crashed(c) = s.recovery
-        && (!c.tail.is_empty() || c.report.is_some())
-        && theme::fold(ui, "Technical details##world-recovery-details", false)
-    {
-        crashed_tail(ui, c);
-    }
+    let pad = card_pad(compact);
+    let mut act = None;
+    // The card's face and inset, popped inside it (last pushed first) so
+    // what it holds, its menus among them, keeps its own.
+    let mut face = Some((
+        ui.push_style_color(StyleColor::ChildBg, theme::POPUP),
+        ui.push_style_color(StyleColor::Border, theme::RULE_STRONG),
+        ui.push_style_var(StyleVar::ChildRounding(6.0)),
+        ui.push_style_var(StyleVar::WindowPadding(pad)),
+    ));
+    let flags = ChildFlags::BORDERS | ChildFlags::AUTO_RESIZE_Y | ChildFlags::ALWAYS_USE_WINDOW_PADDING;
+    ui.child_window(CARD_ID).size([width, 0.0]).child_flags(flags).build(ui, || {
+        if let Some((bg, edge, round, inset)) = face.take() {
+            drop(inset);
+            drop(round);
+            drop(edge);
+            drop(bg);
+        }
+        act = card(ui, s, compact, (width - 2.0 * pad[0]).max(1.0));
+    });
+    drop(face);
+    CARD_H.with(|c| c.set(ui.item_rect_size()[1]));
     act
 }
 
+/// The card's id: one per screen.
+pub(super) const CARD_ID: &str = "##world-recovery-card";
+
+/// The card's rows: the title, the reason and the state's lines, the
+/// actions, where the start is, and **Technical details** folded.
+fn card(ui: &Ui, s: &Screen<'_>, compact: bool, width: f32) -> Option<Act> {
+    // Every line wraps at the card's edge.
+    let _wrap = ui.push_text_wrap_pos(0.0);
+    head(ui, s, compact, width);
+    ui.dummy([0.0, if compact { 2.0 } else { 6.0 }]);
+    // The way out comes before the details, so it is in view in any pane.
+    let act = actions(ui, s);
+    let context = context_line(s.phase, s.map, s.run);
+    if compact {
+        ui.text_disabled(theme::fit(ui, &context, width));
+    } else {
+        ui.text_disabled(context);
+    }
+    technical(ui, s);
+    act
+}
+
+/// The card's title, a size up as a dialog's.
 fn title(ui: &Ui, colour: [f32; 4], text: &str) {
+    let _font = ui.push_font_with_size(None, ui.text_line_height() + 3.0);
     ui.text_colored(colour, text);
 }
 
-/// The reason under the title: wrapped, or on one line with the whole of
-/// it on hover in a compact pane.
-fn why(ui: &Ui, text: &str, compact: bool, width: f32) {
-    if compact {
-        ui.text(theme::fit(ui, text, width));
-        ui.set_item_tooltip(text);
-    } else {
-        ui.text_wrapped(text);
+/// How long a reason the card shows; the whole of it is under
+/// **Technical details**.
+const REASON_CHARS: usize = 200;
+
+/// The reason as the card shows it: its first line, cut at a word before
+/// [`REASON_CHARS`]; and whether anything was left out.
+pub(super) fn clip_reason(text: &str) -> (String, bool) {
+    let line = text.lines().next().unwrap_or("").trim_end();
+    let more_lines = line.len() != text.trim_end().len();
+    if line.chars().count() <= REASON_CHARS {
+        return (line.to_owned(), more_lines);
     }
+    let end = line.char_indices().nth(REASON_CHARS).map_or(line.len(), |(i, _)| i);
+    let head = &line[..end];
+    let head = head.rfind(' ').filter(|&i| i > REASON_CHARS / 2).map_or(head, |i| &head[..i]);
+    (format!("{}\u{2026}", head.trim_end_matches([',', ';', ':', ' '])), true)
+}
+
+/// The reason under the title, clipped ([`clip_reason`]): wrapped, or on
+/// one line with it on hover in a compact card.
+fn why(ui: &Ui, text: &str, compact: bool, width: f32) {
+    let (shown, _) = clip_reason(text);
+    if compact {
+        ui.text(theme::fit(ui, &shown, width));
+        ui.set_item_tooltip(&shown);
+    } else {
+        ui.text(&shown);
+    }
+}
+
+/// The sentence of an older-`h2` reason, wherever it sits in `reason`
+/// (after "starting <h2>: " for a refused start).
+pub(super) fn older_sentence(reason: &str) -> &str {
+    reason.find(h2_settings::OLDER_MARK).map_or(reason, |i| &reason[i..])
 }
 
 /// The title, the reason and the state's own lines.
 fn head(ui: &Ui, s: &Screen<'_>, compact: bool, width: f32) {
+    // An h2 older than Studio: one sentence and the one fix, whatever the
+    // exit looked like.
+    if names_older_h2(s.recovery)
+        && let Some(reason) = s.recovery.reason()
+    {
+        title(ui, theme::ERROR, "Live World couldn't start");
+        why(ui, older_sentence(&reason), compact, width);
+        if !compact {
+            ui.text_disabled(h2_settings::REBUILD);
+        }
+        return;
+    }
     match s.recovery {
         Recovery::None => {}
         Recovery::Starting(st) => starting(ui, st, compact),
@@ -388,6 +497,8 @@ enum More {
     OpenReport,
     CopyLogPath,
     CopyReportPath,
+    /// A shell command to copy (how to build `h2`).
+    CopyCommand(&'static str),
 }
 
 /// An **Open log** or **Open crash report** that did not open: the file
@@ -420,6 +531,13 @@ fn actions(ui: &Ui, s: &Screen<'_>) -> Option<Act> {
         .map(|o| MenuItem::new(More::Act(o.act), o.id, icon::PLAY, o.label, "End Studio's game and start the level again").off(offer_off(s, o)).row())
         .collect();
     rows.push(MenuItem::new(More::Copy, "world-recovery-copy-details", icon::COPY, "Copy details", "The phase, the reason, the run, the first failure and the log's last lines").row());
+    // No h2, or one older than Studio: the reason is one sentence; the
+    // commands that make one are here, whole and copyable.
+    if names_no_h2(s.recovery) || names_older_h2(s.recovery) {
+        use crate::play::launch::{H2_BUILD, H2_INSTALL};
+        rows.push(MenuItem::new(More::CopyCommand(H2_BUILD), "world-recovery-copy-build", icon::COPY, "Copy build command", H2_BUILD).row());
+        rows.push(MenuItem::new(More::CopyCommand(H2_INSTALL), "world-recovery-copy-install", icon::COPY, "Copy install command", H2_INSTALL).row());
+    }
     // Each file can be opened, and its path copied wherever it cannot.
     if let Some(log) = log {
         rows.push(MenuItem::new(More::OpenLog, "world-recovery-open-log", icon::LOG, "Open log", log.display().to_string()).off(open_off(log)).row());
@@ -469,6 +587,10 @@ fn actions(ui: &Ui, s: &Screen<'_>) -> Option<Act> {
                 copy_path(ui, &report.path);
             }
         }
+        Some(More::CopyCommand(command)) => {
+            crate::ui::console::copy_text(ui, command);
+            crate::ui::toast::push("Copied command");
+        }
         None => {}
     }
     open_failed(ui, &[log, report.map(|r| r.path.as_path())]);
@@ -517,28 +639,68 @@ fn open_failed_line(path: &Path, why: &str) -> String {
 fn crashed_head(ui: &Ui, c: &Crashed, compact: bool, width: f32) {
     let heading = if c.signal.is_some() { "The game crashed" } else { "The game stopped" };
     title(ui, theme::ERROR, heading);
+    why(ui, crash_reason(&c.why), compact, width);
+    let mut meta = Vec::new();
     if let Some(how) = rec::how(c.code, c.signal) {
-        ui.text_colored(theme::TEXT, if c.signal.is_some() { format!("Stopped by {how}") } else { format!("Exited with {how}") });
+        meta.push(if c.signal.is_some() { format!("Stopped by {how}") } else { format!("Exited with {how}") });
     }
-    why(ui, &c.why, compact, width);
     if c.restarts > 0 {
-        ui.text_disabled(format!(
-            "Restarted {} of {} times on its own; it is not restarted again.",
-            c.restarts,
-            exit::MAX_RESTARTS
-        ));
+        meta.push(format!("restarted {} of {} times on its own; it is not restarted again", c.restarts, exit::MAX_RESTARTS));
+    }
+    if !meta.is_empty() {
+        ui.text_disabled(meta.join(" \u{b7} "));
     }
 }
 
-/// The log's last lines and the crash report, under **Technical details**.
-fn crashed_tail(ui: &Ui, c: &Crashed) {
-    if !c.tail.is_empty() {
+/// A crash's reason without the "The game exited with code 1: " the line
+/// under it says.
+pub(super) fn crash_reason(why: &str) -> &str {
+    match why.split_once(": ") {
+        Some((how, rest)) if how.starts_with("The game exited") || how.starts_with("The game was stopped by signal") => rest,
+        _ => why,
+    }
+}
+
+/// What **Technical details** holds, folded: the whole reason when the
+/// card cut it, the first failure when it is not the reason shown, the
+/// log's last lines, the crash report's frames and where the log is.
+fn technical(ui: &Ui, s: &Screen<'_>) {
+    // A start under way has nothing gone wrong to explain.
+    if matches!(s.recovery, Recovery::Starting(_)) {
+        return;
+    }
+    let reason = s.recovery.reason();
+    let crash: Option<&Crashed> = match s.recovery {
+        Recovery::Crashed(c) => Some(&**c),
+        _ => None,
+    };
+    let first = s.run.first_failure.as_ref();
+    let first_line = first.filter(|f| reason.as_deref() != Some(f.why.as_str()));
+    let first_tail = first.map_or(&[][..], |f| f.tail.as_slice());
+    let tail = crash.map(|c| c.tail.as_slice()).filter(|t| !t.is_empty()).unwrap_or(first_tail);
+    let report = crash.and_then(|c| c.report.as_ref());
+    let log = log_of(s);
+    let whole = reason.as_deref().filter(|r| clip_reason(r).1);
+    if whole.is_none() && first_line.is_none() && tail.is_empty() && report.is_none() && log.is_none() {
+        return;
+    }
+    if !theme::fold(ui, "Technical details##world-recovery-details", false) {
+        return;
+    }
+    if let Some(r) = whole {
+        ui.text_colored(theme::DIM, r);
+    }
+    if let Some(f) = first_line {
+        let id = f.run.as_ref().map(|r| format!(" (run {})", r.id)).unwrap_or_default();
+        ui.text_colored(theme::DIM, format!("First failure{id}: {}", f.why));
+    }
+    if !tail.is_empty() {
         ui.text_disabled("The log's last lines");
-        for l in &c.tail[c.tail.len().saturating_sub(TAIL_SHOWN)..] {
+        for l in &tail[tail.len().saturating_sub(TAIL_SHOWN)..] {
             ui.text_colored(theme::DIM, l);
         }
     }
-    if let Some(report) = &c.report {
+    if let Some(report) = report {
         ui.spacing();
         let name = report.path.file_name().map_or_else(|| report.path.display().to_string(), |n| n.to_string_lossy().into_owned());
         ui.text_disabled(match &report.exception {
@@ -548,6 +710,9 @@ fn crashed_tail(ui: &Ui, c: &Crashed) {
         for f in report.frames.iter().take(FRAMES_SHOWN) {
             ui.text_colored(theme::DIM, f);
         }
+    }
+    if let Some(log) = log {
+        ui.text_disabled(format!("The game's log: {}", log.display()));
     }
 }
 
@@ -895,5 +1060,93 @@ mod tests {
             open_failed_line(gone, "The file is gone"),
             "Could not open /nonexistent/h2-recovery/play-9.log: The file is gone"
         );
+    }
+
+    /// The game's own words when `--set` names a setting it doesn't have.
+    const REFUSAL: &str = "Error: no setting \"game.sandbox\"; there are graphics.fov, graphics.fps, \
+        graphics.resolution, graphics.preset, skulls.iron, firefight.pods";
+
+    /// The exit of an `h2` older than Studio, as the World shows it.
+    fn old_h2() -> (Recovery, Record) {
+        let e = exit::Exited::new(Some(1), None, &format!("boot\n{REFUSAL}\n"), Some(Path::new("/tmp/play-1.log")));
+        let mut run = record();
+        run.fail(&e.why, &e.tail, e.log.as_deref());
+        run.begin(crate::play::run::Run { id: 3, attempt: 2, ..run.current.clone().unwrap() });
+        let c = Crashed { code: e.code, signal: None, why: e.why, tail: e.tail, log: e.log, report: None, restarts: 1, gave_up: true };
+        (Recovery::Crashed(Box::new(c)), run)
+    }
+
+    /// An `h2` older than Studio says so in one sentence and offers
+    /// Locate h2…, whether its refusal came back as an exit or Studio
+    /// refused the start itself.
+    #[test]
+    fn an_old_h2_reads_as_one_sentence_with_locate_h2() {
+        let (crashed, _) = old_h2();
+        let sentence = "This h2 is older than Studio: it doesn't know the setting game.sandbox.";
+        assert!(names_older_h2(&crashed));
+        assert_eq!(primary(&crashed, Phase::Exited), Some(offer(Act::LocateH2, "Locate h2\u{2026}", "world-locate-h2")));
+        let reason = crashed.reason().unwrap();
+        assert_eq!(older_sentence(&reason), sentence);
+        assert!(!clip_reason(&reason).0.contains("there are"), "never the list of settings");
+        let refused = Recovery::Failed { why: format!("starting /usr/local/bin/h2: {}", h2_settings::older("game.sandbox")) };
+        assert!(names_older_h2(&refused));
+        assert_eq!(older_sentence(&refused.reason().unwrap()), sentence);
+        assert_eq!(primary(&refused, Phase::Exited).map(|o| o.act), Some(Act::LocateH2));
+        // Any other failure keeps its own way out.
+        assert!(!names_older_h2(&Recovery::Failed { why: "The game exited with code 1: boom".into() }));
+    }
+
+    /// The card shows a reason's first line, cut at a word, and a crash's
+    /// reason without the exit code the line under it says.
+    #[test]
+    fn the_card_shows_a_short_reason() {
+        assert_eq!(clip_reason("ascension did not open"), ("ascension did not open".to_owned(), false));
+        assert_eq!(clip_reason("first line\nsecond"), ("first line".to_owned(), true));
+        let long = "word ".repeat(80);
+        let (shown, cut) = clip_reason(&long);
+        assert!(cut && shown.ends_with('\u{2026}') && shown.chars().count() <= REASON_CHARS + 1, "{shown}");
+        assert_eq!(crash_reason("The game exited with code 1: boom: deep"), "boom: deep");
+        assert_eq!(crash_reason("The game was stopped by signal 11 (SIGSEGV): boom"), "boom");
+        assert_eq!(crash_reason(&h2_settings::older("game.sandbox")), h2_settings::older("game.sandbox"));
+    }
+
+    #[test]
+    fn the_card_sits_a_little_above_the_middle_and_scrolls_when_taller() {
+        assert_eq!(card_top(600.0, 200.0, false), 180.0);
+        assert_eq!(card_top(600.0, 900.0, false), 8.0, "taller than the pane: from the top, scrolling");
+        assert_eq!(card_top(200.0, 100.0, true), 8.0, "a short pane starts near the top");
+        for (h, card) in [(300.0, 120.0), (900.0, 260.0), (1400.0, 400.0)] {
+            assert!(card_top(h, card, false) + card <= h, "{h} {card}");
+        }
+    }
+
+    /// The failure is drawn once: one card, centred in the World, with the
+    /// one way out and the raw log folded under Technical details.
+    #[test]
+    fn a_failure_draws_one_card_centred_in_the_world() {
+        use crate::headless::{Headless, ONE_CONTEXT};
+        let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([1600.0, 1000.0], 1.0) else { return };
+        let (crashed, run) = old_h2();
+        let s = Screen { recovery: &crashed, phase: Phase::Exited, run: &run, map: Some("b20_the_occupation"), retry_off: None, reload_off: None, own_game: false };
+        let rect = [20.0, 30.0, 1000.0, 700.0];
+        for _ in 0..3 {
+            frame(&mut h, &s, rect);
+        }
+        let cards: Vec<_> = h.scene.windows.iter().filter(|w| w.name.contains(CARD_ID)).collect();
+        assert_eq!(cards.len(), 1, "one card: {:?}", h.scene.windows.iter().map(|w| &w.name).collect::<Vec<_>>());
+        let [x0, y0, x1, y1] = cards[0].rect;
+        assert!(x0 >= rect[0] && x1 <= rect[0] + rect[2] && y0 >= rect[1] && y1 <= rect[1] + rect[3], "{:?}", cards[0].rect);
+        assert!(((x0 + x1) * 0.5 - (rect[0] + rect[2] * 0.5)).abs() <= 16.0, "centred across: {:?}", cards[0].rect);
+        assert!(y0 > rect[1] + 100.0, "centred down, not at the top: {:?}", cards[0].rect);
+        let locate = h.scene.items.iter().filter(|i| i.label.contains("###world-locate-h2")).count();
+        assert_eq!(locate, 1, "one way out");
+        assert!(h.scene.find("Restart game###render-retry").is_err(), "no second, competing action");
+        let details = h.scene.find("world-recovery-details").expect("the raw log behind Technical details").0;
+        assert!(details[3] <= y1, "inside the card");
+        for id in ["world-locate-h2", "world-recovery-more"] {
+            let ([bx0, by0, bx1, by1], _) = h.scene.find(id).unwrap_or_else(|e| panic!("no {id}: {e:?}"));
+            assert!(bx0 >= x0 && bx1 <= x1 && by0 >= y0 && by1 <= y1, "{id} inside the card");
+        }
     }
 }

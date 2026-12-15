@@ -31,7 +31,7 @@ pub(super) fn keyed(
     forward: [f32; 3],
     token: u64,
 ) -> Option<ObjectTransparents> {
-    let mut parts: Vec<(Owner, u8)> = ready.h3_transparents.iter().filter(|(o, _)| owners.contains(o)).copied().collect();
+    let mut parts: Vec<(Owner, u32)> = ready.h3_transparents.iter().filter(|(o, _)| owners.contains(o)).copied().collect();
     // These parts bypass the layer cache that filters the other structure draws.
     native_render::structure_toggles::retain_drawn(native_render::layers_load::TRANSPARENT_LAYER, &mut parts);
     if parts.is_empty() && ready.h3_water.is_none() {
@@ -54,7 +54,7 @@ pub(super) fn keyed(
 /// them.
 pub(crate) struct H3TransparentStage {
     pub ready: Option<Arc<Ready>>,
-    pub parts: Vec<(Owner, u8)>,
+    pub parts: Vec<(Owner, u32)>,
 }
 
 impl Stage for H3TransparentStage {
@@ -220,12 +220,12 @@ mod tests {
     /// the distance), and cuts the layer's stage there.
     #[test]
     fn a_halo_3_part_sorts_between_the_structures_by_depth() {
-        let world = [(Owner::Cluster(0), 0u8), (Owner::Cluster(0), 1)];
+        let world = [(Owner::Cluster(0), 0u32), (Owner::Cluster(0), 1)];
         // Structure parts at 10 and 30 units, the glass at 20.
         let keys = [key(-10.0), key(-30.0), key(-20.0)];
         let order = transparent_order(&keys, [0.0; 3]);
         assert_eq!(order, [1, 2, 0], "farthest first");
-        let entries: Vec<Entry<(), Family<(), (Owner, u8)>>> = vec![Entry::Halo1(Family::Halo3((Owner::Cluster(4), 2)))];
+        let entries: Vec<Entry<(), Family<(), (Owner, u32)>>> = vec![Entry::Halo1(Family::Halo3((Owner::Cluster(4), 2)))];
         let pieces = pieces(sorted_runs(&order, &world, entries));
         assert_eq!(pieces.len(), 3);
         assert!(matches!(&pieces[1], Piece::Halo1(e) if e == &[Family::Halo3((Owner::Cluster(4), 2))]));

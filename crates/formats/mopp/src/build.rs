@@ -379,3 +379,30 @@ fn far_live_ground_fits_the_box_query_without_becoming_a_permanent_face() {
     let pad = Aabb { min: [-1.0; 3], max: [1.0; 3] };
     assert_eq!(query_box(&code, &pad).unwrap(), [surfaces[0].key]);
 }
+
+/// A wide structure's program keys its collidables as type 7, a 29-bit
+/// index (docs/engine/wide-geometry.md, "Physics keys"): keys past the
+/// 16-bit edge and at the 29-bit top come back whole from a box query.
+#[test]
+fn type_7_keys_past_16_bits_come_back_whole() {
+    use crate::{Aabb, query_box};
+
+    let wide = |index: u32| 7 << 29 | index;
+    let square = |x: f32| vec![[x, 0.0, 0.0], [x + 1.0, 0.0, 0.0], [x + 1.0, 1.0, 0.0], [x, 1.0, 0.0]];
+    let surfaces = [
+        Surface { key: wide(0), vertices: square(0.0) },
+        Surface { key: wide(0xffff), vertices: square(4.0) },
+        Surface { key: wide(0x1_0000), vertices: square(8.0) },
+        Surface { key: wide((1 << 29) - 1), vertices: square(12.0) },
+    ];
+    let code = build(&surfaces);
+    for s in &surfaces {
+        let x = s.vertices[0][0];
+        let over = Aabb { min: [x + 0.25, 0.25, -0.5], max: [x + 0.75, 0.75, 0.5] };
+        assert_eq!(query_box(&code, &over).unwrap(), [s.key], "{:#010x}", s.key);
+    }
+    let all = Aabb { min: [-1.0, -1.0, -1.0], max: [14.0, 2.0, 1.0] };
+    let mut keys = query_box(&code, &all).unwrap();
+    keys.sort_unstable();
+    assert_eq!(keys, surfaces.iter().map(|s| s.key).collect::<Vec<_>>());
+}

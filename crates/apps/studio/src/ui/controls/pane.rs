@@ -22,6 +22,9 @@ pub fn section_tabs(ui: &Ui, id: &str, names: &[&str], selected: usize) -> Optio
     let width = ui.content_region_avail()[0].max(1.0);
     let words: f32 = names.iter().map(|n| ui.calc_text_size(n)[0]).sum();
     let spare = (width - words).max(0.0) / names.len().max(1) as f32;
+    // The hairline first, so the 2 pt accent of the current tab sits on
+    // it whole, 1 pt clear of it, as the document tabs' does.
+    theme::paint().add_line([x0, y0 + h - 0.5], [x0 + width, y0 + h - 0.5], theme::RULE).build();
     let mut picked = None;
     let mut x = x0;
     for (i, name) in names.iter().enumerate() {
@@ -37,11 +40,15 @@ pub fn section_tabs(ui: &Ui, id: &str, names: &[&str], selected: usize) -> Optio
                 .filled(true)
                 .build();
         }
+        // The current tab's label in Medium, centred in its tab as the
+        // others are, so its centre stays put when it is picked.
+        let medium = on.then(|| theme::push_medium(ui)).flatten();
         let tw = ui.calc_text_size(name)[0];
         let ty = y0 + ((h - ui.text_line_height()) * 0.5).round() - 1.0;
         dl.add_text([(x + (w - tw) * 0.5).round(), ty], ink(ui, if on || hovered { theme::TEXT } else { theme::DIM }), name);
+        drop(medium);
         if on {
-            dl.add_rect([x + 6.0, y0 + h - 2.0], [x + w - 6.0, y0 + h], ink(ui, theme::ACCENT)).filled(true).build();
+            dl.add_rect([x + 6.0, y0 + h - 3.0], [x + w - 6.0, y0 + h - 1.0], ink(ui, theme::ACCENT)).filled(true).build();
         }
         theme::nav_ring(ui);
         record(Kind::Tool, &label);
@@ -50,7 +57,6 @@ pub fn section_tabs(ui: &Ui, id: &str, names: &[&str], selected: usize) -> Optio
         }
         x += w;
     }
-    theme::paint().add_line([x0, y0 + h - 0.5], [x0 + width, y0 + h - 0.5], theme::RULE).build();
     ui.set_cursor_screen_pos([x0, y0 + h + theme::space().item_spacing[1]]);
     ui.dummy([0.0, 0.0]);
     picked

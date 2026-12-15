@@ -14,8 +14,11 @@
 //! | `0x11d950` | [`nlerp`] |
 //! | `0x11d610` | [`normalize`] |
 //!
+//! The unit's ear is the root velocity `0xba1d0`,
+//! `sim_objects::transforms::root_velocity` through `crate::sim_transforms`.
 //! Left as guest calls: `0xcaf60` (the unit's attachment position, the
-//! object node walk), `0xba1d0` (the unit's ear), `0x11bed0` (the BSP
+//! object node walk), `0x1d09d0` (the ear's rigid body velocity, the
+//! physics world's), `0x11bed0` (the BSP
 //! leaf, itself a Rust hook), `0x11d000` (a perpendicular axis, only for
 //! antiparallel vectors) and `0x220790` (the environment record's copy).
 //! The scalar code is `f32` in the lifted order; the normalisation runs on
@@ -65,12 +68,17 @@ const NO_DEFINITION: u32 = 0x0044_a2a0;
 
 const UNIT_POSITION: u32 = 0xcaf60;
 const PERPENDICULAR_QUATERNION: u32 = 0x11d000;
-const UNIT_EAR: u32 = 0xba1d0;
 const BSP_LOCATION: u32 = 0x11bed0;
 const ENVIRONMENT_RECORD: u32 = 0x220790;
 
+/// With the ear's rigid body callee (`0x1d09d0`; the angular output is
+/// null).
 pub const GUEST_CALLS: &[u32] = &[
-    UNIT_POSITION, PERPENDICULAR_QUATERNION, UNIT_EAR, BSP_LOCATION, ENVIRONMENT_RECORD,
+    UNIT_POSITION,
+    PERPENDICULAR_QUATERNION,
+    sim_objects::transforms::addr::RIGID_LINEAR,
+    BSP_LOCATION,
+    ENVIRONMENT_RECORD,
 ];
 
 /// The call frame below the entry `ESP`: the scratch the guest calls read
@@ -394,7 +402,7 @@ async fn step(cx: &Cx, base: u32, user: u32) -> Result<(), EntryError> {
                 Ok((basis, vec3(m, base.wrapping_add(AT_POINT))?))
             })?;
             let ear = base.wrapping_add(AT_EAR);
-            cx.call(GuestCall::new(UNIT_EAR).eax(unit).ecx(ear).args([0]).reserve(FRAME)).await?;
+            crate::sim_transforms::root_velocity_at(cx, FRAME, unit, ear, 0).await;
             cx.call(GuestCall::new(BSP_LOCATION).edx(base.wrapping_add(AT_POINT)).esi(base.wrapping_add(AT_LOCATION)).reserve(FRAME)).await?;
             cx.read(|m| -> Result<Pose, MemFault> {
                 let at = base.wrapping_add(AT_LOCATION);

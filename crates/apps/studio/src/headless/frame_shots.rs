@@ -467,8 +467,8 @@ fn the_frame_screens_render_with_one_shape() {
         .map(|d| crate::ui::controls::visible(&d.label).to_owned())
         .collect();
     assert!(
-        footer.iter().all(|label| ["Console", "Problems", "Jobs", "Pending edits", "Imports"].iter().any(|tab| label.starts_with(tab))),
-        "the footer is the console, problems, jobs and imports: {footer:?}"
+        footer.iter().all(|label| ["Console", "Problems", "Jobs", "Pending edits", "Imports", "Review"].iter().any(|tab| label.starts_with(tab))),
+        "the footer is the console, problems, jobs, pending edits, imports and review: {footer:?}"
     );
     app.frame.repository = false;
     app.frame.chain.restore(kept);
@@ -824,7 +824,7 @@ fn the_repository_is_a_tree_with_the_tags_fields_and_links() {
     // Closing the last document returns to Home. Open the existing repository there.
     app.dispatch(Action::CloseDoc(crate::app::Doc::Map));
     h.frames(&mut app, 4).unwrap();
-    h.step(&mut app, &Step::Click("Tag repo###home-repository".into(), Button::Left)).unwrap();
+    h.step(&mut app, &Step::Click("Tag library###home-repository".into(), Button::Left)).unwrap();
     // Nothing is selected: the tree, and one line where the fields go.
     shot(&mut h, &mut app, &dir, "12-repository-empty");
     assert!(rect(&h, "viewport").is_none(), "the Repository has no World");
