@@ -431,7 +431,7 @@ Per map, `import.log` has `string lists N (R English rows)`, then each vehicle p
 
 | Step | How |
 |---|---|
-| tag store | maps commit in order. Bounded sound workers convert samples and the importer writes the results in source order |
+| tag store | maps commit in order. One sound worker per core converts samples, up to 64 sounds read ahead (`SOUNDS_AHEAD`, `h1_import::workers::ordered_ahead`) so a long sound does not idle the others, and the importer writes the results in source order |
 | vacant animation groups | The [graph reader](animation.md#the-graph) accepts matching members from the disc index for a wholly stripped graph. Missing or conflicting copies remain errors. |
 | missing model geometry | The disc index keeps [buffer records](objects.md#render-models) for vacant model slots and explicitly empty geometry segments. Workers share the requested page slices and read each matching layout once. |
 | placed objects, skies and library | Up to four workers share the resource index and cached pages. The same queue as Halo 1 commits results in source order, with placements first. When a shared model needs a different collision layout, the writer rebuilds that chain with its own tag keys. |

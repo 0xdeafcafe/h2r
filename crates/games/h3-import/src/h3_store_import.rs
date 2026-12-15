@@ -641,6 +641,9 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
 /// The most threads that build lightmaps and texture packs at once: each
 /// holds a map set and a structure's worth of lighting in memory.
 pub(crate) const MAX_WORKERS: usize = if cfg!(target_arch = "wasm32") { 1 } else { 4 };
+/// The most sounds read ahead of the one the store takes next: each holds
+/// its compressed samples and then its converted ones (a few MB at most).
+const SOUNDS_AHEAD: usize = 64;
 /// The shared default bitmaps' folder: the same tags in every map, read
 /// from the shared maps.
 const DEFAULT_BITMAPS: &str = "shaders\\default_bitmaps\\";
@@ -1898,7 +1901,9 @@ fn sounds<R: std::io::Read + std::io::Seek>(
     }
 
     // The iterator owns access to the map and its page cache. Only the
-    // four in-flight jobs carry samples. No worker ever writes the store.
+    // jobs in flight carry samples: one worker per core, up to
+    // [`SOUNDS_AHEAD`] read ahead so a long sound at the head of the queue
+    // leaves the other workers busy. No worker ever writes the store.
     let reads = plan.into_iter().map(|(key, job)| {
         let read = job.map(|id| attempt(|| SoundSource::read(set, &zone, &play, &gestalt, id)));
         (key, read)
@@ -1908,9 +1913,10 @@ fn sounds<R: std::io::Read + std::io::Seek>(
         Cached(SoundSource),
     }
     let mut additions = Vec::new();
-    h1_import::workers::ordered(
+    h1_import::workers::ordered_ahead(
         reads,
-        4,
+        usize::MAX,
+        SOUNDS_AHEAD,
         |(key, job)| {
             let converted = job.map(|read| read.and_then(|s| attempt(|| {
                 // The sounds' own output version, not CONVERTER: the memo
