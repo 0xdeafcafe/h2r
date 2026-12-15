@@ -36,7 +36,9 @@ Each fit and its training-mean baseline use only that game and mode. Mode-tagged
 
 For each faction and setting, `direct_context_groups` in the mode profile and summary counts training maps with at least one unambiguous setting hint. A `trained` cell has direct evidence. An `indirect_only` cell draws all its training mass from ambiguous rows split across both settings. It still receives a prediction and participates in the reported errors. Interpret those predictions as extrapolations. Held-out observations never count as training support. A `holdout_only` or `absent` cell has no prediction.
 
-Campaign holdouts keep the linked Halo 2 missions below together. The same rule joins the Halo 1 return visits `a10/d40`, `a50/d20` and `b40/c40`, and the Halo 3 Voi missions `040_voi/050_floodvoi`. Multiplayer maps remain individual units. The reported errors compare supported held-out map cells with the same split's training mean. They measure inferred finish proportions only.
+Campaign holdouts keep the linked Halo 2 missions below together. The same rule joins the Halo 1 return visits `a10/d40`, `a50/d20` and `b40/c40`. Halo 3 groups `040_voi`, `050_floodvoi` and `110_hc` together. The first two share Voi. Floodgate references shaders under Cortana's `110_hc` folder, and the [production notes](https://www.halopedia.org/Floodgate#Production_notes) describe shared design work on the ship sequence. This precaution makes no assumption that the shipped missions contain identical floor polygons.
+
+Multiplayer maps remain individual units. The reported errors compare supported held-out map cells with the same split's training mean. They measure inferred finish proportions only.
 
 ```sh
 bash scripts/incursion/surfaces/fit-games-test.sh

@@ -34,7 +34,8 @@ the [surface trainer's mission families](../../surfaces/README.md). With
 pairs together. The introduction belongs to the 07 family if it supplies
 walks. Omitting both flags preserves the legacy 01, 05 and 07 pairs only.
 Halo 1 single player groups a10/d40, a50/d20 and b40/c40. Halo 3 single
-player groups 040_voi/050_floodvoi.
+player groups 040_voi/050_floodvoi/110_hc for the shared Voi setting
+and ship sequence lineage described in the surface trainer's guide.
 
 For campaign split selection, remove an optional `game/<game>/sp/` path and matching title prefix such as `halo3_` before matching the map stem. Aliases retain their own per-map scores. Multiplayer uses whole map names without campaign grouping. This requires at least two independent groups. Within training, give each map equal mass and divide that mass equally among its directed windows. Both frequency baselines use those same rows and weights.
 

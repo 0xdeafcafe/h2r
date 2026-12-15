@@ -8,6 +8,24 @@ import (
 	"testing"
 )
 
+func TestFloodgateDamageHint(t *testing.T) {
+	const dir = "halo3/levels/solo/050_floodvoi/shaders/"
+	for _, tc := range []struct {
+		name string
+		want int
+	}{
+		{dir + "cov_blown_open_metal", -1},
+		{"halo3\\levels\\solo\\050_floodvoi\\shaders\\cov_blown_open_metal", -1},
+		{dir + "cov_open_metal", 0},
+		{dir + "cov_metal_hall", 1},
+	} {
+		r := row{Game: "halo3", Map: "halo3_050_floodvoi", Material: tc.name}
+		if v, c := classify(r, true); v != (vec{1}) || c != tc.want {
+			t.Fatalf("%s got %v, context %d", tc.name, v, c)
+		}
+	}
+}
+
 func TestInstallationBeamFinish(t *testing.T) {
 	const dir = "halo3/levels/solo/120_halo/shaders/"
 	r := row{Game: "halo3", Basis: "context", Map: "halo3_120_halo"}
@@ -284,7 +302,8 @@ func TestCampaignReturnsStayTogether(t *testing.T) {
 		{"halo2", "03a_oldmombasa", "03b_newmombasa"}, {"halo2", "04a_gasgiant", "04b_floodlab"},
 		{"halo2", "00a_introduction", "07a_highcharity"}, {"halo2", "00a_introduction", "halo2_07b_forerunnership"},
 		{"halo2", "08a_deltacliffs", "08b_deltacontrol"},
-		{"halo3", "halo3_040_voi", "halo3_050_floodvoi"},
+		{"halo3", "halo3_040_voi", "halo3_050_floodvoi"}, {"halo3", "050_floodvoi", "halo3_110_hc"},
+		{"halo3", "halo3_040_voi", "110_hc"},
 	} {
 		game := pair[0]
 		for _, mode := range []string{"sp", "mp"} {

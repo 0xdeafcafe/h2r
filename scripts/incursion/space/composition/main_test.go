@@ -347,7 +347,8 @@ func TestCampaignAliasHoldouts(t *testing.T) {
 		{"halo2", "06a_sentinelwalls", "06b_floodzone"}, {"halo2", "07a_highcharity", "07b_forerunnership"},
 		{"halo2", "03a_oldmombasa", "03b_newmombasa"}, {"halo2", "04a_gasgiant", "04b_floodlab"},
 		{"halo2", "00a_introduction", "07a_highcharity"}, {"halo2", "08a_deltacliffs", "08b_deltacontrol"},
-		{"halo3", "040_voi", "050_floodvoi"},
+		{"halo3", "040_voi", "050_floodvoi"}, {"halo3", "050_floodvoi", "110_hc"},
+		{"halo3", "040_voi", "110_hc"},
 	} {
 		game, a, b := tc[0], tc[1], tc[2]
 		sp, mp := cohort{game, "sp"}, cohort{game, "mp"}

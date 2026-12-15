@@ -92,8 +92,8 @@ func (q cohort) group(level string) string {
 			return "00a_introduction+07a_highcharity+07b_forerunnership"
 		case "halo2/08a_deltacliffs", "halo2/08b_deltacontrol":
 			return "08a_deltacliffs+08b_deltacontrol"
-		case "halo3/040_voi", "halo3/050_floodvoi":
-			return "040_voi+050_floodvoi"
+		case "halo3/040_voi", "halo3/050_floodvoi", "halo3/110_hc":
+			return "040_voi+050_floodvoi+110_hc"
 		}
 	}
 	if q.game != "halo2" || q.mode == "mp" {

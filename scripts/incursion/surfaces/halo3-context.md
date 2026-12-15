@@ -43,13 +43,15 @@ These rules describe what a survey can establish. An entry here does not imply t
 | `020_base` | [Crow’s Nest](https://www.halopedia.org/Crow%27s_Nest), a subterranean UNSC facility | Human base structures and local drain and grate fittings |
 | `030_outskirts` | [Tsavo Highway](https://www.halopedia.org/Tsavo_Highway), Kenya | Human highway, bridge, tunnel and overpass structures plus the local base floor, cavern floor plate and tether girder |
 | `040_voi` | [The Storm](https://www.halopedia.org/The_Storm), industrial Voi beside the exposed portal | Named human factory and warehouse structures, factory cladding and Voi industrial grating |
-| `050_floodvoi` | [Floodgate](https://www.halopedia.org/Floodgate), a crashed cruiser at a Traxus facility | Named human industrial structures only. No inference for ship or infection |
+| `050_floodvoi` | [Floodgate](https://www.halopedia.org/Floodgate), a crashed Covenant cruiser at a Traxus facility | Named human industrial structures and three local Covenant panel variants. Leave infection and loose debris unresolved |
 | `070_waste` | [The Ark](https://www.halopedia.org/The_Ark_%28level%29), a Forerunner facility and wall near the Cartographer | Exact local wall, column, walkway, panel and metal families only |
 | `100_citadel` | [The Covenant](https://www.halopedia.org/The_Covenant_%28level%29), the Ark’s Citadel and shield towers | Local Forerunner tower, hall, lift and activation-room components |
 | `110_hc` | [Cortana](https://www.halopedia.org/Cortana_%28level%29), High Charity under Flood control | Explicit faction tokens only |
 | `120_halo` | [Halo](https://www.halopedia.org/Halo_%28Halo_3_level%29), the unfinished ring and its Control Room ziggurat | Forerunner control-room structures and exact local beam and panel finishes |
 
 ## Special cases
+
+[Floodgate’s production notes](https://www.halopedia.org/Floodgate#Production_notes) trace the crashed ship and Cortana to the same Flood Ship geometry, citing Dan Miller and Vic DeLeon. This shared origin makes the missions related for evaluation. It does not establish that the released maps contain identical triangles. Floodgate uses intact `110_hc/shaders/metals/fs_panel_` finishes alongside local `fs_panel_f_purple_burned`, `fs_panel_g_purple_burnt` and `fs_panel_h_blue_burned`. Only these local damaged counterparts receive a Covenant context label. The three panels have no setting hint. `cov_blown_open_metal` keeps its explicit Covenant metal attribution and original name. [The classifier](train.go) treats “blown open” as damage and leaves its setting ambiguous.
 
 The [Crow’s Nest base](https://www.halopedia.org/Crow%27s_Nest_%28location%29) supports the local `hb_drain_metal_2`, `hb_metal_grate_01` and `hb_metal_grate_trim_01` fittings. The bare `grate_a`, equipment and generic painted metal stay unresolved. [The Storm](https://www.halopedia.org/The_Storm) traverses the factory and its warehouse. Within Voi’s `metals/` folder the exact `voi_industrial_grating` and `metal_factory_outerpanel_` variants A–G and I include the E/G crud-corner and I no-stripe finishes. The trainer reads the separate `metal` token. The compound `outerpanel` neither sets the panel role nor supplies outdoor evidence.
 
