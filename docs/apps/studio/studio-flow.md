@@ -191,13 +191,17 @@ document's does not take.
 without a `doc`, and the unsaved-changes prompt all ask `App::edit_owner`
 (`app/edit_owner.rs`), so they cannot disagree. The owner of a direction is
 the first with a step of: the document in front (a tag tab; a camera
-track's tab, whose step is its editor's; the Game variants tab,
-whose step is the open variant's; the bitmap on the Textures canvas),
-Water, the Environment tab, then the active tool's stack (the plan draft,
-block-out document, edit-mode target or scenario session). The Cinematics
-page in front is the cinematic's history alone (`EditOwner::Cinematic`,
-"Undo in intro", [cinematics.md](cinematics.md#undo)), never the session
-behind it. When none has
+track's tab, whose step is its editor's; the bitmap on the Textures
+canvas), Water, the Environment tab, then the active tool's stack (the
+plan draft, block-out document, edit-mode target or scenario session). The
+Cinematics page in front is the cinematic's history alone
+(`EditOwner::Cinematic`, "Undo in intro", [cinematics.md](cinematics.md#undo)),
+never the session behind it. The open game variant's form in front (the
+Game variants tab, or the game type page's Variants lens showing it) is
+the variant's stack alone, whatever tool is behind: the menu, Cmd+Z and
+the form's Undo take one step, and with none they are off. The Campaigns
+page is its removed missions (`EditOwner::Campaign`, the page's Undo
+Remove). When none has
 a step and some editor is dirty, the stacks the
 map's unsaved mark counts (the scenario session, tags, bitmaps, scripts)
 and the other dirty tools follow. Undo is enabled exactly when an owner
@@ -219,14 +223,14 @@ Open and another font in the Font editor all ask one list (`app/pending_edits.rs
 
 | Row | Exit (Quit, Restart) | Map change, Close, Open | Save all and the row's Save | Discard | Review opens |
 |---|---|---|---|---|---|
-| A dirty tool (the map, bitmaps, a playlist file, the HUD, our screens) | every tool | the map and its bitmaps | the tool's save; one that needs Export map, a package or Save as says so | closes the tool's document | the tool's tab |
+| A dirty tool (the map, bitmaps, a playlist file, the HUD, our screens) | every tool | the map and its bitmaps; closing the Playlists tab asks about the playlist file alone, by name (`Playlists · saturday.dat`), as closing that tab | the tool's save; one that needs Export map, a package or Save as says so | closes the tool's document | the tool's tab |
 | String drafts, one row a map, language and package | all | the open map's | `strings.draft.save` for the group; a group that saves in part stays with its new count, the first string that failed and why (`0x08000002: …`) | drops the group | Strings on that language, while its map is open and its package is the write target |
 | The Firefight and Siege layouts (`Firefight layout · map`), one row a map and mode | yes | the open map's | `firefight.save` or `siege.save` to the edit target; with no target, or a layout the save refuses, the row says why and the map stays open | the tool starts afresh on the next map | World on that tool, while the map is open |
 | The time of day (`Time of day · map`: it differs from the saved doc) | yes | yes | Save environment | Revert | World's Environment, on Sun |
 | A cloud or world draft (`Clouds · map · package`, `World · map · package`): an edit kept over its `content/sky` source while the open map holds no `clds` or `wrld` tag (`EnvState::cloud_draft`, `world_source_draft`), apart from the time of day | yes | yes | writes its source (`clouds::save`, `world_tag::save`); the time of day's save leaves it | the source's layer or world back, one undo step (`discard_draft`) | World's Environment, on Clouds or World |
 | A water height typed and not entered | yes | yes | enters it | drops it | the scenario |
 | The open font (`Font · name`) | yes | no; another font asks about it alone ([fonts.md](fonts.md)) | written to its output file; with none the row says so | goes with the exit or the other font | Fonts, on that font |
-| The rules script (`Rules script · title`), the open game variant | yes | no (they outlive the map); closing the game type page asks about both, a row each, the variant only while its own tab is closed | as the game type page saves the Script or Variants lens | put back as last opened or saved | the game type page on that lens (a variant's own tab when it is open), while the same script or variant file is open |
+| The rules script (`Rules script · title`), the open game variant | yes | no (they outlive the map); closing the game type page asks about both, a row each, the variant only while its own tab is closed | the script as the game type page saves its Script lens; the variant to its own file, whichever game type the page shows | put back as last opened or saved | the game type page on that lens (a variant's own tab when it is open), while the same script or variant file is open |
 | A skull set, a campaign | yes | no | as their tab saves | goes with the exit | the tab |
 | An animation | yes | no | in its own editor: the row says so | goes with the exit | the graph's tag with that clip picked, while its map is open |
 | A Pixels draft (`Pixels · bitm:path`), one row a bitmap | yes | no | as the bench saves it, into the write target (`App::pixels_save_draft`) | goes with the exit | the bitmap's page with that draft in the bench, while the open map holds the bitmap; else the row says to open its map or Save |
