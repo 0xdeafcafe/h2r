@@ -55,6 +55,9 @@
 //! - [`decal_build`]: the decal builder over Rust state: the level as
 //!   [`decal_build::DecalWorld`], the frame and work types, and setup
 //!   `0x17ef10`.
+//! - [`page_pool`]: the page pool `0x13d170` the decal vertices and the
+//!   resource, texture, geometry and sound caches allocate from, over its
+//!   guest record (docs/engine/sim-effects/page-pool.md).
 //!
 //! A part Rust cannot answer panics with its cause; nothing runs the
 //! guest's arm.
@@ -76,6 +79,7 @@ pub mod event;
 pub mod lifecycle;
 pub mod light;
 pub mod object;
+pub mod page_pool;
 pub mod parts;
 pub mod particle;
 pub mod random;

@@ -30,6 +30,7 @@ pub mod sim_effects_parts;
 pub mod sim_effect_bodies;
 pub mod sim_effect_events;
 pub mod sim_decal_build;
+pub mod sim_page_pool;
 pub mod sim_objects;
 pub mod sim_projectile;
 pub mod sim_projectile_leaves;
