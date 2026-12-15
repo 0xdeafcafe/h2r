@@ -527,13 +527,19 @@ pub fn selected(
         }
     }
     let save = match sink {
-        Sink::Ours => "Save screen files",
-        Sink::Retail => "Save map",
+        Sink::Ours => match app.ui_screens.edit.dirty_screens().len() {
+            n if n > 1 => format!("Save {n} screen files"),
+            _ => "Save screen files".to_owned(),
+        },
+        Sink::Retail => "Save map".to_owned(),
     };
+    // Off, with why, when there is no checkout to write into: the edits
+    // stay in memory.
+    let save_off = app.ui_save_off();
     // Revert and Save wrap rather than cut at the inspector's edge.
     let (revert, saved) = controls::action_group(ui, |row| {
         let revert = row.button(&format!("{} Revert screen", icon::UNDO), ButtonKind::Danger);
-        (revert, row.button(&format!("{} {save}", icon::SAVE), ButtonKind::Secondary))
+        (revert, row.action_off(&format!("{} {save}", icon::SAVE), "ui-sel-save", save_off))
     });
     if revert {
         actions.push(Action::UiEdit(EditAction::Revert(None)));
@@ -546,7 +552,7 @@ pub fn selected(
             let ours = &app.ui_screens.edit.ours;
             match ours.checkout_path() {
                 Some(c) => controls::note(ui, &format!("saves into {}", c.join(crate::app::ui_screens::edit::ours::SCREENS_DIR).display()), None),
-                None => controls::note(ui, "no checkout found: Save is refused", None),
+                None => controls::note(ui, "no checkout found: edits stay in memory; Save needs Studio started from an h2recomp checkout", None),
             }
             let changed = ours.changed_on_disk();
             if !changed.is_empty() {
@@ -562,8 +568,14 @@ pub fn selected(
         }
         Sink::Retail => controls::note(ui, "Retail edits are tag edits of mainmenu.map: they save with the map.", None),
     }
+    // A save's refusal leaves its edits in memory; an edit's left nothing.
     if let Some(e) = &app.ui_screens.edit.last_error {
-        crate::ui::states::failed(ui, "The edit was not made", e);
+        let title = if app.ui_screens.edit.last_error_saving {
+            "Not saved: the edits stay in memory"
+        } else {
+            "The edit was not made"
+        };
+        crate::ui::states::failed(ui, title, e);
     }
 }
 

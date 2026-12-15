@@ -612,7 +612,7 @@ impl Ours {
             return Err(format!(
                 "refused: the editor was not started from an h2recomp checkout (no {UI_MANIFEST} \
                  at or above the working directory or the executable), and our screens' files \
-                 live there"
+                 live there; the edits stay in memory"
             ));
         };
         let manifest_path = checkout.join(UI_MANIFEST);

@@ -149,8 +149,11 @@ pub struct UiEdit {
     /// `set_list_rows` edit gave them (the picture draws them; the tag is
     /// not written). Cleared by reverting the whole screen.
     pub(super) list_rows: BTreeMap<String, i16>,
-    /// Why the last edit did nothing, if it didn't.
+    /// Why the last edit did nothing, if it didn't. Cleared when another
+    /// screen shows: it was about that one.
     pub last_error: Option<String>,
+    /// [`UiEdit::last_error`] was a save's: its edits stay, in memory.
+    pub last_error_saving: bool,
     /// The text field's buffer ([`TextDraft`]).
     draft: Option<TextDraft>,
     /// Fills of the field so far ([`TextDraft::generation`]).
@@ -410,6 +413,7 @@ impl App {
     /// [`crate::app::Action::UiEdit`]: runs the edit; a refusal or failure
     /// goes to the log and to `ui_screens.edit.last_error`.
     pub(crate) fn run_ui_edit(&mut self, a: EditAction) {
+        let saving = a == EditAction::Save;
         match self.ui_edit(a) {
             Ok(Some(line)) => {
                 self.ui_screens.edit.last_error = None;
@@ -418,6 +422,7 @@ impl App {
             Ok(None) => self.ui_screens.edit.last_error = None,
             Err(e) => {
                 self.ui_screens.edit.last_error = Some(e.clone());
+                self.ui_screens.edit.last_error_saving = saving;
                 self.error(e);
             }
         }

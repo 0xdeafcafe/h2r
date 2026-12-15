@@ -2251,9 +2251,11 @@ impl App {
             Action::UiPick(pick) => {
                 self.sync_ui_disc();
                 // The text typed into the field is the screen's it was
-                // typed on, made an edit there before another shows.
+                // typed on, made an edit there before another shows; the
+                // last refusal was about that screen too.
                 if self.ui_screens.pick.as_ref() != Some(&pick) {
                     self.ui_settle_text();
+                    self.ui_screens.edit.last_error = None;
                 }
                 if let Err(e) = self.ui_screens.select(pick) {
                     self.error(format!("{e:#}"));

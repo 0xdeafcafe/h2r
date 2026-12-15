@@ -645,3 +645,21 @@ fn file_save_saves_the_edited_screens() {
     edit(&mut app, EditAction::SetText { id: "title".into(), text: "Kept".into() }).unwrap();
     assert!(app.ui_save_off().is_some_and(|why| why.contains("checkout")));
 }
+
+/// A refused save says the edits stay, not that the edit failed, and the
+/// refusal stays with its screen: another screen shows none (finding 19).
+#[test]
+fn a_refused_save_keeps_its_edits_and_its_screen() {
+    let t = Temp::new("save-refused");
+    let mut app = app(&t);
+    app.ui_screens.edit.ours.set_checkout(None);
+    edit(&mut app, EditAction::SetText { id: "title".into(), text: "Kept".into() }).unwrap();
+    assert!(!app.ui_screens.edit.last_error_saving);
+    let e = edit(&mut app, EditAction::Save).unwrap_err();
+    assert!(e.contains("stay in memory"), "{e}");
+    assert!(app.ui_screens.edit.last_error_saving, "a save's refusal");
+    assert!(app.tool_dirty(ToolKind::UiScreens));
+    show(&mut app, "account");
+    assert_eq!(app.ui_screens.edit.last_error, None, "the refusal was the other screen's");
+    assert!(app.tool_dirty(ToolKind::UiScreens));
+}
