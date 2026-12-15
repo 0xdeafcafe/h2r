@@ -13,11 +13,18 @@ use studio::director::{
     obs::{ClientLink, GameLink},
 };
 
-fn stopped(stop: &Receiver<()>) -> bool {
-    !matches!(
-        stop.recv_timeout(Duration::from_millis(100)),
-        Err(RecvTimeoutError::Timeout)
-    )
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Shutdown {
+    GameReturned,
+    ParentGone,
+}
+
+fn stopped(stop: &Receiver<Shutdown>, wait: Duration) -> Option<Shutdown> {
+    match stop.recv_timeout(wait) {
+        Ok(reason) => Some(reason),
+        Err(RecvTimeoutError::Disconnected) => Some(Shutdown::ParentGone),
+        Err(RecvTimeoutError::Timeout) => None,
+    }
 }
 
 fn check_host(status: &Value, epoch: u64) -> Result<()> {
@@ -42,11 +49,11 @@ fn check_host(status: &Value, epoch: u64) -> Result<()> {
     Ok(())
 }
 
-fn ready(endpoint: &Endpoint, stop: &Receiver<()>) -> Result<bool> {
+fn ready(endpoint: &Endpoint, stop: &Receiver<Shutdown>) -> Result<bool> {
     let deadline = Instant::now() + Duration::from_secs(120);
     let mut reason = "waiting for the game agent".to_string();
     let mut connection = None;
-    while !stopped(stop) {
+    while stopped(stop, Duration::from_millis(100)).is_none() {
         ensure!(
             Instant::now() < deadline,
             "Incursion startup at {endpoint} timed out: {reason}"
@@ -115,9 +122,13 @@ fn ready(endpoint: &Endpoint, stop: &Receiver<()>) -> Result<bool> {
                 continue;
             }
         }
-        let status = game
-            .call("incursion.status", json!({"epoch":epoch,"index":1}))
-            .map_err(anyhow::Error::msg)?;
+        let status = match game.call("incursion.status", json!({"epoch":epoch,"index":1})) {
+            Ok(status) => status,
+            Err(error) => {
+                final_failure(&error, None, stop)?;
+                return Ok(false);
+            }
+        };
         check_host(&status, epoch)?;
         return Ok(true);
     }
@@ -134,7 +145,7 @@ fn handshake(sha: &str, mut input: impl Read, mut output: impl Write) -> Result<
         "Incursion requires a known h2-editor build revision"
     );
     let hello = format!(
-        "incursion-native-v2 {} {} {} {} {sha}\n",
+        "incursion-native-v3 {} {} {} {} {sha}\n",
         env!("CARGO_PKG_VERSION"),
         agent_proto::PROTOCOL,
         starter_map::VERSION,
@@ -151,6 +162,96 @@ fn handshake(sha: &str, mut input: impl Read, mut output: impl Write) -> Result<
         "Incursion build identity mismatch"
     );
     Ok(())
+}
+
+// ClientLink exposes strings. Only recognize an agent shutdown or socket
+// loss, including the native retirement wrapper. A real failure in either
+// half of a compound error must survive a simultaneous game exit.
+fn disconnected(error: &str) -> bool {
+    error.split(". Cleanup failed: ").all(|cause| {
+        let call = if let Some(retirement) =
+            cause.strip_prefix("native retirement unconfirmed for index ")
+        {
+            let Some((_, call)) = retirement.split_once(": ") else {
+                return false;
+            };
+            call
+        } else {
+            cause
+        };
+        let Some((method, message)) = call.split_once(": ") else {
+            return false;
+        };
+        if !method.contains('.') || method.contains(char::is_whitespace) {
+            return false;
+        }
+        if matches!(
+            message,
+            "the game is exiting" | "the game closed the connection"
+        ) {
+            return true;
+        }
+        // Match the exact platform I/O error, never a message merely
+        // containing a disconnect alongside a separate failure.
+        message
+            .strip_suffix(')')
+            .and_then(|m| m.rsplit_once(" (os error "))
+            .and_then(|(_, code)| code.parse::<i32>().ok())
+            .map(std::io::Error::from_raw_os_error)
+            .is_some_and(|e| {
+                matches!(
+                    e.kind(),
+                    std::io::ErrorKind::BrokenPipe | std::io::ErrorKind::ConnectionReset
+                ) && e.to_string() == message
+            })
+    })
+}
+
+fn final_failure(error: &str, reason: Option<Shutdown>, stop: &Receiver<Shutdown>) -> Result<()> {
+    // Boot closes the agent before returning its report. Give that report a
+    // chance to arrive, but never turn an EOF from a crashed parent into OK.
+    if disconnected(error)
+        && reason.or_else(|| stopped(stop, Duration::from_secs(3))) == Some(Shutdown::GameReturned)
+    {
+        eprintln!("play: Incursion game ended before the final agent reply: {error}");
+        return Ok(());
+    }
+    bail!("Incursion Director: {error}")
+}
+
+fn final_status(result: &Value, reason: Option<Shutdown>, stop: &Receiver<Shutdown>) -> Result<()> {
+    match result["state"].as_str() {
+        Some("completed") => Ok(()),
+        Some("stopped") if reason.is_some() => Ok(()),
+        Some("failed") => final_failure(
+            result["error"].as_str().unwrap_or("worker failed"),
+            reason,
+            stop,
+        ),
+        _ => bail!(
+            "Incursion Director ended in unexpected state {}",
+            result["state"]
+        ),
+    }
+}
+
+// Handle::drop joins the worker. Keep the join and the stop lock on the
+// draining thread so even an orphaned companion has a shutdown deadline.
+fn drain(director: Handle) -> Result<Value> {
+    let (tx, rx) = mpsc::channel();
+    std::thread::Builder::new()
+        .name("incursion-drain".into())
+        .spawn(move || {
+            director.stop();
+            while director.running() {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            let result = director.status();
+            drop(director);
+            let _ = tx.send(result);
+        })?;
+    rx.recv_timeout(Duration::from_secs(7))
+        .context("waiting for final Incursion Director status")
 }
 
 pub(super) fn run() -> Result<()> {
@@ -170,11 +271,16 @@ pub(super) fn run() -> Result<()> {
     std::thread::Builder::new()
         .name("incursion-parent".into())
         .spawn(move || {
-            let _ = std::io::stdin().read(&mut [0u8]);
-            let _ = tx.send(());
+            let mut byte = [0u8];
+            let reason = if std::io::stdin().read_exact(&mut byte).is_ok() && byte == *b"Q" {
+                Shutdown::GameReturned
+            } else {
+                Shutdown::ParentGone
+            };
+            let _ = tx.send(reason);
         })?;
     boot::install_tag_definitions();
-    if !ready(&endpoint, &stop)? {
+    if !ready(&endpoint, &stop)? || stopped(&stop, Duration::ZERO).is_some() {
         return Ok(());
     }
     let time = SystemTime::now()
@@ -202,24 +308,62 @@ pub(super) fn run() -> Result<()> {
         )
         .map_err(anyhow::Error::msg)?;
     while director.running() {
-        if stopped(&stop) {
-            director.stop();
-            return Ok(());
+        if let Some(reason) = stopped(&stop, Duration::from_millis(100)) {
+            return final_status(&drain(director)?, Some(reason), &stop);
         }
     }
-    let result = director.status();
-    if result["state"] != "completed" {
-        bail!(
-            "Incursion Director: {}",
-            result["error"].as_str().unwrap_or("unexpected stop")
-        );
-    }
-    Ok(())
+    final_status(&director.status(), None, &stop)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stop_must_reach_a_successful_terminal_state() {
+        let (_tx, rx) = mpsc::channel();
+        let reason = Some(Shutdown::GameReturned);
+        for state in ["completed", "stopped"] {
+            final_status(&json!({"state":state}), reason, &rx).unwrap();
+        }
+        assert!(final_status(&json!({"state":"stopping"}), reason, &rx).is_err());
+        assert!(final_status(&json!({"state":"stopped"}), None, &rx).is_err());
+        let error = "native retirement unconfirmed for index 2, commit 33: native erase failed";
+        let failed = json!({"state":"failed","error":error});
+        assert!(
+            final_status(&failed, reason, &rx)
+                .unwrap_err()
+                .to_string()
+                .contains(error)
+        );
+    }
+
+    #[test]
+    fn only_confirmed_game_exit_explains_a_pure_disconnect() {
+        let (tx, rx) = mpsc::channel();
+        let lost = "session.when: the game is exiting";
+        let retired = "native retirement unconfirmed for index 2, commit 33: incursion.encounter: the game closed the connection";
+        #[cfg(unix)]
+        assert!(disconnected(&format!(
+            "incursion.encounter: {}",
+            std::io::Error::from_raw_os_error(32)
+        )));
+        let both = format!("{lost}. Cleanup failed: {retired}");
+        let failure = |error: &str| json!({"state":"failed","error":error});
+        assert!(final_status(&failure(&both), Some(Shutdown::ParentGone), &rx).is_err());
+        // The socket may close just before boot returns to the CLI.
+        tx.send(Shutdown::GameReturned).unwrap();
+        final_status(&failure(&both), None, &rx).unwrap();
+        for error in [
+            format!("invalid native roster. Cleanup failed: {retired}"),
+            format!("{lost}. Cleanup failed: native erase failed"),
+            "incursion.encounter: timed out".into(),
+            "session.when: Broken pipe (os error 32). Cleanup failed: native erase failed".into(),
+            "incursion.encounter: missing native retirement receipt".into(),
+        ] {
+            assert!(final_status(&failure(&error), Some(Shutdown::GameReturned), &rx).is_err());
+        }
+    }
 
     #[test]
     fn attachment_requires_acknowledgement_of_this_baked_revision() {

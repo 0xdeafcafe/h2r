@@ -409,6 +409,10 @@ fire off. The matching `h2-editor` beside `h2` or on PATH runs the neural
 Director headlessly over the game's own local agent socket. Both binaries
 must carry the same known Git revision from `app::BuildInfo`. Direct play
 refuses a mismatch before opening the window or attaching the Director.
+On shutdown, Studio waits up to seven seconds for the Director's final
+result. The CLI reports a failed exit or forces termination after eight
+seconds. A closed game connection is expected only when the game reports
+a normal end. Any separate cleanup failure still fails the launch command.
 [Incursion encounters](../../extensions/agent/agent-api-sim.md#incursion-encounters)
 own the native squad slots. Firefight waves stay off. Lab jobs such as
 `h2 lab run --level incursion --serve` leave the Director to the lab client.

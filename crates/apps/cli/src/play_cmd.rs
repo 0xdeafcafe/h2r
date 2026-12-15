@@ -1224,6 +1224,7 @@ pub(crate) fn run_with_theater(
     } else {
         None
     };
+    let game_returned = companion.as_ref().map(incursion::Companion::on_game_return);
     let ran = app::run(config, move |host| {
         let mut host = hosted(
             host,
@@ -1297,6 +1298,9 @@ pub(crate) fn run_with_theater(
         boot::forge_glue::nav_world::register(&mut host);
         boot::superbounce_mode::register(&mut host);
         let r = boot::run_hosted_with_live(&xbe, &lib, &opts, host, &live_config);
+        if let (Ok(report), Some(notify)) = (&r, game_returned) {
+            notify(&report.outcome);
+        }
         // As `h2 run` does: the kernel's storage may outlive the run (or never
         // drop), so store its pending write metadata at a normal exit, whether
         // the run ended well or not. See docs/runtime/vfs/storage.md "Write metadata".
@@ -1313,14 +1317,20 @@ pub(crate) fn run_with_theater(
         println!("last eip: {:#010x}", r.eip);
         Ok(())
     });
+    // Keep the play log open through the companion's final diagnostics.
+    let director = companion.map(incursion::Companion::finish).transpose();
     // The console back as it was (a restart below must not inherit the
     // session's pipes), and the last summary written.
     if let Some(session) = play_session.take() {
         session.finish();
     }
-    let director = companion.map(incursion::Companion::finish).transpose();
+    if let Err(error) = director {
+        return match ran {
+            Err(game) => Err(game.context(format!("Incursion companion also failed: {error:#}"))),
+            Ok(_) => Err(error),
+        };
+    }
     let report = ran?;
-    director?;
     println!(
         "play: guest {:?}; frames published {}, shown {}, dropped {}; pacing {} sleeps, {} rebases",
         report.guest,

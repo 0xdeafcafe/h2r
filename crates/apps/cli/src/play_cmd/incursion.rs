@@ -18,7 +18,7 @@ fn identity(sha: &str) -> Result<String> {
         "Incursion requires a known h2 build revision. Rebuild h2 and h2-editor from the same commit"
     );
     Ok(format!(
-        "incursion-native-v2 {} {} {} {} {sha}\n",
+        "incursion-native-v3 {} {} {} {} {sha}\n",
         env!("CARGO_PKG_VERSION"),
         agent_proto::PROTOCOL,
         starter_map::VERSION,
@@ -39,8 +39,13 @@ fn acknowledge(expected: &str, hello: &str, mut pipe: impl Write) -> Result<()> 
     Ok(())
 }
 
+enum Shutdown {
+    GameReturned,
+    Stop,
+}
+
 pub(super) struct Companion {
-    stop: mpsc::Sender<()>,
+    stop: mpsc::Sender<Shutdown>,
     worker: Option<JoinHandle<Result<()>>>,
 }
 
@@ -125,6 +130,18 @@ impl Companion {
         })
     }
 
+    // The guest can return before the window closes (including the F5
+    // screen). Only a successful guest return accounts for a lost socket.
+    pub fn on_game_return(&self) -> impl FnOnce(&str) + use<> {
+        let stop = self.stop.clone();
+        move |outcome| {
+            // Boot also returns a report for a deadlock or guest fault.
+            if matches!(outcome, "HostStop" | "SliceLimit") || outcome.starts_with("Complete {") {
+                let _ = stop.send(Shutdown::GameReturned);
+            }
+        }
+    }
+
     pub fn finish(mut self) -> Result<()> {
         self.shutdown()
     }
@@ -133,7 +150,7 @@ impl Companion {
         let Some(worker) = self.worker.take() else {
             return Ok(());
         };
-        let _ = self.stop.send(());
+        let _ = self.stop.send(Shutdown::Stop);
         worker
             .join()
             .map_err(|_| anyhow::anyhow!("Incursion companion monitor failed"))?
@@ -150,39 +167,101 @@ struct OwnedChild(Child);
 
 impl Drop for OwnedChild {
     fn drop(&mut self) {
-        if !matches!(self.0.try_wait(), Ok(Some(_))) {
-            let _ = self.0.kill();
-            let _ = self.0.wait();
+        if !matches!(self.0.try_wait(), Ok(Some(_))) && self.0.kill().is_ok() {
+            let deadline = Instant::now() + Duration::from_millis(500);
+            while matches!(self.0.try_wait(), Ok(None)) && Instant::now() < deadline {
+                thread::sleep(Duration::from_millis(10));
+            }
         }
     }
 }
 
-fn supervise(mut child: OwnedChild, stop: Receiver<()>) -> Result<()> {
-    while matches!(
-        stop.recv_timeout(Duration::from_millis(100)),
-        Err(RecvTimeoutError::Timeout)
-    ) {
+fn supervise(mut child: OwnedChild, stop: Receiver<Shutdown>) -> Result<()> {
+    loop {
+        match stop.recv_timeout(Duration::from_millis(100)) {
+            Err(RecvTimeoutError::Timeout) => {
+                if let Some(status) = child.0.try_wait()? {
+                    ensure!(status.success(), "h2-editor companion exited with {status}");
+                    return Ok(());
+                }
+            }
+            Ok(Shutdown::GameReturned) => {
+                // A completed Director may already have closed the pipe.
+                // Its exit status remains authoritative in either case.
+                if let Some(pipe) = &mut child.0.stdin {
+                    let _ = pipe.write_all(b"Q");
+                }
+                break;
+            }
+            Ok(Shutdown::Stop) | Err(RecvTimeoutError::Disconnected) => break,
+        }
+    }
+    // Allow the companion's seven-second drain to report its own error.
+    shutdown_child(child, Duration::from_secs(8))
+}
+
+fn shutdown_child(mut child: OwnedChild, timeout: Duration) -> Result<()> {
+    drop(child.0.stdin.take());
+    let deadline = Instant::now() + timeout;
+    loop {
         if let Some(status) = child.0.try_wait()? {
-            ensure!(status.success(), "h2-editor companion exited with {status}");
+            ensure!(
+                status.success(),
+                "h2-editor companion exited during shutdown with {status}"
+            );
             return Ok(());
         }
-    }
-    // Closing our pipe also signals shutdown after an exec or parent crash.
-    drop(child.0.stdin.take());
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while child.0.try_wait()?.is_none() {
-        if Instant::now() >= deadline {
-            eprintln!("play: stopping the unresponsive Incursion companion");
-            break;
-        }
+        ensure!(
+            Instant::now() < deadline,
+            "Incursion companion shutdown timed out after {timeout:?}, forcing termination"
+        );
         thread::sleep(Duration::from_millis(25));
     }
-    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_normal_guest_return_confirms_socket_teardown() {
+        let (stop, rx) = mpsc::channel();
+        let companion = Companion { stop, worker: None };
+        for outcome in ["Deadlock { threads: [2] }", "Stopped { thread: 1 }"] {
+            companion.on_game_return()(outcome);
+            assert!(rx.try_recv().is_err());
+        }
+        for outcome in ["HostStop", "SliceLimit", "Complete { exits: {} }"] {
+            companion.on_game_return()(outcome);
+            assert!(matches!(rx.try_recv(), Ok(Shutdown::GameReturned)));
+        }
+    }
+
+    #[cfg(unix)]
+    fn child(script: &str) -> OwnedChild {
+        OwnedChild(
+            std::process::Command::new("/bin/sh")
+                .args(["-c", script])
+                .stdin(Stdio::piped())
+                .spawn()
+                .unwrap(),
+        )
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn child_status_after_pipe_close_and_timeout_are_authoritative() {
+        let run = |script| {
+            let (tx, rx) = mpsc::channel();
+            tx.send(Shutdown::GameReturned).unwrap();
+            supervise(child(script), rx)
+        };
+        run(r#"read -r signal || :; test "$signal" = Q"#).unwrap();
+        let failed = run("read -r signal || :; exit 23").unwrap_err();
+        assert!(failed.to_string().contains("23"));
+        let timeout = shutdown_child(child("exec sleep 30"), Duration::ZERO).unwrap_err();
+        assert!(timeout.to_string().contains("timed out"));
+    }
 
     #[test]
     fn only_a_matching_revision_gets_permission_to_attach() {
@@ -192,7 +271,7 @@ mod tests {
             identity("12abcdf").unwrap(),
             expected.replace("12abcde", "local"),
             expected.replace("12abcde", "unknown"),
-            expected.replace("native-v2", "native-v1"),
+            expected.replace("native-v3", "native-v2"),
             expected.trim_end().to_owned(),
         ] {
             assert!(acknowledge(&expected, &stale, &mut reply).is_err());
