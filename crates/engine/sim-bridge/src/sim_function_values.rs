@@ -1,12 +1,162 @@
-//! Typed entries for the function values, filled by its lane:
+//! The function values' typed entries, marked `replaces_guest`
+//! (docs/engine/sim-bridge/lifted-to-rust-map.md, "Function values"):
 //!
-//! - `OBJECT_FUNCTION_EVALUATE` (`0xba8c0`)
-//! - `OBJECT_CHANGE_COLORS` (`0xbe8e0`)
-//! - `OBJECT_FUNCTION_IMPORT` (`0x108d90`)
+//! | Entry | In | Out | Kernel |
+//! |---|---|---|---|
+//! | `108d90` OBJECT_FUNCTION_IMPORT | stack: object, name; `ebx` value, `edi` active; `ret 8` | `al`; `xmm0` 0 when no level answers | `functions::values::import` |
+//! | `ba8c0` OBJECT_FUNCTION_EVALUATE | `eax` record; stack: object, value out; `ret 8` | `al`; `xmm0` the value stored | `functions::values::evaluate` |
+//! | `be8e0` OBJECT_CHANGE_COLORS | stack: object; `ret 4` | `al` | `functions::values::change_colors` |
 //!
-//! Its row [`TYPED`] is listed in `crate::typed_entries::ALL` and registers
-//! nothing until the lane fills it with its entries, call lists and installer.
+//! Each kernel keeps its callees as guest calls made at retail's `esp`, so
+//! the frame slots a callee writes through a pointer lie where retail keeps
+//! them. `108d90` stays a guest call from `ba8c0` (and from `bab40`'s body):
+//! a feature's `before` hook on it (`h1_script_builtins::flashlight`) runs
+//! around this entry through its chain. `bab40` is the slice 3 body with
+//! the function arm (`engine::sim_objects::functions::arm`); `13bb90` and
+//! `131c20` stay lifted.
+//!
+//! [`TYPED`] is this module's row in `crate::typed_entries::ALL`.
+
+use guest_layout::entry::{Cx, EntryFuture, EntryResult, GuestCall, Regs, Ret};
+use guest_layout::{Datum, points};
+use hooks::Builder;
+use sim_objects::callout::Callout;
+use sim_objects::damage::guest::GuestMem;
+use sim_objects::functions::values::{self, Answer, addr};
+
+use crate::callouts::call;
 use crate::typed_entries::TypedEntries;
 
+/// The label of the entries.
+pub const LABEL: &str = "function values: typed";
+
+/// The points whose lifted bodies these replace.
+pub const REPLACED: [&points::Point; 3] =
+    [&points::OBJECT_FUNCTION_EVALUATE, &points::OBJECT_FUNCTION_IMPORT, &points::OBJECT_CHANGE_COLORS];
+
+/// The guest functions the kernels call by address. `108d90`'s level
+/// handlers are indirect (the type table's slot `+4c`), named in
+/// [`LEVEL_IMPORTS`].
+pub const GUEST_CALLS: &[u32] = &[addr::OVERRIDE, addr::IMPORT, addr::VALUE, addr::FUNCTION, addr::INTERPOLATE_RGB];
+
+/// The slot `+4c` handlers `108d90` reaches through the type table: the
+/// base, unit, biped, vehicle, weapon, projectile, device and machine
+/// levels' imports.
+pub const LEVEL_IMPORTS: &[u32] = &[
+    points::BASE_OBJECT_IMPORT.base,
+    points::UNIT_FUNCTION_IMPORT.base,
+    points::BIPED_FUNCTION_IMPORT.base,
+    points::VEHICLE_FUNCTION_IMPORT.base,
+    points::WEAPON_FUNCTION_IMPORT.base,
+    points::PROJECTILE_FUNCTION_IMPORT.base,
+    points::DEVICE_FUNCTION_IMPORT.base,
+    points::MACHINE_FUNCTION_IMPORT.base,
+];
+
 /// This module's row in the typed entry registry (`crate::typed_entries`).
-pub const TYPED: TypedEntries = TypedEntries::EMPTY;
+pub const TYPED: TypedEntries = TypedEntries { entries: &[(LABEL, &REPLACED)], calls: &[GUEST_CALLS, LEVEL_IMPORTS], install };
+
+/// The objects array's data pointer (`+44`).
+const DATA: u32 = 0x44;
+
+/// Guest memory and guest calls over an entry's context. A call is made at
+/// the reserve its kernel gives (retail's `esp` at that call).
+pub(crate) struct Host {
+    cx: Cx,
+}
+
+impl Host {
+    pub(crate) fn new(cx: &Cx) -> Self {
+        Host { cx: cx.clone() }
+    }
+
+    fn word(&self, at: u32) -> u32 {
+        self.cx.read(|m| m.u32(at)).unwrap_or_else(|e| panic!("function values: read {at:#x}: {e:?}"))
+    }
+}
+
+impl GuestMem for Host {
+    fn read_u8(&self, at: u32) -> u8 {
+        self.cx.read(|m| m.u8(at)).unwrap_or_else(|e| panic!("function values: read {at:#x}: {e:?}"))
+    }
+    fn read_u16(&self, at: u32) -> u16 {
+        self.cx.read(|m| m.u16(at)).unwrap_or_else(|e| panic!("function values: read {at:#x}: {e:?}"))
+    }
+    fn read_u32(&self, at: u32) -> u32 {
+        self.word(at)
+    }
+    fn write_u8(&mut self, at: u32, v: u8) {
+        self.cx.write(|m| m.write(at, &[v])).unwrap_or_else(|e| panic!("function values: write {at:#x}: {e:?}"));
+    }
+    fn write_u16(&mut self, at: u32, v: u16) {
+        self.cx.write(|m| m.write(at, &v.to_le_bytes())).unwrap_or_else(|e| panic!("function values: write {at:#x}: {e:?}"));
+    }
+    fn write_u32(&mut self, at: u32, v: u32) {
+        self.cx.write(|m| m.write(at, &v.to_le_bytes())).unwrap_or_else(|e| panic!("function values: write {at:#x}: {e:?}"));
+    }
+    fn header(&self, h: Datum) -> u32 {
+        let data = self.word(self.word(points::OBJECTS.base).wrapping_add(DATA));
+        data.wrapping_add((h.raw() & 0xffff).wrapping_mul(12))
+    }
+    fn definition(&self, tag: u32) -> u32 {
+        self.word(self.word(points::TAG_ENTRIES.base).wrapping_add((tag & 0xffff) << 4).wrapping_add(8))
+    }
+    fn info(&mut self, h: Datum) -> u32 {
+        logging::gap!(0, "function values: no kernel here asks d5b60 (object {:#x})", h.raw())
+    }
+    fn enter(&mut self, _lowest: u32) {}
+}
+
+impl Callout for Host {
+    async fn call(&mut self, what: &'static str, c: GuestCall) -> Regs {
+        call(&self.cx, what, c).await
+    }
+}
+
+fn ret(a: Answer, pop: u16) -> Ret {
+    Ret { eax: a.eax, pop, esi: None, xmm0: a.xmm0 }
+}
+
+/// `108d90 (object: stack 0, name: stack 1, value: ebx, active: edi) -> al`; `ret 8`.
+pub async fn import_entry(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let (object, name) = (cx.arg(0)?, cx.arg(1)?);
+    let mut host = Host::new(&cx);
+    let a = values::import(&mut host, Datum(object), name, e.ebx, e.edi).await;
+    Ok(ret(a, 8))
+}
+
+/// `ba8c0 (record: eax, object: stack 0, value out: stack 1) -> al`; `ret 8`.
+pub async fn evaluate_entry(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let (object, out) = (cx.arg(0)?, cx.arg(1)?);
+    let mut host = Host::new(&cx);
+    let a = values::evaluate(&mut host, e.esp, e.eax, Datum(object), out).await;
+    Ok(ret(a, 8))
+}
+
+/// `be8e0 (object: stack 0) -> al`; `ret 4`.
+pub async fn change_colors_entry(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let object = cx.arg(0)?;
+    let mut host = Host::new(&cx);
+    let a = values::change_colors(&mut host, e.esp, Datum(object)).await;
+    Ok(ret(a, 4))
+}
+
+/// The three run no guest body: [`REPLACED`]'s guest code is left out of
+/// the lift.
+fn install(b: &mut Builder) {
+    b.raw()
+        .implement_async(&points::OBJECT_FUNCTION_IMPORT, LABEL, |cx| -> EntryFuture { Box::pin(import_entry(cx)) })
+        .replaces_guest();
+    b.raw()
+        .implement_async(&points::OBJECT_FUNCTION_EVALUATE, LABEL, |cx| -> EntryFuture { Box::pin(evaluate_entry(cx)) })
+        .replaces_guest();
+    b.raw()
+        .implement_async(&points::OBJECT_CHANGE_COLORS, LABEL, |cx| -> EntryFuture { Box::pin(change_colors_entry(cx)) })
+        .replaces_guest();
+}
+
+#[cfg(test)]
+mod tests;
