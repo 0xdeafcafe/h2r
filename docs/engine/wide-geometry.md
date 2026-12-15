@@ -334,7 +334,7 @@ gap (`geo: <record>: <field> <value>`), never a truncation.
 | Guest field | Width | Wide map |
 |---|---|---|
 | J's result record: plane `+0x28`, material `+0x24` | four `f32`, `u16` | the hit's plane and material, as written for any hit |
-| J's result record: leaf `+0x4c`, surface `+0x50`, plane word `+0x54`, breakable `+0x58` | 32 bits, 32 bits, 15 bits and a flip bit, `u8` | none, as `Record::write_extra` writes a live hull's hit; the ids go in the `WideHit` side record |
+| J's result record: leaf `+0x4c`, surface `+0x50`, plane word `+0x54` | 32 bits, 32 bits, 15 bits and a flip bit | none, as `Record::write_extra` writes a live hull's hit; the ids go in the `WideHit` side record. The surface's flags `+0x58` and breakable index `+0x59` (`u8` each) are written as on a guest BSP ([Glass](#glass)) |
 | Location's cluster (object `+0x28`, entry B) | `i16` | the id; `GeoLimits::clusters` stays at or under 32,767 |
 | Physics key | 3 type bits, 16-bit fields | type 7: a 29-bit index into the structure's collidables (`level_geo::StructureGeo`, [Physics keys](#physics-keys)) |
 | Render record key (9-bit section, 11-bit placement) | 20 bits | not written: the world walk hands `SectionId` and `PlacementId` to the scene lists in Rust |
@@ -411,7 +411,7 @@ a wide map:
 
 | Step | Reads | On a wide map |
 |---|---|---|
-| A shot or contact breaks a pane | J's record `+0x58` (the surface's flags) and `+0x59` (its breakable byte), and `0x1da550` for a contact whose polygon has flag `0x08` (the surface's `+5` byte through `[bsp + 0x2c]`) | J writes no flags for a wide hit, and a type 7 polygon has no flags |
+| A shot or contact breaks a pane | J's record `+0x58` (the surface's flags) and `+0x59` (its breakable byte), and `0x1da550` for a contact whose polygon has flag `0x08` (the surface's `+5` byte through `[bsp + 0x2c]`) | J writes both for a wide hit, as for a guest one (`Record::structure_hit`, `InstanceHit::writes`); a type 7 polygon has no flags |
 | The queries skip a broken pane | the mask `0x4ed280` by the surface's byte, under the breakable count and mask the caller passes | the vector test reads the mask the caller passes; the volume search reads none |
 | Havok skips a broken pane | the key filter `0x1ef451` on a type 1 key; the second program (`+0x204`, the breakable surfaces' MOPP) | the key pass keeps every type 7 key; the twin orphans the second program |
 | Map reset makes every pane whole | `0x183ec0` fills the mask; `0x185630` and `0x1ef6d0` loop over the guest surfaces | the guest surfaces are empty |
@@ -481,7 +481,7 @@ query guard's `bsp_revision`): it has no guest bytes to watch.
 | E (instance trace), the cast collector `0x244c10` | a wide definition BSP's hit written as a live hull's (`InstanceHit::writes`); the plane from the BSP's own planes. E keeps no `WideHit` of its own |
 | G (cluster flood) | the portal planes from the wide BSP's planes (`clusters::flood::PlaneSource`) |
 | F, I (MOPP box and ray) | the structure's MOPP, whose program on a wide map keys the collidables as type 7; the keys pass through the walks unchanged and the key pass, the child getter and the ray's level callbacks answer them ([Physics keys](#physics-keys)) |
-| J (whole query) | a structure hit written as a live hull's (`Record::structure_hit`): fraction, material, the crossed plane flipped as the guest flips it, `+0x4c`, `+0x50` none, `+0x54` 0, `+0x58`, `+0x59` 0, `+0x5a` none; an instance hit on a wide definition likewise. The ids ride in a `Pending` while the record's hit bytes are the ones written, and go in a `WideHit` at commit. A live hit over a wide level takes the level's `WideHit` with its keys (`beneath`). The relocation reads a wide instance hit's model leaf from its `Pending` |
+| J (whole query) | a structure hit written as a live hull's (`Record::structure_hit`): fraction, material, the crossed plane flipped as the guest flips it, `+0x4c`, `+0x50` none, `+0x54` 0, `+0x5a` none, the surface's flags and breakable index at `+0x58` and `+0x59` as a guest BSP's hit has them; an instance hit on a wide definition likewise. The `WideHit` keeps the flags and index too. The ids ride in a `Pending` while the record's hit bytes are the ones written, and go in a `WideHit` at commit. A live hit over a wide level takes the level's `WideHit` with its keys (`beneath`). The relocation reads a wide instance hit's model leaf from its `Pending` |
 | The volume search `0x1dde10` | the wide BSP's own search (`Bsp::volume_search`): the four lists and `eax` as the guest walk writes them ([Volume search and records](#volume-search-and-records)) |
 
 ### Volume search and records

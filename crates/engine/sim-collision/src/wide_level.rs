@@ -419,6 +419,11 @@ pub struct WideHit {
     /// (the guest's bit 15).
     pub plane: PlaneId,
     pub flip: bool,
+    /// The surface's flags and breakable index, as J writes them to a
+    /// retail hit's record (`+0x58`, `+0x59`): a pane has flag 8
+    /// (docs/engine/wide-geometry.md, "Glass").
+    pub flags: u8,
+    pub breakable: u8,
 }
 
 impl WideHit {
@@ -432,6 +437,8 @@ impl WideHit {
             surface: SurfaceId::new(hit.surface),
             plane: PlaneId::new(hit.surface_plane),
             flip: hit.flip,
+            flags: hit.flags,
+            breakable: hit.breakable,
         }
     }
 }

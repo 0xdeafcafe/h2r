@@ -156,7 +156,9 @@ impl InstanceHit {
     /// keep the caller's bytes. A hit on a wide definition BSP writes no
     /// leaf, surface or plane word, as `Record::write_extra` in
     /// [`super::query`] leaves them: `+0x4c`, `+0x50` none, `+0x54` 0,
-    /// `+0x58` and `+0x59` 0, `+0x5a` none.
+    /// `+0x5a` none; the surface's flags (`+0x58`) and breakable index
+    /// (`+0x59`) as on a guest BSP, so a pane breaks
+    /// (docs/engine/wide-geometry.md, "Glass").
     pub fn writes(&self, mut store: impl FnMut(u32, &[u8])) {
         store(0, &3u32.to_le_bytes());
         store(0x24, &self.material.to_le_bytes());
@@ -171,8 +173,8 @@ impl InstanceHit {
             store(0x4c, &NONE.to_le_bytes());
             store(0x50, &NONE.to_le_bytes());
             store(0x54, &0u32.to_le_bytes());
-            store(0x58, &[0]);
-            store(0x59, &[0]);
+            store(0x58, &[self.surface.flags]);
+            store(0x59, &[self.surface.breakable]);
             store(0x5a, &u16::MAX.to_le_bytes());
             return;
         }

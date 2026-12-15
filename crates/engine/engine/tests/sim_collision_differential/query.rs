@@ -101,8 +101,8 @@ fn fill(m: &mut Ram<'_>, flags: u32, epoch: u32) {
 
 /// J on a wide structure BSP (docs/engine/wide-geometry.md), installed
 /// under a name no guest byte backs: the record holds the guest decode's
-/// bytes but for the ids (`+0x4c`, `+0x50` none, `+0x54` 0, `+0x58` and
-/// `+0x59` 0, `+0x5a` none), and the installed entry keeps the ids in a
+/// bytes but for the ids (`+0x4c`, `+0x50` none, `+0x54` 0, `+0x5a` none;
+/// the surface's flags and breakable index stay), and the installed entry keeps the ids in a
 /// `WideHit` under the record and the game tick (`[[0x510c54] + 8]`). A
 /// miss J writes to the same record forgets it.
 #[test]
@@ -159,7 +159,7 @@ fn a_wide_structure_bsp_answers_j_with_its_ids_beside_the_record() {
 
         let mut want = from_guest;
         want.0[0x4c..0x54].copy_from_slice(&[0xff; 8]);
-        want.0[0x54..0x5a].fill(0);
+        want.0[0x54..0x58].fill(0);
         want.0[0x5a..0x5c].copy_from_slice(&[0xff; 2]);
         assert_eq!(from_guest.1, 1);
         assert_eq!(from_wide, want);
