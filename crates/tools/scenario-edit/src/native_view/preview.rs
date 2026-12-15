@@ -550,6 +550,13 @@ fn surface_blends(material: &tags_material::Material) -> bool {
     blends(state("ALPHABLENDENABLE"), state("SRCBLEND"), state("DESTBLEND"))
 }
 
+/// Whether a shader template (`stem`) is one of the transparent kind:
+/// filed under `shaders\shader_templates\transparent\` (a plasma shield,
+/// a particle, glass), whatever its first pass does.
+fn transparent_template(name: &str) -> bool {
+    name.split(['\\', '/']).any(|part| part.eq_ignore_ascii_case("transparent"))
+}
+
 /// [`surface_blends`]'s test on one pass's `ALPHABLENDENABLE`, `SRCBLEND`
 /// and `DESTBLEND`.
 fn blends(enable: Option<u32>, src: Option<u32>, dst: Option<u32>) -> bool {
@@ -587,17 +594,24 @@ fn finish_cached<R: Read + Seek>(
     }
     let mut library = None;
     // A part the geometry calls opaque whose shader blends its surface over
-    // what is behind it (a shield, a glow, a light's lens) joins the
-    // transparents: drawn solid, its texture's black or bright ground would
-    // stand as a slab.
+    // what is behind it (a shield, a glow, a light's lens), or whose
+    // template is a transparent one, joins the transparents: drawn solid,
+    // its texture's black or bright ground would stand as a slab.
     let mut blended: HashMap<u16, bool> = HashMap::new();
     let mut see_through = |m: u16| {
         *blended.entry(m).or_insert_with(|| {
             let Some(material) = geo.materials.get(usize::from(m)) else { return false };
+            let shader = material.shader.id;
             let Some(lib) = library.get_or_insert_with(|| tags_material::ShaderLibrary::read(map).ok()).as_mut() else {
                 return false;
             };
-            lib.material(material.shader.id, None).is_ok_and(|resolved| surface_blends(&resolved))
+            if lib.material(shader, None).is_ok_and(|resolved| surface_blends(&resolved)) {
+                return true;
+            }
+            // A transparent template whose first pass lays down no blend
+            // (a plasma shield's mask) is see-through all the same.
+            let template = lib.shader(shader).ok().map(|s| s.template.id);
+            template.and_then(|t| map.tag(t).ok()?.name.clone()).is_some_and(|name| transparent_template(&name))
         })
     };
     let (kept, moved): (Vec<ModelDraw>, Vec<ModelDraw>) = model.draws.drain(..).partition(|d| !see_through(d.material));
@@ -1671,6 +1685,14 @@ mod tests {
         assert!(!blends(Some(0), Some(1), Some(1)), "blending off");
         assert!(!blends(None, None, None), "no states: opaque");
         assert!(!blends(Some(1), Some(0x306), Some(0x300)), "a double-multiply decal keeps the surface");
+    }
+
+    #[test]
+    fn a_transparent_template_is_see_through_whatever_its_first_pass() {
+        assert!(transparent_template("shaders\\shader_templates\\transparent\\plasma_mask_offset"));
+        assert!(transparent_template("shaders\\shader_templates\\transparent\\lit\\transparent_lit_alpha_blend_two_change_color"));
+        assert!(!transparent_template("shaders\\shader_templates\\opaque\\tex_bump_env"));
+        assert!(!transparent_template("shaders\\shader_templates\\opaque\\transparent_looking_name"));
     }
 
     #[test]

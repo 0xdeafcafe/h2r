@@ -1245,7 +1245,11 @@ pub fn dialog(ui: &Ui, id: &str, want: &mut bool, min: [f32; 2], max: [f32; 2], 
         *want = false;
         return;
     };
-    let close = !*want || ui.is_key_pressed(dear_imgui_rs::Key::Escape) || body();
+    // The body draws on the frame the dialog closes too (a pick made
+    // elsewhere, an agent's call): Dear ImGui still shows the window that
+    // frame, and without it the frame is an empty box.
+    let picked = body();
+    let close = !*want || ui.is_key_pressed(dear_imgui_rs::Key::Escape) || picked;
     if close {
         ui.close_current_popup();
     }

@@ -156,9 +156,10 @@ several tags is `INVALID_PARAMS` with the candidates.
   maps (`bound_base_map` in `native_view/preview.rs`). A material with no
   base map the renderer decodes is drawn grey (`untextured` in the piece).
   A part whose shader blends its surface over what is behind it (the first
-  pass of its first LOD additive or alpha blended: a shield, a glow) is
-  left out like the geometry's own transparent parts, rather than drawn
-  solid; a model of only such parts draws them (`surface_blends` in
+  pass of its first LOD additive or alpha blended: a shield, a glow), or
+  whose template is filed under `shaders\shader_templates\transparent\`
+  (a plasma shield), is left out like the geometry's own transparent
+  parts, rather than drawn solid; a model of only such parts draws them (`surface_blends` in
   `native_view/preview.rs`). The answer gives `covered`, how many
   pixels differ from the background, and `notes`; a first-person picture
   with nothing in view says so.

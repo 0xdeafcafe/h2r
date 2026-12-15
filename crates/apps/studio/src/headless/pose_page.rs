@@ -152,6 +152,28 @@ fn disc_pose_page_tools_layouts_and_cmd_z_on_master_chief() {
         let drawn = app.pose_picture().unwrap().pose.nodes[hand].world.unwrap()[3];
         assert!(close([drawn[0], drawn[1], drawn[2]], now, 0.01), "the picture's hand {drawn:?} is the IK's {now:?}");
         shot(&mut h, app, &format!("pose-chief-ik-{w}"));
+        // The tree brought the hand to view, its top row whole: no row the
+        // list shows starts above the list's top.
+        {
+            let list = h.scene.windows.iter().find(|l| l.name.contains("##anim-skeleton")).expect("the Skeleton tree").clone();
+            let shown: Vec<[f32; 4]> = h
+                .scene
+                .items
+                .iter()
+                .filter(|i| i.window == list.name && i.label.contains("anim-node-") && i.rect[3] > list.inner[1] + 0.5)
+                .map(|i| i.rect)
+                .collect();
+            let first = shown.iter().map(|r| r[1]).fold(f32::INFINITY, f32::min);
+            eprintln!(
+                "{w}: the Skeleton list from {} to {}, furthest scroll {}, {} rows shown, the first from {first}",
+                list.inner[1],
+                list.inner[3],
+                list.scroll_max[1],
+                shown.len()
+            );
+            assert!(!shown.is_empty(), "{w}: the tree shows rows");
+            assert!(first >= list.inner[1] - 0.5, "{w}: the tree's top row is cut: it starts at {first}, the list at {}", list.inner[1]);
+        }
 
         // Look: the head and neck turn to a point off to the side.
         let (head, _) = crate::app::pose_ik::head_and_neck(app.pose_nodes().unwrap()).expect("Master Chief has a head");
@@ -262,7 +284,7 @@ fn wide_only(h: &mut Headless, app: &mut App, forearm: usize) {
 }
 
 /// The page with no source, and with the catalogue still reading (the
-/// picker open before the first map is read).
+/// picker opened after the first pick, while the other maps are read).
 #[test]
 #[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
 fn disc_pose_page_no_source_and_the_catalogue_reading() {
@@ -280,12 +302,25 @@ fn disc_pose_page_no_source_and_the_catalogue_reading() {
     app.session.build_scenes = false;
     app.dispatch(Action::OpenSource(disc()));
     app.open_link_page(LinkPage::Pose);
+    // The first open picks a character (and a pick closes the picker), so
+    // the picker opens after it, as a person opens it: the page laid out,
+    // the catalogue of the other maps still reading.
+    until(&mut h, &mut app, "the first open's pick", |a| a.pose.character.is_some());
+    h.frames(&mut app, 4).unwrap();
     app.pose_open_picker();
     let dir = super::frame_shots::out_dir().join("pose");
     std::fs::create_dir_all(&dir).unwrap();
-    h.screenshot(&mut app, 2, &dir.join("pose-catalogue-loading.png")).unwrap();
+    // A new dialog measures itself on its first frame and shows on the next.
+    h.screenshot(&mut app, 3, &dir.join("pose-catalogue-loading.png")).unwrap();
     let cat = app.pose_catalog();
     eprintln!("catalogue at the shot: {} of {} read, reading {}", cat.maps.len(), cat.total, cat.reading());
+    assert!(app.pose.characters.open, "the picker stays up while the catalogue reads");
+    let in_dialog = |what: &str| {
+        h.scene.items.iter().any(|i| i.window.contains("pose-characters") && i.label.contains(what))
+    };
+    assert!(in_dialog("pose-character-search"), "the picker draws its search while the catalogue reads");
+    let tree = h.scene.windows.iter().find(|w| w.name.contains("##anim-skeleton")).map(|w| w.inner);
+    assert!(tree.is_some_and(|r| r[3] - r[1] > 40.0), "the left column draws the Skeleton tree under the picker: {tree:?}");
     drop(turn_lock);
 }
 

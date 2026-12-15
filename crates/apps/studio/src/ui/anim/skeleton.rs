@@ -100,6 +100,9 @@ impl Skeleton {
             let bring = self.shown != Some(selected);
             let row_w = ui.content_region_avail()[0];
             let deepest = max_depth(row_w);
+            // One row to the next, and the last row's foot, in the list's
+            // unscrolled terms (`cursor_pos`), for the whole-row end below.
+            let (mut step, mut foot) = (0.0f32, 0.0f32);
             for row in rows {
                 let x = ui.cursor_screen_pos()[0];
                 let depth = row.depth.min(deepest);
@@ -132,8 +135,11 @@ impl Skeleton {
                 );
                 drop(faint);
                 ui.set_item_tooltip(row_tip(row, depth < row.depth));
+                // A row's hit box reaches over the spacing to the next
+                // (`theme::row_press_box`): its foot is the next row's top.
+                step = ui.cursor_pos()[1] - row_top;
+                foot = row_top + step;
                 if row.node == selected && bring {
-                    let step = ui.cursor_pos()[1] - row_top;
                     // The rows' start in the same (unscrolled) terms as `row_top`:
                     // `cursor_start_pos` is already moved by the scroll.
                     let start = ui.cursor_start_pos()[1] + ui.scroll_y();
@@ -149,6 +155,15 @@ impl Skeleton {
                         picked = Some(row.node);
                     }
                 }
+            }
+            // Scrolled to its end, the list still starts on a whole row:
+            // its content runs on to make the furthest scroll a whole
+            // number of rows.
+            let start = ui.cursor_start_pos()[1] + ui.scroll_y();
+            let extra = whole_row_end(foot, start, ui.window_size()[1], step);
+            if extra > 0.0 {
+                ui.set_cursor_pos([ui.cursor_pos()[0], foot + extra - 1.0]);
+                ui.dummy([1.0, 1.0]);
             }
         });
         self.shown = Some(picked.unwrap_or(selected));
@@ -184,6 +199,20 @@ pub(super) fn centred_scroll(top: f32, step: f32, start: f32, visible: f32) -> f
     }
     let rows = ((top - start - (visible - step) * 0.5) / step).round().max(0.0);
     rows * step
+}
+
+/// How far past its last row's `foot` a list's content runs so that its
+/// furthest scroll is a whole number of rows (`step` apart, from `start`,
+/// the window padding above and below), and the top row shows whole there
+/// too. Dear ImGui's furthest scroll is the content less the `visible`
+/// height; 0 for a list that does not scroll.
+pub(super) fn whole_row_end(foot: f32, start: f32, visible: f32, step: f32) -> f32 {
+    let furthest = foot + start - visible;
+    if step <= 0.0 || furthest <= 0.0 {
+        return 0.0;
+    }
+    let short = step - furthest.rem_euclid(step);
+    if short < 0.5 || step - short < 0.5 { 0.0 } else { short }
 }
 
 /// The narrowest a row's label gets before its indent stops growing.
@@ -283,6 +312,19 @@ mod tests {
         let shown = 248.0 - s;
         assert!(shown > 8.0 && shown + 24.0 <= 130.0, "row 10 shows, at {shown}");
         assert_eq!(centred_scroll(32.0, 24.0, 8.0, 130.0), 0.0, "a row near the top needs no scroll");
+    }
+
+    #[test]
+    fn a_list_scrolled_to_its_end_starts_on_a_whole_row() {
+        // 33 rows 24 apart from 0, a list 300 tall: the furthest scroll
+        // (792 - 300 = 492) is 12 short of 21 whole rows (504).
+        let extra = whole_row_end(792.0, 0.0, 300.0, 24.0);
+        assert_eq!(extra, 12.0);
+        assert_eq!((792.0 + extra - 300.0) % 24.0, 0.0);
+        // With padding above and below it counts twice.
+        assert_eq!((780.0 + whole_row_end(780.0, 6.0, 300.0, 24.0) + 6.0 - 300.0) % 24.0, 0.0);
+        assert_eq!(whole_row_end(504.0, 0.0, 600.0, 24.0), 0.0, "a list that does not scroll");
+        assert_eq!(whole_row_end(780.0, 0.0, 300.0, 24.0), 0.0, "already whole");
     }
 
     #[test]
