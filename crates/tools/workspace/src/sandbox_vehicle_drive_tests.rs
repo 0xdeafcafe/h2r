@@ -720,7 +720,7 @@ struct TableGame {
     homes: &'static str,
 }
 
-const TABLE_DONORS: &str = "donors:\n  vehicle.type0: vehicle.scorpion\n  vehicle.type1: vehicle.warthog\n  vehicle.type4: vehicle.ghost\n  vehicle.type5: vehicle.banshee\n";
+const TABLE_DONORS: &str = "donors:\n  vehicle.type0: vehicle.scorpion\n  vehicle.type1: vehicle.warthog\n  vehicle.type4: vehicle.ghost\n  vehicle.type5: vehicle.banshee\n  vehicle.type3: none\n";
 
 /// Halo 1 (converted, `b\`), Halo 2 (no prefix) and Halo 3 (`h\`), each
 /// with its multiplayer vehicle types: Halo 2's boat and Halo 3's Hornet
@@ -794,8 +794,9 @@ impl TableGame {
 
 /// Every multiplayer vehicle type of Halo 1, 2 and 3 under each other
 /// game's gameplay ends refit, made, at home, left by a named claim (a
-/// turret) or as a build error naming it and the missing donor row: none
-/// is skipped silently.
+/// turret; a plane, whose type Halo 1's sandbox names no donor for) or as
+/// a build error naming it and the missing donor row: none is skipped
+/// silently.
 #[test]
 fn every_vehicle_type_of_every_game_ends_filled_claimed_or_named() {
     let games = games();
@@ -812,7 +813,7 @@ fn every_vehicle_type_of_every_game_ends_filled_claimed_or_named() {
                     (_, _, 6) => "a turret",
                     ("halo1", _, _) => "refit",
                     (_, "halo1", 2) => "donors.vehicle.type2",
-                    (_, "halo1", 3) => "donors.vehicle.type3",
+                    (_, "halo1", 3) => "no donor of its type",
                     (_, "halo1", _) => "made",
                     _ => unreachable!(),
                 };

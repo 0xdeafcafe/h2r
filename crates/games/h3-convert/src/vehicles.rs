@@ -1011,19 +1011,28 @@ const SPEED_WORDS: &[&str] = &[
     "slide_deceleration",
 ];
 
-/// The phantom's box and sphere fields of Halo 2's `phantom_shapes`
-/// element and Halo 3's (same names): the box `0x205510` copies to build
-/// the phantom, and the multisphere's first set. Halo 2's other three
-/// sphere sets, its header words and its shape indices are the shape's own
-/// bookkeeping; nothing reads them to build the phantom.
-fn phantom_pairs() -> Vec<String> {
-    let mut v: Vec<String> = ["x0", "x1", "y0", "y1", "z0", "z1", "multisphere_count", "number_of_spheres"]
+/// The phantom's box and sphere fields, Halo 3's name then Halo 2's: the
+/// box `0x205510` copies to build the phantom, the set count and all four
+/// sphere sets. Physics creation builds the wheel phantom from the sets
+/// and the friction loop reads point `i`'s contact from sphere `i`
+/// (`sim_objects::vehicle_body`), so a vehicle of more than eight friction
+/// points needs the second set. Halo 2's set headers and shape indices are
+/// the loader's (`0x205550` fills them from `multisphere_count`).
+fn phantom_pairs() -> Vec<(String, String)> {
+    let mut v: Vec<(String, String)> = ["x0", "x1", "y0", "y1", "z0", "z1", "multisphere_count", "number_of_spheres"]
         .iter()
-        .map(|n| (*n).to_owned())
+        .map(|n| ((*n).to_owned(), (*n).to_owned()))
         .collect();
     for k in 0..8 {
-        v.push(format!("sphere_{k}"));
-        v.push(format!("w_sphere_{k}"));
+        v.push((format!("sphere_{k}"), format!("sphere_{k}")));
+        v.push((format!("w_sphere_{k}"), format!("w_sphere_{k}")));
+    }
+    for n in 1..4 {
+        v.push((format!("sphere_representation_{n}_number_of_spheres"), format!("multisphere_{n}.number_of_spheres")));
+        for k in 0..8 {
+            v.push((format!("four_vectors_{n}_sphere_{k}"), format!("multisphere_{n}.sphere_{k}")));
+            v.push((format!("four_vectors_{n}_w_sphere_{k}"), format!("multisphere_{n}.sphere_radius_{k}")));
+        }
     }
     v
 }
@@ -1031,7 +1040,7 @@ fn phantom_pairs() -> Vec<String> {
 /// Writes Halo 3's phantom element `ph` over element 0 of the record's
 /// `phantom_shapes` (made when the template has none): flags bits 0 and 1
 /// (the box is valid; bit 1 forces the phantom, `0x1d5837`), the box and
-/// the first sphere set.
+/// the sphere sets.
 pub fn write_phantom(r: &mut Record, d: &defs::StructDef, ph: &Fields) -> Result<()> {
     let pd = d.child("phantom_shapes").expect("vehi phantom shapes");
     let mut block = match r.at("phantom_shapes") {
@@ -1043,10 +1052,9 @@ pub fn write_phantom(r: &mut Record, d: &defs::StructDef, ph: &Fields) -> Result
     }
     let flags = int_of(ph, "flags") & 0x3;
     arsenal::put(&mut block[0], "flags", Num::Int(flags)).map_err(|e| invalid(format!("vehi phantom_shapes: {e}")))?;
-    for name in phantom_pairs() {
-        if let Some(H3Val::Num(n)) = ph.get(&name) {
-            arsenal::put(&mut block[0], &name, n.clone())
-                .map_err(|e| invalid(format!("vehi phantom_shapes {name}: {e}")))?;
+    for (h3, h2) in phantom_pairs() {
+        if let Some(H3Val::Num(n)) = ph.get(&h3) {
+            arsenal::put(&mut block[0], &h2, n.clone()).map_err(|e| invalid(format!("vehi phantom_shapes {h2}: {e}")))?;
         }
     }
     set(r, "phantom_shapes", Val::Block(block))

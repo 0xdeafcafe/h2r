@@ -1599,10 +1599,11 @@ fn the_vehicle_flags_carry_the_ai_bits_and_keep_the_templates_others() {
     assert!(lost.is_empty());
 }
 
-/// Halo 3's phantom box and first sphere set land on the template's
-/// element; its flags keep bits 0 and 1.
+/// Halo 3's phantom box and sphere sets land on the template's element (a
+/// later set under Halo 2's `multisphere_<n>` names); its flags keep bits 0
+/// and 1.
 #[test]
-fn a_phantom_carries_the_box_and_the_first_sphere_set() {
+fn a_phantom_carries_the_box_and_the_sphere_sets() {
     let d = vehi_def();
     let ph: Fields = [
         ("flags", int(0x3 | 1 << 5)),
@@ -1612,12 +1613,15 @@ fn a_phantom_carries_the_box_and_the_first_sphere_set() {
         ("y1", num(0.75)),
         ("z0", num(-0.25)),
         ("z1", num(0.5)),
-        ("multisphere_count", int(1)),
+        ("multisphere_count", int(2)),
         ("number_of_spheres", int(2)),
         ("sphere_0", H3Val::Num(Num::Floats(vec![0.1, 0.2, 0.3]))),
         ("w_sphere_0", num(0.4)),
         ("sphere_1", H3Val::Num(Num::Floats(vec![1.0, 2.0, 3.0]))),
         ("w_sphere_1", num(0.5)),
+        ("sphere_representation_1_number_of_spheres", int(1)),
+        ("four_vectors_1_sphere_0", H3Val::Num(Num::Floats(vec![4.0, 5.0, 6.0]))),
+        ("four_vectors_1_w_sphere_0", num(0.6)),
     ]
     .into_iter()
     .map(|(n, v)| (n.to_owned(), v))
@@ -1630,6 +1634,10 @@ fn a_phantom_carries_the_box_and_the_first_sphere_set() {
     assert_eq!(float(&r, "phantom_shapes[0].z0"), -0.25);
     assert_eq!(r.at("phantom_shapes[0].sphere_1"), Some(&Val::floats(&[1.0, 2.0, 3.0])));
     assert_eq!(float(&r, "phantom_shapes[0].w_sphere_0"), 0.4);
+    assert_eq!(r.at("phantom_shapes[0].multisphere_count"), Some(&Val::Int(2)));
+    assert_eq!(r.at("phantom_shapes[0].multisphere_1.number_of_spheres"), Some(&Val::Int(1)));
+    assert_eq!(r.at("phantom_shapes[0].multisphere_1.sphere_0"), Some(&Val::floats(&[4.0, 5.0, 6.0])));
+    assert_eq!(float(&r, "phantom_shapes[0].multisphere_1.sphere_radius_0"), 0.6);
 }
 
 /// A camera track is Halo 2's `trak` with the same points.

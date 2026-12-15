@@ -691,8 +691,10 @@ update drives the vehicle ("Which objects").
 
 Under a sandbox whose gameplay is Halo 1's, the level build makes an
 `h1mv` record for a Halo 2 or Halo 3 vehicle of every type but the turret
-(the same claim); a boat or plane, the Hornet among them, has no Halo 1
-donor and is a build error naming `donors.vehicle.type2` or `type3` (the other half of
+(the same claim) and the plane: Halo 1's sandbox names no donor of type 3
+(`donors.vehicle.type3: none`), so a plane, the Hornet among them, keeps its own record
+and Halo 2's update, a named gap (`vehicle_drive::NO_TYPE_DONOR`); a boat has no Halo 1
+donor and is a build error naming `donors.vehicle.type2` (the other half of
 `vehicle.drive`): its own friction and anti-gravity points, placed at their markers, become
 the `phys` mass points (one with the powered bit rides a powered mass
 point, an anti-gravity one an antigravity powered point; a flier with
