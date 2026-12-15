@@ -551,3 +551,121 @@ fn level_map_table_levels_are_ready_ahead_once_per_sandbox() {
     }
     assert_eq!(builds(&r), 12);
 }
+
+/// A builder whose every image takes two seconds: as a job off the
+/// builds' lock (`image_job`), or under it (`image`, which the backend
+/// never calls when there is a job).
+struct Slow {
+    images: HashMap<String, LevelImage>,
+    jobs: Arc<AtomicU64>,
+}
+impl LevelBuilds for Slow {
+    fn id(&mut self, level: &str, _sandbox: &str) -> std::result::Result<Option<String>, String> {
+        Ok(self.images.get(level).map(|i| i.id.clone()))
+    }
+    fn image(&mut self, level: &str, _sandbox: &str) -> Answer {
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        Ok(self.images.get(level).cloned())
+    }
+    fn image_job(
+        &mut self,
+        level: &str,
+        _sandbox: &str,
+    ) -> std::result::Result<Option<vfs::level_map::ImageJob>, String> {
+        let (img, jobs) = (self.images.get(level).cloned(), Arc::clone(&self.jobs));
+        Ok(Some(Box::new(move || {
+            std::thread::sleep(std::time::Duration::from_secs(2));
+            jobs.fetch_add(1, Ordering::SeqCst);
+            Ok(img)
+        })))
+    }
+}
+
+/// While two levels resolve (two seconds each) and a census reads them
+/// as a background reader (asking for each, reading it once ready), the
+/// game thread's read of another file through the same VFS and its
+/// identity check (`LevelBuilds::id`, what `opened` and `map_changed`
+/// ask) each return within 50 ms: no thread waits on a resolve with the
+/// VFS or the builds' lock held.
+#[test]
+fn level_map_a_slow_resolve_holds_up_no_game_read_nor_identity_check() {
+    use std::time::{Duration, Instant};
+    use vfs::level_map::LevelPaths;
+    const DEVICE: &str = "\\Device\\Levels";
+    let dir = TempDir::new();
+    let paths = LevelPaths::default();
+    let mut images = HashMap::new();
+    let mut levels = Vec::new();
+    for (i, l) in ["s0", "s1"].iter().enumerate() {
+        let data = bytes(80 + i as u8, LEN);
+        images.insert(l.to_string(), image(&dir.0, &dir.0, &format!("{l}id"), &data));
+        paths.register(&format!("maps\\{l}.map"), l);
+        levels.push((format!("{DEVICE}\\maps\\{l}.map"), data));
+    }
+    let jobs = Arc::new(AtomicU64::new(0));
+    let slow = Arc::new(Mutex::new(Slow { images, jobs: Arc::clone(&jobs) }));
+    let active = ActiveSandbox::default();
+    active.set("halo1");
+    let disc = bytes(7, LEN);
+    let backend = LevelMapBackend::on_paths(
+        Disc("maps\\level.map".into(), disc.clone()),
+        &dir.0,
+        SharedBuilds(slow.clone() as Arc<Mutex<dyn LevelBuilds>>),
+        active,
+        paths,
+    );
+    let mut fs = Vfs::new();
+    fs.mount(DEVICE, backend).unwrap();
+    let fs = Arc::new(Mutex::new(fs));
+
+    let census = {
+        let (fs, levels) = (Arc::clone(&fs), levels.clone());
+        std::thread::spawn(move || {
+            vfs::level_map::background_reader();
+            let end = Instant::now() + Duration::from_secs(60);
+            for (path, data) in &levels {
+                loop {
+                    assert!(Instant::now() < end, "{path} was never ready");
+                    let mut v = fs.lock().unwrap();
+                    if v.resolves_on_use(path) {
+                        assert!(v.prepare(path), "a store level is made ready when asked for");
+                        drop(v);
+                        std::thread::sleep(Duration::from_millis(10));
+                        continue;
+                    }
+                    let h = v.open(path, OpenOptions::default()).unwrap().handle;
+                    let mut buf = vec![0u8; data.len()];
+                    assert_eq!(v.read(h, Offset::Absolute(0), &mut buf).unwrap(), data.len());
+                    v.close(h).unwrap();
+                    assert_eq!(&buf, data, "{path}: the image's bytes");
+                    break;
+                }
+            }
+        })
+    };
+
+    let other = format!("{DEVICE}\\maps\\level.map");
+    let (mut worst_read, mut worst_id, mut turns) = (Duration::ZERO, Duration::ZERO, 0);
+    while !census.is_finished() {
+        let t = Instant::now();
+        {
+            let mut v = fs.lock().unwrap();
+            let h = v.open(&other, OpenOptions::default()).unwrap().handle;
+            let mut buf = vec![0u8; LEN];
+            assert_eq!(v.read(h, Offset::Absolute(0), &mut buf).unwrap(), LEN);
+            v.close(h).unwrap();
+            assert_eq!(buf, disc);
+        }
+        worst_read = worst_read.max(t.elapsed());
+        let t = Instant::now();
+        assert_eq!(slow.lock().unwrap().id("s0", "halo1").unwrap().as_deref(), Some("s0id"));
+        worst_id = worst_id.max(t.elapsed());
+        turns += 1;
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    census.join().unwrap();
+    assert!(jobs.load(Ordering::SeqCst) >= 2, "both levels resolved through their jobs");
+    assert!(turns > 10, "the game thread ran while the levels resolved ({turns} turns)");
+    assert!(worst_read < Duration::from_millis(50), "a game read waited {worst_read:?}");
+    assert!(worst_id < Duration::from_millis(50), "an identity check waited {worst_id:?}");
+}

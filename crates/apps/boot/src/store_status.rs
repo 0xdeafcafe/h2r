@@ -201,6 +201,19 @@ impl<L: vfs::level_map::LevelBuilds> vfs::level_map::LevelBuilds for AfterImport
             })
         }))
     }
+
+    /// The inner image job, after the level's import (as [`Self::image`]),
+    /// all of it off the backend's lock.
+    fn image_job(&mut self, level: &str, sandbox: &str) -> Result<Option<vfs::level_map::ImageJob>, String> {
+        let job = self.inner.image_job(level, sandbox)?;
+        let (imports, level) = (self.imports, level.to_owned());
+        Ok(job.map(|job| -> vfs::level_map::ImageJob {
+            Box::new(move || {
+                wait_for_import(imports, &level)?;
+                job()
+            })
+        }))
+    }
 }
 
 /// Open an imported level for the foreground nav worker using the sim's

@@ -99,6 +99,14 @@ pub trait Sources: Send + Sync {
     fn store_stamp(&self) -> String {
         String::new()
     }
+    /// Whether [`Self::census`] of `map` reads its file without waiting
+    /// on a level resolve (`vfs::Backend::resolves_on_use`); when it does
+    /// not, the level is asked for (`vfs::Vfs::prepare`) and this is false.
+    /// Never waits: a VFS another thread holds is "not now". True where
+    /// nothing resolves.
+    fn ready(&self, _map: u32) -> bool {
+        true
+    }
 }
 
 /// The lobby's gate: the last key and its verdict.
@@ -155,7 +163,15 @@ impl Gate {
         if self.key.as_ref() == Some(&input.key) {
             return;
         }
+        if input.key.script.is_some() && !sources.ready(input.key.map) {
+            // The map's level is being made ready (it is asked for): no
+            // verdict yet, and the next refresh checks again.
+            self.key = None;
+            self.verdict = Verdict::Clear;
+            return;
+        }
         self.verdict = check(&input.key, sources);
+
         if let Verdict::Blocked(p) = &self.verdict {
             logging::warn!(
                 target: "rules", "the lobby's map does not have what the script needs, Start Game is held: {}",
@@ -293,7 +309,10 @@ pub fn map_filter_using<'a>(
     let teams = if record.team_play() { TEAMS } else { &[] };
     let siege = is_siege(prefix);
     let layout = layout_script(&ir);
-    Some(move |id| sources.census(id, None, layout).is_ok_and(|census|
+    // A map whose level is not ready yet is offered (and asked for): the
+    // picker never waits on a level resolve, and Start Game's gate checks
+    // the map chosen.
+    Some(move |id| !sources.ready(id) || sources.census(id, None, layout).is_ok_and(|census|
         map_problems(&ir, &census, teams, siege).is_empty()
     ))
 }
@@ -504,7 +523,44 @@ pub struct InGame {
 }
 
 impl Sources for InGame {
+    /// Never waits on a level resolve, on any thread: a level not ready
+    /// reads as not there yet (`vfs::level_map::as_background_reader`).
+    /// Callers ask [`Sources::ready`] first.
     fn census(&self, map: u32, forge_map: Option<&str>, script: Option<&str>) -> Result<Census, String> {
+        vfs::level_map::as_background_reader(|| self.census_now(map, forge_map, script))
+    }
+
+    fn blob(&self, prefix: [u8; 8]) -> Option<Vec<u8>> {
+        crate::mode_hooks::rules_local_blob(prefix)
+    }
+
+    fn ready(&self, map: u32) -> bool {
+        let (Some(path), Some(vfs)) = (crate::map_select::selected_path(map), self.vfs.as_ref()) else {
+            // The census says why it cannot read the map.
+            return true;
+        };
+        let mut v = match vfs.try_lock() {
+            Ok(v) => v,
+            Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
+            Err(std::sync::TryLockError::WouldBlock) => return false,
+        };
+        // A map package that resolves on use is read as before: only a
+        // store level is made ready off the lock.
+        vfs::level_map::as_background_reader(|| !v.resolves_on_use(&path) || !v.prepare(&path))
+    }
+
+    fn store_stamp(&self) -> String {
+        let store = content::store::tags_root(&self.data);
+        level_store::key::Game::ALL
+            .into_iter()
+            .map(|game| level_store::read_revision(game, &store).unwrap_or_default())
+            .collect::<Vec<_>>()
+            .join("+")
+    }
+}
+
+impl InGame {
+    fn census_now(&self, map: u32, forge_map: Option<&str>, script: Option<&str>) -> Result<Census, String> {
         let path = crate::map_select::selected_path(map)
             .ok_or_else(|| format!("map {map} is not in the catalogue"))?;
         let vfs = self.vfs.as_ref().ok_or("no map files are mounted")?;
@@ -534,18 +590,5 @@ impl Sources for InGame {
         let mut census = Census::of_game(&rows, doc.as_ref().or(layout.as_ref())).map_err(|e| format!("{path}: {e}"))?;
         census.sounds = rows.sounds.clone();
         Ok(census)
-    }
-
-    fn blob(&self, prefix: [u8; 8]) -> Option<Vec<u8>> {
-        crate::mode_hooks::rules_local_blob(prefix)
-    }
-
-    fn store_stamp(&self) -> String {
-        let store = content::store::tags_root(&self.data);
-        level_store::key::Game::ALL
-            .into_iter()
-            .map(|game| level_store::read_revision(game, &store).unwrap_or_default())
-            .collect::<Vec<_>>()
-            .join("+")
     }
 }

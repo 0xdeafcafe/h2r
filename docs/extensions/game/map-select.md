@@ -95,8 +95,23 @@ answers told before and never runs a census
 | Step | Where |
 |---|---|
 | the picker asks about each map and variant (`siege_supports`, `siege_supports_variant`) | game thread: a lookup; a map not told yet is queued and is not Siege for this open |
-| the census of each queued map | the `siege-census` thread |
+| the census of each queued map, once its map reads without waiting (`Sources::ready`) | the `siege-census` thread, at background QoS, a VFS background reader |
 | the listed maps are queued when the catalogue is read (`prepare_sources`, `Selection::set`) and when the gate's sources are installed (`rules_gate::install`) | the caller: queueing only |
+
+Every multiplayer Select Map entry point builds its list there, the
+Xbox Live menu's Custom Game press included (it runs the retail press,
+whose lobby opens the same list). No census runs until its map is
+ready: `Sources::ready` asks the VFS without waiting (a `try_lock`;
+held by another thread is "not now") whether the map reads without a
+level resolve (`Vfs::resolves_on_use` as a background reader), and if
+not asks for it (`Vfs::prepare`): the VFS level worker builds, opens and
+checks it ([asset-store.md](../../games/h1/asset-store.md#resolved-ahead))
+while the map stays at the head of the queue, looked at every 250 ms
+(`NOT_READY`; after 20 s, `HEAD`, the next map is asked for). A census
+never waits on a level resolve, on any thread
+(`vfs::level_map::as_background_reader`): a level that went out of ready
+between the look and the read is queued again, not answered.
+
 
 An answer, a census that could not tell included, is kept by list id,
 path and saved variant (file and document id), under the sandbox in
@@ -104,7 +119,8 @@ force and the tag store's revisions (`siege::Stamp`, `Sources::store_stamp`).
 The worker reads that stamp every second: when it moves, every kept
 answer is told again, and until then those maps read as not Siege. A new
 catalogue drops the answers of the maps it no longer lists and keeps the
-rest. Test: `begin_picker_never_runs_a_census_on_the_calling_thread`.
+rest. Tests: `begin_picker_never_runs_a_census_on_the_calling_thread`,
+`a_census_runs_only_once_its_map_is_ready`.
 
 **A row supports the union** of what the map does and what its variants
 do (`View::support`; `View::own` is the map's alone). The filter, the

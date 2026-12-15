@@ -1410,6 +1410,17 @@ impl Vfs {
         };
         self.mounts[mount].backend.resolves_on_use(&path)
     }
+    /// Ask for `name`, which [`Vfs::resolves_on_use`] says a first look
+    /// would wait for, to be made ready off this `Vfs`'s lock: true when
+    /// that is under way (see [`Backend::prepare`]).
+    pub fn prepare(&mut self, name: &str) -> bool {
+        let Ok((mount, path)) = self.resolve(name) else {
+            return false;
+        };
+        self.mounts[mount].backend.prepare(&path)
+    }
+
+
     /// NtCreateFile's initial allocation hint, applied only on create/overwrite.
     /// It reserves logical volume capacity without changing the initial EOF.
     pub fn open_allocated(

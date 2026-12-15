@@ -386,7 +386,7 @@ fn canon_hash(tag: &LooseTag) -> Sha256 {
 /// resolved key, shared by all levels. Fingerprint the bytes every time so
 /// same-size edits, atomic replacements and read failures stay visible.
 /// The file digest is private to the cache. LevelId uses the canonical hash.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct InputHashes {
     rows: BTreeMap<TagKey, (Sha256, Sha256)>,
     extract: Option<(Sha256, Sha256)>,
@@ -1312,6 +1312,28 @@ pub fn sweep(images: &Path, store: &Path) -> Vec<LevelId> {
 
 // ---- the vfs level backend's builds ----
 
+/// What [`SandboxLevels`] reports of a level it served: the map list's
+/// package record (`served`) and the `on_served` callback.
+fn report_to(served: &crate::Served, on_served: Option<&OnServed>, level: &str, a: &Assembled) {
+    if let Some(mut record) = a.entry.as_ref().and_then(|e| e.map_items.clone()) {
+        record.prepared = true;
+        if !record.packages.is_empty() {
+            record.key = a.id.to_string();
+            record.builds = u32::from(a.built);
+            record.hits = u32::from(!a.built);
+        }
+        let name = level_store::key::split_qualified(level)
+            .map_or_else(|| level.to_ascii_lowercase(), |(game, bare)| game.map_name(bare));
+        for refusal in &record.refused {
+            eprintln!("packages: level {name}: {refusal}");
+        }
+        crate::rewrite::merge(served, &name, record);
+    }
+    if let Some(f) = on_served {
+        f(level, a.entry.as_ref());
+    }
+}
+
 /// Told each level the backend loads: its file name, and the entry of the
 /// image it serves (`None` when it serves the inner backend's file).
 pub type OnServed = Arc<dyn Fn(&str, Option<&ImageEntry>) + Send + Sync>;
@@ -1502,21 +1524,7 @@ impl SandboxLevels {
     }
 
     fn report(&self, level: &str, a: &Assembled) {
-        if let Some(mut record) = a.entry.as_ref().and_then(|e| e.map_items.clone()) {
-            record.prepared = true;
-            if !record.packages.is_empty() {
-                record.key = a.id.to_string();
-                record.builds = u32::from(a.built);
-                record.hits = u32::from(!a.built);
-            }
-            let name = level_store::key::split_qualified(level)
-                .map_or_else(|| level.to_ascii_lowercase(), |(game, bare)| game.map_name(bare));
-            for refusal in &record.refused {
-                eprintln!("packages: level {name}: {refusal}");
-            }
-            crate::rewrite::merge(&self.served, &name, record);
-        }
-        self.told(level, a.entry.as_ref());
+        report_to(&self.served, self.on_served.as_ref(), level, a);
     }
 
     fn image_of(a: Assembled) -> Option<vfs::store_map::LevelImage> {
@@ -1587,6 +1595,38 @@ impl vfs::level_map::LevelBuilds for SandboxLevels {
                 packages: &packages,
             }, &strict, &mut InputHashes::default())
             .map(|_| ())
+        })))
+    }
+
+    /// [`Self::image`] over owned copies of the set, the row hashes known
+    /// so far included, so the store look-up, the build of a miss and the
+    /// report run without the backend's lock (docs/games/h1/asset-store.md,
+    /// "Resolved ahead").
+    fn image_job(
+        &mut self,
+        level: &str,
+        sandbox: &str,
+    ) -> Result<Option<vfs::level_map::ImageJob>, String> {
+        let Some(stem) = self.built_stem(level, sandbox)? else {
+            self.told(level, None);
+            return Ok(Some(Box::new(|| Ok(None))));
+        };
+        let (store, images) = (self.store.clone(), self.images.clone());
+        let (sandboxes, packages) = (self.sandboxes.clone(), Arc::clone(&self.packages));
+        let (strict, mut hashes) = (self.strict.clone(), self.hashes.clone());
+        let (served, on_served) = (Arc::clone(&self.served), self.on_served.clone());
+        let (level, sandbox) = (level.to_owned(), sandbox.to_owned());
+        Ok(Some(Box::new(move || {
+            let a = assemble_strict(&Request {
+                store: &store,
+                images: &images,
+                level: &stem,
+                sandbox: &sandbox,
+                sandboxes: &sandboxes,
+                packages: &packages,
+            }, &strict, &mut hashes)?;
+            report_to(&served, on_served.as_ref(), &level, &a);
+            Ok(Self::image_of(a))
         })))
     }
 }

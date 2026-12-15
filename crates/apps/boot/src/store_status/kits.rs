@@ -102,6 +102,15 @@ impl LevelBuilds for KitLevels {
                 .map(|_| ())
         })))
     }
+
+    /// The store's levels' image jobs; a kit level is built and given
+    /// under the lock, as [`Self::image`] does.
+    fn image_job(&mut self, level: &str, sandbox: &str) -> Result<Option<vfs::level_map::ImageJob>, String> {
+        if Kit::parse(level).is_some() {
+            return Ok(None);
+        }
+        self.levels.image_job(level, sandbox)
+    }
 }
 
 #[cfg(test)]

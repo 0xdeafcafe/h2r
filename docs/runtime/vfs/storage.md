@@ -299,8 +299,11 @@ lost under them.
 level as `maps\<stem>.map` over the disc's `maps\` and, through
 `LevelPaths`, at the data partition content paths `new_maps` registers. It
 serves the image for (level, sandbox in force), built and opened off the
-caller's thread (ahead for the table's levels), and reports a level whose
-key moved through `Backend::map_changed`
+caller's thread (ahead for the table's levels and for those a background
+reader asks for, `Backend::prepare`), never waits on a background reader
+(`level_map::background_reader`), and reports a level whose key moved
+through `Backend::map_changed`
+
 ([asset-store.md](../../games/h1/asset-store.md), "Build on load",
 "Resolved ahead").
 

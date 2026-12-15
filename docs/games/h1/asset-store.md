@@ -390,15 +390,25 @@ same image: the `LevelId` travels as a retail level's identity does
 
 ### Resolved ahead
 
-No level is built, opened or checked on the thread that asks the backend for it (`crates/runtime/vfs/src/level_map/ahead.rs`). That thread is often the game's: its file I/O and its host hooks. (The Select Map census, which opens every multiplayer level, runs on its own thread: [map-select.md](../../extensions/game/map-select.md#siege-told-off-the-game-thread).)
+No level is built, opened or checked on the thread that asks the backend for it (`crates/runtime/vfs/src/level_map/ahead.rs`), and no thread waits on a level resolve while it holds the VFS lock, other than the game opening the level it loads. The builds' lock (`SharedBuilds`, which the game thread's `LevelBuilds::id` takes in `opened` and `map_changed`) is held only to take a job: `LevelBuilds::image_job` gives the image (store look-up, build of a miss, report) as work run without it (`SandboxLevels::image_job`); a builder with none has `image` called under the lock, and a call over 50 ms logs how long.
 
 | Thread | Does |
 |---|---|
-| `vfs-level-ahead`, one per backend over a `LevelPaths` table (the data partition's offers) | resolves every level the table names under the sandbox in force, one at a time: the build (`LevelBuilds::build_job`, off the builds' lock), the image (`image`), its open and `check_raws`. It starts again when the sandbox or the table changes, and keeps each result ready |
-| `vfs-level-open`, one per miss | resolves the one level asked for that is not ready (a DVD level, or a table level the worker has not reached) |
-| the caller | takes a ready level as a `StoreFile::reader` over its skeleton, or waits for that one level |
+| `vfs-level-ahead`, one per backend, at background QoS (`background::lower_current`) | resolves, one at a time and each kept ready, the levels of the backend's `LevelPaths` table (the data partition's offers: store multiplayer levels, Map Pack scenarios, kits) and the levels a background reader asked for (`Backend::prepare`, the Siege census's list maps), under the sandbox in force. It starts again when the sandbox or the table changes. Over the DVD it starts at the first ask. It resolves no campaign level |
+| `vfs-level-open`, one per miss | resolves the one level the game opens that is not ready; the game waits for that level only |
+| a background reader (`vfs::level_map::background_reader` on its thread, or `as_background_reader` around a call: the Siege census, a rules census, the bots' nav) | takes a ready level or nothing: `resolves_on_use` is true for a level not ready, and a look at it reads as not there yet (`Loaded::Pending`, `SharingViolation`), never a wait. The census asks for the level (`Vfs::prepare`) and reads it once ready; the bots' nav leaves it to the game's own open |
+| the game | takes a ready level as a `StoreFile::reader` over its skeleton, or waits for that one level |
 
-The bytes served are the image's either way: a caller never gets another file while a level resolves. Ready images are kept up to `READY_BYTES` (512 MiB of skeleton; a multiplayer level is 7 to 20 MB), past the two idle images the backend holds, so the list reading every level again opens none. A level past the budget opens again on its own thread at its next use, with no build. A ready image whose identity moved under the same sandbox (the store changed) is dropped when `opened` or `map_changed` sees the new id, and queued again. Where no thread starts (the browser's wasm32 module) the caller resolves the level itself. Tests: `level_map_a_load_on_the_game_thread_never_builds`, `level_map_table_levels_are_ready_ahead_once_per_sandbox`.
+The bytes served are the image's either way: a caller never gets another file while a level resolves.
+
+| Held | Bound |
+|---|---|
+| ready levels (`READY_BYTES`) | 256 MiB of skeleton (a multiplayer level is 7 to 25 MB) |
+| asked levels past it, until read (`SPARE`) | 2 levels |
+| images the backend holds (`IDLE_IMAGES`) | the open ones and the 2 used last |
+
+A table level past the budget opens again at its next use, with no build. A ready image whose identity moved under the same sandbox (the store changed) is dropped when `opened` or `map_changed` sees the new id, and queued again. Where no thread starts (the browser's wasm32 module) the caller resolves the level itself. Tests: `level_map_a_load_on_the_game_thread_never_builds`, `level_map_table_levels_are_ready_ahead_once_per_sandbox`, `level_map_a_slow_resolve_holds_up_no_game_read_nor_identity_check`.
+
 
 ## Settings
 
