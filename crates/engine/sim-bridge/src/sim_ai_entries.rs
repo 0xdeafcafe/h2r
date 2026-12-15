@@ -17,7 +17,7 @@
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, Ret};
 use guest_layout::points::{self, Point};
 use hooks::Builder;
-use sim_ai::entry::{Args, Reg, RetKind, Sig, Thunk};
+use sim_ai::entry::{Args, GameReads, Reg, RetKind, Sig, Thunk};
 use sim_ai::{AiCx, Nav};
 use sim_world::{Rng, Tick};
 
@@ -157,16 +157,27 @@ fn crossings_seam() -> &'static engine::store_stats::Seam {
     engine::seam_static!("sim-ai entry crossings", "watched", "")
 }
 
-/// What a crossing in reads of the game for an entry: the engine's globals and the live team pair
-/// tables (`1df560`, `1df5d0`, `20f040`), the game time and the stream's word. An entry whose body
-/// reads none of them ([`sim_ai::entry::Entry::reads_game`] false) reads nothing here and gets an
-/// empty game, tick 0 and a stream it does not write back: retail's body reads none of them either.
-/// The player slot walk `1c7fe0` runs at a multiplayer map's load (`14b5ea`), where the game's engine
-/// index (`[[0x4e9ae8]+0xc14]`) names no engine object yet, and reading the engine's virtual table
-/// through the table's word there is a gap retail never makes.
-fn read_game(m: &dyn guest_layout::memory::GuestMemory, needs_game: bool) -> (Rng, Tick, sim_game::GameState) {
-    if !needs_game {
-        return (Rng::new(0), Tick::new(0, 0), sim_game::GameState::default());
+/// What a crossing in reads of the game for an entry ([`GameReads`]). `Full`: the engine's globals
+/// and the live team pair tables (`1df560`, `1df5d0`, `20f040`), the engine object at
+/// `[0x55e4d0 + 4 * [[0x4e9ae8]+0xc14]]` and its virtual table, the game time and the stream's word.
+/// `Mode`: the engine mode word `[[0x4e6948] + 8]` alone, in an otherwise empty game. `None`: an empty
+/// game. Tick 0 and a stream not written back for both. Each reads what retail's body reads: the
+/// player slot walk `1c7fe0` reads none of the game and runs at a multiplayer map's load (`14b5ea`),
+/// and `1c80f0` (a player added, `14bc68`; the players' swap, `14c4ed`, `14c532`) and `1c8010` read
+/// the mode word first and nothing else of it. Neither reads the engine table, whose word for the
+/// game's index is no engine object at that load, so the engine object's read there is a gap retail
+/// never makes.
+fn read_game(m: &dyn guest_layout::memory::GuestMemory, reads: GameReads) -> (Rng, Tick, sim_game::GameState) {
+    match reads {
+        GameReads::Full => {}
+        GameReads::None => return (Rng::new(0), Tick::new(0, 0), sim_game::GameState::default()),
+        GameReads::Mode => {
+            let globals = m.u32(engine::game_seam::engine::ENGINE).unwrap_or(0);
+            let mode = m.u32(globals.wrapping_add(8)).unwrap_or(0);
+            let mut game = sim_game::GameState::default();
+            game.inputs.engine = Some(sim_game::engine::Env { mode, ..Default::default() });
+            return (Rng::new(0), Tick::new(0, 0), game);
+        }
     }
     let game = engine::game_seam::ai_view(m)
         .unwrap_or_else(|e| panic!("sim-ai entry: the engine's globals and the pair tables: {e:?}"));
@@ -178,7 +189,7 @@ fn read_game(m: &dyn guest_layout::memory::GuestMemory, needs_game: bool) -> (Rn
 }
 
 /// One call of an entry: the typed port over the guest's stores.
-pub async fn run_entry(cx: Cx, addr: u32, sig: Sig, thunk: Thunk, needs_tags: bool, needs_game: bool) -> EntryResult {
+pub async fn run_entry(cx: Cx, addr: u32, sig: Sig, thunk: Thunk, needs_tags: bool, game_reads: GameReads) -> EntryResult {
     let counter = entry_counter(addr);
     let _timed = counter.time();
     let start = timeline::host_clock::Instant::now();
@@ -215,7 +226,7 @@ pub async fn run_entry(cx: Cx, addr: u32, sig: Sig, thunk: Thunk, needs_tags: bo
         };
         // The AI's pools the guest left alone since the last entry are kept (`crate::ai_reads`).
         crate::ai_reads::refresh(&mut *m, &mut ai).unwrap_or_else(|e| panic!("sim-ai entry: refresh the AI: {e:?}"));
-        let (rng, tick, game) = read_game(&*m, needs_game);
+        let (rng, tick, game) = read_game(&*m, game_reads);
         (rng, tick, objects, game, players)
     });
     crossing.watched(crate::object_writes::skipped() != skipped_before, 0);
@@ -250,7 +261,7 @@ pub async fn run_entry(cx: Cx, addr: u32, sig: Sig, thunk: Thunk, needs_tags: bo
                 .unwrap_or_else(|e| panic!("sim-ai entry: scatter the objects: {e:?}"));
             objects.clear_dirty();
         }
-        if needs_game {
+        if game_reads == GameReads::Full {
             engine::players_seam::scatter_seed(&rng, m).unwrap_or_else(|e| panic!("sim-ai entry: scatter the stream: {e:?}"));
         }
     });
@@ -310,7 +321,7 @@ pub(crate) fn install(b: &mut Builder) {
             if NOT_INSTALLED.contains(&e.addr) {
                 continue;
             }
-            let (addr, sig, thunk, needs_game) = (e.addr, e.sig, e.call, e.reads_game());
+            let (addr, sig, thunk, game_reads) = (e.addr, e.sig, e.call, e.game_reads());
             let needs_tags = e.reads_tags() && !sim_ai::lifecycle::PORTS.iter().any(|(at, _)| *at == e.addr);
             let label: &'static str = Box::leak(format!("sim-ai: {:#x}", e.addr).into_boxed_str());
             let hook = match e.tags_only() {
@@ -319,7 +330,7 @@ pub(crate) fn install(b: &mut Builder) {
                 }
                 None => b
                     .raw()
-                    .implement_async(point_of(e.addr), label, move |cx| -> EntryFuture { Box::pin(run_entry(cx, addr, sig, thunk, needs_tags, needs_game)) }),
+                    .implement_async(point_of(e.addr), label, move |cx| -> EntryFuture { Box::pin(run_entry(cx, addr, sig, thunk, needs_tags, game_reads)) }),
             };
             if e.is_replaces_guest() {
                 hook.replaces_guest();
@@ -412,14 +423,24 @@ mod tests {
         for addr in walks {
             let e = entries.iter().find(|e| e.addr == addr).unwrap_or_else(|| panic!("{addr:#x} is an entry"));
             let m = Reads { inner: &guest, at: Default::default() };
-            let (_, tick, game) = read_game(&m, e.reads_game());
+            let (_, tick, game) = read_game(&m, e.game_reads());
             assert_eq!(*m.at.borrow(), Vec::<u32>::new(), "{addr:#x} read the game");
             assert!(game.inputs.engine.is_none() && tick == Tick::new(0, 0), "{addr:#x}");
         }
-        // An entry that reads the game reads the engine's virtual table through the table's word:
-        // the read the boot logged at 0x3fcf1bbd.
+        // A player added or swapped (`1c80f0`) and the level defaults (`1c8010`) read the mode word
+        // alone, as retail's bodies do first: multiplayer here, and no engine table word.
+        for addr in [0x1c8010, 0x1c80f0] {
+            let e = entries.iter().find(|e| e.addr == addr).unwrap_or_else(|| panic!("{addr:#x} is an entry"));
+            let m = Reads { inner: &guest, at: Default::default() };
+            let (_, _, game) = read_game(&m, e.game_reads());
+            let globals = guest.u32(engine::game_seam::engine::ENGINE).expect("mapped");
+            assert_eq!(*m.at.borrow(), vec![engine::game_seam::engine::ENGINE, globals + 8], "{addr:#x}");
+            assert_eq!(game.inputs.engine.map(|e| e.mode), Some(2), "{addr:#x}");
+        }
+        // An entry that reads the whole game reads the engine's virtual table through the table's
+        // word: the read the boot logged at 0x3fcf1bbd.
         let m = Reads { inner: &guest, at: Default::default() };
-        read_game(&m, true);
+        read_game(&m, GameReads::Full);
         assert!(m.at.borrow().contains(&0x3fcf_1bbd), "{:x?}", m.at.borrow());
     }
 
