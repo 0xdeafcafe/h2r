@@ -478,6 +478,9 @@ fn the_frame_screens_render_with_one_shape() {
     hop(&mut app, Address::Other { kind: "pkg".into(), rest: "kit-test".into() }, "primary", Scope::Everywhere);
     shot(&mut h, &mut app, &dir, "7-packages");
     assert!(rect(&h, "bench-packages").is_some());
+    // The kit's header is the page's one title, with its commands.
+    assert!(h.scene.find("Import\u{2026}###packages-import").is_ok());
+    assert!(h.scene.find("New package\u{2026}###packages-new").is_ok());
 
     // Game types are global: the bar's Content menu opens their workspace
     // over whatever level is open (the menu also shows the floating

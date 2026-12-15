@@ -791,6 +791,8 @@ impl Studio {
             // The VR workspace has its own scene and test toolbar.
             Bench::Link(l) if l.lens == "primary"
                 && matches!(&l.address, Address::Other { kind, rest } if kind == "game" && rest == "vr") => 0.0,
+            // The Packages bench owns its one title (`package_bar::stack_screen`).
+            Bench::Link(l) if matches!(&l.address, Address::Other { kind, .. } if kind == "pkg") => 0.0,
             // A tag's head measures itself (`tag_header::height`).
             Bench::Link(l) if tag_head(l) || scenario_head(l) => 1.0,
             // Wide enough, the view picker shares the name row (item 9).

@@ -139,15 +139,30 @@ pub(super) fn draw(
     import_dialog(ui, app);
 }
 
-/// The Packages bench (`[K]`): the stack with its switches and order, the
-/// import, and what each package overrides.
+/// The Packages bench: the kit's header (one **Packages** heading, what the
+/// stack reaches and where edits go under it, and its commands in one
+/// wrapping group), then the stack with its switches and order and what
+/// each package overrides.
 pub(super) fn stack_screen(ui: &Ui, app: &mut App, dialogs: bool, actions: &mut Vec<Action>) {
-    let t = crate::app::frame::NodeType::PACKAGE;
-    ui.text_colored(t.colour(), "[K] PACKAGES");
-    ui.same_line();
-    ui.text_disabled("global: every map, every level, the game");
-    ui.separator();
-    let mut ask = None;
+    let target = app.edit_target();
+    let writes = crate::app::patch_store::package_label(target.as_deref().unwrap_or(crate::app::patch_store::SCRATCH));
+    let path = format!("Every map, every level, the game \u{b7} edits go to {writes}");
+    let commands = [
+        controls::HeadAction { text: "Import\u{2026}", id: "packages-import", kind: theme::ButtonKind::Secondary, off: None },
+        controls::HeadAction { text: "New package\u{2026}", id: "packages-new", kind: theme::ButtonKind::Secondary, off: None },
+    ];
+    let mut ask = match controls::page_header(ui, &controls::PageHead {
+        glyph: (icon::PACKAGE, theme::DIM),
+        title: "Packages",
+        kind: "",
+        path: &path,
+        write: None,
+        actions: &commands,
+    }) {
+        Some(0) => Some(Ask::Import),
+        Some(1) => Some(Ask::NewPackage),
+        _ => None,
+    };
     stack(ui, app, &mut ask);
     if let Some(ask) = ask {
         run(app, ask, dialogs, actions);
@@ -200,10 +215,6 @@ fn stack(ui: &Ui, app: &mut App, ask: &mut Option<Ask>) {
             };
             ui.text_disabled(text);
         }
-    }
-    ui.separator();
-    if crate::theme::ButtonKind::Secondary.draw(ui, "Import…##import") {
-        *ask = Some(Ask::Import);
     }
 }
 

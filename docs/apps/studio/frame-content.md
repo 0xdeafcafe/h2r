@@ -440,7 +440,7 @@ The global bar (`ui/package_bar.rs`) carries the package part of the frame:
 | Control | Does |
 |---|---|
 | **Package ▾**, labelled with the package every edit is written to (**Local scratch** while none is chosen, as the pages' write chips say it, `patch_store::package_label`: the local package `scratch`, made on the first write; nothing asks first) | the menu lists **Local scratch**, the other local packages, **New package…** and **Enabled packages…** (with how many are on), which opens the Packages bench (`[K]`) |
-| Packages bench | the stack in load order: a box per package (`core` and `ui` are always on), Up and Down, Export, how many of its patches are on, and which fields it overrides or is overridden in (the later package wins). **Import…** reads a `.h2pkg` |
+| Packages bench | the kit's header (`controls::page_header`) is its one title, with no bench head over it: **Packages**, under it what the stack reaches and where edits go, and **Import…** (reads a `.h2pkg`) and **New package…** in one wrapping group. Then the stack in load order: a box per package (`core` and `ui` are always on), Up and Down, Export, how many of its patches are on, and which fields it overrides or is overridden in (the later package wins) |
 | N changes wait on a reload | a package or patch turned on or off, or a patch whose op is `reload`, is not in the running game until its map is read again. **Reload map** reads it again and clears the count; it is off with no paired game |
 | Import dialog | the archive's preflight, before anything is written: patches that apply, are skipped by their guard or lack their tag over this tree's maps, what it requires that is missing, and whether it replaces a package. **Import** writes it off in the set; it runs once ticked |
 
