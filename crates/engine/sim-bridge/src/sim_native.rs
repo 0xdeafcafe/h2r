@@ -713,6 +713,9 @@ fn install_collision(b: &mut Builder) {
     // The level's key filter pass, which appends the live keys; the bodies
     // read both, so they register after both.
     install_live_keys(b);
+    // The pane break, refused on a wide map before it reads the guest's
+    // empty collision.
+    install_pane_break(b);
     sim_collision::live_faces::register_bodies();
     // The lighting's structure hit resolves nothing for a live hull's hit;
     // any other record runs the lifted routine.
@@ -827,6 +830,35 @@ fn install_hull_light(b: &mut Builder) {
                 let mut mem = rt.memory();
                 let g: &mut Guest = &mut mem;
                 if let Some(transfer) = sim_collision_bridge::queries::hull_light::structure_hit_live(cpu, g)? {
+                    return Ok(transfer);
+                }
+            }
+            if let Some(original) = ctx.runtime().resolve_original(addr) {
+                return Ok(original.invoke(cpu, ctx, addr));
+            }
+            let event = ctx.emit(runtime::Event::UnsupportedTarget {
+                pc: cpu.eip,
+                target: addr,
+                kind: runtime::abi::JUMP,
+                route: runtime::abi::ENTRY,
+            });
+            Ok(TransferAbi::fault(event))
+        })
+        .optional();
+}
+
+/// `0x00184060`, the pane break: on a wide map refused in Rust, a gap
+/// (`sim_collision_bridge::glass`); on a retail map the lifted original
+/// runs.
+fn install_pane_break(b: &mut Builder) {
+    let point = &points::PANE_BREAK;
+    b.raw()
+        .implement(point, COLLISION, move |cpu, ctx, addr| {
+            if addr == point.base {
+                let rt = Arc::clone(ctx.runtime());
+                let mem = rt.memory();
+                let g: &Guest = &mem;
+                if let Some(transfer) = sim_collision_bridge::glass::pane_break(cpu, g)? {
                     return Ok(transfer);
                 }
             }

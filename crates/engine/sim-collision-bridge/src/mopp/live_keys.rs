@@ -22,7 +22,7 @@
 //! On a wide map (a level installed with its collidables,
 //! [`wide_keys::active`]) the pass is answered whatever is held
 //! ([`filter_wide`]): the keys [`wide_keys::keeps`] keeps (type 7 keys that
-//! name a collidable, live faces), then the live faces under the box. It
+//! name a collidable and no broken pane, live faces), then the live faces under the box. It
 //! never hands back: retail's filter would read a type 7 key through its
 //! jump table, and a retail key names guest geometry a wide map lacks.
 //!
@@ -217,7 +217,7 @@ pub fn filter_wide(
     g: &mut impl CollisionMemory,
     geo: &StructureGeo,
 ) -> Result<TransferAbi, GuestFault> {
-    let Some(p) = plan(c, &*g, |key| Some(wide_keys::keeps(geo, key))) else {
+    let Some(p) = plan(c, &*g, |key| Some(wide_keys::keeps(&*g, geo, key))) else {
         logging::gap!(
             (),
             "physics: the level key pass cannot read its array {:#010x} on a wide map; answered empty",

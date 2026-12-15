@@ -383,3 +383,33 @@ fn a_volume_search_past_every_retail_cap_lists_its_ids() {
         Err(crate::Bail::Data)
     );
 }
+
+/// A pane (surface 0, breakable index 3) a volume search meets is listed
+/// while its bit is set, and lists nothing once it is clear, under the
+/// count and mask the caller passes, as `0x1de2c0` tests it; with no count
+/// it is never tested.
+#[test]
+fn a_broken_pane_lists_nothing_in_a_volume_search() {
+    use crate::bsp::volume::{Mode, PaneMask};
+    let img = image(&two_sided(false));
+    let block = encode_collision(&[guest(&img, MAP_BUDGET).wide(&img).unwrap()]);
+    let mut level = WideLevel::new();
+    assert_eq!(level.add_block(&block, &RETAIL, &CONSTS, &[]), Ok(0));
+    let (bsp, kept) = (level.bsp(0).unwrap(), level.edges(0).unwrap());
+    let search = |g: &Image, count: u16| {
+        let mut fp = Fp::for_guest(0x1f80);
+        let panes = PaneMask { g, mask: MASK, count };
+        let center = bits([0.0, 0.0, 0.0]);
+        bsp.volume_search_masked(&kept.edges, &kept.vertices, &mut fp, center, 1.0f32.to_bits(), Mode::All, Some(panes))
+            .unwrap()
+            .surfaces
+    };
+    // `MASK_WORDS[0]`, `0x5a5a_a5a5`, has bit 3 clear: the pane is broken.
+    let broken = mask_only();
+    let mut whole = Image::new(MASK, 4 * MASK_WORDS.len());
+    whole.word(MASK, u32::MAX);
+    assert_eq!(search(&whole, 0x100), [0]);
+    assert_eq!(search(&broken, 0x100), Vec::<u32>::new());
+    assert_eq!(search(&broken, 3), [0], "index 3 is not below the count");
+    assert_eq!(search(&broken, 0), [0]);
+}

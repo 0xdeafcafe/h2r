@@ -112,7 +112,7 @@ the sphere welding agent answer the level shape's two entries themselves
 
 | Call | When | Here |
 |---|---|---|
-| `[tree]->vt[+0x30](aabb, query)` | the slot holds the level's box query `0x1eea50` | the program `[tree + 0x10]` decoded once per level (`Tree::query_box` under the game's x87 control, its flags to the status word); its keys appended as entry F appends them, the array grown by `0x2d91d0`; then the key pass `0x1eece0` in place (a type 7 key naming a polygon and a published live face kept, any other a gap); then the live faces under the box |
+| `[tree]->vt[+0x30](aabb, query)` | the slot holds the level's box query `0x1eea50` | the program `[tree + 0x10]` decoded once per level (`Tree::query_box` under the game's x87 control, its flags to the status word); its keys appended as entry F appends them, the array grown by `0x2d91d0`; then the key pass `0x1eece0` in place (a type 7 key naming a polygon and no broken pane, and a published live face, kept; a broken pane's key dropped; any other a gap); then the live faces under the box |
 | `[container]->vt[+0x34](key, buffer)` | a type 7 key, the slot the getter `0x1ef950` | `StructureGeo::polygon(key)` through `structure::build_live_bits`; a key naming nothing or a ring the builder refuses is the empty shape, a gap |
 
 A type 6 key's child, any other shape and a retail map keep the guest

@@ -306,13 +306,66 @@ pub fn structure_geo() -> Option<Arc<StructureGeo>> {
     level()?.physics().cloned()
 }
 
+/// The guest's mask word of a pane (docs/engine/wide-geometry.md, "Glass"),
+/// as the pane test `0x00184000` finds it: from `[0x4ed280]`, for
+/// structure `[0x4686c4]` (`i16`), `+1 + 32 * structure` for the
+/// structure's own panes and `+0x201 + 0x400 * structure + instance` for
+/// an instance's, then the word `4 * (index >> 5)` past that. A set bit is
+/// a whole pane.
+pub const PANE_BITS: u32 = 0x004e_d280;
+
+/// Where the pane states a key filter reads come from.
+pub trait Panes {
+    /// Whether `pane` is whole, or the address of a mask word that does
+    /// not read.
+    fn whole(&self, pane: Pane) -> Result<bool, u32>;
+}
+
+/// Every pane whole: a level read with no guest behind it (the writer of
+/// the program, tests).
+pub struct Whole;
+
+impl Panes for Whole {
+    fn whole(&self, _: Pane) -> Result<bool, u32> {
+        Ok(true)
+    }
+}
+
+/// The guest's mask, read through `G` as `0x00184000` reads it
+/// ([`PANE_BITS`]).
+pub struct GuestPanes<'a, G: ?Sized>(pub &'a G);
+
+impl<G: crate::GuestRead + ?Sized> Panes for GuestPanes<'_, G> {
+    fn whole(&self, pane: Pane) -> Result<bool, u32> {
+        let g = self.0;
+        let structure = g.u16(crate::layout::BSP_INDEX).map_err(|f| f.addr)? as i16 as i32 as u32;
+        let table = g.u32(PANE_BITS).map_err(|f| f.addr)?;
+        let base = if pane.instance == u32::MAX {
+            (structure << 5).wrapping_add(table).wrapping_add(1)
+        } else {
+            (structure << 10).wrapping_add(table).wrapping_add(pane.instance).wrapping_add(0x201)
+        };
+        let index = u32::from(pane.breakable);
+        let at = base.wrapping_add(4 * (index >> 5));
+        let word = g.u32(at).map_err(|f| f.addr)?;
+        Ok(word & (1 << (index & 31)) != 0)
+    }
+}
+
 /// What a level key is on a wide map: the one answer Havok's level key
 /// pass, its ray callbacks and the native level agents all keep or drop a
 /// key by (docs/engine/wide-geometry.md, "Physics keys").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeyAnswer {
-    /// Type 7, naming a collidable with a polygon.
+    /// Type 7, naming a collidable with a polygon (a whole pane, or no
+    /// pane).
     Polygon,
+    /// Type 7, naming a pane whose bit in the guest's mask is clear: dropped
+    /// as retail's filter `0x001ef3e0` drops a broken pane's type 1 or 5
+    /// key.
+    Broken,
+    /// Type 7, naming a pane whose mask word at this address does not read.
+    MaskUnread(u32),
     /// Type 6, a live face still published.
     Live,
     /// Type 6, a live face gone or edited.
@@ -326,10 +379,18 @@ pub enum KeyAnswer {
 }
 
 impl KeyAnswer {
-    /// What `key` is on a wide map whose collidables are `geo`.
-    pub fn of(geo: &StructureGeo, key: u32) -> Self {
+    /// What `key` is on a wide map whose collidables are `geo`, its panes'
+    /// states read from `panes`.
+    pub fn of(geo: &StructureGeo, key: u32, panes: &dyn Panes) -> Self {
         match physics::key_type(key) {
-            physics::KEY_TYPE if geo.polygon(key).is_some() => Self::Polygon,
+            physics::KEY_TYPE if geo.polygon(key).is_some() => {
+                let pane = physics::unpack(key).and_then(|i| geo.pane(i));
+                match pane.map(|p| panes.whole(p)) {
+                    None | Some(Ok(true)) => Self::Polygon,
+                    Some(Ok(false)) => Self::Broken,
+                    Some(Err(at)) => Self::MaskUnread(at),
+                }
+            }
             physics::KEY_TYPE => Self::Unknown,
             crate::live_faces::KEY_TYPE => match crate::live_faces::face(key) {
                 crate::live_faces::Lookup::Live(_) => Self::Live,
@@ -340,27 +401,28 @@ impl KeyAnswer {
     }
 
     /// Whether the level's filter keeps the key: a polygon or a published
-    /// live face. A stale live key is dropped as on any map; the other two
-    /// are dropped as gaps, and [`KeyAnswer::gap`] says why.
+    /// live face. A broken pane and a stale live key are dropped as on any
+    /// map; the others are dropped as gaps, and [`KeyAnswer::gap`] says why.
     pub fn kept(self) -> bool {
         matches!(self, Self::Polygon | Self::Live)
     }
 
     /// Why a dropped key is a gap, for the caller's log (this crate logs
-    /// nothing); none for a key kept or a stale live key.
+    /// nothing); none for a key kept, a broken pane or a stale live key.
     pub fn gap(self, geo: &StructureGeo, key: u32) -> Option<String> {
         match self {
             Self::Unknown => Some(format!("wide key {key:#010x} names no collidable with a polygon (the level has {}); dropped", geo.len())),
             Self::Foreign(kind) => Some(format!("level key {key:#010x} of type {kind} on a wide map, whose guest collision is empty; dropped")),
-            Self::Polygon | Self::Live | Self::Stale => None,
+            Self::MaskUnread(at) => Some(format!("wide key {key:#010x} names a pane whose mask word at {at:#010x} does not read; dropped")),
+            Self::Polygon | Self::Broken | Self::Live | Self::Stale => None,
         }
     }
 }
 
 /// [`KeyAnswer::of`] reduced to keep or drop, with the gap's reason for a
 /// dropped key that is one: `Ok(kept)` or `Err(reason)`.
-pub fn keeps(geo: &StructureGeo, key: u32) -> Result<bool, String> {
-    let answer = KeyAnswer::of(geo, key);
+pub fn keeps(geo: &StructureGeo, key: u32, panes: &dyn Panes) -> Result<bool, String> {
+    let answer = KeyAnswer::of(geo, key, panes);
     match answer.gap(geo, key) {
         Some(reason) => Err(reason),
         None => Ok(answer.kept()),

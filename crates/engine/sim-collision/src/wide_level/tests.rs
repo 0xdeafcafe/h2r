@@ -259,3 +259,72 @@ fn the_installed_level_answers_the_readers() {
     assert_eq!(surface_of(RECORD, 6), None, "the hits go with their level");
     assert_eq!(held_surface_of(REST), None, "and the held ones");
 }
+
+/// Panes answered from a list of the broken ones, or a mask that does not
+/// read at `0x1234`.
+struct Broken(Vec<Pane>, bool);
+
+impl Panes for Broken {
+    fn whole(&self, pane: Pane) -> Result<bool, u32> {
+        if self.1 {
+            return Err(0x1234);
+        }
+        Ok(!self.0.contains(&pane))
+    }
+}
+
+#[test]
+fn a_broken_pane_s_key_is_dropped_and_no_gap() {
+    let tri = [[0.0f32, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]].map(|p| p.map(f32::to_bits));
+    let mut geo = StructureGeo::new();
+    let mut order = physics::order(2, &[(1, 1)]);
+    let (own, plain, placed) = (order.next().unwrap(), order.next().unwrap(), order.next().unwrap());
+    let a = geo.push_pane(own, &tri, 0, Some(3)).unwrap();
+    let b = geo.push_pane(placed, &tri, 0, Some(3)).unwrap();
+    let c = geo.push(plain, &tri, 0).unwrap();
+    let structure = Pane { breakable: 3, instance: u32::MAX };
+    let instance = Pane { breakable: 3, instance: 0 };
+    assert_eq!(geo.pane(0), Some(structure));
+    assert_eq!(geo.pane(1), Some(instance));
+    assert_eq!(geo.pane(2), None);
+    let whole = |k| KeyAnswer::of(&geo, k, &Whole);
+    assert_eq!([a, b, c].map(whole), [KeyAnswer::Polygon; 3]);
+    // The structure's pane 3 broken: its key goes, the instance's pane 3
+    // (another bit) and the plain surface stand.
+    let broken = Broken(vec![structure], false);
+    assert_eq!([a, b, c].map(|k| KeyAnswer::of(&geo, k, &broken)), [KeyAnswer::Broken, KeyAnswer::Polygon, KeyAnswer::Polygon]);
+    assert_eq!([a, b, c].map(|k| keeps(&geo, k, &broken)), [Ok(false), Ok(true), Ok(true)]);
+    // A mask that does not read is a gap for a pane's key only.
+    let unread = Broken(vec![], true);
+    assert_eq!(KeyAnswer::of(&geo, a, &unread), KeyAnswer::MaskUnread(0x1234));
+    assert!(keeps(&geo, a, &unread).unwrap_err().contains("mask word at 0x00001234"));
+    assert_eq!(keeps(&geo, c, &unread), Ok(true));
+}
+
+#[test]
+fn the_guest_s_mask_is_read_as_retail_s_pane_test_reads_it() {
+    // [0x4ed280] = 0x1000, structure 2: its panes at 0x1000 + 1 + 64, an
+    // instance's at 0x1000 + 0x201 + 0x800 + instance.
+    struct Mem;
+    impl GuestRead for Mem {
+        fn read(&self, addr: u32, dst: &mut [u8]) -> Result<(), crate::Fault> {
+            let word: u32 = match addr {
+                PANE_BITS => 0x1000,
+                crate::layout::BSP_INDEX => 2,
+                // Structure panes 32..64, pane 33 whole.
+                0x1045 => 1 << 1,
+                // Instance 5's panes 0..32, pane 7 whole.
+                0x1a06 => 1 << 7,
+                _ => return Err(crate::Fault { addr }),
+            };
+            dst.copy_from_slice(&word.to_le_bytes()[..dst.len()]);
+            Ok(())
+        }
+    }
+    let panes = GuestPanes(&Mem);
+    assert_eq!(panes.whole(Pane { breakable: 33, instance: u32::MAX }), Ok(true));
+    assert_eq!(panes.whole(Pane { breakable: 34, instance: u32::MAX }), Ok(false));
+    assert_eq!(panes.whole(Pane { breakable: 7, instance: 5 }), Ok(true));
+    assert_eq!(panes.whole(Pane { breakable: 6, instance: 5 }), Ok(false));
+    assert_eq!(panes.whole(Pane { breakable: 40, instance: 5 }), Err(0x1a0a));
+}

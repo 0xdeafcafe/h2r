@@ -414,10 +414,12 @@ a wide map:
 
 | Step | Reads | On a wide map |
 |---|---|---|
-| A shot or contact breaks a pane | J's record `+0x58` (the surface's flags) and `+0x59` (its breakable byte), and `0x1da550` for a contact whose polygon has flag `0x08` (the surface's `+5` byte through `[bsp + 0x2c]`) | J writes both for a wide hit, as for a guest one (`Record::structure_hit`, `InstanceHit::writes`); a type 7 polygon has no flags |
-| The queries skip a broken pane | the mask `0x4ed280` by the surface's byte, under the breakable count and mask the caller passes | the vector test reads the mask the caller passes; the volume search reads none |
-| Havok skips a broken pane | the key filter `0x1ef451` on a type 1 key; the second program (`+0x204`, the breakable surfaces' MOPP) | the key pass keeps every type 7 key; the twin orphans the second program |
-| Map reset makes every pane whole | `0x183ec0` fills the mask; `0x185630` and `0x1ef6d0` loop over the guest surfaces | the guest surfaces are empty |
+| A shot or contact breaks a pane | J's record `+0x58` (the surface's flags) and `+0x59` (its breakable byte), and `0x1da550` for a contact whose polygon has flag `0x08` (the surface's `+5` byte through `[bsp + 0x2c]`) | J writes both for a wide hit, as for a guest one (`Record::structure_hit`, `InstanceHit::writes`), so the projectile and melee call the break `0x184060` (`PANE_BREAK`) with the hit's seed word, none. Past its checks (glass on, a damage packet, the pane whole) the break reads the seed's material through the guest's empty collision and floods the guest's surfaces (`0x184440`), so on a wide map `sim_collision_bridge::glass::pane_break` refuses it: a gap logged once, `ret 0xc`, the pane whole. A type 7 polygon has no flags, so a contact breaks nothing |
+| The queries skip a broken pane | the mask `0x4ed280` by the surface's byte, under the breakable count and mask the caller passes | the vector test (C, D, J) and the volume search (`PaneMask`) read the mask the caller passes, as on a guest BSP |
+| Havok skips a broken pane | the key filter `0x1ef451` on a type 1 or 5 key (`0x184000` on the surface's byte) | the key pass, the ray's `level_key` and the native level agents drop a type 7 key whose collidable's pane is broken (`KeyAnswer::Broken`, [Physics keys](#physics-keys)) |
+| An explosion breaks the panes near it | the second program: at structure load `0x1c2910` builds a MOPP shape over `sbsp+0x204`/`+0x208` into `[0x4f55b0]` (not added to the world); area damage `0x184250` queries it with a sphere and hands each whole pane's key table row to the break `0x184060` | the twin's reference is none, so `[0x4f55b0]` stays null and `0x184250` returns at once: an explosion breaks no pane. A program over the wide panes would hand `0x184060` a wide seed, which it reads as a guest surface |
+| Map reset makes every pane whole | `0x183ec0`, the glass entry of the game-state table (xbe offset `0x43cd88`), sets every bit of the mask (`0x1080` words and a byte from `[0x4ed280]`) and reads no surface | the same fill: every reader above reads the mask, so each pane is whole again |
+| Network peers learn a broken pane | `0x185630` (at game start, `0x6af30`, and from `0x183ee0`) walks the guest surfaces with the flag and numbers each pane into groups of 32 (`0x4ea960` the structure's, `0x4eaa60` an instance's, the pairs at `0x4eca80`); the break's message `0xa87a0` and the apply around `0x9d000` and `0x183f50` read them | the guest surfaces are empty, so no pane is numbered: a wide pane's break would not reach a peer |
 
 ### The readers of a hit's surface
 
@@ -577,8 +579,10 @@ the gap a dropped key is):
 
 | Key | Key pass `0x1eece0`, the ray's `level_key` | Child getter `0x1ef950`, the ray's `level_child` |
 |---|---|---|
-| type 7 naming a collidable with a polygon | kept | `structure::build_live_bits`: the live face's layout (vtable, one reference, the radius word, the key as the surface word, no tail, flag 1, surface flags 0, owner -1), the collidable's material row and ring |
+| type 7 naming a collidable with a polygon, no pane or a whole one | kept | `structure::build_live_bits`: the live face's layout (vtable, one reference, the radius word, the key as the surface word, no tail, flag 1, surface flags 0, owner -1), the collidable's material row and ring |
 | type 6 | kept while the face is published | the live face's polygon; stale: the empty shape |
+| type 7 naming a broken pane (`KeyAnswer::Broken`: its bit clear in the guest's mask, read as `0x184000` reads it through `wide_level::GuestPanes`) | dropped, as retail's filter drops a broken type 1 or 5 key | its polygon, should a caller ask |
+| type 7 naming a pane whose mask word does not read | dropped, a gap logged once | its polygon, should a caller ask |
 | type 7 naming nothing, types 0 to 5 | dropped, a gap logged once | the empty shape, a gap logged once |
 
 The pass never hands back to the lifted filter, whose jump table has no
@@ -811,6 +815,7 @@ The rest of the builder on a wide map:
 | `game_core::wide_collision`, after `BSP_SWITCH` | `native_render::load::wide_collision`, `sim_collision_bridge::wide_install::install` | installs the structure's wide BSPs ([Loading and naming](#loading-and-naming)) |
 | lifted `DECAL_CREATE` `0x17e670`, four sites | `0x17ee20` | a new point, replaced whole; on a wide map the seed surface is `WideHit`'s `SurfaceId`, or for a copied placement the surface `Wide::probe` meets |
 | lifted Havok agents | the key pass `0x1eece0` and the child getter `0x1ef950`, as for a live face ([havok-structure.md](sim-havok/havok-structure.md), "Live hull faces") | keys of type 7 on a wide map; the getter answers from `StructureGeo` with no tail ([Physics keys](#physics-keys)) |
+| the projectile `0xfb2b9`, melee `0xcfe25`, area damage `0x184397`, Havok contacts `0x1da4f5` | the pane break `0x184060` (`PANE_BREAK`, a new point) | on a wide map refused, a gap (`sim_collision_bridge::glass`); on a retail map the lifted body ([Glass](#glass)) |
 | converters | `h1_convert::structure::Structure::write` | adds the `wgeo` tag and its raw blocks |
 
 ## Rules and limits
@@ -961,6 +966,13 @@ The rest of the builder on a wide map:
   collidables. The oriented query `0x1ee820` and the agents that read a
   polygon's surface word (`0x1da550`, `0x1d87b0`, behind surface flags
   `0x08` and `0x20`, which a wide polygon clears) have not run on one.
+- Glass on a wide map has not run in the game: no twin with a pane has
+  loaded. The mask readers (the volume search's `PaneMask`, the key
+  filter's `GuestPanes`) are tested against invented masks laid out as
+  `0x184000` reads them, not against the lifted test. Breaking a wide
+  pane is not built: `0x184060` is refused on a wide map, an explosion
+  finds no pane (`[0x4f55b0]` null), a contact none (no polygon flags),
+  and `0x185630` numbers no wide pane for peers.
 
 ## Related
 
