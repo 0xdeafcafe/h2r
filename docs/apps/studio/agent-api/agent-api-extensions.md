@@ -729,8 +729,11 @@ so the map is listed at once; a game without a pairing finds it with its
 watcher.
 
 `map.templates {}` lists the starters with what a map made from each holds
-(`spawns`, `modes`, flags, equipment; the campaign start, squad and firing
-positions). Every starter holds its spawns, so a new map is playable as
+(`spawns`, `modes`, flags, equipment, the base tags kept as `keep` and the
+ground `roles` with their shaders; the campaign start, squad and firing
+positions) and its `volume`, `{min, max}` in world units for a starter whose
+ground is laid live outside its built faces and null for the others
+([editor-scenario.md](../editor-scenario.md#the-play-volume)). Every starter holds its spawns, so a new map is playable as
 built. `map.new`'s answer adds `template`, `holds` (the same) and `next`, the
 steps from there to a block-out and a play-test.
 
@@ -743,7 +746,7 @@ opens the map.
 |---|---|
 | `name` | the title; the map name is its lowercase form, `_` for spaces (`Big Yard` is `big_yard`) |
 | `kind` | `multiplayer` (default) or `campaign` |
-| `template` | `courtyard` (default), `empty` or `range` (the weapon range for `h2 vr --range`): a template of `content/new-map`; its `structure` is the block-out document built into the level, its `pieces` are placed crates |
+| `template` | `courtyard` (default), `empty`, `range` (the weapon range for `h2 vr --range`) or `incursion` (a start pad in a play volume for live terrain patches): a template of `content/new-map`; its `structure` is the block-out document built into the level, its `pieces` are placed crates |
 | `replace` | overwrite a package of that name |
 
 It answers `{custom, name, kind, dir, map_id, scenario, opened}`.

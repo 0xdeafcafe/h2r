@@ -261,6 +261,7 @@ fn place(slot: u8, count: u16, zone: u8, weapon_tier: u8) -> Command {
         count,
         zone,
         weapon_tier,
+        at: None,
     }
 }
 
@@ -293,11 +294,55 @@ fn place_calls_the_squad_entry_with_class_and_count() {
                 zone: 0,
                 team: KIT_TEAM,
                 weapon_tier: 2,
+                at: None,
             })),
             // The squad is sent at the players as it is placed.
             hunted(3),
         ]
     );
+}
+
+/// A placement at a point carries the point to the squad entry: the zone
+/// stays the squad's, and the entry (integers alone) is one the log
+/// hashes. A squad the point's radius cannot hold is refused as it is
+/// applied, on every machine alike.
+#[test]
+fn a_placement_at_a_point_carries_the_point_to_the_squad_entry() {
+    let at = |radius: f32| {
+        let spot = ::firefight::Spot::from_world([10.0, -4.0, 6.25], Some(radius), Some(0.0)).unwrap();
+        (spot, Command::PlaceSquad { slot: 3, class: "elite".into(), count: 4, zone: 0, weapon_tier: 2, at: Some(spot) })
+    };
+    let mut game = FakeGame::new();
+    let mut host = start(Role::Replica, &game);
+    let (spot, command) = at(2.0);
+    feed(&mut host, [(1, command)]);
+    assert!(host.pre_tick(1, &mut game).is_empty());
+    assert_eq!(
+        game.calls,
+        [
+            Call::Squad(SquadOp::Place(Placement {
+                slot: 3,
+                character: ELITE,
+                count: 4,
+                zone: 0,
+                team: KIT_TEAM,
+                weapon_tier: 2,
+                at: Some(spot),
+            })),
+            hunted(3),
+        ]
+    );
+
+    let mut game = FakeGame::new();
+    let mut host = start(Role::Replica, &game);
+    feed(&mut host, [(1, at(0.5).1)]);
+    let errors = host.pre_tick(1, &mut game);
+    assert_eq!(errors.len(), 1);
+    assert_eq!(
+        errors[0].error.root_cause().to_string(),
+        "4 actors do not fit within 0.5 world units of the point, which holds 1"
+    );
+    assert!(game.calls.is_empty());
 }
 
 #[test]
@@ -352,6 +397,7 @@ fn place_class(slot: u8, class: &str) -> Command {
         count: 2,
         zone: 0,
         weapon_tier: 0,
+        at: None,
     }
 }
 
@@ -420,6 +466,7 @@ fn a_placement_the_kit_cannot_make_is_an_error_and_no_call() {
         count: 2,
         zone: 0,
         weapon_tier: 0,
+        at: None,
     };
     feed(
         &mut host,
@@ -670,6 +717,7 @@ fn expected_calls() -> Vec<Call> {
             zone: 0,
             team: KIT_TEAM,
             weapon_tier: 0,
+            at: None,
         })),
         hunted(0),
         // 100 points, normal difficulty, Ghost at 1,100 thousandths.
@@ -1852,6 +1900,7 @@ fn placement(count: u16) -> Placement {
         zone: 0,
         team: KIT_TEAM,
         weapon_tier: 2,
+        at: None,
     }
 }
 

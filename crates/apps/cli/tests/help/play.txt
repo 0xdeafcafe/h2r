@@ -54,8 +54,8 @@ SPEED OPTIONS
   --unpaced    do not pace the game to real time, for benchmarks
 
 LEVEL OPTIONS
-  --level <MAP>          start this level instead of the main menu (or
-                         $H2_LEVEL)
+  --level <MAP>          start this level (or $H2_LEVEL), incursion to build
+                         from disc, or - for Studio's held stdin launch
   --difficulty <easy|normal|heroic|legendary>
                          a campaign level's difficulty (default: normal, or
                          $H2_DIFFICULTY)
@@ -98,20 +98,23 @@ LIVE OPTIONS
                            routing
 
 EDITOR OPTIONS
-  --editor              start the game for a tool to hold (needs --level; no
-                        Live, film or timeline)
-  --window              show the window in --editor mode
-  --editor-size <WxH>   the hidden window's size, so the tool reads that picture
-  --editor-hold         pause as soon as the level is loaded, for the tool to
-                        resume
-  --editor-walkthrough  keep mission scripts running, with no AI and no
-                        cutscenes
-  --bots <N>            seat N Clankers (1 to 15) in an --editor multiplayer
-                        level
+  --editor                start the game for a tool to hold (needs --level; no
+                          Live, film or timeline)
+  --window                show the window in --editor mode
+  --editor-size <WxH>     the hidden window's size, so the tool reads that
+                          picture
+  --editor-hold           pause as soon as the level is loaded, for the tool to
+                          resume
+  --editor-view <JSON|->  opening render.view pose for --editor --editor-hold,
+                          or - to await the preview on stdin
+  --editor-walkthrough    keep mission scripts running, with no AI and no
+                          cutscenes
+  --bots <N>              seat N Clankers (1 to 15) in an --editor multiplayer
+                          level
   --bot-difficulty <easy|normal|heroic|legendary|mixed>
-                        the bots' difficulty (default: normal)
-  --forge               boot an --editor multiplayer level as a Forge session
-  --map-variant <PATH>  open Forge with this .h2mapvariant of the level's map
+                          the bots' difficulty (default: normal)
+  --forge                 boot an --editor multiplayer level as a Forge session
+  --map-variant <PATH>    open Forge with this .h2mapvariant of the level's map
 
 FOLLOW AND WATCH
   --follow  keep playing while each new commit builds, then offer a restart (see

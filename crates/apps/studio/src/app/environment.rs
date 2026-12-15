@@ -306,6 +306,33 @@ impl EnvState {
         self.saved.as_ref().map_or(!timed(&self.draft).same_file(&EnvDoc::default()), |s| !timed(s).same_file(&timed(&self.draft)))
     }
 
+    /// The cloud layer's draft over its source while the open map holds no
+    /// `clds` tag (`app::clouds`, [`Wrote::Draft`](crate::app::clouds::Wrote)):
+    /// the item whose source it saves into. `None` with no such draft, or
+    /// with the tag in the open map (an ordinary tag edit, the map's own).
+    /// Counted apart from the time of day ([`EnvState::dirty`]): the
+    /// unsaved-edits list (`app::pending_edits`) and the tool's header ask
+    /// about it on its own.
+    pub fn cloud_draft(&self) -> Option<&crate::app::sky_tags::Item> {
+        let t = self.clouds_tag.as_ref().filter(|t| t.doc.is_none() && self.map.as_ref() == Some(&t.map))?;
+        t.item.as_ref().filter(|_| !self.draft.clouds.is_empty())
+    }
+
+    /// The world's draft over its source while the open map holds no
+    /// `wrld` tag (`app::world_tag::set`): the item whose source it saves
+    /// into, as [`EnvState::cloud_draft`] is for the clouds.
+    pub fn world_source_draft(&self) -> Option<&crate::app::sky_tags::Item> {
+        self.world_draft?;
+        let t = self.world_tag.as_ref().filter(|t| t.doc.is_none() && self.map.as_ref() == Some(&t.map))?;
+        t.item.as_ref()
+    }
+
+    /// Whether anything of the map's environment is unsaved: the time of
+    /// day, or a cloud or world draft over its source.
+    pub fn any_unsaved(&self) -> bool {
+        self.dirty() || self.cloud_draft().is_some() || self.world_source_draft().is_some()
+    }
+
     /// Whether the environment is saved, from the real comparison: a live
     /// change reads [`UNSAVED`] even where a saved file exists.
     pub fn status_word(&self) -> &'static str {
@@ -1031,6 +1058,43 @@ pub fn save_for_target(app: &mut App) -> Result<Saved, String> {
     app.pairing.environment.draft.package = Some(package.clone());
     app.pairing.environment.saved = Some(doc);
     Ok(Saved { place: s.place(&map), package })
+}
+
+/// The Environment header's Save: the time of day when it differs from
+/// its file ([`save`]), then each cloud or world draft over its source
+/// (`app::clouds::save`, `app::world_tag::save`), so a save of the time
+/// of day leaves no cloud or world edit behind. Where each part went; the
+/// first part that does not save stops it, named in the refusal.
+pub fn save_all(app: &mut App) -> Result<Vec<String>, String> {
+    // Read the tags again, so a draft is seen whichever tab is in front.
+    let _ = super::clouds::find(app);
+    let _ = super::world_tag::find(app);
+    let mut wrote = Vec::new();
+    if app.pairing.environment.dirty() {
+        wrote.push(save(app).map_err(|e| format!("time of day: {e}"))?);
+    }
+    if app.pairing.environment.cloud_draft().is_some() {
+        wrote.push(super::clouds::save(app).map_err(|e| format!("clouds: {e}"))?);
+    }
+    if app.pairing.environment.world_source_draft().is_some() {
+        wrote.push(super::world_tag::save(app).map_err(|e| format!("world: {e}"))?);
+    }
+    Ok(wrote)
+}
+
+/// The Environment header's Revert: the time of day back to its file
+/// ([`revert`], put in force), and each cloud or world draft dropped
+/// (`app::clouds::discard_draft`, `app::world_tag::discard_draft`). Why
+/// a part could not be put back, if one could not.
+pub fn revert_all(app: &mut App) -> Result<(), String> {
+    let mut said = Ok(());
+    if app.pairing.environment.dirty() {
+        revert(app);
+        said = apply(app).map(|_| ());
+    }
+    super::clouds::discard_draft(app).map_err(|e| format!("clouds: {e}"))?;
+    super::world_tag::discard_draft(app).map_err(|e| format!("world: {e}"))?;
+    said
 }
 
 /// The draft back to what is saved (the default when nothing is).

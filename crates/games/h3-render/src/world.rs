@@ -152,8 +152,11 @@ pub fn sun_cutouts(
     let mut slots = HashMap::new();
     for (&material, look) in looks {
         let shader = &look.shader;
-        let Some(Some(map)) = shader.alpha_test else { continue };
-        let key = (map, shader.alpha_test_transform.map(f32::to_bits), shader.alpha_multiply);
+        let Some(map) = shader.alpha_test else { continue };
+        let key = (
+            map.map(|k| (k, shader.alpha_test_transform.map(f32::to_bits))),
+            shader.alpha_multiply.map(|k| (k, shader.alpha_multiply_transform.map(f32::to_bits))),
+        );
         let mask = masks.entry(key).or_insert_with(|| match crate::objects::alpha_cutout(shader, pack) {
             Ok(mask) => mask.map(Arc::new),
             Err(why) => {
@@ -391,13 +394,31 @@ pub fn batch_uniform(shader: &Halo3Shader, lit: bool, curves: [[Curve; 2]; LAYER
     // A terrain's environment map (`standard.wgsl`'s `env`, `env_k`,
     // `env_s`): the tint with w 1 when the cube is drawn, then each
     // layer's contribution and Fresnel steepness, and its specular tint.
-    if let Some(e) = shader.env.as_ref().filter(|e| e.map.is_some()) {
-        u[ENV..ENV + 3].copy_from_slice(&e.tint);
-        u[ENV + 3] = 1.0;
+    if let Some(e) = shader.env.as_ref() {
+        if e.map.is_some() {
+            u[ENV..ENV + 3].copy_from_slice(&e.tint);
+            u[ENV + 3] = 1.0;
+        }
         for (l, row) in e.layers.iter().enumerate() {
             u[ENV + 4 + 4 * l] = row[0];
             u[ENV + 5 + 4 * l] = row[1];
             u[ENV + 20 + 4 * l..ENV + 23 + 4 * l].copy_from_slice(&row[2..5]);
+        }
+        // Terrain has no self-illumination. Reuse its four extra vectors
+        // as channel masks, powers and the two pre-scaled light gains.
+        // Zero-strength specular layers still share the blended exponent.
+        if lit && shader.family == Family::Terrain {
+            for (i, slot) in shader.terrain_specular.iter().enumerate() {
+                let Some(s) = slot else { continue };
+                u[GLOW + i] = 1.0;
+                u[GLOW + 4 + i] = s.power;
+                u[GLOW + 8 + i] = s.coefficient * s.area;
+                u[GLOW + 12 + i] = s.coefficient * s.analytical;
+                u[ENV + 23 + 4 * i] = s.albedo_blend;
+                if s.coefficient > 0.0 && (s.area > 0.0 || s.analytical > 0.0) {
+                    u[4] = 1.0;
+                }
+            }
         }
     }
     // The change colours: white, a part with no object's
@@ -868,7 +889,7 @@ pub const SWAY: usize = 244;
 /// Where the block's terrain environment map starts (`standard.wgsl`'s
 /// `env`, `env_k`, `env_s`): the tint (w 1 when drawn); four vectors of
 /// (contribution, steepness, 0, 0), one a layer; four of the specular
-/// tints.
+/// tints with the albedo blend in w.
 pub const ENV: usize = 208;
 
 /// Where the block's `ext` starts (`standard.wgsl`'s `ext`): x 1 when the
@@ -1872,7 +1893,9 @@ pub struct TransparentDraw {
 /// The class word of a Halo 3 transparent part's sort key: the guest's
 /// normal sort layer's, 2, which a Halo 1 world transparent takes too
 /// (`h1_render::look::SortClass::guest_class`: the guest takes the class
-/// from a shader's sort layer, layers 0 to 3 giving 3, 1, 2, 0).
+/// from a shader's sort layer, layers 0 to 3 giving 3, 1, 2, 0). It sorts
+/// before the effects' class (`layer_sort::EFFECT_CLASS`), so every Halo 3
+/// transparent part draws before the view's particles, whatever its depth.
 pub const SORT_CLASS: i32 = 2;
 
 /// The sort key of a Halo 3 transparent part in the sorted list, as the
@@ -2075,17 +2098,26 @@ mod map_tests {
         };
         let mut product = leaf(7, 1.0);
         product.shader.alpha_multiply = Some(7);
+        let mut shifted = product.clone();
+        shifted.shader.alpha_multiply_transform[2] = 0.5;
+        let mut second_only = shifted.clone();
+        second_only.shader.alpha_test = Some(None);
         let looks = HashMap::from([
             (102, leaf(7, 1.0)), (9, leaf(7, 1.0)), (19, leaf(7, 2.0)),
-            (3, leaf(8, 1.0)), (4, product), (5, H3Look { tag: map::TagId(12), shader: Halo3Shader::default() }),
+            (3, leaf(8, 1.0)), (5, H3Look { tag: map::TagId(12), shader: Halo3Shader::default() }),
+            (140, product.clone()), (141, shifted), (142, product), (143, second_only),
         ]);
         let slots = sun_cutouts(&looks, &p);
-        assert_eq!(slots.len(), 3);
+        assert_eq!(slots.len(), 7);
         assert!(Arc::ptr_eq(&slots[&102], &slots[&9]));
-        assert_eq!(slots[&19].transform[0], 2.0);
+        assert_eq!(slots[&19].map.transform[0], 2.0);
+        assert!(Arc::ptr_eq(&slots[&140], &slots[&142]));
+        assert!(!Arc::ptr_eq(&slots[&140], &slots[&141]));
+        assert_eq!(slots[&141].multiply.as_ref().unwrap().transform[2], 0.5);
+        assert_eq!(slots[&143].map.transform[2], 0.5);
         let mask = &slots[&102];
-        assert!(!mask.compare.passes(mask.alpha[0], mask.reference));
-        assert!(mask.compare.passes(mask.alpha[1], mask.reference));
+        assert!(!mask.compare.passes(mask.map.alpha[0], mask.reference));
+        assert!(mask.compare.passes(mask.map.alpha[1], mask.reference));
     }
 
     /// 8 x 8 BC1: 4 + 1 + 1 + 1 blocks of 8 bytes.

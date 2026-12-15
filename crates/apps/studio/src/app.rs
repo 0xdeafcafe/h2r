@@ -1100,6 +1100,11 @@ pub struct App {
     pub ai: crate::ai::Hub,
     /// The Director: watch the paired Firefight game, then nudge it (`crate::director`).
     pub director: crate::director::Handle,
+    /// The paired Incursion game's Falls Road run, independent of Firefight.
+    pub expedition: crate::director::expedition::Handle,
+    /// The adaptive Director and the ordinary listener's request queue.
+    pub incursion: crate::director::live::Handle,
+    pub incursion_door: Option<crate::api::server::IncursionDoor>,
     /// The Generate window (`app::image_gen`).
     pub image_panel: image_gen::Panel,
     /// The work agents left for the owner's verdict (`app::review`).
@@ -1310,6 +1315,9 @@ impl App {
             bitmap_preview: Default::default(),
             ai: Default::default(),
             director: Default::default(),
+            expedition: Default::default(),
+            incursion: Default::default(),
+            incursion_door: None,
             image_panel: Default::default(),
             reviews: Default::default(),
             maker: Default::default(),

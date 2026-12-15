@@ -9,7 +9,7 @@
 //! - [`ids`]: the id newtypes and the boundary functions that pack them
 //!   into the guest's `u16` fields, refusing ([`Narrow`]) what does not fit.
 //! - [`limits`]: [`GeoLimits`], the counts a level may reach, and
-//!   [`GeoLimits::RETAIL`].
+//!   [`GeoLimits::RETAIL`]; [`GeoCaps`], the `wgeo` blocks a build reads.
 //! - [`render`]: render sections with `u32` indices and ranges.
 //! - [`wgeo`]: the `wgeo` tag's root and its `render` block.
 
@@ -27,7 +27,7 @@ tag_defs_data::install_for_tests!();
 pub use ids::{
     ClusterId, EdgeId, LeafId, Narrow, PlacementId, PlaneId, SectionId, SurfaceId, VertexId,
 };
-pub use limits::GeoLimits;
+pub use limits::{GeoCaps, GeoLimits};
 #[cfg(feature = "sections")]
 pub use render::WideSection;
 

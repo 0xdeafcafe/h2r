@@ -697,22 +697,29 @@ impl App {
     }
 
     /// What closing `doc`'s tab asks about first (Save, Discard or Cancel,
-    /// `app::pending_edits`, [`super::pending_edits::Scope::Doc`]): a
-    /// skull set's, a campaign's or a game variant's unsaved edits, and on
-    /// the game type page its script's and its variant's. A map setup's
-    /// are the open map's, asked about with it. Other tabs close as they
-    /// always do.
+    /// `app::pending_edits`, [`super::pending_edits::Scope::Doc`]): only
+    /// the drafts the close leaves with no editor. A skull set's or a
+    /// campaign's unsaved edits; on the game type page its script's and
+    /// its variant's. The open game variant is shown both by its own tab
+    /// and by the game type page's Variants lens, so closing either leaves
+    /// it alone while the other tab is open. A map setup's are the open
+    /// map's, asked about with it. Other tabs close as they always do.
     pub fn doc_edits(&self, doc: Doc) -> Vec<super::game_setup::game_type::Lens> {
         use super::game_setup::game_type::Lens;
         let own = match doc {
-            Doc::Skulls | Doc::Campaigns | Doc::GameVariants => self.doc_dirty(doc),
+            Doc::Skulls | Doc::Campaigns => self.doc_dirty(doc),
+            Doc::GameVariants => self.doc_dirty(doc) && !self.tabs.has(Doc::Rules),
             Doc::Rules => false,
             _ => return Vec::new(),
         };
         if doc != Doc::Rules {
             return if own { vec![Lens::Script] } else { Vec::new() };
         }
-        [Lens::Script, Lens::Variants].into_iter().filter(|&lens| self.game_type_dirty(lens)).collect()
+        [Lens::Script, Lens::Variants]
+            .into_iter()
+            .filter(|&lens| self.game_type_dirty(lens))
+            .filter(|&lens| lens != Lens::Variants || !self.tabs.has(Doc::GameVariants))
+            .collect()
     }
 
     /// Save the edits closing `doc` asks about ([`Self::doc_edits`]), each

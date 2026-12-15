@@ -24,8 +24,17 @@ fn widget(name: &str, shader: &str, input: &str, place: Option<Placement>, state
         string: None,
         font: None,
         mirror: [false; 2],
-        render: Render::default(),
+        render: if shader == "meter_single_color" { row_render(0.4) } else { Render::default() },
     }
+}
+
+/// A score row meter's render data as the disc's scoreboard has it: the
+/// unfilled alpha in `custom_scalar_b`, named by `scalar_output_d`.
+fn row_render(unfilled: f32) -> Render {
+    let mut r = Render::default();
+    r.scalars[3] = "custom_scalar_b".into();
+    r.custom_scalars[1] = unfilled;
+    r
 }
 
 fn collection(name: &str, class: &str, place: Option<Placement>, widgets: Vec<Widget>) -> Collection {
@@ -706,6 +715,13 @@ fn the_scoreboards_rows_are_fed_as_halo_2s_and_stacked_at_the_bottom_right() {
         collections: vec![row("friendly_area", "s_b_friendly", "friendly_score"), row("enemy_area", "s_b_enemy", "enemy_score")],
     });
     assert!(plan.losses.is_empty(), "{:?}", plan.losses);
+    // Each row's backing draws just before its meter, at its place.
+    let backings: Vec<_> = plan.pieces.iter().enumerate().filter(|(_, p)| p.role.backing()).map(|(i, p)| (i, p.role, p.offset)).collect();
+    assert_eq!(
+        backings,
+        [(0, Role::Retail(&retail::PLAYER_SCORE_BACKING), plan.pieces[1].offset), (3, Role::Retail(&retail::OTHER_PLAYER_SCORE_BACKING), plan.pieces[4].offset)]
+    );
+    plan.pieces.retain(|p| !p.role.backing());
     // No matching ramp leaves the source text placement intact.
     let original = plan.clone();
     align_score_rows(&mut plan, |_| None);
@@ -784,15 +800,21 @@ fn disc_guardians_scoreboard_plans_halo_2s_rows_in_halo_3s_art() {
         })
         .collect();
     names.sort();
-    // The variant's name draws only if Halo 3 does not gate it on a state
-    // Halo 2 has no word for; then it is a named loss.
-    if !names.contains(&"variant_name") {
-        assert!(plan.losses.iter().any(|l| l.contains("variant_name") && l.contains("no state")), "{:?}", plan.losses);
-    }
-    names.retain(|n| *n != "variant_name");
     assert_eq!(
         names,
-        ["bomb_defusal", "other_player_score", "other_player_score", "player_score", "player_score", "talking_player", "time_left"],
+        // Each row: its backing, its meter and its score.
+        [
+            "bomb_defusal",
+            "other_player_score",
+            "other_player_score",
+            "other_player_score",
+            "player_score",
+            "player_score",
+            "player_score",
+            "talking_player",
+            "time_left",
+            "variant_name"
+        ],
         "losses:\n{}",
         plan.losses.join("\n")
     );
@@ -1018,10 +1040,10 @@ fn a_scaled_score_is_centred_on_its_meter_from_the_fonts_ink() {
     assert_eq!(text.offset.1, -18, "9 rows of ink centre at {s}, not Halo 2's unscaled 11");
 }
 
-/// Halo 3's own gates: the variant's name on `variant_name_available`, a
-/// state Halo 2's HUD has no word for, is a loss and not drawn all game;
-/// the time left and the talking player take the words of their states;
-/// an ungated variant name keeps Halo 2's every-game words.
+/// Halo 3's own gates: the variant's name on `variant_name_available`
+/// keeps Halo 2's every-game words; one on the round's start, a state
+/// Halo 2's HUD has no word for, is a loss and not drawn all game; the
+/// time left and the talking player take the words of their states.
 #[test]
 fn scoreboard_pieces_carry_halo_3s_gates() {
     let text = |name: &str, states: &[&str]| Widget {
@@ -1032,9 +1054,11 @@ fn scoreboard_pieces_carry_halo_3s_gates() {
     };
     let at = || Some(place("bottom_right", [0.0; 2], [0.0; 2], [1.0; 2]));
     let plan_of = |c: &str, w: Widget| plan_scoreboard(&Chud { collections: vec![collection(c, "undefined_use_parent", at(), vec![w])] });
-    let gated = plan_of("variant_name", text("variant_name", &["game_engine_state.variant_name_available", "game_state.multi_ffa"]));
-    assert!(gated.pieces.is_empty(), "{:?}", gated.pieces);
-    assert!(gated.losses[0].contains("variant_name_available") && gated.losses[0].contains("no state"), "{:?}", gated.losses);
+    // Halo 3's own: the collection's `variant_name_available` (the disc's
+    // `ui\chud\scoreboard`).
+    let named = plan_of("variant_name", text("variant_name", &["game_engine_state.variant_name_available"]));
+    assert!(named.losses.is_empty(), "{:?}", named.losses);
+    assert_eq!(named.pieces[0].state, retail::VARIANT_NAME.state);
     let start = plan_of("variant_name", text("variant_name", &["game_engine_state.round_start_period"]));
     assert!(start.pieces.is_empty() && start.losses[0].contains("round_start_period"), "{:?}", start.losses);
     let always = plan_of("variant_name", text("variant_name", &["game_state.multi_team"]));
@@ -1061,4 +1085,49 @@ fn scoreboard_pieces_carry_halo_3s_gates() {
         &retail::PLAYER_SCORE_TEXT,
     );
     assert_eq!(friendly, Ok(retail::PLAYER_SCORE_TEXT.state));
+}
+
+/// A row's backing is Halo 3's unfilled meter: the frame (blue 0) keeps
+/// its alpha, the inside (blue 1) fades to the row's unfilled alpha, a
+/// dark texel (green under a half) dims; the colour is the widget's.
+#[test]
+fn a_rows_backing_keeps_the_frame_and_fades_the_inside() {
+    // Texels of the disc's `scoreboard_meter` sequence 0: the top edge,
+    // the inside, the shadow under it.
+    let texels = [0xff, 0xde, 0x00, 0xff, 0xff, 0x99, 0xff, 0xb3, 0x9b, 0x29, 0x4c, 0xff];
+    let out = backing_texels(&texels, 0.4);
+    let alpha: Vec<u8> = out.chunks_exact(4).map(|t| t[3]).collect();
+    assert_eq!(alpha[0], 0xff, "the frame at its own alpha");
+    assert_eq!(alpha[1], (0xb3 as f32 * 0.4).round() as u8, "the inside at 0.4 of it");
+    let shadow = 255.0 * (1.0 - 0x4c as f32 / 255.0 * 0.6) * (2.0 * 0x29 as f32 / 255.0);
+    assert_eq!(alpha[2], shadow.round() as u8, "the shadow dimmed by its green");
+    assert!(out.chunks_exact(4).all(|t| t[..3] == [255; 3]), "white: the shader's colour is the row's");
+}
+
+/// The unfilled alpha is the custom scalar `scalar_output_d` names; an
+/// input or an animation there has no fixed value, and the row's backing
+/// is a named loss while its meter and score draw.
+#[test]
+fn a_rows_unfilled_alpha_is_its_named_custom_scalar() {
+    assert_eq!(unfilled_alpha(&row_render(0.5)), Ok(0.5));
+    let mut animated = row_render(0.5);
+    animated.scalars[3] = "flash_animation".into();
+    assert!(unfilled_alpha(&animated).unwrap_err().contains("flash_animation"));
+    let mut meter = widget("friendly_score", "meter_single_color", "s_b_friendly_score", Some(place("parent", [1.0, 1.0], [0.0; 2], [1.0; 2])), &[]);
+    meter.render = animated;
+    let row = collection("friendly_area", "undefined_use_parent", Some(place("s_b_friendly", [0.0; 2], [0.0; 2], [1.0; 2])), vec![meter]);
+    let plan = plan_scoreboard(&Chud { collections: vec![row] });
+    assert_eq!(plan.pieces.iter().map(|p| p.role).collect::<Vec<_>>(), [Role::Retail(&retail::PLAYER_SCORE)]);
+    assert!(plan.losses[0].contains("its backing"), "{:?}", plan.losses);
+}
+
+/// The backing takes its row meter's inputs, colour and words, through
+/// the shader that draws a texel's alpha in the widget's colour.
+#[test]
+fn a_rows_backing_is_fed_as_its_meter_in_the_rows_colour() {
+    for (b, m) in [(&retail::PLAYER_SCORE_BACKING, &retail::PLAYER_SCORE), (&retail::OTHER_PLAYER_SCORE_BACKING, &retail::OTHER_PLAYER_SCORE)] {
+        assert_eq!((b.inputs, b.special, b.state), (m.inputs, m.special, m.state));
+        assert_eq!(b.shader, "ui\\hud\\shaders\\widget_simple_custom");
+        assert!(Role::Retail(b).backing() && !Role::Retail(b).meter() && !Role::Retail(b).text());
+    }
 }

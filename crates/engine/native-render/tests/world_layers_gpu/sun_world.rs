@@ -534,7 +534,7 @@ fn an_object_takes_no_shadow_with_the_sun_off_and_the_casters_shade_it() {
 /// shades both.
 #[test]
 fn a_cutout_casters_hole_lets_the_light_through_in_the_cascades() {
-    use native_render::sun_casters::{AlphaCompare, Cutout, CutoutAddress, CutoutRange};
+    use native_render::sun_casters::{AlphaCompare, Cutout, CutoutAddress, CutoutMap, CutoutRange};
     use std::sync::Arc;
     let Some(ctx) = test_gpu() else { return };
     let ground = Geometry::ground();
@@ -542,12 +542,15 @@ fn a_cutout_casters_hole_lets_the_light_through_in_the_cascades() {
     plate.quad([[-4.0, -2.0, 2.0], [4.0, -2.0, 2.0], [4.0, 2.0, 2.0], [-4.0, 2.0, 2.0]], [0.0, 0.0, 1.0]);
     let uvs: Vec<[f32; 2]> = plate.p.iter().map(|p| [(p[0] + 4.0) / 8.0, (p[1] + 2.0) / 4.0]).collect();
     let cutout = Arc::new(Cutout {
-        width: 2,
-        height: 1,
-        alpha: vec![0, 255],
-        transform: [1.0, 1.0, 0.0, 0.0],
-        address: [CutoutAddress::Clamp, CutoutAddress::Clamp],
-        linear: false,
+        map: CutoutMap {
+            width: 2,
+            height: 1,
+            alpha: vec![0, 255],
+            transform: [1.0, 1.0, 0.0, 0.0],
+            address: [CutoutAddress::Clamp, CutoutAddress::Clamp],
+            linear: false,
+        },
+        multiply: None,
         compare: AlphaCompare::Greater,
         reference: 127,
     });

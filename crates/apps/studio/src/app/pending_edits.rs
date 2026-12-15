@@ -2,8 +2,8 @@
 //! scenario, Open and another font all ask about (docs/apps/studio/studio-flow.md,
 //! "Unsaved edits at every exit"): the dirty tools, the string drafts by
 //! map, language and package, the open map's Firefight and Siege layouts,
-//! the environment, a typed water height, the variants, scripts and other
-//! drafts.
+//! the environment's time of day and its cloud and world drafts (each a
+//! row), a typed water height, the variants, scripts and other drafts.
 //!
 //! [`App::dispatch`] holds an action while its list has edits, and the
 //! unsaved-changes dialog (`ui::pending_edits`) offers Save and Review per
@@ -27,8 +27,14 @@ use studio_proto::method;
 use super::edit_owner::EditOwner;
 use super::game_setup::MapMode;
 use super::game_setup::game_type::Lens;
+use super::scripts::nav::Key as ScriptKey;
+use super::shader_override::Key as ShaderKey;
 use super::string_drafts::{DraftFilter, DraftGroup};
 use super::{Action, Answer, App, Doc, SaveTarget, ToolKind, Unsaved};
+
+/// Why the list cannot save a shader override's draft, and what does: it
+/// is a renderer override pushed to a paired game, not a file.
+const SHADER_SAVE: &str = "a shader override is pushed, not saved: Review opens the tag, where Override (WGSL) pushes it to the paired game; the exit drops the draft";
 
 /// What an action would drop.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,7 +43,8 @@ pub enum Scope {
     Exit,
     /// Another map, another source, or the scenario closed: the open
     /// map's edits and bitmaps, its strings, its Firefight and Siege
-    /// layouts, the environment and a typed water height.
+    /// layouts, the environment (its time of day, cloud and world drafts)
+    /// and a typed water height.
     Map,
     /// Another font in the Font editor: the open font's edits.
     Font,
@@ -55,8 +62,8 @@ pub enum PendingEdit {
     /// variant, an animation, pixels, a pose, shader overrides, a Forge
     /// variant, a skull set, a campaign.
     Draft(Draft),
-    /// A HaloScript draft no map has yet.
-    Script(String),
+    /// A HaloScript draft no map has yet, by its map, kind and name.
+    Script(ScriptKey),
     /// The string drafts of one map, language and package.
     Strings { map: String, language: String, package: String, count: usize },
     /// A map's Firefight or Siege layout that differs from its saved map
@@ -64,6 +71,13 @@ pub enum PendingEdit {
     MapMode { map: String, mode: MapMode },
     /// The environment's time of day differs from what is saved.
     Environment { map: String },
+    /// The map's cloud layer edited over its source while the open map
+    /// holds no `clds` tag (`EnvState::cloud_draft`): the map and the
+    /// `content/sky` package whose source it saves into.
+    Clouds { map: String, package: String },
+    /// The map's world edited over its source while the open map holds no
+    /// `wrld` tag (`EnvState::world_source_draft`), as [`PendingEdit::Clouds`].
+    World { map: String, package: String },
     /// A water height typed and not yet entered.
     WaterHeight { id: String },
     /// A tab's own edits, asked about as the tab closes ([`Scope::Doc`]).
@@ -95,8 +109,12 @@ pub enum Item {
     /// The edits of a tab: the skull set, the campaign, the Forge variant,
     /// a VR pose.
     Tab(Doc),
-    /// A draft no page opens on its own: pixels, shader overrides.
-    Other,
+    /// A Pixels draft of a bitmap, by its tag (`bitm:<path>`): saved here
+    /// as the bench saves it, reviewed on the bitmap's page.
+    Pixels { tag: String },
+    /// A shader override's WGSL draft, by its pass of a shader tag and the
+    /// tag's name when the row was made: reviewed on the tag's page.
+    Shader { key: ShaderKey, name: String },
 }
 
 impl PendingEdit {
@@ -110,12 +128,14 @@ impl PendingEdit {
         match self {
             Self::Tool(tool) => app.edit_owner_name(EditOwner::Tool(*tool)),
             Self::Draft(draft) => draft.label.clone(),
-            Self::Script(name) => name.clone(),
+            Self::Script(key) => key.title(),
             Self::Strings { map, language, package, count } => {
                 format!("{count} string{} · {map} · {language} · {package}", plural(*count))
             }
             Self::MapMode { map, mode } => format!("{} layout · {map}", mode.label()),
-            Self::Environment { map } => format!("Environment · {map}"),
+            Self::Environment { map } => format!("Time of day · {map}"),
+            Self::Clouds { map, package } => format!("Clouds · {map} · {package}"),
+            Self::World { map, package } => format!("World · {map} · {package}"),
             Self::WaterHeight { id } => format!("Water height · {id}"),
             Self::Doc(doc) => app.doc_title(*doc),
         }
@@ -127,10 +147,30 @@ impl PendingEdit {
         match self {
             Self::Draft(draft) => matches!(
                 draft.item,
-                Item::Font(_) | Item::Rules { .. } | Item::GameVariant { .. } | Item::Tab(Doc::Skulls | Doc::Campaigns)
+                Item::Font(_)
+                    | Item::Rules { .. }
+                    | Item::GameVariant { .. }
+                    | Item::Tab(Doc::Skulls | Doc::Campaigns)
+                    | Item::Pixels { .. }
             ),
             Self::Script(_) => false,
             _ => true,
+        }
+    }
+
+    /// For a row the list cannot save: where it is saved and how, the
+    /// dialog's words beside its Review.
+    pub fn saved_by(&self) -> Option<&'static str> {
+        match self {
+            Self::Script(_) => Some("Compile it into its map in Scripts, then save the map: Review opens it"),
+            Self::Draft(draft) => match draft.item {
+                Item::Animation { .. } => Some("Saved in the animation editor: Review opens it on its graph"),
+                Item::Tab(Doc::Forge) => Some("Saved on the Forge variant's tab: Review opens it"),
+                Item::Tab(Doc::SourceAsset(_)) => Some("Saved on the pose's tab: Review opens it"),
+                Item::Shader { .. } => Some(SHADER_SAVE),
+                _ => None,
+            },
+            _ => None,
         }
     }
 
@@ -234,6 +274,8 @@ impl App {
         let tools: &[ToolKind] = match scope {
             Scope::Exit => &ToolKind::ALL,
             Scope::Map | Scope::Font => &[ToolKind::Scenario, ToolKind::Textures],
+            // The game type page: its script and its variant, a row each.
+            Scope::Doc(Doc::Rules) => return self.game_type_close_rows(),
             Scope::Doc(doc) => {
                 if !self.doc_edits(doc).is_empty() {
                     out.push(PendingEdit::Doc(doc));
@@ -259,6 +301,16 @@ impl App {
         {
             out.push(PendingEdit::Environment { map: map.clone() });
         }
+        // The cloud and world drafts over their sources, each on its own:
+        // the time of day's save writes neither.
+        if let Some(map) = &env.map {
+            if let Some(item) = env.cloud_draft() {
+                out.push(PendingEdit::Clouds { map: map.clone(), package: item.package() });
+            }
+            if let Some(item) = env.world_source_draft() {
+                out.push(PendingEdit::World { map: map.clone(), package: item.package() });
+            }
+        }
         if let Some((id, _)) = &self.water.height_draft {
             out.push(PendingEdit::WaterHeight { id: id.clone() });
         }
@@ -267,6 +319,22 @@ impl App {
             out.extend(self.unsaved_script_drafts().into_iter().map(PendingEdit::Script));
         }
         out
+    }
+
+    /// What closing the game type page asks about ([`App::doc_edits`]):
+    /// the script's row and the variant's, each its own draft with its own
+    /// Save and Review. The variant is left out while its own tab is open:
+    /// the close does not take it.
+    fn game_type_close_rows(&self) -> Vec<PendingEdit> {
+        let lenses = self.doc_edits(Doc::Rules);
+        self.draft_rows()
+            .into_iter()
+            .filter(|row| match row {
+                PendingEdit::Draft(Draft { item: Item::Rules { .. }, .. }) => lenses.contains(&Lens::Script),
+                PendingEdit::Draft(Draft { item: Item::GameVariant { .. }, .. }) => lenses.contains(&Lens::Variants),
+                _ => false,
+            })
+            .collect()
     }
 
     /// The open font's row, while it has unsaved edits.
@@ -280,7 +348,7 @@ impl App {
     pub(super) fn draft_rows(&self) -> Vec<PendingEdit> {
         let row = |label: String, page: Option<String>, item| PendingEdit::Draft(Draft { label, page, item });
         let mut out: Vec<PendingEdit> =
-            self.pixels.unsaved().map(|tag| row(format!("Pixels · {tag}"), None, Item::Other)).collect();
+            self.pixels.unsaved().map(|tag| row(format!("Pixels · {tag}"), None, Item::Pixels { tag: tag.to_owned() })).collect();
         out.extend(self.font_row());
         for (i, source) in self.source_assets.iter().enumerate() {
             let doc = Doc::SourceAsset(i);
@@ -293,8 +361,14 @@ impl App {
         for (doc, name, map, page) in self.unsaved_animation_docs() {
             out.push(row(format!("Animation · {name}"), page, Item::Animation { doc, map }));
         }
-        if self.shader_overrides.has_drafts() {
-            out.push(row("Shader overrides".into(), None, Item::Other));
+        // A row a pass: the tag by name, so Review finds the same tag.
+        for key in self.shader_overrides.draft_keys() {
+            let name = match self.tags.tag(key.tag) {
+                Some(_) => super::tag_api::display_name(&self.tags, key.tag),
+                None => format!("tag {:#010x}", key.tag.0),
+            };
+            let label = format!("Shader override · {name} · pass {}", key.pass);
+            out.push(row(label, None, Item::Shader { key, name }));
         }
         if self.rules.dirty() {
             let item = Item::Rules { path: self.rules.path.clone(), title: self.rules.title.clone() };
@@ -432,8 +506,9 @@ impl App {
         }
     }
 
-    /// [`Action::SaveStrings`]: Save on the Strings page saves every
-    /// string draft, group by group, and says which group did not.
+    /// The Strings page's **Save all** (`Action::SaveAllStrings`; Cmd+S
+    /// saves only the group on screen): every string draft, group by
+    /// group, and says which group did not.
     pub(super) fn save_strings(&mut self) {
         let edits: Vec<_> = self
             .pending_edits(Scope::Exit)
@@ -464,7 +539,7 @@ impl App {
         match edit {
             PendingEdit::Tool(tool) => self.save_tool(*tool),
             PendingEdit::Draft(draft) => self.save_draft(draft),
-            PendingEdit::Script(_) => Err("its own editor saves it: Review opens it".into()),
+            PendingEdit::Script(_) => Err("compile it into its map in Scripts, then save the map: Review opens it".into()),
             PendingEdit::Doc(doc) => self.save_doc_edits(*doc),
             PendingEdit::Strings { map, language, package, .. } => {
                 let params = json!({"map": map, "language": language, "package": package});
@@ -479,6 +554,15 @@ impl App {
                     return Err(format!("the environment open is not {map}'s"));
                 }
                 super::environment::save(self).map(|_| ())
+            }
+            PendingEdit::Clouds { map, .. } | PendingEdit::World { map, .. } => {
+                if self.pairing.environment.map.as_deref() != Some(map.as_str()) {
+                    return Err(format!("the environment open is not {map}'s"));
+                }
+                match edit {
+                    PendingEdit::Clouds { .. } => super::clouds::save(self).map(|_| ()),
+                    _ => super::world_tag::save(self).map(|_| ()),
+                }
             }
             PendingEdit::WaterHeight { id } => match self.water.height_draft.take() {
                 Some((d, v)) if d == *id => {
@@ -499,16 +583,17 @@ impl App {
 
     /// A draft row's save, where the list can run it: the font to its
     /// output file, the script and the game variant as the game type page
-    /// saves them, the skull set and the campaign as their tabs do.
+    /// saves them, the skull set and the campaign as their tabs do, a
+    /// Pixels draft as the bench does (into the write target).
     fn save_draft(&mut self, draft: &Draft) -> Result<(), String> {
         match &draft.item {
             Item::Font(_) => self.save_font_draft(),
             Item::Rules { .. } => self.game_type_save(Lens::Script).map(|_| ()),
             Item::GameVariant { .. } => self.game_type_save(Lens::Variants).map(|_| ()),
             Item::Tab(doc @ (Doc::Skulls | Doc::Campaigns)) => self.save_doc_edits(*doc),
-            Item::Tab(_) | Item::Animation { .. } | Item::Other => {
-                Err("its own editor saves it: Review opens it".into())
-            }
+            Item::Pixels { tag } => self.pixels_save_draft(tag),
+            Item::Shader { .. } => Err(SHADER_SAVE.into()),
+            Item::Tab(_) | Item::Animation { .. } => Err("its own editor saves it: Review opens it".into()),
         }
     }
 
@@ -556,6 +641,18 @@ impl App {
     pub fn discard_pending(&mut self, edit: &PendingEdit) {
         match edit {
             PendingEdit::Tool(tool) => self.close_tool(*tool),
+            // The script and the variant go back to what was last opened
+            // or saved: closing the game type page keeps its editors.
+            PendingEdit::Draft(Draft { item: Item::Rules { .. }, .. }) => {
+                if self.rules.dirty() {
+                    self.rules.revert();
+                }
+            }
+            PendingEdit::Draft(Draft { item: Item::GameVariant { .. }, .. }) => {
+                if self.game_setup.variants.dirty() {
+                    self.variants_editor().revert();
+                }
+            }
             // Its editor keeps it until the exit (or the other font) drops it.
             PendingEdit::Draft(_) | PendingEdit::Script(_) => {}
             // The tool starts afresh: the next map reads its own layout.
@@ -572,6 +669,16 @@ impl App {
             PendingEdit::Environment { .. } => {
                 super::environment::revert(self);
                 let _ = super::environment::apply(self);
+            }
+            PendingEdit::Clouds { .. } => {
+                if let Err(why) = super::clouds::discard_draft(self) {
+                    self.error(format!("The cloud draft was not put back: {why}"));
+                }
+            }
+            PendingEdit::World { .. } => {
+                if let Err(why) = super::world_tag::discard_draft(self) {
+                    self.error(format!("The world draft was not put back: {why}"));
+                }
             }
             PendingEdit::WaterHeight { .. } => self.water.height_draft = None,
             PendingEdit::Doc(doc) => self.discard_doc_edits(*doc),
@@ -615,13 +722,20 @@ impl App {
                     return Err(format!("the {} editor did not open", mode.label()));
                 }
             }
-            PendingEdit::Environment { .. } => {
+            PendingEdit::Environment { .. } | PendingEdit::Clouds { .. } | PendingEdit::World { .. } => {
                 if !self.choose_level_tab(super::level_tab::LevelTab::Environment) {
                     return Err("no level is open: the environment is edited in its World".into());
                 }
+                // The section that edits the row's draft, in front.
+                let tab = match edit {
+                    PendingEdit::Clouds { .. } => "clouds",
+                    PendingEdit::World { .. } => "world",
+                    _ => "sun",
+                };
+                self.env_tab_show(tab)?;
             }
             PendingEdit::WaterHeight { .. } => self.bring_tool_forward(ToolKind::Scenario),
-            PendingEdit::Script(_) => self.bring_tool_forward(ToolKind::Scripts),
+            PendingEdit::Script(key) => return self.reveal_script_draft(key),
             PendingEdit::Draft(draft) => return self.review_draft(draft),
             PendingEdit::Doc(doc) => self.focus_tab(*doc),
         }
@@ -664,7 +778,32 @@ impl App {
                 return Ok(());
             }
             Item::Tab(_) => {}
-            Item::Other => return Err(format!("{label}: no page opens it; save it where it was made")),
+            // The bitmap's page in the open map: its primary bench is
+            // Pixels, with the draft brought in front.
+            Item::Pixels { tag } => {
+                let target = self.patch_package(None);
+                self.open_page(&format!("tag:{tag}")).map_err(|why| {
+                    format!("{why}: open the map that has {tag} to see it, or Save writes the draft to {target} as a patch")
+                })?;
+                return self.pixels_open(tag, None);
+            }
+            // The shader tag's page, while the open map holds that tag
+            // under the same name (a draft is keyed by the map's tag id).
+            Item::Shader { key, name } => {
+                let same = self.tags.tag(key.tag).is_some()
+                    && super::tag_api::display_name(&self.tags, key.tag) == *name;
+                if !same {
+                    return Err(format!(
+                        "{name} is not in the open map: open its map, then {name}'s Override (WGSL), pass {}",
+                        key.pass
+                    ));
+                }
+                self.dispatch(super::Action::OpenDoc(Doc::Tag(key.tag)));
+                if !self.tabs.has(Doc::Tag(key.tag)) {
+                    return Err(format!("{name} did not open: find it in Tags, then its Override (WGSL), pass {}", key.pass));
+                }
+                return Ok(());
+            }
         }
         let page = page.ok_or_else(|| format!("{label}: no page opens it now"))?;
         self.open_page(page)

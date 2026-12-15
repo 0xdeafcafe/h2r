@@ -3,7 +3,7 @@ title: "Forerunner lighting"
 faction: forerunner
 kind: aesthetic
 summary: "Cool light from inside the form, warm light from the sky, and almost nothing in between."
-see_also: [forerunner-materials, forerunner-architecture, forerunner-glyphs, light-bridges, halo-array]
+see_also: [forerunner-materials, forerunner-architecture, forerunner-glyphs, light-bridges, halo-array, forerunner-buried-works]
 cards: []
 sources:
   - {title: "Halo: Combat Evolved (Xbox)", author: "Bungie", date: "2001-11-15", url: ""}

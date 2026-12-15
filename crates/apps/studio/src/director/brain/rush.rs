@@ -30,7 +30,7 @@ const WAIT_S: u64 = 30;
 const IDLE_PAUSE: Duration = Duration::from_millis(20);
 /// Codex runs in its full-access mode: Rush surfaces no permission request
 /// for it in any mode, and `read-only` blocks the socket.
-const CODEX_MODE: &str = "full-access";
+pub(crate) const CODEX_MODE: &str = "full-access";
 
 /// What a run's session needs to start.
 #[derive(Clone, Debug)]
@@ -81,6 +81,7 @@ pub struct RushBrain {
     sender: Option<JoinHandle<()>>,
     watcher: Option<JoinHandle<()>>,
     stopped: bool,
+    pub(crate) stop_confirmed: bool,
 }
 
 impl RushBrain {
@@ -96,9 +97,8 @@ impl RushBrain {
         )
         .map_err(|e| BrainError::Send(e.to_string()))?;
 
-        let id = new_session_id();
         let session = SessionSpec {
-            id: id.clone(),
+            id: new_session_id(),
             cwd,
             agent: Some(spec.agent),
             name: "Director".to_owned(),
@@ -121,6 +121,13 @@ impl RushBrain {
                 Harness::Claude => None,
             },
         };
+        Self::launch(rush, run, session)
+    }
+
+    /// Shared Rush transport. Each game type supplies its own prompt,
+    /// working directory, session metadata and restricted tool socket.
+    pub(crate) fn launch(rush: PathBuf, run: Runner, session: SessionSpec) -> Result<Self, BrainError> {
+        let id = session.id.clone();
         let env = path_env(&rush);
         match run(&Invocation::new(&rush, session.args(), &env)) {
             Ok((true, _)) => {}
@@ -138,14 +145,7 @@ impl RushBrain {
                     if shared.stopping.load(Ordering::SeqCst) {
                         break;
                     }
-                    let mut inv = Invocation::new(&rush, send_args(&id), &env);
-                    inv.input = Some(text);
-                    let failure = match run(&inv) {
-                        Ok((true, _)) => None,
-                        Ok((false, out)) => Some(out),
-                        Err(e) => Some(e.to_string()),
-                    };
-                    if let Some(f) = failure {
+                    if let Err(f) = send(&run, &rush, &env, &id, text) {
                         *shared.send_error.lock().unwrap() = Some(f);
                     }
                 }
@@ -166,6 +166,7 @@ impl RushBrain {
             sender: Some(sender),
             watcher: Some(watcher),
             stopped: false,
+            stop_confirmed: false,
         })
     }
 
@@ -174,10 +175,29 @@ impl RushBrain {
         short_id(&self.id)
     }
 
+    /// Incursion already has a dedicated sender and a latest-only mailbox.
+    /// Wait for Rush's acknowledgement there, so the trace reflects delivery.
+    pub(crate) fn send_now(&self, text: String) -> Result<(), String> {
+        if self.stopped || self.shared.gone.load(Ordering::SeqCst) {
+            return Err("The Director session ended".into());
+        }
+        send(&self.run, &self.rush, &self.env, &self.id, text)
+    }
+
     fn run_plain(&self, args: Vec<String>) {
         // A failed interrupt or stop leaves nothing to do; the run goes on
         // by policy.
         let _ = (self.run)(&Invocation::new(&self.rush, args, &self.env));
+    }
+}
+
+fn send(run: &Runner, rush: &Path, env: &[(String, String)], id: &str, text: String) -> Result<(), String> {
+    let mut inv = Invocation::new(rush, send_args(id), env);
+    inv.input = Some(text);
+    match run(&inv) {
+        Ok((true, _)) => Ok(()),
+        Ok((false, out)) => Err(out),
+        Err(e) => Err(e.to_string()),
     }
 }
 
@@ -347,7 +367,10 @@ impl Brain for RushBrain {
         }
         self.stopped = true;
         self.shared.stopping.store(true, Ordering::SeqCst);
-        self.run_plain(stop_args(&self.id));
+        self.stop_confirmed = matches!(
+            (self.run)(&Invocation::new(&self.rush, stop_args(&self.id), &self.env)),
+            Ok((true, _))
+        );
         // Closing the channel ends the sender; the stop ends a wait in flight.
         self.tx = None;
         for h in [self.sender.take(), self.watcher.take()].into_iter().flatten() {

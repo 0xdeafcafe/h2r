@@ -819,8 +819,8 @@ pub trait Describe {
     }
     /// The split-screen modes in which the HUD draws only some of its
     /// widgets, by design: the `modes` check does not call such a block
-    /// "drawn in part" there (the Firefight block keeps its two lines in a
-    /// quarter screen and draws no skulls).
+    /// "drawn in part" there (the Firefight block draws no round words in a
+    /// quarter screen).
     fn partial_modes(&self) -> &'static [Mode] {
         &[]
     }

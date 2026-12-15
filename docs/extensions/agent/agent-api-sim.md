@@ -121,6 +121,91 @@ h2 agent bots.add '{"count":3,"difficulty":"heroic"}'
 h2 agent bots.remove '{"count":1}'
 ```
 
+## Incursion encounters
+
+The default [Incursion launch](../../apps/studio/editor-scenario.md#new-maps)
+hosts a private team game. Use `edit.map` for the epoch and publish the
+[region](agent-api-edit.md#incursion-regions) before starting an encounter.
+The game checks the human roster and the walk from yard to deck against
+live collision.
+
+| Method | Access | Params |
+|---|---|---|
+| `incursion.status` | read | `{epoch, index}` |
+| `incursion.encounter` | act | `{epoch, index, action: "start", yard, deck, exit, arrivals?, to_deck?, squad_size, target, objective, sequence?, traversal?}` |
+| `incursion.encounter` | act | `{epoch, index, action: "redirect", target}` |
+| `incursion.encounter` | act | `{epoch, index, action: "stop"}` or `{epoch, index, action: "status"}` |
+
+`index` increases with each place. Finish the current objective or stop
+its encounter before starting another. `target` and `objective` each
+select `yard` or `deck`. Coordinates are world XYZ at the walking surface.
+`to_deck` takes up to 24 ramp waypoints from yard to deck.
+
+For the bot pilot, Studio ends `to_deck` with the deck control followed by
+the dispatch window three units west and six toward the road at deck height.
+The host checks both legs and holds the patrol at that window. Routes
+ending at the control retain the centre post. Capture stays at the control.
+
+| `sequence` | What earns the exit |
+|---|---|
+| `single` (default) | Hold `objective`. |
+| `relay` | Hold `objective`, then the opposite control. The HUD marks the current step. |
+| `either` | Hold either control. The HUD marks both. `objective` gives the initial preference. |
+
+For `relay` and `either` the capture volumes must be disjoint. Hold each
+required control for 60 consecutive living ticks within 3 units horizontally
+and 1.5 vertically. A rider uses the vehicle position.
+
+Leaving, switching controls or dying resets only the unfinished hold.
+The host keeps earned controls, grants one overshield on final capture
+and marks the exit for Studio to open. The HUD and capture continue
+between calls.
+
+**Traversal** (`traversal: true`) requires zero Clankers. Omit `arrivals`
+or pass `[]`. The host keeps `squad_size` (1–4) and `target` as design
+intent, deploys nobody and refuses redirects. Both modes reject unsupported
+fields, including requests for native actors.
+
+**Opposing bot pilot** (`traversal: false`, the default) requires one to
+four distinct `arrivals`, at least `squad_size` (1–4). The host checks the
+walk to the yard from each assigned landing. The HUD names the patrol's
+destination. After 90 ticks (three seconds) the host seats opposing
+[Clankers](#seating-bots), each with one life.
+
+A redirect needs a living player, a deployed survivor and an unfinished
+objective. The HUD warns immediately. For 90 ticks `target` stays unchanged
+and `pending_target` names the new zone. Repeating either destination
+leaves the deadline alone.
+
+The host cancels on player death, loss of the warned patrol, deployment
+failure, completion or stop. Capture takes precedence on the release tick.
+A redirect never changes the objective.
+
+A patrol that cannot deploy withdraws, leaving the control available.
+Stop retires this encounter's phantoms.
+
+Defeating or retiring the last defender keeps the round open for the
+next patrol. Only the private Incursion host skips the last-player forfeit
+while its original squad still has one human. Explicit game ends remain available.
+
+Status reports `ready` and `refusal` for host admission. `traversal_ready`
+requires both `ready` and an empty phantom roster. An unmatched index
+returns `phase: "inactive"`. A matching encounter reports
+
+- `mode` (`traversal` or `opposing_bot_pilot`), `traversal`, `phase`
+  (`traversal`, `cue`, `arriving`, `active`, `cleared`, `stopped` or `failed`) and `error`.
+- `sequence`, `objective` (current zone, or last captured on completion),
+  `secured` (zone strings in capture order) and `progress` (0–1 for the current hold).
+- `objective_complete`, `reward` (`exit` once earned) and `overshield_awarded`.
+- `target`, `pending_target` (zone or null), `alive` and `enemies`. Each defender
+  reports handle, name, player slot, unit, position, team, current waypoint,
+  arrival and retirement.
+
+Only `objective_complete` earns the reward, even when the patrol is `cleared`.
+[Studio](../../apps/studio/director.md#adaptive-incursion) fails traversal if the
+host refuses or loses the encounter. Only the bot pilot allows an unrewarded
+bypass. See `crates/extensions/game/src/agent_methods/incursion.rs`.
+
 ## Bounce routes
 
 A brain-driven bot can be sent somewhere by way of a superbounce

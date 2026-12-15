@@ -982,6 +982,70 @@ pub struct Object {
     /// movement bugs tick by tick.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub physics: Option<Physics>,
+    /// Vehicles only: the drive words the pose and the function exports
+    /// read, and which engine last moved it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drive: Option<Drive>,
+}
+
+/// A vehicle's drive words as Halo 2's update or a registered step left
+/// them: the words the vehicle pose (`f0760`) weighs its channels by and
+/// the function exports (`f6d10`) read (docs/extensions/agent/agent-api-world.md,
+/// `drive`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Drive {
+    /// Body `+354`: the speed.
+    pub speed: f64,
+    /// Body `+358`: the slide.
+    pub slide: f64,
+    /// Body `+35c`: the turn.
+    pub turn: f64,
+    /// Body `+378`: the engine's angular velocity.
+    pub engine: f64,
+    /// `engine` over the definition's `+264` (its top angular velocity):
+    /// the engine export, 0 to 1. Absent when the definition can't be read
+    /// or its top is 0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine_ratio: Option<f64>,
+    /// Body `+38b`: the gear; absent for `fe` and `ff` (none).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gear: Option<u8>,
+    /// Body `+370`: the hover word.
+    pub hover: f64,
+    /// Body `+374`: the thrust word (a flier's).
+    pub thrust: f64,
+    /// The front tyre (`+360`) then the back (`+364`).
+    pub tyres: [Tyre; 2],
+    /// Body `+368` and `+36c`: the left and right treads' travel.
+    pub treads: [f64; 2],
+    /// The definition's `+20c`, the wheel circumference the tyre and tread
+    /// exports divide by; absent when the definition can't be read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub circumference: Option<f64>,
+    /// Body `+398..+3a0`: the eight suspension levels (`ff` full).
+    pub suspension: [u8; 8],
+    /// The engine that last moved it: `halo2` (Halo 2's update) or a
+    /// registered step's model word (`halo1`, `halo3`). Absent before its
+    /// first update.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moved_by: Option<String>,
+    /// The game tick of that move; equal to the stamp's tick when it moved
+    /// on the tick just run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moved_tick: Option<u32>,
+}
+
+/// One tyre's drive words.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Tyre {
+    /// Its travel within the wheel circumference.
+    pub travel: f64,
+    /// `travel` over the circumference: the tyre export, the turn of the
+    /// wheel, 0 to 1. Absent without the circumference.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spin: Option<f64>,
 }
 
 /// What decides whether a machine moves and draws moved

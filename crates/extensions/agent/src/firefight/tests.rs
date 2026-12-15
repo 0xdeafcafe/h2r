@@ -404,3 +404,51 @@ fn session_methods_lists_them() {
         assert!(m.as_array().unwrap().contains(&json!(name)), "{name}: {m}");
     }
 }
+
+#[test]
+fn a_place_squad_with_a_point_is_the_squad_at_a_point() {
+    use agent_proto::firefight::Real;
+    let body = json!({
+        "slot": 0, "class": "elite", "count": 2, "zone": 0, "weapon_tier": 0,
+        "at": [10.5, -4.0, 2.0], "radius": 1.5,
+    });
+    let want = Command::PlaceSquadAtPoint {
+        slot: 0,
+        class: "elite".into(),
+        count: 2,
+        zone: 0,
+        weapon_tier: 0,
+        at: [Real(10.5), Real(-4.0), Real(2.0)],
+        radius: Some(Real(1.5)),
+        facing: None,
+    };
+    // Either name reaches the runtime as the one command.
+    for name in ["place_squad", "place_squad_at_point"] {
+        let mut command = serde_json::Map::new();
+        command.insert(name.to_string(), body.clone());
+        let p = command_params(json!({"command": command, "director": "hold"})).unwrap();
+        assert_eq!(p.command, Some(want.clone()), "{name}");
+        assert_eq!(p.director, Some(DirectorRun::Hold));
+    }
+    // Over the method too: the fake keeps what it was handed.
+    let fake = Fake::new(Some(Role::Host));
+    let (h, mut g) = (Harness::new(Arc::clone(&fake)), game());
+    h.ok(&mut g, method::COMMAND, json!({"command": {"place_squad": body.clone()}}));
+    assert_eq!(fake.got.lock().unwrap().last().unwrap().command, Some(want));
+    // A plain `place_squad` is untouched, and a radius or a facing with no
+    // point is not a command.
+    let plain = json!({"slot": 0, "class": "elite", "count": 2, "zone": 0, "weapon_tier": 0});
+    let p = command_params(json!({"command": {"place_squad": plain.clone()}})).unwrap();
+    assert!(matches!(p.command, Some(Command::PlaceSquad { slot: 0, count: 2, .. })));
+    for extra in ["radius", "facing"] {
+        let mut body = plain.clone();
+        body[extra] = json!(1.0);
+        let e = command_params(json!({"command": {"place_squad": body}})).unwrap_err();
+        assert_eq!(e.code, code::INVALID_PARAMS, "{extra}");
+    }
+    // A point that is not three numbers is refused as the params are read.
+    let mut bad = body;
+    bad["at"] = json!([1.0, "two", 3.0]);
+    let e = h.err(&mut g, method::COMMAND, json!({"command": {"place_squad": bad}}));
+    assert_eq!(e["code"], code::INVALID_PARAMS);
+}

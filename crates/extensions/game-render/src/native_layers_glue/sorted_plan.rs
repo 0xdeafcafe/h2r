@@ -55,7 +55,8 @@ impl TransparentsPlan {
     /// The layer's stages, in the sorted list's order: each stretch of
     /// structure runs and Halo 2 object entries one stage, each stretch of
     /// Halo 1 object entries or Halo 3 structure parts its family's stage
-    /// ([`pieces`], [`family_runs`]). An object entry
+    /// ([`pieces`], [`family_runs`]), and the effects' place where their
+    /// class comes ([`place_effects`]). An object entry
     /// without draws keeps its key's place and draws nothing.
     pub(super) fn ops(self) -> Vec<FrameOp> {
         let TransparentsPlan { view, token, ready, world, mut keys, camera, objects, samples, fogs, targets } = self;
@@ -63,11 +64,12 @@ impl TransparentsPlan {
         keys.extend(objects.entries.iter().map(|e| e.key));
         keys.extend(objects.h1.iter().map(|e| e.key));
         keys.extend(objects.h3.iter().map(|e| e.key));
-        let order = transparent_order(&keys, camera);
-        let entries = objects.entries.into_iter().map(Entry::Halo2)
+        let mut order = transparent_order(&keys, camera);
+        let mut entries: Vec<_> = objects.entries.into_iter().map(Entry::Halo2)
             .chain(objects.h1.into_iter().map(|e| Entry::Halo1(Family::Halo1(e.draw))))
             .chain(objects.h3.into_iter().map(|e| Entry::Halo1(Family::Halo3(e.part))))
             .collect();
+        place_effects(&mut order, &keys, world.len(), &mut entries);
         let slot = SlotAt { slot: Slot::Transparents, view };
         let mut ops = Vec::new();
         // The BSP's Halo 3 water first: over the opaque world, under all
@@ -100,6 +102,10 @@ impl TransparentsPlan {
                             FamilyRun::Halo3(parts) => ops.push(FrameOp::Stage {
                                 slot,
                                 stage: Box::new(H3TransparentStage { ready: objects.h3_ready.clone(), parts }),
+                            }),
+                            FamilyRun::Effects => ops.push(FrameOp::Stage {
+                                slot,
+                                stage: Box::new(native_render::frame_graph::EffectsPlace),
                             }),
                         }
                     }
@@ -151,10 +157,72 @@ impl TransparentsPlan {
     }
 }
 
+/// Puts the effects' place in the list: a [`Family::Effects`] entry pushed
+/// onto `entries` (the list's entries after its `world` structure parts,
+/// keyed by `keys` in that order), its index inserted into `order` before
+/// the first entry of the effects' class or a higher one
+/// (`native_render::layer_sort::effects_place`). The guest keys a particle
+/// system's location and a contrail's polygon in that class
+/// (docs/engine/native-render/objects/native-particles.md, "From the update
+/// to the walk"), so every transparent of a lower class (a Halo 3 part
+/// among them, `h3_render::world::SORT_CLASS`) draws before the effects
+/// whatever its depth, and the effects draw over it.
+fn place_effects<O, H1, H3>(
+    order: &mut Vec<usize>,
+    keys: &[SortKey],
+    world: usize,
+    entries: &mut Vec<Entry<O, Family<H1, H3>>>,
+) {
+    let at = native_render::layer_sort::effects_place(order, keys);
+    order.insert(at, world + entries.len());
+    entries.push(Entry::Halo1(Family::Effects));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::native_layers_glue::{SortedCell, SortedDraws, SortedObject};
+    use native_render::stage::Stage as _;
+
+    /// A Halo 3 glass floor reaching under the camera sorts nearer than
+    /// anything on it, but its class (2) comes before the effects': the
+    /// glass draws, then the effects' place, then the class-3 structure
+    /// part, whatever their depths.
+    #[test]
+    fn the_effects_draw_after_a_near_halo_3_glass_panel() {
+        let world = [(Owner::Cluster(0), 0u8)];
+        let glass = (Owner::Cluster(4), 2u8);
+        let mut keys = vec![SortKey { class: 3, depth: -30.0, tie: 0, plane: None, position: [0.0; 3] }];
+        keys.push(SortKey { class: h3_render::world::SORT_CLASS, depth: -0.5, tie: 0, plane: None, position: [0.0; 3] });
+        let mut order = transparent_order(&keys, [0.0; 3]);
+        assert_eq!(order, [1, 0], "the glass's class first");
+        let mut entries: Vec<Entry<(), Family<(), (Owner, u8)>>> = vec![Entry::Halo1(Family::Halo3(glass))];
+        place_effects(&mut order, &keys, world.len(), &mut entries);
+        assert_eq!(order, [1, 2, 0]);
+        let pieces = pieces(sorted_runs(&order, &world, entries));
+        assert_eq!(pieces.len(), 2);
+        let Piece::Halo1(family) = &pieces[0] else { panic!("the glass and the effects first: {pieces:?}") };
+        assert_eq!(family, &[Family::Halo3(glass), Family::Effects]);
+        let runs = family_runs(vec![Family::<(), _>::Halo3(glass), Family::Effects]);
+        assert_eq!(runs, [FamilyRun::Halo3(vec![glass]), FamilyRun::Effects], "a stage each");
+        assert!(matches!(&pieces[1], Piece::Layer(_)), "the class-3 structure part after the effects");
+    }
+
+    /// A list with no entry of the effects' class ends with their place;
+    /// an empty list is the place alone.
+    #[test]
+    fn the_effects_follow_a_list_of_lower_classes() {
+        let keys = [SortKey { class: 0, depth: -1.0, tie: 0, plane: None, position: [0.0; 3] }];
+        let mut order = transparent_order(&keys, [0.0; 3]);
+        let mut entries: Vec<Entry<(), Family<(), ()>>> = Vec::new();
+        place_effects(&mut order, &keys, 1, &mut entries);
+        assert_eq!(order, [0, 1]);
+        let mut order = Vec::new();
+        let mut entries: Vec<Entry<(), Family<(), ()>>> = Vec::new();
+        place_effects(&mut order, &[], 0, &mut entries);
+        assert_eq!(order, [0]);
+        assert_eq!(entries, [Entry::Halo1(Family::Effects)]);
+    }
 
     fn key(depth: f32) -> SortKey {
         SortKey { class: 0, depth, tie: 0, plane: None, position: [0.0; 3] }
@@ -199,11 +267,14 @@ mod tests {
     }
 
     /// A plan that held, dropped or never ran leaves the entries without
-    /// draws: the layer draws no object stage for them.
+    /// draws: the layer draws no object stage for them, only the effects'
+    /// place.
     #[test]
     fn an_unplanned_cell_draws_no_object_entry() {
         let cell: Arc<SortedCell> = Arc::default();
-        assert!(layer(queued(&cell)).plan(&frame_scene::FrameScene::default()).is_empty());
+        let ops = layer(queued(&cell)).plan(&frame_scene::FrameScene::default());
+        assert_eq!(ops.len(), 1);
+        assert!(matches!(&ops[0], FrameOp::Stage { stage, .. } if stage.effects_place()));
     }
 
     /// Draws for another count of entries than were queued are a gap: none

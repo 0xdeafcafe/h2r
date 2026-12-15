@@ -1876,13 +1876,16 @@ fn the_banner_is_drawn_centred_above_the_frames_bottom() {
 
 /// The Firefight HUD on the synthetic sheet (`h2 hud preview firefight
 /// --state all --mode all --synthetic`): every state and mode passes every
-/// check but the glyphs (no fonts); in a fighting state the four readouts
-/// draw at full and half size, the wave's line over the lives', the round
-/// left of the wave and the enemies left of the lives; a skull draws only
-/// while it is on, over the lines; a quarter screen draws the lives, the
-/// enemies and the wave alone; the banner (the game's timed line) draws at
-/// full and half size; between waves and in a bonus round the enemies are
-/// gone and the other readouts stay where they are.
+/// check. In a fighting state the lives' count and their mark, the
+/// enemies, the set and a pip for each round and wave draw, on every
+/// screen: the pips' line over the lives', the set left of the round
+/// pips, those left of the wave pips, the enemies left of the count and
+/// the count left of its mark. The skulls on draw as one row over the
+/// lines, packed from the right: none, one, three and all seven. Where
+/// pips cannot show them the round and the wave draw as words in the
+/// pips' place, the round's at full and half size only. The banner (the
+/// game's timed line) draws at full and half size. Between waves and in a
+/// bonus round the enemies are gone and the rest stays where it is.
 #[test]
 fn the_firefight_hud_draws_and_passes_on_the_synthetic_sheet() {
     use crate::views::firefight::{self as ff, Firefight};
@@ -1896,56 +1899,95 @@ fn the_firefight_hud_draws_and_passes_on_the_synthetic_sheet() {
             .find(|s| s.state == state && s.mode == mode)
             .unwrap()
     };
-    for mode in [Mode::Full, Mode::Half] {
+    let drawn = |state: &str, mode: Mode, id: &str| shot(state, mode).element(id).unwrap().drawn;
+    for mode in Mode::ALL {
+        let small = mode == Mode::Quarter;
         let s = shot("fighting", mode);
-        for id in [ff::LIVES, ff::ENEMIES, ff::WAVE, ff::ROUND] {
-            assert!(s.element(id).unwrap().drawn, "{mode:?} {id}");
-        }
-        for id in [ff::BANNER, ff::SKULLS[0], ff::SKULLS[5], ff::SKULLS[6]] {
-            assert!(!s.element(id).unwrap().drawn, "{mode:?} {id}");
-        }
-        assert_eq!(s.element(ff::LIVES).unwrap().text.as_deref(), Some("Lives 4"));
-        let b = shot("wave-banner", mode);
-        assert!(b.element(ff::BANNER).unwrap().drawn, "{mode:?}");
-        assert!(b.element(ff::BANNER).unwrap().channel, "{mode:?}");
-        assert_eq!(b.element(ff::BANNER).unwrap().text.as_deref(), Some("WAVE 3"));
-        // Two lines: the wave's over the lives', the round left of the
-        // wave, the enemies left of the lives, both lines ending at the
-        // same place.
         let rect = |id: &str| s.element(id).unwrap().rect.unwrap();
-        assert!(rect(ff::WAVE).y1 <= rect(ff::LIVES).y0, "{mode:?}");
-        assert_eq!(rect(ff::ROUND).y0, rect(ff::WAVE).y0, "{mode:?}");
+        // As pips: the count, its mark, the enemies, the set and every
+        // pip; no words for the round or the wave, no skull, no banner.
+        let pips = ff::ROUNDS.into_iter().chain(ff::WAVES);
+        for id in [ff::LIVES, ff::LIVES_ICON, ff::ENEMIES, ff::SET].into_iter().chain(pips) {
+            assert!(drawn("fighting", mode, id), "{mode:?} {id}");
+        }
+        for id in [ff::WAVE, ff::ROUND, ff::BANNER, ff::SKULLS[0], ff::SKULLS[6]] {
+            assert!(!drawn("fighting", mode, id), "{mode:?} {id}");
+        }
+        assert_eq!(s.element(ff::LIVES).unwrap().text.as_deref(), Some("4"));
+        assert_eq!(s.element(ff::SET).unwrap().text.as_deref(), Some("Set 2"));
+        // Two lines, each read left to right.
+        assert!(rect(ff::WAVES[0]).y1 <= rect(ff::LIVES).y0, "{mode:?}");
         assert_eq!(rect(ff::ENEMIES).y0, rect(ff::LIVES).y0, "{mode:?}");
-        assert!(rect(ff::ROUND).x1 <= rect(ff::WAVE).x0, "{mode:?}");
         assert!(rect(ff::ENEMIES).x1 <= rect(ff::LIVES).x0, "{mode:?}");
-        assert_eq!(rect(ff::WAVE).x1, rect(ff::LIVES).x1, "{mode:?}");
-        // A skull on draws over the lines, the slots right to left.
-        let k = shot("skull-banner", mode);
-        assert!(k.element(ff::SKULLS[5]).unwrap().drawn, "{mode:?}");
-        assert!(!k.element(ff::SKULLS[0]).unwrap().drawn, "{mode:?}");
+        assert!(rect(ff::LIVES).x1 <= rect(ff::LIVES_ICON).x0, "{mode:?}");
+        assert!(rect(ff::SET).x1 <= rect(ff::ROUNDS[2]).x0, "{mode:?}");
+        assert!(rect(ff::ROUNDS[0]).x1 <= rect(ff::WAVES[4]).x0, "{mode:?}");
+        for pair in ff::ROUNDS.windows(2).chain(ff::WAVES.windows(2)) {
+            assert!(rect(pair[1]).x1 <= rect(pair[0]).x0, "{mode:?} {pair:?}");
+        }
+        // The banner is the game's line, at full and half size.
+        let b = shot("wave-banner", mode).element(ff::BANNER).unwrap();
+        assert_eq!(b.drawn, !small, "{mode:?}");
+        if !small {
+            assert!(b.channel, "{mode:?}");
+            assert_eq!(b.text.as_deref(), Some("WAVE 3"));
+        }
+        // The skulls on are a row with no gap, from the right, over the
+        // lines: none, one (Mythic), three (Ghost, Catch, Famine), all.
+        let row = |state: &str| -> Vec<bool> {
+            ff::SKULLS.into_iter().map(|id| drawn(state, mode, id)).collect()
+        };
+        assert_eq!(row("fighting"), [false; 7], "{mode:?}");
+        assert_eq!(row("skull-banner"), [true, false, false, false, false, false, false], "{mode:?}");
+        assert_eq!(row("three-skulls"), [true, true, true, false, false, false, false], "{mode:?}");
+        assert_eq!(row("all-skulls"), [true; 7], "{mode:?}");
         let all = shot("all-skulls", mode);
-        let x = |id: &str| all.element(id).unwrap().rect.unwrap().x0;
-        assert!(x(ff::SKULLS[5]) < x(ff::SKULLS[0]), "{mode:?}");
-        assert!(all.element(ff::SKULLS[0]).unwrap().rect.unwrap().y1 <= rect(ff::WAVE).y0, "{mode:?}");
-        // The enemies go between waves and in a bonus round; the rest stay.
+        let at = |id: &str| all.element(id).unwrap().rect.unwrap();
+        for pair in ff::SKULLS.windows(2) {
+            assert!(at(pair[1]).x1 <= at(pair[0]).x0, "{mode:?} {pair:?}");
+            assert_eq!(at(pair[1]).y0, at(pair[0]).y0, "{mode:?} {pair:?}");
+        }
+        assert!(at(ff::SKULLS[0]).y1 <= rect(ff::WAVES[0]).y0, "{mode:?}");
+        // As words, in the pips' place: more rounds than pips, a bonus
+        // round's clock, and the widest of each. A quarter draws no words
+        // for the round.
+        for state in ["many-rounds", "bonus", "widest"] {
+            assert!(drawn(state, mode, ff::WAVE), "{mode:?} {state}");
+            assert_eq!(drawn(state, mode, ff::ROUND), !small, "{mode:?} {state}");
+            for id in [ff::SET, ff::ROUNDS[0], ff::WAVES[0]] {
+                assert!(!drawn(state, mode, id), "{mode:?} {state} {id}");
+            }
+        }
+        assert_eq!(shot("bonus", mode).element(ff::WAVE).unwrap().text.as_deref(), Some("Bonus 0:42"));
+        // The enemies go between waves and in a bonus round; the lives
+        // stay, and between waves the pips do.
         for state in ["between-waves", "bonus"] {
             let t = shot(state, mode);
             assert!(!t.element(ff::ENEMIES).unwrap().drawn, "{mode:?} {state}");
-            for id in [ff::LIVES, ff::WAVE, ff::ROUND] {
+            for id in [ff::LIVES, ff::LIVES_ICON] {
                 let d = t.element(id).unwrap();
                 assert!(d.drawn, "{mode:?} {state} {id}");
                 assert_eq!(d.rect.unwrap().x1, rect(id).x1, "{mode:?} {state} {id}");
                 assert_eq!(d.rect.unwrap().y0, rect(id).y0, "{mode:?} {state} {id}");
             }
         }
-        assert_eq!(shot("bonus", mode).element(ff::WAVE).unwrap().text.as_deref(), Some("Bonus 0:42"));
-    }
-    let q = shot("skull-banner", Mode::Quarter);
-    for id in [ff::LIVES, ff::ENEMIES, ff::WAVE] {
-        assert!(q.element(id).unwrap().drawn, "{id}");
-    }
-    for id in [ff::ROUND, ff::SKULLS[5], ff::BANNER] {
-        assert!(!q.element(id).unwrap().drawn, "quarter {id}");
+        for id in ff::WAVES {
+            let d = shot("between-waves", mode).element(id).unwrap();
+            assert!(d.drawn, "{mode:?} {id}");
+            assert_eq!(d.rect.unwrap().x0, rect(id).x0, "{mode:?} {id}");
+        }
+        // The lives' looks: the mark is drawn with the count, filled or
+        // hollow, and is gone with it. A definition whose sets do not
+        // repeat has no set. The end is the banner alone.
+        for state in ["last-life", "no-lives"] {
+            assert!(drawn(state, mode, ff::LIVES) && drawn(state, mode, ff::LIVES_ICON), "{mode:?} {state}");
+        }
+        assert!(!drawn("no-own-lives", mode, ff::LIVES) && !drawn("no-own-lives", mode, ff::LIVES_ICON));
+        assert!(!drawn("no-sets", mode, ff::SET) && drawn("no-sets", mode, ff::ROUNDS[0]), "{mode:?}");
+        for id in ff::IDS {
+            assert_eq!(drawn("game-over", mode, id), id == ff::BANNER && !small, "{mode:?} {id}");
+            assert!(!drawn("none", mode, id), "{mode:?} {id}");
+        }
     }
 }
 

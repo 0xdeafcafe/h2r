@@ -1,13 +1,13 @@
 # wgeo: a structure's wide geometry, one per structure BSP, named by the
-# scenario's structure slot. Our own group (no retail tag has it): the root
-# is `level_geo::wgeo::Root` (crates/engine/level-geo/src/wgeo.rs `LAYOUT`
-# and `RAW`, checked by `the_definition_is_the_layout`); the spec is
+# scenario's structure slot it holds at 0x58, not by the tag's name. Our
+# own group (no retail tag has it): the root is `level_geo::wgeo::Root`
+# (crates/engine/level-geo/src/wgeo.rs `LAYOUT` and `RAW`, checked by `the_definition_is_the_layout`); the spec is
 # docs/engine/wide-geometry.md, "The `wgeo` tag". The root is small: the
 # limits inline, then one raw resource per block kind (offset and size, as
 # a structure section's `block_raw` and `block_size` name its geometry
 # block). Only `render` is defined; the four reserved references stay none
 # (offset -1, size 0) until their blocks are.
-group wgeo 0x58 align 4 title="Wide geometry"
+group wgeo 0x5c align 4 title="Wide geometry"
   0x0 u32 version default=1 doc="The format of the root and its blocks; 1." -- D
   0x4 u32 section_vertices doc="Vertices in one render section, at most." -- D GeoLimits::section_vertices
   0x8 u32 section_indices doc="Largest first index or index count a part or subpart of one render section names." -- D GeoLimits::section_indices
@@ -30,3 +30,4 @@ group wgeo 0x58 align 4 title="Wide geometry"
   0x4c rawsize reserved_3_size of=0x48 doc="Reserved; 0." -- D
   0x50 raw reserved_4_raw doc="Reserved for a later block; none." -- D
   0x54 rawsize reserved_4_size of=0x50 doc="Reserved; 0." -- D
+  0x58 u32 structure doc="The scenario's structure slot (scnr+0x210 element index) whose BSP this geometry is; a map with several structures has one wgeo per slot, matched by this field." -- D level_geo::wgeo::Root::structure

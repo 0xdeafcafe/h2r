@@ -3,7 +3,7 @@ title: "Scale and proportion"
 faction: forerunner
 kind: aesthetic
 summary: "How Forerunner spaces make the player feel small without making them lost."
-see_also: [forerunner-architecture, the-ark, halo-array, forerunner-lighting]
+see_also: [forerunner-architecture, the-ark, halo-array, forerunner-lighting, valley-landmarks, encounters-in-section]
 cards: []
 sources:
   - {title: "Halo: Combat Evolved (Xbox)", author: "Bungie", date: "2001-11-15", url: ""}

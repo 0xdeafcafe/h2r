@@ -107,7 +107,8 @@ guest_layout::record! {
         input_370 @ (0x370 - 0x12c): f32,
         input_374 @ (0x374 - 0x12c): f32,
         input_378 @ (0x378 - 0x12c): f32,
-        /// Body `+38b`: a byte [`decay_inputs`] sets to all ones.
+        /// Body `+38b`: the gear (`f1950` shifts it; `fe` and `ff` none), a
+        /// byte [`decay_inputs`] sets to all ones.
         hold @ (0x38b - 0x12c): u8,
         /// Body `+35c`: the pose channel weights of `f0760`.
         steer @ (0x35c - 0x12c): f32,
@@ -176,6 +177,10 @@ pub struct Definition {
     pub flags_2ac: u8,
     /// `+2e8` (`i32`): the contact records the mean is over.
     pub contacts: i32,
+    /// `+264`: the engine's top angular velocity
+    /// (`engine_maximum_angular_velocity`), which the engine word `+378`
+    /// is read over.
+    pub engine_top: f32,
     /// The block at `+2f4`, `+2f0` elements.
     pub blocks: Vec<Block>,
 }
@@ -445,6 +450,7 @@ pub trait VehicleHost {
         _direction: [f32; 3],
         _scale: f32,
         _metal: bool,
+        _rolling: bool,
     ) -> impl Future<Output = ()> + Send {
         logging::gap!((), "vehicle: this host spawns no registered step's material effect");
         std::future::ready(())
@@ -657,15 +663,16 @@ async fn step_events<H: VehicleHost>(
             StepEvent::Sound { sound, scale } => host.step_sound(body, object, sound, scale).await,
             StepEvent::RiderDamage => riders(host, body).await,
             StepEvent::CollisionDamage { scale } => host.step_collision_damage(body, object, scale).await,
-            StepEvent::MaterialEffect { material, position, direction, scale, metal } => {
-                host.step_material_effect(body, object, material, position, direction, scale, metal).await
+            StepEvent::MaterialEffect { material, position, direction, scale, metal, rolling } => {
+                host.step_material_effect(body, object, material, position, direction, scale, metal, rolling).await
             }
             StepEvent::Effect { position, forward, normal, scale } => {
                 host.step_effect(body, object, position, forward, normal, scale).await
             }
             StepEvent::Blur { on } => set_state(host, body, object, def, on).await,
-            StepEvent::Pose { steering, speed, thrust, brake, treads, suspension } => {
-                pose(body, steering, speed, [thrust, brake], treads, &suspension)
+            StepEvent::Pose { steering, speed, slide, thrust, brake, treads, hover, flight, engine, gear, suspension } => {
+                let words = PoseWords { steering, speed, slide, wheels: [thrust, brake], treads, hover, flight, engine, gear };
+                pose(body, def, words, &suspension)
             }
             // The tail runs once, after every other event.
             StepEvent::Animate => animate = true,
@@ -674,22 +681,49 @@ async fn step_events<H: VehicleHost>(
     if animate { tail(host, body, object, k, false).await | 1 } else { 1 }
 }
 
+/// [`StepEvent::Pose`]'s words, but the suspension.
+struct PoseWords {
+    steering: f32,
+    speed: f32,
+    slide: f32,
+    wheels: [f32; 2],
+    treads: [f32; 2],
+    hover: f32,
+    flight: f32,
+    engine: f32,
+    gear: u8,
+}
+
 /// [`StepEvent::Pose`]: the words the vehicle pose `f0760` weighs the
 /// graph's channels by ([`crate::vehicle_pose`]) and the vehicle's
-/// function exports (`f6d10`) read: the steering [`VehiclePart::STEER`]
-/// (`steering`), the speed [`VehiclePart::SPEED`] (`throttle` and the
-/// speed ratio), the wheels' travel [`VehiclePart::THRUST`] (front,
-/// `ground_speed`) and [`VehiclePart::BRAKE`] (back, `ground_speed_rear`)
-/// over the definition's `+20c`, the treads' [`VehiclePart::TREADS`], and
-/// the suspension levels at body `+398` its list entries read, one byte
-/// per suspension entry (`ff` is full). A level past the eighth has no
-/// byte and is a named gap.
-fn pose(body: &mut ObjectRecord, steering: f32, speed: f32, wheels: [f32; 2], treads: [f32; 2], suspension: &[u8]) {
-    body.set_part_field(VehiclePart::STEER, steering);
-    body.set_part_field(VehiclePart::SPEED, speed);
-    body.set_part_field(VehiclePart::THRUST, wheels[0]);
-    body.set_part_field(VehiclePart::BRAKE, wheels[1]);
-    body.set_part_field(VehiclePart::TREADS, treads);
+/// function exports (`f6d10`) read, where Halo 2's update leaves them:
+///
+/// | Word | Body | Read by `f6d10` as |
+/// |---|---|---|
+/// | `steering` | [`VehiclePart::STEER`] `+35c` | the turn over `+204`, `+208` |
+/// | `speed` | [`VehiclePart::SPEED`] `+354` | the speed over `+1f4`, `+1f8` (and `f0760`'s `throttle`) |
+/// | `slide` | [`VehiclePart::INPUT_358`] `+358` | the slide over `+22c`, `+230` |
+/// | `wheels` | [`VehiclePart::THRUST`] `+360`, [`VehiclePart::BRAKE`] `+364` | the tyres' travel over `+20c` (`f0760`'s `ground_speed`, `ground_speed_rear`) |
+/// | `treads` | [`VehiclePart::TREADS`] `+368`, `+36c` | the treads' travel over `+20c` |
+/// | `hover` | [`VehiclePart::INPUT_370`] `+370` | as is (the hover type `f4800` moves it toward its share of grounded points) |
+/// | `flight` | [`VehiclePart::INPUT_374`] `+374` | as is, and times the speed (the flier's thrust) |
+/// | `engine` | [`VehiclePart::INPUT_378`] `+378`, times the definition's `+264` | the engine's angular velocity over `+264` (`f1950` integrates it) |
+/// | `gear` | [`VehiclePart::HOLD`] `+38b` | `fe` and `ff` (none) silence the engine's mean |
+///
+/// and the suspension levels at body `+398` its list entries read, one
+/// byte per suspension entry (`ff` is full). A level past the eighth has
+/// no byte and is a named gap.
+fn pose(body: &mut ObjectRecord, def: &Definition, w: PoseWords, suspension: &[u8]) {
+    body.set_part_field(VehiclePart::STEER, w.steering);
+    body.set_part_field(VehiclePart::SPEED, w.speed);
+    body.set_part_field(VehiclePart::INPUT_358, w.slide);
+    body.set_part_field(VehiclePart::THRUST, w.wheels[0]);
+    body.set_part_field(VehiclePart::BRAKE, w.wheels[1]);
+    body.set_part_field(VehiclePart::TREADS, w.treads);
+    body.set_part_field(VehiclePart::INPUT_370, w.hover);
+    body.set_part_field(VehiclePart::INPUT_374, w.flight);
+    body.set_part_field(VehiclePart::INPUT_378, w.engine * def.engine_top);
+    body.set_part_field(VehiclePart::HOLD, w.gear);
     let n = suspension.len().min(SUSPENSION_LEVELS);
     let (end, len) = (SUSPENSION + n, body.body.len());
     let Some(levels) = body.body.get_mut(SUSPENSION..end) else {
@@ -776,6 +810,31 @@ fn flag(v: u32, bit: u32) -> bool {
     v >> bit & 1 != 0
 }
 
+/// The engine that last moved each vehicle, by object datum, and the tick
+/// it did: `world.object`'s `drive.moved_by`
+/// (docs/extensions/agent/agent-api-world.md, `drive`).
+static MOVERS: std::sync::Mutex<Option<std::collections::HashMap<u32, (u32, crate::movement::MovementModel)>>> =
+    std::sync::Mutex::new(None);
+
+/// Entries past this are dropped whole (a long session's dead datums).
+const MOVERS_KEPT: usize = 4096;
+
+fn note_mover(object: u32, tick: u32, model: crate::movement::MovementModel) {
+    let mut movers = MOVERS.lock().unwrap_or_else(|e| e.into_inner());
+    let map = movers.get_or_insert_with(Default::default);
+    if map.len() >= MOVERS_KEPT && !map.contains_key(&object) {
+        map.clear();
+    }
+    map.insert(object, (tick, model));
+}
+
+/// The tick `object`'s update last ran and the engine that moved it then:
+/// [`MovementModel::Halo2`](crate::movement::MovementModel::Halo2) for
+/// Halo 2's update, otherwise the registered step's model.
+pub fn mover(object: u32) -> Option<(u32, crate::movement::MovementModel)> {
+    MOVERS.lock().unwrap_or_else(|e| e.into_inner()).as_ref()?.get(&object).copied()
+}
+
 /// `efde0 (object) -> al`, and the high bytes of the `b9ef0` call's
 /// `eax` the register-level body returned with: the function's `eax`.
 pub async fn update<H: VehicleHost>(host: &mut H, body: &mut ObjectRecord, object: u32) -> u32 {
@@ -798,6 +857,7 @@ pub async fn update<H: VehicleHost>(host: &mut H, body: &mut ObjectRecord, objec
         crate::movement::Route::Gap(model) => crate::movement::note_gap(model, crate::movement::Kind::Vehicle, datum),
         crate::movement::Route::Registered(model) => {
             if let Some(eax) = registered(host, body, &steps, model, object, datum, &def, &k).await {
+                note_mover(object, host.clock().tick, model);
                 return eax;
             }
         }
@@ -817,6 +877,7 @@ pub async fn update<H: VehicleHost>(host: &mut H, body: &mut ObjectRecord, objec
             }
         }
     }
+    note_mover(object, host.clock().tick, crate::movement::MovementModel::Halo2);
     let gated = gate(body.field(ObjectCore::DAMAGE_FLAGS), &def);
     let mut changed = false;
     let mut cell = 0.0f32;

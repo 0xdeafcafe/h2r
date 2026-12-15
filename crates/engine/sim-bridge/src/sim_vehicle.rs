@@ -28,7 +28,7 @@
 //! | collision damage | the falling damage block's `+2c` through `d6660` and `d7b80`, the scale at `+54` |
 //! | effect | the definition's `+2a0` through `1763a0` and `175fa0`, `f6060`'s descriptor |
 //! | markers | `b8d30` in Rust (`engine::sim_native::marker::lookup`), the name's string ID from the map's strings (`step_structure::string_id`) |
-//! | material effect | none: a named gap |
+//! | material effect | a point that starts to slide: the definition's material effects (`obje +58`), kind 14 (a sliding contact's) at the global material `11c120` finds under the point (else the step's material by name), through `188180`; a rolling point plays nothing |
 //!
 //! They work in the contact buffer's part of the frame, which a stepped
 //! vehicle does not gather.
@@ -44,6 +44,7 @@ use sim_objects::vehicle::{
 use sim_objects::vehicle_leaves::{
     self, AttachHost, AttachInputs, ContactFlags, Ef870Inputs, ImpulseHost, VecRef,
 };
+use sim_objects::biped::impact;
 use sim_objects::vehicle_contact_sound;
 use sim_objects::vehicle_effects;
 use sim_objects::vehicle_follow::{self, FollowHost};
@@ -132,6 +133,22 @@ const B9DD0: u32 = 0x000b_9dd0;
 const DEF_SUSPENSION_SOUND: u32 = 0x288;
 const DEF_CRASH_SOUND: u32 = 0x290;
 const DEF_EFFECT: u32 = 0x2a0;
+/// The object definition's material effects (`obje +58`, a `foot` datum;
+/// the one Halo 2's contact effects `2284c0` test) and its effect size
+/// class (`obje +1a`, a byte: small, medium, large; the activity entry's
+/// `+0b`).
+const DEF_MATERIAL_EFFECTS: u32 = 0x58;
+const DEF_EFFECT_SIZE: u32 = 0x1a;
+/// The material effect kind of a sliding contact: `228f30` sets an
+/// activity entry's kind 2 for a contact sliding past its threshold and
+/// `2285d0` asks `1883e0` for kind 14 (`0xe`) for it (kind 3, rolling,
+/// is 13; an impact is 10 plus the size class).
+const SLIDING: u32 = 14;
+/// The `i16` `1883e0` reads as no global material.
+const NO_MATERIAL: u32 = 0xffff;
+/// The object's location (`+28`), whose first two words `188180` copies
+/// into its sound block.
+const OBJECT_LOCATION: u32 = 0x28;
 /// The falling damage block's vehicle environment collision damage datum
 /// (the reference at `+2c`; `tag-defs-data/defs/matg.txt`, `block_140`).
 const FALLING_VEHICLE_COLLISION: u32 = 0x30;
@@ -207,6 +224,8 @@ pub const GUEST_CALLS: &[u32] = &[
     vehicle_effects::addr::FACE,
     vehicle_effects::addr::CHAIN_POINT,
     vehicle_effects::addr::SPAWN,
+    impact::addr::EFFECTS,
+    impact::addr::LEAF,
     POW,
     CHILD_APPLY,
     BA7F0,
@@ -376,6 +395,21 @@ impl VehicleCalls {
         let tags = self.u32_at(points::TAG_ENTRIES.base);
         self.u32_at(tags.wrapping_add((datum & 0xffff) << 4).wrapping_add(8))
     }
+
+    /// The global material under `position` as Halo 2 finds a surface's
+    /// (`11c120`, the leaf lookup the biped's landing and `2285d0` use,
+    /// over the object's location `+28`, the point raised by `[47f05c]`):
+    /// `None` when it finds none. `scratch` holds the point and the word.
+    async fn surface_material(&mut self, body: &mut ObjectRecord, location: u32, position: [f32; 3], scratch: u32) -> Option<u32> {
+        let lift = self.f32_at(impact::addr::K_LIFT);
+        let raised = [position[0], position[1], position[2] + lift];
+        self.put(scratch, &raised.map(f32::to_bits));
+        self.put(scratch + 0x10, &[u32::from(u16::MAX)]);
+        let call = GuestCall::new(impact::addr::LEAF).ecx(location).edi(scratch).args([scratch + 0x10]);
+        let hit = self.on(body, "step material leaf 11c120", call).await.eax & 0xff != 0;
+        let word = self.u32_at(scratch + 0x10) & 0xffff;
+        (hit && word != u32::from(u16::MAX)).then_some(word)
+    }
 }
 
 impl VehicleHost for VehicleCalls {
@@ -409,6 +443,7 @@ impl VehicleHost for VehicleCalls {
             ramp_rate: self.f32_at(d + 0x25c),
             flags_2ac: self.u8_at(d + 0x2ac),
             contacts: self.u32_at(d + 0x2e8) as i32,
+            engine_top: self.f32_at(d + 0x264),
             blocks,
         }
     }
@@ -824,18 +859,76 @@ impl VehicleHost for VehicleCalls {
 
     async fn step_material_effect(
         &mut self,
-        _body: &mut ObjectRecord,
-        _object: u32,
-        _material: Option<&'static str>,
-        _position: [f32; 3],
-        _direction: [f32; 3],
-        _scale: f32,
+        body: &mut ObjectRecord,
+        object: u32,
+        material: Option<&'static str>,
+        position: [f32; 3],
+        direction: [f32; 3],
+        scale: f32,
         _metal: bool,
+        rolling: bool,
     ) {
-        logging::gap!(
-            (),
-            "vehicle: a registered step's material effect has no Halo 2 service: Halo 2's vehicles carry no material effects table (their contact effects are the definition's +2a0 at markers, f6060)"
-        );
+        // Halo 2 plays a vehicle's ground contacts through its contact
+        // holds: the friction points' contacts (the type physics' tail
+        // `206090`, through `2078f0`) and the hull's Havok contacts each
+        // keep an activity entry that `228f30` sorts every tick into
+        // rolling (kind 3) or sliding (kind 2) and `2294a0` plays: on a
+        // slide's start `2284c0`/`2285d0` look up the definition's material
+        // effects (`obje +58`) for kind 14 at the contact's global material
+        // (`1883e0`), spawn the effects and start the sounds as loops owned
+        // by the entry (`18a6c0`), which `22a060` stops when the slide ends.
+        // A rolling entry spawns nothing and loops the material's rolling
+        // sound.
+        //
+        // A stepped vehicle runs neither, so a sliding point takes the
+        // one-shot spawner over the same lookup, `188180` (the biped's
+        // landing, `sim_objects::biped::impact`), once when the vehicle
+        // starts to slide: the effects and sounds of kind 14 for the
+        // surface's material, the definition's size class, at the point,
+        // along the direction. The held loop and a rolling tyre's loop are
+        // named gaps. A definition with no material effects plays none, as
+        // `2284c0`. Halo 2's kind 14 is one for every contact, so `metal`
+        // has nothing to choose.
+        if rolling {
+            return logging::gap!(
+                (),
+                "vehicle: a registered step's rolling tyre plays no rolling loop (Halo 2's contact hold kind 3, 2294a0)"
+            );
+        }
+        let def = self.definition_address(body.field(ObjectCore::DEFINITION).raw());
+        let effects = self.u32_at(def + DEF_MATERIAL_EFFECTS);
+        if effects == NONE || !slide_starts(object, self.clock().tick) {
+            return;
+        }
+        let vectors = self.s(STEP_VECTORS);
+        self.put(vectors, &position.map(f32::to_bits));
+        self.put(vectors + 0x10, &direction.map(f32::to_bits));
+        let location = self.body_addr + OBJECT_LOCATION;
+        let index = match self.surface_material(body, location, position, vectors + 0x20).await {
+            Some(i) => i,
+            None => match material {
+                // The surface under the point has no material word: the
+                // one the step names, as `2285d0` takes the contact's.
+                None => NO_MATERIAL,
+                Some(name) => match self.cx.read(|m| crate::step_structure::global_material_index(m, name)) {
+                    Some(Some(i)) => u32::from(i),
+                    found => {
+                        return logging::gap!(
+                            (),
+                            "vehicle: a registered step's material effect names {name}, which the loaded globals {}; it plays none",
+                            if found.is_none() { "cannot be read for" } else { "do not hold" }
+                        );
+                    }
+                },
+            },
+        };
+        let size = u32::from(self.u8_at(def + DEF_EFFECT_SIZE));
+        let forward = self.u32_at(impact::addr::FORWARD_VECTOR);
+        let call = GuestCall::new(impact::addr::EFFECTS)
+            .eax(vectors)
+            .ecx(vectors + 0x10)
+            .args([effects, object, SLIDING, size, index, forward, location, scale.to_bits()]);
+        self.on(body, "step material effect 188180", call).await;
     }
 
     async fn step_effect(&mut self, body: &mut ObjectRecord, _object: u32, position: [f32; 3], forward: [f32; 3], normal: [f32; 3], scale: f32) {
@@ -1205,3 +1298,22 @@ mod physics_tests;
 mod delete_tests;
 #[cfg(test)]
 mod type_tests;
+
+/// The tick each stepped vehicle last slid on, for the map epoch it slid
+/// in: a slide starts on a tick when the vehicle did not slide on the one
+/// before ([`VehicleCalls::step_material_effect`]).
+static SLIDES: std::sync::Mutex<Option<(u64, std::collections::HashMap<u32, u32>)>> = std::sync::Mutex::new(None);
+
+/// Whether `object`'s slide starts at `tick`: true on the first sliding
+/// tick after one without, false on any later point or tick of the same
+/// slide.
+fn slide_starts(object: u32, tick: u32) -> bool {
+    let epoch = sim_world::map_epoch();
+    let mut held = SLIDES.lock().unwrap_or_else(|e| e.into_inner());
+    if !matches!(&*held, Some((e, _)) if *e == epoch) {
+        *held = Some((epoch, std::collections::HashMap::new()));
+    }
+    let slides = &mut held.as_mut().expect("set above").1;
+    let last = slides.insert(object, tick);
+    !matches!(last, Some(t) if t == tick || t.wrapping_add(1) == tick)
+}

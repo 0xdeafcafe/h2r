@@ -3,7 +3,7 @@ title: "Forerunner architecture"
 faction: forerunner
 kind: architecture
 summary: "The shape language of Forerunner structures: planes, prisms, rings and long tapered ribs."
-see_also: [forerunner-materials, forerunner-lighting, forerunner-scale, light-bridges, shield-doors, forerunner-terrain]
+see_also: [forerunner-materials, forerunner-lighting, forerunner-scale, light-bridges, shield-doors, forerunner-terrain, forerunner-buried-works]
 cards: []
 sources:
   - {title: "Halo: Combat Evolved (Xbox)", author: "Bungie", date: "2001-11-15", url: ""}

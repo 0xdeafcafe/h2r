@@ -377,7 +377,7 @@ impl Scene {
             return Err("loaded BSP address differs from the scenario".into());
         }
         let mut raw = Raw(files);
-        let loaded = load::load_world(&mut map, &mut raw, index)?;
+        let loaded = load::load_world(&mut map, &mut raw, index, None)?;
         let mut base = textures(
             &mut map,
             &mut raw,

@@ -1,12 +1,16 @@
 # The Director
 
-Status: Built. Studio watches a paired Firefight game, applies a room plan's local rules and, when asked, lets a model on the owner's Rush account nudge the fight; every action goes through one gate. Not verified against a real paired game and Rush session in this page's tests (see "Not verified").
-Code: `crates/apps/studio/src/director/` (the run, `run.rs`; the terrain builder, `terrain.rs`; the site builder, `site.rs`; the place banks, `places.rs`; the Rush session, `brain/rush.rs`; the pushes' text, `brain/text.rs`), `crates/apps/studio/src/api/director.rs` (the methods), `crates/apps/studio/src/ui/console/director.rs` (the Console view). Tests: `director/tests.rs`, `director/run/tests.rs`, `director/brain/tests.rs`, `ui/console/director.rs`.
+Status: Studio supports [local neural traversal](incursion-neural.md), the Rush pilot, Firefight and the fixed Falls Road driving test. A [standalone Director with native squads](#incursion-design-target) remains a design target. See [Not verified](#not-verified) for coverage.
+Code: `crates/apps/studio/src/director/` contains `live.rs` (adaptive Incursion), `run.rs` (Firefight), `expedition.rs` (Falls Road) and `brain/rush.rs` (shared session transport). The methods are in `crates/apps/studio/src/api/director.rs` and controls in `crates/apps/studio/src/ui/console/director.rs`.
+Tests: `director/live/tests.rs`, `director/live/brain.rs`, `director/run/tests.rs`, `director/brain/tests.rs`, `api/director.rs`, `api/tests/director_scope_tests.rs`, `ui/console/director.rs`.
 Switch: none.
 
-The game type the Director runs is called Incursion: that is the name on menus, variants and player-facing pages, and "the Director" names this tool and its `director.*` methods.
+Studio's Director watches a paired game. In the [Incursion pilot](#incursion-pilot) it plans new ground, defenders and objectives as the player moves. [Falls Road](#falls-road) tests a fixed route without a model or combat.
 
-The Director reads the paired game once a second, keeps a pace line against a room plan's target, and nudges the game with a small set of verbs sent as `firefight.command`. The game's own director is never held; the script stays the floor. Studio holds no key and calls no model API: the model is a Rush session on the owner's own Claude or Codex login.
+In [Firefight](#start-a-run), the Director reads the game once a second
+and compares the pace with a room plan. The game's script runs the waves.
+Studio sends any adjustments through `firefight.command`. Only runs with
+`source: "rush"` use the owner's Rush login.
 
 ```
  paired game ──firefight.state──► Builder ──► Obs (obs/1) ──► Policy (plan rules)
@@ -17,6 +21,158 @@ The Director reads the paired game once a second, keeps a pace line against a ro
                                                   │
                                                   └──► trace file (director-trace/1)
 ```
+
+## Adaptive Incursion
+
+### Incursion design target
+
+**The player shapes the plan and gets a new choice in return.** One trained, non-language neural network runs locally as the silent Director, without Studio or a runtime language model. Choosing to linger at an overlook or return to it might inspire a similar vantage point in the next valley, or the Director may leave things quiet. A squad needs local evidence to rush the player, who can see the patrol leave the yard, hear boots on the stairs and slip out through the opening.
+
+The network should invent and revise unseen routes, encounters and objectives while preserving visible ground, promised goals and earned advantages. Build lived-in human bases into monumental Forerunner architecture, mixing purposeful vehicle routes and tight interiors in any order. Every connection must fit one continuous 3D world, with real slopes, clearance and a way back through each pass or tunnel, without teleports or loading screens. Native game AI should supply most inhabitants and all opposition, with Clankers as optional teammates.
+
+### Incursion pilot
+
+The Rush pilot offers fixed [layout and encounter options](#incursion-api). **Traversal** plays objectives and gates with zero Clankers. **Opposing bot pilot** is the default historical combat experiment. Neither supplies native squads.
+
+Pair Studio with a writable Incursion game and open **Console → Director → Incursion · Adaptive Director**. **Start Incursion** and **Observe** each open one silent session through the owner's Codex account in Rush.
+
+| Mode | What to expect |
+|---|---|
+| Start Incursion | Start alive on the pad of a fresh [private host](editor-scenario.md#new-maps). Resume play first. The host must report `incursion.status` ready and inactive, with no live patches or instances. Studio publishes the canyon and prepares the next place. |
+| Traversal (owner API) | Start on the same pad with `{"action":"start","source":"rush","traversal":true}`. Studio checks `incursion.status.traversal_ready` before publishing the canyon. Use `source: "scripted"` to exercise the route without a model. |
+| Observe | Record observations and build proposed places offline. No host encounter or fresh map is required. Nothing is published to the game. |
+| Stop Incursion | Stop taking decisions, retire the active encounter and close the Rush session. The ground stays in place. Reload Incursion before another live run. |
+
+The pilot supports one human and up to four destinations after the canyon. The Director places human bases beside split Forerunner spires and sheltered galleries. The shore has a rocky beach and solid pier without rendered water.
+
+| Stage | What happens |
+|---|---|
+| Canyon | Drive to the exit to reveal the first destination. The Director can revise the next unseen place until the crossing. A failed revision or slow session leaves the last checked plan in reserve. |
+| Arrival | In the opposing bot pilot the HUD names the patrol's destination three seconds before arrival. A redirect also gives three seconds of warning. |
+| Control | Hold each required zone for two seconds. The final capture earns one overshield and marks the exit. Defeating a patrol leaves the order in force. |
+| Exit | Reach the exit after completing the order to open the next place. At the fourth destination, finish in the turnaround between the pylons, within 1.5 world units of the floor. |
+| Recovery | Respawn at the last entry reached, or on the pad before the first crossing. If both vehicle bays are blocked, continue on foot. Pausing preserves the last sample. Resuming requires the same map epoch. |
+
+If the [host](../../extensions/agent/agent-api-sim.md#incursion-encounters) refuses or loses a traversal encounter, the run fails and the gate stays closed. Only the **opposing bot pilot** can bypass an unavailable encounter, preserving earned progress without granting a new reward. If the patrol fails to deploy but the control still works, the player must hold it.
+
+### Incursion API
+
+Use `director.incursion` on the ordinary Studio socket. Only the owner may start or stop a run. The Falls Road blockout and adaptive run cannot own the same game at once.
+
+| Action | Result |
+|---|---|
+| `check` | Build the canyon and default continuation offline. Returns `{canyon, fallback, plan, max_destinations, neural}` with features for the fallback. With `all: true`, check 48 fixed designs in each of four slots, including joins and capacity, then train the [environment scorer](incursion-scorer.md). Returns `{sweep, neural}`. |
+| `compose` | On the owner socket, supply an unsigned 32-bit `seed` and `signals` for a [checked route](incursion-neural.md) offline. |
+| `geometry` | Solve one place offline. Pass integer `index` 0 for the canyon or 1–4 for a destination. Returns `{report, patches, instances}`. Destinations also return `neural` and accept optional `design` and `model` objects. |
+| `start` | `source: "neural"` requires an unsigned 32-bit `seed`, implies `traversal: true` and refuses `traversal: false` or `observe_only: true`. For `rush` and `scripted`, omit `seed`. Both flags default to false and cannot both be true. Studio refuses unknown actor options. If the first Rush start returns `REFUSED`, check account readiness in `director.status`. |
+| `status` (default) | Returns `state` and, for a run, `mode` (`traversal`, `opposing_bot_pilot` or `observe_only`), `traversal`, `run`, `source`, `trace` and any session, latest observation or errors. States are `idle`, `starting`, `observing`, `playing`, `stopping`, `stopped`, `failed` and `completed`. |
+| `stop` | Requests shutdown and reports the current state. |
+
+For a visual check, call `director.incursion` with `{"action":"geometry","index":1,"design":{"kind":"shore","side":"south","scale":"wide"}}`. Omitted fields default to freight, north, split, compact and tunnel. `live.rs` returns anchors, routes, checks, counts and the full [region payloads](../../extensions/agent/agent-api-edit.md#incursion-regions) without pairing, writing files or publishing. Patches carry base64 heights, holes and weights, and instance hulls carry draw faces and collision planes.
+
+At each destination Studio checks two walks between the yard and dispatch in both directions with the gate closed. The front ramp follows `report.to_deck` and the east route through stores follows `report.checks.east_return`. The [offline pathfinding check](../../engine/sim-ai/actors-on-live-ground.md#incursion-corridor) in `report.checks.native_corridor` covers only the front approach across the seam and up the ramp. It runs without live actors.
+
+The scripted fixture proposes wide freight in a vehicle or compact landing on foot. It reserves the last of two revisions for a voluntary visit. A stop can suggest a shore with either control, a return can suggest a relay, and a visible return can prompt one patrol diversion per place.
+
+The owner and this match's Director can use the following tools.
+
+| Method | Input and result |
+|---|---|
+| `director.incursion.obs` | `{run}` returns the latest observation, including map `epoch`, plan `revision`, `observation` number, game `tick`, `index`, `mode`, player, route, events, `visit`, `encounter`, `current` and `pending` plans, recent results, `can_plan` and `can_redirect`. In play, `anchors` gives `entry`, `yard`, `deck_or_rim`, `exit`, `forward` (+x) and `north` (+y). |
+| `director.incursion.act` | Copy `run`, `epoch`, `revision` and `observation` from one sample. Supply `action`, a `reason` of 1 to 400 bytes and the action fields below. A receipt `{queued, decision, observation, revision}` confirms queuing. Check `recent` or the trace for the outcome. |
+
+| Action | Fields |
+|---|---|
+| `plan` | `design` with `kind` (freight, shore, landing), `side` (north, south), `approach` (split, switchback), `scale` (compact, wide) and `exit` (tunnel, pass). Supply `squad_size` (1–4), `target` and `objective` (each yard or deck), and optionally `sequence`. Replaces only an unseen destination. Traversal retains size and target as design intent and sends no arrivals. |
+| `redirect` | Only when `can_redirect` is true. Set `target` to `visit.zone` (yard or deck). Leaves the objective and next plan intact. |
+| `wait` | No additional fields. |
+
+`sequence` is `single` (default, hold `objective`), `relay` (hold it then the opposite zone) or `either` (free choice, with `objective` preferred). `current` preserves the revealed plan. The host reports the current `encounter.objective`, `sequence`, ordered `secured` zone strings and `objective_complete`. During a warning `pending_target` names the new zone while `target` stays put, then returns to null on release or cancellation.
+
+`live/watch.rs` reports `visit` after four seconds on foot within three world units in the rim, yard, deck, north or south zone. A return requires a second settled on each visit and a second physically outside the area, on foot or in a vehicle. Death, missing positions, stale samples, pause timeouts, mandatory holds and a new place break continuity. The evidence includes `id`, `zone`, `dwell_ticks` (30 per second), `revisits` and `response` (null, plan, redirect or wait).
+
+The Director may answer a visit once, and planning requires `can_plan` on both the cited and current samples. Only the opposing bot pilot can redirect a living patrol at its post with an open objective and no pending move. Studio estimates visibility at 6–45 world units against solved ground and solids, without testing facing or moving cover. The host checks the walk to the dispatch window and handles warning, cancellation and movement.
+
+Only one decision can await a game sample. The worker rechecks revision, the 90-second observation window, any visit and local redirect eligibility before applying it. The trace at `<data>/director/incursion/<run>/incursion.jsonl` links each decision to its observation and names the earlier decision in `supersedes` for a replacement.
+
+### Incursion session isolation
+
+For `source: "rush"`, `director/live/brain.rs` uses the common Rush transport and the [Incursion prompt](../../../crates/apps/studio/src/director/live/brain/first.md). The first validated sample starts the conversation.
+
+The game schedules a push every 15 seconds or on an event at least three game seconds after
+the last scheduled push. While a turn runs, Studio keeps one pending
+request and sends the latest observation when the turn ends. Studio
+limits a session to 150 pushes.
+
+If the opening turn exceeds 60 seconds or a later turn exceeds 30 seconds,
+Studio refuses further session calls and cancels any queued Rush decision
+before stopping that session. It records the timeout in the trace's
+`disconnect` row and reports `brain_error`. The game keeps the checked route.
+
+The session runs `"$H2_STUDIO_EDITOR" call` with an explicit
+`--socket "$H2_STUDIO"`. The match listener accepts only its two tools
+and checks its bound run against both the request and active run. A
+connection from an earlier match cannot take over the next one. The
+Firefight socket cannot use either Incursion tool.
+
+The restrictions apply to Studio's endpoint. Codex still runs with the
+same full shell access as the Firefight Director.
+
+Each Rush run holds a lock on its `rush.id` file. At startup Studio ignores
+receipts held by another window and stops leftover sessions only when
+both the receipt and the Rush tag `studio=incursion` match.
+
+## Falls Road
+
+Falls Road is a playable blockout for testing driving and orders. Its
+terrain patches, solid gates and buildings use placeholder scenery.
+Water, distant scenery and finished materials are outside this test.
+
+Open **Console → Director → Incursion · Falls Road blockout**. Pair Studio with a
+writable solo game on the `incursion` map, locally or on the lab. Start
+with the player alive on the pad. **Start Falls Road** builds the route and
+shows the current order, countdown or hold progress and retries.
+**Stop Falls Road** ends the expedition. The Firefight controls below it
+operate independently.
+
+The route in [falls-road.json](../../../content/incursion/maps/falls-road.json)
+runs from the canyon to the cliff base, island, raised coast and forest.
+Studio keeps the ground behind the player in place. The complete route
+uses 155 terrain cells including the approach from the pad. Gates hold the
+player at crossings while the next place is being built.
+
+The offline check compares all 65 height samples on every shared edge.
+It follows the low road at half-unit intervals or closer. `low_road`
+reports its length in world units, steepest grade in degrees and the
+position of that grade.
+
+The island camp sits on a turnout. The check reports the minimum distance
+from a road sample to the island and forest camps’ horizontal hull bounds in
+`camp_clearance_wu`. It reserves four units on each side of the centreline
+plus a quarter unit for the gap between samples. Drive the route to check
+the deliberate obstacles, turns and headroom.
+
+| Order | What to do |
+|---|---|
+| Beat the Drop | Reach the pass in under 30 seconds for a clear run into the hangar. A slower crossing leaves a chicane. |
+| Free the Freight | Hold the winch on foot for 20 seconds or take the haul road past it. |
+| Link the Islands | Hold the high pylon on foot for 15 seconds or take the low road. |
+| Break the Blockade | Cross the last barrier on the viaduct or the flats. |
+| Carry the Light | Reach the falls pad on foot or in the vehicle. |
+
+The run allows two checkpoint retries. The encounter descriptions stay
+in the route data. This driving run has no combat.
+
+`director.expedition {action?}` calls `director/expedition` through
+`api/director.rs`. Only the owner can start and stop. Chat can inspect
+the route and its progress. The Director's own socket excludes this method.
+
+| Action | Result |
+|---|---|
+| `check` | Builds offline without a pair and returns `{places: [{id, patches, instances, order, encounters, exit}], patches, instances, seams, low_road, waypoints: [[x, y]]}`. A build error returns `FAILED`. |
+| `start` | Starts work on the paired game and returns the run report. No pair returns `REFUSED`. Check status for errors the worker encounters. |
+| `status` (default) | Returns `{state, journey?, patches, instances, error?}`. States are `idle`, `building`, `driving`, `stopped`, `failed` and `extracted`. `journey` includes the place, phase, order, target, race or hold clock, retries and completed outcomes. Times are in game ticks at 30 ticks per second. |
+| `stop` | Requests a stop and returns the current report. The worker sets `stopped` when it exits. Ground stays under the player. Return to the start pad to restart. |
 
 ## Start a run
 
@@ -31,7 +187,7 @@ Pair a game first (`game.list`, `game.connect`), with Firefight running and the 
 
 `director.start` takes `agent` (`claude` or `codex`), `model`, `effort`, `plan`, `max_turns` (1 to 400, default 150), `cadence_s` (5 to 60, default 15), `dry_run` (judge and trace, send nothing) and, for `scripted`, `replies`. A rush run takes `agent` when named, else Codex when it is signed in to Rush, else Claude. Model and effort default to `gpt-6-luna` and `low` for Codex, `haiku` and `low` for Claude. It refuses when no game is paired, the game lists no `firefight.state`, Firefight is not running, the game is not the host or a run is on; for `rush` also when there is no `rush`, it is older than the Director's minimum, no account is signed in, the named agent is not, Studio has no director socket (`--no-listen`) or the account check has not answered yet (call again). `director.plans` lists the room plans; a run with no `plan` uses the first.
 
-`start`, `act` and `rate` are owner only (`scope::OWNER_ONLY`): the Chat's session is refused them with `owner_only`, since `start` opens a model session on the owner's account, `act` changes the owner's game and `rate` is the owner's verdict. The Director's own socket is admitted `director.act`, `director.obs`, `director.terrain` and `director.places` ([The fences](#the-fences)). A coding agent on the ordinary socket leaves the three to the owner too ([Studio agent skill](../../../.claude/skills/h2-studio-agent/SKILL.md), section 4).
+`scope::OWNER_ONLY` reserves `start`, `act`, `terrain`, `site`, `template` and `rate` for the owner. `scope::chat_call_refusal` also reserves the `start` and `stop` actions on `director.expedition`. The Director's own socket has its own [allowlist](#the-fences). A coding agent on the ordinary socket leaves owner actions to the owner ([Studio agent skill](../../../.claude/skills/h2-studio-agent/SKILL.md), section 4).
 
 ## The Rush conversation
 
@@ -75,7 +231,7 @@ Console, Director shows the session's first eight characters in the account row.
 
 | Fence | Holds |
 |---|---|
-| The director socket | `Listener::director` carries `Actor::Director` and admits `director.act`, `director.obs`, `director.terrain`, `director.site` and `director.places` only (`api/scope.rs`, `DIRECTOR_ADMITTED`); every other method is refused with `data: {scope: "director", why: "not_admitted"}`. The session's `director.act` is judged as source `rush` and needs the run's id |
+| The director socket | `Listener::director` carries `Actor::Director` and admits `director.act`, `director.obs`, `director.terrain`, `director.site`, `director.places` and `director.templates` only (`api/scope.rs`, `DIRECTOR_ADMITTED`); every other method is refused with `data: {scope: "director", why: "not_admitted"}`. The session's `director.act` is judged as source `rush` and needs the run's id |
 | The gate | `Gate::judge` checks every action ([The gate](#the-gate)); the model cannot reach the game another way |
 
 The model runs unsandboxed in Codex's `full-access` mode, so these two are the whole fence; the first message tells it the command only talks to Studio and to run it outside any sandbox. The owner is told when the Director starts.
@@ -114,7 +270,9 @@ A `session send` returns in 0.03 to 0.2 s. The meter keeps the live figures (bel
 
 ## Read the panel
 
-The Console's third tab, **Director** (`ui/console/director.rs`), is drawn from `director.status` and the account check; it makes no call to the game and runs no `rush` from the draw.
+The Console's third tab, **Director** (`ui/console/director.rs`), shows
+[adaptive Incursion](#adaptive-incursion) and [Falls Road](#falls-road) above the Firefight panel. It reads the run
+reports and the account check without calling the game from the draw.
 
 | Part | Shows |
 |---|---|
@@ -198,6 +356,10 @@ The check that decided is one of `shape`, `ids`, `stale`, `engine_budget`, `dire
 
 | Method | Owner only | Answers |
 |---|---|---|
+| `director.incursion` | compose, geometry, start and stop | Compose a route, solve geometry, check, start, inspect or stop [adaptive Incursion](#incursion-api). |
+| `director.incursion.obs` | no | Latest observation for the specified run. |
+| `director.incursion.act` | owner or match session | Queue a plan, redirect or wait against an observation. |
+| `director.expedition` | start and stop | Check, start, inspect or stop the solo [Falls Road](#falls-road) run on Incursion. Omit `action` for status. |
 | `director.status` | no | State, source, run, `t`, plan, `game` (`paired`, `firefight`, `role?`), `account` (`state`: `checking`, `ready`, `no_rush`, `old_rush`, `signed_out`; `claude`, `codex`, `socket`; `rush?`, `version?`, `why?`, `agent?`, `model?`, `session?`), `pace`, `decisions` (8), `meter`, and in a run `obs`, `trace`; `ended` after a self-ended run |
 | `director.plans` | no | `{plans: [{id, note, pace_target, threat_points, verbs, skulls, rules}]}` |
 | `director.places` | no | `{map, places: [{id, note, cells, open}]}`: the bank of `map` (default the run's game's map; case-insensitive), `open` for the run's own map; also the Director's own socket |
@@ -211,6 +373,8 @@ The check that decided is one of `shape`, `ids`, `stale`, `engine_budget`, `dire
 | `director.replay` | no | `{out, cards, decisions, bytes}`: writes the replay page for a trace to `out` (see Replay) |
 | `director.terrain` | yes | `{report, patches}`, with `apply` also `{applied, ground, game}`: builds live terrain patches from a spec (see Terrain); also the Director's own socket, where `apply` is judged as an `open_place` is |
 | `director.site` | yes | `{report, instances}`, with `apply` also `{applied, removed, ground, game}`: builds live structures (rooms, cover, ramps, towers, rocks) from a spec (see Sites) |
+| `director.templates` | no | `{templates}`, `{theme, template}` or `{checks, ok, failed}`: the bank of place templates, listed, whole or checked (see Templates); also the Director's own socket |
+| `director.template` | yes | `{terrain, sites}`: stamps a template at a lattice cell and height, dry or with `apply` (see Templates) |
 
 The `meter` is `{pushes, mid_turn, skipped, turns, acts, ok, clipped, refused, stale, waits, interrupts, fallbacks, act_ms_p50, act_ms_p95, turn_ms_p50, turn_ms_p95, cadence_s, slow, turns_left}`.
 
@@ -259,11 +423,54 @@ The clear check reads `PlayerObs.pos`, the player's world position `[x, y, z]` (
 
 The Director's session may also call `director.terrain` with `apply` on its own socket. The run applies it on its own game link after the same cell and clear checks against the latest observation; a refusal is `REFUSED` with the same reason. Both paths write a `place` trace row.
 
+## Templates
+
+A template is a whole place in local coordinates: ground, structures, joins, one order and its squads. The bank is `content/incursion/templates/*.json` (format in its [README](../../../content/incursion/templates/README.md)), compiled in (`director/templates.rs`). A template's `terrain` is a [terrain spec](#terrain) without `cells` and each of its `sites` a [site spec](#sites) with an `id` and a `note`; `lines`, `order`, `encounters`, `knobs` and `checks` are kept as written. The Director's first message carries one line naming the bank's size.
+
+| Method | Owner only | Answers |
+|---|---|---|
+| `director.templates {id?, check?, template?}` | no | No params: `{templates: [{id, name, theme, kind, faction, cells, pitch, order}]}`, `order` the order's text. With `id`: `{theme, template}`, the whole template. With `check`: `{checks: [{id, ok, errors, terrain, sites}], ok, failed}` for the `id` or every template. With `template`, a draft given whole: the same `checks` answer for that draft alone, the bank untouched. Changes nothing; also the Director's own socket |
+| `director.template {id, cell, z?, prefix?, apply?}` | yes | `{terrain, sites: [{id, report, instances}]}`: `terrain` is what `director.terrain` answers, each site what `director.site` answers. With `apply` the terrain goes under `prefix` (default the template's id) and each site under `<prefix>.<site id>`, and the replies gain `applied`, `ground` and `game` |
+
+`director.template` stamps with the paired game's map roles (`edit.map`'s `name`); with no game, dry, it uses the default roles. The relief and its domain warp use template coordinates, so moving the stamp keeps the hills and valleys the builder checked. The builder checks every spec before it sends any. Applying a stamp needs a paired game.
+
+### Roles
+
+A material of `role:<name>` resolves through `roles_for`. Terrain uses
+`flat`, `steep`, `road` and `peak`. Sites use `wall`, `floor`, `trim`
+and `rock`. An unknown role is an error naming it.
+
+The map's `assets/director/roles/<map>.json` overrides `default.json`.
+A starter map under its own name also uses the shaders kept by its
+template's `multiplayer.roles`. Incursion uses `coag_ground` for grass,
+`coag_rocks` for rock and `blood_cliffs` for cliffs. Other roles keep
+their defaults.
+
+| Role | Default | `coagulation` |
+|---|---|---|
+| `ground.grass` | `starter/human_ground` | `coag_ground` |
+| `ground.dirt` | `starter/human_concrete` | `coag_ground` |
+| `ground.sand` | `starter/human_floor` | default |
+| `ground.snow` | `starter/human_wall` | default |
+| `ground.rock` | `starter/covenant_rock` | `blood_cliffs` |
+| `cliff.rock` | `starter/covenant_rock` | `blood_cliffs` |
+| `road.dirt` | `starter/human_ground` | default |
+
+`coag_ground` and `blood_cliffs` are `shad:scenarios\shaders\multi\halo\coagulation\<name>`.
+
+### Instantiating
+
+`instantiate(template, cell, z, roles)` puts the footprint's `w x h` cells at `[cell.0 + i, cell.1 + j]` and moves everything by `(32 * cell.0, 32 * cell.1)` in x and y: every feature point and each site's `at`. Every absolute height moves up by `z`: `base`, a pad's and terrace's `z`, a ramp's `from` and `to` z, a road's `z`, `peak_z`. A hill's and ridge's `height` and a basin's `depth` are relative and stay. Site parts are local to their site and do not move.
+
+`check(template, roles)` collects every error without building a game: the footprint is at most 64 cells; every feature point, site `at` and join `at` lies inside it and a join on its named edge; site ids are unique; the terrain and each site build at cell `[0, 0]`, height 0; every road is drivable; the terrain has no walls.
+
 ## Terrain
 
 `director.terrain {spec, prefix?, apply?}` (`director/terrain.rs`, `api/director.rs`) turns a small spec into live terrain patches ([`world.patch.set`](../../extensions/agent/agent-api-edit.md#live-terrain-patches)) so the Director can lay out a place. It is the owner's and the Director's session's (`scope::OWNER_ONLY`, `scope::DIRECTOR_ADMITTED`).
 
-Without `apply` it builds and answers `{report, patches: [{id, at, z0, min, max}]}` and touches no game. With `apply: true` it needs the paired game: it reads the epoch from `edit.map`, reads the level's ground over the cells' bounding box at 1 wu when the game lists `world.ground` (otherwise the place is not blended), builds, sends the patches 16 a call and answers also `{applied, ground, game: [replies]}`. A patch is one 32 wu lattice cell; its id is `<prefix>:<i>,<j>` (default prefix `terrain`).
+Without `apply` the builder returns `{report, patches: [{id, at, z0, min, max}]}` without contacting a game. Each patch covers one 32 wu lattice cell and has the id `<prefix>:<i>,<j>` (default prefix `terrain`).
+
+With `apply: true` the builder reads the paired game’s epoch from `edit.map`. If the game lists `world.ground`, the builder samples the level alone at 1 wu across the bounding box in tiles of up to 65 × 65 samples, with a limit of 262,144 samples in total. Otherwise it skips blending. It sends up to 16 patches per call and includes `{applied, ground, game: [replies]}` in the result.
 
 One height function `h(x, y) = base + amplitude * fbm(seed, x / scale, y / scale, octaves)` (with `relief.ridged`, `1 - |fbm|` in place of the fbm; with `relief.warp`, the sample point first moves by up to `warp * scale / 2` along a second noise) (`forge_shapes::noise`, the same bits on every host), then the features in order, gives every sample of every patch, so shared edges match by construction. Within `blend` wu of the outer boundary of the cell set (a side no other cell of the spec shares, as the distance to that boundary) the height eases to the level's ground minus a quarter of a wu: `lerp(ground - 0.25, h, smoothstep(d / blend))`, but only where that is a join a player could cross.
 
@@ -379,10 +586,9 @@ h2 studio director.site '{"prefix":"outpost","apply":true,"spec":{
 
 ## Not verified
 
-
-- A run against a real paired game (the loop is tested on a scripted game link and a fake Rush runner).
-- `director.site` with `apply` against a real game: it is tested on a scripted game link; the live ground and `world.instances` replies are assumed from the docs.
-- `director.terrain` with `apply` against a real game: it is tested on a scripted game link, and the game side of `world.ground` (its params and the reply `{at, step, size, z}`) is assumed from the builder's reader.
+- Whether a human player can recognise the pilot's response, exploit it and influence the next plan without reading the trace.
+- Consistent performance through live reveals and recovery after the player's death during an encounter.
+- Firefight against a real paired game and Rush session together.
 - The replay page in a browser with a video: its output was read as HTML and its page script run against a stub of the page, with no video element.
 - `rush session read --json` for a Codex session and the shape of a tool call's arguments and result.
 - Claude as the Director's agent: its permission mode is unset and a clean-environment session may reach no Claude login.

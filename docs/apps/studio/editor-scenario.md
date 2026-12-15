@@ -388,7 +388,7 @@ the shared controls (`ui/new_map_dialog.rs`):
 |---|---|
 | **Name** | the map's title; the line under the starters says where it is made (`maps/<name>/`) |
 | **Kind** | **Multiplayer** or **Campaign**, with a line of what it makes |
-| **Starter** | one tile for each starter `map.templates` lists, under the same names (**Courtyard**, **Empty**, **Weapon range**); the one picked says what it is and what a map made from it holds for the kind picked |
+| **Starter** | one tile for each starter `map.templates` lists, under the same names (**Courtyard**, **Empty**, **Weapon range**, **Incursion**), three a row; the one picked says what it is and what a map made from it holds for the kind picked |
 | **Cancel** and **Build map** | **Build map** is off until the name is a map name and the base map is there, and its tooltip says which |
 
 Studio builds Halo 2 maps as a derived package that opens ready to play
@@ -413,13 +413,14 @@ paired game after the write, and any game sees it with its watcher
 
 The dialog shows the chosen starter's description and what its map holds (spawns, the modes it starts, flags and equipment), so the map's playable state is known before Build; `map.templates` lists the same.
 
-The template is data, not code: `content/new-map/courtyard.yaml` (and `empty.yaml`, a floor plate alone, and `range.yaml`, below). Its `structure` is a block-out document ([blockout.md](blockout.md)); its `pieces` are crates.
+The template is data, not code: `content/new-map/courtyard.yaml` (and `empty.yaml`, a floor plate alone, `range.yaml` and `incursion.yaml`, below). Its `structure` is a block-out document ([blockout.md](blockout.md)); its `pieces` are crates.
 
 | Template | Is |
 |---|---|
 | `courtyard` (default) | a walled yard with a ramp, a platform, two pillars and three cover crates; every retail mode starts |
 | `empty` | a floor plate under the sky; every retail mode starts |
 | `range` | the weapon range: a lit floor 20 u wide and 61 u long with low side walls, a waist-high bench across the lane 2 u ahead of the spawn with every multiplayer weapon of the base laid on it 0.6 u apart, target walls and pillars at 10, 25 and 45 u, four cover crates and a Warthog at the far end. Slayer starts (it claims no other mode). `h2 vr --range` builds it with no Studio and serves it for its base's level ([vr-head-look.md](../../extensions/game/vr-head-look.md#the-weapon-range)) |
+| `incursion` | Incursion's scenario: a start pad 12.8 u square under the sky and nothing else built, in a [play volume](#the-play-volume) of 42 by 14 cells of 32 u for ground laid live as terrain patches (`world.patch.set`, [agent-api-edit.md](../../extensions/agent/agent-api-edit.md)). 8 respawns, a battle rifle and a Warthog on the pad; Slayer starts (it claims no other mode). It keeps a Ghost, a Scorpion, the base's sky and three ground shaders of the base |
 
 | Step | What it makes | Code |
 |---|---|---|
@@ -437,10 +438,74 @@ The template is data, not code: `content/new-map/courtyard.yaml` (and `empty.yam
 A new map plays from its tags as they are: the Game tab starts it by name with
 no package or build step ([game-view.md](game-view.md), "Which level the game opens").
 
+**Played with no Studio.** `h2 play --level incursion` builds the starter
+over the disc with the same `starter_map::build` as Studio's `map.new`.
+`crates/apps/cli/src/starter_serve.rs` saves the map as
+`<data>/incursion-map/coagulation.map` beside a stamp of the build version,
+template and disc. A matching stamp skips the build. `H2_MAP_DIR` serves
+that directory for the base level. A pre-existing override or failed build
+stops the launch.
+
+The default game starts one human on a private loopback System Link host.
+It plays Team Slayer with unlimited lives, no time or score limit and
+friendly fire off. The driver and defenders start each life with the same
+battle rifle as the pad pickup, including defenders who join during play.
+The drive starts without defenders, and only
+[Incursion encounters](../../extensions/agent/agent-api-sim.md#incursion-encounters)
+request patrols.
+
+`--endless` keeps these defaults, including on `h2 lab run --level incursion --serve`.
+An explicit variant or time limit follows the normal level boot.
+`h2 run` and `h2 serve` with `H2_LEVEL=incursion` build the same map
+without the private host or variant ([switches.md](../../runtime/switches.md)).
+
 The pieces are the Forge block-out set, so the map is edited later with
 the same pieces. A piece that does not install, a tag the template names
 that the base lacks, or a mode it does not cover stops the build and
 names the gap.
+
+#### The play volume
+
+A template may say where things can be beyond its built faces, and keep tags of its base that no placement names:
+
+| Field | Is | Code |
+|---|---|---|
+| `volume: {min, max}` | a box in world units joined with the structure's world box. Every spawn, flag, item, start, squad and crate is inside it, or the template is refused | `starter_map::template::Volume`, `content_kit::stage::kit::world_box` |
+| `multiplayer.sky` | sky tag path on the multiplayer base. A sky in the structure's mood takes precedence. Campaign uses a different base and ignores this field | `Template::sky_for` |
+| `multiplayer.keep` | tags of the base as `<group>:<path>`, each a root of the closure: in the map with all it reaches though nothing places it. A tag the base lacks stops the build by name | `Multiplayer::kept`, `starter_map::build::place` |
+| `multiplayer.roles` | a ground role (`ground.grass`) to the base `shad` it draws with; each is kept like `keep`. A role with no entry has no shader on the base | `Multiplayer::role` |
+
+Omitted fields leave the build key unchanged (`the_other_templates_have_no_volume_and_keep_nothing`).
+
+Why a volume. The collision BSP's space outside the brushes is open leaves of the map's one cluster (`collision_build`), so a point off the built faces has a location. Havok's world is the structure's world box (`sbsp +0x1ec`) grown by 64 u, and a body that leaves it is deleted (E, [geometry.md](../../games/h3/geometry.md#world-bounds)). Without a volume that box is the faces' box and 1 u (`WORLD_MARGIN`): on `empty` a body lives within about 75 u of the origin.
+
+The fixed level body has its own bounds. Havok reads the extrema of the
+collision vertices at `0x1eed40`. For a template with a volume,
+`content_kit::stage::kit::extend_level_shape` adds the two opposite
+corners of the joined box as vertices unused by any edge. A body over a
+live patch can then pair with the level anywhere in the volume, with no
+extra floor or walls in the collision mesh.
+
+Incursion's volume, lattice cells of 32 u with the pad at the origin:
+
+| Axis | Volume | Cells | Bodies live to |
+|---|---|---|---|
+| x | -32 to 1312 | -1 to 40 | -96 to 1376 |
+| y | -224 to 224 | -7 to 6 | -288 to 288 |
+| z | -32 to 160 | | -96 to 224 |
+
+Forty cells east of the pad hold five places of eight by six cells end to end; seven cells to each side let a place sit a place's depth north or south of the line. z holds a patch's 128 u of relief above the pad's plane with 32 u of air, and 32 u below it.
+
+| Not built for ground laid live | Effect |
+|---|---|
+| No kill volume | a fall off the laid ground ends at z -96, where Havok deletes the body |
+| No vehicle ceiling | a flying vehicle leaves through the top of the world and is deleted |
+| No pathfinding | AI on a patch fights from where it stands |
+| No lightmap off the pad | an object there takes the sky's lights or the default |
+| No reader of `roles` | a patch names its shader itself (`shad:<tag path>`) |
+| Forge | a Forge session's bounds are the cluster's, the pad's |
+
+The findings and the open points are in [notes/2026-12-14-incursion-scenario.md](notes/2026-12-14-incursion-scenario.md).
 
 **Where a tag-workspace project plugs in.** The base's tags come through
 `tags::repo::TagSource`. A disc map is `starter_map::build` over a

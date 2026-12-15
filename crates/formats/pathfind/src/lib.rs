@@ -13,6 +13,7 @@
 //! ```
 pub mod build;
 pub mod compare;
+pub mod corridor;
 pub mod generate;
 pub mod geom;
 pub mod merge;

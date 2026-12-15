@@ -39,6 +39,35 @@ pub fn register() {
     handle().publish(kit::hidden());
 }
 
+/// The Incursion host owns the objective panel on its unscripted private
+/// variant. Free choice shows both controls until the player secures one.
+pub fn incursion(
+    text: &str,
+    player: Option<[f32; 3]>,
+    at: [f32; 3],
+    alternative: Option<[f32; 3]>,
+    meter: Option<(i32, i32)>,
+) {
+    let h = handle();
+    let points = [Some(at), alternative];
+    h.publish(kit::values(&View {
+        text: Some(text.to_owned()),
+        marks: points
+            .into_iter()
+            .flatten()
+            .map(|point| Mark {
+                kind: MarkKind::Attack,
+                metres: player.map(|from| metres(from, point)),
+            })
+            .collect(),
+        meter,
+        ..View::default()
+    }));
+    for (id, point) in kit::NAVS.into_iter().zip(points) {
+        h.navpoint_at(id, point);
+    }
+}
+
 /// Hides the HUD for every local user.
 pub fn clear() {
     let h = handle();

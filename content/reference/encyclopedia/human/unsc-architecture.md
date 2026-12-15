@@ -3,7 +3,7 @@ title: UNSC and human architecture
 faction: human
 kind: architecture
 summary: How human buildings, stations and bases are shaped in the Bungie-era games: functional, modular, industrial, with a civic city layer.
-see_also: [cairo-station, new-mombasa, unsc-materials, unsc-signage, unsc-lighting, earth-2552, civilian-life, forerunner-overview]
+see_also: [cairo-station, new-mombasa, unsc-materials, unsc-signage, unsc-lighting, earth-2552, civilian-life, forerunner-overview, human-expeditions, encounters-in-section]
 cards: []
 sources:
   - {title: "The Art of Halo: Creating a Virtual World", author: "Eric S. Trautmann", date: "2004", url: "https://www.goodreads.com/book/show/136183.The_Art_of_Halo"}
