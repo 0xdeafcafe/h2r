@@ -2922,25 +2922,36 @@ impl App {
     /// the map (`edit_target::tally`), not the lines asked for: a patch its
     /// guard skips, that is off or that misses the map is named as not
     /// saved.
+    /// Lines from before another package was chosen are looked for in the
+    /// package they were written to (`App::earlier_tally`) and named there;
+    /// the new target is never said to hold them.
     fn save_to_edit_target(&mut self, id: &str) {
         let mut held = Vec::new();
         let mut missed = Vec::new();
+        let mut elsewhere = Vec::new();
         let map = self.session.map_name().unwrap_or("the map").to_owned();
         match self.journal_edit_lines() {
             Ok(j) => {
                 match self.target_tally(id, &map) {
                     Ok(t) => {
                         if t.applied > 0 {
-                            held.push(if t.applied == 1 {
-                                "1 tag edit".to_owned()
-                            } else {
-                                format!("{} tag edits", t.applied)
-                            });
+                            held.push(edit_target::tag_edits(t.applied));
                         }
                         missed.extend(t.skipped);
                     }
                     Err(e) => missed.push(format!("the tag edits ({e})")),
                 }
+                // Lines from before the target was chosen stay in the
+                // package they were written to: named there, checked there.
+                let (earlier, lost) = self.earlier_tally(id, &map);
+                for (pkg, n) in earlier {
+                    if pkg == id {
+                        held.push(edit_target::tag_edits(n));
+                    } else {
+                        elsewhere.push(format!("{pkg} holds {} made before edits went to {id}", edit_target::tag_edits(n)));
+                    }
+                }
+                missed.extend(lost);
                 if !j.held {
                     missed.push(match j.skipped.first() {
                         Some(why) => format!(
@@ -2963,12 +2974,17 @@ impl App {
             self.push_geometry_changes();
         }
         let beyond = self.session.edits_beyond_lines();
+        let mut said = Vec::new();
+        if !held.is_empty() {
+            said.push(format!("saved {} in {id}", held.join(" and ")));
+        }
+        said.extend(elsewhere);
         if beyond.is_empty() && missed.is_empty() {
             self.session.mark_saved();
-            return self.info(if held.is_empty() {
-                format!("{id} holds every edit of {map}")
+            return self.info(if said.is_empty() {
+                format!("{map} has no edits to save")
             } else {
-                format!("saved {} in {id}", held.join(" and "))
+                said.join("; ")
             });
         }
         let mut not = missed;
@@ -2979,7 +2995,7 @@ impl App {
             ));
             self.offer_export();
         }
-        let wrote = if held.is_empty() { String::new() } else { format!("saved {} in {id}. ", held.join(" and ")) };
+        let wrote = if said.is_empty() { String::new() } else { format!("{}. ", said.join("; ")) };
         self.error(format!("{wrote}Not saved: {}", not.join("; ")));
     }
 

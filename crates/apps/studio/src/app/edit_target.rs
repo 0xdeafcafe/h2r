@@ -15,6 +15,8 @@
 //! Choosing another package writes nothing: the lines the document held
 //! until then belong to the earlier package (`EditState::base`), and the
 //! new target gets only what changes after the switch.
+//! Save looks for those earlier lines in the packages they were written
+//! to, names where they are, and counts one no package holds as not saved.
 //!
 //! Without a target, edits to the map's tags go to the local package
 //! `scratch` (`App::patch_package`), made on the first write and named in
@@ -23,7 +25,7 @@
 //! in the picker, and the agent API answers `NO_TARGET` for those.
 use std::collections::{BTreeMap, BTreeSet};
 
-use ::workspace::TagEdit;
+use ::workspace::{SetLine, TagEdit};
 use ::workspace::patches::{Patch, Receipt};
 use content::package::{MapScope, Maps};
 
@@ -77,6 +79,9 @@ pub struct EditState {
     /// The lines the document held when edits began going to `for_pkg`:
     /// an earlier package's, so they are not copied into this one.
     base: Vec<TagEdit>,
+    /// The packages the journal wrote to before `for_pkg`, oldest first:
+    /// where Save looks for the lines of `base`.
+    earlier: Vec<String>,
     /// The document's lines at the last journal.
     last: Vec<TagEdit>,
     /// The map's tag document the journal is for.
@@ -146,18 +151,45 @@ pub fn slug_of(name: &str) -> String {
 /// The lines of `now` that are not in `base` as they are: a field set again
 /// to another value counts, one still at `base`'s value does not.
 fn lines_since(now: &[TagEdit], base: &[TagEdit]) -> Vec<TagEdit> {
-    let in_base = |tag: &str, l: &::workspace::SetLine| {
-        base.iter()
-            .filter(|b| b.tag == tag)
-            .flat_map(|b| b.set.iter())
-            .any(|b| b.path == l.path && b.value == l.value)
-    };
     now.iter()
         .filter_map(|e| {
-            let set: Vec<_> = e.set.iter().filter(|l| !in_base(&e.tag, l)).cloned().collect();
+            let set: Vec<_> = e.set.iter().filter(|l| !in_lines(base, &e.tag, l)).cloned().collect();
             (!set.is_empty()).then(|| TagEdit { set, ..e.clone() })
         })
         .collect()
+}
+
+/// Whether `lines` set `l`'s field of `tag` to `l`'s value.
+fn in_lines(lines: &[TagEdit], tag: &str, l: &SetLine) -> bool {
+    lines
+        .iter()
+        .filter(|b| b.tag == tag)
+        .flat_map(|b| b.set.iter())
+        .any(|b| b.path == l.path && b.value == l.value)
+}
+
+/// Whether a patch of `list` that `receipt` applies on `map` sets `l`'s
+/// field of `tag` to `l`'s value.
+fn applies(list: &[Patch], receipt: &Receipt, map: &str, tag: &str, l: &SetLine) -> bool {
+    let Some(on_map) = receipt
+        .maps
+        .iter()
+        .find(|(m, _)| m.eq_ignore_ascii_case(map))
+        .map(|(_, r)| r)
+    else {
+        return false;
+    };
+    list.iter().any(|p| {
+        p.on
+            && p.tag == tag
+            && on_map.applies.contains(&p.id)
+            && p.set.iter().any(|x| x.path == l.path && x.value == l.value)
+    })
+}
+
+/// "1 tag edit", "3 tag edits".
+pub(super) fn tag_edits(n: usize) -> String {
+    if n == 1 { "1 tag edit".to_owned() } else { format!("{n} tag edits") }
 }
 
 /// The lines of `list` the document wrote (`owns`, by tag and field path),
@@ -217,6 +249,52 @@ impl App {
         let owned = &self.edits.owned;
         let owns = |tag: &str, path: &str| owned.contains(&(tag.to_owned(), path.to_owned()));
         Ok(tally(&list, &owns, &receipt, map))
+    }
+
+    /// The document's lines from before edits went to package `id`
+    /// (`EditState::base`, still at the value they had then), each looked
+    /// for in `id` and the packages the journal wrote to before, newest
+    /// first: `(package, lines)` for those a package holds and its build
+    /// applies on `map`, and each line no package holds. Choosing another
+    /// package writes nothing, so Save checks these where they were written
+    /// rather than counting the new target as holding them.
+    pub(super) fn earlier_tally(&mut self, id: &str, map: &str) -> (Vec<(String, usize)>, Vec<String>) {
+        let base = &self.edits.base;
+        let before: Vec<(String, SetLine)> = self
+            .edits
+            .last
+            .iter()
+            .flat_map(|e| {
+                e.set
+                    .iter()
+                    .filter(move |l| in_lines(base, &e.tag, l))
+                    .map(move |l| (e.tag.clone(), l.clone()))
+            })
+            .collect();
+        if before.is_empty() {
+            return (Vec::new(), Vec::new());
+        }
+        let mut homes = vec![id.to_owned()];
+        homes.extend(self.edits.earlier.iter().rev().filter(|p| *p != id).cloned());
+        let read: Vec<(String, Vec<Patch>, Receipt)> = homes
+            .into_iter()
+            .filter_map(|p| self.patches_receipt(&p).ok().map(|(list, r)| (p, list, r)))
+            .collect();
+        let mut held: Vec<(String, usize)> = Vec::new();
+        let mut missed = Vec::new();
+        for (tag, l) in &before {
+            match read.iter().find(|(_, list, r)| applies(list, r, map, tag, l)) {
+                Some((p, ..)) => match held.iter_mut().find(|(h, _)| h == p) {
+                    Some((_, n)) => *n += 1,
+                    None => held.push((p.clone(), 1)),
+                },
+                None => missed.push(format!(
+                    "{} of {tag}, made before edits went to {id}: no package it was written to holds it for {map}",
+                    l.path
+                )),
+            }
+        }
+        (held, missed)
     }
 
     /// Make edits go to the edit target: the Studio's setting.
@@ -360,8 +438,10 @@ impl App {
             // Choosing a package changes only where later edits go: what
             // the document held until now is the earlier package's, and
             // nothing already in this one is the document's to take out.
-            if self.edits.for_pkg.is_some() {
+            if let Some(old) = self.edits.for_pkg.take() {
                 self.edits.base = std::mem::take(&mut self.edits.last);
+                self.edits.earlier.retain(|p| *p != old);
+                self.edits.earlier.push(old);
             }
             self.edits.owned.clear();
             self.edits.for_pkg = Some(id.clone());
@@ -409,6 +489,7 @@ impl App {
             self.edits.rev = self.tags.for_rev;
             self.edits.owned.clear();
             self.edits.base.clear();
+            self.edits.earlier.clear();
             self.edits.last.clear();
         }
         let now = edit_lines::of_doc(&self.tags);

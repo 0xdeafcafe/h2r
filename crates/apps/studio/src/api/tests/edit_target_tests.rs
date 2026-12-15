@@ -306,3 +306,37 @@ fn save_names_an_edit_the_package_does_not_apply() {
     assert!(!said.contains("saved 1 tag edit"), "{said}");
     assert!(app.doc_dirty(crate::app::Doc::Map));
 }
+
+/// Choosing another package writes nothing, so Save after the switch
+/// names the package the earlier edit went to, never the new target as
+/// holding it; and with that edit gone from it, the edit is not saved.
+#[test]
+fn save_after_a_switch_names_where_earlier_edits_are() {
+    let switch = |app: &mut App| {
+        package_doc::new(&app.data_root(), "other", "Other").unwrap();
+        app.dispatch(Action::ChooseEditTarget(crate::app::EditChoice::Existing("other".into())));
+        assert_eq!(app.edit_target().as_deref(), Some("other"));
+    };
+    let said = |app: &App| app.status().map(|s| s.text().to_owned()).unwrap_or_default();
+
+    let t = Temp::new("edit-switch-save");
+    let mut app = open(&t, true);
+    api_set_speed(&mut app, 4.0).unwrap();
+    switch(&mut app);
+    app.dispatch(Action::Save);
+    let s = said(&app);
+    assert!(s.contains("mine holds 1 tag edit") && !s.contains("other holds every edit"), "{s}");
+    assert!(!app.doc_dirty(crate::app::Doc::Map), "{s}");
+    assert!(!read(&app.data_root().join("packages/other/patches.yaml")).contains("speed"));
+
+    // The earlier package no longer holds the edit: Save says so.
+    let t = Temp::new("edit-switch-lost");
+    let mut app = open(&t, true);
+    api_set_speed(&mut app, 4.0).unwrap();
+    switch(&mut app);
+    app.patches_write("mine", &[]).unwrap();
+    app.dispatch(Action::Save);
+    let s = said(&app);
+    assert!(s.contains("Not saved") && s.contains("speed"), "{s}");
+    assert!(app.doc_dirty(crate::app::Doc::Map), "{s}");
+}
