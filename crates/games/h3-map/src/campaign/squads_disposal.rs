@@ -2,11 +2,14 @@
 use super::*;
 use crate::campaign::{scripts::Program, transition::Warehouse};
 
+/// The dormant script that marks earlier groups disposable as the route advances.
 pub const SCRIPT: &str = "gs_disposable_ai";
 
 /// A positive control value releases the listed groups in order.
 pub struct Step {
+    /// The short control global the step waits on to exceed zero, such as `g_wh_obj_control`.
     pub control: &'static str,
+    /// Squad group indices and names the step passes to `ai_disposable`.
     pub groups: Vec<(usize, &'static str)>,
 }
 

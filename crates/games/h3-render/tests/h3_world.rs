@@ -1396,7 +1396,7 @@ fn h3_world_the_batch_block_carries_a_halograms_overlay_warp_and_scope_blur() {
 /// The blended pixel by its ucode: glass's alpha is the albedo's plus the
 /// Fresnel curve and bias, saturated, and pre-multiplied alpha scales
 /// the colour by it; the halogram writes its glow faded from edge to
-/// centre and alpha 0; an alpha-blended material its albedo's alpha.
+/// centre. An alpha-blended material keeps its albedo's alpha.
 #[test]
 fn h3_world_the_blended_pixel_follows_the_ucode() {
     use reference::{PixelBlend, blended, edge_fade, glass_alpha, ucode_pow};
@@ -1421,6 +1421,8 @@ fn h3_world_the_blended_pixel_follows_the_ucode() {
     assert_eq!(alpha, 0.0);
     let want = reference::to_screen(0.4 * 0.5);
     assert!(colour.iter().all(|c| (c - want).abs() < 1e-5), "the diffuse is not drawn, the fade takes |N.V|");
+    let snow = PixelBlend { mode: 3, ..halogram };
+    assert_eq!(blended(&snow, [0.7; 3], [0.4; 3], 1.0), (colour, 0.2));
 
     let alpha_blend = PixelBlend { mode: 3, albedo_alpha: 0.6, n_dot_v: 1.0, glass: None, halogram: None };
     assert_eq!(blended(&alpha_blend, [0.2; 3], [0.1; 3], 1.0).1, 0.6);

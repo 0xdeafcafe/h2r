@@ -1206,6 +1206,7 @@ pub const SUN_RECEIVE_BINDINGS: [u32; 3] = [0, 1, 2];
 /// fraction and `strength` the live sun's scale. The diffuse is ambient
 /// plus direct, and only the direct part takes the shadow. A negative
 /// share means the fitted key already includes the live strength.
+#[cfg(test)]
 pub fn sun_receive_factor(share: f32, facing: f32, lit: f32, strength: f32) -> f32 {
     if share == 0.0 {
         return 1.0;
@@ -1228,7 +1229,7 @@ pub fn sun_receive_factor(share: f32, facing: f32, lit: f32, strength: f32) -> f
 /// is the sun's to shadow: `share` is scaled by how much the face turns to
 /// the sun (the geometric normal, toward the eye, against the sun), so a
 /// face the sun does not reach keeps its whole diffuse, its ambient
-/// ([`sun_receive_factor`] is the same arithmetic on the CPU). The
+/// (`sun_receive_factor` is the same arithmetic on the CPU). The
 /// derivatives are taken before the early return, so the call may sit in
 /// uniform control flow whatever `share` is.
 pub fn sun_receive_wgsl() -> String {

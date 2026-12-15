@@ -305,6 +305,11 @@ pub(crate) fn read_with_attachments<R: Read + Seek>(
     let buffers = if datum != u32::MAX && zone.resources.get(index).is_some_and(h3_map::resource::ResourceEntry::is_vacant)
         && let Some(resources) = &set.resources
     {
+        // A vacant slot has no definition to corroborate a zero checksum.
+        // Stripped segments below retain that independent check.
+        if int(r, "import_info_checksum")? == 0 {
+            return Err(invalid(format!("{path}: vacant geometry resource {index} without an import checksum")));
+        }
         let rows = resources.model_geometry(&path, &tag)?;
         indexed_buffers(&path, index, &rows, None, &mut out.losses)?
     } else {

@@ -75,7 +75,7 @@ pub fn ask() {
 /// Whether this plan measures the casters' meshes; counts one plan off a
 /// request's [`ASK_PLANS`].
 pub fn asked() -> bool {
-    ASKED.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1)).is_ok()
+    ASKED.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1)).is_ok()
 }
 
 /// The stage planned `snapshot`.

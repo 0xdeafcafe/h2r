@@ -165,7 +165,7 @@ fn layout(r: &Struct) -> Option<Layout> {
     }
     let checksum = r.int("import_info_checksum")?;
     let meshes = r.block("meshes")?;
-    if checksum == 0 || meshes.is_empty() {
+    if meshes.is_empty() {
         return None;
     }
     // Node string IDs relocate too. Keep the whole hierarchy and the
@@ -236,7 +236,8 @@ impl<R: Read + Seek> ResourceIndex<R> {
     }
 
     /// Raw render_geometry candidates for missing model data. The converter
-    /// must compare the complete decoded buffers of all returned candidates.
+    /// must compare all stream hashes, and the local resource definition
+    /// when the import checksum is zero.
     pub fn model_geometry(&self, name: &str, tag: &Tag) -> Result<Vec<(String, ResourceData)>> {
         if Some(tag.def.code) != FourCc::new("mode") {
             return Err(Error::Invalid(format!("{name}: expected a render model")));
