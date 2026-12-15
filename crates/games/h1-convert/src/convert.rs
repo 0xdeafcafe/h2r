@@ -643,8 +643,15 @@ impl Prepared {
         let wgeo = level_geo::entry::write(&level, None)
             .map_err(|e| Error::no_rebuild(&self.h1_name, "structure", format!("the wgeo tag: {e}")))?;
         set.add_group(map::FourCC(level_geo::wgeo::GROUP), None, None);
+        // At the BSP's path: a build from the store reaches it as the
+        // BSP's companion (`tags::repo::companion`), as no field names it.
+        let path = set
+            .slots
+            .get(self.sbsp.index())
+            .and_then(|s| s.name.clone())
+            .ok_or_else(|| Error::no_rebuild(&self.h1_name, "structure", "the wgeo tag: the BSP has no name to share"))?;
         let id = wgeo
-            .add_to(set, &scenario_path(&self.h1_name))
+            .add_to(set, &path)
             .map_err(|e| Error::no_rebuild(&self.h1_name, "structure", format!("the wgeo tag: {e}")))?;
         Ok((section, structure.checksum, Some(id)))
     }
