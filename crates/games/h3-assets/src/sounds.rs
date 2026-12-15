@@ -43,7 +43,7 @@ pub const BLOCK_FRAMES: usize = 64;
 /// (`audio::adpcm`), the payload (`h1_assets::sounds`) or the tag layout
 /// (`h1_store::Built`). The import's sound memo keys on it, not on the
 /// import's converter version, so a sound met again is not decoded again
-/// (docs/games/h3/import.md, "Sound memo").
+/// (docs/games/h3/import.md, "Sound and bitmap memos").
 pub const OUTPUT_VERSION: u32 = 1;
 
 const SND: FourCC = FourCC(*b"snd!");

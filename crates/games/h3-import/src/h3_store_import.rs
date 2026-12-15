@@ -61,12 +61,13 @@ use crate::h3_store_level::{self, LevelInputs, LevelStep};
 use crate::h3_store_losses::{self, Loss};
 use crate::h3_store_maps::Maps;
 use crate::h3_store_packs::{PackFiles, Written};
-use crate::h3_store_sound_memo::{SoundMemo, SoundReceipt};
+use crate::h3_store_memo::{Memo, Receipt};
 
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
-/// A sound's bytes have their own version, `h3_assets::sounds::OUTPUT_VERSION`
-/// (the sound memo, `h3_store_sound_memo`): raise that one when they change.
+/// Sounds and bitmaps have their own output versions,
+/// `h3_assets::sounds::OUTPUT_VERSION` and `h3_assets::bitmaps::OUTPUT_VERSION`
+/// (their memos, `h3_store_memo`): raise those when their bytes change.
 /// Rebuild Covenant scenarios with movable crash debris bound to crate placements.
 /// Score rows draw Halo 3's unfilled meter as a backing under the fill.
 /// The empty shield's glow is drawn, pulsed by the walk.
@@ -301,7 +302,7 @@ pub struct SoundStep {
 }
 
 impl SoundStep {
-    fn record(&mut self, key: TagKey, outcome: &Outcome, receipt: &SoundReceipt) {
+    fn record(&mut self, key: TagKey, outcome: &Outcome, receipt: &Receipt) {
         self.sounds.add(outcome);
         self.bytes += receipt.bytes;
         self.longest_ms = self.longest_ms.max(receipt.longest_ms);
@@ -497,10 +498,12 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
     let mut active: Option<Gameplay> = None;
     let mut glyphs = WeaponGlyphs::start(r.data, r.force);
     let mut run = Run::default();
-    // What each sound converted to, from earlier imports (h3_store_sound_memo).
+    // What each sound converted to, from earlier imports (h3_store_memo).
     let halo3_dir = root.join(Game::Halo3.dir());
-    run.sound_memo = SoundMemo::load(&halo3_dir, r.force);
+    run.sound_memo = Memo::load(&halo3_dir, r.force);
     run.cast = CastReceipts::load(&halo3_dir, &version, r.force);
+    run.bitmap_memo = Memo::load_bitmaps(&halo3_dir, r.force);
+    run.disc = disc_identity(r);
     let mut maps = each_map(r.maps, say, |stem, say| {
         let source = select_source(&list, stem)?;
         if active.as_ref().is_none_or(|g| g.level != source.level) {
@@ -612,7 +615,10 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
         say(format!("{}: not written: {e}", run.cast.file.display()));
     }
     if let Err(e) = run.sound_memo.save(&halo3_dir) {
-        say(format!("{}: not written: {e}", halo3_dir.join(crate::h3_store_sound_memo::FILE).display()));
+        say(format!("{}: not written: {e}", halo3_dir.join(crate::h3_store_memo::FILE).display()));
+    }
+    if let Err(e) = run.bitmap_memo.save(&halo3_dir) {
+        say(format!("{}: not written: {e}", halo3_dir.join(crate::h3_store_memo::BITMAP_FILE).display()));
     }
     run.timings.add("store commit", committing.elapsed());
     let log = root.join(Game::Halo3.dir()).join("import.log");
@@ -792,7 +798,7 @@ fn shared_cast(
             keys
         } else {
             let mut variants = BTreeMap::new();
-            bitmaps(store, &source, &mut set, &mut report, &mut run.memo, &mut variants)?;
+            bitmaps(store, &source, &mut set, &mut report, &mut run.memo, &mut run.bitmap_memo, run.disc.as_ref(), &mut variants)?;
             sounds(store, &source, &mut set, &mut report, &mut variants, &mut run.sound_memo);
             &report.sounds.stored
         };
@@ -886,7 +892,11 @@ struct Run {
     /// The default bitmaps already met: `None` stored, `Some(why)` left out
     /// with no pixels. A map meeting one again counts it and skips the decode.
     memo: BTreeMap<String, Option<String>>,
-    sound_memo: SoundMemo,
+    sound_memo: Memo,
+    /// What each bitmap converted to, from earlier imports of this disc.
+    bitmap_memo: Memo,
+    /// The disc's identity ([`disc_identity`]): `None` keeps no bitmap receipts.
+    disc: Option<[u8; 32]>,
     /// The shared cast sources exported already ([`CastReceipts`]).
     cast: CastReceipts,
     /// Each map's lightmaps and texture packs, built after the tags.
@@ -1391,7 +1401,7 @@ fn import_map(r: &Request, shared: &Shared, store: &mut Store, glyphs: &mut Weap
     let mut report = MapReport { stem: source.stem.clone(), ..MapReport::default() };
     let t = Instant::now();
     let mut variants = BTreeMap::new();
-    bitmaps(store, &source, &mut set, &mut report, &mut run.memo, &mut variants)?;
+    bitmaps(store, &source, &mut set, &mut report, &mut run.memo, &mut run.bitmap_memo, run.disc.as_ref(), &mut variants)?;
     run.timings.add("bitmaps", t.elapsed());
     let t = Instant::now();
     sounds(store, &source, &mut set, &mut report, &mut variants, &mut run.sound_memo);
@@ -1598,13 +1608,18 @@ fn say_losses<'a>(root: &Path, reports: impl Iterator<Item = &'a MapReport>, ver
     }
 }
 
-/// Every `bitm` of the map, through `h3_assets::store::to_store`.
+/// Every `bitm` of the map, through `h3_assets::store::to_store`; one met
+/// in an earlier import of this disc is put from the bitmap memo
+/// (`receipts`, keyed by [`bitmap_fingerprint`] under `disc`).
+#[allow(clippy::too_many_arguments)]
 fn bitmaps<R: std::io::Read + std::io::Seek>(
     store: &mut Store,
     source: &Source,
     set: &mut h3_map::resource::MapSet<R>,
     report: &mut MapReport,
     memo: &mut BTreeMap<String, Option<String>>,
+    receipts: &mut Memo,
+    disc: Option<&[u8; 32]>,
     variants: &mut BTreeMap<TagKey, String>,
 ) -> Result<()> {
     let play = set.main.play().context("the map's play tag")?;
@@ -1629,12 +1644,39 @@ fn bitmaps<R: std::io::Read + std::io::Seek>(
             }
             continue;
         }
-        let mut ctx = Ctx { sink: &mut sink, set: &mut *set, play: &play, zone: &zone, pages: &mut pages };
+        // A bitmap an earlier import of this disc converted is put from
+        // its receipt, not decoded (h3_store_memo).
+        let fp = disc.map(|d| bitmap_fingerprint(d, &source.stem, &name));
+        if let Some(fp) = fp
+            && let Some(receipt) = receipts.serves(&fp)
+            && let Ok(Some((outcome, again))) = receipt.reuse(&mut sink, &bitmap_key(&name))
+        {
+            if shared_default && matches!(outcome, Outcome::New | Outcome::Reused { variant: None }) {
+                memo.insert(name.clone(), None);
+            }
+            report.bitmaps.add(&outcome);
+            if let Some(again) = again {
+                receipts.extend(vec![(fp, again)]);
+            }
+            continue;
+        }
+        let mut recorded = Recorded { inner: &mut sink, receipts: Vec::new() };
+        let mut ctx = Ctx { sink: &mut recorded, set: &mut *set, play: &play, zone: &zone, pages: &mut pages };
         let done = catch_unwind(AssertUnwindSafe(|| h3_assets::store::to_store(&mut ctx, id)));
+        let put = std::mem::take(&mut recorded.receipts);
         match done {
             Ok(Ok(stored)) => {
                 if shared_default && matches!(stored.outcome, Outcome::New | Outcome::Reused { variant: None }) {
                     memo.insert(name.clone(), None);
+                }
+                // One tag put, under the bitmap's key: its receipt.
+                if let Some(fp) = fp
+                    && stored.outcome != Outcome::DiscWins
+                    && put.len() == 1
+                    && put[0].key == stored.key
+                    && receipts.has_room(0)
+                {
+                    receipts.extend(put.into_iter().map(|r| (fp, r)).collect());
                 }
                 report.bitmaps.add(&stored.outcome)
             }
@@ -1656,6 +1698,50 @@ fn bitmaps<R: std::io::Read + std::io::Seek>(
     Ok(())
 }
 
+/// A [`Sink`] that keeps a [`Receipt`] of each tag it puts through `inner`.
+struct Recorded<'s, 'a> {
+    inner: &'s mut StoreSink<'a>,
+    receipts: Vec<Receipt>,
+}
+
+impl Sink for Recorded<'_, '_> {
+    fn put(&mut self, built: &Built) -> h3_assets::Result<Outcome> {
+        let encoded = tags::repo::format::encode(&built.tag);
+        self.receipts.push(Receipt::converted(built.tag.key.clone(), &encoded, 0, 0, Vec::new()));
+        self.inner.put(built)
+    }
+}
+
+/// A bitmap's fingerprint in the bitmap memo: the disc's identity
+/// ([`disc_identity`]), the map and the tag path, under the bitmaps' own
+/// output version. Every input of its conversion (its tag, its pixels in
+/// the map, the shared maps or another map of the disc) is on that disc.
+fn bitmap_fingerprint(disc: &[u8; 32], stem: &str, name: &str) -> h1_store::InputsHash {
+    h1_store::Inputs::new(h3_assets::bitmaps::OUTPUT_VERSION)
+        .source(disc)
+        .source(stem.as_bytes())
+        .source(name.as_bytes())
+        .finish()
+}
+
+/// The disc's identity for the bitmap memo: the image's and each loose
+/// map's path, size and modification time. `None` for a disc that is no
+/// file (the browser's), or one whose times do not read: no bitmap is then
+/// put from a receipt.
+fn disc_identity(r: &Request) -> Option<[u8; 32]> {
+    let mut h = Sha256::new();
+    h.update(b"h3 disc\0");
+    for path in std::iter::once(r.iso.path()?).chain(r.loose.iter().map(PathBuf::as_path)) {
+        let meta = hostfs::metadata(path).ok()?;
+        let modified = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?;
+        h.update(path.to_string_lossy().as_bytes());
+        h.update([0u8]);
+        h.update(meta.len().to_le_bytes());
+        h.update(modified.as_nanos().to_le_bytes());
+    }
+    Some(h.finalize().into())
+}
+
 /// Export the audio library independently of the scenario. Loop tracks
 /// populate the same set of sound keys as standalone sounds. Only the
 /// references followed at build time allocate rows in a map's gestalt.
@@ -1665,7 +1751,7 @@ fn sounds<R: std::io::Read + std::io::Seek>(
     set: &mut h3_map::resource::MapSet<R>,
     report: &mut MapReport,
     variants: &mut BTreeMap<TagKey, String>,
-    memo: &mut SoundMemo,
+    memo: &mut Memo,
 ) {
     use h3_assets::sounds::{LoopSource, SoundSource, environment_to_store, key_or_prefixed};
     use std::collections::HashMap;
@@ -1805,7 +1891,7 @@ fn sounds<R: std::io::Read + std::io::Seek>(
                         };
                         let encoded = prepared.encoded();
                         let sound = prepared.store(&mut sink)?;
-                        let receipt = SoundReceipt::converted(
+                        let receipt = Receipt::converted(
                             sound.key.clone(),
                             &encoded,
                             sound.report.bytes(),
