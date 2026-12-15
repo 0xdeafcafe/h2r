@@ -52,6 +52,13 @@ const LOD_SIZE_AT: usize = 0x34;
 /// flags (`pc_geometry::Packing`).
 const MODE_SECTIONS_AT: u32 = 0x24;
 const SECTION_FLAGS_AT: usize = 0x1a;
+/// The structure BSP group, whose water definitions (`sbsp +0x214`, Xbox
+/// and Vista) hold a section with quad indices on the Xbox and triangle
+/// indices on Vista (`pc_geometry::water_to_pc`).
+const SBSP: FourCC = FourCC(*b"sbsp");
+const WATER_AT: u32 = 0x214;
+/// A water definition's geometry block info, from the element's start.
+const WATER_BLOCK_INFO_AT: u32 = 0x10;
 /// A geometry block info, from its raw pointer: block size `+4`, section
 /// size `+8`, resource area size `+0xc`, the resource table `+0x10`.
 const BLOCK_SIZE_AT: u32 = 0x4;
@@ -104,6 +111,17 @@ enum Way {
     ToXbox,
 }
 
+/// Whose geometry block a converted section is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Owner {
+    /// A `mode` section: its flags give the compression box.
+    Model,
+    /// An `sbsp` water definition's: its indices change too.
+    Water,
+    /// Any other (structure, lightmap, decorator, particle model).
+    Other,
+}
+
 fn convert(
     tag: &LooseTag,
     kind: PcKind,
@@ -140,7 +158,7 @@ fn convert(
     if tag.key.group == BITM {
         cx.bitmaps()?;
     } else {
-        cx.geometry(tag.key.group == MODE)?;
+        cx.geometry(tag.key.group)?;
     }
     Ok(Resources {
         tag: LooseTag {
@@ -307,30 +325,40 @@ impl Cx<'_, '_> {
     /// Every geometry block info of the tree (a raw pointer with a table of
     /// 16-byte resources `+0x10` after it) whose resource is a section
     /// block: through `pc_geometry`, its sizes and table following the new
-    /// bytes. `mode` sections give their compression flags.
-    fn geometry(&mut self, mode: bool) -> Result<()> {
-        let sections = if mode { block_at(&self.tree.nodes[0], MODE_SECTIONS_AT) } else { None };
+    /// bytes. `mode` sections give their compression flags; `sbsp` water
+    /// definitions' sections also change their indices.
+    fn geometry(&mut self, group: FourCC) -> Result<()> {
+        let root = &self.tree.nodes[0];
+        let sections = if group == MODE { block_at(root, MODE_SECTIONS_AT) } else { None };
+        let water = if group == SBSP { block_at(root, WATER_AT) } else { None };
         let mut infos = Vec::new();
         for (n, node) in self.tree.nodes.iter().enumerate() {
             for (o, v) in &node.fields {
                 let Value::Raw(r) = *v else { continue };
                 let Some(table) = block_at(node, o + RESOURCES_AT) else { continue };
                 if self.tree.nodes.get(table as usize).is_some_and(|t| t.size == BlockResource::SIZE as u32) {
-                    infos.push((n, *o, r, table as usize));
+                    let owner = if sections == Some(n as u32) {
+                        Owner::Model
+                    } else if water == Some(n as u32) && node.size != 0 && o % node.size == WATER_BLOCK_INFO_AT {
+                        Owner::Water
+                    } else {
+                        Owner::Other
+                    };
+                    infos.push((n, *o, r, table as usize, owner));
                 }
             }
         }
-        for (n, o, r, table) in infos {
-            self.block(n, o, r, table, sections == Some(n as u32))?;
+        for (n, o, r, table, owner) in infos {
+            self.block(n, o, r, table, owner)?;
         }
         Ok(())
     }
 
-    fn block(&mut self, n: usize, o: u32, r: u32, table: usize, section: bool) -> Result<()> {
+    fn block(&mut self, n: usize, o: u32, r: u32, table: usize, owner: Owner) -> Result<()> {
         let node = &self.tree.nodes[n];
         let word = |at: u32| u32_at(&node.bytes, (o + at) as usize);
         let (block_size, section_size, resource_size) = (word(BLOCK_SIZE_AT), word(SECTION_SIZE_AT), word(RESOURCE_SIZE_AT));
-        let packing = if section && node.size as usize > SECTION_FLAGS_AT + 1 {
+        let packing = if owner == Owner::Model && node.size as usize > SECTION_FLAGS_AT + 1 {
             let element = (o / node.size * node.size) as usize;
             Packing::from_flags(u16_at(&node.bytes, element + SECTION_FLAGS_AT))
         } else {
@@ -355,9 +383,11 @@ impl Cx<'_, '_> {
             section_size,
             resource_size,
         };
-        let new = match self.way {
-            Way::ToPc => pc_geometry::to_pc(&old),
-            Way::ToXbox => pc_geometry::from_pc(&old, packing),
+        let new = match (self.way, owner) {
+            (Way::ToPc, Owner::Water) => pc_geometry::water_to_pc(&old),
+            (Way::ToXbox, Owner::Water) => pc_geometry::water_from_pc(&old),
+            (Way::ToPc, _) => pc_geometry::to_pc(&old),
+            (Way::ToXbox, _) => pc_geometry::from_pc(&old, packing),
         }
         .map_err(|e| self.invalid(format!("{place}: {e}")))?;
         if new == old {
