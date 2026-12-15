@@ -54,6 +54,8 @@ primaries. The direct term, room fill and probe bounce share this input.
 A material with a self-illumination colour emits into the probe grid if
 it has a mask or positive lightmap emission strength. Without a mask the
 whole surface emits at the authored strength. Colour alone emits nothing.
+A converted Halo 1 shader with radiosity power carries it here
+([h1-shaders.md](../h1-shaders.md), "Radiosity emitters").
 
 `program::split_lighting_clusters` splits each material and page run
 where the lighting cluster changes, before reflection bindings and
@@ -213,8 +215,11 @@ floor (`XPS_GI_FLOOR` in `DYNAMIC_LIGHT_WGSL`).
 
 The draw's cluster picks its box; the fetch is trilinear and clamped inside
 the box, so one grid never bleeds into the next. A cluster without a box
-uses the hemisphere. A level whose source supplies no albedo (Halo 1,
-Halo 3) has no volume (`foreign` materials skip the build in
+uses the hemisphere. A converted Halo 1 level's materials are `shad`s
+with its radiosity emitters in the parameter element
+([h1-shaders.md](../h1-shaders.md), "Radiosity emitters"), so its lamps
+light the probes as Halo 2's glowing materials do. A Halo 3 level, whose
+source supplies no albedo, has no volume (its materials skip the build in
 `native_world_glue`). The volume is per device
 (`cluster_light::Shared::set_volume`); installing a new one bumps
 `volume_generation`, and `ProgramSet::refilter` binds the lit groups again.
