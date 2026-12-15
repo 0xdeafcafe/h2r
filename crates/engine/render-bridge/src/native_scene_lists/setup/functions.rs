@@ -19,7 +19,7 @@
 //! records can draw with (`publish_answers::object_shaders`).
 
 use ::sim_objects::functions::evaluator::{Env, Memory};
-use engine::sim_objects::functions::arm::function_answer;
+use engine::sim_objects::functions::library::function_answer;
 use frame_scene::{FunctionAnswer, FunctionValues, ObjectRecords};
 
 use super::*;

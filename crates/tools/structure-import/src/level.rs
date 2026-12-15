@@ -21,6 +21,7 @@ use std::collections::HashMap;
 use std::io::{Read, Seek};
 
 use assets::ResourceFiles;
+use level_geo::store::StructureSections;
 use map::{Map, TagId};
 use scenario_edit::collision_view::{CollisionSurface, instance_surfaces, structure_collision, surfaces_of};
 use scenario_edit::geometry::{WorldPart, bsp_shaders, scenario_bsps, section_parts};
@@ -125,12 +126,14 @@ pub fn export<R: Read + Seek>(
     let render =
         StructureRender::read(map, id).map_err(|e| Error::Read(format!("{path}: {e}")))?;
     let mut notes = Vec::new();
+    // A wide map's sections are its `wgeo` tag's (docs/engine/wide-geometry.md).
+    let sections = StructureSections::read(map, raw, id).map_err(|e| Error::Read(format!("{path}: {e}")))?;
     let materials = Some(render.material_count as usize);
     let place_none = |p| p;
     let mut groups: Vec<(String, Vec<WorldPart>)> = Vec::new();
 
     for (i, c) in render.clusters.iter().enumerate() {
-        match c.geometry.load(raw, materials) {
+        match sections.cluster(i, &c.geometry, raw, materials) {
             Ok(Some(s)) => match section_parts(&s, &shaders, None, None, &place_none, &place_none) {
                 Some(parts) => groups.push((format!("cluster_{i}"), parts)),
                 None => notes.push(format!("cluster {i}: vertices do not decode")),
@@ -141,7 +144,7 @@ pub fn export<R: Read + Seek>(
     }
     let mut defs = Vec::new();
     for (i, d) in render.instance_definitions.iter().enumerate() {
-        defs.push(match d.geometry.load(raw, materials) {
+        defs.push(match sections.definition(i, &d.geometry, raw, materials) {
             Ok(s) => s,
             Err(e) => {
                 notes.push(format!("instance definition {i}: {e}"));

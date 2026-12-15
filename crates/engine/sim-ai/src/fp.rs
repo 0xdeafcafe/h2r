@@ -84,9 +84,12 @@ pub fn normalise3(v: &mut [f32; 3]) -> f32 {
 
 /// `322bd8` (`_CIacos`, `st0` in and out): for `|x| < 1` the CRT runs `fpatan(sqrt((1 + x) * (1 - x)), x)`
 /// at 53 bits; at exactly plus or minus one it is `atan2(0, x)`, 0 or pi. Outside `[-1, 1]` (a NaN too) the
-/// CRT answers its domain error, which is not modelled: a named panic.
+/// CRT answers its domain error, which is not modelled: a gap that answers the default NaN.
 pub fn acos(x: &X87, v: f32) -> St {
-    assert!(v.abs() <= 1.0, "sim-ai: acos({v}) is a domain error, which is not modelled");
+    if v.abs() > 1.0 || v.is_nan() {
+        // The CRT's domain error answers the default NaN.
+        return logging::gap!(x.load32(0xffc0_0000), "sim-ai: acos({v}) is a domain error, which is not modelled; the default NaN");
+    }
     let a = ld(x, v);
     if v.abs() < 1.0 {
         let one = x.int(1);

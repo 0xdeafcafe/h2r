@@ -5,10 +5,10 @@
 # docs/engine/wide-geometry.md, "The `wgeo` tag". The root is small: the
 # limits inline, then one raw resource per block kind (offset and size, as
 # a structure section's `block_raw` and `block_size` name its geometry
-# block). Only `render` is defined; the four reserved references stay none
-# (offset -1, size 0) until their blocks are.
+# block). `render`, `collision` and `path_refs` are defined; the two reserved
+# references stay none (offset -1, size 0) until their blocks are.
 group wgeo 0x5c align 4 title="Wide geometry"
-  0x0 u32 version default=1 doc="The format of the root and its blocks; 1." -- D
+  0x0 u32 version default=2 doc="The format of the root and its blocks; 2." -- D
   0x4 u32 section_vertices doc="Vertices in one render section, at most." -- D GeoLimits::section_vertices
   0x8 u32 section_indices doc="Largest first index or index count a part or subpart of one render section names." -- D GeoLimits::section_indices
   0xc u32 section_parts doc="Parts in one render section, at most." -- D GeoLimits::section_parts
@@ -22,12 +22,12 @@ group wgeo 0x5c align 4 title="Wide geometry"
   0x2c u32 section_count doc="Render sections the render block holds." -- D
   0x30 raw render_raw doc="Locates the render block: the section table, then each section's parts, subparts, indices and vertex streams." -- D level_geo::wgeo::encode_render
   0x34 rawsize render_size of=0x30 doc="Length in bytes of the render block." -- D
-  0x38 raw reserved_1_raw doc="Reserved for a later block; none." -- D
-  0x3c rawsize reserved_1_size of=0x38 doc="Reserved; 0." -- D
-  0x40 raw reserved_2_raw doc="Reserved for a later block; none." -- D
-  0x44 rawsize reserved_2_size of=0x40 doc="Reserved; 0." -- D
-  0x48 raw reserved_3_raw doc="Reserved for a later block; none." -- D
-  0x4c rawsize reserved_3_size of=0x48 doc="Reserved; 0." -- D
-  0x50 raw reserved_4_raw doc="Reserved for a later block; none." -- D
-  0x54 rawsize reserved_4_size of=0x50 doc="Reserved; 0." -- D
+  0x38 raw collision_raw doc="Locates the collision block: the structure BSP and each instanced geometry definition's, in the decoded BSP layout with 32-bit ids, and their edges and vertices." -- D sim_collision::bsp::wide::encode_collision
+  0x3c rawsize collision_size of=0x38 doc="Length in bytes of the collision block." -- D
+  0x40 raw path_refs_raw doc="Locates the path refs block: the pathfinding ref of each surface of the structure BSP, as the structure's pathfinding block keeps one per guest collision surface." -- D level_geo::paths::encode
+  0x44 rawsize path_refs_size of=0x40 doc="Length in bytes of the path refs block." -- D
+  0x48 raw reserved_2_raw doc="Reserved for a later block; none." -- D
+  0x4c rawsize reserved_2_size of=0x48 doc="Reserved; 0." -- D
+  0x50 raw reserved_3_raw doc="Reserved for a later block; none." -- D
+  0x54 rawsize reserved_3_size of=0x50 doc="Reserved; 0." -- D
   0x58 u32 structure doc="The scenario's structure slot (scnr+0x210 element index) whose BSP this geometry is; a map with several structures has one wgeo per slot, matched by this field." -- D level_geo::wgeo::Root::structure

@@ -22,6 +22,9 @@ pub(super) struct Marks {
     pub(super) cluster_epoch: Option<u32>,
     pub(super) instance_epoch: Option<u32>,
     pub(super) object_epoch: Option<u32>,
+    /// The object marks the walk reads and writes, taken with
+    /// `object_epoch` (`sim_objects::marks`); `objects` holds slots.
+    pub(super) object_store: Option<sim_objects::marks::Marks>,
 }
 
 impl Marks {
@@ -38,6 +41,7 @@ impl Marks {
         leaves: &[u32],
         record: &mut Record,
         hit_bsp: &mut Option<u32>,
+        wide: &mut Option<Pending>,
     ) -> Result<(), Bail> {
         let m = Read(&*g, (0, 0));
         let epoch = m.u32(layout::FLOOD_EPOCH)?.wrapping_add(1);
@@ -47,6 +51,7 @@ impl Marks {
         }
         if ray.flags & 8 != 0 {
             self.object_epoch = Some(m.u32(layout::VISIT_GENERATION)?.wrapping_add(1));
+            self.object_store = Some(sim_objects::marks::current());
         }
         let mut seen_objects = HashSet::new();
         let mut extra_instances = std::collections::BTreeSet::new();
@@ -89,6 +94,11 @@ impl Marks {
                 if let Some(hit) = e.hit {
                     hit.writes(|offset, bytes| record.store(offset, bytes));
                     *hit_bsp = None;
+                    // A hit on a wide definition BSP keeps its ids beside
+                    // the record (docs/engine/wide-geometry.md).
+                    if let Some((id, surface)) = hit.wide() {
+                        *wide = Some(Pending::new(id, *surface, record));
+                    }
                     if ray.flags & FIRST_HIT != 0 {
                         break;
                     }
@@ -149,10 +159,10 @@ impl Marks {
                 break;
             }
             let slot = object & 0xffff;
-            if slot >= layout::OBJECT_MARK_SLOTS {
+            let Some(mark) = self.object_store.and_then(|marks| marks.at(object)) else {
                 return Err(Bail::Data);
-            }
-            if !seen.insert(slot) || m.u32(layout::OBJECT_MARKS + 4 * slot)? == generation {
+            };
+            if !seen.insert(slot) || m.u32(mark)? == generation {
                 continue;
             }
             self.objects.push(slot);
@@ -233,7 +243,7 @@ impl Marks {
                 self.object_epoch,
                 layout::VISIT_GENERATION,
                 layout::VISIT_ACTIVE,
-                layout::OBJECT_MARKS,
+                self.object_store.map_or(sim_objects::marks::Marks::RETAIL.base, |marks| marks.base),
                 &self.objects,
             ),
         ] {

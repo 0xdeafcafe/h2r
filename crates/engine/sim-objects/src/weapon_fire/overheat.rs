@@ -42,7 +42,9 @@ pub async fn overheat<H: Callout>(h: &mut H, entry_esp: u32, owner: u32, a: u32,
         return effect;
     }
     let tenth = i32::from(h.read_u16(body.wrapping_add(0x118)) as i16) / 10;
-    assert!((0..=0x10).contains(&tenth), "overheat ba7f0: a {tenth} byte copy runs over the frame's return address");
+    if !(0..=0x10).contains(&tenth) {
+        return logging::gap!(NONE, "overheat ba7f0: a {tenth} byte copy runs over the frame's return address; no effect");
+    }
     let list = body.wrapping_add(i32::from(h.read_u16(body.wrapping_add(0x11a)) as i16) as u32);
     let buffer = entry_esp.wrapping_sub(0x10);
     let words = (tenth as u32) >> 2;

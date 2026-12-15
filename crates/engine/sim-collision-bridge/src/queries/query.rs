@@ -192,11 +192,18 @@ impl Record {
         env.exact()
     }
 
+    /// A hit on the structure BSP `b`. On a wide BSP
+    /// (docs/engine/wide-geometry.md) the record holds what a live hull's
+    /// hit holds ([`Self::write_extra`]): the fraction, the surface's
+    /// material, the crossed plane from the BSP's own planes, and no leaf,
+    /// surface or plane word (`+0x4c`, `+0x50` none, `+0x54` 0, `+0x58`
+    /// and `+0x59` 0, `+0x5a` none). Its ids go in a [`Pending`].
     fn structure_hit(
         &mut self,
         env: &mut Env,
         g: &impl GuestRead,
         structure: u32,
+        b: &Bsp,
         h: Hit,
     ) -> Result<(), Bail> {
         let material = match h.material as i16 {
@@ -209,7 +216,15 @@ impl Record {
         self.put(0, 1);
         self.put(4, h.fraction);
         self.store(0x24, &g.u16(material)?.to_le_bytes());
-        self.put_plane(env, plane_at(g, h.plane_addr)?, h.plane & 0x8000 != 0)?;
+        self.put_plane(env, crate::bsp::crossed_plane(g, b, &h)?, h.flip)?;
+        if b.is_wide() {
+            self.put(0x4c, NONE);
+            self.put(0x50, NONE);
+            self.put(0x54, 0);
+            self.store(0x58, &[0, 0]);
+            self.store(0x5a, &0xffffu16.to_le_bytes());
+            return Ok(());
+        }
         self.put(0x4c, h.leaf);
         self.put(0x50, h.surface);
         self.put(0x54, h.plane);
@@ -320,18 +335,23 @@ fn beneath_ray(ray: &Ray, at: [f32; 3]) -> Ray {
 /// its floating-point state are dropped with its plan. A cast that hits
 /// nothing or declines leaves the keys none, as a live hit over no level
 /// has them.
+///
+/// A level hit on a wide BSP carries keys that are none (its surface is
+/// beside its record, not in it): the live hit takes the level's wide hit
+/// with them, returned here, so the sector lookup finds its surface.
 fn beneath(
     cpu: &CpuAbi,
     g: &mut impl CollisionMemory,
     world: &CollisionWorld,
     ray: &Ray,
     record: &mut Record,
-) {
+) -> Option<Pending> {
     let at = std::array::from_fn(|i| f32::from_bits(record.word(8 + 4 * i)));
     let down = beneath_ray(ray, at);
-    if let Ok(level) = plan_with(cpu, g, world, down, Record([0; RECORD_SIZE]), false) {
-        record.carry_keys(&level.record);
-    }
+    let level = plan_with(cpu, g, world, down, Record([0; RECORD_SIZE]), false).ok()?;
+    record.carry_keys(&level.record);
+    let p = level.wide?;
+    Some(Pending::new(p.bsp, p.hit, record))
 }
 
 fn plane_at(g: &impl GuestRead, at: u32) -> Result<[u32; 4], Bail> {
@@ -361,6 +381,43 @@ fn location(g: &impl GuestRead, structure: u32, index: i16, leaf: u32) -> Result
     })
 }
 
+/// A hit on a wide BSP that J wrote to its record, with the ids the record
+/// does not hold (docs/engine/wide-geometry.md, "Ids at the guest
+/// boundary"): the BSP's id in the installed level, the hit, and the
+/// record's hit bytes as written. A nearer hit written after it (an
+/// instance, a liquid, an object, a live hull) changes those bytes, and
+/// the record then holds no wide hit ([`Self::stands`]).
+#[derive(Clone)]
+struct Pending {
+    bsp: u32,
+    hit: Hit,
+    written: [u8; RECORD_SIZE],
+}
+
+/// The record bytes a hit writes, less the fraction (`+4`), which the
+/// relocation moves: the type (`+0`) and `+0x24..+0x5c` (material,
+/// plane, liquid, placement, object, leaf, surface, flags, material
+/// index).
+const HIT_BYTES: [std::ops::Range<usize>; 2] = [0..4, 0x24..RECORD_SIZE];
+
+impl Pending {
+    fn new(bsp: u32, hit: Hit, record: &Record) -> Self {
+        Self {
+            bsp,
+            hit,
+            written: record.0,
+        }
+    }
+
+    /// Whether `record` still holds this hit.
+    fn stands(&self, record: &Record) -> bool {
+        self.bsp != NONE
+            && HIT_BYTES
+                .iter()
+                .all(|r| self.written[r.clone()] == record.0[r.clone()])
+    }
+}
+
 struct Plan {
     record: Record,
     flags: u32,
@@ -368,6 +425,8 @@ struct Plan {
     /// The guest's MXCSR afterwards and the x87 exception flags raised.
     mxcsr: u32,
     x87: u16,
+    /// The wide hit the record holds, if any.
+    wide: Option<Pending>,
 }
 
 fn plan(
@@ -446,8 +505,13 @@ fn plan_with(
     for offset in [0x38, 0x3c, 0x40] {
         record.put(offset, NONE);
     }
+    let mut wide = None;
     if let Some(hit) = outcome.hit.filter(|_| ray.flags & 1 != 0) {
-        record.structure_hit(&mut env, &m, structure, hit)?;
+        record.structure_hit(&mut env, &m, structure, &b, hit)?;
+        if b.is_wide() {
+            let id = sim_collision::wide_level::named(addr).map_or(NONE, |(id, _)| id);
+            wide = Some(Pending::new(id, hit, &record));
+        }
     }
     // R's overflow slot is outside the list J consumes. After 256 leaves
     // even the last location is the 256th listed leaf, not the overflow.
@@ -475,6 +539,7 @@ fn plan_with(
                 leaves,
                 &mut record,
                 &mut hit_bsp,
+                &mut wide,
             )?;
         }
     }
@@ -483,6 +548,9 @@ fn plan_with(
     } else {
         None
     };
+    // Whatever wrote over the wide hit (an instance, a liquid, an object,
+    // a live hull) leaves none.
+    let mut wide = wide.filter(|p| extra.is_none() && p.stands(&record));
     let position = ray.position(&mut env, record.word(4))?;
     record.set_position(position);
     if let Some(extra) = extra {
@@ -492,10 +560,15 @@ fn plan_with(
                     && record.bind_floor(&s.floors, extra.hit)
             });
         if !managed && ray.flags & PATHFINDING != 0 {
-            beneath(cpu, g, world, &ray, &mut record);
+            wide = beneath(cpu, g, world, &ray, &mut record);
         }
     } else if ray.flags & RELOCATE != 0 && record.word(0) != 0 {
-        relocate::nudge(&mut env, g, world, ray, structure, index, hit_bsp, &mut record)?;
+        // An instance hit on a wide definition BSP holds its model leaf
+        // beside the record, not at `+0x4c`.
+        let wide_leaf = wide.as_ref().filter(|_| record.word(0) == 3).map(|p| p.hit.leaf);
+        relocate::nudge(
+            &mut env, g, world, ray, structure, index, hit_bsp, wide_leaf, &mut record,
+        )?;
     }
     Ok(Plan {
         record,
@@ -503,6 +576,7 @@ fn plan_with(
         marks,
         mxcsr: env.mxcsr(),
         x87: env.x87.flags(),
+        wide,
     })
 }
 
@@ -669,6 +743,92 @@ mod extra_tests {
         assert_eq!(r.word(0x54), 0);
         assert_eq!(&r.0[0x58..0x5a], &[0, 0]);
         assert_eq!(r.half(0x5a), 0xffff);
+    }
+
+    /// J's structure arm on a wide BSP (docs/engine/wide-geometry.md):
+    /// the guest decode's bytes but for the ids, written as a live hull
+    /// writes them; the ids stay beside the record in a [`Pending`] while
+    /// the record holds that hit.
+    #[test]
+    fn a_wide_structure_hit_writes_a_live_hull_s_words_and_keeps_its_ids_beside() {
+        use sim_collision::synth::{self, CONSTS, Image};
+        const AT: u32 = 0x1000;
+        const STRUCTURE: u32 = 0x100;
+        const MATERIALS: u32 = 0x200;
+        /// A name no guest byte backs; nothing is installed under it.
+        const NAME: u32 = 0x0078_0000;
+        let wall = synth::wall(0);
+        let mut img = Image::new(0, AT as usize + wall.size() as usize + 0x100);
+        wall.write(AT, |a, d| img.put(a, d));
+        img.word(STRUCTURE + 0x10, MATERIALS);
+        img.word(MATERIALS + 7 * 20 + 8, 0x0abc);
+        let header = Bsp::read_header(&img, AT).unwrap();
+        let guest = Bsp::decode(&img, AT, header, &CONSTS).unwrap();
+        let wide = Bsp::from_wide(&guest.wide(&img).unwrap(), &CONSTS, Some(NAME)).unwrap();
+        let cpu = CpuAbi {
+            mxcsr: 0x1fa0,
+            ..CpuAbi::xbox_thread()
+        };
+        let q = Segment {
+            flags: 3,
+            start: [-2.0f32, 0.0, 0.0].map(f32::to_bits),
+            delta: [4.0f32, 0.0, 0.0].map(f32::to_bits),
+            fraction: 1.0f32.to_bits(),
+            mask: 0,
+            breakable_count: 256,
+            listed: 0,
+            prev_leaf: NONE,
+            prev_kind: 0,
+            plane: NONE,
+        };
+        let write = |b: &Bsp| {
+            let mut env = Env::new(&cpu);
+            let out = env.vector_test(b, &img, &q, 1.0f32.to_bits()).unwrap();
+            let hit = out.hit.expect("the wall");
+            let mut r = Record([0x5a; RECORD_SIZE]);
+            for offset in [0x38, 0x3c, 0x40] {
+                r.put(offset, NONE);
+            }
+            r.structure_hit(&mut env, &img, STRUCTURE, b, hit).unwrap();
+            (r, hit)
+        };
+        let (from_guest, _) = write(&guest);
+        let (from_wide, hit) = write(&wide);
+        let mut want = Record(from_guest.0);
+        want.put(0x4c, NONE);
+        want.put(0x50, NONE);
+        want.put(0x54, 0);
+        want.store(0x58, &[0, 0]);
+        want.store(0x5a, &0xffffu16.to_le_bytes());
+        assert_eq!(from_wide.0, want.0);
+        assert_eq!(from_wide.half(0x24), 0x0abc);
+        // The ids the record does not hold.
+        assert_eq!((hit.leaf, hit.surface, hit.surface_plane), (0, 0, 0));
+
+        let p = Pending::new(0, hit, &from_wide);
+        assert!(p.stands(&from_wide));
+        // The relocation moves the fraction and the point, not the hit.
+        let mut moved = Record(from_wide.0);
+        moved.put(4, 0.25f32.to_bits());
+        moved.set_position([1.0f32, 2.0, 3.0].map(f32::to_bits));
+        assert!(p.stands(&moved));
+        // A nearer instance hit, or a live hull, wrote over it.
+        let mut over = Record(from_wide.0);
+        over.put(0, 3);
+        over.put(0x3c, 4);
+        assert!(!p.stands(&over));
+        let mut extra = Record(from_wide.0);
+        extra.write_extra(&hit_on([0.0, 0.0, 1.0, 0.0]), 0x0abc);
+        assert!(!p.stands(&extra));
+        // A level that went between the two lookups names no BSP.
+        assert!(!Pending::new(NONE, hit, &from_wide).stands(&from_wide));
+    }
+
+    fn hit_on(plane: [f32; 4]) -> HullHit {
+        HullHit {
+            fraction: 0.5,
+            plane,
+        }
     }
 
     /// The image's flags for a place lookup (`0xdf880`, `0xf1070`, `0x26d100`).

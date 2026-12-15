@@ -816,6 +816,22 @@ pub const NATIVE_CAMPAIGN_FILE_LIMIT: u32 = 0x2080_0000;
 pub const NATIVE_STORE_CAMPAIGN_FILE_LIMIT: u32 = 640 << 20;
 const _: () = assert!(NATIVE_STORE_CAMPAIGN_FILE_LIMIT < 1 << 30);
 
+/// Store campaign images when the copy machine binds slots 4 and 5 as views
+/// of their sources (`map-copy.alias`, docs/runtime/cache-slots.md "Rows
+/// past the host files"): the campaign row's capacity then, which no host
+/// file holds. Raw offsets have 30 bits.
+pub const VIEW_STORE_CAMPAIGN_FILE_LIMIT: u32 = 700 << 20;
+const _: () = assert!(VIEW_STORE_CAMPAIGN_FILE_LIMIT > NATIVE_STORE_CAMPAIGN_FILE_LIMIT);
+const _: () = assert!(VIEW_STORE_CAMPAIGN_FILE_LIMIT < 1 << 30);
+
+/// A store campaign image's file size limit: [`VIEW_STORE_CAMPAIGN_FILE_LIMIT`]
+/// with slot views (`map-copy.alias` on), else
+/// [`NATIVE_STORE_CAMPAIGN_FILE_LIMIT`]. [`cache_size_limit`] is a loose or
+/// edited campaign's.
+pub fn store_campaign_file_limit(slot_views: bool) -> u32 {
+    if slot_views { VIEW_STORE_CAMPAIGN_FILE_LIMIT } else { NATIVE_STORE_CAMPAIGN_FILE_LIMIT }
+}
+
 /// Retail's multiplayer file limit: `0x214ed0`'s answer for type 1 and slot
 /// 3's capacity in the slot table at `0x448f98`.
 pub const RETAIL_MULTIPLAYER_FILE_LIMIT: u32 = 0x0500_0000;
@@ -844,7 +860,9 @@ pub const NATIVE_MAINMENU_FILE_LIMIT: u32 = 0x0c80_0000;
 /// A map file's size limit by cache type: the header validator `0x122870`
 /// and its per-type limits at `0x214ed0`, with multiplayer at our engine's
 /// [`NATIVE_MULTIPLAYER_FILE_LIMIT`] and the main menu at
-/// [`NATIVE_MAINMENU_FILE_LIMIT`]. The shared maps keep retail's.
+/// [`NATIVE_MAINMENU_FILE_LIMIT`]. The shared maps keep retail's. A store
+/// level's build passes its own ([`store_campaign_file_limit`],
+/// [`NATIVE_STORE_MULTIPLAYER_FILE_LIMIT`]).
 pub fn cache_size_limit(cache_type: crate::CacheType) -> Result<u64> {
     Ok(match cache_type {
         crate::CacheType::Campaign => 0x1180_0000,

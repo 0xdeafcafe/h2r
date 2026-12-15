@@ -13,7 +13,7 @@ use crate::world::{Aabb, Owner, World};
 pub struct WorldHit {
     pub owner: Owner,
     /// The part's index in its section.
-    pub part: u8,
+    pub part: u32,
     /// Index into the BSP's materials, `u16::MAX` none.
     pub material: u16,
     /// The part is a transparent (kind 4) one.
@@ -143,7 +143,7 @@ pub fn pick_where(
     origin: [f32; 3],
     dir: [f32; 3],
     max: f32,
-    keep: impl Fn(Owner, u8, bool) -> bool,
+    keep: impl Fn(Owner, u32, bool) -> bool,
 ) -> Vec<WorldHit> {
     let mut hits = Vec::new();
     let parts = world

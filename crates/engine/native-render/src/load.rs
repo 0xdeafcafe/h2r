@@ -8,7 +8,7 @@ use std::io::{Read, Seek};
 use map::{Map, RawPointer, TagId};
 use tags::geometry::{RawSource, Section, TagView, VertexKind};
 use tags::structure::streams::{baked_colors, stream_lighting_vectors};
-use level_geo::{GeoCaps, LevelGeo, WideSection, wgeo};
+use level_geo::{GeoCaps, GeoLimits, LevelGeo, WideSection, wgeo};
 pub use tags::structure::streams::{
     BucketStreams, bucket_slice, bucket_streams, instance_run, lighting_vectors, program_lighting_vector,
 };
@@ -439,8 +439,8 @@ fn structure_inputs<E>(
     Ok((cluster_inputs, definition_inputs, failed))
 }
 
-/// Largest `wgeo` render block read, checked before reading.
-const MAX_RENDER_BLOCK: u32 = 1 << 30;
+/// Largest `wgeo` collision block read, checked before reading.
+const MAX_COLLISION_BLOCK: u32 = 1 << 30;
 
 /// The root of `wgeo` tag `id`.
 fn wgeo_root<R: Read + Seek>(map: &mut Map<R>, id: TagId) -> Result<wgeo::Root, Error> {
@@ -451,20 +451,11 @@ fn wgeo_root<R: Read + Seek>(map: &mut Map<R>, id: TagId) -> Result<wgeo::Root, 
     Ok(wgeo::Root::decode(view.at(0, wgeo::SIZE)?)?)
 }
 
-/// The wide geometry of BSP `bsp` (docs/engine/wide-geometry.md, "The
-/// `wgeo` tag"): the map's `wgeo` tag whose root names `bsp`'s scenario
-/// structure slot (`wgeo::Root::structure`), its render block decoded
-/// under the tag's limits, for [`load_world`] and [`load_sections`].
-/// `None` when no tag names the slot or the tag places no render block:
-/// the structure's sections are the `sbsp`'s own. A tag that places a
-/// block this build has no reader for ([`GeoCaps::BUILT`], "Admission"),
-/// two tags for one slot, or a root or block that does not read is a load
-/// error naming the map.
-pub fn wide_geometry<R: Read + Seek>(
-    map: &mut Map<R>,
-    raw: &mut dyn RawSource,
-    bsp: TagId,
-) -> Result<Option<LevelGeo>, Error> {
+/// The admitted root of the map's `wgeo` tag for BSP `bsp`, and the name
+/// its errors carry: `None` when no tag names `bsp`'s scenario structure
+/// slot. A tag this build cannot read all of ([`GeoCaps::BUILT`],
+/// "Admission"), or two tags for one slot, is an error naming the map.
+fn wide_root<R: Read + Seek>(map: &mut Map<R>, bsp: TagId) -> Result<Option<(wgeo::Root, String)>, Error> {
     let ids: Vec<TagId> = map.tags().iter().filter(|t| t.group.0 == wgeo::GROUP).map(|t| t.id).collect();
     if ids.is_empty() {
         return Ok(None);
@@ -488,26 +479,83 @@ pub fn wide_geometry<R: Read + Seek>(
     let Some(root) = found else { return Ok(None) };
     let what = format!("map {name}: the wgeo tag of structure {slot}");
     root.admit(&GeoCaps::BUILT).map_err(|e| format!("{what} is refused ({e})"))?;
-    if root.render == wgeo::RawRef::NONE {
+    Ok(Some((root, what)))
+}
+
+/// The wide geometry of BSP `bsp` (docs/engine/wide-geometry.md, "The
+/// `wgeo` tag"), for [`load_world`] and [`load_sections`]: the map's
+/// `wgeo` tag whose root names `bsp`'s scenario structure slot, its render
+/// block decoded under the tag's limits (`level_geo::store::structure_geo`).
+/// `None` when no tag names the slot or the tag places no render block:
+/// the structure's sections are the `sbsp`'s own. A tag that places a
+/// block this build has no reader for (`level_geo::GeoCaps::BUILT`, "Admission"),
+/// two tags for one slot, a root or block that does not read, a section
+/// whose part count the `sbsp`'s guest part table disagrees with, or a
+/// section of more than 256 parts ("What the guest keeps") is a load error
+/// naming the map, the structure and the section.
+pub fn wide_geometry<R: Read + Seek>(
+    map: &mut Map<R>,
+    raw: &mut dyn RawSource,
+    bsp: TagId,
+) -> Result<Option<LevelGeo>, Error> {
+    level_geo::store::structure_geo(map, raw, bsp)
+}
+
+/// A structure's `wgeo` collision block, undecoded, the limits it is
+/// decoded under (`sim_collision_bridge::wide_install`), and its path refs
+/// block's refs, decoded, when the tag places one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WideCollision {
+    pub limits: GeoLimits,
+    pub block: Vec<u8>,
+    /// Each structure surface's pathfinding ref (`level_geo::paths`); none
+    /// when the tag places no path refs block.
+    pub path_refs: Option<Vec<u32>>,
+}
+
+/// The collision block of BSP `bsp`'s `wgeo` tag (docs/engine/wide-geometry.md,
+/// "Loading and naming"), with its path refs block, read under the same
+/// admission as [`wide_geometry`]: `None` when no tag names the slot or the
+/// tag places no collision block. A path refs block with no collision
+/// block, or one that does not read, is an error naming the map and the
+/// structure.
+pub fn wide_collision<R: Read + Seek>(
+    map: &mut Map<R>,
+    raw: &mut dyn RawSource,
+    bsp: TagId,
+) -> Result<Option<WideCollision>, Error> {
+    let Some((root, what)) = wide_root(map, bsp)? else { return Ok(None) };
+    if root.collision == wgeo::RawRef::NONE {
+        if root.path_refs != wgeo::RawRef::NONE {
+            return Err(format!("{what}: a path refs block with no collision block").into());
+        }
         return Ok(None);
     }
-    if root.render.size > MAX_RENDER_BLOCK {
-        return Err(format!("{what}: the render block's {} bytes exceed the read budget", root.render.size).into());
+    if root.collision.size > MAX_COLLISION_BLOCK {
+        return Err(format!("{what}: the collision block's {} bytes exceed the read budget", root.collision.size).into());
     }
-    let pointer = RawPointer::decode(root.render.offset).ok_or_else(|| format!("{what}: the render block has no pointer"))?;
-    let bytes = raw
-        .read_raw(pointer, root.render.size)
-        .map_err(|e| format!("{what}: the render block does not read ({e})"))?;
-    let sections = wgeo::decode_render(&bytes, &root.limits).map_err(|e| format!("{what}: {e}"))?;
-    if u32::try_from(sections.len()).ok() != Some(root.section_count) {
-        return Err(format!(
-            "{what}: the render block holds {} sections, the root says {}",
-            sections.len(),
-            root.section_count
-        )
-        .into());
-    }
-    Ok(Some(LevelGeo { limits: root.limits, sections }))
+    let pointer =
+        RawPointer::decode(root.collision.offset).ok_or_else(|| format!("{what}: the collision block has no pointer"))?;
+    let block = raw
+        .read_raw(pointer, root.collision.size)
+        .map_err(|e| format!("{what}: the collision block does not read ({e})"))?;
+    let path_refs = match root.path_refs {
+        r if r == wgeo::RawRef::NONE => None,
+        r => {
+            // One `u32` a surface past the count: under the surface limit.
+            let budget = 4 + 4 * u64::from(root.limits.surfaces);
+            if u64::from(r.size) > budget {
+                return Err(format!("{what}: the path refs block's {} bytes exceed the surface limit's {budget}", r.size).into());
+            }
+            let pointer =
+                RawPointer::decode(r.offset).ok_or_else(|| format!("{what}: the path refs block has no pointer"))?;
+            let bytes = raw
+                .read_raw(pointer, r.size)
+                .map_err(|e| format!("{what}: the path refs block does not read ({e})"))?;
+            Some(level_geo::paths::decode(&bytes, &root.limits).map_err(|e| format!("{what}: {e}"))?)
+        }
+    };
+    Ok(Some(WideCollision { limits: root.limits, block, path_refs }))
 }
 
 /// The page a cluster's or instance's render info names: none for page
@@ -1327,6 +1375,7 @@ mod wide_tests {
             indices: [&list[..], &strip[..]].concat(),
             parts: vec![wide_part(0x8, 0, list.len()), wide_part(0, list.len(), strip.len())],
             subparts: Vec::new(),
+            opaque_vertices: 0,
         };
         let mut input = section_input_wide(&wide).expect("a wide section builds");
         assert_eq!(input.positions.len(), VERTICES as usize);
@@ -1351,7 +1400,7 @@ mod wide_tests {
     }
 
     fn no_geometry() -> WideSection {
-        WideSection { vertex_count: 0, streams: Vec::new(), indices: Vec::new(), parts: Vec::new(), subparts: Vec::new() }
+        WideSection::none()
     }
 
     /// A structure of two clusters, the second with no geometry, and one

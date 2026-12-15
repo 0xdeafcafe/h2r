@@ -3,12 +3,9 @@
 //! always installed, with no switch.
 //!
 //! Every body in `engine::sim_objects::BODIES` but the aim update `c7840`
-//! (the animation subsystem's, `crate::sim_native`) gets its entry and its
-//! return sites ([`table`]): the walks, the per-object updates with
-//! `bd090`, the type dispatchers and callbacks with their trees, the wake
-//! leaves, the pose and after-root dispatchers, function values with
-//! their imports, change colours, the post-update
-//! shell, lights and the machine's slot `+48` query. At either, the Rust
+//! (the animation subsystem's, `crate::sim_native`) and those a typed entry
+//! replaces ([`typed`]) gets its entry and its return sites ([`table`]). At
+//! either, the Rust
 //! runs the body and every body it reaches ([`objects::drive_with`]); a
 //! true callout to code with no body is made in place where the runtime
 //! can (`ExecCtx::call_inline`, docs/runtime/sim-10x-callouts.md) and the
@@ -30,15 +27,16 @@
 //! "Slice 8 body"); finalize records its `ObjectDeleted` events into the
 //! same buffer.
 //!
-//! The function value `bab40` runs the Rust evaluator
-//! (`engine::sim_objects::functions::arm`) over its register-level body:
-//! the evaluator answers once proven against the body, which answers
-//! until then. The tag-function curve evaluator `13b390` is Rust's
-//! ([`install_curve_arm`]).
+//! The node matrices `bd090` and the function value `bab40` are typed
+//! entries (`crate::sim_post_pose`, `crate::sim_function_values`), so the
+//! table leaves their bodies out. The tag-function curve evaluator
+//! `13b390` is Rust's ([`install_curve_arm`]).
 //!
 //! [`crate::sim_native::SimNative`] calls [`install`]: the bodies hold no
-//! state, so the feature's snapshot policy does not change. The arms'
-//! Rust-owned data and counters are the map's, cleared after a map load.
+//! state, so the feature's snapshot policy does not change. The curve
+//! arm's counters and the function library
+//! (`engine::sim_objects::functions::library`) are the map's, cleared
+//! after a map load.
 use hooks::Builder;
 use guest_layout::points;
 use engine::sim_objects::native_walk::{self, Refusal};
@@ -65,38 +63,10 @@ pub fn table() -> &'static Table {
 }
 
 /// The label of the typed entry that replaces the body at `entry`, if one
-/// does: typed Rust over typed guest callouts (`crate::sim_projectile`,
-/// `crate::sim_units`, `crate::sim_biped_leaves`, `crate::sim_biped`,
-/// `crate::sim_creature`, `crate::sim_vehicle`, `crate::sim_item`,
-/// `crate::sim_weapon`).
+/// does: typed Rust over typed guest callouts, one row per module in
+/// [`crate::typed_entries::ALL`].
 pub fn typed(entry: u32) -> Option<&'static str> {
-    let projectile = crate::sim_projectile::REPLACED.iter().map(|p| (p.base, crate::sim_projectile::LABEL));
-    let vehicle = crate::sim_vehicle::REPLACED.iter().map(|p| (p.base, crate::sim_vehicle::LABEL));
-    let item = crate::sim_item::REPLACED.iter().map(|p| (p.base, crate::sim_item::LABEL));
-    let weapon = crate::sim_weapon::REPLACED.iter().map(|p| (p.base, crate::sim_weapon::LABEL));
-    let scenery = crate::sim_scenery::REPLACED.iter().map(|p| (p.base, crate::sim_scenery::LABEL));
-    let device = crate::sim_device::REPLACED.iter().map(|p| (p.base, crate::sim_device::LABEL));
-    let machine = crate::sim_machine::REPLACED.iter().map(|p| (p.base, crate::sim_machine::LABEL));
-    let slots = crate::sim_device_slots::REPLACED.iter().map(|p| (p.base, crate::sim_device_slots::LABEL));
-    let device_use = crate::sim_device_use::REPLACED.iter().map(|p| (p.base, crate::sim_device_use::LABEL));
-    let grenade = crate::sim_grenade::REPLACED.iter().map(|p| (p.base, crate::sim_grenade::LABEL));
-    let mover = crate::sim_mover_record::REPLACED.iter().map(|p| (p.base, crate::sim_mover_record::LABEL));
-    let units = crate::sim_units::REPLACED.iter().map(|p| (p.base, crate::sim_units::LABEL));
-    let unit_leaves = crate::sim_units::leaves::REPLACED.iter().map(|p| (p.base, crate::sim_units::leaves::LABEL));
-    let after_root = crate::sim_units::after_root::REPLACED.iter().map(|p| (p.base, crate::sim_units::after_root::LABEL));
-    let leaves = crate::sim_biped_leaves::REPLACED.iter().map(|p| (p.base, crate::sim_biped_leaves::LABEL));
-    let biped = crate::sim_biped::REPLACED.iter().map(|p| (p.base, crate::sim_biped::LABEL));
-    let creature = crate::sim_creature::REPLACED.iter().map(|p| (p.base, crate::sim_creature::LABEL));
-    let damage = crate::sim_damage_update::REPLACED.iter().map(|p| (p.base, crate::sim_damage_update::LABEL));
-    let weapon_leaves = crate::sim_weapon_leaves::REPLACED.iter().map(|p| (p.base, crate::sim_weapon_leaves::LABEL));
-    let damage_leaves = crate::sim_damage_leaves::REPLACED.iter().map(|p| (p.base, crate::sim_damage_leaves::LABEL));
-    let walks = crate::sim_walks::REPLACED.iter().map(|p| (p.base, crate::sim_walks::LABEL));
-    let weapon_writers = crate::sim_weapon_writers::REPLACED.iter().map(|p| (p.base, crate::sim_weapon_writers::LABEL));
-    let damage_appliers = crate::sim_damage_appliers::REPLACED.iter().map(|p| (p.base, crate::sim_damage_appliers::LABEL));
-    let projectile_leaves = crate::sim_projectile_leaves::REPLACED.iter().map(|p| (p.base, crate::sim_projectile_leaves::LABEL));
-    let projectile_tree = crate::sim_projectile_tree::REPLACED.iter().map(|p| (p.base, crate::sim_projectile_tree::LABEL));
-    let weapon_fire = crate::sim_weapon_fire::REPLACED.iter().map(|p| (p.base, crate::sim_weapon_fire::LABEL));
-    projectile.chain(units).chain(unit_leaves).chain(after_root).chain(leaves).chain(biped).chain(creature).chain(vehicle).chain(item).chain(weapon).chain(scenery).chain(device).chain(machine).chain(slots).chain(device_use).chain(grenade).chain(mover).chain(damage).chain(weapon_leaves).chain(damage_leaves).chain(walks).chain(weapon_writers).chain(damage_appliers).chain(projectile_leaves).chain(projectile_tree).chain(weapon_fire).find(|&(base, _)| base == entry).map(|(_, label)| label)
+    crate::typed_entries::label(entry)
 }
 
 /// Whether a body owns `addr`, so the per-function port there stands down.
@@ -112,60 +82,33 @@ pub(crate) fn install(b: &mut Builder) {
         b.calls_guest_slice(calls);
     }
     install_bodies(b, table());
-    crate::sim_projectile::install(b);
-    crate::sim_units::install(b);
-    crate::sim_biped_leaves::install(b);
-    crate::sim_biped::install(b);
-    crate::sim_creature::install(b);
-    crate::sim_vehicle::install(b);
-    crate::sim_item::install(b);
-    crate::sim_weapon::install(b);
-    crate::sim_scenery::install(b);
-    crate::sim_device::install(b);
-    crate::sim_machine::install(b);
-    crate::sim_device_slots::install(b);
-    crate::sim_device_use::install(b);
-    crate::sim_grenade::install(b);
-    crate::sim_equipment::install(b);
-    crate::sim_ai_entries::install(b);
-    crate::sim_mover_record::install(b);
-    crate::sim_damage_update::install(b);
-    crate::sim_weapon_leaves::install(b);
-    crate::sim_weapon_writers::install(b);
-    crate::sim_damage_leaves::install(b);
-    crate::sim_walks::install(b);
-    crate::sim_damage_appliers::install(b);
-    crate::sim_projectile_leaves::install(b);
-    crate::sim_projectile_tree::install(b);
-    crate::sim_weapon_fire::install(b);
-    crate::sim_melee::install(b);
+    crate::typed_entries::install(b);
     install_events(b);
     install_curve_arm(b);
-    // The arms' data and counters are the map's: a new map starts over.
+    // The curve arm's counters and the function library are the map's: a
+    // new map starts over.
     b.raw().observe_before(&points::CACHE_TAGS_LOAD, CURVE_ARM_RESET, |_| {
         engine::sim_objects::functions::parity::reset()
     });
-    b.raw().observe_before(&points::CACHE_TAGS_LOAD, FUNCTION_ARM_RESET, |_| {
-        engine::sim_objects::functions::arm::reset()
+    b.raw().observe_before(&points::CACHE_TAGS_LOAD, FUNCTION_LIBRARY_RESET, |_| {
+        engine::sim_objects::functions::library::reset()
+    });
+    // `sim.pools`' counts are the map's too (docs/extensions/agent/agent-api-world.md,
+    // "`sim.pools`"): the collector's, and the physics pressure check's, whose
+    // own module (`crate::sim_physics`) hooks no map load.
+    b.raw().observe_before(&points::CACHE_TAGS_LOAD, POOL_COUNTS_RESET, |_| {
+        sim_objects::object_callouts::collect_counts::reset();
+        engine::havok_pressure::counts::reset();
     });
 }
 
 /// The map-load observer that clears the curve evaluator's counters.
 const CURVE_ARM_RESET: &str = "objects: reset the curve arm";
-/// The map-load observer that clears the function arm and its data.
-const FUNCTION_ARM_RESET: &str = "objects: reset the function arm";
-
-// These bodies use a Rust continuation for each guest call. Their retail
-// return PCs remain selectors in the differential tests and the body table.
-const CONTINUED_BODIES: &[u32] = &[
-    points::OBJECT_NODE_MATRICES.base,
-    points::OBJECT_FUNCTION_VALUE.base,
-];
-
-fn continued_body(table: &Table, site: u32) -> Option<&'static objects::Body> {
-    let (body, role) = table.at(site)?;
-    (role == objects::Role::Site && CONTINUED_BODIES.contains(&body.point.base)).then_some(body)
-}
+/// The map-load observer that clears the collector's and the pressure
+/// check's counts.
+const POOL_COUNTS_RESET: &str = "objects: reset the pool counts";
+/// The map-load observer that clears the function library.
+const FUNCTION_LIBRARY_RESET: &str = "objects: reset the function library";
 
 /// Every body of `table`, each entry and site answered by the Rust
 /// ([`segment`]). The per-object updates and complete leaf bodies are marked
@@ -173,8 +116,7 @@ fn continued_body(table: &Table, site: u32) -> Option<&'static objects::Body> {
 fn install_bodies(b: &mut Builder, table: &'static Table) {
     for &body in table.bodies() {
         let point = body.point;
-        let continued = CONTINUED_BODIES.contains(&point.base);
-        let sites = if continued { &[][..] } else { body.sites };
+        let sites = body.sites;
         let hook = b
             .raw()
             .implement(point, OBJECTS, move |cpu, ctx, pc| {
@@ -188,7 +130,7 @@ fn install_bodies(b: &mut Builder, table: &'static Table) {
             .when_shared(move |entry| {
                 table.guard(entry);
             });
-        if continued || native_walk::REPLACES_GUEST.contains(&point.base) {
+        if native_walk::REPLACES_GUEST.contains(&point.base) {
             hook.replaces_guest();
         }
     }
@@ -217,17 +159,9 @@ fn segment(
             }
             true
         },
-        |cpu, g, pc| drive(cpu, g, table, pc, |_, transfer| {
-            transfer.kind != runtime::abi::CALL || continued_body(table, transfer.resume_pc).is_none()
-        }),
+        |cpu, g, pc| drive(cpu, g, table, pc),
         native_walk::callout,
-        |cpu, ctx, transfer| {
-            let body = continued_body(table, transfer.resume_pc)?;
-            Some(crate::port_callout::finish(
-                cpu, ctx, transfer, body.sites, body.point.name,
-                move |cpu, ctx, site| segment(cpu, ctx, table, site),
-            ))
-        },
+        |_, _, _| None,
     )
 }
 
@@ -307,29 +241,9 @@ fn install_curve_arm(b: &mut Builder) {
 }
 
 /// Run the body at `pc` and every body it reaches in `table`, each
-/// segment counted (`native_walk::segment`). At `bab40`'s entry the
-/// function arm may answer first.
-fn drive(
-    cpu: &mut CpuAbi,
-    g: &mut Guest,
-    table: &Table,
-    pc: u32,
-    admit: impl FnMut(u32, TransferAbi) -> bool,
-) -> objects::Result<TransferAbi> {
-    use engine::sim_objects::functions::arm::{self as function_arm, Step};
-    objects::drive_admitting(cpu, g, table, pc, admit, |body, cpu, g, pc| {
-        let value = body.point.base == points::OBJECT_FUNCTION_VALUE.base;
-        if value && pc == body.point.base {
-            if let Step::Answered { target } = function_arm::enter(cpu, g) {
-                return Ok(TransferAbi::ret(target));
-            }
-        }
-        let transfer = native_walk::segment(body, cpu, g, pc)?;
-        if value && transfer.kind == runtime::abi::RETURN {
-            function_arm::returned(cpu, g);
-        }
-        Ok(transfer)
-    })
+/// segment counted (`native_walk::segment`).
+fn drive(cpu: &mut CpuAbi, g: &mut Guest, table: &Table, pc: u32) -> objects::Result<TransferAbi> {
+    objects::drive_with(cpu, g, table, pc, native_walk::segment)
 }
 
 /// The event observers. They write only the game thread's event buffer.
@@ -372,7 +286,7 @@ pub(crate) fn install_table(
                     pc,
                     site,
                     |cpu, _| table.supports(cpu),
-                    |cpu, g, pc| drive(cpu, g, table, pc, |_, _| true),
+                    |cpu, g, pc| drive(cpu, g, table, pc),
                     |_, _| {},
                     |_, _, _| None,
                 )
@@ -442,11 +356,10 @@ mod tests {
                 continue;
             }
             assert_eq!(implement.label, OBJECTS, "{}", body.point.name);
-            let continued = CONTINUED_BODIES.contains(&body.point.base);
-            assert_eq!(implement.continuation_sites().0, if continued { &[][..] } else { body.sites });
+            assert_eq!(implement.continuation_sites().0, body.sites);
             assert_eq!(
                 implement.replaces_guest(),
-                continued || native_walk::REPLACES_GUEST.contains(&body.point.base),
+                native_walk::REPLACES_GUEST.contains(&body.point.base),
                 "{}",
                 body.point.name
             );
@@ -454,8 +367,11 @@ mod tests {
         // The bodies hold no state; the manager keeps the "sim-native"
         // section, with no bytes.
         assert!(plan.save_sections().iter().all(|(_, bytes)| bytes.is_empty()));
-        let entries = CONTINUED_BODIES.iter().copied().collect();
-        assert_eq!(plan.replaced(&entries).len(), CONTINUED_BODIES.len());
+        // The node matrices and the function value are typed entries.
+        for point in [&points::OBJECT_NODE_MATRICES, &points::OBJECT_FUNCTION_VALUE] {
+            assert!(typed(point.base).is_some(), "{}", point.name);
+            assert!(plan.chains[&point.base].implement.as_ref().unwrap().replaces_guest(), "{}", point.name);
+        }
         // The switches are gone.
         for gone in ["impl.sim.native.objects", "impl.sim.native.objects.functions"] {
             assert!(Switches::parse(gone).is_err(), "{gone}");
@@ -478,13 +394,16 @@ mod tests {
 
     #[test]
     fn ports_at_owned_points_stand_down() {
+        assert!(owns(points::OBJECT_SPATIAL_VISIT.base));
+        // A typed entry owns its point, not the body table.
         for point in [
             &points::OBJECT_PRE_UPDATE,
-            &points::OBJECT_FUNCTION_VALUE,
             &points::OBJECT_TYPE_POSE,
             &points::OBJECT_TYPE_AFTER_ROOT,
+            &points::OBJECT_NODE_MATRICES,
+            &points::OBJECT_FUNCTION_VALUE,
         ] {
-            assert!(owns(point.base), "{}", point.name);
+            assert!(!owns(point.base), "{}", point.name);
         }
         // The aim update is the animation subsystem's.
         assert!(!owns(points::UNIT_AIM_UPDATE.base));
@@ -508,49 +427,14 @@ mod tests {
     }
 
     #[test]
-    fn a_map_load_resets_both_arms() {
+    fn a_map_load_resets_the_curve_arm_and_the_function_library() {
         let mut registry = Registry::new(Switches::defaults());
         registry.add(&SimNative::for_tests()).unwrap();
         let plan = registry.build(&Base).unwrap();
         let load = &plan.chains[&points::CACHE_TAGS_LOAD.base];
-        for label in [CURVE_ARM_RESET, FUNCTION_ARM_RESET] {
+        for label in [CURVE_ARM_RESET, FUNCTION_LIBRARY_RESET, POOL_COUNTS_RESET] {
             assert!(load.observe_before.iter().any(|h| h.label == label), "{label}");
         }
-    }
-
-    /// The real `bab40` body under the driver with the arm on: the
-    /// evaluator's prediction at the entry matches the body's return.
-    #[test]
-    fn the_function_arm_compares_the_value_body_at_its_return() {
-        use engine::sim_objects::functions::arm;
-        use runtime::guest::Permissions;
-        const STACK: u32 = 0x007f_0800;
-        const OUT: u32 = 0x007f_0f00;
-        const POOL: u32 = 0x0050_0000;
-        arm::reset();
-        let mut g = Guest::new();
-        g.map_zeroed(0x000b_0000, 0x0010_0000, Permissions::RW).unwrap();
-        g.map_zeroed(0x0041_0000, 0x0020_0000, Permissions::RW).unwrap();
-        // The physics component's names (`1d3550`'s immediates), read when the arm builds its library.
-        g.map_zeroed(0x001d_3000, 0x1000, Permissions::RW).unwrap();
-        g.map_zeroed(0x007f_0000, 0x1000, Permissions::RW).unwrap();
-        g.set_u32(engine::function_eval::constant::ONE, 1.0f32.to_bits()).unwrap();
-        g.set_u32(points::OBJECTS.base, POOL).unwrap();
-        g.set_u32(POOL + 0x44, POOL + 0x1000).unwrap();
-        g.set_u32(POOL + 0x1000 + 12 + 8, POOL + 0x2000).unwrap();
-        // `bab40(object 1, name 0, OUT)`, returning outside the table.
-        for (off, v) in [(0, 0x0001_2345), (4, 0x1234_0001), (8, 0), (0xc, OUT)] {
-            g.set_u32(STACK + off, v).unwrap();
-        }
-        let mut cpu = CpuAbi { esp: STACK, ecx: 0xaabb_ccdd, mxcsr: 0x1fa0, ..Default::default() };
-        cpu.x87.control = 0x027f;
-        let value = points::OBJECT_FUNCTION_VALUE.base;
-        let transfer = drive(&mut cpu, &mut g, &objects::TABLE, value, |_, _| true).unwrap();
-        assert_eq!(transfer, TransferAbi::ret(0x0001_2345));
-        assert_eq!(g.u32(OUT).unwrap(), 1.0f32.to_bits());
-        let s = arm::status();
-        assert_eq!((s.checked, s.matched, s.mismatched, s.answered, s.dropped), (1, 1, 0, 0, 0));
-        arm::reset();
     }
 
     #[test]
@@ -567,50 +451,17 @@ mod tests {
     }
 
     #[test]
-    fn damage_functions_lights_and_the_pose_dispatchers_are_rust_bodies() {
+    fn the_function_value_and_typed_rows_carry_their_labels() {
         let mut registry = Registry::new(Switches::defaults());
         registry.add(&SimNative::for_tests()).unwrap();
         let plan = registry.build(&Base).unwrap();
-        for point in [
-            &points::OBJECT_FUNCTION_VALUE,
-            &points::OBJECT_TYPE_POSE,
-            &points::OBJECT_TYPE_AFTER_ROOT,
-        ] {
+        let value = plan.chains[&points::OBJECT_FUNCTION_VALUE.base].implement.as_ref().unwrap();
+        assert_eq!(value.label, crate::sim_function_values::LABEL);
+        // Every point a registry row replaces is that row's typed entry,
+        // under the row's label.
+        for (label, point) in crate::typed_entries::replaced() {
             let implement = plan.chains[&point.base].implement.as_ref().unwrap();
-            assert_eq!(implement.label, OBJECTS, "{}", point.name);
-        }
-        // The projectile update, the unit, biped, creature, vehicle, item, weapon, scenery,
-        // device, machine and mover-record entries are the
-        // typed entries.
-        for point in crate::sim_projectile::REPLACED
-            .iter()
-            .chain(&crate::sim_units::REPLACED)
-            .chain(&crate::sim_units::leaves::REPLACED)
-            .chain(&crate::sim_units::after_root::REPLACED)
-            .chain(&crate::sim_biped_leaves::REPLACED)
-            .chain(&crate::sim_biped::REPLACED)
-            .chain(&crate::sim_creature::REPLACED)
-            .chain(&crate::sim_vehicle::REPLACED)
-            .chain(&crate::sim_item::REPLACED)
-            .chain(&crate::sim_weapon::REPLACED)
-            .chain(&crate::sim_scenery::REPLACED)
-            .chain(&crate::sim_device::REPLACED)
-            .chain(&crate::sim_machine::REPLACED)
-            .chain(&crate::sim_device_slots::REPLACED)
-            .chain(&crate::sim_device_use::REPLACED)
-            .chain(&crate::sim_grenade::REPLACED)
-            .chain(&crate::sim_mover_record::REPLACED)
-            .chain(&crate::sim_damage_update::REPLACED)
-            .chain(&crate::sim_weapon_leaves::REPLACED)
-            .chain(&crate::sim_weapon_writers::REPLACED)
-            .chain(&crate::sim_damage_leaves::REPLACED)
-            .chain(&crate::sim_walks::REPLACED)
-            .chain(&crate::sim_damage_appliers::REPLACED)
-            .chain(&crate::sim_projectile_leaves::REPLACED)
-            .chain(&crate::sim_projectile_tree::REPLACED)
-            .chain(&crate::sim_weapon_fire::REPLACED)
-        {
-            let implement = plan.chains[&point.base].implement.as_ref().unwrap();
+            assert_eq!(implement.label, label, "{}", point.name);
             assert_eq!(Some(implement.label), typed(point.base), "{}", point.name);
             assert!(!owns(point.base), "{}", point.name);
         }
@@ -621,18 +472,29 @@ mod tests {
     }
 
     /// Outside the float environment, the root leaf `baf80` (float-free)
-    /// is the Rust's and counted as a segment, and `bd090` is the Rust's
-    /// too, counted as `float_env`; the guest runs neither.
+    /// is the Rust's and counted as a segment, and the spatial visit
+    /// `bb050` (SSE) is the Rust's too, counted as `float_env`; the guest
+    /// runs neither.
     #[test]
     fn a_body_answers_outside_the_float_environment_and_counts_it() {
         use runtime::guest::Permissions;
         use runtime::{Dispatch, Runtime};
         const STACK: u32 = 0x0057_0800;
         const CALLER: u32 = 0x0001_2345;
-        let pose = points::OBJECT_NODE_MATRICES.base;
+        let visit = points::OBJECT_SPATIAL_VISIT.base;
         let root = points::OBJECT_ROOT.base;
+        // Two bodies of the live table.
+        assert!(owns(visit) && owns(root));
+        static T: std::sync::LazyLock<Table> = std::sync::LazyLock::new(|| {
+            Table::new(objects::BODIES.iter().filter(|b| {
+                [points::OBJECT_SPATIAL_VISIT.base, points::OBJECT_ROOT.base].contains(&b.point.base)
+            }))
+            .unwrap()
+            .float_free(native_walk::FLOAT_FREE)
+        });
+        let table = || -> &'static Table { &T };
         let mut d = Dispatch::default();
-        d.register_generated_rust(pose, |_, _, _| panic!("bd090 is never the guest's")).unwrap();
+        d.register_generated_rust(visit, |_, _, _| panic!("bb050 is never the guest's")).unwrap();
         d.register_generated_rust(root, |_, _, _| panic!("the root leaf is never the guest's")).unwrap();
         let mut g = Guest::new();
         g.map_zeroed(0x0057_0000, 0x1000, Permissions::RW).unwrap();
@@ -645,18 +507,18 @@ mod tests {
             cpu.x87.control = 0x027f;
             cpu
         };
-        let before = (count(root), count(pose));
+        let before = (count(root), count(visit));
         let mut cpu = ftz();
         let t = segment(&mut cpu, &mut ctx, table(), root).unwrap();
         assert_eq!(t, TransferAbi::ret(CALLER));
         assert_eq!((cpu.eax, cpu.esp), (u32::MAX, STACK + 4));
         assert_eq!(count(root).segments, before.0.segments + 1);
         assert_eq!(count(root).refused, before.0.refused, "float-free");
-        // bd090 on an object pool the guest does not map: the Rust body
-        // runs, and faults or calls out, but never enters its original.
+        // bb050 over globals the guest does not map: the Rust body runs,
+        // and faults or calls out, but never enters its original.
         let mut cpu = ftz();
-        let _ = segment(&mut cpu, &mut ctx, table(), pose);
-        assert_eq!(count(pose).refused[0], before.1.refused[0] + 1);
+        let _ = segment(&mut cpu, &mut ctx, table(), visit);
+        assert_eq!(count(visit).refused[0], before.1.refused[0] + 1);
     }
 
     static DAMAGE_BODIES: [Body; 2] = [

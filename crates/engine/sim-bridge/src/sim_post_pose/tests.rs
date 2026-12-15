@@ -1,0 +1,493 @@
+//! The post-update shell's typed entries against the lifted `bc5e0`,
+//! `bd090`, `be1d0` and `bef30` (`crate::lifted_diff`; needs `H2_XBE`, else
+//! each test passes without running). Every callee is a stub on both sides;
+//! what a callee would leave in memory is its stub's effect. Each seed
+//! fills the bodies, definitions and retail's frame with pseudo-random
+//! words, then sets the words the function branches on and picks the
+//! stubs' answers. The callout logs (targets, the registers the typed call
+//! sets, the stack words), the bytes popped and the watched memory (the
+//! body's flag words, the component record's flags, the static mask, the
+//! orientations, retail's frame above its saved registers) must agree.
+//! None of the four is a value function, so `eax` is not compared.
+//!
+//! `bef30` calls itself for the child, which `lifted_diff::check` cannot
+//! stub (it would stub the entry); [`check_recursive`] is the same check
+//! with the call back to the entry answered by its stub.
+
+use guest_layout::datum::layout::DATA;
+use guest_layout::entry::{Cx, EntryFn, EntryFuture, GuestCall, Regs, testing};
+use guest_layout::memory::GuestMemory;
+use guest_layout::points;
+use guest_layout::testing::FakeGuest;
+use ir::interp::{Cpu, Memory};
+use lifted::Code;
+use lifted::code::step;
+use lifted::image::Image;
+use runtime::exec::HARNESS_EXIT;
+use sim_objects::post_pose::addr as a;
+
+use super::*;
+use crate::lifted_diff::{Case, Rng, STACK, Stub, Writes, check_masked, fill, put};
+
+const ARRAY: u32 = 0x0066_0000;
+const DATA_PTR: u32 = 0x0066_0100;
+const BODY: u32 = 0x0066_1000;
+const PARENT_BODY: u32 = 0x0066_2000;
+const SIBLING_BODY: u32 = 0x0066_3000;
+const TAGS: u32 = 0x0066_4000;
+const DEF: u32 = 0x0066_4400;
+const MODEL: u32 = 0x0066_4600;
+const SKELETON: u32 = 0x0066_4800;
+const NODES: u32 = 0x0066_4a00;
+const GRAPH: u32 = 0x0066_4e00;
+const DEFAULT_AT: u32 = 0x0066_4f00;
+const COMPONENT_ARRAY: u32 = 0x0066_5000;
+const COMPONENT_DATA: u32 = 0x0066_5100;
+const GLOBALS: u32 = 0x0066_6000;
+const ZERO_AT: u32 = 0x0066_6100;
+const OBJECT: u32 = 0xe200_0001;
+const PARENT: u32 = 0xe100_0002;
+const SIBLING: u32 = 0xe300_0003;
+const CHILD: u32 = 0xe400_0004;
+const TAG: u32 = 0xe3e3_0009;
+const MODEL_TAG: u32 = 0xe3e3_000a;
+const SKELETON_TAG: u32 = 0xe3e3_000b;
+const COMPONENT: u32 = 0x7700_0003;
+const NONE: u32 = u32::MAX;
+
+/// The objects array: the object at slot 1, the parent at 2, the sibling at 3.
+fn objects(w: &mut Writes) {
+    put(w, points::OBJECTS.base, ARRAY);
+    put(w, ARRAY + DATA, DATA_PTR);
+    put(w, DATA_PTR + 12 + 8, BODY);
+    put(w, DATA_PTR + 2 * 12 + 8, PARENT_BODY);
+    put(w, DATA_PTR + 3 * 12 + 8, SIBLING_BODY);
+}
+
+fn byte(w: &mut Writes, at: u32, v: u8) {
+    w.push((at, vec![v]));
+}
+
+fn half(w: &mut Writes, at: u32, v: u16) {
+    w.push((at, v.to_le_bytes().to_vec()));
+}
+
+fn stub(target: u32, args: usize, eax: u32) -> Stub {
+    Stub::new(target, args, 4 * args as u32, eax)
+}
+
+// `bc5e0`.
+
+fn component_entry(cx: Cx) -> EntryFuture {
+    Box::pin(component_transform_entry(cx))
+}
+
+fn check_component(seed: u32) -> bool {
+    let s = STACK - component_transform::FRAME_BYTES;
+    let mut r = Rng::new(seed);
+    let mut w = Writes::new();
+    fill(&mut w, BODY, 0x200, &mut r);
+    fill(&mut w, PARENT_BODY, 0x200, &mut r);
+    fill(&mut w, s + 0x10, 0x58, &mut r);
+    objects(&mut w);
+    let record = COMPONENT_DATA + (COMPONENT & 0xffff) * 160;
+    fill(&mut w, record, 0xa0, &mut r);
+    // `+c0` bit 6 the component is active; `+c1` bit 0 attached, bit 3
+    // (`+c0` bit 11 as a word) the settle.
+    let c0 = (r.next() as u8 & !0x40) | r.pick(&[0, 0x40, 0x40, 0x40]) as u8;
+    byte(&mut w, BODY + 0xc0, c0);
+    byte(&mut w, BODY + 0xc1, r.next() as u8);
+    put(&mut w, BODY + 0xb4, COMPONENT);
+    put(&mut w, BODY + 0x14, r.pick(&[NONE, PARENT]));
+    byte(&mut w, PARENT_BODY + 0xc1, r.next() as u8);
+    put(&mut w, a::COMPONENTS, COMPONENT_ARRAY);
+    put(&mut w, COMPONENT_ARRAY + DATA, COMPONENT_DATA);
+    let flags = r.next() & !0x102 | r.pick(&[0, 0, 2]) | r.pick(&[0, 0, 0x100]);
+    put(&mut w, record + 4, flags);
+    put(&mut w, record + 0x74, r.pick(&[0, 1, 3, NONE]));
+    put(&mut w, points::GAME_GLOBALS.base, GLOBALS);
+    byte(&mut w, GLOBALS + 0xc, r.pick(&[0, 1, 4]) as u8);
+    put(&mut w, a::ZERO_VECTOR, ZERO_AT);
+    let stubs = [
+        stub(a::COMPONENT_MOVED, 0, r.pick(&[0, 0x1234_5601, 0x1234_5600, 1])),
+        stub(a::COMPONENT_HAS_TRANSFORM, 0, r.pick(&[0, 1, 1])),
+        stub(a::COMPONENT_TRANSFORM, 1, 0),
+        stub(a::PARENT_RELATIVE, 0, 0),
+        stub(a::SET_TRANSFORM, 9, 1),
+        stub(a::RIGID_LINEAR, 0, 0),
+        stub(a::RIGID_ANGULAR, 0, 0),
+        stub(a::SET_VELOCITY, 1, 0),
+        stub(a::COMPONENT_SETTLE, 0, 0),
+    ];
+    let case = Case {
+        point: points::OBJECT_COMPONENT_TRANSFORM.base,
+        writes: &w,
+        regs: Regs { eax: 0x1111, ecx: 0x2222, edx: 0x3333, ebx: 0x4444, ebp: 0x5555, esi: 0x6666, edi: 0x7777, ..Default::default() },
+        stack: &[OBJECT],
+        stubs: &stubs,
+        watch: &[(BODY + 0xc0, 4), (record + 4, 4), (s + 0x10, 0x58)],
+    };
+    check_masked(&format!("bc5e0 seed {seed}"), &case, &component_entry, 0)
+}
+
+#[test]
+fn the_typed_component_transform_matches_bc5e0() {
+    for seed in 1..=400 {
+        if !check_component(seed) {
+            return;
+        }
+    }
+}
+
+// `be1d0`.
+
+fn notify_entry(cx: Cx) -> EntryFuture {
+    Box::pin(nodes_notify_entry(cx))
+}
+
+fn check_notify(seed: u32) -> bool {
+    let mut r = Rng::new(seed);
+    let mut w = Writes::new();
+    objects(&mut w);
+    put(&mut w, BODY, TAG);
+    put(&mut w, points::TAG_ENTRIES.base, TAGS);
+    put(&mut w, TAGS + (TAG & 0xffff) * 16 + 8, DEF);
+    put(&mut w, TAGS + (MODEL_TAG & 0xffff) * 16 + 8, MODEL);
+    put(&mut w, DEF + 0x38, r.pick(&[NONE, MODEL_TAG, MODEL_TAG, MODEL_TAG]));
+    put(&mut w, MODEL + 4, r.pick(&[NONE, 7, 7]));
+    put(&mut w, MODEL + 0x14, r.pick(&[NONE, 9, 9]));
+    let count = STACK - 4;
+    let writes = r.pick(&[0, 1, 1]) != 0;
+    let stubs = [
+        Stub { effect: writes.then_some((count, r.next() & 0xff)), ..stub(a::NODE_MATRICES_OF, 1, BODY + 0x300) },
+        stub(a::NODES_DISPATCH, 2, 0),
+    ];
+    let case = Case {
+        point: points::OBJECT_NODES_NOTIFY.base,
+        writes: &w,
+        regs: Regs { eax: OBJECT, ecx: 0x0bad_c0de, ebx: 0x4444, ..Default::default() },
+        stack: &[],
+        stubs: &stubs,
+        watch: &[(count, 4)],
+    };
+    check_masked(&format!("be1d0 seed {seed}"), &case, &notify_entry, 0)
+}
+
+#[test]
+fn the_typed_nodes_notify_matches_be1d0() {
+    for seed in 1..=200 {
+        if !check_notify(seed) {
+            return;
+        }
+    }
+}
+
+// `bd090`.
+
+/// `bd090` with every callee a guest call and the walk declined: the
+/// kernel as the stubs see it.
+fn pose_guest_entry(cx: Cx) -> EntryFuture {
+    let h = Calls::new(&cx);
+    Box::pin(node_matrices_with(cx, h))
+}
+
+/// The installed `bd090` with the animation callees' ports off: the pose
+/// matrix, the composition, the root transform and the walk in Rust.
+fn pose_rust_entry(cx: Cx) -> EntryFuture {
+    let h = Calls::pose(&cx, false);
+    Box::pin(node_matrices_with(cx, h))
+}
+
+/// The image's bytes at `at`, written on both sides.
+fn image_bytes(w: &mut Writes, image: &Image, at: u32, len: u32) {
+    let i = (at - image.ram.base) as usize;
+    w.push((at, image.ram.bytes[i..i + len as usize].to_vec()));
+}
+
+/// One seeded `bd090`. `rust`: the pose matrix `1421f0`, the composition
+/// `142a60` and the root transform `bdc40` run, lifted on one side and as
+/// the installed entry's Rust leaves and walk on the other, over the
+/// image's constants; else they are stubs too.
+fn check_pose(seed: u32, rust: bool) -> bool {
+    let Some(image) = Image::get() else { return false };
+    let s = STACK - node_matrices::FRAME_BYTES;
+    let mut r = Rng::new(seed);
+    let mut w = Writes::new();
+    fill(&mut w, BODY, 0x700, &mut r);
+    fill(&mut w, PARENT_BODY, 0x200, &mut r);
+    fill(&mut w, DEF, 0x100, &mut r);
+    fill(&mut w, MODEL, 0x100, &mut r);
+    fill(&mut w, SKELETON, 0x100, &mut r);
+    fill(&mut w, NODES, 0x60 * 10, &mut r);
+    fill(&mut w, DEFAULT_AT, 0x20, &mut r);
+    fill(&mut w, s + 0x10, 0xe8, &mut r);
+    fill(&mut w, a::MASK, 0x20, &mut r);
+    fill(&mut w, a::SHARED_ORIENTATIONS, 0x20 * 10, &mut r);
+    objects(&mut w);
+    put(&mut w, BODY, TAG);
+    put(&mut w, points::TAG_ENTRIES.base, TAGS);
+    put(&mut w, TAGS + (TAG & 0xffff) * 16 + 8, DEF);
+    put(&mut w, TAGS + (MODEL_TAG & 0xffff) * 16 + 8, MODEL);
+    put(&mut w, TAGS + (SKELETON_TAG & 0xffff) * 16 + 8, SKELETON);
+    byte(&mut w, DEF, r.pick(&[0, 0, 1, 2, 0x20]) as u8);
+    // The node matrices' bytes: 0 to 40 nodes.
+    half(&mut w, BODY + 0x114, r.pick(&[0, 0x34, 0x34 * 5, 0x34 * 9, 0x34 * 40]) as u16);
+    half(&mut w, BODY + 0x116, 0x300);
+    put(&mut w, BODY + 4, r.next());
+    byte(&mut w, BODY + 0x34b, r.pick(&[0, 0, 0, 1, 2]) as u8);
+    put(&mut w, BODY + 0xb4, r.pick(&[NONE, COMPONENT, COMPONENT]));
+    byte(&mut w, BODY + 0xc0, r.pick(&[0, 0x40, 0x40]) as u8);
+    put(&mut w, a::COMPONENTS, COMPONENT_ARRAY);
+    put(&mut w, COMPONENT_ARRAY + DATA, COMPONENT_DATA);
+    // The orientations: shared, under the matrices (nine records reach
+    // them, which the walk declines), or clear of them.
+    half(&mut w, BODY + 0x112, r.pick(&[0xffff, 0x200, 0x540]) as u16);
+    put(&mut w, DEF + 0x38, r.pick(&[NONE, MODEL_TAG, MODEL_TAG, MODEL_TAG, MODEL_TAG]));
+    put(&mut w, MODEL + 4, r.pick(&[NONE, SKELETON_TAG, SKELETON_TAG, SKELETON_TAG]));
+    put(&mut w, BODY + 0x14, r.pick(&[NONE, PARENT]));
+    // The parent's node, whose matrix the root transform reads.
+    byte(&mut w, BODY + 0x18, r.pick(&[0, 1, 2]) as u8);
+    half(&mut w, PARENT_BODY + 0x116, 0x100);
+    half(&mut w, BODY + 0x12a, 0x180);
+    put(&mut w, BODY + 0x180 + 0x68, r.pick(&[NONE, 7, 7, 7]));
+    put(&mut w, a::MASK_INIT, r.pick(&[0, 1, 0x100]));
+    let nodes = r.pick(&[0, 1, 2, 5, 9]);
+    put(&mut w, SKELETON + 0x48, nodes);
+    put(&mut w, SKELETON + 0x4c, NODES);
+    for i in 0..10 {
+        half(&mut w, NODES + 0x60 * i + 4, r.pick(&[0, 1, 2, 3, 0xffff]) as u16);
+    }
+    put(&mut w, a::DEFAULT_ORIENTATION, DEFAULT_AT);
+    put(&mut w, BODY + 0xd4, r.pick(&[NONE, 5, 5]));
+    byte(&mut w, BODY + 0xd8, r.pick(&[0, 1, 1]) as u8);
+    byte(&mut w, GRAPH + 0x16, r.pick(&[0, 2, 3]) as u8);
+    // The leaves' constants and the pose matrix's cutoff, set or not yet.
+    use engine::function_eval::constant::{ONE, SMALL};
+    use engine::sim_native::pose::{POSE_INIT_FLAGS, POSE_NORM_THRESHOLD};
+    image_bytes(&mut w, image, ONE, 4);
+    image_bytes(&mut w, image, SMALL, 4);
+    image_bytes(&mut w, image, engine::sim_anim::skeleton::SIGNS, 16);
+    put(&mut w, POSE_INIT_FLAGS, r.pick(&[0, 1, 0x100]));
+    put(&mut w, POSE_NORM_THRESHOLD, r.pick(&[0, 0x2edb_e6ff, 0x3c23_d70a]));
+    let yes = |r: &mut Rng| r.pick(&[0, 1, 1, 0x100]);
+    let mut stubs = vec![
+        Stub { xmm0: r.next(), ..stub(a::ROOT_SCALE, 0, 0) },
+        Stub { effect: Some((s + 0x70, r.next() & r.pick(&[0, 0x1fe, NONE]))), ..stub(a::COMPONENT_NODES, 3, 0) },
+        stub(a::PARENT_NODE, 1, PARENT_BODY + 0x180),
+        stub(a::SEED_ORIENTATIONS, 2, 0),
+        stub(a::HAS_ANIMATION, 0, yes(&mut r)),
+        stub(a::ATTACHED, 0, r.pick(&[0, 0, 1])),
+        stub(a::MASK_EMPTY, 0, r.pick(&[0, 0, 1])),
+        stub(a::MASK_INVERT, 0, 0),
+        stub(a::MASK_TRIM, 0, 0),
+        stub(a::ANIMATE, 3, 0),
+        Stub { edx_low: true, ..stub(a::SET_FLAG, 0, 0) },
+        stub(a::ANIMATION_VALID, 0, yes(&mut r)),
+        stub(a::ANIMATION_GRAPH, 0, GRAPH),
+        Stub { effect: Some((s + 0x2c, r.next())), ..stub(a::MOTION_POSITION, 0, yes(&mut r)) },
+        Stub { effect: Some((s + 0x64, r.next())), second: Some((s + 0x30, r.next())), ..stub(a::MOTION_BASIS, 0, yes(&mut r)) },
+        stub(a::AFTER_ROOT, 1, 0),
+    ];
+    if !rust {
+        stubs.extend([stub(a::ROOT_TRANSFORM, 5, 0), stub(a::POSE_MATRIX, 2, 0), stub(a::COMPOSE, 1, 0)]);
+    }
+    let case = Case {
+        point: points::OBJECT_NODE_MATRICES.base,
+        writes: &w,
+        regs: Regs { eax: 0x1111, ecx: 0x2222, edx: 0x3333, ebx: 0x4444, ebp: 0x5555, esi: 0x6666, edi: 0x7777, ..Default::default() },
+        stack: &[OBJECT],
+        stubs: &stubs,
+        watch: &[
+            (BODY + 4, 4),
+            // The orientations at `+200` and `+540` and the matrices at `+300`.
+            (BODY + 0x200, 0x500),
+            (s + 0x10, 0xe8),
+            (a::MASK, 0x20),
+            (a::MASK_INIT, 4),
+            (a::SHARED_ORIENTATIONS, 0x20),
+            (POSE_NORM_THRESHOLD, 8),
+        ],
+    };
+    let entry: &EntryFn = if rust { &pose_rust_entry } else { &pose_guest_entry };
+    check_masked(&format!("bd090 seed {seed} (rust {rust})"), &case, entry, 0)
+}
+
+#[test]
+fn the_typed_node_matrices_match_bd090() {
+    for seed in 1..=600 {
+        if !check_pose(seed, false) {
+            return;
+        }
+    }
+}
+
+/// The installed host: no guest call for the pose matrix, the composition
+/// or the root transform, and the walk (or, where it declines, the node by
+/// node leaves) leaving the matrices and the cutoff the lifted loop leaves.
+#[test]
+fn the_installed_node_matrices_with_rust_leaves_match_bd090() {
+    for seed in 1..=600 {
+        if !check_pose(seed, true) {
+            return;
+        }
+    }
+}
+
+// `bef30`.
+
+fn attachments_fn(cx: Cx) -> EntryFuture {
+    Box::pin(attachments_entry(cx))
+}
+
+/// One object's words for `bef30`: its header byte, flags, child, next
+/// sibling and attachment records.
+fn attachment_object(w: &mut Writes, r: &mut Rng, slot: u32, body: u32, next: u32) {
+    fill(w, body, 0x140, r);
+    byte(w, DATA_PTR + slot * 12 + 2, r.pick(&[0, 0, 0, 0x10]) as u8);
+    let flags = (r.next() & !0x51) | r.pick(&[0, 0x10, 0x10]) | r.pick(&[0, 0x40]) | r.pick(&[0, 0, 0, 1]);
+    put(w, body + 4, flags);
+    put(w, body + 0x10, r.pick(&[NONE, CHILD]));
+    put(w, body + 0xc, next);
+    let count = r.pick(&[0, 1, 3, 4]);
+    half(w, body + 0x11c, (count * 8 + (r.next() & 7)) as u16);
+    half(w, body + 0x11e, 0x40);
+    for k in 0..count {
+        byte(w, body + 0x40 + 8 * k, r.pick(&[0, 0, 1]) as u8);
+        put(w, body + 0x44 + 8 * k, r.pick(&[NONE, 0x5500_0000 | k, 0x5500_0000 | k]));
+    }
+}
+
+fn check_attachments(seed: u32) -> bool {
+    let mut r = Rng::new(seed);
+    let mut w = Writes::new();
+    objects(&mut w);
+    let next = r.pick(&[NONE, SIBLING]);
+    attachment_object(&mut w, &mut r, 1, BODY, next);
+    attachment_object(&mut w, &mut r, 3, SIBLING_BODY, NONE);
+    let stack = [OBJECT, r.pick(&[0, 1, 0x100]), r.pick(&[0, 1, 0x100]), r.pick(&[0, 1, 1]), r.pick(&[0, 0, 1])];
+    let stubs = [
+        stub(a::REMOVING, 0, r.pick(&[0, 0, 0, 1, 0x100])),
+        stub(a::LIGHT_UNLINK, 0, 0),
+        stub(a::LIGHT_LINK, 1, 0),
+        stub(a::OBJECT_LIGHTS, 3, 0),
+        stub(a::ATTACHMENTS, 5, 0),
+    ];
+    let case = Case {
+        point: points::OBJECT_ATTACHMENTS.base,
+        writes: &w,
+        regs: Regs { eax: 0x1111, ecx: 0x2222, edx: 0x3333, ebx: 0x4444_4444, ebp: 0x5555, esi: 0x6666, edi: 0x7777, ..Default::default() },
+        stack: &stack,
+        stubs: &stubs,
+        watch: &[(STACK + 4, 0x14)],
+    };
+    check_recursive(&format!("bef30 seed {seed}"), &case, &attachments_fn)
+}
+
+#[test]
+fn the_typed_attachments_match_bef30() {
+    for seed in 1..=400 {
+        if !check_attachments(seed) {
+            return;
+        }
+    }
+}
+
+fn word(ram: &mut ir::interp::FlatMemory, at: u32) -> u32 {
+    let mut b = [0; 4];
+    ram.read(at, &mut b).unwrap_or_else(|e| panic!("lifted: read {at:#x}: {e:?}"));
+    u32::from_le_bytes(b)
+}
+
+/// `lifted_diff::check_masked` with `eax` not compared, for an entry that
+/// calls itself: the first instruction runs, and every later arrival at a
+/// stub's address (the entry's own included) is the stub. The stubs here
+/// answer one `eax` and at most one effect.
+fn check_recursive(name: &str, case: &Case<'_>, entry: &EntryFn) -> bool {
+    let Some(image) = Image::get() else { return false };
+    let mut code = image.original();
+    code.prime(case.point);
+    let mut ram = image.ram.clone();
+    for (at, bytes) in case.writes {
+        assert!(ram.load(*at, bytes), "{name}: {at:#x} is outside the image's RAM");
+    }
+    assert!(ram.load(STACK, &HARNESS_EXIT.to_le_bytes()));
+    for (i, v) in case.stack.iter().enumerate() {
+        assert!(ram.load(STACK + 4 + 4 * i as u32, &v.to_le_bytes()));
+    }
+    let g = case.regs;
+    let mut cpu = Cpu { eip: case.point, ..Cpu::default() };
+    cpu.x87.control = 0x027f;
+    cpu.gpr = [g.eax, g.ecx, g.edx, g.ebx, STACK, g.ebp, g.esi, g.edi];
+    let mut lifted: Vec<(u32, [u32; 8], Vec<u32>)> = Vec::new();
+    let mut steps = 0u32;
+    while cpu.eip != HARNESS_EXIT {
+        steps += 1;
+        assert!(steps < 400_000, "{name}: the lifted body ran past 400000 steps at {:#x}", cpu.eip);
+        let stub = if steps > 1 { case.stubs.iter().find(|s| s.target == cpu.eip) } else { None };
+        if let Some(stub) = stub {
+            let esp = cpu.gpr[4];
+            let args = (0..stub.args as u32).map(|i| word(&mut ram, esp + 4 + 4 * i)).collect();
+            lifted.push((stub.target, cpu.gpr, args));
+            cpu.eip = word(&mut ram, esp);
+            cpu.gpr[4] = esp + 4 + stub.pop;
+            cpu.gpr[0] = stub.eax;
+            if let Some((at, v)) = stub.effect {
+                assert!(ram.load(at, &v.to_le_bytes()));
+            }
+            continue;
+        }
+        step(&mut code, &mut cpu, &mut ram).unwrap_or_else(|e| panic!("{name}: the lifted body: {e}"));
+    }
+    let popped = cpu.gpr[4] - STACK - 4;
+
+    let mut t = FakeGuest::new();
+    t.map(STACK - 0x3000, 0x3800);
+    for &(at, len) in case.watch {
+        t.map(at, len);
+    }
+    for (at, bytes) in case.writes {
+        t.put(*at, bytes);
+    }
+    for (i, v) in case.stack.iter().enumerate() {
+        t.put_u32(STACK + 4 + 4 * i as u32, *v);
+    }
+    let regs = Regs { esp: STACK, ..case.regs };
+    let run = testing::run(entry, t, regs, |c: &GuestCall, mem| {
+        let stub = case
+            .stubs
+            .iter()
+            .find(|s| s.target == c.target)
+            .unwrap_or_else(|| panic!("{name}: the typed entry called {:#x}, which is no stub", c.target));
+        if let Some((at, v)) = stub.effect {
+            mem.write(at, &v.to_le_bytes()).unwrap_or_else(|e| panic!("{name}: effect at {at:#x}: {e:?}"));
+        }
+        Regs { eax: stub.eax, ecx: c.ecx.unwrap_or_default(), ..Default::default() }
+    });
+    let ret = run.result.clone().unwrap_or_else(|e| panic!("{name}: the typed entry: {e}"));
+    assert_eq!(u32::from(ret.pop), popped, "{name}: the bytes popped");
+    assert_eq!(run.calls.len(), lifted.len(), "{name}: the callouts' count: {:?}", run.calls);
+    for (i, (t, (target, gpr, args))) in run.calls.iter().zip(&lifted).enumerate() {
+        let at = format!("{name}: callout {i} ({:#x})", t.target);
+        assert_eq!(t.target, *target, "{at}: target");
+        for (what, set, l) in [
+            ("eax", t.eax, gpr[0]),
+            ("ecx", t.ecx, gpr[1]),
+            ("edx", t.edx, gpr[2]),
+            ("ebx", t.ebx, gpr[3]),
+            ("esi", t.esi, gpr[6]),
+            ("edi", t.edi, gpr[7]),
+        ] {
+            if let Some(v) = set {
+                assert_eq!(v, l, "{at}: {what}");
+            }
+        }
+        assert_eq!(&t.args, args, "{at}: stack arguments");
+    }
+    for &(at, len) in case.watch {
+        let mut l = vec![0; len as usize];
+        ram.read(at, &mut l).unwrap();
+        let t = run.guest.bytes(at, len as usize).unwrap_or_else(|e| panic!("{name}: typed read {at:#x}: {e:?}"));
+        assert_eq!(l, t, "{name}: memory {at:#x}+{len:#x}");
+    }
+    true
+}

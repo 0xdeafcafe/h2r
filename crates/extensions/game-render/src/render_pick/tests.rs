@@ -38,11 +38,11 @@ fn pose(dir: [f32; 3]) -> Pose {
 
 fn wall_hit(
     owner: Owner,
-    part: u8,
+    part: u32,
     material: u16,
     shader: u32,
     distance: f32,
-    same: &[(u8, u8)],
+    same: &[(u8, u32)],
 ) -> StructureHit {
     StructureHit {
         hit: WorldHit {
@@ -248,7 +248,7 @@ fn a_structure_hit_names_its_cluster_material_shader_and_togglable_parts() {
         (Some(5), Some(2), Some(4))
     );
     assert_eq!(h.shader.as_deref(), Some("levels\\a30\\shaders\\wall"));
-    let parts: Vec<(u8, u8, &str)> = h
+    let parts: Vec<(u8, u32, &str)> = h
         .parts
         .iter()
         .map(|p| (p.layer, p.part, p.toggle.as_str()))
@@ -308,7 +308,7 @@ fn what_could_not_be_tested_is_said_and_deleted_objects_are_skipped() {
     );
 }
 
-fn pane_hit(owner: Owner, part: u8, material: u16, shader: u32, distance: f32, transparent: bool) -> StructureHit {
+fn pane_hit(owner: Owner, part: u32, material: u16, shader: u32, distance: f32, transparent: bool) -> StructureHit {
     let mut h = wall_hit(owner, part, material, shader, distance, &[]);
     h.hit.transparent = transparent;
     h
@@ -331,7 +331,7 @@ fn transparent_parts_in_front_of_and_behind_the_opaque_hit_are_listed_nearest_fi
         LayerPart { layer: 8, owner: Owner::Cluster(3), part: 1, shader: 0x0123 },
     ];
     let out = transparents(Some(12.0), hits, &layers, &names);
-    let rows: Vec<(u8, u8, f32, bool, &str)> = out
+    let rows: Vec<(u8, u32, f32, bool, &str)> = out
         .iter()
         .map(|t| (t.layer, t.part, t.distance, t.behind_opaque, t.toggle.as_str()))
         .collect();

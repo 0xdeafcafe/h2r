@@ -75,7 +75,35 @@ pub(crate) struct Plan {
     pub start_at: u32,
     pub delta_at: u32,
     pub flags: u32,
+    /// The outcome as the guest sees it: on a wide BSP with its ids hidden
+    /// ([`Outcome::hide_wide_ids`]).
     pub outcome: Outcome,
+    /// The BSP is wide (docs/engine/wide-geometry.md): the frame-exact
+    /// crossing exit, whose registers and frame hold node and plane
+    /// addresses, is not taken.
+    pub wide: bool,
+}
+
+/// The crossed plane of `h`, a hit on `b`, as J and the instance trace
+/// write it: the guest's bytes at the hit's plane address, or on a wide
+/// BSP the plane its index names (it has no guest planes).
+pub(crate) fn crossed_plane(
+    g: &impl GuestRead,
+    b: &sim_collision::Bsp,
+    h: &sim_collision::Hit,
+) -> Result<[u32; 4], Bail> {
+    if b.is_wide() {
+        return b.planes.get(h.crossed as usize).copied().ok_or_else(|| {
+            sim_collision::data_bail(
+                "wide hit",
+                format_args!("crossed plane {:#x} of {}", h.crossed, b.planes.len()),
+            )
+        });
+    }
+    let bytes = g.bytes(h.plane_addr, 16)?;
+    Ok(std::array::from_fn(|i| {
+        u32::from_le_bytes(bytes[4 * i..4 * i + 4].try_into().unwrap())
+    }))
 }
 
 pub(crate) fn vector_env(c: &CpuAbi) -> Result<(), Bail> {
@@ -152,9 +180,12 @@ pub(crate) fn plan_vector(
         prev_kind: 0,
         plane: NONE,
     };
-    let outcome = bsp.vector_test_under(mxcsr, c.x87.control, &m, &q, 0, 0, t1)?;
+    let mut outcome = bsp.vector_test_under(mxcsr, c.x87.control, &m, &q, 0, 0, t1)?;
     for &at in &outcome.mask_reads {
         outputs.separate(g, at, 4)?;
+    }
+    if bsp.is_wide() {
+        outcome.hide_wide_ids();
     }
     Ok(Plan {
         target: outputs.target,
@@ -167,6 +198,7 @@ pub(crate) fn plan_vector(
         delta_at,
         flags,
         outcome,
+        wide: bsp.is_wide(),
     })
 }
 
@@ -218,9 +250,12 @@ pub(crate) fn plan_context(
         prev_kind: b[ctx::PREV_KIND as usize],
         plane: w(ctx::PLANE),
     };
-    let outcome = bsp.vector_test_under(c.mxcsr, c.x87.control, &m, &q, node, t0, t1)?;
+    let mut outcome = bsp.vector_test_under(c.mxcsr, c.x87.control, &m, &q, node, t0, t1)?;
     for &at in &outcome.mask_reads {
         outputs.separate(g, at, 4)?;
+    }
+    if bsp.is_wide() {
+        outcome.hide_wide_ids();
     }
     Ok(Plan {
         target: outputs.target,
@@ -233,6 +268,7 @@ pub(crate) fn plan_context(
         delta_at,
         flags: w(ctx::FLAGS),
         outcome,
+        wide: bsp.is_wide(),
     })
 }
 
@@ -382,5 +418,76 @@ mod tests {
             let changed = actual.iter().zip(&expected).position(|(a, b)| a != b);
             assert_eq!(changed, None, "unexpected guest byte offset for {hit:?}");
         }
+    }
+
+    /// Entry C on a wide BSP (docs/engine/wide-geometry.md), named by a
+    /// pointer no guest byte backs: R holds the guest decode's bytes but
+    /// for the ids a wide BSP hides (`+4` plane address 0, `+8` leaf and
+    /// `+0xc` surface none, `+0x10` plane word 0, `+0x15` breakable 0);
+    /// the leaf list stays.
+    #[test]
+    fn a_wide_bsp_answers_entry_c_with_its_ids_hidden() {
+        use sim_collision::wide_level::{self, WideLevel};
+        const BSP: u32 = 0x10_000;
+        const RECORD: u32 = BSP + 0x1000;
+        const START: u32 = BSP + 0x2000;
+        const DELTA: u32 = START + 16;
+        const SP: u32 = BSP + 0x8000;
+        const RETURN: u32 = 0xabcd_ef00;
+        /// Unmapped, and no other test of this crate names it.
+        const WIDE: u32 = 0x0077_0000;
+        static EPOCH: Epoch = Epoch::new();
+        let world = CollisionWorld::new(&EPOCH);
+        let mut g = Guest::new();
+        g.map(BSP, 0x9000, 0, Permissions::RW).unwrap();
+        g.map(layout::PROJECTION, 36, 0x9000, Permissions::RW).unwrap();
+        g.map(layout::ONE, 0x40, 0xa000, Permissions::RW).unwrap();
+        for (i, axis) in CONSTS.projection.into_iter().flatten().enumerate() {
+            g.set_u16(layout::PROJECTION + 2 * i as u32, axis as u16).unwrap();
+        }
+        g.set_u32(layout::ONE, 1.0f32.to_bits()).unwrap();
+        synth::wall(0).write(BSP, |a, b| g.write_bytes(a, b, 1).unwrap());
+        let mem = Read(&g, (0, 0));
+        let header = Bsp::read_header(&mem, BSP).unwrap();
+        let wide = Bsp::decode(&mem, BSP, header, &CONSTS).unwrap().wide(&mem).unwrap();
+        let mut level = WideLevel::new();
+        level.add(Bsp::from_wide(&wide, &CONSTS, Some(WIDE)).unwrap()).unwrap();
+        g.set_u32(START, (-2.0f32).to_bits()).unwrap();
+        g.set_u32(DELTA, 4.0f32.to_bits()).unwrap();
+        g.set_u32(SP, RETURN).unwrap();
+        g.set_u32(SP + 12, START).unwrap();
+        g.set_u32(SP + 16, DELTA).unwrap();
+        let run = |g: &mut Guest, bsp: u32| {
+            let mut c = CpuAbi {
+                eax: RECORD,
+                ecx: 1,
+                edx: bsp,
+                esp: SP,
+                mxcsr: 0x1fa0,
+                ..CpuAbi::default()
+            };
+            c.xmm[0][..4].copy_from_slice(&1.0f32.to_le_bytes());
+            g.write_bytes(RECORD, &[0xa5; record::SIZE as usize], 1).unwrap();
+            let ret = vector_test(&mut c, g, &world).unwrap();
+            assert_eq!(ret.map(|t| t.target_pc), Some(RETURN), "BSP {bsp:#x}");
+            assert_eq!(c.eax & 0xff, 1, "BSP {bsp:#x}");
+            let mut r = vec![0; record::SIZE as usize];
+            g.read_bytes(RECORD, &mut r, 1).unwrap();
+            r
+        };
+        let guest = run(&mut g, BSP);
+        wide_level::install(level);
+        let answered = run(&mut g, WIDE);
+        wide_level::install(WideLevel::new());
+        let mut expected = guest;
+        let mut word = |at: u32, value: u32| {
+            expected[at as usize..at as usize + 4].copy_from_slice(&value.to_le_bytes());
+        };
+        word(record::PLANE, 0);
+        word(record::LEAF, NONE);
+        word(record::SURFACE, NONE);
+        word(record::SURFACE_PLANE, 0);
+        expected[record::BREAKABLE as usize] = 0;
+        assert_eq!(answered, expected);
     }
 }

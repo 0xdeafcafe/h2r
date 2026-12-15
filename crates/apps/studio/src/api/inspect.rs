@@ -94,7 +94,7 @@ fn face(app: &mut App, p: &P) -> Reply {
             FaceAddr {
                 bsp: p.u64("bsp")? as u16,
                 area,
-                part: p.u64("part")? as u8,
+                part: p.u64("part")? as u32,
                 triangle: p.u64("triangle")? as u32,
             }
             .rest()

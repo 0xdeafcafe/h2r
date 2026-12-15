@@ -249,3 +249,36 @@ fn datum_handles_split_into_salt_and_index() {
     assert!(Datum::NONE.is_none());
     assert_eq!(format!("{:?}", Datum::NONE), "Datum(none)");
 }
+
+/// A pool of 4,096 slots is scanned whole: the scan takes the header's
+/// capacity, not retail's 2,048.
+#[test]
+fn a_scan_of_the_whole_array_reads_the_capacity_from_the_header() {
+    use crate::datum::layout;
+    use crate::testing::FakeGuest;
+    use crate::view::{Datums, objects::Header};
+
+    const HEADER: u32 = 0x1000;
+    const DATA: u32 = 0x10_0000;
+    let slots = [100u32, 2047, 2500, 3999];
+    let mut g = FakeGuest::new();
+    g.map(HEADER, layout::HEADER_SIZE).map(DATA, 4096 * 0xc);
+    g.put_u32(HEADER + layout::MAXIMUM_COUNT, 4096)
+        .put_u32(HEADER + layout::ELEMENT_SIZE, 0xc)
+        .put_u32(HEADER + layout::HIGH_WATER, 4000)
+        .put_u32(HEADER + layout::DATA, DATA);
+    for slot in slots {
+        g.put_u16(DATA + slot * 0xc, 0x8001);
+    }
+    let pool = Datums::<Header>::at(HEADER);
+    assert_eq!(pool.capacity(&g).unwrap(), 4096);
+    let found: Vec<u32> = pool.live_all(&g).unwrap().into_iter().map(|(h, _)| h.index() as u32).collect();
+    assert_eq!(found, slots);
+    let streamed: Vec<u32> = pool.live_iter_all(&g).unwrap().map(|r| r.unwrap().0.index() as u32).collect();
+    assert_eq!(streamed, slots);
+    // The retail bound still cuts a scan that is given it.
+    assert_eq!(pool.live(&g, 2048).unwrap().len(), 2);
+    // A header that names no capacity is bounded by its high-water mark.
+    g.put_u32(HEADER + layout::MAXIMUM_COUNT, 0);
+    assert_eq!(pool.live_all(&g).unwrap().len(), 4);
+}

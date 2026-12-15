@@ -48,7 +48,6 @@ pub mod vis {
 }
 
 const NONE: u32 = u32::MAX;
-const MAX_OBJECT_INDEX: u32 = 2048;
 
 /// The main view's visibility inputs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -198,14 +197,13 @@ pub fn sky_cluster(mem: &dyn GuestRead, structure: u32) -> Result<Option<u16>, D
 }
 
 /// One object's sphere and type from the sim's views (`sim-state`).
+/// The pool's own lookup bounds the handle: a slot past its high water
+/// (at most its capacity) answers none.
 fn object(
     objects: &dyn guest_layout::Mem,
     handle: u32,
     light: bool,
 ) -> Result<ObjectInfo, Decline> {
-    if handle & 0xffff >= MAX_OBJECT_INDEX {
-        return Err(Decline::layout());
-    }
     let view = sim_state::object(objects, sim_state::ObjectId(handle))
         .map_err(|_| Decline::field("object datum"))?
         .ok_or_else(|| Decline::layout())?;

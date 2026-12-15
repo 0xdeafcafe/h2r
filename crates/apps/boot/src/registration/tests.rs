@@ -1792,8 +1792,6 @@ fn the_replacing_features_are_replaced_in_every_profile() {
         assert_eq!(replaced.get(&point.base).map(|p| p.name), Some(point.name));
     }
     for (entry, name) in [
-        (0x17cc60, "DECAL_UPDATE_ROOT"),
-        (0x17ccd0, "DECAL_UPDATE_LIFETIME"),
         (0x17c880, "CONTRAIL_RELEASE_CHAINS"),
         (0x247950, "PARTICLE_BIRTH"),
         (0x1792b0, "effect_step_events"),

@@ -15,6 +15,7 @@
 //! | [`datum`] | `datum_new` `0x0016b840`, `datum_delete` `0x0016ba40` |
 //! | [`activity_pool`] | the pool's creation and release: `0x002264a0`, `0x001d5500`, `0x002266a0`, `0x00227390` |
 //! | [`activity_hold`] | the pool's holds and lookups: `0x002294a0`, `0x002277b0` and their callees, `0x001d5460`, `0x002276d0` |
+//! | [`resume`] | the listener resumed across the guest calls the holds make (`commit::Step::Guest`) |
 //!
 //! Every function here is one guest function: the same loads and stores
 //! in the same order, x87 under the control word and packed or scalar SSE
@@ -35,6 +36,7 @@ pub mod datum;
 pub mod object_contacts;
 pub mod process;
 pub mod removal;
+pub mod resume;
 
 pub use crate::jacobian::Fpu;
 
@@ -51,6 +53,25 @@ pub enum Fallback {
     /// A virtual call whose target is not one the model transcribes: the
     /// slot's value is in the payload.
     Virtual(u32),
+}
+
+static GAPS: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
+
+/// Note a named gap: a step a port here cannot reproduce, which it
+/// refuses (never panics). Each name is kept once; true the first time,
+/// for a caller that logs it.
+pub fn gap(name: &'static str) -> bool {
+    let mut seen = GAPS.lock().unwrap_or_else(|e| e.into_inner());
+    if seen.contains(&name) {
+        return false;
+    }
+    seen.push(name);
+    true
+}
+
+/// The gaps noted since start, first seen first.
+pub fn gaps() -> Vec<&'static str> {
+    GAPS.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 pub(crate) fn word(j: &Journal, at: u32) -> Result<u32, Fallback> {

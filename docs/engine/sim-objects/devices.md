@@ -1,7 +1,7 @@
 # Devices: one native system for Halo 1, 2 and 3
 
 Status: Design; slices 1 (the tag side), 2 (the script leaves), 3 (the type slots) and 4 (use) are written and wait for their first compile and disc run. The device update, the machine update, the script leaves, the type slots (new, delete, placement, wake, sleep) and the use routines (round reset, control use, the interaction test, notify) are native Rust over Halo 2's retail layout; the rest of the Halo 2 device code still runs as lifted guest code.
-Code: `crates/engine/sim-objects/src/device.rs` and `machine.rs` (the system; new files beside them for the rest), `crates/formats/tag-defs-data/defs/devi.txt` (`mach`, `ctrl` and their extension), `crates/engine/sim-tags/src/device.rs` (the reader), `crates/games/h3-map/src/defs/mach.txt`, `ctrl.txt`, `crates/games/h3-convert/src/devices.rs` and `objects.rs` (the converter). Tests: `crates/engine/sim-tags/src/device_tests.rs`, `crates/games/h3-convert/src/devices_tests.rs`, `objects_tests.rs`, `crates/formats/tags/src/defs/tests.rs`. Slice 2: `crates/engine/engine/src/hs_runtime/host/leaves.rs` (the leaves), `hs_runtime/device_steps.rs` (the triggers' guest calls), tests `hs_runtime/host/leaves/device_leaf_tests.rs` and `crates/engine/sim-bridge/src/sim_native/hs_differential/builtins/device_cases.rs`. Slice 3: `crates/engine/sim-objects/src/device_slots.rs` and `machine_slots.rs` (the kernels, with their `fake.rs` host and tests), `crates/engine/sim-bridge/src/sim_device_slots.rs` (the live host and the entries), the points `DEVICE_NEW` to `MACHINE_SLEEP` in `crates/hooking/guest-layout/src/points.rs`. Slice 4: `crates/engine/sim-objects/src/device_use.rs` (the kernels, with `device_use/fake.rs` and `tests.rs`), `crates/engine/sim-bridge/src/sim_device_use.rs` (the live host and the entries), the points `DEVICE_ROUND_RESET` to `DEVICE_NOTIFY` and for slice 7 `DEVICE_NETWORK_APPLY` and `CONTROL_PROMPT`.
+Code: `crates/engine/sim-objects/src/device.rs` and `machine.rs` (the system; new files beside them for the rest), `crates/formats/tag-defs-data/defs/devi.txt` (`mach`, `ctrl` and their extension), `crates/engine/sim-tags/src/device.rs` (the reader), `crates/games/h3-map/src/defs/mach.txt`, `ctrl.txt`, `crates/games/h3-convert/src/devices.rs` and `objects.rs` (the converter). Tests: `crates/engine/sim-tags/src/device_tests.rs`, `crates/games/h3-convert/src/devices_tests.rs`, `objects_tests.rs`, `crates/formats/tags/src/defs/tests.rs`. Slice 2: `crates/engine/engine/src/hs_runtime/host/leaves.rs` (the leaves), `hs_runtime/device_steps.rs` (the triggers' guest calls), tests `hs_runtime/host/leaves/device_leaf_tests.rs` and `crates/engine/sim-bridge/src/sim_native/hs_differential/builtins/device_cases.rs`. Slice 3: `crates/engine/sim-objects/src/device_slots.rs` and `machine_slots.rs` (the kernels, with their `fake.rs` host and tests), `crates/engine/sim-bridge/src/sim_device_slots.rs` (the live host and the entries), the points `DEVICE_NEW` to `MACHINE_SLEEP` in `crates/hooking/guest-layout/src/points.rs`. Slice 4: `crates/engine/sim-objects/src/device_use.rs` (the kernels, with `device_use/fake.rs` and `tests.rs`), `crates/engine/sim-bridge/src/sim_device_use.rs` (the live host and the entries), the points `DEVICE_ROUND_RESET` to `DEVICE_NOTIFY`, `DEVICE_GROUP_SET`, `DEVICE_OVERLAY_POSITION` and `DEVICE_OVERLAY_POWER`, and for slice 7 `DEVICE_NETWORK_APPLY` and `CONTROL_PROMPT`. The differentials against the lifted group set and overlay selects: `crates/engine/sim-bridge/src/sim_device_use/tests.rs`, `sim_device_slots/tests.rs`.
 Switch: none. The tag's format marker (`mach·h3`, `mach·h1`) picks the behaviour that differs.
 Research: [notes/2026-12-06-device-system-research.md](notes/2026-12-06-device-system-research.md).
 
@@ -214,7 +214,7 @@ slice 3.
 
 Each slot is a typed kernel over a host trait (`device_slots::SlotHost`,
 `machine_slots::MachineSlotHost`); `sim_bridge::sim_device_slots` answers
-the trait from the guest and registers the eight entries
+the trait from the guest and registers the ten entries
 (`replaces_guest`). The two updates still call `0x115b10` and `0x115c70` as
 guest calls, which now reach these entries. Every address is the Halo 2
 Xbox XBE, read with `h2 disasm`.
@@ -223,7 +223,8 @@ Xbox XBE, read with `h2 disasm`.
 |---|---|---|
 | device new `0x106510` | the object's body | the device fields `+0x130..+0x1c8` to the empty state: groups none, no animation or overlay, the two rates' scales at 1.0; not the flag word, values or rates |
 | device delete `0x106680` | the two group datums | frees each group whose record has flag bit 2 (made by the placement); the datums none, the floats zero |
-| device placement `0x1076e0` | placement `+0x34` power group, `+0x36` position group, `+0x38` flags | each group looked up (`0x1070d0`) or, at index -1, made (`0x16b840`) with value 1.0 (power; 0.0 when "initially off", bit 1) or 0.0 (position; 1.0 when "initially open", bit 0) and a record flag word of 4 (private) plus, for the position group, 1 when "change only once" (bit 2) is set; the values copied to `+0x134`, `+0x140`; flag word bits 0 and 1 from bits 3 and 4; the two overlay selects (`0x1086e0`, `0x1087c0`); bit 7 |
+| device placement `0x1076e0` | placement `+0x34` power group, `+0x36` position group, `+0x38` flags | each group looked up (`0x1070d0`) or, at index -1, made (`0x16b840`) with value 1.0 (power; 0.0 when "initially off", bit 1) or 0.0 (position; 1.0 when "initially open", bit 0) and a record flag word of 4 (private) plus, for the position group, 1 when "change only once" (bit 2) is set; the values copied to `+0x134`, `+0x140`; flag word bits 0 and 1 from bits 3 and 4; the two overlay selects (`0x1086e0`, `0x1087c0`, run as Rust); bit 7 |
+| overlay selects `0x1086e0`, `0x1087c0` | `eax` the name; stack: object (`ret 4`); the channel record body `+0x18c` (`0x1086e0`) or `+0x1ac` (`0x1087c0`), the animation block at the body's signed word `+0x12a` | none for no object or no block (`eax` the name, `al` 0); else the channel keeps the name when `0x1cb4c0` says so, or the graph (block `+0x68`) finds the overlay (`0x1dbc80`, into the word under the return address) and `0x1c6470` starts it; `0xb7360` marks the object; `al` 1 when kept or started |
 | group lookup `0x1070d0` | the scenario's group count (`[scnr+0xa0]`), the group array | the datum with the array's salt; -1 for an index outside the blocks or a group a device made |
 | machine placement `0x115020` | placement `+0x3c` flags, `+0x40` references block | the flags to the machine word `+0x1cc` (bits 0, 5, 1, 4, 2, 3 to 0, 1, 2, 3, 4, 5); the object flags' bits 22 and 23 cleared; with the definition's policy word `+0x130` equal to 1 (`sectors`), the loaded structure BSP's reference becomes `+0x1d4` and, when the pathfinding data's record has bit 0, `0x2101d0` links it; policy 0 ends without setting bit 23; every other path sets it; then `0xb8b70` |
 | machine new `0x115190` | the definition's flags `+0x11e` bit 2 | object flags bit 11, and `0x1000`, `0x2000` by the elevator bit; the door range `+0x1da` -1, `+0x1dc` 0; the format code |
@@ -275,7 +276,7 @@ note's table says the same.
 
 Each routine is a typed kernel over `device_use::UseHost`;
 `sim_bridge::sim_device_use` answers the trait from the guest and registers
-the eight entries (`replaces_guest`). Every address is the Halo 2 Xbox XBE,
+its entries (`replaces_guest`). Every address is the Halo 2 Xbox XBE,
 read with `h2 disasm`. A control's group is its position group (`+0x13c`).
 
 | Routine | Registers | Does |
@@ -288,6 +289,7 @@ read with `h2 disasm`. A control's group is its position group (`+0x13c`).
 | usable from a side `0x1078f0` | `esi` object, `edi` facing | a control without its own flag bit 0 (`+0x1cc`) is refused when its front marker (string `0x500008f`, `0xb8d30`) is found once and the facing's dot with its forward is above 0; anything else is usable |
 | interaction test `0x1516c0` | `eax` candidate; stack: player, best record | the player's view point (`0xcafc0`), the ray along the unit's facing (`+0x168`) past the candidate's sphere (`0x11e5e0`), usable from the side and usable; then the candidate (kind 3) is offered to the best record (`0x151320`) |
 | notify `0x107520` | stack: object | a device (type 7 to 9) takes flag 4 of `+0x12c` and is marked (`0xb7360`); each child (`+0x10`, next `+0x0c`) is told the same, depth first |
+| group set `0x1071e0` | stack: group, value (`ret 8`) | the value clamped to 0 to 1 (stored over its argument; a NaN stays); no group, a group at the value or one both "change only once" and set answers 0; else the group takes flag bit 1 and the value, and the object iterator (`0xbaeb0`, 16 bytes under the return address, mask `0x380`) walks the devices: one whose power group is the group triggers its definition's increasing (`+0x108`, value above 0) or decreasing (`+0x100`) tag (`0x107980`) and is marked; one whose position group is the group flags its effect (`+0xd4`) `0x800` (`0xb58c0`) and is marked; `al` 1 |
 
 The kernels return the `eax` retail leaves where a caller can read it: each
 failing test of the interaction test leaves its callee's, usable keeps the
@@ -296,14 +298,23 @@ notify answers the last child's body. The type word of a control outside 0
 to 3 indexes retail's jump table out of range; the kernel does nothing for
 it, as for a control with no group.
 
-**Left as guest calls.** `0x1071e0` and `0x107430` (the group sets; the
-script leaves have their Rust twins in `hs_runtime/host/leaves.rs`),
-`0xb7360`, `0xb8d30`, `0xcafc0`, `0x11e5e0` and `0x151320`. The trigger
-`0x107980` is the update's own Rust (`sim_device::DeviceCalls::trigger_eax`).
-The two group sets in one place for both callers is a follow-up.
+**The group set.** `device_use::group_set` is the one Rust body of
+`0x1071e0`: the control use, the network apply and the machine update
+(`sim_machine`, through `UseCalls::below`, its frame under the machine's)
+call it directly. The script leaf `leaf_001071e0` in
+`hs_runtime/host/leaves.rs` is a separate twin with logged gaps.
 
-**Live-in table.** The callouts `0xcafc0`, `0x151320` and `0x107430` are new
-to `guest-layout`'s live-in table; regenerate it
+**Left as guest calls.** `0x107430` (the group set at once; the lifted
+`0x107370` still calls it, and the script leaves have a Rust twin),
+`0xb7360`, `0xbaeb0`, `0xb58c0`, `0xb8d30`, `0xcafc0`, `0x11e5e0` and
+`0x151320`. The trigger `0x107980` is the update's own Rust
+(`sim_device::DeviceCalls::trigger_eax`), at `0x28` under the group set's
+entry when the group set calls it.
+
+**Live-in table.** The callouts `0xcafc0`, `0x151320`, `0x107430` and
+`0xbaeb0` are in `guest-layout`'s live-in table, `0x1071e0` and the overlay
+selects `0x1086e0`, `0x1087c0` are not (Rust), and the overlay selects'
+callees `0x1cb4c0`, `0x1dbc80`, `0x1c6470` are; regenerate it
 (`H2_UPDATE_LIVE_IN=1 cargo xtask test -p boot --disc -E 'binary(guest_call_live_in)'`).
 No script native changes.
 
@@ -420,8 +431,8 @@ definition's bit, then calls `0x107840`; needs `0xa58d0` as a callout) and
 the damage reset `0xcfc90` (inside the larger damage port). The call into
 `0xa3fd0` keeps `eax` as the entry's; its callers read none.
 
-**Live-in table.** No new callout: the entry reuses `0x107430`, `0x1071e0`
-and `0xb7360`. `0xa4540` will need `0xa58d0`.
+**Live-in table.** No new callout: the entry reuses `0x107430` and
+`0xb7360`; the group set `0x1071e0` is Rust (`device_use::group_set`). `0xa4540` will need `0xa58d0`.
 
 ## Related
 

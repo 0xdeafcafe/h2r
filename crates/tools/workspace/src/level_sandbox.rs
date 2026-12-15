@@ -567,11 +567,26 @@ fn home_table(set: &TagSet, steps: &[crate::facets::Step]) -> BTreeMap<u32, BTre
     out
 }
 
+/// Whether the game binds cache slots as views of their sources
+/// (`map-copy.alias`), as the boot read it ([`set_slot_views`]). On until
+/// told, as the switch is.
+static SLOT_VIEWS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Sets whether the game process binds slot views (`map-copy.alias` with
+/// `map-copy.direct`), which raises a store campaign's limit
+/// ([`file_size_limit`]). The boot sets it before any level is built.
+pub fn set_slot_views(on: bool) {
+    SLOT_VIEWS.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// The file size a built image of `level` may reach, where it is not the
 /// cache type's (`map::writer::cache_size_limit`): a store campaign level is
-/// served from the native campaign slots (slots 4 and 5, grown to
-/// `NATIVE_STORE_CAMPAIGN_FILE_LIMIT` by `game_core::campaign_cache`, which the
-/// header validator reads for it), so that is its limit. This includes
+/// served from the native campaign slots (slots 4 and 5, grown by
+/// `game_core::campaign_cache`, which the header validator reads for it), so
+/// their row is its limit: `VIEW_STORE_CAMPAIGN_FILE_LIMIT` (700 MiB) when
+/// the slots are bound as views of their sources ([`set_slot_views`]), else
+/// `NATIVE_STORE_CAMPAIGN_FILE_LIMIT` (`map::writer::store_campaign_file_limit`).
+/// A build over it fails naming the level and the limit. This includes
 /// Halo 2 scenarios rebuilt from their manifests. A store multiplayer
 /// level of any game is served from slot 3, which the boot grows to
 /// `NATIVE_STORE_MULTIPLAYER_FILE_LIMIT` when the store holds one. So is a
@@ -582,7 +597,9 @@ fn home_table(set: &TagSet, steps: &[crate::facets::Step]) -> BTreeMap<u32, BTre
 /// `NATIVE_MULTIPLAYER_FILE_LIMIT`).
 pub fn file_size_limit(level: &LevelRef) -> Option<u64> {
     match level.cache_type {
-        CacheType::Campaign => Some(u64::from(map::writer::NATIVE_STORE_CAMPAIGN_FILE_LIMIT)),
+        CacheType::Campaign => Some(u64::from(map::writer::store_campaign_file_limit(
+            SLOT_VIEWS.load(std::sync::atomic::Ordering::Relaxed),
+        ))),
         CacheType::Multiplayer => {
             Some(u64::from(map::writer::NATIVE_STORE_MULTIPLAYER_FILE_LIMIT))
         }

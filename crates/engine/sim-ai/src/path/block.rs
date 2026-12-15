@@ -40,6 +40,8 @@ pub(crate) const FAR: f32 = f32::MAX;
 
 /// The two 64s of retail's block: how many nodes the search holds and how many the open list does.
 /// A node past the limit is refused (`add_node` answers -1), a push past the open list's is dropped.
+/// They come from the store's [`crate::Limits`] (`path_nodes`, `path_open`). A node's number is an
+/// `i16` (its parent, children and open-list slot), so neither may pass `i16::MAX`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
     pub nodes: usize,
@@ -49,6 +51,12 @@ pub struct Limits {
 impl Limits {
     /// Retail's block (`cmp word [block+0x2a], 0x40` and `cmp word [block+0xd2c], 0x40`).
     pub const RETAIL: Self = Self { nodes: 64, open: 64 };
+
+    /// The search's two counts of the store's limits, each at most `i16::MAX`.
+    pub fn of(l: &crate::Limits) -> Self {
+        let most = i16::MAX as usize;
+        Self { nodes: l.path_nodes.min(most), open: l.path_open.min(most) }
+    }
 }
 
 /// The arguments of `26ccb0`, the sweep of a ray over a disc set (fourteen stack words, read from
@@ -239,6 +247,12 @@ pub struct Search {
     /// `+0xd2c` (the count) and `+0xd2e`.
     pub open: OpenList,
     pub limits: Limits,
+    /// Not retail's: set when the block was full and refused a node since [`Search::start`].
+    pub full_nodes: bool,
+    /// Not retail's: set when the open list was full and dropped a node since [`Search::start`].
+    pub full_open: bool,
+    /// Not retail's: the most nodes the open list held at once since [`Search::start`].
+    pub peak_open: usize,
 }
 
 impl Default for Search {
@@ -258,6 +272,9 @@ impl Default for Search {
             nodes: Nodes { nodes: Vec::new(), result: -1 },
             open: OpenList::default(),
             limits: Limits::RETAIL,
+            full_nodes: false,
+            full_open: false,
+            peak_open: 0,
         }
     }
 }
@@ -293,6 +310,7 @@ impl Search {
         parent: i16,
     ) -> i16 {
         if self.nodes.nodes.len() >= self.limits.nodes {
+            self.full_nodes = true;
             return -1;
         }
         let (dx, dy, length, close) = mixed_length(self.goal, point);
@@ -366,6 +384,9 @@ impl Search {
             let slot = self.open.open.len() as i16;
             self.open.open.push(index);
             self.open.sift_up(&self.nodes.nodes, slot);
+            self.peak_open = self.peak_open.max(self.open.open.len());
+        } else {
+            self.full_open = true;
         }
         index
     }
@@ -391,6 +412,9 @@ impl Search {
         self.nodes.nodes.clear();
         self.nodes.result = -1;
         self.open.open.clear();
+        self.full_nodes = false;
+        self.full_open = false;
+        self.peak_open = 0;
         self.add_node(false, s.from, s.from_tag, -1, -1, 0.0, -1);
 
         let x = fp::x87();
@@ -586,7 +610,17 @@ impl Search {
     ///   `to_goal` (and becomes the goal node, answering whether that made one) when the request's
     ///   `limit` is above 0 and above the node's `to_goal`, or when the node's disc has a radius above
     ///   the node's `to_goal` and the goal is farther than half that radius inside it; otherwise no.
+    ///
+    /// Each run is counted in [`crate::stats::path_search`], with whether it filled the block or the
+    /// open list.
     pub async fn run<C: Cut>(&mut self, cx: &mut C, discs: &mut [Disc], r: &Run) -> bool {
+        let answer = self.run_steps(cx, discs, r).await;
+        crate::stats::note_search(self);
+        answer
+    }
+
+    /// The body of [`Search::run`].
+    async fn run_steps<C: Cut>(&mut self, cx: &mut C, discs: &mut [Disc], r: &Run) -> bool {
         self.start(
             discs,
             &Start {
@@ -635,8 +669,138 @@ impl Search {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    /// A corridor of discs along the x axis, each in a sector of its own: disc `k` stands at
+    /// `x = 2k + 2` with radius 0.5 in sector `k`, and the goal is past the last. A sweep to the goal
+    /// stops on the next disc ahead; of a disc's two tangents only the one with a positive `y` is
+    /// free, and its trace lands one unit past the disc. So every disc adds one node to the shortest
+    /// route: `n` discs need `n + 2` nodes (the root, one per disc, the goal's).
+    pub(crate) struct Corridor;
+
+    impl Corridor {
+        pub(crate) fn discs(n: usize) -> Vec<Disc> {
+            (0..n)
+                .map(|k| Disc { x: 2.0 * k as f32 + 2.0, y: 0.0, radius: 0.5, sector: k as i16, ..Disc::default() })
+                .collect()
+        }
+
+        /// Where the goal of a corridor of `n` discs is: two units past the last.
+        pub(crate) fn goal(n: usize) -> [f32; 2] {
+            [2.0 * n as f32 + 2.0, 0.0]
+        }
+
+        /// The first disc ahead of `x`.
+        fn ahead(discs: &[Disc], x: f32) -> Option<usize> {
+            discs.iter().position(|d| d.x > x + 0.001)
+        }
+    }
+
+    impl Cut for Corridor {
+        async fn sweep(&mut self, call: &Sweep<'_>) -> SweepOut {
+            if call.from >= 0 {
+                // A tangent of a disc: the side of positive `y` is free and ends in no sector.
+                return if call.dir[1] > 0.0 { SweepOut::miss(call.reach) } else { SweepOut::miss(0.0) };
+            }
+            match Self::ahead(call.discs, call.origin[0]) {
+                Some(k) => {
+                    let d = call.discs[k];
+                    SweepOut { cost: d.x - d.radius - call.origin[0], tag: 0, word8: 0xffff, hit: k as i16, sector: d.sector }
+                }
+                None => SweepOut { tag: call.to, ..SweepOut::miss(call.reach) },
+            }
+        }
+
+        async fn trace(&mut self, call: &Trace) -> TraceOut {
+            // The tangent's trace: one unit past the disc it went round (the first even `x` ahead of
+            // the node), on the axis.
+            let next = 2.0 * (call.origin[0] * 0.5).floor() + 2.0;
+            TraceOut { point: [next + 1.0, 0.0], aux: call.aux }
+        }
+    }
+
+    pub(crate) fn corridor_run(n: usize) -> Run {
+        Run {
+            world: 0,
+            limit: 0.0,
+            mode: 0,
+            margin: 0.5,
+            from: [0.0, 0.0],
+            from_tag: 9,
+            goal: Corridor::goal(n),
+            goal_tag: 7,
+            finishing: false,
+            strict: 0,
+            bsp: 0,
+        }
+    }
+
+    #[test]
+    fn a_corridor_longer_than_retails_block_fails_at_retail_and_is_found_at_raised_limits() {
+        let n = 70;
+        let mut discs = Corridor::discs(n);
+        let mut retail = Search::with_limits(Limits::RETAIL);
+        assert!(!crate::path::block_on(retail.run(&mut Corridor, &mut discs, &corridor_run(n))));
+        assert!(retail.full_nodes, "the block filled");
+        assert_eq!(retail.nodes.nodes.len(), 64);
+        assert_eq!(retail.goal_node, -1);
+
+        let mut discs = Corridor::discs(n);
+        let mut raised = Search::with_limits(Limits { nodes: 256, open: 256 });
+        assert!(crate::path::block_on(raised.run(&mut Corridor, &mut discs, &corridor_run(n))));
+        assert!(raised.found && !raised.full_nodes && !raised.full_open);
+        assert_eq!(raised.nodes.nodes.len(), n + 2);
+        let goal = raised.nodes.nodes[raised.goal_node as usize];
+        assert_eq!((goal.pos, goal.aux), (Corridor::goal(n), 7));
+        // The chain from the goal back to the root passes every disc's node.
+        let (mut at, mut chain) = (raised.goal_node, 0);
+        while at != -1 {
+            chain += 1;
+            at = raised.nodes.nodes[at as usize].parent;
+        }
+        assert_eq!(chain, n + 2);
+    }
+
+    #[test]
+    fn a_short_corridor_is_the_same_search_at_either_limits() {
+        let n = 10;
+        let run = |limits: Limits| {
+            let mut discs = Corridor::discs(n);
+            let mut s = Search::with_limits(limits);
+            let found = crate::path::block_on(s.run(&mut Corridor, &mut discs, &corridor_run(n)));
+            (found, s.goal_node, s.nodes.nodes)
+        };
+        assert_eq!(run(Limits::RETAIL), run(Limits { nodes: 256, open: 256 }));
+    }
+
+    #[test]
+    fn a_full_open_list_drops_the_push_and_says_so() {
+        let mut s = Search::with_limits(Limits { nodes: 4, open: 1 });
+        s.goal = [10.0, 0.0];
+        s.add_node(false, [0.0, 0.0], 0, -1, -1, 0.0, -1);
+        assert!(!s.full_open);
+        assert_eq!(s.add_node(false, [1.0, 0.0], 0, -1, -1, 1.0, 0), 1);
+        assert!(s.full_open && !s.full_nodes);
+        assert_eq!((s.open.open.len(), s.peak_open), (1, 1));
+    }
+
+    #[test]
+    fn the_counters_take_each_search_and_each_full_block() {
+        let n = 70;
+        let before = crate::stats::path_search();
+        let mut discs = Corridor::discs(n);
+        let mut retail = Search::with_limits(Limits::RETAIL);
+        crate::path::block_on(retail.run(&mut Corridor, &mut discs, &corridor_run(n)));
+        let mut discs = Corridor::discs(n);
+        let mut raised = Search::with_limits(Limits { nodes: 256, open: 256 });
+        crate::path::block_on(raised.run(&mut Corridor, &mut discs, &corridor_run(n)));
+        // Other tests search at the same time: the counts grow by at least these.
+        let after = crate::stats::path_search();
+        assert!(after.searches >= before.searches + 2);
+        assert!(after.full_nodes > before.full_nodes);
+        assert!(after.past_retail_nodes > before.past_retail_nodes);
+    }
 
     /// A sweep that finds nothing to the end of its reach, and a trace that walks the whole way.
     struct Free;

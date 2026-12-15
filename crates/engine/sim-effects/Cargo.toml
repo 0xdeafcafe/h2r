@@ -7,7 +7,7 @@ description = "The effects phase of the native simulation: the effect walk, the 
 
 [package.metadata.h2]
 status = "in progress"
-doc = ["engine/sim-effects/effects-parts.md", "engine/sim-rewrite.md"]
+doc = ["engine/sim-effects/effects-parts.md", "engine/sim-rewrite.md", "engine/wide-geometry.md", "engine/sim-effects/decal-builder-port.md"]
 
 [dependencies]
 # The effect record's layout, its `record!` and the `Mem` the pool is read through.
@@ -21,6 +21,10 @@ simd.workspace = true
 x87.workspace = true
 # `gap!`: a named gap logs once and carries on.
 logging.workspace = true
+# The decal store and builder: `level_geo`'s 32-bit ids (ids and limits only, no sections).
+level-geo = { path = "../level-geo", default-features = false }
+# The decal builder's float rules: `det::Fp` for SSE, `det::X87` for the x87 lengths and angles.
+sim-core.workspace = true
 
 [lints]
 workspace = true

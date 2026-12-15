@@ -613,3 +613,46 @@ fn the_header_summary_says_where_the_loader_put_the_tags() {
     g.put_u32(LOADER_BASE, 0x802a_b000);
     assert!(loader_summary(&g).contains("OFF the tag base"), "{}", loader_summary(&g));
 }
+
+/// The guest's thread records, cells and syntax array at their retail
+/// sizes, with `cells` cells.
+fn script_storage(cells: u32) -> FakeGuest {
+    const THREAD_POOL: u32 = 0x0064_0000;
+    const CELL_POOL: u32 = 0x0064_1000;
+    const SYNTAX: u32 = 0x0064_2000;
+    let mut g = FakeGuest::new();
+    g.map(0x004f_9000, 0x1000).map(THREAD_POOL, 0x3000);
+    g.put_u32(THREADS, THREAD_POOL).put_u32(GLOBALS, CELL_POOL).put_u32(hs_syntax::NODES, SYNTAX);
+    g.put_u32(THREAD_POOL + layout::MAXIMUM_COUNT, 320)
+        .put_u32(CELL_POOL + layout::MAXIMUM_COUNT, cells)
+        .put_u32(SYNTAX + layout::BITMAP, SYNTAX + layout::HEADER_SIZE);
+    g
+}
+
+/// One startup script and `globals` short globals sharing a root.
+fn scenario_of(globals: usize) -> Scenario {
+    let mut t = hs::fixture::Tables::new();
+    let zero = t.value(7, 0);
+    for i in 0..globals {
+        t.global_definition(&format!("g{i}"), 7, zero);
+    }
+    let none = t.value(4, 0);
+    t.script("main", 0, 4, none);
+    t.scenario()
+}
+
+#[test]
+fn the_guest_arrays_are_the_running_game_s_limits() {
+    let retail = script_storage(3072);
+    assert_eq!(guest_limits(&retail, &scenario_of(3)), Ok(VmLimits::RETAIL));
+
+    // Past retail's cells: refused by name while the guest pool is retail's,
+    // loaded once the load has sized it.
+    let wide = scenario_of(2100);
+    let refused = guest_limits(&retail, &wide).unwrap_err();
+    assert!(refused.contains("global cells") && refused.contains("[0x4f9380]"), "{refused}");
+    let sized = script_storage(EXTERNALS + 2100);
+    let limits = guest_limits(&sized, &wide).unwrap();
+    assert_eq!(limits.global_cells, EXTERNALS as usize + 2100);
+    assert_eq!(limits.thread_slots, VmLimits::RETAIL.thread_slots);
+}

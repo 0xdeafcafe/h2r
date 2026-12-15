@@ -37,6 +37,19 @@ fn sweep(f: &mut Fixture) {
     f.ai.globals.set_o14(detached.raw());
 }
 
+/// Two players, the first near object 5, the second near object 7, each with ticks left.
+fn two_players_near(f: &mut Fixture) {
+    on(f);
+    for (i, (player, object)) in [(0x8000_0001u32, 5u32), (0x8000_0002, 7)].into_iter().enumerate() {
+        let mut s = f.ai.player_slots.slot(i);
+        s.set_player(player);
+        s.set_near_object(object);
+        s.set_near_word(1);
+        s.set_near_timer(9);
+        f.ai.player_slots.set_slot(i, &s);
+    }
+}
+
 pub fn cases() -> Vec<Case> {
     use Cmp::*;
     vec![
@@ -49,8 +62,10 @@ pub fn cases() -> Vec<Case> {
         sim_ai::case!(0x1c7f60, "enabled", seed: on, args: Args::none(), compare: [Valid]),
         sim_ai::case!(0x1c7f80, "the cache's function words", seed: on, args: Args::none().with_stack(0, 0), compare: [Valid]),
         sim_ai::case!(0x1c7fe0, "empty the player slots", seed: on, args: Args::none(), compare: [Valid]),
+        sim_ai::case!(0x1c7fe0, "empty two players' slots", seed: two_players_near, args: Args::none(), compare: [PlayerSlots]),
         // edi: the object.
         sim_ai::case!(0x1c8390, "forget an object", seed: on, args: Args::none().with_reg(Reg::Edi, 0), compare: [Valid]),
+        sim_ai::case!(0x1c8390, "the second player forgets the object", seed: two_players_near, args: Args::none().with_reg(Reg::Edi, 7), compare: [PlayerSlots]),
         // ecx: the actor; edx: the damage; stack 0: the damage record (flags byte at +4).
         sim_ai::case!(0x1c8440, "no actor", seed: on, args: Args::none().with_reg(Reg::Ecx, u32::MAX).with_mem(Slot::Reg(Reg::Edx), &[1.0f32.to_bits()]).with_mem(Slot::Stack(0), &[0, 8]), compare: [Ret, Mem]),
         sim_ai::case!(0x1c8440, "a damage without the bit", seed: sweep, args: Args::none().with_reg(Reg::Ecx, 0).with_mem(Slot::Reg(Reg::Edx), &[1.0f32.to_bits()]).with_mem(Slot::Stack(0), &[0, 0]), compare: [Ret, Mem]),
