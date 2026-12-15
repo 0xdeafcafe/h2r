@@ -40,9 +40,9 @@ group jmad 0xbc align 4
     0xc i32 import_checksum doc="Stores the checksum recorded when importing the animation." -- V: source span +0xc..+0x10 seen=many
     0x10 enum8 animation_type values=base|overlay|replacement -- E 0 and 1 distinguished by the engine; 2 S
     0x11 enum8 frame_info_type values=none|dx_dy|dx_dy_dyaw|dx_dy_dz_dyaw -- E passed to the movement decoder
-    0x12 i8 blend_screen_index doc="Selects a blend screen, with minus one indicating no screen." -- E i8 blend screen index into +0x24, -1 none (0x001daf30)
+    0x12 i8 blend_screen_index min=-1 doc="Selects a blend screen, with minus one indicating no screen." -- E i8 blend screen index into +0x24, -1 none (0x001daf30)
     0x13 u8 node_count -- E
-    0x14 i16 frame_count -- E valid frames 0..frame_count
+    0x14 i16 frame_count min=0 -- E valid frames 0..frame_count
     0x16 u16 flags -- E 0x10: data lives in a cache resource
     0x18 flags16 playback_options bits=disable_interpolation_in|disable_interpolation_out|disable_mode_ik|disable_weapon_ik|disable_weapon_aim_first_person|disable_look_screen|disable_transition_adjustment doc="Stores the options for playing this sequence." -- V: source span +0x18..+0x1c seen=22
     0x1a enum8 requested_codec values=best_score|best_compression|best_accuracy|best_fullframe|best_small_keyframe|best_large_keyframe doc="Identifies the compression requested for this clip."
@@ -88,7 +88,7 @@ group jmad 0xbc align 4
         0x0 string name -- E/V weapon type names
         0x4 block actions 0x8 align 4 -- E 0x001db170; V every non-null animation index in range
           0x0 string name -- E/V
-          0x4 i16 graph_index -- E -1 this graph, otherwise a position in the inheritance list
+          0x4 i16 graph_index min=-1 -- E -1 this graph, otherwise a position in the inheritance list
           0x6 i16 animation_index -- E
         0xc block overlays 0x8 align 4
           0x0 string label
@@ -104,16 +104,16 @@ group jmad 0xbc align 4
           0x0 string full_name
           0x4 string state_name
           0x8 i16 transition_alignment reserved=1 -- Xbox alignment bytes preserved by the H3 converter
-          0xa i8 index_a label="State index A" default=-1 doc="Selects the first sub-index of the transition state."
-          0xb i8 index_b label="State index B" default=-1 doc="Selects the second sub-index of the transition state."
+          0xa i8 index_a label="State index A" default=-1 min=-1 doc="Selects the first sub-index of the transition state."
+          0xb i8 index_b label="State index B" default=-1 min=-1 doc="Selects the second sub-index of the transition state."
           0xc block destinations 0x14 align 4
             0x0 string full_name
             0x4 string mode_name
             0x8 string state_name
             0xc enum8 frame_event_link values=no_keyframe|keyframe_type_a|keyframe_type_b|keyframe_type_c|keyframe_type_d
             0xd u8 destination_alignment reserved=1 -- Xbox alignment byte preserved by the H3 converter
-            0xe i8 index_a label="State index A" default=-1 doc="Selects the first sub-index of the transition state."
-            0xf i8 index_b label="State index B" default=-1 doc="Selects the second sub-index of the transition state."
+            0xe i8 index_a label="State index A" default=-1 min=-1 doc="Selects the first sub-index of the transition state."
+            0xf i8 index_b label="State index B" default=-1 min=-1 doc="Selects the second sub-index of the transition state."
             0x10 i16 graph_index doc="Selects the graph supplying the transition animation." -- V: source span +0x10..+0x14 seen=many
             0x12 i16 animation_index doc="Indexes the transition animation in its graph."
         0x24 block preloaded_resources_a 0x4 align 4 -- E resource indices the engine preloads

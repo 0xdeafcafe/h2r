@@ -24,6 +24,7 @@ use crate::voice::dataset;
 
 pub(super) mod lines;
 pub(super) mod new_line;
+mod inventory;
 mod setup;
 mod targets;
 mod training;
@@ -52,6 +53,8 @@ pub struct VoicesUi {
     last: Option<Result<Said, VoiceError>>,
     /// What committing the last line said.
     committed: Option<Result<String, String>>,
+    /// The Inventory under Setup, as last drawn.
+    inventory: inventory::Shown,
 }
 
 /// `m:ss.t` of `ms`.
@@ -105,6 +108,7 @@ pub fn window(ui: &Ui, app: &mut App, st: &mut VoicesUi, dialogs: bool) {
                 (Pane::Setup, _) => {
                     if let Some(c) = dataset::character(&id) {
                         setup::draw(ui, app, st, c);
+                        inventory::draw(ui, app, &mut st.inventory, c.id);
                     }
                 }
                 (Pane::Lines, ANNOUNCER) => lines::announcer(ui, app, st),

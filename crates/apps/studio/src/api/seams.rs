@@ -343,6 +343,9 @@ pub fn register(api: &mut Api) {
     // New lines: a character's clone says a line the disc lacks, the Chat
     // writes it, Keep adds it to the package (app::new_line).
     api.register(Box::new(super::voice_newline::VoiceNewLine));
+    // voice.inventory: what the sources hold for voice datasets, read only
+    // (app::voice_inventory).
+    api.register(Box::new(super::voice_inventory::VoiceInventory));
     // map.new: File > New scenario, a starter map built and opened
     // (app::new_map, starter_map).
     api.register(Box::new(super::new_map::NewMap));

@@ -295,7 +295,8 @@ Voices are assets, and making a line is part of editing a sound.
   minutes of speech and whether it is fine-tuned
   (`app::voices::VoiceStatus`). Opening one (`App::open_voice`) gives the
   voice document, `Doc::Voice` (`ui/voices.rs`): **Setup** (model,
-  dataset, fine-tune, the jobs' progress: `ui/voices/setup.rs`) and
+  dataset, fine-tune, the jobs' progress: `ui/voices/setup.rs`; under
+  them the read-only Inventory, `ui/voices/inventory.rs`) and
   **Lines** (the batch of `app/voice_batch.rs`, the rows this voice says:
   `ui/voices/lines.rs`). A voice with no dataset opens on Setup, one that
   can say lines on Lines, and the voice becomes the batch's default. The

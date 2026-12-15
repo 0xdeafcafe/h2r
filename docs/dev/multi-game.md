@@ -150,8 +150,9 @@ Store addressing uses the `level_store::key::Game` descriptor registry,
 filled from the game registry: each manifest names its store place
 (`game_registry::Store`: folder slug, tag-key prefix, map-name prefix and
 stored tag format; [game-capabilities.md](game-capabilities.md#identity)),
-and `game::sandbox::register_stores`, called by `boot::register_level_build`
-and web-runtime after the games register, hands each to the level store
+and `game::sandbox::register_stores`, called by `boot::register_games` (at
+the start of `h2`'s and `h2studio`'s `main`, and in `register_level_build`
+and the run) and by web-runtime after the games register, hands each to the level store
 before the game or Studio reads it. Halo 1's and Halo 3's descriptors are
 also built into `level_store` (a known gap below); `register_stores` asserts
 they agree with the manifests. `Game::all()` searches the built-in folders

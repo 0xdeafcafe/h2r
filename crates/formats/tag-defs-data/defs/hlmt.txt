@@ -16,10 +16,10 @@ group hlmt 0x108 align 4 retail=0xfc
   0x14 datum animation -- E 0x000b7b40: object_new tests +0x14 before its animation and physics setup (layouts.rs:889-895; objects.md:159); jmad
   0x18 tagref physics groups=phys -- V: phys tags (layouts.rs:896)
   0x20 tagref physics_model groups=phmo -- V (layouts.rs:897; objects.md:161); phmo rigid bodies bind to the object's nodes (halo1/objects.md:204-208)
-  0x28 f32 disappear_distance
-  0x2c f32 begin_fade_distance
+  0x28 f32 disappear_distance min=0
+  0x2c f32 begin_fade_distance min=0
   0x30 pad 0x4
-  0x34 f32[5] lod_distances -- E 0x0004baf0: element `4 - lod_count` (1 to 4) is the distance past which the last level of detail is shown, read by index from [+0x34] (element 0 is never read; scene-extract nearby_casters.rs `detail_byte`)
+  0x34 f32[5] lod_distances min=0 -- E 0x0004baf0: element `4 - lod_count` (1 to 4) is the distance past which the last level of detail is shown, read by index from [+0x34] (element 0 is never read; scene-extract nearby_casters.rs `detail_byte`)
   0x48 u32 lod_distance_storage reserved=1 -- Skipped word between the distance table and its count, zero on all 3,743 Xbox models
   0x4c u16 lod_count -- E 0x0004baf0: the byte pair at +0x4c and +0x4d, little-endian; the levels of detail the model has below the top four (`4 - count` indexes lod_distances)
   0x4e pad 0x2
@@ -36,7 +36,7 @@ group hlmt 0x108 align 4 retail=0xfc
         0x4 i8 runtime_model_permutation_index runtime=1
         0x5 flags8 flags bits=copy_states_to_all_permutations
         0x6 pad 0x2
-        0x8 f32 probability default=1 -- D: 1.0 on single-permutation regions (layouts.rs:736-741; objects.md:189-190,227)
+        0x8 f32 probability default=1 min=0 max=1 -- D: 1.0 on single-permutation regions (layouts.rs:736-741; objects.md:189-190,227)
         0xc block states 0x18 align 4
           0x0 string permutation_name
           0x4 i8 runtime_model_permutation_index runtime=1
@@ -44,7 +44,7 @@ group hlmt 0x108 align 4 retail=0xfc
           0x6 enum16 state values=default|minor_damage|medium_damage|major_damage|destroyed
           0x8 tagref looping_effect
           0x10 string looping_effect_marker_name
-          0x14 f32 initial_probability
+          0x14 f32 initial_probability min=0 max=1
         0x14 pad 0xc
       0x10 enum16 sort_order values=no_sorting|minus_5|minus_4|minus_3|minus_2|minus_1|zero|plus_1|plus_2|plus_3|plus_4|plus_5
       0x12 pad 0x2
@@ -113,7 +113,7 @@ group hlmt 0x108 align 4 retail=0xfc
         0x38 string delay_effect_marker_name
         0x3c string constraint_group_name
         0x40 string ejecting_seat_label
-        0x44 f32 skip_fraction
+        0x44 f32 skip_fraction min=0 max=1
         0x48 string destroyed_child_object_marker_name
         0x4c f32 total_damage_threshold
       0x14 pad 0x10
@@ -134,7 +134,7 @@ group hlmt 0x108 align 4 retail=0xfc
     0xd8 block damage_seats 0x14 align 4
       0x0 string seat_label
       0x4 f32 direct_damage_scale
-      0x8 f32 damage_transfer_fall_off_radius
+      0x8 f32 damage_transfer_fall_off_radius min=0
       0xc f32 maximum_transfer_damage_scale
       0x10 f32 minimum_transfer_damage_scale
     0xe0 block damage_constraints 0x14 align 4
@@ -148,13 +148,13 @@ group hlmt 0x108 align 4 retail=0xfc
     0xf0 tagref overshield_shader groups=shad
   0x68 block targets 0x1c align 4 -- E 0x001a5d18 and 0x001a6ca3 iterate or index model targets
     0x0 string marker -- E 0x001a5d4d passes it to the object marker lookup
-    0x4 f32 radius -- E 0x001a5f76 takes it to the spherical target calculation
+    0x4 f32 radius min=0 -- E 0x001a5f76 takes it to the spherical target calculation
     0x8 f32 cone_angle -- E 0x001a5fc6 copies it to the target search record
     0xc i16 damage_section_index
     0xe i16 variant_index
     0x10 f32 weight -- E 0x001a5dc4 scales the target search weight by this
     0x14 u32 flags -- E 0x001a5f8a and 0x001a5f9e set candidate flags
-    0x18 f32 lock_on_distance -- E 0x001a5fb6 copies it to the target search record
+    0x18 f32 lock_on_distance min=0 -- E 0x001a5fb6 copies it to the target search record
   0x70 block regions 0x10 align 4 -- E 0x0016d205 steps 0x10 over +0x70/+0x74; object_new reserves 10 bytes per region (layouts.rs:927-932; objects.md:166)
     0x0 string name -- E 0x0016d200 compares the requested region name with +0 (layouts.rs:851-857; objects.md:194)
     0x4 i8 collision_region default=-1 -- V: coll region index, -1 none; -1 on 1,224 of 1,230 regions of objects with no coll (collision.md:106-115; halo1/objects.md:278-281); the converter writes it (convert.rs:320-324,815)
@@ -184,7 +184,7 @@ group hlmt 0x108 align 4 retail=0xfc
     0x0 enum16 kind values=not_set|user_defined|auto_generated
     0x2 u16 object_data_alignment reserved=1 -- Two alignment bytes after the type, nonzero on 27 of 2,743 Xbox records
     0x4 f32[3] offset axes=x|y|z -- Sphere center relative to the model origin
-    0x10 f32 radius
+    0x10 f32 radius min=0
   0x8c tagref default_dialogue groups=udlg -- V: udlg tags (layouts.rs:948)
   0x94 tagref active_camo_shader groups=shad -- V: shad tags (layouts.rs:949)
   0x9c block h1_dialogue_regions 0x8 align 4 -- converted collision regions in source order

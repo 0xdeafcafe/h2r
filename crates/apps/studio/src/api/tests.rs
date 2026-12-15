@@ -57,6 +57,7 @@ mod world_pick_tests;
 mod disc_tests;
 mod links_tests;
 mod tag_form_tests;
+mod tag_range_tests;
 mod tag_outline_tests;
 mod mesh_tool_tests;
 mod model_edit_tests;
@@ -652,7 +653,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             app.tags = crate::app::TagDoc::new(super::colours::tests::registry());
             call(api, app, m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
         }
-        m::VOICE_CHARACTERS | m::VOICE_DATASET_BUILD | m::VOICE_DATASET_STATUS => {
+        m::VOICE_CHARACTERS | m::VOICE_DATASET_BUILD | m::VOICE_DATASET_STATUS | m::VOICE_INVENTORY => {
             // Invented maps and the fake sidecar (never whisper.cpp).
             super::voice_clone::test_setup(app, false, false);
         }

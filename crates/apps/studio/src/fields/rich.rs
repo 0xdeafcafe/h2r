@@ -288,6 +288,7 @@ mod tests {
             reserved: false,
             axes: Vec::new(),
             view,
+            range: None,
         }
     }
 

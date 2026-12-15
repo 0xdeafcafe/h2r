@@ -3,7 +3,7 @@
 struct indexed_mesh_part 0x8
   0x0 string model_name doc="Identifies the mesh that uses this slice of the index list."
   0x4 i16 first_index doc="The mesh starts at this entry in the index list."
-  0x6 i16 index_count doc="Number of index entries assigned to this mesh."
+  0x6 i16 index_count min=0 doc="Number of index entries assigned to this mesh."
 struct decorator_mesh_vertex 0x38
   0x0 f32[3] position doc="Coordinates of the vertex in the mesh."
   0xc f32[3] normal doc="Surface direction perpendicular to the vertex's tangent plane."

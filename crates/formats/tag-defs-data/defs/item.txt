@@ -48,12 +48,12 @@ group weap 0x3a0 retail=0x31c
   0x184 tagref detonation_damage_effect groups=jpt! -- V (object/layouts.rs WEAP): jpt! where set; a definition default of zero words reads as a reference to tag 0
   0x18c tagref player_melee_damage groups=jpt! -- V (object/layouts.rs WEAP): jpt! where set; a definition default of zero words reads as a reference to tag 0
   0x194 tagref player_melee_response groups=jpt! -- V (object/layouts.rs WEAP): jpt! where set; a definition default of zero words reads as a reference to tag 0
-  0x19c f32 magnetism_angle unit=degrees
-  0x1a0 f32 magnetism_range
+  0x19c f32 magnetism_angle unit=degrees min=0
+  0x1a0 f32 magnetism_range min=0
   0x1a4 f32 throttle_magnitude
-  0x1a8 f32 throttle_minimum_distance
-  0x1ac f32 throttle_maximum_adjustment_angle unit=degrees
-  0x1b0 f32[2] damage_pyramid_angles unit=degrees
+  0x1a8 f32 throttle_minimum_distance min=0
+  0x1ac f32 throttle_maximum_adjustment_angle unit=degrees min=0
+  0x1b0 f32[2] damage_pyramid_angles unit=degrees min=0
   0x1b8 f32 damage_pyramid_depth
   0x1bc tagref n1st_hit_melee_damage
   0x1c4 tagref n1st_hit_melee_response
@@ -67,11 +67,11 @@ group weap 0x3a0 retail=0x31c
   0x1fd pad 0x1
   0x1fe i16 magnification_levels -- E: 0x1010cd bounds the scoped zoom level, 0xc89ca chooses between scoped and binocular zoom
   0x200 f32[2] magnification_range -- E: 0x101103 and 0x10111c read the lower and upper zoom magnification
-  0x208 f32 autoaim_angle unit=degrees
-  0x20c f32 autoaim_range
-  0x210 f32 aim_magnetism_angle unit=degrees
-  0x214 f32 aim_magnetism_range
-  0x218 f32 deviation_angle unit=degrees
+  0x208 f32 autoaim_angle unit=degrees min=0
+  0x20c f32 autoaim_range min=0
+  0x210 f32 aim_magnetism_angle unit=degrees min=0
+  0x214 f32 aim_magnetism_range min=0
+  0x218 f32 deviation_angle unit=degrees min=0
   0x21c pad 0x10 -- zero on Xbox, aim assist padding
   0x22c enum16 movement_penalized values=always|when_zoomed|when_zoomed_or_reloading
   0x22e pad 0x2
@@ -85,7 +85,7 @@ group weap 0x3a0 retail=0x31c
   0x254 f32 age_heat_recovery_penalty
   0x258 f32 age_rate_of_fire_penalty
   0x25c f32 age_misfire_start
-  0x260 f32 age_misfire_chance
+  0x260 f32 age_misfire_chance min=0 max=1
   0x264 tagref pickup_sound -- E/V: docs/games/h1/objects/objects.md, "Weapon effects and sounds"
   0x26c tagref zoom_in_sound -- E/V: docs/games/h1/objects/objects.md, "Weapon effects and sounds"
   0x274 tagref zoom_out_sound -- E/V: docs/games/h1/objects/objects.md, "Weapon effects and sounds"
@@ -172,15 +172,15 @@ group weap 0x3a0 retail=0x31c
     0x4c f32 dual_error_deceleration_time
     0x50 f32 runtime_dual_error_acceleration_rate runtime=1
     0x54 f32 runtime_dual_error_deceleration_rate runtime=1
-    0x58 f32 minimum_error unit=degrees
-    0x5c f32[2] error_angle unit=degrees
+    0x58 f32 minimum_error unit=degrees min=0
+    0x5c f32[2] error_angle unit=degrees min=0
     0x64 f32 dual_wield_damage_scale
     0x68 enum16 distribution_function values=point|horizontal_fan
     0x6a i16 projectiles_per_shot
-    0x6c f32 distribution_angle unit=degrees
-    0x70 f32 dual_minimum_error unit=degrees
-    0x74 f32 dual_error_angle_min unit=degrees
-    0x78 f32 dual_error_angle_max unit=degrees
+    0x6c f32 distribution_angle unit=degrees min=0
+    0x70 f32 dual_minimum_error unit=degrees min=0
+    0x74 f32 dual_error_angle_min unit=degrees min=0
+    0x78 f32 dual_error_angle_max unit=degrees min=0
     0x7c f32[3] first_person_offset
     0x88 enum8 damage_effect_reporting_type values=guardians|falling_damage|generic_collision_damage|generic_melee_damage|generic_explosion|magnum_pistol|plasma_pistol|needler|smg|plasma_rifle|battle_rifle|carbine|shotgun|sniper_rifle|beam_rifle|rocket_launcher|flak_cannon|brute_shot|disintegrator|brute_plasma_rifle|energy_sword|frag_grenade|plasma_grenade|flag_melee_damage|bomb_melee_damage|bomb_explosion_damage|ball_melee_damage|human_turret|plasma_turret|banshee|ghost|mongoose|scorpion|spectre_driver|spectre_gunner|warthog_driver|warthog_gunner|wraith|tank|sentinel_beam|sentinel_rpg|teleporter
     0x89 pad 0x3
@@ -205,8 +205,8 @@ group weap 0x3a0 retail=0x31c
     0xdc f32 error_acceleration_rate
     0xe0 f32 error_deceleration_rate
     0xe4 block firing_effects 0x34 align 4
-      0x0 i16 shot_count_lower_bound
-      0x2 i16 shot_count_upper_bound
+      0x0 i16 shot_count_lower_bound min=0
+      0x2 i16 shot_count_upper_bound min=0
       0x4 tagref firing_effect
       0xc tagref misfire_effect
       0x14 tagref empty_effect
@@ -247,8 +247,8 @@ group weap 0x3a0 retail=0x31c
     0x28 f32 lock_on_grace_time -- D Halo 3 new_triggers +0x8c, seconds
   0x35c block h3_barrels 0x14 align 4 beside=barrels -- D engine extension: the Halo 3 barrel fields Halo 2's 0xec-byte barrel lacks, one element per barrel
     0x0 flags32 h3_barrel_flags bits=tracks_fired_projectile|random_firing_effects|can_fire_with_partial_ammo|projectiles_use_weapon_origin|ejects_during_chamber|use_error_when_unzoomed|projectile_vector_cannot_be_adjusted|projectiles_have_identical_error|projectiles_fire_parallel|can_t_fire_when_others_firing|can_t_fire_when_others_recovering|don_t_clear_fire_bit_after_recovering|stagger_fire_across_multiple_markers|fires_locked_projectiles|can_fire_at_maximum_age|use_1_firing_effect_per_burst|ignore_tracked_object|h3_bit_17|beam_follows_child_marker|h3_bit_19|h3_bit_20|h3_bit_21|h3_bit_22|h3_bit_23|h3_bit_24|h3_bit_25|h3_bit_26|h3_bit_27|h3_bit_28|h3_bit_29|h3_bit_30|h3_bit_31 -- D Halo 3 barrels +0x0 whole, kept from bit 0 (bits 14 and up are Halo 3's: fire at maximum age, one firing effect per burst, ignore tracked object, beam follows child marker)
-    0x4 f32 minimum_error_look_pitch_rate unit=degrees_per_second -- D Halo 3 barrels +0x48, radians a second
-    0x8 f32 full_error_look_pitch_rate unit=degrees_per_second -- D Halo 3 barrels +0x4c, radians a second
+    0x4 f32 minimum_error_look_pitch_rate unit=degrees_per_second min=0 -- D Halo 3 barrels +0x48, radians a second
+    0x8 f32 full_error_look_pitch_rate unit=degrees_per_second min=0 -- D Halo 3 barrels +0x4c, radians a second
     0xc f32 look_pitch_error_power -- D Halo 3 barrels +0x50
     0x10 enum8 h3_damage_effect_reporting_type values=guardians|falling_damage|generic_collision_damage|generic_melee_damage|generic_explosion|magnum|plasma_pistol|needler|mauler|smg|plasma_rifle|battle_rifle|carbine|shotgun|sniper_rifle|beam_rifle|assault_rifle|spiker|fuel_rod_cannon|missile_pod|rocket_launcher|spartan_laser|brute_shot|flamethrower|sentinel_gun|energy_sword|gravity_hammer|frag_grenade|plasma_grenade|spike_grenade|firebomb_grenade|flag_melee_damage|bomb_melee_damage|bomb_explosion_damage|ball_melee_damage|machinegun_turret|plasma_cannon|plasma_mortar|plasma_turret|banshee|ghost|mongoose|scorpion|scorpion_gunner|spectre|spectre_gunner|warthog|warthog_gunner|warthog_gauss_turret|wraith|wraith_gunner|tank|chopper|hornet|mantis|prowler|sentinel_beam|sentinel_rpg|teleporter|tripmine|elephant_turret -- D Halo 3 barrels +0x94, whose list runs past Halo 2's
     0x11 pad 0x3
@@ -278,19 +278,19 @@ group eqip 0x1c8 retail=0x13c
   0x17c i16 h3_equipment_kind beside=powerup_type -- D engine extension: the deployable's kind, set by the converter from the sandbox role (0 none, 1 bubble_shield, 2 power_drain, 3 regenerator, 4 trip_mine, 5 grav_lift, 6 flare, 7 jammer, 8 instant_cover, 9 custom_powerup; h3_sim::equipment::Kind)
   0x17e i16 h3_charges beside=powerup_type -- D engine extension: Halo 3 eqip +0x1b4
   0x180 f32 h3_duration beside=powerup_type -- D engine extension: seconds a deployed item lasts: Halo 3 eqip +0x1ac
-  0x184 f32 h3_danger_radius beside=powerup_type -- D engine extension: Halo 3 eqip +0x1b8, the deployable's reach; 0 takes the kind's own
-  0x188 f32 h3_minimum_deployment_distance beside=powerup_type -- D engine extension: Halo 3 eqip +0x1bc
+  0x184 f32 h3_danger_radius beside=powerup_type min=0 -- D engine extension: Halo 3 eqip +0x1b8, the deployable's reach; 0 takes the kind's own
+  0x188 f32 h3_minimum_deployment_distance beside=powerup_type min=0 -- D engine extension: Halo 3 eqip +0x1bc
   0x18c f32 h3_awareness_time beside=powerup_type -- D engine extension: Halo 3 eqip +0x1c0
   0x190 f32 h3_arm_time beside=powerup_type -- D engine extension: trip mine: Halo 3 proximity_mine +0x20
   0x194 f32 h3_self_destruct_time beside=powerup_type -- D engine extension: trip mine: Halo 3 proximity_mine +0x24
   0x198 f32 h3_trigger_time beside=powerup_type -- D engine extension: trip mine: Halo 3 proximity_mine +0x28
   0x19c f32 h3_trigger_velocity beside=powerup_type -- D engine extension: trip mine: Halo 3 proximity_mine +0x2c
-  0x1a0 f32 h3_noise_radius beside=powerup_type -- D engine extension: jammer: Halo 3 motion_tracker_noise +0x4
-  0x1a4 f32 h3_flash_radius beside=powerup_type -- D engine extension: flare: Halo 3 motion_tracker_noise +0xc
+  0x1a0 f32 h3_noise_radius beside=powerup_type min=0 -- D engine extension: jammer: Halo 3 motion_tracker_noise +0x4
+  0x1a4 f32 h3_flash_radius beside=powerup_type min=0 -- D engine extension: flare: Halo 3 motion_tracker_noise +0xc
   0x1a8 f32 h3_shield_recharge_delay_scale beside=powerup_type -- D engine extension: bubble shield: Halo 3 super_shield +0x0
   0x1ac f32 h3_shield_recharge_rate_scale beside=powerup_type -- D engine extension: bubble shield: Halo 3 super_shield +0x4
   0x1b0 f32 h3_shield_ceiling_scale beside=powerup_type -- D engine extension: bubble shield: Halo 3 super_shield +0x8
-  0x1b4 f32 h3_spawn_radius beside=powerup_type -- D engine extension: instant cover: Halo 3 spawner +0x20
+  0x1b4 f32 h3_spawn_radius beside=powerup_type min=0 -- D engine extension: instant cover: Halo 3 spawner +0x20
   0x1b8 f32 h3_spawn_velocity beside=powerup_type -- D engine extension: instant cover: Halo 3 spawner +0x2c
   0x1bc flags32 h3_equipment_flags beside=powerup_type -- D engine extension: Halo 3 eqip +0x1b6 equipment_flags: pathfinding_obstacle, gravity_lift_collision_group, dangerous_to_ai, protects_parent_from_aoe
   0x1c0 tagref h3_spawned_object beside=powerup_type -- D engine extension: instant cover: Halo 3 spawner +0x0 spawned_object, the cover's converted object (a crate, or scenery when it has no collision); the item's `SpawnCover` makes one of it

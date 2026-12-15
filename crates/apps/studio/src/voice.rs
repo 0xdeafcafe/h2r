@@ -18,6 +18,7 @@ pub mod audio;
 pub mod clone;
 pub mod dataset;
 pub mod fish;
+pub mod inventory;
 pub mod key;
 pub mod sidecar;
 
