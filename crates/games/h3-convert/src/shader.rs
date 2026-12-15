@@ -120,7 +120,7 @@ pub const THIRD_MAP_ALBEDOS: &[&str] = &["two_detail_overlay", "three_detail_ble
 /// The picks the [`Family::Halogram`] family draws (docs/games/h3/materials.md,
 /// "The halogram family").
 pub const HALOGRAM: &[(&str, &[&str])] = &[
-    ("albedo", &["default", "constant_color"]),
+    ("albedo", &["default", "constant_color", "two_detail_overlay"]),
     ("self_illumination", &["simple", "illum_detail", "self_illum_times_diffuse", "multilayer_additive", "plasma", "from_diffuse", "scope_blur"]),
     ("blend_mode", &["opaque", "additive", "multiply", "alpha_blend", "double_multiply", "pre_multiplied_alpha"]),
     ("warp", &["none", "from_texture"]),
@@ -218,6 +218,14 @@ pub fn family_for(group: &str, picks: &[(String, String)]) -> std::result::Resul
                 if !allowed.contains(&picked) {
                     return Err(format!("{category}={picked}"));
                 }
+            }
+            // Detail 2 shares the overlay map slot. Detail 3 shares
+            // plasma's mask slot. Neither may replace a live sample.
+            if picks.iter().any(|(c, o)| c == "albedo" && o == "two_detail_overlay")
+                && picks.iter().any(|(c, o)| (c == "overlay" && o != "none")
+                    || (c == "self_illumination" && o == "plasma"))
+            {
+                return Err("two_detail_overlay shares a texture slot with overlay or plasma".into());
             }
             Ok(Family::Halogram)
         }

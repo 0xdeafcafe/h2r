@@ -66,7 +66,7 @@ use crate::h3_store_packs::{PackFiles, Written};
 /// every inputs hash and of the converter version the store records.
 /// Rebuild Covenant scenarios with movable crash debris bound to crate placements.
 /// Score rows draw Halo 3's unfilled meter as a backing under the fill.
-pub const CONVERTER: u32 = 257;
+pub const CONVERTER: u32 = 258;
 
 /// Keep the multiplayer batch first, then convert missions in campaign order.
 /// This keeps existing multiplayer imports and fresh installs in the same
