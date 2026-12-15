@@ -1,7 +1,7 @@
 # The Havok convex agent
 
-Status: Partly built. Three answering arms: the convex agent's process call `0x002eeb40`, the separated pairs and the closest-feature path whole; the closest-feature query `0x003048a0` whole, its shapes' virtuals (capsule, biped wrapper, convex polygon), its triangle case `0x00303dd0` and the penetration call `0x0030a6b0` all in Rust; the add-point call `0x00302c70` on a point that moves its slot or takes a new one; and the contact commit `0x00318c10` whole, with Halo's contact callback and the manager's removal in Rust. The process call also removes a manifold's points through the manager. The manifold refresh `0x00302eb0` and the add-point call's other paths with its cut `0x00302a10` are ported and compared with the lifted code; the commit's array growth (`array::reserve`, `array::expand` on the allocator model) and a constraint's first point (`commit::world_add`) are answered in the commit arm. What stays guest code: a call whose query meets a shape virtual with no port, whose manager add or removal the ports do not transcribe, or whose point removal needs the manager's registers outside the game's manager, a constraint's first point on an inactive island (Halo's activation listener `0x00278b60`), and the effect code under the holds.
-Code: `crates/engine/sim-havok/src/convex.rs` (`process`, `process_full`, `closest_path`), `crates/engine/sim-havok/src/gjk.rs` (the query, its leaves and the triangle case), `crates/engine/sim-havok/src/shape_support.rs` (the support and vertex virtuals), `crates/engine/sim-havok/src/manifold.rs` (the refresh, the add-point call and its cut), `crates/engine/sim-havok/src/penetration.rs` (the penetration call), `crates/engine/sim-havok/src/closest.rs` (the query with every call out in Rust), `crates/engine/sim-havok/src/contact_point.rs` (the add-point arm's model), `crates/engine/sim-havok/src/commit.rs` (the contact commit); `crates/engine/engine/src/sim_physics/convex_agent.rs`, `convex_query.rs`, `contact_point.rs` and `contact_commit.rs` (the captures), `crates/engine/engine/src/sim_physics/parity.rs` (`physics.agent.convex`, `physics.agent.query`, `physics.agent.point`, `physics.contact.commit`), `crates/engine/sim-bridge/src/sim_physics.rs` (the hooks). Tests: `crates/engine/engine/tests/sim_havok_differential.rs` (seeded pairs, the arms, the declines) and the unit tests in `convex.rs`, `gjk.rs`, `shape_support.rs`, `manifold.rs`, `penetration.rs`, `closest.rs`, `contact_point.rs` and `commit.rs`.
+Status: Partly built. Three answering arms: the convex agent's process call `0x002eeb40`, the separated pairs and the closest-feature path whole; the closest-feature query `0x003048a0` whole, its shapes' virtuals (capsule, biped wrapper, convex polygon), its triangle case `0x00303dd0` and the penetration call `0x0030a6b0` all in Rust; the add-point call `0x00302c70` on a point that moves its slot or takes a new one; and the contact commit `0x00318c10` whole, with Halo's contact callback and the manager's removal in Rust. The process call also removes a manifold's points through the manager. The add-point call's model answers every way it ends (`contact_point::answer_all`): moved, taken, refused by the manager (a full manager included) and cut back by `0x00302a10`, eax and memory as the lifted call leaves them; the arm takes the moved and taken ends. The manifold refresh `0x00302eb0` is ported and compared with the lifted code; the commit's array growth (`array::reserve`, `array::expand` on the allocator model) and a constraint's first point (`commit::world_add`) are answered in the commit arm. What stays guest code: a call whose query meets a shape virtual with no port, whose manager add or removal the ports do not transcribe, or whose point removal needs the manager's registers outside the game's manager, a constraint's first point on an inactive island (Halo's activation listener `0x00278b60`), and the effect code under the holds.
+Code: `crates/engine/sim-havok/src/convex.rs` (`process`, `process_full`, `closest_path`), `crates/engine/sim-havok/src/gjk.rs` (the query, its leaves and the triangle case), `crates/engine/sim-havok/src/shape_support.rs` (the support and vertex virtuals), `crates/engine/sim-havok/src/manifold.rs` (the refresh, the add-point call and its cut), `crates/engine/sim-havok/src/penetration.rs` (the penetration call), `crates/engine/sim-havok/src/closest.rs` (the query with every call out in Rust), `crates/engine/sim-havok/src/contact_point.rs` (the add-point call in every case, and the arm's entry), `crates/engine/sim-havok/src/commit.rs` (the contact commit); `crates/engine/engine/src/sim_physics/convex_agent.rs`, `convex_query.rs`, `contact_point.rs` and `contact_commit.rs` (the captures), `crates/engine/engine/src/sim_physics/parity.rs` (`physics.agent.convex`, `physics.agent.query`, `physics.agent.point`, `physics.contact.commit`), `crates/engine/sim-bridge/src/sim_physics.rs` (the hooks). Tests: `crates/engine/engine/tests/sim_havok_differential.rs` (seeded pairs, the arms, the declines), `crates/engine/engine/tests/sim_havok_point_differential.rs` (the add-point call's refusals and cuts) and the unit tests in `convex.rs`, `gjk.rs`, `shape_support.rs`, `manifold.rs`, `penetration.rs`, `closest.rs`, `contact_point.rs` and `commit.rs`.
 Always installed: the physics entries have no switch.
 
 A convex pair's agent keeps a separating axis and a bound on the
@@ -240,10 +240,30 @@ than four can be marked. Each unmarked slot, first to last, goes to the
 removal and the last pointer's three vectors take its place; eax is the
 count left.
 
+`contact_point::answer_all` runs the call in every way it ends, the
+manager's add and removal in Rust (`halo::calls::Halo`), and
+`contact_point::answer_with` with any `PointCalls`. eax is
+`Added::eax`: the slot, the count, or the add's whole eax on a refusal.
+ecx and edx are known where the call sets them (`Added::ecx_edx`: moved,
+taken); after a refusal or a cut they are what the add or the cut left,
+and both callers write them before they read them.
+
+| Refusal | eax |
+|---|---|
+| the add's ID is `0xffff` | the add's eax |
+| the manager's add is the commit (`0x00318c10`) and holds more than 250 properties (`+0xa4`, signed) | `B \| 0xffff`: the commit's first exit (`0x00318de5`) sets the low half of the eax it was entered with, B (`0x00302e1f`) |
+
 `sim_havok_differential.rs` compares the call with the lifted one, 1024
 seeds of zero to five slots under every rounding mode: moved, taken,
 refused (`0xffff`) and cut, the manager's add and removal answered by
 stubs that log their arguments and the contact.
+`sim_havok_point_differential.rs` runs `answer_with` against the lifted
+call on 1024 seeds that end only in a refusal or a cut: the add's eax
+with any high half, IDs with any high half, and positions all on one
+point, two slots on one, or a NaN in a slot, so the cut marks fewer than
+four. A second test gives the manager the lifted commit as its add, past
+250 properties, and runs `answer_all`. eax, ebx, ebp, esi, edi, esp and
+every byte outside the frame agree.
 
 ## The contact commit
 
@@ -590,7 +610,7 @@ spheres, triangles, boxes and convex vertices shapes over every pair, the stall 
 ## The add-point arm
 
 `physics.agent.point` at `0x00302c70` (cdecl, seven arguments), answering from the first call. `contact_point::answer` runs
-`manifold::add_point` and answers a point that moves its slot (eax the
+`contact_point::answer_all` and answers a point that moves its slot (eax the
 slot, ecx and edx the distance and weight words) and a point that takes a
 new slot, whose manager's add is the commit run in Rust (eax and ecx the
 count, edx the ID word); ebx, ebp, esi, edi, and esp past the return. The two
@@ -601,7 +621,7 @@ read them. Declines (`contact_point::fallbacks`, `havok.islands`'s
 | Reason | When |
 |---|---|
 | `memory` | a word is unmapped or unaligned, a store unwritable, a count past 256 |
-| `commit` | the manager refused the contact, the manifold was cut back, or the manager's add declined |
+| `commit` | the manager refused the contact or the manifold was cut back (the model answers both, but the arm sets ecx and edx), or the manager's add or removal declined |
 | `float` | an unmasked exception, an x87 stack not empty at the entry |
 | `unobserved` | kept on the wire; no call is audited, so it reads 0 |
 
