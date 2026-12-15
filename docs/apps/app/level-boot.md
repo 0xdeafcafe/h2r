@@ -263,7 +263,9 @@ and queues local multiplayer with one player.
 The queue ticket reserves game changes until the menu has released that
 temporary map source. A refused start restores retired cache keys. After a
 load the menu invalidates the temporary copy so the next Coagulation game
-reads the stock map. The Director attaches only after the resident map,
+reads the stock map.
+
+The Director attaches only after the resident map,
 local player and variant pass validation. Its authority expires with the
 map's edit epoch.
 

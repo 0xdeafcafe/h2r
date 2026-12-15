@@ -310,7 +310,7 @@ impl render_bridge::map_load::Set for Glue {
             return render_bridge::map_load::Poll::Idle;
         }
         // In the frame start's order (`native_map_work`'s `native_bsp_publish`).
-        Host::begin_frame(self);
+        Host::begin_frame(self, mem);
         render_bridge::native_world::load_active_bsp(mem);
         let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         world_poll(
