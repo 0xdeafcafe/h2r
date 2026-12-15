@@ -52,6 +52,7 @@ Use `controls::action_off` for a disabled command with a reason.
 | `controls::list_row` and `ListRow` | Give a choice one full-width hit area, its label `row_inset` (the control inset, 8 or 6) in from the fill on every state and on the row's centre line. Use `keep_open` for a picker with a separate Apply step | History, Play setup, Physics, Forge |
 | `controls::option_row` | Size a menu or combo option from its text. Keep the full ID and the list row pitch at either density | Rules, Play, models, voices and VR |
 | `controls::list_heading_space` | Reserve one row in a scrolling list for a heading with custom paint | Cmd+K sections |
+| `controls::card` and `card_filling` | Hold one group of controls that belong together on a panel ([Cards](#cards)) | Pose |
 | `theme::group_header` and `controls::section_tabs` | Separate a group of controls or switch inspector pages | Pose channels, Environment |
 
 `theme::Space` supplies the sizes. Read them through `theme::space()` at
@@ -319,6 +320,27 @@ visible.
 | A value cut with an ellipsis | `fact_row`, which wraps |
 | **Error** in red with no cause or next step | `view_state` with the cause and an action, or `field_note` under the field |
 | A **Saved** word or badge of the view's own | The header's write chip |
+
+## Cards
+
+A card (`ui/controls/card.rs`) is one group of controls that belong
+together, raised on its panel, so a panel's groups never run together on
+one fill.
+
+```text
+┌──────────────────────────────────────────┐
+│ ▾ Title  12                  [Act] [Act] │  head band, CARD_HEAD
+├──────────────────────────────────────────┤  RULE
+│  body, CARD_PAD in                       │  CARD
+└──────────────────────────────────────────┘  1 pt LINE_STRONG, radius 8, drop edge
+```
+
+| Part | Rule |
+|---|---|
+| Head band | `CARD_HEAD_H` (30, 26 compact). The title in SemiBold 13, cut with … to the room; a faint count after it (`CardHead::count`); ghost commands anchored right (`CardHead::acts`, the drawer's `Act`), the index of the one pressed returned |
+| Fold | `CardHead::fold`: a chevron before the title, and the band left of the commands is one hit area. Folded, the card is its band alone |
+| Body | A window of its own inside `CARD_PAD` (12 × 10, 10 × 8 compact), as tall as what it holds; `card_filling` takes the pane's height left, for a body ending in a list that scrolls |
+| Between | `card_gap()` (12). The first card in a pane stands at its top |
 
 ## Page head
 

@@ -87,6 +87,8 @@ pub struct PoseUi {
     gizmo: Option<Gesture>,
     /// What the gizmo moves: rotation or translation.
     channel: Kind,
+    /// Whether the Face card is open.
+    face_open: bool,
     /// A left press on the stage: where, and whether it became a drag.
     press: Option<([f32; 2], bool)>,
 }
@@ -103,6 +105,7 @@ impl Default for PoseUi {
             dial: None,
             gizmo: None,
             channel: Kind::Rotation,
+            face_open: true,
             press: None,
         }
     }
@@ -143,10 +146,12 @@ pub(super) fn draw(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PoseUi) {
             return;
         }
         let mut query = std::mem::take(&mut app.pose.characters.query);
-        theme::section(ui, "Choose a character");
-        let width = ui.content_region_avail()[0];
-        theme::search(ui, "pose-body-search", "Search every map's characters", &mut query, width);
-        let picked = catalog_list(ui, app, &query, 0.0, "pose-body");
+        let mut picked = None;
+        controls::card_filling(ui, "##pose-choose-card", controls::CardHead::new("Choose a character"), || {
+            let width = ui.content_region_avail()[0];
+            theme::search(ui, "pose-body-search", "Search every map's characters", &mut query, width);
+            picked = catalog_list(ui, app, &query, 0.0, "pose-body");
+        });
         app.pose.characters.query = query;
         if let Some((map, object)) = picked {
             pick(app, &map, object);
@@ -174,16 +179,14 @@ pub(super) fn draw(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PoseUi) {
 
 /// The page's head (`controls::page_head`): the mark, **Pose**, the
 /// character as its subtitle, and the pose's commands; then the last
-/// message as the body's stat line.
+/// message as the body's stat line. Undo and Redo are the app's (Cmd+Z,
+/// Edit > Undo: `EditOwner::Pose`), so the head has none.
 fn head(ui: &Ui, app: &mut App) {
     use controls::drawer::Act;
     let name = app.pose.character.as_ref().map(|c| c.name.clone());
-    let history = app.pose_history().ok();
     let mut acts = vec![Act::button("Choose character...", "pose-choose", ButtonKind::Secondary)
         .tip("Pick a character of the map the Tags tool shows")];
-    if let Some([undo, redo]) = history {
-        acts.push(Act::button("Undo", "pose-undo", ButtonKind::Secondary).off((!undo).then_some("Nothing to undo")));
-        acts.push(Act::button("Redo", "pose-redo", ButtonKind::Secondary).off((!redo).then_some("Nothing to redo")));
+    if app.pose.character.is_some() {
         acts.push(Act::button("Reset pose", "pose-reset-all", ButtonKind::Secondary)
             .tip("Every bone back to the model's rest pose, one step"));
         acts.push(Act::button("Mirror pose", "pose-mirror-all", ButtonKind::Secondary)
@@ -196,16 +199,10 @@ fn head(ui: &Ui, app: &mut App) {
     match clicked {
         Some(0) => app.pose_open_picker(),
         Some(1) => {
-            let _ = app.pose_undo(false);
-        }
-        Some(2) => {
-            let _ = app.pose_undo(true);
-        }
-        Some(3) => {
             let r = app.pose_reset(None).map(|n| format!("Back to rest: {n} keys removed")).map_err(|e| e.to_string());
             said(app, r);
         }
-        Some(4) => {
+        Some(2) => {
             let r = app.pose_mirror(None).map(|b| format!("Mirrored: {} bones", b.len())).map_err(|e| e.to_string());
             said(app, r);
         }
@@ -286,7 +283,6 @@ fn characters_dialog(ui: &Ui, app: &mut App) {
     let mut picked = None;
     controls::dialog(ui, CHARACTERS, &mut want, [440.0, 320.0], [640.0, 680.0], || {
         let width = ui.content_region_avail()[0];
-        theme::section(ui, "Characters");
         theme::search(ui, "pose-character-search", "Search characters", &mut query, width);
         let height = (ui.content_region_avail()[1] - theme::control_h() - 8.0).max(160.0);
         picked = catalog_list(ui, app, &query, height, "pose-character");
@@ -310,7 +306,6 @@ fn sounds_dialog(ui: &Ui, app: &mut App) {
     let mut picked = None;
     controls::dialog(ui, SOUNDS, &mut want, [440.0, 320.0], [640.0, 680.0], || {
         let width = ui.content_region_avail()[0];
-        theme::section(ui, "Sounds");
         theme::search(ui, "pose-sound-search", "Search sounds", &mut query, width);
         let rows = match &rows {
             Some(Ok(rows)) => rows.as_slice(),
@@ -362,27 +357,34 @@ fn sounds_dialog(ui: &Ui, app: &mut App) {
     }
 }
 
-/// The bones (the skeleton tree, searchable and foldable) and the presets.
+/// The bones (the skeleton tree, searchable and foldable) and the presets,
+/// a card each (`controls::card`); the presets take the column's foot.
 fn bones(ui: &Ui, app: &mut App, st: &mut PoseUi, c: &pose::Character) {
-    theme::section(ui, "Bones");
     let Ok(doc) = app.anim_doc(c.doc) else {
         return;
     };
     let rows = st.skeleton.rows(doc);
     let selected = app.pose.selected.unwrap_or(usize::MAX);
-    let tree_h = (ui.content_region_avail()[1] * 0.6).max(160.0);
+    let tree_h = (ui.content_region_avail()[1] * 0.5).max(160.0);
     let mut picked = None;
-    theme::fixed_pane(ui, "##pose-skeleton", [0.0, tree_h], || {
-        picked = st.skeleton.panel(ui, doc, &rows, selected);
+    controls::card(ui, "##pose-bones-card", controls::CardHead::new("Bones").count(doc.nodes().len()), || {
+        theme::fixed_pane(ui, "##pose-skeleton", [0.0, tree_h], || {
+            picked = st.skeleton.panel(ui, doc, &rows, selected);
+        });
     });
     if let Some(n) = picked {
         app.pose.selected = Some(n);
     }
-    presets(ui, app, st);
+    let saved = app.pose_presets().map_or(0, <[_]>::len);
+    let mut head = controls::CardHead::new("Presets");
+    if saved > 0 {
+        head = head.count(saved);
+    }
+    controls::card_filling(ui, "##pose-presets-card", head, || presets(ui, app, st));
 }
 
+/// A name and **Save**, then a row per preset that applies it.
 fn presets(ui: &Ui, app: &mut App, st: &mut PoseUi) {
-    theme::section(ui, "Presets");
     let width = ui.content_region_avail()[0];
     let save_w = theme::action_width(ui, "Save", theme::ButtonKind::Secondary);
     ui.set_next_item_width((width - save_w - ui.clone_style().item_spacing()[0]).max(60.0));
@@ -612,8 +614,11 @@ fn gizmo(
     }
     if changed {
         let parent = usize::try_from(face.pose.nodes[node].parent).ok().and_then(|p| face.pose.nodes.get(p)).and_then(|n| n.world);
+        let before = doc.step_serial();
         let result = super::anim::parent_local(matrix, parent)
             .and_then(|local| super::anim::key_gizmo(doc, node, st.channel, 0, local, None, st.gizmo));
+        let verb = if st.channel == Kind::Translation { "Move" } else { "Rotate" };
+        app.pose_title(before, format!("{verb} {}", app.pose_bone_name(node)));
         if let Err(e) = result {
             app.pose.said = Some(Err(e));
         }
@@ -683,15 +688,37 @@ fn mouse(ui: &Ui, app: &mut App, st: &mut PoseUi, camera: &Camera, points: &[Opt
     }
 }
 
-/// The selected bone's dials, the face and the stage's look.
+/// The selected bone's dials, the face and the stage's look, a card each
+/// (`controls::card`).
 fn inspect(ui: &Ui, app: &mut App, st: &mut PoseUi, c: &pose::Character) {
-    theme::section(ui, "Bone");
+    use controls::drawer::Act;
     match app.pose.selected {
-        None => crate::ui::states::empty(ui, "Pick a bone in the list or on the stage"),
-        Some(node) => bone(ui, app, st, c, node),
+        None => {
+            controls::card(ui, "##pose-bone-card", controls::CardHead::new("Bone"), || {
+                crate::ui::states::empty(ui, "Pick a bone in the list or on the stage");
+            });
+        }
+        Some(node) => {
+            // The bone's name heads its card; Reset is the card's command.
+            let title = app.pose_bone_name(node);
+            let posed = app.pose_keyed(node).unwrap_or([false; 2]);
+            let rest = (!posed[0] && !posed[1]).then_some("The bone is at rest");
+            let acts = [Act::button("Reset", "pose-reset-bone", ButtonKind::Ghost).off(rest).tip("This bone back to the model's rest, one step")];
+            let head = controls::CardHead::new(&title).acts(&acts);
+            if controls::card(ui, "##pose-bone-card", head, || bone(ui, app, st, c, node)).is_some() {
+                let r = app.pose_reset(Some(node)).map(|_| format!("{title} is back at rest")).map_err(|e| e.to_string());
+                said(app, r);
+            }
+        }
     }
-    face(ui, app, st);
-    theme::section(ui, "Stage");
+    let mut open = st.face_open;
+    controls::card(ui, "##pose-face-card", controls::CardHead::new("Face").fold(&mut open), || face(ui, app, st));
+    st.face_open = open;
+    controls::card(ui, "##pose-stage-card", controls::CardHead::new("Stage"), || stage_look(ui, app));
+}
+
+/// The stage's backdrop and key light.
+fn stage_look(ui: &Ui, app: &mut App) {
     let at = Backdrop::ALL.iter().position(|b| *b == app.pose.backdrop).unwrap_or(0);
     let labels: Vec<&str> = Backdrop::ALL.iter().map(|b| b.label()).collect();
     if let Some(i) = controls::segmented(ui, &labels, "pose-backdrop", at) {
@@ -711,9 +738,7 @@ fn bone(ui: &Ui, app: &mut App, st: &mut PoseUi, c: &pose::Character, node: usiz
         return;
     };
     let other = pose::opposite(&nodes, node);
-    controls::readout(ui, &node_label(&nodes, node), Some(theme::TEXT));
     if let Some(p) = parent_of(&nodes, node) {
-        ui.same_line();
         controls::readout(ui, &format!("under {}", node_label(&nodes, p)), None);
     }
     let Ok((rotation, translation)) = app.pose_local(node) else {
@@ -749,6 +774,7 @@ fn bone(ui: &Ui, app: &mut App, st: &mut PoseUi, c: &pose::Character, node: usiz
         };
         if let Ok(doc) = app.anim_doc_mut(c.doc) {
             let gesture = gesture.unwrap_or_else(|| doc.begin_gesture());
+            let before = doc.step_serial();
             st.dial = Some((gesture, node));
             let r = if turned {
                 doc.set_key_during_gesture(node, Kind::Rotation, 0, angles_to_rotation(angles), None, Some(gesture))
@@ -756,16 +782,13 @@ fn bone(ui: &Ui, app: &mut App, st: &mut PoseUi, c: &pose::Character, node: usiz
                 let [x, y, z] = moved;
                 doc.set_key_during_gesture(node, Kind::Translation, 0, [x, y, z, 0.0], None, Some(gesture))
             };
+            let verb = if turned { "Rotate" } else { "Move" };
+            app.pose_title(before, format!("{verb} {}", app.pose_bone_name(node)));
             if let Err(e) = r {
                 app.pose.said = Some(Err(e));
             }
         }
     }
-    if controls::action_off(ui, "Reset bone", "pose-reset-bone", (!posed[0] && !posed[1]).then_some("The bone is at rest")) {
-        let r = app.pose_reset(Some(node)).map(|_| format!("{} is back at rest", node_label(&nodes, node))).map_err(|e| e.to_string());
-        said(app, r);
-    }
-    ui.same_line();
     let mirror = other.map(|o| format!("Mirror to {}", node_label(&nodes, o)));
     let label = mirror.as_deref().unwrap_or("Mirror");
     if controls::action_off(ui, label, "pose-mirror-bone", other.is_none().then_some("No bone on the other side")) {
@@ -776,14 +799,13 @@ fn bone(ui: &Ui, app: &mut App, st: &mut PoseUi, c: &pose::Character, node: usiz
 
 /// The mouth: what drives it, its weight by hand, and a sound's lip sync.
 fn face(ui: &Ui, app: &mut App, st: &mut PoseUi) {
-    theme::section(ui, "Face");
     let drive = st.picture.as_ref().and_then(|p| p.1.as_ref().ok()).map(|f| f.drive.clone());
     let line = match &drive {
         Some(Drive::Talk) | Some(Drive::Overlay) => "The mouth: the graph's talk overlay, as the game blends it".to_owned(),
         Some(Drive::Jaw(name)) => format!("The mouth: bone {name} turned (schematic, not the game's)"),
         Some(Drive::None) | None => "No talk overlay or jaw bone: the mouth does not move".to_owned(),
     };
-    controls::readout(ui, &line, None);
+    controls::note(ui, &line, None);
     let width = ui.content_region_avail()[0];
     let mut weight = app.pose.mouth.weight;
     let bar = ValueBar { label: "Mouth", lo: 0.0, hi: 1.0, decimals: 2, unit: "" };
@@ -821,8 +843,7 @@ fn face(ui: &Ui, app: &mut App, st: &mut PoseUi) {
         }
     }
     let Some(length) = length_ms.filter(|l| *l > 0) else {
-        ui.same_line();
-        controls::readout(ui, "No lip-sync curve: the mouth stays closed", None);
+        controls::note(ui, "No lip-sync curve: the mouth stays closed", None);
         return;
     };
     ui.same_line();

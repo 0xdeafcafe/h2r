@@ -78,6 +78,9 @@ struct Undo {
     gesture: Option<Gesture>,
     /// The step's number ([`AnimDoc::share_steps`]).
     serial: u64,
+    /// What the step did, for an Edit menu ("Rotate l_forearm"):
+    /// [`AnimDoc::name_step`].
+    label: Option<String>,
 }
 
 /// A clip, its skeleton, and its edit history. Track storage is shared
@@ -89,8 +92,9 @@ pub struct AnimDoc {
     nodes: Vec<Node>,
     tracks: Tracks,
     undo: Vec<Undo>,
-    /// Each undone step: the tracks it gives back, and its number.
-    redo: Vec<(Tracks, u64)>,
+    /// Each undone step: the tracks it gives back, its number and its
+    /// name.
+    redo: Vec<(Tracks, u64, Option<String>)>,
     revision: u64,
     next_gesture: u64,
     /// Numbers the steps: this document's own counter until the host
@@ -218,7 +222,27 @@ impl AnimDoc {
     /// The number of the oldest undone step, the next a redo takes: the
     /// steps of one document are undone newest first.
     pub fn redo_serial(&self) -> Option<u64> {
-        self.redo.last().map(|(_, serial)| *serial)
+        self.redo.last().map(|(_, serial, _)| *serial)
+    }
+
+    /// Name the newest step when an edit made it after the step `since`
+    /// was newest ([`Self::step_serial`] before the edit): what an Edit
+    /// menu says ("Undo Rotate l_forearm"). No new step, no name; a
+    /// gesture's later writes join the step its first write named.
+    pub fn name_step(&mut self, since: Option<u64>, label: impl Into<String>) {
+        if let Some(step) = self.undo.last_mut().filter(|u| Some(u.serial) != since) {
+            step.label = Some(label.into());
+        }
+    }
+
+    /// The name of the step an undo takes ([`Self::name_step`]).
+    pub fn step_label(&self) -> Option<&str> {
+        self.undo.last().and_then(|u| u.label.as_deref())
+    }
+
+    /// The name of the step a redo takes.
+    pub fn redo_label(&self) -> Option<&str> {
+        self.redo.last().and_then(|(_, _, label)| label.as_deref())
     }
 
     pub fn undo(&mut self) -> bool {
@@ -226,7 +250,7 @@ impl AnimDoc {
             return false;
         };
         self.redo
-            .push((std::mem::replace(&mut self.tracks, entry.tracks), entry.serial));
+            .push((std::mem::replace(&mut self.tracks, entry.tracks), entry.serial, entry.label));
         if let Some(previous) = self.undo.last_mut() {
             previous.gesture = None;
         }
@@ -235,13 +259,14 @@ impl AnimDoc {
     }
 
     pub fn redo(&mut self) -> bool {
-        let Some((tracks, serial)) = self.redo.pop() else {
+        let Some((tracks, serial, label)) = self.redo.pop() else {
             return false;
         };
         self.undo.push(Undo {
             tracks: std::mem::replace(&mut self.tracks, tracks),
             gesture: None,
             serial,
+            label,
         });
         self.revision += 1;
         true
@@ -346,6 +371,7 @@ impl AnimDoc {
                 tracks: self.tracks.clone(),
                 gesture,
                 serial: self.steps.fetch_add(1, Ordering::Relaxed) + 1,
+                label: None,
             });
             self.redo.clear();
         }

@@ -36,6 +36,7 @@ samples and composes it; the page forks none of it.
 | A pick from another map shows that map in the Tags tool read only (a browse, never the editor's level), then opens the character | `App::pose_pick`, `App::browse_tags` |
 | Opening makes (or finds again) the pose document for the map and object and frames the stage on the model's bounds | `App::pose_open` |
 | A bone set is a key at frame 0; a dial or gizmo drag merges into one undo step | `App::pose_set`, `anim_edit::Gesture` (`begin_gesture`) |
+| With the page in front and a character on it, Cmd+Z, Shift+Cmd+Z and Edit > Undo and Redo take the pose document's steps and nothing behind the page; each step is named for the menu (**Undo Rotate l_forearm**, **Undo Reset pose**, **Undo Mirror pose**, **Undo Apply pose "salute"**). The graph's tab in the Animation window never takes a pose step | `EditOwner::Pose`, `App::pose_title`, `AnimDoc::name_step`, `App::anim_step_serial` |
 | Unkeyed bones are the model's rest; the mouth's overlay goes over the pose; worlds compose parent first | `Loaded::pose`, `App::anim_doc_pose_mouth` |
 | The stage draws the posed model through a resident preview renderer; the picture is cached on (document, revision, mouth weight) | `pose::draw`, `scenario_edit::native_view::preview::Portrait` |
 
@@ -46,10 +47,10 @@ Pose documents stay out of the Animation window's drafts and unsaved list
 
 | Column | Holds |
 |---|---|
-| Head | the [page head](design-standards.md#page-head): **Pose**, the character as its subtitle, **Choose character...**, **Undo**, **Redo**, **Reset pose**, **Mirror pose**; the last result is the stat line under it |
-| Bones (240 px) | the Animation window's skeleton tree (`ui::anim::skeleton::Skeleton`), then **Presets**: a name, **Save**, and a row per preset that applies it |
+| Head | the [page head](design-standards.md#page-head): **Pose**, the character as its subtitle, **Choose character...**, **Reset pose**, **Mirror pose**; the last result is the stat line under it |
+| Bones (240 px) | a [card](design-standards.md#cards) each: **Bones**, the Animation window's skeleton tree (`ui::anim::skeleton::Skeleton`); **Presets**, a name, **Save**, and a row per preset that applies it, taking the column's foot |
 | Stage | **Front**, **Side**, **3/4**, **Frame**, **Rotate** \| **Move**, the posed character, its bone points and lines, the gizmo on the selected bone |
-| Inspector (300 px) | the selected bone's **Yaw**, **Pitch**, **Roll** dials and **X**, **Y**, **Z** bars (local to its parent), **Reset bone**, **Mirror to** its opposite; **Face**: what drives the mouth, **Mouth**, **Sound...**, **Play**/**Stop**, **At**; **Stage**: backdrop (dark, mid, light) and light (camera, top, rim) |
+| Inspector (300 px) | a card each: **Bone**, the selected bone's **Yaw**, **Pitch**, **Roll** dials and **X**, **Y**, **Z** bars (local to its parent), **Reset bone**, **Mirror to** its opposite; **Face**, what drives the mouth, **Mouth**, **Sound...**, **Play**/**Stop**, **At**; **Stage**, backdrop (dark, mid, light) and light (camera, top, rim) |
 
 Stage controls:
 
@@ -132,8 +133,8 @@ call the functions the page's controls call and share its state.
   with a note naming the inherited graph.
 - Lip sync reads the sound's first permutation of its first pitch range.
 - Brows have no slider: brow bones are posed with the dials.
-- Undo and redo are the head's buttons and `pose.undo`; the page binds no
-  ⌘Z of its own.
+- Undo and redo are the app's (Cmd+Z, Edit > Undo) and `pose.undo`; the
+  head has no buttons for them.
 - A pose is kept while Studio runs, per map and object; it is not saved as
   an animation.
 - The list covers the source's maps (disc or maps folder); levels of the

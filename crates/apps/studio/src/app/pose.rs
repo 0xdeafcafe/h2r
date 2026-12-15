@@ -715,13 +715,24 @@ impl App {
         if values.is_empty() {
             return Err(refused("give a rotation or a translation"));
         }
-        self.pose_key(&values)
+        let verb = match (rotation, translation) {
+            (Some(_), None) => "Rotate",
+            (None, _) => "Move",
+            _ => "Turn and move",
+        };
+        let title = format!("{verb} {}", self.pose_bone_name(node));
+        let before = self.pose_serial();
+        let changed = self.pose_key(&values)?;
+        self.pose_title(before, title);
+        Ok(changed)
     }
 
     /// Back to rest: `node`'s keys, or every bone's, removed in one undo
     /// step; how many keys went.
     pub fn pose_reset(&mut self, node: Option<usize>) -> Result<usize, AnimError> {
         let doc = self.pose_character()?.doc;
+        let before = self.pose_serial();
+        let title = node.map_or_else(|| "Reset pose".to_owned(), |n| format!("Reset {}", self.pose_bone_name(n)));
         let clip = self.anim_doc_mut(doc)?;
         if let Some(n) = node
             && n >= clip.nodes().len()
@@ -730,7 +741,9 @@ impl App {
         }
         let nodes = node.map(|n| vec![n]);
         let wanted = tracks(clip, nodes.as_deref(), &Kind::ALL);
-        edit_range(clip, &wanted, 0, 0, RangeEdit::Delete).map_err(AnimError::Refused)
+        let removed = edit_range(clip, &wanted, 0, 0, RangeEdit::Delete).map_err(AnimError::Refused)?;
+        self.pose_title(before, title);
+        Ok(removed)
     }
 
     /// Mirror: with `node`, its pose onto the bone on its other side; with
@@ -750,10 +763,39 @@ impl App {
         let local = (0..nodes.len()).map(|i| self.pose_local(i)).collect::<Result<Vec<_>, _>>()?;
         let rest = self.pose_character()?.rest.clone();
         let values = mirror_values(&nodes, &rest, &local, &pairs);
+        let before = self.pose_serial();
         self.pose_key(&values)?;
+        self.pose_title(before, node.map_or_else(|| "Mirror pose".to_owned(), |n| format!("Mirror {}", self.pose_bone_name(n))));
         let mut wrote: Vec<usize> = pairs.iter().map(|p| p.0).collect();
         wrote.dedup();
         Ok(wrote)
+    }
+
+    /// The pose's newest step not undone, by number: what
+    /// [`Self::pose_title`] compares against.
+    pub fn pose_serial(&self) -> Option<u64> {
+        self.anim_doc(self.pose_character().ok()?.doc).ok()?.step_serial()
+    }
+
+    /// Name the step an edit made since `before` (its [`Self::pose_serial`]):
+    /// the Edit menu then reads "Undo {title}" ("Undo Rotate l_forearm",
+    /// `AnimDoc::name_step`).
+    pub fn pose_title(&mut self, before: Option<u64>, title: impl Into<String>) {
+        let Ok(doc) = self.pose_character().map(|c| c.doc) else { return };
+        if let Ok(clip) = self.anim_doc_mut(doc) {
+            clip.name_step(before, title);
+        }
+    }
+
+    /// The name of the step Undo (`undo`) or Redo would take, if it has one.
+    pub fn pose_step_title(&self, undo: bool) -> Option<String> {
+        let clip = self.anim_doc(self.pose_character().ok()?.doc).ok()?;
+        if undo { clip.step_label() } else { clip.redo_label() }.map(str::to_owned)
+    }
+
+    /// The bone's name for a step's title (`l_forearm`).
+    pub fn pose_bone_name(&self, node: usize) -> String {
+        self.pose_nodes().map_or_else(|_| format!("node {node}"), |n| node_label(n, node))
     }
 
     /// Undo (or with `redo`, redo) the pose's newest step; whether one moved.
@@ -882,6 +924,7 @@ impl App {
             .find(|p| p.name.eq_ignore_ascii_case(name))
             .cloned()
             .ok_or_else(|| format!("no preset {name:?}"))?;
+        let before = self.pose_serial();
         let doc = self.pose_character().map_err(|e| e.to_string())?.doc;
         let clip = self.anim_doc_mut(doc).map_err(|e| e.to_string())?;
         let mut values = Vec::new();
@@ -914,6 +957,7 @@ impl App {
                 bones.push(node);
             }
         }
+        self.pose_title(before, format!("Apply pose \"{}\"", preset.name));
         Ok((bones.len(), missing))
     }
 }

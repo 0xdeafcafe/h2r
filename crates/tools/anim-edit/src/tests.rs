@@ -42,6 +42,25 @@ fn a_drag_is_one_undo_step_and_different_edits_have_separate_steps() {
 }
 
 #[test]
+fn a_named_step_keeps_its_name_through_undo_and_redo() {
+    let mut clip = doc();
+    let before = clip.step_serial();
+    clip.set_key(0, Kind::Scale, 4, [2.0, 0.0, 0.0, 0.0], None)
+        .unwrap();
+    clip.name_step(before, "Scale left_foot");
+    // A write that makes no step names nothing.
+    let same = clip.step_serial();
+    clip.set_key(0, Kind::Scale, 4, [2.0, 0.0, 0.0, 0.0], None)
+        .unwrap();
+    clip.name_step(same, "nothing");
+    assert_eq!(clip.step_label(), Some("Scale left_foot"));
+    assert!(clip.undo());
+    assert_eq!((clip.step_label(), clip.redo_label()), (None, Some("Scale left_foot")));
+    assert!(clip.redo());
+    assert_eq!(clip.step_label(), Some("Scale left_foot"));
+}
+
+#[test]
 fn an_angle_view_unwraps_without_changing_the_quaternion() {
     let mut clip = doc();
     let kind = Kind::Rotation;

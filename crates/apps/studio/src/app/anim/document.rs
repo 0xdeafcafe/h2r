@@ -320,10 +320,15 @@ impl App {
     /// (`App::anim_add`).
     pub(crate) fn anim_step_serial(&self, tag: TagId) -> Option<u64> {
         let graph = self.anim_graph_key(tag);
+        // A pose document on the graph is the Pose page's stack alone
+        // (`EditOwner::Pose`), never this tab's.
+        let posing = &self.anim.posing;
         self.anim
             .docs
             .iter()
-            .filter(|doc| doc.graph == graph)
+            .enumerate()
+            .filter(|(i, doc)| doc.graph == graph && !posing.contains(&(*i as u64 + 1)))
+            .map(|(_, doc)| doc)
             .filter_map(|doc| doc.clip.step_serial())
             .max()
     }
@@ -334,10 +339,15 @@ impl App {
     /// undone step at or below it was made wrong by a later step.
     pub(crate) fn anim_redo_serial(&self, tag: TagId, floor: u64) -> Option<u64> {
         let graph = self.anim_graph_key(tag);
+        // A pose document on the graph is the Pose page's stack alone
+        // (`EditOwner::Pose`), never this tab's.
+        let posing = &self.anim.posing;
         self.anim
             .docs
             .iter()
-            .filter(|doc| doc.graph == graph)
+            .enumerate()
+            .filter(|(i, doc)| doc.graph == graph && !posing.contains(&(*i as u64 + 1)))
+            .map(|(_, doc)| doc)
             .filter_map(|doc| doc.clip.redo_serial())
             .filter(|serial| *serial > floor)
             .min()
@@ -346,10 +356,15 @@ impl App {
     /// Undo the newest step of `tag`'s documents; whether one moved.
     pub(crate) fn anim_undo_in(&mut self, tag: TagId) -> bool {
         let graph = self.anim_graph_key(tag);
+        // A pose document on the graph is the Pose page's stack alone
+        // (`EditOwner::Pose`), never this tab's.
+        let posing = &self.anim.posing;
         self.anim
             .docs
             .iter_mut()
-            .filter(|doc| doc.graph == graph)
+            .enumerate()
+            .filter(|(i, doc)| doc.graph == graph && !posing.contains(&(*i as u64 + 1)))
+            .map(|(_, doc)| doc)
             .filter_map(|doc| doc.clip.step_serial().map(|serial| (serial, doc)))
             .max_by_key(|(serial, _)| *serial)
             .is_some_and(|(_, doc)| doc.clip.undo())
@@ -358,10 +373,15 @@ impl App {
     /// Redo the step [`Self::anim_redo_serial`] names; whether one moved.
     pub(crate) fn anim_redo_in(&mut self, tag: TagId, floor: u64) -> bool {
         let graph = self.anim_graph_key(tag);
+        // A pose document on the graph is the Pose page's stack alone
+        // (`EditOwner::Pose`), never this tab's.
+        let posing = &self.anim.posing;
         self.anim
             .docs
             .iter_mut()
-            .filter(|doc| doc.graph == graph)
+            .enumerate()
+            .filter(|(i, doc)| doc.graph == graph && !posing.contains(&(*i as u64 + 1)))
+            .map(|(_, doc)| doc)
             .filter_map(|doc| {
                 doc.clip
                     .redo_serial()
