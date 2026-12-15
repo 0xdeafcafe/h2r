@@ -721,8 +721,8 @@ The rest of the builder on a wide map:
 | Read | On a wide map | Test |
 |---|---|---|
 | The spread's flood `0x14a5b0` | the kernel's Rust; the portal planes from the wide BSP the structure names (`PlaneSource::Wide`), the clusters and portals from the structure, which a wide map keeps | `the_flood_over_a_wide_bsp_floods_as_over_the_guest_planes` |
-| The cluster placement `0x17d350` | entry A in Rust (`sim_collision_bridge::bsp::leaf_at`) on the BSP `[0x4e033c]` names, the wide one on a wide map; the leaf's cluster word from the structure's leaf table | `records_place_by_the_wide_bsp_as_by_the_guest_one` |
-| The unplace `0x17d440` | `0x23aa70` in Rust over the structure's clusters; no geometry | `the_scenario_clusters_are_those_with_decals` |
+| The cluster placement `0x17d350` | entry A in Rust (`sim_collision_bridge::bsp::leaf_at`) on the BSP `[0x4e033c]` names, the wide one on a wide map; the leaf's cluster word from the structure's leaf table | `records_place_by_the_wide_bsp_as_by_the_guest_one`; against the lifted body `the_cluster_placement_is_the_lifted_one` |
+| The unplace `0x17d440` | `0x23aa70` in Rust over the structure's clusters; no geometry | `the_scenario_clusters_are_those_with_decals`; against the lifted body `the_unplace_is_the_lifted_one` |
 | The shade `0x0d47d0` | the default colour: the twin's leaf triangle runs are empty, and a lightmap on a wide map needs a wide `lit` block no slice builds. No decal byte reads the colour (AL 0) | none |
 | The texture cache `0x12ccf0`, `0x12ce00` | guest calls, as on a retail map; they read the bitmap, not the BSP | none |
 

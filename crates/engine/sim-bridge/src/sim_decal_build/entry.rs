@@ -469,8 +469,26 @@ pub(crate) async fn dispose_map(cx: Cx) -> EntryResult {
 /// (entry A, `0x14a280` with `eax` 0, `ecx` `[0x4e033c]`, `edx` the
 /// record's position) and the leaf's cluster (`[[0x4e0348]+0x30] + leaf *
 /// 8`), when the structure is loaded (`[0x4686c4]` not `0xffff`). The walk
-/// is entry A's Rust (`place_clusters`).
+/// is entry A's Rust ([`runtime_leaf`]).
 pub(crate) async fn place_unclustered(cx: Cx, env: Env) -> EntryResult {
+    place_unclustered_with(cx, env, runtime_leaf).await
+}
+
+/// How [`place_clusters`] walks a point to its leaf: the guest memory,
+/// the BSP's pointer, the point's address and the MXCSR; the leaf, `NONE`
+/// for the solid sentinel, or why the walk declined.
+pub(crate) type LeafFn = fn(&mut dyn GuestMemory, u32, u32, u32) -> Result<u32, &'static str>;
+
+/// Entry A's Rust walk (`sim_collision_bridge::bsp::leaf_at`) over the
+/// runtime's guest and the process's collision world.
+fn runtime_leaf(m: &mut dyn GuestMemory, bsp: u32, at: u32, mxcsr: u32) -> Result<u32, &'static str> {
+    let Some(g) = m.machine_mut() else { return Err("no runtime guest memory") };
+    sim_collision_bridge::bsp::leaf_at(g, &sim_collision::WORLD, bsp, at, mxcsr).map_err(sim_collision::Bail::name)
+}
+
+/// [`place_unclustered`] with `leaf` for the walk: the differential's
+/// over a fake guest.
+pub(crate) async fn place_unclustered_with(cx: Cx, env: Env, leaf: LeafFn) -> EntryResult {
     if !valid(&cx)? {
         return Ok(Ret::new(0, 0));
     }
@@ -493,7 +511,7 @@ pub(crate) async fn place_unclustered(cx: Cx, env: Env) -> EntryResult {
         Ok(Some(out))
     })?;
     let Some(list) = list else { return Ok(Ret::new(0, 0)) };
-    let placed = cx.write(|m: &mut dyn GuestMemory| place_clusters(m, &sim_collision::WORLD, &list, env.mxcsr))?;
+    let placed = cx.write(|m: &mut dyn GuestMemory| place_clusters(m, &list, &mut |m, bsp, at| leaf(m, bsp, at, env.mxcsr)))?;
     cx.write(|m: &mut dyn GuestMemory| {
         with_store(m, false, |d, _, _| d.place_unclustered(|p| placed.get(p).copied().unwrap_or(ClusterId::NONE)))
     })?;
@@ -502,34 +520,34 @@ pub(crate) async fn place_unclustered(cx: Cx, env: Env) -> EntryResult {
 
 /// Each listed record's cluster by its position, the first record at a
 /// position deciding it, as `0x17d350`'s loop reads them: none while no
-/// structure is loaded; the leaf from entry A's Rust walk of the BSP
-/// `[0x4e033c]` names (`sim_collision_bridge::bsp::leaf_at`: on a wide map
-/// the installed wide BSP's leaf), then the leaf's cluster word in the
+/// structure is loaded; the leaf from `leaf`'s walk of the BSP
+/// `[0x4e033c]` names (in the game entry A's Rust,
+/// `sim_collision_bridge::bsp::leaf_at`: on a wide map the installed wide
+/// BSP's leaf), then the leaf's cluster word in the
 /// structure's leaf table, which a wide map's structure keeps
 /// (docs/engine/wide-geometry.md, "What the guest keeps"). A walk that
 /// declines, or a leaf past the table, logs a gap and leaves its record
 /// unclustered; the solid sentinel leaves it unclustered as retail does.
+/// Retail has no bound: past the count it reads the bytes after the table
+/// as a cluster word and places by them (`0x17d3c6`), unless they are
+/// `0xffff`.
 pub(crate) fn place_clusters(
     m: &mut dyn GuestMemory,
-    world: &sim_collision::CollisionWorld,
     list: &[([u32; 3], u32)],
-    mxcsr: u32,
+    leaf: &mut dyn FnMut(&mut dyn GuestMemory, u32, u32) -> Result<u32, &'static str>,
 ) -> Result<HashMap<[u32; 3], ClusterId>, MemFault> {
     let mut placed = HashMap::new();
     if list.is_empty() || m.u16(BSP_INDEX)? == u16::MAX {
         return Ok(placed);
     }
     let bsp = m.u32(STRUCTURE_BSP)?;
-    let Some(g) = m.machine_mut() else {
-        return Ok(logging::gap!(placed, "decals: 0x17d350: the leaf walk needs the runtime's guest memory; the records stay unclustered"));
-    };
     let mut leaves = Vec::with_capacity(list.len());
     for &(position, at) in list {
-        match sim_collision_bridge::bsp::leaf_at(g, world, bsp, at, mxcsr) {
-            Ok(leaf) if leaf != NONE => leaves.push((position, leaf)),
+        match leaf(&mut *m, bsp, at) {
+            Ok(l) if l != NONE => leaves.push((position, l)),
             Ok(_) => {}
             Err(why) => {
-                logging::gap!((), "decals: 0x17d350: the leaf walk of the bsp at {bsp:#x} declined ({}); the record stays unclustered", why.name());
+                logging::gap!((), "decals: 0x17d350: the leaf walk of the bsp at {bsp:#x} declined ({why}); the record stays unclustered");
             }
         }
     }
