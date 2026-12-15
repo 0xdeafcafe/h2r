@@ -632,6 +632,10 @@ pub enum PlaylistEdit {
     Clear {
         playlist: usize,
     },
+    /// Take back a Clear before the file is saved: the playlist as it was.
+    Restore {
+        playlist: usize,
+    },
 }
 
 impl PlaylistEdit {
@@ -645,8 +649,30 @@ impl PlaylistEdit {
             | PlaylistEdit::Remove { playlist, .. }
             | PlaylistEdit::Add { playlist }
             | PlaylistEdit::Kind { playlist, .. }
-            | PlaylistEdit::Clear { playlist } => *playlist,
+            | PlaylistEdit::Clear { playlist }
+            | PlaylistEdit::Restore { playlist } => *playlist,
         }
+    }
+
+    /// What the edit did, as its receipt says it, the playlist by name
+    /// (`title`, as the list shows it): "Rumble Pit: removed when the
+    /// file is saved".
+    pub fn receipt(&self, title: &str) -> String {
+        let what = match self {
+            PlaylistEdit::Title { .. } => "title set".to_owned(),
+            PlaylistEdit::Description { .. } => "description set".to_owned(),
+            PlaylistEdit::Weight { entry, weight, .. } => format!("entry {} weight {weight}", entry + 1),
+            PlaylistEdit::Move { entry, to, .. } => format!("entry {} moved to row {}", entry + 1, to + 1),
+            PlaylistEdit::Duplicate { entry, .. } => format!("entry {} copied", entry + 1),
+            PlaylistEdit::Remove { entry, .. } => format!("entry {} removed", entry + 1),
+            PlaylistEdit::Add { .. } => "entry added".to_owned(),
+            PlaylistEdit::Kind { .. } => "kind set".to_owned(),
+            PlaylistEdit::Clear { .. } => {
+                "removed when the file is saved (Undo removal on its page, or Edit > Undo, brings it back)".to_owned()
+            }
+            PlaylistEdit::Restore { .. } => "brought back".to_owned(),
+        };
+        format!("{title}: {what}")
     }
 
     /// Why the edit's text does not fit its field, before anything is
@@ -729,6 +755,12 @@ impl PlaylistEdit {
             }
             PlaylistEdit::Clear { .. } => {
                 model::clear_playlist(h);
+                true
+            }
+            PlaylistEdit::Restore { .. } => {
+                if !model::restore_playlist(h) {
+                    return Err("the playlist is not removed: there is nothing to bring back".into());
+                }
                 true
             }
         };
@@ -996,14 +1028,51 @@ impl App {
         if !self.hoppers.is_open() {
             return self.error("no playlist file is open");
         }
+        // The playlist by name as it was before the edit: a removal's
+        // receipt still names what it removed.
+        let title = self.hoppers.hoppers().and_then(|hs| hs.get(edit.playlist())).map(playlist_title).unwrap_or_default();
         let r = self.hoppers.edit_with(|hs, _| (edit.apply(hs), None));
         self.hoppers.seal();
         match r {
-            Some(Ok(())) => self.info(format!("playlist {}: edited", edit.playlist() + 1)),
+            Some(Ok(())) => self.info(edit.receipt(&title)),
             Some(Err(e)) => self.error(e),
             None => self.error("no playlist file is open"),
         }
     }
+}
+
+/// A playlist by name as the list shows it: its title, else its raw name,
+/// else its number.
+pub fn playlist_title(h: &EditHopper) -> String {
+    [&h.title, &h.name].into_iter().find(|t| !t.is_empty()).cloned().unwrap_or_else(|| format!("Playlist {}", h.index + 1))
+}
+
+/// What one playlist undo or redo step changed, between the working copy
+/// `before` and `after` it: the first playlist that differs and the change
+/// in words ("Description change in Rumble Pit"), for the receipt and to
+/// bring that playlist forward. `None` when no playlist differs (a step
+/// past a save).
+pub fn playlist_change(before: &[EditHopper], after: &[EditHopper]) -> Option<(usize, String)> {
+    let (i, (b, a)) = before.iter().zip(after).enumerate().find(|(_, (b, a))| b != a)?;
+    let name = if model::is_unused(a) && !a.clear { playlist_title(b) } else { playlist_title(a) };
+    let what = if b.clear != a.clear {
+        if a.clear { "removal of" } else { "return of" }
+    } else if b.template != a.template || b.hopper_type != a.hopper_type {
+        "kind change of"
+    } else if b.title != a.title {
+        "Title change in"
+    } else if b.description != a.description {
+        "Description change in"
+    } else if b.records.len() != a.records.len() {
+        if a.records.len() > b.records.len() { "entry added to" } else { "entry removed from" }
+    } else if b.records.iter().map(|r| r.key).ne(a.records.iter().map(|r| r.key)) {
+        "entry move in"
+    } else if b.records != a.records {
+        "entry change in"
+    } else {
+        "change to"
+    };
+    Some((i, format!("{what} {name}")))
 }
 
 /// An edit's refusal as the status line says it: a refusal that names

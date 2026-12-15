@@ -109,10 +109,14 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
             if p.get("clear").is_some() && p.bool("clear")? {
                 edits = vec![PlaylistEdit::Clear { playlist }];
             }
+            // Undo removal: a cleared playlist back as it was, before Save.
+            if p.get("restore").is_some() && p.bool("restore")? {
+                edits = vec![PlaylistEdit::Restore { playlist }];
+            }
             if edits.is_empty() {
                 return Err(err(
                     code::INVALID_PARAMS,
-                    "playlist.set takes title, description, template (a playlist.list template) or clear",
+                    "playlist.set takes title, description, template (a playlist.list template), clear or restore",
                 ));
             }
             // Text too long for its field refuses the whole call, before

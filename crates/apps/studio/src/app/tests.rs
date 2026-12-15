@@ -466,6 +466,32 @@ fn an_empty_playlists_page_is_no_document() {
     assert!(app.save_action().is_ok());
 }
 
+/// Blind review #41 and #42: a playlist's receipts name it and what
+/// changed: removing it says so and how to bring it back, Undo removal
+/// does, and Undo and Redo name the field and the playlist and bring that
+/// playlist forward.
+#[test]
+fn playlist_receipts_name_the_playlist_and_the_change() {
+    let mut app = App::new();
+    app.dispatch(Action::NewDefaultHopper);
+    let last = |app: &App| app.log().last().map(|l| l.status.text().to_owned()).unwrap_or_default();
+    let was = app.hoppers.hoppers().unwrap()[0].clone();
+    app.dispatch(Action::EditPlaylist(PlaylistEdit::Clear { playlist: 0 }));
+    let said = last(&app);
+    assert!(said.starts_with("Rumble Pit: removed when the file is saved") && said.contains("Undo removal"), "{said}");
+    app.dispatch(Action::EditPlaylist(PlaylistEdit::Restore { playlist: 0 }));
+    assert_eq!(last(&app), "Rumble Pit: brought back");
+    assert_eq!(app.hoppers.hoppers().unwrap()[0], was, "back whole");
+    app.dispatch(Action::EditPlaylist(PlaylistEdit::Description { playlist: 0, text: "AB".into() }));
+    assert_eq!(last(&app), "Rumble Pit: description set");
+    app.hopper_selected = 5;
+    app.dispatch(Action::UndoIn(ToolKind::Playlists));
+    assert_eq!(last(&app), "Undid Description change in Rumble Pit");
+    assert_eq!(app.hopper_selected, 0, "the playlist it changed comes forward");
+    app.dispatch(Action::RedoIn(ToolKind::Playlists));
+    assert_eq!(last(&app), "Redid Description change in Rumble Pit");
+}
+
 fn hopper_file(t: &Temp) -> PathBuf {
     let p = t.0.join("multiplayer_hopper.dat");
     std::fs::write(&p, hopper_edit::fixture::sample().build()).unwrap();

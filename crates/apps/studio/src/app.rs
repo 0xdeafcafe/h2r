@@ -2416,12 +2416,24 @@ impl App {
                 }
                 done
             }
+            // The receipt names the change and the playlist ("Undid
+            // Description change in Rumble Pit"), read from the step
+            // itself, and that playlist comes forward.
             ToolKind::Playlists => {
-                if undo {
-                    self.hoppers.undo()
-                } else {
-                    self.hoppers.redo()
+                let before = self.hoppers.hoppers().map(<[_]>::to_vec);
+                let done = if undo { self.hoppers.undo() } else { self.hoppers.redo() };
+                if done {
+                    let change = before.zip(self.hoppers.hoppers()).and_then(|(b, a)| commands::playlist_change(&b, a));
+                    let verb = if undo { "Undid" } else { "Redid" };
+                    match change {
+                        Some((i, what)) => {
+                            self.hopper_selected = i;
+                            self.info(format!("{verb} {what}"));
+                        }
+                        None => self.info(format!("{verb} a step past the save")),
+                    }
                 }
+                done
             }
             ToolKind::UiScreens => self.ui_undo_redo(undo),
             // The map's scripts are the map document's while the Scripts
@@ -2458,7 +2470,7 @@ impl App {
             (true, _)
                 if !matches!(
                     tool,
-                    ToolKind::Scenario | ToolKind::Tags | ToolKind::Hud | ToolKind::UiScreens
+                    ToolKind::Scenario | ToolKind::Tags | ToolKind::Hud | ToolKind::UiScreens | ToolKind::Playlists
                 ) =>
             {
                 self.info(if undo { "undone" } else { "redone" })

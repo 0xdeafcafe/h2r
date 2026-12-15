@@ -62,17 +62,19 @@ fn clip(s: &mut String, max: usize) {
     }
 }
 
-fn title_of(h: &EditHopper) -> &str {
+/// A playlist's row text: its title, and a removed one keeps its name
+/// beside what happens to it, so the list still says which it was.
+fn title_of(h: &EditHopper) -> String {
+    let named = [&h.title, &h.name].into_iter().find(|t| !t.is_empty());
     if h.clear {
-        "(removed on save)"
+        match named {
+            Some(name) => format!("{name} \u{b7} removed on save"),
+            None => "(removed on save)".to_owned(),
+        }
     } else if model::is_unused(h) {
-        "(unused)"
-    } else if !h.title.is_empty() {
-        &h.title
-    } else if !h.name.is_empty() {
-        &h.name
+        "(unused)".to_owned()
     } else {
-        "(untitled)"
+        named.cloned().unwrap_or_else(|| "(untitled)".to_owned())
     }
 }
 
@@ -172,12 +174,18 @@ pub fn list(ui: &Ui, app: &mut App, st: &mut PlaylistsUi, fonts: &Fonts, dialogs
             if playlist_row(ui, h, app.hopper_selected == h.index, bad) {
                 pick = Some(h.index);
             }
-            ui.set_item_tooltip(format!(
-                "type {}, {} entr{}",
-                h.hopper_type,
-                h.records.len(),
-                if h.records.len() == 1 { "y" } else { "ies" }
-            ));
+            // The whole title first: a narrow list cuts it short.
+            if model::is_unused(h) {
+                ui.set_item_tooltip(title_of(h));
+            } else {
+                ui.set_item_tooltip(format!(
+                    "{}\n{}, {} entr{}",
+                    title_of(h),
+                    type_name(h.hopper_type),
+                    h.records.len(),
+                    if h.records.len() == 1 { "y" } else { "ies" }
+                ));
+            }
         }
     });
     if let Some(i) = pick {
@@ -222,8 +230,12 @@ fn playlist_row(ui: &Ui, h: &EditHopper, selected: bool, bad: bool) -> bool {
         controls::paint_mark(ui, &dl, Mark::Font(icon::ALERT), [right - 8.0, y + height * 0.5], theme::ERROR);
         right -= 22.0;
     }
-    if !unused {
-        let bar = 44.0;
+    let name = title_of(h);
+    let left = x + 34.0;
+    // The name before the meter: a list too narrow for both keeps the
+    // name whole and drops the meter (`name_keeps_room`).
+    let bar = 44.0;
+    if !unused && name_keeps_room(ui.calc_text_size(&name)[0], right - left, bar + 8.0) {
         let (top, bottom) = (y + (height - 4.0) * 0.5, y + (height + 4.0) * 0.5);
         dl.add_rect([right - bar, top], [right, bottom], theme::BG).rounding(2.0).filled(true).build();
         let end = right - bar + (bar * fill(h.records.len())).max(2.0);
@@ -236,10 +248,17 @@ fn playlist_row(ui: &Ui, h: &EditHopper, selected: bool, bad: bool) -> bool {
     let number = format!("{:>2}", h.index + 1);
     theme::caption_text(ui, &dl, [x + 8.0, y + ((height - theme::CAPTION_SIZE) * 0.5).round()], theme::DIM, &number);
     let colour = if unused { theme::DIM } else { theme::TEXT };
-    let title = theme::fit(ui, title_of(h), (right - (x + 34.0)).max(16.0));
-    dl.add_text([x + 34.0, y + ((height - ui.text_line_height()) * 0.5).round()], colour, &title);
+    let title = theme::fit(ui, &name, (right - left).max(16.0));
+    dl.add_text([left, y + ((height - ui.text_line_height()) * 0.5).round()], colour, &title);
     theme::nav_ring(ui);
     clicked
+}
+
+/// Whether a row `room` wide still shows a name `name_w` wide whole beside
+/// a meter `meter` wide: the meter is drawn only then, so a narrow list
+/// never cuts three names down to the same `Team…`.
+fn name_keeps_room(name_w: f32, room: f32, meter: f32) -> bool {
+    name_w <= room - meter
 }
 
 /// A hopper type's short name ("unranked teams"), from [`TYPES`].
@@ -340,11 +359,23 @@ pub fn entries(ui: &Ui, app: &mut App, fonts: &Fonts, actions: &mut Vec<Action>)
         // An unused slot: pick a kind to make it a playlist (the
         // template's descriptor, which the raw fields cannot build).
         if model::is_unused(h) {
-            ui.text_disabled(if h.clear {
-                "This playlist is removed when the file is saved: its slot becomes unused."
+            // A removal is taken back here before anything else: the
+            // starter tiles below would make a new playlist instead.
+            if h.clear {
+                ui.text_disabled(format!(
+                    "{} is removed when the file is saved: its slot becomes unused.",
+                    crate::app::commands::playlist_title(h)
+                ));
+                if controls::action(ui, "Undo removal", &format!("playlist-restore-{sel}")) {
+                    actions.push(Action::EditPlaylist(PlaylistEdit::Restore { playlist: sel }));
+                }
+                ui.set_item_tooltip("Brings the playlist back as it was, its entries too");
+                ui.text_disabled("Or make a new playlist in the slot:");
             } else {
-                "This slot is unused: the game shows no playlist here. Make one of these kinds; it starts with that kind's rules and one entry."
-            });
+                ui.text_disabled(
+                    "This slot is unused: the game shows no playlist here. Make one of these kinds; it starts with that kind's rules and one entry.",
+                );
+            }
             let kinds = defaults::templates();
             let tiles: Vec<controls::Thumb> = kinds
                 .iter()
@@ -1042,6 +1073,19 @@ fn advanced(ui: &Ui, h: &mut EditHopper, sel: usize, fr: &mut Frame) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Blind review #41 and #46: a removed playlist's row keeps its name,
+    /// and a narrow row drops the meter before it cuts the name.
+    #[test]
+    fn a_row_keeps_the_playlists_name() {
+        let f = live_proto::hopper::HopperFile::default_set();
+        let mut hs = model::load(&f);
+        assert_eq!(title_of(&hs[0]), "Rumble Pit");
+        model::clear_playlist(&mut hs[0]);
+        assert_eq!(title_of(&hs[0]), "Rumble Pit \u{b7} removed on save");
+        assert!(name_keeps_room(80.0, 200.0, 52.0), "room for both");
+        assert!(!name_keeps_room(100.0, 140.0, 52.0), "the meter goes, the name stays");
+    }
 
     #[test]
     fn a_playlist_fills_in_share_of_the_entry_room() {

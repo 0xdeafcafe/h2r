@@ -308,12 +308,17 @@ pub fn create_playlist(h: &mut EditHopper, template: u32) -> bool {
     true
 }
 
-/// Makes `h` an unused slot when written.
+/// Makes `h` an unused slot when written. The rest of it stays as it was,
+/// so [`restore_playlist`] brings it back whole until the file is saved
+/// ([`apply`] writes a cleared slot as unused whatever it holds).
 pub fn clear_playlist(h: &mut EditHopper) {
     h.clear = true;
-    h.template = None;
-    h.hopper_type = 0;
-    h.records.clear();
+}
+
+/// Takes back [`clear_playlist`]: the playlist as it was before, its text,
+/// kind and entries. Whether there was a removal to take back.
+pub fn restore_playlist(h: &mut EditHopper) -> bool {
+    std::mem::replace(&mut h.clear, false)
 }
 
 /// An entry with built-in variant `key` ([`defaults::builtin_variants`])
@@ -1158,6 +1163,21 @@ mod tests {
         assert!(is_unused(&again[i]));
         let back = apply(&out, &again).unwrap();
         assert!(back.image() == f.image());
+    }
+
+    /// A removed playlist comes back whole until the file is saved, and a
+    /// removal writes the slot as unused.
+    #[test]
+    fn a_removed_playlist_comes_back_whole() {
+        let f = HopperFile::default_set();
+        let mut m = load(&f);
+        let was = m[0].clone();
+        clear_playlist(&mut m[0]);
+        assert!(is_unused(&m[0]));
+        assert!(apply(&f, &m).unwrap().hopper(0).unwrap().hopper_type == 0, "written as unused");
+        assert!(restore_playlist(&mut m[0]));
+        assert_eq!(m[0], was);
+        assert!(!restore_playlist(&mut m[0]), "nothing to take back");
     }
 
     #[test]

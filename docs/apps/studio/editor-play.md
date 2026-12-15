@@ -414,7 +414,10 @@ server's copy:
   form of `multiplayer_hopper.dat`: the raw 0x162cc0-byte image the console
   caches, or the download envelope (header, size, zlib) the server
   publishes), then the 16 playlists as painted rows: number, title, a bar
-  of how full it is, and a mark on those that would not save. The document
+  of how full it is (dropped, never the name, when the row is too narrow
+  for both: `name_keeps_room`), and a mark on those that would not save;
+  a removed playlist keeps its name (`Rumble Pit · removed on save`), and
+  the tooltip gives the whole title, kind and entry count. The document
   header's **Save** writes that form as a `playlist` item in the edit
   target: the open file's own item when it is one there, else a new
   `playlists/multiplayer_hopper.dat` (or its first free `-<n>`). Under
@@ -448,8 +451,14 @@ server's copy:
   in one column and puts the row's tools in one menu, each with why it is
   off. **Add an entry** is an
   icon under the table (it copies the last). A playlist keeps 1..100
-  entries. An unused slot offers its kinds as tiles. Validation errors are
-  listed below.
+  entries. An unused slot offers its kinds as tiles; a removed one offers
+  **Undo removal** first (`PlaylistEdit::Restore`, `playlist.set {restore}`),
+  which brings it back whole until the file is saved. Validation errors are
+  listed below. Each edit's receipt names the playlist and the change
+  (`PlaylistEdit::receipt`: "Rumble Pit: removed when the file is saved"),
+  and Undo and Redo say what they took back and where ("Undid Description
+  change in Rumble Pit", `commands::playlist_change`) and bring that
+  playlist forward.
 - **Inspector**: start from a historical preset (its **Fill** icon applies
   it), the variant picker's sources (badges of the built-in, saved and file
   counts; icons to browse for a `.h2variant` file, load the typed path and
