@@ -35,6 +35,9 @@ use crate::theme::{self, Fonts, icon};
 pub struct PlaylistsUi {
     /// The typed `.h2variant` path.
     variant_path: String,
+    /// Where Save writes (`App::playlist_save_place`), by the target and
+    /// file it was read for.
+    save_place: Option<(String, Option<Result<crate::app::PlaylistPlace, String>>)>,
 }
 
 /// Hopper types as the game sorts them (live-proto `HopperType`).
@@ -73,8 +76,9 @@ fn title_of(h: &EditHopper) -> &str {
     }
 }
 
-/// The file commands and the 16 playlists.
-pub fn list(ui: &Ui, app: &mut App, fonts: &Fonts, dialogs: bool, actions: &mut Vec<Action>) {
+/// The file commands, where the file was read and where Save writes it,
+/// and the 16 playlists.
+pub fn list(ui: &Ui, app: &mut App, st: &mut PlaylistsUi, fonts: &Fonts, dialogs: bool, actions: &mut Vec<Action>) {
     let file = [
         ToolItem::new(Mark::Font(icon::PLUS), "playlist-new", "A blank file: every playlist empty"),
         ToolItem::new(
@@ -106,10 +110,25 @@ pub fn list(ui: &Ui, app: &mut App, fonts: &Fonts, dialogs: bool, actions: &mut 
         .format()
         .map(Format::describe)
         .unwrap_or_default();
-    match app.hoppers.path() {
-        Some(p) => ui.text_disabled(format!("{} {}  ({form})", icon::FILE, p.display())),
-        None => ui.text_disabled(format!("{} not saved yet  ({form})", icon::FILE)),
+    let opened = match app.hoppers.path() {
+        Some(p) => format!("{} {}  ({form})", icon::FILE, p.display()),
+        None => format!("{} not saved yet  ({form})", icon::FILE),
+    };
+    controls::note(ui, &opened, None);
+    // Where Save writes: the one place `App::save_playlist_item` writes,
+    // read again only when the target or the file changes (it reads the
+    // packages).
+    let key = format!("{:?}|{:?}", app.edit_target(), app.hoppers.path());
+    if st.save_place.as_ref().is_none_or(|(k, _)| *k != key) {
+        st.save_place = Some((key, app.playlist_save_place()));
     }
+    let save = match st.save_place.as_ref().and_then(|(_, p)| p.as_ref()) {
+        Some(Ok(p)) if p.own || app.hoppers.path().is_none() => format!("Save: {} in {}", p.file, p.package),
+        Some(Ok(p)) => format!("Save copy to: {} in {}", p.file, p.package),
+        Some(Err(why)) => format!("Save: {why}"),
+        None => "Save: no edit target yet (the first Save asks for a package)".to_owned(),
+    };
+    controls::note(ui, &save, None);
     ui.separator();
     let f = ui.push_font(fonts.bold);
     ui.text("Playlists");
@@ -387,11 +406,36 @@ pub fn entries(ui: &Ui, app: &mut App, fonts: &Fonts, actions: &mut Vec<Action>)
 }
 
 /// What a row's buttons asked for, applied after the table.
+#[derive(Clone, Copy)]
 enum RowOp {
     Up(usize),
     Down(usize),
     Copy(usize),
     Remove(usize),
+}
+
+/// The narrowest the Map and Game variant pickers are: a map name, and a
+/// variant's name with its game type, still read whole.
+const MAP_MIN: f32 = 130.0;
+const VARIANT_MIN: f32 = 150.0;
+/// The Weight column: the number alone, under its heading.
+const WEIGHT_W: f32 = 56.0;
+const CHANCE_W: f32 = 56.0;
+const NUMBER_W: f32 = 24.0;
+
+/// How the entries table lays out at `avail` points: the pickers side by
+/// side, each at least its minimum and both sharing what is left, with
+/// the row's four tools; or, below their combined minimum, the pickers
+/// stacked in one column and the tools in one menu.
+fn side_by_side(ui: &Ui, avail: f32) -> bool {
+    let pad = 2.0 * ui.clone_style().cell_padding()[0];
+    let fixed = NUMBER_W + WEIGHT_W + CHANCE_W + tools_width() + 6.0 * pad + 5.0;
+    avail >= fixed + MAP_MIN + VARIANT_MIN
+}
+
+/// The row's tools side by side: up, down, duplicate, remove.
+fn tools_width() -> f32 {
+    4.0 * theme::control_h() + 3.0 * theme::SEGMENT_GAP
 }
 
 fn entries_table(
@@ -407,21 +451,25 @@ fn entries_table(
     let mut weight = None;
     let mut add = false;
     let mut pick: Option<(usize, GameVariant)> = None;
-    let flags = TableFlags::ROW_BG | TableFlags::BORDERS_INNER_V | TableFlags::RESIZABLE;
-    if let Some(_t) = ui.begin_table_with_flags("##entries", 6, flags) {
-        let col = |name: &str, w: Option<f32>| {
-            let (flags, width) = match w {
-                Some(w) => (TableColumnFlags::NONE, TableColumnWidth::Fixed(w)),
-                None => (TableColumnFlags::NONE, TableColumnWidth::Stretch(1.0)),
-            };
-            ui.table_setup_column(name, flags, Some(width));
+    let wide = side_by_side(ui, ui.content_region_avail()[0]);
+    // Measured widths, not ones a drag kept: no column can be dragged
+    // under its minimum (design review #1).
+    let flags = TableFlags::ROW_BG | TableFlags::BORDERS_INNER_V;
+    let (id, columns) = if wide { ("##entries", 6) } else { ("##entries-stacked", 5) };
+    if let Some(_t) = ui.begin_table_with_flags(id, columns, flags) {
+        let col = |name: &str, width: TableColumnWidth| {
+            ui.table_setup_column(name, TableColumnFlags::NONE, Some(width));
         };
-        col("#", Some(24.0));
-        col("Map", Some(170.0));
-        col("Game variant", None);
-        col("Weight", Some(130.0));
-        col("Chance", Some(64.0));
-        col("", Some(150.0));
+        col("#", TableColumnWidth::Fixed(NUMBER_W));
+        if wide {
+            col("Map", TableColumnWidth::Stretch(MAP_MIN));
+            col("Game variant", TableColumnWidth::Stretch(VARIANT_MIN));
+        } else {
+            col("Map and game variant", TableColumnWidth::Stretch(1.0));
+        }
+        col("Weight", TableColumnWidth::Fixed(WEIGHT_W));
+        col("Chance", TableColumnWidth::Fixed(CHANCE_W));
+        col("", TableColumnWidth::Fixed(if wide { tools_width() } else { theme::control_h() }));
         theme::table_head(ui, &[]);
         for (i, r) in h.records.iter_mut().enumerate() {
             let _id = ui.push_id(i as i32);
@@ -430,28 +478,33 @@ fn entries_table(
             ui.align_text_to_frame_padding();
             ui.text(format!("{}", i + 1));
             ui.table_next_column();
-            ui.set_next_item_width(-1.0);
             let before = r.id;
-            map_picker(ui, view, r);
+            map_picker(ui, view, r, ui.content_region_avail()[0]);
             fr.changed(ui, r.id != before, key(("map", sel, i)));
-            ui.table_next_column();
-            ui.set_next_item_width(-1.0);
-            if let Some(v) = variant_picker(ui, view, r) {
+            if wide {
+                ui.table_next_column();
+            }
+            if let Some(v) = variant_picker(ui, view, r, ui.content_region_avail()[0]) {
                 pick = Some((i, v));
             }
             ui.table_next_column();
             let mut w = r.dwords[0].clamp(1, MAX_WEIGHT);
             let width = ui.content_region_avail()[0];
-            let c = controls::count_bar(ui, "playlist-weight", "Weight", &mut w, 1, MAX_WEIGHT, width);
+            let c = controls::count_bar(ui, "playlist-weight", "", &mut w, 1, MAX_WEIGHT, width);
             if c {
                 weight = Some((i, w));
             }
+            ui.set_item_tooltip(format!("Entry {}'s weight: its chance is its share of the playlist's weights", i + 1));
             fr.changed(ui, c, key(("weight", sel, i)));
             ui.table_next_column();
             let chance = chances.get(i).copied().unwrap_or(0.0) as f32;
             share_bar(ui, ui.content_region_avail()[0], chance, &format!("{:.1}% of the matches", 100.0 * chance));
             ui.table_next_column();
-            row_tools(ui, i, n, &mut op);
+            if wide {
+                row_tools(ui, i, n, &mut op);
+            } else if let Some(o) = row_menu(i, n, ui) {
+                op = Some(o);
+            }
         }
     }
     let add_item = ToolItem::new(Mark::Font(icon::PLUS), "playlist-add-entry", "Add an entry (a copy of the last one)")
@@ -522,7 +575,31 @@ fn row_tools(ui: &Ui, i: usize, n: usize, op: &mut Option<RowOp>) {
     }
 }
 
-fn map_picker(ui: &Ui, view: &EditView<'_>, r: &mut EditRecord) {
+/// An entry's tools in one menu (a chevron button, one control high),
+/// for a table too narrow for the four icons: the same edits, each with
+/// why it is off.
+fn row_menu(i: usize, n: usize, ui: &Ui) -> Option<RowOp> {
+    use controls::MenuItem;
+    let full = (n >= MAX_RECORDS).then_some("A playlist holds no more entries");
+    controls::rich_menu(ui, "", "playlist-entry-menu", &format!("Move, duplicate or remove entry {}", i + 1), || {
+        vec![
+            MenuItem::new(RowOp::Up(i), "playlist-entry-up", icon::MOVE, "Move up", "One place earlier")
+                .off((i == 0).then_some("It is the first entry"))
+                .row(),
+            MenuItem::new(RowOp::Down(i), "playlist-entry-down", icon::MOVE, "Move down", "One place later")
+                .off((i + 1 >= n).then_some("It is the last entry"))
+                .row(),
+            MenuItem::new(RowOp::Copy(i), "playlist-entry-copy", icon::COPY, "Duplicate", "A copy after it")
+                .off(full)
+                .row(),
+            MenuItem::new(RowOp::Remove(i), "playlist-entry-remove", icon::TRASH, "Remove", "Take it out of the playlist")
+                .off((n <= 1).then_some("A playlist keeps one entry"))
+                .row(),
+        ]
+    })
+}
+
+fn map_picker(ui: &Ui, view: &EditView<'_>, r: &mut EditRecord, width: f32) {
     let Some(c) = view.catalog else {
         ui.text_disabled(format!("map id {}", r.id));
         return;
@@ -531,7 +608,7 @@ fn map_picker(ui: &Ui, view: &EditView<'_>, r: &mut EditRecord) {
         .map_by_id(r.id)
         .map(|m| m.name.clone())
         .unwrap_or_else(|| format!("id {} (not a map in this game)", r.id));
-    if let Some(_c) = theme::combo(ui, "##map", &shown, 160.0) {
+    if let Some(_c) = theme::combo(ui, "##map", &shown, width) {
         let group = MapGroup::Multiplayer;
         let mut maps: Vec<_> = c
             .maps
@@ -554,7 +631,7 @@ fn map_picker(ui: &Ui, view: &EditView<'_>, r: &mut EditRecord) {
 
 /// The entry's variant as a combo of the picker's choices; returns the one
 /// picked.
-fn variant_picker(ui: &Ui, view: &EditView<'_>, r: &EditRecord) -> Option<GameVariant> {
+fn variant_picker(ui: &Ui, view: &EditView<'_>, r: &EditRecord, width: f32) -> Option<GameVariant> {
     let current = model::entry_variant(view.base, r);
     let mut shown = current
         .as_ref()
@@ -563,7 +640,7 @@ fn variant_picker(ui: &Ui, view: &EditView<'_>, r: &EditRecord) -> Option<GameVa
     if r.picked.is_some() {
         shown.push_str("  (picked)");
     }
-    let _combo = theme::combo(ui, "##variant", &shown, 160.0)?;
+    let _combo = theme::combo(ui, "##variant", &shown, width)?;
     let Some(c) = view.choices else {
         ui.text_disabled("No variants read yet.");
         return None;

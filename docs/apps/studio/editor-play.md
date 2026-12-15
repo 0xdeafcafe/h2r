@@ -416,15 +416,26 @@ server's copy:
   publishes), then the 16 playlists as painted rows: number, title, a bar
   of how full it is, and a mark on those that would not save. The document
   header's **Save** writes that form as a `playlist` item in the edit
-  target. **File > Export playlist file...** writes a copy. An envelope
+  target: the open file's own item when it is one there, else a new
+  `playlists/multiplayer_hopper.dat` (or its first free `-<n>`). Under
+  the file it was opened from, the pane says which (`Save: <file> in
+  <package>`, or `Save copy to:` for a file read from elsewhere), from the
+  same reading the save makes (`App::playlist_save_place`,
+  `package_doc::document_place`). **File > Export playlist file...**
+  writes a copy. An envelope
   larger than the game's 128 KiB download buffer is refused (the game would
   keep its built-in playlists).
 - **Entries** (centre): a type badge and a bar of the entries used, the
   playlist's title (15 bytes) and description (127 bytes) and its entries,
   one row each: the map (a picker of the disc's multiplayer maps, by name;
-  numbers without a disc), the game variant, the weight (1..1000) as a bar,
-  the resulting chance as a share bar, and the row's icons (move up,
-  move down, duplicate, remove). **Add an entry** is an
+  numbers without a disc), the game variant, the weight (1..1000) as a bar
+  with its number alone under the **Weight** heading, the resulting
+  chance as a share bar, and the row's icons (move up, move down,
+  duplicate, remove). The map and variant pickers fill their columns,
+  each at least its measured minimum (`MAP_MIN`, `VARIANT_MIN` in
+  `ui/playlists.rs`); a pane too narrow for both side by side stacks them
+  in one column and puts the row's tools in one menu, each with why it is
+  off. **Add an entry** is an
   icon under the table (it copies the last). A playlist keeps 1..100
   entries. An unused slot offers its kinds as tiles. Validation errors are
   listed below.

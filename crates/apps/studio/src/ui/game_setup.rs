@@ -30,7 +30,9 @@ use crate::ui::states;
 pub struct GameSetupUi {
     sets: Option<Vec<Listed>>,
     campaigns: Option<Vec<(String, String, content::campaign_list::CampaignManifest)>>,
-    levels: Option<Vec<Pickable>>,
+    /// The levels Add mission offers, and whether a source was open when
+    /// they were read.
+    levels: Option<(bool, Vec<Pickable>)>,
     /// The mission being dragged.
     drag: Option<usize>,
     /// The Firefight editor's page: Map, Waves or Rules.
@@ -76,9 +78,42 @@ fn unsaved(row: &mut controls::ActionGroup) {
     row.item(width, |ui| controls::readout(ui, NOTE, None));
 }
 
+/// A page's heading with its unsaved note beside it, so the Save row
+/// under it holds its buttons alone and keeps one line at any width.
+fn page_heading(ui: &Ui, title: &str, dirty: bool) {
+    theme::section(ui, title);
+    if dirty {
+        ui.same_line_with_spacing(0.0, 8.0);
+        controls::readout(ui, "Unsaved changes", Some(theme::WARN));
+    }
+}
+
+/// A field's label over it: the field keeps its name once it is filled,
+/// and a narrow pane never cuts it.
+fn field_label(ui: &Ui, label: &str) {
+    let _ink = ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::DIM);
+    ui.text_wrapped(label);
+}
+
+/// One of `labels`: a segmented control where it fits the pane, else a
+/// menu of the same choices as wide as the pane. The index picked.
+fn choice(ui: &Ui, labels: &[&str], id: &str, selected: usize) -> Option<usize> {
+    let width = ui.content_region_avail()[0];
+    let names: Vec<String> = labels.iter().map(|s| (*s).to_owned()).collect();
+    if controls::segmented_width(ui, &names) <= width {
+        return controls::segmented(ui, labels, id, selected);
+    }
+    let _combo = theme::combo(ui, &format!("##{id}"), labels.get(selected).copied().unwrap_or_default(), width)?;
+    labels
+        .iter()
+        .enumerate()
+        .find_map(|(i, label)| controls::option_row(ui, format!("{label}###{id}-{i}"), i == selected).then_some(i))
+}
+
 /// The Save row: the button, off with the reason when there is no edit
-/// target or nothing to save, and whether the page has unsaved changes.
-fn save_row(row: &mut controls::ActionGroup, app: &App, id: &str, dirty: bool, refusal: Option<String>, what: Saved, actions: &mut Vec<Action>) -> bool {
+/// target or nothing to save. The unsaved note is the heading's
+/// ([`page_heading`]).
+fn save_row(row: &mut controls::ActionGroup, app: &App, id: &str, refusal: Option<String>, what: Saved, actions: &mut Vec<Action>) -> bool {
     let why = if app.edit_target().is_none() {
         Some(crate::app::edit_target::NO_TARGET.to_owned())
     } else {
@@ -100,9 +135,6 @@ fn save_row(row: &mut controls::ActionGroup, app: &App, id: &str, dirty: bool, r
         }
         clicked
     });
-    if dirty {
-        unsaved(row);
-    }
     if clicked {
         send(actions, SetupAction::Save(what));
     }
@@ -136,7 +168,7 @@ fn paint_skull(dl: &theme::Paint, c: [f32; 2], r: f32, colour: [f32; 4], on: boo
 fn save_place(ui: &Ui, id: &str, what: Saved, place: Option<(&str, &str, Option<&str>, Option<&str>)>, actions: &mut Vec<Action>) -> bool {
     let Some((package, path, taken, copy)) = place else { return false };
     let (Some(name), Some(copy)) = (taken, copy) else {
-        controls::readout(ui, &format!("Saves to {path} in {package}"), None);
+        controls::note(ui, &format!("Saves to {path} in {package}"), None);
         return false;
     };
     {
@@ -198,7 +230,8 @@ pub fn skulls_list(ui: &Ui, app: &App, st: &mut GameSetupUi, actions: &mut Vec<A
     if let Some(answer) = replace_dialog(ui, SKULLS_REPLACE_POPUP, "skulls-replace", &page.set.name, page.pending.is_some()) {
         send(actions, SetupAction::ResolveSkulls(answer));
     }
-    theme::section(ui, "Skull set");
+    page_heading(ui, "Skull set", page.dirty());
+    field_label(ui, "Name");
     let mut name = page.set.name.clone();
     ui.set_next_item_width(ui.content_region_avail()[0]);
     if ui.input_text("##skull-set-name", &mut name).build() && name != page.set.name {
@@ -218,7 +251,7 @@ pub fn skulls_list(ui: &Ui, app: &App, st: &mut GameSetupUi, actions: &mut Vec<A
         if row.button(&format!("{} New###skulls-new", icon::PLUS), ButtonKind::Secondary) {
             skulls(actions, SkullsEdit::New);
         }
-        if save_row(row, app, "skulls-save", page.dirty(), refusal, Saved::Skulls, actions) {
+        if save_row(row, app, "skulls-save", refusal, Saved::Skulls, actions) {
             st.sets = None;
             st.skull_place = None;
         }
@@ -229,12 +262,14 @@ pub fn skulls_list(ui: &Ui, app: &App, st: &mut GameSetupUi, actions: &mut Vec<A
         st.skull_place = None;
     }
     if let Some(s) = &page.source {
-        controls::readout(ui, &format!("Opened from {} in {}", s.path, s.package), None);
+        controls::note(ui, &format!("Opened from {} in {}", s.path, s.package), None);
     }
     theme::section(ui, "Saved sets");
     let sets = st.sets.get_or_insert_with(|| app.skull_sets());
+    // A short note under its heading: the cards beside it are the page's
+    // starting point, not this list.
     if sets.is_empty() {
-        states::empty(ui, "No skull set is saved in a package that is on");
+        controls::note(ui, "None saved in a package that is on", None);
     }
     for (i, l) in sets.iter().enumerate() {
         let on = page.source.as_ref().is_some_and(|s| s.package == l.package && s.path == l.path);
@@ -252,8 +287,12 @@ pub fn skulls_cards(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
     let page = &app.game_setup.skulls;
     let all = cards(&page.set);
     let width = ui.content_region_avail()[0];
-    let (card_w, card_h) = (150.0f32, 118.0f32);
-    let per_row = ((width + 8.0) / (card_w + 8.0)).floor().max(1.0) as usize;
+    // As many columns as fit at the narrowest card, then the width left
+    // shared between them: no strip of empty space after the last column.
+    let (min_w, gap, card_h) = (150.0f32, 8.0f32, 118.0f32);
+    let per_row = ((width + gap) / (min_w + gap)).floor().max(1.0);
+    let card_w = ((width - gap * (per_row - 1.0)) / per_row).floor().max(min_w.min(width)).max(1.0);
+    let per_row = per_row as usize;
     for (n, card) in all.iter().enumerate() {
         if n == content::skull_set::RETAIL {
             theme::section(ui, "Ours");
@@ -262,7 +301,7 @@ pub fn skulls_cards(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
         }
         let column = if n < content::skull_set::RETAIL { n } else { n - content::skull_set::RETAIL };
         if column % per_row != 0 {
-            ui.same_line_with_spacing(0.0, 8.0);
+            ui.same_line_with_spacing(0.0, gap);
         }
         if let Some(a) = skull_card(ui, card, page.selected == card.index, [card_w, card_h]) {
             skulls(actions, a);
@@ -275,11 +314,23 @@ fn skull_card(ui: &Ui, card: &Card, selected: bool, size: [f32; 2]) -> Option<Sk
     let [x, y] = ui.item_rect_min();
     let dl = theme::paint();
     theme::paint_face(&dl, [x, y], [x + size[0], y + size[1]], theme::Face::Raised, theme::Press { selected, hovered, held });
+    // The inspected card keeps an accent outline whether it is on or off:
+    // it is the one the inspector changes.
+    if selected {
+        dl.add_rect([x + 1.0, y + 1.0], [x + size[0] - 1.0, y + size[1] - 1.0], theme::ACCENT)
+            .rounding(theme::CONTROL_R)
+            .thickness(2.0)
+            .build();
+    }
     let tier = if card.gold { GOLD } else { SILVER };
     paint_skull(&dl, [x + size[0] * 0.5, y + 34.0], 40.0, tier, card.on);
-    let name = theme::fit(ui, card.name, size[0] - 12.0);
-    let nw = ui.calc_text_size(&name)[0];
-    dl.add_text([x + (size[0] - nw) * 0.5, y + 62.0], if card.on { theme::TEXT } else { theme::DIM }, &name);
+    let ink = if card.on || selected { theme::TEXT } else { theme::DIM };
+    let mut ty = y + 62.0;
+    for line in two_lines(ui, card.name, size[0] - 12.0) {
+        let nw = ui.calc_text_size(&line)[0];
+        dl.add_text([x + (size[0] - nw) * 0.5, ty], ink, &line);
+        ty += ui.text_line_height();
+    }
     let state = if card.on { "On" } else { "Off" };
     let tag = if card.ours { "ours" } else if card.gold { "gold" } else { "silver" };
     theme::caption_text(ui, &dl, [x + 8.0, y + size[1] - 20.0], theme::DIM, tag);
@@ -292,6 +343,22 @@ fn skull_card(ui: &Ui, card: &Card, selected: bool, size: [f32; 2]) -> Option<Sk
         return Some(SkullsEdit::Switch { index: card.index, on: !card.on });
     }
     clicked.then_some(SkullsEdit::Select(card.index))
+}
+
+/// `text` in at most two lines of `max` points: broken at a space, the
+/// second line cut with an ellipsis only when the two cannot hold it.
+fn two_lines(ui: &Ui, text: &str, max: f32) -> Vec<String> {
+    if ui.calc_text_size(text)[0] <= max {
+        return vec![text.to_owned()];
+    }
+    let words: Vec<&str> = text.split_whitespace().collect();
+    // The most words the first line holds; a first word too long for a
+    // line is cut on its own.
+    let first = (1..words.len()).rev().find(|&n| ui.calc_text_size(&words[..n].join(" "))[0] <= max);
+    let Some(n) = first else {
+        return vec![theme::fit(ui, text, max)];
+    };
+    vec![words[..n].join(" "), theme::fit(ui, &words[n..].join(" "), max)]
 }
 
 /// The right of the Skulls page: the selected skull, its switch, what it
@@ -365,18 +432,19 @@ pub fn campaign_list(ui: &Ui, app: &App, st: &mut GameSetupUi, actions: &mut Vec
     if let Some(answer) = replace_dialog(ui, CAMPAIGN_REPLACE_POPUP, "campaign-replace", &e.info.name, e.pending.is_some()) {
         send(actions, SetupAction::ResolveCampaign(answer));
     }
-    theme::section(ui, "Campaign");
+    page_heading(ui, "Campaign", e.dirty());
     let width = ui.content_region_avail()[0];
-    for (field, label, now, id) in [
-        ("name", "Name", e.info.name.clone(), "campaign-name"),
-        ("key", "Key (its folder: campaigns/<key>)", e.info.key.clone(), "campaign-key"),
+    for (field, label, tip, now, id) in [
+        ("name", "Name", "The campaign's name, as the menu shows it", e.info.name.clone(), "campaign-name"),
+        ("key", "Key", "Its folder in the package: campaigns/<key>", e.info.key.clone(), "campaign-key"),
     ] {
-        ui.text_colored(theme::DIM, label);
+        field_label(ui, label);
         let mut text = now.clone();
         ui.set_next_item_width(width);
         if ui.input_text(format!("##{id}"), &mut text).hint(field).build() && text != now {
             campaign(actions, CampaignEdit::Info(json!({ field: text })));
         }
+        ui.set_item_tooltip(tip);
     }
     // Where Save writes: read again when the key, where it came from or
     // the target changes, not every frame (it reads the package).
@@ -392,7 +460,7 @@ pub fn campaign_list(ui: &Ui, app: &App, st: &mut GameSetupUi, actions: &mut Vec
         if row.button(&format!("{} New###campaign-new", icon::PLUS), ButtonKind::Secondary) {
             campaign(actions, CampaignEdit::New);
         }
-        if save_row(row, app, "campaign-save", e.dirty(), refusal, Saved::Campaign, actions) {
+        if save_row(row, app, "campaign-save", refusal, Saved::Campaign, actions) {
             st.campaigns = None;
             st.campaign_place = None;
         }
@@ -403,12 +471,14 @@ pub fn campaign_list(ui: &Ui, app: &App, st: &mut GameSetupUi, actions: &mut Vec
         st.campaign_place = None;
     }
     if let Some((package, path)) = &e.source {
-        controls::readout(ui, &format!("Opened from {path} in {package}"), None);
+        controls::note(ui, &format!("Opened from {path} in {package}"), None);
     }
     theme::section(ui, "Saved campaigns");
     let list = st.campaigns.get_or_insert_with(|| app.campaigns());
+    // A short note under its heading: the missions beside it ask for the
+    // first choice.
     if list.is_empty() {
-        states::empty(ui, "No campaign is saved in a package that is on");
+        controls::note(ui, "None saved in a package that is on", None);
     }
     for (i, (package, path, m)) in list.iter().enumerate() {
         let on = e.source.as_ref().is_some_and(|(p, r)| p == package && r == path);
@@ -425,7 +495,22 @@ pub fn campaign_list(ui: &Ui, app: &App, st: &mut GameSetupUi, actions: &mut Vec
 /// to reorder, and Add mission's level picker.
 pub fn campaign_missions(ui: &Ui, app: &App, st: &mut GameSetupUi, actions: &mut Vec<Action>) {
     let e = &app.game_setup.campaign;
-    let levels = st.levels.get_or_insert_with(|| app.campaign_levels());
+    // Read again once a source opens: the levels are the sources'.
+    let source = app.source().is_some();
+    if st.levels.as_ref().is_some_and(|(read, _)| *read != source) {
+        st.levels = None;
+    }
+    let (_, levels) = st.levels.get_or_insert_with(|| (source, app.campaign_levels()));
+    // With no level to add, Add mission could do nothing: the pane asks
+    // for a source instead, the one action that fills it.
+    if levels.is_empty() && e.missions.is_empty() && e.removed.is_empty() {
+        let state = crate::app::panel_state::State::empty_with(
+            "No campaign level is installed: open a disc or a folder of maps",
+            crate::app::panel_state::Fix::OpenSource,
+        );
+        states::draw(ui, &state, false);
+        return;
+    }
     let width = ui.content_region_avail()[0];
     if let Some(_c) = theme::combo(ui, "##campaign-add", &format!("{} Add mission...", icon::PLUS), width) {
         if levels.is_empty() {
@@ -458,7 +543,7 @@ pub fn campaign_missions(ui: &Ui, app: &App, st: &mut GameSetupUi, actions: &mut
         ui.set_item_tooltip(format!("Put {} back as mission {}, with its settings", r.mission.name, r.at + 1));
     }
     if e.missions.is_empty() {
-        states::empty(ui, "No mission yet. Add a level of Halo 1, 2 or 3");
+        states::empty(ui, "No mission yet: pick a level of Halo 1, 2 or 3 under Add mission");
         return;
     }
     let height = theme::control_h() + 6.0;
@@ -510,7 +595,10 @@ pub fn campaign_missions(ui: &Ui, app: &App, st: &mut GameSetupUi, actions: &mut
 pub fn campaign_inspector(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
     let e = &app.game_setup.campaign;
     let Some((i, m)) = e.selected.and_then(|i| e.missions.get(i).map(|m| (i, m))) else {
-        states::empty(ui, "Select a mission");
+        // With no mission the centre asks for the first one: this pane
+        // waits quietly rather than ask for a pick there is none of.
+        let state = crate::app::panel_state::State::empty("Select a mission");
+        states::draw(ui, &if e.missions.is_empty() { state.quiet() } else { state }, false);
         return;
     };
     let set = |actions: &mut Vec<Action>, v: serde_json::Value| campaign(actions, CampaignEdit::Set { index: i, set: v });
@@ -524,13 +612,13 @@ pub fn campaign_inspector(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
         .as_deref()
         .and_then(|d| content::campaign_list::DIFFICULTIES.iter().position(|x| *x == d))
         .map_or(0, |n| n + 1);
-    if let Some(n) = controls::segmented(ui, &options, "mission-difficulty", on) {
+    if let Some(n) = choice(ui, &options, "mission-difficulty", on) {
         set(actions, json!({"difficulty": if n == 0 { serde_json::Value::Null } else { json!(content::campaign_list::DIFFICULTIES[n - 1]) }}));
     }
     ui.text_colored(theme::DIM, "Co-op seats");
     let seats = ["Any", "1", "2", "3", "4"];
     let on = m.coop.map_or(0, usize::from);
-    if let Some(n) = controls::segmented(ui, &seats, "mission-coop", on) {
+    if let Some(n) = choice(ui, &seats, "mission-coop", on) {
         set(actions, json!({"coop": if n == 0 { serde_json::Value::Null } else { json!(n) }}));
     }
     theme::section(ui, "Skulls");
@@ -1415,6 +1503,10 @@ fn edit_variants(actions: &mut Vec<Action>, e: VariantsEdit) {
     send(actions, SetupAction::Variants(e));
 }
 
+/// The Game variants tab's empty form: its one action, a Slayer variant
+/// (the list holds the other game types).
+pub const NEW_VARIANT: (&str, VariantsEdit) = ("New Slayer variant", VariantsEdit::New(GameType::Slayer));
+
 const BUILTIN_POPUP: &str = "Start from a built-in variant###variants-builtin-dialog";
 const ENTRY_POPUP: &str = "Give it to a playlist entry###variants-entry-dialog";
 
@@ -1486,8 +1578,9 @@ pub fn variants_list(ui: &Ui, app: &mut App, st: &mut GameSetupUi, actions: &mut
     theme::section(ui, "Saved");
     let open = app.game_setup.variants.file.clone();
     let files = st.variant_files.get_or_insert_with(|| app.variants_files_typed());
+    // A short note under its heading, not a second prompt.
     if files.is_empty() {
-        states::empty(ui, "None saved yet");
+        controls::note(ui, "None yet: Save writes the open variant here", None);
     }
     for (name, path, ty) in files.iter() {
         let file = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
@@ -1592,9 +1685,23 @@ fn entry_dialog(ui: &Ui, app: &mut App, st: &mut GameSetupUi, actions: &mut Vec<
 /// The open variant's name and what it is, then its settings by page, each
 /// a control of its own kind: a switch for an on and an off, a menu of the
 /// values the game offers, or the number when the disc's definitions are
-/// not at hand.
-pub fn variants_form(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
+/// not at hand. With no variant open the form is the page's one prompt,
+/// with `new` (its label and edit) the action that starts a variant, or,
+/// with none, pointing at the list's own New; the inspector beside it
+/// waits quietly.
+pub fn variants_form(ui: &Ui, app: &mut App, new: Option<(&str, VariantsEdit)>, actions: &mut Vec<Action>) {
     app.variants_editor();
+    if app.game_setup.variants.editor().is_some_and(|e| e.current().is_none()) {
+        match new {
+            Some((label, edit)) => {
+                if states::empty_action(ui, "No game variant is open: start one here or from the list", label) {
+                    edit_variants(actions, edit);
+                }
+            }
+            None => states::empty(ui, "No game variant is open: start one with New, or open a saved one"),
+        }
+        return;
+    }
     let script = app.variants_script();
     let draft = app.game_setup.variants.draft.clone();
     let mut typed: Option<(variants::record::SettingId, String)> = None;
@@ -1622,10 +1729,7 @@ fn variants_fields(
     actions: &mut Vec<Action>,
 ) {
     let Some(e) = app.game_setup.variants.editor() else { return };
-    let Some(v) = e.current() else {
-        states::empty(ui, "Pick a game type or a saved variant to start");
-        return;
-    };
+    let Some(v) = e.current() else { return };
     theme::section(ui, "Name");
     let mut name = v.name();
     let what = script.as_ref().map_or_else(|| v.game_type().label(), |(what, _)| what.clone());
@@ -1714,7 +1818,8 @@ pub fn variants_inspector(ui: &Ui, app: &mut App, st: &mut GameSetupUi, actions:
         ui.text_colored(theme::WARN, note);
     }
     let Some(e) = page.editor().filter(|e| e.current().is_some()) else {
-        states::empty(ui, "No game variant is open");
+        // The form beside it asks for the variant.
+        states::draw(ui, &crate::app::panel_state::State::empty("No game variant is open").quiet(), false);
         return;
     };
     let changed = e.has_changes();
@@ -1915,7 +2020,8 @@ pub fn variants_lens(ui: &Ui, app: &mut App, st: &mut GameSetupUi, actions: &mut
         });
         return;
     }
-    theme::inset_pane(ui, "##type-variants-form", [form_w, 0.0], || variants_form(ui, app, actions));
+    // The list's New is the lens's one action: the form points at it.
+    theme::inset_pane(ui, "##type-variants-form", [form_w, 0.0], || variants_form(ui, app, None, actions));
     ui.same_line();
     theme::inset_pane(ui, "##type-variants-inspector", [0.0, 0.0], || variants_inspector(ui, app, st, actions));
 }
