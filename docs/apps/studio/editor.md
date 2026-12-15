@@ -389,7 +389,9 @@ UI; `ui/ui_screens.rs` draws it.
   folder with `.git` at or above it).
 - **Editing** (`Action::UiEdit`, `app/ui_screens/edit.rs`): select,
   drag, resize, nudge and retype widgets on the picture
-  (`ui/ui_screens/edit.rs`), with a **Selected** section and an
+  (`ui/ui_screens/edit.rs`), with a **Selected** section (its edges two a
+  row while each field shows a signed five-digit value beside its steppers,
+  else one a row: `rect_fields`) and an
   **Elements** table in the inspector ([main-menu.md](main-menu.md)):
   two-line rows, the element's ID (cut in the middle, whole on hover)
   over its top left, and its text over its bitmap. Our screens' edits change their
