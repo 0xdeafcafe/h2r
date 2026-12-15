@@ -659,7 +659,8 @@ the method returns `REFUSED`.
 `evolved.import.progress` takes `{"id": integer}` and returns `id`,
 `status` (`running`, `done` or `failed`), `stage`, `done` and `total`
 (stage counts), `losses` (reason to count), `error` (null or a message),
-and `level`. The stages are `read_scenario`, `write_tags`, `index`,
+and `level`. Once tag writing finishes, `counts` also holds BSP, triangle,
+collision-surface, placement and substitution counts. The stages are `read_scenario`, `write_tags`, `index`,
 `store_scenario`, and `done`. An unknown id returns `REFUSED`. When done,
 open the imported level using `doc.open` with `level` set to `evolved/<stem>`.
 

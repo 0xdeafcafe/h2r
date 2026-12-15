@@ -22,7 +22,7 @@ impl Provider for EvolvedImportApi {
                 "evolved.import.progress",
                 "Read a Campaign Evolved import's live stage, counts, losses and terminal error. REFUSED for an unknown id.",
                 r#"{"id":"integer"}"#,
-                r#"{"id":"integer","status":"running|done|failed","stage":"string","done":"integer","total":"integer","losses":"object","error":"string|null","level":"string"}"#,
+                r#"{"id":"integer","status":"running|done|failed","stage":"string","done":"integer","total":"integer","losses":"object","counts?":"object","error":"string|null","level":"string"}"#,
                 r#"{"id":1}"#,
             ),
         ]
