@@ -166,8 +166,13 @@ reaches on its write chip; **Tag actions** picks **This scenario only** or
 using `strings.list`. The page is a list and a detail, built from the
 data-view kit ([design-standards.md](design-standards.md#data-views)): choose
 a language, then click a row to see and edit its text in that language
-(`ui/text.rs`). From 720 pt wide the two sit side by side; narrower, the
-detail goes under the list.
+(`ui/text.rs`). The page's one title is **Strings**, in the kit's page
+header. From 720 pt wide the two sit side by side; narrower, the detail
+goes under the list. Before a row is picked the list takes 65% of the
+width (up to 820 pt), after it 45% (up to 560 pt). A key too long for the
+Name column is cut before its last component (`theme::fit_key`:
+`ge_territories…_3`), so keys that differ only at their end stay apart,
+and the Name divider drags wider.
 
 ```text
 wide

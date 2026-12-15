@@ -2086,6 +2086,43 @@ pub fn fit_middle(ui: &Ui, text: &str, max: f32) -> String {
     cut(lo)
 }
 
+/// A key or id (`ge_territories_territory_3`, `ui.menu.back`) cut to fit
+/// `max` points: its last component after `_`, `.`, `/` or `:` stays whole
+/// and the cut falls before it, so keys that differ only at their end
+/// still differ when cut. [`fit_middle`] when even the last component and
+/// an ellipsis do not fit.
+pub fn fit_key(ui: &Ui, text: &str, max: f32) -> String {
+    if ui.calc_text_size(text)[0] <= max {
+        return text.to_owned();
+    }
+    let Some(tail_at) = key_tail(text) else {
+        return fit_middle(ui, text, max);
+    };
+    let (head, tail) = text.split_at(tail_at);
+    let tail_w = ui.calc_text_size(format!("{ELLIPSIS}{tail}"))[0];
+    if tail_w > max {
+        return fit_middle(ui, text, max);
+    }
+    let head: Vec<char> = head.chars().collect();
+    let (mut lo, mut hi) = (0, head.len());
+    while lo < hi {
+        let mid = (lo + hi).div_ceil(2);
+        let cut: String = head[..mid].iter().collect::<String>() + ELLIPSIS + tail;
+        if ui.calc_text_size(&cut)[0] <= max {
+            lo = mid;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    head[..lo].iter().collect::<String>() + ELLIPSIS + tail
+}
+
+/// Where a key's last component starts, separator included: `None` for a
+/// key with no separator past its first character.
+fn key_tail(text: &str) -> Option<usize> {
+    text.rfind(['_', '.', '/', ':']).filter(|&i| i > 0)
+}
+
 /// The room a menu's chevron takes after its text: the gap and the mark.
 pub(crate) const MENU_MARK: f32 = 12.0;
 
@@ -4554,6 +4591,15 @@ mod visual_tool_tests {
     fn a_hint_has_its_places_and_unit() {
         assert_eq!(hint_number(0.5, 2, ""), "0.50");
         assert_eq!(hint_number(30.0, 0, "deg"), "30 deg");
+    }
+
+    #[test]
+    fn a_key_is_cut_before_its_last_component() {
+        assert_eq!(key_tail("ge_territories_territory_3"), Some(24));
+        assert_eq!(&"ge_territories_territory_3"[24..], "_3");
+        assert_eq!(key_tail("ui.menu.back").map(|i| &"ui.menu.back"[i..]), Some(".back"));
+        assert_eq!(key_tail("name"), None);
+        assert_eq!(key_tail("_lead"), None);
     }
 
     #[test]
