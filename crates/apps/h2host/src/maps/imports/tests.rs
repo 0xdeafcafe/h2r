@@ -100,7 +100,7 @@ fn every_device_seeds_selected_levels_and_shared_templates_without_overwriting_s
         assert!(keys.contains("halo1\\test") && keys.contains("halo3\\test"));
         let tags = boot::store_status::root(&layout.data);
         assert!(tags.join("tags/globals/globals.matg").is_file());
-        for game in Game::ALL {
+        for game in [Game::Halo1, Game::Halo3] {
             assert!(LevelEntry::read_in(game, &tags, "test").unwrap().is_some());
         }
     }

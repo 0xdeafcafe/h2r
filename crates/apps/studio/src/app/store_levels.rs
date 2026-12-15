@@ -84,6 +84,7 @@ pub fn label(game: Game) -> &'static str {
     match game {
         Game::Halo1 => "Halo 1",
         Game::Halo3 => "Halo 3",
+        Game::Evolved => "Campaign Evolved",
     }
 }
 

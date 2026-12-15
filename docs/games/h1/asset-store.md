@@ -47,7 +47,7 @@ stand-in for a Halo 1 tag that failed to convert.
 
 ## One store, several games
 
-`level_store::key::Game` names a game's prefix and folder (`Store::open` is Halo 1's, `Store::open_game(game, root)` another's). The importer re-exports the records from `level-store`. Halo 1 and Halo 3 share one tag repository (`<store>/tags`), each with its own `<store>/<game>/` folder; `LevelEntry::find`, `read` and `list` look in every game's `levels/`, so the map list and the build on load find either game's levels. Halo 1 and Halo 3 side by side: [reference](notes/2026-12-05-asset-store-reference.md#one-store-several-games).
+`level_store::key::Game` names a game's prefix and folder (`Store::open` is Halo 1's, `Store::open_game(game, root)` another's). The importer re-exports the records from `level-store`. Halo 1, Halo 3 and Campaign Evolved share one tag repository (`<store>/tags`), each with its own `<store>/<game>/` folder; `LevelEntry::find`, `read` and `list` look in every game's `levels/`, so the map list and the build on load find their levels. Campaign Evolved uses the Halo 2 format marker for tags with the retail Halo 2 layout and behavior. Halo 1 and Halo 3 side by side: [reference](notes/2026-12-05-asset-store-reference.md#one-store-several-games).
 
 ### Map names
 

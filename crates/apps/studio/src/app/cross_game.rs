@@ -381,6 +381,7 @@ impl Donation {
         let game = match self.from.game {
             Game::Halo1 => "Halo 1",
             Game::Halo3 => "Halo 3",
+            Game::Evolved => "Campaign Evolved",
         };
         let mut s = format!("from {game} {} ({}", self.from.map, self.from.source);
         if let Some(c) = self.from.converter {

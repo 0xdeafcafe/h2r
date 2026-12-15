@@ -11,18 +11,21 @@ pub enum Game {
     Halo1,
     /// `halo3\`, `<store>/halo3/`.
     Halo3,
+    /// `evolved\`, `<store>/evolved/`.
+    Evolved,
 }
 
 impl Game {
     /// Every game a store holds a folder for, in the order level entries
-    /// are looked up: a stem two games hold is the first's.
-    pub const ALL: [Game; 2] = [Game::Halo1, Game::Halo3];
+    /// are looked up: a stem several games hold is the first's.
+    pub const ALL: [Game; 3] = [Game::Halo1, Game::Halo3, Game::Evolved];
 
     /// The prefix of every key of this game.
     pub const fn prefix(self) -> &'static str {
         match self {
             Game::Halo1 => "halo1\\",
             Game::Halo3 => "halo3\\",
+            Game::Evolved => "evolved\\",
         }
     }
 
@@ -31,10 +34,11 @@ impl Game {
         match self {
             Game::Halo1 => "halo1",
             Game::Halo3 => "halo3",
+            Game::Evolved => "evolved",
         }
     }
 
-    /// The game whose store folder is `dir` (`halo1`, `halo3`), any case.
+    /// The game whose store folder is `dir` (`halo1`, `halo3`, `evolved`), any case.
     pub fn from_dir(dir: &str) -> Option<Game> {
         Game::ALL.into_iter().find(|g| g.dir().eq_ignore_ascii_case(dir))
     }
@@ -59,6 +63,8 @@ impl Game {
         match self {
             Game::Halo1 => tags::repo::TagFormat::Halo1,
             Game::Halo3 => tags::repo::TagFormat::Halo3,
+            // Evolved tags in this store use the retail Halo 2 layout and behavior.
+            Game::Evolved => tags::repo::TagFormat::Halo2,
         }
     }
 }
@@ -145,6 +151,8 @@ mod qualified_tests {
         assert_eq!(parse_map_ref(" HALO1/beavercreek.map "), MapRef::Store(Game::Halo1, "beavercreek"));
         assert_eq!(parse_map_ref("halo3\\guardian"), MapRef::Store(Game::Halo3, "guardian"));
         assert_eq!(parse_map_ref("halo3_guardian"), MapRef::Store(Game::Halo3, "guardian"));
+        assert_eq!(parse_map_ref("evolved/e10"), MapRef::Store(Game::Evolved, "e10"));
+        assert_eq!(parse_map_ref("evolved_e10"), MapRef::Store(Game::Evolved, "e10"));
         assert_eq!(parse_map_ref("Halo1_a10.MAP"), MapRef::Store(Game::Halo1, "a10"));
         assert_eq!(parse_map_ref("beavercreek"), MapRef::Bare("beavercreek"));
         assert_eq!(parse_map_ref("halo4/x"), MapRef::Bare("halo4/x"));

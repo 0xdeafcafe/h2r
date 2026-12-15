@@ -124,6 +124,7 @@ impl Category {
         match game {
             level_store::key::Game::Halo1 => Category::Halo1,
             level_store::key::Game::Halo3 => Category::Halo3,
+            level_store::key::Game::Evolved => Category::Mods,
         }
     }
 

@@ -84,7 +84,7 @@ fn selection(marker: &str) -> io::Result<Selection> {
         [] if maps => &[],
         ["halo1"] => &[Game::Halo1],
         ["halo3"] => &[Game::Halo3],
-        ["halo1", "halo3"] => &Game::ALL,
+        ["halo1", "halo3"] => &[Game::Halo1, Game::Halo3],
         _ => return Err(bad()),
     };
     Ok(Selection { games, maps })
