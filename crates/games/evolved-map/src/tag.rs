@@ -10,12 +10,12 @@
 //! 0x38  magics and metadata: a checksum, BLAM-family words, block counts
 //! 0xb0  section record "*rts": magic, zero, string-table byte length
 //! then  the string table: NUL-terminated names of enums, fields, flags
-//! then  the offset directory and the tag's records, keyed by the string
-//!       table's names
+//! then  the `x+zs` directory of byte offsets into the string table,
+//!       the remaining layout sections and the tag data
 //! ```
 //!
-//! The framing names the tag and its vocabulary; the records' walk per the
-//! registry's block layouts is the conversion lane's next step.
+//! The framing names the tag and its layout vocabulary. The
+//! `evolved-tags` crate decodes the layout and tag data.
 
 use crate::Error;
 
@@ -32,8 +32,7 @@ pub struct TagFraming {
     /// a checksum, BLAM-family words, section and block counts (the string
     /// table's size and the offset directory's size are among them).
     pub meta: Vec<u32>,
-    /// The offset directory after the string table: offsets into the
-    /// records, one per block or field section.
+    /// String-table byte offsets from the `x+zs` section.
     pub directory: Vec<u32>,
 }
 
