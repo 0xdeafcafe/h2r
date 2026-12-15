@@ -14,7 +14,7 @@
 //! | `strings` | [`STRINGS`] | the strings step's `unic` | the strings step of each map, alone |
 //! | `cast` | [`CAST`] | the shared campaign characters' own export | the cast |
 //!
-//! The version text is the parts in that order, `h3.262 structure.262 …`
+//! The version text is the parts in that order, `h3.262 structure.263 …`
 //! (one short line: `<store>/halo3/converter` and the `halo3` package's
 //! stamp, [`converter_version`]). A text with a part missing reads it as
 //! the `h3` number, or as the current output version for `bitmaps` and
@@ -39,7 +39,9 @@ use crate::h3_store_import::CONVERTER;
 /// lightmap bundles and the composed campaign opening
 /// (`h3_store_import::structures`, `compose_opening`, `water_pack`,
 /// `lightmaps`). Raise when their bytes change for the same map.
-pub const STRUCTURE: u32 = 262;
+/// A level past one retail section per cluster also writes its `wgeo`
+/// (`h3_convert::structure::wide`).
+pub const STRUCTURE: u32 = 263;
 
 /// The level step (`h3_store_level::level`): the placed objects, the
 /// Halo 3 weapons, equipment, projectiles and damage effects, the
@@ -52,7 +54,7 @@ pub const STRUCTURE: u32 = 262;
 /// Damage effects carry their response's directional flash (the HUD's
 /// damage glow); a damage response's classes come before the effect's own
 /// player responses.
-pub const LEVEL: u32 = 262;
+pub const LEVEL: u32 = 263;
 
 /// The HUD step (`h3_store_hud`): each drawn `chdt` as an `nhdt`, with its
 /// ramp, tint, backing and glow bitmaps. Raise when their bytes change. A

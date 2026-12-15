@@ -205,14 +205,9 @@ fn main() {
         }
     }
     let w = c.written(&halo2_globals()).unwrap();
-    let mut written: Vec<Triangle> =
+    // On a wide level the cluster's one section is its `wgeo` section.
+    let written: Vec<Triangle> =
         cluster_section(&w, cluster).unwrap().into_iter().flat_map(|p| p.triangles).collect();
-    // The cluster's spill clusters hold the rest of its triangles.
-    for (k, &parent) in c.spill_parents.iter().enumerate() {
-        if usize::from(parent) == cluster {
-            written.extend(cluster_section(&w, c.source_clusters + k).unwrap().into_iter().flat_map(|p| p.triangles));
-        }
-    }
     println!("cluster {cluster}: {} Halo 3 triangles, {} written", h3.len(), written.len());
     let frame = bounds(&h3);
     render(&out, &format!("cluster{cluster}-a-collision"), frame, &[(coll.as_slice(), [0.6, 0.8, 1.0])]);

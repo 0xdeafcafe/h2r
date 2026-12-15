@@ -4996,6 +4996,7 @@ dependencies = [
  "h3-tags",
  "hs",
  "hud-kit-core",
+ "level-geo",
  "level-light",
  "level-packs",
  "map",

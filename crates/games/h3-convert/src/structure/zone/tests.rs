@@ -28,16 +28,11 @@ fn two_open_cells_join_across_their_shared_face() {
     b.collision.nodes[0].back = Child::Leaf(0);
     b.collision.nodes[0].front = Child::None;
     b.collision.surfaces[0].plane |= 0x8000;
-    // The first BSP has a spill cluster. The second source cluster
-    // precedes it, so appending the second set of sections would be wrong.
-    a.spill_parents.push(0);
-    a.sections.push(Default::default());
-    a.visibility = crate::visibility::build(vec![], vec![vec![]], &[0], &mut a.collision, a.bounds)
-        .unwrap()
-        .visibility;
+    // Each member's cluster has a second section: the zone keeps each with
+    // its cluster, rebased, and its parts' materials with it.
+    a.overflow.push((0, a.sections[0].clone()));
+    b.overflow.push((0, b.sections[0].clone()));
     b.bounds[1] = 5.0;
-    a.acoustics.clusters.push([-1; 2]);
-    a.cluster_placements.push(Vec::new());
     let portal = Portal {
         clusters: [1, 0],
         plane: 0,
@@ -52,19 +47,11 @@ fn two_open_cells_join_across_their_shared_face() {
     };
     let zone = combine(vec![a, b], vec![member(0), member(1)], seam).unwrap();
     let mut c = zone.structure;
-    assert_eq!(c.source_clusters, 2);
-    assert_eq!(c.spill_parents, [0]);
-    assert_eq!(
-        c.visibility.clusters,
-        [vec![0, 1, 2, 3, 4, 5, 6], vec![6], vec![]]
-    );
-    for p in &c.visibility.portals[..6] {
-        assert_eq!(p.clusters, [0, 2]);
-    }
-    assert_eq!(
-        c.visibility.portals[1].centroid[0],
-        5.0 + crate::visibility::LINK_MARGIN
-    );
+    assert_eq!((c.source_clusters, c.sections.len()), (2, 2));
+    let overflow: Vec<(u16, u16)> = c.overflow.iter().map(|(k, s)| (*k, s.parts[0].material)).collect();
+    assert_eq!(overflow, [(0, 0), (1, 1)]);
+    assert_eq!(c.visibility.clusters, [vec![0], vec![0]]);
+    assert_eq!(c.visibility.portals.len(), 1);
     assert_eq!(c.sections[1].parts[0].material, 1);
     assert_eq!(c.placements[1].definition, 1);
     assert_eq!(c.cluster_placements[1], [1]);
@@ -81,7 +68,8 @@ fn two_open_cells_join_across_their_shared_face() {
     assert_eq!(locate(&c.collision, below), Some(1));
     assert_eq!(first_hit(&c.collision, above, below), None);
     assert_eq!(first_hit(&c.collision, below, above), None);
-    c.to_store(&halo2_globals()).unwrap();
+    let built = c.to_store(&halo2_globals()).unwrap();
+    assert_eq!(built.len(), 3, "a zone with overflow writes its wgeo tag");
 }
 
 #[test]
@@ -369,70 +357,9 @@ fn campaign_writer_attaches_the_checked_graph_to_the_h2_structure() {
 }
 
 #[test]
-fn compact_spill_links_cover_the_zone_and_keep_later_seam_planes() {
+fn an_overflow_section_naming_no_cluster_is_refused() {
     let mut a = floor();
-    let mut b = floor();
-    b.collision.nodes[0].back = Child::Leaf(0);
-    b.collision.nodes[0].front = Child::None;
-    b.collision.surfaces[0].plane |= 0x8000;
-    b.bounds = [-100., 318., -27., 80., -7., 151.];
-    // 86 spills and one seam would need 517 portals with six per spill.
-    for c in [&mut a, &mut b] {
-        for _ in 0..43 {
-            c.spill_parents.push(0);
-            c.sections.push(Default::default());
-            c.acoustics.clusters.push([-1; 2]);
-            c.cluster_placements.push(Vec::new());
-        }
-        c.visibility = crate::visibility::build(
-            vec![],
-            vec![vec![]],
-            &c.spill_parents,
-            &mut c.collision,
-            c.bounds,
-        )
-        .unwrap()
-        .visibility;
-    }
-    let second = a.collision.planes.len();
-    let plane = b.collision.planes[0];
-    let portal = Portal {
-        clusters: [1, 0],
-        plane: second as u32,
-        centroid: [0.5, 0.5, 0.0],
-        radius: 1.0,
-        flags: 0,
-        vertices: b.collision.vertices.iter().map(|v| v.point).collect(),
-    };
-    let seam = seam::Seam {
-        removed: vec![vec![true], vec![true]],
-        portals: vec![portal],
-    };
-    let zone = combine(vec![a, b], vec![member(0), member(1)], seam).unwrap();
-    let c = zone.structure;
-    assert_eq!(c.collision.planes[second], plane);
-    assert_eq!(c.visibility.portals.len(), 4 * 86 + 1);
-    assert_eq!(c.visibility.portals.last().unwrap().plane, second as u32);
-    for (i, faces) in c.visibility.portals.chunks_exact(4).enumerate() {
-        let parent = (i / 43) as u16;
-        let mut edges = std::collections::BTreeSet::new();
-        for (j, face) in faces.iter().enumerate() {
-            assert_eq!(face.clusters, [parent, 2 + i as u16]);
-            assert!(c.visibility.clusters[parent as usize].contains(&((4 * i + j) as u16)));
-            assert!(c.visibility.clusters[2 + i].is_empty());
-            let [x, y, z, d] = c.collision.planes[face.plane as usize].0;
-            assert_eq!(face.vertices.len(), 3);
-            for k in 0..3 {
-                let p = face.vertices[k].map(f32::to_bits);
-                let q = face.vertices[(k + 1) % 3].map(f32::to_bits);
-                assert!(edges.insert((p, q)));
-            }
-            for corner in 0usize..8 {
-                let [a, b, h] = std::array::from_fn(|k| c.bounds[2 * k + ((corner >> k) & 1)]);
-                assert!(x * a + y * b + z * h < d - 1.);
-            }
-        }
-        assert_eq!(edges.len(), 12);
-        assert!(edges.iter().all(|&(p, q)| edges.contains(&(q, p))));
-    }
+    a.overflow.push((1, a.sections[0].clone()));
+    let e = check(&a).unwrap_err().to_string();
+    assert!(e.contains("inconsistent zone cluster tables"), "{e}");
 }

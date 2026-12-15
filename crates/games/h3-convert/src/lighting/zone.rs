@@ -97,7 +97,8 @@ fn move_materials(zone: &mut Geometry, front: usize) {
     let n = zone.members[front].materials.start;
     let tail = s.materials.len() - n;
     s.materials.rotate_left(n);
-    for part in s.sections.iter_mut().flat_map(|s| &mut s.parts) {
+    let sections = s.sections.iter_mut().chain(s.overflow.iter_mut().map(|(_, section)| section));
+    for part in sections.flat_map(|section| &mut section.parts) {
         // Composition checks the member-local references and 16-bit limit.
         let i = part.material as usize;
         part.material = if i < n { i + tail } else { i - n } as u16;
@@ -254,7 +255,7 @@ fn merge(
         || members.iter().any(|m| {
             m.source.lighting != first.source.lighting || !rows.insert(m.source.lightmap_row)
         })
-        || s.sections.len() != s.source_clusters + s.spill_parents.len()
+        || s.sections.len() != s.source_clusters
     {
         return Err(invalid("inconsistent zone lighting members"));
     }
@@ -456,12 +457,8 @@ fn merge(
         });
     }
     let mut edits = Vec::new();
-    for (i, section) in s.sections.iter().enumerate() {
-        let cluster = if i < s.source_clusters {
-            i
-        } else {
-            s.spill_parents[i - s.source_clusters] as usize
-        };
+    // Every section, a cluster's overflow included ([`Converted::all_sections`]).
+    for (i, (cluster, section)) in s.all_sections().enumerate() {
         let (member, start, stop) = by_cluster(cluster)?;
         let mut seen = vec![false; section.vertices.len()];
         for part in &section.parts {
@@ -524,7 +521,10 @@ fn merge(
         w.surface.page = p;
     }
     for (i, j, uv) in edits {
-        s.sections[i].vertices[j].lightmap = uv;
+        let section = s
+            .section_mut(i)
+            .ok_or_else(|| invalid(format!("zone section {i} is gone")))?;
+        section.vertices[j].lightmap = uv;
     }
     Ok(merged)
 }
@@ -564,14 +564,17 @@ mod tests {
                 ..material.clone()
             })
             .to_vec();
-        s.sections.resize(3, s.sections[0].clone());
-        s.spill_parents = vec![1];
+        s.sections.resize(2, s.sections[0].clone());
+        // Cluster 1's second section, lit per vertex.
+        let mut extra = s.sections[0].clone();
         for (i, section) in s.sections.iter_mut().enumerate() {
             section.parts[0].material = i as u16;
         }
-        for (j, v) in s.sections[2].vertices.iter_mut().enumerate() {
+        extra.parts[0].material = 2;
+        for (j, v) in extra.vertices.iter_mut().enumerate() {
             v.lightmap = lm::atlas_coordinates(j as u32);
         }
+        s.overflow = vec![(1, extra)];
         s.pieces.push(Piece {
             source: Source::Cluster(1),
             cluster: 1,
@@ -665,7 +668,7 @@ mod tests {
     #[test]
     fn retained_member_shares_raw_without_changing_atlas_size_or_chart_owners() {
         let (mut zone, sources) = fixture();
-        let mut original = zone.structure.sections[2].clone();
+        let mut original = zone.structure.overflow[0].1.clone();
         // The second member's local vertex material, after its page material.
         original.parts[0].material = 1;
         let (mut ordinary, plain_sources) = fixture();
@@ -692,7 +695,7 @@ mod tests {
         assert_eq!(s.materials[1].chart, Chart::Vertex);
         assert_eq!(s.water[0].surface.page, 1);
         let raw = |section| h1_convert::structure::raw_block(section, |_| 2).0;
-        assert_eq!(raw(&original), raw(&s.sections[2]));
+        assert_eq!(raw(&original), raw(&s.overflow[0].1));
         let back = Bundle::from_bytes(&linked.to_bytes().unwrap()).unwrap();
         for (i, stream) in back.streams.iter().enumerate() {
             assert_eq!(stream.index, i as u32);
@@ -708,7 +711,7 @@ mod tests {
         }
     }
 
-    // A non-adjacent third source BSP with a page, a vertex-lit spill
+    // A non-adjacent third source BSP with a page, a vertex-lit overflow
     // section, and an atlas starting after the second source's partial row.
     fn triple() -> (Converted, Vec<Member>, Vec<Bundle>) {
         let (zone, [first, second]) = fixture();
@@ -731,11 +734,11 @@ mod tests {
         s.source_clusters = 3;
         s.placements.push(above_origin());
         s.materials.extend_from_within(1..3);
-        s.sections.insert(2, s.sections[1].clone());
+        s.sections.push(s.sections[1].clone());
         s.sections[2].parts[0].material = 3;
-        s.spill_parents.push(2);
-        s.sections.push(s.sections[3].clone());
-        s.sections[4].parts[0].material = 4;
+        let mut extra = s.overflow[0].1.clone();
+        extra.parts[0].material = 4;
+        s.overflow.push((2, extra));
         s.pieces.push(Piece {
             source: Source::Cluster(2),
             cluster: 2,
@@ -773,7 +776,7 @@ mod tests {
         assert_eq!(zone.members[0].materials, 4..5);
         assert_eq!(zone.members[1].materials, 0..2);
         assert_eq!(zone.members[2].materials, 2..4);
-        for (k, section) in zone.structure.sections[3..].iter().enumerate() {
+        for (k, (_, section)) in zone.structure.overflow.iter().enumerate() {
             assert_eq!(section.parts[0].material, 1 + 2 * k as u16);
             for (j, vertex) in section.vertices.iter().enumerate() {
                 assert_eq!(vertex.lightmap, lm::atlas_coordinates((k * 4 + j) as u32));
@@ -809,7 +812,7 @@ mod tests {
         );
         assert_eq!(s.pieces[1].lightmap_texture, Some(2));
         assert_eq!(s.water[1].surface.page, 2);
-        for (j, vertex) in s.sections[4].vertices.iter().enumerate() {
+        for (j, vertex) in s.overflow[1].1.vertices.iter().enumerate() {
             assert_eq!(
                 vertex.lightmap,
                 lm::atlas_coordinates(lm::STREAM_ATLAS_WIDTH + 3 + j as u32)
@@ -874,6 +877,7 @@ mod tests {
             assert_eq!(s.water, original.water);
             assert_eq!(s.pieces, original.pieces);
             assert_eq!(s.sections, original.sections);
+            assert_eq!(s.overflow, original.overflow);
         };
         attempt(&members, &bundles[..2]);
         members[2].source.lightmap_row = members[0].source.lightmap_row;
@@ -905,7 +909,7 @@ mod tests {
     }
 
     #[test]
-    fn page_keys_water_and_spilled_vertex_atlas_follow_their_source() {
+    fn page_keys_water_and_overflow_vertex_atlas_follow_their_source() {
         let (mut zone, bundles) = fixture();
         let ordinary_uvs = zone.structure.sections[..2].to_vec();
         let b = merge_pair(&mut zone, bundles, PREFIX).unwrap();
@@ -926,7 +930,7 @@ mod tests {
         assert_eq!(mat.key, chart_key(PREFIX, &mat.path, Chart::Page(1)));
         assert_eq!(s.water[0].surface.page, 1);
         assert_eq!(s.pieces[0].lightmap_texture, Some(1));
-        for (i, v) in s.sections[2].vertices.iter().enumerate() {
+        for (i, v) in s.overflow[0].1.vertices.iter().enumerate() {
             assert_eq!(
                 v.lightmap,
                 lm::atlas_coordinates(lm::STREAM_ATLAS_WIDTH - 1 + i as u32)
@@ -979,11 +983,11 @@ mod tests {
         let mut bad = sources.clone();
         bad[1].manifest.charts[1].stream = Some(1);
         assert!(merge_pair(&mut zone, bad, PREFIX).is_err());
-        zone.structure.sections[2].vertices[3].lightmap = lm::atlas_coordinates(4);
+        zone.structure.overflow[0].1.vertices[3].lightmap = lm::atlas_coordinates(4);
         assert!(merge_pair(&mut zone, sources, PREFIX).is_err());
         assert_eq!(zone.structure.materials[1].chart, Chart::Page(0));
         assert_eq!(zone.structure.water[0].surface.page, 0);
-        assert_eq!(zone.structure.sections[2].vertices[0].lightmap, [0.0; 2]);
+        assert_eq!(zone.structure.overflow[0].1.vertices[0].lightmap, [0.0; 2]);
     }
 
     #[test]

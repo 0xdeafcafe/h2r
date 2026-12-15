@@ -991,7 +991,7 @@ fn bsp_with_sound() -> BspRef {
         interpolation_time: 0.5,
         ..Default::default()
     };
-    let acoustics = crate::acoustics::convert(&[entry("outside"), entry("inside")], &[0, 1], &[], "halo3\\").unwrap();
+    let acoustics = crate::acoustics::convert(&[entry("outside"), entry("inside")], &[0, 1], "halo3\\").unwrap();
     BspRef { acoustics, ..bsp() }
 }
 
