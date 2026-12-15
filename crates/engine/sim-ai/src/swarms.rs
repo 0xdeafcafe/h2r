@@ -73,19 +73,16 @@ fn thunk_290b90<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
     })
 }
 
-/// The swarm in the slot `raw` names.
+/// The swarm in the slot `raw` names: a free slot is a gap at the caller and the guest's stale
+/// element ([`crate::slots`]).
+#[track_caller]
 fn swarm<'a>(cx: &'a AiCx<'_>, raw: u32) -> &'a crate::records::Swarm {
-    match cx.ai.swarms.handle_at(raw as u16).and_then(|h| cx.ai.swarms.get(h)) {
-        Some(s) => s,
-        None => panic!("sim-ai: swarm slot {:#x} is free", raw & 0xffff),
-    }
+    crate::slot!(cx.ai, swarms, raw)
 }
 
+#[track_caller]
 pub(crate) fn swarm_mut<'a>(cx: &'a mut AiCx<'_>, raw: u32) -> &'a mut crate::records::Swarm {
-    let Some(h) = cx.ai.swarms.handle_at(raw as u16) else {
-        panic!("sim-ai: swarm slot {:#x} is free", raw & 0xffff);
-    };
-    cx.ai.swarms.get_mut(h).expect("a handle just read is live")
+    crate::slot_mut!(cx.ai, swarms, raw)
 }
 
 /// The object after `object` in its swarm's chain: the word at `+0xc` of its swarm
@@ -229,10 +226,7 @@ pub async fn f28e200(cx: &mut AiCx<'_>, sw: Handle) {
             }
         }
     }
-    let Some(h) = cx.ai.swarms.handle_at(raw as u16) else {
-        panic!("sim-ai: swarm slot {:#x} is free", raw & 0xffff);
-    };
-    cx.ai.swarms.free(h).expect("sim-ai: the swarm slot was just found in use");
+    crate::slots::delete(&mut cx.ai.swarms, "swarm", raw);
 }
 
 /// `28ff90` (`eax` an object): hands the object an idle control packet: the animation mode

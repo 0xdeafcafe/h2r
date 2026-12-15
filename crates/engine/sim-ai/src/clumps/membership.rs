@@ -198,11 +198,7 @@ async fn judge(cx: &mut AiCx<'_>, object: u32, clump: u32, prop: u32, flag: u8, 
                     let swarm = l2::body_u32(cx, object, block.wrapping_add(8));
                     if swarm != NONE {
                         let mut next = {
-                            let h = match cx.ai.swarms.handle_at(swarm as u16) {
-                                Some(h) => h,
-                                None => panic!("sim-ai: swarm slot {:#x} is free", swarm & 0xffff),
-                            };
-                            cx.ai.swarms.get(h).expect("a handle just read is live").object()
+                            crate::slot!(cx.ai, swarms, swarm).object()
                         };
                         // `290c80` walks the chain, `bec70` marks each.
                         while next != NONE {
@@ -767,11 +763,7 @@ pub async fn f26ae30(cx: &mut AiCx<'_>, object: u32) {
             let handle = l2::body_u32(cx, object, block.wrapping_add(8));
             swarm = true;
             if handle != NONE {
-                let h = match cx.ai.swarms.handle_at(handle as u16) {
-                    Some(h) => h,
-                    None => panic!("sim-ai: swarm slot {:#x} is free", handle & 0xffff),
-                };
-                let mut at = cx.ai.swarms.get(h).expect("a handle just read is live").object();
+                let mut at = crate::slot!(cx.ai, swarms, handle).object();
                 while at != NONE {
                     let next = chain_next(cx, at);
                     if at != object {

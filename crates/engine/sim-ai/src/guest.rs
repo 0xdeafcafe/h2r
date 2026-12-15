@@ -262,7 +262,13 @@ impl<T: RecordImage> sim_world::Source<T> for InPlace<T> {
         bytes.clear();
         bytes.resize(T::SIZE, 0);
         let at = self.data.wrapping_add(u32::from(index) * T::SIZE as u32);
-        reader(at, &mut bytes).unwrap_or_else(|f| panic!("sim-ai: {} slot {index}: {f:?}", self.array));
+        // A slot past the array's mapping (a guest handle of none, read unchecked as retail does)
+        // reads zero, as an unmapped guest read does.
+        if reader(at, &mut bytes).is_err() {
+            logging::gap!((), "sim-ai gap: {} element read faults; read as zero", self.array);
+            bytes.clear();
+            bytes.resize(T::SIZE, 0);
+        }
         let record = T::from_retail(&bytes);
         LOAD_BUF.with(|b| b.set(bytes));
         record
@@ -865,6 +871,7 @@ impl Ai {
     /// writers are authoritative until a port owns them. A part the guest has not made keeps its
     /// empty form.
     fn read_in<M: Mem + ?Sized>(&mut self, m: &M, take: Take, keep: Option<&dyn sim_objects::Unwritten>) -> Result<(), ImportError> {
+        self.stale.clear();
         let g = Globals::read(m);
         let mut index = 0usize;
         macro_rules! pool {

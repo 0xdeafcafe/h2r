@@ -204,6 +204,35 @@ the header, the bitmap and two bytes per live slot, whatever the record
 size or the slot count, and a tick reads only the records its ports
 touch. A larger actor array costs a crossing its salts, not its records.
 
+### A handle to a free slot
+
+Retail reads a record by a handle's low word, with no salt or free check,
+and `datum_delete` (`16ba40`) zeroes only the salt word: a handle the guest
+still holds to a freed slot reads the element as it was left. The port
+reads every guest handle through one accessor, `sim-ai/src/slots.rs`, and
+does the same:
+
+| Read | What the caller gets |
+|---|---|
+| a live slot, any salt | the pool's record |
+| a free slot (`slots::at`, `slot!`, `cx.actor`, `l2::prop`, ...) | a gap logged once per call site (`file:line`, by `#[track_caller]`), then the element as the guest's array holds it (`Pool::load_slot`) |
+| a free slot, written (`slots::at_mut`, `slot_mut!`) | the same, in a copy (`Ai::stale`) the rest of the crossing reads and writes; the scatter writes live slots only, and the slot's next `datum_new` clears the element |
+| a pool with no guest array (a harness's `Take::Whole`, an array the guest has not made), or an element whose read faults | zero bytes, as an unmapped guest read; the fault is a gap once per array |
+| `slots::delete` of a free slot | a gap at the call site and nothing changes: retail clears the salt again and drops the live count by one, a count a pool (its live slots) does not hold |
+| `l2::handle` of a free slot, for a call that takes a handle | a gap at the call site and `Handle::NONE`, which the callee refuses as stale |
+
+`Ai::stale` is emptied at every crossing in (`read_in`), never saved or
+hashed. A slot the port freed this crossing reads the guest's bytes from
+the start of the crossing, not the record the free dropped.
+
+Not covered: `cx.obj`, `cx.obj_mut` and `cx.player` read other stores
+(`sim_objects::ObjectTable`, `sim_players`); a free slot there is still a
+named panic.
+
+Tests set `H2_GAPS=panic`; `logging::gap::carry_on` runs a closure with
+its thread's gaps logged, for a test of what a caller does after the gap
+(`sim-ai/src/slots/tests.rs`).
+
 ## Interfaces
 
 ### The options

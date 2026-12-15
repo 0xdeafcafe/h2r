@@ -189,10 +189,7 @@ async fn place(cx: &mut AiCx<'_>, actor: Handle, squad: u32, unit: Option<u32>, 
     x::ai::f1e1150(cx, actor, team).await;
     if squad != NONE {
         let team_byte = cx.actor(actor).team();
-        let Some(h) = cx.ai.squads.handle_at(squad as u16) else {
-            panic!("sim-ai: place (0x1e0160): squad slot {:#x} is free", squad & 0xffff)
-        };
-        let record = cx.ai.squads.get_mut(h).expect("live");
+        let record = crate::slot_mut!(cx.ai, squads, squad);
         if record.o76() == 0 && team_byte != 0 {
             record.set_o76(team_byte as u8);
         }
