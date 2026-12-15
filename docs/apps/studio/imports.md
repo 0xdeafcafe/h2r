@@ -15,8 +15,8 @@ under `<data>/tags/<game>/` for conversions run by `h2 import`, `h2 play`
 or Studio (see [Halo 3 import](../../games/h3/import.md), "Console and log").
 
 While a conversion runs, the footer's activity element shows it with the
-other running work ([activity.md](activity.md)), and the page's head shows
-its share in the count pill. A click on the activity element, while the
+other running work ([activity.md](activity.md)), and the stat line under the
+page's head shows its share. A click on the activity element, while the
 conversion leads it, opens the Imports page (`App::imports_task`); the page
 shows the progress bar and the latest line of output.
 
@@ -39,9 +39,10 @@ with **Sources and conversion** picked, beside the list:
  2,506 errors · 3 refused · 41,200 left out across 11 maps
 ```
 
-The head runs across the page ([Drawer panels](design-standards.md#drawer-panels)
-gives its parts): the converted counts, the game filter, search and
-**Problems only**. Conversion progress sits under it. The maps by group
+The head runs across the page ([Page head](design-standards.md#page-head)):
+**Imports**, then the game filter, search and **Problems only**. The
+converted counts are the stat line under it, so the head holds still as
+they change. Conversion progress sits under that. The maps by group
 fill the list column on the left (a third of the page, 300 to 480 pt; 42 %
 under 640 pt); a hairline parts it from the picked map's view on the right
 (`drawer::beside`). The list's first row, **Sources and conversion**, shows

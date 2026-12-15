@@ -293,6 +293,13 @@ fn nudge_selection(app: &mut App, d: [f32; 3]) {
 }
 
 /// Dear ImGui's errors as anyhow errors (they need not be `Send`).
+/// The window's title: the app's (`App::title`), then the build's short
+/// commit, as the game's window shows it, so a screenshot says which
+/// build it came from.
+fn window_title(app: &App) -> String {
+    format!("{} \u{b7} {}", app.title(), ::app::BuildInfo::baked().sha)
+}
+
 fn imgui_err(e: impl std::fmt::Display) -> anyhow::Error {
     anyhow!("{e}")
 }
@@ -1135,7 +1142,7 @@ impl Win {
         if reconfigure {
             self.surface.configure(&self.device, &self.config);
         }
-        let title = app.title();
+        let title = window_title(app);
         if title != self.title {
             self.window.set_title(&title);
             self.title = title;
@@ -1487,7 +1494,7 @@ impl Runner {
 impl ApplicationHandler for Runner {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.win.is_none() {
-            match Win::new(event_loop, self.app.title()) {
+            match Win::new(event_loop, window_title(&self.app)) {
                 Ok(mut w) => {
                     // macOS draws its menus in the system menu bar.
                     w.studio.install_native_menu(&self.app);

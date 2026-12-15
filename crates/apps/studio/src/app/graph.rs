@@ -1139,6 +1139,9 @@ pub struct GraphState {
     /// The tree the Index (or the running job) is for.
     root: Option<PathBuf>,
     index: Option<Arc<Index>>,
+    /// The Index's distinct tags, counted once when it lands: the footer
+    /// reads `index_status` every frame.
+    tags: usize,
     job: Option<Arc<Job>>,
     error: Option<String>,
 }
@@ -1211,7 +1214,10 @@ impl App {
         self.graph.job = None;
         let r = job.result.lock().unwrap_or_else(|e| e.into_inner()).take();
         match r {
-            Some(Ok(ix)) => self.graph.index = Some(Arc::new(ix)),
+            Some(Ok(ix)) => {
+                self.graph.tags = ix.reach.keys().map(|(k, _)| k).collect::<BTreeSet<_>>().len();
+                self.graph.index = Some(Arc::new(ix));
+            }
             Some(Err(e)) => self.graph.error = Some(e),
             None => {}
         }
@@ -1267,7 +1273,7 @@ impl App {
             return json!({
                 "state": "ready",
                 "maps": ix.maps.len(),
-                "tags": ix.reach.keys().map(|(k, _)| k).collect::<BTreeSet<_>>().len(),
+                "tags": g.tags,
                 "files": files,
                 "problems": ix.problems.len(),
             });

@@ -322,6 +322,40 @@ visible.
 | **Error** in red with no cause or next step | `view_state` with the cause and an action, or `field_note` under the field |
 | A **Saved** word or badge of the view's own | The header's write chip |
 
+## Page head
+
+Every page of the strip that draws its own page (Session, Rendering,
+Objects, Devices, Imports, Pose, Extract and the tool pages) opens with
+one head, `controls::page_head` (`ui/controls/page_head.rs`):
+
+```text
+┌ band: control height + 2 × 8 pt ──────────────────────────────────────┐
+│ ◆ Title  subtitle                    [Filter|ing]  [Search]  [Action] │ ← centre line
+└───────────────────────────────────────────────────────────────────────┘
+───────────────────────────────────────────────────────────────────────── rule
+  12 converted · 2 failed                                       stat line
+```
+
+| Part | Where |
+|---|---|
+| Band | fixed height (`band_h`: one control and 8 pt above and below), the same on every page |
+| Glyph, title | the title face, their line box centred on the band's centre line |
+| Subtitle | dim, on the title's baseline; static words only (the character, the map, the device picked) |
+| Filter, search, commands | at control height, centred on the line, from the right edge (`Band::filter`, `Band::search`, `Band::acts`) |
+| Rule | under the band, then an 8 pt gap before the body |
+
+The head holds only what stays put while the page is open: its title,
+subtitle and actions. A count, a share or a state that changes (Imports'
+converted counts, Extract's tags and picks, Pose's last result, Devices'
+build state) is the body's stat line (`controls::stat_line`) at the top of
+the body, so nothing in the head moves when a number does. A filter's
+segments carry their words, not their counts.
+
+`controls::page_head::tests::page_heads_centre_every_part_on_one_line`
+opens each of these pages and holds every part's centre and both
+baselines to the line within 0.5 pt, and the band's line at the same
+height on every page.
+
 ## Drawer panels
 
 The five drawer panels (Console, Problems, Jobs, Pending edits, Review)
@@ -680,7 +714,7 @@ that row was. Modals are centred ([Views are anchored](#views-are-anchored)); a 
 
 A tool or an editor (Make, the image editor, the model editor, History,
 Clouds, the keyboard shortcuts, New picture, Generate lightmaps) opens as one page of the strip, with the
-page layout: its page header, then its controls and body. Opening it again
+page layout: its [page head](#page-head), then its controls and body. Opening it again
 brings the same tab forward; its state is kept while another tab is in
 front. Nothing that is a place to work opens as a window over the frame
 ([frame.md](frame.md#tool-pages)).

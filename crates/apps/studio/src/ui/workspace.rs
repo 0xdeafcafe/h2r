@@ -169,9 +169,11 @@ pub(super) fn first_start(
 /// page says what is missing.
 pub(super) fn devices_page(ui: &Ui, app: &mut App, st: &mut WorkspaceUi, fonts: &Fonts, dialogs: bool) {
     st.devices.open_once();
+    // The head across the page, as every page has it; the panes under it.
+    let refresh = st.devices.head(ui, app);
     let _flush = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
     theme::fixed_pane(ui, "##devices-content", [0.0, 0.0], || {
-        st.devices.draw(ui, app, fonts, dialogs);
+        st.devices.draw(ui, app, fonts, dialogs, refresh);
     });
 }
 
