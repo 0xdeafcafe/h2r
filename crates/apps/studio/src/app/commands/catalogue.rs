@@ -407,9 +407,9 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("forge", M::Content, "Scenario", i::PENCIL_RULER, "Forge", "Edit the open level as a map variant", R::Act(forge)).when(scenario),
     def("lightmaps", M::Content, "Scenario", i::SPARKLES, "Lightmaps", "Each BSP's lightmap, the shading views, and Bake", R::Act(lightmaps)).when(scenario),
     def("tags", M::Content, "Library", i::TREE, "Tag repo", "Browse every tag in the store, across all maps", R::Page("tags")),
-    def("text", M::Content, "Library", i::SCROLL, "Strings", "Search and edit the maps' strings and labels", R::Page("strings")),
-    def("fonts", M::Content, "Library", i::PENCIL_RULER, "Fonts", "Edit the game's fonts, glyph by glyph", R::Page("fonts")),
-    def("films", M::Content, "Library", i::PLAY, "Captures", "Watch recorded games and browse your screenshots", R::Page("films")),
+    def("text", M::Content, "Library", i::LANGUAGES, "Strings", "Search and edit the maps' strings and labels", R::Page("strings")),
+    def("fonts", M::Content, "Library", i::TYPE, "Fonts", "Edit the game's fonts, glyph by glyph", R::Page("fonts")),
+    def("films", M::Content, "Library", i::FILM, "Captures", "Watch recorded games and browse your screenshots", R::Page("films")),
     def("game-content", M::Content, "Game content", i::SWORDS, "Game content", "Game types, scripts, variants, map variants and films", R::Act(game_content)),
     def("game-variants", M::Content, "Game content", i::SLIDERS, "Game variants", "Pick a game type, set its rules, save a variant", R::Page("game-content:variant")),
     def("clips", M::Content, "Game content", i::SKIP_FORWARD, "Clips", "Theater's saved ranges of films, in Captures", R::Act(clips)),
@@ -421,12 +421,12 @@ pub(crate) const CATALOGUE: &[Def] = &[
     // Engine: the game's own parts and the running game.
     def("engine-ui", M::Engine, "Interface", i::MAXIMIZE, "UI", "The game's menus and screens, laid out and checked", R::Page("ui")),
     def("engine-hud", M::Engine, "Interface", i::SLIDERS, "HUD", "The in-game HUD: meters, reticles and text", R::Page("hud")),
-    def("engine-vr", M::Engine, "Interface", i::FOCUS, "VR", "Test scenes, hands and weapon grips in a headset", R::Page("vr")),
-    def("engine-session", M::Engine, "Live game", i::RUN, "Session", "The running game: its link, state and timing", R::Page("session")),
-    def("engine-rendering", M::Engine, "Live game", i::LAYERS, "Rendering", "The game's render passes, with Off and Solo on each", R::Page("rendering")),
-    def("engine-objects", M::Engine, "Live game", i::BOX, "Objects", "The objects alive in the running game", R::Page("objects")),
+    def("engine-vr", M::Engine, "Interface", i::GLASSES, "VR", "Test scenes, hands and weapon grips in a headset", R::Page("vr")),
+    def("engine-session", M::Engine, "Live game", i::GAMEPAD, "Session", "The running game: its link, state and timing", R::Page("session")),
+    def("engine-rendering", M::Engine, "Live game", i::GAUGE, "Rendering", "The game's render passes, with Off and Solo on each", R::Page("rendering")),
+    def("engine-objects", M::Engine, "Live game", i::BOXES, "Objects", "The objects alive in the running game", R::Page("objects")),
     // Devices: one tab.
-    def("device-builds", M::Devices, "", i::PACKAGE, "Devices", "Build, install and debug for Apple devices, Quest and Xbox", R::Window(W::DeviceBuilds)),
+    def("device-builds", M::Devices, "", i::MONITOR_SMARTPHONE, "Devices", "Build, install and debug for Apple devices, Quest and Xbox", R::Window(W::DeviceBuilds)),
     // Account.
     def("account", M::Account, "", i::USERS, "Live account", "Your h2 Live account: sign in to put things in it", R::Methods(&["live.status", "live.sign_in", "live.sign_out"])),
     // The command bar's own.
@@ -436,8 +436,8 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("rules-script", M::CommandBar, "", i::TERMINAL, "Rules script editor", "Write and check a .rules game type script", R::Page("rules")),
     def("firefight", M::CommandBar, "", i::USERS, "Firefight", "Waves, drops and crates on a multiplayer map", R::Act(firefight)),
     def("siege", M::CommandBar, "", i::FLAG, "Siege", "Phases, sites, spawns and gates on a multiplayer map", R::Act(siege)),
-    def("new-cinematic", M::CommandBar, "", i::PLAY, "New cinematic", "Start a cinematic draft in the open level", R::Act(new_cinematic)),
-    def("cinematic-drafts", M::CommandBar, "", i::PLAY, "Cinematic drafts", "The open level's cinematic drafts", R::Act(cinematic_drafts)),
+    def("new-cinematic", M::CommandBar, "", i::CLAPPERBOARD, "New cinematic", "Start a cinematic draft in the open level", R::Act(new_cinematic)),
+    def("cinematic-drafts", M::CommandBar, "", i::CLAPPERBOARD, "Cinematic drafts", "The open level's cinematic drafts", R::Act(cinematic_drafts)),
     def("place-water", M::CommandBar, "", i::MOUNTAIN, "Place water", "The Environment tool's water: draw a lake or sea", R::Act(place_water)).when(water),
 ];
 

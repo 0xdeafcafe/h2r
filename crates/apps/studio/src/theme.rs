@@ -3592,7 +3592,19 @@ pub mod icon {
     pub const DIFF: &str = "\u{e30c}";
     pub const SCROLL: &str = "\u{e2ed}";
     pub const TERMINAL: &str = "\u{e181}";
-
+    // The destinations of the document strip and the World rail, one
+    // silhouette each (docs/apps/studio/design-standards.md, the Homes row).
+    pub const CLAPPERBOARD: &str = "\u{e29b}";
+    pub const GLASSES: &str = "\u{e20d}";
+    /// Lucide's gamepad-2.
+    pub const GAMEPAD: &str = "\u{e0df}";
+    pub const GAUGE: &str = "\u{e1bf}";
+    pub const BOXES: &str = "\u{e2d0}";
+    pub const MONITOR_SMARTPHONE: &str = "\u{e3a2}";
+    pub const FILM: &str = "\u{e0d0}";
+    pub const LANGUAGES: &str = "\u{e0fe}";
+    /// Lucide's type (a letterform).
+    pub const TYPE: &str = "\u{e198}";
 
 }
 
