@@ -105,8 +105,10 @@ pub async fn fallback<H: Callout>(h: &mut H, e: u32, object: u32, push: u32, ebx
         eax = h.call("biped fallback velocity ba1d0", g).await.eax;
         let v = [h.f32_at(at(0x10)), h.f32_at(at(0x14)), h.f32_at(at(0x18))];
         let sum = s.mul(v[2], v[2]);
-        let sum = s.add(sum, s.mul(v[0], v[0]));
-        let sum = s.add(sum, s.mul(v[1], v[1]));
+        let term = s.mul(v[0], v[0]);
+        let sum = s.add(sum, term);
+        let term = s.mul(v[1], v[1]);
+        let sum = s.add(sum, term);
         if s.above(sum, h.f32_at(addr::FLOOR)) {
             // The level part copied to `S+1c` and normalised in place (a
             // short one stays as copied, and `xmm0` is 0).

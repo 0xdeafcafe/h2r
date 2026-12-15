@@ -74,8 +74,10 @@ pub async fn push<H: Callout>(h: &mut H, e: u32, item: u32, scale: f32, a: f32, 
     let mut eax = h.call("item push 1c4b00", g).await.eax;
     let w = [0u32, 4, 8].map(|o| h.f32_at(v.wrapping_add(o)));
     let sum = s.mul(w[2], w[2]);
-    let sum = s.add(sum, s.mul(w[1], w[1]));
-    let sum = s.add(sum, s.mul(w[0], w[0]));
+    let term = s.mul(w[1], w[1]);
+    let sum = s.add(sum, term);
+    let term = s.mul(w[0], w[0]);
+    let sum = s.add(sum, term);
     if s.above(sum, h.f32_at(addr::SMALL)) {
         let g = GuestCall::new(addr::B9B90).eax(eax).edx(0).ebx(ebx).esi(item).edi(edi).args([item]);
         h.call("item push b9b90", g).await;
