@@ -388,7 +388,10 @@ header that names none is a `gap`, logged once, and retail's limit):
 | LIFO push and pop `0x2d7020`, `0x2d7090` | `sim_physics/alloc.rs`, `System::read_in` at the header's limit (retail's when it names none) |
 | dispatcher free `0x147320` | typed entry `sim_bridge::sim_havok_heap::dispatcher_free_entry` (point `HAVOK_DISPATCH_FREE`): retail's class range first, then `[page(0x76), page(max))`, the directory, the borrowed block, else `0x146e30`'s overflow pool (`route`); the pool's own free `vt[+0x14]` runs in the guest |
 
-Still lifted with retail's values: the store's import (`sim_havok::heap::Heap::import`, which accepts retail's size only).
+The store takes the heap at either size: `sim_havok::heap::Heap::import`
+and `Heap::decode` accept retail's `0x105470` and the limit's
+`heap_bytes`, and a size that is neither is refused by name
+([sim-world.md](../sim-world/sim-world.md), "The physics heap").
 
 The `sim.pools` numbers that decide the limit are `havok.peak_pages`
 against `page_limit` and `havok.pressure` (`at_level_2`, `evictions`,

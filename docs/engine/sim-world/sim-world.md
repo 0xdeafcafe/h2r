@@ -415,17 +415,24 @@ Havok is ported bit for bit ([sim-rewrite-havok.md](../sim-havok/sim-rewrite-hav
 so its state is the heap's bytes at their retail addresses, in retail's
 allocation order. `Heap` holds the memory system's seven globals
 (`0x00479888..0x004798a4`: the base, the block `0x0012d520` frees, the
-pool mode and the four pool objects) and the block `[base - 8, base + 0x105470)`: the size and offset
+pool mode and the four pool objects) and the block `[base - 8, base + size)`: the size and offset
 words `0x00146b30` stores below the base, then every pool, world, island,
 body and agent the allocator ([havok-step.md](../sim-havok/havok-step.md), "Allocator")
-hands out. A section is `globals | u32 len | bytes`; a base of 0 (no heap
-reserved) has no bytes, and a length or size word other than retail's is
-`Corrupt`.
+hands out. The size is the header's: retail's `0x105470`, or the page
+limit's (`Heap::accepts`, `ClassPages::heap_bytes`; havok-step.md, "Page
+limit"). A section is `globals | u32 len | bytes`; a base of 0 (no heap
+reserved) has no bytes, and a length other than the size word's block, or
+a size neither retail's nor the limit's, is `Corrupt` "heap size".
 
 `PhysicsStore::import` in `crates/engine/sim-bridge/src/physics_store.rs`
 refreshes the heap after a port or guest row that writes physics. The store
-owns its write subscription. Each refresh reads the globals, then copies
-consecutive dirty pages together, clipped to the block.
+owns its write subscription. Each refresh reads the globals and the
+header's size word, then copies consecutive dirty pages of a block at the
+same address and length together, clipped to the block. The store takes
+the size of the limit `0x146b30` reserves at
+(`sim_physics_components::LIMITS`) besides retail's: a size the store's limit does not take
+is a `gap`, logged once, and the store keeps its last heap and reads the
+next good one whole. An unreadable heap panics.
 
 A new base, a restore, a changed mapping or a memory without a valid watch requires
 a full read. A zero base clears the block.
@@ -438,8 +445,9 @@ bytes copied and kept, excluding the globals.
 the section plus the machine snapshot, as for the objects. Tests:
 `the_heap_imports_from_its_base_and_scatters_back_byte_for_byte`,
 `a_save_restores_the_same_heap_and_a_bad_one_is_refused_by_name`,
-`no_base_is_an_empty_heap_and_a_fault_or_a_foreign_size_is_none`
-(`sim-havok`), `the_world_saves_the_havok_heap_and_restores_it_into_its_heap`
+`no_base_is_an_empty_heap_and_a_fault_or_a_foreign_size_is_refused`,
+`a_raised_heap_round_trips_at_its_size_and_other_limits_refuse_it`
+(`sim-havok`), `a_raised_heap_imports_and_round_trips_at_the_limits_size`, `the_world_saves_the_havok_heap_and_restores_it_into_its_heap`
 (`sim-bridge`).
 
 ## Systems
