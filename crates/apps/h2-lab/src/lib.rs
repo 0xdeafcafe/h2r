@@ -93,22 +93,23 @@ pub(crate) static HELP_HOST: Help = Help {
         "h2 lab host install [OPTIONS]",
         "h2 lab host status|update|uninstall",
         "h2 lab host watch [--root <DIR>]",
-        "h2 lab host pair-code|unpair [--root <DIR>]",
+        "h2 lab host pair-code [--root <DIR>] [--socket <PATH>]",
+        "h2 lab host unpair [--root <DIR>]",
     ],
     summary: "Serve the lab on the Mac that plays, in this terminal or as a LaunchAgent.",
     commands: &[
-        ("install", "start an Aqua LaunchAgent with the LAN on and print a pairing code"),
-        ("status", "inspect the local LaunchAgent"),
+        ("install", "start an Aqua LaunchAgent with the LAN on, wait until it answers and print a pairing code"),
+        ("status", "inspect the local LaunchAgent: launchd state, listener, last exit and stderr"),
         ("update", "update an idle installed host"),
         ("uninstall", "remove the LaunchAgent"),
         ("watch", "follow jobs and LaunchAgent logs on this Mac"),
-        ("pair-code", "issue a fresh pairing code"),
+        ("pair-code", "issue a fresh pairing code for the running host"),
         ("unpair", "revoke the paired driver"),
     ],
     options: &[
         ("--root <DIR>", "the lab root (default: lab in the cache folder)"),
         ("--socket <PATH>", "the private Unix socket (default: $H2_LAB_SOCKET, else lab.sock)"),
-        ("--repo <DIR>", "the checkout it builds from (default: the one the CLI was built from)"),
+        ("--repo <DIR>", "the checkout it builds from (default: the one holding h2-lab, else the one the CLI was built from)"),
         ("--disc <ISO>", "the disc (default: $H2_DISC, else the checkout's disc/halo2.iso)"),
         ("--h2 <PATH>", "the h2 that plays (default: the one beside h2-lab)"),
         ("--out <DIR>", "the image folder for --current runs (default: the usual h2 play image)"),
@@ -241,6 +242,54 @@ fn h2_beside_lab() -> std::io::Result<PathBuf> {
         std::io::ErrorKind::NotFound,
         format!("h2 not found next to {}; pass --h2 PATH", exe.display()),
     ))
+}
+
+/// The checkout holding `path`: its nearest ancestor with a `Cargo.toml`
+/// and a `.git`.
+fn checkout_of(path: &std::path::Path) -> Option<PathBuf> {
+    path.ancestors()
+        .find(|dir| dir.join("Cargo.toml").is_file() && dir.join(".git").exists())
+        .map(std::path::Path::to_path_buf)
+}
+
+/// The checkout the host builds from when `--repo` names none, first that
+/// exists: `$H2_REPO_ROOT`; the checkout holding this `h2-lab` (its
+/// `target/`); the checkout the CLI was built from; the current directory's
+/// checkout. A checkout renamed or moved since the build still resolves.
+fn default_repo() -> Result<PathBuf> {
+    let exe = std::env::current_exe().ok().and_then(|exe| exe.canonicalize().ok());
+    let cwd = std::env::current_dir().ok();
+    let env = std::env::var_os("H2_REPO_ROOT").filter(|p| !p.is_empty()).map(PathBuf::from);
+    pick_repo(env, exe.as_deref(), cli_common::repo_root(), cwd.as_deref())
+}
+
+fn pick_repo(
+    env: Option<PathBuf>,
+    exe: Option<&std::path::Path>,
+    built: PathBuf,
+    cwd: Option<&std::path::Path>,
+) -> Result<PathBuf> {
+    if let Some(env) = env {
+        return env
+            .canonicalize()
+            .with_context(|| format!("H2_REPO_ROOT {}: no such checkout", env.display()));
+    }
+    let candidates = [
+        exe.and_then(checkout_of),
+        Some(built.clone()).filter(|dir| dir.is_dir()),
+        cwd.and_then(checkout_of),
+    ];
+    candidates
+        .into_iter()
+        .flatten()
+        .find_map(|dir| dir.canonicalize().ok())
+        .with_context(|| {
+            format!(
+                "no checkout found: {} (where the CLI was built) is gone and neither this h2-lab \
+                 nor the current directory is in one; pass --repo <DIR>",
+                built.display()
+            )
+        })
 }
 
 /// The cache directory the agent socket lives in too:
@@ -377,10 +426,12 @@ fn parse_host_config(
         })
     };
     let root = abs(root.unwrap_or_else(|| cache_dir().join("lab")))?;
-    let repo = repo.unwrap_or_else(cli_common::repo_root);
-    let repo = repo
-        .canonicalize()
-        .with_context(|| format!("checkout {}", repo.display()))?;
+    let repo = match repo {
+        Some(repo) => repo
+            .canonicalize()
+            .with_context(|| format!("--repo {}: no such checkout", repo.display()))?,
+        None => default_repo()?,
+    };
     let disc = match disc.or_else(|| std::env::var_os("H2_DISC").map(PathBuf::from)) {
         Some(d) => d,
         None if repo.join("disc/halo2.iso").is_file() => repo.join("disc/halo2.iso"),
@@ -446,6 +497,33 @@ mod tests {
                 "--max-jobs needs a positive integer"
             );
         }
+    }
+
+    #[test]
+    fn a_renamed_checkout_still_resolves_and_a_missing_one_is_named() {
+        let scratch = std::env::temp_dir().join(format!("h2lab-repo-{}", std::process::id()));
+        let checkout = scratch.join("h2r");
+        let exe = checkout.join("target/release/h2-lab");
+        std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(checkout.join(".git")).unwrap();
+        std::fs::write(checkout.join("Cargo.toml"), "").unwrap();
+        std::fs::write(&exe, "").unwrap();
+        let gone = scratch.join("h2recomp");
+        let real = checkout.canonicalize().unwrap();
+
+        // The CLI was built in h2recomp, since renamed h2r: the binary's own
+        // checkout wins, and so does the current directory's.
+        assert_eq!(pick_repo(None, Some(&exe), gone.clone(), None).unwrap(), real);
+        assert_eq!(
+            pick_repo(None, None, gone.clone(), Some(&checkout.join("target"))).unwrap(),
+            real
+        );
+        let none = pick_repo(None, Some(std::path::Path::new("/usr/bin/h2-lab")), gone.clone(), None);
+        let message = none.unwrap_err().to_string();
+        assert!(message.contains(&*gone.to_string_lossy()) && message.contains("--repo"));
+        let env = pick_repo(Some(gone.clone()), Some(&exe), gone.clone(), None);
+        assert!(env.unwrap_err().to_string().contains("H2_REPO_ROOT"));
+        std::fs::remove_dir_all(&scratch).unwrap();
     }
 
     #[test]
