@@ -1,4 +1,4 @@
-# Agent API: the world, Havok and Superbounce views
+ and `commit`, the contact commit to its listener walk (`memory`, `full`, `first`, `grow`, `motion`, `island`, `float`, `unobserved`); and the commit arm's `commit_guest_calls` (guest calls it made: the listeners and removals no port answers) and `commit_stranded` (calls a kernel decline stopped after a guest call had run, counted as a gap and not given to the lifted body; `parity::commit_counts`) |# Agent API: the world, Havok and Superbounce views
 
 Status: Built. Part of the [agent API](agent-api.md), which holds the wire, the method index and the rules.
 
