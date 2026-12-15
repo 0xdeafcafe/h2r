@@ -54,6 +54,7 @@ game keys. The module inside is plain: `h1_render::world`, never
 | `<game>-sim` | Ported simulation (movement, physics, AI) behind the engine's sim seams | engine |
 | `<game>-render` | Shader families, frame stages and lighting behind the engine's render seams | engine |
 | `<game>-runtime` | In-game hooks, script builtins, settings rows, HUD | extensions |
+| `<game>-game` | The game's manifest: its key, name and answer to every capability ([game-capabilities.md](game-capabilities.md)); the one role Halo 2 has (`h2-game`) | engine |
 | `<game>-cli` | The `h2 <game>` commands | apps |
 
 Add a role only when none of these fits, and add it to this table.

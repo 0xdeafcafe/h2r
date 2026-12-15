@@ -1,7 +1,7 @@
 # Game capabilities: what each game declares, and the bridge every object crosses
 
-Status: Design. Nothing is built. It takes over slice 5 of [cross-game-data.md](cross-game-data.md) ("Model words and one router") and extends it to Halo 2 and to features that are not facets (dual wielding, animation modes).
-Code: none yet. Today's dispatch is listed under "What it replaces".
+Status: Partly built. Slice 0 is built (the registry, a manifest per game, `h2 games`); no router reads the answers yet. It takes over slice 5 of [cross-game-data.md](cross-game-data.md) ("Model words and one router") and extends it to Halo 2 and to features that are not facets (dual wielding, animation modes).
+Code: `crates/engine/game-registry/src/lib.rs` (`Capability`, `Game`, `register`), `crates/games/{h1,h2,h3}-game/src/lib.rs` (the manifests), `crates/apps/h2-tools/src/games_cmd.rs` (`h2 games`), `crates/apps/boot/src/lib.rs` (registration). Tests: `crates/engine/game-registry/src/tests.rs`, each manifest crate's `answers_keep_the_rules`.
 Switch: none.
 
 Every game, Halo 2 included, registers a **manifest** that answers every
@@ -60,58 +60,87 @@ no answer does not compile.
 
 ## The manifest
 
-```rust
-// engine: crates/engine/game-registry (new, guest-free; names no game)
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum Capability { VehicleDrive, VehicleBehaviour, WeaponDualWield, UnitAnimation,
-                      UnitHealth, UnitMovement, Hud, Grenades, Equipment, /* … */ }
+Built: `game_registry` (`crates/engine/game-registry`, guest-free, names no
+game) and one manifest crate per game, `h1-game`, `h2-game`, `h3-game`, each
+answering as today's code behaves.
 
+```rust
+// engine: game_registry
+pub enum Capability { UnitMovement, UnitAnimation, UnitDualWield, UnitHealth, /* … 21 */ }
+pub struct Reply { pub answer: Answer, pub state: State, pub note: &'static str }
 pub trait Game: Send + Sync {
-    fn key(&self) -> &'static str;                 // "halo1": the model word
-    fn answer(&self, capability: Capability) -> Answer;
-    fn register(&self, seams: &mut Seams);         // steps, families, finders
+    fn key(&self) -> &'static str;                       // "halo1": the model word
+    fn name(&self) -> &'static str;
+    fn answer(&self, capability: Capability) -> Reply;
 }
 
-// game: crates/games/h1-game
+// game: h1_game
 impl Game for Halo1 {
-    fn key(&self) -> &'static str { "halo1" }
     #[deny(clippy::wildcard_enum_match_arm)]
-    fn answer(&self, capability: Capability) -> Answer {
+    fn answer(&self, capability: Capability) -> Reply {
         match capability {
-            Capability::VehicleDrive => Answer::Own(&h1_sim::seam::VEHICLE),
-            Capability::WeaponDualWield => Answer::Off,
-            Capability::UnitAnimation => Answer::Own(&h1_sim::seam::ANIMATION)
-                .missing_modes(&[(Mode::Dual, Answer::Off), (Mode::SeatGrenade, Answer::Borrow)]),
+            Capability::VehicleDrive => Reply::own("h1-sim steps the h1mv record; drive_facets …"),
+            Capability::WeaponDualWield => Reply::off("the set has no dual weapons …"),
+            Capability::UnitDualWield => Reply::derive("converted graphs have no dual classes …").owed(),
             // … every variant, no `_ =>`
         }
     }
 }
 
-// app: crates/apps/boot
-let games: &[&dyn Game] = &[&h2_game::Halo2, &h1_game::Halo1, &h3_game::Halo3];
+// app: boot, h2-tools
+h2_game::register(); h1_game::register(); h3_game::register();
 ```
 
-Halo 2's manifest lives in `crates/games/h2-game`. Every answer is `own`. Its
-steps wrap the engine's native updates, so the router treats Halo 2 the same
-as any other game.
+| Part | Holds |
+|---|---|
+| `Reply::state` | `Built`, or `Owed`: the answer is the design and the note says what runs instead |
+| `Capability::chosen_by` | the axis that picks the capability for the whole match, if any ([Match-wide capabilities](#match-wide-capabilities)) |
+| `Game::problems` | a required capability answered `off`, an empty note; `register` panics on either |
+| `h2 games list`, `h2 games explain [GAME|CAPABILITY]` | the answers, with owed ones marked (`h2-tools` `games_cmd.rs`) |
+
+Halo 2 registers like any other game. Its steps will wrap the engine's
+native updates (slice 1 onwards), so the router treats Halo 2 the same as
+any other game.
+
+## Match-wide capabilities
+
+Some capabilities are picked once for the whole match by one axis of the
+mix, whatever game each object came from. Any game's objects can be in any
+match, so every game must support every model of them: `off` is refused at
+registration (`Capability::required`).
+
+| Capability | Picked by | So every game must |
+|---|---|---|
+| `unit.dual_wield`, `hud.dual_wield` | Weapons: the weapon set offers dual wield and is balanced for it (`weapon.dual_wield`, which may be `off`) | let its bipeds hold two and its HUD draw two |
+| `unit.health`, `hud.health` | Gameplay (the sandbox's `health` word) | run its bipeds under any health model and show what the model needs (a health meter for a body that does not heal) |
+| `vehicle.drive` | Gameplay (the sandbox's `movement` word) | drive its vehicles under any game's physics, Halo 1's included |
+| `unit.movement` | Gameplay | move its bipeds under any game's movement |
+
+Halo 2's form is the hub for `vehicle.drive`. A game whose vehicles keep a
+record of their own (Halo 1's `h1mv`) registers a reader (its record into
+Halo 2's form) and a maker (Halo 2's form into its record) in
+`tags::facets`, so every vehicle reaches every gameplay's physics in at most
+two hops and no game's code names another ([cross-game-data.md](cross-game-data.md#vehicledrive)).
+A game whose vehicles are in Halo 2's form (`host`, Halo 3's) is covered
+both ways with no code.
 
 ## What a match wants, and the bridge it gets
 
-The Gameplay sandbox states what the match wants of each capability
-(`dual_wield: off` under Halo 1 gameplay, `vehicle.drive: halo2`). The
-resolver runs at the level build (cross-game-data decision 4a), once per
-object and capability:
+The mix's axes state what the match wants of each capability (Weapons for
+dual wield, Gameplay for drive, health and movement). The resolver runs at
+the level build (cross-game-data decision 4a), once per object and
+capability:
 
 | Match wants | Object's game answers | Bridge |
 |---|---|---|
 | off | anything | off for the match, listed once |
 | model M | `own`, home is M | the object's own step |
 | model M | `own`, home is not M, portable facet | the ladder fills from M's donor |
-| model M | `own`, home is not M, bound facet | the object's game's translation into M if it registers one, else `host`: Halo 2's step on the Halo 2 fields its converter filled (cross-game-data decision 2a). Either way the report names it |
-| model M | `host` | Halo 2's step |
+| model M | `own`, home is not M, bound facet | through the hub: the object's reader into Halo 2's form, then M's maker (or Halo 2's step when M is `halo2`). The report names it |
+| model M | `host` | M's maker from Halo 2's form, or Halo 2's step |
 | model M | `derive` | the game's function, then as above with the derived data's model |
 | model M | `borrow` | the ladder |
-| model M | `off` | the object cannot; listed per object (a Halo 1 pistol stays single in a dual-wield match) |
+| model M | `off` | only for a capability no axis picks: the object never does it, listed per object |
 
 The bridge goes into the image beside `ImageEntry::homes`. The router reads
 it there and never asks which game a tag came from.
@@ -125,15 +154,21 @@ it there and never asks which game a tag came from.
 | Halo 2 | `movement::route` short-circuits to `Route::Halo2` (`sim-objects/src/movement.rs`); `vehicle_behaviour::for_vehicle` returns none | `own`: Halo 2's update registered as the `halo2` vehicle step |
 | Halo 1 | `Halo1Movement` claims `TagFormat::Halo1`, then reads the `H1MV` mark; the contact filter works out the vehicle's game again | `own`: the step and the contact filter are the bridge's run half, routed by the recorded bridge |
 | Halo 3 | no step; `Halo3Vehicle` behaviour layered after Halo 2's physics | `host` for drive, `own` for behaviour |
-| Halo 1 Warthog, Halo 2 gameplay | Halo 2's update on Halo 2 fields the converter left without drive, friction or hover points, silently | `host` through a named translation that fills those fields; what it approximates is listed in the report |
+| Any vehicle, other gameplay | the build refits or makes the drive through the hub (`sandbox_source/vehicle_drive.rs`); at run, `route` picks by `MovementModel` and format, and a vehicle lacking the model's data runs Halo 2's update with no gap | the same build; at run, the recorded bridge; no quiet fallback |
 
 ### Dual wielding
 
+Dual wield is the weapon set's (owner's decision 2). A match dual wields
+when its Weapons axis's game answers `weapon.dual_wield` with anything but
+`off`; every biped and HUD in it must then hold and draw two.
+
 | | Today | With capabilities |
 |---|---|---|
-| Halo 1 | refused by accident: `h1-objects` `arsenal.rs` keeps the low 16 flag bits, so bits 22 and 23 never set | an answer: `off`, or `derive` (flags, error profile, first-person modes), decision 2 |
-| Halo 3 | keeps bits 22 to 27; Halo 2's code runs it; its dual animation modes never played | `host` for the weapon; `unit.animation` lists whether its dual modes are covered |
-| Bots | pair guns by the flag bits | unchanged: they read the canonical flag, which the bridge set |
+| Halo 1 weapons | no dual: `h1-objects` `arsenal.rs` keeps the low 16 flag bits | `off`, written down: Halo 1's set is balanced single |
+| Halo 1 bipeds | no `dual` classes in converted graphs (`h1-assets` `names.rs`) | `derive` (owed): dual modes retargeted from its single ones, so a Halo 1 biped dual wields under Halo 2's or Halo 3's weapons |
+| Halo 1 HUD | draws dual reticles (`h1-objects` `h1hud/weapon.rs`) | `own` |
+| Halo 3 | keeps bits 22 to 27; its dual animation modes never played | `host`; biped and HUD owed until played |
+| Bots | pair guns by the flag bits | unchanged: they read the canonical flag |
 
 ### Animations
 
@@ -144,8 +179,7 @@ throw in a seat, first person). A mode a game lacks gets its own answer:
 |---|---|---|
 | a seat Halo 2 has, Halo 3 not | the sandbox's `campaign_seats` alias | `borrow` (the alias table moves into the answer) |
 | Halo 1 seat grenade throw | removed by the converter (`h1-assets` `jmad/player.rs`) | `off` or `borrow`, stated |
-| Halo 1 first-person dual | no `dual` classes (`names.rs`) | follows `weapon.dual_wield`: `off`, or `derive` by retarget |
-
+| Halo 1 dual, first and third person | no `dual` classes (`names.rs`) | `derive` by retarget: `unit.dual_wield` is required |
 ## What it replaces
 
 | Today | Where | Becomes |
@@ -180,6 +214,7 @@ fails every other game's build until each answers, most with `off` or
 | Rule | Checked by |
 |---|---|
 | Every game answers every capability | the compiler (`clippy::wildcard_enum_match_arm` denied on `answer`) |
+| No game answers `off` to a match-wide capability | `game_registry::register` panics; each manifest crate's `answers_keep_the_rules` |
 | No route skips a bridge, Halo 2's included | the router has no game arm; a test registers no games and expects every route to fail |
 | Every match × game resolves to a bridge per capability, or fails the build naming object and capability | the mix matrix test (cross-game-data slice 7) |
 | Engine crates name no game | `cargo xtask crate-graph layers --check`, the grep of [multi-game.md](multi-game.md) |
@@ -192,7 +227,7 @@ unaffected. This list replaces its slice 5.
 
 | # | Slice | Adds | Deletes | Check |
 |---|---|---|---|---|
-| 0 | Registry and manifests | `game-registry`, `h1-game`, `h2-game`, `h3-game` answering as today's code behaves; `h2 games explain <key>` | nothing | the printed answers match the inventory above |
+| 0 | Registry and manifests (built) | `game-registry`, `h1-game`, `h2-game`, `h3-game` answering as today's code behaves; `h2 games list|explain` | nothing | the printed answers match the inventory above |
 | 1 | Vehicles | the `vehicle.drive` and `vehicle.behaviour` routers; Halo 2's registered vehicle step; the recorded bridge | the Halo 2 short-circuit and the quiet vehicle fallback in `movement::route`; `for_vehicle`'s Halo 2 none | the headless behaviour suite per Gameplay |
 | 2 | Dual wield | the capability, the Gameplay want, Halo 1's answer | the accidental refusal in `arsenal.rs` | a dual-wield mix under each Gameplay |
 | 3 | Animation modes | mode coverage in the answer | `campaign_seats` in the sandbox files | the seat and dual modes per mix |
@@ -203,6 +238,15 @@ unaffected. This list replaces its slice 5.
 ## Not verified
 
 - That Halo 2's native vehicle update can be wrapped as a step without a frame-time cost. It runs from the recompiled code today.
-- Which capabilities beyond the nine named belong in the first catalogue. The facet catalogue (`workspace/src/facets.yaml`) is the starting list.
-- That a Halo 1 to Halo 2 drive translation can fill the friction and hover points the converter drops. [physics.md](../games/h1/physics.md) lists them as lost.
-- What Halo: Campaign Evolved's source files are and which capabilities it brings. Its manifest is where that gets written down.
+- The owed answers: `h2 games list` counts them per game; each note names what runs instead.
+- That the Halo 3 HUD takes the build's health meter fit and draws two weapons. Neither was run.
+- Halo: Campaign Evolved has a container reader (`evolved-map`, [containers.md](../games/evolved/containers.md)) and no converter, so it has no manifest yet; its answers wait on what the converter can read.
+
+## Decisions
+
+| # | Question | Picked |
+|---|---|---|
+| 1 | Where a game declares its answers | a Rust `match` in its own crate, no wildcard arm: a new capability fails every game's build until each answers |
+| 2 | Dual wielding | the weapon set's: the Weapons axis decides whether a match dual wields, since that is how a set is balanced; every biped and HUD must support it (`unit.dual_wield`, `hud.dual_wield` required) |
+| 3 | Health | match-wide like dual wield: the Gameplay axis picks the model; every biped and HUD must support it (`unit.health`, `hud.health` required) |
+| 4 | Halo 1's vehicle physics | match-wide: under Halo 1's gameplay every game's vehicles drive by it, through the hub (`vehicle.drive` required) |

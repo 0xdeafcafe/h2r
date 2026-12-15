@@ -22,6 +22,10 @@ sim-bridge = { path = "../../engine/sim-bridge" }
 h3-sim = { path = "../../games/h3-sim" }
 # Halo 1's movement step, registered at startup (docs/dev/multi-game.md).
 h1-sim = { path = "../../games/h1-sim" }
+# Each game's manifest, registered at startup (docs/dev/game-capabilities.md).
+h1-game.workspace = true
+h2-game.workspace = true
+h3-game.workspace = true
 # The movement seam's map strings reader, registered at startup
 # (`sim_objects::steps::register_map_strings`).
 sim-objects.workspace = true

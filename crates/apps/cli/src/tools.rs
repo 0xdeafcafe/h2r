@@ -32,6 +32,7 @@ pub(crate) const TOOLS: &[&str] = &[
     "forge",
     "package",
     "sandbox",
+    "games",
     "map",
     "cache",
     "testmap",

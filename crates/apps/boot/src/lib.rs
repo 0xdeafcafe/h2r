@@ -319,6 +319,11 @@ fn run_configured(
     sim: Option<(sim_glue::Sim, Option<telemetry::TelemetryConfig>)>,
     replay: Option<(theater::Replay, Instant)>,
 ) -> Result<RunReport> {
+    // The games the engine hosts and their capability answers, Halo 2
+    // first (docs/dev/game-capabilities.md).
+    h2_game::register();
+    h1_game::register();
+    h3_game::register();
     // The games behind the engine's seams (docs/dev/multi-game.md).
     h1_sim::register();
     h3_sim::register();
