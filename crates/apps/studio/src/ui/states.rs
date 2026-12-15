@@ -191,7 +191,7 @@ const EMPTY_CENTRE_MIN_H: f32 = 160.0;
 
 /// `what` as the empty state's title and its dim hint: split at the first
 /// `. ` or `: `.
-fn split_what(what: &str) -> (&str, &str) {
+pub(super) fn split_what(what: &str) -> (&str, &str) {
     let cut = [". ", ": "].iter().filter_map(|s| what.find(s).map(|i| (i, s.len()))).min();
     match cut {
         Some((i, n)) => (what[..i].trim_end(), what[i + n..].trim()),

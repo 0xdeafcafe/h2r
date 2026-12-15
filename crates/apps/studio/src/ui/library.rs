@@ -112,6 +112,11 @@ impl LibraryUi {
         self.bible_shown
     }
 
+    /// Why the art bible list beside shows no row, if it shows none.
+    pub(super) fn bible_empty(&self) -> Option<&'static str> {
+        self.bible_state.empty
+    }
+
     /// Why the tags cannot be listed, as the sidebar says it: `Some(true)`
     /// while the index builds, `Some(false)` with no tags tree to index,
     /// `None` when the tags are listed.

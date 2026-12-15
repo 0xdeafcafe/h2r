@@ -816,6 +816,11 @@ pub fn content_detail(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     // The inspector follows the rows shown: a pick the search or the kind
     // hides shows nothing, and offers no action on it.
     let Some(row) = app.game_content_selected() else {
+        // No rows at all: the list says so, once, and there is no row to
+        // ask for.
+        if app.game_content_shown().is_empty() {
+            return;
+        }
         let hidden = app.game_setup.content_pick.is_some();
         states::empty(
             ui,
