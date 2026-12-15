@@ -139,6 +139,8 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::content::ContentApi));
     // The Imports view: Halo 1 and Halo 3 conversions, gaps and logs.
     api.register(Box::new(super::imports::ImportsApi));
+    // The Extract tool: tags out as standard files.
+    api.register(Box::new(super::extract::ExtractApi));
     api.register(Box::new(super::campaign_evolved_import::EvolvedImportApi));
     // The Links column, the Library, the Live lens and the Timeline (read-only).
     api.register(Box::new(super::bench::Bench));
@@ -150,6 +152,8 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::light_tools::LightToolsApi));
     // The Lighting tool: every light of the level, one edited, placements.
     api.register(Box::new(super::lighting::LightingApi));
+    // The Pose page: a character posed, its face, presets and the stage.
+    api.register(Box::new(super::pose::PoseApi::default()));
     // The Environment tool's time of day: time of day and cycle type.
     api.register(Box::new(super::environment::EnvApi));
     // The 3D sky's preset library: sky.list, .get, .set, .revert, .save, .new.

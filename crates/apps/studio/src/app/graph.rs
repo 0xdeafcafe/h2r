@@ -68,6 +68,10 @@ const OTHER_KINDS: &[&str] = &[
     "films", "film", "shot",
     // The Imports page (docs/apps/studio/imports.md).
     "imports",
+    // The Pose page (docs/apps/studio/pose-studio.md).
+    "pose",
+    // The Extract tool (docs/apps/studio/extract.md).
+    "extract",
 ];
 
 impl Address {

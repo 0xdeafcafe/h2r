@@ -64,6 +64,11 @@ pub enum LinkPage {
     /// The Halo 1, Halo 3 and Campaign Evolved conversions
     /// (`imports:Imports`; docs/apps/studio/imports.md).
     Imports,
+    /// A character posed by hand (`pose:Pose`; docs/apps/studio/pose-studio.md).
+    Pose,
+    /// The Extract tool: tags out as standard files (`extract:Extract`;
+    /// docs/apps/studio/extract.md).
+    Extract,
     /// Films and screenshots (`films:`, `film:`, `shot:`).
     Films,
     /// The write target's packages (`pkg:<target>`).
@@ -75,13 +80,15 @@ pub enum LinkPage {
 }
 
 impl LinkPage {
-    pub const ALL: [LinkPage; 10] = [
+    pub const ALL: [LinkPage; 12] = [
         LinkPage::Vr,
         LinkPage::Session,
         LinkPage::Rendering,
         LinkPage::Objects,
         LinkPage::Devices,
         LinkPage::Imports,
+        LinkPage::Pose,
+        LinkPage::Extract,
         LinkPage::Films,
         LinkPage::Packages,
         LinkPage::Strings,
@@ -102,6 +109,8 @@ impl LinkPage {
             ("game", "objects") => LinkPage::Objects,
             ("devices", _) => LinkPage::Devices,
             ("imports", _) => LinkPage::Imports,
+            ("pose", _) => LinkPage::Pose,
+            ("extract", _) => LinkPage::Extract,
             ("pkg", _) => LinkPage::Packages,
             ("text", _) => LinkPage::Strings,
             ("font", _) => LinkPage::Fonts,
@@ -119,6 +128,8 @@ impl LinkPage {
             LinkPage::Objects => "objects",
             LinkPage::Devices => "devices",
             LinkPage::Imports => "imports",
+            LinkPage::Pose => "pose",
+            LinkPage::Extract => "extract",
             LinkPage::Films => "films",
             LinkPage::Packages => "packages",
             LinkPage::Strings => "strings",
@@ -139,6 +150,8 @@ impl LinkPage {
             LinkPage::Objects => "Objects",
             LinkPage::Devices => "Devices",
             LinkPage::Imports => "Imports",
+            LinkPage::Pose => "Pose",
+            LinkPage::Extract => "Extract",
             LinkPage::Films => "Captures",
             LinkPage::Packages => "Packages",
             LinkPage::Strings => "Strings",
@@ -146,12 +159,18 @@ impl LinkPage {
         }
     }
 
-    /// The body it draws: the Engine pages, Devices and Imports draw their
-    /// own page ([`Body::Page`]); the others draw their link on the
+    /// The body it draws: the Engine pages, Devices, Imports, Pose and
+    /// Extract draw their own page ([`Body::Page`]); the others draw their link on the
     /// full-width Bench. None draws in the dock, whose Bench can be hidden.
     pub fn body(self) -> Body {
         match self {
-            LinkPage::Session | LinkPage::Rendering | LinkPage::Objects | LinkPage::Devices | LinkPage::Imports => {
+            LinkPage::Session
+            | LinkPage::Rendering
+            | LinkPage::Objects
+            | LinkPage::Devices
+            | LinkPage::Imports
+            | LinkPage::Pose
+            | LinkPage::Extract => {
                 Body::Page(self)
             }
             LinkPage::Vr | LinkPage::Films | LinkPage::Packages | LinkPage::Strings | LinkPage::Fonts => Body::Bench,
@@ -169,6 +188,8 @@ impl LinkPage {
             LinkPage::Objects => other("game", "objects"),
             LinkPage::Devices => other("devices", "builds"),
             LinkPage::Imports => other("imports", "Imports"),
+            LinkPage::Pose => other("pose", "Pose"),
+            LinkPage::Extract => other("extract", "Extract"),
             LinkPage::Films => other(crate::app::films::LIBRARY, crate::app::films::LIBRARY_REST),
             LinkPage::Packages => other("pkg", package),
             LinkPage::Strings => other("text", "Text"),
@@ -207,6 +228,8 @@ impl Body {
             Body::Page(LinkPage::Objects) => "page:objects",
             Body::Page(LinkPage::Devices) => "page:devices",
             Body::Page(LinkPage::Imports) => "page:imports",
+            Body::Page(LinkPage::Pose) => "page:pose",
+            Body::Page(LinkPage::Extract) => "page:extract",
             Body::Page(_) => "page",
         }
     }

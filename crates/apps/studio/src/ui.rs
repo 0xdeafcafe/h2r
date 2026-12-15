@@ -29,6 +29,7 @@ mod light;
 mod light_bake;
 mod mesh_ask;
 mod imports_page;
+mod extract_page;
 mod light_dialog;
 mod light_ab;
 mod light_inspect;
@@ -38,6 +39,7 @@ mod physics_lab;
 mod light_env;
 mod light_sky;
 mod light_sky3d;
+mod pose_page;
 /// The Clouds editor (the `clds` tag's own editor); `fields::rich` names its tab.
 pub(crate) mod clouds_editor;
 pub mod library;
@@ -306,6 +308,8 @@ pub struct Studio {
     pixels: pixels::PixelsUi,
     /// The Animation window over the Tags tool's selected `jmad`.
     anim: anim::AnimUi,
+    /// The Pose page (`LinkPage::Pose`): its stage and dials.
+    pose: pose_page::PoseUi,
     /// The voice document (`Doc::Voice`): the announcer and the clones.
     voices: voices::VoicesUi,
     playtest_ui: playtest::PlaytestUi,
@@ -477,6 +481,7 @@ impl Studio {
             music: music::MusicUi::default(),
             pixels: pixels::PixelsUi::default(),
             anim: anim::AnimUi::default(),
+            pose: pose_page::PoseUi::default(),
             voices: voices::VoicesUi::default(),
             playtest_ui: playtest::PlaytestUi::default(),
             forge_variant: Default::default(),
@@ -548,6 +553,7 @@ impl Studio {
         app.light_queue_tick();
         app.films_tick();
         app.poll_content();
+        app.extract_tick();
         game_script::poll(app);
         self.play.update(app);
         app.sync_tabs();
@@ -583,6 +589,8 @@ impl Studio {
         app.films_tick();
         // The disc folder's sources and an install's end, for Home.
         app.poll_content();
+        // The Extract tool's run: one tag a frame.
+        app.extract_tick();
         // An outside editor's saves of the game type script, before the
         // game link sends the reload they queue.
         game_script::poll(app);

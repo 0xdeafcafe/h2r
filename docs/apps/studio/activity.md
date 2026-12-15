@@ -1,3 +1,4 @@
+| An Extract run (`App::extract_progress`, [extract.md](extract.md)) | `extract`, `Extracting`, step the tag being written | `n of m tags` |
 # Background activity
 
 Status: Built.
@@ -46,7 +47,8 @@ sweeping the track (`drawer::bar`).
    the line (cut at its end), then `and n more`, then the share; the bar
    stays. A click opens Jobs at the lead task (`Jobs::focus`), or the
    [Imports page](imports.md) when the lead is a conversion: a content
-   install or a Campaign Evolved import (`App::imports_task`). Hovering
+   install or a Campaign Evolved import (`App::imports_task`), or the
+   [Extract page](extract.md) when the lead is an Extract run. Hovering
    it lists every task with its own bar and where the click goes.
 3. An error nobody has seen (`App::unseen_error`): the error fill, the
    error glyph, the line and a ×. It stays until a click opens the

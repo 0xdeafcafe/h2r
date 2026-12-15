@@ -1156,7 +1156,7 @@ fn a_link_page_is_its_own_page_not_a_body_over_world() {
 }
 
 /// The pages the Content and Engine menus open, with what each is.
-fn menu_pages() -> [(&'static str, Page); 11] {
+fn menu_pages() -> [(&'static str, Page); 12] {
     [
         ("engine-session", Page::Link(LinkPage::Session)),
         ("engine-rendering", Page::Link(LinkPage::Rendering)),
@@ -1169,6 +1169,7 @@ fn menu_pages() -> [(&'static str, Page); 11] {
         ("films", Page::Link(LinkPage::Films)),
         ("tags", Page::Tags),
         ("devices", Page::Link(LinkPage::Devices)),
+        ("pose", Page::Link(LinkPage::Pose)),
     ]
 }
 
@@ -1245,7 +1246,7 @@ fn a_closed_menu_page_gives_the_front_back() {
     // and close.
     let mut bare = App::new();
     bare.set_data_root(t.0.join("bare"));
-    for link in [LinkPage::Session, LinkPage::Rendering, LinkPage::Objects, LinkPage::Devices, LinkPage::Imports] {
+    for link in [LinkPage::Session, LinkPage::Rendering, LinkPage::Objects, LinkPage::Devices, LinkPage::Imports, LinkPage::Pose] {
         bare.open_page(link.key()).unwrap();
         assert_eq!(bare.front_page(), Page::Link(link));
         assert_eq!(bare.page_body(Page::Link(link)), Body::Page(link));
