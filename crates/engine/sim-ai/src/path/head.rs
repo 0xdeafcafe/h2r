@@ -21,11 +21,16 @@
 //!
 //! A leg index of 0 makes retail write the record before the legs buffer, which is the last slot of `270930`'s
 //! smoothed-waypoint buffer, filled before it is read: those writes are dropped here. A negative leg index is a
-//! named panic.
+//! named gap: the record makes no leg and the legs are incomplete.
+//!
+//! The counts of the smoothing and the route search come from the store's [`crate::Limits`]
+//! (`path_nodes`, `path_open`, `path_waypoints`, `path_reach`). The search's nodes and open list are Rust
+//! values, so any count holds; the waypoints are written to the answer block, which holds
+//! [`ANSWER_WAYPOINTS`], and a limit past that is a named gap held at 4.
 
 use super::gm::{actor_at, copy, r8, r16, r32, rf, rv3, w8, w16, w32, wf};
 use super::region::{NetData, Region, context_of, request_of};
-use super::route::{Route, Waypoint, plan};
+use super::route::{Context, Route, RouteLimits, Waypoint, plan};
 use super::smooth::{SmoothLimits, SmoothRequest, Smoothed, World, smooth};
 use crate::cx::AiCx;
 use super::refs::{Located, f210970};
@@ -44,6 +49,18 @@ const EDGE_SCALE: f32 = 1.2;
 const FAR_SQUARED: f32 = 1600.0;
 /// The size of a record of the state's list, from `+0xb0`.
 const RECORD: i32 = 0x44;
+/// The waypoints the answer block holds: four of 28 bytes at `+0x30`, up to the blocker's tag at `+0xa0`, their
+/// count the byte `+0x2d`.
+pub const ANSWER_WAYPOINTS: usize = 4;
+
+/// The store's limits with the waypoints held to what the answer block holds (a named gap past it).
+fn answer_limits(l: &crate::Limits) -> crate::Limits {
+    if l.path_waypoints > ANSWER_WAYPOINTS {
+        crate::gap!((), "path waypoints past the answer block's 4", 0x270930u32);
+        return crate::Limits { path_waypoints: ANSWER_WAYPOINTS, ..*l };
+    }
+    *l
+}
 
 fn record_at(b: u32, index: i16) -> u32 {
     b.wrapping_add(0xb0).wrapping_add((i32::from(index) * RECORD) as u32)
@@ -290,11 +307,14 @@ pub async fn f270d90(cx: &mut AiCx<'_>, b: u32, handle: u32, r: u32, first: i16,
             let leg = r16(cx, rec + 0x3e) as i16;
             if leg >= cap {
                 complete = false;
+            } else if leg < 0 {
+                // Retail writes the record before the legs buffer: a named gap, the record skipped.
+                crate::gap!((), "path record names a negative leg", 0x270d90u32);
+                complete = false;
             } else {
                 if n == 0 {
                     n = leg.wrapping_add(1);
                 }
-                assert!(leg >= 0, "sim-ai: path record {cur} names the negative leg {leg}");
                 let leg = leg as usize;
                 w[leg].tag = r32(cx, rec + 8);
                 let source = if prev_index == -1 { r + 4 } else { prev_rec + 0x18 };
@@ -478,15 +498,16 @@ pub async fn f270930(cx: &mut AiCx<'_>, b: u32, handle: u32, out: u32) -> bool {
     };
     let mut smoothed = Smoothed { waypoints: Vec::new(), reached };
     let net = element.unwrap_or(0);
+    let limits = answer_limits(&cx.ai.limits);
     {
         let mut region = Region { cx: &mut *cx, net };
-        smooth(&mut region, world.as_ref(), &request, &segments, &SmoothLimits::RETAIL, &mut smoothed).await;
+        smooth(&mut region, world.as_ref(), &request, &segments, &SmoothLimits::of(&limits), &mut smoothed).await;
     }
     reached = smoothed.reached;
     let mut waypoints = smoothed.waypoints.clone();
     let actor_flag = actor.map(|a| r8(cx, a + 0x478)).unwrap_or(0);
     if actor.is_some() && actor_flag != 0 {
-        waypoints.truncate(4);
+        waypoints.truncate(ANSWER_WAYPOINTS);
     } else {
         let mut by_link = r8(cx, b + 0xac) != 0;
         let counter = r16(cx, out + 0xa8) as i16;
@@ -500,7 +521,7 @@ pub async fn f270930(cx: &mut AiCx<'_>, b: u32, handle: u32, out: u32) -> bool {
             by_link = remainder == 1;
         }
         let mut req = request_of(cx, b);
-        let ctx = context_of(cx, handle, by_link);
+        let ctx = Context { limits: RouteLimits::of(&limits), ..context_of(cx, handle, by_link) };
         let mut route = Route {
             waypoints: Vec::new(),
             keep: reached,

@@ -114,6 +114,7 @@ dependencies = [
  "serde",
  "serde_json",
  "settings",
+ "sim-ai",
  "sim-bench",
  "sim-bridge",
  "sim-collision",

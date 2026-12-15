@@ -184,8 +184,22 @@ pub fn install(agent: &Agent) {
                     RpcError::new(code::UNAVAILABLE, format!("reading AI at {:#x}", e.addr))
                 })
         })?;
-        Ok(json!({ "at": ctx.at, "globals": globals, "actors": actors }))
+        Ok(json!({ "at": ctx.at, "globals": globals, "actors": actors, "path_search": path_search(sim_ai::stats::path_search()) }))
     });
+}
+
+/// The route search's counts since the process started (`sim_ai::stats`): how often a search filled
+/// its block or open list at the limits it ran with, and how often it went past retail's 64.
+fn path_search(s: sim_ai::stats::PathSearch) -> Value {
+    let l = sim_ai::Limits::default();
+    json!({
+        "searches": s.searches,
+        "full_nodes": s.full_nodes,
+        "full_open": s.full_open,
+        "past_retail_nodes": s.past_retail_nodes,
+        "past_retail_open": s.past_retail_open,
+        "limits": { "nodes": l.path_nodes, "open": l.path_open, "waypoints": l.path_waypoints, "reach": l.path_reach },
+    })
 }
 
 #[cfg(test)]
@@ -254,6 +268,15 @@ mod tests {
         header.set_kind(&mut m, objects::BIPED).unwrap();
         m.put_u32(a.addr + 0x18, unit.raw() ^ 0x10000);
         assert!(snapshot(&m, true).unwrap()[0]["movement"].is_null());
+    }
+
+    #[test]
+    fn reports_the_route_searchs_counts_and_the_games_limits() {
+        let s = sim_ai::stats::PathSearch { searches: 9, full_nodes: 2, full_open: 0, past_retail_nodes: 3, past_retail_open: 1 };
+        let v = path_search(s);
+        assert_eq!((v["searches"].as_u64(), v["full_nodes"].as_u64(), v["past_retail_nodes"].as_u64()), (Some(9), Some(2), Some(3)));
+        assert_eq!(v["limits"]["nodes"], sim_ai::Limits::GAME.path_nodes);
+        assert_eq!(v["limits"]["waypoints"], 4);
     }
 
     #[test]

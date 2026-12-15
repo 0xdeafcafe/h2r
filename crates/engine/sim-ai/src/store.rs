@@ -167,7 +167,7 @@ impl Ai {
 
 impl Default for Ai {
     fn default() -> Self {
-        Self::new()
+        Self::with_limits(Limits::GAME)
     }
 }
 
