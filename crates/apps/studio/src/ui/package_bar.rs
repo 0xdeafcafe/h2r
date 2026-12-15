@@ -48,6 +48,13 @@ fn writes_label(app: &App) -> String {
 /// The Package menu's words while no package is chosen.
 const UNSAVED: &str = "Unsaved content package";
 
+/// What the bar calls package `id`: **Unsaved content package** for the
+/// local `scratch`, else the id. A page's write chip names its target with
+/// it, so the chip and the bar agree.
+pub(super) fn target_label(id: &str) -> &str {
+    if id == crate::app::patch_store::SCRATCH { UNSAVED } else { id }
+}
+
 // Leave space for command search and the game link on a laptop.
 const LABEL_LIMIT: f32 = 180.0;
 
@@ -316,5 +323,16 @@ fn import_dialog(ui: &Ui, app: &mut App) {
             Ok(_) => ui.close_current_popup(),
             Err(e) => app.error(e),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_scratch_package_reads_as_the_bar_says_it() {
+        assert_eq!(target_label(crate::app::patch_store::SCRATCH), UNSAVED);
+        assert_eq!(target_label("ivory_tower_overhaul"), "ivory_tower_overhaul");
     }
 }

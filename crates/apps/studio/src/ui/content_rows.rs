@@ -9,7 +9,7 @@
 use serde_json::Value;
 
 use super::frame;
-use crate::app::{Action, App, Doc};
+use crate::app::{Action, App};
 
 /// A menu row run by [`run`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,9 +26,7 @@ pub enum Row {
     Lightmaps,
     /// Content > Imports: the Imports dialog.
     Imports,
-    /// Content > Playlists.
-    Playlists,
-    /// Content > Game types: the .rules script editor.
+    /// The .rules script editor: the `rules` page ([`App::open_page`]).
     RulesScript,
     /// Engine > Playtests and Simulations.
     EngineSimulations,
@@ -47,14 +45,6 @@ impl Row {
             _ => None,
         }
     }
-}
-
-/// Leaves Home, the repository and the open link, which would otherwise
-/// stay in front of a game type editor.
-fn leave(app: &mut App) {
-    app.frame.home = false;
-    app.frame.repository = false;
-    app.frame.chain.restore(None);
 }
 
 /// Runs `row` as the bar's menu does.
@@ -76,20 +66,7 @@ pub(crate) fn run(app: &mut App, row: Row) {
         Row::MapTags => frame::show_map_tags(app, false),
         Row::Lightmaps => app.dispatch(Action::OpenLightmaps),
         Row::Imports => app.imports_show(true, None),
-        Row::Playlists => {
-            leave(app);
-            app.dispatch(Action::SetTool(crate::app::ToolKind::Playlists));
-        }
-        Row::RulesScript => {
-            // The script's tab is registered before the editor opens a
-            // starter or a file.
-            if !app.rules.opened {
-                app.rules.opened = true;
-                app.sync_tool_tabs(false);
-            }
-            leave(app);
-            app.dispatch(Action::OpenDoc(Doc::Rules));
-        }
+        Row::RulesScript => app.dispatch(Action::OpenPage("rules".into())),
         Row::EnginePhysics | Row::MapReview | Row::EngineSimulations => {
             app.choose_level_tab(crate::app::level_tab::LevelTab::Playtest);
             app.physics_lab.open = matches!(row, Row::EnginePhysics);

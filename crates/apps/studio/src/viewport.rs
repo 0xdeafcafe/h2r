@@ -538,6 +538,9 @@ impl ViewportView {
         let World { origin, size, camera: drawn_by, steer, cancel } = *world;
         let hovered = ui.is_item_hovered();
         self.hovered = hovered;
+        // A click on the picture gives this window the keys: the
+        // placement edits follow the viewport's focus, not only the mouse.
+        crate::ui::interact::viewport(ui);
         let rect = [origin[0], origin[1], size[0], size[1]];
         self.shown = Some(rect);
         let aspect = size[0] / size[1].max(1.0);

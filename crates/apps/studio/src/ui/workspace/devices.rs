@@ -45,6 +45,8 @@ pub(super) struct Panel {
     mappack: String,
     halo1: String,
     halo3: String,
+    // Custom map package names picked from the last look (`custom=`).
+    custom: Vec<String>,
     signing: signing::Signing,
     screen: String,
     checkout: Option<Result<PathBuf, String>>,
@@ -91,6 +93,9 @@ impl Panel {
             mappack: self.mappack.clone(),
             halo1: self.halo1.clone(),
             halo3: self.halo3.clone(),
+            custom: self.custom.clone(),
+            // Filled from the last look when the job is checked (`review`).
+            custom_data: String::new(),
             team: self.signing.team(PLATFORMS[self.platform]),
             signing_dir: self.signing.xbox_folder.clone(),
             screen: self.screen.clone(),
@@ -482,6 +487,14 @@ impl Panel {
                         content.push("Halo 3 MP");
                     }
                 }
+                let maps = match options.custom.len() {
+                    0 => String::new(),
+                    1 => "1 custom map".into(),
+                    n => format!("{n} custom maps"),
+                };
+                if !options.external && !maps.is_empty() {
+                    content.push(&maps);
+                }
                 controls::note(ui, &content.join("  ·  "), None);
             }
         }
@@ -539,6 +552,21 @@ impl Panel {
                 }
             })
         };
+        // Custom maps go by name with the data root of the last look; a pick
+        // the look no longer lists, or lists as stale, is refused with why
+        // (device_discovery::custom_picks). A recipe without content and a
+        // Separate ISO build carry none.
+        let custom = if target.takes_iso(action) && !options.external {
+            let found = app.device_build.scan.found.as_ref();
+            device_discovery::custom_picks(found, &options.custom).map(|data| {
+                if let Some(data) = data {
+                    options.custom_data = data.display().to_string();
+                }
+            })
+        } else {
+            options.custom.clear();
+            Ok(())
+        };
         let command = options.preview(action);
         let reason = match &self.checkout {
             Some(Err(why)) => Some(why.as_str()),
@@ -546,8 +574,11 @@ impl Panel {
                 .signing
                 .problem(target, action)
                 .or_else(|| destination.as_ref().err().map(String::as_str))
+                .or_else(|| custom.as_ref().err().map(String::as_str))
                 .or_else(|| command.as_ref().err().map(String::as_str)),
-        };
+        }
+        .map(str::to_owned);
+        let reason = reason.as_deref();
         if let Some(why) = reason {
             if action == Action::Reload
                 && self.screen.trim().is_empty()
@@ -557,6 +588,11 @@ impl Panel {
             } else {
                 states::failed(ui, "Device command unavailable", why);
             }
+        }
+        // A custom map pick the last look does not offer: the refusal's
+        // way out, beside it.
+        if custom.is_err() {
+            self.remove_missing(ui, app, "device-custom-remove-refused");
         }
         if controls::primary_action_off(ui, label, "device-start", reason) && reason.is_none() {
             self.error = app.device_build.start(options, action).err();

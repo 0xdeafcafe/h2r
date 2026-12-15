@@ -540,9 +540,29 @@ pub enum Action {
     /// (`App::open_page`): every menu row that opens a page and
     /// `shell.open {page}` run this.
     OpenPage(String),
+    /// A deep link by where it points ([`shell::Dest`], `App::go`): a
+    /// queued route (a field's reference to a placement) resolves where
+    /// every other one does.
+    Go(shell::Dest),
+    /// Close the page in front as the strip's **Close page** does
+    /// (`App::close_front_page`): Go > Close page and Cmd+W.
+    ClosePage,
+    /// Save (File > Save, Cmd+S) on the Strings page: the drafts of the
+    /// map, language and package it lists (`App::save_shown_strings`).
+    SaveStrings,
+    /// The Strings page's **Save all**: every string draft, group by
+    /// group (`App::save_strings`).
+    SaveAllStrings,
     OpenText,
     /// The Font editor's bench (docs/apps/studio/fonts.md).
     OpenFonts,
+    /// Open this font of the Font editor's origin. With the open font's
+    /// edits unsaved it waits on the one unsaved-edits list.
+    OpenFont(String),
+    /// Save the open font to its output file (`App::font_save`): the
+    /// Fonts header's Save, and File > Save and Cmd+S while Fonts is in
+    /// front (`App::save_action`).
+    SaveFont,
     /// Content > Forge: Forge mode on for the open level, with its variant
     /// document in front (docs/apps/studio/studio-flow.md, "Forge mode").
     OpenForge,
@@ -793,9 +813,12 @@ impl Action {
             }
             Action::HudOpenLevel | Action::HudOpenMap(_) | Action::HudOpenPackage(_) => dirty(ToolKind::Hud),
             Action::CloseDoc(Doc::Map) => dirty_map(),
-            // The script's text stays in the editor when its tab closes.
+            // A tab that holds its own edits asks through the one unsaved-edits
+            // list (`App::doc_edits`); its text or set stays for the next open.
             // A variant with unsaved edits refuses to close (`App::close_doc`).
-            Action::CloseDoc(Doc::Rules | Doc::Voice | Doc::Forge | Doc::GameSetup | Doc::SourceAsset(_)) => None,
+            Action::CloseDoc(
+                Doc::Rules | Doc::Voice | Doc::Forge | Doc::Skulls | Doc::Campaigns | Doc::GameVariants | Doc::GameContent | Doc::SourceAsset(_),
+            ) => None,
             Action::CloseDoc(doc) => doc.holder().and_then(dirty),
             _ => None,
         }
@@ -1446,44 +1469,11 @@ impl App {
     }
 
     /// Drafts can outlive their tabs. Ask about all of them, including
-    /// documents outside the current map or the selected editor.
+    /// documents outside the current map or the selected editor: the
+    /// unsaved-edits list's draft rows and the map layouts, by name.
     fn unsaved_drafts(&self) -> Vec<String> {
-        let mut names: Vec<_> = self.pixels.unsaved().map(|tag| format!("Pixels · {tag}")).collect();
-        if let Some(font) = &self.font_edit.open && font.unsaved() {
-            names.push(format!("Font · {}", font.name));
-        }
-        for (i, source) in self.source_assets.iter().enumerate() {
-            if let Some(source) = source && self.doc_dirty(Doc::SourceAsset(i)) {
-                names.push(format!("VR pose · {}", source.title()));
-            }
-        }
-        names.extend(self.unsaved_animations().map(|name| format!("Animation · {name}")));
-        if self.shader_overrides.has_drafts() {
-            names.push("Shader overrides".into());
-        }
-        if self.rules.dirty() {
-            names.push("Rules script".into());
-        }
-        if self.doc_dirty(Doc::Forge) {
-            names.push("Forge variant".into());
-        }
-        if self.game_setup.variants.dirty() {
-            names.push("Game variant".into());
-        }
-        if self.game_setup.skulls.dirty() {
-            names.push("Skull set".into());
-        }
-        let campaign = &self.game_setup.campaign;
-        if campaign.dirty() && campaign != &game_setup::campaign::CampaignEditor::default() {
-            names.push("Campaign".into());
-        }
-        if self.firefight_dirty() {
-            names.push("Firefight layout".into());
-        }
-        if self.game_setup.siege.dirty() {
-            names.push("Siege layout".into());
-        }
-        names
+        let rows = self.draft_rows().into_iter().chain(self.map_mode_rows(None));
+        rows.map(|row| row.label(self)).collect()
     }
     /// The agent API socket the status bar names in a tooltip.
     pub fn agent_socket(&self) -> Option<&std::path::Path> {
@@ -1782,7 +1772,7 @@ impl App {
             Action::SelectMap(_) | Action::SelectHalo1Map(_) | Action::OpenMapPack(_) | Action::OpenContent { .. }
             | Action::OpenStoreLevel { .. } | Action::OpenPackageEntry(_) | Action::OpenAsset { .. } | Action::OpenFields { .. }
             | Action::SetTool(_) | Action::Show(_) | Action::OpenDoc(_)
-            | Action::OpenText | Action::OpenFonts | Action::OpenForge | Action::OpenFilms | Action::OpenFilm(_) | Action::OpenShot(_) | Action::OpenEngineVr | Action::OpenPage(_) | Action::OpenCinematicDrafts { .. }
+            | Action::OpenText | Action::OpenFonts | Action::OpenForge | Action::OpenFilms | Action::OpenFilm(_) | Action::OpenShot(_) | Action::OpenEngineVr | Action::OpenPage(_) | Action::Go(_) | Action::OpenCinematicDrafts { .. }
         ) {
             self.frame.home = false;
             if self.frame.repository && matches!(&action, Action::SelectMap(_)) {
@@ -2150,6 +2140,8 @@ impl App {
             // (`App::open_page`) until each caller names the page.
             Action::OpenText => self.open_link_page(shell::LinkPage::Strings),
             Action::OpenFonts => self.open_link_page(shell::LinkPage::Fonts),
+            Action::OpenFont(name) => self.font_open(&name),
+            Action::SaveFont => self.font_save(),
             Action::OpenForge => self.open_forge(),
             Action::LeaveForge => {
                 if let Err(e) = self.forge_mode_set(false) {
@@ -2167,6 +2159,18 @@ impl App {
                     self.error(why);
                 }
             }
+            Action::Go(dest) => {
+                if let Err(why) = self.go(dest) {
+                    self.error(why);
+                }
+            }
+            Action::ClosePage => {
+                if let Err(why) = self.close_front_page() {
+                    self.info(why);
+                }
+            }
+            Action::SaveStrings => self.save_shown_strings(),
+            Action::SaveAllStrings => self.save_strings(),
             Action::SetTool(tool) => {
                 self.set_tool(tool);
                 self.follow_tool(tool);
