@@ -1766,10 +1766,10 @@ fn integrates_the_model_does_not_cover_are_declined_and_counted() {
         let mut g = guest(&mem);
         let index = Decline::ALL.iter().position(|f| *f == reason).unwrap();
         let before = integrate::fallbacks()[index].1;
-        let declined = parity::status()[4].3;
+        let declined = parity::status()[parity::index::ISLAND_INTEGRATE].3;
         assert!(matches!(parity::integrate_enter(&mut cpu, &mut g), Step::Guest), "{reason:?}");
         assert!(integrate::fallbacks()[index].1 > before, "{reason:?} counted");
-        assert!(parity::status()[4].3 > declined, "{reason:?} counted on the arm");
+        assert!(parity::status()[parity::index::ISLAND_INTEGRATE].3 > declined, "{reason:?} counted on the arm");
         assert_eq!(cpu.esp, STACK, "{reason:?}: the frame is the guest's");
         let start = g.mappings()[0].physical_start as usize;
         assert!(g.physical_ram()[start..start + RAM] == mem.bytes[..], "{reason:?}: nothing written");
@@ -2055,10 +2055,10 @@ fn deactivation_tests_the_model_does_not_cover_are_declined_and_counted() {
         let mut g = guest(&mem);
         let index = TestDecline::ALL.iter().position(|f| *f == reason).unwrap();
         let before = deact::fallbacks()[index].1;
-        let declined = parity::status()[5].3;
+        let declined = parity::status()[parity::index::DEACTIVATION].3;
         assert!(matches!(parity::deactivation_enter(&mut cpu, &mut g), Step::Guest), "{reason:?}");
         assert!(deact::fallbacks()[index].1 > before, "{reason:?} counted");
-        assert!(parity::status()[5].3 > declined, "{reason:?} counted on the arm");
+        assert!(parity::status()[parity::index::DEACTIVATION].3 > declined, "{reason:?} counted on the arm");
         assert_eq!(cpu.esp, STACK, "{reason:?}: the frame is the guest's");
         let start = g.mappings()[0].physical_start as usize;
         assert!(g.physical_ram()[start..start + RAM] == mem.bytes[..], "{reason:?}: nothing written");
@@ -3049,10 +3049,10 @@ fn convex_calls_the_model_does_not_cover_are_declined_and_counted() {
         let mut g = guest(&mem);
         let index = ConvexDecline::ALL.iter().position(|f| *f == reason).unwrap();
         let before = convex::fallbacks()[index].1;
-        let declined = parity::status()[6].3;
+        let declined = parity::status()[parity::index::CONVEX_AGENT].3;
         assert!(matches!(parity::convex_enter(&mut cpu, &mut g), Step::Guest), "{reason:?}");
         assert!(convex::fallbacks()[index].1 > before, "{reason:?} counted");
-        assert!(parity::status()[6].3 > declined, "{reason:?} counted on the arm");
+        assert!(parity::status()[parity::index::CONVEX_AGENT].3 > declined, "{reason:?} counted on the arm");
         assert_eq!(cpu.esp, STACK, "{reason:?}: the frame is the guest's");
         let start = g.mappings()[0].physical_start as usize;
         assert!(g.physical_ram()[start..start + RAM] == mem.bytes[..], "{reason:?}: nothing written");
@@ -4589,10 +4589,10 @@ fn queries_the_model_does_not_cover_are_declined_and_counted() {
         let mut g = guest(&mem);
         let index = QueryDecline::ALL.iter().position(|f| *f == reason).unwrap();
         let before = closest::fallbacks()[index].1;
-        let declined = parity::status()[8].3;
+        let declined = parity::status()[parity::index::CONVEX_QUERY].3;
         assert!(matches!(parity::query_enter(&mut cpu, &mut g), Step::Guest), "{reason:?}");
         assert!(closest::fallbacks()[index].1 > before, "{reason:?} counted");
-        assert!(parity::status()[8].3 > declined, "{reason:?} counted on the arm");
+        assert!(parity::status()[parity::index::CONVEX_QUERY].3 > declined, "{reason:?} counted on the arm");
         // The query is `replaces_guest`: the hook stops by this name.
         assert_eq!(parity::query_refusal(&cpu, &g), reason.name(), "{reason:?} named for the hook");
         assert_eq!(cpu.esp, STACK, "{reason:?}: the frame is the guest's");
@@ -4821,10 +4821,10 @@ fn add_points_the_model_does_not_cover_are_declined_and_counted() {
         let mut g = guest(&mem);
         let index = PointDecline::ALL.iter().position(|f| *f == reason).unwrap();
         let before = contact_point::fallbacks()[index].1;
-        let declined = parity::status()[9].3;
+        let declined = parity::status()[parity::index::CONTACT_POINT].3;
         assert!(matches!(parity::point_enter(&mut cpu, &mut g), Step::Guest), "{reason:?}");
         assert!(contact_point::fallbacks()[index].1 > before, "{reason:?} counted");
-        assert!(parity::status()[9].3 > declined, "{reason:?} counted on the arm");
+        assert!(parity::status()[parity::index::CONTACT_POINT].3 > declined, "{reason:?} counted on the arm");
         assert_eq!(cpu.esp, STACK, "{reason:?}: the frame is the guest's");
         let start = g.mappings()[0].physical_start as usize;
         assert!(g.physical_ram()[start..start + RAM] == mem.bytes[..], "{reason:?}: nothing written");
@@ -5417,10 +5417,10 @@ fn commits_the_arm_does_not_cover_are_declined_and_counted() {
         let mut g = guest(&mem);
         let index = CommitDecline::ALL.iter().position(|f| *f == reason).unwrap();
         let before = commit::fallbacks()[index].1;
-        let declined = parity::status()[9].3;
+        let declined = parity::status()[parity::index::CONTACT_COMMIT].3;
         assert_eq!(parity::commit_enter(&mut cpu, &mut g), parity::Commit::Guest, "{reason:?}");
         assert!(commit::fallbacks()[index].1 > before, "{reason:?} counted");
-        assert!(parity::status()[9].3 > declined, "{reason:?} counted on the arm");
+        assert!(parity::status()[parity::index::CONTACT_COMMIT].3 > declined, "{reason:?} counted on the arm");
         assert_eq!(cpu.esp, STACK, "{reason:?}: the frame is the guest's");
         let start = g.mappings()[0].physical_start as usize;
         assert!(g.physical_ram()[start..start + RAM] == mem.bytes[..], "{reason:?}: nothing written");
