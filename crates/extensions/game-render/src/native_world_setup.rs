@@ -117,6 +117,42 @@ impl MapState {
         self.ready.is_some() && self.pending.is_none()
     }
 
+    /// The world a live edit's refresh applies to, and its key: this load's
+    /// published world, while its activation is current. While a reload
+    /// (a swap for an earlier edit) has not published its world there is
+    /// none, and the edits wait in the queue: the load may have read the
+    /// file before them, and they apply to its world once it is in.
+    pub(super) fn edit_target(&self) -> Option<(Arc<Ready>, BspKey)> {
+        match (self.ready.as_ref(), self.key.as_ref()) {
+            (Some(ready), Some(key)) if key.current() => Some((Arc::clone(ready), key.clone())),
+            _ => None,
+        }
+    }
+
+    /// A swap reload that failed (`why`) gives way to the world it was
+    /// replacing, which stays drawn and loaded as before: the reload's edit
+    /// or new lightmaps are not applied, and the log says so. Whether there
+    /// was such a world; a load with none to keep stops as before.
+    fn keep_serving(&mut self, why: &str) -> bool {
+        let Some((key, ready)) = self.serving.take() else { return false };
+        if let Some(failed) = self.key.as_ref() {
+            logging::warn!(
+                target: "native_world",
+                "{} BSP {}: the reload failed ({why}); the world drawn before it keeps drawing, and the live edit or lightmaps it was for are not applied",
+                failed.map, failed.index
+            );
+        }
+        // The failed world may have published its sun receivers.
+        if let Some(receivers) = ready.sun_world.as_ref() {
+            native_render::sun_casters::set_world(key.generation, Some(receivers));
+        }
+        self.key = Some(key);
+        self.ready = Some(ready);
+        self.pending = None;
+        self.retry_at = None;
+        true
+    }
+
     pub(super) fn take_stale(&mut self) -> Option<Self> {
         self.key.as_ref().is_some_and(|key| !key.current()).then(|| std::mem::take(self))
     }
@@ -155,10 +191,17 @@ impl MapState {
                     return;
                 }
                 Ok(StageReady::Failed(why)) => {
+                    // A swap reload's failure keeps the world it replaces.
+                    if self.keep_serving(&why) {
+                        return;
+                    }
                     let key = self.key.as_ref().expect("a pending load has a key");
                     panic!("one_frame: {} BSP {} load failed before publishing the world: {why}", key.map, key.index);
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
+                    if self.keep_serving("its worker ended before publishing the world") {
+                        return;
+                    }
                     // A failed load sends its reason first (`Failed`); a
                     // worker that ends with neither panicked (its own
                     // panic is the one before this) or was dropped unrun.
@@ -172,63 +215,70 @@ impl MapState {
                 Err(mpsc::TryRecvError::Empty) => return,
             }
         }
-        let ready = self.ready.as_ref().expect("world was published");
-        // A render thread may still be encoding the previous frame. Leave
-        // additions in the queue until another boundary if it holds the GPU.
-        let Ok(mut gpu) = ready.gpu.try_lock() else {
-            return;
-        };
-        let Some(gpu) = gpu.as_mut() else { return };
-        loop {
-            match pending.try_recv() {
-                Ok(StageReady::Lights(view, set)) => {
-                    gpu.set_lights(*set);
-                    let _ = ready.lights.set(view);
-                }
-                Ok(StageReady::Fog(view, palettes, set)) => {
-                    gpu.set_fog(set);
-                    let _ = ready.fog.set((view, palettes));
-                }
-                Ok(StageReady::Water(view, palettes, set)) => {
-                    gpu.set_water(*set);
-                    let _ = ready.water.set((view, palettes));
-                }
-                Ok(StageReady::Layers(view, palettes, sets)) => {
-                    for (layer, set) in sets {
-                        gpu.set_layer(layer, set);
+        // A swap reload that fails after its world gives way to the world
+        // it replaces ([`Self::keep_serving`]), whole, rather than drawing
+        // a new one without the stages it never sent.
+        let failed = 'drain: {
+            let ready = self.ready.as_ref().expect("world was published");
+            // A render thread may still be encoding the previous frame. Leave
+            // additions in the queue until another boundary if it holds the GPU.
+            let Ok(mut gpu) = ready.gpu.try_lock() else {
+                return;
+            };
+            let Some(gpu) = gpu.as_mut() else { return };
+            loop {
+                match pending.try_recv() {
+                    Ok(StageReady::Lights(view, set)) => {
+                        gpu.set_lights(*set);
+                        let _ = ready.lights.set(view);
                     }
-                    let _ = ready.layers.set((view, palettes));
-                }
-                Ok(StageReady::Ocean(ocean)) => {
-                    let _ = ready.ocean.set(ocean);
-                }
-                Ok(StageReady::Decorators(view)) => {
-                    let _ = ready.decorators.set(view);
-                }
-                Ok(StageReady::World(_)) => unreachable!("a BSP worker emits its world once"),
-                Ok(StageReady::Waiting) => unreachable!("a BSP worker waits only before its world"),
-                Ok(StageReady::Failed(why)) => {
-                    // After its world: the stages it never sent stay unset
-                    // ([`Ready::stage`]), the disconnect that follows ends it.
-                    let key = self.key.as_ref().expect("a pending load has a key");
-                    logging::warn!(target: "native_world", "{} BSP {}: load failed after its world ({why})", key.map, key.index);
-                }
-                Err(mpsc::TryRecvError::Empty) => return,
-                Err(mpsc::TryRecvError::Disconnected) => {
-                    // Every stage the worker had for this BSP is in: one
-                    // still unset is one it never publishes
-                    // ([`Ready::stage`]).
-                    ready
-                        .loader_ended
-                        .store(true, std::sync::atomic::Ordering::Release);
-                    self.pending = None;
-                    // The new world is complete: the next frame draws it
-                    // whole and the replaced one retires.
-                    self.serving = None;
-                    return;
+                    Ok(StageReady::Fog(view, palettes, set)) => {
+                        gpu.set_fog(set);
+                        let _ = ready.fog.set((view, palettes));
+                    }
+                    Ok(StageReady::Water(view, palettes, set)) => {
+                        gpu.set_water(*set);
+                        let _ = ready.water.set((view, palettes));
+                    }
+                    Ok(StageReady::Layers(view, palettes, sets)) => {
+                        for (layer, set) in sets {
+                            gpu.set_layer(layer, set);
+                        }
+                        let _ = ready.layers.set((view, palettes));
+                    }
+                    Ok(StageReady::Ocean(ocean)) => {
+                        let _ = ready.ocean.set(ocean);
+                    }
+                    Ok(StageReady::Decorators(view)) => {
+                        let _ = ready.decorators.set(view);
+                    }
+                    Ok(StageReady::World(_)) => unreachable!("a BSP worker emits its world once"),
+                    Ok(StageReady::Waiting) => unreachable!("a BSP worker waits only before its world"),
+                    Ok(StageReady::Failed(why)) if self.serving.is_some() => break 'drain why,
+                    Ok(StageReady::Failed(why)) => {
+                        // After its world: the stages it never sent stay unset
+                        // ([`Ready::stage`]), the disconnect that follows ends it.
+                        let key = self.key.as_ref().expect("a pending load has a key");
+                        logging::warn!(target: "native_world", "{} BSP {}: load failed after its world ({why})", key.map, key.index);
+                    }
+                    Err(mpsc::TryRecvError::Empty) => return,
+                    Err(mpsc::TryRecvError::Disconnected) => {
+                        // Every stage the worker had for this BSP is in: one
+                        // still unset is one it never publishes
+                        // ([`Ready::stage`]).
+                        ready
+                            .loader_ended
+                            .store(true, std::sync::atomic::Ordering::Release);
+                        self.pending = None;
+                        // The new world is complete: the next frame draws it
+                        // whole and the replaced one retires.
+                        self.serving = None;
+                        return;
+                    }
                 }
             }
-        }
+        };
+        self.keep_serving(&failed);
     }
 }
 
@@ -283,6 +333,88 @@ mod tests {
         let other = BspKey { bsp_generation: key().bsp_generation.wrapping_add(1), swap: key().swap + 2, ..key() };
         let (_send, receive) = mpsc::channel();
         assert!(MapState::loading_over(other, receive, &old).drawn().is_none());
+    }
+
+    /// A loaded world, as `publish` leaves one whose worker ended.
+    fn loaded_world(key: BspKey) -> (MapState, Arc<Ready>) {
+        let (send, receive) = mpsc::channel();
+        let mut state = MapState::loading(key, receive);
+        let world = Arc::new(Ready::default());
+        send.send(StageReady::World(Arc::clone(&world))).unwrap();
+        state.publish();
+        state.pending = None;
+        assert!(state.loaded());
+        (state, world)
+    }
+
+    /// Edit → reload in flight: a live edit's reload is a swap
+    /// (`reload_for_edit`), so the world drawn stays current and drawn
+    /// while the reload loads, a draw never finds nothing to wait for, and
+    /// the next edit waits for the new world. A second reload during the
+    /// first still draws the first world; the new one draws once complete
+    /// and takes the edits.
+    #[test]
+    fn a_live_edit_reload_keeps_the_old_world_drawn_while_in_flight() {
+        use crate::native_world_glue::world_pending;
+        let (old, old_world) = loaded_world(key());
+        let edited = BspKey { swap: key().swap.wrapping_add(1), ..key() };
+        let (send, receive) = mpsc::channel();
+        let mut state = MapState::loading_over(edited, receive, &old);
+        drop(old);
+        assert!(state.in_flight(), "the reload is registered as in flight");
+        assert!(world_pending(state.in_flight(), false).is_ok(), "a draw with no world would wait, not stop");
+        assert!(Arc::ptr_eq(state.drawn().unwrap().1, &old_world), "the old world draws meanwhile");
+        assert!(state.edit_target().is_none(), "a second edit waits in the queue for the new world");
+
+        // A second edit's reload while the first loads.
+        let again = BspKey { swap: key().swap.wrapping_add(2), ..key() };
+        let (send_again, receive) = mpsc::channel();
+        let replaced = std::mem::take(&mut state);
+        state = MapState::loading_over(again, receive, &replaced);
+        drop(replaced);
+        drop(send);
+        assert!(state.in_flight());
+        assert!(Arc::ptr_eq(state.drawn().unwrap().1, &old_world), "still the world drawn before both");
+
+        let new_world = Arc::new(Ready::default());
+        send_again.send(StageReady::World(Arc::clone(&new_world))).unwrap();
+        state.publish();
+        assert!(Arc::ptr_eq(state.drawn().unwrap().1, &old_world), "published, not complete: the old one");
+        assert!(Arc::ptr_eq(&state.edit_target().unwrap().0, &new_world), "queued edits apply to the new world");
+        drop(send_again);
+        state.pending = None;
+        state.serving = None;
+        assert!(Arc::ptr_eq(state.drawn().unwrap().1, &new_world), "complete: the new one");
+    }
+
+    /// Edit → reload refused: a swap reload whose load fails (the map's
+    /// file is not found, or the worker ends with no world) keeps the world
+    /// it was replacing, loaded and drawn, and does not stop the frame; the
+    /// next edit applies to that world.
+    #[test]
+    fn a_failed_live_edit_reload_keeps_the_old_world() {
+        for failure in [Some("the map's file is not found"), None] {
+            let (old, old_world) = loaded_world(key());
+            let edited = BspKey { swap: key().swap.wrapping_add(1), ..key() };
+            let (send, receive) = mpsc::channel();
+            let mut state = MapState::loading_over(edited, receive, &old);
+            drop(old);
+            if let Some(why) = failure {
+                send.send(StageReady::Failed(why.into())).unwrap();
+            }
+            drop(send);
+            state.publish();
+            assert!(state.loaded() && !state.in_flight(), "{failure:?}: nothing left loading");
+            assert!(Arc::ptr_eq(state.drawn().unwrap().1, &old_world), "{failure:?}: the old world draws");
+            assert!(Arc::ptr_eq(&state.edit_target().unwrap().0, &old_world), "{failure:?}: and takes the next edit");
+            state.publish();
+            assert!(Arc::ptr_eq(state.drawn().unwrap().1, &old_world), "{failure:?}: and stays");
+        }
+        // A load with no world to keep still stops by name.
+        let (send, receive) = mpsc::channel();
+        let mut state = MapState::loading(key(), receive);
+        send.send(StageReady::Failed("the map's file is not found".into())).unwrap();
+        assert!(stops_with(&mut state).contains("load failed before publishing the world"));
     }
 
     #[test]

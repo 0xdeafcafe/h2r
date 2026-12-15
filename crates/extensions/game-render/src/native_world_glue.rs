@@ -626,12 +626,8 @@ impl Glue {
         if !native_edits::pending(Consumer::World) || self.refreshing.load(Ordering::Acquire) {
             return;
         }
-        let (ready, key) = {
-            let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            match (state.ready.as_ref(), state.key.as_ref()) {
-                (Some(ready), Some(key)) if key.current() => (Arc::clone(ready), key.clone()),
-                _ => return,
-            }
+        let Some((ready, key)) = self.state.lock().unwrap_or_else(|e| e.into_inner()).edit_target() else {
+            return;
         };
         let edits = native_edits::drain(Consumer::World);
         if edits.is_empty() {
@@ -639,14 +635,15 @@ impl Glue {
         }
         self.refreshing.store(true, Ordering::Release);
         let refreshing = Arc::clone(&self.refreshing);
+        let worker_key = key.clone();
         let launched = background::spawn("native-world edits", move || {
-            refresh_world(&key, &ready, &edits);
+            refresh_world(&worker_key, &ready, &edits);
             refreshing.store(false, Ordering::Release);
         });
         if let Err(e) = launched {
             self.refreshing.store(false, Ordering::Release);
             logging::warn!(target: "native_world", "could not start the live edit refresh ({e}); the world reloads");
-            native_map_work::reload_bsp();
+            reload_for_edit(&key, "the refresh did not start");
         }
     }
 }
@@ -759,20 +756,62 @@ fn decode_pages<R: std::io::Read + std::io::Seek>(
     out
 }
 
+/// Reloads the world for a live edit it cannot take in place, as a swap
+/// (`native_map_work::reload_bsp_swap`): the world drawn now stays
+/// current and keeps drawing until the reload is complete
+/// ([`MapState::drawn`]), and the load is asked for in the same step, so
+/// no frame finds the world gone with nothing in flight or asked for
+/// ([`ready_or_pending`]). This runs on the refresh's worker, while the
+/// guest thread draws: `reload_bsp` would make the drawn world stale
+/// before it asks for the load.
+fn reload_for_edit(key: &BspKey, why: &str) {
+    logging::info!(target: "native_world", "{} BSP {}: a live edit reloads the world ({why}); the world drawn stays until the reload is complete", key.map, key.index);
+    native_map_work::reload_bsp_swap();
+}
+
+/// `edits` without the metadata edits ([`Edit::Tag`], [`Edit::Shader`])
+/// when the overlaid file does not hold them (`unbacked`, from
+/// `native_edits::unbacked`), with why and how many were left out: the
+/// world reads metadata from the file, so neither a refresh nor a reload
+/// would show them. Raw edits go through the raw overlay and stay.
+///
+/// [`Edit::Tag`]: render_bridge::native_edits::Edit::Tag
+/// [`Edit::Shader`]: render_bridge::native_edits::Edit::Shader
+fn backed_edits(
+    edits: &[render_bridge::native_edits::Edit],
+    unbacked: Option<String>,
+) -> (Vec<render_bridge::native_edits::Edit>, Option<(String, usize)>) {
+    use render_bridge::native_edits::Edit;
+    let Some(why) = unbacked else { return (edits.to_vec(), None) };
+    let (kept, skipped): (Vec<Edit>, Vec<Edit>) =
+        edits.iter().copied().partition(|e| !matches!(e, Edit::Tag { .. } | Edit::Shader { .. }));
+    let skipped = (!skipped.is_empty()).then(|| (why, skipped.len()));
+    (kept, skipped)
+}
+
 /// Applies one drain of live edits to `ready`, the world of `key`: the
 /// sections decoded again and replaced in place with their bounds
 /// recomputed (the GPU world's and the admission's), the images decoded
 /// again at each stage that samples them and their textures rewritten.
 /// A section the world cannot take in place reloads the world
-/// (`native_map_work::reload_bsp`): until the reload publishes, its parts
-/// keep their guest draws from guest memory. An image whose size, levels or
-/// format changed keeps its pixels until the map reloads, and says so.
-/// Edited shaders go first ([`refresh_shaders`]).
+/// ([`reload_for_edit`]): the world drawn now keeps drawing until the
+/// reload is complete, and a reload that fails keeps it
+/// ([`MapState::publish`]). An image whose size, levels or format changed
+/// keeps its pixels until the map reloads, and says so. Edited shaders go
+/// first ([`refresh_shaders`]). Metadata edits the overlaid file does not
+/// hold (`native_edits::unbacked`: a converted map with no file) are not
+/// applied: a refresh or a reload from the file would read the old bytes.
 fn refresh_world(key: &BspKey, ready: &Ready, edits: &[render_bridge::native_edits::Edit]) {
-    let reload = |why: String| {
-        logging::info!(target: "native_world", "{} BSP {}: a live edit reloads the world ({why})", key.map, key.index);
-        native_map_work::reload_bsp();
-    };
+    let reload = |why: String| reload_for_edit(key, &why);
+    let (edits, unbacked) = backed_edits(edits, render_bridge::native_edits::unbacked());
+    if let Some((why, skipped)) = unbacked {
+        logging::warn!(
+            target: "native_world",
+            "{} BSP {}: {skipped} live edit(s) not applied to the native world: the map's file does not hold them ({why}); the world drawn stays",
+            key.map, key.index
+        );
+    }
+    let edits = &edits[..];
     let plan = refresh_plan(ready.bsp_tag, edits);
     if ready.owns_display_lightmaps()
         && (plan.reload.is_some() || !plan.sections.is_empty() || !plan.shaders.is_empty() || !plan.images.is_empty())
@@ -3016,6 +3055,37 @@ mod tests {
         assert_eq!(with_section.sections, vec![load::SectionOwner::Cluster(1)]);
         assert_eq!(refresh_plan(bsp, &[Edit::Tag { group: SBSP, tag: 0xe2b4_0014 }]), RefreshPlan::default());
         assert_eq!(refresh_plan(None, &[ours]), RefreshPlan::default());
+    }
+
+    /// Edit → reload refused: on a map whose file does not hold its
+    /// metadata edits (a converted Halo 1 level), a shader or structure
+    /// field edit is left out, so it neither refreshes nor reloads the
+    /// world; raw edits, which the raw overlay serves, still apply.
+    #[test]
+    fn a_live_edit_of_metadata_the_file_does_not_hold_reloads_nothing() {
+        use render_bridge::native_edits::{Edit, KIND_CLUSTER, SBSP};
+        let bsp = Some(TagId(0xe2b4_0012));
+        let shader = Edit::Shader { tag: 0xe3d4_0260 };
+        let field = Edit::Tag { group: SBSP, tag: 0xe2b4_0012 };
+        let image = Edit::Image { bitmap: 0xe000_0100, image: 3 };
+        let section = Edit::Section { bsp: 0xe2b4_0012, kind: KIND_CLUSTER, index: 1, grown: false };
+        let edits = [shader, field, image, section];
+
+        let (kept, skipped) = backed_edits(&edits, Some("the loaded map's file is not found".into()));
+        assert_eq!(kept, vec![image, section]);
+        assert_eq!(skipped, Some(("the loaded map's file is not found".into(), 2)));
+        let plan = refresh_plan(bsp, &kept);
+        assert_eq!(plan.reload, None, "nothing reloads for an edit no reload would show");
+        assert!(plan.shaders.is_empty());
+
+        let (shader_only, skipped) = backed_edits(&[shader], Some("no file".into()));
+        assert_eq!(refresh_plan(bsp, &shader_only), RefreshPlan::default());
+        assert_eq!(skipped.map(|(_, n)| n), Some(1));
+
+        let (all, skipped) = backed_edits(&edits, None);
+        assert_eq!(all, edits.to_vec(), "a map whose file holds its edits keeps them all");
+        assert_eq!(skipped, None);
+        assert!(refresh_plan(bsp, &all).shaders == vec![0xe3d4_0260]);
     }
 
     /// A template edit picks every world material whose shader is built
