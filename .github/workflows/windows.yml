@@ -1,19 +1,15 @@
 name: Windows desktop
 
 on:
-  push:
-    branches: [master]
+  # Every six hours on master's head, and on demand: too long for every push
+  # (docs/apps/cli/building.md, "CI").
+  schedule:
+    - cron: "40 */6 * * *"
   pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  # A push to master waits for the run before it rather than ending it: master
-  # moves faster than a run takes, and a run has to finish to report anything.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_INCREMENTAL: "0"
