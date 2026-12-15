@@ -4412,6 +4412,7 @@ pub(crate) fn dialog_surface<'ui>(
     // Centred on the main window every frame and never dragged
     // (docs/apps/studio/design-standards.md, "Views are anchored").
     if ui.is_popup_open(id) {
+        #[cfg(feature = "native")]
         crate::ui::controls::anchored::centre_next_dialog(ui);
     }
     let popup = ui.begin_modal_popup_config(id).flags(flags | WindowFlags::NO_SAVED_SETTINGS | WindowFlags::NO_MOVE);
