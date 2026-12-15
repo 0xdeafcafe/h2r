@@ -668,7 +668,9 @@ fn empty_guest(capacity: u32) -> FlatRam {
     w(&mut ram, HEADER + 0x20, &(capacity as i32).to_le_bytes());
     w(&mut ram, HEADER + 0x24, &(STRIDE as i32).to_le_bytes());
     w(&mut ram, HEADER + 0x40, &0xe566u16.to_le_bytes());
-    w(&mut ram, HEADER + 0x44, &DATA.to_le_bytes());
+    // The elements lie past the global that points at the array (`ARRAY`, 0x4ea93c): from `DATA`,
+    // slot 87 holds it, and the scatter would write over it.
+    w(&mut ram, HEADER + 0x44, &(BASE + 0x1_0000).to_le_bytes());
     w(&mut ram, HEADER + 0x48, &BITMAP.to_le_bytes());
     ram
 }
