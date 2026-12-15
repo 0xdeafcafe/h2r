@@ -29,7 +29,7 @@ use sim_effects::page_pool;
 use super::arena::{self, Arena};
 use super::world::{GuestPool, GuestWorld, Services, Wide, read_bitmap, read_decal_tag, read_time, tag_data, widen};
 use super::{
-    BSP_INDEX, GEOMETRY, NATIVES, RNG, SCENARIO_CLUSTERS, STRUCTURE, STRUCTURE_BSP, TEXTURE_GET,
+    BSP_INDEX, GEOMETRY, NATIVES, RNG, STRUCTURE, STRUCTURE_BSP, TEXTURE_GET,
     TEXTURE_REQUEST, TEXTURE_STAMP, publish,
 };
 
@@ -469,7 +469,7 @@ pub(crate) async fn dispose_map(cx: Cx) -> EntryResult {
 /// (entry A, `0x14a280` with `eax` 0, `ecx` `[0x4e033c]`, `edx` the
 /// record's position) and the leaf's cluster (`[[0x4e0348]+0x30] + leaf *
 /// 8`), when the structure is loaded (`[0x4686c4]` not `0xffff`). The walk
-/// is entry A's Rust ([`place_clusters`]).
+/// is entry A's Rust (`place_clusters`).
 pub(crate) async fn place_unclustered(cx: Cx, env: Env) -> EntryResult {
     if !valid(&cx)? {
         return Ok(Ret::new(0, 0));
@@ -553,9 +553,44 @@ fn unclustered_head(d: &Decals) -> u32 {
 }
 
 /// `0x17d440`: the scenario's clusters released (`0x23aa70`, after `sub
-/// esp,0x10; push ebx`), then every bucket moved to the unclustered list.
+/// esp,0x10; push ebx`: [`scenario_clusters`], each cluster's permanent
+/// roots released as `0x17d710` releases them), then every bucket moved
+/// to the unclustered list. One store step does both, in that order.
 pub(crate) async fn unplace_all(cx: Cx) -> EntryResult {
-    cx.call(GuestCall::new(SCENARIO_CLUSTERS).reserve(0x14)).await?;
-    cx.write(|m: &mut dyn GuestMemory| with_store(m, false, |d, _, _| d.unplace_all()))?;
+    let clusters = cx.read(scenario_clusters)?;
+    cx.write(|m: &mut dyn GuestMemory| {
+        pool_step(m, false, |d, pool| {
+            for &c in &clusters {
+                d.release_permanent(pool, c);
+            }
+            d.unplace_all();
+        })
+    })?;
     Ok(Ret::new(0, 0))
+}
+
+/// `0x23aa70`, whose one caller is `0x17d440`: with the structure's
+/// `+0xf4` word set, each of its `[+0x9c]` clusters (the `0xb0`-byte
+/// records at `[+0xa0]`, the index a signed `u16` as retail's `movsx`)
+/// whose `+0x7c` word is not `0xffff` and whose `+0x7e` count is above
+/// zero, in index order: the clusters `0x17d710` is called with. A count
+/// past `0x7fff`, which retail's index never reaches, stops at the last
+/// index with a gap.
+pub(crate) fn scenario_clusters(m: &dyn GuestMemory) -> Result<Vec<ClusterId>, MemFault> {
+    let s = m.u32(STRUCTURE)?;
+    let mut out = Vec::new();
+    if m.u32(s.wrapping_add(0xf4))? == 0 {
+        return Ok(out);
+    }
+    let count = m.u32(s.wrapping_add(0x9c))? as i32;
+    if count > 0x7fff {
+        logging::gap!((), "decals: 0x23aa70: the structure's {count} clusters are past a signed u16 index; the first 0x8000 are released");
+    }
+    for i in 0..count.clamp(0, 0x8000) as u32 {
+        let c = m.u32(s.wrapping_add(0xa0))?.wrapping_add(i.wrapping_mul(0xb0));
+        if m.u16(c.wrapping_add(0x7c))? != u16::MAX && m.u16(c.wrapping_add(0x7e))? > 0 {
+            out.push(ClusterId::new(widen(i as u16)));
+        }
+    }
+    Ok(out)
 }

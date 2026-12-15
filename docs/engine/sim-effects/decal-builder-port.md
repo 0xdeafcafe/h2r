@@ -99,7 +99,7 @@ On a wide map the seed is the `WideHit` J kept at the placement's address in the
 | `0x17d710` cluster release | async | `Decals::release_permanent` |
 | `0x17d330` map end | async | `Decals::dispose_map`: the flags dropped, every allocation released in the pool's index order, the array invalid |
 | `0x17d350` place | async | entry A in Rust per unclustered record (`sim_collision_bridge::bsp::leaf_at`; on a wide map the installed wide BSP walks), the leaf's cluster word from the structure's leaf table, then `Decals::place_unclustered` |
-| `0x17d440` unplace | async | `0x23aa70`, then `Decals::unplace_all` |
+| `0x17d440` unplace | async | `0x23aa70` in Rust (`scenario_clusters`: the structure's clusters whose `+0x7c` word is set and `+0x7e` count above zero, when `+0xf4` is set), `Decals::release_permanent` for each as `0x17d710` would, then `Decals::unplace_all`, in one step |
 | `0x17d190`, `0x17d2e0`, `0x17d5f0`, `0x17d810` | sync | `rebuild_owners`, `reset`, `drop_flags`, `delete_chain` |
 | `0x43820` owner callback | sync | `Decals::allocation_released`; an owner already cleared changes nothing |
 | `0x43850` eviction test | sync | retail's read of the owner's flags, ECX and EDX as retail leaves them |
@@ -304,6 +304,8 @@ Lifted callees that stay are `GuestCall`s through the module's `Callout`.
 | Callee | Called from | Arguments | Note |
 |---|---|---|---|
 | `0x12ccf0`, `0x12ce00` | `setup` | `esi` the bitmap image in the tag, `edx` 2 | texture cache get and request; a refusal here refuses the decal; can wait |
+
+They are the only guest calls left. The lifecycle makes none: `0x17d350` walks entry A in Rust and `0x17d440` runs `0x23aa70` in Rust (the table above). The two texture cache functions stay guest calls. A port of them is the texture cache itself: `0x12ccf0` (about 260 bytes) reads and stamps the cache's entries through `[0x4e6454]`, `[0x4e6464]` and the stamp `[0x4e6488]` and calls `0x12ccb0` and `0x12c960`; `0x12ce00` (about 700 bytes) also requests pages through `0x12c820` and `0x12cb10`. Both write the texture and geometry cache globals `0x4e6440..0x4e64bf` that the render front-end also writes ([pipelined-render-census.md](../render-bridge/notes/pipelined-render-census.md)), and each has 15 callers. Rust reads of the lookup exist for one caller each (`render_bridge::water_end::ocean::cache`, `engine::sim_lightmap::sample::texture`), not as an entry.
 
 **Stack rule.** Every callout, and `structure_hit`, runs with `esp` at retail's value for its site, and a slot a callout takes by pointer sits at its retail address. The value is not a constant below the entry `esp`: `add_chain`, `gather` and `clip_polygon` align their frames (`and esp,-8`), so the bridge computes it as retail does, `base = ((entry_esp - 4) & !7) - 0x5938` for `add_chain`, then each member's `sub` and pushes down to the call. The deepest site is under `emit` (`0x5938 + 0x4040` and three small frames, about 40 KB), and the hook's `GuestCall::reserve` covers it. The port's own frames are not written to the guest stack; the dead stack is outside every comparison.
 

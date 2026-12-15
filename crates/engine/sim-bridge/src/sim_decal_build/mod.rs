@@ -14,7 +14,7 @@
 //! | `0x17d710` cluster release | async | `Decals::release_permanent` |
 //! | `0x17d330` map end | async | `Decals::dispose_map` over the pool |
 //! | `0x17d350` place | async | entry A in Rust per record (`sim_collision_bridge::bsp::leaf_at`, the wide BSP on a wide map), then `Decals::place_unclustered` |
-//! | `0x17d440` unplace | async | `0x23aa70`, then `Decals::unplace_all` |
+//! | `0x17d440` unplace | async | `0x23aa70` in Rust (`entry::scenario_clusters`, `Decals::release_permanent` per cluster), then `Decals::unplace_all`, in one step |
 //! | `0x17d190` owners | sync | `Decals::rebuild_owners` |
 //! | `0x17d2e0` reset | sync | `Decals::reset` |
 //! | `0x17d5f0` flags | sync | `Decals::drop_flags` |
@@ -101,9 +101,8 @@ pub(crate) const BSP_INDEX: u32 = 0x0046_86c4;
 /// The guest functions the entries call.
 pub(crate) const TEXTURE_GET: u32 = 0x0012_ccf0;
 pub(crate) const TEXTURE_REQUEST: u32 = 0x0012_ce00;
-pub(crate) const SCENARIO_CLUSTERS: u32 = 0x0023_aa70;
 
-pub const GUEST_CALLS: &[u32] = &[TEXTURE_GET, TEXTURE_REQUEST, SCENARIO_CLUSTERS];
+pub const GUEST_CALLS: &[u32] = &[TEXTURE_GET, TEXTURE_REQUEST];
 
 const fn fn_point(name: &'static str, base: u32, args: &'static [(&'static str, Loc)], ret: Option<Loc>, pop: u16) -> Point {
     Point::new(name, base, Sig::Fn { args, ret, pop }, DOC)

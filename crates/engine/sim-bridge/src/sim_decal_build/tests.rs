@@ -1424,3 +1424,34 @@ fn the_flood_over_a_wide_bsp_floods_as_over_the_guest_planes() {
     }
     assert!(compared >= 16, "{compared} of 64 floods ran");
 }
+
+/// `0x23aa70` in Rust: with the structure's `+0xf4` word set, the clusters
+/// whose `+0x7c` word is not `0xffff` and whose `+0x7e` count is above
+/// zero, in index order; none with `+0xf4` clear or no clusters.
+#[test]
+fn the_scenario_clusters_are_those_with_decals() {
+    const STRUCT: u32 = 0x0072_0000;
+    const CLUSTERS: u32 = STRUCT + 0x200;
+    let rows: [(u16, u16); 5] = [(0, 1), (0xffff, 3), (2, 0), (7, 2), (0xfffe, 0x8000)];
+    let writes = |flag: u32, count: u32| {
+        let mut w = Writes::new();
+        put(&mut w, STRUCTURE, STRUCT);
+        put(&mut w, STRUCT + 0xf4, flag);
+        put(&mut w, STRUCT + 0x9c, count);
+        put(&mut w, STRUCT + 0xa0, CLUSTERS);
+        for (i, (word, n)) in rows.iter().enumerate() {
+            let at = CLUSTERS + 0xb0 * i as u32;
+            w.push((at + 0x7c, [word.to_le_bytes(), n.to_le_bytes()].concat()));
+        }
+        w
+    };
+    let clusters = |flag: u32, count: u32| -> Vec<u32> {
+        let g = fake(&writes(flag, count));
+        entry::scenario_clusters(&g).unwrap().iter().map(|c| c.get()).collect()
+    };
+    assert_eq!(clusters(1, 5), [0, 3, 4]);
+    assert_eq!(clusters(1, 2), [0], "the count bounds the walk");
+    assert_eq!(clusters(0, 5), Vec::<u32>::new(), "+0xf4 clear");
+    assert_eq!(clusters(1, 0), Vec::<u32>::new());
+    assert_eq!(clusters(1, u32::MAX), Vec::<u32>::new(), "a negative count");
+}
