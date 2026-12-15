@@ -117,5 +117,5 @@ pub use events::{Damage, Kill, SimEvent};
 pub use heap::BlockPool;
 pub use table::{ImportError, ObjectRecord, ObjectTable, PoolMem, PoolMemMut};
 pub use unwritten::{AnyWritten, ListedPages, Unwritten, WrittenPages};
-pub use lights::{LightRecord, LightTable};
+pub use lights::{LightLimits, LightRecord, LightTable};
 pub use view::{ObjRef, Objects};
