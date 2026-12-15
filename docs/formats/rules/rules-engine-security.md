@@ -102,7 +102,7 @@ Tooling:
     [rules-editors.md](rules-editors.md)).
 - **Language intelligence**: `rules::ide` (`crates/formats/rules/src/ide/`)
   is pure over source text, and the language server, Live's
-  `POST /v1/rules/ide`, the web editor and Studio share it. Positions are LSP's:
+  `POST /v1/game-types/ide`, the web editor and Studio share it. Positions are LSP's:
   a 0-based line and a UTF-16 `character`. The lexer and the parser
   recover (`lex::lex_tolerant`, `parse::parse_recovering`): a bad
   character is skipped, a bad statement is skipped to the end of its

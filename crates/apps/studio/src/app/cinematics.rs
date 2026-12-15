@@ -522,6 +522,21 @@ impl CinematicsTool {
         self.piece.as_ref()?.as_ref().ok()
     }
 
+    /// The shown cutscene's length: its script's timeline or its set
+    /// piece's, whichever reads longer (a camera animation can outlast the
+    /// sleeps the script counts). The transport, the ruler, the keys and
+    /// Studio's play all end here. 0 with none shown.
+    pub fn length(&self) -> u32 {
+        self.row().map_or(0, |r| r.timeline.ticks).max(self.piece().map_or(0, |p| p.ticks))
+    }
+
+    /// The script's own length, when the set piece reads longer: the ruler
+    /// marks it.
+    pub fn script_end(&self) -> Option<u32> {
+        let script = self.row()?.timeline.ticks;
+        (script < self.length()).then_some(script)
+    }
+
     /// The pending source of cutscene `name`, if an edit is held.
     pub fn pending_of(&self, name: &str) -> Option<&Pending> {
         self.pending.get(&name.to_ascii_lowercase())
@@ -1249,13 +1264,10 @@ impl super::App {
     pub fn cinematic_scrub(&mut self, tick: u32) -> Result<Option<Placed>, Refusal> {
         self.sync_cinematics();
         let observed = self.cinematics.observed_end;
-        let ticks = self
-            .cinematics
-            .row()
-            .ok_or_else(|| Refusal::refused("no cutscene is shown"))?
-            .timeline
-            .ticks
-            .max(observed);
+        if self.cinematics.row().is_none() {
+            return Err(Refusal::refused("no cutscene is shown"));
+        }
+        let ticks = self.cinematics.length().max(observed);
         self.cinematics.playhead = tick.min(ticks);
         self.cinematic_show();
         Ok(self.cinematics.camera())
@@ -1760,8 +1772,8 @@ impl super::App {
     }
 
     fn cinematic_hold_playhead(&mut self) {
-        if let Some(r) = self.cinematics.row() {
-            let ticks = r.timeline.ticks;
+        if self.cinematics.row().is_some() {
+            let ticks = self.cinematics.length();
             self.cinematics.playhead = self.cinematics.playhead.min(ticks);
         }
     }

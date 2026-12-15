@@ -206,7 +206,7 @@ fn open(app: &mut App, p: &P) -> Reply {
 /// link page (`session`, `rendering`, `objects`, `devices`, `vr`, `films`,
 /// `packages`, `strings`, `fonts`), a single-instance tab open with
 /// nothing in it (`ui`, `hud`, `playlists`, `rules`, `skulls`,
-/// `campaigns`, `game-variants`), an open tab's key or id, a tool
+/// `campaigns`, `game-content`), an open tab's key or id, a tool
 /// document's id that opens it, or an item's id (`film:<path>`,
 /// `shot:<path>`, `forge:<map>:<file>`, `tag:<group>:<path>`, a package,
 /// an item, a voice). There is one of each page: a page

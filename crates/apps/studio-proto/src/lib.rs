@@ -595,13 +595,6 @@ pub mod method {
     pub const SIEGE_PLAN: &str = "siege.plan";
     pub const SIEGE_SET: &str = "siege.set";
     pub const SIEGE_SAVE: &str = "siege.save";
-    pub const VARIANTS_LIST: &str = "variants.list";
-    pub const VARIANTS_OPEN: &str = "variants.open";
-    pub const VARIANTS_SET: &str = "variants.set";
-    pub const VARIANTS_SAVE: &str = "variants.save";
-    pub const VARIANTS_USE: &str = "variants.use";
-    pub const VARIANTS_TARGET: &str = "variants.target";
-    pub const VARIANTS_PICKER: &str = "variants.picker";
     // Game content and the game type page (docs/apps/studio/game-setup.md;
     // api/game_setup.rs).
     pub const GAME_CONTENT_LIST: &str = "game_content.list";
@@ -609,6 +602,15 @@ pub mod method {
     pub const GAME_TYPE_STATUS: &str = "game_type.status";
     pub const GAME_TYPE_LENS: &str = "game_type.lens";
     pub const GAME_TYPE_SAVE: &str = "game_type.save";
+    pub const GAME_TYPE_PRESET_LIST: &str = "game_type.preset.list";
+    pub const GAME_TYPE_PRESET_OPEN: &str = "game_type.preset.open";
+    pub const GAME_TYPE_PRESET_SET: &str = "game_type.preset.set";
+    pub const GAME_TYPE_PRESET_NEW: &str = "game_type.preset.new";
+    pub const GAME_TYPE_PRESET_RENAME: &str = "game_type.preset.rename";
+    pub const GAME_TYPE_PRESET_DELETE: &str = "game_type.preset.delete";
+    pub const GAME_TYPE_PRESET_EXPORT: &str = "game_type.preset.export";
+    pub const GAME_TYPE_PRESET_IMPORT: &str = "game_type.preset.import";
+    pub const GAME_TYPE_PRESET_PLAYTEST: &str = "game_type.preset.playtest";
     pub const MAP_NEW: &str = "map.new";
     pub const MAP_FORK: &str = "map.fork";
     pub const SCENERY_PLACE: &str = "scenery.place";
@@ -652,6 +654,7 @@ pub mod method {
     pub const SHELL_PANEL: &str = "shell.panel";
     pub const SHELL_MENU: &str = "shell.menu";
     pub const SHELL_MENUS: &str = "shell.menus";
+    pub const SHELL_COMMAND: &str = "shell.command";
     pub const SHELL_DIALOGS: &str = "shell.dialogs";
     pub const SHELL_DIALOG: &str = "shell.dialog";
     pub const AI_ASK: &str = "ai.ask";

@@ -269,14 +269,19 @@ impl Cx<'_, '_> {
             }
             let titles = titles::of_list(self.doc, tag, pair, &list, child);
             self.scope.push(hierarchy::step(&r.label, shown, titles::title(&titles, shown)));
-            self.scope_line(r, shown, n);
-            // 9 elements and up: the table, the element's rows under it.
-            if self.form && opens == Opens::Table
-                && let Some(i) = self.element_table(r, &list, child, shown)
-            {
+            // 9 elements and up: the table, then its row's fields under a
+            // line naming it; else the line, then the fields.
+            let table = self.form && opens == Opens::Table;
+            if table {
+                // A row gap between the list's line and the table's tools.
+                let [x, y] = ui.cursor_screen_pos();
+                ui.set_cursor_screen_pos([x, y + crate::ui::tags::grid::ROW_GAP]);
+            }
+            if table && let Some(i) = self.element_table(r, &list, child, shown) {
                 self.st.settings.form.set_element(tag, &r.path, i);
                 self.st.settings_changed = true;
             }
+            self.scope_line(r, shown, n, table);
             // **Compare with** shows the comparison in the element's place.
             let other = self.st.settings.form.table(tag, &r.path).compare.filter(|&o| o < n && o != shown);
             let comparing = self.form
@@ -319,16 +324,20 @@ impl Cx<'_, '_> {
         }
     }
 
-    /// The line over an open list's element, a hint in faint text, not
-    /// content: which element the fields under it change, with every
-    /// element it is inside, and where a change of the list is kept.
-    fn scope_line(&mut self, r: &Row, shown: u32, n: u32) {
+    /// The line over an open list's element's fields, on their inset and a
+    /// row gap under what is above it: which element they change, with
+    /// every element it is inside, then where a change of the list is
+    /// kept (`Parts 0  kit · edits need Export map`), a faint hint, not
+    /// content. Under a table it heads the fields as the table names
+    /// their element (`Row 7`), in the labels' dim.
+    fn scope_line(&mut self, r: &Row, shown: u32, n: u32, table: bool) {
         let ui = self.ui;
         let picked = pick::picked_elements(self.tag, &r.path)
             .into_iter()
             .filter(|&k| k < n)
             .count();
         let words = hierarchy::scope_words(&self.scope, picked);
+        let head = if table { format!("Row {shown}") } else { words.clone() };
         let dest = if self.form {
             structure::list(self.doc, self.tag, &r.path)
                 .ok()
@@ -336,10 +345,12 @@ impl Cx<'_, '_> {
         } else {
             None
         };
-        let dest_width = dest.map_or(0.0, |d| ui.calc_text_size(d.words())[0] + 2.0 * GAP);
-        let room = (ui.content_region_avail()[0] - dest_width).max(40.0);
-        let line = format!("Fields below edit {words}");
-        ui.text_colored(theme::FAINT, crate::ui::controls::fit_text(ui, &line, room));
+        let tail = dest.map(|d| format!("  \u{b7}  {}", d.words()));
+        let [x, y] = ui.cursor_screen_pos();
+        ui.set_cursor_screen_pos([x + DOT, y + crate::ui::tags::grid::ROW_GAP]);
+        let tail_width = tail.as_deref().map_or(0.0, |t| ui.calc_text_size(t)[0]);
+        let room = (ui.content_region_avail()[0] - tail_width).max(40.0);
+        ui.text_colored(if table { theme::DIM } else { theme::FAINT }, crate::ui::controls::fit_text(ui, &head, room));
         if ui.is_item_hovered() {
             let path = format!("{}{}[{shown}]", self.prefix, r.field.name);
             let chunk = if picked > 1 {
@@ -349,9 +360,9 @@ impl Cx<'_, '_> {
             };
             ui.set_item_tooltip(format!("{words} · {path} · Fields edit this element only{chunk}"));
         }
-        if let Some(dest) = dest {
-            ui.same_line_with_spacing(0.0, 2.0 * GAP);
-            ui.text_colored(theme::FAINT, dest.words());
+        if let (Some(dest), Some(tail)) = (dest, tail) {
+            ui.same_line_with_spacing(0.0, 0.0);
+            ui.text_colored(theme::FAINT, tail);
             if ui.is_item_hovered() {
                 ui.set_item_tooltip(match dest {
                     structure::Destination::Package => "A package line keeps this list's changes",

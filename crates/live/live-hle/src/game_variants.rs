@@ -3,7 +3,7 @@
 //!
 //! - `GET /v1/variants?author=<xuid>`: the signed-in player's game
 //!   variants ([`LiveVariant`]), for the custom-game variant list;
-//! - `GET /v1/rules/{hash}/ir`: a rules IR blob by its full SHA-256, for a
+//! - `GET /v1/game-types/{hash}/ir`: a rules IR blob by its full SHA-256, for a
 //!   host whose variant names a script it does not have.
 //!
 //! Both go through the Live worker as the first account signed in on this
@@ -76,9 +76,9 @@ pub enum FetchError {
     BadHash(String),
 }
 
-/// `/rules/{hash}/ir` under the API base.
+/// `/game-types/{hash}/ir` under the API base.
 pub fn ir_path(hash: &str) -> String {
-    format!("/rules/{hash}/ir")
+    format!("/game-types/{hash}/ir")
 }
 
 /// `/variants?author={xuid}` under the API base.
@@ -104,7 +104,7 @@ mod tests {
         assert!(valid_hash(&h));
         assert!(!valid_hash(&h.to_uppercase()));
         assert!(!valid_hash("abc"));
-        assert_eq!(ir_path(&h), format!("/rules/{h}/ir"));
+        assert_eq!(ir_path(&h), format!("/game-types/{h}/ir"));
         assert_eq!(
             list_path(live_proto::Xuid(0x9000_0000_0000_0001)),
             "/variants?author=9000000000000001"

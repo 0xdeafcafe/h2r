@@ -351,7 +351,7 @@ impl App {
     }
 
     /// Show `path` in the Finder; a failure is the editor's error line.
-    pub(super) fn reveal_path(&mut self, path: &str) {
+    pub(crate) fn reveal_path(&mut self, path: &str) {
         #[cfg(target_os = "macos")]
         let spawned = std::process::Command::new("open").arg("-R").arg(path).spawn();
         #[cfg(not(target_os = "macos"))]

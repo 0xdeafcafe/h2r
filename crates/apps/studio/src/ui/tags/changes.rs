@@ -95,18 +95,6 @@ pub fn unsaved(app: &mut App, cache: &mut Cache, id: TagId) -> usize {
     Counts::of(records(app, cache, Some(id), false)).not_clean()
 }
 
-/// Where the account is drawn: its columns follow the room.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Fit {
-    /// The lens: every column.
-    Lens,
-    /// The second pane beside the form: every column, narrower.
-    Pane,
-    /// The narrow page's drawer: Field, Draft and State; a row opens to
-    /// its three values.
-    Drawer,
-}
-
 /// The states a filter chip keeps.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Only {
@@ -155,8 +143,6 @@ pub struct View {
     /// **All tags** in place of **This tag**.
     pub all: bool,
     pub only: Option<Only>,
-    /// The drawer's opened row, by its path.
-    open: Option<String>,
     checkpoint: String,
     /// The last **Copy to…**: its receipt, the package it copied from
     /// and the tag (`<group>:<path>`), so **Remove from …** can follow.
@@ -249,14 +235,14 @@ fn short_name(app: &App, id: TagId) -> String {
     )
 }
 
-/// The account of `id` as `fit` has room for. `cache` holds the records
+/// The account of `id`. `cache` holds the records
 /// the page read this frame.
-pub fn body(ui: &Ui, app: &mut App, cache: &mut Cache, view: &mut View, id: TagId, fit: Fit, actions: &mut Vec<Action>) {
+pub fn body(ui: &Ui, app: &mut App, cache: &mut Cache, view: &mut View, id: TagId, actions: &mut Vec<Action>) {
     let mine: Vec<Record> = records(app, cache, Some(id), true).to_vec();
     let all: Vec<Record> = if view.all { records(app, cache, None, true).to_vec() } else { Vec::new() };
     let shown = if view.all { &all } else { &mine };
     let counts = Counts::of(shown);
-    filters(ui, view, Counts::of(&mine).not_clean() + Counts::of(&mine).saved, &counts, fit);
+    filters(ui, view, Counts::of(&mine).not_clean() + Counts::of(&mine).saved, &counts);
     tools(ui, app, view, id, &mine);
     checkpoints(ui, app, id);
     let rows: Vec<&Record> = shown.iter().filter(|r| view.only.is_none_or(|o| o.keeps(&r.state))).collect();
@@ -279,11 +265,11 @@ pub fn body(ui: &Ui, app: &mut App, cache: &mut Cache, view: &mut View, id: TagI
                 actions.push(Action::Navigate(NavAction::Go { tag: t, path: None, element: None }));
             }
             let group: Vec<&Record> = rows.iter().copied().filter(|r| r.addr.tag == t).collect();
-            if let Some(r) = table(ui, app, view, &group, fit) {
+            if let Some(r) = table(ui, app, &group) {
                 go = Some(r);
             }
         }
-    } else if let Some(r) = table(ui, app, view, &rows, fit) {
+    } else if let Some(r) = table(ui, app, &rows) {
         go = Some(r);
     }
     if let Some((tag, path)) = go {
@@ -292,23 +278,19 @@ pub fn body(ui: &Ui, app: &mut App, cache: &mut Cache, view: &mut View, id: TagI
 }
 
 /// The scope switch and one chip per state, each with its count.
-fn filters(ui: &Ui, view: &mut View, mine: usize, counts: &Counts, fit: Fit) {
+fn filters(ui: &Ui, view: &mut View, mine: usize, counts: &Counts) {
     let scope = [format!("This tag {mine}"), "All tags".to_owned()];
     let labels: Vec<&str> = scope.iter().map(String::as_str).collect();
     if let Some(i) = controls::segmented(ui, &labels, "changes-scope", usize::from(view.all)) {
         view.all = i == 1;
     }
-    if fit != Fit::Drawer {
-        ui.same_line();
-    }
+    ui.same_line();
     for (i, o) in Only::ALL.into_iter().enumerate() {
         let n = o.count(counts);
         if n == 0 && view.only != Some(o) {
             continue;
         }
-        if i > 0 || fit != Fit::Drawer {
-            ui.same_line();
-        }
+        ui.same_line();
         let on = view.only == Some(o);
         let kind = if on { theme::ButtonKind::Secondary } else { theme::ButtonKind::Ghost };
         if kind.draw(ui, format!("{} {n}###changes-only-{i}", o.word())) {
@@ -433,13 +415,10 @@ fn checkpoints(ui: &Ui, app: &mut App, id: TagId) {
     }
 }
 
-/// The rows as `fit` has room for. Answers the row clicked: its tag and
+/// The rows, every column. Answers the row clicked: its tag and
 /// path.
-fn table(ui: &Ui, app: &App, view: &mut View, rows: &[&Record], fit: Fit) -> Option<(TagId, String)> {
-    let columns: &[(&str, f32)] = match fit {
-        Fit::Drawer => &[("Field", 2.0), ("Draft", 1.0), ("State", 1.0)],
-        Fit::Lens | Fit::Pane => &[("Field", 2.4), ("Disc", 1.0), ("Saved", 1.0), ("Draft", 1.0), ("State", 1.4), ("Where", 1.0)],
-    };
+fn table(ui: &Ui, app: &App, rows: &[&Record]) -> Option<(TagId, String)> {
+    let columns: &[(&str, f32)] = &[("Field", 2.4), ("Disc", 1.0), ("Saved", 1.0), ("Draft", 1.0), ("State", 1.4), ("Where", 1.0)];
     let mut go = None;
     let id = format!("##changes-rows-{}", rows.first().map_or(0, |r| r.addr.tag.0));
     let Some(_t) = ui.begin_table_with_flags(&id, columns.len(), theme::table_flags()) else {
@@ -459,42 +438,18 @@ fn table(ui: &Ui, app: &App, view: &mut View, rows: &[&Record], fit: Fit) -> Opt
         ui.get_window_draw_list().add_rect([x - 4.0, y], [x - 2.0, y + h], mark(&r.state)).filled(true).build();
         let field = field_words(app, r);
         if ui.selectable_config(format!("{field}##row")).build() {
-            if fit == Fit::Drawer {
-                view.open = if view.open.as_deref() == Some(path.as_str()) { None } else { Some(path.clone()) };
-            }
             go = Some((r.addr.tag, path.clone()));
         }
         ui.set_item_tooltip(format!("{field}\n{path}"));
         let state = state_words(r);
-        match fit {
-            Fit::Drawer => {
-                ui.table_next_column();
-                ui.text(value_words(&r.draft));
-                ui.table_next_column();
-                ui.text_colored(mark(&r.state), &state);
-                if view.open.as_deref() == Some(path.as_str()) {
-                    ui.table_next_row();
-                    ui.table_next_column();
-                    ui.text_disabled(format!(
-                        "Disc {} \u{b7} Saved {} \u{b7} Draft {}",
-                        value_words(&r.disc),
-                        value_words(&r.saved),
-                        value_words(&r.draft)
-                    ));
-                    ui.text_disabled(where_words(r));
-                }
-            }
-            Fit::Lens | Fit::Pane => {
-                for v in [&r.disc, &r.saved, &r.draft] {
-                    ui.table_next_column();
-                    ui.text(value_words(v));
-                }
-                ui.table_next_column();
-                ui.text_colored(mark(&r.state), &state);
-                ui.table_next_column();
-                ui.text_disabled(where_words(r));
-            }
+        for v in [&r.disc, &r.saved, &r.draft] {
+            ui.table_next_column();
+            ui.text(value_words(v));
         }
+        ui.table_next_column();
+        ui.text_colored(mark(&r.state), &state);
+        ui.table_next_column();
+        ui.text_disabled(where_words(r));
     }
     go
 }
@@ -526,7 +481,7 @@ impl super::SecondPane for Beside {
             self.closed = true;
         }
         ui.set_item_tooltip("Give the room back to the form; the Changes lens keeps the list");
-        body(ui, app, &mut self.cache, &mut self.view, self.tag, Fit::Pane, actions);
+        body(ui, app, &mut self.cache, &mut self.view, self.tag, actions);
     }
 
     fn closed(&self) -> bool {

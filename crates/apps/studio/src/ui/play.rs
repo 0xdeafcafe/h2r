@@ -1052,14 +1052,14 @@ impl PlayUi {
     /// one way to resume. The settings API and this command both enable
     /// the regular at-rest launch path (`Play::drive_rest`).
     fn world_note(&mut self, ui: &Ui, app: &mut App, [x, y, w, h]: [f32; 4]) {
-        use super::controls::{EmptyAction, empty_view};
+        use super::controls::{EmptyAction, empty_card};
 
         // Every state draws a card, a loading line or the game's picture:
         // the World is never blank (docs/apps/studio/frame-world.md, "One World").
         let card = |glyph: &str, title: &str, hint: &str, cmd: Option<EmptyAction<'_>>| {
             let back = ui.cursor_screen_pos();
             ui.set_cursor_screen_pos([x, y]);
-            let clicked = empty_view(ui, [w, h], glyph, title, hint, cmd);
+            let clicked = empty_card(ui, [w, h], glyph, title, hint, cmd);
             ui.set_cursor_screen_pos(back);
             clicked
         };

@@ -37,17 +37,15 @@ pub struct Scroll {
 pub enum DrawerPart {
     Preview,
     Links,
-    Changes,
 }
 
 impl DrawerPart {
-    pub const ALL: [DrawerPart; 3] = [DrawerPart::Preview, DrawerPart::Links, DrawerPart::Changes];
+    pub const ALL: [DrawerPart; 2] = [DrawerPart::Preview, DrawerPart::Links];
 
     pub fn id(self) -> &'static str {
         match self {
             DrawerPart::Preview => "preview",
             DrawerPart::Links => "links",
-            DrawerPart::Changes => "changes",
         }
     }
 
@@ -55,7 +53,6 @@ impl DrawerPart {
         match self {
             DrawerPart::Preview => "Preview",
             DrawerPart::Links => "Links",
-            DrawerPart::Changes => "Changes",
         }
     }
 }

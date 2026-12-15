@@ -435,7 +435,7 @@ enum Work {
     /// `GET /v1/hoppers/clankers` (docs/live/bots/bots.md §8), as the first
     /// account signed in on this console.
     ClankerHoppers,
-    /// `GET /v1/rules/{hash}/ir`, as the first account signed in.
+    /// `GET /v1/game-types/{hash}/ir`, as the first account signed in.
     RulesIr(String),
     /// `GET /v1/variants?author=<xuid>`, the first signed-in account's.
     GameVariants,
@@ -759,7 +759,7 @@ impl Service {
     pub fn read_presence(&self, s: &Session) -> Result<Pending, u32> {
         self.submit(s, Work::ReadPresence)
     }
-    /// A rules IR blob by its full hash (`GET /v1/rules/{hash}/ir`).
+    /// A rules IR blob by its full hash (`GET /v1/game-types/{hash}/ir`).
     pub fn rules_ir(&self, s: &Session, hash: String) -> Result<Pending, u32> {
         self.submit(s, Work::RulesIr(hash))
     }

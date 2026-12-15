@@ -2,7 +2,7 @@
 // "Workbench"), loaded only by RulesEditor's dynamic import so Monaco is a
 // chunk of its own: the core editor (no bundled languages, one editor
 // worker), the `h2rules` language with its Monarch grammar, the providers
-// that ask `POST /v1/rules/ide` (quick fixes from its `actions` op and
+// that ask `POST /v1/game-types/ide` (quick fixes from its `actions` op and
 // rename from its `rename` op among them), the stats site's theme, and one editor
 // mounted at a time. Everything it computes is in ../lib/rulesIde.ts.
 

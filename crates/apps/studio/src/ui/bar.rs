@@ -283,7 +283,8 @@ fn live_label(app: &App) -> String {
 /// The Studio's one Live account (docs/apps/studio/agent-api/agent-api.md, "Live
 /// account"): the gamertag signed in, Sign out, or the gamertag and
 /// sign-in code that sign in. The Forge window's **Sign in to Live** opens
-/// it ([`crate::app::live_account::LiveAccount::open_menu`]).
+/// it ([`crate::app::live_account::LiveAccount::open_menu`]). A Live
+/// admin also gets **Playlists...**, which opens the Playlists page.
 fn live_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     const LIST: &str = "##bar-live-list";
     if std::mem::take(&mut app.live_account.open_menu) {
@@ -301,6 +302,25 @@ fn live_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
                 actions.push(Action::Live(crate::app::live_account::LiveAction::SignOut));
             }
             ui.set_item_tooltip("Forget this sign-in on this Mac");
+            // Playlists are a Live admin's tool: no row for anyone else.
+            if app.live_account.is_admin() {
+                let rows = [
+                    controls::MenuRow::Rule,
+                    controls::MenuRow::Item(
+                        MenuItem::new(
+                            "playlists",
+                            "bar-live-playlists",
+                            icon::LOG,
+                            "Playlists...",
+                            "The playlist file Live serves: maps and variants",
+                        )
+                        .current(app.page_key(app.front_page()) == "playlists"),
+                    ),
+                ];
+                if controls::rich_rows(ui, &rows, false).is_some() {
+                    actions.push(Action::OpenPage("playlists".into()));
+                }
+            }
         }
         None => {
             ui.set_next_item_width(220.0);

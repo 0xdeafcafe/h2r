@@ -170,7 +170,7 @@ The Workbench tab, top to bottom:
   meters and each handler's worst case, and **Capabilities** the
   lobby's words. The page checks as you type.
 - **Test.** No form: the server makes the matches up
-  (`POST /v1/rules/simulate`). One strip sets them up (`SimStrip`): the
+  (`POST /v1/game-types/simulate`). One strip sets them up (`SimStrip`): the
   players, 2 to 16, as a slider with a stepper; team play; and the seed
   with a die that rolls a new one (`rerolled`). The page plays 25
   matches by itself after each check and each change to the strip.

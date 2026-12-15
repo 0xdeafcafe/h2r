@@ -119,14 +119,15 @@ through `record_for` and reads it back.
 - **`.h2variant`.** `portable::from_script(ir, source)` (new) makes the
   bundle of a script's own variant: the record of the script, the
   script's name and `about` as the bundle's, and the script part.
-  `h2 variants from-script <file.rules> [--option KEY=VALUE]... [-o DIR]`
-  (new) writes it. `h2 variants port <input> --script FILE` keeps the
-  input's record settings and attaches the script; the block's extras are
-  the script's settings, not the input's. The IR must match its hash. `Bundle::integrity` accepts the declared engine or the script index, where the record names its script explicitly.
+  `h2 variants from-script <file.rules> [--preset NAME | --option KEY=VALUE...] [-o DIR]`
+  writes it, or a preset's ([rules-presets.md](../rules/rules-presets.md)).
+  `h2 variants port` and `h2 variants migrate` import a record as a preset
+  of its game type's `.rules` file; a preset's extras are its file's settings
+  and its own. The IR must match its hash. `Bundle::integrity` accepts the declared engine or the script index, where the record names its script explicitly.
 - **Live.** `bundle_for_script` (`crates/live/live-server/src/game_variants.rs`)
   builds its record with `record_for` in place of the bare stock record,
   and takes the description from `about` when the request gives none.
-  The script view of `/v1/rules` gains `scoring` (`script`, or `carrier` for a script with a `uses` line), `about`, `settings`
+  The script view of `/v1/game-types` gains `scoring` (`script`, or `carrier` for a script with a `uses` line), `about`, `settings`
   (name, label, value text) and `quick`, for the web's script and
   variant pages. Both homes serve the same fields; the parity suite
   covers them.

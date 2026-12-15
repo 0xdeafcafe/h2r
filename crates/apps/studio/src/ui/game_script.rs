@@ -132,10 +132,11 @@ fn take(data: &mut TextCallbackData<'_>, edit: &Edit) {
 }
 
 /// The game type page (docs/apps/studio/game-setup.md, "Game type page"):
-/// the lens switch, then the Script lens (this file's [`window`]), the
-/// Variants lens or the Map setup lens. Each lens saves on its own; the
-/// switch marks a lens with unsaved edits. The question a replacement of a
-/// changed script waits on is drawn here, over whichever lens shows.
+/// the lens switch, then the Rules lens (this file's [`window`]), the
+/// Presets lens or the Map setup lens. Rules and Presets are one file and
+/// save together; Map setup saves the map's own. The switch marks a lens
+/// with unsaved edits. The question a replacement of a changed script
+/// waits on is drawn here, over whichever lens shows.
 pub fn game_type_page(
     ui: &Ui,
     app: &mut App,
@@ -153,14 +154,14 @@ pub fn game_type_page(
     if let Some(i) = controls::segmented(ui, &labels, "game-type-lens", at) {
         actions.push(Action::GameSetup(SetupAction::Lens(Lens::ALL[i])));
     }
-    ui.set_item_tooltip("Script, Variants and Map setup each save on their own");
+    ui.set_item_tooltip("Rules and Presets are one file and save together; Map setup saves the map's own");
     ui.same_line();
     ui.text_disabled(theme::fit(ui, &app.rules.title, ui.content_region_avail()[0]));
     match lens {
-        Lens::Script => window(ui, app, fonts, dialogs),
-        Lens::Variants => {
+        Lens::Rules => window(ui, app, fonts, dialogs),
+        Lens::Presets => {
             app.rules.show = false;
-            crate::ui::game_setup::variants_lens(ui, app, st, actions);
+            crate::ui::game_presets::lens(ui, app, &mut st.presets, dialogs, actions);
         }
         Lens::MapSetup => {
             app.rules.show = false;

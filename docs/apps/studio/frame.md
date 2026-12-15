@@ -92,14 +92,14 @@ catalogue ──► menu bar (macOS NSMenu, or drawn in the window)
 | Menu | Holds |
 |---|---|
 | Studio | About, Hide, Hide Others, Show All, Quit |
-| File | New ▸ (picture, scenario from mesh, playlist files), Open ▸ (disc or map, maps folder, package, playlist file), Save, Close scenario, Import ▸, Export ▸ |
+| File | New ▸ (picture, scenario from mesh), Open ▸ (disc or map, maps folder, package), Save, Close scenario, Import ▸, Export ▸ |
 | Edit | Undo, Redo, Cut, Copy, Paste, Duplicate, Delete, Snap to ground, the two write rules. Edit follows the panel with the keys |
 | View | Frame scenario, Frame selection, Gizmo ▸, Snapping ▸, Halo 1 overlay, Environment, Review, Chat, Layout ▸ (Lock layout, Side panel, Side panel on the other edge, Reset layout: the fixed regions, as `layout.set` sets them), Panels ▸ (the side and drawer panels) |
 | Go | Command bar, Quick open, Get Started (Cmd+1), World, Back, Forward, Next and Previous tab |
 | Game | Play, Stop, Pause, Resume, Step, Edit, Preview in game, the game switches, Pending edits |
 | Window | Minimize, Zoom, Bring All to Front |
 | Help | Keyboard shortcuts |
-| Content (bar) | Scenario: Scenarios, New scenario, Forge, Lightmaps. Library: Tag library, Strings, Fonts, Captures. Game content: Game content (game types, scripts, variants, map variants and films), Game variants, Clips, Playlists, Skulls, Campaigns. Sources: Games, Imports |
+| Content (bar) | Scenario: Scenarios, New scenario, Forge, Lightmaps. Library: Tag library, Strings, Fonts, Captures. Game content: Game content (every game type, a row per `.rules` file), Game variants (Game content again: a game type's presets are on its page, under Presets), Clips, Skulls, Campaigns. Sources: Games, Imports |
 | Engine (bar) | Interface: UI, HUD, VR. Live game: Session, Rendering, Objects |
 
 Rules scripts, Firefight, Siege, cinematics and Place water are command
@@ -150,7 +150,7 @@ toggle.
 | Make, Image editor, Model editor, History, Clouds, Keyboard shortcuts, New picture, Generate lightmaps | `make`, `image-editor`, `model-editor`, `history`, `clouds`, `shortcuts`, `new-asset`, `generate-lightmaps` | its own page (`page:<key>`): the tool, under its page header ([Tool pages](#tool-pages)) |
 | VR, Captures, Packages, Strings, Fonts | `vr`, `films`, `packages`, `strings`, `fonts` | `bench` (full width), the link with its head |
 | UI, HUD | `ui`, `hud` | `bench`: their tool's document tab, open with no screen or HUD in it |
-| Playlists, Skulls, Campaigns, Game variants | `playlists`, `skulls`, `campaigns`, `game-variants` | `bench`: a tab of its own, open with nothing in it until it is closed |
+| Playlists, Skulls, Campaigns, Game content | `playlists`, `skulls`, `campaigns`, `game-content` | `bench`: a tab of its own, open with nothing in it until it is closed |
 | Game content | `game-content`, or `game-content:<kind>` for one kind of row (`variant`, `clip`, ...) | `bench`: the Game setup document's list (`game_setup.hub`). Closing it hides it, with no prompt |
 | The game type page | `rules`, or `game-type:<game type>` (`game-type:Slayer (built in)`) | `bench`: the script editor and its Script, Variants and Map setup lenses. One tab; another game type replaces the script through Save, Discard or Cancel (`App::rules_replace`) |
 | An item | `tag:<group>:<path>`, `package:`, `item:`, `voice:`, `forge:`, `film:<path>`, `shot:<path>`, `clip:<in>-<out>:<film>` | the tab or page the item opens in: a tag's tab, a Forge variant's, Captures for a film, a shot or a clip |
@@ -189,8 +189,8 @@ of each page; opening one that is open brings it forward.
 | Tools > Extract | `extract` | no map in front: the list says there is nothing to extract |
 | Content > Tag library | `tags` | the Tags home, indexing or empty |
 | Content > Strings, Fonts, Captures | `strings`, `fonts`, `films` | their own empty states |
-| Content > Skulls, Campaigns, Playlists; the command bar's Rules script editor | `skulls`, `campaigns`, `playlists`, `rules` | the tab opens empty and stays until it is closed |
-| Content > Game content, Game variants | `game-content`, `game-content:variant` | Game content, every row or only the variants |
+| Content > Skulls, Campaigns; Live > Playlists... (a Live admin's); the command bar's Rules script editor | `skulls`, `campaigns`, `playlists`, `rules` | the tab opens empty and stays until it is closed |
+| Content > Game content, Game variants | `game-content` | Game content, every row |
 | Help > Keyboard shortcuts (Cmd+/) | `shortcuts` | the table; Cmd+/ again, Escape or Close closes it |
 
 `home`, `world`, `scripts` and `cinematics` open the same way; World,
@@ -251,7 +251,7 @@ A tab's key stays the same for the tab's whole life (`App::doc_key`):
 | Tab | Key |
 |---|---|
 | The map | `world` |
-| A tool's document | its tool id: `playlists`, `ui`, `hud`, `voice`, `skulls`, `campaigns`, `game-variants`, `game-content`, `forge`, `package` |
+| A tool's document | its tool id: `playlists`, `ui`, `hud`, `voice`, `skulls`, `campaigns`, `game-content`, `forge`, `package` |
 | The game type page | `game-type:<game type>` while a game type is open, else `rules` |
 | A tag | `tag:<map>:<group>:<path>`, the map it was opened on |
 | A package item shown from its source | `source:<item id>`, so two packages' items of one name are two keys |
@@ -276,13 +276,10 @@ first. `shell.close {doc: "world"}` is refused; the scenario closes as
 `shell.close {doc: "map"}`. A setup tab asks first in the pending-edits
 list (Cancel, Discard, Save and close), named in it ("closing the Skulls tab"),
 about only the drafts the close leaves with no editor (`App::doc_edits`):
-a skull set's, a campaign's or a game variant's edits (`PendingEdit::Doc`),
-and on the game
-type page its script and its variant, a row each with its own Save and
-Review (`pending_edits::Draft`). The open game variant shows both in its
-own tab and in the game type page's Variants lens, so closing either one
-leaves it alone while the other is open. Discard puts back only the rows
-listed. Game content's tab only hides.
+a skull set's or a campaign's edits (`PendingEdit::Doc`), and on the game
+type page its file, rules and presets in one row with its own Save and
+Review (`pending_edits::Draft`). Discard puts back only the rows listed.
+Game content's tab only hides.
 
 **The check.** Each frame records the body it drew (`Frame::body_drawn`) and
 compares it with the description (`App::check_body`). A frame that draws

@@ -422,7 +422,6 @@ const NARROW_SIZES: [[f32; 2]; 2] = [[900.0, 640.0], [1280.0, 800.0]];
 fn game_setup_page(app: &mut App, page: &str) {
     use crate::app::game_setup::SetupAction;
     use crate::app::game_setup::campaign::CampaignEdit;
-    use crate::app::game_setup::game_variants::VariantsEdit;
     use crate::app::game_setup::skulls::SkullsEdit;
     let setup = |app: &mut App, a: SetupAction| app.dispatch(Action::GameSetup(a));
     let key = match page {
@@ -448,12 +447,6 @@ fn game_setup_page(app: &mut App, page: &str) {
             setup(app, SetupAction::Campaign(CampaignEdit::Select(Some(0))));
             "campaigns"
         }
-        // Nothing open: the form's one prompt.
-        "game-variants-empty" => "game-variants",
-        "game-variants" => {
-            setup(app, SetupAction::Variants(VariantsEdit::New(::variants::GameType::Slayer)));
-            "game-variants"
-        }
         other => panic!("no game setup page {other}"),
     };
     app.open_page(key).unwrap();
@@ -466,7 +459,7 @@ fn game_setup_page(app: &mut App, page: &str) {
 #[test]
 fn game_setup_pages_fit_their_panes_at_900_and_1280() {
     let tmp = Temp::new("ui-gate-game-setup");
-    let pages = ["playlists", "skulls", "campaigns", "game-variants-empty", "game-variants"];
+    let pages = ["playlists", "skulls", "campaigns"];
     let own = |window: &str| {
         let id = window_id(window);
         id.contains("playlists") || id.starts_with("game-setup")

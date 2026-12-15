@@ -22,6 +22,9 @@
       "include": "#settings-block"
     },
     {
+      "include": "#preset-block"
+    },
+    {
       "include": "#label-declaration"
     },
     {
@@ -197,6 +200,56 @@
         }
       },
       "name": "meta.settings.rules",
+      "patterns": [
+        {
+          "include": "#setting-lines"
+        }
+      ]
+    },
+    "preset-block": {
+      "comment": "preset \"Pro\" { about \"...\"; name = value }: a named variant of the game type. A line sets a setting, an option or setting_<n>, one a line or ; between them, as in the settings block.",
+      "begin": "^\\s*(preset)\\s+(\")((?:[^\"\\\\]|\\\\.)*)(\")\\s*(\\{)",
+      "beginCaptures": {
+        "1": {
+          "name": "keyword.other.declaration.rules"
+        },
+        "2": {
+          "name": "string.quoted.double.rules punctuation.definition.string.begin.rules"
+        },
+        "3": {
+          "name": "string.quoted.double.rules entity.name.preset.rules"
+        },
+        "4": {
+          "name": "string.quoted.double.rules punctuation.definition.string.end.rules"
+        },
+        "5": {
+          "name": "punctuation.section.braces.begin.rules"
+        }
+      },
+      "end": "\\}",
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.section.braces.end.rules"
+        }
+      },
+      "name": "meta.preset.rules",
+      "patterns": [
+        {
+          "comment": "about \"Fifty kills.\": the variant's description, where a line starts.",
+          "match": "(?:^|(?<=[{;]))\\s*(about)\\b(?=\\s*\")",
+          "captures": {
+            "1": {
+              "name": "keyword.other.declaration.rules"
+            }
+          }
+        },
+        {
+          "include": "#setting-lines"
+        }
+      ]
+    },
+    "setting-lines": {
+      "comment": "The name = value lines of the settings block and a preset. A bare name after = is a choice's (or an enum option's) value.",
       "patterns": [
         {
           "include": "#comment"

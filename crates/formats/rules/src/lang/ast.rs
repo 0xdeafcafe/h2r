@@ -26,6 +26,9 @@ pub struct Script {
     pub quick: Option<(Vec<(String, Pos)>, Pos)>,
     /// `settings { name = value ... }`.
     pub settings: Option<SettingsBlock>,
+    /// `preset "Pro" { ... }`, in order: the game type's named variants
+    /// (docs/formats/rules/rules-presets.md).
+    pub presets: Vec<PresetDecl>,
     pub requires: Vec<(String, Pos)>,
     /// `use "waves.rules"`: the module files the script names. The
     /// compile reads them first ([`super::modules`]), so a script that
@@ -67,6 +70,20 @@ pub struct WaypointDecl {
 pub struct SettingsBlock {
     pub lines: Vec<SettingLine>,
     pub pos: Pos,
+}
+
+/// `preset "Pro" { about "..."; name = value ... }`: one named variant of
+/// the game type. A line names a record setting of the table, a
+/// `setting_<n>` the table has no row for, or one of the script's
+/// options (docs/formats/rules/rules-presets.md).
+#[derive(Clone, Debug, PartialEq)]
+pub struct PresetDecl {
+    pub name: String,
+    pub about: Option<(String, Pos)>,
+    pub lines: Vec<SettingLine>,
+    pub pos: Pos,
+    /// The closing brace's position, for an editor that rewrites the block.
+    pub end: Pos,
 }
 
 /// One line of the `settings` block.

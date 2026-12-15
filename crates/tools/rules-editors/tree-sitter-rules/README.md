@@ -43,6 +43,7 @@ the reverse order, as Zed lets the last one win. Change both.
 Declarations: `header`, `type_declaration`, `teams_declaration`,
 `uses_declaration`, `use_declaration`, `points_declaration`, `about_declaration`,
 `quick_declaration`, `settings_declaration` (`setting`),
+`preset_declaration` (`preset_about`, `setting`),
 `requires_declaration` (`capability`),
 `option_declaration` (`range`), `palette_declaration`, `enum_declaration`,
 `var_declaration`, `table_declaration` (`table_column`, `table_row`),

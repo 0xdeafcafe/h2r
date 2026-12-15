@@ -131,6 +131,11 @@ impl ConsoleUi {
         self.focus = 3;
     }
 
+    #[cfg(test)]
+    pub(crate) fn fake_chat(&mut self, run: crate::app::rush_run::Runner, rush: std::path::PathBuf) {
+        self.chat = chat::Chat::with_runner_at(run, rush);
+    }
+
     /// Leave the Rush session running.
     pub fn close_chat(&mut self) {
         self.chat.close();
@@ -179,10 +184,18 @@ impl ConsoleUi {
         let _ = anchor;
         self.shell_focused = false;
         let key = key(scope);
-        let focus = self.focus > 0;
-        self.focus = self.focus.saturating_sub(1);
+        // Focusing a window closes the popups over it: a request made under
+        // the command bar (its Ask row opening the Agent panel) waits until
+        // the bar has closed.
+        let held = ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP);
+        let focus = self.focus > 0 && !held;
+        if !held {
+            self.focus = self.focus.saturating_sub(1);
+        }
         super::frame::pane(ui.window(key), dear_imgui_rs::WindowFlags::empty()).focused(focus).build(|| {
-            self.focus = 0;
+            if !held {
+                self.focus = 0;
+            }
             self.draw(ui, app, fonts);
         });
         self.terminal.end_hidden_drag(ui);

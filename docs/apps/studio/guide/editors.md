@@ -77,10 +77,10 @@ offer a specialised editor alongside **Tag data**, **Bytes**, **Live** and **Cha
 | Task | Where to work |
 |---|---|
 | Write level logic | **Scripts** lists the open map's [HaloScript definitions and globals](../rich-editors.md#scripts). |
-| Write multiplayer rules | The command bar's **Rules script editor** opens the [`.rules` editor](../rules-editor.md). **Game variants** configures a mode without changing its source. |
+| Write multiplayer rules | The command bar's **Rules script editor** opens the [`.rules` editor](../rules-editor.md). A game type's **Presets** lens sets named values of it without changing its rules, each exported as a `.h2variant` for a playlist or Live. |
 | Make waves or plan an assault | **Content → Game content** lists [Firefight and Siege](../game-setup.md#game-content) with their **Map setup**; the command bar's **Firefight** and **Siege** open their editors. **Test my waves** opens Forge, where **Test waves** starts the run. **Walk phases** checks Siege logic without playing the map. |
 | Place objects in a map variant | **Content → Forge**. Check the active variant before saving or playing. [Forge](../studio-flow.md) |
-| Organise games | **Content → Playlists**, **Skulls** or **Campaigns** for rotations, modifiers or mission order. [Variants and playlists](editor-guide-variants.md) |
+| Organise games | **Content → Skulls** or **Campaigns** for modifiers or mission order; a Live admin has **Live → Playlists...** for rotations. [Variants and playlists](editor-guide-variants.md) |
 | Run a map or compare setups | Use [Play setup](../editor-play.md) for sandbox and multiplayer loadout. The level's **Playtest** tab offers [readiness and runs](../playtest.md). |
 | Investigate a live problem | Under **Engine**, use **Session** for the game link, **Objects** for live entities, **Rendering** for passes and **Patches** for edits awaiting the game. [Real-time edits](../realtime-edits.md) |
 | Inspect a headset or a recording | **Engine → VR** for [poses and replay](../vr-editor.md). **Content → Films & Screenshots** for [recorded games](../films.md). |

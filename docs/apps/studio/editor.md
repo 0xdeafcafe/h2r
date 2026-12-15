@@ -118,6 +118,8 @@ no menu bar of its own: the menus are the system's
 - **Command bar** (Cmd/Ctrl+K, `ui/palette.rs`) searches the open tag's
   fields by name and value, then tags (`group:weap in:lockout` narrows
   them), packages, items, voices, maps, placements and commands.
+  Text that none of them names goes to the agent's conversation in the
+  Agent panel ([studio-chat.md](studio-chat.md#one-bar)).
   Cmd/Ctrl+P opens it in navigation mode. Keys: [studio-redesign.md](studio-redesign.md#the-shell),
   "Command bar".
 - **Go → Get Started** (Cmd+1) opens the start page. The strip below the global bar
@@ -503,7 +505,7 @@ studio crate only draws them and turns input into actions.
   and yaw/pitch/roll).
 - `crates/formats/variants`: the variant record, schema, saves and
   `VariantEditor` (state and commands; Studio reads the record for
-  playlist entries and `h2 variants port`).
+  playlist entries and `h2 variants port` imports it as a preset).
 - `crates/tools/hud-edit`: the HUD tool's logic (the `nhdt` layout and field
   tables, placement, the preview, checks, `HudSession`;
   [hud-editor.md](../../tools/hud-edit/hud-editor.md)).

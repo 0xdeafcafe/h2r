@@ -164,8 +164,11 @@ fn camera_points(ui: &Ui, tool: &CinematicsTool, filter: &str, actions: &mut Vec
 fn timeline(ui: &Ui, tool: &CinematicsTool, row: &Row, actions: &mut Vec<Action>) {
     let rows = tracks(&row.timeline);
     if rows.is_empty() {
+        // Nothing drawn, so the cursor stays put (a move with no item
+        // after it trips Dear ImGui's boundary assert).
         return;
     }
+    ui.set_cursor_pos(theme::space().window_padding);
     let origin = ui.cursor_screen_pos();
     let width = (ui.content_region_avail()[0] - LABELS - 8.0).max(64.0);
     let height = ROW * rows.len() as f32;
@@ -292,34 +295,99 @@ fn set_piece(ui: &Ui, tool: &CinematicsTool, actions: &mut Vec<Action>) {
         actions.push(Action::Cinematic(CinematicAction::Undo { redo: false }));
     }
 
-    // What the rows say, in words.
-    for a in &piece.actors {
-        let what = a
-            .cues
-            .iter()
-            .filter_map(|c| c.source.as_deref())
-            .collect::<Vec<_>>()
-            .join(", ");
-        controls::note(
-            ui,
-            &format!(
-                "{} ({}, schematic{}){}",
-                a.name,
-                a.kind.name(),
-                if a.placed.is_some() { ", placed" } else { "" },
-                if what.is_empty() { String::new() } else { format!(": {what}") },
-            ),
-            None,
-        );
+    // The actors as rows: the name, a chip for what it is shown as, and
+    // what it plays by its short name; the full paths are the tooltip.
+    for (i, a) in piece.actors.iter().enumerate() {
+        let sources: Vec<&str> = a.cues.iter().filter_map(|c| c.source.as_deref()).collect();
+        let mut shown: Vec<String> = Vec::new();
+        for s in &sources {
+            let short = words::short_source(s);
+            if !shown.contains(&short) {
+                shown.push(short);
+            }
+        }
+        let kind = a.kind.name();
+        let mut chips = vec![(kind, tracks_ui::badge(kind).1)];
+        if a.placed.is_some() {
+            chips.push(("placed", theme::DIM));
+        }
+        let mut tip = format!("{} \u{b7} {kind}, from the script (schematic){}", a.name, if a.placed.is_some() { "; placed in the scenario" } else { "" });
+        for s in &sources {
+            tip.push('\n');
+            tip.push_str(s);
+        }
+        piece_row(ui, &format!("##cine-piece-actor-{i}"), "", &a.name, &chips, &shown.join(", "), &tip);
     }
-    for l in &piece.lines {
+    for (i, l) in piece.lines.iter().enumerate() {
         // The call in words, from its arguments when the set piece has them.
         let said = match piece.calls.iter().find(|c| c.span == l.span) {
             Some(c) => words::call_words(&c.call, &c.args, c.ticks),
-            None => format!("{} {}", l.call, l.text.as_deref().or(l.sound.as_deref()).unwrap_or("")),
+            None => format!("{} {}", l.call, l.text.as_deref().or(l.sound.as_deref()).map(words::tag_leaf).unwrap_or("")),
         };
         let when = format!("{}{}", if l.after_open { "\u{2265}" } else { "" }, tl::timecode(l.tick));
-        controls::note(ui, &format!("{when}  {said}"), None);
+        let tip = l.sound.as_deref().or(l.text.as_deref()).map_or_else(|| said.clone(), |s| format!("{said}\n{s}"));
+        piece_row(ui, &format!("##cine-piece-line-{i}"), &when, &said, &[], "", &tip);
+    }
+}
+
+/// One row of the set piece: a time (or nothing), a name, chips, then a
+/// detail in the faint ink, cut to the row with `…`; the whole of it in
+/// the tooltip. `DENSE` tall across the pane.
+fn piece_row(ui: &Ui, id: &str, time: &str, name: &str, chips: &[(&str, [f32; 4])], detail: &str, tip: &str) {
+    let w = ui.content_region_avail()[0].max(60.0);
+    let at = ui.cursor_screen_pos();
+    ui.invisible_button(id, [w, DENSE]);
+    let hot = ui.is_item_hovered();
+    if hot && !tip.is_empty() {
+        ui.set_item_tooltip(tracks_ui::tip(tip));
+    }
+    let ty = at[1] + (DENSE - ui.text_line_height()) * 0.5;
+    let right = at[0] + w - 4.0;
+    {
+        let dl = ui.get_window_draw_list();
+        if hot {
+            dl.add_rect(at, [at[0] + w, at[1] + DENSE], theme::RAISED).filled(true).build();
+        }
+        let mut x = at[0] + 4.0;
+        if !time.is_empty() {
+            dl.add_text([x, ty], theme::FAINT, time);
+            x += TIME_W - 4.0;
+        }
+        let name = controls::fit_text(ui, name, (right - x).max(10.0));
+        dl.add_text([x, ty], theme::TEXT, &name);
+        x += ui.calc_text_size(&name)[0] + 8.0;
+        drop(dl);
+        let py = at[1] + ((DENSE - theme::pill_h()) * 0.5).round();
+        for (text, colour) in chips {
+            let pw = theme::caption_width(ui, text) + 2.0 * theme::BADGE_PAD;
+            if x + pw > right {
+                break;
+            }
+            x += theme::pill_at(ui, [x, py], *colour, text) + 6.0;
+        }
+        if !detail.is_empty() && right - x > 24.0 {
+            let shown = controls::fit_text(ui, detail, right - x);
+            ui.get_window_draw_list().add_text([x, ty], theme::FAINT, &shown);
+        }
+    }
+}
+
+/// Names as chips after a label, wrapping to the next line when one does
+/// not fit: the cutscene flags a scene names.
+fn chip_flow(ui: &Ui, label: &str, items: &[String]) {
+    ui.align_text_to_frame_padding();
+    ui.text_colored(theme::DIM, label);
+    let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
+    for item in items {
+        let w = theme::caption_width(ui, item) + 2.0 * theme::BADGE_PAD;
+        ui.same_line();
+        if ui.cursor_screen_pos()[0] + w > right {
+            ui.new_line();
+        }
+        theme::badge(ui, theme::TEXT, item);
+        if ui.is_item_hovered() {
+            ui.set_item_tooltip(format!("Cutscene flag {item}: a camera or an actor's animation is put at it"));
+        }
     }
 }
 
@@ -341,7 +409,7 @@ fn events(ui: &Ui, tool: &CinematicsTool, row: &Row, actions: &mut Vec<Action>) 
         }
         let said = words::call_words(&e.call, &e.args, e.ticks);
         if hot {
-            let raw = format!("({} {})", e.call, e.args.join(" "));
+            let raw = words::unescape(&format!("({} {})", e.call, e.args.join(" ")));
             let when = if e.after_open { "at least at " } else { "at " };
             ui.set_item_tooltip(tracks_ui::tip(&format!("{raw} \u{b7} {when}{}", clock(e.tick))));
         }
@@ -359,7 +427,7 @@ fn events(ui: &Ui, tool: &CinematicsTool, row: &Row, actions: &mut Vec<Action>) 
         dl.add_text([at[0] + TIME_W, ty], theme::TEXT, &shown);
     }
     if !row.flags.is_empty() {
-        controls::note(ui, &format!("Cutscene flags: {}", row.flags.join(", ")), None);
+        chip_flow(ui, "Cutscene flags", &row.flags);
     }
 }
 
@@ -403,6 +471,37 @@ fn game_said(ui: &Ui, tool: &CinematicsTool, actions: &mut Vec<Action>) {
     }
 }
 
+/// The band [`game_said`] draws in: across the top of `centre` (the room
+/// of the game picture), as tall as its wrapped text and its buttons.
+fn said_band(ui: &Ui, tool: &CinematicsTool, centre: [f32; 4], actions: &mut Vec<Action>) {
+    let Some(said) = &tool.game else { return };
+    if !has_room(centre) {
+        return;
+    }
+    let pad = theme::space().window_padding;
+    let wrap = (centre[2] - 2.0 * pad[0] - 12.0).max(40.0);
+    let line = ui.text_line_height_with_spacing();
+    let text = match said {
+        Ok(t) | Err(t) => words::sentence(t),
+    };
+    let body = ui.calc_text_size_with_opts(&text, false, wrap)[1];
+    let h = match said {
+        Ok(_) => body + 2.0 * pad[1],
+        Err(_) => line + body + 6.0 + theme::control_h() + 2.0 * pad[1] + 4.0,
+    }
+    .min(centre[3] * 0.5);
+    let at = [centre[0], centre[1]];
+    {
+        let dl = ui.get_window_draw_list();
+        dl.add_rect(at, [at[0] + centre[2], at[1] + h], theme::faded(theme::CANVAS, 0.94)).filled(true).build();
+        dl.add_line([at[0], at[1] + h], [at[0] + centre[2], at[1] + h], theme::RULE).build();
+    }
+    let _inset = ui.push_style_var(StyleVar::WindowPadding(pad));
+    theme::placed_pane(ui, "##cine-said", at, [centre[2], h], WindowFlags::NO_BACKGROUND, ChildFlags::ALWAYS_USE_WINDOW_PADDING, || {
+        game_said(ui, tool, actions)
+    });
+}
+
 /// The picked camera point's fields. The viewport's gizmo moves and turns
 /// the same point.
 fn point(ui: &Ui, tool: &CinematicsTool, actions: &mut Vec<Action>) {
@@ -441,9 +540,7 @@ fn point(ui: &Ui, tool: &CinematicsTool, actions: &mut Vec<Action>) {
             orientation: turned.then(|| degrees.map(f32::to_radians)),
         }));
     }
-    ui.text_disabled(
-        "A camera point has no field of view: the script's camera_set_field_of_view sets it.",
-    );
+    controls::note(ui, "A camera point has no field of view: the script's camera_set_field_of_view sets it.", Some(theme::FAINT));
 }
 
 // ---------------------------------------------------------------------
@@ -623,7 +720,7 @@ pub fn shot_facts(shot: &Shot) -> Facts {
             ("Start", clock(shot.start)),
             ("Length", clock(shot.ticks)),
             ("Cut style", CutStyle::of(shot).name().to_owned()),
-            ("Travel", shot.travel.map_or_else(|| "(not a number)".to_owned(), clock)),
+            ("Travel", shot.travel.map_or_else(|| "\u{2013}".to_owned(), clock)),
             ("Timing", timing(shot.open)),
         ],
     }
@@ -692,7 +789,18 @@ pub fn key_facts(recording: &str, channel: &str, key: &CKey, count: usize) -> Fa
 pub fn selected(app: &App, tracks: &[Lane]) -> Option<Facts> {
     let target = app.cinematics.picked.as_ref()?;
     match target {
-        Target::Shot(i, _) => Some(shot_facts(app.cinematics.piece()?.shots.get(*i)?)),
+        Target::Shot(i, _) => {
+            let tool = &app.cinematics;
+            let shot = tool.piece()?.shots.get(*i)?;
+            let mut f = shot_facts(shot);
+            // The BSP it plays in, known for the shot the playhead is in.
+            if let (Some((_, seen)), Some((_, name))) = (&tool.shot_seen, &tool.shot_bsp)
+                && *seen == shot.index
+            {
+                f.rows.push(("BSP", name.clone()));
+            }
+            Some(f)
+        }
         Target::Actor(name) => {
             let t = tracks.iter().find(|t| t.kind == LaneKind::Actor && t.name.eq_ignore_ascii_case(name))?;
             let mut f = actor_facts(t, curves_ui::seekable(app, t));
@@ -753,6 +861,9 @@ pub fn document(
             if has_room(r.stage) {
                 stage(ui, app, r.stage);
             }
+            // What the game said, over the top of the stage: on the page at
+            // every width, the inspector's column or not.
+            said_band(ui, &app.cinematics, r.centre, actions);
             // New cinematic's form covers the game view while it is open.
             if app.cinematics.authored.form.is_some() && has_room(r.centre) {
                 authored::form(ui, app, r.centre, actions);
@@ -829,10 +940,10 @@ fn keys(ui: &Ui, app: &App, lanes: Option<&[Lane]>, actions: &mut Vec<Action>) {
         return;
     }
     let tool = &app.cinematics;
-    let Some(row) = tool.row() else {
+    if tool.row().is_none() {
         return;
-    };
-    let (ticks, at, playing) = (row.timeline.ticks, tool.playhead, tool.preview.is_some());
+    }
+    let (ticks, at, playing) = (tool.length(), tool.playhead, tool.preview.is_some());
     let half = TICKS_PER_SECOND / 2;
     let once = |key| ui.is_key_pressed_with_repeat(key, false);
     if once(Key::Space) {
@@ -1023,7 +1134,7 @@ fn transport_bar(ui: &Ui, app: &App, lanes: Option<&[Lane]>, canvas: f32, action
     ui.set_cursor_pos([8.0, ((BAR_H - h) * 0.5).round()]);
     let row = tool.row();
     let off = row.is_none().then_some("Pick a scene");
-    let (ticks, at, playing) = (row.map_or(0, |r| r.timeline.ticks), tool.playhead, tool.preview.is_some());
+    let (ticks, at, playing) = (if row.is_some() { tool.length() } else { 0 }, tool.playhead, tool.preview.is_some());
     let span = tracks_ui::length(tool);
     let paired = app.pairing.published.as_ref().is_some_and(|s| s["state"] == "connected");
     // The stage shows a start that failed or a game that stopped, with its
@@ -1125,7 +1236,8 @@ fn transport_bar(ui: &Ui, app: &App, lanes: Option<&[Lane]>, canvas: f32, action
         }
         ui.same_line();
         let mut share = tl::zoom_share(tool.view.zoom, span, canvas);
-        let shown = tl::seconds((canvas / tool.view.zoom.max(1e-3)) as u32);
+        // No length until a cutscene's view is fitted (no scene shown).
+        let shown = if tool.view.ready() { tl::seconds((canvas / tool.view.zoom) as u32) } else { "-".to_owned() };
         let bar = theme::ValueBar { label: "Zoom", lo: 0.0, hi: 1.0, decimals: 2, unit: "" };
         if controls::value_bar_shown(ui, "doc-zoom", &mut share, zoom_w, bar, &shown) && tool.view.ready() {
             let mut v = tool.view;
@@ -1284,13 +1396,19 @@ fn timeline_pane(ui: &Ui, app: &App, lanes: Option<&[Lane]>, outline: bool, acti
     let tool = &app.cinematics;
     let Some(row) = tool.row() else {
         // New cinematic is the outline's, at its top: the timeline offers
-        // it only while the outline has no room to show.
-        let pad = theme::space().window_padding;
-        ui.set_cursor_pos(pad);
-        if !no_scenes(tool) {
+        // it only while the outline has no room to show. With no scenes
+        // and the outline shown the pane stays empty: the cursor moves only
+        // when an item follows, or Dear ImGui asserts that the move
+        // extends the pane.
+        let (empty, button) = (!no_scenes(tool), !outline);
+        if !empty && !button {
+            return;
+        }
+        ui.set_cursor_pos(theme::space().window_padding);
+        if empty {
             states::empty(ui, "Pick a scene in the outline");
         }
-        if !outline {
+        if button {
             authored::new_button(ui, app, "cine-new-timeline", actions);
         }
         return;
@@ -1298,32 +1416,53 @@ fn timeline_pane(ui: &Ui, app: &App, lanes: Option<&[Lane]>, outline: bool, acti
     super::cinematic_timeline::pump(ui, tool, actions);
     match lanes {
         Some(t) => super::cinematic_timeline::canvas(ui, app, t, actions),
-        None => {
-            ui.set_cursor_pos(theme::space().window_padding);
-            timeline(ui, tool, row, actions)
-        }
+        None => timeline(ui, tool, row, actions),
     }
 }
 
 /// Dense rows of `facts`: a label column and a value column, 22 points
 /// a row; an inferred timing in the warning colour.
 fn facts_table(ui: &Ui, f: &Facts) {
+    facts_grid(ui, f, &[], &mut |_| {});
+}
+
+/// The facts as a grid of rows, the label in its column and the value
+/// after it. A row named in `editable` draws `edit`'s controls in place of
+/// its value (a shot's cut style and travel), wrapping under the value's
+/// column when they do not fit; the row grows to hold them. A value with
+/// nothing to say (`-`) is a faint dash.
+fn facts_grid(ui: &Ui, f: &Facts, editable: &[&str], edit: &mut dyn FnMut(&str)) {
     theme::section(ui, &f.title);
     let w = ui.content_region_avail()[0].max(60.0);
     for (label, value) in &f.rows {
         let at = ui.cursor_screen_pos();
+        let ty = at[1] + (DENSE - ui.text_line_height()) * 0.5;
+        if editable.contains(label) {
+            ui.get_window_draw_list().add_text([at[0] + 8.0, ty], theme::DIM, label);
+            let pad = ((DENSE - theme::control_h()) * 0.5).max(1.0);
+            ui.set_cursor_screen_pos([at[0] + LABEL_W, at[1] + pad]);
+            ui.group(|| edit(label));
+            let bottom = (ui.item_rect_max()[1] + pad).max(at[1] + DENSE);
+            ui.get_window_draw_list().add_line([at[0], bottom], [at[0] + w, bottom], theme::RULE).build();
+            ui.set_cursor_screen_pos([at[0], bottom]);
+            ui.dummy([w, 0.0]);
+            continue;
+        }
         ui.dummy([w, DENSE]);
         let hot = ui.is_item_hovered();
         let dl = ui.get_window_draw_list();
-        let ty = at[1] + (DENSE - ui.text_line_height()) * 0.5;
         dl.add_text([at[0] + 8.0, ty], theme::DIM, label);
-        let shown = controls::fit_text(ui, value, (w - LABEL_W - 12.0).max(10.0));
-        let c = if *label == "Timing" && value.starts_with("inferred") { theme::WARN } else { theme::TEXT };
-        dl.add_text([at[0] + LABEL_W, ty], c, &shown);
-        dl.add_line([at[0], at[1] + DENSE], [at[0] + w, at[1] + DENSE], theme::RULE).build();
-        if hot && shown != *value {
-            ui.set_item_tooltip(value);
+        if matches!(value.as_str(), "-" | "\u{2013}" | "") {
+            dl.add_text([at[0] + LABEL_W, ty], theme::FAINT, "\u{2013}");
+        } else {
+            let shown = controls::fit_text(ui, value, (w - LABEL_W - 12.0).max(10.0));
+            let c = if *label == "Timing" && value.starts_with("inferred") { theme::WARN } else { theme::TEXT };
+            dl.add_text([at[0] + LABEL_W, ty], c, &shown);
+            if hot && shown != *value {
+                ui.set_item_tooltip(value);
+            }
         }
+        dl.add_line([at[0], at[1] + DENSE], [at[0] + w, at[1] + DENSE], theme::RULE).build();
     }
 }
 
@@ -1332,7 +1471,6 @@ fn facts_table(ui: &Ui, f: &Facts) {
 /// scene's shots and lines, and its script events in words.
 fn inspector(ui: &Ui, app: &App, lanes: &[Lane], actions: &mut Vec<Action>) {
     let tool = &app.cinematics;
-    game_said(ui, tool, actions);
     let item = selected(app, lanes);
     let key = curves_ui::selection_visible(app, lanes).then(|| curves_ui::picked_key(app)).flatten();
     if item.is_none() && key.is_none() && !no_scenes(tool) {
@@ -1340,7 +1478,15 @@ fn inspector(ui: &Ui, app: &App, lanes: &[Lane], actions: &mut Vec<Action>) {
         controls::note(ui, "Pick a shot, a call or a key on the timeline.", None);
     }
     if let Some(f) = &item {
-        facts_table(ui, f);
+        // A picked shot's cut style and travel edit in their rows.
+        match &tool.picked {
+            Some(Target::Shot(i, _)) => {
+                let i = *i;
+                let rows = super::cinematic_timeline::shot_editable(tool, i);
+                facts_grid(ui, f, &rows, &mut |label| super::cinematic_timeline::shot_edit(ui, tool, i, label, actions));
+            }
+            _ => facts_table(ui, f),
+        }
     }
     if let Some((recording, channel, k, count)) = &key {
         facts_table(ui, &key_facts(recording, channel, k, *count));

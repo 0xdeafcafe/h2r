@@ -198,7 +198,8 @@ fn form_drives_the_bars_and_says_when_the_tag_is_in_the_project() {
     let (mut app, mut api, weap) = weapon(&t);
     let page = call(&mut api, &mut app, m::TAG_FORM, json!({"tag": weap}));
     assert_eq!(page["path"], "");
-    assert_eq!((page["in_project"].clone(), page["chip"].clone()), (json!(false), Value::Null));
+    assert_eq!(page["in_project"], false);
+    assert!(page.get("chip").is_none(), "the head and the Changes tab say it, not a chip on the form");
     assert_eq!(page["notes"], json!([]));
     let bar = &page["blocks"][0];
     assert_eq!(page["blocks"].as_array().unwrap().len(), 1);
@@ -250,10 +251,7 @@ fn form_drives_the_bars_and_says_when_the_tag_is_in_the_project() {
     // The first edit brings the tag into the project, with nothing asked.
     call(&mut api, &mut app, m::TAG_SET, json!({"tag": weap, "path": "speed", "value": 4.0}));
     let edited = call(&mut api, &mut app, m::TAG_FORM, json!({"tag": weap}));
-    assert_eq!(
-        (edited["in_project"].clone(), edited["chip"].clone()),
-        (json!(true), json!("In project"))
-    );
+    assert_eq!(edited["in_project"], true);
     assert_eq!(app.edits.picker, None, "nothing was asked");
     app.dispatch(Action::Undo);
     let undone = call(&mut api, &mut app, m::TAG_FORM, json!({"tag": weap}));

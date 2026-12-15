@@ -35,6 +35,33 @@ pub struct Levels {
     pub duration_ms: u64,
     /// Samples at full scale (32767 or -32768; at or past ±1.0 for floats).
     pub clipped: usize,
+    /// Runs of [`CLIP_RUN`] or more samples of one channel in a row at
+    /// full scale: clipping a listener hears. A lone sample at full scale
+    /// is a codec's overshoot held at the rail (Xbox ADPCM clamps its
+    /// predictor there), not a clipped signal.
+    pub clip_runs: usize,
+}
+
+/// The samples in a row at full scale that make a clipped run.
+pub const CLIP_RUN: usize = 3;
+
+/// The runs of [`CLIP_RUN`] or more samples at full scale in one channel,
+/// `rail` saying of each interleaved sample whether it is at full scale.
+fn clip_runs(rail: impl Iterator<Item = bool>, channels: usize) -> usize {
+    let mut run = vec![0usize; channels.max(1)];
+    let mut runs = 0;
+    for (i, at) in rail.enumerate() {
+        let c = i % run.len();
+        if at {
+            run[c] += 1;
+            if run[c] == CLIP_RUN {
+                runs += 1;
+            }
+        } else {
+            run[c] = 0;
+        }
+    }
+    runs
 }
 
 fn db(power: f64) -> f64 {
@@ -113,16 +140,15 @@ fn k_weighting(rate: u32) -> [Biquad; 2] {
 pub fn measure(pcm: &[i16], channels: u16, rate: u32) -> Levels {
     let ch = usize::from(channels.max(1));
     let pcm = &pcm[..pcm.len() / ch * ch];
-    let clipped = pcm
-        .iter()
-        .filter(|&&s| s == i16::MAX || s == i16::MIN)
-        .count();
+    let rail = |s: &i16| *s == i16::MAX || *s == i16::MIN;
+    let clipped = pcm.iter().filter(|s| rail(*s)).count();
+    let runs = clip_runs(pcm.iter().map(rail), ch);
     levels(
         pcm.iter().map(|&s| f64::from(s) / 32768.0),
         pcm.len(),
         channels,
         rate,
-        clipped,
+        (clipped, runs),
     )
 }
 
@@ -132,12 +158,13 @@ pub fn measure_f32(samples: &[f32], channels: u16, rate: u32) -> Levels {
     let ch = usize::from(channels.max(1));
     let samples = &samples[..samples.len() / ch * ch];
     let clipped = samples.iter().filter(|s| s.abs() >= 1.0).count();
+    let runs = clip_runs(samples.iter().map(|s| s.abs() >= 1.0), ch);
     levels(
         samples.iter().map(|&s| f64::from(s)),
         samples.len(),
         channels,
         rate,
-        clipped,
+        (clipped, runs),
     )
 }
 
@@ -147,7 +174,7 @@ fn levels(
     len: usize,
     channels: u16,
     rate: u32,
-    clipped: usize,
+    (clipped, clip_runs): (usize, usize),
 ) -> Levels {
     let ch = usize::from(channels.max(1));
     let frames = len / ch;
@@ -184,6 +211,7 @@ fn levels(
         channels,
         duration_ms: frames as u64 * 1000 / u64::from(rate.max(1)),
         clipped,
+        clip_runs,
     }
 }
 
@@ -295,7 +323,16 @@ mod tests {
         // A trailing half frame is left out.
         assert_eq!(measure_f32(&[0.5, 0.5, 0.5], 2, 48_000).frames, 1);
         let hot = measure_f32(&[1.0, -1.0, 0.5, 1.2], 2, 48_000);
-        assert_eq!(hot.clipped, 3);
+        assert_eq!((hot.clipped, hot.clip_runs), (3, 0), "three at full scale, none three in a row in one channel");
+        // A codec's lone sample at the rail is no clipped run; three in a
+        // row in one channel are, the other channel's samples between them.
+        let mut pcm = vec![0i16; 40];
+        pcm[2] = i16::MAX;
+        for f in 10..14 {
+            pcm[f * 2] = i16::MIN;
+        }
+        let l = measure(&pcm, 2, 48_000);
+        assert_eq!((l.clipped, l.clip_runs), (5, 1));
         assert_eq!(round1(-6.0206), -6.0);
     }
 }

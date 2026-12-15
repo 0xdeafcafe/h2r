@@ -55,7 +55,7 @@ state it names to get past it.
 | Socket | What it is |
 |---|---|
 | Ordinary (`studio.sock`, no binding token) | the owner's own API: your calls run with the owner's authority, subject to each handler's own refusals. This is a repo session |
-| Chat (`studio-chat.sock`: `$H2_STUDIO` in Studio's Chat) | the Chat's Rush session: the owner's whole API, but the owner's verdicts (section 4) answer `REFUSED` with `data.why: owner_only`. Say each refusal and each pending review in your reply ([studio-chat.md](../../../docs/apps/studio/studio-chat.md)) |
+| Chat (`studio-chat.sock`: `$H2_STUDIO` in Studio's Chat) | the Chat's Rush session: the owner's whole API, but the owner's verdicts (section 4) answer `REFUSED` with `data.why: owner_only`. `shell.command` (the owner's command bar, whose text comes to you) answers `REFUSED` with `data.why: owner_bar`: call `command.run` or the method itself. The owner's messages arrive from that bar as ordinary turns Say each refusal and each pending review in your reply ([studio-chat.md](../../../docs/apps/studio/studio-chat.md)) |
 | Bound (the Studio Agent panel's session) | a scoped session: a project, a mode (Ask, Edit, Auto) and held calls. The session's environment carries the grant; never print it, write it to a file or put it in a report |
 
 In a bound session a call outside the project, or a game start, can

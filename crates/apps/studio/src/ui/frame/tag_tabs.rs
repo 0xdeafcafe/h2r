@@ -155,12 +155,14 @@ impl Studio {
         right -= FOLD + GAP;
         let st = &mut self.tags;
         let form = tab == "data" || (tab != "bytes" && tab != "live" && tab != "changes" && kind.is_some_and(|k| k.rich.is_some()));
-        let drawer = (form && width < sheet::WIDE && id.is_some()).then(|| sheet::drawer::counts(app, st, &Address::tag(key), id));
+        let drawer = (form && width < sheet::WIDE && id.is_some()).then(|| sheet::drawer::counts(app, st, &Address::tag(key)));
         if let Some(labels) = &drawer {
-            let w = sheet::drawer::width(ui, labels);
-            right -= w;
+            // The words where they stand clear of the tabs, else the icons.
+            let tabs_end = x - TAB_GAP * 0.5 + GAP;
+            let icons = right - sheet::drawer::width(ui, labels, false) < tabs_end;
+            right -= sheet::drawer::width(ui, labels, icons);
             ui.set_cursor_screen_pos([right, control_y]);
-            sheet::drawer::buttons(ui, app, labels);
+            sheet::drawer::buttons(ui, app, labels, icons, key.group.0 == *b"snd!");
             right -= GAP;
         }
         if let Some(k) = kind.filter(|k| tab == k.id && !k.views.is_empty()) {

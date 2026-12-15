@@ -225,8 +225,8 @@ What goes through actions, from both sides:
 | Drop a source file on a package | `DropFile {file, package}` | a WAV, a PNG or a model YAML dropped on the window: the package is the one the Browser's Packages root shows or has selected, else the edit target | `asset.drop` |
 | Where used, Show edits | `WhereUsed {asset}`, `ShowEdits {asset}`, `ClearBrowse` | a Browser row's menu, the header's **Links** menu, the Browser view's **Clear** | `asset.where_used`, `asset.edits` |
 | A Forge map variant's field, its things, its save | `Forge(ForgeAction::{Set, Place, PlaceMarker, Move, Rotate, SetProperty, Delete, Export, Refresh, Play, Save, Select})`, `UndoDoc(Doc::Forge)`, `RedoDoc(Doc::Forge)` | the Forge variant window's field boxes, rows, Delete and Start in Forge, the header's Undo, Redo and Save | `forge.variant.set`, `forge.variant.place`, `forge.variant.move`, `forge.variant.rotate`, `forge.variant.delete`, `forge.export`, `game.start {forge}`, `forge.variant.save`, `doc.undo`, `doc.redo` |
-| The Live account and a variant's upload | `Live(LiveAction::{SignIn, SignOut, Menu})`, `Forge(ForgeAction::{Preview, Upload})` | the bar's Live menu (**Account** signed out, your gamertag signed in; sign-in boxes, **Sign out**), the Forge variant window's **Sign in to Live**, **Preview** and **Upload to Live** | `live.sign_in`, `live.sign_out`, `forge.upload`, `live.status` |
-| Command bar | Document, placement, scope and panel navigation, menu commands and registered API actions | Cmd/Ctrl+K, Cmd/Ctrl+P for destinations | `command.list`, `command.run` |
+| The Live account and a variant's upload | `Live(LiveAction::{SignIn, SignOut, Menu})`, `Forge(ForgeAction::{Preview, Upload})` | the bar's Live menu (**Account** signed out, your gamertag signed in; sign-in boxes, **Sign out**, and **Playlists...** for a Live admin), the Forge variant window's **Sign in to Live**, **Preview** and **Upload to Live** | `live.sign_in`, `live.sign_out`, `forge.upload`, `live.status` |
+| Command bar | Document, placement, scope and panel navigation, menu commands and registered API actions; what matches nothing goes to the agent | Cmd/Ctrl+K, Cmd/Ctrl+P for destinations, the Agent panel's row | `command.list`, `command.run`, `shell.command` |
 | Playlist edits | `EditPlaylist(PlaylistEdit)`, `SetEntryVariant` | the title and description fields, the table's row buttons, weights, Add, the unused slot's "Make a … playlist" buttons and "Remove playlist" apply the same `PlaylistEdit`s | `playlist.set`, `playlist.entry`, `playlist.entry_variant` |
 | UI screens | `UiPick`, `UiPress`, `UiBrowse` | the UI Screens tool | `ui.pick`, `ui.press`, `ui.select_folder` |
 | UI screen edits | `UiEdit(EditAction)`, `UndoIn(UiScreens)`, `RedoIn(UiScreens)` | the UI Screens tool's canvas drags, handles, nudges, inline text, Selected section and Save | `ui.select`, `ui.move`, `ui.set_rect`, `ui.set_text`, `ui.hide`, `ui.duplicate`, `ui.set_string`, `ui.revert`, `ui.undo`, `ui.redo`, `ui.save` |
@@ -296,7 +296,7 @@ Each tab has its own undo stack:
 | `shell.focus {doc}` | brings a tab forward: its document shows in its editor. `tab` names the same as `doc`, as in `shell.front` and `shell.close` |
 | `shell.close {doc, discard?}` | closes a tab: a tool's document closes (`UNSAVED` over edits unless `discard`), a tag's tab closes keeping its edits. Closing the front tab brings forward the most recently used tab left open, then World, then Home; a tab behind the front, or any tab while Home is in front, closes without moving the front. `world` is refused (`REFUSED`): World is pinned, and the scenario closes as `map`. `tab` names the same as `doc`. A link page's key (`session`, `devices`, `films`, ...) as `doc`, `tab` or `page` takes the page out of the strip, as its **Close page** does, and the page under it shows again; the answer is `closed`, `page` (the key in front) and `frame` |
 
-A tab's id is one form: a tool document's name (`map`, `variant`, `playlists`, `skulls`, `campaigns`, `game-variants`, `game-content`), `voice:<id>`, `item:<package>:<n>` or a tag's `group:path`; its `title` is what the tab says (`Game variants`).
+A tab's id is one form: a tool document's name (`map`, `variant`, `playlists`, `skulls`, `campaigns`, `game-content`), `voice:<id>`, `item:<package>:<n>` or a tag's `group:path`; its `title` is what the tab says (`Game content`).
 
 On a private serve session, `shell.capture {"components":"compact","size":[900,640]}`
 draws a sample of the native controls without opening a document. Use
@@ -362,8 +362,9 @@ Cmd/Ctrl+K opens the command bar. Cmd/Ctrl+P opens the same bar in destination m
 | Method | Input and result |
 |---|---|
 | `shell.dialog {id:"play-setup"}` | Open the current map's [Play setup](../playtest.md#play-setup) in World or Playtest. `game.settings` changes the choices. |
-| `shell.dialog {id:"command-bar", fields:{query?,mode?}}` | Opens Cmd+K with a query in `all` or `open` mode. No result runs. Use `shell.capture` to inspect it and `open:false` to close it. |
-| `command.list` | Pass `query`, optional `mode` (`all` or `open`) and `limit` (default 80, max 500). Each row in `entries` has an `id`, `kind`, `label`, preview `detail`, `shortcut`, `enabled` and argument `fields` with name, shape, required flag and example. With a tag open (the Tags tool or a tag document in front) and a query, the tag's fields come first, at most `limit`, best match first (`tag.find`'s `ranked`): `kind` `field` and a `field` object `{tag, crumbs, value, type, path, on, matched}`. Running one calls `tag.view {tag, field}`; a browsed map's tag opens through the Disc browser. `=` lists only fields, by value. Registered API actions are `kind` `method` (`method:<name>` ids), listed with the menus' commands under `>` and in their own last section of the bar. In `open` mode (Go to) commands are left out, except a menu command whose label is the query exactly, which comes first ("Save" lists File > Save). |
+| `shell.dialog {id:"command-bar", fields:{query?,mode?}}` | Opens Cmd+K with a query in `all` or `open` mode, or `agent` (as the Agent panel opens it: `all` with the Ask row first). No result runs and nothing is sent. Use `shell.capture` to inspect it and `open:false` to close it. |
+| `shell.command {text}` | The bar's Enter on `text` ([studio-chat.md](../studio-chat.md#one-bar), `api/command.rs` `route`): lists it as the bar does (`command.list`, mode `all`) and runs the first row when it names the text, each word in its label or shortcut, a destination's place (a tag's path) or a field's crumbs and value, or when the text has a `>` `#` `@` `:` `=` prefix; answers `{ran, label, kind, result}` (`ran` the row's id, `result` `command.run`'s). Anything else goes to the agent, the Chat's session in the Agent panel, as the bar's Ask row sends it (`App::send_to_agent`): a session is named first when there is none, the text queued and the Agent panel opened; answers `{sent: {session, short, new, queued, panel: "agent"}}`. The window's Chat sends it once its session runs and the reply shows in the Agent panel. A command's description never counts as naming, so a sentence goes to the agent. Empty text is `INVALID_PARAMS`; `REFUSED` with `data.why` `needs_you` while the agent waits on a question in Rush view, and for the Chat's own socket (`owner_bar`). |
+| `command.list` | Pass `query`, optional `mode` (`all` or `open`) and `limit` (default 80, max 500). Each row in `entries` has an `id`, `kind`, `label`, preview `detail`, `shortcut`, `enabled` and argument `fields` with name, shape, required flag and example. With a tag open (the Tags tool or a tag document in front) and a query, the tag's fields come first, at most `limit`, best match first (`tag.find`'s `ranked`): `kind` `field` and a `field` object `{tag, crumbs, value, type, path, on, matched}`. Running one calls `tag.view {tag, field}`; a browsed map's tag opens through the Disc browser. `=` lists only fields, by value. Registered API actions are `kind` `method` (`method:<name>` ids), listed with the menus' commands under `>` and in their own last section of the bar. A query of several words lists a row (other than a field or a tag) only when each word starts a word of its label, detail or shortcut; one word matches by letters. The Chat's `command.run` of a row whose method is an owner's verdict is `REFUSED` (`why: owner_only`) as the method itself would be. In `open` mode (Go to) commands are left out, except a menu command whose label is the query exactly, which comes first ("Save" lists File > Save). |
 | `command.run` | Pass the selected `id`, original `query` and `mode`, and the form's typed values in `params`. The reply wraps the target's answer in `result`; validation and unsaved-edit errors propagate. |
 | `shell.panel` | The footer ids `console`, `problems`, `jobs`, `patches` and `review` open their drawers in the current scope; `imports` opens the Imports page ([imports.md](../imports.md)). Pass another `panel` id to show its layout and focus its dock tab (`chat` opens the Console's Chat). The panels that are the open scenario's own tabs (`outliner`, `scripts`, `playtest`, `cinematics`) choose that tab, and are `REFUSED` with no scenario open. Returns `{panel, scope}`. |
 | `shell.menus` | Lists the command catalogue ([frame.md](../frame.md#menus)) as `{items: [{id, menu, group?, label, explain, shortcut, kind, enabled, why?, current, methods?}]}`, in menu order: the menu bar's menus, then Content, Engine, Devices, Account and the command bar's own rows (`menu` "Command bar"). `kind` is `window` (queued for the window's next frame; its `why` is the one the window reported), `bar` (runs at once) or `method` (an agent-only row naming its calls in `methods`). `why` is null while an item can run and says why it is off otherwise: the same words as its tooltip in the menus and the command bar, so every off item has one. `current` marks the row whose page is in front. `menu` filters by a word of the menu's name, `match` by id or label. Cut, Copy, Paste and the system's items are not listed. |
@@ -625,9 +626,9 @@ error or answer. Code: `app/live_account.rs`, `api/live_account.rs`,
 
 | Method | Params | Answers |
 |---|---|---|
-| `live.status` | none | `{signed_in, gamertag?, xuid?, server?, busy}` |
+| `live.status` | none | `{signed_in, gamertag?, xuid?, server?, admin, busy}`; `admin` is whether Live counts the account one of its admins |
 | `live.sign_in` | `{gamertag, code, server?}` | the status; REFUSED with Live's reason (a wrong code, no such gamertag, Live unreachable) |
-| `live.sign_out` | none | `{signed_in: false, busy}`; removes the key from the Keychain, and is no error when signed out |
+| `live.sign_out` | none | `{signed_in: false, busy}`; `admin` goes false; removes the key from the Keychain, and is no error when signed out |
 | `forge.upload` | `{preview?}`: a PNG path, at most 512 KB | `{id, name, created, gamertag, document_url}` |
 
 `forge.upload` sends the open variant in its play form (without the
@@ -646,6 +647,16 @@ session's kit) and the picture.
   opens the menu (`LiveAction::Menu`, `ForgeAction::{Preview, Upload}`). A click runs
   on a thread, except Preview, which draws on the UI thread; its line shows
   under the header.
+- Whether the account is one of Live's admins is Live's `admin` on its
+  account read (`GET /v1/accounts/{gamertag}`,
+  [live-admin.md](../../../live/live-server/admin/live-admin.md#1-the-admin-role)),
+  asked at sign-in and once a run for a sign-in kept in the Keychain
+  (`LiveAccount::is_admin`, `LiveAccount::admin_now`). A read Live cannot
+  answer counts as not an admin.
+- Playlists are a Live admin's tool. For an admin the Live menu holds
+  **Playlists...**, which opens the Playlists page; nobody else sees the
+  row. Every `playlist.*` call by anyone else is `REFUSED` with
+  `data: {scope: "live", why: "not_admin", method}` (`api/playlists.rs`).
 - The owner signs in and out of Live; an agent signs in only with a code the
   owner gives it.
 

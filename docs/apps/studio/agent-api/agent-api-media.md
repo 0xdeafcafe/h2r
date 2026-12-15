@@ -548,8 +548,11 @@ the loudest is the one compared. It answers:
 - `levels`: `peak_dbfs` (the largest sample, full scale 32768),
   `rms_dbfs` (every sample of every channel), `lufs` (integrated
   loudness), `max_momentary_lufs` (the loudest 400 ms block),
-  `duration_ms`, `clipped` (samples at 32767 or -32768), `frames`,
-  `rate`, `channels`. Levels are to one decimal place; silence is -120.
+  `duration_ms`, `clipped` (samples at 32767 or -32768), `clip_runs`
+  (runs of three or more in a row in one channel: clipping that is
+  heard, where a lone sample at the rail is Xbox ADPCM's clamped
+  overshoot, `audio::meter::CLIP_RUN`), `frames`, `rate`, `channels`.
+  Levels are to one decimal place; silence is -120.
 - `reference`: the open map's `snd!` tags of the same class (the
   header's `+2` byte, unnamed: [sound.md](../../../formats/tags/sound.md)), or of
   every class for a clip or file, or of `class`. Up to `limit` (default

@@ -33,7 +33,7 @@ pub(crate) static INDEX: Index = Index {
                 ("agent CALL", "call a running game's agent API"),
                 ("studio [CALL]", "open Studio and prepare the game, or send a call to a running editor"),
                 ("rules", "write, check and run game type scripts"),
-                ("variants", "make .h2variant files from records, saves or scripts"),
+                ("variants", "import variants as game type presets; export a preset"),
                 ("forge build|check|looks", "build, check or list Forge maps"),
                 ("package prepare|check|build", "convert, check and apply content packages"),
                 ("testmap MAP SCRIPT", "write a test map from a JSON edit script"),

@@ -1,6 +1,6 @@
 //! Scenarios: a script run over a recorded list of events on the
 //! [`FakeGame`], with no game. `h2 rules run` reads the JSON form here;
-//! Live's `/v1/rules/run` builds a [`crate::workbench::Scenario`]. Both
+//! Live's `/v1/game-types/run` builds a [`crate::workbench::Scenario`]. Both
 //! step every tick through [`step`] over the same game model
 //! ([`FakeGame::apply`]), so a scenario plays the same in either.
 //! See `docs/formats/rules/rules-engine.md`, "Tooling".
