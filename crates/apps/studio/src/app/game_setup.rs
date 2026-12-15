@@ -20,6 +20,7 @@ pub mod game_type;
 pub mod firefight;
 pub mod siege;
 pub mod skulls;
+pub mod steps;
 pub mod variant_doc;
 pub mod game_variants;
 
@@ -693,7 +694,9 @@ mod tests {
 
     /// Review #11 and #12: Remove can be undone, the whole mission back in
     /// its place, by the page's Undo Remove and by Edit > Undo; an untouched
-    /// campaign has nothing to save.
+    /// campaign has nothing to save. Every edit of the campaign is a step
+    /// of its own history (blind-5 ux #5), so Undo walks back to the
+    /// untouched campaign and Redo forward again.
     #[test]
     fn a_removed_mission_comes_back_and_an_untouched_campaign_is_clean() {
         let mut app = crate::App::new();
@@ -713,10 +716,22 @@ mod tests {
         assert_eq!(app.game_setup.campaign.selected, Some(1));
         campaign(&mut app, CampaignEdit::Remove(1));
         assert_eq!(app.front_page(), crate::app::shell::Page::Doc(crate::app::Doc::Campaigns));
-        assert_eq!(app.edit_owner(true), Some(crate::app::edit_owner::EditOwner::Campaign));
+        let campaigns = crate::app::edit_owner::EditOwner::Doc(crate::app::Doc::Campaigns);
+        assert_eq!(app.edit_owner(true), Some(campaigns));
+        assert_eq!(app.edit_menu_text(true), "Undo in My campaign");
         app.edit_run(true);
-        assert_eq!(app.game_setup.campaign.missions, before, "Edit > Undo is the page's Undo Remove");
-        assert_eq!(app.edit_owner(true), None, "nothing left to put back");
+        assert_eq!(app.game_setup.campaign.missions, before, "Edit > Undo takes the Remove back");
+        for _ in 0..6 {
+            assert_eq!(app.edit_owner(true), Some(campaigns));
+            app.edit_run(true);
+        }
+        assert_eq!(app.edit_owner(true), None, "the three Adds, the Set and a Remove pair went back");
+        assert!(app.game_setup.campaign.missions.is_empty() && !app.game_setup.campaign.dirty());
+        for _ in 0..7 {
+            app.edit_run(false);
+        }
+        assert_eq!(app.edit_owner(false), None);
+        assert_eq!(app.game_setup.campaign.missions.len(), 2, "Redo replays up to the last Remove");
     }
 
     /// Review #9 and journey #2: 40 typed in a number field and Save

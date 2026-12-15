@@ -742,11 +742,15 @@ impl App {
     pub(super) fn discard_doc_edits(&mut self, doc: Doc) {
         let setup = &mut self.game_setup;
         match doc {
-            Doc::Skulls => setup.skulls.set = setup.skulls.saved.clone(),
+            Doc::Skulls => {
+                setup.skulls.set = setup.skulls.saved.clone();
+                setup.skulls.steps = Default::default();
+            }
             Doc::Campaigns => match setup.campaign.saved.clone() {
                 Some((info, missions)) => {
                     setup.campaign.info = info;
                     setup.campaign.missions = missions;
+                    setup.campaign.steps = Default::default();
                 }
                 None => setup.campaign = Default::default(),
             },
@@ -801,8 +805,17 @@ impl App {
             Doc::GameVariants => {
                 self.game_setup.variants.editor().map_or((false, false), |e| (e.can_undo(), e.can_redo()))
             }
+            // The skull set's and the campaign's own histories.
+            Doc::Skulls => {
+                let s = &self.game_setup.skulls.steps;
+                (s.can_undo(), s.can_redo())
+            }
+            Doc::Campaigns => {
+                let s = &self.game_setup.campaign.steps;
+                (s.can_undo(), s.can_redo())
+            }
             // A voice's lines are rows: Remove takes one away.
-            Doc::Voice | Doc::Package | Doc::Skulls | Doc::Campaigns | Doc::GameContent => (false, false),
+            Doc::Voice | Doc::Package | Doc::GameContent => (false, false),
             // Each field edit is a step of the variant's own stack.
             Doc::Forge => self
                 .forge_variants
@@ -1494,8 +1507,16 @@ impl App {
             }
             return;
         }
-        if matches!(doc, Doc::Skulls | Doc::Campaigns | Doc::GameContent) {
-            return self.info("game setup edits have no undo: change the value back");
+        if matches!(doc, Doc::Skulls | Doc::Campaigns) {
+            let setup = &mut self.game_setup;
+            let done = if doc == Doc::Skulls { setup.skulls.step(undo) } else { setup.campaign.step(undo) };
+            if !done {
+                self.edit_nothing(undo);
+            }
+            return;
+        }
+        if doc == Doc::GameContent {
+            return self.info("Game content edits nothing of its own: its rows open their editors");
         }
         if doc == Doc::Voice {
             return self.info("a voice's lines are rows: Remove takes one away");
@@ -1526,15 +1547,19 @@ impl App {
 
     /// The document whose undo stack Undo and Redo take: the tab in front
     /// while the Tags tool shows it (a camera track's: its editor's), the
-    /// bitmap on the Textures canvas (its tab or not), or the Game variants
-    /// tab in front (the open variant's); else none (the tool's own).
+    /// bitmap on the Textures canvas (its tab or not), or a tab drawn over
+    /// the Engine bench in front (Game variants: the open variant's; Skulls
+    /// and Campaigns: their own histories); else none (the tool's own).
     pub(super) fn undo_target(&self) -> Option<Doc> {
         match self.tool {
             ToolKind::Tags => self.tabs.front().filter(|&d| self.shows(d, ToolKind::Tags)),
+            // A document drawn over the Engine bench (Skulls, Campaigns,
+            // Game variants, the game type page, Game content) is its own
+            // stack, never the playlist's behind it.
             ToolKind::Playlists => self
                 .tabs
                 .front()
-                .filter(|&d| d == Doc::GameVariants),
+                .filter(|&d| d != Doc::Playlists && d.holder() == Some(ToolKind::Playlists)),
             ToolKind::Textures => self.textures.selected.map(Doc::Tag),
             _ => None,
         }

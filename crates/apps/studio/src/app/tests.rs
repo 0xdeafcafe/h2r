@@ -526,6 +526,52 @@ fn quitting_asks_about_each_tool_with_unsaved_edits() {
     assert!(app.pending().is_none() && app.should_quit());
 }
 
+/// Blind-5 ux #5: Undo on the Skulls page takes the skull set's newest
+/// edit, never the playlist edit behind the page; with the set's history
+/// spent it reaches the playlist, names it and brings it forward. A set
+/// holding an edit it has no step for blocks Undo rather than letting a
+/// hidden step jump ahead of it.
+#[test]
+fn undo_on_skulls_takes_the_set_first_then_names_the_editor_behind() {
+    use super::game_setup::{SetupAction, skulls::SkullsEdit};
+    use super::shell::Page;
+    let t = Temp::new("undo-skulls-first");
+    let mut app = app_with(&t);
+    app.dispatch(Action::NewDefaultHopper);
+    app.hoppers.edit(|h| h[0].title = "Changed".into());
+    app.open_page("skulls").unwrap();
+    assert_eq!(app.front_page(), Page::Doc(Doc::Skulls));
+    app.dispatch(Action::GameSetup(SetupAction::Skulls(SkullsEdit::Switch { index: 11, on: true })));
+    assert_eq!(app.edit_owner(true), Some(EditOwner::Doc(Doc::Skulls)));
+    assert_eq!(app.edit_menu_text(true), "Undo in My skulls");
+    app.dispatch(Action::Undo);
+    assert!(app.game_setup.skulls.set.on.is_empty() && !app.doc_dirty(Doc::Skulls));
+    assert!(app.tool_dirty(ToolKind::Playlists), "the playlist edit is untouched");
+    assert_eq!(app.front_page(), Page::Doc(Doc::Skulls));
+    app.dispatch(Action::Redo);
+    assert_eq!(app.game_setup.skulls.set.on, ["iron"]);
+    // A name typed letter by letter is one step.
+    for name in ["W", "Wi", "Win"] {
+        app.dispatch(Action::GameSetup(SetupAction::Skulls(SkullsEdit::Name(name.into()))));
+    }
+    app.dispatch(Action::Undo);
+    assert_eq!(app.game_setup.skulls.set.name, "My skulls");
+    assert_eq!(app.game_setup.skulls.set.on, ["iron"]);
+    app.dispatch(Action::Undo);
+    assert!(!app.doc_dirty(Doc::Skulls), "the Switch went back too");
+    // An edit with no step: nothing behind the page is taken.
+    app.game_setup.skulls.set.description = Some("untracked".into());
+    assert_eq!(app.edit_owner(true), None, "the set's own edit comes before the playlist's");
+    assert!(app.edit_menu_text(true).starts_with("Nothing to undo in Skulls"), "{}", app.edit_menu_text(true));
+    app.game_setup.skulls.set.description = None;
+    // The set clean and its history spent: Undo reaches the playlist.
+    assert!(!app.doc_dirty(Doc::Skulls));
+    assert_eq!(app.edit_owner(true), Some(EditOwner::Tool(ToolKind::Playlists)));
+    app.dispatch(Action::Undo);
+    assert!(!app.tool_dirty(ToolKind::Playlists));
+    assert_eq!(app.front_page(), Page::Doc(Doc::Playlists), "the playlist comes forward");
+}
+
 // ---------- packages and Halo 1 ----------
 
 /// A converted Halo 1 map as the import writes it: one package holding

@@ -199,9 +199,16 @@ Cinematics page in front is the cinematic's history alone
 never the session behind it. The open game variant's form in front (the
 Game variants tab, or the game type page's Variants lens showing it) is
 the variant's stack alone, whatever tool is behind: the menu, Cmd+Z and
-the form's Undo take one step, and with none they are off. The Campaigns
-page is its removed missions (`EditOwner::Campaign`, the page's Undo
-Remove). When none has
+the form's Undo take one step, and with none they are off. The Skulls and
+Campaigns pages are their own histories (`Doc::Skulls`, `Doc::Campaigns`,
+`app/game_setup/steps.rs`): every change to the set or the campaign is a
+step, a name or a dial changed in one go is one, and "Undo in Floaty"
+names the set. A document drawn over the Engine bench (those two, Game
+variants, the game type page, Game content) is its own stack, never the
+Playlists tool's behind it. A document page in front that holds unsaved
+edits it has no step for (a script's text, whose undo is the text's own)
+takes none from behind either, and the text names it ("Nothing to undo
+in Skulls"): the focused page's newest edit always comes first. When none has
 a step and some editor is dirty, the stacks the
 map's unsaved mark counts (the scenario session, tags, bitmaps, scripts)
 and the other dirty tools follow. Undo is enabled exactly when an owner

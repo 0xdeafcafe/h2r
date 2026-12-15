@@ -78,6 +78,12 @@ its switch, what it does, its tier, whether a multiplayer game may name it
 skulls it also shows the effect's dials as value bars. A dial's default is
 the effect's constant (`game_core::skulls_custom`).
 
+Edit > Undo and Redo, and Cmd+Z, while the page is in front take the
+set's own history (`SkullsPage::steps`): a switch is a step, the letters of
+the name or one dial moved in one go one step. With the history spent they
+reach an editor behind the page, name it and bring it forward
+([studio-flow.md](studio-flow.md#undo-and-unsaved-changes)).
+
 A skull set is `skulls/<slug of its name>.skulls.toml`
 (`content::skull_set::SkullSet`):
 
@@ -198,10 +204,12 @@ asks for the editor's own game on it (`App::campaign_play`). Neither sends
 the mission's settings, and the tooltip says so
 (`campaign::MISSION_SETTINGS_NOT_SENT`).
 
-**Remove** keeps the whole mission: **Undo Remove**, Edit > Undo while
-the page is in front (`EditOwner::Campaign`) and `campaign.edit`'s
+**Remove** keeps the whole mission: **Undo Remove** and `campaign.edit`'s
 `undo_remove` put it back in its place with its settings and the
-selection it had (`CampaignEditor::removed`). A
+selection it had (`CampaignEditor::removed`). Edit > Undo and Redo while
+the page is in front take the campaign's own history
+(`CampaignEditor::steps`): every change is a step, the letters typed
+into one field one step, a Remove among them. A
 new campaign nobody has touched is clean: no unsaved mark, nothing to ask
 on close.
 
