@@ -24,6 +24,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ::workspace::TagEdit;
+use ::workspace::patches::{Patch, Receipt};
 use content::package::{MapScope, Maps};
 
 use super::edit_lines;
@@ -93,9 +94,18 @@ pub struct EditState {
 pub(super) struct Journalled {
     /// Every tag change is a line in the package.
     pub held: bool,
-    /// The document's lines the package holds.
-    pub lines: usize,
     /// What a line cannot say, so is in no package.
+    pub skipped: Vec<String>,
+}
+
+/// What the build makes of the lines a document wrote to a package on the
+/// open map, from the package's receipt rather than the lines asked for
+/// ([`tally`]).
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(super) struct Tally {
+    /// Lines whose patch applies on the map.
+    pub applied: usize,
+    /// Each patch holding such a line that does not apply, with why.
     pub skipped: Vec<String>,
 }
 
@@ -150,7 +160,65 @@ fn lines_since(now: &[TagEdit], base: &[TagEdit]) -> Vec<TagEdit> {
         .collect()
 }
 
+/// The lines of `list` the document wrote (`owns`, by tag and field path),
+/// counted by what `receipt` gives map `map`: a patch that applies counts
+/// its lines; one its guard skips, that is off, whose tag the map lacks or
+/// that does not reach the map is named with why.
+pub(super) fn tally(
+    list: &[Patch],
+    owns: &dyn Fn(&str, &str) -> bool,
+    receipt: &Receipt,
+    map: &str,
+) -> Tally {
+    let on_map = receipt
+        .maps
+        .iter()
+        .find(|(m, _)| m.eq_ignore_ascii_case(map))
+        .map(|(_, r)| r);
+    let mut out = Tally::default();
+    for p in list {
+        let lines: Vec<&str> = p
+            .set
+            .iter()
+            .filter(|l| owns(&p.tag, &l.path))
+            .map(|l| l.path.as_str())
+            .collect();
+        if lines.is_empty() {
+            continue;
+        }
+        let why = match on_map {
+            _ if !p.on => Some("the patch is off".to_owned()),
+            Some(r) if r.applies.contains(&p.id) => None,
+            Some(r) => Some(match r.skips.iter().find(|s| s.patch == p.id) {
+                Some(s) => s.why.clone(),
+                None if r.lacks.contains(&p.id) => format!("{map} lacks the tag"),
+                None => format!("it does not reach {map}"),
+            }),
+            None => Some(format!("it does not reach {map}")),
+        };
+        match why {
+            None => out.applied += lines.len(),
+            Some(why) => out.skipped.push(format!(
+                "{} ({} of {}), which the build skips on {map}: {why}",
+                p.id,
+                lines.join(", "),
+                p.tag
+            )),
+        }
+    }
+    out
+}
+
 impl App {
+    /// [`tally`] of package `id`'s patches on disk for map `map`, over the
+    /// lines this document wrote there.
+    pub(super) fn target_tally(&mut self, id: &str, map: &str) -> Result<Tally, String> {
+        let (list, receipt) = self.patches_receipt(id)?;
+        let owned = &self.edits.owned;
+        let owns = |tag: &str, path: &str| owned.contains(&(tag.to_owned(), path.to_owned()));
+        Ok(tally(&list, &owns, &receipt, map))
+    }
+
     /// Make edits go to the edit target: the Studio's setting.
     pub fn edits_to_target(&mut self) {
         self.edits.armed = true;
@@ -284,7 +352,7 @@ impl App {
         if !self.edits.armed {
             // A test's document: its changes go to no package.
             let now = edit_lines::of_doc(&self.tags);
-            return Ok(Journalled { held: now.changed.is_empty(), lines: 0, skipped: now.skipped });
+            return Ok(Journalled { held: now.changed.is_empty(), skipped: now.skipped });
         }
         let (all, skipped) = self.doc_lines();
         let id = self.patch_package(None);
@@ -326,14 +394,12 @@ impl App {
             self.patches_write(&id, &list)
                 .map_err(|e| format!("writing the patches to {id}: {e}"))?;
         }
-        let mut lines = 0;
         for e in &now {
             for l in &e.set {
                 self.edits.owned.insert((e.tag.clone(), l.path.clone()));
-                lines += 1;
             }
         }
-        Ok(Journalled { held: skipped.is_empty(), lines, skipped })
+        Ok(Journalled { held: skipped.is_empty(), skipped })
     }
 
     /// The document's changes, and what a line cannot say of them (each
@@ -357,7 +423,7 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use super::slug_of;
+    use super::{Tally, slug_of, tally};
 
     #[test]
     fn a_name_becomes_a_package_id() {
@@ -365,5 +431,44 @@ mod tests {
         assert_eq!(slug_of("  "), "my-edits");
         assert_eq!(slug_of("Pogo 2"), "pogo-2");
         assert!(content::package::valid_slug(&slug_of("A very long name ".repeat(10).as_str())));
+    }
+
+    /// Save counts what the receipt applies on the map, not the lines asked
+    /// for: a line its guard skips (a flag field holding another value) is
+    /// named with why, and a line the document did not write is not counted.
+    #[test]
+    fn the_tally_counts_what_the_receipt_applies() {
+        use ::workspace::SetLine;
+        use ::workspace::patches::{MapReceipt, Patch, Receipt, Skip};
+        use content::package::Maps;
+        let here = || Maps::Names(vec!["ascension".into()]);
+        let line = |path: &str| SetLine::from_json(path, &serde_json::json!(1)).unwrap();
+        let tag = "weap:invented\\rifle";
+        let list = vec![
+            Patch::set("p-0001", tag, here(), line("flags")),
+            Patch::set("p-0002", tag, here(), line("speed")),
+            Patch::set("p-0003", tag, here(), line("theirs")),
+        ];
+        let mut receipt = Receipt::default();
+        receipt.maps.insert(
+            "ascension".into(),
+            MapReceipt {
+                applies: vec!["p-0002".into(), "p-0003".into()],
+                skips: vec![Skip { patch: "p-0001".into(), why: "was 4".into() }],
+                lacks: Vec::new(),
+            },
+        );
+        let owns = |_: &str, path: &str| path != "theirs";
+        let t = tally(&list, &owns, &receipt, "Ascension");
+        assert_eq!(t.applied, 1);
+        assert_eq!(t.skipped.len(), 1, "{t:?}");
+        assert!(t.skipped[0].starts_with("p-0001 (flags of ") && t.skipped[0].ends_with("was 4"), "{t:?}");
+        // Off, or on no map of the receipt: not applied either.
+        let mut off = list.clone();
+        off[1].on = false;
+        assert_eq!(tally(&off, &owns, &receipt, "ascension").applied, 0);
+        let none = tally(&list, &owns, &receipt, "lockout");
+        assert_eq!(none, Tally { applied: 0, skipped: none.skipped.clone() });
+        assert_eq!(none.skipped.len(), 2);
     }
 }

@@ -286,3 +286,23 @@ fn save_keeps_a_data_payload_edit_unsaved() {
     assert!(app.take_export_offer());
     assert!(!read(&edits_path(&app)).contains("curve"));
 }
+
+/// Save counts what the package's build applies on the map, not the lines
+/// asked for: an edit whose patch does not apply (here it is off; on a
+/// tree, its guard can skip it) is named as not saved and the map stays
+/// unsaved.
+#[test]
+fn save_names_an_edit_the_package_does_not_apply() {
+    let t = Temp::new("edit-not-applied");
+    let mut app = open(&t, true);
+    api_set_speed(&mut app, 4.0).unwrap();
+    let mut list = app.patches_read("mine").unwrap();
+    ::workspace::patches::toggle(&mut list, "p-0001", false).unwrap();
+    app.patches_write("mine", &list).unwrap();
+
+    app.dispatch(Action::Save);
+    let said = app.status().map(|s| s.text().to_owned()).unwrap_or_default();
+    assert!(said.contains("Not saved") && said.contains("p-0001") && said.contains("off"), "{said}");
+    assert!(!said.contains("saved 1 tag edit"), "{said}");
+    assert!(app.doc_dirty(crate::app::Doc::Map));
+}

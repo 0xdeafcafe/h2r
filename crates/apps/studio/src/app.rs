@@ -2917,14 +2917,29 @@ impl App {
     /// patch (docs/apps/studio/bsp-editing.md, "Saving"). The other edits
     /// (`Session::edits_beyond_lines`: placements first) are neither, so
     /// Save names them as not saved and asks the window for Export map...
-    /// The map counts as saved only when the package holds every edit.
+    /// The map counts as saved only when the package holds every edit. The
+    /// tag edits counted are those the package's build receipt applies on
+    /// the map (`edit_target::tally`), not the lines asked for: a patch its
+    /// guard skips, that is off or that misses the map is named as not
+    /// saved.
     fn save_to_edit_target(&mut self, id: &str) {
         let mut held = Vec::new();
         let mut missed = Vec::new();
+        let map = self.session.map_name().unwrap_or("the map").to_owned();
         match self.journal_edit_lines() {
             Ok(j) => {
-                if j.lines > 0 {
-                    held.push(if j.lines == 1 { "1 tag edit".to_owned() } else { format!("{} tag edits", j.lines) });
+                match self.target_tally(id, &map) {
+                    Ok(t) => {
+                        if t.applied > 0 {
+                            held.push(if t.applied == 1 {
+                                "1 tag edit".to_owned()
+                            } else {
+                                format!("{} tag edits", t.applied)
+                            });
+                        }
+                        missed.extend(t.skipped);
+                    }
+                    Err(e) => missed.push(format!("the tag edits ({e})")),
                 }
                 if !j.held {
                     missed.push(match j.skipped.first() {
@@ -2948,7 +2963,6 @@ impl App {
             self.push_geometry_changes();
         }
         let beyond = self.session.edits_beyond_lines();
-        let map = self.session.map_name().unwrap_or("the map").to_owned();
         if beyond.is_empty() && missed.is_empty() {
             self.session.mark_saved();
             return self.info(if held.is_empty() {

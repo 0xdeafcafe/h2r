@@ -310,3 +310,29 @@ fn edit_file_names_are_checked() {
     assert!(edits::git_path(&ws, "assets/other/pogo.yaml").is_err());
     assert!(edits::git_path(&ws, "assets/tag-edits/../x.yaml").is_err());
 }
+
+/// Studio names a flag bit the definition leaves unnamed `bit<N>`: a
+/// line's `from` and value in that form are the field's raw bits, so the
+/// guard on a tag holding bit 2 holds, and the line is one the field takes.
+#[test]
+fn an_unnamed_flag_bit_guards_and_sets_as_its_raw_bit() {
+    use crate::SetLine;
+    let mut rec = default_record(jpt());
+    let raw = SetLine::from_json("flags", &serde_json::json!(4)).unwrap();
+    crate::edit::change(jpt(), &mut rec, &[], &[("flags", &raw.value)]).unwrap();
+    let held = encode(jpt(), key(A), &rec, Region::Metadata).unwrap();
+    let mut line = SetLine::from_json(
+        "flags",
+        &serde_json::json!(["bit2", "don_t_scale_damage_by_distance"]),
+    )
+    .unwrap();
+    line.from = Some(SetLine::from_json("flags", &serde_json::json!(["bit2"])).unwrap().value);
+    assert_eq!(edits::guard(&held, &line).unwrap(), None);
+    // Another bit set is not the same value.
+    line.from = Some(SetLine::from_json("flags", &serde_json::json!(["bit3"])).unwrap().value);
+    assert_eq!(edits::guard(&held, &line).unwrap().as_deref(), Some("4"));
+    let ok = edits::checked_line(&format!("jpt!:{A}"), "flags", &serde_json::json!(["bit2"]));
+    assert!(ok.is_ok(), "{ok:?}");
+    // Past the field's width is no bit.
+    assert!(edits::checked_line(&format!("jpt!:{A}"), "flags", &serde_json::json!(["bit32"])).is_err());
+}
