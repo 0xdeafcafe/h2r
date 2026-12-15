@@ -15,6 +15,7 @@ use map::TagId;
 use serde_json::Value;
 use tags::registry::{Field, Kind, Layout};
 
+use super::field_addr::{FieldAddr, FieldPath, Region};
 use super::tag_api;
 use super::tag_doc::{TagAction, TagDoc, TagWrite};
 
@@ -919,6 +920,148 @@ pub fn refusal(doc: &TagDoc, tag: TagId, browsing: bool) -> Option<&'static str>
     doc.refusal(tag)
 }
 
+// ---- One address, the path bar and the three values ----
+
+/// The storage region of `tag`'s bytes: a structure BSP's own, else the
+/// map's metadata.
+pub fn region_of(doc: &TagDoc, tag: TagId) -> Region {
+    doc.tag(tag).and_then(|t| t.bsp).map_or(Region::Metadata, |b| Region::Bsp(b.space))
+}
+
+/// One crumb of the path bar: the node it selects and its words
+/// (`Sequences 59`, `12 reticle_sniper`, `First bitmap index`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Crumb {
+    pub node: usize,
+    pub text: String,
+}
+
+impl ByteMap {
+    /// The node a [`FieldPath`] names: a field or an element by its path,
+    /// a data reference's bytes by `path#data`.
+    pub fn by_field_path(&self, path: &FieldPath) -> Option<usize> {
+        if path.is_data() {
+            let field = path.field();
+            return self.nodes.iter().position(|n| n.kind == NodeKind::Payload && n.path == field);
+        }
+        self.by_path(path.as_str())
+    }
+
+    /// Node `i`'s [`FieldAddr`]: its path (with `#data` for a data
+    /// reference's bytes) and the bytes it covers.
+    pub fn addr(&self, i: usize, region: Region) -> Option<FieldAddr> {
+        let n = self.nodes.get(i)?;
+        let path = FieldPath::new(n.path.clone());
+        let path = if n.kind == NodeKind::Payload { path.data() } else { path };
+        Some(FieldAddr { tag: self.tag?, path, region, at: n.address, len: n.len })
+    }
+
+    /// A data reference's other half: a data field's bytes, or the data
+    /// field of its bytes. None for any other node, or a data field with
+    /// no bytes here.
+    pub fn data_pair(&self, i: usize) -> Option<usize> {
+        let n = self.nodes.get(i)?;
+        match n.kind {
+            NodeKind::Field if matches!(n.field().map(|f| &f.kind), Some(Kind::Data)) => self
+                .nodes
+                .get(i + 1)
+                .filter(|p| n.has_children(i) && p.kind == NodeKind::Payload)
+                .map(|_| i + 1),
+            NodeKind::Payload => self.by_path(&n.path),
+            _ => None,
+        }
+    }
+
+    /// The path bar's crumbs down to node `i`: a list reads its name and
+    /// count, an element its index and title, a field its name in words.
+    /// A data reference's bytes end on the field's crumb.
+    pub fn crumbs(&self, doc: &TagDoc, tag: TagId, i: usize) -> Vec<Crumb> {
+        self.ancestors(i)
+            .into_iter()
+            .filter(|&k| self.nodes[k].kind != NodeKind::Payload)
+            .map(|k| Crumb { node: k, text: self.words(doc, tag, k) })
+            .collect()
+    }
+
+    /// Node `k` in words, as the tree and the path bar name it.
+    pub fn words(&self, doc: &TagDoc, tag: TagId, k: usize) -> String {
+        let n = &self.nodes[k];
+        match n.kind {
+            NodeKind::Element => element_words(n.index, &value_text(doc, tag, n)),
+            NodeKind::Payload => "Data".to_owned(),
+            NodeKind::Field => {
+                let name = n.field().map_or_else(|| crate::fields::row::words(&n.label), crate::fields::row::label);
+                match n.field().map(|f| &f.kind) {
+                    Some(Kind::Block(_)) => format!("{name} {}", n.count),
+                    _ => name,
+                }
+            }
+        }
+    }
+}
+
+/// An element's words: `12 reticle_sniper`, or `12` with no title.
+pub fn element_words(index: usize, title: &str) -> String {
+    if title.is_empty() { index.to_string() } else { format!("{index} {title}") }
+}
+
+/// The change run **change ›** (`forward`) or **‹ change** goes to from
+/// the cursor: the first run starting past it, or the last ending at or
+/// before it. None at either end. `runs` are `(offset, len)` by offset.
+pub fn step_change(runs: &[(u32, u32)], cursor: u32, forward: bool) -> Option<(u32, u32)> {
+    if forward {
+        runs.iter().copied().find(|&(o, _)| o > cursor)
+    } else {
+        runs.iter().copied().rev().find(|&(o, n)| o.saturating_add(n) <= cursor)
+    }
+}
+
+/// A field's three values (docs/apps/studio/bytes-lens.md, "Disc, Saved
+/// and Draft"): the map as shipped, with the enabled packages, and what
+/// the tab shows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Values {
+    pub disc: Option<String>,
+    pub saved: Option<String>,
+    pub draft: String,
+}
+
+/// The three values of a field node; none for an element, a payload, a
+/// list, a data reference or padding.
+pub fn values(doc: &TagDoc, tag: TagId, node: &Node) -> Option<Values> {
+    let f = node.field()?;
+    if matches!(f.kind, Kind::Block(_) | Kind::Data | Kind::Pad { .. }) {
+        return None;
+    }
+    let w = f.kind.width();
+    let element = node.element;
+    let line = |b: &[u8]| json_line(&tag_api::value_of(doc, tag, element, f, b));
+    let disc = doc.read_origin(tag, element, f.offset, w).ok().flatten().map(line);
+    let saved = saved_bytes(doc, tag, element, f.offset, w).map(|b| line(&b));
+    Some(Values { disc, saved, draft: line(&doc.read(tag, node.address, w)?) })
+}
+
+/// The Saved bytes of a field: the disc's with the enabled packages'
+/// patches. The loaded file is the baseline a tag's draft is compared
+/// with (`fields::row::unsaved`), so it is Saved here; lane A's change
+/// records (`tag_changes::Record::saved`) answer it per field.
+fn saved_bytes(doc: &TagDoc, tag: TagId, element: u32, offset: u32, len: u32) -> Option<Vec<u8>> {
+    doc.read_origin(tag, element, offset, len).ok().flatten().map(<[u8]>::to_vec)
+}
+
+/// The change runs of a tag's bytes, `(offset, len)` from its start: the
+/// runs that differ from the loaded file. Lane A's change records replace
+/// this with one run per changed field.
+pub fn change_runs(doc: &TagDoc, map: &ByteMap) -> Vec<(u32, u32)> {
+    let Some(tag) = map.tag else {
+        return Vec::new();
+    };
+    match (doc.read(tag, map.base, map.size), doc.read_source(tag, map.base, map.size)) {
+        (Some(now), Some(file)) => diff_runs(&now, file),
+        _ => Vec::new(),
+    }
+}
+
 // ---- tag.bytes ----
 
 /// Bytes a `tag.bytes` range gives at most.
@@ -977,6 +1120,7 @@ pub fn bytes_json(doc: &TagDoc, tag: TagId, q: &Query) -> Result<Value, String> 
                 "spans": [],
             })
         }
+        None if FieldPath::new(q.path).is_data() => data_bytes(doc, tag, FieldPath::new(q.path).field())?,
         None => tag_api::bytes_of(doc, tag, q.path)?,
     };
     let address = out["address"].as_u64().unwrap_or_default() as u32;
@@ -1049,6 +1193,27 @@ pub fn bytes_json(doc: &TagDoc, tag: TagId, q: &Query) -> Result<Value, String> 
         });
     }
     Ok(out)
+}
+
+/// `tag.bytes` of `path#data`: a data reference's bytes (at most
+/// [`RANGE_MAX`]) rather than its descriptor.
+fn data_bytes(doc: &TagDoc, tag: TagId, path: &str) -> Result<Value, String> {
+    let (at, _, f) = tag_api::resolve(doc, tag, path)?;
+    if !matches!(f.kind, Kind::Data) {
+        return Err(format!("{path} is not a data reference: #data names a data reference's bytes"));
+    }
+    let (n, start) = doc.pair(tag, at + f.offset).ok_or("the data reference points outside the map")?;
+    let size = n.min(RANGE_MAX);
+    let now = if size == 0 { Vec::new() } else { doc.read(tag, start, size).ok_or("the data's bytes are outside the map")? };
+    let file = if size == 0 { Some(&[][..]) } else { doc.read_source(tag, start, size) };
+    let hex = |b: &[u8]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
+    Ok(serde_json::json!({
+        "address": start,
+        "size": size,
+        "hex": hex(&now),
+        "file_hex": file.map(hex),
+        "spans": [],
+    }))
 }
 
 #[cfg(test)]
