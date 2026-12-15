@@ -2,7 +2,9 @@
 //! World"): always the game's own picture, while editing (the simulation
 //! at rest) and while playing. Studio draws no picture of the level: until
 //! the game's first frame here the pane is empty under one quiet line, and
-//! the gizmos, markers and labels are drawn over the game's picture.
+//! the gizmos, markers and labels are drawn over the game's picture. The
+//! Cinematics stage alone draws Studio's overlays with no game, still with
+//! no picture of the level (`ui::level_editors::Stage::Studio`).
 //!
 //! `Source::Draft` is left only for `world.source` (tests): it shows the
 //! empty pane. With no game on this level the World says why. **Bring the

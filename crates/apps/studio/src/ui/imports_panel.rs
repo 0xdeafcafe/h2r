@@ -188,28 +188,35 @@ fn sources(ui: &Ui, app: &mut App, game: Game, rows: &[MapRow]) {
     }
     let busy = app.content_progress().filter(|p| p.finished.is_none()).map(|p| format!("{} is converting", p.source));
     let mut ask: Option<(String, bool)> = None;
+    // Shared column stops: the title column as wide as the longest title,
+    // the state column as the widest state, so every row's state and
+    // Convert start at the same x.
+    let state_width = |s: &SourceRow| {
+        let (state, _) = source_state(s);
+        if s.state == "converted" { ui.calc_text_size(&state)[0] } else { theme::caption_width(ui, &state) + 2.0 * theme::BADGE_PAD }
+    };
+    let room = ui.content_region_avail()[0];
+    let label_col = list.iter().map(|s| ui.calc_text_size(s.kind.label())[0]).fold(0.0, f32::max).min(room);
+    let state_col = list.iter().map(state_width).fold(0.0, f32::max);
     for s in &list {
-        let label = controls::fit_text(ui, s.kind.label(), ui.content_region_avail()[0]);
+        let label = controls::fit_text(ui, s.kind.label(), room);
         let (state, colour) = source_state(s);
         let converted = s.state == "converted";
-        let state_width = if converted {
-            ui.calc_text_size(&state)[0]
-        } else {
-            theme::caption_width(ui, &state) + 2.0 * theme::BADGE_PAD
-        };
         controls::action_group(ui, |row| {
-            row.item(ui.calc_text_size(&label)[0], |ui| {
+            row.item(label_col, |ui| {
                 ui.align_text_to_frame_padding();
                 ui.text(&label);
                 let path = s.id.split_once(':').map_or(s.id.as_str(), |(_, path)| path);
                 ui.set_item_tooltip(format!("{} · {path}", s.kind.label()));
+                pad_to(ui, label_col);
             });
-            row.item(state_width, |ui| {
+            row.item(state_col, |ui| {
                 if converted {
                     controls::readout(ui, &state, Some(colour));
                 } else {
                     theme::badge(ui, colour, &state);
                 }
+                pad_to(ui, state_col);
             });
             let id = format!("imports-convert-{}", s.id);
             if row.action_off(convert_label(s.state), &id, busy.as_deref()) {
@@ -227,6 +234,16 @@ fn sources(ui: &Ui, app: &mut App, game: Game, rows: &[MapRow]) {
     }
     if let Some((id, force)) = ask {
         app.imports.note = app.imports_convert(game, Some(&id), None, force).err();
+    }
+}
+
+/// Pad the item just drawn out to `width` from its left, so the next item
+/// of the row starts at the column's stop.
+fn pad_to(ui: &Ui, width: f32) {
+    let w = ui.item_rect_size()[0];
+    if w < width {
+        ui.same_line_with_spacing(0.0, 0.0);
+        ui.dummy([width - w, 1.0]);
     }
 }
 

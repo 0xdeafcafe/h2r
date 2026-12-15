@@ -420,6 +420,11 @@ pub struct Frame {
     pub level_fit: Option<(scenario_edit::geometry::Camera, f32, bool)>,
     /// The World picture's aspect as the last frame drew it.
     pub picture_aspect: Option<f32>,
+    /// The World's viewport or its Outliner had the keys at the last
+    /// frame (`ui.rs` `shortcuts` sets it from the keys' context): the
+    /// keys' and the Edit menu's placement edits need it
+    /// (`App::placement_edit_refusal`).
+    pub placement_keys: bool,
     /// The open level whose scenario the chain has started at.
     pub level_started: Option<String>,
     /// The picked block-out brush as `sync_bench` last saw it.
@@ -442,6 +447,12 @@ pub struct Frame {
     /// next draw clears the search, type, origin and map filters (and the
     /// Art bible mode) once.
     pub tags_show_all: bool,
+    /// Home opens on its Set up tag library page next (the Tags home's **Set up
+    /// repository**); `ui/workspace.rs` `first_start` takes it once.
+    pub home_extract: bool,
+    /// Home opens on its Disc and maps page next (Content > Games);
+    /// `ui/workspace.rs` `first_start` takes it once.
+    pub home_maps: bool,
     /// What fills the Tags home beside the tree (`app::tags_side`).
     pub side: super::tags_side::TagsSide,
     /// The layout of the fixed regions (the side panel's edge, whether it

@@ -262,15 +262,10 @@ fn definitions(
             .map(|(n, _)| (item, *n, true));
         actions.push(Action::Script(ScriptAction::Select(item)));
     }
-    if hits.is_empty() {
-        states::empty(
-            ui,
-            if l.entries.is_empty() {
-                "This scenario has no scripts or globals"
-            } else {
-                "Nothing matches the search"
-            },
-        );
+    // A scenario with none says so in the source pane, the large one;
+    // the list says only that a search hides every row.
+    if hits.is_empty() && !l.entries.is_empty() {
+        states::empty(ui, "Nothing matches the search");
     }
     let ordered = st.filter.trim().is_empty();
     let mut section = None;
@@ -294,9 +289,20 @@ fn definitions(
             format!("{} · {}", e.kind, e.type_name)
         };
         let dot = if unsaved { "\u{2022} " } else { "" };
-        let label = format!("{dot}{}  {meta}##script-{:?}", e.source.name, h.item);
+        let name = format!("{dot}{}", e.source.name);
         let on = selected == Some(h.item);
-        let clicked = ui.selectable_config(label).selected(on).build();
+        let clicked = ui.selectable_config(format!("{name}##script-{:?}", h.item)).selected(on).build();
+        // The type is secondary: right-aligned in the row, in a quieter
+        // colour, apart from the name.
+        {
+            let ([x0, y0], [x1, y1]) = (ui.item_rect_min(), ui.item_rect_max());
+            let room = x1 - x0 - ui.calc_text_size(&name)[0] - 16.0;
+            if room > 24.0 {
+                let meta = theme::fit(ui, &meta, room);
+                let at = [x1 - ui.calc_text_size(&meta)[0] - 4.0, y0 + ((y1 - y0 - ui.text_line_height()) * 0.5).round()];
+                ui.get_window_draw_list().add_text(at, theme::FAINT, &meta);
+            }
+        }
         if unsaved && ui.is_item_hovered() {
             ui.tooltip_text("It has an unsaved draft");
         }
@@ -710,6 +716,10 @@ pub fn source(
         }
     };
     sync(app, st, l);
+    if l.entries.is_empty() {
+        states::empty(ui, "This scenario has no scripts or globals. Its level runs with no script of its own");
+        return;
+    }
     let Some(e) = app.scripts.selected.and_then(|i| l.entry(i)) else {
         states::panel(ui, app, Panel::Inspector);
         return;
@@ -912,7 +922,7 @@ fn editor(
     key: &DraftKey,
     d: &mut Draft,
 ) -> bool {
-    let code_font = ui.push_font(fonts.code);
+    let code_font = ui.push_font_with_size(Some(fonts.code), theme::EDITOR_CODE_SIZE);
     let lh = ui.text_line_height();
     let pad = ui.clone_style().frame_padding();
     let lines = d.text.split('\n').count().max(1);

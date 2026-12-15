@@ -41,12 +41,6 @@ pub async fn f1fa6b0(cx: &mut AiCx<'_>, net: u32, sector: u16) -> bool {
     call(cx, 0x1fa6b0, &[(Reg::Ecx, records.wrapping_add(u32::from(sector) * 8)), (Reg::Edx, net)], &[]).await.eax as u8 != 0
 }
 
-/// `272700` (`edx` the path state, `esi` a key): the number of the state's record with that key from
-/// its table of 4096 hashes, `0xffff` for none (`ax`).
-pub async fn f272700(cx: &mut AiCx<'_>, state: u32, key: u32) -> u16 {
-    call(cx, 0x272700, &[(Reg::Edx, state), (Reg::Esi, key)], &[]).await.eax as u16
-}
-
 /// `2104b0` (`eax` a sector, zero extended; `edi` a vector out; stack 0 a pointer to the point): the
 /// point in the sector's frame (`al` set), or the point itself (`al` clear).
 pub async fn f2104b0(cx: &mut AiCx<'_>, sector: i16, from: [f32; 3]) -> Option<[f32; 3]> {

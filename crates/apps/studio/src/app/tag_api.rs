@@ -80,7 +80,9 @@ fn element(doc: &TagDoc, tag: TagId, at: u32, l: &Layout) -> Value {
         if matches!(f.kind, Kind::Pad { .. }) {
             continue;
         }
-        out.insert(f.name.clone(), value(doc, tag, at, f));
+        // Keyed by the path step that names the field: two fields sharing a
+        // name are their offsets, so neither hides the other.
+        out.insert(step_name(l, f), value(doc, tag, at, f));
     }
     Value::Object(out)
 }
@@ -186,13 +188,50 @@ fn step(s: &str) -> Result<(&str, Option<u32>), String> {
     }
 }
 
-fn find<'a>(l: &'a Layout, name: &str) -> Option<&'a Field> {
+/// The field a path step names: `+0x<offset>`, or a name that only one
+/// field of the element has. A name two fields share (Object's and Item's
+/// `flags` in a weapon) is refused with the offsets that tell them apart,
+/// never resolved to the first: that one is another field.
+fn find<'a>(l: &'a Layout, name: &str) -> Result<&'a Field, String> {
     if let Some(hex) = name.strip_prefix("+0x")
         && let Ok(o) = u32::from_str_radix(hex, 16)
     {
-        return l.field_at(o);
+        return l
+            .field_at(o)
+            .ok_or_else(|| format!("no field at +{o:#x} in {}", l.name));
     }
-    l.fields.iter().find(|f| f.name == name)
+    let mut named = l.fields.iter().filter(|f| f.name == name);
+    match (named.next(), named.next()) {
+        (Some(f), None) => Ok(f),
+        (None, _) => Err(format!("no field {name:?} in {}", l.name)),
+        (Some(a), Some(b)) => {
+            let all: Vec<String> = [a, b]
+                .into_iter()
+                .chain(named)
+                .map(|f| {
+                    let section = if f.section.is_empty() { String::new() } else { format!(" ({})", f.section) };
+                    format!("+{:#x}{section}", f.offset)
+                })
+                .collect();
+            Err(format!(
+                "{} fields of {} are named {name:?}: name one by its offset, {}",
+                all.len(),
+                l.name,
+                all.join(" or ")
+            ))
+        }
+    }
+}
+
+/// The path step that names `f` in its element `l`: its name, or
+/// `+0x<offset>` when another field of the element has the same name, so
+/// every row's path addresses its own field ([`find`]).
+pub(crate) fn step_name(l: &Layout, f: &Field) -> String {
+    if l.fields.iter().filter(|g| g.name == f.name).nth(1).is_some() {
+        format!("+{:#x}", f.offset)
+    } else {
+        f.name.clone()
+    }
 }
 
 /// A path with every step by its field's name, as the panel writes it
@@ -205,16 +244,15 @@ pub(crate) fn named_path(doc: &TagDoc, tag: TagId, path: &str) -> Result<String,
     let mut out = Vec::new();
     for part in path.split('.') {
         let (name, index) = step(part)?;
-        let f = find(&layout, name)
-            .ok_or_else(|| format!("no field {name:?} in {}", layout.name))?;
+        let f = find(&layout, name)?;
         let child = match (index, &f.kind) {
             (Some(i), Kind::Block(child)) => {
-                out.push(format!("{}[{i}]", f.name));
+                out.push(format!("{}[{i}]", step_name(&layout, f)));
                 Some(child.clone())
             }
             (Some(_), _) => return Err(format!("{name} is not a block")),
             (None, _) => {
-                out.push(f.name.clone());
+                out.push(step_name(&layout, f));
                 None
             }
         };
@@ -251,9 +289,7 @@ pub fn element_steps(doc: &TagDoc, tag: TagId, path: &str) -> Result<Vec<Element
     }
     for part in path.split('.') {
         let (name, index) = step(part)?;
-        let f = find(&layout, name)
-            .ok_or_else(|| format!("no field {name:?} in {}", layout.name))?
-            .clone();
+        let f = find(&layout, name)?.clone();
         let (Some(i), Kind::Block(child)) = (index, &f.kind) else {
             return Err(format!("{part}: an element path steps through lists by index"));
         };
@@ -265,9 +301,10 @@ pub fn element_steps(doc: &TagDoc, tag: TagId, path: &str) -> Result<Vec<Element
             return Err(format!("{} has {n} elements, not {}", f.name, i + 1));
         }
         at = first + i * child.size;
+        let own = step_name(&layout, &f);
         let here = match out.last() {
-            Some(up) => format!("{}.{}[{i}]", up.path, f.name),
-            None => format!("{}[{i}]", f.name),
+            Some(up) => format!("{}.{own}[{i}]", up.path),
+            None => format!("{own}[{i}]"),
         };
         out.push(ElementStep {
             field: f,
@@ -356,9 +393,7 @@ fn resolve_path(
     let parts: Vec<&str> = path.split('.').collect();
     for (k, part) in parts.iter().enumerate() {
         let (name, index) = step(part)?;
-        let f = find(&layout, name)
-            .ok_or_else(|| format!("no field {name:?} in {}", layout.name))?
-            .clone();
+        let f = find(&layout, name)?.clone();
         let last = k + 1 == parts.len();
         match (index, &f.kind) {
             (None, _) if last => return Ok((at, layout, f)),
@@ -642,8 +677,11 @@ pub fn block(doc: &TagDoc, tag: TagId, path: &str, op: BlockOp) -> Result<TagAct
 }
 
 /// The command that puts the field at `path` back to its value in the
-/// loaded file; none when it has that value. A list or data is put back
-/// by its elements or its bytes, not as one value.
+/// loaded file; none when it has that value. The value is the one its
+/// own element had there, wherever list inserts and removals since have
+/// moved the element (`TagDoc::element_origin`); an element the edits
+/// made has none, and is refused with that reason. A list or data is put
+/// back by its elements or its bytes, not as one value.
 pub fn reset(doc: &TagDoc, tag: TagId, path: &str) -> Result<Option<TagAction>, String> {
     if let Some(why) = doc.refusal(tag) {
         return Err(why.into());
@@ -661,7 +699,7 @@ pub fn reset(doc: &TagDoc, tag: TagId, path: &str) -> Result<Option<TagAction>, 
     let a = at + f.offset;
     let w = f.kind.width();
     let file = doc
-        .read_source(tag, a, w)
+        .read_origin(tag, at, f.offset, w)?
         .ok_or("the loaded file has no value here")?;
     if doc.read(tag, a, w).as_deref() == Some(file) {
         return Ok(None);

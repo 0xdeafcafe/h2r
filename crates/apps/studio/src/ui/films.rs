@@ -44,6 +44,13 @@ const CARD_MIN_W: f32 = 236.0;
 const CARD_GAP: f32 = 14.0;
 /// The transport's height under the player's picture.
 const TRANSPORT_H: f32 = 96.0;
+/// The browser's title.
+const TITLE: &str = "Films & Screenshots";
+/// The browser's search box at its widest.
+const SEARCH_W: f32 = 260.0;
+/// The kinds' top under the browser's head, while the search shares the
+/// title's row.
+const KINDS_DY: f32 = 52.0;
 use theme::STAGE;
 
 /// What the window keeps between frames.
@@ -385,10 +392,13 @@ fn time_of_day(ms: u64) -> String {
 
 fn browser(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut FilmsUi, pictures: &mut MapListUi, fonts: &Fonts) {
     let (at, size) = page(ui);
-    let grid_w = size[0] - INSPECTOR_W - GAP;
+    // With nothing listed there is nothing to pick: the grid's empty state
+    // takes the whole width, and no inspector asks for a selection.
+    let listed = !app.films.items().is_empty();
+    let grid_w = if listed { size[0] - INSPECTOR_W - GAP } else { size[0] };
     // The head: title and counts at the left, search and order at the right.
     ui.set_cursor_screen_pos(at);
-    theme::title(ui, fonts, "Films & Screenshots");
+    theme::title(ui, fonts, TITLE);
     let [films_n, shots_n] = [app.films.films.len(), app.films.shots.len()];
     let roots = app
         .films
@@ -405,13 +415,25 @@ fn browser(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut FilmsUi, pictures
     );
     ui.set_cursor_screen_pos([at[0], ui.cursor_screen_pos()[1]]);
     theme::caption(ui, fonts, &counts, None);
-    let head_right = at[0] + grid_w;
-    let sort_w = 150.0;
-    let search_w = 260.0;
-    ui.set_cursor_screen_pos([head_right - sort_w - search_w - 8.0, at[1] + 4.0]);
+    let counts_bottom = ui.item_rect_max()[1];
+    // Search and order share the title's row only while they clear the
+    // wider of the title and the counts; else they take a row under the
+    // counts and the kinds start after them.
+    let space = theme::space();
+    let sort = app.films.sort;
+    let sort_w = controls::menu_width(ui, sort.name());
+    let head_w = {
+        let _title = ui.push_font(fonts.title);
+        ui.calc_text_size(TITLE)[0]
+    }
+    .max({
+        let _caption = ui.push_font(fonts.caption);
+        ui.calc_text_size(&counts)[0]
+    });
+    let (search_w, group_at) = head_group(at, grid_w, head_w, sort_w, counts_bottom, space.section_gap);
+    ui.set_cursor_screen_pos(group_at);
     theme::search(ui, "films-search", "Search map, player, game type", &mut app.films.search, search_w);
     ui.same_line();
-    let sort = app.films.sort;
     let picked = controls::rich_menu(ui, sort.name(), "films-sort", "The order of the films and screenshots", || {
         Sort::ALL
             .iter()
@@ -430,10 +452,12 @@ fn browser(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut FilmsUi, pictures
     if let Some(s) = picked {
         app.films.sort = s;
     }
-    // The kinds, under the title.
-    ui.set_cursor_screen_pos([at[0], at[1] + 52.0]);
+    // The kinds, under the title (and the search, when it stacked).
+    let kinds_y = (at[1] + KINDS_DY).max(group_at[1] + theme::control_h() + space.section_gap);
+    ui.set_cursor_screen_pos([at[0], kinds_y]);
     let [all, f, s] = app.films.counts();
-    let labels = [format!("All  {all}"), format!("Films  {f}"), format!("Screenshots  {s}")];
+    let c = app.films.clips.len();
+    let labels = [format!("All  {all}"), format!("Films  {f}"), format!("Screenshots  {s}"), format!("Clips  {c}")];
     let options: Vec<&str> = labels.iter().map(String::as_str).collect();
     let selected = Kind::ALL.iter().position(|k| *k == app.films.kind).unwrap_or(0);
     if let Some(i) = controls::segmented(ui, &options, "films-kind", selected) {
@@ -447,12 +471,15 @@ fn browser(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut FilmsUi, pictures
         app.films.rescan(&root);
     }
 
-    let body_y = at[1] + 52.0 + theme::control_h() + 14.0;
+    let body_y = kinds_y + theme::control_h() + space.section_gap;
     let body_h = at[1] + size[1] - body_y;
     let items: Vec<OwnedItem> = app.films.items().into_iter().map(OwnedItem::of).collect();
     pane(ui, "##films-grid", [at[0], body_y], [grid_w, body_h], 0.0, true, || {
         grid(ui, app, gpu, pictures, fonts, &items, grid_w);
     });
+    if !listed || items.is_empty() {
+        return;
+    }
     let insp_at = [at[0] + grid_w + GAP, at[1]];
     let insp_size = [INSPECTOR_W, size[1]];
     ui.set_cursor_screen_pos(insp_at);
@@ -473,6 +500,38 @@ fn browser(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut FilmsUi, pictures
             }
         }
     });
+}
+
+/// The search box's width and where the search-and-order group starts:
+/// at the head's right while the group clears the wider of the title and
+/// the counts (`head_w`) by `gap`, else at the left under the counts, the
+/// search no wider than the row leaves it. `sort_w` is the order menu with
+/// the spacing before it.
+fn head_group(at: [f32; 2], grid_w: f32, head_w: f32, sort_w: f32, counts_bottom: f32, gap: f32) -> (f32, [f32; 2]) {
+    let group_w = SEARCH_W + sort_w;
+    if head_w + gap + group_w <= grid_w {
+        (SEARCH_W, [at[0] + grid_w - group_w, at[1] + 4.0])
+    } else {
+        (SEARCH_W.min(grid_w - sort_w).max(1.0), [at[0], counts_bottom + gap])
+    }
+}
+
+#[cfg(test)]
+mod head_tests {
+    use super::*;
+
+    #[test]
+    fn the_search_moves_under_the_counts_before_it_covers_the_title() {
+        // Room: at the head's right, on the title's row.
+        let (w, at) = head_group([10.0, 20.0], 900.0, 300.0, 100.0, 60.0, 14.0);
+        assert_eq!((w, at), (SEARCH_W, [10.0 + 900.0 - SEARCH_W - 100.0, 24.0]));
+        // A 900-point window's grid: under the counts, from the left.
+        let (w, at) = head_group([10.0, 20.0], 480.0, 300.0, 100.0, 60.0, 14.0);
+        assert_eq!((w, at), (SEARCH_W, [10.0, 74.0]));
+        // Narrower than the group: the search gives way, the order stays whole.
+        let (w, _) = head_group([0.0, 0.0], 300.0, 300.0, 100.0, 60.0, 14.0);
+        assert_eq!(w, 200.0);
+    }
 }
 
 /// A row, owned for the frame (the document is changed while it is drawn).
@@ -509,6 +568,8 @@ fn grid(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, fon
             ("Reading your films", "Films and screenshots are listed from every data root.")
         } else if !app.films.search.is_empty() {
             ("No match", "Nothing matches the search: try a map, a player or a game type.")
+        } else if app.films.kind == Kind::Clips {
+            ("No clips yet", "Open a film, mark an in, play to the out, then Save clip. Theater's saved clips list here too.")
         } else {
             ("No films or screenshots yet", "Games you play are recorded into the data root's films folder; screenshots go to its screenshots folder.")
         };

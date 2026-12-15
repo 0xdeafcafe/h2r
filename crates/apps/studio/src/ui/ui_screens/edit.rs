@@ -11,7 +11,8 @@ use boot::ui_kit::view::{Kind, View, Widget};
 use crate::app::ui_screens::edit::{EditAction, Sink};
 use crate::app::image_gen::ImageAction;
 use crate::app::{Action, App};
-use crate::theme::{self, Fonts, icon};
+use crate::theme::{self, ButtonKind, Fonts, icon};
+use crate::ui::controls;
 
 /// Snapping reaches this far, in UI units.
 const SNAP: i32 = 4;
@@ -64,18 +65,17 @@ struct Drag {
 
 struct Typing {
     id: String,
-    buf: String,
     /// Focus the input on its first frame.
     fresh: bool,
 }
 
-/// The editing's UI-only state.
+/// The editing's UI-only state. The text fields' buffer is the app's
+/// (`app::ui_screens::edit::TextDraft`), so Save, Undo and a close see
+/// what is typed.
 #[derive(Default)]
 pub struct EditUi {
     drag: Option<Drag>,
     typing: Option<Typing>,
-    /// The inspector's text field, for the widget it was filled from.
-    text: Option<(String, String)>,
     /// The widget whose row of the widget list is under the mouse: lit in
     /// the picture.
     pub list_hot: Option<String>,
@@ -176,6 +176,14 @@ fn snapped(r: [i32; 4], g: Grip, id: &str, view: &View) -> [i32; 4] {
         out[2] += snap_axis(&[b], &ys);
     }
     out
+}
+
+/// How the Selected rectangle's four edge fields lay out in `avail`: two
+/// a row while each field, beside its `name_w` label, is at least
+/// `needed` wide, else one a row; and each field's width.
+fn rect_fields(avail: f32, name_w: f32, needed: f32, gap: f32) -> (bool, f32) {
+    let half = ((avail - gap) * 0.5 - name_w).floor();
+    if half >= needed { (true, half) } else { (false, (avail - name_w).floor().max(1.0)) }
 }
 
 fn clamp16(r: [i32; 4]) -> [i16; 4] {
@@ -284,15 +292,18 @@ pub fn canvas(
             }
         }
     }
-    // Double-click a text: type over it.
+    // Double-click a text: type over it (its field is the inspector's
+    // too, so it selects the widget).
     if hovered && ui.is_mouse_double_clicked(MouseButton::Left) {
         if let Some(w) = hit(&view, px).and_then(|id| view.widget(&id).cloned())
-            && let Kind::Text { text, .. } = &w.kind
+            && matches!(w.kind, Kind::Text { .. })
         {
             st.drag = None;
+            if selected.as_deref() != Some(w.id.as_str()) {
+                actions.push(Action::UiEdit(EditAction::Select(Some(w.id.clone()))));
+            }
             st.typing = Some(Typing {
                 id: w.id.clone(),
-                buf: text.clone(),
                 fresh: true,
             });
         }
@@ -352,10 +363,18 @@ pub fn canvas(
             actions.push(Action::UiEdit(EditAction::Select(None)));
         }
     }
-    // The text being typed, in an input over its rect.
+    // The text being typed, in an input over its rect: Enter or letting
+    // go makes it an edit, Escape puts the widget's text back.
     if let Some(t) = &mut st.typing {
         let Some(w) = view.widget(&t.id) else {
             st.typing = None;
+            return;
+        };
+        let Kind::Text { text, .. } = &w.kind else {
+            st.typing = None;
+            return;
+        };
+        let Some(pick) = app.ui_screens.pick.clone() else {
             return;
         };
         let [x, y, wd, _] = w.pixels().map(|v| v as f32);
@@ -364,21 +383,31 @@ pub fn canvas(
         if t.fresh {
             ui.set_keyboard_focus_here();
         }
+        let field = app.ui_screens.edit.text_field(&pick, &t.id, text);
         let done = ui
-            .input_text("##ui-inline-text", &mut t.buf)
+            .input_text(format!("##ui-inline-text-{}", field.generation), &mut field.text)
             .enter_returns_true(true)
             .auto_select_all(true)
             .build();
         let fresh = std::mem::replace(&mut t.fresh, false);
-        if done {
-            actions.push(Action::UiEdit(EditAction::SetText {
-                id: t.id.clone(),
-                text: t.buf.clone(),
-            }));
-            st.typing = None;
-        } else if ui.is_key_pressed(Key::Escape) || (!fresh && ui.is_item_deactivated()) {
+        if let Some(a) = text_field_done(ui, done, !fresh) {
+            actions.push(Action::UiEdit(a));
             st.typing = None;
         }
+    }
+}
+
+/// What a text field's frame ends with: Escape drops the typed text
+/// (`EditAction::DropText`), Enter or letting go of the field makes it an
+/// edit (`EditAction::CommitText`). `entered` is the input's Enter;
+/// `settled` is false on the field's first frame, before it takes focus.
+fn text_field_done(ui: &Ui, entered: bool, settled: bool) -> Option<EditAction> {
+    if ui.is_item_deactivated() && ui.is_key_pressed(Key::Escape) {
+        Some(EditAction::DropText)
+    } else if entered || (settled && ui.is_item_deactivated()) {
+        Some(EditAction::CommitText)
+    } else {
+        None
     }
 }
 
@@ -388,7 +417,6 @@ pub fn canvas(
 pub fn selected(
     ui: &Ui,
     app: &mut App,
-    st: &mut EditUi,
     fonts: &Fonts,
     actions: &mut Vec<Action>,
 ) {
@@ -410,10 +438,19 @@ pub fn selected(
             ui.text(format!("{}  ({:?}, alpha {})", w.id, w.layer, w.alpha));
             let mut r = w.rect.map(i32::from);
             let before = r;
-            for (i, name) in ["Top", "Left", "Bottom", "Right"].iter().enumerate() {
-                ui.set_next_item_width(110.0);
+            // Two edges a row while each field's text keeps room for a
+            // signed five-digit value beside its steppers, else one a row:
+            // a clipped coordinate would read as another valid number.
+            let names = ["Top", "Left", "Bottom", "Right"];
+            let space = theme::space();
+            let name_w = names.iter().map(|n| ui.calc_text_size(n)[0]).fold(0.0, f32::max) + space.item_inner_spacing[0];
+            let steppers = 2.0 * (ui.frame_height() + space.item_inner_spacing[0]);
+            let needed = ui.calc_text_size("-00000")[0] + 2.0 * space.frame_padding[0] + steppers;
+            let (pairs, field_w) = rect_fields(ui.content_region_avail()[0], name_w, needed, space.item_spacing[0]);
+            for (i, name) in names.iter().enumerate() {
+                ui.set_next_item_width(field_w);
                 ui.input_int(format!("{name}##ui-sel-{name}"), &mut r[i]);
-                if i % 2 == 0 {
+                if pairs && i % 2 == 0 {
                     ui.same_line();
                 }
             }
@@ -431,105 +468,132 @@ pub fn selected(
                 colour,
             } = &w.kind
             {
-                if st.text.as_ref().is_none_or(|(for_id, _)| *for_id != w.id) {
-                    st.text = Some((w.id.clone(), text.clone()));
-                }
-                let buf = &mut st.text.as_mut().expect("just set").1;
-                ui.set_next_item_width(-1.0);
-                if ui
-                    .input_text("##ui-sel-text", buf)
-                    .enter_returns_true(true)
-                    .build()
-                {
-                    actions.push(Action::UiEdit(EditAction::SetText {
-                        id: w.id.clone(),
-                        text: buf.clone(),
-                    }));
+                // Bound to this screen's widget: another screen's widget
+                // of the same id is another field.
+                if let Some(pick) = app.ui_screens.pick.clone() {
+                    let field = app.ui_screens.edit.text_field(&pick, &w.id, text);
+                    ui.set_next_item_width(-1.0);
+                    let entered = ui
+                        .input_text(format!("##ui-sel-text-{}", field.generation), &mut field.text)
+                        .enter_returns_true(true)
+                        .build();
+                    if let Some(a) = text_field_done(ui, entered, true) {
+                        actions.push(Action::UiEdit(a));
+                    }
                 }
                 ui.text_disabled(format!(
                     "font {font}, {justify:?}, colour {colour:?} (from the component)"
                 ));
             }
-            if crate::theme::ButtonKind::Secondary.draw(ui, format!("{} Copy JSON", icon::COPY))
-                && let Some(json) = app.ui_screens.edit_widget_json(&w.id)
-            {
+            // Each pair of commands wraps rather than cut at the edge.
+            let (copy, revert) = controls::action_group(ui, |row| {
+                let copy = row.button(&format!("{} Copy JSON", icon::COPY), ButtonKind::Secondary);
+                (copy, row.button(&format!("{} Revert widget", icon::UNDO), ButtonKind::Danger))
+            });
+            if copy && let Some(json) = app.ui_screens.edit_widget_json(&w.id) {
                 let text = serde_json::to_string_pretty(&json).unwrap_or_default();
                 crate::ui::console::copy_text(ui, &text);
             }
-            ui.same_line();
-            if crate::theme::ButtonKind::Danger.draw(ui, format!("{} Revert widget", icon::UNDO)) {
+            if revert {
                 actions.push(Action::UiEdit(EditAction::Revert(Some(w.id.clone()))));
             }
             // A picture: the Generate window on the bitmap image it draws.
             if matches!(w.kind, Kind::Art { .. })
                 && let Some((bitmap, image)) = app.ui_screens.widget_bitmap(&w.id)
             {
-                if crate::theme::ButtonKind::Secondary.draw(ui, format!("{} Generate image…##ui-sel-generate", icon::ZAP)) {
+                let (generate, new_image) = controls::action_group(ui, |row| {
+                    let generate = row.button(&format!("{} Generate image…##ui-sel-generate", icon::ZAP), ButtonKind::Secondary);
+                    row.ui().set_item_tooltip(format!("Make a new picture for {bitmap} image {image}"));
+                    let new_image = row.button(&format!("{} New image…##ui-sel-new-image", icon::PLUS), ButtonKind::Secondary);
+                    row.ui().set_item_tooltip(format!(
+                        "Add an image to {bitmap}, the size and format of image {image}, and generate into it"
+                    ));
+                    (generate, new_image)
+                });
+                if generate {
                     actions.push(Action::Image(ImageAction::Open { bitmap: bitmap.clone(), image }));
                 }
-                ui.set_item_tooltip(format!(
-                    "Make a new picture for {bitmap} image {image}"
-                ));
-                ui.same_line();
-                if crate::theme::ButtonKind::Secondary.draw(ui, format!("{} New image…##ui-sel-new-image", icon::PLUS)) {
+                if new_image {
                     actions.push(Action::Image(ImageAction::NewSlot {
                         bitmap: bitmap.clone(),
                         like: image,
                     }));
                 }
-                ui.set_item_tooltip(format!(
-                    "Add an image to {bitmap}, the size and format of image {image}, and generate into it"
-                ));
                 bitmap_images(ui, app, &bitmap, image);
             }
             if sink == Sink::Retail {
                 // Tag edits past a rect (app::ui_screens::edit::retail_tag);
                 // a refusal names the owner in the log.
-                if crate::theme::ButtonKind::Secondary.draw(ui, "Hide##ui-sel-hide") {
+                let (hide, duplicate) = controls::action_group(ui, |row| {
+                    let hide = row.button("Hide##ui-sel-hide", ButtonKind::Secondary);
+                    (hide, row.button("Duplicate##ui-sel-duplicate", ButtonKind::Secondary))
+                });
+                if hide {
                     actions.push(Action::UiEdit(EditAction::Hide { id: w.id.clone() }));
                 }
-                ui.same_line();
-                if crate::theme::ButtonKind::Secondary.draw(ui, "Duplicate##ui-sel-duplicate") {
+                if duplicate {
                     actions.push(Action::UiEdit(EditAction::Duplicate { id: w.id.clone() }));
                 }
             }
         }
     }
-    if crate::theme::ButtonKind::Danger.draw(ui, format!("{} Revert screen", icon::UNDO)) {
+    let save = match sink {
+        Sink::Ours => match app.ui_screens.edit.dirty_screens().len() {
+            n if n > 1 => format!("Save {n} screen files"),
+            _ => "Save screen files".to_owned(),
+        },
+        Sink::Retail => "Save map".to_owned(),
+    };
+    // Off, with why, when there is no checkout to write into: the edits
+    // stay in memory.
+    let save_off = app.ui_save_off();
+    // Revert and Save wrap rather than cut at the inspector's edge.
+    let (revert, saved) = controls::action_group(ui, |row| {
+        let revert = row.button(&format!("{} Revert screen", icon::UNDO), ButtonKind::Danger);
+        (revert, row.action_off(&format!("{} {save}", icon::SAVE), "ui-sel-save", save_off))
+    });
+    if revert {
         actions.push(Action::UiEdit(EditAction::Revert(None)));
     }
-    ui.same_line();
-    let save = match sink {
-        Sink::Ours => "Save screen files",
-        Sink::Retail => "Save map",
-    };
-    if crate::theme::ButtonKind::Secondary.draw(ui, format!("{} {save}", icon::SAVE)) {
+    if saved {
         actions.push(Action::UiEdit(EditAction::Save));
     }
     match sink {
         Sink::Ours => {
             let ours = &app.ui_screens.edit.ours;
             match ours.checkout_path() {
-                Some(c) => ui.text_disabled(format!("saves into {}", c.join(crate::app::ui_screens::edit::ours::SCREENS_DIR).display())),
-                None => ui.text_disabled("no checkout found: Save is refused"),
+                // The checkout-relative folder; the whole path on hover.
+                Some(c) => {
+                    let dir = crate::app::ui_screens::edit::ours::SCREENS_DIR;
+                    controls::note(ui, &format!("Saves into {dir}"), None);
+                    if ui.is_item_hovered() {
+                        ui.set_item_tooltip(c.join(dir).display().to_string());
+                    }
+                }
+                None => controls::note(ui, "no checkout found: edits stay in memory; Save needs Studio started from an h2recomp checkout", None),
             }
             let changed = ours.changed_on_disk();
             if !changed.is_empty() {
-                ui.text_colored(
-                    theme::WARN,
-                    format!(
+                controls::note(
+                    ui,
+                    &format!(
                         "changed on disk since: {} (Save overwrites, Revert screen takes the disk's)",
                         changed.join(", ")
                     ),
+                    Some(theme::WARN),
                 );
             }
         }
-        Sink::Retail => ui.text_disabled(
-            "Retail edits are tag edits of mainmenu.map: they save with the map.",
-        ),
+        Sink::Retail => controls::note(ui, "Retail edits are tag edits of mainmenu.map: they save with the map.", None),
     }
+    // A save's refusal leaves its edits in memory; an edit's left nothing.
     if let Some(e) = &app.ui_screens.edit.last_error {
-        crate::ui::states::failed(ui, "The edit was not made", e);
+        let title = if app.ui_screens.edit.last_error_saving {
+            "Not saved: the edits stay in memory"
+        } else {
+            "The edit was not made"
+        };
+        crate::ui::states::failed(ui, title, e);
     }
 }
 
@@ -548,20 +612,23 @@ pub fn widget_list(ui: &Ui, app: &mut App, st: &mut EditUi, actions: &mut Vec<Ac
     }
     let selected = app.ui_screens.edit.selected.clone();
     let flags = theme::table_flags().flags(TableFlags::ROW_BG | TableFlags::BORDERS_INNER_H | TableFlags::PAD_OUTER_X);
-    if let Some(_table) = ui.begin_table_with_flags("##ui-elements", 4, flags) {
+    // Two-line rows in two columns, so a narrow inspector keeps every
+    // ID: the element (cut in the middle, whole on hover) over its top
+    // left, and its text over the bitmap it draws.
+    if let Some(_table) = ui.begin_table_with_flags("##ui-elements", 2, flags) {
         ui.table_setup_column("Element", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(1.0)));
-        ui.table_setup_column("Text", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(1.4)));
-        ui.table_setup_column("At", TableColumnFlags::NONE, Some(TableColumnWidth::Fixed(84.0)));
-        ui.table_setup_column("Bitmap", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(1.2)));
+        ui.table_setup_column("Shows", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(1.2)));
         let head = ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::DIM);
         theme::table_head(ui, &[]);
         drop(head);
+        let row_h = 2.0 * ui.text_line_height_with_spacing();
         for e in &elements {
-            ui.table_next_row_with_flags(TableRowFlags::NONE, 22.0);
+            ui.table_next_row_with_flags(TableRowFlags::NONE, row_h);
             ui.table_next_column();
             let label = if e.alpha == 0 { format!("{} (hidden)", e.id) } else { e.id.clone() };
+            let shown = theme::fit_middle(ui, &label, ui.content_region_avail()[0]);
             if ui
-                .selectable_config(format!("{label}##ui-w-{}", e.id))
+                .selectable_config(format!("{shown}##ui-w-{}", e.id))
                 .selected(selected.as_deref() == Some(e.id.as_str()))
                 .build()
             {
@@ -570,26 +637,23 @@ pub fn widget_list(ui: &Ui, app: &mut App, st: &mut EditUi, actions: &mut Vec<Ac
             if ui.is_item_hovered() {
                 st.list_hot = Some(e.id.clone());
             }
-            ui.table_next_column();
-            let text = e.text.as_deref().unwrap_or("");
-            let room = ui.content_region_avail()[0];
-            ui.text(super::super::controls::fit_text(ui, text, room));
-            if !text.is_empty() {
-                ui.set_item_tooltip(text);
+            if shown != label {
+                ui.set_item_tooltip(&label);
             }
-            ui.table_next_column();
             let [x, y] = e.position();
             ui.text_disabled(format!("{x}, {y}"));
             ui.set_item_tooltip(format!("top left {x}, {y}; size {} by {} UI units", e.size()[0], e.size()[1]));
             ui.table_next_column();
-            match &e.bitmap {
-                Some((tag, image)) => {
-                    let name = tag.rsplit('\\').next().unwrap_or(tag);
-                    let room = ui.content_region_avail()[0];
-                    ui.text_disabled(super::super::controls::fit_text(ui, &format!("{name} #{image}"), room));
-                    ui.set_item_tooltip(format!("{tag}, image {image}"));
-                }
-                None => ui.text_disabled(""),
+            let text = e.text.as_deref().unwrap_or("");
+            let room = ui.content_region_avail()[0];
+            ui.text(controls::fit_text(ui, text, room));
+            if !text.is_empty() {
+                ui.set_item_tooltip(text);
+            }
+            if let Some((tag, image)) = &e.bitmap {
+                let name = tag.rsplit('\\').next().unwrap_or(tag);
+                ui.text_disabled(controls::fit_text(ui, &format!("{name} #{image}"), room));
+                ui.set_item_tooltip(format!("{tag}, image {image}"));
             }
         }
     }
@@ -663,6 +727,14 @@ fn bitmap_images(ui: &Ui, app: &mut App, bitmap: &str, shown: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn edge_fields_go_one_a_row_before_a_digit_is_hidden() {
+        // Wide: two a row, each the half its label leaves.
+        assert_eq!(rect_fields(400.0, 50.0, 110.0, 6.0), (true, 147.0));
+        // Too narrow for two whole values: one a row, the whole width.
+        assert_eq!(rect_fields(300.0, 50.0, 110.0, 6.0), (false, 250.0));
+    }
 
     #[test]
     fn a_body_moves_whole_and_a_handle_its_edges() {

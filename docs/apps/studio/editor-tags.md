@@ -76,6 +76,7 @@ the refusal's text):
 | Fields of any tag in the ordinary metadata whose group has a layout | Editable: fixed-length patches in place. |
 | Counts, addresses, raw pointers and sizes, BSP descriptors | Shown only: changing them by hand corrupts the map. Blocks change through add / remove / duplicate. |
 | The scenario tag | The field panel shows the source values through `scnr.txt`. The Scenario tool owns edits. Placement and palette blocks link to Scene. |
+| A block or data that lies in another tag's own bytes (the map stores it once for two tags, such as two shaders' parameters) | Refused, naming the other tag (`TagDoc::sharer`): the write would be the other tag's change in the dirty marks, the diff and the package, and reach both tags in the game. |
 | Tags in a structure BSP region (`sbsp`, `ltmp`) | Editable in place through their layouts. Child block addresses resolve in the same region. The tree row identifies the BSP. |
 | Tags with no data in the map (shared-map tags) | Nothing to show here; the tree names the shared cache that has their data (`[in shared]`), and **Show it in ...** browses it there. |
 | Tags of a browsed map | Read-only: only the open map saves. |
@@ -323,6 +324,14 @@ resources, with a bitmap preview) fold below the inspector. `tag.bytes`
 and `tag.reset` are the window's bytes and its reset
 (`byte_map::bytes_json`, `tag_api::reset`).
 
+The file value, **Reset to file value** and the changed mark compare a
+field with its own element's value in the file. `TagDoc` keeps where
+each element of a list changed by an insert, a removal, a copy or a grow
+lay in the file (`TagDoc::element_origin`), and each step's undo and
+redo put that back, so an element that moved to another slot keeps its
+own file value. A new element has none: its fields show as changed and
+Reset is off with the reason.
+
 The fields' header (`tags::header_top`; `tag.view` returns its lines)
 is the kind and name (`Weapon  blaster`: the group's `title=`, else its
 code), the tag's path with the unsaved count (`objects\test\blaster ·
@@ -393,9 +402,12 @@ names it); the dialog lists the named values and **Enter a number...**
 sets any value the field's width holds.
 
 A switches row shows `1 of 2 on:
-Loud` and opens to the named bits as checkboxes in two columns, then the
-rest folded as **Unnamed bits**, each `Bit N` (shown directly when no
-bit is named).
+Loud` and opens to the named bits as checkboxes in two columns from
+the value column (one column where two would leave either under 120 pt),
+then the rest folded as **Unnamed bits**, each `Bit N` (shown directly
+when no bit is named). A list's, switches' or data's summary sits at the
+section's value column as a field's value does, and under its label when
+the label is wider than the column.
 
 A tag reference or datum shows its full group and path. When space is
 tight, the button shows a short name and kind, with the full path wrapped
@@ -403,13 +415,13 @@ below. Right-click that line to copy it. The [tag hover card](frame.md#tag-hover
 shows the kinds the field takes and why it cannot be changed.
 
 Click the value to choose a tag. **Open** and **Clear** wrap together
-in a narrow pane. **More** holds **Import...** in the Tags tool.
+in a narrow pane. **More** holds **Import...** in the Tags tool; an empty reference keeps its slot blank, so **Open** and **Clear** stay in one column down the form.
 See `fields/reference.rs`.
 
 | Button | What it does | Off when |
 |---|---|---|
 | **Choose tag...** | opens the pick dialog with **No tag** and searchable tags of the allowed groups (including child groups). A **Kind** row appears when the field accepts several kinds | the row is read-only |
-| **Open** | shows the tag it names | it names no tag, or one the map lacks |
+| **Open** | opens the tag it names in its tab, through the one resolver (`App::go` with `tag:<group>:<path>`), as any other link to it does; in the inspector, follows the reference along its trail with Back to the field; on a browsed map, shows it in place | it names no tag, or one the map lacks |
 | **Import...** | replaces the tag it names with a bundle's (`Action::TagImport` with that tag as the target), one undo step. The Tags tool only | it names no tag, the tag it names is read-only, or no file dialog can open |
 | **Clear** | sets the reference to no tag and keeps its kind, one undo step | the row is read-only, or it names no tag already |
 
@@ -428,8 +440,8 @@ top to bottom on one scroll.
 ```
  [In project]
  [Search fields]  [ ] Changed only   [ ] Show unnamed fields   [v^] [^v]
- Speed       [ 2.5000 ] wu/s
- Spread      [ 0.2500 ] deg
+ Speed  wu/s [ 2.5000 ]
+ Spread  deg [ 0.2500 ]
  Mode        [ Auto            v]
  Position    [ 1.0 ][ 2.0 ][ 3.0 ]
  Item        [kit · Item collection                    ] [Open] [Clear] […]
@@ -448,9 +460,10 @@ top to bottom on one scroll.
 
 | Piece | Behaviour | Code |
 |---|---|---|
-| Value width | a value's box is as wide as its type needs: 120 pt a number (a vector, a box per component), 220 pt a choice, 260 pt a string ID. A tag reference, a colour and text use the row. The unit follows the box; the type is in the row's tooltip, not on the row | `fields::natural_width`, `Cx::value_width` |
-| One column | every row is one line: the label column is just over a third of the panel (96 to 220 pt) and every value starts at its right edge, in every element | `fields::label_col` |
-| Selection | a 2 pt accent bar and a fill mark the selected row (and every picked row) and the selected list's header; the rail of the element the selected field is in is drawn in the accent. A row under the pointer is filled faintly | `fields/hierarchy.rs` |
+| Value width | a value's box is as wide as its type needs: 120 pt a number (a vector, a box per component), 220 pt a choice, 260 pt a string ID. A tag reference, a colour and text use the row. The type is in the row's tooltip, not on the row | `fields::natural_width`, `Cx::value_width` |
+| Label column | the data-view kit's field row ([design-standards.md](design-standards.md#data-views)): each section measures its own label column, its widest label and unit held to 45 % of the width, and its values start at that column's edge. The unit sits faint at the column's end. Where the value would be under 120 pt, or a label is longer than the column, the value goes under the label, which wraps rather than being cut. A nested element measures its own column at its depth | `controls::FieldPlace`, `Cx::column_of`, `Cx::label` |
+| Row menu | a label's right-click: **Copy N fields**, **Paste N fields** and **Reset to file value** (off, with why, when the field has its file value or cannot be put back), one undo step | `Cx::row_menu`, `tag_api::reset` |
+| Selection | a 2 pt accent bar and a fill mark the selected row (and every picked row) and the selected list's header; the rail of the element the selected field is in is drawn in the accent. A row under the pointer is filled faintly. The selected row keeps its field when a list changes under it: an insert, duplicate or removal before its element moves it with the element, an undo, redo or load finds the element again by where it lay in the file, and a removal of the element itself (or a new element those cannot follow) clears it. The keys' pick (what Cmd+C, Cmd+X, Cmd+V and Cmd+D act on), the picked rows and the picked elements move or clear with it, so a paste goes where the form shows the selection | `fields/hierarchy.rs`, `PanelState::keep_selection`, `TagDoc::block_ops_since`, `fields::refound_path`, `ui::interact::moved_field` |
 | Section header | the section's title, the number of its rows and **Copy section**; a rule marks where the element's own fields resume | `hierarchy::section_words` |
 | List line | a banded header: the name folds the list on a click; then its count and the element stepper; **More** (the ellipsis) while the line is hovered or the list is open. An open list's element is indented under it beside a rail; a folded one is the header alone | `fields/block_bar.rs` |
 | Scope line | over an open list's element: `Editing Parts 0  kit`, with each element it is inside (`Parts 1 › Bones 0`, indices as in `parts[1]`) and, with a chunk picked, how many. The tooltip gives the `tag.set` path | `Cx::scope_line`, `hierarchy::scope_words` |
@@ -498,9 +511,12 @@ element shows its fields directly. A longer one shows a row per element,
 field, else by its first named name or tag reference, else the index
 alone (`fields::row::element_title`); one element is open at a time,
 below its row, the rows are clipped, and past 12 elements a filter box
-narrows them by their words (`fields::row::matching`). Each element has
-Duplicate, Remove and **Show bytes**; Add, Duplicate and
-Remove are disabled with the reason as tooltip.
+narrows them by their words (`fields::row::matching`). Each element row
+is one line, so the clipper keeps one row height: Duplicate, Remove and
+**Show bytes** sit at its end while its title keeps 120 pt (or its own
+width), else behind **More** (`fields::element_title_room`). The list
+line's commands wrap at the row's edge. Add, Duplicate and Remove are
+disabled with the reason as tooltip.
 
 **Open alone** (the form's, on the open map) navigates to the element (`NavAction::Go` with `element`,
 kept in `NavLocation::element`, so Back returns to it): the panel shows

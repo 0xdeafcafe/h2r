@@ -59,7 +59,7 @@ pub fn level_tab(tab: crate::app::level_tab::LevelTab) -> Glyph {
         Encounters => *b"char",
         Firefight => return opaque((icon::SWORDS, look::set::ORANGE)),
         Siege => return opaque((icon::FLAG, look::set::YELLOW)),
-        Cinematics => return opaque((icon::PLAY, look::set::SKY_BLUE)),
+        Cinematics => return opaque((icon::CLAPPERBOARD, look::set::SKY_BLUE)),
     };
     tag(FourCC(group))
 }
@@ -67,6 +67,18 @@ pub fn level_tab(tab: crate::app::level_tab::LevelTab) -> Glyph {
 /// The Tags home: the library across the maps.
 pub fn tags_home() -> Glyph {
     (icon::LAYERS, super::DIM)
+}
+
+/// The Fonts page's mark: its strip tab, its header, the menu row that
+/// opens it and its empty states.
+pub fn fonts_page() -> Glyph {
+    (icon::TYPE, DIM)
+}
+
+/// The Strings page's mark, everywhere the page is named (as
+/// [`fonts_page`]).
+pub fn strings_page() -> Glyph {
+    (icon::LANGUAGES, DIM)
 }
 
 pub fn placement(kind: BlockKind) -> Glyph {
@@ -90,17 +102,31 @@ pub fn address(address: &crate::app::graph::Address) -> Glyph {
                 })
                 .map_or((icon::BOX, DIM), |def| placement(def.kind))
         }
-        Address::Other { kind, .. } => (
-            match kind.as_str() {
-                "pkg" | "patch" => icon::PACKAGE,
-                "cine" => icon::RUN,
-                "brush" => icon::BOX,
-                "plan" => icon::MAP,
-                _ => icon::FILE,
-            },
-            DIM,
-        ),
+        Address::Other { kind, rest } => (destination(kind, rest), DIM),
         Address::Raw(_) => (icon::FILE, DIM),
+    }
+}
+
+/// The shape of a page that is not a tag: one silhouette per destination,
+/// the same in the strip, the chain and the menus that open it
+/// (`app::commands::catalogue`), so a strip of glyphs alone still tells
+/// them apart.
+fn destination(kind: &str, rest: &str) -> &'static str {
+    match (kind, rest) {
+        ("pkg" | "patch", _) => icon::PACKAGE,
+        ("cine", _) => icon::CLAPPERBOARD,
+        ("brush", _) => icon::BOX,
+        ("plan", _) => icon::MAP,
+        ("game", "vr") => icon::GLASSES,
+        ("game", "rendering") => icon::GAUGE,
+        ("game", "objects") => icon::BOXES,
+        ("game", _) => icon::GAMEPAD,
+        ("devices", _) => icon::MONITOR_SMARTPHONE,
+        (crate::app::films::LIBRARY | crate::app::films::FILM, _) => icon::FILM,
+        (crate::app::films::SHOT, _) => icon::IMAGE,
+        ("text", _) => strings_page().0,
+        ("font", _) => fonts_page().0,
+        _ => icon::FILE,
     }
 }
 
@@ -125,6 +151,23 @@ mod tests {
         assert_eq!(shapes.len(), groups.len());
         assert!(!shapes.contains(icon::FILE));
         assert_eq!(tag(FourCC(*b"????")), (icon::FILE, DIM));
+    }
+
+    /// The strip's destinations keep apart as glyphs alone: no two link
+    /// pages, nor World, Scripts, Cinematics or Tags, share a shape, and
+    /// none is the blank file; on the World rail Cinematics is not Playtest.
+    #[test]
+    fn every_destination_has_its_own_silhouette() {
+        use crate::app::level_tab::LevelTab;
+        use crate::app::shell::LinkPage;
+        let mut shapes: Vec<&str> = LinkPage::ALL.iter().map(|l| address(&l.address("scratch")).0).collect();
+        shapes.extend([LevelTab::Outliner, LevelTab::Scripts, LevelTab::Cinematics].map(|t| level_tab(t).0));
+        shapes.push(tags_home().0);
+        let distinct: HashSet<_> = shapes.iter().collect();
+        assert_eq!(distinct.len(), shapes.len(), "{shapes:?}");
+        assert!(!shapes.contains(&icon::FILE));
+        let rail: HashSet<_> = LevelTab::ALL.iter().map(|t| level_tab(*t).0).collect();
+        assert_eq!(rail.len(), LevelTab::ALL.len());
     }
 
     #[test]

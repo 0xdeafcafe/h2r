@@ -35,6 +35,7 @@ the host.
 | Access | a launched game opens in Edit; a connected game opens read-only (View). `game.edit {enabled: true}` grants the solo edit lease once; the document can change locally in View and nothing is sent. Edit starts with the selected draft operation and never drains unrelated pending edits ([realtime-edits.md](realtime-edits.md)) |
 | Batch workers | a `playtest.*` worker (`h2 sim batch`) is never the interactive game: `Resolver::mark_worker` names its pid or socket and the finder, `game.list`, F5's pairing step and `game.connect` skip it |
 | One picture | the Game panel, `game.snapshot` and the Game window read one `render.picture` ring subscription (`Bridge.picture`). Moving the panel between the dock and the Game window keeps the session, its camera, pause, stream and input capture; only the surface changes ("Pop out") |
+| Preview refusals | **Preview in game** says why it cannot run in the window's words, naming the controls a person sees (`App::in_game_off`: Play, the game link menu, Resume, Save and launch); `game.preview` keeps the method names (`App::in_game_available`). Each document kind has its own reason (`App::game_preview`) |
 
 `game.status` returns the session with its origin, rights, access, endpoint,
 map, tick and placement beside the link and the picture
@@ -387,6 +388,7 @@ main menu (`phase` `menu`) is handled at the status poll that shows it
 | It had been in its level (a round that ended, a test that finished) | starts the live view of the open map again, held (`App::world_live_restart`; only a live view the owner switched on), once; that start must reach its level before another follow |
 | It never reached its level | the start failed: `<level> did not open in the live view: <reason>`, the reason read from the engine's log (`launch::menu_reason`, the level boot's `not the requested level` line, [level-boot.md](../app/level-boot.md#what-a-run-says)). The engine is alive on its menu, so the World says `The level didn't load` (phase `load_failed`, not `exited`) with **Reload level** and **Stop** on ([the status screen](#the-worlds-loading-and-recovery-screen)). A level that comes up after all clears it |
 | A `--bots` start (its lobby is on the main menu) | waits: the menu before the level is the lobby |
+| A start on `mainmenu` (`launch::is_main_menu`, the menu's flythrough) | nothing: its menu is its level (`world_cut::Cut::reached`, `world_cut::on_main_menu`), the World cuts to it, and no player is placed |
 
 The live view follows the open **document** too: a game Studio started for
 a document ends, in any state, when another document opens
@@ -608,7 +610,7 @@ also waits for Play to receive edits.
 | The game exits at rest | started again once after 2 s; a second exit in a row stops with the reason and **Restart game** ([When the game exits](#when-the-game-exits)) |
 | **Play** | `sim.mount {mounted: true}` and the player at the editor camera, in the same game: no second boot; the World shows the game's picture |
 | **Play** with no Spartan | the first row: Walk here at the camera's position |
-| **Edit** (P, the bar's Edit button, `game.mode {mode: "edit"}`) | the Spartan is read (`sim.objects`), then `sim.mount {mounted: false}`; the picture stays live on the free editor camera, flown out of his head; **Play** (P again) mounts it from the same tick with the same Spartan; Shift+P or Shift+click is Spartan to camera, a Walk here that replaces him ([editor-play.md](editor-play.md), "Edit and Play") |
+| **Edit** (P, the bar's Edit button, `game.mode {mode: "edit"}`) | the Spartan is read (`sim.objects`), then `sim.mount {mounted: false}`; the picture stays live on the free editor camera, flown out of his head; **Play** (P again) mounts it from the same tick with the same Spartan; Shift+Alt+P or Shift+click is Spartan to camera, a Walk here that replaces him ([editor-play.md](editor-play.md), "Edit and Play") |
 | **Stop** (Shift+F5, the session menu's End) | the Spartan is read the same way and stays in the game in his pose; `sim.mount {mounted: false}`, and the state is `warm` |
 
 The start is short because the held game does only what a held game
@@ -719,8 +721,8 @@ The screen is a pane of exactly the World's rectangle that scrolls when it holds
 [ primary action ]  [ Stop ]  [ More ▾ ]
                                ├ the other way out (a dropped link: Restart game)
                                ├ Copy details
-                               ├ Open log
-                               └ Open crash report
+                               ├ Open log · Copy log path
+                               └ Open crash report · Copy crash report path
 ```
 
 Each phase has one primary action (`primary`), **Stop** while something runs, and **More** for the rest (`alternatives`):
@@ -732,15 +734,20 @@ Each phase has one primary action (`primary`), **Stop** while something runs, an
 | exited | **Restart game** | `Play::retry_world`: clears the count and the exit (`Play::retry_rest`) and starts the open level at rest. `retry_off` turns it off while the session may not start or replace the map |
 | retry due | **Restart now** | the same, without waiting for the backoff |
 | stopped, no game | **Start live view** | the same, and ends a stop |
-| retrying, after 8 s | **Try again** | the same, once more |
+| stalled (a retry that spawned no game after 8 s) | **Try again** | the same, once more, keeping the last reason with a fresh clock. A stall is no start under way: nothing runs, so it is on unless `retry_off` refuses the start. The title reads "The live view didn't start" |
 | starting, waiting for the map | none | **Stop** is beside the steps |
+| exited, retry due, stopped or stalled, the reason no `h2` binary (`launch::NO_H2`, `names_no_h2`) | **Locate h2…** | picks the `h2` binary with the file chooser into the Game panel's h2 path (Advanced), then `Play::retry_world`. A retry would not find it either |
 
 | Button | On in | Does |
 |---|---|---|
-| **Stop** | starting, waiting for the map, load_failed, reconnecting, link lost, retry due | `Play::stop_world`: ends the own game and the link, cancels a due restart, and stays stopped |
+| **Stop** | starting, stalled, waiting for the map, load_failed, reconnecting, link lost, retry due | `Play::stop_world`: ends the own game and the link, cancels a due restart, and stays stopped |
 | More → **Copy details** | always | the phase line, the reason, the run, its log path, the first failure with its tail and, for a crash, the log's tail and report frames (`console::copy_text`) |
-| More → **Open log** | a run has a log | the run's or the crash's log |
-| More → **Open crash report** | a crash with a report | the `.ips` file |
+| More → **Open log** | a run has a log, on macOS | the run's or the crash's log, with the opener's answer awaited (`open`, `opener_answer`) |
+| More → **Open crash report** | a crash with a report, on macOS | the `.ips` file, the same way |
+| More → **Copy log path**, **Copy crash report path** | the file is known, on any platform | its path on the clipboard |
+| More → **Copy build command**, **Copy install command** | the reason no `h2` binary | the whole command (`launch::H2_BUILD`, `launch::H2_INSTALL`) on the clipboard: the reason itself is one plain sentence (`launch::NO_H2`) |
+
+An open that fails (the file gone since the menu drew, an opener that does not run, or one that refuses) says why under the actions while that file is the one the screen shows: `Could not open <path>: <why>`, with **Copy file path** and **Dismiss** (`open_failed`). An open that works drops it.
 
 A retry keeps the last attempt's reason: `Play::retry_rest` moves `start_failure` (else the exit's reason) to `Play::retrying`, the screen reads `retrying` with it until `run_prepared` spawns a game, and a new failure replaces it (`drive_rest` drops `retrying` when one arrives).
 
@@ -754,7 +761,7 @@ due_in_ms}`, `reconnecting {why, elapsed_ms, gives_up_in_ms}`, `lost`,
 `failed` and `load_failed` `{why}`, `crashed {why, code, signal, restarts,
 max_restarts, gave_up, log, tail, report}`. Tests:
 `studio::play::recovery::tests`, `studio::play::crash_report::tests`,
-`studio::ui::play::recovery::tests` (each phase's actions, and
+`studio::ui::play::recovery::tests` (each phase's actions, `a_stalled_retry_with_no_game_draws_try_again_enabled` clicking the drawn Try again, and
 `the_actions_stay_inside_the_world_with_a_long_error` at 240 × 160,
 380 × 480 and 1440 × 900),
 `studio::play::warm_tests::a_failed_level_load_is_reloaded_and_keeps_its_reason_until_the_new_start`,
@@ -773,6 +780,7 @@ picture (`world_cut`). `recovery::phase` derives it (`play/recovery.rs`;
 |---|---|
 | `idle` | no game, none asked for |
 | `starting` | the process runs; its agent socket does not answer yet |
+| `stalled` | a retry was asked and after 8 s no process has started for it; Try again is on |
 | `waiting_for_map` | connected; the level's first frame has not come |
 | `live` | connected and the level's own frame shows |
 | `reconnecting` | the link dropped; the game may still run; Studio retries for 30 s |

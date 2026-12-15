@@ -6,41 +6,44 @@
 //!
 //! | Callee | In | Out |
 //! |---|---|---|
-//! | `113910` | `eax` unit | `al` |
-//! | `10eef0` | `eax` unit, `dl` byte, stack: 0 | `eax` name |
 //! | `1cb710` | `esi` block, stack: callback `bf600`, unit, shifted, near, far | |
 //! | `e6a20` | `eax` subject, `esi` unit, stack: count, argument | |
 //! | `1c6440` | `ecx` block | `eax` pointer |
 //! | `e6b00` | `ebx` unit, stack: key, `&A`, `&B` (each may be 0) | the two names |
-//! | `bfc90`, `111010`, `c7070` | `ecx` unit | `al` |
+//! | `bfc90`, `c7070` | `ecx` unit | `al` |
 //! | `1c7380` | `eax` block, `edi` `&vector` | |
-//! | `10eea0` | `ecx` seat, `edx` `&vector` | `al` |
-//! | `10ee70` | `edx` `&vector`, stack: seat + 1 | `eax` |
-//! | `13e420` | stack: the answer of `10ee70` | `eax` |
+//! | `13e420` | stack: the vector's tail (`10ee70`), seat + 1 | `eax` |
 //! | `ba160` | `eax` unit, stack: `&frame` | |
 //! | `1c73a0` | `eax` block, `esi` `&local`, stack: 0, the answer of `13e420` less 1 | |
 //! | `142570` | `eax`, `edx` `&local`, stack: `&frame` | |
 //! | `b8bd0` | `eax` unit, stack: seat | `eax` pointer |
 //! | `e5840` | `esi` unit, `ecx` `&vector`, stack: restart | |
-//! | `e4300`, `114330`, `10dc70`, `10eaf0`, `110fc0`, `a7670`, `10f5f0` | `eax` unit | `al` / `eax` |
+//! | `e4300`, `114330`, `a7670`, `10f5f0` | `eax` unit | `al` / `eax` |
 //! | `11b710` | `eax` unit, stack: name | |
 //! | `d6bc0` | stack: unit | |
-//! | `1103a0` | stack: unit, B, byte | `al` |
 //! | `10f430` | `eax` flags, stack: unit, A, k, k, B, 0, 0 | `al` |
 //! | `1ccba0`, `1c63f0` | `eax` block or channel | |
-//! | `10ee20` | `ecx` block | `al` |
 //! | `1060a0` | `eax` weapon, `ecx` unit | |
 //! | `1ce180` | `ecx`, `edx`, `edi` block, stack: name, 1, 1 | |
 //! | `1c68c0` | `eax` channel, stack: block, k, unit | |
 //! | `ba350` | `esi` unit, stack: k | |
+//!
+//! `113910`, `10eef0`, `10eea0`, `10ee70`, `111010`, `10ee20`, `110fc0`,
+//! `10dc70`, `10eaf0` and `1103a0` are Rust
+//! (`sim_objects::unit_update::{anim_leaves, anim_state}`, entries in
+//! `super::anim_leaves`), run over [`Rt`] at the `ESP` retail's
+//! call gives each, the table out before and back after as for a callout;
+//! their own guest calls (`1d9320`, `c7070`, `1ce180`) go below that frame.
 
 use engine::animation_manager::{Channel, Manager, Update};
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, GuestCall, Ret};
 use guest_layout::{Datum, points};
 use hooks::Builder;
+use sim_objects::unit_update::{anim_leaves, anim_state};
 use sim_objects::unit_update::{self, AnimHost, SeatFrame};
 
 use super::{LABEL, UnitCalls};
+use super::kernels::Rt;
 use crate::callouts::Scratch;
 
 /// The weapon refresh's tick counter, and the pointer to the zero vector.
@@ -51,6 +54,18 @@ const VECTOR_A4: u32 = 0x0046_87a4;
 /// and `1c6440`. The typed manager calls take it as their `below`, so
 /// their callees get the frames and stack pointers retail gives them.
 pub const FRAME: u32 = 0x90;
+
+impl UnitCalls {
+    /// Guest memory for a ported callee of `111650` whose call retail
+    /// makes with `pushed` bytes of arguments: the table goes out first
+    /// (the caller brings it back after), and the callee's guest calls go
+    /// `frame` bytes under its entry `ESP`, which is returned with it.
+    fn leaf(&mut self, pushed: u32, frame: u32) -> (Rt, u32) {
+        self.publish();
+        let entry = self.cx.entry().esp.wrapping_sub(FRAME + pushed + 4);
+        (Rt::new(&self.cx, entry.wrapping_sub(frame)), entry)
+    }
+}
 
 impl AnimHost for UnitCalls {
     fn read32(&self, addr: u32) -> u32 {
@@ -78,11 +93,16 @@ impl AnimHost for UnitCalls {
     }
 
     async fn c_113910(&mut self, unit: Datum) -> bool {
-        self.callout("animation gate 113910", GuestCall::new(0x0011_3910).eax(unit.raw())).await.eax as u8 != 0
+        let (mut rt, _) = self.leaf(0, anim_leaves::TIMERS_FRAME);
+        let any = anim_leaves::timers_tick(&mut rt, unit).await;
+        self.reload();
+        any != 0
     }
     async fn c_10eef0(&mut self, unit: Datum, byte: u8) -> u32 {
-        let g = GuestCall::new(0x0010_eef0).eax(unit.raw()).edx(u32::from(byte)).args([0]);
-        self.callout("animation default name 10eef0", g).await.eax
+        let (mut rt, entry) = self.leaf(4, anim_leaves::NAME_FRAME);
+        let name = anim_leaves::default_name(&mut rt, Some(entry), unit, byte, 0).await;
+        self.reload();
+        name
     }
     async fn c_1cb710(&mut self, block: u32, args: [u32; 5]) {
         self.publish();
@@ -133,12 +153,13 @@ impl AnimHost for UnitCalls {
         let (vector, local, frame) = (s.at(0), s.at(0x28), s.at(0x34));
         let seat = seat as u32;
         self.callout("seat vector 1c7380", s.below(GuestCall::new(0x001c_7380).eax(block).edi(vector))).await;
-        let g = s.below(GuestCall::new(0x0010_eea0).ecx(seat).edx(vector));
-        if self.callout("seat test 10eea0", g).await.eax as u8 == 0 {
+        // `10eea0` and `10ee70` read the vector and its descriptor, which
+        // the table does not hold: Rust, with no publish.
+        let rt = Rt::new(&self.cx, self.cx.entry().esp);
+        if !anim_leaves::vector_bit(&rt, seat, vector) {
             return None;
         }
-        let g = s.below(GuestCall::new(0x0010_ee70).edx(vector).args([seat.wrapping_add(1)]));
-        let x = self.callout("seat 10ee70", g).await.eax;
+        let x = anim_leaves::vector_tail(&rt, vector);
         // `1119d3`: `10ee70` is a plain `ret`, so the `push edx` (seat + 1) before it is still
         // on the stack and is `13e420`'s second argument, its bit count.
         let y = self.callout("seat 13e420", s.below(GuestCall::new(0x0013_e420).args([x, seat.wrapping_add(1)]))).await.eax;
@@ -178,14 +199,19 @@ impl AnimHost for UnitCalls {
         self.callout("animation d6bc0", GuestCall::new(0x000d_6bc0).args([unit.raw()])).await;
     }
     async fn c_111010(&mut self, unit: Datum) -> bool {
-        self.callout("animation 111010", GuestCall::new(0x0011_1010).ecx(unit.raw())).await.eax as u8 != 0
+        let (mut rt, _) = self.leaf(0, anim_leaves::OVERLAY_FRAME);
+        let allows = anim_leaves::overlay_allows(&mut rt, unit).await;
+        self.reload();
+        allows
     }
     async fn c_c7070(&mut self, unit: Datum) -> bool {
         self.callout("animation c7070", GuestCall::new(0x000c_7070).ecx(unit.raw())).await.eax as u8 != 0
     }
     async fn c_1103a0(&mut self, unit: Datum, b: u32, byte: u8) -> bool {
-        let g = GuestCall::new(0x0011_03a0).args([unit.raw(), b, u32::from(byte)]);
-        self.callout("animation names 1103a0", g).await.eax as u8 != 0
+        let (mut rt, entry) = self.leaf(12, anim_state::FRAME);
+        let eax = anim_state::name_allowed(&mut rt, Some(entry), unit, b, byte).await;
+        self.reload();
+        eax as u8 != 0
     }
     async fn c_10f430(&mut self, unit: Datum, flags: u32, a: u32, b: u32, ks: [u32; 2]) -> bool {
         let g = GuestCall::new(0x0010_f430).eax(flags).args([unit.raw(), a, ks[0], ks[1], b, 0, 0]);
@@ -195,7 +221,10 @@ impl AnimHost for UnitCalls {
         self.callout("animation 1ccba0", GuestCall::new(0x001c_cba0).eax(block)).await;
     }
     async fn c_10ee20(&mut self, block: u32) -> bool {
-        self.callout("animation 10ee20", GuestCall::new(0x0010_ee20).ecx(block)).await.eax as u8 != 0
+        let (rt, _) = self.leaf(0, 0);
+        let done = anim_leaves::block_done(&rt, block);
+        self.reload();
+        done
     }
     async fn c_1060a0(&mut self, unit: Datum, weapon: Datum) {
         self.callout("animation weapon 1060a0", GuestCall::new(0x0010_60a0).eax(weapon.raw()).ecx(unit.raw())).await;
@@ -227,16 +256,25 @@ impl AnimHost for UnitCalls {
         self.callout("animation 114330", GuestCall::new(0x0011_4330).eax(unit.raw())).await;
     }
     async fn c_110fc0(&mut self, unit: Datum) -> bool {
-        self.callout("animation 110fc0", GuestCall::new(0x0011_0fc0).eax(unit.raw())).await.eax as u8 != 0
+        let (rt, _) = self.leaf(0, 0);
+        let named = anim_leaves::channel_name_test(&rt, unit);
+        self.reload();
+        named
     }
     async fn c_ba350(&mut self, unit: Datum, k: u32) {
         self.callout("animation ba350", GuestCall::new(0x000b_a350).esi(unit.raw()).args([k])).await;
     }
     async fn c_10dc70(&mut self, unit: Datum) -> bool {
-        self.callout("animation 10dc70", GuestCall::new(0x0010_dc70).eax(unit.raw())).await.eax as u8 != 0
+        let (mut rt, _) = self.leaf(0, 0);
+        let held = anim_leaves::scales_step(&mut rt, unit);
+        self.reload();
+        held
     }
     async fn c_10eaf0(&mut self, unit: Datum) -> bool {
-        self.callout("animation 10eaf0", GuestCall::new(0x0010_eaf0).eax(unit.raw())).await.eax as u8 != 0
+        let (mut rt, _) = self.leaf(0, 0);
+        let more = anim_leaves::weights_blend(&mut rt, unit);
+        self.reload();
+        more
     }
 }
 
@@ -253,8 +291,6 @@ pub async fn entry(cx: Cx) -> EntryResult {
 /// the animation prepare. Declared so the lift keeps them
 /// (docs/recompiler/emit/lift-pruning.md, "The replaced list").
 pub const GUEST_CALLS: &[u32] = &[
-    0x0011_3910,
-    0x0010_eef0,
     engine::animation_manager::BEGIN_BLEND,
     engine::animation_manager::BLEND_FLAGS,
     engine::animation_manager::RESOLVE_ELEMENT,
@@ -263,8 +299,6 @@ pub const GUEST_CALLS: &[u32] = &[
     0x000e_6b00,
     0x000b_fc90,
     0x001c_7380,
-    0x0010_eea0,
-    0x0010_ee70,
     0x0013_e420,
     0x000b_a160,
     0x001c_73a0,
@@ -276,22 +310,16 @@ pub const GUEST_CALLS: &[u32] = &[
     0x0010_f5f0,
     0x000a_7670,
     0x000d_6bc0,
-    0x0011_1010,
     0x000c_7070,
-    0x0011_03a0,
     0x0010_f430,
     0x001c_cba0,
-    0x0010_ee20,
     0x0010_60a0,
     0x001c_e180,
     engine::animation_manager::DISPATCH_EVENTS,
     engine::animation_manager::CHANNEL_EVENT_MASK,
     engine::animation_manager::REMAP_CLIP,
     0x0011_4330,
-    0x0011_0fc0,
     0x000b_a350,
-    0x0010_dc70,
-    0x0010_eaf0,
     0x000b_f600,
 ];
 

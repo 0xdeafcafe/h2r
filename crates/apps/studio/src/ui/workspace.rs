@@ -77,6 +77,12 @@ impl WorkspaceUi {
         self.page = Page::Home;
         self.opening_map = None;
     }
+
+    /// Home opens on Set up tag library: the empty bench's action with no tags
+    /// tree to list.
+    pub(super) fn set_up_tags(&mut self) {
+        self.page = Page::Extract;
+    }
 }
 
 /// A Map Pack image beside the disc, if one is there.
@@ -106,6 +112,12 @@ pub(super) fn first_start(
     pictures: &mut super::map_list::MapListUi,
     gpu: &mut crate::viewport::Gpu<'_>,
 ) -> Option<HomeExit> {
+    if std::mem::take(&mut app.frame.home_extract) {
+        st.page = Page::Extract;
+    }
+    if std::mem::take(&mut app.frame.home_maps) {
+        st.page = Page::Maps;
+    }
     let width = ui.content_region_avail()[0];
     let column = width.min(680.0);
     let [x, y] = ui.cursor_pos();
@@ -115,15 +127,19 @@ pub(super) fn first_start(
     theme::panel_pane(ui, "##home-content", column, WindowFlags::empty(), || {
         let title = match st.page {
             Page::Home => "Get Started",
-            Page::Extract => "Set up Tags",
+            Page::Extract => "Set up tag library",
             Page::Maps => "Maps",
         };
-        {
+        let title_h = {
             let _font = ui.push_font(fonts.title);
             ui.text(title);
-        }
+            ui.item_rect_size()[1]
+        };
         if !matches!(st.page, Page::Home) {
+            // The link centred on the title's line, not hung from its top.
             ui.same_line();
+            let [x, y] = ui.cursor_pos();
+            ui.set_cursor_pos([x, y + ((title_h - theme::control_h()) * 0.5).round()]);
             if controls::breadcrumb(ui, "Get Started", "workspace-home-back", false) {
                 st.home();
                 return;
@@ -159,17 +175,50 @@ pub(super) fn devices_page(ui: &Ui, app: &mut App, st: &mut WorkspaceUi, fonts: 
     });
 }
 
+/// A destination row's inset on every side, the gap between its title and
+/// its description, and the room its chevron keeps at the right.
+const DEST_PAD: f32 = 10.0;
+const DEST_GAP: f32 = 5.0;
+const DEST_CHEVRON: f32 = 24.0;
+
+/// One destination: its title and the description under it as one
+/// two-line target, equal insets above and below, a chevron at the right,
+/// then a hairline. `label` is the row's whole label (`Devices###id`).
 fn destination(ui: &Ui, fonts: &Fonts, label: &str, description: &str) -> bool {
-    let clicked = {
+    let title = label.split("##").next().unwrap_or(label);
+    // No spacing between the row and its hairline, so the insets are the
+    // only space above and below the words.
+    let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
+    let [x, y] = ui.cursor_screen_pos();
+    let width = ui.content_region_avail()[0].max(1.0);
+    let text_w = (width - 2.0 * DEST_PAD - DEST_CHEVRON).max(40.0);
+    let title_h = {
         let _font = ui.push_font(fonts.medium);
-        let _align = ui.push_style_var(StyleVar::SelectableTextAlign([0.0, 0.5]));
-        // A selectable reaches half the item spacing past each side of the
-        // column; with none it spans the column and no more.
-        let _span = ui.push_style_var(StyleVar::ItemSpacing([0.0, 10.0]));
-        ui.selectable_config(label).size([0.0, 29.0]).build()
+        ui.text_line_height()
     };
-    let _dim = ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::DIM);
-    ui.text_wrapped(description);
+    let description_h = ui.calc_text_size_with_opts(description, false, text_w)[1];
+    let h = (DEST_PAD + title_h + DEST_GAP + description_h + DEST_PAD).round();
+    let clicked = {
+        // The whole row is the target; its words are drawn over it.
+        let _hidden = ui.push_style_color(dear_imgui_rs::StyleColor::Text, [0.0; 4]);
+        ui.selectable_config(label).size([width, h]).build()
+    };
+    let hovered = ui.is_item_hovered();
+    let after = ui.cursor_screen_pos();
+    ui.set_cursor_screen_pos([x + DEST_PAD, y + DEST_PAD]);
+    {
+        let _font = ui.push_font(fonts.medium);
+        ui.text(title);
+    }
+    ui.set_cursor_screen_pos([x + DEST_PAD, y + DEST_PAD + title_h + DEST_GAP]);
+    {
+        let _dim = ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::DIM);
+        let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + text_w);
+        ui.text_wrapped(description);
+    }
+    let colour = if hovered { theme::TEXT } else { theme::FAINT };
+    theme::chevron(&ui.get_window_draw_list(), [x + width - DEST_PAD - 6.0, y + h * 0.5], theme::Chevron::Right, 8.0, colour);
+    ui.set_cursor_screen_pos(after);
     ui.separator();
     clicked
 }
@@ -182,6 +231,12 @@ fn extract(ui: &Ui, app: &mut App, st: &mut WorkspaceUi, dialogs: bool) -> Optio
             st.disc = path.display().to_string();
         }
     }
+    // What the setup is for, and what already works without it.
+    controls::note(
+        ui,
+        "The tag library holds every map's tags, extracted once, so the Tags page can browse and search them. New tag already works without it.",
+        None,
+    );
     theme::section(ui, "Halo 2 source");
     ui.set_next_item_width(ui.content_region_avail()[0]);
     ui.input_text("##workspace-disc", &mut st.disc)
@@ -276,7 +331,7 @@ fn maps(
         st.opening_map = None;
         return Some(HomeExit::Editor);
     }
-    if controls::picker(ui, "New map", "workspace-new-map") {
+    if controls::picker(ui, "New scenario", "workspace-new-map") {
         return Some(HomeExit::NewScenario);
     }
     if dialogs {
@@ -549,7 +604,7 @@ mod tests {
             h.scene.windows
         );
         let click = |label: &str| Step::Click(label.into(), Button::Left);
-        assert!(h.scene.find("Tag repo###home-repository").is_ok());
+        assert!(h.scene.find("Tag library###home-repository").is_ok());
         assert!(h.scene.find("Game content###home-packages").is_ok());
         assert!(h.scene.find("###get-started-new").is_ok());
         assert!(h.scene.find("###get-started-continue").is_err(), "no session, no Continue");
@@ -559,7 +614,7 @@ mod tests {
         assert!(h.scene.find("win:bench-packages").is_ok());
         app.dispatch(Action::ShowHome);
         h.capture(&mut app, 2).unwrap();
-        h.step(&mut app, &click("Tag repo###home-repository"))
+        h.step(&mut app, &click("Tag library###home-repository"))
             .unwrap();
         assert!(h.scene.find("Extract every map").is_ok());
         h.step(&mut app, &click("Get Started###workspace-home-back"))
@@ -567,7 +622,7 @@ mod tests {
         h.step(&mut app, &click("###home-maps")).unwrap();
         assert!(
             h.scene
-                .find("New map…###workspace-new-map")
+                .find("New scenario…###workspace-new-map")
                 .is_ok()
         );
         let source = t.0.join("source");
@@ -586,7 +641,7 @@ mod tests {
         tags::repo::TagRepo::create(app.tags_root()).unwrap();
         app.dispatch(Action::ShowHome);
         h.capture(&mut app, 2).unwrap();
-        h.step(&mut app, &click("Tag repo###home-repository"))
+        h.step(&mut app, &click("Tag library###home-repository"))
             .unwrap();
         assert_eq!(app.loaded_map(), Some("loose"));
         assert!(app.frame.repository);
@@ -692,5 +747,25 @@ mod tests {
         h.step(&mut app, &click("Open###here-source-open")).unwrap();
         app.wait_loads();
         assert_eq!(app.source().map(|s| s.path().to_owned()), Some(source));
+    }
+
+    /// The Tags home with no tags tree offers Set up tag library, which opens
+    /// Home's Set up tag library page, rather than a selection it cannot make.
+    #[test]
+    fn tags_with_no_tree_offer_set_up_tags() {
+        let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([1280.0, 900.0], 1.0) else {
+            return;
+        };
+        let t = crate::app::map_cards_tests::Temp::new("tags-no-tree");
+        let mut app = crate::App::new();
+        app.set_data_root(t.0.join("data"));
+        app.show_tags_home();
+        h.capture(&mut app, 3).unwrap();
+        assert!(h.scene.find("Set up tag library###tags-setup-repository").is_ok());
+        h.step(&mut app, &Step::Click("Set up tag library###tags-setup-repository".into(), Button::Left)).unwrap();
+        h.capture(&mut app, 2).unwrap();
+        assert!(app.frame.home);
+        assert!(h.scene.find("Extract every map").is_ok(), "Home's Set up tag library page");
     }
 }

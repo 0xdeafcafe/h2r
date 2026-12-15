@@ -45,8 +45,8 @@ const METHODS: &[(&str, &str, &str, &str, &str)] = &[
     ),
     (
         m::SKULLS_SAVE,
-        "Save the open skull set as a `data` item of `package` or the edit target: at its own path when it came from there, else skulls/<slug of its name>.skulls.toml. NO_TARGET with neither",
-        r#"{"package?":"string"}"#,
+        "Save the open skull set as a `data` item of `package` or the edit target: at its own path when it came from there, else skulls/<slug of its name>.skulls.toml. When that file holds a different set (two names can give one file), REFUSED naming it, unless `replace` chooses as the page does: true overwrites it, false saves this one as a copy under a free name (the set renamed to match). NO_TARGET with neither",
+        r#"{"package?":"string","replace?":"boolean"}"#,
         r#"{"package":"string","path":"string"}"#,
         r#"{"package":"skulls-example"}"#,
     ),
@@ -66,8 +66,8 @@ const METHODS: &[(&str, &str, &str, &str, &str)] = &[
     ),
     (
         m::CAMPAIGN_EDIT,
-        "Edit the open campaign, in this order: `new` starts one; `info` merges the campaign's key, name, description or order; `add` puts a mission of a level ({game: halo1|halo2|halo3, map, name?, at?}) in the order; `remove` takes mission n out; `move` drags one ({from, to}); `mission` with `set` merges that mission's fields (difficulty easy..legendary, skulls [key], coop 1..4, start a starting location index, end a trigger volume name, name, description; null clears one). A refused edit changes nothing",
-        r#"{"new?":"boolean","info?":"object","add?":"{game,map,name?,at?}","remove?":"integer","move?":"{from,to}","mission?":"integer","set?":"object"}"#,
+        "Edit the open campaign, in this order: `new` starts one; `info` merges the campaign's key, name, description or order; `add` puts a mission of a level ({game: halo1|halo2|halo3, map, name?, at?}) in the order; `remove` takes mission n out, kept whole for Undo Remove; `undo_remove` is the page's Undo Remove, the last removed mission back in its place with its settings and selection (REFUSED with none removed); `move` drags one ({from, to}); `mission` with `set` merges that mission's fields (difficulty easy..legendary, skulls [key], coop 1..4, start a starting location index, end a trigger volume name, name, description; null clears one). A refused edit changes nothing",
+        r#"{"new?":"boolean","info?":"object","add?":"{game,map,name?,at?}","remove?":"integer","undo_remove?":"boolean","move?":"{from,to}","mission?":"integer","set?":"object"}"#,
         r#"{"campaign":"object","missions":"[object]","dirty":"boolean","refusal":"string|null"}"#,
         r#"{"new":true,"info":{"key":"mixed","name":"Mixed"},"add":{"game":"halo1","map":"a10","name":"The Pillar of Autumn"},"mission":0,"set":{"difficulty":"heroic","skulls":["iron"],"coop":2}}"#,
     ),
@@ -80,8 +80,8 @@ const METHODS: &[(&str, &str, &str, &str, &str)] = &[
     ),
     (
         m::CAMPAIGN_SAVE,
-        "Save the open campaign as a `data` item of `package` or the edit target, at campaigns/<key>/campaign.toml. Refused until it has a mission and validates as a campaign manifest",
-        r#"{"package?":"string"}"#,
+        "Save the open campaign as a `data` item of `package` or the edit target, at campaigns/<key>/campaign.toml. Refused until it has a mission and validates as a campaign manifest. When a different campaign is saved under the key, REFUSED naming it, unless `replace` chooses as the page does: true overwrites it, false saves this one as a copy under a free key (<key>_2)",
+        r#"{"package?":"string","replace?":"boolean"}"#,
         r#"{"package":"string","path":"string"}"#,
         r#"{"package":"campaign-example"}"#,
     ),
@@ -273,12 +273,22 @@ impl Provider for GameSetup {
             m::SKULLS_LIST => Ok(skulls_list(app)),
             m::SKULLS_SET => skulls_set(app, p),
             m::SKULLS_OPEN => skulls_open(app, p),
-            m::SKULLS_SAVE => save(app, p, |app, target| app.skulls_save(target)),
+            m::SKULLS_SAVE => save_as(p).and_then(|how| {
+                save(app, p, |app, target| match how {
+                    Some(how) => app.skulls_save_as(target, how),
+                    None => app.skulls_save(target),
+                })
+            }),
             m::CAMPAIGN_STATUS => Ok(campaign_status(app)),
             m::CAMPAIGN_LEVELS => Ok(campaign_levels(app)),
             m::CAMPAIGN_EDIT => campaign_edit(app, p),
             m::CAMPAIGN_OPEN => campaign_open(app, p),
-            m::CAMPAIGN_SAVE => save(app, p, |app, target| app.campaign_save(target)),
+            m::CAMPAIGN_SAVE => save_as(p).and_then(|how| {
+                save(app, p, |app, target| match how {
+                    Some(how) => app.campaign_save_as(target, how),
+                    None => app.campaign_save(target),
+                })
+            }),
             m::CAMPAIGN_PLAY => campaign_play(app, p),
             m::FIREFIGHT_STATUS => Ok(app.firefight_json()),
             m::FIREFIGHT_PLACE => firefight_place(app, p),
@@ -336,6 +346,17 @@ fn save(
     let target = super::packages::save_target(app, p.opt_str("package")?)?;
     let path = put(app, &target).map_err(super::packages::refuse)?;
     Ok(json!({"package": target, "path": path}))
+}
+
+/// The choice `replace` makes for a save over a different set or
+/// campaign, as the page's Replace and Save as a copy: none when it is
+/// left out, and the save refuses, naming the one there.
+fn save_as(p: &P) -> Result<Option<crate::app::game_setup::game_variants::SaveAs>, agent_proto::RpcError> {
+    use crate::app::game_setup::game_variants::SaveAs;
+    if !p.has("replace") {
+        return Ok(None);
+    }
+    Ok(Some(if p.bool("replace")? { SaveAs::Replace } else { SaveAs::Copy }))
 }
 
 fn int(v: &Value, what: &str) -> Result<usize, agent_proto::RpcError> {
@@ -403,7 +424,7 @@ fn skulls_open(app: &mut App, p: &P) -> Reply {
         let (package, path) = (p.str("package")?, p.str("path")?);
         app.skulls_open(package, path).map_err(super::packages::refuse)?;
     }
-    app.dispatch(Action::GameSetup(crate::app::game_setup::SetupAction::Page(crate::app::game_setup::SetupPage::Skulls)));
+    app.dispatch(Action::OpenPage("skulls".into()));
     Ok(skulls_list(app))
 }
 
@@ -412,7 +433,7 @@ fn skulls_open(app: &mut App, p: &P) -> Reply {
 /// Brings the page to the front, as the window's menu does, and answers the
 /// open variant (not the page's lists: variants.list has those).
 fn variants_shown(app: &mut App) -> Reply {
-    app.dispatch(Action::GameSetup(crate::app::game_setup::SetupAction::Page(crate::app::game_setup::SetupPage::Variants)));
+    app.dispatch(Action::OpenPage("game-variants".into()));
     Ok(app.variants_opened_json())
 }
 
@@ -628,6 +649,9 @@ fn campaign_edit(app: &mut App, p: &P) -> Reply {
     if let Some(n) = p.opt_usize("remove")? {
         edits.push(CampaignEdit::Remove(n));
     }
+    if p.bool("undo_remove")? {
+        edits.push(CampaignEdit::UndoRemove);
+    }
     if let Some(mv) = p.get("move") {
         edits.push(CampaignEdit::Move { from: int(&mv["from"], "move.from")?, to: int(&mv["to"], "move.to")? });
     }
@@ -645,13 +669,13 @@ fn campaign_edit(app: &mut App, p: &P) -> Reply {
             return Err(refused(why));
         }
     }
-    app.dispatch(Action::GameSetup(crate::app::game_setup::SetupAction::Page(crate::app::game_setup::SetupPage::Campaigns)));
+    app.dispatch(Action::OpenPage("campaigns".into()));
     Ok(app.game_setup.campaign.json())
 }
 
 fn campaign_open(app: &mut App, p: &P) -> Reply {
     app.campaign_open(p.str("package")?, p.str("path")?).map_err(super::packages::refuse)?;
-    app.dispatch(Action::GameSetup(crate::app::game_setup::SetupAction::Page(crate::app::game_setup::SetupPage::Campaigns)));
+    app.dispatch(Action::OpenPage("campaigns".into()));
     Ok(app.game_setup.campaign.json())
 }
 

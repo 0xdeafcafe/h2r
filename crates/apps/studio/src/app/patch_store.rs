@@ -26,6 +26,16 @@ use crate::App;
 /// The package edits go to when none is chosen.
 pub const SCRATCH: &str = "scratch";
 
+/// What a page calls [`SCRATCH`]: a package on this Mac that is written,
+/// not a draft. A saved patch there is saved.
+pub const SCRATCH_LABEL: &str = "Local scratch";
+
+/// What a page calls package `id`: [`SCRATCH_LABEL`] for scratch, else
+/// the id.
+pub fn package_label(id: &str) -> &str {
+    if id == SCRATCH { SCRATCH_LABEL } else { id }
+}
+
 /// What the app keeps of the patch layer.
 #[derive(Default)]
 pub struct PatchState {
@@ -303,6 +313,16 @@ impl App {
         self.packages_changed();
         self.note_waiting(pkg, &before, list);
         Ok(receipt)
+    }
+
+    /// The build receipt of package `pkg`'s patches as they are on disk:
+    /// what [`Self::patches_write`] answers, read again without writing.
+    pub fn patches_receipt(&mut self, pkg: &str) -> Result<(Vec<Patch>, Receipt), String> {
+        let list = self.patches_read(pkg)?;
+        let (world, tree) = self.patch_world(&list);
+        let mut guard = self.guard_for(tree);
+        let (_, receipt) = patches::lower(&list, &world, &mut *guard)?;
+        Ok((list, receipt))
     }
 
     /// A change the running game does not have until its map is reloaded

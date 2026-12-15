@@ -359,7 +359,7 @@ impl Host for Glue {
     }
 }
 
-type ClusterParts = HashMap<(Owner, u8), (TagId, WorldDraw)>;
+type ClusterParts = HashMap<(Owner, u32), (TagId, WorldDraw)>;
 
 /// The `matg` tag block of rasterizer data: its count at `+0x108`, the
 /// elements' address at `+0x10c`. `0x00022590` reads the globals tag

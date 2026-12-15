@@ -188,6 +188,10 @@ and the later of two that set one field wins and is listed
 (`Edited::overrides`, the receipt's `overrides`). An edit keeps the tag's
 losses: it does not make a lossy tag exact.
 
+A flag field's value is a list of its bits by name; a bit the definition
+leaves unnamed is `bit<N>`, the form Studio shows, so a `from` of
+`[bit2]` guards a field holding 4 (`edit::to_val`).
+
 What stops a build, each with the file, the entry's line and the tag
 (`edits::Problem`):
 
@@ -277,8 +281,10 @@ is refused and nothing is written. A raw resource that points into
 pointer, and whether a multiplayer session reads it is checked on a game.
 
 Every edit of the document is written through the same journal
-(`edit_target::sync_edit_lines`): the tag's touched lines update or create
-`set` patches, and an undo back to the original removes them. An edit is
+(`edit_target::sync_edit_lines`): the changed lines update or create `set`
+patches, and an undo back to the original removes the lines the journal
+wrote. A line already in the package stays, and choosing another write
+target writes nothing: the new target gets only the edits made after it. An edit is
 always a patch in a package; there is no project the edits go to quietly,
 and no File > Save or Export map for it.
 

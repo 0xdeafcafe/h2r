@@ -20,6 +20,8 @@ struct Ready {
     out: u32,
     target: u32,
     outs: crate::preflight::Outputs<2>,
+    /// The game tick, read when the record holds a wide hit (0 otherwise).
+    tick: u32,
 }
 
 fn ready(cpu: &CpuAbi, g: &mut impl CollisionMemory, world: &CollisionWorld) -> Result<Ready, Bail> {
@@ -58,12 +60,45 @@ fn ready(cpu: &CpuAbi, g: &mut impl CollisionMemory, world: &CollisionWorld) -> 
     let p = p?;
     p.marks
         .expected(|at, v| outs.separate(g, at, v.len() as u32))?;
+    let tick = if p.wide.is_some() { game_tick(&Read(&*g, (0, 0)))? } else { 0 };
     Ok(Ready {
         plan: p,
         out,
         target: outs.target,
         outs,
+        tick,
     })
+}
+
+/// The game tick a wide hit is kept under: `[[0x510c54] + 8]`, the tick
+/// word of the game-time record (`guest_layout::global::GAME_TIME`,
+/// `guest_layout::game::GameTime::TICK`), as `sim-effects` reads it. No
+/// record yet (a null pointer) is tick 0.
+fn game_tick(m: &impl GuestRead) -> Result<u32, Bail> {
+    let time = m.u32(guest_layout::global::GAME_TIME.base)?;
+    if time == 0 {
+        return Ok(0);
+    }
+    Ok(m.u32(time.wrapping_add(guest_layout::game::GameTime::TICK.offset))?)
+}
+
+/// Keeps or forgets the wide hit of the record J wrote at `out` in `tick`
+/// (docs/engine/wide-geometry.md, "Ids at the guest boundary"). A tick's
+/// hits replace the ones before it. A record J wrote with anything else
+/// forgets its hits.
+fn keep_wide_hit(plan: &Plan, out: u32, tick: u32) {
+    use sim_collision::wide_level::{self, WideHit};
+    match &plan.wide {
+        Some(p) => {
+            let mut hits = wide_level::hits();
+            hits.clear(tick);
+            hits.insert(WideHit::new(p.bsp, &p.hit, out, tick));
+        }
+        None if wide_level::installed() => {
+            wide_level::hits().forget_record(out);
+        }
+        None => {}
+    }
 }
 
 /// Entry J, `0x1697c0`, natively: the result record, the flags argument
@@ -95,6 +130,7 @@ pub fn query(
     if let Some(f) = fault {
         return Err(f);
     }
+    keep_wide_hit(&r.plan, r.out, r.tick);
     cpu.eax = (cpu.eax & !0xff) | u32::from(r.plan.record.word(0) != 0);
     cpu.mxcsr = r.plan.mxcsr;
     cpu.x87.status |= r.plan.x87 & 0x3f;
@@ -194,5 +230,22 @@ impl Prediction {
             }
         }
         Ok(None)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sim_collision::synth::Image;
+
+    #[test]
+    fn a_wide_hit_is_kept_under_the_game_time_record_s_tick() {
+        let at = guest_layout::global::GAME_TIME.base;
+        let mut img = Image::new(at, 0x100);
+        // No game-time record yet.
+        assert_eq!(game_tick(&img), Ok(0));
+        img.word(at, at + 0x40);
+        img.word(at + 0x48, 1234);
+        assert_eq!(game_tick(&img), Ok(1234));
     }
 }

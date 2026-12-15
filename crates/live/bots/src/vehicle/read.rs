@@ -45,8 +45,6 @@ pub const SEAT_DRIVER: u32 = 1 << 2;
 pub const SEAT_GUNNER: u32 = 1 << 3;
 /// Seats looked at per vehicle, at most.
 pub const MAX_SEATS: i32 = 16;
-/// Vehicles looked at, at most (the objects array's slots).
-pub const OBJECT_LIMIT: i32 = 2048;
 
 const VEHI: GroupTag = GroupTag::from_chars(*b"vehi");
 
@@ -509,7 +507,7 @@ fn sight_into(
             read_vehicle(h, header)?;
         }
     } else if let Some(array) = objects::array(m)? {
-        for record in array.live_iter(m, OBJECT_LIMIT)? {
+        for record in array.live_iter_all(m)? {
             let (h, header) = record?;
             if header.kind(m)? == objects::VEHICLE {
                 read_vehicle(h, header)?;

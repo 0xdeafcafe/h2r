@@ -22,6 +22,7 @@ use tags::structure::{
 };
 
 use crate::coll_target::CollSource;
+use level_geo::store::StructureSections;
 use crate::grow::{self, Grown};
 use crate::import::section_source;
 use crate::level_collision::{GrownBlock, LevelEdit};
@@ -296,6 +297,10 @@ enum Source {
         record: RecordAt,
         /// Why a lightmap bucket reaches the section, if one does.
         bucket_lit: Option<String>,
+        /// Why the section is never written: the structure is a wide
+        /// twin's, whose sections are its `wgeo` tag's
+        /// ([`level_geo::store::WIDE_WRITE_REFUSAL`]).
+        wide: Option<String>,
         /// A cluster's structure: its level collision, portals and
         /// pathfinding, or why they could not be read. `None` for an
         /// instanced definition.
@@ -313,6 +318,8 @@ enum Source {
 /// What the sections of one structure BSP share when opened together.
 struct StructShared {
     render: StructureRender,
+    /// Its sections: a wide twin's are its `wgeo` tag's.
+    sections: StructureSections,
     bytes: Vec<u8>,
     lit: LitSets,
     level: Result<Arc<StructureLevel>, String>,
@@ -761,20 +768,30 @@ impl GeometrySession {
             TargetKind::Cluster | TargetKind::InstanceDef => {
                 if shared.is_none() {
                     let render = StructureRender::read(map, target.tag)?;
+                    // A wide twin's sections are its `wgeo` tag's (docs/engine/wide-geometry.md).
+                    let sections = StructureSections::read(map, raw, target.tag).map_err(|e| Error::Refused {
+                        target: target.id(),
+                        reason: e.to_string(),
+                    })?;
                     let bytes = map.read_tag_bytes(target.tag)?;
                     let lit = lit_sets(map, target.tag, &render);
                     let level = level_rebuild::read(map, target.tag).map(Arc::new).map_err(|e| e.to_string());
-                    *shared = Some(StructShared { render, bytes, lit, level });
+                    *shared = Some(StructShared { render, sections, bytes, lit, level });
                 }
-                let StructShared { render, bytes, lit, level: shared_level } = shared.as_ref().expect("read above");
+                let StructShared { render, sections, bytes, lit, level: shared_level } = shared.as_ref().expect("read above");
                 let header = match target.kind {
                     TargetKind::Cluster => render.clusters.get(i).map(|c| &c.geometry),
                     _ => render.instance_definitions.get(i).map(|d| &d.geometry),
                 }
                 .ok_or_else(missing)?;
-                let section = header
-                    .load(raw, Some(render.material_count as usize))?
-                    .ok_or_else(missing)?;
+                let materials = Some(render.material_count as usize);
+                let section = match target.kind {
+                    TargetKind::Cluster => sections.cluster(i, header, raw, materials)?,
+                    _ => sections.definition(i, header, raw, materials)?,
+                }
+                .ok_or_else(missing)?;
+                // A twin's section is viewed, never written: its `sbsp` block is a part table.
+                let wide = sections.wide().is_some().then(|| level_geo::store::WIDE_WRITE_REFUSAL.to_owned());
                 let source = section_source(&section, None)?;
                 let src = SectionSource::new(
                     &section,
@@ -821,6 +838,7 @@ impl GeometrySession {
                         instances,
                         record,
                         bucket_lit,
+                        wide,
                         level,
                     },
                     original: Arc::new(mesh),
@@ -1435,8 +1453,12 @@ impl GeometrySession {
                 section,
                 bounds,
                 record,
+                wide,
                 ..
             } => {
+                if let Some(why) = wide {
+                    return Err(why.clone());
+                }
                 if class == WriteClass::Grown {
                     let g = grow::grow(
                         section,

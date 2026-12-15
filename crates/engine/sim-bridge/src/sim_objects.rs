@@ -65,38 +65,10 @@ pub fn table() -> &'static Table {
 }
 
 /// The label of the typed entry that replaces the body at `entry`, if one
-/// does: typed Rust over typed guest callouts (`crate::sim_projectile`,
-/// `crate::sim_units`, `crate::sim_biped_leaves`, `crate::sim_biped`,
-/// `crate::sim_creature`, `crate::sim_vehicle`, `crate::sim_item`,
-/// `crate::sim_weapon`).
+/// does: typed Rust over typed guest callouts, one row per module in
+/// [`crate::typed_entries::ALL`].
 pub fn typed(entry: u32) -> Option<&'static str> {
-    let projectile = crate::sim_projectile::REPLACED.iter().map(|p| (p.base, crate::sim_projectile::LABEL));
-    let vehicle = crate::sim_vehicle::REPLACED.iter().map(|p| (p.base, crate::sim_vehicle::LABEL));
-    let item = crate::sim_item::REPLACED.iter().map(|p| (p.base, crate::sim_item::LABEL));
-    let weapon = crate::sim_weapon::REPLACED.iter().map(|p| (p.base, crate::sim_weapon::LABEL));
-    let scenery = crate::sim_scenery::REPLACED.iter().map(|p| (p.base, crate::sim_scenery::LABEL));
-    let device = crate::sim_device::REPLACED.iter().map(|p| (p.base, crate::sim_device::LABEL));
-    let machine = crate::sim_machine::REPLACED.iter().map(|p| (p.base, crate::sim_machine::LABEL));
-    let slots = crate::sim_device_slots::REPLACED.iter().map(|p| (p.base, crate::sim_device_slots::LABEL));
-    let device_use = crate::sim_device_use::REPLACED.iter().map(|p| (p.base, crate::sim_device_use::LABEL));
-    let grenade = crate::sim_grenade::REPLACED.iter().map(|p| (p.base, crate::sim_grenade::LABEL));
-    let mover = crate::sim_mover_record::REPLACED.iter().map(|p| (p.base, crate::sim_mover_record::LABEL));
-    let units = crate::sim_units::REPLACED.iter().map(|p| (p.base, crate::sim_units::LABEL));
-    let unit_leaves = crate::sim_units::leaves::REPLACED.iter().map(|p| (p.base, crate::sim_units::leaves::LABEL));
-    let after_root = crate::sim_units::after_root::REPLACED.iter().map(|p| (p.base, crate::sim_units::after_root::LABEL));
-    let leaves = crate::sim_biped_leaves::REPLACED.iter().map(|p| (p.base, crate::sim_biped_leaves::LABEL));
-    let biped = crate::sim_biped::REPLACED.iter().map(|p| (p.base, crate::sim_biped::LABEL));
-    let creature = crate::sim_creature::REPLACED.iter().map(|p| (p.base, crate::sim_creature::LABEL));
-    let damage = crate::sim_damage_update::REPLACED.iter().map(|p| (p.base, crate::sim_damage_update::LABEL));
-    let weapon_leaves = crate::sim_weapon_leaves::REPLACED.iter().map(|p| (p.base, crate::sim_weapon_leaves::LABEL));
-    let damage_leaves = crate::sim_damage_leaves::REPLACED.iter().map(|p| (p.base, crate::sim_damage_leaves::LABEL));
-    let walks = crate::sim_walks::REPLACED.iter().map(|p| (p.base, crate::sim_walks::LABEL));
-    let weapon_writers = crate::sim_weapon_writers::REPLACED.iter().map(|p| (p.base, crate::sim_weapon_writers::LABEL));
-    let damage_appliers = crate::sim_damage_appliers::REPLACED.iter().map(|p| (p.base, crate::sim_damage_appliers::LABEL));
-    let projectile_leaves = crate::sim_projectile_leaves::REPLACED.iter().map(|p| (p.base, crate::sim_projectile_leaves::LABEL));
-    let projectile_tree = crate::sim_projectile_tree::REPLACED.iter().map(|p| (p.base, crate::sim_projectile_tree::LABEL));
-    let weapon_fire = crate::sim_weapon_fire::REPLACED.iter().map(|p| (p.base, crate::sim_weapon_fire::LABEL));
-    projectile.chain(units).chain(unit_leaves).chain(after_root).chain(leaves).chain(biped).chain(creature).chain(vehicle).chain(item).chain(weapon).chain(scenery).chain(device).chain(machine).chain(slots).chain(device_use).chain(grenade).chain(mover).chain(damage).chain(weapon_leaves).chain(damage_leaves).chain(walks).chain(weapon_writers).chain(damage_appliers).chain(projectile_leaves).chain(projectile_tree).chain(weapon_fire).find(|&(base, _)| base == entry).map(|(_, label)| label)
+    crate::typed_entries::label(entry)
 }
 
 /// Whether a body owns `addr`, so the per-function port there stands down.
@@ -112,33 +84,7 @@ pub(crate) fn install(b: &mut Builder) {
         b.calls_guest_slice(calls);
     }
     install_bodies(b, table());
-    crate::sim_projectile::install(b);
-    crate::sim_units::install(b);
-    crate::sim_biped_leaves::install(b);
-    crate::sim_biped::install(b);
-    crate::sim_creature::install(b);
-    crate::sim_vehicle::install(b);
-    crate::sim_item::install(b);
-    crate::sim_weapon::install(b);
-    crate::sim_scenery::install(b);
-    crate::sim_device::install(b);
-    crate::sim_machine::install(b);
-    crate::sim_device_slots::install(b);
-    crate::sim_device_use::install(b);
-    crate::sim_grenade::install(b);
-    crate::sim_equipment::install(b);
-    crate::sim_ai_entries::install(b);
-    crate::sim_mover_record::install(b);
-    crate::sim_damage_update::install(b);
-    crate::sim_weapon_leaves::install(b);
-    crate::sim_weapon_writers::install(b);
-    crate::sim_damage_leaves::install(b);
-    crate::sim_walks::install(b);
-    crate::sim_damage_appliers::install(b);
-    crate::sim_projectile_leaves::install(b);
-    crate::sim_projectile_tree::install(b);
-    crate::sim_weapon_fire::install(b);
-    crate::sim_melee::install(b);
+    crate::typed_entries::install(b);
     install_events(b);
     crate::sim_damage_flash::install(b);
     install_curve_arm(b);
@@ -149,10 +95,20 @@ pub(crate) fn install(b: &mut Builder) {
     b.raw().observe_before(&points::CACHE_TAGS_LOAD, FUNCTION_ARM_RESET, |_| {
         engine::sim_objects::functions::arm::reset()
     });
+    // `sim.pools`' counts are the map's too (docs/extensions/agent/agent-api-world.md,
+    // "`sim.pools`"): the collector's, and the physics pressure check's, whose
+    // own module (`crate::sim_physics`) hooks no map load.
+    b.raw().observe_before(&points::CACHE_TAGS_LOAD, POOL_COUNTS_RESET, |_| {
+        sim_objects::object_callouts::collect_counts::reset();
+        engine::havok_pressure::counts::reset();
+    });
 }
 
 /// The map-load observer that clears the curve evaluator's counters.
 const CURVE_ARM_RESET: &str = "objects: reset the curve arm";
+/// The map-load observer that clears the collector's and the pressure
+/// check's counts.
+const POOL_COUNTS_RESET: &str = "objects: reset the pool counts";
 /// The map-load observer that clears the function arm and its data.
 const FUNCTION_ARM_RESET: &str = "objects: reset the function arm";
 
@@ -479,13 +435,10 @@ mod tests {
 
     #[test]
     fn ports_at_owned_points_stand_down() {
-        for point in [
-            &points::OBJECT_PRE_UPDATE,
-            &points::OBJECT_FUNCTION_VALUE,
-            &points::OBJECT_TYPE_POSE,
-            &points::OBJECT_TYPE_AFTER_ROOT,
-        ] {
-            assert!(owns(point.base), "{}", point.name);
+        assert!(owns(points::OBJECT_FUNCTION_VALUE.base));
+        // A typed entry owns its point, not the body table.
+        for point in [&points::OBJECT_PRE_UPDATE, &points::OBJECT_TYPE_POSE, &points::OBJECT_TYPE_AFTER_ROOT] {
+            assert!(!owns(point.base), "{}", point.name);
         }
         // The aim update is the animation subsystem's.
         assert!(!owns(points::UNIT_AIM_UPDATE.base));
@@ -525,7 +478,7 @@ mod tests {
         registry.add(&SimNative::for_tests()).unwrap();
         let plan = registry.build(&Base).unwrap();
         let load = &plan.chains[&points::CACHE_TAGS_LOAD.base];
-        for label in [CURVE_ARM_RESET, FUNCTION_ARM_RESET] {
+        for label in [CURVE_ARM_RESET, FUNCTION_ARM_RESET, POOL_COUNTS_RESET] {
             assert!(load.observe_before.iter().any(|h| h.label == label), "{label}");
         }
     }
@@ -579,50 +532,17 @@ mod tests {
     }
 
     #[test]
-    fn damage_functions_lights_and_the_pose_dispatchers_are_rust_bodies() {
+    fn function_values_are_a_rust_body_and_typed_rows_carry_their_labels() {
         let mut registry = Registry::new(Switches::defaults());
         registry.add(&SimNative::for_tests()).unwrap();
         let plan = registry.build(&Base).unwrap();
-        for point in [
-            &points::OBJECT_FUNCTION_VALUE,
-            &points::OBJECT_TYPE_POSE,
-            &points::OBJECT_TYPE_AFTER_ROOT,
-        ] {
+        let value = plan.chains[&points::OBJECT_FUNCTION_VALUE.base].implement.as_ref().unwrap();
+        assert_eq!(value.label, OBJECTS);
+        // Every point a registry row replaces is that row's typed entry,
+        // under the row's label.
+        for (label, point) in crate::typed_entries::replaced() {
             let implement = plan.chains[&point.base].implement.as_ref().unwrap();
-            assert_eq!(implement.label, OBJECTS, "{}", point.name);
-        }
-        // The projectile update, the unit, biped, creature, vehicle, item, weapon, scenery,
-        // device, machine and mover-record entries are the
-        // typed entries.
-        for point in crate::sim_projectile::REPLACED
-            .iter()
-            .chain(&crate::sim_units::REPLACED)
-            .chain(&crate::sim_units::leaves::REPLACED)
-            .chain(&crate::sim_units::after_root::REPLACED)
-            .chain(&crate::sim_biped_leaves::REPLACED)
-            .chain(&crate::sim_biped::REPLACED)
-            .chain(&crate::sim_creature::REPLACED)
-            .chain(&crate::sim_vehicle::REPLACED)
-            .chain(&crate::sim_item::REPLACED)
-            .chain(&crate::sim_weapon::REPLACED)
-            .chain(&crate::sim_scenery::REPLACED)
-            .chain(&crate::sim_device::REPLACED)
-            .chain(&crate::sim_machine::REPLACED)
-            .chain(&crate::sim_device_slots::REPLACED)
-            .chain(&crate::sim_device_use::REPLACED)
-            .chain(&crate::sim_grenade::REPLACED)
-            .chain(&crate::sim_mover_record::REPLACED)
-            .chain(&crate::sim_damage_update::REPLACED)
-            .chain(&crate::sim_weapon_leaves::REPLACED)
-            .chain(&crate::sim_weapon_writers::REPLACED)
-            .chain(&crate::sim_damage_leaves::REPLACED)
-            .chain(&crate::sim_walks::REPLACED)
-            .chain(&crate::sim_damage_appliers::REPLACED)
-            .chain(&crate::sim_projectile_leaves::REPLACED)
-            .chain(&crate::sim_projectile_tree::REPLACED)
-            .chain(&crate::sim_weapon_fire::REPLACED)
-        {
-            let implement = plan.chains[&point.base].implement.as_ref().unwrap();
+            assert_eq!(implement.label, label, "{}", point.name);
             assert_eq!(Some(implement.label), typed(point.base), "{}", point.name);
             assert!(!owns(point.base), "{}", point.name);
         }
@@ -643,6 +563,16 @@ mod tests {
         const CALLER: u32 = 0x0001_2345;
         let pose = points::OBJECT_NODE_MATRICES.base;
         let root = points::OBJECT_ROOT.base;
+        // The two register-level bodies, whatever typed entries replace them
+        // in the live table.
+        static T: std::sync::LazyLock<Table> = std::sync::LazyLock::new(|| {
+            Table::new(objects::BODIES.iter().filter(|b| {
+                [points::OBJECT_NODE_MATRICES.base, points::OBJECT_ROOT.base].contains(&b.point.base)
+            }))
+            .unwrap()
+            .float_free(native_walk::FLOAT_FREE)
+        });
+        let table = || -> &'static Table { &T };
         let mut d = Dispatch::default();
         d.register_generated_rust(pose, |_, _, _| panic!("bd090 is never the guest's")).unwrap();
         d.register_generated_rust(root, |_, _, _| panic!("the root leaf is never the guest's")).unwrap();

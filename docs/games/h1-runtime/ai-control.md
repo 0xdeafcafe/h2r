@@ -158,7 +158,7 @@ game-state allocator `0x00200930`.
 | Squad array | 386 records of `0x98` bytes plus a bitmap (`engine::campaign_squad_pool::LIMIT`, `SQUAD_SIZE`). On a50, 384 squads have authored starts or direct references; the maneuver destinations `grav_mus_hall_covenant/grav_mus_manuever` and `control_covenant/squad_all` need two more. The extra records and bitmap word add 308 bytes. |
 | Group array | 100 retail records, at its startup address. |
 | Squad header capacity | Set for the loaded scenario before `0x00200b30`; 335 is the retail minimum. |
-| Alert state | 7 KiB after the group array: salted alert, recognition, injury and report state for each of the 256 native actor slots (`0x001dfae0`). Part of the native checkpoint layout. |
+| Alert state | `0x1c` bytes after the group array for each slot of the native actor array (`0x001dfae0`; 7 KiB at its retail 256): salted alert, recognition, injury and report state. The row count is the actor array header's capacity, read when the squads are allocated (the actors are made first, `0x001c7804` before `0x001c7813`) and on each lookup (`engine::campaign_squad_pool::actors`), so a wider actor array widens the table. Part of the native checkpoint layout. |
 | Destinations | b40's named destinations get independent squad indices (16 vehicle assignments and two infantry beyond a 344-slot partition); ordinals stay distinct when Halo 2 truncates names. Priority: live squads, maneuver destinations, explicit migration targets; the rest use reusable squad orders with their source order and masks. Slot 300 marker 40 passes the data's offset in the scenario script section. |
 
 Conversations and command lists are in [ai.md](../h1/ai/ai.md).

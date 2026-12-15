@@ -202,6 +202,12 @@ pub enum Kind {
     /// (docs/engine/native-render/notes/2026-12-07-3d-sky.md, "Presets").
     /// Changes no map; the game reads the doc.
     SkyPreset,
+    /// A cinematic Studio authors: a `cinematic` YAML
+    /// (`cinematics/<map>/<script>.cine.yaml`, `workspace::cinematic`) of
+    /// camera points, cutscene flags, titles and shots, scoped to its map
+    /// (docs/apps/studio/cinematics.md, "Package cinematics"). The build
+    /// checks it and changes no map yet.
+    Cinematic,
 }
 
 /// Who needs an item: the builder's choice, not the author's.
@@ -222,7 +228,7 @@ impl Kind {
         use Kind::*;
         match self {
             Tag | Edits | Model | Animation | Rules | Variant | MapVariant | Map | MapPatch
-            | Convert | TagDelta | Sandbox => ItemScope::Sim,
+            | Convert | TagDelta | Sandbox | Cinematic => ItemScope::Sim,
             Bitmap | BitmapImages | Sound | Screens | ScreenEdits | Skin | Settings | Hud | Strings | Primitives | VrGrip | VrTuning | SkyLight | MaterialLook | Card | Lightmap | Water | SkyPreset => ItemScope::Client,
             Playlist => ItemScope::Live,
             Data | Kit => ItemScope::PerFeature,

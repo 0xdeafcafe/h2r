@@ -48,7 +48,7 @@ wire types in `crates/extensions/agent-proto/src/sim_arms.rs`.
 
 | Method | Access | Params and result |
 |---|---|---|
-| `sim.arms` | read | No parameters. Returns `subsystems`: `physics`, `objects`, `anim`, `collision`, `seats`, `effects`, `sound`, `effects-parts`, in that order. |
+| `sim.arms` | read | No parameters. Returns `subsystems`: `physics`, `objects`, `anim`, `collision`, `seats`, `effects`, `sound`, `effects-parts`, `pools`, in that order. |
 
 Each subsystem has `name`, `switch` (`impl.sim.native.<name>`, or `""`
 for a subsystem with no switch),
@@ -59,6 +59,8 @@ for a subsystem with no switch),
 Each arm has `name`, `checked`, `matched`,
 `mismatched`, `answered` (calls Rust answered in the guest's place) and
 `declined` (calls left to the guest unchecked, summed over reasons).
+
+The physics arms end with two for the contact commit: `physics.contact.commit.guest_calls` (`answered`: the guest calls its arm made) and `physics.contact.commit.stranded` (`declined`: calls a kernel decline stopped after a guest call had run), from `sim_physics::parity::commit_counts`.
 
 The sources are `sim_physics::parity::status`, `sim_objects::functions::parity::status`
 (`objects.curve`), `sim_objects::functions::arm::status` (`objects.function`,
@@ -95,6 +97,14 @@ the parts returned from Rust as `answered` and the parts the guest's arm
 ran unchecked as `declined`
 ([effects-parts.md](../../engine/sim-effects/effects-parts.md)). A subsystem with its
 switch off reads zeros, so `clean` is false.
+
+`pools` is the guest's effect, light and particle arrays, on with no
+switch: one arm an array (`pools.effect`, `pools.effect_location`,
+`pools.light`, `pools.particle`, `pools.particle_emitter`,
+`pools.particle_system`, `pools.particle_location`), its `declined` the
+allocations the full array refused since the map loaded
+(`sim_effects::drops`). It is `clean` while nothing was refused
+([effects-parts.md](../../engine/sim-effects/effects-parts.md#pool-limits)).
 
 ```sh
 h2 agent sim.arms

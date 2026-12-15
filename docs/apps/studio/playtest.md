@@ -292,7 +292,7 @@ result on show, the **Playtests and Simulations** tab is the level check, in pla
 
 | Part | What it shows |
 |---|---|
-| Summary | game types ready out of all built-in ones, and how many findings; when the check ran, and **Check again** |
+| Summary | game types ready out of all built-in ones, and how many findings; when the check ran, and **Check again**. Before the first answer: the accent spinner of pending work and `Checking the level…`, with no time (`ui::playtest::summary_line`); the triangle is only for a returned warning |
 | Card, one per built-in game type | **Can't run**: a need the start gate refuses, or an objective a match cannot be won without. **Needs work**: only the bots' needs (the walkable floor, two spawns on it). **Ready**: nothing missing. Can't run cards come first |
 | Play | a **Play** button on each **Ready** card launches the level in that game type (`game.play {mode: "launch", variant}`, `App::launch_game_type`), as the Play bar's Launch does; a refusal is logged. The line over the summary says how to play: Walk here or F5 |
 | A need | a line in plain words; its technical text (the gate's, the script's error) on hover; a button when one placement fixes it |

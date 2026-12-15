@@ -189,6 +189,12 @@ impl Key {
             name: entry.source.name.clone(),
         }
     }
+
+    /// The draft in words, as the unsaved-edits list and the history name
+    /// it: `HaloScript draft <name> (<map>)`.
+    pub fn title(&self) -> String {
+        format!("HaloScript draft {} ({})", self.name, self.map)
+    }
 }
 
 /// A compile a draft asked for.

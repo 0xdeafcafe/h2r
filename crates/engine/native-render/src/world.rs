@@ -154,10 +154,11 @@ pub struct LightmapKey {
 pub struct WorldDraw {
     pub owner: Owner,
     /// The part's index in its section (transparent and undrawn parts
-    /// counted too): the low byte of a layer item's render argument,
-    /// which the build `0x0004cbf0` uses as the index into the section's
-    /// parts (`[section+4] + 0x48·part`).
-    pub part: u8,
+    /// counted too). A guest layer item names a part by its render
+    /// argument's low byte, which the build `0x0004cbf0` uses as the
+    /// index into the section's parts (`[section+4] + 0x48·part`); a wide
+    /// section (docs/engine/wide-geometry.md) has parts past that byte.
+    pub part: u32,
     /// Index into the BSP's materials (`sbsp+0xa4`), `u16::MAX` none.
     pub material: u16,
     pub lightmap: Option<LightmapKey>,
@@ -206,10 +207,11 @@ fn section_inputs(s: &SectionInput, lit: bool) -> u16 {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TransparentDraw {
     pub owner: Owner,
-    /// The part's index in its section (opaque parts counted too): the low
-    /// byte of the entry's render argument (S: the build `0x0004cbf0`
-    /// reads it as the section's part).
-    pub part: u8,
+    /// The part's index in its section (opaque parts counted too). A guest
+    /// entry names it by its render argument's low byte (S: the build
+    /// `0x0004cbf0` reads it as the section's part); a wide section has
+    /// parts past that byte.
+    pub part: u32,
     /// Index into the BSP's materials (`sbsp+0xa4`), `u16::MAX` none.
     pub material: u16,
     pub lightmap: Option<LightmapKey>,
@@ -438,7 +440,7 @@ impl World {
             .map(|d| (d.part, d.first_index, d.index_count))
             .chain(self.transparents.iter().filter(|t| t.owner == owner).map(|t| (t.part, t.first_index, t.index_count)));
         for (part, first, count) in ranges {
-            let Some(p) = section.parts.get(usize::from(part)) else {
+            let Some(p) = section.parts.get(part as usize) else {
                 return Err(SectionRefusal::Triangles);
             };
             let (kept, _) = part_indices(&p.triangles, n, base);
@@ -683,12 +685,6 @@ impl WorldBuilder {
             {
                 self.light_parts.insert((owner, part_index), ranges);
             }
-            // A draw's part is the render argument's low byte the game
-            // names it by; a part past it keeps its light ranges only.
-            let Ok(part_index) = u8::try_from(part_index) else {
-                logging::gap!((), "world section: a part past 255 has no render-argument byte; its draw is left out");
-                continue;
-            };
             if part.transparent {
                 self.transparents.push(TransparentDraw {
                     owner,
@@ -876,7 +872,7 @@ impl World {
     }
 
     /// The transparent part `part` of `owner`'s section.
-    pub fn transparent(&self, owner: Owner, part: u8) -> Option<&TransparentDraw> {
+    pub fn transparent(&self, owner: Owner, part: u32) -> Option<&TransparentDraw> {
         self.transparents
             .binary_search_by_key(&(owner, part), |t| (t.owner, t.part))
             .ok()
@@ -1141,6 +1137,29 @@ mod tests {
         assert_eq!((d.first_index, d.index_count, d.material, d.lightmap), (0, 6, 3, PAGE));
         assert_eq!(d.bounds, Aabb { min: [0.0; 3], max: [1.0, 1.0, 0.0] });
         assert_eq!(w.vertices[3].lightmap_uv, [0.5; 2]);
+    }
+
+    /// A wide section's parts past the guest's part byte draw like the
+    /// rest (docs/engine/wide-geometry.md, W1).
+    #[test]
+    fn a_wide_section_draws_its_parts_past_255() {
+        let mut b = WorldBuilder::new();
+        let mut s = quad(3, false, true);
+        for n in 1..300u32 {
+            s.parts.push(PartInput {
+                material: if n == 299 { 4 } else { 3 },
+                transparent: n == 299,
+                triangles: vec![[0, 1, 2]],
+            });
+        }
+        b.add_section(Owner::Cluster(0), &s, &Placement::IDENTITY, PAGE);
+        let w = b.finish();
+        assert_eq!(w.draws.len(), 299, "opaque parts 0 to 298");
+        let mut parts: Vec<u32> = w.draws.iter().map(|d| d.part).collect();
+        parts.sort_unstable();
+        assert_eq!(parts, (0..299).collect::<Vec<u32>>());
+        let t = w.transparent(Owner::Cluster(0), 299).expect("part 299");
+        assert_eq!((t.part, t.material), (299, 4));
     }
 
     #[test]

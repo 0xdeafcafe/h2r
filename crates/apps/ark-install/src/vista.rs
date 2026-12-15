@@ -336,6 +336,8 @@ mod tests {
             ],
             sounds: 2,
             store_sounds: 0,
+            lightmap_pages_p8: 0,
+            lightmap_pages: Vec::new(),
         };
         assert_eq!(
             report_line("invented", &r),

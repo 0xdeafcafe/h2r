@@ -86,12 +86,19 @@ pub enum EditAction {
     /// Put a widget (or, with none, the whole screen) back as last loaded
     /// or saved, as one undo step.
     Revert(Option<String>),
-    /// Write the edits: ours into the checkout, retail with the map.
+    /// Write the edits: ours into the checkout, retail with the map. The
+    /// text typed into a field is made an edit first ([`TextDraft`]).
     Save,
     /// End the current merge run (a drag let go).
     Seal,
     /// Read our screens' files again from the checkout.
     Reload,
+    /// Make the text typed into a widget's field an edit of its widget
+    /// ([`TextDraft`]): the field's Enter, or the field let go.
+    CommitText,
+    /// Drop the text typed into the field: it shows the widget's text
+    /// again (the field's Escape).
+    DropText,
 }
 
 /// Which sink a pick's edits go to.
@@ -142,11 +149,98 @@ pub struct UiEdit {
     /// `set_list_rows` edit gave them (the picture draws them; the tag is
     /// not written). Cleared by reverting the whole screen.
     pub(super) list_rows: BTreeMap<String, i16>,
-    /// Why the last edit did nothing, if it didn't.
+    /// Why the last edit did nothing, if it didn't. Cleared when another
+    /// screen shows: it was about that one.
     pub last_error: Option<String>,
+    /// [`UiEdit::last_error`] was a save's: its edits stay, in memory.
+    pub last_error_saving: bool,
+    /// The text field's buffer ([`TextDraft`]).
+    draft: Option<TextDraft>,
+    /// Fills of the field so far ([`TextDraft::generation`]).
+    fills: u64,
+}
+
+/// Text typed into a widget's field (the inspector's, or the one over the
+/// picture) and not yet an edit: the screen and widget it was filled
+/// from, the widget's text then, and the text now. The field's buffer
+/// lives here, not in the window, so Save, Undo, a close, another widget
+/// and another screen make it an edit first ([`App::ui_commit_text`]),
+/// and it counts as unsaved ([`UiEdit::dirty_screens`]). A field is bound
+/// to its screen and widget together: two screens' `title`s are two
+/// fields.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TextDraft {
+    pub pick: Pick,
+    pub id: String,
+    /// The widget's text when the field was filled (or last committed).
+    pub from: String,
+    /// The text in the field.
+    pub text: String,
+    /// Which fill this is: the window names the field by it, so a refill
+    /// (after an undo, a revert, another widget or screen) is a new field
+    /// and drops what the old one held.
+    pub generation: u64,
+}
+
+impl TextDraft {
+    /// The field says something other than the widget did.
+    pub fn edited(&self) -> bool {
+        self.text != self.from
+    }
 }
 
 impl UiEdit {
+    /// The text field of widget `id` on `pick`, whose text is `shown`: the
+    /// draft kept for it, else a fresh one. A draft of another screen or
+    /// widget is replaced (they are committed first, as they go), and so
+    /// is one not typed into once the widget's text changed under it (an
+    /// undo, a revert, a reload).
+    pub fn text_field(&mut self, pick: &Pick, id: &str, shown: &str) -> &mut TextDraft {
+        let keep = self
+            .draft
+            .as_ref()
+            .is_some_and(|d| d.pick == *pick && d.id == id && (d.edited() || d.from == shown));
+        if !keep {
+            self.fills += 1;
+            self.draft = Some(TextDraft {
+                pick: pick.clone(),
+                id: id.to_owned(),
+                from: shown.to_owned(),
+                text: shown.to_owned(),
+                generation: self.fills,
+            });
+        }
+        self.draft.as_mut().expect("just filled")
+    }
+
+    /// The text typed into the field and not yet an edit, if any.
+    pub fn pending_text(&self) -> Option<&TextDraft> {
+        self.draft.as_ref().filter(|d| d.edited())
+    }
+
+    /// Drops the field's text: the next frame fills it from its widget.
+    pub fn drop_text(&mut self) {
+        self.draft = None;
+    }
+
+    /// Our screens with unsaved edits: the docs that differ from their
+    /// files, and the screen whose field holds typed text.
+    pub fn dirty_screens(&self) -> Vec<String> {
+        let mut out = self.ours.dirty_screens();
+        if let Some(TextDraft { pick: Pick::Native { screen, .. }, .. }) = self.pending_text()
+            && !out.contains(screen)
+        {
+            out.push(screen.clone());
+            out.sort();
+        }
+        out
+    }
+
+    /// Any of our screens has unsaved edits ([`UiEdit::dirty_screens`]).
+    pub fn dirty(&self) -> bool {
+        !self.dirty_screens().is_empty()
+    }
+
     /// Retail screen `tag`'s edits as the picture takes them: the moved
     /// widgets, the edited pane's blocks and the stand-in texts.
     pub(super) fn retail_edits(&self, tag: &str) -> RetailEdits {
@@ -319,6 +413,7 @@ impl App {
     /// [`crate::app::Action::UiEdit`]: runs the edit; a refusal or failure
     /// goes to the log and to `ui_screens.edit.last_error`.
     pub(crate) fn run_ui_edit(&mut self, a: EditAction) {
+        let saving = a == EditAction::Save;
         match self.ui_edit(a) {
             Ok(Some(line)) => {
                 self.ui_screens.edit.last_error = None;
@@ -327,9 +422,98 @@ impl App {
             Ok(None) => self.ui_screens.edit.last_error = None,
             Err(e) => {
                 self.ui_screens.edit.last_error = Some(e.clone());
+                self.ui_screens.edit.last_error_saving = saving;
                 self.error(e);
             }
         }
+    }
+
+    /// Makes the text typed into the field ([`TextDraft`]) an edit of its
+    /// own widget: the step's line, none when nothing was typed. Refused
+    /// while its screen is not the one shown, or by the sink; the text
+    /// stays in the field then.
+    pub(crate) fn ui_commit_text(&mut self) -> Result<Option<String>, String> {
+        let Some(d) = self.ui_screens.edit.pending_text().cloned() else {
+            return Ok(None);
+        };
+        if self.ui_screens.pick.as_ref() != Some(&d.pick) {
+            return Err(format!(
+                "{}: the text typed for it ({:?}) is of a screen not shown",
+                d.id, d.text
+            ));
+        }
+        self.ui_screens.rest_for_edit();
+        let line = self.ui_change(&d.pick, &d.id, Change::Text(d.text.clone()), false)?;
+        // The field stays as it is (it may still be typed in): what it
+        // says is the widget's text now.
+        if let Some(kept) = self.ui_screens.edit.draft.as_mut() {
+            kept.from = d.text;
+        }
+        Ok(line)
+    }
+
+    /// Commits the typed text as its field goes (another widget, another
+    /// screen). Text the sink refuses is dropped, and the Log keeps it
+    /// with why.
+    pub(crate) fn ui_settle_text(&mut self) {
+        match self.ui_commit_text() {
+            Ok(Some(line)) => self.info(line),
+            Ok(None) => {}
+            Err(e) => {
+                let typed = self.ui_screens.edit.draft.take().map(|d| d.text).unwrap_or_default();
+                self.error(format!("not kept: the text typed ({typed:?}): {e}"));
+            }
+        }
+    }
+
+    /// Writes our screens' edits, the typed text made one first: the
+    /// files written. Text the sink refuses stops the save and stays.
+    pub(crate) fn ui_save_ours(&mut self) -> Result<Vec<std::path::PathBuf>, String> {
+        self.ui_commit_text()?;
+        let written = self.ui_screens.edit.ours.save()?;
+        self.ui_screens.redraw();
+        Ok(written)
+    }
+
+    /// Why Save is off for the screen shown, when it is one of ours with
+    /// edits and Studio has no checkout to write it into: File > Save and
+    /// the inspector's Save say so, and the edits stay in memory.
+    pub fn ui_save_off(&self) -> Option<&'static str> {
+        let ours = matches!(self.ui_screens.pick, Some(Pick::Native { .. }));
+        let edit = &self.ui_screens.edit;
+        (ours && edit.dirty() && edit.ours.checkout_path().is_none()).then_some(
+            "Our screens save into the h2recomp checkout Studio was started from, and it was not \
+             started from one: the edits stay in memory",
+        )
+    }
+
+    /// The screen the typed text is of, while text is typed into a field
+    /// of one of ours.
+    fn typed_screen(&self) -> Option<&str> {
+        match self.ui_screens.edit.pending_text().map(|d| &d.pick) {
+            Some(Pick::Native { screen, .. }) => Some(screen.as_str()),
+            _ => None,
+        }
+    }
+
+    /// Writes `screen`'s edits alone (the unsaved-edits list's row), its
+    /// typed text made one first.
+    pub(crate) fn ui_save_screen(&mut self, screen: &str) -> Result<Vec<std::path::PathBuf>, String> {
+        if self.typed_screen() == Some(screen) {
+            self.ui_commit_text()?;
+        }
+        let written = self.ui_screens.edit.ours.save_screen(screen)?;
+        self.ui_screens.redraw();
+        Ok(written)
+    }
+
+    /// Drops `screen`'s edits alone, its typed text with them.
+    pub(crate) fn ui_discard_screen(&mut self, screen: &str) {
+        if self.typed_screen() == Some(screen) {
+            self.ui_screens.edit.drop_text();
+        }
+        self.ui_screens.edit.ours.discard_screen(screen);
+        self.ui_screens.redraw();
     }
 
     fn ui_edit(&mut self, a: EditAction) -> Result<Option<String>, String> {
@@ -341,11 +525,16 @@ impl App {
         let sink = Sink::of(&pick);
         match a {
             EditAction::Select(None) => {
+                self.ui_settle_text();
                 self.ui_screens.edit.selected = None;
                 Ok(None)
             }
             EditAction::Select(Some(id)) => {
                 self.ui_screens.edit_widget(&id)?;
+                // The text typed into the last widget's field is its own.
+                if self.ui_screens.edit.selected.as_deref() != Some(id.as_str()) {
+                    self.ui_settle_text();
+                }
                 self.ui_screens.edit.selected = Some(id);
                 Ok(None)
             }
@@ -428,6 +617,12 @@ impl App {
                 Ok(Some(line))
             }
             EditAction::Revert(id) => {
+                // The typed text of what goes back goes with it.
+                if id.is_none()
+                    || self.ui_screens.edit.draft.as_ref().is_some_and(|d| Some(&d.id) == id.as_ref())
+                {
+                    self.ui_screens.edit.drop_text();
+                }
                 let line = match (sink, &pick) {
                     (Sink::Ours, Pick::Native { screen, .. }) => {
                         self.ui_screens.edit.ours.revert(screen, id.as_deref())?
@@ -445,8 +640,8 @@ impl App {
             }
             EditAction::Save => match sink {
                 Sink::Ours => {
-                    let written = self.ui_screens.edit.ours.save()?;
-                    self.ui_screens.redraw();
+                    // What the field shows is saved, or nothing is.
+                    let written = self.ui_save_ours()?;
                     Ok(Some(match written.len() {
                         0 => "no edits of our screens to save".to_owned(),
                         n => format!(
@@ -461,6 +656,7 @@ impl App {
                     }))
                 }
                 Sink::Retail => {
+                    self.ui_commit_text()?;
                     self.run(crate::app::Action::Save);
                     Ok(None)
                 }
@@ -473,10 +669,17 @@ impl App {
                 Ok(None)
             }
             EditAction::Reload => {
+                // Typed text is an unsaved edit: it stays over the file.
+                self.ui_commit_text()?;
                 let n = self.ui_screens.edit.ours.reload()?;
                 self.ui_screens.sync_package_art();
                 self.ui_screens.redraw();
                 Ok(Some(format!("read {n} screen files again")))
+            }
+            EditAction::CommitText => self.ui_commit_text(),
+            EditAction::DropText => {
+                self.ui_screens.edit.drop_text();
+                Ok(None)
             }
         }
     }
@@ -507,7 +710,20 @@ impl App {
 
     /// Undo or redo in the UI Screens tool: our screens' history, or the
     /// map's tag document for a retail screen. Whether a step was there.
+    /// Text typed into the field is made a step first, so Undo takes it
+    /// back; text the sink refuses is the step Undo drops. The field is
+    /// filled again from what the step put back.
     pub(crate) fn ui_undo_redo(&mut self, undo: bool) -> bool {
+        if self.ui_screens.edit.pending_text().is_some()
+            && let Err(e) = self.ui_commit_text()
+        {
+            if !undo {
+                return false;
+            }
+            let typed = self.ui_screens.edit.draft.take().map(|d| d.text).unwrap_or_default();
+            self.info(format!("undid the text typed ({typed:?}), which was not kept: {e}"));
+            return true;
+        }
         let label = match self.ui_screens.pick.clone() {
             Some(Pick::Native { .. }) => {
                 let s = &mut self.ui_screens.edit.ours;
@@ -528,16 +744,31 @@ impl App {
         };
         match label {
             Some(l) => {
+                self.ui_screens.edit.drop_text();
                 self.ui_screens.redraw();
-                self.info(format!("{} {l}", if undo { "undid" } else { "redid" }));
+                // What the selected text reads now, so the line says what
+                // came back rather than only what went.
+                let now = self
+                    .ui_screens
+                    .edit
+                    .selected
+                    .clone()
+                    .and_then(|id| Some((self.ui_screens.edit_widget(&id).ok()?.text()?.to_owned(), id)))
+                    .map(|(text, id)| format!("; {id} reads {text:?}"))
+                    .unwrap_or_default();
+                self.info(format!("{} {l}{now}", if undo { "undid" } else { "redid" }));
                 true
             }
             None => false,
         }
     }
 
-    /// The UI Screens tool can undo (`redo` false) or redo.
+    /// The UI Screens tool can undo (`redo` false) or redo; typed text is
+    /// a step to undo.
     pub(crate) fn ui_can_undo_redo(&self, redo: bool) -> bool {
+        if !redo && self.ui_screens.edit.pending_text().is_some() {
+            return true;
+        }
         match &self.ui_screens.pick {
             Some(Pick::Native { .. }) => {
                 let s = &self.ui_screens.edit.ours;
@@ -579,7 +810,8 @@ impl App {
             "sink": sink,
             "selected": self.ui_screens.edit.selected,
             "ours": self.ui_screens.edit.ours.edits_json(),
-            "ours_dirty": self.ui_screens.edit.ours.dirty(),
+            "ours_dirty": self.ui_screens.edit.dirty(),
+            "typed": self.ui_screens.edit.pending_text().map(|d| serde_json::json!({"id": d.id, "text": d.text})),
             "retail": retail,
             "retail_blocks": blocks,
             "stand_ins": self.ui_screens.edit.stand_ins,

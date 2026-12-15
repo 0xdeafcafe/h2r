@@ -220,7 +220,7 @@ async fn look(cx: &mut AiCx<'_>, actor: Handle) {
                         NONE => false,
                         _ => match crate::notices::f1c8180(cx, player) {
                             Some(i) => {
-                                let at = cx.ai.player_slots.slot(i).o0c();
+                                let at = cx.ai.player_slot(i).o0c();
                                 (cx.tick.tick.wrapping_sub(at) as i32) < l2::ticks(cx, NOTICED)
                             }
                             None => false,

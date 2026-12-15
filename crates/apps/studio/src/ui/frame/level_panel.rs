@@ -113,11 +113,7 @@ impl Studio {
                 window.build(|| super::super::playtest::draw(ui, app, &mut self.playtest_ui, actions));
             }
             LevelTab::Scripts => self.scripts_bench(ui, app, body, actions),
-            LevelTab::Cinematics => {
-                let key = self.keys.cinematics.clone();
-                let window = pinned(ui.window(&key), body, WindowFlags::empty());
-                window.build(|| self.level_cinematics(ui, app, actions));
-            }
+            LevelTab::Cinematics => self.cinematics_tool(ui, app, body, actions),
         }
     }
 }

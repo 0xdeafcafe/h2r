@@ -36,7 +36,14 @@ const COLUMN_SHARE: f32 = 0.45;
 /// 45 % of the width there is. A label longer than that stacks its own
 /// value under it, rather than pushing every value of the section aside.
 pub fn section_column(ui: &Ui, fields: &[(&str, &str)]) -> f32 {
-    capped_column(field_column(ui, fields), ui.content_region_avail()[0])
+    section_column_in(ui, fields, ui.content_region_avail()[0])
+}
+
+/// [`section_column`] for rows that will have `avail` points, measured
+/// before the cursor is where they start (the tag form measures a section
+/// before the edited dot that leads each of its rows).
+pub fn section_column_in(ui: &Ui, fields: &[(&str, &str)], avail: f32) -> f32 {
+    capped_column(field_column(ui, fields), avail)
 }
 
 fn capped_column(column: f32, avail: f32) -> f32 {
@@ -54,31 +61,108 @@ pub fn field_row<R>(
     column: f32,
     value: impl FnOnce(f32) -> R,
 ) -> R {
-    let [x, y] = ui.cursor_screen_pos();
-    let avail = ui.content_region_avail()[0];
-    let (label_w, unit_w) = (text_w(ui, label), text_w(ui, unit));
-    let Some(width) = inline_width(avail, column, need(label_w, unit_w)) else {
-        {
-            let _ink = ui.push_style_color(StyleColor::Text, theme::DIM);
-            ui.text_wrapped(label);
+    let place = FieldPlace::at(ui, label, unit, column);
+    if place.stacked() {
+        let _ink = ui.push_style_color(StyleColor::Text, theme::DIM);
+        ui.text_wrapped(label);
+    } else {
+        ui.align_text_to_frame_padding();
+        ui.text_colored(theme::DIM, label);
+    }
+    let width = place.to_value(ui, unit);
+    value(width)
+}
+
+/// Where the parts of a [`field_row`] go, for a row whose label is an
+/// item of its own: the tag form's label is a selectable that a click
+/// selects and a right-click opens the row's menu on. Measure it at the
+/// row's start ([`FieldPlace::at`]), submit the label as one item
+/// [`FieldPlace::label_w`] wide (its text in [`FieldPlace::label_lines`]),
+/// then [`FieldPlace::to_value`] draws the unit and puts the cursor where
+/// the value goes. Beside or stacked as [`field_row`] decides, so the
+/// label is never cut.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FieldPlace {
+    origin: [f32; 2],
+    avail: f32,
+    column: f32,
+    label_w: f32,
+    unit_w: f32,
+    /// The value's width beside the label; `None` when the row stacks.
+    inline: Option<f32>,
+}
+
+impl FieldPlace {
+    /// The row of `label` and `unit` from the cursor, in a label column
+    /// `column` wide.
+    pub fn at(ui: &Ui, label: &str, unit: &str, column: f32) -> Self {
+        let origin = ui.cursor_screen_pos();
+        let avail = ui.content_region_avail()[0];
+        Self::measured(origin, avail, column, text_w(ui, label), text_w(ui, unit))
+    }
+
+    fn measured(origin: [f32; 2], avail: f32, column: f32, label_w: f32, unit_w: f32) -> Self {
+        let inline = inline_width(avail, column, need(label_w, unit_w));
+        Self { origin, avail, column, label_w, unit_w, inline }
+    }
+
+    /// Whether the value goes under its label.
+    pub fn stacked(&self) -> bool {
+        self.inline.is_none()
+    }
+
+    /// The label item's width: the label column up to its unit beside the
+    /// value; the label's own width, at most the row's, stacked.
+    pub fn label_w(&self) -> f32 {
+        match self.inline {
+            Some(_) => {
+                let unit = if self.unit_w > 0.0 { unit_gap() + self.unit_w } else { 0.0 };
+                (self.column - gutter() - unit).max(1.0)
+            }
+            None => self.label_w.min(self.avail).max(1.0),
+        }
+    }
+
+    /// The label's lines: one beside the value, wrapped at the row's width
+    /// by `measure` ([`wrap_value`]) when stacked.
+    pub fn label_lines(&self, label: &str, measure: impl Fn(&str) -> f32) -> Vec<String> {
+        match self.inline {
+            Some(_) => vec![label.to_owned()],
+            None => wrap_value(label, self.avail, measure),
+        }
+    }
+
+    /// The value's width: beside the label, or the row's under it.
+    pub fn value_w(&self) -> f32 {
+        self.inline.unwrap_or(self.avail.max(1.0))
+    }
+
+    /// After the label item: `unit` (faint) at the end of the label
+    /// column, or after a stacked label where it fits; then the cursor
+    /// where the value starts. The value's width.
+    pub fn to_value(&self, ui: &Ui, unit: &str) -> f32 {
+        let [x, y] = self.origin;
+        if let Some(width) = self.inline {
+            if !unit.is_empty() {
+                ui.set_cursor_screen_pos([x + self.column - gutter() - self.unit_w, y]);
+                ui.align_text_to_frame_padding();
+                ui.text_colored(theme::FAINT, unit);
+            }
+            ui.set_cursor_screen_pos([x + self.column, y]);
+            return width;
         }
         if !unit.is_empty() {
-            if label_w + unit_gap() + unit_w <= avail {
+            if self.label_w + unit_gap() + self.unit_w <= self.avail {
                 ui.same_line_with_spacing(0.0, unit_gap());
             }
             ui.text_colored(theme::FAINT, unit);
         }
-        return value(avail.max(1.0));
-    };
-    ui.align_text_to_frame_padding();
-    ui.text_colored(theme::DIM, label);
-    if !unit.is_empty() {
-        ui.set_cursor_screen_pos([x + column - gutter() - unit_w, y]);
-        ui.align_text_to_frame_padding();
-        ui.text_colored(theme::FAINT, unit);
+        // Under the label, from the row's start (past a lead the row has,
+        // as the tag form's edited dot).
+        let [_, below] = ui.cursor_screen_pos();
+        ui.set_cursor_screen_pos([x, below]);
+        self.value_w()
     }
-    ui.set_cursor_screen_pos([x + column, y]);
-    value(width)
 }
 
 /// A read-only field: `label` and `unit` as [`field_row`] lays them out,
@@ -266,6 +350,38 @@ mod tests {
         assert_eq!(capped_column(80.0, 400.0), 80.0);
         assert_eq!(capped_column(260.0, 400.0), 180.0);
         assert_eq!(capped_column(260.0, 224.0), 101.0);
+    }
+
+    /// A label item of its own (the tag form's): beside the value it
+    /// fills the label column up to its unit; stacked it is its own width,
+    /// wrapped at the row's, and the value takes the row. An empty label
+    /// and unit still leave the value its column.
+    #[test]
+    fn a_placed_row_gives_its_label_the_column_or_its_own_lines() {
+        let at = [10.0, 20.0];
+        let filled = FieldPlace::measured(at, 400.0, 100.0, 40.0, 14.0);
+        assert!(!filled.stacked());
+        assert_eq!(filled.value_w(), 300.0);
+        assert_eq!(filled.label_w(), 100.0 - gutter() - unit_gap() - 14.0);
+        assert_eq!(filled.label_lines("Speed", seven), ["Speed"]);
+
+        let empty = FieldPlace::measured(at, 400.0, 100.0, 0.0, 0.0);
+        assert!(!empty.stacked());
+        assert_eq!((empty.value_w(), empty.label_w()), (300.0, 100.0 - gutter()));
+
+        // Narrow: the value would have less than MIN_VALUE_W.
+        let narrow = FieldPlace::measured(at, 99.0 + MIN_VALUE_W, 100.0, 40.0, 0.0);
+        assert!(narrow.stacked());
+        assert_eq!(narrow.value_w(), 99.0 + MIN_VALUE_W);
+        assert_eq!(narrow.label_w(), 40.0);
+        // A label longer than the column stacks and wraps, never cut.
+        let long = "Maximum distance before fading";
+        let wide = FieldPlace::measured(at, 140.0, 100.0, seven(long), 0.0);
+        assert!(wide.stacked());
+        assert_eq!(wide.label_w(), 140.0);
+        let lines = wide.label_lines(long, seven);
+        assert!(lines.len() > 1 && lines.iter().all(|l| seven(l) <= 140.0), "{lines:?}");
+        assert_eq!(lines.join(" "), long);
     }
 
     #[test]

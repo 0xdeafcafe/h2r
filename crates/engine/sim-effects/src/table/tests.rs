@@ -21,7 +21,7 @@ fn guest() -> FlatRam {
     let w = |ram: &mut FlatRam, at: u32, v: &[u8]| ram.write_bytes(at, v).unwrap();
     w(&mut ram, ARRAY, &HEADER.to_le_bytes());
     w(&mut ram, HEADER, &0x6566u16.to_le_bytes());
-    w(&mut ram, HEADER + 0x20, &(EFFECT_CAPACITY as i32).to_le_bytes());
+    w(&mut ram, HEADER + 0x20, &(EffectLimits::RETAIL.effects as i32).to_le_bytes());
     w(&mut ram, HEADER + 0x24, &(STRIDE as i32).to_le_bytes());
     w(&mut ram, HEADER + 0x34, &1i32.to_le_bytes());
     w(&mut ram, HEADER + 0x38, &3i32.to_le_bytes());
@@ -356,7 +356,7 @@ struct Watched {
 impl Mem for Watched {
     fn read_bytes(&self, addr: u32, buf: &mut [u8]) -> Result<(), Fault> {
         let end = addr + buf.len() as u32;
-        let (lo, hi) = (addr.max(DATA), end.min(DATA + EFFECT_CAPACITY * STRIDE));
+        let (lo, hi) = (addr.max(DATA), end.min(DATA + EffectLimits::RETAIL.effects * STRIDE));
         if lo < hi {
             self.element_reads.set(self.element_reads.get() + u64::from(hi - lo));
         }
@@ -643,4 +643,73 @@ fn a_delete_not_scattered_is_undone_by_a_read_and_a_scattered_one_sticks() {
     assert!(t.resync_in_place(&ram).unwrap());
     assert!(t.handle_at(2).is_none());
     assert_eq!(EffectTable::import(&ram).unwrap().unwrap().len(), 1);
+}
+
+/// An empty guest effects array of `capacity` slots, as `0x175b50` leaves
+/// one with that count.
+fn empty_guest(capacity: u32) -> FlatRam {
+    let mut ram = FlatRam::new(BASE, 0x20_0000);
+    let w = |ram: &mut FlatRam, at: u32, v: &[u8]| ram.write_bytes(at, v).unwrap();
+    w(&mut ram, ARRAY, &HEADER.to_le_bytes());
+    w(&mut ram, HEADER, &0x6566u16.to_le_bytes());
+    w(&mut ram, HEADER + 0x20, &(capacity as i32).to_le_bytes());
+    w(&mut ram, HEADER + 0x24, &(STRIDE as i32).to_le_bytes());
+    w(&mut ram, HEADER + 0x40, &0xe566u16.to_le_bytes());
+    w(&mut ram, HEADER + 0x44, &DATA.to_le_bytes());
+    w(&mut ram, HEADER + 0x48, &BITMAP.to_le_bytes());
+    ram
+}
+
+#[test]
+fn the_default_table_is_retails() {
+    assert_eq!(EffectLimits::default(), EffectLimits::RETAIL);
+    assert_eq!((EffectLimits::RETAIL.effects, EffectLimits::RETAIL.locations), (0x100, 0x200));
+    let t = EffectTable::default();
+    assert_eq!(t.capacity(), 0x100);
+    assert_eq!(t.encode(), EffectTable::new(0x100, 0).encode());
+}
+
+/// A raised table hands out the handles a retail one does, in its order,
+/// and goes on past retail's count; a full table refuses and counts it.
+#[test]
+fn a_raised_table_allocates_past_retail_with_retails_handles_below_it() {
+    let n = EffectLimits::RETAIL.effects;
+    let mut retail = EffectTable::with_limits(EffectLimits::RETAIL, 0x6566);
+    let mut raised = EffectTable::with_limits(EffectLimits::RAISED, 0x6566);
+    let a: Vec<Handle> = (0..n).map(|_| retail.alloc(Effect::default()).unwrap()).collect();
+    let b: Vec<Handle> = (0..n + 16).map(|_| raised.alloc(Effect::default()).unwrap()).collect();
+    assert_eq!(a[..], b[..n as usize]);
+    assert!(b.iter().enumerate().all(|(i, h)| usize::from(h.index()) == i));
+    assert_eq!(b[n as usize].salt(), b[n as usize - 1].salt() + 1);
+    assert_eq!(retail.alloc(Effect::default()), None);
+    assert_eq!((retail.dropped(), raised.dropped()), (1, 0));
+    // A save and restore keeps every handle.
+    let back = raised.decode(EffectTable::VERSION, &raised.encode()).unwrap();
+    assert_eq!(back.capacity(), EffectLimits::RAISED.effects);
+    assert!(b.iter().all(|&h| back.get(h).is_some()));
+    assert_eq!(back.dropped(), 0);
+}
+
+/// A guest array larger than retail's is read and written at its own
+/// size: the table is not pinned to 256.
+#[test]
+fn a_guest_array_past_retails_size_imports_and_scatters_whole() {
+    let capacity = EffectLimits::RETAIL.effects + 44;
+    let mut ram = empty_guest(capacity);
+    let mut t = EffectTable::import(&ram).unwrap().unwrap();
+    assert_eq!(t.capacity(), capacity);
+    let made: Vec<Handle> = (0..capacity)
+        .map(|i| {
+            let mut e = Effect::default();
+            e.set_definition(i);
+            t.alloc(e).unwrap()
+        })
+        .collect();
+    assert_eq!(t.alloc(Effect::default()), None);
+    assert_eq!(t.dropped(), 1);
+    t.scatter(&mut ram).unwrap();
+    let back = EffectTable::import(&ram).unwrap().unwrap();
+    assert_eq!(back.encode(), t.encode());
+    let last = made[capacity as usize - 1];
+    assert_eq!((usize::from(last.index()), back.get(last).unwrap().definition()), (capacity as usize - 1, capacity - 1));
 }

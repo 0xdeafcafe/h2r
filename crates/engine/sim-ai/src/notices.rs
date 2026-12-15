@@ -1,18 +1,22 @@
 //! The notices (lane 1): player slots and the unit-side entries `1c9500` to `1ca9f0`,
-//! and the level's init of the AI (`1c79f6`, `1c8010`).
+//! and the level's init of the AI (`1c79f6`, `1c8010`). The two functions of lane 6's window that walk
+//! the player slots for the units and the behaviours (`1b8d80`, `1bbcc0`) are here with the slots' other
+//! walkers: each walks every slot of the store (`Limits::player_slots`), where retail walks its block's two.
 
 use sim_world::{Handle, Pool};
 
 use crate::cx::AiCx;
 use crate::foreign;
 use crate::entry::{Args, Entry, Port, Reg, Ret, RetKind, Sig};
-use crate::records::{AiGlobals, PLAYER_SLOTS};
+use crate::records::AiGlobals;
 use crate::store::name;
 
 const NONE: u32 = u32::MAX;
 
 /// Guest address to Rust path, one row per ported function of this module.
 pub const PORTS: &[Port] = &[
+    (0x1b8d80, "notices::f1b8d80"),
+    (0x1bbcc0, "notices::f1bbcc0"),
     (0x1c79f6, "notices::f1c79f6"),
     (0x1c8010, "notices::f1c8010"),
     (0x1c80f0, "notices::f1c80f0"),
@@ -37,9 +41,58 @@ pub const ENTRIES: &[Entry] = &[
     Entry::new(0x1c95d0, Sig::new(&[], 4, RetKind::None), thunk_1c95d0).replaces_guest(),
     Entry::new(0x1c9a00, Sig::new(&[], 0, RetKind::None), thunk_1c9a00).replaces_guest(),
     Entry::new(0x1c9c80, Sig::new(&[Reg::Eax, Reg::Edx], 4, RetKind::None), thunk_1c9c80).replaces_guest(),
+    // The player slots past the guest's two: every function that walks the slots for a lifted caller.
+    Entry::new(0x1c8010, Sig::new(&[], 0, RetKind::None), thunk_1c8010).replaces_guest().reads_no_tags(),
+    Entry::new(0x1c80f0, Sig::new(&[Reg::Esi], 0, RetKind::None), thunk_1c80f0).replaces_guest().reads_no_tags(),
+    Entry::new(0x1b8d80, Sig::new(&[Reg::Eax, Reg::Ebx], 2, RetKind::Al), thunk_1b8d80).replaces_guest().reads_no_tags(),
+    Entry::new(0x1bbcc0, Sig::new(&[Reg::Eax, Reg::Ecx], 1, RetKind::None), thunk_1bbcc0).replaces_guest().reads_no_tags(),
+    // The slot lookups: every lifted caller finds any player's slot (`slot_address`).
+    Entry::new(0x1c8150, Sig::new(&[Reg::Edx], 0, RetKind::Eax), thunk_1c8150).replaces_guest().reads_no_tags(),
+    Entry::new(0x1c8180, Sig::new(&[Reg::Ebx], 0, RetKind::Eax), thunk_1c8180).replaces_guest().reads_no_tags(),
 ];
 
+/// `1c8150`'s `eax`: the slot's index, or `0x0000ffff` for none (`mov ax, si` over the loop's count).
+fn thunk_1c8150<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+    Box::pin(async move { Ret::eax(u32::from(f1c8150(cx, args.edx()) as u16)) })
+}
+
+/// `1c8180`'s `eax`: the slot's guest address, 0 for none.
+fn thunk_1c8180<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+    Box::pin(async move {
+        let slot = f1c8180(cx, args.ebx());
+        Ret::eax(slot_address(cx, slot))
+    })
+}
+
 type Fut<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = Ret> + Send + 'a>>;
+
+fn thunk_1c8010<'a>(cx: &'a mut AiCx<'_>, _: &'a Args) -> Fut<'a> {
+    Box::pin(async move {
+        f1c8010(cx);
+        Ret::none()
+    })
+}
+
+fn thunk_1c80f0<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+    Box::pin(async move {
+        f1c80f0(cx, args.esi());
+        Ret::none()
+    })
+}
+
+fn thunk_1b8d80<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+    Box::pin(async move {
+        let (actor, seat) = (Handle::from_raw(args.eax()), args.ebx() as u16 as i16);
+        Ret::al(f1b8d80(cx, actor, seat, args.stack(0), args.stack(1) as u8 != 0).await)
+    })
+}
+
+fn thunk_1bbcc0<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+    Box::pin(async move {
+        f1bbcc0(cx, args.eax(), args.ecx(), args.stack(0) as u16 as i16).await;
+        Ret::none()
+    })
+}
 
 fn thunk_1c9500<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
     Box::pin(async move { Ret::al(f1c9500(cx, args.ecx(), Handle::from_raw(args.stack(0)), args.stack(1) as u8 != 0).await) })
@@ -142,12 +195,12 @@ pub fn f1c8010(cx: &mut AiCx) {
         g.set_o36c(NONE);
         g.set_pairs([NONE; 6]);
     }
-    for i in 0..PLAYER_SLOTS {
-        let mut s = cx.ai.player_slots.slot(i);
+    for i in 0..cx.ai.player_slot_count() {
+        let mut s = cx.ai.player_slot(i);
         s.set_player(NONE);
         s.set_near_object(NONE);
         s.set_near_timer(0);
-        cx.ai.player_slots.set_slot(i, &s);
+        cx.ai.set_player_slot(i, &s);
     }
     let players: Vec<sim_world::Handle> = cx.players.players.iter().map(|(h, _)| h).collect();
     for h in players {
@@ -156,21 +209,57 @@ pub fn f1c8010(cx: &mut AiCx) {
 }
 
 /// `1c80f0` (`esi` a player handle): in a game whose engine mode is 1, the player takes the first
-/// player slot that holds none, with nothing noticed near it.
+/// player slot that holds none, with nothing noticed near it. Retail looks at its block's two
+/// (`mov edi, 2`); here every slot of the store, so a third player and on take slots 2 and up, and
+/// slots of the store's own whose player has left are emptied first ([`forget_departed_players`]).
 pub fn f1c80f0(cx: &mut AiCx, player: u32) {
     if cx.engine_mode() != 1 {
         return;
     }
-    for i in 0..PLAYER_SLOTS {
-        let mut s = cx.ai.player_slots.slot(i);
+    forget_departed_players(cx);
+    for i in 0..cx.ai.player_slot_count() {
+        let mut s = cx.ai.player_slot(i);
         if s.player() == NONE {
             s = crate::records::PlayerSlot::default();
             s.set_player(player);
             s.set_near_object(NONE);
             s.set_near_word(-1);
             s.set_near_timer(0);
-            cx.ai.player_slots.set_slot(i, &s);
+            cx.ai.set_player_slot(i, &s);
             return;
+        }
+    }
+}
+
+/// The AI part of the players' delete `14c540` and of each side of the swap `14c320`: each slot of
+/// `slots` that holds `player` holds none, its other words kept (`mov dword [eax], -1`). True when a
+/// slot changed. Retail does it to its block's two in a game whose engine mode is 1; the lifted bodies
+/// still do that, and their hooks (`sim-bridge`'s `sim_ai_entries`) run this over the slots past the two
+/// in their home ([`crate::guest::forget_player_at_home`]), so a delete or swap of any player empties
+/// its slot when retail empties the first two.
+pub fn forget_player(slots: &mut [crate::records::PlayerSlot], player: u32) -> bool {
+    let mut changed = false;
+    for s in slots.iter_mut().filter(|s| s.player() == player) {
+        s.set_player(NONE);
+        changed = true;
+    }
+    changed
+}
+
+/// The store's own player slots (2 and up) whose player has left the players array take none for
+/// their player. The players' delete `14c540` and swap `14c320` empty them as they empty the guest's
+/// two ([`forget_player`]); this catches a player that left by another path (and the store of a
+/// harness, which has no home for them). The guest's two are left to the lifted bodies, so a game of
+/// one or two players is untouched.
+pub fn forget_departed_players(cx: &mut AiCx) {
+    for k in 0..cx.ai.more_player_slots.len() {
+        let player = cx.ai.more_player_slots[k].player();
+        if player == NONE {
+            continue;
+        }
+        let live = cx.players.players.handle_at(player as u16).is_some_and(|h| h.raw() == player);
+        if !live {
+            cx.ai.more_player_slots[k].set_player(NONE);
         }
     }
 }
@@ -347,19 +436,143 @@ pub async fn f1c9a00(cx: &mut AiCx<'_>) {
     }
 }
 
-/// `1c8150` (`edx` a player handle): the index of the player's slot, -1 when it has none.
+/// `1c8150` (`edx` a player handle): the index of the player's slot, -1 when it has none. Retail
+/// looks at its block's two (`cmp eax, 2`); here every slot of the store. Its lifted callers use the
+/// index as a word: `1bbf40` compares it with the actor's `+0x31c`, `264940` stores it in the actor's
+/// `+0x310`, whose one reader that indexes the block with it (`266640`, ported) bounds it first
+/// (`26692d`: `cmp ax, 2`), so an index of 2 to 15 stays in bounds.
 pub fn f1c8150(cx: &mut AiCx, player: u32) -> i16 {
-    for i in 0..PLAYER_SLOTS {
-        if cx.ai.player_slots.slot(i).player() == player {
-            return i as i16;
-        }
+    match f1c8180(cx, player) {
+        Some(i) => i as i16,
+        None => -1,
     }
-    -1
 }
 
-/// `1c8180` (`ebx` a player handle): the index of the player's slot, none when it has none.
+/// `1c8180` (`ebx` a player handle): the index of the player's slot, none when it has none. Retail
+/// looks at its block's two (`cmp ecx, 2`) and answers the slot's address; here every slot of the
+/// store, by index ([`slot_address`] is the address its entry answers).
 pub fn f1c8180(cx: &mut AiCx, player: u32) -> Option<usize> {
-    (0..PLAYER_SLOTS).find(|&i| cx.ai.player_slots.slot(i).player() == player)
+    (0..cx.ai.player_slot_count()).find(|&i| cx.ai.player_slot(i).player() == player)
+}
+
+/// The guest address of player slot `slot`, as `1c8180` answers it: 0 for none, slots 0 and 1 in the
+/// guest's block (`[0x4f55cc] + i * 0x1c`, retail's answer), the rest in their home
+/// ([`crate::guest::home_slot_at`]), which every crossing mirrors. A lifted caller reads and
+/// writes the slot through it (`1bbc00`, `1bbf40`, `1fbac0` and the lifted copies of `267770`,
+/// `267c50`, `26ba60`). A slot with no home (none mapped, or past it) is a gap that answers 0, no
+/// slot, as retail answers a third player.
+pub fn slot_address(cx: &mut AiCx, slot: Option<usize>) -> u32 {
+    slot_address_at(cx, slot, crate::guest::more_player_slots_home())
+}
+
+/// [`slot_address`] with the home at `home`.
+pub fn slot_address_at(cx: &mut AiCx, slot: Option<usize>, home: u32) -> u32 {
+    use crate::records::{GUEST_PLAYER_SLOTS, PlayerSlot};
+    use guest_layout::RecordImage;
+    let Some(i) = slot else { return 0 };
+    if i < GUEST_PLAYER_SLOTS {
+        return cx.mem_u32(crate::guest::at::PLAYER_SLOTS).wrapping_add((i * PlayerSlot::SIZE) as u32);
+    }
+    match crate::guest::home_slot_at(home, i) {
+        Some(at) => at,
+        None => crate::gap!(0, "a player slot past the guest's two with no home in guest memory", 0x1c8180u32),
+    }
+}
+
+/// `[0x4e0300]`: the object array (`+0x44` the headers, 12 bytes each).
+const OBJECTS: u32 = 0x004e_0300;
+
+/// `1b8d80` (`eax` an actor, `bx` a seat; stdcall: `object`, `flag`; `AI_SEAT_HELD`): whether the seat
+/// `seat` of `object` is held against the actor. A vehicle (header type 1) holds a seat whose bit is set in
+/// its `+0x3b0`, or in its `+0x3b4` when `flag` is clear. Then, when the actor's team is the players' (mode 1:
+/// its pair bit with team 1, `bfe60`; mode 2: not `15e020`'s answer; else team 1), a player slot that
+/// holds a player and was last noticed near this seat of this object with ticks left holds it. Last, the
+/// actor holds it itself while its `+0x2f2` counts and its `+0x2e8`, `+0x2ec` name the seat.
+///
+/// Retail looks at its block's two slots (`1b8e7a`: `cmp cx, 2`); here every slot of the store, so a
+/// third player's seat is held as the first two's are.
+pub async fn f1b8d80(cx: &mut AiCx<'_>, actor: Handle, seat: i16, object: u32, flag: bool) -> bool {
+    let (kind, body_addr) = {
+        let o = cx.obj(object);
+        (o.kind, o.body_addr)
+    };
+    // `eax` as the team's call finds it: the body's address for a vehicle, else the header's.
+    let held_eax = if kind == 1 {
+        if (0..0x20).contains(&seat) {
+            let bit = 1u32 << seat;
+            if crate::l2::body_u32(cx, object, 0x3b0) & bit != 0 {
+                return true;
+            }
+            if !flag && crate::l2::body_u32(cx, object, 0x3b4) & bit != 0 {
+                return true;
+            }
+        }
+        body_addr
+    } else {
+        let array = cx.mem_u32(OBJECTS);
+        let headers = cx.mem_u32(array.wrapping_add(0x44));
+        headers.wrapping_add((object & 0xffff) * 12)
+    };
+    let team = cx.actor(actor).team();
+    if team != -1 {
+        let players_side = match cx.engine_mode() {
+            1 => (0..16).contains(&team) && crate::x::game::fbfe60(cx, i32::from(team) * 16 + 1),
+            2 => !crate::x::game::f15e020(cx, (held_eax & 0xffff_0000) | u32::from(team as u16), 1u32).await,
+            _ => team == 1,
+        };
+        if players_side {
+            for i in 0..cx.ai.player_slot_count() {
+                let s = cx.ai.player_slot(i);
+                if s.player() != NONE && s.near_object() == object && s.near_word() == seat && s.near_timer() > 0 {
+                    return true;
+                }
+            }
+        }
+    }
+    let a = cx.actor(actor);
+    a.o2f2() as i16 > 0 && a.o2e8() == object && a.o2ec() == seat
+}
+
+/// `1bbcc0` (`eax` an object, `ecx` a player; stdcall: `seat`; `AI_PLAYER_SEAT_NOTICE`): a player has
+/// taken the seat `seat` of `object` (the units' `eaaa5`). With the AI enabled and the player in a slot,
+/// the slot notes the object and the seat for ten seconds of ticks, and the actor of every unit the
+/// object carries (`d0620`, `d0690`) faces that slot (`+0x31c`) for two seconds (`+0x31e`), its lost count
+/// (`+0x320`) zero.
+///
+/// Retail looks at its block's two slots (`1bbcf8`: `cmp ecx, 2`, and the address `1c8180` answers); here
+/// every slot of the store.
+pub async fn f1bbcc0(cx: &mut AiCx<'_>, object: u32, player: u32, seat: i16) {
+    if cx.ai.globals.enabled() == 0 {
+        return;
+    }
+    let Some(i) = f1c8180(cx, player) else { return };
+    let rate = f32::from(cx.tick.rate_hz as i16);
+    let fpu = crate::fp::x87();
+    // `cvtsi2ss`, `mulss` by `[0x45dc00]` (10.0), then `fld` and `fistp` at the game's rounding.
+    let ticks = fpu.fist32(crate::fp::ld(&fpu, rate * 10.0)) as i16;
+    let mut s = cx.ai.player_slot(i);
+    s.set_near_object(object);
+    s.set_near_word(seat);
+    s.set_near_timer(ticks);
+    cx.ai.set_player_slot(i, &s);
+    let mut walk = crate::x::unit::fd0620(cx, object).await;
+    if !crate::x::unit::fd0690(cx, &mut walk).await {
+        return;
+    }
+    loop {
+        let link = crate::l2::body_u32(cx, walk[4], 0x12c);
+        if link != NONE {
+            // `[0x45dc0c]` (2.0).
+            let facing = fpu.fist32(crate::fp::ld(&fpu, f32::from(cx.tick.rate_hz as i16) * 2.0)) as i16;
+            let a = cx.actor_mut(Handle::from_raw(link));
+            a.set_o31c(i as i16);
+            a.set_o31e(facing);
+            a.set_o320(0);
+        }
+        if !crate::x::unit::fd0690(cx, &mut walk).await {
+            return;
+        }
+    }
 }
 
 /// `1c9c80` (`eax` the hurt object, `edx` the source; stdcall: `kind`, `amount`, `a`, `b`): a unit
@@ -404,10 +617,10 @@ pub async fn f1c9c80(cx: &mut AiCx<'_>, object: u32, source: u32, kind: i16, amo
                     let tick = cx.tick.tick;
                     let word = cx.obj(object).field(foreign::OBJECT_14);
                     let value = crate::x::obj::fbaf40(cx, word).await;
-                    let mut s = cx.ai.player_slots.slot(i);
+                    let mut s = cx.ai.player_slot(i);
                     s.set_noticed_at(tick);
                     s.set_noticed_value(value);
-                    cx.ai.player_slots.set_slot(i, &s);
+                    cx.ai.set_player_slot(i, &s);
                 }
             }
         }

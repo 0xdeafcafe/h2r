@@ -141,14 +141,12 @@ use dear_imgui_rs::{
 use editor_core::Status;
 use scenario_edit::BlockKind;
 
-use crate::app::commands::MenuCommand;
-use crate::app::commands::menu_bar::WindowItem;
 use crate::app::panel_state::{Fix, Panel};
-use crate::app::shell::Scope;
+use crate::app::shell::{Dest, Scope};
 use crate::app::shortcuts::{self, Context};
 use crate::viewport::menus::Ask;
 use crate::viewport::modal::Kind as ModalKind;
-use crate::app::{Action, Answer, App, EditChoice, NavAction, SaveTarget, Surface};
+use crate::app::{Action, Answer, App, Doc, EditChoice, NavAction, SaveTarget, Surface};
 use crate::theme::{self, Fonts, icon};
 use crate::viewport::{GizmoOp, Gpu, ViewportView};
 use layout::Keys;
@@ -234,6 +232,8 @@ pub struct Studio {
     map_facts: Option<(String, u64, Option<crate::app::MapFacts>)>,
     /// The trigger volume the Scene tab last brought into view.
     volume_shown: [Option<usize>; 2],
+    /// The placement the Hierarchy last brought into view.
+    placement_shown: Option<(scenario_edit::BlockKind, usize)>,
     /// The block-out brush the Outline last opened its kind for.
     blockout_shown: [Option<String>; 2],
     /// Native file dialogs. Off in headless renders and tests.
@@ -385,12 +385,14 @@ impl Studio {
     fn run_fix(&mut self, ui: &Ui, fix: Fix, actions: &mut Vec<Action>) {
         match fix {
             Fix::OpenSource => self.open_source_dialog(actions),
+            Fix::OpenFolder => self.open_folder_dialog(actions),
             Fix::ShowLevels => actions.push(Action::ShowHome),
             Fix::CheckProblems => actions.push(Action::RefreshProblems(None)),
             Fix::NewPlaylist => actions.push(Action::NewHopper),
             Fix::StartGame => {
                 self.play.play.request(crate::play::pair::Request::StartOwn);
             }
+            Fix::PairGame => self.play.open_link_menu = true,
             Fix::ShowLog => {
                 let _ = ui;
                 self.show_drawer = Some(crate::app::frame::Drawer::Console);
@@ -424,6 +426,7 @@ impl Studio {
             log_pick: Default::default(),
             map_facts: None,
             volume_shown: [None, None],
+            placement_shown: None,
             blockout_shown: [None, None],
             dialogs: true,
             defer_slow: true,
@@ -585,6 +588,11 @@ impl Studio {
         }
         let mut actions = Vec::new();
         self.service_window_menu(app, &mut actions);
+        // Save left edits a package cannot hold (placements): Export map...
+        // for them, once (`App::save_to_edit_target`).
+        if app.take_export_offer() {
+            self.save_map_dialog(app, &mut actions);
+        }
         // A copy's text goes to the system clipboard; the drag and focus
         // of the frame before are whole (`ui::interact`).
         if let Some(text) = app.take_clipboard_text() {
@@ -660,7 +668,7 @@ impl Studio {
             // The image editor over any bench, opened from a bitmap's slot
             // (app::image_gen), and the project's history.
             image_gen::window(ui, app, self.dialogs, &mut actions, &mut self.image_editor, gpu);
-            asset_maker::window(ui, app);
+            asset_maker::window(ui, app, self.dialogs);
             new_asset::window(ui, app, &mut self.new_asset_ui, gpu);
             history::window(ui, app, &mut self.history, &mut actions);
         }
@@ -696,6 +704,8 @@ impl Studio {
         self.busy_notice(ui);
         // Every popup and tooltip of the frame floats on its shadow.
         theme::float_shadows();
+        // The text field being typed in keeps one steady outline.
+        theme::active_field_ring();
         // The states drawn, and the buttons pressed on them.
         let (shown, fixes) = states::end();
         self.states = shown;
@@ -750,10 +760,16 @@ impl Studio {
     }
 
     /// The context the keys go to (`app::shortcuts::Context`): edit mode
-    /// while a mesh is open, the viewport under the mouse, else the
-    /// focused panel's, else the level's.
+    /// while a mesh is open, the viewport under the mouse or holding the
+    /// focus, else the focused panel's, else the level's. The level's keys
+    /// stand down while another page is in front of it (a link page, a
+    /// document, Home or the Tags home): its selection waits there for the
+    /// return to World.
     fn key_context(&self, app: &App) -> Context {
-        let map = app.surface().is_map();
+        use crate::app::shell::Page;
+        let level_shown = app.surface() != Surface::Scene
+            || matches!(app.front_page(), Page::World | Page::Scripts | Page::Cinematics);
+        let map = app.surface().is_map() && level_shown;
         if map && (crate::viewport::mesh_tool::mesh_target(app).is_some() || app.bsp.whole.is_some()) {
             return Context::MeshEdit;
         }
@@ -761,8 +777,8 @@ impl Studio {
             return Context::Viewport;
         }
         match interact::focused() {
+            Some(interact::Panel::Viewport) if map => Context::Viewport,
             Some(interact::Panel::Fields) => Context::Fields,
-            Some(interact::Panel::Browser) => Context::Browser,
             Some(interact::Panel::Outliner) if map => Context::Outliner,
             _ if map => Context::Scene,
             _ => Context::Global,
@@ -849,6 +865,12 @@ impl Studio {
             Context::Scene | Context::Viewport | Context::Outliner
                 if app.surface() == Surface::Scene && app.session.is_open() =>
             {
+                // The Edit menu's check: World in front with its viewport
+                // or Outliner holding the keys. Elsewhere the selection
+                // waits for the return to World.
+                if app.placement_edit_refusal(false).is_some() {
+                    return None;
+                }
                 let some = !app.session.selection().is_empty();
                 match command {
                     C::Copy if some => clip(ClipAction::Copy(Source::Selection)),
@@ -875,10 +897,14 @@ impl Studio {
         // The game has the keyboard: only the release (the Game panel's
         // Escape) is Studio's (docs/apps/studio/game-view.md, "Input").
         if app.pairing.input.captured() || app.rules_view.focus_owner == "editor" {
+            app.frame.placement_keys = false;
             return;
         }
         let context = self.key_context(app);
         interact::set_context(context);
+        // The Edit menu's placement edits read this too
+        // (`App::placement_edit_refusal`).
+        app.frame.placement_keys = matches!(context, Context::Viewport | Context::Outliner);
         // A grab, rotate or scale has every key until it is kept or
         // cancelled (`viewport::modal`).
         if self.viewport.modal_active() {
@@ -974,22 +1000,32 @@ impl Studio {
                 C::CheatSheet => interact::toggle_sheet(),
                 C::OpenSource => self.open_source_dialog(actions),
                 C::Save => {
-                    let front = app.front_doc();
+                    // The page in front's save, as File > Save runs it
+                    // (`App::save_action`): never a document behind it.
                     // AppKit owns Cmd+S for the disposable model, including
                     // while a native Inspector control has the keyboard.
                     let rules_menu = app.rules_view.enabled
                         && self.native_menu
-                        && front == Some(crate::app::Doc::Rules);
+                        && app.visible_doc() == Some(crate::app::Doc::Rules);
                     if !rules_menu {
-                        actions.extend(front.and_then(|doc| app.doc_save_action(doc)));
+                        match app.save_action() {
+                            Ok(action) => actions.push(action),
+                            Err(why) => app.info(why),
+                        }
                     }
                 }
                 C::ExportMap => self.save_map_dialog(app, actions),
                 C::Quit => actions.push(Action::Quit),
                 C::Undo => actions.push(Action::Undo),
                 C::Redo => actions.push(Action::Redo),
-                C::Home => app.frame.chain.restore(None),
+                // Get Started (Go > Get Started), as the menu row does.
+                C::Home => actions.push(Action::ShowHome),
                 C::PreviewInGame => actions.push(Action::PreviewInGame(None)),
+                C::LightLens => {
+                    if map {
+                        bsp_edit::open_light_lens(app);
+                    }
+                }
                 C::Peek => {
                     app.frame.peek = match app.frame.peek {
                         Some(_) => None,
@@ -1004,6 +1040,16 @@ impl Studio {
                 // ahead) leaves it where it is.
                 C::ChainBack => frame::step(app, false),
                 C::ChainForward => frame::step(app, true),
+                // The strip from the keyboard runs the catalogue's Go >
+                // Tabs commands (Next tab, Previous tab, Close page), so
+                // the key and the menu row are one command.
+                C::NextPage | C::PreviousPage | C::ClosePage => {
+                    let go = crate::app::commands::catalogue::keyed(command);
+                    match go.and_then(|d| crate::app::commands::catalogue::off(app, d)) {
+                        Some(why) => app.info(why),
+                        None => actions.extend(go.and_then(|d| crate::app::commands::catalogue::action(app, d))),
+                    }
+                }
                 C::NavBack | C::NavForward => {
                     if app.session.is_open() {
                         actions.push(Action::Navigate(if command == C::NavBack {
@@ -1021,19 +1067,23 @@ impl Studio {
                     }
                 }
                 C::SnapToGround => {
-                    if app.surface() == Surface::Scene && app.session.is_open() {
+                    if app.surface() == Surface::Scene
+                        && app.session.is_open()
+                        && app.placement_edit_refusal(false).is_none()
+                    {
                         actions.push(snap_to_ground_action(app));
                     }
                 }
                 C::Find => {
                     use interact::Panel;
-                    interact::find(match (interact::focused(), app.surface()) {
-                        (Some(panel), _) => panel,
-                        (None, Surface::Tags) => Panel::Fields,
-                        (None, Surface::Scripts) => Panel::Scripts,
-                        (None, _) if map => Panel::Outliner,
-                        (None, _) => Panel::Browser,
-                    });
+                    // A search box on screen takes it (`interact::find_target`);
+                    // with none focused or drawn, the surface's panel.
+                    interact::find(interact::find_target(match app.surface() {
+                        Surface::Tags => Panel::Fields,
+                        Surface::Scripts => Panel::Scripts,
+                        _ if map => Panel::Outliner,
+                        _ => Panel::Page,
+                    }));
                 }
                 C::StepOut => {
                     // ImGui may already have dismissed a popup on this keypress.
@@ -1183,205 +1233,64 @@ impl Studio {
             return;
         }
         if let Some(p) = self.save_path_dialog(app) {
-            actions.push(Action::SaveMapAs(p));
+            actions.push(Action::ExportMap(p));
         }
     }
 
+    /// The menu bar: the system's on macOS (`native_menu`), drawn in the
+    /// window elsewhere, from the one command catalogue either way.
     fn menu_bar(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
-        use WindowItem::*;
-        // macOS: the system menu bar holds the menus (`native_menu`).
         if self.native_menu {
             self.native_menu_frame(ui, app, actions);
-            return;
+        } else {
+            self.window_menu_bar(ui, app, actions);
         }
-        let Some(_bar) = ui.begin_main_menu_bar() else {
-            return;
+    }
+
+    /// Game setup's tabs (docs/apps/studio/game-setup.md), each its own
+    /// document `doc`: Game content's filters, rows and the selected row's
+    /// detail; or Skulls', Campaigns' or Game variants' list, cards or
+    /// missions or form, and inspector.
+    fn game_setup_windows(&mut self, ui: &Ui, app: &mut App, doc: Doc, r: [frame::Rect; 3], actions: &mut Vec<Action>) {
+        let gs = &mut self.game_setup;
+        frame::pinned(ui.window("Game setup###game-setup-list"), r[0], WindowFlags::empty()).build(|| match doc {
+            Doc::GameContent => game_setup::content_filters(ui, app, actions),
+            Doc::Skulls => game_setup::skulls_list(ui, app, gs, actions),
+            Doc::Campaigns => game_setup::campaign_list(ui, app, gs, actions),
+            _ => game_setup::variants_list(ui, app, gs, actions),
+        });
+        // Game variants' inspector has nothing until a variant is open, and
+        // Campaigns' until there is a mission: the centre takes the rail
+        // meanwhile (the variants' form draws the page's dialogs).
+        let rail = match doc {
+            Doc::GameContent | Doc::Skulls => true,
+            Doc::Campaigns => !app.game_setup.campaign.missions.is_empty(),
+            _ => game_setup::variant_open(app),
         };
-        if let Some(_m) = ui.begin_menu("File") {
-            for item in [NewMap, NewAsset, OpenSource, OpenFolder] {
-                self.window_menu_item(ui, app, item, actions);
-            }
-            ui.separator();
-            for item in [ImportMesh, ReplaceStructure, ExportStructure] {
-                self.window_menu_item(ui, app, item, actions);
-            }
-            ui.separator();
-            self.tool_file_menu(ui, app, actions);
-            ui.separator();
-            let save = app.front_doc().and_then(|doc| app.doc_save_action(doc));
-            if ui.menu_item_enabled_selected_with_shortcut(
-                "Save",
-                shortcuts::text(shortcuts::Command::Save),
-                false,
-                save.is_some(),
-            ) {
-                actions.extend(save);
-            }
-            self.window_menu_item(ui, app, CloseScenario, actions);
-            self.window_menu_item(ui, app, OpenPackage, actions);
-            self.window_menu_item(ui, app, DeviceBuilds, actions);
-            ui.separator();
-            menu_action(ui, app, MenuCommand::Quit, None, false, actions);
-        }
-        if let Some(_m) = ui.begin_menu("Edit") {
-            self.window_menu_item(ui, app, CommandBar, actions);
-            self.window_menu_item(ui, app, QuickOpen, actions);
-            ui.separator();
-            menu_action(ui, app, MenuCommand::Undo, Some(icon::UNDO), false, actions);
-            menu_action(ui, app, MenuCommand::Redo, Some(icon::REDO), false, actions);
-            ui.separator();
-            // The clipboard, for the panel that had the keys when the
-            // menu opened (`Self::clip_command`).
-            let context = interact::context();
-            for (label, command) in [
-                ("Cut", shortcuts::Command::Cut),
-                ("Copy", shortcuts::Command::Copy),
-                ("Paste", shortcuts::Command::Paste),
-            ] {
-                let action = self.clip_command(ui, app, command, context);
-                if ui.menu_item_enabled_selected_with_shortcut(
-                    label,
-                    shortcuts::text(command),
-                    false,
-                    action.is_some(),
-                ) {
-                    actions.extend(action);
+        let centre = if rail {
+            r[1]
+        } else {
+            frame::Rect { pos: r[1].pos, size: [r[2].pos[0] + r[2].size[0] - r[1].pos[0], r[1].size[1]] }
+        };
+        frame::pinned(ui.window("###game-setup-centre"), centre, WindowFlags::empty()).build(|| match doc {
+            Doc::GameContent => game_setup::content_rows(ui, app, actions),
+            Doc::Skulls => game_setup::skulls_cards(ui, app, actions),
+            Doc::Campaigns => game_setup::campaign_missions(ui, app, gs, actions),
+            _ => {
+                game_setup::variants_form(ui, app, Some(game_setup::NEW_VARIANT), actions);
+                if !rail {
+                    game_setup::variants_dialogs(ui, app, gs, actions);
                 }
             }
-            ui.separator();
-            menu_action(ui, app, MenuCommand::Duplicate, Some(icon::COPY), false, actions);
-            menu_action(ui, app, MenuCommand::Delete, Some(icon::TRASH), false, actions);
-            menu_action(ui, app, MenuCommand::SnapToGround, Some(icon::MOVE), false, actions);
-            ui.separator();
-            menu_action(
-                ui,
-                app,
-                MenuCommand::AllowGrowth,
-                None,
-                app.session.allow_growth(),
-                actions,
-            );
-            if ui.is_item_hovered() {
-                ui.tooltip_text(
-                    "Let a full block grow past what the map had, out of the map's tag memory (on by default)",
-                );
-            }
-            menu_action(
-                ui,
-                app,
-                MenuCommand::AllowUnverifiedGeometry,
-                None,
-                app.modeling.allow_unverified,
-                actions,
-            );
-            if ui.is_item_hovered() {
-                ui.tooltip_text(crate::app::modeling::UNVERIFIED_REFUSAL);
-            }
-        }
-        if let Some(_m) = ui.begin_menu("View") {
-            menu_action(ui, app, MenuCommand::FrameAll, Some(icon::MAXIMIZE), false, actions);
-            menu_action(ui, app, MenuCommand::FocusSelected, Some(icon::FOCUS), false, actions);
-            ui.separator();
-            for item in [Move, Rotate, Scale, Local, SnapGrid, SnapAngles, SlideGround] {
-                self.window_menu_item(ui, app, item, actions);
-            }
-            menu_action(ui, app, MenuCommand::Overlay, None, app.overlay_shown(), actions);
-            self.window_menu_item(ui, app, LightLens, actions);
-            ui.separator();
-            // The panels the drawer does not hold.
-            if ui.menu_item_enabled_selected_no_shortcut("Review", self.show_review, true) {
-                self.show_review = !self.show_review;
-            }
-            if ui.menu_item_enabled_selected_no_shortcut("Chat", self.console.chat_open(), true) {
-                self.toggle_chat();
-            }
-            ui.separator();
-            // What the Preview and Game menus held: submenus here, so the
-            // menu bar is File, Edit, View and Help.
-            if let Some(_m) = ui.begin_menu("Preview") {
-                preview_switch::menu(ui, app, actions);
-            }
-            self.game_menu(ui, app, actions);
-        }
-        if let Some(_m) = ui.begin_menu("Help") {
-            self.window_menu_item(ui, app, CommandBar, actions);
-            self.window_menu_item(ui, app, QuickOpen, actions);
-            // Every key, from the one table (`app::shortcuts`).
-            if ui.menu_item_with_shortcut(
-                "Keyboard shortcuts",
-                shortcuts::text(shortcuts::Command::CheatSheet),
-            ) {
-                interact::toggle_sheet();
-            }
-            ui.separator();
-            ui.text_disabled("Frame");
-            for line in ["  `  Here at 75, 50, 20 %", "  Cmd+L  the Library", "  Space  peek", "  Cmd+[ Cmd+]  back, forward"] {
-                ui.text_disabled(line);
-            }
-            ui.separator();
-            ui.text_disabled("Viewport");
-            for line in [
-                "  W E R  move, rotate, scale",
-                "  X  local or world axes",
-                "  F  focus the selection",
-                "  Home  frame the level",
-            ] {
-                ui.text_disabled(line);
-            }
-            ui.separator();
-            ui.text_disabled("Game");
-            for line in ["  F5  play", "  Shift+F5  stop", "  P  pause or resume", "  Cmd+Enter  preview in game"] {
-                ui.text_disabled(line);
-            }
-        }
-    }
-
-    fn tool_file_menu(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
-        use WindowItem::*;
-        let items: &[WindowItem] = match app.surface() {
-            Surface::Hud => &[],
-            Surface::Textures => &[ImportPng, ExportPng],
-            Surface::Playlists => {
-                menu_action(ui, app, MenuCommand::NewPlaylist, Some(icon::PLUS), false, actions);
-                menu_action(ui, app, MenuCommand::DefaultPlaylist, None, false, actions);
-                &[OpenPlaylist, ExportPlaylist]
-            }
-            Surface::Scene | Surface::UiScreens | Surface::Tags | Surface::Scripts | Surface::Package => &[],
-        };
-        for &item in items {
-            self.window_menu_item(ui, app, item, actions);
-        }
-    }
-
-    /// Game setup's Skulls, Campaigns and Game variants pages (docs/apps/studio/game-setup.md):
-    /// the page switch and the page's list, its cards or missions, and its
-    /// inspector; or, while it shows Game content, the filters, the rows
-    /// and the selected row's detail.
-    fn game_setup_windows(&mut self, ui: &Ui, app: &mut App, r: [frame::Rect; 3], actions: &mut Vec<Action>) {
-        use crate::app::game_setup::SetupPage;
-        let page = app.game_setup.page;
-        let content = app.game_setup.hub;
-        let gs = &mut self.game_setup;
-        frame::pinned(ui.window("Game setup###game-setup-list"), r[0], WindowFlags::empty()).build(|| {
-            game_setup::page_switch(ui, app, actions);
-            match page {
-                _ if content => game_setup::content_filters(ui, app, actions),
-                SetupPage::Skulls => game_setup::skulls_list(ui, app, gs, actions),
-                SetupPage::Campaigns => game_setup::campaign_list(ui, app, gs, actions),
-                SetupPage::Variants => game_setup::variants_list(ui, app, gs, actions),
-            }
         });
-        frame::pinned(ui.window("###game-setup-centre"), r[1], WindowFlags::empty()).build(|| match page {
-            _ if content => game_setup::content_rows(ui, app, actions),
-            SetupPage::Skulls => game_setup::skulls_cards(ui, app, actions),
-            SetupPage::Campaigns => game_setup::campaign_missions(ui, app, gs, actions),
-            SetupPage::Variants => game_setup::variants_form(ui, app, actions),
-        });
-        frame::pinned(ui.window("###game-setup-inspector"), r[2], WindowFlags::empty()).build(|| match page {
-            _ if content => game_setup::content_detail(ui, app, actions),
-            SetupPage::Skulls => game_setup::skulls_inspector(ui, app, actions),
-            SetupPage::Campaigns => game_setup::campaign_inspector(ui, app, actions),
-            SetupPage::Variants => game_setup::variants_inspector(ui, app, gs, actions),
+        if !rail {
+            return;
+        }
+        frame::pinned(ui.window("###game-setup-inspector"), r[2], WindowFlags::empty()).build(|| match doc {
+            Doc::GameContent => game_setup::content_detail(ui, app, actions),
+            Doc::Skulls => game_setup::skulls_inspector(ui, app, actions),
+            Doc::Campaigns => game_setup::campaign_inspector(ui, app, actions),
+            _ => game_setup::variants_inspector(ui, app, gs, actions),
         });
     }
 
@@ -1406,13 +1315,13 @@ impl Studio {
         let fonts = &self.fonts;
         let dialogs = self.dialogs;
         let keys = &self.keys.playlists;
+        let st = &mut self.playlists;
         frame::pinned(ui.window(&keys.list), r[0], WindowFlags::empty())
-            .build(|| playlists::list(ui, app, fonts, dialogs, actions));
+            .build(|| playlists::list(ui, app, st, fonts, dialogs, actions));
         frame::pinned(ui.window(&keys.center), r[1], WindowFlags::empty())
             .build(|| {
                 playlists::entries(ui, app, fonts, actions);
             });
-        let st = &mut self.playlists;
         frame::pinned(ui.window(&keys.inspector), r[2], WindowFlags::empty())
             .build(|| playlists::inspector(ui, app, st, fonts, dialogs, actions));
     }
@@ -1530,6 +1439,15 @@ impl Studio {
         let mut place = None;
         let mut label_place = None;
         let mut brush_pick = None;
+        // The Hierarchy brings a selection made elsewhere (the viewport, a
+        // search) into view once, opening its block.
+        let reveal = if hierarchy {
+            let fresh = sel.is_some() && sel != self.placement_shown;
+            self.placement_shown = sel;
+            sel.filter(|_| fresh)
+        } else {
+            None
+        };
         let draw = || {
             interact::panel(ui, interact::Panel::Outliner);
             let first_kind = scenario.blocks.iter().find(|b| !b.is_empty()).map(|b| b.def.kind);
@@ -1558,6 +1476,9 @@ impl Studio {
                 }
                 if hierarchy && filter.is_empty() && first_kind == Some(kind) {
                     ui.set_next_item_open_with_cond(true, Condition::FirstUseEver);
+                }
+                if reveal.is_some_and(|(k, _)| k == kind) {
+                    ui.set_next_item_open(true);
                 }
                 let node = theme::tree_node_with_glyph(ui, &format!("block-{kind:?}"), &header,
                     dear_imgui_rs::TreeNodeFlags::empty(), Some(glyph));
@@ -1669,9 +1590,19 @@ impl Studio {
                     }
                 };
                 if hierarchy {
-                    if let Some(_table) = outliner::instance_table(ui, shown.len(), cols) {
-                        for row in ListClipper::new(shown.len()).begin(ui).iter() {
+                    if let Some(_table) = outliner::instance_table(ui, cols) {
+                        let at = reveal
+                            .filter(|(k, _)| *k == kind)
+                            .and_then(|(_, i)| shown.iter().position(|&s| s == i));
+                        let mut clipper = ListClipper::new(shown.len()).begin(ui);
+                        if let Some(at) = at {
+                            clipper.include_item_by_index(at);
+                        }
+                        for row in clipper.iter() {
                             draw_row(shown[row], actions, &mut place);
+                            if Some(row) == at && !ui.is_item_visible() {
+                                ui.set_scroll_here_y(0.5);
+                            }
                         }
                     }
                     continue;
@@ -2020,9 +1951,11 @@ impl Studio {
                 }
                 return;
             }
+            // What the held action does, when it is one this prompt can
+            // name; any other asks plainly, never naming the wrong thing.
             let what = match app.pending() {
-                Some(Action::Quit) => "quitting",
-                Some(Action::RestartStudio) => "restarting",
+                Some(Action::Quit) => Some("quitting"),
+                Some(Action::RestartStudio) => Some("restarting"),
                 Some(
                     Action::SelectMap(_)
                     | Action::OpenMapPack(_)
@@ -2030,17 +1963,18 @@ impl Studio {
                     | Action::OpenAsset { .. }
                     | Action::OpenFields { .. },
                 ) => {
-                    "opening another scenario"
+                    Some("opening another scenario")
                 }
-                Some(Action::OpenPackageEntry(_)) => "opening another package",
+                Some(Action::OpenPackageEntry(_)) => Some("opening another package"),
                 Some(Action::OpenSource(_) | Action::DropFile { .. } | Action::Drop { .. }) => {
-                    "opening another source"
+                    Some("opening another source")
                 }
-                Some(Action::OpenHopper(_)) => "opening another playlist file",
+                Some(Action::OpenHopper(_)) => Some("opening another playlist file"),
                 Some(Action::NewHopper | Action::NewDefaultHopper) => {
-                    "starting a new playlist file"
+                    Some("starting a new playlist file")
                 }
-                _ => "opening another variant",
+                Some(Action::CloseDoc(_)) => Some("closing the tab"),
+                _ => None,
             };
             let tool = app.pending_surface().unwrap_or(Surface::Scene);
             let who = match tool {
@@ -2056,32 +1990,50 @@ impl Studio {
             use theme::ButtonKind::{Danger, Ghost, Primary};
             let wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + controls::dialog_width(ui, 420.0));
             ui.text(format!("{} {who} has unsaved edits.", icon::ALERT));
-            ui.text_disabled(format!("Save them before {what}?"));
+            ui.text_disabled(what.map_or_else(|| "Save them first?".to_owned(), |what| format!("Save them before {what}?")));
             // The other editors that hold unsaved changes: Discard here
             // leaves them, and the prompt comes back for each.
             let others = app.pending_tool().map(|t| app.other_dirty_names(t)).unwrap_or_default();
             if !others.is_empty() {
                 ui.text_disabled(format!("Also unsaved: {}.", others.join(", ")));
             }
+            // Edits a package cannot hold: Save would leave them, so the
+            // prompt offers Export map... for them (`App::save_to_edit_target`).
+            let beyond = match (tool, app.save_target()) {
+                (Surface::Scene, SaveTarget::EditTarget(Some(id))) => {
+                    Some((id, app.session.edits_beyond_lines())).filter(|(_, b)| !b.is_empty())
+                }
+                _ => None,
+            };
+            if let Some((id, kinds)) = &beyond {
+                ui.text_disabled(format!(
+                    "Its {} cannot be saved in {id}, which holds tag edits and level geometry only. Export map... writes the whole map with them.",
+                    kinds.join(", ")
+                ));
+            }
             drop(wrap);
             ui.spacing();
+            // Cancel, Discard, then the save, which Enter runs (ringed);
+            // Escape is Cancel.
+            let enter = controls::enter_pressed(ui);
+            let saves = !matches!(tool, Surface::UiScreens | Surface::Tags | Surface::Scripts | Surface::Textures | Surface::Package);
             let answer = controls::action_group(ui, |row| {
                 let cancel = row.button("Cancel", Ghost) || ui.is_key_pressed(Key::Escape);
                 let discard = row.button("Discard", Danger);
                 let save = match tool {
-                    Surface::Scene if matches!(app.save_target(), SaveTarget::File(_) | SaveTarget::Package(_) | SaveTarget::EditTarget(Some(_))) => {
-                        row.button(&format!("{} Save", icon::SAVE), Primary).then_some(Answer::Save)
+                    Surface::Scene if beyond.is_none() && matches!(app.save_target(), SaveTarget::File(_) | SaveTarget::Package(_) | SaveTarget::EditTarget(Some(_))) => {
+                        (row.button(&format!("{} Save", icon::SAVE), Primary) || enter).then_some(Answer::Save)
                     }
                     Surface::Scene => {
-                        if row.button(&format!("{} Export map...", icon::SAVE), Primary) {
+                        if row.button(&format!("{} Export map...", icon::SAVE), Primary) || enter {
                             self.save_path_dialog(app).map(Answer::SaveAs)
                         } else {
                             None
                         }
                     }
-                    Surface::Playlists => row.button(&format!("{} Save", icon::SAVE), Primary).then_some(Answer::Save),
+                    Surface::Playlists => (row.button(&format!("{} Save", icon::SAVE), Primary) || enter).then_some(Answer::Save),
                     Surface::Hud => {
-                        if row.button(&format!("{} Save as...", icon::SAVE), Primary) {
+                        if row.button(&format!("{} Save as...", icon::SAVE), Primary) || enter {
                             hud::save_dialog(self.dialogs, app).map(Answer::SaveAs)
                         } else {
                             None
@@ -2089,6 +2041,9 @@ impl Studio {
                     }
                     Surface::UiScreens | Surface::Tags | Surface::Scripts | Surface::Textures | Surface::Package => None,
                 };
+                if saves {
+                    theme::enter_ring(ui);
+                }
                 if cancel { Some(Answer::Cancel) } else if discard { Some(Answer::Discard) } else { save }
             });
             if let Some(a) = answer {
@@ -2119,26 +2074,57 @@ impl Studio {
                         }
                     }
                     theme::section(ui, "Create a package");
+                    // The name takes the keyboard as the picker opens, and
+                    // again (selected) after a Create that failed.
+                    if std::mem::take(&mut picker.focus) {
+                        ui.set_keyboard_focus_here();
+                    }
                     ui.set_next_item_width(width);
-                    ui.input_text("##new-package-name", &mut picker.new_name)
+                    let before = picker.new_name.clone();
+                    let enter = ui
+                        .input_text("##new-package-name", &mut picker.new_name)
                         .hint("New package name")
+                        .enter_returns_true(true)
                         .build();
-                    let off = picker.new_name.trim().is_empty().then_some("Enter a package name");
+                    if picker.new_name != before {
+                        picker.error = None;
+                    }
+                    // The id the name makes, checked before anything closes:
+                    // a taken one offers that package or a free id.
+                    let check = crate::app::edit_target::new_package(&picker.new_name, &app.known_packages());
+                    let off = check.refusal();
+                    if let Some(why) = &picker.error {
+                        controls::note(ui, why, Some(theme::ERROR));
+                    } else if let crate::app::edit_target::NewPackage::Free(id) = &check {
+                        controls::note(ui, &format!("Package ID {id}. Edits go to it once it is made."), None);
+                    } else if let crate::app::edit_target::NewPackage::Taken { id, name, local, free } = &check {
+                        controls::note(ui, &format!("Package ID {id} already exists"), Some(theme::ERROR));
+                        controls::action_group(ui, |row| {
+                            if *local && row.ghost(&format!("Use existing {name}"), "edit-target-existing") {
+                                answer = Some(EditChoice::Existing(id.clone()));
+                            }
+                            if row.ghost(&format!("Create as {free}"), "edit-target-free") {
+                                answer = Some(EditChoice::NewAs(picker.new_name.clone(), free.clone()));
+                            }
+                        });
+                    }
                     controls::action_group(ui, |row| {
                         if row.ghost("Cancel", "edit-target-cancel") || ui.is_key_pressed(Key::Escape) {
                             answer = Some(EditChoice::Cancel);
                         }
-                        if row.primary_action_off("Create package", "edit-target-new", off) {
+                        if row.primary_action_off("Create and use package", "edit-target-new", off.as_deref())
+                            || (enter && off.is_none())
+                        {
                             answer = Some(EditChoice::New(picker.new_name.clone()));
                         }
                     });
-                    match answer {
-                        Some(choice) => {
-                            ui.close_current_popup();
-                            actions.push(Action::ChooseEditTarget(choice));
-                        }
-                        None => app.edits.picker = Some(picker),
+                    // The picker stays until the choice is made: a Create
+                    // that fails reopens nothing and keeps the name
+                    // (`App::choose_edit_target`).
+                    if let Some(choice) = answer {
+                        actions.push(Action::ChooseEditTarget(choice));
                     }
+                    app.edits.picker = Some(picker);
                 }
             }
         }
@@ -2152,7 +2138,27 @@ impl Studio {
         let asked = app.dialogs.take_want("open-package");
         let requested = std::mem::take(&mut self.show_open_package);
         let mut want = asked.unwrap_or(requested || ui.is_popup_open(OPEN_PACKAGE));
+        // Both kinds of package, each under its own heading: the local
+        // packages search opens as documents (`package:<id>`), and the map
+        // packages made for the open scenario, which need one open.
         controls::dialog(ui, OPEN_PACKAGE, &mut want, [400.0, 120.0], [560.0, 560.0], || {
+            let width = ui.content_region_avail()[0];
+            theme::section(ui, "Local packages");
+            let locals = app.local_packages();
+            if locals.is_empty() {
+                states::empty(ui, "No local packages yet: New package on the Packages page makes one");
+            }
+            for (id, name) in &locals {
+                if package_row(ui, "open-local-package", id, name, width) {
+                    actions.push(Action::OpenAsset { asset: format!("package:{id}"), map: None });
+                    return true;
+                }
+            }
+            theme::section(ui, &format!("Packages made for {}", app.session.map_name().unwrap_or("the open scenario")));
+            if !app.session.is_open() {
+                states::empty(ui, "No scenario open: open one to list the packages made for it");
+                return false;
+            }
             let list = app.session.packages();
             if list.is_empty() {
                 states::empty(
@@ -2164,7 +2170,6 @@ impl Studio {
                     ),
                 );
             }
-            let width = ui.content_region_avail()[0];
             for p in &list {
                 if package_row(ui, "open-package", p.dir_name(), &p.manifest.display_name(), width) {
                     actions.push(Action::OpenPackage(p.dir_name().to_owned()));
@@ -2186,7 +2191,9 @@ fn package_row(ui: &Ui, prefix: &str, id: &str, name: &str, width: f32) -> bool 
     controls::rich_row(ui, &row, width)
 }
 
-/// Dispatch the window's frame queue in order, including the placement inspector switch.
+/// Dispatch the window's frame queue in order, including the placement
+/// inspector switch: a pick in the viewport goes through the one resolver
+/// ([`App::go`]), World in front on the placement tool.
 pub(crate) fn dispatch_actions(app: &mut App, actions: Vec<Action>) {
     for a in actions {
         if app.surface() == Surface::Tags
@@ -2200,32 +2207,11 @@ pub(crate) fn dispatch_actions(app: &mut App, actions: Vec<Action>) {
                     | Action::SelectNav(_)
             )
         {
-            app.dispatch(Action::Show(Surface::Scene));
+            if let Err(e) = app.go(Dest::Tool(Surface::Scene.tool())) {
+                app.error(e);
+            }
         }
         app.dispatch(a);
-    }
-}
-
-fn menu_action(
-    ui: &Ui,
-    app: &App,
-    command: MenuCommand,
-    icon: Option<&str>,
-    selected: bool,
-    actions: &mut Vec<Action>,
-) {
-    let item = command.item(app);
-    let label = match icon {
-        Some(icon) => format!("{icon} {}", item.title()),
-        None => item.title(),
-    };
-    if ui.menu_item_enabled_selected_with_shortcut(
-        label,
-        item.shortcut,
-        selected,
-        item.action.is_some(),
-    ) {
-        actions.extend(item.action);
     }
 }
 
@@ -2587,5 +2573,53 @@ mod slow_step_tests {
         assert_eq!(slow_step(&open, false).as_deref(), Some("Opening alpha"));
         let source = Action::OpenSource("discs/invented.map".into());
         assert_eq!(slow_step(&source, true).as_deref(), Some("Opening invented.map"));
+    }
+}
+
+#[cfg(test)]
+mod package_dialog_tests {
+    use crate::headless::Headless;
+    use crate::script::Step;
+
+    /// New package's name takes the keyboard as the picker opens, and
+    /// Enter creates the package and sends edits there.
+    #[test]
+    fn new_package_takes_typing_at_once_and_creates_on_enter() {
+        let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([1280.0, 900.0], 1.0) else {
+            return;
+        };
+        let t = crate::app::map_cards_tests::Temp::new("new-package-enter");
+        let mut app = crate::App::new();
+        app.set_data_root(t.0.join("data"));
+        app.edits.open_picker();
+        h.capture(&mut app, 3).unwrap();
+        h.step(&mut app, &Step::Type("My day".into())).unwrap();
+        assert_eq!(app.edits.picker.as_ref().map(|p| p.new_name.as_str()), Some("My day"));
+        h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Enter, 1)).unwrap();
+        h.capture(&mut app, 2).unwrap();
+        assert!(app.edits.picker.is_none(), "Enter made the package");
+        assert_eq!(app.edit_target().as_deref(), Some("my-day"));
+    }
+
+    /// File > Open package lists the local packages with no scenario open,
+    /// and a row opens the package's document, as search does.
+    #[test]
+    fn open_package_lists_local_packages_without_a_scenario() {
+        use crate::script::Button;
+        let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([1280.0, 900.0], 1.0) else {
+            return;
+        };
+        let t = crate::app::map_cards_tests::Temp::new("open-local-package");
+        let mut app = crate::App::new();
+        app.set_data_root(t.0.join("data"));
+        crate::app::package_doc::new(&app.data_root(), "review", "Review").unwrap();
+        app.packages_changed();
+        let _ = app.dialog_set("open-package", true, &serde_json::Value::Null, true);
+        h.capture(&mut app, 3).unwrap();
+        h.step(&mut app, &Step::Click("Review###open-local-package-review".into(), Button::Left)).unwrap();
+        h.capture(&mut app, 2).unwrap();
+        assert_eq!(app.package_document.id(), Some("review"));
     }
 }

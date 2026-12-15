@@ -1,5 +1,6 @@
 //! The opening's direct, script-addressable object blocks.
 use super::*;
+use map::limits::Limits;
 use map::scenario_layout::{OBJECT_NAME_STRIDE, OBJECT_NAMES};
 
 struct Layout {
@@ -19,7 +20,7 @@ fn layout(group: &[u8; 4]) -> Option<Layout> {
                 at: 0x60,
                 stride: 0x54,
                 palette: 0x68,
-                limit: i16::MAX as usize,
+                limit: Limits::ENGINE.placements_of(object_type::BIPED as usize),
             });
         }
         b"scen" => BlockKind::Scenery,
@@ -35,7 +36,7 @@ fn layout(group: &[u8; 4]) -> Option<Layout> {
                 at: CONTROLS,
                 stride: CONTROL_PLACEMENT,
                 palette: CONTROL_PALETTE,
-                limit: i16::MAX as usize,
+                limit: Limits::ENGINE.placements_of(object_type::CONTROL as usize),
             });
         }
         _ => return None,

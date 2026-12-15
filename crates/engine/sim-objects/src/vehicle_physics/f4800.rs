@@ -18,8 +18,9 @@
 //! its fraction `f4250`, `a9120`, the unit scale `d1210`, the root
 //! velocity `ba1d0`, the difference `f1380` (three stack arguments, which
 //! retail writes into its frame rather than pushing), the vector
-//! normaliser `30bf0`, the matrix product `142eb0` and trace `141f60`, and
-//! the contact solver `2056e0`.
+//! normaliser `30bf0`, the matrix product `142eb0` and trace `141f60`. The
+//! contact solver `2056e0` is [`super::solve`], entered at the `ESP`
+//! retail's call gives it.
 
 use guest_layout::entry::GuestCall;
 use x87::abi::arith_op;
@@ -49,7 +50,6 @@ pub mod addr {
     pub const FRACTION: u32 = 0x000f_4250;
     pub const PRODUCT: u32 = 0x0014_2eb0;
     pub const TRACE: u32 = 0x0014_1f60;
-    pub const SOLVE: u32 = 0x0020_56e0;
 }
 
 /// The game clock's pointer global (`[0x51e9c4]`: the time globals, their
@@ -1301,9 +1301,10 @@ pub async fn f4800<H: Callout>(h: &mut H, entry: u32, object: u32, buffer: u32) 
                 h.write_u32(entry.wrapping_sub(0xf8), ebx);  // f5bd2
                 h.write_u32(entry.wrapping_sub(0xfc), edx);  // f5bd3
                 {
-                let call = x.pass(GuestCall::new(0x2056e0).args([h.read_u32(entry.wrapping_sub(0xfc)), h.read_u32(entry.wrapping_sub(0xf8)), h.read_u32(entry.wrapping_sub(0xf4)), h.read_u32(entry.wrapping_sub(0xf0)), h.read_u32(entry.wrapping_sub(0xec))]), &[3, 4, 5, 6, 7]);  // f5bd4
-                let r = h.call("contact solve 2056e0", call).await;  // f5bd4
-                x.adopt(&r, &[3, 4, 5, 6, 7]);  // f5bd4
+                // The solver kernel enters below the five words just written.
+                let words = [0xfcu32, 0xf8, 0xf4, 0xf0, 0xec].map(|o| h.read_u32(entry.wrapping_sub(o)));
+                let [object, buffer, fraction, force, torque] = words;
+                super::solve::solve(h, entry.wrapping_sub(0x100), object, buffer, fraction, force, torque).await;  // f5bd4
                 }
                 edi = h.read_u32(entry.wrapping_sub(0xe8));  // f5bd9
                 esi = h.read_u32(entry.wrapping_sub(0xe4));  // f5bda

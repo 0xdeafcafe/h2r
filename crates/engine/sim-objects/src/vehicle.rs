@@ -1237,5 +1237,7 @@ fn animation_wake(body: &ObjectRecord, k: &Constants, isolated: bool) -> bool {
     word(0x7c) != k.idle_name || isolated
 }
 
+pub mod import;
+
 #[cfg(test)]
 mod tests;

@@ -74,7 +74,8 @@ full resolution so their text reads. Section 13 says how they are made.
   its asset or location. [Code](../../../../crates/apps/studio/src/app/problems.rs)
 - **Apply.** Make edits in the document, then use **File > Save** (Cmd/Ctrl+S)
   to keep them. Package saves ask for a local package when the edit target
-  is unset. Pick one or enter a name and click **Create package**.
+  is unset. Pick one, or type a name and press Enter or click **Create and
+  use package**.
   Scripts, variants, playlist files, selected animation clips and
   generated lines save as package items. Use the editor's export
   control when you want a standalone file.
@@ -252,7 +253,7 @@ The window is made of panels that dock together:
   as available.
 - **Left dock**: the **Browser** lists every tag by path, with the
   packages and Live as their own roots, and **Scene** and **Tags** share
-  the column with it. Its **...** menu has **Open disc or scenario...** and
+  the column with it. Its **...** menu has **Open disc or map...** and
   **Open folder of maps...**; the source path is the menu's tooltip.
   Double-click a row to open it in its editor; a scenario row opens the
   map. A badge marks a tag an edit line touches. **Problems** lists what
@@ -326,7 +327,7 @@ Keyboard shortcuts (Cmd on macOS, Ctrl elsewhere):
 | Cmd+Z | Undo in the front document: the tool's, or the tag's tab in front |
 | Cmd+Shift+Z or Cmd+Y | Redo |
 | Cmd+C, Cmd+X, Cmd+V | Copy, cut and paste: placements in a level (pasted at the cursor), a field or a list element in a field panel (Cmd-click and Shift-click rows to copy several fields, then a review before they paste), the selected tag's path in the Browser |
-| Cmd+F | Search the focused panel |
+| Cmd+F | Search the focused panel, else the page's search |
 | Cmd+/ | Show every shortcut |
 | Cmd+Q | Quit |
 
@@ -481,7 +482,9 @@ curve, a bitmap's paint, an animation graph's keys. The **Undo** and
 edit** and the Sound, Textures and Animation windows' **Undo** each step
 back through the tag's whole history, even if you edited another tag
 since. In Modeling, Undo steps through the geometry while the target is
-in edit mode; in the Scripts tab, through the compiles. Closing a tag's
+in edit mode; in the Scripts tab, through the compiles; on a camera
+track's tab, through the track editor's edits; on the Game variants
+tab, through the open variant's settings. Closing a tag's
 tab keeps its edits; they save with the map.
 
 - One drag of the gizmo is one step. Typing into one field, or dragging

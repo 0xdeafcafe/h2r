@@ -534,11 +534,11 @@ pub async fn f25c050(cx: &mut AiCx<'_>, player: u32, actor: Handle) {
         return;
     }
     let Some(i) = crate::notices::f1c8180(cx, player) else { return };
-    let mut s = cx.ai.player_slots.slot(i);
+    let mut s = cx.ai.player_slot(i);
     s.set_near_object(parent);
     s.set_near_word(seat);
     s.set_near_timer(rate.wrapping_mul(5));
-    cx.ai.player_slots.set_slot(i, &s);
+    cx.ai.set_player_slot(i, &s);
 }
 
 /// `25c170`: the prop, prop reference and track arrays are made (`0xc4`, `0x3c` and `0x124` bytes;

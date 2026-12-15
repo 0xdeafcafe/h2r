@@ -53,7 +53,7 @@ There are three bands, always in the same places:
 
 The foot holds the wind's play, the view's reset and a line that says what
 the pointer is over, or the last refusal. No row is a number box. A bar's
-fill is its value, its number shows only while it is dragged, and a
+fill is its value, its number sits in its own well at the right, and a
 double-click on it types an exact one
 ([design-standards.md](design-standards.md), "Visual tools").
 

@@ -26,7 +26,7 @@ use live_proto::hopper::{HOPPERS, MAX_NAME, MAX_RECORDS, MAX_STRING, defaults};
 use variants::GameVariant;
 
 use crate::app::{Action, App, PlaylistEdit};
-use crate::app::panel_state::Panel;
+use crate::app::panel_state::{Fix, Panel, State};
 use crate::ui::states;
 use crate::theme::{self, Fonts, icon};
 
@@ -35,6 +35,9 @@ use crate::theme::{self, Fonts, icon};
 pub struct PlaylistsUi {
     /// The typed `.h2variant` path.
     variant_path: String,
+    /// Where Save writes (`App::playlist_save_place`), by the target and
+    /// file it was read for.
+    save_place: Option<(String, Option<Result<crate::app::PlaylistPlace, String>>)>,
 }
 
 /// Hopper types as the game sorts them (live-proto `HopperType`).
@@ -73,8 +76,9 @@ fn title_of(h: &EditHopper) -> &str {
     }
 }
 
-/// The file commands and the 16 playlists.
-pub fn list(ui: &Ui, app: &mut App, fonts: &Fonts, dialogs: bool, actions: &mut Vec<Action>) {
+/// The file commands, where the file was read and where Save writes it,
+/// and the 16 playlists.
+pub fn list(ui: &Ui, app: &mut App, st: &mut PlaylistsUi, fonts: &Fonts, dialogs: bool, actions: &mut Vec<Action>) {
     let file = [
         ToolItem::new(Mark::Font(icon::PLUS), "playlist-new", "A blank file: every playlist empty"),
         ToolItem::new(
@@ -85,7 +89,7 @@ pub fn list(ui: &Ui, app: &mut App, fonts: &Fonts, dialogs: bool, actions: &mut 
         ToolItem::new(
             Mark::Font(icon::FOLDER_OPEN),
             "playlist-open",
-            "Open a multiplayer_hopper.dat (a console image or a downloaded envelope)",
+            "Open a multiplayer_hopper.dat: the file a console caches or Live serves",
         ),
     ];
     match controls::icon_toolbar(ui, &[file.as_slice()]) {
@@ -106,10 +110,29 @@ pub fn list(ui: &Ui, app: &mut App, fonts: &Fonts, dialogs: bool, actions: &mut 
         .format()
         .map(Format::describe)
         .unwrap_or_default();
-    match app.hoppers.path() {
-        Some(p) => ui.text_disabled(format!("{} {}  ({form})", icon::FILE, p.display())),
-        None => ui.text_disabled(format!("{} not saved yet  ({form})", icon::FILE)),
+    let opened = match app.hoppers.path() {
+        Some(p) => format!("{} {}", icon::FILE, p.display()),
+        None => format!("{} Not saved yet", icon::FILE),
+    };
+    controls::note(ui, &opened, None);
+    // How the file is stored is a detail of the name, on its hover.
+    if !form.is_empty() {
+        ui.set_item_tooltip(format!("Stored as a {form}: Save writes it back the same way"));
     }
+    // Where Save writes: the one place `App::save_playlist_item` writes,
+    // read again only when the target or the file changes (it reads the
+    // packages).
+    let key = format!("{:?}|{:?}", app.edit_target(), app.hoppers.path());
+    if st.save_place.as_ref().is_none_or(|(k, _)| *k != key) {
+        st.save_place = Some((key, app.playlist_save_place()));
+    }
+    let save = match st.save_place.as_ref().and_then(|(_, p)| p.as_ref()) {
+        Some(Ok(p)) if p.own || app.hoppers.path().is_none() => format!("Save: {} in {}", p.file, p.package),
+        Some(Ok(p)) => format!("Save copy to: {} in {}", p.file, p.package),
+        Some(Err(why)) => format!("Save: {why}"),
+        None => "Save: no edit target yet (the first Save asks for a package)".to_owned(),
+    };
+    controls::note(ui, &save, None);
     ui.separator();
     let f = ui.push_font(fonts.bold);
     ui.text("Playlists");
@@ -146,18 +169,27 @@ fn fill(n: usize) -> f32 {
     (n as f32 / MAX_RECORDS as f32).clamp(0.0, 1.0)
 }
 
-/// A thin bar `width` wide filled to `fraction`; `tip` is its tooltip.
-fn share_bar(ui: &Ui, width: f32, fraction: f32, tip: &str) {
+/// The bar's thickness: thick enough to compare two by eye.
+const SHARE_BAR_H: f32 = 6.0;
+
+/// A share `width` wide: a bar filled to `fraction`, then its number
+/// (`shown`, `12.5%`) in a well at the right as wide as `widest`, so a
+/// column of them lines up; `tip` is its tooltip.
+fn share_bar(ui: &Ui, width: f32, fraction: f32, shown: &str, widest: &str, tip: &str) {
     let h = theme::CONTROL_H_COMPACT;
     ui.dummy([width, h]);
     let [x, y] = ui.item_rect_min();
-    let (top, bottom) = (y + (h - 4.0) * 0.5, y + (h + 4.0) * 0.5);
+    let well = ui.calc_text_size(widest)[0].max(ui.calc_text_size(shown)[0]);
+    let track = (width - well - 6.0).max(8.0);
+    let (top, bottom) = (y + ((h - SHARE_BAR_H) * 0.5).round(), y + ((h + SHARE_BAR_H) * 0.5).round());
     let dl = theme::paint();
-    dl.add_rect([x, top], [x + width, bottom], theme::BG).rounding(2.0).filled(true).build();
+    dl.add_rect([x, top], [x + track, bottom], theme::BG).rounding(2.0).filled(true).build();
     if fraction > 0.0 {
-        let end = x + (width * fraction).max(2.0);
-        dl.add_rect([x, top], [end.min(x + width), bottom], theme::faded(theme::ACCENT, 0.6)).rounding(2.0).filled(true).build();
+        let end = x + (track * fraction).max(2.0);
+        dl.add_rect([x, top], [end.min(x + track), bottom], theme::faded(theme::ACCENT, 0.6)).rounding(2.0).filled(true).build();
     }
+    let text_w = ui.calc_text_size(shown)[0];
+    dl.add_text([x + width - text_w, y + ((h - ui.text_line_height()) * 0.5).round()], theme::DIM, shown);
     ui.set_item_tooltip(tip);
 }
 
@@ -177,16 +209,13 @@ fn playlist_row(ui: &Ui, h: &EditHopper, selected: bool, bad: bool) -> bool {
         controls::paint_mark(ui, &dl, Mark::Font(icon::ALERT), [right - 8.0, y + height * 0.5], theme::ERROR);
         right -= 22.0;
     }
+    // Its entries as a count, faint at the right: a number the title
+    // keeps its room beside, where a bar with no key would crowd it.
     if !unused {
-        let bar = 44.0;
-        let (top, bottom) = (y + (height - 4.0) * 0.5, y + (height + 4.0) * 0.5);
-        dl.add_rect([right - bar, top], [right, bottom], theme::BG).rounding(2.0).filled(true).build();
-        let end = right - bar + (bar * fill(h.records.len())).max(2.0);
-        dl.add_rect([right - bar, top], [end.min(right), bottom], theme::faded(theme::ACCENT, 0.6))
-            .rounding(2.0)
-            .filled(true)
-            .build();
-        right -= bar + 8.0;
+        let count = h.records.len().to_string();
+        let w = theme::caption_width(ui, &count);
+        theme::caption_text(ui, &dl, [right - w, y + ((height - theme::CAPTION_SIZE) * 0.5).round()], theme::FAINT, &count);
+        right -= w + 8.0;
     }
     let number = format!("{:>2}", h.index + 1);
     theme::caption_text(ui, &dl, [x + 8.0, y + ((height - theme::CAPTION_SIZE) * 0.5).round()], theme::DIM, &number);
@@ -285,10 +314,13 @@ pub fn entries(ui: &Ui, app: &mut App, fonts: &Fonts, actions: &mut Vec<Action>)
             ui.same_line_with_spacing(0.0, 12.0);
             controls::mark_badge(ui, Mark::Font(icon::USERS), &type_name(h.hopper_type), theme::ACCENT);
             ui.same_line_with_spacing(0.0, 8.0);
+            let entries = format!("{}/{MAX_RECORDS}", h.records.len());
             share_bar(
                 ui,
-                90.0,
+                120.0,
                 fill(h.records.len()),
+                &entries,
+                &format!("{MAX_RECORDS}/{MAX_RECORDS}"),
                 &format!("{} of {MAX_RECORDS} entries", h.records.len()),
             );
         }
@@ -384,11 +416,37 @@ pub fn entries(ui: &Ui, app: &mut App, fonts: &Fonts, actions: &mut Vec<Action>)
 }
 
 /// What a row's buttons asked for, applied after the table.
+#[derive(Clone, Copy)]
 enum RowOp {
     Up(usize),
     Down(usize),
     Copy(usize),
     Remove(usize),
+}
+
+/// The narrowest the Map and Game variant pickers are: a map name, and a
+/// variant's name with its game type, still read whole.
+const MAP_MIN: f32 = 130.0;
+const VARIANT_MIN: f32 = 150.0;
+/// The Weight column: the number alone, under its heading.
+const WEIGHT_W: f32 = 56.0;
+/// The Chance column: a bar and its share to one decimal (`100.0%`).
+const CHANCE_W: f32 = 104.0;
+const NUMBER_W: f32 = 24.0;
+
+/// How the entries table lays out at `avail` points: the pickers side by
+/// side, each at least its minimum and both sharing what is left, with
+/// the row's four tools; or, below their combined minimum, the pickers
+/// stacked in one column and the tools in one menu.
+fn side_by_side(ui: &Ui, avail: f32) -> bool {
+    let pad = 2.0 * ui.clone_style().cell_padding()[0];
+    let fixed = NUMBER_W + WEIGHT_W + CHANCE_W + tools_width() + 6.0 * pad + 5.0;
+    avail >= fixed + MAP_MIN + VARIANT_MIN
+}
+
+/// The row's tools side by side: up, down, duplicate, remove.
+fn tools_width() -> f32 {
+    4.0 * theme::control_h() + 3.0 * theme::SEGMENT_GAP
 }
 
 fn entries_table(
@@ -404,21 +462,25 @@ fn entries_table(
     let mut weight = None;
     let mut add = false;
     let mut pick: Option<(usize, GameVariant)> = None;
-    let flags = TableFlags::ROW_BG | TableFlags::BORDERS_INNER_V | TableFlags::RESIZABLE;
-    if let Some(_t) = ui.begin_table_with_flags("##entries", 6, flags) {
-        let col = |name: &str, w: Option<f32>| {
-            let (flags, width) = match w {
-                Some(w) => (TableColumnFlags::NONE, TableColumnWidth::Fixed(w)),
-                None => (TableColumnFlags::NONE, TableColumnWidth::Stretch(1.0)),
-            };
-            ui.table_setup_column(name, flags, Some(width));
+    let wide = side_by_side(ui, ui.content_region_avail()[0]);
+    // Measured widths, not ones a drag kept: no column can be dragged
+    // under its minimum (design review #1).
+    let flags = TableFlags::ROW_BG | TableFlags::BORDERS_INNER_V;
+    let (id, columns) = if wide { ("##entries", 6) } else { ("##entries-stacked", 5) };
+    if let Some(_t) = ui.begin_table_with_flags(id, columns, flags) {
+        let col = |name: &str, width: TableColumnWidth| {
+            ui.table_setup_column(name, TableColumnFlags::NONE, Some(width));
         };
-        col("#", Some(24.0));
-        col("Map", Some(170.0));
-        col("Game variant", None);
-        col("Weight", Some(130.0));
-        col("Chance", Some(64.0));
-        col("", Some(150.0));
+        col("#", TableColumnWidth::Fixed(NUMBER_W));
+        if wide {
+            col("Map", TableColumnWidth::Stretch(MAP_MIN));
+            col("Game variant", TableColumnWidth::Stretch(VARIANT_MIN));
+        } else {
+            col("Map and game variant", TableColumnWidth::Stretch(1.0));
+        }
+        col("Weight", TableColumnWidth::Fixed(WEIGHT_W));
+        col("Chance", TableColumnWidth::Fixed(CHANCE_W));
+        col("", TableColumnWidth::Fixed(if wide { tools_width() } else { theme::control_h() }));
         theme::table_head(ui, &[]);
         for (i, r) in h.records.iter_mut().enumerate() {
             let _id = ui.push_id(i as i32);
@@ -427,28 +489,34 @@ fn entries_table(
             ui.align_text_to_frame_padding();
             ui.text(format!("{}", i + 1));
             ui.table_next_column();
-            ui.set_next_item_width(-1.0);
             let before = r.id;
-            map_picker(ui, view, r);
+            map_picker(ui, view, r, ui.content_region_avail()[0]);
             fr.changed(ui, r.id != before, key(("map", sel, i)));
-            ui.table_next_column();
-            ui.set_next_item_width(-1.0);
-            if let Some(v) = variant_picker(ui, view, r) {
+            if wide {
+                ui.table_next_column();
+            }
+            if let Some(v) = variant_picker(ui, view, r, ui.content_region_avail()[0]) {
                 pick = Some((i, v));
             }
             ui.table_next_column();
             let mut w = r.dwords[0].clamp(1, MAX_WEIGHT);
             let width = ui.content_region_avail()[0];
-            let c = controls::count_bar(ui, "playlist-weight", "Weight", &mut w, 1, MAX_WEIGHT, width);
+            let c = controls::count_bar(ui, "playlist-weight", "", &mut w, 1, MAX_WEIGHT, width);
             if c {
                 weight = Some((i, w));
             }
+            ui.set_item_tooltip(format!("Entry {}'s weight: its chance is its share of the playlist's weights", i + 1));
             fr.changed(ui, c, key(("weight", sel, i)));
             ui.table_next_column();
             let chance = chances.get(i).copied().unwrap_or(0.0) as f32;
-            share_bar(ui, ui.content_region_avail()[0], chance, &format!("{:.1}% of the matches", 100.0 * chance));
+            let percent = format!("{:.1}%", 100.0 * chance);
+            share_bar(ui, ui.content_region_avail()[0], chance, &percent, "100.0%", &format!("{percent} of the matches"));
             ui.table_next_column();
-            row_tools(ui, i, n, &mut op);
+            if wide {
+                row_tools(ui, i, n, &mut op);
+            } else if let Some(o) = row_menu(i, n, ui) {
+                op = Some(o);
+            }
         }
     }
     let add_item = ToolItem::new(Mark::Font(icon::PLUS), "playlist-add-entry", "Add an entry (a copy of the last one)")
@@ -519,7 +587,31 @@ fn row_tools(ui: &Ui, i: usize, n: usize, op: &mut Option<RowOp>) {
     }
 }
 
-fn map_picker(ui: &Ui, view: &EditView<'_>, r: &mut EditRecord) {
+/// An entry's tools in one menu (a chevron button, one control high),
+/// for a table too narrow for the four icons: the same edits, each with
+/// why it is off.
+fn row_menu(i: usize, n: usize, ui: &Ui) -> Option<RowOp> {
+    use controls::MenuItem;
+    let full = (n >= MAX_RECORDS).then_some("A playlist holds no more entries");
+    controls::rich_menu(ui, "", "playlist-entry-menu", &format!("Move, duplicate or remove entry {}", i + 1), || {
+        vec![
+            MenuItem::new(RowOp::Up(i), "playlist-entry-up", icon::MOVE, "Move up", "One place earlier")
+                .off((i == 0).then_some("It is the first entry"))
+                .row(),
+            MenuItem::new(RowOp::Down(i), "playlist-entry-down", icon::MOVE, "Move down", "One place later")
+                .off((i + 1 >= n).then_some("It is the last entry"))
+                .row(),
+            MenuItem::new(RowOp::Copy(i), "playlist-entry-copy", icon::COPY, "Duplicate", "A copy after it")
+                .off(full)
+                .row(),
+            MenuItem::new(RowOp::Remove(i), "playlist-entry-remove", icon::TRASH, "Remove", "Take it out of the playlist")
+                .off((n <= 1).then_some("A playlist keeps one entry"))
+                .row(),
+        ]
+    })
+}
+
+fn map_picker(ui: &Ui, view: &EditView<'_>, r: &mut EditRecord, width: f32) {
     let Some(c) = view.catalog else {
         ui.text_disabled(format!("map id {}", r.id));
         return;
@@ -528,7 +620,7 @@ fn map_picker(ui: &Ui, view: &EditView<'_>, r: &mut EditRecord) {
         .map_by_id(r.id)
         .map(|m| m.name.clone())
         .unwrap_or_else(|| format!("id {} (not a map in this game)", r.id));
-    if let Some(_c) = theme::combo(ui, "##map", &shown, 160.0) {
+    if let Some(_c) = theme::combo(ui, "##map", &shown, width) {
         let group = MapGroup::Multiplayer;
         let mut maps: Vec<_> = c
             .maps
@@ -551,7 +643,7 @@ fn map_picker(ui: &Ui, view: &EditView<'_>, r: &mut EditRecord) {
 
 /// The entry's variant as a combo of the picker's choices; returns the one
 /// picked.
-fn variant_picker(ui: &Ui, view: &EditView<'_>, r: &EditRecord) -> Option<GameVariant> {
+fn variant_picker(ui: &Ui, view: &EditView<'_>, r: &EditRecord, width: f32) -> Option<GameVariant> {
     let current = model::entry_variant(view.base, r);
     let mut shown = current
         .as_ref()
@@ -560,7 +652,7 @@ fn variant_picker(ui: &Ui, view: &EditView<'_>, r: &EditRecord) -> Option<GameVa
     if r.picked.is_some() {
         shown.push_str("  (picked)");
     }
-    let _combo = theme::combo(ui, "##variant", &shown, 160.0)?;
+    let _combo = theme::combo(ui, "##variant", &shown, width)?;
     let Some(c) = view.choices else {
         ui.text_disabled("No variants read yet.");
         return None;
@@ -664,8 +756,10 @@ pub fn inspector(
                 }
             }
         }
+        // The disc the presets resolve against is away: a band that wraps,
+        // with the command that opens one.
         if let Some(note) = &note {
-            ui.text_disabled(note);
+            states::draw(ui, &State::stale_with(note.as_str(), Fix::OpenSource), false);
         }
         if let Some(p) = preset.and_then(|i| PRESETS.get(i)) {
             let r = presets::resolve(p, view.catalog, view.baseline);
@@ -755,11 +849,15 @@ fn variant_files(
             (icon::FILE, c.saved.len(), "saved", "Variants saved in Studio"),
             (icon::FOLDER_OPEN, c.files.len(), "from files", "Variants loaded from .h2variant files"),
         ];
+        // Passive counts: outlined, quieter than the file field and its
+        // actions, and each wraps whole to the next line.
+        let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
         for (k, (glyph, n, word, tip)) in kinds.into_iter().enumerate() {
-            if k > 0 {
+            let text = format!("{n} {word}");
+            if k > 0 && ui.item_rect_max()[0] + 6.0 + controls::count_badge_width(ui, &text) <= right {
                 ui.same_line_with_spacing(0.0, 6.0);
             }
-            controls::mark_badge(ui, Mark::Font(glyph), &format!("{n} {word}"), theme::DIM);
+            controls::count_badge(ui, Mark::Font(glyph), &text);
             ui.set_item_tooltip(tip);
         }
         for n in &c.notes {

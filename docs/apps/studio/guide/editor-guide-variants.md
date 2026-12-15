@@ -86,10 +86,13 @@ text for the next open.
 - Under the text, a segmented control switches the pane: **Issues** (the
   script's own problems; the drawer's **Problems** is the workspace's),
   **Check** and, when the script names settings or Quick Options,
-  **Settings**. The status row under it shows the cursor's line and
-  column, the problem count (a press goes to the next problem), the
-  names the cursor is inside, and the call's parameters while typing
-  (else the last reload).
+  **Settings**. With no problems the Issues pane folds to its tabs and
+  the code takes the room; the status row's **No problems** says it once.
+  The status row shows the cursor's line and column, the problem count
+  (a press goes to the next problem), the names the cursor is inside,
+  and the call's parameters while typing (else the last reload). The
+  source is in 13 pt mono (`theme::EDITOR_CODE_SIZE`), the size of the
+  toolbar over it.
 - The line under the toolbar names the script, says whether it is a
   draft, and where it goes: the file **Save** writes and the game
   **Reload** goes to.
@@ -263,7 +266,7 @@ serves before anything is published.
 ![The Playlists tool with the default lineup's Team Slayer playlist: the 16 playlists on the left, its entries in the middle, presets and variant sources on the right](../../../images/editor/hopper-playlist.jpg)
 
 - **Playlists** (left): **New**, **Default lineup**, **Open...**,
-  the file's path and form, then the 16
+  the file's path (hover it for how the file is stored), then the 16
   playlists. Hover over one for its type and number of entries; one that
   wouldn't save has a warning mark.
 
@@ -289,7 +292,8 @@ serves before anything is published.
   ***Advanced: raw fields**, opened.*
 
 Map names come from your disc. Without a disc, maps show as numbers
-(`map id 3`) and presets can't be used.
+(`map id 3`) and presets can't fill a playlist: the Inspector says so under
+the preset list, with **Open a disc or scenario...**.
 
 ### Edit a playlist
 

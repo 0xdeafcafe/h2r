@@ -59,7 +59,10 @@ the window and the API stay one path.
   target's overrides are laid over the rows: `package` names the write
   target, `texts` hold what the game will show, `overridden` lists the
   languages of a row that are the package's, and `originals` the map's own
-  text of each.
+  text of each. `shared` lists the other `unic` tags that hold the row's key
+  in the languages shown, `[{tag, tag_name}]` (empty for a key one tag
+  holds alone), whatever the query or page: `strings.set` changes it in
+  each.
   `strings.set {id, language, text, package?, map?}` overrides one string of the
   open map in one language. A `map` (the listing's) that is not the open
   map is `REFUSED`: the row was another map's. It writes a line of `strings/<map>.yaml` in the
@@ -86,7 +89,9 @@ the window and the API stay one path.
   `{count, drafts: [{map, language, id, package, file, text}]}`.
   `strings.draft.save` and `strings.draft.discard` take the same filters, or
   `all: true` (a call with neither is `INVALID_PARAMS`). Save writes each
-  draft to its own package as `strings.set` would and answers
+  draft to its own package as `strings.set` would (a text over 255 UTF-16
+  units, which the Text pane drafts as it is typed, fails with the
+  `strings.set` reason) and answers
   `{saved: [{..., changed}], failed: [{..., error}], remaining}`; a draft
   that did not write stays. Discard answers `{discarded, remaining}`. A
   draft typed in the Text pane is in the same store, so `strings.draft.list`
@@ -127,6 +132,12 @@ the window and the API stay one path.
   bad mode are `INVALID_PARAMS`. `recording.path {clear?, limit?}` reads
   the path (`recording`, `player`, `count`, the last `limit` `points`,
   `truncated`) and with `clear` drops it.
+  `recording.check {name, unit?}` starts the game capturing the unit
+  (`unit.capture.start`) and plays the recording on it as
+  `recording.play` does; `{name, stop: true}` ends the capture and lines
+  it up with the open map's stream (`app::recording_check::compare`),
+  answering `matches`, `lead`, `compared` and each channel's `max` and
+  `first_off` ([cinematics.md](../cinematics.md#checks-against-the-game)).
   **Writing (rich editors K3).** `recording.write {name, initial?,
   trailer?, events?}` edits one stream, all or nothing, as one undo
   step: `initial` sets unit control fields by the names `recording.read`
@@ -167,8 +178,8 @@ the window and the API stay one path.
   The same provider answers `cine.read {name?, tick?}` (a cutscene as a
   set piece: shots, actors, lines and calls, `app/cinematics/set_piece.rs`)
   and `cine.set {name?, shot+ticks | add_shot | point | undo}`, whose shot
-  edits are source edits compiled through `script.compile`'s path, or held
-  as pending source where the scripts do not compile
+  edits are source edits compiled through `script.compile`'s path, or kept
+  as the cutscene's draft, with why, where the recompile fails
   ([cinematics.md](../cinematics.md), "Set pieces").
 - **Camera tracks.** `api/camera_track.rs` registers `CameraTracks` for
   `camera_track.read`, `.set`, `.new`, `.import`, `.check`, `.assign`,
@@ -235,7 +246,9 @@ the window and the API stay one path.
 - **UI screen edits.** `api/ui_edit.rs` registers `UiEdit` for the
   `ui.*` edit methods over `Action::UiEdit` (`app/ui_screens/edit.rs`),
   the same edits the canvas makes. Our screens' edits change their YAML
-  docs and `ui.save` writes the sources named in the checkout’s UI package; a retail screen's
+  docs and `ui.save` writes the sources named in the checkout’s UI package (text typed into
+  the window's field and not entered, which `ui.edits` reports as `typed`, is made an edit
+  first); a retail screen's
   are tag writes on the open `mainmenu` map, undone with it and saved by
   `doc.save`. Each edit answers with the widget and the checks' findings
   on the edited view; `ui.animate` writes a transition's filmstrip PNG
@@ -670,7 +683,7 @@ refused edit changes nothing, even when the call made several.
 | `skulls.list` | | every skull's card (`index`, `key`, `name`, `effect`, `level`, `tier`, `ours`, `multiplayer`, `on`, `dials`), the open set and the saved `sets` |
 | `skulls.set` | `skull?` (key or index), `on?`, `dials?` `{key: number}`, `name?` | edits the open set and answers the skull's card |
 | `skulls.open` | `package` and `path`, or `new` | opens a saved set or starts a new one |
-| `skulls.save` | `package?` | writes `skulls/<slug>.skulls.toml` |
+| `skulls.save` | `package?`, `replace?` | writes `skulls/<slug>.skulls.toml`, or the set's own path when it was opened from or saved to that package; when the file holds a different set, `REFUSED` naming it, unless `replace` chooses as the page does: `true` overwrites it, `false` saves a copy under a free name (`Winter-Storm 2`) |
 | `variants.list` | | the Game variants page: `types`, the disc's `builtins`, the saved `files` (`name`, `file`, `type`), and the `open` variant (`name`, `type`, `script` `{label, starter}` for a rules script, `dirty` (edits since it was opened or saved; a new variant is clean), `issues`, and its settings by page with each `id`, `title`, `value` and `choices`), the `destination` Save writes (`file`, `taken` when it holds a different variant, `copy` `{file, name}` Save uses then) and a `pending` replacement waiting on Save, Discard or Cancel |
 | `variants.open` | one of `new` (a game type's key), `builtin` (index or name; opens a copy), `file`, `close`; `brief?`, `discard?` | `UNSAVED` while the open variant has unsaved edits, unless `discard`; else opens it on the page and answers `{open, file}`, the opened variant and not the page's lists. With `brief: true` each setting keeps its id, title, value and text and drops its help and choices (`variants.list` has them): a few KB, not tens |
 | `variants.set` | `name?`, `settings?` `{id or title: number, bool or choice label}` | edits the open variant, every change or none, and answers `{open, file}` |
@@ -683,11 +696,11 @@ refused edit changes nothing, even when the call made several.
 | `game_type.status` | | the game type page: `key`, `title`, `retail_type`, `map_mode`, `lens`, `lenses` (`lens`, `dirty`, `save_refused`), the `variants` that play it and `pending_replace` |
 | `game_type.lens` | `lens` (`script`, `variants`, `map-setup`) | shows that lens; answers as `game_type.status` |
 | `game_type.save` | `lens`, `package?`, `replace?` | saves that lens only: the script or the map setup to `package` or the edit target, a variant as `variants.save` does; `REFUSED` with the lens's `save_refused`; answers `{lens, path, package?}` |
-| `campaign.status` | | the open campaign, its `missions`, `dirty`, `refusal`, and the saved `campaigns` |
+| `campaign.status` | | the open campaign, its `missions`, `dirty` (a new campaign nobody has touched is clean), `refusal`, `removed` (`{map, at}` of the mission Undo Remove puts back, or null), and the saved `campaigns` |
 | `campaign.levels` | | the levels a mission may be: `{game, map, name}` |
-| `campaign.edit` | `new?`, `info?`, `add?` `{game, map, name?, at?}`, `remove?`, `move?` `{from, to}`, `mission?` with `set?` | edits, applied in that order; `set` merges mission fields and `null` clears one |
+| `campaign.edit` | `new?`, `info?`, `add?` `{game, map, name?, at?}`, `remove?`, `undo_remove?`, `move?` `{from, to}`, `mission?` with `set?` | edits, applied in that order; `undo_remove` is the page's Undo Remove, the last removed mission back in place with its settings (`REFUSED` with none); `set` merges mission fields and `null` clears one |
 | `campaign.open` | `package`, `path` | opens `campaigns/<key>/campaign.toml` |
-| `campaign.save` | `package?` | writes it; `REFUSED` with no mission or a bad manifest |
+| `campaign.save` | `package?`, `replace?` | writes it; `REFUSED` with no mission or a bad manifest; with a different campaign saved under the key, `REFUSED` naming it, unless `replace`: `true` overwrites it, `false` saves a copy under a free key (`tour_2`) |
 | `campaign.play` | `mission` | opens the mission's level (`started` false), or with it open starts the editor's game (`started` true); `settings_sent` is false |
 | `firefight.status` | | `places`, `supplies`, `home`, `waves`, `round`, `problems`, `dirty`, `checklist` (label, done, note, blocks), `blocked` (why the open level cannot take Firefight, else null) |
 | `firefight.place` | `label` (`ff_drop`, `ff_base`, `ff_cover`), `position?`, `facing?`, `team?` | adds a labelled flag and answers `{flag}` |

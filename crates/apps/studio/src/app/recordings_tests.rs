@@ -212,15 +212,21 @@ mod game {
         /// `plays`: the game lists `recording.play`. `refuse`: it answers
         /// that the unit is gone.
         pub fn start(tag: &str, plays: bool, refuse: bool) -> Game {
-            Self::start_with(tag, plays, refuse, None)
+            Self::start_with(tag, plays, refuse, None, None)
         }
 
         /// A game that also answers `hs.eval` with `reply`.
         pub fn evaluating(tag: &str, reply: Result<Value, RpcError>) -> Game {
-            Self::start_with(tag, false, false, Some(reply))
+            Self::start_with(tag, false, false, Some(reply), None)
         }
 
-        fn start_with(tag: &str, plays: bool, refuse: bool, eval: Option<Result<Value, RpcError>>) -> Game {
+        /// A game that plays recordings and captures a unit: `unit.capture.stop`
+        /// answers `samples` (`agent_proto::possess::Sample`s).
+        pub fn capturing(tag: &str, samples: Vec<Value>) -> Game {
+            Self::start_with(tag, true, false, None, Some(samples))
+        }
+
+        fn start_with(tag: &str, plays: bool, refuse: bool, eval: Option<Result<Value, RpcError>>, capture: Option<Vec<Value>>) -> Game {
             let path = std::env::temp_dir()
                 .join(format!("h2e-rec-{tag}-{}.sock", std::process::id()));
             let agent = Agent::new();
@@ -243,6 +249,16 @@ mod game {
                 agent.add_method("hs.eval", Access::Read, move |p| {
                     seen.lock().unwrap().push(p.clone());
                     reply.clone()
+                });
+            }
+            if let Some(samples) = capture {
+                let seen = Arc::clone(&calls);
+                agent.add_method("unit.capture.start", Access::Act, move |p| {
+                    seen.lock().unwrap().push(json!({"capture": p.clone()}));
+                    Ok(json!({"unit": "00010001", "first_tick": 101}))
+                });
+                agent.add_method("unit.capture.stop", Access::Act, move |_| {
+                    Ok(json!({"unit": "00010001", "first_tick": 101, "samples": samples.clone()}))
                 });
             }
             let server = Server::listen(&path, agent.clone()).unwrap();
@@ -317,6 +333,60 @@ fn play_on_unit_sends_the_call_and_the_streamed_positions_make_a_path() {
     assert_eq!(v["count"], 3);
     let v = call(&mut api, &mut app, m::RECORDING_PATH, json!({}));
     assert_eq!((v["count"].clone(), v["recording"].clone()), (json!(0), Value::Null));
+}
+
+/// `recording.check`: the game captures the player's unit and plays the
+/// recording on it, then the capture is lined up with the open map's
+/// stream, channel by channel.
+#[test]
+fn a_recording_check_plays_captures_and_compares_with_the_stream() {
+    let t = Temp::new("recordings-check");
+    let mut app = open(scripts::scripted_source(&t.0, true), &t);
+    app.sync_scripts();
+    let row = app.recordings_loaded().unwrap()[0].clone();
+    let expected = hs::recording_curves::decode_samples(
+        hs::recording::Game::Halo2,
+        match row.recorded.control_version {
+            v @ 1..=4 => v,
+            _ => 1,
+        },
+        &row.recorded.stream,
+    )
+    .unwrap();
+    let as_game = |s: &hs::recording_capture::Sample| {
+        json!({
+            "throttle": s.throttle, "flags": s.flags, "facing": s.facing, "aiming": s.aiming,
+            "looking": s.looking, "weapon": s.weapon, "second_weapon": s.second_weapon,
+        })
+    };
+    // Two ticks of the unit standing, then the stream played, with the
+    // weapon slot off at its third tick.
+    let mut samples = vec![json!({"throttle": [0.0, 0.0], "flags": 0, "facing": [0.0, 1.0, 0.0], "aiming": [0.0, 1.0, 0.0], "looking": [0.0, 1.0, 0.0], "weapon": 3, "second_weapon": 3}); 2];
+    samples.extend(expected.iter().map(as_game));
+    samples[2 + 2]["weapon"] = json!(expected[2].weapon.wrapping_add(1));
+    let game = game::Game::capturing("check", samples);
+    pair(&mut app, &game, false);
+    let mut api = Api::new();
+    let v = call(&mut api, &mut app, m::RECORDING_CHECK, json!({"name": "ARRIVE"}));
+    assert_eq!((v["recording"].as_str(), v["unit"].as_str()), (Some("arrive"), Some("player.0")));
+    assert_eq!(v["ticks"], expected.len());
+    assert_eq!(v["started"]["capture"]["first_tick"], 101);
+    assert_eq!(v["started"]["played"]["recording"], "arrive");
+    // The capture is asked first, then the play, on the same player.
+    assert_eq!(
+        *game.calls.lock().unwrap(),
+        [json!({"capture": {"player": "player.0"}}), json!({"recording": "arrive", "player": "player.0", "mode": "play"})]
+    );
+    let v = call(&mut api, &mut app, m::RECORDING_CHECK, json!({"name": "arrive", "stop": true}));
+    assert_eq!((v["lead"].as_u64(), v["compared"].as_u64()), (Some(2), Some(expected.len() as u64)), "{v}");
+    let channel = |n: &str| v["channels"].as_array().unwrap().iter().find(|c| c["channel"] == n).unwrap().clone();
+    assert_eq!(channel("weapon")["first_off"], 2);
+    assert_eq!(channel("throttle")["first_off"], Value::Null);
+    assert_eq!(v["matches"], false);
+    // Without a game, refused before anything is asked.
+    app.pairing.published = None;
+    let e = api.call(&mut app, m::RECORDING_CHECK, json!({"name": "arrive"})).unwrap_err();
+    assert_eq!(e.code, code::REFUSED);
 }
 
 #[test]

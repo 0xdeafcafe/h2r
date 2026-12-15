@@ -38,6 +38,7 @@ impl Marks {
         leaves: &[u32],
         record: &mut Record,
         hit_bsp: &mut Option<u32>,
+        wide: &mut Option<Pending>,
     ) -> Result<(), Bail> {
         let m = Read(&*g, (0, 0));
         let epoch = m.u32(layout::FLOOD_EPOCH)?.wrapping_add(1);
@@ -89,6 +90,11 @@ impl Marks {
                 if let Some(hit) = e.hit {
                     hit.writes(|offset, bytes| record.store(offset, bytes));
                     *hit_bsp = None;
+                    // A hit on a wide definition BSP keeps its ids beside
+                    // the record (docs/engine/wide-geometry.md).
+                    if let Some((id, surface)) = hit.wide() {
+                        *wide = Some(Pending::new(id, *surface, record));
+                    }
                     if ray.flags & FIRST_HIT != 0 {
                         break;
                     }
