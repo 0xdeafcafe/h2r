@@ -133,3 +133,37 @@ running samples:
 | `ObjectReads::sync` and `ObjectTable::resync` | 2.7, 3.5 |
 | `_platform_memcmp` | 2.2 |
 | `ffi::memory::Memory::lock` | 2.1 |
+
+## Outskirts with enemies added
+
+A served run of this level has no player and no enemy alive: four marines
+stand at the crash site, so the figures above are the level at rest.
+
+Jobs 0031 and 0032, `--perf`, the view placed with
+`render.view {"eye":[-602,-637,9],"yaw":0.6,"pitch":-0.38}` at map tick
+1500, then `sim.ai.place` of squads 5 (grunts), 7 (elites) and 8 (jackals)
+around (-572, -618, 1.3), each step read over two 10 s windows. The
+placed actors guard or patrol; none fights. CPU is the game thread's
+`cpu` field of `render.stats`, ms a frame. One run each.
+
+| Actors alive | 73570ff9b4: fps, ms | b493755708: fps, ms |
+|---|---|---|
+| 4 | 19.9, 44 | 24.6, 38 |
+| 11 | 16.4, 52 | 20.5, 43 |
+| 16 | 12.5, 68 | 15.2, 55 |
+| 23 | 10.2, 86 | 14.6, 59 |
+
+b493755708 is 73570ff9b4 plus block reads and writes through the object
+walk's overlay
+([native-objects.md](../../../engine/native-render/objects/native-objects.md)).
+At 23 actors `native_scene_lists::setup::model_records` is 13.0% of the
+game thread's running samples before it and 7.9% after; with four actors
+it was 3.0%. The game thread stays near 85% of a core at every step, so
+the frame rate is what falls.
+
+At 23 actors after the change: the sim tick table 18.0%, `draw_view`
+10.9%, `_platform_memmove` 9.2%, the AI update 5.4%, the Havok shell
+5.1%, `ObjectReads::sync` 4.9%.
+
+Readings in this scene move by several fps between runs of one build;
+a step of less than about 15% needs repeated runs.
