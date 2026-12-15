@@ -491,7 +491,9 @@ fn a_raised_report_names_the_limit() {
     assert_eq!(run.result.unwrap().eax, 0);
     let w = |at: u32| run.guest.u32(REPORT + at).unwrap();
     assert_eq!(w(0), l::CLASS_PAGES + 0x79 * l::CLASS_PAGE_BYTES);
-    assert_eq!((w(4), w(8), w(0xc)), (0x78, 0x77, 0x2000));
+    // The first whole-page allocation took page 0x77, the last below the
+    // limit: the count the report copies is 0x78.
+    assert_eq!((w(4), w(8), w(0xc)), (0x78, 0x78, 0x2000));
     let used = engine::havok_pressure::bytes_used(&run.guest, POOL).unwrap() as f32;
     let scale: f32 = 1.0 / (118.0 * 8192.0);
     let want = used * (scale * (0x76 as f32 / 0x78 as f32));
