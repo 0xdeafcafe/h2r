@@ -165,10 +165,10 @@ pub fn axis_sandbox<'a>(set: &'a Resolved, target: &'a Sandbox, axis: &str) -> &
 /// that list (`sandbox_source::prompt_text`).
 pub fn facet_sandbox<'a>(set: &'a Resolved, target: &'a Sandbox, facet: &Facet) -> &'a Sandbox {
     let axis = axis_sandbox(set, target, &facet.axis);
-    if facet.name != "vehicle.prompts" || axis.hud == Game::Halo2 {
+    if facet.name != "vehicle.prompts" || axis.hud.is_host() {
         return axis;
     }
-    let mut h2 = set.sources().filter(|s| s.hud == Game::Halo2);
+    let mut h2 = set.sources().filter(|s| s.hud.is_host());
     let first = h2.next();
     first
         .into_iter()
