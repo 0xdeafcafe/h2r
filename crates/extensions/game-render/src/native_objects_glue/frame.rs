@@ -117,6 +117,8 @@ struct Candidate<'a> {
     sorted: Option<SortKey>,
     /// Why the item's draw cannot be made ([`LayerItem::refusal`]).
     refusal: Option<frame_scene::LayerObjectRefusal>,
+    /// Its PRT stream ([`LayerItem::prt`]).
+    prt: Option<frame_scene::PrtStream>,
 }
 
 /// The sorted list's key of an object part's entry (`first_person_items::SortedKey`).
@@ -377,6 +379,10 @@ impl Glue {
         let (_, first_instance) = builder.open_at().expect("one_frame: objects outside a view");
         let mut slot = 0;
         let mut candidates = Vec::new();
+        // The objects holding a PRT entry, in walk order: the view's table
+        // holds 24 (`engine::render::prt::MAX_ENTRIES`), and a later
+        // object's layer-5 PRT draws find none.
+        let mut prt_objects: Vec<u32> = Vec::new();
         // The Halo 1 parts the walk handed over, for the family's stages.
         let mut h1 = H1Draws::new(globals.time, builder.view().map(|v| v.camera.position));
         let h1_parts = Arc::clone(&models.h1);
@@ -481,6 +487,14 @@ impl Glue {
                                 } else {
                                     None
                                 };
+                                let (refusal, prt) = match layer5(mem, layer, model, part.shader, section, cover, &mut prt_objects, handle) {
+                                    Layer5::Draw(prt) => (None, prt),
+                                    Layer5::Refused(why) => (Some(why), None),
+                                    Layer5::NoEntry => {
+                                        made.skip(|| format!("section {} part {} layer {layer} has no PRT entry (retail draws nothing)", section.section, part.part));
+                                        continue;
+                                    }
+                                };
                                 made.items += 1;
                                 candidates.push(Candidate {
                                 layer,
@@ -492,7 +506,8 @@ impl Glue {
                                 flags,
                                 rows: &section.rows,
                                 sorted,
-                                refusal: layer5_refusal(mem, layer, model, part.shader),
+                                refusal,
+                                prt,
                             })
                             }
                             Some(Placed::Elsewhere) => made.elsewhere += 1,
@@ -584,7 +599,7 @@ impl Glue {
                                     flags: c.flags,
                                     subparts: None,
                                     refusal: c.refusal,
-                                    prt: None,
+                                    prt: c.prt.clone(),
                                 },
                                 c.rows,
                             )
@@ -630,6 +645,11 @@ impl Glue {
             };
             let first = first_instance as usize..end_instance as usize;
             take_structure_lit(&mut plan, mem, &models, lit, scene, &scene.instances[first], &placements);
+        }
+        // Layer 5's PRT draws gather their stream through the declaration
+        // the stream setup builds for its type (`LitObjects::fill_prt`).
+        if plan.stream_formats.is_none() && candidates.iter().any(|c| c.prt.is_some()) {
+            plan.stream_formats = StreamFormats::read(&crate::native_world_glue::ReadMemory(mem)).map(|f| f.bytes());
         }
         let view_index = view.key.view;
         let token = crate::native_world_glue::view_token(scene.id.frame, u32::from(view_index));
@@ -871,34 +891,81 @@ fn layer3_fades(mem: &dyn GuestMemory, fades: &HashMap<(u32, u16), u8>) -> Vec<S
     out
 }
 
+/// What a layer-5 item of render model `model` with shader `shader` adds
+/// to its draw (docs/engine/native-render/objects/native-objects-prt.md):
+/// a draw that adds the PRT stream (`scene_extract::layout::prt::adds_stream`)
+/// takes the object's PRT entry, which the setup builds
+/// (`engine::render::prt::build`, read back in [`DisplaySection::prt`]),
+/// and the section's vertices of the model's mounted PRT stream
+/// ([`ModelCoverage::prt`]), at a byte offset into it
+/// ([`frame_scene::PrtStream::data`]). An object without an entry, or past
+/// the view's 24 (`objects`, in walk order), draws nothing, as retail's
+/// stream setup finds no stream. Other layers and draws that add no
+/// stream take nothing.
+///
+/// [`DisplaySection::prt`]: render_bridge::native_scene_lists::DisplaySection::prt
+#[allow(clippy::too_many_arguments)]
+fn layer5(
+    mem: &dyn GuestMemory, layer: u8, model: u32, shader: u32, section: &render_bridge::native_scene_lists::DisplaySection,
+    cover: &ModelCoverage, objects: &mut Vec<u32>, handle: u32,
+) -> Layer5 {
+    use frame_scene::LayerObjectRefusal::Layer5Stream;
+    use scene_extract::layout::prt::EntryRead;
+    if layer != native_render::object_program_gpu::PRT_LAYER {
+        return Layer5::Draw(None);
+    }
+    let read = crate::native_world_glue::ReadMemory(mem);
+    match scene_extract::layout::prt::adds_stream(&read, model, shader) {
+        Ok(true) => {}
+        Ok(false) => return Layer5::Draw(None),
+        Err(why) => return Layer5::Refused(why),
+    }
+    let entry = match &section.prt {
+        Ok(EntryRead::Entry(entry)) => entry,
+        Ok(EntryRead::NoEntry) => return Layer5::NoEntry,
+        Ok(EntryRead::NoBlock) => return Layer5::Refused(Layer5Stream),
+        Err(why) => return Layer5::Refused(*why),
+    };
+    if !objects.contains(&handle) {
+        if objects.len() >= engine::render::prt::MAX_ENTRIES as usize {
+            return Layer5::NoEntry;
+        }
+        objects.push(handle);
+    }
+    let stream = match &cover.prt {
+        Some(Ok(stream)) => stream,
+        Some(Err(why)) => {
+            log_render_gap(format!("model {model:#x} PRT stream: {why}"));
+            return Layer5::Refused(Layer5Stream);
+        }
+        None => {
+            log_render_gap(format!("model {model:#x} has a PRT block and no mounted PRT stream"));
+            return Layer5::Refused(Layer5Stream);
+        }
+    };
+    Layer5::Draw(Some(frame_scene::PrtStream {
+        kind: stream.kind,
+        stride: stream.stride,
+        data: entry.offset(stream.kind),
+        constants: entry.constants.clone(),
+    }))
+}
+
+/// What [`layer5`] makes of an item.
+enum Layer5 {
+    /// The item draws, with its PRT stream when its draw adds one.
+    Draw(Option<frame_scene::PrtStream>),
+    /// It cannot draw here: the plan names why.
+    Refused(frame_scene::LayerObjectRefusal),
+    /// Its object has no PRT entry: the draw draws nothing.
+    NoEntry,
+}
+
 /// The structure streams layer 3's structure-lit parts gather
 /// (`super::structure_lit_streams`), taken by value for the render
 /// thread's plan: each placed section's streams, the stream format table,
 /// and each stream's bytes for the vertices of the buffer the part's draw
 /// takes ([`LitObjects::structure_lit_vertices`]).
-/// Why a layer-5 item of render model `model` with shader `shader` cannot
-/// draw here (docs/engine/native-render/objects/native-objects-programs.md,
-/// "Layer 5's PRT constants"): a draw that adds the PRT stream
-/// (`scene_extract::layout::prt::adds_stream`) reads the object's PRT
-/// entry, which retail's setup makes (`0x0004b5d0` calls `0x00023690` at
-/// `0x0004b9f6`) and this path's setup does not, so the item is
-/// [`LayerObjectRefusal::Layer5Stream`], named by the plan, not taken as
-/// retail's skipped draw. `None` in other layers and for a draw that adds
-/// no stream.
-///
-/// [`LayerObjectRefusal::Layer5Stream`]: frame_scene::LayerObjectRefusal::Layer5Stream
-fn layer5_refusal(mem: &dyn GuestMemory, layer: u8, model: u32, shader: u32) -> Option<frame_scene::LayerObjectRefusal> {
-    if layer != native_render::object_program_gpu::PRT_LAYER {
-        return None;
-    }
-    let read = crate::native_world_glue::ReadMemory(mem);
-    match scene_extract::layout::prt::adds_stream(&read, model, shader) {
-        Ok(true) => Some(frame_scene::LayerObjectRefusal::Layer5Stream),
-        Ok(false) => None,
-        Err(why) => Some(why),
-    }
-}
-
 fn take_structure_lit(
     plan: &mut ObjectPlanInputs, mem: &dyn GuestMemory, models: &Models, lit: &LitObjects, scene: &frame_scene::FrameScene,
     instances: &[frame_scene::Instance], placements: &HashMap<(u32, u16), u16>,
