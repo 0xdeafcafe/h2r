@@ -61,9 +61,11 @@ pub(super) fn bones(ui: &Ui, app: &mut App, st: &mut PoseUi, c: &pose::Character
             st.revealed = Some(n);
         }
         let rows = st.skeleton.rows(doc);
-        // The tree takes what the Face card and its own card leave, as they
-        // were last drawn, so the column does not scroll.
-        let tree_h = (ui.content_region_avail()[1] - st.face_h - st.skeleton_extra).floor().max(160.0);
+        // The tree takes what the Face card and its own card (its band,
+        // padding and the gap above it) leave, as they were last drawn, so
+        // the column does not scroll.
+        let gap = controls::card::card_gap();
+        let tree_h = (ui.content_region_avail()[1] - st.face_h - st.skeleton_extra - gap).floor().max(160.0);
         let mut picked = None;
         let count = doc.nodes().len();
         controls::card(ui, "##pose-bones-card", controls::CardHead::new("Skeleton").count(count), || {
@@ -77,10 +79,21 @@ pub(super) fn bones(ui: &Ui, app: &mut App, st: &mut PoseUi, c: &pose::Character
             st.revealed = Some(n);
         }
     }
+    if !has_face(c, st) {
+        st.face_h = 0.0;
+        return;
+    }
     let mut open = st.face_open;
     controls::card(ui, "##pose-face-card", controls::CardHead::new("Face").fold(&mut open), || face(ui, app, st));
     st.face_h = ui.item_rect_size()[1] + controls::card::card_gap() + 8.0;
     st.face_open = open;
+}
+
+/// Whether the character has a mouth to move: a biped whose graph has a
+/// talk overlay or whose skeleton has a jaw bone. Others have no Face card.
+fn has_face(c: &pose::Character, st: &PoseUi) -> bool {
+    let drive = st.picture.as_ref().and_then(|p| p.1.as_ref().ok()).map(|f| &f.drive);
+    c.group == "bipd" && matches!(drive, Some(Drive::Talk | Drive::Overlay | Drive::Jaw(_)))
 }
 
 /// The Poses tab: the saved poses, a card with the name to save under.

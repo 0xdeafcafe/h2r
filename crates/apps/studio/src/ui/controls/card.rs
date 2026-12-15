@@ -16,6 +16,9 @@
 //!  ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔  ← drop edge
 //! ```
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+
 use dear_imgui_rs::{ChildFlags, StyleColor, StyleVar, Ui};
 
 use super::drawer::Act;
@@ -95,6 +98,13 @@ fn draw(ui: &Ui, id: &str, head: CardHead<'_>, fill: bool, body: impl FnOnce()) 
     let mut pressed = None;
     let mut toggled = false;
     let _id = ui.push_id(id);
+    // A body sized to what it holds is measured on its first frame, and
+    // drawn from the second: the card shows nothing until then, not an
+    // empty box.
+    let unmeasured = !fill && open && first_frame(ui);
+    if unmeasured {
+        clip_out([x, y]);
+    }
     theme::beneath(
         ui,
         || {
@@ -129,6 +139,10 @@ fn draw(ui: &Ui, id: &str, head: CardHead<'_>, fill: bool, body: impl FnOnce()) 
             p.add_rect([x + 0.5, y + 0.5], [x + w - 0.5, bottom - 0.5], theme::LINE_STRONG).rounding(r).build();
         },
     );
+    if unmeasured {
+        // SAFETY: pops the clip `clip_out` pushed, on the UI thread.
+        unsafe { dear_imgui_rs::sys::igPopClipRect() };
+    }
     if toggled && let Some(o) = head.fold {
         *o = !*o;
     }
@@ -194,4 +208,26 @@ fn band_parts(
         at += act.width(ui) + GAP;
     }
     pressed
+}
+
+thread_local! {
+    /// The frame each card body was first drawn in, by its ImGui id.
+    static FIRST: RefCell<HashMap<u32, usize>> = RefCell::new(HashMap::new());
+}
+
+/// Whether this frame is the first the card whose id is on the stack is
+/// drawn in: its body, sized to fit, has not been measured yet.
+fn first_frame(ui: &Ui) -> bool {
+    let key = ui.get_id("##card-body").raw();
+    let frame = ui.frame_count();
+    FIRST.with(|f| *f.borrow_mut().entry(key).or_insert(frame) == frame)
+}
+
+/// Clip everything drawn until the matching pop, the card's body window
+/// with it (a child clips to its parent's clip rectangle), to nothing.
+fn clip_out(at: [f32; 2]) {
+    let p = dear_imgui_rs::sys::ImVec2_c { x: at[0], y: at[1] };
+    // SAFETY: pushes a clip rectangle on the current window, on the UI
+    // thread; `draw` pops it.
+    unsafe { dear_imgui_rs::sys::igPushClipRect(p, p, true) };
 }

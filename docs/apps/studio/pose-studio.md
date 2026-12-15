@@ -49,8 +49,8 @@ Pose documents stay out of the Animation window's drafts and unsaved list
 ## Layout
 
 ```
-┌ page head: Pose  masterchief · lockout      [Change character…] [Reset pose] [Mirror pose] ┐
-│ stat line: the last result                                                                  │
+┌ page head: Pose  masterchief · lockout                                                     ┐
+│ stat line: a failure, a save, a reset (when there is one)                                   │
 ├ left column ──┬ stage (WELL) ─────────────────────────────────────┬ right column ───────────┤
 │ ┌ Character ┐ │ [Rotate|Move|Look] [Local|World] [bones]  [Front…] │ Bone  Look          [▸] │
 │ └───────────┘ │                                                    │ ┌ l_forearm  Reset ────┐ │
@@ -62,11 +62,11 @@ Pose documents stay out of the Animation window's drafts and unsaved list
 
 | Region | Width | Holds |
 |---|---|---|
-| Head | | the [page head](design-standards.md#page-head): **Pose**, the character and its map as the subtitle, **Change character…**, **Reset pose**, **Mirror pose**; the last result is the stat line under it |
-| Left column | 300 (240 under 1300) | a [docked column](design-standards.md#docked-columns-and-stage-corners): the **Character** card (kind, map, bones, **Change…**), pinned; then the tabs **Bones** (a **Skeleton** card with the Animation window's tree, `ui::anim::skeleton::Skeleton`, and a foldable **Face** card) and **Poses** (a **Saved poses** card: a name, **Save**, a row per pose that applies it) |
+| Head | | the [page head](design-standards.md#page-head): **Pose**, the character and the map it came from as the subtitle, and no commands (**Change…** is the Character card's, **Reset pose** and **Mirror pose** the Whole pose card's); a failure or a result (a save, a reset) is the stat line under it. Picking a character says nothing there: the head and the card name it |
+| Left column | 300 (240 under 1300) | a [docked column](design-standards.md#docked-columns-and-stage-corners): the **Character** card (kind, map, bones, **Change…**), pinned; then the tabs **Bones** (a **Skeleton** card with the Animation window's tree, `ui::anim::skeleton::Skeleton`, and a foldable **Face** card, for a biped with a talk overlay or a jaw bone only) and **Poses** (a **Saved poses** card: a name, **Save**, a row per pose that applies it) |
 | Stage | the rest, at least 420 | the posed character on the well, its bones, the tool's handle; pinned in its corners: the tool, axes and bones (top left), the views (top right; one **View** menu under 600), the renderer's chip (bottom left), the key map (bottom right) |
-| Right column | 320 (260 under 1300), or a 28 rail | the tabs **Bone** (a card for the selected bone: **Parent**, **Yaw**, **Pitch**, **Roll** dials, **X**, **Y**, **Z** bars, **Mirror to**, **Reset** in its head; a **Limb** card for an arm or leg: its bones, **Hold in place**, **Reach with IK**; a **Whole pose** card; with nothing selected, **Head**, **Left hand** and **Right hand**) and **Look** (a **Stage** card: backdrop and light). Folds to its rail (the chevron, Cmd+Alt+0); under 1000 it is the rail |
-| Under 760 | | the left column is a rail too; its icons open each tab as a 300 wide drawer over the stage |
+| Right column | 320 (260 under 1300), or a 28 rail | the tabs **Bone** (a card for the selected bone: **Parent**, **Yaw**, **Pitch**, **Roll** dials, **X**, **Y**, **Z** bars, **Mirror to**, **Reset** in its head; a **Limb** card for an arm or leg: its bones, **Hold in place**, and **Drag** with the hand or foot's name, the Move tool on it; a **Whole pose** card: **Reset pose**, **Mirror pose**; with nothing selected, those of **Head**, **Left hand** and **Right hand** the skeleton has; while the Look tool is picked, a **Look at** card first: the bones it turns) and **Look** (a **Stage** card: backdrop and light). Folds to its rail (the chevron, Cmd+Alt+0); under 1000 it is the rail |
+| Under 760 | | the left column is a rail too; its icons open each tab as a 300 wide drawer over the stage, and the stage's left corner bars stand right of it |
 
 The regions' widths are `ui::pose::Regions::of`; the page remembers its
 tabs and the fold while Studio runs (`pose::Panels`).
@@ -97,7 +97,7 @@ the key map read.
 | Cmd + arrows | nudge the bone 1° (10° with Shift) |
 | Cmd+`S` | the Poses tab, its name field ready |
 | Cmd+Alt+`0` | fold or show the right column |
-| `?` | the key map, pinned to the stage's bottom right |
+| `?` | the key map: over the half of the stage the selected bone is not in, above that corner's bar; its close button, Esc or `?` close it. A gizmo it covers is not drawn |
 
 | Tool | Handle |
 |---|---|

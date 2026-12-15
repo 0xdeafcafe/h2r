@@ -148,6 +148,9 @@ pub struct PoseUi {
     hover: Option<usize>,
     /// The key map's popup is open.
     keymap: bool,
+    /// The key map's rectangle as last drawn, `[x, y, w, h]`: the gizmo
+    /// under it is not drawn.
+    keymap_at: Option<[f32; 4]>,
     /// The page has opened a character for the user once (the first open
     /// picks one), so closing it does not open another.
     chose: bool,
@@ -157,6 +160,9 @@ pub struct PoseUi {
     /// tree, as last drawn: the tree takes the rest of the column.
     face_h: f32,
     skeleton_extra: f32,
+    /// How much of the stage's left the drawer covers this frame: the
+    /// stage's left corner bars stand right of it.
+    covered: f32,
 }
 
 impl Default for PoseUi {
@@ -175,10 +181,12 @@ impl Default for PoseUi {
             press: None,
             hover: None,
             keymap: false,
+            keymap_at: None,
             chose: false,
             revealed: None,
             face_h: 190.0,
             skeleton_extra: 70.0,
+            covered: 0.0,
         }
     }
 }
@@ -199,12 +207,14 @@ fn said(app: &mut App, r: Result<String, String>) {
 
 /// The page.
 pub(super) fn draw(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PoseUi) {
-    head(ui, app);
-    characters_dialog(ui, app);
-    sounds_dialog(ui, app);
     if app.pose.character.is_none() && !st.chose {
         st.chose = first_pick(app);
     }
+    characters_dialog(ui, app);
+    sounds_dialog(ui, app);
+    // The head after the first pick and the dialogs, so it names the
+    // character the rest of the page shows this frame.
+    head(ui, app);
     let Some(c) = app.pose.character.clone() else {
         st.clear(gpu);
         no_character(ui, app);
@@ -236,6 +246,8 @@ pub(super) fn draw(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PoseUi) {
     }
     ui.same_line_with_spacing(0.0, 0.0);
     let stage_at = ui.cursor_screen_pos();
+    let drawer_w = 300.0f32.min(r.stage);
+    st.covered = if r.left_rail && app.pose.panels.drawer.is_some() { drawer_w } else { 0.0 };
     stage_region(ui, app, gpu, st, &c, [r.stage, h]);
     ui.same_line_with_spacing(0.0, 0.0);
     if r.right_rail {
@@ -256,10 +268,9 @@ pub(super) fn draw(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PoseUi) {
     if r.left_rail
         && let Some(tab) = app.pose.panels.drawer
     {
-        let width = 300.0f32.min(r.stage);
         let back = ui.cursor_screen_pos();
         ui.set_cursor_screen_pos(stage_at);
-        dock::column(ui, "##pose-drawer", [width, h], Side::Left, || {
+        dock::column(ui, "##pose-drawer", [drawer_w, h], Side::Left, || {
             character_card(ui, app, &c);
             left_tab(ui, app, st, &c, tab);
         });

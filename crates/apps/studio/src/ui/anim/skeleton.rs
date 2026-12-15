@@ -116,6 +116,7 @@ impl Skeleton {
                     (row.children && !narrowed).then(|| !self.collapsed.contains(&row.node));
                 // An ancestor listed only for a match below reads faint.
                 let faint = (!row.matched).then(|| theme::tree_label_ink(theme::FAINT));
+                let row_top = ui.cursor_pos()[1];
                 let clicked = theme::tree_row(
                     ui,
                     &format!("anim-node-{}", row.node),
@@ -132,7 +133,8 @@ impl Skeleton {
                 drop(faint);
                 ui.set_item_tooltip(row_tip(row, depth < row.depth));
                 if row.node == selected && bring {
-                    ui.set_scroll_here_y(0.5);
+                    let step = ui.cursor_pos()[1] - row_top;
+                    ui.set_scroll_y(centred_scroll(row_top, step, ui.cursor_start_pos()[1], ui.window_size()[1]));
                 }
                 if clicked {
                     let mouse = ui.io().mouse_pos()[0];
@@ -168,6 +170,17 @@ impl Skeleton {
         }
         picked
     }
+}
+
+/// The scroll that brings a row at `top` (`step` from one row to the
+/// next, the list starting at `start`) to the middle of a `visible` tall
+/// list, rounded to a whole row so the top row shows whole.
+pub(super) fn centred_scroll(top: f32, step: f32, start: f32, visible: f32) -> f32 {
+    if step <= 0.0 {
+        return 0.0;
+    }
+    let rows = ((top - start - (visible - step) * 0.5) / step).round().max(0.0);
+    rows * step
 }
 
 /// The narrowest a row's label gets before its indent stops growing.
@@ -257,6 +270,16 @@ mod tests {
         );
         assert!(on_chevron(10.0 + GUTTER + 2.0 * INDENT + 8.0, 10.0, 2));
         assert!(!on_chevron(200.0, 10.0, 0), "the label selects");
+    }
+
+    #[test]
+    fn a_revealed_row_scrolls_to_the_middle_on_a_whole_row() {
+        // Rows 24 apart from 8, a list 130 tall: row 10 (top 248).
+        let s = centred_scroll(248.0, 24.0, 8.0, 130.0);
+        assert_eq!(s % 24.0, 0.0, "the top row shows whole");
+        let shown = 248.0 - s;
+        assert!(shown > 8.0 && shown + 24.0 <= 130.0, "row 10 shows, at {shown}");
+        assert_eq!(centred_scroll(32.0, 24.0, 8.0, 130.0), 0.0, "a row near the top needs no scroll");
     }
 
     #[test]

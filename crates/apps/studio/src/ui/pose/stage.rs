@@ -137,9 +137,18 @@ pub(super) fn stage(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PoseUi, 
     let seen = Seen { camera, origin, size: view_size };
     let host = [origin[0], origin[1], view_size[0], view_size[1]];
     let points = bone_points(ui, app, st, &face, &seen);
-    let mut over = gizmo(ui, app, st, c, &face, &seen);
-    over |= handles(ui, app, st, &seen, hovered && !over);
-    let bars = corner_bars(ui, app, st, host, model.bounds);
+    let picked = app.pose.selected.and_then(|s| points.get(s).copied().flatten());
+    // The key map open over the selected bone hides its gizmo and handles,
+    // which would draw over the map.
+    let under_map = st.keymap && picked.zip(st.keymap_at).is_some_and(|(p, r)| dock::inside_any(p, &[r]));
+    let mut over = false;
+    if !under_map {
+        over = gizmo(ui, app, st, c, &face, &seen);
+        over |= handles(ui, app, st, &seen, hovered && !over);
+    }
+    // The bars stand clear of the drawer over the stage's left.
+    let clear = [host[0] + st.covered, host[1], host[2] - st.covered, host[3]];
+    let bars = corner_bars(ui, app, st, clear, model.bounds, picked);
     let pointer = ui.io().mouse_pos();
     let on_picture = hovered && !over && !dock::inside_any(pointer, &bars);
     mouse(ui, app, st, &seen, &points, on_picture, model.bounds);
@@ -466,7 +475,7 @@ fn handles(ui: &Ui, app: &mut App, st: &mut PoseUi, seen: &Seen, free: bool) -> 
 /// The toolbars and chips pinned in the stage's corners: the tool, the
 /// axes and the bones (top left), the views (top right), the renderer's
 /// chip (bottom left) and the key map (bottom right). Their rectangles.
-fn corner_bars(ui: &Ui, app: &mut App, st: &mut PoseUi, host: [f32; 4], bounds: Option<([f32; 3], [f32; 3])>) -> Vec<[f32; 4]> {
+fn corner_bars(ui: &Ui, app: &mut App, st: &mut PoseUi, host: [f32; 4], bounds: Option<([f32; 3], [f32; 3])>, picked: Option<[f32; 2]>) -> Vec<[f32; 4]> {
     let mut bars = Vec::new();
     let limbs = app.pose_nodes().map_or(0, |n| crate::app::pose_ik::limbs(n).len());
     let has_head = app.pose_nodes().is_ok_and(|n| crate::app::pose_ik::head_and_neck(n).is_some());
@@ -528,7 +537,7 @@ fn corner_bars(ui: &Ui, app: &mut App, st: &mut PoseUi, host: [f32; 4], bounds: 
             None => {}
         }
     }));
-    bars.push(dock::corner(ui, "##pose-chips", host, Anchor::BottomLeft, || {
+    let chips = dock::corner(ui, "##pose-chips", host, Anchor::BottomLeft, || {
         controls::count_badge(ui, Mark::Font(icon::ALERT_TRIANGLE), "Preview renderer: not as in the game");
         ui.set_item_tooltip("The stage draws the character with Studio's preview renderer: its shaders, lights and shadows are not the game's");
         let pins = app.pose.pins.len();
@@ -537,22 +546,40 @@ fn corner_bars(ui: &Ui, app: &mut App, st: &mut PoseUi, host: [f32; 4], bounds: 
             controls::count_badge(ui, Mark::Drawn(theme::tool_glyph::ToolGlyph::Pin), &format!("{pins} pinned"));
             ui.set_item_tooltip("Pinned hands and feet stay where they are while the body moves (P)");
         }
-    }));
+    });
+    bars.push(chips);
     let help = dock::corner(ui, "##pose-help", host, Anchor::BottomRight, || {
         if controls::icon_tool(ui, &ToolItem::new(Mark::Font(icon::COMMAND), "pose-keymap", keys::tip("Keys and mouse", "keys")).on(st.keymap)) {
             st.keymap = !st.keymap;
         }
     });
     bars.push(help);
+    st.keymap_at = None;
     if st.keymap {
-        bars.push(dock::corner_at(ui, "##pose-keymap", host, Anchor::BottomRight, [dock::CORNER_INSET, dock::CORNER_INSET + help[3] + 4.0], || key_map(ui, host)));
+        // Over the half of the stage the selected bone is not in, above
+        // that corner's bar, so the bone and its gizmo stay in sight.
+        let left = picked.is_some_and(|p| p[0] > host[0] + host[2] * 0.5);
+        let (anchor, under) = if left { (Anchor::BottomLeft, chips) } else { (Anchor::BottomRight, help) };
+        let mut closed = false;
+        let map = dock::corner_at(ui, "##pose-keymap", host, anchor, [dock::CORNER_INSET, dock::CORNER_INSET + under[3] + 4.0], || closed = key_map(ui, host));
+        if closed {
+            st.keymap = false;
+        } else {
+            st.keymap_at = Some(map);
+            bars.push(map);
+        }
     }
     bars
 }
 
-/// The key map: every key of `keys::POSE` and the mouse, two columns
-/// where the stage is wide enough.
-fn key_map(ui: &Ui, host: [f32; 4]) {
+/// The key map's padding round its title and rows.
+const MAP_PAD: [f32; 2] = [10.0, 8.0];
+
+/// The key map: its title and how to close it (the close button, Esc or
+/// ?), then every key of `keys::POSE` and the mouse, two columns where
+/// the stage is wide enough, [`MAP_PAD`] in from its edge. Whether the
+/// close button was pressed.
+fn key_map(ui: &Ui, host: [f32; 4]) -> bool {
     let rows: Vec<(String, &str)> = keys::POSE
         .iter()
         .map(|k| (crate::ui::tags::keys::platform(k.keys), k.words))
@@ -561,29 +588,48 @@ fn key_map(ui: &Ui, host: [f32; 4]) {
     let cap_w = rows.iter().map(|(k, _)| ui.calc_text_size(k)[0]).fold(0.0f32, f32::max) + 12.0;
     let words_w = rows.iter().map(|(_, w)| ui.calc_text_size(w)[0]).fold(0.0f32, f32::max);
     let col_w = cap_w + words_w + 16.0;
-    let two = host[2] - 2.0 * dock::CORNER_INSET - 16.0 >= 2.0 * col_w;
-    {
-        let _bold = theme::push_bold(ui);
-        ui.text("Keys and mouse");
-    }
+    let two = host[2] - 2.0 * dock::CORNER_INSET - 2.0 * MAP_PAD[0] - 16.0 >= 2.0 * col_w;
     let per = if two { rows.len().div_ceil(2) } else { rows.len() };
     let line = ui.text_line_height_with_spacing();
-    let room = (host[3] - 120.0).max(line * 4.0);
+    let room = (host[3] - 140.0).max(line * 4.0);
     let height = (per as f32 * line).min(room);
     let width = if two { 2.0 * col_w } else { col_w };
-    theme::fixed_pane(ui, "##pose-keymap-rows", [width, height], || {
-        let x0 = ui.cursor_pos()[0];
-        let y0 = ui.cursor_pos()[1];
-        for (i, (cap, words)) in rows.iter().enumerate() {
-            let (col, row) = if two { (i / per, i % per) } else { (0, i) };
-            let x = x0 + col as f32 * col_w;
-            let w = ui.calc_text_size(cap)[0];
-            ui.set_cursor_pos([x + cap_w - 12.0 - w, y0 + row as f32 * line]);
-            ui.text_colored(theme::DIM, cap);
-            ui.same_line_with_pos(x + cap_w);
-            ui.text(words);
+    let [x, y] = ui.cursor_screen_pos();
+    ui.set_cursor_screen_pos([x + MAP_PAD[0], y + MAP_PAD[1]]);
+    let mut closed = false;
+    ui.group(|| {
+        let close = theme::control_h();
+        ui.align_text_to_frame_padding();
+        {
+            let _bold = theme::push_bold(ui);
+            ui.text("Keys and mouse");
         }
+        let hint = "Esc or ? closes";
+        let hint_w = ui.calc_text_size(hint)[0];
+        ui.same_line_with_pos(width - close - 6.0 - hint_w);
+        ui.align_text_to_frame_padding();
+        ui.text_colored(theme::FAINT, hint);
+        ui.same_line_with_pos(width - close);
+        closed = theme::icon_button(ui, icon::CLOSE, "pose-keymap-close", "Close the key map (Esc or ?)", false);
+        theme::fixed_pane(ui, "##pose-keymap-rows", [width, height], || {
+            let x0 = ui.cursor_pos()[0];
+            let y0 = ui.cursor_pos()[1];
+            for (i, (cap, words)) in rows.iter().enumerate() {
+                let (col, row) = if two { (i / per, i % per) } else { (0, i) };
+                let x = x0 + col as f32 * col_w;
+                let w = ui.calc_text_size(cap)[0];
+                ui.set_cursor_pos([x + cap_w - 12.0 - w, y0 + row as f32 * line]);
+                ui.text_colored(theme::DIM, cap);
+                ui.same_line_with_pos(x + cap_w);
+                ui.text(words);
+            }
+        });
     });
+    // The padding right of and under the rows.
+    let end = ui.item_rect_max();
+    ui.set_cursor_screen_pos([x, end[1]]);
+    ui.dummy([end[0] - x + MAP_PAD[0], MAP_PAD[1] - 4.0]);
+    closed
 }
 
 /// The stage's mouse: the wheel zooms toward the pointer, a left drag on

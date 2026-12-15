@@ -41,6 +41,9 @@ pub(super) fn right_column(ui: &Ui, app: &mut App, st: &mut PoseUi, c: &pose::Ch
 /// pose; with nothing selected, the way to pick one.
 fn bone_tab(ui: &Ui, app: &mut App, st: &mut PoseUi, c: &pose::Character) {
     use controls::drawer::Act;
+    if app.pose.tool == Tool::Look {
+        look_card(ui, app);
+    }
     match app.pose.selected {
         None => no_selection(ui, app),
         Some(node) => {
@@ -58,6 +61,27 @@ fn bone_tab(ui: &Ui, app: &mut App, st: &mut PoseUi, c: &pose::Character) {
         }
     }
     whole_pose(ui, app);
+}
+
+/// The Look tool's card, first in the Bone tab while the tool is picked:
+/// what it turns and how. (The Look tab is the stage's backdrop and
+/// light, not where the head looks.)
+fn look_card(ui: &Ui, app: &App) {
+    let nodes = app.pose_nodes().unwrap_or(&[]);
+    let turns = crate::app::pose_ik::head_and_neck(nodes);
+    controls::card(ui, "##pose-look-card", controls::CardHead::new("Look at"), || {
+        let Some((head, neck)) = turns else {
+            controls::note(ui, "This skeleton has no head bone to turn.", Some(theme::DIM));
+            return;
+        };
+        controls::note(ui, "Drag the circle on the stage: the head and neck turn to it, one step a drag.", Some(theme::DIM));
+        let column = controls::field_column(ui, &[("Turns", "")]);
+        let names = match neck {
+            Some(n) => format!("{} and {}", node_label(nodes, head), node_label(nodes, n)),
+            None => node_label(nodes, head).to_owned(),
+        };
+        controls::fact_row(ui, "Turns", "", &names, column, None);
+    });
 }
 
 /// This bone back to rest, one step, said in the stat line.
@@ -88,19 +112,24 @@ pub(super) fn hand(app: &App, left: bool) -> Option<usize> {
     })
 }
 
-/// No bone selected: the empty state and the three bones most posed.
+/// No bone selected: the empty state and the bones most posed, those of
+/// the three the skeleton has.
 fn no_selection(ui: &Ui, app: &mut App) {
     let head = crate::app::pose_ik::head_and_neck(app.pose_nodes().unwrap_or(&[])).map(|(h, _)| h);
-    let left = hand(app, true);
-    let right = hand(app, false);
+    let quick: Vec<(&str, &str, usize)> = [("Head", "pose-pick-head", head), ("Left hand", "pose-pick-left-hand", hand(app, true)), ("Right hand", "pose-pick-right-hand", hand(app, false))]
+        .into_iter()
+        .filter_map(|(label, id, bone)| Some((label, id, bone?)))
+        .collect();
     let mut pick = None;
     controls::card(ui, "##pose-no-bone-card", controls::CardHead::new("Bone"), || {
         controls::note(ui, "Pick a bone on the character or in the list.", Some(theme::DIM));
+        if quick.is_empty() {
+            return;
+        }
         controls::action_group(ui, |g| {
-            for (label, id, bone) in [("Head", "pose-pick-head", head), ("Left hand", "pose-pick-left-hand", left), ("Right hand", "pose-pick-right-hand", right)] {
-                let off = bone.is_none().then_some("This skeleton has no such bone");
-                if g.action_off(label, id, off) {
-                    pick = bone;
+            for (label, id, bone) in &quick {
+                if g.action_off(label, id, None) {
+                    pick = Some(*bone);
                 }
             }
         });
@@ -124,7 +153,7 @@ fn limb_card(ui: &Ui, app: &mut App, node: usize) {
     let mut pin = None;
     let mut reach = false;
     controls::card(ui, "##pose-limb-card", controls::CardHead::new("Limb"), || {
-        let column = controls::field_column(ui, &[("Bones", ""), ("Pin", "")]);
+        let column = controls::field_column(ui, &[("Bones", ""), ("Pin", ""), ("IK", "")]);
         controls::fact_row(ui, "Bones", "", &chain, column, None);
         controls::field_row(ui, "Pin", "", column, |_| {
             let mut on = pinned;
@@ -133,12 +162,14 @@ fn limb_card(ui: &Ui, app: &mut App, node: usize) {
             }
             ui.set_item_tooltip(keys::tip(&format!("Keep {end} where it is while the body moves"), "pin"));
         });
-        controls::action_row(ui, column, |g| {
-            if g.ghost("Reach with IK", "pose-limb-ik") {
-                reach = true;
+        controls::field_row(ui, "IK", "", column, |_| {
+            let on_it = app.pose.tool == Tool::Move && app.pose.selected == Some(l.end);
+            let off = on_it.then_some("The Move tool is on it: drag its handle on the stage");
+            reach = controls::action_off(ui, &format!("Drag {end}"), "pose-limb-ik", off);
+            if !on_it {
+                ui.set_item_tooltip(keys::tip(&format!("The Move tool on {end}: drag it and the limb follows"), "move"));
             }
         });
-        ui.set_item_tooltip(keys::tip(&format!("The Move tool on {end}: drag it and the limb follows"), "move"));
     });
     if let Some(on) = pin {
         let r = app.pose_pin(l.end, on).map(|on| if on { format!("{end} is pinned") } else { format!("{end} is free") }).map_err(|e| e.to_string());
@@ -167,9 +198,13 @@ fn whole_pose(ui: &Ui, app: &mut App) {
             if g.action_off("Reset pose", "pose-whole-reset", rest) {
                 act = Some(0);
             }
+            if rest.is_none() {
+                ui.set_item_tooltip(keys::tip("Every bone back to the model's rest pose, one step", "reset_pose"));
+            }
             if g.action_off("Mirror pose", "pose-whole-mirror", None) {
                 act = Some(1);
             }
+            ui.set_item_tooltip(keys::tip("Swap the pose left for right across the character's middle", "mirror_pose"));
         });
     });
     match act {

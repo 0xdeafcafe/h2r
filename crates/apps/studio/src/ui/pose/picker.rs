@@ -54,10 +54,10 @@ pub(super) fn catalog_list(ui: &Ui, app: &mut App, query: &str, height: f32, id:
     picked
 }
 
-/// Put a picked character on the page and say how it went.
+/// Put a picked character on the page. The head and the Character card
+/// name it, so the stat line keeps only a failure.
 pub(super) fn pick_character(app: &mut App, map: &str, object: TagId) {
-    let r = app.pose_pick(map, object).map(|c| format!("{} is on the page", c.name)).map_err(|e| e.to_string());
-    said(app, r);
+    app.pose.said = app.pose_pick(map, object).err().map(|e| Err(e.to_string()));
 }
 
 /// The picker: a search, then every map's posable objects by map
@@ -69,9 +69,9 @@ pub(super) fn characters_dialog(ui: &Ui, app: &mut App) {
     controls::dialog(ui, CHARACTERS, &mut want, [440.0, 320.0], [640.0, 680.0], || {
         let width = ui.content_region_avail()[0];
         theme::search(ui, "pose-character-search", "Search characters", &mut query, width);
-        let height = (ui.content_region_avail()[1] - theme::control_h() - 8.0).max(160.0);
+        let height = ui.content_region_avail()[1].max(160.0);
         picked = catalog_list(ui, app, &query, height, "pose-character");
-        controls::ghost(ui, "Close", "pose-character-close")
+        false
     });
     app.pose.characters.open = want;
     app.pose.characters.query = query;
@@ -96,7 +96,7 @@ pub(super) fn sounds_dialog(ui: &Ui, app: &mut App) {
             Some(Ok(rows)) => rows.as_slice(),
             Some(Err(why)) => {
                 crate::ui::states::empty(ui, why);
-                return controls::ghost(ui, "Close", "pose-sound-close");
+                return false;
             }
             None => &[],
         };
@@ -126,7 +126,7 @@ pub(super) fn sounds_dialog(ui: &Ui, app: &mut App) {
                 }
             }
         });
-        controls::ghost(ui, "Close", "pose-sound-close")
+        false
     });
     let picker = &mut app.pose.sounds;
     picker.open = want;
