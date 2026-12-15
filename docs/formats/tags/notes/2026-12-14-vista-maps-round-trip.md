@@ -1,6 +1,6 @@
 # Vista maps: round trip, and against the Xbox tag store
 
-Date: 2026-12-14. Commit: `4fb63be26a` (tests in `crates/formats/pc-tags/src/disc_tests.rs`).
+Date: 2026-12-14. Commit: `4fb63be26a` (tests in `crates/formats/vista-mcc-tags/src/disc_tests.rs`).
 Maps: the three Halo 2 Vista maps of `disc/h2pc/` (`mainmenu`, and the two
 multiplayer maps Vista added), read only. Store: the owner's installed Xbox
 tag store (`<data>/tags`, 39 maps), read only.
@@ -8,11 +8,11 @@ tag store (`<data>/tags`, 39 maps), read only.
 Reproduce:
 
 ```sh
-NEXTEST_SUCCESS_OUTPUT=immediate H2_PC_MAPS=disc/h2pc H2_TAGS="<data>/tags" \
-  scripts/agent-build cargo xtask test -p pc-tags --disc -E 'test(the_owners)'
+NEXTEST_SUCCESS_OUTPUT=immediate H2_VISTA_MAPS=disc/h2pc H2_TAGS="<data>/tags" \
+  scripts/agent-build cargo xtask test -p vista-mcc-tags --disc -E 'test(the_owners)'
 ```
 
-The page these results support is [pc-layouts.md](../pc-layouts.md).
+The page these results support is [vista-mcc-layouts.md](../vista-mcc-layouts.md).
 
 ## Laid out again
 
@@ -29,9 +29,9 @@ Three things the first runs showed, all in the code since:
 
 | Finding | Where |
 |---|---|
-| The main menu names its own resources with selector 1, so a rebuilt shared cache copies them in and writes its own selector | `lay.rs` `raw_ref`, `map-pc/src/build.rs` `raw` |
+| The main menu names its own resources with selector 1, so a rebuilt shared cache copies them in and writes its own selector | `lay.rs` `raw_ref`, `vista-mcc-map/src/build.rs` `raw` |
 | `matg` locale pointers carry a selector on Vista; their lengths come from the locale descriptors | `source.rs` `raw` |
-| Animation data is 16-byte aligned (as the [jmad note](2026-12-14-jmad-pc-form.md) counted) | `edits.txt`, `replace vista jmad` |
+| Animation data is 16-byte aligned (as the [jmad note](2026-12-14-jmad-vista-mcc-form.md) counted) | `edits.txt`, `replace vista jmad` |
 
 ## To the Xbox layout and back
 
@@ -110,5 +110,5 @@ Reading:
 | All or nearly all the same (`sily` to `coll`) | the copy groups convert exactly on real tags |
 | `bitm`, `mode`, `unic` same shape | the layout holds; the bytes that differ are sizes, offsets and formats of the platform's resources |
 | `shad` and `stem` other shape for half | Vista's templates and the shaders compiled against them are other data, not a layout change: an import cannot keep a Vista `shad`'s compiled part with an Xbox template |
-| `jmad` other shape | not explained: the Xbox form `pc_anim::from_pc` makes groups animations its own way, so a different node list is expected, but the content has not been compared |
+| `jmad` other shape | not explained: the Xbox form `vista_mcc_anim::from_vista_mcc` makes groups animations its own way, so a different node list is expected, but the content has not been compared |
 | `wgit`, `skin`, the single tags | the main menu's screens and globals differ between the games |

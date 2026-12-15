@@ -1,0 +1,123 @@
+{
+  "epochs": 600,
+  "evaluation": "Hold out each entire map. Refit both predictors on remaining maps with fixed settings. The baseline uses the training hit rate by nearest ray bin [0,1), [1,2), [2,4), [4,8), [8,16], or neither within 16 wu. Empty bins use the training prior. Brier scores average equally over maps. Negative delta favours the network. Nearby observations are correlated and cover does not establish indoor status or accessibility.",
+  "horizon_wu": 16,
+  "initial_rate": 0.35,
+  "inputs": [
+    "narrow",
+    "broad"
+  ],
+  "layers": [
+    2,
+    6,
+    1
+  ],
+  "maps": {
+    "ascension": 128,
+    "headlong": 128,
+    "lockout": 97,
+    "midship": 116,
+    "waterworks": 128,
+    "zanzibar": 128
+  },
+  "measurement": "Two opposing horizontal collision rays from 0.6 wu above a drawn floor candidate. Sort shortest first and cap each distance at 16 wu, replacing misses with 16. Transform each d to 2*log1p(d)/log1p(16)-1. Target is an upward collision hit within 16 wu of the floor. No faction, map, or ceiling distance enters inference.",
+  "rows": 725,
+  "schema": "incursion-local-cover-v1",
+  "seed": 21477,
+  "sha256": "54facbcd415c800ae52e6f5d75336815d465e281a2a4489c59892d34b5156ace",
+  "training": "Hidden tanh and sigmoid output with trailing biases. Full-batch binary cross entropy. Equal weight per map and per row within each map. L2 penalty on non-bias weights. Rate = initial_rate / (1 + step/epochs), starting at step zero. Final weights use all maps.",
+  "validation": {
+    "brier": 0.24013866956275817,
+    "brier_delta": -0.02419658157206675,
+    "clearance_only_brier": 0.2643352511348249,
+    "folds": {
+      "ascension": {
+        "brier": 0.2940601848633456,
+        "brier_delta": -0.034055906965255844,
+        "clearance_only_brier": 0.32811609182860146,
+        "hits": 24,
+        "rows": 128
+      },
+      "headlong": {
+        "brier": 0.2689859925718976,
+        "brier_delta": -0.01106948172112121,
+        "clearance_only_brier": 0.2800554742930188,
+        "hits": 14,
+        "rows": 128
+      },
+      "lockout": {
+        "brier": 0.2909035809685259,
+        "brier_delta": 0.0025630466133947927,
+        "clearance_only_brier": 0.28834053435513113,
+        "hits": 91,
+        "rows": 97
+      },
+      "midship": {
+        "brier": 0.1940477024721971,
+        "brier_delta": -0.029917753555301935,
+        "clearance_only_brier": 0.22396545602749904,
+        "hits": 114,
+        "rows": 116
+      },
+      "waterworks": {
+        "brier": 0.19620950793194256,
+        "brier_delta": -0.040872239016744666,
+        "clearance_only_brier": 0.23708174694868722,
+        "hits": 35,
+        "rows": 128
+      },
+      "zanzibar": {
+        "brier": 0.19662504856863997,
+        "brier_delta": -0.031827154787372025,
+        "clearance_only_brier": 0.228452203356012,
+        "hits": 66,
+        "rows": 128
+      }
+    },
+    "maps": 6
+  },
+  "weight_decay": 0.003,
+  "weights": {
+    "Hidden": [
+      [
+        -0.6459596077882456,
+        0.18196333407686982,
+        0.07654167353324627
+      ],
+      [
+        -0.17626104755376387,
+        0.5810273220277973,
+        -0.17613553995927167
+      ],
+      [
+        0.45665149550350714,
+        0.12267851241900711,
+        -0.08946871746663677
+      ],
+      [
+        -0.16345494537315972,
+        -0.04079981138896504,
+        0.024053826965015866
+      ],
+      [
+        0.36391099599654514,
+        0.5808034283425089,
+        -0.31431284481867333
+      ],
+      [
+        -1.0798771243816805,
+        -0.6420507115729197,
+        -0.19702738713754045
+      ]
+    ],
+    "Readout": [
+      0.3765015435774171,
+      -0.20822253533005644,
+      -0.4631282968780284,
+      0.13773530136127204,
+      -0.7469724119144096,
+      1.0368918224169215,
+      0.3871887499764306
+    ]
+  }
+}

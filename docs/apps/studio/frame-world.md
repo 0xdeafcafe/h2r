@@ -50,7 +50,10 @@ own camera sample.
 
 Until the first frame on the open level, the canvas shows the
 [loading and recovery screen](game-view.md#the-worlds-loading-and-recovery-screen)
-or the reason the picture is elsewhere (`PlayUi::world_note`).
+or the reason the picture is elsewhere (`PlayUi::world_note`). The World is
+never blank: every state below draws the game's picture, one loading line
+or a card with the one way forward, and a card offers no button that
+cannot work.
 `world.get` and the `world` field of `view.stats` report the source and
 reason; `game.status`' `recovery` reports the screen and `world` the phase, map, attempt, host and reason.
 
@@ -62,6 +65,29 @@ reason; `game.status`' `recovery` reports the screen and `world` the phase, map,
 | Crashed, lost, failed, level not loaded or stopped | why, the code or signal; one primary action for the state (**Reconnect now**, **Reload level**, **Restart game**, **Start live view**), **Stop** while something runs, and **More** with the other way out, **Copy details**, **Open log** and **Open crash report**; the log's last lines and the crash report's frames under **Technical details**. The screen scrolls inside the World at any size |
 | Connected on another level | **Open in Studio** opens the running game's level in the editor |
 | Game window open | **Snap back** returns the picture to the dock |
+| A Halo 1 map read from its source | a card naming the map and the way to its live view ([below](#a-halo-1-map-read-from-its-source)) |
+| No level the game can run, and no Halo 1 map | **No level to show**, no button |
+| `world.source` set to `draft` (tests) | **The World is set to draft**; **Show the game** asks for the game again |
+
+### A Halo 1 map read from its source
+
+A Halo 1 map opened from a disc or folder is read only: Studio reads its
+geometry and placements to look at (the Outliner's **Halo 1: read only**),
+and the game cannot run it. The game plays the level imported into the tag
+store (`halo1_<map>`, [imports.md](imports.md)), so the World offers that
+level (`App::halo1_way`, `ui::play::no_level_card`):
+
+| The store and the content folder | The card's action |
+|---|---|
+| The store holds the level | **Open imported level** opens it (`Action::OpenStoreLevel`), and the live view starts on it |
+| A conversion runs | **Show Imports** shows it in the drawer |
+| A Halo 1 source in the content folder holds the map | **Import Halo 1** converts it (`App::imports_convert`) and shows Imports |
+| No source in the content folder holds it | the card says where the disc goes, with no button |
+
+`world.get`'s `halo1` reports the map and the way (`open`, `importing`,
+`import`, `no_source`), and its `why` says the live view plays the imported
+level. Tests: `studio::headless::tests::an_open_halo1_map_draws_a_card_in_the_world`,
+`studio::app::tests::a_halo1_map_names_the_way_to_its_live_view`.
 
 ### World never closes
 

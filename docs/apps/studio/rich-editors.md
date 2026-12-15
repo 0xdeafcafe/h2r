@@ -128,9 +128,11 @@ rule:
 
 ### Colours
 
-Every colour field shows a swatch and its stored values. Float
-channels are labelled **R**, **G**, **B**, and **A** when present.
-Packed values are shown in hex. Click the swatch to open the picker,
+Every colour field is an M control: a swatch, its hex (`#rrggbb`, or
+`#aarrggbb` for a form with alpha) and, for a form with alpha, the alpha
+in a box of its own (`fields::colour::row_parts`). An HDR colour's
+multiplier (`×2.50`) sits in the row's unit column. Click the swatch or
+the hex to open the picker,
 which has a saturation and value square, a hue bar, an alpha bar over
 a checkerboard when the field has alpha, RGB, HSV and hex entry, the
 original and current values as `#aarrggbb`. **Set hex** or Enter applies
@@ -215,9 +217,16 @@ rest colour is a packed schema word at `hudg +0xa4`.
 
 ### Curves (function data)
 
-**What the user does.** A function field shows a small plot of its curve.
-The dialog shows the plot large with the input along the bottom, the
-output range at the side, both sets when the function is ranged and a
+**What the user does.** A function field's row shows a 96 pt sparkline
+of its curve and a well with its type and output range (`Transition ·
+0.00 to 1.00`); a click on either opens the editor. On a tag's page the
+editor is a panel beside the form, never over the fields that feed it:
+in the aside, or in the drawer on a page under 1100 pt
+(`fields::curve::panel`); elsewhere it is a dialog. Its title names the
+owning element and the field (`parts[1] › Falloff`). The plot takes the
+panel's width less its measured tick labels, with the input named along
+the bottom, the output named at the side, a readout of the input and
+output under the pointer, both sets when the function is ranged and a
 slider for the range input that blends them. The type is a row that opens
 a picker (Constant, Transition, Periodic, Linear, Linear key, Spline,
 Spline 2, Exponent). Each type has its own handles: end values and the

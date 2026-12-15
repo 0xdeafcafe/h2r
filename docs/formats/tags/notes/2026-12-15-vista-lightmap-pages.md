@@ -16,10 +16,10 @@ the element (format `+0xc`, flags `+0xe`, levels `+0x14`) and, on Vista,
 inflates LOD 0 and compares every texel with the palette the render infos
 pair the page with. Each texel's nearest entry is the least squared
 distance over red, green and blue. These results support
-[pc-bitmaps.md](../pc-bitmaps.md#lightmap-pages).
+[vista-mcc-bitmaps.md](../vista-mcc-bitmaps.md#lightmap-pages).
 
-`the_owners_lightmap_pages_become_p8` (`crates/formats/pc-tags/src/disc_tests.rs`,
-`H2_PC_MAPS`) runs the import's conversion of the same pages.
+`the_owners_lightmap_pages_become_p8` (`crates/formats/vista-mcc-tags/src/disc_tests.rs`,
+`H2_VISTA_MAPS`) runs the import's conversion of the same pages.
 
 ## What each `ltmp` holds
 

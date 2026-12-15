@@ -258,6 +258,7 @@ fn discretionary(place: &Place, old: [f32; 3], pos: [f32; 3], status: &Value) ->
 
 #[derive(Default)]
 pub(super) struct Director {
+    pub menu: super::MenuOptions,
     pub history: Vec<Design>,
     evidence: Evidence,
     last: Option<(Signals, u64)>,
@@ -267,6 +268,13 @@ pub(super) struct Director {
 }
 
 impl Director {
+    pub fn new(menu: super::MenuOptions) -> Self {
+        Self {
+            menu,
+            ..Self::default()
+        }
+    }
+
     pub fn sample(
         &mut self,
         place: &Place,
@@ -319,12 +327,13 @@ impl Director {
             return None;
         }
         let index = self.history.len() as u32 + 1;
-        Some(policy::propose(
+        Some(policy::propose_with_menu(
             seed,
             index,
             signals,
             &self.history,
             self.attempt,
+            self.menu,
         ))
     }
 

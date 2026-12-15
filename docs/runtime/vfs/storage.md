@@ -95,6 +95,7 @@ Other waste goes where it is made, not in the sweep:
 | the `.tmp` of a texture pack, water pack or lightmap bundle whose write or rename failed | at once | `level_packs::write_whole` |
 | a Halo 3 level's `<data>/materials/<map>-bsp<N>/` and `<map>-source-bsp<N>/` folders its last complete import did not write | after that import ([import.md](../../games/h3/import.md), "Stale BSP folders") | `h3_import::h3_store_bsp_dirs` |
 | the old converter's `<data>/campaigns/halo1/<level>.map` and `h2/<level>.map` | after a Halo 1 store import, for each campaign level the store holds ([asset-store.md](../../games/h1/asset-store.md), "Import CLI") | `cmd_h1::h1_store_import::drop_converted_maps` |
+| a Halo 1 or Halo 3 tag variant (`<key>~<hash>`) no level entry and no current index line names, and a `<name>.tmp<n>` a stopped store write left under `<data>/tags/tags/<game>/` or `<data>/tags/<game>/` | after each import's last commit, once an hour old ([asset-store.md](../../games/h1/asset-store.md), "Superseded versions") | `h1_store::Store::sweep` |
 
 #### The packages cache
 
@@ -357,6 +358,14 @@ layer when `H2_MAP_DIR` names a directory. A writable full host can also
 attach an editor override to its mounted DVD on the first file reload.
 Both use the existing drive links and open-file table.
 See `crates/extensions/game-core/src/map_override.rs`.
+
+The Incursion starter occupies the DVD's `coagulation.map` slot with an
+`incursion` header. At startup telemetry verifies the active slot against
+that header. A bound editor reload retains its own source.
+
+When the path is missing, native readers and telemetry check the starter's
+known DVD slot for a matching header before listing the directory. This
+avoids preparing unrelated sandbox images during directory enumeration.
 
 - Only names exactly one level under `maps` ending in `.map` are
   overridden, and only ones the disc has: a new name stays missing,

@@ -196,7 +196,7 @@ Halo 2 has no DXN or CTX1, so a normal map is A8R8G8B8 with x red, y green, unit
 
 ## Store
 
-`h3_assets::store::to_store` converts one `bitm` of a `MapSet` and puts it as `halo3\<path>.bitm` (lower case) through a `Sink` (`MemorySink` in tests). `put_converted` builds with `Built::new_in(Game::Halo3, ..)`, so `Built::templates` is empty. The real sink is `h3_store_import::StoreSink` (`Store::put_built` on `Store::open_game(Game::Halo3, ..)`; [import.md](import.md), "Import CLI"); the `Source` is `SourceKind::Disc`, the map's stem, `LevelKind::Multiplayer`.
+`h3_assets::store::to_store` converts one `bitm` of a `MapSet` and puts it. Its halves are `read_bitmap`, which reads the tag and inflates each image's pages on the map's thread (`h3_map::bitmap::fetch_levels`), and `ReadBitmap::convert`, which untiles and converts with no map, so the import converts a map's bitmaps on one worker per core and puts them in tag order. It puts the tag as `halo3\<path>.bitm` (lower case) through a `Sink` (`MemorySink` in tests). `ReadBitmap::convert` and `put_converted` build with `Built::new_in(Game::Halo3, ..)`, so `Built::templates` is empty. The real sink is `h3_store_import::StoreSink` (`Store::put_built` on `Store::open_game(Game::Halo3, ..)`; [import.md](import.md), "Import CLI"); the `Source` is `SourceKind::Disc`, the map's stem, `LevelKind::Multiplayer`. A bitmap an earlier import of the same disc converted is put from the bitmap memo instead ([import.md](import.md), "Sound and bitmap memos").
 
 ## Evidence
 

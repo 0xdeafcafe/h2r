@@ -54,6 +54,7 @@ game keys. The module inside is plain: `h1_render::world`, never
 | `<game>-sim` | Ported simulation (movement, physics, AI) behind the engine's sim seams | engine |
 | `<game>-render` | Shader families, frame stages and lighting behind the engine's render seams | engine |
 | `<game>-runtime` | In-game hooks, script builtins, settings rows, HUD | extensions |
+| `<game>-game` | The game's manifest: its key, name and answer to every capability ([game-capabilities.md](game-capabilities.md)); the one role Halo 2 has (`h2-game`) | engine |
 | `<game>-cli` | The `h2 <game>` commands | apps |
 
 Add a role only when none of these fits, and add it to this table.
@@ -104,6 +105,8 @@ The sketch is the shape. As built, `h1_render::register()` and `h3_render::regis
 | `engine` | `render::level_light::Footprint` supplies extra lightmap sample offsets in units of bounding radius. `h1-render` registers the four scenery offsets for converted levels. | none |
 | `hud-kit-core` | `damage_glow::DefaultGlow`, `register_default` and `default_for` (built: `h3-render` registers `Halo3Glow`, which claims its HUD's damage marker and lends Halo 3's slow bullet response to a hit whose effect has none, [hud.md](../games/h3/hud.md#damage-glow)) | none |
 | `engine` | `render::live_cubes::LiveCubeLevel`: which levels' objects read the live probe for their cubes (built; `h1-render` claims by the `ltmp` marker; it sits in `engine` because `native-render` is guest-free); `render::level_light::LevelObjectLight`: a level that lights its objects itself, whose light the record refresh writes over Halo 2's build for the body's sphere (built; `h3-render` answers from its probes while a Halo 3 level is installed) | none |
+
+Which game answers which capability, and the one router a seam's steps sit behind, is [game-capabilities.md](game-capabilities.md).
 
 When a seam you need does not exist yet, add it to the engine crate in
 this shape, in the same branch as the first game code behind it, and add

@@ -131,6 +131,28 @@ The main file of a key is the first disc map's copy under the first converter th
 
 A level's own scenario, BSPs and lightmaps are never the disc's. The main file is no stand-in for what the disc's levels read: it can be an older converter's copy, such as a grenade's `jpt!` without the Halo 1 format marker, whose explosion does no damage. Evidence: [note](notes/2026-12-07-halo-pc-disc-copies.md).
 
+### Superseded versions
+
+Each converter bump that changes a key's bytes stores the new copy as a
+variant (`<key>~<hash>`) beside the old ones. After its last commit, every
+Halo 1 and Halo 3 import sweeps its game's store (`Store::sweep`,
+`crates/games/h1-store/src/store/sweep.rs`), with each removal named in
+one line on the console.
+
+| File | Kept while | Removed |
+|---|---|---|
+| a key's main file | always: a level reads the main file of every key its entry names no variant for | never |
+| a variant | a level entry of any game names it, or it is the copy of its key's newest line of that source kind (the "latest disc line" above), or a map's newest line for the key names it | when every map whose line names it put the key again under a newer converter; its index lines go with it, written before the file |
+| a variant no index line names | | a run stopped between the file and its commit left it |
+| `<name>.tmp<n>` under `tags/<game>/` or `<game>/` | | a write stopped before its rename left it |
+
+A file written in the last hour (`SWEEP_GRACE`) stays: another import's
+files are not yet in the index it reads. When no variant file on disk
+matches a variant the index names, nothing is removed. The raw resources
+a removed variant named stay under `raw/` until a raw prune (Studio's
+`workspace.prune`, or the one after an extraction; [tag-repo.md](../../formats/tags/tag-repo.md),
+"Pruning raw resources"). The old main file beside a newer variant stays.
+
 ## Conversion memo
 
 A shader or an object met in several maps is converted once. Before
@@ -494,12 +516,13 @@ h2 tags build <store> <scenario> --sandbox <id> [--sandboxes DIR] --out <map>   
 | output, PC and CE maps | a `resource references:` line per map (the count resolved from each resource map and text donor, and how many did not resolve) in the log; each unresolved reference is named in the notes at the end |
 | needs | Halo 2 extracted to the store first (`extract.toml`); otherwise the import says so and stops. `--no-halo2-check` imports anyway and lists no level |
 | `--disc` | the Halo 2 disc used for campaign conversion and menu pictures. The default is `$H2_DISC`, then `halo2.iso` beside the Halo 1 disc, then `disc/halo2.iso`. Multiplayer conversion reads its Halo 2 dependencies from the extracted store |
-| rerun | a source whose SHA-256 is in `sources.txt` under the current converters' version (`halo1/converter`, recorded by a run without `--only`) is skipped, unless its level is unlisted and refused for no error of its own; `--force` converts all, drops errors of older converters ("Sources and dedup") and empties the memo ("Conversion memo") |
+| rerun | a source whose SHA-256 is in `sources.txt` under the current converters' version (`halo1/converter`) is skipped. A run under a new version empties `sources.txt` and records the version as it starts (`Store::forget_sources`), and each source is recorded as it finishes (`Store::add_source`), so a run stopped part way keeps the sources it finished. A done source converts again when its level is unlisted and refused for no error of its own; `--force` converts all, drops errors of older converters ("Sources and dedup") and empties the memo ("Conversion memo") |
 | output | `crates/games/h1-import/src/console.rs`, in the shape of the Halo 3 import's console ([h3/import.md](../h3/import.md), "Console and log"). One short line per source while it runs: `<stem>: <n> s, new <n>, reused <n>, <n> error(s); level imported` (or `level NOT listed (<n> error(s))`, or `imported already`). After the sources: the notes (each line a source said, a line said by several printed once as `... (<n> maps)`, such as an unresolved `loc.map` text tag; the level's errors; at most 40 lines), then the timing block (seconds per step, store commit, total). `<data>/tags/halo1/import.log` has every line of the run under `== <stem> ==`, and for each source the long line (keys new, reused, variant, skipped for the disc's) and a stages line: each step's (assets, objects, level) wall time, keys, and memo hits, misses and tags with no fingerprint. A run replaces the log |
 | `--verify-memo` | each memo hit is converted too and compared; a difference is printed as `memo mismatch:` with the map, tag and first differing key, and the exit is non-zero ("Conversion memo") |
 | weapon glyphs | every source opened has its weapons drawn into `<data>/h1/weapon-glyphs.h1wg` when the set lacks them (`h1_assets::glyphs`; [button-icons.md](../../platform/input/button-icons.md), "Halo 1 weapon glyphs") |
 | cards | each listed level's menu picture is rendered after the import ([level-cards.md](level-cards.md)); no GPU adapter fails naming it. `--no-cards` skips it |
 | old converted maps | after a run that writes (not `--dry-run`), each campaign level the store holds loses the old converter's `<data>/campaigns/halo1/<level>.map` and `h2/<level>.map` (`h1_store_import::drop_converted_maps`), each named on the console: the game takes the level from the store, and Live art its card. `campaign.toml`, `cards/`, `*.hud.toml`, `import.stamp` and `import-timing.txt` stay |
+| superseded versions | after the store's last commit, the variants no level and no current index line names and the temporary files of stopped writes go (`Store::sweep`, "Superseded versions"), counted in one `store: removed ...` line |
 | exit | non-zero when any level is not listed |
 
 `h1_import::import::prefetch` uses `h1_import::workers::ordered` to read, hash

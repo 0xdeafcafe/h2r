@@ -1,4 +1,4 @@
-# Studio design standards
+| Column | The work area less 24 pt each side, at most 1400 pt, centred; 28 pt between blocks, growing to 52 pt on a tall page (`welcome::tallness`) | `HOME_MARGIN`, `HOME_MAX_W`, `HOME_GAP`, `HOME_GAP_TALL`, `HOME_TALL` |# Studio design standards
 
 ## References
 
@@ -168,6 +168,29 @@ narrow (260 pt)
 | Commands | `controls::action_row` | From the value column, wrapping back to it; from the left edge where the value column has no room |
 | State | `controls::view_state`, `ViewState` | See below |
 
+### The Sheet row
+
+A data view that shows named values, the tag form first, lays each one out
+on one grid (`ui/controls/sheet.rs`, drawn by `fields::Cx::label` and
+`Cx::tail`):
+
+```
+▌ │ Label .............. ? │ control  S 96 · M 208 · L fill │ unit 48 │ ⋯ 24
+```
+
+| Part | Rule |
+|---|---|
+| Change bar | 2 pt at the row's left, its full height: amber for Unsaved (the draft differs from Saved), accent for Edited (a package changes it), amber for a choice value nothing names; none otherwise. `tag.fields` answers the same `mark` |
+| Label | A fixed column: 200 pt on a page, 180 on a page under 1100 pt, 132 in a side panel (440 pt or narrower). A longer label is cut at its end, whole on hover; never wrapped beside its control |
+| `?` | At the label column's right edge while the row is under the pointer or selected. Hover shows the field's help, storage and range, path, offset and length, its Disc and Saved values and an eye where the preview reads the field; a click pins it |
+| Control | One x for every control of a width class: S (96: a number), M (208: a choice, a name, a colour, a vector's three 64 pt boxes, a range), L (the rest of the row: a reference, a switches well, a curve). A row with less than an S beside its label puts its control under the label, and a side panel always puts an L there; the label then wraps |
+| Unit | A column of its own after the control (48 pt, 32 in a side panel), faint, so numbers align whatever their unit. An HDR colour's multiplier sits there |
+| `⋯` | The row menu at the right edge, on hover: Copy value, Copy path, copy and paste fields, Reset to saved, Reset to disc, View as (a float run), Show in Bytes. A right-click on the label opens it too |
+| Notes | Under the control, from its x: a refused input in the error tone, a reversed range in amber. Each row is one group, so the next row starts under its tallest part at any scale |
+
+A section head is one centre line: the title in the medium font, a
+hairline, the faint count and `⋯` (**Copy section**) at the right.
+
 ### The write chip
 
 A page that writes has one write chip in its header, first among its
@@ -200,6 +223,7 @@ reason.
 | `Failed` | A band above what still shows: red rail and glyph on the soft red fill, the cause and an action |
 | `Offline`, `Stale` | The same band in amber |
 | `ReadOnly` | The same band in blue |
+| Notice | `controls::notice`: the same blue band under a glyph of its own, for something to know rather than something wrong (Get Started's safe start, recovered text, the install) |
 
 A band's action sits at its right while its text keeps 180 pt, else under
 the text.
@@ -225,6 +249,48 @@ visible.
 | A value cut with an ellipsis | `fact_row`, which wraps |
 | **Error** in red with no cause or next step | `view_state` with the cause and an action, or `field_note` under the field |
 | A **Saved** word or badge of the view's own | The header's write chip |
+
+## Drawer panels
+
+The six drawer panels (Console, Problems, Jobs, Pending edits, Imports,
+Review) share one shape, built from `ui/controls/drawer.rs`. A panel
+draws a head, then a body of rows under section heads, or its one empty
+state.
+
+```text
+⚠ Problems (3)  3 errors          [All 4|Checks 1|UI 3|HUD 0]          Notes ◯  [↻ Check]
+──────────────────────────────────────────────────────────────────────────────────────────
+ Checks 1 ─────────────────────────────────────────────────────────────────────────────
+▌⚠  Image missing                                                        UI · screen/0
+ ▸ ⚠  Bitmap too large                                       Checks · 4 occurrences
+    ✓  Sierra 117                                     Done · 1:01   [☑] [maps: 1] [Revert]
+```
+
+| Part | Call | Rule |
+|---|---|---|
+| Mark | `drawer::mark` | The panel's glyph, count and the count's tone. The footer tab and the head both read it, so they never disagree |
+| Head | `drawer::head` | The mark's glyph in the accent, the title in Medium, the count in the footer's pill. Then, in reading order, the summary, the filter, a search; the commands end at the right edge. A part that does not fit starts a line of its own. `Head::end` rules the head off across the pane |
+| Summary | `Head::summary` | Passive counts, dot separated, each in its tone (`3 errors · 1 warning`) |
+| Filter | `Head::filter` | One well of text segments, the current one raised, each with its row count. Segments that do not fit become a menu (**Source: UI 3 ▾**). Segment ids are `{id}-{i}` |
+| Commands | `Head::actions`, `Act` | Buttons, switches and passive notes at the right edge. One primary at most |
+| Section | `drawer::section` | A row-high head inside the body: the title in Medium dim, the faint count, a hairline |
+| Row | `drawer::Row` | `row_h` high, square, the control inset. A glyph in its tone, the title (cut, whole on hover), a faint detail at the right. Hover fill under the pointer; selected is the select fill with a 2 pt accent rule at the left. A row that folds others has a chevron; the rows it folds are indented one glyph column. A running job's row sweeps a 2 pt bar along its foot |
+| Row controls | `Row::trailing`, `RowHit::trailing`, `RowHit::end` | A row's own controls (a switch, **Revert**, **Review**) sit at its right in room the row leaves; the row's hover covers them |
+| Empty | `drawer::empty` | One state for the panel, centred in the body: glyph, bold title, a dim hint naming the next step and at most one button |
+
+| Pattern | Rule | Examples |
+|---|---|---|
+| Two panes side by side | Both heads share a height, so their rules line up. The second pane's head may be bare: no title, only its filter | Console's Log and Terminal |
+| A list and its item | The list's rows on the left and the item beside them where the item is a glance. Where the item is a page of its own, it takes the panel's place under a head whose **‹ Maps** goes back | Review and Jobs; Imports |
+| One Copy | A log has one Copy button at the head's right: **Copy 3 lines** while lines are picked, else **Copy all**. Its right edge stays put as its words change. A click on the one row picked, or Escape, lets the pick go | Log, a job's output |
+| Rows touch | Log rows have no gap between them, so a picked run is one band | Log, a job's output |
+
+The footer's tab for an open panel has the accent glyph, the Medium label
+and the accent underline; its count is the head's pill. Code:
+`ui/frame/footer.rs`, `ui/problems.rs`, `ui/review.rs`, `ui/console.rs`,
+`ui/console/jobs.rs`, `ui/console/log.rs`, `ui/patches.rs`,
+`ui/play.rs` (`patches_window`), `ui/imports_panel.rs`, `ui.rs`
+(`log_window`).
 
 ## Toolbar controls
 
@@ -295,7 +361,8 @@ Placement glyphs use their marker family’s colour from `crates/formats/game-ma
 | Scenario tags | The group header carries the type glyph, name and count. Rows show the tag name and size. Keep filter chips on one line with a searchable **+N** picker. Narrow columns keep scope on the hover card so the name stays readable |
 | Scalar | Align label, unit and value across rows. The label carries the schema help as its tooltip; the unit (**wu**, **deg**) shows once, faint, at the label column's end. A dim label is the map's value; an edited one is bright with an accent square that puts the map's value back. A selection that differs reads **Mixed**. See [Properties](editor-scenario.md#properties) |
 | Transform | Position and rotation each have three inline fields. Axis letters identify each component alongside its colour. Keep units outside editable numbers. A facing has a dial beside its number |
-| Reference | Show the type glyph and path. The path opens the picker. **Open** follows the target and **Clear** removes the reference. Keep read-only navigation available. Every reference row keeps the trailing menu's slot, so Open and Clear hold their columns whether set, cleared or off |
+| Reference | Show the type glyph and path. The path opens the picker. **Open** follows the target and **Clear** removes the reference. Keep read-only navigation available. Every reference row keeps the trailing menu's slot, so Open and Clear hold their columns whether set, cleared or off. A reserved zero reads `Unused (0)`, shown only, with no Clear; a tag the map lacks is a red well with its kind, id and **Copy** |
+| Tag fields | A tag element's fields are Sheet rows in the side-panel form ([The Sheet row](#the-sheet-row)): a 132 pt label column, S and M controls beside it while they fit, L controls under it |
 | Links | A name repeated in a list is shortened before its distinguishing note (the field). Identical links are one row with ×N. A group's total shows once, on its chip |
 | Block | A filled header names the list. An open element has a leading rail and a line naming the nested selection. Keep **Add**, **Insert**, **Duplicate** and the destination index in the block toolbar |
 | Tree state | Neutral label tints distinguish writable and read-only tags. Mark changed tags in text as well. The selected row retains its blue rule |
@@ -320,10 +387,11 @@ Every tool and editor page is built from the controls below
 
 **Exception: the Fields page.** A tag's raw **Fields** view keeps its
 dense rows of name and typed value with number boxes, as Guerilla and
-Bonobo lay tags out. Rule 1 covers every other page. Its rows are tight:
-a value's box is as wide as its type needs (a number 120 pt), the unit
-follows the box and the type is in the tooltip; one label column and one value
-column align the fields even on a wide page; an empty list is one quiet line, and three or more
+Bonobo lay tags out. Rule 1 covers every other page. Its rows are Sheet
+rows ([The Sheet row](#the-sheet-row)): a fixed label column with `?`,
+the control at its width class (a number 96 pt), the unit in its own
+column and the row menu at the right edge, so the controls of a width
+class start at one x on any page; an empty list is one quiet line, and three or more
 fold behind **Show empty (n)**; an open list has a strip of element
 chips whose menu inserts, copies, pastes, moves and deletes
 ([editor-tags.md](editor-tags.md), "The form").
@@ -416,6 +484,7 @@ view**, never a game, a test or a launch it was not asked for. Code:
 | A level opening, the live view starting | The footer shows `Opening <level>…` and **Cancel** after 750 ms of reading. The work area stays clear. Once the read finishes the World shows `Preparing the live view of <level>…` until the first frame ([loading.md](loading.md), "The World while a level loads"). The bar's link and the Game panel keep the same quiet line. No loading screen, percentage or engine map name (`mainmenu`) |
 | Play booting | The same quiet line; no loading screen. Stop returns the preview at once and the game stays loaded, paused |
 | It failed | A centred explanation with **Restart** in the empty World; the bar's link reads `Live view couldn't start` with why. With no `h2` binary found (`launch::NO_H2`) the one action is **Locate h2…** instead of **Restart** |
+| A Halo 1 map read from its disc | A card names the map, read only, and the way to a live view: **Open imported level**, **Import Halo 1** or **Show Imports** ([frame-world.md](frame-world.md#a-halo-1-map-read-from-its-source)); never **Enable Live World**, which cannot start on it |
 | Someone else's engine | Found but not paired, and said so: `Engine found · unpaired`, `Engine on <map> · unpaired`, `N engines found · unpaired` |
 | The live view on another level | `Live view of <map>` with **Open in Studio** |
 | Off | The session menu reads `No live view`. The empty canvas offers **Enable Live World** when automatic startup is off |
@@ -508,6 +577,23 @@ every `menu`, `drop_menu` and `status_menu` drawn meanwhile is a member.
 
 Menus outside a bar (inspector values, a panel's own dropdowns) are not
 members and keep click to open.
+
+## Get Started
+
+Home is the one page drawn to be looked at before it is worked in
+(`theme/welcome.rs`, [home.md](home.md#get-started)). It keeps the frame's
+surfaces and type and adds a picture, a poster and a tile; it never shows
+a lone glyph in place of a picture.
+
+| Part | Rule | Tokens |
+|---|---|---|
+| Column | The work area less 24 pt each side, at most 1400 pt, centred; 28 pt between blocks | `HOME_MARGIN`, `HOME_MAX_W`, `HOME_GAP` |
+| Hero | Square, full width. The level's picture full bleed (`welcome::cover`), darkened and softened (`welcome::backdrop`), under a scrim dark at the words' side, framed again at the right from 720 pt; else its poster. A 3 pt rail and the eyebrow in the poster's ink, the name in SemiBold 34, at most two lines each of name and description, the words at most 560 pt wide. One primary action | `HERO_*` |
+| Card | Whole rows only, at most two, with **More levels…** in the heading for the rest. A raised card with a 16:9 picture on top (at rest a step darker, whole under the pointer), its name in Medium and its line in caption. A caption pill on the picture says when; the open level has the accent border | `CARD_*` |
+| Poster | Lit top to deep foot of its tone, a sheen at the top left, a ring's arc, the kind's glyph at 26 % and the name in SemiBold 20 with a shadow. White on both its tones keeps 4.5:1 (the module's test holds it) | `POSTER_*`, `POSTER_NAME_SIZE` |
+| Tile | A raised card: a 34 pt badge of its accent at 16 % with the icon at 18 pt, the title in Medium, a chevron, what it opens in caption under them, and a wash of the accent at its top left. All tiles of a grid share the tallest's height, and a tile given less room ends its words with an ellipsis; the rows are as even as they fall (`welcome::balanced`) | `TILE_*`, `RIBBON_INKS` |
+| Heading | Tracked faint capitals in caption, then a hairline to the column's edge, or to a caption link in the accent at its end | `TRACKING` |
+| Notice | `controls::notice` above the hero, never amber body text | `INFO`, `INFO_SOFT` |
 
 ## Control states
 

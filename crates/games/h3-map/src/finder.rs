@@ -105,18 +105,30 @@ impl Finder for Halo3 {
         mode_of(map)
     }
 
-    /// The picture the import keeps (`<data>/tags/halo3/levels/<stem>/preview.jpg`),
-    /// else the one the disc carries for the map (`maps/info/<stem>.mapinfo`
-    /// names `maps/images/<name>.blf`, [`crate::level_info`]).
+    /// [`level_picture`] with the checkout's official pictures
+    /// ([`crate::level_info::FALLBACK_PICTURES`]).
     fn picture(&self, source: &Found, stem: &str, data: &std::path::Path) -> Option<Vec<u8>> {
-        let kept = data.join("tags").join("halo3").join("levels").join(stem).join("preview.jpg");
-        if let Ok(bytes) = std::fs::read(kept) {
-            return Some(bytes);
-        }
-        let open = || std::fs::File::open(&source.path).map(std::io::BufReader::new);
+        level_picture(source, stem, data, Path::new(crate::level_info::FALLBACK_PICTURES))
+    }
+}
+
+/// Level `stem`'s picture, best first: the one the import keeps
+/// (`<data>/tags/halo3/levels/<stem>/preview.jpg`), the one the disc
+/// carries for the map (`maps/info/<stem>.mapinfo` names
+/// `maps/images/<name>.blf`, [`crate::level_info`]), else the official
+/// picture in `fallback` ([`crate::level_info::fallback_picture`]): the DLC
+/// maps, whose loose files carry none.
+pub fn level_picture(source: &Found, stem: &str, data: &Path, fallback: &Path) -> Option<Vec<u8>> {
+    let kept = data.join("tags").join("halo3").join("levels").join(stem).join("preview.jpg");
+    if let Ok(bytes) = std::fs::read(kept) {
+        return Some(bytes);
+    }
+    let open = || std::fs::File::open(&source.path).map(std::io::BufReader::new);
+    let disc = || {
         let info = crate::level_info::read_info(open().ok()?, stem).ok()?;
         crate::level_info::read_picture(open().ok()?, &info).ok()
-    }
+    };
+    disc().or_else(|| crate::level_info::fallback_picture(fallback, stem))
 }
 
 #[cfg(test)]
@@ -146,16 +158,25 @@ mod tests {
     }
 
     #[test]
-    fn the_picture_is_the_imports_jpeg_else_the_discs_and_none_when_neither_reads() {
+    fn the_picture_is_the_imports_jpeg_else_the_discs_else_the_fallback() {
         let t = std::env::temp_dir().join(format!("h3-finder-picture-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&t);
+        let fallback = t.join("fallback");
         let src = Found { game: GAME, slug: "halo3", edition: "Xbox 360", path: t.join("not-a-disc.iso"), levels: Vec::new() };
-        assert_eq!(Halo3.picture(&src, "guardian", &t), None, "no import and no readable disc");
+        assert_eq!(level_picture(&src, "guardian", &t, &fallback), None, "no import, no readable disc, no fallback");
         let dir = t.join("tags").join("halo3").join("levels").join("guardian");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("preview.jpg"), [0xff, 0xd8, 0xff, 0xd9]).unwrap();
-        assert_eq!(Halo3.picture(&src, "guardian", &t), Some(vec![0xff, 0xd8, 0xff, 0xd9]));
-        assert_eq!(Halo3.picture(&src, "zanzibar", &t), None);
+        assert_eq!(level_picture(&src, "guardian", &t, &fallback), Some(vec![0xff, 0xd8, 0xff, 0xd9]));
+        assert_eq!(level_picture(&src, "zanzibar", &t, &fallback), None);
+        // A DLC map: a folder of loose maps, no `.blf`; the official picture.
+        let dlc = Found { game: GAME, slug: DLC_SLUG, edition: "Xbox 360 DLC", path: t.join("h3x"), levels: Vec::new() };
+        std::fs::create_dir_all(&fallback).unwrap();
+        std::fs::write(fallback.join("warehouse.jpg"), [0xff, 0xd8, 0x00, 0xff, 0xd9]).unwrap();
+        assert_eq!(level_picture(&dlc, "warehouse", &t, &fallback), Some(vec![0xff, 0xd8, 0x00, 0xff, 0xd9]));
+        // The import's picture comes before the fallback.
+        std::fs::write(fallback.join("guardian.jpg"), [0xff, 0xd8, 0x01, 0xff, 0xd9]).unwrap();
+        assert_eq!(level_picture(&src, "guardian", &t, &fallback), Some(vec![0xff, 0xd8, 0xff, 0xd9]));
         let _ = std::fs::remove_dir_all(&t);
     }
 

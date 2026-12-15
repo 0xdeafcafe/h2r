@@ -19,8 +19,23 @@ is current:
 A converter's staleness is its own stamp (`<data>/packages/stamps/<package>.toml`,
 `workspace::pending`): each unit's key covers the converter's version, the
 input's identity and the unit's own key, so raising any source's version makes
-every unit of it stale and the next import converts them again. The Halo 2
+every unit of it stale and the next import converts them again. A part is
+`new` when none of its units to convert was converted before (no stamp line,
+no output in place: `Converted::again` is zero), else `stale`. The Halo 2
 extract is first, since the Vista maps, Halo 1 and Halo 3 read its store.
+
+A stopped import (Ctrl-C, a crash, the game closed) keeps what it finished,
+and the next one converts only the rest:
+
+| Part | Kept | Where |
+|---|---|---|
+| Halo 3 | each map, stamped as its own import ends | `h3_import_package::convert_batches`, [Prepare](../../games/h3/import.md#prepare) |
+| Halo 1 | each level: the store records each source as it finishes, under the converter version written as the run starts; the next run skips those sources | `Store::forget_sources`, [asset-store.md](../../games/h1/asset-store.md), "Import CLI" |
+| any converter | each unit `done` reports: its stamp line is written then, whole, through a temporary file | `workspace::convert`, `Stamp::write` |
+
+After its last commit each store import removes the tag versions it
+superseded and the temporary files of stopped writes
+([asset-store.md](../../games/h1/asset-store.md), "Superseded versions").
 
 ## Command
 
@@ -48,11 +63,19 @@ a run leaves out (`--no-mappack`, `--no-halo1`, `--no-halo3`, or `H2_MAPPACK=0`,
 `H2_HALO1=0`, `H2_HALO3=0`) are not run; `--no-import` or `H2_IMPORT=0` skips
 the import whole (lab, CI).
 
-A stale Halo 3 campaign level does not hold up the boot: the start leaves it
-for after boot (`Defer::StaleCampaign`), says which in one `import: halo3:`
-line, and converts it in the background while the game runs, a picked level
-first ([Halo 3, After boot](../../games/h3/import.md#after-boot)).
-`H2_IMPORT_WAIT=1` converts them before boot. `h2 import` and
+Direct `h2 play --level incursion` with its private native Director checks only
+the Halo 2 base store and refreshes the installed level index when stale
+(`import_cmd::incursion_at_start`). It skips sibling imports, deferred map
+conversion, all-map bot navigation and variant preparation. The same import
+skip switches leave the store and index untouched. The host still prepares
+its Open squad kit from the installed store and uses the selected sandbox.
+
+A stale Halo 3 map (multiplayer or campaign) whose level entry is in place
+does not hold up the boot: the start leaves it for after boot
+(`Defer::Stale`), says which in one `import: halo3:` line, and converts it in
+the background while the game runs, multiplayer maps first and a picked level
+before all ([Halo 3, After boot](../../games/h3/import.md#after-boot)).
+This happens only with `H2_IMPORT_LATER=1`; unset, they convert before boot. `h2 import` and
 `h2 package prepare` always convert every stale map.
 
 Studio starts its editor game from installed content. For a lab run targeting
@@ -137,7 +160,7 @@ until the run ends; then any other key quits.
 `TestBackend`. The screen drives the same per-source import: `cmd_import::Installer`
 (`state`, `install`) is implemented by `ark_install::Ark` over `ark_install::Import`, which `h2 import
 halo2` and the import at start use too. A kind maps to its part (`Part::of`:
-`Halo2Xbox` and `Halo2XboxDlc` to Halo 2, `MapPack`, `Halo2Pc` to Halo 2 Vista, `Halo1Xbox|Pc|Ce` to Halo 1,
+`Halo2Xbox` and `Halo2XboxDlc` to Halo 2, `MapPack`, `Halo2Vista` to Halo 2 Vista, `Halo1Xbox|Pc|Ce` to Halo 1,
 `Halo3Xbox` and `Halo3XboxDlc` to Halo 3); its state is that part's staleness; a picked part runs
 `Work::import`, which is the converter's own skip-what-is-current.
 
@@ -210,7 +233,7 @@ disc.
 | folder of `.map`, `daeh` v`7` | cache version (`h1_map::PC_RETAIL_VERSION`) | `Halo1Pc` | Supported |
 | folder of `.map`, `daeh` v`0x261` | cache version (`h1_map::CE_VERSION`) | `Halo1Ce` | Supported |
 | folder of `.map`, `daeh` v`8`, build `02.09.27.09809` | `map::build::BUILD_STRING` at `0x120` | `Halo2XboxDlc` | Supported |
-| folder of `.map`, `daeh` v`8`, other build | build string differs | `Halo2Pc` (Vista) | Supported, over the Halo 2 store |
+| folder of `.map`, `daeh` v`8`, other build | build string differs | `Halo2Vista` (Vista) | Supported, over the Halo 2 store |
 | folder of `.map`, `head` v`11` (an `h3x/`) | cache version (`h3_map::finder`) | `Halo3XboxDlc` | Supported, with the Halo 3 disc |
 
 A folder holding maps of two kinds gives one `Source` per kind. A source's

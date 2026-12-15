@@ -289,6 +289,36 @@ fn a_levels_picture_is_read_by_its_games_finder() {
     assert!(without.is_none_or(|e| e.picture.is_none()));
 }
 
+/// A level's own menu picture (the import's `menu.png`) is its card's
+/// picture over a rendered `preview.png` beside it.
+#[test]
+fn a_levels_menu_picture_comes_before_its_rendered_card() {
+    let t = Temp::new("catalog-menu-picture");
+    let dir = t.0.join("disc");
+    disc_folder(&dir);
+    let png = |w: u32, h: u32| {
+        let mut out = Vec::new();
+        image::RgbaImage::from_pixel(w, h, image::Rgba([10, 20, 30, 255]))
+            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+            .unwrap();
+        out
+    };
+    let level = t.0.join("data/tags/halo1/levels/mymap");
+    std::fs::create_dir_all(&level).unwrap();
+    std::fs::write(level.join("preview.png"), png(4, 2)).unwrap();
+    std::fs::write(level.join(h1_store::MENU_PICTURE), png(3, 1)).unwrap();
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    app.set_content_folder(dir.clone());
+    assert!(app.content_wait(std::time::Duration::from_secs(20)));
+    app.wait_level_pictures();
+    let c = app.level_catalog("");
+    let tab = c.tabs.iter().find(|t| t.key == "halo1").unwrap();
+    let e = tab.groups.iter().flat_map(|g| &g.entries).find(|e| e.stem == "mymap").unwrap();
+    let pic = e.picture.expect("a picture");
+    assert_eq!((pic.width, pic.height), (3, 1));
+}
+
 #[test]
 fn recent_levels_open_their_cards_newest_first_and_a_gone_source_is_left_out() {
     use super::tags_side::{Opened, RECENT_SHOWN, resolve};
