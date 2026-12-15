@@ -277,14 +277,14 @@ impl App {
     /// Show a Campaign Evolved container's source inventory without
     /// opening or modifying any of its Unreal packages.
     pub(super) fn select_evolved_map(&mut self, path: &Path, map: &str) {
-        let Some(utoc) = std::fs::read_dir(path).ok().into_iter().flatten().flatten().map(|e| e.path()).find(|p| {
-            p.extension().is_some_and(|e| e.eq_ignore_ascii_case("utoc"))
+        let Some(utoc) = (if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("utoc") || e.eq_ignore_ascii_case("pak")) && path.file_stem().and_then(|s| s.to_str()).is_some_and(|s| s.eq_ignore_ascii_case(map)) { Some(path.to_owned()) } else { std::fs::read_dir(path).ok().into_iter().flatten().flatten().map(|e| e.path()).find(|p| {
+            p.extension().is_some_and(|e| e.eq_ignore_ascii_case("utoc") || e.eq_ignore_ascii_case("pak"))
                 && p.file_stem().and_then(|s| s.to_str()).is_some_and(|s| s.eq_ignore_ascii_case(map))
-        }) else {
+        }) }) else {
             self.error(format!("Campaign Evolved container {map} is no longer in {}", path.display()));
             return;
         };
-        match evolved_view::view(&utoc) {
+        match evolved_view::view_configured(&utoc) {
             Ok(view) => {
                 self.loads.supersede("another source level was opened");
                 self.session.close();
