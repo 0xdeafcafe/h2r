@@ -500,7 +500,7 @@ One game session per Studio instance, launched or connected locally or through a
   `{"solo":"flags"}` to isolate a placement or volume kind, or
   `{"solo":null}` to restore the previous switches. Solo keeps the scene
   models and the layer counts. Switching preset clears Solo.
-  The Placement tool’s `transparent_geometry` boolean defaults to true.
+  The tool options' `transparent_geometry` boolean defaults to true.
   Turning it off hides blended scene geometry and preserves cut-out surfaces
   and structure picking. `all_labels` enables near captions. `filter` sets the outliner filter; the placements it matches draw in the filtered look.
   The Gameplay rows are `spawn_points`, `flags` and `netgame_items`. Their

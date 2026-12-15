@@ -253,7 +253,8 @@ visible.
 ## Drawer panels
 
 The six drawer panels (Console, Problems, Jobs, Pending edits, Imports,
-Review) share one shape, built from `ui/controls/drawer.rs`. A panel
+Review) share one shape, built from `ui/controls/drawer.rs`. The
+Outliner's tree uses the same rows ([frame.md](frame.md#the-outliner)). A panel
 draws a head, then a body of rows under section heads, or its one empty
 state.
 
@@ -274,7 +275,7 @@ state.
 | Filter | `Head::filter` | One well of text segments, the current one raised, each with its row count. Segments that do not fit become a menu (**Source: UI 3 ▾**). Segment ids are `{id}-{i}` |
 | Commands | `Head::actions`, `Act` | Buttons, switches and passive notes at the right edge. One primary at most |
 | Section | `drawer::section`, `section_note` | A row-high head inside the body: the title in Medium dim, the faint count, a hairline. A note at the hairline's right end says what the rows reach together (`1 map · 2 skipped`), never the count again |
-| Row | `drawer::Row` | `row_h` high, square, the control inset. A glyph in its tone, the title (cut, whole on hover), a faint detail at the right. Hover fill under the pointer; selected is the select fill with a 2 pt accent rule at the left. A row that folds others has a chevron; the rows it folds are indented one glyph column. A running job's row sweeps a 2 pt bar along its foot |
+| Row | `drawer::Row` | `row_h` high, square, the control inset. A glyph in its tone, the title (cut, whole on hover), a faint detail at the right. A detail that is a name cuts with `Row::meta_fit(theme::fit_key)` so its distinctive end shows; a filter's words are marked in the title (`Row::marks`). Hover fill under the pointer; selected is the select fill with a 2 pt accent rule at the left. A row that folds others has a chevron; the rows it folds are indented one glyph column. A running job's row sweeps a 2 pt bar along its foot |
 | Row controls | `Row::trailing`, `RowHit::trailing`, `RowHit::end` | A row's own controls (a switch, **Revert**, **Review**) sit at its right in room the row leaves; the row's hover covers them |
 | Empty | `drawer::empty` | One state for the panel, centred in the body: glyph, bold title, a dim hint naming the next step and at most one button |
 

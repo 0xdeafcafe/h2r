@@ -2730,7 +2730,7 @@ mod tests {
         h.step(&mut app, &Step::Click("Find placements".into(), Button::Left)).unwrap();
         h.frames(&mut app, 2).unwrap();
         let scene: Vec<&str> = h.scene.items.iter().map(|item| item.label.as_str()).collect();
-        assert!(scene.iter().any(|label| label.contains("Volumes  (2)")), "{scene:?}");
+        assert!(scene.iter().any(|label| *label == "Volumes###block-volumes"), "{scene:?}");
         assert!(scene.iter().any(|label| label.ends_with("###volume-1")), "{scene:?}");
         h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
         assert!(
@@ -2757,18 +2757,20 @@ mod tests {
         app.dispatch(Action::Select(None));
         h.frames(&mut app, 4).unwrap();
         assert!(h.scene.find("bench-scenario>##position-0").is_err());
-        let details = "bench-scenario>##outliner-level-details";
+        // The level's facts are the first row of the tree's pane, under the
+        // filter, folded: opening them pushes the placements down in the
+        // same scroll.
+        let details = "placement-hierarchy>##outliner-level-details";
         let filter = "bench-scenario>##outliner-filter";
-        let top = h.scene.find(filter).unwrap().0[1];
-        let bottom = h.scene.find(details).unwrap().0[3];
-        assert!((0.0..10.0).contains(&(top - bottom)), "level facts start folded");
-        h.step(&mut app, &Step::Click(details.into(), Button::Left)).unwrap();
-        h.frames(&mut app, 2).unwrap();
-        assert!(h.scene.find(filter).unwrap().0[1] > top + 50.0);
-        h.step(&mut app, &Step::Click(details.into(), Button::Left)).unwrap();
-        h.frames(&mut app, 2).unwrap();
-        assert_eq!(h.scene.find(filter).unwrap().0[1], top);
         let row = "placement-hierarchy>###Scenery-0";
+        assert!(h.scene.find(details).unwrap().0[1] >= h.scene.find(filter).unwrap().0[3]);
+        let top = h.scene.find(row).unwrap().0[1];
+        h.step(&mut app, &Step::Click(details.into(), Button::Left)).unwrap();
+        h.frames(&mut app, 2).unwrap();
+        assert!(h.scene.find(row).unwrap().0[1] > top + 50.0);
+        h.step(&mut app, &Step::Click(details.into(), Button::Left)).unwrap();
+        h.frames(&mut app, 2).unwrap();
+        assert_eq!(h.scene.find(row).unwrap().0[1], top);
         h.step(&mut app, &Step::Click(row.into(), Button::Left)).unwrap();
         h.frames(&mut app, 3).unwrap();
         assert_eq!(app.session.selected(), Some((BlockKind::Scenery, 0)));
