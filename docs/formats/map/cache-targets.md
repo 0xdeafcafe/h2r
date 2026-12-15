@@ -126,7 +126,7 @@ h2 cache export maps/riverworld.map --target vista --pc-maps ~/halo2-vista/maps 
 | `import MAP --out FILE` | writes a Halo 2 Vista map as a cache file for this engine, over the Xbox tag store ([vista-import.md](vista-import.md#the-command)) |
 | `info MAP` | says which container a cache file is (Xbox, Halo 2 Vista or MCC), its header's sizes, how many tags are its own and how many the shared map's, and whether its checksum holds ([pc-container.md](pc-container.md)); `--json` prints it as JSON |
 
-| `export MAP --target vista\|mcc --out FILE` | reads `MAP` as tags with the Xbox shared caches of `--caches PATH`, a folder or the Halo 2 disc image (default: `MAP`'s folder), and writes the PC cache (`cache_pc.rs`, [Vista and MCC](#vista-and-mcc)). `--pc-maps DIR` gives the target game's maps: the donors of templates, passes and the cursor, and the string ids the map starts from. `--shared` leaves every tag those maps name in the shared map to it; without it the map holds every tag. `--disc ISO\|XBE` gives the Xbox disc or its `default.xbe`, whose scene palette P8 bump pictures widen through (default: `$H2_DISC`, then the disc in `disc/`; with none, each P8 bump picture is refused saying to pass it). `check` runs the same export and writes nothing |
+| `export MAP --target vista\|mcc --out FILE` | reads `MAP` as tags with the Xbox shared caches of `--caches PATH`, a folder or the Halo 2 disc image (default: `MAP`'s folder), and writes the PC cache (`cache_pc.rs`, [Vista and MCC](#vista-and-mcc)). `--pc-maps DIR` gives the target game's maps: the donors of templates, passes and the cursor, and the string ids the map starts from. `--shared` leaves every tag those maps name in the shared map to it; without it the map holds every tag. `--disc ISO\|XBE` gives the Xbox disc or its `default.xbe`, whose scene palette P8 bump pictures, and as an approximation P8 pictures that are not lightmap pages, widen through (default: `$H2_DISC`, then the disc in `disc/`; with none, each such picture is refused saying to pass it). `check` runs the same export and writes nothing |
 
 `MAP` is a map file. A report with a refusal writes nothing. A PC export
 prints, after its report, what it carried as the Xbox map had it: the
@@ -171,21 +171,26 @@ flowchart LR
 |---|---|---|
 | in `ExportOptions::shared` | a shared slot at its datum; not read or converted | `shared` |
 | of `spas`, `vrtx`, `stem` or `mcsr` | the first donor's tag of that key, read with `PcSource` (already PC layout); the keys it names are taken from the donors too, else read from the source | `from_donor` |
-| a `shad` whose template no donor holds and `shared` does not name | refitted onto the nearest template a donor holds, then converted as any other (see "Shaders without a Vista template") | `refitted`, `converted` |
+| a `shad` whose template no donor holds and `shared` does not name | refitted onto the nearest template a donor holds, or the one taking the most roles of its maps, then converted as any other (see "Shaders without a Vista template") | `refitted`, `converted`; `approximated` when not exact |
 | of a group neither retail nor PC has (`clds`, `wrld`, a converter's entries), or an alias of one | left out; a reference to it is nulled as the Xbox export nulls it (group and datum `-1`; a mark and datum zero; a bare datum `-1`) | `removed` |
 | any other | read from the source, its root cut back to the group's `retail=` size, `convert::to_pc`, then `raws::to_pc`; the keys the converted tag names are followed (a Vista `wgit`'s cursor among them) | `converted` |
 
 Raw resources reach `to_pc_set` through a `TagSource` that serves the
 bytes `raws::to_pc` made (by hash), then a donor's, then the source's.
 
+| Approximated (exported, listed in `ExportReport::approximated` with why) | How |
+|---|---|
+| a refitted `shad` whose `How` is `Approximated` | slots the donor template binds that no slot of the shader's own feeds take the shader's map of their role or the donors' usual ("Shaders without a Vista template") |
+| a `bitm` with a P8 image that is not a lightmap page (no `ltmp` read before it names the bitmap) | widened through the scene palette, as P8 bump is ([pc-bitmaps.md](../tags/pc-bitmaps.md), "P8 on Vista") |
+
 | Refused (the call fails listing every one) | Why |
 |---|---|
 | a `spas`, `vrtx`, `stem` or `mcsr` no donor holds and `shared` does not name, a `wgit`'s cursor among them | NV2A programs have no PC form; Xbox maps have no cursor |
 | a tag not in the source | named with the tag that names it |
-| a `shad` no donor template fits: no donor template takes any of its slots through a pass of the same `spas`, the nearest one reads Xbox slots past the shader's arrays, or a slot left to approximate has no donor shader on that template to learn from | the shader names its template and why; the template is not refused again |
+| a `shad` whose template no donor holds, when no donor holds any template | the shader names its template and why; the template is not refused again |
 | a group outside the PC group table (`fkcu`) | no PC form |
 | what `convert::to_pc` refuses: `jmad` it cannot split, MCC `snd!` and `ugh!` | [pc-layouts.md](../tags/pc-layouts.md), "Converting a tag" |
-| what `raws::to_pc_with_palettes` refuses: a P8 bump picture with no disc palette given, a P8 picture that is not a lightmap page of an `ltmp` read before it, a P8 lightmap page named with no palette or with two, a vertex kind with no settled conversion, every MCC resource of `bitm`, `mode`, `sbsp`, `ltmp`, `PRTM`, `DECR` | [pc-layouts.md](../tags/pc-layouts.md), "Converting raw resources" |
+| what `raws::to_pc_with_palettes` refuses: a P8 bump picture, or a P8 picture that is not a lightmap page of an `ltmp` read before it, with no disc palette given (`--disc`); a P8 lightmap page named with no palette or with two; a vertex kind with no settled conversion; every MCC resource of `bitm`, `mode`, `sbsp`, `ltmp`, `PRTM`, `DECR` | [pc-layouts.md](../tags/pc-layouts.md), "Converting raw resources" |
 | what `to_pc_set` or `PcSet::build` refuses | [pc-layouts.md](../tags/pc-layouts.md), "Laying out a PC map" |
 
 A donor of the other kind is an error before anything is read. Tests:
@@ -193,10 +198,11 @@ A donor of the other kind is an error before anything is read. Tests:
 and MCC: a two-tag set exports and reads back with `PcMap` and `PcSource`,
 a port-only tag is removed and its reference nulled, a `spas` comes from
 a donor, a missing template and a `wgit`'s cursor are refused by name in
-one error, a shader no donor template fits is refused naming its
-template, and a shared key becomes a shared slot. The refit itself:
-`src/import_shaders_tests.rs` (**Test**), the `to_vista_shader` and
-`nearest_vista_template` cases.
+one error, a shader with no donor template at all is refused naming its
+template, an approximated refit says how it was picked and filled, and a
+shared key becomes a shared slot. The refit itself:
+`src/import_shaders_tests.rs` (**Test**), the `to_vista_shader`,
+`nearest_vista_template` and `by_role_vista_shader` cases.
 
 ### Shaders without a Vista template
 
@@ -210,12 +216,17 @@ every donor `stem` and `shad` once, on the first such shader.
 |---|---|---|
 | 1 | the donor template nearest the shader's own: the most of its slots fed through passes of the same `spas`, then the fewest left to approximate, then the longest shared path; a template one of whose slots two Xbox slots feed, or that no Xbox slot feeds, is never nearest | `import_shaders::nearest_vista_template` |
 | 2 | the shader fitted onto it: `Copied` when the compiled parts are equal, `Reslotted` when every slot the template binds is fed, else `Approximated`, the unfed slots given the shader's own map of their role or what the donors' shaders on that template usually hold | `import_shaders::to_vista_shader`, `Usual::from_shaders` |
+| 2b | when step 1 finds none, or step 2 refuses: the import's rule for a shader with no template. Of every donor template, the one whose bound bitmap slots usually hold the most roles (base, self-illumination, alpha test, specular) of which the shader has a map, then the most slots donor shaders hold, then the most donor shaders, then the longest shared path. Every slot `Approximated`: a bitmap slot takes the shader's map of its role, else the donors' usual bitmap; a colour or vector the usual value; a slot no donor shader holds a null bitmap or zero. Refused only when no donor holds a template | `import_shaders::by_role_vista_shader` |
 | 3 | the shader, naming the donor template, converted as any other; the template and the usual bitmaps it gained come from the donors | `export::to_pc_map_with` |
 
 `ExportReport::refitted` lists each: the shader, its own template, the one
-it took and the `How` with its counts. `h2-tools cache export` prints one
+it took, the `How` with its counts and the `Pick` (`Passes`, step 1, or
+`Roles` with the roles taken and the slots no donor shader holds, step
+2b). Each `Approximated` one is also in `ExportReport::approximated`. `h2-tools cache export` prints one
 line per shader (`crates/apps/h2-tools/src/cache_pc.rs`, `refit_line`) and
-the same fields under `refitted` with `--json`. The look is the donor
+the same fields under `refitted` with `--json` (`pick`, `roles`,
+`unheld`), then every approximated tag with why (`approximated`, a list of
+`tag` and `why`). The look is the donor
 template's: a pass the Xbox template has and the donor's lacks is gone, and
 a defaulted slot is the donors' usual value, not the shader's. Colour
 animations are dropped, as `Reslotted` drops them on import; `Recoloured`
