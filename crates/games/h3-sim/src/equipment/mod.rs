@@ -56,10 +56,6 @@ impl EquipmentStep for Halo3Equipment {
         MovementModel::Halo3
     }
 
-    fn claims(&self, format: TagFormat) -> bool {
-        crate::lookup::has_data(format)
-    }
-
     fn deployable(&self, format: TagFormat, word: &dyn Fn(u32) -> u32) -> bool {
         Params::read(format, word).is_some_and(|p| p.kind.deployable())
     }

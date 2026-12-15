@@ -15,6 +15,8 @@ const SIZES: [[f32; 2]; 3] = [[900.0, 640.0], [1280.0, 800.0], [1920.0, 1080.0]]
 
 /// The weapon's page in front, as a hop from Here.
 fn open_weapon(h: &mut Headless, app: &mut App) {
+    // The page alone at the reference width: World beside off.
+    app.frame.world_beside = Some(false);
     let key = ::tags::repo::TagKey::new(map::FourCC(*b"weap"), "objects\\test\\blaster");
     app.frame.chain.restore(None);
     app.frame.chain.hop(crate::app::frame::Link {
@@ -32,7 +34,7 @@ fn open_weapon(h: &mut Headless, app: &mut App) {
 }
 
 fn temp(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("h2-editor-tag-page-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("h2studio-tag-page-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }

@@ -50,7 +50,13 @@ movies = { path = "crates/formats/movies" }
 xbe = { path = "crates/formats/xbe" }
 h1-contract = { path = "crates/games/h1-contract" }
 h1-tags = { path = "crates/games/h1-tags" }
-evolved-map = { path = "crates/games/evolved-map" }
+h1-game = { path = "crates/games/h1-game" }
+h2-game = { path = "crates/games/h2-game" }
+h3-game = { path = "crates/games/h3-game" }
+campaign-evolved-game = { path = "crates/games/campaign-evolved-game" }
+campaign-evolved-map = { path = "crates/games/campaign-evolved-map" }
+campaign-evolved-import = { path = "crates/games/campaign-evolved-import" }
+campaign-evolved-tags = { path = "crates/games/campaign-evolved-tags" }
 h3-tags = { path = "crates/games/h3-tags" }
 host-log = { path = "crates/formats/host-log" }
 vr-grip = { path = "crates/formats/vr-grip" }
@@ -67,6 +73,7 @@ wasmgen-abi = { path = "crates/recompiler/wasmgen-abi" }
 lowering = { path = "crates/recompiler/lowering", default-features = false }
 simd = { path = "crates/recompiler/simd" }
 sim-core = { path = "crates/engine/sim-core" }
+game-registry = { path = "crates/engine/game-registry" }
 sim-effects = { path = "crates/engine/sim-effects" }
 hud-kit-core = { path = "crates/engine/hud-kit-core" }
 sim-ai = { path = "crates/engine/sim-ai" }
@@ -248,4 +255,7 @@ opt-level = 3
 [profile.dev.package.simd-adler32]
 opt-level = 3
 [profile.dev.package.sha2]
+opt-level = 3
+# The XMA decoder: a Halo 3 import decodes every sound through it.
+[profile.dev.package.xma]
 opt-level = 3

@@ -132,7 +132,7 @@ impl super::PlayUi {
                     lab.controls = !lab.controls;
                 }
                 ui.set_item_tooltip(
-                    "Off: read the player's game only. On: Studio may also control it",
+                    "Off: read the player's game only. On: ick may also control it",
                 );
             }
         }

@@ -529,8 +529,10 @@ pub(crate) fn resolve_material_names(tag: &mut tags::repo::LooseTag, names: &[St
     if group != *b"proj" && group != *b"foot" {
         return Ok(0);
     }
-    // Retail Halo 2's own tags are made against its table.
-    if !level_store::key::Game::ALL.iter().any(|g| g.owns(&tag.key)) {
+    // Tags authored in the native format already use the native table.
+    if level_store::key::Game::of_key(&tag.key)
+        .is_none_or(|game| game.format() == tags::repo::TagFormat::Halo2)
+    {
         return Ok(0);
     }
     let last = level_store::key::Game::Halo3.owns(&tag.key);

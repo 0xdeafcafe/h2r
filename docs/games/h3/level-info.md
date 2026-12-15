@@ -1,7 +1,7 @@
 # Halo 3 level info: names, descriptions, pictures and teams
 
 Status: Built. `h2 import halo3` writes each multiplayer level's name, description and picture from Halo 3's own menu files, and its teams per game type from the converted scenario; the map list shows them. Not yet seen in game.
-Code: `crates/games/h3-map/src/level_info.rs` (`LevelInfo`, `RallyPoint`, `read_rally_points`, `picture_jpeg`, `read_info`, `read_picture`), `crates/games/h3-import/src/h3_store_info.rs` (`read`, `info_of`), `crates/games/h3-convert/src/scenario.rs` (`Report::game_type_teams`), `crates/formats/level-store/src/level.rs` (`LevelInfo`, `preview_path`), `crates/extensions/game-core/src/new_maps.rs` (`store_packages`). Tests: `h1-store/tests/it.rs` (`a_levels_picture_is_stored_as_a_bitmap_and_reads_back`), `game-core/src/new_maps/tests.rs` (`a_store_levels_map_picture_is_its_list_picture_over_preview_files`), `h3-map/src/level_info_tests.rs` (invented files and disc campaign and multiplayer records), `h3-import/src/h3_store_info.rs`, `h3-convert/src/scenario_tests.rs`, `h1-store/tests/it.rs`, `game-core/src/new_maps/tests.rs`.
+Code: `crates/games/h3-map/src/level_info.rs` (`LevelInfo`, `RallyPoint`, `read_rally_points`, `picture_jpeg`, `read_info`, `read_picture`, `fallback_picture`), `crates/games/h3-map/src/finder.rs` (`level_picture`), `crates/games/h3-import/src/h3_store_info.rs` (`read`, `info_of`), `crates/games/h3-convert/src/scenario.rs` (`Report::game_type_teams`), `crates/formats/level-store/src/level.rs` (`LevelInfo`, `preview_path`), `crates/extensions/game-core/src/new_maps.rs` (`store_packages`). Tests: `h1-store/tests/it.rs` (`a_levels_picture_is_stored_as_a_bitmap_and_reads_back`), `game-core/src/new_maps/tests.rs` (`a_store_levels_map_picture_is_its_list_picture_over_preview_files`), `h3-map/src/level_info_tests.rs` (invented files and disc campaign and multiplayer records), `h3-import/src/h3_store_info.rs`, `h3-convert/src/scenario_tests.rs`, `h1-store/tests/it.rs`, `game-core/src/new_maps/tests.rs`.
 Switch: none.
 
 ```mermaid
@@ -33,6 +33,8 @@ Halo 3 keeps campaign and multiplayer menu data in two chunked files beside its 
 The 12 text slots are English, Japanese, German, French, Spanish, Mexican Spanish, Italian, Korean, Traditional and Simplified Chinese, Portuguese, Polish (`h3_map::level_info::LANGUAGES`). A slot with no text is empty. The map list holds 9 languages (`content::manifest::LANGUAGES`); the import takes the slots of the same languages (`h3_store_info::CODES`) and drops the two Spanish and Chinese variants the list has no row for.
 
 The eleven multiplayer levels each have both files ([import.md](import.md), "The maps"). Campaign inventory matches the map IDs against `halo3.campaign` and reads the picture named by each mission.
+
+The DLC maps (loose in `h3x/`, `halo3-dlc`) come with no `.blf`. Studio's Open level picker shows the official picture for those from the checkout, `content/map-images/halo3/<stem>.jpg` (`level_info::FALLBACK_PICTURES`, `fallback_picture`; `SOURCES.tsv` beside them names each URL). `h3_map::finder::level_picture` keeps the order: the import's `preview.jpg`, the disc's `.blf`, the official picture.
 
 ## Campaign rally points
 

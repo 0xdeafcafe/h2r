@@ -113,7 +113,7 @@ fn filled<S: TagSource>(src: &SandboxSource<S>) -> usize {
 /// A Halo 3 vehicle (its seats name Halo 3's strings) and a Halo 1 one
 /// (none) under Halo 2's HUD draw the prompts of the HUD sandbox's vehicle
 /// of their role, seat by seat of the same kind, which Halo 2's HUD globals
-/// carry; under their own HUD model they keep theirs, and a vehicle the HUD
+/// carry (under Halo 3's own HUD model too: the list is Halo 2's), and a vehicle the HUD
 /// sandbox has no role for keeps its own and the build still makes.
 #[test]
 fn a_mixed_vehicles_prompts_are_the_hud_sandboxs_vehicles() {
@@ -163,13 +163,21 @@ fn a_mixed_vehicles_prompts_are_the_hud_sandboxs_vehicles() {
     assert_eq!(prompts_of(&src.read(&h2).unwrap().unwrap()).0, text("flip_warthog"));
     assert_eq!(filled(&src), 1);
 
-    // Under its own sandbox the vehicle keeps its prompts.
+    // Under its own sandbox, whose HUD model is Halo 3's, the vehicle still
+    // draws the prompts of the Halo 2 sandbox's vehicle of its role: the
+    // shipped HUD globals' string list is Halo 2's whatever the HUD model
+    // (`facets::facet_sandbox`).
     let r = resolve(set, &held).unwrap();
     let mut src = SandboxSource::new(Mem(tags), r, "h3", scnr, matg).unwrap();
     let own = prompts_of(&src.read(&h3).unwrap().unwrap());
-    assert_eq!(own.0, text("h3_flip"));
-    assert_eq!(own.1[0], text("h3_driver"));
-    assert_eq!(filled(&src), 0);
+    assert_eq!(
+        own,
+        (
+            text("flip_warthog"),
+            vec![text("enter_driver"), text("enter_gunner"), text("enter_passenger"), text("enter_gunner")]
+        )
+    );
+    assert_eq!(filled(&src), 1);
 }
 
 /// Under Halo 3's HUD the HUD globals' `unic` is still Halo 2's, so every

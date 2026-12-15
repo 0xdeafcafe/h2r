@@ -163,7 +163,7 @@ pub fn store_revision(data: &Path) -> String {
 }
 
 /// The store's level manifests (`<store>/<game>/levels/*.toml`, written
-/// by `h2 import halo1|halo3`): names, sizes and modified seconds as one
+/// by the guest import commands): names, sizes and modified seconds as one
 /// hash, so an import that adds or rewrites a level makes the levels step
 /// pending even though the Halo 2 extraction (`extract.toml`) is unchanged.
 pub fn level_manifests(data: &Path) -> String {
@@ -249,7 +249,7 @@ pub fn read_levels_index(data: &Path) -> Option<String> {
     }
 }
 
-/// The levels step run outside the import (by `h2 import halo1|halo3` after it writes
+/// The levels step run outside the import (by `h2 import halo1|halo3|evolved` after it writes
 /// levels): stores the index `build` returns and stamps the step with the
 /// current inputs. `build` is `boot::store_status::build_levels_index`'s
 /// scan, passed in so this crate stays below `boot`.

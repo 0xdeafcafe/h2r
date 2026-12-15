@@ -54,6 +54,8 @@ primaries. The direct term, room fill and probe bounce share this input.
 A material with a self-illumination colour emits into the probe grid if
 it has a mask or positive lightmap emission strength. Without a mask the
 whole surface emits at the authored strength. Colour alone emits nothing.
+A converted Halo 1 shader with radiosity power carries it here
+([h1-shaders.md](../h1-shaders.md), "Radiosity emitters").
 
 `program::split_lighting_clusters` splits each material and page run
 where the lighting cluster changes, before reflection bindings and
@@ -79,6 +81,24 @@ day cycle changes the upload and nothing else (`ProgramSet::cluster_writes`
 uploads only when `generation` moved). At night the caller feeds the moon's
 light and the night hemisphere (`NightShare`, `SkyFollow::with_night`;
 `cluster_light::night_now` is the hook for the night light).
+
+## Gaps
+
+Every lit surface takes Dynamic's stage, or is logged once, by its
+shader's name, as a gap (`logging::gap!` in
+`native_world_glue::load_ready`; Studio's World lists the same lines in its
+`refused`, `level_world::GameWorld`). Under Dynamic a gap draws its
+retail light.
+
+| Gap | Why | Where |
+|---|---|---|
+| A lightmap batch with no sky group | its lightmap stage has no arm, it binds animated frames, or its binding is unavailable | `ProgramSet::sky_gaps`, `program::sky_gap_why` |
+| A per-vertex lit placement (implementation 1) | its pass reads the baked vertex colour, not a lightmap stage | `level_world::vertex_lit_materials` |
+
+A batch whose pass reads the texture accumulation target is bound per
+frame; the frame's group cache is keyed by the batch's whole binding
+(`gpu::accumulation_key`), so each cluster's batch keeps its own draw
+block and light.
 
 ## Built ground
 
@@ -195,7 +215,7 @@ its own wall's probe.
 | Only a cluster with openness under 0.8 gets a grid; outdoors keeps the hemisphere and the sun | `ClusterSet::interiors`, `gi_volume::INTERIOR_OPENNESS` |
 | Each interior's bounds grow 1 unit and fill with probes 0.4 apart; an axis over 40 widens that grid's own spacing; the level's total is capped near 120,000 by widening every spacing together | `gi_volume::{Grid::fit_in, Layout::plan}` |
 | Only probes within one cell of a triangle trace; a drawn pixel reads the eight around it, so a probe in open air is never read | `gi_volume::near_surfaces` |
-| The structure's triangles and the placed instances' trace, 64 Fibonacci-sphere rays a probe against the opaque BVH (`Occluders::nearest`: tag, distance, winding normal), on up to 8 threads | `gi_volume::{trace_probe, bake}` |
+| The structure's opaque triangles and the placed instances', plus the transparent parts whose material glows with an explicit `lightmap_emission` (a lamp strip; glass and plain transparents are left out), trace 64 Fibonacci-sphere rays a probe against one BVH (`Occluders::nearest`: tag, distance, winding normal), on up to 8 threads | `gi_volume::{world_triangles, glowing_transparents, trace_probe, bake}` |
 | A probe whose hit rays are mostly back faces is inside solid; it takes the mean of its valid neighbours | `gi_volume::fill_inside` |
 | A hit's albedo and glow: the shader's base map mean (luminance held to 0.05 to 0.85), self-illumination map mean times colour times power | `level_world::materials` (shared with `cmd-live`'s `lighting::gi::disc`) |
 | Placed lights (`ClusterSet::lights`) light the surfaces the rays hit, with a shadow ray | `trace_probe` |
@@ -213,8 +233,13 @@ floor (`XPS_GI_FLOOR` in `DYNAMIC_LIGHT_WGSL`).
 
 The draw's cluster picks its box; the fetch is trilinear and clamped inside
 the box, so one grid never bleeds into the next. A cluster without a box
-uses the hemisphere. A level whose source supplies no albedo (Halo 1,
-Halo 3) has no volume (`foreign` materials skip the build in
+uses the hemisphere.
+
+A converted Halo 1 level's materials are `shad`s
+with its radiosity emitters in the parameter element
+([h1-shaders.md](../h1-shaders.md), "Radiosity emitters"), so its lamps
+light the probes as Halo 2's glowing materials do. A Halo 3 level, whose
+source supplies no albedo, has no volume (its materials skip the build in
 `native_world_glue`). The volume is per device
 (`cluster_light::Shared::set_volume`); installing a new one bumps
 `volume_generation`, and `ProgramSet::refilter` binds the lit groups again.

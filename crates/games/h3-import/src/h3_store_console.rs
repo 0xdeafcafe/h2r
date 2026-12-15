@@ -3,6 +3,7 @@
 //! See docs/games/h3/import.md, "Console and log".
 use std::collections::BTreeSet;
 use std::path::Path;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use crate::h3_store_import::MapReport;
 
@@ -15,9 +16,13 @@ pub struct Digest {
     pub log: Vec<String>,
 }
 
-/// The console's memory across the maps of one import.
+/// The console's memory across the maps of one run. Clones share it, so the
+/// imports of a run (one per map) say each distinct error once.
+#[derive(Clone, Default)]
+pub struct Console(Arc<Mutex<Memory>>);
+
 #[derive(Default)]
-pub struct Console {
+struct Memory {
     /// What was printed already (an error's identity, [`Console::first`]).
     seen: BTreeSet<String>,
     /// Every log line so far.
@@ -38,15 +43,49 @@ fn missing_sound(why: &str) -> Option<&str> {
     None
 }
 
+fn error_id(key: &tags::repo::TagKey, why: &str) -> String {
+    if why.starts_with("texture pack: ") {
+        format!("error\t{why}")
+    } else if let Some(reason) = missing_sound(why).filter(|_| key.group == map::FourCC(*b"snd!")) {
+        format!("empty-sound\t{key}\t{reason}")
+    } else {
+        format!("error\t{key}\t{why}")
+    }
+}
+
+fn refused_id(why: &str) -> String {
+    format!("refused\t{why}")
+}
+
 impl Console {
-    /// Whether `id` is new to this import; remembers it.
-    pub fn first(&mut self, id: String) -> bool {
-        self.seen.insert(id)
+    fn memory(&self) -> MutexGuard<'_, Memory> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// `line` when it is new to this import (a note every map says).
+    /// Whether `id` is new to this run; remembers it.
+    pub fn first(&mut self, id: String) -> bool {
+        self.memory().seen.insert(id)
+    }
+
+    /// `line` when it is new to this run (a note every map says).
     pub fn once(&mut self, line: String) -> Option<String> {
         self.first(line.clone()).then_some(line)
+    }
+
+    /// A menu-data note of the map `stem`, indented, when it is new to this
+    /// run. Notes that differ only by the map's name (a DLC map's mapinfo
+    /// is not on the disc) count as one.
+    pub fn note(&mut self, note: &str, stem: &str) -> Option<String> {
+        let id = note.replace(&format!("{stem}.mapinfo"), "<map>.mapinfo");
+        self.first(id).then(|| format!("  {note}"))
+    }
+
+    /// How many of the map's errors and refusals an earlier map of this run
+    /// listed already (the console says them only once).
+    pub fn listed(&self, report: &MapReport) -> usize {
+        let memory = self.memory();
+        let errors = report.errors.iter().chain(&report.level.unmapped).filter(|(key, why)| memory.seen.contains(&error_id(key, why)));
+        errors.count() + report.level.refused.iter().filter(|why| memory.seen.contains(&refused_id(why))).count()
     }
 
     /// The output of one imported map. `verbose` shows every detail line,
@@ -63,17 +102,10 @@ impl Console {
         // These are the same two sources as MapReport::rejection_count.
         // Optional notes never need to be classified by their wording.
         for (key, why) in report.errors.iter().chain(&report.level.unmapped) {
-            let id = if why.starts_with("texture pack: ") {
-                format!("error\t{why}")
-            } else if let Some(reason) = missing_sound(why).filter(|_| key.group == map::FourCC(*b"snd!")) {
-                format!("empty-sound\t{key}\t{reason}")
-            } else {
-                format!("error\t{key}\t{why}")
-            };
-            detail(format!("  {key}: {why}"), self.first(id));
+            detail(format!("  {key}: {why}"), self.first(error_id(key, why)));
         }
         for why in &report.level.refused {
-            detail(format!("  {why}"), self.first(format!("refused\t{why}")));
+            detail(format!("  {why}"), self.first(refused_id(why)));
         }
         for (key, why) in &report.bitmaps_left {
             detail(format!("  left out {key}: {why}"), false);
@@ -92,7 +124,7 @@ impl Console {
         for row in &report.level.rows {
             detail(format!("  row {row}"), false);
         }
-        self.log.extend(log.iter().cloned());
+        self.memory().log.extend(log.iter().cloned());
         Digest { console, log }
     }
 
@@ -102,7 +134,7 @@ impl Console {
             hostfs::create_dir_all(dir)?;
         }
         let mut text = String::from("# Halo 3 import: the full detail of the last run, map by map\n");
-        for l in self.log.iter().chain(timings) {
+        for l in self.memory().log.iter().chain(timings) {
             text.push_str(l);
             text.push('\n');
         }

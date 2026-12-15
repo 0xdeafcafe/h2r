@@ -1,6 +1,6 @@
 //! The scenario editor's state and commands without any UI: the open map,
 //! its edit history, the selection, the camera, the markers, viewport
-//! drags and gizmo gestures, packages. `h2-editor`'s scenario tool
+//! drags and gizmo gestures, packages. `h2studio`'s scenario tool
 //! (`crates/apps/studio`) drives a [`Session`].
 use crate::edit::{Command, History};
 use crate::geometry::{self, Bounds, Camera, Marker, Ray, Tri, Vec3};

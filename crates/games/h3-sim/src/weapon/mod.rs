@@ -17,7 +17,6 @@ use sim_objects::movement::MovementModel;
 use sim_objects::weapon_steps::{
     BarrelNow, ChargeRule, HeatRule, LungeIn, MeleeIn, MeleeOut, Unported, WeaponStep, WeaponStepHost,
 };
-use sim_tags::formats::TagFormat;
 
 pub mod charge;
 pub mod heat;
@@ -39,10 +38,6 @@ pub struct Halo3Weapon;
 impl WeaponStep for Halo3Weapon {
     fn model(&self) -> MovementModel {
         MovementModel::Halo3
-    }
-
-    fn claims(&self, format: TagFormat) -> bool {
-        crate::lookup::has_data(format)
     }
 
     fn heat(&self, weapon: u32, barrels: &[BarrelNow], host: &mut dyn WeaponStepHost) -> Result<HeatRule, Unported> {

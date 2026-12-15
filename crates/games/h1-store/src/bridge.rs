@@ -31,7 +31,7 @@
 use std::collections::HashMap;
 
 use map::TagId;
-use map::build::{Block, BspField, FixupKind, RawRef};
+use map::build::{Block, BspField, FixupKind, RawRef, TagSet};
 use tags::repo::{Body, LooseTag, Node, Origin, RawRes, TagKey, Tree, Value, sha256};
 
 use crate::key::Game;
@@ -44,6 +44,7 @@ use crate::{Error, Inputs, Result, Store};
 pub struct Refs {
     keys: Vec<TagKey>,
     ids: HashMap<TagKey, TagId>,
+    bound: HashMap<TagId, TagKey>,
 }
 
 /// The first stand-in datum; above the datums of any set a converter
@@ -54,6 +55,24 @@ impl Refs {
     /// No references yet.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Resolve the datums already assigned by an existing tag writer.
+    pub fn from_tag_set(set: &TagSet) -> Self {
+        let bound: HashMap<_, _> = set
+            .slots
+            .iter()
+            .filter_map(|slot| {
+                let tag = slot.tag.as_ref()?;
+                Some((tag.id, TagKey::new(tag.group, slot.name.as_deref()?)))
+            })
+            .collect();
+        let ids = bound.iter().map(|(id, key)| (key.clone(), *id)).collect();
+        Self {
+            keys: Vec::new(),
+            ids,
+            bound,
+        }
     }
 
     /// The stand-in datum of `key`.
@@ -67,10 +86,11 @@ impl Refs {
         id
     }
 
-    /// The key a stand-in names.
+    /// The key a datum names.
     pub fn key(&self, id: TagId) -> Option<&TagKey> {
-        id.0.checked_sub(BASE)
-            .and_then(|i| self.keys.get(i as usize))
+        self.bound
+            .get(&id)
+            .or_else(|| id.0.checked_sub(BASE).and_then(|i| self.keys.get(i as usize)))
     }
 }
 

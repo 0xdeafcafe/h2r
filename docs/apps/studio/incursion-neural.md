@@ -8,7 +8,7 @@ Switch: none.
 ## Choose how to start
 
 **Direct play** uses `h2 play --level incursion`. The [private host](editor-scenario.md#new-maps)
-uses the local Open kit and packed navigation. A matching `h2-editor`
+uses the local Open kit and packed navigation. A matching `h2studio`
 runs the Director headlessly and prints the seed and trace directory.
 Leave that run under the companion's control.
 
@@ -213,6 +213,9 @@ and the open drive on the permanent ground.
 | Reach an eligible exit | One staged `world.region.set` installs the checked destination and removes the front leaves. All three webs remain solid. Native runs include the solved `checks.native_corridor.walk` in this upload. |
 | Mark the opening | When the renderer detects the new destination, dust falls briefly on the separating webs and upper jambs. It fades within 0.6 seconds and leaves the road and collision unchanged. Slow frames can skip intermediate cuts. |
 | Clear the passage | After the gameplay check, Studio removes the webs at 9, 6 and 3 units before the join, in order. Each edit removes one instance and its collision together. The ground, roof, walls and return route stay in place. |
+| Paint the destination in | When the renderer sees the first web gone, the destination forms from the join outward in 2.5 to 4.5 seconds. Wire outlines lead, a band of hard-light panels fills them, and the panels cool into the material. Ground rises into place behind the fill. The order follows the structure, from the floor up the walls to the roof. Until the first cut, the destination draws whole behind the webs. |
+
+The paint-in changes drawing only. Every piece and its collision arrive with the staged upload, and each cut removes its web and collision together. The fill starts at the join while two webs still stand, so it leads the player into the destination. The order and the noise come from the published geometry, so a replay of the same plan paints the same way. A late frame jumps ahead, and the destination draws whole once the fill has crossed. Details are in [Incursion passage formation](../../engine/native-render/objects/native-objects-programs.md#incursion-passage-formation).
 
 `report.webs` lists the release order. The `reveal` trace records the
 destination once, before the frame wait. Each acknowledged removal adds a

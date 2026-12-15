@@ -358,7 +358,7 @@ scopes and can sample their allocation stacks.
 ### Finding a leak after the fact
 
 Every watched process (`h2 play`, `run`, `serve`, `h2 lab host` and
-`h2-editor`) keeps evidence that outlives it
+`h2studio`) keeps evidence that outlives it
 (`crates/runtime/mem-watch/src/recorder.rs`):
 
 - **Flight recorder.** Every 10 s the process appends one JSON line to
@@ -387,7 +387,7 @@ Every watched process (`h2 play`, `run`, `serve`, `h2 lab host` and
   stream is deleted. Recorders and preserved streams share a 512 MiB
   budget per directory. When it is full, a new process runs without a
   recorder and logs where to move the evidence from.
-- **Heap tags.** `h2` and `h2-editor` allocate through
+- **Heap tags.** `h2` and `h2studio` allocate through
   `mem_watch::TaggedAllocator`. A one-word trailer on each allocation
   names the scope tag current on the allocating thread, so a free on
   any thread credits the same tag. Scope guards

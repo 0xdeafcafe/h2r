@@ -33,15 +33,13 @@ h3-assets = { path = "../h3-assets" }
 h3-convert = { path = "../h3-convert" }
 tag-writers.workspace = true
 
-[target.'cfg(target_vendor = "apple")'.dependencies]
-libc.workspace = true
-
 [dev-dependencies]
 h1-convert = { path = "../h1-convert" }
 h1-map = { path = "../h1-map" }
 h1-campaign = { path = "../h1-campaign" }
 tag-defs-data.workspace = true
 tempfile = "3"
+content-hash.workspace = true
 
 [lints]
 workspace = true

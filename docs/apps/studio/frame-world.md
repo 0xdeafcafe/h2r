@@ -32,6 +32,7 @@ frame from) it draws every overlay and runs every tool on it:
 | Add (Shift+A) and pie (Q, middle click) menus | `viewport/menus.rs`, `ui/viewport_menus.rs` |
 | Tags dropped from the Browser, placed where the cursor meets the level | `ui::interact::drop_target` |
 | Picks, Alt-click cycling, cluster and dot picks, double-click focus, sky hover | `viewport/tools.rs`, `ViewportView::focus_at` |
+| Anything else the game drew under the pointer: its hover outline and label, a click opening its source ([world-pick.md](world-pick.md)) | `viewport/world_pick.rs` |
 | Place, label, map text and volume tools; Encounters; Scatter and launchers | `viewport/tools.rs`, `viewport/encounters.rs`, `viewport/place_tools.rs` |
 | Block-out: grid, built edges, gauges, picked brush and its tools | `viewport/blockout.rs` |
 | BSP areas, edit mode, sculpt, the whole BSP | `viewport/bsp_area.rs`, `viewport/mesh_tool.rs`, `viewport/sculpt.rs`, `viewport/bsp_whole.rs` |
@@ -50,7 +51,10 @@ own camera sample.
 
 Until the first frame on the open level, the canvas shows the
 [loading and recovery screen](game-view.md#the-worlds-loading-and-recovery-screen)
-or the reason the picture is elsewhere (`PlayUi::world_note`).
+or the reason the picture is elsewhere (`PlayUi::world_note`). The World is
+never blank: every state below draws the game's picture, one loading line
+or a card with the one way forward, and a card offers no button that
+cannot work.
 `world.get` and the `world` field of `view.stats` report the source and
 reason; `game.status`' `recovery` reports the screen and `world` the phase, map, attempt, host and reason.
 
@@ -60,8 +64,31 @@ reason; `game.status`' `recovery` reports the screen and `world` the phase, map,
 | Starting | the start's steps and time; after 8 s what it waits on |
 | Restarting or reconnecting | why, the restart count and backoff, or how long the link is retried |
 | Crashed, lost, failed, level not loaded or stopped | why, the code or signal; one primary action for the state (**Reconnect now**, **Reload level**, **Restart game**, **Start live view**), **Stop** while something runs, and **More** with the other way out, **Copy details**, **Open log** and **Open crash report**; the log's last lines and the crash report's frames under **Technical details**. The screen scrolls inside the World at any size |
-| Connected on another level | **Open in Studio** opens the running game's level in the editor |
+| Connected on another level | **Open in ick** opens the running game's level in the editor |
 | Game window open | **Snap back** returns the picture to the dock |
+| A Halo 1 map read from its source | a card naming the map and the way to its live view ([below](#a-halo-1-map-read-from-its-source)) |
+| No level the game can run, and no Halo 1 map | **No level to show**, no button |
+| `world.source` set to `draft` (tests) | **The World is set to draft**; **Show the game** asks for the game again |
+
+### A Halo 1 map read from its source
+
+A Halo 1 map opened from a disc or folder is read only: Studio reads its
+geometry and placements to look at (the Outliner's **Halo 1: read only**),
+and the game cannot run it. The game plays the level imported into the tag
+store (`halo1_<map>`, [imports.md](imports.md)), so the World offers that
+level (`App::halo1_way`, `ui::play::no_level_card`):
+
+| The store and the content folder | The card's action |
+|---|---|
+| The store holds the level | **Open imported level** opens it (`Action::OpenStoreLevel`), and the live view starts on it |
+| A conversion runs | **Show Imports** shows it in the drawer |
+| A Halo 1 source in the content folder holds the map | **Import Halo 1** converts it (`App::imports_convert`) and shows Imports |
+| No source in the content folder holds it | the card says where the disc goes, with no button |
+
+`world.get`'s `halo1` reports the map and the way (`open`, `importing`,
+`import`, `no_source`), and its `why` says the live view plays the imported
+level. Tests: `studio::headless::tests::an_open_halo1_map_draws_a_card_in_the_world`,
+`studio::app::tests::a_halo1_map_names_the_way_to_its_live_view`.
 
 ### World never closes
 
@@ -251,11 +278,11 @@ HUD-side post are not drawn: the spike's table of what remains is in
 Studio's picture beside the game's at one camera, by the agent API:
 
 ```sh
-h2-editor call view.camera '{"target": [x, y, z], "yaw": 30, "pitch": 15, "distance": 12}'
-h2-editor call view.snapshot '{"out": "/tmp/studio.png", "size": [1280, 720]}'   # picture.game, picture.sky, picture.view, picture.gaps
-h2-editor call game.camera '{"mode": "editor"}'                                  # the game's view on the editor camera
-h2-editor call game.snapshot '{"out": "/tmp/game.png"}'
-h2-editor call bench.compare '{"draft": "/tmp/studio.png", "game": "/tmp/game.png", "out": "/tmp/diff.png"}'
+h2studio call view.camera '{"target": [x, y, z], "yaw": 30, "pitch": 15, "distance": 12}'
+h2studio call view.snapshot '{"out": "/tmp/studio.png", "size": [1280, 720]}'   # picture.game, picture.sky, picture.view, picture.gaps
+h2studio call game.camera '{"mode": "editor"}'                                  # the game's view on the editor camera
+h2studio call game.snapshot '{"out": "/tmp/game.png"}'
+h2studio call bench.compare '{"draft": "/tmp/studio.png", "game": "/tmp/game.png", "out": "/tmp/diff.png"}'
 ```
 
 The local viewport smooths 3D edges with SMAA before drawing controls, labels,

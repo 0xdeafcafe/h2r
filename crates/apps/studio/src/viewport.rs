@@ -14,6 +14,7 @@ pub(crate) mod daylight;
 mod decals;
 pub(crate) mod encounters;
 mod game_setup;
+mod lighting;
 pub(crate) mod gameplay;
 pub(crate) mod gizmo_look;
 pub(crate) mod blockout;
@@ -27,6 +28,7 @@ pub(crate) mod nav;
 pub(crate) mod placing;
 pub(crate) mod place_tools;
 pub(crate) mod water_tool;
+mod world_pick;
 pub(crate) mod scatter;
 pub(crate) mod launch;
 pub(crate) mod placements;
@@ -440,6 +442,10 @@ pub struct ViewportView {
     picture_marks: picture_marks::PictureMarks,
     /// The time-of-day bar and the sun's handle.
     daylight: daylight::Daylight,
+    /// Leave the time-of-day bar and the sun's handle out: the Cinematics
+    /// stage, where the script lights the scene and the picture sits on the
+    /// transport (docs/apps/studio/cinematics.md, "The document").
+    pub(crate) no_daylight: bool,
     /// What the overlays' world marks keep between frames.
     world_marks: world_marks::State,
 }
@@ -494,6 +500,7 @@ impl ViewportView {
             selection_chip: None,
             picture_marks: Default::default(),
             daylight: Default::default(),
+            no_daylight: false,
             world_marks: Default::default(),
         }
     }
@@ -607,6 +614,9 @@ impl ViewportView {
             game_setup::overlay(ui, app, &drawn_by, rect, by_game);
             self.picture_marks.draw(ui, app, &drawn_by, rect, labelled)
         };
+        // A camera setup's frustum under the pointer: a click goes to its
+        // shot (`cinematics::setup_pick`).
+        let over_setup = cinematics::setup_pick(ui, app, &drawn_by, rect, hovered && !self.flying, actions);
         // Say what the markers are, for the game to draw.
         if let Some(placed) = self.picture_marks.placed() {
             app.pairing.placements.show(placed, std::time::Instant::now());
@@ -645,12 +655,13 @@ impl ViewportView {
         water_tool::panel(ui, app, origin, size);
         water_tool::looks_popup(ui, app);
         // The time-of-day bar along the foot and the sun's handle in the sky.
-        let (over_day, using_day) = self.daylight.run(ui, app, origin, size, &drawn_by);
+        let (over_day, using_day) =
+            if self.no_daylight { (false, false) } else { self.daylight.run(ui, app, origin, size, &drawn_by) };
         // The editing mode's floating palette: its tools, Done and Esc.
         let over_done = self.status_done(ui, app, origin, size, actions);
         let (over_day, using_day) = (over_day || over_done, using_day);
         let (over_gizmo, using_gizmo) = (
-            over_gizmo || over_area || over_brush || over_day,
+            over_gizmo || over_area || over_brush || over_day || over_setup,
             using_gizmo || using_area || using_brush || using_day,
         );
 
@@ -700,10 +711,15 @@ impl ViewportView {
                 self.sky_hover = sky;
                 crate::perf::keep_drawing("sky hover");
             }
+            // Anything else drawn there: the paired game's `world.pick`
+            // (viewport/world_pick.rs).
+            app.pairing.world_pick.point(pointer_at.filter(|_| selects && target.is_none() && cluster.is_none()).map(|_| uv));
         }
         // The open sky's hover: a thin rule along the picture's edge and
         // what a click there edits.
-        if let Some(pick) = self.sky_hover.filter(|_| hovered && !over_gizmo && !alt && !self.flying) {
+        if let Some(pick) = self.sky_hover.filter(|_| hovered && !over_gizmo && !alt && !self.flying)
+            .filter(|_| app.pairing.world_pick.seen_at(uv).is_none())
+        {
             let paint = crate::theme::paint();
             paint
                 .add_rect([origin[0] + 0.5, origin[1] + 0.5], [origin[0] + size[0] - 0.5, origin[1] + size[1] - 0.5], crate::theme::BOX_HOVER)
@@ -711,6 +727,8 @@ impl ViewportView {
                 .build();
             ui.tooltip_text(crate::app::sky_pick::hover_text(pick));
         }
+        // The game's record under the pointer, and the World pick.
+        world_pick::overlay(ui, app, &drawn_by, origin, size, uv, hovered && !over_gizmo && !alt && !self.flying);
 
         // Camera: right button looks and flies, Alt + left orbits, middle
         // pans, the wheel dollies (or sets the fly speed while flying). The
@@ -897,6 +915,10 @@ impl ViewportView {
             return r;
         }
         if let Some(r) = self.camera_point_gizmo(ui, app, origin, size, &view, &proj) {
+            return r;
+        }
+        // The Lighting tool's placement, while Move is on.
+        if let Some(r) = self.lighting_gizmo(ui, app, origin, size, &view, &proj) {
             return r;
         }
         // So does the Encounters tab's selected spawn or firing position.

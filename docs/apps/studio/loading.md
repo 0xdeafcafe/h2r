@@ -203,7 +203,7 @@ by the tool takes precedence. Later frames follow `render.view` as usual.
 
 | When | Line | Cancel |
 |---|---|---|
-| The read takes at least 750 ms | `Opening <level>…` in the footer | `App::cancel_load` |
+| The read takes at least 750 ms | `Opening <level> · <stage>` and its bar in the footer | `App::cancel_load` |
 | The game starts, loads or has no frame here yet | `Preparing the live view of <level>…` | no |
 | The game ended and is restarting | why, then `Restarting…` | no |
 | The game stopped answering | the link's text | no |
@@ -238,7 +238,7 @@ open drops it.
 |---|---|
 | `main.rs` | sets `app.loads.background` for the window; adds `"loading"` to the redraw's busy reasons; polls between frames |
 | `ui.rs` | `Studio::frame` polls and `Studio::moving` keeps frames coming |
-| `ui/frame/footer.rs` | `opening_status` draws the cancellable read in the status slot |
+| `ui/frame/footer.rs` | `draw_slot` draws the read as the activity element (`Opening <level> · <stage>`, its bar filled by the stages read) with **Cancel** ([activity.md](activity.md)) |
 | `ui/play/loading.rs` | `draw` paints the World's waiting line |
 | `App::loading()` | the open in flight as a `Progress` (label, stage, step of total, elapsed) |
 | `App::wait_loads()` | blocks until the open in flight lands (tests) |
@@ -267,7 +267,7 @@ opens there run inline and a call answers with the level in.
 
 ## Starting
 
-A plain start (`h2-editor` with no document named and no scripted step)
+A plain start (`h2studio` with no document named and no scripted step)
 shows the window first. Its first turn opens the sources (the disc, the
 Map Pack, Halo 1) and then restores the last session or the restart's
 level (`Startup::run` in `main.rs`); the level reads on the worker. A

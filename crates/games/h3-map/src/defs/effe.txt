@@ -1,6 +1,6 @@
 # effect: Halo 3 (Xbox 360) tag layout, big-endian. Offsets are bytes into the element.
 # Names and layout from Assembly's retail Halo 3 plugin, proven on retail maps (docs/games/h3/tags.md);
-# made by scripts/h3-plugin-to-def.py. Bytes no field names are raw spans.
+# made by `cargo xtask gen h3-def`. Bytes no field names are raw spans.
 group effe 0x68 effect
   0x0 flags32 flags 0=deleted_when_attachment_deactivates 1=run_events_in_parallel 2=do_not_re_use_parts_when_looping 3=age_creator_s_weapon 4=use_parent_position_but_world_orientation 5=can_penetrate_walls_expensive 6=cannot_be_restarted 7=force_use_own_lightprobe 8=heavy_performance 9=half_resolution 10=runtime_dark_casings 11=runtime_bit_11 12=runtime_bit_12 13=runtime_bit_13 14=runtime_bit_14 15=bit_15 16=bit_16 17=bit_17 18=bit_18 19=bit_19 20=bit_20 21=bit_21 22=bit_22 23=bit_23 24=bit_24 25=bit_25 26=bit_26 27=bit_27 28=bit_28 29=bit_29 30=bit_30 31=bit_31
   0x4 i32 fixed_random_seed

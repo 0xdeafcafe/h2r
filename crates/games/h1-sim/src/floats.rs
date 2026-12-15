@@ -51,7 +51,6 @@
 use h1_contract::physics::phys::Phys;
 use sim_objects::buoyancy::Floater;
 use sim_objects::object_floats::{BIPED_DENSITY, Definition, FloaterSource, ObjectKind, neutral};
-use sim_tags::formats::TagFormat;
 
 /// The density of a part Halo 1 gives no lift in water: it sinks.
 pub const NO_LIFT_DENSITY: f32 = BIPED_DENSITY;
@@ -64,12 +63,8 @@ pub const INERT_DENSITY: f32 = 1.0e9;
 pub struct Halo1Floats;
 
 impl FloaterSource for Halo1Floats {
-    fn id(&self) -> &'static str {
-        "halo1"
-    }
-
-    fn claims(&self, format: TagFormat) -> bool {
-        format == TagFormat::Halo1
+    fn model(&self) -> sim_objects::movement::MovementModel {
+        sim_objects::movement::MovementModel::Halo1
     }
 
     fn kinds(&self) -> &'static [ObjectKind] {
@@ -314,7 +309,7 @@ mod tests {
             ("crate", ObjectKind::Crate, 0.5),
         ] {
             let word = halo_1_def(radius);
-            let def = Definition { datum: 0xe1e1_0001, address: 0x1000, format: TagFormat::Halo1, word: &word, tags: &NoTags };
+            let def = Definition { datum: 0xe1e1_0001, address: 0x1000, format: sim_tags::formats::TagFormat::Halo1, word: &word, tags: &NoTags };
             let r = resolve(&sources, kind, &def);
             assert_eq!(r.source, Source::Definition, "{name}");
             assert_eq!(r.floater.density, INERT_DENSITY, "{name}");
@@ -335,7 +330,7 @@ mod tests {
         let mut sources = FloaterSources::default();
         sources.register(Arc::new(Halo1Floats));
         let word = halo_1_def(2.0);
-        let def = Definition { datum: 0xe1e1_0002, address: 0x1000, format: TagFormat::Halo1, word: &word, tags: &NoTags };
+        let def = Definition { datum: 0xe1e1_0002, address: 0x1000, format: sim_tags::formats::TagFormat::Halo1, word: &word, tags: &NoTags };
         let r = resolve(&sources, ObjectKind::Vehicle, &def);
         assert_eq!(r.source, Source::Unlifted);
         assert_eq!(r.floater.density, NO_LIFT_DENSITY);

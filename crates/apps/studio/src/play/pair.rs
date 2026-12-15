@@ -139,7 +139,7 @@ impl Finder {
         let (tx, rx) = mpsc::channel();
         let scan = Arc::clone(&self.scan);
         let spawned = std::thread::Builder::new()
-            .name("h2-editor-find".into())
+            .name("h2studio-find".into())
             .spawn(move || {
                 let _ = tx.send(scan());
             });
@@ -342,7 +342,7 @@ impl Request {
     pub fn refusal(&self, link: &LinkView) -> Option<&'static str> {
         match self {
             Self::Play | Self::PlayAnswer(..) | Self::StartVrScene(_)
-                if matches!(link.state, LinkState::Connecting | LinkState::Reconnecting { .. }) => {
+                if matches!(link.state, LinkState::Connecting | LinkState::Reconnecting { .. } | LinkState::Waiting { .. }) => {
                 Some("wait for the game link to connect or cancel it")
             }
             Self::Play | Self::PlayAnswer(..) | Self::StartPackage(_) | Self::StartVrScene(_) if link.playtest_busy => {
@@ -483,6 +483,10 @@ pub struct Bridge {
     pub picture: Option<super::picture::Picture>,
     /// The own game's camera (`game.camera`, `play::camera`).
     pub view: super::camera::Sync,
+    /// The editor camera's own connection to the game (`play::camera_link`).
+    pub live_camera: super::camera_link::LiveCamera,
+    /// The link's answers and reconnects (`play::link_watch`).
+    pub live_link: super::link_watch::Counts,
     /// The mode the own game starts in, per document (`play::mode`).
     pub modes: super::mode::Modes,
     /// The own game's overlays (`play::overlays`).
@@ -546,6 +550,9 @@ pub struct Bridge {
     pub light_tools: crate::app::light_sets::LightTools,
     /// The Environment tool's time of day (`app::environment`).
     pub environment: crate::app::environment::EnvState,
+    /// The World's pick of anything drawn: the hover, the click and the
+    /// call between (`app::world_pick`, `play::world_pick`).
+    pub world_pick: crate::app::world_pick::WorldPicks,
 }
 
 impl Default for Bridge {
@@ -589,6 +596,8 @@ impl Default for Bridge {
             mirror: None,
             picture: None,
             view: Default::default(),
+            live_camera: Default::default(),
+            live_link: Default::default(),
             modes: Default::default(),
             overlays: Default::default(),
             gizmo: Default::default(),
@@ -620,6 +629,7 @@ impl Default for Bridge {
             inspect: Default::default(),
             light_tools: Default::default(),
             environment: Default::default(),
+            world_pick: Default::default(),
         }
     }
 }

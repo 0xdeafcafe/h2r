@@ -1,4 +1,4 @@
-# Studio design standards
+| Column | The work area less 24 pt each side, at most 1400 pt, centred; 28 pt between blocks, growing to 52 pt on a tall page (`welcome::tallness`) | `HOME_MARGIN`, `HOME_MAX_W`, `HOME_GAP`, `HOME_GAP_TALL`, `HOME_TALL` |# Studio design standards
 
 ## References
 
@@ -250,6 +250,51 @@ visible.
 | **Error** in red with no cause or next step | `view_state` with the cause and an action, or `field_note` under the field |
 | A **Saved** word or badge of the view's own | The header's write chip |
 
+## Drawer panels
+
+The six drawer panels (Console, Problems, Jobs, Pending edits, Imports,
+Review) share one shape, built from `ui/controls/drawer.rs`. The
+Outliner's tree uses the same rows ([frame.md](frame.md#the-outliner)). A panel
+draws a head, then a body of rows under section heads, or its one empty
+state.
+
+```text
+⚠ Problems (3)  3 errors          [All 4|Checks 1|UI 3|HUD 0]          Notes ◯  [↻ Check]
+──────────────────────────────────────────────────────────────────────────────────────────
+ Checks 1 ─────────────────────────────────────────────────────────────────────────────
+▌⚠  Image missing                                                        UI · screen/0
+ ▸ ⚠  Bitmap too large                                       Checks · 4 occurrences
+    ✦  stage · Sun › Intensity: 1 → 2.5      spillway only · live   [Maps…] [Revert] [◯]
+```
+
+| Part | Call | Rule |
+|---|---|---|
+| Mark | `drawer::mark` | The panel's glyph, count and the count's tone. The footer tab and the head both read it, so they never disagree |
+| Head | `drawer::head` | The mark's glyph in the accent, the title in Medium, the count in the footer's pill. Then, in reading order, the summary, the filter, a search; the commands end at the right edge. A part that does not fit starts a line of its own. `Head::end` rules the head off across the pane |
+| Summary | `Head::summary` | Passive counts, dot separated, each in its tone (`3 errors · 1 warning`) |
+| Filter | `Head::filter` | One well of text segments, the current one raised, each with its row count. Segments that do not fit become a menu (**Source: UI 3 ▾**). Segment ids are `{id}-{i}` |
+| Commands | `Head::actions`, `Act` | Buttons, switches and passive notes at the right edge. One primary at most |
+| Section | `drawer::section`, `section_note` | A row-high head inside the body: the title in Medium dim, the faint count, a hairline. A note at the hairline's right end says what the rows reach together (`1 map · 2 skipped`), never the count again |
+| Row | `drawer::Row` | `row_h` high, square, the control inset. A glyph in its tone, the title (cut, whole on hover), a faint detail at the right. A detail that is a name cuts with `Row::meta_fit(theme::fit_key)` so its distinctive end shows; a filter's words are marked in the title (`Row::marks`). Hover fill under the pointer; selected is the select fill with a 2 pt accent rule at the left. A row that folds others has a chevron in a glyph column of its own; the rows it folds are indented one glyph column, so their glyphs and titles line up under its own (`Row::note` puts a faint word, a count or a mark, after a title). A running job's row fills a 2 pt bar along its foot to its share, or sweeps it with no share ([activity.md](activity.md)) |
+| Row controls | `Row::trailing`, `RowHit::trailing`, `RowHit::end` | A row's own controls (a switch, **Revert**, **Review**) sit at its right in room the row leaves; the row's hover covers them |
+| Empty | `drawer::empty` | One state for the panel, centred in the body: glyph, bold title, a dim hint naming the next step and at most one button |
+
+| Pattern | Rule | Examples |
+|---|---|---|
+| Two panes side by side | Both heads share a height, so their rules line up. A pane that shows one of several views heads them as its title (`drawer::head_tabs`): the glyph, then the views, the current one Medium with the accent underline, its first word where a title starts | Console's Log and Terminal |
+| A list and its item | The list's rows on the left and the item beside them where the item is a glance, a hairline between (`drawer::beside`) so the list's scrollbar stands against it. Where the item is a page of its own, it takes the panel's place under a head whose **‹ Maps** goes back | Review and Jobs; Imports |
+| One Copy | A log has one Copy button at the head's right: **Copy 3 lines** while lines are picked, else **Copy all**. Its right edge stays put as its words change. A click on the one row picked, or Escape, lets the pick go | Log, a job's output |
+| Rows touch | Log rows have no gap between them, so a picked run is one band. A log's time is meta: the text's face, faint, right-aligned | Log, a job's output |
+| Words, not ids | A row names its thing as a person would: a patch by its tag, the field's label path and the change, its id in the tooltip. The row's meta (where it applies, a map's code) sits in the faint slot at its right, by its controls | Pending edits, Imports |
+| A blank terminal | While its program has printed nothing, the pane shows the terminal glyph, its name and what to do; an unfocused cursor stays a hollow box | Console's Terminal |
+
+The footer's tab for an open panel has the accent glyph, the Medium label
+and the accent underline; its count is the head's pill. Code:
+`ui/frame/footer.rs`, `ui/problems.rs`, `ui/review.rs`, `ui/console.rs`,
+`ui/console/jobs.rs`, `ui/console/log.rs`, `ui/patches.rs`,
+`ui/play.rs` (`patches_window`), `ui/imports_panel.rs`, `ui.rs`
+(`log_window`).
+
 ## Toolbar controls
 
 | Element | Treatment |
@@ -316,13 +361,13 @@ Placement glyphs use their marker family’s colour from `crates/formats/game-ma
 | Level | The Scenario tab names the level and the tool tab names the tool. In **Outliner**, keep the hierarchy visible: the level is a card of a thumbnail, its name, one summary line and two lines of description, with the map's facts under Level details ([editor-scenario.md](editor-scenario.md#the-level-card)). The footer holds Console, Problems, Jobs, Pending edits, Imports and Review |
 | Hierarchy | Give each kind a coloured glyph and count. Align Name, Type and Team in the expanded list. For an unnamed placement, dim the type or palette name in the Name column and append its index in caption text. Bound the list height so selected properties stay close. The tree is one scroll region: a block's table does not scroll on its own. A selection made elsewhere opens its block and scrolls into view once. Properties scroll in their own pane under a pinned heading |
 | Identity | The title and its detail line (kind, block and index: `Netgame flags #0`) wrap; the tools move under a title too long to share their row. Other surfaces name a placement with the same title (`app::props::title`) |
-| Scenario tags | The group header carries the type glyph, name and count. Rows show the tag name and size. Keep filter chips on one line with a searchable **+N** picker. Narrow columns keep scope on the hover card so the name stays readable |
+| Scenario tags | One scroll region of drawer kit rows: no list inside it scrolls on its own. With nothing narrowing it, lead with **Recent**, **Edited** and **This level**, then fold every other type under **All types**. A group header carries its chevron, type glyph, name, faint count and total size; its rows are in by one glyph column, names bright, sizes faint in the total's column, one mark in its tone. Keep filter chips on one line with a searchable **+N** picker. A picked tag is edited under the list, beside the World, never on another page. Narrow columns keep scope on the hover card so the name stays readable |
 | Scalar | Align label, unit and value across rows. The label carries the schema help as its tooltip; the unit (**wu**, **deg**) shows once, faint, at the label column's end. A dim label is the map's value; an edited one is bright with an accent square that puts the map's value back. A selection that differs reads **Mixed**. See [Properties](editor-scenario.md#properties) |
 | Transform | Position and rotation each have three inline fields. Axis letters identify each component alongside its colour. Keep units outside editable numbers. A facing has a dial beside its number |
 | Reference | Show the type glyph and path. The path opens the picker. **Open** follows the target and **Clear** removes the reference. Keep read-only navigation available. Every reference row keeps the trailing menu's slot, so Open and Clear hold their columns whether set, cleared or off. A reserved zero reads `Unused (0)`, shown only, with no Clear; a tag the map lacks is a red well with its kind, id and **Copy** |
 | Tag fields | A tag element's fields are Sheet rows in the side-panel form ([The Sheet row](#the-sheet-row)): a 132 pt label column, S and M controls beside it while they fit, L controls under it |
 | Links | A name repeated in a list is shortened before its distinguishing note (the field). Identical links are one row with ×N. A group's total shows once, on its chip |
-| Block | A filled header names the list. An open element has a leading rail and a line naming the nested selection. Keep **Add**, **Insert**, **Duplicate** and the destination index in the block toolbar |
+| Block | A filled header names the list and counts its elements. Its commands sit at the header's right end in one order on every list: **Add**, **Duplicate**, **Delete**, **↑**, **↓** as icon squares, then **…** for the rest (insert, clipboard, move to an index). Two to eight elements are tabs; longer lists step and list. An open element has a leading rail and a line naming the nested selection and where a list change is kept. A list opens as its kind was last left |
 | Tree state | Neutral label tints distinguish writable and read-only tags. Mark changed tags in text as well. The selected row retains its blue rule |
 | Colour | Type colours belong to glyphs. Axes and meters can use data colours. Labels, field wells and block outlines stay neutral |
 
@@ -439,11 +484,12 @@ view**, never a game, a test or a launch it was not asked for. Code:
 
 | Moment | What Studio shows |
 |---|---|
-| A level opening, the live view starting | The footer shows `Opening <level>…` and **Cancel** after 750 ms of reading. The work area stays clear. Once the read finishes the World shows `Preparing the live view of <level>…` until the first frame ([loading.md](loading.md), "The World while a level loads"). The bar's link and the Game panel keep the same quiet line. No loading screen, percentage or engine map name (`mainmenu`) |
+| A level opening, the live view starting | The footer's activity element shows `Opening <level> · <stage>` with a bar that fills by the stages read, and **Cancel**, after 750 ms of reading ([activity.md](activity.md)). The work area stays clear. Once the read finishes the World shows `Preparing the live view of <level>…` until the first frame ([loading.md](loading.md), "The World while a level loads"). The bar's link and the Game panel keep the same quiet line. No loading screen, percentage number or engine map name (`mainmenu`) |
 | Play booting | The same quiet line; no loading screen. Stop returns the preview at once and the game stays loaded, paused |
 | It failed | A centred explanation with **Restart** in the empty World; the bar's link reads `Live view couldn't start` with why. With no `h2` binary found (`launch::NO_H2`) the one action is **Locate h2…** instead of **Restart** |
+| A Halo 1 map read from its disc | A card names the map, read only, and the way to a live view: **Open imported level**, **Import Halo 1** or **Show Imports** ([frame-world.md](frame-world.md#a-halo-1-map-read-from-its-source)); never **Enable Live World**, which cannot start on it |
 | Someone else's engine | Found but not paired, and said so: `Engine found · unpaired`, `Engine on <map> · unpaired`, `N engines found · unpaired` |
-| The live view on another level | `Live view of <map>` with **Open in Studio** |
+| The live view on another level | `Live view of <map>` with **Open in ick** |
 | Off | The session menu reads `No live view`. The empty canvas offers **Enable Live World** when automatic startup is off |
 | An engine build that lacks calls | One quiet line under the session menu's rows (`play::notes::missing_line`), e.g. `This engine build can't take live edits: moves, deletes and respawns stay in Studio until you rebuild it`. The features it lacks are named in plain words in its tooltip; method names live only in the agent API (`link.unavailable`) |
 | The engine did not answer | One line, `The engine didn't answer`, with **Retry**. Repeated timeouts stay one line; no method name, code or duration |
@@ -545,10 +591,10 @@ a lone glyph in place of a picture.
 | Part | Rule | Tokens |
 |---|---|---|
 | Column | The work area less 24 pt each side, at most 1400 pt, centred; 28 pt between blocks | `HOME_MARGIN`, `HOME_MAX_W`, `HOME_GAP` |
-| Hero | Square, full width. The level's picture full bleed (`welcome::cover`) under a scrim dark at the words' side, framed again at the right from 720 pt; else its poster. A 3 pt rail and the eyebrow in the poster's ink, the name in SemiBold 34, at most two lines each of name and description, the words at most 560 pt wide. One primary action | `HERO_*` |
+| Hero | Square, full width. The level's picture full bleed (`welcome::cover`), darkened and softened (`welcome::backdrop`), under a scrim dark at the words' side, framed again at the right from 720 pt; else its poster. A 3 pt rail and the eyebrow in the poster's ink, the name in SemiBold 34, at most two lines each of name and description, the words at most 560 pt wide. One primary action | `HERO_*` |
 | Card | Whole rows only, at most two, with **More levels…** in the heading for the rest. A raised card with a 16:9 picture on top (at rest a step darker, whole under the pointer), its name in Medium and its line in caption. A caption pill on the picture says when; the open level has the accent border | `CARD_*` |
 | Poster | Lit top to deep foot of its tone, a sheen at the top left, a ring's arc, the kind's glyph at 26 % and the name in SemiBold 20 with a shadow. White on both its tones keeps 4.5:1 (the module's test holds it) | `POSTER_*`, `POSTER_NAME_SIZE` |
-| Tile | A raised card: a 34 pt badge of its accent at 16 % with the icon at 18 pt, the title in Medium, a chevron, what it opens in caption under them, and a wash of the accent at its top left. All tiles of a grid share the tallest's height; the rows are as even as they fall (`welcome::balanced`) | `TILE_*`, `RIBBON_INKS` |
+| Tile | A raised card: a 34 pt badge of its accent at 16 % with the icon at 18 pt, the title in Medium, a chevron, what it opens in caption under them, and a wash of the accent at its top left. All tiles of a grid share the tallest's height, and a tile given less room ends its words with an ellipsis; the rows are as even as they fall (`welcome::balanced`) | `TILE_*`, `RIBBON_INKS` |
 | Heading | Tracked faint capitals in caption, then a hairline to the column's edge, or to a caption link in the accent at its end | `TRACKING` |
 | Notice | `controls::notice` above the hero, never amber body text | `INFO`, `INFO_SOFT` |
 

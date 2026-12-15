@@ -115,6 +115,10 @@ fn the_converter_has_a_unit_per_playable_map_and_takes_no_settings() {
     assert_eq!(first, root.join("levels/chill.toml"));
     assert!(!conv.output_exists(first));
     std::fs::write(first, b"registered").unwrap();
+    assert!(!conv.output_exists(first), "an entry with no texture pack converts again");
+    let pack = conv.data.join("materials/chill-bsp0/textures.h2tp");
+    std::fs::create_dir_all(pack.parent().unwrap()).unwrap();
+    std::fs::write(&pack, b"index").unwrap();
     assert!(conv.output_exists(first));
     assert!(!conv.output_exists(units[1].output.as_deref().unwrap()));
     std::fs::remove_file(sources).unwrap();

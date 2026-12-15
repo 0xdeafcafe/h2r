@@ -716,6 +716,10 @@ impl<B: Backend + ?Sized> Backend for MapOverrideBackend<B> {
         self.binding(path, |state, key| state.bound.get(key).map(|_| ())).is_none()
             && self.inner.resolves_on_use(path)
     }
+    fn prepare(&mut self, path: &str) -> bool {
+        self.inner.prepare(path)
+    }
+
     fn map_changed(&mut self, path: &str) -> bool {
         if let Some(changed) = self.binding(path, |state, key| Some(state.bound.get(key)?.changed)) {
             return changed;

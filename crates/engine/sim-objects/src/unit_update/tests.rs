@@ -1113,9 +1113,6 @@ impl crate::grenade_steps::GrenadeStep for Fourth {
     fn model(&self) -> crate::movement::MovementModel {
         crate::movement::MovementModel::Halo3
     }
-    fn claims(&self, format: sim_tags::formats::TagFormat) -> bool {
-        format == sim_tags::formats::TagFormat::Halo3
-    }
     fn pick(
         &self,
         _: u32,
@@ -1477,16 +1474,13 @@ mod detach_tests {
     use crate::detach_rules::{Ammo, Detach, DetachRule, DetachRules};
     use crate::movement::MovementModel;
 
-    /// A rule that claims Halo 3 and detaches the path `turret` into the
+    /// A Halo 3 rule that detaches the path `turret` into the
     /// weapon of the same path after three ticks.
     struct Fake;
 
     impl DetachRule for Fake {
         fn model(&self) -> MovementModel {
             MovementModel::Halo3
-        }
-        fn claims(&self, format: TagFormat) -> bool {
-            format == TagFormat::Halo3
         }
         fn hold_ticks(&self) -> u16 {
             3
@@ -1499,6 +1493,7 @@ mod detach_tests {
     fn rules() -> DetachRules {
         let mut r = DetachRules::default();
         r.register(Arc::new(Fake));
+        r.insert(MovementModel::Halo2, crate::bridge::Entry::Off);
         r
     }
 
@@ -1523,7 +1518,7 @@ mod detach_tests {
     }
 
     fn tick(h: &mut Host, unit: Datum, format: TagFormat) {
-        block_on(detach::hold(h, unit, &rules(), |_| format));
+        block_on(detach::hold(h, unit, &rules(), move |_| MovementModel::of_format(format)));
     }
 
     #[test]
@@ -1647,7 +1642,7 @@ mod detach_tests {
         let mut h = Host::default();
         let (unit, _) = seated(&mut h);
         press(&mut h, unit, false);
-        assert!(detach::suppress_exit_with(&mut h.table, unit, &rules(), |_| TagFormat::Halo3, |_| Some("turret".into())));
+        assert!(detach::suppress_exit_with(&mut h.table, unit, &rules(), |_| MovementModel::Halo3, |_| Some("turret".into())));
         assert_eq!(h.rec(unit).unit_field(UnitPart::DETACH_TICKS), 1);
         tick(&mut h, unit, TagFormat::Halo3);
         assert_eq!(h.exits, [unit]);
@@ -1661,7 +1656,7 @@ mod detach_tests {
         let (unit, _) = seated(&mut h);
         // The players' seam held the press back; the seat does not detach, so
         // the exit it held runs on the next tick.
-        assert!(detach::suppress_exit_with(&mut h.table, unit, &rules(), |_| TagFormat::Halo3, |_| Some("turret".into())));
+        assert!(detach::suppress_exit_with(&mut h.table, unit, &rules(), |_| MovementModel::Halo3, |_| Some("turret".into())));
         tick(&mut h, unit, TagFormat::Halo3);
         assert_eq!(h.exits, [unit]);
         assert_eq!(h.rec(unit).unit_field(UnitPart::DETACH_TICKS), 0);
@@ -1677,7 +1672,7 @@ mod detach_tests {
         let mut h = Host::default();
         let (unit, _) = seated(&mut h);
         let hold = |h: &mut Host, f: TagFormat, path: &'static str| {
-            detach::suppress_exit_with(&mut h.table, unit, &rules(), |_| f, |_| Some(path.into()))
+            detach::suppress_exit_with(&mut h.table, unit, &rules(), move |_| MovementModel::of_format(f), |_| Some(path.into()))
         };
         assert!(!hold(&mut h, TagFormat::Halo2, "turret"), "Halo 2 has no rule");
         assert!(!hold(&mut h, TagFormat::Halo3, "warthog"), "a vehicle the rule does not name");

@@ -16,9 +16,10 @@ is `$H2_RENDER_OVERRIDES`, else `render-overrides` in the cache directory.
 | `edit.tags` | read | `{group?, name?, limit?}` | the loaded map's tags: `tag`, `group`, `name`, `address`, `size`, `defined` |
 | `edit.get` | read | `{tag, group?, path?, epoch?}` | a field by path (`postprocess[0].colors[1].color`), or an element's fields; `tag` is a datum or a name |
 | `edit.read` | read | `{epoch,at,len}` | Reads `len` bytes (1–524288) at numeric address `at` inside one loaded tag. Returns `{at,holds_bytes}` with lowercase hex bytes. |
-| `edit.batch` | act | `{writes,label?,epoch?,confirm_peers?}` | `{id,applied,changes}` at one boundary. Each batch has one journal entry with its ID, optional label and changed `fields`. |
+| `edit.batch` | act | `{writes,label?,epoch?,confirm_peers?}` | `{id,applied,changes,unbacked?}` at one boundary. Each batch has one journal entry with its ID, optional label and changed `fields`. `unbacked` (a reason) when the loaded map has no bytes the VFS serves: the guest took the writes, the native world will not show tag or shader edits ([realtime-edits.md](../../apps/studio/realtime-edits.md), "The native refresh"). |
 | `edit.set` | act | `{tag, group?, path, value, epoch?, confirm_peers?}` | writes the field now, journalled; returns the change |
 | `edit.changes` | read | none | the current epoch’s journal, including original `was_bytes`, `new_bytes` and current `holds` as hex |
+| `edit.paths` | read | none | `{in_place, refresh, reload, skipped}`: how the native copies took live edits since the game started, by path ([realtime-edits.md](../../apps/studio/realtime-edits.md), "Applied paths"). Each is logged at debug under `live_edits`. |
 | `edit.revert` | act | `{id?,epoch?,confirm_peers?}` | restores a change or batch, or the whole journal in reverse order. `reverted[]` gives `id,at,tag,path,value,holds_bytes` for each restored field. `dropped[]` gives `id,at,tag,path,why,holds_bytes` for each field left alone. Addresses are numeric. Observed bytes are hex, or null when the field belongs to another map. |
 | `render.settled` | read | `{since_tick}` | `{settled, tick, scene_tick, pending}`: whether an edit taken at `since_tick` (the `at.tick` of `edit.batch`'s answer) shows ([Settled](#settled)) |
 | `render.overrides` | read | none | the override directory, what is loaded and how each fared |

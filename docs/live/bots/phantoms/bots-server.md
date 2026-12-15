@@ -178,8 +178,11 @@ every requested bot. A matchmade session includes its playlist so the server
 can select persistent bots near the humans' level (§9.4). A custom game
 requests made-up bots at the page's difficulty.
 
-Changes in count, difficulty or session can fetch a new roster. System Link
-and Live sessions without a roster use host-made phantom identities.
+Changes in count, difficulty or session can fetch a new roster. Signed in to
+Live, a lobby's bots are seated once: the first seating waits for the roster
+(`clankers::ROSTER_WAIT`, 10 s), and when it is refused or does not come in
+time the lobby gets host-made phantom identities, which a later roster never
+replaces. Not signed in, host-made bots sit at once.
 
 **The session's players.** Retail Halo 2 fills no slot counts in its
 advertisement (`XOnlineMatchSessionCreate`/`Update`, `0x8fcc0`/`0x8fe20`,

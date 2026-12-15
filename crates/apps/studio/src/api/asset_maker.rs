@@ -18,7 +18,7 @@ pub struct AssetMaker;
 const METHODS: &[MethodDef] = &[
     def(
         m::MAKE_KINDS,
-        "The capability table: model, shader, effect, material, bitmap and sound (bitmap first), each by its Classic maker (by hand or from a file) and its AI maker (a generator from words). Each cell names its maker, the methods it runs, what it takes in, its prerequisites with whether each is met now, its `state` (ready, needs, or none where Studio has no such maker, with why) and, for an AI maker, the image source (`codex` by default). Asks Codex for its sign-in when the last answer is a minute old. Nothing is generated or written",
+        "The capability table: model, shader, effect, material, bitmap and sound (bitmap first), each by its Classic maker (by hand or from a file) and its AI maker (a generator from words). Each cell names its maker, the methods it runs, what it takes in, its prerequisites with whether each is met now, its `state` (ready, needs, or none where ick has no such maker, with why) and, for an AI maker, the image source (`codex` by default). Asks Codex for its sign-in when the last answer is a minute old. Nothing is generated or written",
         r#"{"kind?":"bitmap|sound|model|shader|material|effect"}"#,
         r#"{"kinds":"[{kind, label, classic: cell, ai: cell}]","source":"string"}"#,
         r#"{"kind":"bitmap"}"#,

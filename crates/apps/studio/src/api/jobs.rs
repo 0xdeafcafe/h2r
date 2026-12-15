@@ -14,8 +14,8 @@ impl Provider for JobApi {
         vec![
             def(
                 m::DEVICE_BUILD,
-                "Open a target in Device builds without running it. Preview a root device recipe, start it (except setup), read status and output or cancel by id. Install builds and deploys. Run and debug use an installed app. Data stages Apple discs and maps for an external (ISO in Files, Separate ISO) build, or copies the existing standalone Quest pack. Reload sends one checkout screen YAML to Apple or Xbox. iOS includes iPad. Xbox device actions require Studio's H2_XBOX.",
-                r#"{"op":"open|preview|start|status|cancel","target?":"ios|tvos|quest|quest-viewer|xbox","action?":"setup|build|install|run|debug|data|reload","device?":"device name, identifier or Xbox address","iso?":"Halo 2 ISO","mappack?":"Map Pack ISO or off","halo1?":"absolute Halo 1 ISO path","halo3?":"absolute Halo 3 ISO path","team?":"Apple team ID for signed build or install","external?":"boolean for Apple build or install","screen?":"content/ui/screens/<name>.yaml for reload","carry?":"boolean: fill blank halo1/halo3 from imported levels devices.list can carry","custom?":"[string]: custom map package names devices.list found (carried_as custom); sent as custom= with this data root as customdata=","installed?":"bundled|external: how the app on the device was built, for an Apple data start when this Studio did not install it (an install from here is known); data to a bundled or unknown app is REFUSED: it ignores transferred files","id?":"integer, required to cancel"}"#,
+                "Open a target in Device builds without running it. Preview a root device recipe, start it (except setup), read status and output or cancel by id. Install builds and deploys. Run and debug use an installed app. Data stages Apple discs and maps for an external (ISO in Files, Separate ISO) build, or copies the existing standalone Quest pack. Reload sends one checkout screen YAML to Apple or Xbox. iOS includes iPad. Xbox device actions require ick's H2_XBOX.",
+                r#"{"op":"open|preview|start|status|cancel","target?":"ios|tvos|quest|quest-viewer|xbox","action?":"setup|build|install|run|debug|data|reload","device?":"device name, identifier or Xbox address","iso?":"Halo 2 ISO","mappack?":"Map Pack ISO or off","halo1?":"absolute Halo 1 ISO path","halo3?":"absolute Halo 3 ISO path","team?":"Apple team ID for signed build or install","external?":"boolean for Apple build or install","screen?":"content/ui/screens/<name>.yaml for reload","carry?":"boolean: fill blank halo1/halo3 from imported levels devices.list can carry","custom?":"[string]: custom map package names devices.list found (carried_as custom); sent as custom= with this data root as customdata=","installed?":"bundled|external: how the app on the device was built, for an Apple data start when this ick did not install it (an install from here is known); data to a bundled or unknown app is REFUSED: it ignores transferred files","id?":"integer, required to cancel"}"#,
                 r#"{"opened?":"target requested in the UI","command?":"string","checkout?":"path for preview","id?":"integer","state?":"idle|running|cancelling|succeeded|failed|cancelled","target?":"string|null","action?":"string|null","elapsed_s?":"number","log?":"last 200 lines","outcome?":"staged (a finished Apple data job: the files are in the app's Incoming folder, accepted only when the app next opens)"}"#,
                 r#"{"op":"status"}"#,
             ),
@@ -28,9 +28,9 @@ impl Provider for JobApi {
             ),
             def(
                 m::JOB_LIST,
-                "The Run job forms and the jobs in this Studio session, oldest first",
+                "The Run job forms, the jobs in this ick session (oldest first), and everything running now as the footer's activity element and the Jobs drawer show it (docs/apps/studio/activity.md): a level opening, the disc read, the tag library build, running jobs with their bake or install progress, imports, a device build, a window capture, AI jobs",
                 "{}",
-                r#"{"catalog":"[{key,label,params}]","jobs":"[{id,key,label,state,started_at,log_path,last_seq,reason?}] (reason: why a failed job failed, one line)"}"#,
+                r#"{"catalog":"[{key,label,params}]","jobs":"[{id,key,label,state,started_at,log_path,last_seq,reason?}] (reason: why a failed job failed, one line)","activity":"[{key,name,step,share,done,total,text,job}] (share 0..1 or null: no fraction, an indeterminate bar; done/total for counted or stepped work; text the footer's 42% or 3 of 41 maps; job the jobs id or null)"}"#,
                 "{}",
             ),
             def(
@@ -75,7 +75,7 @@ fn call(app: &mut App, method: &str, p: &P<'_>) -> Reply {
     match method {
         m::DEVICE_BUILD => device(app, p),
         m::DEVICES_LIST => devices(app, p),
-        m::JOB_LIST => Ok(json!({"catalog": catalog_json(), "jobs": app.jobs.list()})),
+        m::JOB_LIST => Ok(json!({"catalog": catalog_json(), "jobs": app.jobs.list(), "activity": app.activity_json()})),
         m::JOB_START => {
             let key = p.str("key")?;
             let empty = json!({});
@@ -286,7 +286,7 @@ fn device(app: &mut App, p: &P<'_>) -> Reply {
             {
                 return Err(err(
                     code::REFUSED,
-                    "Use the Xbox address configured by H2_XBOX when starting Studio.",
+                    "Use the Xbox address configured by H2_XBOX when starting ick.",
                 ));
             }
             // Data stages files only an external build reads: the mode is

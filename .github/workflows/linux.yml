@@ -62,15 +62,29 @@ jobs:
       # error fails the step; the allows match ci.yml's macOS job. The h2 binary the last step starts is built here, once, so no
       # later step compiles the cli on its own. Both commands run; the step
       # fails if either does.
+      # Studio's lib alone peaks at 14 to 27 GB in clippy (measured locally);
+      # on the runner's 16 GB, even with 16 GB of swap and one rustc at a
+      # time, the kernel kills the runner ("received a shutdown signal").
+      # Studio and studio-web are not linted here: the macOS job in ci.yml
+      # lints them. The swap file takes the rest of the workspace's peaks.
+      - name: Grow swap to 16 GB
+        run: |
+          sudo swapoff -a
+          sudo rm -f /mnt/swapfile /swapfile
+          sudo fallocate -l 16G /mnt/swapfile
+          sudo chmod 600 /mnt/swapfile
+          sudo mkswap /mnt/swapfile
+          sudo swapon /mnt/swapfile
+          free -h
       - name: Clippy workspace and tests, and build h2
         run: |
           status=0
-          cargo clippy --locked --workspace --all-targets --keep-going -- \
-            -A clippy::type_complexity -A clippy::too_many_arguments \
-            -A clippy::needless_range_loop -A clippy::identity_op \
-            -A clippy::chunks_exact_to_as_chunks -A clippy::manual_is_multiple_of \
-            -A clippy::large_enum_variant -A clippy::collapsible_if \
-            -W clippy::correctness -W clippy::suspicious || status=$?
+          lints=(-A clippy::type_complexity -A clippy::too_many_arguments
+            -A clippy::needless_range_loop -A clippy::identity_op
+            -A clippy::chunks_exact_to_as_chunks -A clippy::manual_is_multiple_of
+            -A clippy::large_enum_variant -A clippy::collapsible_if
+            -W clippy::correctness -W clippy::suspicious)
+          cargo clippy --locked --workspace --exclude studio --exclude studio-web --all-targets --keep-going -- "${lints[@]}" || status=$?
           cargo build --locked -p cli --bin h2 || status=$?
           exit "$status"
       # The steps below are independent: each runs after a failure above,

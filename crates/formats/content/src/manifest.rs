@@ -134,6 +134,24 @@ pub struct HudSwap {
     pub halo3: Option<u32>,
 }
 
+impl HudSwap {
+    /// The owner's HUD under the HUD model `word` (the sandbox's `hud`),
+    /// if the pair has one for it.
+    pub fn hud_for(&self, word: &str) -> Option<u32> {
+        match word {
+            "halo1" => Some(self.halo1),
+            "halo2" => Some(self.halo2),
+            "halo3" => self.halo3,
+            _ => None,
+        }
+    }
+
+    /// Every HUD of the pair, whatever the model.
+    pub fn huds(&self) -> impl Iterator<Item = u32> {
+        [self.halo1, self.halo2].into_iter().chain(self.halo3)
+    }
+}
+
 /// One `precision` swap: every netgame item naming tag datum `from` names
 /// `to` while a precision variant plays, and `from` again otherwise.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

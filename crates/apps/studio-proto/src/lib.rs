@@ -1,6 +1,6 @@
-//! The studio agent API (docs/apps/studio/agent-api/agent-api.md): what `h2-editor`
+//! The studio agent API (docs/apps/studio/agent-api/agent-api.md): what `h2studio`
 //! answers on its socket, and the client both `h2 studio` and
-//! `h2-editor call` use.
+//! `h2studio call` use.
 //!
 //! The wire is the game's agent API's ([`agent_proto`]): JSON-RPC 2.0, one
 //! JSON object per line each way, over a Unix socket. The studio only
@@ -27,7 +27,7 @@ pub const ENV: &str = "H2_STUDIO";
 /// and never falls back to the ordinary socket.
 pub const AGENT_ENV: &str = "H2_STUDIO_AGENT";
 
-/// Where `h2-editor` listens and `h2 studio` connects when neither is told:
+/// Where `h2studio` listens and `h2 studio` connects when neither is told:
 /// `$H2_STUDIO`, else `studio.sock` in the user's cache directory (beside
 /// the game's `agent.sock`, never in a repository).
 pub fn default_socket() -> std::path::PathBuf {
@@ -254,6 +254,9 @@ pub mod method {
     pub const WORLD_LIGHTING: &str = "world.lighting";
     // The live sun of Studio's own game under Dynamic lighting (api/world.rs; game-view.md, "Sun").
     pub const WORLD_SUN: &str = "world.sun";
+    // The World's pick of anything the game drew: the hover, a click's
+    // selection and their records (api/world_pick.rs; docs/apps/studio/world-pick.md).
+    pub const WORLD_PICK: &str = "world.pick";
     pub const BENCH_ENGINE: &str = "bench.engine";
     // The Engine pages' live reads of the paired game: Session, Rendering
     // and Objects (api/bench.rs; docs/apps/studio/frame-world.md, "Engine pages").
@@ -293,6 +296,11 @@ pub mod method {
     pub const LIGHT_SETS: &str = "light.sets";
     pub const LIGHT_VIEW: &str = "light.view";
     pub const LIGHT_INSPECT: &str = "light.inspect";
+    // The Lighting tool (api/lighting.rs; docs/apps/studio/lighting-editor.md):
+    // every light of the level, one edited, placements added and moved.
+    pub const LIGHT_LIST: &str = "light.list";
+    pub const LIGHT_EDIT: &str = "light.edit";
+    pub const LIGHT_PLACE: &str = "light.place";
     // The Environment tool's time of day (api/environment.rs;
     // docs/apps/studio/light-lens.md, "Time of day"): time of day and the
     // cycle type, kept per map.
@@ -846,6 +854,9 @@ pub mod method {
     pub const AREA_SELECT: &str = "area.select";
     pub const AREA_MODE: &str = "area.mode";
     pub const AREA_HOVER: &str = "area.hover";
+    // The BSP the paired game renders (docs/apps/studio/bsp-editing.md, "The rendered BSP").
+    pub const AREA_RENDERED: &str = "area.rendered";
+    pub const AREA_RENDER: &str = "area.render";
     // Interaction: the one clipboard, drops and the shortcut table
     // (docs/apps/studio/studio-redesign.md, "Interaction").
     pub const CLIPBOARD_GET: &str = "clipboard.get";
@@ -1000,6 +1011,14 @@ pub mod method {
     pub const CINEMATIC_SCRUB: &str = "cinematic.scrub";
     pub const CINEMATIC_POINT_SET: &str = "cinematic.point.set";
     pub const CINEMATIC_UNDO: &str = "cinematic.undo";
+    // The timeline's skim and markers, and the stage's shot camera
+    // (docs/apps/studio/cinematics.md, "Skim", "Markers", "Live in a frame").
+    pub const CINEMATIC_SKIM: &str = "cinematic.skim";
+    pub const CINEMATIC_MARKERS: &str = "cinematic.markers";
+    pub const CINEMATIC_MARKER_ADD: &str = "cinematic.marker.add";
+    pub const CINEMATIC_MARKER_SET: &str = "cinematic.marker.set";
+    pub const CINEMATIC_MARKER_REMOVE: &str = "cinematic.marker.remove";
+    pub const CINEMATIC_STAGE: &str = "cinematic.stage";
     // Package cinematics: points, flags and titles added and removed
     // (docs/apps/studio/cinematics.md, "Package cinematics").
     pub const CINEMATIC_POINT_ADD: &str = "cinematic.point.add";

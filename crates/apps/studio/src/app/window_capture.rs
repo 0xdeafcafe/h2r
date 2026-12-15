@@ -56,6 +56,11 @@ impl WindowCapture {
         Ok(())
     }
 
+    /// How long the capture under way has been, if one is.
+    pub fn running_for(&self) -> Option<Duration> {
+        self.since.filter(|_| self.busy()).map(|t| t.elapsed())
+    }
+
     /// A capture waits for the window's next frame.
     pub fn wanted(&self) -> bool {
         self.asked.is_some()

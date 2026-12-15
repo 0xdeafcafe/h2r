@@ -97,10 +97,11 @@ a second checkout can be served the first one's build.
   of them `game`'s) and 5.4 GB of bundles, none of it shared through
   kache. With no debug info there are neither.
 - `opt-level = 3` for `miniz_oxide`, `zlib-rs`, `flate2`, `fdeflate`,
-  `png`, `zune-jpeg`, `ruzstd`, `crc32fast`, `adler2`, `simd-adler32`
-  and `sha2`: small codec and checksum crates that tests push whole
-  images and maps through. They compile in seconds either way and are
-  the classic 10 to 50 times slowdown at `opt-level = 0`.
+  `png`, `zune-jpeg`, `ruzstd`, `crc32fast`, `adler2`, `simd-adler32`,
+  `sha2` and `xma`: small codec and checksum crates that tests and dev
+  builds push whole images, maps and a Halo 3 import's sounds
+  through. They compile in seconds either way and are the classic 10 to
+  50 times slowdown at `opt-level = 0`.
 - `opt-level = 2` for `ui-raster`, the UI preview's canvas and blur
   (`crates/formats/ui-raster`). The tests that render every UI screen
   state (`game::core_whole_game_tests::ui_kit_screens`' `every_state_draws_without_a_disc` and
@@ -932,6 +933,10 @@ jobs) put sccache in front of rustc as a measured trial:
   and the job sets `RUSTC_WRAPPER=sccache`, `SCCACHE_GHA_ENABLED=true`
   (the store is the Actions cache) and `CARGO_INCREMENTAL=0`, which
   sccache needs.
+- The Linux job lints the workspace without `studio` and `studio-web`,
+  which the macOS job lints: studio's lib alone peaks at 14 to 27 GB in
+  clippy, and on the runner's 16 GB the kernel kills the runner mid-step,
+  even with swap and `-j 1`. It grows swap to 16 GB for the rest.
 - sccache keys each rustc call by its inputs, so the workspace's own
   crates come from the cache when they have not changed. Swatinem's
   rust-cache does not keep those, which is why the release build of the

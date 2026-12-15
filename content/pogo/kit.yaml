@@ -1,6 +1,6 @@
 # The Pogo Stick's kit manifest (crates/tools/content-kit, `atlas`): the
 # atlas the three looks share and the regions a part names (the table
-# scripts/pogo-atlas.py paints and content/pogo/README.md lists), and the
+# `content-gen pogo-atlas` paints and content/pogo/README.md lists), and the
 # rest of what the kit builds the stick from: its version, tag paths, one
 # material and region, bounding sphere, physics sphere, rig, nodes, markers
 # and the weapon class it is held as.

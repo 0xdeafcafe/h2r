@@ -501,10 +501,10 @@ pub struct ExternalAttachments {
     /// (docs/engine/native-render/post/graphics-options.md, "Reflections").
     /// `None` otherwise.
     pub reflections: Option<ReflectionCopies>,
-    /// The Reflections row is Full: the ocean's pass blends its mirror over
-    /// its colour by the angle it is seen at (`shaders::psh::water_fresnel`,
+    /// The Reflections row is Full: with Planar, the ocean's pass reads the
+    /// view's own mirror under the retail weights (`shaders::psh::water_fresnel`,
     /// docs/engine/native-render/post/graphics-options.md, "The ocean's
-    /// Fresnel"). False at Retail and Planar, which draw the retail program.
+    /// mirror"). False at Retail and Planar.
     pub full_reflections: bool,
     pub copy: TargetCopy,
 }

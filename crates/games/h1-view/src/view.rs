@@ -629,7 +629,7 @@ mod tests {
 
     #[test]
     fn a_halo1_disc_lists_its_maps_and_a_halo2_one_is_refused() {
-        let dir = std::env::temp_dir().join(format!("h2-editor-h1src-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("h2studio-h1src-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let iso = dir.join("halo1.iso");
@@ -694,7 +694,7 @@ mod tests {
         let level = h1_map::testing::tiny_map();
         let mut menu = level.clone();
         menu[0x60..0x62].copy_from_slice(&h1_map::CacheType::UserInterface.raw().to_le_bytes());
-        let dir = std::env::temp_dir().join(format!("h2-editor-h1groups-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("h2studio-h1groups-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("level.map"), level).unwrap();
         std::fs::write(dir.join("front_end.MAP"), menu).unwrap();
@@ -709,7 +709,7 @@ mod tests {
 
     #[test]
     fn a_folder_lists_only_halo1_maps_and_a_source_is_checked_by_hash() {
-        let dir = std::env::temp_dir().join(format!("h2-editor-h1dir-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("h2studio-h1dir-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let tiny = h1_map::testing::tiny_map();

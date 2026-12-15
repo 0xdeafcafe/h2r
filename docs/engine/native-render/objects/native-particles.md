@@ -757,7 +757,7 @@ the placement end to end over a property, the class refusal),
 `native_particle_systems::tests` (the host's publishing). The retail values are
 not compared against a run: no trace or lifted oracle of `0x00224fd0` was made.
 
-`python3 scripts/particle-census.py` counts the systems each static refusal blocks over every disc map's `prt3` tags; the last count is in [notes/2026-11-28-particle-routines.md](../notes/2026-11-28-particle-routines.md).
+`cargo xtask probe particle-census` counts the systems each static refusal blocks over every disc map's `prt3` tags; the last count is in [notes/2026-11-28-particle-routines.md](../notes/2026-11-28-particle-routines.md).
 
 ```mermaid
 flowchart LR

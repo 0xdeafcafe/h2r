@@ -21,6 +21,7 @@ mod effects;
 mod extract_shaders;
 mod firefight_cmd;
 mod forge_cmd;
+mod games_cmd;
 mod help_index;
 mod hs_lsp;
 mod hud_cmd;
@@ -49,6 +50,11 @@ mod variants_cmd;
 fn main() -> Result<()> {
     // The tag definitions, before any command reads one.
     tags::defs::install(tag_defs_data::FILES);
+    // The games' manifests: a level build asks the Weapons axis's game
+    // whether the match dual wields (docs/dev/game-capabilities.md).
+    h2_game::register();
+    h1_game::register();
+    h3_game::register();
     let mut args = std::env::args().skip(1);
     let Some(mut cmd) = args.next() else {
         help_index::print_index(false)
@@ -68,6 +74,7 @@ fn main() -> Result<()> {
         "forge" => forge_cmd::run(rest),
         "package" => package_cmd::run(rest),
         "sandbox" => sandbox_cmd::run(rest),
+        "games" => games_cmd::run(rest),
         "map" => map_testbuild::run(rest),
         "cache" => cache_cmd::run(rest),
         "testmap" => testmap_cmd::run(rest),

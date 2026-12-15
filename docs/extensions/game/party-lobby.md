@@ -35,7 +35,7 @@ model pick objectives or exits as you play.
 Entering Split Screen keeps your Xbox Live sign-in. **Start Game** leaves
 the lobby and restarts the application into a private offline expedition.
 The generated level takes the place of the lobby map. If the lobby is
-still checking for a matching `h2-editor`, press Start again when ready.
+still checking for a matching `h2studio`, press Start again when ready.
 
 The private host signs in player one from the first local profile slot
 (`editor_bots/profile.rs`). Keyboard and controller input use the same

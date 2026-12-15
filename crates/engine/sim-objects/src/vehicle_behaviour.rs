@@ -7,15 +7,17 @@
 //! definition's format when it is the level's own game) that claims the
 //! definition's format (the loaded map's table, rule 5, by content)
 //! ([`VehicleBehaviours::for_vehicle`]) and, for one that applies, runs it
-//! after the type's physics. Under Halo 2's Gameplay, or for a definition
-//! without the game's data, the vehicle has the retail update alone.
+//! after the type's physics. The lookup has no game arm: Halo 2 registers
+//! no behaviour (its behaviours are its vehicle update's), so under Halo
+//! 2's Gameplay, or for a definition without the game's data, the vehicle
+//! has the retail update alone.
 //!
 //! The values cross as plain data ([`Motion`], [`Tick`]) and the
 //! definition's bytes as little-endian words by offset; a behaviour never
 //! sees guest memory. The host reads the root's velocities, calls
 //! [`VehicleBehaviour::step`] and writes the answer back.
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use sim_tags::formats::TagFormat;
 
@@ -125,30 +127,26 @@ impl VehicleBehaviours {
     }
 
     /// The behaviour a vehicle in `format` runs when its game is `game`
-    /// ([`crate::movement::vehicle_game`]): `game`'s, when it claims the
-    /// format. Halo 2's game has none: its update is the retail one.
+    /// ([`crate::movement::vehicle_game`]): the one `game` registered, when
+    /// it claims the format. Every game crosses this one lookup, Halo 2's
+    /// included: Halo 2 registers none, as its behaviours are its vehicle
+    /// update's (`h2-game`'s `vehicle.behaviour` answer).
     pub fn for_vehicle(&self, game: MovementModel, format: TagFormat) -> Option<&dyn VehicleBehaviour> {
-        if game == MovementModel::Halo2 {
-            return None;
-        }
         self.0.iter().find(|b| b.model() == game && b.claims(format)).map(|b| &**b)
     }
 }
 
-static REGISTERED: Mutex<Option<Arc<VehicleBehaviours>>> = Mutex::new(None);
+static REGISTERED: crate::bridge::Published<VehicleBehaviours> = crate::bridge::Published::new();
 
 /// The process's registry, which the composition root fills at startup
 /// ([`register`]); the hosts' default `vehicle_behaviours`.
 pub fn registered() -> Arc<VehicleBehaviours> {
-    REGISTERED.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default()
+    REGISTERED.load().clone()
 }
 
 /// Registers `behaviour` in the process's registry.
 pub fn register(behaviour: Arc<dyn VehicleBehaviour>) {
-    let mut g = REGISTERED.lock().unwrap_or_else(|e| e.into_inner());
-    let mut all = g.as_deref().cloned().unwrap_or_default();
-    all.register(behaviour);
-    *g = Some(Arc::new(all));
+    REGISTERED.update(|all| all.register(behaviour));
 }
 
 #[cfg(test)]
@@ -193,7 +191,7 @@ mod tests {
         let pick = |model, own_game, format| {
             all.for_vehicle(vehicle_game(model, own_game, format), format).map(|b| b.model())
         };
-        // Halo 2: no game's behaviour, whatever the format.
+        // Halo 2: it registers none, so none, whatever the format.
         for format in TagFormat::ALL {
             assert_eq!(pick(MovementModel::Halo2, false, format), None);
         }
@@ -208,5 +206,15 @@ mod tests {
             assert_eq!(pick(model, true, TagFormat::Halo3), Some(MovementModel::Halo3));
             assert_eq!(pick(model, true, TagFormat::Halo2), None);
         }
+    }
+
+    #[test]
+    fn the_lookup_has_no_game_arm_so_a_behaviour_under_halo_2_is_found_like_any() {
+        let mut all = VehicleBehaviours::default();
+        all.register(Arc::new(Fake(MovementModel::Halo2, TagFormat::Halo2, 1.0)));
+        let found = all.for_vehicle(MovementModel::Halo2, TagFormat::Halo2).map(|b| b.model());
+        assert_eq!(found, Some(MovementModel::Halo2));
+        assert!(all.for_vehicle(MovementModel::Halo2, TagFormat::Halo3).is_none(), "only on the data it claims");
+        assert!(VehicleBehaviours::default().for_vehicle(MovementModel::Halo2, TagFormat::Halo2).is_none());
     }
 }

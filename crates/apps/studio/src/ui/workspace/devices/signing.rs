@@ -48,6 +48,37 @@ impl Signing {
         None
     }
 
+    /// How `action` on `target` is signed, in a few words: the line a step
+    /// shows where the signing controls are drawn under another step.
+    pub(super) fn summary(&self, target: Target, action: Action) -> String {
+        if target == Target::Xbox {
+            return match self.xbox_folder.trim() {
+                "" => "Default development signing folder".into(),
+                dir => format!("Signing folder {dir}"),
+            };
+        }
+        if !target.apple() {
+            return "This Mac's Android debug key".into();
+        }
+        let slot = usize::from(target == Target::Tvos);
+        let picked = self.selected[slot].trim();
+        if !picked.is_empty() {
+            return match self.teams.teams.iter().find(|t| t.id == picked) {
+                Some(team) => format!("{} · {}", team.name, team.id),
+                None => format!("Team {picked}"),
+            };
+        }
+        if self.manual[slot] {
+            return "Team ID not entered".into();
+        }
+        let configured = if slot == 0 { &self.teams.ios_team } else { &self.teams.tvos_team };
+        match (action, configured) {
+            (Action::Build, _) => "Unsigned build".into(),
+            (_, Some(team)) => format!("Project team · {team}"),
+            _ => "Project team".into(),
+        }
+    }
+
     pub(super) fn show(
         &mut self,
         ui: &Ui,

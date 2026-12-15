@@ -134,6 +134,8 @@ pub(super) fn first_start(
     let mut exit = None;
     theme::panel_pane(ui, "##home-content", column, WindowFlags::empty(), || {
         if home {
+            // The product's name over the page (src/brand.rs).
+            theme::wordmark(ui, fonts);
             // The hero names the page; it opens on it.
             exit = get_started::draw(ui, app, st, actions, can_resume, pictures, gpu);
             return;
@@ -154,29 +156,21 @@ pub(super) fn first_start(
         }
         ui.spacing();
         exit = match st.page {
-            Page::Maps => maps(ui, app, st, dialogs, actions),
+            Page::Maps => maps(ui, app, st, dialogs, actions, pictures, gpu),
             Page::Home | Page::Extract => extract(ui, app, st, dialogs),
         };
     });
     exit
 }
 
-/// The Devices page (`LinkPage::Devices`): device builds in a centred
-/// column, with a scroll of its own. It needs no document, level or
-/// device: the panel says what is missing.
+/// The Devices page (`LinkPage::Devices`): the whole work area, the device
+/// list at its left and the selected device's steps beside it, each pane
+/// with a scroll of its own. It needs no document, level or device: the
+/// page says what is missing.
 pub(super) fn devices_page(ui: &Ui, app: &mut App, st: &mut WorkspaceUi, fonts: &Fonts, dialogs: bool) {
     st.devices.open_once();
-    let width = ui.content_region_avail()[0];
-    let column = width.min(1180.0);
-    let [x, y] = ui.cursor_pos();
-    ui.set_cursor_pos([x + (width - column) / 2.0, y + 4.0]);
-    let _spacing = ui.push_style_var(StyleVar::ItemSpacing([10.0, 6.0]));
-    theme::panel_pane(ui, "##devices-content", column, WindowFlags::empty(), || {
-        {
-            let _font = ui.push_font(fonts.title);
-            ui.align_text_to_frame_padding();
-            ui.text("Device builds");
-        }
+    let _flush = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
+    theme::fixed_pane(ui, "##devices-content", [0.0, 0.0], || {
         st.devices.draw(ui, app, fonts, dialogs);
     });
 }
@@ -279,8 +273,10 @@ fn maps(
     st: &mut WorkspaceUi,
     dialogs: bool,
     actions: &mut Vec<Action>,
+    pictures: &mut super::map_list::MapListUi,
+    gpu: &mut crate::viewport::Gpu<'_>,
 ) -> Option<HomeExit> {
-    let opened = st.opening_map.as_ref().is_some_and(|path| {
+    let opened =st.opening_map.as_ref().is_some_and(|path| {
         app.source().is_some_and(|source| source.path() == path)
             && (app.loaded_map().is_some() || app.session.reference().is_some())
             && app.pending().is_none()
@@ -334,10 +330,10 @@ fn maps(
         .build();
     let filter = st.map_filter.to_lowercase();
     // What the disc folder holds, one section per game (`h2 ark`'s scan).
-    if super::content_home::draw(ui, app, &filter, actions) {
+    if super::content_home::draw(ui, app, &filter, actions, pictures, gpu) {
         return Some(HomeExit::Editor);
     }
-    theme::section(ui, "Open in Studio");
+    theme::section(ui, "Open in ick");
     draw_map_rows(ui, app, &filter, actions)
 }
 

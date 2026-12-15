@@ -20,7 +20,9 @@ use crate::app::imports::{self, MapRow, SourceRow, Summary, kind_name};
 use crate::app::imports_titles::Group;
 use crate::app::panel_state::Loading;
 use crate::play::LinkTone;
-use crate::theme;
+use crate::app::frame::Drawer;
+use crate::theme::{self, ButtonKind, icon};
+use crate::ui::controls::drawer;
 
 /// Gaps listed under one tag kind before the rest are counted.
 const ITEMS_SHOWN: usize = 200;
@@ -56,10 +58,29 @@ fn wrapped(ui: &Ui, text: &str, colour: [f32; 4]) {
 
 /// The game the tab shows.
 fn current_game(app: &App) -> Game {
-    Game::ALL[app.imports.tab.min(Game::ALL.len() - 1)]
+    let games = Game::all();
+    games[app.imports.tab.min(games.len() - 1)]
 }
 
-/// The left pane: tabs, search, the summary, the sources and the maps.
+/// The Imports drawer in `r`: the maps under the drawer's head, or, once
+/// a map is picked, that map's details in their place under a head of
+/// their own whose **Maps** goes back (docs/apps/studio/design-standards.md,
+/// "Drawer panels").
+pub(super) fn pane(ui: &Ui, app: &mut App, r: Rect) {
+    app.poll_content();
+    let _pad = ui.push_style_var(StyleVar::WindowPadding(theme::space().window_padding));
+    let window = pinned(ui.window("Imports###drawer-imports"), r, WindowFlags::empty());
+    window.build(|| {
+        if app.imports.picked.is_some() {
+            detail_view(ui, app);
+        } else {
+            list_body(ui, app);
+        }
+    });
+}
+
+/// The maps list alone in `r`, for tests.
+#[cfg(test)]
 pub(super) fn list_pane(ui: &Ui, app: &mut App, r: Rect) {
     app.poll_content();
     let _pad = ui.push_style_var(StyleVar::WindowPadding(theme::space().window_padding));
@@ -67,47 +88,111 @@ pub(super) fn list_pane(ui: &Ui, app: &mut App, r: Rect) {
     window.build(|| list_body(ui, app));
 }
 
-/// The right pane: the picked map's gaps and actions.
+/// The picked map's view alone in `r`, for tests.
+#[cfg(test)]
 pub(super) fn detail_pane(ui: &Ui, app: &mut App, r: Rect) {
     let _pad = ui.push_style_var(StyleVar::WindowPadding(theme::space().window_padding));
     let window = pinned(ui.window("Imports map###drawer-imports-map"), r, WindowFlags::empty());
-    window.build(|| detail_body(ui, app));
+    window.build(|| detail_view(ui, app));
 }
 
 fn list_body(ui: &Ui, app: &mut App) {
-    let width = ui.content_region_avail()[0];
-    let labels: Vec<&str> = Game::ALL.iter().map(|g| crate::app::store_levels::label(*g)).collect();
-    controls::action_group(ui, |row| {
-        let tab = app.imports.tab.min(Game::ALL.len() - 1);
-        if let Some(i) = row.item(0.0, |ui| controls::segmented(ui, &labels, "imports-game", tab)) {
-            app.imports.tab = i;
-            app.imports.picked = None;
-            app.imports.log = None;
-        }
-        let search = (width * 0.34).clamp(120.0, 240.0).min(width);
-        row.item(search, |ui| {
-            theme::search(ui, "imports-search", "Search maps", &mut app.imports.query, search);
-        });
-        let filter = "Problems only";
-        row.item(controls::switch_width(ui, filter), |ui| {
-            controls::toggle(ui, filter, "imports-problems", &mut app.imports.only_problems);
-            ui.set_item_tooltip("Show maps needing conversion or with errors or refused tags");
-        });
-    });
+    let mark = drawer::mark(app, Drawer::Imports);
     let game = current_game(app);
     let rows = app.imports_rows(game, false);
+    let evolved = game == campaign_evolved_import::game();
+    let mut head = drawer::head(ui, "Imports", Some(&mark));
+    let s = Summary::of(&rows);
+    let mut parts = vec![(format!("{} converted", s.converted), theme::DIM)];
+    for (n, what, tone) in [
+        (s.converting, "converting", theme::ACCENT),
+        (s.stale, "out of date", theme::WARN),
+        (s.failed, "failed", theme::ERROR),
+        (s.not_converted, "not converted", theme::DIM),
+    ] {
+        if n > 0 {
+            parts.push((format!("{n} {what}"), tone));
+        }
+    }
+    if evolved && app.campaign_evolved_scan().is_some() {
+        parts = vec![("Source browser".into(), theme::DIM)];
+    }
+    head.summary(&parts);
+    let games = Game::all();
+    let options: Vec<drawer::Segment<'_>> = games.iter().map(|g| (crate::app::store_levels::label(*g), None)).collect();
+    let tab = app.imports.tab.min(games.len() - 1);
+    if let Some(i) = head.filter("Game", "imports-game", &options, tab) {
+        app.imports.tab = i;
+        app.imports.picked = None;
+        app.imports.log = None;
+    }
+    head.search("imports-search", if evolved { "Search maps and assets" } else { "Search maps" }, &mut app.imports.query, 220.0);
+    let only = app.imports.only_problems;
+    let mut acts = vec![drawer::Act::Switch {
+        text: "Problems only",
+        id: "imports-problems",
+        on: only,
+        tip: if evolved { "Show containers and assets with errors or deferred decoding" } else { "Show maps needing conversion or with errors or refused tags" },
+    }];
+    if evolved {
+        acts.push(drawer::Act::button("Open pak…", "imports-pak", ButtonKind::Secondary));
+        acts.push(drawer::Act::button("Open folder…", "imports-paks", ButtonKind::Secondary));
+        acts.push(drawer::Act::button("Definitions…", "imports-definitions", ButtonKind::Ghost));
+    }
+    let clicked = head.actions(&acts);
+    head.end();
+    match clicked {
+        Some(0) => app.imports.only_problems = !only,
+        Some(1) => {
+            if let Some(path) = rfd::FileDialog::new()
+                .add_filter("Campaign Evolved containers", &["utoc", "pak"])
+                .pick_file()
+                && let Some(map) = path.file_stem().and_then(|s| s.to_str()).map(str::to_owned)
+            {
+                app.dispatch(crate::app::Action::SelectEvolvedMap { path, map });
+                return;
+            }
+        }
+        Some(2) => {
+            if let Some(path) = rfd::FileDialog::new().set_title("Choose the Paks folder").pick_folder() {
+                app.dispatch(crate::app::Action::SelectEvolvedMap { path, map: String::new() });
+                return;
+            }
+        }
+        Some(3) => {
+            if let Some(path) = rfd::FileDialog::new().set_title("Choose schema JSON folder (haloce_evolved)").pick_folder() {
+                match app.campaign_evolved_remember_definitions(&path) {
+                    Ok(()) => {
+                        if let Some(source) = app.campaign_evolved_scan().map(|s| s.source().to_owned()) {
+                            let map = if source.is_file() { source.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_owned() } else { String::new() };
+                            app.dispatch(crate::app::Action::SelectEvolvedMap { path: source, map });
+                        }
+                    }
+                    Err(error) => app.imports.note = Some(error),
+                }
+            }
+        }
+        _ => {}
+    }
     progress(ui, app, game, &rows);
     if let Some(note) = &app.imports.note {
         wrapped(ui, note, theme::WARN);
     }
-    // The outer window owns the inset. Keep filters and progress above
-    // the scrolling list, with a few rows even in a short drawer.
-    theme::section_gap(ui);
+    // The outer window owns the inset. Keep progress above the scrolling
+    // list, with a few rows even in a short drawer.
     let height = ui.content_region_avail()[1].max(4.0 * theme::row_h());
     theme::fixed_pane(ui, &format!("##imports-list-{}", game.dir()), [0.0, height], || {
+        if evolved {
+            if !rows.is_empty() && theme::fold_count(ui, "Importable levels##campaign-evolved-levels", rows.len(), false) {
+                maps(ui, &mut app.imports, game, &rows);
+            }
+            let query = app.imports.query.clone();
+            super::campaign_evolved_scan::draw(ui, app, &query, app.imports.only_problems);
+            return;
+        }
         // Short drawers should show maps immediately when there is something to open.
         let has_maps = rows.iter().any(|r| matches!(r.state, "converted" | "stale"));
-        if theme::fold(ui, format!("Sources and conversion##sources-{}", game.dir()), !has_maps) {
+        if game.dir() != "campaign-evolved" && theme::fold(ui, format!("Sources and conversion##sources-{}", game.dir()), !has_maps) {
             sources(ui, app, game, &rows);
             theme::section_gap(ui);
         }
@@ -119,6 +204,30 @@ fn list_body(ui: &Ui, app: &mut App) {
 /// The running conversion's bar, at the top of the list so it is seen the
 /// moment the tab is.
 fn progress(ui: &Ui, app: &App, game: Game, rows: &[MapRow]) {
+    if let Some(p) = app.campaign_evolved_import_latest() {
+        let status = p["status"].as_str().unwrap_or("");
+        if status == "running" {
+            let stage = match p["stage"].as_str().unwrap_or("") {
+                "read_scenario" => "Reading scenario",
+                "write_tags" => "Writing tags",
+                "sweep" => "Cleaning superseded tags",
+                "index" => "Updating the store index",
+                "store_scenario" => "Saving the source scenario",
+                _ => "Importing",
+            };
+            let done = p["done"].as_u64().unwrap_or(0);
+            let total = p["total"].as_u64().unwrap_or(0);
+            let mut loading = Loading::step(format!("E10: {stage}"));
+            if total > 0 { loading = loading.fraction(done as f32 / total as f32); }
+            states::loading(ui, &loading);
+            return;
+        } else if game.dir() == "campaign-evolved" && status == "failed" {
+            states::failed(ui, "The import did not finish", p["error"].as_str().unwrap_or("Unknown error"));
+            return;
+        } else if game.dir() == "campaign-evolved" && let Some(warning) = p["cleanup_warning"].as_str() {
+            wrapped(ui, &format!("Superseded tags were not removed: {warning}"), theme::WARN);
+        }
+    }
     let Some(p) = app.content_progress().filter(|p| p.finished.is_none()) else {
         return;
     };
@@ -144,16 +253,10 @@ fn progress(ui: &Ui, app: &App, game: Game, rows: &[MapRow]) {
     states::loading(ui, &loading);
 }
 
-/// How many maps converted and what the conversion left out.
+/// What the conversion left out, across the maps; how many converted is
+/// the head's summary.
 fn summary(ui: &Ui, rows: &[MapRow]) {
     let s = Summary::of(rows);
-    let mut parts = vec![format!("{} converted", s.converted)];
-    for (n, what) in [(s.converting, "converting"), (s.stale, "out of date"), (s.failed, "failed"), (s.not_converted, "not converted")] {
-        if n > 0 {
-            parts.push(format!("{n} {what}"));
-        }
-    }
-    line(ui, &parts.join(" \u{b7} "), Some(if s.failed > 0 { theme::WARN } else { theme::DIM }));
     if let Some(text) = gap_text(s.errors, s.refused, s.left_out) {
         let across = format!("{text} across {}", crate::app::frame::plural(s.with_gaps, "map", "maps"));
         line(ui, &across, Some(if s.errors + s.refused > 0 { theme::WARN } else { theme::DIM }));
@@ -343,31 +446,44 @@ fn map_row(ui: &Ui, r: &MapRow, picked: bool) -> bool {
     let top = y + ((pitch - line) * 0.5).round();
     let (status, colour) = map_status(r);
     let gap = theme::space().item_spacing[0];
-    let (stem_x, status_x, meta_y) = if stacked {
-        (0.0, (width * 0.38).floor(), top + line + 2.0)
-    } else {
-        ((width * 0.42).floor(), (width * 0.64).floor(), top)
-    };
-    let title_room = if stacked { width } else { stem_x - gap };
-    let stem_end = if status.is_empty() { width } else { status_x - gap };
     let mut cut = false;
     {
         let draw = ui.get_window_draw_list();
-        for (text, ink, left, y, room) in [
-            (r.title.as_str(), theme::TEXT, 0.0, top, title_room),
-            (r.stem.as_str(), theme::FAINT, stem_x, meta_y, stem_end - stem_x),
-            (status.as_str(), colour, status_x, meta_y, width - status_x),
-        ] {
+        let mut put = |text: &str, ink: [f32; 4], left: f32, y: f32, room: f32| {
             if text.is_empty() {
-                continue;
+                return;
             }
             if room < line {
                 cut = true;
-                continue;
+                return;
             }
             let fitted = controls::fit_text(ui, text, room);
             cut |= fitted != text;
             draw.add_text([x + left, y], ink, &fitted);
+        };
+        if stacked {
+            // Narrow: the title on its own line, the code and the state under it.
+            let meta_y = top + line + 2.0;
+            put(r.title.as_str(), theme::TEXT, 0.0, top, width);
+            let status_x = (width * 0.38).floor();
+            let stem_end = if status.is_empty() { width } else { status_x - gap };
+            put(r.stem.as_str(), theme::FAINT, 0.0, meta_y, stem_end);
+            put(status.as_str(), colour, status_x, meta_y, width - status_x);
+        } else {
+            // The drawer row's shape: the title at the left, the map's code in
+            // the faint meta slot at the right edge, its state just before it.
+            let right = width - controls::row_inset();
+            let stem_w = ui.calc_text_size(&r.stem)[0].min(right * 0.3);
+            let stem_x = right - stem_w;
+            put(r.stem.as_str(), theme::FAINT, stem_x, top, stem_w + 1.0);
+            let mut end = stem_x - 2.0 * gap;
+            if !status.is_empty() {
+                let status_w = ui.calc_text_size(&status)[0].min(end * 0.45);
+                let status_x = end - status_w;
+                put(status.as_str(), colour, status_x, top, status_w + 1.0);
+                end = status_x - 2.0 * gap;
+            }
+            put(r.title.as_str(), theme::TEXT, 0.0, top, end);
         }
     }
     if cut && ui.is_item_hovered() {
@@ -381,13 +497,91 @@ fn map_row(ui: &Ui, r: &MapRow, picked: bool) -> bool {
     clicked
 }
 
-/// The picked map: what it is, its actions, and its gaps by tag kind.
-fn detail_body(ui: &Ui, app: &mut App) {
+/// The picked map's view: the drawer's head with **Maps** (back to the
+/// list), the map's name and its commands, then its log or its gaps.
+fn detail_view(ui: &Ui, app: &mut App) {
+    let mark = drawer::mark(app, Drawer::Imports);
     let game = current_game(app);
+    let rows = app.imports_rows(game, false);
+    let row = app.imports.picked.as_deref().and_then(|stem| rows.iter().find(|r| r.stem == stem));
+    let mut head = drawer::head(ui, "Imports", Some(&mark));
+    let back = "\u{2039} Maps";
+    let back_w = theme::action_width(ui, &format!("{back}###imports-back"), ButtonKind::Ghost);
+    if head.item(back_w, |ui| {
+        let pressed = controls::ghost(ui, back, "imports-back");
+        ui.set_item_tooltip("Back to the maps");
+        pressed
+    }) {
+        app.imports.picked = None;
+        app.imports.log = None;
+        head.end();
+        return;
+    }
+    let Some(row) = row else {
+        head.end();
+        drawer::empty(ui, icon::SEARCH, "That map is not in the list", "Go back to the maps and pick another.", None);
+        return;
+    };
+    head.summary(&[(row.title.clone(), theme::TEXT), (row.stem.clone(), theme::FAINT)]);
+    let ok = matches!(row.state, "converted" | "stale");
+    let evolved = game.dir() == "campaign-evolved";
+    let busy = app.content_progress().filter(|p| p.finished.is_none()).map(|p| format!("{} is converting", p.source))
+        .or_else(|| app.campaign_evolved_import_latest().filter(|p| p["status"] == "running").map(|_| "Campaign Evolved is importing".to_owned()));
+    let off = busy.or_else(|| (!evolved && row.source.is_none()).then(|| "No source found for this map".to_owned()));
+    let force = row.state == "converted";
+    let acts = [
+        drawer::Act::button("Open", "imports-open", ButtonKind::Secondary).off((!ok).then_some("Convert the map first")),
+        drawer::Act::button(if evolved { if ok { "Import again" } else { "Import" } } else { convert_label(row.state) }, "imports-convert-map", ButtonKind::Secondary)
+            .off(off.as_deref())
+            .tip(if evolved { "Import this level from its source container" } else { convert_tip(force) }),
+        drawer::Act::button("Open log", "imports-log", ButtonKind::Ghost).off(evolved.then_some("Import details are shown here")).tip("Read this map\u{2019}s section of the last conversion log"),
+    ];
+    match head.actions(&acts) {
+        Some(0) => app.imports.note = app.imports_open(game, &row.stem).err(),
+        Some(1) if evolved => app.imports.note = start_evolved(app, &row.stem),
+        Some(1) => app.imports.note = app.imports_convert(game, None, Some(&row.stem), force).err(),
+        Some(2) => app.show_import_log(game),
+        _ => {}
+    }
+    head.end();
+    if evolved { progress(ui, app, game, &rows); }
+    if let Some(note) = &app.imports.note {
+        wrapped(ui, note, theme::WARN);
+    }
+    detail_body(ui, app, row);
+}
+
+/// Select the source for this map and ask for definitions only on first use.
+fn start_evolved(app: &mut App, stem: &str) -> Option<String> {
+    let container = app.campaign_evolved_import_source(stem).or_else(|| rfd::FileDialog::new().set_title("Choose the Campaign Evolved container").add_filter("IoStore container", &["utoc"]).pick_file())?;
+    let path = container.to_string_lossy();
+    match app.campaign_evolved_import_start(&path, stem, None, None) {
+        Ok(_) => None,
+        Err(e) if e == "definitions folder is not set" || e.starts_with("definitions folder does not exist:") || e.starts_with("invalid tag definitions:") => {
+            let definitions = rfd::FileDialog::new().set_title("Choose schema JSON folder (haloce_evolved)").pick_folder()?;
+            app.campaign_evolved_import_start(&path, stem, None, Some(&definitions.to_string_lossy())).err()
+        }
+        Err(e) => Some(e),
+    }
+}
+
+/// The picked map under its head: where it came from, then the import
+/// log when it is open, else its gaps by tag kind.
+fn detail_body(ui: &Ui, app: &mut App, row: &MapRow) {
+    let game = current_game(app);
+    if game == campaign_evolved_import::game() {
+        drawer::section(ui, "Import destination", None);
+        ui.text_wrapped(app.data_root().join("tags/campaign-evolved/levels/e10.toml").display().to_string());
+        if let Some(source) = app.campaign_evolved_import_source(&row.stem) {
+            ui.text_wrapped(format!("Source · {}", source.display()));
+        }
+        ui.text_wrapped("E10 imports as an untextured grey box from collision geometry. Objects use Halo 1 counterparts and named stand-ins. Campaign scripting, authored lighting and Unreal visuals are not converted.");
+        ui.text_wrapped("The imported level currently stalls during game startup. Import makes it available for inspection in Studio.");
+    }
     if let Some(log) = &app.imports.log
         && log.game == game && log.map == app.imports.picked
     {
-        theme::section(ui, format!("Import log · {}", log.map.as_deref().unwrap_or(game.dir())));
+        drawer::section(ui, &format!("Import log \u{b7} {}", log.map.as_deref().unwrap_or(game.dir())), Some(log.lines.len()));
         let mut back = false;
         let mut refresh = false;
         let mut reveal = None;
@@ -413,42 +607,8 @@ fn detail_body(ui: &Ui, app: &mut App) {
         }
         return;
     }
-    let Some(stem) = app.imports.picked.clone() else {
-        theme::section(ui, "Map details");
-        controls::note(ui, "Select a map to see its conversion details.", None);
-        return;
-    };
-    let rows = app.imports_rows(game, false);
-    let Some(row) = rows.iter().find(|r| r.stem == stem) else {
-        line(ui, "That map is not in the list", Some(theme::FAINT));
-        return;
-    };
-    let title = controls::fit_text(ui, &row.title, ui.content_region_avail()[0]);
-    theme::section(ui, &title);
-    if title != row.title {
-        ui.set_item_tooltip(&row.title);
-    }
-    let from = row.from.map_or(String::new(), |f| format!(" · from {}", f.replace('_', " ")));
-    line(ui, &format!("{} · {}{from}", row.stem, row.group.label().to_lowercase()), Some(theme::FAINT));
-    let ok = matches!(row.state, "converted" | "stale");
-    controls::action_group(ui, |actions| {
-        if actions.action_off("Open", "imports-open", (!ok).then_some("Convert the map first")) {
-            app.imports.note = app.imports_open(game, &row.stem).err();
-        }
-        let busy = app.content_progress().filter(|p| p.finished.is_none()).map(|p| format!("{} is converting", p.source));
-        let off = busy.or_else(|| row.source.is_none().then(|| "No source found for this map".to_owned()));
-        let force = row.state == "converted";
-        if actions.action_off(convert_label(row.state), "imports-convert-map", off.as_deref()) {
-            app.imports.note = app.imports_convert(game, None, Some(&row.stem), force).err();
-        }
-        if off.is_none() {
-            ui.set_item_tooltip(convert_tip(force));
-        }
-        if actions.ghost("Open log", "imports-log") {
-            app.show_import_log(game);
-        }
-        ui.set_item_tooltip("Read this map’s section of the last conversion log");
-    });
+    let from = row.from.map_or(String::new(), |f| format!(" \u{b7} from {}", f.replace('_', " ")));
+    line(ui, &format!("{} \u{b7} {}{from}", row.stem, row.group.label().to_lowercase()), Some(theme::FAINT));
     if row.refused > 0 {
         wrapped(ui, &format!("{} refused: its tags reach an errored tag", thousands(row.refused)), theme::WARN);
     }

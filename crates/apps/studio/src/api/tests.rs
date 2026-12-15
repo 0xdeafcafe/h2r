@@ -47,10 +47,12 @@ mod bench_tests;
 mod world_tests;
 mod encounters_tests;
 mod light_tools_tests;
+mod lighting_tests;
 mod env_tests;
 mod sky_tests;
 mod view_pick_tests;
 mod inspect_tests;
+mod world_pick_tests;
 mod disc_tests;
 mod links_tests;
 mod tag_form_tests;
@@ -145,6 +147,49 @@ fn call(api: &mut Api, app: &mut App, method: &str, params: Value) -> Value {
     }
 }
 
+#[test]
+fn campaign_evolved_open_indexes_and_inspects_e10_without_blocking() {
+    let (Some(paks), Some(definitions)) = (std::env::var_os("CAMPAIGN_EVOLVED_PAKS"), std::env::var_os("CAMPAIGN_EVOLVED_DEFINITIONS")) else { return };
+    let paks = PathBuf::from(paks);
+    let mut app = App::new();
+    app.set_data_root(std::env::temp_dir().join(format!("h2s-evolved-api-{}", std::process::id())));
+    let mut api = Api::new();
+    let result = call(&mut api, &mut app, "campaign-evolved.open", json!({
+        "path": paks.join("pakchunk510-Windows.utoc"),
+        "definitions": PathBuf::from(&definitions)
+    }));
+    assert!(result["id"].is_number());
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+    let mut cursor = 0;
+    let mut scenario = None;
+    loop {
+        let state = call(&mut api, &mut app, "campaign-evolved.scan.state", json!({"cursor":cursor}));
+        cursor = state["cursor"].as_u64().unwrap();
+        for event in state["events"].as_array().unwrap() {
+            if event["class"] == "scenario" && event["scenario"].is_object() { scenario = Some(event.clone()); }
+        }
+        if scenario.is_some() { break; }
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let scenario = scenario.unwrap();
+    assert_eq!(scenario["scenario"], json!({"bsps":11,"player_starts":32,"trigger_volumes":162}));
+    let key = json!({"container":scenario["container"],"name":scenario["name"]});
+    call(&mut api, &mut app, "campaign-evolved.scan.asset.select", key.clone());
+    call(&mut api, &mut app, "campaign-evolved.scan.asset.open", key);
+    loop {
+        let state = call(&mut api, &mut app, "campaign-evolved.scan.asset.state", json!({}));
+        if state["asset"]["status"] == "opened" {
+            assert!(!state["asset"]["fields"].as_array().unwrap().is_empty());
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    app.campaign_evolved_scan().unwrap().cancel();
+    assert!(PathBuf::from(definitions).is_dir());
+}
+
 fn code_of(r: Reply) -> i64 {
     match r {
         Ok(v) => panic!("expected an error, got {v}"),
@@ -183,6 +228,11 @@ fn example(d: &MethodDef, t: &Temp, _app: &mut App) -> Value {
         let folder = t.path("content");
         content_tests::folder(&folder);
         text = text.replace("$CONTENT", &folder.display().to_string());
+    }
+    if text.contains("$PAKS") {
+        if let Some(paks) = std::env::var_os("CAMPAIGN_EVOLVED_PAKS") {
+            text = text.replace("$PAKS", &std::path::PathBuf::from(paks).display().to_string());
+        }
     }
     if text.contains("$SCREEN") {
         let first = crate::app::UiScreens::tree()[0].0;
@@ -724,7 +774,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             std::fs::write(&map, fixture::fixture_with_object_collision()).unwrap();
             c(m::SOURCE_OPEN, json!({"path": map}));
         }
-        m::AREA_LIST | m::AREA_SELECT | m::AREA_MODE | m::AREA_HOVER => {
+        m::AREA_LIST | m::AREA_SELECT | m::AREA_MODE | m::AREA_HOVER | m::AREA_RENDERED | m::AREA_RENDER => {
             // The invented textured map: one cluster, the floor.
             let map = t.path("textured.map");
             std::fs::write(&map, fixture::fixture_with_textured_bsp()).unwrap();
@@ -1950,6 +2000,15 @@ fn every_method_in_methods_has_a_test() {
     let mut ran = Vec::new();
     let mut failures = Vec::new();
     for d in Api::new().methods() {
+        // This method's example needs the user's installed IoStore source.
+        // Its install-backed test below is gated on both source and defs.
+        if d.name == "campaign-evolved.open"
+            && (std::env::var_os("CAMPAIGN_EVOLVED_PAKS").is_none()
+                || std::env::var_os("CAMPAIGN_EVOLVED_DEFINITIONS").is_none())
+        {
+            ran.push(d.name);
+            continue;
+        }
         let t = Temp::new("each");
         let mut app = app(&t);
         let mut api = Api::new();
@@ -2067,6 +2126,10 @@ fn every_method_in_methods_has_a_test() {
                         // (api/tests/light_tools_tests.rs).
                         | m::LIGHT_VIEW
                         | m::LIGHT_INSPECT
+                        // The invented level has no light to edit or place
+                        // (api/tests/lighting_tests.rs).
+                        | m::LIGHT_EDIT
+                        | m::LIGHT_PLACE
                         // A time of day needs a level or a game (api/tests/env_tests.rs).
                         | m::ENV_SET
                         | m::ENV_SUN
@@ -4042,7 +4105,7 @@ fn a_registered_provider_answers_a_planned_method() {
     );
 }
 
-/// A headless editor on a socket, as `h2-editor --serve` runs: the app
+/// A headless editor on a socket, as `h2studio --serve` runs: the app
 /// lives on its own thread, which answers the queue.
 fn serve(
     sock: PathBuf,
@@ -5195,7 +5258,7 @@ mod windowless_serve {
     }
 
     impl Served {
-        /// A socket call answered by `Api::serve_once`, as `h2-editor --serve` runs.
+        /// A socket call answered by `Api::serve_once`, as `h2studio --serve` runs.
         fn call(&mut self, method: &str, params: Value) -> Value {
             let client = &mut self.client;
             std::thread::scope(|scope| {
@@ -7359,7 +7422,7 @@ fn the_placements_markers_for_the_game_are_made_for_the_marks_not_the_camera() {
     camera.target = anchor;
     camera.distance = 8.0;
     marks.refresh(&app, &camera, [640, 480]);
-    assert!(!marks.prims().is_empty(), "without a game that draws them, Studio's own shapes");
+    assert!(!marks.prims().is_empty(), "without a game that draws them, ick's own shapes");
     assert!(std::sync::Arc::ptr_eq(marks.placed().unwrap(), &first), "a camera move leaves them as they were");
 
     // The game takes them: no shapes, no per-move work, the picks stay.

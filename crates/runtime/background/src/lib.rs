@@ -669,10 +669,75 @@ pub fn raise_current() {
     imp::raise();
 }
 
+/// Sets the calling thread to the priority of a load the player waits for,
+/// as [`spawn_load`]'s threads run: `QOS_CLASS_USER_INITIATED` on Apple
+/// systems; elsewhere it does nothing. Failure is ignored.
+pub fn load_current() {
+    #[cfg(target_vendor = "apple")]
+    imp::load();
+}
+
+/// A thread another thread may raise ([`raise_to_load`]): taken by the
+/// thread itself ([`current_thread`]).
+#[derive(Clone, Copy, Debug)]
+pub struct ThreadRef(imp::Thread);
+
+/// The calling thread, for [`raise_to_load`].
+pub fn current_thread() -> ThreadRef {
+    ThreadRef(imp::current())
+}
+
+/// Raises `thread` to [`load_current`]'s priority until the guard drops: a
+/// background worker whose job in hand the player now waits for. Apple
+/// systems only (`pthread_override_qos_class_start_np`); elsewhere nothing.
+/// The guard must drop before the thread exits: its owner drops it when
+/// the job ends.
+pub fn raise_to_load(thread: ThreadRef) -> Raised {
+    Raised(imp::raise_to_load(thread.0))
+}
+
+/// A raise from [`raise_to_load`]; dropping it ends the raise.
+#[derive(Debug)]
+pub struct Raised(imp::Override);
+
+impl Drop for Raised {
+    fn drop(&mut self) {
+        imp::end_raise(&mut self.0);
+    }
+}
+
 #[cfg(target_vendor = "apple")]
 mod imp {
     unsafe extern "C" {
         fn pthread_set_qos_class_self_np(qos_class: u32, relative_priority: i32) -> i32;
+        fn pthread_self() -> usize;
+        fn pthread_override_qos_class_start_np(thread: usize, qos_class: u32, relative_priority: i32) -> usize;
+        fn pthread_override_qos_class_end_np(over: usize) -> i32;
+    }
+
+    /// A `pthread_t`.
+    pub type Thread = usize;
+    /// A `pthread_override_t`, 0 when none (the start failed or it ended).
+    pub type Override = usize;
+
+    pub fn current() -> Thread {
+        // SAFETY: no arguments; the calling thread's own handle.
+        unsafe { pthread_self() }
+    }
+
+    pub fn raise_to_load(thread: Thread) -> Override {
+        // SAFETY: `thread` is a live thread's handle (its owner ends the
+        // raise before the thread exits); no pointers are read here.
+        unsafe { pthread_override_qos_class_start_np(thread, QOS_CLASS_USER_INITIATED, 0) }
+    }
+
+    pub fn end_raise(over: &mut Override) {
+        if *over != 0 {
+            // SAFETY: `over` came from `pthread_override_qos_class_start_np`
+            // and is ended once (then zeroed).
+            unsafe { pthread_override_qos_class_end_np(*over) };
+            *over = 0;
+        }
     }
     /// `QOS_CLASS_UTILITY` from `sys/qos.h`.
     const QOS_CLASS_UTILITY: u32 = 0x11;
@@ -703,8 +768,19 @@ mod imp {
     }
 }
 
+#[cfg(not(target_vendor = "apple"))]
+mod raise_none {
+    pub type Thread = ();
+    pub type Override = ();
+    pub fn current() -> Thread {}
+    pub fn raise_to_load(_thread: Thread) -> Override {}
+    pub fn end_raise(_over: &mut Override) {}
+}
+
 #[cfg(any(target_os = "linux", target_os = "android"))]
 mod imp {
+    pub use super::raise_none::*;
+
     pub fn raise() {}
 
     pub fn lower() {
@@ -718,6 +794,8 @@ mod imp {
 
 #[cfg(not(any(target_vendor = "apple", target_os = "linux", target_os = "android")))]
 mod imp {
+    pub use super::raise_none::*;
+
     pub fn lower() {}
     pub fn raise() {}
 }

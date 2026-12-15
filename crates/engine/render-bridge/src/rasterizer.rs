@@ -187,9 +187,11 @@ const FIRST_SETTER_STATE: u32 = 0x88;
 /// The palette sizes by kind, in entries (dwords): 32, 64, 128, 256
 /// (`0x1d452` shifts the count left by two for the copy's bytes).
 const PALETTE_ENTRIES: u32 = 0x0043_e8e8;
-/// The default palette's kind, colours and header (`0x125f9..0x12608`).
+/// The default palette's kind, colours and header (`0x125f9..0x12608`):
+/// `PALETTE_SOURCE` holds the 256 bump-map normals the start-up copies
+/// into the palette `[PALETTE]` names.
 const PALETTE_KIND: u32 = 3;
-const PALETTE_SOURCE: u32 = 0x0046_8848;
+pub const PALETTE_SOURCE: u32 = 0x0046_8848;
 pub const PALETTE: u32 = 0x0048_4dbc;
 
 /// The format table the lock reads bits per texel from (`0x3fdbcc`).

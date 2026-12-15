@@ -5,7 +5,7 @@
 //! the kernel the update runs (`sim_objects::unit_update::{idle, clamp,
 //! SeatWalk}`) and answers what retail's register-level body answered: `al`
 //! (the other registers are dead to every caller,
-//! `scripts/sim-liveness.py`). The iterator is the six-word record in guest
+//! `cargo xtask probe sim-liveness`). The iterator is the six-word record in guest
 //! memory the damage walk keeps on its frame: `d0620` writes its top, its
 //! current parent and its first child, `d0690` the child, the current parent
 //! and, when it finds a unit, its parent, handle and seat (a word, as retail

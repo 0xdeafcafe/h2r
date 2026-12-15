@@ -282,7 +282,7 @@ Halo 3's `skya` is read for each material's atmosphere ([objects.md](objects.md)
 | 4 | Convert and put the scenario; record unmapped entries. An unresolved placement whose key the object step put goes under `halo3\<scenario path>\objects.scnr` (`losses_key`) since the level reaches it |
 | 5 | Enter the level (`Store::add_level`, sandbox `halo2`) with the import's variants. A missing or errored key stops the build and appears in the report |
 
-A step that cannot run refuses the level with a named error under the scenario's key. Discovery reads every game's folder (`level_store::LevelEntry::{find, list}`, `Game::ALL`), so `workspace::level_sandbox::level_ref`, `game_core::sandbox::store_levels` and custom map packages find a Halo 3 level; an image records the Halo 3 store's revision (`level_sandbox::revision_of`).
+A step that cannot run refuses the level with a named error under the scenario's key. Discovery reads every game's folder (`level_store::LevelEntry::{find, list}`, `Game::all()`), so `workspace::level_sandbox::level_ref`, `game_core::sandbox::store_levels` and custom map packages find a Halo 3 level; an image records the Halo 3 store's revision (`level_sandbox::revision_of`).
 
 ## Tests
 

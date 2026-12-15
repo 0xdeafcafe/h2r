@@ -188,6 +188,9 @@ fn box_edges(corner: Point, axes: [Point; 3]) -> Vec<Edge> {
     edges
 }
 
+/// The half-size, in world units, of the box marking an object with no bounds.
+const MIN_MARK_RADIUS: f32 = 0.25;
+
 fn object_shape(
     guest: &dyn GuestMemory,
     id: ObjectId,
@@ -220,12 +223,13 @@ fn object_shape(
         basis(transform.forward, transform.up)
     };
     let (forward, right, up) = axes.ok_or("object has invalid axes")?;
-    if !sphere.center.into_iter().all(f32::is_finite)
-        || !sphere.radius.is_finite()
-        || sphere.radius <= 0.0
-    {
+    if !sphere.center.into_iter().all(f32::is_finite) || !sphere.radius.is_finite() {
         return Err("object has invalid bounds");
     }
+    // Point-like objects (sound scenery, markers, an empty sky object)
+    // have a zero sphere: mark them with a small box, not an error.
+    let mut sphere = sphere;
+    sphere.radius = sphere.radius.max(MIN_MARK_RADIUS);
     // ObjectView already reports the sphere in world space, including scale.
     let axes = [forward, right, up];
     let corner = axes

@@ -118,10 +118,6 @@ impl DamageStep for Halo3Hit {
         kind == Kind::Biped
     }
 
-    fn claims(&self, format: TagFormat) -> bool {
-        crate::lookup::has_data(format)
-    }
-
     fn aftermath(&self, tags: &dyn TagBytes, hit: &Aftermath, host: &mut dyn AftermathHost) -> Result<(), Unported> {
         aftermath(tags, hit, host)
     }
@@ -129,8 +125,8 @@ impl DamageStep for Halo3Hit {
 
 #[cfg(test)]
 mod tests {
+    use sim_objects::bridge::Entry;
     use sim_objects::damage_steps::DamageSteps;
-    use sim_objects::movement::Claim;
 
     use super::*;
     use crate::seam::register_hit_in;
@@ -138,12 +134,14 @@ mod tests {
     #[test]
     fn the_registered_step_follows_hits_on_halo_3_bipeds_under_halo_3_only() {
         let mut steps = DamageSteps::default();
-        let m = MovementModel::Halo3;
-        assert_eq!(steps.claim(m, Kind::Biped, TagFormat::Halo3), Claim::NoStep);
+        let (h2, h3) = (MovementModel::Halo2, MovementModel::Halo3);
+        let route = |s: &DamageSteps, want, data| format!("{:?}", s.route(want, data));
+        assert!(route(&steps, h3, h3).starts_with("Gap"), "nothing registered");
         register_hit_in(&mut steps);
-        assert_eq!(steps.claim(m, Kind::Biped, TagFormat::Halo3), Claim::Has);
-        assert_eq!(steps.claim(m, Kind::Biped, TagFormat::Halo2), Claim::Lacks);
-        assert_eq!(steps.claim(m, Kind::Vehicle, TagFormat::Halo3), Claim::NotServed);
-        assert_eq!(steps.claim(MovementModel::Halo2, Kind::Biped, TagFormat::Halo3), Claim::NoStep);
+        steps.insert(h2, Entry::Off);
+        assert_eq!(route(&steps, h3, h3), "Step(halo3)");
+        assert_eq!(route(&steps, h3, h2), "Off", "Halo 2's bipeds have nothing after the hit");
+        assert!(route(&steps, h2, h3).starts_with("Gap"), "Halo 3's data under Halo 2's match");
+        assert!(Halo3Hit.serves(Kind::Biped) && !Halo3Hit.serves(Kind::Vehicle));
     }
 }

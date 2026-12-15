@@ -4,7 +4,7 @@
 //! switches, so an agent sees what a click sees. A dialog whose state the
 //! app holds (New map, New asset, Generate lightmaps, Imports, New tag) is
 //! switched here at once; a popup only the window draws (the Scenarios
-//! picker, Open package) is queued for its next frame, and the window
+//! picker, Open package, About) is queued for its next frame, and the window
 //! reports what it shows.
 
 use serde_json::{Value, json};
@@ -32,6 +32,7 @@ pub const DIALOGS: &[DialogInfo] = &[
     DialogInfo { id: "new-tag", label: "New tag", about: "Make a tag in a package", window: false },
     DialogInfo { id: "scenarios", label: "Scenarios", about: "The picker that opens a scenario", window: true },
     DialogInfo { id: "open-package", label: "Open package", about: "A local package, or one made for the open scenario", window: true },
+    DialogInfo { id: "about", label: concat!("About ", crate::product!()), about: "The version, the credits and the .ASS Error! photo", window: true },
 ];
 
 /// The New scenario dialog's fields.
@@ -145,7 +146,7 @@ impl App {
             return Err(DialogError::Invalid(format!("the {} dialog takes no fields", info.label)));
         }
         if info.window && !window {
-            return Err(DialogError::Refused(format!("{} is drawn by the Studio window", info.label)));
+            return Err(DialogError::Refused(format!("{} is drawn by the ick window", info.label)));
         }
         match (info.id, open) {
             ("play-setup", true) if self.session.map_name().is_none() => {

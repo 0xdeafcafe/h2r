@@ -2,9 +2,11 @@
 //! document"): a write into a block or data the map stores once for
 //! several tags is refused (`tag_doc::SHARED_PREFIX`) until the tab
 //! answers **Edit both**, once. The refused edit is held here with the
-//! other tags' names, so the page can ask (`ui/tags/receipt.rs`) and run
+//! other tags' names, so the page can ask (`ui/tags/receipt.rs`), or the
+//! side panel's inspector beside the World (`ui/inspector.rs`), and run
 //! it on the answer; the refusal is still logged, so an API call that
-//! meets it is refused as before.
+//! meets it is refused as before. Any other refusal of an edit is kept by
+//! the tag it named ([`App::tag_refusal`]) for the inspector to say inline.
 use map::TagId;
 
 use super::tag_doc::{SHARED_PREFIX, TagAction};
@@ -22,7 +24,7 @@ pub struct SharedAsk {
 }
 
 /// The tag a tag edit writes, when it names one.
-fn action_tag(a: &TagAction) -> Option<TagId> {
+pub(crate) fn action_tag(a: &TagAction) -> Option<TagId> {
     match a {
         TagAction::Write(w) => Some(w.tag),
         TagAction::SetPhysicsShape { tag, .. }
@@ -63,6 +65,26 @@ impl App {
     /// The question waiting for the tab of `tag`, if any.
     pub fn shared_ask(&self, tag: TagId) -> Option<&SharedAsk> {
         self.edits.shared_ask.as_ref().filter(|a| a.tag == tag)
+    }
+
+    /// Why the last edit to `tag` was not made, when it was refused for
+    /// anything but shared data (that one asks, [`Self::shared_ask`]).
+    pub fn tag_refusal(&self, tag: TagId) -> Option<&str> {
+        self.edits.refused.as_ref().filter(|(t, _)| *t == tag).map(|(_, why)| why.as_str())
+    }
+
+    /// Keep how an edit to `tag` ended: a refusal (not a shared ask) is
+    /// kept for its tag, a made edit clears its tag's.
+    pub(crate) fn note_tag_edit(&mut self, tag: Option<TagId>, refused: Option<&str>) {
+        let Some(tag) = tag else { return };
+        match refused {
+            Some(why) if !why.starts_with(SHARED_PREFIX) => self.edits.refused = Some((tag, why.to_owned())),
+            _ => {
+                if self.edits.refused.as_ref().is_some_and(|(t, _)| *t == tag) {
+                    self.edits.refused = None;
+                }
+            }
+        }
     }
 
     /// Answer the question: **Edit both** remembers the answer for the tab

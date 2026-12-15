@@ -6,6 +6,8 @@ Switch: none.
 
 On macOS Studio's menus are the system menu bar's. Elsewhere, and in the
 headless screenshots, they are drawn in the window (`Studio::menu_bar`).
+The app menu is named for ick (the binary is `h2studio`, launched with
+`h2 studio`), from `brand::PRODUCT`.
 
 ## One command list
 
@@ -17,7 +19,7 @@ Snapping, Layout). Each item is an `Entry`:
 
 | Entry | Is | Runs |
 |---|---|---|
-| `Def(&Def)` | a catalogue row | by its `Run`: a `WindowItem` through `run_window_item` (enabled and checked by `item_off`, `item_checked`); a `MenuCommand`'s `Action`; Cut, Copy, Paste through `clip_command` for the panel that had the keys; a page by its key; AppKit's own actions (About, Hide, Minimize, Zoom ...) down the responder chain |
+| `Def(&Def)` | a catalogue row | by its `Run`: a `WindowItem` through `run_window_item` (enabled and checked by `item_off`, `item_checked`); a `MenuCommand`'s `Action`; Cut, Copy, Paste through `clip_command` for the panel that had the keys; a page by its key; AppKit's own actions (Hide, Minimize, Zoom ...) down the responder chain |
 | `Panel(Panel)` | a row of View → Panels: a side or drawer panel (`Panel::closable`) | `App::toggle_panel`, checked while the panel is open |
 | `RulesFind`, `RulesSelectAll` | Edit's Find and Select All while the Rules editor has the keys | its Monaco model |
 
@@ -27,7 +29,7 @@ command bar and `shell.menus`.
 
 | Menu | Holds |
 |---|---|
-| Studio | About, Hide, Hide Others, Show All, Quit |
+| ick | About ick, Hide ick, Hide Others, Show All, Quit ick |
 | File | New ▸, Open ▸, Save, Close scenario, Import ▸, Export ▸ |
 | Edit | Undo, Redo, Cut, Copy, Paste, Duplicate, Delete, Snap to ground, the two write rules |
 | View | Frame scenario, Frame selection, Gizmo ▸, Snapping ▸, Halo 1 overlay, Environment, Review, Chat, Layout ▸ (Lock layout, Side panel, Side panel on the other edge, Reset layout), Panels ▸ (every side and drawer panel, [frame.md](frame.md#docking)) |
@@ -39,6 +41,51 @@ command bar and `shell.menus`.
 Content and Engine are the global bar's ribbons, not menu bar menus.
 Without the system menu bar (`native_menu` off) `window_menu_bar` draws the
 same rows, keys and states in the window.
+
+## About
+
+About ick is a `WindowItem` (`WindowItem::About`), not AppKit's standard
+panel: ick draws its own About window (`src/ui/about.rs`) on every host.
+The item, the command bar and `shell.dialog {id: "about"}` open it; it is
+a window-drawn dialog, so a headless Studio refuses it
+(`app::dialogs::DIALOGS`).
+
+```text
++--------------------------------------------------------------+
+| About ick                                                  x |
+|  ick   the Halo 2 editing kit, again: h2studio, ...   [ OK ] |
+|        H2EK and the .ASS Error! homage             +--------+ |
+|        commit, branch, build time                  | photo  | |
+|        credits                                     |240x480 | |
+|                                                    |.ASS Err| |
++--------------------------------------------------------------+
+```
+
+| Column | Holds |
+|---|---|
+| Left | the wordmark (`theme::wordmark`) |
+| Middle | what ick is, the H2EK lineage and the homage, the build (`app::BuildInfo::baked`, the game watermark's commit, branch and build time from `crates/apps/app/build.rs`), the credits |
+| Right | OK at the top right, then the photo frame |
+
+The photo frame is an homage to the Halo 2 Editing Kit's Error Report,
+which showed a photo captioned ".ASS Error!" (`.ass` was its export
+format). `ui::about::ass_error` draws it:
+
+| | |
+|---|---|
+| Frame | 240 x 480 pt (1:2 portrait) |
+| Caption strip | ".ASS Error!", white on dark, SemiBold, over the bottom 56 pt inside the frame |
+| Image | `crates/apps/studio/assets/about/ass.jpg`, compiled in (`include_bytes!`), decoded once |
+| Expected size | 480 x 960 px (2x for Retina), under 200 KB |
+| Other sizes | scaled to cover the frame, centred, overflow cropped, never stretched |
+
+`.gitattributes` keeps `crates/apps/studio/assets/about/*.jpg` out of LFS,
+so `include_bytes!` reads the picture, not a pointer. To swap it, save a
+JPEG at that path (`sips -Z 960 in.jpg --out ass.jpg` on macOS: the longest edge at 960 px; ick crops the rest).
+
+The Problems drawer draws the same widget, scaled to the drawer's height,
+in its corner when the checks finish with no errors and some warnings, as
+H2EK's Error Report did.
 
 ## Frame protocol
 

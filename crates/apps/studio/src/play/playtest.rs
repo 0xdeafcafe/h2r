@@ -157,7 +157,7 @@ fn decide_changes(
     let reload = Step::Reload(Reload::route(reload, own));
     match link {
         LinkState::NoGame | LinkState::Lost { .. } => Step::Launch,
-        LinkState::Found { .. } | LinkState::Connecting | LinkState::Reconnecting { .. } => {
+        LinkState::Found { .. } | LinkState::Connecting | LinkState::Reconnecting { .. } | LinkState::Waiting { .. } => {
             Step::Pair
         }
         LinkState::OtherMap { .. } if own || authorized => reload,

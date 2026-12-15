@@ -5,10 +5,11 @@
 //!
 //! - **Halo 3.** A level's materials are stored Halo 3 shaders (group
 //!   `rmsh`, `h3_tags::shader`), a fixed root that names its maps by key.
-//!   The built map carries no Halo 3 bitmap: the pixels are in the level's
-//!   texture packs (`<data>/materials/<stem>-bsp<N>/textures.h2tp`,
-//!   `level_packs::texture_pack`), one per BSP, each holding the maps of its
-//!   own materials and of the level's object materials. The base map of the
+//!   The built map carries no Halo 3 bitmap: the level's texture packs
+//!   (`<data>/materials/<stem>-bsp<N>/textures.h2tp`,
+//!   `level_packs::texture_pack`), one per BSP, index the maps of their BSP's
+//!   materials and of the level's object materials, whose pixels are the
+//!   store's raw files (`<data>/tags/raw`). The base map of the
 //!   first drawn layer is the picture, tiled by that layer's scale.
 //! - **Halo 1.** A level's materials are Halo 1 shader tags (`senv`, `soso`,
 //!   `h1_contract::shaders`) whose base map is a converted `bitm` in the
@@ -23,7 +24,6 @@
 //! them through every signature.
 
 use std::cell::RefCell;
-use std::fs::File;
 use std::path::PathBuf;
 
 use assets::ResourceFiles;
@@ -37,7 +37,7 @@ use crate::live_models::{self, Image};
 
 /// A level's texture packs, opened.
 struct StoreArt {
-    packs: Vec<Index<File>>,
+    packs: Vec<Index>,
 }
 
 impl StoreArt {
@@ -66,9 +66,9 @@ impl Drop for Active {
 /// Opens the packs at `paths` (a store level's, `live_halo1::Halo1Map::packs`;
 /// none for any other map) for the level this thread loads.
 pub fn activate(paths: &[PathBuf]) -> Active {
-    let packs: Vec<Index<File>> = paths
+    let packs: Vec<Index> = paths
         .iter()
-        .filter_map(|p| match File::open(p).map_err(|e| e.to_string()).and_then(|f| Index::new(f).map_err(|e| e.to_string())) {
+        .filter_map(|p| match Index::open(p) {
             Ok(i) => Some(i),
             Err(e) => {
                 eprintln!("store levels: {}: {e}", p.display());

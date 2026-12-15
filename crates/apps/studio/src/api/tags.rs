@@ -51,7 +51,7 @@ const OPEN: MethodDef = def(
 
 const SUBJECT: MethodDef = def(
     m::TAG_SUBJECT,
-    "The subject in Studio's own game: its place, the object standing for it, the follow-ups queued after a write and the fields the game may not have read",
+    "The subject in ick's own game: its place, the object standing for it, the follow-ups queued after a write and the fields the game may not have read",
     "{}",
     r#"{"own":"boolean","tag":"string|null","place":"{rule,show,scene,at,yaw,note}|null","object":"string|null","owed":"{respawn,retrigger}","unread":"[string]","refusal":"string|null","failure":"string|null","busy":"string|null","calls":"{spawn,delete,respawn,retrigger}"}"#,
     "null",

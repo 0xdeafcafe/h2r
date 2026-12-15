@@ -449,7 +449,7 @@ fn picker_body(ui: &Ui, app: &App, state: &mut LevelPicker, pictures: &mut MapLi
                 Use::Open => e.current,
                 Use::Scene { chosen } => chosen.is_some_and(|c| c.eq_ignore_ascii_case(&e.stem)),
             };
-            if let Some(p) = card(ui, e, current, scene, pictures, gpu) {
+            if let Some(p) = card(ui, &tab.key, e, current, scene, pictures, gpu) {
                 pick = Some(p);
             }
             if first.is_none() {
@@ -495,8 +495,10 @@ fn entry_pick(e: &Entry<'_>, scene: bool) -> Option<Pick> {
     }
 }
 
-/// One card of the grid; what a click on it asks for.
-fn card(ui: &Ui, e: &Entry<'_>, current: bool, scene: bool, pictures: &mut MapListUi, gpu: &mut Gpu<'_>) -> Option<Pick> {
+/// One card of the grid, in tab `game` (its game key); what a click on it
+/// asks for. A level with no picture draws its poster, the placeholder
+/// every surface shares (`theme::welcome::poster_of`).
+fn card(ui: &Ui, game: &str, e: &Entry<'_>, current: bool, scene: bool, pictures: &mut MapListUi, gpu: &mut Gpu<'_>) -> Option<Pick> {
     let picture = e.picture.and_then(|pic| {
         let texture = pictures.picture(gpu, &format!("level-picker-{}", e.id), pic)?;
         Some((texture, crop(pic.width, pic.height)))
@@ -504,8 +506,11 @@ fn card(ui: &Ui, e: &Entry<'_>, current: bool, scene: bool, pictures: &mut MapLi
     let (glyph, tint) = entry_glyph(e);
     let off = matches!(e.what, What::Locked(_) | What::Unsupported(_));
     let _off = ui.begin_disabled_with_cond(off);
+    // A source card (import it, or why not) keeps its glyph.
+    let level = !matches!(e.what, What::Import { .. } | What::Unsupported(_));
     let look = theme::MapCardLook {
         picture: picture.map(|(t, (uv0, uv1))| (t, uv0, uv1)),
+        poster: level.then(|| theme::welcome::poster_of(game, e.mode)),
         glyph: (glyph, tint),
         title: &e.title,
         line: &e.line,

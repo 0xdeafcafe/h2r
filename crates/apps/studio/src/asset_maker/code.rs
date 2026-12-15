@@ -315,7 +315,7 @@ pub fn run(script: &Path, out: &Path, params: &Map<String, Value>, kind: &str) -
 
 fn read_output(path: &Path, kind: &str, bytes: &[u8]) -> Result<Output, String> {
     if kind == "png" {
-        let (w, h, _) = bitmap_edit::decode_png(bytes).map_err(|e| format!("out.png is not a PNG Studio reads: {e}"))?;
+        let (w, h, _) = bitmap_edit::decode_png(bytes).map_err(|e| format!("out.png is not a PNG ick reads: {e}"))?;
         return Ok(Output { path: path.to_owned(), kind: "png".into(), width: w, height: h, frames: 0, rate: 0 });
     }
     let (rate, frames) = wav_info(bytes)?;

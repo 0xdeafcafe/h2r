@@ -6,7 +6,7 @@
 //! anything the game would reject. Built-ins are read-only: as in the game,
 //! editing one starts from a named copy. Every edit can be undone.
 //!
-//! The editing operations are plain methods so `h2-editor` (menus, keyboard
+//! The editing operations are plain methods so `h2studio` (menus, keyboard
 //! shortcuts, its variant tool) and tests drive them without a frame.
 
 use std::path::PathBuf;

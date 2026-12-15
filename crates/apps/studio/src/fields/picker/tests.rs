@@ -112,6 +112,20 @@ fn a_reference_lists_every_allowed_tag_with_no_cap() {
         .collect();
     assert_eq!(found, ["things\\thing_4999"]);
     assert!(tags(&doc, &[demo], None, "odd").is_empty());
+    // A name that starts with the word comes before a hit on the folders
+    // or the kind: `o` is in every `demo` tag's group, `odd_one` starts it.
+    let o = tags(&doc, &[], None, "o");
+    assert_eq!(o.len(), COUNT + 1);
+    assert_eq!(o[0].name, "things\\odd_one");
+    assert_eq!(o[1].name, "things\\thing_0000", "the rest in the map's order");
+    // The Recent row: the visited tags the field takes, newest first.
+    let odd = doc.tags().iter().find(|t| t.group == other).unwrap().id;
+    let first = doc.tags().iter().find(|t| t.group == demo).unwrap().id;
+    let visited = [odd, first, TagId(0xdead_beef)];
+    let names = |list: Vec<&TagEntry>| list.iter().map(|t| t.name.clone()).collect::<Vec<_>>();
+    assert_eq!(names(recent(&doc, &visited, &[demo], None)), ["things\\thing_0000"]);
+    assert_eq!(names(recent(&doc, &visited, &[], None)), ["things\\odd_one", "things\\thing_0000"]);
+    assert_eq!(names(recent(&doc, &visited, &[], Some(other))), ["things\\odd_one"]);
 }
 
 #[test]

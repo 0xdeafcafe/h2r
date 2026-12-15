@@ -9,9 +9,9 @@
 //!
 //! | Order | From | When |
 //! |---|---|---|
-//! | 1 | a game's [`FloaterSource`] that claims the definition's format ([`crate::object_floats::FloaterSources::claiming`]) | the source reads water values out of the definition: an engine extension a converter wrote, or the tag's own water fields |
-//! | 2 | no lift ([`Source::Unlifted`]): the neutral box with [`NO_LIFT_DENSITY`], so the body takes drag and stands on the bottom | a source claims the format and gives none: the definition's own game says it does not float (Halo 3's `none` class, a vehicle with no water drag or no body, Halo 1's part with no `phys`) |
-//! | 3 | the named neutral default for the kind ([`neutral`]) | no source claims the format (a registry with no base source) |
+//! | 1 | the game's [`FloaterSource`] the shared router gives the definition's data ([`crate::object_floats::FloaterSources::claiming`], `object.floating`) | the source reads water values out of the definition: an engine extension a converter wrote, or the tag's own water fields |
+//! | 2 | no lift ([`Source::Unlifted`]): the neutral box with [`NO_LIFT_DENSITY`], so the body takes drag and stands on the bottom | the source reads the definition and gives none: the definition's own game says it does not float (Halo 3's `none` class, a vehicle with no water drag or no body, Halo 1's part with no `phys`) |
+//! | 3 | the named neutral default for the kind ([`neutral`]) | no source for the data's word: a named gap (a registry with no base source) |
 //!
 //! A level reads a definition of any game under any sandbox
 //! (docs/games/h3/sandbox-audit.md): the format of the definition, not the
@@ -46,12 +46,14 @@
 //! No game is named here: a game registers its source
 //! ([`register`]) and the host asks [`resolve`].
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use sim_tags::TagBytes;
 use sim_tags::formats::TagFormat;
 
+use crate::bridge::{self, Capability, Entry, Registry, Route};
 use crate::buoyancy::Floater;
+use crate::movement::MovementModel;
 
 /// The objects that float.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -137,11 +139,9 @@ pub struct Definition<'a> {
 
 /// A game's reader of the water values in its definitions.
 pub trait FloaterSource: Send + Sync {
-    /// The source's name, a key of the registry: a second source of the
-    /// same name replaces the first.
-    fn id(&self) -> &'static str;
-    /// Whether a definition in `format` carries this game's data.
-    fn claims(&self, format: TagFormat) -> bool;
+    /// The model word the source is registered under: a second source of
+    /// the same word replaces the first.
+    fn model(&self) -> MovementModel;
     /// What the definition floats on, `None` when it gives no water values
     /// for this kind.
     fn floater(&self, kind: ObjectKind, def: &Definition<'_>) -> Option<Floater>;
@@ -149,17 +149,16 @@ pub trait FloaterSource: Send + Sync {
     /// [`ObjectKind::of_header`]; a source that lists [`ObjectKind::Item`],
     /// [`ObjectKind::Scenery`] or [`ObjectKind::Machine`] has them put
     /// through the water phase,
-    /// for a definition of a format it claims.
+    /// for a definition whose data it reads.
     fn kinds(&self) -> &'static [ObjectKind] {
         &[ObjectKind::Vehicle, ObjectKind::Biped, ObjectKind::Crate]
     }
 }
 
-/// The registered sources.
-#[derive(Clone, Default)]
-pub struct FloaterSources(Vec<Arc<dyn FloaterSource>>);
+/// The registered sources, one per model word.
+pub type FloaterSources = Registry<dyn FloaterSource>;
 
-impl FloaterSources {
+impl Registry<dyn FloaterSource> {
     /// The sources every process has: Halo 2's, which reads a definition's
     /// physics model ([`crate::phmo_floats`]).
     pub fn base() -> Self {
@@ -168,32 +167,33 @@ impl FloaterSources {
         sources
     }
 
-    /// Registers `source`, replacing an earlier one of the same id.
+    /// Registers `source` under its model word, replacing an earlier one.
     pub fn register(&mut self, source: Arc<dyn FloaterSource>) {
-        self.0.retain(|s| s.id() != source.id());
-        self.0.push(source);
+        self.insert(source.model(), Entry::Step(source));
     }
 
-    /// The source that claims a definition in `format`, if any.
-    pub fn claiming(&self, format: TagFormat) -> Option<&dyn FloaterSource> {
-        self.0.iter().find(|s| s.claims(format)).map(|s| &**s)
+    /// The source for the definition `datum` whose data is in `data` (the
+    /// shared router, `object.floating`: each object by its own data's
+    /// word), if one reads it. A definition with no bridge is a named gap.
+    pub fn claiming(&self, data: MovementModel, datum: u32) -> Option<&dyn FloaterSource> {
+        match bridge::route_data(self, Capability::Floating, data, data, datum) {
+            Route::Step(_, s) => Some(s),
+            Route::Native(_) | Route::Off | Route::Gap(_) => None,
+        }
     }
 }
 
-static REGISTERED: Mutex<Option<Arc<FloaterSources>>> = Mutex::new(None);
+static REGISTERED: crate::bridge::Published<FloaterSources> = crate::bridge::Published::new();
 
 /// The process's sources: [`FloaterSources::base`] and what the
 /// composition root registers at startup ([`register`]).
 pub fn registered() -> Arc<FloaterSources> {
-    REGISTERED.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_else(|| Arc::new(FloaterSources::base()))
+    REGISTERED.load_or(FloaterSources::base).clone()
 }
 
 /// Registers `source` in the process's registry.
 pub fn register(source: Arc<dyn FloaterSource>) {
-    let mut g = REGISTERED.lock().unwrap_or_else(|e| e.into_inner());
-    let mut all = g.as_deref().cloned().unwrap_or_else(FloaterSources::base);
-    all.register(source);
-    *g = Some(Arc::new(all));
+    REGISTERED.update_or(FloaterSources::base, |all| all.register(source));
 }
 
 /// Where a floater's values came from.
@@ -249,7 +249,7 @@ pub fn neutral(kind: ObjectKind, def: &Definition<'_>) -> Floater {
 /// no source for the format the neutral default, logged once per
 /// definition.
 pub fn resolve(sources: &FloaterSources, kind: ObjectKind, def: &Definition<'_>) -> Resolved {
-    let claiming = sources.claiming(def.format);
+    let claiming = sources.claiming(bridge::home(def.format), def.datum);
     if let Some(floater) = claiming.and_then(|s| s.floater(kind, def)).filter(Floater::is_valid) {
         return Resolved { floater, source: Source::Definition };
     }
@@ -266,7 +266,7 @@ pub fn resolve(sources: &FloaterSources, kind: ObjectKind, def: &Definition<'_>)
             kind.word(),
             def.datum,
             def.format,
-            source.id(),
+            source.model(),
             floater.density,
             &floater.drag[..2]
         );
@@ -353,11 +353,8 @@ mod tests {
     struct Fake(TagFormat, Option<Floater>);
 
     impl FloaterSource for Fake {
-        fn id(&self) -> &'static str {
-            "fake"
-        }
-        fn claims(&self, format: TagFormat) -> bool {
-            format == self.0
+        fn model(&self) -> MovementModel {
+            MovementModel::of_format(self.0)
         }
         fn floater(&self, _: ObjectKind, _: &Definition<'_>) -> Option<Floater> {
             self.1
@@ -521,11 +518,20 @@ mod tests {
     }
 
     #[test]
-    fn a_second_source_of_the_same_id_replaces_the_first() {
+    fn floating_routes_by_the_shared_table() {
+        bridge::check_table::<dyn FloaterSource>(Capability::Floating, || Arc::new(Fake(TagFormat::Halo1, None)));
+    }
+
+    #[test]
+    fn a_second_source_of_the_same_model_replaces_the_first_and_each_object_takes_its_own() {
         let mut sources = FloaterSources::default();
+        let float = Floater { density: 0.5, ..neutral(ObjectKind::Vehicle, &def(TagFormat::Halo3)) };
         sources.register(Arc::new(Fake(TagFormat::Halo3, None)));
+        sources.register(Arc::new(Fake(TagFormat::Halo3, Some(float))));
         sources.register(Arc::new(Fake(TagFormat::Halo1, None)));
-        assert!(sources.claiming(TagFormat::Halo3).is_none());
-        assert!(sources.claiming(TagFormat::Halo1).is_some());
+        let h3 = sources.claiming(MovementModel::Halo3, 1).expect("Halo 3's source");
+        assert!(h3.floater(ObjectKind::Vehicle, &def(TagFormat::Halo3)).is_some(), "the second replaced the first");
+        assert!(sources.claiming(MovementModel::Halo1, 1).is_some());
+        assert!(sources.claiming(MovementModel::Halo2, 1).is_none(), "nothing for Halo 2 here: a gap");
     }
 }

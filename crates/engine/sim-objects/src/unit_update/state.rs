@@ -47,36 +47,23 @@ fn hand_slot(r: &crate::ObjectRecord, hand: i8) -> i8 {
     if hand == 0 { r.unit_field(UnitPart::WEAPON_INDEX) } else { r.unit_field(UnitPart::LEFT_WEAPON_INDEX) }
 }
 
-/// The slot a registered grenade step picks for a unit of a match whose
-/// globals it claims (`cbec0`'s question over more than two slots), `None`
-/// when Halo 2's two slots answer: no step claims the globals, the match's
-/// model does not enable the step (a named gap), or the step is unported.
+/// The slot a registered grenade step picks for a unit of a match the
+/// shared router gives it (`cbec0`'s question over more than two slots),
+/// `None` when Halo 2's two slots answer: the native entry, a match whose
+/// model does not enable the globals' step (a named gap), or an unported
+/// step.
 fn registered_pick<H: UnitHost>(h: &mut H, unit: Datum, want: i16, have: i8, low: [i8; 2]) -> Option<u16> {
-    use crate::grenade_steps::{Held, NoHost, Route};
+    use crate::grenade_steps::{Held, NoHost};
     let steps = h.grenade_steps();
-    let format = h.grenade_format();
-    if !steps.claims_any(format) {
-        return None;
-    }
+    let data = crate::bridge::home(h.grenade_format());
     let model = h.grenade_model();
-    match steps.route(model, format) {
-        Route::Registered(model) => {
-            let step = steps.for_model(model)?;
-            let held = Held { selected: have, wanted: want as i8, low };
-            let answer = match h.grenade_host() {
-                Some(host) => step.pick(unit.raw(), want, 0, held, host),
-                None => step.pick(unit.raw(), want, 0, held, &mut NoHost),
-            };
-            crate::grenade_steps::ran(answer, model)
-        }
-        Route::Gap(model) => {
-            logging::gap!(
-                None,
-                "{model} grenades: the match has another game's grenade table and its movement model does not enable it"
-            )
-        }
-        Route::Halo2 => None,
-    }
+    let (model, step) = crate::grenade_steps::step_for(&steps, model, data)?;
+    let held = Held { selected: have, wanted: want as i8, low };
+    let answer = match h.grenade_host() {
+        Some(host) => step.pick(unit.raw(), want, 0, held, host),
+        None => step.pick(unit.raw(), want, 0, held, &mut NoHost),
+    };
+    crate::grenade_steps::ran(answer, model)
 }
 
 /// The unit's state update.

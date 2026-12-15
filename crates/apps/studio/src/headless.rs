@@ -1,6 +1,6 @@
 //! Real frames of the studio UI rendered offscreen with wgpu and written
 //! as PNGs: the same [`Studio`] and [`App`] as the window, no window. The
-//! guide's screenshots come from here (`h2-editor --screenshot`), and a
+//! guide's screenshots come from here (`h2studio --screenshot`), and a
 //! test renders one frame of the invented test map.
 use std::path::Path;
 
@@ -807,6 +807,49 @@ mod tests {
         assert!(h.scene.find("###world-open-game-map").is_err());
     }
 
+    /// An open Halo 1 map read from its disc has no level the game runs:
+    /// the World draws a card naming the way to its live view, never a
+    /// blank pane or a button that cannot work (docs/apps/studio/frame-world.md,
+    /// "A Halo 1 map read from its source"). Once the store holds the
+    /// level, the card opens it.
+    #[test]
+    fn an_open_halo1_map_draws_a_card_in_the_world() {
+        use std::path::Path;
+        use h1_store::key::Game;
+        struct Held;
+        impl crate::app::store_levels::StoreLevels for Held {
+            fn holds(&self, _: &Path, game: Game, stem: &str) -> bool {
+                game == Game::Halo1 && stem == "bloodgulch"
+            }
+            fn store_file(&self, _: &Path, _: Game, stem: &str) -> Result<tags::repo::StoreFile, String> {
+                Err(format!("{stem} is not built in this test"))
+            }
+        }
+
+        let Some((_turn, mut h)) = headless() else { return };
+        let t = crate::app::map_cards_tests::Temp::new("h1-world");
+        let iso = t.0.join("halo1.iso");
+        std::fs::write(&iso, h1_map::testing::campaign_disc()).unwrap();
+        let empty = t.0.join("content");
+        std::fs::create_dir_all(&empty).unwrap();
+        let mut app = App::new();
+        app.set_data_root(t.0.join("data"));
+        // No Halo 1 source in the content folder: nothing to import from.
+        app.set_content_folder(empty);
+        app.dispatch(Action::OpenSource(iso));
+        app.dispatch(Action::SelectHalo1Map("bloodgulch".into()));
+        h.frames(&mut app, 3).unwrap();
+        let texts: Vec<&str> = h.overlay.iter().map(|o| o.text.as_str()).collect();
+        assert!(texts.contains(&"Blood Gulch: read only"), "the World names the map: {texts:?}");
+        assert!(texts.len() > 1, "and says why there is no picture: {texts:?}");
+        assert!(h.scene.find("###enable-live-world").is_err(), "no live view can start on it");
+        assert!(h.scene.find("###world-h1-open").is_err());
+
+        app.set_store_levels(std::sync::Arc::new(Held));
+        h.frames(&mut app, 2).unwrap();
+        assert!(h.scene.find("###world-h1-open").is_ok(), "the imported level is the way to the live view");
+    }
+
     #[cfg(unix)]
     #[test]
     fn the_game_link_shows_in_every_tool() {
@@ -1325,7 +1368,7 @@ mod tests {
                 return;
             }
         };
-        let dir = std::env::temp_dir().join(format!("h2-editor-short-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("h2studio-short-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let map = dir.join("example.map");
         std::fs::write(&map, fixture::fixture()).unwrap();
@@ -1343,8 +1386,9 @@ mod tests {
             "##tag-second",
             "##tag-drawer",
             "##tag-path-picker",
-            // A group in that sidebar is a bounded list of up to eight rows.
-            "##sidebar-tags-table",
+            // The Scenario tags list, one scroll, and the editor under it.
+            "##map-tags-tool",
+            "##map-tags-form",
             "##tag-form",
             "##tag-aside",
             "##instances",
@@ -1508,7 +1552,7 @@ mod tests {
         let Some((_turn, mut h)) = headless() else {
             return;
         };
-        let dir = std::env::temp_dir().join(format!("h2-editor-shot-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("h2studio-shot-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let map = dir.join("example.map");
         std::fs::write(&map, fixture::fixture()).unwrap();
@@ -1668,7 +1712,7 @@ mod tests {
         };
         // A combo reports no label of its own: name it to the probe.
         crate::probe::want(vec!["##hud-map-combo".to_owned()]);
-        let dir = std::env::temp_dir().join(format!("h2-editor-hud-shot-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("h2studio-hud-shot-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let map = dir.join("hudtest.map");
         std::fs::write(&map, hud_edit::fixture::build().0).unwrap();
@@ -1893,7 +1937,7 @@ mod tests {
         let Some((_turn, mut h)) = tags_headless() else {
             return;
         };
-        let dir = std::env::temp_dir().join(format!("h2-editor-tags-ui-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("h2studio-tags-ui-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (mut app, ..) = tag_tests::app(&dir);
         h.frames(&mut app, 4).unwrap();
@@ -1981,7 +2025,7 @@ mod tests {
         let Some((_turn, mut h)) = tags_headless() else {
             return;
         };
-        let dir = std::env::temp_dir().join(format!("h2-editor-pick-ui-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("h2studio-pick-ui-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (mut app, ..) = tag_tests::app(&dir);
         h.frames(&mut app, 4).unwrap();
@@ -2134,7 +2178,7 @@ mod tests {
         let Some((_turn, mut h)) = tags_headless() else {
             return;
         };
-        let dir = std::env::temp_dir().join(format!("h2-editor-lists-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("h2studio-lists-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (mut app, ..) = tag_tests::app(&dir);
         h.frames(&mut app, 4).unwrap();
@@ -2144,19 +2188,23 @@ mod tests {
         let drawn = |h: &Headless| -> Vec<String> {
             h.studio.tags.panel.drawn.iter().map(|d| d.path.clone()).collect()
         };
-        // The bar opens on the list's first element, counted on the
-        // stepper's drop-down.
+        // The bar opens on the list's first element, its two elements
+        // as tabs, with no stepper beside them.
         assert!(!drawn(&h).iter().any(|p| p.starts_with("parts[")), "folded at first");
         // The header's left end: the element's title shares its row.
         h.step(&mut app, &click("Parts@8,8")).unwrap();
-        assert!(h.scene.items.iter().any(|i| i.label == "1 of 2##element"), "the stepper counts it");
+        assert!(h.scene.items.iter().any(|i| i.label.ends_with("###strip1")), "a tab per element");
+        assert!(!h.scene.items.iter().any(|i| i.label.ends_with("##element")), "tabs, no stepper");
         assert!(!h.scene.items.iter().any(|i| i.label.starts_with("element")), "no number box");
+        // The list's commands sit at the line's right end, open or not.
+        for id in ["##block-add", "##block-duplicate", "##block-delete", "###block-up", "###block-down", "###block-more"] {
+            assert!(h.scene.items.iter().any(|i| i.label.ends_with(id)), "{id} on the line");
+        }
         let open = drawn(&h);
         assert!(open.contains(&"parts[0].item".to_owned()), "{open:?}");
 
-        // The drop-down lists the elements; a pick shows that one instead.
-        h.step(&mut app, &click("1 of 2##element")).unwrap();
-        h.step(&mut app, &click("1##el1")).unwrap();
+        // A tab shows its element instead.
+        h.step(&mut app, &click("###strip1")).unwrap();
         h.frames(&mut app, 2).unwrap();
         let open = drawn(&h);
         assert!(open.contains(&"parts[1].item".to_owned()), "{open:?}");
@@ -2234,7 +2282,7 @@ mod tests {
         let Some((_turn, mut h)) = headless() else {
             return;
         };
-        let dir = std::env::temp_dir().join(format!("h2-editor-tag-page-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("h2studio-tag-page-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (mut app, ..) = tag_tests::app(&dir);
         h.frames(&mut app, 4).unwrap();
@@ -2383,7 +2431,7 @@ mod tests {
         let Some((_turn, mut h)) = tags_headless() else {
             return;
         };
-        let dir = std::env::temp_dir().join(format!("h2-editor-unnamed-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("h2studio-unnamed-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (mut app, ..) = tag_tests::app_partial(&dir);
         h.frames(&mut app, 4).unwrap();
@@ -2643,7 +2691,7 @@ mod tests {
         let Some((_turn, mut h)) = headless() else {
             return;
         };
-        let dir = std::env::temp_dir().join(format!("h2-editor-volumes-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("h2studio-volumes-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let map = dir.join("volumes.map");
         std::fs::write(&map, fixture::fixture_with_volumes()).unwrap();
@@ -2687,7 +2735,7 @@ mod tests {
         h.step(&mut app, &Step::Click("Find placements".into(), Button::Left)).unwrap();
         h.frames(&mut app, 2).unwrap();
         let scene: Vec<&str> = h.scene.items.iter().map(|item| item.label.as_str()).collect();
-        assert!(scene.iter().any(|label| label.contains("Volumes  (2)")), "{scene:?}");
+        assert!(scene.iter().any(|label| *label == "Volumes###block-volumes"), "{scene:?}");
         assert!(scene.iter().any(|label| label.ends_with("###volume-1")), "{scene:?}");
         h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
         assert!(
@@ -2714,18 +2762,20 @@ mod tests {
         app.dispatch(Action::Select(None));
         h.frames(&mut app, 4).unwrap();
         assert!(h.scene.find("bench-scenario>##position-0").is_err());
-        let details = "bench-scenario>##outliner-level-details";
+        // The level's facts are the first row of the tree's pane, under the
+        // filter, folded: opening them pushes the placements down in the
+        // same scroll.
+        let details = "placement-hierarchy>##outliner-level-details";
         let filter = "bench-scenario>##outliner-filter";
-        let top = h.scene.find(filter).unwrap().0[1];
-        let bottom = h.scene.find(details).unwrap().0[3];
-        assert!((0.0..10.0).contains(&(top - bottom)), "level facts start folded");
-        h.step(&mut app, &Step::Click(details.into(), Button::Left)).unwrap();
-        h.frames(&mut app, 2).unwrap();
-        assert!(h.scene.find(filter).unwrap().0[1] > top + 50.0);
-        h.step(&mut app, &Step::Click(details.into(), Button::Left)).unwrap();
-        h.frames(&mut app, 2).unwrap();
-        assert_eq!(h.scene.find(filter).unwrap().0[1], top);
         let row = "placement-hierarchy>###Scenery-0";
+        assert!(h.scene.find(details).unwrap().0[1] >= h.scene.find(filter).unwrap().0[3]);
+        let top = h.scene.find(row).unwrap().0[1];
+        h.step(&mut app, &Step::Click(details.into(), Button::Left)).unwrap();
+        h.frames(&mut app, 2).unwrap();
+        assert!(h.scene.find(row).unwrap().0[1] > top + 50.0);
+        h.step(&mut app, &Step::Click(details.into(), Button::Left)).unwrap();
+        h.frames(&mut app, 2).unwrap();
+        assert_eq!(h.scene.find(row).unwrap().0[1], top);
         h.step(&mut app, &Step::Click(row.into(), Button::Left)).unwrap();
         h.frames(&mut app, 3).unwrap();
         assert_eq!(app.session.selected(), Some((BlockKind::Scenery, 0)));

@@ -357,7 +357,7 @@ scene extraction. Every view shares the pose. Simulation rows stay untouched.
 ### Sounds
 
 `pogo_sound.rs` plays three clips of our own (`content/pogo/sounds/compress.wav`,
-`spring.wav`, `settle.wav`, synthesised by `scripts/pogo-sounds.py`) as 2D
+`spring.wav`, `settle.wav`, synthesised by `content-gen pogo-sounds`) as 2D
 host buffers through the mixer, as the medals' announcer lines are: the
 piston going in on a touchdown, springing out on a bounce, and easing out
 when no bounce comes. They play for the local players only, up to three

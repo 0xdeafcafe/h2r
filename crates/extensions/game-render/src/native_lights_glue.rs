@@ -1547,7 +1547,7 @@ enum Draws {
     /// frames whose Lighting emits glow alone draw it.
     Host,
     /// The retail program a spot replaces: every frame but Dynamic's
-    /// (`Stage::evolved_replaced`).
+    /// (`Stage::campaign_evolved_replaced`).
     Replaced,
 }
 
@@ -1593,7 +1593,7 @@ impl Stage for RunPass {
         self.draws.beyond_the_game()
     }
 
-    fn evolved_replaced(&self) -> bool {
+    fn campaign_evolved_replaced(&self) -> bool {
         self.draws == Draws::Replaced
     }
 

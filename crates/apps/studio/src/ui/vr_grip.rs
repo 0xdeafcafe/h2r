@@ -235,7 +235,7 @@ fn stage(ui: &Ui, app: &mut App, play: &Play, view: &GripView) {
     let paired = play.is_paired();
     const VIEWS: [StageView; 3] = [StageView::Draft, StageView::Game, StageView::Diff];
     let on = VIEWS.iter().position(|v| *v == app.bench_stage.view).unwrap_or(0);
-    let none = (!paired).then_some("Needs a paired game: Draft is Studio's own render.");
+    let none = (!paired).then_some("Needs a paired game: Draft is ick's own render.");
     if let Some(i) = controls::segmented_off(ui, &["Draft", "Game", "Diff"], &[None, none, none], "grip-stage", on) {
         app.bench_stage.view = VIEWS[i];
     }

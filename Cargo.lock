@@ -435,13 +435,13 @@ name = "ark-install"
 version = "0.1.0"
 dependencies = [
  "boot",
+ "campaign-evolved-map",
  "cmd-dev",
  "cmd-drive",
  "cmd-h1",
  "cmd-import",
  "cmd-live",
  "content",
- "evolved-map",
  "h1-map",
  "h1-store",
  "h3-map",
@@ -935,6 +935,8 @@ dependencies = [
  "audio",
  "bink-hle",
  "bots",
+ "campaign-evolved-game",
+ "campaign-evolved-import",
  "chrono",
  "content",
  "content-hash",
@@ -956,10 +958,13 @@ dependencies = [
  "gfx",
  "guest-layout",
  "h1-contract",
+ "h1-game",
  "h1-render",
  "h1-runtime",
  "h1-sim",
  "h1-tags",
+ "h2-game",
+ "h3-game",
  "h3-render",
  "h3-sim",
  "h3-tags",
@@ -1158,6 +1163,78 @@ dependencies = [
  "content",
  "map",
  "tags",
+]
+
+[[package]]
+name = "campaign-evolved-convert"
+version = "0.1.0"
+dependencies = [
+ "campaign-evolved-map",
+ "campaign-evolved-tags",
+ "collision-build",
+ "h1-convert",
+ "h3-convert",
+ "level-geo",
+ "map",
+ "tags",
+]
+
+[[package]]
+name = "campaign-evolved-game"
+version = "0.1.0"
+dependencies = [
+ "game-registry",
+]
+
+[[package]]
+name = "campaign-evolved-import"
+version = "0.1.0"
+dependencies = [
+ "campaign-evolved-convert",
+ "campaign-evolved-map",
+ "campaign-evolved-tags",
+ "content-kit",
+ "h1-campaign",
+ "h1-convert",
+ "h1-store",
+ "level-geo",
+ "level-store",
+ "map",
+ "serde",
+ "serde_json",
+ "structure-import",
+ "tag-defs-data",
+ "tag-repo-build",
+ "tags",
+ "tempfile",
+]
+
+[[package]]
+name = "campaign-evolved-map"
+version = "0.1.0"
+dependencies = [
+ "level-sources",
+ "lztans",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "campaign-evolved-tags"
+version = "0.1.0"
+dependencies = [
+ "campaign-evolved-map",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "campaign-evolved-view"
+version = "0.1.0"
+dependencies = [
+ "campaign-evolved-map",
+ "campaign-evolved-tags",
+ "serde",
 ]
 
 [[package]]
@@ -1369,6 +1446,7 @@ checksum = "1c133bc6a41be0d194c306b5506d15e6feeea7b1d6604bd3f8310dfb2ca96486"
 name = "cli"
 version = "0.1.0"
 dependencies = [
+ "ab_glyph",
  "agent",
  "agent-proto",
  "analyze",
@@ -1379,6 +1457,9 @@ dependencies = [
  "audio",
  "boot",
  "bots",
+ "campaign-evolved-import",
+ "campaign-evolved-map",
+ "campaign-evolved-tags",
  "cli-common",
  "cli-help",
  "cloud-saves",
@@ -1395,7 +1476,6 @@ dependencies = [
  "dhat",
  "dsound",
  "emit",
- "evolved-map",
  "film",
  "firefight-kit",
  "flate2",
@@ -3200,15 +3280,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "evolved-map"
-version = "0.1.0"
-dependencies = [
- "level-sources",
- "lztans",
- "thiserror 2.0.21",
-]
-
-[[package]]
 name = "fancy-regex"
 version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3784,6 +3855,7 @@ dependencies = [
  "frame-scene",
  "frame-types",
  "game-markers",
+ "game-registry",
  "gfx",
  "guest-layout",
  "hooks",
@@ -3899,6 +3971,10 @@ dependencies = [
 
 [[package]]
 name = "game-markers"
+version = "0.1.0"
+
+[[package]]
+name = "game-registry"
 version = "0.1.0"
 
 [[package]]
@@ -4542,11 +4618,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "h1-game"
+version = "0.1.0"
+dependencies = [
+ "game-registry",
+]
+
+[[package]]
 name = "h1-import"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "assets",
  "content",
  "content-hash",
  "h1-assets",
@@ -4743,6 +4825,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "h2-game"
+version = "0.1.0"
+dependencies = [
+ "game-registry",
+]
+
+[[package]]
 name = "h2-lab"
 version = "0.1.0"
 dependencies = [
@@ -4792,6 +4881,10 @@ dependencies = [
  "firefight-kit",
  "forge-build",
  "forge-doc",
+ "game-registry",
+ "h1-game",
+ "h2-game",
+ "h3-game",
  "hs",
  "hud-kit",
  "level-geo",
@@ -4900,6 +4993,7 @@ dependencies = [
  "h3-render",
  "h3-tags",
  "hs",
+ "hud-kit-core",
  "level-light",
  "level-packs",
  "map",
@@ -4917,11 +5011,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "h3-game"
+version = "0.1.0"
+dependencies = [
+ "game-registry",
+]
+
+[[package]]
 name = "h3-import"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "content",
+ "content-hash",
  "h1-assets",
  "h1-campaign",
  "h1-convert",
@@ -4935,7 +5037,6 @@ dependencies = [
  "h3-tags",
  "hostfs",
  "level-packs",
- "libc",
  "map",
  "sha2 0.10.9",
  "sky-clouds",
@@ -10149,6 +10250,7 @@ version = "0.1.0"
 name = "sim-objects"
 version = "0.1.0"
 dependencies = [
+ "game-registry",
  "guest-layout",
  "logging",
  "map",
@@ -10867,6 +10969,10 @@ dependencies = [
  "blockout-build",
  "boot",
  "bots",
+ "campaign-evolved-import",
+ "campaign-evolved-map",
+ "campaign-evolved-tags",
+ "campaign-evolved-view",
  "cmd-import",
  "content",
  "content-hash",
@@ -12118,6 +12224,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 name = "vfs"
 version = "0.1.0"
 dependencies = [
+ "background",
  "content",
  "content-hash",
  "host-dirs",
@@ -12567,13 +12674,17 @@ dependencies = [
  "audio",
  "background",
  "bink-hle",
+ "campaign-evolved-game",
  "content",
  "dsound",
  "game",
  "gfx",
  "guest-layout",
+ "h1-game",
  "h1-import",
  "h1-runtime",
+ "h2-game",
+ "h3-game",
  "h3-import",
  "hooks",
  "hostfs",
@@ -13534,9 +13645,13 @@ dependencies = [
  "forge-doc",
  "game",
  "game-core",
+ "game-registry",
  "gfx",
  "h1-convert",
+ "h1-game",
  "h1-tags",
+ "h2-game",
+ "h3-game",
  "hostfs",
  "hud-kit-core",
  "indexmap",
@@ -13790,6 +13905,9 @@ dependencies = [
  "serde_json",
  "toml 0.9.12+spec-1.1.0",
  "xbe",
+ "xenos-ucode",
+ "xiso",
+ "zlib-rs",
 ]
 
 [[package]]

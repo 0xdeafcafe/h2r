@@ -34,6 +34,8 @@ pub mod native;
 pub mod setup;
 // Steps from the process start to the first game tick (launch.rs).
 pub mod launch;
+// Per-thread heap allocation counts, bumped by the global allocator (allocs.rs).
+pub mod allocs;
 
 use std::cell::Cell;
 use std::collections::HashMap;

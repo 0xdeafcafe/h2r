@@ -49,6 +49,7 @@ The commands `h2-tools` runs (`tools::TOOLS`):
 | `variants port\|from-script` | `variants_cmd.rs` |
 | `package check\|build` | `package_cmd.rs` (over `crates/tools/workspace`; [studio-redesign.md](../studio/studio-redesign.md), "Packages") |
 | `sandbox explain` | `sandbox_cmd.rs` (the role ladder of a sandbox or mix, `workspace::facets`; [cross-game-data.md](../../dev/cross-game-data.md)) |
+| `games list`, `games explain [GAME|CAPABILITY]` | `games_cmd.rs` (each registered game's answer to every capability, `game_registry`; [game-capabilities.md](../../dev/game-capabilities.md)) |
 | `firefight kit` | `firefight_cmd.rs` |
 | `forge build\|check` | `forge_cmd.rs` |
 | `maps`, `maps widen`, `tags`, `tag` | `maps.rs` (`maps widen` writes a map's wide twin, its sections, collision and path refs, over `level_geo::twin::write` and `sim_collision_bridge::wide_twin`; [wide-geometry.md](../../engine/wide-geometry.md), "The twin"), `tag_repo_cmd.rs` (`tags extract\|build`), `tag_project_cmd.rs` (`tags project\|edits`) |

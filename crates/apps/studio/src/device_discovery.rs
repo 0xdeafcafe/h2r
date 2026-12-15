@@ -314,6 +314,9 @@ pub struct CustomMap {
     pub files: Vec<(String, u64)>,
     /// The baked lightmap bundles, under `<data>/lightmaps`, with sizes.
     pub lightmaps: Vec<(String, u64)>,
+    /// The game mode it is a variant of its base map for (`[package] mode`,
+    /// `firefight`); `None` for a map of its own. The Devices page groups by it.
+    pub mode: Option<String>,
 }
 
 impl CustomMap {
@@ -340,7 +343,7 @@ impl CustomMap {
         };
         json!({
             "name": self.name, "map": self.map, "files": list(self.files.as_slice()),
-            "lightmaps": list(self.lightmaps.as_slice()), "bytes": self.bytes(),
+            "lightmaps": list(self.lightmaps.as_slice()), "bytes": self.bytes(), "mode": self.mode,
         })
     }
 }
@@ -402,7 +405,7 @@ pub fn custom_map(data: &Path, name: &str) -> Result<CustomMap, String> {
     let dir = content::store::maps_dir(data).join(name);
     let manifest_path = dir.join(MANIFEST_FILE);
     let text = std::fs::read_to_string(&manifest_path)
-        .map_err(|_| "No manifest.toml: not a map package. Save it as a map in Studio to carry it".to_string())?;
+        .map_err(|_| "No manifest.toml: not a map package. Save it as a map in ick to carry it".to_string())?;
     let manifest = content::Manifest::from_toml(&text)
         .map_err(|e| format!("Its manifest does not read ({e}), so the device would refuse it"))?;
     let size = |path: &Path| -> Option<u64> {
@@ -419,12 +422,12 @@ pub fn custom_map(data: &Path, name: &str) -> Result<CustomMap, String> {
         }
         let path = dir.join(file);
         let bytes = size(&path)
-            .ok_or_else(|| format!("Missing {file}: build or save the map again in Studio"))?;
+            .ok_or_else(|| format!("Missing {file}: build or save the map again in ick"))?;
         if let Some(want) = want
             && file_sha256(&path).ok() != Some(want)
         {
             return Err(format!(
-                "Stale: {file} changed since its manifest was written. Build or save the map again in Studio"
+                "Stale: {file} changed since its manifest was written. Build or save the map again in ick"
             ));
         }
         files.push((file.to_owned(), bytes));
@@ -456,7 +459,7 @@ pub fn custom_map(data: &Path, name: &str) -> Result<CustomMap, String> {
             lightmaps.push((format!("{folder}/{file}"), bytes));
         }
     }
-    Ok(CustomMap { name: name.to_owned(), map, files, lightmaps })
+    Ok(CustomMap { name: name.to_owned(), map, files, lightmaps, mode: manifest.package.mode.clone() })
 }
 
 impl Content {
@@ -594,7 +597,7 @@ pub fn detect_content(data: &Path, sources: &[(Kind, PathBuf)]) -> Vec<Content> 
                 Err(why) => (name.clone(), None, Some(why)),
             }
         } else {
-            let why = "A loose map file, not a map package: open it in Studio and save it as a map to carry it";
+            let why = "A loose map file, not a map package: open it in ick and save it as a map to carry it";
             (name.clone(), None, Some(why.to_string()))
         };
         out.push(Content {

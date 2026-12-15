@@ -1,6 +1,6 @@
 # editor-core
 
-The UI-free parts of `h2-editor` (`crates/apps/studio`), shared by its
+The UI-free parts of `h2studio` (`crates/apps/studio`), shared by its
 tools:
 
 - `source`: map sources (a disc image, a loose `.map`, a folder of maps).

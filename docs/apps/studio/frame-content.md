@@ -88,25 +88,33 @@ Firefight and Siege are command bar rows.
 ### Drawer
 
 The footer (`ui/frame/footer.rs`) shares one vertical centre across its
-tabs, counts and status. Tabs collapse to icons when the labels would
-crowd the status. Hover to see counts or a full message. Clicking the
-message opens Console and its context menu copies the message.
+tabs, counts and status slot. Tabs collapse to icons when the labels
+would crowd the slot. The slot holds, from the right, running work (a
+bar, the task, its share and `and n more`; a click opens Jobs), an
+unseen error (kept until opened or dismissed; its context menu copies
+it) and a quiet message or hint in the room left
+([activity.md](activity.md)). Hover to see counts, every running task or
+a full message.
 
 Drawer-only panels use the footer as their tab strip, with dragging
 and a context menu for docking. Imports stays in the footer. Mixed docks
 keep their own strip.
 
-**Pending edits** lists the unsaved documents and drafts (the list Quit
-asks about, each with **Review**), then the package's patches and the
-changes waiting for the game (`ui::patches::unsaved`). **Console** has
-Terminal and Agent views. **Jobs** lists background tasks and their
-logs. **Imports** tracks map conversions.
+Every panel has the same head, rows and empty state
+([Drawer panels](design-standards.md#drawer-panels)); its tab and its head
+show the same glyph and count.
 
-The **Problems** badge counts errors and warnings. Use **Notes** to include
-informational rows. The panel groups repeated messages by source, check
-and severity.
+| Panel | Head | Body |
+|---|---|---|
+| Console | **Log** with **Debug** and one Copy; beside it Terminal, Agent and Director as the pane's title tabs | the app log's rows; the view picked, a blank terminal with a hint and its cursor |
+| Problems | the counts, the source filter with each source's rows, **Notes**, the skipped checks, **Check** | findings as rows, a repeated one folded under one row with its occurrences; a job's row adds **Open log**, **Reveal in Finder**, **Copy path** |
+| Jobs | what runs and failed, **Run job…** | the tasks running in Studio under **Running in ick**, then jobs as rows (state glyph, name, state and time, a running one's share along its foot); the picked job's output beside them under its own head: **Log file**, **Stop**, **Show recent output**, one Copy |
+| Pending edits | what waits for the game, **Send**, **Reload map**, **Respawn now** | the game's settings, then sections of rows: the unsaved documents and drafts (the list Quit asks about, each with **Review**), the package's patches (the tag, field and change; where it applies; **Maps…**, **Revert**, a switch), what the game already holds, the edits waiting for it by effect |
+| Imports | the converted counts, the game filter, search, **Problems only** | sources and maps; a picked map takes the panel's place under **‹ Maps** with **Open**, **Convert**, **Open log** ([imports.md](imports.md)) |
+| Review | what asks for changes, the state filter with counts | items as rows; the open item beside them |
 
-Expand a group to open an individual location. The panel totals and
+The panel groups repeated problems by source, check and severity. Expand
+a group to open an individual location. The panel totals and
 `problems.list` include every occurrence.
 
 ### Tag browser

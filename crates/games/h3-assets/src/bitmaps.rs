@@ -35,6 +35,14 @@ mod h2 {
     pub const RUNTIME_ID: usize = 0x4c;
 }
 
+/// Raised when a converted bitmap's bytes change for the same source
+/// bitmap: this module's conversion, the untiling and texel decoding
+/// (`h3_map::bitmap`, `h3_map::texel`), [`crate::store::to_store`] or the tag
+/// layout (`h1_store::Built`). The import's bitmap memo keys on it, not on
+/// the import's converter version, so a bitmap met again is not decoded
+/// again (docs/games/h3/import.md, "Sound and bitmap memos").
+pub const OUTPUT_VERSION: u32 = 1;
+
 /// Halo 2 image flag bits (`docs/formats/map/map-format.md`).
 const FLAG_POWER_OF_TWO: u16 = 0x1;
 const FLAG_COMPRESSED: u16 = 0x2;

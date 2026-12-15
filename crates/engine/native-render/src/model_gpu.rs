@@ -35,8 +35,9 @@ struct FrameUniform {
     bounce: [f32; 4],
     /// The sun's colour times power, `w` 1 where there is a built light.
     sun: [f32; 4],
-    /// Per-channel jamb positions and remaining lifetimes, in that order.
-    formation: [[f32; 4]; 2],
+    /// Per-channel jamb positions and remaining lifetimes, then the
+    /// paint-in and its shape (`bodies::Formation`), in that order.
+    formation: [[f32; 4]; 4],
 }
 
 impl FrameUniform {
@@ -310,7 +311,7 @@ pub struct GpuModels {
     /// The light a vertex with its own light draws with ([`BuiltLight`]);
     /// `None` lights every vertex by `lighting`.
     pub built: Option<BuiltLight>,
-    pub(crate) formation: [[f32; 4]; 2],
+    pub(crate) formation: [[f32; 4]; 4],
     /// The pass that reads the live sun, made the first time a built light
     /// asks for it.
     receive: Option<Receive>,
@@ -463,7 +464,7 @@ impl GpuModels {
             lighting: Lighting::DEFAULT,
             terrain_frequency: None,
             built: None,
-            formation: [[0.0; 4]; 2],
+            formation: [[0.0; 4]; 4],
             receive: None,
             receiving: false,
             depth_offset: None,

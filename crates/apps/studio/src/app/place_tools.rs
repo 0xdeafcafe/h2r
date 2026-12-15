@@ -201,9 +201,9 @@ impl LauncherInfo {
     /// Why the speed cannot be written, if it cannot.
     pub fn speed_refusal(&self) -> Option<&'static str> {
         if self.phmo.is_none() {
-            Some("its object has no physics model: Studio turns it, and the speed is the object's own")
+            Some("its object has no physics model: ick turns it, and the speed is the object's own")
         } else if self.phantom().is_none() {
-            Some("its physics model names no phantom type: Studio turns it, and nothing in it pushes")
+            Some("its physics model names no phantom type: ick turns it, and nothing in it pushes")
         } else {
             None
         }

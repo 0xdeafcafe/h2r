@@ -16,6 +16,7 @@ use crate::app::App;
 /// key and place are its catalogue row's ([`catalogue::window`]).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum WindowItem {
+    About,
     NewMap,
     NewAsset,
     OpenSource,
@@ -64,6 +65,7 @@ pub(crate) enum WindowItem {
 
 impl WindowItem {
     pub const ALL: &'static [Self] = &[
+        Self::About,
         Self::NewMap,
         Self::NewAsset,
         Self::OpenSource,
@@ -242,12 +244,12 @@ pub(crate) fn request(app: &mut App, window: bool, p: &P) -> Reply {
         return Err(err(code::INVALID_PARAMS, format!("{id} is not a window item")));
     };
     if !window {
-        return Err(err(code::REFUSED, "this item needs the Studio window"));
+        return Err(err(code::REFUSED, "this item needs the ick window"));
     }
     if !app.window_menus.enabled.contains(&item) {
         return Err(err(
             code::REFUSED,
-            format!("{} — {}", item.label(), app.window_menus.reason(item).unwrap_or("Wait for the Studio window")),
+            format!("{} — {}", item.label(), app.window_menus.reason(item).unwrap_or("Wait for the ick window")),
         ));
     }
     app.window_menus.queued.push(item);
@@ -408,7 +410,7 @@ mod tests {
         assert_eq!(request(&mut app, true, &P(params)).unwrap()["queued"], "open-source");
         assert_eq!(app.window_menus.queued, [WindowItem::OpenSource]);
         app.window_menus.enabled.clear();
-        let why = "Open a Studio window to choose files";
+        let why = "Open an ick window to choose files";
         app.window_menus.disabled.push((WindowItem::OpenSource, why));
         assert_eq!(listing(&app).iter().find(|r| r["id"] == "open-source").unwrap()["reason"], why);
         assert!(request(&mut app, true, &P(params)).unwrap_err().message.contains(why));

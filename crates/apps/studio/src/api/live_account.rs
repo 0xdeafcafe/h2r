@@ -15,7 +15,7 @@ pub struct LiveAccount;
 
 const STATUS: MethodDef = def(
     m::LIVE_STATUS,
-    "Whether Studio is signed in to Live, and as which gamertag and on which server; the sign-in key is never shown",
+    "Whether ick is signed in to Live, and as which gamertag and on which server; the sign-in key is never shown",
     "{}",
     r#"{"signed_in":"boolean","gamertag?":"string","xuid?":"string","server?":"string","busy":"boolean"}"#,
     "{}",

@@ -115,6 +115,75 @@ fn a_span_outside_its_tags_region_is_left_out() {
     assert!(o.is_empty());
 }
 
+/// A guest whose header names `tiny` and whose current cache slot (3) was
+/// copied from `d:\maps\level.map`.
+fn guest_on_level() -> runtime::Guest {
+    use crate::map_slots::{CURRENT, HEADER, PATH, RECORDS, STRIDE};
+    use runtime::guest::Permissions;
+    let mut g = runtime::Guest::new();
+    let name = crate::health::CACHE_MAP_NAME;
+    g.map_zeroed(name & !0xfff, 0x1000, Permissions::RW).unwrap();
+    g.write_bytes(name, b"tiny\0", 1).unwrap();
+    g.map_zeroed(RECORDS & !0xfff, 0x3000, Permissions::RW).unwrap();
+    g.map_zeroed(CURRENT & !0xfff, 0x1000, Permissions::RW).unwrap();
+    g.write_bytes(CURRENT, &3u32.to_le_bytes(), 1).unwrap();
+    g.write_bytes(RECORDS + 3 * STRIDE + HEADER + PATH, b"d:\\maps\\level.map\0", 1).unwrap();
+    g
+}
+
+/// A tag write on the map `source` serves lands in the metadata overlay:
+/// a live open of the map reads it.
+fn assert_backed(t: &Tiny, source: Option<vfs::FileSource>) {
+    let file = Map::from_reader(Cursor::new(t.bytes.clone())).unwrap();
+    let (at, _) = address(&file, t.thing);
+    let mut cache = SpacesCache::default();
+    let spaces = cache.get(source, 7).expect("the map's file is found");
+    let o = vfs::RawOverlay::new();
+    assert_eq!(overlay_metadata(&o, "tiny", spaces, t.thing.0, &[(at, vec![5, 5])]), 1);
+    let bytes = open(&t.bytes, &o).read_tag_bytes(t.thing).unwrap();
+    assert_eq!(&bytes[..3], &[5, 5, 0x11]);
+}
+
+/// Studio's launch serves a level from an override directory (its
+/// per-run `store-*` directory, "maps from ... replace the disc's"): the
+/// file the game copied is found by its cache slot, the override's file,
+/// and an edit on it is backed.
+#[test]
+fn a_store_overridden_map_resolves_to_its_store_file_and_an_edit_on_it_is_backed() {
+    use crate::map_override::tests::{Temp, Upper, iso_at};
+    let t = tiny();
+    let dir = Temp::new();
+    let store = dir.0.join("store-play");
+    std::fs::create_dir(&store).unwrap();
+    std::fs::write(store.join("level.map"), &t.bytes).unwrap();
+    let cfg = vfs::Config::new(dir.0.join("data"), 0x4D530064);
+    let disc = iso_at(&dir.0, b"disc map");
+    let mut v = crate::map_override::mount(cfg, &disc, None::<Upper>, Some(&store)).unwrap();
+    let g = guest_on_level();
+    let source = crate::map_override::active_map_bytes(&mut v, &g).expect("the slot's file is served");
+    let vfs::FileSource::Host(file) = &source else { panic!("an override is a host file: {source:?}") };
+    assert_eq!(file.path.canonicalize().unwrap(), store.join("level.map").canonicalize().unwrap());
+    assert_backed(&t, Some(source));
+}
+
+/// A converted level from the level store is served as a stream over its
+/// image (no host file, `vfs::level_map`): its edits are backed as a host
+/// file's are. Only a map the VFS serves no bytes for is not.
+#[test]
+fn a_store_levels_streamed_image_backs_its_edits_and_only_no_bytes_is_unbacked() {
+    let t = tiny();
+    let stream = vfs::FileSource::Stream(vfs::StreamFile::whole(Arc::new(t.bytes.clone())));
+    assert_backed(&t, Some(stream.clone()));
+    let mut cache = SpacesCache::default();
+    assert_eq!(cache.get(None, 7).err().as_deref(), Some("the loaded map's file is not found"));
+    // The same image is read once; a rebuilt one (new bytes) again.
+    cache.get(Some(stream.clone()), 7).unwrap();
+    let (held, ..) = cache.held.as_ref().unwrap();
+    assert!(same_bytes(held, &stream));
+    let rebuilt = vfs::FileSource::Stream(vfs::StreamFile::whole(Arc::new(t.bytes.clone())));
+    assert!(!same_bytes(held, &rebuilt));
+}
+
 #[test]
 fn a_jmad_move_and_revert_flush_shared_and_arena_clip_keys() {
     use runtime::guest::Permissions;

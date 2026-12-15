@@ -30,7 +30,7 @@ max_stuck_regression_s = 2.0
 aa_seeds = 60
 stage_seeds = [60, 90, 120]
 stage_keep = [4, 2, 1]
-confirm_maps = ["warlock", "turf", "waterworks"]
+confirm_maps = ["halo2/warlock", "halo2/turf", "halo2/waterworks"]
 confirm_seeds = 300
 
 # What the baseline is, over the batch's own tuning (default: nothing).

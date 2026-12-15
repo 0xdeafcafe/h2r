@@ -349,7 +349,7 @@ fn an_exit_at_rest_keeps_the_draft_restarts_once_then_stops() {
     exit_at(&mut play, &mut app, now);
     assert_eq!(app.frame.world.asked, Source::Game, "the game is still asked for");
     let shown = app.world_shown();
-    assert_eq!(shown.source, Source::Draft, "Studio's frame stays");
+    assert_eq!(shown.source, Source::Draft, "ick's frame stays");
     assert!(shown.why.as_deref().is_some_and(|w| w.contains("signal 11") && w.contains("panicked")), "{shown:?}");
     assert!(app.log().iter().any(|l| l.status.is_error() && l.status.text().contains("SIGSEGV")));
     assert!(app.log().iter().any(|l| l.status.text().contains("loading example")), "the log's tail");

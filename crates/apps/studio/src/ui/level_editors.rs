@@ -83,6 +83,17 @@ impl Studio {
                 theme::placed_pane(ui, "##cine-stage", [x, y], [w, h],
                     WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE,
                     dear_imgui_rs::ChildFlags::NONE, || {
+                        // The script lights the scene: no time-of-day bar
+                        // over the picture, which sits on the transport.
+                        self.viewport.no_daylight = true;
+                        // Live in a frame: the stage looks through the
+                        // shot camera at the shown tick (the skim's, else
+                        // the playhead's) until it steps out to a free
+                        // camera over the camera setups. The switch's press
+                        // goes in first, so the picture does not take it.
+                        let (step_clicked, step_hot) = super::cinematic_frame::step_press(ui, app, stage);
+                        let shot = super::cinematic_frame::aim(app, w / h.max(1.0));
+                        app.cinematics.in_shot = shot;
                         self.play.prepare_world(app);
                         self.play.size_world(ui, app);
                         let now = std::time::Instant::now();
@@ -102,17 +113,25 @@ impl Studio {
                                 // camera flies as over the game's picture.
                                 let origin = ui.cursor_screen_pos();
                                 ui.invisible_button("##cine-studio-view", [w, h]);
+                                // Through the shot the camera is the
+                                // script's: it does not fly.
                                 let world = crate::viewport::World {
                                     origin,
                                     size: [w, h],
                                     camera: *app.session.camera(),
-                                    steer: true,
+                                    steer: !shot,
                                     cancel: false,
                                 };
                                 self.viewport.draw(ui, app, gpu, &world, &mut stage_actions);
                                 self.play.overlay(ui, app, Some(stage));
                             }
                         }
+                        super::cinematic_frame::frame(ui, app, stage, shot, step_hot);
+                        if step_clicked {
+                            stage_actions.push(super::cinematic_frame::step_action(app));
+                        }
+                        app.cinematics.in_shot = false;
+                        self.viewport.no_daylight = false;
                         theme::settle_cursor(ui);
                     });
             });

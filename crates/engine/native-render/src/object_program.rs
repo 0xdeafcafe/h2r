@@ -391,7 +391,7 @@ struct PassInputs<'a> {
     /// The pass is layer 5's variant over the PRT stream, whose constants
     /// the draw sets from `c[68]` ([`object_layer_pass_in`]).
     prt: bool,
-    /// The stages weighed as the water's mirror
+    /// The stages read from the ocean's projected mirror
     /// ([`crate::program::water_fresnel_scope`]).
     fresnel: u8,
     /// A model whose cubes read the live probe ([`live_cubes_scope`]).

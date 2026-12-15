@@ -2,7 +2,7 @@
 //! piston going in, springing out and easing out, for the local players.
 //!
 //! The clips are ours (`content/pogo/sounds/*.wav`, synthesised by
-//! `scripts/pogo-sounds.py`), embedded and played as plain 2D host
+//! `content-gen pogo-sounds`), embedded and played as plain 2D host
 //! buffers through DirectSound's mixer, as the medals' announcer lines
 //! are ([`crate::medal_announcer`]): no game sound tag, no position, and
 //! nothing a remote player hears. `superbounce_mode` hands [`play`] the
@@ -55,7 +55,7 @@ pub const VOICES: usize = 3;
 pub const RETRIGGER_TICKS: u64 = 3;
 
 /// The clips' peak, as a share of full scale (`PEAK` in
-/// `scripts/pogo-sounds.py`).
+/// `content-gen pogo-sounds`).
 pub const PEAK: f32 = 0.7;
 
 /// The volume each cue's clip plays at, in millibels (hundredths of a

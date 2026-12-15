@@ -12,13 +12,13 @@
 //!
 //! | Step | Entry | Puts |
 //! |---|---|---|
-//! | bitmaps | `h3_assets::store::to_store`, each `bitm` of the map | `halo3\<path>.bitm` |
+//! | bitmaps | `h3_assets::store::read_bitmap` and `ReadBitmap::convert` (one worker per core), each `bitm` of the map | `halo3\<path>.bitm` |
 //! | sounds | every sound, loop and environment through `h3_assets::sounds` | `snd!`, `lsnd` and `snde` keys under `halo3` |
 //! | structure | `h3_convert::structure::convert` and `to_store`, each structure BSP | `halo3\<bsp path>.sbsp` and `.ltmp` |
 //! | lightmaps | [`lightmaps`]: each structure BSP's lighting through `h3_convert::lighting::convert`; run for every map after the tags, on up to [`MAX_WORKERS`] threads ([`finish_deferred`]) | `<data>/lightmaps/<stem>-bsp<N>/<state hash>.h2lm` |
 //! | level | [`crate::h3_store_level::level`]: the placed objects, the Spartan's models and graphs (`h3_convert::characters::convert_spartan`), the Halo 3 weapons and equipment of the `halo3` sandbox rows (`h3_convert::arsenal`), its vehicles (`h3_convert::vehicles`, each written over Halo 2's of its kind), the native Halo 3 shaders (the structure's and the object models') and the placeholder shaders, `h3_convert::scenario::convert`, the entry | `halo3\<path>.weap`, `.eqip`, `.proj`, `.jpt!`, `.vehi` and their models, `halo3\<rm path>@<chart>.rmsh`, `halo3\<rm path>.shad`, `halo3\<scenario path>.scnr`, `halo3/levels/<stem>.toml` (with the level's names, descriptions and teams per game type, [`crate::h3_store_info`]), `halo3/levels/<stem>/clouds.yaml` (the level content's `[clouds]`), `halo3/levels/<stem>/preview.jpg` (the disc's picture), `halo3\level_pictures\<stem>.bitm` (the same picture, the one the built map carries) |
 //! | water packs | [`water_pack`]: each structure BSP's cluster and instance water surfaces and their looks through `h3_convert::water::pack` | `<data>/materials/<stem>-bsp<N>/water.h2wp` |
-//! | texture packs | [`texture_packs`], in the same parallel step: each structure BSP's native materials' maps and the level's object materials' through `h3_convert::textures::pack`; a pack of the same maps as an earlier one is a clone of its file ([`crate::h3_store_packs`]) | `<data>/materials/<stem>-bsp<N>/textures.h2tp` |
+//! | texture packs | [`texture_packs`], in the same parallel step: each structure BSP's native materials' maps and the level's object materials' through `h3_convert::textures::pack`; each pack an index whose maps' pixels are the store's raw files, stored once however many packs name them ([`crate::h3_store_packs`]) | `<data>/materials/<stem>-bsp<N>/textures.h2tp`, `<data>/tags/raw/<hh>/<sha256>` |
 //!
 //! A tag that does not convert (a format Halo 2 has no form for, a BSP the
 //! writer refuses) is a named error recorded under its key and the map's
@@ -32,6 +32,7 @@
 //! recorded, since the level reaches those tags. So is each placement or field the scenario
 //! conversion leaves out, under its Halo 3 tag's key (docs/games/h3/scenario.md).
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use crate::DiscRef;
 use hostfs::PathExt;
@@ -45,7 +46,7 @@ use anyhow::{Context, Result, anyhow};
 use h1_objects::base::stored_materials as halo2_globals;
 use h1_store::key::Game;
 use h1_store::{Built, LevelKind, Outcome, Source, SourceKind, Store};
-use h3_assets::store::{Ctx, Sink};
+use h3_assets::store::{Ctx, ReadBitmap, Sink};
 use h3_convert::scenario::{BspRef, apply_zone_skies};
 use h3_convert::structure;
 use h3_map::bitmap::Pages;
@@ -60,16 +61,15 @@ use crate::h3_store_glyphs::WeaponGlyphs;
 use crate::h3_store_level::{self, LevelInputs, LevelStep};
 use crate::h3_store_losses::{self, Loss};
 use crate::h3_store_maps::Maps;
-use crate::h3_store_packs::{PackFiles, Written};
+use crate::h3_store_packs::PackFiles;
+use crate::h3_store_memo::{Memo, Receipt};
 
-/// Raised when this import's output changes for the same source. Part of
-/// every inputs hash and of the converter version the store records.
-/// Rebuild Covenant scenarios with movable crash debris bound to crate placements.
-/// Score rows draw Halo 3's unfilled meter as a backing under the fill.
-/// The empty shield's glow is drawn, pulsed by the walk.
-/// A vehicle's phantom carries all four of Halo 3's sphere sets.
-/// Damage effects carry their response's directional flash (the HUD's damage glow); a
-/// damage response's classes come before the effect's own player responses.
+/// The `h3` part ([`crate::h3_store_parts`]): the number every inputs hash
+/// and index line carries. Raising it converts every map whole and the
+/// cast again. An output change raises its own part instead
+/// (`h3_store_parts::LEVEL`, `HUD`, `STRUCTURE`, `STRINGS`, `CAST`, or
+/// the sounds' and bitmaps' `OUTPUT_VERSION`), so a HUD change does not
+/// convert every map's level again.
 pub const CONVERTER: u32 = 262;
 
 /// Keep the multiplayer batch first, then convert missions in campaign order.
@@ -187,6 +187,9 @@ pub struct MapReport {
     pub stem: String,
     /// Skipped: imported already under this converter.
     pub skipped: bool,
+    /// Of a skipped map, the steps run again on their own because only
+    /// their parts changed (`h3_store_parts::Redo::Steps`).
+    pub refreshed: Vec<&'static str>,
     /// Not imported: why the map could not start (the disc lacks it, it
     /// does not open, the import panicked). The other maps go on.
     pub failed: Option<String>,
@@ -237,19 +240,33 @@ impl MapReport {
     /// The short line the console prints as the map's tags convert, in the
     /// Halo 1 import's shape ([`h1_import::console::map_line`]): name,
     /// time, keys new and reused (bitmaps, sounds and structures), errors so
-    /// far. The lightmap bundles and texture packs come after, and so do the
-    /// errors they add: those are in the log ([`MapReport::line`]).
-    pub fn console_line(&self, time: std::time::Duration) -> String {
+    /// far, and how many of them an earlier map of the run listed already
+    /// (`listed`, [`Console::listed`]; the console says each once). The
+    /// lightmap bundles and texture packs come after, and so do the errors
+    /// they add: those are in the log ([`MapReport::line`]).
+    pub fn console_line(&self, time: std::time::Duration, listed: usize) -> String {
         let (b, s) = (&self.bitmaps, &self.bsps);
         let snd = [&self.sounds.looping, &self.sounds.sounds, &self.sounds.environments];
         let new = b.new + s.new + snd.iter().map(|c| c.new).sum::<usize>();
         let reused = b.reused + s.reused + snd.iter().map(|c| c.reused + c.variant).sum::<usize>();
-        h1_import::console::map_line(&self.stem, time, new, reused, self.rejection_count(), "tags converted")
+        let line = h1_import::console::map_line(&self.stem, time, new, reused, self.rejection_count(), "tags converted");
+        if listed == 0 {
+            return line;
+        }
+        // "docks: 16.6 s, new 3, reused 9, 5 error(s) (4 already listed); tags converted"
+        line.replacen("; tags converted", &format!(" ({listed} already listed); tags converted"), 1)
     }
 
     /// The full line, for the log.
     pub fn line(&self) -> String {
-        if self.skipped {
+        if self.skipped && !self.refreshed.is_empty() && self.failed.is_none() {
+            let errors = match self.errors.len() {
+                0 => String::new(),
+                n => format!(", {n} unresolved conversion error(s)"),
+            };
+            return format!("{}: {} converted again, the rest current{errors}", self.stem, self.refreshed.join(" and "));
+        }
+        if self.skipped && self.failed.is_none() {
             return match self.errors.len() {
                 0 => format!("{}: imported already", self.stem),
                 n => format!("{}: cached with {n} unresolved conversion error(s)", self.stem),
@@ -297,32 +314,8 @@ pub struct SoundStep {
     pub stored: BTreeSet<TagKey>,
 }
 
-/// Per-run receipts only, never PCM, compressed audio or a tag tree.
-struct SoundReceipt {
-    output: h1_store::InputsHash,
-    bytes: usize,
-    longest_ms: u64,
-    notes: Vec<String>,
-}
-
-type SoundMemo = BTreeMap<h1_store::InputsHash, SoundReceipt>;
-const MAX_SOUND_RECEIPTS: usize = 8192;
-
-impl SoundReceipt {
-    /// Same decision and variant bookkeeping as a normal StoreSink write.
-    fn reuse(&self, sink: &mut StoreSink<'_>, key: &TagKey) -> h3_assets::Result<Option<Outcome>> {
-        let outcome = match sink.store.decide(key, sink.source, self.output)? {
-            h1_store::Action::Reuse { variant } => Outcome::Reused { variant },
-            h1_store::Action::DiscWins => Outcome::DiscWins,
-            h1_store::Action::Convert => return Ok(None),
-        };
-        h3_store_level::note_variant(sink.variants, key, &outcome);
-        Ok(Some(outcome))
-    }
-}
-
 impl SoundStep {
-    fn record(&mut self, key: TagKey, outcome: &Outcome, receipt: &SoundReceipt) {
+    fn record(&mut self, key: TagKey, outcome: &Outcome, receipt: &Receipt) {
         self.sounds.add(outcome);
         self.bytes += receipt.bytes;
         self.longest_ms = self.longest_ms.max(receipt.longest_ms);
@@ -373,9 +366,18 @@ impl Sink for StoreSink<'_> {
     }
 }
 
-/// The converters' version, recorded in the store.
+/// The converters' version text, every part's version
+/// ([`crate::h3_store_parts::converter_version`]), recorded in the store.
+/// Whether `stem`'s texture pack is on disk (its first BSP's,
+/// `<data>/materials/<stem>-bsp0/textures.h2tp`). A map without it is
+/// imported again though its receipts are current: someone removed
+/// `materials/`, and the level would draw with no textures.
+pub fn packs_present(data: &Path, stem: &str) -> bool {
+    level_packs::texture_pack::path_for(data, stem, 0).is_file()
+}
+
 pub fn converter_version() -> String {
-    format!("h3.{CONVERTER}")
+    crate::h3_store_parts::converter_version()
 }
 
 /// Select the source by its disc header. The intro and epilogue have no player insertion.
@@ -412,6 +414,10 @@ pub fn panic_text(p: &Box<dyn std::any::Any + Send>) -> String {
 
 /// Only the requested map owns this stamp. Shared diagnostics are already
 /// reported once by the import, and do not belong to each individual map.
+/// A level registered with named tag errors is done: it plays, its errors
+/// stay in `errors.txt`, and it converts again only when the converter
+/// changes. Only a refused map, or one whose level was not registered,
+/// fails its unit and is tried on the next start.
 pub fn unit_result(sum: &Summary, name: &str) -> Result<(), String> {
     let map = sum.maps.iter().find(|m| m.stem == name)
         .ok_or_else(|| format!("no conversion report for {name}"))?;
@@ -419,11 +425,8 @@ pub fn unit_result(sum: &Summary, name: &str) -> Result<(), String> {
         return Err(why.clone());
     }
     let count = map.rejection_count();
-    if count != 0 {
-        // A cache hit for a requested map also requires a level entry.
-        // Keep the failure receipt so an incomplete conversion is visible.
-        let status = if map.level.entered || map.skipped { "level registered with " } else { "" };
-        return Err(format!("{status}{count} unresolved conversion error(s), see tags/halo3/errors.txt"));
+    if count != 0 && !(map.level.entered || map.skipped) {
+        return Err(format!("{count} unresolved conversion error(s), see tags/halo3/errors.txt"));
     }
     Ok(())
 }
@@ -485,16 +488,24 @@ fn begin_import(store: &mut Store, version: &str, force: bool) -> Result<bool> {
     let sheet = h3_convert::materials::sheet_key();
     let sheet_missing = !store.level_names().is_empty()
         && tags::repo::TagSource::read(store.repo(), &sheet).ok().flatten().is_none();
-    let stale = store.converter().as_deref() != Some(version) || sheet_missing;
+    // Stale too when a part that converts every map whole changed
+    // (`h3_store_parts::whole_change`): a HUD or strings change alone is
+    // not, its maps redo that step alone (`import_map`).
+    let before = store.converter();
+    let stale = before.as_deref().is_none_or(|b| crate::h3_store_parts::whole_change(b, version)) || sheet_missing;
     // A partial export can read campaign tags from maps it never enters.
     // Version their diagnostics too, before committing the reset receipts.
     store.start_source_import(version, force || stale);
-    // The store's sources were done under the converter it records; under
-    // a new one none is, the maps this run leaves alone included. The new
-    // version is recorded now, so each map this run finishes stays done
-    // when the run is stopped part way.
+    // The sources stay recorded: each map's parts line
+    // (`h3_store_parts::MapParts`, read before this) says what it was
+    // made under. The errors dropped are committed before the new version
+    // is recorded: a stop between the two leaves the old version, and the
+    // next import drops them again.
     if stale {
-        store.forget_sources(version).map_err(|e| anyhow!("{e}"))?;
+        store.commit().map_err(|e| anyhow!("{e}"))?;
+    }
+    if before.as_deref() != Some(version) {
+        store.set_converter(version).map_err(|e| anyhow!("{e}"))?;
     }
     Ok(stale)
 }
@@ -502,6 +513,12 @@ fn begin_import(store: &mut Store, version: &str, force: bool) -> Result<bool> {
 /// The import. `Err` only when nothing could start (the disc or a map
 /// unreadable); a tag that fails is in the report and the store.
 pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
+    import_with(r, Console::default(), say)
+}
+
+/// [`import`] with the console's memory of a run of several imports: an error
+/// an earlier import of the run said is not said again, only counted.
+pub fn import_with(r: &Request, console: Console, say: &mut dyn FnMut(String)) -> Result<Summary> {
     let started = Instant::now();
     let root = content::store::tags_root(r.data);
     let repo = (!r.dry_run).then(|| TagRepo::open(&root)
@@ -516,10 +533,24 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
     };
     let mut store = Store::open_repo(Game::Halo3, repo).map_err(|e| anyhow!("{}: {e}", root.display()))?;
     let version = converter_version();
+    // What each map was made under, read before the run records its own
+    // version (h3_store_parts).
+    let before = store.converter();
+    let recorded: Vec<String> = store.sources().into_iter().flat_map(|s| s.levels).collect();
     let stale = begin_import(&mut store, &version, r.force)?;
     let mut active: Option<Gameplay> = None;
     let mut glyphs = WeaponGlyphs::start(r.data, r.force);
-    let mut run = Run::default();
+    let mut run = Run { console, ..Run::default() };
+    // What each sound converted to, from earlier imports (h3_store_memo).
+    let halo3_dir = root.join(Game::Halo3.dir());
+    run.sound_memo = Memo::load(&halo3_dir, r.force);
+    run.cast = CastReceipts::load(&halo3_dir, &version, r.force);
+    run.bitmap_memo = Memo::load_bitmaps(&halo3_dir, r.force);
+    run.disc = disc_identity(r);
+    run.parts = crate::h3_store_parts::MapParts::load(&halo3_dir, before.as_deref(), recorded);
+    if let Some(why) = run.parts.unwritten.take() {
+        say(why);
+    }
     let mut maps = each_map(r.maps, say, |stem, say| {
         let source = select_source(&list, stem)?;
         if active.as_ref().is_none_or(|g| g.level != source.level) {
@@ -540,7 +571,7 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
     // Bundle and pack jobs read only the source streams and write their
     // own files. The shared cast and glyphs can use that time on the writer.
     let jobs = std::mem::take(&mut run.jobs);
-    // The level steps' slot packs are in it: a source pack can clone one.
+    // The level steps' slot packs are in its totals.
     let packs = std::mem::take(&mut run.packs);
     if !jobs.is_empty() {
         say(format!("{} map(s) imported; building their lightmaps and texture packs ({} at a time)", jobs.len(), MAX_WORKERS.min(jobs.len())));
@@ -578,6 +609,11 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
         written?;
         run.timings.add("lightmap bundles + texture packs (parallel, wall clock)", elapsed);
         finish_deferred(&mut store, &mut run, &mut maps, &jobs, outs, say)?;
+        let wrote = packs.totals();
+        if wrote.bytes != 0 {
+            let mib = |b: u64| b as f64 / f64::from(1 << 20);
+            say(format!("texture packs: {:.1} MiB of maps, {:.1} MiB of it new in the store", mib(wrote.bytes), mib(wrote.new)));
+        }
     }
     // Show new errors after the deferred jobs have finished.
     for m in maps.iter_mut().chain(&mut cast).filter(|m| !m.skipped && m.failed.is_none()) {
@@ -623,15 +659,63 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
         let log = root.join(Game::Halo3.dir()).join("errors.txt");
         say(format!("incomplete Halo 3 conversion: {} named error(s), see {}", sum.rejection_count(), log.display()));
     }
+    // Packs of the layout before the index, of maps this run did not
+    // convert: rewritten as indexes, no map converted again
+    // (docs/games/h3/import.md, "Texture packs share their pixels").
+    let t = Instant::now();
+    let upgrades = PackFiles::default();
+    let (upgraded, failed) = crate::h3_store_packs::upgrade_all(r.data, &upgrades);
+    if upgraded != 0 {
+        let wrote = upgrades.totals();
+        let mib = |b: u64| b as f64 / f64::from(1 << 20);
+        say(format!("texture packs: {upgraded} rewritten as indexes, {:.1} MiB of maps, {:.1} MiB of it new in the store", mib(wrote.bytes), mib(wrote.new)));
+        run.timings.add("texture pack upgrades", t.elapsed());
+    }
+    for why in failed {
+        say(format!("texture pack not upgraded: {why}"));
+    }
     let committing = Instant::now();
     store.commit().map_err(|e| anyhow!("{e}"))?;
+    // After the commit: a receipt names tags the index holds.
+    if let Err(e) = run.cast.save() {
+        say(format!("{}: not written: {e}", run.cast.file.display()));
+    }
+    if let Err(e) = run.sound_memo.save(&halo3_dir) {
+        say(format!("{}: not written: {e}", halo3_dir.join(crate::h3_store_memo::FILE).display()));
+    }
+    if let Err(e) = run.bitmap_memo.save(&halo3_dir) {
+        say(format!("{}: not written: {e}", halo3_dir.join(crate::h3_store_memo::BITMAP_FILE).display()));
+    }
     run.timings.add("store commit", committing.elapsed());
     // What this run superseded, now that the index no longer names it
-    // (docs/games/h1/asset-store.md, "Superseded versions").
+    // (docs/games/h1/asset-store.md, "Sweeping old variants").
     match store.sweep(h1_store::SWEEP_GRACE) {
         Ok(swept) if !swept.is_empty() => say(format!("store: {}", swept.line())),
         Ok(_) => {}
         Err(e) => say(format!("store: superseded versions not removed: {e}")),
+    }
+    // Maps with no level entry keep no pack or bundle folders, and no image
+    // is kept that nothing builds any more (docs/games/h3/import.md,
+    // "Stale BSP folders"; docs/games/h1/asset-store.md, "Build on load").
+    let failed: Vec<String> = sum.maps.iter().filter(|m| m.failed.is_some()).map(|m| m.stem.clone()).collect();
+    match crate::h3_store_bsp_dirs::sweep_unlisted(r.data, &failed, std::time::SystemTime::now(), h1_store::SWEEP_GRACE) {
+        Ok(gone) => {
+            for path in gone {
+                say(format!("removed {}: its map has no level entry", path.display()));
+            }
+        }
+        Err(e) => say(format!("folders of unlisted maps not removed: {e}")),
+    }
+    let images = workspace::level_sandbox::sweep_data(r.data);
+    if !images.is_empty() {
+        say(format!("removed {} level image(s) nothing builds any more", images.len()));
+    }
+    // The raw files the swept tags and any rewritten texture pack were the
+    // last to name (docs/formats/tags/tag-repo.md, "Pruning raw resources").
+    match store.prune_raws(h1_store::RAW_GRACE) {
+        Ok(pruned) if !pruned.removed.is_empty() => say(format!("store: {}", pruned.line())),
+        Ok(_) => {}
+        Err(e) => say(format!("store: raw files nothing names not removed: {e}")),
     }
     let log = root.join(Game::Halo3.dir()).join("import.log");
     let elapsed = started.elapsed();
@@ -652,6 +736,9 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
 /// The most threads that build lightmaps and texture packs at once: each
 /// holds a map set and a structure's worth of lighting in memory.
 pub(crate) const MAX_WORKERS: usize = if cfg!(target_arch = "wasm32") { 1 } else { 4 };
+/// The most sounds read ahead of the one the store takes next: each holds
+/// its compressed samples and then its converted ones (a few MB at most).
+const SOUNDS_AHEAD: usize = 64;
 /// The shared default bitmaps' folder: the same tags in every map, read
 /// from the shared maps.
 const DEFAULT_BITMAPS: &str = "shaders\\default_bitmaps\\";
@@ -789,6 +876,13 @@ fn shared_cast(
     }
     for (stem, roles) in sources {
         let units: Vec<_> = roles.iter().map(|&i| AI_UNITS[i]).collect();
+        let receipt = cast_receipt(files, stem, &roles);
+        if let Some(sha) = &receipt
+            && run.cast.current(stem, sha)
+        {
+            reports.push(MapReport::cached(store, &format!("shared-{stem}")));
+            continue;
+        }
         say(format!("  shared campaign characters: {stem} ({} roles)", units.len()));
         let mut set = indexed_set(files, stem, &mut run.bitmaps, say)?;
         let source = source_of(stem, LevelKind::Campaign);
@@ -802,7 +896,7 @@ fn shared_cast(
             keys
         } else {
             let mut variants = BTreeMap::new();
-            bitmaps(store, &source, &mut set, &mut report, &mut run.memo, &mut variants)?;
+            bitmaps(store, &source, &mut set, &mut report, &mut run.memo, &mut run.bitmap_memo, run.disc.as_ref(), &mut variants)?;
             sounds(store, &source, &mut set, &mut report, &mut variants, &mut run.sound_memo);
             &report.sounds.stored
         };
@@ -810,9 +904,79 @@ fn shared_cast(
             store, &source, &mut set, &units, &names, gameplay.particle_shaders.as_deref(),
             keys, &mut report.level,
         ).map_err(|e| anyhow!("{stem}: campaign characters: {e}"))?;
+        // Only a clean export is not repeated: one with errors tries again.
+        if report.rejection_count() == 0
+            && let Some(sha) = receipt
+        {
+            run.cast.exported(stem, sha);
+        }
         reports.push(report);
     }
     Ok(reports)
+}
+
+/// What a shared cast export of `stem` for `roles` reads, hashed: the
+/// map's SHA-256 and the roles ([`CastReceipts`]). `None` when the map
+/// does not read.
+fn cast_receipt(files: Maps, stem: &str, roles: &[usize]) -> Option<String> {
+    let bytes = files.read_map(&format!("{stem}.map")).ok()?;
+    let mut h = Sha256::new();
+    h.update(b"h3 shared cast\0");
+    h.update(Sha256::digest(&bytes));
+    for &role in roles {
+        h.update((role as u32).to_le_bytes());
+    }
+    Some(tags::repo::hex(&h.finalize()))
+}
+
+/// The shared cast sources exported cleanly under a version whose parts the
+/// cast reads are this one's (`h3_store_parts::cast_current`;
+/// `<store>/halo3/cast`, a line `version  stem  receipt` each): an import
+/// that enters a level again does not export an unchanged source's
+/// characters, bitmaps and sounds again. `--force` exports each again.
+#[derive(Default)]
+struct CastReceipts {
+    file: PathBuf,
+    version: String,
+    /// Each source's receipt ([`cast_receipt`]) under `version`.
+    done: BTreeMap<String, String>,
+    force: bool,
+}
+
+impl CastReceipts {
+    fn load(dir: &Path, version: &str, force: bool) -> Self {
+        let file = dir.join("cast");
+        let done: BTreeMap<String, String> = hostfs::read_to_string(&file)
+            .map(|text| {
+                text.lines()
+                    .filter_map(|line| {
+                        let mut f = line.split('\t');
+                        let (v, stem, sha) = (f.next()?, f.next()?, f.next()?);
+                        crate::h3_store_parts::cast_current(v, version).then(|| (stem.to_owned(), sha.to_owned()))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        Self { file, version: version.to_owned(), done, force }
+    }
+
+    /// Whether `stem`'s characters were exported from these inputs.
+    fn current(&self, stem: &str, sha: &str) -> bool {
+        !self.force && self.done.get(stem).is_some_and(|s| s == sha)
+    }
+
+    fn exported(&mut self, stem: &str, sha: String) {
+        self.done.insert(stem.to_owned(), sha);
+    }
+
+    /// Writes the receipts, after the store commits the tags they name.
+    fn save(&self) -> std::io::Result<()> {
+        if self.file.as_os_str().is_empty() {
+            return Ok(());
+        }
+        let text: String = self.done.iter().map(|(stem, sha)| format!("{}\t{stem}\t{sha}\n", self.version)).collect();
+        hostfs::write(&self.file, text)
+    }
 }
 
 /// What one import carries from map to map.
@@ -827,11 +991,18 @@ struct Run {
     /// The default bitmaps already met: `None` stored, `Some(why)` left out
     /// with no pixels. A map meeting one again counts it and skips the decode.
     memo: BTreeMap<String, Option<String>>,
-    sound_memo: SoundMemo,
+    sound_memo: Memo,
+    /// What each bitmap converted to, from earlier imports of this disc.
+    bitmap_memo: Memo,
+    /// The disc's identity ([`disc_identity`]): `None` keeps no bitmap receipts.
+    disc: Option<[u8; 32]>,
+    /// What each map's output was made under (`h3_store_parts`).
+    parts: crate::h3_store_parts::MapParts,
+    /// The shared cast sources exported already ([`CastReceipts`]).
+    cast: CastReceipts,
     /// Each map's lightmaps and texture packs, built after the tags.
     jobs: Vec<Job>,
-    /// The texture packs written so far, which a pack of the same maps
-    /// clones ([`PackFiles`]).
+    /// The texture packs written so far, totalled ([`PackFiles`]).
     packs: PackFiles,
 }
 
@@ -925,6 +1096,14 @@ fn run_jobs(r: &Request, jobs: &[Job], files: &PackFiles) -> Vec<std::result::Re
     results
 }
 
+/// Records `stem`'s output as made under this run's parts, as its receipt
+/// is written (`h3_store_parts::MapParts`).
+fn parts_done(run: &mut Run, stem: &str, say: &mut dyn FnMut(String)) {
+    if let Err(e) = run.parts.done(stem, &converter_version()) {
+        say(format!("{stem}: {}: not written: {e}", crate::h3_store_parts::FILE));
+    }
+}
+
 /// Publish the completed jobs in source order after both writers finish.
 fn finish_deferred(
     store: &mut Store,
@@ -950,12 +1129,14 @@ fn finish_deferred(
                 say(report.line());
             } else {
                 store.add_source(&receipt.source, &format!("{}.map", job.stem), &receipt.sha, std::slice::from_ref(&job.stem))?;
+                parts_done(run, &job.stem, say);
             }
         }
         if let Some((source, sha)) = &job.multiplayer
             && out.is_ok()
         {
             store.add_source(source, &format!("{}.map", job.stem), sha, std::slice::from_ref(&job.stem))?;
+            parts_done(run, &job.stem, say);
         }
         let errors = match out {
             Ok(done) => {
@@ -1183,7 +1364,8 @@ struct Shared<'a> {
     particle_shaders: Option<&'a [h1_objects::particles::ParticleShader]>,
     /// [`converter_version`].
     version: &'a str,
-    /// The store was under another converter.
+    /// A part that converts every map whole changed, or the store lacks
+    /// the global materials sheet ([`begin_import`]): no map is skipped.
     stale: bool,
 }
 
@@ -1301,6 +1483,65 @@ fn compose_opening(
     Ok(slots)
 }
 
+/// The steps `steps` (`hud`, `strings`) of a map imported already whose
+/// other parts are current (`h3_store_parts::Redo::Steps`), run on their
+/// own: their tags are put, and the map's level entry is written again
+/// with the variants they gave in place of those it named for the same
+/// keys ([`Store::log_puts`]), its scenario's closure checked by
+/// [`Store::add_level`]. The structures, the level step, the lightmap
+/// bundles and the texture packs are not touched. A refused entry fails
+/// the map and keeps the one in place; its parts line stays, so the next
+/// import runs the steps again.
+fn refresh(
+    r: &Request,
+    store: &mut Store,
+    glyphs: &mut WeaponGlyphs,
+    run: &mut Run,
+    source: &Source,
+    steps: &[&'static str],
+    say: &mut dyn FnMut(String),
+) -> Result<MapReport> {
+    let started = Instant::now();
+    let stem = &source.stem;
+    let mut entry = store.level(stem).cloned().with_context(|| format!("{stem}: no level entry to refresh"))?;
+    let mut set = indexed_set(r.source(), stem, &mut run.bitmaps, say)?;
+    if source.level == LevelKind::Multiplayer && glyphs.wants_imported_maps() {
+        glyphs.draw(&mut set, stem, Game::Halo3.prefix(), say);
+    }
+    let mut report = MapReport { stem: stem.clone(), skipped: true, refreshed: steps.to_vec(), ..MapReport::default() };
+    let mut variants = BTreeMap::new();
+    store.log_puts();
+    if steps.contains(&"hud") {
+        let t = Instant::now();
+        let open_image = || r.iso.stream();
+        let digits = run.digits.get_or_insert_with(|| {
+            let package = h3_map::font::Package::read(open_image().map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+            h3_assets::ramp::digits(&package).map_err(|e| e.to_string())
+        });
+        crate::h3_store_hud::hud(store, source, &mut set, &mut report, &mut variants, digits.as_ref().map_err(String::as_str));
+        run.timings.add("hud", t.elapsed());
+    }
+    if steps.contains(&"strings") {
+        let t = Instant::now();
+        crate::h3_store_strings::strings(store, source, &mut set, &mut report, &mut variants);
+        run.timings.add("strings", t.elapsed());
+    }
+    let put = store.take_put_log();
+    store.record_errors(stem, report.errors.iter().map(|(k, why)| (k, why.as_str())))
+        .map_err(|e| anyhow!("{e}"))?;
+    entry.variants.retain(|k, _| !put.contains(k));
+    entry.variants.extend(variants);
+    if let Err(e) = store.add_level(entry) {
+        report.failed = Some(format!("{} converted again, the entry refused: {e}", steps.join(" and ")));
+        return Ok(report);
+    }
+    parts_done(run, stem, say);
+    report.errors = MapReport::cached(store, stem).errors;
+    let line = report.line();
+    say(format!("{line} ({})", crate::h3_store_console::seconds(started.elapsed())));
+    Ok(report)
+}
+
 /// One map of the import. `Err` when the map cannot start (the disc lacks
 /// it, it does not open): the caller names it and goes on to the next.
 fn import_map(r: &Request, shared: &Shared, store: &mut Store, glyphs: &mut WeaponGlyphs, run: &mut Run, source: Source, say: &mut dyn FnMut(String)) -> Result<MapReport> {
@@ -1310,7 +1551,19 @@ fn import_map(r: &Request, shared: &Shared, store: &mut Store, glyphs: &mut Weap
     let bytes = r.source().read_map(&file)?;
     let sha: [u8; 32] = Sha256::digest(&bytes).into();
     drop(bytes);
-    if !r.force && !stale && store.level(&source.stem).is_some_and(|entry| entry.kind == source.level) && store.source_done(source.kind, &sha, version) {
+    let redo = if !r.force && !stale && store.level(&source.stem).is_some_and(|entry| entry.kind == source.level) && store.source_done(source.kind, &sha, version)
+        && packs_present(r.data, &source.stem)
+    {
+        // Imported already: what changed since, by part (h3_store_parts).
+        // A map whose texture pack is gone (`packs_present`) converts whole.
+        crate::h3_store_parts::redo(run.parts.of(&source.stem), version)
+    } else {
+        crate::h3_store_parts::Redo::Whole
+    };
+    if let crate::h3_store_parts::Redo::Steps(steps) = &redo {
+        return refresh(r, store, glyphs, run, &source, steps, say);
+    }
+    if redo == crate::h3_store_parts::Redo::Nothing {
         // Imported already, the map's weapons are still drawn when the
         // glyphs never were (`WeaponGlyphs::wants_imported_maps`).
         if source.level == LevelKind::Multiplayer && glyphs.wants_imported_maps()
@@ -1339,7 +1592,7 @@ fn import_map(r: &Request, shared: &Shared, store: &mut Store, glyphs: &mut Weap
     let mut report = MapReport { stem: source.stem.clone(), ..MapReport::default() };
     let t = Instant::now();
     let mut variants = BTreeMap::new();
-    bitmaps(store, &source, &mut set, &mut report, &mut run.memo, &mut variants)?;
+    bitmaps(store, &source, &mut set, &mut report, &mut run.memo, &mut run.bitmap_memo, run.disc.as_ref(), &mut variants)?;
     run.timings.add("bitmaps", t.elapsed());
     let t = Instant::now();
     sounds(store, &source, &mut set, &mut report, &mut variants, &mut run.sound_memo);
@@ -1427,7 +1680,7 @@ fn import_map(r: &Request, shared: &Shared, store: &mut Store, glyphs: &mut Weap
     // What the disc says of the level for the map list: its names,
     // descriptions and picture (docs/games/h3/level-info.md).
     for note in &menu.notes {
-        if let Some(line) = run.console.once(format!("  {note}")) {
+        if let Some(line) = run.console.note(note, &source.stem) {
             say(line);
         }
     }
@@ -1498,7 +1751,7 @@ fn import_map(r: &Request, shared: &Shared, store: &mut Store, glyphs: &mut Weap
         bsps: bsps.len(),
         objects: report.level.object_methods.iter().cloned().collect(),
     });
-    say(report.console_line(map_started.elapsed()));
+    say(report.console_line(map_started.elapsed(), run.console.listed(&report)));
     Ok(report)
 }
 
@@ -1548,13 +1801,20 @@ fn say_losses<'a>(root: &Path, reports: impl Iterator<Item = &'a MapReport>, ver
     }
 }
 
-/// Every `bitm` of the map, through `h3_assets::store::to_store`.
+/// Every `bitm` of the map: read from the map on this thread
+/// (`h3_assets::store::read_bitmap`), converted on up to one worker per core
+/// (`ReadBitmap::convert`), put in tag order. One met
+/// in an earlier import of this disc is put from the bitmap memo
+/// (`receipts`, keyed by [`bitmap_fingerprint`] under `disc`).
+#[allow(clippy::too_many_arguments)]
 fn bitmaps<R: std::io::Read + std::io::Seek>(
     store: &mut Store,
     source: &Source,
     set: &mut h3_map::resource::MapSet<R>,
     report: &mut MapReport,
     memo: &mut BTreeMap<String, Option<String>>,
+    receipts: &mut Memo,
+    disc: Option<&[u8; 32]>,
     variants: &mut BTreeMap<TagKey, String>,
 ) -> Result<()> {
     let play = set.main.play().context("the map's play tag")?;
@@ -1565,45 +1825,169 @@ fn bitmaps<R: std::io::Read + std::io::Seek>(
         report.errors.push((bitmap_key("arrays"), format!("finding the arrays' readers: {e}")));
         Default::default()
     });
-    let mut pages = Pages::default();
+    // Each bitmap's fate is settled before any is put: no name repeats in a
+    // map, and a receipt serves only its own fingerprint.
+    let plan: Vec<Planned> = ids
+        .into_iter()
+        .map(|id| {
+            let name = set.main.tag_name(id).unwrap_or("?").to_owned();
+            // A shared default bitmap met again in this import is the same
+            // tag in the same shared map: counted as reused, not decoded.
+            let shared_default = name.to_ascii_lowercase().starts_with(DEFAULT_BITMAPS);
+            let met = if shared_default { memo.get(&name).cloned() } else { None };
+            // A bitmap an earlier import of this disc converted is put from
+            // its receipt, not decoded (h3_store_memo).
+            let fp = disc.map(|d| bitmap_fingerprint(d, &source.stem, &name));
+            let served = fp.is_some_and(|fp| receipts.serves(&fp).is_some());
+            Planned { id, name, shared_default, met, fp, served }
+        })
+        .collect();
+    // The map is read on this thread, in tag order, so the pages kept
+    // between images are those of a serial run; workers untile and convert
+    // ([`h3_assets::store::ReadBitmap::convert`]); this thread puts each
+    // in tag order, so the store's choices are those of a serial run.
+    let set = RefCell::new(set);
+    let pages = RefCell::new(Pages::default());
+    let read = |id| {
+        let (mut set, mut pages) = (set.borrow_mut(), pages.borrow_mut());
+        catch_unwind(AssertUnwindSafe(|| h3_assets::store::read_bitmap(&mut **set, &play, &zone, &mut *pages, id)))
+    };
+    let convert = |read: std::thread::Result<h3_assets::Result<ReadBitmap>>| {
+        read.and_then(|r| catch_unwind(AssertUnwindSafe(|| r.and_then(ReadBitmap::convert))))
+    };
+    let reads = plan.into_iter().map(|p| {
+        let read = (p.met.is_none() && !p.served).then(|| read(p.id));
+        (p, read)
+    });
     let mut sink = StoreSink { store, source, variants };
-    for id in ids {
-        let name = set.main.tag_name(id).unwrap_or("?").to_owned();
-        // A shared default bitmap met again in this import is the same
-        // tag in the same shared map: counted as reused, not decoded.
-        let shared_default = name.to_ascii_lowercase().starts_with(DEFAULT_BITMAPS);
-        if shared_default && let Some(met) = memo.get(&name) {
-            match met {
-                None => report.bitmaps.reused += 1,
-                Some(why) => report.bitmaps_left.push((bitmap_key(&name), why.clone())),
-            }
-            continue;
-        }
-        let mut ctx = Ctx { sink: &mut sink, set: &mut *set, play: &play, zone: &zone, pages: &mut pages };
-        let done = catch_unwind(AssertUnwindSafe(|| h3_assets::store::to_store(&mut ctx, id)));
-        match done {
-            Ok(Ok(stored)) => {
-                if shared_default && matches!(stored.outcome, Outcome::New | Outcome::Reused { variant: None }) {
-                    memo.insert(name.clone(), None);
+    let Ok(()) = h1_import::workers::ordered(
+        reads,
+        usize::MAX,
+        |(p, read)| (p, read.map(convert)),
+        |(p, converted)| {
+            if let Some(met) = p.met {
+                match met {
+                    None => report.bitmaps.reused += 1,
+                    Some(why) => report.bitmaps_left.push((bitmap_key(&p.name), why)),
                 }
-                report.bitmaps.add(&stored.outcome)
+                return Ok::<_, std::convert::Infallible>(());
             }
-            Ok(Err(h3_assets::Error::H3(h3_map::Error::NoData(why)))) => {
-                let why = format!("no pixels in the map ({why})");
-                if shared_default {
-                    memo.insert(name.clone(), Some(why.clone()));
+            if p.served
+                && let Some(fp) = p.fp
+                && let Some(receipt) = receipts.serves(&fp)
+                && let Ok(Some((outcome, again))) = receipt.reuse(&mut sink, &bitmap_key(&p.name))
+            {
+                if p.shared_default && matches!(outcome, Outcome::New | Outcome::Reused { variant: None }) {
+                    memo.insert(p.name.clone(), None);
                 }
-                report.bitmaps_left.push((bitmap_key(&name), why))
+                report.bitmaps.add(&outcome);
+                if let Some(again) = again {
+                    receipts.extend(vec![(fp, again)]);
+                }
+                return Ok(());
             }
-            Ok(Err(e @ h3_assets::Error::Array(_))) => {
-                let reader = readers.get(&name.to_ascii_lowercase()).copied().unwrap_or("no reader: no output of the import draws it");
-                report.bitmaps_left.push((bitmap_key(&name), format!("{e}; {reader}")));
+            // Not read ahead (its receipt was expected to serve): read and
+            // convert it here.
+            let converted = converted.unwrap_or_else(|| convert(read(p.id)));
+            let mut recorded = Recorded { inner: &mut sink, receipts: Vec::new() };
+            let done = converted.and_then(|c| catch_unwind(AssertUnwindSafe(|| {
+                let c = c?;
+                let outcome = recorded.put(&c.built)?;
+                Ok::<_, h3_assets::Error>(h3_assets::store::Stored { key: c.built.tag.key.clone(), outcome, images: c.images })
+            })));
+            let put = std::mem::take(&mut recorded.receipts);
+            let name = p.name;
+            match done {
+                Ok(Ok(stored)) => {
+                    if p.shared_default && matches!(stored.outcome, Outcome::New | Outcome::Reused { variant: None }) {
+                        memo.insert(name.clone(), None);
+                    }
+                    // One tag put, under the bitmap's key: its receipt.
+                    if let Some(fp) = p.fp
+                        && stored.outcome != Outcome::DiscWins
+                        && put.len() == 1
+                        && put[0].key == stored.key
+                        && receipts.has_room(0)
+                    {
+                        receipts.extend(put.into_iter().map(|r| (fp, r)).collect());
+                    }
+                    report.bitmaps.add(&stored.outcome)
+                }
+                Ok(Err(h3_assets::Error::H3(h3_map::Error::NoData(why)))) => {
+                    let why = format!("no pixels in the map ({why})");
+                    if p.shared_default {
+                        memo.insert(name.clone(), Some(why.clone()));
+                    }
+                    report.bitmaps_left.push((bitmap_key(&name), why))
+                }
+                Ok(Err(e @ h3_assets::Error::Array(_))) => {
+                    let reader = readers.get(&name.to_ascii_lowercase()).copied().unwrap_or("no reader: no output of the import draws it");
+                    report.bitmaps_left.push((bitmap_key(&name), format!("{e}; {reader}")));
+                }
+                Ok(Err(e)) => report.errors.push((bitmap_key(&name), e.to_string())),
+                Err(_) => report.errors.push((bitmap_key(&name), "the conversion panicked".into())),
             }
-            Ok(Err(e)) => report.errors.push((bitmap_key(&name), e.to_string())),
-            Err(_) => report.errors.push((bitmap_key(&name), "the conversion panicked".into())),
-        }
-    }
+            Ok(())
+        },
+    );
     Ok(())
+}
+
+/// A bitmap of [`bitmaps`] and what is known of it before it is read.
+struct Planned {
+    id: h3_map::TagId,
+    name: String,
+    shared_default: bool,
+    /// A shared default bitmap met earlier in the import: `None` put,
+    /// `Some` why it was not.
+    met: Option<Option<String>>,
+    fp: Option<h1_store::InputsHash>,
+    /// The bitmap memo has its receipt.
+    served: bool,
+}
+
+/// A [`Sink`] that keeps a [`Receipt`] of each tag it puts through `inner`.
+struct Recorded<'s, 'a> {
+    inner: &'s mut StoreSink<'a>,
+    receipts: Vec<Receipt>,
+}
+
+impl Sink for Recorded<'_, '_> {
+    fn put(&mut self, built: &Built) -> h3_assets::Result<Outcome> {
+        let encoded = tags::repo::format::encode(&built.tag);
+        self.receipts.push(Receipt::converted(built.tag.key.clone(), &encoded, 0, 0, Vec::new()));
+        self.inner.put(built)
+    }
+}
+
+/// A bitmap's fingerprint in the bitmap memo: the disc's identity
+/// ([`disc_identity`]), the map and the tag path, under the bitmaps' own
+/// output version. Every input of its conversion (its tag, its pixels in
+/// the map, the shared maps or another map of the disc) is on that disc.
+fn bitmap_fingerprint(disc: &[u8; 32], stem: &str, name: &str) -> h1_store::InputsHash {
+    h1_store::Inputs::new(h3_assets::bitmaps::OUTPUT_VERSION)
+        .source(disc)
+        .source(stem.as_bytes())
+        .source(name.as_bytes())
+        .finish()
+}
+
+/// The disc's identity for the bitmap memo: the image's and each loose
+/// map's path, size and modification time. `None` for a disc that is no
+/// file (the browser's), or one whose times do not read: no bitmap is then
+/// put from a receipt.
+fn disc_identity(r: &Request) -> Option<[u8; 32]> {
+    let mut h = Sha256::new();
+    h.update(b"h3 disc\0");
+    for path in std::iter::once(r.iso.path()?).chain(r.loose.iter().map(PathBuf::as_path)) {
+        let meta = hostfs::metadata(path).ok()?;
+        let modified = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?;
+        h.update(path.to_string_lossy().as_bytes());
+        h.update([0u8]);
+        h.update(meta.len().to_le_bytes());
+        h.update(modified.as_nanos().to_le_bytes());
+    }
+    Some(h.finalize().into())
 }
 
 /// Export the audio library independently of the scenario. Loop tracks
@@ -1615,7 +1999,7 @@ fn sounds<R: std::io::Read + std::io::Seek>(
     set: &mut h3_map::resource::MapSet<R>,
     report: &mut MapReport,
     variants: &mut BTreeMap<TagKey, String>,
-    memo: &mut SoundMemo,
+    memo: &mut Memo,
 ) {
     use h3_assets::sounds::{LoopSource, SoundSource, environment_to_store, key_or_prefixed};
     use std::collections::HashMap;
@@ -1706,7 +2090,9 @@ fn sounds<R: std::io::Read + std::io::Seek>(
     }
 
     // The iterator owns access to the map and its page cache. Only the
-    // four in-flight jobs carry samples. No worker ever writes the store.
+    // jobs in flight carry samples: one worker per core, up to
+    // [`SOUNDS_AHEAD`] read ahead so a long sound at the head of the queue
+    // leaves the other workers busy. No worker ever writes the store.
     let reads = plan.into_iter().map(|(key, job)| {
         let read = job.map(|id| attempt(|| SoundSource::read(set, &zone, &play, &gestalt, id)));
         (key, read)
@@ -1716,13 +2102,16 @@ fn sounds<R: std::io::Read + std::io::Seek>(
         Cached(SoundSource),
     }
     let mut additions = Vec::new();
-    h1_import::workers::ordered(
+    h1_import::workers::ordered_ahead(
         reads,
-        4,
+        usize::MAX,
+        SOUNDS_AHEAD,
         |(key, job)| {
             let converted = job.map(|read| read.and_then(|s| attempt(|| {
-                let hash = s.fingerprint(CONVERTER);
-                let result = if memo.contains_key(&hash) {
+                // The sounds' own output version, not CONVERTER: the memo
+                // outlives a converter change that leaves sounds alone.
+                let hash = s.fingerprint(h3_assets::sounds::OUTPUT_VERSION);
+                let result = if memo.serves(&hash).is_some() {
                     Conversion::Cached(s)
                 } else {
                     Conversion::Prepared(s.convert()?)
@@ -1737,9 +2126,13 @@ fn sounds<R: std::io::Read + std::io::Seek>(
                     let written = result.and_then(|(hash, work)| attempt(|| {
                         let prepared = match work {
                             Conversion::Cached(s) => {
-                                let receipt = &memo[&hash];
-                                if let Some(outcome) = receipt.reuse(&mut sink, &key)? {
+                                if let Some(receipt) = memo.serves(&hash)
+                                    && let Some((outcome, again)) = receipt.reuse(&mut sink, &key)?
+                                {
                                     step.record(key.clone(), &outcome, receipt);
+                                    if let Some(again) = again {
+                                        additions.push((hash, again));
+                                    }
                                     return Ok(());
                                 }
                                 // The store no longer holds this output.
@@ -1747,16 +2140,17 @@ fn sounds<R: std::io::Read + std::io::Seek>(
                             }
                             Conversion::Prepared(p) => p,
                         };
-                        let output = prepared.stored_inputs(CONVERTER);
+                        let encoded = prepared.encoded();
                         let sound = prepared.store(&mut sink)?;
-                        let receipt = SoundReceipt {
-                            output,
-                            bytes: sound.report.bytes(),
-                            longest_ms: sound.report.longest_ms(),
-                            notes: sound.report.notes,
-                        };
+                        let receipt = Receipt::converted(
+                            sound.key.clone(),
+                            &encoded,
+                            sound.report.bytes(),
+                            sound.report.longest_ms(),
+                            sound.report.notes,
+                        );
                         step.record(sound.key, &sound.outcome, &receipt);
-                        if sound.outcome != Outcome::DiscWins && memo.len() + additions.len() < MAX_SOUND_RECEIPTS {
+                        if sound.outcome != Outcome::DiscWins && memo.has_room(additions.len()) {
                             additions.push((hash, receipt));
                         }
                         Ok(())
@@ -2094,7 +2488,7 @@ fn lightmaps<R: std::io::Read + std::io::Seek>(
 /// level's object materials (`objects`, render method paths), as the BSP's
 /// texture pack, `<data>/materials/<stem>-bsp<N>/`: beside the map, not in
 /// it (docs/games/h3/materials.md, "The texture pack"), through `files`
-/// (a clone of an earlier pack of the same maps, [`PackFiles`]).
+/// ([`PackFiles`]: each map's pixels stored once, in the store's raw files).
 /// `checksums` are [`lightmaps`]'; a BSP with none has no pack and keeps
 /// its bundle's error. A pack that does not write, and each map it leaves
 /// out, is a named error under the BSP's `ltmp` key. Returns per BSP the
@@ -2126,21 +2520,19 @@ fn texture_packs<R: std::io::Read + std::io::Seek>(
             let p = packs.build(n, checksum, objects).map_err(|e| e.to_string())?;
             let path = level_packs::texture_pack::path_for(data, stem, n as u16);
             let how = files.write(&p.pack, &path)?;
-            Ok::<_, String>((path, how, p.maps.len(), p.pack.bytes(), p.losses.clone()))
+            Ok::<_, String>((path, how, p.maps.len(), p.losses.clone()))
         }))
         .unwrap_or_else(|_| Err("the texture pack panicked".into()));
         match packed {
-            Ok((path, how, maps, bytes, losses)) => {
+            Ok((path, how, maps, losses)) => {
                 packed_checksums.insert(n, Ok(checksum));
-                let cloned = match how {
-                    Written::Full => String::new(),
-                    Written::Cloned(from) => format!(", cloned from {}", from.display()),
-                };
+                let mib = |b: u64| b as f64 / f64::from(1 << 20);
                 report.lightmaps.push(format!(
-                    "{key}: texture pack {} ({} maps, {:.1} MiB{cloned})",
+                    "{key}: texture pack {} ({} maps, {:.1} MiB, {:.1} MiB of it new in the store)",
                     path.display(),
                     maps,
-                    bytes as f64 / f64::from(1 << 20)
+                    mib(how.bytes),
+                    mib(how.new)
                 ));
                 for why in losses {
                     // A by-design difference (an image no map of the disc
