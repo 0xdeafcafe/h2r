@@ -38,6 +38,13 @@ pub const SHAD: FourCC = FourCC(*b"shad");
 /// The globals group.
 const MATG: FourCC = FourCC(*b"matg");
 
+/// The bitmap group: a bitmap an own `ltmp` names is a lightmap, its pages
+/// made P8 ([`raws::to_xbox_with_lightmap`]).
+const BITM: FourCC = FourCC(*b"bitm");
+
+/// The lightmap group, which pairs each page with a palette.
+const LTMP: FourCC = FourCC(*b"ltmp");
+
 /// The sound gestalt group: the base's is a root of the build; the map's own
 /// is settled into it ([`crate::import_sounds::settle`]).
 pub const UGH: FourCC = FourCC(*b"ugh!");
@@ -123,6 +130,13 @@ pub struct ImportReport {
     /// settled into the map's gestalt from the gestalt of the Xbox map
     /// that holds each ([`to_xbox_map_over_store`]).
     pub store_sounds: usize,
+    /// Own lightmap pages made P8 through their `ltmp` palette
+    /// ([`raws::to_xbox_with_lightmap`]).
+    pub lightmap_pages_p8: usize,
+    /// Each own lightmap page that is not exactly Vista's in the Xbox form
+    /// ([`raws::LightmapPage::approximated`]), with its bitmap: texels off
+    /// the palette, a palette left unused, or no render info naming it.
+    pub lightmap_pages: Vec<(TagKey, raws::LightmapPage)>,
 }
 
 /// What [`VistaImport::closure`] reached.
@@ -165,6 +179,11 @@ pub struct VistaImport<'a> {
     /// The Vista shared caches given to the source, read for a shader
     /// template the map leaves to Vista's shared map; opened on first use.
     donors: Option<Vec<PcSource<'a>>>,
+    /// The palettes the own `ltmp` tags pair each lightmap bitmap's pages
+    /// with, by bitmap; read on the first own `bitm`.
+    lightmaps: Option<HashMap<TagKey, raws::LightmapPages>>,
+    /// How each own lightmap bitmap's pages went, by bitmap.
+    pages: BTreeMap<TagKey, Vec<raws::LightmapPage>>,
 }
 
 impl<'a> VistaImport<'a> {
@@ -190,6 +209,8 @@ impl<'a> VistaImport<'a> {
             shaders: BTreeMap::new(),
             usual: import_shaders::Usual::new(),
             donors: None,
+            lightmaps: None,
+            pages: BTreeMap::new(),
         }
     }
 
@@ -214,6 +235,17 @@ impl<'a> VistaImport<'a> {
             absent: self.absent.iter().map(|(k, by)| (k.clone(), by.clone())).collect(),
             sounds: 0,
             store_sounds: 0,
+            lightmap_pages_p8: self
+                .pages
+                .values()
+                .flatten()
+                .filter(|p| matches!(p.how, raws::PageHow::Palette { .. }))
+                .count(),
+            lightmap_pages: self
+                .pages
+                .iter()
+                .flat_map(|(k, pages)| pages.iter().filter(|p| p.approximated()).map(move |p| (k.clone(), p.clone())))
+                .collect(),
         }
     }
 
@@ -230,12 +262,19 @@ impl<'a> VistaImport<'a> {
             .read(key)?
             .ok_or_else(|| Error::Invalid(format!("{key}: the map lists the tag but holds no data for it")))?;
         let xbox = convert::to_xbox(&tag, self.kind)?;
+        // A lightmap bitmap's pages are P8 through their `ltmp` palettes.
+        let lightmap = if key.group == BITM { self.lightmap_of(key)? } else { None };
         let mut made: HashMap<[u8; 32], Vec<u8>> = xbox.raws.iter().map(|b| (sha256(b), b.clone())).collect();
         let src = &mut self.src;
-        let done = raws::to_xbox(&xbox.tag, self.kind, &mut |r: &RawRes| match made.get(&r.hash) {
-            Some(b) => Ok(b.clone()),
-            None => src.raw(r),
+        let done = raws::to_xbox_with_lightmap(&xbox.tag, self.kind, lightmap.as_ref(), &mut |r: &RawRes| {
+            match made.get(&r.hash) {
+                Some(b) => Ok(b.clone()),
+                None => src.raw(r),
+            }
         })?;
+        if lightmap.is_some() {
+            self.pages.insert(key.clone(), done.pages);
+        }
         made.extend(done.made.into_iter().map(|(r, b)| (r.hash, b)));
         let mut tag = done.tag;
         // A resource neither step made is the Vista map's (or a Vista
@@ -251,6 +290,24 @@ impl<'a> VistaImport<'a> {
         self.made.extend(made);
         region_bsps(&mut tag);
         Ok(tag)
+    }
+
+    /// What the own `ltmp` tags pair the pages of bitmap `key` with; `None`
+    /// when no own `ltmp` names it. Every own `ltmp` is read once, on the
+    /// first call.
+    fn lightmap_of(&mut self, key: &TagKey) -> Result<Option<raws::LightmapPages>> {
+        if self.lightmaps.is_none() {
+            let mut all: HashMap<TagKey, raws::LightmapPages> = HashMap::new();
+            let ltmps: Vec<TagKey> = self.keys.iter().filter(|k| k.group == LTMP).cloned().collect();
+            for k in ltmps {
+                let Some(tag) = self.src.read(&k)? else { continue };
+                for (bitmap, pages) in raws::lightmap_pages(&tag)? {
+                    all.entry(bitmap).or_default().merge(pages);
+                }
+            }
+            self.lightmaps = Some(all);
+        }
+        Ok(self.lightmaps.as_ref().and_then(|m| m.get(key)).cloned())
     }
 
     /// The Vista template `key` as a Vista shared cache given to the source

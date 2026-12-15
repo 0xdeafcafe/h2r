@@ -1,7 +1,7 @@
 # Halo 2 PC tag layouts (`pc-tags`)
 
 Status: Partly built. The table, the PC schemas, element and whole-tag conversion, Vista raw-resource conversion, reading a map into tag trees and laying tags out as a map are built and checked on the owner's Vista maps; the MCC edits are not verified, MCC raw resources are refused, and no laid-out map has been loaded by a PC engine.
-Code: `crates/formats/pc-tags/src/lib.rs` (`schema`, `Table`, `convert_element`, `revert_element`), `crates/formats/pc-tags/src/source.rs` (`PcSource`), `crates/formats/pc-tags/src/convert.rs` (`to_pc`, `to_xbox`), `crates/formats/pc-tags/src/raws.rs` (`to_pc`, `to_xbox`), `crates/formats/pc-tags/src/lay.rs` (`to_pc_set`, `pc_groups`), table `crates/formats/pc-tags/src/edits.txt`. Tests: `crates/formats/pc-tags/src/tests.rs`, `crates/formats/pc-tags/src/source_tests.rs`, `crates/formats/pc-tags/src/convert_tests.rs`, `crates/formats/pc-tags/src/raws_tests.rs`, `crates/formats/pc-tags/src/lay_tests.rs`, `crates/formats/pc-tags/src/disc_tests.rs`.
+Code: `crates/formats/pc-tags/src/lib.rs` (`schema`, `Table`, `convert_element`, `revert_element`), `crates/formats/pc-tags/src/source.rs` (`PcSource`), `crates/formats/pc-tags/src/convert.rs` (`to_pc`, `to_xbox`), `crates/formats/pc-tags/src/raws.rs` (`to_pc`, `to_pc_with_palettes`, `to_xbox`, `to_xbox_with_lightmap`, `lightmap_pages`), `crates/formats/pc-tags/src/lay.rs` (`to_pc_set`, `pc_groups`), table `crates/formats/pc-tags/src/edits.txt`. Tests: `crates/formats/pc-tags/src/tests.rs`, `crates/formats/pc-tags/src/source_tests.rs`, `crates/formats/pc-tags/src/convert_tests.rs`, `crates/formats/pc-tags/src/raws_tests.rs`, `crates/formats/pc-tags/src/lay_tests.rs`, `crates/formats/pc-tags/src/disc_tests.rs`.
 Switch: none.
 
 Halo 2 Vista and Halo 2 in MCC keep most Xbox tag layouts. `pc-tags` writes
@@ -212,7 +212,9 @@ in `src/convert_tests.rs`).
 ## Converting raw resources
 
 `raws::to_pc(tag, kind, raw)`, `raws::to_pc_with_bump_palette(tag, kind,
-palette, raw)` and `raws::to_xbox(tag, kind, raw)` (`src/raws.rs`) take a tag already in the target layout and put its
+palette, raw)`, `raws::to_pc_with_palettes(tag, kind, palette, lightmap, raw)`,
+`raws::to_xbox(tag, kind, raw)` and `raws::to_xbox_with_lightmap(tag, kind,
+lightmap, raw)` (`src/raws.rs`) take a tag already in the target layout and put its
 resource bytes in the target form. `raw` reads a resource the tree names.
 The result is a `Resources`: the tag, and each resource made with the
 `RawRes` the tree names.
@@ -228,7 +230,9 @@ The result is a `Resources`: the tag, and each resource made with the
 | Image with no LOD 0 resource | left as it is |
 | P8 bump to Vista, palette given (`to_pc_with_bump_palette`; `ExportOptions::bump_palette`, the scene palette of the disc's `default.xbe`) | `pc_bitmap::to_pc_with_bump_palette`: `X8R8G8B8` when every texel takes an opaque entry, else `A8R8G8B8` ([pc-bitmaps.md](pc-bitmaps.md#formats)) |
 | P8 bump to Vista, no palette (`to_pc`) | refused, naming the tag and `h2 cache export --disc` |
-| P8 to Vista | refused, naming the tag: no palette for it is settled |
+| Lightmap bitmap to the Xbox, `lightmap` given (`to_xbox_with_lightmap`) | a page named with a palette: `pc_bitmap::lightmap_from_pc` through the first palette named, P8; one named only with palette `-1`, or by no render info: the plain conversion, 32-bit. `Resources::pages` says how each went (`PageHow`) ([Lightmap pages](#lightmap-pages)) |
+| P8 lightmap page to Vista, `lightmap` given (`to_pc_with_palettes`) | `pc_bitmap::lightmap_to_pc` through the one palette named with it; none, or two, refused naming the page |
+| other P8 to Vista | refused, naming the tag: no palette for it is settled |
 | A vertex kind `pc_geometry` refuses | refused, naming the tag, the block and the kind |
 | A resource `raw` cannot read (a shared cache not given) | refused, naming the tag, the raw and its file |
 | A converted resource | a new `RawRes` (`Origin::Local`, length, SHA-256) at the same index of `tree.raws` |
@@ -240,6 +244,29 @@ The result is a `Resources`: the tag, and each resource made with the
 need no widening and for every stream `pc_geometry` converts; a widened
 picture (A4R4G4B4 to A8R8G8B8) stays wide on the way back (**Test**:
 `src/raws_tests.rs`).
+
+### Lightmap pages
+
+`raws::lightmap_pages(ltmp)` reads an `ltmp` (Xbox and Vista layouts are
+the same) into a `LightmapPages` per bitmap it names: each page's palettes
+in the order render infos name them (one of the same colours named again
+is not repeated), and the pages named with palette `-1`. A palette index
+past the group's palettes is an error naming the `ltmp`.
+`LightmapPages::merge` joins two groups or `ltmp` tags naming one bitmap.
+
+| `PageHow` (to the Xbox) | When | `approximated()` |
+|---|---|---|
+| `Palette { group, index, fit, others }` | named with a palette: P8 through the first; `fit` over every LOD, `others` the palettes (and `-1`) named too | when a texel is not its entry or `others > 0` |
+| `Colour` | named with palette `-1` only | no |
+| `Unnamed` | no render info names it | yes |
+
+Pixels: [pc-bitmaps.md](pc-bitmaps.md#lightmap-pages). Tests:
+`vista_lightmap_pages_become_p8_through_their_palettes`,
+`p8_lightmap_pages_go_back_to_vista_through_the_same_palette` and their
+neighbours in `src/raws_tests.rs`; `the_owners_lightmap_pages_become_p8`
+in `src/disc_tests.rs` (ignored, `H2_PC_MAPS`) takes every own lightmap
+bitmap to P8 and back and checks each page comes back as its palette's
+entries.
 
 ## Checked on the owner's maps
 
@@ -253,6 +280,7 @@ The ignored tests of `src/disc_tests.rs` run on the maps of `H2_PC_MAPS`
 | `the_owners_tags_convert_to_the_xbox_layout_and_back` | `to_xbox` then `to_pc` on every own tag | none fails; 1911 tags of 2062 convert, 1136 come back the same, 775 lose only the bytes and fields Vista added (`bitm`, `shad`, `hudg`); 150 `spas` and `vrtx` and the `mcsr` are refused (**V**) |
 | `the_owners_maps_against_the_xbox_tag_store` | with `H2_TAGS`, the Xbox tag store: the shared tags each map names, and each own tag in the Xbox layout against the store's tag of its name | a measurement, in the note |
 | `the_owners_resources_convert_to_xbox` | `convert::to_xbox`, then `raws::to_xbox`, on every own `bitm`, `mode`, `sbsp`, `ltmp`, `PRTM`, `DECR` | prints per group the tags converted, the resources made and the refused with the first reason; fails when an own `sbsp`, `ltmp`, `mode` or `PRTM` is refused. Counts on file: [notes/2026-12-15-vista-inline-streams.md](notes/2026-12-15-vista-inline-streams.md) |
+| `the_owners_lightmap_pages_become_p8` | every own lightmap bitmap through `raws::to_xbox_with_lightmap`, then `raws::to_pc_with_palettes` | prints per map the pages by `PageHow` and the texel fit; fails when a page named with a palette is not P8 or does not come back as its entries. Measured by a probe: [notes/2026-12-15-vista-lightmap-pages.md](notes/2026-12-15-vista-lightmap-pages.md) |
 
 ## Left out
 
