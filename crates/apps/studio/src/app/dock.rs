@@ -503,10 +503,12 @@ impl super::App {
     }
 
     /// Both workspaces back to the default layout, the widths back to what
-    /// the window gives them (View → Layout → Reset layout). The lock stays.
+    /// the window gives them and the tag page's side panel open (View →
+    /// Layout → Reset layout). The lock stays.
     pub fn reset_layout(&mut self) {
         self.frame.docks = Default::default();
         self.frame.widths = Default::default();
+        self.frame.aside_folded = false;
         self.frame.world_beside = None;
         super::bench_share::reset(self);
     }

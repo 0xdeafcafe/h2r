@@ -1681,7 +1681,7 @@ mod front_tests {
     use super::*;
     use crate::app::shell_tests::{Temp, app, kit_id};
 
-    /// **Edit only in <map>** on a tag's sheet opens that map for the tag:
+    /// A tag opened with its map (`Action::OpenFields`) opens that map for it:
     /// the map's tab, new on the strip, leaves the tag's tab in front and
     /// open as fields (the pick used to end on the scenario).
     #[test]

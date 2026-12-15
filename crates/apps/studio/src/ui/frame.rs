@@ -593,7 +593,6 @@ impl Studio {
         actions: &mut Vec<Action>,
     ) {
         app.sync_bench();
-        self.tags.follow_edit_scope(app);
         self.library.follow(app);
         self.frame_keys(ui, app);
         app.sync_pages();

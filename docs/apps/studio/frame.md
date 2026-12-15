@@ -610,7 +610,7 @@ each level in the session.
 |---|---|
 | Width | Tools take a quarter of the room, bounded to 340–420 points. On narrower windows the Outliner can shrink to 256 points including the tool rail. The viewport keeps 260 where space permits (`level_panel::width`) |
 | Resize | Drag the divider. A share asked for (`chain.layout {here}`, the backtick key) replaces a dragged width |
-| Kept | The session keeps the layout and whether the tag sheet's aside is folded (`Frame::widths`, `app/restore.rs`); each tag tab keeps its own pane widths (`app/tag_view.rs`) |
+| Kept | The session keeps the layout (`Frame::widths`, `app/restore.rs`); the layout's file keeps whether the tag sheet's aside is folded to its rail, the user's for every tag (`Frame::aside_folded`, `frame::aside_ini`); each tag tab keeps its own pane widths (`app/tag_view.rs`) |
 
 | Tool | In the column |
 |---|---|

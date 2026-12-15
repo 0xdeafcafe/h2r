@@ -133,10 +133,12 @@ pub fn terminal_symbol_excludes() -> Vec<(u32, u32)> {
     excludes_outside(TERMINAL_SYMBOLS)
 }
 
-/// The arrows (U+2190 to U+21FF) the text fonts take from JetBrains Mono:
-/// the bundled Inter has none, and Dear ImGui would draw "?" for the `→`
-/// in a value change (`8.0 → 10.0`).
-pub const TEXT_ARROWS: &[(u32, u32)] = &[(0x2190, 0x21FF)];
+/// The symbols the text fonts take from JetBrains Mono: the arrows (U+2190
+/// to U+21FF: the `→` of a value change, `8.0 → 10.0`, and `⇧` `↩`) and
+/// Miscellaneous Technical (U+2300 to U+23FF: the key marks `⌘` `⌥` `⌃`
+/// `⌫` `⏎` of a shortcut). The bundled Inter has none of them, and Dear
+/// ImGui would draw "?" in their place.
+pub const TEXT_SYMBOLS: &[(u32, u32)] = &[(0x2190, 0x21FF), (0x2300, 0x23FF)];
 
 /// The 16-bit codepoints outside `keep` (sorted, disjoint), as inclusive
 /// ranges: what a merged font is told to leave out.
@@ -186,9 +188,9 @@ fn icon_font(size: f32) -> [FontSource<'static>; 2] {
     [source(LUCIDE, size), text]
 }
 
-/// JetBrains Mono merged into a text font for [`TEXT_ARROWS`] alone.
+/// JetBrains Mono merged into a text font for [`TEXT_SYMBOLS`] alone.
 fn arrows(size: f32) -> FontSource<'static> {
-    source(MONO, size).with_config(FontConfig::new().merge_mode(true).glyph_exclude_ranges(&excludes_outside(TEXT_ARROWS)))
+    source(MONO, size).with_config(FontConfig::new().merge_mode(true).glyph_exclude_ranges(&excludes_outside(TEXT_SYMBOLS)))
 }
 
 fn icons(size: f32) -> FontSource<'static> {
@@ -233,7 +235,7 @@ pub fn missing_glyphs(text: &str) -> Vec<char> {
     let inter = FontRef::try_from_slice(INTER_REGULAR).expect("bundled Inter font");
     let icons = FontRef::try_from_slice(LUCIDE).expect("bundled icon font");
     let mono = FontRef::try_from_slice(MONO).expect("bundled JetBrains Mono");
-    let arrow = |c: char| TEXT_ARROWS.iter().any(|&(lo, hi)| (lo..=hi).contains(&(c as u32))) && mono.glyph_id(c).0 != 0;
+    let arrow = |c: char| TEXT_SYMBOLS.iter().any(|&(lo, hi)| (lo..=hi).contains(&(c as u32))) && mono.glyph_id(c).0 != 0;
     let mut out: Vec<char> = text
         .chars()
         .filter(|c| !c.is_control() && inter.glyph_id(*c).0 == 0 && icons.glyph_id(*c).0 == 0 && !arrow(*c))
@@ -1369,11 +1371,14 @@ pub fn faded(colour: [f32; 4], alpha: f32) -> [f32; 4] {
     [r, g, b, a * alpha.clamp(0.0, 1.0)]
 }
 
-/// A read-only scope: the widgets drawn while it lives take no input, and
-/// keep the input fill (a disabled block would fade it into the panel);
-/// the value text reads [`DIM`].
+/// A read-only scope (docs/apps/studio/design-standards.md, "Control
+/// states"): the widgets drawn while it lives take no input and look it.
+/// Their text reads [`FAINT`], they draw no frame and no hover, and the
+/// pointer over them is the not-allowed cursor, so a value that cannot
+/// change never looks like an input. Number boxes lose their scrub handle
+/// and field buttons their face ([`read_only_now`]).
 pub struct ReadOnly<'ui> {
-    on: bool,
+    on: Option<(&'ui Ui, [f32; 2])>,
     _off: Option<dear_imgui_rs::DisabledToken<'ui>>,
 }
 
@@ -1384,22 +1389,77 @@ impl ReadOnly<'_> {
 
 impl Drop for ReadOnly<'_> {
     fn drop(&mut self) {
-        if self.on {
-            pop_colours(1);
-            pop_vars(1);
+        let Some((ui, start)) = self.on else { return };
+        pop_colours(3);
+        pop_vars(2);
+        READ_ONLY.with(|d| d.set(d.get().saturating_sub(1)));
+        // The not-allowed cursor over what the scope drew.
+        let end = ui.item_rect_max();
+        let lo = [start[0].min(ui.item_rect_min()[0]), start[1]];
+        if ui.is_window_hovered() && ui.is_mouse_hovering_rect(lo, end) {
+            ui.set_mouse_cursor(Some(MouseCursor::NotAllowed));
         }
     }
+}
+
+thread_local! {
+    /// How many [`ReadOnly`] scopes are open.
+    static READ_ONLY: Cell<u32> = const { Cell::new(0) };
+}
+
+/// Whether a [`ReadOnly`] scope is open: a control drawn now draws its
+/// read-only look.
+pub fn read_only_now() -> bool {
+    READ_ONLY.with(Cell::get) > 0
+}
+
+thread_local! {
+    /// How many [`quiet_fields`] scopes are open.
+    static QUIET: Cell<u32> = const { Cell::new(0) };
+}
+
+/// Restores the frames on drop ([`quiet_fields`]).
+pub struct QuietFields;
+
+impl Drop for QuietFields {
+    fn drop(&mut self) {
+        pop_vars(1);
+        QUIET.with(|q| q.set(q.get().saturating_sub(1)));
+    }
+}
+
+/// Draw a data view's values quietly while the guard lives (the tag
+/// form's rows): an input or a field button keeps the input fill and loses
+/// its border at rest, which comes back under the pointer ([`Face::Field`]),
+/// so a column of values reads as values, not a stack of boxes.
+pub fn quiet_fields(ui: &Ui) -> QuietFields {
+    let _ = ui;
+    // SAFETY: pushed on the UI thread, popped by the guard in the same frame.
+    unsafe { dear_imgui_rs::sys::igPushStyleVar_Float(dear_imgui_rs::sys::ImGuiStyleVar_FrameBorderSize, 0.0) };
+    QUIET.with(|q| q.set(q.get() + 1));
+    QuietFields
+}
+
+/// The face a field button draws: [`Face::Field`] in a [`quiet_fields`]
+/// scope, else [`Face::Raised`].
+fn field_face() -> Face {
+    if QUIET.with(Cell::get) > 0 { Face::Field } else { Face::Raised }
 }
 
 /// Open a [`ReadOnly`] scope when `on`.
 pub fn read_only(ui: &Ui, on: bool) -> ReadOnly<'_> {
     if !on {
-        return ReadOnly { on, _off: None };
+        return ReadOnly { on: None, _off: None };
     }
     // SAFETY: pushed on the UI thread, popped by the guard in the same frame.
     unsafe { dear_imgui_rs::sys::igPushStyleVar_Float(dear_imgui_rs::sys::ImGuiStyleVar_DisabledAlpha, 1.0) };
-    push_colour(StyleColor::Text, DIM);
-    ReadOnly { on, _off: Some(ui.begin_disabled_with_cond(true)) }
+    // SAFETY: as above.
+    unsafe { dear_imgui_rs::sys::igPushStyleVar_Float(dear_imgui_rs::sys::ImGuiStyleVar_FrameBorderSize, 0.0) };
+    push_colour(StyleColor::Text, FAINT);
+    push_colour(StyleColor::FrameBg, rgba(0, 0, 0, 0.0));
+    push_colour(StyleColor::FrameBgHovered, rgba(0, 0, 0, 0.0));
+    READ_ONLY.with(|d| d.set(d.get() + 1));
+    ReadOnly { on: Some((ui, ui.cursor_screen_pos())), _off: Some(ui.begin_disabled_with_cond(true)) }
 }
 
 /// The section gap of the current density (`Space::section_gap`) above
@@ -1886,6 +1946,9 @@ pub(crate) enum Face {
     Primary,
     /// A chip on the input well, bordered.
     Well,
+    /// A value in a data view's rows ([`quiet_fields`]): the input fill
+    /// and no border at rest, the border under the pointer.
+    Field,
 }
 
 /// One control's interaction state this frame.
@@ -1913,6 +1976,10 @@ pub(crate) fn face_colours(face: Face, s: Press) -> (Option<[f32; 4]>, Option<[f
             let fill = if s.held { PRIMARY_PRESS } else if s.hovered { PRIMARY_HOVER } else { PRIMARY };
             // PRIMARY is 2.8:1 on the canvas, so its border carries the edge.
             (Some(fill), Some(if s.hovered || s.held { ACCENT_BRIGHT } else { ACCENT }))
+        }
+        Face::Field => {
+            let fill = if s.held { PRESS } else if s.hovered { HOVER } else { INPUT };
+            (Some(fill), (s.hovered || s.held).then_some(border))
         }
         Face::Well => {
             let fill = match (s.held, s.selected, s.hovered) {
@@ -2306,6 +2373,23 @@ pub(crate) fn tool_label(ui: &Ui, label: &str, on: bool) -> bool {
     clicked
 }
 
+/// The crumb a path ends on: a [`nav_tab`]'s box and hover fill, its text
+/// in the Medium font at full ink, and no underline (a crumb is a place,
+/// not a chosen tab).
+pub(crate) fn crumb_here(ui: &Ui, label: &str) -> bool {
+    let _medium = push_medium(ui);
+    let text = shown(label);
+    let pad = space().bar_control_pad;
+    let width = ui.calc_text_size(text)[0] + 2.0 * pad;
+    let (clicked, hovered, held) = press_box(ui, label, [width, control_h()]);
+    let [x, y] = ui.item_rect_min();
+    let dl = paint();
+    paint_face(&dl, [x, y], [x + width, y + control_h()], Face::Bare, Press { selected: false, hovered, held });
+    dl.add_text([x + pad, text_top(ui, y, control_h())], ink(TEXT), text);
+    nav_ring(ui);
+    clicked
+}
+
 /// An ordinary navigation tab or one segment of a view selector.
 pub(crate) fn nav_tab(ui: &Ui, label: &str, selected: bool) -> bool {
     tab_button(ui, label, selected, false, None)
@@ -2647,7 +2731,13 @@ fn field_button_inked(
     let room = if trail == Trail::None { 16.0 } else { 32.0 } + reserve + lead;
     let shown_text = fit(ui, text, w - room);
     let dl = paint();
-    paint_face(&dl, [x, y], [x + w, y + control_h()], Face::Raised, Press { selected: false, hovered, held });
+    // Read only: no face and no trail, the text faint (`ReadOnly`).
+    let locked = read_only_now();
+    let trail = if locked { Trail::None } else { trail };
+    if !locked {
+        paint_face(&dl, [x, y], [x + w, y + control_h()], field_face(), Press { selected: false, hovered, held });
+    }
+    let faint = faint || locked;
     let ty = text_top(ui, y, control_h());
     if let Some((glyph, colour)) = glyph {
         dl.add_text([x + 8.0, ty], ink(colour), glyph);
@@ -2845,71 +2935,177 @@ pub fn search_focus(ui: &Ui, id: &str, hint: &str, text: &mut String, width: f32
     changed || cleared
 }
 
-/// The core of a number field: `drag` builds the Dear ImGui drag under the
-/// label it is given with its text hidden; `value` is the text painted
-/// left at x 8 over it. While the field is a text input (Ctrl+click or a
-/// double-click) its own text shows instead.
-fn number_field(ui: &Ui, id: &str, width: f32, drag: impl FnOnce(&str) -> bool, value: impl FnOnce() -> String) -> bool {
-    number_field_lettered(ui, id, width, None, drag, value)
+/// The scrub handle at a number box's right end: drag it to change the
+/// value. The box itself only ever types.
+pub const SCRUB_HANDLE: f32 = 14.0;
+
+thread_local! {
+    /// The number box being typed in: its item id and its text so far.
+    static NUMBER_EDIT: std::cell::RefCell<Option<(u32, String)>> = const { std::cell::RefCell::new(None) };
+    /// The scrub in progress: the handle's id, the value it started from
+    /// and the pointer's travel since.
+    static NUMBER_SCRUB: Cell<Option<(u32, f64, f32)>> = const { Cell::new(None) };
+    /// The box an arrow key stepped: it takes the keys back next frame.
+    static NUMBER_REFOCUS: Cell<Option<u32>> = const { Cell::new(None) };
 }
 
-/// [`number_field`] with a component `letter` (`X`, `Y`, `Z`; `min`,
-/// `max`) faint inside the box's left and the value after it: a vector's
-/// boxes name their axis without coloured bars.
-fn number_field_lettered(
-    ui: &Ui,
-    id: &str,
-    width: f32,
-    letter: Option<&str>,
-    drag: impl FnOnce(&str) -> bool,
-    value: impl FnOnce() -> String,
-) -> bool {
+/// The step an Up or Down press makes: 1, or 10 with Shift.
+pub fn number_step(up: bool, shift: bool) -> f64 {
+    let n = if shift { 10.0 } else { 1.0 };
+    if up { n } else { -n }
+}
+
+/// What a scrub of `travel` points from `start` sets at `speed` a point:
+/// whole numbers in whole steps.
+pub fn scrub_value(start: f64, travel: f32, speed: f32, whole: bool) -> f64 {
+    let v = start + f64::from(travel) * f64::from(speed);
+    if whole { v.round() } else { v }
+}
+
+/// What a number box edits: its value as a number (for a scrub and a
+/// step), the text it shows at rest, the drag speed a point, and whether
+/// it steps in whole numbers.
+struct NumberBox<'a> {
+    value: f64,
+    rest: String,
+    speed: f32,
+    whole: bool,
+    /// The number typed text reads as, for a step from it.
+    parse: &'a dyn Fn(&str) -> Option<f64>,
+    /// Store typed text; whether the value changed.
+    typed: &'a dyn Fn(&str) -> bool,
+    /// Store a value a scrub or a step reached (clamped by the caller);
+    /// whether it changed.
+    set: &'a dyn Fn(f64) -> bool,
+}
+
+/// A number field (docs/apps/studio/frame.md, "Surfaces and controls"): a
+/// text box that one click puts the caret in with the value selected,
+/// ready to type. Enter, Tab or a click away commits what was typed;
+/// Escape puts the value back. Up and Down step it by one (Shift: ten).
+/// The value is scrubbed only on its handle, the [`SCRUB_HANDLE`] at the
+/// box's right end, never on the text. `letter` names a run's component
+/// faint inside the box's left (`X`, `min`). Whether the value changed.
+fn number_box(ui: &Ui, id: &str, width: f32, letter: Option<&str>, n: NumberBox<'_>) -> bool {
+    use dear_imgui_rs::Key;
     let label = hidden(id).into_owned();
+    let w = width.max(1.0);
+    let h = control_h();
+    let [x, y] = ui.cursor_screen_pos();
+    let mut changed = false;
+    // The handle first, so it keeps the pointer over its square. A
+    // read-only box has none.
+    if w >= 3.0 * SCRUB_HANDLE && !read_only_now() {
+        let hx = x + w - SCRUB_HANDLE;
+        ui.set_cursor_screen_pos([hx, y]);
+        ui.invisible_button(format!("{label}-scrub"), [SCRUB_HANDLE, h]);
+        let handle = ui.item_id().raw();
+        let (hot, held) = (ui.is_item_hovered(), ui.is_item_active());
+        if hot || held {
+            ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
+            ui.set_item_tooltip("Drag to change");
+        }
+        if ui.is_item_activated() {
+            NUMBER_SCRUB.with(|s| s.set(Some((handle, n.value, 0.0))));
+        }
+        if held && let Some((at, start, travel)) = NUMBER_SCRUB.with(Cell::get).filter(|s| s.0 == handle) {
+            let travel = travel + ui.io().mouse_delta()[0];
+            NUMBER_SCRUB.with(|s| s.set(Some((at, start, travel))));
+            let v = scrub_value(start, travel, n.speed, n.whole);
+            if v != n.value {
+                changed |= (n.set)(v);
+            }
+        } else if ui.is_item_deactivated() {
+            NUMBER_SCRUB.with(|s| s.set(None));
+        }
+        let ink_at = if hot || held { TEXT } else { FAINT };
+        let cy = y + h * 0.5;
+        let dl = paint();
+        chevron_on(&dl, [hx + 4.0, cy], Chevron::Left, 3.0, ink_at);
+        chevron_on(&dl, [hx + 9.0, cy], Chevron::Right, 3.0, ink_at);
+        ui.set_cursor_screen_pos([x, y]);
+    }
     let cid = CString::new(label.as_str()).unwrap_or_default();
     // SAFETY: hashes the label on the current window's ID stack, as the
-    // drag does, and reads whether that item is a text input.
-    let typing = unsafe { dear_imgui_rs::sys::igTempInputIsActive(dear_imgui_rs::sys::igGetID_Str(cid.as_ptr())) };
-    ui.set_next_item_width(width.max(1.0));
-    if !typing {
-        push_colour(StyleColor::Text, rgba(0, 0, 0, 0.0));
+    // input below does.
+    let item = unsafe { dear_imgui_rs::sys::igGetID_Str(cid.as_ptr()) };
+    if NUMBER_REFOCUS.with(Cell::get) == Some(item) {
+        NUMBER_REFOCUS.with(|r| r.set(None));
+        ui.set_keyboard_focus_here();
     }
-    let changed = drag(&label);
-    if !typing {
-        pop_colours(1);
-    }
-    // SAFETY: as above.
-    let typing = unsafe { dear_imgui_rs::sys::igTempInputIsActive(dear_imgui_rs::sys::igGetID_Str(cid.as_ptr())) };
-    if !typing {
+    let mut text = NUMBER_EDIT
+        .with(|e| e.borrow().as_ref().filter(|(at, _)| *at == item).map(|(_, t)| t.clone()))
+        .unwrap_or_else(|| n.rest.clone());
+    let inset = match letter {
+        Some(l) if !l.is_empty() => ui.calc_text_size(l)[0] + 4.0,
+        _ => 0.0,
+    };
+    let pad_y = ui.clone_style().frame_padding()[1];
+    push_padding(dear_imgui_rs::sys::ImGuiStyleVar_FramePadding, [8.0 + inset, pad_y]);
+    ui.set_next_item_width(w);
+    ui.input_text(&label, &mut text).auto_select_all(true).build();
+    pop_vars(1);
+    if let Some(l) = letter.filter(|l| !l.is_empty()) {
         let [x0, y0] = ui.item_rect_min();
-        let [x1, y1] = ui.item_rect_max();
-        let top = text_top(ui, y0, y1 - y0);
-        let inset = match letter {
-            Some(l) if !l.is_empty() => {
-                paint().add_text([x0 + 6.0, top], ink(FAINT), l);
-                ui.calc_text_size(l)[0] + 4.0
-            }
-            _ => 0.0,
-        };
-        let text = fit(ui, &value(), (x1 - x0 - 16.0 - inset).max(0.0));
-        paint().add_text([x0 + 8.0 + inset, top], ink(TEXT), text);
-        if ui.is_item_hovered() {
-            ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
-        }
+        paint().add_text([x0 + 6.0, text_top(ui, y0, h)], ink(FAINT), l);
     }
-    if typing || ui.is_item_active() {
+    let active = ui.is_item_active();
+    if active {
+        let shift = ui.io().key_shift();
+        let step = [(Key::UpArrow, true), (Key::DownArrow, false)]
+            .into_iter()
+            .find(|(k, _)| ui.is_key_pressed(*k))
+            .map(|(_, up)| number_step(up, shift));
+        if let Some(step) = step {
+            // Step from what is typed, then take the keys back next frame
+            // with the stepped value selected.
+            let from = (n.parse)(&text).unwrap_or(n.value);
+            changed |= (n.set)(from + step);
+            NUMBER_EDIT.with(|e| *e.borrow_mut() = None);
+            NUMBER_REFOCUS.with(|r| r.set(Some(item)));
+            // SAFETY: on the UI thread; lets go of the box this frame.
+            unsafe { dear_imgui_rs::sys::igClearActiveID() };
+        } else {
+            NUMBER_EDIT.with(|e| *e.borrow_mut() = Some((item, text.clone())));
+        }
         focus_ring(ui);
+    } else {
+        // Escape puts the value back (Dear ImGui reverts the text); any
+        // other way out commits what was typed.
+        let escaped = ui.is_key_pressed(Key::Escape);
+        let deactivated = ui.is_item_deactivated();
+        if escaped || deactivated {
+            NUMBER_EDIT.with(|e| {
+                let mut e = e.borrow_mut();
+                if e.as_ref().is_some_and(|(at, _)| *at == item) {
+                    *e = None;
+                }
+            });
+        }
+        if deactivated && !escaped && text.trim() != n.rest.trim() {
+            changed |= (n.typed)(&text);
+        }
     }
     changed
 }
 
-/// A float field: drag to change by `speed` a point, or type; the value
-/// left-aligned with `decimals` places.
+/// A number as typed: decimal, or hexadecimal after `0x`.
+fn parse_number(text: &str) -> Option<f64> {
+    let t = text.trim();
+    match t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")) {
+        Some(hex) => u64::from_str_radix(hex, 16).ok().map(|v| v as f64),
+        None => t.parse::<f64>().ok().filter(|v| v.is_finite()),
+    }
+}
+
+/// A float field: type, step or scrub by `speed` a point; the value with
+/// `decimals` places ([`number_box`]).
 pub fn number_f32(ui: &Ui, id: &str, v: &mut f32, width: f32, speed: f32, decimals: usize) -> bool {
     number_f32_shown(ui, id, v, width, speed, decimals, None)
 }
 
 /// [`number_f32`] that shows `shown` at rest in place of the number (a
-/// multi-selection's "Mixed"); typing or dragging edits the number.
+/// multi-selection's "Mixed"); typing, stepping or scrubbing edits it.
 pub fn number_f32_shown(
     ui: &Ui,
     id: &str,
@@ -2919,110 +3115,163 @@ pub fn number_f32_shown(
     decimals: usize,
     shown: Option<&str>,
 ) -> bool {
-    let format = format!("%.{decimals}f");
-    let cell = std::cell::RefCell::new(v);
-    number_field(
-        ui,
-        id,
-        width,
-        |label| {
-            let mut v = cell.borrow_mut();
-            let drag = Drag::<f32, _>::new(label).speed(speed);
-            match NumericFormat::new(format.as_str()) {
-                Ok(f) => drag.display_format(f).build(ui, &mut **v),
-                Err(_) => drag.build(ui, &mut **v),
-            }
-        },
-        || shown.map_or_else(|| format!("{:.*}", decimals, **cell.borrow()), str::to_owned),
-    )
+    number_f32_box(ui, id, v, width, speed, decimals, None, shown)
 }
 
 /// [`number_f32`] with its component `letter` faint inside the box's
 /// left (a vector's `X`, a range's `min`).
 #[allow(clippy::too_many_arguments)]
 pub fn number_f32_lettered(ui: &Ui, id: &str, v: &mut f32, width: f32, speed: f32, decimals: usize, letter: Option<&str>) -> bool {
-    let format = format!("%.{decimals}f");
-    let cell = std::cell::RefCell::new(v);
-    number_field_lettered(
+    number_f32_box(ui, id, v, width, speed, decimals, letter, None)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn number_f32_box(
+    ui: &Ui,
+    id: &str,
+    v: &mut f32,
+    width: f32,
+    speed: f32,
+    decimals: usize,
+    letter: Option<&str>,
+    shown: Option<&str>,
+) -> bool {
+    let cell = Cell::new(*v);
+    let put = |x: f64| {
+        let x = x as f32;
+        let changed = x.is_finite() && x != cell.get();
+        if changed {
+            cell.set(x);
+        }
+        changed
+    };
+    let changed = number_box(
         ui,
         id,
         width,
         letter,
-        |label| {
-            let mut v = cell.borrow_mut();
-            let drag = Drag::<f32, _>::new(label).speed(speed);
-            match NumericFormat::new(format.as_str()) {
-                Ok(f) => drag.display_format(f).build(ui, &mut **v),
-                Err(_) => drag.build(ui, &mut **v),
-            }
+        NumberBox {
+            value: f64::from(*v),
+            rest: shown.map_or_else(|| format!("{:.*}", decimals, *v), str::to_owned),
+            speed,
+            whole: false,
+            parse: &parse_number,
+            typed: &|s| parse_number(s).is_some_and(put),
+            set: &put,
         },
-        || format!("{:.*}", decimals, **cell.borrow()),
-    )
+    );
+    *v = cell.get();
+    changed
 }
 
-/// An integer field between `lo` and `hi`.
+/// An integer field between `lo` and `hi`: what is typed, stepped or
+/// scrubbed is rounded and held in the range.
 pub fn number_i64(ui: &Ui, id: &str, v: &mut i64, width: f32, speed: f32, lo: i64, hi: i64) -> bool {
-    let cell = std::cell::RefCell::new(v);
-    number_field(
+    let cell = Cell::new(*v);
+    let put = |x: f64| {
+        let n = (x.round() as i64).clamp(lo, hi);
+        let changed = n != cell.get();
+        cell.set(n);
+        changed
+    };
+    let changed = number_box(
         ui,
         id,
         width,
-        |label| {
-            let mut v = cell.borrow_mut();
-            let drag = Drag::<i64, _>::new(label).speed(speed).range(lo, hi);
-            match NumericFormat::new("%lld") {
-                Ok(f) => drag.display_format(f).build(ui, &mut **v),
-                Err(_) => drag.build(ui, &mut **v),
-            }
+        None,
+        NumberBox {
+            value: *v as f64,
+            rest: v.to_string(),
+            speed,
+            whole: true,
+            parse: &parse_number,
+            typed: &|s| parse_number(s).is_some_and(put),
+            set: &put,
         },
-        || cell.borrow().to_string(),
-    )
+    );
+    *v = cell.get();
+    changed
 }
 
 /// A whole-number field that keeps what is typed as typed: `2.75` stays
 /// `2.75` (an integer field would cut it to `2`), so the caller refuses a
-/// fraction with its reason (`ui::controls::sheet::integer`). Drags move
-/// in whole steps. `letter` names a run's component inside the box.
+/// fraction or a value outside `lo` to `hi` with its reason
+/// (`ui::controls::sheet::integer`). Steps and scrubs move in whole
+/// numbers inside the range. `letter` names a run's component inside the
+/// box.
 #[allow(clippy::too_many_arguments)]
 pub fn number_whole(ui: &Ui, id: &str, v: &mut f64, width: f32, speed: f32, lo: f64, hi: f64, letter: Option<&str>) -> bool {
-    let cell = std::cell::RefCell::new(v);
-    number_field_lettered(
+    let cell = Cell::new(*v);
+    let typed = |s: &str| match parse_number(s) {
+        Some(x) => {
+            cell.set(x);
+            true
+        }
+        None => false,
+    };
+    let set = |x: f64| {
+        let x = x.round().clamp(lo, hi);
+        let changed = x != cell.get();
+        cell.set(x);
+        changed
+    };
+    let changed = number_box(
         ui,
         id,
         width,
         letter,
-        |label| {
-            let mut v = cell.borrow_mut();
-            let drag = Drag::<f64, _>::new(label).speed(speed).range(lo, hi);
-            match NumericFormat::new("%.0f") {
-                Ok(f) => drag.display_format(f).build(ui, &mut **v),
-                Err(_) => drag.build(ui, &mut **v),
-            }
+        NumberBox {
+            value: *v,
+            rest: format!("{:.0}", *v),
+            speed,
+            whole: true,
+            parse: &parse_number,
+            typed: &typed,
+            set: &set,
         },
-        || format!("{:.0}", **cell.borrow()),
-    )
+    );
+    *v = cell.get();
+    changed
 }
 
-/// A hex field of `bytes` bytes (1 to 8), shown `0x` and two digits a byte.
+/// A hex field of `bytes` bytes (1 to 8), shown `0x` and two digits a
+/// byte. Typed hex (`0x1F`) or decimal is held to the field's bytes.
 pub fn number_hex(ui: &Ui, id: &str, v: &mut u64, width: f32, bytes: usize) -> bool {
     let bytes = bytes.clamp(1, 8);
     let max = if bytes == 8 { u64::MAX } else { (1u64 << (8 * bytes)) - 1 };
-    let format = format!("0x%0{}llX", 2 * bytes);
-    let cell = std::cell::RefCell::new(v);
-    number_field(
+    let cell = Cell::new(*v);
+    let store = |n: u64| {
+        let n = n.min(max);
+        let changed = n != cell.get();
+        cell.set(n);
+        changed
+    };
+    let typed = |s: &str| {
+        let t = s.trim();
+        let n = match t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")) {
+            Some(hex) => u64::from_str_radix(hex, 16).ok(),
+            None => t.parse::<u64>().ok(),
+        };
+        n.is_some_and(store)
+    };
+    let set = |x: f64| store(x.round().clamp(0.0, max as f64) as u64);
+    let changed = number_box(
         ui,
         id,
         width,
-        |label| {
-            let mut v = cell.borrow_mut();
-            let drag = Drag::<u64, _>::new(label).range(0, max);
-            match NumericFormat::new(format.as_str()) {
-                Ok(f) => drag.display_format(f).build(ui, &mut **v),
-                Err(_) => drag.build(ui, &mut **v),
-            }
+        None,
+        NumberBox {
+            value: *v as f64,
+            rest: format!("0x{:0w$X}", *v, w = 2 * bytes),
+            speed: 1.0,
+            whole: true,
+            parse: &parse_number,
+            typed: &typed,
+            set: &set,
         },
-        || format!("0x{:0w$X}", **cell.borrow(), w = 2 * bytes),
-    )
+    );
+    *v = cell.get();
+    changed
 }
 
 /// The stripe colours of a vector's X, Y, Z and W fields.
@@ -4219,6 +4468,23 @@ mod tests {
     use super::*;
     use scenario_edit::{BlockKind, layers::LayerId};
 
+    /// A number box reads what is typed (decimal, or hex after `0x`),
+    /// steps by one or ten with Shift, and scrubs from where the drag
+    /// began, in whole steps for a whole number.
+    #[test]
+    fn a_number_box_types_steps_and_scrubs() {
+        assert_eq!(parse_number(" 2.75 "), Some(2.75));
+        assert_eq!(parse_number("-3"), Some(-3.0));
+        assert_eq!(parse_number("0x1F"), Some(31.0));
+        assert_eq!(parse_number("Mixed"), None);
+        assert_eq!(parse_number("inf"), None);
+        assert_eq!((number_step(true, false), number_step(false, false)), (1.0, -1.0));
+        assert_eq!((number_step(true, true), number_step(false, true)), (10.0, -10.0));
+        assert_eq!(scrub_value(5.0, 12.0, 0.2, true), 7.0);
+        assert_eq!(scrub_value(5.0, -12.0, 0.2, true), 3.0);
+        assert!((scrub_value(1.0, 10.0, 0.01, false) - 1.1).abs() < 1e-9);
+    }
+
     #[test]
     fn counts_over_9999_are_grouped_and_ids_are_hidden() {
         assert_eq!(thousands(0), "0");
@@ -4316,7 +4582,7 @@ mod tests {
     #[test]
     fn a_press_is_darker_than_its_hover() {
         let lum = |c: [f32; 4]| c[0] + c[1] + c[2];
-        for face in [Face::Bare, Face::Raised, Face::Primary, Face::Well] {
+        for face in [Face::Bare, Face::Raised, Face::Primary, Face::Well, Face::Field] {
             for selected in [false, true] {
                 let fill = |hovered, held| face_colours(face, Press { selected, hovered, held }).0.unwrap_or(FLAT_BUTTON);
                 let (rest, hover, held) = (fill(false, false), fill(true, false), fill(true, true));
@@ -4330,6 +4596,9 @@ mod tests {
             assert!(lum(border(false)) < lum(border(true)), "{face:?}");
         }
         assert_eq!(face_colours(Face::Bare, Press::default()), (None, None));
+        // A quiet value: the fill alone at rest, its border under the pointer.
+        assert_eq!(face_colours(Face::Field, Press::default()), (Some(INPUT), None));
+        assert!(face_colours(Face::Field, Press { hovered: true, ..Press::default() }).1.is_some());
     }
 
     fn bytes(c: [f32; 4]) -> [i32; 3] {
@@ -4705,6 +4974,8 @@ mod icon_glyph_tests {
             "Check for problems", "Open a scenario\u{2026}", "This package\u{2019}s file is missing",
             "Find it\u{2026}", "Welcome to ick", "My maps \u{b7} block-out", "Dec 4",
             "Try \u{201c}Block out a courtyard and play it\u{201d}.", "Building Courtyard 42%",
+            // The key marks of a shortcut (Cmd, Option, Shift, Control, Return).
+            "\u{2318}F finds a field", "\u{2325}\u{21e7}\u{2303}\u{21a9}\u{232b}\u{23ce}",
         ] {
             assert!(missing_glyphs(label).is_empty(), "{label}: {:?}", missing_glyphs(label));
         }

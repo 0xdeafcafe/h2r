@@ -316,6 +316,16 @@ pub(super) fn breadcrumb(ui: &Ui, text: &str, id: &str, selected: bool) -> bool 
     navigation(ui, text, id, selected, Kind::Breadcrumb)
 }
 
+/// The crumb where a path ends (the place shown): its text in the Medium
+/// font at full ink, the hover fill, no underline; a tab marks a choice,
+/// and a crumb is a place, not a choice.
+pub(super) fn crumb_here(ui: &Ui, text: &str, id: &str) -> bool {
+    let label = format!("{text}###{id}");
+    let clicked = theme::crumb_here(ui, &label);
+    record(Kind::Breadcrumb, &label);
+    clicked
+}
+
 pub(super) fn type_crumb(ui: &Ui, glyph: theme::type_glyph::Glyph, text: &str, id: &str, selected: bool) -> bool {
     let label = format!("{text}###{id}");
     let clicked = theme::tab_button(ui, &label, selected, false, Some(glyph));
