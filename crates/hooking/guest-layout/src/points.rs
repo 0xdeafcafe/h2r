@@ -866,7 +866,9 @@ points! { ALL;
     FIRST_PERSON_POSE_UPDATE @ 0x0016_760c: [opaque], Hot; "docs/live/sim-bench/sim-budget.md";
     FIRST_PERSON_FILTER_UPDATE @ 0x0016_6d75: [opaque], Hot; "docs/live/sim-bench/sim-budget.md";
     LIGHT_RECORD_UPDATE @ 0x000c_0c80: [fn(light: stack 0) ret 4], Hot; "docs/live/sim-bench/sim-budget.md";
-    HAVOK_WELD_CONTACTS @ 0x002f_a2f0: [opaque], Hot; "docs/live/sim-bench/sim-budget.md";
+    /// The welding agents' process call, a structural port
+    /// (`engine::sim_physics::weld`, docs/engine/sim-havok/havok-collide.md, "The weld pass").
+    HAVOK_WELD_CONTACTS @ 0x002f_a2f0: [fn(agent: ecx, a: stack 0, b: stack 1, input: stack 2, out: stack 3) ret 16], Hot; "docs/engine/sim-havok/havok-collide.md";
     HAVOK_SOLVER @ 0x0031_c940: [opaque], Hot; "docs/live/sim-bench/sim-budget.md";
     /// The physics checkpoint bracket: takes every object's body out of the
     /// world and steps it once, for a save, a revert or a rebuild. An async
@@ -972,6 +974,18 @@ points! { ALL;
     HAVOK_FREE @ 0x0022_c320: [fn(pool: ecx, block: stack 0, size: stack 1, tag: stack 2) ret 12], Hot; "docs/engine/sim-havok/havok-step.md";
     HAVOK_LIFO_ALLOC @ 0x002d_7020: [fn(pool: ecx, request: stack 0) -> eax ret 4], Hot; "docs/engine/sim-havok/havok-step.md";
     HAVOK_LIFO_FREE @ 0x002d_7090: [fn(pool: ecx, block: stack 0, request: stack 1) ret 8], Hot; "docs/engine/sim-havok/havok-step.md";
+    /// The weld pass's leaves, Rust kernels with typed entries
+    /// (`engine::sim_physics::weld_leaves`, docs/engine/sim-havok/havok-collide.md,
+    /// "The weld pass"): a 3x3 rotation of a vector by a matrix's three
+    /// columns, the candidate record copy, the candidate array's setup,
+    /// release and push, the weld test and the weld.
+    HAVOK_ROTATE @ 0x002d_a730: [fn(out: ecx, matrix: stack 0, vector: stack 1) -> eax ret 8], Hot; "docs/engine/sim-havok/havok-collide.md";
+    HAVOK_WELD_TEST @ 0x002f_97e0: [fn(out: stack 0, query: stack 1, candidate: stack 2, tolerances: stack 3) -> eax ret 16], Hot; "docs/engine/sim-havok/havok-collide.md";
+    HAVOK_WELD_ASSIGN @ 0x002f_9b40: [fn(dst: ecx, src: stack 0) -> eax ret 4], Hot; "docs/engine/sim-havok/havok-collide.md";
+    HAVOK_WELD_ARRAY_NEW @ 0x002f_9c10: [fn(array: ecx, capacity: stack 0) -> eax ret 4], Hot; "docs/engine/sim-havok/havok-collide.md";
+    HAVOK_WELD_ARRAY_FREE @ 0x002f_9ca0: [fn(array: ecx) ret 0], Hot; "docs/engine/sim-havok/havok-collide.md";
+    HAVOK_WELD_PUSH @ 0x002f_9e80: [fn(array: ecx) -> eax ret 0], Hot; "docs/engine/sim-havok/havok-collide.md";
+    HAVOK_WELD @ 0x002f_a0d0: [fn(agent: ecx, query: stack 0, array: stack 1, from: stack 2, count: stack 3, tolerances: stack 4) -> eax ret 20], Hot; "docs/engine/sim-havok/havok-collide.md";
     /// The world broadphase's batch update, the sweep's virtual at slot
     /// `+0x14` of the broadphase behind `W+0xc4`.
     HAVOK_BROADPHASE_BATCH @ 0x002e_0350: [opaque], Hot; "docs/engine/sim-havok/sim-rewrite-havok.md";

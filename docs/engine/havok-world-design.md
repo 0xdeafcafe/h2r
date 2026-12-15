@@ -248,7 +248,7 @@ below is one of those holds.
 | Ports that run lifted for an uncovered case | 5 | island solve (the shell's own solve stops by name on a decline, never running it), the four allocator entries (`Controls::{Island, Memory}`) | a lane after HV4, HV11 |
 | Shadow registrations and the audit sample (one call in 64) | all | `shadow::register(.., SIM_PHYSICS, ..)`, `sim.arms`' physics rows | HV12 |
 | Declared guest calls | 10 lists | `sim_physics::GUEST_CALL_LISTS` physics entries, `tick_phases::physics_activity::GUEST_CALLS`, `havok_shell::CALLEES` (25: the deactivators' and motions' virtuals and the actions' step are kernels or named gaps) | each slice trims its own |
-| Oracle ports at register level | 3 | `sim_physics/{havok,weld,support}.rs` with `SOLVER_SITES` 8, weld 18, support 12 (tests only) | HV4, HV8a, HV8b |
+| Oracle ports at register level | 2 | `sim_physics/{havok,support}.rs` with `SOLVER_SITES` 8, support 12 (tests only); the weld pass is a structural port (`sim_physics/weld.rs`, no resume sites) | HV4, HV8a, HV8b |
 | Vtable words in `.rdata` | 1,079 indirect sites' targets | every Havok and Halo shape, agent, motion, constraint and listener vtable | HV12 |
 
 The last row needs a lifter rule, since a data pointer is always a root. HV12
