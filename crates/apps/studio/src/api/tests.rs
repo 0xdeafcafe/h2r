@@ -2218,6 +2218,10 @@ fn every_method_in_methods_has_a_test() {
                 if d.name == m::VOLUME_LINK_BSP
                     && e.code == code::INVALID_PARAMS
                     && e.message.contains("two different BSPs") => {}
+            (None, Err(e))
+                if d.name == m::MAP_FORK && e.code == code::REFUSED && e.message.contains("ascension") => {}
+            (None, Err(e))
+                if d.name == m::SCENERY_PLACE && e.code == code::REFUSED && e.message.contains("mine") => {}
             // The gauges are read from the disc's base map, and a build
             // needs a package of the block-out kind (api/blockout_doc.rs;
             // `blockout_doc_tests` runs what needs neither).

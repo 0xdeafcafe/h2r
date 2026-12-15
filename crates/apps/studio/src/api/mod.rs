@@ -118,6 +118,7 @@ pub(crate) mod models;
 mod nav;
 mod new_map;
 pub(crate) use new_map::holds_line as new_map_holds_line;
+mod scenery;
 mod game;
 mod game_wait;
 mod ground;

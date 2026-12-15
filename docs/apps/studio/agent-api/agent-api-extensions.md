@@ -788,6 +788,36 @@ fields: {name?, kind?, starter?}}` and closes with `open: false`
 built from the dialog opens in block-out with the Plan tool on and the status
 line names the next step ([editor-scenario.md](../editor-scenario.md#new-maps)).
 
+`map.fork {base, name, package?, items?}` (`api/new_map.rs`) creates a
+local project over a named retail map in the open source. `name` sets the
+title and the new map's directory and cache names. `package` defaults to the edit
+target. The optional `items` array names the existing package item indices
+whose map scopes are replaced with the fork's name.
+
+Use the returned `project` selector with `project.build` to write the
+derived Custom Maps package, then open it with `doc.open {package: "<map name>"}`.
+The project keeps the base scenario and structure BSP.
+
+`scenery.place {project, from, tag, placements, collision?}`
+(`api/scenery.rs`) adds scenery from an extracted map `from` to a named
+local project in `onto` mode. Use `from: "halo3:guardian"` for scenery
+in the installed Guardian import. `tag` is a `scen:<path>` key.
+
+Each
+placement has `position: [x,y,z]` in world units, optional
+`rotation: [yaw,pitch,roll]` in radians and optional positive `scale`.
+The default rotation is zero and scale is one. `collision: "none"`
+(the default) uses a decorative copy and checks that it has no collision,
+physics or attached objects. `"keep"` preserves the donor's setup.
+
+The call validates the candidate project build before it saves the
+fork-scoped tag and scenario items. It returns the palette index and the
+new placement indices. Use `project.build` to write the revised map.
+
+Scenario edit recipes can set the scenery placement's `unique_id`,
+`origin_bsp_index`, `object_type`, `source` and `editor_folder_index` fields.
+Use a distinct ID for each added row and object type 6 for scenery.
+
 ### Block-out
 
 Provider `api/blockout_doc.rs` (feature `blockout-build`). Tests: `api/tests/blockout_doc_tests.rs`.
