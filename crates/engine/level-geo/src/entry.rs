@@ -11,11 +11,13 @@
 //! path refs block come from a [`CollisionWriter`] when the level has
 //! collision: this crate has no collision codec (`sim-collision` depends on
 //! it), so the caller hands one in (`sim_collision_bridge::wide_twin`).
+//! The lit block ([`crate::lit`]) is the level's own, encoded here.
 
 use map::build::{Block, RawRef, TagPayload, TagSet};
 use map::{FourCC, TagId};
 
 use crate::limits::GeoLimits;
+use crate::lit::{self, Lit};
 use crate::paths;
 use crate::render::WideSection;
 use crate::store::Error;
@@ -71,6 +73,11 @@ pub struct LevelCollision {
     /// Each structure surface's pathfinding ref ([`paths`]), one per
     /// surface of `bsps[0]`; none writes no path refs block.
     pub path_refs: Option<Vec<u32>>,
+    /// Each collision BSP's leaf runs of lightmap triangles ([`lit`]),
+    /// one owner per BSP of `bsps`; none writes no lit block. The twin
+    /// converts the retail tables ([`lit::retail`]); a converter passes
+    /// its own.
+    pub lit: Option<Lit>,
 }
 
 /// One structure's geometry, game-neutral (module docs).
@@ -98,6 +105,8 @@ pub struct Wgeo {
     pub collision: Option<Collision>,
     /// The path refs block's bytes ([`paths::encode`]).
     pub path_refs: Option<Vec<u8>>,
+    /// The lit block's bytes ([`lit::encode`]).
+    pub lit: Option<Vec<u8>>,
 }
 
 /// The smallest limits at least `base` that hold `sections` and `bsps`:
@@ -122,9 +131,11 @@ pub fn covering(base: GeoLimits, sections: &[WideSection], bsps: &[WideBsp]) -> 
 
 /// The `wgeo` tag of `level`: every section checked against the level's
 /// limits and encoded; with collision, the writer's block and MOPP and the
-/// path refs. Refused by name: a section past the limits, a BSP past them,
-/// collision with no writer, a writer's refusal, path refs whose count is
-/// not the structure BSP's surfaces, or a block past 4 GiB.
+/// path refs and the lit block. Refused by name: a section past the
+/// limits, a BSP past them, collision with no writer, a writer's refusal,
+/// path refs whose count is not the structure BSP's surfaces, a lit block
+/// whose owners are not the BSPs or that does not read under the limits,
+/// or a block past 4 GiB.
 pub fn write(level: &Level, writer: Option<&dyn CollisionWriter>) -> Result<Wgeo, Error> {
     for (i, s) in level.sections.iter().enumerate() {
         s.fits(&level.limits).map_err(|e| format!("section {i}: {e}"))?;
@@ -134,7 +145,7 @@ pub fn write(level: &Level, writer: Option<&dyn CollisionWriter>) -> Result<Wgeo
     let mut root = wgeo::Root::new(level.limits, count);
     root.structure = level.slot;
     root.render = raw_ref(&render, "render")?;
-    let mut out = Wgeo { root, render, collision: None, path_refs: None };
+    let mut out = Wgeo { root, render, collision: None, path_refs: None, lit: None };
     let Some(c) = &level.collision else {
         return Ok(out);
     };
@@ -158,6 +169,15 @@ pub fn write(level: &Level, writer: Option<&dyn CollisionWriter>) -> Result<Wgeo
         out.root.path_refs = raw_ref(&bytes, "path refs")?;
         out.path_refs = Some(bytes);
     }
+    if let Some(l) = &c.lit {
+        if l.owners.len() != c.bsps.len() {
+            return Err(format!("{} lit owners for {} collision BSPs", l.owners.len(), c.bsps.len()).into());
+        }
+        let bytes = lit::encode(l);
+        lit::decode(&bytes, &level.limits).map_err(|e| format!("the lit block: {e}"))?;
+        out.root.lit = raw_ref(&bytes, "lit")?;
+        out.lit = Some(bytes);
+    }
     out.collision = Some(written);
     Ok(out)
 }
@@ -179,6 +199,9 @@ impl Wgeo {
         }
         if let Some(bytes) = self.path_refs {
             placed.push((wgeo::RAW[2].2, set.add_raw(bytes, RAW_ALIGN)));
+        }
+        if let Some(bytes) = self.lit {
+            placed.push((wgeo::RAW[3].2, set.add_raw(bytes, RAW_ALIGN)));
         }
         let mut block = Block::new(self.root.encode());
         for (at, raw) in placed {
@@ -228,7 +251,7 @@ mod tests {
             limits,
             slot: 2,
             sections,
-            collision: Some(LevelCollision { bsps, placements: Vec::new(), path_refs: Some(vec![paths::NONE; past]) }),
+            collision: Some(LevelCollision { bsps, placements: Vec::new(), path_refs: Some(vec![paths::NONE; past]), lit: None }),
         };
         let w = write(&level, Some(&Echo)).unwrap();
         assert_eq!((w.root.structure, w.root.section_count, w.root.limits), (2, 1, limits));
@@ -250,5 +273,65 @@ mod tests {
         let mut short = level.clone();
         short.collision.as_mut().unwrap().path_refs = Some(vec![0; 3]);
         assert_eq!(write(&short, Some(&Echo)).unwrap_err().to_string(), format!("3 path refs for {past} structure surfaces"));
+    }
+}
+
+#[cfg(test)]
+mod lit_tests {
+    use super::*;
+    use crate::ids::{ClusterId, PlaneId};
+    use crate::lit::{Entry, LeafRun, Owner};
+
+    /// A level with collision and a lit block of one run for each of its
+    /// two BSPs.
+    fn level() -> Level {
+        let owner = |plane| Owner {
+            runs: vec![LeafRun { cluster: ClusterId::new(0), count: 1, first: 0 }],
+            entries: vec![Entry { first_index: 0, triangle: 9, plane: PlaneId::new(plane) }],
+        };
+        Level {
+            limits: GeoLimits::RETAIL,
+            slot: 0,
+            sections: vec![WideSection::none()],
+            collision: Some(LevelCollision {
+                bsps: vec![WideBsp::default(), WideBsp::default()],
+                placements: Vec::new(),
+                path_refs: None,
+                lit: Some(Lit { owners: vec![owner(3), owner(4)] }),
+            }),
+        }
+    }
+
+    /// The writer that keeps nothing: the lit block is the level's own.
+    struct Empty;
+
+    impl CollisionWriter for Empty {
+        fn write(&self, _: &[WideBsp], _: &[WidePlacement], _: &GeoLimits) -> Result<Collision, Error> {
+            Ok(Collision { block: vec![0; 4], ..Collision::default() })
+        }
+    }
+
+    #[test]
+    fn a_level_s_lit_input_is_its_block_and_a_mismatch_is_refused() {
+        let level = level();
+        let w = write(&level, Some(&Empty)).unwrap();
+        let bytes = w.lit.as_ref().unwrap();
+        assert_eq!(w.root.lit.size as usize, bytes.len());
+        let lit = level.collision.as_ref().unwrap().lit.clone().unwrap();
+        assert_eq!(bytes.len(), lit.encoded_len());
+        assert_eq!(lit::decode(bytes, &GeoLimits::RETAIL), Ok(lit));
+        // No lit input writes no block, and the root reads as one without it.
+        let mut none = level.clone();
+        none.collision.as_mut().unwrap().lit = None;
+        let w = write(&none, Some(&Empty)).unwrap();
+        assert_eq!((w.lit, w.root.lit), (None, wgeo::RawRef::NONE));
+        // One owner per collision BSP.
+        let mut short = level.clone();
+        short.collision.as_mut().unwrap().lit.as_mut().unwrap().owners.pop();
+        assert_eq!(write(&short, Some(&Empty)).unwrap_err().to_string(), "1 lit owners for 2 collision BSPs");
+        // A plane past the level's limits.
+        let mut past = level;
+        past.collision.as_mut().unwrap().lit.as_mut().unwrap().owners[1].entries[0].plane = PlaneId::new(0x8000);
+        assert_eq!(write(&past, Some(&Empty)).unwrap_err().to_string(), "the lit block: geo: lit: plane 32768");
     }
 }
