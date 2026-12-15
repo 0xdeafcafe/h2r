@@ -1,7 +1,7 @@
 # The Havok level-mesh agents
 
 Status: Partly built. The three reversed process calls, the child-list update `0x002e96a0`, the BV-tree agent `0x002ea410` and the sphere welding agent `0x002fb150` are typed entries, and the pair pass runs the BV-tree agent inline. The welding agent `0x002fa2f0` is lifted, compared by its oracle (`sim_physics::weld`).
-Code: `crates/engine/engine/src/havok_level_agents/` (`reversed.rs`, `children.rs`, `tree.rs`, `sphere_weld.rs`), `crates/engine/engine/src/havok_passes/collide.rs` (`Work::TreeChildren`), `crates/engine/sim-bridge/src/sim_physics.rs` (`install_level_agents`). Tests: the unit tests in `reversed.rs`, `children/tests.rs`, `tree.rs`, `sphere_weld/tests.rs` and `havok_passes/collide.rs`.
+Code: `crates/engine/engine/src/havok_level_agents/` (`reversed.rs`, `children.rs`, `tree.rs`, `sphere_weld.rs`, `wide.rs`), `crates/engine/engine/src/havok_passes/collide.rs` (`Work::TreeChildren`), `crates/engine/sim-bridge/src/sim_physics.rs` (`install_level_agents`). Tests: the unit tests in `reversed.rs`, `children/tests.rs`, `tree.rs`, `sphere_weld/tests.rs`, `wide/tests.rs` and `havok_passes/collide.rs`.
 Always installed: the physics entries have no switch.
 
 A level-mesh agent pairs a body with a shape that holds many children:
@@ -91,6 +91,7 @@ sphere against a welded tree:
 | 4 | a selection sort on distance (`+0xc`, the first strictly smaller, x87 `fcom`); after each pick, every later kind-2 candidate not nearer than `[0x00412f58]` whose offset along the pick's normal is not above `[[input + 0xc] + 0xc]` gets kind 0 and swaps with the last active one | `order` |
 | 5 | every candidate: kind set: copied to the collector (regrowth `0x002d91d0`); an agent with no id (`+0xc` word `0xffff`) gets one from the manager `[agent + 8]`'s `vt[+4](A, collidable, input, point)`, the id goes to the point's `+0x20`, no id drops the point; kind 0 with an id: the manager's `vt[+8](id)`, the id cleared | `emit` |
 | 6 | the LIFO array given back (`0x002faf50`) | `children::local_free` |
+| 7 | `ret 0x10`, eax `0x002faf50`'s: the candidates' capacity word when the array never grew (negative), else the memory system's free (`[0x00480118]->vt[+0x14]`) | `Ret` |
 
 `0x002f0f70` moves the polygon's three vertices into B's space
 (`vertices`, SSE under `sim_havok::fp::Exact`), calls the closest
@@ -100,6 +101,23 @@ feature `0x00308d90(A's centre, vertices, agent + 0x10, out)`, and
 distance)`, the gap `distance - radii` in its fourth lane and the normal;
 kind 1, or 2 for a non-zero answer, 0 out of reach. The manager's add
 and remove are guest calls.
+
+### On a wide map
+
+A wide structure's guest collision is empty and its MOPP keys its
+collidables as type 7 ([wide-geometry.md](../wide-geometry.md#physics-keys)).
+With a level installed with its collidables, the child-list update and
+the sphere welding agent answer the level shape's two entries themselves
+(`havok_level_agents::wide`):
+
+| Call | When | Here |
+|---|---|---|
+| `[tree]->vt[+0x30](aabb, query)` | the slot holds the level's box query `0x1eea50` | the program `[tree + 0x10]` decoded once per level (`Tree::query_box` under the game's x87 control, its flags to the status word); its keys appended as entry F appends them, the array grown by `0x2d91d0`; then the key pass `0x1eece0` in place (a type 7 key naming a polygon and a published live face kept, any other a gap); then the live faces under the box |
+| `[container]->vt[+0x34](key, buffer)` | a type 7 key, the slot the getter `0x1ef950` | `StructureGeo::polygon(key)` through `structure::build_live_bits`; a key naming nothing or a ring the builder refuses is the empty shape, a gap |
+
+A type 6 key's child, any other shape and a retail map keep the guest
+call. The box query's loop over type 2 keys has nothing to do: no type 2
+key is kept.
 
 ## Interfaces
 
@@ -125,8 +143,15 @@ The vtables are listed in [havok-step.md](havok-step.md), "Collision agents".
   collidable and the arrays, and the same values in them.
 - The x87 tolerance runs under the game's control word `0x027f`; a
   fault the helper reports is a gap, answered in host binary64.
-- The timer stream on is a gap: its records carry `rdtsc`, which has no
-  port, so none is written.
+- Each entry hands the float effects of its own SSE and x87 work to the
+  CPU (`Cx::fp`): the MXCSR flags its arithmetic raised, and the x87
+  status word as retail's instruction sequence leaves it, the compares'
+  condition codes included (`sim_havok::fp::X87` runs retail's `fld`,
+  `fadd`, `fcom`, `fstp` in order). The SSE arithmetic runs under the
+  guest's MXCSR at entry.
+- With the timer stream open the BV-tree agent writes its three records
+  ([havok-step.md](havok-step.md#timer-stream)); its eax is then the
+  last record's time word.
 - A transform `0x002da4d0` cannot read (unmapped or not 16-aligned) is
   a fault, as `movaps` would raise.
 
@@ -134,13 +159,28 @@ The vtables are listed in [havok-step.md](havok-step.md), "Collision agents".
 
 - **Disassembly:** the three bodies are byte-identical except for the
   call's rel32 (`h2 disasm 0x2eb990 40`, `0x2faa60`, `0x2fb910`).
+- **Differential:** `tests/level_agents_differential.rs` (feature
+  `differential`) runs each entry and its lifted body over seeded worlds,
+  every virtual a stub in a guest vtable and `0x308d90`, `0x2fa2f0` and the
+  reversed agents' direct calls answered at their addresses. It compares
+  the stubs' calls (stack addresses masked, the words they read
+  included), eax, esp, the callee-saved registers, MXCSR, the x87
+  control, status and tag words, and RAM outside the dead stack. Its
+  seeds cover the cache test, the merge and the linear walk (the reserve
+  when an insert finds the array full), more than 128 query keys, both
+  create callbacks, the LIFO from the cursor and from `vt[+0x24]`, the
+  timer stream open, and the sphere welding agent's candidates, hidden
+  ones, ids added and removed and a full collector.
 
 ## Not verified
 
-- No differential test runs the reversed entries, the child-list
-  update, the BV-tree agent or the sphere welding agent against the lifted
-  bodies: only the unit tests check them,
-  over scripted virtuals.
+- The differential has not run against the image yet.
+- The x87 data registers the balanced `fld`/`fstp` pairs leave in empty
+  slots, and the x87 last-instruction pointers, are not modelled.
+- On a wide map, the child agents made for a type 7 polygon (sphere, box,
+  convex against a polygon) and the welding agent `0x2fa2f0` over one:
+  the wide test checks the polygons the children are made with, and
+  computes the contact points itself.
 
 ## Related
 

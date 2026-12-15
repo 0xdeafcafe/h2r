@@ -19,8 +19,12 @@
 //! fault reads, and the scope byte; a fault is the guest's own here and
 //! comes back as a [`MemFault`].
 //!
-//! The timer stream (`[0x480154] < [0x480158]`) turning on inside any pass
-//! is a named panic (its records carry `rdtsc`), as in the shell.
+//! With the timer stream open (`[0x480154] < [0x480158]`) each pass writes
+//! retail's records at retail's points ([`crate::havok_timer`]): the
+//! broadphase pass `0x415010` at its entry, `0x415004` before the AABB
+//! tolerance, `0x414ff4` and `0x414fe8` around the broadphase update,
+//! `0x4129fc` after the agent pass; each pair pass `0x415028` at its entry
+//! and `0x4122b4` at its exit. The driver stamps their times.
 //!
 //! x87 terms run on [`sim_havok::fp::X87`] under the control word
 //! `_controlfp` left ([`X87_CONTROL`]): the AABB tolerance, the pair's time
@@ -34,7 +38,16 @@ use sim_havok::fp::X87;
 use sim_havok::halo::process;
 
 use crate::havok_array::{ArrayOp, sort_pairs};
-use crate::havok_shell::{Callee, Want, X87_CONTROL, stream_off};
+use crate::havok_shell::{Callee, Want, X87_CONTROL};
+
+// The timer records' tags (names in the image).
+const TAG_BROADPHASE: u32 = 0x0041_5010;
+const TAG_BROADPHASE_AABBS: u32 = 0x0041_5004;
+const TAG_BROADPHASE_UPDATE: u32 = 0x0041_4ff4;
+const TAG_BROADPHASE_UPDATED: u32 = 0x0041_4fe8;
+const TAG_END: u32 = 0x0041_29fc;
+const TAG_PAIRS: u32 = 0x0041_5028;
+const TAG_PAIRS_END: u32 = 0x0041_22b4;
 
 mod collide;
 mod substep;
@@ -287,7 +300,7 @@ impl Broadphase {
             }
             match self.stage {
                 B::Start => {
-                    stream_off(m, "at the island's broadphase pass")?;
+                    crate::havok_timer::record(m, TAG_BROADPHASE)?;
                     self.stage = B::RemovedInit;
                     self.op = Some(array_init(m, island, self.added)?);
                 }
@@ -334,7 +347,7 @@ impl Broadphase {
                     let source = m.u32(world.wrapping_add(W_INPUT_SOURCE))?;
                     let width = m.u32(source.wrapping_add(8))?;
                     let scale = m.u32(TOLERANCE_SCALE)?;
-                    stream_off(m, "in the island's broadphase pass")?;
+                    crate::havok_timer::record(m, TAG_BROADPHASE_AABBS)?;
                     let mut x = X87::new(X87_CONTROL);
                     self.tolerance = narrow(op(x.mul(wide(width), wide(scale)), "the AABB tolerance"));
                     if (self.count as i32) <= 0 {
@@ -372,7 +385,7 @@ impl Broadphase {
                 }
                 B::Update => {
                     // `vt[+0x14](handles, aabbs, n, &added, &removed)`.
-                    stream_off(m, "in the island's broadphase pass")?;
+                    crate::havok_timer::record(m, TAG_BROADPHASE_UPDATE)?;
                     let n = m.u32(island.wrapping_add(I_ENTITY_COUNT))?;
                     let vt = m.u32(self.broadphase)?;
                     let target = m.u32(vt.wrapping_add(0x14))?;
@@ -385,7 +398,7 @@ impl Broadphase {
                     ));
                 }
                 B::Updated => {
-                    stream_off(m, "in the island's broadphase pass")?;
+                    crate::havok_timer::record(m, TAG_BROADPHASE_UPDATED)?;
                     // The island's queued pairs append to the added array.
                     let queued = m.u32(island.wrapping_add(I_QUEUED_COUNT))?;
                     self.stage = B::FreeHandles;
@@ -440,7 +453,7 @@ impl Broadphase {
                         Step::Done => {
                             self.agents = None;
                             m.set_u8(island.wrapping_add(I_COLLIDED), 1)?;
-                            stream_off(m, "at the island's broadphase pass exit")?;
+                            crate::havok_timer::record(m, TAG_END)?;
                             self.stage = B::RemovedFreed;
                             self.op = Some(ArrayOp::free(self.removed, 8));
                         }
@@ -779,7 +792,7 @@ impl Pairs {
             }
             match self.stage {
                 P::Start => {
-                    stream_off(m, "at an island's pair pass")?;
+                    crate::havok_timer::record(m, TAG_PAIRS)?;
                     self.stage = P::Inited;
                     // `0x317060(points, 0x40)`: 48 bytes a point.
                     self.op = Some(ArrayOp::init(self.points, 0x40, 48));
@@ -941,7 +954,7 @@ impl Pairs {
                     self.op = Some(ArrayOp::free(self.points, 48));
                 }
                 P::Finish => {
-                    stream_off(m, "at an island's pair pass exit")?;
+                    crate::havok_timer::record(m, TAG_PAIRS_END)?;
                     return Ok(PairStep::Done);
                 }
             }

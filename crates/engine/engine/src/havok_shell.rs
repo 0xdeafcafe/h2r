@@ -92,6 +92,7 @@ use crate::havok_agent::{Destroy, Item};
 use crate::havok_array::{ArrayOp, ISLAND_CONSTRAINT_LEAVE, entity_bytes, island_constraint_leave, merge_records};
 use crate::havok_passes::{Agents, Broadphase, LIFO, PairStep, Pairs, Step, frame};
 use crate::havok_split::Split;
+use crate::havok_timer;
 use crate::sim_tick::{Callee as Declared, Callouts, RowFuture, WorldRow};
 
 /// The tick's physics world, `[0x51e9a4]`.
@@ -787,7 +788,7 @@ impl Shell {
                     let world = m.u32(WORLD)?;
                     self.step_world = world;
                     self.edit = Some((u32::MAX, MXCSR_MASKS));
-                    stream_off(m, "at the collide phase's entry")?;
+                    havok_timer::record(m, TAG_COLLIDE)?;
                     collide_terms(m, world, self.block.wrapping_add(STEP_ARGS))?;
                     let pending = m.u32(world.wrapping_add(W_PENDING))?;
                     m.set_u8(world.wrapping_add(W_LOCK), 1)?;
@@ -862,7 +863,7 @@ impl Shell {
                         self.stage = self.next_island(m, i)?;
                         continue;
                     }
-                    stream_off(m, "before the island listeners")?;
+                    havok_timer::record(m, TAG_COLLIDE_ISLAND)?;
                     let islands = m.u32(w.wrapping_add(W_ISLANDS))?;
                     m.set_u8(w.wrapping_add(W_COLLIDING), 0)?;
                     let island = m.u32(islands.wrapping_add(i.wrapping_mul(4)))?;
@@ -912,7 +913,7 @@ impl Shell {
                 Stage::ListenersReturned { i } => {
                     let w = self.step_world;
                     m.set_u8(w.wrapping_add(W_COLLIDING), 1)?;
-                    stream_off(m, "after the island listeners")?;
+                    havok_timer::record(m, TAG_END)?;
                     self.stage = self.next_island(m, i)?;
                 }
                 Stage::AfterIslands => {
@@ -1683,7 +1684,7 @@ impl Shell {
                 }
                 Stage::StepListeners => {
                     // `0x3187a0(world, step)`, inline.
-                    stream_off(m, "before the step listeners")?;
+                    havok_timer::record(m, TAG_COLLIDE_STEP)?;
                     self.walk = Walk::CollideStep;
                     self.after_walk = Stage::Integrate;
                     self.stage = Stage::ListenStart;
@@ -1692,8 +1693,8 @@ impl Shell {
                     // `0x30feba`: the collide phase returns into the wrapper,
                     // which enters the integrate phase `0x30fef0`.
                     let w = self.step_world;
-                    stream_off(m, "at the collide phase's exit")?;
-                    stream_off(m, "at the integrate phase's entry")?;
+                    havok_timer::record(m, TAG_EXIT)?;
+                    havok_timer::record(m, TAG_INTEGRATE)?;
                     let step = self.block.wrapping_add(STEP_ARGS);
                     let (dt, rate) = (m.u32(step)?, m.u32(step.wrapping_add(4))?);
                     m.set_u32(w.wrapping_add(W_STEP), dt)?;
@@ -1941,10 +1942,10 @@ impl Shell {
                         self.stage = self.after_int;
                         continue;
                     }
-                    stream_off(m, "in the island integrate")?;
+                    havok_timer::record(m, TAG_ISLAND_INTEGRATE)?;
                     let b = m.u32(island.wrapping_add(0x40))?.wrapping_sub(1);
                     if (b as i32) < 0 {
-                        stream_off(m, "in the island integrate")?;
+                        havok_timer::record(m, TAG_END)?;
                         self.stage = self.after_int;
                     } else {
                         self.stage = Stage::IntegrateEntity { island, input, b };
@@ -1962,7 +1963,7 @@ impl Shell {
                 Stage::IntegrateNext { island, input, b } => {
                     let b = b.wrapping_sub(1);
                     if (b as i32) < 0 {
-                        stream_off(m, "in the island integrate")?;
+                        havok_timer::record(m, TAG_END)?;
                         self.stage = self.after_int;
                     } else {
                         self.stage = Stage::IntegrateEntity { island, input, b };
@@ -1978,14 +1979,14 @@ impl Shell {
                         continue;
                     }
                     // `0x318830(world, island, step)`, inline.
-                    stream_off(m, "before the island listeners of the integrate phase")?;
+                    havok_timer::record(m, TAG_INTEGRATE_ISLAND)?;
                     self.walk = Walk::PhaseIsland;
                     self.walk_arg = island;
                     self.after_walk = Stage::IntListened { i };
                     self.stage = Stage::ListenStart;
                 }
                 Stage::IntListened { i } => {
-                    stream_off(m, "after the island listeners of the integrate phase")?;
+                    havok_timer::record(m, TAG_END)?;
                     self.stage = Stage::IntNext { i };
                 }
                 Stage::IntNext { i } => {
@@ -2121,7 +2122,9 @@ impl Shell {
                         continue;
                     }
                     // `0x318700(world, step)`, inline: the walk, then the post-step listener.
-                    stream_off(m, "before the step listeners of the integrate phase")?;
+                    // Two records, the second only while the first left room.
+                    havok_timer::record(m, TAG_EXIT)?;
+                    havok_timer::record(m, TAG_INTEGRATE_STEP)?;
                     self.walk = Walk::PhaseStep;
                     self.after_walk = Stage::IntPostStep;
                     self.stage = Stage::ListenStart;
@@ -2139,7 +2142,7 @@ impl Shell {
                     }
                 }
                 Stage::IntDone => {
-                    stream_off(m, "at the integrate phase's exit")?;
+                    havok_timer::record(m, TAG_END)?;
                     self.stage = Stage::Clear;
                 }
                 Stage::Clear => {
@@ -2412,15 +2415,26 @@ const W_DEACTIVATION: u32 = 0x23d;
 const W_SPLIT: u32 = 0x23c;
 const W_RELEASES: u32 = 0x118;
 const W_RELEASE_LIST: u32 = 0x114;
-/// The step functions' timer stream: on while `head < end`, and each step
-/// function would then append a record.
-pub const STREAM_HEAD: u32 = 0x0048_0154;
-pub const STREAM_END: u32 = 0x0048_0158;
+/// The step functions' timer stream ([`havok_timer`]): open while `head < end`.
+pub const STREAM_HEAD: u32 = havok_timer::HEAD;
+pub const STREAM_END: u32 = havok_timer::END;
+// The timer records' tags (names in the image): the collide phase `0x30fcb0`, the integrate
+// phase `0x30fef0`, the island integrate `0x316a20` and the island solve `0x31c100`.
+const TAG_COLLIDE: u32 = 0x0041_3924;
+const TAG_COLLIDE_ISLAND: u32 = 0x0041_390c;
+const TAG_COLLIDE_STEP: u32 = 0x0041_38fc;
+const TAG_INTEGRATE: u32 = 0x0041_3960;
+const TAG_INTEGRATE_ISLAND: u32 = 0x0041_394c;
+const TAG_INTEGRATE_STEP: u32 = 0x0041_3938;
+const TAG_ISLAND_INTEGRATE: u32 = 0x0041_4fb8;
+const TAG_SOLVE: u32 = 0x0041_53f4;
+/// A timed section's end, and a phase's exit.
+const TAG_END: u32 = 0x0041_22b4;
+const TAG_EXIT: u32 = 0x0041_29fc;
 /// The x87 control word `_controlfp(0x9001f, 0x8001f)` leaves: 53-bit
 /// precision, round to nearest, every exception masked.
 pub const X87_CONTROL: u16 = 0x027f;
 
-/// `cmp [head], [end]; jb`: a live stream is a gap, named.
 /// An overflow mark's words: the subject, the use at its open, and the use's pools.
 #[derive(Clone, Copy)]
 struct Mark {
@@ -2492,10 +2506,12 @@ impl sim_havok::mem::Words for SolveWords<'_> {
 /// words, then its words stored. The float state is the step's (every exception masked, round to
 /// nearest, [`X87_CONTROL`]). The model answers the classes and shapes retail's solve meets in the
 /// game; one it declines (an unported motion or constraint class, an island past its buffer, a
-/// non-finite operand) has no lifted entry to go to, and is a named stop with the reason. The
-/// timer stream's records have no port, as in the passes.
+/// non-finite operand) has no lifted entry to go to, and is a named stop with the reason. With
+/// the timer stream open the solve's one record `{0x4153f4, (f32) [island + 0x18]}`
+/// (`0x31c3e7`; the solve does not change the count before it) is written first.
 fn solve_island(m: &mut dyn GuestMemory, args: &island_solve::Args) -> Result<(), MemFault> {
-    stream_off(m, "in the island solve")?;
+    let impulses = m.u32(args.island.wrapping_add(island_solve::ISLAND_IMPULSES))?;
+    havok_timer::value(m, TAG_SOLVE, ((impulses as i32) as f32).to_bits())?;
     let writes = {
         let words = SolveWords(&*m);
         let mut journal = sim_havok::mem::Journal::new(&words);
@@ -2646,12 +2662,6 @@ fn merge_reserve(m: &dyn GuestMemory, array: u32, capacity: u32, total: u32, siz
     Ok(Some(ArrayOp::reserve(array, wanted as u32, size)))
 }
 
-pub(crate) fn stream_off(m: &dyn GuestMemory, when: &str) -> Result<(), MemFault> {
-    let (head, end) = (m.u32(STREAM_HEAD)?, m.u32(STREAM_END)?);
-    assert!(head >= end, "physics.step: the timer stream is on ({head:#x} < {end:#x}) {when}; its records have no port");
-    Ok(())
-}
-
 /// `0x0030fce2..0x0030fd76`: the step copy, the input copy and the four
 /// step terms, in retail's order of loads and stores. The x87 runs at
 /// [`X87_CONTROL`]: each operand is a binary32 widened to binary64 (or an
@@ -2758,7 +2768,11 @@ fn row_body<'a>(a: &'a mut Access<'_>, _: &'a Tick, c: &'a Callouts<'a>) -> RowF
         let mut shell = Shell::new(c.scratch(FRAME));
         let mut eax = 0;
         loop {
-            match c.write(|m| shell.advance(m, eax))? {
+            let next = c.write(|m| shell.advance(m, eax));
+            if havok_timer::pending() {
+                havok_timer::stamp(&c.memory())?;
+            }
+            match next? {
                 Next::Done => return Ok(()),
                 Next::Call(want) => {
                     let callee = CALLEES[want.callee as usize];
@@ -2771,7 +2785,11 @@ fn row_body<'a>(a: &'a mut Access<'_>, _: &'a Tick, c: &'a Callouts<'a>) -> RowF
                             if !pairs.has_sibling_work() {
                                 return Ok(None);
                             }
-                            Ok(c.write(|m| pairs.next_sibling(m))?.map(|leaf| leaf.guest_call()))
+                            let next = c.write(|m| pairs.next_sibling(m));
+                            if havok_timer::pending() {
+                havok_timer::stamp(&c.memory())?;
+            }
+                            Ok(next?.map(|leaf| leaf.guest_call()))
                         }).await?
                     } else {
                         c.call(a, &callee, want.guest_call()).await?
@@ -3061,12 +3079,16 @@ mod tests {
         assert_eq!((g.u32(data[0]).unwrap(), g.u32(data[0] + 4).unwrap()), (5, 6));
     }
 
+    /// An open stream takes retail's records, the collide phase's entry first,
+    /// until it is full; the times wait for the driver's stamp.
     #[test]
-    #[should_panic(expected = "physics.step: the timer stream is on")]
-    fn a_live_timer_stream_stops_the_step_by_name() {
+    fn an_open_timer_stream_takes_the_records_until_full() {
         let mut g = guest(WORLD_OBJECT);
-        g.put_u32(STREAM_HEAD, 0).put_u32(STREAM_END, 0x10);
+        g.put_u32(STREAM_HEAD, 0x0048_0200).put_u32(STREAM_END, 0x0048_0200 + 2 * havok_timer::RECORD);
         run(&mut g, |_, _| 0);
+        assert_eq!(g.u32(STREAM_HEAD).unwrap(), 0x0048_0200 + 2 * havok_timer::RECORD);
+        assert_eq!(g.u32(0x0048_0200).unwrap(), TAG_COLLIDE);
+        assert!(havok_timer::pending());
     }
 
     #[test]
