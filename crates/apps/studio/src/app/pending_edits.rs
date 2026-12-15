@@ -124,6 +124,10 @@ pub enum Item {
     /// A cutscene's draft, a shot edit whose recompile failed, by its map
     /// and the cutscene's name: reviewed on the map's Cinematics page.
     Cinematic { map: String, name: String },
+    /// A package cinematic that differs from what the edit target holds,
+    /// by its map and script: saved here as package source, reviewed on
+    /// the map's Cinematics page.
+    Authored { map: String, name: String },
 }
 
 impl PendingEdit {
@@ -161,6 +165,7 @@ impl PendingEdit {
                     | Item::GameVariant { .. }
                     | Item::Tab(Doc::Skulls | Doc::Campaigns)
                     | Item::Pixels { .. }
+                    | Item::Authored { .. }
             ),
             Self::Script(_) => false,
             _ => true,
@@ -414,8 +419,10 @@ impl App {
 
     /// The open map's cutscene drafts: each shot edit whose recompile
     /// failed, kept with why until it compiles
-    /// ([`super::cinematics::CinematicsTool::pending`]). Each is a row with
-    /// the reason; Review opens the Cinematics page on it.
+    /// ([`super::cinematics::CinematicsTool::pending`]), and each package
+    /// cinematic the edit target does not hold as edited
+    /// ([`super::cinematics::authored`]), which Save writes there. Each is a
+    /// row; Review opens the Cinematics page on it.
     pub(super) fn cinematic_draft_rows(&self) -> Vec<PendingEdit> {
         let Some(map) = self.loaded_map().or_else(|| self.session.map_name()) else {
             return Vec::new();
@@ -429,6 +436,13 @@ impl App {
                     item: Item::Cinematic { map: map.to_owned(), name },
                 })
             })
+            .chain(self.cinematic_authored_unsaved().into_iter().map(|(name, title)| {
+                PendingEdit::Draft(Draft {
+                    label: format!("Cinematic · {title} · {map} (package source, unsaved)"),
+                    page: Some("cinematics".into()),
+                    item: Item::Authored { map: map.to_owned(), name },
+                })
+            }))
             .collect()
     }
 
@@ -629,6 +643,7 @@ impl App {
             Item::Pixels { tag } => self.pixels_save_draft(tag),
             Item::Shader { .. } => Err(SHADER_SAVE.into()),
             Item::Cinematic { .. } => Err(CINEMATIC_SAVE.into()),
+            Item::Authored { name, .. } => self.cinematic_save(Some(name)).map(drop).map_err(|e| e.message().to_owned()),
             Item::Tab(_) | Item::Animation { .. } => Err("its own editor saves it: Review opens it".into()),
         }
     }
@@ -704,6 +719,9 @@ impl App {
             }
             PendingEdit::Draft(Draft { item: Item::Cinematic { name, .. }, .. }) => {
                 self.cinematic_drop_draft(name);
+            }
+            PendingEdit::Draft(Draft { item: Item::Authored { name, .. }, .. }) => {
+                self.cinematic_authored_revert(name);
             }
             // Its editor keeps it until the exit (or the other font) drops it.
             PendingEdit::Draft(_) | PendingEdit::Script(_) => {}
@@ -841,7 +859,7 @@ impl App {
             }
             // The open map's Cinematics page, the cutscene shown with its
             // draft and why.
-            Item::Cinematic { map, name } => {
+            Item::Cinematic { map, name } | Item::Authored { map, name } => {
                 if self.loaded_map().or_else(|| self.session.map_name()) != Some(map.as_str()) {
                     return Err(format!("{map} is not open: open it to review {name}'s draft"));
                 }

@@ -1,12 +1,13 @@
 //! The cinematic's one history (docs/apps/studio/cinematics.md, "Undo"):
 //! the order of its edits across the stacks that hold them. A camera point
 //! edit is the [`super::Level`]'s camera keys' step, a shot edit a
-//! [`super::ShotStep`] and a recording's keys a step of the Recordings
-//! tool's undo ([`super::curves`]). Undo takes the newest edit back from
-//! whichever stack holds it, and Redo puts the newest undone one again:
-//! the page's Undo and Redo, and the Edit menu's (Cmd-Z) while the page is
-//! in front (`EditOwner::Cinematic`), run the same call
-//! ([`crate::app::App::cinematic_history_step`]).
+//! [`super::ShotStep`], a recording's keys a step of the Recordings tool's
+//! undo ([`super::curves`]) and a package cinematic's edit a step of the
+//! shared camera keys over its map's documents ([`super::authored`]). Undo
+//! takes the newest edit back from whichever stack holds it, and Redo puts
+//! the newest undone one again: the page's Undo and Redo, and the Edit
+//! menu's (Cmd-Z) while the page is in front (`EditOwner::Cinematic`), run
+//! the same call ([`crate::app::App::cinematic_history_step`]).
 
 /// Which stack an edit went to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -17,6 +18,9 @@ pub enum Kind {
     Shot,
     /// A recording's keys.
     Curve,
+    /// A package cinematic's document: the shared camera keys' history
+    /// over the map's documents ([`super::authored`]).
+    Authored,
 }
 
 /// The stacks of the edits, newest last, and of the undone ones.

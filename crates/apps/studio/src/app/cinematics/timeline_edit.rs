@@ -18,6 +18,9 @@ impl crate::app::App {
     /// Give shot `shot` of cutscene `name` `travel` ticks of travel.
     pub fn cinematic_set_travel(&mut self, name: &str, shot: usize, travel: u32) -> Result<Landed, Refusal> {
         self.sync_cinematics();
+        if self.cinematics.authored.doc(name).is_some() {
+            return self.cinematic_authored_travel(name, shot, travel);
+        }
         let source = self.cinematic_source(name)?;
         let piece = self.cinematic_piece(name)?;
         if piece.shots.get(shot).is_some_and(|s| s.travel == Some(travel)) {
@@ -32,6 +35,12 @@ impl crate::app::App {
         self.sync_cinematics();
         let source = self.cinematic_source(name)?;
         let piece = self.cinematic_piece(name)?;
+        if self.cinematics.authored.doc(name).is_some() {
+            // A package cinematic's style is its shot's travel in the document.
+            let s = piece.shots.get(shot).ok_or_else(|| Refusal::Params(format!("no shot {shot} in {name}")))?;
+            let travel = style.travel(s.ticks, s.travel).ok_or_else(|| Refusal::Params("a shot's style is cut, ease or travel".into()))?;
+            return self.cinematic_authored_travel(name, shot, travel);
+        }
         let new = edit::set_style(&source, &piece, shot, style).map_err(Refusal::Params)?;
         if new == source {
             return Err(Refusal::Params(format!("shot {shot} is already {}", style.name())));
@@ -42,6 +51,11 @@ impl crate::app::App {
     /// Move the call at `span` of cutscene `name` to `tick`.
     pub fn cinematic_move_call(&mut self, name: &str, span: (usize, usize), tick: u32) -> Result<Landed, Refusal> {
         self.sync_cinematics();
+        if self.cinematics.authored.doc(name).is_some() {
+            return Err(Refusal::Refused(format!(
+                "{name} is a package cinematic: its calls follow its shots (cine.set {{shot, ticks}}) and titles (cinematic.title.set {{tick}})"
+            )));
+        }
         let source = self.cinematic_source(name)?;
         let piece = self.cinematic_piece(name)?;
         let scripts = self.script_names();

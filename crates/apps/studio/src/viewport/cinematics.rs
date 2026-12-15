@@ -4,11 +4,21 @@
 //! camera, and the gizmo's matrix for the picked point. The set piece's
 //! actors stand where [`crate::app::cinematics::set_piece::Actor::stand_at`]
 //! puts them at the playhead: a diamond and their name, schematic.
-use dear_imgui_rs::Ui;
+//!
+//! A package cinematic (docs/apps/studio/cinematics.md, "Package
+//! cinematics") shows its own points and cutscene flags ([`shown`]): a
+//! click on one picks it, the shared camera-keys gizmo moves or turns the
+//! picked one ([`AuthoredKey`], one undo step a drag), and a right click
+//! opens its menu (remove it, or add a point or a flag at the view).
+use std::cell::Cell;
+
+use dear_imgui_rs::{MouseButton, Ui};
 use hs::cinematic::level::CameraPoint;
 use scenario_edit::geometry::{self, Camera, Vec3};
+use ::workspace::cinematic::Cinematic;
 
-use super::GizmoOp;
+use super::{GizmoOp, ViewportView};
+use crate::app::cinematics::authored::{self, Edit, Pick};
 use super::world_marks::{MARK_WIDTH, SELECTED_WIDTH};
 use crate::app::camera_keys::CameraKeys;
 use crate::app::cinematics::{Placed, path};
@@ -103,22 +113,27 @@ pub(super) fn world(app: &App, marks: &mut super::world_marks::Marks) {
     for (_, position, _) in actors_at(app) {
         marks.diamond(position, ACTOR_RADIUS, theme::WARN, 2.0);
     }
-    let Some(level) = tool.level() else {
+    let Some(shown) = shown(app) else {
         return;
     };
-    if level.points.is_empty() {
+    for (j, f) in shown.flags.iter().enumerate() {
+        let picked = shown.flag == Some(j);
+        let colour = if picked { theme::TEXT } else { theme::TIMELINE_TEAL };
+        marks.diamond(f.position, FLAG_RADIUS, colour, if picked { SELECTED_WIDTH } else { MARK_WIDTH });
+    }
+    if shown.points.is_empty() {
         return;
     }
     let visits = tool
         .row()
-        .map(|r| path(&r.timeline, &level.points))
+        .map(|r| path(&r.timeline, &shown.points))
         .unwrap_or_default();
-    let all = lines(&level.points, &visits);
+    let all = lines(&shown.points, &visits);
     for [a, b] in &all.path {
         marks.line(*a, *b, theme::ACCENT, 2.0);
     }
-    for (i, p) in level.points.iter().enumerate() {
-        let picked = tool.point == Some(i);
+    for (i, p) in shown.points.iter().enumerate() {
+        let picked = shown.point == Some(i);
         let colour = if picked {
             theme::TEXT
         } else if visits.contains(&i) {
@@ -140,6 +155,167 @@ pub(super) fn world(app: &App, marks: &mut super::world_marks::Marks) {
 
 /// How far an actor's diamond reaches, world units.
 const ACTOR_RADIUS: f32 = 0.2;
+/// How far a package cinematic's flag diamond reaches, world units.
+const FLAG_RADIUS: f32 = 0.15;
+/// How near the pointer picks a package cinematic's handle, points.
+const PICK: f32 = 10.0;
+
+thread_local! {
+    /// Whether this frame's right click opened a package cinematic's
+    /// handle menu, not the camera's flight.
+    static ATE_RIGHT: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Whether a package cinematic's handle took this frame's right click.
+pub(super) fn ate_right() -> bool {
+    ATE_RIGHT.with(Cell::get)
+}
+
+/// What the viewport draws for the shown cutscene: its camera points and
+/// the picked one, and a package cinematic's flags and the picked one.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Shown {
+    pub points: Vec<CameraPoint>,
+    pub point: Option<usize>,
+    pub flags: Vec<::workspace::cinematic::Flag>,
+    pub flag: Option<usize>,
+}
+
+/// A package cinematic's own points (as compiled, so an animation shot's
+/// samples too) and flags when one is shown, else the map's camera points.
+pub fn shown(app: &App) -> Option<Shown> {
+    let tool = &app.cinematics;
+    if let Some(i) = app.cinematic_shown_authored() {
+        let doc = &tool.authored.docs[i];
+        let (point, flag) = match tool.authored.picked {
+            Some(Pick::Point(p)) => (Some(p), None),
+            Some(Pick::Flag(f)) => (None, Some(f)),
+            _ => (None, None),
+        };
+        return Some(Shown { points: authored::camera_points(doc), point, flags: doc.flags.clone(), flag });
+    }
+    let level = tool.level()?;
+    Some(Shown { points: level.points.clone(), point: tool.point, ..Shown::default() })
+}
+
+/// A package cinematic's picked point or flag under the shared camera-keys
+/// gizmo: it moves, or turns with the toolbar's Rotate (a flag by its yaw
+/// and pitch). Each frame is a frame of the document's drag and the end
+/// closes it as one undo step, through the command layer as the agent
+/// API's edits go.
+pub(crate) struct AuthoredKey {
+    pub pick: Pick,
+    pub name: String,
+    pub position: Vec3,
+    pub orientation: Vec3,
+    pub op: GizmoOp,
+}
+
+impl AuthoredKey {
+    /// The key for `pick` in `doc`; none for a title or a shot, or one
+    /// that is gone.
+    pub fn of(doc: &Cinematic, pick: Pick, op: GizmoOp) -> Option<Self> {
+        let (name, position, orientation) = match pick {
+            Pick::Point(i) => doc.points.get(i).map(|p| (p.name.clone(), p.position, p.orientation))?,
+            Pick::Flag(i) => doc.flags.get(i).map(|f| (f.name.clone(), f.position, [f.facing[0], f.facing[1], 0.0]))?,
+            Pick::Title(_) | Pick::Shot(_) => return None,
+        };
+        Some(Self { pick, name, position, orientation, op })
+    }
+}
+
+impl CameraKeys for AuthoredKey {
+    fn model(&self) -> [f32; 16] {
+        matrix(self.position, self.orientation)
+    }
+
+    fn drag(&self, app: &mut App, model: &[f32; 16]) {
+        let (position, orientation) = moved(self.op, self.position, self.orientation, model);
+        let edit = match self.pick {
+            Pick::Point(index) => Edit::PointSet { index, position: Some(position), orientation: Some(orientation) },
+            Pick::Flag(index) => {
+                Edit::FlagSet { index, position: Some(position), facing: Some([orientation[0], orientation[1]]) }
+            }
+            Pick::Title(_) | Pick::Shot(_) => return,
+        };
+        app.dispatch(Action::Cinematic(CinematicAction::AuthorDrag(edit)));
+    }
+
+    fn dragging(&self, app: &App) -> bool {
+        app.cinematic_author_dragging()
+    }
+
+    fn end(&self, app: &mut App) {
+        app.dispatch(Action::Cinematic(CinematicAction::AuthorEnd));
+        let verb = if self.op == GizmoOp::Rotate { "turned" } else { "moved" };
+        let what = if matches!(self.pick, Pick::Flag(_)) { "flag" } else { "camera point" };
+        app.info(format!("{verb} {what} {}", self.name));
+    }
+}
+
+impl ViewportView {
+    /// The shown package cinematic's handles in World: a click picks a
+    /// point or a flag, the gizmo drags the picked one, and a right click
+    /// opens its menu. `None` leaves the pointer to the other gizmos: no
+    /// package cinematic shown, or nothing picked and the pointer on no
+    /// handle.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn authored_gizmo(
+        &mut self,
+        ui: &Ui,
+        app: &mut App,
+        camera: &Camera,
+        origin: [f32; 2],
+        size: [f32; 2],
+        view: &[f32; 16],
+        proj: &[f32; 16],
+    ) -> Option<(bool, bool)> {
+        ATE_RIGHT.with(|a| a.set(false));
+        if app.cinematics.hide_points {
+            return None;
+        }
+        let i = app.cinematic_shown_authored()?;
+        let doc = app.cinematics.authored.docs[i].clone();
+        let picked = app.cinematics.authored.picked;
+        let aspect = size[0] / size[1].max(1.0);
+        let mouse = ui.io().mouse_pos();
+        let inside = mouse[0] >= origin[0] && mouse[1] >= origin[1] && mouse[0] < origin[0] + size[0] && mouse[1] < origin[1] + size[1];
+        let hovered = ui.is_window_hovered() && inside;
+        let handles = doc
+            .points
+            .iter()
+            .enumerate()
+            .map(|(k, p)| (Pick::Point(k), p.position))
+            .chain(doc.flags.iter().enumerate().map(|(k, f)| (Pick::Flag(k), f.position)));
+        let near = handles
+            .filter_map(|(pick, at)| {
+                let [x, y] = camera.project(at, aspect)?;
+                let s = [origin[0] + x * size[0], origin[1] + y * size[1]];
+                Some((pick, (s[0] - mouse[0]).hypot(s[1] - mouse[1])))
+            })
+            .filter(|(_, d)| *d <= PICK)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(pick, _)| pick)
+            .filter(|_| hovered);
+        let mut r = (false, false);
+        let key = picked.and_then(|p| AuthoredKey::of(&doc, p, self.op));
+        if let Some(key) = &key {
+            r = self.camera_key_gizmo(ui, app, key, self.op, origin, size, view, proj);
+        }
+        let over_handle = near.is_some() && !r.1;
+        if over_handle && !r.0 && ui.is_mouse_clicked(MouseButton::Left) {
+            app.dispatch(Action::Cinematic(CinematicAction::AuthorPick(near)));
+        }
+        if over_handle && ui.is_mouse_clicked(MouseButton::Right) {
+            app.dispatch(Action::Cinematic(CinematicAction::AuthorPick(near)));
+            ui.open_popup("##cine-world-menu");
+            ATE_RIGHT.with(|a| a.set(true));
+        }
+        crate::ui::cinematics::authored::world_menu(ui, app, "##cine-world-menu");
+        let over = r.0 || over_handle;
+        (key.is_some() || over).then_some((over, r.1))
+    }
+}
 
 /// Draw the points over the viewport image at `rect` (origin and size).
 pub(super) fn overlay(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4], by_game: bool) {
@@ -148,38 +324,54 @@ pub(super) fn overlay(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4], by_game:
         return;
     }
     actors(ui, app, cam, rect, by_game);
-    let Some(level) = tool.level() else {
+    let Some(shown) = shown(app) else {
         return;
     };
-    if level.points.is_empty() {
-        return;
-    }
     let aspect = rect[2] / rect[3].max(1.0);
     let screen = |p: Vec3| {
         cam.project(p, aspect)
             .map(|[x, y]| [rect[0] + x * rect[2], rect[1] + y * rect[3]])
     };
-    let visits = tool
-        .row()
-        .map(|r| path(&r.timeline, &level.points))
-        .unwrap_or_default();
-    let all = lines(&level.points, &visits);
     let dl = ui.get_window_draw_list();
     let _clip = dl.push_clip_rect(
         [rect[0], rect[1]],
         [rect[0] + rect[2], rect[1] + rect[3]],
         true,
     );
+    // A package cinematic's flags: a diamond (Studio's, until the game
+    // draws the world marks) and the name.
+    for (j, f) in shown.flags.iter().enumerate() {
+        let Some(p) = screen(f.position) else {
+            continue;
+        };
+        let colour = if shown.flag == Some(j) { theme::TEXT } else { theme::TIMELINE_TEAL };
+        if !by_game {
+            let r = 5.0;
+            let corners = [[p[0], p[1] - r], [p[0] + r, p[1]], [p[0], p[1] + r], [p[0] - r, p[1]]];
+            for (a, b) in corners.iter().zip(corners.iter().cycle().skip(1)) {
+                dl.add_line(*a, *b, colour).thickness(2.0).build();
+            }
+        }
+        dl.add_text([p[0] + 8.0, p[1] - 7.0], colour, &f.name);
+    }
+    if shown.points.is_empty() {
+        return;
+    }
+    let visits = tool
+        .row()
+        .map(|r| path(&r.timeline, &shown.points))
+        .unwrap_or_default();
+    let all = lines(&shown.points, &visits);
     for [a, b] in all.path.iter().filter(|_| !by_game) {
         if let (Some(a), Some(b)) = (screen(*a), screen(*b)) {
             dl.add_line(a, b, theme::ACCENT).thickness(2.0).build();
         }
     }
-    for (i, (p, [a, b])) in level.points.iter().zip(&all.looks).enumerate() {
+    for (i, (p, [a, b])) in shown.points.iter().zip(&all.looks).enumerate() {
         let Some(a) = screen(*a) else {
             continue;
         };
-        let picked = tool.point == Some(i);
+        let picked = shown.point == Some(i);
         let colour = if picked {
             theme::TEXT
         } else if visits.contains(&i) {
@@ -317,6 +509,19 @@ mod tests {
             moved(GizmoOp::Scale, position, orientation, &dragged).1,
             orientation
         );
+    }
+
+    #[test]
+    fn the_gizmo_takes_a_package_cinematics_point_or_flag_and_a_flag_turns_by_its_facing() {
+        let mut doc = Cinematic::new("Intro", "example");
+        authored::fill(&mut doc, authored::Template::Orbit, [0.0; 3], [1.0, 0.0, 0.0]);
+        let point = AuthoredKey::of(&doc, Pick::Point(1), GizmoOp::Translate).unwrap();
+        assert_eq!((point.name.as_str(), point.position), ("orbit_1", doc.points[1].position));
+        let flag = AuthoredKey::of(&doc, Pick::Flag(0), GizmoOp::Rotate).unwrap();
+        let f = &doc.flags[0];
+        assert_eq!(flag.orientation, [f.facing[0], f.facing[1], 0.0]);
+        assert!(AuthoredKey::of(&doc, Pick::Shot(0), GizmoOp::Translate).is_none());
+        assert!(AuthoredKey::of(&doc, Pick::Point(9), GizmoOp::Translate).is_none());
     }
 
     #[test]

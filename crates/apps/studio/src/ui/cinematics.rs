@@ -27,6 +27,10 @@ use crate::ui::states;
 use super::{cinematic_curves as curves_ui, controls};
 use crate::theme;
 
+/// A package cinematic's form, lists and World menu.
+#[path = "cinematic_authored.rs"]
+pub mod authored;
+
 /// One call drawn on the timeline: its track's row, where it starts and
 /// ends as fractions of the cutscene's length, and what it says.
 #[derive(Clone, Debug, PartialEq)]
@@ -663,6 +667,10 @@ pub fn document(
             if has_room(r.stage) {
                 stage(ui, app, r.stage);
             }
+            // New cinematic's form covers the game view while it is open.
+            if app.cinematics.authored.form.is_some() && has_room(r.centre) {
+                authored::form(ui, app, r.centre, actions);
+            }
             let lanes = app.cinematic_tracks().map(document_tracks);
             let pane = |id: &str, at: [f32; 4], flags: WindowFlags, body: &mut dyn FnMut()| {
                 if !has_room(at) {
@@ -676,6 +684,7 @@ pub fn document(
             let plain = WindowFlags::empty();
             let fixed = WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE;
             pane("##cine-outline", r.outline, plain, &mut || {
+                authored::new_button(ui, app, "cine-new-outline", actions);
                 if theme::fold(ui, "Drafts", app.cinematic_drafts.active.is_some()) {
                     super::cinematic_drafts::draw(ui, app, actions);
                 }
@@ -685,6 +694,7 @@ pub fn document(
                 }
             });
             pane("##cine-inspector", r.inspector, plain, &mut || {
+                authored::inspector(ui, app, actions);
                 inspector(ui, app, lanes.as_deref().unwrap_or(&[]), actions)
             });
             pane("##cine-transport", r.transport, fixed, &mut || {
@@ -1033,6 +1043,8 @@ fn timeline_pane(ui: &Ui, app: &App, lanes: Option<&[Lane]>, actions: &mut Vec<A
         if !no_scenes(tool) {
             states::empty(ui, "Pick a scene in the outline");
         }
+
+        authored::new_button(ui, app, "cine-new-timeline", actions);
         return;
     };
     super::cinematic_timeline::pump(ui, tool, actions);

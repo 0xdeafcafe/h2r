@@ -149,3 +149,21 @@ fn the_check_refuses_too_few_points_and_long_quaternions() {
     two[1].orientation = [0.0, 0.0, 0.0, 2.0];
     assert!(check(&two).iter().any(|f| f.code == "unit" && f.point == Some(1)));
 }
+
+#[test]
+fn the_camera_frames_are_read_in_order_and_turn_into_yaw_pitch_and_roll() {
+    let j = parse(&invented(9)).unwrap();
+    let read = camera_track::camera_frames(&j, &ImportOptions::default()).unwrap();
+    assert_eq!((read.node.as_str(), read.frames.len(), read.poses.len()), ("camera", 9, 9));
+    // In frame order, not turned round as a track's points are: the third
+    // frame looks 45 degrees down.
+    let third = camera_track::yaw_pitch_roll(read.poses[2].1);
+    assert!(close(third[1], -std::f32::consts::FRAC_PI_4), "{third:?}");
+    let ypr = camera_track::yaw_pitch_roll(pitch_orientation(0.4));
+    assert!(close(ypr[0], 0.0) && close(ypr[1], 0.4) && close(ypr[2], 0.0), "{ypr:?}");
+    let (h, r) = (0.3f32, 0.2f32);
+    let yaw = [0.0, 0.0, h.sin(), h.cos()];
+    assert!(close(camera_track::yaw_pitch_roll(yaw)[0], 0.6));
+    let roll = [r.sin(), 0.0, 0.0, r.cos()];
+    assert!(close(camera_track::yaw_pitch_roll(roll)[2], 0.4));
+}

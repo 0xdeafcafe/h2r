@@ -134,6 +134,7 @@ mod playlists;
 mod playtest;
 mod scenario;
 pub(crate) mod camera_track;
+pub(crate) mod cinematic_authored;
 pub(crate) mod cinematic_curves;
 pub(crate) mod cinematics;
 pub(crate) mod encounters;
