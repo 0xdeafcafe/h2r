@@ -1045,7 +1045,7 @@ pub fn build_builtin_with_unit(
         &target.config,
         &Labels::default(),
         None,
-        ai::Elite { rows: &rows, unit_path },
+        ai::Elite { rows: &rows, unit_path, incursion: false },
     )?;
     Ok(built.bytes)
 }

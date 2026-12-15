@@ -8,16 +8,21 @@ pub const OFFSETS: [i32; 4] = [23, -23, 34, -34];
 const COUNT: usize = 4 * OFFSETS.len();
 
 /// Keep the seam and control as navigation witnesses. Their connecting
-/// eye line hits the ramp crest. Instead face two posts across that crest,
-/// three quarters up the ramp and two units onto the upper landing.
+/// eye line hits the ramp crest. Put the ally high enough on the ramp
+/// to see the lead defender inside the control radius on the landing.
 pub fn posts(q: &[Quad; 5]) -> [[f32; 3]; 2] {
     let [x, _, z] = q[2][0];
     let [end, _, top] = q[2][1];
     let y = (q[2][0][1] + q[2][3][1]) * 0.5;
     [
-        [x + 0.75 * (end - x), y, z + 0.75 * (top - z)],
-        [end + 2., y, top],
+        [x + 0.875 * (end - x), y, z + 0.875 * (top - z)],
+        [q[3][1][0] - 3., y, top],
     ]
+}
+
+/// Fill from the control back toward the crest, on the checked strip.
+pub fn defenders([x, y, z]: [f32; 3]) -> [[f32; 3]; 3] {
+    std::array::from_fn(|i| [x - 3. * i as f32, y, z])
 }
 
 pub const EYE_HEIGHT: f32 = 0.6;
@@ -195,8 +200,10 @@ mod tests {
                 let q = quads(index, y).unwrap();
                 let [crew, defender] = posts(&q);
                 let crest = q[3][0][0];
-                assert_eq!(crew, [crest - 9., y as f32, 6.625]);
-                assert_eq!(defender, [crest + 2., y as f32, 7.5]);
+                assert_eq!(crew, [crest - 4.5, y as f32, 7.0625]);
+                assert_eq!(defender, [crest + 10., y as f32, 7.5]);
+                let control = q[3][1][0] - 1.;
+                assert_eq!(defenders(defender).map(|p| control - p[0]), [2., 5., 8.]);
                 let rib = [
                     [-1., 0., 0., -crest - 0.1],
                     [1., 0., 0., crest + 0.11],

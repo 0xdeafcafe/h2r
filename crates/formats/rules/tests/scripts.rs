@@ -929,7 +929,7 @@ fn incursion_options_fit_the_private_launch_word() {
             setting("shields"),
         ]
     );
-    for (i, objective) in ["Director", "Single", "Relay", "Either"].iter().enumerate() {
+    for (i, objective) in ["Director", "Sweep", "Recover", "Extract"].iter().enumerate() {
         for (j, exit) in ["Director", "Tunnels", "Passes"].iter().enumerate() {
             let bits = ir.pack_options(&[
                 ("objectives".into(), OptionValue::Name((*objective).into())),

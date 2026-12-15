@@ -1011,12 +1011,24 @@ fn stamp(root: &Path, stems: &[String]) -> String {
 /// Build the Index of the tree at `root`; `progress(done, total)` after each
 /// map.
 pub fn build(root: &Path, progress: &dyn Fn(usize, usize)) -> Result<Index, String> {
+    build_while(root, progress, &|| true)
+}
+
+/// What a build stopped by its `wanted` answers.
+const SUPERSEDED: &str = "the Index build was superseded";
+
+/// [`build`], stopped with an error at the next map once `wanted` says no:
+/// a build for a tree that has changed under it reads no further.
+fn build_while(root: &Path, progress: &dyn Fn(usize, usize), wanted: &dyn Fn() -> bool) -> Result<Index, String> {
     let repo = TagRepo::open(root).map_err(|e| e.to_string())?;
     let mut stems = repo.maps().map_err(|e| e.to_string())?;
     extraction_order(&mut stems);
     let mut b = Builder::default();
     progress(0, stems.len());
     for (n, stem) in stems.iter().enumerate() {
+        if !wanted() {
+            return Err(SUPERSEDED.to_owned());
+        }
         let m: Manifest = repo.manifest(stem).map_err(|e| e.to_string())?;
         let mut entry = MapEntry {
             set: m.set.name().to_owned(),
@@ -1074,6 +1086,14 @@ pub fn build(root: &Path, progress: &dyn Fn(usize, usize)) -> Result<Index, Stri
 /// The Index of the tree at `root`: read from `dir` when it is for this
 /// tree, else built and written there.
 fn load_or_build(root: &Path, dir: &Path, progress: &dyn Fn(usize, usize)) -> Result<Index, String> {
+    load_or_build_while(root, dir, progress, &|| true)
+}
+
+/// [`load_or_build`] with [`build_while`]'s stop; a stopped build writes
+/// nothing.
+fn load_or_build_while(
+    root: &Path, dir: &Path, progress: &dyn Fn(usize, usize), wanted: &dyn Fn() -> bool,
+) -> Result<Index, String> {
     let stems = TagRepo::open(root)
         .and_then(|r| r.maps())
         .map_err(|e| e.to_string())?;
@@ -1084,7 +1104,7 @@ fn load_or_build(root: &Path, dir: &Path, progress: &dyn Fn(usize, usize)) -> Re
         progress(stems.len(), stems.len());
         return Ok(ix);
     }
-    let ix = build(root, progress)?;
+    let ix = build_while(root, progress, wanted)?;
     if std::fs::create_dir_all(dir).is_ok() {
         let tmp = dir.join(format!("{FILE}.tmp"));
         if std::fs::write(&tmp, ix.write(&stamp)).is_ok() {
@@ -1102,6 +1122,8 @@ pub struct Job {
     done: AtomicUsize,
     total: AtomicUsize,
     finished: AtomicBool,
+    /// The app no longer waits on this job: its build stops at the next map.
+    abandoned: AtomicBool,
     result: Mutex<Option<Result<Index, String>>>,
 }
 
@@ -1115,6 +1137,17 @@ pub struct GraphState {
     error: Option<String>,
 }
 
+impl GraphState {
+    /// Forget everything, and stop a running build: nothing reads its
+    /// result, and it would hold a core until it had read the whole tree.
+    fn reset(&mut self) {
+        if let Some(job) = &self.job {
+            job.abandoned.store(true, Ordering::Release);
+        }
+        *self = GraphState::default();
+    }
+}
+
 /// The Index is not ready: `index_status` says how far it is.
 #[derive(Debug)]
 pub struct NotReady(pub Value);
@@ -1125,7 +1158,7 @@ impl App {
     pub fn start_index(&mut self) {
         let root = self.tags_root();
         if self.graph.root.as_ref() != Some(&root) {
-            self.graph = GraphState::default();
+            self.graph.reset();
         }
         if self.graph.index.is_some() || self.graph.job.is_some() || self.graph.error.is_some() {
             return;
@@ -1138,10 +1171,11 @@ impl App {
         self.graph.root = Some(root.clone());
         self.graph.job = Some(job.clone());
         std::thread::spawn(move || {
-            let r = load_or_build(&root, &dir, &|d, t| {
+            let progress = |d: usize, t: usize| {
                 job.done.store(d, Ordering::Relaxed);
                 job.total.store(t, Ordering::Relaxed);
-            });
+            };
+            let r = load_or_build_while(&root, &dir, &progress, &|| !job.abandoned.load(Ordering::Acquire));
             *job.result.lock().unwrap_or_else(|e| e.into_inner()) = Some(r);
             job.finished.store(true, Ordering::Release);
         });
@@ -1156,7 +1190,7 @@ impl App {
 
     /// The tree changed: the Index is read again.
     pub fn invalidate_index(&mut self) {
-        self.graph = GraphState::default();
+        self.graph.reset();
         self.patch_state.forget();
     }
 

@@ -346,3 +346,132 @@ fn guidance_follows_the_live_control_and_replaces_both_choices_at_the_exit() {
     assert_eq!(view(&e).targets, [Some(yard), None]);
     assert_eq!(view(&e).text, "2 of 2 - Hold the yard");
 }
+
+#[test]
+fn native_controls_cannot_bypass_even_one_surviving_defender() {
+    for sequence in [Sequence::Single, Sequence::Relay, Sequence::Either] {
+        let mut p = plan();
+        p.sequence = sequence;
+        let mut goal = Objective::new(p.objective);
+        for at in [p.yard, p.deck] {
+            for _ in 0..=HOLD {
+                assert_eq!(
+                    goal.advance_native(&p, Some((1, at)), &[p.deck], || unreachable!())
+                        .unwrap(),
+                    None
+                );
+            }
+        }
+        assert!(goal.secured.is_empty());
+        assert_eq!(goal.held, 0);
+        goal.advance_native(&p, None, &[], || unreachable!())
+            .unwrap();
+        assert!(!goal.complete());
+    }
+}
+
+#[test]
+fn native_sweep_requires_the_upper_level_and_awards_once() {
+    let p = plan();
+    let mut goal = Objective::new(p.objective);
+    let at = |point| Some((1, point));
+    let [x, y, z] = p.deck;
+    for outside in [p.yard, [x + 15.1, y, z], [x, y, z - 1.6]] {
+        goal.advance_native(&p, at(outside), &[], || unreachable!())
+            .unwrap();
+    }
+    assert!(
+        goal.advance_native(&p, at(p.deck), &[], || Err("failed reward".into()))
+            .is_err()
+    );
+    assert!(!goal.complete());
+    assert!(goal.secured.is_empty());
+    assert_eq!(
+        goal.advance_native(&p, at([x - 10., y, z]), &[], || Ok(()))
+            .unwrap(),
+        Some(Zone::Deck)
+    );
+    assert!(goal.complete());
+    assert_eq!(
+        goal.advance_native(&p, at(p.deck), &[], || unreachable!())
+            .unwrap(),
+        None
+    );
+}
+
+#[test]
+fn native_intel_must_reach_the_other_site_on_the_same_living_unit() {
+    for origin in [Zone::Yard, Zone::Deck] {
+        let mut p = plan();
+        p.sequence = Sequence::Relay;
+        p.objective = origin;
+        let mut goal = Objective::new(origin);
+        let source = p.point(origin);
+        let destination = p.point(origin.other());
+        for lost in [None, Some((2, destination))] {
+            assert_eq!(
+                goal.advance_native(&p, Some((1, source)), &[], || unreachable!())
+                    .unwrap(),
+                Some(origin)
+            );
+            assert_eq!(goal.current, origin.other());
+            goal.advance_native(&p, lost, &[], || unreachable!())
+                .unwrap();
+            assert!(goal.secured.is_empty());
+            assert_eq!(goal.current, origin);
+        }
+        goal.advance_native(&p, Some((3, source)), &[], || unreachable!())
+            .unwrap();
+        goal.advance_native(&p, Some((3, p.exit)), &[], || unreachable!())
+            .unwrap();
+        assert_eq!(goal.secured, [origin]);
+        assert_eq!(
+            goal.advance_native(&p, Some((3, destination)), &[], || Ok(()))
+                .unwrap(),
+            Some(origin.other())
+        );
+        assert!(goal.complete());
+        assert_eq!(goal.secured, [origin, origin.other()]);
+    }
+}
+
+#[test]
+fn native_extraction_accepts_either_site_on_arrival_after_clearance() {
+    let mut p = plan();
+    p.sequence = Sequence::Either;
+    for zone in [Zone::Deck, Zone::Yard] {
+        let mut goal = Objective::new(p.objective);
+        goal.advance_native(&p, Some((1, p.exit)), &[], || unreachable!())
+            .unwrap();
+        assert_eq!(
+            goal.advance_native(&p, Some((1, p.point(zone))), &[], || Ok(()))
+                .unwrap(),
+            Some(zone)
+        );
+        assert_eq!(goal.secured, [zone]);
+        assert!(goal.complete());
+    }
+}
+
+#[cfg(feature = "rules")]
+#[test]
+fn native_guidance_follows_the_nearest_survivor_then_the_intel_and_exit() {
+    let mut p = plan();
+    p.sequence = Sequence::Relay;
+    let mut goal = Objective::new(p.objective);
+    let marker = |goal: &Objective, enemies: &[Point]| {
+        let hud = goal.native_guidance(&p, Some(p.deck), enemies);
+        assert!(hud.capture.is_none());
+        let target = hud.targets[0].unwrap();
+        (target.label, target.at)
+    };
+    assert_eq!(marker(&goal, &[p.yard, p.deck]), ("Defender", p.deck));
+    assert_eq!(marker(&goal, &[p.yard]), ("Defender", p.yard));
+    assert_eq!(marker(&goal, &[]), ("Intel", p.deck));
+    goal.advance_native(&p, Some((1, p.deck)), &[], || unreachable!())
+        .unwrap();
+    assert_eq!(marker(&goal, &[]), ("Yard", p.yard));
+    goal.advance_native(&p, Some((1, p.yard)), &[], || Ok(()))
+        .unwrap();
+    assert_eq!(marker(&goal, &[]), ("Exit", p.exit));
+}

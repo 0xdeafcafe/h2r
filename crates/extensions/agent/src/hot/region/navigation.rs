@@ -277,13 +277,17 @@ fn bind(
     let below = sample(4, below)?;
     let [ramp, landing] = incursion::posts(&q);
     let crew = sample(2, ramp)?;
-    let defender = sample(3, landing)?;
-    if hulls
-        .iter()
-        .any(|h| incursion::obscures_posts(&h.planes, [crew, defender]))
-    {
-        return Err("blocked native post sightline".into());
+    let mut posts = incursion::defenders(landing);
+    for post in &mut posts {
+        *post = sample(3, *post)?;
+        if hulls
+            .iter()
+            .any(|h| incursion::obscures_posts(&h.planes, [crew, *post]))
+        {
+            return Err("blocked native post sightline".into());
+        }
     }
+    let defender = posts[0];
     Ok((
         Walk {
             index: req.index,
@@ -555,9 +559,9 @@ mod tests {
         assert_eq!(before, after);
         assert!((after.start[2] - 4.051).abs() < EPS && (after.deck[2] - 7.518).abs() < EPS);
         assert!((after.below[2] - 4.03).abs() < EPS);
-        assert_eq!(after.crew[..2], [319., 23.]);
-        assert!((after.crew[2] - 6.625).abs() < EPS);
-        assert_eq!(after.defender, [330., 23., 7.5]);
+        assert_eq!(after.crew[..2], [323.5, 23.]);
+        assert!((after.crew[2] - 7.0625).abs() < EPS);
+        assert_eq!(after.defender, [338., 23., 7.5]);
         assert!(
             hulls
                 .iter()
@@ -566,7 +570,13 @@ mod tests {
         // A thin unbound plate can pass walking clearance but cannot
         // replace a measured post on the ramp.
         let mut plated = hulls.clone();
-        plated[0] = slab(318.9, 319.1, 6.66, 6.66);
+        plated[0] = slab(323.4, 323.6, 7.1, 7.1);
+        assert!(
+            bind(req, flight, &ground, &plated, &names)
+                .unwrap_err()
+                .contains("unbound flight hit")
+        );
+        plated[0] = slab(331.9, 332.1, 7.55, 7.55);
         assert!(
             bind(req, flight, &ground, &plated, &names)
                 .unwrap_err()

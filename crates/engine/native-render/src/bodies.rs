@@ -144,7 +144,8 @@ mod published {
     #[derive(Clone, Default)]
     pub struct Formation {
         /// Model index, vertex range, channel (1..=4 for jambs, 5..=8
-        /// for their removable faces, 9 for canvas, 10 for shade mesh).
+        /// for their removable faces, 9 for canvas, 10 for shade mesh,
+        /// 11 for natural terrain with a second texture projection).
         pub spans: Arc<[(usize, std::ops::Range<usize>, u8)]>,
         /// The pieces a paint-in draws, a run of vertices each.
         pub keys: Arc<[RevealKeys]>,

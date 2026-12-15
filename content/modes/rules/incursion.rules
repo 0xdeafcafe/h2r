@@ -15,10 +15,10 @@ settings {
     starting_weapon = battle_rifle
 }
 
-enum Objective { Director, Single, Relay, Either }
+enum Objective { Director, Sweep, Recover, Extract }
 enum Exit { Director, Tunnels, Passes }
 
-option objectives: Objective = Objective.Director "Objectives" "Hold one point, take two in order, or choose either point. Director varies the task."
+option objectives: Objective = Objective.Director "Objectives" "Clear the deck, recover and deliver intel, or reach either extraction point. Director varies the task."
 option exits: Exit = Exit.Director "Exits" "Travel through tunnels or open passes. Director chooses at each crossing."
 
 on round_start {

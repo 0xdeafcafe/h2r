@@ -342,7 +342,8 @@ const STATE_AT_ONCE: u32 = 0x0500_00cb;
 /// name for the block and the answer is the block's state. `entry` is the
 /// entry `ESP` of a guest call: retail's `10f630` writes the state into
 /// its argument slot `E+4` and the overlay `A+7c` into its kept word
-/// `E-4`, and the kernel writes both.
+/// `E-4` (both none when the names are not live), and the kernel writes
+/// both.
 pub async fn default_name<H: Callout>(h: &mut H, entry: Option<u32>, unit: Datum, byte: u8, arg: u8) -> u32 {
     let body = h.body(unit);
     let state = h.read_u32(body.wrapping_add(0x14c));
@@ -359,6 +360,11 @@ pub async fn default_name<H: Callout>(h: &mut H, entry: Option<u32>, unit: Datum
     }
     let a = anim_block(h, body);
     if h.read_u32(a.wrapping_add(0x68)) == NONE || h.read_u32(a) == NONE || h.read_u16(a.wrapping_add(6)) == 0xffff {
+        // `10f673`: both words none.
+        if let Some(e) = entry {
+            h.write_u32(e.wrapping_add(4), NONE);
+            h.write_u32(e.wrapping_sub(4), NONE);
+        }
         return name;
     }
     let (current, overlay) = (h.read_u32(a.wrapping_add(0x70)), h.read_u32(a.wrapping_add(0x7c)));

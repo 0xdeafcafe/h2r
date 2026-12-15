@@ -16,14 +16,14 @@ pub(super) struct Intent {
 
 impl Intent {
     // The region's standing sweep covers the entire landing centreline
-    // (x + 104 through x + 117). Start at x + 106 and stop at x + 112,
-    // clear of the control at x + 116. No client-supplied extra coordinates.
+    // (x + 104 through x + 117). Guard the control first, then its approach.
+    // Mirrors pathfind::incursion::defenders. No client-supplied extra posts.
     fn post(self, i: usize) -> Point {
         if i == 0 {
             return self.start;
         }
         let [x, y, z] = self.deck;
-        [x + 3. * (i - 1) as f32, y, z]
+        [x - 3. * (i - 1) as f32, y, z]
     }
 
     pub fn check(self, p: &Plan) -> Result<(), RpcError> {
@@ -44,8 +44,8 @@ impl Intent {
         if ![23., 34.].contains(&y.abs())
             || p.yard != [x + 96., 0., 4.]
             || p.deck != [x + 116., y, 7.5]
-            || !close(self.start, [x + 95., y, 6.625])
-            || !close(self.deck, [x + 106., y, 7.5])
+            || !close(self.start, [x + 99.5, y, 7.0625])
+            || !close(self.deck, [x + 114., y, 7.5])
             || p.to_deck
                 != [
                     p.yard,
@@ -143,6 +143,12 @@ impl Member {
     }
 }
 
+// The Open palette reserves row zero. A Marine leads the player side,
+// a campaign Elite leads the opposition, and the remaining posts are Grunts.
+fn class_row(i: usize) -> u16 {
+    1 + i.min(2) as u16
+}
+
 impl Roster {
     fn sample(
         &mut self,
@@ -170,7 +176,6 @@ impl Roster {
         {
             return Err("native placement did not supply all requested squads".into());
         }
-        let crew = &self.members[0];
         let away = if home == 0 { 1 } else { 0 };
         for (i, (member, slot)) in self.members.iter().zip(slots(index)).enumerate() {
             if self.attempted[i] != (slot, member.squad)
@@ -178,10 +183,11 @@ impl Roster {
                 || member.role != (if i == 0 { "crew" } else { "defender" })
                 || member.team != (if i == 0 { home } else { away })
                 || member.opposed_to_player != (i != 0)
-                || member.class_row != crew.class_row
-                || member.character != crew.character
+                || member.class_row != class_row(i)
+                || member.character == u16::MAX
                 || self.members[..i].iter().any(|other| {
-                    member.squad == other.squad
+                    (member.class_row == other.class_row) != (member.character == other.character)
+                        || member.squad == other.squad
                         || member.actor as u16 == other.actor as u16
                         || member.unit as u16 == other.unit as u16
                 })
@@ -486,9 +492,16 @@ impl Retirement {
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Work {
+    Place,
+    Orders,
+    Erase,
+}
+
 struct Ticket {
     call: PendingCall,
-    cleanup: bool,
+    work: Work,
 }
 
 pub(super) struct Native {
@@ -500,6 +513,16 @@ pub(super) struct Native {
 }
 
 impl Native {
+    pub fn defenders(&self) -> Vec<Point> {
+        self.job
+            .roster()
+            .members
+            .iter()
+            .filter(|m| m.alive && m.opposed_to_player)
+            .map(|m| m.position)
+            .collect()
+    }
+
     pub fn start(
         ctx: &mut GameCtx<'_>,
         p: &Plan,
@@ -520,7 +543,7 @@ impl Native {
             owned: Arc::default(),
         };
         job.binding().map_err(unavailable)?;
-        let pending = Self::queue(calls, job.clone(), false).map_err(unavailable)?;
+        let pending = Self::queue(calls, job.clone(), Work::Place).map_err(unavailable)?;
         Ok(Self {
             job,
             pending: Some(pending),
@@ -530,16 +553,16 @@ impl Native {
         })
     }
 
-    fn queue(calls: &Shared, job: Job, cleanup: bool) -> Result<Ticket, String> {
+    fn queue(calls: &Shared, job: Job, work: Work) -> Result<Ticket, String> {
         let call = calls::submit_incursion(calls, move |cx: Cx, scratch| {
             let job = job.clone();
             async move {
                 #[cfg(feature = "rules")]
                 {
-                    let result = if cleanup {
-                        job.erase(&cx).await
-                    } else {
-                        job.place(&cx, scratch).await
+                    let result = match work {
+                        Work::Erase => job.erase(&cx).await,
+                        Work::Place => job.place(&cx, scratch).await,
+                        Work::Orders => job.order(&cx).await,
                     };
                     result
                         .map(|_| Value::Null)
@@ -547,12 +570,12 @@ impl Native {
                 }
                 #[cfg(not(feature = "rules"))]
                 {
-                    let _ = (cx, scratch, job, cleanup);
+                    let _ = (cx, scratch, job, work);
                     Err(unavailable("game rules runtime unavailable"))
                 }
             }
         })?;
-        Ok(Ticket { call, cleanup })
+        Ok(Ticket { call, work })
     }
 
     pub fn retry_cleanup(&mut self, m: &dyn GuestMemory) -> Result<(), String> {
@@ -574,13 +597,14 @@ impl Native {
         if !matches!(self.retirement, Retirement::Open) {
             return Ok(());
         }
+        let mut placed = false;
         if let Some(ticket) = &self.pending {
             let Some(result) = ticket.call.outcome() else {
                 return Ok(());
             };
-            let cleanup = ticket.cleanup;
+            let work = ticket.work;
             self.pending = None;
-            if cleanup {
+            if work == Work::Erase {
                 result.map_err(|e| e.message)?;
                 for member in &mut self.job.roster().members {
                     member.alive = false;
@@ -593,12 +617,13 @@ impl Native {
             {
                 return Err(e.message);
             }
+            placed = work == Work::Place;
         }
         if self.job.cancelled.load(Ordering::Acquire) {
             if self.job.roster().attempted.is_empty() {
                 self.retirement = Retirement::Confirmed;
             } else {
-                self.pending = Some(Self::queue(calls, self.job.clone(), true)?);
+                self.pending = Some(Self::queue(calls, self.job.clone(), Work::Erase)?);
             }
             return Ok(());
         }
@@ -606,6 +631,12 @@ impl Native {
         #[cfg(feature = "rules")]
         runtime::active(m)?;
         self.job.sample(m)?;
+        // Freeze the verified placement before any order can move a member.
+        // Stop drains the order call before attempting guarded cleanup.
+        if placed {
+            self.pending = Some(Self::queue(calls, self.job.clone(), Work::Orders)?);
+            return Ok(());
+        }
         self.activated = true;
         Ok(())
     }
@@ -627,7 +658,7 @@ impl Native {
         let members = &roster.members;
         json!({"phase":phase,"commit":self.commit(),"generation":self.job.intent.generation,
             "placement":roster.placement.as_ref(),
-            "mobile":false,"actors":members,"retired":self.retired(),
+            "mobile":false,"area_orders":self.activated,"actors":members,"retired":self.retired(),
             "alive":members.iter().filter(|a|a.alive && !self.retired()).count(),
             "error":error})
     }
@@ -647,7 +678,7 @@ mod tests {
     fn plan() -> Plan {
         let y = 23.0_f32;
         serde_json::from_value(json!({"epoch":5,"index":1,"traversal":true,"squad_size":1,
-            "native":{"commit":4,"generation":1,"start":[319,y,6.625],"deck":[330,y,7.5]},
+            "native":{"commit":4,"generation":1,"start":[323.5,y,7.0625],"deck":[338,y,7.5]},
             "yard":[320,0,4],"deck":[340,y,7.5],"exit":[480,0,4],
             "target":"yard","objective":"deck",
             "to_deck":[[320,0,4],[300,y*0.4,4],[286,y,4],[292,y,4],[328,y,7.5],[340,y,7.5]]
@@ -741,7 +772,10 @@ mod tests {
             actor.set_squad(&mut m, 7 + i as u32).unwrap();
             actor.set_team(&mut m, i16::from(team)).unwrap();
             actor
-                .set_character(&mut m, Some(DatumHandle(0x9000_0002)))
+                .set_character(
+                    &mut m,
+                    Some(DatumHandle(0x9000_0001 + u32::from(class_row(i)))),
+                )
                 .unwrap();
             let unit = body.as_unit();
             unit.set(&mut m, Unit::ACTOR, Datum(id.raw())).unwrap();
@@ -758,6 +792,8 @@ mod tests {
                 slot: i as u8,
                 team,
                 opposed_to_player: i != 0,
+                class_row: class_row(i),
+                character: 1 + class_row(i),
                 ..member()
             }
         });
@@ -774,8 +810,9 @@ mod tests {
             members: members.to_vec(),
             placement: None,
         };
-        assert_eq!(intent.post(2), [333., 23., 7.5]);
-        assert_eq!(intent.post(3), [336., 23., 7.5]);
+        assert!(distance2(intent.post(1), plan().deck) < CAPTURE_RADIUS.powi(2));
+        assert_eq!(intent.post(2), [335., 23., 7.5]);
+        assert_eq!(intent.post(3), [332., 23., 7.5]);
         assert!(roster.verify_placement(1, 0, 2).is_err());
         roster.members[3].actor = members[2].actor ^ 0x10000;
         assert!(roster.verify_placement(1, 0, 3).is_err());
@@ -787,7 +824,7 @@ mod tests {
         // Both within one unit of their assigned posts, but crowded together.
         let middle = Object::at(0x3_2000);
         middle.set(&mut m, Object::POSITION, [334., 23., 7.5]).unwrap();
-        last.set(&mut m, Object::POSITION, [335., 23., 7.5]).unwrap();
+        last.set(&mut m, Object::POSITION, [333., 23., 7.5]).unwrap();
         assert!(roster.sample(&m, intent, 1, 0, 3).is_err());
         assert!(roster.placement.is_none());
         middle.set(&mut m, Object::POSITION, intent.post(2)).unwrap();
@@ -822,6 +859,12 @@ mod tests {
             placement: None,
         };
         roster.verify_placement(1, 0, 1).unwrap();
+        roster.members[1].character = pair[0].character;
+        assert!(roster.verify_placement(1, 0, 1).is_err());
+        roster.members[1] = pair[1].clone();
+        roster.members[1].class_row = 0;
+        assert!(roster.verify_placement(1, 0, 1).is_err());
+        roster.members[1] = pair[1].clone();
         assert!(roster.verify_placement(2, 0, 1).is_err());
         assert!(roster.verify_placement(1, 1, 1).is_err());
         roster.members[1].actor = pair[0].actor;

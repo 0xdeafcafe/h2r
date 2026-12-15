@@ -9,7 +9,7 @@ fn menu_constrains_candidates_before_ranking_and_preserves_the_terminal() {
         let menu = MenuOptions::try_from(bits).unwrap();
         let mut history = Vec::new();
         for slot in 1..=MAX_INDEX {
-            let (plan, receipt) = propose_with_menu(42, slot, NEUTRAL, &history, 0, menu);
+            let (plan, receipt) = propose_with_menu(42, slot, NEUTRAL, &history, 0, menu, None);
             let scores: Output = serde_json::from_value(receipt["head_scores"].clone()).unwrap();
             let raw = decode(&scores, slot, receipt["cover_prior"].as_f64());
             let mut expected = raw.clone();
@@ -309,4 +309,22 @@ fn proposal_exposes_the_raw_and_effective_exit_scores() {
         changed += usize::from((raw > 0.) != (effective > 0.));
     }
     assert!(changed > 0 && changed < 256);
+}
+
+#[test]
+fn contrast_rewards_a_change_of_scale_and_respects_forced_tasks() {
+    let compact = Design::default();
+    let wide = Design {
+        scale: Scale::Wide,
+        ..compact
+    };
+    assert_eq!(contrast(&wide, &[]), 0.);
+    assert_eq!(contrast(&compact, &[compact]), 0.);
+    assert!(contrast(&wide, &[compact]) > 0.);
+    assert!(contrast(&wide, &[compact, compact]) > contrast(&wide, &[compact]));
+    let menu = MenuOptions::try_from(2).unwrap();
+    let (plan, receipt) =
+        propose_with_menu(42, 2, NEUTRAL, &[wide], 0, menu, Some(Sequence::Relay));
+    assert_eq!(plan.sequence, Sequence::Relay);
+    assert_eq!(receipt["previous_task"], "relay");
 }

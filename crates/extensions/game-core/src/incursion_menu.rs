@@ -106,7 +106,7 @@ const UNAVAILABLE: &str = "This session cannot launch Incursion. Open the game w
 const STARTING: &str = "Incursion  |  Preparing your expedition...";
 
 fn expedition_summary(bits: u32) -> String {
-    let task = ["Varied objectives", "Hold one point", "Take both in order", "Choose either point"][(bits & 3) as usize];
+    let task = ["Varied objectives", "Sweep the deck", "Recover intel", "Extract at either point"][(bits & 3) as usize];
     let route = match bits >> 2 {
         0 => "Varied exits",
         1 => "Tunnels",
@@ -309,8 +309,8 @@ mod tests {
         let bytes = selected(&record).unwrap();
         let v = GameVariant::from_bytes(&bytes).unwrap();
         assert_eq!(v.ext().script.options, 11);
-        assert!(expedition_summary(11).contains("Choose either point  |  Open passes"));
-        assert!(expedition_summary(6).contains("Take both in order  |  Tunnels"));
+        assert!(expedition_summary(11).contains("Extract at either point  |  Open passes"));
+        assert!(expedition_summary(6).contains("Recover intel  |  Tunnels"));
         assert!(expedition_summary(0).contains("Solo offline"));
         assert!(v.ext().day_night);
         assert_eq!(record.bytes(), &bytes);
