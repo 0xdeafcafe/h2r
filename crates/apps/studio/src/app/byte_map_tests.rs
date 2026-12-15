@@ -194,8 +194,7 @@ fn writes_go_through_the_tag_editor_and_undo() {
     let m = ByteMap::build(app.shown_tags(), tag);
     assert_eq!(write_label(&m, WEAP + 6), "mode (bytes)");
     assert_eq!(write_label(&m, WEAP + 0x30), "bytes +0x30");
-    assert_eq!(refusal(app.shown_tags(), tag, false), None);
-    assert!(refusal(app.shown_tags(), tag, true).is_some());
+    assert_eq!(refusal(app.shown_tags(), tag), None);
 
     app.dispatch(Action::Tag(write(tag, WEAP + 6, vec![0x10], write_label(&m, WEAP + 6), Some(7))));
     app.dispatch(Action::Tag(write(tag, WEAP + 6, vec![0x01], write_label(&m, WEAP + 6), Some(7))));

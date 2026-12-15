@@ -642,20 +642,17 @@ fn bytes(app: &mut App, p: &P) -> Reply {
 fn reset(app: &mut App, p: &P) -> Reply {
     let tag = resolve(app, p)?;
     let path = p.str("path")?;
-    if app.browsing().is_some() {
-        return Err(err(code::REFUSED, "a browsed map's tags are shown, not edited"));
-    }
     if app.session.scenario().is_some_and(|s| s.tag == tag) {
         return Err(err(code::REFUSED, "the scenario's fields are the Scenario tool's"));
     }
-    let action = tag_api::reset(&app.tags, tag, path)
+    let action = tag_api::reset(app.shown_tags(), tag, path)
         .map_err(|e| err(code::INVALID_PARAMS, format!("{path}: {e}")))?;
     if let Some(action) = action {
         perform(app, action)?;
     }
-    let (at, _, f) = tag_api::resolve(&app.tags, tag, path)
+    let (at, _, f) = tag_api::resolve(app.shown_tags(), tag, path)
         .map_err(|e| err(code::REFUSED, e))?;
-    Ok(json!({ "value": tag_api::value(&app.tags, tag, at, &f) }))
+    Ok(json!({ "value": tag_api::value(app.shown_tags(), tag, at, &f) }))
 }
 
 const ELEMENTS: MethodDef = def(
@@ -939,10 +936,7 @@ fn reference(app: &mut App, p: &P) -> Reply {
     let clear = p.bool("clear")?;
     let mut cleared = None;
     if clear {
-        if app.browsing().is_some() {
-            return Err(err(code::REFUSED, "a browsed map's tags are shown, not edited"));
-        }
-        let action = panel::reference::clear_action(&app.tags, tag, path)
+        let action = panel::reference::clear_action(app.shown_tags(), tag, path)
             .map_err(|e| err(code::REFUSED, format!("{path}: {e}")))?;
         cleared = Some(action.is_some());
         if let Some(action) = action {
@@ -1156,8 +1150,8 @@ impl Provider for TagFields {
             Ok(id) => id,
             Err(e) => return Some(Err(e)),
         };
-        // The scenario tag's edits are the Scenario tool's (a browsed
-        // map's tags are not edited at all: the Tags tool says so).
+        // The open map's scenario tag's edits are the Scenario tool's (a
+        // browsed map's scenario is edited here, as its other tags are).
         if method != m::TAG_READ
             && app.browsing().is_none()
             && app.session.scenario().is_some_and(|s| s.tag == id)
@@ -1214,7 +1208,7 @@ impl TagFields {
                 // data another tag holds goes through (tag.owners names them).
                 match p.opt_str("shared")? {
                     None => {}
-                    Some("both") => app.tags.allow_shared(id),
+                    Some("both") => app.shown_tags_mut().allow_shared(id),
                     Some(other) => {
                         return Err(err(code::INVALID_PARAMS, format!("shared: \"both\" edits the data with the tags that share it, not {other:?}")));
                     }
@@ -1224,8 +1218,8 @@ impl TagFields {
                 perform(app, action)?;
                 // A payload answers as its data reference reads: hex.
                 let field = path.strip_suffix(crate::app::field_addr::FieldPath::DATA).unwrap_or(path);
-                let (at, _, f) = tag_api::resolve(&app.tags, id, field).map_err(failed)?;
-                let stored = tag_api::value(&app.tags, id, at, &f);
+                let (at, _, f) = tag_api::resolve(app.shown_tags(), id, field).map_err(failed)?;
+                let stored = tag_api::value(app.shown_tags(), id, at, &f);
                 if angle {
                     return Ok(json!({ "value": panel::row::degrees_json(&stored), "raw": stored, "unit": "degrees", "raw_unit": "radians" }));
                 }
@@ -1290,19 +1284,19 @@ impl TagFields {
 /// The elements the block at `path` has now: its pair's count, not the
 /// length of a read, which stops at `tag_api`'s preview of a long list.
 fn block_count(app: &App, id: TagId, path: &str) -> Option<usize> {
-    let (at, _, f) = tag_api::resolve(&app.tags, id, path).ok()?;
+    let (at, _, f) = tag_api::resolve(app.shown_tags(), id, path).ok()?;
     let Kind::Block(child) = &f.kind else {
         return None;
     };
-    app.tags.block(id, at + f.offset, child).map(|(n, _)| n as usize)
+    app.shown_tags().block(id, at + f.offset, child).map(|(n, _)| n as usize)
 }
 
 /// Run a window command that edits the tag, one undo step; a refusal is
 /// `REFUSED` with its reason and leaves the tags as they were.
 fn act(app: &mut App, action: Action) -> Result<(), agent_proto::RpcError> {
-    let mark = app.tags.undo_len();
+    let (of, mark) = (app.shown_of(), app.shown_tags().undo_len());
     app.perform(action, false).map_err(|r| {
-        app.roll_back_tags(mark);
+        app.roll_back_tags_of(of, mark);
         match r {
             crate::app::Refused::Failed(e) => err(code::REFUSED, e),
             other => refused(other),
@@ -1322,11 +1316,11 @@ pub(super) fn no_target(app: &App) -> Result<(), agent_proto::RpcError> {
 
 /// Applies a Tags tool command the way the window does, with its outcome.
 pub(super) fn perform(app: &mut App, action: crate::app::TagAction) -> Result<(), agent_proto::RpcError> {
-    let mark = app.tags.undo_len();
+    let (of, mark) = (app.shown_of(), app.shown_tags().undo_len());
     app.perform(Action::Tag(action), false).map_err(|r| {
         // A refused command changes nothing: a step it made before the
         // refusal came is taken back.
-        app.roll_back_tags(mark);
+        app.roll_back_tags_of(of, mark);
         match r {
             crate::app::Refused::Failed(e) => err(code::REFUSED, e),
             other => refused(other),
