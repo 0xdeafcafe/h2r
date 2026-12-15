@@ -129,7 +129,7 @@ pub mod addr {
     /// dispatcher.
     pub const TYPE_POSE: u32 = points::OBJECT_TYPE_POSE.base;
     /// `1d9470 (eax blend, ecx out, ebx count; mask, node)`; `ret 8`.
-    pub const BLEND: u32 = points::OBJECT_ANIMATION_BLEND.base;
+    pub const BLEND: u32 = points::OBJECT_ANIMATE_NODE_BLEND.base;
 
     /// The orientation block of an object with none of its own.
     pub const SHARED_ORIENTATIONS: u32 = 0x004d_c2f0;

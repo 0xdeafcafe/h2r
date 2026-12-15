@@ -3196,7 +3196,7 @@ points! { ALL;
     /// The animation block's overlay layers over the orientations.
     OBJECT_ANIMATION_LAYERS @ 0x000b_d970: [fn(object: stack 0, skeleton: stack 1, block: stack 2, mask: stack 3, count: stack 4, out: stack 5) ret 24], Hot; "docs/engine/sim-objects/object-update.md";
     /// The animation block's blend (`+64`) over the orientations, `ebx` the count as a half-word.
-    OBJECT_ANIMATION_BLEND @ 0x001d_9470: [fn(blend: eax, out: ecx, count: ebx, mask: stack 0, node: stack 1) ret 8], Hot; "docs/engine/sim-objects/object-update.md";
+    OBJECT_ANIMATE_NODE_BLEND @ 0x001d_9470: [fn(blend: eax, out: ecx, count: ebx, mask: stack 0, node: stack 1) ret 8], Hot; "docs/engine/sim-objects/object-update.md";
     /// An animation channel's graph entry.
     ANIMATION_CHANNEL_GRAPH @ 0x001c_6440: [fn(channel: ecx) -> eax ret 0], Hot; "docs/engine/engine/pose-callees.md";
     /// The object's motion position (`al` 1 when it gave one).
