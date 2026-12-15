@@ -69,6 +69,17 @@ pub struct Limits {
     /// World units from the request's start within which the smoothing makes waypoints (`2c2060`:
     /// `[0x45e17c]`, `400.0`, the square).
     pub path_reach: u32,
+    /// Records of the path state (`state + 0xb0`, `0x44` bytes each), and slots of its open list: the sector-graph
+    /// search (`2715a0`, `271630`) refuses a record past them (`271630`: `cmp word [state+0xae], 0x400`; `271fd0` and
+    /// the loop's own push: `cmp word [state+0x110b0], 0x400`). Past retail's `0x400` the records, the open list and
+    /// the sector hash are Rust-owned ([`crate::path::state`]); at most `0xffff`, as the header's best word (`+0x90`)
+    /// holds the index.
+    pub path_records: usize,
+    /// The integer cost (ten times the distance walked, plus ten times the distance to the goal) at or past which the
+    /// sector-graph search drops a record (`2713f0`, `271630`: `cmp eax, 0x7fff`). Retail keeps the cost in a signed
+    /// word (a record's `+0x3c`, the open list's key), so `0x7fff` is about 3000 world units; past it the state is
+    /// Rust-owned, as for `path_records`.
+    pub path_cost: i32,
 }
 
 impl Limits {
@@ -97,6 +108,8 @@ impl Limits {
         path_open: 64,
         path_waypoints: 4,
         path_reach: 20,
+        path_records: 0x400,
+        path_cost: 0x7fff,
     };
 
     /// The game's counts: retail's, and a player slot for each slot of the players array
@@ -106,7 +119,10 @@ impl Limits {
     /// The route search is raised where only Rust holds the result: its nodes and open list are a
     /// Rust value per segment (`path::block::Search`), so they are 512 each. The waypoints stay 4: the
     /// path request's answer block in the guest holds 4. The reach stays 20: it shapes where the 4 land,
-    /// and `270d90` cuts the legs at 40 units before the smoothing sees them.
+    /// and `270d90` cuts the legs at 40 units before the smoothing sees them. The path state's records and cost stay
+    /// retail's: every reader of the state is a Rust port (`path::state`), but a search past them is proven only by
+    /// unit tests, not by the differentials or a play test, and the guest block is what the lifted `272020` and
+    /// `272810` read through the pointers the ports pass.
     pub const GAME: Self = Self {
         player_slots: sim_players::PLAYER_CAPACITY,
         perception_per_tick: u32::MAX,

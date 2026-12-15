@@ -1,5 +1,5 @@
 //! Differential cases for `path::build2`: the path state's setup (`271300`, `2713c0`, `2713f0`), the best record for a
-//! key (`270750`) and the search (`2715a0`, `271630`) over the lifted callees.
+//! key (`270750`), the search (`2715a0`, `271630`) over the lifted callees, and the record at a sector (`272700`).
 //!
 //! The state, the pathfinding element and the out blocks are guest memory a case seeds ([`Fixture::raw`]); the level is
 //! one square sector, as in `search.rs`. Every point carries the sector word `0xffff` (none), so no frame is used.
@@ -312,7 +312,49 @@ pub fn cases() -> Vec<Case> {
         sim_ai::case!(0x2715a0, "no first record: the counter wraps to 0", seed: wrapping, args: search_args(), compare: [Ret, Raw]),
         sim_ai::case!(0x271630, "an open list of one entry has nothing to expand", seed: start_masked, args: loop_args(), compare: [Ret, Raw]),
         sim_ai::case!(0x271630, "a popped record at the goal's sector is the best", seed: reaches_goal, args: loop_args(), compare: [Ret, Raw]),
+        sim_ai::case!(0x272700, "a sector's record in its own slot", seed: plain, args: record_args(0x42), compare: [Ret, Raw]),
+        sim_ai::case!(0x272700, "no record for the sector", seed: plain, args: record_args(0x43), compare: [Ret, Raw]),
+        sim_ai::case!(0x272700, "an empty hash", seed: none, args: record_args(0x41), compare: [Ret, Raw]),
+        sim_ai::case!(0x272700, "a shared bucket: the next slot", seed: shared_bucket, args: record_args(0x241), compare: [Ret, Raw]),
+        sim_ai::case!(0x272700, "a shared bucket, no record: the probe stops at none", seed: shared_bucket, args: record_args(0x441), compare: [Ret, Raw]),
+        sim_ai::case!(0x272700, "the probe wraps from the last slot to the first", seed: wrapping_probe, args: record_args(0x11ff), compare: [Ret, Raw]),
     ]
+}
+
+/// `272700`'s registers: `edx` the state, `esi` the sector.
+fn record_args(sector: u32) -> Args {
+    Args::none().with_reg(Reg::Edx, STATE).with_reg(Reg::Esi, sector)
+}
+
+/// The hash laid over the state's: every slot none but `slots`, each (slot, record).
+fn hash(f: &mut Fixture, slots: &[(usize, u16)]) {
+    let mut h = Block::new(STATE + 0x120b6, 0x2000);
+    for i in 0..0x1000 {
+        h.u16(2 * i, NONE);
+    }
+    for &(slot, record) in slots {
+        h.u16(2 * slot, record);
+    }
+    h.put(f);
+}
+
+/// Records at sectors 0x41 and 0x241, which share the bucket at slot 0x208: the second takes slot 0x209.
+fn shared_bucket(f: &mut Fixture) {
+    let mut rs = chain();
+    rs[1].sector = 0x241;
+    state(f, &rs, false, None);
+    hash(f, &[(0x208, 0), (0x209, 1)]);
+}
+
+/// Eight records fill the bucket of sector 0x1ff (slots 0xff8 to 0xfff) and a ninth at sector 0x11ff, whose bucket
+/// that is, wraps to slot 0.
+fn wrapping_probe(f: &mut Fixture) {
+    let rs: Vec<Record> = (0..9u32)
+        .map(|k| Record { prev: NONE, next: NONE, sector: if k < 8 { 0x1ff + 0x200 * k } else { 0x11ff }, point: [k as f32, 0.0, 0.0], step: 0.5, cost: 1.0 })
+        .collect();
+    state(f, &rs, false, None);
+    let slots: Vec<(usize, u16)> = (0..9).map(|k| (if k < 8 { 0xff8 + k } else { 0 }, k as u16)).collect();
+    hash(f, &slots);
 }
 
 fn counting(f: &mut Fixture) {

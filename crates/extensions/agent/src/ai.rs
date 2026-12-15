@@ -184,7 +184,7 @@ pub fn install(agent: &Agent) {
                     RpcError::new(code::UNAVAILABLE, format!("reading AI at {:#x}", e.addr))
                 })
         })?;
-        Ok(json!({ "at": ctx.at, "globals": globals, "actors": actors, "path_search": path_search(sim_ai::stats::path_search()) }))
+        Ok(json!({ "at": ctx.at, "globals": globals, "actors": actors, "path_search": path_search(sim_ai::stats::path_search()), "path_state": path_state(sim_ai::stats::path_state()) }))
     });
 }
 
@@ -199,6 +199,22 @@ fn path_search(s: sim_ai::stats::PathSearch) -> Value {
         "past_retail_nodes": s.past_retail_nodes,
         "past_retail_open": s.past_retail_open,
         "limits": { "nodes": l.path_nodes, "open": l.path_open, "waypoints": l.path_waypoints, "reach": l.path_reach },
+    })
+}
+
+/// The sector-graph search's counts since the process started (`sim_ai::stats::path_state`): how often the path state
+/// refused a record, dropped an open-list push or a record for its cost, and how often a search went past retail's
+/// `0x400` records or `0x7fff` cost.
+fn path_state(s: sim_ai::stats::PathState) -> Value {
+    let l = sim_ai::Limits::default();
+    json!({
+        "searches": s.searches,
+        "full_records": s.full_records,
+        "full_open": s.full_open,
+        "cost_drops": s.cost_drops,
+        "past_retail_records": s.past_retail_records,
+        "past_retail_cost": s.past_retail_cost,
+        "limits": { "records": l.path_records, "cost": l.path_cost },
     })
 }
 
@@ -277,6 +293,15 @@ mod tests {
         assert_eq!((v["searches"].as_u64(), v["full_nodes"].as_u64(), v["past_retail_nodes"].as_u64()), (Some(9), Some(2), Some(3)));
         assert_eq!(v["limits"]["nodes"], sim_ai::Limits::GAME.path_nodes);
         assert_eq!(v["limits"]["waypoints"], 4);
+    }
+
+    #[test]
+    fn reports_the_path_states_counts_and_the_games_limits() {
+        let s = sim_ai::stats::PathState { searches: 5, full_records: 1, full_open: 0, cost_drops: 2, past_retail_records: 0, past_retail_cost: 0 };
+        let v = path_state(s);
+        assert_eq!((v["searches"].as_u64(), v["full_records"].as_u64(), v["cost_drops"].as_u64()), (Some(5), Some(1), Some(2)));
+        assert_eq!(v["limits"]["records"], 0x400);
+        assert_eq!(v["limits"]["cost"], 0x7fff);
     }
 
     #[test]

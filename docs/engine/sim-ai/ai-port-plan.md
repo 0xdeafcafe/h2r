@@ -471,11 +471,12 @@ vertex are `SmoothLimits`.
 
 The head is `path/head.rs`: `270930` (`f270930`), `270d90`, `26f3f0` and `270400`, which only `270930`
 reaches. `path/region.rs` binds `Gate`, `Cut`, `RouteCut` and `SmoothCut` to the `x::path` wrappers
-(`1fa6b0`, `26ccb0`, `26c590`, `26c4e0`, `2104b0`, `210690`, `272700`, `270240`, `26d100`;
-`322bd8` is `fp::acos`) and reads the pathfinding element, path state and actor from guest memory. The one
-`replaces_guest` entry is `270930` (`AI_PATH_REQUEST`, `path::search::ENTRIES`, installed by
-`sim_bridge::sim_ai_entries`): play runs the Rust head, smoothing and route search, and the other three leave
-the lift with it. Its differential cases (`tests/differential/path/search.rs`, `objects.rs`) run the lifted
+(`1fa6b0`, `26ccb0`, `26c590`, `26c4e0`, `2104b0`, `210690`, `270240`, `26d100`;
+`322bd8` is `fp::acos`) and reads the pathfinding element and actor from guest memory, and the path state
+through `path::state` ([path-state.md](path-state.md)). Its `replaces_guest` entry is `270930` (`AI_PATH_REQUEST`,
+`path::search::ENTRIES`, installed by `sim_bridge::sim_ai_entries`): play runs the Rust head, smoothing and route
+search, and the other three leave the lift with it. The sector-graph search that fills the state and its readers
+(`2715a0`, `271630`, `270750`, `270640`, `272700`, `271fd0`, `271ef0`) are entries too. Its differential cases (`tests/differential/path/search.rs`, `objects.rs`) run the lifted
 body and the port over seeded path states, pathfinding elements and objects at `Limits::RETAIL`. The head
 takes its counts from `cx.ai.limits` (the game's store is built at `Limits::GAME`, "Fixed counts"). Named gaps,
 logged once: the request's cache (`state+0x50`), a path record naming a negative leg (`270d90`), and a
@@ -625,20 +626,22 @@ read by hand):
 | `path_nodes`, `path_open` | 64, 64 | none: a Rust value per segment (`path::block::Search`) | `2c3680` (`cmp word [block+0x2a], 0x40`, `cmp word [block+0xd2c], 0x40`); `2c41b0`'s chain (`cmp dx, 0x40`) is held to `path_nodes`; the request cache's four search blocks (`+0x15be4`, `0xdb0` bytes each, a named gap) | ported (`path::block`); `GAME`: 512 each |
 | `path_waypoints` | 4 | | `2c2060` (`cmp bx, 4`), `2c41b0` (`cmp word [a6], 4`); the answer block `270930` writes: 4 of `0x1c` at `+0x30`, count byte `+0x2d`, read by its caller `1f8a70` | ported; held at 4 by the answer block (`path::head::ANSWER_WAYPOINTS`) |
 | `path_reach` | 20 | | `2c2060` (`[0x45e17c]`, `400.0`, the square) | ported; `GAME` keeps 20: `270d90` cuts the legs at 40 units first |
+| `path_records` | `0x400` | the path state (`state+0xb0`, `0x44` bytes; a scratch-pool buffer) | `271630` (`cmp word [state+0xae], 0x400`), `271fd0` and `271630`'s push (`cmp word [state+0x110b0], 0x400`) | ported (`path::state`, [path-state.md](path-state.md)); past `0x400` the records, open list and hash are Rust-owned. `GAME` keeps `0x400` |
+| `path_cost` | `0x7fff` | a record's `+0x3c` and the open list's key (signed words) | `2713f0`, `271630` (`cmp eax, 0x7fff`) | ported; past `0x7fff` the state is Rust-owned. `GAME` keeps `0x7fff` |
 
 `Limits::GAME` is the game's (`Limits::default()`, `Ai::default()`, so `guest::AI`); `Limits::RETAIL` is the
-differentials' (`Ai::new()`, `case::Fixture`). They differ only in `path_nodes` and `path_open`: a search
+differentials' (`Ai::new()`, `case::Fixture`). Their route searches differ only in `path_nodes` and `path_open`: a search
 that fits in 64 of each is the same search at either. `sim_ai::stats::path_search` counts the searches, those
 that filled the block or the open list, and those that went past retail's 64; the agent's `world.ai` reports
-it as `path_search`.
+it as `path_search`. `sim_ai::stats::path_state` counts the sector-graph searches the same way against
+`path_records` and `path_cost` (`world.ai`'s `path_state`).
 
 Guest records that still pin a path count, whatever `Limits` says:
 
 | Record | Count | Readers |
 |---|---|---|
 | the answer block of `270930` (the actor's stored path) | 4 waypoints, a byte count | `1f8a70` (lifted) and the movement code it hands the block to |
-| the path state's records (`state+0xb0`, `0x44` bytes, count `+0xae`) | `0x400` records | `271630` and `2715a0` (ported, `path::build2`, called from `props::second`), `270d90` (`path::head`), `272700` (lifted, `x::path`) |
-| the path state's open list (`+0x110b0`) and sector hash (`+0x120b6`, 4096 words) | the heap's slots, 4096 buckets; a record's integer cost under `0x7fff` | `271630`, `271ef0` and `271fd0` (lifted, `x::path_build`) |
+| the path state's records, open list and sector hash (`state+0xb0`, `+0x110b0`, `+0x120b6`) | `Limits::path_records` and `path_cost`; the guest block at retail's, Rust-owned past them | every reader and writer is a port or an entry ([path-state.md](path-state.md)); the lifted `272020`, `272810`, `26c4e0`, `210be0` and `26f3f0`'s callees read a record through the address a port passes |
 | the request's cache (`state+0x50`, `+0x147b4` discs and `+0x15be4` search blocks, four slots) | 4 segments, 64 discs, 64 nodes | a named gap: the port plans as if there is none |
 | sector numbers | `u16` (`-1` none) in the pathfinding element's links, the path state (`+0x20`, a record's `+0x24`) and each waypoint's `+0x18` | every reader of the element and the state; the Rust side keeps them `i16` |
 
