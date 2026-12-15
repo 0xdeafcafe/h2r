@@ -44,12 +44,24 @@ and the map has no saved hour, sun direction or schedule. It starts at
 14:00, reaches 18:00 after two game minutes, midnight after five and
 06:00 after eight. A full day takes twelve game minutes.
 
+Solo Split Screen reads the lobby's Day-night choice from
+`game_core::incursion_menu::local_day_night` when the first Incursion
+BSP loads, before the player roster is ready. The private loopback host
+reads the active variant. The lobby choice has no effect on other maps.
+
+In private Incursion the Warthog's front lamps and projected beam follow
+driver power once the sky reaches 55% night. Below 35% night, or when
+the clock stops controlling the sun, the original flashlight setting
+applies again. The gap keeps the lights steady through twilight.
+The host changes only the Warthog's headlight function in
+`crates/extensions/game/src/agent_methods/incursion/headlights.rs`.
+
 Pausing holds the clock. Each new destination shares the same clock.
 **Map default** keeps the original sun or the saved environment. A saved fixed hour,
 dragged sun, cycle or script takes precedence in Incursion even with
 the option on.
 
-The first BSP load passes the active variant's decision from
+The first BSP load passes the match clock choice from
 `game_render::sky_light_package::ensure` to
 `level_light::sky_light_package::ensure_for_level`. Its `match_start`
 sets the clock once per map load and preserves sky bodies, sun strength

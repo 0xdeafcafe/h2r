@@ -31,17 +31,10 @@ const VENDORS: [(&str, DeviceMark, &str, &[usize]); 3] = [
 const ART: [f32; 2] = [38.0, 26.0];
 
 impl Panel {
-    /// The list; the index of a row clicked. True in the second place when
-    /// Refresh was pressed.
-    pub(super) fn rail(&mut self, ui: &Ui, app: &App, fonts: &Fonts) -> (Option<usize>, bool) {
+    /// The list under the page's head (Refresh is the head's); the index of
+    /// a row clicked.
+    pub(super) fn rail(&mut self, ui: &Ui, app: &App, fonts: &Fonts) -> Option<usize> {
         let scanning = app.device_build.scan.scanning();
-        let mut head = drawer::head(ui, "Devices", None);
-        let refresh = head
-            .actions(&[drawer::Act::button("Refresh", "device-refresh", theme::ButtonKind::Ghost)
-                .off(scanning.then_some("Looking for devices"))
-                .tip("Look again for paired devices, consoles and game content")])
-            .is_some();
-        head.end();
         let mut pick = None;
         for (vendor, mark, owner, rows) in VENDORS {
             vendor_head(ui, fonts, vendor, mark, owner);
@@ -55,7 +48,7 @@ impl Panel {
             ui.dummy([0.0, 4.0]);
             controls::readout(ui, "Looking for devices…", None);
         }
-        (pick, refresh)
+        pick
     }
 
     fn rail_row(&self, ui: &Ui, app: &App, fonts: &Fonts, i: usize) -> bool {

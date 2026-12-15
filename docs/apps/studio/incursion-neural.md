@@ -21,7 +21,7 @@ the rating.
 Holding a key or voting the same way twice adds no extra vote.
 The arrows retain their normal function in menus and text entry.
 
-The private companion reports the starting canyon, a committed destination
+The private companion reports the starting area, a committed destination
 or a confirmed patrol warning. Hidden plans and individual gate cuts leave
 the target unchanged. A vote rates the latest reported action even after
 backtracking. Feedback stays local and does not change play or train a model.
@@ -42,7 +42,7 @@ Losing the carrier resets the pickup.
 
 Extract accepts either marker after
 clearance. Director selects the task. Exits can require tunnels or open passes after
-destinations 1–3. The starting canyon and terminal remain unchanged.
+destinations 1–3. These options apply only to destinations.
 
 Studio applies these choices before comparing candidate routes and to
 each checked reserve. A forced neural tunnel uses the same proposal's
@@ -69,17 +69,18 @@ runs captures and rewards. Studio opens the earned gates.
 
 Native play also requires `incursion.status.native_ready`. Check
 `native_refusal` if unavailable. The portal opens first. A living player
-within 42 world units horizontally of the ally or past its X coordinate
-on either fork activates the encounter.
+on either fork activates the encounter 80 world units before the Marine
+along the route's X axis.
 
-The host checks one ally on the ramp and one to three defenders on the
-upper landing against the walk binding, classes and teams. The first
-defender starts inside the deck control radius. Additional defenders
-cover its approach at five and eight world units from the control.
+The host checks each post against the live floor binding, classes and teams.
+An Elite and two Grunts guard the upper landing, with the Elite inside
+the deck control radius. A second Elite leads a group uphill toward the
+landing from below the Marine on the ramp.
 
-The Director starts with two defenders. Driving at reveal or clearing
-the previous group with the ally alive raises the count to three.
-A player death takes precedence and reduces the next group to one.
+The Director places five defenders for compact layouts and six for wide
+layouts. Driving at reveal or clearing the previous group with the Marine
+alive adds one defender. A player death takes precedence and leaves only
+the three landing guards at the next encounter.
 
 An ally can transfer squads when boarding. The host verifies the seat
 and actor identity, then leaves the receiving squad intact on retirement.
@@ -110,7 +111,7 @@ Owner requests for neural `start` and `compose` require an unsigned 32-bit seed.
 | 2 | Vehicle share of total horizontal travel while driving or walking |
 | 3 | Exploration on foot, reaching 1 at 32 world units |
 | 4 | A [qualified visit](director.md#incursion-api) to the yard |
-| 5 | A qualified visit to the canyon lookout (`rim`) or a destination deck (`deck`) |
+| 5 | A qualified visit to the opening lookout (`rim`) or a destination deck (`deck`) |
 | 6 | A qualified return after leaving a visit area |
 
 `compose` takes 1–4 rows of six numbers in [0, 1], one row per destination.
@@ -130,17 +131,34 @@ foot or a qualified return, just like a deck.
 
 ## How Studio chooses a layout
 
+Before the first player observation, the fitted policy takes a seeded
+draw with neutral travel signals. A compact tunnel gives a facility,
+a wide tunnel a cliff terrace, a compact pass an alpine cut and a wide
+pass a shingle beach. These are terrain and structure profiles using
+the existing materials. The beach has no simulated water.
+
+Studio checks
+the spawn, routes and join before publishing. The opening counts as
+history for the first destination. Later draws use published destinations.
+The offline `opening` report includes the design, scores and rejected tries.
+
 | Policy field | Selection rule per attempt |
 |---|---|
 | `draws` | Draw one whole proposal with no history, otherwise 24. |
 | `layout_repeats` | Prefer the fewest matches among committed destinations. Compare approach, presence of a foot crossing, vault type and exit. Ignore exit for every comparison in slot 4, which ends in a turning court. |
 | `nearest_separation` | Raw distance to the closest previous shaped design, measured as the mean absolute difference across eight shape bytes divided by 255. |
 | `ranking`, `affinity` | Responsive ranking breaks ties on distance, affinity, scale and task history. Affinity combines the player's road choice, driving, exploration, visits and returns with the passage response. Distance and affinity are null without a previous shaped design. |
-| `passage_response` | The portion of affinity that scores the transition between the last exit, the next approach and its outlet. It is zero on the first proposal. |
+| `passage_response` | The portion of affinity that scores the transition between the last exit, the next approach and its outlet. The first proposal uses the opening as its predecessor. |
 
 A scale change adds 0.32 to the score, or 0.95 after two consecutive
 destinations of one scale. Repeating the last published task costs 0.65.
 A forced task applies to all candidates.
+
+After two equal scales, half
+the draws move driving and walking evidence toward neutral, retaining
+one quarter of its strength. The network predicts each complete layout.
+Ranking uses the actual observations. The winning draw records its
+`travel_weight` alongside the original signals.
 
 Compact forks bring the outer bank
 up against the high road. Wide forks lower it to open the view. Both keep
@@ -241,7 +259,7 @@ Neither study changes live selection.
 
 ## How the passage opens
 
-Only four fixed joins can open. The canyon and destinations 1–3 each have
+Only four fixed joins can open. The opening and destinations 1–3 each have
 two front leaves and three solid panels called webs. Other walls cannot
 be excavated. Slot 4 ends in a turning court.
 
@@ -279,7 +297,8 @@ rebuilds a removed panel.
 
 | Evidence | What it establishes |
 |---|---|
-| Offline `journey` row | `index`, `signals`, `plan`, `report`, `policy`, `attempt`, `rejections` and `seam_checked`. The solver checks each join starting at the canyon. If all four attempts fail, the call reports the causes. |
+| Native `capacity` trace row | A [pool snapshot](../../extensions/agent/agent-api-world.md#simpools) at the opening, crew start or refusal and objective completion. Compare map-local drops with changes in process-wide path searches and `render_effects.particles.skipped.capacity`. Renderer totals come from a separate read. Missing renderer data is null. |
+| Offline `journey` row | `index`, `signals`, `plan`, `report`, `policy`, `attempt`, `rejections` and `seam_checked`. The solver checks each join starting at the opening. If all four attempts fail, the call reports the causes. |
 | Live `proposal` trace row | Links the policy output to the observation and queued decision or refusal. A revision can replace the unseen proposal. |
 | Live `reveal` trace row | Names the actual published plan and source. If no proposal is ready or the upload is definitively refused, a checked reserve can open the exit. Look for `committed_by: "fallback"` in status. |
 
@@ -287,7 +306,7 @@ Offline `compose` returns top-level `counts`. Live status and `reveal` rows
 use `journey_counts` for the same cumulative totals.
 
 The route can use up to 256 `patches` and 1,024 `instances`. Studio adds
-the canyon and each accepted destination, including gates even after
+the opening and each accepted destination, including gates even after
 removal. Rejected and superseded proposals consume no capacity.
 
 For exact replay on the same build, pass the row's `index` and complete
@@ -300,7 +319,7 @@ row's report. Omit both `shape` and `section` for the fixed design.
 | 7 | Values of 128 or more open a foot crossing between the rim and wash |
 | 8 | 0–84 leave the rim exposed, 85–169 add a broken canopy and 170–255 form a gallery |
 
-The canyon, connection points, four destination slots, building parts and
+The connection points, four destination slots, building parts and
 control rules remain shared. The original forms follow Studio brief
 `723de5383bf16760cbc73f9bbee1a3da9fddffa8fc14a8e5fc9a11973fe9df8f`
 with article guidance only and no approved cards.

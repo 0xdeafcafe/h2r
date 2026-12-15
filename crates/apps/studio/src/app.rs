@@ -11,6 +11,7 @@ pub mod announcer;
 mod halo2_disc;
 pub mod anim;
 pub mod pose;
+pub mod pose_catalog;
 pub mod audition;
 pub mod sound_mouth;
 pub mod lipsync;

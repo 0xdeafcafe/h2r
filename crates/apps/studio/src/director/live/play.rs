@@ -20,6 +20,25 @@ use std::{collections::VecDeque, sync::mpsc::SyncSender};
 const ENCOUNTER: &str = "incursion.encounter";
 const STATUS: &str = "incursion.status";
 
+// One game boundary per transition. The renderer answers independently
+// and its counters are process totals. Never hold the lock during a call.
+fn trace_pools(link: &mut dyn GameLink, shared: &Shared, index: u32, stage: &str) {
+    if link.has("sim.pools") && shared.lock().unwrap().active() {
+        let snapshot = link.call("sim.pools", json!({}))
+            .unwrap_or_else(|error| json!({"error":error}));
+        let render = if link.has("render.stats") && snapshot.get("error").is_none() {
+            match link.call("render.stats", json!({})) {
+                Ok(mut stats) => stats.get_mut("effects").map(Value::take).unwrap_or_default(),
+                Err(error) => json!({"error":error}),
+            }
+        } else {
+            Value::Null
+        };
+        shared.lock().unwrap().record(json!({"kind":"capacity","stage":stage,
+            "index":index,"snapshot":snapshot,"render_effects":render}));
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum NativeRole {
@@ -57,24 +76,28 @@ struct NativeEncounter {
     roster: Option<Vec<NativeActor>>,
 }
 
-// Each destination owns four consecutive host slots. Unused slots stay
-// reserved until retirement, so a smaller party never shifts the next.
-const NATIVE_SLOTS: u32 = 4;
+// Alternate full banks only after confirmed retirement of the previous party.
+const NATIVE_SLOTS: u32 = pathfind::incursion::MAX_DEFENDERS as u32 + 1;
 
-fn approaching_post(pos: Option<[f32; 3]>, dead: bool, [x, y, _]: [f32; 3]) -> bool {
-    !dead && pos.is_some_and(|[a, b, _]| a >= x || (x - a).hypot(y - b) <= 42.)
+fn approaching_post(pos: Option<[f32; 3]>, dead: bool, [x, _, _]: [f32; 3]) -> bool {
+    !dead && pos.is_some_and(|[a, _, _]| a >= x - 80.)
 }
 
-fn defenders(in_vehicle: bool, died: bool, previous: Option<&NativeEncounter>) -> u8 {
+fn defenders(
+    scale: place::Scale,
+    in_vehicle: bool,
+    died: bool,
+    previous: Option<&NativeEncounter>,
+) -> u8 {
     if died {
-        return 1;
+        return 3;
     }
     let cleared = previous
         .and_then(|e| e.roster.as_deref()?.split_first())
         .is_some_and(|(crew, enemies)| {
             crew.alive && !enemies.is_empty() && enemies.iter().all(|d| !d.alive)
         });
-    2 + u8::from(in_vehicle || cleared)
+    5 + u8::from(scale == place::Scale::Wide) + u8::from(in_vehicle || cleared)
 }
 
 impl NativeEncounter {
@@ -103,12 +126,13 @@ impl NativeEncounter {
         }
         let mut actors: Vec<NativeActor> = serde::Deserialize::deserialize(&n["actors"])
             .map_err(|e| format!("invalid native roster: {e}"))?;
-        if actors.len() != self.landings.len() || !(2..=4).contains(&actors.len()) {
+        if actors.len() != self.landings.len() || !(2..=NATIVE_SLOTS as usize).contains(&actors.len())
+        {
             return Err("invalid native roster size".into());
         }
         actors.sort_by_key(|a| a.id.slot);
         let crew = actors[0].id;
-        let first = NATIVE_SLOTS * (self.index - 1);
+        let first = NATIVE_SLOTS * ((self.index - 1) % 2);
         let alive = actors.iter().filter(|a| a.alive).count();
         let salted = |id: u32| id >> 16 != 0 && id as u16 != u16::MAX;
         let enemy = if crew.team == 0 { 1 } else { 0 };
@@ -119,12 +143,17 @@ impl NativeEncounter {
                 } else {
                     NativeRole::Defender
                 };
+                let class_row = match i {
+                    0 => 1,
+                    1 => 2,
+                    _ if i == pathfind::incursion::LANDING_GUARDS + 1 => 2,
+                    _ => 3,
+                };
                 u32::from(a.id.slot) != first + i as u32
                     || a.id.role != expected
                     || a.id.opposed_to_player != (i != 0)
                     || (i != 0 && a.id.team != enemy)
-                    // Open campaign rows are Marine, Elite, then Grunt.
-                    || a.id.class_row != 1 + i.min(2) as u16
+                    || a.id.class_row != class_row
                     || actors[..i].iter().any(|other| {
                         (a.id.class_row == other.id.class_row)
                             != (a.id.character == other.id.character)
@@ -215,8 +244,8 @@ fn native_intent(
     index: u32,
     count: u8,
 ) -> Result<NativeEncounter, String> {
-    if !(1..=3).contains(&count) {
-        return Err("native encounter needs one to three defenders".into());
+    if !(1..=pathfind::incursion::MAX_DEFENDERS).contains(&usize::from(count)) {
+        return Err("native encounter needs one to seven defenders".into());
     }
     let corridor = &place.report["checks"]["native_corridor"];
     let walk = &counts["walk"];
@@ -449,7 +478,14 @@ struct Run {
 
 impl Run {
     fn new(epoch: u64, config: &Config) -> Result<Self, String> {
-        let place = place::canyon()?;
+        let (place, director) = if let Some(seed) = config.neural_seed {
+            let (place, design) = super::creative::opening(seed)?;
+            let mut director = Director::new(config.menu);
+            director.opening = Some(design);
+            (place, Some(director))
+        } else {
+            (place::canyon()?, None)
+        };
         Ok(Self {
             epoch,
             traversal: config.traversal,
@@ -466,7 +502,7 @@ impl Run {
             spare: Prepared::spare(1, config.menu)?,
             encounter: Value::Null,
             watch: Watch::default(),
-            director: config.neural_seed.map(|_| Director::new(config.menu)),
+            director,
             redirect_zone: None,
             recent: VecDeque::new(),
         })
@@ -649,7 +685,9 @@ impl Run {
             "observation":id,"tick":tick,"index":self.index,"observe_only":config.observe_only,
             "mode":config.mode(),"traversal":self.traversal && !self.native,"native":self.native,
             "player":{"position":sample.pos,"in_vehicle":sample.in_vehicle,"dead":sample.dead,"zone":zone},
-            "place":if config.observe_only {json!("pad")} else if self.index == 0 {json!("canyon")}
+            "place":if config.observe_only {json!("pad")} else if self.index == 0 {
+                self.place.report.get("opening").cloned().unwrap_or_else(||json!("canyon"))
+            }
                 else {self.place.report["design"].clone()},
             "current":self.current,"encounter":self.encounter,"visit":self.watch.visit(),
             "anchors":(!config.observe_only).then(||json!({
@@ -848,6 +886,9 @@ impl Run {
         }
         if status["objective_complete"] == true && self.encounter["objective_complete"] != true {
             self.watch.event(tick, "objective_complete");
+            if self.native {
+                trace_pools(link, shared, self.index, "objective");
+            }
         }
         if status["alive"] != self.encounter["alive"] {
             self.watch.event(tick, "squad_changed");
@@ -960,6 +1001,7 @@ impl Run {
         } = next;
         if self.native {
             plan.squad_size = defenders(
+                plan.design.scale,
                 sample.in_vehicle,
                 std::mem::take(&mut self.died_since_reveal),
                 self.native_encounter.as_ref(),
@@ -1043,6 +1085,12 @@ impl Run {
             "target":plan.target,"objective":plan.objective,"sequence":plan.sequence,
             "traversal":self.traversal});
         if let Some(owned) = native {
+            // Use the proposed span and cut to select an open flyby and its direction.
+            if let Some([span, _, _, _, _, cut, ..]) = plan.design.shape
+                && span >= 128
+            {
+                request["flyover"] = json!(if cut < 128 { -1 } else { 1 });
+            }
             request["native"] = json!({"commit":owned.commit,"generation":owned.generation,
                 "start":owned.landings[0],"deck":owned.landings[1]});
             self.awaiting_crew = Some((owned, request));
@@ -1055,15 +1103,16 @@ impl Run {
 
     fn approach(&mut self, link: &mut dyn GameLink, shared: &Shared, sample: &Sample) -> Result<(), String> {
         let Some((owned, _)) = &self.awaiting_crew else { return Ok(()) };
-        // The posts face one another. Starting them back at the previous
-        // gate lets the encounter resolve before the player sees the ramp.
-        // Crossing the post also counts, even on the opposite fork.
+        // Stage both groups as the player enters the destination, before
+        // either fork reaches the foot of the ramp. No lateral penalty.
         if !approaching_post(sample.pos, sample.dead, owned.landings[0]) {
             return Ok(());
         }
         let (owned, request) = self.awaiting_crew.take().unwrap();
         self.native_encounter = Some(owned);
-        self.start_encounter(link, shared, sample.tick, sample.tick, request)?;
+        let started = self.start_encounter(link, shared, sample.tick, sample.tick, request);
+        trace_pools(link, shared, self.index, if started.is_ok() { "crew" } else { "crew_error" });
+        started?;
         if self.native_encounter.is_some() {
             self.watch.event(sample.tick, "crew_activated");
             shared.lock().unwrap().record(json!({"kind":"crew_activated","index":self.index,
@@ -1195,7 +1244,8 @@ pub(super) fn drive(
             state.info["geometry"] = run.place.report.clone();
             state.info["counts"] = counts.clone();
             state.info["journey_counts"] = json!(run.journey_counts);
-            state.record(json!({"kind":"canyon","tick":first.tick,"epoch":epoch}));
+            state.record(json!({"kind":"canyon","tick":first.tick,"epoch":epoch,
+                "opening":run.place.report["opening"],"design":run.place.report["design"]}));
             if !state.active() {
                 return Ok(());
             }
@@ -1204,6 +1254,9 @@ pub(super) fn drive(
             return Ok(());
         }
         driver::start(link, epoch)?;
+        if run.native {
+            trace_pools(link, shared, 0, "opening");
+        }
     }
     let result = run.play(link, shared, config, &tx, first.tick);
     // Retry an unconfirmed handover even if the new region has no encounter.
@@ -1309,11 +1362,14 @@ mod tests {
         assert!(!approaching_post(None, false, post));
         assert!(!approaching_post(Some([209., 23., 1.]), false, post));
         assert!(!approaching_post(Some([303., 23., 1.]), true, post));
-        assert!(approaching_post(Some([277., 23., 1.]), false, post));
+        assert!(approaching_post(Some([239., 23., 1.]), false, post));
+        assert!(approaching_post(Some([239., -34., 1.]), false, post));
         assert!(approaching_post(Some([320., -34., 1.]), false, post));
-        assert_eq!(defenders(true, true, None), 1);
-        assert_eq!(defenders(false, false, None), 2);
-        assert_eq!(defenders(true, false, None), 3);
+        use place::Scale::{Compact, Wide};
+        assert_eq!(defenders(Wide, true, true, None), 3);
+        assert_eq!(defenders(Compact, false, false, None), 5);
+        assert_eq!(defenders(Wide, false, false, None), 6);
+        assert_eq!(defenders(Wide, true, false, None), 7);
     }
 
     #[test]

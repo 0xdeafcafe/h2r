@@ -1055,14 +1055,26 @@ impl App {
     }
 
     /// Close a link page: it leaves the strip. In front, the page under it
-    /// shows again: the front tab with its own bench, else Here.
+    /// shows again: the front tab with its own bench, else the newest page
+    /// still in the strip, else Here with a level open. With no tab, page
+    /// or level left it is Get Started (Home), never the Tags home or a
+    /// page seen before.
     pub fn close_link_page(&mut self, page: LinkPage) {
         self.tabs.links.retain(|(p, _)| *p != page);
         let front = self.frame.chain.current().is_some_and(|l| LinkPage::of(&l.address) == Some(page));
         if front {
             self.frame.chain.restore(None);
-            if let Some(doc) = self.tabs.front() {
-                self.focus_document_bench(doc);
+            let next = self.tabs.links.last().map(|(p, _)| p.key());
+            match (self.tabs.front(), next) {
+                (Some(doc), _) => self.focus_document_bench(doc),
+                (None, Some(key)) => {
+                    let _ = self.open_page(key);
+                }
+                (None, None) if !self.tabs.has(Doc::Map) => {
+                    self.frame.repository = false;
+                    self.frame.home = true;
+                }
+                (None, None) => {}
             }
         }
     }

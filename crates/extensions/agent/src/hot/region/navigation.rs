@@ -278,8 +278,8 @@ fn bind(
     let [ramp, landing] = incursion::posts(&q);
     let crew = sample(2, ramp)?;
     let mut posts = incursion::defenders(landing);
-    for post in &mut posts {
-        *post = sample(3, *post)?;
+    for (i, post) in posts.iter_mut().enumerate() {
+        *post = sample(incursion::defender_surface(i), *post)?;
         if hulls
             .iter()
             .any(|h| incursion::obscures_posts(&h.planes, [crew, *post]))

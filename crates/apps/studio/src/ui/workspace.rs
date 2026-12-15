@@ -132,14 +132,11 @@ pub(super) fn first_start(
         width.min(680.0)
     };
     let [x, y] = ui.cursor_pos();
-    ui.set_cursor_pos([x + (width - column) / 2.0, y + 20.0]);
+    ui.set_cursor_pos([x + (width - column) / 2.0, y + if home { 6.0 } else { 20.0 }]);
     let _spacing = ui.push_style_var(StyleVar::ItemSpacing([10.0, 10.0]));
     let mut exit = None;
     theme::panel_pane(ui, "##home-content", column, WindowFlags::empty(), || {
         if home {
-            // The product's name over the page (src/brand.rs).
-            theme::wordmark(ui, fonts);
-            // The hero names the page; it opens on it.
             exit = get_started::draw(ui, app, st, actions, can_resume, pictures, gpu);
             return;
         }
@@ -172,9 +169,11 @@ pub(super) fn first_start(
 /// page says what is missing.
 pub(super) fn devices_page(ui: &Ui, app: &mut App, st: &mut WorkspaceUi, fonts: &Fonts, dialogs: bool) {
     st.devices.open_once();
+    // The head across the page, as every page has it; the panes under it.
+    let refresh = st.devices.head(ui, app);
     let _flush = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
     theme::fixed_pane(ui, "##devices-content", [0.0, 0.0], || {
-        st.devices.draw(ui, app, fonts, dialogs);
+        st.devices.draw(ui, app, fonts, dialogs, refresh);
     });
 }
 

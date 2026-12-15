@@ -44,6 +44,8 @@ const WEAPONS: &[&str] = &[
 const PROBE_SCRIPT: &str = "ff_probe_place";
 const PROBE_SQUAD: &str = "ff_probe_elites";
 const SQUAD_SLOTS: usize = 16;
+// 0x2036c0 dispatches key 3 to 0x203747, which declines promotion.
+pub(super) const NO_MAJOR_UPGRADE: u16 = 3;
 /// The kit's record of the classes it built: one squad per palette row,
 /// `ff_class_<name>`, whose character is that row. The guest reads the
 /// class table from them (`firefight::guest::read_kit`).
@@ -128,7 +130,7 @@ pub(crate) fn prepare<R: Read + Seek>(
         character::elite(unit, weapon, body.rows).map_err(|e| format!("author Elite: {e}"))?;
     let mut fields = ScenarioBlocks { fields: Vec::new() };
     let weapon_index = weapon_slot(map, &root, weapon, &mut fields)?;
-    let mut squads = squads(&drops, weapon_index, probe, stands, park)?;
+    let mut squads = squads(&drops, weapon_index, probe, stands, park, body.incursion)?;
     if !probe {
         let names: Vec<(&str, Faction)> = std::iter::once(("elite", Faction::Covenant))
             .chain(classes.iter().map(|(name, _, faction)| (*name, *faction)))
@@ -302,6 +304,7 @@ fn squads(
     probe: bool,
     stands: &[Marker],
     park: Option<[f32; 3]>,
+    incursion: bool,
 ) -> Result<Vec<Squad>, String> {
     if zones.is_empty() && park.is_none() {
         return Err("no drop zones for the Firefight squads".into());
@@ -362,7 +365,8 @@ fn squads(
             delay: 0.0,
             normal_count: count,
             insane_count: count,
-            major_upgrade: 0,
+            // The Director binds an exact campaign character to each slot.
+            major_upgrade: if incursion { NO_MAJOR_UPGRADE } else { 0 },
             character: if probe { 0 } else { -1 },
             initial_zone: if probe { zone as i16 } else { -1 },
             initial_weapon: weapon,
@@ -404,7 +408,7 @@ fn class_squads(
         if !seen.insert(*name) {
             return Err(format!("class {name} is named twice"));
         }
-        let mut squad = squads(zones, weapon, false, &[], park)?.swap_remove(0);
+        let mut squad = squads(zones, weapon, false, &[], park, false)?.swap_remove(0);
         squad.name = format!("{CLASS_PREFIX}{name}");
         squad.character = i16::try_from(row).map_err(|_| "class palette index overflow")?;
         squad.team = u16::from(faction.team());

@@ -182,7 +182,12 @@ impl Job {
             let spot = ::firefight::Spot::from_world(
                 point,
                 Some(0.),
-                Some(if i == 0 { 0. } else { std::f32::consts::PI }),
+                // The climbing patrol approaches the crest from the west.
+                Some(if (1..=LANDING_GUARDS).contains(&i) {
+                    std::f32::consts::PI
+                } else {
+                    0.
+                }),
             )
             .map_err(|e| e.to_string())?;
             let p = Placement {
@@ -246,7 +251,10 @@ impl Job {
             if a.character != character || a.team != team || !(distance2(a.position, point) <= 0.25)
             {
                 return Err(format!(
-                    "native slot {slot} class, allegiance or placement mismatch"
+                    "native slot {slot} squad {squad} row {row} mismatch: expected character \
+                     {character:#06x} team {team} at {point:?}, got character {:#06x} team {} \
+                     at {:?} (distance {}, limit 0.5)",
+                    a.character, a.team, a.position, distance2(a.position, point).sqrt()
                 ));
             }
         }

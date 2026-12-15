@@ -58,7 +58,7 @@ fn handshake(sha: &str, mut input: impl Read, mut output: impl Write) -> Result<
         "Incursion requires a known h2studio build revision"
     );
     let hello = format!(
-        "incursion-native-v4 {} {} {} {} {sha}\n",
+        "incursion-native-v5 {} {} {} {} {sha}\n",
         env!("CARGO_PKG_VERSION"),
         agent_proto::PROTOCOL,
         starter_map::VERSION,
@@ -186,6 +186,13 @@ pub(super) fn run() -> Result<()> {
     let mut args = std::env::args_os().skip(2);
     let endpoint = Endpoint::Unix(PathBuf::from(args.next().context("missing game socket")?));
     let data = PathBuf::from(args.next().context("missing game data root")?);
+    let pid = args
+        .next()
+        .context("missing game pid")?
+        .to_str()
+        .context("invalid game pid")?
+        .parse::<std::num::NonZeroU32>()?
+        .get();
     let menu = menu_options(args.next())?;
     ensure!(
         args.next().is_none(),
@@ -209,7 +216,7 @@ pub(super) fn run() -> Result<()> {
             let _ = tx.send(reason);
         })?;
     boot::install_tag_definitions();
-    if !startup::ready(&endpoint, &stop, Duration::from_secs(120))?
+    if !startup::ready(&endpoint, pid, &stop, Duration::from_secs(120))?
         || stopped(&stop, Duration::ZERO).is_some()
     {
         return Ok(());

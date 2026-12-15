@@ -19,13 +19,14 @@ something is derived from the disc, leave it out.
 
 The project includes the web menu's presentation assets in Git LFS: the room (`room.glb`, `xbox.glb`, `env.webp`, `cover.webp`, `xbox-boot.mp4` and the sounds under `sound/`) under `web/public/halo2/room/`. What's whose is listed in `THIRD_PARTIES.md`.
 
-The finished ick app icon at `crates/apps/app-icon/assets/ick.png` is
-also presentation media. Keep its source captures and game data out of Git.
+The finished ick app icon at `crates/apps/app-icon/assets/ick.png` and its
+Get Started portrait at `crates/apps/studio/assets/about/cortana.png` are
+also presentation media. Keep source captures and game data out of Git.
 
 Scripted documentation screenshots and gameplay footage are also permitted.
 Render them from your own disc with a script in `scripts/` and commit the
 finished media under `docs/images/`. Images go through Git LFS by default.
-`.gitattributes` keeps ick's embedded icon and About photo in regular Git.
+`.gitattributes` keeps ick's embedded icon, portrait and About photo in regular Git.
 Run `git lfs install` once.
 Keep raw frame sequences, one-off screenshots, debug frames and test captures
 out of Git.

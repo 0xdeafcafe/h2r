@@ -251,6 +251,27 @@ The same steps for a multiplayer map run from a game tick for the agent
 API's `maps.test.load`, over an options block of the agent's
 (`test_maps::game_steps`, [test-maps.md](../../tools/scenario-edit/test-maps.md)).
 
+### Incursion from Split Screen
+
+Solo Split Screen uses the same guest and window. In
+`crates/extensions/game-core/src/incursion_menu/local.rs`, Start checks the
+controller, lobby and selected record again before the guest builds the
+options. The game uses the disc's Coagulation path and IDs with the prepared
+Incursion map. It writes the full Incursion variant, including Quick Options,
+and queues local multiplayer with one player.
+
+The queue ticket reserves game changes until the menu has released that
+temporary map source. A refused start restores retired cache keys. After a
+load the menu invalidates the temporary copy so the next Coagulation game
+reads the stock map.
+
+The Director attaches only after the resident map,
+local player and variant pass validation. Its authority expires with the
+map's edit epoch.
+
+Solo System Link and Xbox Live use a separate offline launch. See
+[Custom Games](../../extensions/game/party-lobby.md).
+
 ### Returning to the main menu
 
 The guest's transition processes teardown, cache acquisition and map

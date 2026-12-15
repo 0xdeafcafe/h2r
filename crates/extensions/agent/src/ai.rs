@@ -276,7 +276,7 @@ pub fn install(agent: &Agent) {
 
 /// The route search's counts since the process started (`sim_ai::stats`): how often a search filled
 /// its block or open list at the limits it ran with, and how often it went past retail's 64.
-fn path_search(s: sim_ai::stats::PathSearch) -> Value {
+pub(crate) fn path_search(s: sim_ai::stats::PathSearch) -> Value {
     let l = sim_ai::Limits::default();
     json!({
         "searches": s.searches,
@@ -291,7 +291,7 @@ fn path_search(s: sim_ai::stats::PathSearch) -> Value {
 /// The sector-graph search's counts since the process started (`sim_ai::stats::path_state`): how often the path state
 /// refused a record, dropped an open-list push or a record for its cost, and how often a search went past retail's
 /// `0x400` records or `0x7fff` cost.
-fn path_state(s: sim_ai::stats::PathState) -> Value {
+pub(crate) fn path_state(s: sim_ai::stats::PathState) -> Value {
     let l = sim_ai::Limits::default();
     json!({
         "searches": s.searches,

@@ -241,7 +241,7 @@ fn install_dialog(
                 ctx.call_guest(cpu, &mut mem, shadow, move |_, ctx| {
                     let (units, editor_maps) = &*message;
                     if let Err(e) = apply_for_map(&mut ctx.memory(), dialog, units, || {
-                        editor_maps.as_ref().is_some_and(vfs::MapRebind::has_ever_bound)
+                        editor_maps.as_ref().is_some_and(vfs::MapRebind::has_editor_binding)
                     }) {
                         logging::info!(target: "live_notice", "dialog {dialog:#x} not patched: {e:?}");
                     }

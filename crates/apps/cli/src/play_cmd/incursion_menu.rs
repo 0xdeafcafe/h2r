@@ -1,4 +1,4 @@
-//! Carry only the lobby's supported options into a fresh private game.
+//! Carry only the lobby's supported options into an Incursion round.
 //! The menu's rules script selects the mode. The game runs the native
 //! Incursion variant with its own teams, unlimited lives and no end timer.
 use anyhow::{Context, Result, ensure};
@@ -150,23 +150,27 @@ pub(super) fn blocked(editor: bool, lab: bool, external_map: bool) -> Option<&'s
 // Selection queues one check. Only another explicit Start can retry a
 // failed check. The guest thread never waits for a process or an RPC.
 #[cfg(unix)]
-enum Preflight {
+enum Preflight<T> {
     Idle,
-    Waiting(mpsc::Receiver<Result<(), String>>),
+    Waiting(mpsc::Receiver<Result<T, String>>),
     Failed(String),
-    Ready,
+    Ready(T),
 }
 
 #[cfg(unix)]
-impl Preflight {
-    fn check(&mut self, retry: bool, probe: impl FnOnce() -> Result<(), String> + Send + 'static) -> Result<bool, String> {
+impl<T: Send + 'static> Preflight<T> {
+    fn check(
+        &mut self,
+        retry: bool,
+        probe: impl FnOnce() -> Result<T, String> + Send + 'static,
+    ) -> Result<bool, String> {
         match self {
-            Self::Ready => return Ok(true),
+            Self::Ready(_) => return Ok(true),
             Self::Failed(why) if !retry => return Err(why.clone()),
             Self::Idle | Self::Failed(_) => {}
             Self::Waiting(rx) => match rx.try_recv() {
-                Ok(Ok(())) => {
-                    *self = Self::Ready;
+                Ok(Ok(prepared)) => {
+                    *self = Self::Ready(prepared);
                     return Ok(true);
                 }
                 Err(mpsc::TryRecvError::Empty) => return Ok(false),
@@ -191,6 +195,73 @@ impl Preflight {
             .map_err(|e| format!("Cannot check Ick: {e}"))?;
         *self = Self::Waiting(rx);
         Ok(false)
+    }
+}
+
+#[cfg(unix)]
+use super::incursion::Companion;
+
+#[cfg(unix)]
+enum Round {
+    Preparing(Preflight<Box<boot::level_boot::Request>>),
+    Armed(u32),
+    Playing(Companion),
+    Draining(Companion),
+}
+
+#[cfg(unix)]
+impl Round {
+    fn idle() -> Self {
+        Self::Preparing(Preflight::Idle)
+    }
+
+    fn arm(&mut self, choice: Choice) -> Result<boot::level_boot::Request> {
+        let Self::Preparing(Preflight::Ready(base)) = self else {
+            anyhow::bail!("Incursion is not ready to start.");
+        };
+        let mut request = base.as_ref().clone();
+        request.set_variant(&choice.apply(&crate::starter_serve::incursion_variant()?)?)?;
+        *self = Self::Armed(choice.options);
+        Ok(request)
+    }
+
+    fn end(&mut self) {
+        match std::mem::replace(self, Self::idle()) {
+            Self::Playing(child) | Self::Draining(child) => {
+                child.stop_round();
+                *self = Self::Draining(child);
+            }
+            Self::Preparing(_) | Self::Armed(_) => {}
+        }
+    }
+}
+
+#[cfg(unix)]
+#[derive(Clone)]
+pub(super) struct Menu {
+    round: Arc<Mutex<Round>>,
+    pub(super) network: Arc<OnceLock<boot::game_code::Restart>>,
+}
+
+#[cfg(unix)]
+impl Menu {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Round> {
+        self.round.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub(super) fn game_returned(&self, outcome: &str) {
+        if let Round::Playing(child) = &*self.lock() {
+            child.on_game_return()(outcome);
+        }
+    }
+
+    // The guest has stopped serving RPCs. Join outside its tick loop.
+    pub(super) fn finish(&self) -> Result<()> {
+        let round = std::mem::replace(&mut *self.lock(), Round::idle());
+        match round {
+            Round::Playing(child) | Round::Draining(child) => child.finish(),
+            _ => Ok(()),
+        }
     }
 }
 
@@ -238,33 +309,69 @@ impl Replay {
     pub(super) fn install(
         self,
         closer: app::Closer,
+        banner: app::Banner,
         disc: std::path::PathBuf,
         data: std::path::PathBuf,
-    ) -> Arc<OnceLock<boot::game_code::Restart>> {
-        let state = Mutex::new(Preflight::Idle);
+    ) -> Menu {
+        let menu = Menu {
+            round: Arc::new(Mutex::new(Round::idle())),
+            network: Arc::new(OnceLock::new()),
+        };
+        let state = menu.clone();
+        let round_data = data.clone();
         boot::incursion_menu::install_preflight(move |retry| {
             let (disc, data) = (disc.clone(), data.clone());
-            state
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .check(retry, move || {
-                    super::incursion::Companion::preflight(&data).map_err(|error| {
-                        eprintln!("play: Incursion preflight: {error:#}");
-                        "Check that h2 and Ick are installed together and match. Press Start to retry.".to_owned()
+            let mut round = state.lock();
+            if let Round::Draining(child) = &*round {
+                if !child.finished() {
+                    return Ok(false);
+                }
+                // The worker has already reported any cleanup error.
+                *round = Round::idle();
+            }
+            let Round::Preparing(check) = &mut *round else {
+                return Ok(false);
+            };
+            check.check(retry, move || {
+                Companion::preflight(&data).map_err(|error| {
+                    eprintln!("play: Incursion preflight: {error:#}");
+                    "Check that h2 and Ick are installed together and match. Press Start to retry.".to_owned()
+                })?;
+                // Keep the original window and lobby while the disc is read.
+                let request = crate::starter_serve::ensure(crate::starter_serve::INCURSION, &disc, &data)
+                    .and_then(|served| {
+                        crate::starter_serve::native::prepare(&data, &data)?;
+                        boot::level_boot::resolve(&disc, &served.level, Default::default())
+                    })
+                    .map_err(|error| {
+                        eprintln!("play: Incursion map preparation: {error:#}");
+                        "Cannot prepare Incursion. Check the disc and installed tags. Press Start to retry.".to_owned()
                     })?;
-                    // Keep the original window and lobby while the disc is read.
-                    // Only the fresh boot may set H2_MAP_DIR or change XNet.
-                    crate::starter_serve::ensure(crate::starter_serve::INCURSION, &disc, &data)
-                        .and_then(|_| crate::starter_serve::native::prepare(&data, &data))
-                        .map_err(|error| {
-                            eprintln!("play: Incursion map preparation: {error:#}");
-                            "Cannot prepare Incursion. Check the disc and installed tags. Press Start to retry.".to_owned()
-                        })
-                })
+                boot::incursion_menu::prepare_map()?;
+                Ok(Box::new(request))
+            })
         });
-        let launch = Arc::new(OnceLock::new());
-        let target = launch.clone();
+        let state = menu.clone();
         boot::incursion_menu::install_launch(move |record| {
+            let choice = Choice::selected(&record).map_err(|error| error.to_string())?;
+            state.lock().arm(choice).map_err(|error| error.to_string())
+        });
+        let state = menu.clone();
+        boot::incursion_menu::install_started(move || {
+            let mut round = state.lock();
+            let Round::Armed(options) = *round else {
+                return Err("Incursion launch was cancelled.".into());
+            };
+            let child = Companion::attach(&round_data, banner.clone(), options)
+                .map_err(|error| error.to_string())?;
+            *round = Round::Playing(child);
+            Ok(())
+        });
+        let state = menu.clone();
+        boot::incursion_menu::install_finish(move || state.lock().end());
+        // A network lobby cannot run a local Director under remote authority.
+        let target = menu.network.clone();
+        boot::incursion_menu::install_network_launch(move |record| {
             let choice = Choice::selected(&record).map_err(|error| error.to_string())?;
             let restart = super::restart_in_place_with(self.args(choice), true)
                 .ok_or("Cannot find h2 for the Incursion restart.")?;
@@ -274,7 +381,7 @@ impl Replay {
             closer.close();
             Ok(())
         });
-        launch
+        menu
     }
 }
 
@@ -284,7 +391,7 @@ mod tests {
     use std::ffi::OsStr;
 
     #[test]
-    fn desktop_play_can_relaunch_unless_an_external_owner_controls_it() {
+    fn desktop_play_can_launch_unless_an_external_owner_controls_it() {
         assert_eq!(blocked(false, false, false), None);
         assert!(blocked(true, false, false).unwrap().contains("Ick"));
         assert!(blocked(false, true, false).unwrap().contains("Lab"));
@@ -294,6 +401,44 @@ mod tests {
     fn menu_record() -> GameVariant {
         let ir = rules::compile(rules::builtin::INCURSION).unwrap();
         variants::portable::record_for(&ir, &[]).unwrap()
+    }
+
+    fn base_request() -> boot::level_boot::Request {
+        boot::level_boot::Request {
+            name: "coagulation".into(),
+            scenario: r"scenarios\multi\halo\coagulation\coagulation".into(),
+            campaign: u32::MAX,
+            map: 0,
+            difficulty: Default::default(),
+            kind: boot::level_boot::Kind::Multiplayer,
+            variant: None,
+            options: None,
+        }
+    }
+
+    #[test]
+    fn a_local_round_consumes_its_preparation_and_cannot_reuse_old_options() {
+        let mut round = Round::idle();
+        let mut choice = Choice::selected(menu_record().bytes()).unwrap();
+        for (bits, seconds) in [(3, 5), (10, 9)] {
+            choice.options = bits;
+            choice.quick[0] = seconds;
+            assert!(round.arm(choice).is_err());
+            round = Round::Preparing(Preflight::Ready(Box::new(base_request())));
+            let request = round.arm(choice).unwrap();
+            assert_eq!(request.game(), "Incursion");
+            let boot = request.variant.unwrap();
+            let played = GameVariant::from_bytes(boot.record_bytes()).unwrap();
+            assert_eq!(
+                played.get(Choice::setting("respawn_time").unwrap()),
+                Some(seconds)
+            );
+            assert_eq!(played.ext().script.options, bits);
+            assert!(matches!(round, Round::Armed(value) if value == bits));
+            assert!(round.arm(choice).is_err());
+            round.end();
+            assert!(matches!(round, Round::Preparing(Preflight::Idle)));
+        }
     }
 
     #[test]
@@ -359,16 +504,7 @@ mod tests {
             let restored = Choice::parse(args.last().unwrap().to_str().unwrap()).unwrap();
             assert_eq!(restored.options, bits);
             let text = restored.apply(&base).unwrap();
-            let mut request = boot::level_boot::Request {
-                name: "coagulation".into(),
-                scenario: r"scenarios\multi\halo\coagulation\coagulation".into(),
-                campaign: u32::MAX,
-                map: 0,
-                difficulty: Default::default(),
-                kind: boot::level_boot::Kind::Multiplayer,
-                variant: None,
-                options: None,
-            };
+            let mut request = base_request();
             request.set_variant(&text).unwrap();
             assert_eq!(request.game(), "Incursion");
             let boot = request.variant.unwrap();
@@ -386,7 +522,7 @@ mod tests {
     #[test]
     fn preflight_never_restarts_a_pending_or_successful_check() {
         let (tx, rx) = mpsc::channel();
-        let mut state = Preflight::Waiting(rx);
+        let mut state = Preflight::<()>::Waiting(rx);
         assert!(!state.check(false, || panic!("still pending")).unwrap());
         tx.send(Ok(())).unwrap();
         assert!(state.check(false, || panic!("already verified")).unwrap());
@@ -397,10 +533,15 @@ mod tests {
     fn a_failed_check_can_retry_when_start_is_pressed() {
         let (tx, rx) = mpsc::channel();
         tx.send(Err("first attempt failed".into())).unwrap();
-        let mut state = Preflight::Waiting(rx);
+        let mut state = Preflight::<()>::Waiting(rx);
         let (done, ran) = mpsc::channel();
         for _ in 0..2 {
-            assert_eq!(state.check(false, || panic!("automatic retry")).unwrap_err(), "first attempt failed");
+            assert_eq!(
+                state
+                    .check(false, || panic!("automatic retry"))
+                    .unwrap_err(),
+                "first attempt failed"
+            );
         }
         let ready = state
             .check(true, move || {

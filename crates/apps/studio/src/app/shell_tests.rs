@@ -1252,8 +1252,16 @@ fn a_closed_menu_page_gives_the_front_back() {
         assert_eq!(bare.front_page(), Page::Link(link));
         assert_eq!(bare.page_body(Page::Link(link)), Body::Page(link));
         bare.close_link_page(link);
-        assert_ne!(bare.front_page(), Page::Link(link));
+        assert_eq!(bare.front_page(), Page::Home, "{link:?} was the last tab: Get Started");
     }
+    // Two pages open: closing the front one brings the other forward;
+    // closing that one too lands on Get Started.
+    bare.open_page(LinkPage::Devices.key()).unwrap();
+    bare.open_page(LinkPage::Imports.key()).unwrap();
+    bare.close_link_page(LinkPage::Imports);
+    assert_eq!(bare.front_page(), Page::Link(LinkPage::Devices));
+    bare.close_link_page(LinkPage::Devices);
+    assert_eq!(bare.front_page(), Page::Home);
     // The UI and HUD tabs open with nothing in them, and close.
     for (key, doc) in [("ui", Doc::Ui), ("hud", Doc::Hud)] {
         bare.open_page(key).unwrap();

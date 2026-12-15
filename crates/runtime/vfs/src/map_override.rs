@@ -54,14 +54,14 @@ struct Override {
 }
 
 impl Override {
-    fn make_private(&mut self, slot: &str, cancelled: &AtomicBool) -> std::result::Result<u32, String> {
+    fn make_private(&mut self, slot: &str, cancelled: &AtomicBool) -> std::result::Result<(u32, content_hash::Sha256), String> {
         let name = self.path.file_name().ok_or("map path has no filename")?;
         let (file, generation, hash, checksum) = MapGeneration::copy(&mut self.file, self.len, name, cancelled)
             .map_err(|e| format!("copying {} into private map storage: {e}", self.path.display()))?;
         self.file = file;
         self.generation = Some(generation);
         self.id = Some(override_id_from_hash(slot, hash));
-        Ok(checksum)
+        Ok((checksum, hash))
     }
 
     fn host_file(&self) -> Option<HostFile> {
@@ -95,11 +95,13 @@ struct SharedRebind {
 const PREPARING: u8 = 1;
 const RESERVED: u8 = 2;
 const BOUND: u8 = 4;
+const LEASED: u8 = 8;
 
 #[derive(Default)]
 struct RebindState {
     requests: HashMap<String, Request>,
     bound: HashMap<String, Bound>,
+    lease: Option<Arc<AtomicBool>>,
     shutdown: bool,
     attached: bool,
 }
@@ -124,10 +126,12 @@ impl Request {
 
 impl SharedRebind {
     fn update_flags(&self, state: &RebindState) {
-        // External Live remains blocked once any file has been published,
-        // even if a service callback outlives this boot and its mounted files.
+        // Editor publication is sticky even when a callback outlives this
+        // boot. A round lease blocks new logons only until release.
         let mut flags = self.flags.load(Ordering::Relaxed) & BOUND;
-        if !state.bound.is_empty() {
+        if state.lease.is_some() {
+            flags |= LEASED;
+        } else if !state.bound.is_empty() {
             flags |= BOUND;
         }
         for request in state.requests.values() {
@@ -144,6 +148,7 @@ pub struct PreparedMapRebind {
     key: String,
     file: Option<Override>,
     checksum: u32,
+    hash: Option<content_hash::Sha256>,
     cancelled: Arc<AtomicBool>,
 }
 
@@ -174,14 +179,19 @@ impl MapRebind {
         Ok(true)
     }
 
-    /// Bindings stay mounted until the process exits.
+    /// Editor bindings last until exit. A round binding counts only during play.
     pub fn has_ever_bound(&self) -> bool {
+        self.shared.flags.load(Ordering::Acquire) & (BOUND | LEASED) != 0
+    }
+
+    /// Only a persistent editor publication requires restarting to log on.
+    pub fn has_editor_binding(&self) -> bool {
         self.shared.flags.load(Ordering::Acquire) & BOUND != 0
     }
 
     /// A reserved reload can already be inside the retail options call.
     pub fn blocks_external_live(&self) -> bool {
-        self.shared.flags.load(Ordering::Acquire) & (RESERVED | BOUND) != 0
+        self.shared.flags.load(Ordering::Acquire) & (RESERVED | BOUND | LEASED) != 0
     }
 
     /// Discard the mount's references even if a callback outlives the boot.
@@ -189,6 +199,7 @@ impl MapRebind {
     pub fn clear_on_shutdown(&self) {
         let mut state = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
         state.shutdown = true;
+        state.lease = None;
         state.requests.clear();
         let old = std::mem::take(&mut state.bound);
         self.shared.update_flags(&state);
@@ -236,6 +247,22 @@ impl MapRebind {
         capacity: u32,
         cancelled: Arc<AtomicBool>,
     ) -> std::result::Result<PreparedMapRebind, String> {
+        self.prepare_named(slot, map, map, file, cache_type, capacity, cancelled)
+    }
+
+    /// A round's source is named for its DVD slot, with a different internal
+    /// map name. Keep the editor's stricter file-name check independent.
+    pub fn prepare_round(
+        &self, slot: &str, map: &str, file: &Path, capacity: u32,
+    ) -> std::result::Result<PreparedMapRebind, String> {
+        self.prepare_named(slot, map, slot, file, map::CacheType::Multiplayer, capacity, Arc::default())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn prepare_named(
+        &self, slot: &str, map: &str, basename: &str, file: &Path, cache_type: map::CacheType,
+        capacity: u32, cancelled: Arc<AtomicBool>,
+    ) -> std::result::Result<PreparedMapRebind, String> {
         if cancelled.load(Ordering::Acquire) {
             return Err("the map preparation was cancelled".into());
         }
@@ -249,14 +276,17 @@ impl MapRebind {
             return Err("reload file must have an absolute path".into());
         }
         let name = file.file_name().and_then(|s| s.to_str());
-        if !name.is_some_and(|s| s.eq_ignore_ascii_case(&format!("{map}.map"))) {
-            return Err(format!("reload file must be named {map}.map"));
+        if !name.is_some_and(|s| s.eq_ignore_ascii_case(&format!("{basename}.map"))) {
+            return Err(format!("reload file must be named {basename}.map"));
         }
         let slot = slot.to_ascii_lowercase();
         let key = format!("maps\\{slot}.map");
         let mut state = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
         if state.shutdown {
             return Err("the DVD mount has shut down".into());
+        }
+        if state.lease.is_some() {
+            return Err("a private round owns the DVD map mount".into());
         }
         if state.requests.get(&key).is_some_and(Request::live) {
             return Err(format!("a reload of {slot} is already pending"));
@@ -272,13 +302,14 @@ impl MapRebind {
             key,
             file: None,
             checksum: 0,
+            hash: None,
             cancelled,
         };
         let mut replacement = open_override(file.to_owned())?;
         if replacement.len > u64::from(capacity) {
             return Err(format!("{} bytes exceed the {capacity}-byte active cache slot", replacement.len));
         }
-        let checksum = replacement.make_private(&slot, &prepared.cancelled)?;
+        let (checksum, hash) = replacement.make_private(&slot, &prepared.cancelled)?;
         let parsed = map::Map::from_region(&mut replacement.file, 0, replacement.len)
             .map_err(|e| format!("{}: {e}", file.display()))?;
         if parsed.scenario().is_none() || parsed.globals().is_none() {
@@ -299,11 +330,44 @@ impl MapRebind {
         }
         prepared.file = Some(replacement);
         prepared.checksum = checksum;
+        prepared.hash = Some(hash);
         Ok(prepared)
     }
 }
 
 impl PreparedMapRebind {
+    /// Full file digest of the pinned bytes, including the header.
+    pub fn sha256(&self) -> String {
+        self.hash.expect("prepared map digest").to_string()
+    }
+
+    /// Publish for one round, exclusively. The caller holds the DVD lock
+    /// through slot invalidation and publication.
+    pub fn lease(self, vfs: &crate::Vfs, capacity: u32) -> std::result::Result<MapLease, String> {
+        let mut prepared = self.reserve(vfs)?.0;
+        let shared = &prepared.handle.shared;
+        let mut state = shared.state.lock().unwrap_or_else(|e| e.into_inner());
+        if state.shutdown || !state.attached || !state.bound.is_empty()
+            || state.requests.values().filter(|r| r.live()).count() != 1
+        {
+            return Err("private play needs an idle DVD map mount".into());
+        }
+        let file = prepared.file.take().expect("prepared map file");
+        if file.len > u64::from(capacity) {
+            return Err("the private map exceeds the multiplayer cache slot".into());
+        }
+        let lease = MapLease {
+            handle: prepared.handle.clone(),
+            key: prepared.key.clone(),
+            token: prepared.cancelled.clone(),
+        };
+        state.requests.remove(&prepared.key);
+        state.lease = Some(lease.token.clone());
+        state.bound.insert(prepared.key.clone(), Bound { file, changed: true });
+        shared.update_flags(&state);
+        Ok(lease)
+    }
+
     /// The checksum the game's public stamp reports after loading this header.
     pub fn checksum(&self) -> u32 {
         self.checksum
@@ -330,6 +394,35 @@ impl PreparedMapRebind {
         shared.update_flags(&state);
         drop(state);
         Ok(ReservedMapRebind(self))
+    }
+}
+
+/// Only the owner can release a temporary source. On failure keep it pinned
+/// and Live blocked until the guest closes its source or the boot shuts down.
+pub struct MapLease {
+    handle: MapRebind,
+    key: String,
+    token: Arc<AtomicBool>,
+}
+
+impl MapLease {
+    pub fn release(&mut self, vfs: &crate::Vfs) -> std::result::Result<(), String> {
+        if vfs.objects.values().any(|f| {
+            f.key == self.key && vfs.mounts[f.mount].device.eq_ignore_ascii_case(crate::CDROM_DEVICE)
+        }) {
+            return Err(format!("the DVD source {} is still open", self.key));
+        }
+        let shared = &self.handle.shared;
+        let mut state = shared.state.lock().unwrap_or_else(|e| e.into_inner());
+        if !state.lease.as_ref().is_some_and(|owner| Arc::ptr_eq(owner, &self.token)) {
+            return Err("this round no longer owns the DVD map".into());
+        }
+        let old = state.bound.remove(&self.key);
+        state.lease = None;
+        shared.update_flags(&state);
+        drop(state);
+        drop(old);
+        Ok(())
     }
 }
 
@@ -468,7 +561,7 @@ impl<B: Backend + ?Sized> MapOverrideBackend<B> {
     fn binding<T>(&self, path: &str, f: impl FnOnce(&mut RebindState, &str) -> Option<T>) -> Option<T> {
         let handle = self.rebind.as_ref()?;
         is_map_path(path)?;
-        if handle.shared.flags.load(Ordering::Acquire) & (RESERVED | BOUND) == 0 {
+        if handle.shared.flags.load(Ordering::Acquire) & (RESERVED | BOUND | LEASED) == 0 {
             return None;
         }
         let mut state = handle.shared.state.lock().unwrap_or_else(|e| e.into_inner());
@@ -1014,6 +1107,52 @@ mod tests {
         assert_eq!(read_all(&mut b, guest), bytes);
         assert!(!b.map_changed(guest));
         b.closed(guest);
+    }
+
+    #[test]
+    fn a_private_round_pins_its_copy_then_restores_the_disc_without_shutting_down() {
+        let t = Temp::new("round-lease");
+        let path = t.maps().join("a.map");
+        let handle = MapRebind::default();
+        let mut dvd = crate::Vfs::new();
+        dvd.mount(crate::CDROM_DEVICE, Disc).unwrap();
+        handle.attach(&mut dvd).unwrap();
+        let guest = r"\Device\CdRom0\maps\a.map";
+        let prepare = || handle.prepare_round("a", "round", &path, 0x0500_0000);
+        std::fs::write(&path, play_copy("wrong", 1)).unwrap();
+        assert!(prepare().is_err());
+        assert!(!handle.blocks_external_live());
+        for payload in [2, 3] {
+            let bytes = play_copy("round", payload);
+            std::fs::write(&path, &bytes).unwrap();
+            let stock = dvd.open(guest, Default::default()).unwrap().handle;
+            assert!(prepare().unwrap().lease(&dvd, u32::MAX).is_err());
+            dvd.close(stock).unwrap();
+            assert!(prepare().unwrap().lease(&dvd, 1).is_err());
+            assert!(!handle.blocks_external_live());
+            let staged = prepare().unwrap();
+            assert_eq!(staged.sha256(), content_hash::Sha256::of(&bytes).to_string());
+            std::fs::write(&path, b"replaced after verification").unwrap();
+            let mut lease = staged.lease(&dvd, u32::MAX).unwrap();
+            assert!(handle.blocks_external_live());
+            assert!(!handle.has_editor_binding());
+            assert!(prepare().is_err());
+            let open = dvd.open(guest, Default::default()).unwrap().handle;
+            let mut got = vec![0; bytes.len()];
+            dvd.read(open, crate::Offset::Absolute(0), &mut got).unwrap();
+            assert_eq!(got, bytes);
+            assert!(lease.release(&dvd).is_err());
+            assert!(handle.blocks_external_live());
+            dvd.close(open).unwrap();
+            lease.release(&dvd).unwrap();
+            assert!(!handle.blocks_external_live());
+            assert!(!handle.has_ever_bound());
+            let stock = dvd.open(guest, Default::default()).unwrap().handle;
+            let mut got = [0; 6];
+            dvd.read(stock, crate::Offset::Absolute(0), &mut got).unwrap();
+            assert_eq!(&got, b"disc-a");
+            dvd.close(stock).unwrap();
+        }
     }
 
     #[test]

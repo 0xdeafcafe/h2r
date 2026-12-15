@@ -183,6 +183,12 @@ fn validate_open(
         .context("missing Open park")?
         .position;
     for (i, squad) in records.squads.iter().enumerate() {
+        if i < SLOTS && !extra.is_empty() {
+            ensure!(
+                squad.major_upgrade == ai::NO_MAJOR_UPGRADE,
+                "Incursion slot {i} permits a character upgrade"
+            );
+        }
         let (expected, faction, row) = if i < SLOTS {
             (format!("ff_slot_{i:02}"), firefight::Faction::Covenant, -1)
         } else if i == SLOTS {

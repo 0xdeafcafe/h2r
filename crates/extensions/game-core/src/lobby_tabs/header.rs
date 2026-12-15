@@ -162,14 +162,16 @@ pub fn on_plain_map(shown: &str, map: &str) -> Option<String> {
 /// The lobby map slot's name, and the game line for it when the lobby's
 /// game has a mode of its own ([`own_mode`]).
 fn game_line(m: &dyn GuestMemory, store: Option<&Store>) -> Option<(Option<String>, String)> {
+    // Incursion keeps gametype_format. The native UI omits the separate
+    // mapname_format widget even if there is no catalogue entry.
+    let record = crate::pause_change_map::lobby_variant(m)?;
+    let lobby = crate::lobby_start::mode();
+    if crate::lobby_mode::generated_map(lobby, Some(&record)) && crate::incursion_menu::custom(m) {
+        return None;
+    }
     let id = m.u32(crate::h1_options_row::LOBBY_MAP).ok()?;
     let catalogue = crate::map_select::current()?;
     let map = catalogue.all().find(|map| map.id == id)?.name.clone();
-    let record = crate::pause_change_map::lobby_variant(m)?;
-    if crate::incursion_menu::is_incursion(&record) && crate::incursion_menu::custom(m) {
-        return Some((Some("Incursion".into()), map));
-    }
-    let lobby = crate::lobby_start::mode();
     #[cfg(feature = "rules")]
     let siege = crate::rules_gate::is_siege_record(&record);
     #[cfg(not(feature = "rules"))]

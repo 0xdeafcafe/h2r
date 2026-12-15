@@ -45,14 +45,13 @@ label. A readable `<data-root>/incursion/lobby.png` replaces it on restart
 without the label. The 880 × 828 crop keeps the right edge of wide pictures
 clear of Quick Options. Other game types keep their own previews.
 
-Entering Split Screen keeps your Xbox Live sign-in. **Start Game** leaves
-the lobby and restarts the application into a private offline expedition.
-The generated level takes the place of the lobby map. If the lobby is
-still checking for a matching build of Ick, the Halo 2 Editing Studio
-(`h2studio`), press Start again when ready.
+Entering Split Screen keeps your Xbox Live sign-in. **Start Game** queues
+the generated level in the running game and retains the signed-in player.
+The expedition runs offline.
 
-The private System Link lobby starts automatically behind **Loading
-Incursion**. Dialogs and map failures remain visible. The neural Director
+Starting from System Link or Xbox Live restarts the game into a separate
+private session. Its System Link lobby starts automatically behind
+**Loading Incursion**. Dialogs and map failures remain visible. The neural Director
 runs in the background without manual pairing. A Director error during
 play disables votes and leaves the game window open with a restart notice.
 
@@ -60,20 +59,21 @@ The game clears its own starter map override on a fresh expedition.
 Externally supplied map overrides, lab jobs and Ick playtests retain control
 of their own sessions.
 
-The private host signs in player one from the first local profile slot
+On restart the private host signs in player one from the first local profile slot
 (`editor_bots/profile.rs`). Keyboard and controller input use the same
 menu actions. Other profiles, remote players, Clankers and
 Forge are unsupported. The lobby status explains a refusal.
 
 `crates/extensions/game-core/src/incursion_menu.rs` checks the effective
 script prefix, including the block Quick Options edited. The desktop
-launcher checks Ick on selection. Incursion is absent from the pause
+launcher checks for a matching build of Ick, the Halo 2 Editing Studio
+(`h2studio`), on selection. Incursion is absent from the pause
 menu's next-round picker.
 
 A on row zero (`LOBBY_ROW_PRESS`)
 and the lobby's own Start input (`PREGAME_LOBBY_INPUT`) both send the
 selected record to the launcher. A refusal consumes the press and leaves
-the lobby open for correction. Only a successful handoff closes the game.
+the lobby open for correction.
 
 ## How it works
 
@@ -212,17 +212,24 @@ part of it.
 
 | The lobby's game | The line |
 |---|---|
+| Incursion | `Incursion` |
 | a Firefight variant, or a Firefight lobby's wave set | `Firefight: <variant> on <map>` |
 | Siege | `Siege on <map>`; `Siege: <variant> on <map>` for a named variant |
 | another rules script's variant | `<variant> on <map>` |
 | a retail game type on a Firefight kit package | retail's line with the map named plainly (`header::on_plain_map`) |
 | a retail game type | retail's own line |
 
-The line is one of the two texts retail's update looks up
-(`header::GAME_LINES`); the update replaces the one that ends with the
-map slot's name (`header::is_game_line`). Not verified in a game run:
-which of the two holds the line, and the line in a language whose
-sentence does not end with the map's name.
+The custom lobby draws the game and map separately. Pane 0 of
+`pregame_lobby` uses text block 2 for `gametype_format` and block 3 for
+`mapname_format`. Incursion keeps the title and omits the entire map
+caption before the renderer expands U+E408, including the localized
+equivalent of “on” (`hires::lobby::omit_map_line`). A held map variant
+stays out of the options and cannot delay Start. Switching rules restores
+the map caption and picture on the next draw.
+
+For combined game lines, the header checks the two texts retail's update
+looks up (`header::GAME_LINES`) and replaces a line that ends with the
+map slot's name (`header::is_game_line`).
 
 The update is the party lobby's own `before` on `LOBBY_VARIANT_PANEL`
 (`lobby_tabs::header::panel`): it runs retail's update, then
