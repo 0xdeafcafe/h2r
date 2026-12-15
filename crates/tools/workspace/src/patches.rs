@@ -918,7 +918,8 @@ pub struct Filed {
 /// made after it); each `set` line (fields, `+0x` bytes, `#data`
 /// payloads) updates the plain `set` patch of the list that holds its
 /// field over the open map (`reaches`), or makes a new one scoped
-/// `maps_for`. `resets` are fields the draft took back to the disc's
+/// `maps_for`; for a tag with block lines, only a patch after its block
+/// patch, since the line's index is after them. `resets` are fields the draft took back to the disc's
 /// value: their lines in plain `set` patches over the open map come out,
 /// and a patch left with none goes.
 pub fn file_draft(
@@ -931,6 +932,9 @@ pub fn file_draft(
     let mut out = Filed::default();
     let plain = |p: &Patch| p.block.is_empty() && p.raw.is_none() && p.new.is_none() && p.take.is_none();
     for e in now {
+        // With block lines, a `set` line's index is after them: it goes in
+        // a patch after the block patch, never one that applies before.
+        let mut after = 0;
         if !e.block.is_empty() {
             let id = next_id(list);
             list.push(Patch {
@@ -946,9 +950,10 @@ pub fn file_draft(
                 take: None,
             });
             out.blocks.push((e.tag.clone(), id));
+            after = list.len();
         }
         for l in &e.set {
-            let held = list.iter_mut().find(|p| {
+            let held = list[after..].iter_mut().find(|p| {
                 plain(&**p) && p.tag == e.tag && reaches(&p.maps) && p.set.iter().any(|x| x.path == l.path)
             });
             let id = match held {

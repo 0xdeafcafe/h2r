@@ -532,19 +532,24 @@ fn save_files_block_lines_then_sets_and_takes_resets_out() {
     let resets = vec![(BR.to_owned(), "speed".to_owned())];
     let filed = patches::file_draft(&mut list, &[now], &resets, &reaches, &maps_for);
     let ids: Vec<&str> = list.iter().map(|p| p.id.as_str()).collect();
-    assert_eq!(ids, ["p-0001", "p-0003", "p-0004"], "the reset's patch went, the block patch came before the new set");
-    assert_eq!(list[0].set[0].value.as_f64(), Some(12.0));
+    assert_eq!(
+        ids,
+        ["p-0001", "p-0003", "p-0004", "p-0005"],
+        "the reset's patch went; the block patch came first, and the sets after it, since their indices are after the move"
+    );
+    assert_eq!(list[0].set[0].value.as_f64(), Some(10.0), "a patch before the block patch keeps its line");
     assert_eq!(list[1].block[0].op, Op::Move);
-    assert_eq!(list[2].set[0].path, "rounds");
+    assert_eq!(list[2].set[0].value.as_f64(), Some(12.0));
+    assert_eq!(list[3].set[0].path, "rounds");
     assert_eq!(filed.blocks, [(BR.to_owned(), "p-0003".to_owned())]);
     assert_eq!(
         filed.sets,
         [
-            (BR.to_owned(), "barrels[0].rounds_per_second.upper".to_owned(), "p-0001".to_owned()),
-            (BR.to_owned(), "rounds".to_owned(), "p-0004".to_owned()),
+            (BR.to_owned(), "barrels[0].rounds_per_second.upper".to_owned(), "p-0004".to_owned()),
+            (BR.to_owned(), "rounds".to_owned(), "p-0005".to_owned()),
         ]
     );
     assert_eq!(filed.reset, resets);
     // The file reads back whole: one op per patch.
-    assert_eq!(parse(&text(&list).unwrap()).unwrap().len(), 3);
+    assert_eq!(parse(&text(&list).unwrap()).unwrap().len(), 4);
 }
