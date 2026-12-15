@@ -102,9 +102,20 @@ The server code is `live_server::bots`, on the shared router and read model.
     bots' frame hook checks the session about once a second, so a
     session made after the page was set gets one); an answer to an
     older ask is dropped.
-  - Until a roster comes, or when none does (refused, Live off, System
-    Link, offline), phantoms are host-made, as in 6b. Once it comes,
-    they all go and the roster's bots replace them
+  - The bots are seated once a lobby. Signed in to Live
+    (`Rosters::signed_in`: any controller, in a Live, System Link or Split
+    Screen lobby), the first seating waits for the roster: no bot sits
+    until it comes, is refused (or cannot be asked), or
+    `clankers::ROSTER_WAIT` (10 s, `live_hle::account_setup::TIMEOUT`)
+    passes from the first apply that wants bots (`Driver::hold_first`,
+    checked by `refresh`). Refused or timed out, the phantoms are
+    host-made, as in 6b, and stay so while the page's bots are seated
+    (`RosterState::host_made`): nothing more is asked for, and a roster
+    that answers late is dropped. Not signed in, phantoms are host-made at
+    once. Clankers off (or a lobby that does not take the page's bots)
+    ends the seating; the next asks afresh. A page edit after a roster
+    was seated asks for a new roster, host-made bots standing in until it
+    comes. The roster's bots
     (`clankers::roster_seats`): xuid and gamertag as the `Identity`; the roster's team when not null; a brain at the
     nearest named skill (`skill_of`), with the gamertag's profile and the
     roster seed for individual choices. Taunts off suppresses taunting. The
