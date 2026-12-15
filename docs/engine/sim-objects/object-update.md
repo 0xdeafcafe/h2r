@@ -577,6 +577,7 @@ How the bodies keep the contract is in "Slice 10 body" below.
 | `e18d0` | `BIPED_STATE_FALLBACK` | `(object: eax; push: stack 0)`; `ret 4`. Called from the state 3 step (`state3_step`, a guest call) and lifted code | typed entry (`biped::fallback`); `10f430`, `df5f0`, `30bf0` as Rust, seven guest calls |
 | `e6f90` | `BIPED_STATE4_FINISH` | `(object: eax)`; `ret`. Called from the movement step (`movement_step`, a guest call) and lifted code | typed entry (`biped::state_steps`); `ec0d0` its guest call |
 | `e5930` | `BIPED_STATE_TIMER` | `(object: eax)`; `ret`. Called from the movement step (a guest call) and lifted code | typed entry (`biped::state_steps`); `e5980`, `1e54d0`, `e5750`, `e5790` its guest calls |
+| `df380` | `BIPED_SEAT_AIM` | `(object: eax; point, from, arg: stack)`; `ret 0xc`. Called from the seat aim (`movement_input`, a guest call), the weapon fire's eye and lifted code | typed entry (`biped::seat_aim`); `a74c0`, `322bd8`, `17ca10`, `de080` its guest calls |
 
 How the bodies keep the contract is in "Slice 6c bodies" below.
 

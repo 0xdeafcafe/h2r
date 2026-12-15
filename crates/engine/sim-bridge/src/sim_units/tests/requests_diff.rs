@@ -656,3 +656,61 @@ mod state_steps {
         }
     }
 }
+
+// `df380`.
+
+mod seat_aim {
+    use super::*;
+    use crate::lifted_diff::fill;
+    use crate::sim_units::biped_leaves;
+    use guest_layout::entry::f80_from_f32;
+    use sim_objects::biped::seat_aim::addr as sa;
+
+    const POINT: u32 = 0x0060_3200;
+    const FROM: u32 = 0x0060_3300;
+
+    fn e_aim(cx: Cx) -> EntryFuture {
+        Box::pin(biped_leaves::seat_aim_entry(cx))
+    }
+
+    #[test]
+    fn the_typed_seat_aim_matches_df380() {
+        if Image::get().is_none() {
+            return;
+        }
+        let s = STACK - 0x38;
+        for seed in 1..=600u32 {
+            let mut r = Rng::new(seed);
+            let Some(mut writes) = super::world(&mut r) else { return };
+            for off in [0x224, 0x228, 0x22c, 0x230, 0x234, 0x238] {
+                putf(&mut writes, DEF + off, r.float());
+            }
+            writes.push((BODY + 0x116, (r.pick(&[0x40, 0x80]) as u16).to_le_bytes().to_vec()));
+            fill(&mut writes, BODY + 0x68, 0x10, &mut r);
+            fill(&mut writes, BODY + 0xa8, 0x10, &mut r);
+            writes.push((BODY + 0x3c8, vec![r.pick(&[0, 1]) as u8]));
+            fill(&mut writes, BODY + 0x3cc, 12, &mut r);
+            fill(&mut writes, POINT, 12, &mut r);
+            fill(&mut writes, FROM, 12, &mut r);
+            fill(&mut writes, s, 0x38, &mut r);
+            for at in [sa::K_HIGH, sa::K_ACOS, sa::K_ONE, sa::K_ZERO] {
+                put(&mut writes, at, image_word(at)?);
+            }
+            let mut acos = Stub::new(sa::ACOS, 0, 0, r.next());
+            acos.st_pops = 1;
+            acos.st0 = Some(f80_from_f32(r.float()));
+            let mut curve = Stub::new(sa::CURVE, 0, 0, r.next());
+            curve.xmm0 = r.pick(&[0, 0.25f32.to_bits(), 1.0f32.to_bits(), (-1.0f32).to_bits()]);
+            let stubs = [Stub::new(sa::A74C0, 0, 0, r.next()), acos, curve, Stub::new(sa::BASIS, 0, 0, r.next())];
+            let case = Case {
+                point: 0x000d_f380,
+                writes: &writes,
+                regs: Regs { eax: UNIT, ..Default::default() },
+                stack: &[POINT, FROM, r.next()],
+                stubs: &stubs,
+                watch: &[(POINT, 12), (s + 0x10, 0x28)],
+            };
+            check_balanced(&format!("df380 seed {seed}"), &case, &e_aim, u32::MAX);
+        }
+    }
+}

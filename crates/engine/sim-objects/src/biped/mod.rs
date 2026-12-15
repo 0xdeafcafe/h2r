@@ -31,6 +31,7 @@ pub mod notice;
 pub mod place;
 pub mod request;
 pub mod seat;
+pub mod seat_aim;
 pub mod post;
 pub mod queries;
 pub mod state;

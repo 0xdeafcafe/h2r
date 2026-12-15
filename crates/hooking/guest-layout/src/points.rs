@@ -3644,6 +3644,9 @@ points! { ALL;
     /// The state timer: by the kind `e5980` names, the movement state machine,
     /// `e5750` or `e5790`.
     BIPED_STATE_TIMER @ 0x000e_5930: [fn(object: eax) ret 0], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The seat aim pull: `point` moved toward the body's targets by a
+    /// weight from `from`'s height.
+    BIPED_SEAT_AIM @ 0x000d_f380: [fn(object: eax, point: stack 0, from: stack 1, arg: stack 2) ret 12], Hot; "docs/engine/sim-objects/object-update.md";
     /// Fills the physics step's input record (`0x1e68a0`) and, by the
     /// state, its fields `+44`, `+48`, `+4c`.
     BIPED_PHYSICS_INPUT @ 0x000d_d0d0: [fn(object: stack 0, record: stack 1, flag: stack 2) ret 12], Hot; "docs/engine/sim-objects/object-update.md";
