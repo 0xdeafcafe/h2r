@@ -30,13 +30,13 @@ The tag-function curve evaluator `13b390` is answered by the idiomatic kernel `s
 
 ## The walks in Rust
 
-The walk table installs with every body (`engine::sim_objects::native_walk::TABLE`, installer `sim_bridge::sim_objects::install_walk`), but the three walks and the type update `108c60`, which are typed entries ([Typed guest callouts](#typed-guest-callouts); `sim_bridge::sim_walks`). No switch runs the guest's walks: a call outside the float environment (`bd090` or a type callback) is counted as `float_env` and the Rust still answers. The differential tests (`walk_table_roots`, `walk_table_types`) call the lifted walks directly as the reference.
+The walk table installs with every body (`engine::sim_objects::native_walk::TABLE`, installer `sim_bridge::sim_objects::install_walk`), but the three walks and the type update `108c60`, which are typed entries ([Typed guest callouts](#typed-guest-callouts); `sim_bridge::sim_walks`). No switch runs the guest's walks: a call outside the float environment (a type callback) is counted as `float_env` and the Rust still answers. The post-update shell `bc5e0`, `bef30`, `be1d0` and the node matrices `bd090` are typed entries ("Slice 4: post-update shell"; `sim_bridge::sim_post_pose`), guest calls from the walk bodies. The differential tests (`walk_table_roots`, `walk_table_types`) call the lifted walks directly as the reference.
 
 The node-matrix lookup, four node-mask operations, animation and attachment checks, and typed object lookup return directly from their Rust entries (`sim_objects::getters`). The installer marks these entries as complete replacements, so the shared image leaves out their lifted bodies.
 
 | In Rust | The guest's |
 |---|---|
-| walks (`native_walk::POINTS`): the per-object updates `bc470` and `bc820`, the node matrices `bd090`, the type dispatchers but `108c60`, the wake leaves, the early-mover wake `109580`, the eight leaves `bd090` calls (below), the walks' callouts ("Walk callouts") | change colours `be8e0`, the rest of the post-update shell (`bc5e0`, `bdef0`, `bef30`, `be1d0`), functions, lights; finalize's `fd910`, `b83b0` and `b8460` |
+| walks (`native_walk::POINTS`): the per-object updates `bc470` and `bc820`, the type dispatchers but `108c60`, the wake leaves, the early-mover wake `109580`, the eight leaves `bd090` calls (below), the walks' callouts ("Walk callouts") | change colours `be8e0`, the rest of the post-update shell (`bdef0`), functions, lights; finalize's `fd910`, `b83b0` and `b8460` |
 | type callbacks (`native_walk::TYPES`): the unit update `c6b30` (slot `+40` of `unit`, which bipeds and vehicles inherit) with every body of slices 6a, 6b and 6c, the aim update `c7840` among them; the biped post-physics update `dd990` (slot `+44`) with every body of slice 7b (the biped update `dd360` is the typed entry `sim_bridge::sim_biped::update`); the weapon update `fdfb0` (slot `+40`, slice 9); the item level `10b4d0` (slot `+40` of `item`, run first by weapons, equipment and garbage, which have no other slot); the vehicle update `efde0` with `f1320` and `f06c0` (slice 10); the projectile update `f8de0` with its step `f8eb0`, the crate update `11bce0` and the creature update `118700` (slot `+40`) and post-physics update `118b80` (slot `+44`) (slice 11); the vehicle and device pose slots `f0f50` and `107000` (slot `+6c`, "Slot pose callees"), the after-root slots `112dc0` (`unit`) and `10a390` (`scen`) | the unit tree's own guest callees ([object-update-bodies-units.md](object-update-bodies-units.md)), the creature's AI calls, the machine's slot `+48` query `115a40` (no dispatcher calls it), the unit pose `112070`, the pose slots' own callees `f0760` and `1c6f60` |
 
 Units, bipeds and weapons first because a multiplayer game is mostly
@@ -59,16 +59,16 @@ slot `+40` and `+44` callback is then Rust.
 - **The aim hand-off:** the animation subsystem implements `c7840`, so the installer takes `native_walk::WITHOUT_AIM` (the table without it, built from `TABLE`; `sim_bridge::sim_objects::walk_table`), as `sim_bridge::sim_objects::table` does for the full table.
 ```
 entry or site of a table body at pc
-  float-free body (the walk bodies but bd090)  -> Rust, fused into each next table body
-  bd090 or a type callback, float env holds   -> Rust, fused the same way
-  bd090 or a type callback, float env fails   -> refused: float_env; the guest runs that call
+  float-free body (the walk bodies)            -> Rust, fused into each next table body
+  a type callback, float env holds            -> Rust, fused the same way
+  a type callback, float env fails            -> refused: float_env; the guest runs that call
                                                  (entry) or the rest of it (site), and the
                                                  caller's Rust frame resumes at its site
 ```
 
 - **Answers:** the Rust runs every segment it is given. Nothing is predicted or compared; the disc differential harness is the proof, in `crates/engine/engine/tests/sim_objects_differential.rs`, at the default float environment and with flush to zero and denormals as zero: `walk_table_roots` (the five walk roots over the walk table, finalize over 24 cases with its deletion events counted) and `walk_table_types` (the roots `c6b30` over the slice 6a, 6b and 6c dressings, `c60c0` with and without `c7840`, `fdfb0`, `dd990`, `10b4d0`, `efde0`, `f8de0`, `f8eb0`, `cba50` and `111650` over their dressings, `11bce0`, `118700` and `118b80` over the slice 11 dressing, and the two dispatchers over a biped, a vehicle, every type, and every type with its machines, controls and light fixtures device-dressed, with every body outside the table a callout); `walk_table_getters` and `node_matrix_getters` run each `bd090` leaf as a root over the dressed pool, against the lifted original's registers, flags and memory.
-- **Float-free bodies:** the walks (finalize too), the updates, the dispatchers, the wake leaves and the `bd090` leaves make no float instruction, so `Table::float_free` marks them and `Table::supports_at` lets them run whatever MXCSR and the x87 hold. `bd090` and the type callbacks check `engine::sim_objects::supported`.
-- **The `bd090` leaves** (`engine::sim_objects::getters`): `bd090` calls up to 15 guest functions per object. Eight are small leaves that call nothing and make no float instruction, so each is a table body and `bd090` and the guest's own callers reach it without a guest call. Each returns the registers, flags and memory retail does (`ebx` and `edi` that `bfed0` pushes and pops return unchanged); `bfed0` honours the direction flag as its `rep stosd` does.
+- **Float-free bodies:** the walks (finalize too), the updates, the dispatchers, the wake leaves and the `bd090` leaves make no float instruction, so `Table::float_free` marks them and `Table::supports_at` lets them run whatever MXCSR and the x87 hold. The type callbacks check `engine::sim_objects::supported`.
+- **The `bd090` leaves** (`engine::sim_objects::getters`): `bd090` calls up to 15 guest functions per object. Eight are small leaves that call nothing and make no float instruction, so each is a table body, which `bd090`'s typed entry and the guest's own callers reach through its hook. Each returns the registers, flags and memory retail does (`ebx` and `edi` that `bfed0` pushes and pops return unchanged); `bfed0` honours the direction flag as its `rep stosd` does.
 
 | Entry | Point | In | Out |
 |---|---|---|---|
@@ -84,10 +84,10 @@ entry or site of a table body at pc
 
   `badc0` is not a `bd090` callee: the item, weapon, projectile, biped post-update and after-root bodies call it, and so do guest callers and the effect and sound bodies, which reach it through its hook.
 
-  Seven callees stay guest calls: `e1670` (calls `1ec640`, float), `1d3920` (component nodes, a large frame and a long body), `16d940` (the orientation seed, an `xmm` loop), `bdb60` (the animation, calls `13e530` and more), `1c6440` (calls `1daea0`), `a98b0` and `a9940` (the motion position and basis, each a large body). None is a leaf of the small kind.
+  The other seven are guest calls too: `e1670` (calls `1ec640`, float), `1d3920` (component nodes, a large frame and a long body), `16d940` (the orientation seed, an `xmm` loop), `bdb60` (the animation, calls `13e530` and more), `1c6440` (calls `1daea0`), `a98b0` and `a9940` (the motion position and basis, each a large body). None is a leaf of the small kind.
 - A float environment outside the body's assumptions is counted as `float_env`. The Rust body still answers the call.
 - **Shared points:** a type callback another feature hooks too is guarded (`Table::guard`, through `HookRef::when_shared`), so the dispatcher's call goes through the chain and that feature's hooks run around the body. The opt-in creature probe's (`game::actor_net::creature`) on `118700` and `118b80`, which skip a replica's update. The Assassins skull gate at `c683f`, inside `c6810`, is read by the body itself (`engine::skull_gate`).
-- The pre- and post-physics walks, node matrices, function value and direction clamp use runner continuations for their callouts. The continuations finish the retail frames in Rust. Their hooks carry `replaces_guest` and register no image resumes ([lift-pruning.md](../../recompiler/emit/lift-pruning.md#the-replaced-list)). Finalize and the per-object updates still register image resumes.
+- The pre- and post-physics walks, function value and direction clamp use runner continuations for their callouts. The continuations finish the retail frames in Rust. Their hooks carry `replaces_guest` and register no image resumes ([lift-pruning.md](../../recompiler/emit/lift-pruning.md#the-replaced-list)). Finalize and the per-object updates still register image resumes.
 - **Events:** finalize appends an `ObjectDeleted` before each `b83b0` ("Slice 8 body"), so the walk table's installer empties the buffer at `GAME_TICK`'s entry (one extra chain beside the table's, `sim_objects::walk_chains`). The `Damage`, `Kill` and `ActorKilled` observers are always recorded.
 - **Callouts:** a table body with image resumes calls the guest in place (`sim_bridge::sim_objects::drive_in_place`, `ExecCtx::call_inline`) and the Rust carries on at the site; the runtime leaves it to the runner, by a named fallback, when the runner would have work ([sim-10x-callouts.md](../../runtime/sim-10x-callouts.md)).
 - **Counters:** `native_walk::stats`, per body: segments the Rust ran, calls refused by reason, callouts back in place (`inline`) and callouts left to the runner by fallback (`left`). `sim.arms` reports one arm per body, `objects.walk.<entry>` (`answered` the segments, `declined` the refusals).
@@ -121,9 +121,10 @@ virtual addresses; bare numbers in tables are hex. Names are ours.
   function value, import and base import ports
   (`sim_native::object`, `sim_native::object_base`) are not installed
   either; `tests/sim_native_differential.rs` keeps them as oracles. The
-  node-matrix port `sim_physics::node_matrices` is the `bd090` body's
-  code (`pose.rs` runs it), so the port
-  `sim.port.pose_matrix` installs only where no body owns its point.
+  node-matrix port `sim_physics::node_matrices` is the register-level
+  `bd090` body (`pose.rs` runs it) that the typed entry
+  `sim_bridge::sim_post_pose` replaces; the port `sim.port.pose_matrix`
+  installs only where neither a body nor a typed entry owns its point.
 - A body whose point another feature hooks too is guarded
   (`Table::guard`, which each body's implementation registers with
   `HookRef::when_shared` and the plan installer calls through
@@ -298,11 +299,11 @@ How the slice 1 bodies keep the contract is in "Slice 1 bodies" below.
 
 | Entry | Point | ABI | Kind |
 |---|---|---|---|
-| `bc5e0` | `OBJECT_COMPONENT_TRANSFORM` | `(object: stack 0)`; `ret 4` | segment |
-| `bd090` | `OBJECT_NODE_MATRICES` | `(object: stack 0)`; `ret 4`. Calls `1090d0` after the root node matrix (`bd507`) | segment; shared with phase 1b |
+| `bc5e0` | `OBJECT_COMPONENT_TRANSFORM` | `(object: stack 0)`; `ret 4` | typed entry (`sim_bridge::sim_post_pose`, kernel `sim_objects::post_pose::component_transform`) |
+| `bd090` | `OBJECT_NODE_MATRICES` | `(object: stack 0)`; `ret 4`. Calls `1090d0` after the root node matrix (`bd507`) | typed entry (`sim_bridge::sim_post_pose`, kernel `sim_objects::post_pose::node_matrices`); its pose matrix, composition and root transform are guest calls to the `sim_native` ports |
 | `bdef0` | `OBJECT_BOUNDS` | `(object: stack 0) -> al`; `ret 4` | segment |
-| `bef30` | `OBJECT_ATTACHMENTS` | `(object: stack 0, lights: stack 1, lists: stack 2, recurse: stack 3, keep: stack 4)`; `ret 14`. `bc820` passes `(object, 1, 1, 0, 0)` | segment |
-| `be1d0` | `OBJECT_NODES_NOTIFY` | `(object: eax)`; `ret`. Calls `b8c00`, then `109140` (below) | segment |
+| `bef30` | `OBJECT_ATTACHMENTS` | `(object: stack 0, lights: stack 1, lists: stack 2, recurse: stack 3, keep: stack 4)`; `ret 14`. `bc820` passes `(object, 1, 1, 0, 0)` | typed entry (`sim_bridge::sim_post_pose`, kernel `sim_objects::post_pose::attachments`) |
+| `be1d0` | `OBJECT_NODES_NOTIFY` | `(object: eax)`; `ret`. Calls `b8c00`, then `109140` (below) | typed entry (`sim_bridge::sim_post_pose`, kernel `sim_objects::post_pose::nodes_notify`) |
 | `b7430` | `OBJECT_SET_TRANSFORM` | `(object, position, forward, up, connect, refresh, notify, value, keep: stack 0..8) -> al`; `ret 24` | segment |
 | `b7740` | `OBJECT_SET_VELOCITY` | `(object: eax, linear: ecx, angular: edi, quiet: stack 0)`; `ret 4` | segment |
 | `b9dd0` | `OBJECT_WORLD_POSITION` | `(object: eax, out: esi) -> eax` (`out`); `ret` | leaf |
@@ -470,7 +471,7 @@ The callouts the walks, the per-object updates and the type callbacks make that 
 | `b83b0` | `OBJECT_DELETE_TREE` | `(object: stack 0, top: stack 1)`; `ret 8` | `b8540`, the eight callbacks at `468664`, then each child (`+10` along `+0c`): in network mode 4 a child with an owner (`+d4`) is kept (`cc590` for a unit or biped, else `b9a90` when attached), every other is `b83b0(child, 0)` |
 | `b8460` | `OBJECT_FREE_TREE` | `(object: stack 0, top: stack 1)`; `ret 8` | With `top`: `b9890` when attached, `b7300`, `b87b0` when in the world. Then `d4a60`, `bee60`, `b8460(child, 0)` per child, `146bf0` around `1c37f0` and `278f00` when `+c0` bit 6, `108bf0`, `bc300(handle)` |
 | `bf380` | `OBJECTS_COLLECT` | no arguments; `ret`; frame `2a04` from the probe `320560` | The mode from phase state `+1`/`+2` (asked: 1 or 0), else 2 when memory is short, else 3. Each pass of `440578` whose type bits hold the mode runs while `bf1c0` says yes: `pre(mode, scratch, 2800)` once, `main(mode, scratch, 2800, &done, buffer, 200)` |
-| `bb050` | `OBJECT_SPATIAL_VISIT` | seven stack arguments; `ret 1c` | The register-level port `sim_physics::visit` taken into the table, as `bd090` takes `node_matrices`: the cluster flood `14a5b0` and the list heads `b8940`, `b8a10` are guest calls. `sim_native` has no hook here |
+| `bb050` | `OBJECT_SPATIAL_VISIT` | seven stack arguments; `ret 1c` | The register-level port `sim_physics::visit` taken into the table: the cluster flood `14a5b0` and the list heads `b8940`, `b8a10` are guest calls. `sim_native` has no hook here |
 | `109660` | `OBJECT_EARLY_MOVER_RECORD` | `(index: ecx, mover: eax)`; `ret` | The early-mover record ("What `109660` writes", [object-update-bodies-core.md](object-update-bodies-core.md)): a typed entry; `1d08e0`, `141590`, `142a60` and `30bf0` are guest calls |
 | `b7b40` | `CREATURE_PROBE_OBJECT_NEW` | `(placement: stack 0) -> eax`; `ret 4` | `object_new`: -1 for a placement whose tag is none or whose allocation `bc280` fails; else the new handle, through `108a40`, `bc280`, the type new dispatch `108a90` and, on failure, `b8540` |
 

@@ -17,8 +17,12 @@ Code: `crates/engine/sim-anim/src/skeleton.rs` (`build_matrices`, `pose`,
 `crates/engine/engine/tests/sim_physics_differential.rs`
 (`object_node_matrices`),
 `crates/engine/engine/tests/sim_anim_graph_differential.rs`.
-`bd090`'s walk always runs in Rust, with no switch; a walk it declines
-is a `Decline` and runs the port's per-node loop (Rust, no guest call).
+The register-level `bd090` runs the walk in Rust; a walk it declines is
+a `Decline` and runs the port's per-node loop (Rust, no guest call). In
+play `bd090` is the typed entry `sim_bridge::sim_post_pose` (kernel
+`sim_objects::post_pose::node_matrices`), which makes each posed node's
+`1421f0` and `142a60` a guest call answered by `sim_native`'s ports; the
+walk kernel is not on that path.
 The graph walk is native only too.
 
 Phase 1b of the [simulation rewrite](../sim-rewrite.md). `bd090` turns an
@@ -31,10 +35,9 @@ the same, so the guest cannot tell which ran.
 
 ## How it works
 
-`bd090` runs natively as the register-level port
-`engine::sim_physics::node_matrices` (as the body `sim_objects::pose`
-in the walk table; or as the port
-`sim.port.pose_matrix`). At the
+The register-level port `engine::sim_physics::node_matrices` (the body
+`sim_objects::pose`, left out of the installed walk table because the
+typed entry `sim_bridge::sim_post_pose` replaces `bd090`) runs the walk. At the
 loop's entry (`bd50c`, node count above 1, `esi` 1) it calls
 `engine::sim_anim::skeleton::walk`, and runs its own per-node loop `nodes`
 only when that returns `false`.

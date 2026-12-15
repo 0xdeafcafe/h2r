@@ -104,6 +104,8 @@ pub mod writers;
 pub mod unwritten;
 // Slice 4: the bounds arithmetic.
 pub mod bounds;
+// Slice 4: the post-update shell and the node matrices (`bc5e0`, `bd090`, `be1d0`, `bef30`).
+pub mod post_pose;
 
 #[cfg(any(test, feature = "synth"))]
 pub mod synth;

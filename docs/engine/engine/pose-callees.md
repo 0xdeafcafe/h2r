@@ -10,9 +10,12 @@ Code: `crates/engine/engine/src/sim_native/pose_callees.rs`, called from
 `crates/engine/engine/tests/sim_native_differential/pose_callees.rs`.
 Switch: `impl.sim.pose-callees` (on), listed in [switches.md](../../runtime/switches.md).
 
-The node matrices `bd090` (the Rust body `sim_objects::pose`, which
-[skeleton-walk.md](skeleton-walk.md) describes) runs each of these
-callees as a Rust function at its call site instead of a guest call.
+The register-level node matrices `bd090` (the body `sim_objects::pose`,
+which [skeleton-walk.md](skeleton-walk.md) describes) runs each of these
+callees as a Rust function at its call site instead of a guest call. In
+play `bd090` is the typed entry `sim_bridge::sim_post_pose`, which makes
+every callee a guest call, so these ports run only from that body (its
+differentials); `e1670` still reaches its typed entry.
 Each port leaves every register, flag, MXCSR bit and byte the guest
 function leaves, its dead stack included, so the code after the site
 cannot tell which ran. A port whose callee reaches code that is still

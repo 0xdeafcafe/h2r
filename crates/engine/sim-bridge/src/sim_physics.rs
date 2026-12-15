@@ -32,11 +32,13 @@ impl Feature for NativePhysics {
         }
         b.calls_guest_slice(engine::sim_anim::palette::GUEST_CALLS);
         for port in PORTS {
-            // A subsystem body owns this entry and its return sites where
-            // there is one; the independent port remains a differential
-            // oracle there, and is the implementation everywhere else.
+            // A subsystem body or a typed entry owns this entry and its
+            // return sites where there is one; the independent port remains
+            // a differential oracle there, and is the implementation
+            // everywhere else.
             let installed = !crate::sim_native::owns_anim(port.point.base)
-                && !crate::sim_objects::owns(port.point.base);
+                && !crate::sim_objects::owns(port.point.base)
+                && crate::sim_objects::typed(port.point.base).is_none();
             if installed {
                 b.raw()
                     .implement(port.point, port.name, move |cpu, ctx, pc| {
