@@ -536,7 +536,11 @@ Notes on some:
   with the reason (`REFUSED`) on a full block while growth is off, past
   the count, on an empty block, where a moved element already is, and on
   the scenario's placement lists, which `scenario.add` and
-  `scenario.delete` change.
+  `scenario.delete` change. A refused call changes nothing (a step made
+  before the refusal is taken back, `App::roll_back_tags`). A change no
+  edit line can say (a list that grew or moved) is done and answered as
+  done, `count` the list's real length; the log's notice says the edit
+  target does not hold it (`App::notice`).
 
   The element menu's clipboard commands are
   `clipboard.copy` and `clipboard.cut` with `what: element` (`path:

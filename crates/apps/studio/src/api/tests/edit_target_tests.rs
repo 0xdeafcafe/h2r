@@ -340,3 +340,34 @@ fn save_after_a_switch_names_where_earlier_edits_are() {
     assert!(s.contains("Not saved") && s.contains("speed"), "{s}");
     assert!(app.doc_dirty(crate::app::Doc::Map), "{s}");
 }
+
+/// A list change no edit line can say (a duplicate that grows the list) is
+/// done: the journal's notice says the package does not hold it, and the
+/// command answers as done with the list's real count, never as refused.
+/// So a retry is a second duplicate the caller asked for, not a hidden
+/// one after a refusal.
+#[test]
+fn a_list_change_no_line_can_say_is_answered_as_done() {
+    use crate::app::tag_tests::{app_with_registry, map_at_end, registry};
+    let t = Temp::new("edit-duplicate");
+    let (mut app, _, _) = app_with_registry(&t.0, map_at_end(), registry());
+    app.dispatch(Action::SetAllowGrowth(true));
+    app.edits_to_target();
+    let data = app.data_root();
+    package_doc::new(&data, "mine", "Mine").unwrap();
+    package_doc::edit_target(&data, Some("mine"), false).unwrap();
+    let tag = weap_ref(&app);
+    let mut api = Api::new();
+    let add = json!({"tag": tag, "path": "parts", "like": 0});
+
+    let v = call(&mut api, &mut app, m::TAG_BLOCK_ADD, add.clone());
+    assert_eq!(v["count"], 3);
+    let read = call(&mut api, &mut app, m::TAG_READ, json!({"tag": tag}));
+    assert_eq!(read["fields"]["parts"].as_array().unwrap().len(), 3);
+    assert!(
+        app.log().iter().any(|l| l.notice && l.status.text().contains("not recorded as an edit line")),
+        "the journal says the package does not hold it"
+    );
+    let v = call(&mut api, &mut app, m::TAG_BLOCK_ADD, add);
+    assert_eq!(v["count"], 4);
+}

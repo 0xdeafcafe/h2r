@@ -297,6 +297,17 @@ impl App {
         (held, missed)
     }
 
+    /// Take back the tag steps past `mark` (an undo-length mark) for a
+    /// command that was refused after it changed something, and write the
+    /// journal again: a refused command leaves the tags, the session's
+    /// patches and the edit target as they were.
+    pub(crate) fn roll_back_tags(&mut self, mark: usize) {
+        if self.tags.undo_len() > mark {
+            self.tags.rollback(mark);
+            self.push_tag_patches();
+        }
+    }
+
     /// Make edits go to the edit target: the Studio's setting.
     pub fn edits_to_target(&mut self) {
         self.edits.armed = true;
@@ -483,7 +494,8 @@ impl App {
     }
 
     /// The document's changes, and what a line cannot say of them (each
-    /// named in the log once). A new tag document starts a new journal.
+    /// named in the log once, as a notice: the change itself is done, and
+    /// the command that made it is answered as done). A new tag document starts a new journal.
     fn doc_lines(&mut self) -> (Vec<TagEdit>, Vec<String>) {
         if self.edits.rev != self.tags.for_rev {
             self.edits.rev = self.tags.for_rev;
@@ -495,7 +507,7 @@ impl App {
         let now = edit_lines::of_doc(&self.tags);
         for why in &now.skipped {
             if self.edits.said.insert(why.clone()) {
-                self.error(format!("not recorded as an edit line: {why}"));
+                self.notice(format!("not recorded as an edit line: {why}"));
             }
         }
         (now.edits, now.skipped)

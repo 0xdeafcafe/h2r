@@ -867,7 +867,7 @@ mod status_bar_tests {
 
     #[test]
     fn the_status_bar_shows_only_the_front_documents_current_line() {
-        let line = |status, front| LogLine { status, at: 10.0, quiet: false, debug: false, front };
+        let line = |status, front| LogLine { status, at: 10.0, quiet: false, debug: false, notice: false, front };
         let failed = line(Status::Error("package did not open".into()), None);
         // Still nothing in front: the failure is the state.
         assert!(status_current(&failed, None, 500.0));
@@ -890,6 +890,11 @@ pub struct LogLine {
     /// Detail for debugging (a command line, an index summary): hidden
     /// from the Log unless its filter asks, never in the status bar.
     pub debug: bool,
+    /// An error that reports, not refuses: a change done whose result
+    /// cannot be kept somewhere (an edit no package line can say,
+    /// [`App::notice`]). [`App::perform`] does not count it as the action's
+    /// refusal.
+    pub notice: bool,
     /// The tab in front when it was logged: the status bar shows the line
     /// only while that tab still is ([`App::status_bar`]).
     pub front: Option<Doc>,
@@ -1660,6 +1665,16 @@ impl App {
         }
         self.push(status, false);
     }
+    /// An error line that reports and does not refuse: the action it came
+    /// from was done, and the line says what of it is not kept (a tag
+    /// change no package line can say). The window shows it as an error;
+    /// [`Self::perform`] answers the action as done.
+    pub fn notice(&mut self, msg: impl Into<String>) {
+        self.push(Status::Error(msg.into()), false);
+        if let Some(line) = self.log.last_mut() {
+            line.notice = true;
+        }
+    }
     fn push(&mut self, status: Status, quiet: bool) {
         self.logged += 1;
         self.log.push(LogLine {
@@ -1667,6 +1682,7 @@ impl App {
             at: self.started.elapsed().as_secs_f64(),
             quiet,
             debug: false,
+            notice: false,
             front: self.tabs.front(),
         });
         if self.log.len() > LOG_LIMIT {
