@@ -115,6 +115,42 @@ fn snapshot_of(disc: &Path) -> Snapshot {
     Snapshot::gather(&folder, disc.is_file().then_some(disc))
 }
 
+/// The private Incursion host needs the base store for its squad kit and
+/// a current key index for the installed sandbox. Never queue another
+/// game's conversions, the all-map bot mesh pass or the variant port.
+pub fn incursion_at_start(disc: &Path, data: &Path, no_import: bool) {
+    let mut real = Import::new(disc.to_owned(), data.to_owned(), None);
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        incursion_store(start_enabled(no_import), &mut real, || {
+            use boot::finish_stamp::{self, Inputs};
+            if !finish_stamp::levels_index_path(data).is_file()
+                || finish_stamp::read(data).levels.as_ref() != Some(&Inputs::current(data).levels)
+            {
+                match finish_stamp::refresh_levels(data, boot::store_status::build_levels_index) {
+                    Ok(n) => eprintln!("import: store levels: {n} tags indexed"),
+                    Err(e) => eprintln!("import: store levels: {e}"),
+                }
+            }
+        });
+    }));
+    if result.is_err() {
+        eprintln!("import: Incursion store preparation stopped; checking the installed kit");
+    }
+}
+
+fn incursion_store(enabled: bool, work: &mut dyn cmd_import::schedule::Work, index: impl FnOnce()) {
+    if !enabled {
+        return;
+    }
+    let report = run_stale(&[Part::Halo2], work, &mut |s| eprintln!("import: {s}"));
+    for line in report.lines {
+        eprintln!("import: {line}");
+    }
+    if report.failed.is_empty() {
+        index();
+    }
+}
+
 /// At the start of `h2 play`, `run` and `serve`: imports every source the
 /// disc folder holds that is stale, with no question, and logs one line per
 /// source, except the stale Halo 3 campaign levels ([`start_defers`]). The
@@ -314,6 +350,37 @@ mod tests {
         assert_eq!(parts_found(&scan, Enable::ALL), [Halo2, MapPack, Halo2Vista, Halo1, Halo3]);
         let no3 = Enable { halo3: false, ..Enable::ALL };
         assert_eq!(parts_found(&scan, no3), [Part::Halo2, Part::MapPack, Part::Halo2Vista, Part::Halo1]);
+    }
+
+    #[test]
+    fn incursion_only_updates_the_base_store_and_checks_its_index() {
+        use cmd_import::Install;
+        #[derive(Default)]
+        struct Store {
+            current: bool,
+            probes: Vec<Part>,
+            imports: Vec<Part>,
+        }
+        impl cmd_import::schedule::Work for Store {
+            fn state(&mut self, p: Part) -> Result<Install, String> {
+                self.probes.push(p);
+                Ok(if self.current { Install::UpToDate } else { Install::Stale })
+            }
+            fn import(&mut self, p: Part, _: &mut dyn FnMut(String)) -> Result<Vec<String>, String> {
+                self.imports.push(p);
+                Ok(Vec::new())
+            }
+        }
+        let mut store = Store::default();
+        incursion_store(false, &mut store, || panic!("disabled import touched the index"));
+        assert!(store.probes.is_empty() && store.imports.is_empty());
+        let mut checks = 0;
+        incursion_store(true, &mut store, || checks += 1);
+        store.current = true;
+        incursion_store(true, &mut store, || checks += 1);
+        assert_eq!(store.probes, [Halo2, Halo2]);
+        assert_eq!(store.imports, [Halo2]);
+        assert_eq!(checks, 2);
     }
 
     #[test]

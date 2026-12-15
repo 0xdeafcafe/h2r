@@ -459,6 +459,21 @@ fire off. The matching `h2-editor` beside `h2` or on PATH runs the neural
 Director headlessly over the game's own local agent socket. Both binaries
 must carry the same known Git revision from `app::BuildInfo`. Direct play
 refuses a mismatch before opening the window or attaching the Director.
+
+The [startup probe](../../../crates/apps/studio/src/incursion_companion/startup.rs)
+waits on `session.status` while the game prepares content. It reports progress
+after ten seconds and every thirty seconds thereafter. Closing the game
+interrupts the wait, including a blocked socket read. Lost connections get
+a fresh socket with a delay of 250 ms to four seconds between attempts.
+
+The first unpaused gameplay report starts a two-minute readiness budget.
+An agent pause suspends the clock. Reconnection preserves the remaining
+time and the first verified map epoch.
+
+The Director waits for free control,
+the local player and a fresh native host. A wrong map, mismatched epoch,
+missing method or explicit host refusal fails startup.
+
 On shutdown, Studio waits up to seven seconds for the Director's final
 result. The CLI reports a failed exit or forces termination after eight
 seconds. A closed game connection is expected only when the game reports

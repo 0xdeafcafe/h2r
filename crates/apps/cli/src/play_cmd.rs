@@ -1013,7 +1013,13 @@ pub(crate) fn run_with_theater(
         no_halo3 = true;
     }
     // Imported levels still need their source prepared before resolution.
-    if work.imports {
+    if native_incursion {
+        timeline::launch::timed("Incursion store", || {
+            crate::import_cmd::incursion_at_start(&disc, &data, no_import)
+        });
+        store.force("firefight.enabled", settings::Value::Bool(false), "Incursion owns the squads")?;
+        crate::starter_serve::native::prepare(&data, &data)?;
+    } else if work.imports {
         timeline::launch::timed("package prepare", || crate::package_prepare::before_boot(&disc, &data, no_halo1, no_halo3, no_mappack, no_import));
         if let Some((iso, stem)) = lab_map {
             let source = crate::h3_store_import::package::Halo3 {
@@ -1027,13 +1033,8 @@ pub(crate) fn run_with_theater(
                 }
             }
         }
-        if native_incursion {
-            store.force("firefight.enabled", settings::Value::Bool(false), "Incursion owns the squads")?;
-            crate::starter_serve::native::prepare(&data, &data)?;
-        } else {
-            // The built-in Firefight kits build on a worker while the game boots.
-            crate::firefight_kits::start(&disc, &data);
-        }
+        // The built-in Firefight kits build on a worker while the game boots.
+        crate::firefight_kits::start(&disc, &data);
     } else {
         eprintln!("import: none for the editor game; it uses the installed content");
     }
@@ -1220,10 +1221,12 @@ pub(crate) fn run_with_theater(
     }
     // The player's launch imports a converted level's own lightmaps in the
     // background (game_render::auto_rebake); h2 serve and h2 run don't.
-    agent_proto::rebake::offer_rebuild();
-    // The converted levels whose own lightmaps the rebuild imports again
-    // (gpu-lightmaps.md, "Rebuild at launch"): each game's side of its seam.
-    h3_convert::rebuild::register();
+    if !native_incursion {
+        agent_proto::rebake::offer_rebuild();
+        // The converted levels whose own lightmaps the rebuild imports again
+        // (gpu-lightmaps.md, "Rebuild at launch"): each game's side of its seam.
+        h3_convert::rebuild::register();
+    }
     // Lab games have their own external Director and lifetime.
     let companion = if native_incursion && !env_set("H2_LAB_JOB_ID") {
         Some(incursion::Companion::start(&opts.data_root, closer.clone())?)

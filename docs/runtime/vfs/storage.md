@@ -359,6 +359,14 @@ attach an editor override to its mounted DVD on the first file reload.
 Both use the existing drive links and open-file table.
 See `crates/extensions/game-core/src/map_override.rs`.
 
+The Incursion starter occupies the DVD's `coagulation.map` slot with an
+`incursion` header. At startup telemetry verifies the active slot against
+that header. A bound editor reload retains its own source.
+
+When the path is missing, native readers and telemetry check the starter's
+known DVD slot for a matching header before listing the directory. This
+avoids preparing unrelated sandbox images during directory enumeration.
+
 - Only names exactly one level under `maps` ending in `.map` are
   overridden, and only ones the disc has: a new name stays missing,
   everything else falls through. Names match ASCII case-insensitively on
