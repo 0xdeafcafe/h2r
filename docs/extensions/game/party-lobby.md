@@ -22,7 +22,7 @@ The main menu opens local player selection without signing controllers out
 of Xbox Live. In `crates/extensions/game-core/src/lobby_mode.rs`, the hook
 at `SPLIT_SCREEN_SIGN_OUT` clears AL before the test at `0x230a22`. This
 skips dialog `0x78` and takes the local loader path with mode 1.
-The shared sign-in query and System Link keep their retail behavior.
+The shared sign-in query and System Link keep their retail behaviour.
 
 ## Incursion from Custom Games
 
@@ -35,7 +35,15 @@ model pick objectives or exits as you play.
 Entering Split Screen keeps your Xbox Live sign-in. **Start Game** leaves
 the lobby and restarts the application into a private offline expedition.
 The generated level takes the place of the lobby map. If the lobby is
-still checking for a matching `h2studio`, press Start again when ready.
+still checking for a matching build of Ick, the Halo 2 Editing Studio
+(`h2studio`), press Start again when ready.
+
+The private System Link lobby starts automatically. Wait for the map to
+load. The neural Director runs in the background without manual pairing.
+
+The game clears its own starter map override on a fresh expedition.
+Externally supplied map overrides, lab jobs and Ick playtests retain control
+of their own sessions.
 
 The private host signs in player one from the first local profile slot
 (`editor_bots/profile.rs`). Keyboard and controller input use the same
@@ -44,7 +52,7 @@ Forge are unsupported. The lobby status explains a refusal.
 
 `crates/extensions/game-core/src/incursion_menu.rs` checks the effective
 script prefix, including the block Quick Options edited. The desktop
-launcher checks Studio on selection. Incursion is absent from the pause
+launcher checks Ick on selection. Incursion is absent from the pause
 menu's next-round picker.
 
 A on row zero (`LOBBY_ROW_PRESS`)

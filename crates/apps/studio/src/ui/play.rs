@@ -204,6 +204,7 @@ pub struct PlayUi {
     /// Open the game link menu on the next frame: a page's **Pair a
     /// game...** (`Fix::PairGame`) asks for it from outside the bar.
     pub open_link_menu: bool,
+    pub(super) director_requested: bool,
 }
 
 impl Default for PlayUi {
@@ -222,6 +223,7 @@ impl Default for PlayUi {
             lab: Default::default(),
             dialogs: true,
             open_link_menu: false,
+            director_requested: false,
         }
     }
 }
@@ -364,6 +366,7 @@ impl PlayUi {
         use super::controls::{MenuItem, MenuRow};
         #[derive(Clone, Copy)]
         enum Session {
+            Director,
             Stop,
             Pause,
             Resume,
@@ -390,6 +393,8 @@ impl PlayUi {
             });
         }
         let first_others = rows.len();
+        rows.push(MenuItem::new(Session::Director, "session-director", icon::CROSSHAIR, "Director",
+            "Open manual controls. Incursion starts automatically in the game.").row());
         // Offer the move once World has a frame. A detached window can
         // always be brought back, including during a reconnect.
         if app.game_window.hosted() && (app.game_window.popped() || self.show_engine_picture(app)) {
@@ -420,6 +425,10 @@ impl PlayUi {
             rows.insert(first_others, MenuRow::Rule);
         }
         match super::controls::rich_rows(ui, &rows, false) {
+            Some(Session::Director) => {
+                self.director_requested = true;
+                ui.close_current_popup();
+            }
             Some(Session::Stop) => {
                 app.pairing.input.request_release();
                 self.play.request(Request::Stop);
@@ -455,7 +464,7 @@ impl PlayUi {
             }
             _ => {}
         }
-        self.lab_pairing(ui, app);
+        self.game_pairing(ui, app, view);
 
         for note in view.notes.iter() {
             ui.text_wrapped(&note.line);
@@ -886,6 +895,9 @@ impl PlayUi {
     }
 
     fn session(&mut self, ui: &Ui, app: &mut App, view: &LinkView) {
+        if super::controls::ghost(ui, "Director", "session-director-panel") {
+            self.director_requested = true;
+        }
         if view.paired {
             self.edit_switch(ui, view);
         }

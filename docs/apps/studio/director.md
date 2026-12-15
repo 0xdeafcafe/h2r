@@ -34,16 +34,16 @@ The network should invent and revise unseen routes, encounters and objectives wh
 
 ### Incursion pilot
 
-For the historical pilot, pair Studio with a separate writable Incursion game and open **Console → Director → Incursion · Adaptive Director**. **Start Incursion** and **Observe** each open one silent session through the owner's Codex account in Rush.
+The game starts its neural Director automatically. For a separate manual test, pair Ick with a writable Incursion pad and open **Session → Director** or **Console → Director**. **Start Rush pilot** and **Observe** each open one silent session through the owner's Codex account in Rush.
 
 | Mode | What to expect |
 |---|---|
-| Start Incursion | Start alive on the pad of a fresh [private host](editor-scenario.md#new-maps). Resume play first. The host must report `incursion.status` ready and inactive, with no live patches or instances. Studio publishes the canyon and prepares the next place. |
+| Start Rush pilot | Start alive on the pad of a fresh [private host](editor-scenario.md#new-maps). Resume play first. The host must report `incursion.status` ready and inactive, with no live patches or instances. Studio publishes the canyon and prepares the next place. |
 | Traversal (owner API) | Start on the same pad with `{"action":"start","source":"rush","traversal":true}`. Studio checks `incursion.status.traversal_ready` before publishing the canyon. Use `source: "scripted"` to exercise the route without a model. |
 | Observe | Record observations and build proposed places offline. No host encounter or fresh map is required. Nothing is published to the game. |
 | Stop Incursion | Stop taking decisions, retire the active encounter and close the Rush session. The ground stays in place. Reload Incursion before another live run. |
 
-All live modes support one human and four fixed joins after the canyon. The host installs the checked destination and removes the front leaves together, then [three solid webs clear in order](incursion-neural.md#how-the-passage-opens). A little dust falls at the upper corners of the opening. When the first web comes down, the destination paints itself in from the join. The Director cannot excavate arbitrary walls.
+All live modes support one human and four fixed joins after the canyon. The host installs the checked destination and removes the front leaves together, then [three solid webs clear in order](incursion-neural.md#how-the-passage-opens). A little dust falls at the upper corners of the opening. The Director cannot excavate arbitrary walls.
 
 | Stage | What happens |
 |---|---|

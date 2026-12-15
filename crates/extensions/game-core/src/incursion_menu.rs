@@ -3,6 +3,7 @@
 //! Even from Xbox Live, the Director runs offline on its own map.
 
 use std::sync::{Mutex, OnceLock};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use bots::{lobby, phantom::session::at};
 use guest_layout::GuestMemory;
@@ -21,6 +22,17 @@ pub type Options = [u8; RECORD_SIZE];
 type Launch = dyn Fn(Options) -> Result<(), String> + Send + Sync;
 type Attempt = Option<(Options, Result<(), String>)>;
 static LAUNCH: OnceLock<Box<Launch>> = OnceLock::new();
+static BLOCKED: OnceLock<&'static str> = OnceLock::new();
+static PRIVATE_LOADED: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn private_loaded() {
+    PRIVATE_LOADED.store(true, Ordering::Relaxed);
+}
+
+/// Explain why an externally managed game cannot restart itself.
+pub fn unavailable(reason: &'static str) {
+    let _ = BLOCKED.set(reason);
+}
 static PREFLIGHT: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
 static CHECK: std::sync::Once = std::sync::Once::new();
 static LAST: Mutex<Attempt> = Mutex::new(None);
@@ -85,9 +97,9 @@ const HOST: &str = "You must host and lead the party to start Incursion.";
 const COUNTDOWN: &str = "Cancel the countdown before starting Incursion.";
 const SESSION: &str = "Waiting for the Custom Games lobby to be ready.";
 const CUSTOM: &str = "Choose Custom Games for Incursion.";
-const UNAVAILABLE: &str = "Start Incursion from desktop play with Ick installed.";
+const UNAVAILABLE: &str = "This session cannot launch Incursion. Open the game with h2 play.";
 const READY: &str =
-    "Start Game leaves this lobby for a solo offline expedition on a generated map.";
+    "Start Game launches a solo offline expedition. The Director starts automatically.";
 const STARTING: &str = "Launching Incursion...";
 
 /// The private starter seats controller zero only. A network lobby must
@@ -146,8 +158,15 @@ fn eligible(m: &dyn GuestMemory, mode: lobby_start::Mode) -> Result<(), &'static
 }
 
 fn ready(m: &dyn GuestMemory) -> Result<(), &'static str> {
+    // The automatic host briefly shows the same lobby with the same rule.
+    // A second Start there would restart the game while it is loading.
+    if crate::editor_bots::requested().is_some_and(|r| r.count == 0)
+        && !PRIVATE_LOADED.load(Ordering::Relaxed)
+    {
+        return Err("Loading Incursion. The Director starts automatically.");
+    }
     if LAUNCH.get().is_none() {
-        return Err(UNAVAILABLE);
+        return Err(BLOCKED.get().copied().unwrap_or(UNAVAILABLE));
     }
     if !bots::phantom::global().is_empty() {
         return Err("Remove Clankers before starting Incursion.");

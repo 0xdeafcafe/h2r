@@ -135,6 +135,13 @@ impl Feature for EditorHost {
         b.calls_guest_slice(crate::sim_glue::hosted::GUEST_CALLS);
         b.calls_guest_slice(crate::host_lobby::retail::GUEST_CALLS);
         b.calls_guest_slice(profile::GUEST_CALLS);
+        if super::requested().is_some_and(|r| r.count == 0) {
+            b.game().on_start("Incursion private lobby handoff", |o| {
+                if level_boot::active_mode(&*o.guest()) == Some(level_boot::MODE_MULTIPLAYER) {
+                    crate::incursion_menu::private_loaded();
+                }
+            });
+        }
         let buffer = b.guest_alloc(0x1000, runtime::guest::Permissions::RW)?;
         let live = self.state.clone();
         b.snapshot(SnapshotPolicy::forbid_while(move || {

@@ -1,5 +1,5 @@
 //! Own the child from before the game opens until the window returns.
-//! Only the matching Studio binary runs the Director. No editor or lab boot.
+//! Only the matching Ick binary runs the Director. No editor or lab boot.
 use anyhow::{Context, Result, ensure};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
@@ -17,7 +17,7 @@ fn identity(sha: &str) -> Result<String> {
         (7..=64).contains(&sha.len())
             && sha.bytes().all(|c| c.is_ascii_hexdigit())
             && sha.bytes().any(|c| c != b'0'),
-        "Incursion requires a known h2 build revision. Rebuild h2 and h2studio from the same commit"
+        "Incursion requires a known h2 build revision. Rebuild h2 and Ick (h2studio) from the same commit"
     );
     Ok(format!(
         "incursion-native-v4 {} {} {} {} {sha}\n",
@@ -32,7 +32,7 @@ fn identity(sha: &str) -> Result<String> {
 fn acknowledge(expected: &str, hello: &str, mut pipe: impl Write) -> Result<()> {
     ensure!(
         hello == expected,
-        "Incursion needs a matching h2studio (expected {:?}, received {:?}). Rebuild both binaries from the same commit",
+        "Incursion needs a matching Ick build (expected {:?}, received {:?}). Rebuild both binaries from the same commit",
         expected.trim_end(),
         hello.trim_end()
     );
@@ -99,7 +99,7 @@ impl Companion {
                 .stdout(Stdio::piped())
                 .stderr(Stdio::inherit())
                 .spawn()
-                .context("starting the Incursion Studio companion")?,
+                .context("starting the Incursion Ick companion")?,
         );
         let output = process
             .0
@@ -219,7 +219,7 @@ fn supervise(mut child: OwnedChild, stop: Receiver<Shutdown>) -> Result<()> {
         match stop.recv_timeout(Duration::from_millis(100)) {
             Err(RecvTimeoutError::Timeout) => {
                 if let Some(status) = child.0.try_wait()? {
-                    ensure!(status.success(), "h2studio companion exited with {status}");
+                    ensure!(status.success(), "Ick companion exited with {status}");
                     return Ok(());
                 }
             }
@@ -245,7 +245,7 @@ fn shutdown_child(mut child: OwnedChild, timeout: Duration) -> Result<()> {
         if let Some(status) = child.0.try_wait()? {
             ensure!(
                 status.success(),
-                "h2studio companion exited during shutdown with {status}"
+                "Ick companion exited during shutdown with {status}"
             );
             return Ok(());
         }
