@@ -1082,7 +1082,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             game.write(&t.path("out/game.png")).unwrap();
         }
         // The Pogo kit's invented map with the kit in it, as court.map.
-        m::MODEL_LIST | m::MODEL_READ | m::MODEL_RENDER | m::MODEL_CHECK => {
+        m::MODEL_LIST | m::MODEL_READ | m::MODEL_PARTS | m::MODEL_RENDER | m::MODEL_CHECK => {
             super::models::tests::open_court(app, &t.path("court.map"), &content_kit::fixture::kitted().bytes);
         }
         // The grip's Draft draws the weapon's first-person model: the map
@@ -1126,6 +1126,12 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::POSE_PRESET_APPLY
         | m::POSE_MOUTH
         | m::POSE_LIPSYNC
+        | m::POSE_CHARACTERS
+        | m::POSE_IK
+        | m::POSE_LOOK
+        | m::POSE_SELECT
+        | m::POSE_CAMERA
+        | m::POSE_PANEL
         | m::POSE_RENDER => {
             let map = t.path("pose.map");
             std::fs::write(&map, super::anim::tests::anim_map(true)).unwrap();
@@ -2268,6 +2274,13 @@ fn every_method_in_methods_has_a_test() {
                         // (api/tests/lighting_tests.rs).
                         | m::LIGHT_EDIT
                         | m::LIGHT_PLACE
+                        // The invented stickman's map has no sound to lip-sync
+                        // (api/tests/pose_tests.rs drives the mouth by weight).
+                        | m::POSE_LIPSYNC
+                        // The stickman has no hand, foot or head for IK or the
+                        // Look tool (app/pose_ik.rs tests them on an invented arm).
+                        | m::POSE_IK
+                        | m::POSE_LOOK
                         // A time of day needs a level or a game (api/tests/env_tests.rs).
                         | m::ENV_SET
                         | m::ENV_SUN
@@ -3764,7 +3777,7 @@ fn methods_describe_their_params_results_and_examples() {
         assert!(list.iter().any(|v| v["name"] == name && v["status"] == "ready"), "{name}");
     }
     // The models provider answers its four; colours and emblem stay planned.
-    for name in [m::MODEL_LIST, m::MODEL_READ, m::MODEL_RENDER, m::MODEL_CHECK] {
+    for name in [m::MODEL_LIST, m::MODEL_READ, m::MODEL_PARTS, m::MODEL_RENDER, m::MODEL_CHECK] {
         assert!(list.iter().any(|v| v["name"] == name && v["status"] == "ready"), "{name}");
     }
 }

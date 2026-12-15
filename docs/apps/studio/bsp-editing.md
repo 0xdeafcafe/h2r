@@ -377,9 +377,14 @@ steps, the collision rebuild and the save are the retexture's own.
 | On a selected face | the selected faces of every cluster | `<old> → <new>, the N selected faces` |
 | The whole BSP is not open | none yet: the drop opens the default structure's whole BSP, then plans again | `open the whole BSP, then change the material of the faces under the pointer to <new>` |
 
-A shader the BSP's list lacks adds ` (the shader is added to the BSP's materials)` to the line. A
+A shader the BSP's list lacks adds ` (the shader is added to the BSP's materials)` to the line:
+its slot is one more element of the materials block. A full block grows
+only with **Edit > Allow growing full blocks** on, so with it off the check
+says the refusal the apply would meet (`App::slot_refusal`, the block
+Add's `TagDoc::block_refusal`). A
 refusal is a sentence with its reason: no level is open, the pointer meets
-no surface, the tag is not a shader, the faces already use the shader, or
+no surface, the tag is not a shader, the faces already use the shader, the
+shader's slot cannot be added, or
 the whole BSP cannot be opened (a shared cache).
 
 The drop is one undo step of the geometry and leaves each cluster's

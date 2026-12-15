@@ -394,6 +394,10 @@ fn a_shader_on_the_surface_says_what_it_would_do_and_changes_nothing() {
 
     forget_floor_shader(&mut app);
     let faces_before = app.whole_material_faces();
+    // The missing shader is added as a slot, a full block grown: Edit >
+    // Allow growing full blocks (off in the tests' `app`; the refusal
+    // with it off is the apply test's).
+    app.dispatch(Action::SetAllowGrowth(true));
     let wide = call(&mut api, &mut app, m::DROP_CHECK, surface_drop(FLOOR_SHADER, 0.5, 1.5, false));
     assert_eq!(wide["ok"], true, "{wide}");
     let does = wide["does"].as_str().unwrap();
@@ -423,9 +427,25 @@ fn a_shader_drop_is_one_undo_step_keeps_the_selection_and_adds_a_missing_slot() 
     let selected = floor_faces(&app);
     assert_eq!(selected.len(), 1);
 
+    // The BSP lacks the shader and its materials block is full: with
+    // growing off (the tests' `app`) the check says the apply's refusal,
+    // and the apply changes nothing.
+    let drop = surface_drop(FLOOR_SHADER, 3.5, 2.5, true);
+    let check = call(&mut api, &mut app, m::DROP_CHECK, drop.clone());
+    assert_eq!(check["ok"], false, "{check}");
+    assert!(check["why"].as_str().is_some_and(|w| w.contains(crate::app::tag_doc::GROWTH_REFUSAL)), "{check}");
+    let refused = api.call(&mut app, m::DROP_APPLY, drop).unwrap_err();
+    assert!(refused.message.contains(crate::app::tag_doc::GROWTH_REFUSAL), "{}", refused.message);
+    assert_eq!(app.bsp.whole.as_ref().unwrap().materials.len(), 1, "nothing added");
+    assert_eq!(app.whole_material_faces().into_iter().collect::<Vec<_>>(), [(0, 2)]);
+    // Adding the slot grows the block: Edit > Allow growing full blocks.
+    app.dispatch(Action::SetAllowGrowth(true));
+
     // The other face, narrow: the flat area, both triangles.
     let done = call(&mut api, &mut app, m::DROP_APPLY, surface_drop(FLOOR_SHADER, 3.5, 2.5, true));
-    assert!(done["did"].as_str().unwrap().contains("2 faces of this flat area"), "{done}");
+    // `did` is the status lines the drop wrote.
+    let did = done["did"].as_array().unwrap();
+    assert!(did.iter().any(|l| l.as_str().is_some_and(|l| l.contains("2 faces of this flat area"))), "{done}");
     let w = app.bsp.whole.as_ref().unwrap();
     assert_eq!(w.materials.len(), 2, "the shader gained a slot");
     assert_eq!(w.materials[1].shader, Some(floor_shader));
@@ -448,6 +468,8 @@ fn a_shader_drop_opens_the_whole_bsp_and_set_material_adds_a_slot() {
 
     call(&mut api, &mut app, m::BSP_WHOLE_OPEN, json!({}));
     forget_floor_shader(&mut app);
+    // A new slot grows the full materials block.
+    app.dispatch(Action::SetAllowGrowth(true));
     call(&mut api, &mut app, m::BSP_WHOLE_SELECT, json!({"all": true}));
     let s = call(&mut api, &mut app, m::BSP_WHOLE_OP, json!({"op": "set_material", "shader": "levels\\test\\shaders\\floor"}));
     assert_eq!(s["selected"], s["verts"], "{s}");

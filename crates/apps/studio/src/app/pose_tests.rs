@@ -223,6 +223,42 @@ fn a_bone_turned_is_one_step_and_undo_and_reset_take_it_back() {
 }
 
 #[test]
+fn cmd_z_on_the_pose_page_undoes_a_turned_bone_and_redo_turns_it_again() {
+    use crate::app::Action;
+    use crate::app::edit_owner::EditOwner;
+    let t = Temp::new("keys");
+    let mut app = stickman(&t);
+    let id = biped_id(&app);
+    app.open_link_page(crate::app::shell::LinkPage::Pose);
+    app.pose_open(id).unwrap();
+    assert!(!app.can_undo(), "a fresh pose has no step, and nothing behind the page is taken");
+    let quarter = turn([0.0, 0.0, 1.0], 90.0);
+    app.pose_set(0, Some(quarter), None).unwrap();
+    // The pose is a document of its graph: its step is the graph's.
+    let graph = app.pose_character().unwrap().graph;
+    assert_eq!(app.edit_owner(true), Some(EditOwner::Doc(crate::app::Doc::Tag(graph))));
+    assert_eq!(app.anim_step_serial(graph), app.pose_serial(), "the graph's document takes the pose's step");
+    assert_eq!(app.edit_menu_text(true), "Undo Rotate body");
+    // Cmd+Z and Edit > Undo run this one action.
+    app.dispatch(Action::Undo);
+    assert_eq!(app.pose_keyed(0).unwrap(), [false, false], "the turn undone");
+    let arm = app.pose_picture().unwrap().pose.nodes[1].world.unwrap();
+    assert!(close(&arm[3][..3], &[1.0, 0.0, 0.0]), "back at rest: {arm:?}");
+    assert_eq!(app.edit_menu_text(false), "Redo Rotate body");
+    assert!(!app.can_undo());
+    // Shift+Cmd+Z.
+    app.dispatch(Action::Redo);
+    assert_eq!(app.pose_keyed(0).unwrap(), [true, false], "the turn back");
+    let arm = app.pose_picture().unwrap().pose.nodes[1].world.unwrap();
+    assert!(close(&arm[3][..3], &[0.0, 1.0, 0.0]), "turned again: {arm:?}");
+    // Each kind of edit names its step.
+    app.pose_reset(None).unwrap();
+    assert_eq!(app.edit_menu_text(true), "Undo Reset pose");
+    app.dispatch(Action::Undo);
+    assert_eq!(app.edit_menu_text(true), "Undo Rotate body");
+}
+
+#[test]
 fn the_stickman_mirrors_its_centre_bones_and_has_no_sides() {
     let t = Temp::new("mirror");
     let mut app = stickman(&t);

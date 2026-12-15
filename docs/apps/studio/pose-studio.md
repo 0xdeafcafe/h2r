@@ -4,8 +4,10 @@ Status: Partly built. No brow sliders, no thumbnails in the picker and no
 save of a pose as an animation; the stage draws through the native preview
 renderer, not the game's object draw.
 Code: `crates/apps/studio/src/app/pose.rs` (`PoseStudio`, `App::pose_open`),
-`crates/apps/studio/src/ui/pose_page.rs` (`draw`), `crates/apps/studio/src/api/pose.rs` (`pose.*`).
-Tests: `crates/apps/studio/src/app/pose_tests.rs`, `crates/apps/studio/src/api/tests/pose_tests.rs`.
+`crates/apps/studio/src/app/pose_ik.rs` (IK, Look),
+`crates/apps/studio/src/ui/pose/mod.rs` (`draw`), `crates/apps/studio/src/api/pose/mod.rs` (`pose.*`).
+Tests: `crates/apps/studio/src/app/pose_tests.rs`, `crates/apps/studio/src/api/tests/pose_tests.rs`,
+`crates/apps/studio/src/headless/pose_page.rs` (the page on the disc's characters).
 Switch: none.
 
 The Pose page puts one character on a stage: pick a biped, vehicle or any
@@ -15,9 +17,9 @@ opens it, a full-width page of the strip (`page:pose`). The pose is a
 one-frame animation document on the graph's skeleton (`App::anim_new_pose`),
 so every edit is one undo step of it and the Animation window's code poses,
 samples and composes it; the page forks none of it. Its steps are the
-graph's document's: the head's **Undo** and **Redo**, Cmd+Z with the page
-in front and `pose.undo` all take the graph's newest step
-(`Action::UndoDoc` on `Doc::Tag(graph)`, `EditOwner::Doc`,
+graph's document's: Edit > Undo and Redo, Cmd+Z with the page in front
+and `pose.undo` all take the graph's newest step (`Doc::Tag(graph)`,
+`EditOwner::Doc`, `App::doc_step`,
 [studio-flow.md](studio-flow.md#shared-patterns)).
 
 ## How it works
@@ -39,7 +41,9 @@ in front and `pose.undo` all take the graph's newest step
 | The picker lists every object of every map of the source whose model names a graph, read on a worker map by map (a progress line while it reads), a group per map with the shown map first, each by kind (bipeds, creatures, vehicles, weapons, then the rest) and name; the search matches name and kind. With no character the page body is this list, so no map needs opening first | `App::pose_catalog`, `pose_catalog::by_map`, `pose::characters_in` |
 | A pick from another map shows that map in the Tags tool read only (a browse, never the editor's level), then opens the character | `App::pose_pick`, `App::browse_tags` |
 | Opening makes (or finds again) the pose document for the map and object and frames the stage on the model's bounds | `App::pose_open` |
+| The first open picks a character by itself: Master Chief, else an Elite, else the shown map's first biped | `ui::pose::first_pick` |
 | A bone set is a key at frame 0; a dial or gizmo drag merges into one undo step | `App::pose_set`, `anim_edit::Gesture` (`begin_gesture`) |
+| With the page in front and a character on it, Cmd+Z, Shift+Cmd+Z and Edit > Undo and Redo take the graph document's steps, the pose's among them, and nothing behind the page; a pose step is named for the menu (**Undo Rotate l_forearm**, **Undo Reset pose**, **Undo Mirror pose**, **Undo Apply pose "salute"**), a step of another of the graph's documents reads **Undo in** the graph | `EditOwner::Doc(Doc::Tag(graph))`, `App::pose_title`, `App::pose_step_title`, `AnimDoc::name_step`, `App::doc_next_serial` |
 | Unkeyed bones are the model's rest; the mouth's overlay goes over the pose; worlds compose parent first | `Loaded::pose`, `App::anim_doc_pose_mouth` |
 | The stage draws the posed model through a resident preview renderer; the picture is cached on (document, revision, mouth weight) | `pose::draw`, `scenario_edit::native_view::preview::Portrait` |
 
@@ -48,24 +52,68 @@ Pose documents stay out of the Animation window's drafts and unsaved list
 
 ## Layout
 
-| Column | Holds |
-|---|---|
-| Head | the [page head](design-standards.md#page-head): **Pose**, the character as its subtitle, **Choose character...**, **Undo**, **Redo**, **Reset pose**, **Mirror pose**; the last result is the stat line under it |
-| Bones (240 px) | the Animation window's skeleton tree (`ui::anim::skeleton::Skeleton`), then **Presets**: a name, **Save**, and a row per preset that applies it |
-| Stage | **Front**, **Side**, **3/4**, **Frame**, **Rotate** \| **Move**, the posed character, its bone points and lines, the gizmo on the selected bone |
-| Inspector (300 px) | the selected bone's **Yaw**, **Pitch**, **Roll** dials and **X**, **Y**, **Z** bars (local to its parent), **Reset bone**, **Mirror to** its opposite; **Face**: what drives the mouth, **Mouth**, **Sound...**, **Play**/**Stop**, **At**; **Stage**: backdrop (dark, mid, light) and light (camera, top, rim) |
+```
+┌ page head: Pose  masterchief · lockout                                                     ┐
+│ stat line: a failure, a save, a reset (when there is one)                                   │
+├ left column ──┬ stage (WELL) ─────────────────────────────────────┬ right column ───────────┤
+│ ┌ Character ┐ │ [Rotate|Move|Look] [Local|World] [bones]  [Front…] │ Bone  Look          [▸] │
+│ └───────────┘ │                                                    │ ┌ l_forearm  Reset ────┐ │
+│ Bones  Poses  │                 (the character)                    │ ├ Limb ────────────────┤ │
+│ ┌ Skeleton ─┐ │                                                    │ └ Whole pose ──────────┘ │
+│ ┌ Face ─────┐ │ [! Preview renderer]                          [⌘]  │                         │
+└───────────────┴────────────────────────────────────────────────────┴─────────────────────────┘
+```
 
-Stage controls:
+| Region | Width | Holds |
+|---|---|---|
+| Head | | the [page head](design-standards.md#page-head): **Pose**, the character and the map it came from as the subtitle, and no commands (**Change…** is the Character card's, **Reset pose** and **Mirror pose** the Whole pose card's); a failure or a result (a save, a reset) is the stat line under it. Picking a character says nothing there: the head and the card name it |
+| Left column | 300 (240 under 1300) | a [docked column](design-standards.md#docked-columns-and-stage-corners): the **Character** card (kind, map, bones, **Change…**), pinned; then the tabs **Bones** (a **Skeleton** card with the Animation window's tree, `ui::anim::skeleton::Skeleton`, and a foldable **Face** card, for a biped with a talk overlay or a jaw bone only) and **Poses** (a **Saved poses** card: a name, **Save**, a row per pose that applies it) |
+| Stage | the rest, at least 420 | the posed character on the well, its bones, the tool's handle; pinned in its corners: the tool, axes and bones (top left), the views (top right; one **View** menu under 600), the renderer's chip (bottom left), the key map (bottom right) |
+| Right column | 320 (260 under 1300), or a 28 rail | the tabs **Bone** (a card for the selected bone: **Parent**, **Yaw**, **Pitch**, **Roll** dials, **X**, **Y**, **Z** bars, **Mirror to**, **Reset** in its head; a **Limb** card for an arm or leg: its bones, **Hold in place**, and **Drag** with the hand or foot's name, the Move tool on it; a **Whole pose** card: **Reset pose**, **Mirror pose**; with nothing selected, those of **Head**, **Left hand** and **Right hand** the skeleton has; while the Look tool is picked, a **Look at** card first: the bones it turns) and **Look** (a **Stage** card: backdrop and light). Folds to its rail (the chevron, Cmd+Alt+0); under 1000 it is the rail |
+| Under 760 | | the left column is a rail too; its icons open each tab as a 300 wide drawer over the stage, and the stage's left corner bars stand right of it |
+
+The regions' widths are `ui::pose::Regions::of`; the page remembers its
+tabs and the fold while Studio runs (`pose::Panels`).
+
+## Controls
+
+Every key is in one table, `ui::pose::keys::POSE`, which the tooltips and
+the key map read.
 
 | Input | Does |
 |---|---|
-| Left drag | orbit; a click within 9 px of a bone point selects it |
-| Right drag | orbit |
-| Middle or Shift + left drag | pan |
-| Wheel | pan (trackpad two-finger scroll) |
-| Ctrl/Cmd + wheel, `=`, `-` | zoom |
-| `F`, **Frame** | frame the character |
-| **Front**, **Side**, **3/4** | ease to that view the short way round |
+| Left drag on nothing | orbit; with Space or Shift, pan |
+| Right or middle drag | pan |
+| Wheel, pinch | zoom toward the pointer (`View::zoom_toward`) |
+| Click | select the bone under the pointer (its point or the line to its parent, within 9 pt); on nothing, deselect |
+| Alt + click | the next bone under the pointer |
+| Double-click | frame the bone, or on nothing the character |
+| `E` `W` `Q` | Rotate, Move, Look |
+| `X` | the gizmo's axes: local or world |
+| `H` | hide or show the bones |
+| `F`, Shift+`F` | frame the character, the selected bone |
+| `1` `2` `3` `4`, `0` | front, side, three-quarter, back; reset the camera |
+| `[` `]` Up Down Tab | the parent, the first child, the previous and next sibling, the opposite bone |
+| Esc | deselect (or close the key map) |
+| `P` | pin the selected hand or foot |
+| Alt+`R`, Shift+Alt+`R` | reset the bone, the pose |
+| `M`, Shift+`M` | mirror the bone to its opposite, the pose |
+| Cmd + arrows | nudge the bone 1° (10° with Shift) |
+| Cmd+`S` | the Poses tab, its name field ready |
+| Cmd+Alt+`0` | fold or show the right column |
+| `?` | the key map: over the half of the stage the selected bone is not in, above that corner's bar; its close button, Esc or `?` close it. A gizmo it covers is not drawn |
+
+| Tool | Handle |
+|---|---|
+| Rotate | rings on the selected bone; Shift snaps to 5°; a chip beside it gives the bone's turn |
+| Move | arrows on the bone; on a hand or a foot the IK handle: the forearm and upper arm (calf and thigh) solve to reach it, the elbow (knee) toward a pole drawn as a diamond, which drags too. One drag is one step: **Undo Move r_hand (IK)** |
+| Look | a point in front of the face; dragged, the head turns 70 % of the way to it and the neck the rest (**Undo Look with** and the head bone's name) |
+| Pin | a pinned hand or foot (a square) stays where it is while the bones above it turn; IK holds it in the same step |
+
+Limbs are found by name: a bone with `hand` under ones with `forearm` and
+`upperarm`, a bone with `foot` under `calf` and `thigh`
+(`app::pose_ik::limb`); the head is the bone ending in `head`, the neck
+its parent when named so (`pose_ik::head_and_neck`).
 
 ## Mirror
 
@@ -121,8 +169,9 @@ cannot host the page yet. It lacks:
 
 ## Agent API
 
-`pose.open`, `pose.get`, `pose.set`, `pose.reset`, `pose.mirror`,
-`pose.undo`, `pose.presets`, `pose.preset.save`, `pose.preset.apply`,
+`pose.open`, `pose.characters`, `pose.get`, `pose.set`, `pose.ik`,
+`pose.look`, `pose.select`, `pose.reset`, `pose.mirror`, `pose.undo`,
+`pose.camera`, `pose.panel`, `pose.presets`, `pose.preset.save`, `pose.preset.apply`,
 `pose.mouth`, `pose.lipsync`, `pose.render`
 ([agent-api-pose.md](agent-api/agent-api-pose.md)). They
 call the functions the page's controls call and share its state.
@@ -136,6 +185,8 @@ call the functions the page's controls call and share its state.
   with a note naming the inherited graph.
 - Lip sync reads the sound's first permutation of its first pitch range.
 - Brows have no slider: brow bones are posed with the dials.
+- Undo and redo are the graph document's (Cmd+Z, Edit > Undo) and
+  `pose.undo`; the head has no buttons for them.
 - A pose is kept while Studio runs, per map and object; it is not saved as
   an animation.
 - The list covers the source's maps (disc or maps folder); levels of the
@@ -145,8 +196,6 @@ call the functions the page's controls call and share its state.
 
 ## Not verified
 
-- The stage's look and feel on a retail biped (the tests use the invented
-  stickman only).
 - Lip sync against a retail sound and a graph with a talk overlay.
 
 ## Related

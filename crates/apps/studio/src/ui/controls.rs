@@ -36,6 +36,11 @@ pub mod popup_anchor;
 pub use popup_anchor::{begin_popup_below, open_popup_below, open_popup_from};
 pub mod page_head;
 pub use page_head::{page_head, stat_line};
+pub mod card;
+pub use card::{CardHead, card, card_filling, card_filling_above};
+pub mod dock;
+pub mod scrub;
+pub use scrub::{Scrub, Transport, scrub_bar, transport};
 pub mod anchored;
 pub use anchored::{Anchor, Host, anchored_window, toast_window};
 mod framing;
@@ -1233,7 +1238,13 @@ pub fn dialog(ui: &Ui, id: &str, want: &mut bool, min: [f32; 2], max: [f32; 2], 
     let up = ui.is_popup_open(id);
     if *want && !up {
         ui.open_popup(id);
-    } else if !*want && !up {
+    } else if !*want {
+        // Dismissed elsewhere (a pick an agent made, a caller's reset):
+        // the popup closes before its window begins, so the frame shows
+        // no empty box and the body runs none of its actions.
+        if up {
+            close_popup_unshown(id);
+        }
         return;
     }
     place_dialog(ui, min, max);
@@ -1242,12 +1253,31 @@ pub fn dialog(ui: &Ui, id: &str, want: &mut bool, min: [f32; 2], max: [f32; 2], 
         *want = false;
         return;
     };
-    let close = !*want || ui.is_key_pressed(dear_imgui_rs::Key::Escape) || body();
+    let picked = body();
+    let close = ui.is_key_pressed(dear_imgui_rs::Key::Escape) || picked;
     if close {
         ui.close_current_popup();
     }
     drop(modal);
     *want = open && !close;
+}
+
+/// Close the popup `id` names in the current window (and any opened over
+/// it) without beginning it: Dear ImGui's `ClosePopupToLevel` at its place
+/// in the open-popup stack.
+fn close_popup_unshown(id: &str) {
+    use dear_imgui_rs::sys;
+    let Ok(name) = std::ffi::CString::new(id) else { return };
+    // SAFETY: reads and edits the UI thread's own context; the stack is
+    // only walked up to its size.
+    unsafe {
+        let popup = sys::igGetID_Str(name.as_ptr());
+        let stack = &(*sys::igGetCurrentContext()).OpenPopupStack;
+        let level = (0..stack.Size).find(|&n| (*stack.Data.add(n as usize)).PopupId == popup);
+        if let Some(level) = level {
+            sys::igClosePopupToLevel(level, true);
+        }
+    }
 }
 
 /// Enter (the main key or the keypad's), alone, while no text field has

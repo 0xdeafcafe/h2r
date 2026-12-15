@@ -340,7 +340,7 @@ pub const TABLE: &[Shortcut] = &[
     shell(cmd("W"), X::Global, C::ClosePage, "Close the page in front"),
     shell(alt_cmd("W"), X::Global, C::CloseOthers, "Close the other saved documents"),
     shell(shift_cmd("T"), X::Global, C::ReopenClosed, "Reopen the tag tab closed last"),
-    shell(alt_cmd("0"), X::Global, C::ToggleAside, "Fold the tag page's side panel to its rail, or show it"),
+    shell(alt_cmd("0"), X::Global, C::ToggleAside, "Fold the tag page's side panel or Pose's right column to its rail, or show it"),
     shell(alt_cmd("1"), X::Global, C::TagTab(1), "The tag page's first tab (its kind tab, else Tag data)"),
     shell(alt_cmd("2"), X::Global, C::TagTab(2), "The tag page's second tab"),
     shell(alt_cmd("3"), X::Global, C::TagTab(3), "The tag page's third tab"),

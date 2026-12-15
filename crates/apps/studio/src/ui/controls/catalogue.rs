@@ -67,8 +67,37 @@ pub(crate) fn draw(ui: &Ui, density: Density) {
                     theme::badge(ui, colour, label);
                 }
             });
+            panels(ui, column);
             data_views(ui, space);
         });
+}
+
+/// A column's card, a thumb row and the transport over a scrub bar
+/// (docs/apps/studio/design-standards.md, "Cards", "Thumb row", "Scrub
+/// bar").
+fn panels(ui: &Ui, column: f32) {
+    use super::{CardHead, RowThumb, Scrub, ThumbRow, Transport, card, scrub_bar, thumb_row, transport};
+    let wave: Vec<f32> = (0..96).map(|i| ((i as f32 * 0.4).sin() * 0.5 + 0.5) * 0.8 + 0.1).collect();
+    kit_pane(ui, "##panels", column, || {
+        theme::group_header(ui, "Panels");
+        card(ui, "##catalogue-card", CardHead::new("Bone").count(3), || {
+            let column = field_column(ui, &[("Parent", "")]);
+            fact_row(ui, "Parent", "", "l_upperarm", column, None);
+        });
+        let row = ThumbRow {
+            thumb: Some(RowThumb::Glyph(theme::icon::RUN, theme::ACCENT)),
+            title: "Master Chief",
+            meta: "biped \u{b7} lockout",
+            chips: &["51 bones"],
+            trailing: Some((theme::icon::PLAY, "Play")),
+            selected: false,
+        };
+        thumb_row(ui, "catalogue-thumb", row);
+        theme::group_header(ui, "Playback");
+        let t = Transport { playing: false, looping: true, readout: "0:01.2 / 0:03.4", speed: 1.0, speeds: &[0.5, 1.0, 2.0] };
+        let _ = transport(ui, "catalogue-transport", t, Scrub { length: 3.4, position: 1.2, wave: Some(&wave), ..Default::default() });
+        let _ = scrub_bar(ui, "catalogue-frames", Scrub { length: 30.0, position: 12.0, ticks: Some(1.0), ..Default::default() }, ui.content_region_avail()[0]);
+    });
 }
 
 /// A pane `width` wide (0 for the rest of the row) as tall as what it

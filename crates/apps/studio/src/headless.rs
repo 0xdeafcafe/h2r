@@ -597,6 +597,9 @@ mod game_type_shots;
 mod narrow_pages;
 
 #[cfg(all(test, unix))]
+mod pose_page;
+
+#[cfg(all(test, unix))]
 mod tag_page;
 
 #[cfg(all(test, unix))]
