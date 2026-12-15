@@ -61,7 +61,7 @@ async function start() {
     const msg = String((e as Error)?.message ?? e);
     // winit may throw to leave a callback; that is not a failure.
     if (!msg.includes("Using exceptions for control flow")) {
-      console.error("h2r Studio", e);
+      console.error(document.title, e);
       fail(`Studio could not start: ${msg}`);
     }
   }

@@ -812,7 +812,7 @@ and `unit.possess`, `unit.release`, `unit.capture.start`, `unit.capture.stop`,
 The owner runs these against Studio's own game. Each step is one call whose
 answer says what happened. Studio is `h2 studio <method> '<json>'`. The game
 is `h2 agent <method> '<json>'` on the socket `game.status` names, for reads
-only. Start Studio on the disc (`h2-editor --disc <iso> --pick <map>`), open
+only. Start Studio on the disc (`h2studio --disc <iso> --pick <map>`), open
 the Cinematics page, and start the live view with `game.start {}`. Leave
 `game.status` until it says `connected`.
 
@@ -883,7 +883,7 @@ Pass: `matches` true.
 
 | Step | Call | Answer to read |
 |---|---|---|
-| 1 | `h2-editor --disc <iso> --pick mainmenu`, Cinematics page, `h2 studio game.start '{}'` | `game.status` `connected`, with no `did not open in the live view` |
+| 1 | `h2studio --disc <iso> --pick mainmenu`, Cinematics page, `h2 studio game.start '{}'` | `game.status` `connected`, with no `did not open in the live view` |
 | 2 | `h2 agent session.status` | `map` `mainmenu`, `mode` `main_menu` |
 | 3 | `h2 studio cine.set '{"menu":true}'` | the flythrough on the timeline |
 | 4 | the seek check's step 6 | as there |

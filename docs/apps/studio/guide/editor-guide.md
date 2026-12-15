@@ -167,7 +167,7 @@ World shows the running game. You can browse tags and edit files offline.
 
 ## 2. Starting the editor
 
-Run `h2 studio` with `h2` and `h2-editor` installed together. The launcher
+Run `h2 studio` with `h2` and `h2studio` installed together. The launcher
 [prepares the game](../editor-play.md#launching-studio) and opens Studio.
 From the repository, build and launch both with one command. It opens
 `disc/halo2.iso` (or `$H2_DISC`); `--disc` picks another image.
@@ -519,7 +519,7 @@ uses, `~/Library/Application Support/h2recomp/data`.
 | Playlists | Wherever you save the `.dat` | Through your Live server (`h2 live hopper import`). |
 | Announcer lines | `<data>/announcer/` (`cache/`, `lines/`, `clips/`) | Not directly: copy one into `content/announcer/` of a checkout from the announcer's **Lines** pane or `voice.commit`, then build. |
 | Character voices | `<data>/voices/<character>/` (`dataset/`, `manifest.jsonl`, `model/`, `cache/`, `lines/`, `clips/`); the model's install in Studio's caches (`voice-clone/`) | Not directly: they are built from your disc and stay on your Mac. A line with a clip id copies into a checkout like an announcer line. |
-| The window layout | `~/Library/Application Support/h2recomp/data/h2-editor.ini` | (The editor's own.) |
+| The window layout | `~/Library/Application Support/h2recomp/data/h2studio.ini` | (The editor's own.) |
 
 Your disc image is only ever read.
 
@@ -537,7 +537,7 @@ scripts/editor-screenshots.sh            # every shot, from disc/halo2.iso
 scripts/editor-screenshots.sh --disc <iso> --only scenario-weapon
 ```
 
-It builds `h2-editor`, renders each shot with its `--screenshot` flags at
+It builds `h2studio`, renders each shot with its `--screenshot` flags at
 1600x1000 points at scale 2, and writes them to `docs/images/editor/`:
 whole windows and 3D views as JPEGs at most 1600 pixels wide (macOS
 `sips` does the scaling), close-ups of panels, menus and tooltips as PNGs

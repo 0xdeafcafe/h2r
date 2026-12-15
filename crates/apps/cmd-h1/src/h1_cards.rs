@@ -3,7 +3,7 @@
 //!
 //! Each card of the game's set (`content/halo1/cards/<level>.card.yaml`)
 //! whose level the tag store has is rendered by Studio's `card.render` on
-//! a headless `h2-editor --serve` (or a running editor, `--socket`): the
+//! a headless `h2studio --serve` (or a running editor, `--socket`): the
 //! level built from the store under its native sandbox, drawn at 880x828.
 //! The PNG goes to every place the UI reads the level's picture from
 //! (`workspace::card::destinations`); a multiplayer package's manifest
@@ -184,7 +184,7 @@ pub fn render(data: &Path, only: &[String], socket: Option<&Path>, halo2: Option
         // In the store, but its entry does not read here (a Studio older
         // than the import, say): named, never "not in the store".
         if let Some(e) = c["store_error"].as_str() {
-            let why = format!("Studio cannot read the store's entry: {e} (an h2-editor built before this h2 may not know its format)");
+            let why = format!("Studio cannot read the store's entry: {e} (an h2studio built before this h2 may not know its format)");
             say(format!("{level}: card not rendered: {why}"));
             s.failed.push((level, why));
             continue;
@@ -206,7 +206,7 @@ pub fn render(data: &Path, only: &[String], socket: Option<&Path>, halo2: Option
                     // The limit a Halo 1 campaign level builds under is the
                     // native campaign slot's (`level_sandbox::file_size_limit`);
                     // an editor older than this h2 has retail's.
-                    why.push_str(&format!(" (rendered by {}: an h2-editor older than this h2 builds with older file size limits)", ed.describe()));
+                    why.push_str(&format!(" (rendered by {}: an h2studio older than this h2 builds with older file size limits)", ed.describe()));
                 }
                 say(format!("{level}: card not rendered: {why}"));
                 s.failed.push((level, why));
@@ -272,9 +272,9 @@ struct Editor {
     bin: Option<PathBuf>,
 }
 
-/// `h2-editor` beside this `h2`, else on PATH.
+/// `h2studio` beside this `h2`, else on PATH.
 fn editor_binary() -> PathBuf {
-    let name = format!("h2-editor{}", std::env::consts::EXE_SUFFIX);
+    let name = format!("h2studio{}", std::env::consts::EXE_SUFFIX);
     std::env::current_exe()
         .ok()
         .and_then(|e| e.parent().map(|d| d.join(&name)))

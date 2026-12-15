@@ -469,7 +469,7 @@ impl Picture {
         picture.endpoint = Some(endpoint.clone());
         let shared = Arc::clone(&picture.shared);
         let started = std::thread::Builder::new()
-            .name("h2-editor-picture".into())
+            .name("h2studio-picture".into())
             .spawn({
                 let shared = Arc::clone(&shared);
                 move || {

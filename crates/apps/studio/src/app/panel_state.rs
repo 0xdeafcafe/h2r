@@ -934,7 +934,7 @@ mod tests {
     /// with content of its own, or says what goes there in one line.
     #[test]
     fn with_nothing_open_every_panel_of_every_scope_has_a_state() {
-        let dir = std::env::temp_dir().join(format!("h2-editor-states-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("h2studio-states-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let mut app = App::new();
         app.set_data_root(dir.join("data"));

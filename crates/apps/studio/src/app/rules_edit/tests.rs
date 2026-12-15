@@ -144,7 +144,7 @@ fn starters_open_by_name_and_files_save_and_open() {
     assert!(ed.text.contains("Infection"));
     assert!(ed.open_starter("no such").unwrap_err().contains("Slayer (built in)"));
 
-    let dir = std::env::temp_dir().join(format!("h2-editor-rules-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("h2studio-rules-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("mine.rules");
     assert!(ed.save(None).is_err(), "no file yet");
@@ -552,7 +552,7 @@ fn the_watch_checks_once_a_second_and_sees_new_times() {
 
 #[test]
 fn open_in_editor_writes_the_script_and_watches_its_file() {
-    let root = std::env::temp_dir().join(format!("h2-editor-rules-ext-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("h2studio-rules-ext-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let mut ed = RulesEditor::default();
     ed.open_starter("slayer").unwrap();
@@ -720,7 +720,7 @@ fn vs_code_and_zed_open_the_file_at_the_line() {
 
 #[test]
 fn edits_here_reach_the_watched_file_once_typing_pauses() {
-    let root = std::env::temp_dir().join(format!("h2-editor-rules-sync-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("h2studio-rules-sync-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let mut ed = RulesEditor::default();
     ed.open_starter("slayer").unwrap();
@@ -771,7 +771,7 @@ fn edits_here_reach_the_watched_file_once_typing_pauses() {
 
 #[test]
 fn open_in_vs_code_opens_at_the_cursor_or_the_line_asked() {
-    let root = std::env::temp_dir().join(format!("h2-editor-rules-at-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("h2studio-rules-at-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let mut ed = RulesEditor::default();
     ed.open_starter("slayer").unwrap();

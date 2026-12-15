@@ -122,7 +122,7 @@ pub(crate) fn paired(app: &App) -> Result<(Endpoint, bool), RpcError> {
     let s = app.pairing.published.as_ref().ok_or_else(|| {
         err(
             code::REFUSED,
-            "previews run in the editor window or h2-editor --serve: pair with a game first",
+            "previews run in the editor window or h2studio --serve: pair with a game first",
         )
     })?;
     if s["state"] != "connected" {

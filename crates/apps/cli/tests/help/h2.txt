@@ -17,7 +17,7 @@ PLAY
 STUDIO AND AGENTS
   agent CALL                   call a running game's agent API
   studio CALL                  call Studio's agent API (the open window or
-                               `h2-editor --serve`)
+                               `h2studio --serve`)
   rules                        write, check and run game type scripts
   variants                     make .h2variant files from records, saves or
                                scripts

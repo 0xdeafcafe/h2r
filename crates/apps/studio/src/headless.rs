@@ -1,6 +1,6 @@
 //! Real frames of the studio UI rendered offscreen with wgpu and written
 //! as PNGs: the same [`Studio`] and [`App`] as the window, no window. The
-//! guide's screenshots come from here (`h2-editor --screenshot`), and a
+//! guide's screenshots come from here (`h2studio --screenshot`), and a
 //! test renders one frame of the invented test map.
 use std::path::Path;
 
@@ -1368,7 +1368,7 @@ mod tests {
                 return;
             }
         };
-        let dir = std::env::temp_dir().join(format!("h2-editor-short-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("h2studio-short-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let map = dir.join("example.map");
         std::fs::write(&map, fixture::fixture()).unwrap();
@@ -1552,7 +1552,7 @@ mod tests {
         let Some((_turn, mut h)) = headless() else {
             return;
         };
-        let dir = std::env::temp_dir().join(format!("h2-editor-shot-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("h2studio-shot-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let map = dir.join("example.map");
         std::fs::write(&map, fixture::fixture()).unwrap();
@@ -1712,7 +1712,7 @@ mod tests {
         };
         // A combo reports no label of its own: name it to the probe.
         crate::probe::want(vec!["##hud-map-combo".to_owned()]);
-        let dir = std::env::temp_dir().join(format!("h2-editor-hud-shot-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("h2studio-hud-shot-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let map = dir.join("hudtest.map");
         std::fs::write(&map, hud_edit::fixture::build().0).unwrap();
@@ -1937,7 +1937,7 @@ mod tests {
         let Some((_turn, mut h)) = tags_headless() else {
             return;
         };
-        let dir = std::env::temp_dir().join(format!("h2-editor-tags-ui-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("h2studio-tags-ui-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (mut app, ..) = tag_tests::app(&dir);
         h.frames(&mut app, 4).unwrap();
@@ -2025,7 +2025,7 @@ mod tests {
         let Some((_turn, mut h)) = tags_headless() else {
             return;
         };
-        let dir = std::env::temp_dir().join(format!("h2-editor-pick-ui-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("h2studio-pick-ui-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (mut app, ..) = tag_tests::app(&dir);
         h.frames(&mut app, 4).unwrap();
@@ -2178,7 +2178,7 @@ mod tests {
         let Some((_turn, mut h)) = tags_headless() else {
             return;
         };
-        let dir = std::env::temp_dir().join(format!("h2-editor-lists-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("h2studio-lists-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (mut app, ..) = tag_tests::app(&dir);
         h.frames(&mut app, 4).unwrap();
@@ -2278,7 +2278,7 @@ mod tests {
         let Some((_turn, mut h)) = headless() else {
             return;
         };
-        let dir = std::env::temp_dir().join(format!("h2-editor-tag-page-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("h2studio-tag-page-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (mut app, ..) = tag_tests::app(&dir);
         h.frames(&mut app, 4).unwrap();
@@ -2427,7 +2427,7 @@ mod tests {
         let Some((_turn, mut h)) = tags_headless() else {
             return;
         };
-        let dir = std::env::temp_dir().join(format!("h2-editor-unnamed-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("h2studio-unnamed-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (mut app, ..) = tag_tests::app_partial(&dir);
         h.frames(&mut app, 4).unwrap();
@@ -2687,7 +2687,7 @@ mod tests {
         let Some((_turn, mut h)) = headless() else {
             return;
         };
-        let dir = std::env::temp_dir().join(format!("h2-editor-volumes-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("h2studio-volumes-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let map = dir.join("volumes.map");
         std::fs::write(&map, fixture::fixture_with_volumes()).unwrap();

@@ -35,7 +35,7 @@ const SCREENSHOTS_LIST: MethodDef = def(
 
 const FILM_OPEN: MethodDef = def(
     m::FILM_OPEN,
-    "Open a film in the player and replay it in Studio's one game session: `h2 theater play <film> --editor`, the film's game on its map from its first tick, its picture in the Game view. Set replace to true to stop a game Studio started. Disconnect from an external game first. Answers at once; the player's phase goes starting, then playing once the game answers theater.state (read it with film.control op=state). Needs the editor window or h2-editor --serve",
+    "Open a film in the player and replay it in Studio's one game session: `h2 theater play <film> --editor`, the film's game on its map from its first tick, its picture in the Game view. Set replace to true to stop a game Studio started. Disconnect from an external game first. Answers at once; the player's phase goes starting, then playing once the game answers theater.state (read it with film.control op=state). Needs the editor window or h2studio --serve",
     r#"{"path":"string (a .h2film)","replace?":"boolean, allow replacing the current Studio game"}"#,
     r#"{"film":"string","phase":"starting|playing|idle|{ended}","tick":"integer","length_ticks":"integer","paused":"boolean|null","speed":"number|null","camera":"string|null","camera_player":"string|null","seeking":"{target,progress,line}|null","note":"string|null","last_shot":"string|null"}"#,
     r#"{"path":"$DATA/films/auto-1765000000.h2film"}"#,

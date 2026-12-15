@@ -10,7 +10,7 @@
 //!   the API make identical documents.
 //! - [`server`]: the Unix socket. Connection threads only queue; whoever
 //!   owns the [`App`] answers ([`Api::pump`]): the window between frames
-//!   (the user sees an agent's edits live), or `h2-editor --serve`.
+//!   (the user sees an agent's edits live), or `h2studio --serve`.
 //! - [`seams`]: where the parallel tools plug in. A [`Provider`] answers
 //!   methods ahead of the built-in ones: the Tags tool's `tag.*` and the
 //!   HUD tool's `hud.*`, and `model.*`; `model.colors`, `model.emblem` and
@@ -1679,7 +1679,7 @@ impl Api {
         }
     }
 
-    /// One turn of `h2-editor --serve`: waits up to `wait` for a request,
+    /// One turn of `h2studio --serve`: waits up to `wait` for a request,
     /// answers every one queued, then runs the game link as the window does
     /// between frames, so `game.*` and `mirror.*` work with no window.
     /// False once the socket's queue has closed.
@@ -1921,7 +1921,7 @@ impl Api {
     /// Answers the parked `review.wait` calls whose verdict is in, and the
     /// `game.wait_frame` calls whose frame is in, or whose time is up,
     /// then steps the sweeps. The window runs this between frames and
-    /// `h2-editor --serve` each turn ([`Self::pump`], [`Self::serve_once`]).
+    /// `h2studio --serve` each turn ([`Self::pump`], [`Self::serve_once`]).
     pub fn settle_waits(&mut self, app: &mut App) {
         self.waits.retain(|parked| !parked.settle(app));
         self.frame_waits.retain(|parked| !parked.settle(app));

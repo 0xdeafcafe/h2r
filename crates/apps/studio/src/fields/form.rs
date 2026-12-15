@@ -497,7 +497,7 @@ mod tests {
     /// for its own reason.
     #[test]
     fn a_bar_says_which_of_its_commands_are_on() {
-        let dir = std::env::temp_dir().join(format!("h2-editor-form-bars-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("h2studio-form-bars-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (mut app, ..) = tag_tests::app(&dir);
         let weap = tag_tests::weap_id();
@@ -565,7 +565,7 @@ mod tests {
 
     #[test]
     fn a_move_is_one_undo_step() {
-        let dir = std::env::temp_dir().join(format!("h2-editor-form-move-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("h2studio-form-move-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (mut app, ..) = tag_tests::app(&dir);
         let weap = tag_tests::weap_id();

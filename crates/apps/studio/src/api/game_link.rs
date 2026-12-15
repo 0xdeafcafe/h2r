@@ -158,7 +158,7 @@ pub(super) fn need_window(app: &App) -> Result<(&Value, &LinkView), RpcError> {
     app.pairing.published.as_ref().zip(app.pairing.link.as_deref()).ok_or_else(|| {
         err(
             code::REFUSED,
-            "pairing runs in the editor window or h2-editor --serve: this editor has neither (or has not run its game link yet)",
+            "pairing runs in the editor window or h2studio --serve: this editor has neither (or has not run its game link yet)",
         )
     })
 }
@@ -531,7 +531,7 @@ pub(super) fn link_status(app: &App) -> Result<Value, RpcError> {
     let mut status = app.pairing.published.clone().ok_or_else(|| {
         err(
             code::REFUSED,
-            "the session runs in the editor window or h2-editor --serve: this editor has neither (or has not run its game link yet)",
+            "the session runs in the editor window or h2studio --serve: this editor has neither (or has not run its game link yet)",
         )
     })?;
     let prompt = app.pairing.playtest.as_ref()

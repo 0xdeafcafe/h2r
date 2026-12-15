@@ -1,20 +1,27 @@
-# h2-editor
+# h2studio
 
 Status: Built.
 Code: `crates/apps/studio/src/main.rs`, `crates/apps/studio/src/update.rs`, `crates/apps/studio/src/ui.rs`, `crates/apps/studio/src/app.rs`.
 Switch: none.
 
-Studio is the native Rust editor for maps, tags, voices, scripts,
+Halo 2 Studio 2 (soon), Studio for short, is the native Rust editor for maps, tags, voices, scripts,
 playlists, screens and HUDs. Dear ImGui supplies the docked
 windows. The front document determines which editor the window draws.
 Follow the [editor guide](guide/editor-guide.md) for the weapon, voice and
 game type walkthroughs.
 
+The product's name lives in one place, `crates/apps/studio/src/brand.rs`.
+`PRODUCT` is the plain text for the window title (`<open thing> :: <name>`,
+`brand::title`), the macOS app menu, the About panel, the process name, the
+browser tab and `h2 studio --help`. Where Studio draws the name itself (Get
+Started's wordmark, `theme::wordmark`) it sets `NAME` and the smaller
+`TAG`. The binary is `h2studio`.
+
 The editor reads game data from your own disc at run time.
 
 Agents drive the editor through its agent API, [agent-api.md](agent-api/agent-api.md):
 every edit the window makes as a JSON method on a local socket, answered
-by the open window (the user sees the edits land) or by `h2-editor
+by the open window (the user sees the edits land) or by `h2studio
 --serve` with no window. Use `h2 studio <method>` as the client.
 
 ## Pages
@@ -33,10 +40,10 @@ by the open window (the user sees the edits land) or by `h2-editor
 cargo h2 studio launch [--disc <iso> | --map <file.map> | --folder <maps dir>] [--halo1 <iso|maps dir>] [--mappack <iso|folder>] [--hopper <file>|default] [--data <dir>]
 ```
 
-`cargo h2-all --release` builds `h2` and `h2-editor` in one invocation;
+`cargo h2-all --release` builds `h2` and `h2studio` in one invocation;
 install them by copying both into one directory.
 
-The package is `studio`; its binary is `h2-editor`. With no source it
+The package is `studio`; its binary is `h2studio`. With no source it
 opens `H2_DISC`, else `disc/halo2.iso` when it exists
 (`editor_core::default_disc`); with none, it starts empty and **File >
 Open disc or map...** opens one later. A disc image lists every
@@ -73,7 +80,7 @@ the Halo 2 disc too for their textures and geometry.
 the runtime's, `~/Library/Application Support/h2recomp/data` (`content::store::default_data_root`).
 Map packages (`maps/`) go there, so a run
 with the same `--data` finds them. The dock layout persists in
-`<default data root>/h2-editor.ini`, whatever `--data` says (View > Reset
+`<default data root>/h2studio.ini`, whatever `--data` says (View > Reset
 layout restores the default). The file's `[Studio][Tags]` section, after
 Dear ImGui's own, keeps the field panel's **Show unnamed fields** and
 **Show as** choices (`fields::Settings`, written on quit by `main.rs`).

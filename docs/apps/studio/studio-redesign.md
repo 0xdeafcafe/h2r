@@ -608,7 +608,7 @@ extensions ([rules-editors.md](../../formats/rules/rules-editors.md)); **Open in
 - A reference row's **Show this tag** opens or focuses the target's
   document, so following references is how one moves from a weapon to
   its model, its animations and its sounds.
-- One layout persists in `h2-editor.ini`; **View > Reset layout**
+- One layout persists in `h2studio.ini`; **View > Reset layout**
   restores it.
 
 ### States

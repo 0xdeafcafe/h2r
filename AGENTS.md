@@ -16,7 +16,7 @@ the agent API. Don't screen-scrape, read process memory by hand, drive the
 UI with synthetic input, or add one-off debug hooks.
 
 - The game: `h2 agent` ([docs/extensions/agent/agent-api.md](docs/extensions/agent/agent-api.md)).
-- The editor: `h2-editor`'s socket API ([docs/apps/studio/agent-api/agent-api.md](docs/apps/studio/agent-api/agent-api.md)).
+- The editor: `h2studio`'s socket API ([docs/apps/studio/agent-api/agent-api.md](docs/apps/studio/agent-api/agent-api.md)).
 
 `session.methods` lists every method each API offers.
 

@@ -46,7 +46,7 @@ pub fn reports_dir() -> Option<PathBuf> {
 
 /// The newest `h2-*.ips` in `dir` written at or after `since` (less a
 /// little for the clock's grain) whose pid is `pid` when one is given.
-/// Studio's own (`h2-editor-*`) is never it.
+/// Studio's own (`h2studio-*`) is never it.
 pub fn find(dir: &Path, pid: Option<u32>, since: SystemTime) -> Option<CrashReport> {
     let since = since.checked_sub(Duration::from_secs(2)).unwrap_or(since);
     let mut candidates: Vec<(SystemTime, PathBuf)> = std::fs::read_dir(dir)
@@ -55,7 +55,7 @@ pub fn find(dir: &Path, pid: Option<u32>, since: SystemTime) -> Option<CrashRepo
         .filter(|e| {
             let name = e.file_name();
             let name = name.to_string_lossy();
-            name.starts_with("h2-") && !name.starts_with("h2-editor") && name.ends_with(".ips")
+            name.starts_with("h2-") && !name.starts_with("h2studio") && name.ends_with(".ips")
         })
         .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
         .filter(|(at, _)| *at >= since)
@@ -76,7 +76,7 @@ pub fn parse(text: &str, pid: Option<u32>) -> Option<CrashReport> {
     let head: Value = serde_json::from_str(head).ok()?;
     let body: Value = serde_json::from_str(body).ok()?;
     let name = head["app_name"].as_str().or_else(|| body["procName"].as_str()).unwrap_or("");
-    if name == "h2-editor" {
+    if name == "h2studio" {
         return None;
     }
     if let Some(pid) = pid
@@ -139,7 +139,7 @@ mod tests {
         assert_eq!(r.frames, ["__pthread_kill", "abort", "h2 + 4096"]);
         assert_eq!(r.exception.as_deref(), Some("EXC_CRASH (SIGABRT)"));
         assert!(parse(&ips(42, "h2"), Some(7)).is_none(), "another pid's");
-        assert!(parse(&ips(42, "h2-editor"), None).is_none(), "Studio's own");
+        assert!(parse(&ips(42, "h2studio"), None).is_none(), "Studio's own");
         assert!(parse("not json", None).is_none());
     }
 
@@ -149,7 +149,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let since = SystemTime::now();
-        std::fs::write(dir.join("h2-editor-2026-12-14-120000.ips"), ips(42, "h2-editor")).unwrap();
+        std::fs::write(dir.join("h2studio-2026-12-14-120000.ips"), ips(42, "h2studio")).unwrap();
         std::fs::write(dir.join("h2-2026-12-14-120001.ips"), ips(7, "h2")).unwrap();
         std::fs::write(dir.join("h2-2026-12-14-120002.ips"), ips(42, "h2")).unwrap();
         let found = find(&dir, Some(42), since).expect("found");

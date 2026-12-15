@@ -1679,10 +1679,7 @@ impl App {
     }
 
     pub fn title(&self) -> String {
-        self.document_caption().map_or_else(
-            || "h2-editor".to_owned(),
-            |name| format!("{name} - h2-editor"),
-        )
+        crate::brand::title(self.document_caption().as_deref())
     }
 
     pub fn info(&mut self, msg: impl Into<String>) {

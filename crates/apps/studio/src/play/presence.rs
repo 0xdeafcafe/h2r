@@ -335,7 +335,7 @@ impl Play {
             let text = app.pairing.link.as_ref().and_then(|link| link.issue_summary())
                 .or_else(|| app.pairing.selection.enabled.then(|| "Aim select".into()));
             let params = json!(editor::LinkParams {
-                editor: Some("h2-editor".into()),
+                editor: Some("h2studio".into()),
                 mode: Some(mode),
                 text,
                 ttl_ms: Some(editor::LINK_TTL_MS),

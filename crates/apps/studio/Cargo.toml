@@ -1,19 +1,19 @@
 [package]
 name = "studio"
-description = "h2-editor: the editor suite on Dear ImGui (docking) + wgpu + winit: scenario placements, game type scripts, playlists"
+description = "h2studio: the editor suite on Dear ImGui (docking) + wgpu + winit: scenario placements, game type scripts, playlists"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
 publish = false
-default-run = "h2-editor"
+default-run = "h2studio"
 
 [[bin]]
-name = "h2-editor"
+name = "h2studio"
 path = "src/main.rs"
 required-features = ["native"]
 
 # Two builds of one crate (docs/apps/studio-web/web-editor.md). `native` is
-# `h2-editor`, the whole suite. `web` is Studio in the browser
+# `h2studio`, the whole suite. `web` is Studio in the browser
 # (`src/web.rs`, built to wasm32-unknown-unknown through `crates/apps/studio-web`
 # with `--no-default-features --features web`): the shell, the theme, the
 # tag tree and the tag fields over a map the page reads into memory. Every

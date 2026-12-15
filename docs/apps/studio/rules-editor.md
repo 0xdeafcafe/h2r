@@ -198,7 +198,7 @@ native macOS Studio              serves immutable bytes from its own executable
 | Target | Build and behaviour |
 |---|---|
 | Native macOS window | Optional macOS-target dependency on wry 0.58.2, default features off. This release has no Cargo feature named `protocol`; `os-webview` selects Unix web-engine dependencies. Gate all WebKit code and asset inclusion on native + macOS + `rules-web`. [wry features](https://docs.rs/crate/wry/0.58.2/features) |
-| `h2-editor --serve` or offscreen capture | Same native executable may link WebKit on macOS. These entry points construct no WebView, initialise no page and start no LSP. `RulesDocs` sequences the API directly. `shell.capture` renders the native painter offscreen when a GPU is available. |
+| `h2studio --serve` or offscreen capture | Same native executable may link WebKit on macOS. These entry points construct no WebView, initialise no page and start no LSP. `RulesDocs` sequences the API directly. `shell.capture` renders the native painter offscreen when a GPU is available. |
 | Linux or native without the feature | Native tabs, painter, conflict/status rows, outside editor and ordinary Rules API. Keep the existing input widget through transition. Removing in-window typing on Linux requires the fallback proof in slice 9. The Linux target builds without wry or any GTK/WebKitGTK dependency introduced by this panel. |
 | Browser Studio | The `web` feature has its own shell. Its feature closure excludes native Rules, wry, the bundle and subprocess support. No Rules painter or socket support is promised for wasm. |
 
@@ -219,7 +219,7 @@ native macOS Studio              serves immutable bytes from its own executable
 
 ### Slice 1 on macOS
 
-Run a windowed macOS `h2-editor` built with Studio’s `rules-web` feature. Open the Rules document, or call `h2-editor call rules.open '{}'` in a fresh session. The **Disposable Rules script** pane keeps its Gun Game sample and edits in memory across tab switches.
+Run a windowed macOS `h2studio` built with Studio’s `rules-web` feature. Open the Rules document, or call `h2studio call rules.open '{}'` in a fresh session. The **Disposable Rules script** pane keeps its Gun Game sample and edits in memory across tab switches.
 
 **Save**, File > Save and Cmd+S record the target `rules-spike`, page epoch and model version in `rules.view`. Retry reopens WebKit with its last confirmed text.
 
@@ -227,7 +227,7 @@ Run a windowed macOS `h2-editor` built with Studio’s `rules-web` feature. Open
 |---|---|
 | Child layout, focus, visibility and host input | `crates/apps/studio/src/rules_web.rs`, `rules_window.rs` and `ui/rules_slot.rs`. The native Rules painter draws in the same slot and clips the visible lines to its bounds. A folded viewport uses the pane background. |
 | Offline model | `crates/apps/studio/web/rules/` contains the pinned 0.58.0 prebuilt standalone modules, CSS, Codicons, notices and page glue. The 11 embedded files total **4,652,407 bytes (4.44 MiB)**. The page uses a fixed local asset table, plain text, minimap, find/replace, multi-cursor and indentation folding. The reproducible ESM build belongs to slice 2. |
-| Observations | `h2-editor call rules.view '{}'` returns the last 64 state changes, including Save count and measured bounds. The ordinary document APIs address the native script. `--serve` and offscreen rendering create no child. |
+| Observations | `h2studio call rules.view '{}'` returns the last 64 state changes, including Save count and measured bounds. The ordinary document APIs address the native script. `--serve` and offscreen rendering create no child. |
 
 The owner runs all four checks in the composited Studio window before deciding whether slice 2 can proceed. Keep the two API outputs with the display setup and the failing interaction, if any.
 

@@ -7,7 +7,7 @@ mkdir -p "$d"
 [[ ! -e "$d/maps.json" && ! -e "$d/surveys" ]] || { echo "Use a fresh survey directory" >&2; exit 1; }
 : "${H2_DISC:?Set H2_DISC to the local game disc image}"
 : "${SURVEY_SOCKET:?Set SURVEY_SOCKET to a clean private Studio session}"
-editor=${H2_EDITOR:-target/debug/h2-editor}
+editor=${H2_EDITOR:-target/debug/h2studio}
 scratch=$(mktemp -d "$TMPDIR/map-study.XXXXXXXX")
 studio_survey_call(){ "$editor" call --socket "$SURVEY_SOCKET" "$@"; }
 studio_survey_call session.status '{}' > "$scratch/identity.json"

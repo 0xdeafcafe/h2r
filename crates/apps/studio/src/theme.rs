@@ -3507,6 +3507,24 @@ pub fn title(ui: &Ui, fonts: &Fonts, text: &str) {
     ui.text(text);
 }
 
+/// The product's name as Studio draws it (src/brand.rs): [`crate::brand::NAME`]
+/// in the title font, then [`crate::brand::TAG`] smaller and dim, its foot
+/// on the name's.
+pub fn wordmark(ui: &Ui, fonts: &Fonts) {
+    let (top, name_h) = {
+        let _font = ui.push_font(fonts.title);
+        let top = ui.cursor_pos()[1];
+        ui.text(crate::brand::NAME);
+        (top, ui.item_rect_size()[1])
+    };
+    ui.same_line();
+    let _font = ui.push_font(fonts.caption);
+    let tag_h = ui.calc_text_size(crate::brand::TAG)[1];
+    let x = ui.cursor_pos()[0];
+    ui.set_cursor_pos([x, top + (name_h - tag_h).max(0.0)]);
+    ui.text_colored(DIM, crate::brand::TAG);
+}
+
 /// A caption: 12 pt, dim unless `colour` is given.
 pub fn caption(ui: &Ui, fonts: &Fonts, text: &str, colour: Option<[f32; 4]>) {
     let _font = ui.push_font(fonts.caption);

@@ -1,13 +1,13 @@
 ---
 name: h2-studio-agent
-description: Use when you drive Studio (h2-editor) as an agent: attach to the intended window or headless server, check who you are talking to, call a method with JSON, read a refusal, a held call or a review verdict, and know which steps are the owner's. Start here before h2-blockout, h2-concepts-look, h2-studio-content or h2-art-bible.
+description: Use when you drive Studio (h2studio) as an agent: attach to the intended window or headless server, check who you are talking to, call a method with JSON, read a refusal, a held call or a review verdict, and know which steps are the owner's. Start here before h2-blockout, h2-concepts-look, h2-studio-content or h2-art-bible.
 ---
 
 # Work in Studio as an agent
 
-Studio (`h2-editor`) is the workbench. You reach it through one socket
+Studio (`h2studio`) is the workbench. You reach it through one socket
 and two spellings of one client: `h2 studio <method> '<json>'` and
-`h2-editor call <method> '<json>'`. The methods are in the
+`h2studio call <method> '<json>'`. The methods are in the
 [editor API](../../../docs/apps/studio/agent-api/agent-api.md); the design
 of the in-app agent is [studio-agent.md](../../../docs/apps/studio/studio-agent.md).
 For the running game, use the [agent API skill](../h2-agent-api/SKILL.md).
@@ -25,7 +25,7 @@ h2 studio session.log 20
 
 The socket is `--socket`, else `$H2_STUDIO`, else `studio.sock` beside
 the game's `agent.sock`. A window listens while it is open; with none,
-`h2-editor --serve [--map file.map]` runs the same API headless. If the
+`h2studio --serve [--map file.map]` runs the same API headless. If the
 status names a different map or package than the task, stop and say so.
 Do not start a second window beside the owner's.
 

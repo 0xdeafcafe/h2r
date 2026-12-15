@@ -176,7 +176,7 @@ fn weapon(mut b: Vec<u8>) -> Vec<u8> {
 struct Temp(PathBuf);
 impl Temp {
     fn new(tag: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("h2-editor-tags-{tag}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("h2studio-tags-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         Temp(dir)
@@ -564,7 +564,7 @@ fn the_tags_tool_lists_every_tag_with_its_fields_named() {
     assert_eq!(f["parts"][0]["item"], json!("itmc:objects\\test\\kit"));
     assert_eq!(f["parts"][0]["value"], json!(7));
     assert_eq!(f["parts"][1]["item"], json!(null));
-    assert_eq!(app.title(), "example - h2-editor");
+    assert_eq!(app.title(), crate::brand::title(Some("example")));
 }
 
 #[test]
@@ -576,7 +576,7 @@ fn a_field_edit_saves_byte_exactly_and_undoes() {
     assert_eq!(fields(&app)["speed"], json!(4.0));
     assert!(app.session.is_dirty());
     assert!(app.tags.is_changed(weap_id()));
-    assert_eq!(app.title(), "example * - h2-editor");
+    assert_eq!(app.title(), crate::brand::title(Some("example *")));
     let out = t.0.join("out.map");
     app.dispatch(Action::SaveMapAs(out.clone()));
     assert!(!app.session.is_dirty(), "{:?}", app.log().last());
@@ -1202,7 +1202,7 @@ fn a_shared_cache_is_browsed_read_only_beside_the_open_map() {
         Access::Read(super::tag_browse::BROWSING)
     );
     assert_eq!(read_tag(doc, weap_id()).unwrap()["fields"]["speed"], json!(2.5));
-    assert_eq!(app.title(), "shared - h2-editor");
+    assert_eq!(app.title(), crate::brand::title(Some("shared")));
     // Selecting works; writing is refused, and the open map's edit stays.
     tag(&mut app, TagAction::Select(weap_id()));
     assert_eq!(app.shown_tags().selected, Some(weap_id()));

@@ -245,7 +245,7 @@ wireframe.
   editor makes, so undo, replay and the saved document are the editor's.
 - Mouse and keyboard use the editor's Blender-style keys.
 
-The paired editor stays available. `h2-editor` paired with a game in
+The paired editor stays available. `h2studio` paired with a game in
 a Forge session proposes its `Action`s to the host's log like any
 player, so one friend can fly as a monitor while another works with a
 mouse. This replaces the paired editor's own write rule for Forge
@@ -265,7 +265,7 @@ Input is an interchange file: glTF 2.0 (`.gltf`, `.glb`) first, FBX
 second. There is no reader for any game's archive or native format, and
 no tool here extracts from another game.
 
-The import runs in `h2-editor` (an Import tool) and as `h2 import-asset`;
+The import runs in `h2studio` (an Import tool) and as `h2 import-asset`;
 bone mapping and file dialogs need a mouse. The in-game palette lists
 the results.
 
@@ -358,7 +358,7 @@ game the row is **Report model** on a map's page.
 
 - The Halo Admin's **Custom content** tab gains a **Models** queue: each
   bundle with its preview, uploader, statement, the maps that use it,
-  its reports, and a download for inspection in `h2-editor`.
+  its reports, and a download for inspection in `h2studio`.
 - Actions are the existing ones (`hide`, `delete`, `block`) on the
   bundle's hash; a taken-down bundle answers 410 and every map that
   names it draws the chassis from the next join. **Revoke approval**

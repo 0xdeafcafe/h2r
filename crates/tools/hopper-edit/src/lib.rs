@@ -3,7 +3,7 @@
 //! from the user's disc ([`catalog`]), the variant picker's sources
 //! ([`choices`]), historical preset playlists ([`presets`]), and the
 //! editor state with undo and file handling ([`session::HopperSession`]).
-//! h2-editor's playlist tool draws it
+//! h2studio's playlist tool draws it
 //! (docs/live/live-server/admin/live-admin.md, docs/apps/studio/editor.md).
 //!
 //! Nothing here contains game data: map names and variants come from the

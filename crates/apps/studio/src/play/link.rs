@@ -235,7 +235,7 @@ impl Link {
         let latest = Latest::default();
         let slots = Arc::clone(&latest);
         let _ = thread::Builder::new()
-            .name("h2-editor-agent".into())
+            .name("h2studio-agent".into())
             .spawn(move || run(ep, options, call_rx, event_tx, stop_rx, slots));
         Link {
             endpoint,

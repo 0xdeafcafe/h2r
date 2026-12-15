@@ -1234,7 +1234,7 @@ mod tests {
     }
 
     fn test_app(name: &str) -> (App, Temp) {
-        let dir = std::env::temp_dir().join(format!("h2-editor-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("h2studio-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let (app, ..) = crate::app::tag_tests::app(&dir);
@@ -1318,7 +1318,7 @@ mod tests {
     /// Data pair moves between them and the descriptor.
     #[test]
     fn hash_data_selects_the_payload() {
-        let dir = std::env::temp_dir().join(format!("h2-editor-bytes-view-data-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("h2studio-bytes-view-data-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let _t = Temp(dir.clone());
