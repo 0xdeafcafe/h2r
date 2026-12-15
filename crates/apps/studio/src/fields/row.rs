@@ -16,6 +16,7 @@ use crate::app::tag_doc::STRUCTURAL;
 use crate::play::LinkState;
 use crate::play::issues::IssueIndex;
 use crate::play::tag_sync::{self, Effect};
+use crate::ui::controls::sheet::Mark;
 
 /// Why a scenario placement list is read-only in the Tags tool.
 pub const EDITED_IN_SCENE: &str = "Edited in Scene.";
@@ -179,6 +180,9 @@ pub struct Row<'a> {
     /// A list's or data's size in words (`2 items`, `16 bytes`).
     pub summary: Option<String>,
     pub list: Option<List>,
+    /// Saved differs from Disc: an enabled package changes the field
+    /// ([`saved_differs`]).
+    pub saved_edited: bool,
 }
 
 /// What the panel drew for a row, kept for tests and the agent API to
@@ -334,6 +338,7 @@ fn row<'a>(
         path: format!("{}{}", cx.prefix, tag_api::step_name(layout, f)),
         summary,
         list,
+        saved_edited: saved_differs(doc, tag, at, f),
     }
 }
 
@@ -591,6 +596,208 @@ pub fn reference_text(doc: &TagDoc, id: u32) -> String {
             format!("{}  {last}", kind_words(doc, t.group))
         }
         None => format!("Missing tag {id:#010x}"),
+    }
+}
+
+/// A row's change mark from what it knows: `unsaved` (the draft differs
+/// from Saved), `edited` (Saved differs from Disc) and `unknown` (a choice
+/// the definition does not name). Unsaved first: it is what Save changes.
+pub fn mark_of(unsaved: bool, edited: bool, unknown: bool) -> Mark {
+    if unsaved {
+        Mark::Unsaved
+    } else if unknown {
+        Mark::Unknown
+    } else if edited {
+        Mark::Edited
+    } else {
+        Mark::None
+    }
+}
+
+/// A row's change mark (docs/apps/studio/tag-editing.md, "One row
+/// model"): its 2 pt bar's colour and `tag.fields`' `mark`.
+pub fn mark(r: &Row) -> Mark {
+    let unknown = matches!(r.field.kind, Kind::Enum { .. })
+        && r.summary.as_deref().and_then(unnamed_choice).is_some();
+    mark_of(r.edited, r.saved_edited, unknown)
+}
+
+/// The number of a choice row's value the definition does not name, from
+/// its summary (`Value 7 (not named)`, [`choice_text`]).
+pub fn unnamed_choice(summary: &str) -> Option<&str> {
+    summary.strip_prefix("Value ").and_then(|s| s.strip_suffix(" (not named)"))
+}
+
+/// A field's three values in words (docs/apps/studio/bytes-lens.md, "How
+/// it works"): Disc, the map as shipped; Saved, with the enabled
+/// packages; Draft, what the form shows. `None` where a value is not
+/// there (a new element has no disc value).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Values {
+    pub disc: Option<String>,
+    pub saved: Option<String>,
+    pub draft: Option<String>,
+}
+
+/// The three values of the field `f` of the element at `at`; none for a
+/// list, data or padding.
+pub fn values(doc: &TagDoc, tag: TagId, at: u32, f: &Field) -> Option<Values> {
+    if matches!(f.kind, Kind::Block(_) | Kind::Data | Kind::Pad { .. }) {
+        return None;
+    }
+    let w = f.kind.width();
+    let line = |b: &[u8]| json_line(&tag_api::value_of(doc, tag, at, f, b));
+    let disc = doc.read_origin(tag, at, f.offset, w).ok().flatten().map(|b| line(b));
+    let saved = saved_bytes(doc, tag, at, f).map(|b| line(b.as_slice()));
+    let draft = doc.read(tag, at + f.offset, w).map(|b| line(b.as_slice()));
+    Some(Values { disc, saved, draft })
+}
+
+/// The Saved bytes of the field `f` of the element at `at`: the loaded
+/// file's, which is the baseline a draft is compared with ([`unsaved`]).
+/// The seam lane A's change records fill (`tag_changes::Record::saved`):
+/// where a package changes a field, Saved and Disc differ.
+fn saved_bytes(doc: &TagDoc, tag: TagId, at: u32, f: &Field) -> Option<Vec<u8>> {
+    doc.read_origin(tag, at, f.offset, f.kind.width()).ok().flatten().map(<[u8]>::to_vec)
+}
+
+/// Whether an enabled package changes the field: Saved differs from Disc.
+pub fn saved_differs(doc: &TagDoc, tag: TagId, at: u32, f: &Field) -> bool {
+    if matches!(f.kind, Kind::Block(_) | Kind::Data | Kind::Pad { .. }) {
+        return false;
+    }
+    let disc = doc.read_origin(tag, at, f.offset, f.kind.width()).ok().flatten();
+    match (disc, saved_bytes(doc, tag, at, f)) {
+        (Some(disc), Some(saved)) => disc != saved.as_slice(),
+        _ => false,
+    }
+}
+
+/// A field's value as one line of text, as **Copy value** puts it on the
+/// clipboard: the whole value, never cut.
+pub fn value_text(doc: &TagDoc, tag: TagId, at: u32, f: &Field) -> String {
+    let v = tag_api::value(doc, tag, at, f);
+    if is_angle(f) {
+        return json_line(&degrees_json(&v));
+    }
+    json_line(&v)
+}
+
+fn json_line(v: &Value) -> String {
+    match v {
+        Value::Null => "none".into(),
+        Value::String(s) => s.clone(),
+        other => other.to_string(),
+    }
+}
+
+/// Whether the field is an angle: stored in radians, shown in degrees.
+pub fn is_angle(f: &Field) -> bool {
+    matches!(f.kind, Kind::Float { hint: Hint::Angle, .. })
+}
+
+/// Radians as the degrees a row shows, a number or a list of them, to
+/// four places; anything else as it is.
+pub fn degrees_json(v: &Value) -> Value {
+    let one = |x: &Value| match x.as_f64() {
+        Some(r) => json!((f64::from((r as f32).to_degrees()) * 1e4).round() / 1e4),
+        None => x.clone(),
+    };
+    match v {
+        Value::Array(list) => Value::Array(list.iter().map(one).collect()),
+        x => one(x),
+    }
+}
+
+/// Degrees as the radians an angle stores: what `tag.set` takes for an
+/// angle unless `raw` (finding 15).
+pub fn radians_json(v: &Value) -> Value {
+    let one = |x: &Value| match x.as_f64() {
+        Some(d) => json!(f64::from((d as f32).to_radians())),
+        None => x.clone(),
+    };
+    match v {
+        Value::Array(list) => Value::Array(list.iter().map(one).collect()),
+        x => one(x),
+    }
+}
+
+/// The bytes a field takes, in words (`4-byte float`, `2-byte signed
+/// integer ×3`).
+pub fn storage_words(kind: &Kind) -> String {
+    let times = |n: u32| if n > 1 { format!(" ×{n}") } else { String::new() };
+    match kind {
+        Kind::Int { bytes, signed, count } => {
+            let sign = if *signed { "signed" } else { "unsigned" };
+            format!("{bytes}-byte {sign} integer{}", times(*count))
+        }
+        Kind::Float { count, .. } => format!("4-byte float{}", times(*count)),
+        Kind::Enum { bytes, .. } | Kind::Flags { bytes, .. } => format!("{bytes}-byte word"),
+        Kind::TagRef { .. } => "group word and datum, 8 bytes".to_owned(),
+        Kind::Datum { .. } => "datum, 4 bytes".to_owned(),
+        Kind::StringId => "string ID, 4 bytes".to_owned(),
+        Kind::Block(_) => "count and address, 8 bytes".to_owned(),
+        Kind::Data => "length and address, 8 bytes".to_owned(),
+        other => format!("{} bytes", other.width()),
+    }
+}
+
+/// The least and most an integer field holds: its storage type's bounds.
+pub fn int_range(kind: &Kind) -> Option<(i64, i64)> {
+    let Kind::Int { bytes, signed, .. } = kind else { return None };
+    Some(match (bytes, signed) {
+        (1, false) => (0, 0xff),
+        (1, true) => (-0x80, 0x7f),
+        (2, false) => (0, 0xffff),
+        (2, true) => (-0x8000, 0x7fff),
+        (_, false) => (0, 0xffff_ffff),
+        (_, true) => (i64::from(i32::MIN), i64::from(i32::MAX)),
+    })
+}
+
+/// What a switches row's well says: how many named switches are on of
+/// how many, which, and the unnamed bits that are on apart (`2 of 13 on:
+/// Does not cast shadow, Hidden +1 unnamed`). With no names, the count is
+/// of every bit and the ones on are listed as `Bit 4`.
+pub fn flags_well_text(bits: &[String], v: u64, width: u32) -> String {
+    let width = width.min(64);
+    let named = |b: u32| bits.get(b as usize).is_some_and(|n| is_name(n));
+    let on: Vec<u32> = (0..width).filter(|b| v >> b & 1 == 1).collect();
+    let total = (0..width).filter(|&b| named(b)).count();
+    if total == 0 {
+        let mut out = format!("{} of {width} on", on.len());
+        if !on.is_empty() {
+            let names: Vec<String> = on.iter().map(|&b| bit_text(bits, b)).collect();
+            out.push_str(&format!(": {}", names.join(", ")));
+        }
+        return out;
+    }
+    let (named_on, unnamed_on): (Vec<u32>, Vec<u32>) = on.into_iter().partition(|&b| named(b));
+    let mut out = format!("{} of {total} on", named_on.len());
+    if !named_on.is_empty() {
+        let names: Vec<String> = named_on.iter().map(|&b| bit_text(bits, b)).collect();
+        out.push_str(&format!(": {}", names.join(", ")));
+    }
+    if !unnamed_on.is_empty() {
+        out.push_str(&format!(" +{} unnamed", unnamed_on.len()));
+    }
+    out
+}
+
+/// Whether the tag's preview reads the field (the `?` popover's eye,
+/// docs/apps/studio/editor-tags.md, "The side"): an object's model
+/// reference, which the preview draws, and a model's render model. `group`
+/// is the tag's.
+pub fn fed_by(group: Option<map::FourCC>, f: &Field) -> bool {
+    let takes = |code: &[u8; 4]| match &f.kind {
+        Kind::TagRef { groups } => groups.iter().any(|g| g.0 == *code),
+        _ => false,
+    };
+    match group.map(|g| g.0) {
+        Some(g) if g == *b"hlmt" => takes(b"mode"),
+        Some(g) if g == *b"bitm" || g == *b"mode" => false,
+        Some(_) => f.name == "model" && takes(b"hlmt"),
+        None => false,
     }
 }
 
@@ -935,6 +1142,15 @@ impl Row<'_> {
             "path": self.path,
             "summary": self.summary,
         });
+        // An angle answers in the degrees the row shows, its stored radians
+        // as `raw` (finding 15).
+        if is_angle(f) {
+            out["raw"] = out["value"].clone();
+            out["raw_unit"] = json!("radians");
+            out["value"] = degrees_json(&out["raw"]);
+            out["file_value"] = degrees_json(&out["file_value"]);
+        }
+        out["mark"] = json!(mark(self).id());
         if axis(f, 0).is_some() {
             out["axes"] = Value::Array((0..).map_while(|i| axis(f, i)).map(Value::from).collect());
         }

@@ -271,22 +271,6 @@ pub fn menu(ui: &Ui, id: &str, at: [f32; 2], shown: bool) -> bool {
     clicked
 }
 
-/// A component letter (`X`, `Y`, `Z`; `I J K`; `Y P R`) inside the left
-/// of the box just drawn, dim; the number's text starts after it.
-pub fn letter(ui: &Ui, letter: &str) {
-    let [x0, y0] = ui.item_rect_min();
-    let y1 = ui.item_rect_max()[1];
-    let h = ui.calc_text_size(letter);
-    ui.get_window_draw_list().add_text(
-        [x0 + 4.0, y0 + ((y1 - y0 - h[1]) * 0.5).round()],
-        theme::FAINT,
-        letter,
-    );
-}
-
-/// The left inset a box keeps for its component letter.
-pub const LETTER_INSET: f32 = 14.0;
-
 /// A whole number typed or dragged into an integer box, checked: a
 /// fraction is refused with the reason (`2.75` is never stored as `2`),
 /// and so is a value outside `lo` to `hi`.
@@ -314,28 +298,38 @@ thread_local! {
     static REFUSED: RefCell<Option<(u32, String)>> = const { RefCell::new(None) };
 }
 
-/// An integer box `width` wide between `lo` and `hi`: drag to scrub, or
-/// type. What is typed is checked by [`whole`]; a refused input leaves
-/// the value as it was and says why under the box (an error outline on
-/// it) until the next edit. The new value when one is taken.
+/// What an integer box took: the new value, and why its last input was
+/// refused while that still stands.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct IntBox {
+    pub taken: Option<i64>,
+    pub refused: Option<String>,
+}
+
+/// An integer box `width` wide between `lo` and `hi`, its component
+/// `letter` inside: drag to scrub, or type. What is typed is checked by
+/// [`whole`]; a refused input leaves the value as it was, outlines the box
+/// in the error tone and says why ([`IntBox::refused`], for the row's note)
+/// until the box is next used.
 #[allow(clippy::too_many_arguments)]
-pub fn integer(ui: &Ui, id: &str, v: i64, width: f32, speed: f32, lo: i64, hi: i64) -> Option<i64> {
+pub fn integer(ui: &Ui, id: &str, v: i64, width: f32, speed: f32, lo: i64, hi: i64, letter: Option<&str>) -> IntBox {
     let mut x = v as f64;
-    let changed = theme::number_whole(ui, id, &mut x, width, speed, lo as f64, hi as f64);
+    let changed = theme::number_whole(ui, id, &mut x, width, speed, lo as f64, hi as f64, letter);
     let item = ui.item_id().raw();
     let mut taken = None;
     if changed {
         match whole(x, lo, hi) {
             Ok(n) => {
-                REFUSED.with(|r| r.borrow_mut().take_if(|(at, _)| *at == item));
+                clear_refusal(item);
                 taken = (n != v).then_some(n);
             }
             Err(why) => REFUSED.with(|r| *r.borrow_mut() = Some((item, why))),
         }
     } else if ui.is_item_activated() {
-        REFUSED.with(|r| r.borrow_mut().take_if(|(at, _)| *at == item));
+        clear_refusal(item);
     }
-    if let Some(why) = refusal(item) {
+    let refused = refusal(item);
+    if let Some(why) = &refused {
         let [x0, y0] = ui.item_rect_min();
         let [x1, y1] = ui.item_rect_max();
         ui.get_window_draw_list()
@@ -343,20 +337,24 @@ pub fn integer(ui: &Ui, id: &str, v: i64, width: f32, speed: f32, lo: i64, hi: i
             .rounding(3.0)
             .build();
         if ui.is_item_hovered() {
-            ui.set_item_tooltip(&why);
+            ui.set_item_tooltip(why);
         }
     }
-    taken
+    IntBox { taken, refused }
+}
+
+fn clear_refusal(item: u32) {
+    REFUSED.with(|r| {
+        let mut r = r.borrow_mut();
+        if r.as_ref().is_some_and(|(at, _)| *at == item) {
+            *r = None;
+        }
+    });
 }
 
 /// Why the box with item id `item` refused its last input, if it did.
 pub fn refusal(item: u32) -> Option<String> {
     REFUSED.with(|r| r.borrow().as_ref().filter(|(at, _)| *at == item).map(|(_, why)| why.clone()))
-}
-
-/// The last refusal of any box: the row draws it as a note under itself.
-pub fn last_refusal() -> Option<(u32, String)> {
-    REFUSED.with(|r| r.borrow().clone())
 }
 
 /// A range's note: `min > max` is saved all the same, and said.
