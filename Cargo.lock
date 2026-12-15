@@ -4813,6 +4813,7 @@ dependencies = [
  "assets",
  "font",
  "infinitier_bik_decoder",
+ "level-geo",
  "map",
  "serde",
  "serde_json",
