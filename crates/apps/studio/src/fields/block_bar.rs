@@ -1,17 +1,23 @@
 //! A list on the form (docs/apps/studio/editor-tags.md, "The form"): a
-//! header line, banded, that folds, `Parts  2 items  < 1 of 2 >`, where
-//! the button is the element drop-down (a popup of the list's element rows,
-//! with a filter past [`FILTER_AFTER`] elements). The line has one menu, an ellipsis
-//! button while it is hovered (Add, Insert, Duplicate, Delete, Paste and
-//! the rest), and, open, the strip of its elements, on the line itself
-//! when they all fit, else under it: a chip each, which a click shows, a
-//! Shift- or Cmd-click picks into a chunk, a right-click opens the menu
-//! of (insert, copy, cut, paste before, after and over, move, delete) and
-//! a drag reorders. The element's fields follow, indented beside a rail, and
-//! share the page's scroll. Over them, a line naming the element they change
-//! and every element it is inside, then a toolbar that needs no hover:
-//! **Add**, **Insert**, **Duplicate** and **Move to** an index. An empty
-//! list is one quiet line with **Add** and **Paste**.
+//! header line, banded, that folds, `Parts  17 elements · 0–16 of 32`
+//! (`app::tag_structure::count_words`), where the button is the element
+//! drop-down (a popup of the list's element titles, with a filter past
+//! [`FILTER_AFTER`] elements). The line has one menu, an ellipsis button
+//! while it is hovered (Add, Insert, Duplicate, Delete, Paste and the
+//! rest). Open, a list opens by its count ([`Opens`]): one element shows
+//! its fields; two to eight show the strip of chips, on the line itself
+//! when they all fit, else under it, which a click shows, a Shift- or
+//! Cmd-click picks into a chunk, a right-click opens the menu of (insert,
+//! copy, cut, paste before, after and over, move, delete, compare) and a
+//! drag reorders; more show the element table (`fields::table`). The
+//! element's fields follow, indented beside a rail, and share the page's
+//! scroll, or the comparison of two elements (`fields::compare`). Over
+//! them, a line naming the element they change and every element it is
+//! inside, then a toolbar that needs no hover: where the change goes,
+//! **Add**, **Insert**, **Duplicate**, **Delete**, ↑ ↓ and **Move to** an
+//! index, each off with its reason. Every one runs as one list command
+//! (`app::tag_structure`). An empty list is one quiet line, "No elements",
+//! with **Add** and **Paste**.
 //!
 //! Which bars are open and the element each shows is [`form::Shown`];
 //! which commands are on is [`form::buttons`].
