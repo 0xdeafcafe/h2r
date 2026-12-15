@@ -63,6 +63,16 @@ crate::globals! { GLOBALS;
     /// Pointer to the objects datum array (`0xc`-byte
     /// [`crate::object::ObjectHeader`]s).
     OBJECTS @ 0x004e_0300; "docs/formats/tags/objects.md";
+    /// The object visit marks' in-use byte: a walk sets it while it marks
+    /// (`mov byte [0x4de2f8], 1` at `0xbb456`). `sim_objects::marks`.
+    OBJECT_MARKS_ACTIVE @ 0x004d_e2f8; "docs/engine/sim-objects/object-update.md";
+    /// The object visit marks' generation (`u32`): a walk bumps it, then
+    /// marks each object it reaches with it (`inc` at `0xbb449`).
+    OBJECT_MARKS_GENERATION @ 0x004d_e2fc; "docs/engine/sim-objects/object-update.md";
+    /// Retail's object visit marks: one `u32` per object slot, 2,048 of
+    /// them, at `+ 4 * (handle & 0xffff)`, ending at [`OBJECTS`]. A pool
+    /// past 2,048 slots keeps its marks elsewhere (`sim_objects::marks`).
+    OBJECT_MARKS @ 0x004d_e300; "docs/engine/sim-objects/object-update.md";
     /// Pointer to the lights datum array (`0x110`-byte elements, the salt
     /// first: docs/engine/sim-objects/object-update.md, "Slice 5 bodies").
     LIGHTS @ 0x004e_030c; "docs/engine/sim-objects/object-update.md";

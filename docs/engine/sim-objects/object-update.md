@@ -282,9 +282,52 @@ tests `the_typed_collect_matches_bf380`, which runs the lifted `bf1c0`
 under the lifted `bf380`, and `the_typed_collect_gate_matches_bf1c0`).
 The unit tests in `object_callouts` run both at `scaled(4096, 0x200000)`.
 
-The pool's storage is retail's: `b67c0` sizes the array and the heap,
-and the visit marks at `0x4de300` hold 2,048 slots; `ObjectLimits`
-sizes neither.
+The pool's storage is retail's: `b67c0` sizes the array and the heap;
+`ObjectLimits` sizes neither. The visit marks are sized from it
+("Visit marks").
+
+## Visit marks
+
+A walk that must reach each object once bumps a generation and stamps
+each object it reaches with it. Retail's layout (`b67c0` clears all
+`0x802` words from `0x4de2f8`):
+
+```text
+0x4de2f8  u8   in-use byte, 1 while a walk marks   OBJECT_MARKS_ACTIVE
+0x4de2fc  u32  generation, bumped per walk          OBJECT_MARKS_GENERATION
+0x4de300  u32  mark of slot n at +4n, 2,048 slots   OBJECT_MARKS
+0x4e0300       [OBJECTS], then the structure globals to 0x4e0340
+```
+
+No reader checks the index: it is the handle's low 16 bits, so a slot at
+2,048 or above would overwrite `[0x4e0300]`. `sim_objects::marks` owns
+where the marks are:
+
+| Item | What it is |
+|---|---|
+| `Marks { active, generation, base, slots }` | one placement; `at(handle)` is `base + 4 * (handle & 0xffff)`, `None` past `slots` |
+| `Marks::RETAIL` | `0x4de300`, 2,048 slots: what the lifted readers use too |
+| `Marks::sized(base, &limits)` | `limits.slots` marks at `base`; the in-use byte and the generation stay at retail's addresses |
+| `install(m)`, `current()`, `reset()` | the placement the entries hand the kernels; `install` refuses (`marks::Refusal`) more than `0x7fff` slots, more than 2,048 in retail's array, an unaligned or wrapping array, or one that overlaps `0x4de2f8..0x4e0340` |
+| `at_or_gap(m, handle, walk)` | a reader's mark address; past the array a gap (logged once per walk) and `None`, which the walk treats as marked |
+
+Whoever sizes a larger pool allocates and clears the array, then calls
+`install`. The Rust readers take every mark from the installed
+placement:
+
+| Reader | Retail | Code |
+|---|---|---|
+| object spatial visit | `bb050` | `object_callouts::spatial_visit` (`Query::marks`); the register model `engine::sim_physics::visit` |
+| visit kernel H, query J | `bb050`, `1697c0` | `sim_collision_bridge::clusters` (`VisitQuery::object_marks`, `slots`), `queries::query::clusters`, the prediction spans in `queries::query::native` |
+| volume query | `16a440` | `sim_collision_bridge::queries::volume_query::object` |
+| view object rows | `1320f0` | `render_bridge::native_scene_lists::object_rows` |
+| AI clump marks | `263210`, `269250`..`26a740` | `sim_ai::clumps::{upkeep::mark, membership::visit}` |
+| entry J's render sample | | `engine::sim_lightmap::VisitMarks` |
+
+`sim_collision::layout::OBJECT_MARKS` and `OBJECT_MARK_SLOTS` name
+retail's array for the kernels' tests; the kernels take the array and the
+slot count as arguments. `sim_collision::wide_level::MAX_HELD_HITS` (one
+held hit per item) is the handle ceiling `0x7fff`, not the pool size.
 
 ## Entries
 

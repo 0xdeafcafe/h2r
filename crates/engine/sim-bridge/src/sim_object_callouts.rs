@@ -24,6 +24,7 @@ use hooks::Builder;
 use sim_objects::callout::Callout;
 use sim_objects::damage::guest::GuestMem;
 use sim_objects::limits::LIMITS;
+use sim_objects::marks;
 use sim_objects::object_callouts;
 
 use crate::callouts::call;
@@ -150,7 +151,7 @@ pub async fn collect_gate_entry(cx: Cx) -> EntryResult {
 pub async fn spatial_visit_entry(cx: Cx) -> EntryResult {
     let e = cx.entry();
     let mut host = Host::new(&cx);
-    let eax = object_callouts::spatial_visit(&mut host, e.esp).await;
+    let eax = object_callouts::spatial_visit(&mut host, &marks::current(), e.esp).await;
     Ok(Ret::new(eax, 28))
 }
 

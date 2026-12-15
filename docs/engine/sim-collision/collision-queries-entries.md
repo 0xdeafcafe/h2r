@@ -413,7 +413,12 @@ second list (`[0x4de2d4]`, `[0x4de2d8]`). A record is
 `+0xc` type byte, `+0x10` centre, `+0x1c` radius. A reference passes the
 type mask `1 << (type & 31)`, then its object is tested and marked at
 `0x4de300 + 4·(handle & 0xffff)` before the overlap test, so a missed
-object is not tested again through another reference. The overlap is
+object is not tested again through another reference. The Rust visit
+takes the array and its slot count from the installed object marks
+(`sim_objects::marks::current()`, `VisitQuery::object_marks` and
+`slots`); retail's is `0x4de300` with 2,048 slots, and a larger pool's
+lives elsewhere ([object-update.md](../sim-objects/object-update.md),
+"Visit marks"). A slot past the array is a `Bail::Data`. The overlap is
 `(r_ref + r)² ≥ sum`, the collideable list summing `(zz + yy) + xx` and
 the second `(zz + xx) + yy`. A full output stops the walk and returns
 `(handle & 0xffff0000) | count`; otherwise H returns the count. A next

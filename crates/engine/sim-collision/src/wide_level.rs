@@ -353,10 +353,11 @@ pub struct WidePlane {
 pub const MAX_WIDE_HITS: usize = 256;
 
 /// Held hits at once ([`WideHits::hold`]): one per object slot, as each
-/// item keeps one rest record (the object array's 2048 slots,
-/// [`crate::layout::OBJECT_MARK_SLOTS`]). Past the bound the oldest goes,
+/// item keeps one rest record, for the largest pool a handle names (a
+/// slot is a signed 16-bit index: `0x7fff`, past retail's 2,048 and any
+/// raised pool, `sim_objects::limits`). Past the bound the oldest goes,
 /// and [`WideHits::held_dropped`] counts it.
-pub const MAX_HELD_HITS: usize = crate::layout::OBJECT_MARK_SLOTS as usize;
+pub const MAX_HELD_HITS: usize = 0x7fff;
 
 /// The wide hits by result record and tick, oldest first, and the held
 /// hits by the record that keeps them.

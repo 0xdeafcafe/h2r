@@ -227,6 +227,8 @@ pub struct VisitPlan {
     out: u32,
     flood_epoch: u32,
     generation: u32,
+    /// Slot 0's mark in the installed marks (`sim_objects::marks`).
+    object_marks: u32,
     empty_location: bool,
     lists: u32,
     types: u32,
@@ -286,6 +288,7 @@ pub fn plan_visit_at(
     let m = Read(&*g, (0, 0));
     let flood_epoch = m.u32(layout::FLOOD_EPOCH)?;
     let generation = m.u32(layout::VISIT_GENERATION)?;
+    let marks = sim_objects::marks::current();
     let q = VisitQuery {
         lists,
         types,
@@ -298,9 +301,9 @@ pub fn plan_visit_at(
         x87: x87_ready(c),
         cluster_marks: layout::CLUSTER_MARKS,
         flood_epoch,
-        object_marks: layout::OBJECT_MARKS,
+        object_marks: marks.base,
         generation,
-        slots: layout::OBJECT_MARK_SLOTS,
+        slots: marks.slots,
         lists_at: [
             List {
                 heads: layout::COLLIDEABLE_HEADS,
@@ -320,7 +323,7 @@ pub fn plan_visit_at(
         [
             span(sp, out, 4 * visit.handles.len() as u32),
             (layout::VISIT_ACTIVE, 8),
-            (layout::OBJECT_MARKS, 4 * layout::OBJECT_MARK_SLOTS),
+            (marks.base, marks.bytes()),
             (layout::FLOOD_ACTIVE, 7),
             (layout::CLUSTER_MARKS, 4 * MAX_CLUSTERS),
             (sp.wrapping_add(4), layout::VISIT_ARGS),
@@ -342,6 +345,7 @@ pub fn plan_visit_at(
         out,
         flood_epoch,
         generation,
+        object_marks: marks.base,
         empty_location: cluster == u16::MAX,
         lists,
         types,
@@ -369,7 +373,7 @@ pub fn visit_writes(p: &VisitPlan) -> Vec<(u32, u32, u8)> {
     let generation = p.generation.wrapping_add(1);
     writes.push((layout::VISIT_GENERATION, generation, 4));
     for &slot in &v.marks {
-        writes.push((layout::OBJECT_MARKS + 4 * u32::from(slot), generation, 4));
+        writes.push((p.object_marks.wrapping_add(4 * u32::from(slot)), generation, 4));
     }
     writes.push((layout::VISIT_ACTIVE, 0, 1));
     writes

@@ -10087,6 +10087,7 @@ dependencies = [
  "sim-collision",
  "sim-core",
  "sim-havok",
+ "sim-objects",
  "simd",
  "smallvec",
  "x87",
