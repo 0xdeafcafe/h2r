@@ -564,6 +564,7 @@ Shapes and every `cine.set` edit: [cinematics.md](../cinematics.md#interfaces).
 | `cinematic.marker.set` | `{index, tick?, name?}` | `{index, markers}`; the list stays in tick order |
 | `cinematic.marker.remove` | `{index}` | `{removed, markers}` |
 | `cinematic.stage` | `{step_out?, time?: timecode\|frames\|seconds}` | `{step_out, time, tick, shown_time, setups: [{index, tick, end, point, lens}], active}` ([Live in a frame](../cinematics.md#live-in-a-frame)) |
+| `cinematic.view` | `{zoom?, pan?: tick\|start\|end}` | `{zoom, pan, ticks}`: the timeline's zoom (points a tick, at most 40) and pan (the tick at the left edge), set first when given; the panel holds the pan to the cutscene on its next frame, so `end` lands the last tick at the right edge. A pan before the panel first fits the view needs `zoom` (`REFUSED`) |
 | `cinematic.point.add` | `{cinematic?, name?, position?, orientation?}` | `{index, cinematic}`: a camera point, at the World view by default |
 | `cinematic.point.remove` | `{cinematic?, index or name}` | `{index, cinematic}`; `REFUSED` while a cut names it |
 | `cinematic.flag.add` | `{cinematic?, name?, position?, facing?}` | `{index, cinematic}`: a cutscene flag, at the World view by default |

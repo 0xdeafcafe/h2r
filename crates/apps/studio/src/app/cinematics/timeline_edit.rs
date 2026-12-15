@@ -177,7 +177,10 @@ impl crate::app::App {
     pub fn cinematic_preview(&mut self, on: bool) -> Result<(), Refusal> {
         self.sync_cinematics();
         if !on {
-            self.cinematics.preview = None;
+            // A pause lands the own game on the playhead, held.
+            if self.cinematics.preview.take().is_some() {
+                self.cinematic_seek_follow(false);
+            }
             return Ok(());
         }
         let ticks = self
@@ -189,6 +192,11 @@ impl crate::app::App {
         // Inside the in and out range when the ruler has one.
         let from = super::timeline::play_from(self.cinematics.playhead, self.cinematics.view.range, ticks);
         self.cinematics.preview = Some((Instant::now(), from));
+        if from != self.cinematics.playhead {
+            let _ = self.cinematic_scrub(from);
+        }
+        // The own game lands on the play's start and runs on with it.
+        self.cinematic_seek_play(from);
         Ok(())
     }
 
@@ -214,8 +222,16 @@ impl crate::app::App {
         if !on {
             self.cinematics.preview = None;
         }
+        // Round again (Loop, a continuous script): the game starts over too.
+        let wrapped = on && tick < self.cinematics.playhead;
         if tick != self.cinematics.playhead {
             let _ = self.cinematic_scrub(tick);
+        }
+        if !on {
+            // The end: the game lands there, held.
+            self.cinematic_seek_follow(false);
+        } else if wrapped {
+            self.cinematic_seek_play(tick);
         }
     }
 
