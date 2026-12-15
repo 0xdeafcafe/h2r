@@ -779,6 +779,7 @@ mod enabled {
         h1_game::register();
         h3_game::register();
         campaign_evolved_game::register();
+        game::sandbox::register_stores();
         let game = game::plan::register_game(
             &mut features,
             game::plan::Host {

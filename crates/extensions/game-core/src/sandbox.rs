@@ -525,6 +525,31 @@ fn store_level(game: level_store::key::Game, e: level_store::LevelEntry) -> Stor
     }
 }
 
+/// Hands the level store the store place of every registered game
+/// (`game_registry::Store`, `level_store::key::Game::register`), so the
+/// store's list of games is the registry's. A store game the level store
+/// already holds must agree with its manifest: folder, key prefix, map
+/// names and format. Call it after the games register; idempotent.
+///
+/// Panics on a manifest that disagrees, or names a format no tag has: a
+/// bug in that game's crate, found at the first start.
+pub fn register_stores() {
+    for (game, s) in game_registry::stores() {
+        let format = tags::repo::TagFormat::from_word(s.format)
+            .unwrap_or_else(|| panic!("game {}: store format {:?} is no tag format", game.key(), s.format));
+        match level_store::key::Game::from_dir(s.dir) {
+            Some(held) => assert!(
+                held.prefix() == s.key_prefix
+                    && held.format() == format
+                    && held.map_name("") == s.map_prefix,
+                "game {}: its store place {s:?} disagrees with the level store's {held:?}",
+                game.key(),
+            ),
+            None => level_store::key::Game::register(level_store::key::Game::new(s.dir, s.key_prefix, format, game.label())),
+        }
+    }
+}
+
 /// The store's levels, by stem, across all registered folders.
 /// A level of each game is its own
 /// ([`StoreLevel::map`] has the game in it, campaign or multiplayer); a
@@ -559,6 +584,34 @@ pub fn game_levels(data_root: &Path, game: level_store::key::Game) -> Vec<StoreL
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_loaded_level_is_its_guest_games_and_the_store_takes_the_registrys_places() {
+        let _held = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        crate::register_games();
+        register_stores();
+        register_stores();
+        assert_eq!(level_store::key::Game::from_dir("halo1").map(|g| g.map_name("a10")), Some("halo1_a10".into()));
+        let built = |health: &str, movement: &str| Built {
+            sandbox: "x".into(),
+            health: health.into(),
+            hud: "halo2".into(),
+            movement: movement.into(),
+            game: String::new(),
+            formats: Default::default(),
+        };
+        for (name, health, movement, word) in [
+            ("t_h3", "halo2", "halo3", "h3"),
+            ("t_h1", "halo1", "halo2", "h1"),
+            ("t_h1m", "halo2", "halo1", "h1"),
+            ("t_h2", "halo2", "halo2", "h2"),
+        ] {
+            record(name, Some(built(health, movement)));
+            assert_eq!(game_word(name), Some(word), "{name}");
+            record(name, None);
+        }
+        assert_eq!(game_word("never_loaded"), Some("h2"), "a level from its own file is the host's");
+    }
 
     #[test]
     fn the_active_slot_selects_the_sandbox_for_a_shared_header_name() {

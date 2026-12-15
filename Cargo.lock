@@ -4875,6 +4875,7 @@ dependencies = [
  "anyhow",
  "asf",
  "audio",
+ "campaign-evolved-game",
  "cli-common",
  "cli-help",
  "content",
