@@ -367,6 +367,15 @@ fn fresnel_runs_from_f0_to_one() {
     assert!((full - shaders::psh::water_fresnel::schlick(shaders::psh::water_fresnel::WATER_F0, 0.5)).abs() < 1e-6);
 }
 
+/// Halo 2's pass (refraction option 2) keeps retail's ramp under every
+/// Reflections value: Full's art-directed curve (1 at grazing) is Halo 3's
+/// alone, so a Halo 2 pool never mirrors more than the ramp's 0.72.
+#[test]
+fn halo_2_water_keeps_its_ramp_under_full() {
+    assert!(WGSL.contains("if (look.modes.y > 1.5 && !refr_fixed) {\n        fresnel = WATER_FULL_F0"), "Full's curve skips Halo 2's pass");
+    assert!(WGSL.contains("fresnel = WATER_H2_FRESNEL_MAX * (1.0 - nv_fresnel);"));
+}
+
 /// A wave leaning ahead is chopped by the forward choppiness, one leaning
 /// back by the backward; the shape scales the rise and the chop.
 #[test]
