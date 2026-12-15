@@ -22,7 +22,8 @@ mod transport;
 /// The game's UI picture, in its pixels.
 const PICTURE: [f32; 2] = [640.0, 480.0];
 
-/// The pad as the inspector lays it out: rows of (input, label).
+/// The pad as the inspector lays it out where four keys fit a row: rows
+/// of (input, label), the directions on the left, as on the controller.
 const PAD: [&[(Input, &str)]; 3] = [
     &[(Input::Up, "Up"), (Input::Y, "Y"), (Input::Back, "Back")],
     &[
@@ -36,6 +37,16 @@ const PAD: [&[(Input, &str)]; 3] = [
         (Input::A, "A"),
         (Input::Start, "Start"),
     ],
+];
+
+/// The pad where four keys do not fit a row: five rows of two, so no key
+/// is left alone on a row and each pair stays together.
+const PAD_PAIRS: [&[(Input, &str)]; 5] = [
+    &[(Input::Up, "Up"), (Input::Down, "Down")],
+    &[(Input::Left, "Left"), (Input::Right, "Right")],
+    &[(Input::A, "A"), (Input::B, "B")],
+    &[(Input::X, "X"), (Input::Y, "Y")],
+    &[(Input::Back, "Back"), (Input::Start, "Start")],
 ];
 
 mod gallery;
@@ -524,15 +535,27 @@ pub fn inspector(
     let native = matches!(s.pick.as_ref(), Some(Pick::Native { .. }));
     if native {
         heading("Page");
-        if let Some(sum) = s.summary() {
+        // The screen's title, then the focused row on a line of its own,
+        // its index faint, so the screen, the focus and the row's label
+        // never run together.
+        if let Some(spec) = s.spec() {
+            let _wrap = ui.push_text_wrap_pos(0.0);
+            ui.text(if spec.title.is_empty() { &spec.name } else { &spec.title });
+            ui.text_colored(theme::FAINT, format!("Focus · row {}", spec.focus));
+            if let Some((label, value)) = spec.rows.get(spec.focus).map(|r| r.cells(spec.style)) {
+                ui.same_line();
+                ui.text(value.map_or_else(|| label.clone(), |v| format!("{label} = {v}")));
+            }
+        } else if let Some(sum) = s.summary() {
             ui.text_wrapped(sum);
         }
-        // Equal columns across the inspector, four while the widest key
-        // fits one (each row wraps before a key would cross the edge).
+        // Equal columns across the inspector: the controller's rows while
+        // four keys fit, else five rows of two.
         let kind = theme::ButtonKind::Secondary;
         let widest = PAD.iter().flat_map(|row| row.iter()).map(|(_, label)| theme::action_width(ui, label, kind)).fold(0.0, f32::max);
-        let key_w = pad_key_width(ui.content_region_avail()[0], widest, theme::space().item_spacing[0]);
-        for row in PAD {
+        let (four, key_w) = pad_layout(ui.content_region_avail()[0], widest, theme::space().item_spacing[0]);
+        let rows: &[&[(Input, &str)]] = if four { &PAD } else { &PAD_PAIRS };
+        for &row in rows {
             controls::action_group(ui, |keys| {
                 for (input, label) in row {
                     if keys.item(key_w, |ui| kind.draw_sized(ui, format!("{label}##pad-{label}"), key_w)) {
@@ -601,15 +624,14 @@ pub fn inspector(
     }
 }
 
-/// The pad's most keys a row.
-const PAD_COLUMNS: usize = 4;
-
-/// A pad key's width in `avail`: equal columns, [`PAD_COLUMNS`] while the
-/// widest key fits one, else as many as fit, never narrower than the
-/// widest key (or the whole row).
-fn pad_key_width(avail: f32, widest: f32, gap: f32) -> f32 {
-    let cols = (((avail + gap) / (widest + gap)).floor() as usize).clamp(1, PAD_COLUMNS);
-    ((avail - gap * (cols - 1) as f32) / cols as f32).floor().max(widest.min(avail))
+/// The pad's layout in `avail`: whether the controller's rows of four
+/// ([`PAD`]) fit with each key at least `widest`, and the keys' width in
+/// equal columns of four, or of two ([`PAD_PAIRS`]); never narrower than
+/// the widest key (or the whole row).
+fn pad_layout(avail: f32, widest: f32, gap: f32) -> (bool, f32) {
+    let four = 4.0 * widest + 3.0 * gap <= avail;
+    let cols = if four { 4.0 } else { 2.0 };
+    (four, ((avail - gap * (cols - 1.0)) / cols).floor().max(widest.min(avail)))
 }
 
 #[cfg(test)]
@@ -618,11 +640,18 @@ mod tests {
 
     #[test]
     fn the_pad_keys_share_the_inspector_in_equal_columns() {
-        // A 1280-point window's inspector: four columns.
-        assert_eq!(pad_key_width(276.0, 56.0, 6.0), 64.0);
-        // A 900-point window's: as many as the widest key allows.
-        assert_eq!(pad_key_width(190.0, 56.0, 6.0), 59.0);
+        // A 1280-point window's inspector: the controller's rows of four.
+        assert_eq!(pad_layout(276.0, 56.0, 6.0), (true, 64.0));
+        // A 900-point window's: five rows of two, no key left alone.
+        assert_eq!(pad_layout(190.0, 56.0, 6.0), (false, 92.0));
         // Narrower than one key: the key keeps its width, cut to the row.
-        assert_eq!(pad_key_width(40.0, 56.0, 6.0), 40.0);
+        assert_eq!(pad_layout(40.0, 56.0, 6.0), (false, 40.0));
+        // Both layouts hold every key once.
+        let keys = |rows: &[&[(Input, &str)]]| {
+            let mut k: Vec<&str> = rows.iter().flat_map(|r| r.iter().map(|(_, l)| *l)).collect();
+            k.sort_unstable();
+            k
+        };
+        assert_eq!(keys(&PAD), keys(&PAD_PAIRS));
     }
 }

@@ -528,7 +528,14 @@ pub fn selected(
         Sink::Ours => {
             let ours = &app.ui_screens.edit.ours;
             match ours.checkout_path() {
-                Some(c) => controls::note(ui, &format!("saves into {}", c.join(crate::app::ui_screens::edit::ours::SCREENS_DIR).display()), None),
+                // The checkout-relative folder; the whole path on hover.
+                Some(c) => {
+                    let dir = crate::app::ui_screens::edit::ours::SCREENS_DIR;
+                    controls::note(ui, &format!("Saves into {dir}"), None);
+                    if ui.is_item_hovered() {
+                        ui.set_item_tooltip(c.join(dir).display().to_string());
+                    }
+                }
                 None => controls::note(ui, "no checkout found: Save is refused", None),
             }
             let changed = ours.changed_on_disk();

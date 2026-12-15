@@ -379,7 +379,10 @@ UI; `ui/ui_screens.rs` draws it.
   is the topmost whose rectangle holds it (`UiScreens::widget_at`); the
   inspector shows its entry of `View::json`.
 - **The pad** sends `Action::UiPress(Input)` to the `Live` page; the
-  effect goes to the log. List screens step their real `ListClass`
+  effect goes to the log. Above it the screen's title, then the focused
+  row (`Focus · row n` faint, then its label). The keys keep the
+  controller's rows (Up Y Back, Left Right X B, Down A Start) while four fit
+  across the inspector, else five rows of two (`ui::ui_screens::pad_layout`). List screens step their real `ListClass`
   over an in-memory profile store, so nothing is written.
 - **Export** (`Action::UiExport(dir)`): the PNG, the JSON and
   `preview::write_sheet`'s files, refused inside a Git checkout (any
