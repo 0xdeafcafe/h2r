@@ -7,8 +7,10 @@
 //! only what the case writes. Every guest callee is a [`Stub`]: both sides
 //! see it as a call, and both are answered by the same `eax`. The two must
 //! agree on the callout log (target, every register the typed call sets,
-//! every stack argument it passes), on `eax` and the bytes the entry pops,
-//! and on the watched memory afterwards.
+//! every stack argument it passes, the x87 operands of a callee that pops
+//! them), on `eax` and the bytes the entry pops, and on the watched memory
+//! afterwards; [`check_balanced`] also holds the lifted side to the x87
+//! stack it started with.
 //!
 //! The typed side faults on an address the case did not write, so a case
 //! that passes names everything the body reads. Callees write nothing: a
@@ -60,6 +62,10 @@ pub struct Stub {
     /// `Table::delete_all`). The lifted side still runs it, as a stub, and
     /// its call is left out of the log compared.
     pub ported_esi: Option<u32>,
+    /// The x87 registers the callee takes as operands and pops (`_CIfmod`
+    /// takes two): popped on the lifted side before `st0` is pushed, and
+    /// compared with the typed call's [`GuestCall::x87`].
+    pub st_pops: u32,
 }
 
 /// One scripted call of a [`Stub`]: its `eax` and the word it writes.
@@ -84,7 +90,7 @@ impl Stub {
 
 impl Stub {
     pub const fn new(target: u32, args: usize, pop: u32, eax: u32) -> Self {
-        Stub { target, args, pop, eax, effect: None, edx_low: false, eax_low: false, second: None, xmm0: 0, script: &[], st0: None, ported_esi: None }
+        Stub { target, args, pop, eax, effect: None, edx_low: false, eax_low: false, second: None, xmm0: 0, script: &[], st0: None, ported_esi: None, st_pops: 0 }
     }
 }
 
@@ -108,6 +114,8 @@ struct Call {
     target: u32,
     regs: [u32; 8],
     args: Vec<u32>,
+    /// The x87 operands a [`Stub::st_pops`] callee took, in load order.
+    x87: Vec<[u8; 10]>,
 }
 
 fn word(ram: &mut ir::interp::FlatMemory, at: u32) -> u32 {
@@ -126,6 +134,19 @@ pub fn check(name: &str, case: &Case<'_>, entry: &EntryFn) -> bool {
 /// only `al`, or nothing, leaves leftovers in the rest (a stack address, a
 /// table offset) that a typed kernel has no reason to reproduce.
 pub fn check_masked(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32) -> bool {
+    run(name, case, entry, mask, false)
+}
+
+/// [`check_masked`] for an entry that returns nothing on the x87 stack:
+/// the lifted original must also leave the x87 stack, its control word and
+/// the MXCSR's controls (not its sticky flags) as it found them, every
+/// stub popping its operands ([`Stub::st_pops`]), as the typed entry does
+/// by construction.
+pub fn check_balanced(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32) -> bool {
+    run(name, case, entry, mask, true)
+}
+
+fn run(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32, balanced: bool) -> bool {
     let Some(image) = Image::get() else { return false };
 
     // The lifted side.
@@ -146,6 +167,7 @@ pub fn check_masked(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32) -> 
     // 64-bit one.
     cpu.x87.control = 0x027f;
     cpu.gpr = [r.eax, r.ecx, r.edx, r.ebx, STACK, r.ebp, r.esi, r.edi];
+    let x87_start = (cpu.x87.control, cpu.x87.status & 0x3800, cpu.x87.tag, cpu.mxcsr & !0x3f);
     let mut lifted_calls = Vec::new();
     let mut steps = 0;
     while cpu.eip != HARNESS_EXIT {
@@ -156,8 +178,16 @@ pub fn check_masked(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32) -> 
             let args = (0..stub.args as u32).map(|i| word(&mut ram, esp + 4 + 4 * i)).collect();
             let n = lifted_calls.iter().filter(|c: &&Call| c.target == stub.target).count();
             let (eax, effect) = stub.answer(n);
+            // The operands the callee pops, in load order.
+            let mut x87 = Vec::new();
+            for _ in 0..stub.st_pops {
+                let top = (cpu.x87.status >> 11) & 7;
+                x87.insert(0, cpu.x87.st[top as usize]);
+                cpu.x87.tag |= 3 << (2 * top);
+                cpu.x87.status = (cpu.x87.status & !0x3800) | ((top + 1) & 7) << 11;
+            }
             if stub.ported_esi != Some(cpu.gpr[6]) {
-                lifted_calls.push(Call { target: stub.target, regs: cpu.gpr, args });
+                lifted_calls.push(Call { target: stub.target, regs: cpu.gpr, args, x87 });
             }
             cpu.eip = word(&mut ram, esp);
             cpu.gpr[4] = esp + 4 + stub.pop;
@@ -178,6 +208,10 @@ pub fn check_masked(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32) -> 
         step(&mut code, &mut cpu, &mut ram).unwrap_or_else(|e| panic!("{name}: the lifted body: {e}"));
     }
     let lifted_ret = (cpu.gpr[0], cpu.gpr[4] - STACK - 4);
+    if balanced {
+        let end = (cpu.x87.control, cpu.x87.status & 0x3800, cpu.x87.tag, cpu.mxcsr & !0x3f);
+        assert_eq!(end, x87_start, "{name}: the lifted x87 control, stack top, tags and MXCSR at the end");
+    }
 
     // The typed side.
     let mut g = FakeGuest::new();
@@ -248,6 +282,9 @@ pub fn check_masked(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32) -> 
             }
         }
         assert_eq!(t.args, l.args, "{at}: stack arguments");
+        if case.stubs.iter().any(|s| s.target == t.target && s.st_pops > 0) {
+            assert_eq!(t.x87, l.x87, "{at}: x87 operands");
+        }
     }
     for &(at, len) in case.watch {
         let mut a = vec![0; len as usize];
