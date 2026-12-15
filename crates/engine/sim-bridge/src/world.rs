@@ -112,11 +112,20 @@ pub(crate) static WORLD_READS: LazyLock<Mutex<crate::object_writes::ObjectReads>
 /// "Reading the guest again"): what a callout's guest code wrote is read
 /// again, and a body on a page no store reached since the table was last
 /// read this way is kept, not compared. The seam around a callout
-/// ([`import_callout`]) reads through it; a memory with no runtime guest
+/// ([`import_callout`]), the row seams ([`import_stores`]) and the players
+/// rows ([`import_world_objects_watched`]) read through it; a memory with no runtime guest
 /// (a test's) compares every body.
 pub fn import_object_table_watched(m: &mut dyn guest_layout::memory::GuestMemory, objects: &Mutex<ObjectTable>) {
     let mut reads = WORLD_READS.lock().unwrap_or_else(|e| e.into_inner());
     reads.sync(m, &mut lock_objects(objects));
+}
+
+/// [`import_object_table_watched`] into the object table `world` holds, as
+/// the players rows' seam reads it (`engine::players_seam::system::ImportObjects`):
+/// rows 1 and 18 start from the guest's array, and only what the guest
+/// wrote since the world's last watched read is read again.
+pub fn import_world_objects_watched(world: &World, m: &mut dyn guest_layout::memory::GuestMemory) {
+    import_object_table_watched(m, &world.get::<ObjectStore>().0);
 }
 
 /// The in-place read `held` is a whole import of the arena, bit for bit: a
