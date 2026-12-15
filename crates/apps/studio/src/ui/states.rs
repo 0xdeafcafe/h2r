@@ -190,13 +190,20 @@ pub fn loading_step(ui: &Ui, step: &str) {
 const EMPTY_CENTRE_MIN_H: f32 = 160.0;
 
 /// `what` as the empty state's title and its dim hint: split at the first
-/// `. ` or `: `.
-fn split_what(what: &str) -> (&str, &str) {
+/// `. ` or `: `. The hint stands on its own line, so it starts with a
+/// capital (`No mission yet: pick a level` hints `Pick a level`).
+pub(super) fn split_what(what: &str) -> (&str, String) {
     let cut = [". ", ": "].iter().filter_map(|s| what.find(s).map(|i| (i, s.len()))).min();
-    match cut {
+    let (title, hint) = match cut {
         Some((i, n)) => (what[..i].trim_end(), what[i + n..].trim()),
         None => (what, ""),
-    }
+    };
+    let mut chars = hint.chars();
+    let hint = match chars.next() {
+        Some(c) => c.to_uppercase().chain(chars).collect(),
+        None => String::new(),
+    };
+    (title, hint)
 }
 
 /// The glyph of the panel the cursor's window is.
@@ -219,6 +226,7 @@ fn panel_glyph(window: &str) -> &'static str {
 
 fn empty_drawn(ui: &Ui, what: &str, action: Option<&str>) -> bool {
     let (title, hint) = split_what(what);
+    let hint = hint.as_str();
     let glyph = panel_glyph(&crate::probe::current_window());
     let tall = ui.content_region_avail()[1] > EMPTY_CENTRE_MIN_H;
     match (tall, action) {
@@ -333,8 +341,21 @@ pub fn stale_line(ui: &Ui, what: &str) {
 }
 
 /// Draw `state`; an empty state centred in the room left when `card` is
-/// set (`theme::empty_state`). Nothing for [`State::Ready`].
+/// set (`theme::empty_state`), under the panel's glyph. Nothing for
+/// [`State::Ready`].
 pub fn draw(ui: &Ui, state: &State, card: bool) {
+    let glyph = card.then(|| panel_glyph(&crate::probe::current_window()));
+    draw_in(ui, state, glyph);
+}
+
+/// [`draw`] for a page that names itself: its empty state is centred in
+/// the room left under `glyph`, so pages that wait on the same thing stay
+/// told apart.
+pub fn draw_page(ui: &Ui, state: &State, glyph: &str) {
+    draw_in(ui, state, Some(glyph));
+}
+
+fn draw_in(ui: &Ui, state: &State, card: Option<&str>) {
     match state {
         State::Ready => {}
         State::Loading(l) => {
@@ -345,19 +366,22 @@ pub fn draw(ui: &Ui, state: &State, card: bool) {
         State::Empty(e) => {
             let label = e.fix.map(Fix::label);
             let pressed = match card {
-                true => {
+                // The bold title and the dim hint, split as `empty` does.
+                Some(glyph) => {
                     record(Kind::Empty, &e.what);
+                    let (title, hint) = split_what(&e.what);
+                    let hint = hint.as_str();
                     match label {
                         Some(label) => {
-                            theme::empty_state_action(ui, "", &e.what, "", &format!("{label}##state-{}", e.what))
+                            theme::empty_state_action(ui, glyph, title, hint, &format!("{label}##state-{}", e.what))
                         }
                         None => {
-                            theme::empty_state(ui, "", &e.what, "");
+                            theme::empty_state(ui, glyph, title, hint);
                             false
                         }
                     }
                 }
-                false => match label {
+                None => match label {
                     Some(label) => empty_action(ui, &e.what, label),
                     None => {
                         empty(ui, &e.what);

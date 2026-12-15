@@ -315,6 +315,16 @@ impl App {
         Ok(receipt)
     }
 
+    /// The build receipt of package `pkg`'s patches as they are on disk:
+    /// what [`Self::patches_write`] answers, read again without writing.
+    pub fn patches_receipt(&mut self, pkg: &str) -> Result<(Vec<Patch>, Receipt), String> {
+        let list = self.patches_read(pkg)?;
+        let (world, tree) = self.patch_world(&list);
+        let mut guard = self.guard_for(tree);
+        let (_, receipt) = patches::lower(&list, &world, &mut *guard)?;
+        Ok((list, receipt))
+    }
+
     /// A change the running game does not have until its map is reloaded
     /// that is not a patch: a package's `strings` line (`api/strings.rs`).
     /// `what` names it, one entry for each.

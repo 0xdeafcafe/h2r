@@ -15,6 +15,8 @@
 //! Choosing another package writes nothing: the lines the document held
 //! until then belong to the earlier package (`EditState::base`), and the
 //! new target gets only what changes after the switch.
+//! Save looks for those earlier lines in the packages they were written
+//! to, names where they are, and counts one no package holds as not saved.
 //!
 //! Without a target, edits to the map's tags go to the local package
 //! `scratch` (`App::patch_package`), made on the first write and named in
@@ -23,7 +25,8 @@
 //! in the picker, and the agent API answers `NO_TARGET` for those.
 use std::collections::{BTreeMap, BTreeSet};
 
-use ::workspace::TagEdit;
+use ::workspace::{SetLine, TagEdit};
+use ::workspace::patches::{Patch, Receipt};
 use content::package::{MapScope, Maps};
 
 use super::edit_lines;
@@ -76,6 +79,9 @@ pub struct EditState {
     /// The lines the document held when edits began going to `for_pkg`:
     /// an earlier package's, so they are not copied into this one.
     base: Vec<TagEdit>,
+    /// The packages the journal wrote to before `for_pkg`, oldest first:
+    /// where Save looks for the lines of `base`.
+    earlier: Vec<String>,
     /// The document's lines at the last journal.
     last: Vec<TagEdit>,
     /// The map's tag document the journal is for.
@@ -93,9 +99,18 @@ pub struct EditState {
 pub(super) struct Journalled {
     /// Every tag change is a line in the package.
     pub held: bool,
-    /// The document's lines the package holds.
-    pub lines: usize,
     /// What a line cannot say, so is in no package.
+    pub skipped: Vec<String>,
+}
+
+/// What the build makes of the lines a document wrote to a package on the
+/// open map, from the package's receipt rather than the lines asked for
+/// ([`tally`]).
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(super) struct Tally {
+    /// Lines whose patch applies on the map.
+    pub applied: usize,
+    /// Each patch holding such a line that does not apply, with why.
     pub skipped: Vec<String>,
 }
 
@@ -136,21 +151,163 @@ pub fn slug_of(name: &str) -> String {
 /// The lines of `now` that are not in `base` as they are: a field set again
 /// to another value counts, one still at `base`'s value does not.
 fn lines_since(now: &[TagEdit], base: &[TagEdit]) -> Vec<TagEdit> {
-    let in_base = |tag: &str, l: &::workspace::SetLine| {
-        base.iter()
-            .filter(|b| b.tag == tag)
-            .flat_map(|b| b.set.iter())
-            .any(|b| b.path == l.path && b.value == l.value)
-    };
     now.iter()
         .filter_map(|e| {
-            let set: Vec<_> = e.set.iter().filter(|l| !in_base(&e.tag, l)).cloned().collect();
+            let set: Vec<_> = e.set.iter().filter(|l| !in_lines(base, &e.tag, l)).cloned().collect();
             (!set.is_empty()).then(|| TagEdit { set, ..e.clone() })
         })
         .collect()
 }
 
+/// Whether `lines` set `l`'s field of `tag` to `l`'s value.
+fn in_lines(lines: &[TagEdit], tag: &str, l: &SetLine) -> bool {
+    lines
+        .iter()
+        .filter(|b| b.tag == tag)
+        .flat_map(|b| b.set.iter())
+        .any(|b| b.path == l.path && b.value == l.value)
+}
+
+/// Whether a patch of `list` that `receipt` applies on `map` sets `l`'s
+/// field of `tag` to `l`'s value.
+fn applies(list: &[Patch], receipt: &Receipt, map: &str, tag: &str, l: &SetLine) -> bool {
+    let Some(on_map) = receipt
+        .maps
+        .iter()
+        .find(|(m, _)| m.eq_ignore_ascii_case(map))
+        .map(|(_, r)| r)
+    else {
+        return false;
+    };
+    list.iter().any(|p| {
+        p.on
+            && p.tag == tag
+            && on_map.applies.contains(&p.id)
+            && p.set.iter().any(|x| x.path == l.path && x.value == l.value)
+    })
+}
+
+/// "1 tag edit", "3 tag edits".
+pub(super) fn tag_edits(n: usize) -> String {
+    if n == 1 { "1 tag edit".to_owned() } else { format!("{n} tag edits") }
+}
+
+/// The lines of `list` the document wrote (`owns`, by tag and field path),
+/// counted by what `receipt` gives map `map`: a patch that applies counts
+/// its lines; one its guard skips, that is off, whose tag the map lacks or
+/// that does not reach the map is named with why.
+pub(super) fn tally(
+    list: &[Patch],
+    owns: &dyn Fn(&str, &str) -> bool,
+    receipt: &Receipt,
+    map: &str,
+) -> Tally {
+    let on_map = receipt
+        .maps
+        .iter()
+        .find(|(m, _)| m.eq_ignore_ascii_case(map))
+        .map(|(_, r)| r);
+    let mut out = Tally::default();
+    for p in list {
+        let lines: Vec<&str> = p
+            .set
+            .iter()
+            .filter(|l| owns(&p.tag, &l.path))
+            .map(|l| l.path.as_str())
+            .collect();
+        if lines.is_empty() {
+            continue;
+        }
+        let why = match on_map {
+            _ if !p.on => Some("the patch is off".to_owned()),
+            Some(r) if r.applies.contains(&p.id) => None,
+            Some(r) => Some(match r.skips.iter().find(|s| s.patch == p.id) {
+                Some(s) => s.why.clone(),
+                None if r.lacks.contains(&p.id) => format!("{map} lacks the tag"),
+                None => format!("it does not reach {map}"),
+            }),
+            None => Some(format!("it does not reach {map}")),
+        };
+        match why {
+            None => out.applied += lines.len(),
+            Some(why) => out.skipped.push(format!(
+                "{} ({} of {}), which the build skips on {map}: {why}",
+                p.id,
+                lines.join(", "),
+                p.tag
+            )),
+        }
+    }
+    out
+}
+
 impl App {
+    /// [`tally`] of package `id`'s patches on disk for map `map`, over the
+    /// lines this document wrote there.
+    pub(super) fn target_tally(&mut self, id: &str, map: &str) -> Result<Tally, String> {
+        let (list, receipt) = self.patches_receipt(id)?;
+        let owned = &self.edits.owned;
+        let owns = |tag: &str, path: &str| owned.contains(&(tag.to_owned(), path.to_owned()));
+        Ok(tally(&list, &owns, &receipt, map))
+    }
+
+    /// The document's lines from before edits went to package `id`
+    /// (`EditState::base`, still at the value they had then), each looked
+    /// for in `id` and the packages the journal wrote to before, newest
+    /// first: `(package, lines)` for those a package holds and its build
+    /// applies on `map`, and each line no package holds. Choosing another
+    /// package writes nothing, so Save checks these where they were written
+    /// rather than counting the new target as holding them.
+    pub(super) fn earlier_tally(&mut self, id: &str, map: &str) -> (Vec<(String, usize)>, Vec<String>) {
+        let base = &self.edits.base;
+        let before: Vec<(String, SetLine)> = self
+            .edits
+            .last
+            .iter()
+            .flat_map(|e| {
+                e.set
+                    .iter()
+                    .filter(move |l| in_lines(base, &e.tag, l))
+                    .map(move |l| (e.tag.clone(), l.clone()))
+            })
+            .collect();
+        if before.is_empty() {
+            return (Vec::new(), Vec::new());
+        }
+        let mut homes = vec![id.to_owned()];
+        homes.extend(self.edits.earlier.iter().rev().filter(|p| *p != id).cloned());
+        let read: Vec<(String, Vec<Patch>, Receipt)> = homes
+            .into_iter()
+            .filter_map(|p| self.patches_receipt(&p).ok().map(|(list, r)| (p, list, r)))
+            .collect();
+        let mut held: Vec<(String, usize)> = Vec::new();
+        let mut missed = Vec::new();
+        for (tag, l) in &before {
+            match read.iter().find(|(_, list, r)| applies(list, r, map, tag, l)) {
+                Some((p, ..)) => match held.iter_mut().find(|(h, _)| h == p) {
+                    Some((_, n)) => *n += 1,
+                    None => held.push((p.clone(), 1)),
+                },
+                None => missed.push(format!(
+                    "{} of {tag}, made before edits went to {id}: no package it was written to holds it for {map}",
+                    l.path
+                )),
+            }
+        }
+        (held, missed)
+    }
+
+    /// Take back the tag steps past `mark` (an undo-length mark) for a
+    /// command that was refused after it changed something, and write the
+    /// journal again: a refused command leaves the tags, the session's
+    /// patches and the edit target as they were.
+    pub(crate) fn roll_back_tags(&mut self, mark: usize) {
+        if self.tags.undo_len() > mark {
+            self.tags.rollback(mark);
+            self.push_tag_patches();
+        }
+    }
+
     /// Make edits go to the edit target: the Studio's setting.
     pub fn edits_to_target(&mut self) {
         self.edits.armed = true;
@@ -284,7 +441,7 @@ impl App {
         if !self.edits.armed {
             // A test's document: its changes go to no package.
             let now = edit_lines::of_doc(&self.tags);
-            return Ok(Journalled { held: now.changed.is_empty(), lines: 0, skipped: now.skipped });
+            return Ok(Journalled { held: now.changed.is_empty(), skipped: now.skipped });
         }
         let (all, skipped) = self.doc_lines();
         let id = self.patch_package(None);
@@ -292,8 +449,10 @@ impl App {
             // Choosing a package changes only where later edits go: what
             // the document held until now is the earlier package's, and
             // nothing already in this one is the document's to take out.
-            if self.edits.for_pkg.is_some() {
+            if let Some(old) = self.edits.for_pkg.take() {
                 self.edits.base = std::mem::take(&mut self.edits.last);
+                self.edits.earlier.retain(|p| *p != old);
+                self.edits.earlier.push(old);
             }
             self.edits.owned.clear();
             self.edits.for_pkg = Some(id.clone());
@@ -326,29 +485,29 @@ impl App {
             self.patches_write(&id, &list)
                 .map_err(|e| format!("writing the patches to {id}: {e}"))?;
         }
-        let mut lines = 0;
         for e in &now {
             for l in &e.set {
                 self.edits.owned.insert((e.tag.clone(), l.path.clone()));
-                lines += 1;
             }
         }
-        Ok(Journalled { held: skipped.is_empty(), lines, skipped })
+        Ok(Journalled { held: skipped.is_empty(), skipped })
     }
 
     /// The document's changes, and what a line cannot say of them (each
-    /// named in the log once). A new tag document starts a new journal.
+    /// named in the log once, as a notice: the change itself is done, and
+    /// the command that made it is answered as done). A new tag document starts a new journal.
     fn doc_lines(&mut self) -> (Vec<TagEdit>, Vec<String>) {
         if self.edits.rev != self.tags.for_rev {
             self.edits.rev = self.tags.for_rev;
             self.edits.owned.clear();
             self.edits.base.clear();
+            self.edits.earlier.clear();
             self.edits.last.clear();
         }
         let now = edit_lines::of_doc(&self.tags);
         for why in &now.skipped {
             if self.edits.said.insert(why.clone()) {
-                self.error(format!("not recorded as an edit line: {why}"));
+                self.notice(format!("not recorded as an edit line: {why}"));
             }
         }
         (now.edits, now.skipped)
@@ -357,7 +516,7 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use super::slug_of;
+    use super::{Tally, slug_of, tally};
 
     #[test]
     fn a_name_becomes_a_package_id() {
@@ -365,5 +524,44 @@ mod tests {
         assert_eq!(slug_of("  "), "my-edits");
         assert_eq!(slug_of("Pogo 2"), "pogo-2");
         assert!(content::package::valid_slug(&slug_of("A very long name ".repeat(10).as_str())));
+    }
+
+    /// Save counts what the receipt applies on the map, not the lines asked
+    /// for: a line its guard skips (a flag field holding another value) is
+    /// named with why, and a line the document did not write is not counted.
+    #[test]
+    fn the_tally_counts_what_the_receipt_applies() {
+        use ::workspace::SetLine;
+        use ::workspace::patches::{MapReceipt, Patch, Receipt, Skip};
+        use content::package::Maps;
+        let here = || Maps::Names(vec!["ascension".into()]);
+        let line = |path: &str| SetLine::from_json(path, &serde_json::json!(1)).unwrap();
+        let tag = "weap:invented\\rifle";
+        let list = vec![
+            Patch::set("p-0001", tag, here(), line("flags")),
+            Patch::set("p-0002", tag, here(), line("speed")),
+            Patch::set("p-0003", tag, here(), line("theirs")),
+        ];
+        let mut receipt = Receipt::default();
+        receipt.maps.insert(
+            "ascension".into(),
+            MapReceipt {
+                applies: vec!["p-0002".into(), "p-0003".into()],
+                skips: vec![Skip { patch: "p-0001".into(), why: "was 4".into() }],
+                lacks: Vec::new(),
+            },
+        );
+        let owns = |_: &str, path: &str| path != "theirs";
+        let t = tally(&list, &owns, &receipt, "Ascension");
+        assert_eq!(t.applied, 1);
+        assert_eq!(t.skipped.len(), 1, "{t:?}");
+        assert!(t.skipped[0].starts_with("p-0001 (flags of ") && t.skipped[0].ends_with("was 4"), "{t:?}");
+        // Off, or on no map of the receipt: not applied either.
+        let mut off = list.clone();
+        off[1].on = false;
+        assert_eq!(tally(&off, &owns, &receipt, "ascension").applied, 0);
+        let none = tally(&list, &owns, &receipt, "lockout");
+        assert_eq!(none, Tally { applied: 0, skipped: none.skipped.clone() });
+        assert_eq!(none.skipped.len(), 2);
     }
 }

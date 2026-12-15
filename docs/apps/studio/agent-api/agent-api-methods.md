@@ -206,7 +206,11 @@ Notes on some:
   `tag.read`, `tag.set` and `tag.block.*` are the Tags tool's
   (`api/tag_fields.rs` over `app::tag_api`, the registry
   `tags::registry`): every field by its label, paths from the root
-  (`parts[1].speed`, `+0x14` for an unnamed field), values as `tag.read`
+  (`parts[1].speed`, `+0x14` for an unnamed field, and for each of two
+  fields of one element that share a name, such as a weapon's Object and
+  Item `flags`: the bare name is refused with both offsets, and
+  `tag.read` keys and every row's path use the offset, `tag_api::step_name`),
+  values as `tag.read`
   shows them (`"group:name"` for references), each edit one undo step on
   the `tags` document and a patch the map save writes. A `tag` may also be
   `group:name` as the Tags tool writes it. `tag.read {"raw": true}` gives
@@ -536,7 +540,11 @@ Notes on some:
   with the reason (`REFUSED`) on a full block while growth is off, past
   the count, on an empty block, where a moved element already is, and on
   the scenario's placement lists, which `scenario.add` and
-  `scenario.delete` change.
+  `scenario.delete` change. A refused call changes nothing (a step made
+  before the refusal is taken back, `App::roll_back_tags`). A change no
+  edit line can say (a list that grew or moved) is done and answered as
+  done, `count` the list's real length; the log's notice says the edit
+  target does not hold it (`App::notice`).
 
   The element menu's clipboard commands are
   `clipboard.copy` and `clipboard.cut` with `what: element` (`path:

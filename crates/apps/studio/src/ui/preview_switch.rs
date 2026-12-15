@@ -7,6 +7,8 @@ use crate::app::{Action, App, Doc};
 
 pub(super) fn in_game(app: &App, doc: Option<Doc>) -> Result<Action, String> {
     let doc = doc.ok_or("no document is open")?;
-    app.in_game_available(doc)?;
+    if let Some(why) = app.in_game_off(doc) {
+        return Err(why);
+    }
     Ok(Action::PreviewInGame(Some(doc)))
 }

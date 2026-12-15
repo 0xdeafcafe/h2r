@@ -1040,7 +1040,12 @@ impl Studio {
                             )
                             .then_some(EmptyBench::OpenScenario)
                         } else if bible {
-                            theme::empty_state(ui, theme::icon::IMAGE, "No card open", "Click a card or an article in the list to read it.");
+                            // An empty list says why here, once; a pick is asked for
+                            // only while there is a row to pick.
+                            match self.library.bible_empty().map(super::states::split_what) {
+                                Some((title, hint)) => theme::empty_state(ui, theme::icon::SEARCH, title, &hint),
+                                None => theme::empty_state(ui, theme::icon::IMAGE, "No card open", "Click a card or an article in the list to read it."),
+                            }
                             None
                         } else if missing == Some(true) {
                             theme::empty_state(ui, theme::icon::FILE, "Building the tag index", "Tags open here once it is read.");
@@ -1051,7 +1056,7 @@ impl Studio {
                                 theme::icon::FILE,
                                 "No tags yet",
                                 "Extract the tags from a Halo 2 source to browse them here.",
-                                "Set up Tags\u{2026}",
+                                "Set up Tags\u{2026}###tags-setup",
                             )
                             .then_some(EmptyBench::SetUpTags)
                         } else {

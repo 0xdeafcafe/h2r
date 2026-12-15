@@ -128,8 +128,15 @@ pub fn page_header(ui: &Ui, head: &PageHead<'_>) -> Option<usize> {
     }
     meta_line(ui, head.kind, head.path, gap);
     if !beside {
+        // The commands are one group: when the chip and they do not share
+        // the row, the chip takes the row and the commands wrap together
+        // under it, rather than the chip splitting them.
+        let together = actions_w <= avail;
+        if !together && let (Some(w), Some(cw)) = (head.write, chip_w) {
+            write_chip(ui, &w, cw);
+        }
         super::action_group(ui, |row| {
-            if let (Some(w), Some(cw)) = (head.write, chip_w) {
+            if together && let (Some(w), Some(cw)) = (head.write, chip_w) {
                 row.item(cw, |ui| write_chip(ui, &w, cw));
             }
             for (i, (a, aw)) in head.actions.iter().zip(&action_ws).enumerate() {

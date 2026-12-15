@@ -188,6 +188,10 @@ and the later of two that set one field wins and is listed
 (`Edited::overrides`, the receipt's `overrides`). An edit keeps the tag's
 losses: it does not make a lossy tag exact.
 
+A flag field's value is a list of its bits by name; a bit the definition
+leaves unnamed is `bit<N>`, the form Studio shows, so a `from` of
+`[bit2]` guards a field holding 4 (`edit::to_val`).
+
 What stops a build, each with the file, the entry's line and the tag
 (`edits::Problem`):
 

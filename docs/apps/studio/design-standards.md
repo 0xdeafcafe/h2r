@@ -43,7 +43,7 @@ Use `controls::action_off` for a disabled command with a reason.
 | `theme::panel_pane` and `panel_body` | A scrolling control column or body below pinned tools. Both keep the pane inset and room for four lines of content | Jobs, Review, Playlists |
 | `theme::fixed_pane` | A flush canvas or a scrolling region inside a padded column | Motion viewport, skeleton rows |
 | `controls::dialog` | A picker or confirmation with a pinned title and a scrolling body | sky presets, restore changes |
-| `controls::auto_dialog` | A form that sizes to its contents and manages its own edits and close logic | Edit target, new map, field pickers, lightmaps |
+| `controls::auto_dialog` | A form that sizes to its contents and manages its own edits and close logic. It stays centred for its first four frames while its size settles, then holds still so a drag keeps. A content-sized form uses it, not a fixed `dialog` size. A form that can outgrow a short window scrolls its body and keeps its footer and blocking reason in view | Edit target, new map, field pickers, lightmaps |
 | `controls::field_column` and `field_row` | Measure labels and units together. Stack the value underneath if it would be narrower than 120 pt. A data view uses `section_column` ([Data views](#data-views)) | Exposure, Play setup |
 | `controls::action_group` | Wrap before an item crosses the edge. Use the button methods for commands and `item` for a measured chip, menu or switch. Pass its width without the gap | Key tools, Forge, Game setup, command preview |
 | `controls::list_row` and `ListRow` | Give a choice one full-width hit area. Use `keep_open` for a picker with a separate Apply step | History, Play setup, Physics, Forge |
@@ -147,7 +147,7 @@ narrow (260 pt)
 
 | Part | Call | How it holds at any width |
 |---|---|---|
-| Header | `controls::page_header`, `PageHead` | Type glyph and title in the title font, the write chip and commands at the right, the type chip and path under them, then a rule. Where the title would keep less than 160 pt, the chip and commands take a wrapping row under the path. A docked tool whose dock head names it passes no title: its header is the path line, then that row. The title is cut at its end and the path in its middle; both are whole on hover |
+| Header | `controls::page_header`, `PageHead` | Type glyph and title in the title font, the write chip and commands at the right, the type chip and path under them, then a rule. Where the title would keep less than 160 pt, the chip and commands take a wrapping row under the path. A docked tool whose dock head names it passes no title: its header is the path line, then that row. When the chip and the commands do not share a row, the chip takes the row and the commands wrap as one group under it. The title is cut at its end and the path in its middle; both are whole on hover |
 | Write chip | `PageHead::write`, `WriteChip` | See below |
 | Section | `controls::page_section` | The transform editor's fold with a faint count. A long title is cut, count kept, whole on hover. The open state follows the section's id, not its title |
 | Label column | `controls::section_column` | The widest label and unit of the section, held to 45 % of the width. A longer label stacks its own value under it instead of pushing every value aside |
@@ -193,6 +193,16 @@ reason.
 
 A band's action sits at its right while its text keeps 180 pt, else under
 the text.
+
+| Pattern | Rule | Examples |
+|---|---|---|
+| One empty state a page | Panes that wait on the same missing thing ask once, in the centre or the widest pane; the others are quiet (`State::quiet`) | Playlists, Review, Tags' Set up Tags..., Art bible |
+| A pick needs a row | Ask to select only while a row is listed. With no rows the list's state is the page's, and the detail pane says nothing | Game content, Captures, Review |
+| An empty rail gives way | An inspector with nothing to show until an item exists gives its rail to the centre, which takes it back when the item does | Game variants, Campaigns, Captures |
+| Title and hint | `what` splits at its first `. ` or `: ` into a bold title and a dim hint that starts with a capital (`states::split_what`). A page that shares its state with others names itself under its own glyph (`states::draw_page`) | Engine pages |
+| A sentence wraps | A sentence in a side pane is `controls::note` or a band, never an unwrapped line; the consequence comes first. A status line is cut at its end, never in its middle, with the whole line on hover | Firefight, Siege, the playlist presets, the footer |
+| Commands are not reasons | A reason names the controls in the window. Shell commands go whole under **More**, to copy; method names stay in the API's answers | No h2, Preview in game |
+| Results under the form | What arrives late (a scan, discovery) goes below the fields, which stay put; a pane that may scroll keeps its scrollbar gutter | Devices |
 
 ### What the kit replaces
 
@@ -270,11 +280,13 @@ Placement glyphs use their marker family’s colour from `crates/formats/game-ma
 | Row | Layout |
 |---|---|
 | Level | The Scenario tab names the level and the tool tab names the tool. In **Outliner**, keep the hierarchy visible: the level is a card of a thumbnail, its name, one summary line and two lines of description, with the map's facts under Level details ([editor-scenario.md](editor-scenario.md#the-level-card)). The footer holds Pending edits, Problems, Console and Imports |
-| Hierarchy | Give each kind a coloured glyph and count. Align Name, Type and Team in the expanded list. For an unnamed placement, dim the type or palette name in the Name column and append its index in caption text. Bound the list height so selected properties stay close |
+| Hierarchy | Give each kind a coloured glyph and count. Align Name, Type and Team in the expanded list. For an unnamed placement, dim the type or palette name in the Name column and append its index in caption text. Bound the list height so selected properties stay close. The tree is one scroll region: a block's table does not scroll on its own. A selection made elsewhere opens its block and scrolls into view once. Properties scroll in their own pane under a pinned heading |
+| Identity | The title and its detail line (kind, block and index: `Netgame flags #0`) wrap; the tools move under a title too long to share their row. Other surfaces name a placement with the same title (`app::props::title`) |
 | Scenario tags | The group header carries the type glyph, name and count. Rows show the tag name and size. Keep filter chips on one line with a searchable **+N** picker. Narrow columns keep scope on the hover card so the name stays readable |
 | Scalar | Align label, unit and value across rows. The label carries the schema help as its tooltip; the unit (**wu**, **deg**) shows once, faint, at the label column's end. A dim label is the map's value; an edited one is bright with an accent square that puts the map's value back. A selection that differs reads **Mixed**. See [Properties](editor-scenario.md#properties) |
 | Transform | Position and rotation each have three inline fields. Axis letters identify each component alongside its colour. Keep units outside editable numbers. A facing has a dial beside its number |
-| Reference | Show the type glyph and path. The path opens the picker. **Open** follows the target and **Clear** removes the reference. Keep read-only navigation available |
+| Reference | Show the type glyph and path. The path opens the picker. **Open** follows the target and **Clear** removes the reference. Keep read-only navigation available. Every reference row keeps the trailing menu's slot, so Open and Clear hold their columns whether set, cleared or off |
+| Links | A name repeated in a list is shortened before its distinguishing note (the field). Identical links are one row with ×N. A group's total shows once, on its chip |
 | Block | A filled header names the list. An open element has a leading rail and a line naming the nested selection. Keep **Add**, **Insert**, **Duplicate** and the destination index in the block toolbar |
 | Tree state | Neutral label tints distinguish writable and read-only tags. Mark changed tags in text as well. The selected row retains its blue rule |
 | Colour | Type colours belong to glyphs. Axes and meters can use data colours. Labels, field wells and block outlines stay neutral |
@@ -460,8 +472,14 @@ Content and Engine use the same command ribbon
 its heading, with a distinct icon tint. The groups and rows come from the
 command catalogue (`app/commands/catalogue.rs`, [frame.md](frame.md#menus)),
 which also gives their order in `shell.menus`. A row shows its one-line
-explanation, or why it is off; the page in front is marked current. When
-width runs short, the columns wrap as units.
+explanation, or why it is off; the page in front is marked current. An
+explanation is at most 44 characters, the column's room (the catalogue's
+test holds it). When width runs short, the columns wrap as units.
+
+A menu whose trigger ends a row (the bar's game link pill) opens under it
+with right edges level (`controls::next_popup_under_right`), never at the
+mouse over its own trigger. A page can open it with a state's button
+(`Fix::PairGame`).
 
 ### Menu bars
 

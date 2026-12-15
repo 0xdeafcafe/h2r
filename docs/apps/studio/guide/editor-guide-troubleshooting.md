@@ -33,8 +33,9 @@ map, the active one wins, else the directory name that sorts last. A
 package for another version of the map (a different disc) is skipped
 with a warning on the game's console, and the disc's map is used.
 
-**"no default.xbe in the disc or beside its maps (or set H2_XBE): saved
-variants can be edited, but not created".** The editor reads `default.xbe`
+**"Saved variants can be edited but not created: no default.xbe in the disc
+or beside its maps (or set H2_XBE)".** Game variants says this under
+**Built-in**. The editor reads `default.xbe`
 from inside the disc image, or beside a folder of maps
 (`editor_core::variant_sources::xbe_bytes`). Open the full disc image, or
 set `H2_XBE` to the file, and restart the editor.
@@ -44,9 +45,10 @@ it".** The saved variant you opened wasn't signed the way this runtime
 signs saves (for example, one copied from a real console). Saving it
 again signs it.
 
-**"No disc open: maps show as numbers and presets cannot resolve."** The
-Playlists tool has no disc to read map names from. Open your disc with
-**File > Open disc or scenario...**.
+**"Presets cannot fill a playlist and maps show as numbers until a disc is
+open."** The Playlists tool has no disc to read map names from. Open your
+disc with the band's **Open a disc or scenario...** or **File > Open disc or
+scenario...**.
 
 **A playlist file won't save as a download.** The compressed file must
 fit the game's 128 KiB download buffer, or the game would ignore it and

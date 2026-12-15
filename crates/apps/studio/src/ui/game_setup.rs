@@ -295,9 +295,9 @@ pub fn skulls_cards(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
     let per_row = per_row as usize;
     for (n, card) in all.iter().enumerate() {
         if n == content::skull_set::RETAIL {
-            theme::section(ui, "Ours");
+            theme::section(ui, "Our skulls");
         } else if n == 0 {
-            theme::section(ui, "Halo 2's");
+            theme::section(ui, "Halo 2 skulls");
         }
         let column = if n < content::skull_set::RETAIL { n } else { n - content::skull_set::RETAIL };
         if column % per_row != 0 {
@@ -816,6 +816,11 @@ pub fn content_detail(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     // The inspector follows the rows shown: a pick the search or the kind
     // hides shows nothing, and offers no action on it.
     let Some(row) = app.game_content_selected() else {
+        // No rows at all: the list says so, once, and there is no row to
+        // ask for.
+        if app.game_content_shown().is_empty() {
+            return;
+        }
         let hidden = app.game_setup.content_pick.is_some();
         states::empty(
             ui,
@@ -1002,7 +1007,7 @@ fn ff_map_page(
             theme::cell_right(ui, &flag.to_string());
         }
     }
-    ui.text_colored(theme::DIM, "Whether a pod or a drop ship reaches a drop is found when the kit builds: Studio does not preview it");
+    controls::note(ui, "Whether a pod or a drop ship reaches a drop is found when the kit builds: Studio does not preview it", None);
     theme::section(ui, "Crates");
     let pick = t.item.clone().or_else(|| items.first().cloned());
     let width = ui.content_region_avail()[0];
@@ -1072,7 +1077,7 @@ fn ff_rules_page(ui: &Ui, t: &ff::FirefightTool, actions: &mut Vec<Action>) {
         if controls::count_bar(ui, "ff-scale", "Growth a set, %", &mut scale, 0, 50, width) {
             firefight(actions, FirefightEdit::SetRules { endless: None, scale: Some((scale * 10) as u16) });
         }
-        ui.text_colored(theme::DIM, "Skulls arriving in sets 2, 3 and 4");
+        controls::note(ui, "Skulls arriving in sets 2, 3 and 4", None);
         if let Some(next) = skull_chips(ui, "ff-set-skull", &t.waves.set.skulls) {
             firefight(actions, FirefightEdit::SetSkulls(next));
         }
@@ -1136,7 +1141,7 @@ fn wave_table(ui: &Ui, t: &ff::FirefightTool, problems: &[forge_doc::waves::Prob
     });
     let Some(round) = def.rounds.get(t.round) else { return };
     let r = t.round;
-    ui.text_colored(theme::DIM, "Skulls turning on this round");
+    controls::note(ui, "Skulls turning on this round", None);
     if let Some(next) = skull_chips(ui, "ff-round-skull", &round.skulls_on) {
         firefight(actions, FirefightEdit::RoundSkulls { round: r, skulls: next });
     }
@@ -1329,7 +1334,7 @@ pub fn siege_panel(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     let site_phases: Vec<(i32, String)> = phases.iter().filter(|p| p.0 < last).cloned().collect();
     if phase > last {
         theme::section(ui, format!("New phase {}", last + 1));
-        ui.text_colored(theme::DIM, "Take a flag as its site: the final stand moves after it");
+        controls::note(ui, "Take a flag as its site: the final stand moves after it", None);
         if site_chips(ui, l, flags, last, actions) {
             siege(actions, SiegeEdit::Phase(last));
         }
@@ -1340,7 +1345,7 @@ pub fn siege_panel(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     let flag_select = |f: u32| Some(Action::Select(Some((BlockKind::NetgameFlags, f as usize))));
     let is_picked = |kind: BlockKind, i: u32| picked == Some((kind, i as usize));
     if final_stand {
-        ui.text_colored(theme::DIM, "Goal: the flag the final assault takes");
+        controls::note(ui, "Goal: the flag the final assault takes", None);
         if let Some(_c) = theme::combo(ui, "##siege-goal", &l.goal.map_or("None".into(), |g| format!("Flag {g}")), width) {
             if ui.selectable("None") {
                 siege(actions, SiegeEdit::Goal(None));
@@ -1357,7 +1362,7 @@ pub fn siege_panel(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
             actions.push(Action::Select(Some((BlockKind::NetgameFlags, g as usize))));
         }
     } else {
-        ui.text_colored(theme::DIM, "Sites: the flags the attackers take in this phase");
+        controls::note(ui, "Sites: the flags the attackers take in this phase", None);
         for &(f, p) in l.sites.iter().filter(|s| s.1 == phase) {
             if let Some(to) = siege_entry(ui, &format!("siege-site-{f}"), &format!("Flag {f}"), is_picked(BlockKind::NetgameFlags, f), p, &site_phases, flag_select(f), actions) {
                 siege(actions, SiegeEdit::Site { flag: f, phase: to });
@@ -1384,7 +1389,7 @@ pub fn siege_panel(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
             }
         }
     }
-    ui.text_colored(theme::DIM, "Gates: solid objects that open as this phase starts");
+    controls::note(ui, "Gates: solid objects that open as this phase starts", None);
     let gate_phases: Vec<(i32, String)> = phases.iter().filter(|p| p.0 > 0).cloned().collect();
     for b in l.barriers.iter().filter(|b| b.phase == phase) {
         let id = format!("siege-gate-{}-{}", b.block.name(), b.index);
@@ -1414,7 +1419,7 @@ pub fn siege_panel(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
 /// the script said. Marked out of date once the layout changes.
 fn walk_report(ui: &Ui, walk: Option<&Result<siege::Walk, String>>, current: &siege::Layout) {
     let Some(walk) = walk else {
-        ui.text_colored(theme::DIM, "Not walked yet: Walk phases runs the siege script over this layout");
+        controls::note(ui, "Not walked yet: Walk phases runs the siege script over this layout", None);
         return;
     };
     let w = match walk {
@@ -1479,7 +1484,7 @@ fn walk_report(ui: &Ui, walk: Option<&Result<siege::Walk, String>>, current: &si
 fn site_chips(ui: &Ui, l: &siege::Layout, flags: usize, phase: i32, actions: &mut Vec<Action>) -> bool {
     let free: Vec<u32> = (0..flags as u32).filter(|f| !l.sites.iter().any(|s| s.0 == *f) && l.goal != Some(*f)).collect();
     if free.is_empty() {
-        ui.text_colored(theme::DIM, "Every flag is taken: add a flag on the map for another site");
+        controls::note(ui, "Every flag is taken: add a flag on the map for another site", None);
         return false;
     }
     let mut took = false;
@@ -1524,18 +1529,19 @@ fn type_icon(ty: GameType) -> &'static str {
     }
 }
 
-/// What a game type plays like, one line.
+/// What a game type plays like, in the few words a list row shows whole
+/// beside its icon in the 220 pt list (under 28 characters).
 fn type_note(ty: GameType) -> &'static str {
     match ty {
-        GameType::Ctf => "Take the other team's flag to your base",
+        GameType::Ctf => "Capture the enemy flag",
         GameType::Slayer => "Score by killing",
         GameType::Oddball => "Score by holding the ball",
         GameType::King => "Score by holding the hill",
-        GameType::Juggernaut => "One strong player, hunted by the rest",
-        GameType::Territories => "Hold more territories than the other team",
-        GameType::Assault => "Plant the bomb in their base, or defend",
+        GameType::Juggernaut => "One player versus all",
+        GameType::Territories => "Hold the most territories",
+        GameType::Assault => "Bomb their base, or defend",
         GameType::Script => "Plays a rules script",
-        GameType::Other(_) => "A game type of another engine",
+        GameType::Other(_) => "Another engine's game type",
     }
 }
 
@@ -1569,6 +1575,11 @@ pub fn variants_list(ui: &Ui, app: &mut App, st: &mut GameSetupUi, actions: &mut
         }
     }
     theme::section(ui, "Built-in");
+    // How the settings were read (no disc, no XBE) bears on the built-in
+    // variants: said beside them, wrapped.
+    if let Some(note) = app.game_setup.variants.note {
+        states::stale_line(ui, note);
+    }
     if controls::picker(ui, "Start from a built-in variant", "variants-builtin") {
         edit_variants(actions, VariantsEdit::Picker(Picker::Builtin, true));
     }
@@ -1799,13 +1810,25 @@ fn variants_fields(
     }
 }
 
+/// Whether a game variant is open: the inspector has something to show
+/// only then, and gives its rail to the form until one is.
+pub fn variant_open(app: &mut App) -> bool {
+    app.variants_editor().current().is_some()
+}
+
+/// The page's dialogs (replace a changed variant, pick a playlist entry),
+/// drawn by the inspector, or by the form while the inspector is away.
+pub fn variants_dialogs(ui: &Ui, app: &mut App, st: &mut GameSetupUi, actions: &mut Vec<Action>) {
+    app.variants_editor();
+    variant_replace_dialog(ui, app, actions);
+    entry_dialog(ui, app, st, actions);
+}
+
 /// Save, the edit history, what the game would reject, and where the
 /// variant is used: Launch on the open level, or a playlist entry picked
 /// from the open playlist file.
 pub fn variants_inspector(ui: &Ui, app: &mut App, st: &mut GameSetupUi, actions: &mut Vec<Action>) {
-    app.variants_editor();
-    variant_replace_dialog(ui, app, actions);
-    entry_dialog(ui, app, st, actions);
+    variants_dialogs(ui, app, st, actions);
     let entries = app.variants_entries();
     let dest = app.variants_destination();
     // The entry stays the one picked in its own playlist file: another
@@ -1813,9 +1836,6 @@ pub fn variants_inspector(ui: &Ui, app: &mut App, st: &mut GameSetupUi, actions:
     let picked = app.variants_target();
     let playlist_file = app.hoppers.path().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned());
     let page = &app.game_setup.variants;
-    if let Some(note) = page.note {
-        ui.text_colored(theme::WARN, note);
-    }
     let Some(e) = page.editor().filter(|e| e.current().is_some()) else {
         // The form beside it asks for the variant.
         states::draw(ui, &crate::app::panel_state::State::empty("No game variant is open").quiet(), false);

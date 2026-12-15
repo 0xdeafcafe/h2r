@@ -53,6 +53,8 @@ pub enum Fix {
     NewPlaylist,
     /// Start Studio's own game on the open map.
     StartGame,
+    /// Open the bar's game link menu, where a running game is paired.
+    PairGame,
     /// Bring the Log forward.
     ShowLog,
 }
@@ -65,6 +67,7 @@ impl Fix {
             Fix::CheckProblems => "check_problems",
             Fix::NewPlaylist => "new_playlist",
             Fix::StartGame => "start_game",
+            Fix::PairGame => "pair_game",
             Fix::ShowLog => "show_log",
         }
     }
@@ -77,6 +80,7 @@ impl Fix {
             Fix::CheckProblems => "Check",
             Fix::NewPlaylist => "New playlist file",
             Fix::StartGame => "Start the game",
+            Fix::PairGame => "Pair a game...",
             Fix::ShowLog => "Show the log",
         }
     }
@@ -689,11 +693,14 @@ impl App {
                     State::empty("Open a package in the Browser to see its items")
                 }
             }
+            // The entries in the middle ask for the file, once; the list
+            // (whose strip opens one) and the inspector wait quietly.
             P::PlaylistList | P::PlaylistEntries | P::PlaylistInspector => {
                 if self.hoppers.is_open() {
                     State::Ready
                 } else {
-                    State::empty_with("Open a playlist file, or start a blank one", Fix::NewPlaylist)
+                    let state = State::empty_with("Open a playlist file, or start a blank one", Fix::NewPlaylist);
+                    if panel == P::PlaylistEntries { state } else { state.quiet() }
                 }
             }
             P::ScreenList | P::HudList => State::Ready,
@@ -716,7 +723,12 @@ impl App {
                 if self.hud.session.is_some() {
                     State::Ready
                 } else {
-                    let state = State::empty("Pick a map in the list to see its HUDs");
+                    // With no map to choose, the one way to get some.
+                    let state = if self.maps().is_empty() && self.packages().is_empty() {
+                        State::empty_with("No maps to choose from. Open a disc, a map or a folder of maps", Fix::OpenSource)
+                    } else {
+                        State::empty("Choose a map on the left to see its HUDs")
+                    };
                     if panel == P::HudInspector { state.quiet() } else { state }
                 }
             }

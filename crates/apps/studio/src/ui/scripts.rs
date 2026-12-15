@@ -262,15 +262,10 @@ fn definitions(
             .map(|(n, _)| (item, *n, true));
         actions.push(Action::Script(ScriptAction::Select(item)));
     }
-    if hits.is_empty() {
-        states::empty(
-            ui,
-            if l.entries.is_empty() {
-                "This scenario has no scripts or globals"
-            } else {
-                "Nothing matches the search"
-            },
-        );
+    // A scenario with none says so in the source pane, the large one;
+    // the list says only that a search hides every row.
+    if hits.is_empty() && !l.entries.is_empty() {
+        states::empty(ui, "Nothing matches the search");
     }
     let ordered = st.filter.trim().is_empty();
     let mut section = None;
@@ -721,6 +716,10 @@ pub fn source(
         }
     };
     sync(app, st, l);
+    if l.entries.is_empty() {
+        states::empty(ui, "This scenario has no scripts or globals. Its level runs with no script of its own");
+        return;
+    }
     let Some(e) = app.scripts.selected.and_then(|i| l.entry(i)) else {
         states::panel(ui, app, Panel::Inspector);
         return;

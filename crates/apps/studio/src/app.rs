@@ -579,6 +579,8 @@ pub enum Action {
     LeaveForge,
     /// Content > Films & Screenshots: the browser (docs/apps/studio/films.md).
     OpenFilms,
+    /// Content > Clips: the browser showing the films with saved clips.
+    OpenClips,
     /// A Content or Engine menu row with no command of its own
     /// (`ui::content_rows`).
     Row(crate::ui::content_rows::Row),
@@ -867,7 +869,7 @@ mod status_bar_tests {
 
     #[test]
     fn the_status_bar_shows_only_the_front_documents_current_line() {
-        let line = |status, front| LogLine { status, at: 10.0, quiet: false, debug: false, front };
+        let line = |status, front| LogLine { status, at: 10.0, quiet: false, debug: false, notice: false, front };
         let failed = line(Status::Error("package did not open".into()), None);
         // Still nothing in front: the failure is the state.
         assert!(status_current(&failed, None, 500.0));
@@ -890,6 +892,11 @@ pub struct LogLine {
     /// Detail for debugging (a command line, an index summary): hidden
     /// from the Log unless its filter asks, never in the status bar.
     pub debug: bool,
+    /// An error that reports, not refuses: a change done whose result
+    /// cannot be kept somewhere (an edit no package line can say,
+    /// [`App::notice`]). [`App::perform`] does not count it as the action's
+    /// refusal.
+    pub notice: bool,
     /// The tab in front when it was logged: the status bar shows the line
     /// only while that tab still is ([`App::status_bar`]).
     pub front: Option<Doc>,
@@ -1660,6 +1667,16 @@ impl App {
         }
         self.push(status, false);
     }
+    /// An error line that reports and does not refuse: the action it came
+    /// from was done, and the line says what of it is not kept (a tag
+    /// change no package line can say). The window shows it as an error;
+    /// [`Self::perform`] answers the action as done.
+    pub fn notice(&mut self, msg: impl Into<String>) {
+        self.push(Status::Error(msg.into()), false);
+        if let Some(line) = self.log.last_mut() {
+            line.notice = true;
+        }
+    }
     fn push(&mut self, status: Status, quiet: bool) {
         self.logged += 1;
         self.log.push(LogLine {
@@ -1667,6 +1684,7 @@ impl App {
             at: self.started.elapsed().as_secs_f64(),
             quiet,
             debug: false,
+            notice: false,
             front: self.tabs.front(),
         });
         if self.log.len() > LOG_LIMIT {
@@ -1831,7 +1849,7 @@ impl App {
             Action::SelectMap(_) | Action::SelectHalo1Map(_) | Action::OpenMapPack(_) | Action::OpenContent { .. }
             | Action::OpenStoreLevel { .. } | Action::OpenPackageEntry(_) | Action::OpenAsset { .. } | Action::OpenFields { .. }
             | Action::SetTool(_) | Action::Show(_) | Action::OpenDoc(_)
-            | Action::OpenText | Action::OpenFonts | Action::OpenForge | Action::OpenFilms | Action::OpenFilm(_) | Action::OpenShot(_) | Action::OpenEngineVr | Action::OpenPage(_) | Action::Go(_) | Action::OpenCinematicDrafts { .. }
+            | Action::OpenText | Action::OpenFonts | Action::OpenForge | Action::OpenFilms | Action::OpenClips | Action::OpenFilm(_) | Action::OpenShot(_) | Action::OpenEngineVr | Action::OpenPage(_) | Action::Go(_) | Action::OpenCinematicDrafts { .. }
         ) {
             self.frame.home = false;
             if self.frame.repository && matches!(&action, Action::SelectMap(_)) {
@@ -2209,6 +2227,10 @@ impl App {
                 }
             }
             Action::OpenFilms => self.open_films(),
+            Action::OpenClips => {
+                self.open_films();
+                self.films.kind = films::Kind::Clips;
+            }
             Action::Row(row) => crate::ui::content_rows::run(self, row),
             Action::OpenFilm(path) => self.open_film(&path),
             Action::OpenShot(path) => self.open_shot(&path),
@@ -2917,20 +2939,51 @@ impl App {
     /// patch (docs/apps/studio/bsp-editing.md, "Saving"). The other edits
     /// (`Session::edits_beyond_lines`: placements first) are neither, so
     /// Save names them as not saved and asks the window for Export map...
-    /// The map counts as saved only when the package holds every edit.
+    /// The map counts as saved only when the package holds every edit. The
+    /// tag edits counted are those the package's build receipt applies on
+    /// the map (`edit_target::tally`), not the lines asked for: a patch its
+    /// guard skips, that is off or that misses the map is named as not
+    /// saved.
+    /// Lines from before another package was chosen are looked for in the
+    /// package they were written to (`App::earlier_tally`) and named there;
+    /// the new target is never said to hold them.
     fn save_to_edit_target(&mut self, id: &str) {
         let mut held = Vec::new();
         let mut missed = Vec::new();
+        let mut elsewhere = Vec::new();
+        let map = self.session.map_name().unwrap_or("the map").to_owned();
         match self.journal_edit_lines() {
             Ok(j) => {
-                if j.lines > 0 {
-                    held.push(if j.lines == 1 { "1 tag edit".to_owned() } else { format!("{} tag edits", j.lines) });
+                match self.target_tally(id, &map) {
+                    Ok(t) => {
+                        if t.applied > 0 {
+                            held.push(edit_target::tag_edits(t.applied));
+                        }
+                        missed.extend(t.skipped);
+                    }
+                    Err(e) => missed.push(format!("the tag edits ({e})")),
                 }
+                // Lines from before the target was chosen stay in the
+                // package they were written to: named there, checked there.
+                let (earlier, lost) = self.earlier_tally(id, &map);
+                for (pkg, n) in earlier {
+                    if pkg == id {
+                        held.push(edit_target::tag_edits(n));
+                    } else {
+                        elsewhere.push(format!("{pkg} holds {} made before edits went to {id}", edit_target::tag_edits(n)));
+                    }
+                }
+                missed.extend(lost);
                 if !j.held {
                     missed.push(match j.skipped.first() {
-                        Some(why) => format!("a tag change no edit line can say ({why})"),
+                        Some(why) => format!(
+                            "a tag change no edit line can say ({why}): Export map... writes it with the whole map"
+                        ),
                         None => "the tag changes (edits do not go to a package here)".to_owned(),
                     });
+                    // The map stays unsaved: the whole map is the one file
+                    // that holds the change.
+                    self.offer_export();
                 }
             }
             Err(e) => missed.push(format!("the tag edits ({e})")),
@@ -2943,13 +2996,17 @@ impl App {
             self.push_geometry_changes();
         }
         let beyond = self.session.edits_beyond_lines();
-        let map = self.session.map_name().unwrap_or("the map").to_owned();
+        let mut said = Vec::new();
+        if !held.is_empty() {
+            said.push(format!("saved {} in {id}", held.join(" and ")));
+        }
+        said.extend(elsewhere);
         if beyond.is_empty() && missed.is_empty() {
             self.session.mark_saved();
-            return self.info(if held.is_empty() {
-                format!("{id} holds every edit of {map}")
+            return self.info(if said.is_empty() {
+                format!("{map} has no edits to save")
             } else {
-                format!("saved {} in {id}", held.join(" and "))
+                said.join("; ")
             });
         }
         let mut not = missed;
@@ -2960,7 +3017,7 @@ impl App {
             ));
             self.offer_export();
         }
-        let wrote = if held.is_empty() { String::new() } else { format!("saved {} in {id}. ", held.join(" and ")) };
+        let wrote = if said.is_empty() { String::new() } else { format!("{}. ", said.join("; ")) };
         self.error(format!("{wrote}Not saved: {}", not.join("; ")));
     }
 

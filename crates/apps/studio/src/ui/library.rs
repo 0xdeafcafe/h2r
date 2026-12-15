@@ -112,6 +112,11 @@ impl LibraryUi {
         self.bible_shown
     }
 
+    /// Why the art bible list beside shows no row, if it shows none.
+    pub(super) fn bible_empty(&self) -> Option<&'static str> {
+        self.bible_state.empty
+    }
+
     /// Why the tags cannot be listed, as the sidebar says it: `Some(true)`
     /// while the index builds, `Some(false)` with no tags tree to index,
     /// `None` when the tags are listed.
@@ -629,19 +634,28 @@ pub fn draw(
                 return;
             }
             // No repository: set one up (Home's Set up Tags), or browse the
-            // open level's tags, which need none.
+            // open level's tags, which need none. The empty tag pane beside
+            // offers Set up Tags itself unless it asks for a scenario
+            // (`Studio::bench_body`), so the page offers it once.
             let level = id != "map-tags" && app.session.is_open();
-            ui.text_wrapped(if level {
-                "The tag repository is not set up. Browse this level's tags now, or set up the repository to browse every map's."
-            } else {
-                "The tag repository is not set up. Set it up to browse every map's tags."
-            });
-            if super::controls::action(ui, "Set up repository", "tags-setup-repository") {
+            let bench_offers = app.loaded_map().is_some() || app.on_repository();
+            super::controls::note(
+                ui,
+                if level {
+                    "This level's tags need no repository; every map's need Set up Tags."
+                } else {
+                    "Every map's tags need Set up Tags."
+                },
+                None,
+            );
+            if !bench_offers && super::controls::action(ui, "Set up Tags\u{2026}", "tags-setup-repository") {
                 app.frame.home_extract = true;
                 actions.push(Action::ShowHome);
             }
             if level {
-                super::controls::same_line_if_fits(ui, "Browse this level's tags");
+                if !bench_offers {
+                    super::controls::same_line_if_fits(ui, "Browse this level's tags");
+                }
                 if super::controls::action(ui, "Browse this level's tags", "tags-browse-level") {
                     actions.push(Action::Row(crate::ui::content_rows::Row::MapTags));
                 }

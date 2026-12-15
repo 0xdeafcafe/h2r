@@ -115,6 +115,9 @@ pub(super) fn first_start(
     if std::mem::take(&mut app.frame.home_extract) {
         st.page = Page::Extract;
     }
+    if std::mem::take(&mut app.frame.home_maps) {
+        st.page = Page::Maps;
+    }
     let width = ui.content_region_avail()[0];
     let column = width.min(680.0);
     let [x, y] = ui.cursor_pos();
@@ -736,7 +739,7 @@ mod tests {
         assert_eq!(app.source().map(|s| s.path().to_owned()), Some(source));
     }
 
-    /// The Tags home with no tags tree offers Set up repository, which opens
+    /// The Tags home with no tags tree offers Set up Tags, which opens
     /// Home's Set up Tags page, rather than a selection it cannot make.
     #[test]
     fn tags_with_no_tree_offer_set_up_tags() {
@@ -749,8 +752,8 @@ mod tests {
         app.set_data_root(t.0.join("data"));
         app.show_tags_home();
         h.capture(&mut app, 3).unwrap();
-        assert!(h.scene.find("Set up repository###tags-setup-repository").is_ok());
-        h.step(&mut app, &Step::Click("Set up repository###tags-setup-repository".into(), Button::Left)).unwrap();
+        assert!(h.scene.find("Set up Tags\u{2026}###tags-setup-repository").is_ok());
+        h.step(&mut app, &Step::Click("Set up Tags\u{2026}###tags-setup-repository".into(), Button::Left)).unwrap();
         h.capture(&mut app, 2).unwrap();
         assert!(app.frame.home);
         assert!(h.scene.find("Extract every map").is_ok(), "Home's Set up Tags page");

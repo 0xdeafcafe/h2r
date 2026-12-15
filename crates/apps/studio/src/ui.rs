@@ -232,6 +232,8 @@ pub struct Studio {
     map_facts: Option<(String, u64, Option<crate::app::MapFacts>)>,
     /// The trigger volume the Scene tab last brought into view.
     volume_shown: [Option<usize>; 2],
+    /// The placement the Hierarchy last brought into view.
+    placement_shown: Option<(scenario_edit::BlockKind, usize)>,
     /// The block-out brush the Outline last opened its kind for.
     blockout_shown: [Option<String>; 2],
     /// Native file dialogs. Off in headless renders and tests.
@@ -389,6 +391,7 @@ impl Studio {
             Fix::StartGame => {
                 self.play.play.request(crate::play::pair::Request::StartOwn);
             }
+            Fix::PairGame => self.play.open_link_menu = true,
             Fix::ShowLog => {
                 let _ = ui;
                 self.show_drawer = Some(crate::app::frame::Drawer::Console);
@@ -422,6 +425,7 @@ impl Studio {
             log_pick: Default::default(),
             map_facts: None,
             volume_shown: [None, None],
+            placement_shown: None,
             blockout_shown: [None, None],
             dialogs: true,
             defer_slow: true,
@@ -1253,12 +1257,33 @@ impl Studio {
             Doc::Campaigns => game_setup::campaign_list(ui, app, gs, actions),
             _ => game_setup::variants_list(ui, app, gs, actions),
         });
-        frame::pinned(ui.window("###game-setup-centre"), r[1], WindowFlags::empty()).build(|| match doc {
+        // Game variants' inspector has nothing until a variant is open, and
+        // Campaigns' until there is a mission: the centre takes the rail
+        // meanwhile (the variants' form draws the page's dialogs).
+        let rail = match doc {
+            Doc::GameContent | Doc::Skulls => true,
+            Doc::Campaigns => !app.game_setup.campaign.missions.is_empty(),
+            _ => game_setup::variant_open(app),
+        };
+        let centre = if rail {
+            r[1]
+        } else {
+            frame::Rect { pos: r[1].pos, size: [r[2].pos[0] + r[2].size[0] - r[1].pos[0], r[1].size[1]] }
+        };
+        frame::pinned(ui.window("###game-setup-centre"), centre, WindowFlags::empty()).build(|| match doc {
             Doc::GameContent => game_setup::content_rows(ui, app, actions),
             Doc::Skulls => game_setup::skulls_cards(ui, app, actions),
             Doc::Campaigns => game_setup::campaign_missions(ui, app, gs, actions),
-            _ => game_setup::variants_form(ui, app, Some(game_setup::NEW_VARIANT), actions),
+            _ => {
+                game_setup::variants_form(ui, app, Some(game_setup::NEW_VARIANT), actions);
+                if !rail {
+                    game_setup::variants_dialogs(ui, app, gs, actions);
+                }
+            }
         });
+        if !rail {
+            return;
+        }
         frame::pinned(ui.window("###game-setup-inspector"), r[2], WindowFlags::empty()).build(|| match doc {
             Doc::GameContent => game_setup::content_detail(ui, app, actions),
             Doc::Skulls => game_setup::skulls_inspector(ui, app, actions),
@@ -1412,6 +1437,15 @@ impl Studio {
         let mut place = None;
         let mut label_place = None;
         let mut brush_pick = None;
+        // The Hierarchy brings a selection made elsewhere (the viewport, a
+        // search) into view once, opening its block.
+        let reveal = if hierarchy {
+            let fresh = sel.is_some() && sel != self.placement_shown;
+            self.placement_shown = sel;
+            sel.filter(|_| fresh)
+        } else {
+            None
+        };
         let draw = || {
             interact::panel(ui, interact::Panel::Outliner);
             let first_kind = scenario.blocks.iter().find(|b| !b.is_empty()).map(|b| b.def.kind);
@@ -1440,6 +1474,9 @@ impl Studio {
                 }
                 if hierarchy && filter.is_empty() && first_kind == Some(kind) {
                     ui.set_next_item_open_with_cond(true, Condition::FirstUseEver);
+                }
+                if reveal.is_some_and(|(k, _)| k == kind) {
+                    ui.set_next_item_open(true);
                 }
                 let node = theme::tree_node_with_glyph(ui, &format!("block-{kind:?}"), &header,
                     dear_imgui_rs::TreeNodeFlags::empty(), Some(glyph));
@@ -1551,9 +1588,19 @@ impl Studio {
                     }
                 };
                 if hierarchy {
-                    if let Some(_table) = outliner::instance_table(ui, shown.len(), cols) {
-                        for row in ListClipper::new(shown.len()).begin(ui).iter() {
+                    if let Some(_table) = outliner::instance_table(ui, cols) {
+                        let at = reveal
+                            .filter(|(k, _)| *k == kind)
+                            .and_then(|(_, i)| shown.iter().position(|&s| s == i));
+                        let mut clipper = ListClipper::new(shown.len()).begin(ui);
+                        if let Some(at) = at {
+                            clipper.include_item_by_index(at);
+                        }
+                        for row in clipper.iter() {
                             draw_row(shown[row], actions, &mut place);
+                            if Some(row) == at && !ui.is_item_visible() {
+                                ui.set_scroll_here_y(0.5);
+                            }
                         }
                     }
                     continue;

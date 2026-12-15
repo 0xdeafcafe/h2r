@@ -130,10 +130,11 @@ filters of `library.list`).
 The Tags home lays out from the top left: the heading, the search and its
 filters, then the rows, with no centred block (an index still building is
 a heading and a wrapped line from the same corner). With no tag repository
-the heading says so, the reason follows dimmed, and **Set up repository**
-opens Home on Set up Tags (`App::frame.home_extract`); with a level open,
-**Browse this level's tags** beside it opens Scenario tags, which needs no
-repository. **View by**
+the heading says so and a dimmed line says what needs Set up Tags. The
+page offers **Set up Tags...** once: the empty tag pane holds it, or the
+list does while that pane asks for a scenario; it opens Home on Set up Tags
+(`App::frame.home_extract`). With a level open, **Browse this level's
+tags** opens Scenario tags, which needs no repository. **View by**
 (Folders or Type) groups the rows by the tag path's folders, or under each
 tag type's word. The **Map filter** is a row of chips, one per picked map
 (a click drops it), and a picker that adds one; with maps picked, **Only in**
