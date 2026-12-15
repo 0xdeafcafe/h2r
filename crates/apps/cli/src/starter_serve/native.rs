@@ -65,7 +65,8 @@ pub(crate) fn prepare_only(args: &[String]) -> Result<()> {
 
 pub(crate) fn prepare(data: &Path, kit_data: &Path) -> Result<()> {
     let template = Template::named(INCURSION).map_err(|e| anyhow!("{e}"))?;
-    let unit = &template.multiplayer.biped;
+    // Keep the kit's Elite class on its own biped and animation graph.
+    let unit = open::ELITE_UNIT;
     let file = format!("{}.map", template.multiplayer.base);
     let starter = dir(INCURSION, data).join(&file);
     let base = std::fs::read(&starter).with_context(|| format!("reading {}", starter.display()))?;
@@ -125,6 +126,17 @@ pub(crate) fn prepare(data: &Path, kit_data: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn incursion_keeps_the_kit_elite_separate_from_the_player() {
+        let template = Template::named(INCURSION).unwrap();
+        assert_ne!(template.multiplayer.biped, open::ELITE_UNIT);
+        let kept = template.multiplayer.kept().unwrap();
+        assert!(
+            kept.iter()
+                .any(|tag| tag.group.0 == *b"bipd" && tag.path == open::ELITE_UNIT)
+        );
+    }
 
     #[test]
     fn preparation_refuses_implicit_data_other_maps_and_launch_options() {
