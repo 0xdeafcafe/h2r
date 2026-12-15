@@ -1663,7 +1663,10 @@ impl App {
         }
         if let Doc::Tag(id) = doc {
             v["editor"] = json!(self.tag_editor(id).id());
-            v["fields"] = json!(self.as_fields(id));
+            // The tab it opens on: Tag data when it was opened as Tag data,
+            // else its kind tab (`frame::default_tab`).
+            let kind = self.tags.tag(id).and_then(|t| super::frame::kind_tab(t.group));
+            v["tab"] = json!(if self.as_fields(id) { "data" } else { kind.map_or("data", |k| k.id) });
             v["id"] = json!(format!("{:#010x}", id.0));
             v["map"] = json!(tab.map);
             v["preview"] = json!(tab.preview);

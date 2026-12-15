@@ -154,6 +154,134 @@ pub fn lens_ok(a: &Address, lens: &str) -> bool {
         || (matches!(a, Address::Tag { .. }) && TAG_TABS.contains(&lens))
 }
 
+/// A tag's kind tab (docs/apps/studio/tag-editing.md, "Tabs"): the one tab
+/// before Tag data that draws the kind its own way. `id` is the tab's id
+/// as `tag.view` and `tag.open` say it; the chain link keeps `primary`
+/// for it. `views` are the switch inside it, each a lens of the link
+/// (`primary` the first), and `rich` names the field panel's tag view it
+/// draws (`fields::rich`) when it has no editor of its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct KindTab {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub views: &'static [(&'static str, &'static str)],
+    pub rich: Option<&'static str>,
+}
+
+const fn kind(id: &'static str, label: &'static str) -> KindTab {
+    KindTab { id, label, views: &[], rich: None }
+}
+const fn rich(id: &'static str, label: &'static str, view: &'static str) -> KindTab {
+    KindTab { id, label, views: &[], rich: Some(view) }
+}
+
+/// The kind tab of a tag of `group`: none for a kind with no view of its
+/// own (Tag data is its first tab).
+pub fn kind_tab(group: map::FourCC) -> Option<KindTab> {
+    Some(match &group.0 {
+        b"snd!" => KindTab { views: &[("primary", "Clip"), ("mouth", "Mouth")], ..kind("wave", "Wave") },
+        b"lsnd" => kind("music", "Music"),
+        b"udlg" => KindTab { views: &[("primary", "Lines"), ("mouth", "Mouth")], ..kind("lines", "Lines") },
+        b"bitm" => kind("bitmap", "Bitmap"),
+        b"hlmt" | b"mode" => KindTab { views: &[("primary", "Render"), ("rig", "Rig")], rich: Some("model"), ..kind("model", "Model") },
+        b"shad" => rich("shader", "Shader", "shader"),
+        b"jmad" => KindTab { views: &[("primary", "Clips"), ("rig", "Rig")], ..kind("animation", "Animation") },
+        b"scnr" | b"sbsp" => kind("scenario", "Scenario"),
+        b"weap" => KindTab { views: &[("primary", "Overview"), ("vr", "VR poses")], ..rich("weapon", "Weapon", "model") },
+        b"vehi" => rich("vehicle", "Vehicle", "model"),
+        b"bipd" => rich("biped", "Biped", "model"),
+        b"effe" => rich("effect", "Effect", "effect"),
+        b"prt3" => rich("effect", "Effect", "particle"),
+        b"deca" => rich("effect", "Effect", "decal"),
+        b"lens" => rich("effect", "Effect", "flare"),
+        b"ligh" => rich("effect", "Effect", "light"),
+        b"sky " => rich("sky", "Sky", "sky"),
+        b"clds" => rich("sky", "Sky", "clouds"),
+        b"nhdt" | b"hudg" => kind("hud", "HUD"),
+        b"wgit" | b"wgtz" | b"wigl" | b"skin" => kind("screen", "Screen"),
+        b"unic" => kind("strings", "Strings"),
+        _ => return None,
+    })
+}
+
+/// The kind tab of the tag at `a`.
+pub fn kind_tab_of(a: &Address) -> Option<KindTab> {
+    match a {
+        Address::Tag { key, .. } => kind_tab(key.group),
+        _ => None,
+    }
+}
+
+/// The tab a tag opens on: its kind tab's, else Tag data.
+pub fn default_tab(a: &Address) -> &'static str {
+    kind_tab_of(a).map_or("data", |k| k.id)
+}
+
+/// A tag's tabs in order (id, label): its kind tab, then Tag data, Bytes,
+/// Live and Changes. A raw resource has Bytes and Changes only.
+pub fn tag_tabs(a: &Address) -> Vec<(&'static str, &'static str)> {
+    let mut out = Vec::new();
+    match a {
+        Address::Raw(_) => return vec![("bytes", "Bytes"), ("changes", "Changes")],
+        Address::Tag { .. } => {}
+        _ => return out,
+    }
+    if let Some(k) = kind_tab_of(a) {
+        out.push((k.id, k.label));
+    }
+    out.extend([("data", "Tag data"), ("bytes", "Bytes"), ("live", "Live"), ("changes", "Changes")]);
+    out
+}
+
+/// The tab a link's `lens` stands in: a kind tab's view (its `primary`,
+/// `mouth`, `rig`, `vr`) is the kind tab; a kindless tag's `primary` is
+/// Tag data.
+pub fn tab_of(a: &Address, lens: &str) -> &'static str {
+    let kind = kind_tab_of(a);
+    if let Some(k) = kind
+        && (lens == "primary" || k.views.iter().any(|(v, _)| *v == lens))
+    {
+        return k.id;
+    }
+    match lens {
+        "primary" | "data" => "data",
+        "bytes" => "bytes",
+        "live" => "live",
+        "changes" => "changes",
+        _ => kind.map_or("data", |k| k.id),
+    }
+}
+
+/// The link lens tab `tab` (and its `view`) of the tag at `a` is: a kind
+/// tab is `primary` or its view's lens. None when the tag has no such tab
+/// or view.
+pub fn lens_of(a: &Address, tab: &str, view: Option<&str>) -> Option<&'static str> {
+    if let Some(k) = kind_tab_of(a)
+        && tab == k.id
+    {
+        return match view {
+            None => Some("primary"),
+            Some(v) => k.views.iter().find(|(_, label)| view_word(label) == v).map(|(lens, _)| *lens),
+        };
+    }
+    if view.is_some() {
+        return None;
+    }
+    tag_tabs(a).into_iter().find(|(id, _)| *id == tab).map(|(id, _)| id)
+}
+
+/// The view a link's `lens` shows inside its kind tab, by its id
+/// (`clip`, `mouth`): none outside a kind tab with views.
+pub fn view_of(a: &Address, lens: &str) -> Option<String> {
+    let k = kind_tab_of(a)?;
+    k.views.iter().find(|(v, _)| *v == lens).map(|(_, label)| view_word(label))
+}
+
+/// A view's id: its words, lower case, `_` for a space (`vr_poses`).
+fn view_word(label: &str) -> String {
+    label.to_ascii_lowercase().replace(' ', "_")
+}
+
 /// The groups a placement can be made of (the peek's **P place**).
 pub const PLACEABLE: [&str; 10] = [
     "weap", "vehi", "bipd", "bloc", "eqip", "scen", "mach", "ctrl", "ssce", "lifi",

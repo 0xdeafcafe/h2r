@@ -366,11 +366,11 @@ fn open_as_fields_marks_the_tab_until_it_is_opened_plainly_or_closed() {
     let tab = app.tabs().iter().find(|t| t.doc == Doc::Tag(kit_id())).unwrap().clone();
     let json = app.tab_json(&tab);
     assert_eq!(json["editor"], "tag_data_panel");
-    assert_eq!(json["fields"], true);
+    assert_eq!(json["tab"], "data");
     // Open puts the tag back in its group's editor.
     app.dispatch(Action::OpenAsset { asset: asset.clone(), map: None });
     assert!(!app.as_fields(kit_id()));
-    assert_eq!(app.tab_json(&tab)["fields"], false);
+    assert_eq!(app.tab_json(&tab)["tab"], "data", "a kit has no kind tab: Tag data is its first");
     // The mark goes with the tab.
     app.dispatch(fields(&asset));
     app.dispatch(Action::CloseDoc(Doc::Tag(kit_id())));
