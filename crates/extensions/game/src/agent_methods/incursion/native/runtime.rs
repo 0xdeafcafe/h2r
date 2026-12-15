@@ -246,7 +246,10 @@ impl Job {
             if a.character != character || a.team != team || !(distance2(a.position, point) <= 0.25)
             {
                 return Err(format!(
-                    "native slot {slot} class, allegiance or placement mismatch"
+                    "native slot {slot} squad {squad} row {row} mismatch: expected character \
+                     {character:#06x} team {team} at {point:?}, got character {:#06x} team {} \
+                     at {:?} (distance {}, limit 0.5)",
+                    a.character, a.team, a.position, distance2(a.position, point).sqrt()
                 ));
             }
         }

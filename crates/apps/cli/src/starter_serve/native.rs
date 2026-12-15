@@ -31,7 +31,7 @@ fn campaign_key(base_key: &str, tree: &Path) -> Result<String> {
     use tags::repo::{TagKey, TagRepo};
     let repo = TagRepo::for_map(tree, open::CAMPAIGN_DONOR)?;
     let mut hash = Sha256::new();
-    hash.update(b"incursion-campaign-flights-v1");
+    hash.update(b"incursion-campaign-flights-v2");
     hash.update(base_key.as_bytes());
     hash.update(open::CAMPAIGN_DONOR.as_bytes());
     hash.update(Sha256::digest(std::fs::read(

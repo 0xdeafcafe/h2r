@@ -274,6 +274,11 @@ and spaced three units apart toward the ramp along negative X.
 The host checks each post's floor and refuses
 placement into a unit or crate.
 
+Incursion disables random major upgrades on
+its 16 spawn slots so each actor keeps the requested campaign character.
+A placement mismatch reports the expected and observed character indices,
+teams and positions along with the distance from the post.
+
 Start acknowledges the complete verified roster. Stop requires its original
 `commit` even after the next region publishes. It erases only owned squads
 and waits for cleanup. If the reply is lost, check `native.retired` for the
