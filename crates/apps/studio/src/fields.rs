@@ -352,8 +352,11 @@ pub struct PanelState {
     browsing: bool,
     /// The pick dialog, while open.
     pick: Option<picker::Open>,
-    /// The curve dialog, while open.
+    /// The curve editor, while open.
     curve: Option<curve::Open>,
+    /// The page draws the curve editor in a panel of its own
+    /// ([`curve::panel`]), not as a dialog over the form.
+    pub curve_docked: bool,
     /// The colour dialog, while open.
     colour: Option<colour::Open>,
     /// The review of a paste of copied fields, while open.
