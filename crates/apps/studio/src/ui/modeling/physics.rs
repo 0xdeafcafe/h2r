@@ -88,10 +88,10 @@ impl Panel {
         let label = controls::fit_text(ui,tag.name.rsplit('\\').next().unwrap_or(&tag.name), (width - 42.).max(35.));
         if controls::picker(ui, &label, "phmo-model") {
             self.query.clear();
-            ui.open_popup("physics-models");
+            crate::ui::controls::open_popup_below(ui, "physics-models");
         }
         ui.text_wrapped(format!("phmo:{}",tag.name));
-        if let Some(_popup) = ui.begin_popup("physics-models") {
+        if let Some(_popup) = crate::ui::controls::begin_popup_below(ui, "physics-models") {
             let width = (ui.io().display_size()[0] * 0.6).clamp(180., 520.);
             if ui.is_window_appearing() {
                 ui.set_keyboard_focus_here();

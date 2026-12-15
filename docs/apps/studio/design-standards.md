@@ -559,10 +559,49 @@ explanation, or why it is off; the page in front is marked current. An
 explanation is at most 44 characters, the column's room (the catalogue's
 test holds it). When width runs short, the columns wrap as units.
 
-A menu whose trigger ends a row (the bar's game link pill) opens under it
-with right edges level (`controls::next_popup_under_right`), never at the
-mouse over its own trigger. A page can open it with a state's button
-(`Fix::PairGame`).
+### Popups open beside their button
+
+A popup a button opens (a ▾ menu or dropdown, a filter menu, **Tag
+actions**, a ⋯ row menu, a picker's list, a toolbar ▾ button, a top bar
+menu) never covers that button. Dear ImGui opens a popup at the mouse;
+Studio places it against the button instead
+(`ui/controls/popup_anchor.rs`, `place`):
+
+```text
+  [ Filter ▾ ]                       [ More ▾ ]     left half: left edges level
+  +-----------------+       +------------------+    right half or near the
+  | Changed only    |       | ...              |    right edge: right edges
+  +-----------------+       +------------------+    level; 2 pt gap below
+```
+
+| Case | Rule |
+|---|---|
+| Room below | under the button, 2 pt gap (`POPUP_GAP`) |
+| No room below | above it, its bottom edge 2 pt over the button, held as it grows or shrinks |
+| Room on neither side | the side with more room; the popup is capped to it and scrolls |
+| Across | left edges level; right edges level when the button's centre is in the viewport's right half or a left-aligned popup would cross its right edge |
+| Edges | kept 4 pt inside the viewport's work area |
+| Width | never narrower than the button; a caller's own size bounds still hold |
+
+`controls::menu`, `drop_menu`, `field_menu`, `ribbon` and the pane menus
+do this for every menu they draw. A site with its own popup opens it with
+`controls::open_popup_below` (which keeps the last item as the anchor)
+and begins it with `controls::begin_popup_below` (or calls
+`popup_anchor::place_next_popup` before a Begin of its own). A button drawn
+on a draw list with its own hit test opens with
+`controls::open_popup_from` and its rectangle. A helper that draws
+layout items after its button wraps them in
+`popup_anchor::keep_last_item`, so the button stays the anchor.
+
+The bar's game link pill opens its menu under it with right edges level
+(`controls::next_popup_under_right`), and the Maps and VR scene pickers
+open under the Content menu's button (`chain_row::popup_at`). A page can
+open the pill's menu with a state's button (`Fix::PairGame`).
+
+These stay at the mouse: context menus (a right click), the viewport's
+key menus (Add, the pie, Tool), and lists a menu's row opens (More's
+tool lists, View's grid steps, a package's Rename…), which open where
+that row was. Dialogs are centred (`controls::dialog`, `auto_dialog`).
 
 ### Menu bars
 

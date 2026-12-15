@@ -1801,7 +1801,7 @@ impl Studio {
     fn placement_popup(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>, r: frame::Rect) {
         let popup = {
             let _style = theme::popup_style(ui);
-            ui.begin_popup("viewport-placements")
+            crate::ui::controls::begin_popup_below(ui, "viewport-placements")
         };
         if let Some(_popup) = popup {
             if ui.is_key_pressed(Key::Escape) {
@@ -1856,7 +1856,7 @@ impl Studio {
                     self.placement_popup(ui, app, actions, r);
                     let bsps = {
                         let _style = theme::popup_style(ui);
-                        ui.begin_popup("viewport-bsps-narrow")
+                        crate::ui::controls::begin_popup_below(ui, "viewport-bsps-narrow")
                     };
                     if let Some(_popup) = bsps {
                         areas::bsp_list(ui, app, &mut self.viewport, actions);
@@ -1870,7 +1870,7 @@ impl Studio {
                     if controls::picker(ui, "Find placements", "find-placements")
                         || app.session.is_open() && interact::find_requested(interact::Panel::Outliner)
                     {
-                        ui.open_popup("viewport-placements");
+                        crate::ui::controls::open_popup_below(ui, "viewport-placements");
                     }
                     self.placement_popup(ui, app, actions, r);
                     areas::bsp_picker(ui, app, &mut self.viewport, actions, label_width);

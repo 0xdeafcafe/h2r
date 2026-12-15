@@ -298,7 +298,7 @@ impl Studio {
                 let names: Vec<&str> = hidden.iter().filter_map(|p| p.tool()).map(|t| t.label()).collect();
                 ui.set_cursor_pos([2.0, ((r.size[1] - theme::control_h()) * 0.5).max(0.0).round()]);
                 if controls::ghost(ui, &format!("+{}", hidden.len()), "side-rail-more") {
-                    ui.open_popup(RAIL_MORE_LIST);
+                    crate::ui::controls::open_popup_below(ui, RAIL_MORE_LIST);
                 }
                 ui.set_item_tooltip(format!("Out of view: {}. Scroll the rail or pick one here.", names.join(", ")));
                 let rows: Vec<controls::MenuRow<Panel>> = hidden
@@ -309,7 +309,7 @@ impl Studio {
                         Some(controls::MenuItem::new(*p, format!("side-rail-more-{}", tab.label()), glyph, tab.label(), "").colour(colour).current(*p == active).row())
                     })
                     .collect();
-                ui.begin_popup(RAIL_MORE_LIST).and_then(|_list| controls::rich_rows(ui, &rows, false))
+                crate::ui::controls::begin_popup_below(ui, RAIL_MORE_LIST).and_then(|_list| controls::rich_rows(ui, &rows, false))
             })
             .flatten()
     }
