@@ -3197,6 +3197,10 @@ points! { ALL;
     OBJECT_TYPE_NODES @ 0x0010_9140: [fn(object: ebx, count: stack 0, matrices: stack 1) ret 8], Hot; "docs/engine/sim-objects/object-update.md";
     /// The physics component's nodes into the keep mask.
     PHYSICS_COMPONENT_NODES @ 0x001d_3920: [fn(component: stack 0, mask: stack 1, scale: stack 2) ret 12], Hot; "docs/engine/engine/pose-callees.md";
+    /// A rigid body's Havok transform into a node matrix (`eax` the rigid body, `ecx` the component record, `esi` the matrix).
+    PHYSICS_RIGID_BODY_NODE_MATRIX @ 0x001d_08e0: [fn(index: eax, record: ecx, out: esi) ret 0], Hot; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// The physics component's node tree: the orientations of the nodes under the posed ones (recursive).
+    PHYSICS_COMPONENT_NODE_TREE @ 0x001d_3d20: [fn(record: ecx, node: stack 0, mask: stack 1, local: stack 2, orientations: stack 3, count: stack 4) ret 20], Hot; "docs/engine/sim-bridge/lifted-to-rust-map.md";
     /// Each skeleton node's default rotation and translation into its orientation record.
     SKELETON_SEED_ORIENTATIONS @ 0x0016_d940: [fn(definition: stack 0, out: stack 1) ret 8], Hot; "docs/engine/engine/pose-callees.md";
     /// The animation's orientations (`bd090`'s animate).

@@ -34,7 +34,11 @@
 //! their kernels (`sim_objects::object_getters`, as their typed entries in
 //! `sim_wake_getters` do), and the after-root dispatcher `1090d0` its
 //! kernel (`object_update::type_after_root`, its type slots guest calls).
-//! The animate `bdb60` runs its kernel in place over [`AnimateCalls`]:
+//! The component nodes `1d3920` run their kernel
+//! (`sim_objects::post_pose::component_nodes`) in place over [`NestedCalls`]
+//! where the leaf port declines or the ports are off: its virtual calls,
+//! `1d08e0` and `1d3d20` guest calls, the composition a Rust leaf.
+//! The animate `bdb60` runs its kernel in place over [`NestedCalls`]:
 //! the count trim `13e530` and the type pose `109050` (its kernel
 //! `object_update::type_pose`) in Rust, the element `1daea0`, the base
 //! pose `1cd590`, the layers `bd970` and the blend `1d9470` guest calls.
@@ -68,7 +72,10 @@
 //! | `b8c00` node matrices | `eax` object; stack: `&count` |
 //! | `109140` dispatch | `ebx` object; stack: count, matrices |
 //! | `e1670` root scale (port off) | `eax` object |
-//! | `1d3920` component nodes (port declined) | stack: record, `&mask`, scale |
+//! | `1d3920` component nodes (under [`Calls::new`]) | stack: record, `&mask`, scale |
+//! | shape `+18`, rigid body `+34` (`1d3920`, virtual) | `ecx` this, `eax`, `edx`, `ebx` node, `esi`, `edi` as retail; `+34` stack: index, buffer |
+//! | `1d08e0` rigid body matrix (`1d3920`) | `eax` rigid body, `ecx` record, `edx` matrices, `ebx` node, `esi` out, `edi` parent |
+//! | `1d3d20` node tree (`1d3920`) | `eax` `&local`, `ecx`, `ebx` record, `edx` orientations, `edi` tree; stack: 0, mask, `&local`, orientations, count |
 //! | `b8bd0` parent node | `eax` parent; stack: node |
 //! | `16d940` seed (port off) | stack: skeleton, orientations |
 //! | `bf5a0`, `bfc90` | `eax`, `ecx` object |
@@ -82,7 +89,7 @@
 //! | `1daea0` element (`bdb60`) | `eax` tag index `<< 4`, `ecx` clip, `edx` graph, `ebx` object, `esi` count, `edi` mask; stack: clip |
 //! | `1cd590` base pose (`bdb60`) | `eax` out, `ecx` skeleton, `ebx`, `esi`, `edi`; stack: block, skeleton, 1.0, mask, out, 0, object |
 //! | `bd970` layers (`bdb60`) | `eax` skeleton, `ecx` -1 when no base pose ran, `edx` out, `ebx`, `esi`, `edi`; stack: object, skeleton, block, mask, count, out |
-//! | `109050` type pose (`bdb60`, [`AnimateCalls`] without `rust`) | `ecx` out, `ebx` object, `esi` count, `edi` mask; stack: mask, count, out |
+//! | `109050` type pose (`bdb60`, [`NestedCalls`] without `rust`) | `ecx` out, `ebx` object, `esi` count, `edi` mask; stack: mask, count, out |
 //! | `1d9470` blend (`bdb60`) | `eax` block `+64`, `ecx` out, `edx` node, `ebx` count as i16, `esi`, `edi`; stack: mask, node |
 //!
 //! The lifted C is `/Volumes/Builds/h2recomp/image/src/shard_000bc.c` to
@@ -103,7 +110,7 @@ use sim_objects::damage::guest::GuestMem;
 use sim_objects::object_getters::{self as getters, TrimStack};
 use sim_objects::object_update;
 use sim_objects::post_pose::node_matrices::Walk;
-use sim_objects::post_pose::{addr, animate, attachments, component_transform, node_matrices, nodes_notify};
+use sim_objects::post_pose::{addr, animate, attachments, component_nodes, component_transform, node_matrices, nodes_notify};
 
 use crate::callouts::call;
 use crate::typed_entries::TypedEntries;
@@ -112,7 +119,8 @@ use crate::typed_entries::TypedEntries;
 pub const LABEL: &str = "post-update shell: typed";
 
 /// The points whose register-level bodies these replace.
-pub const REPLACED: [&points::Point; 5] = [
+pub const REPLACED: [&points::Point; 6] = [
+    &points::PHYSICS_COMPONENT_NODES,
     &points::OBJECT_COMPONENT_TRANSFORM,
     &points::OBJECT_NODE_MATRICES,
     &points::OBJECT_ANIMATE,
@@ -162,6 +170,8 @@ pub const GUEST_CALLS: &[u32] = &[
     addr::TYPE_POSE,
     addr::BLEND,
     addr::RESOURCE_REQUEST,
+    addr::RIGID_NODE_MATRIX,
+    addr::NODE_TREE,
 ];
 
 /// The MXCSR a host runs its Rust leaves under when its entry carries none
@@ -325,7 +335,7 @@ impl Calls {
 
     /// `bdb60`, the animate, as Rust from the installed `bd090`: its kernel
     /// (`sim_objects::post_pose::animate`) entered at the call's `ESP` over
-    /// [`AnimateCalls`], the return address and stack words written as the
+    /// [`NestedCalls`], the return address and stack words written as the
     /// call would. The saved registers it pushes are the call's, or the
     /// CPU's as the entry has them for the ones the call leaves. `None` (a
     /// gap) when its frame does not write.
@@ -344,8 +354,31 @@ impl Calls {
             saved: [c.ebx.unwrap_or(e.ebx), e.ebp, c.esi.unwrap_or(e.esi), c.edi.unwrap_or(e.edi)],
         };
         let inner = Calls { cx: self.cx.clone(), low: self.low, leaves: self.leaves, mxcsr: self.mxcsr };
-        let mut h = AnimateCalls { calls: inner, rust: true };
+        let mut h = NestedCalls { calls: inner, rust: true };
         let eax = animate::animate(&mut h, esp, r).await;
+        Some(Regs { eax, ..Regs::default() })
+    }
+
+    /// `1d3920`, the component nodes, as Rust from the installed `bd090`
+    /// (where its leaf port declines, or with the ports off): its kernel
+    /// (`sim_objects::post_pose::component_nodes`) entered at the call's
+    /// `ESP` over [`NestedCalls`], under the host's MXCSR. `None` (a gap)
+    /// when its frame does not write.
+    async fn component_nodes(&self, c: &GuestCall) -> Option<Regs> {
+        let esp = match self.framed(c, |_, esp| Ok(esp)) {
+            Ok(esp) => esp,
+            Err(f) => {
+                return logging::gap!(None, "node matrices bd090: the component nodes frame faulted at {:#x}; 1d3920 is a guest call", f.addr);
+            }
+        };
+        let e = self.cx.entry();
+        let r = component_nodes::In {
+            saved: [e.ebp, c.ebx.unwrap_or(e.ebx), c.esi.unwrap_or(e.esi), c.edi.unwrap_or(e.edi)],
+            mxcsr: self.mxcsr,
+        };
+        let inner = Calls { cx: self.cx.clone(), low: self.low, leaves: self.leaves, mxcsr: self.mxcsr };
+        let mut h = NestedCalls { calls: inner, rust: true };
+        let eax = component_nodes::component_nodes(&mut h, esp, r).await;
         Some(Regs { eax, ..Regs::default() })
     }
 
@@ -646,6 +679,7 @@ impl Callout for Calls {
             let rust = match c.target {
                 addr::AFTER_ROOT => self.dispatcher(&c).await,
                 addr::ANIMATE => self.animate(&c).await,
+                addr::COMPONENT_NODES => self.component_nodes(&c).await,
                 // The leaf port declined (the preload is on, or a fault).
                 addr::ANIMATION_GRAPH if self.leaves == (Leaves::Pose { ports: true }) => {
                     let entry = c.esp(self.cx.entry().esp);
@@ -662,23 +696,25 @@ impl Callout for Calls {
     }
 }
 
-/// `bdb60`'s host: [`Calls`]' memory and frame, the type pose `109050`
-/// run as Rust when `rust` ([`Calls::dispatcher`]), every other callee a
-/// guest call. A type of its own, so the installed `bd090`'s host can run
-/// the animate kernel inside its own call.
-pub struct AnimateCalls {
+/// The host of the kernels `bd090` runs inside one of its calls, the
+/// animate `bdb60` and the component nodes `1d3920`, and of their typed
+/// entries: [`Calls`]' memory and frame, the leaves [`Calls`] answers in
+/// Rust (the composition `142a60` for `1d3920`), the type pose `109050` run
+/// as Rust when `rust` ([`Calls::dispatcher`]), every other callee a guest
+/// call. A type of its own, so the futures do not nest in themselves.
+pub struct NestedCalls {
     calls: Calls,
     rust: bool,
 }
 
-impl AnimateCalls {
+impl NestedCalls {
     /// The typed `bdb60`'s host: `109050` as Rust when `rust`.
     pub fn new(cx: &Cx, rust: bool) -> Self {
-        AnimateCalls { calls: Calls::new(cx), rust }
+        NestedCalls { calls: Calls::new(cx), rust }
     }
 }
 
-impl GuestMem for AnimateCalls {
+impl GuestMem for NestedCalls {
     fn read_u8(&self, at: u32) -> u8 {
         self.calls.read_u8(at)
     }
@@ -711,10 +747,13 @@ impl GuestMem for AnimateCalls {
     }
 }
 
-impl Callout for AnimateCalls {
+impl Callout for NestedCalls {
     async fn call(&mut self, what: &'static str, c: GuestCall) -> Regs {
         let reserve = self.calls.cx.entry().esp.wrapping_sub(self.calls.low);
         let c = c.reserve(reserve);
+        if let Some(r) = self.calls.rust(&c) {
+            return r;
+        }
         if self.rust && c.target == addr::TYPE_POSE {
             if let Some(r) = self.calls.dispatcher(&c).await {
                 return r;
@@ -779,15 +818,30 @@ async fn node_matrices_with(cx: Cx, mut h: Calls) -> EntryResult {
 /// `bdb60 (count: eax, mask: ecx, object: edx; skeleton, block, out)`;
 /// `ret c`: `109050` as Rust, the other callees guest calls.
 pub async fn animate_entry(cx: Cx) -> EntryResult {
-    let h = AnimateCalls::new(&cx, true);
+    let h = NestedCalls::new(&cx, true);
     animate_with(cx, h).await
 }
 
 /// `bdb60` over `h`.
-async fn animate_with(cx: Cx, mut h: AnimateCalls) -> EntryResult {
+async fn animate_with(cx: Cx, mut h: NestedCalls) -> EntryResult {
     let e = cx.entry();
     let r = animate::In { count: e.eax, mask: e.ecx, object: e.edx, saved: [e.ebx, e.ebp, e.esi, e.edi] };
     let eax = animate::animate(&mut h, e.esp, r).await;
+    Ok(Ret::new(eax, 12))
+}
+
+/// `1d3920 (component, mask, scale)`; `ret c`: the composition as Rust
+/// under a masked MXCSR (the entry's), every other callee a guest call.
+pub async fn component_nodes_entry(cx: Cx) -> EntryResult {
+    let h = NestedCalls { calls: Calls::pose(&cx, false), rust: true };
+    component_nodes_with(cx, h).await
+}
+
+/// `1d3920` over `h`.
+async fn component_nodes_with(cx: Cx, mut h: NestedCalls) -> EntryResult {
+    let e = cx.entry();
+    let r = component_nodes::In { saved: [e.ebp, e.ebx, e.esi, e.edi], mxcsr: h.calls.mxcsr };
+    let eax = component_nodes::component_nodes(&mut h, e.esp, r).await;
     Ok(Ret::new(eax, 12))
 }
 
@@ -810,9 +864,12 @@ pub async fn attachments_entry(cx: Cx) -> EntryResult {
 /// This module's row in the typed entry registry (`crate::typed_entries`).
 pub const TYPED: TypedEntries = TypedEntries { entries: &[(LABEL, &REPLACED)], calls: &[GUEST_CALLS], install };
 
-/// The five run no guest body (docs/recompiler/emit/lift-pruning.md, "The
+/// The six run no guest body (docs/recompiler/emit/lift-pruning.md, "The
 /// replaced list").
 pub(crate) fn install(b: &mut Builder) {
+    b.raw()
+        .implement_async(&points::PHYSICS_COMPONENT_NODES, LABEL, |cx| -> EntryFuture { Box::pin(component_nodes_entry(cx)) })
+        .replaces_guest();
     b.raw()
         .implement_async(&points::OBJECT_ANIMATE, LABEL, |cx| -> EntryFuture { Box::pin(animate_entry(cx)) })
         .replaces_guest();

@@ -16,6 +16,7 @@
 
 pub mod animate;
 pub mod attachments;
+pub mod component_nodes;
 pub mod component_transform;
 pub mod node_matrices;
 pub mod nodes_notify;
@@ -98,6 +99,12 @@ pub mod addr {
     pub const ANIMATION_VALID: u32 = points::ANIMATION_VALID.base;
     /// `(ecx channel) -> eax`: the channel's graph entry.
     pub const ANIMATION_GRAPH: u32 = points::ANIMATION_CHANNEL_GRAPH.base;
+    // `1d3920`'s callees.
+    /// `1d08e0 (eax rigid body, ecx record, esi out)`: the rigid body's
+    /// matrix.
+    pub const RIGID_NODE_MATRIX: u32 = points::PHYSICS_RIGID_BODY_NODE_MATRIX.base;
+    /// `1d3d20 (ecx record; node, mask, local, orientations, count)`; `ret 14`.
+    pub const NODE_TREE: u32 = points::PHYSICS_COMPONENT_NODE_TREE.base;
     /// `1236f0 (eax resource, cl 1)`: the cache request `1c6440`'s preload
     /// makes for a streamed element.
     pub const RESOURCE_REQUEST: u32 = points::ANIMATION_RESOURCE_REQUEST.base;

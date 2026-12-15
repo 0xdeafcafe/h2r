@@ -359,11 +359,16 @@ fn check_pose(seed: u32, mode: Pose) -> bool {
     if mode != Pose::Ports {
         stubs.extend([
             Stub { xmm0: r.next(), ..stub(a::ROOT_SCALE, 0, 0) },
-            Stub { effect: Some((s + 0x70, r.next() & r.pick(&[0, 0x1fe, NONE]))), ..stub(a::COMPONENT_NODES, 3, 0) },
             stub(a::SEED_ORIENTATIONS, 2, 0),
             Stub { effect: Some((s + 0x2c, r.next())), ..stub(a::MOTION_POSITION, 0, yes(&mut r)) },
             Stub { effect: Some((s + 0x64, r.next())), second: Some((s + 0x30, r.next())), ..stub(a::MOTION_BASIS, 0, yes(&mut r)) },
         ]);
+    }
+    let nodes_effect = r.next() & r.pick(&[0, 0x1fe, NONE]);
+    if mode == Pose::Stubs {
+        // The installed host runs `1d3920`'s kernel (here its early return:
+        // the record's flags have bit 9).
+        stubs.push(Stub { effect: Some((s + 0x70, nodes_effect)), ..stub(a::COMPONENT_NODES, 3, 0) });
     }
     if mode == Pose::Stubs {
         stubs.extend([
@@ -468,12 +473,12 @@ fn animate_stubs(r: &mut Rng) -> [Stub; 4] {
 }
 
 fn animate_stubs_entry(cx: Cx) -> EntryFuture {
-    let h = AnimateCalls::new(&cx, false);
+    let h = NestedCalls::new(&cx, false);
     Box::pin(animate_with(cx, h))
 }
 
 fn animate_rust_entry(cx: Cx) -> EntryFuture {
-    let h = AnimateCalls::new(&cx, true);
+    let h = NestedCalls::new(&cx, true);
     Box::pin(animate_with(cx, h))
 }
 
@@ -641,6 +646,145 @@ fn check_graph(seed: u32) -> bool {
 fn the_installed_hosts_graph_element_matches_1c6440() {
     for seed in 1..=600 {
         if !check_graph(seed) {
+            return;
+        }
+    }
+}
+
+// `1d3920`.
+
+const RECORD: u32 = 0x0066_8000;
+const RIGIDS: u32 = 0x0066_8100;
+const TREE: u32 = 0x0066_8200;
+const TREE_NODES: u32 = 0x0066_8300;
+const TREE_LINKS: u32 = 0x0066_8800;
+const RIGID_PARTS: u32 = 0x0066_8900;
+const XFORM: u32 = 0x0066_8c00;
+const NODE_MASK: u32 = 0x0066_8d00;
+const TREE_TAG: u32 = 0xe3e3_000e;
+/// The shapes' and rigid bodies' virtual functions (stubs).
+const SHAPE_TYPE: u32 = 0x0066_9000;
+const RIGID_TRANSFORM: u32 = 0x0066_9010;
+
+fn nodes_stubs_entry(cx: Cx) -> EntryFuture {
+    let h = NestedCalls { calls: Calls::new(&cx), rust: true };
+    Box::pin(component_nodes_with(cx, h))
+}
+
+fn nodes_rust_entry(cx: Cx) -> EntryFuture {
+    let h = NestedCalls { calls: Calls::pose_under(&cx, false, harness_mxcsr()), rust: true };
+    Box::pin(component_nodes_with(cx, h))
+}
+
+/// One seeded `1d3920`: two rigid bodies over a tree of eight nodes, each
+/// rigid body's shape and transform virtual calls stubs, `1d08e0` and
+/// `1d3d20` stubs; the composition `142a60` a stub on both sides
+/// (`rust` false) or its Rust leaf against its lifted body. `eax`, the
+/// mask, the node matrices, the frame's local mask and matrix, and the x87
+/// and SSE state are compared.
+fn check_nodes(seed: u32, rust: bool) -> bool {
+    let entry = STACK;
+    let s = component_nodes::frame(entry);
+    let mut r = Rng::new(seed);
+    let mut w = Writes::new();
+    objects(&mut w);
+    fill(&mut w, BODY, 0x500, &mut r);
+    put(&mut w, BODY, TAG);
+    put(&mut w, points::TAG_ENTRIES.base, TAGS);
+    for (tag, def) in [(TAG, DEF), (MODEL_TAG, MODEL), (SKELETON_TAG, SKELETON), (TREE_TAG, TREE)] {
+        put(&mut w, TAGS + (tag & 0xffff) * 16 + 8, def);
+    }
+    put(&mut w, DEF + 0x38, MODEL_TAG);
+    put(&mut w, MODEL + 4, SKELETON_TAG);
+    put(&mut w, MODEL + 0x24, TREE_TAG);
+    put(&mut w, SKELETON + 0x48, r.pick(&[0, 3, 3]));
+    half(&mut w, BODY + 0x112, r.pick(&[0xffff, 0x200]) as u16);
+    half(&mut w, BODY + 0x116, 0x300);
+    // The tree: eight node records, each naming a node; each node's parent
+    // an earlier one or none.
+    put(&mut w, TREE + 0x3c, TREE_NODES);
+    put(&mut w, TREE + 0xcc, TREE_LINKS);
+    fill(&mut w, TREE_NODES, 8 * 0x90, &mut r);
+    fill(&mut w, TREE_LINKS, 8 * 12, &mut r);
+    for k in 0..8 {
+        half(&mut w, TREE_NODES + 0x90 * k, r.pick(&[k, k, (k + 3) % 8, 0xffff]) as u16);
+        let any = r.next() % k.max(1);
+        let parent = if k == 0 { 0xffff } else { r.pick(&[0xffff, k - 1, 0, any]) };
+        half(&mut w, TREE_LINKS + 12 * k + 6, parent as u16);
+    }
+    // The record and its rigid bodies.
+    put(&mut w, RECORD + 4, r.next() & !0x200 | r.pick(&[0, 0, 0, 0x200]));
+    put(&mut w, RECORD + 8, OBJECT);
+    put(&mut w, RECORD + 0x70, RIGIDS);
+    put(&mut w, RECORD + 0x74, r.pick(&[0, 1, 2, 2]));
+    for j in 0..2 {
+        let rigid = RIGIDS + 0x60 * j;
+        let parts = RIGID_PARTS + 0x100 * j;
+        let (shape, this) = (parts + 0x40, parts + 0x60);
+        put(&mut w, rigid + 0x40, parts);
+        put(&mut w, rigid + 0x48, parts + 0x80);
+        put(&mut w, rigid + 0x4c, r.pick(&[0, 1, 3, 4]));
+        put(&mut w, parts + 0x3c, shape);
+        put(&mut w, parts + 0xc, this);
+        put(&mut w, shape, parts + 0xa0);
+        put(&mut w, parts + 0xa0 + 0x18, SHAPE_TYPE);
+        put(&mut w, this, parts + 0xc0);
+        put(&mut w, parts + 0xc0 + 0x34, RIGID_TRANSFORM);
+        for i in 0..4 {
+            byte(&mut w, parts + 0x80 + i, (r.next() % 8) as u8);
+        }
+    }
+    fill(&mut w, XFORM, 0x50, &mut r);
+    // The mask: most nodes free.
+    fill(&mut w, NODE_MASK, 0x20, &mut r);
+    let word = r.next();
+    put(&mut w, NODE_MASK, r.pick(&[0, 0, 0x10, word]));
+    image_or_one(&mut w);
+    fill(&mut w, s + 0x3c, 0x54, &mut r);
+    let any = r.next();
+    let scale = r.pick(&[0x3f80_0000, 0x3e99_999a, 0, 0xbf00_0000, any]);
+    let mut stubs = vec![
+        stub(SHAPE_TYPE, 0, r.pick(&[0, 1, 6, 0x106])),
+        stub(a::RIGID_NODE_MATRIX, 0, 0),
+        stub(RIGID_TRANSFORM, 2, XFORM),
+        stub(a::NODE_TREE, 5, r.next()),
+    ];
+    if !rust {
+        stubs.push(stub(a::COMPOSE, 1, 0));
+    }
+    let case = Case {
+        point: points::PHYSICS_COMPONENT_NODES.base,
+        writes: &w,
+        regs: Regs { eax: 0x1111, ecx: 0x2222, edx: 0x3333, ebx: 0x4444, ebp: 0x5555, esi: 0x6666, edi: 0x7777, ..Default::default() },
+        stack: &[RECORD, NODE_MASK, scale],
+        stubs: &stubs,
+        watch: &[(NODE_MASK, 0x20), (BODY + 0x300, 8 * 0x34), (s + 0x3c, 0x54), (s, 12), (entry - 4, 4)],
+    };
+    let entry: &EntryFn = if rust { &nodes_rust_entry } else { &nodes_stubs_entry };
+    check_balanced(&format!("1d3920 seed {seed} (rust {rust})"), &case, entry, u32::MAX)
+}
+
+/// `[45dbc0]`, the 1.0 the local matrix starts with, from the image.
+fn image_or_one(w: &mut Writes) {
+    if let Some(image) = Image::get() {
+        image_bytes(w, image, 0x0045_dbc0, 4);
+    }
+}
+
+#[test]
+fn the_typed_component_nodes_match_1d3920() {
+    for seed in 1..=600 {
+        if !check_nodes(seed, false) {
+            return;
+        }
+    }
+}
+
+/// The composition as its Rust leaf, as the installed hosts run it.
+#[test]
+fn the_typed_component_nodes_with_the_rust_composition_match_1d3920() {
+    for seed in 1..=600 {
+        if !check_nodes(seed, true) {
             return;
         }
     }

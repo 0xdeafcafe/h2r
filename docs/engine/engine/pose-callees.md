@@ -36,7 +36,7 @@ guest call pushes the same word to the same address.
 | `e1670(eax handle)` | `root_scale` | always: zero unless body `+0x34b` is 1 and `+0x3dc` is 3, else the fade `1ec640` of the record at `+0x3ec`, times `[45ded8]` | never |
 | `a98b0`, `a9940(ecx handle)` | `motion_position`, `motion_basis` | false for an attached object, one without motion (`+0xd8` bit 0), a mode `[[4cf77c] + 8]` other than 4 or 5, no motion `+0xd4`, or a dead record (byte `+0x20b2`) | a live record: `a9820` makes a virtual call |
 | `1c6440(ecx channel)` | `animation_graph` | the clip's element in the graph or the slot's parent graph (`1daea0`), with the preload `1dd9d0` closed | both preload gates `[510c20]` and `[510c21]` set (the typed `bd090` then runs the element and preload in Rust, below) |
-| `1d3920(component, mask, scale)` | `component_nodes` | flags `+4` bit 9 set, or node count `+0x74` at or below 0 | the node loop, which makes virtual calls |
+| `1d3920(component, mask, scale)` | `component_nodes` | flags `+4` bit 9 set, or node count `+0x74` at or below 0 | the node loop, which makes virtual calls (the typed `bd090` then runs `1d3920`'s kernel, `sim_objects::post_pose::component_nodes`, its virtual calls guest calls) |
 
 The fade `1ec640` is `1 - (now - start) · seconds · rate` with
 `now = [[510c54] + 8]`, `seconds = [[510c54] + 4]`, `rate = [45de04]`,
