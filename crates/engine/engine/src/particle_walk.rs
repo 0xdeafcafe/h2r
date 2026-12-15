@@ -607,7 +607,7 @@ pub fn walk(m: &dyn GuestMemory, call: Call, mxcsr: u32, fcw: u16) -> Result<Wal
         emitter = x.u32(instance.wrapping_add(8))?;
         k = k.wrapping_add(0xb8);
     }
-    Ok(Walk { emitted, writes: x.m.writes })
+    Ok(Walk { emitted, writes: x.m.writes.into_map() })
 }
 
 #[cfg(test)]

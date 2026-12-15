@@ -636,20 +636,18 @@ impl ObjectTable {
 
     /// A table of its own holding this table's state: what a frame reads
     /// while the tick goes on changing this one (`sim_bridge::frame_world`).
-    /// A typed copy of saved state, with fresh dirty marks, baselines and
-    /// read buffers, so the frame reads independently of the ticking table.
+    /// A typed copy of saved state, with fresh dirty marks and read
+    /// buffers, so the frame reads independently of the ticking table. The
+    /// copy holds no merge baselines: a frame reads it and never scatters
+    /// it, so it does not pay for a second copy of every body. A scatter of
+    /// one would put each body whole, as for a slot the table made itself.
     pub fn frame_copy(&self) -> Self {
-        let pool = self.pool.frame_copy();
-        let mut imported = Baseline::default();
-        for (h, record) in pool.iter() {
-            imported.set(h.index(), &record.body);
-        }
         Self {
-            pool,
+            pool: self.pool.frame_copy(),
             name: self.name,
             heap: self.heap.frame_copy(),
             data_addr: self.data_addr,
-            imported,
+            imported: Baseline::default(),
             bufs: ReadBufs::default(),
             bodies: BodyIndex::default(),
             read_at: None,
@@ -2071,9 +2069,10 @@ mod frame_copy_tests {
         let mut copy = table.frame_copy();
         assert_eq!(copy.encode(), table.encode());
         assert_eq!(copy.dirty_slots(), vec![0, 1, 2]);
-        assert!(copy.imported.has(first.index()));
+        // A frame reads the copy and never scatters it: no merge baselines.
+        assert!(!copy.imported.has(first.index()));
         assert!(!copy.imported.has(removed.index()));
-        assert!(copy.imported.has(last.index()));
+        assert!(!copy.imported.has(last.index()));
         assert!(copy.graves.lock().unwrap().is_empty());
         assert!(copy.bufs.headers.is_empty());
         assert!(copy.bufs.words.is_empty());

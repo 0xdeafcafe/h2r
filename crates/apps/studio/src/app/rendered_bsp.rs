@@ -175,7 +175,7 @@ impl RenderedBsp {
 }
 
 /// Whether `p` is inside the bounds, with a margin.
-fn inside((min, max): ([f32; 3], [f32; 3]), p: [f32; 3]) -> bool {
+pub(crate) fn inside((min, max): ([f32; 3], [f32; 3]), p: [f32; 3]) -> bool {
     const SLACK: f32 = 0.5;
     (0..3).all(|k| p[k] >= min[k] - SLACK && p[k] <= max[k] + SLACK)
 }

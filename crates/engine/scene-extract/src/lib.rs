@@ -53,4 +53,4 @@ pub mod visibility;
 #[cfg(feature = "frame-step")]
 pub mod weather;
 
-pub use guest::{GuestRead, GuestWrite};
+pub use guest::{GuestRead, GuestWrite, read_words};

@@ -114,6 +114,8 @@ struct Fake {
     slow: u32,
     /// Raised by the first poll: a cancel that comes while a burst runs.
     cancel_on_poll: Option<std::sync::Arc<AtomicBool>>,
+    /// `sim.bsp.switch` fails.
+    refuse_bsp: bool,
 }
 
 impl Fake {
@@ -205,6 +207,8 @@ impl Game for Fake {
                 Ok(self.scrub())
             }
             "cinematic.restore" => Ok(json!({"stopped": [], "was_scrubbing": true})),
+            "sim.bsp.switch" if self.refuse_bsp => Err("sim.bsp.switch: no bsp 9".into()),
+            "sim.bsp.switch" => Ok(json!({"bsp": params["bsp"], "queued": true})),
             m => Err(format!("{m}: not invented")),
         }
     }
@@ -396,7 +400,7 @@ fn a_busy_start_leaves_no_scrub_and_nothing_to_put_back() {
     let (mut g, mut s) = (Fake::held(), session());
     g.busy_saves.insert(0);
     let e = s.seek(&mut g, "intro", 100).unwrap_err();
-    assert!(e.contains("start") && e.contains("try again"), "{e}");
+    assert!(e.contains("could not save its state") && e.contains("Seek again"), "{e}");
     assert!(!s.active(), "no baseline: the scrub never began");
     assert!(g.calls.iter().all(|(m, _)| m != "cinematic.seek"), "{:?}", g.names());
     // Stop with no baseline neither loads nor claims a put back.
@@ -575,4 +579,41 @@ fn play_or_stop_makes_what_was_asked_stale_and_a_restore_goes_first() {
     }
     assert!(seen.iter().any(|d| d.restore), "the restore ran after the seek ended");
     assert!(seen.iter().filter(|d| !d.restore).all(|d| d.out.is_err()));
+}
+
+/// A scene that plays in another BSP has the game switch to it once the
+/// start is saved, before the first burst: the burst's ticks take the
+/// switch. A game that will not switch runs nothing and keeps no start.
+#[test]
+fn a_scene_in_another_bsp_switches_after_the_start_is_saved() {
+    let (mut g, mut s) = (Fake::held(), session());
+    s.bsp = Some(2);
+    s.seek(&mut g, "intro", 100).unwrap();
+    assert_eq!(g.names(), ["sim.mount", "state.save 0", "sim.bsp.switch", "seek 0..100", "poll"]);
+    assert_eq!(g.calls[2].1, json!({"bsp": 2, "queue": true}));
+    // The next seek of the same scene does not switch again.
+    g.calls.clear();
+    s.seek(&mut g, "intro", 120).unwrap();
+    assert!(g.names().iter().all(|n| n != "sim.bsp.switch"), "{:?}", g.names());
+
+    let (mut g, mut s) = (Fake::held(), session());
+    s.bsp = Some(9);
+    g.refuse_bsp = true;
+    let e = s.seek(&mut g, "intro", 100).unwrap_err();
+    assert!(e.contains("BSP 9") && e.contains("seek again") && e.contains("no bsp 9"), "{e}");
+    assert!(!s.active(), "no start is kept");
+    assert!(g.calls.iter().all(|(m, _)| m != "cinematic.seek"), "{:?}", g.names());
+    assert!(g.saved.is_empty(), "the start was dropped");
+}
+
+/// Studio's play from the playhead: the game lands there, then runs on.
+#[test]
+fn a_play_from_the_playhead_lands_and_then_runs() {
+    let (mut g, mut s) = (Fake::held(), session());
+    let r = s.run_from(&mut g, &bind(1), "intro", 60).unwrap();
+    assert_eq!(g.names(), ["sim.mount", "state.save 0", "seek 0..60", "poll", "cinematic.pause"]);
+    assert_eq!(g.calls[4].1, json!({"on": false}));
+    assert_eq!(r.tick, 60);
+    assert!(!r.held, "the game runs");
+    assert!(g.mounted);
 }

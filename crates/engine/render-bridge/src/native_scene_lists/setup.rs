@@ -124,9 +124,8 @@ fn reset_records(m: &mut Staged<'_>) -> Result<()> {
     for count in [records::COUNT, records::MAIN_COUNT, records::ATTACHMENT_COUNT, records::GROUP_COUNT] {
         m.set_u32(count, 0)?;
     }
-    for word in 0..records::GROUPS * records::GROUP_ROW / 4 {
-        m.set_u32(records::GROUP_DATA + word * 4, 0)?;
-    }
+    // The rows in one write: the same zeros the word stores would leave.
+    m.write(records::GROUP_DATA, &[0; (records::GROUPS * records::GROUP_ROW) as usize])?;
     Ok(())
 }
 

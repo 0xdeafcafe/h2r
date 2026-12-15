@@ -207,7 +207,7 @@ fn the_overlay_reads_its_writes_over_the_guest_byte_for_byte() {
     for i in 0..0x40 {
         base.set_u8(0x1000 + i, i as u8).unwrap();
     }
-    let mut o = Overlay { base: &base, writes: BTreeMap::new() };
+    let mut o = Overlay::new(&base);
     o.set_u32(0x1004, 0xaabb_ccdd).unwrap();
     o.set_u8(0x1011, 0xee).unwrap();
     o.set_u16(0x103e, 0x1234).unwrap();
@@ -216,7 +216,7 @@ fn the_overlay_reads_its_writes_over_the_guest_byte_for_byte() {
     assert!(o.set_u32(0x103e, 0).is_err());
     assert_eq!(o.writes.len(), 7, "the faulting store wrote nothing");
     let mut expect = base.bytes.clone();
-    for (&at, &b) in &o.writes {
+    for (at, b) in o.writes.iter() {
         expect[(at - 0x1000) as usize] = b;
     }
     for start in 0..0x40u32 {
