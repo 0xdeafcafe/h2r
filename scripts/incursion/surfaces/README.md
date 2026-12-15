@@ -74,7 +74,21 @@ Run `bash scripts/incursion/surfaces/normalize-test.sh` to check exact path matc
 
 The split holds out whole maps within the selected game. The baseline uses the same training maps. The report counts unknown faction rows separately and omits them from the fit. Read `support` before using a profile. Only `trained` cells have predictions. A `holdout_only` or `absent` cell receives no prediction and contributes no score. The counts under `coverage` distinguish direct setting evidence from ambiguous mass. A null `test_game` means there was no supported holdout. With no eligible data the report has `available: false` and contains no model or predictions.
 
-For `-game halo2`, missions that share or may share floor geometry stay together. The linked pairs are `01a_tutorial` and `01b_spacestation`, `05a_deltaapproach` and `05b_deltatowers`, `06a_sentinelwalls` and `06b_floodzone`, and `07a_highcharity` and `07b_forerunnership`. Each other map forms its own unit. The report lists `split_units` in order of their first member in the seeded map ordering. With two or more units the first fifth, rounded up, goes into the holdout. Area totals, training weights and errors remain per map and setting for each faction.
+For `-game halo2 -mode sp`, shared locations and material libraries motivate
+the same conservative holdout groups as the [route trainer](../space/composition/README.md).
+
+| Family | Members |
+|---|---|
+| Cairo | `01a_tutorial`, `01b_spacestation` |
+| Mombasa | `03a_oldmombasa`, `03b_newmombasa` |
+| Gas mine | `04a_gasgiant`, `04b_floodlab` |
+| Delta | `05a_deltaapproach`, `05b_deltatowers` |
+| Sentinel wall | `06a_sentinelwalls`, `06b_floodzone` |
+| High Charity | `00a_introduction`, `07a_highcharity`, `07b_forerunnership` |
+| Control room | `08a_deltacliffs`, `08b_deltacontrol` |
+
+With `-game halo2` and no mode, only the 01, 05, 06 and 07 pairs stay
+together and the introduction remains independent. The report lists `split_units` in order of their first member in the seeded map ordering. With two or more units the first fifth, rounded up, goes into the holdout. Area totals, training weights and errors remain per map and setting for each faction.
 
 ## Replay the mixed-source study
 

@@ -520,6 +520,16 @@ func splitUnits(game string, groups []string) [][]string {
 			}
 			if game == "halo2" {
 				id = "game/halo2/" + stem
+				switch stem {
+				case "03a_oldmombasa", "03b_newmombasa":
+					id = "03ab"
+				case "04a_gasgiant", "04b_floodlab":
+					id = "04ab"
+				case "00a_introduction":
+					id = "07ab"
+				case "08a_deltacliffs", "08b_deltacontrol":
+					id = "08ab"
+				}
 			}
 		}
 		if game == "halo2" {

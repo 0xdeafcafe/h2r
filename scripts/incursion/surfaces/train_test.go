@@ -281,6 +281,9 @@ func TestCampaignReturnsStayTogether(t *testing.T) {
 	for _, pair := range [][3]string{
 		{"halo1", "a10", "halo1_d40"}, {"halo1", "halo1_a50", "halo1_d20"}, {"halo1", "b40", "c40"},
 		{"halo2", "01a_tutorial", "01b_spacestation"}, {"halo2", "05a_deltaapproach", "05b_deltatowers"},
+		{"halo2", "03a_oldmombasa", "03b_newmombasa"}, {"halo2", "04a_gasgiant", "04b_floodlab"},
+		{"halo2", "00a_introduction", "07a_highcharity"}, {"halo2", "00a_introduction", "halo2_07b_forerunnership"},
+		{"halo2", "08a_deltacliffs", "08b_deltacontrol"},
 		{"halo3", "halo3_040_voi", "halo3_050_floodvoi"},
 	} {
 		game := pair[0]
@@ -291,6 +294,16 @@ func TestCampaignReturnsStayTogether(t *testing.T) {
 				t.Errorf("wrong split for %v %s: %v", pair, mode, units)
 			}
 		}
+	}
+}
+
+func TestLegacySurfaceHoldoutsKeepIndividualMissions(t *testing.T) {
+	var maps []string
+	for _, name := range []string{"00a_introduction", "07a_highcharity", "03a_oldmombasa", "03b_newmombasa", "04a_gasgiant", "04b_floodlab", "08a_deltacliffs", "08b_deltacontrol"} {
+		maps = append(maps, "game/halo2/"+name)
+	}
+	if len(splitUnits("halo2", maps)) != len(maps) {
+		t.Fatal("legacy holdouts changed")
 	}
 }
 
