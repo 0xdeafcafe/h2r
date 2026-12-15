@@ -11,6 +11,10 @@ sources:
   - {title: "Halo 3 (Xbox 360), incl. in-game terminals", author: "Bungie", date: "2007-09-25", url: ""}
   - {title: "The Art of Halo: Creating a Virtual World", author: "Eric S. Trautmann", date: "2004-11-09", url: "https://www.goodreads.com/book/show/136183.The_Art_of_Halo"}
   - {title: "Halo: Combat Evolved developer commentary (Halo 3 Legendary Edition bonus disc)", author: "Jason Jones, Joseph Staten, Marty O Donnell", date: "2007", url: "https://www.halopedia.org/Halo:_Combat_Evolved_developer_commentary"}
+  - {title: "The Art of Halo, mobile 93", author: "Eric S. Trautmann", date: "2004", url: "https://online.anyflip.com/fdzxs/esbz/files/mobile/93.webp"}
+  - {title: "The Art of Halo, mobile 94", author: "Eric S. Trautmann", date: "2004", url: "https://online.anyflip.com/fdzxs/esbz/files/mobile/94.webp"}
+  - {title: "The Art of Halo, mobile 95", author: "Eric S. Trautmann", date: "2004", url: "https://online.anyflip.com/fdzxs/esbz/files/mobile/95.webp"}
+  - {title: "The Art of Halo, mobile 96", author: "Eric S. Trautmann", date: "2004", url: "https://online.anyflip.com/fdzxs/esbz/files/mobile/96.webp"}
 ---
 
 # Forerunner architecture
@@ -28,16 +32,20 @@ Forerunner buildings are the series' most abstract spaces. They show up in three
 1. **The slab.** A thick flat plate used for floors, walls and bridges. Edges are crisp with a small chamfer.
 2. **The prism.** Triangular and hexagonal sections, used on pillars, braces and ceilings.
 3. **The ring.** Circular rims and rounded door frames repeat the shape of the installations themselves.
-4. **The taper.** Members that narrow toward one end, ending in a point or a light.
-5. **The notch.** A rectangular slot cut into a surface, filled with light or a glyph strip (see [[forerunner-glyphs]]).
+4. **The taper.** Members that narrow to a point or disappear into rock.
+5. **The notch.** A deep cut that holds shadow. A close view may reveal an inscription (see [[forerunner-glyphs]]).
 
 ## Composition rules
 
-- Symmetry is strong but not absolute: left and right match, but the centre line may carry a feature (a light strip, a channel) that breaks monotony.
-- Repetition happens in threes and fives. Bays come in odd counts so the middle one is the focus.
+- An intact hall may be symmetrical. At a ruin, let a slope cover one side or break one end of a span.
+- An odd run of bays can give an intact hall a clear centre. In the landscape leave enough of the rhythm to guess where the next bay lies.
 - Everything aligns to a coarse grid with bigger gaps than human buildings. Corridors are wide, doors tall.
 - Detail comes in layers: big shape, then a recessed panel, then a fine groove, then a glyph. Four steps at most.
-- Structures stand in landscapes, not on them. A plinth, a stair or a cut lifts them from the ground without blending in.
+- In *The Art of Halo*, cliff and slab overlap on mobile 93 and mobile 94. Trace the thickness of a tilted mass into the hillside. Mobile 95 concentrates ornament on a single face. Mobile 96 carries one stepped profile through a hall. In [[forerunner-buried-works|Incursion]], check that the shape survives without surface lines.
+
+## Starting proportions
+
+Try a small chamfer on a thick slab, a tall narrow opening and a platform about a fifth as deep as it is wide. A right-angled plan with braces at 30 or 60 degrees gives the frame a simple order before erosion or burial interrupts it.
 
 ## Landmark pieces
 
@@ -45,11 +53,6 @@ Doors (see [[shield-doors]]), bridges (see [[light-bridges]]), terminal pedestal
 
 ## Look
 
-- Edge profile: 2-4 cm chamfer on slabs, never a razor edge and never a large round.
-- Angles: 90 degrees for plans, 30 and 60 degrees for braces and tapers. Avoid 45 degree diagonals in plan.
-- Proportions: door about 1:4 width to height; corridor ceiling at least 5 m; platform thickness about one fifth of its width.
-- Trim: recessed panels 5-10 cm deep, groove widths in a 1:2:4 ladder.
-- Palette: stone #7B8594, shadow #3E4654, highlight edge #C4CAD4, cool light #52D6F4, warm inlay #D9A441.
-- Surface: broad smooth planes with a soft, almost waxy sheen; fine breakup only in grime.
-- Wear: dust in corners, mineral streaks beneath openings, faint pitting on horizontals.
-- Avoid: pipes, stairs with railings, visible hinges, Gothic arches, anything resembling [[covenant-overview|Covenant]] curves.
+- Shape the ruin as a few thick slabs or tapers. Let rock interrupt one side of its silhouette.
+- Carry a stepped cut through the wall and soffit. Leave most faces plain.
+- Use shadow in joints. No glowing edges, exposed pipes or bright panel grids.

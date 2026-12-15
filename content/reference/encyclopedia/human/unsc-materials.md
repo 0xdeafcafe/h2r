@@ -8,6 +8,11 @@ cards: []
 sources:
   - {title: "The Halo Effect (shader pipeline with Shi Kai Wang)", author: "Martin McEachern, Computer Graphics World", date: "2005-01", url: "https://www.cgw.com/Publications/CGW/2005/Volume-28-Issue-1-Jan-2005-/The-Halo-Effect.aspx"}
   - {title: "Halo 2 and Halo 3 in-game assets", author: "Bungie", date: "2004-2007", url: ""}
+  - {title: "The Art of Halo, mobile 90", author: "Eric S. Trautmann", date: "2004", url: "https://online.anyflip.com/fdzxs/esbz/files/mobile/90.webp"}
+  - {title: "The Art of Halo, mobile 104", author: "Eric S. Trautmann", date: "2004", url: "https://online.anyflip.com/fdzxs/esbz/files/mobile/104.webp"}
+  - {title: "The Art of Halo, mobile 107", author: "Eric S. Trautmann", date: "2004", url: "https://online.anyflip.com/fdzxs/esbz/files/mobile/107.webp"}
+  - {title: "The Art of Halo, mobile 108", author: "Eric S. Trautmann", date: "2004", url: "https://online.anyflip.com/fdzxs/esbz/files/mobile/108.webp"}
+  - {title: "The Art of Halo, mobile 135", author: "Eric S. Trautmann", date: "2004", url: "https://online.anyflip.com/fdzxs/esbz/files/mobile/135.webp"}
 ---
 # UNSC materials and surface finish
 
@@ -25,6 +30,12 @@ Human gear uses *ordinary materials in uncommon quantities*. The Bungie-era look
 | Canvas and fabric | Marine uniforms, tarps | Olive or khaki with a visible weave. |
 | Safety paint | Hazard stripes, stencils | Yellow and black, white, red. |
 
+## Field finish
+
+*The Art of Halo* shows green-grey ship panels on mobile 90, tan city blocks on mobile 104, stained plaster on mobile 107 and khaki plating with hazard paint on mobile 108. The olive vehicle on mobile 135 supplies the starting colour for Incursion. Extending it to walls, roofs and cases is an original field treatment. Keep civil concrete and pale ship panels available for their own settings.
+
+Use the same dull green across a replacement plate and the wall it repairs. Give the newer plate a cleaner lower edge. From across the yard the building should read green even when its trim is hidden. Close up, a scuffed latch should tell you where a hand goes. See [[unsc-signage]] and [[unsc-architecture]].
+
 ## Surface behaviour
 
 - Normal-mapped detail does bolts, seams and rivets; large forms stay simple.
@@ -33,12 +44,6 @@ Human gear uses *ordinary materials in uncommon quantities*. The Bungie-era look
 
 ## Look
 
-**Original suggestions**, based on the games' finishes.
-
-- **Palette**: olive drab #5B5F45, tan #A89B7A, gunmetal #3A3F44, steel #6B737A, bone white #D8D4C6, warning yellow #E0B31C, signal red #B3262B, hazard black #1A1B1D.
-- **Gloss**: paint is satin (roughness about 0.5), bare metal about 0.3, rubber about 0.7.
-- **Wear**: chipping at edges and corners, rust streaks below fasteners, soot near exhausts, handprints around hatches, faded stencils.
-- **Layering**: base paint, then stencils, then dirt, then edge wear, in that order.
-- **Avoid**: chrome, pure black, mirror gloss, neon trim and any iridescence, which belong to the [[covenant-overview|Covenant]] or [[forerunner-overview|Forerunner]] looks.
-
-See [[unsc-signage]] for the markings placed on these finishes and [[unsc-architecture]] for where they are used.
+- Use matte olive drab #5B5F45 across Incursion field panels, with gunmetal braces and pale grey inserts.
+- Wear paint off grips, streak below bolts and darken the base with dirt.
+- Wear down off-white stencils and yellow-black hazard paint. No gloss, teal bands or glowing marks.

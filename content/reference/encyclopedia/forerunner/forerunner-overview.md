@@ -10,6 +10,8 @@ sources:
   - {title: "Halo 2 (Xbox)", author: "Bungie", date: "2004-11-09", url: ""}
   - {title: "Halo 3 (Xbox 360), incl. in-game terminals", author: "Bungie", date: "2007-09-25", url: ""}
   - {title: "The Art of Halo: Creating a Virtual World", author: "Eric S. Trautmann", date: "2004-11-09", url: "https://www.goodreads.com/book/show/136183.The_Art_of_Halo"}
+  - {title: "The Art of Halo, mobile 78", author: "Eric S. Trautmann", date: "2004", url: "https://online.anyflip.com/fdzxs/esbz/files/mobile/78.webp"}
+  - {title: "The Art of Halo, mobile 87", author: "Eric S. Trautmann", date: "2004", url: "https://online.anyflip.com/fdzxs/esbz/files/mobile/87.webp"}
 ---
 
 # The Forerunners: an overview
@@ -24,7 +26,7 @@ To the Covenant they are gods. The [[prophets]] built an entire religion, the Gr
 
 1. **Quiet power.** Forerunner spaces are enormous, calm and mostly empty. Nothing shouts. Machinery hums behind walls and you rarely see it working.
 2. **Geometry over decoration.** Forms come from a short list of shapes (see [[forerunner-architecture]]) repeated at very different scales, rather than from ornament added on top.
-3. **Light as the active ingredient.** Surfaces are calm and metallic; the energy is in the light, which is cool and thin and often comes from inside the form (see [[forerunner-lighting]]).
+3. **Light and activity.** In *The Art of Halo*, the spire on mobile 78 stands in daylight without visible lights. A beam dominates the generator on mobile 87. The mass around it stays quiet (see [[forerunner-lighting]]).
 
 ## What they left behind
 
@@ -44,8 +46,6 @@ Human design in the games is industrial and worn (see [[unsc-overview]]); [[cove
 
 ## Look
 
-- Silhouettes are simple: slabs, prisms, rings, arches, and long tapered members. No visible rivets, hatches or hoses.
-- Palette: cool slate and silver neutrals (#8E96A3, #5C6573, #C9CED6) with a narrow band of accent light in cyan (#52D6F4) and warm gold (#D9A441). Keep saturation low everywhere except the light.
-- Scale is generous: openings several times human height, long unbroken planes, deep voids (see [[forerunner-scale]]).
-- Wear is age, not battle: dust, mineral staining, slow erosion at edges. Never scorch marks unless a fight just happened.
-- Avoid: human labels and signage, Covenant purple and glossy violet, organic curves with ribs (that reads as [[flood]]), cluttered greebling.
+- Let enormous weathered slabs emerge from the land. Conceal their purpose and extent.
+- Keep stone and metal matte, muted and unlit. Reserve light for a working device.
+- Show age in mineral streaks and buried edges. Keep labels and hoses off the ruin.

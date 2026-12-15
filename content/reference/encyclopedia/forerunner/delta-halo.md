@@ -33,7 +33,7 @@ The Quarantine Zone is the part of the ring built to contain the parasite. It is
 ## Look
 
 - Stone: lavender-grey #8A8CA8, ivory #D8D2C0, gold #D9A441.
-- Interior light: cyan strips #52D6F4, deep indigo ambient #2B2F4A.
+- Let openings light the tiers. Keep indigo shadows between them. Confine any cold light to a working control.
 - Exterior: green #5E7B4A, mist #C7D3DA, sky #A7C2E0 with a bright arc.
 - Water: green-blue #3C6E6A with a high-contrast light edge.
 - Features: tiered terraces, columned halls, great ringed windows, bridges over deep wells.

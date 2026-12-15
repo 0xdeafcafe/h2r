@@ -46,6 +46,6 @@ The rings give the series its signature view: a landscape that curves up and awa
 - Sky: the ring arc as a thin lighter band, #B7CBE3 to #E8F0F8, with haze that thickens toward the horizon.
 - Ground: green and tan, with Forerunner stone breaking through (see [[forerunner-terrain]]).
 - Ring surface: pale, fine-grained, the same palette as [[forerunner-materials]].
-- Interior lighting: warm daylight, cool bounce; deep control rooms in cyan.
+- Bring daylight into the hall and let cool bounce reach the floor. Localise any glow to the active console.
 - Scale cues: always place one huge object (a tower, a ring segment) far away, with haze, for distance.
 - Avoid: a flat sky, stars at noon, a ring segment drawn as a solid line, and any text on the surface.
