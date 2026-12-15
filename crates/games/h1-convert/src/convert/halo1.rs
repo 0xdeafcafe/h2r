@@ -1354,8 +1354,8 @@ pub type PlacedSphere = (String, [f32; 3], [f32; 3], f32);
 /// volume search at its bounding radius (`0x000bf510`,
 /// [`crate::collision::sphere_walk`]), summed against `max` (the import
 /// passes [`crate::collision::MAX_PLACEMENT_SURFACE_TESTS`]).
-pub fn check_placement_searches(
-    bsp: &tags::collision::Bsp,
+pub fn check_placement_searches<T: crate::collision::Tree + ?Sized>(
+    bsp: &T,
     spheres: &[PlacedSphere],
     max: usize,
 ) -> std::result::Result<(), (String, String)> {
