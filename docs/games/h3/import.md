@@ -395,7 +395,7 @@ h2 import halo3 [iso] [--map NAME]... [--data DIR] [--h3x DIR]... [--no-h3x] [--
 | errors | `<store>/halo3/errors.txt` records each conversion error by level, tag key and converter version. This includes unresolved placements, failed exports and failed writes. Optional omissions and approximations stay in the loss report. An unreadable map leaves the other maps free to import. The explicit command exits with a nonzero status for a failed listing, failed map or unresolved tag error, including shared cast errors and cached diagnostics. It finishes independent maps and keeps usable output. A registered scenario can still have conversion errors. Automatic preparation marks a map with unresolved tag errors as failed, including when the store returns a cached report. The workspace retries that map on a new input or converter key or with `--force`. Shared cast errors appear once in the import summary without failing unrelated map units. |
 | error lifetime | A change to a part that converts every map whole ([Converter parts](#converter-parts)) or `--force` drops unversioned and older errors, including those on maps outside the request, and any refusals left without a cause. A level retains its errors until its next conversion. A shared character export replaces its own diagnostics on refresh. Writing or reusing the same tag key from a different source cannot clear either report. |
 | left out | `import.log` and `--verbose` name each omitted bitmap and explain [empty resource rows and arrays](bitmaps.md#empty-resource-rows) |
-| rerun | A map whose SHA-256 is in `halo3/sources.txt` and whose parts line in `halo3/parts` matches every part of the version text (`halo3/converter`), and whose texture pack is on disk (`<data>/materials/<map>-bsp0/textures.h2tp`, `h3_store_import::packs_present`), is skipped; a map whose `materials/` folder was removed converts whole again, and the start import counts it stale; one whose HUD or strings part alone changed runs that step alone; any other change converts it whole ([Converter parts](#converter-parts)). `--force` converts again and every unchanged key is reused. A run records the version text as it starts and each map's parts line as its receipt is written, so a run stopped part way keeps the maps it finished |
+| rerun | A map whose SHA-256 is in `halo3/sources.txt` and whose parts line in `halo3/parts` matches every part of the version text (`halo3/converter`), and whose texture pack is on disk (`<data>/materials/<map>-bsp0/textures.h2tp`, `h3_store_import::packs_present`), is skipped; a multiplayer map whose `materials/` folder was removed rebuilds its packs alone from its recorded job inputs ([Packs alone](#packs-alone)), and the start import counts it stale; one whose HUD or strings part alone changed runs that step alone; any other change converts it whole ([Converter parts](#converter-parts)). `--force` converts again and every unchanged key is reused. A run records the version text as it starts and each map's parts line as its receipt is written, so a run stopped part way keeps the maps it finished |
 | superseded versions | after the store's last commit, the variants no level and no current index line names and the temporary files of stopped writes go ([asset-store.md](../h1/asset-store.md), "Sweeping old variants") |
 | output | Progress per map, unresolved errors and total time. See [Console and log](#console-and-log). |
 
@@ -426,7 +426,7 @@ Per map, `import.log` has `string lists N (R English rows)`, then each vehicle p
 | console, per map | Elapsed time, new and reused tags, and the error count. The importer prints each distinct conversion error and refusal once per run, after the map that first meets it. The start import converts one map per batch and the batches share one console memory (`Console`, cloned into each `import_with`), so a later map's line counts the errors an earlier map listed (`docks: 16.6 s, new 120, reused 40, 5 error(s) (4 already listed); tags converted`) and its details print only the new ones. Menu-data notes that differ only by the map's name (a DLC map's `.mapinfo` is not on the disc) print once. A shared cast source already exported prints nothing. `import.log` and `errors.txt` keep every error of every map. A scenario with a level entry and failed tag conversions is installed: its line says `level registered` with the error count, and it is not converted again until the converter changes. A refused scenario gives the reason it could not register. Failed report writes and the path to outstanding errors remain visible. |
 | `<data>/tags/halo3/import.log` | everything of the run, map by map under `== <stem> ==`: the summary line, each error, left-out bitmap, sound note, the lightmap and pack lines, the sandbox rows, the HUD and strings lines, the HUD and structure losses, the unmapped entries. A run replaces the file |
 | `--verbose` | Also prints per-map details including repeated notes, the [loss summary and full list](#losses), and phase timings |
-| timing | The console shows total elapsed time. `import.log` also records phase timings including wall time and summed thread time for lightmaps and texture packs. |
+| timing | The console shows total elapsed time. `import.log` also records phase timings: the jobs' wall time from the first job's start, the part of it left after the tags, the cast and the glyphs, and the summed thread time of water packs (packs alone), lightmap bundles and texture packs |
 
 ### Speed
 
@@ -438,7 +438,7 @@ Per map, `import.log` has `string lists N (R English rows)`, then each vehicle p
 | placed objects, skies and library | Up to four workers share the resource index and cached pages. The same queue as Halo 1 commits results in source order, with placements first. When a shared model needs a different collision layout, the writer rebuilds that chain with its own tag keys. |
 | structure BSPs | Single structures use the open map. For larger scenarios the shared Halo 1 and Halo 3 import queue runs up to four workers, each with an independent disc reader and a common resource index. The importer writes tags, water packs, variants and losses in scenario order. |
 | consecutive texture packs | `textures::BspPacks` moves decoded mip buffers between successive structures of one map when bitmap path, frame index and layout match. Each structure has its own checksum, material list and diagnostics. Failed reads are retried |
-| lightmap bundles and texture packs | alongside shared character and glyph export, one job per map on up to 4 threads (`h3_store_import::run_jobs`): each job opens the map's set again and writes only its own files under `<data>/lightmaps` and `<data>/materials`, and pixels to the store's raw files, which the maps share ("Texture packs share their pixels"); their errors are recorded in the store afterwards, in map order |
+| lightmap bundles and texture packs | one job per map on a pool of up to 8 threads, no more than one per core (`JOB_WORKERS`, `h3_store_import::run_job`, `h1_import::workers::pool`), each started as its map's tags are done, so it runs alongside the next maps' tags, the shared characters and the glyph export: each job opens the map's set again and writes only its own files under `<data>/lightmaps` and `<data>/materials`, and pixels to the store's raw files, which the maps share ("Texture packs share their pixels"); their errors are recorded in the store afterwards, in map order |
 | shared campaign characters | The cast index selects a source for each role by tag path. Shared diagnostics appear under `shared-<source>` and count towards the error total without adding a level or changing a requested map’s counts. A source exported in this pass reuses its own bitmap writes and successful sound keys. Its bitmap and sound errors are retained under both scopes and counted once when the source map is requested. A cached selection that omits that map still reports the shared errors. Skipped, incomplete and unselected sources read their own resources. The timing summary counts the cast step separately. A source exported with no error under a version whose `h3`, `level`, `bitmaps`, `sounds` and `cast` parts are this one's (`h3_store_parts::cast_current`), from a map of the same SHA-256 for the same roles, is not exported again (`<store>/halo3/cast`, `CastReceipts`, written after the store commits; `--force` exports it again). |
 | bitmaps | the import thread reads each tag and inflates its pages in tag order (`h3_assets::store::read_bitmap`); one worker per core untiles and converts (`ReadBitmap::convert`); the import thread puts each in tag order, so pages kept, variants and outcomes are those of a serial run |
 | particle gradients | a `prt3` palette gradient is read once per map set (`MapSet::sprites`, `h3_convert::particles::palette_texels`): its bitmap sits on a page of up to 60 MB, and a level's weapons, vehicles and effects name the same few gradients again and again |
@@ -447,7 +447,7 @@ Per map, `import.log` has `string lists N (R English rows)`, then each vehicle p
 
 A bitmap's reuse in the store is decided from the bytes it converts to. Within one import only a bitmap known to be identical in every map (a shared default bitmap) skips the decode; across imports of the same disc the bitmap memo serves each map's bitmaps.
 
-Lightmap and texture pack wall time overlaps the shared character step. The importer waits for both before recording completed campaign sources.
+The jobs' wall time overlaps the tags of the maps after theirs and the shared character step. The importer waits for every job, then records each completed source in map order (`finish_deferred`), so the receipts, the store's error lines and the reports are those of a run that built the jobs after the tags.
 
 ### Converter parts
 
@@ -470,6 +470,7 @@ A change that touches two parts raises both. A HUD change that alters which HUDs
 |---|---|
 | `<store>/halo3/converter` | the version text, every part in table order: `h3.262 structure.262 level.262 bitmaps.1 sounds.1 hud.262 strings.262 cast.262`. The `halo3` package's stamp keys on the same text |
 | `<store>/halo3/parts` | per map, the version text its output was made under: `<stem><TAB><text>`, written as the map's receipt is |
+| `<store>/halo3/jobs` | per multiplayer map, what its packs read beyond the map set: `<stem><TAB><BSP count><TAB><render method>…`, written as the map's receipt is ([Packs alone](#packs-alone)) |
 
 A part missing from a text reads as the `h3` number (`bitmaps` and `sounds` as their current versions), so a store recorded as `h3.262` reads as every part at 262 and converts nothing. A recorded map with no line takes the store's text from before the run, written at once.
 
@@ -478,8 +479,29 @@ A part missing from a text reads as the `h3` number (`bitmaps` and `sounds` as t
 | every part the same | skipped |
 | only `hud` or `strings` differ | those steps run alone (`h3_store_import::refresh`): their tags are put, and the level entry is written again with the variants they gave in place of those it named for the same keys (`Store::log_puts`), its closure checked by `Store::add_level`. The structures, the level step, the bundles and the packs are left alone. A refused entry keeps the old one and fails the map; its line stays, so the next import tries again |
 | any other part differs, no line, `--force`, or the store lacks the global materials sheet | converted whole |
+| skipped or steps alone, but its texture pack gone: a multiplayer map with a `jobs` line | its packs rebuilt, with those steps ([Packs alone](#packs-alone)) |
+| skipped or steps alone, but its texture pack gone: a campaign level, or no `jobs` line | converted whole |
 
 A `cast` change alone redoes no map: the cast receipts (`<store>/halo3/cast`) are current while the parts the cast reads match. A refreshed map keeps its losses in `losses.txt` and its earlier errors in `errors.txt`; an error the new step no longer makes stays until the map converts whole. Tested by `h3_store_parts_tests.rs` and `the_put_log_names_stored_and_reused_keys_until_taken`. Where an unchanged map's time went before the parts: [2026-12-15 timing](notes/2026-12-15-unchanged-reconvert-timing.md).
+
+### Packs alone
+
+A map's files under `<data>/materials/<stem>-bsp<N>/` (`textures.h2tp`, `water.h2wp`) and `<data>/lightmaps/<stem>-bsp<N>/` are no tags: removing `materials/` leaves every tag and receipt current. Such a multiplayer map rebuilds them without converting a tag (`h3_store_parts::PACKS`, `h3_store_import::refresh`).
+
+| Input | From |
+|---|---|
+| the map set and the disc-wide bitmap index | the disc, opened as for any map (`indexed_set`) |
+| its BSP count and its placed objects' render methods (`LevelStep::object_methods`), which the texture packs add to each BSP's materials | `<store>/halo3/jobs` (`h3_store_parts::JobInputs`): the level step's result, recorded when the map's whole conversion wrote its receipt. The map set alone does not give the methods without the level step |
+| each BSP's water surfaces and checksum | the structure converted again on the job's worker (`structure::convert`, `water_packs`), no tag put |
+
+| Step | What happens |
+|---|---|
+| decide | `h3_store_parts::without_packs`: with a `jobs` line, `Redo::Nothing` becomes `Steps(["packs"])` and `Steps(s)` gains `packs`; a campaign level (its opening and zone packs are the level step's) or a map with no line converts whole |
+| run | `refresh` runs the HUD and strings steps if named, then hands the pool a job with `water` set: water packs, lightmap bundles, texture packs, the same functions and inputs as the whole conversion's, so the files come out with the same bytes |
+| receipts | none written: they are current. A job that fails leaves the pack missing, so the next import tries again |
+| console | `<stem>: packs converted again, the rest current (<seconds>)`, said before the job runs; the pack lines are in `import.log` |
+
+Tested by `a_map_whose_packs_are_gone_rebuilds_them_alone_when_its_job_inputs_are_recorded`, `job_inputs_write_through_and_read_back_with_and_without_object_methods` and, on the disc, `disc_guardian_imports_into_a_temp_store` (the rebuilt files equal the whole conversion's byte for byte). Timings: [2026-12-15 note](notes/2026-12-15-materials-removed-import-timing.md).
 
 ### Sound and bitmap memos
 
