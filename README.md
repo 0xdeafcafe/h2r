@@ -216,7 +216,7 @@ Run `h2 studio`. From a checkout, `cargo h2 studio` builds the editor beside `h2
 cargo h2 studio
 ```
 
-To install both into `~/.cargo/bin`, run `cargo h2 update` once in the checkout. After that, `h2 update --pull` keeps both current, building them in one go so the crates they share compile once. With [just](https://github.com/casey/just): `just update` (the same), `just install-studio` (a full release build of both) or `just install` (`h2` alone).
+To install both into `~/.cargo/bin`, run `just update` once in the checkout (`cargo h2 update` works too, but compiles the shared crates twice). After that, `h2 update --pull` keeps both current, building them in one go so the crates they share compile once. With [just](https://github.com/casey/just): `just update` (the same), `just install-studio` (a full release build of both) or `just install` (`h2` alone).
 
 On a Mac the update also writes `~/Applications/ick.app`, which runs the installed `h2 studio`, so Studio can stay in the Dock. Add it to the Dock once with `h2 update --app-only --dock` (or `just mac-studio-dock`); later updates replace the app in place and keep the tile ([ick in the Dock](docs/apps/cli/building.md#ick-in-the-dock)).
 

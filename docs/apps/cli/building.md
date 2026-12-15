@@ -244,7 +244,7 @@ then stops with "Studio is missing beside". The offline tools install on
 their own:
 
 ```sh
-cargo h2 update               # the first time; then h2 update
+just update                   # the first time; then h2 update
 cargo install --locked --path crates/apps/h2-tools
 ```
 
@@ -286,7 +286,7 @@ to run and installed, doing only what changed
 `cargo install --path crates/apps/cli`: it builds in the checkout's own
 target folder, so only what changed recompiles, and installs `h2studio`
 beside `h2`. Run it from the `h2` you already have; the first time, run
-`cargo h2 update` in the checkout.
+`just update` in the checkout (or `cargo build --profile play -p cli -p studio --bin h2 --bin h2studio`, then `target/play/h2 update`). Plain `cargo h2 update` works but builds the shared crates twice: once for `h2` alone with cli's features, then again for both with Studio's added.
 
 ```sh
 h2 update --pull              # pull, build what changed, update the image
