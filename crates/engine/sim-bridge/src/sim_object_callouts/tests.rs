@@ -1,4 +1,4 @@
-//! The twelve typed entries against their lifted bodies (`crate::lifted_diff`;
+//! The thirteen typed entries against their lifted bodies (`crate::lifted_diff`;
 //! needs `H2_XBE`, else each differential passes without running), over
 //! seeded worlds. Every guest callee is a stub on both sides, the type
 //! slots and the collector's passes at addresses the world's tables name;
@@ -108,6 +108,10 @@ fn collect_fn(cx: Cx) -> EntryFuture {
 
 fn gate_fn(cx: Cx) -> EntryFuture {
     Box::pin(collect_gate_entry(cx))
+}
+
+fn gather_fn(cx: Cx) -> EntryFuture {
+    Box::pin(collect_gather_entry(cx))
 }
 
 fn visit_fn(cx: Cx) -> EntryFuture {
@@ -450,6 +454,104 @@ fn the_typed_collect_gate_matches_bf1c0() {
         }] += 1;
     }
     assert!(reached.iter().all(|&n| n > 10), "the cases reach every mode and answer ({reached:?})");
+}
+
+const GLOBALS: u32 = 0x0060_d000;
+const SCRATCH: u32 = 0x0060_e000;
+const LONG_DATA: u32 = 0x0062_0000;
+const LONG_BODIES: u32 = 0x0063_0000;
+const LONG_SCRATCH: u32 = 0x0061_0000;
+
+/// `bf240` over the world's eight slots: a root list of up to eight in
+/// any order, each with or without a parent (`+14`) and a `+d4`, on a
+/// client or not (the game globals' byte `+c`).
+#[test]
+fn the_typed_collect_gather_matches_bf240() {
+    let mut r = Rng::new(0x000b_f240);
+    // An empty list, none gathered, some, all.
+    let mut reached = [0usize; 4];
+    for case_no in 0..1500 {
+        let mut w = world();
+        put(&mut w, PHASE_STATE, STATE);
+        put(&mut w, object_callouts::GAME_GLOBALS, GLOBALS);
+        let client = r.pick(&[0, 2, 4, 4]) == 4;
+        put8(&mut w, GLOBALS + 0xc, if client { 4 } else { r.pick(&[0, 2]) as u8 });
+        let mut order: Vec<u32> = (0..8).collect();
+        for i in (1..8).rev() {
+            order.swap(i, (r.next() % (i as u32 + 1)) as usize);
+        }
+        let len = r.pick(&[0, 1, 2, 3, 5, 8]) as usize;
+        put(&mut w, STATE + 8, if len == 0 { NONE } else { handle(order[0]) });
+        let mut gathered = 0;
+        for (i, &slot) in order.iter().enumerate().take(len) {
+            let b = body(slot);
+            let parented = r.next() % 3 == 0;
+            let owned = r.next() % 3 == 0;
+            gathered += usize::from(!parented && !(client && owned));
+            put(&mut w, b + 0x14, if parented { handle(order[(i + 1) % 8]) } else { NONE });
+            put(&mut w, b + 0xd4, if owned { r.next() & 0xff } else { NONE });
+            put(&mut w, b + 0x1c, if i + 1 < len { handle(order[i + 1]) } else { NONE });
+        }
+        junk(&mut w, SCRATCH, 0x28, &mut r);
+        let stack = [r.pick(&[0, 1, 2, 3]), SCRATCH, r.pick(&[0x2800, 0, NONE])];
+        let case = Case {
+            point: points::OBJECTS_COLLECT_GATHER.base,
+            writes: &w,
+            regs: regs(),
+            stack: &stack,
+            stubs: &[],
+            watch: &[(SCRATCH, 0x28), (STATE, 0x10), (STACK + 4, 12)],
+        };
+        let name = format!("bf240 case {case_no}");
+        let (ret, calls) = typed(&name, &case, &gather_fn);
+        assert!(calls.is_empty(), "{name}: the gather calls nothing");
+        assert_eq!(ret.pop, 12, "{name}: ret c");
+        check_balanced(&name, &case, &gather_fn, u32::MAX);
+        reached[match (len, gathered) {
+            (0, _) => 0,
+            (_, 0) => 1,
+            (l, g) if g < l => 2,
+            _ => 3,
+        }] += 1;
+    }
+    assert!(reached.iter().all(|&n| n > 30), "the cases reach every path ({reached:?})");
+}
+
+/// `bf240` over a list longer than retail's `800`: both stop at `800`
+/// handles, with `eax` the last body read.
+#[test]
+fn the_typed_collect_gather_stops_at_retails_800() {
+    let mut r = Rng::new(0x000b_f272);
+    for case_no in 0..6 {
+        let mut w = Writes::new();
+        let roots = r.pick(&[0x7ff, 0x800, 0x801, 0x808]);
+        put(&mut w, points::OBJECTS.base, ARRAY);
+        put(&mut w, ARRAY + DATA, LONG_DATA);
+        put(&mut w, PHASE_STATE, STATE);
+        put(&mut w, STATE + 8, handle(0));
+        put(&mut w, object_callouts::GAME_GLOBALS, GLOBALS);
+        put8(&mut w, GLOBALS + 0xc, 0);
+        for slot in 0..roots {
+            let b = LONG_BODIES + slot * 0x100;
+            put(&mut w, LONG_DATA + slot * 12 + 8, b);
+            put(&mut w, b + 0x14, NONE);
+            put(&mut w, b + 0x1c, if slot + 1 < roots { handle(slot + 1) } else { NONE });
+        }
+        junk(&mut w, LONG_SCRATCH, 0x2010, &mut r);
+        let stack = [3, LONG_SCRATCH, 0x2800];
+        let case = Case {
+            point: points::OBJECTS_COLLECT_GATHER.base,
+            writes: &w,
+            regs: regs(),
+            stack: &stack,
+            stubs: &[],
+            watch: &[(LONG_SCRATCH, 0x2010)],
+        };
+        let name = format!("bf240 long case {case_no}");
+        let (ret, _) = typed(&name, &case, &gather_fn);
+        assert_eq!(ret.eax, LONG_BODIES + (roots.min(0x800) - 1) * 0x100, "{name}: the last body read");
+        check_balanced(&name, &case, &gather_fn, u32::MAX);
+    }
 }
 
 /// One reference list of the visit's world: its array header, records

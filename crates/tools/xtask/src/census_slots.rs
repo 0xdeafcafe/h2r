@@ -8,6 +8,7 @@
 //! cargo xtask census-slots --md census.md           # and a markdown table
 //! cargo xtask census-slots --pruned /Volumes/Builds/h2recomp/image/src
 //! cargo xtask census-slots --function 0x1cabc0      # every site in it too
+//! cargo xtask census-slots --limit-sites            # the pool's limit sites
 //! ```
 //!
 //! The functions are the ones `analyze::analyze` finds; each is walked
@@ -37,7 +38,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use iced_x86::{Formatter, Instruction, IntelFormatter, Mnemonic, OpKind, Register};
 
 const USAGE: &str = "\
-cargo xtask census-slots [--xbe PATH] [--pruned PATH] [--md PATH] [--function ADDR]...
+cargo xtask census-slots [--xbe PATH] [--pruned PATH] [--md PATH] [--function ADDR]... [--limit-sites]
 
   --xbe PATH       the retail image (default $H2_XBE, then disc/default.xbe)
   --pruned PATH    the lift's h2gen_pruned.c (or its decoded text, or the
@@ -45,13 +46,16 @@ cargo xtask census-slots [--xbe PATH] [--pruned PATH] [--md PATH] [--function AD
   --md PATH        also write the table as markdown
   --function ADDR  report every listed immediate in this function, global or
                    not (repeatable)
+  --limit-sites    print the object pool's limit sites and their status
+                   (--md writes that table); exit 1 on an unreviewed one
 ";
 
 /// The immediates that can be one of the two caps or derived from them:
 /// 2048 objects (`0x800`, `0x7ff`, the marks clear `0x802`, the marks'
-/// bytes `0x2000`), 512 components (`0x200`, `0x1ff`), the Havok class
-/// pages (`0x76`) and the Havok heap (`0x106470`).
-pub const IMMEDIATES: &[u32] = &[0x800, 0x7ff, 0x802, 0x2000, 0x200, 0x1ff, 0x76, 0x106470];
+/// bytes `0x2000`), the 1 MiB object body heap (`0x100000`), 512
+/// components (`0x200`, `0x1ff`), the Havok class pages (`0x76`) and the
+/// Havok heap (`0x106470`).
+pub const IMMEDIATES: &[u32] = &[0x800, 0x7ff, 0x802, 0x2000, 0x100000, 0x200, 0x1ff, 0x76, 0x106470];
 
 /// First and one-past-last address of the visit marks: the in-use byte
 /// `0x4de2f8`, the generation `0x4de2fc`, then 2,048 words.
@@ -353,12 +357,174 @@ pub fn markdown(rows: &[Site], status: &dyn Fn(u32) -> String) -> String {
     s
 }
 
+/// The immediates that pin the object pool or its body heap: 2,048 slots
+/// and what follows from them, and the 1 MiB heap. `--limit-sites` reports
+/// these, not the physics ones.
+pub const LIMIT_IMMEDIATES: &[u32] = &[0x800, 0x7ff, 0x802, 0x2000, 0x100000];
+
+/// Functions `--limit-sites` scans with no watched global: the cluster
+/// reference lists' `0x800` in `1cabc0`.
+pub const LIMIT_FORCED: &[u32] = &[0x1cabc0];
+
+/// What a site that pins the pool does under a pool of 4,096 objects.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Limit {
+    /// Rust replaces the function, and it reads `sim_objects::limits`.
+    Ported,
+    /// A call-site hook supplies the limit; the lifted bytes stay. No site
+    /// takes this route: each broken one is ported.
+    #[allow(dead_code)]
+    Hooked,
+    /// The immediate is no count of objects (a flag, a mask, a key), or the
+    /// function's Rust port takes its counts from the pool.
+    Harmless,
+    /// It breaks at 4,096 and nothing here fixes it yet.
+    Open,
+}
+
+impl Limit {
+    pub fn name(self) -> &'static str {
+        match self {
+            Limit::Ported => "ported",
+            Limit::Hooked => "hooked",
+            Limit::Harmless => "harmless",
+            Limit::Open => "open",
+        }
+    }
+}
+
+/// One reviewed stretch of the image: every limit row whose site is in
+/// `from..to` has `status`, for the reason `why`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LimitSite {
+    pub from: u32,
+    pub to: u32,
+    pub status: Limit,
+    pub why: &'static str,
+}
+
+const fn one(site: u32, status: Limit, why: &'static str) -> LimitSite {
+    LimitSite { from: site, to: site + 1, status, why }
+}
+
+const fn body(from: u32, last: u32, status: Limit, why: &'static str) -> LimitSite {
+    LimitSite { from, to: last + 1, status, why }
+}
+
+/// Every limit row read by hand, in address order
+/// (docs/engine/sim-objects/notes/2026-12-15-slot-count-census.md, "Limit
+/// sites"). A single site is one instruction; a body covers a function's
+/// instructions (from its entry to its last instruction), for the marks
+/// readers. A row in none of them is `open`, unreviewed.
+pub const LIMIT_SITES: &[LimitSite] = &[
+    one(0x9d4f7, Limit::Harmless, "9d450: test edi, 0x800 on the update flags argument"),
+    one(0x9d5dc, Limit::Harmless, "9d450: test edi, 0x2000 on the update flags argument"),
+    one(0xa1fa0, Limit::Harmless, "a1f70: and eax, 0x7ff masks a flags argument"),
+    one(0xa2163, Limit::Harmless, "a2140: and ebx, 0x7ff masks a flags argument"),
+    one(0xa21a6, Limit::Harmless, "a2140: and eax, 0x800 tests a flag"),
+    one(0xa3e59, Limit::Harmless, "a3df0: test edi, 0x800 tests a flag"),
+    body(0xb67c0, 0xb68b9, Limit::Open, "b67c0 objects_initialize: the array, the heap and the marks clear; another lane ports it"),
+    body(0xbb050, 0xbb427, Limit::Ported, "bb050 spatial visit: typed entry over sim_objects::marks"),
+    body(0xbb430, 0xbb65e, Limit::Ported, "bb430 cluster objects: typed entry over sim_objects::marks"),
+    one(0xbdf4b, Limit::Harmless, "bdef0: test edi, 0x800 is object type 11's bit"),
+    body(0xbec70, 0xbec96, Limit::Ported, "bec70 object mark: typed entry over sim_objects::marks"),
+    one(0xbf272, Limit::Ported, "bf240 collector root gather: collect_gather, at most ObjectLimits::slots"),
+    one(0xbf3ee, Limit::Ported, "bf380 collector: collect reads ObjectLimits::slots"),
+    one(0xcea5c, Limit::Harmless, "cea00: push 0x2000, a network update flag to b58c0"),
+    one(0xea41e, Limit::Harmless, "ea1f0: push 0x800, a network update flag to b58c0"),
+    one(0xea9f2, Limit::Harmless, "ea8e0: push 0x800, a network update flag to b58c0"),
+    one(0xfff22, Limit::Harmless, "ffc60: push 0x2000, a network update flag to b58c0"),
+    one(0x107323, Limit::Harmless, "1071e0: push 0x800, a network update flag to b58c0"),
+    body(0x13c5a0, 0x13c670, Limit::Ported, "13c5a0 marker children: typed entry over sim_objects::marks"),
+    body(0x14b6a0, 0x14bab1, Limit::Open, "14b6a0: a marks reader; another lane ports it"),
+    one(0x191cb2, Limit::Harmless, "19188c: 0x800 + object index is a HUD prompt key; a clash only skips a prompt's fade"),
+    body(0x1a54a0, 0x1a56ae, Limit::Open, "1a54a0: bb430 into a 0x800 stack array, and marks; another lane ports it"),
+    body(0x1cabc0, 0x1cac5c, Limit::Open, "1cabc0: the cluster reference lists' 0x800; another lane scales it"),
+    one(0x1d7137, Limit::Harmless, "1d70d0: mov esi, 0x802 is collision flags for 1d8d60"),
+    body(0x263210, 0x26366d, Limit::Ported, "263210 targeting refresh: sim-ai over sim_objects::marks"),
+    body(0x269250, 0x2694c1, Limit::Ported, "269250 clump upkeep: sim-ai over sim_objects::marks"),
+    body(0x269580, 0x269860, Limit::Ported, "269580 clump upkeep: sim-ai over sim_objects::marks"),
+    body(0x269870, 0x269d9f, Limit::Ported, "269870 clump upkeep: sim-ai over sim_objects::marks"),
+    body(0x269e60, 0x26a1e5, Limit::Ported, "269e60 clump membership: sim-ai over sim_objects::marks"),
+    body(0x26a740, 0x26a77d, Limit::Ported, "26a740 clump membership: sim-ai over sim_objects::marks"),
+];
+
+/// The reviewed stretch holding `site`, if any.
+pub fn limit_site(site: u32) -> Option<&'static LimitSite> {
+    LIMIT_SITES.iter().find(|s| (s.from..s.to).contains(&site))
+}
+
+/// Whether a watched global's name is one of the object pool's.
+fn object_global(name: &str) -> bool {
+    ["objects", "object_bodies", "object_names", "noncollideable_refs", "collideable_refs", "marks"]
+        .iter()
+        .any(|g| name.starts_with(g))
+}
+
+/// The census rows that pin the object pool: every marks row, and each
+/// [`LIMIT_IMMEDIATES`] row in a function that names an object global or
+/// is in [`LIMIT_FORCED`].
+pub fn limit_rows(rows: &[Site]) -> Vec<&Site> {
+    rows.iter()
+        .filter(|r| match r.imm {
+            None => r.kind == "marks",
+            Some(v) => {
+                LIMIT_IMMEDIATES.contains(&v)
+                    && (r.global.split(',').any(object_global) || (r.global == "-" && LIMIT_FORCED.contains(&r.function)))
+            }
+        })
+        .collect()
+}
+
+/// A row's status and reason: its reviewed stretch, or `open`, unreviewed.
+pub fn limit_status(r: &Site) -> (&'static str, &'static str) {
+    limit_site(r.site).map_or(("open", "unreviewed: read it, then add it to LIMIT_SITES"), |s| (s.status.name(), s.why))
+}
+
+/// The `--limit-sites` report as TSV, header first.
+pub fn limit_tsv(rows: &[&Site]) -> String {
+    let mut s = String::from("function\tsite\tinsn\timm\tstatus\twhy\n");
+    for r in rows {
+        let imm = r.imm.map_or("marks".to_owned(), |v| format!("0x{v:x}"));
+        let (status, why) = limit_status(r);
+        let _ = writeln!(s, "0x{:x}\t0x{:x}\t{}\t{}\t{}\t{}", r.function, r.site, r.text, imm, status, why);
+    }
+    s
+}
+
+/// The `--limit-sites` report as markdown.
+pub fn limit_markdown(rows: &[&Site]) -> String {
+    let mut s = String::from("| Function | Site | Instruction | Immediate | Status | Why |\n|---|---|---|---|---|---|\n");
+    for r in rows {
+        let imm = r.imm.map_or("marks".to_owned(), |v| format!("`0x{v:x}`"));
+        let (status, why) = limit_status(r);
+        let _ = writeln!(
+            s,
+            "| `0x{:x}` | `0x{:x}` | `{}` | {} | {} | {} |",
+            r.function,
+            r.site,
+            r.text.replace('|', "\\|"),
+            imm,
+            status,
+            why
+        );
+    }
+    s
+}
+
+/// The reviewed stretches no row falls in: a site the census no longer
+/// finds.
+pub fn stale_limit_sites(rows: &[&Site]) -> Vec<&'static LimitSite> {
+    LIMIT_SITES.iter().filter(|s| !rows.iter().any(|r| (s.from..s.to).contains(&r.site))).collect()
+}
+
 #[derive(Debug, Default, PartialEq)]
 struct Opts {
     xbe: Option<PathBuf>,
     pruned: Option<PathBuf>,
     md: Option<PathBuf>,
     functions: BTreeSet<u32>,
+    limit_sites: bool,
     help: bool,
 }
 
@@ -385,6 +551,7 @@ fn parse(args: &[String]) -> std::result::Result<Opts, String> {
             "--function" => {
                 o.functions.insert(parse_addr(&value("--function")?)?);
             }
+            "--limit-sites" => o.limit_sites = true,
             "-h" | "--help" => o.help = true,
             other => return Err(format!("unrecognized arguments: {other}")),
         }
@@ -413,6 +580,29 @@ pub fn census_of(path: &Path, forced: &BTreeSet<u32>) -> Result<Vec<Site>> {
     Ok(census(&x, &analysis, forced))
 }
 
+/// `--limit-sites`: the report, `1` when a row is unreviewed.
+fn limit_sites(path: &Path, md: Option<&Path>) -> Result<i32> {
+    let forced: BTreeSet<u32> = LIMIT_FORCED.iter().copied().collect();
+    let all = census_of(path, &forced)?;
+    let rows = limit_rows(&all);
+    print!("{}", limit_tsv(&rows));
+    if let Some(md) = md {
+        fs::write(md, limit_markdown(&rows)).with_context(|| format!("writing {}", md.display()))?;
+    }
+    let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut unreviewed = 0;
+    for r in &rows {
+        *counts.entry(limit_status(r).0).or_default() += 1;
+        unreviewed += usize::from(limit_site(r.site).is_none());
+    }
+    let counts: Vec<String> = counts.iter().map(|(k, n)| format!("{n} {k}")).collect();
+    eprintln!("census-slots: {} limit sites: {}; {} unreviewed", rows.len(), counts.join(", "), unreviewed);
+    for s in stale_limit_sites(&rows) {
+        eprintln!("census-slots: no row at 0x{:x}..0x{:x} any more ({})", s.from, s.to, s.why);
+    }
+    Ok(i32::from(unreviewed != 0))
+}
+
 pub fn run(root: &Path, args: &[String]) -> Result<i32> {
     let o = match parse(args) {
         Ok(o) => o,
@@ -427,6 +617,9 @@ pub fn run(root: &Path, args: &[String]) -> Result<i32> {
         return Ok(0);
     }
     let path = xbe_path(root, o.xbe.as_deref())?;
+    if o.limit_sites {
+        return limit_sites(&path, o.md.as_deref());
+    }
     let pruned = o.pruned.as_deref().map(read_pruned).transpose()?;
     let rows = census_of(&path, &o.functions)?;
     let status = |f: u32| pruned.as_ref().map_or("?".to_owned(), |p| p.status(f));
@@ -529,6 +722,8 @@ mod tests {
         let o = parse(&args).unwrap();
         assert_eq!(o.md, Some(PathBuf::from("a.md")));
         assert_eq!(o.functions, [0x1cabc0, 0xb67c0].into_iter().collect());
+        assert!(!o.limit_sites);
+        assert!(parse(&["--limit-sites".to_owned()]).unwrap().limit_sites);
         assert!(parse(&["--nope".to_owned()]).is_err());
     }
 
@@ -552,6 +747,7 @@ mod tests {
         // objects_initialize: the slot count and the marks clear.
         assert!(has(0xb67c0, 0xb67e1, Some(0x800), "mov"), "0xb67e1");
         assert!(has(0xb67c0, 0xb684f, Some(0x802), "mov"), "0xb684f");
+        assert!(has(0xb67c0, 0xb67f5, Some(0x100000), "mov"), "0xb67f5");
         assert!(has(0xb67c0, 0xb6854, None, "marks"), "0xb6854");
         // The components array: 0x200 of 0xa0.
         assert!(has(0x1cec30, 0x1cec5b, Some(0x200), "mov"), "0x1cec5b");
@@ -576,6 +772,105 @@ mod tests {
         }
         match fs::read_to_string(&snap) {
             Ok(want) => assert_eq!(want, table, "the census changed; H2_UPDATE_SNAPSHOTS=1 rewrites {}", snap.display()),
+            Err(_) => eprintln!("census-slots: no {}; H2_UPDATE_SNAPSHOTS=1 writes it", snap.display()),
+        }
+    }
+
+    fn row(function: u32, site: u32, global: &str, imm: Option<u32>, kind: &'static str) -> Site {
+        Site { function, site, text: format!("insn {site:x}"), global: global.to_owned(), imm, kind }
+    }
+
+    #[test]
+    fn the_limit_sites_are_in_order_and_apart() {
+        for s in LIMIT_SITES {
+            assert!(s.from < s.to, "{s:?}");
+        }
+        for w in LIMIT_SITES.windows(2) {
+            assert!(w[0].to <= w[1].from, "{:?} overlaps {:?}", w[0], w[1]);
+        }
+        assert_eq!(limit_site(0xbf272).map(|s| s.status), Some(Limit::Ported));
+        assert_eq!(limit_site(0xb6854).map(|s| s.status), Some(Limit::Open), "b67c0's marks clear");
+        assert_eq!(limit_site(0x1a5595).map(|s| s.status), Some(Limit::Open), "1a54a0's push 0x800");
+        assert_eq!(limit_site(0xbb4ef).map(|s| s.status), Some(Limit::Ported), "a bb430 marks read");
+        assert_eq!(limit_site(0xbf273), None);
+    }
+
+    #[test]
+    fn the_limit_rows_are_the_pools() {
+        let rows = vec![
+            row(0xbf240, 0xbf272, "objects", Some(0x800), "cmp"),
+            row(0xb67c0, 0xb67f5, "objects,object_bodies", Some(0x100000), "mov"),
+            row(0xbb430, 0xbb4ef, "marks", None, "marks"),
+            row(0x9d450, 0x9d5dc, "collideable_refs+4", Some(0x2000), "mask"),
+            row(0x1cabc0, 0x1cabdb, "-", Some(0x800), "mov"),
+            // The physics lane's: a component count, and 0x800 beside the
+            // components alone.
+            row(0x1cec30, 0x1cec5b, "components", Some(0x200), "mov"),
+            row(0x1cf000, 0x1cf010, "components,havok_heap", Some(0x800), "cmp"),
+            // Forced, but not for the pool.
+            row(0x9dfc0, 0x9e37d, "-", Some(0x800), "cmp"),
+            // An object function's physics immediate.
+            row(0xb67c0, 0xb6900, "objects", Some(0x1ff), "mask"),
+        ];
+        let got: Vec<u32> = limit_rows(&rows).iter().map(|r| r.site).collect();
+        assert_eq!(got, [0xbf272, 0xb67f5, 0xbb4ef, 0x9d5dc, 0x1cabdb]);
+    }
+
+    #[test]
+    fn the_limit_report_names_each_status_and_the_unreviewed() {
+        let rows = [
+            row(0xbf240, 0xbf272, "objects", Some(0x800), "cmp"),
+            row(0x9d450, 0x9d4f7, "objects", Some(0x800), "mask"),
+            row(0x1a54a0, 0x1a5595, "objects", Some(0x800), "push"),
+            row(0xbb430, 0xbb4ef, "marks", None, "marks"),
+            row(0x123450, 0x123456, "objects", Some(0x7ff), "cmp"),
+        ];
+        let rows: Vec<&Site> = rows.iter().collect();
+        let want = "function\tsite\tinsn\timm\tstatus\twhy\n\
+            0xbf240\t0xbf272\tinsn bf272\t0x800\tported\tbf240 collector root gather: collect_gather, at most ObjectLimits::slots\n\
+            0x9d450\t0x9d4f7\tinsn 9d4f7\t0x800\tharmless\t9d450: test edi, 0x800 on the update flags argument\n\
+            0x1a54a0\t0x1a5595\tinsn 1a5595\t0x800\topen\t1a54a0: bb430 into a 0x800 stack array, and marks; another lane ports it\n\
+            0xbb430\t0xbb4ef\tinsn bb4ef\tmarks\tported\tbb430 cluster objects: typed entry over sim_objects::marks\n\
+            0x123450\t0x123456\tinsn 123456\t0x7ff\topen\tunreviewed: read it, then add it to LIMIT_SITES\n";
+        assert_eq!(limit_tsv(&rows), want);
+        assert!(limit_markdown(&rows).contains("| `0xbf240` | `0xbf272` | `insn bf272` | `0x800` | ported |"));
+        let stale = stale_limit_sites(&rows);
+        assert!(stale.iter().any(|s| s.from == 0xa1fa0), "a site no row reaches is stale");
+        assert!(!stale.iter().any(|s| s.from == 0xbf272 || s.from == 0xbb430));
+    }
+
+    /// `--limit-sites` over the retail image ($H2_XBE or disc/default.xbe;
+    /// skips without one): no row is unreviewed, then the report against
+    /// `testdata/census-limit-sites.tsv` when it exists;
+    /// `H2_UPDATE_SNAPSHOTS=1` writes it.
+    #[test]
+    fn the_limit_sites_of_the_retail_image() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let Ok(path) = xbe_path(&root, None) else {
+            eprintln!("census-slots: no retail image ($H2_XBE or disc/default.xbe); skipping");
+            return;
+        };
+        let forced: BTreeSet<u32> = LIMIT_FORCED.iter().copied().collect();
+        let all = census_of(&path, &forced).unwrap();
+        let rows = limit_rows(&all);
+        let unreviewed: Vec<String> = rows
+            .iter()
+            .filter(|r| limit_site(r.site).is_none())
+            .map(|r| format!("0x{:x} 0x{:x} {}", r.function, r.site, r.text))
+            .collect();
+        assert!(unreviewed.is_empty(), "limit sites nobody read: {unreviewed:#?}");
+        for s in stale_limit_sites(&rows) {
+            eprintln!("census-slots: no row at 0x{:x}..0x{:x} ({})", s.from, s.to, s.why);
+        }
+        let table = limit_tsv(&rows);
+        let snap = Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/census-limit-sites.tsv");
+        if std::env::var_os("H2_UPDATE_SNAPSHOTS").is_some() {
+            fs::create_dir_all(snap.parent().unwrap()).unwrap();
+            fs::write(&snap, &table).unwrap();
+            return;
+        }
+        match fs::read_to_string(&snap) {
+            Ok(want) => assert_eq!(want, table, "the limit sites changed; H2_UPDATE_SNAPSHOTS=1 rewrites {}", snap.display()),
             Err(_) => eprintln!("census-slots: no {}; H2_UPDATE_SNAPSHOTS=1 writes it", snap.display()),
         }
     }
