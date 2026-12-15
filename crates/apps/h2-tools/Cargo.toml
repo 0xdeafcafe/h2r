@@ -25,6 +25,7 @@ editor-core = { path = "../../tools/editor-core" }
 vfs.workspace = true
 map.workspace = true
 map-pc.workspace = true
+pc-tags.workspace = true
 tags.workspace = true
 tag-repo-build.workspace = true
 tag-defs-data.workspace = true

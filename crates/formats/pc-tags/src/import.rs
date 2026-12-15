@@ -6,29 +6,35 @@
 //! [`VistaImport`] is the [`TagSource`] the builder reads: the Vista map's
 //! own tags converted, the groups with no Xbox form of the Vista tag
 //! (`spas`, `vrtx`, `stem`) and every key the map does not own from the
-//! base, and the Vista mouse cursors (`mcsr`) left out.
+//! base, and the Vista mouse cursors (`mcsr`) left out. An own `shad` the
+//! base lacks is refitted onto the base's template ([`import_shaders`]).
 //! [`to_xbox_map`] builds the map and refuses it with every tag that does
 //! not import listed.
 //!
 //! See `docs/formats/map/vista-import.md`.
 use crate::convert::{self, MCSR};
+use crate::import_shaders::{self, How};
+use crate::import_sounds::{SND, Settled, settle};
 use crate::raws;
 use crate::source::PcSource;
 use map::{FourCC, ResourceFile, TagId};
 use map_pc::{PcKind, PcMap};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
-use tag_repo_build::build::{BuildOptions, from_source};
-use tags::repo::{Body, Error, LooseTag, LowDetail, Origin, RawRes, Result, TagKey, TagSource, sha256};
+use std::path::Path;
+use tag_repo_build::build::{BuildOptions, to_tag_set};
+use tags::repo::{Body, Error, LooseTag, LowDetail, Origin, RawRes, Result, TagKey, TagRepo, TagSource, sha256};
 
 /// Groups never taken from the Vista map: their Vista form is not a
 /// conversion of the Xbox one, so the base's tag of the same key is used.
 pub const FROM_BASE: [&[u8; 4]; 3] = [b"spas", b"vrtx", b"stem"];
 
-/// The shader group: an own `shad` is converted and keeps the part Vista
-/// compiled for it ([`ImportReport::vista_shaders`]).
+/// The shader group: an own `shad` the base lacks is converted and refitted
+/// onto the base's template ([`import_shaders::to_xbox_shader`],
+/// [`ImportReport::vista_shaders`]).
 pub const SHAD: FourCC = FourCC(*b"shad");
 
-/// The sound gestalt group: a root of the build, as `from_repo` makes it.
+/// The sound gestalt group: the base's is a root of the build; the map's own
+/// is settled into it ([`crate::import_sounds::settle`]).
 pub const UGH: FourCC = FourCC(*b"ugh!");
 
 /// Whether `group`'s tags always come from the base.
@@ -46,10 +52,18 @@ pub struct ImportReport {
     pub from_base: Vec<TagKey>,
     /// Own tags left out of the Xbox map (the `mcsr` mouse cursors).
     pub dropped: Vec<TagKey>,
-    /// Own `shad` tags converted, which keep the part Vista compiled.
-    pub vista_shaders: Vec<TagKey>,
+    /// Own `shad` tags the base lacks, converted and refitted onto the
+    /// base's template, with how ([`import_shaders::to_xbox_shader`]).
+    pub vista_shaders: Vec<(TagKey, How)>,
     /// Tags that do not import, with the reason.
     pub refused: Vec<(TagKey, String)>,
+    /// Tags only Vista's shared map holds (in neither the map nor the
+    /// base), each with the tag that names it. The built map leaves them
+    /// out: every reference to one is null.
+    pub absent: Vec<(TagKey, TagKey)>,
+    /// Own sounds settled into the map's gestalt ([`crate::import_sounds::settle`]);
+    /// 0 from [`VistaImport::report`], which builds nothing.
+    pub sounds: usize,
 }
 
 /// What [`VistaImport::closure`] reached.
@@ -59,6 +73,10 @@ pub struct Reached {
     pub tags: Vec<LooseTag>,
     /// The tags that do not import, with the reason.
     pub failed: Vec<(TagKey, String)>,
+    /// The keys in neither the Vista map nor the base (tags only Vista's
+    /// shared map holds, and the dropped mouse cursors), each with the
+    /// first tag that names it. A root is never here: it fails.
+    pub absent: Vec<(TagKey, TagKey)>,
 }
 
 /// A Vista map's tags in the Xbox layout, over an Xbox tag store.
@@ -78,6 +96,13 @@ pub struct VistaImport<'a> {
     own_raws: HashSet<[u8; 32]>,
     from_base: BTreeSet<TagKey>,
     refused: BTreeMap<TagKey, String>,
+    /// Keys [`VistaImport::closure`] found in neither side, by the tag naming each.
+    absent: BTreeMap<TagKey, TagKey>,
+    /// Own shaders refitted, and how.
+    shaders: BTreeMap<TagKey, How>,
+    /// The Vista shared caches given to the source, read for a shader
+    /// template the map leaves to Vista's shared map; opened on first use.
+    donors: Option<Vec<PcSource<'a>>>,
 }
 
 impl<'a> VistaImport<'a> {
@@ -99,6 +124,9 @@ impl<'a> VistaImport<'a> {
             own_raws: HashSet::new(),
             from_base: BTreeSet::new(),
             refused: BTreeMap::new(),
+            absent: BTreeMap::new(),
+            shaders: BTreeMap::new(),
+            donors: None,
         }
     }
 
@@ -118,15 +146,10 @@ impl<'a> VistaImport<'a> {
             converted: self.done.len(),
             from_base: self.from_base.iter().cloned().collect(),
             dropped: self.dropped.clone(),
-            vista_shaders: self
-                .done
-                .keys()
-                .filter(|k| k.group == SHAD)
-                .cloned()
-                .collect::<BTreeSet<_>>()
-                .into_iter()
-                .collect(),
+            vista_shaders: self.shaders.iter().map(|(k, h)| (k.clone(), *h)).collect(),
             refused: self.refused.iter().map(|(k, why)| (k.clone(), why.clone())).collect(),
+            absent: self.absent.iter().map(|(k, by)| (k.clone(), by.clone())).collect(),
+            sounds: 0,
         }
     }
 
@@ -165,8 +188,61 @@ impl<'a> VistaImport<'a> {
         Ok(tag)
     }
 
-    /// The roots of the map's build, as `from_repo` picks them: the
-    /// globals, the scenario and every sound gestalt the map owns or names.
+    /// The Vista template `key` as a Vista shared cache given to the source
+    /// holds it. Templates of one name are one tag across the maps of a
+    /// build, so a main menu's stands in for the shared map's.
+    fn donor_template(&mut self, key: &TagKey) -> Result<Option<LooseTag>> {
+        if self.donors.is_none() {
+            let maps = self.src.cache_maps();
+            self.donors = Some(maps.into_iter().map(PcSource::new).collect::<Result<_>>()?);
+        }
+        for donor in self.donors.iter_mut().flatten() {
+            if let Some(stem) = donor.read(key)? {
+                return Ok(Some(stem));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Own `shad` `tag`, in the Xbox layout, refitted onto the base's
+    /// template of the key it names, or the one [`import_shaders::nearest_template`]
+    /// names for a template the base lacks.
+    fn refit(&mut self, tag: LooseTag) -> Result<LooseTag> {
+        let named = import_shaders::template(&tag)?;
+        let vista = match self.src.read(&named)? {
+            Some(stem) => stem,
+            None => self.donor_template(&named)?.ok_or_else(|| {
+                Error::Invalid(format!(
+                    "{}: its template {named} is in Vista's shared map, and no Vista map given holds it",
+                    tag.key
+                ))
+            })?,
+        };
+        let xbox = match self.base.read(&named)? {
+            Some(s) => s,
+            None => {
+                let near = import_shaders::nearest_template(&named).ok_or_else(|| {
+                    Error::Invalid(format!(
+                        "{}: the Xbox tag store has no template {named}, and none is named nearest",
+                        tag.key
+                    ))
+                })?;
+                self.base.read(&near)?.ok_or_else(|| {
+                    Error::Invalid(format!(
+                        "{}: the Xbox tag store has neither template {named} nor its nearest, {near}",
+                        tag.key
+                    ))
+                })?
+            }
+        };
+        let refit = import_shaders::to_xbox_shader(&tag, &vista, &xbox)?;
+        self.shaders.insert(tag.key.clone(), refit.how);
+        Ok(refit.tag)
+    }
+
+    /// The roots of the map's build: the globals, the scenario and every
+    /// sound gestalt the map names in the shared map (the base's). The map's
+    /// own gestalt is not a root: [`crate::import_sounds::settle`] merges it.
     pub fn roots(&self) -> Result<Vec<TagKey>> {
         let map = self.src.map();
         let key_of = |id: TagId, what: &str| -> Result<TagKey> {
@@ -178,17 +254,19 @@ impl<'a> VistaImport<'a> {
         let mut roots = vec![key_of(map.globals(), "globals")?, key_of(map.scenario(), "scenario")?];
         let gestalts: BTreeSet<TagKey> = self
             .src
-            .keys()
-            .into_iter()
-            .chain(self.src.shared_keys().iter().cloned())
-            .filter(|k| k.group == UGH)
+            .shared_keys()
+            .iter()
+            .filter(|k| k.group == UGH && !self.own.contains(*k))
+            .cloned()
             .collect();
         roots.extend(gestalts);
         Ok(roots)
     }
 
     /// Every tag `roots` reach, read through this source, keeping on
-    /// past a failure so every tag that does not import is listed.
+    /// past a failure so every tag that does not import is listed. A key
+    /// in neither the Vista map nor the base is not a failure unless it is
+    /// a root: it is listed as absent, here and in [`ImportReport::absent`].
     pub fn closure(&mut self, roots: &[TagKey]) -> Reached {
         let mut out = Reached::default();
         let mut seen: HashSet<TagKey> = HashSet::new();
@@ -206,15 +284,16 @@ impl<'a> VistaImport<'a> {
                     }
                     out.tags.push(tag);
                 }
-                Ok(None) => {
-                    let named = from.map(|f| format!("named by {f}")).unwrap_or_else(|| "a root".into());
-                    let why = if key.group == MCSR {
-                        format!("{named}: a Vista mouse cursor, which the Xbox game has no group for")
-                    } else {
-                        format!("{named}: in neither the Vista map nor the Xbox tag store")
-                    };
-                    out.failed.push((key, why));
-                }
+                Ok(None) => match from {
+                    // The build nulls a reference to a tag it is not given.
+                    Some(by) => {
+                        if key.group != MCSR {
+                            self.absent.insert(key.clone(), by.clone());
+                        }
+                        out.absent.push((key, by));
+                    }
+                    None => out.failed.push((key, "a root in neither the Vista map nor the Xbox tag store".into())),
+                },
                 Err(e) => out.failed.push((key, e.to_string())),
             }
         }
@@ -270,7 +349,10 @@ impl TagSource for VistaImport<'_> {
         if let Some(tag) = self.done.get(key) {
             return Ok(Some(tag.clone()));
         }
-        match self.convert(key) {
+        let got = self
+            .convert(key)
+            .and_then(|tag| if key.group == SHAD { self.refit(tag) } else { Ok(tag) });
+        match got {
             Ok(tag) => {
                 self.refused.remove(key);
                 self.done.insert(key.clone(), tag.clone());
@@ -304,12 +386,14 @@ impl TagSource for VistaImport<'_> {
 }
 
 /// `map`, a Vista map, as an Xbox map: the closure of its globals, its
-/// scenario and its sound gestalts through [`VistaImport`] over `base`,
-/// laid out by `tag_repo_build::build::from_source` and built. `caches`
+/// scenario and the shared map's sound gestalt through [`VistaImport`] over
+/// `base`, laid out by `tag_repo_build::build::from_source`, its own sounds
+/// settled into that gestalt ([`crate::import_sounds::settle`]), and built. `caches`
 /// are the Vista shared caches its raw pointers name. The name, cache
 /// type, scenario and globals are the Vista header's; the rest of
 /// `template` is kept. A tag that does not import fails the call, which
-/// lists every such tag.
+/// lists every such tag. A tag only Vista's shared map holds is left out,
+/// its references null, and listed in [`ImportReport::absent`].
 pub fn to_xbox_map(
     map: &PcMap,
     caches: &[(ResourceFile, &PcMap)],
@@ -366,7 +450,84 @@ pub fn to_xbox_map_from(
             lines.join("\n")
         )));
     }
-    let (set, _, _) = from_source(&mut import, &roots, &opts)?;
+    // The closure as read above; the build nulls each reference to an
+    // absent tag (`BuildReport::dangling`).
+    let (mut set, _) = to_tag_set(&mut import, &reached.tags, &opts)?;
+    let settled = settle_own_sounds(&mut set, &mut import)?;
     let (bytes, _) = set.build()?;
-    Ok((bytes, import.report()))
+    let mut report = import.report();
+    report.sounds = settled.sounds;
+    Ok((bytes, report))
+}
+
+/// The map's own sounds the set holds, settled into its gestalt from the
+/// map's own one ([`crate::import_sounds::settle`]).
+fn settle_own_sounds(set: &mut map::build::TagSet, import: &mut VistaImport<'_>) -> Result<Settled> {
+    let own = import.keys();
+    let sounds: Vec<TagKey> = own
+        .iter()
+        .filter(|k| k.group == SND && set.find(k.group, &k.path).is_some())
+        .cloned()
+        .collect();
+    if sounds.is_empty() {
+        return Ok(Settled::default());
+    }
+    let gestalts: Vec<&TagKey> = own.iter().filter(|k| k.group == UGH).collect();
+    match gestalts[..] {
+        [gestalt] => settle(set, import, gestalt, &sounds),
+        _ => Err(Error::Invalid(format!(
+            "{} own sounds and {} own sound gestalts; settling needs exactly one gestalt",
+            sounds.len(),
+            gestalts.len()
+        ))),
+    }
+}
+
+/// [`to_xbox_map`] over the Xbox tag store at `store`. The base is the
+/// store as the shared map of the Vista map's mode reads it
+/// (`TagRepo::gameplay`): a `snd!` is indices into its own map's gestalt,
+/// so the sounds and the gestalt the import takes from the base must be
+/// one map's. String IDs start from the store's; no header template and
+/// no low-detail region are carried, so every low-detail picture is laid
+/// into the new map's own region.
+///
+/// A main menu has no gameplay view and is refused. A `snd!` taken from
+/// the base that the shared map does not hold would index another map's
+/// gestalt: each is named and nothing is returned.
+pub fn to_xbox_map_over_store(
+    map: &PcMap,
+    caches: &[(ResourceFile, &PcMap)],
+    store: &Path,
+) -> Result<(Vec<u8>, ImportReport)> {
+    let cache_type = map.header().cache_type;
+    let mut base = TagRepo::gameplay(store, cache_type)?;
+    let shared = base.gameplay_manifest(cache_type)?;
+    let unset = TagKey::new(FourCC(*b"scnr"), "");
+    let template = BuildOptions {
+        cache_type,
+        name: String::new(),
+        scenario: unset.clone(),
+        globals: unset,
+        strings: base.strings()?,
+        header_template: None,
+        low_detail: None,
+        index_word_14: shared.index_word_14,
+    };
+    let (bytes, report) = to_xbox_map(map, caches, &mut base, &template)?;
+    let held: HashSet<&TagKey> = shared.tags.iter().map(|(k, _)| k).collect();
+    let strays: Vec<String> = report
+        .from_base
+        .iter()
+        .filter(|k| k.group == SND && !held.contains(k))
+        .map(|k| k.to_string())
+        .collect();
+    if !strays.is_empty() {
+        return Err(Error::Invalid(format!(
+            "{}: {} sounds are not the shared map's, so their gestalt rows are another map's:\n{}",
+            map.header().name,
+            strays.len(),
+            strays.join("\n")
+        )));
+    }
+    Ok((bytes, report))
 }

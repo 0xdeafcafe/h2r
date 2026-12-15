@@ -53,7 +53,7 @@ The commands `h2-tools` runs (`tools::TOOLS`):
 | `forge build\|check` | `forge_cmd.rs` |
 | `maps`, `tags`, `tag` | `maps.rs`, `tag_repo_cmd.rs` (`tags extract\|build`), `tag_project_cmd.rs` (`tags project\|edits`) |
 | `map testbuild` | `map_testbuild.rs` |
-| `cache export\|check\|info` | `cache_cmd.rs`, `cache_info.rs` (over `tags::cache_export` and `map-pc`; [pc-container.md](../../formats/map/pc-container.md), [cache-targets.md](../../formats/map/cache-targets.md)) |
+| `cache export\|check\|import\|info` | `cache_cmd.rs`, `cache_pc.rs`, `cache_import.rs`, `cache_info.rs` (over `tags::cache_export`, `pc_tags::export`, `pc_tags::import` and `map-pc`; [vista-import.md](../../formats/map/vista-import.md), [pc-container.md](../../formats/map/pc-container.md), [cache-targets.md](../../formats/map/cache-targets.md)) |
 | `testmap` | `testmap_cmd.rs` |
 | `collision`, `superbounce scan`, `hud preview\|sheet` | `collision.rs`, `superbounce_cmd.rs`, `hud_cmd.rs` |
 | `siege layout` | `siege_cmd.rs` (docs/formats/rules/rules-engine.md, "Siege layouts") |
