@@ -38,8 +38,8 @@
 use super::store::{ALIGN, Layout, MAGIC, Primary, span};
 use super::{
     BAD, BAD_CHILD, BAD_PLANE, Bsp, Consts, HASH_SEED, HEADER_WORDS, LEAF, Leaf, MAX_RING, NONE,
-    Node, Node2d, Origin, Ref, RingEdge, Surface, block, half, hash, pick, projection_axes, ref_row,
-    ring, word,
+    Node, Node2d, Origin, Ref, RingEdge, SURFACE_BREAKABLE, Surface, block, half, hash, pick,
+    projection_axes, ref_row, ring, word,
 };
 use crate::{Bail, GuestRead};
 use level_geo::ids::{check, widen_u16};
@@ -496,12 +496,20 @@ impl Bsp {
     /// guest decode of the same records would. The record is checked as
     /// [`decode_collision`] checks one (the layout's widths and the rules
     /// of `check_bsp`), and refused by name.
+    ///
+    /// A surface with the breakable flag ([`SURFACE_BREAKABLE`]) is refused
+    /// (`geo: surface: breakable <index>`): a breakable surface's state is
+    /// a bit in the guest's per-structure mask, indexed by its `u8`, and a
+    /// wide BSP has none, so the queries pass no mask for one.
     pub fn from_wide(wide: &WideBsp, consts: &Consts, name: Option<u32>) -> Result<Bsp, Narrow> {
         check_widths(n32(wide.nodes.len()), n32(wide.leaves.len()), n32(wide.refs.len()))?;
         if wide.axis.len() != wide.planes.len() {
             return Err(refuse("bsp", "axis", n32(wide.axis.len())));
         }
         check_bsp(wide)?;
+        if let Some(i) = wide.surfaces.iter().position(|s| s.flags & SURFACE_BREAKABLE != 0) {
+            return Err(refuse("surface", "breakable", n32(i)));
+        }
         let zero_ok = compared1(consts.zero);
         let refs: Vec<Ref> = wide
             .refs

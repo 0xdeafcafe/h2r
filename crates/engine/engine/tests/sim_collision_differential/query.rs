@@ -12,6 +12,14 @@ const HANDLE: u32 = 0x1234_0005;
 
 pub(super) fn fixture(image: &[u8], wall: bool, flags: u32, epoch: u32) -> Ram<'_> {
     let mut m = fresh(image);
+    write_bsp(&mut m, &structure_bsp(wall));
+    fill(&mut m, flags, epoch);
+    m
+}
+
+/// The fixture's structure BSP: the plane `x = 0`, leaf 0 in front, solid
+/// (`wall`) or leaf 1 behind, one square surface on the plane.
+fn structure_bsp(wall: bool) -> Builder {
     let mut b = Builder::default();
     b.planes.push([1.0, 0.0, 0.0, 0.0]);
     b.nodes.push((
@@ -32,7 +40,11 @@ pub(super) fn fixture(image: &[u8], wall: bool, flags: u32, epoch: u32) -> Ram<'
         false,
     );
     b.surfaces.push((0, edge, 0, 2, 0));
-    write_bsp(&mut m, &b);
+    b
+}
+
+/// The fixture's globals, structure, cluster, references and arguments.
+fn fill(m: &mut Ram<'_>, flags: u32, epoch: u32) {
     for (at, val) in [
         (layout::STRUCTURE_BSP, BSP),
         (0x004e_0340, BSP),
@@ -64,7 +76,7 @@ pub(super) fn fixture(image: &[u8], wall: bool, flags: u32, epoch: u32) -> Ram<'
     m.store(MATERIALS + 8, &37u16.to_le_bytes());
     m.store(CLUSTER_RECORDS + 0x70, &[0x80]);
     m.store(BOUNDARIES + 2, &55u16.to_le_bytes());
-    put_vector(&mut m, BOUNDARIES + 4, [1.0, 0.0, 0.0]);
+    put_vector(m, BOUNDARIES + 4, [1.0, 0.0, 0.0]);
     m.float(BOUNDARIES + 16, -1.0);
     let (heads, array, refs) = REFERENCES[0];
     m.word(layout::COLLIDEABLE_HEADS, heads);
@@ -77,13 +89,82 @@ pub(super) fn fixture(image: &[u8], wall: bool, flags: u32, epoch: u32) -> Ram<'
         m.word(r + 4, HANDLE);
         m.word(r + 8, if i == 0 { 1 } else { u32::MAX });
         m.word(r + 0xc, 0);
-        put_vector(&mut m, r + 0x10, [0.0, 0.0, 0.0]);
+        put_vector(m, r + 0x10, [0.0, 0.0, 0.0]);
         m.float(r + 0x1c, 3.0);
     }
-    put_vector(&mut m, START, [-2.0, 0.0, 0.0]);
-    put_vector(&mut m, DELTA, [4.0, 0.0, 0.0]);
+    put_vector(m, START, [-2.0, 0.0, 0.0]);
+    put_vector(m, DELTA, [4.0, 0.0, 0.0]);
     m.store(OUT, &[0xa5; 0x5c]);
-    m
+}
+
+/// J on a wide structure BSP (docs/engine/wide-geometry.md), installed
+/// under a name no guest byte backs: the record holds the guest decode's
+/// bytes but for the ids (`+0x4c`, `+0x50` none, `+0x54` 0, `+0x58` and
+/// `+0x59` 0, `+0x5a` none), and the installed entry keeps the ids in a
+/// `WideHit` under the record and the game tick (`[[0x510c54] + 8]`). A
+/// miss J writes to the same record forgets it.
+#[test]
+fn a_wide_structure_bsp_answers_j_with_its_ids_beside_the_record() {
+    use sim_collision::Bsp;
+    use sim_collision::synth::{CONSTS, Image};
+    use sim_collision::wide_level::{self, WideLevel};
+    with_oracle("whole collision query on a wide BSP", |_, image| {
+        static EPOCH: Epoch = Epoch::new();
+        /// No other test names it, and nothing is written there.
+        const WIDE: u32 = 0x0065_0000;
+        const TIME: u32 = 0x0065_1000;
+        const TICK: u32 = 77;
+        let b = structure_bsp(true);
+        let mut img = Image::new(BSP, b.size() as usize);
+        b.write(BSP, |a, d| img.put(a, d));
+        let header = Bsp::read_header(&img, BSP).unwrap();
+        let decoded = Bsp::decode(&img, BSP, header, &CONSTS).unwrap();
+        let mut level = WideLevel::new();
+        level
+            .add(Bsp::from_wide(&decoded.wide(&img).unwrap(), &CONSTS, Some(WIDE)).unwrap())
+            .unwrap();
+        let cpu = CpuAbi {
+            esp: STACK,
+            mxcsr: 0x1fa0,
+            ..CpuAbi::xbox_thread()
+        };
+        let world = CollisionWorld::new(&EPOCH);
+        let run = |mut m: Ram<'_>| {
+            let mut c = cpu;
+            let ret = adapter::query::query(&mut c, &mut m, &world).unwrap();
+            assert!(ret.is_some(), "J declined: {:?}", sim_collision::take_bail());
+            let mut r = [0u8; 0x5c];
+            m.read(OUT, &mut r).unwrap();
+            (r, c.eax & 0xff)
+        };
+        let mut m = fixture(image, true, 1, 0x6123_abcd);
+        m.word(points::GAME_TIME.base, TIME);
+        m.word(TIME + 8, TICK);
+        let from_guest = run(m.clone());
+        m.word(layout::STRUCTURE_BSP, WIDE);
+        m.word(0x004e_0340, WIDE);
+        let mut miss = m.clone();
+        put_vector(&mut miss, START, [1.0, 0.0, 0.0]);
+        put_vector(&mut miss, DELTA, [1.0, 0.0, 0.0]);
+        // The level is process-wide: take it down before any assert.
+        wide_level::install(level);
+        let from_wide = run(m);
+        let kept = (wide_level::surface_of(OUT, TICK), wide_level::plane_of(OUT, TICK));
+        let missed = run(miss);
+        let forgotten = wide_level::surface_of(OUT, TICK);
+        wide_level::install(WideLevel::new());
+
+        let mut want = from_guest;
+        want.0[0x4c..0x54].copy_from_slice(&[0xff; 8]);
+        want.0[0x54..0x5a].fill(0);
+        want.0[0x5a..0x5c].copy_from_slice(&[0xff; 2]);
+        assert_eq!(from_guest.1, 1);
+        assert_eq!(from_wide, want);
+        assert_eq!(kept.0.map(|(bsp, s)| (bsp, s.get())), Some((0, 0)));
+        assert_eq!(kept.1.map(|p| p.id.get()), Some(0));
+        assert_eq!(missed.1, 0);
+        assert_eq!(forgotten, None);
+    });
 }
 
 #[test]

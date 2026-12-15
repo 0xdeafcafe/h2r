@@ -45,6 +45,9 @@ pub fn run(c: &mut CpuAbi, g: &mut impl Memory, pc: u32) -> Result {
 }
 
 fn entry(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
+    if sim_collision::wide_level::named(c.eax).is_some() {
+        return wide(c, g);
+    }
     let mode = match g.u32(c.esp)? {
         OBJECT_LOCATION_RETURN => 1,
         // 16a440 passes its own stack scratch. Without the base BSP bit,
@@ -73,6 +76,23 @@ fn entry(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
     g.set_u32(w(c.esi, 0x404), c.ebx)?;
     g.set_u32(w(c.esi, 0x808), c.ebx)?;
     call(c, g, TREE, AFTER_TREE)
+}
+
+/// A wide BSP (docs/engine/wide-geometry.md): the sphere walk reads the
+/// guest BSP's blocks, which a wide BSP does not have, and has no wide
+/// arm yet. The search logs the gap once and lists nothing: the four
+/// counts 0, EAX 0, `ret 8`. Object location then finds no leaf.
+fn wide(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
+    logging::gap!(
+        (),
+        "collision: volume search: the BSP at {:#x} is wide and the sphere walk has no wide arm; it lists nothing",
+        c.eax
+    );
+    for at in [0, 0x404, 0x808, 0xc0c] {
+        g.set_u32(w(c.esi, at), 0)?;
+    }
+    c.eax = 0;
+    ret(g, c, 8)
 }
 
 /// `0x1dde6e`: EAX 1 when any of the first three counts is positive.

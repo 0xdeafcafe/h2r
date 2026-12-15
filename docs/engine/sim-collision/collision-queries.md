@@ -25,6 +25,14 @@ bodies answer, and their reads are the trap's like any `Guest` access.
 An answering adapter gathers the inputs and checks the writable ranges
 before committing. A decline writes nothing before the panic.
 
+A BSP pointer the installed wide level names
+([wide-geometry.md](../wide-geometry.md#the-entries-on-a-wide-bsp)) is
+answered from that level's BSP, never from guest bytes
+(`CollisionWorld::bsp`). C and D then write no id into guest BSP memory
+and take no crossing exit; J writes a wide hit as an
+[extra hull's](#extra-hulls) and keeps its ids in a `WideHit`; the volume
+search lists nothing and logs a gap.
+
 ## Entries
 
 | | Entry | Point | ABI | Writes |

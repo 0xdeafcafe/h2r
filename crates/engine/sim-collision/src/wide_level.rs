@@ -4,7 +4,8 @@
 //! The loader builds a [`WideLevel`] from each structure's `wgeo`
 //! collision block ([`WideLevel::add_block`]) and [`install`]s it; the
 //! collision entries find a wide BSP by the guest pointer of its empty
-//! header ([`WideLevel::named`]).
+//! header ([`named`], which `CollisionWorld::bsp` asks before it reads a
+//! guest header).
 //!
 //! A hit on a wide BSP reaches the guest as a live hull's hit does: J's
 //! result record holds its fraction, plane and material, and no leaf,
@@ -15,11 +16,18 @@
 //! the tick, which the Rust readers that replace the lifted ones read:
 //! [`plane_of`], [`surface_of`]. [`clear_hits`] drops a tick's hits once
 //! the next begins.
+//!
+//! A hit the guest copies into a record that outlives the tick (an item's
+//! rest record, written by `0x10b850` and read by `0x10cf80`) is a held
+//! hit ([`WideHits::hold`]), keyed by that record's address alone: it
+//! does not expire with its tick, the record's next copy replaces it, and
+//! a copy of a result with no wide hit drops it.
 use crate::bsp::{Bsp, Consts, decode_collision};
 use crate::Hit;
 use level_geo::ids::{LeafId, PlaneId, SurfaceId};
 use level_geo::{GeoLimits, Narrow};
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 
 /// The wide BSPs of the loaded level, each named by its id: its index in
@@ -28,6 +36,9 @@ use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 #[derive(Debug, Default)]
 pub struct WideLevel {
     bsps: Vec<Arc<Bsp>>,
+    /// The id of each BSP the guest names, by the pointer of its empty
+    /// header.
+    names: HashMap<u32, u32>,
 }
 
 impl WideLevel {
@@ -42,8 +53,16 @@ impl WideLevel {
             field: "bsps",
             value: self.bsps.len() as u64,
         })?;
+        self.name(id, &bsp);
         self.bsps.push(Arc::new(bsp));
         Ok(id)
+    }
+
+    /// Indexes `bsp`'s name under `id`; the first BSP given a name keeps it.
+    fn name(&mut self, id: u32, bsp: &Bsp) {
+        if bsp.addr() != 0 {
+            self.names.entry(bsp.addr()).or_insert(id);
+        }
     }
 
     /// Adds each BSP of one structure's collision block, decoded under
@@ -81,7 +100,10 @@ impl WideLevel {
                 value: total as u64,
             });
         }
-        self.bsps.extend(built.into_iter().map(Arc::new));
+        for (i, b) in built.into_iter().enumerate() {
+            self.name((first + i) as u32, &b);
+            self.bsps.push(Arc::new(b));
+        }
         Ok(first as u32)
     }
 
@@ -93,11 +115,8 @@ impl WideLevel {
     /// The BSP the guest names by the pointer `addr` of its empty header,
     /// and its id. Address 0 names nothing.
     pub fn named(&self, addr: u32) -> Option<(u32, &Arc<Bsp>)> {
-        if addr == 0 {
-            return None;
-        }
-        let i = self.bsps.iter().position(|b| b.addr() == addr)?;
-        Some((i as u32, &self.bsps[i]))
+        let &id = self.names.get(&addr)?;
+        Some((id, &self.bsps[id as usize]))
     }
 
     pub fn len(&self) -> usize {
@@ -110,19 +129,43 @@ impl WideLevel {
 }
 
 static LEVEL: RwLock<Option<Arc<WideLevel>>> = RwLock::new(None);
+/// Whether a level is installed: the one load every collision query's BSP
+/// lookup makes on a map with no `wgeo` collision block.
+static INSTALLED: AtomicBool = AtomicBool::new(false);
 static HITS: Mutex<WideHits> = Mutex::new(WideHits::new());
 
 /// Installs the level's wide BSPs, replacing any before; an empty level
-/// uninstalls. Every [`WideHit`] goes with the old level.
+/// uninstalls. Every [`WideHit`], held or not, goes with the old level.
 pub fn install(level: WideLevel) {
     let level = (!level.is_empty()).then(|| Arc::new(level));
-    *LEVEL.write().unwrap_or_else(|e| e.into_inner()) = level;
+    let mut slot = LEVEL.write().unwrap_or_else(|e| e.into_inner());
+    INSTALLED.store(level.is_some(), Ordering::Release);
+    *slot = level;
+    drop(slot);
     hits().clear_all();
 }
 
 /// The installed level, or none (a level with no `wgeo` collision block).
 pub fn level() -> Option<Arc<WideLevel>> {
+    if !installed() {
+        return None;
+    }
     LEVEL.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// Whether a wide level is installed.
+pub fn installed() -> bool {
+    INSTALLED.load(Ordering::Acquire)
+}
+
+/// The installed BSP the guest names by the pointer `addr` of its empty
+/// header, and its id ([`WideLevel::named`]).
+pub fn named(addr: u32) -> Option<(u32, Arc<Bsp>)> {
+    if addr == 0 {
+        return None;
+    }
+    let level = level()?;
+    level.named(addr).map(|(id, b)| (id, b.clone()))
 }
 
 /// The hits of the installed level.
@@ -143,7 +186,18 @@ pub fn surface_of(record: u32, tick: u32) -> Option<(u32, SurfaceId)> {
     hits().surface(record, tick)
 }
 
-/// Drops every wide hit written before `tick`.
+/// The plane of the hit held for the record at `rest` ([`WideHits::hold`]).
+pub fn held_plane_of(rest: u32) -> Option<WidePlane> {
+    let level = level()?;
+    hits().held_plane(&level, rest)
+}
+
+/// The BSP and surface of the hit held for the record at `rest`.
+pub fn held_surface_of(rest: u32) -> Option<(u32, SurfaceId)> {
+    hits().held(rest).map(|h| (h.bsp, h.surface))
+}
+
+/// Drops every wide hit written before `tick`. Held hits stay.
 pub fn clear_hits(tick: u32) {
     hits().clear(tick);
 }
@@ -151,7 +205,8 @@ pub fn clear_hits(tick: u32) {
 /// A hit on a wide BSP: the ids J's result record cannot hold.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WideHit {
-    /// The guest address of the result record J wrote the hit to.
+    /// The guest address of the result record J wrote the hit to; of a
+    /// held hit, the record the guest copied it into.
     pub record: u32,
     /// The tick J ran in.
     pub tick: u32,
@@ -198,11 +253,20 @@ pub struct WidePlane {
 /// then finds no hit, a gap the reader logs.
 pub const MAX_WIDE_HITS: usize = 256;
 
-/// The wide hits by result record and tick, oldest first.
+/// Held hits at once ([`WideHits::hold`]): one per object slot, as each
+/// item keeps one rest record (the object array's 2048 slots,
+/// [`crate::layout::OBJECT_MARK_SLOTS`]). Past the bound the oldest goes,
+/// and [`WideHits::held_dropped`] counts it.
+pub const MAX_HELD_HITS: usize = crate::layout::OBJECT_MARK_SLOTS as usize;
+
+/// The wide hits by result record and tick, oldest first, and the held
+/// hits by the record that keeps them.
 #[derive(Debug)]
 pub struct WideHits {
     hits: VecDeque<WideHit>,
+    held: VecDeque<WideHit>,
     dropped: u64,
+    held_dropped: u64,
 }
 
 impl Default for WideHits {
@@ -215,7 +279,9 @@ impl WideHits {
     pub const fn new() -> Self {
         Self {
             hits: VecDeque::new(),
+            held: VecDeque::new(),
             dropped: 0,
+            held_dropped: 0,
         }
     }
 
@@ -235,8 +301,7 @@ impl WideHits {
         self.hits.push_back(hit);
     }
 
-    /// Forgets the hit at `record` in `tick`: J wrote a result there that
-    /// is not a wide hit. Whether there was one.
+    /// Forgets the hit at `record` in `tick`. Whether there was one.
     pub fn forget(&mut self, record: u32, tick: u32) -> bool {
         match self.position(record, tick) {
             Some(i) => {
@@ -247,15 +312,51 @@ impl WideHits {
         }
     }
 
-    /// The guest copied the result record at `from` to `to` in `tick`: the
-    /// copy names the same hit. Whether `from` held one.
-    pub fn copy(&mut self, from: u32, to: u32, tick: u32) -> bool {
+    /// Forgets every hit at `record`, whatever its tick: J wrote a result
+    /// there that is not a wide hit. Whether there was one.
+    pub fn forget_record(&mut self, record: u32) -> bool {
+        let before = self.hits.len();
+        self.hits.retain(|h| h.record != record);
+        self.hits.len() != before
+    }
+
+    /// The guest copied J's result at `from`, written in `tick`, into the
+    /// record at `rest`, which outlives the tick (an item's rest record,
+    /// `0x10b850`). A wide hit at `from` is held for `rest` in place of
+    /// any before; with none, `rest` holds none. Whether one is held.
+    pub fn hold(&mut self, from: u32, tick: u32, rest: u32) -> bool {
+        self.release(rest);
         let Some(hit) = self.get(from, tick).copied() else {
-            self.forget(to, tick);
             return false;
         };
-        self.insert(WideHit { record: to, ..hit });
+        if self.held.len() >= MAX_HELD_HITS {
+            self.held.pop_front();
+            self.held_dropped += 1;
+        }
+        self.held.push_back(WideHit { record: rest, ..hit });
         true
+    }
+
+    /// Drops the hit held for `rest`: the record was written with
+    /// something that is not a wide hit. Whether there was one.
+    pub fn release(&mut self, rest: u32) -> bool {
+        match self.held.iter().position(|h| h.record == rest) {
+            Some(i) => {
+                self.held.remove(i);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// The hit held for the record at `rest`.
+    pub fn held(&self, rest: u32) -> Option<&WideHit> {
+        self.held.iter().find(|h| h.record == rest)
+    }
+
+    /// The plane of the hit held for `rest`, read from `level`.
+    pub fn held_plane(&self, level: &WideLevel, rest: u32) -> Option<WidePlane> {
+        plane_in(level, self.held(rest)?)
     }
 
     /// The wide hit J wrote to `record` in `tick`.
@@ -270,22 +371,17 @@ impl WideHits {
 
     /// The plane of the hit at `record` in `tick`, read from `level`.
     pub fn plane(&self, level: &WideLevel, record: u32, tick: u32) -> Option<WidePlane> {
-        let h = self.get(record, tick)?;
-        let plane = *level.bsp(h.bsp)?.planes.get(h.plane.get() as usize)?;
-        Some(WidePlane {
-            id: h.plane,
-            plane,
-            flip: h.flip,
-        })
+        plane_in(level, self.get(record, tick)?)
     }
 
-    /// Drops every hit written before `tick`.
+    /// Drops every hit written before `tick`. Held hits stay.
     pub fn clear(&mut self, tick: u32) {
         self.hits.retain(|h| h.tick >= tick);
     }
 
     fn clear_all(&mut self) {
         self.hits.clear();
+        self.held.clear();
     }
 
     pub fn len(&self) -> usize {
@@ -296,10 +392,29 @@ impl WideHits {
         self.hits.is_empty()
     }
 
+    /// Held hits kept now.
+    pub fn held_len(&self) -> usize {
+        self.held.len()
+    }
+
     /// Hits dropped past [`MAX_WIDE_HITS`].
     pub fn dropped(&self) -> u64 {
         self.dropped
     }
+
+    /// Held hits dropped past [`MAX_HELD_HITS`].
+    pub fn held_dropped(&self) -> u64 {
+        self.held_dropped
+    }
+}
+
+fn plane_in(level: &WideLevel, h: &WideHit) -> Option<WidePlane> {
+    let plane = *level.bsp(h.bsp)?.planes.get(h.plane.get() as usize)?;
+    Some(WidePlane {
+        id: h.plane,
+        plane,
+        flip: h.flip,
+    })
 }
 
 #[cfg(test)]

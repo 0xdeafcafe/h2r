@@ -78,6 +78,10 @@ pub const BAD_PLANE: u8 = 1;
 pub const BAD_CHILD: [u8; 2] = [2, 4];
 /// A projection row or axis the decoder could not fix.
 pub const BAD: u8 = 0xff;
+/// [`Surface::flags`] bit 3: a breakable surface, whose state is bit
+/// [`Surface::breakable`] of the guest's per-structure breakable mask (the
+/// vector test's `0x10` query bit skips it; the ring test reads the mask).
+pub const SURFACE_BREAKABLE: u8 = 8;
 
 /// An internal node: the guest's `u16 plane`, then the back and front
 /// children as 24-bit signed words.
