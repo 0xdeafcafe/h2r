@@ -590,3 +590,69 @@ mod biped {
         }
     }
 }
+
+// `e6f90` and `e5930`.
+
+mod state_steps {
+    use super::*;
+    use crate::lifted_diff::fill;
+    use crate::sim_units::biped_leaves;
+    use sim_objects::biped::state_steps::addr as st;
+
+    fn e_finish(cx: Cx) -> EntryFuture {
+        Box::pin(biped_leaves::state4_finish_entry(cx))
+    }
+
+    fn e_timer(cx: Cx) -> EntryFuture {
+        Box::pin(biped_leaves::state_timer_entry(cx))
+    }
+
+    #[test]
+    fn the_typed_state4_finish_matches_e6f90() {
+        if Image::get().is_none() {
+            return;
+        }
+        for seed in 1..=50u32 {
+            let mut r = Rng::new(seed);
+            let Some(mut writes) = super::world(&mut r) else { return };
+            writes.push((BODY + 0x346, 0x600u16.to_le_bytes().to_vec()));
+            fill(&mut writes, BODY + 0x600, 0x40, &mut r);
+            let stubs = [Stub::new(st::REQUEST, 3, 0xc, r.next())];
+            let case = Case {
+                point: 0x000e_6f90,
+                writes: &writes,
+                regs: Regs { eax: UNIT, ebx: r.next(), edi: r.next(), ..Default::default() },
+                stack: &[],
+                stubs: &stubs,
+                watch: &[(BODY, BODY_SIZE)],
+            };
+            check_balanced(&format!("e6f90 seed {seed}"), &case, &e_finish, u32::MAX);
+        }
+    }
+
+    #[test]
+    fn the_typed_state_timer_matches_e5930() {
+        if Image::get().is_none() {
+            return;
+        }
+        for seed in 1..=100u32 {
+            let mut r = Rng::new(seed);
+            let Some(writes) = super::world(&mut r) else { return };
+            let stubs = [
+                Stub::new(st::KIND, 0, 0, r.pick(&[0, 1, 2, 3, 7, 0xffff_ffff])),
+                Stub::new(st::MACHINE, 1, 4, r.next()),
+                Stub::new(st::KIND2, 0, 0, r.next()),
+                Stub::new(st::OTHER, 0, 0, r.next()),
+            ];
+            let case = Case {
+                point: 0x000e_5930,
+                writes: &writes,
+                regs: Regs { eax: UNIT, ebx: r.next(), esi: r.next(), edi: r.next(), ..Default::default() },
+                stack: &[],
+                stubs: &stubs,
+                watch: &[(BODY, BODY_SIZE)],
+            };
+            check_balanced(&format!("e5930 seed {seed}"), &case, &e_timer, u32::MAX);
+        }
+    }
+}

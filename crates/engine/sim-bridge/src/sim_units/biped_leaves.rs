@@ -7,16 +7,18 @@
 //! |---|---|---|---|---|
 //! | `df5f0` | `eax` object, `ecx` out, stack: height, radius; `ret 8` | | `biped::clearance::clearance` | `b9dd0`, at `E-10` |
 //! | `e18d0` | `eax` object, stack: push; `ret 4` | | `biped::fallback::fallback` (`10f430`, `df5f0`, `30bf0` as Rust) | `bfa40`, `ba350`, `b9b90`, `1c3770`, `c5460`, `ba1d0`, `b75a0`, at `E-28`; the notice's and the clearance's too |
+//! | `e6f90` | `eax` object | `eax` | `biped::state_steps::state4_finish` | `ec0d0`, at `E-4` |
+//! | `e5930` | `eax` object | `eax` | `biped::state_steps::state_timer` | `e5980` at `E-4`; `1e54d0` at `E-8`, `e5750` or `e5790` at `E-4` |
 //!
 //! Each answers every caller, lifted or Rust; no entry runs a lifted body.
-//! The biped's state 3 step (`state3_step`) and seat aim
-//! (`movement_input`) still reach `e18d0` and `df5f0` as guest calls,
-//! which these entries answer.
+//! The biped's state 3 step (`state3_step`), seat aim (`movement_input`)
+//! and movement step (`movement_step`) still reach `e18d0`, `df5f0`,
+//! `e6f90` and `e5930` as guest calls, which these entries answer.
 
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, Ret};
 use guest_layout::points;
 use hooks::Builder;
-use sim_objects::biped::{clearance, fallback};
+use sim_objects::biped::{clearance, fallback, state_steps};
 use sim_objects::unit_update::anim_notice;
 
 use super::kernels::Rt;
@@ -25,7 +27,8 @@ use super::kernels::Rt;
 pub const LABEL: &str = "biped leaves: typed";
 
 /// The points whose lifted bodies these replace.
-pub const REPLACED: [&points::Point; 2] = [&points::BIPED_CLEARANCE, &points::BIPED_STATE_FALLBACK];
+pub const REPLACED: [&points::Point; 4] =
+    [&points::BIPED_CLEARANCE, &points::BIPED_STATE_FALLBACK, &points::BIPED_STATE4_FINISH, &points::BIPED_STATE_TIMER];
 
 /// The guest functions the kernels call.
 pub const GUEST_CALLS: &[u32] = &[
@@ -41,6 +44,11 @@ pub const GUEST_CALLS: &[u32] = &[
     anim_notice::addr::RESET,
     anim_notice::addr::BUSY,
     anim_notice::addr::UPDATE,
+    state_steps::addr::REQUEST,
+    state_steps::addr::KIND,
+    state_steps::addr::MACHINE,
+    state_steps::addr::KIND2,
+    state_steps::addr::OTHER,
 ];
 
 /// `df5f0 (object: eax, out: ecx; height, radius: stack)`; `ret 8`.
@@ -61,9 +69,27 @@ pub async fn fallback_entry(cx: Cx) -> EntryResult {
     Ok(Ret::new(eax, 4))
 }
 
+/// `e6f90 (object: eax)`; `ret`.
+pub async fn state4_finish_entry(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let mut rt = Rt::new(&cx, e.esp);
+    let eax = state_steps::state4_finish(&mut rt, e.esp, e.eax, e.ebx, e.edi).await;
+    Ok(Ret::new(eax, 0))
+}
+
+/// `e5930 (object: eax)`; `ret`.
+pub async fn state_timer_entry(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let mut rt = Rt::new(&cx, e.esp);
+    let eax = state_steps::state_timer(&mut rt, e.esp, e.eax, e.esi, e.edi).await;
+    Ok(Ret::new(eax, 0))
+}
+
 /// The entries run no guest body: [`REPLACED`]'s guest code is left out
 /// of the lift.
 pub(crate) fn install(b: &mut Builder) {
     b.raw().implement_async(&points::BIPED_CLEARANCE, LABEL, |cx| -> EntryFuture { Box::pin(clearance_entry(cx)) }).replaces_guest();
     b.raw().implement_async(&points::BIPED_STATE_FALLBACK, LABEL, |cx| -> EntryFuture { Box::pin(fallback_entry(cx)) }).replaces_guest();
+    b.raw().implement_async(&points::BIPED_STATE4_FINISH, LABEL, |cx| -> EntryFuture { Box::pin(state4_finish_entry(cx)) }).replaces_guest();
+    b.raw().implement_async(&points::BIPED_STATE_TIMER, LABEL, |cx| -> EntryFuture { Box::pin(state_timer_entry(cx)) }).replaces_guest();
 }

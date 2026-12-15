@@ -3638,6 +3638,12 @@ points! { ALL;
     BIPED_STATE_FALLBACK @ 0x000e_18d0: [fn(object: eax, push: stack 0) ret 4], Hot; "docs/engine/sim-objects/object-update.md";
     /// The biped's clearance: its raised position, standing height and radius.
     BIPED_CLEARANCE @ 0x000d_f5f0: [fn(object: eax, out: ecx, height: stack 0, radius: stack 1) ret 8], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The state 4 finish: the action request `6000086`, then the movement
+    /// block's words cleared.
+    BIPED_STATE4_FINISH @ 0x000e_6f90: [fn(object: eax) ret 0], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The state timer: by the kind `e5980` names, the movement state machine,
+    /// `e5750` or `e5790`.
+    BIPED_STATE_TIMER @ 0x000e_5930: [fn(object: eax) ret 0], Hot; "docs/engine/sim-objects/object-update.md";
     /// Fills the physics step's input record (`0x1e68a0`) and, by the
     /// state, its fields `+44`, `+48`, `+4c`.
     BIPED_PHYSICS_INPUT @ 0x000d_d0d0: [fn(object: stack 0, record: stack 1, flag: stack 2) ret 12], Hot; "docs/engine/sim-objects/object-update.md";
