@@ -58,3 +58,32 @@ A flyby alone does not demonstrate a deployment.
 For adviser evaluation, check that each spoken line matches a verified
 event and that the player has time to act on it. Track training completion
 and listening approval separately from subtitles and event detection.
+
+## Metal probes
+
+Use the private game agent after the opening publishes. Set player zero
+at (205, 0, 4.5), then (281, 0, 4.5) using `sim.state.set`. Read the
+first crew member's Y from `incursion.status.native.placement`. Sample
+`world.ai` on the approach and compare each focus handle to the player
+and Marine units.
+
+The first probe of the changes in `05427805fa` used seed 459014796.
+It placed ten defenders and three pickups. Opening the shutter through a
+standalone instance edit invalidated the active binding. The deletion
+check also mistook a scheduled deletion for a live pickup.
+
+The corrected probe with the changes in `228d84f6d5` used seed 1759429903.
+Use exact positions (291.3, 34, 4.35), (364, 14, 4.35) and
+(335.4, 34, 4.35) for the ramp, shutter and stores of this north landing.
+These are teleports, so they do not prove continuous traversal.
+
+| Tick | Observation |
+|---|---|
+| 363 | Twelve defenders focused on the Marine at the ramp. |
+| 372 | The Director recorded a single shutter opening. The region receipt advanced to commit 6. |
+| 398 | The encounter remained active under commit 5, generation 2. |
+| 434 | Four surviving enemies focused on the player in stores and six on the Marine. |
+
+Both runs selected Sweep. Neither verifies Recover, transport deployment
+or handover. The second game exited normally on `host.quit`. That exit
+closed the agent before final retirement could be verified.
