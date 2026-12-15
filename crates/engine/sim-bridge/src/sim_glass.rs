@@ -1,6 +1,7 @@
 //! The pane break `0x184060` (`PANE_BREAK`), its shatter `0x184440` and
-//! area damage on glass `0x184250` (`PANE_AREA`), typed
-//! (docs/engine/wide-geometry.md, "Glass", "Area damage").
+//! area damage on glass `0x184250` (`PANE_AREA`), typed, with the panes'
+//! sync numbering `0x185630` ([`numbers`])
+//! (docs/engine/wide-geometry.md, "Glass", "Area damage", "Pane numbers").
 //!
 //! Both read the BSP through `sim_collision_bridge::glass::PaneGeometry`:
 //! a retail header at retail's addresses, a wide map's empty header as the
@@ -38,6 +39,7 @@
 //! surfaces would overrun retail's frame: the shatter stops there, a gap.
 //! A wide BSP's index past its block is a gap and no shatter.
 
+pub mod numbers;
 #[cfg(test)]
 mod tests;
 
@@ -161,8 +163,8 @@ const BREAKABLE_FLAG: u8 = sim_collision::bsp::SURFACE_BREAKABLE;
 const MAX_RING: usize = 4096;
 
 pub const TYPED: crate::typed_entries::TypedEntries = crate::typed_entries::TypedEntries {
-    entries: &[(LABEL, &[&points::PANE_BREAK, &points::PANE_AREA])],
-    calls: &[GUEST_CALLS],
+    entries: &[(LABEL, &[&points::PANE_BREAK, &points::PANE_AREA, &points::PANE_NUMBERS])],
+    calls: &[GUEST_CALLS, numbers::CALLS],
     install,
 };
 
@@ -173,6 +175,10 @@ pub(crate) fn install(b: &mut Builder) {
         .replaces_guest();
     b.raw()
         .implement_async(&points::PANE_AREA, LABEL, |cx| -> EntryFuture { Box::pin(pane_area_entry(cx)) })
+        .optional()
+        .replaces_guest();
+    b.raw()
+        .implement_async(&points::PANE_NUMBERS, LABEL, |cx| -> EntryFuture { Box::pin(numbers::pane_numbers_entry(cx)) })
         .optional()
         .replaces_guest();
 }

@@ -35,7 +35,7 @@ const PLACEMENT_ROWS: u32 = W + 0x3900;
 const DEFINITIONS_AT: u32 = W + 0x3a00;
 const KEY_ROWS: u32 = W + 0x3c00;
 /// A wide map's empty header.
-const WIDE_HEADER: u32 = W + 0x4000;
+pub(super) const WIDE_HEADER: u32 = W + 0x4000;
 
 /// The material definition `0x188690` answers (global material 2).
 const DEFINITION: u32 = DEFS_AT + 2 * 0xb4;
@@ -342,7 +342,7 @@ fn run_with(
 
 /// The geometry in a wide level named by `WIDE_HEADER`, from the guest
 /// BSP's words.
-fn wide_level() -> sim_collision::wide_level::WideLevel {
+pub(super) fn wide_level() -> sim_collision::wide_level::WideLevel {
     use sim_collision::Bsp;
     use sim_collision::synth::{CONSTS, Image};
     let mut w = Writes::new();

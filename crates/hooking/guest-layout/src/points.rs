@@ -980,6 +980,12 @@ points! { ALL;
     /// shape, the panes are found on the wide BSPs
     /// (docs/engine/wide-geometry.md, "Glass").
     PANE_AREA @ 0x0018_4250: [fn(packet: stack 0) ret 4], Optional; "docs/engine/wide-geometry.md";
+    /// The panes' sync numbering: at game start (`0x6af30`) and from
+    /// `0x183ee0`, numbers each breakable pane of the structure and of each
+    /// cluster's instances into groups of 32 for peers. Typed in Rust
+    /// (`sim_bridge::sim_glass::numbers`); on a wide map the surfaces are
+    /// the wide BSPs' (docs/engine/wide-geometry.md, "Glass").
+    PANE_NUMBERS @ 0x0018_5630: [fn() ret 0], Optional; "docs/engine/wide-geometry.md";
     HAVOK_STRUCTURE_POLYGON @ 0x001e_dd00: [fn(shape: ecx, transform: edi, bsp: stack 0, flag: stack 1, owner: stack 2, surface: stack 3, tail: stack 4) -> eax ret 20], Hot; "docs/engine/sim-havok/havok-structure.md";
     /// The convex agent's process call, which the convex agent
     /// `0x00412c48` and the biped wrapper's agent call
