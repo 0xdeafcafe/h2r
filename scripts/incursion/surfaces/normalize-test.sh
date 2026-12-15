@@ -132,6 +132,8 @@ dlc ghosttown human brick_wall brick_wall_rubble
 multi isolation forerunner panel_floor flood_panel_floor
 dlc lockout human metal_walkway metal_plate
 dlc midship covenant panel_floor glass_panel_floor
+dlc midship covenant midship_panel_g_purple midship_rubber_panel_a
+dlc midship covenant midship_panel_f_blue midship_panel_f_green
 multi riverworld forerunner tower_metal_wall metal_floor
 multi salvation forerunner tile_hall metal_plate
 dlc sandbox forerunner stone_wall stone_ground
@@ -149,4 +151,20 @@ solo 050_floodvoi human factory_metal_roof flood_panel_wall
 solo 100_citadel forerunner panel_hall_floor panel_floor
 solo 110_hc covenant fs_cov_metal_strips_narrow panel_wall
 solo 120_halo forerunner control_room_metal_wall metal_wall
+solo 120_halo forerunner ziggaraut_base_metal_ext ziggaraut_snowtrim
+solo 120_halo forerunner ziggaraut_base_metal ziggaraut_glass1
+solo 120_halo forerunner ziggaraut_panel ziggaraut_lights
+solo 120_halo forerunner halo_metalbeams halo_metalflat
+solo 120_halo forerunner russel/120_metalbeams russel/120_metal_b
+solo 120_halo forerunner russel/120_panel_elevatorb russel/120_panel_elevator_generator
+solo 120_halo forerunner russel/120_panel_wall_horizontal russel/120_panel_tapestry_wall_back
+solo 120_halo forerunner russel/120_panel_trim_blue 120_panel_trim_blue
+solo 120_halo forerunner russel/120_panel_trim russel/120_panel_trim_light
+solo 120_halo forerunner halo_panel_trim halo_panel_trim_b
+solo 120_halo forerunner 120_panel_deco_trim 120_panel_deco_trim_extra
 LOCATIONS
+
+# These are mission-specific even when the borrowed path itself matches.
+jq '.map="halo3_070_waste"' "$work/halo3/halo3_120_halo.json" > "$work/halo3/other.json"
+jq -c --arg mode sp -f "$filter" "$work/halo3/other.json" |
+  jq -se 'all(.[]; .faction=="unknown")' >/dev/null

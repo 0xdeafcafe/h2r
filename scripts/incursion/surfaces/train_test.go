@@ -8,6 +8,27 @@ import (
 	"testing"
 )
 
+func TestInstallationBeamFinish(t *testing.T) {
+	const dir = "halo3/levels/solo/120_halo/shaders/"
+	r := row{Game: "halo3", Basis: "context", Map: "halo3_120_halo"}
+	for _, path := range []string{dir + "halo_metalbeams", "halo3\\levels\\solo\\120_halo\\shaders\\russel\\120_metalbeams"} {
+		r.Material = path
+		if v, c := classify(r, true); v != (vec{1}) || c != -1 {
+			t.Fatalf("%s got %v, context %d", path, v, c)
+		}
+	}
+	for _, path := range []string{dir + "halo_metalflat", dir + "120_metalbeams", dir + "halo_metalbeams_extra"} {
+		r.Material = path
+		if v, _ := classify(r, true); v != (vec{}) {
+			t.Fatalf("unexpected finish for %s", path)
+		}
+	}
+	r.Material, r.Map = dir+"halo_metalbeams", "halo3_070_waste"
+	if v, _ := classify(r, true); v != (vec{}) {
+		t.Fatal("borrowed shader gained mission-specific finish")
+	}
+}
+
 func fixture(t *testing.T) aggregate {
 	t.Helper()
 	dir := t.TempDir()

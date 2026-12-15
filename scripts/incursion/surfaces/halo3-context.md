@@ -24,7 +24,7 @@ These rules describe what a survey can establish. An entry here does not imply t
 | `guardian` | [Guardian](https://www.halopedia.org/Guardian_%28map%29), structures above jungle on the Ark | Exact Forerunner metal and panel families only |
 | `isolation` | [Isolation](https://www.halopedia.org/Isolation), a containment site with exposed Flood biomass | Forerunner structures only |
 | `lockout` | [Blackout](https://www.halopedia.org/Blackout), a UNSC polar weather facility | Human walkways and platform components. Halo 2’s Lockout has a different setting |
-| `midship` | [Heretic](https://www.halopedia.org/Heretic), inside the cruiser Pious Inquisitor | Covenant structural finishes |
+| `midship` | [Heretic](https://www.halopedia.org/Heretic), inside the cruiser Pious Inquisitor | Covenant structural finishes and the local blue and purple `midship_panel_f` and `midship_panel_g` variants |
 | `riverworld` | [Valhalla](https://www.halopedia.org/Valhalla), a valley containing Forerunner beacons | Only base, beacon and tower structures |
 | `salvation` | [Epitaph](https://www.halopedia.org/Epitaph), a tower above an arid expanse | Forerunner structures |
 | `sandbox` | [Sandbox](https://www.halopedia.org/Sandbox), ancient built forms among dunes | Forerunner structural surfaces only |
@@ -47,10 +47,12 @@ These rules describe what a survey can establish. An entry here does not imply t
 | `070_waste` | [The Ark](https://www.halopedia.org/The_Ark_%28level%29), a Forerunner facility and wall near the Cartographer | Exact local wall, column, walkway, panel and metal families only |
 | `100_citadel` | [The Covenant](https://www.halopedia.org/The_Covenant_%28level%29), the Ark’s Citadel and shield towers | Local Forerunner tower, hall and Citadel components only |
 | `110_hc` | [Cortana](https://www.halopedia.org/Cortana_%28level%29), High Charity under Flood control | Explicit faction tokens only |
-| `120_halo` | [Halo](https://www.halopedia.org/Halo_%28Halo_3_level%29), the unfinished installation | Forerunner control-room structures only |
+| `120_halo` | [Halo](https://www.halopedia.org/Halo_%28Halo_3_level%29), the unfinished ring and its Control Room ziggurat | Forerunner control-room structures and exact local beam and panel finishes |
 
 ## Special cases
 
 Exact Cold Storage names cover `chillout_balcony_panel`, `chillout_metal_dark`, the generic dark, gradient, simple, thin and dark tech panels, and the A, B, shared dark and wall trims. Light colour variants are omitted because the finish classifier treats the word “light” as illumination. Assembly's four `d_panel_f` and `d_panel_g` colour variants are local architectural estimates. Longshore's industrial grating, modular and roll-up panel families and Rat’s Nest's vertical concrete have explicit matches in their own folders. Guardian and The Ark have [separate exact lists](README.md#fit-separate-games).
+
+On `120_halo`, the [Control Room approach](https://www.halopedia.org/Halo_%28Halo_3_level%29#Transcript) identifies the pyramid. Its local `ziggaraut_base_metal`, `ziggaraut_base_metal_ext` and `ziggaraut_panel` name the structure and finish together. The two mission-specific `metalbeams` names count as metal. The local `halo_panel_trim`, `120_panel_deco_trim` and `russel/120_panel_` variants `elevatorb`, `trim`, `trim_blue` and `wall_horizontal` are architectural estimates. The location reference establishes the setting only. Generator, tapestry, generic flat metal, snow trim and untyped structures stay unresolved. Only `ext` in this list directly indicates an open setting.
 
 Cross-map validation still shares visual themes and can share explicitly attributed shaders. Sparse context hints can make both settings depend on the same material rows. Check `direct_context_groups` alongside held-out error.

@@ -136,6 +136,14 @@ func classify(r row, game bool) (vec, int) {
 	text := r.Text
 	if game {
 		text = r.Material
+		// Split only these two compound names for the finish classifier.
+		// Keep the full original material identity for deduplication.
+		if r.Game == "halo3" && r.Basis == "context" && strings.TrimPrefix(r.Map, "halo3_") == "120_halo" {
+			switch strings.ToLower(strings.ReplaceAll(text, "\\", "/")) {
+			case "halo3/levels/solo/120_halo/shaders/halo_metalbeams", "halo3/levels/solo/120_halo/shaders/russel/120_metalbeams":
+				text += " metal"
+			}
+		}
 	}
 	ts := words(text)
 	for i, t := range ts {

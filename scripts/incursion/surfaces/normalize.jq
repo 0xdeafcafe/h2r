@@ -16,6 +16,7 @@ def h3_local_context($owner; $family):
   ($leaf|test("(^|_)(floor|floorplate|floortrim|walls?|subwall|roof|roofing|ceiling|arch|door|doorway|platform|rails?|railing|ramp|catwalk|bridge|gate|silo|tower|bunker|pillars?|columns?|ibeam|supports?|slabs?|strut|bracing|fence|fencepost|walkway|hall|alcove|stairs?|stairway|facade|beam|girder|foundation|spillway|joist|ventshaft)[0-9]*(_|$)")) as $structural |
   if $owner=="dlc/chillout" and ($family|test("^chillout_(balcony_panel|metal_dark|panel_(generic_dark|gradient|simple|thin)|tech_panel_dark|trim_(a|b|shared_dark|wall|wall_plain|wall_top))$")) then "forerunner"
   elif $owner=="dlc/descent" and ($family|test("^d_panel_[fg]_(blue|purple)$")) then "covenant"
+  elif $owner=="dlc/midship" and ($family|test("^midship_panel_[fg]_(blue|purple)$")) then "covenant"
   elif $owner=="dlc/docks" and ($family|test("^metals/(docks_industrial_grating(_alpha)?|metal_modular_panel(_dark|_trim)?|metal_rollup_panel)$")) then "human"
   elif $owner=="dlc/armory" and ($family|test("^armory_vertical_concrete$")) then "human"
   elif ($structural|not) then null
@@ -33,9 +34,13 @@ def h3_architecture($s; $map):
   ($s|split("\\")|join("/")) as $path |
   ($path|split("/")|last) as $leaf |
   ($map | ascii_downcase | ltrimstr("halo3_")) as $stem |
+  # The Control Room ziggurat and mission-local architectural finishes.
+  # The two metalbeams names fuse the component and the material token.
+  if $stem=="120_halo" and ($path|test("^halo3/levels/solo/120_halo/shaders/(ziggaraut_(base_metal(_ext)?|panel)|halo_metalbeams|halo_panel_trim|120_panel_deco_trim|russel/120_(metalbeams|panel_(elevatorb|trim(_blue)?|wall_horizontal)))$"))
+    then ["forerunner","context"]
   # Require a recognized finish on the actual material. A folder named
   # "metals" alone cannot establish what a conveyor or boiler is made of.
-  if ($leaf|test("(^|[_ ])(metal|metals|concrete|brick|steel|plate|plates|grate|grating|stone|tile|panel|panels|trim|strips)([_ ]|$)")|not)
+  elif ($leaf|test("(^|[_ ])(metal|metals|concrete|brick|steel|plate|plates|grate|grating|stone|tile|panel|panels|trim|strips)([_ ]|$)")|not)
     or ($path|test("(^|[/_ ])(objects|fx|gear|lights?|lighting|effects|terrain|temp|vehicles?|battery|reactor|boiler|blender|machine|crane|doodad|conveyor|equipment|engine|glass|flood|biomass|water|tree|sky|fog|grass|rock|sand|soil|ground|rubble|debris|signs?|fake|invis|illum|glow|volume|hoses?|crate|tools?|generator|worklight|cargo|blades?)([/_ ]|$)"))
     then ["unknown","unresolved"]
   elif $path | test("(^|[/_ ])(forerunner|forerunners)([/_ ]|$)") then ["forerunner","token"]
