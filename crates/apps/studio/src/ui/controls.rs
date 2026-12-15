@@ -88,6 +88,9 @@ thread_local! {
     static NEXT_POPUP_W: std::cell::Cell<f32> = const { std::cell::Cell::new(0.0) };
     /// The labels [`fit_text`] cut this frame, while recording.
     static CUTS: RefCell<Option<Vec<String>>> = const { RefCell::new(None) };
+    /// Each open [`auto_dialog`]: the frame it opened and the last frame
+    /// it was drawn, so it stays centred while it settles ([`SETTLE_FRAMES`]).
+    static SETTLING: RefCell<Vec<(String, usize, usize)>> = const { RefCell::new(Vec::new()) };
 }
 
 /// A line of text drawn over the World's picture, with the rectangle it
@@ -1214,14 +1217,56 @@ pub fn dialog(ui: &Ui, id: &str, want: &mut bool, min: [f32; 2], max: [f32; 2], 
 /// is required. Fixed-width canvases remain reachable on small screens.
 pub(crate) fn auto_dialog<'ui>(ui: &'ui Ui, id: &'ui str, open: Option<&'ui mut bool>) -> Option<theme::DialogSurface<'ui>> {
     use dear_imgui_rs::WindowFlags;
-    if !ui.is_popup_open(id) {
+    let up = ui.is_popup_open(id);
+    let now = ui.frame_count();
+    let settling = SETTLING.with(|s| {
+        let mut s = s.borrow_mut();
+        let at = s.iter().position(|(d, ..)| d == id);
+        if !up {
+            if let Some(at) = at {
+                s.remove(at);
+            }
+            return false;
+        }
+        // Opened afresh unless it was drawn the frame before: a caller can
+        // stop drawing a dialog without this seeing it close.
+        let opened = match at {
+            Some(at) if s[at].2 + 1 >= now => {
+                s[at].2 = now;
+                s[at].1
+            }
+            Some(at) => {
+                s[at] = (id.to_owned(), now, now);
+                now
+            }
+            None => {
+                s.push((id.to_owned(), now, now));
+                now
+            }
+        };
+        now - opened < SETTLE_FRAMES
+    });
+    if !up {
         return None;
     }
-    place_dialog(ui, [0.0; 2], [f32::MAX; 2]);
+    place_dialog_when(ui, [0.0; 2], [f32::MAX; 2], settling);
     theme::dialog_surface(ui, id, open, WindowFlags::ALWAYS_AUTO_RESIZE | WindowFlags::HORIZONTAL_SCROLLBAR)
 }
 
+/// The frames an [`auto_dialog`] stays centred after it opens. Its first
+/// frames measure wrapped text at a narrow width, so its size settles
+/// over a few frames: centred on the first frame alone, a tall first
+/// guess left the top edge high once the dialog shrank. After these it
+/// stays where it is, so a drag holds.
+const SETTLE_FRAMES: usize = 4;
+
 fn place_dialog(ui: &Ui, min: [f32; 2], max: [f32; 2]) {
+    place_dialog_when(ui, min, max, false);
+}
+
+/// [`place_dialog`], centring every frame while `settling` rather than
+/// on appearing alone.
+fn place_dialog_when(ui: &Ui, min: [f32; 2], max: [f32; 2], settling: bool) {
     let viewport = ui.main_viewport();
     let [x, y] = viewport.work_pos();
     let [w, h] = viewport.work_size();
@@ -1232,7 +1277,7 @@ fn place_dialog(ui: &Ui, min: [f32; 2], max: [f32; 2]) {
     unsafe {
         dear_imgui_rs::sys::igSetNextWindowPos(
             dear_imgui_rs::sys::ImVec2_c { x: x + w * 0.5, y: y + h * 0.5 },
-            dear_imgui_rs::sys::ImGuiCond_Appearing,
+            if settling { dear_imgui_rs::sys::ImGuiCond_Always } else { dear_imgui_rs::sys::ImGuiCond_Appearing },
             dear_imgui_rs::sys::ImVec2_c { x: 0.5, y: 0.5 },
         );
     }
