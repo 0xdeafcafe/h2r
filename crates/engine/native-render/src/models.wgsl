@@ -27,7 +27,7 @@ struct Frame {
     bounce: vec4<f32>,
     // rgb: the sun's colour times power; w: 1 where there is a built light.
     sun: vec4<f32>,
-    // Independent world-X fronts and envelopes for tagged built surfaces.
+    // Fixed jamb X and remaining lifetime for each opening.
     front: vec4<f32>,
     strength: vec4<f32>,
 };
@@ -203,25 +203,41 @@ fn live_expose(e: vec3<f32>) -> vec3<f32> {
 }
 // live-sun-end
 
-// A folded seam with dark triangular facets ahead and a short blue wake.
-// The facets stay anchored to the material as the seam travels through.
-fn forming(colour: vec3f, p: vec3f, front: f32, strength: f32, footprint: f32, vertical: bool) -> vec3f {
-    let cross_axis = abs(p.y) + 0.58 * (p.z - 4.0);
-    let fold = abs(fract(cross_axis / 8.0) - 0.5) * 2.0;
-    // Carry a chevron up the vertical face even when a short-lived
-    // section is only visible for a frame before the next cut.
-    let road = p.x - front + 1.8 * (fold - 0.5) + 0.52 * (p.z - 7.0);
-    let opening = 0.32 * (p.x - front) + 0.5 * (p.z - 11.0) + 0.28 * abs(p.y);
-    let d = select(road, opening, vertical);
-    let width = clamp(0.17 + footprint * 0.8, 0.17, 1.5);
-    let edge = 1.0 - smoothstep(0.0, width * 1.8, abs(d));
-    let wake = 1.0 - smoothstep(0.0, 5.0, abs(d + 1.5));
-    let cell = fract(vec2f(p.x + p.z * 0.72, cross_axis) / vec2f(3.2, 2.0));
-    let shard = smoothstep(0.03, 0.16, cell.x - abs(cell.y * 2.0 - 1.0));
-    let lead = smoothstep(-0.2, 1.0, d) * (1.0 - smoothstep(2.0, 9.0, d));
-    let cut = mix(colour, vec3f(0.043, 0.184, 0.239), lead * (0.12 + 0.32 * shard));
-    let rim = mix(cut, vec3f(0.118, 0.478, 0.588), 0.32 * wake);
-    return mix(colour, mix(rim, vec3f(0.322, 0.839, 0.957), 0.92 * edge), strength);
+// Surface dust on a separating stone and the upper corners it uncovers.
+// The small clumps fall together, without a changing noise seed or emission.
+fn gate_dust(colour: vec3f, lit: vec3f, p: vec3f, jamb: f32, remaining: f32,
+             web: bool, facing: f32, footprint: f32) -> vec3f {
+    let x = p.x - jamb;
+    let contact = select(1.0 - smoothstep(1.12, 1.36, abs(x)), 1.0, web);
+    if (contact <= 0.0 || p.z <= 7.0 || p.z >= 14.2) {
+        return colour;
+    }
+    let age = 1.0 - remaining;
+    let fall = age * (1.8 + 3.2 * age);
+    let sideways = p.y + x * 0.24;
+    let across = abs(sideways);
+    let height = p.z + fall;
+    // Keep the dust in two broken pockets at the shoulder of the arch.
+    let shoulder = select(6.75, 4.65, web);
+    let distance = abs(across - shoulder + (height - 12.0) * 0.42);
+    let pocket = 1.0 - smoothstep(0.35, 2.25, distance);
+    let band = 1.0 - smoothstep(0.25, 1.65, abs(height - 12.2 + 0.24 * sin(sideways * 2.4)));
+    let fade = smoothstep(0.0, 0.6, remaining) * smoothstep(7.0, 8.0, p.z);
+    let amount = pocket * band * contact * fade;
+    if (amount <= 0.0) {
+        return colour;
+    }
+    // Uneven, soft-edged grains. Filter away the fine contrast at a distance.
+    let uv = vec2f(sideways + height * 0.31, height) * vec2f(2.7, 1.9);
+    let cell = floor(uv);
+    let seed = fract(dot(cell, vec2f(0.618, 0.382)) + cell.x * cell.y * 0.137);
+    let r = length(fract(uv) - vec2f(0.38 + seed * 0.24, 0.5));
+    let grain = 1.0 - smoothstep(0.05, 0.18 + 0.19 * seed, r);
+    let fleck = mix(grain, 0.12, smoothstep(0.035, 0.18, footprint));
+    let occluded = colour * (1.0 - amount * (0.20 + 0.16 * fleck));
+    let grazing = 1.0 - smoothstep(0.08, 0.65, abs(facing));
+    let dust = vec3f(0.66, 0.60, 0.49) * lit;
+    return mix(occluded, dust, amount * (0.08 + 0.36 * fleck) * (0.5 + 0.5 * grazing));
 }
 
 @fragment
@@ -274,7 +290,8 @@ fn fs_main(v: V) -> Out {
         if (channel >= 1u && channel <= 8u) {
             let i = (channel - 1u) % 4u;
             if (frame.strength[i] > 0.0) {
-                c = forming(c, v.world, frame.front[i], frame.strength[i], footprint, channel > 4u);
+                c = gate_dust(c, lit, v.world, frame.front[i], frame.strength[i],
+                              channel > 4u, dot(n, frame.light.xyz), footprint);
             }
         }
     }

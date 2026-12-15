@@ -70,7 +70,9 @@ The convex solids an editor puts in the level without a map build (`world.instan
 
 The game resolves each starter material through `content/blockout/materials.yaml` (`blockout_build::Starter`). It reads the shader from the running map first, then the set's disc map. Both reads use `instance_draw::picture_from` (`picture_index` over `load::shader_bitmaps`, then `decode_first`). The texture repeats every 2.56 world units along the face's dominant axes (`instance_models::uv`).
 
-On Incursion the BSP worker loads the Forerunner starter set except glass (`native_world_glue::load_ready`, `instance_draw::preload_incursion`). It opens the donor map once and hands the pictures off with the world.
+On Incursion the BSP worker loads the human wall panel and all Forerunner starter materials except glass (`native_world_glue::load_ready`, `instance_draw::preload_incursion`). It opens each donor map once and hands the pictures off with the world.
+
+Only live Incursion instances using `starter/human_wall` take olive field paint. The load worker keeps the original `nm_panel_bluegrey` image for terrain. For panels, `instance_draw::field_paint` replaces its hue with `#5B5F45`, preserving panel joints and stains through the source brightness. Bare metal, trim, concrete, floors, direct shader paths and other maps keep their original bindings.
 
 The game holds Incursion's live bodies until it has a current world to draw. At that world's first frame boundary, instances and terrain receive the same image revision. A swap keeps the old world's bindings until the replacement draws.
 
@@ -84,13 +86,13 @@ Where the built light says `receive` and the device has the sun's resources, the
 
 ### Incursion passage formation
 
-In a local Incursion run, `game_render::instance_draw::formation` tracks `live.N.ground.cx.cy` IDs by map generation. A single unseen destination (1 through 4) added to its visible predecessor starts one sweep. The first snapshot, the canyon, batch restores, gate removals, repeated IDs and texture or lighting changes cannot start it. A disappearing destination cancels its sweep.
+In a local Incursion run, `game_render::instance_draw::formation` tracks `live.N.ground.cx.cy` IDs by map generation. Adding a single unseen destination (1 through 4) to its visible predecessor releases dust once at the separating gate. The first snapshot, the canyon, batch restores, gate removals, repeated IDs and texture or lighting changes cannot start it. Removing either place cancels the effect.
 
 `instance_models::Built::vertices` keeps each solid's range in the combined quick model. On a vertex light upload, `bodies::Formation::tagged` puts a channel in the blue byte of the upload copy. The shared bake keeps its original values.
 
-Each destination tags its terrain and quick solids. Only the three removable webs of the previous place (`live.P.web.0:0` through `live.P.web.2:0`) take the matching vertical edge. Existing supports keep their ordinary lighting.
+Only the outgoing gate's three removable webs (`live.P.web.0:0` through `live.P.web.2:0`) and the upper jambs of `live.P.cut.7:0` receive dust. The jambs sit eight world units before the join. Terrain supplies the trigger and keeps its usual shading.
 
-`models.wgsl` folds a cyan edge over the lit surface, with angular dark facets ahead. Two uniform rows carry the four world X positions and fade amounts. The edge starts 14 world units before the seam at `224 + 256 × (N − 1)`, crosses it at 0.2 s, reaches the far end at 1.6 s and fades by 2 s.
+`models.wgsl` darkens two small pockets under the arch and catches the existing light on falling grains. Two uniform rows hold the fixed jamb positions and remaining lifetimes. The dust fades out within 0.6 seconds, when the shader bypasses the effect entirely.
 
 The pass keeps opaque coverage and the same depth. It changes no mesh, collision, shadow map or terrain reveal.
 

@@ -35,7 +35,7 @@ struct FrameUniform {
     bounce: [f32; 4],
     /// The sun's colour times power, `w` 1 where there is a built light.
     sun: [f32; 4],
-    /// Per-channel sweep positions and strengths, in that order.
+    /// Per-channel jamb positions and remaining lifetimes, in that order.
     formation: [[f32; 4]; 2],
 }
 

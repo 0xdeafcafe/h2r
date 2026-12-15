@@ -15,7 +15,7 @@ fn place(id: &str) -> Option<(u8, &str)> {
     (!name.is_empty()).then_some((digit - b'0', name))
 }
 
-pub(super) fn ground(id: &str) -> Option<u8> {
+fn ground(id: &str) -> Option<u8> {
     let (slot, name) = place(id)?;
     let (x, y) = name.strip_prefix("ground.")?.split_once('.')?;
     x.parse::<i32>().ok()?;
@@ -25,12 +25,16 @@ pub(super) fn ground(id: &str) -> Option<u8> {
 
 pub(super) fn instance(id: &str) -> Option<u8> {
     let (slot, name) = place(id)?;
-    // The outgoing webs belong to the previous place. Only these three
-    // disposable faces take the next sweep, including the canyon's.
-    if matches!(name, "web.0:0" | "web.1:0" | "web.2:0") {
-        return (slot < 4).then_some(5 + slot);
+    if slot == 4 {
+        return None;
     }
-    (slot != 0).then_some(slot)
+    // The last bay's upper jambs can still shed dust if a slow frame
+    // misses all three removable sections. Nothing on the new road moves.
+    match name {
+        "cut.7:0" => Some(1 + slot),
+        "web.0:0" | "web.1:0" | "web.2:0" => Some(5 + slot),
+        _ => None,
+    }
 }
 
 #[derive(Default)]
@@ -58,32 +62,24 @@ impl Tracker {
             let bit = previous << 1;
             // A populated first snapshot or a batch restore is a baseline.
             // Only a single addition to a visible predecessor can arm.
-            if present & bit == 0 {
+            if present & (bit | previous) != (bit | previous) {
                 *start = None;
             } else if added == bit && self.present & present & previous != 0 {
                 *start = Some(now);
             }
             let Some(at) = *start else { continue };
             let t = now.duration_since(at).as_secs_f32();
-            if t >= 2.0 {
+            if t >= 0.6 {
                 *start = None;
                 continue;
             }
-            let seam = 224. + 256. * i as f32;
-            // Cross the three webs over six nominal 30 Hz ticks. Match
-            // the initial road speed to the gate speed (70 wu/s).
-            let u = ((t - 0.2) / 1.4).clamp(0., 1.);
-            front[i] = seam - 14. * (1. - t / 0.2).max(0.) + u * (98. + 158. * u);
-            strength[i] = smooth((2. - t) / 0.4);
+            // Fixed X of the last jamb, eight units before the join.
+            front[i] = 224. + 256. * i as f32 - 8.;
+            strength[i] = 1. - t / 0.6;
         }
         self.present = present;
         (front, strength)
     }
-}
-
-fn smooth(t: f32) -> f32 {
-    let t = t.clamp(0., 1.);
-    t * t * (3. - 2. * t)
 }
 
 pub(super) fn frame<'a>(
@@ -105,7 +101,7 @@ pub(super) fn frame<'a>(
         mask,
         Instant::now(),
     );
-    for group in groups {
+    for group in groups.iter_mut().filter(|g| !g.formation.spans.is_empty()) {
         group.formation.front = front;
         group.formation.strength = strength;
     }
@@ -117,7 +113,7 @@ mod tests {
     use std::time::Duration;
 
     #[test]
-    fn only_the_outgoing_webs_follow_the_next_destination() {
+    fn only_the_outgoing_webs_and_their_last_jamb_can_shed_dust() {
         assert_eq!(ground("live.0.ground.-1.-3"), Some(0));
         assert_eq!(ground("live.4.ground.31.0"), Some(4));
         for id in [
@@ -133,34 +129,39 @@ mod tests {
             "live.0.web.0:1",
             "live.0.cut.6:0",
             "live.0.door.left:0",
+            "live.1.ground.7.0",
+            "live.1.vault.6:0",
+            "live.1.watch:0",
+            "live.2.cut.7:1",
+            "live.4.cut.7:0",
+            "live.4.web.0:0",
+            "live.4.terminal:0",
             "other.1.web.1:0",
         ] {
             assert_eq!(instance(id), None);
         }
         for i in 0..4 {
+            assert_eq!(instance(&format!("live.{i}.cut.7:0")), Some(1 + i));
             for j in 0..3 {
                 assert_eq!(instance(&format!("live.{i}.web.{j}:0")), Some(5 + i));
             }
         }
-        assert_eq!(instance("live.1.vault.6:0"), Some(1));
-        assert_eq!(instance("live.4.terminal:0"), Some(4));
     }
 
     #[test]
-    fn one_sweep_across_successive_cuts_then_a_soft_stop() {
+    fn a_slow_frame_can_miss_all_cuts_and_still_see_the_jamb_settle() {
         let start = Instant::now();
         let mut tracker = Tracker::default();
         assert_eq!(tracker.step(1, 1, start).1, [0.; 4]);
         let mut sample = |ms| tracker.step(1, 3, start + Duration::from_millis(ms));
         let (x, a) = sample(0);
-        assert_eq!((x[0], a), (210., [1., 0., 0., 0.]));
-        assert!((sample(67).0[0] - 214.69).abs() < 0.01);
-        assert!((sample(133).0[0] - 219.31).abs() < 0.01);
-        assert_eq!(sample(200).0[0], 224.);
-        assert_eq!(sample(1600).0[0], 480.);
-        assert!((sample(1800).1[0] - 0.5).abs() < 1e-5);
-        assert_eq!(sample(2000).1, [0.; 4]);
-        assert_eq!(sample(4000).1, [0.; 4]);
+        assert_eq!((x[0], a), (216., [1., 0., 0., 0.]));
+        let (jamb, half) = sample(300);
+        assert_eq!(jamb, x);
+        assert_eq!(half, [0.5, 0., 0., 0.]);
+        assert!(sample(500).1[0] < half[0]);
+        assert_eq!(sample(600), ([0.; 4], [0.; 4]));
+        assert_eq!(sample(4000), ([0.; 4], [0.; 4]));
     }
 
     #[test]

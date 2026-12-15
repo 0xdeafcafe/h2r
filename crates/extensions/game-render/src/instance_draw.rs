@@ -13,9 +13,9 @@
 //! its base map read from the running level's map, else the disc map the set
 //! was picked from, and bound per material by the bodies' stage, on the
 //! build's world-aligned texture coordinates. Incursion loads the Forerunner
-//! kit with the world. Other faces draw white until their base maps have
-//! read (a thread per material), and where the material is
-//! `dev` or names no shader.
+//! kit and olive human wall panels with the world. Other faces draw white
+//! until their base maps load (one thread per material), or where the
+//! material is `dev` or names no shader.
 
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex, OnceLock};
@@ -142,11 +142,39 @@ fn starter() -> Option<&'static Starter> {
         .as_ref()
 }
 
-/// A material's picture as the loads left it, by running map and material,
-/// and whether it is a detail ([`picture_index`]).
+const FIELD_PANEL: &str = "starter/human_wall";
+
+/// Keep the donor's panel joints and stains as diffuse value variation.
+/// The live model pass samples level zero as RGBA8 UNORM. Replacing the
+/// donor chroma avoids a blue cast through the olive paint.
+fn field_paint(base: &Image) -> Image {
+    let mut rgba = base.rgba.clone();
+    let luma = |p: &[u8]| 0.2126 * p[0] as f32 + 0.7152 * p[1] as f32 + 0.0722 * p[2] as f32;
+    let sum: f64 = rgba.chunks_exact(4).map(|p| f64::from(luma(p))).sum();
+    let mean = (sum / (rgba.len() / 4).max(1) as f64) as f32;
+    for pixel in rgba.chunks_exact_mut(4) {
+        let value = (1.0 + (luma(pixel) - mean) / mean.max(32.)).clamp(0.20, 1.85);
+        pixel[..3].copy_from_slice(&[91., 95., 69.].map(|c| (c * value).round() as u8));
+    }
+    Image::from_rgba(base.width, base.height, rgba, Vec::new())
+}
+
+/// Keep the original for terrain even when a patch and a panel name the same role.
 enum Slot {
     Loading,
     Ready(Option<Image>),
+    Panel { base: Image, paint: Image },
+}
+
+impl Slot {
+    fn resolved(running: &str, material: &str, image: Option<Image>) -> Self {
+        match image {
+            Some(base) if material == FIELD_PANEL && agent::hot::region::is_incursion(Some(running)) => {
+                Self::Panel { paint: field_paint(&base), base }
+            }
+            image => Self::Ready(image),
+        }
+    }
 }
 
 type Images = HashMap<(String, String), Slot>;
@@ -170,12 +198,12 @@ impl ImageCache {
     }
 
     // Only a vacant slot can start a request. A BSP preload replaces
-    // Loading with Ready, retiring that request even if its read failed.
-    fn complete(&mut self, key: (String, String), image: Option<Image>) -> bool {
+    // Loading with its result, retiring that request even if its read failed.
+    fn complete(&mut self, key: (String, String), slot: Slot) -> bool {
         if !matches!(self.slots.get(&key), Some(Slot::Loading)) {
             return false;
         }
-        self.pending.insert(key, Slot::Ready(image));
+        self.pending.insert(key, slot);
         true
     }
 
@@ -192,8 +220,9 @@ impl ImageCache {
         self.revision
     }
 
-    fn image(&self, running: &str, material: &str) -> Option<Image> {
+    fn image(&self, running: &str, material: &str, instance: bool) -> Option<Image> {
         match self.slots.get(&(running.to_owned(), material.to_owned()))? {
+            Slot::Panel { base, paint } => Some(if instance { paint.clone() } else { base.clone() }),
             Slot::Ready(image) => image.clone(),
             Slot::Loading => None,
         }
@@ -263,17 +292,17 @@ fn incursion_pictures(
     starter: &Starter, running: &str, mut read: impl FnMut(&str, &str) -> Option<Image>,
 ) -> Images {
     let mut pictures = Images::new();
-    for role in starter.sets.get("forerunner").into_iter().flatten() {
-        if role == "forerunner_glass" {
-            continue;
-        }
-        let name = format!("starter/{role}");
+    let kit = starter.sets.get("forerunner").into_iter().flatten()
+        .filter(|role| role.as_str() != "forerunner_glass")
+        .map(|role| format!("starter/{role}"));
+    for name in kit.chain(std::iter::once(FIELD_PANEL.to_owned())) {
         let Some((path, maps)) = shader_sources(starter, &name, Some(running)) else { continue };
         let image = maps.iter().find_map(|source| read(source, &path));
         if image.is_none() {
             logging::warn!(target: "instance_draw", "{name}: no base map for {path} in {}", maps.join(", "));
         }
-        pictures.insert((running.to_owned(), name), Slot::Ready(image));
+        let slot = Slot::resolved(running, &name, image);
+        pictures.insert((running.to_owned(), name), slot);
     }
     pictures
 }
@@ -353,7 +382,8 @@ pub(crate) fn request(names: &[String], running: Option<&str>) {
         let spawned = std::thread::Builder::new().name("instance-material".into()).spawn(move || {
             let image = read_base_map(&path, &maps);
             let missing = image.is_none();
-            let accepted = IMAGES.lock().unwrap_or_else(|e| e.into_inner()).complete(done, image);
+            let result = Slot::resolved(&done.0, &done.1, image);
+            let accepted = IMAGES.lock().unwrap_or_else(|e| e.into_inner()).complete(done, result);
             if accepted && missing {
                 logging::warn!(target: "instance_draw", "no base map for {path} in {}", maps.join(", "));
             }
@@ -371,7 +401,7 @@ pub(crate) fn loads() -> u64 {
 
 pub(crate) fn image_of(material: &str, running: Option<&str>) -> Option<Image> {
     let held = IMAGES.lock().unwrap_or_else(|e| e.into_inner());
-    held.image(running.unwrap_or_default(), material)
+    held.image(running.unwrap_or_default(), material, false)
 }
 
 /// The materials the instances name, once each.
@@ -412,7 +442,9 @@ pub(crate) fn frame_with_preload(preload: Option<Preload>) {
     let mut held = BUILT.lock().unwrap_or_else(|e| e.into_inner());
     if held.as_ref().is_none_or(|(at, _)| *at != (rev, loads)) {
         request(&materials_of(&all), running.as_deref());
-        *held = Some(((rev, loads), groups(group_rev(rev, loads), &all, to_sun, ambient, &|m| image_of(m, running.as_deref()))));
+        let instance_image = |m: &str| IMAGES.lock().unwrap_or_else(|e| e.into_inner())
+            .image(running.as_deref().unwrap_or_default(), m, true);
+        *held = Some(((rev, loads), groups(group_rev(rev, loads), &all, to_sun, ambient, &instance_image)));
     }
     let out: Vec<(&'static str, InstanceGroup)> = held
         .as_ref()
@@ -455,11 +487,6 @@ pub(crate) fn frame_with_preload(preload: Option<Preload>) {
         .collect();
     if let Some(mut group) = patches {
         group.built = Some(sky);
-        group.formation.spans = items[lit_groups..].iter().enumerate().filter_map(|(model, item)| {
-            let Key::Patch(id) = &item.key else { return None };
-            let channel = formation::ground(id)?;
-            (channel != 0).then_some((model, 0..item.model.model.vertices.len(), channel))
-        }).collect();
         group.lights = lights[lit_groups..].iter().enumerate().map(|(model, l)| ModelLight { model, ..l.clone() }).collect();
         out.push(group);
     }
@@ -513,16 +540,16 @@ mod tests {
     #[test]
     fn formation_ranges_follow_drawable_solids_across_a_gate_cut() {
         let make = |id: &str| Instance { id: id.into(), ..one_box("dev", "quick") };
-        let mut empty = make("live.1.empty:0");
+        let mut empty = make("live.0.web.1:0");
         empty.hulls.clear();
         let mut all = vec![make("live.0.cut.7:0"), make("live.0.web.0:0"), empty, make("live.1.fork:0")];
         let spans = |all: &[Instance]| {
             let g = groups(1, all, None, None, &|_| None);
             g[0].1.formation.spans.clone()
         };
-        assert_eq!(&*spans(&all), &[(0, 24..48, 5), (0, 48..48, 1), (0, 48..72, 1)]);
+        assert_eq!(&*spans(&all), &[(0, 0..24, 1), (0, 24..48, 5), (0, 48..48, 5)]);
         all.remove(1);
-        assert_eq!(&*spans(&all), &[(0, 24..24, 1), (0, 24..48, 1)]);
+        assert_eq!(&*spans(&all), &[(0, 0..24, 1), (0, 24..24, 5)]);
     }
 
     #[test]
@@ -586,14 +613,45 @@ mod tests {
     }
 
     #[test]
+    fn field_paint_preserves_luma_detail_and_alpha_only_on_incursion_instance_panels() {
+        let base = Image::from_rgba(3, 1, vec![30, 40, 60, 7, 60, 80, 120, 21, 90, 120, 180, 33], Vec::new());
+        let map = r"levels\Incursion.map";
+        let mut cache = ImageCache::default();
+        for (running, role) in [
+            (map, FIELD_PANEL), ("ascension", FIELD_PANEL), (map, "starter/human_floor"),
+            (map, "starter/human_metal"), (map, "starter/human_trim"), (map, "starter/human_concrete"),
+            (map, "starter/forerunner_panel"), (map, "shad:nm_panel_bluegrey"),
+        ] {
+            let key = (running.to_owned(), role.to_owned());
+            assert!(cache.begin(&key));
+            assert!(cache.complete(key, Slot::resolved(running, role, Some(base.clone()))));
+            cache.publish(None);
+            assert_eq!(cache.image(running, role, false).unwrap(), base, "terrain");
+            let bound = cache.image(running, role, true).unwrap();
+            if running == map && role == FIELD_PANEL {
+                assert_eq!(&bound.rgba[4..8], &[91, 95, 69, 21]);
+                assert!(bound.rgba[0] < 91 && bound.rgba[8] > 91);
+                assert_eq!((bound.rgba[3], bound.rgba[11]), (7, 33));
+            } else {
+                assert_eq!(bound, base);
+            }
+        }
+    }
+
+    #[test]
     fn incursion_binds_the_kit_on_its_first_draw_and_prefers_local_shaders() {
         let starter = Starter::builtin().unwrap();
         let level = "incursion";
         let wall = starter.picks["forerunner_wall"].as_deref().unwrap();
+        let panel = starter.picks["human_wall"].as_deref().unwrap();
         let mut donor_reads = 0;
         let pictures = incursion_pictures(&starter, level, |source, path| {
             if source == level {
                 return (path == wall).then(|| Image::solid([10, 0, 0, 255]));
+            }
+            if path == panel {
+                assert_eq!(source, "03a_oldmombasa");
+                return Some(Image::solid([64, 80, 110, 255]));
             }
             assert_eq!(source, "08a_deltacliffs");
             assert_ne!(path, wall);
@@ -610,19 +668,23 @@ mod tests {
         assert!(!cache.begin(&floor), "a second request shares the in-flight read");
         assert!(cache.begin(&wall_key));
         // The wall read ends before the BSP is drawn, the floor read after.
-        assert!(cache.complete(wall_key, None));
+        assert!(cache.complete(wall_key, Slot::Ready(None)));
         let revision = cache.publish(Some(Preload(pictures)));
         assert_eq!(revision, 1);
         assert!(!cache.begin(&floor), "terrain reuses the preloaded floor");
-        let first = groups(group_rev(1, revision), &all, None, None, &|name| cache.image(level, name));
+        let panels = groups(group_rev(1, revision), &[one_box(FIELD_PANEL, "quick")], None, None,
+            &|name| cache.image(level, name, true));
+        assert_eq!(panels[0].1.set.models[0].bases[0].1.rgba, [91, 95, 69, 255]);
+        assert_eq!(cache.image(level, FIELD_PANEL, false).unwrap().rgba, [64, 80, 110, 255]);
+        let first = groups(group_rev(1, revision), &all, None, None, &|name| cache.image(level, name, true));
         let bases = &first[0].1.set.models[0].bases;
         assert_eq!(bases.len(), all.len());
         for (index, image) in bases {
             let material = &first[0].1.materials[usize::from(*index)];
             assert_eq!(image.rgba[0], if material == "starter/forerunner_wall" { 10 } else { 20 });
         }
-        assert!(!cache.complete(floor.clone(), None));
-        assert!(!cache.complete(floor.clone(), Some(Image::solid([99; 4]))));
+        assert!(!cache.complete(floor.clone(), Slot::Ready(None)));
+        assert!(!cache.complete(floor.clone(), Slot::Ready(Some(Image::solid([99; 4])))));
         use sim_collision::patches::{Grid, SAMPLES};
         let patches = [agent::hot::patches::Patch {
             id: "road".into(),
@@ -633,8 +695,9 @@ mod tests {
             reveal: 1.0,
         }];
         let mut meshes = crate::terrain_draw::Meshes::default();
-        assert!(meshes.refresh(1, cache.revision, &patches, &|name| cache.image(level, name)));
+        assert!(meshes.refresh(1, cache.revision, &patches, &|name| cache.image(level, name, false)));
         let (ground, _) = meshes.group(group_rev(1, cache.revision), &patches, [0., 0., 1.]);
+        assert!(ground.formation.spans.is_empty());
         assert_eq!(ground.rev, first[0].1.rev);
         assert_eq!(ground.set.models[0].bases[0].1.rgba[0], 20);
         assert_eq!(cache.publish(None), revision, "late reads cannot trigger a new upload");
@@ -646,11 +709,11 @@ mod tests {
         let key = ("level".to_owned(), "face".to_owned());
         assert!(cache.begin(&key));
         let revision = cache.publish(None);
-        assert!(cache.complete(key, Some(Image::solid([42; 4]))));
+        assert!(cache.complete(key, Slot::Ready(Some(Image::solid([42; 4])))));
         assert_eq!(cache.revision, revision);
-        assert!(cache.image("level", "face").is_none());
+        assert!(cache.image("level", "face", true).is_none());
         assert_eq!(cache.publish(None), revision + 1);
-        assert_eq!(cache.image("level", "face").unwrap().rgba[0], 42);
+        assert_eq!(cache.image("level", "face", true).unwrap().rgba[0], 42);
     }
 
     #[test]
