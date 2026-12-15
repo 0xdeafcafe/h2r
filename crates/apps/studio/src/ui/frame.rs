@@ -1188,9 +1188,11 @@ impl Studio {
                     b"snd!" => super::sound::window(ui, app, gpu, &mut self.sound, key),
                     b"lsnd" => super::music::window(ui, app, &mut self.music, key),
                     // A dialogue tag is a list of its lines' sounds.
-                    _ => super::frame::pane(ui.window("Sound###sound"), WindowFlags::empty()).build(|| {
-                        theme::empty_card(ui, &self.fonts, "A dialogue tag lists its lines' sounds: open one from Fields", || {});
-                    }),
+                    _ => {
+                        pane(ui.window("Sound###sound"), WindowFlags::empty()).build(|| {
+                            theme::empty_card(ui, &self.fonts, "A dialogue tag lists its lines' sounds: open one from Fields", || {});
+                        });
+                    }
                 }
             }
             (Address::Tag { key, .. }, "primary") if t == NodeType::BITMAP => {

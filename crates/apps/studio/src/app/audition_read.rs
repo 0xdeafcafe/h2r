@@ -26,7 +26,7 @@ use tags::repo::TagKey;
 use tags::sound::Gestalt;
 
 use super::super::App;
-use super::super::assets::ResourceFiles;
+use ::assets::ResourceFiles;
 use super::{
     HeldSound, HeldTake, Loaded, NEEDS_EXECUTABLE, Raw, SoundError, SoundRow, decode_permutation, info_of,
     load_tables, needs_executable,
