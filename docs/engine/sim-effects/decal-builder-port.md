@@ -98,7 +98,7 @@ On a wide map the seed is the `WideHit` J kept at the placement's address in the
 | `0x17d520` flush | async | `Decals::flush` |
 | `0x17d710` cluster release | async | `Decals::release_permanent` |
 | `0x17d330` map end | async | `Decals::dispose_map`: the flags dropped, every allocation released in the pool's index order, the array invalid |
-| `0x17d350` place | async | `0x14a280` per unclustered record, then `Decals::place_unclustered` |
+| `0x17d350` place | async | entry A in Rust per unclustered record (`sim_collision_bridge::bsp::leaf_at`; on a wide map the installed wide BSP walks), the leaf's cluster word from the structure's leaf table, then `Decals::place_unclustered` |
 | `0x17d440` unplace | async | `0x23aa70`, then `Decals::unplace_all` |
 | `0x17d190`, `0x17d2e0`, `0x17d5f0`, `0x17d810` | sync | `rebuild_owners`, `reset`, `drop_flags`, `delete_chain` |
 | `0x43820` owner callback | sync | `Decals::allocation_released`; an owner already cleared changes nothing |
@@ -114,8 +114,8 @@ On a wide map the seed is the `WideHit` J kept at the placement's address in the
 | `allocate` | `0x13d370` inside emit | `page_pool::allocate` before emit, for the bytes emit will ask (counted by emit's own early refusals), the store's two callbacks in Rust; a mismatch logs a gap and drops the decal, and an allocation emit did not take is released through the store | `0x99ac` |
 | `release` | `0x13d830` | the store's half of the callback (`Decals::release`), then `page_pool::unlink`, inside the step | none |
 | `next_stamp` | `0x43990` | `page_pool::next_stamp`, the renumber `0x13d230` at the ceiling | none |
-| `flood_clusters` | `0x14a5b0` from the spread | the collision kernel's Rust body (`clusters::spatial::dispatch`) on a frame written as the spread writes it: epoch, return `0x180bbd`, five arguments, the active byte. A decline logs a gap and drops the decal | `0x9dd8` |
-| `shade` | `0x0d47d0` | `surface_shade` with `Under::Retail { esp, placement }` | `0x99b4` |
+| `flood_clusters` | `0x14a5b0` from the spread | the collision kernel's Rust body (`clusters::spatial::dispatch`) on a frame written as the spread writes it: epoch, return `0x180bbd`, five arguments, the active byte; on a wide map the portal planes come from the wide BSP the structure names (`PlaneSource::Wide`). A decline logs a gap and drops the decal | `0x9dd8` |
+| `shade` | `0x0d47d0` | `surface_shade` with `Under::Retail { esp, placement }`; on a wide map the twin's leaf runs are empty, so it answers the default colour. AL is 0 on every path, so no decal byte depends on it | `0x99b4` |
 
 The vertex pool at `[0x509448]` is a page pool ([page-pool.md](page-pool.md)): its record and blocks stay guest words, and `GuestPool` and the page pool's entries write them as retail does. The arena's gather refuses a pool whose units or shift are not `DecalLimits::RETAIL`'s. Init `0x17d220` is a typed entry (`init.rs`) that makes the array and the group block and calls `0x43890`, which makes the pool (`render_bridge::front_end`). Dispose `0x17d2a0` is `engine::native_cache_flush`'s register-level body (`TARGET_HOLD_RELEASE`): the stream released, `[0x4ea950]` cleared, the pool's record freed through its heap.
 

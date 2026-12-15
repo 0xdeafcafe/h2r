@@ -161,7 +161,7 @@ The readers that walk a header's arrays themselves, not through an entry:
 
 | Reader | Reads | On a wide map |
 |---|---|---|
-| `0x86d20`, `0xc0840`, `0x16cee0`, `0x173ee0`, `0x1789f0`, `0x17b940`, `0x17d350`, `0x1a5370`, `0x1af5c0`, `0x21dde0`, `0x261510` and their Rust copies (`sim_sound::entries::map_state`, `sim_seats::targeting`, `sim_ai::props::third`, `sim_projectile_tree`, `trail_spawn`) | entry A (`0x14a280`, a hook call), then the structure's own leaves (`+0x30`) | entry A's wide arm |
+| `0x86d20`, `0xc0840`, `0x16cee0`, `0x173ee0`, `0x1789f0`, `0x17b940`, `0x17d350`, `0x1a5370`, `0x1af5c0`, `0x21dde0`, `0x261510` and their Rust copies (`sim_sound::entries::map_state`, `sim_seats::targeting`, `sim_ai::props::third`, `sim_projectile_tree`, `trail_spawn`, the decal store's `place_clusters`, which walks through `sim_collision_bridge::bsp::leaf_at`) | entry A (`0x14a280`, a hook call or its Rust), then the structure's own leaves (`+0x30`) | entry A's wide arm |
 | `0xbf510`, `0x1f5110`, `0x26d570`, `0x26d9c0` | the volume search `0x1dde10`, entry C `0x1de630` and the AI's path queries, given the header | the entries' wide arms |
 | The visibility setup's locate (`engine::visibility_setup::locate`, `0x11bed0` over `0x14a280`) | node and plane arrays | walks the installed wide BSP (`wide_level::named`); a walk it cannot finish declines to the guest, whose entry A answers |
 | The cluster flood (`sim_collision::clusters::flood`) | the portal planes of the structure's collision BSP | `PlaneSource::Wide`: the wide BSP's planes |
