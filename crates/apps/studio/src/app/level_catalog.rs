@@ -303,10 +303,7 @@ impl App {
     /// its own name (`mainmenu` is **Main menu**, `map_cards::shared_map_name`).
     fn level_name(&self, kind: Kind, path: &std::path::Path, stem: &str) -> (String, Option<&Card>) {
         let (name, card) = self.listed_name(kind, path, stem);
-        match super::map_cards::shared_map_name(stem) {
-            Some(own) if name.eq_ignore_ascii_case(stem) => (own.to_owned(), card),
-            _ => (name, card),
-        }
+        (own_name(stem, name), card)
     }
 
     /// [`Self::level_name`] as the source's level lists give it.
@@ -339,6 +336,16 @@ impl App {
             _ => self.loaded_map(),
         };
         here.is_some_and(|h| h.eq_ignore_ascii_case(stem))
+    }
+}
+
+/// A level's name as shown: `name`, unless it is only the file stem of a
+/// menu or shared map, which goes by its own name (`mainmenu` is **Main
+/// menu**, `map_cards::shared_map_name`).
+fn own_name(stem: &str, name: String) -> String {
+    match super::map_cards::shared_map_name(stem) {
+        Some(own) if name.eq_ignore_ascii_case(stem) => own.to_owned(),
+        _ => name,
     }
 }
 
@@ -495,7 +502,7 @@ impl App {
                     .filter(|m| mode_of_group(m.group) == mode)
                     .map(|m| Entry {
                         id: format!("here-{}-{}", if halo1 { "h1" } else { "h2" }, m.stem),
-                        title: m.label.to_owned(),
+                        title: own_name(m.stem, m.label.to_owned()),
                         stem: m.stem.to_owned(),
                         line: format!("{}.map", m.stem),
                         mode,
