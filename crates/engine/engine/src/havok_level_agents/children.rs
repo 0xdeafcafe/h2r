@@ -100,16 +100,19 @@ impl Frame {
 }
 
 /// `this->vt[slot](args)`, thiscall.
+/// Named for the debug live-in check: every virtual a level agent calls
+/// takes `this` in ecx, which the call sets, and the table lists none of
+/// them (the test in `super`).
 pub async fn vcall(cx: &Cx, f: Frame, this: u32, slot: u32, args: &[u32]) -> Result<u32, EntryError> {
     let target = cx.read(|m| -> R<u32> { m.u32(m.u32(this)?.wrapping_add(slot)) })?;
     let call = GuestCall::new(target).ecx(this).args(args.iter().copied()).reserve(f.reserve);
-    Ok(cx.call(call).await?.eax)
+    Ok(cx.call_as("a level agent's virtual", call).await?.eax)
 }
 
 /// `target(args)`, cdecl.
 pub async fn ccall(cx: &Cx, f: Frame, target: u32, args: &[u32]) -> Result<u32, EntryError> {
     let call = GuestCall::new(target).args(args.iter().copied()).reserve(f.reserve);
-    Ok(cx.call(call).await?.eax)
+    Ok(cx.call_as("a level agent's cdecl callee", call).await?.eax)
 }
 
 /// The memory system's allocate, `vt[+0x10](bytes, 0x12)`.

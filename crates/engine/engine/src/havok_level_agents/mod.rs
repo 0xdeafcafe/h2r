@@ -10,3 +10,31 @@ pub mod tree;
 
 /// Every guest function the entries here call, for the lift.
 pub const GUEST_CALLS: &[&[u32]] = &[reversed::GUEST_CALLS, children::GUEST_CALLS, sphere_weld::GUEST_CALLS];
+
+#[cfg(test)]
+mod tests {
+    use guest_layout::entry::live_in::{ECX, missing};
+
+    /// The debug live-in check (`Cx::call`) panics on a register the callee's
+    /// own instructions read that the call leaves unset. The fixed callees
+    /// here: the welding agent's direct process call (`0x2fa2f0`, the agent
+    /// in ecx, which the reversed entry sets) and the sphere welding agent's
+    /// closest-feature query (`0x308d90`, cdecl, reading no register: its
+    /// arguments are all on the stack). Every virtual goes through
+    /// `children::vcall`, which sets ecx; a cdecl callee read from the
+    /// dispatcher's table (`children::ccall`, an agent's create function)
+    /// sets none, and no create function is a row of the table, so the check
+    /// passes it over.
+    #[test]
+    fn no_fixed_callee_reads_a_register_the_call_leaves_unset() {
+        assert_eq!(missing(super::reversed::WELD, ECX).own, 0);
+        assert_eq!(missing(super::reversed::TREE, ECX).own, 0);
+        assert_eq!(missing(super::reversed::SPHERE_WELD, ECX).own, 0);
+        assert_eq!(missing(super::sphere_weld::CLOSEST, 0).own, 0);
+        // Every function of the collide code a virtual can land in (shapes,
+        // agents, the dispatcher, the managers) needs at most ecx.
+        for target in 0x002d_9000..0x0031_0000u32 {
+            assert_eq!(missing(target, ECX).own, 0, "{target:#x}");
+        }
+    }
+}
