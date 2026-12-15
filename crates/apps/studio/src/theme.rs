@@ -4409,7 +4409,12 @@ pub(crate) fn dialog_surface<'ui>(
     let _border = ui.push_style_var(StyleVar::WindowBorderSize(1.0));
     let _inset = ui.push_style_var(StyleVar::WindowPadding(DIALOG_PADDING));
     let _header = ui.push_style_var(StyleVar::FramePadding([DIALOG_PADDING[0], (DIALOG_HEADER_H - TITLE_SIZE) * 0.5]));
-    let popup = ui.begin_modal_popup_config(id).flags(flags | WindowFlags::NO_SAVED_SETTINGS);
+    // Centred on the main window every frame and never dragged
+    // (docs/apps/studio/design-standards.md, "Views are anchored").
+    if ui.is_popup_open(id) {
+        crate::ui::controls::anchored::centre_next_dialog(ui);
+    }
+    let popup = ui.begin_modal_popup_config(id).flags(flags | WindowFlags::NO_SAVED_SETTINGS | WindowFlags::NO_MOVE);
     let _modal = match open {
         Some(open) => popup.opened(open),
         None => popup,

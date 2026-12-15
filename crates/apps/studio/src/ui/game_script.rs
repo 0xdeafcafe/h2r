@@ -31,7 +31,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use dear_imgui_rs::{
-    Condition, FocusedFlags, InputTextCallback, InputTextCallbackHandler, InputTextMultilineFlags,
+    FocusedFlags, InputTextCallback, InputTextCallbackHandler, InputTextMultilineFlags,
     Key, MouseButton, StyleColor, TextCallbackData, Ui, WindowFlags, sys,
 };
 
@@ -1473,9 +1473,7 @@ pub(super) fn caret_menu(
         | WindowFlags::NO_NAV
         | WindowFlags::ALWAYS_AUTO_RESIZE;
     let mut chosen = None;
-    ui.window(id)
-        .flags(flags)
-        .position(at, Condition::Always)
+    controls::anchored_window(ui, id, controls::Host::point(at), controls::Anchor::TopLeft, [0.0, 0.0], flags)
         .build(|| {
             // In front of the script's window, which a click on the text
             // brings forward.

@@ -1,4 +1,4 @@
-//! The model editor window (docs/apps/studio/model-editor.md): a render
+//! The model editor page (docs/apps/studio/model-editor.md): a render
 //! model's section in edit mode, drawn on its own orbit camera, solid,
 //! wire or textured, with Blender's selection and modal G, R and S.
 //!
@@ -12,7 +12,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
-use dear_imgui_rs::{Condition, Key, MouseButton, Ui};
+use dear_imgui_rs::{Key, MouseButton, Ui};
 use geometry_edit::mesh_edit::math::{self, Vec3};
 use geometry_edit::mesh_edit::{EdgeId, FaceId, Mesh, MeshOp, Modal, ModalKind, ModalView, SelectHow, SelectMode};
 use geometry_edit::{Target, TargetKind};
@@ -66,7 +66,7 @@ struct Adjust {
     waited: u8,
 }
 
-/// What the window keeps between frames.
+/// What the page keeps between frames.
 #[derive(Default)]
 pub struct ModelEditor {
     camera: Camera,
@@ -79,8 +79,11 @@ pub struct ModelEditor {
     modal: Option<(Modal, [f32; 2])>,
     /// The pointer was over the canvas last frame: the window has the keys.
     keys: bool,
-    /// The user closed the window on this target.
+    /// The user closed the page on this target.
     closed: Option<Target>,
+    /// The target in edit mode and whether the page was open, last frame
+    /// ([`sync`]).
+    seen: (Option<Target>, bool),
     /// Why the last command did nothing.
     hint: Option<String>,
     /// Each material's diffuse picture, read once per target and map.
@@ -115,34 +118,71 @@ fn bounds(mesh: &Mesh) -> Bounds {
     b
 }
 
-/// The window, while a model section is in edit mode.
-pub fn window(ui: &Ui, app: &App, st: &mut ModelEditor, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, actions: &mut Vec<Action>) {
-    let Some(target) = model_target(app) else {
-        st.keys = false;
-        st.modal = None;
-        st.closed = None;
-        return;
-    };
-    if st.closed == Some(target) {
-        st.keys = false;
-        return;
+/// Keep the page with edit mode, run before each frame: a section that
+/// enters edit mode brings the page forward (unless the page was closed
+/// on that section), edit mode ending closes it, and closing the page
+/// while a section is in edit mode leaves it closed on that section.
+pub fn sync(app: &mut App, st: &mut ModelEditor) {
+    use crate::app::shell::{LinkPage, Page};
+    let page = LinkPage::ModelEditor;
+    let target = model_target(app);
+    let (seen, was_open) = st.seen;
+    let mut open = app.link_page_open(page);
+    if target != seen {
+        match target {
+            Some(t) if st.closed != Some(t) => {
+                app.open_link_page(page);
+                open = true;
+            }
+            None if open => {
+                app.close_link_page(page);
+                open = false;
+            }
+            _ => {}
+        }
+    } else if was_open && !open {
+        closed_on(st, target);
     }
-    let Some(mesh) = app.modeling.session.mesh(target) else {
-        return;
-    };
-    let title = app.modeling.session.name(target).map_or_else(|| target.id(), str::to_owned);
-    let mut open = true;
+    if app.front_page() != Page::Link(page) {
+        st.keys = false;
+    }
+    st.seen = (target, open);
+}
+
+/// The model editor page's body (`LinkPage::ModelEditor`,
+/// docs/apps/studio/frame.md, "Tool pages"): the section in edit mode,
+/// else what puts one there.
+pub fn page(ui: &Ui, app: &App, st: &mut ModelEditor, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, actions: &mut Vec<Action>) {
     // Set again by the canvas when the pointer is over it.
     st.keys = false;
-    ui.window(format!("Model editor: {title}###model-editor"))
-        .size([760.0, 560.0], Condition::FirstUseEver)
-        .opened(&mut open)
-        .build(|| body(ui, app, st, target, mesh, gpu, pictures, actions));
-    if !open {
-        st.closed = Some(target);
-        st.keys = false;
+    let mesh = model_target(app).and_then(|t| Some((t, app.modeling.session.mesh(t)?)));
+    let Some((target, mesh)) = mesh else {
         st.modal = None;
-    }
+        crate::ui::controls::view_state(
+            ui,
+            crate::ui::controls::ViewState::Empty,
+            "No model section in edit mode",
+            "Pick a model section in World and press Edit: its mesh opens here.",
+            None,
+        );
+        return;
+    };
+    st.closed = None;
+    body(ui, app, st, target, mesh, gpu, pictures, actions);
+}
+
+/// The page closed while `target` was in edit mode: it stays shut until
+/// another section is.
+fn closed_on(st: &mut ModelEditor, target: Option<Target>) {
+    st.closed = target;
+    st.keys = false;
+    st.modal = None;
+}
+
+/// The title the model editor's page names: the section in edit mode.
+pub fn title(app: &App) -> Option<String> {
+    let target = model_target(app)?;
+    Some(app.modeling.session.name(target).map_or_else(|| target.id(), str::to_owned))
 }
 
 #[allow(clippy::too_many_arguments)]

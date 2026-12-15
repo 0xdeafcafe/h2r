@@ -116,9 +116,7 @@ pub(super) fn draw(
     let _border = ui.push_style_var(StyleVar::WindowBorderSize(0.0));
     let _padding = ui.push_style_var(StyleVar::WindowPadding([EDGE, 0.0]));
     let _bg = ui.push_style_color(StyleColor::WindowBg, theme::BAR_BG);
-    ui.window("##studio-bar")
-        .flags(flags)
-        .position(pos, Condition::Always)
+    controls::anchored_window(ui, "##studio-bar", controls::Host::main(ui), controls::Anchor::TopLeft, [0.0, 0.0], flags)
         .size([width, bar_height], Condition::Always)
         .build(|| {
             let _popups = theme::popup_padding(ui);

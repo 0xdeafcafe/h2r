@@ -655,7 +655,86 @@ open the pill's menu with a state's button (`Fix::PairGame`).
 These stay at the mouse: context menus (a right click), the viewport's
 key menus (Add, the pie, Tool), and lists a menu's row opens (More's
 tool lists, View's grid steps, a package's Rename…), which open where
-that row was. Dialogs are centred (`controls::dialog`, `auto_dialog`).
+that row was. Modals are centred ([Views are anchored](#views-are-anchored)); a tool is a page ([A tool is a tab](#a-tool-is-a-tab-a-modal-only-asks)).
+
+### A tool is a tab; a modal only asks
+
+A tool or an editor (Make, the image editor, the model editor, History,
+Clouds, the keyboard shortcuts, New picture, Generate lightmaps) opens as one page of the strip, with the
+page layout: its page header, then its controls and body. Opening it again
+brings the same tab forward; its state is kept while another tab is in
+front. Nothing that is a place to work opens as a window over the frame
+([frame.md](frame.md#tool-pages)).
+
+A modal only asks, and blocks until answered:
+
+| Stays a modal | Examples |
+|---|---|
+| Save, Discard or Cancel | unsaved edits on close or open, Quit |
+| A destructive confirm | Revert, Reset, Overwrite, Replace, Restore |
+| A one-field prompt | Rename, Save to scenario, New game type script |
+| A pick from a short list | a tag, a colour, a bitmap, a built-in variant |
+| The OS file picker | Open, Import, Export |
+
+A new tool gets a `LinkPage` and its `tool:<key>` address, never a
+window; a new modal goes through `controls::dialog` or `auto_dialog`.
+
+### Views are anchored
+
+Nothing in Studio drifts. Every window is one of four kinds, each held to
+a place it is re-placed at every frame:
+
+| Kind | Held to | How |
+|---|---|---|
+| Pane, and a tool's page | a region of the frame's docking layout; a tool is a page of the strip ([A tool is a tab](#a-tool-is-a-tab-a-modal-only-asks)) | `frame::pinned`, `frame::pane` (`PANE` flags) |
+| Overlay (toolbar, chip, tool panel, peek card, completion list) | a named corner or edge of its host rect, a fixed offset in | `controls::anchored_window(ui, name, host, Anchor::TopRight, offset, flags)` |
+| Modal (it asks) | the main window's centre | `controls::dialog`, `auto_dialog`, `theme::dialog_surface` |
+| Toast | the bottom-right corner, one stack | `controls::toast_window` |
+
+Tooltips and popups follow [Popups open beside their button](#popups-open-beside-their-button).
+
+```
+host rect
+┌──────────────────────────────────────┐
+│TopLeft           Top         TopRight│
+│                                      │
+│Left             Centre          Right│
+│                                      │
+│BottomLeft       Bottom    BottomRight│
+└──────────────────────────────────────┘
+```
+
+The offset points inward from the anchor. The pivot is the anchor's
+fraction (0, 0.5 or 1 on each axis), so a window grows away from its
+anchor: anchored right grows left, anchored bottom grows up.
+
+`ui/controls/anchored.rs` holds the helpers. `Host` is the rect a window
+hangs off (`Host::main` for the main window's work area, `Host::rect`,
+`Host::point` for a caret or a field). `anchored_window` sets the next
+window's position every frame with the anchor's fraction as its pivot,
+and adds `ANCHORED` (`NO_MOVE | NO_SAVED_SETTINGS | NO_DOCKING |
+NO_COLLAPSE`); the caller chains size, `opened` and `build`, never
+`.position` or `.flags`. Modals (`dialog_surface`) re-centre every frame
+and take `NO_MOVE`.
+
+The layout file can't bring an old place back: `lib.rs::context` drops its
+`[Window]` sections on load (`anchored::without_window_places`).
+
+Left movable, and why (`MOVABLE` in `anchored.rs`):
+
+- `web/shell.rs`: the browser build's panels dock into its own dock space,
+  which is their region; a user may float or redock them.
+- `headless/`: the test harness's own test windows.
+
+The checks, in `anchored.rs`'s tests:
+
+- `anchored_views_leave_no_free_window` scans `src/` and fails on any
+  `ui.window(` outside a test module that is not wrapped by `pinned(` or
+  `pane(` and not in `MOVABLE`, and on a `MOVABLE` entry with nothing
+  left to allow.
+- `anchored_views_keep_their_offsets_as_the_window_resizes` and
+  `anchored_views_hold_in_studios_frame_as_it_resizes` resize the headless
+  window between frames and check every anchored window keeps its offset.
 
 ### Menu bars
 

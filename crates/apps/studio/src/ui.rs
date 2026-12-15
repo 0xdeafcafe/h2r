@@ -29,6 +29,7 @@ mod light;
 mod light_bake;
 mod mesh_ask;
 mod imports_page;
+mod tool_pages;
 mod extract_page;
 mod light_dialog;
 mod light_ab;
@@ -146,7 +147,7 @@ pub mod rules_slot;
 use std::path::PathBuf;
 
 use dear_imgui_rs::{
-    Condition, Key, ListClipper, MouseButton, StyleVar, Ui, WindowFlags, WindowHoveredFlags,
+    Key, ListClipper, MouseButton, StyleVar, Ui, WindowFlags, WindowHoveredFlags,
 };
 use editor_core::Status;
 use scenario_edit::BlockKind;
@@ -380,19 +381,13 @@ impl Studio {
         let step = &held.step;
         let vp = ui.main_viewport();
         let (pos, size) = (vp.work_pos(), vp.work_size());
-        let width = ui.calc_text_size(step)[0] + 80.0;
         let flags = WindowFlags::NO_DECORATION
             | WindowFlags::NO_MOVE
             | WindowFlags::NO_DOCKING
             | WindowFlags::NO_SAVED_SETTINGS
             | WindowFlags::NO_NAV_FOCUS
             | WindowFlags::ALWAYS_AUTO_RESIZE;
-        ui.window("##studio-busy")
-            .flags(flags)
-            .position(
-                [pos[0] + (size[0] - width).max(0.0) * 0.5, pos[1] + size[1] * 0.4],
-                Condition::Always,
-            )
+        controls::anchored_window(ui, "##studio-busy", controls::Host { pos, size }, controls::Anchor::Centre, [0.0, 0.0], flags)
             .build(|| states::loading_step(ui, step));
     }
 
@@ -607,6 +602,8 @@ impl Studio {
         // scope names the editor a document with no address opens in; the
         // frame itself never changes shape with it.
         app.sync_tabs();
+        app.sync_tool_pages();
+        model_edit::sync(app, &mut self.modeling.model_edit);
         self.scope = app.scope();
         let scope = self.scope;
         let scope_changed = self.previous_scope != Some(scope);
@@ -641,7 +638,6 @@ impl Studio {
             let _t = span("ui.menu");
             self.menu_bar(ui, app, &mut actions);
         }
-        interact::sheet(ui);
         interact::files_overlay(ui);
         // The game asked to the front: Here shows the game's picture.
         if std::mem::take(&mut app.preview.focus_game) {
@@ -691,25 +687,9 @@ impl Studio {
         self.command_panel(app);
         self.frame_body(ui, app, gpu, bar::height() + tabs_height, &mut actions);
         self.previous_scope = Some(scope);
-        {
-            let _t = span("ui.image_gen");
-            // The image editor over any bench, opened from a bitmap's slot
-            // (app::image_gen), and the project's history.
-            image_gen::window(ui, app, self.dialogs, &mut actions, &mut self.image_editor, gpu);
-            asset_maker::window(ui, app, self.dialogs);
-            new_asset::window(ui, app, &mut self.new_asset_ui, gpu);
-            history::window(ui, app, &mut self.history, &mut actions);
-        }
-        {
-            let _t = span("ui.model_edit");
-            // The model editor, while a model section is in edit mode.
-            model_edit::window(ui, app, &mut self.modeling.model_edit, gpu, &mut self.map_list, &mut actions);
-        }
-        {
-            let _t = span("ui.clouds_editor");
-            // The Clouds editor's window, its state the Tags tab's too.
-            clouds_editor::window(ui, app, &mut self.tags.clouds, gpu);
-        }
+        // Make's script runs tick with its page shut; the tools draw on
+        // their pages (`tool_pages`).
+        asset_maker::tick(app);
         self.modals(ui, app, &mut actions);
         about::window(ui, app, &self.fonts);
         self.popup_was_open = ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP);
@@ -1035,7 +1015,7 @@ impl Studio {
                         return;
                     }
                 }
-                C::CheatSheet => interact::toggle_sheet(),
+                C::CheatSheet => interact::toggle_sheet(app),
                 C::OpenSource => self.open_source_dialog(actions),
                 C::Save => {
                     // The page in front's save, as File > Save runs it
@@ -2298,7 +2278,6 @@ impl Studio {
         }
 
         new_tag::modal(ui, app, actions);
-        light_dialog::modal(ui, app);
         new_map_dialog::modal(ui, app, actions);
         dialog_sync::close_stale(ui, app);
 

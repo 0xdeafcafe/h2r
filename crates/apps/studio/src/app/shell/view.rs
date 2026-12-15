@@ -77,10 +77,26 @@ pub enum LinkPage {
     Strings,
     /// The font editor (`font:Fonts`).
     Fonts,
+    /// Make's makers (`tool:make`; docs/apps/studio/asset-makers.md).
+    Make,
+    /// The image editor on a bitmap's slot (`tool:image-editor`).
+    ImageEditor,
+    /// The model editor on the section in edit mode (`tool:model-editor`).
+    ModelEditor,
+    /// The project's history (`tool:history`).
+    History,
+    /// The Clouds editor (`tool:clouds`).
+    Clouds,
+    /// The keyboard shortcuts (`tool:shortcuts`).
+    Shortcuts,
+    /// The New picture tool (`tool:new-asset`; docs/apps/studio/new-asset.md).
+    NewPicture,
+    /// Generate lightmaps: the bake queue's setup and progress (`tool:generate-lightmaps`).
+    GenerateLightmaps,
 }
 
 impl LinkPage {
-    pub const ALL: [LinkPage; 12] = [
+    pub const ALL: [LinkPage; 20] = [
         LinkPage::Vr,
         LinkPage::Session,
         LinkPage::Rendering,
@@ -93,6 +109,14 @@ impl LinkPage {
         LinkPage::Packages,
         LinkPage::Strings,
         LinkPage::Fonts,
+        LinkPage::Make,
+        LinkPage::ImageEditor,
+        LinkPage::ModelEditor,
+        LinkPage::History,
+        LinkPage::Clouds,
+        LinkPage::Shortcuts,
+        LinkPage::NewPicture,
+        LinkPage::GenerateLightmaps,
     ];
 
     /// The page a link to `address` opens, if it opens one. A face of the
@@ -114,6 +138,14 @@ impl LinkPage {
             ("pkg", _) => LinkPage::Packages,
             ("text", _) => LinkPage::Strings,
             ("font", _) => LinkPage::Fonts,
+            ("tool", "make") => LinkPage::Make,
+            ("tool", "image-editor") => LinkPage::ImageEditor,
+            ("tool", "model-editor") => LinkPage::ModelEditor,
+            ("tool", "history") => LinkPage::History,
+            ("tool", "clouds") => LinkPage::Clouds,
+            ("tool", "shortcuts") => LinkPage::Shortcuts,
+            ("tool", "new-asset") => LinkPage::NewPicture,
+            ("tool", "generate-lightmaps") => LinkPage::GenerateLightmaps,
             (k, _) if crate::app::films::is_kind(k) => LinkPage::Films,
             _ => return None,
         })
@@ -134,6 +166,14 @@ impl LinkPage {
             LinkPage::Packages => "packages",
             LinkPage::Strings => "strings",
             LinkPage::Fonts => "fonts",
+            LinkPage::Make => "make",
+            LinkPage::ImageEditor => "image-editor",
+            LinkPage::ModelEditor => "model-editor",
+            LinkPage::History => "history",
+            LinkPage::Clouds => "clouds",
+            LinkPage::Shortcuts => "shortcuts",
+            LinkPage::NewPicture => "new-asset",
+            LinkPage::GenerateLightmaps => "generate-lightmaps",
         }
     }
 
@@ -156,6 +196,14 @@ impl LinkPage {
             LinkPage::Packages => "Packages",
             LinkPage::Strings => "Strings",
             LinkPage::Fonts => "Fonts",
+            LinkPage::Make => "Make",
+            LinkPage::ImageEditor => "Image editor",
+            LinkPage::ModelEditor => "Model editor",
+            LinkPage::History => "History",
+            LinkPage::Clouds => "Clouds",
+            LinkPage::Shortcuts => "Keyboard shortcuts",
+            LinkPage::NewPicture => "New picture",
+            LinkPage::GenerateLightmaps => "Generate lightmaps",
         }
     }
 
@@ -173,6 +221,15 @@ impl LinkPage {
             | LinkPage::Extract => {
                 Body::Page(self)
             }
+            // A tool is a page of its own (docs/apps/studio/frame.md, "Tool pages").
+            LinkPage::Make
+            | LinkPage::ImageEditor
+            | LinkPage::ModelEditor
+            | LinkPage::History
+            | LinkPage::Clouds
+            | LinkPage::Shortcuts
+            | LinkPage::NewPicture
+            | LinkPage::GenerateLightmaps => Body::Page(self),
             LinkPage::Vr | LinkPage::Films | LinkPage::Packages | LinkPage::Strings | LinkPage::Fonts => Body::Bench,
         }
     }
@@ -194,6 +251,14 @@ impl LinkPage {
             LinkPage::Packages => other("pkg", package),
             LinkPage::Strings => other("text", "Text"),
             LinkPage::Fonts => other("font", "Fonts"),
+            LinkPage::Make => other("tool", "make"),
+            LinkPage::ImageEditor => other("tool", "image-editor"),
+            LinkPage::ModelEditor => other("tool", "model-editor"),
+            LinkPage::History => other("tool", "history"),
+            LinkPage::Clouds => other("tool", "clouds"),
+            LinkPage::Shortcuts => other("tool", "shortcuts"),
+            LinkPage::NewPicture => other("tool", "new-asset"),
+            LinkPage::GenerateLightmaps => other("tool", "generate-lightmaps"),
         }
     }
 }
@@ -228,6 +293,14 @@ impl Body {
             Body::Page(LinkPage::Objects) => "page:objects",
             Body::Page(LinkPage::Devices) => "page:devices",
             Body::Page(LinkPage::Imports) => "page:imports",
+            Body::Page(LinkPage::Make) => "page:make",
+            Body::Page(LinkPage::ImageEditor) => "page:image-editor",
+            Body::Page(LinkPage::ModelEditor) => "page:model-editor",
+            Body::Page(LinkPage::History) => "page:history",
+            Body::Page(LinkPage::Clouds) => "page:clouds",
+            Body::Page(LinkPage::Shortcuts) => "page:shortcuts",
+            Body::Page(LinkPage::NewPicture) => "page:new-asset",
+            Body::Page(LinkPage::GenerateLightmaps) => "page:generate-lightmaps",
             Body::Page(LinkPage::Pose) => "page:pose",
             Body::Page(LinkPage::Extract) => "page:extract",
             Body::Page(_) => "page",

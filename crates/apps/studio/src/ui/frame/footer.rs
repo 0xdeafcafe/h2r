@@ -504,10 +504,8 @@ mod tests {
         let bounds = layout(row, [100.0; 5], slot.reserve());
         for _ in 0..2 {
             h.draw(|ui| {
-                ui.window("##drawer-row")
+                crate::ui::controls::anchored_window(ui, "##drawer-row", crate::ui::controls::Host { pos: row.pos, size: row.size }, crate::ui::controls::Anchor::TopLeft, [0.0, 0.0], WindowFlags::NO_DECORATION)
                     .size(row.size, Condition::Always)
-                    .position(row.pos, Condition::Always)
-                    .flags(WindowFlags::NO_DECORATION)
                     .build(|| draw_slot(ui, &mut app, bounds.status, slot));
             })
             .unwrap();

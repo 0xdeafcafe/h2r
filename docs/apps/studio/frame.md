@@ -147,6 +147,7 @@ toggle.
 | Devices | `devices` | its own page (`page:devices`): device builds |
 | Imports | `imports` | its own page (`page:imports`): the Halo 1, Halo 3 and Campaign Evolved conversions, the maps on the left and the picked map beside them ([imports.md](imports.md)) |
 | Pose | `pose` | its own page (`page:pose`): the Pose page ([pose-studio.md](pose-studio.md)) |
+| Make, Image editor, Model editor, History, Clouds, Keyboard shortcuts, New picture, Generate lightmaps | `make`, `image-editor`, `model-editor`, `history`, `clouds`, `shortcuts`, `new-asset`, `generate-lightmaps` | its own page (`page:<key>`): the tool, under its page header ([Tool pages](#tool-pages)) |
 | VR, Captures, Packages, Strings, Fonts | `vr`, `films`, `packages`, `strings`, `fonts` | `bench` (full width), the link with its head |
 | UI, HUD | `ui`, `hud` | `bench`: their tool's document tab, open with no screen or HUD in it |
 | Playlists, Skulls, Campaigns, Game variants | `playlists`, `skulls`, `campaigns`, `game-variants` | `bench`: a tab of its own, open with nothing in it until it is closed |
@@ -158,14 +159,16 @@ toggle.
 **Link pages.** A link page is a page a chain link opens with no document
 tab of its own (`LinkPage`): `game:vr`, `game:session`, `game:rendering`,
 `game:objects`, `devices:builds`, `imports:Imports`, `films:`/`film:`/`shot:`,
-`pkg:`, `text:`, `font:`, and `pose:`, which the Tools menu, `pose.open` and
-`shell.open` open. A face of the game (`game:face/...`) is no page: it is
+`pkg:`, `text:`, `font:`, `pose:`, which the Tools menu, `pose.open` and
+`shell.open` open, and the tools' `tool:<key>`. A face of the game
+(`game:face/...`) is no page: it is
 the inspector's, on the Bench of the page in front. A link page joins the
 strip the first time its link is in front, from any open
 (`App::sync_pages`), and keeps the link it was left on. Its tab brings that
 link back; a middle-click or **Close page** takes it off the strip. None
 draws in the dock, whose Bench can be hidden: the Engine pages, Devices,
-Imports, Pose and Extract draw their own page, the others the full-width Bench.
+Imports, Pose, Extract and the tool pages draw their own page, the others
+the full-width Bench.
 
 **Opening a page.** Every page opens one way, by its key
 (`App::open_page`, run as `Action::OpenPage`): the Content, Engine and
@@ -185,6 +188,7 @@ of each page; opening one that is open brings it forward.
 | Content > Strings, Fonts, Captures | `strings`, `fonts`, `films` | their own empty states |
 | Content > Skulls, Campaigns, Playlists; the command bar's Rules script editor | `skulls`, `campaigns`, `playlists`, `rules` | the tab opens empty and stays until it is closed |
 | Content > Game content, Game variants | `game-content`, `game-content:variant` | Game content, every row or only the variants |
+| Help > Keyboard shortcuts (Cmd+/) | `shortcuts` | the table; Cmd+/ again, Escape or Close closes it |
 
 `home`, `world`, `scripts` and `cinematics` open the same way; World,
 Scripts and Cinematics need a level (refused without one). The old open
@@ -197,6 +201,7 @@ other tabs (`App::strip_pages`). The switch draws the same order. Tabs of
 one name are told apart by the nearest part of their key that differs
 (`kit · test` beside `kit · other`, `told_apart` in
 `ui/document_tabs/words.rs`).
+
 
 **Deep links.** Every link to a page or an item resolves in one place,
 `App::go` (`Dest` in `app/shell/view.rs`; `Action::Go` queues one), so the
@@ -285,6 +290,44 @@ key), `body`, `drawn` (the last frame's), `agrees`, `strip` (each page's
 `can_undo` and `can_redo`), `history` (tab keys, least recent
 first) and `mismatches` (`count` since the start, `kept`). Each tab also
 answers its `key`.
+
+### Tool pages
+
+A tool is a tab; a modal only asks. Every tool or editor Studio has opens
+as one page of the strip, never as a window over the frame
+(`app/shell/tool_pages.rs`, `ui/tool_pages.rs`):
+
+| Tool | Key | Opened by | Its switch |
+|---|---|---|---|
+| Make | `make` | the image editor's **Make one like this** and **Make with code** | `maker.ui.open` |
+| Image editor | `image-editor` | **Generate** on a bitmap's slot (Textures, a HUD bitmap, a UI picture) | `image_panel.open` |
+| Model editor | `model-editor` | a model section entering edit mode | edit mode (`ui::model_edit::sync`) |
+| History | `history` | the inspector's and Tags' **History** | `history.shown` |
+| Clouds | `clouds` | the Environment tool's Clouds group, the inspector's Clouds panel, a click on the clouds | `environment.clouds_editor` |
+| Keyboard shortcuts | `shortcuts` | Help > Keyboard shortcuts, Cmd+/ | none |
+| New picture | `new-asset` | Content > New picture..., File > New, the command bar, `asset.new.open` | `new_asset.form.open` |
+| Generate lightmaps | `generate-lightmaps` | the Environment tool's Bake section | `light_bake.dialog.open` |
+
+- **One tab each.** Opening a tool that is open brings its tab forward.
+  `shell.open {page: "<key>"}` and `shell.dialog {id: "<key>"}` open the
+  same tab; `shell.dialog {id, open: false}` closes it.
+- **In step.** `App::sync_tool_pages` keeps each switch and its tab
+  together from what changed since the last frame: the switch on opens the
+  tab, the tab opened turns the switch on, closing either closes the other.
+  The model editor's tab follows edit mode: a section entering it brings
+  the tab forward unless the tab was closed on that section, and edit mode
+  ending closes it.
+- **The page.** The tool's page header (`controls::page_header`: its glyph,
+  its name, `tool`, and the section or bitmap it is on), then the tool's
+  controls and body, scrolling under it.
+- **State.** A tool's state is the app's, so its tab comes back as it was
+  left, and closing it loses nothing: no tool page asks before it closes.
+
+What stays a modal asks a question and blocks: Save, Discard or Cancel; a
+destructive confirm; a one-field prompt (Rename, Save to scenario); a pick
+from a short list (a tag, a colour, a variant to start from); and the OS
+file picker. Each is centred and can't be dragged
+([design-standards.md](design-standards.md#views-are-anchored)).
 
 ### Docking
 

@@ -1,4 +1,4 @@
-//! The History window (docs/apps/studio/project-history.md): local branches
+//! The History page (docs/apps/studio/project-history.md): local branches
 //! and the project's recent commits on the left; the changed paths, the
 //! selected path's working or staged diff, stage and unstage, commit and a
 //! confirmed restore on the right. Unsaved Studio drafts show apart: they
@@ -6,7 +6,7 @@
 //! (`api::history`) that passes the status's `state`, so an edit made from
 //! a view gone stale is refused rather than acting on something unseen.
 
-use dear_imgui_rs::{Condition, Ui};
+use dear_imgui_rs::{Ui};
 use serde_json::{Value, json};
 use studio_proto::method as m;
 use workspace::history::{Branch, Change, Status};
@@ -115,18 +115,10 @@ fn fork_from(pick: Option<&Pick>) -> (Option<String>, String) {
     }
 }
 
-pub(super) fn window(ui: &Ui, app: &App, st: &mut HistoryUi, actions: &mut Vec<Action>) {
-    if !app.history.shown {
-        return;
-    }
-    let mut open = true;
-    ui.window("History###history")
-        .size([860.0, 640.0], Condition::FirstUseEver)
-        .opened(&mut open)
-        .build(|| body(ui, app, st, actions));
-    if !open {
-        actions.push(Action::HistoryWindow(false));
-    }
+/// The History page's body (`LinkPage::History`, docs/apps/studio/frame.md,
+/// "Tool pages").
+pub(super) fn page(ui: &Ui, app: &App, st: &mut HistoryUi, actions: &mut Vec<Action>) {
+    body(ui, app, st, actions);
 }
 
 fn body(ui: &Ui, app: &App, st: &mut HistoryUi, actions: &mut Vec<Action>) {
