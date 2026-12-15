@@ -629,6 +629,9 @@ pub struct Plan {
     pub pieces: Vec<Piece>,
     /// Each widget left out, with why.
     pub losses: Vec<String>,
+    /// The HUD draws Halo 3's directional damage glow: [`nhdt`] adds its
+    /// marker ([`DAMAGE_GLOW_SPECIAL`]). A unit's HUD only.
+    pub damage_glow: bool,
 }
 
 /// A Halo 3 anchor as Halo 2's corner and the offset it adds, in virtual
@@ -837,6 +840,14 @@ pub const GLOW_SPECIAL: u16 = 0x0810;
 /// docs/engine/native-render/ui/native-hud-overlay.md, "Target reticles").
 pub const GLOW_SHADER: &str = "ui\\hud\\shaders\\widget_gradient_flash";
 
+/// The special type of the marker that makes a HUD draw the directional
+/// damage glow (`hud_kit_core::damage_glow::SPECIAL`;
+/// docs/engine/native-render/ui/native-hud-overlay.md, "The damage glow"):
+/// a bitmap widget the walk never lays out, which the HUD draw finds in the
+/// definition. The glow's values are each hit's `jpt!`'s
+/// ([`crate::arsenal::directional_flash`]).
+pub const DAMAGE_GLOW_SPECIAL: u16 = 0x0811;
+
 /// Whether `w` is the glow Halo 3 draws around an empty shield (V
 /// `ui\chud\spartan`, `elite`: `flahsy`; docs/games/h3/notes/2026-12-15-shield-empty-evidence.md):
 /// `chud_meter` on the shield, invisible while active, shown by the
@@ -1038,7 +1049,9 @@ fn in_view(c: &Collection, w: &Widget) -> bool {
 /// widgets gated by states Halo 2 has no word for and the other views are
 /// losses.
 pub fn plan_unit(chud: &Chud) -> Plan {
-    let mut plan = Plan::default();
+    // Halo 3 draws its hit glow in the HUD pass of the unit's HUD (no
+    // `chdt` widget holds it; docs/games/h3/hud.md, "Damage glow").
+    let mut plan = Plan { damage_glow: true, ..Plan::default() };
     for c in &chud.collections {
         let shield = c.class == "shield";
         let ring = c.class == "undefined_use_parent" && (c.name == "in_helmet_top" || c.name == "in_helmet_bottom");
@@ -1784,6 +1797,27 @@ pub fn nhdt<R: Read + Seek>(
             registration: p.registration,
             special,
             scale: p.scale,
+        });
+    }
+    // The damage glow's marker: never laid out (the walk hides its
+    // special type), so its bitmap and shader are the first widget's.
+    if plan.damage_glow
+        && let Some(first) = widgets.first()
+    {
+        let (bitmap, shader) = (first.bitmap, first.shader);
+        widgets.push(h1hud::Widget {
+            name: "damage_glow".to_owned(),
+            inputs: [0; 4],
+            state: h1hud::STATE,
+            anchor: Anchor::TopLeft,
+            flags: 0,
+            bitmap,
+            shader,
+            sequence: 0,
+            offset: (0, 0),
+            registration: [0.0; 2],
+            special: DAMAGE_GLOW_SPECIAL,
+            scale: [1.0; 2],
         });
     }
     let root: Block = h1hud::nhdt(&widgets, &texts);
