@@ -58,6 +58,17 @@ pub const DIRECT: &str = "map-copy.direct";
 /// arm.
 pub const ALIAS: &str = "map-copy.alias";
 
+/// Whether `switches` turn slot views on: the copy machine's feature
+/// ([`crate::map_copy::FEATURE`]), [`DIRECT`] and [`ALIAS`], each at its
+/// default. The boot reads it before the feature is built, to size the
+/// slot rows (`campaign_cache::configure`).
+pub fn alias_enabled(switches: &hooks::Switches) -> bool {
+    let copy = hooks::Feature::manifest(&crate::map_copy::MapCopy).default_on;
+    switches.feature(crate::map_copy::FEATURE, copy)
+        && switches.feature(DIRECT, true)
+        && switches.feature(ALIAS, true)
+}
+
 /// Whether the kernel's files bind slot views ([`ALIAS`]), as the
 /// feature's build set it ([`set_alias`]).
 static ALIAS_ON: AtomicBool = AtomicBool::new(false);
@@ -946,7 +957,10 @@ mod tests {
             if d.bind_fails {
                 return Err("NotSupported".into());
             }
-            assert!(capacity as usize >= d.source.len(), "bound at the slot's capacity");
+            // As `Vfs::bind_slot_view`: a source past the capacity is not bound.
+            if (capacity as usize) < d.source.len() {
+                return Err("FileTooLarge".into());
+            }
             d.bound = true;
             d.bound_capacity = capacity;
             Ok(Some(d.identity.clone()))
@@ -1370,6 +1384,61 @@ mod tests {
         assert_eq!(d.slot_payload_writes, p.slot_payload_writes);
         assert!(!d.bound);
         assert_eq!(d.binds, 1, "tried once");
+    }
+
+    /// A source larger than the campaign row as the slot files hold it
+    /// (`CAPACITY` here; 640 MiB in the game) loads once the row is raised
+    /// past them (`campaign_cache`, docs/runtime/cache-slots.md "Rows past
+    /// the host files"): bound at the raised row, nothing written for the
+    /// payload, the machine as the game's own steps leave it. At the row
+    /// unraised the bind is refused and the copy is the game's.
+    #[test]
+    fn a_source_past_the_held_row_is_bound_at_the_raised_row() {
+        const RAISED: u32 = 2 * CAPACITY;
+        // The row unraised: refused, tried once, copied into the slot file.
+        // (A failed bind is kept for its payload's key, so this payload's
+        // total differs from the raised one's.)
+        let unraised = CAPACITY as usize + 8 * MIB as usize + 0x800 + 91;
+        let (plain, plain_g, _) = load(unraised, false, None);
+        let (copied, copied_g, _) = frames_with(unraised, true, STEPS, None, viewing("past-held-unraised"));
+        assert_eq!(globals(&copied_g), globals(&plain_g));
+        assert_eq!((copied.result, plain.result), (Some(true), Some(true)));
+        let d = copied.disk.0.lock().unwrap();
+        assert!(!d.bound && d.binds == 1);
+        assert_eq!(d.slot, plain.disk.0.lock().unwrap().slot);
+        drop(d);
+        drop((plain, copied));
+        // The row raised before the copy, as the boot does.
+        let len = CAPACITY as usize + 8 * MIB as usize + 0x800 + 99;
+        let (plain, plain_g, _) = load(len, false, None);
+        assert_eq!(plain.result, Some(true));
+        drop(plain);
+        let (mut m, mut g) = Machine::new(len);
+        viewing("past-held-raised")(&mut m.disk.0.lock().unwrap());
+        g.put_u32(CAMPAIGN_ROW + 8, RAISED);
+        assert_eq!(slot_capacity(&g, SLOT), Some(RAISED));
+        let files: Arc<dyn PayloadFiles> = Arc::new(m.disk.clone());
+        let mut frames = 0;
+        while g.u32(addr::STATE).unwrap() != 13 {
+            frames += 1;
+            assert!(frames < 10_000, "the copy never finished");
+            if g.u8(JOB_DONE).unwrap() != 0 {
+                let files = Some(files.clone());
+                let body = move |cx| -> EntryFuture { Box::pin(steps_within(cx, STEPS, YIELDS, None, files.clone())) };
+                let run = testing::run(&body, g, Regs::default(), |c, mem| m.callee(c, mem));
+                assert_eq!(run.result, Ok(Ret::new(1, 0)));
+                g = run.guest;
+            }
+            m.yield_(&mut g);
+        }
+        assert_eq!(globals(&g), globals(&plain_g));
+        assert_eq!(m.result, Some(true));
+        assert_eq!(m.trace, [11, 12], "the game takes the last chunk");
+        let d = m.disk.0.lock().unwrap();
+        assert!(d.bound && d.binds == 1);
+        assert_eq!(d.bound_capacity, RAISED);
+        assert_eq!(d.slot_payload_writes, 0, "no payload bytes written");
+        assert_eq!(d.served()[0x800..], d.source[0x800..]);
     }
 
     /// The slot table row holding a slot gives its capacity.

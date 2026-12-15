@@ -347,6 +347,55 @@ impl Source for MemoryBytes {
     }
 }
 
+/// A slot file whose row capacity is past what its host file holds
+/// (docs/runtime/cache-slots.md, "Rows past the host files"): bound, its
+/// view answers the capacity; not bound, its host file holds `held` bytes
+/// (the size it has without the raise) and the bytes from there to
+/// `capacity` are answered with no host bytes behind them:
+///
+/// - a host length in `held..=capacity` reads as `capacity` (stat,
+///   directory listings);
+/// - a length set to `capacity` sets the host file to `held` (left as it
+///   is when already in `held..=capacity`); any other length is set as asked;
+/// - reads past the host file's end and before `capacity` are zeros;
+/// - writes go to the host file as asked, so a copy past `held` takes
+///   partition space and can fail as a full disk does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RaisedSlot {
+    /// The slot file's name at the root of its volume (`cache004.map`).
+    pub file: String,
+    /// What its host file is preallocated to.
+    pub held: u64,
+    /// The row's capacity the guest sees: at least `held`.
+    pub capacity: u64,
+}
+
+impl RaisedSlot {
+    /// The length the guest sees for a host file of `len` bytes.
+    pub fn guest_len(&self, len: u64) -> u64 {
+        if (self.held..=self.capacity).contains(&len) { self.capacity } else { len }
+    }
+    /// The host length a guest's `len` asks for, the host file being
+    /// `now` bytes long.
+    pub fn host_len(&self, len: u64, now: u64) -> u64 {
+        match len == self.capacity {
+            true if (self.held..=self.capacity).contains(&now) => now,
+            true => self.held,
+            false => len,
+        }
+    }
+    /// How many bytes of a read of `want` at `at` that the host file
+    /// (`host_len` long) gave `got` of are, with the zeros past its end up
+    /// to the capacity.
+    pub fn read_len(&self, at: u64, want: usize, got: usize, host_len: u64) -> usize {
+        let end = at.saturating_add(got as u64);
+        if got >= want || end < host_len || end >= self.capacity {
+            return got;
+        }
+        (self.capacity - at).min(want as u64) as usize
+    }
+}
+
 /// A slot bound in the VFS: its view, and the source's mount and path, to
 /// name the source again ([`crate::Vfs::check_slot_views`]).
 pub(crate) struct BoundSlot {
@@ -380,6 +429,27 @@ mod tests {
         let e = v.write_at(0x7f0, &bad).unwrap_err();
         assert!(matches!(e, SlotViewError::Differs { offset: 0x7f0, at: 0x800, .. }), "{e}");
         assert_eq!(&v.header()[0x7f0..], &[0xAA; 0x10]);
+    }
+
+    #[test]
+    fn a_raised_slot_answers_its_capacity_past_what_its_host_file_holds() {
+        let r = RaisedSlot { file: "cache004.map".into(), held: 0x400, capacity: 0x1000 };
+        // Lengths: the held range reads as the capacity, others as they are.
+        for (host, guest) in [(0, 0), (0x3ff, 0x3ff), (0x400, 0x1000), (0x800, 0x1000), (0x1000, 0x1000), (0x1001, 0x1001)] {
+            assert_eq!(r.guest_len(host), guest, "{host:#x}");
+        }
+        // The capacity asked: held, or left in the held range; else as asked.
+        assert_eq!(r.host_len(0x1000, 0), 0x400);
+        assert_eq!(r.host_len(0x1000, 0x2000), 0x400);
+        assert_eq!(r.host_len(0x1000, 0x800), 0x800);
+        assert_eq!(r.host_len(0x200, 0x400), 0x200);
+        // Reads: zeros from the host file's end to the capacity.
+        assert_eq!(r.read_len(0x3f0, 0x20, 0x10, 0x400), 0x20);
+        assert_eq!(r.read_len(0xff0, 0x20, 0, 0x400), 0x10);
+        assert_eq!(r.read_len(0x1000, 0x20, 0, 0x400), 0);
+        assert_eq!(r.read_len(0x100, 0x20, 0x20, 0x400), 0x20);
+        // A short read inside the host file is the host's.
+        assert_eq!(r.read_len(0x100, 0x20, 0x8, 0x400), 0x8);
     }
 
     #[test]

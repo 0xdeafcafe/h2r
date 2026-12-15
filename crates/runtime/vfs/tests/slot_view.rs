@@ -190,3 +190,75 @@ fn a_source_longer_than_the_capacity_is_not_bound() {
     assert!(vfs.slot_view(slot).is_none());
     vfs.close(source).unwrap();
 }
+
+const RAISED: &str = r"\Device\Harddisk0\Partition3\cache004.map";
+const HELD: u64 = 0x4000;
+
+/// Storage with `cache004.map` raised past its host file
+/// (`Config::raised_slots`), the source map on Partition2 longer than the
+/// slot file holds, and the slot file open (empty); its handle and host file.
+fn raised() -> (TempDir, Vfs, Handle, PathBuf) {
+    let temp = TempDir::new();
+    let mut config = Config::new(&temp.0, 0x4D530064);
+    config.raised_slots = vec![RaisedSlot { file: "CACHE004.MAP".into(), held: HELD, capacity: CAPACITY }];
+    let mut vfs = Vfs::with_storage(config).unwrap();
+    let source = open(&mut vfs, SOURCE, CreateDisposition::Create);
+    let bytes = vec![0x5au8; 0x6000];
+    assert_eq!(vfs.write(source, Offset::Absolute(0), &bytes), Ok(bytes.len()));
+    vfs.close(source).unwrap();
+    let slot = open(&mut vfs, RAISED, CreateDisposition::Create);
+    let host = vfs.host_file(RAISED).expect("the slot is a host file").path;
+    (temp, vfs, slot, host)
+}
+
+/// The row's capacity past what the host file holds is answered with no
+/// host bytes: the boot's slot pass sizes the slot to the capacity, the
+/// host file takes `HELD`; bound to a source longer than `HELD`, the slot
+/// reads as the source at the capacity and its host file stays at `HELD`.
+#[test]
+fn a_raised_slot_answers_its_capacity_with_no_host_bytes_behind_it() {
+    let (_temp, mut vfs, slot, host) = raised();
+    let len = |vfs: &mut Vfs| vfs.query_information(slot).unwrap().metadata.end_of_file;
+    // Empty: its own length, which the boot's pass sees as the wrong size.
+    assert_eq!(len(&mut vfs), 0);
+    // Sized to the capacity, as `0x213970` does: the host file holds HELD.
+    assert_eq!(vfs.set_end_of_file(slot, CAPACITY), Ok(()));
+    assert_eq!(fs::metadata(&host).unwrap().len(), HELD);
+    assert_eq!(len(&mut vfs), CAPACITY);
+    assert_eq!(vfs.query_path(RAISED).unwrap().end_of_file, CAPACITY);
+    let listed = vfs.list_directory(CACHE).unwrap();
+    let entry = listed.iter().find(|e| e.name.eq_ignore_ascii_case("cache004.map")).unwrap();
+    assert_eq!(entry.metadata.end_of_file, CAPACITY);
+    // Zeros past the host file, up to the capacity, then the end.
+    assert_eq!(read(&mut vfs, slot, HELD - 0x10, 0x20), vec![0; 0x20]);
+    assert_eq!(read(&mut vfs, slot, CAPACITY - 0x10, 0x20), vec![0; 0x10]);
+    let mut buf = [0u8; 4];
+    assert_eq!(vfs.read(slot, Offset::Absolute(CAPACITY), &mut buf), Err(Error::EndOfFile));
+    // Sized again: left as it is.
+    assert_eq!(vfs.set_end_of_file(slot, CAPACITY), Ok(()));
+    assert_eq!(fs::metadata(&host).unwrap().len(), HELD);
+
+    // Bound to a source longer than the host file holds, at the capacity.
+    let source = open(&mut vfs, SOURCE, CreateDisposition::Open);
+    vfs.bind_slot_view(slot, source, CAPACITY).unwrap();
+    vfs.close(source).unwrap();
+    assert_eq!(len(&mut vfs), CAPACITY);
+    assert_eq!(read(&mut vfs, slot, 0x5ff0, 0x20), [vec![0x5a; 0x10], vec![0; 0x10]].concat());
+    let payload = vec![0x5au8; 0x6000 - SLOT_HEADER_LEN];
+    assert_eq!(vfs.write(slot, Offset::Absolute(SLOT_HEADER_LEN as u64), &payload), Ok(payload.len()));
+    assert_eq!(vfs.set_end_of_file(slot, CAPACITY), Ok(()));
+    assert_eq!(fs::metadata(&host).unwrap().len(), HELD, "no host bytes for the payload");
+    // Unbound, the host file again, still answered at the capacity.
+    assert!(vfs.unbind_slot_view(slot).is_some());
+    assert_eq!(len(&mut vfs), CAPACITY);
+    // Any other length is the host file's own.
+    assert_eq!(vfs.set_end_of_file(slot, 0x100), Ok(()));
+    assert_eq!(fs::metadata(&host).unwrap().len(), 0x100);
+    assert_eq!(len(&mut vfs), 0x100);
+    vfs.close(slot).unwrap();
+    // A slot file not raised keeps its own length.
+    let other = open(&mut vfs, r"\Device\Harddisk0\Partition3\cache003.map", CreateDisposition::Create);
+    assert_eq!(vfs.set_end_of_file(other, HELD), Ok(()));
+    assert_eq!(vfs.query_information(other).unwrap().metadata.end_of_file, HELD);
+    vfs.close(other).unwrap();
+}
