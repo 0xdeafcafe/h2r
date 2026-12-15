@@ -856,12 +856,15 @@ fn keys(ui: &Ui, app: &App, lanes: Option<&[Lane]>, actions: &mut Vec<Action>) {
     if once(Key::End) {
         step_to(actions, playing, ticks, ticks);
     }
-    let marks = lanes.map(tracks_ui::key_marks).unwrap_or_default();
+    let marks = lanes.map(|l| tracks_ui::transport_marks(tool, l)).unwrap_or_default();
     if ui.is_key_pressed(Key::UpArrow) {
         step_to(actions, playing, tl::prev_mark(&marks, at).unwrap_or(0), ticks);
     }
     if ui.is_key_pressed(Key::DownArrow) {
         step_to(actions, playing, tl::next_mark(&marks, at).unwrap_or(ticks), ticks);
+    }
+    if once(Key::M) {
+        actions.push(Action::Cinematic(CinematicAction::MarkerAdd { tick: at, name: None }));
     }
     let span = tracks_ui::length(tool);
     let view = tool.view;
@@ -1024,7 +1027,7 @@ fn transport_bar(ui: &Ui, app: &App, lanes: Option<&[Lane]>, canvas: f32, action
     // one way out (Restart game, Locate h2): no second Start game here.
     let stage_offers = !matches!(app.pairing.recovery, crate::play::recovery::Recovery::None)
         || app.pairing.start_failure.is_some();
-    let marks = lanes.map(tracks_ui::key_marks).unwrap_or_default();
+    let marks = lanes.map(|l| tracks_ui::transport_marks(tool, l)).unwrap_or_default();
     let prev = tl::prev_mark(&marks, at).unwrap_or(0);
     let next = tl::next_mark(&marks, at).unwrap_or(ticks).min(ticks);
     let mut request = None;
@@ -1062,15 +1065,28 @@ fn transport_bar(ui: &Ui, app: &App, lanes: Option<&[Lane]>, canvas: f32, action
     if tier <= 1 && row.is_some() {
         ui.same_line_with_spacing(0.0, 14.0);
         ui.align_text_to_frame_padding();
-        ui.text(tl::timecode(at));
-        let hint = "The playhead and the cutscene's length: minutes:seconds.frames, 30 frames a second";
+        let d = tool.view.time;
+        let shown = tool.skim.filter(|&s| s != at);
+        // While the pointer skims, the time is the skim's, in the accent.
+        match shown {
+            Some(s) => ui.text_colored(theme::ACCENT, tl::time_in(s, d)),
+            None => ui.text(tl::time_in(at, d)),
+        }
+        let hint = match d {
+            tl::TimeDisplay::Timecode => "The playhead and the cutscene's length: minutes:seconds.frames, 30 frames a second. Click for frames",
+            tl::TimeDisplay::Frames => "The playhead and the cutscene's length in frames (ticks), 30 a second. Click for seconds",
+            tl::TimeDisplay::Seconds => "The playhead and the cutscene's length in seconds. Click for the timecode",
+        };
         ui.set_item_tooltip(hint);
+        if ui.is_item_clicked() {
+            actions.push(Action::Cinematic(CinematicAction::View(tl::View { time: d.next(), ..tool.view })));
+        }
         ui.same_line_with_spacing(0.0, 6.0);
-        ui.text_colored(theme::FAINT, format!("/ {}", tl::timecode(ticks)));
+        ui.text_colored(theme::FAINT, format!("/ {}", tl::time_in(ticks, d)));
         ui.set_item_tooltip(hint);
         if let Some((a, z)) = tool.view.range {
             ui.same_line_with_spacing(0.0, 14.0);
-            ui.text_colored(theme::ACCENT, format!("In {} \u{2013} Out {}", tl::timecode(a), tl::timecode(z)));
+            ui.text_colored(theme::ACCENT, format!("In {} \u{2013} Out {}", tl::time_in(a, d), tl::time_in(z, d)));
             ui.set_item_tooltip("Studio's play keeps to the in and out range (I and O set it at the playhead)");
             ui.same_line_with_spacing(0.0, 2.0);
             let clear = ToolItem::new(Mark::Font(icon::CLOSE), "doc-range-clear", "Clear in and out (X)");
@@ -1086,7 +1102,7 @@ fn transport_bar(ui: &Ui, app: &App, lanes: Option<&[Lane]>, canvas: f32, action
     let game_label = if !paired && !stage_offers { "Start game" } else { "Play in game" };
     let mut right = controls::menu_width(ui, "View") + 8.0;
     if tier == 0 {
-        right += h + gap + zoom_w + gap + h + 13.0;
+        right += h + gap + h + gap + zoom_w + gap + h + 13.0;
     }
     if tier <= 1 {
         right += controls::button_width(ui, game_label) + gap + controls::button_width(ui, "Stop scene") + 13.0;
@@ -1097,6 +1113,12 @@ fn transport_bar(ui: &Ui, app: &App, lanes: Option<&[Lane]>, canvas: f32, action
         let mut snap = tool.view.snap;
         if controls::icon_toggle(ui, Mark::Drawn(ToolGlyph::Snap), "doc-snap", "Snap drags to other items' edges and the ruler", &mut snap) {
             actions.push(Action::Cinematic(CinematicAction::View(tl::View { snap, ..tool.view })));
+        }
+        ui.same_line();
+        let mut out = tool.step_out;
+        let tip = "Step out: the stage shows a free camera over every camera setup, not the shot camera";
+        if controls::icon_toggle(ui, Mark::Drawn(ToolGlyph::StepOut), "doc-step-out-t", tip, &mut out) {
+            actions.push(Action::Cinematic(CinematicAction::StepOut(out)));
         }
         ui.same_line();
         let mut share = tl::zoom_share(tool.view.zoom, span, canvas);
@@ -1208,6 +1230,30 @@ fn transport_bar(ui: &Ui, app: &App, lanes: Option<&[Lane]>, canvas: f32, action
         }
         if ui.menu_item_enabled_selected_no_shortcut("Camera points in viewport##doc-points", !tool.hide_points, true) {
             actions.push(Action::Cinematic(CinematicAction::ShowPoints(tool.hide_points)));
+        }
+        if ui.menu_item_enabled_selected_no_shortcut("Step out of the shot camera##doc-step-out", tool.step_out, row.is_some()) {
+            actions.push(Action::Cinematic(CinematicAction::StepOut(!tool.step_out)));
+        }
+        if ui.menu_item_enabled_selected_no_shortcut("Skim the game##doc-skim-game", tool.skim_game, true) {
+            actions.push(Action::Cinematic(CinematicAction::SkimGame(!tool.skim_game)));
+        }
+        if ui.is_item_hovered() {
+            ui.set_tooltip("Hovering the timeline seeks Studio's own game too, not only the World and the stage");
+        }
+        ui.separator();
+        if ui.menu_item_enabled_selected_no_shortcut("Add a marker at the playhead (M)##doc-marker", false, row.is_some()) {
+            actions.push(Action::Cinematic(CinematicAction::MarkerAdd { tick: at, name: None }));
+        }
+        ui.text_disabled("Times as");
+        for d in [tl::TimeDisplay::Timecode, tl::TimeDisplay::Frames, tl::TimeDisplay::Seconds] {
+            let label = match d {
+                tl::TimeDisplay::Timecode => "Timecode (00:01.15)##doc-time-timecode",
+                tl::TimeDisplay::Frames => "Frames (45f)##doc-time-frames",
+                tl::TimeDisplay::Seconds => "Seconds (1.50s)##doc-time-seconds",
+            };
+            if ui.menu_item_enabled_selected_no_shortcut(label, tool.view.time == d, true) {
+                actions.push(Action::Cinematic(CinematicAction::View(tl::View { time: d, ..tool.view })));
+            }
         }
         ui.separator();
         tracks_ui::menu_items(ui, app, actions);

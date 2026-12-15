@@ -614,6 +614,9 @@ impl ViewportView {
             game_setup::overlay(ui, app, &drawn_by, rect, by_game);
             self.picture_marks.draw(ui, app, &drawn_by, rect, labelled)
         };
+        // A camera setup's frustum under the pointer: a click goes to its
+        // shot (`cinematics::setup_pick`).
+        let over_setup = cinematics::setup_pick(ui, app, &drawn_by, rect, hovered && !self.flying, actions);
         // Say what the markers are, for the game to draw.
         if let Some(placed) = self.picture_marks.placed() {
             app.pairing.placements.show(placed, std::time::Instant::now());
@@ -658,7 +661,7 @@ impl ViewportView {
         let over_done = self.status_done(ui, app, origin, size, actions);
         let (over_day, using_day) = (over_day || over_done, using_day);
         let (over_gizmo, using_gizmo) = (
-            over_gizmo || over_area || over_brush || over_day,
+            over_gizmo || over_area || over_brush || over_day || over_setup,
             using_gizmo || using_area || using_brush || using_day,
         );
 

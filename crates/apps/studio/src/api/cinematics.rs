@@ -97,6 +97,7 @@ impl Provider for Cinematics {
     fn methods(&self) -> Vec<MethodDef> {
         let mut all = vec![LIST, READ, PLAY, STOP, SCRUB, POINT_SET, UNDO, CINE_READ, CINE_SET];
         all.extend(super::cinematic_authored::METHODS);
+        all.extend(super::cinematic_marks::METHODS);
         all
     }
 
@@ -111,7 +112,7 @@ impl Provider for Cinematics {
             m::CINEMATIC_UNDO => Some(undo(app, &P(params))),
             m::CINE_READ => Some(cine_read(app, &P(params))),
             m::CINE_SET => Some(cine_set(app, &P(params))),
-            _ => super::cinematic_authored::call(app, method, params),
+            _ => super::cinematic_marks::call(app, method, params).or_else(|| super::cinematic_authored::call(app, method, params)),
         }
     }
 }

@@ -1,31 +1,38 @@
 //! The Cinematics timeline (docs/apps/studio/cinematics.md, "The
-//! timeline panel"), drawn as a non-linear editor's: a pinned ruler of
-//! times that adapt to the zoom ([`timeline::ruler_label`]) with the
-//! playhead's handle and a draggable in and out range, then one track a
-//! row (`app::cinematics::timeline::tracks`) in a pane of its own under it.
-//! Each track has a header (collapse, its icon, its name, mute and lock,
-//! [`header_parts`]); its items draw as clips with names ([`clip`]): a
+//! timeline panel"), drawn as a non-linear editor's: the overview bar
+//! (`cinematic_marks::overview`), a pinned ruler of times that adapt to the
+//! zoom ([`timeline::ruler_label_in`]) with the markers' strip, the work
+//! area's bar and the playhead's handle, then one track a row
+//! (`app::cinematics::timeline::tracks`) in a pane of its own under it.
+//! Each track has a header (collapse, its icon, its name, a fold-out arrow,
+//! solo, mute and lock, [`header_parts`]; the switches show while on or
+//! under the pointer); its items draw as clips with names ([`clip`]): a
 //! shot is a camera clip with its cut style, a line a dialogue clip, a call
-//! a compact chip that opens under the pointer. Empty tracks are slim
+//! a compact chip that opens under the pointer, and each says what it is,
+//! when and for how long on hover ([`tip_rows`]). The Camera track folds
+//! out into its property lanes (`cinematic_lanes`). Empty tracks are slim
 //! rows; open tracks grow to fill the drawer ([`fill_rows`]). Items that
 //! start at one tick stack, a sub-row each ([`levels`]). A click picks an
 //! item for the inspector and focuses it; a drag moves a call by where it
-//! was grabbed (snapping its start to the other items' edges and the
-//! ruler) or a shot's right edge (its length), unless its track is
-//! locked. Ctrl or Cmd and the wheel zoom about the pointer; Shift and the
-//! wheel, the side wheel or the middle button pan; Shift and a drag on the
-//! ruler, or I and O, set the in and out range.
+//! was grabbed (snapping its start to the other items' edges, the markers
+//! and the ruler) or a shot's right edge (its length), unless its track is
+//! locked. The pointer over the ruler or the tracks skims
+//! (`CinematicAction::Skim`). A pinch, or Ctrl or Cmd and the wheel, zoom
+//! about the pointer; Shift and the wheel, the side wheel or the middle
+//! button pan; Shift and a drag on the ruler, or I and O, set the in and
+//! out range.
 //!
 //! The page (`super::cinematics::document`) reads `&App` and pushes
 //! [`CinematicAction`]s; the geometry is [`timeline::View`]'s and the
 //! layout's pure functions here, so the tests read it without a window.
-//! Collapse, mute and lock are the panel's own (per track, for the
+//! Collapse, solo, mute and lock are the panel's own (per track, for the
 //! session): mute dims a track and leaves its items out of snapping and
-//! of the transport's key steps; lock stops its drags.
+//! of the transport's key steps, solo does that to every track not
+//! soloed; lock stops its drags.
 use std::cell::RefCell;
 use std::collections::HashSet;
 
-use dear_imgui_rs::{DrawListMut, Key, MouseButton, MouseCursor, Ui, WindowFlags};
+use dear_imgui_rs::{DrawListMut, Key, MouseButton, MouseCursor, Ui, WindowFlags, WindowHoveredFlags};
 use scenario_edit::{BlockKind, Role};
 
 use crate::app::cinematics::set_piece::edit::CutStyle;
@@ -36,13 +43,20 @@ use crate::theme::tool_glyph::ToolGlyph;
 use crate::theme::{self, icon};
 
 use super::cinematic_curves as curves_ui;
+use super::cinematic_lanes as lanes_ui;
+use super::cinematic_marks as marks_ui;
 use super::cinematics::clock;
 use super::controls::{self, Mark};
 
 /// The track headers' width.
-pub const HEAD: f32 = 176.0;
-/// The ruler's height.
-pub const RULER: f32 = 28.0;
+pub const HEAD: f32 = 196.0;
+/// The ruler's height: its labels and ticks, the markers' strip and the
+/// work area's bar ([`RULER_LABELS`], [`RULER_MARKS`]).
+pub const RULER: f32 = 44.0;
+/// Where the ruler's markers' strip starts, from its top.
+pub const RULER_LABELS: f32 = 22.0;
+/// Where the work area's bar starts, from the ruler's top.
+pub const RULER_MARKS: f32 = 38.0;
 const TRACK: f32 = 26.0;
 /// An actor's row: taller, for its badge.
 const ACTOR: f32 = 30.0;
@@ -183,19 +197,29 @@ pub fn chips(t: &Track) -> bool {
 }
 
 // ---------------------------------------------------------------------
-// A track's switches: collapsed, muted, locked.
+// A track's switches: collapsed, soloed, muted, locked.
 
 /// The panel's switches for one track.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Switches {
     pub collapsed: bool,
+    pub soloed: bool,
     pub muted: bool,
     pub locked: bool,
+}
+
+impl Switches {
+    /// Whether the track is left out: muted, or another track is soloed
+    /// and it is not (`any_solo`).
+    pub fn quiet(self, any_solo: bool) -> bool {
+        self.muted || (any_solo && !self.soloed)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Switch {
     Collapsed,
+    Soloed,
     Muted,
     Locked,
 }
@@ -205,9 +229,12 @@ enum Switch {
 #[derive(Default)]
 struct PanelState {
     collapsed: HashSet<String>,
+    soloed: HashSet<String>,
     muted: HashSet<String>,
     locked: HashSet<String>,
     range_from: Option<u32>,
+    /// The tick the ruler's right-click menu was opened at.
+    menu_at: Option<u32>,
 }
 
 thread_local! {
@@ -225,7 +252,12 @@ pub fn switches(t: &Track) -> Switches {
     let k = track_key(t);
     STATE.with(|s| {
         let s = s.borrow();
-        Switches { collapsed: s.collapsed.contains(&k), muted: s.muted.contains(&k), locked: s.locked.contains(&k) }
+        Switches {
+            collapsed: s.collapsed.contains(&k),
+            soloed: s.soloed.contains(&k),
+            muted: s.muted.contains(&k),
+            locked: s.locked.contains(&k),
+        }
     })
 }
 
@@ -235,6 +267,7 @@ fn flip(t: &Track, which: Switch) {
         let mut s = s.borrow_mut();
         let set = match which {
             Switch::Collapsed => &mut s.collapsed,
+            Switch::Soloed => &mut s.soloed,
             Switch::Muted => &mut s.muted,
             Switch::Locked => &mut s.locked,
         };
@@ -244,11 +277,22 @@ fn flip(t: &Track, which: Switch) {
     });
 }
 
-/// The item edges of the tracks that are not muted: what a drag snaps to
-/// and the transport's previous and next key step between.
-pub fn key_marks(tracks: &[Track]) -> Vec<u32> {
-    let live: Vec<Track> = tracks.iter().filter(|t| !switches(t).muted).cloned().collect();
-    timeline::marks(&live)
+/// Whether any of `tracks` is soloed.
+pub fn any_solo(tracks: &[Track]) -> bool {
+    tracks.iter().any(|t| switches(t).soloed)
+}
+
+/// The item edges of the tracks that are not left out (muted, or not
+/// soloed while another is), and `markers`: what a drag snaps to and the
+/// transport's previous and next key step between.
+pub fn key_marks(tracks: &[Track], markers: &[u32]) -> Vec<u32> {
+    let solo = any_solo(tracks);
+    let live: Vec<Track> = tracks.iter().filter(|t| !switches(t).quiet(solo)).cloned().collect();
+    let mut m = timeline::marks(&live);
+    m.extend_from_slice(markers);
+    m.sort_unstable();
+    m.dedup();
+    m
 }
 
 // ---------------------------------------------------------------------
@@ -368,26 +412,32 @@ pub fn opened(a: f32, name_w: f32) -> [f32; 2] {
 }
 
 /// The parts of a track's header, as runs from its left edge: the
-/// collapse chevron, the icon, the name (which picks an actor), an
-/// actor's fold-out arrow to its curves (`cinematic_curves::toggle`, at
-/// `HEAD - 58`), mute and lock. No two overlap: one press, one owner.
+/// collapse chevron, the icon, the name (which picks an actor), the
+/// fold-out arrow to an actor's curves (`cinematic_curves::toggle`) or the
+/// camera's lanes (`cinematic_lanes::toggle`), at `HEAD - 76`, then solo,
+/// mute and lock. No two overlap: one press, one owner.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct HeaderParts {
     pub chevron: (f32, f32),
     pub icon: (f32, f32),
     pub name: (f32, f32),
     pub arrow: Option<(f32, f32)>,
+    pub solo: (f32, f32),
     pub mute: (f32, f32),
     pub lock: (f32, f32),
 }
+
+/// Where the fold-out arrow starts, from a header's right edge.
+pub const ARROW_FROM_RIGHT: f32 = 76.0;
 
 /// [`HeaderParts`] of a header with the fold-out `arrow` or without.
 pub fn header_parts(arrow: bool) -> HeaderParts {
     HeaderParts {
         chevron: (2.0, 16.0),
         icon: (18.0, 36.0),
-        name: (38.0, if arrow { HEAD - 60.0 } else { HEAD - 42.0 }),
-        arrow: arrow.then_some((HEAD - 58.0, HEAD - 44.0)),
+        name: (38.0, if arrow { HEAD - ARROW_FROM_RIGHT - 2.0 } else { HEAD - 62.0 }),
+        arrow: arrow.then_some((HEAD - ARROW_FROM_RIGHT, HEAD - ARROW_FROM_RIGHT + 14.0)),
+        solo: (HEAD - 60.0, HEAD - 42.0),
         mute: (HEAD - 40.0, HEAD - 22.0),
         lock: (HEAD - 20.0, HEAD - 2.0),
     }
@@ -413,9 +463,18 @@ pub(super) fn length(tool: &CinematicsTool) -> u32 {
     tool.row().map_or(0, |r| r.timeline.ticks).max(tool.piece().map_or(0, |p| p.ticks)).max(1)
 }
 
-/// The ruler, pinned, and under it the tracks (and an expanded recording's
-/// lanes and the curve editor) in a pane that fills the room the window
-/// has. The document's timeline is this one.
+/// The marks the transport's key steps and a drag's snapping use: the
+/// edges of the tracks not left out, and the markers.
+pub(super) fn transport_marks(tool: &CinematicsTool, tracks: &[Track]) -> Vec<u32> {
+    let markers: Vec<u32> = tool.markers_shown().iter().map(|m| m.tick).collect();
+    key_marks(tracks, &markers)
+}
+
+/// The overview bar and the ruler, pinned, and under them the tracks (and
+/// an expanded recording's lanes, the camera's lanes and the curve editor)
+/// in a pane that fills the room the window has. The pointer over the
+/// ruler or the tracks skims; a trackpad pinch over them zooms. The
+/// document's timeline is this one.
 pub(super) fn canvas(ui: &Ui, app: &App, tracks: &[Track], actions: &mut Vec<Action>) {
     let tool = &app.cinematics;
     if tool.row().is_none() {
@@ -429,16 +488,18 @@ pub(super) fn canvas(ui: &Ui, app: &App, tracks: &[Track], actions: &mut Vec<Act
         view.fit(ticks, width);
         actions.push(Action::Cinematic(CinematicAction::View(view)));
     }
-    let marks = key_marks(tracks);
+    let marks = transport_marks(tool, tracks);
     let origin = ui.cursor_screen_pos();
     let open = tracks.iter().any(|t| t.items.iter().any(|i| i.open));
     let teal = tracks
         .iter()
         .filter(|t| t.kind == Kind::Actor)
         .any(|t| t.items.iter().any(|i| i.end > i.start && curves_ui::item_readable(app, i)));
-    ruler(ui, tool, &view, origin, width, ticks, &marks, (open, teal), actions);
-    ui.set_cursor_screen_pos([origin[0], origin[1] + RULER]);
-    let body_h = (avail[1] - RULER).max(SLIM);
+    marks_ui::overview(ui, tool, tracks, &view, origin, width, ticks, actions);
+    let ruler_at = [origin[0], origin[1] + marks_ui::OVERVIEW];
+    ruler(ui, tool, &view, ruler_at, width, ticks, &marks, (open, teal), actions);
+    ui.set_cursor_screen_pos([origin[0], ruler_at[1] + RULER]);
+    let body_h = (avail[1] - RULER - marks_ui::OVERVIEW).max(SLIM);
     // Ctrl or Shift and the wheel are the timeline's zoom and pan, not
     // the pane's scroll.
     let io = ui.io();
@@ -450,12 +511,28 @@ pub(super) fn canvas(ui: &Ui, app: &App, tracks: &[Track], actions: &mut Vec<Act
     ui.child_window("##tl-tracks").size([avail[0].max(HEAD + 120.0), body_h]).flags(flags).build(ui, || {
         body(ui, app, tracks, &view, ticks, width, body_h, &marks, actions);
     });
+    let x0 = origin[0] + HEAD;
+    let rect = [[x0, ruler_at[1]], [x0 + width, ruler_at[1] + RULER + body_h]];
+    // A pinch over the ruler or the tracks zooms about the pointer.
+    if ui.is_window_hovered_with_flags(WindowHoveredFlags::CHILD_WINDOWS) && ui.is_mouse_hovering_rect(rect[0], rect[1]) {
+        let pinch = super::interact::pinch_take();
+        if pinch != 0.0 {
+            let mut next = view;
+            next.zoom_at(timeline::pinch_factor(pinch), ui.io().mouse_pos()[0] - x0, ticks, width);
+            if next != view {
+                actions.push(Action::Cinematic(CinematicAction::View(next)));
+            }
+        }
+    }
+    marks_ui::skim(ui, tool, &view, x0, width, rect, ticks, actions);
 }
 
 /// The ruler at `at`: the legend in the corner over the headers, then
-/// times that adapt to the zoom, the in and out range and the playhead's
-/// handle. A click or a drag scrubs; Shift and a drag set the range, its
-/// ends drag; a right click offers the range's verbs.
+/// times that adapt to the zoom (written as the transport writes them,
+/// `View::time`), the markers' strip and the work area's bar (the in and
+/// out range), the skim's ghost and the playhead's handle. A click or a
+/// drag scrubs; Shift and a drag set the range, its ends drag; a right
+/// click offers the range's verbs and a marker.
 #[allow(clippy::too_many_arguments)]
 fn ruler(
     ui: &Ui,
@@ -470,6 +547,7 @@ fn ruler(
 ) {
     let x0 = at[0] + HEAD;
     let (top, bot) = (at[1], at[1] + RULER);
+    let (labels_bot, marks_bot) = (top + RULER_LABELS, top + RULER_MARKS);
     let px = |tick: f32| x0 + view.x(tick);
     let range = tool.view.range.and_then(|r| timeline::clamp_range(r, ticks));
     {
@@ -477,14 +555,18 @@ fn ruler(
         dl.add_rect([at[0], top], [x0, bot], theme::RAISED).filled(true).build();
         dl.add_rect([x0, top], [x0 + width, bot], theme::PANEL).filled(true).build();
         let _clip = dl.push_clip_rect([x0, top], [x0 + width, bot], true);
-        if let Some((a, z)) = range {
-            let (xa, xz) = (px(a as f32), px(z as f32));
-            dl.add_rect([xa, top], [xz, bot], theme::faded(theme::ACCENT, 0.12)).filled(true).build();
-            dl.add_rect([xa, bot - 5.0], [xz, bot], theme::faded(theme::ACCENT, 0.7)).filled(true).build();
+        // The work area: the in and out range, else the whole cutscene.
+        let (wa, wz) = range.unwrap_or((0, ticks));
+        let (xa, xz) = (px(wa as f32), px(wz as f32));
+        if range.is_some() {
+            dl.add_rect([xa, top], [xz, bot], theme::faded(theme::ACCENT, 0.10)).filled(true).build();
+            dl.add_rect([xa, marks_bot + 1.0], [xz, bot - 1.0], theme::faded(theme::ACCENT, 0.7)).rounding(2.0).filled(true).build();
             for (x, dir) in [(xa, 1.0), (xz, -1.0)] {
                 dl.add_line([x, top + 2.0], [x, bot], theme::ACCENT).thickness(2.0).build();
                 dl.add_line([x, top + 2.0], [x + 5.0 * dir, top + 2.0], theme::ACCENT).thickness(2.0).build();
             }
+        } else {
+            dl.add_rect([xa, marks_bot + 1.0], [xz, bot - 1.0], theme::faded(theme::TEXT, 0.12)).rounding(2.0).filled(true).build();
         }
         let (major, minor) = timeline::ruler_step(view.zoom);
         let first = (view.tick(0.0).max(0.0) as u32 / minor) * minor;
@@ -493,14 +575,15 @@ fn ruler(
         while t <= last {
             let x = px(t as f32);
             if t % major == 0 {
-                dl.add_line([x, bot - 10.0], [x, bot], theme::RULE_STRONG).build();
+                dl.add_line([x, labels_bot - 10.0], [x, labels_bot], theme::RULE_STRONG).build();
                 let c = if t > ticks { theme::FAINT } else { theme::DIM };
-                dl.add_text([x + 3.0, top + 3.0], c, timeline::ruler_label(t, major));
+                dl.add_text([x + 3.0, top + 2.0], c, timeline::ruler_label_in(t, major, tool.view.time));
             } else {
-                dl.add_line([x, bot - 5.0], [x, bot], theme::RULE).build();
+                dl.add_line([x, labels_bot - 5.0], [x, labels_bot], theme::RULE).build();
             }
             t += minor.max(1);
         }
+        dl.add_line([x0, labels_bot], [x0 + width, labels_bot], theme::faded(theme::RULE, 0.6)).build();
         // The cutscene's end.
         let end = px(ticks as f32);
         dl.add_line([end, top + 4.0], [end, bot], theme::faded(theme::TEXT, 0.5)).build();
@@ -525,12 +608,14 @@ fn ruler(
                 {
                     actions.push(Action::Cinematic(CinematicAction::View(View { range: Some(r), ..tool.view })));
                 }
-                ui.set_tooltip(format!("{} {}", if which == 0 { "In" } else { "Out" }, timeline::timecode(to)));
+                ui.set_tooltip(format!("{} {}", if which == 0 { "In" } else { "Out" }, timeline::time_in(to, tool.view.time)));
             } else if ui.is_item_hovered() {
-                ui.set_item_tooltip("Drag to move this end of the in and out range");
+                ui.set_item_tooltip("Drag to move this end of the work area (the in and out range)");
             }
         }
     }
+    // The markers, then the ruler under them.
+    marks_ui::ruler_markers(ui, tool, view, x0, width, [labels_bot, marks_bot], marks, actions);
 
     // The ruler: a click or a drag scrubs; with Shift it sets the range.
     ui.set_cursor_screen_pos([x0, top]);
@@ -562,20 +647,27 @@ fn ruler(
         actions.push(Action::Cinematic(CinematicAction::ScrubEnd));
     }
     if ui.is_item_hovered() {
-        ui.set_item_tooltip("Drag to scrub (the game follows). Shift-drag sets the in and out range; right-click for more");
+        ui.set_item_tooltip("Hover to skim, click or drag to scrub (the game follows). Shift-drag sets the work area; M adds a marker; right-click for more");
     }
     if ui.is_item_clicked_with_button(MouseButton::Right) {
+        STATE.with(|s| s.borrow_mut().menu_at = Some(under()));
         ui.open_popup("##tl-ruler-menu");
     }
     if let Some(_menu) = ui.begin_popup("##tl-ruler-menu") {
+        let at = STATE.with(|s| s.borrow().menu_at).unwrap_or(tool.playhead);
+        if ui.menu_item_enabled_selected_no_shortcut(&format!("Add a marker at {}##tl-marker-add", timeline::time_in(at, tool.view.time)), false, true) {
+            actions.push(Action::Cinematic(CinematicAction::MarkerAdd { tick: at, name: None }));
+        }
+        ui.separator();
         range_items(ui, tool, ticks, actions);
     }
 
-    // The playhead's handle, over the range.
+    // The skim's ghost and the playhead's handle, over the range.
+    let dl = ui.get_window_draw_list();
+    marks_ui::ghost(ui, &dl, tool, view, x0, width, [top, bot], true);
     let x = px(tool.playhead as f32);
     if x >= x0 - 7.0 && x <= x0 + width + 7.0 {
         let c = if tool.take.is_some() { LIVE } else { theme::ACCENT };
-        let dl = ui.get_window_draw_list();
         let _clip = dl.push_clip_rect([x0 - 7.0, top], [x0 + width + 7.0, bot], true);
         let shape = vec![
             [x - 6.0, top + 3.0],
@@ -670,8 +762,10 @@ fn body(
     let props = props(app);
     // An actor's recording folded out into its channel lanes.
     let lanes = curves_ui::expanded(app, tracks);
-    let lanes_h: f32 = lanes.iter().flatten().map(curves_ui::lanes_height).sum();
+    let camera_open = lanes_ui::open() && tracks.iter().any(|t| t.kind == Kind::Camera && !t.items.is_empty() && !switches(t).collapsed);
+    let lanes_h: f32 = lanes.iter().flatten().map(curves_ui::lanes_height).sum::<f32>() + lanes_ui::height(camera_open);
     let sw: Vec<Switches> = tracks.iter().map(switches).collect();
+    let solo = sw.iter().any(|s| s.soloed);
     let natural: Vec<f32> = tracks.iter().zip(&sw).map(|(t, s)| height(t, s.collapsed)).collect();
     let grow: Vec<bool> = tracks.iter().zip(&sw).map(|(t, s)| !s.collapsed && !t.items.is_empty()).collect();
     // The curve editor takes the room under the tracks while it is open.
@@ -715,9 +809,14 @@ fn body(
     let mut y = top;
     for (ti, t) in tracks.iter().enumerate() {
         let (h, s) = (heights[ti], sw[ti]);
-        let arrow = !s.collapsed && curves_ui::seekable(app, t);
-        header(ui, &dl, tool, t, [origin[0], y], h, s, arrow, actions);
-        if !s.collapsed && !t.items.is_empty() {
+        let camera = t.kind == Kind::Camera && !t.items.is_empty();
+        let arrow = !s.collapsed && (camera || curves_ui::seekable(app, t));
+        header(ui, &dl, tool, t, [origin[0], y], h, s, solo, arrow, actions);
+        if !s.collapsed && camera {
+            if let Some(run) = header_parts(true).arrow {
+                lanes_ui::toggle(ui, &dl, [origin[0], y], h, HEAD, run);
+            }
+        } else if !s.collapsed && !t.items.is_empty() {
             curves_ui::toggle(ui, &dl, app, t, [origin[0], y], h, HEAD, actions);
         }
         dl.add_line([origin[0], y + h], [x0 + width, y + h], theme::RULE).build();
@@ -740,7 +839,7 @@ fn body(
             for (ii, item) in t.items.iter().enumerate() {
                 let row = level_row(y, first, stacked[ii]);
                 let next_x = next[ii].map(|n| at(n as f32));
-                let geo = ItemGeo { view, x0, width, row, next_x, chip, muted: s.muted, locked: s.locked };
+                let geo = ItemGeo { view, x0, width, row, next_x, chip, muted: s.quiet(solo), locked: s.locked };
                 if let Some(o) = item_clip(ui, &dl, tool, &geo, item, (ti, ii), marks, actions) {
                     opened_chip = Some(o);
                 }
@@ -760,6 +859,9 @@ fn body(
         }
         drop(clip_rect);
         y += h;
+        if camera && camera_open {
+            y += lanes_ui::draw(ui, &dl, tool, view, [origin[0], x0, width], HEAD, y, ticks, actions);
+        }
         if let Some(e) = &lanes[ti] {
             let geo = curves_ui::Geo { view: *view, origin_x: origin[0], x0, width, head: HEAD, marks };
             y += curves_ui::lanes(ui, &dl, app, e, &geo, y, actions);
@@ -809,7 +911,10 @@ fn body(
         }
     }
 
-    // The playhead over every row.
+    // The markers, the skim's ghost and the playhead (the current-time
+    // indicator) over every row.
+    marks_ui::marker_lines(&dl, tool, view, x0, width, [top, bottom]);
+    marks_ui::ghost(ui, &dl, tool, view, x0, width, [top, bottom], false);
     let px = at(tool.playhead as f32);
     if px >= x0 && px <= x0 + width {
         let c = if tool.take.is_some() { LIVE } else { theme::ACCENT };
@@ -911,7 +1016,9 @@ fn switch(ui: &Ui, id: &str, glyph: ToolGlyph, (a, z): (f32, f32), at: [f32; 2],
 }
 
 /// A track's header: collapse, its icon (an actor's kind badge), its name,
-/// mute and lock. `arrow`: the fold-out arrow is on it.
+/// solo, mute and lock, the switches shown only while on or under the
+/// pointer. `solo`: some track is soloed. `arrow`: the fold-out arrow is
+/// on it.
 #[allow(clippy::too_many_arguments)]
 fn header(
     ui: &Ui,
@@ -921,10 +1028,11 @@ fn header(
     at: [f32; 2],
     h: f32,
     s: Switches,
+    solo: bool,
     arrow: bool,
     actions: &mut Vec<Action>,
 ) {
-    let parts = header_parts(arrow && t.kind == Kind::Actor);
+    let parts = header_parts(arrow && matches!(t.kind, Kind::Actor | Kind::Camera));
     let row_hot = ui.is_mouse_hovering_rect(at, [at[0] + HEAD, at[1] + h]);
     if row_hot {
         dl.add_rect(at, [at[0] + HEAD, at[1] + h], theme::faded(theme::TEXT, 0.04)).filled(true).build();
@@ -970,7 +1078,7 @@ fn header(
     let (na, nz) = parts.name;
     let title = track_title(t);
     let shown = controls::fit_text(ui, title, nz - na);
-    let ink = if empty || s.muted { theme::FAINT } else if t.kind == Kind::Actor { theme::TEXT } else { theme::DIM };
+    let ink = if empty || s.quiet(solo) { theme::FAINT } else if t.kind == Kind::Actor { theme::TEXT } else { theme::DIM };
     let ty = cy - ui.text_line_height() * 0.5;
     dl.add_text([at[0] + na, ty], ink, &shown);
     if empty {
@@ -998,6 +1106,10 @@ fn header(
     }
     if empty {
         return;
+    }
+    let solo_tip = if s.soloed { "Unsolo: every track again" } else { "Solo: only the soloed tracks snap, step and show at full strength" };
+    if switch(ui, &format!("##tl-solo-{}", track_key(t)), ToolGlyph::Solo, parts.solo, at, h, s.soloed, row_hot, solo_tip) {
+        flip(t, Switch::Soloed);
     }
     let mute_tip = if s.muted { "Unmute: back in snapping and key steps" } else { "Mute: dim it and leave it out of snapping and key steps" };
     if switch(ui, &format!("##tl-mute-{}", track_key(t)), ToolGlyph::Mute, parts.mute, at, h, s.muted, row_hot, mute_tip) {
@@ -1036,9 +1148,11 @@ fn shot_edges(
         if ui.is_item_active() {
             let x = x0 + view.x(s.start.saturating_add(to()) as f32);
             dl.add_line([x, y], [x, y + h], theme::TEXT).thickness(2.0).build();
-            ui.set_tooltip(format!("Shot {}: {}", s.index, timeline::timecode(to())));
+            ui.set_tooltip(format!("Shot {}: {}", s.index, timeline::time_in(to(), tool.view.time)));
         } else if ui.is_item_hovered() {
-            ui.set_item_tooltip(format!("Shot {}: {}. Drag to retime (rewrites its sleep)", s.index, timeline::timecode(s.ticks)));
+            // The trim handle: a grip on the edge.
+            dl.add_rect([end - 1.5, y + 3.0], [end + 1.5, y + h - 3.0], theme::TEXT).rounding(1.0).filled(true).build();
+            ui.set_item_tooltip(format!("Shot {}: {}. Drag to retime (rewrites its sleep)", s.index, timeline::time_in(s.ticks, tool.view.time)));
         }
         if ui.is_item_deactivated() && to() != s.ticks {
             actions.push(Action::Cinematic(CinematicAction::Retime { shot: s.index, ticks: to() }));
@@ -1098,7 +1212,7 @@ fn item_clip(
         let dx = g.view.x(drop as f32) - g.view.x(item.start as f32);
         c.a += dx;
         c.z += dx;
-        ui.set_tooltip(format!("{} to {}", item.label, timeline::timecode(drop)));
+        ui.set_tooltip(format!("{} to {}", item.label, timeline::time_in(drop, tool.view.time)));
     }
     let base = fill(item);
     let dim = if g.muted { 0.35 } else { 1.0 };
@@ -1147,15 +1261,14 @@ fn item_clip(
     }
     let mut open_chip = None;
     if hovered && !moving {
-        let when = if timed {
-            format!("{} to {}", timeline::timecode(item.start), timeline::timecode(item.end))
-        } else {
-            timeline::timecode(item.start)
-        };
-        let open = if item.open { " (approximate: at least)" } else { "" };
-        let lock = if item.movable && g.locked { " (locked track)" } else { "" };
-        let parts = [tip(&item.label), format!("{when}{open}{lock}"), tip(&item.detail)];
-        ui.set_item_tooltip(parts.into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" \u{b7} "));
+        // The trim handles: grips on the edges a drag can move.
+        if movable && c.z - c.a >= 10.0 {
+            dl.add_rect([c.a, t], [c.a + 2.0, b], theme::TEXT).filled(true).build();
+            if timed {
+                dl.add_rect([c.z - 2.0, t], [c.z, b], theme::faded(theme::TEXT, 0.5)).filled(true).build();
+            }
+        }
+        rich_tip(ui, tool, item, g.locked);
         if g.chip && !timed {
             open_chip = Some((c.a, [t, b], item.label.clone(), base));
         }
@@ -1171,6 +1284,80 @@ fn item_clip(
         }
     }
     open_chip
+}
+
+/// What a kind of item is, in words, for its tooltip.
+pub fn what_words(what: &str) -> &'static str {
+    match what {
+        "shot" => "Shot",
+        "recording" => "Recording",
+        "animation" => "Animation",
+        "object" => "Object cue",
+        "ai" => "AI cue",
+        "line" => "Dialogue line",
+        "title" => "Title",
+        "sound" => "Sound",
+        "point" => "Camera point",
+        "flag" => "Cutscene flag",
+        "fade" => "Fade",
+        "wait" => "Wait",
+        "script" => "Script call",
+        "control" => "Cinematic control",
+        _ => "Call",
+    }
+}
+
+/// The rows of an item's tooltip: what it is and its name, when and for
+/// how long, a shot's camera (its point, where it stands and its lens), the
+/// script line, and how its timing is known.
+pub fn tip_rows(tool: &CinematicsTool, item: &Item, locked: bool) -> Vec<(String, [f32; 4])> {
+    let d = tool.view.time;
+    let mut rows = vec![(format!("{}: {}", what_words(item.what), tip(&item.label)), theme::TEXT)];
+    let when = if item.end > item.start {
+        format!(
+            "{} to {} ({})",
+            timeline::time_in(item.start, d),
+            timeline::time_in(item.end, d),
+            timeline::time_in(item.end - item.start, d)
+        )
+    } else {
+        format!("at {}", timeline::time_in(item.start, d))
+    };
+    rows.push((when, theme::DIM));
+    if let Target::Shot(_, Some(point)) = &item.target {
+        let lens = tool.row().map(|r| crate::app::cinematics::lens_at(&r.timeline, item.start));
+        let at = tool.shown_points().into_iter().find(|p| p.name.eq_ignore_ascii_case(point)).map(|p| p.position);
+        let mut camera = format!("Camera point {point}");
+        if let Some([x, y, z]) = at {
+            camera.push_str(&format!(" at {x:.1} {y:.1} {z:.1}"));
+        }
+        if let Some(l) = lens {
+            camera.push_str(&format!(", lens {l:.0}\u{b0}"));
+        }
+        rows.push((camera, theme::DIM));
+    }
+    if !item.detail.is_empty() {
+        rows.push((tip(&item.detail), theme::FAINT));
+    }
+    if item.open {
+        rows.push(("Approximate: an untimed wait or a branch comes before it, so this is the earliest".into(), theme::WARN));
+    }
+    if item.movable && locked {
+        rows.push(("Its track is locked".into(), theme::FAINT));
+    } else if item.movable {
+        rows.push(("Drag to move it, click to pick it".into(), theme::FAINT));
+    }
+    rows
+}
+
+/// [`tip_rows`] as the hovered item's tooltip.
+fn rich_tip(ui: &Ui, tool: &CinematicsTool, item: &Item, locked: bool) {
+    let rows = tip_rows(tool, item, locked);
+    ui.tooltip(|| {
+        for (text, colour) in &rows {
+            ui.text_colored(*colour, text);
+        }
+    });
 }
 
 /// Whether the release ends a drag rather than a click: the pointer
@@ -1555,13 +1742,13 @@ mod tests {
     }
 
     /// The header's parts sit side by side inside it, none over another:
-    /// the name picks the actor, the arrow folds out its curves, mute and
-    /// lock switch, each with its own press.
+    /// the name picks the actor, the arrow folds out its curves, solo, mute
+    /// and lock switch, each with its own press.
     #[test]
     fn the_header_parts_do_not_overlap() {
         for arrow in [false, true] {
             let p = header_parts(arrow);
-            let mut runs = vec![p.chevron, p.icon, p.name, p.mute, p.lock];
+            let mut runs = vec![p.chevron, p.icon, p.name, p.solo, p.mute, p.lock];
             runs.extend(p.arrow);
             for (a, z) in &runs {
                 assert!(*a >= 0.0 && z > a && *z <= HEAD, "{a}..{z} leaves the header");
@@ -1574,8 +1761,8 @@ mod tests {
             assert!(p.name.1 - p.name.0 >= 70.0);
         }
         // The fold-out arrow is where `cinematic_curves::toggle` draws it:
-        // 14 points from `HEAD - 58`.
-        assert_eq!(header_parts(true).arrow, Some((HEAD - 58.0, HEAD - 44.0)));
+        // 14 points from `HEAD - ARROW_FROM_RIGHT`.
+        assert_eq!(header_parts(true).arrow, Some((HEAD - ARROW_FROM_RIGHT, HEAD - ARROW_FROM_RIGHT + 14.0)));
         assert_eq!(header_parts(false).arrow, None);
     }
 
@@ -1695,12 +1882,41 @@ mod tests {
         let sound = track(Kind::Sound, "Sound (mute test)", vec![Item { start: 42, end: 42, ..item("sound", "s") }]);
         let camera = track(Kind::Camera, "Camera (mute test)", vec![item("shot", "cam_a · cut")]);
         let both = [sound.clone(), camera.clone()];
-        assert!(key_marks(&both).contains(&42));
+        assert!(key_marks(&both, &[]).contains(&42));
         flip(&sound, Switch::Muted);
         assert!(switches(&sound).muted && !switches(&camera).muted);
-        assert_eq!(key_marks(&both), [0, 10]);
+        assert_eq!(key_marks(&both, &[]), [0, 10]);
         flip(&sound, Switch::Muted);
-        assert!(key_marks(&both).contains(&42));
+        assert!(key_marks(&both, &[]).contains(&42));
+    }
+
+    /// A soloed track is the only one in the key steps; a marker is always
+    /// in them.
+    #[test]
+    fn a_soloed_track_is_alone_in_the_key_marks() {
+        let sound = track(Kind::Sound, "Sound (solo test)", vec![Item { start: 42, end: 42, ..item("sound", "s") }]);
+        let camera = track(Kind::Camera, "Camera (solo test)", vec![item("shot", "cam_a · cut")]);
+        let both = [sound.clone(), camera.clone()];
+        flip(&sound, Switch::Soloed);
+        assert!(switches(&camera).quiet(any_solo(&both)) && !switches(&sound).quiet(any_solo(&both)));
+        assert_eq!(key_marks(&both, &[7]), [7, 42]);
+        flip(&sound, Switch::Soloed);
+        assert_eq!(key_marks(&both, &[7]), [0, 7, 10, 42]);
+    }
+
+    /// A clip's tooltip says what it is, when and for how long, and how
+    /// its timing is known.
+    #[test]
+    fn a_clips_tooltip_says_what_when_and_how_long() {
+        let tool = CinematicsTool::default();
+        let clip = Item { start: 30, end: 75, open: true, movable: true, ..item("line", "Hello there") };
+        let rows: Vec<String> = tip_rows(&tool, &clip, false).into_iter().map(|(t, _)| t).collect();
+        assert_eq!(rows[0], "Dialogue line: Hello there");
+        assert_eq!(rows[1], "00:01.00 to 00:02.15 (00:01.15)");
+        assert!(rows.iter().any(|r| r.starts_with("Approximate")));
+        assert_eq!(rows.last().map(String::as_str), Some("Drag to move it, click to pick it"));
+        let locked: Vec<String> = tip_rows(&tool, &clip, true).into_iter().map(|(t, _)| t).collect();
+        assert_eq!(locked.last().map(String::as_str), Some("Its track is locked"));
     }
 
     #[test]

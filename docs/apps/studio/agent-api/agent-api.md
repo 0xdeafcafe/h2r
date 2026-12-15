@@ -536,6 +536,12 @@ Shapes and every `cine.set` edit: [cinematics.md](../cinematics.md#interfaces).
 | `cinematic.scrub` | `{name?, tick?, look_through?, in_game?, pause?, step?, restore?}` | the playhead and the camera there; with `in_game`, the held game's seek |
 | `cinematic.point.set` | `{index or name, position?, orientation?, cinematic?}` | the point, `edited`, `live`; on a package cinematic (`cinematic`, or the shown one), its point and the document |
 | `cinematic.undo` | `{redo?}` | `{changed}`; the document's last edit while a package cinematic is shown |
+| `cinematic.skim` | `{tick?, game?}` | `{skim, game, playhead, camera}`: the viewport and the stage show `tick` while the playhead stays; no `tick` ends it; `game` sets **Skim the game**, which lets a skim seek the own game (off by default; `game` alone leaves the skim) ([Skim](../cinematics.md#skim)) |
+| `cinematic.markers` | none | `{name, markers: [{index, tick, name}]}` ([Markers](../cinematics.md#markers)) |
+| `cinematic.marker.add` | `{tick?, name?}` | `{index, marker, markers}`; at the playhead by default, named `Marker N` |
+| `cinematic.marker.set` | `{index, tick?, name?}` | `{index, markers}`; the list stays in tick order |
+| `cinematic.marker.remove` | `{index}` | `{removed, markers}` |
+| `cinematic.stage` | `{step_out?, time?: timecode\|frames\|seconds}` | `{step_out, time, tick, shown_time, setups: [{index, tick, end, point, lens}], active}` ([Live in a frame](../cinematics.md#live-in-a-frame)) |
 | `cinematic.point.add` | `{cinematic?, name?, position?, orientation?}` | `{index, cinematic}`: a camera point, at the World view by default |
 | `cinematic.point.remove` | `{cinematic?, index or name}` | `{index, cinematic}`; `REFUSED` while a cut names it |
 | `cinematic.flag.add` | `{cinematic?, name?, position?, facing?}` | `{index, cinematic}`: a cutscene flag, at the World view by default |

@@ -1011,6 +1011,14 @@ pub mod method {
     pub const CINEMATIC_SCRUB: &str = "cinematic.scrub";
     pub const CINEMATIC_POINT_SET: &str = "cinematic.point.set";
     pub const CINEMATIC_UNDO: &str = "cinematic.undo";
+    // The timeline's skim and markers, and the stage's shot camera
+    // (docs/apps/studio/cinematics.md, "Skim", "Markers", "Live in a frame").
+    pub const CINEMATIC_SKIM: &str = "cinematic.skim";
+    pub const CINEMATIC_MARKERS: &str = "cinematic.markers";
+    pub const CINEMATIC_MARKER_ADD: &str = "cinematic.marker.add";
+    pub const CINEMATIC_MARKER_SET: &str = "cinematic.marker.set";
+    pub const CINEMATIC_MARKER_REMOVE: &str = "cinematic.marker.remove";
+    pub const CINEMATIC_STAGE: &str = "cinematic.stage";
     // Package cinematics: points, flags and titles added and removed
     // (docs/apps/studio/cinematics.md, "Package cinematics").
     pub const CINEMATIC_POINT_ADD: &str = "cinematic.point.add";

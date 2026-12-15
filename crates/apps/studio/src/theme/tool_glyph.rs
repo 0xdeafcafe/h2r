@@ -71,15 +71,21 @@ pub enum ToolGlyph {
     ToEnd,
     Loop,
     Snap,
-    /// A track's switches: muted, locked.
+    /// A track's switches: muted, locked, soloed.
     Mute,
     Lock,
     /// Spoken lines (the Dialogue track).
     Speech,
+    Solo,
+    /// The Cinematics stage steps out of the shot camera to a free one
+    /// over the camera setups.
+    StepOut,
+    /// A marker on the timeline's ruler.
+    Marker,
 }
 
 impl ToolGlyph {
-    pub const ALL: [ToolGlyph; 55] = [
+    pub const ALL: [ToolGlyph; 58] = [
         Self::Vertex, Self::Edge, Self::Face, Self::SelectAll, Self::SelectNone, Self::Invert, Self::Linked,
         Self::Grow, Self::Shrink, Self::Extrude, Self::Inset, Self::Bevel, Self::LoopCut, Self::Subdivide,
         Self::Merge, Self::Weld, Self::Dissolve, Self::Fill, Self::ToQuads, Self::Triangulate, Self::Flip,
@@ -87,7 +93,7 @@ impl ToolGlyph {
         Self::Each, Self::Sun, Self::Moon, Self::Cloud, Self::Fog, Self::Bounce, Self::Sky, Self::Sweep,
         Self::Overlay, Self::Coplanar, Self::CollisionBox, Self::InStep, Self::Pin, Self::Unpin, Self::Planar,
         Self::BoxMap, Self::Cylinder, Self::ToStart, Self::PrevKey, Self::Pause, Self::NextKey, Self::ToEnd,
-        Self::Loop, Self::Snap, Self::Mute, Self::Lock, Self::Speech,
+        Self::Loop, Self::Snap, Self::Mute, Self::Lock, Self::Speech, Self::Solo, Self::StepOut, Self::Marker,
     ];
 }
 
@@ -377,6 +383,15 @@ pub(crate) fn strokes(g: ToolGlyph) -> Vec<Stroke> {
         ],
         // A speech bubble.
         Speech => vec![line(&[[-6.0, -5.0], [6.0, -5.0], [6.0, 3.0], [0.0, 3.0], [-3.0, 6.0], [-3.0, 3.0], [-6.0, 3.0], [-6.0, -5.0]])],
+        // A ring round a dot: only this one.
+        Solo => vec![ring(0.0, 0.0, 5.5), dot(0.0, 0.0, 2.0)],
+        // A camera's frustum seen from outside it.
+        StepOut => vec![
+            line(&frame(-6.5, -3.0, -1.5, 3.0)),
+            line(&[[-1.5, 0.0], [6.5, -5.0], [6.5, 5.0], [-1.5, 0.0]]),
+        ],
+        // A pennant on its pole.
+        Marker => vec![line(&[[-4.0, 6.5], [-4.0, -6.0]]), Stroke::Area { points: vec![[-4.0, -6.0], [5.0, -3.5], [-4.0, -1.0]], soft: false }],
     }
 }
 
