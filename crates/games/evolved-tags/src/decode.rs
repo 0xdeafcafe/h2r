@@ -21,6 +21,7 @@ struct Member<'a> {
 enum Kind {
     Scalar,
     Child,
+    Resource(usize),
     Block { limit: usize, record: usize },
     Array { count: usize, record: usize },
     Struct(usize),
@@ -111,6 +112,7 @@ impl<'a> Decoder<'a> {
                     let (limit, record) = self.layout.block(wire.arg)?;
                     Kind::Block { limit, record }
                 }
+                "tag_resource" => Kind::Resource(wire.arg),
                 "array" => {
                     let (count, record) = self.layout.array(wire.arg)?;
                     self.prepare(record, depth + 1)?;
@@ -272,6 +274,29 @@ impl<'a> Decoder<'a> {
         let field = &self.records[index].as_ref().unwrap().fields[field];
         match field.kind {
             Kind::Scalar => Ok(scalar(&field.ty, bytes)),
+            Kind::Resource(resource) => {
+                let serialized = children.bytes;
+                let (magic, _, body) = children.chunk()?;
+                match magic {
+                    b"c\0gt" if body.is_empty() => {
+                        let mut raw = bytes.to_vec();
+                        raw.extend_from_slice(&serialized[..12]);
+                        Ok(Value::Raw(raw))
+                    }
+                    b"crgt" => {
+                        let record = self.layout.resource(resource)?;
+                        self.prepare(record, 0)?;
+                        let mut contents = Cursor { bytes: body };
+                        let inline = contents.expect(b"tdgt")?;
+                        let value = self.record(record, inline, &mut contents, depth, true)?;
+                        contents.finish("pageable resource")?;
+                        Ok(Value::Struct(Box::new(value)))
+                    }
+                    _ => Err(invalid(format!(
+                        "invalid pageable resource chunk {magic:?}"
+                    ))),
+                }
+            }
             Kind::Child => match field.ty.as_str() {
                 "tag_reference" => {
                     let body = children.expect(b"frgt")?;
@@ -393,7 +418,13 @@ fn scalar(ty: &str, bytes: &[u8]) -> Value {
             i16::from_le_bytes(bytes[..2].try_into().unwrap()) as f32,
             i16::from_le_bytes(bytes[2..].try_into().unwrap()) as f32,
         ]),
+        ("rectangle_2d", 8) => Value::Rectangle2(std::array::from_fn(|i| {
+            i16::from_le_bytes(bytes[i * 2..i * 2 + 2].try_into().unwrap())
+        })),
         ("rgb_color" | "argb_color" | "rgb color" | "argb color", 4) => Value::Color(word(bytes)),
+        ("real_rgb_color", 12) => Value::RealRgb(reals(bytes)),
+        ("real_argb_color", 16) => Value::RealArgb(reals(bytes)),
+        ("tag", 4) => Value::TagGroup([bytes[3], bytes[2], bytes[1], bytes[0]]),
         ("string_id" | "string id", 4) => Value::StringId(word(bytes)),
         ("string" | "long_string" | "long string", _) => Value::Str(text(bytes)),
         (

@@ -69,6 +69,7 @@ pub(crate) struct Layout<'a> {
     structs: &'a [u8],
     blocks: &'a [u8],
     arrays: &'a [u8],
+    resources: &'a [u8],
 }
 
 pub(crate) struct WireField<'a> {
@@ -105,7 +106,7 @@ impl<'a> Layout<'a> {
         let types = layout.expect(b"tfgt")?;
         let fields = layout.expect(b"sarg")?;
         let blocks = layout.expect(b"2vlb")?;
-        layout.expect(b"2vcr")?;
+        let resources = layout.expect(b"2vcr")?;
         layout.expect(b"[==]")?;
         let structs = layout.expect(b"4vts")?;
         layout.finish("layout")?;
@@ -116,6 +117,7 @@ impl<'a> Layout<'a> {
             (types, 12),
             (fields, 12),
             (blocks, 12),
+            (resources, 12),
             (structs, 28),
         ] {
             if table.len() % width != 0 {
@@ -130,6 +132,7 @@ impl<'a> Layout<'a> {
                 structs,
                 blocks,
                 arrays,
+                resources,
             },
             data,
         ))
@@ -179,6 +182,11 @@ impl<'a> Layout<'a> {
     pub(crate) fn array(&self, index: usize) -> Result<(usize, usize), Error> {
         let row = entry(self.arrays, 12, index)?;
         Ok((word(&row[4..]) as usize, word(&row[8..]) as usize))
+    }
+
+    pub(crate) fn resource(&self, index: usize) -> Result<usize, Error> {
+        let row = entry(self.resources, 12, index)?;
+        Ok(word(&row[8..]) as usize)
     }
 
     pub(crate) fn struct_count(&self) -> usize {

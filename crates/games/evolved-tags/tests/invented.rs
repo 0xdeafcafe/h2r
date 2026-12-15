@@ -10,7 +10,7 @@ const DEFINITION: &str = r#"{
     },
     "arrays": {"pair": {"count": 2, "struct": "element"}},
     "structs": {
-        "root": {"size": 73, "fields": [
+        "root": {"size": 113, "fields": [
             {"type": "long_integer", "name": "number:wu#metadata"},
             {"type": "pad", "name": "padding", "definition": 2},
             {"type": "block", "name": "items", "definition": "elements"},
@@ -20,6 +20,10 @@ const DEFINITION: &str = r#"{
             {"type": "data", "name": "blob", "definition": "blob_data"},
             {"type": "mystery", "name": "unknown"},
             {"type": "string_id", "name": "id"},
+            {"type": "real_rgb_color", "name": "rgb"},
+            {"type": "real_argb_color", "name": "argb"},
+            {"type": "tag", "name": "group"},
+            {"type": "rectangle_2d", "name": "rectangle"},
             {"type": "terminator"}
         ]},
         "element": {"size": 4, "fields": [
@@ -63,6 +67,10 @@ fn payload(count: u32) -> Vec<u8> {
         ("data", 20, 1, "blob", 0),
         ("mystery", 3, 0, "unknown", 0),
         ("string id", 4, 1, "id", 0),
+        ("real rgb color", 12, 0, "rgb", 0),
+        ("real argb color", 16, 0, "argb", 0),
+        ("tag", 4, 0, "group", 0),
+        ("rectangle 2d", 8, 0, "rectangle", 0),
         ("terminator X", 0, 0, "", 0),
     ]
     .into_iter()
@@ -73,11 +81,11 @@ fn payload(count: u32) -> Vec<u8> {
     }
     // Both structs share the terminator type and number's layout.
     fields.extend_from_within(..12);
-    fields.extend_from_within(9 * 12..10 * 12);
+    fields.extend_from_within(13 * 12..14 * 12);
     let mut structs = vec![0; 16];
     structs.extend(words(&[string(&mut strings, "root"), 0, 0]));
     structs.extend([0; 16]);
-    structs.extend(words(&[string(&mut strings, "element"), 10, 0]));
+    structs.extend(words(&[string(&mut strings, "element"), 14, 0]));
     let array_name = string(&mut strings, "pair");
     let elements = string(&mut strings, "elements");
     let root_block = string(&mut strings, "root_block");
@@ -106,6 +114,13 @@ fn payload(count: u32) -> Vec<u8> {
     top.extend(words(&[4, 0, 0, 0, 0]));
     top.extend([11, 12, 13]);
     top.extend(words(&[42]));
+    for channel in [0.125_f32, 0.25, 0.5, 1.0, 0.25, 0.5, 0.75] {
+        top.extend(channel.to_le_bytes());
+    }
+    top.extend(b"paew");
+    for coordinate in [-2_i16, 3, 21, 33] {
+        top.extend(coordinate.to_le_bytes());
+    }
 
     let mut children = Vec::new();
     let mut block = words(&[count, 1]);
@@ -136,7 +151,7 @@ fn decodes_typed_children_and_keeps_unknown_bytes() {
     let tag = decode(&payload(2), &def).unwrap();
     assert_eq!((tag.group.as_str(), tag.version), ("test", 1));
     let root = tag.root;
-    assert_eq!(root.fields.len(), 8);
+    assert_eq!(root.fields.len(), 12);
     assert_eq!(root.integer("number"), Some(-17));
     assert_eq!(root.field("items").unwrap().definition, "elements");
     assert_eq!(root.block("items").unwrap()[1].integer("number"), Some(8));
@@ -149,6 +164,19 @@ fn decodes_typed_children_and_keeps_unknown_bytes() {
     );
     assert_eq!(root.data("blob"), Some([1, 2, 3, 4].as_slice()));
     assert!(matches!(root.get("id"), Some(Value::StringId(42))));
+    assert!(matches!(
+        root.get("rgb"),
+        Some(Value::RealRgb([0.125, 0.25, 0.5]))
+    ));
+    assert!(matches!(
+        root.get("argb"),
+        Some(Value::RealArgb([1.0, 0.25, 0.5, 0.75]))
+    ));
+    assert!(matches!(root.get("group"), Some(Value::TagGroup(code)) if code == b"weap"));
+    assert!(matches!(
+        root.get("rectangle"),
+        Some(Value::Rectangle2([-2, 3, 21, 33]))
+    ));
     assert!(matches!(root.get("unknown"), Some(Value::Raw(bytes)) if bytes == &[11, 12, 13]));
     let empty = decode(&payload(0), &def).unwrap();
     assert!(empty.root.block("items").unwrap().is_empty());
