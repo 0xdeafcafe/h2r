@@ -31,11 +31,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
-      # The runner's 16 GB runs out with four rustc processes on the
-      # workspace's largest test crates (the job is killed, exit 143); a
-      # 16 GB swap file on /mnt carries the peaks.
+      # The runner's 16 GB runs short on the workspace's largest test
+      # crates, and systemd-oomd ends the step on memory pressure (exit
+      # 143) before swap is used: oomd stops, and a 16 GB swap file on
+      # /mnt carries the peaks.
       - name: Add swap
         run: |
+          sudo systemctl stop systemd-oomd.service systemd-oomd.socket 2>/dev/null || true
           sudo swapoff -a
           sudo fallocate -l 16G /mnt/swapfile
           sudo chmod 600 /mnt/swapfile
@@ -75,6 +77,8 @@ jobs:
       # fails if either does.
       - name: Clippy workspace and tests, and build h2
         run: |
+          # Memory in use each minute, to read a killed run by.
+          ( while sleep 60; do free -m | awk 'NR==2{u=$3} NR==3{s=$3} END{print "memory: " u " MiB used, swap " s " MiB"}'; done ) &
           status=0
           cargo clippy --locked --workspace --all-targets --keep-going -- \
             -A clippy::type_complexity -A clippy::too_many_arguments \
