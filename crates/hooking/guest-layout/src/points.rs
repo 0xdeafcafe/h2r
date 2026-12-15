@@ -3297,6 +3297,31 @@ points! { ALL;
     /// limits block's three channels; `al` from its last two callees and
     /// the channels.
     UNIT_ANIMATION_STATE @ 0x0011_1650: [fn(unit: stack 0, record: stack 1) -> al ret 8], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The channels block's fade `+40` and twelve scale bytes `+50`, and
+    /// its blink byte `+2`; `al` whether a target is set or a scale is left.
+    UNIT_ANIM_SCALES_STEP @ 0x0010_dc70: [fn(unit: eax) -> al ret 0], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The channels block's thirteen weight bytes `+6e` blended by `+60 *
+    /// +64`; `al` whether `+60` was above 0.
+    UNIT_ANIM_WEIGHTS_BLEND @ 0x0010_eaf0: [fn(unit: eax) -> al ret 0], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The address past a bit vector's words (`vector` is `{base,
+    /// descriptor, count byte}`).
+    ANIM_VECTOR_TAIL @ 0x0010_ee70: [fn(vector: edx) -> eax ret 0], Hot; "docs/engine/sim-objects/object-update.md";
+    /// Bit `bit` (the low word, signed) of a bit vector's words.
+    ANIM_VECTOR_BIT @ 0x0010_eea0: [fn(bit: ecx, vector: edx) -> al ret 0], Hot; "docs/engine/sim-objects/object-update.md";
+    /// Whether the channels block's name `+a4` is one of four.
+    UNIT_CHANNEL_NAME_TEST @ 0x0011_0fc0: [fn(unit: eax) -> al ret 0], Hot; "docs/engine/sim-objects/object-update.md";
+    /// Whether the unit's overlay neither links (`c7070`) nor is one of the
+    /// names that stop it.
+    UNIT_OVERLAY_ALLOWS @ 0x0011_1010: [fn(unit: ecx) -> al ret 0], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The channels block's five timers `+80`..`+90` stepped (`1d9320`);
+    /// `al` the `or` of theirs.
+    UNIT_ANIM_TIMERS_TICK @ 0x0011_3910: [fn(unit: eax) -> al ret 0], Hot; "docs/engine/sim-objects/object-update.md";
+    /// Whether an animation block is done: its flag `+6c`, or its live
+    /// channel no longer plays.
+    ANIM_BLOCK_DONE @ 0x0010_ee20: [fn(block: ecx) -> al ret 0], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The unit's default animation name for its state `+14c`; `byte` (in
+    /// `dl`) steps two of them, `arg` 0 lets the block's request run.
+    UNIT_DEFAULT_ANIM_NAME @ 0x0010_eef0: [fn(unit: eax, byte: edx, arg: stack 0) -> eax ret 4], Hot; "docs/engine/sim-objects/object-update.md";
     // Slice 7a of docs/engine/sim-objects/sim-rewrite-objects.md: the biped update.
     /// Biped update: slot `+40` of `bipd`.
     BIPED_UPDATE @ 0x000d_d360: [fn(object: stack 0) -> al ret 4], Hot; "docs/engine/sim-objects/object-update.md";

@@ -27,6 +27,7 @@
 //! | `110ab0`, `c70b0` | [`weapon_hold::weapon_hold`] | [`weapon_hold`] |
 //! | `cc010` (with `10f630`) | [`contact::contact_test`], over a [`Callout`](crate::callout::Callout) host | [`contact`] |
 //! | `ca0b0` | [`damage_response::damage_response`], over a [`Callout`](crate::callout::Callout) host | [`damage_response`] |
+//! | `10dc70`, `10eaf0`, `10ee70`, `10eea0`, `110fc0`, `111010`, `113910`, `10ee20`, `10eef0` | [`anim_leaves`], over guest memory or a [`Callout`](crate::callout::Callout) host | [`anim_leaves`] |
 //!
 //! A system reaches everything outside the object table through a
 //! [`UnitHost`]: the stores the table does not hold (the players' team, the
@@ -54,6 +55,7 @@ use crate::{ObjectCore, ObjectRecord};
 
 pub mod aim;
 pub mod anim;
+pub mod anim_leaves;
 pub mod camo;
 pub mod clamp;
 pub mod contact;

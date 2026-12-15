@@ -417,6 +417,11 @@ How the bodies keep the contract is in "Slice 10 body" below.
 | `110ab0` | `UNIT_WEAPON_HOLD` | `(unit: stack 0) -> al`; `ret 4`. Called from `c58f0` and the AI | typed entry (`sim_bridge::sim_units::kernels::weapon_hold_entry`) |
 | `cc010` | `UNIT_CONTACT_TEST` | `(object: stack 0, vector: stack 1) -> al`; `ret 8`. Called from the damage instance `d7b80` | typed entry (`sim_bridge::sim_units::kernels::contact_test_entry`) |
 | `ca0b0` | `UNIT_DAMAGE_RESPONSE` | `(object: stack 0, report: stack 1)`; `ret 8`. Called from the damage report `d9640` | typed entry (`sim_bridge::sim_units::kernels::damage_response_entry`) |
+| `10dc70`, `10eaf0`, `110fc0`, `113910` | `UNIT_ANIM_SCALES_STEP`, `UNIT_ANIM_WEIGHTS_BLEND`, `UNIT_CHANNEL_NAME_TEST`, `UNIT_ANIM_TIMERS_TICK` | `(unit: eax) -> al`; `ret`. Called from `111650` only | typed entries (`sim_bridge::sim_units::anim_leaves`); `111650` runs their kernels (`unit_update::anim_leaves`) directly |
+| `10ee70`, `10eea0` | `ANIM_VECTOR_TAIL`, `ANIM_VECTOR_BIT` | `(vector: edx) -> eax`, `(bit: ecx, vector: edx) -> al`; `ret`. Called from `111650`'s seat chain only | typed entries, run directly the same way |
+| `111010` | `UNIT_OVERLAY_ALLOWS` | `(unit: ecx) -> al`; `ret`. Called from `111650` only | typed entry, run directly; `c7070` its guest call |
+| `10ee20` | `ANIM_BLOCK_DONE` | `(block: ecx) -> al`; `ret`. Called from `111650` and the biped's post state `113e40` | typed entry, run directly by `111650`; `e6800` inline |
+| `10eef0` | `UNIT_DEFAULT_ANIM_NAME` | `(unit: eax, byte: dl, arg: stack 0) -> eax`; `ret 4`. Called from `111650` and the vehicle's `ea8e0` | typed entry, run directly by `111650`; `10f630` inline, `1ce180` its guest call |
 
 How the bodies keep the contract is in "Slice 6c bodies" below.
 
