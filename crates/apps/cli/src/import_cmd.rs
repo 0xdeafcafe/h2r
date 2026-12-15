@@ -6,6 +6,7 @@
 //! |------|--------------|------------|
 //! | [`Part::Halo2`] | the Halo 2 tag extract (`store_prepare`, the same as `h2 tags extract --update`) | a map, the extractor or a layout changed |
 //! | [`Part::MapPack`] | the Map Pack converter | its converter version or disc changed |
+//! | [`Part::Halo2Vista`] | the Halo 2 Vista converter (`ark_install::vista`) | its converter version, a Vista map or a shared cache changed |
 //! | [`Part::Halo1`] | the Halo 1 tag store import | `h1_store_import::converter_version()` or a source changed |
 //! | [`Part::Halo3`] | the Halo 3 tag store import | `h3_store_import::CONVERTER` or the disc changed |
 //!
@@ -47,6 +48,7 @@ impl Enable {
         match part {
             Part::Halo2 => true,
             Part::MapPack => self.map_pack,
+            Part::Halo2Vista => true,
             Part::Halo1 => self.halo1,
             Part::Halo3 => self.halo3,
         }
@@ -220,9 +222,9 @@ mod tests {
             ],
             unknown: Vec::new(),
         };
-        assert_eq!(parts_found(&scan, Enable::ALL), [Halo2, MapPack, Halo1, Halo3]);
+        assert_eq!(parts_found(&scan, Enable::ALL), [Halo2, MapPack, Halo2Vista, Halo1, Halo3]);
         let no3 = Enable { halo3: false, ..Enable::ALL };
-        assert_eq!(parts_found(&scan, no3), [Part::Halo2, Part::MapPack, Part::Halo1]);
+        assert_eq!(parts_found(&scan, no3), [Part::Halo2, Part::MapPack, Part::Halo2Vista, Part::Halo1]);
     }
 
     #[test]

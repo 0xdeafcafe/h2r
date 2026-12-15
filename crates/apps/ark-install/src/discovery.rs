@@ -30,6 +30,9 @@ pub struct Snapshot {
     /// Every loose Halo 3 map (`h3x/`, [`Kind::Halo3XboxDlc`]) in path order:
     /// the Halo 3 import reads them with the disc.
     pub halo3_maps: Vec<PathBuf>,
+    /// First folder of Halo 2 Vista maps ([`Kind::Halo2Pc`]) in path order:
+    /// the `halo2-vista` converter reads it.
+    pub halo2_vista: Option<PathBuf>,
     inputs: BTreeMap<Kind, Vec<FileStamp>>,
     explicit_halo2: Option<PathBuf>,
 }
@@ -68,6 +71,7 @@ impl Snapshot {
             .or_else(|| first(Kind::Halo2Xbox))
             .unwrap_or_else(|| folder.join("halo2.iso"));
         let halo3_disc = first(Kind::Halo3Xbox);
+        let halo2_vista = first(Kind::Halo2Pc);
         let mut halo3_maps: Vec<PathBuf> =
             inputs.get(&Kind::Halo3XboxDlc).into_iter().flatten().map(|f| f.path.clone()).collect();
         halo3_maps.sort();
@@ -78,6 +82,7 @@ impl Snapshot {
             halo2_disc,
             halo3_disc,
             halo3_maps,
+            halo2_vista,
             inputs,
             explicit_halo2: explicit_halo2.map(Path::to_owned),
         }
@@ -289,7 +294,8 @@ mod tests {
         assert_eq!(by(Kind::Halo1Ce).maps, ["custom"]);
         assert_eq!(by(Kind::Halo2XboxDlc).maps, ["derelict"]);
         assert_eq!(by(Kind::Halo2Pc).maps, ["lockout"]);
-        assert_eq!(by(Kind::Halo2Pc).kind.status(), Status::Unsupported);
+        assert_eq!(by(Kind::Halo2Pc).kind.status(), Status::Supported);
+        assert_eq!(Snapshot::gather(p, None).halo2_vista, Some(p.join("vista")));
         assert_eq!(by(Kind::Halo1Pc).bytes, 2 * HEAD_LEN as u64);
         assert_eq!(by(Kind::Halo3XboxDlc).maps, ["armory", "sandbox"]);
         assert!(by(Kind::Halo3XboxDlc).path.ends_with("h3x"));

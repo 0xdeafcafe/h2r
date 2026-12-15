@@ -40,7 +40,7 @@ use crate::game::PACKAGES_DIR;
 pub const STAMPS_DIR: &str = "stamps";
 
 /// The converters a recipe may name: the closed list, as the builders are.
-pub const CONVERTERS: [&str; 3] = ["halo1", "halo3", "map-pack"];
+pub const CONVERTERS: [&str; 4] = ["halo1", "halo2-vista", "halo3", "map-pack"];
 
 /// A `convert` item's source, `<name>.convert.toml`.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
