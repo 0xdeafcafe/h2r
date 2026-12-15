@@ -64,8 +64,10 @@ impl Exited {
             (Some(c), None) => format!("The game exited with code {c}"),
             (None, None) => "The game exited".to_owned(),
         };
+        // An h2 older than Studio refused a `--set`: one sentence, not its
+        // list of settings (`play::h2_settings`); the raw line stays in the tail.
         let why = match tail.last() {
-            Some(line) => format!("{how}: {line}"),
+            Some(line) => super::h2_settings::older_reason(line).unwrap_or_else(|| format!("{how}: {line}")),
             None => how,
         };
         Self { code, signal, why, tail, log: log.map(Path::to_path_buf), ..Self::default() }

@@ -366,7 +366,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("slide-ground", M::View, "Snapping", i::MOUNTAIN, "Slide along the ground", "Moved placements keep to the ground", R::Window(W::SlideGround)),
     def("overlay", M::View, "Show", i::LAYERS, "Halo 1 overlay", "Show the Halo 1 level over this one", R::Command(MenuCommand::Overlay)),
     def("light-lens", M::View, "Show", i::SPARKLES, "Environment", "The level's sky, water, lighting and Bake", R::Window(W::LightLens)).key(K::LightLens),
-    def("review", M::View, "Show", i::CHECK, "Review", "The review queue beside the window", R::Window(W::Review)),
+    def("review", M::View, "Show", i::CHECK, "Review", "The review queue in the drawer", R::Window(W::Review)),
     def("chat", M::View, "Show", i::TERMINAL, "Chat", "The Chat in the Console", R::Window(W::Chat)),
     // The three fixed regions (`app::dock::Dock`): `layout.set` sets the same.
     def("lock-layout", M::View, "Layout", i::SHIELD, "Lock layout", "Keep the side panel and the drawer as they are", R::Window(W::LockLayout)),
