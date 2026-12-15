@@ -2882,6 +2882,12 @@ points! { ALL;
     DEVICE_INTERACTION @ 0x0015_16c0: [fn(candidate: eax, player: stack 0, best: stack 1) -> eax ret 8], Hot; "docs/engine/sim-objects/devices.md";
     /// Device notify: the device and the devices among its children flag a change and are marked.
     DEVICE_NOTIFY @ 0x0010_7520: [fn(object: stack 0) -> eax ret 4], Hot; "docs/engine/sim-objects/devices.md";
+    /// Device group set: the group's value (clamped to 0..1) is set unless the group cannot move; the devices on it are told (their trigger, their effect); `al` 1 when it moved.
+    DEVICE_GROUP_SET @ 0x0010_71e0: [fn(group: stack 0, value: stack 1) -> al ret 8], Hot; "docs/engine/sim-objects/devices.md";
+    /// Device overlay select, position channel (body `+18c`): the overlay `name` names is kept or found and started; the object is marked.
+    DEVICE_OVERLAY_POSITION @ 0x0010_86e0: [fn(name: eax, object: stack 0) -> al ret 4]; "docs/engine/sim-objects/devices.md";
+    /// Device overlay select, power channel (body `+1ac`).
+    DEVICE_OVERLAY_POWER @ 0x0010_87c0: [fn(name: eax, object: stack 0) -> al ret 4]; "docs/engine/sim-objects/devices.md";
     // The unit's grenades (docs/games/h3/weapon-sim.md, "Grenade slots").
     /// Unit grenade pickup: the unit in `esi` takes the grenade item in stack 0 into the slot its equipment names; the slot's count rises, the item is deleted.
     UNIT_GRENADE_PICKUP @ 0x000c_cba0: [fn(item: stack 0, unit: esi) -> al ret 4]; "docs/games/h3/weapon-sim.md";
@@ -2905,6 +2911,18 @@ points! { ALL;
     CREATURE_UPDATE @ 0x0011_8700: [fn(object: stack 0) -> al ret 4], Hot; "docs/engine/sim-objects/object-update.md";
     /// Creature post-physics update: slot `+44` of `crea`.
     CREATURE_POST_UPDATE @ 0x0011_8b80: [fn(object: stack 0) ret 4], Hot; "docs/engine/sim-objects/object-update.md";
+    /// Creature attachments: the animation advanced, the two states written to `out` (`0xc` bytes); `al` 1 when the animation ran.
+    CREATURE_ATTACHMENTS @ 0x0011_9380: [fn(object: stack 0, out: stack 1) -> al ret 8], Hot; "docs/engine/sim-objects/object-update.md";
+    /// Creature unparented move: the creature turns and moves toward its desired facing and velocity (or its AI frame drives it).
+    CREATURE_UNPARENTED @ 0x0011_97b0: [fn(object: stack 0) -> eax ret 4], Hot; "docs/engine/sim-objects/object-update.md";
+    /// Creature settle: `al` 1 when the creature's flag word holds bit 4 or 5 and it is not held.
+    CREATURE_SETTLE @ 0x0011_9bc0: [fn(object: eax) -> al ret 0], Hot; "docs/engine/sim-objects/object-update.md";
+    /// Creature state query: the state the action word names into the block's `+4`.
+    CREATURE_QUERY @ 0x0011_9500: [fn(object: eax, block: edx, action: stack 0) ret 4], Hot; "docs/engine/sim-objects/object-update.md";
+    /// Creature query after: the block's states installed into the animation when they changed.
+    CREATURE_QUERY_AFTER @ 0x0011_95c0: [fn(object: edx, block: ebx) -> eax ret 0], Hot; "docs/engine/sim-objects/object-update.md";
+    /// Creature countdown end: the creature's death effect is made at its position.
+    CREATURE_COUNTDOWN_END @ 0x0011_a140: [fn(object: ebx) ret 0], Hot; "docs/engine/sim-objects/object-update.md";
     // Slice 11: the projectile step.
     /// Projectile step: one tick of a projectile's flight (homing, drag, gravity, collision, up to ten hits), called by `PROJECTILE_UPDATE`.
     PROJECTILE_STEP @ 0x000f_8eb0: [fn(object: stack 0, velocity: stack 1) ret 8], Hot; "docs/engine/sim-objects/object-update.md";
