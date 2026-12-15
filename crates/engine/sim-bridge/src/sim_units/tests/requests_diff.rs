@@ -136,7 +136,10 @@ fn the_typed_slot_request_matches_10ff40() {
         // arguments, over seeded words on both sides.
         crate::lifted_diff::fill(&mut writes, STACK - 0x48 - 0x60, 0x60, &mut r);
         let k = r.pick(&[0, 1, 2, 3, 4, 5, 6, 7]);
-        let mut e70b0 = stub(addr::UNIT_E70B0, 0, 0, &mut r);
+        // `e70b0` keeps `eax`, the word's address, which `110048` reads
+        // through.
+        let _ = r.pick(&[0, 1, 1, 0x100]);
+        let mut e70b0 = Stub::new(addr::UNIT_E70B0, 0, 0, word_at);
         e70b0.effect = Some((word_at, r.pick(&[0, 0, 1])));
         let stubs = [
             stub(0x000c_7070, 0, 0, &mut r),
