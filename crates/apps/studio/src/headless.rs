@@ -1386,8 +1386,9 @@ mod tests {
             "##tag-second",
             "##tag-drawer",
             "##tag-path-picker",
-            // A group in that sidebar is a bounded list of up to eight rows.
-            "##sidebar-tags-table",
+            // The Scenario tags list, one scroll, and the editor under it.
+            "##map-tags-tool",
+            "##map-tags-form",
             "##tag-form",
             "##tag-aside",
             "##instances",
