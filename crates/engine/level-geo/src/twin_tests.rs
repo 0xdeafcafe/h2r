@@ -20,6 +20,7 @@ use crate::paths;
 use crate::render::WideSection;
 use crate::store::{Error, StructureSections, render_block, structure_geo};
 use crate::wgeo;
+use crate::wide_bsp::{WideBsp, WidePlacement};
 
 /// Raw blocks of one map file held in memory.
 struct Bytes<'a>(&'a [u8]);
@@ -288,10 +289,14 @@ struct Stand {
 }
 
 impl CollisionWriter for Stand {
-    fn write(&self, sbsp: &[u8], _address: u32, limits: &GeoLimits) -> Result<Collision, Error> {
+    fn write(&self, bsps: &[WideBsp], placements: &[WidePlacement], limits: &GeoLimits) -> Result<Collision, Error> {
         assert_eq!(limits.section_parts, 256);
-        // The writer sees the source's bytes: the guest collision is there.
-        assert_eq!(u32::from_le_bytes(sbsp[0x14..0x18].try_into().unwrap()), 1);
+        // The writer sees the source's collision in the neutral form: the
+        // structure BSP's three surfaces, four edges and six vertices, the
+        // definition's one surface, no placement.
+        let counts: Vec<_> = bsps.iter().map(|b| (b.surfaces.len(), b.edges.len(), b.vertices.len())).collect();
+        assert_eq!(counts, [(3, 4, 6), (1, 0, 0)]);
+        assert!(placements.is_empty());
         Ok(Collision {
             block: (0..100u8).collect(),
             mopp: vec![0xe7; self.mopp],
@@ -308,7 +313,7 @@ impl CollisionWriter for Stand {
 struct Refuses;
 
 impl CollisionWriter for Refuses {
-    fn write(&self, _: &[u8], _: u32, _: &GeoLimits) -> Result<Collision, Error> {
+    fn write(&self, _: &[WideBsp], _: &[WidePlacement], _: &GeoLimits) -> Result<Collision, Error> {
         Err("geo: surface: breakable 2".into())
     }
 }
