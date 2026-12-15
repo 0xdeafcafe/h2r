@@ -23,6 +23,10 @@
 //!   basis, the angle, sequence and radius draws, the sprite rectangle and
 //!   the residency refusal; with `sprite_rect` `0x17cb00`, `basis_from_plane`
 //!   `0x142390` and `VECTOR_PERPENDICULAR` `0x11d000`, which only setup calls.
+//! - [`emit`]: `0x180d80`, the allocation, the root record, the shade, the
+//!   packed vertices (`pack_vertex_word` `0x180c60`), the record's fill and
+//!   colour (`0x131c20`, `0x1318d0`, `0x131a00`, `0x131ed0`, absorbed), the
+//!   quad fan, the object matrix and the spread.
 //!
 //! Floats follow decal-builder-port.md "Float rules": SSE sequences on
 //! [`sim_core::det::Fp`] in instruction order, x87 ones on
@@ -37,6 +41,7 @@ use sim_core::det::{Fp, St, X87};
 use crate::decals::DecalLimits;
 use crate::random;
 
+pub mod emit;
 pub mod setup;
 
 #[cfg(test)]
@@ -398,8 +403,9 @@ pub trait DecalWorld {
 }
 
 /// The 28 bytes `add_chain` zeroes once a call: the first link's draws,
-/// reused by the chain's later links. Emit sets [`DrawCache::drawn`] after
-/// its draws.
+/// reused by the chain's later links. Emit sets [`DrawCache::drawn`] to its
+/// tag's flag bit 0 (`0x181792`), so a link reuses the draws only after a
+/// tag that sets it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DrawCache {
     /// Byte `+0`.

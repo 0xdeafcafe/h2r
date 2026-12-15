@@ -16,6 +16,17 @@ struct Pool {
 }
 
 impl Allocator for Pool {
+    fn allocate(&mut self, _: u32) -> u32 {
+        let a = self.live.iter().max().map_or(0, |m| m + 1);
+        self.live.push(a);
+        a
+    }
+    fn vertex_space(&mut self, allocation: u32) -> Option<usize> {
+        self.offset(allocation)
+    }
+    fn offset(&self, _: u32) -> Option<usize> {
+        Some(0)
+    }
     fn release(&mut self, allocation: u32) {
         self.live.retain(|&a| a != allocation);
         self.released.push(allocation);

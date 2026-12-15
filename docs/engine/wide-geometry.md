@@ -1,6 +1,6 @@
 # Wide geometry: a level past the retail polygon caps
 
-Status: Partly built. Built: the store, its ids and limits, the `wgeo` tag with its render block, the loader that reads it with admission, and `u32` section and part indices through the renderer (slice W1, less its converters and the readers of "What the guest keeps"); of W3, the `wgeo` collision block's codec and its query side (`Bsp::from_wide`, `u32` hit ids, `WideHit` and its store, `wide_level::install`), which no loader installs and no entry reads yet, so admission refuses a map that places one. Of W5, the decal store and the builder's setup are built and not yet called (see "Decals"). Not built: the rest of W3 (the loader's install, entries A to J on a wide BSP, J's wide result, the three readers), W4, the rest of W5, W6 and W7.
+Status: Partly built. Built: the store, its ids and limits, the `wgeo` tag with its render block, the loader that reads it with admission, and `u32` section and part indices through the renderer (slice W1, less its converters and the readers of "What the guest keeps"); of W3, the `wgeo` collision block's codec and its query side (`Bsp::from_wide`, `u32` hit ids, `WideHit` and its store, `wide_level::install`), which no loader installs and no entry reads yet, so admission refuses a map that places one. Of W5, the decal store, the builder's setup and emit, the decal shade and the draw over the store are built and not yet called (see "Decals"). Not built: the rest of W3 (the loader's install, entries A to J on a wide BSP, J's wide result, the three readers), W4, the rest of W5, W6 and W7.
 Code: `crates/engine/level-geo` (`LevelGeo`, `GeoLimits`, `GeoCaps`, `WideSection`, `wgeo::Root`, `wgeo::encode_render`), `crates/formats/tag-defs-data/defs/wgeo.txt`, `crates/engine/sim-collision/src/bsp/wide.rs` (`encode_collision`, `decode_collision`, `Bsp::wide`, `Bsp::from_wide`), `crates/engine/sim-collision/src/wide_level.rs` (`WideLevel`, `install`, `WideHit`, `WideHits`), `native_render::load::wide_geometry`, the decal store `crates/engine/sim-effects/src/decals/` and builder `crates/engine/sim-effects/src/decal_build/`. Tests: the decal store's and setup's beside them, `level-geo`'s unit tests, `a_retail_bsp_answers_the_same_through_the_block` and `a_bsp_past_every_retail_cap_answers_with_its_ids` (`crates/engine/sim-collision/src/bsp/wide/query_tests.rs`), `every_disc_section_survives_the_wide_block` (`crates/engine/native-render/tests/wide_twin.rs`), `every_disc_bsp_survives_the_wide_block` (`crates/engine/engine/tests/sim_collision_differential/disc/wide_block.rs`), both on the disc.
 Switch: none. A map is wide when it carries a `wgeo` tag; a map without one loads as it does today.
 
@@ -275,13 +275,16 @@ shared edge.
 | `record_new`, `keep_trim`, `record_clone`, `spread_clusters` | `decals::records` | `0x17cfa0`, `0x17ce60`, `0x17d100`, `0x180b60` |
 | `DecalWorld`, `DecalRng`, `Fpu`, `Frame`, `DrawCache`, `WorkList`, `ClipScratch`, `Refusal` | `sim_effects::decal_build` | `add_chain`'s frames, the stream word, the BSP reads |
 | Setup: the overlap gate and history slot, the basis, the three draws, the sprite or square extents, the residency refusal | `decal_build::setup` | `0x17ef10`, `0x17cb00`, `0x142390`, `0x11d000` |
+| Emit: the lift, the quads, the record, the vertex words, the fan, the object transform, the colour, the spread | `decal_build::emit` | `0x180d80`, `0x180c60`, `0x30bf0`, `0x131c20`, `0x1318d0`, `0x131a00`, `0x131ed0` |
+| The shade: the default colour, the structure hit, the lightmap texel; a wide surface logs a gap and takes the default | `engine::sim_lightmap::decal`, `sim_lightmap::sample::lightmap_sample` | `0x0d47d0`, `0x0d16d0` |
+| The draw over the store, chosen by `install_store` | `scene_extract::decals` | the guest walk of `0x4c152c` and the pool |
 
 Nothing calls them yet: the game runs the lifted island and the lifted
 updates over the guest arena. The vertex pool's allocator (`0x13d170`
 at `[0x509448]`) stays outside the store, reached through
 `decals::Allocator`; the store answers its two callbacks (`0x43820`,
-`0x43850`). Gather, clip, emit, the shade, the draw over the store, the
-entry, the hooks and the checkpoint save are not built.
+`0x43850`). Gather, clip, the entry, the hooks and the checkpoint save are
+not built.
 
 ## Interfaces
 

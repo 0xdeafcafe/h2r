@@ -122,6 +122,16 @@ pub const TRIM_BELOW: u32 = 0x28_ffd7;
 /// `0x13d170` record at `[0x509448]`, shared code. The store calls it where
 /// retail does, and runs the owner callback itself.
 pub trait Allocator {
+    /// `0x13d370(allocator, bytes, 1)`: an allocation of `bytes` (64-byte
+    /// units), [`NONE`] when the pool has no room.
+    fn allocate(&mut self, bytes: u32) -> u32;
+    /// `DECAL_VERTEX_SPACE` (`0x439d0`, `render_bridge::decal_pool`): the
+    /// byte offset of the allocation's vertices in [`Decals::vertices`],
+    /// with the allocation's stamp written; `None` when the pool is not made.
+    fn vertex_space(&mut self, allocation: u32) -> Option<usize>;
+    /// The same offset with nothing written, as the draw reads it
+    /// (`0x44161`): the allocation's `+8` shifted by the allocator's `+0x34`.
+    fn offset(&self, allocation: u32) -> Option<usize>;
     /// `0x13d830` past its owner callback: the allocation's units are free.
     fn release(&mut self, allocation: u32);
     /// The live allocations in the allocator's own order, which `0x13d2b0`
