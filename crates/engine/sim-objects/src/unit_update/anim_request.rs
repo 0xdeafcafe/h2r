@@ -1,0 +1,271 @@
+//! `10ff40 (ecx slot; stack: unit, a, b, out, c, d) -> al`, `ret 0x18`:
+//! the unit's request of the animation slot `k` (`ecx`, below 8), as a
+//! kernel over a [`Callout`] host, transcribed from `h2 disasm`
+//! (docs/engine/sim-bridge/lifted-to-rust-map.md, "Unit animation
+//! requests"). `C` is the unit's channels block (body plus the word at
+//! `+33e`), `A` its animation block (body plus the word at `+12a`), `D` its
+//! definition.
+//!
+//! The slot picks three words from the image's tables: a name
+//! (`[440918+4k]`), a channel name (`[440938+4k]`) and an index into the
+//! request names (`[4408f8+4k]`, `[46fc30+4i]`). Its one caller is the
+//! lifted `c98a0`, which reads `al`.
+//!
+//! `1103a0` and `10f430` run as their kernels
+//! ([`super::anim_state::name_allowed`], [`super::anim_notice::notice`]),
+//! with no frame of their own: their guest calls (`c7070`; `1cd070`,
+//! `113740`, `1cc0a0`, `ba350`, `113410`) are made at this kernel's `ESP`
+//! (`E-48`), not at retail's deeper one. Every other callee is a guest
+//! call at retail's `ESP` and registers. Floats are retail's scalar SSE.
+
+use guest_layout::Datum;
+use guest_layout::entry::GuestCall;
+
+use super::anim_leaves::{anim_block, channels};
+use super::anim_state::name_allowed;
+use crate::callout::Callout;
+use crate::sse::Sse;
+
+const NONE: u32 = u32::MAX;
+
+/// `10ff40`'s frame (`sub esp, 38h` and four pushes): `S`, the `ESP` of
+/// its calls, is the entry `ESP` less this.
+pub const FRAME: u32 = 0x48;
+
+/// The image's words, by address.
+pub mod addr {
+    /// The slot's name, channel name and request index tables.
+    pub const SLOT_NAME: u32 = 0x0044_0918;
+    pub const SLOT_CHANNEL: u32 = 0x0044_0938;
+    pub const SLOT_INDEX: u32 = 0x0044_08f8;
+    /// The request names, by index.
+    pub const REQUEST_NAMES: u32 = 0x0046_fc30;
+    /// The channel rate's scale.
+    pub const RATE_SCALE: u32 = 0x0045_dc6c;
+    /// `c8fc0 (ecx unit) -> eax`.
+    pub const UNIT_C8FC0: u32 = 0x000c_8fc0;
+    /// `e70b0 (ecx unit, eax out)`: the word `+36` of the unit's block
+    /// `+346` into `[eax]`.
+    pub const UNIT_E70B0: u32 = 0x000e_70b0;
+    /// `e4050 (eax unit) -> al`.
+    pub const LANDING_TEST: u32 = 0x000e_4050;
+    /// `1c6390 (ecx channel, eax out)`: the channel's `0x20` bytes copied.
+    pub const CHANNEL_COPY: u32 = 0x001c_6390;
+    /// `1cbb50 (eax, ebx name, esi block, edi body; six words) -> al`,
+    /// `ret 0x18`.
+    pub const CHANNEL_START: u32 = 0x001c_bb50;
+    /// `1cbcb0 (eax, ecx, edx; block, name, a) -> al`, `ret 0xc`.
+    pub const BLOCK_START: u32 = 0x001c_bcb0;
+    /// `1dbc80 (eax name, ebx passed on; graph, out, three words, 0, 0, 0)`,
+    /// `ret 0x20`: the graph's entry for a name.
+    pub const GRAPH_FIND: u32 = 0x001d_bc80;
+    /// `1cb410 (eax block, ebx flags; channel, entry, name, -1, -1, 1) -> al`,
+    /// `ret 0x18`.
+    pub const CHANNEL_RESTART: u32 = 0x001c_b410;
+    /// The tag entries' pointer, which `114330` leaves in `ecx`.
+    pub const TAG_ENTRIES: u32 = 0x004e_3b44;
+}
+
+/// The name the request word `600008c` is a step of, and its step
+/// (`600008e` likewise).
+const STEP_A: (u32, u32) = (0x0600_008c, 0x0600_008b);
+const STEP_B: (u32, u32) = (0x0600_008e, 0x0600_008d);
+/// The notice's probe name.
+const PROBE: u32 = 0x0700_0101;
+
+/// `10ff40`. `e` is the entry `ESP`; `args` the six stack words (`args[3]`
+/// the byte out, written 0 first and 1 on a start).
+///
+/// With a slot name, a slot below 3 asks whether the request is held: not
+/// when the overlay `A+7c` is `600008c` and the block's live rate
+/// (`A+1c` scaled, 0 without a live block) exceeds `D+110`; else when
+/// `1103a0` refuses, or `c8fc0` answers, or the unit's word from `e70b0`
+/// is not 0, or the object is a biped (type 0) whose `e4050` answers. With
+/// a request name, the block's channel is copied and `1cbb50` asked to
+/// start it; a start, or a held request, steps the names `600008c` and
+/// `600008e` and drops the slot name, others answer the notice's byte at
+/// once. Then, with bit 7 of `C+0` and the channel `C+dc` live, a rate of
+/// it above `D+108` keeps going, else the answer is the notice's byte.
+/// The slot name, when left, goes to `10f430`, whose `al` is the notice's
+/// byte; the request name then starts on `C+dc` (`1cbb50`, setting bit 7
+/// of `C+0`) or on the block (`1cbcb0`), and a start answers 1.
+pub async fn slot_request<H: Callout>(h: &mut H, e: u32, k: u32, args: [u32; 6]) -> u8 {
+    let mut s = Sse::new();
+    let unit = args[0];
+    let at = |off: u32| e.wrapping_sub(FRAME).wrapping_add(off);
+    let header = h.header(Datum(unit));
+    let body = h.read_u32(header.wrapping_add(8));
+    let def = h.definition(h.read_u32(body));
+    let c = channels(h, body);
+    let a = anim_block(h, body);
+    h.write_u8(args[3], 0);
+    let ki = k.wrapping_mul(4);
+    let mut name = h.read_u32(addr::SLOT_NAME.wrapping_add(ki));
+    let channel_name = h.read_u32(addr::SLOT_CHANNEL.wrapping_add(ki));
+    let index = h.read_u32(addr::SLOT_INDEX.wrapping_add(ki));
+    let mut request = if index == NONE { NONE } else { h.read_u32(addr::REQUEST_NAMES.wrapping_add(index.wrapping_mul(4))) };
+    let mut notice = 0u8;
+    let mut held = false;
+    // `[S+14]`: the channel `C+dc` once the second test has looked at it.
+    let mut live = 0u32;
+    let mut second = name == NONE;
+    if !second {
+        if (k as i32) < 3 {
+            let mut busy = false;
+            if h.read_u32(a.wrapping_add(0x7c)) == 0x0600_008c {
+                let rate = if h.read_u32(a) != NONE && h.read_u16(a.wrapping_add(6)) != 0xffff {
+                    s.mul(h.f32_at(a.wrapping_add(0x1c)), h.f32_at(addr::RATE_SCALE))
+                } else {
+                    0.0
+                };
+                busy = s.above(rate, h.f32_at(def.wrapping_add(0x110)));
+            }
+            if !busy {
+                held = request_held(h, unit, header, name, at(0x12)).await;
+            }
+        }
+        let mut stepped = false;
+        if request != NONE {
+            let g = GuestCall::new(addr::CHANNEL_COPY).eax(at(0x28)).ecx(a);
+            h.call("unit request copy 1c6390", g).await;
+            let g = GuestCall::new(addr::CHANNEL_START).eax(args[1]).ebx(request).esi(a).edi(body).args([
+                at(0x28),
+                request,
+                args[1],
+                args[2],
+                0,
+                0,
+            ]);
+            stepped = h.call("unit request start 1cbb50", g).await.eax as u8 != 0;
+        }
+        if stepped || held {
+            request = match request {
+                r if r == STEP_A.0 => STEP_A.1,
+                r if r == STEP_B.0 => STEP_B.1,
+                _ => return notice,
+            };
+            name = NONE;
+            second = true;
+        }
+    }
+    if second {
+        live = c.wrapping_add(0xdc);
+        if h.read_u8(c) >> 7 & 1 != 0
+            && h.read_u32(live) != NONE
+            && h.read_u16(live.wrapping_add(6)) != 0xffff
+        {
+            let rate = s.mul(h.f32_at(live.wrapping_add(0x1c)), h.f32_at(addr::RATE_SCALE));
+            if s.at_least(h.f32_at(def.wrapping_add(0x108)), rate) {
+                return notice;
+            }
+        }
+    }
+    if name != NONE {
+        let flags = if request == NONE { 2 } else { 0xe };
+        let parent_free = h.read_u32(body.wrapping_add(0x14)) == NONE || h.read_u16(body.wrapping_add(0x1fc)) == 0xffff;
+        let block_name = if parent_free && channel_name != NONE { channel_name } else { PROBE };
+        notice = super::anim_notice::notice(h, None, flags, unit, [block_name, PROBE, PROBE, name, 0, 0]).await as u8;
+    }
+    if request == NONE {
+        return notice;
+    }
+    let started = if live != 0 {
+        let g = GuestCall::new(addr::CHANNEL_START).eax(live).ebx(request).esi(a).edi(body).args([
+            live, request, args[1], args[2], args[4], args[5],
+        ]);
+        let started = h.call("unit request start 1cbb50", g).await.eax as u8 != 0;
+        if started {
+            let b = h.read_u8(c);
+            h.write_u8(c, b | 0x80);
+        }
+        started
+    } else {
+        let g = GuestCall::new(addr::BLOCK_START)
+            .eax(args[5])
+            .ecx(args[4])
+            .edx(args[2])
+            .ebx(request)
+            .esi(a)
+            .edi(body)
+            .args([a, request, args[1]]);
+        h.call("unit request block 1cbcb0", g).await.eax as u8 != 0
+    };
+    if !started {
+        return notice;
+    }
+    h.write_u8(args[3], 1);
+    1
+}
+
+/// The test at `11001d`: whether the slot's request is held. `word` is the
+/// frame word `S+12` `e70b0` writes.
+async fn request_held<H: Callout>(h: &mut H, unit: u32, header: u32, name: u32, word: u32) -> bool {
+    if name_allowed(h, None, Datum(unit), name, 1).await as u8 == 0 {
+        return true;
+    }
+    if h.call("unit request c8fc0", GuestCall::new(addr::UNIT_C8FC0).ecx(unit)).await.eax != 0 {
+        return true;
+    }
+    h.call("unit request e70b0", GuestCall::new(addr::UNIT_E70B0).eax(word).ecx(unit)).await;
+    if h.read_u16(word) != 0 {
+        return true;
+    }
+    if h.read_u8(header.wrapping_add(3)) != 0 {
+        return false;
+    }
+    h.call("unit request e4050", GuestCall::new(addr::LANDING_TEST).eax(unit)).await.eax as u8 != 0
+}
+
+/// `114330`'s frame (`push ecx` and two pushes): its calls are made at the
+/// entry `ESP` less this, and the graph's answer lands in the kept word at
+/// `E-4`.
+pub const RESTART_FRAME: u32 = 0xc;
+
+/// The name `114330` looks up and restarts.
+const RESTART_NAME: u32 = 0x1000_0551;
+
+/// `114330 (eax unit)`, no answer read: with the animation block's graph
+/// `A+68` set, `1dbc80` looks up `10000551` (with `A+70`, `A+74`, `A+78`)
+/// into the kept word `E-4`; a found entry (its high word not `ffff`) is
+/// started on the channels block's channel `C+dc` (`1cb410`, `ebx` `803f`),
+/// and a start clears bit 7 of `C+0`. `e` is the entry `ESP`; `ebx` the
+/// entry's, which `1dbc80` passes on; `ecx` the entry's, which retail
+/// pushes as the kept word.
+pub async fn channel_restart<H: Callout>(h: &mut H, e: u32, unit: Datum, ecx: u32, ebx: u32) {
+    // `push ecx`: the kept word starts as the entry's `ecx`.
+    h.write_u32(e.wrapping_sub(4), ecx);
+    let body = h.body(unit);
+    let a = anim_block(h, body);
+    let c = channels(h, body);
+    let graph = h.read_u32(a.wrapping_add(0x68));
+    if graph == NONE {
+        return;
+    }
+    let kept = e.wrapping_sub(4);
+    let (x, y) = (h.read_u32(a.wrapping_add(0x74)), h.read_u32(a.wrapping_add(0x78)));
+    let w = h.read_u32(a.wrapping_add(0x70));
+    let g = GuestCall::new(addr::GRAPH_FIND)
+        .eax(RESTART_NAME)
+        .ecx(h.read_u32(addr::TAG_ENTRIES))
+        .edx(h.definition(graph))
+        .ebx(ebx)
+        .esi(a)
+        .edi(c)
+        .args([h.definition(graph), kept, w, x, y, 0, 0, 0]);
+    h.call("unit restart 1dbc80", g).await;
+    if h.read_u16(kept.wrapping_add(2)) == 0xffff {
+        return;
+    }
+    let found = h.read_u32(kept);
+    let g = GuestCall::new(addr::CHANNEL_RESTART)
+        .eax(a)
+        .ecx(c.wrapping_add(0xdc))
+        .ebx(0x803f)
+        .esi(a)
+        .edi(c)
+        .args([c.wrapping_add(0xdc), found, RESTART_NAME, NONE, NONE, 1]);
+    if h.call("unit restart 1cb410", g).await.eax as u8 != 0 {
+        let b = h.read_u8(c);
+        h.write_u8(c, b & 0x7f);
+    }
+}

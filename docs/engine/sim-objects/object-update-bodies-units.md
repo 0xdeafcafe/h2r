@@ -636,8 +636,9 @@ node's vector, flipped above the horizon, then `[[468778]]`) and the
 walking move `e4450` (`walk::walk_move`: the landing's phase and ticks,
 the impact `e4d90` kind 5, and the animation name through `10f340`), the
 animation notice `10f430` (`notice::notice`: the flags the block's names
-set, the request's two probes, the speed `1137b0` as `notice::speed`, and
-the five callouts above) the airborne move `e40d0` with the channel name `10f8f0`
+set, the request's two probes, the speed `1137b0` as `notice::speed`, its flag the change byte retail
+writes over `a1`, and the five callouts above; the unit notice
+`unit_update::anim_notice` runs the same over a callout host) the airborne move `e40d0` with the channel name `10f8f0`
 (`airborne::airborne_move`: the image's generator, the strength and the
 angle's cosine and sine on the x87 model at 53 bits, the cross vector
 normalised through `30bf0`), and the state 3 move `e3c90`

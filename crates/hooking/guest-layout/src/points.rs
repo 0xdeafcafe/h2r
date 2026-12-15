@@ -3648,6 +3648,22 @@ points! { ALL;
     /// Whether the unit may start the animation `name`, from its overlay
     /// and channel names; `byte` answers for one overlay rule.
     UNIT_ANIM_NAME_ALLOWED @ 0x0011_03a0: [fn(unit: stack 0, name: stack 1, byte: stack 2) -> al ret 12], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The unit's request of the animation slot `k` (below 8): the
+    /// slot's name to the notice `10f430`, its request name started.
+    UNIT_ANIM_SLOT_REQUEST @ 0x0010_ff40: [fn(slot: ecx, unit: stack 0, a: stack 1, b: stack 2, out: stack 3, c: stack 4, d: stack 5) -> al ret 24], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The graph's `10000551` restarted on the unit's channel `C+dc`.
+    UNIT_ANIM_CHANNEL_RESTART @ 0x0011_4330: [fn(unit: eax) ret 0], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The animation notice: the request `a1..a6` of the object's animation
+    /// block, with `flags`; `al` whether it started.
+    UNIT_ANIM_NOTICE @ 0x0010_f430: [fn(flags: eax, object: stack 0, a1: stack 1, a2: stack 2, a3: stack 3, a4: stack 4, a5: stack 5, a6: stack 6) -> al ret 28], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The unit takes a weapon in the way `mode` (0 to 7) names; `al` whether
+    /// it did.
+    UNIT_ADD_WEAPON @ 0x000c_d0c0: [fn(unit: stack 0, weapon: stack 1, mode: stack 2) -> al ret 12], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The camouflage switched on or off (the unit's mode, ticks, flag bit 3
+    /// and rate), then the state's sound (`c5890`).
+    UNIT_CAMO_SET @ 0x000c_5740: [fn(unit: eax, on: stack 0) ret 4], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The globals' sound for a unit state, played on the object in `esi`.
+    UNIT_STATE_SOUND @ 0x000c_5890: [fn(state: eax) ret 0], Hot; "docs/engine/sim-objects/object-update.md";
     // Slice 7a of docs/engine/sim-objects/sim-rewrite-objects.md: the biped update.
     /// Biped update: slot `+40` of `bipd`.
     BIPED_UPDATE @ 0x000d_d360: [fn(object: stack 0) -> al ret 4], Hot; "docs/engine/sim-objects/object-update.md";
@@ -3708,6 +3724,37 @@ points! { ALL;
     BIPED_JUMP_UPDATE @ 0x000e_4680: [fn(object: edi) -> al ret 0], Hot; "docs/engine/sim-objects/object-update.md";
     /// Apply a jump along the biped's up axis relative to its moving support.
     BIPED_JUMP @ 0x000e_4770: [fn(object: stack 0) -> al ret 4], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The biped's state fallback (the state 3 step's other states): the
+    /// pose, rate and notice reset, then the push by the clearance.
+    BIPED_STATE_FALLBACK @ 0x000e_18d0: [fn(object: eax, push: stack 0) ret 4], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The biped's clearance: its raised position, standing height and radius.
+    BIPED_CLEARANCE @ 0x000d_f5f0: [fn(object: eax, out: ecx, height: stack 0, radius: stack 1) ret 8], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The state 4 finish: the action request `6000086`, then the movement
+    /// block's words cleared.
+    BIPED_STATE4_FINISH @ 0x000e_6f90: [fn(object: eax) ret 0], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The state timer: by the kind `e5980` names, the movement state machine,
+    /// `e5750` or `e5790`.
+    BIPED_STATE_TIMER @ 0x000e_5930: [fn(object: eax) ret 0], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The seat aim pull: `point` moved toward the body's targets by a
+    /// weight from `from`'s height.
+    BIPED_SEAT_AIM @ 0x000d_f380: [fn(object: eax, point: stack 0, from: stack 1, arg: stack 2) ret 12], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The item's upright frame: the up from the image, the forward squared
+    /// to it, then the frame set.
+    ITEM_UPRIGHT @ 0x0010_b360: [fn(item: stack 0) ret 4], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The item's drop reset: `b9b90`, then `+13a` and bit 5 of `+12c` clear.
+    ITEM_DROP_RESET @ 0x0010_c850: [fn(item: ecx) ret 0], Hot; "docs/engine/sim-objects/object-update.md";
+    /// Whether the item is held: bit 0 of `+12c` set, bit 1 clear.
+    ITEM_HELD @ 0x0010_cf50: [fn(item: ecx) -> al ret 0], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The first object of mask `1c` whose count `+12e` is above 0, into `out`.
+    ITEM_FIRST_COUNTED @ 0x0010_ca00: [fn(out: stack 0) -> al ret 4], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The item's flag bit 3 refreshed, and a type 2 item's notice.
+    ITEM_FLAGS_REFRESH @ 0x0010_ccc0: [fn(item: eax) ret 0], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The item's push: a velocity from its frame by `xmm6`, `a` and `b`, set,
+    /// and the item woken when it moves.
+    ITEM_PUSH @ 0x0010_b010: [fn(item: esi, a: stack 0, b: stack 1) ret 8], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The recent damage's decay: the count steps, the sum and the pending
+    /// decay by their rates, and both at 0 retire the count.
+    DAMAGE_RECENT_DECAY @ 0x000d_8b50: [fn(rates: edx, count: esi, pending: ebx, sum: edi, flag: stack 0) -> al ret 4], Hot; "docs/engine/sim-objects/object-update.md";
     /// Fills the physics step's input record (`0x1e68a0`) and, by the
     /// state, its fields `+44`, `+48`, `+4c`.
     BIPED_PHYSICS_INPUT @ 0x000d_d0d0: [fn(object: stack 0, record: stack 1, flag: stack 2) ret 12], Hot; "docs/engine/sim-objects/object-update.md";
