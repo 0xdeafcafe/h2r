@@ -1,6 +1,6 @@
 //! A tag's head on the Bench, band A of the tag document
 //! (docs/apps/studio/design-standards.md, "The tag document grid";
-//! docs/apps/studio/tag-editing.md, "The head"), the same on every tab:
+//! docs/apps/studio/tag-editing.md, "The tag sheet"), the same on every tab:
 //! at the left the kind tile, the title, the kind chip, the scope chip
 //! (where edits go, its menu sets it) and the unsaved count, the path as
 //! crumbs under them with Copy; at the right, laid out from the right

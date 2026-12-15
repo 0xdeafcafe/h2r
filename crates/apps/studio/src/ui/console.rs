@@ -59,7 +59,7 @@ impl TagRequest {
     }
 
     /// The tag's request button, the sparkles alone when `icon`: a narrow
-    /// head's (docs/apps/studio/tag-editing.md, "The head").
+    /// head's (docs/apps/studio/tag-editing.md, "The tag sheet").
     pub(super) fn draw_as(self, ui: &Ui, icon: bool, chip_width: f32, actions: &mut Vec<Action>) {
         let off = "Open a tag you can edit to ask about it";
         let label = if icon { icon::SPARKLES.to_owned() } else { ask_label() };

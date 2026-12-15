@@ -479,6 +479,20 @@ pub(super) fn step(app: &mut App, forward: bool) {
     }
 }
 
+/// Show tab `n` (1 the first) of the tag page in front, as Alt+Cmd+1 to 5
+/// do (`frame::tag_tabs`); nothing off a tag page or past its last tab.
+pub(crate) fn pick_tag_tab(app: &mut App, n: usize) {
+    let Some(link) = app.frame.chain.current() else { return };
+    if !matches!(link.address, Address::Tag { .. } | Address::Raw(_)) {
+        return;
+    }
+    let a = link.address.clone();
+    let Some((tab, _)) = n.checked_sub(1).and_then(|i| frame::tag_tabs(&a).into_iter().nth(i)) else { return };
+    if let Some(lens) = frame::lens_of(&a, tab, None) {
+        tag_header::select_lens(app, lens);
+    }
+}
+
 /// The lenses of a link, as its tabs: a tag's are its kind tab (its
 /// `primary` lens, `frame::kind_tab`), then Tag data, Bytes, Live and
 /// Changes (`frame::tag_tabs`); a raw resource's Bytes and Changes. A

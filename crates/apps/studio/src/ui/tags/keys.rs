@@ -138,6 +138,8 @@ mod tests {
             ("back", Command::ChainBack),
             ("forward", Command::ChainForward),
             ("aside", Command::ToggleAside),
+            ("tab_1", Command::TagTab(1)),
+            ("tab_5", Command::TagTab(5)),
         ] {
             let bound = shortcuts::all()
                 .into_iter()

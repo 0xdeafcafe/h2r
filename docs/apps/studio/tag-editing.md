@@ -536,9 +536,9 @@ Two facts, kept apart everywhere:
 
 - **Saved** is about the packages. An edit changes the tag's draft and is
   an undo step ([editor-tags.md](editor-tags.md), "The document"); Save
-  (Cmd+S) writes the draft to the write chip's package and reads the
-  package's build receipt back. The write chip, the outline's foot and the
-  drawer's **Changes** button count the tag's changes the draft holds that
+  (Cmd+S) writes the draft to the scope chip's package and reads the
+  package's build receipt back. The head's **3 unsaved**, the Changes tab's
+  mark, the outline's foot and the drawer's **Changes** button count the tag's changes the draft holds that
   no package does (`● 3 unsaved`): one number, `Counts::not_clean` of the
   tag's change records (`ui/tags/changes.rs`, `changes::unsaved`).
 - **Sent** is about a running game. It needs a game connected on the same
@@ -589,8 +589,10 @@ reads `tag · breadcrumb · reason`, without addresses.
 
 ### The tag sheet
 
-The tag page is the whole tab: the head, the view row, the path bar and
-the body (`ui/tags.rs` `fields`, `ui/frame/tag_header.rs`). No list of
+The tag page is the whole tab: six docked bands, the head, the tabs, the
+toolbar, the path bar, the body and the status bar (`ui/tags.rs` `fields`,
+`ui/frame/tag_header.rs`, `ui/frame/tag_tabs.rs`, `ui/tags/status.rs`;
+[design-standards.md](design-standards.md#the-tag-document-grid)). No list of
 the map's tags stands beside it: Back and Forward, the history menu and
 the Scenario tags tool (Cmd+L) find the next tag. The form's first
 editable row sits within 180 points of the page's top at every reference
@@ -598,10 +600,12 @@ window (`headless/tag_page.rs`).
 
 | Zone | Height | Holds |
 |---|---|---|
-| Head | 1 row (2 or 3 on a narrow dock) | The tag's mark, name and path with **Copy**; Back and Forward (a right-click lists the chain's last 12 places, `battle_rifle › Fields`), **Tag actions**; the write chip, **Save**, and how edits reach a game |
-| View row | 34 | The lenses at the left; the one search; at the right the drawer's buttons (narrow) |
+| Head | 56 (90 under 560 wide) | The kind tile, the title, the kind chip, the scope chip and the unsaved count, the path with **Copy**; Back and Forward (a right-click lists the chain's last 12 places, `battle_rifle › Tag data`), Ask, **Tag actions** and **Save** |
+| Tabs | 32 | The kind tab, Tag data, Bytes, Live and Changes ([Tabs](#tabs)); at the right a kind tab's views, the drawer's buttons (narrow) and the side panel's fold |
+| Toolbar | 34 | The tab's tools: on Tag data the one search and its filters |
 | Path bar | 28, pinned | Where the form is (`ui/tags/path_bar.rs`) |
 | Body | the rest | The outline, the form, the second pane and the aside by width; each scrolls on its own and the page never does |
+| Status bar | 24 | The selection, the problems, the live state (a click opens Live), the format, the size and the maps holding the tag |
 
 The body by the page's width (the window less the rail; `ui/tags/layout.rs`):
 
@@ -617,7 +621,8 @@ sound: one section, no list) has no outline: the form takes its column
 document grid ([design-standards.md](design-standards.md#the-tag-document-grid)).
 
 ```text
- 900   [Tag data] Bytes Changes Live    [Search][Filter]  Preview  Links 67  Changes 2
+ 900   Weapon  Tag data  Bytes  Live  Changes      Preview  Links 67  Changes 2   >
+       [Search][Filter]
        Sections v | Object > Flags                                              [copy]
        +---------------------------------------------------+.........drawer......+
        | form, full width                                  :  Links (320)        :
@@ -639,11 +644,10 @@ every tag, kept in the layout's file (`frame::aside_ini`).
 
 | Part | What it holds |
 |---|---|
-| Identity | One row from the grid's edge: a coloured type mark, the name, the group code and the selectable path, all on the row's centre line. The name keeps its whole text while the path keeps 80 points; a path that does not fit is cut in its middle, whole on hover. **Copy** takes the entire path |
-| Commands | Back, Forward, **Tag actions** and [Ask Agent](studio-chat.md) sit at the right of the name, or below it in narrow panes. A right-click on Back or Forward lists the chain's links, newest first (`tag_header::history_menu`) |
-| Destination | The page kit's write chip (`controls::write_chip`, [design-standards.md](design-standards.md)): the package edits are saved in and the maps they reach (**<map> only**, **all n maps**), with a dot and the unsaved count (the tag's [Changes](#changes) its draft holds that no package does); **Read only** for a tag this map may not write, the whole reason its tooltip (a browsed map's tag reaches **<map> only**). **Save** follows the chip of a tag edits reach, off while nothing is unsaved (`Action::Save`). Beside them, how edits reach a game: **Draft** with no game, **Live edits**, **View only**, **Pending**, **Reload needed** or **Blocked**, a menu with the details and **Show pending edits**. It sits on the identity's row, before the commands, when that row has 320 points to spare, else on a row of its own from the edge, and cuts its words in the middle before it is ever left out |
-| View row | The view switch at the left: the tabs (Tag data, Bytes, Live, Changes, and a type's own editor), segmented while they fit, else one picker. A group with tag views (`fields::rich`) shows them in place of its Tag data tab: **Tag data**, then each view as its editor (a shader's is **Program**). While the form shows, its one **Find a field** and **Filter** sit at the right, then on a narrow page the drawer's buttons. Too narrow for the search, the sheet draws it above the rows |
-| Tag actions | The size and BSP (the datum, the address and the layout's coverage on hover) and a shared map's note; where edits reach, **This scenario only** or **All scenarios** (`TagsUi::set_scope`, the link's `Scope`; the tag keeps the choice while the map is open and the document tab reflects it); **Open scenario** for a scenario's tag lenses; [World beside](frame.md#docking), return to the map or the link before, **New from this** and **Bring into**; favourite, **Export...** with its two options and **Import over this tag...**. The menu keeps its chevron on narrow panes |
+| Identity | From the grid's edge, on the title's centre line: the kind tile (the group's glyph on its colour), the title, the kind chip (the group code; `· Halo 1` for another game's tag), then the scope chip and **3 unsaved**. Under them the path, cut in its middle (whole on hover), and **Copy**, which takes `group:path` |
+| Scope chip | Where edits go: `● package · reach ▾`, the reach **<map> only** or **every map (n)** (a browsed map's tag reaches **<map> only**), the dot amber while the draft holds unsaved changes, green once a package holds the tag's. A click opens its menu: **Reach** (this map only, every map) and **Package** (Local scratch, each package, **New package…**), with a sentence under them saying what Save writes. **Read only** with an eye glyph for a tag nothing here may change, the whole reason its tooltip; **Save** is off with the same reason |
+| Commands | At the right: Back and Forward (a right-click lists the chain's links, newest first, `tag_header::history_menu`), a divider, [Ask Agent](studio-chat.md), **Tag actions** and **Save** (`Action::Save`; the primary button while something is unsaved, off saying **Nothing to save** otherwise). Under 900 wide Ask and Tag actions are icons; under 560 the commands take a second row |
+| Tag actions | Plain rows in groups (`ui/frame/tag_actions.rs`): **Open** (in a new tab, reveal in the tag tree, the tag in the World, [World beside](frame.md#docking)), **Copy** (the path, the tag id, a reference `tag:group:path`), **Make** (**New from this…**, **Bring into <map>…**, favourite), **Files** (**Export…**, **Import over this tag…**, off with the reason on a read-only tag), **Draft** (**New checkpoint…**, off with **No changes to keep**, and each checkpoint's **Restore**), then the tag's facts: its size, BSP and a shared map's note. A row that needs more opens a dialog |
 | Read-only band | Only when the tag cannot be edited here (`tags::access_band`): a band (`controls::view_state`, Read only) with the whole reason, never cut, under it, when the reason is the layout (`tag_doc::TOO_SHORT`), **Editable tags beside it**: up to 8 editable tags of the open map with the same leaf name, a leaf that extends it or the same folder (`tags::related_path`), each opening as a tag list click does. A browsed map's tag is edited as the open map's is, with no band |
 | Path bar | See [The path bar](#the-path-bar) |
 | Outline | See [The outline](#the-outline). While a search or **Changed** is on, the column holds the search's results (`outline::results`, [Finding a field](#finding-a-field)); a page with no outline column shows them in the form's place |
@@ -652,7 +656,46 @@ every tag, kept in the layout's file (`frame::aside_ini`).
 | Preview | Under the aside's head (**Preview**, **Sound** for a sound, and the fold `⟩`): the tag's picture in a well. A tag with no picture has no well: a group with no preview draws nothing, and one whose preview failed reads a dim `No preview` line with the reason as its tooltip |
 | Links | One section: chips (**All links**, then each kind with its count, the one place the total shows) over the kinds that have rows, each under a caption naming its kind: **Uses** and **Used by** (each row names the field it is linked through, from the map's reference graph, `ui/disc.rs`; the Index's rows stand in until the graph is read), **Holds**, **Held by**, **Placements**, **Maps**. One row per destination, its fields under it (`predicted_resources[1, 5, 9]`, `tags::by_destination`), with a count (`name ×3`); a name that repeats in a kind is shortened before its field, so the field that tells the rows apart stays. A kind shows 8 rows in the aside, 4 in the drawer, then **Show all**. A click previews the target in a tab, a double-click keeps the tab, a Cmd/Ctrl-click or a middle click opens it in a tab beside; an incoming link opens its source at the field. A row of a tag or another node goes through `App::go` (`Dest::Hop`), the one resolver of deep links |
 | History, Resources | Folded lists under Links: the package changes of the tag and its resources. A list with nothing in it is not drawn |
-| Drawer | On a narrow page: **Preview**, **Links 67** and **Changes 2** on the view row (`ui/tags/drawer.rs`). One opens the drawer over the form's right edge, the body's height; the same button or Escape closes it. **Changes** holds the tag's [Changes](#changes) with Field, Draft and State; its count is the write chip's |
+| Drawer | On a narrow page: **Preview**, **Links 67** and **Changes 2** on the tab row (`ui/tags/drawer.rs`). One opens the drawer over the form's right edge, the body's height; the same button or Escape closes it. **Changes** holds the tag's [Changes](#changes) with Field, Draft and State; its count is the head's |
+| Status bar | `ui/tags/status.rs`: the selected field's place, offset and size, the problems' count, the live state in a word (**Draft**, **Live edits**, **View only**, **Pending**, **Reload needed**, **Blocked**; its sentence on hover, a click opens Live), the format, the size and the maps holding the tag. Under 720 wide the format and the size drop |
+
+#### Tabs
+
+A tag's page has one kind tab, then **Tag data**, **Bytes**, **Live** and
+**Changes**, in that order (`app::frame::tag_tabs`, `kind_tab`). The kind
+tab draws the kind its own way and is the tab the tag opens on; a kind
+with none opens on Tag data. Alt-open (an Alt-click or Alt+Enter in a
+tag list) opens Tag data.
+
+| Kind | Kind tab | Views inside it |
+|---|---|---|
+| `snd!`, `lsnd`, `udlg` | Wave, Music, Lines | |
+| `bitm` | Bitmap | |
+| `hlmt`, `mode` | Model | |
+| `shad` | Shader (its Program) | |
+| `jmad` | Animation | |
+| `scnr`, `sbsp` | Scenario | |
+| `weap` | Weapon (its model) | Overview, VR poses |
+| `vehi`, `bipd` | Vehicle, Biped (the model) | |
+| `effe`, `prt3`, `deca`, `lens`, `ligh` | Effect | |
+| `sky `, `clds` | Sky | |
+| `nhdt`, `hudg` | HUD | |
+| `wgit`, `wgtz`, `wigl`, `skin` | Screen | |
+| `unic` | Strings | |
+| any other | none: Tag data first | |
+
+A tab's id is its word in lower case (`wave`, `data`, `bytes`, `live`,
+`changes`); a view's is its words with `_` (`vr_poses`). The chain link
+keeps `primary` for the kind tab and a view's own lens (`vr`) for a view
+(`frame::tab_of`, `frame::lens_of`). A kind tab drawn by the field panel's
+tag view (`fields::rich`: a shader's Program, a model) and Tag data are
+kept in step with it both ways (`frame::sync_sheet_tab`).
+
+Changes carries an amber dot and the unsaved count; Live a green dot
+while a game takes the tag's edits, blue while one is on its way.
+Alt+Cmd+1 to 5 pick the tabs in order (`keys::TAG_PAGE`). `tag.view
+{tab, view}` and `tag.open {tab, view}` show one and answer the tab
+shown; `tag.view` lists them with their marks.
 
 #### One view per tab
 

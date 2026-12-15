@@ -325,8 +325,11 @@ A node has one type and one destination, whatever address names it
 | `G` | Game, live object | `game:` | Engine |
 | `X` | Raw resource | `raw:` | Bytes |
 
-A tag also has the tabs `data`, `bytes`, `live` and `changes` after its
-`primary` lens, and a type its own (`own_lenses`, `lens_ok`): `mouth` on a
+A tag's page shows its tabs, not its lenses: one kind tab, then
+`data`, `bytes`, `live` and `changes` (`frame::tag_tabs`,
+[tag-editing.md](tag-editing.md#tabs)). The kind tab is the link's
+`primary` lens; a kind without one opens on Tag data. A type also has
+lenses of its own (`own_lenses`, `lens_ok`): `mouth` on a
 `snd!` or `udlg`, `rig` on a `mode`, `hlmt` or `jmad`, `light` on a map and on
 the Light groups. `hud:<package>/<name>` and `screen:<package>/<name>` are
 addresses of a package's own content, so it has a chain link; the chip says

@@ -256,6 +256,9 @@ pub enum Command {
     /// Fold the tag page's side panel to its rail, or show it again
     /// (`App::frame.aside_folded`, the user's setting).
     ToggleAside,
+    /// The tag page's tab by its place, 1 the first (its kind tab or Tag
+    /// data, `frame::tag_tabs`).
+    TagTab(u8),
     /// The previous or next row of the Scene list.
     RowUp,
     RowDown,
@@ -332,6 +335,11 @@ pub const TABLE: &[Shortcut] = &[
     shell(shift_cmd("["), X::Global, C::PreviousPage, "The page before"),
     shell(cmd("W"), X::Global, C::ClosePage, "Close the page in front"),
     shell(alt_cmd("0"), X::Global, C::ToggleAside, "Fold the tag page's side panel to its rail, or show it"),
+    shell(alt_cmd("1"), X::Global, C::TagTab(1), "The tag page's first tab (its kind tab, else Tag data)"),
+    shell(alt_cmd("2"), X::Global, C::TagTab(2), "The tag page's second tab"),
+    shell(alt_cmd("3"), X::Global, C::TagTab(3), "The tag page's third tab"),
+    shell(alt_cmd("4"), X::Global, C::TagTab(4), "The tag page's fourth tab"),
+    shell(alt_cmd("5"), X::Global, C::TagTab(5), "The tag page's fifth tab"),
     panel(key("F5"), X::Global, "Play"),
     panel(shift("F5"), X::Global, "Stop the game"),
     panel(key("P"), X::Global, "Pause or resume the game"),

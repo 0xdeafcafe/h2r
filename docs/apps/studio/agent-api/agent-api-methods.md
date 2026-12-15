@@ -446,7 +446,7 @@ Notes on some:
   default 16) rows of `{at, colour}` over the input 0 to 1. The blob
   does not say it is a colour, so the caller picks the field.
 - **The field panel.** `tag.view {tag?, path?, field?, search?,
-  changed?, unnamed?, show_as?, tab?, aside_folded?}` drives the Tags tool's panel and
+  changed?, unnamed?, show_as?, tab?, view?, aside_folded?}` drives the Tags tool's panel and
   returns what it shows. `tag` selects a tag in the Tags tool. `path`,
   a list element (`parts[1]`, or by offset `+0x8[1]`), shows that
   element as the whole panel, as its **Open alone** does; empty shows
@@ -465,12 +465,25 @@ Notes on some:
   fold, its rail and Alt+Cmd+0 set it
   ([design-standards.md](../design-standards.md#the-tag-document-grid)).
   With no params it only reads. The result
-  is `{tag, tabs, tab, path, breadcrumbs, field, search, changed,
-  unnamed, rows, unnamed_hidden, header, aside_folded, location}`: `tabs` is `[{id, label}]`,
-  **Tag data** first then the tag views of its group
-  (`fields::rich::TAG_VIEWS`), and `tab` the one shown; the `tab` param
-  shows one (`data`, or a view of the group), refused by name when the
-  group has none; `path` is the element shown (by field
+  is `{tag, tabs, tab, view, default_tab, scope, state, read_only, path,
+  breadcrumbs, field, search, changed, unnamed, rows, unnamed_hidden,
+  header, aside_folded, location}`: `tabs` is the page's tabs in order,
+  `[{id, label, mark}]`, the kind tab first (`wave`, `shader`, `weapon`;
+  none on a kind without one), then `data`, `bytes`, `live` and `changes`
+  ([tag-editing.md](../tag-editing.md#tabs)); `mark` is
+  `{kind: "unsaved", count}` on Changes while the draft holds unsaved
+  changes, `{kind: "live"}` (or `"sending"`) on Live while a game takes
+  the edits, else null. `tab` and `view` are the tab shown and the view
+  inside it (a weapon's `overview`, `vr_poses`), `default_tab` the one the
+  tag opens on. The `tab` param shows a tab and `view` a view of the kind
+  tab (a view alone is the kind tab's), each refused naming the ones the
+  tag has; the page in front takes the tab when it is the tag's, and the
+  field sheet shows the kind tab's tag view or the form. `scope` is the
+  head's scope chip, `{package, label, reach, maps}` (`reach` its words,
+  `every map (4)`, `maps` null while the index is not ready); `state` is
+  `ready`, `missing` or `no_definition` (no layout: Bytes shows it);
+  `read_only` the reason nothing here can be changed, null when it can.
+  `path` is the element shown (by field
   names, empty for the root), `breadcrumbs` its crumbs as drawn
   (`weap: objects\test\blaster`, then `Parts 1 scope` per list step),
   `rows` the element's `tag.data` rows the panel shows - with a
@@ -742,7 +755,7 @@ Notes on some:
   `group` (up to four characters, as `tag.list` writes it) the reply is
   that group's line alone; a group no row names gets the default. It
   needs no open map.
-- **Subject.** `tag.open {tag, bay?, pad?, yaw?}` opens the tag in the editor its kind
+- **Subject.** `tag.open {tag, bay?, pad?, yaw?, tab?, view?}` opens the tag in the editor its kind
   gets (as `shell.open` does) and makes it the subject
   ([live-editors.md](../live-editors.md), "The subject"). On the content
   stage `bay` (`flat`, `day`, `dark`: the lighting), `pad` (0 the subject
@@ -750,8 +763,12 @@ Notes on some:
   the player's spawn) say where it stands; a bay or pad the layout lacks
   is `INVALID_PARAMS`, and an object already standing is taken off and
   made again where asked. A `tag.open` without them clears the choice
-  ([content-stage.md](../content-stage.md), "Looking at one object"). It returns `tag`,
-  `group`, `name`, `kind`, `editor`, `preview`, `front` and `subject`,
+  ([content-stage.md](../content-stage.md), "Looking at one object"). `tab` opens the
+  page on one of its tabs and `view` on a view of its kind tab, as
+  `tag.view` takes them; without them the page opens where its last visit
+  left it, else on its kind tab. It returns `tag`, `group`, `name`,
+  `kind`, `editor`, `preview`, `front`, `tab`, `view` (the tab shown) and
+  `subject`,
   the place the subject has in the scene Studio's play last saw:
   `{rule, show, scene, at, yaw, note}`. `scene` is `level` (an own game
   runs the open level; `at` is the viewport camera's focus), `stage` (the

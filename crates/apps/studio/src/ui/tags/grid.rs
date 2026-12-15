@@ -40,8 +40,6 @@ pub use sheet::{LABEL as LABEL_MAX, LABEL_MIN, VALUE, WIDE};
 /// Every band and pane window of the document takes it as its horizontal
 /// padding, so a pane's own x 0 is on the edge.
 pub const EDGE: f32 = 12.0;
-/// The head's inset: the edge (folded into [`EDGE`] as the head is rebuilt).
-pub const INSET: f32 = EDGE;
 /// The bands' heights, top to bottom (docs/apps/studio/design-standards.md,
 /// "The tag document grid"): A the head, B the tabs, C the toolbar, D the
 /// path bar ([`PATH_BAR_H`]), E the body (the rest), F the status bar.

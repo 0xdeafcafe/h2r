@@ -1046,6 +1046,7 @@ impl Studio {
                 }
                 // The tag page's side panel, the user's setting on every tag.
                 C::ToggleAside => app.frame.aside_folded = !app.frame.aside_folded,
+                C::TagTab(n) => frame::pick_tag_tab(app, usize::from(n)),
                 C::Peek => {
                     app.frame.peek = match app.frame.peek {
                         Some(_) => None,
