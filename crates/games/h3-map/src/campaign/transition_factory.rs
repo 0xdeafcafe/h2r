@@ -5,10 +5,15 @@ use super::*;
 /// assignments followed by a wake before the save.
 #[derive(Debug)]
 pub struct Factory {
+    /// The automatic switch into `set_factory_arm_b`.
     pub switch: Switch,
+    /// Index of the `enc_factory_arm_b` script.
     pub encounter: usize,
+    /// The mission's wait on `tv_enc_factory_arm_b` before waking the encounter.
     pub dispatch: Wait,
+    /// Index of `g_fb_obj_control` in the script globals.
     pub control_global: usize,
+    /// The seven `tv_fb_NN` objectives, each followed by a save.
     pub objectives: Vec<Objective>,
 }
 
@@ -16,22 +21,32 @@ pub struct Factory {
 /// objective and can be pending concurrently with the other save.
 #[derive(Debug)]
 pub struct SafeSave {
+    /// Index of the save script.
     pub script: usize,
+    /// The save script's name, such as `sc_la_mid_save01`.
     pub name: String,
+    /// The objective value after which the encounter wakes the save script.
     pub after: i16,
+    /// Polling interval of the `game_safe_to_save` wait.
     pub interval: i16,
 }
 
 /// Two encounter entrances and three ways to enter the first objective.
 #[derive(Debug)]
 pub struct LakebedA {
+    /// The automatic switch into `set_lakebed_a`.
     pub switch: Switch,
+    /// Index of the `enc_lakebed_a` script.
     pub encounter: usize,
+    /// The mission's waits on `tv_enc_lakebed_a_01` and `tv_enc_lakebed_a_02`.
     pub dispatch: [Wait; 2],
+    /// Index of `g_la_obj_control` in the script globals.
     pub control_global: usize,
+    /// The waits on `tv_la_01a`, `tv_la_01b` and `tv_la_01c`.
     pub first: [Wait; 3],
     /// Objectives two through nine.
     pub rest: Vec<Objective>,
+    /// The `sc_la_mid_save01` and `sc_la_mid_save02` threads.
     pub saves: [SafeSave; 2],
 }
 

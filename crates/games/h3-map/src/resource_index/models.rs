@@ -1,8 +1,8 @@
 //! A stripped model or graph keeps its own tag. Only the buffer resource
-//! may come from the disc index, and only for a genuinely vacant slot.
+//! may come from the disc index for a vacant slot or stripped geometry.
 use super::{ResourceIndex, SourceSpan};
 use crate::bitmap::Span;
-use crate::resource::{Play, ResourceData, ResourceEntry, Zone};
+use crate::resource::{Play, ResourceData, ResourceEntry, Segment, Zone};
 use crate::tag::{Struct, read_root};
 use crate::{Error, FourCc, H3Map, Result, Tag, TagId, Value};
 use std::collections::{HashMap, HashSet};
@@ -12,6 +12,16 @@ use std::sync::{Arc, OnceLock};
 // zone.types GUID of the Xbox 360 render_geometry resources.
 pub(super) const GEOMETRY: [u8; 16] = 0x8aeb8021_f60a4164_970c7091_23365545u128.to_be_bytes();
 pub(super) const ANIMATION: [u8; 16] = 0x09439be6_3bda48b1_9947ad2e_a1280611u128.to_be_bytes();
+
+impl ResourceEntry {
+    /// A render geometry definition whose segment explicitly omits both
+    /// pages. A missing segment, bad offset or partial page is not this case.
+    pub fn stripped_geometry(&self, zone: &Zone, play: &Play) -> bool {
+        self.flags == 2 && self.bits == 1
+            && zone.types.get(self.type_index as usize).is_some_and(|t| t.guid == GEOMETRY)
+            && play.segments.get(self.segment as usize) == Some(&Segment::parse([0xff; 16]))
+    }
+}
 
 type Cached<T> = OnceLock<std::result::Result<T, String>>;
 
@@ -74,6 +84,11 @@ impl Streams {
             if zone.types.get(e.type_index as usize).map(|t| t.guid) != Some(guid)
                 || map.tag_group(e.parent).ok() != code
             {
+                continue;
+            }
+            // Keep the other maps' copies when the owner exists here
+            // but only the definition was shipped in this cache.
+            if guid == GEOMETRY && e.stripped_geometry(zone, play) {
                 continue;
             }
             owners.insert(e.parent);
@@ -220,7 +235,7 @@ impl<R: Read + Seek> ResourceIndex<R> {
             .ok_or_else(|| Error::Page("missing model span".into()))
     }
 
-    /// Raw render_geometry candidates for an empty mode slot. The converter
+    /// Raw render_geometry candidates for missing model data. The converter
     /// must compare the complete decoded buffers of all returned candidates.
     pub fn model_geometry(&self, name: &str, tag: &Tag) -> Result<Vec<(String, ResourceData)>> {
         if Some(tag.def.code) != FourCc::new("mode") {

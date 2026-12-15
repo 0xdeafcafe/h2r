@@ -351,7 +351,9 @@ pub struct Hornets<'a> {
     pub points: [Vec<CommandPoint>; 2],
     /// The validated source statement lists for the three dormant scripts.
     pub spawn: &'a Expr,
+    /// Body of the `cellb_start` script.
     pub flight: &'a Expr,
+    /// Body of the `cell_b_hornet_loadup` script.
     pub load: &'a Expr,
     /// Pilot approaches, escort hold and its release.
     pub commands: [&'a Expr; 4],

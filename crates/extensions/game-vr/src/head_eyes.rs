@@ -485,7 +485,7 @@ fn register_probes() {
 /// Counts one `/eyes` connection out; stops at zero, so an extra
 /// detach for a connection that never attached does not go negative.
 pub fn detach() {
-    let before = CLIENTS.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1));
+    let before = CLIENTS.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1));
     // The last client gone: the encoder thread ends its sidecar and
     // session, which would otherwise hold the pool's pictures, the
     // sidecar's process and its pipes until the process ends.

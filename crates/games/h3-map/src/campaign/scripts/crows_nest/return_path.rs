@@ -12,12 +12,19 @@ const RETURN: &str = "020_05_loop01_return";
 /// authorize an automatic switch or imply that the battle has finished.
 #[derive(Debug)]
 pub struct ReturnPath {
+    /// The automatic switch into `020_00_01_return`, its triggers enabled by the Phantom battle.
     pub switch: Switch,
+    /// Index of the `hangar_a_done` boolean in the script globals.
     pub done_global: usize,
+    /// The mission's wait on `loop01_return_start_trig` once `hangar_a_done` is set.
     pub start: Wait,
+    /// Value `020_05_loop01_return` assigns to `base_obj_control`.
     pub control: i16,
+    /// The wait on `cortana_exit_run_trig`.
     pub exit: Wait,
+    /// Ticks the return sleeps after the exit wait.
     pub delay: i16,
+    /// The wait on `cave_a_hwy_marines00_trig` before the return checkpoint.
     pub marines: Wait,
 }
 

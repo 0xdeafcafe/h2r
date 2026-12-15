@@ -93,16 +93,21 @@ pub struct Biped {
     pub stun_duration: f32,
     /// Eye heights above the biped origin in world units (`+0x338..+0x33c`).
     pub standing_camera_height: f32,
+    /// `crouching_camera_height` (`+0x33c`): the eye height when crouched.
     pub crouching_camera_height: f32,
     /// `crouch_transition_time` (`+0x340`).
     pub crouch_transition_time: f32,
     /// Pitch range in radians (`+0x344..+0x348`).
     pub camera_interpolation_start: f32,
+    /// `camera_interpolation_end` (`+0x348`): the end of the pitch range.
     pub camera_interpolation_end: f32,
     /// Camera movement scales and exclusion distance (`+0x34c..+0x358`).
     pub camera_forward_movement_scale: f32,
+    /// `camera_side_movement_scale` (`+0x350`).
     pub camera_side_movement_scale: f32,
+    /// `camera_vertical_movement_scale` (`+0x354`).
     pub camera_vertical_movement_scale: f32,
+    /// `camera_exclusion_distance` (`+0x358`).
     pub camera_exclusion_distance: f32,
     /// `crouch_transition_velocity` (`+0x370`).
     pub crouch_transition_velocity: f32,
@@ -178,7 +183,6 @@ pub struct Biped {
     pub crouch_velocity_modifier: f32,
     /// `flying_flags` (`+0x43c`).
     pub flying_flags: u32,
-    /// How many `pill_shapes` the tag has (a standing and a crouching pill).
     /// `cosine_stationary_turning_threshold` (`+0x36c`).
     pub cosine_stationary_turning_threshold: f32,
     /// `ground_normal_dampening` (`+0x4b0`).
@@ -215,6 +219,7 @@ pub struct Biped {
     pub landing_melee_damage: TagId,
     /// `flurry_melee_damage`, a `unit` reference to a `jpt!` (`+0x238`).
     pub flurry_melee_damage: TagId,
+    /// How many `pill_shapes` the tag has (a standing and a crouching pill).
     pub pill_shapes: usize,
     /// The `model` reference (`+0x34`): the `hlmt` holding the damage information.
     pub model: TagId,
@@ -314,25 +319,45 @@ impl Biped {
 /// [`InstantResponse::references`], not followed.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct InstantResponse {
+    /// `response_type`, an enum value as stored.
     pub response_type: i64,
+    /// `constraint_damage_type`, an enum value as stored.
     pub constraint_damage_type: i64,
+    /// `constraint_group_name`, an unresolved string id.
     pub constraint_group_name: u32,
+    /// `flags`, the response's flag bits.
     pub flags: u32,
+    /// `damage_threshold`: the damage at which the response fires.
     pub damage_threshold: f32,
+    /// `region`, an unresolved string id naming the region the response changes.
     pub region: u32,
+    /// `new_state`: the state `region` moves to (enum value).
     pub new_state: i64,
+    /// `secondary_region`, an unresolved string id.
     pub secondary_region: u32,
+    /// `secondary_new_state`: the state `secondary_region` moves to (enum value).
     pub secondary_new_state: i64,
+    /// `destroy_instance_group_index`, an index into the model's instance groups.
     pub destroy_instance_group_index: i64,
+    /// `custom_response_behavior`, an enum value as stored.
     pub custom_response_behavior: i64,
+    /// `custom_response_label`, an unresolved string id.
     pub custom_response_label: u32,
+    /// `effect_marker_name`, an unresolved string id.
     pub effect_marker_name: u32,
+    /// `damage_effect_marker_name`, an unresolved string id.
     pub damage_effect_marker_name: u32,
+    /// `response_delay`, the wait before the response fires.
     pub response_delay: f32,
+    /// `delay_effect_marker_name`, an unresolved string id.
     pub delay_effect_marker_name: u32,
+    /// `ejecting_seat_label`, an unresolved string id.
     pub ejecting_seat_label: u32,
+    /// `skip_fraction`, as stored.
     pub skip_fraction: f32,
+    /// `destroyed_child_object_marker_name`, an unresolved string id.
     pub destroyed_child_object_marker_name: u32,
+    /// `total_damage_threshold`, as stored.
     pub total_damage_threshold: f32,
     /// The tag references the response names (`generic_transition_effect`,
     /// `specific_transition_effect`, `transition_damage_effect`,
