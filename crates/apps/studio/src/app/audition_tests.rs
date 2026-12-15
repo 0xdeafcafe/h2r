@@ -273,3 +273,43 @@ fn the_headless_output_plays_reports_a_position_and_stops() {
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
 }
+
+/// With no map open, the Wave tab reads a sound from the source map that
+/// holds it (`App::sound_held`, on a worker): its format and every
+/// permutation decoded. A sound no map holds says why, with what to open.
+#[test]
+fn with_no_map_open_a_sound_is_read_from_the_map_that_holds_it() {
+    use std::time::{Duration, Instant};
+
+    use super::audition::HeldRead;
+
+    let dir = std::env::temp_dir().join(format!("h2s-sound-held-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("mainmenu.map"), crate::api::sound::tests::sound_map()).unwrap();
+    let mut app = super::App::new();
+    app.set_data_root(dir.join("data"));
+    app.source = Some(editor_core::MapSource::open(&dir).unwrap());
+    assert!(!app.session.is_open(), "no map is open");
+    let until = Instant::now() + Duration::from_secs(20);
+    let wait = |app: &mut super::App, key: &tags::repo::TagKey| loop {
+        match app.sound_held(key) {
+            HeldRead::Reading { .. } => {
+                assert!(Instant::now() < until, "the read never ended");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            done => break done,
+        }
+    };
+    let key = tags::repo::TagKey::new(map::FourCC(*b"snd!"), r"objects\test\blaster");
+    let HeldRead::Ready { sound, .. } = wait(&mut app, &key) else { panic!("the sound did not read") };
+    assert_eq!(sound.map, "mainmenu");
+    assert_eq!(sound.info.sample_rate, Some(22050));
+    assert_eq!(sound.takes.len(), 1);
+    let clip = sound.takes[0].clip.as_ref().expect("decoded");
+    assert_eq!((clip.frames(), clip.rate, clip.channels), (38_400, 22050, 1));
+    let missing = tags::repo::TagKey::new(map::FourCC(*b"snd!"), r"sound\nowhere");
+    let HeldRead::Failed(why) = wait(&mut app, &missing) else { panic!("a missing sound read") };
+    assert!(why.to_string().contains("open the disc or maps folder"), "{why}");
+    let _ = std::fs::remove_dir_all(dir);
+}
