@@ -246,13 +246,36 @@ header opens the element's bytes there with the selected field lit.
 
 ### Lists (blocks)
 
-In Tags and the inspector a thin outlined block shows the count and the
-element picker (`< 2 of 5 >`). Its commands are one ellipsis menu at the
-right end of the line, drawn while the line is hovered or the list is open
-(`Cx::bar_menu`): **Add at end**, Insert before and after, Duplicate, Copy,
-Cut, Paste before, after and over, the moves, Delete, and the list's own
-commands. The menu acts on the element shown. The picker accepts a filter
-past 12 elements.
+In Tags and the inspector each list is a section: a banded header line
+with its name, its count and, at the right end, its commands in one order
+on every list (`Cx::bar_cluster`):
+
+```text
+v Parts   2 elements · 0–1  of 4   [0  kit] [1]          [+][⧉][🗑][↑][↓][…]
+|   Editing Parts 0  kit                              Needs Export map
+|   Item        [kit · Item collection        ] [Open] [Clear] […]
+```
+
+| Button | Does | Label |
+|---|---|---|
+| **+** | Add a blank element at the end | `##block-add` |
+| **⧉** | Duplicate the element shown | `##block-duplicate` |
+| **🗑** | Delete the element shown, or the picked chunk | `##block-delete` |
+| **↑** **↓** | Move the element shown, or the chunk, one place | `###block-up`, `###block-down` |
+| **…** | Insert before and after, Copy, Cut, Paste before, after and over, the moves, Delete, the list's own commands and **Move to** an index | `…###block-more` |
+
+They act on the element shown; an off one says why on hover. An open
+list shows them always, a folded one while its line is hovered. An empty
+list has **+** in its place and **Paste** after it. The icon buttons are
+`theme::icon_button` squares one control high, 2 points apart
+(`theme::SEGMENT_GAP`). A list too long for tabs has the stepper
+(`< 2 of 5 >`) after the count, whose button lists the elements, with a
+filter past 12.
+
+A list a tab has not opened or folded yet opens as the last list of its
+kind was left (`Settings::open_lists`, by group and path without indices,
+`weap:parts.bones`, saved with the layout); opening or folding one
+remembers it for the next tag of the group.
 
 The list line reads the count, the indices and the room apart
 (`893 elements · 0–892   of 2,048`). An open list shows by its count
@@ -262,15 +285,15 @@ The list line reads the count, the indices and the room apart
 |---|---|
 | 0 | `No elements`, with **Add** and **Paste** on its line |
 | 1 | the element's rows, no strip |
-| 2 to 8 | chips (`0  kit`) on the line when they fit, else under it, and the element's rows |
+| 2 to 8 | tabs, a chip each (`0  kit`), on the line when they fit, else under it, and the element's rows; a strip too long for its own line adds the stepper |
 | 9 and up | the element table, 8 rows tall, with the element's rows under it |
 
 The element table builds only the rows in view, so a list of 19,365
 costs what 8 rows do. It has a filter (`=0.65` matches a value), a jump
 box, header sorts that keep the real indices, changed marks, picked
 rows and typed cells. Equal titles are told apart by the first field
-that differs (`fields::titles`). The toolbar says where a list change is
-kept, labels a full list's commands `Add (full)`, and runs each command
+that differs (`fields::titles`). The line over the element says where a list change is
+kept, a full list's Add and Duplicate say `(full)` on hover, and runs each command
 as one undo step that copies nested lists deep and renumbers the fields
 holding an index into the list (`app/tag_structure.rs`).
 [The form](editor-tags.md#the-form) lists each control.
@@ -320,17 +343,40 @@ Choose **No tag** explicitly to clear it.
   name and kind, the whole path in the tooltip, then **Open** and
   **Clear** at fixed x. Click the well for the picker, **Open** to follow
   the reference with Back, or **Clear** to set it to the format's empty
-  value (`0xffffffff`, its kind word kept). **More** offers **Import...**
-  on the Tags form ([editor-tags.md](editor-tags.md), "The windows and the
-  panel"). A reference is in one of four states (`reference::State`,
+  value (`0xffffffff`, its kind word kept). A tag dragged from the tag
+  list onto the well sets it when the field takes its kind. **More**
+  (`…`, on the Tags form) holds **Choose tag...**, **Open in new tab**,
+  **Copy name** and **Import...** ([editor-tags.md](editor-tags.md), "The
+  windows and the panel"). A reference is in one of four states (`reference::State`,
   `tag.reference`'s `state`): a tag; `None`; `Unused (0)`, a reserved zero
   the format keeps where a definition has a bare datum over an empty
   block's address, shown only, with no Clear (`clear` refuses it); or a
   tag the map lacks, a red well naming its kind and id with **Copy** in
-  Open's place. The picker lists the map's tags of the allowed groups
-  with no cap (clipped), searched by words as the tag tree is
-  (`tag_tree::search`), with **No tag** first. When several kinds are
-  allowed, a `Kind` row at the top opens a second picker.
+  Open's place. The picker is one dialog, no second step:
+
+  ```text
+  Now   itmc:objects\test\kit
+  [All kinds | Item collection | Equipment]        (tabs, or a menu when they don't fit)
+  [Search · ↑ ↓ to choose · Enter to apply      ]
+  Recent  [▣ kit] [▣ frag_grenade]
+  No tag
+  itmc:objects\test\kit                           (the field's tag, scrolled to)
+  ...
+  [Open in tab]  Cancel
+  ```
+
+  It lists the map's tags of the allowed groups with no cap (clipped),
+  **No tag** first, and opens scrolled to the tag the field holds. The
+  search matches every word against the tag's group, path and kind name
+  (`weapon rifle`); a tag whose name starts with the first word comes
+  first, then one whose name holds a word, then the rest, each in the
+  map's order (`picker::tags`, which `tag.choices` answers too). The kinds
+  are tabs in place (`controls::choice`, `pick-kind-n`). With no search,
+  **Recent** offers up to 8 of the open map's recently visited tags the
+  field takes (`App::saved_tags`, `picker::recent`, `pick-recent-n`), one
+  click each. A click or Enter picks; **Open in tab** opens the
+  highlighted tag, else the field's, in a tab beside and leaves the field
+  as it is.
 - **Name (string ID).** An M text box. Text the map lacks says `New
   string` inside the box before it is committed; **Add as new string
   ID** writes it.
@@ -596,7 +642,8 @@ a time.
 | Order | The type's own section first (Weapon before Item before Object), **Own fields first** in the outline's menu, per tab and on by default; off lists them as the tag stores them |
 | Counts | Fields on a section, elements on a block |
 | Marks | An amber dot: unsaved changes inside |
-| Click | Opens or folds the node and takes the form there (`NavAction::Go`); an element shows that element |
+| Click | Opens or folds the node and takes the form there (`NavAction::Go`); a list's node opens or folds the form's list with it; an element shows that element |
+| Place | The node holding the selected field is selected: the deepest list or element shown that holds it, else its section (`outline::holding`) |
 | Unnamed | One **Unnamed (n)** node per section; a click opens every Unnamed fields group |
 | Empty lists | Three or more empty blocks fold to **Empty lists (n)** |
 | Foot | `n unsaved changes` and **Show**, which filters the form to the changed rows |
@@ -630,8 +677,8 @@ Weapon blaster
 * Flags            2 of 2 on: Loud, Quiet  [v]      Sent · Next use
   Range            [   0.4500 ] wu
   Model            [ blaster · Model ] [Open] [Clear] […]
-v Parts            2 items   [<] [2 of 2] [>]  Add Insert Duplicate Delete More   After reload
-    [0  kit] [1]
+v Parts            2 items   [0  kit] [1]   After reload   [+][⧉][🗑][↑][↓][…]
+    Editing Parts 1                                   Needs Export map
         Shape      [ Box                  ]
         Owner      [ None ] [Open] [Clear]
       > Unnamed fields (2)    2 values

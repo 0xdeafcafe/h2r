@@ -37,6 +37,7 @@ pub enum Panel {
     /// The tags the open level holds.
     Tags,
     Environment,
+    Lighting,
     Geometry,
     Encounters,
     Firefight,
@@ -55,13 +56,14 @@ pub enum Panel {
 }
 
 impl Panel {
-    pub const ALL: [Panel; 19] = [
+    pub const ALL: [Panel; 20] = [
         Panel::World,
         Panel::Library,
         Panel::Bench,
         Panel::Outliner,
         Panel::Tags,
         Panel::Environment,
+        Panel::Lighting,
         Panel::Geometry,
         Panel::Encounters,
         Panel::Firefight,
@@ -125,6 +127,7 @@ impl Panel {
             Panel::Outliner => LevelTab::Outliner,
             Panel::Tags => LevelTab::Tags,
             Panel::Environment => LevelTab::Environment,
+            Panel::Lighting => LevelTab::Lighting,
             Panel::Geometry => LevelTab::Geometry,
             Panel::Encounters => LevelTab::Encounters,
             Panel::Firefight => LevelTab::Firefight,
@@ -194,11 +197,12 @@ pub enum Region {
 }
 
 const MAIN: [Panel; 2] = [Panel::World, Panel::Library];
-const SIDE: [Panel; 11] = [
+const SIDE: [Panel; 12] = [
     Panel::Bench,
     Panel::Outliner,
     Panel::Tags,
     Panel::Environment,
+    Panel::Lighting,
     Panel::Geometry,
     Panel::Encounters,
     Panel::Firefight,
