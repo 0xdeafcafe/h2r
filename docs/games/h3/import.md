@@ -584,7 +584,9 @@ A converter that composes a level differently, or a level with fewer BSPs, leave
 | every BSP of the deferred packs' output (`<map>`, or `<map>-source` for a composed campaign) has a folder written this run | each of the map's `-bsp<N>` and `-source-bsp<N>` folders with no file written this run, each named on the console |
 | a BSP's lighting or texture pack did not write, the map failed or was refused, or the map had no deferred job | nothing |
 
-Lightmap bundles under `<data>/lightmaps/` are left alone: our own bakes share those folders, and `Bundle::superseded` already replaces an import's earlier bundle.
+The same import removes the map's Halo 3 import lightmap bundles (`<data>/lightmaps/<map>-bsp<N>/<hash>.h2lm`, a manifest with the import tier) written before the run, such as one of a BSP the level no longer has. Our own bakes share those folders and stay.
+
+After every run, `h3_store_bsp_dirs::sweep_unlisted` removes the `materials/` folders and the import bundles of each map with no level entry (`<data>/tags/halo3/levels/<map>.toml`). A map this run tried and left unlisted goes at once. Any other goes when nothing was written there in the last hour (`SWEEP_GRACE`), so a map another process is converting stays. A store that lists no Halo 3 level removes nothing. An import reads none of these folders of an earlier run: a skipped map is known by the store's recorded hash, and a resumed or batched run (`convert_batches`) converts the maps it is given from the disc.
 
 ## Not verified
 

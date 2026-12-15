@@ -631,6 +631,22 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
         Ok(_) => {}
         Err(e) => say(format!("store: superseded versions not removed: {e}")),
     }
+    // Maps with no level entry keep no pack or bundle folders, and no image
+    // is kept that nothing builds any more (docs/games/h3/import.md,
+    // "Stale BSP folders"; docs/games/h1/asset-store.md, "Build on load").
+    let failed: Vec<String> = sum.maps.iter().filter(|m| m.failed.is_some()).map(|m| m.stem.clone()).collect();
+    match crate::h3_store_bsp_dirs::sweep_unlisted(r.data, &failed, std::time::SystemTime::now(), h1_store::SWEEP_GRACE) {
+        Ok(gone) => {
+            for path in gone {
+                say(format!("removed {}: its map has no level entry", path.display()));
+            }
+        }
+        Err(e) => say(format!("folders of unlisted maps not removed: {e}")),
+    }
+    let images = workspace::level_sandbox::sweep_data(r.data);
+    if !images.is_empty() {
+        say(format!("removed {} level image(s) nothing builds any more", images.len()));
+    }
     let log = root.join(Game::Halo3.dir()).join("import.log");
     let elapsed = started.elapsed();
     let timings = run.timings.lines(elapsed);

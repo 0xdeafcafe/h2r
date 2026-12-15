@@ -20,7 +20,7 @@
 //! the build reads ([`revision_of`]), the identity of
 //! `extract.toml`, the builder version and the package set. A changed input
 //! is a new id, so a stale image is never served; nothing is compared at
-//! open beyond the id. [`sweep`] drops images whose recorded revision is not
+//! open beyond the id. [`sweep`] drops images whose recorded revisions are not
 //! the store's.
 //!
 //! The per-build parts are made from the resources the stored tags carry
@@ -96,6 +96,18 @@ pub struct ImageEntry {
     /// `<store>/halo1/revision`, and for a Halo 3 level
     /// `<store>/halo3/revision` too; empty when it read no imported tag.
     pub revision: String,
+    /// The same revisions by game folder (`halo1`, `halo3`): what each
+    /// game's store held when the image was built. [`sweep`] compares each
+    /// against the store separately. Empty for an image that read no
+    /// imported tag.
+    #[serde(default)]
+    pub revisions: BTreeMap<String, String>,
+    /// [`BUILDERS_VERSION`] when the image was built.
+    #[serde(default)]
+    pub builders: u32,
+    /// [`SANDBOX_BUILD_VERSION`] when the image was built.
+    #[serde(default)]
+    pub build: u32,
     /// The keys of the sandbox's `starting` roles, in its order.
     pub starting: Vec<String>,
     /// Each tag of the image in another game's format: datum to format
@@ -1094,6 +1106,9 @@ fn assemble_with(
     let sandboxes = with_target(req.sandboxes.for_cache(level.cache_type), &target)?;
     let inputs = built_inputs_with(req.store, req.sandboxes, &level, &target, hashes)?;
     let revision = inputs.revision.clone();
+    let revisions = Mix::parse(&target)
+        .map(|mix| revisions_of(req.store, &level, &req.sandboxes.for_cache(level.cache_type).games_of(&mix)))
+        .unwrap_or_default();
     let id = image_id(&level, inputs, req.packages, recipe.as_ref().map(|r| r.key));
     let served_name = recipe.as_ref().map_or(level.stem.as_str(), |r| r.alias);
     let raw_root = req.store.join("raw");
@@ -1113,6 +1128,9 @@ fn assemble_with(
             hud: game_word(s.hud).into(),
             movement: game_word(s.movement).into(),
             revision: revision.clone(),
+            revisions: revisions.clone(),
+            builders: BUILDERS_VERSION,
+            build: SANDBOX_BUILD_VERSION,
             starting,
             formats: BTreeMap::new(),
             homes: BTreeMap::new(),
@@ -1197,15 +1215,43 @@ pub fn warm(req: &Request<'_>) -> Result<Assembled, String> {
     assemble_sandbox(req)
 }
 
-/// Delete the images whose recorded store revision is not `revision`
-/// (`<store>/halo1/revision`, `None` when the store has none): what
-/// `h2 import halo1` and `h2 tags extract` do after they change the store.
-/// An image that read no Halo 1 tag records an empty revision and stays.
-/// Returns the ids deleted.
-pub fn sweep(images: &Path, revision: Option<&str>) -> Vec<LevelId> {
-    let mut gone = Vec::new();
+/// The store revision of each game a build of `level` reads, by game folder
+/// (the parts [`revision_of`] joins).
+pub fn revisions_of(
+    store: &Path,
+    level: &LevelRef,
+    games: &[level_store::key::Game],
+) -> BTreeMap<String, String> {
+    level_store::key::Game::ALL
+        .into_iter()
+        .filter(|game| level.game == Some(*game) || games.contains(game))
+        .map(|game| (game.dir().to_owned(), level_store::read_revision(game, store).unwrap_or_default()))
+        .collect()
+}
+
+/// [`sweep`] for the data root `data`: the images under `<data>/store/images`
+/// against the store at `<data>/tags`.
+pub fn sweep_data(data: &Path) -> Vec<LevelId> {
+    sweep(&data.join(crate::level::IMAGES_DIR), &content::store::tags_root(data))
+}
+
+/// Delete the images nothing builds any more, after an import or an
+/// extraction changed the store at `store` (`h2 import halo1`, `h2 import
+/// halo3`, `h2 tags extract`). An image goes when
+///
+/// - it was built by another [`BUILDERS_VERSION`] or [`SANDBOX_BUILD_VERSION`]
+///   (an entry that records neither is such an image);
+/// - a game revision it recorded is not that game's current one
+///   (`<store>/<game>/revision`), each game compared by itself, so an image
+///   built from `halo1` and `halo3` stays while both are current; or
+/// - another image of the same level, sandbox and revisions has a newer
+///   entry (the newest stays).
+///
+/// An image that read no imported tag records no revision and is only
+/// subject to the first and last rules. Returns the ids deleted.
+pub fn sweep(images: &Path, store: &Path) -> Vec<LevelId> {
     let Ok(dir) = hostfs::read_dir(images) else {
-        return gone;
+        return Vec::new();
     };
     let ids: BTreeSet<LevelId> = dir
         .flatten()
@@ -1214,13 +1260,45 @@ pub fn sweep(images: &Path, revision: Option<&str>) -> Vec<LevelId> {
             name.strip_suffix(&format!(".{ENTRY_EXT}"))?.parse().ok()
         })
         .collect();
+    let mut doomed = Vec::new();
+    // (level, sandbox, revisions) -> the newest image so far.
+    type Key = (String, String, Vec<(String, String)>);
+    let mut newest: BTreeMap<Key, (std::time::SystemTime, LevelId)> = BTreeMap::new();
     for id in ids {
         let Some(entry) = read_entry(images, &id) else {
             continue;
         };
-        if entry.revision.is_empty() || Some(entry.revision.as_str()) == revision {
+        let current = |game: &str| {
+            level_store::key::Game::from_dir(game).and_then(|g| level_store::read_revision(g, store))
+        };
+        let stale = entry.builders != BUILDERS_VERSION
+            || entry.build != SANDBOX_BUILD_VERSION
+            || entry.revisions.iter().any(|(game, rev)| current(game).unwrap_or_default() != *rev);
+        if stale {
+            doomed.push(id);
             continue;
         }
+        let when = hostfs::metadata(entry_path(images, &id))
+            .and_then(|m| m.modified())
+            .unwrap_or(std::time::UNIX_EPOCH);
+        let key: Key = (
+            entry.level.clone(),
+            entry.sandbox.clone(),
+            entry.revisions.iter().map(|(g, r)| (g.clone(), r.clone())).collect(),
+        );
+        match newest.get(&key).copied() {
+            Some((t, old)) if (t, old) > (when, id) => doomed.push(id),
+            Some((_, old)) => {
+                doomed.push(old);
+                newest.insert(key, (when, id));
+            }
+            None => {
+                newest.insert(key, (when, id));
+            }
+        }
+    }
+    let mut gone = Vec::new();
+    for id in doomed {
         let (sp, xp) = image_paths(images, &id);
         // The table first: without it the image is not used.
         if hostfs::remove_file(&xp).is_ok() {

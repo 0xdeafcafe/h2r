@@ -88,6 +88,7 @@ workspace_test(
         "//build/third-party/rust:sha2-0_10",
         "//build/third-party/rust:tempfile",
         "//build/third-party/rust:toml",
+        "//crates/formats/content-hash:content-hash",
         "//crates/formats/content:content",
         "//crates/formats/hostfs:hostfs",
         "//crates/formats/level-packs:level-packs",

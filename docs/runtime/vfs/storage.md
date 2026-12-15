@@ -1,3 +1,5 @@
+| a Halo 3 level's import lightmap bundles (`<data>/lightmaps/<map>-bsp<N>/<hash>.h2lm`) its last complete import did not write, and the pack folders and import bundles of a map with no level entry | after each Halo 3 import (same section) | `h3_import::h3_store_bsp_dirs` |
+| a level image (`<data>/store/images/<id>.{img,extents,entry}`) built by another builder version, from a store revision no longer current, or older than another image of its level, sandbox and revisions | after each Halo 1 and Halo 3 import and `h2 tags extract` ([asset-store.md](../../games/h1/asset-store.md), "Build on load") | `workspace::level_sandbox::sweep_data` |
 # Xbox storage boundary
 
 Status: Built.
