@@ -7,7 +7,7 @@
 //! its **Continue** reopens it only after [`App::continue_check`] passes
 //! (docs/apps/studio/home.md, "Get Started").
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
@@ -73,12 +73,72 @@ pub struct ContinuePlan {
     pub blockers: Vec<String>,
     /// Parts that will not come back, said so rather than advertised.
     pub left_out: Vec<String>,
+    /// How far the level was checked before it opens.
+    pub level_check: LevelCheck,
+}
+
+/// Whether the saved source names `map` without opening it: a folder of
+/// maps by its `.map` files, a loose map by its own name or a `.map` beside
+/// it (as `MapSource::location` finds them). A disc image is not read here,
+/// so it names nothing.
+fn source_lists(source: &Path, map: &str) -> bool {
+    let want = map.strip_suffix(".map").unwrap_or(map);
+    if source.is_dir() {
+        return editor_core::source::folder_entries(source).iter().any(|(name, _)| name.eq_ignore_ascii_case(want));
+    }
+    if source.extension().is_some_and(|e| e.eq_ignore_ascii_case("map")) {
+        return source.file_stem().is_some_and(|s| s.to_string_lossy().eq_ignore_ascii_case(want))
+            || source.parent().is_some_and(|dir| dir.join(format!("{want}.map")).is_file());
+    }
+    false
+}
+
+/// How far [`App::continue_check`] checked the saved level.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LevelCheck {
+    /// No level to check (a package, the repository or a layout).
+    #[default]
+    None,
+    /// Found in the saved source's list of maps (the source open, a
+    /// folder of maps or a loose map), the Map Pack or the tag store.
+    Found,
+    /// Only the source was found: a disc image, or a folder whose list does
+    /// not name it. The level is checked when it opens.
+    Unchecked,
+}
+
+impl LevelCheck {
+    pub fn id(self) -> &'static str {
+        match self {
+            LevelCheck::None => "none",
+            LevelCheck::Found => "found",
+            LevelCheck::Unchecked => "unchecked",
+        }
+    }
 }
 
 impl ContinuePlan {
     /// Continue may run.
     pub fn ok(&self) -> bool {
         self.blockers.is_empty()
+    }
+
+    /// Get Started's line for a plan that checks out, and whether all it
+    /// reopens was checked. "Checked" is said only when the level was found
+    /// ([`LevelCheck::Found`]); with only its source found, the line says
+    /// so and that the level is checked when it opens.
+    pub fn check_line(&self) -> (bool, String) {
+        match (self.level_check, &self.level) {
+            (LevelCheck::Unchecked, Some(level)) => {
+                let found = match self.source.as_deref() {
+                    Some(source) if source.is_dir() => "Found its folder; ",
+                    Some(_) => "Found its source; ",
+                    None => "",
+                };
+                (false, format!("{found}{level} is checked when it opens. No game starts."))
+            }
+            _ => (true, "Checked: everything it reopens is there. No game starts.".to_owned()),
+        }
     }
 
     /// Continue opens something past the layout: a level, a package or the
@@ -132,6 +192,7 @@ impl ContinuePlan {
             "ok": self.ok(),
             "blockers": self.blockers,
             "left_out": self.left_out,
+            "level_check": self.level_check.id(),
         })
     }
 }
@@ -296,17 +357,24 @@ impl App {
             let store = snap["store_level"].as_bool().unwrap_or_default();
             let split = h1_store::key::split_map_name(map);
             let open_source = self.source().filter(|s| Some(s.path()) == plan.source.as_deref());
+            plan.level_check = LevelCheck::Unchecked;
             if store {
-                if let Some((game, stem)) = split
-                    && !self.store_holds(game, stem)
-                {
-                    plan.blockers.push(format!("{map} is no longer in the tag store: import its source again."));
+                if let Some((game, stem)) = split {
+                    if self.store_holds(game, stem) {
+                        plan.level_check = LevelCheck::Found;
+                    } else {
+                        plan.blockers.push(format!("{map} is no longer in the tag store: import its source again."));
+                    }
                 }
-            } else if let Some(source) = open_source
-                && source.location(map).is_err()
-                && !self.is_mappack_map(map)
-            {
-                plan.blockers.push(format!("{map} is no longer in {}.", source.path().display()));
+            } else if let Some(source) = open_source {
+                if source.location(map).is_ok() || self.is_mappack_map(map) {
+                    plan.level_check = LevelCheck::Found;
+                } else {
+                    plan.blockers.push(format!("{map} is no longer in {}.", source.path().display()));
+                }
+            } else if plan.source.as_deref().is_some_and(|s| source_lists(s, map)) {
+                // Not open (a fresh start): the folder's own list of maps.
+                plan.level_check = LevelCheck::Found;
             }
         }
         if let Err(why) = chain_from(&snap["chain"]) {
@@ -837,6 +905,58 @@ mod tests {
         app.continue_session().unwrap();
         assert_eq!(app.game_window.pending(), None, "the game's window is not asked for");
         assert!(app.cinematic_drafts.active.is_none());
+    }
+
+    /// On a fresh start (its source not open) Continue says the level is
+    /// there only after the saved source's list of maps names it. A removed
+    /// map, or a disc image it does not read, is "checked when it opens".
+    #[test]
+    fn continue_claims_a_level_only_after_the_saved_source_lists_it() {
+        let data = tempfile::tempdir().unwrap();
+        let plan_for = |snap: Value| {
+            write_session(data.path(), &snap);
+            ordinary_start(data.path()).continue_check().expect("a session is held")
+        };
+        let checked = (true, "Checked: everything it reopens is there. No game starts.".to_owned());
+        let folder = data.path().join("maps");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("Lockout.map"), b"").unwrap();
+        let in_folder = json!({"source": folder.display().to_string(), "map": "lockout"});
+
+        let plan = plan_for(in_folder.clone());
+        assert!(plan.ok(), "{plan:?}");
+        assert_eq!(plan.level_check, LevelCheck::Found, "the folder lists it");
+        assert_eq!(plan.check_line(), checked);
+        assert_eq!(plan.json()["level_check"], "found");
+
+        // The map removed from a folder that is still there: no claim.
+        std::fs::remove_file(folder.join("Lockout.map")).unwrap();
+        std::fs::write(folder.join("midship.map"), b"").unwrap();
+        let plan = plan_for(in_folder);
+        assert!(plan.ok(), "the open checks it: {plan:?}");
+        assert_eq!(plan.level_check, LevelCheck::Unchecked);
+        assert_eq!(plan.check_line(), (false, "Found its folder; lockout is checked when it opens. No game starts.".to_owned()));
+        assert_eq!(plan.json()["level_check"], "unchecked");
+
+        // A loose map: its own name, or a map beside it.
+        let loose = folder.join("midship.map").display().to_string();
+        assert_eq!(plan_for(json!({"source": loose, "map": "midship"})).level_check, LevelCheck::Found);
+        let beside = json!({"source": loose, "map": "zanzibar"});
+        assert_eq!(plan_for(beside.clone()).level_check, LevelCheck::Unchecked);
+        std::fs::write(folder.join("zanzibar.map"), b"").unwrap();
+        assert_eq!(plan_for(beside).level_check, LevelCheck::Found);
+
+        // A disc image is not read for its list.
+        let iso = data.path().join("halo2.iso");
+        std::fs::write(&iso, b"").unwrap();
+        let plan = plan_for(json!({"source": iso.display().to_string(), "map": "lockout"}));
+        assert_eq!(plan.level_check, LevelCheck::Unchecked);
+        assert_eq!(plan.check_line(), (false, "Found its source; lockout is checked when it opens. No game starts.".to_owned()));
+
+        // No level: nothing to check, and the layout is checked.
+        let plan = plan_for(json!({"tool": ToolKind::Hud.title()}));
+        assert_eq!(plan.level_check, LevelCheck::None);
+        assert_eq!(plan.check_line(), checked);
     }
 
     #[test]

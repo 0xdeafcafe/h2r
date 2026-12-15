@@ -50,10 +50,15 @@ pub enum WriteChip<'a> {
     /// scenarios**). `unsaved` counts the changes not yet written, from
     /// comparing the document with its file, never from a flag that can
     /// go stale; the chip shows a dot and the count while it is over 0.
+    /// [`UNCOUNTED`] says there are changes past what was counted.
     To { package: &'a str, scope: &'a str, unsaved: usize },
     /// Nothing here can be changed, and why (the chip's tooltip).
     ReadOnly(&'a str),
 }
+
+/// A [`WriteChip::To`] count for a document with more changes than its
+/// count walked: the chip says **Unsaved** with no number.
+pub const UNCOUNTED: usize = usize::MAX;
 
 /// The title a header keeps beside its commands (or its whole width,
 /// when shorter) before the commands move under the path.
@@ -73,7 +78,7 @@ pub fn page_header(ui: &Ui, head: &PageHead<'_>) -> Option<usize> {
     let gap = theme::space().item_spacing[0];
     let left = ui.cursor_pos()[0];
     let avail = ui.content_region_avail()[0].max(1.0);
-    let chip_w = head.write.map(|w| chip_width(ui, &w).min(avail));
+    let chip_w = head.write.map(|w| write_chip_width(ui, &w).min(avail));
     let action_ws: Vec<f32> = head.actions.iter().map(|a| theme::action_width(ui, a.text, a.kind)).collect();
     let all: Vec<f32> = chip_w.into_iter().chain(action_ws.iter().copied()).collect();
     let actions_w = row_width(&all, gap);
@@ -146,7 +151,12 @@ fn chip_words(w: &WriteChip<'_>) -> (String, Option<String>) {
     match *w {
         WriteChip::To { package, scope, unsaved } => {
             let target = if scope.is_empty() { package.to_owned() } else { format!("{package} \u{b7} {scope}") };
-            (target, (unsaved > 0).then(|| format!("{unsaved} unsaved")))
+            let count = match unsaved {
+                0 => None,
+                UNCOUNTED => Some("Unsaved".to_owned()),
+                n => Some(format!("{n} unsaved")),
+            };
+            (target, count)
         }
         WriteChip::ReadOnly(_) => ("Read only".to_owned(), None),
     }
@@ -157,6 +167,7 @@ fn chip_tip(w: &WriteChip<'_>) -> String {
     let target = chip_words(w).0;
     match *w {
         WriteChip::To { unsaved: 0, .. } => format!("Edits go to {target}. Nothing unsaved: the document matches its file."),
+        WriteChip::To { unsaved: UNCOUNTED, .. } => format!("Edits go to {target}. Changes not yet written to its file, more than were counted."),
         WriteChip::To { unsaved, .. } => format!(
             "Edits go to {target}. {unsaved} change{} not yet written to its file.",
             if unsaved == 1 { "" } else { "s" },
@@ -166,7 +177,7 @@ fn chip_tip(w: &WriteChip<'_>) -> String {
 }
 
 /// The width a write chip asks for, at most [`CHIP_MAX`].
-fn chip_width(ui: &Ui, w: &WriteChip<'_>) -> f32 {
+pub fn write_chip_width(ui: &Ui, w: &WriteChip<'_>) -> f32 {
     let (target, count) = chip_words(w);
     let count_w = count.map_or(0.0, |c| ui.calc_text_size(&c)[0] + 6.0);
     (2.0 * CHIP_PAD + DOT_ROOM + ui.calc_text_size(&target)[0] + count_w).ceil().min(CHIP_MAX)
@@ -176,7 +187,7 @@ fn chip_width(ui: &Ui, w: &WriteChip<'_>) -> f32 {
 /// neutral well: a filled warning dot and the count while changes are
 /// unsaved (a faint ring when none are), or the view glyph and **Read
 /// only**. It is a readout, not a command; its tooltip says the whole.
-fn write_chip(ui: &Ui, w: &WriteChip<'_>, width: f32) {
+pub fn write_chip(ui: &Ui, w: &WriteChip<'_>, width: f32) {
     let (target, count) = chip_words(w);
     let h = theme::control_h();
     let [x, y] = ui.cursor_screen_pos();
@@ -436,6 +447,9 @@ mod tests {
         assert_eq!(chip_tip(&shipped), "Shipped tags are read-only. Copy it to a package to change it.");
         let unscoped = WriteChip::To { package: "mods", scope: "", unsaved: 0 };
         assert_eq!(chip_words(&unscoped).0, "mods");
+        // Past what was counted: a word, never a made-up number.
+        assert_eq!(chip_words(&to(UNCOUNTED)).1.as_deref(), Some("Unsaved"));
+        assert!(chip_tip(&to(UNCOUNTED)).contains("more than were counted"));
     }
 
     #[test]

@@ -331,9 +331,9 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::GET_STARTED_READ,
-        "Get Started as the window shows it: whether it is showing (home), where the install stands (looking, empty, installing, missing_content or ready, with the counts), the safe start on offer, and the held session Continue would reopen with its check: ok, the blockers that keep Continue off and the parts left out. continue is null when no session is held",
+        "Get Started as the window shows it: whether it is showing (home), where the install stands (looking, empty, installing, missing_content or ready, with the counts), the safe start on offer, and the held session Continue would reopen with its check: ok, the blockers that keep Continue off, the parts left out, and level_check: found (the level is in the saved source's list of maps, the Map Pack or the tag store), unchecked (only its source was found; the level is checked when it opens) or none (no level). continue is null when no session is held",
         "{}",
-        r#"{"home":"boolean","content":{"state":"looking|empty|installing|missing_content|ready","scanned":"boolean","levels":"integer","to_import":"integer","installing":"null|{source,line}","source_open":"boolean"},"safe_start":"null|{held:boolean}","continue":"null|{title,line,source,level,package,repository,tool,tabs,interrupted,ok,blockers:[string],left_out:[string]}","continue_failed":"string|null"}"#,
+        r#"{"home":"boolean","content":{"state":"looking|empty|installing|missing_content|ready","scanned":"boolean","levels":"integer","to_import":"integer","installing":"null|{source,line}","source_open":"boolean"},"safe_start":"null|{held:boolean}","continue":"null|{title,line,source,level,package,repository,tool,tabs,interrupted,ok,blockers:[string],left_out:[string],level_check:none|found|unchecked}","continue_failed":"string|null"}"#,
         "{}",
     ),
     def(
@@ -723,7 +723,7 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::LAYOUT_SET,
-        "Set the layout, as the Workspace menu and the dividers do: `side` puts the side panel at the left or right edge, `side_open` hides or shows it, `side_width` pins its width in points (null follows the window), `drawer` opens the drawer on one of its five panels (null closes it), `drawer_height` pins the drawer's height (null for the default share), `world_mode` picks the World's tool and shows the side panel, `world_beside` sets the tag head's World beside switch (null follows the share). Any other key, the old preset, move, open and close among them, is INVALID_PARAMS naming these; REFUSED for a side or size change while the layout is locked, and for world_mode with no level open. A request with a bad part changes nothing. Answers layout.get",
+        "Set the layout, as View → Layout, View → Panels and the dividers do: `side` puts the side panel at the left or right edge, `side_open` hides or shows it, `side_width` pins its width in points (null follows the window), `drawer` opens the drawer on one of its five panels (null closes it), `drawer_height` pins the drawer's height (null for the default share), `world_mode` picks the World's tool and shows the side panel, `world_beside` sets the tag head's World beside switch (null follows the share). Any other key, the old preset, move, open and close among them, is INVALID_PARAMS naming these; REFUSED for a side or size change while the layout is locked, and for world_mode with no level open. A request with a bad part changes nothing. Answers layout.get",
         r#"{"side?":"left|right","side_open?":"boolean","side_width?":"number|null","drawer?":"console|problems|jobs|patches|imports|null","drawer_height?":"number|null","world_mode?":"string","world_beside?":"boolean|null"}"#,
         r#"{"workspace":"map|repository","locked":"boolean","side":"left|right","side_open":"boolean","side_width":"number|null","drawer":"string|null","drawer_height":"number|null","world_mode":"string|null","world_beside":"boolean|null","regions":"[{id,panel,rect}]","panels":"[{id,label,region,open,shown,rect}]"}"#,
         r#"{"side":"left","drawer":"problems","world_mode":"environment"}"#,
@@ -1122,7 +1122,7 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SHELL_DIALOG,
-        "Open (`open` true, the default) or close a dialog by `id` (shell.dialogs lists them), as its menu item and its Cancel do. A dialog whose state Studio holds switches at once; the window's own popups (Scenarios, Open package) are queued for its next frame (`open` then says what was asked) and REFUSED without a window. `fields` presets the New map dialog: `name`, `kind` (multiplayer or campaign) and `starter` (a map.templates name). Press its Build with map.new",
+        "Open (`open` true, the default) or close a dialog by `id` (shell.dialogs lists them), as its menu item and its Cancel do. A dialog whose state Studio holds switches at once; the window's own popups (Scenarios, Open package) are queued for its next frame (`open` then says what was asked) and REFUSED without a window. `fields` presets the New scenario dialog: `name`, `kind` (multiplayer or campaign) and `starter` (a map.templates name). Press its Build with map.new",
         r#"{"id":"string (play-setup, command-bar, new-map, new-asset, lightmaps, imports, new-tag, scenarios or open-package)","open?":"boolean (default true)","fields?":"{name?,kind?,starter?} for new-map or {query?,mode?:all|open} for command-bar"}"#,
         r#"{"id":"string","open":"boolean","queued":"string"}"#,
         r#"{"id":"new-map","fields":{"name":"Hill","starter":"empty"}}"#,
@@ -1538,7 +1538,7 @@ impl Api {
     fn shell_menu(&mut self, app: &mut App, p: &P) -> Reply {
         use crate::app::commands::{BarTarget, menu_bar};
         let asked = p.str("item")?;
-        let id = menu_bar::resolve(app, asked).ok_or_else(|| menu_bar::unknown(app, asked))?;
+        let id = menu_bar::resolve(asked).ok_or_else(|| menu_bar::unknown(asked))?;
         if id == menu_bar::ACCOUNT {
             return Ok(json!({"result": self.call(app, m::LIVE_STATUS, Value::Null)?}));
         }
@@ -1562,7 +1562,7 @@ impl Api {
                 Ok(json!({"result": {"log": app.perform(action, false).map_err(scenario::refused)?}}))
             }
             Some(BarTarget::Disabled) => {
-                let why = menu_bar::off_reason(app, &id).map_or_else(|| format!("{id} is unavailable"), str::to_owned);
+                let why = menu_bar::off_reason(app, &id).unwrap_or_else(|| format!("{id} is unavailable"));
                 Err(err(code::REFUSED, why))
             }
         }

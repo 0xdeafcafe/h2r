@@ -18,6 +18,8 @@ device_build_args() {
   mappack=
   halo1=
   halo3=
+  customdata=
+  custom=
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --no-module)
@@ -27,6 +29,11 @@ device_build_args() {
       --mappack) mappack=$(device_disc "${2:?--mappack needs a path}"); shift ;;
       --halo1) halo1=$(device_disc "${2:?--halo1 needs a path}"); shift ;;
       --halo3) halo3=$(device_disc "${2:?--halo3 needs a path}"); shift ;;
+      --custom-data)
+        customdata=${2:?--custom-data needs the data root}
+        case "$customdata" in /*) ;; *) echo "build.sh: --custom-data needs an absolute path" >&2; return 2 ;; esac
+        shift ;;
+      --custom) custom=${2:?--custom needs map names}; shift ;;
       *) echo "build.sh: unknown argument $1" >&2; return 2 ;;
     esac
     shift
@@ -34,10 +41,14 @@ device_build_args() {
   case "$maps:$device_target" in
     all:*) ;;
     demo:*|external:ios|external:tvos)
-      if [ -n "$mappack$halo1$halo3" ]; then
-        echo "build.sh: --mappack, --halo1 and --halo3 require --maps all" >&2
+      if [ -n "$mappack$halo1$halo3$custom" ]; then
+        echo "build.sh: --mappack, --halo1, --halo3 and --custom require --maps all" >&2
         return 2
       fi ;;
     *) echo "build.sh: invalid --maps $maps for $device_target" >&2; return 2 ;;
   esac
+  if [ -n "$custom" ] && [ -z "$customdata" ]; then
+    echo "build.sh: --custom needs --custom-data" >&2
+    return 2
+  fi
 }

@@ -1,165 +1,344 @@
-//! The Font editor's bench (docs/apps/studio/fonts.md): Content → Fonts.
-//! The font picker and its facts on top, the glyph grid (one picture of a
-//! page of glyphs, cut into cells), the selected glyph zoomed for the
-//! brush (left paints, right erases), its metrics, the kerning table, the
-//! sample text as the game lays it out, then import, italic and save.
-//! Every button calls the `app::font_edit` method the `font.*` API calls.
+//! The Font editor's bench (docs/apps/studio/fonts.md): Content → Fonts,
+//! on the data-view kit (`controls::page_header`, `page_section`,
+//! `view_state`). The header names the open font, its write chip, and
+//! Save, Undo and Redo. The font list stands at the left (above, when the
+//! pane is narrow). Beside it: the searchable glyph grid (one picture of a
+//! page of glyphs, cut into cells), the selected glyph large for the brush
+//! (left paints, right erases; its guide lines drag the metrics) with its
+//! metrics form, then the sample as the game lays it out, the font's
+//! facts, the kerning table, import and italic, and the output file.
+//! Every command calls the `app::font_edit` method the `font.*` API calls;
+//! another font opens through the one unsaved-edits list
+//! (`Action::OpenFont`).
 use std::sync::Arc;
 
 use bitmap_edit::Stroke;
-use dear_imgui_rs::{MouseButton, MouseCursor, Ui};
+use dear_imgui_rs::{MouseButton, MouseCursor, Ui, WindowFlags};
 use font::KernPair;
 
-use super::controls::{self, Mark, ToolItem};
+use super::controls::{self, HeadAction, Mark, PageHead, ToolItem, ViewState, WriteChip};
 use super::map_list::MapListUi;
-use crate::app::App;
-use crate::app::font_edit::{self, PAGE, label, parse_units};
-use crate::theme::{self, ValueBar, icon};
+use crate::app::font_edit::{self, FontEdit, Origin, PAGE, label, parse_units, search_units};
+use crate::app::{Action, App};
+use crate::theme::{self, ButtonKind, ValueBar, icon};
 use crate::viewport::Gpu;
 
-/// Grid cells across, and a cell's side in points.
-const COLS: u32 = 16;
+/// A grid cell's side and the gap between cells, in points; the most and
+/// fewest cells across.
 const CELL: f32 = 28.0;
-/// The grid's width: its cells and the 2 pt between them.
-const GRID_W: f32 = COLS as f32 * (CELL + 2.0) - 2.0;
+const CELL_GAP: f32 = 2.0;
+const MAX_COLS: u32 = 16;
+const MIN_COLS: u32 = 4;
+/// The grid at its widest: sixteen cells.
+const GRID_W: f32 = MAX_COLS as f32 * (CELL + CELL_GAP) - CELL_GAP;
+/// The font list's width at the left, and the least the rest needs beside it.
+const LIST_W: f32 = 220.0;
+const BODY_MIN_W: f32 = 420.0;
 /// The space between the grid and the glyph, and the least width the glyph
-/// needs beside it.
+/// needs beside the grid.
 const SIDE_GAP: f32 = 16.0;
 const GLYPH_MIN_W: f32 = 260.0;
-/// A glyph pixel's side on the canvas, in points.
-const ZOOM: f32 = 10.0;
+/// A glyph pixel's side on the canvas, in points: at least, and at most.
+const ZOOM_MIN: f32 = 6.0;
+const ZOOM_MAX: f32 = 16.0;
 /// A canvas handle's grab width, in points.
 const GRIP: f32 = 10.0;
 
-fn status(app: &mut App, r: Result<String, String>) {
+fn set_status(app: &mut App, r: Result<String, String>) {
     app.font_edit.status = Some(r);
 }
 
-pub(super) fn draw(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) {
+/// The page. `dialogs` offers the native file dialog (Save as…); off in
+/// headless renders and tests.
+pub(super) fn draw(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, dialogs: bool) {
     app.sync_fonts();
-    head(ui, app);
-    confirm_switch(ui, app);
-    if app.font_edit.open.is_none() {
-        ui.text_disabled(match &app.font_edit.list {
-            Ok(l) if l.is_empty() => "This folder holds no fonts.",
-            Ok(_) => "Pick a font to edit.",
-            Err(_) => "Open a disc image or a maps folder: Halo 2's fonts are files under maps/fonts, not tags.",
-        });
+    fill_output(&mut app.font_edit);
+    header(ui, app, dialogs);
+    status(ui, app);
+    // A source with no fonts to list replaces the list alone: a font open
+    // from before keeps its body, the Output section with it, so its
+    // draft can still be named a file and saved.
+    let count = match &app.font_edit.list {
+        Err(e) => {
+            let detail = format!(
+                "Halo 2's fonts are files under maps/fonts, not tags: open a disc image or a maps folder. ({e})"
+            );
+            controls::view_state(ui, ViewState::NoSource, "No fonts to read", &detail, None);
+            None
+        }
+        Ok(l) if l.is_empty() => {
+            controls::view_state(
+                ui,
+                ViewState::Empty,
+                "This folder holds no fonts",
+                "Halo 2's fonts sit in maps/fonts, beside font_table.txt.",
+                None,
+            );
+            None
+        }
+        Ok(l) => Some(l.len()),
+    };
+    let Some(count) = count else {
+        if app.font_edit.open.is_some() {
+            body(ui, app, gpu, pictures);
+        }
         return;
+    };
+    let gap = theme::space().item_spacing[0];
+    if ui.content_region_avail()[0] >= LIST_W + gap + BODY_MIN_W {
+        theme::panel_pane(ui, "##font-list", LIST_W, WindowFlags::empty(), || font_list(ui, app));
+        ui.same_line();
+        theme::panel_body(ui, "##font-body", || body(ui, app, gpu, pictures));
+    } else {
+        if controls::page_section(ui, "font-list", "Fonts", Some(count), app.font_edit.open.is_none()) {
+            font_list(ui, app);
+        }
+        body(ui, app, gpu, pictures);
     }
-    // The glyph grid and the glyph stand side by side when the pane is
-    // wide enough, one over the other when it is not.
-    let [x0, y0] = ui.cursor_screen_pos();
-    let wide = ui.content_region_avail()[0] >= GRID_W + SIDE_GAP + GLYPH_MIN_W;
-    grid(ui, app, gpu, pictures);
-    let grid_bottom = ui.cursor_screen_pos()[1];
-    if wide {
-        ui.set_cursor_screen_pos([x0 + GRID_W + SIDE_GAP, y0]);
-    }
-    glyph(ui, app);
-    if wide {
-        let bottom = ui.cursor_screen_pos()[1].max(grid_bottom);
-        ui.set_cursor_screen_pos([x0, bottom]);
-    }
-    kerning(ui, app);
-    sample(ui, app, gpu, pictures);
-    import(ui, app);
-    save(ui, app);
 }
 
-fn head(ui: &Ui, app: &mut App) {
+/// The output field starts at where the font was last saved.
+fn fill_output(fe: &mut FontEdit) {
+    if fe.save_path.is_empty()
+        && let Some(saved) = fe.open.as_ref().and_then(|o| o.saved.as_ref())
+    {
+        fe.save_path = saved.display().to_string();
+    }
+}
+
+/// Where Save writes: the output field, else the last save.
+fn output_file(fe: &FontEdit) -> Option<String> {
+    match fe.save_path.trim() {
+        "" => fe.open.as_ref()?.saved.as_ref().map(|p| p.display().to_string()),
+        path => Some(path.to_owned()),
+    }
+}
+
+/// Where the open font is read from, as the header's path line says it.
+fn font_path(origin: &Origin, name: &str) -> String {
+    match origin {
+        Origin::File(p) => p.display().to_string(),
+        Origin::Folder(dir) => dir.join(name).display().to_string(),
+        Origin::Disc(disc) => format!("{}/maps/fonts/{name}", disc.display()),
+    }
+}
+
+/// Where **Save as…** writes the open font: the native save dialog,
+/// starting at the output file's folder and the font's name.
+fn save_as_dialog(app: &App) -> Option<std::path::PathBuf> {
     let fe = &app.font_edit;
-    let origin = fe.origin.as_ref().map(|o| format!("{} {}", o.kind(), o.path().display()));
-    ui.text_disabled(origin.as_deref().unwrap_or("No fonts: open a disc image or a maps folder"));
-    let names: Vec<(String, String)> = match &fe.list {
-        Ok(l) => l
-            .iter()
-            .map(|f| {
-                let slots = if f.slots.is_empty() {
-                    String::new()
-                } else {
-                    format!("  (font {})", f.slots.iter().map(usize::to_string).collect::<Vec<_>>().join(", "))
-                };
-                (f.name.clone(), format!("{}{slots}", f.name))
-            })
-            .collect(),
-        Err(e) => {
-            ui.text_wrapped(e);
-            Vec::new()
-        }
+    let name = fe.open.as_ref()?.name.clone();
+    let mut dialog = rfd::FileDialog::new().set_title(format!("Save {name} as")).set_file_name(name);
+    let out = output_file(fe);
+    if let Some(dir) = out.as_deref().map(std::path::Path::new).and_then(std::path::Path::parent).filter(|d| d.is_dir()) {
+        dialog = dialog.set_directory(dir);
+    }
+    dialog.save_file()
+}
+
+/// The page header: the open font (or **Fonts**), where it is read from,
+/// the write chip (the output file, the changes not yet written to it),
+/// and Save, Save as… (a file dialog, so a draft with no output file is
+/// never stuck: the Output field names one too), Undo and Redo.
+fn header(ui: &Ui, app: &mut App, dialogs: bool) {
+    let fe = &app.font_edit;
+    let open = fe.open.as_ref();
+    let title = open.map_or("Fonts", |o| o.name.as_str()).to_owned();
+    let path = match (open, &fe.origin) {
+        (Some(o), _) => font_path(&o.origin, &o.name),
+        (None, Some(origin)) => origin.path().display().to_string(),
+        (None, None) => String::new(),
     };
-    let shown = fe.open.as_ref().map_or("Pick a font", |o| o.name.as_str()).to_owned();
-    let mut pick = None;
-    if let Some(_combo) = theme::combo(ui, "##font-pick", &shown, ui.content_region_avail()[0].min(320.0)) {
-        for (name, text) in &names {
-            if crate::ui::controls::option_row(ui, format!("{text}##font-{name}"), *name == shown) {
-                pick = Some(name.clone());
+    let target = output_file(fe);
+    let write = open.map(|o| WriteChip::To {
+        package: target.as_deref().unwrap_or("No output file"),
+        scope: "This font",
+        unsaved: o.changes,
+    });
+    let (can_undo, can_redo) = open.map_or((false, false), |o| (o.can_undo(), o.can_redo()));
+    // The same reason File > Save and Cmd+S give (`App::save_action`).
+    let save_off = app.font_save_off();
+    let save_as_off = (!dialogs).then_some("No file dialog here: name the file in the Output field");
+    let actions = [
+        HeadAction { text: "Save", id: "font-save", kind: ButtonKind::Primary, off: save_off },
+        HeadAction { text: "Save as\u{2026}", id: "font-save-as", kind: ButtonKind::Secondary, off: save_as_off },
+        HeadAction { text: "Undo", id: "font-undo", kind: ButtonKind::Secondary, off: (!can_undo).then_some("Nothing to undo") },
+        HeadAction { text: "Redo", id: "font-redo", kind: ButtonKind::Secondary, off: (!can_redo).then_some("Nothing to redo") },
+    ];
+    let shown: &[HeadAction<'_>] = if open.is_some() { &actions } else { &[] };
+    let clicked = controls::page_header(ui, &PageHead {
+        glyph: (icon::PENCIL_RULER, theme::DIM),
+        title: &title,
+        kind: "font",
+        path: &path,
+        write,
+        actions: shown,
+    });
+    // The commands File > Save, Cmd+S, Cmd+Z and Shift+Cmd+Z run on this
+    // page too (`Action::SaveFont`, `EditOwner::Font`).
+    match clicked {
+        Some(0) => app.dispatch(Action::SaveFont),
+        Some(1) => {
+            if let Some(out) = save_as_dialog(app) {
+                let r = app.save_font_draft_as(&out).map(|()| format!("saved to {}", out.display()));
+                set_status(app, r);
             }
         }
-    }
-    if let Some(name) = pick {
-        match app.font_edit.open_font(&name, false) {
-            Ok(()) => status(app, Ok(format!("{name} open"))),
-            Err(_) if app.font_edit.open.as_ref().is_some_and(|font| font.unsaved()) => {
-                app.font_edit.status = None;
-                app.font_edit.switching = Some(name);
-            }
-            Err(e) => status(app, Err(e)),
-        }
-    }
-    let (can_undo, can_redo) = app.font_edit.open.as_ref().map_or((false, false), |o| (o.can_undo(), o.can_redo()));
-    ui.same_line();
-    let undo = ToolItem::new(Mark::Font(icon::UNDO), "font-undo", "Undo").off((!can_undo).then_some("Nothing to undo"));
-    if controls::icon_tool(ui, &undo)
-        && let Some(o) = app.font_edit.open.as_mut()
-    {
-        let r = o.step(false).map(|l| format!("undid {l}")).ok_or_else(|| "nothing to undo".to_owned());
-        status(app, r);
-    }
-    ui.same_line_with_spacing(0.0, theme::SEGMENT_GAP);
-    let redo = ToolItem::new(Mark::Font(icon::REDO), "font-redo", "Redo").off((!can_redo).then_some("Nothing to redo"));
-    if controls::icon_tool(ui, &redo)
-        && let Some(o) = app.font_edit.open.as_mut()
-    {
-        let r = o.step(true).map(|l| format!("redid {l}")).ok_or_else(|| "nothing to redo".to_owned());
-        status(app, r);
-    }
-    if let Some(o) = &app.font_edit.open {
-        let f = o.font();
-        let h = &f.header;
-        ui.text_disabled(format!(
-            "ascent {}  descent {}  leading {}  ·  {} records, {} drawn units  ·  {} kerning pairs",
-            h.ascent,
-            h.descent,
-            h.leading,
-            h.glyph_count,
-            o.rows.len(),
-            h.kerning.len(),
-        ));
-        if o.unsaved() {
-            ui.same_line();
-            controls::mark_badge(ui, Mark::Font(icon::PENCIL_RULER), "Unsaved", theme::ACCENT);
-        }
-    }
-    match &app.font_edit.status {
-        Some(Ok(s)) => ui.text_disabled(s),
-        Some(Err(e)) => crate::ui::message::line(ui, "font_edit-1", &e, theme::ERROR),
+        Some(i) => app.font_step(i == 3),
         None => {}
     }
 }
 
-fn grid(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) {
-    theme::section(ui, "Glyphs");
-    let Some(open) = &app.font_edit.open else { return };
-    let pages = open.rows.len().div_ceil(PAGE).max(1);
+/// The last command's outcome: a failure as a band with its cause, a done
+/// step as a dim line.
+fn status(ui: &Ui, app: &mut App) {
+    match &app.font_edit.status {
+        Some(Err(e)) => {
+            let e = e.clone();
+            if controls::view_state(ui, ViewState::Failed, "That did not go through", &e, Some(("Dismiss", "font-status-dismiss"))) {
+                app.font_edit.status = None;
+            }
+        }
+        Some(Ok(s)) => controls::note(ui, s, None),
+        None => {}
+    }
+}
+
+/// Whether the row `name` of the fonts listed from `origin` is the open
+/// font: the same file of the same source. A font of the same name from
+/// another source is another font, and a pick opens it.
+fn is_open_row(open: Option<(&str, &Origin)>, origin: Option<&Origin>, name: &str) -> bool {
+    open.is_some_and(|(n, o)| n.eq_ignore_ascii_case(name) && origin == Some(o))
+}
+
+/// The origin's fonts, each with the `font_table.txt` lines that name it.
+/// A pick opens through the one unsaved-edits list. While the open font is
+/// another source's (the open source moved), a line above the list says
+/// whose it is: the header, the glyphs and Save stay that font's until a
+/// pick opens one of these.
+fn font_list(ui: &Ui, app: &mut App) {
+    let Ok(list) = &app.font_edit.list else { return };
+    let open = app.font_edit.open.as_ref().map(|o| (o.name.clone(), o.origin.clone()));
+    let open_ref = open.as_ref().map(|(n, o)| (n.as_str(), o));
+    if let Some((name, from)) = open_ref
+        && app.font_edit.origin.as_ref() != Some(from)
+    {
+        controls::note(ui, &format!("Open: {name} from {}, not this folder", from.path().display()), Some(theme::WARN));
+    }
+    let mut pick = None;
+    for f in list {
+        let slots = if f.slots.is_empty() {
+            String::new()
+        } else {
+            format!("  \u{b7} font {}", f.slots.iter().map(usize::to_string).collect::<Vec<_>>().join(", "))
+        };
+        let selected = is_open_row(open_ref, app.font_edit.origin.as_ref(), &f.name);
+        if controls::list_row(ui, &format!("{}{slots}###font-row-{}", f.name, f.name), selected) && !selected {
+            pick = Some(f.name.clone());
+        }
+        if ui.is_item_hovered() {
+            let table = if f.slots.is_empty() { " \u{b7} no font_table.txt line" } else { "" };
+            ui.set_item_tooltip(format!("{} \u{b7} {} bytes{table}", f.name, f.bytes));
+        }
+    }
+    if let Some(name) = pick {
+        app.dispatch(Action::OpenFont(name));
+    }
+}
+
+/// Everything under the header beside the list: the grid and the glyph
+/// side by side when the pane is wide enough, one over the other when it
+/// is not; then the sections.
+fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) {
+    if app.font_edit.open.is_none() {
+        controls::view_state(
+            ui,
+            ViewState::Empty,
+            "No font open",
+            "Pick a font in the list to edit its glyphs, metrics and kerning.",
+            None,
+        );
+        return;
+    }
+    let [x0, y0] = ui.cursor_screen_pos();
+    let avail = ui.content_region_avail()[0].max(1.0);
+    let wide = avail >= GRID_W + SIDE_GAP + GLYPH_MIN_W;
+    glyphs(ui, app, gpu, pictures, if wide { GRID_W } else { avail });
+    if wide {
+        let grid_bottom = ui.cursor_screen_pos()[1];
+        // The glyph column: every line of it starts at its left edge.
+        ui.set_cursor_screen_pos([x0, y0]);
+        ui.indent_by(GRID_W + SIDE_GAP);
+        glyph(ui, app, avail - GRID_W - SIDE_GAP);
+        metrics(ui, app);
+        ui.unindent_by(GRID_W + SIDE_GAP);
+        let bottom = ui.cursor_screen_pos()[1].max(grid_bottom);
+        ui.set_cursor_screen_pos([x0, bottom]);
+    } else {
+        glyph(ui, app, avail);
+        metrics(ui, app);
+    }
+    sample(ui, app, gpu, pictures);
+    facts(ui, app);
+    kerning(ui, app);
+    import(ui, app);
+    output(ui, app);
+}
+
+/// Grid cells across in `width` points, from [`MIN_COLS`] to [`MAX_COLS`].
+fn grid_cols(width: f32) -> u32 {
+    if !width.is_finite() {
+        return MIN_COLS;
+    }
+    (((width + CELL_GAP) / (CELL + CELL_GAP)).floor().max(0.0) as u32).clamp(MIN_COLS, MAX_COLS)
+}
+
+/// The glyph grid: the search over it, its pages, and the cells `width`
+/// points across at most.
+fn glyphs(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, width: f32) {
+    let total = app.font_edit.open.as_ref().map_or(0, |o| o.rows.len());
+    if !controls::page_section(ui, "font-glyphs", "Glyphs", Some(total), true) {
+        return;
+    }
+    if theme::search(ui, "font-glyph-search", "Search: A-Z, U+0041, 0x41", &mut app.font_edit.query, width) {
+        app.font_edit.page = 0;
+    }
+    let found = match &app.font_edit.open {
+        Some(o) => search_units(&o.rows, &app.font_edit.query),
+        None => return,
+    };
+    if found.is_empty() {
+        let query = app.font_edit.query.trim().to_owned();
+        if query.is_empty() {
+            controls::view_state(
+                ui,
+                ViewState::Empty,
+                "This font draws no glyphs",
+                "Import some from a TTF or OTF under Import and italic.",
+                None,
+            );
+        } else if controls::view_state(
+            ui,
+            ViewState::NoMatches,
+            &format!("No glyphs match \u{201c}{query}\u{201d}"),
+            "Try a range such as A-Z, a character, or a code such as U+0041.",
+            Some(("Clear search", "font-search-clear")),
+        ) {
+            app.font_edit.query.clear();
+        }
+        return;
+    }
+    let cols = grid_cols(width);
+    let pages = found.len().div_ceil(PAGE).max(1);
     let page = app.font_edit.page.min(pages - 1);
-    let units: Vec<u16> = open.rows.iter().skip(page * PAGE).take(PAGE).map(|r| r.unit).collect();
+    let units: Vec<u16> = found.iter().skip(page * PAGE).take(PAGE).copied().collect();
+    let Some(open) = &app.font_edit.open else { return };
     let line = (i32::from(open.font().header.ascent) + i32::from(open.font().header.descent)).clamp(8, 64) as u32 + 2;
-    let key = (open.rev, page);
+    let key = (open.rev, cols, units.clone());
     let pic = match &app.font_edit.sheet {
         Some((k, p)) if *k == key => p.clone(),
         _ => {
-            let p = Arc::new(open.sheet(&units, line, COLS));
+            let p = Arc::new(open.sheet(&units, line, cols));
             app.font_edit.sheet = Some((key, p.clone()));
             p
         }
@@ -175,15 +354,19 @@ fn grid(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) {
             app.font_edit.page = page + 1;
         }
         ui.same_line();
+        ui.align_text_to_frame_padding();
         ui.text_disabled(format!("page {} of {pages}", page + 1));
+    }
+    if found.len() < total {
+        controls::note(ui, &format!("{} of {total} glyphs", found.len()), None);
     }
     let tex = pictures.picture(gpu, "font-sheet", &pic);
     let dl = ui.get_window_draw_list();
     let (pw, ph) = (pic.width as f32, pic.height as f32);
     let mut clicked = None;
     for (i, u) in units.iter().enumerate() {
-        if i as u32 % COLS != 0 {
-            ui.same_line_with_spacing(0.0, 2.0);
+        if i as u32 % cols != 0 {
+            ui.same_line_with_spacing(0.0, CELL_GAP);
         }
         let p = ui.cursor_screen_pos();
         let q = [p[0] + CELL, p[1] + CELL];
@@ -194,7 +377,7 @@ fn grid(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) {
         let fill = if selected { theme::RULE_STRONG } else { theme::INPUT };
         dl.add_rect(p, q, fill).filled(true).build();
         if let Some(tex) = tex {
-            let (cx, cy) = ((i as u32 % COLS) * line, (i as u32 / COLS) * line);
+            let (cx, cy) = ((i as u32 % cols) * line, (i as u32 / cols) * line);
             let uv0 = [cx as f32 / pw, cy as f32 / ph];
             let uv1 = [(cx + line) as f32 / pw, (cy + line) as f32 / ph];
             dl.add_image(tex, p, q, uv0, uv1, theme::IMAGE);
@@ -218,9 +401,18 @@ fn drag_steps(delta: f32, zoom: f32) -> i32 {
     if delta.is_finite() && zoom > 0.0 { (delta / zoom).round() as i32 } else { 0 }
 }
 
+/// The canvas's zoom for a box `box_w` pixels wide in `room` points: as
+/// large as fits, from [`ZOOM_MIN`] to [`ZOOM_MAX`], whole points a pixel.
+fn canvas_zoom(room: f32, box_w: u32) -> f32 {
+    if !room.is_finite() {
+        return ZOOM_MIN;
+    }
+    (room / box_w.max(1) as f32).floor().clamp(ZOOM_MIN, ZOOM_MAX)
+}
+
 /// A canvas handle: a strip over a guide line that is dragged along one
 /// axis. The whole pixels moved so far, and whether the drag just ended.
-fn grip(ui: &Ui, id: &str, at: [f32; 2], size: [f32; 2], across_x: bool) -> (i32, bool) {
+fn grip(ui: &Ui, id: &str, at: [f32; 2], size: [f32; 2], across_x: bool, zoom: f32) -> (i32, bool) {
     ui.set_cursor_screen_pos(at);
     ui.invisible_button(id, size);
     let (active, ended) = (ui.is_item_active(), ui.is_item_deactivated());
@@ -231,33 +423,49 @@ fn grip(ui: &Ui, id: &str, at: [f32; 2], size: [f32; 2], across_x: bool) -> (i32
         return (0, false);
     }
     let d = ui.mouse_drag_delta(MouseButton::Left);
-    (drag_steps(d[usize::from(!across_x)], ZOOM), ended)
+    (drag_steps(d[usize::from(!across_x)], zoom), ended)
 }
 
-/// The selected glyph: its pixels on a zoomed canvas, painted by the brush
-/// (left paints, right erases), and its three metrics as guide lines on the
-/// canvas: drag the baseline for the glyph's height above it, the origin
-/// line for the bearing from the pen, the pen line for the advance. One
-/// undo step per drag.
-fn glyph(ui: &Ui, app: &mut App) {
+/// The selected glyph, large: its pixels on a canvas as wide as `room`
+/// allows, painted by the brush (left paints, right erases), and its three
+/// metrics as guide lines: drag the baseline for the glyph's height above
+/// it, the origin line for the bearing from the pen, the pen line for the
+/// advance. One undo step per drag.
+fn glyph(ui: &Ui, app: &mut App, room: f32) {
     let Some(unit) = app.font_edit.unit else {
-        ui.text_disabled("Click a glyph to edit its pixels and metrics.");
+        controls::view_state(
+            ui,
+            ViewState::Empty,
+            "No glyph selected",
+            "Click a glyph in the grid to paint it and set its metrics.",
+            None,
+        );
         return;
     };
-    theme::section(ui, label(unit));
-    let size = {
+    if !controls::page_section(ui, "font-glyph", &label(unit), None, true) {
+        return;
+    }
+    let (box_w, box_h) = {
         let Some(p) = app.font_edit.painting() else {
-            ui.text_disabled("This glyph does not open: see the status line.");
+            controls::view_state(
+                ui,
+                ViewState::Failed,
+                "This glyph does not open",
+                "Its record does not read. Pick another glyph, or import this unit from a TTF.",
+                None,
+            );
             return;
         };
-        [p.bx.width as f32 * ZOOM, p.bx.height as f32 * ZOOM]
+        (p.bx.width, p.bx.height)
     };
+    let zoom = canvas_zoom(room, box_w);
+    let size = [box_w as f32 * zoom, box_h as f32 * zoom];
     let origin = ui.cursor_screen_pos();
     ui.invisible_button("##font-glyph-well", size);
     let (hovered, active) = (ui.is_item_hovered(), ui.is_item_active());
     let mouse = ui.io().mouse_pos();
-    let at = [(mouse[0] - origin[0]) / ZOOM, (mouse[1] - origin[1]) / ZOOM];
-    let inside = at[0] >= 0.0 && at[1] >= 0.0 && at[0] < size[0] / ZOOM && at[1] < size[1] / ZOOM;
+    let at = [(mouse[0] - origin[0]) / zoom, (mouse[1] - origin[1]) / zoom];
+    let inside = at[0] >= 0.0 && at[1] >= 0.0 && at[0] < box_w as f32 && at[1] < box_h as f32;
     let left = active && ui.is_mouse_down(MouseButton::Left);
     let right = hovered && ui.is_mouse_down(MouseButton::Right);
     let mut brush = app.font_edit.brush.clone();
@@ -272,12 +480,12 @@ fn glyph(ui: &Ui, app: &mut App) {
     let Some((bx_left, bx_top, bx_pen)) = app.font_edit.painting.as_ref().map(|p| (p.bx.left, p.bx.top, p.bx.pen)) else {
         return;
     };
-    let base = origin[1] + (-bx_top) as f32 * ZOOM;
-    let home = origin[0] + (-bx_left) as f32 * ZOOM;
-    let pen = origin[0] + (bx_pen - bx_left) as f32 * ZOOM;
-    let (d_base, base_done) = grip(ui, "##font-grip-base", [origin[0], base - GRIP * 0.5], [size[0], GRIP], false);
-    let (d_home, home_done) = grip(ui, "##font-grip-origin", [home - GRIP * 0.5, origin[1]], [GRIP, size[1]], true);
-    let (d_pen, pen_done) = grip(ui, "##font-grip-pen", [pen - GRIP * 0.5, origin[1]], [GRIP, size[1]], true);
+    let base = origin[1] + (-bx_top) as f32 * zoom;
+    let home = origin[0] + (-bx_left) as f32 * zoom;
+    let pen = origin[0] + (bx_pen - bx_left) as f32 * zoom;
+    let (d_base, base_done) = grip(ui, "##font-grip-base", [origin[0], base - GRIP * 0.5], [size[0], GRIP], false, zoom);
+    let (d_home, home_done) = grip(ui, "##font-grip-origin", [home - GRIP * 0.5, origin[1]], [GRIP, size[1]], true, zoom);
+    let (d_pen, pen_done) = grip(ui, "##font-grip-pen", [pen - GRIP * 0.5, origin[1]], [GRIP, size[1]], true, zoom);
     ui.set_cursor_screen_pos([origin[0], origin[1] + size[1]]);
     let dragging = d_base != 0 || d_home != 0 || d_pen != 0;
     if let Some(p) = app.font_edit.painting.as_ref() {
@@ -291,19 +499,19 @@ fn glyph(ui: &Ui, app: &mut App) {
                 }
                 let a = f32::from(c[3]) / 255.0;
                 let col = [f32::from(c[0]) / 255.0, f32::from(c[1]) / 255.0, f32::from(c[2]) / 255.0, a];
-                let p0 = [origin[0] + x as f32 * ZOOM, origin[1] + y as f32 * ZOOM];
-                dl.add_rect(p0, [p0[0] + ZOOM, p0[1] + ZOOM], col).filled(true).build();
+                let p0 = [origin[0] + x as f32 * zoom, origin[1] + y as f32 * zoom];
+                dl.add_rect(p0, [p0[0] + zoom, p0[1] + zoom], col).filled(true).build();
             }
         }
         // The baseline, the origin and the pen (where the next glyph
         // starts), each where a drag in progress puts it.
-        let (by, hx, px) = (base + d_base as f32 * ZOOM, home + d_home as f32 * ZOOM, pen + d_pen as f32 * ZOOM);
-        let hot = |d: i32| if d != 0 { theme::TEXT } else { theme::ACCENT };
-        dl.add_line([origin[0], by], [origin[0] + size[0], by], hot(d_base)).build();
-        dl.add_line([hx, origin[1]], [hx, origin[1] + size[1]], if d_home != 0 { theme::TEXT } else { theme::RULE_STRONG }).build();
-        dl.add_line([px, origin[1]], [px, origin[1] + size[1]], if d_pen != 0 { theme::TEXT } else { theme::RULE_STRONG }).build();
+        let (by, hx, px) = (base + d_base as f32 * zoom, home + d_home as f32 * zoom, pen + d_pen as f32 * zoom);
+        let hot = |d: i32, rest: [f32; 4]| if d != 0 { theme::TEXT } else { rest };
+        dl.add_line([origin[0], by], [origin[0] + size[0], by], hot(d_base, theme::ACCENT)).build();
+        dl.add_line([hx, origin[1]], [hx, origin[1] + size[1]], hot(d_home, theme::RULE_STRONG)).build();
+        dl.add_line([px, origin[1]], [px, origin[1] + size[1]], hot(d_pen, theme::RULE_STRONG)).build();
         if hovered && inside && !dragging {
-            dl.add_circle(mouse, (brush.size * ZOOM / 2.0).max(2.0), theme::TEXT).build();
+            dl.add_circle(mouse, (brush.size * zoom / 2.0).max(2.0), theme::TEXT).build();
         }
     }
     if dragging {
@@ -317,33 +525,30 @@ fn glyph(ui: &Ui, app: &mut App) {
     let painting = app.font_edit.painting.as_ref().is_some_and(|p| p.stroke.is_some());
     if painting && !ui.is_mouse_down(MouseButton::Left) && !ui.is_mouse_down(MouseButton::Right) {
         let r = app.font_edit.end_stroke().map(|()| format!("{} painted", label(unit)));
-        status(app, r);
+        set_status(app, r);
     }
     // A finished drag is one metrics edit.
-    if (base_done || home_done || pen_done) && (d_base != 0 || d_home != 0 || d_pen != 0) {
-        if let Some(open) = app.font_edit.open.as_mut() {
-            let f = open.font();
-            if let Ok(r) = f.record(f.glyph_index(unit)) {
-                let (adv, x, y) = (i32::from(r.advance), i32::from(r.x_offset), i32::from(r.y_offset));
-                let (a, x, y) = moved_metrics(adv, x, y, d_pen, d_home, d_base);
-                let r = open.set_metrics(unit, a, x, y).map(|()| format!("{} metrics", label(unit)));
-                status(app, r);
-            }
+    if (base_done || home_done || pen_done) && dragging
+        && let Some(open) = app.font_edit.open.as_mut()
+    {
+        let f = open.font();
+        if let Ok(r) = f.record(f.glyph_index(unit)) {
+            let (adv, x, y) = (i32::from(r.advance), i32::from(r.x_offset), i32::from(r.y_offset));
+            let (a, x, y) = moved_metrics(adv, x, y, d_pen, d_home, d_base);
+            let r = open.set_metrics(unit, a, x, y).map(|()| format!("{} metrics", label(unit)));
+            set_status(app, r);
         }
     }
+    if app.font_edit.open.as_ref().is_some_and(|o| o.glyph_rgba(unit).is_none()) {
+        controls::note(ui, "No pixels yet: paint them here, or import this unit from a TTF.", None);
+    }
+    let column = controls::section_column(ui, &[("Brush", "")]);
     let mut brush_size = app.font_edit.brush.size;
-    let bar = ValueBar { label: "Brush", lo: 0.5, hi: 32.0, decimals: 1, unit: " px" };
-    if controls::value_bar(ui, "font-brush", &mut brush_size, 150.0, bar) && brush_size.is_finite() {
+    let bar = ValueBar { label: "", lo: 0.5, hi: 32.0, decimals: 1, unit: "px" };
+    if controls::value_row(ui, "font-brush", "Brush", &mut brush_size, bar, column) && brush_size.is_finite() {
         app.font_edit.brush.size = brush_size.clamp(0.5, 32.0);
     }
-    ui.same_line();
-    ui.text_disabled("Left paints, right erases.");
-    ui.text_disabled("Drag the blue line (baseline) or a grey one (origin, pen) to set the metrics.");
-    let Some(open) = &app.font_edit.open else { return };
-    let f = open.font();
-    if let Ok(r) = f.record(f.glyph_index(unit)) {
-        ui.text_disabled(format!("{} by {} pixels, record {}", r.width, r.height, f.glyph_index(unit)));
-    }
+    controls::note(ui, "Left paints, right erases. Drag the blue baseline, or a grey line (origin, pen), to set the metrics.", None);
 }
 
 /// The advance, bearing X and bearing Y a finished drag sets, each `None`
@@ -356,12 +561,101 @@ fn moved_metrics(advance: i32, x: i32, y: i32, pen: i32, home: i32, base: i32) -
     (some(advance, pen), some(x, -home), some(y, base))
 }
 
-fn kerning(ui: &Ui, app: &mut App) {
-    if !theme::fold(ui, "Kerning##font-kerning", false) {
+/// The metrics a form entry sets: each field that differs from the glyph's
+/// value now, as `i16` (`None` for one unchanged or out of range).
+fn entered_metrics(now: [i64; 3], typed: [i64; 3]) -> [Option<i16>; 3] {
+    std::array::from_fn(|i| if typed[i] == now[i] { None } else { i16::try_from(typed[i]).ok() })
+}
+
+/// The selected glyph's metrics form: advance, bearing X and bearing Y as
+/// fields (one undo step when a field is entered), its size and record.
+fn metrics(ui: &Ui, app: &mut App) {
+    let Some(unit) = app.font_edit.unit else { return };
+    let Some(open) = &app.font_edit.open else { return };
+    let (now, size, index) = {
+        let f = open.font();
+        let index = f.glyph_index(unit);
+        let Ok(r) = f.record(index) else { return };
+        ([i64::from(r.advance), i64::from(r.x_offset), i64::from(r.y_offset)], format!("{} by {}", r.width, r.height), index)
+    };
+    if !controls::page_section(ui, "font-metrics", "Metrics", None, true) {
         return;
     }
+    // Record 0 is the space and every unit the font lacks: it has no
+    // pixels to give a record of its own.
+    let shared = index == 0;
+    let names = [("Advance", "px"), ("Bearing X", "px"), ("Bearing Y", "px"), ("Size", "px"), ("Record", "")];
+    let column = controls::section_column(ui, &names);
+    let mut typed = match app.font_edit.metrics_draft {
+        Some((u, v)) if u == unit => v,
+        _ => now,
+    };
+    let (mut changed, mut entered) = (false, false);
+    for (i, (name, unit_name)) in names[..3].iter().enumerate() {
+        controls::field_row(ui, name, unit_name, column, |width| {
+            let _off = ui.begin_disabled_with_cond(shared);
+            let lo = i64::from(i16::MIN);
+            let hi = i64::from(i16::MAX);
+            changed |= theme::number_i64(ui, &format!("font-metric-{i}"), &mut typed[i], width.min(140.0), 0.1, lo, hi);
+            entered |= ui.is_item_deactivated_after_edit();
+        });
+    }
+    if shared {
+        controls::field_note(ui, "This unit draws record 0, which every missing unit shares: paint it first.", column, None);
+    }
+    controls::fact_row(ui, names[3].0, names[3].1, &size, column, None);
+    controls::fact_row(ui, names[4].0, names[4].1, &index.to_string(), column, None);
+    if changed {
+        app.font_edit.metrics_draft = Some((unit, typed));
+    }
+    if entered {
+        app.font_edit.metrics_draft = None;
+        let [a, x, y] = entered_metrics(now, typed);
+        if let Some(open) = app.font_edit.open.as_mut() {
+            let r = open.set_metrics(unit, a, x, y).map(|()| format!("{} metrics", label(unit)));
+            set_status(app, r);
+        }
+    }
+}
+
+/// The font's own facts: its line metrics, records and table lines.
+fn facts(ui: &Ui, app: &App) {
+    let Some(open) = &app.font_edit.open else { return };
+    if !controls::page_section(ui, "font-facts", "Font", None, false) {
+        return;
+    }
+    let f = open.font();
+    let h = &f.header;
+    let slots = match &app.font_edit.list {
+        Ok(l) => l
+            .iter()
+            .find(|l| l.name.eq_ignore_ascii_case(&open.name))
+            .map(|l| l.slots.iter().map(usize::to_string).collect::<Vec<_>>().join(", "))
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "none".to_owned()),
+        Err(_) => "none".to_owned(),
+    };
+    let rows = [
+        ("Ascent", "px", h.ascent.to_string()),
+        ("Descent", "px", h.descent.to_string()),
+        ("Leading", "px", h.leading.to_string()),
+        ("Records", "", h.glyph_count.to_string()),
+        ("Drawn units", "", open.rows.len().to_string()),
+        ("Kerning pairs", "", h.kerning.len().to_string()),
+        ("font_table.txt lines", "", slots),
+    ];
+    let column = controls::section_column(ui, &rows.each_ref().map(|(l, u, _)| (*l, *u)));
+    for (l, u, v) in &rows {
+        controls::fact_row(ui, l, u, v, column, None);
+    }
+}
+
+fn kerning(ui: &Ui, app: &mut App) {
     let Some(open) = &app.font_edit.open else { return };
     let mut pairs: Vec<KernPair> = open.font().header.kerning.clone();
+    if !controls::page_section(ui, "font-kerning", "Kerning", Some(pairs.len()), false) {
+        return;
+    }
     let mut changed = false;
     let mut remove = None;
     // Each pair is its two characters and a bar, as many to a line as fit.
@@ -390,7 +684,7 @@ fn kerning(ui: &Ui, app: &mut App) {
         pairs.remove(i);
         changed = true;
     }
-    ui.text_disabled(format!("{} of 96 pairs; units 1 to 255 only, as the engine kerns", pairs.len()));
+    controls::note(ui, &format!("{} of 96 pairs; units 1 to 255 only, as the engine kerns", pairs.len()), None);
     if let Some(u) = app.font_edit.unit
         && let Ok(first) = u8::try_from(u)
         && first != 0
@@ -402,7 +696,7 @@ fn kerning(ui: &Ui, app: &mut App) {
     }
     if changed && let Some(open) = app.font_edit.open.as_mut() {
         let r = open.set_kerning(&pairs).map(|()| "kerning set".to_owned());
-        status(app, r);
+        set_status(app, r);
     }
 }
 
@@ -410,9 +704,11 @@ fn kerning(ui: &Ui, app: &mut App) {
 const KERN_W: f32 = 28.0 + 6.0 + 110.0 + 2.0 + 26.0;
 
 fn sample(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) {
-    theme::section(ui, "Sample");
+    if !controls::page_section(ui, "font-sample", "Sample", None, true) {
+        return;
+    }
     ui.set_next_item_width(-1.0);
-    ui.input_text("##font-sample", &mut app.font_edit.sample).build();
+    ui.input_text("##font-sample", &mut app.font_edit.sample).hint("Text to lay out").build();
     let scale = app.font_edit.sample_scale.clamp(1, 2);
     if let Some(i) = controls::segmented(ui, &["1x", "2x"], "font-sample-scale", scale as usize - 1) {
         app.font_edit.sample_scale = i as u32 + 1;
@@ -428,7 +724,7 @@ fn sample(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) {
                 Some(p)
             }
             Err(e) => {
-                ui.text_disabled(e);
+                controls::note(ui, &e, Some(theme::ERROR));
                 None
             }
         },
@@ -443,29 +739,38 @@ fn sample(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) {
         dl.add_rect(origin, [origin[0] + size[0], origin[1] + size[1]], theme::INPUT).filled(true).build();
         dl.add_image(tex, origin, [origin[0] + size[0], origin[1] + size[1]], [0.0, 0.0], [1.0, 1.0], theme::IMAGE);
     }
-    ui.text_disabled("Laid out as the game draws it: offsets, kerning and line height; no markup or icons.");
+    controls::note(ui, "Laid out as the game draws it: offsets, kerning and line height; no markup or icons.", None);
 }
 
 fn import(ui: &Ui, app: &mut App) {
-    if !theme::fold(ui, "Import and italic##font-import", false) {
+    if !controls::page_section(ui, "font-import", "Import and italic", None, false) {
         return;
     }
     let fe = &mut app.font_edit;
-    ui.set_next_item_width(-1.0);
-    ui.input_text("TTF or OTF##font-ttf", &mut fe.import_path).build();
-    let bar = ValueBar { label: "Size", lo: 4.0, hi: 64.0, decimals: 0, unit: " px" };
-    controls::value_bar(ui, "font-size", &mut fe.import_size, 150.0, bar);
-    ui.same_line();
-    ui.set_next_item_width(-1.0);
-    ui.input_text("Units##font-range", &mut fe.range).build();
-    ui.text_disabled("all, or A-Z, 0-9, U+0020-U+007E, 0xE000; commas between");
-    let bar = ValueBar { label: "Slant", lo: 0.0, hi: 1.0, decimals: 2, unit: "" };
-    controls::value_bar(ui, "font-slant", &mut fe.slant, 150.0, bar);
-    ui.same_line();
-    ui.text_disabled(format!("Pixels right per pixel up; {} leans as Halo 1's HUD digits do. 0 is upright.", font_edit::SLANT));
+    let names = [("TTF or OTF", ""), ("Size", ""), ("Units", ""), ("Slant", "")];
+    let column = controls::section_column(ui, &names);
+    controls::field_row(ui, names[0].0, names[0].1, column, |width| {
+        ui.set_next_item_width(width);
+        ui.input_text("##font-ttf", &mut fe.import_path).hint("A font file to rasterise").build();
+    });
+    let bar = ValueBar { label: "", lo: 4.0, hi: 64.0, decimals: 0, unit: "px" };
+    controls::value_row(ui, "font-size", names[1].0, &mut fe.import_size, bar, column);
+    controls::field_row(ui, names[2].0, names[2].1, column, |width| {
+        ui.set_next_item_width(width);
+        ui.input_text("##font-range", &mut fe.range).build();
+    });
+    controls::field_note(ui, "all, or A-Z, 0-9, U+0020-U+007E, 0xE000; commas between", column, None);
+    let bar = ValueBar { label: "", lo: 0.0, hi: 1.0, decimals: 2, unit: "" };
+    controls::value_row(ui, "font-slant", names[3].0, &mut fe.slant, bar, column);
+    let slant_note = format!("Pixels right per pixel up; {} leans as Halo 1's HUD digits do. 0 is upright.", font_edit::SLANT);
+    controls::field_note(ui, &slant_note, column, None);
     let path = fe.import_path.trim().to_owned();
     let (size, slant, range) = (fe.import_size, fe.slant, fe.range.clone());
-    if controls::action_off(ui, "Import", "font-import", path.is_empty().then_some("Name a TTF or OTF file")) {
+    let (import, italic) = controls::action_row(ui, column, |row| {
+        (row.action_off("Import", "font-import", path.is_empty().then_some("Name a TTF or OTF file")),
+         row.action_off("Slant these units", "font-italic", None))
+    });
+    if import {
         let r = (|| {
             let open = app.font_edit.open.as_mut().ok_or("no font is open")?;
             let units = parse_units(&range, &open.rows)?;
@@ -473,77 +778,37 @@ fn import(ui: &Ui, app: &mut App) {
             let (done, left) = open.import(&ttf, size, &units, slant)?;
             Ok::<_, String>(format!("{} imported, {} left out", done.len(), left.len()))
         })();
-        status(app, r);
+        set_status(app, r);
     }
-    ui.same_line();
-    if controls::action(ui, "Slant these units", "font-italic") {
+    if italic {
         let r = (|| {
             let open = app.font_edit.open.as_mut().ok_or("no font is open")?;
             let units = parse_units(&range, &open.rows)?;
             let n = open.italic(&units, slant)?;
             Ok::<_, String>(format!("{n} glyphs slanted"))
         })();
-        status(app, r);
+        set_status(app, r);
     }
 }
 
-fn confirm_switch(ui: &Ui, app: &mut App) {
-    const SWITCH: &str = "Unsaved font###font-switch";
+/// Where Save writes. The header's chip and Save read it.
+fn output(ui: &Ui, app: &mut App) {
+    if !controls::page_section(ui, "font-output", "Output", None, true) {
+        return;
+    }
+    let names = [("File", "")];
+    let column = controls::section_column(ui, &names);
     let fe = &mut app.font_edit;
-    let Some(next) = fe.switching.clone() else { return };
-    if !ui.is_popup_open(SWITCH) {
-        ui.open_popup(SWITCH);
-    }
-    let Some(_modal) = controls::auto_dialog(ui, SWITCH, None) else { return };
-    let width = controls::dialog_width(ui, 380.0);
-    let wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + width);
-    let current = fe.open.as_ref().map_or("This font", |font| &font.name);
-    ui.text(format!("Save changes to {current} before opening {next}?"));
-    if let Some(Err(error)) = &fe.status {
-        ui.text_colored(theme::ERROR, error);
-    }
-    drop(wrap);
-    ui.set_next_item_width(width);
-    ui.input_text("##switch-font-file", &mut fe.save_path).hint("Output file").build();
-    let path = fe.save_path.trim();
-    let (cancel, discard, save) = controls::action_group(ui, |row| {
-        (row.ghost("Cancel", "font-switch-cancel"),
-         row.button("Discard and open", theme::ButtonKind::Danger),
-         row.primary_action_off("Save and open", "font-switch-save", path.is_empty().then_some("Enter an output file")))
+    controls::field_row(ui, names[0].0, names[0].1, column, |width| {
+        ui.set_next_item_width(width);
+        ui.input_text("##font-save", &mut fe.save_path).hint("Where Save writes the font").build();
     });
-    if cancel || ui.is_key_pressed(dear_imgui_rs::Key::Escape) {
-        fe.switching = None;
-        ui.close_current_popup();
-    } else if discard || save {
-        if save && let Some(font) = &mut fe.open && let Err(error) = font.save(std::path::Path::new(path)) {
-            fe.status = Some(Err(error));
-            return;
-        }
-        fe.switching = None;
-        fe.status = Some(fe.open_font(&next, discard).map(|()| format!("{next} open")));
-        ui.close_current_popup();
-    }
-}
-
-fn save(ui: &Ui, app: &mut App) {
-    theme::section(ui, "Save");
-    let fe = &mut app.font_edit;
-    if fe.save_path.is_empty()
-        && let Some(o) = &fe.open
-    {
-        fe.save_path = o.saved.as_ref().map(|p| p.display().to_string()).unwrap_or_default();
-    }
-    ui.set_next_item_width(-1.0);
-    ui.input_text("##font-save", &mut fe.save_path).build();
-    let out = fe.save_path.trim().to_owned();
-    if controls::action_off(ui, "Save font", "font-save", out.is_empty().then_some("Name the file to write")) {
-        let r = match app.font_edit.open.as_mut() {
-            Some(o) => o.save(std::path::Path::new(&out)).map(|()| format!("saved {out}")),
-            None => Err("no font is open".into()),
-        };
-        status(app, r);
-    }
-    ui.text_disabled("The game reads fonts from maps/fonts by font_table.txt: put the saved file there in a folder copy of the disc.");
+    controls::field_note(
+        ui,
+        "Never the disc image, never inside a Git checkout. The game reads fonts from maps/fonts by font_table.txt: put the file there in a folder copy of the disc.",
+        column,
+        None,
+    );
 }
 
 #[cfg(test)]
@@ -568,5 +833,43 @@ mod tests {
         assert_eq!(moved_metrics(8, 1, 9, 0, 0, 3), (None, None, Some(12)));
         // A drag out of `i16` sets nothing.
         assert_eq!(moved_metrics(32767, 0, 0, 5, 0, 0), (None, None, None));
+    }
+
+    #[test]
+    fn an_entered_metric_sets_only_what_changed() {
+        assert_eq!(entered_metrics([4, 0, 8], [4, 0, 8]), [None, None, None]);
+        assert_eq!(entered_metrics([4, 0, 8], [6, 0, 7]), [Some(6), None, Some(7)]);
+        assert_eq!(entered_metrics([4, 0, 8], [40_000, 0, 8]), [None, None, None]);
+    }
+
+    #[test]
+    fn the_grid_fits_its_cells_to_the_width() {
+        assert_eq!(grid_cols(GRID_W), MAX_COLS);
+        assert_eq!(grid_cols(GRID_W * 2.0), MAX_COLS);
+        assert_eq!(grid_cols(8.0 * (CELL + CELL_GAP) - CELL_GAP), 8);
+        assert_eq!(grid_cols(10.0), MIN_COLS);
+        assert_eq!(grid_cols(f32::NAN), MIN_COLS);
+    }
+
+    #[test]
+    fn the_canvas_grows_with_its_room() {
+        assert_eq!(canvas_zoom(100.0, 10), 10.0);
+        assert_eq!(canvas_zoom(1000.0, 10), ZOOM_MAX);
+        assert_eq!(canvas_zoom(20.0, 10), ZOOM_MIN);
+        assert_eq!(canvas_zoom(f32::INFINITY, 10), ZOOM_MIN);
+        assert_eq!(canvas_zoom(105.0, 0), ZOOM_MAX);
+    }
+
+    #[test]
+    fn the_open_row_is_the_same_file_of_the_same_source() {
+        use std::path::PathBuf;
+        let a = Origin::Folder(PathBuf::from("/a/fonts"));
+        let b = Origin::Folder(PathBuf::from("/b/fonts"));
+        assert!(is_open_row(Some(("conduit-13", &a)), Some(&a), "Conduit-13"));
+        // The source moved to B: B's font of the same name is another font.
+        assert!(!is_open_row(Some(("conduit-13", &a)), Some(&b), "conduit-13"));
+        assert!(!is_open_row(Some(("conduit-13", &a)), None, "conduit-13"));
+        assert!(!is_open_row(Some(("conduit-13", &a)), Some(&a), "conduit-9"));
+        assert!(!is_open_row(None, Some(&a), "conduit-13"));
     }
 }

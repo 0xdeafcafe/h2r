@@ -774,7 +774,7 @@ impl Cx<'_, '_> {
     }
 
     /// Show element `i`'s bytes in the Bytes lens.
-    fn show_bytes(&mut self, list: &row::List, child: &Arc<Layout>, i: u32) {
+    pub(super) fn show_bytes(&mut self, list: &row::List, child: &Arc<Layout>, i: u32) {
         self.st.bytes = Some(Element {
             tag: self.tag,
             at: list.address + i * child.size,

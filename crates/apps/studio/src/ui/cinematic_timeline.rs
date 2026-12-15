@@ -2,23 +2,25 @@
 //! timeline panel"): a ruler in seconds and ticks with the playhead, then one
 //! row a track (`app::cinematics::timeline::tracks`): Camera (each shot a
 //! block with its point and cut style), one row an actor with its kind's
-//! badge, Dialogue, Sound, Points and Calls, and the pinned props. A
-//! click picks an item for the inspector under it and focuses it; a drag
-//! moves a call (snapping to the other items' edges and the ruler) or a
-//! shot's right edge (its length). Ctrl or Cmd and the wheel zoom about
-//! the pointer; Shift and the wheel, the side wheel or the middle button
-//! pan. The toolbar plays the cutscene in Studio, follows its camera in
-//! the Scene viewport, possesses and records an actor in the paired game,
-//! and opens the main menu's flythrough.
+//! badge, Dialogue, Sound, Points and Calls, and the pinned props. Items
+//! that start at one tick stack, a sub-row each ([`levels`]). A click
+//! picks an item for the inspector under it and focuses it; a drag moves
+//! a call by where it was grabbed (snapping its start to the other items'
+//! edges and the ruler) or a shot's right edge (its length). Ctrl or
+//! Cmd and the wheel zoom about the pointer; Shift and the wheel, the
+//! side wheel or the middle button pan. [`scene_verbs`] opens the main
+//! menu's flythrough and shows the possessed actor and its take; the
+//! page's transport plays, follows and zooms.
 //!
-//! The panel reads `&App` and pushes [`CinematicAction`]s; the geometry
-//! is [`timeline::View`]'s, so the tests read it without a window.
+//! The page (`super::cinematics::document`) reads `&App` and pushes
+//! [`CinematicAction`]s; the geometry is [`timeline::View`]'s, so the
+//! tests read it without a window.
 use dear_imgui_rs::{DrawListMut, Key, MouseButton, MouseCursor, Ui};
 use scenario_edit::{BlockKind, Role};
 
 use crate::app::cinematics::set_piece::edit::CutStyle;
 use crate::app::cinematics::timeline::{self, Item, Kind, Target, Track, View};
-use crate::app::cinematics::{CinematicAction, CinematicsTool, MENU_SCRIPT, Row};
+use crate::app::cinematics::{CinematicAction, CinematicsTool, MENU_SCRIPT};
 use crate::app::{Action, App, Selection};
 use crate::theme;
 
@@ -122,23 +124,43 @@ pub fn badge(kind: &str) -> (&'static str, [f32; 4]) {
     }
 }
 
-/// How tall track `t` is drawn.
-pub fn height(t: &Track) -> f32 {
+/// A further item's sub-row, under a track's first row.
+const STACK: f32 = 18.0;
+
+/// The height of track `t`'s first row.
+fn base(t: &Track) -> f32 {
     if t.kind == Kind::Actor { ACTOR } else { TRACK }
 }
 
-/// The timeline, when the shown cutscene reads as a set piece. `false`
-/// leaves the panel to draw its plain timeline.
-pub fn draw(ui: &Ui, app: &App, actions: &mut Vec<Action>) -> bool {
-    let tool = &app.cinematics;
-    let (Some(row), Some(tracks)) = (tool.row(), app.cinematic_tracks()) else {
-        return false;
-    };
-    pump(ui, tool, actions);
-    toolbar(ui, app, tool, row, actions);
-    canvas(ui, app, &tracks, actions);
-    inspector(ui, app, tool, &tracks, actions);
-    true
+/// Each item's level in its track: how many items before it start at the
+/// same tick. Items that share a tick stack, a sub-row each, so neither
+/// their marks nor their labels draw over each other.
+pub fn levels(t: &Track) -> Vec<usize> {
+    let mut seen: std::collections::HashMap<u32, usize> = std::collections::HashMap::new();
+    t.items
+        .iter()
+        .map(|i| {
+            let n = seen.entry(i.start).or_default();
+            *n += 1;
+            *n - 1
+        })
+        .collect()
+}
+
+/// How tall track `t` is drawn: its first row, and a sub-row for each
+/// level its items stack to.
+pub fn height(t: &Track) -> f32 {
+    let deepest = levels(t).into_iter().max().unwrap_or(0);
+    base(t) + STACK * deepest as f32
+}
+
+/// The `[top, height]` of level `level` of a track drawn from `y` whose
+/// first row is `first` tall.
+pub fn level_row(y: f32, first: f32, level: usize) -> [f32; 2] {
+    match level {
+        0 => [y, first],
+        n => [y + first + STACK * (n - 1) as f32, STACK],
+    }
 }
 
 /// What each frame owes the document: a playing preview moves the
@@ -218,15 +240,21 @@ pub(super) fn canvas(ui: &Ui, app: &App, tracks: &[Track], actions: &mut Vec<Act
         if t.kind == Kind::Camera {
             shot_edges(ui, &dl, tool, &view, x0, y, h, &marks, actions);
         }
+        let (first, stacked) = (base(t), levels(t));
         for (ii, item) in t.items.iter().enumerate() {
-            item_block(ui, &dl, tool, &view, x0, width, [y, h], item, (ti, ii), &marks, actions);
+            let row = level_row(y, first, stacked[ii]);
+            item_block(ui, &dl, tool, &view, x0, width, row, item, (ti, ii), &marks, actions);
         }
         if t.kind == Kind::Actor {
             // Each cue judged alone: a recording the map holds and whose
             // stream reads (its channels edit as curves).
-            for item in t.items.iter().filter(|i| i.end > i.start && curves_ui::item_readable(app, i)) {
+            for (ii, item) in t.items.iter().enumerate() {
+                if item.end <= item.start || !curves_ui::item_readable(app, item) {
+                    continue;
+                }
+                let [ry, rh] = level_row(y, first, stacked[ii]);
                 let (a, z) = (x0 + view.x(item.start as f32), x0 + view.x(item.end as f32));
-                dl.add_line([a, y + h - 3.0], [z.max(a + 4.0), y + h - 3.0], LIVE).thickness(2.0).build();
+                dl.add_line([a, ry + rh - 3.0], [z.max(a + 4.0), ry + rh - 3.0], LIVE).thickness(2.0).build();
             }
         }
         drop(clip);
@@ -285,38 +313,14 @@ pub(super) fn canvas(ui: &Ui, app: &App, tracks: &[Track], actions: &mut Vec<Act
     curves_ui::editor(ui, app, tracks, &geo, actions);
 }
 
-/// Play, follow, snap, zoom, the main menu, and possession.
-fn toolbar(ui: &Ui, app: &App, tool: &CinematicsTool, row: &Row, actions: &mut Vec<Action>) {
-    let playing = tool.preview.is_some();
-    if controls::action(ui, if playing { "Pause" } else { "Preview" }, "tl-preview") {
-        actions.push(Action::Cinematic(CinematicAction::Preview(!playing)));
-    }
-    ui.set_item_tooltip(if row.kind == "continuous" {
-        "Play it here from the playhead, looping as the game loops it"
-    } else {
-        "Play it here from the playhead: the playhead moves in real time"
-    });
-    ui.same_line();
-    let mut follow = tool.follow;
-    if theme::checkbox(ui, "Follow camera##tl-follow", &mut follow) {
-        actions.push(Action::Cinematic(CinematicAction::Follow(follow)));
-    }
-    ui.set_item_tooltip("The Scene viewport looks through the playhead's camera");
-    ui.same_line();
-    let mut snap = tool.view.snap;
-    if theme::checkbox(ui, "Snap##tl-snap", &mut snap) {
-        actions.push(Action::Cinematic(CinematicAction::View(View { snap, ..tool.view })));
-    }
-    ui.set_item_tooltip("Drags land on other items' edges and the ruler's ticks");
-    ui.same_line();
-    if controls::ghost(ui, "Fit", "tl-fit") {
-        // A zero zoom fits on the next frame, at the width there.
-        actions.push(Action::Cinematic(CinematicAction::View(View { zoom: 0.0, pan: 0.0, ..tool.view })));
-    }
-    ui.set_item_tooltip("Show the whole cutscene");
-    ui.same_line();
-    let on_menu = row.name.eq_ignore_ascii_case(MENU_SCRIPT);
-    if !on_menu {
+/// The main menu's flythrough (open it, or on it pin its props) and the
+/// possessed actor and its take, for the page's outline.
+pub(super) fn scene_verbs(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
+    let tool = &app.cinematics;
+    let Some(row) = tool.row() else {
+        return;
+    };
+    if !row.name.eq_ignore_ascii_case(MENU_SCRIPT) {
         if controls::ghost(ui, "Main menu", "tl-menu") {
             actions.push(Action::Cinematic(CinematicAction::OpenMenu));
         }
@@ -331,7 +335,6 @@ fn toolbar(ui: &Ui, app: &App, tool: &CinematicsTool, row: &Row, actions: &mut V
         }
     }
     // Possession and the take.
-    ui.same_line();
     match (&tool.possessed, &tool.take) {
         (Some(p), None) => {
             ui.text_colored(LIVE, format!("\u{2022} {}", p.actor));
@@ -510,7 +513,9 @@ fn item_block(
     let active = ui.is_item_active();
     // Others' edges: the item's own do not snap it.
     let others: Vec<u32> = marks.iter().copied().filter(|&m| m != item.start && m != item.end).collect();
-    let grab = ui.io().mouse_pos()[0] - x0;
+    // Where the drag puts the item's start: its own place moved as far as
+    // the pointer, so the point it was grabbed by stays under the pointer.
+    let grab = view.x(item.start as f32) + ui.mouse_drag_delta_with_threshold(MouseButton::Left, 0.0)[0];
     let moving = item.movable && active && ui.is_mouse_dragging(MouseButton::Left);
     if moving {
         let drop = view.snapped(grab, &others);
@@ -972,6 +977,29 @@ mod tests {
         }
         assert!(zones[0].1 <= zones[1].0, "the runs do not overlap each other");
         assert_eq!(header_zones(false), [(0.0, HEAD - 4.0)], "no arrow: the whole header picks");
+    }
+
+    /// Calls that share a tick (a print, a sleep_until and a sound at 0)
+    /// stack a sub-row each; the row grows to hold them.
+    #[test]
+    fn items_that_share_a_tick_stack_in_sub_rows() {
+        let at = |start: u32| Item { start, end: start, ..item("call", "c") };
+        let t = Track {
+            kind: Kind::Calls,
+            name: "Calls".into(),
+            actor: None,
+            items: vec![at(0), at(0), at(30), at(0), at(30)],
+        };
+        assert_eq!(levels(&t), [0, 1, 0, 2, 1]);
+        assert_eq!(height(&t), TRACK + 2.0 * STACK);
+        assert_eq!(level_row(100.0, TRACK, 0), [100.0, TRACK]);
+        assert_eq!(level_row(100.0, TRACK, 2), [100.0 + TRACK + STACK, STACK]);
+        // Rows never overlap: each starts where the one above ends.
+        let [y1, h1] = level_row(100.0, TRACK, 1);
+        assert_eq!(y1, 100.0 + TRACK);
+        assert_eq!(level_row(100.0, TRACK, 2)[0], y1 + h1);
+        let alone = Track { items: vec![at(0), at(5)], ..t };
+        assert_eq!(height(&alone), TRACK);
     }
 
     #[test]
