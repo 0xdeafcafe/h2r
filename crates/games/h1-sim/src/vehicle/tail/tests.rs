@@ -1,7 +1,7 @@
 //! The common tail and the coast on hand-worked numbers. Bit-for-bit
 //! agreement with Halo 1 is the oracle's (`tests/h1_oracle_vehicle_tail.rs`).
 
-use h1_contract::physics::phys::MassPoint;
+use h1_contract::physics::phys::{MassPoint, PoweredPoint};
 use h1_contract::physics::tail::Suspension;
 
 use super::*;
@@ -200,8 +200,17 @@ fn a_sharp_change_on_the_ground_crashes() {
 #[test]
 fn a_sliding_grounded_point_plays_its_materials_effect() {
     // The first point a hull's (metallic, no powered mass point), the
-    // second a wheel's.
-    let p = phys(vec![point(1, 0.25), MassPoint { powered: 0, ..point(0, 0.25) }]);
+    // second a wheel's (ground friction), the third a lifting point's
+    // (antigravity): no wheel.
+    let mut p = phys(vec![
+        point(1, 0.25),
+        MassPoint { powered: 0, ..point(0, 0.25) },
+        MassPoint { powered: 1, ..point(0, 0.25) },
+    ]);
+    p.powered = vec![
+        PoweredPoint { name: "wheel".into(), flags: 1, antigravity: [0.0; 6] },
+        PoweredPoint { name: "lift".into(), flags: 1 | 1 << 6, antigravity: [0.0; 6] },
+    ];
     let t = TailWords { material_effects: true, ..TailWords::default() };
     // Sliding at 1.25 along (0.6, 0.8), 0.1 into flat stone at z 2.
     let slide = Record {
@@ -217,9 +226,9 @@ fn a_sliding_grounded_point_plays_its_materials_effect() {
     let air = Record { flags: 0, ..slide };
     let still = [0.0; 3];
     let mut events = Vec::new();
-    material_effects(&[slide, slide], &p, still, &t, &mut events);
-    material_effects(&[slow, air], &p, still, &t, &mut events);
-    assert_eq!(events.len(), 2);
+    material_effects(&[slide, slide, slide], &p, still, &t, &mut events);
+    material_effects(&[slow, air, air], &p, still, &t, &mut events);
+    assert_eq!(events.len(), 3);
     let StepEvent::MaterialEffect { material, position, direction, scale, wheel, point: _, .. } = events[0].clone() else {
         panic!("a material effect: {:?}", events[0]);
     };
@@ -234,6 +243,8 @@ fn a_sliding_grounded_point_plays_its_materials_effect() {
     assert_eq!((scale, wheel), (1.0, None), "the hull point rides no powered mass point");
     let StepEvent::MaterialEffect { wheel, .. } = events[1].clone() else { panic!() };
     assert_eq!(wheel, Some(0), "the first wheel");
+    let StepEvent::MaterialEffect { wheel, .. } = events[2].clone() else { panic!() };
+    assert_eq!(wheel, None, "a lifting point is no wheel");
 
     // The slide across the forward and the vehicle's speed, per second.
     events.clear();

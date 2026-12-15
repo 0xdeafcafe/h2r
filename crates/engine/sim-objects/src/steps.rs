@@ -398,6 +398,11 @@ pub struct Control {
     /// the end of a `recording_play_and_hover` call). Its own type physics
     /// skips while it is set.
     pub hover: bool,
+    /// The driver's and the gunner's seat power, 0 to 1
+    /// (`vehicle::seat_power`): Halo 2's ramped power for a powered seat,
+    /// else 1 while the seat is held and 0 while it is empty. An empty
+    /// vehicle's is 0.
+    pub power: [f32; 2],
 }
 
 /// The level's structure as a step may query it: the active structure's

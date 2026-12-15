@@ -396,8 +396,10 @@ pub fn tick(
             facing: control.facing,
             throttle: [control.throttle[0], control.throttle[1]],
             // The driver's and gunner's power (object `+0x2e8`, `+0x2ec`):
-            // Halo 2's unit carries no such words; full power.
-            power: [1.0, 1.0],
+            // the host's seat power, 0 for an empty seat, so an empty
+            // flier or hover vehicle has no lift, thrust or torque and
+            // rests on its points as Halo 1's does.
+            power: control.power,
             ai: control.ai,
         },
         attached: head.attached,
