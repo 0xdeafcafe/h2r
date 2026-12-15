@@ -302,7 +302,7 @@ chips whose menu inserts, copies, pastes, moves and deletes
 | A page's sections | Icon tabs; each shows its name when the row has room for all of them, else the current one only (the others carry theirs as a tooltip), with the accent underline | `icon_tabs` |
 | A boolean | Icon toggle, or a switch where it needs its words | `icon_toggle`, `switch` |
 | A small enum | Text segments, or tiles where the choice has a look | `theme::segmented`, `thumbnail_grid` |
-| A length, strength or ratio | A bar: the fill is the value, the short label sits inside | `value_bar`, `count_bar` |
+| A length, strength or ratio | A bar: the fill is the value, the short label sits inside, the number in the text colour in its own well at the right, which the fill never runs under. A native slider carries no text on its thumb either: `theme::slider_f32` puts its value in the same well | `value_bar`, `count_bar` |
 | An angle | A dial: a compass for a heading, a knob over 270 degrees otherwise | `dial` |
 | A direction | A ball seen from above: zenith in the middle, horizon on the rim | `direction_ball` |
 | A range | One bar, two handles | `range_bar` |

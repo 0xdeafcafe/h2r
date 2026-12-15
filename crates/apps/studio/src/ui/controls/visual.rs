@@ -388,8 +388,9 @@ pub fn icon_tabs(ui: &Ui, id: &str, tabs: &[(Mark, &str)], selected: usize) -> O
 }
 
 /// A value set by dragging its bar (`theme::value_bar`): the fill is the
-/// value, the label sits inside, the number shows on hover or drag, and a
-/// double-click types one.
+/// value, the label sits inside, the number shows in the text colour in its
+/// own well at the right (the fill never runs under it), and a double-click
+/// types one.
 pub fn value_bar(ui: &Ui, id: &str, v: &mut f32, width: f32, bar: ValueBar<'_>) -> bool {
     theme::value_bar(ui, id, v, width, bar)
 }
