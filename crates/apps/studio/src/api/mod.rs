@@ -154,6 +154,7 @@ pub(crate) mod sound_edit;
 mod pixels;
 pub(crate) mod sound_measure;
 mod tag_fields;
+mod tag_draft;
 mod tag_io;
 mod tag_names;
 mod tag_search;

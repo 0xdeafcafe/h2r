@@ -486,3 +486,31 @@ group weap 0x10
         ::tags::registry::Registry::build(&schema, &defs)
     })
 }
+
+/// The API's account and Save of one tag: tag.changes counts what the
+/// write chip counts, tag.save answers the verified receipt, and the
+/// change is then a saved row held by the package's patch.
+#[test]
+fn tag_changes_and_tag_save_over_the_api() {
+    let t = Temp::new("edit-api-save");
+    let mut app = open(&t, true);
+    let mut api = Api::new();
+    let tag = weap_ref(&app);
+    api_set_speed(&mut app, 4.0).unwrap();
+    let v = call(&mut api, &mut app, m::TAG_CHANGES, json!({"tag": tag}));
+    assert_eq!(v["unsaved"], 1, "{v}");
+    assert_eq!(v["changes"][0]["path"], "speed");
+    assert_eq!(v["changes"][0]["state"], "unsaved");
+    let o = call(&mut api, &mut app, m::TAG_OWNERS, json!({"tag": tag, "path": "speed"}));
+    assert_eq!(o["owners"], json!([tag]));
+    assert_eq!(o["shared"], false);
+
+    let r = call(&mut api, &mut app, m::TAG_SAVE, json!({"tag": tag, "reach": "all"}));
+    assert_eq!((r["applied"].clone(), r["clean"].clone()), (json!(1), json!(true)), "{r}");
+    assert_eq!(r["package"], "mine");
+    assert_eq!(r["reach"], "every map");
+    let v = call(&mut api, &mut app, m::TAG_CHANGES, json!({"tag": tag, "state": "saved"}));
+    assert_eq!(v["unsaved"], 0, "{v}");
+    assert_eq!(v["changes"][0]["patch"], "p-0001");
+    assert_eq!(v["changes"][0]["package"], "mine");
+}
