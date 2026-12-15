@@ -94,10 +94,9 @@ pub fn tree(
     if super::controls::picker(ui, "New screen tag", "new-screen-tag") {
         super::new_tag::open(app, crate::app::assets::NewTagScope::Screens);
     }
-    ui.set_next_item_width(-1.0);
-    ui.input_text("##ui-filter", &mut st.filter)
-        .hint(format!("{} Filter screens", icon::SEARCH))
-        .build();
+    // The shared search box: its x clears the filter (the pick stays).
+    let width = ui.content_region_avail()[0];
+    theme::search(ui, "##ui-filter", "Filter screens", &mut st.filter, width);
     let filter = st.filter.to_ascii_lowercase();
     let shown = |name: &str| filter.is_empty() || name.to_ascii_lowercase().contains(&filter);
     let mut cx = Cx {
@@ -633,5 +632,16 @@ mod tests {
         assert_eq!(pad_key_width(190.0, 56.0, 6.0), 59.0);
         // Narrower than one key: the key keeps its width, cut to the row.
         assert_eq!(pad_key_width(40.0, 56.0, 6.0), 40.0);
+    }
+
+    /// The screen filter is the shared search box, with its clear x, as
+    /// Game content's is (the blind review's finding 50): no bare
+    /// input of its own.
+    #[test]
+    fn the_screen_filter_is_the_shared_search_box() {
+        let src = include_str!("ui_screens.rs");
+        let tree = &src[src.find("pub fn tree(").unwrap()..src.find("fn root_node(").unwrap()];
+        assert!(tree.contains("theme::search(ui, \"##ui-filter\""), "{tree}");
+        assert!(!tree.contains("input_text("), "{tree}");
     }
 }
