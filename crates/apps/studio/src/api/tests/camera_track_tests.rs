@@ -254,6 +254,39 @@ fn select_and_scrub_share_the_editors_state() {
     assert_eq!(v["open"], Value::Null);
 }
 
+/// The World gizmo's drag is the shared camera keys' (`viewport::camera_keys`):
+/// however many frames it moves, one undo step, written when it ends.
+#[test]
+fn the_shared_camera_keys_drag_is_one_undo_step_of_the_track() {
+    use crate::app::camera_keys::CameraKeys;
+    use crate::viewport::camera_track::TrackKey;
+    use crate::viewport::cinematics::matrix;
+    let (_t, mut app, mut api) = setup("ct-keys");
+    call(
+        &mut api,
+        &mut app,
+        m::CAMERA_TRACK_SELECT,
+        json!({"track": ITEM, "point": 3, "anchor": {"position": [10.0, 0.0, 0.0], "yaw": 0.0}}),
+    );
+    let anchor = track::Anchor { position: [10.0, 0.0, 0.0], yaw: 0.0 };
+    let point = track::with(|e| e.track.points[3].clone());
+    let key = TrackKey { anchor, point, index: 3 };
+    for to in [[8.0, 0.0, 2.0], [7.5, 0.0, 2.5]] {
+        key.drag(&mut app, &matrix(to, [0.0; 3]));
+        assert!(key.dragging(&app));
+    }
+    key.end(&mut app);
+    assert!(!key.dragging(&app) && !app.camera_track_in_gesture());
+    let v = call(&mut api, &mut app, m::CAMERA_TRACK_READ, json!({}));
+    assert_eq!(v["points"][3]["position"], json!([-2.5f32, 0.0, 2.5f32]));
+    assert_eq!((v["editor"]["undo"].clone(), v["editor"]["redo"].clone()), (json!(1), json!(0)));
+    // The one step takes the whole drag back.
+    app.camera_track_step(true);
+    let v = call(&mut api, &mut app, m::CAMERA_TRACK_READ, json!({}));
+    assert_eq!(v["points"][3]["position"], json!(key.point.position));
+    assert_eq!((v["editor"]["undo"].clone(), v["editor"]["redo"].clone()), (json!(0), json!(1)));
+}
+
 #[test]
 fn a_map_or_repository_track_is_read_only_here() {
     let (_t, mut app, mut api) = setup("ct-readonly");
