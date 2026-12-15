@@ -46,7 +46,7 @@ Use `controls::action_off` for a disabled command with a reason.
 | `controls::auto_dialog` | A form that sizes to its contents and manages its own edits and close logic | Edit target, new map, field pickers, lightmaps |
 | `controls::field_column` and `field_row` | Measure labels and units together. Stack the value underneath if it would be narrower than 120 pt. A data view uses `section_column` ([Data views](#data-views)) | Exposure, Play setup |
 | `controls::action_group` | Wrap before an item crosses the edge. Use the button methods for commands and `item` for a measured chip, menu or switch. Pass its width without the gap | Key tools, Forge, Game setup, command preview |
-| `controls::list_row` and `ListRow` | Give a choice one full-width hit area. Use `keep_open` for a picker with a separate Apply step | History, Play setup, Physics, Forge |
+| `controls::list_row` and `ListRow` | Give a choice one full-width hit area, its label `row_inset` (the control inset, 8 or 6) in from the fill on every state and on the row's centre line. Use `keep_open` for a picker with a separate Apply step | History, Play setup, Physics, Forge |
 | `controls::option_row` | Size a menu or combo option from its text. Keep the full ID and the list row pitch at either density | Rules, Play, models, voices and VR |
 | `controls::list_heading_space` | Reserve one row in a scrolling list for a heading with custom paint | Cmd+K sections |
 | `theme::group_header` and `controls::section_tabs` | Separate a group of controls or switch inspector pages | Pose channels, Environment |
@@ -328,7 +328,7 @@ chips whose menu inserts, copies, pastes, moves and deletes
 | One of many like things (a BSP's clusters) | A grid of cells: its short name over a 4 pt bar of its size against the biggest, a caption over the grid naming what the bars measure, the cells spread evenly over their rows so none is stranded alone. Click goes there, hover shows it in the World | `size_cell`, `size_share` |
 | A kind or state | A filled badge: glyph and one word, for a selection or an exceptional state | `mark_badge` |
 | A passive count or fact (`39 built-in`) | An outlined badge in the dim ink, no fill, so it never outweighs a control beside it; a row of them wraps each whole | `count_badge` |
-| A type or source in a header | An outlined caption chip, as the write chip is outlined | `theme::badge` |
+| A type or source in a header | An outlined caption chip, as the write chip is outlined. On a line of controls it centres on their text line | `theme::badge` |
 
 ```
  icon_modes   icon_toolbar (groups, hairline between)      mark_badge
