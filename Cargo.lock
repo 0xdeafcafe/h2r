@@ -1033,6 +1033,7 @@ dependencies = [
  "h1-map",
  "host-dirs",
  "input",
+ "level-store",
  "live-proto",
  "map",
  "pathfind",
