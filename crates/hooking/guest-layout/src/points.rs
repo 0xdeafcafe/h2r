@@ -1030,6 +1030,18 @@ points! { ALL;
     UNIT_IMPORT_ANIMATION_RATIO @ 0x001c_6e30: [fn(record: esi) -> xmm0 ret 0], Hot; "docs/engine/sim-objects/object-update.md";
     /// The `vehi` level's function import (slot `+4c`).
     VEHICLE_FUNCTION_IMPORT @ 0x000f_6d10: [fn(object: stack 0, name: stack 1, value: stack 2, active: stack 3) -> al ret 16], Hot; "docs/engine/sim-objects/object-update.md";
+    /// A vehicle import helper: 0 while body `+384` is zero; else 1 when that count of ticks is under `[45dbbc]` seconds or body `+148` bit 1 is set.
+    VEHICLE_IMPORT_HOLD @ 0x000f_5d70: [fn(vehicle: eax) -> eax ret 0], Hot; "docs/engine/sim-objects/object-update.md";
+    /// Whether the unit's state `state` is set: 0 or 1.
+    UNIT_STATE_TEST @ 0x000e_6fe0: [fn(unit: eax, state: ecx) -> eax ret 0], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The vehicle import's ratio: `x / y` when `|y|` is above `[45dc70]`, else zero. Leaves `eax`, `ecx` and `xmm1`..`xmm3`.
+    VEHICLE_IMPORT_RATIO @ 0x000f_78b0: [fn(x: stack 0, y: stack 1) -> xmm0 ret 8], Hot; "docs/engine/sim-objects/object-update.md";
+    /// A limit of the object's definition by index (0 `|+1f4|`, 2 the larger of `|+1f4|` and `|+1f8|`, ...: a jump table).
+    VEHICLE_IMPORT_LIMIT @ 0x000f_78e0: [fn(object: eax, index: stack 0) -> xmm0 ret 4], Hot; "docs/engine/sim-objects/object-update.md";
+    /// A bit of the flag word at `word` (the vehicle import asks bit 7 of body `+348`).
+    VEHICLE_IMPORT_FLAG @ 0x000f_8070: [fn(bit: ecx, word: stack 0) -> al ret 4], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The part of the vector at `vector` across the unit vector at `axis` (`vector - axis * (vector . axis)`), written to `out`.
+    VECTOR_ACROSS_AXIS @ 0x0011_d580: [fn(out: esi, vector: edx, axis: ecx) ret 0], Hot; "docs/engine/sim-objects/object-update.md";
     /// The `weap` level's function import (slot `+4c`).
     WEAPON_FUNCTION_IMPORT @ 0x000f_f5f0: [fn(object: stack 0, name: stack 1, value: stack 2, active: stack 3) -> al ret 16], Hot; "docs/engine/sim-objects/object-update.md";
     /// The `proj` level's function import (slot `+4c`).
