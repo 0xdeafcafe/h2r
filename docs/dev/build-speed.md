@@ -932,6 +932,9 @@ jobs) put sccache in front of rustc as a measured trial:
   and the job sets `RUSTC_WRAPPER=sccache`, `SCCACHE_GHA_ENABLED=true`
   (the store is the Actions cache) and `CARGO_INCREMENTAL=0`, which
   sccache needs.
+- The Linux job grows swap to 16 GB before clippy: studio's lib and
+  tests take 6 GB or more each in clippy, side by side, and on the
+  runner's 16 GB the kernel otherwise kills the runner mid-step.
 - sccache keys each rustc call by its inputs, so the workspace's own
   crates come from the cache when they have not changed. Swatinem's
   rust-cache does not keep those, which is why the release build of the

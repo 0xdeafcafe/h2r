@@ -884,12 +884,13 @@ fn expected() -> Vec<Expected> {
         e("Race", 2, Party, None, &[(2, 0)]),
         e("VIP", 2, Party, None, &[(91, 1), (2, 25)]),
         e("Headhunter", 2, Party, None, &[(2, 25)]),
+        e("Incursion", 2, Party, None, &[(91, 1), (24, 0), (16, 0), (2, 0), (10, 0), (89, 3)]),
     ]
 }
 
 #[test]
 fn every_listed_script_compiles_and_verifies() {
-    assert_eq!(builtin::LISTED.len(), 19);
+    assert_eq!(builtin::LISTED.len(), 20);
     for b in builtin::LISTED {
         let ir = compile(b.source).unwrap_or_else(|e| panic!("{}: {e:?}", b.name));
         assert_eq!(ir.header.name, b.name);
@@ -903,6 +904,25 @@ fn every_listed_script_compiles_and_verifies() {
         // score are checked against the expected table below.
         if ir.header.uses.is_some() {
             assert!(ir.handlers.is_empty(), "{}", b.name);
+        }
+    }
+}
+
+#[test]
+fn incursion_options_fit_the_private_launch_word() {
+    use rules::ir::OptionValue;
+
+    let ir = compile(builtin::INCURSION).unwrap();
+    assert_eq!(ir.pack_options(&[]).unwrap(), 0);
+    assert_eq!(ir.options.len(), 2);
+    assert_eq!(ir.quick.len(), 5);
+    for (i, objective) in ["Director", "Single", "Relay", "Either"].iter().enumerate() {
+        for (j, exit) in ["Director", "Tunnels", "Passes"].iter().enumerate() {
+            let bits = ir.pack_options(&[
+                ("objectives".into(), OptionValue::Name((*objective).into())),
+                ("exits".into(), OptionValue::Name((*exit).into())),
+            ]).unwrap();
+            assert_eq!(bits, (i | j << 2) as u32);
         }
     }
 }

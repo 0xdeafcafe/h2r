@@ -4,6 +4,49 @@ use std::collections::BTreeSet;
 const NEUTRAL: [f32; 6] = [0.5, 0.5, 0., 0., 0., 0.];
 
 #[test]
+fn menu_constrains_candidates_before_ranking_and_preserves_the_terminal() {
+    for bits in 0u32..12 {
+        let menu = MenuOptions::try_from(bits).unwrap();
+        let mut history = Vec::new();
+        for slot in 1..=MAX_INDEX {
+            let (plan, receipt) = propose_with_menu(42, slot, NEUTRAL, &history, 0, menu);
+            let scores: Output = serde_json::from_value(receipt["head_scores"].clone()).unwrap();
+            let raw = decode(&scores, slot, receipt["cover_prior"].as_f64());
+            let mut expected = raw.clone();
+            if bits & 3 != 0 {
+                expected.sequence = SEQUENCES[((bits & 3) - 1) as usize];
+            }
+            if slot < MAX_INDEX {
+                match bits >> 2 {
+                    1 => {
+                        expected.design.exit = Exit::Tunnel;
+                        expected.design.section = Some(section(&scores));
+                    }
+                    2 => {
+                        expected.design.exit = Exit::Pass;
+                        expected.design.section = None;
+                    }
+                    _ => {}
+                }
+            }
+            assert_eq!(plan, expected, "bits {bits}, slot {slot}");
+            if bits == 0 {
+                assert_eq!(
+                    propose(42, slot, NEUTRAL, &history, 0),
+                    (plan.clone(), receipt.clone())
+                );
+            }
+            let (repeats, _) = novelty(&plan.design, &history, slot);
+            assert_eq!(receipt["layout_repeats"], repeats);
+            history.push(plan.design);
+        }
+    }
+    for invalid in [12, 13, 14, 15, 16, u32::MAX] {
+        assert!(MenuOptions::try_from(invalid).is_err());
+    }
+}
+
+#[test]
 fn fresh_fit_replays_and_generalizes_to_unseen_procedural_targets() {
     let (_, receipt) = propose(42, 1, NEUTRAL, &[], 0);
     let model = fit::train();
@@ -149,4 +192,121 @@ fn different_seeds_reach_distinct_layouts_and_objectives_without_a_slot_schedule
     assert_eq!(roofs.len(), 3);
     assert_eq!(links.len(), 2);
     assert!(sequences.len() >= 2);
+}
+
+#[test]
+fn tunnel_outputs_follow_the_player_and_committed_sections() {
+    let model = fit::train();
+    let mae = |key: &str| model.metrics[key]["section_mae_bytes"].as_f64().unwrap();
+    assert!(mae("held_out") < 24. && mae("held_out") < mae("initial_held_out"));
+    let mut deltas = [0i32; 3];
+    let mut history_effect = [0i32; 3];
+    let mut variations = BTreeSet::new();
+    for seed in 0..96 {
+        let predict = |signals, history: &[Design]| {
+            let mut x = context(signals, history);
+            vary(&mut x, &mut Stream(seed << 32));
+            section(&model.predict(&x))
+        };
+        let observed = predict([1., 0., 1., 0., 1., 1.], &[]);
+        let drive = predict([0., 1., 0., 1., 0., 0.], &[]);
+        let history = |value| {
+            predict(
+                NEUTRAL,
+                &[Design {
+                    section: Some([value; 3]),
+                    ..Design::default()
+                }],
+            )
+        };
+        let low = history(0);
+        let high = history(255);
+        for i in 0..3 {
+            deltas[i] += i32::from(observed[i]) - i32::from(drive[i]);
+            history_effect[i] += i32::from(low[i]) - i32::from(high[i]);
+        }
+        let (p, r) = propose(seed as u32, 1, NEUTRAL, &[], 0);
+        assert_eq!(p.design.section.is_some(), p.design.exit == Exit::Tunnel);
+        assert_eq!(r["section"], json!(p.design.section));
+        if let Some(section) = p.design.section {
+            variations.insert(section);
+        }
+        assert!(
+            propose(seed as u32, MAX_INDEX, NEUTRAL, &[], 0)
+                .0
+                .design
+                .section
+                .is_none()
+        );
+    }
+    assert!(variations.len() > 8);
+    assert!(deltas.iter().all(|&d| d > 96 * 10), "{deltas:?}");
+    assert!(
+        history_effect.iter().all(|&d| d > 96 * 15),
+        "{history_effect:?}"
+    );
+}
+
+#[test]
+fn same_seed_changes_the_built_section_even_when_both_routes_choose_a_tunnel() {
+    let mut matched = 0;
+    let mut stronger_projection = 0;
+    let mut moved_skylight = 0;
+    for seed in 0..256 {
+        let tunnel = |signals| propose(seed, 1, signals, &[], 0).0.design.section;
+        if let (Some(drive), Some(walk)) = (
+            tunnel([0.5, 1., 0., 0., 0., 0.]),
+            tunnel([1., 0., 1., 0., 1., 1.]),
+        ) {
+            matched += 1;
+            stronger_projection += i32::from(walk[0] > drive[0]);
+            moved_skylight += i32::from((walk[1] / 85).min(2) != (drive[1] / 85).min(2));
+        }
+    }
+    assert!(matched >= 20 && stronger_projection * 2 > matched && moved_skylight >= 5);
+}
+
+#[test]
+fn local_cover_matches_go_and_only_tips_close_exit_decisions() {
+    // scripts/incursion/space/local: net.predict(observe(...).x)
+    for (rays, expected) in [
+        ([7.4, 7.4], 0.32871961307110376),
+        ([1.25, 9.5], 0.6222426271946638),
+        ([34., 2.], 0.44728821703594696),
+    ] {
+        assert!((local_cover(rays) - expected).abs() < 1e-12);
+    }
+    let prior = Some(local_cover([7.4, 7.4]));
+    let mut scores = [0.; 22];
+    for raw in [-0.9, 0.9] {
+        scores[14] = raw;
+        assert_eq!(decode(&scores, 1, prior), decode(&scores, 1, None));
+    }
+    scores[14] = 0.02;
+    let tunnel = decode(&scores, 1, None);
+    let pass = decode(&scores, 1, prior);
+    assert_eq!(tunnel.design.exit, Exit::Tunnel);
+    assert!(tunnel.design.section.is_some());
+    assert_eq!(pass.design.exit, Exit::Pass);
+    assert!(pass.design.section.is_none());
+    assert_eq!(tunnel.design.shape, pass.design.shape);
+}
+
+#[test]
+fn proposal_exposes_the_raw_and_effective_exit_scores() {
+    let (terminal, receipt) = propose(12, MAX_INDEX, NEUTRAL, &[], 0);
+    assert!(receipt["cover_prior"].is_null());
+    assert_eq!(receipt["effective_exit_logit"], receipt["head_scores"][14]);
+    assert!(terminal.design.section.is_none());
+    let mut changed = 0;
+    for seed in 0..256 {
+        let (plan, r) = propose(seed, 1, NEUTRAL, &[], 0);
+        let raw = r["head_scores"][14].as_f64().unwrap();
+        let p = r["cover_prior"].as_f64().unwrap();
+        let effective = r["effective_exit_logit"].as_f64().unwrap();
+        assert!((effective - raw - 0.2 * (p - 0.5)).abs() < 1e-6);
+        assert_eq!(plan.design.exit == Exit::Tunnel, effective > 0.);
+        changed += usize::from((raw > 0.) != (effective > 0.));
+    }
+    assert!(changed > 0 && changed < 256);
 }

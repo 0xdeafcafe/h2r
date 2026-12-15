@@ -133,6 +133,7 @@ pub mod tag_bundle;
 pub mod tag_doc;
 pub mod tag_changes;
 pub mod tag_checkpoint;
+pub mod tag_shared;
 pub mod tag_structure;
 pub mod tag_view;
 pub mod assets;
@@ -1025,6 +1026,9 @@ pub struct App {
     /// The store level shown (`halo3_guardian`), when the open level came from
     /// the tag store (`app::store_levels`).
     store_loaded: Option<String>,
+    /// The store level's card: its entry's name and description and its
+    /// game's picture (`map_cards`, `App::store_level_card`).
+    store_card: Option<map_cards::Card>,
     /// The open converted map's Halo 1 source.
     compare: Option<Compare>,
     pub layers: Layers,
@@ -1337,6 +1341,7 @@ impl App {
             h1_view: None,
             h1_loaded: None,
             store_loaded: None,
+            store_card: None,
             compare: None,
             layers: Layers::default(),
             tool_options: Default::default(),
@@ -2627,6 +2632,8 @@ impl App {
         let Some(action) = self.gate_tag_action(action) else {
             return;
         };
+        // Held for the tab's Edit both when it meets shared data.
+        let held = (!matches!(action, TagAction::Select(_) | TagAction::Seal)).then(|| action.clone());
         let r = match action {
             TagAction::Select(id) => {
                 if self.tags.tag(id).is_some() {
@@ -2670,7 +2677,12 @@ impl App {
         };
         match r {
             Ok(()) => self.push_tag_patches(),
-            Err(e) => self.error(e),
+            Err(e) => {
+                if let Some(a) = &held {
+                    self.hold_shared(a, &e);
+                }
+                self.error(e)
+            }
         }
     }
 

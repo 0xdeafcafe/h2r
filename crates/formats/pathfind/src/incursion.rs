@@ -7,6 +7,62 @@ pub type Quad = [[f32; 3]; 4];
 pub const OFFSETS: [i32; 4] = [23, -23, 34, -34];
 const COUNT: usize = 4 * OFFSETS.len();
 
+/// Keep the seam and control as navigation witnesses. Their connecting
+/// eye line hits the ramp crest. Instead face two posts across that crest,
+/// three quarters up the ramp and two units onto the upper landing.
+pub fn posts(q: &[Quad; 5]) -> [[f32; 3]; 2] {
+    let [x, _, z] = q[2][0];
+    let [end, _, top] = q[2][1];
+    let y = (q[2][0][1] + q[2][3][1]) * 0.5;
+    [
+        [x + 0.75 * (end - x), y, z + 0.75 * (top - z)],
+        [end + 2., y, top],
+    ]
+}
+
+pub const EYE_HEIGHT: f32 = 0.6;
+
+/// Clip the sightline between standing eye proxies against a convex solid.
+/// The flight foundation is separately verified flat below both posts.
+pub fn obscures_posts(planes: &[[f32; 4]], [from, to]: [[f32; 3]; 2]) -> bool {
+    intersects(planes, from, to, EYE_HEIGHT, 0., 0.)
+}
+
+/// Both proposal and live binding sweep the same upright body. The toe
+/// clearance allows the shallow plates laid over the supporting surfaces.
+pub fn blocks_walk(planes: &[[f32; 4]], from: [f32; 3], to: [f32; 3]) -> bool {
+    intersects(planes, from, to, 0.12, 1.6, 0.55)
+}
+
+fn intersects(
+    planes: &[[f32; 4]],
+    from: [f32; 3],
+    to: [f32; 3],
+    lift: f32,
+    height: f32,
+    radius: f32,
+) -> bool {
+    let (mut enter, mut exit) = (0f32, 1f32);
+    for &[a, b, c, d] in planes {
+        let distance = |[x, y, z]: [f32; 3]| {
+            a * x + b * y + c * (z + lift) + c.min(0.) * height - d - radius * a.hypot(b)
+        };
+        let (u, v) = (distance(from), distance(to));
+        if u > 0. && v > 0. {
+            return false;
+        }
+        if u > 0. {
+            enter = enter.max(u / (u - v));
+        } else if v > 0. {
+            exit = exit.min(u / (u - v));
+        }
+        if enter > exit {
+            return false;
+        }
+    }
+    true
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Flight {
     pub quads: [Quad; 5],
@@ -126,4 +182,34 @@ pub fn flight(pf: &PathfindingData, index: u8, y: i32) -> Result<Flight, String>
         surfaces,
         sectors: std::array::from_fn(|i| route[i] as u16),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn posts_straddle_the_crest_and_detect_a_thin_obstruction_in_both_directions() {
+        for index in 1..=4 {
+            for y in OFFSETS {
+                let q = quads(index, y).unwrap();
+                let [crew, defender] = posts(&q);
+                let crest = q[3][0][0];
+                assert_eq!(crew, [crest - 9., y as f32, 6.625]);
+                assert_eq!(defender, [crest + 2., y as f32, 7.5]);
+                let rib = [
+                    [-1., 0., 0., -crest - 0.1],
+                    [1., 0., 0., crest + 0.11],
+                    [0., 0., -1., -7.5],
+                    [0., 0., 1., 8.],
+                ];
+                for pair in [[crew, defender], [defender, crew]] {
+                    assert!(obscures_posts(&rib, pair));
+                    let mut low = rib;
+                    low[3][3] = 7.6;
+                    assert!(!obscures_posts(&low, pair));
+                }
+            }
+        }
+    }
 }

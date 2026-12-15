@@ -141,7 +141,7 @@ fn a_retail_map_exports_unchanged_and_clean() {
 }
 
 #[test]
-fn the_port_target_gives_the_source_back_and_the_pc_targets_are_refused() {
+fn the_port_target_gives_the_source_back_and_the_vista_mcc_targets_are_refused() {
     let base = with_live_tail(&retail_like(3));
     let (port, _) = extended(&base).0.build().unwrap();
     // Records after the map's end stay with a map for this engine.
@@ -149,7 +149,7 @@ fn the_port_target_gives_the_source_back_and_the_pc_targets_are_refused() {
     assert!(out.bytes == port && out.layout.is_none() && out.report.is_clean());
     for pc in [CacheTarget::Vista, CacheTarget::Mcc] {
         match export_map(&port, pc) {
-            Err(Error::Unsupported(why)) => assert!(why.contains("pc_tags::export"), "{why}"),
+            Err(Error::Unsupported(why)) => assert!(why.contains("vista_mcc_tags::export"), "{why}"),
             other => panic!("{other:?}"),
         }
     }

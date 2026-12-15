@@ -248,8 +248,9 @@ fn alias(id: u32, package: MapId) -> String {
 /// The list shows what the level's entry says of it
 /// (`level_store::LevelInfo`: name, description by language), else the stem; its
 /// picture is the one its map carries (`level_store::picture`, a bitmap tag the
-/// build adds), else the level's `preview.png` or `preview.jpg`
-/// (`level_store::preview_path`).
+/// build adds), else the level's first of `level_store::PREVIEW_FILES`
+/// (`level_store::preview_path`): its game's own menu picture (`menu.png`),
+/// then a rendered card (`preview.png`) or a Halo 3 disc's `preview.jpg`.
 fn store_packages(data_root: &Path) -> Vec<(Package, crate::sandbox::StoreLevel)> {
     crate::sandbox::store_levels(data_root)
         .into_iter()
@@ -271,8 +272,8 @@ fn store_packages(data_root: &Path) -> Vec<(Package, crate::sandbox::StoreLevel)
                     ..Default::default()
                 });
             }
-            // The level's picture: its card (`h2 h1 cards`,
-            // docs/games/h1/level-cards.md) or the one its game keeps.
+            // The level's picture: its game's own menu picture, else its
+            // rendered card (docs/games/h1/level-cards.md).
             if let Some(picture) = level_store::preview_path(&game_dir, &l.stem) {
                 manifest.package.image = picture.file_name().and_then(|n| n.to_str()).map(str::to_owned);
             }

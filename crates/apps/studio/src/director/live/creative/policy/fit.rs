@@ -1,8 +1,8 @@
-//! Distil an original procedural supervisor into a dense 25 → 32 → 19
+//! Distil an original procedural supervisor into a dense 31 → 32 → 22
 //! network. Both layers learn. The targets express design intentions in
 //! control space, not measurements of the geometry or player outcomes.
 
-use super::{Design, Input, KINDS, Output, Stream, context, shape, strongest};
+use super::{Design, Exit, Input, KINDS, Output, Stream, context, section, shape, strongest, vary};
 use serde_json::{Value, json};
 
 const TRAIN: usize = 384;
@@ -38,6 +38,12 @@ fn supervise(x: &Input) -> Output {
         freight,
         shore,
         landing,
+        old_projection,
+        old_position,
+        old_aperture,
+        projection,
+        position,
+        aperture,
     ] = *x;
     // Keep a useful driving fork and an earlier view from above. Returning
     // on foot favours a connection, with room for an open return too.
@@ -69,6 +75,11 @@ fn supervise(x: &Input) -> Output {
         0.36 * drive - 0.22 * back + 0.48 * timing - 0.35 * old_timing,
         0.52 * wander + 0.23 * (deck + yard) + 0.42 * link - 0.5 * old_link,
         0.42 * bend + 0.2 * back - 0.28 * drive - 0.46 * old_bend,
+        // Walkers can discover a deeper overhang. A return favours light
+        // further through the bend. Drivers and lookouts favour more sky.
+        0.72 * projection + 0.4 * walk - 0.28 * drive - 0.85 * old_projection,
+        0.8 * position + 0.46 * back - 0.23 * lookout - 0.88 * old_position,
+        0.72 * aperture + 0.36 * drive + 0.52 * lookout - 0.84 * old_aperture,
     ]
 }
 
@@ -110,11 +121,15 @@ fn examples(seed: u64, count: usize) -> Vec<Example> {
             for design in &mut history[..len] {
                 design.kind = KINDS[(rng.next() % 3) as usize];
                 design.shape = Some(rng.next().to_le_bytes());
+                if rng.next() % 2 == 0 {
+                    let [a, b, c, ..] = rng.next().to_le_bytes();
+                    design.section = Some([a, b, c]);
+                } else {
+                    design.exit = Exit::Pass;
+                }
             }
             let mut x = context(signals, &history[..len]);
-            for latent in &mut x[6..14] {
-                *latent = rng.signed();
-            }
+            vary(&mut x, &mut rng);
             (x, supervise(&x))
         })
         .collect()
@@ -141,7 +156,7 @@ fn training_and_validation_match_latched_visits_and_continuous_travel() {
 pub(super) struct Policy {
     hidden: [Input; WIDTH],
     bias: [f32; WIDTH],
-    readout: [[f32; WIDTH]; 19],
+    readout: [[f32; WIDTH]; 22],
     offset: Output,
     pub(super) metrics: Value,
 }
@@ -191,6 +206,7 @@ impl Policy {
 
     fn measure(&self, rows: &[Example]) -> Value {
         let mut errors = [0u32; 8];
+        let mut section_errors = [0u32; 3];
         let mut correct = [0u32; 7];
         let classes = |y: &Output| {
             [
@@ -205,6 +221,14 @@ impl Policy {
         };
         for (x, target) in rows {
             let y = self.predict(x);
+            // Measure every predicted logit independently of whether
+            // the exit classifier elects to construct a tunnel.
+            for (error, (a, b)) in section_errors
+                .iter_mut()
+                .zip(section(&y).into_iter().zip(section(target)))
+            {
+                *error += u32::from(a.abs_diff(b));
+            }
             for (error, (a, b)) in errors
                 .iter_mut()
                 .zip(shape(&y).into_iter().zip(shape(target)))
@@ -223,6 +247,8 @@ impl Policy {
             "rows":rows.len(),
             "control_mae_bytes":errors.iter().sum::<u32>() as f32 / (8. * n),
             "per_control_mae_bytes":errors.map(|v| v as f32 / n),
+            "section_mae_bytes":section_errors.iter().sum::<u32>() as f32 / (3. * n),
+            "per_section_mae_bytes":section_errors.map(|v| v as f32 / n),
             "head_accuracy":correct.iter().sum::<u32>() as f32 / (7. * n),
             "per_head_accuracy":correct.map(|v| v as f32 / n),
         })
@@ -235,7 +261,7 @@ pub(super) fn train() -> Policy {
         hidden: std::array::from_fn(|_| std::array::from_fn(|_| rng.signed() * 0.2)),
         bias: [0.; WIDTH],
         readout: std::array::from_fn(|_| std::array::from_fn(|_| rng.signed() * 0.2)),
-        offset: [0.; 19],
+        offset: [0.; 22],
         metrics: Value::Null,
     };
     let mut rows = examples(SEED ^ 0x9571, TRAIN);
@@ -252,7 +278,8 @@ pub(super) fn train() -> Policy {
     }
     model.metrics = json!({
         "supervision":"procedural_control_targets", "seed":SEED, "epochs":EPOCHS,
-        "layers":[25, WIDTH, 19], "heads":["kind","side","approach","scale","exit","objective","sequence"],
+        "layers":[31, WIDTH, 22], "heads":["kind","side","approach","scale","exit","objective","sequence"],
+        "section_controls":["projection","skylight_position","aperture_width"],
         "initial_held_out":initial, "train":model.measure(&rows), "held_out":model.measure(&held),
     });
     model

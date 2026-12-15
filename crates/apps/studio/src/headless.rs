@@ -564,6 +564,9 @@ mod narrow_pages;
 #[cfg(all(test, unix))]
 mod tag_page;
 
+#[cfg(all(test, unix))]
+mod tag_search;
+
 /// Writes a captured frame to `$H2_STUDIO_SHOT_DIR` when it is set, as
 /// `<test>-<n>.png` (the thread's name, which is the test's under a test
 /// runner): a record of what each headless test drew, kept without
@@ -802,6 +805,49 @@ mod tests {
         h.frames(&mut app, 2).unwrap();
         assert!(h.scene.find("###world-snap-back").is_ok());
         assert!(h.scene.find("###world-open-game-map").is_err());
+    }
+
+    /// An open Halo 1 map read from its disc has no level the game runs:
+    /// the World draws a card naming the way to its live view, never a
+    /// blank pane or a button that cannot work (docs/apps/studio/frame-world.md,
+    /// "A Halo 1 map read from its source"). Once the store holds the
+    /// level, the card opens it.
+    #[test]
+    fn an_open_halo1_map_draws_a_card_in_the_world() {
+        use std::path::Path;
+        use h1_store::key::Game;
+        struct Held;
+        impl crate::app::store_levels::StoreLevels for Held {
+            fn holds(&self, _: &Path, game: Game, stem: &str) -> bool {
+                game == Game::Halo1 && stem == "bloodgulch"
+            }
+            fn store_file(&self, _: &Path, _: Game, stem: &str) -> Result<tags::repo::StoreFile, String> {
+                Err(format!("{stem} is not built in this test"))
+            }
+        }
+
+        let Some((_turn, mut h)) = headless() else { return };
+        let t = crate::app::map_cards_tests::Temp::new("h1-world");
+        let iso = t.0.join("halo1.iso");
+        std::fs::write(&iso, h1_map::testing::campaign_disc()).unwrap();
+        let empty = t.0.join("content");
+        std::fs::create_dir_all(&empty).unwrap();
+        let mut app = App::new();
+        app.set_data_root(t.0.join("data"));
+        // No Halo 1 source in the content folder: nothing to import from.
+        app.set_content_folder(empty);
+        app.dispatch(Action::OpenSource(iso));
+        app.dispatch(Action::SelectHalo1Map("bloodgulch".into()));
+        h.frames(&mut app, 3).unwrap();
+        let texts: Vec<&str> = h.overlay.iter().map(|o| o.text.as_str()).collect();
+        assert!(texts.contains(&"Blood Gulch: read only"), "the World names the map: {texts:?}");
+        assert!(texts.len() > 1, "and says why there is no picture: {texts:?}");
+        assert!(h.scene.find("###enable-live-world").is_err(), "no live view can start on it");
+        assert!(h.scene.find("###world-h1-open").is_err());
+
+        app.set_store_levels(std::sync::Arc::new(Held));
+        h.frames(&mut app, 2).unwrap();
+        assert!(h.scene.find("###world-h1-open").is_ok(), "the imported level is the way to the live view");
     }
 
     #[cfg(unix)]

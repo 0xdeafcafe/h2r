@@ -24,8 +24,8 @@ editor-core = { path = "../../tools/editor-core" }
 # `h2 firefight kit`: the disc's map region, image or extracted folder.
 vfs.workspace = true
 map.workspace = true
-map-pc.workspace = true
-pc-tags.workspace = true
+vista-mcc-map.workspace = true
+vista-mcc-tags.workspace = true
 tags.workspace = true
 tag-repo-build.workspace = true
 tag-defs-data.workspace = true

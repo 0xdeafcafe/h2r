@@ -16,6 +16,70 @@ const PANEL: &str = "starter/forerunner_panel";
 const SLOT: &str = "starter/forerunner_metal";
 const FLOOR: &str = "starter/forerunner_floor";
 
+#[derive(serde::Deserialize)]
+struct RoofProfile {
+    open: [f32; 4],
+    covered: [f32; 4],
+}
+
+fn skylights(position: u8) -> [usize; 2] {
+    match position {
+        0..=84 => [1, 4],
+        85..=169 => [2, 4],
+        _ => [2, 5],
+    }
+}
+
+// Shadow predictions for the report. The physical kit keeps its authored
+// materials regardless of the fit.
+pub(super) fn experimental_roof_finishes(section: Option<[u8; 3]>) -> Option<[&'static str; 5]> {
+    let section = section?;
+    let breaks = skylights(section[1]);
+    Some(std::array::from_fn(|i| {
+        let bay = i + 1;
+        roof_finish(section, bay, breaks.contains(&bay))
+    }))
+}
+
+// Draw once per bay so the interrupted slab reads as one surface. Sampling
+// has no mutable state and cannot perturb any of the geometry draws.
+fn roof_finish(section: [u8; 3], bay: usize, open: bool) -> &'static str {
+    static ROOF: std::sync::LazyLock<RoofProfile> = std::sync::LazyLock::new(|| {
+        let source = include_str!("../../../../../../../../content/incursion/halo2-surfaces.json");
+        let profiles: serde_json::Value = serde_json::from_str(source).expect("surface profiles");
+        assert_eq!(profiles["game"], "halo2");
+        assert_eq!(profiles["available"], true);
+        assert_eq!(
+            profiles["roles"],
+            serde_json::json!(["metal", "masonry", "panel", "light"])
+        );
+        serde_json::from_value(profiles["profiles"]["forerunner"].clone())
+            .expect("Forerunner surface profile")
+    });
+    let [a, b, c] = section;
+    let mut key = u32::from_le_bytes([a, b, c, bay as u8]);
+    // MurmurHash3 finalizer. Mix the bay and all three independent controls.
+    key = (key ^ (key >> 16)).wrapping_mul(0x85eb_ca6b);
+    key = (key ^ (key >> 13)).wrapping_mul(0xc2b2_ae35);
+    key ^= key >> 16;
+    let draw = (key >> 8) as f32 / 16_777_216.;
+    inert_finish(if open { ROOF.open } else { ROOF.covered }, draw)
+}
+
+fn inert_finish([metal, masonry, panel, _light]: [f32; 4], draw: f32) -> &'static str {
+    // The roof is dormant. Condition on the non-luminous roles only.
+    let total = metal + masonry + panel;
+    assert!(metal >= 0. && masonry >= 0. && panel >= 0. && total.is_finite() && total > 0.);
+    let sample = draw * total;
+    if sample < metal {
+        SLOT
+    } else if sample < metal + masonry {
+        MASS
+    } else {
+        PANEL
+    }
+}
+
 #[derive(Default)]
 struct Section(Vec<Hull>);
 
@@ -330,6 +394,97 @@ impl Layout {
         mouth.place(kit, "portal", [self.len - 64., 0., 0.], 0.);
     }
 
+    // Studio fieldbr, no cards or drops. Architecture and scale
+    // 401960e4a47290f06ab65e4cb7e35a3df834a0670df2ebfeaa778d2949e83ff2
+    // Buried works, human expeditions and encounters in section
+    // 77eaa87cbacb6ebe697eca700f9f4f8c4dc135e1db40acd3af6fac8b5c202ea0
+    // Forerunner materials and lighting
+    // 5645164a3f817031725f0764f4a51e21b1d1572db1511f3341907f94dbcade8c
+    // Two breaks straddle the dark turn. The long
+    // shoulder changes banks there, exposing its other face on the return.
+    fn tunnel_bay(&self, bay: usize, h: f32, shape: [u8; 8]) -> Section {
+        let mut cap = Section::default();
+        // Legacy shaped plans reused relief, cut and vault from the fork.
+        // Preserve their exact rib dimensions when replaying a recording.
+        let [projection, position, width] =
+            self.design
+                .section
+                .unwrap_or([shape[4], shape[5], 255 - shape[7]]);
+        let relief = f32::from(projection) / 255.;
+        let vault = f32::from(255 - width) / 255.;
+        let bank = if bay < 3 { self.side() } else { -self.side() };
+        for s in [-1., 1.] {
+            let lip = if s == bank { 3.8 - relief } else { 4.7 };
+            cap.cut(
+                MASS,
+                [0., 8.],
+                s,
+                &[
+                    [lip, h - 0.3],
+                    [8.4, h - 3.],
+                    [9.4, h - 3.],
+                    [9.4, h + 2.],
+                    [lip, h + 2.],
+                ],
+            );
+        }
+        // Close only the risers at the changes of ceiling height.
+        if bay == 2 || bay == 4 {
+            let span = if bay == 2 { [0., 0.9] } else { [7.1, 8.] };
+            cap.bevel(MASS, span, 1., [-8.5, 8.5], [10., 14.], 0.8);
+        }
+        let roof = [[-5., h], [5., h], [5., h + 1.65], [-5., h + 1.65]];
+        if skylights(position).contains(&bay) {
+            // Both fragments still bear on the full-length shoulders.
+            // Wider openings retain at least 1.4 wu of metal at either end.
+            let rim = 1.4 + vault;
+            cap.cut(PANEL, [0., rim], 1., &roof);
+            cap.cut(PANEL, [8. - rim, 8.], 1., &roof);
+            return cap;
+        }
+        cap.cut(PANEL, [0., 8.], 1., &roof);
+
+        // Carry the cut from the feet through a pair of raking knees
+        // into the soffit. Recess the crosspiece behind the stone faces.
+        let depth = 1.1 + 0.65 * vault;
+        let span = [4. - depth, 4. + depth];
+        let underside = h - 2.6 - 1.4 * relief;
+        cap.cut(
+            SLOT,
+            span,
+            1.,
+            &[
+                [-3.4, underside],
+                [3.4, underside],
+                [5.2, h + 0.2],
+                [-5.2, h + 0.2],
+            ],
+        );
+        for s in [-1., 1.] {
+            let toe = if s == bank { 6.35 } else { 6.95 };
+            let spring = underside - (toe - 3.) * 1.2;
+            cap.cut(
+                MASS,
+                span,
+                s,
+                &[[toe, -0.5], [8.6, -0.5], [8.6, h - 1.], [toe, spring + 3.]],
+            );
+            cap.cut(
+                PANEL,
+                [span[0] - 0.55, span[1] + 0.55],
+                s,
+                &[
+                    [3., underside],
+                    [toe, spring],
+                    [8.45, spring],
+                    [8.45, h - 0.8],
+                    [3., h - 0.8],
+                ],
+            );
+        }
+        cap
+    }
+
     /// The lateral sweep bends the ring and the collision planes together.
     /// The service gate is visible through a succession of different vaults.
     fn passage(&self, kit: &mut Kit) {
@@ -341,6 +496,11 @@ impl Layout {
             let mut bank = Section::default();
             let tall = matches!(i, 2..=4);
             let h = if tall { 13. } else { 10. };
+            // Keep the mouth and both sealed bays common to every route.
+            let tunnel = self
+                .design
+                .shape
+                .filter(|_| self.design.exit == Exit::Tunnel && (1..=5).contains(&i));
             for s in [-1., 1.] {
                 // Lower bevel, shadow course, broad wall, cornice.
                 bank.cut(
@@ -361,7 +521,7 @@ impl Layout {
                     s,
                     &[[8.13, 2.5], [8.32, 2.5], [8.32, 3.3], [8.13, 3.3]],
                 );
-                if i % 2 == 0 || i == 7 {
+                if tunnel.is_none() && (i % 2 == 0 || i == 7) {
                     bank.bevel(MASS, [0., 1.15], s, [7.1, 8.55], [-0.5, h], 0.36);
                     bank.cut(
                         MASS,
@@ -378,7 +538,10 @@ impl Layout {
                 }
             }
             bank.place(kit, &format!("cut.{i}"), at, slope);
-            if self.design.exit == Exit::Tunnel || matches!(i, 0 | 6 | 7) {
+            if let Some(shape) = tunnel {
+                self.tunnel_bay(i, h, shape)
+                    .place(kit, &format!("vault.{i}"), at, slope);
+            } else if self.design.exit == Exit::Tunnel || matches!(i, 0 | 6 | 7) {
                 let mut cap = Section::default();
                 if tall && (i == 2 || i == 4) {
                     let span = if i == 2 { [0., 0.9] } else { [7.1, 8.] };
@@ -538,7 +701,264 @@ fn assert_inert<'a>(hulls: impl IntoIterator<Item = &'a Hull>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::director::live::place::{Design, Side};
+    use crate::director::live::place::{Design, Side, seam};
+
+    // Clip a full sightline against the published planes. Checking only
+    // the roof centre would miss a cornice cutting across the view.
+    fn hits(h: &Hull, from: [f32; 3], to: [f32; 3]) -> bool {
+        let (mut lo, mut hi) = (0f32, 1f32);
+        for &[a, b, c, d] in &h.planes {
+            let distance = |[x, y, z]: [f32; 3]| a * x + b * y + c * z - d;
+            let (start, end) = (distance(from), distance(to));
+            if start > 0. && end > 0. {
+                return false;
+            }
+            if start > 0. {
+                lo = lo.max(start / (start - end));
+            } else if end > 0. {
+                hi = hi.min(start / (start - end));
+            }
+        }
+        lo <= hi
+    }
+
+    #[test]
+    fn movement_evidence_moves_daylight_in_actual_tunnel_bays() {
+        use crate::director::live::creative::policy::propose;
+
+        let mut moved = false;
+        for seed in 0..64 {
+            let openings = |signals| {
+                let design = propose(seed, 1, signals, &[], 0).0.design;
+                let section = design.section?;
+                let layout = Layout::destination(1, design);
+                let mut kit = Kit {
+                    prefix: "test".into(),
+                    origin: [layout.x, 0., BED],
+                    items: vec![],
+                };
+                layout.passage(&mut kit);
+                let mut gaps = Vec::new();
+                for bay in 1..=5 {
+                    let u = layout.len - 64. + 8. * bay as f32;
+                    let x = layout.x + u + 4.;
+                    let y = (layout.bend(u) + layout.bend(u + 8.)) * 0.5;
+                    let blocked = kit
+                        .items
+                        .iter()
+                        .flat_map(|i| &i.hulls)
+                        .any(|h| hits(h, [x, y, BED + 1.4], [x, y, BED + 18.]));
+                    if !blocked {
+                        gaps.push(bay);
+                    }
+                }
+                assert_eq!(gaps, skylights(section[1]));
+                Some(gaps)
+            };
+            if let (Some(a), Some(b)) = (
+                openings([0.5, 1., 0., 0., 0., 0.]),
+                openings([1., 0., 1., 0., 1., 1.]),
+            ) {
+                moved |= a != b;
+            }
+        }
+        assert!(moved);
+    }
+
+    #[test]
+    fn neural_roofs_report_unlit_predictions_without_changing_the_kit() {
+        for (i, material) in [SLOT, MASS, PANEL].into_iter().enumerate() {
+            let mut profile = [0., 0., 0., 0.99];
+            profile[i] = 0.01;
+            for draw in [0., 0.5, 0.99999] {
+                assert_eq!(inert_finish(profile, draw), material);
+            }
+        }
+        let shape = [128; 8];
+        let section = [128, 128, 127];
+        let layout = |section| {
+            Layout::destination(
+                1,
+                Design {
+                    exit: Exit::Tunnel,
+                    shape: Some(shape),
+                    section,
+                    ..Design::default()
+                },
+            )
+        };
+        assert!(experimental_roof_finishes(None).is_none());
+        let predictions = experimental_roof_finishes(Some(section)).unwrap();
+        assert_eq!(Some(predictions), experimental_roof_finishes(Some(section)));
+        for (i, predicted) in predictions.into_iter().enumerate() {
+            let bay = i + 1;
+            let h = if matches!(bay, 2..=4) { 13. } else { 10. };
+            let roof = layout(Some(section)).tunnel_bay(bay, h, shape);
+            let old = layout(None).tunnel_bay(bay, h, shape);
+            assert!(matches!(predicted, SLOT | MASS | PANEL));
+            assert_eq!(predicted, roof_finish(section, bay, matches!(bay, 2 | 4)));
+            assert_eq!(roof.0, old.0);
+            assert_inert(&roof.0);
+        }
+    }
+
+    #[test]
+    fn tunnel_section_controls_solve_independently_of_the_fork() {
+        // Probe the actual swept hulls. At bay 2 the centre probes see
+        // daylight, but the off-axis probes depend on shoulder and width.
+        for side in [Side::North, Side::South] {
+            for road in [0, 255] {
+                for (section, expected) in [
+                    ([0, 128, 0], [false, true, false, true]),
+                    ([255, 128, 0], [false, true, false, false]),
+                    ([0, 128, 255], [false, true, true, true]),
+                    ([0, 0, 0], [true, false, false, false]),
+                ] {
+                    let layout = Layout::destination(
+                        1,
+                        Design {
+                            side,
+                            exit: Exit::Tunnel,
+                            shape: Some([road; 8]),
+                            section: Some(section),
+                            ..Design::default()
+                        },
+                    );
+                    let mut kit = Kit {
+                        prefix: "test".into(),
+                        origin: [layout.x, 0., BED],
+                        items: vec![],
+                    };
+                    layout.passage(&mut kit);
+                    let sky = |bay: usize, dx: f32, lateral: f32| {
+                        let u = layout.len - 64. + 8. * bay as f32;
+                        let y = layout.bend(u) + dx / 8. * (layout.bend(u + 8.) - layout.bend(u));
+                        let start = [layout.x + u + dx, y + layout.side() * lateral, BED + 1.4];
+                        let end = [start[0], start[1], BED + 18.];
+                        !kit.items
+                            .iter()
+                            .flat_map(|i| &i.hulls)
+                            .any(|h| hits(h, start, end))
+                    };
+                    assert_eq!(
+                        [
+                            sky(1, 4., 0.),
+                            sky(2, 4., 0.),
+                            sky(2, 6., 0.),
+                            sky(2, 4., 3.3)
+                        ],
+                        expected,
+                        "{side:?} {road} {section:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn tunnel_breaks_show_sky_from_both_approaches_and_pass_stays_open() {
+        for (exit, byte, open) in [
+            (Exit::Tunnel, Some(0), [true, false, false, true, false]),
+            (Exit::Tunnel, Some(128), [false, true, false, true, false]),
+            (Exit::Tunnel, Some(255), [false, true, false, false, true]),
+            (Exit::Tunnel, None, [false; 5]),
+            (Exit::Pass, Some(255), [true; 5]),
+        ] {
+            let layout = Layout::destination(
+                1,
+                Design {
+                    exit,
+                    shape: byte.map(|v| [v; 8]),
+                    ..Design::default()
+                },
+            );
+            let mut kit = Kit {
+                prefix: "test".into(),
+                origin: [layout.x, 0., BED],
+                items: vec![],
+            };
+            layout.monuments(&mut kit).unwrap();
+            let blocked = |a, b| {
+                kit.items
+                    .iter()
+                    .flat_map(|i| &i.hulls)
+                    .any(|h| hits(h, a, b))
+            };
+            for (i, daylight) in open.into_iter().enumerate() {
+                let u = layout.len - 52. + 8. * i as f32;
+                let roof = if matches!(i, 1..=3) { 13. } else { 10. };
+                let gap = [layout.x + u, layout.bend(u), BED + roof + 0.8];
+                for dx in [-5.5, 5.5] {
+                    let eye = [layout.x + u + dx, layout.bend(u + dx), BED + 1.4];
+                    let sky = std::array::from_fn(|j| gap[j] + 0.5 * (gap[j] - eye[j]));
+                    assert_eq!(
+                        !blocked(eye, sky),
+                        daylight,
+                        "{exit:?} {byte:?} bay {} from {dx}",
+                        i + 1
+                    );
+                }
+                if byte.is_some() && exit == Exit::Tunnel && !daylight {
+                    // A deep rib crosses the road well below the roof.
+                    assert!(blocked(
+                        [gap[0], gap[1], BED + 4.],
+                        [gap[0], gap[1], BED + roof - 2.5]
+                    ));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn shaped_drive_keeps_each_seal_and_both_open_sightlines() {
+        let next = Layout::destination(MAX_INDEX, Design::default())
+            .solve()
+            .unwrap();
+        assert!(next.report.get("experimental_roof_finishes").is_none());
+        for (side, byte) in [(Side::North, 255), (Side::South, 0)] {
+            let layout = Layout::destination(
+                3,
+                Design {
+                    side,
+                    exit: Exit::Tunnel,
+                    shape: Some([byte; 8]),
+                    section: Some([255 - byte, byte, byte]),
+                    ..Design::default()
+                },
+            );
+            // Exercise the real road, wheel, convexity and portal checks.
+            let place = layout.solve().unwrap();
+            assert_eq!(
+                place.report["experimental_roof_finishes"],
+                serde_json::json!(experimental_roof_finishes(layout.design.section).unwrap())
+            );
+            seam(&place, &next).unwrap();
+            let eye = |back: f32| {
+                let u = layout.len - back;
+                [layout.x + u, layout.bend(u), BED + 1.4]
+            };
+            let bend = eye(24.);
+            let mut landing = next.entry;
+            landing[2] += 1.4;
+            assert_eq!(place.webs.len(), 3);
+            for id in &place.webs {
+                let web = place.instances.iter().find(|i| &i.id == id).unwrap();
+                assert!(web.hulls.iter().any(|h| hits(h, bend, landing)));
+            }
+            for item in place.instances.iter().chain(&next.instances) {
+                if place.gate.contains(&item.id) || place.webs.contains(&item.id) {
+                    continue;
+                }
+                for (a, b) in [(bend, landing), (eye(68.), eye(44.))] {
+                    assert!(
+                        item.hulls.iter().all(|h| !hits(h, a, b) && !hits(h, b, a)),
+                        "{}",
+                        item.id
+                    );
+                }
+            }
+        }
+    }
 
     #[test]
     fn unlit_gate_has_a_deep_joint_backed_by_both_leaves() {

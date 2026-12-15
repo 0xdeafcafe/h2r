@@ -66,6 +66,13 @@ within this sample.
 The report lists the five clipped surfaces in key order, the sector
 sequences and the measured points. A failed check rejects the proposal.
 
+The line from the seam approach to the dispatch control runs into the
+crest. The ally starts three quarters up the ramp in sector 2 and the
+defender starts two units onto the deck in sector 3. Studio and the host
+clip the entire segment between the posts against every solid at an
+assumed eye height of 0.6 wu. The report gives `crew`, `defender` and
+`eye_height`. Native perception and response remain up to the game.
+
 ### Binding a published flight
 
 The Studio report stays offline. A native destination sends its
@@ -77,7 +84,7 @@ the destination and its signed lateral offset, for example
 |---|---|
 | Starter | `crates/tools/starter-map/src/incursion.rs` packs the pad and all 16 strips after the Open kit trims unreachable sectors. The pad tree and MOPP contain no path to a strip. |
 | Before the swap | `crates/extensions/agent/src/hot/region/navigation.rs` compares the active collision rows and loaded navigation blocks with the checked layout. It checks the candidate's cells, support faces and clearance. |
-| At the swap | `world.region.set` returns a commit nonce. A requested walk adds its generation, five global surfaces, five global sectors and measured start, deck and stores points. |
+| At the swap | `world.region.set` returns a commit nonce. A requested walk adds its generation, five global surfaces, five global sectors, navigation witnesses (`start`, `deck`, `below`) and squad posts (`crew`, `defender`). |
 | On a hit | `crates/engine/sim-collision/src/live_floor.rs` checks the collision snapshot, winning source, plane, footprint and height. Only the supported crossing paint and control plate can supply shallow detail. |
 
 The host binds a walk only on a successful swap. A failed check leaves

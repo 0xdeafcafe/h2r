@@ -998,6 +998,41 @@ fn a_halo1_source_lists_its_maps_and_shows_one_read_only() {
     assert_eq!(app.halo1_maps().len(), 12, "the Halo 1 source stays listed");
 }
 
+/// A tag store holding Halo 1 `bloodgulch` and nothing else; it builds
+/// nothing (the test never opens it).
+struct HeldHalo1;
+impl super::store_levels::StoreLevels for HeldHalo1 {
+    fn holds(&self, _: &std::path::Path, game: h1_store::key::Game, stem: &str) -> bool {
+        game == h1_store::key::Game::Halo1 && stem == "bloodgulch"
+    }
+    fn store_file(&self, _: &std::path::Path, _: h1_store::key::Game, stem: &str) -> Result<tags::repo::StoreFile, String> {
+        Err(format!("{stem} is not built in this test"))
+    }
+}
+
+/// A Halo 1 map read from its disc has no level the game runs: the World
+/// says so and names the way to a live view (`App::halo1_way`), the
+/// imported level once the store holds it, and `world.get` reports both.
+#[test]
+fn a_halo1_map_names_the_way_to_its_live_view() {
+    use super::world::Halo1Way;
+    let t = Temp::new("h1way");
+    let iso = t.0.join("halo1.iso");
+    std::fs::write(&iso, h1_map::testing::campaign_disc()).unwrap();
+    let mut app = app_with(&t);
+    assert_eq!(app.halo1_way(), None, "no Halo 1 map open");
+    app.dispatch(Action::OpenSource(iso));
+    app.dispatch(Action::SelectHalo1Map("bloodgulch".into()));
+    assert!(app.session.map_name().is_none(), "no level the game can run");
+    assert_eq!(app.halo1_way(), Some(("bloodgulch".into(), Halo1Way::NoSource)), "the disc is not in the content folder");
+    let w = app.world_json();
+    assert_eq!(w["halo1"], serde_json::json!({"map": "bloodgulch", "way": "no_source"}), "{w}");
+    assert!(w["why"].as_str().is_some_and(|why| why.contains("imported level")), "{w}");
+
+    app.set_store_levels(std::sync::Arc::new(HeldHalo1));
+    assert_eq!(app.halo1_way(), Some(("bloodgulch".into(), Halo1Way::Open)));
+}
+
 #[test]
 fn halo1_placements_become_markers_in_their_blocks() {
     use h1_view::view::{H1Kind, H1Placement, H1Tri, H1View};

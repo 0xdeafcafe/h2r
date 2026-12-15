@@ -31,6 +31,9 @@ use crate::{Error, Result};
 
 pub use level_store::index::{IndexEntry, LEVEL_OWN, level_own};
 
+mod sweep;
+pub use sweep::{SWEEP_GRACE, Swept};
+
 /// What to do with a key before converting it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
@@ -656,12 +659,19 @@ impl Store {
         self.commit()
     }
 
-    /// Forgets every recorded source: an import under a new converter
-    /// starts with none done, so a map the run does not import is
-    /// converted again on its next import rather than counted as done.
-    pub fn forget_sources(&mut self) -> Result<()> {
+    /// Forgets every recorded source and records `converter` as the
+    /// version the sources are imported under: an import under a new
+    /// converter starts with none done, so a map the run does not import
+    /// is converted again on its next import rather than counted as done.
+    /// Each source the run records from here on ([`Store::add_source`]) is
+    /// done under `converter` at once, so a run stopped part way keeps
+    /// the sources it finished. The emptied list is committed before the
+    /// version is written: a stop between the two leaves the old version,
+    /// and the next import forgets again.
+    pub fn forget_sources(&mut self, converter: &str) -> Result<()> {
         self.sources.clear();
-        self.commit()
+        self.commit()?;
+        self.set_converter(converter)
     }
 
     /// Records a source file: its kind, SHA-256 and the levels it gave.

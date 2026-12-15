@@ -5,7 +5,7 @@ Files, read only: the two Xbox maps of `disc/h2x/`, the Xbox multiplayer
 level whose sky shader the first imported level borrows (cut from
 `disc/halo2.iso`), and that imported level, built from its Vista map by
 `h2-tools cache import` at that commit. The page these results support is
-[pc-bitmaps.md](../pc-bitmaps.md#layout-on-the-xbox).
+[vista-mcc-bitmaps.md](../vista-mcc-bitmaps.md#layout-on-the-xbox).
 
 Method: a stand-alone Go probe (not kept) walks each map's tag index,
 and for every `bitm` image element (`0x74` bytes) reads width `+4`,

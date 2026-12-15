@@ -1,0 +1,1281 @@
+{
+  "version": 2,
+  "game": "halo2",
+  "table": {
+    "game/halo2/00a_introduction/covenant/covered": {
+      "Group": "game/halo2/00a_introduction",
+      "Cell": 3,
+      "Target": [
+        21148.729995244397,
+        0,
+        1664.9428573518358,
+        4021.199634595339
+      ],
+      "Weight": 26834.872487191577,
+      "Direct": 0,
+      "Rows": 31
+    },
+    "game/halo2/00a_introduction/covenant/open": {
+      "Group": "game/halo2/00a_introduction",
+      "Cell": 2,
+      "Target": [
+        2449314.694186443,
+        0,
+        1664.9428573518358,
+        4021.199634595339
+      ],
+      "Weight": 2455000.836678391,
+      "Direct": 1,
+      "Rows": 32
+    },
+    "game/halo2/00a_introduction/forerunner/covered": {
+      "Group": "game/halo2/00a_introduction",
+      "Cell": 1,
+      "Target": [
+        42.018784928769605,
+        0,
+        22.87093538845683,
+        0
+      ],
+      "Weight": 64.88972031722643,
+      "Direct": 0,
+      "Rows": 3
+    },
+    "game/halo2/00a_introduction/forerunner/open": {
+      "Group": "game/halo2/00a_introduction",
+      "Cell": 0,
+      "Target": [
+        42.018784928769605,
+        0,
+        22.87093538845683,
+        0
+      ],
+      "Weight": 64.88972031722643,
+      "Direct": 0,
+      "Rows": 3
+    },
+    "game/halo2/00a_introduction/human/covered": {
+      "Group": "game/halo2/00a_introduction",
+      "Cell": 5,
+      "Target": [
+        13.823854297553337,
+        0,
+        0,
+        0
+      ],
+      "Weight": 13.823854297553337,
+      "Direct": 0,
+      "Rows": 1
+    },
+    "game/halo2/00a_introduction/human/open": {
+      "Group": "game/halo2/00a_introduction",
+      "Cell": 4,
+      "Target": [
+        13.823854297553337,
+        0,
+        0,
+        0
+      ],
+      "Weight": 13.823854297553337,
+      "Direct": 0,
+      "Rows": 1
+    },
+    "game/halo2/01a_tutorial/human/covered": {
+      "Group": "game/halo2/01a_tutorial",
+      "Cell": 5,
+      "Target": [
+        98.89102460397132,
+        757.0618755327909,
+        7104.527046342958,
+        40.08536039320924
+      ],
+      "Weight": 8000.565306872929,
+      "Direct": 11,
+      "Rows": 35
+    },
+    "game/halo2/01a_tutorial/human/open": {
+      "Group": "game/halo2/01a_tutorial",
+      "Cell": 4,
+      "Target": [
+        98.89102460397132,
+        757.0618755327909,
+        110054.63032209112,
+        0.06601079448596607
+      ],
+      "Weight": 110910.64923302237,
+      "Direct": 3,
+      "Rows": 27
+    },
+    "game/halo2/01b_spacestation/covenant/covered": {
+      "Group": "game/halo2/01b_spacestation",
+      "Cell": 3,
+      "Target": [
+        21148.729995244397,
+        0,
+        1664.9428573518358,
+        4021.199634595339
+      ],
+      "Weight": 26834.872487191577,
+      "Direct": 0,
+      "Rows": 31
+    },
+    "game/halo2/01b_spacestation/covenant/open": {
+      "Group": "game/halo2/01b_spacestation",
+      "Cell": 2,
+      "Target": [
+        2449314.694186443,
+        0,
+        1664.9428573518358,
+        4021.199634595339
+      ],
+      "Weight": 2455000.836678391,
+      "Direct": 1,
+      "Rows": 32
+    },
+    "game/halo2/01b_spacestation/forerunner/covered": {
+      "Group": "game/halo2/01b_spacestation",
+      "Cell": 1,
+      "Target": [
+        42.018784928769605,
+        0,
+        22.87093538845683,
+        0
+      ],
+      "Weight": 64.88972031722643,
+      "Direct": 0,
+      "Rows": 3
+    },
+    "game/halo2/01b_spacestation/forerunner/open": {
+      "Group": "game/halo2/01b_spacestation",
+      "Cell": 0,
+      "Target": [
+        42.018784928769605,
+        0,
+        22.87093538845683,
+        0
+      ],
+      "Weight": 64.88972031722643,
+      "Direct": 0,
+      "Rows": 3
+    },
+    "game/halo2/01b_spacestation/human/covered": {
+      "Group": "game/halo2/01b_spacestation",
+      "Cell": 5,
+      "Target": [
+        18029.564138090325,
+        808.3739737094401,
+        18175.958568893984,
+        616.6012296989993
+      ],
+      "Weight": 37630.497910392754,
+      "Direct": 11,
+      "Rows": 44
+    },
+    "game/halo2/01b_spacestation/human/open": {
+      "Group": "game/halo2/01b_spacestation",
+      "Cell": 4,
+      "Target": [
+        18029.564138090325,
+        808.3739737094401,
+        434086.61560313904,
+        0.06601079448596607
+      ],
+      "Weight": 452924.6197257333,
+      "Direct": 3,
+      "Rows": 36
+    },
+    "game/halo2/03a_oldmombasa/forerunner/covered": {
+      "Group": "game/halo2/03a_oldmombasa",
+      "Cell": 1,
+      "Target": [
+        0,
+        0,
+        0,
+        4.861706350380188
+      ],
+      "Weight": 4.861706350380188,
+      "Direct": 0,
+      "Rows": 1
+    },
+    "game/halo2/03a_oldmombasa/forerunner/open": {
+      "Group": "game/halo2/03a_oldmombasa",
+      "Cell": 0,
+      "Target": [
+        0,
+        0,
+        0,
+        4.861706350380188
+      ],
+      "Weight": 4.861706350380188,
+      "Direct": 0,
+      "Rows": 1
+    },
+    "game/halo2/03a_oldmombasa/human/covered": {
+      "Group": "game/halo2/03a_oldmombasa",
+      "Cell": 5,
+      "Target": [
+        35186.194567748375,
+        80859.72809234589,
+        5788.775588339213,
+        261.1010493220463
+      ],
+      "Weight": 122095.79929775553,
+      "Direct": 0,
+      "Rows": 49
+    },
+    "game/halo2/03a_oldmombasa/human/open": {
+      "Group": "game/halo2/03a_oldmombasa",
+      "Cell": 4,
+      "Target": [
+        61853.12417015575,
+        80859.72809234589,
+        5788.775588339213,
+        261.1010493220463
+      ],
+      "Weight": 148762.7289001629,
+      "Direct": 4,
+      "Rows": 53
+    },
+    "game/halo2/03b_newmombasa/forerunner/covered": {
+      "Group": "game/halo2/03b_newmombasa",
+      "Cell": 1,
+      "Target": [
+        0,
+        0,
+        0,
+        4.861706350380188
+      ],
+      "Weight": 4.861706350380188,
+      "Direct": 0,
+      "Rows": 1
+    },
+    "game/halo2/03b_newmombasa/forerunner/open": {
+      "Group": "game/halo2/03b_newmombasa",
+      "Cell": 0,
+      "Target": [
+        0,
+        0,
+        0,
+        4.861706350380188
+      ],
+      "Weight": 4.861706350380188,
+      "Direct": 0,
+      "Rows": 1
+    },
+    "game/halo2/03b_newmombasa/human/covered": {
+      "Group": "game/halo2/03b_newmombasa",
+      "Cell": 5,
+      "Target": [
+        679505.5291083566,
+        63251.18382283957,
+        135083.5627673725,
+        83.16443621319878
+      ],
+      "Weight": 877923.4401347819,
+      "Direct": 2,
+      "Rows": 72
+    },
+    "game/halo2/03b_newmombasa/human/open": {
+      "Group": "game/halo2/03b_newmombasa",
+      "Cell": 4,
+      "Target": [
+        673449.643930781,
+        62903.75773505552,
+        135083.5627673725,
+        83.16443621319878
+      ],
+      "Weight": 871520.1288694222,
+      "Direct": 6,
+      "Rows": 76
+    },
+    "game/halo2/04a_gasgiant/covenant/covered": {
+      "Group": "game/halo2/04a_gasgiant",
+      "Cell": 3,
+      "Target": [
+        61399.47509493484,
+        0,
+        10068.361380390203,
+        10821.71108472078
+      ],
+      "Weight": 82289.54756004583,
+      "Direct": 2,
+      "Rows": 70
+    },
+    "game/halo2/04a_gasgiant/covenant/open": {
+      "Group": "game/halo2/04a_gasgiant",
+      "Cell": 2,
+      "Target": [
+        365755.5455812538,
+        0,
+        10068.361380390203,
+        10821.71108472078
+      ],
+      "Weight": 386645.61804636486,
+      "Direct": 3,
+      "Rows": 71
+    },
+    "game/halo2/04a_gasgiant/forerunner/covered": {
+      "Group": "game/halo2/04a_gasgiant",
+      "Cell": 1,
+      "Target": [
+        10010.054053900245,
+        0,
+        19888.017681291014,
+        3726.062254269477
+      ],
+      "Weight": 33624.13398946073,
+      "Direct": 0,
+      "Rows": 21
+    },
+    "game/halo2/04a_gasgiant/forerunner/open": {
+      "Group": "game/halo2/04a_gasgiant",
+      "Cell": 0,
+      "Target": [
+        10010.054053900245,
+        0,
+        19888.017681291014,
+        3726.062254269477
+      ],
+      "Weight": 33624.13398946073,
+      "Direct": 0,
+      "Rows": 21
+    },
+    "game/halo2/04b_floodlab/covenant/covered": {
+      "Group": "game/halo2/04b_floodlab",
+      "Cell": 3,
+      "Target": [
+        19049.17703990825,
+        0,
+        6712.391464612057,
+        15289.859678424857
+      ],
+      "Weight": 41051.428182945165,
+      "Direct": 3,
+      "Rows": 37
+    },
+    "game/halo2/04b_floodlab/covenant/open": {
+      "Group": "game/halo2/04b_floodlab",
+      "Cell": 2,
+      "Target": [
+        618491.4800646672,
+        0,
+        6712.391464612057,
+        15289.859678424857
+      ],
+      "Weight": 640493.7312077038,
+      "Direct": 3,
+      "Rows": 37
+    },
+    "game/halo2/04b_floodlab/forerunner/covered": {
+      "Group": "game/halo2/04b_floodlab",
+      "Cell": 1,
+      "Target": [
+        23381.267737646944,
+        230.79391992812288,
+        42924.45672644769,
+        7601.896612948589
+      ],
+      "Weight": 74138.41499697136,
+      "Direct": 0,
+      "Rows": 29
+    },
+    "game/halo2/04b_floodlab/forerunner/open": {
+      "Group": "game/halo2/04b_floodlab",
+      "Cell": 0,
+      "Target": [
+        23381.267737646944,
+        230.79391992812288,
+        42924.45672644769,
+        7601.896612948589
+      ],
+      "Weight": 74138.41499697136,
+      "Direct": 0,
+      "Rows": 29
+    },
+    "game/halo2/05a_deltaapproach/covenant/covered": {
+      "Group": "game/halo2/05a_deltaapproach",
+      "Cell": 3,
+      "Target": [
+        0,
+        0,
+        0,
+        5.141445151780333
+      ],
+      "Weight": 5.141445151780333,
+      "Direct": 0,
+      "Rows": 3
+    },
+    "game/halo2/05a_deltaapproach/covenant/open": {
+      "Group": "game/halo2/05a_deltaapproach",
+      "Cell": 2,
+      "Target": [
+        0,
+        0,
+        0,
+        5.141445151780333
+      ],
+      "Weight": 5.141445151780333,
+      "Direct": 0,
+      "Rows": 3
+    },
+    "game/halo2/05a_deltaapproach/forerunner/covered": {
+      "Group": "game/halo2/05a_deltaapproach",
+      "Cell": 1,
+      "Target": [
+        45322.33694103228,
+        17190.44341814533,
+        368.2853493702641,
+        0
+      ],
+      "Weight": 62881.065708547874,
+      "Direct": 0,
+      "Rows": 21
+    },
+    "game/halo2/05a_deltaapproach/forerunner/open": {
+      "Group": "game/halo2/05a_deltaapproach",
+      "Cell": 0,
+      "Target": [
+        45429.54269896878,
+        17190.44341814533,
+        368.2853493702641,
+        0
+      ],
+      "Weight": 62988.27146648437,
+      "Direct": 1,
+      "Rows": 22
+    },
+    "game/halo2/05b_deltatowers/covenant/covered": {
+      "Group": "game/halo2/05b_deltatowers",
+      "Cell": 3,
+      "Target": [
+        0,
+        0,
+        0,
+        68.0453197974647
+      ],
+      "Weight": 68.0453197974647,
+      "Direct": 0,
+      "Rows": 3
+    },
+    "game/halo2/05b_deltatowers/covenant/open": {
+      "Group": "game/halo2/05b_deltatowers",
+      "Cell": 2,
+      "Target": [
+        0,
+        0,
+        0,
+        68.0453197974647
+      ],
+      "Weight": 68.0453197974647,
+      "Direct": 0,
+      "Rows": 3
+    },
+    "game/halo2/05b_deltatowers/forerunner/covered": {
+      "Group": "game/halo2/05b_deltatowers",
+      "Cell": 1,
+      "Target": [
+        43685.48699040678,
+        8931.351125009745,
+        1412.9300735528152,
+        2145.0243927050096
+      ],
+      "Weight": 56174.79258167436,
+      "Direct": 0,
+      "Rows": 30
+    },
+    "game/halo2/05b_deltatowers/forerunner/open": {
+      "Group": "game/halo2/05b_deltatowers",
+      "Cell": 0,
+      "Target": [
+        43893.277958923696,
+        8931.351125009745,
+        1412.9300735528152,
+        2145.0243927050096
+      ],
+      "Weight": 56382.583550191266,
+      "Direct": 1,
+      "Rows": 31
+    },
+    "game/halo2/06a_sentinelwalls/covenant/covered": {
+      "Group": "game/halo2/06a_sentinelwalls",
+      "Cell": 3,
+      "Target": [
+        562.3635047067827,
+        0,
+        2634.206147429284,
+        118.14380552813238
+      ],
+      "Weight": 3314.713457664199,
+      "Direct": 0,
+      "Rows": 24
+    },
+    "game/halo2/06a_sentinelwalls/covenant/open": {
+      "Group": "game/halo2/06a_sentinelwalls",
+      "Cell": 2,
+      "Target": [
+        562.3635047067827,
+        0,
+        2634.206147429284,
+        118.14380552813238
+      ],
+      "Weight": 3314.713457664199,
+      "Direct": 0,
+      "Rows": 24
+    },
+    "game/halo2/06a_sentinelwalls/forerunner/covered": {
+      "Group": "game/halo2/06a_sentinelwalls",
+      "Cell": 1,
+      "Target": [
+        21938.78634703979,
+        0,
+        72740.69533144258,
+        9498.515936701639
+      ],
+      "Weight": 104177.997615184,
+      "Direct": 0,
+      "Rows": 41
+    },
+    "game/halo2/06a_sentinelwalls/forerunner/open": {
+      "Group": "game/halo2/06a_sentinelwalls",
+      "Cell": 0,
+      "Target": [
+        21938.78634703979,
+        0,
+        72740.69533144258,
+        9498.515936701639
+      ],
+      "Weight": 104177.997615184,
+      "Direct": 0,
+      "Rows": 41
+    },
+    "game/halo2/06b_floodzone/forerunner/covered": {
+      "Group": "game/halo2/06b_floodzone",
+      "Cell": 1,
+      "Target": [
+        1659561.458460883,
+        0,
+        839765.2478774227,
+        166585.8842473437
+      ],
+      "Weight": 2665912.5905856495,
+      "Direct": 0,
+      "Rows": 31
+    },
+    "game/halo2/06b_floodzone/forerunner/open": {
+      "Group": "game/halo2/06b_floodzone",
+      "Cell": 0,
+      "Target": [
+        1659561.458460883,
+        0,
+        839765.2478774227,
+        166585.8842473437
+      ],
+      "Weight": 2665912.5905856495,
+      "Direct": 0,
+      "Rows": 31
+    },
+    "game/halo2/07a_highcharity/covenant/covered": {
+      "Group": "game/halo2/07a_highcharity",
+      "Cell": 3,
+      "Target": [
+        150124.18680850606,
+        0,
+        47833.50272694892,
+        18831.7149413877
+      ],
+      "Weight": 216789.4044768427,
+      "Direct": 0,
+      "Rows": 55
+    },
+    "game/halo2/07a_highcharity/covenant/open": {
+      "Group": "game/halo2/07a_highcharity",
+      "Cell": 2,
+      "Target": [
+        9449690.792839592,
+        0,
+        47833.50272694892,
+        18831.7149413877
+      ],
+      "Weight": 9516356.01050793,
+      "Direct": 1,
+      "Rows": 56
+    },
+    "game/halo2/07a_highcharity/forerunner/covered": {
+      "Group": "game/halo2/07a_highcharity",
+      "Cell": 1,
+      "Target": [
+        42.018784928769605,
+        0,
+        22.87093538845683,
+        0
+      ],
+      "Weight": 64.88972031722643,
+      "Direct": 0,
+      "Rows": 3
+    },
+    "game/halo2/07a_highcharity/forerunner/open": {
+      "Group": "game/halo2/07a_highcharity",
+      "Cell": 0,
+      "Target": [
+        42.018784928769605,
+        0,
+        22.87093538845683,
+        0
+      ],
+      "Weight": 64.88972031722643,
+      "Direct": 0,
+      "Rows": 3
+    },
+    "game/halo2/07a_highcharity/human/covered": {
+      "Group": "game/halo2/07a_highcharity",
+      "Cell": 5,
+      "Target": [
+        6375.394508057941,
+        0,
+        0,
+        0
+      ],
+      "Weight": 6375.394508057941,
+      "Direct": 0,
+      "Rows": 1
+    },
+    "game/halo2/07a_highcharity/human/open": {
+      "Group": "game/halo2/07a_highcharity",
+      "Cell": 4,
+      "Target": [
+        6375.394508057941,
+        0,
+        0,
+        0
+      ],
+      "Weight": 6375.394508057941,
+      "Direct": 0,
+      "Rows": 1
+    },
+    "game/halo2/07b_forerunnership/covenant/covered": {
+      "Group": "game/halo2/07b_forerunnership",
+      "Cell": 3,
+      "Target": [
+        130102.96054590165,
+        0,
+        65119.17131428994,
+        15216.242005491582
+      ],
+      "Weight": 210438.3738656832,
+      "Direct": 0,
+      "Rows": 45
+    },
+    "game/halo2/07b_forerunnership/covenant/open": {
+      "Group": "game/halo2/07b_forerunnership",
+      "Cell": 2,
+      "Target": [
+        5430360.767357124,
+        0,
+        65119.17131428994,
+        15216.242005491582
+      ],
+      "Weight": 5510696.180676906,
+      "Direct": 1,
+      "Rows": 46
+    },
+    "game/halo2/07b_forerunnership/human/covered": {
+      "Group": "game/halo2/07b_forerunnership",
+      "Cell": 5,
+      "Target": [
+        573.6275262972975,
+        0,
+        0,
+        0
+      ],
+      "Weight": 573.6275262972975,
+      "Direct": 0,
+      "Rows": 1
+    },
+    "game/halo2/07b_forerunnership/human/open": {
+      "Group": "game/halo2/07b_forerunnership",
+      "Cell": 4,
+      "Target": [
+        573.6275262972975,
+        0,
+        0,
+        0
+      ],
+      "Weight": 573.6275262972975,
+      "Direct": 0,
+      "Rows": 1
+    },
+    "game/halo2/08a_deltacliffs/forerunner/covered": {
+      "Group": "game/halo2/08a_deltacliffs",
+      "Cell": 1,
+      "Target": [
+        11457.254360263438,
+        0,
+        5208.922478768163,
+        118.02468382341878
+      ],
+      "Weight": 16784.20152285502,
+      "Direct": 1,
+      "Rows": 37
+    },
+    "game/halo2/08a_deltacliffs/forerunner/open": {
+      "Group": "game/halo2/08a_deltacliffs",
+      "Cell": 0,
+      "Target": [
+        11462.64606658909,
+        0,
+        39432.225832653734,
+        118.02468382341878
+      ],
+      "Weight": 51012.89658306624,
+      "Direct": 3,
+      "Rows": 39
+    },
+    "game/halo2/08b_deltacontrol/covenant/covered": {
+      "Group": "game/halo2/08b_deltacontrol",
+      "Cell": 3,
+      "Target": [
+        21148.729995244397,
+        0,
+        1664.9428573518358,
+        4021.199634595339
+      ],
+      "Weight": 26834.872487191577,
+      "Direct": 0,
+      "Rows": 31
+    },
+    "game/halo2/08b_deltacontrol/covenant/open": {
+      "Group": "game/halo2/08b_deltacontrol",
+      "Cell": 2,
+      "Target": [
+        2449314.694186443,
+        0,
+        1664.9428573518358,
+        4021.199634595339
+      ],
+      "Weight": 2455000.836678391,
+      "Direct": 1,
+      "Rows": 32
+    },
+    "game/halo2/08b_deltacontrol/forerunner/covered": {
+      "Group": "game/halo2/08b_deltacontrol",
+      "Cell": 1,
+      "Target": [
+        21729.645174303037,
+        0,
+        12395.533347185841,
+        236.23393803347352
+      ],
+      "Weight": 34361.41245952235,
+      "Direct": 1,
+      "Rows": 40
+    },
+    "game/halo2/08b_deltacontrol/forerunner/open": {
+      "Group": "game/halo2/08b_deltacontrol",
+      "Cell": 0,
+      "Target": [
+        22125.71377915696,
+        0,
+        46777.396818107954,
+        236.23393803347352
+      ],
+      "Weight": 69139.3445352984,
+      "Direct": 3,
+      "Rows": 42
+    },
+    "game/halo2/08b_deltacontrol/human/covered": {
+      "Group": "game/halo2/08b_deltacontrol",
+      "Cell": 5,
+      "Target": [
+        13.823854297553337,
+        0,
+        0,
+        0
+      ],
+      "Weight": 13.823854297553337,
+      "Direct": 0,
+      "Rows": 1
+    },
+    "game/halo2/08b_deltacontrol/human/open": {
+      "Group": "game/halo2/08b_deltacontrol",
+      "Cell": 4,
+      "Target": [
+        13.823854297553337,
+        0,
+        0,
+        0
+      ],
+      "Weight": 13.823854297553337,
+      "Direct": 0,
+      "Rows": 1
+    },
+    "game/halo2/ascension/forerunner/covered": {
+      "Group": "game/halo2/ascension",
+      "Cell": 1,
+      "Target": [
+        1096.4701636744117,
+        0,
+        345.6244105346464,
+        8.221676867699397
+      ],
+      "Weight": 1450.3162510767575,
+      "Direct": 0,
+      "Rows": 11
+    },
+    "game/halo2/ascension/forerunner/open": {
+      "Group": "game/halo2/ascension",
+      "Cell": 0,
+      "Target": [
+        1096.4701636744117,
+        0,
+        691.8637156845189,
+        8.221676867699397
+      ],
+      "Weight": 1796.5555562266302,
+      "Direct": 2,
+      "Rows": 13
+    },
+    "game/halo2/beavercreek/forerunner/covered": {
+      "Group": "game/halo2/beavercreek",
+      "Cell": 1,
+      "Target": [
+        89.57668262643898,
+        0,
+        0,
+        0
+      ],
+      "Weight": 89.57668262643898,
+      "Direct": 0,
+      "Rows": 1
+    },
+    "game/halo2/beavercreek/forerunner/open": {
+      "Group": "game/halo2/beavercreek",
+      "Cell": 0,
+      "Target": [
+        89.57668262643898,
+        0,
+        2.3373714373587267,
+        0
+      ],
+      "Weight": 91.9140540637977,
+      "Direct": 1,
+      "Rows": 2
+    },
+    "game/halo2/coagulation/covenant/covered": {
+      "Group": "game/halo2/coagulation",
+      "Cell": 3,
+      "Target": [
+        483.2783089077917,
+        0,
+        199.1585278261046,
+        0
+      ],
+      "Weight": 682.4368367338964,
+      "Direct": 0,
+      "Rows": 7
+    },
+    "game/halo2/coagulation/covenant/open": {
+      "Group": "game/halo2/coagulation",
+      "Cell": 2,
+      "Target": [
+        483.2783089077917,
+        0,
+        199.1585278261046,
+        0
+      ],
+      "Weight": 682.4368367338964,
+      "Direct": 0,
+      "Rows": 7
+    },
+    "game/halo2/colossus/covenant/covered": {
+      "Group": "game/halo2/colossus",
+      "Cell": 3,
+      "Target": [
+        2242.2120559970876,
+        0,
+        1459.486881793227,
+        4.44765231853904
+      ],
+      "Weight": 3706.146590108853,
+      "Direct": 0,
+      "Rows": 14
+    },
+    "game/halo2/colossus/covenant/open": {
+      "Group": "game/halo2/colossus",
+      "Cell": 2,
+      "Target": [
+        2242.2120559970876,
+        0,
+        1459.486881793227,
+        4.44765231853904
+      ],
+      "Weight": 3706.146590108853,
+      "Direct": 0,
+      "Rows": 14
+    },
+    "game/halo2/colossus/forerunner/covered": {
+      "Group": "game/halo2/colossus",
+      "Cell": 1,
+      "Target": [
+        0,
+        0,
+        0.651023118328051,
+        0
+      ],
+      "Weight": 0.651023118328051,
+      "Direct": 0,
+      "Rows": 1
+    },
+    "game/halo2/colossus/forerunner/open": {
+      "Group": "game/halo2/colossus",
+      "Cell": 0,
+      "Target": [
+        0,
+        0,
+        0.651023118328051,
+        0
+      ],
+      "Weight": 0.651023118328051,
+      "Direct": 0,
+      "Rows": 1
+    },
+    "game/halo2/cyclotron/human/covered": {
+      "Group": "game/halo2/cyclotron",
+      "Cell": 5,
+      "Target": [
+        41.751444743817885,
+        230.96703284104373,
+        3303.7199808936493,
+        0
+      ],
+      "Weight": 3576.438458478511,
+      "Direct": 0,
+      "Rows": 5
+    },
+    "game/halo2/cyclotron/human/open": {
+      "Group": "game/halo2/cyclotron",
+      "Cell": 4,
+      "Target": [
+        41.751444743817885,
+        230.96703284104373,
+        3303.7199808936493,
+        0
+      ],
+      "Weight": 3576.438458478511,
+      "Direct": 0,
+      "Rows": 5
+    },
+    "game/halo2/foundation/human/covered": {
+      "Group": "game/halo2/foundation",
+      "Cell": 5,
+      "Target": [
+        30.942698048806346,
+        942.4344403936353,
+        9.058329359742858,
+        0
+      ],
+      "Weight": 982.4354678021846,
+      "Direct": 0,
+      "Rows": 10
+    },
+    "game/halo2/foundation/human/open": {
+      "Group": "game/halo2/foundation",
+      "Cell": 4,
+      "Target": [
+        30.942698048806346,
+        942.4344403936353,
+        9.058329359742858,
+        0
+      ],
+      "Weight": 982.4354678021846,
+      "Direct": 0,
+      "Rows": 10
+    },
+    "game/halo2/headlong/forerunner/covered": {
+      "Group": "game/halo2/headlong",
+      "Cell": 1,
+      "Target": [
+        27.204746378484508,
+        0,
+        0,
+        0
+      ],
+      "Weight": 27.204746378484508,
+      "Direct": 0,
+      "Rows": 1
+    },
+    "game/halo2/headlong/forerunner/open": {
+      "Group": "game/halo2/headlong",
+      "Cell": 0,
+      "Target": [
+        27.204746378484508,
+        0,
+        0,
+        0
+      ],
+      "Weight": 27.204746378484508,
+      "Direct": 0,
+      "Rows": 1
+    },
+    "game/halo2/headlong/human/covered": {
+      "Group": "game/halo2/headlong",
+      "Cell": 5,
+      "Target": [
+        11239.01634458977,
+        2734.0509376259574,
+        1891.7264679110385,
+        2.5845085312777307
+      ],
+      "Weight": 15867.378258658046,
+      "Direct": 1,
+      "Rows": 35
+    },
+    "game/halo2/headlong/human/open": {
+      "Group": "game/halo2/headlong",
+      "Cell": 4,
+      "Target": [
+        11239.01634458977,
+        2664.123127443521,
+        1891.7264679110385,
+        2.5845085312777307
+      ],
+      "Weight": 15797.450448475609,
+      "Direct": 0,
+      "Rows": 34
+    },
+    "game/halo2/lockout/forerunner/covered": {
+      "Group": "game/halo2/lockout",
+      "Cell": 1,
+      "Target": [
+        43.28201019383006,
+        0,
+        126.24938999546019,
+        1.4509224499159887
+      ],
+      "Weight": 170.98232263920627,
+      "Direct": 0,
+      "Rows": 7
+    },
+    "game/halo2/lockout/forerunner/open": {
+      "Group": "game/halo2/lockout",
+      "Cell": 0,
+      "Target": [
+        43.28201019383006,
+        0,
+        126.24938999546019,
+        1.4509224499159887
+      ],
+      "Weight": 170.98232263920627,
+      "Direct": 0,
+      "Rows": 7
+    },
+    "game/halo2/midship/covenant/covered": {
+      "Group": "game/halo2/midship",
+      "Cell": 3,
+      "Target": [
+        21.024392567244185,
+        0,
+        197.28962007130616,
+        4.674636789335966
+      ],
+      "Weight": 222.9886494278863,
+      "Direct": 0,
+      "Rows": 11
+    },
+    "game/halo2/midship/covenant/open": {
+      "Group": "game/halo2/midship",
+      "Cell": 2,
+      "Target": [
+        21.024392567244185,
+        0,
+        197.28962007130616,
+        4.674636789335966
+      ],
+      "Weight": 222.9886494278863,
+      "Direct": 0,
+      "Rows": 11
+    },
+    "game/halo2/waterworks/forerunner/covered": {
+      "Group": "game/halo2/waterworks",
+      "Cell": 1,
+      "Target": [
+        4382.82001985552,
+        0,
+        0,
+        0
+      ],
+      "Weight": 4382.82001985552,
+      "Direct": 0,
+      "Rows": 4
+    },
+    "game/halo2/waterworks/forerunner/open": {
+      "Group": "game/halo2/waterworks",
+      "Cell": 0,
+      "Target": [
+        4382.82001985552,
+        0,
+        0,
+        0
+      ],
+      "Weight": 4382.82001985552,
+      "Direct": 0,
+      "Rows": 4
+    },
+    "game/halo2/zanzibar/human/covered": {
+      "Group": "game/halo2/zanzibar",
+      "Cell": 5,
+      "Target": [
+        514.5076051507591,
+        1728.9958272974052,
+        41.677031523694346,
+        0
+      ],
+      "Weight": 2285.180463971859,
+      "Direct": 1,
+      "Rows": 18
+    },
+    "game/halo2/zanzibar/human/open": {
+      "Group": "game/halo2/zanzibar",
+      "Cell": 4,
+      "Target": [
+        514.5076051507591,
+        1298.3216389985323,
+        41.677031523694346,
+        0
+      ],
+      "Weight": 1854.5062756729856,
+      "Direct": 0,
+      "Rows": 17
+    }
+  },
+  "keys": [
+    "game/halo2/00a_introduction/covenant/covered",
+    "game/halo2/00a_introduction/covenant/open",
+    "game/halo2/00a_introduction/forerunner/covered",
+    "game/halo2/00a_introduction/forerunner/open",
+    "game/halo2/00a_introduction/human/covered",
+    "game/halo2/00a_introduction/human/open",
+    "game/halo2/01a_tutorial/human/covered",
+    "game/halo2/01a_tutorial/human/open",
+    "game/halo2/01b_spacestation/covenant/covered",
+    "game/halo2/01b_spacestation/covenant/open",
+    "game/halo2/01b_spacestation/forerunner/covered",
+    "game/halo2/01b_spacestation/forerunner/open",
+    "game/halo2/01b_spacestation/human/covered",
+    "game/halo2/01b_spacestation/human/open",
+    "game/halo2/03a_oldmombasa/forerunner/covered",
+    "game/halo2/03a_oldmombasa/forerunner/open",
+    "game/halo2/03a_oldmombasa/human/covered",
+    "game/halo2/03a_oldmombasa/human/open",
+    "game/halo2/03b_newmombasa/forerunner/covered",
+    "game/halo2/03b_newmombasa/forerunner/open",
+    "game/halo2/03b_newmombasa/human/covered",
+    "game/halo2/03b_newmombasa/human/open",
+    "game/halo2/04a_gasgiant/covenant/covered",
+    "game/halo2/04a_gasgiant/covenant/open",
+    "game/halo2/04a_gasgiant/forerunner/covered",
+    "game/halo2/04a_gasgiant/forerunner/open",
+    "game/halo2/04b_floodlab/covenant/covered",
+    "game/halo2/04b_floodlab/covenant/open",
+    "game/halo2/04b_floodlab/forerunner/covered",
+    "game/halo2/04b_floodlab/forerunner/open",
+    "game/halo2/05a_deltaapproach/covenant/covered",
+    "game/halo2/05a_deltaapproach/covenant/open",
+    "game/halo2/05a_deltaapproach/forerunner/covered",
+    "game/halo2/05a_deltaapproach/forerunner/open",
+    "game/halo2/05b_deltatowers/covenant/covered",
+    "game/halo2/05b_deltatowers/covenant/open",
+    "game/halo2/05b_deltatowers/forerunner/covered",
+    "game/halo2/05b_deltatowers/forerunner/open",
+    "game/halo2/06a_sentinelwalls/covenant/covered",
+    "game/halo2/06a_sentinelwalls/covenant/open",
+    "game/halo2/06a_sentinelwalls/forerunner/covered",
+    "game/halo2/06a_sentinelwalls/forerunner/open",
+    "game/halo2/06b_floodzone/forerunner/covered",
+    "game/halo2/06b_floodzone/forerunner/open",
+    "game/halo2/07a_highcharity/covenant/covered",
+    "game/halo2/07a_highcharity/covenant/open",
+    "game/halo2/07a_highcharity/forerunner/covered",
+    "game/halo2/07a_highcharity/forerunner/open",
+    "game/halo2/07a_highcharity/human/covered",
+    "game/halo2/07a_highcharity/human/open",
+    "game/halo2/07b_forerunnership/covenant/covered",
+    "game/halo2/07b_forerunnership/covenant/open",
+    "game/halo2/07b_forerunnership/human/covered",
+    "game/halo2/07b_forerunnership/human/open",
+    "game/halo2/08a_deltacliffs/forerunner/covered",
+    "game/halo2/08a_deltacliffs/forerunner/open",
+    "game/halo2/08b_deltacontrol/covenant/covered",
+    "game/halo2/08b_deltacontrol/covenant/open",
+    "game/halo2/08b_deltacontrol/forerunner/covered",
+    "game/halo2/08b_deltacontrol/forerunner/open",
+    "game/halo2/08b_deltacontrol/human/covered",
+    "game/halo2/08b_deltacontrol/human/open",
+    "game/halo2/ascension/forerunner/covered",
+    "game/halo2/ascension/forerunner/open",
+    "game/halo2/beavercreek/forerunner/covered",
+    "game/halo2/beavercreek/forerunner/open",
+    "game/halo2/coagulation/covenant/covered",
+    "game/halo2/coagulation/covenant/open",
+    "game/halo2/colossus/covenant/covered",
+    "game/halo2/colossus/covenant/open",
+    "game/halo2/colossus/forerunner/covered",
+    "game/halo2/colossus/forerunner/open",
+    "game/halo2/cyclotron/human/covered",
+    "game/halo2/cyclotron/human/open",
+    "game/halo2/foundation/human/covered",
+    "game/halo2/foundation/human/open",
+    "game/halo2/headlong/forerunner/covered",
+    "game/halo2/headlong/forerunner/open",
+    "game/halo2/headlong/human/covered",
+    "game/halo2/headlong/human/open",
+    "game/halo2/lockout/forerunner/covered",
+    "game/halo2/lockout/forerunner/open",
+    "game/halo2/midship/covenant/covered",
+    "game/halo2/midship/covenant/open",
+    "game/halo2/waterworks/forerunner/covered",
+    "game/halo2/waterworks/forerunner/open",
+    "game/halo2/zanzibar/human/covered",
+    "game/halo2/zanzibar/human/open"
+  ],
+  "groups": [
+    [
+      "game/halo2/00a_introduction",
+      "game/halo2/01a_tutorial",
+      "game/halo2/01b_spacestation",
+      "game/halo2/03a_oldmombasa",
+      "game/halo2/03b_newmombasa",
+      "game/halo2/04a_gasgiant",
+      "game/halo2/04b_floodlab",
+      "game/halo2/05a_deltaapproach",
+      "game/halo2/05b_deltatowers",
+      "game/halo2/06a_sentinelwalls",
+      "game/halo2/06b_floodzone",
+      "game/halo2/07a_highcharity",
+      "game/halo2/07b_forerunnership",
+      "game/halo2/08a_deltacliffs",
+      "game/halo2/08b_deltacontrol",
+      "game/halo2/ascension",
+      "game/halo2/beavercreek",
+      "game/halo2/coagulation",
+      "game/halo2/colossus",
+      "game/halo2/cyclotron",
+      "game/halo2/foundation",
+      "game/halo2/headlong",
+      "game/halo2/lockout",
+      "game/halo2/midship",
+      "game/halo2/waterworks",
+      "game/halo2/zanzibar"
+    ],
+    null
+  ],
+  "counts": {
+    "game.jsonl/ambiguous_context": 887,
+    "game.jsonl/eligible": 958,
+    "game.jsonl/total": 1852,
+    "game.jsonl/unclassified": 566,
+    "game.jsonl/unknown_faction": 328
+  },
+  "sha256": {
+    "game.jsonl": "971f93800c28b24eafa4bab939db654d7ab70df0a8a17805f6b58bacb17e4ed4"
+  }
+}

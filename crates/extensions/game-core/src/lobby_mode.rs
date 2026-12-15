@@ -772,7 +772,7 @@ pub fn variant_text_id(m: &mut dyn GuestMemory) -> Option<u32> {
 /// first problem, with ` (and n more)` ([`gate_text`]), written to its
 /// slot. `None` while the gate does not hold.
 pub fn gate_text_id(m: &mut dyn GuestMemory) -> Option<u32> {
-    let text = gate_text(&gate_blocked()?)?;
+    let text = crate::incursion_menu::status(m).or_else(|| gate_text(&gate_blocked()?))?;
     let id = TEXTS.set(GATE_SLOT, &text);
     TEXTS.write(m).ok()?;
     Some(id)
@@ -1152,13 +1152,22 @@ impl hooks::Feature for LobbyMode {
                 crate::lobby_tabs::header::panel(c, store.clone())
             })
             .after_feature(crate::lobby_options::FEATURE);
+        // The list receives A on Start Game before the lobby sees the event.
+        b.raw().before(
+            &points::LOBBY_ROW_PRESS,
+            "Incursion starts a private expedition",
+            |c| crate::incursion_menu::start(c, true),
+        );
         // X opens the GAME MODE picker (docs/extensions/game/party-lobby.md,
         // "Changing mode").
         let store = self.store.clone();
         b.raw().before(
             &points::PREGAME_LOBBY_INPUT,
             "X opens the GAME MODE picker",
-            move |c| crate::lobby_tabs::input::press(c, store.clone()),
+            move |c| match crate::incursion_menu::start(c, false)? {
+                Flow::Continue => crate::lobby_tabs::input::press(c, store.clone()),
+                handled => Ok(handled),
+            },
         );
 
         b.snapshot(hooks::SnapshotPolicy::section_forbid_while(

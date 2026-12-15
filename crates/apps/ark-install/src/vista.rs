@@ -1,10 +1,10 @@
 //! The `halo2-vista` converter of `convert` items (docs/formats/map/vista-import.md,
 //! "In the product"): each Halo 2 Vista campaign or multiplayer map of the
 //! folder the scan found becomes a level of the tag store, built over the
-//! Xbox store with `pc_tags::import::to_xbox_map_over_store` and kept with
+//! Xbox store with `vista_mcc_tags::import::to_xbox_map_over_store` and kept with
 //! `workspace::converted::store_converted`, as the Map Pack's maps are.
 //!
-//! - **Input:** the folder of Vista maps (`Kind::Halo2Pc`). Its identity
+//! - **Input:** the folder of Vista maps (`Kind::Halo2Vista`). Its identity
 //!   is the Vista shared caches' names, sizes and header checksums; each
 //!   map's own name, size and header checksum is its unit's key.
 //! - **Units:** one per campaign or multiplayer map whose stem the store
@@ -21,9 +21,9 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use map::{CacheType, ResourceFile};
-use map_pc::{PcHeader, PcKind, PcMap, VISTA};
-use pc_tags::import::{ImportReport, to_xbox_map_over_store};
-use pc_tags::import_shaders::How;
+use vista_mcc_map::{VistaMccHeader, VistaMccKind, VistaMccMap, VISTA};
+use vista_mcc_tags::import::{ImportReport, to_xbox_map_over_store};
+use vista_mcc_tags::import_shaders::How;
 use workspace::converted::{marked, marker_path, verified};
 use workspace::{ConvertSpec, Converter, Input, Unit};
 
@@ -86,8 +86,8 @@ fn read_head(path: &Path) -> Option<MapFile> {
     let size = f.metadata().ok()?.len();
     let mut head = vec![0u8; VISTA.size];
     f.read_exact(&mut head).ok()?;
-    let h = PcHeader::read(&head).ok()?;
-    (h.kind == PcKind::Vista).then_some(MapFile {
+    let h = VistaMccHeader::read(&head).ok()?;
+    (h.kind == VistaMccKind::Vista).then_some(MapFile {
         stem,
         path: path.to_owned(),
         size,
@@ -168,11 +168,11 @@ impl Vista {
     fn convert_one(
         &self,
         file: &MapFile,
-        caches: &[(ResourceFile, &PcMap)],
+        caches: &[(ResourceFile, &VistaMccMap)],
         say: &mut dyn FnMut(String),
     ) -> Result<(), String> {
-        let map = PcMap::open(&file.path).map_err(|e| format!("{}: {e}", file.path.display()))?;
-        if map.kind() != PcKind::Vista {
+        let map = VistaMccMap::open(&file.path).map_err(|e| format!("{}: {e}", file.path.display()))?;
+        if map.kind() != VistaMccKind::Vista {
             return Err(format!("{} is a {} map", file.path.display(), map.kind().label()));
         }
         let store = self.store();
@@ -282,12 +282,12 @@ impl Converter for Vista {
         }
         let maps = maps_in(&input.path);
         // The Vista shared caches the maps' raw pointers name, opened once.
-        let mut opened: Vec<(ResourceFile, PcMap)> = Vec::new();
+        let mut opened: Vec<(ResourceFile, VistaMccMap)> = Vec::new();
         for (name, which) in CACHES {
             let Some(m) = maps.iter().find(|m| m.stem == name) else {
                 continue;
             };
-            match PcMap::open(&m.path) {
+            match VistaMccMap::open(&m.path) {
                 Ok(cache) => opened.push((which, cache)),
                 Err(e) => {
                     let why = format!("{}: {e}", m.path.display());
@@ -298,7 +298,7 @@ impl Converter for Vista {
                 }
             }
         }
-        let caches: Vec<(ResourceFile, &PcMap)> = opened.iter().map(|(f, m)| (*f, m)).collect();
+        let caches: Vec<(ResourceFile, &VistaMccMap)> = opened.iter().map(|(f, m)| (*f, m)).collect();
         for unit in todo {
             let r = match maps.iter().find(|m| m.stem == unit.name) {
                 Some(file) if file.identity() == unit.key => self.convert_one(file, &caches, say),

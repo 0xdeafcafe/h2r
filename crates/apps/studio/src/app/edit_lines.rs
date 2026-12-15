@@ -487,6 +487,19 @@ impl Walk<'_> {
         if changed || (n, first) != (sn, sfirst) {
             self.covered.push((pair, 8));
         }
+        // Saved's slots that hold no element of the draft (the list grew
+        // somewhere else, or shrank) are dead: what an operation left in
+        // them before the list moved is the block lines', not a field's.
+        let readable = sn.checked_mul(size).is_some_and(|len| self.doc.read_source(self.tag, sfirst, len).is_some());
+        if readable {
+            for j in 0..sn {
+                let a = sfirst + j * size;
+                let held = a >= first && a - first < n * size;
+                if !held {
+                    self.covered.push((a, size));
+                }
+            }
+        }
         self.blocks.extend(lines);
         // A `from` names the disc's element only while the list is where
         // the disc has it, as the disc has it.

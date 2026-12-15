@@ -163,12 +163,10 @@ the workspace checks are in
 | `level-packs` | formats | The per-level files our bakes write: the .h2lm lightmap bundle, the texture and water packs and the relight pages | [gpu-lightmaps.md](engine/native-render/lighting/gpu-lightmaps.md), [materials.md](games/h3/materials.md) |  |
 | `level-store` | formats | Shared level entries, tag variants, pictures and revisions for imported levels | [asset-store.md](games/h1/asset-store.md) |  |
 | `map` | formats | Reader for retail cache v8 `.map` files, with no game data ([map-format.md](formats/map/map-format.md)) † | [map-format.md](formats/map/map-format.md) | done |
-| `map-pc` | formats | Halo 2 for PC cache containers: Vista (cache v8) and The Master Chief Collection (cache v13), reader, checksum and compression (docs/formats/map/pc-container.md) | [pc-container.md](formats/map/pc-container.md) |  |
 | `mappack-layout` | formats | The Multiplayer Map Pack disc's layout: its content packages and the package each map becomes (docs/formats/content/map-pack.md) | [map-pack.md](formats/content/map-pack.md) |  |
 | `mopp` | formats | Havok MOPP code for Halo 2 structure BSPs: the engine's interpreter semantics as a query model, and an offline compiler over collision surfaces | [mopp.md](formats/mopp/mopp.md) | done |
 | `movies` | formats | Manifest, hashing and naming for optional Bink-to-MP4 conversion with the user's ffmpeg ([movies.md](formats/movies/movies.md)) † | [movies.md](formats/movies/movies.md) | done |
 | `pathfind` | formats | Halo 2 AI pathfinding data: decode retail sbsp pathfinding, generate it from a structure BSP's collision geometry, compare, and emit map::build blocks | [pathfinding.md](formats/tags/pathfinding.md) | in progress |
-| `pc-tags` | formats | Halo 2 PC tag layouts (Vista and MCC) as an edit table over the Xbox layouts, and element conversion either way (docs/formats/tags/pc-layouts.md) | [pc-layouts.md](formats/tags/pc-layouts.md) |  |
 | `pogo` | formats | The Pogo Stick's looks, rig and placed weapon tags, shared by the kit and the game |  |  |
 | `rules` | formats | Scripted game types: the rules language, verified IR, capabilities and VM |  |  |
 | `settings` | formats | Our host settings as a schema: definitions, one store, atomic handles, one writer for settings.toml | [feature-engine.md](hooking/hooks/feature-engine.md) | done |
@@ -181,6 +179,8 @@ the workspace checks are in
 | `tags-material` | formats | Materials resolved from `shad` tags into ordered, ready-to-draw passes | [shader-instances.md](formats/tags/shader-instances.md) | done |
 | `ui-raster` | formats | The software canvas the UI preview draws on: fills, blending, bitmap images, text runs and the dialog backdrop's blur | [ui-screens.md](extensions/game/ui-screens.md) | done |
 | `variants` | formats | Halo 2 game variants: the 0x130-byte record, the settings schema, saved-variant files and the editor panel (docs/formats/variants/variants.md) | [variants.md](formats/variants/variants.md) | in progress |
+| `vista-mcc-map` | formats | Halo 2 Vista and MCC cache containers: Vista (cache v8) and The Master Chief Collection (cache v13), reader, checksum and compression (docs/formats/map/vista-mcc-container.md) | [vista-mcc-container.md](formats/map/vista-mcc-container.md) |  |
+| `vista-mcc-tags` | formats | Halo 2 Vista and MCC tag layouts as an edit table over the Xbox layouts, and element conversion either way (docs/formats/tags/vista-mcc-layouts.md) | [vista-mcc-layouts.md](formats/tags/vista-mcc-layouts.md) |  |
 | `vr-grip` | formats | The VR grip document (the `vr-grip` content item) and the vr.grip calls' wire types | [vr-head-look.md](extensions/game/vr-head-look.md), [agent-api-input.md](extensions/agent/agent-api-input.md) |  |
 | `xbe` | formats | Parses the XBE: header, certificate, sections, libraries, kernel thunks † |  | done |
 | `xenos-ucode` | formats | *(no description)* † |  |  |

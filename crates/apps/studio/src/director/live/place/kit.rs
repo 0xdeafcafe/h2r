@@ -70,6 +70,14 @@ impl Kit {
 }
 
 impl Layout {
+    pub(super) fn experimental_roof_finishes(&self) -> Option<[&'static str; 5]> {
+        if self.index == 0 || self.index == MAX_INDEX || self.design.exit != Exit::Tunnel {
+            return None;
+        }
+        self.design.shape?;
+        forerunner::experimental_roof_finishes(self.design.section)
+    }
+
     pub(super) fn structures(
         &self,
         patches: &[Patch],

@@ -447,10 +447,10 @@ dependencies = [
  "h3-map",
  "level-sources",
  "map",
- "map-pc",
- "pc-tags",
  "tags",
  "tempfile",
+ "vista-mcc-map",
+ "vista-mcc-tags",
  "workspace",
 ]
 
@@ -4596,7 +4596,6 @@ name = "h1-import"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "assets",
  "content",
  "content-hash",
  "h1-assets",
@@ -4848,8 +4847,6 @@ dependencies = [
  "lsp-server",
  "lsp-types",
  "map",
- "map-pc",
- "pc-tags",
  "rules",
  "scenario-edit",
  "serde_json",
@@ -4867,6 +4864,8 @@ dependencies = [
  "ureq",
  "variants",
  "vfs",
+ "vista-mcc-map",
+ "vista-mcc-tags",
  "wma",
  "workspace",
  "xbe",
@@ -6725,14 +6724,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "map-pc"
-version = "0.1.0"
-dependencies = [
- "flate2",
- "map",
-]
-
-[[package]]
 name = "mappack-layout"
 version = "0.1.0"
 dependencies = [
@@ -8074,18 +8065,6 @@ dependencies = [
  "map",
  "tags",
  "xiso",
-]
-
-[[package]]
-name = "pc-tags"
-version = "0.1.0"
-dependencies = [
- "map",
- "map-pc",
- "tag-defs-data",
- "tag-repo-build",
- "tag-writers",
- "tags",
 ]
 
 [[package]]
@@ -11203,10 +11182,10 @@ dependencies = [
  "flate2",
  "hostfs",
  "map",
- "map-pc",
  "sha2 0.10.9",
  "tag-defs-data",
  "thiserror 2.0.21",
+ "vista-mcc-map",
  "xiso",
 ]
 
@@ -12200,6 +12179,26 @@ dependencies = [
  "thiserror 2.0.21",
  "timeline",
  "xiso",
+]
+
+[[package]]
+name = "vista-mcc-map"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "map",
+]
+
+[[package]]
+name = "vista-mcc-tags"
+version = "0.1.0"
+dependencies = [
+ "map",
+ "tag-defs-data",
+ "tag-repo-build",
+ "tag-writers",
+ "tags",
+ "vista-mcc-map",
 ]
 
 [[package]]

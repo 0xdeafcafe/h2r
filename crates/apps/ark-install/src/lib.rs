@@ -39,7 +39,7 @@ pub struct Import {
     halo2_vista: Option<PathBuf>,
     force: bool,
     /// The stale Halo 3 maps this import leaves for later: the start of
-    /// `h2 play`, `run` and `serve` sets [`Defer::StaleCampaign`].
+    /// `h2 play`, `run` and `serve` sets [`Defer::Stale`].
     pub halo3_defer: Defer,
     /// The maps the probes and imports left for later ([`Self::halo3_defer`]).
     pub deferred: BTreeSet<String>,
@@ -142,8 +142,10 @@ fn classify(out: &workspace::Converted) -> Result<(Install, Option<String>), Str
             out.not_retried
         )
     });
+    // New only when nothing of it was converted before: a single unit whose
+    // key moved (the Halo 1 import) is stale, not new.
     let state = if out.to_convert > 0 {
-        if out.held > 0 {
+        if out.held > 0 || out.again > 0 {
             Install::Stale
         } else {
             Install::New
@@ -220,7 +222,7 @@ impl Ark {
         match picked.kind {
             Kind::Halo2Xbox => ark.work.disc = picked.path.clone(),
             Kind::Halo3Xbox => ark.work.halo3_iso = Some(picked.path.clone()),
-            Kind::Halo2Pc => ark.work.halo2_vista = Some(picked.path.clone()),
+            Kind::Halo2Vista => ark.work.halo2_vista = Some(picked.path.clone()),
             _ => {}
         }
         Ok(ark)
@@ -383,6 +385,10 @@ mod tests {
         c.off.clear();
         c.to_convert = 2;
         assert_eq!(classify(&c).unwrap().0, Install::New);
+        // A unit converted before under another key: stale, though none is held.
+        c.again = 1;
+        assert_eq!(classify(&c).unwrap().0, Install::Stale);
+        c.again = 0;
         c.held = 3;
         assert_eq!(classify(&c).unwrap().0, Install::Stale);
         c.to_convert = 0;

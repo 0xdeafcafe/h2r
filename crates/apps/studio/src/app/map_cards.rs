@@ -1,5 +1,5 @@
 //! The Maps list's cards: each map's name as the game's menus show it, its
-//! description and its picture, for every group (docs/apps/studio/editor.md,
+//! description and its picture, for every group (docs/apps/studio/editor-scenario.md,
 //! "The Maps list's cards"). Read from the user's own files when a source
 //! opens, on a thread of their own so opening the editor never waits on
 //! them; nothing of them is in the repository.
@@ -10,18 +10,27 @@
 //!   the campaign levels the Select Level screen shows, keyed by the map
 //!   file stem of each entry's scenario path. Each picture is the bitmap
 //!   tag the entry names, decoded from the main menu map (its raw data in
-//!   that map or `shared.map`).
+//!   that map or `shared.map`). [`halo2_menu_pictures`] gives the Open
+//!   level picker the same pictures of a source that is not open.
 //! - **Map Pack**: the installed records ([`super::map_pack`]).
 //! - **Halo 1** (an open Halo 1 disc or folder): `ui.map`'s map and level
 //!   lists (`h1_convert::ui`, as a conversion's card is made) for the name
-//!   and description; the picture is the level's rendered card under the
-//!   data root, once `h2 h1 cards` has made it
-//!   (docs/games/h1/level-cards.md).
-//! - **Packages** (yours and converted Halo 1 maps): the manifest's
-//!   `[package] image` and `description`.
+//!   and description; the picture is the menu's own in `ui.map`
+//!   ([`halo1_menu_picture`], `h1_convert::ui::menu_preview`), else the
+//!   level's rendered card under the data root, once `h2 h1 cards` has
+//!   made it (docs/games/h1/level-cards.md). [`halo1_menu_pictures`] reads
+//!   them for the Open level picker from any Halo 1 source.
+//! - **Packages** (yours and converted Halo 1 maps): a converted map's
+//!   store `menu.png` (`h1_store::MENU_PICTURE`), else the manifest's
+//!   `[package] image` and `description` ([`read_packages`]).
+//! - **Store levels** (converted Halo 1 and Halo 3 levels): the store
+//!   entry's name and description and the picture the picker reads
+//!   ([`App::store_level_card`]), for the World panel's level card.
 //!
 //! A map with none (the shared caches, the main menu itself, or a map the
-//! lists do not name) keeps its file name and a line on what it is.
+//! lists do not name) keeps its file name and a line on what it is; every
+//! surface that shows a level draws the one placeholder for it
+//! (`theme::welcome::poster`).
 use std::collections::HashMap;
 use std::io::{Read, Seek};
 use std::path::{Path, PathBuf};
@@ -215,6 +224,22 @@ pub fn read_halo2(source: &MapSource) -> Result<Cards, String> {
     ))
 }
 
+/// The pictures `mainmenu.map`'s level lists give the Halo 2 disc or folder
+/// at `path` ([`read_halo2`]), by lower-case map stem; empty when it has no
+/// main menu that reads. Blocking.
+pub fn halo2_menu_pictures(path: &Path) -> HashMap<String, Arc<Picture>> {
+    let Ok(source) = MapSource::open(path) else {
+        return HashMap::new();
+    };
+    if source.location("mainmenu").is_err() {
+        return HashMap::new();
+    }
+    let Ok(cards) = read_halo2(&source) else {
+        return HashMap::new();
+    };
+    cards.0.into_iter().filter_map(|(stem, card)| Some((stem, card.picture?))).collect()
+}
+
 /// The main menu's raw-resource files in `source`: itself (as the local
 /// map and as the main menu) and `shared.map`, those it has.
 fn resource_files(source: &MapSource) -> assets::ResourceFiles {
@@ -302,16 +327,16 @@ pub fn read_halo1(source: &H1Source, maps: &[String], data_root: &Path) -> Resul
                 Kind::Campaign => workspace::card::LevelKind::Campaign,
                 _ => workspace::card::LevelKind::Multiplayer,
             };
-            let rendered = workspace::card::destinations(data_root, &lower, level).into_iter().next();
+            let rendered = || {
+                let p = workspace::card::destinations(data_root, &lower, level).into_iter().next()?;
+                package_picture(p.parent()?, p.file_name()?.to_str()?)
+            };
             out.add(
                 m,
                 Card {
                     name: c.name,
                     description: c.description,
-                    picture: rendered.and_then(|p| {
-                        let dir = p.parent()?.to_owned();
-                        package_picture(&dir, p.file_name()?.to_str()?)
-                    }),
+                    picture: halo1_menu_picture(&ui, &lower).or_else(rendered),
                     kind,
                 },
             );
@@ -320,33 +345,69 @@ pub fn read_halo1(source: &H1Source, maps: &[String], data_root: &Path) -> Resul
     Ok(out)
 }
 
+/// The picture Halo 1's own menu shows for map `stem` (lower case), read
+/// from `ui.map`'s menu bitmaps (`h1_convert::ui::menu_preview`); `None`
+/// for a map the menu lists do not name, or a `ui.map` whose bitmaps do
+/// not read (Halo PC's keeps them in `bitmaps.map`).
+pub fn halo1_menu_picture(ui: &h1_map::H1Map, stem: &str) -> Option<Arc<Picture>> {
+    let rgba = h1_convert::ui::menu_preview(ui, stem).ok()??;
+    let [w, h] = h1_convert::ui::PREVIEW_SIZE;
+    picture(w, h, rgba)
+}
+
+/// The menu pictures of `stems` in the Halo 1 disc or folder at `path`
+/// ([`halo1_menu_picture`]), by lower-case stem; empty when it has no
+/// `ui.map` that reads. Blocking.
+pub fn halo1_menu_pictures(path: &Path, stems: &[&str]) -> HashMap<String, Arc<Picture>> {
+    let Ok(ui) = H1Source::open(path).and_then(|s| s.open_map("ui")) else {
+        return HashMap::new();
+    };
+    stems
+        .iter()
+        .filter_map(|s| {
+            let lower = s.to_ascii_lowercase();
+            let p = halo1_menu_picture(&ui, &lower)?;
+            Some((lower, p))
+        })
+        .collect()
+}
+
 /// A package's picture: its `[package] image`, a PNG or JPEG inside the
 /// package directory.
 pub fn package_picture(dir: &Path, image: &str) -> Option<Arc<Picture>> {
     // Inside the package only, as the manifest's other files.
     let rel = content::manifest::relative(image).ok()?;
-    let bytes = std::fs::read(dir.join(rel)).ok()?;
+    file_picture(&dir.join(rel))
+}
+
+/// The PNG or JPEG at `path` as a picture.
+fn file_picture(path: &Path) -> Option<Arc<Picture>> {
+    let bytes = std::fs::read(path).ok()?;
     let (w, h, rgba) = content::map_list::decode_image(&bytes).ok()?;
     picture(u32::try_from(w).ok()?, u32::try_from(h).ok()?, rgba)
 }
 
 /// The packages' pictures under `maps` (`<data>/maps`), keyed by package
-/// directory: `(directory, image)` for each package naming an image.
-/// Blocking.
-pub fn read_packages(maps: &Path, images: &[(String, String)]) -> Cards {
+/// directory. A converted Halo 1 map's is its game's own menu picture when
+/// the import kept one: `menus` holds `(directory, the store level's
+/// `level_store::MENU_PICTURE`)`. Any other, or one with no menu picture,
+/// has its `[package] image`: `images` holds `(directory, image)` for each
+/// package naming one. Blocking.
+pub fn read_packages(maps: &Path, menus: &[(String, PathBuf)], images: &[(String, String)]) -> Cards {
     let mut out = Cards::default();
-    for (dir, image) in images {
-        if let Some(p) = package_picture(&maps.join(dir), image) {
-            out.add(
-                dir,
-                Card {
-                    name: dir.clone(),
-                    description: String::new(),
-                    picture: Some(p),
-                    kind: Kind::Package,
-                },
-            );
-        }
+    let menus = menus.iter().filter_map(|(dir, path)| Some((dir, file_picture(path)?)));
+    let images = images.iter().filter_map(|(dir, image)| Some((dir, package_picture(&maps.join(dir), image)?)));
+    // The first a directory gets stays (`Cards::add`).
+    for (dir, p) in menus.chain(images) {
+        out.add(
+            dir,
+            Card {
+                name: dir.clone(),
+                description: String::new(),
+                picture: Some(p),
+                kind: Kind::Package,
+            },
+        );
     }
     out
 }
@@ -427,6 +488,18 @@ pub fn halo2_note(map: &str) -> &'static str {
     }
 }
 
+/// The name of a map that is not a level (the menus, the shared maps), by
+/// its file stem: none of the game's level lists name it, so this does.
+pub fn shared_map_name(stem: &str) -> Option<&'static str> {
+    Some(match stem.to_ascii_lowercase().as_str() {
+        "mainmenu" => "Main menu",
+        "shared" => "Shared",
+        "single_player_shared" => "Single-player shared",
+        "ui" => "Menus",
+        _ => return None,
+    })
+}
+
 /// [`halo2_note`] for a Halo 1 map.
 pub fn halo1_note(map: &str) -> &'static str {
     match map.to_ascii_lowercase().as_str() {
@@ -477,6 +550,32 @@ impl App {
         self.pkg_cards.get(dir)?.picture.as_ref()
     }
 
+    /// The card of store level `stem` of `game` (a converted Halo 1 or Halo 3
+    /// level): its entry's English name and description, and its game's
+    /// picture as the Open level picker shows it (read from the source's
+    /// files, [`App::level_picture`]), else the one the store keeps beside
+    /// the level (`h1_store::preview_path`: the menu picture first).
+    pub(super) fn store_level_card(&self, game: h1_store::key::Game, stem: &str) -> Option<Card> {
+        let root = self.tags_root();
+        let entry = h1_store::LevelEntry::find(&root, &format!("{}/{stem}", game.dir())).ok()??.1;
+        let found: &[level_sources::Found] = self.content().map_or(&[], |f| &f.levels);
+        let from_source = found
+            .iter()
+            .filter(|f| f.game == game.dir() && f.levels.iter().any(|l| l.stem.eq_ignore_ascii_case(stem)))
+            .find_map(|f| self.level_picture(&f.path, stem).cloned());
+        let picture = from_source.or_else(|| file_picture(&h1_store::preview_path(&root.join(game.dir()), stem)?));
+        let en = |m: &std::collections::BTreeMap<String, String>| m.get("en").cloned();
+        Some(Card {
+            name: en(&entry.info.names).unwrap_or_else(|| stem.to_owned()),
+            description: en(&entry.info.descriptions).unwrap_or_default(),
+            picture,
+            kind: match entry.kind {
+                h1_store::LevelKind::Campaign => Kind::Campaign,
+                _ => Kind::Multiplayer,
+            },
+        })
+    }
+
     /// Read the open Halo 2 source's cards, when it has a main menu map.
     pub(super) fn read_halo2_cards(&mut self, path: PathBuf) {
         let has_menu = self
@@ -508,20 +607,30 @@ impl App {
         self.h1_cards.start(move || read_halo1(&source, &maps, &data));
     }
 
-    /// Read the packages' pictures, when any names one.
+    /// Read the packages' pictures, when any names one or is a converted
+    /// Halo 1 map (its menu picture in the store, [`read_packages`]).
     pub(super) fn read_package_cards(&mut self) {
         let images: Vec<(String, String)> = self
             .packages
             .iter()
             .filter_map(|e: &PackageEntry| Some((e.dir.clone(), e.image.clone()?)))
             .collect();
-        if images.is_empty() {
+        let store = content::store::tags_root(&self.data_root()).join(h1_store::key::Game::Halo1.dir());
+        let menus: Vec<(String, PathBuf)> = self
+            .packages
+            .iter()
+            .filter_map(|e: &PackageEntry| {
+                let map = &e.halo1.as_ref()?.map;
+                (!map.is_empty()).then(|| (e.dir.clone(), h1_store::level_dir(&store, map).join(h1_store::MENU_PICTURE)))
+            })
+            .collect();
+        if images.is_empty() && menus.is_empty() {
             self.pkg_cards.clear();
             return;
         }
         let maps = self.session.maps_dir();
         self.pkg_cards
-            .start(move || Ok(read_packages(&maps, &images)));
+            .start(move || Ok(read_packages(&maps, &menus, &images)));
     }
 
     /// Take the cards readers have finished; log a reader's failure.
