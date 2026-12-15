@@ -214,7 +214,7 @@ pub fn start_with(
     make: impl FnOnce(Cx) -> EntryFuture,
 ) -> Result<TransferAbi, GuestFault> {
     let entry = regs(cpu);
-    let cx = Cx::with_mxcsr(RtMem(Arc::clone(ctx.runtime())), entry, cpu.mxcsr);
+    let cx = Cx::with_fpu(RtMem(Arc::clone(ctx.runtime())), entry, cpu.mxcsr, cpu.x87.control);
     let nest = timeline::nest::enter(timeline::nest::Kind::Rust, at);
     let fut = make(cx.clone());
     drive(cpu, ctx, Running { cx, fut, entry, render: false, setter: None, _nest: nest }, at)
@@ -240,7 +240,7 @@ pub(crate) fn start_render_with(
     make: impl FnOnce(Cx) -> EntryFuture,
 ) -> Result<TransferAbi, GuestFault> {
     let entry = regs(cpu);
-    let cx = Cx::with_mxcsr(RenderMem, entry, cpu.mxcsr);
+    let cx = Cx::with_fpu(RenderMem, entry, cpu.mxcsr, cpu.x87.control);
     let rt = Arc::clone(ctx.runtime());
     let generation = setter_generation(&setter, ctx);
     let mut mem = rt.memory();

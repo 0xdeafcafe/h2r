@@ -454,6 +454,8 @@ struct Inner {
     entry: Regs,
     /// The guest's MXCSR at entry, where the caller knows it.
     mxcsr: Option<u32>,
+    /// The guest's x87 control word at entry, where the caller knows it.
+    x87_control: Option<u16>,
     /// The float effects not yet handed out ([`FpEffect`]).
     fp: Mutex<FpEffect>,
     slot: Mutex<Slot>,
@@ -470,6 +472,7 @@ impl Cx {
             mem: Box::new(mem),
             entry,
             mxcsr: None,
+            x87_control: None,
             fp: Mutex::new(FpEffect::default()),
             slot: Mutex::new(Slot::Idle),
         }))
@@ -481,9 +484,27 @@ impl Cx {
             mem: Box::new(mem),
             entry,
             mxcsr: Some(mxcsr),
+            x87_control: None,
             fp: Mutex::new(FpEffect::default()),
             slot: Mutex::new(Slot::Idle),
         }))
+    }
+    /// [`Self::with_mxcsr`] with the guest's x87 control word at `control`
+    /// too (the runtime's entries: `hooks::entry::start_with`).
+    pub fn with_fpu(mem: impl Mem + 'static, entry: Regs, mxcsr: u32, control: u16) -> Self {
+        Cx(Arc::new(Inner {
+            mem: Box::new(mem),
+            entry,
+            mxcsr: Some(mxcsr),
+            x87_control: Some(control),
+            fp: Mutex::new(FpEffect::default()),
+            slot: Mutex::new(Slot::Idle),
+        }))
+    }
+    /// The guest's x87 control word at entry, or `None` for a context made
+    /// without it (a harness's).
+    pub fn x87_control(&self) -> Option<u16> {
+        self.0.x87_control
     }
     /// The guest's MXCSR at entry, or `None` for a context made without it
     /// (a harness's).

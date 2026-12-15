@@ -19,6 +19,7 @@ pub mod animate;
 pub mod attachments;
 pub mod component_nodes;
 pub mod component_transform;
+pub mod layers;
 pub mod motion;
 pub mod node_tree;
 pub mod node_matrices;
@@ -145,6 +146,19 @@ pub mod addr {
     pub const BASE_POSE: u32 = points::OBJECT_ANIMATION_BASE_POSE.base;
     /// `bd970 (object, skeleton, block, mask, count, out)`; `ret 18`.
     pub const LAYERS: u32 = points::OBJECT_ANIMATION_LAYERS.base;
+    // `bd970`'s callees (and `1daea0`).
+    /// `1dd9d0 (edx graph; clip)`; `ret 4`: the clip's preload.
+    pub const GRAPH_RESOLVE: u32 = points::SIM_GRAPH_RESOLVE.base;
+    /// `1cb410 (eax block, ebx 7f; channel, clip, -1, -1, -1, -1) -> al`; `ret 18`.
+    pub const CHANNEL_SET: u32 = points::ANIMATION_CHANNEL_SET_FLAGS.base;
+    /// `bab40 (object, name, out) -> al`; `ret c`: an object function's value.
+    pub const FUNCTION_VALUE: u32 = points::OBJECT_FUNCTION_VALUE.base;
+    /// `1c6560 (eax channel; frame)`; `ret 4`.
+    pub const CHANNEL_FRAME: u32 = points::ANIMATION_CHANNEL_SET_FRAME.base;
+    /// `1c6f60 (ebx channel; weight, mask, count, out)`; `ret 10`.
+    pub const CHANNEL_EVALUATE: u32 = points::ANIMATION_CHANNEL_EVALUATE.base;
+    /// The CRT's `_CIfmod` (`st(1)` over `st(0)`, both popped).
+    pub const FMOD: u32 = points::CRT_FMOD.base;
     /// `109050 (ebx object; mask, count, out)`; `ret c`: the type pose
     /// dispatcher.
     pub const TYPE_POSE: u32 = points::OBJECT_TYPE_POSE.base;
