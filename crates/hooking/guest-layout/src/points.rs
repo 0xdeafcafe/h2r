@@ -887,6 +887,10 @@ points! { ALL;
     /// The sphere welding agent's reversed process call (`0x412fd0`), over
     /// `0x2fb150`. The same body.
     HAVOK_SPHERE_WELD_REVERSED @ 0x002f_b910: [fn(this: ecx, a: stack 0, b: stack 1, input: stack 2, collector: stack 3) -> eax ret 16], Hot; "docs/engine/sim-havok/havok-level-agents.md";
+    /// The BV-tree and sphere welding agents' child-list update: the
+    /// tree queried with A's AABB, one child agent kept per overlapping
+    /// key. An async entry (`engine::havok_level_agents::children`).
+    HAVOK_TREE_CHILDREN @ 0x002e_96a0: [fn(this: ecx, a: stack 0, b: stack 1, input: stack 2, create: stack 3) -> eax ret 16], Hot; "docs/engine/sim-havok/havok-level-agents.md";
     /// The physics component array (`[0x51e9b8]`, `0xa0` bytes, 512 in
     /// retail) from the system allocator `[0x468758]`, called by the
     /// physics initialiser `0x1c25a0` (`sim_objects::physics_components`).
