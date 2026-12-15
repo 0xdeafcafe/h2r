@@ -1043,7 +1043,7 @@ impl Play {
             return Err("open a scenario first".into());
         }
         let h2 = launch::find_h2(Some(PathBuf::from(self.h2_path.trim())).as_deref())
-            .ok_or("no h2 binary: build it beside the editor (cargo build --release -p cli --bin h2), install it (cargo install --path crates/apps/cli), or name it under Advanced in the Game panel")?;
+            .ok_or(launch::NO_H2)?;
         let disc = app
             .source()
             .and_then(launch::source_disc)

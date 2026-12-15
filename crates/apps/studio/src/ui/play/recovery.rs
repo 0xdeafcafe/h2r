@@ -43,6 +43,9 @@ pub(super) enum Act {
     Reload,
     /// End the game and stay stopped.
     Stop,
+    /// Pick the `h2` binary (the Game panel's h2 path) and start again: a
+    /// start that found none cannot find one by retrying.
+    LocateH2,
 }
 
 /// What the screen reads.
@@ -77,6 +80,10 @@ const fn offer(act: Act, label: &'static str, id: &'static str) -> Offer {
 /// **Restart game** after an exit, **Start live view** after a stop. A
 /// start under way has none (Stop is beside it).
 pub(super) fn primary(r: &Recovery, phase: Phase) -> Option<Offer> {
+    // No h2 to start: picking one is the way on, not a retry.
+    if names_no_h2(r) && phase_off(phase, Act::Retry).is_none() {
+        return Some(offer(Act::LocateH2, "Locate h2\u{2026}", "world-locate-h2"));
+    }
     match (r, phase) {
         // A retry that started nothing after `rec::SLOW` (`Phase::Stalled`)
         // may be asked again.
@@ -88,6 +95,11 @@ pub(super) fn primary(r: &Recovery, phase: Phase) -> Option<Offer> {
         (_, Phase::Stopped | Phase::Idle) => Some(offer(Act::Retry, "Start live view", "render-retry")),
         (_, Phase::Starting | Phase::WaitingForMap | Phase::Live) => None,
     }
+}
+
+/// The reason is that no `h2` binary was found (`launch::NO_H2`).
+pub(super) fn names_no_h2(r: &Recovery) -> bool {
+    r.reason().is_some_and(|why| why.contains(crate::play::launch::NO_H2_MARK))
 }
 
 /// The other way out in **More**: on a dropped link with Studio's own
@@ -114,6 +126,7 @@ pub(super) fn phase_off(phase: Phase, act: Act) -> Option<&'static str> {
         (Act::Reload, _) => Some("No game of Studio's is up to reload"),
         (Act::Stop, Phase::Starting | Phase::Stalled | Phase::WaitingForMap | Phase::LoadFailed | Phase::Reconnecting | Phase::Lost | Phase::RetryDue) => None,
         (Act::Stop, _) => Some("Nothing is running"),
+        (Act::LocateH2, _) => None,
     }
 }
 
@@ -139,7 +152,7 @@ fn offer_off<'a>(s: &Screen<'a>, o: Offer) -> Option<&'a str> {
     phase_off(s.phase, o.act).or(match o.act {
         Act::Retry => s.retry_off,
         Act::Reload => s.reload_off,
-        Act::Reconnect | Act::Stop => None,
+        Act::Reconnect | Act::Stop | Act::LocateH2 => None,
     })
 }
 
@@ -669,6 +682,27 @@ mod tests {
         let failed = Recovery::Failed { why: "h2 not found".into() };
         assert_eq!(primary(&failed, Phase::Exited).map(|o| (o.act, o.label)), Some((Act::Retry, "Restart game")));
         assert!(phase_off(Phase::Exited, Act::Reload).is_some());
+    }
+
+    /// A start that found no h2 offers Locate h2… where a retry would be,
+    /// since a retry cannot find it either.
+    #[test]
+    fn a_start_with_no_h2_offers_locate_h2_not_a_retry() {
+        let no_h2 = Recovery::Failed { why: crate::play::launch::NO_H2.into() };
+        assert!(names_no_h2(&no_h2));
+        let locate = Some(offer(Act::LocateH2, "Locate h2\u{2026}", "world-locate-h2"));
+        for phase in [Phase::Exited, Phase::Stopped, Phase::Idle, Phase::RetryDue, Phase::Stalled] {
+            assert_eq!(primary(&no_h2, phase), locate, "{phase:?}");
+        }
+        // The same reason carried by a retry that stalled.
+        let stalled = Recovery::Retrying { why: crate::play::launch::NO_H2.into(), elapsed: rec::SLOW, slow: true };
+        assert_eq!(primary(&stalled, Phase::Stalled), locate);
+        // A game still up is reconnected or reloaded, whatever the reason.
+        assert_eq!(primary(&no_h2, Phase::LoadFailed).map(|o| o.act), Some(Act::Reload));
+        assert_eq!(primary(&no_h2, Phase::Starting), None);
+        // The message names the action it offers.
+        assert!(crate::play::launch::NO_H2.contains("Locate h2\u{2026}"));
+        assert!(!names_no_h2(&Recovery::Failed { why: "h2 not found".into() }));
     }
 
     /// Each phase has one primary action; a dropped link's other way out

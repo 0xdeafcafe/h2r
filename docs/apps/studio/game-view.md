@@ -734,6 +734,7 @@ Each phase has one primary action (`primary`), **Stop** while something runs, an
 | stopped, no game | **Start live view** | the same, and ends a stop |
 | stalled (a retry that spawned no game after 8 s) | **Try again** | the same, once more, keeping the last reason with a fresh clock. A stall is no start under way: nothing runs, so it is on unless `retry_off` refuses the start. The title reads "The live view didn't start" |
 | starting, waiting for the map | none | **Stop** is beside the steps |
+| exited, retry due, stopped or stalled, the reason no `h2` binary (`launch::NO_H2`, `names_no_h2`) | **Locate h2…** | picks the `h2` binary with the file chooser into the Game panel's h2 path (Advanced), then `Play::retry_world`. A retry would not find it either |
 
 | Button | On in | Does |
 |---|---|---|

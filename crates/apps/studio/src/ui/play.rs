@@ -943,6 +943,13 @@ impl PlayUi {
                 Some(recovery::Act::Reconnect) => self.play.reconnect_now(app, std::time::Instant::now()),
                 Some(recovery::Act::Reload) => self.play.reload_world(app, std::time::Instant::now()),
                 Some(recovery::Act::Stop) => self.play.stop_world(app),
+                // The Game panel's h2 path (Advanced), then the start again.
+                Some(recovery::Act::LocateH2) => {
+                    if let Some(path) = rfd::FileDialog::new().set_title("Locate h2").pick_file() {
+                        self.play.h2_path = path.display().to_string();
+                        self.play.retry_world(app, std::time::Instant::now());
+                    }
+                }
                 None => {}
             }
             return;
