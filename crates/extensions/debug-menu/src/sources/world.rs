@@ -2,6 +2,10 @@
 //! player, switch the structure BSP, and the AI cheats (AI off, Hidden
 //! from AI).
 //!
+//! Time of day and Day cycle set the live sun's clock (`render.sun`'s
+//! `time` and `speed`): a private render override, so a co-op session keeps
+//! them. The clock moves the sun of Dynamic lighting and the 3D sky.
+//!
 //! Switch BSP lists the scenario's structure BSPs (`sim.bsps`) and
 //! switches to the pick as HaloScript's `switch_bsp` does
 //! (`sim.bsp.switch`): a host write, refused in a co-op session.
@@ -18,12 +22,38 @@
 
 use serde_json::json;
 
-use super::method::{CHEAT_LIST, EDIT_TAGS, SIM_BSP_SWITCH, SIM_BSPS, SIM_SESSION, SIM_SPAWN, SIM_VIEW, STATUS};
+use super::method::{
+    CHEAT_LIST, EDIT_TAGS, RENDER_SUN, SIM_BSP_SWITCH, SIM_BSPS, SIM_SESSION, SIM_SPAWN, SIM_VIEW, STATUS,
+};
 use super::{at_menu, cheats, get, local_player, nothing, problem, tag_entries, tag_toast, writes_blocked};
-use crate::model::{Answer, Call, Row, Section, text};
+use crate::model::{Answer, Call, Row, Section, Setter, text};
 
 /// The cheats on this page, not the Player page's.
 pub(super) const AI_CHEATS: [&str; 2] = ["ai_off", "hidden"];
+
+/// The times of day the menu steps through: a name and its clock hour.
+pub(super) const TIMES: [(&str, f64); 10] = [
+    ("Midnight", 0.0),
+    ("Dawn", 6.0),
+    ("Sunrise", 6.5),
+    ("Morning", 9.0),
+    ("Noon", 12.0),
+    ("Afternoon", 15.0),
+    ("Golden hour", 17.0),
+    ("Sunset", 17.5),
+    ("Dusk", 19.5),
+    ("Night", 22.0),
+];
+
+/// How fast the clock runs, in clock hours a game second, and how a person
+/// says it.
+pub(super) const CYCLES: [(f64, &str); 5] = [
+    (0.0, "stopped"),
+    (0.04, "a day in 10 minutes"),
+    (0.2, "a day in 2 minutes"),
+    (0.8, "a day in 30 seconds"),
+    (2.4, "a day in 10 seconds"),
+];
 
 /// World units ahead of the player: a vehicle needs room.
 const VEHICLE_AHEAD: f64 = 5.0;
@@ -47,8 +77,8 @@ pub fn section() -> Section {
     Section {
         id: "world".into(),
         title: "World".into(),
-        about: "spawn vehicles and objects, switch the BSP, AI off".into(),
-        calls: vec![Call::bare(SIM_SESSION), Call::bare(CHEAT_LIST), Call::bare(STATUS)],
+        about: "spawn vehicles and objects, switch the BSP, time of day, AI off".into(),
+        calls: vec![Call::bare(SIM_SESSION), Call::bare(CHEAT_LIST), Call::bare(STATUS), Call::bare(RENDER_SUN)],
         rows: world_rows,
     }
 }
@@ -104,11 +134,55 @@ fn world_rows(a: &[Answer]) -> Vec<Row> {
         bsp = bsp.disabled(why);
     }
     let mut out = vec![vehicles, objects, bsp];
+    out.extend(time_rows(a, menu.as_deref()));
     match get(a, 1) {
         Ok(v) => out.extend(cheats::rows(&v, &AI_CHEATS, menu.as_deref())),
         Err(e) => out.push(problem("AI", e)),
     }
     out
+}
+
+/// A clock hour as `HH:MM`.
+fn clock(hours: f64) -> String {
+    let minutes = (hours.rem_euclid(24.0) * 60.0).round() as i64 % (24 * 60);
+    format!("{:02}:{:02}", minutes / 60, minutes % 60)
+}
+
+/// Time of day (the map's own, or one of [`TIMES`]) and Day cycle (one of
+/// [`CYCLES`]), from `render.sun`'s answer (`live.time`, `live.speed`). A
+/// time between the named ones (the cycle running) shows as its clock.
+fn time_rows(a: &[Answer], menu: Option<&str>) -> Vec<Row> {
+    let v = match get(a, 3) {
+        Ok(v) => v,
+        Err(e) => return vec![problem("Time of day", e)],
+    };
+    // The game holds both as f32: a value a hair off a named one is that one.
+    let named = |x: f64, names: &mut dyn Iterator<Item = f64>| names.find(|n| (n - x).abs() < 1e-3).unwrap_or(x);
+    let now = v["live"]["time"].as_f64().map(|t| named(t, &mut TIMES.iter().map(|(_, h)| *h)));
+    let mut times = vec![(json!(null), "the map's own".to_owned())];
+    times.extend(TIMES.iter().map(|(name, h)| (json!(h), format!("{name} {}", clock(*h)))));
+    if let Some(t) = now
+        && !TIMES.iter().any(|(_, h)| *h == t)
+    {
+        let at = 1 + TIMES.iter().filter(|(_, h)| *h < t).count();
+        times.insert(at, (json!(t), clock(t)));
+    }
+    let time = Row::choice("Time of day", now.map_or(json!(null), |t| json!(t)), times, Setter::new(RENDER_SUN, json!({}), "time"))
+        .about("moves the sun of Dynamic lighting and the 3D sky; the map's own puts the level's sun back");
+    let speed = named(v["live"]["speed"].as_f64().unwrap_or(0.0), &mut CYCLES.iter().map(|(s, _)| *s));
+    let mut cycles: Vec<_> = CYCLES.iter().map(|(s, name)| (json!(s), (*name).to_owned())).collect();
+    if !CYCLES.iter().any(|(s, _)| *s == speed) {
+        cycles.push((json!(speed), format!("{speed} hours a second")));
+    }
+    let mut cycle = Row::choice("Day cycle", json!(speed), cycles, Setter::new(RENDER_SUN, json!({}), "speed"))
+        .about("runs the clock on from the time of day");
+    if now.is_none() {
+        cycle = cycle.disabled("pick a time of day first");
+    }
+    match menu {
+        Some(why) => vec![time.disabled(why), cycle.disabled(why)],
+        None => vec![time, cycle],
+    }
 }
 
 /// Each structure BSP of the scenario, the loaded one marked.
@@ -210,13 +284,50 @@ mod tests {
         assert_eq!(rows[1].edit, Edit::Open("world/objects".into()));
         assert_eq!(rows[2].edit, Edit::Open("world/bsp".into()));
         let labels: Vec<_> = rows.iter().map(|r| r.label.as_str()).collect();
-        assert_eq!(labels, ["Spawn vehicle", "Spawn object", "Switch BSP", "AI off", "Hidden from AI"]);
+        assert_eq!(
+            labels,
+            ["Spawn vehicle", "Spawn object", "Switch BSP", "Time of day", "Day cycle", "AI off", "Hidden from AI"]
+        );
         let objs = page(&mut g, "world/objects");
         let labels: Vec<_> = objs.iter().map(|r| r.label.as_str()).collect();
         assert_eq!(
             labels,
             ["Weapons", "Equipment", "Scenery", "Crates", "Machines", "Creatures"]
         );
+    }
+
+    #[test]
+    fn the_time_of_day_steps_through_the_named_times_and_the_cycle_follows() {
+        let mut g = Game::default();
+        let rows = page(&mut g, "world");
+        let time = row(&rows, "Time of day");
+        assert_eq!(time.shown(), "the map's own");
+        let Edit::Choice(choices) = &time.edit else { panic!("a choice") };
+        assert_eq!(choices.len(), 1 + TIMES.len());
+        assert_eq!(choices[5], (json!(12.0), "Noon 12:00".to_owned()));
+        assert_eq!(time.set.as_ref().unwrap().call(json!(17.5)), Call::new("render.sun", json!({"time": 17.5})));
+        // No clock yet: nothing for the cycle to run.
+        assert_eq!(row(&rows, "Day cycle").disabled.as_deref(), Some("pick a time of day first"));
+
+        // The game answers its f32s: 0.2 comes back a hair off.
+        g.call(&Call::new("render.sun", json!({"time": 17.5, "speed": f64::from(0.2f32)}))).unwrap();
+        let rows = page(&mut g, "world");
+        assert_eq!(row(&rows, "Time of day").shown(), "Sunset 17:30");
+        let cycle = row(&rows, "Day cycle");
+        assert_eq!((cycle.shown().as_str(), cycle.disabled.as_deref()), ("a day in 2 minutes", None));
+
+        // A running clock is between the names: it shows as a clock, in order.
+        g.call(&Call::new("render.sun", json!({"time": 14.25}))).unwrap();
+        let rows = page(&mut g, "world");
+        let time = row(&rows, "Time of day");
+        assert_eq!(time.shown(), "14:15");
+        let Edit::Choice(choices) = &time.edit else { panic!("a choice") };
+        assert_eq!(choices[6].1, "14:15");
+        assert_eq!(choices[7].1, "Afternoon 15:00");
+
+        // The map's own puts the level's sun back.
+        g.call(&time.set.as_ref().unwrap().call(json!(null))).unwrap();
+        assert_eq!(row(&page(&mut g, "world"), "Time of day").shown(), "the map's own");
     }
 
     #[test]
