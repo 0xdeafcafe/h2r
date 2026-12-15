@@ -381,7 +381,8 @@ fn store_level_file(level: &str) -> std::path::PathBuf {
 /// triangles and look, the emissive irradiance one unit in front of a
 /// strip, the page against the emissive by distance to a strip, and at
 /// night (`sun.time` 0) the floor's irradiance with the emitters and with
-/// them zeroed. Needs the converted level in the store (`h2 import
+/// them zeroed, and the emissive grid's roughness and blotches with the
+/// panels on and off ([`emissive_grid_stats`]). Needs the converted level in the store (`h2 import
 /// halo1`, then a boot that assembles it) and the Halo 2 disc for the
 /// shared maps. Writes the numbers to `dyn-h1-lamp.txt` in the temp dir.
 #[test]
@@ -597,6 +598,13 @@ fn hangemhighs_blue_lamp_lights_its_probes() {
         dark_panels[usize::from(m)].emission = [0.0; 3];
     }
     let without_panels = gi_volume::GiVolume::build(&loaded.world, set.interiors(gi_volume::INTERIOR_OPENNESS), dark_panels, set.lights(), sun);
+    let emitters: Vec<[f32; 3]> = centres.iter().chain(&panel_centres).copied().collect();
+    if let Some(v) = &volume {
+        writeln!(out, "emissive grid, panels on: {}", emissive_grid_stats(v, 0, &emitters)).unwrap();
+    }
+    if let Some(v) = &without_panels {
+        writeln!(out, "emissive grid, panels off: {}", emissive_grid_stats(v, 0, &emitters)).unwrap();
+    }
     // A glowing floor panel lights what stands over it, not the floor
     // beside it (no surface in its plane faces it): half a unit over each,
     // facing down, and a unit over, facing sideways.
@@ -733,4 +741,68 @@ fn halo2s_pages_already_hold_their_emissive_light() {
     }
     eprint!("{out}");
     let _ = std::fs::write(std::env::temp_dir().join("dyn-emissive-h2.txt"), &out);
+}
+
+/// The emissive term of cluster `cluster`'s probes in `volume`: its luma
+/// (the probe's mean radiance) in valid probes and in those inside solid,
+/// how rough it is between neighbours (the mean difference from the six
+/// axis neighbours' mean over the mean, among lit probes, luma above
+/// 0.02), how many lit probes stand above three times their neighbours'
+/// mean (a blotch), and the lit probes more than 4 units from every point
+/// of `emitters`.
+fn emissive_grid_stats(volume: &native_render::level_world::gi_volume::GiVolume, cluster: u32, emitters: &[[f32; 3]]) -> String {
+    let luma = |c: [f32; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    let Some((grid, probes)) = volume.cluster_probes(cluster) else { return "no grid".into() };
+    let l: Vec<f32> = probes.iter().map(|p| luma(p.emissive.0[0].map(|c| c * 0.282_094_8))).collect();
+    let (mut valid, mut inside, mut lv, mut li) = (0usize, 0usize, 0.0f32, 0.0f32);
+    let (mut lit, mut rough, mut blotch, mut far, mut far_max, mut lit_sum) = (0usize, 0.0f32, 0usize, 0usize, 0.0f32, 0.0f32);
+    let [dx, dy, dz] = grid.dims;
+    for z in 0..dz {
+        for y in 0..dy {
+            for x in 0..dx {
+                let i = grid.index(x, y, z);
+                if !probes[i].valid {
+                    inside += 1;
+                    li += l[i];
+                    continue;
+                }
+                valid += 1;
+                lv += l[i];
+                if l[i] <= 0.02 {
+                    continue;
+                }
+                lit += 1;
+                lit_sum += l[i];
+                let mut nbr = Vec::new();
+                for (ax, d) in [(0usize, -1i64), (0, 1), (1, -1), (1, 1), (2, -1), (2, 1)] {
+                    let mut at = [x as i64, y as i64, z as i64];
+                    at[ax] += d;
+                    if at.iter().zip(grid.dims).any(|(&a, n)| a < 0 || a >= n as i64) {
+                        continue;
+                    }
+                    let j = grid.index(at[0] as usize, at[1] as usize, at[2] as usize);
+                    if probes[j].valid {
+                        nbr.push(l[j]);
+                    }
+                }
+                if !nbr.is_empty() {
+                    let m = nbr.iter().sum::<f32>() / nbr.len() as f32;
+                    rough += (l[i] - m).abs();
+                    blotch += usize::from(l[i] > 3.0 * m);
+                }
+                let p = grid.position(i);
+                let d = emitters.iter().map(|c| (0..3).map(|k| (c[k] - p[k]).powi(2)).sum::<f32>()).fold(f32::INFINITY, f32::min).sqrt();
+                if d > 4.0 {
+                    far += 1;
+                    far_max = far_max.max(l[i]);
+                }
+            }
+        }
+    }
+    format!(
+        "{valid} valid probes, mean {:.4}; {inside} inside solid, mean {:.4}; {lit} lit, roughness {:.2}, {blotch} blotches; {far} lit over 4 from an emitter, the brightest {far_max:.3}",
+        lv / valid.max(1) as f32,
+        li / inside.max(1) as f32,
+        rough / lit_sum.max(1e-6),
+    )
 }
