@@ -62,7 +62,7 @@ const PART_RANGES: std::ops::Range<usize> = 6..0xe;
 const INFO: usize = 0x28;
 
 /// One structure of the twin.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StructureTwin {
     /// The scenario structure slot.
     pub slot: usize,
@@ -203,7 +203,10 @@ pub fn write<R: Read + Seek>(map: &mut Map<R>) -> Result<Twin, Error> {
             slot,
             bsp,
             sections: owners.len(),
-            ..StructureTwin::default()
+            vertices: 0,
+            indices: 0,
+            render_bytes: 0,
+            undecoded: Vec::new(),
         };
         let mut wide = Vec::with_capacity(owners.len());
         for (i, (record, header)) in owners.into_iter().enumerate() {
