@@ -64,8 +64,8 @@ impl State {
 /// One change (module docs). `disc`, `saved` and `draft` are the values in
 /// the form `tag.read` shows them; a list element added or removed has
 /// `{"element": "added"}` or `{"element": "removed"}` on the side that has
-/// it and null on the other; a data payload shows `{"length", "first"}`
-/// (its length and the first offset that differs from the side before).
+/// it and null on the other; a data payload shows `{"length", "sha256"}`
+/// (its length and the SHA-256 of its bytes).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Record {
     pub addr: FieldAddr,
