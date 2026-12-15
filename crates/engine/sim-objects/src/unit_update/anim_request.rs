@@ -12,10 +12,11 @@
 //! lifted `c98a0`, which reads `al`.
 //!
 //! `1103a0` and `10f430` run as their kernels
-//! ([`super::anim_state::name_allowed`], [`super::anim_notice::notice`]),
-//! with no frame of their own: their guest calls (`c7070`; `1cd070`,
-//! `113740`, `1cc0a0`, `ba350`, `113410`) are made at this kernel's `ESP`
-//! (`E-48`), not at retail's deeper one. Every other callee is a guest
+//! ([`super::anim_state::name_allowed`], [`super::anim_notice::notice`])
+//! at retail's depth: the call's arguments, return address and the
+//! callee's pushes are written as retail writes them
+//! ([`crate::callout::inline_frame`]), so their guest calls sit where
+//! retail's do. Every other callee is a guest
 //! call at retail's `ESP` and registers. Floats are retail's scalar SSE.
 
 use guest_layout::Datum;
@@ -23,7 +24,7 @@ use guest_layout::entry::GuestCall;
 
 use super::anim_leaves::{anim_block, channels};
 use super::anim_state::name_allowed;
-use crate::callout::Callout;
+use crate::callout::{Callout, inline_frame};
 use crate::sse::Sse;
 
 const NONE: u32 = u32::MAX;
@@ -121,7 +122,7 @@ pub async fn slot_request<H: Callout>(h: &mut H, e: u32, k: u32, args: [u32; 6])
                 busy = s.above(rate, h.f32_at(def.wrapping_add(0x110)));
             }
             if !busy {
-                held = request_held(h, unit, header, name, at(0x12)).await;
+                held = request_held(h, e.wrapping_sub(FRAME), [request, a, body], unit, header, name, at(0x12)).await;
             }
         }
         let mut stepped = false;
@@ -164,7 +165,12 @@ pub async fn slot_request<H: Callout>(h: &mut H, e: u32, k: u32, args: [u32; 6])
         let flags = if request == NONE { 2 } else { 0xe };
         let parent_free = h.read_u32(body.wrapping_add(0x14)) == NONE || h.read_u16(body.wrapping_add(0x1fc)) == 0xffff;
         let block_name = if parent_free && channel_name != NONE { channel_name } else { PROBE };
-        notice = super::anim_notice::notice(h, None, flags, unit, [block_name, PROBE, PROBE, name, 0, 0]).await as u8;
+        let call_args = [block_name, PROBE, PROBE, name, 0, 0];
+        // `call 10f430` at `110166`: its `push ecx` (the unit), `ebx`, `ebp`
+        // (the slot name), `esi`, `edi`.
+        let entry = inline_frame(h, at(0), 0x0011_016b, &[&[unit][..], &call_args[..]].concat(), 0, &[unit, request, name, a, body]);
+        notice = super::anim_notice::notice(h, Some(entry), flags, unit, call_args).await as u8;
+        h.place(at(0));
     }
     if request == NONE {
         return notice;
@@ -197,10 +203,17 @@ pub async fn slot_request<H: Callout>(h: &mut H, e: u32, k: u32, args: [u32; 6])
     1
 }
 
-/// The test at `11001d`: whether the slot's request is held. `word` is the
-/// frame word `S+12` `e70b0` writes.
-async fn request_held<H: Callout>(h: &mut H, unit: u32, header: u32, name: u32, word: u32) -> bool {
-    if name_allowed(h, None, Datum(unit), name, 1).await as u8 == 0 {
+/// The test at `11001d`: whether the slot's request is held. `s` is the
+/// frame's `ESP` (`S`), `regs` the `ebx`, `esi` and `edi` `1103a0` pushes;
+/// `word` is the frame word `S+12` `e70b0` writes.
+async fn request_held<H: Callout>(h: &mut H, s: u32, regs: [u32; 3], unit: u32, header: u32, name: u32, word: u32) -> bool {
+    let [request, a, body] = regs;
+    // `call 1103a0` at `110025`: its `sub esp, 0ch`, then `ebx`, `ebp`
+    // (the unit's index times 12), `esi`, `edi`.
+    let entry = inline_frame(h, s, 0x0011_002a, &[unit, name, 1], 0xc, &[request, (unit & 0xffff).wrapping_mul(12), a, body]);
+    let allowed = name_allowed(h, Some(entry), Datum(unit), name, 1).await as u8;
+    h.place(s);
+    if allowed == 0 {
         return true;
     }
     if h.call("unit request c8fc0", GuestCall::new(addr::UNIT_C8FC0).ecx(unit)).await.eax != 0 {

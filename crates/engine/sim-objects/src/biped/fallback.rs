@@ -5,19 +5,22 @@
 //!
 //! The notice `10f430`, the clearance `df5f0` and the normalise `30bf0`
 //! run as Rust (`unit_update::anim_notice`, [`super::clearance`],
-//! `unit_update::fx::normalise`), with no frame of their own: the notice's
-//! and the clearance's guest calls are made at this kernel's `ESP`
-//! (`E-28`). Every other callee is a guest call at retail's `ESP` and
+//! `unit_update::fx::normalise_framed`), each under the frame retail's
+//! call leaves: its arguments, return address and pushes written as
+//! retail writes them ([`crate::callout::inline_frame`]; for `30bf0` its
+//! return address and the stored length over its `push ecx`), so the
+//! notice's guest calls sit at `E-5c` and the clearance's at `E-44`, as
+//! retail's do. Every other callee is a guest call at retail's `ESP` and
 //! registers.
 
 use guest_layout::Datum;
 use guest_layout::entry::GuestCall;
 
 use super::clearance::clearance;
-use crate::callout::Callout;
+use crate::callout::{Callout, inline_frame};
 use crate::sse::Sse;
 use crate::unit_update::anim_notice::notice;
-use crate::unit_update::fx::normalise;
+use crate::unit_update::fx::normalise_framed;
 
 /// `e18d0`'s frame (`sub esp, 1ch` and three pushes): `S`, the `ESP` of
 /// its calls, is the entry `ESP` less this.
@@ -55,7 +58,8 @@ pub mod addr {
 const PROBE: u32 = 0x0700_0101;
 
 /// `e18d0`. `e` is the entry `ESP`; `ebx` the entry's (its low byte becomes
-/// whether the state byte `+34b` was 1). Answers `eax`, which no caller
+/// whether the state byte `+34b` was 1) and `ebp` the entry's, which the
+/// notice and the clearance push. Answers `eax`, which no caller
 /// reads.
 ///
 /// With bit 29 of `+4` (the pose awake) and a parent (`+112`), `bfa40`
@@ -67,7 +71,7 @@ const PROBE: u32 = 0x0700_0101;
 /// length passes `[45e230]` and whose level part normalises to a length of
 /// exactly `[45dbd8]` goes to `b75a0`. A state byte that was 1 counts down
 /// the globals' `+1130`.
-pub async fn fallback<H: Callout>(h: &mut H, e: u32, object: u32, push: u32, ebx: u32) -> u32 {
+pub async fn fallback<H: Callout>(h: &mut H, e: u32, object: u32, push: u32, ebx: u32, ebp: u32) -> u32 {
     let mut s = Sse::new();
     let at = |off: u32| e.wrapping_sub(FRAME).wrapping_add(off);
     let body = h.body(Datum(object));
@@ -85,7 +89,12 @@ pub async fn fallback<H: Callout>(h: &mut H, e: u32, object: u32, push: u32, ebx
         }
         let g = GuestCall::new(addr::RATE).ebx(ebx).esi(object).edi(body).args([addr::RATE_WORD]);
         h.call("biped fallback rate ba350", g).await;
-        notice(h, None, 0x210, object, [PROBE, PROBE, PROBE, 0x0d00_0042, 0, 0]).await;
+        // `call 10f430` at `e1955`: its `push ecx` (overwritten by the
+        // notice before any call reads it), `ebx`, `ebp`, `esi`, `edi`.
+        let call_args = [PROBE, PROBE, PROBE, 0x0d00_0042, 0, 0];
+        let entry = inline_frame(h, at(0), 0x000e_195a, &[&[object][..], &call_args[..]].concat(), 0, &[0, ebx, ebp, object, body]);
+        notice(h, Some(entry), 0x210, object, call_args).await;
+        h.place(at(0));
     }
     h.write_u8(body.wrapping_add(0x34b), 0);
     let b = h.read_u8(body.wrapping_add(0x349));
@@ -97,7 +106,10 @@ pub async fn fallback<H: Callout>(h: &mut H, e: u32, object: u32, push: u32, ebx
     if push as u8 != 0 && h.read_u8(body.wrapping_add(0x34b)) != 0 {
         // `df5f0`: the position at `S+1c`, the height at `S+c`, the radius
         // over `push` at `E+4`.
-        clearance(h, None, object, at(0x1c), at(0xc), e.wrapping_add(4)).await;
+        // `call df5f0` at `e19a2`: `ebx`, `ebp`, `esi`, `edi` pushed.
+        let entry = inline_frame(h, at(0), 0x000e_19a7, &[at(0xc), e.wrapping_add(4)], 0, &[ebx, ebp, object, body]);
+        clearance(h, Some(entry), object, at(0x1c), at(0xc), e.wrapping_add(4)).await;
+        h.place(at(0));
         let half = s.mul(h.f32_at(e.wrapping_add(4)), h.f32_at(addr::HALF));
         let g = GuestCall::new(addr::C5460).ebx(ebx).esi(object).edi(body).args([object, u32::MAX, 0, 0, 0, half.to_bits(), 0]);
         h.call("biped fallback c5460", g).await;
@@ -110,7 +122,11 @@ pub async fn fallback<H: Callout>(h: &mut H, e: u32, object: u32, push: u32, ebx
         if s.above(sum, h.f32_at(addr::FLOOR)) {
             // The level part copied to `S+1c` and normalised in place (a
             // short one stays as copied, and `xmm0` is 0).
-            let (unit, len) = normalise([v[0], v[1], 0.0], h.f32_at(addr::SMALL));
+            let (unit, len, stored) = normalise_framed([v[0], v[1], 0.0], h.f32_at(addr::SMALL));
+            // `call 30bf0` at `e1a35`: its return address, and its `push ecx`
+            // the length stores over.
+            h.write_u32(at(0).wrapping_sub(4), 0x000e_1a3a);
+            h.write_u32(at(0).wrapping_sub(8), stored.to_bits());
             for (i, w) in unit.iter().enumerate() {
                 h.write_u32(at(0x1c + 4 * i as u32), w.to_bits());
             }

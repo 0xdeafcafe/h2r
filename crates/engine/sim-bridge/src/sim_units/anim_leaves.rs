@@ -15,9 +15,9 @@
 //! | `10ee20` | `ecx` block | `al` | `block_done` (`e6800` inline) | |
 //! | `10eef0` | `eax` unit, `dl` byte, stack: arg; `ret 4` | `eax` | `default_name` (`10f630` inline) | `1ce180 (ecx, edx 7000101, edi block; name, 1, 0)` |
 //! | `1103a0` | stack: unit, name, byte; `ret 0xc` | `eax` | `anim_state::name_allowed` | `c7070 (eax as retail leaves it, ecx unit) -> al`, at `E-1c` |
-//! | `10ff40` | `ecx` slot, stack: unit, a, b, out, c, d; `ret 0x18` | `al` | `anim_request::slot_request` (`1103a0` and `10f430` as Rust) | `c8fc0`, `e70b0`, `e4050`, `1c6390`, `1cbb50`, `1cbcb0`, and `10f430`'s |
+//! | `10ff40` | `ecx` slot, stack: unit, a, b, out, c, d; `ret 0x18` | `al` | `anim_request::slot_request` (`1103a0` and `10f430` as Rust) | `c8fc0`, `e70b0`, `e4050`, `1c6390`, `1cbb50`, `1cbcb0`, at `E-48`; `1103a0`'s at `E-74` and `10f430`'s at `E-7c`, under retail's call frames |
 //! | `114330` | `eax` unit | none | `anim_request::channel_restart` | `1dbc80`, `1cb410` |
-//! | `10f430` | `eax` flags, stack: object, a1..a6; `ret 0x1c` | `eax` | `anim_notice::notice` (`1137b0` as Rust) | `1cd070`, `113740`, `1cc0a0`, `ba350`, `113410`, at `E-14` |
+//! | `10f430` | `eax` flags, stack: object, a1..a6; `ret 0x1c` | `eax` | `anim_notice::notice` (`1137b0` as Rust, under its call's frame) | `1cd070`, `113740`, `1cc0a0`, `ba350`, `113410`, at `E-14` |
 //!
 //! `111650` runs the kernels directly (`super::anim`), each at the `ESP`
 //! retail's call gives it; these entries answer the guest calls left: the

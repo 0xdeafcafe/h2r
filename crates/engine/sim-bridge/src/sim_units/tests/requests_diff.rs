@@ -6,11 +6,15 @@
 //! lifted `1103a0` and `10f430` inside it, the typed side their kernels;
 //! every other callee is a seeded stub on both sides. The two must agree on
 //! the callout log, `al` (`eax` for `10f430`), the bytes popped, the MXCSR
-//! and x87 state, the out byte, the frame words and the body.
+//! and x87 state, the out byte, the frame words and the body, and the stack
+//! words below the entry `ESP` retail writes (`lifted_diff::stack_matches`;
+//! a return address differs by construction and is skipped).
 
-use crate::lifted_diff::{Case, Rng, STACK, Stub, Writes, check_balanced, put, putf};
+use crate::lifted_diff::{Case, Rng, STACK, Stub, Typed, Writes, check_balanced, check_balanced_typed, put, putf, stack_matches};
 use guest_layout::entry::{Cx, EntryFuture, Regs};
 use guest_layout::points;
+use guest_layout::testing::FakeGuest;
+use ir::interp::FlatMemory;
 use lifted::image::Image;
 use sim_objects::unit_update::anim_notice::addr as na;
 use sim_objects::unit_update::anim_request::addr;
@@ -127,7 +131,10 @@ fn the_typed_slot_request_matches_10ff40() {
     let word_at = STACK - 0x48 + 0x12;
     for seed in 1..=600u32 {
         let mut r = Rng::new(seed);
-        let Some(writes) = world(&mut r) else { return };
+        let Some(mut writes) = world(&mut r) else { return };
+        // Below `S`: the inline kernels' call frames and their callees'
+        // arguments, over seeded words on both sides.
+        crate::lifted_diff::fill(&mut writes, STACK - 0x48 - 0x60, 0x60, &mut r);
         let k = r.pick(&[0, 1, 2, 3, 4, 5, 6, 7]);
         let mut e70b0 = stub(addr::UNIT_E70B0, 0, 0, &mut r);
         e70b0.effect = Some((word_at, r.pick(&[0, 0, 1])));
@@ -154,7 +161,10 @@ fn the_typed_slot_request_matches_10ff40() {
             stubs: &stubs,
             watch: &[(OUT, 1), (BODY, BODY_SIZE)],
         };
-        check_balanced(&format!("10ff40 seed {seed}"), &case, &e_request, 0xff);
+        let name = format!("10ff40 seed {seed}");
+        let s = STACK - 0x48;
+        let compare = |ram: &FlatMemory, g: &FakeGuest| stack_matches(&name, ram, g, s - 0x60, s);
+        check_balanced_typed(&name, &case, &e_request, 0xff, &Typed { prepare: &|_| {}, compare: &compare });
     }
 }
 
@@ -331,6 +341,7 @@ mod notice {
             };
             let a5 = r.pick(&[0, 0.5f32.to_bits(), 2.0f32.to_bits(), (-1.0f32).to_bits(), f32::NAN.to_bits()]);
             let a6 = r.pick(&[0, 1, 0x100, 0xffff_ff00]);
+            crate::lifted_diff::fill(&mut writes, STACK - 0x40, 0x2c, &mut r);
             let stack = [UNIT, a1, r.next(), r.next(), a4, a5, a6];
             let stubs = [
                 Stub::new(na::START, 5, 0x14, r.pick(&[0, 1, 0x100, 0x2_0001])),
@@ -348,7 +359,11 @@ mod notice {
                 stubs: &stubs,
                 watch: &[(BODY, BODY_SIZE), (STACK - 4, 4), (STACK + 4, 0x1c)],
             };
-            check_balanced(&format!("10f430 seed {seed}"), &case, &e_notice, u32::MAX);
+            // Under the pushes (`E-14`): `1137b0`'s frame and the callees'
+            // arguments and return addresses.
+            let name = format!("10f430 seed {seed}");
+            let compare = |ram: &FlatMemory, g: &FakeGuest| stack_matches(&name, ram, g, STACK - 0x40, STACK - 0x14);
+            check_balanced_typed(&name, &case, &e_notice, u32::MAX, &Typed { prepare: &|_| {}, compare: &compare });
         }
     }
 }
@@ -553,6 +568,9 @@ mod biped {
             // The frame: the clearance's out words and the velocity
             // `ba1d0` leaves at `S+10` (its level part zero at times).
             fill(&mut writes, s, 0x28, &mut r);
+            // Below `S`: the notice's, the clearance's and `30bf0`'s call frames
+            // and the callees' arguments, over seeded words on both sides.
+            fill(&mut writes, s - 0x80, 0x80, &mut r);
             if r.next() % 3 == 0 {
                 put(&mut writes, s + 0x10, 0);
                 put(&mut writes, s + 0x14, 0);
@@ -581,12 +599,14 @@ mod biped {
             let case = Case {
                 point: 0x000e_18d0,
                 writes: &writes,
-                regs: Regs { eax: UNIT, ebx: r.next(), ..Default::default() },
+                regs: Regs { eax: UNIT, ebx: r.next(), ebp: r.next(), ..Default::default() },
                 stack: &[push],
                 stubs: &stubs,
                 watch: &[(BODY, BODY_SIZE), (STACK - 0x1c, 0x1c), (STACK + 4, 4), (GAME + 0x1130, 4)],
             };
-            check_balanced(&format!("e18d0 seed {seed}"), &case, &e_fallback, 0);
+            let name = format!("e18d0 seed {seed}");
+            let compare = |ram: &FlatMemory, g: &FakeGuest| stack_matches(&name, ram, g, s - 0x80, s);
+            check_balanced_typed(&name, &case, &e_fallback, 0, &Typed { prepare: &|_| {}, compare: &compare });
         }
     }
 }
@@ -637,7 +657,10 @@ mod state_steps {
         }
         for seed in 1..=100u32 {
             let mut r = Rng::new(seed);
-            let Some(writes) = super::world(&mut r) else { return };
+            let Some(mut writes) = super::world(&mut r) else { return };
+            // The pushed `ebx` (and `edi` for kind 1), the callees' return
+            // addresses, over seeded words; kind 2 leaves by its jump.
+            fill(&mut writes, STACK - 0x10, 0x10, &mut r);
             let stubs = [
                 Stub::new(st::KIND, 0, 0, r.pick(&[0, 1, 2, 3, 7, 0xffff_ffff])),
                 Stub::new(st::MACHINE, 1, 4, r.next()),
@@ -652,7 +675,9 @@ mod state_steps {
                 stubs: &stubs,
                 watch: &[(BODY, BODY_SIZE)],
             };
-            check_balanced(&format!("e5930 seed {seed}"), &case, &e_timer, u32::MAX);
+            let name = format!("e5930 seed {seed}");
+            let compare = |ram: &FlatMemory, g: &FakeGuest| stack_matches(&name, ram, g, STACK - 0x10, STACK);
+            check_balanced_typed(&name, &case, &e_timer, u32::MAX, &Typed { prepare: &|_| {}, compare: &compare });
         }
     }
 }
@@ -859,7 +884,7 @@ mod item_flags {
     }
 }
 
-// Items: `10b010`. The harness starts `xmm6` at 0 on both sides.
+// Items: `10b010`, its scale seeded in `xmm6` on both sides.
 
 mod item_push {
     use super::*;
@@ -889,15 +914,22 @@ mod item_push {
             back.effect = Some((STACK - 0xc + 4 * (r.next() % 3), r.pick(&[0, 0, 0x4000_0000])));
             let stubs = [Stub::new(pu::SET_VELOCITY, 1, 4, r.next()), back, b9b90, Stub::new(pu::WAKE, 0, 0, r.next()), Stub::new(pu::WAKE_POST, 0, 0, r.next())];
             let item = r.pick(&[UNIT, UNIT, NONE]);
+            // `xmm6`, the forward's scale; `xmm3..xmm7` otherwise 0.
+            let mut xmm_hi = [0u128; 5];
+            xmm_hi[3] = u128::from(r.float().to_bits());
             let case = Case {
                 point: 0x0010_b010,
                 writes: &writes,
-                regs: Regs { esi: item, ebx: r.next(), edi: r.next(), edx: r.next(), ..Default::default() },
+                regs: Regs { esi: item, ebx: r.next(), edi: r.next(), edx: r.next(), xmm_hi, ..Default::default() },
                 stack: &[r.float().to_bits(), r.float().to_bits()],
                 stubs: &stubs,
                 watch: &[(STACK - 0xc, 0xc)],
             };
-            check_balanced(&format!("10b010 seed {seed}"), &case, &e_push, 0);
+            // Below the velocity: the pushed `ebx` and `edi`, the callees'
+            // arguments and return addresses.
+            let name = format!("10b010 seed {seed}");
+            let compare = |ram: &FlatMemory, g: &FakeGuest| stack_matches(&name, ram, g, STACK - 0x20, STACK - 0xc);
+            check_balanced_typed(&name, &case, &e_push, 0, &Typed { prepare: &|_| {}, compare: &compare });
         }
     }
 }

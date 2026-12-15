@@ -1,9 +1,9 @@
 //! `10b010 (esi item, xmm6 scale; stack: a, b)`, `ret 8`: the item's push,
 //! as a kernel over a [`Callout`] host, transcribed from `h2 disasm`
 //! (docs/engine/sim-bridge/lifted-to-rust-map.md, "Biped leaves"). Its
-//! callees are guest calls with retail's registers; `b7740` and `1c4b00`
-//! at retail's `ESP` (`E-14`), the last three at `E-14` too (retail's
-//! `E-c`: the host's frames only grow).
+//! callees are guest calls with retail's registers and `ESP`: `b7740` and
+//! `1c4b00` at `E-14`, under the pushed `ebx` and `edi`, the last three at
+//! `E-c` once those are popped.
 
 use guest_layout::Datum;
 use guest_layout::entry::GuestCall;
@@ -67,7 +67,10 @@ pub async fn push<H: Callout>(h: &mut H, e: u32, item: u32, scale: f32, a: f32, 
     h.write_u32(v, x3.to_bits());
     h.write_u32(v.wrapping_add(4), x4.to_bits());
     h.write_u32(v.wrapping_add(8), x5.to_bits());
-    h.enter(e.wrapping_sub(0x14));
+    // `push ebx`, `push edi`.
+    h.write_u32(e.wrapping_sub(0x10), ebx);
+    h.write_u32(e.wrapping_sub(0x14), edi);
+    h.place(e.wrapping_sub(0x14));
     let g = GuestCall::new(addr::SET_VELOCITY).eax(item).ecx(v).ebx(ebx).esi(item).edi(0).args([0]);
     h.call("item push b7740", g).await;
     let g = GuestCall::new(addr::C4B00).eax(item).ebx(v).esi(item).edi(0).args([0, 1]);
@@ -77,6 +80,8 @@ pub async fn push<H: Callout>(h: &mut H, e: u32, item: u32, scale: f32, a: f32, 
     let sum = s.add(sum, s.mul(w[1], w[1]));
     let sum = s.add(sum, s.mul(w[0], w[0]));
     if s.above(sum, h.f32_at(addr::SMALL)) {
+        // `pop edi`, `pop ebx`: the wake's calls are at `E-c`.
+        h.place(e.wrapping_sub(0xc));
         let g = GuestCall::new(addr::B9B90).eax(eax).edx(0).ebx(ebx).esi(item).edi(edi).args([item]);
         h.call("item push b9b90", g).await;
         let g = GuestCall::new(addr::WAKE).eax(item).ebx(ebx).esi(item).edi(edi);
