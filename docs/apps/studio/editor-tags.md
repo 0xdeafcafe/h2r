@@ -308,6 +308,23 @@ step (`TagDoc::squash`) and saves with the map like any edit.
 | Raw pointers | Carried when they point into a shared cache and the build matches, or into the map itself and it is the same map; otherwise the map's own pointer and size stay (counted in `raw_kept`). Blobs are not written into maps. |
 | `snd!`, `ugh!` | Imported only into the map they came from: they index the map's sound gestalt. |
 
+### The side inspector
+
+Beside the World, the side panel's Inspector edits the tags of the
+selection in place (`ui/inspector.rs` `tags`): a placement's **Referenced
+tag** chain, or a tag selected there. Its fields are the Tags page's
+panel (`fields::panel_with_marks`, `PanelRoot::Inspector`) over the same
+document, `App::tags`, so both views show one draft.
+
+| Part | Rule |
+|---|---|
+| Edit | `Action::InspectorTag` runs as the Tags page's `Action::Tag` does (`App::run_map_tag`): one draft, one undo stack per tag (`Doc::Tag`, the row's Undo and Redo), one Save |
+| Live | Each write reaches the paired game as it is made, by the same diff of the document (`play/edits.rs` `refresh_pending`) |
+| Focus | No edit changes the page, the tab, the focus or the selection. A reference followed goes along the inspector's trail, with Back to the field |
+| Shared data | A write into bytes another tag holds asks here: **Edit both** or **Cancel** (`App::shared_ask`, `App::answer_shared`), as on the tag's page |
+| Refused | Any other refusal (scenario-owned bytes, a layout too short, a read-only tag) is said under the chain, whole (`App::tag_refusal`); the next edit made clears it. A raw Halo 1 map's Inspector says **read only** in its own head (`ui.rs` `halo1_inspector`) |
+| Open in Tags | The one way to the full page: the tag's tab through `App::go` (`tag:<group>:<path>`), the World kept beside it ([frame.md](frame.md#docking)) |
+
 ### The side
 
 On the Tags home the tree stands at the left and the **side** fills the
