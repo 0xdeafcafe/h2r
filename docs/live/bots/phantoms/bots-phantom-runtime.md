@@ -146,6 +146,20 @@ grenades and vehicles (`arms::ground_for`); the others copy what it found
 and keep the live grenades within `incoming::DANGER` of their own feet. The
 walk costs once per tick, not once per bot.
 
+The same scope shares the tick's other reads every bot makes alike
+(`bots::tick_reads`). Each is made by the first phantom to ask and copied
+by the rest:
+
+| Read | Each bot keeps for itself |
+|---|---|
+| The listed players (`guest::Roster`): team, machine, position, aim, held weapons, the tracker's movement, the contact | Its own row's shield, health, full shield, arms and zoom |
+| The vehicles and their riders (`vehicle::read::SharedSight`) | Its own seat: the last rider with its machine |
+| Firefight's actors, a campaign's hostile actors | Nothing |
+| The objective | `me`, its own index |
+
+A read that faults faults for every bot alike: each copy gives what was
+read before the fault, then the fault, as its own read would have.
+
 **Same-tick overlap** (`impl.sim.bot-overlap` in a sim) uses the batch's
 slot order and observations. The calling seat thinks inline. Other seats
 think on workers during that decision and the caller's private action build.

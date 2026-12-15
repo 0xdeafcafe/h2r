@@ -49,6 +49,7 @@ pub mod stuck;
 pub mod tactics;
 pub mod think;
 pub mod timing;
+mod tick_reads;
 pub mod tuning;
 pub mod vehicle;
 pub mod vis;
@@ -776,7 +777,7 @@ impl Brain {
         let ff = firefight::current();
         if let Some(ctx) = &ff {
             let p = &mut observation.perception;
-            if p.me.is_some() && firefight::read_actors(f.guest, &mut p.others).is_err() {
+            if p.me.is_some() && firefight::read_actors_shared(f.guest, &mut p.others).is_err() {
                 p.others.retain(|o| !firefight::is_actor(o.id));
             }
             firefight::normalise(p, ctx);
@@ -796,7 +797,7 @@ impl Brain {
         let co = coop::context_for(f.machine);
         if let (Some(_), Some(team)) = (&co, observation.perception.me.map(|me| me.team)) {
             let p = &mut observation.perception;
-            if coop::read_enemies(f.guest, &mut p.others).is_err() {
+            if coop::read_enemies_shared(f.guest, &mut p.others).is_err() {
                 p.others.retain(|o| !firefight::is_actor(o.id));
             }
             coop::normalise(p, team);

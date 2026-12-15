@@ -152,6 +152,22 @@ pub fn read_enemies(m: &dyn GuestMemory, out: &mut Vec<Seen>) -> Result<(), MemF
     Ok(())
 }
 
+/// [`read_enemies`] read once a tick for every bot (crate::tick_reads):
+/// what that read left is appended, and its fault returned.
+pub(crate) fn read_enemies_shared(
+    m: &dyn GuestMemory,
+    out: &mut Vec<Seen>,
+) -> Result<(), MemFault> {
+    crate::tick_reads::with(
+        |r| &mut r.enemies,
+        |old| crate::tick_reads::actors(old, |found| read_enemies(m, found)),
+        |a| {
+            out.extend_from_slice(&a.found);
+            a.result.clone()
+        },
+    )
+}
+
 /// Puts a guest-read perception in a co-op campaign's terms before the
 /// sight filter: a team game, and every player on the perceiving
 /// Clanker's team `team`, the people it assists and the Clankers beside

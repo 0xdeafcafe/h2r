@@ -470,3 +470,50 @@ fn a_mounted_guns_projectile_speed_and_reach_are_read() {
     // A vehicle with no weapon block has none.
     assert_eq!(sight.get(handle(2).raw()).unwrap().gun, None);
 }
+
+/// The vehicle objects, as the shared object walk lists them.
+fn vehicle_headers(g: &FakeGuest) -> Vec<VehicleHeader> {
+    let array = objects::array(g).unwrap().unwrap();
+    array
+        .live_iter_all(g)
+        .unwrap()
+        .map(Result::unwrap)
+        .filter(|(_, h)| h.kind(g).unwrap() == objects::VEHICLE)
+        .collect()
+}
+
+/// Two bots of one tick, the driver and the enemy on the gun: inside a
+/// sampler's scope the players and the vehicles are read once
+/// (crate::tick_reads), and each bot sees what it saw reading alone,
+/// its own seat included.
+#[test]
+fn two_bots_in_one_tick_share_one_read_of_players_and_vehicles() {
+    let g = world();
+    let headers = vehicle_headers(&g);
+    assert!(!headers.is_empty());
+    let machines = [BOT_MACHINE, [0xc1, 0xa4, 0, 0, 0, 2]];
+    let read = |mac| {
+        let p = crate::guest::perceive(&g, mac).unwrap();
+        let mut sight = Sight::default();
+        sight_in_game_into(
+            &g,
+            mac,
+            &mut sight,
+            Some(&headers),
+            &mut SeatBuffers::default(),
+        );
+        (p, sight)
+    };
+    let alone = machines.map(read);
+    assert_ne!(alone[0].1.riding, alone[1].1.riding, "each its own seat");
+    let mut store = crate::arms::SharedGround::default();
+    for tick in 1..=2u64 {
+        let shared = crate::arms::share_ground(&mut store, tick, || machines.map(read));
+        assert_eq!(shared, alone, "tick {tick}");
+        let reads = store.reads();
+        assert_eq!(
+            (reads.roster.makes, reads.sight.makes),
+            (tick as u32, tick as u32)
+        );
+    }
+}

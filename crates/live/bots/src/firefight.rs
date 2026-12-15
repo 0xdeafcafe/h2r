@@ -183,6 +183,19 @@ pub fn read_actors(m: &dyn GuestMemory, out: &mut Vec<Seen>) -> Result<(), MemFa
     Ok(())
 }
 
+/// [`read_actors`] read once a tick for every bot (crate::tick_reads):
+/// what that read found is appended, and its fault returned.
+pub(crate) fn read_actors_shared(m: &dyn GuestMemory, out: &mut Vec<Seen>) -> Result<(), MemFault> {
+    crate::tick_reads::with(
+        |r| &mut r.actors,
+        |old| crate::tick_reads::actors(old, |found| read_actors(m, found)),
+        |a| {
+            out.extend_from_slice(&a.found);
+            a.result.clone()
+        },
+    )
+}
+
 /// Puts a guest-read perception in Firefight's terms before the sight
 /// filter: a team game; with one player team every player is a teammate
 /// whatever team byte the engine gave it; and actors carry

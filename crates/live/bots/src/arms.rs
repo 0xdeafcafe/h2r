@@ -1280,6 +1280,8 @@ pub(crate) struct SharedGround {
     scan: Option<Scan>,
     /// The last tick's scan, kept for its buffers.
     spare: Option<Scan>,
+    /// The tick's other shared reads (crate::tick_reads).
+    reads: crate::tick_reads::TickReads,
     /// Table walks made, for tests.
     scans: u32,
 }
@@ -1291,6 +1293,12 @@ struct Scan {
 }
 
 impl SharedGround {
+    /// The tick's other shared reads, for tests.
+    #[cfg(test)]
+    pub(crate) fn reads(&self) -> &crate::tick_reads::TickReads {
+        &self.reads
+    }
+
     #[cfg(test)]
     pub(crate) fn scans(&self) -> u32 {
         self.scans
@@ -1313,6 +1321,7 @@ pub(crate) fn share_ground<T>(store: &mut SharedGround, key: u64, f: impl FnOnce
         if let Some(old) = store.scan.take() {
             store.spare = Some(old);
         }
+        store.reads.stale();
     }
     struct Restore<'a>(&'a mut SharedGround);
     impl Drop for Restore<'_> {
@@ -1325,6 +1334,26 @@ pub(crate) fn share_ground<T>(store: &mut SharedGround, key: u64, f: impl FnOnce
     SHARED.set(Some(std::mem::take(store)));
     let _restore = Restore(store);
     f()
+}
+
+/// This tick's shared read in `slot` (crate::tick_reads), taken out of the
+/// scope open on this thread; `None` with no scope.
+pub(crate) fn take_tick_slot<T>(
+    slot: fn(&mut crate::tick_reads::TickReads) -> &mut crate::tick_reads::Slot<T>,
+) -> Option<crate::tick_reads::Slot<T>> {
+    SHARED.with_borrow_mut(|s| s.as_mut().map(|s| std::mem::take(slot(&mut s.reads))))
+}
+
+/// Puts back what [`take_tick_slot`] took.
+pub(crate) fn put_tick_slot<T>(
+    slot: fn(&mut crate::tick_reads::TickReads) -> &mut crate::tick_reads::Slot<T>,
+    value: crate::tick_reads::Slot<T>,
+) {
+    SHARED.with_borrow_mut(|s| {
+        if let Some(s) = s.as_mut() {
+            *slot(&mut s.reads) = value;
+        }
+    });
 }
 
 /// [`ground_into`] through the thread's shared scan when a scope is open
