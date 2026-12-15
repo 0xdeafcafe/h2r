@@ -45,6 +45,7 @@
 //! the row's end or behind **More** where the row is too narrow.
 mod block_bar;
 pub mod colour;
+pub mod compare;
 pub mod curve;
 pub mod find;
 pub mod form;
@@ -58,6 +59,8 @@ pub mod rich;
 pub mod row;
 pub mod shader;
 mod string_id;
+pub mod table;
+pub mod titles;
 pub mod view_as;
 mod view_as_ui;
 
