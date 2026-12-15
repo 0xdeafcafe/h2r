@@ -24,11 +24,13 @@ content** (`Doc::GameContent`, key `game-content`), the game type page
 `Doc::Campaigns`) and **Playlists**. Content > Game variants opens Game
 content showing its variants (`game-content:variant`); the **Game
 variants** form (`Doc::GameVariants`, key `game-variants`) is the
-Variants lens's, and opens on its own for a variant with no script. A
-tab that holds unsaved edits asks Save all, Discard or Cancel in the
+Variants lens's, and opens on its own for a variant with no script.
+
+A tab that holds unsaved edits asks Save all, Discard or Cancel in the
 pending-edits list before it closes. **Firefight** and **Siege** are
-editors of the Map home, next to Encounters. Each one saves to the edit target as content. A skull set and
-a campaign are `data` items. A Firefight or Siege setup is a map variant
+editors of the Map home, next to Encounters. Each one saves to the edit target as content.
+
+A skull set and a campaign are `data` items. A Firefight or Siege setup is a map variant
 of the open map. Every control sends one `Action::GameSetup(SetupAction)`,
 and the agent API's methods make the same edits through the same
 functions.
@@ -65,14 +67,18 @@ Firefight editor (Map home)          Siege editor (Map home)
 
 The page shows a card for each skull, in the engine's order. The fifteen
 retail skulls come from `game_core::skulls::ABOUT`. Our six follow from
-index 15 (`content::skull_set::KEYS`). A card paints the skull in its
+index 15 (`content::skull_set::KEYS`).
+
+A card paints the skull in its
 tier's colour, gold or silver. The cards share the pane's width (at
 least 150 points each, no empty strip after the last column), and a
 name takes two lines before it is cut.
 
 Single-click selects a card, which keeps an accent outline whether it is
 on or off: it is the one the inspector changes. Double-click turns it on
-or off. The inspector shows the selected skull:
+or off.
+
+The inspector shows the selected skull:
 its switch, what it does, its tier, whether a multiplayer game may name it
 (`live_proto::skulls::MULTIPLAYER`) and the level that stocks it. For our
 skulls it also shows the effect's dials as value bars. A dial's default is
@@ -156,7 +162,7 @@ Another file open, or a renamed playlist, needs a fresh pick.
 
 The variant's Undo and Redo are Edit > Undo and Redo, and Cmd+Z, while
 its form is in front (the tab or the Variants lens); with no step they are
-off, never a step of a document behind ([studio-flow.md](studio-flow.md#undo-and-unsaved-changes)).
+off, never a step of a document behind ([native-menu.md](native-menu.md#frame-protocol)).
 
 A new variant nobody has changed is clean: the tab, **Unsaved changes** and **Revert** show an edit only after one (`VariantEditor::has_changes`). The two dialogs are `variants.picker` (`which` builtin or entry), the entry pick is `variants.target`.
 
@@ -257,7 +263,9 @@ seen through three lenses:
 | Map setup | the open map's Firefight or Siege editor | the map variant of the open map |
 
 Each lens has its own dirty mark and its own Save (`App::game_type_save`).
-There is no save of all three. A built-in or example script opens clean:
+There is no save of all three.
+
+A built-in or example script opens clean:
 it is dirty only once edited, so closing or quitting over an untouched one
 asks nothing. Until it is saved its Save reads **Save a copy** and writes
 it into the edit target (`RulesEditor::is_starter`). Opening another game type, or a new or
