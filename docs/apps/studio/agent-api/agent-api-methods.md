@@ -578,7 +578,7 @@ Notes on some:
   `tag.block.add`, `.insert`, `.duplicate`, `.clear`, `.move` and
   `.remove` with `index` run as one list command
   (`app::tag_structure`): one undo step, the same refusals as the
-  form's toolbar. Duplicate copies the element's nested lists and data
+  form's list commands. Duplicate copies the element's nested lists and data
   as new storage; the reply's `copied` is `{lists, elements, data}`
   when it copied any. A delete, insert or move renumbers the fields
   whose definition note says `index into <list>`; `renumbered` lists
@@ -595,7 +595,7 @@ Notes on some:
   `empty`, `element`, `chips` or `table` by the count; `head` is the
   count line ("893 elements · 0–892 of 2,048"); `destination` is
   `package` or `export_map`; `full` is whether the list is at its
-  capacity with no room to grow; `commands` is each toolbar command's
+  capacity with no room to grow; `commands` is each list command's
   refusal or null (`{add, insert, duplicate, delete}`, the last three
   on element `at`, 0 by default); `index_fields` is `[{path, value}]`,
   the fields that index this list. `compare: [a, b]` adds `{differing, rows}` for
