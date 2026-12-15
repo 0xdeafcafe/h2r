@@ -16,7 +16,11 @@
 //!
 //! Every array's valid byte (`+0x29`) is mirrored too: the map's disposal clears it (`1c7b20`).
 //!
-//! Not mirrored: the sight cache (`[0x557c6c]`, a `13e1a0` cache the AI never reads typed). The
+//! Not mirrored: the sight cache (`[0x557c6c]`, a `13e1a0` cache the AI never reads typed). Nor the
+//! player slots past the guest's two (`Ai::more_player_slots`): the guest's block holds two, so a crossing
+//! reads and scatters slots 0 and 1 and leaves the rest as the store holds them. A hook's callout lends them
+//! to the process's store for the guest call ([`lend_more_player_slots`]), so an entry the callee reaches
+//! sees them. The
 //! recorded animation (`[0x4f5724]`) is imported and scattered for its valid byte and the slots a
 //! reset frees, but never marked dirty by a restore: `sim_players::screen::Playbacks` fills it.
 //!
@@ -1154,6 +1158,10 @@ impl Ai {
         );
         self.globals.write(&mut w);
         self.player_slots.write(&mut w);
+        w.u32(self.more_player_slots.len() as u32);
+        for s in &self.more_player_slots {
+            s.write(&mut w);
+        }
         self.cs_context.write(&mut w);
         self.dialogue.write(&mut w);
         self.path_refs.write(&mut w);
@@ -1194,6 +1202,13 @@ impl Ai {
         );
         ai.globals = AiGlobals::read(&mut r)?;
         ai.player_slots = PlayerSlots::read(&mut r)?;
+        // The slots past the guest's two: as many as this store's limits make.
+        if r.u32()? as usize != ai.more_player_slots.len() {
+            return Err(RestoreError::Corrupt { kind: kind::AI, what: "player slots past the guest's two" });
+        }
+        for s in &mut ai.more_player_slots {
+            *s = PlayerSlot::read(&mut r)?;
+        }
         ai.cs_context = CsContext::read(&mut r)?;
         ai.dialogue = DialogueGlobals::read(&mut r)?;
         ai.path_refs = PathRefs::read(&mut r)?;
@@ -1277,6 +1292,20 @@ pub static AI: LazyLock<Shared> = LazyLock::new(Shared::default);
 /// The state, whatever a panicked holder left.
 pub fn lock(a: &Mutex<Ai>) -> MutexGuard<'_, Ai> {
     a.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Before a hook's guest call: the store's player slots past the guest's two go to the process's
+/// store ([`AI`]), which a hook holds empty while it runs. An entry the callee reaches takes that store
+/// and reads the guest's for the rest, so it sees every player's slot; what it writes there comes
+/// back with [`take_back_more_player_slots`]. (The AI row lends its whole store for a callout.)
+pub fn lend_more_player_slots(ai: &Ai) {
+    lock(&AI).more_player_slots.clone_from(&ai.more_player_slots);
+}
+
+/// After a hook's guest call: the player slots past the guest's two as the process's store holds them
+/// now ([`lend_more_player_slots`]).
+pub fn take_back_more_player_slots(ai: &mut Ai) {
+    ai.more_player_slots.clone_from(&lock(&AI).more_player_slots);
 }
 
 /// The world's AI store, kind 8 (`World::attach`).

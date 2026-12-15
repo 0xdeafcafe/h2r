@@ -683,6 +683,22 @@ points! { ALL;
     AI_PROPS_REFRESH @ 0x001c_9a00: [fn() ret 0]; "docs/engine/sim-ai/ai-port-plan.md";
     /// Whether two teams stand in the game's relation (`cx` and `si`, words).
     AI_TEAM_RELATION @ 0x001d_f5d0: [fn(a: ecx, b: esi) -> al ret 0]; "docs/engine/sim-ai/ai-port-plan.md";
+    // The functions that walk the AI's player slots for a lifted caller: the store holds a slot for
+    // every player, the guest's block two.
+    /// The AI's level defaults: the globals reset, every player slot emptied and each player given one.
+    AI_LEVEL_PLAYER_SLOTS @ 0x001c_8010: [fn() ret 0]; "docs/engine/sim-ai/ai-port-plan.md";
+    /// In the campaign, a player takes the first empty AI player slot.
+    AI_PLAYER_SLOT_ADD @ 0x001c_80f0: [fn(player: esi) ret 0]; "docs/engine/sim-ai/ai-port-plan.md";
+    /// Every AI player slot holds no player and nothing near.
+    AI_PLAYER_SLOTS_EMPTY @ 0x001c_7fe0: [fn() ret 0]; "docs/engine/sim-ai/ai-port-plan.md";
+    /// Every AI player slot near a deleted object forgets it.
+    AI_PLAYER_SLOTS_FORGET_OBJECT @ 0x001c_8390: [fn(object: edi) ret 0]; "docs/engine/sim-ai/ai-port-plan.md";
+    /// Whether a vehicle seat is held against an actor: by the vehicle's seat bits, a player slot that
+    /// noticed the player there, or the actor itself.
+    AI_SEAT_HELD @ 0x001b_8d80: [fn(actor: eax, seat: ebx, object: stack 0, flag: stack 1) -> al ret 8]; "docs/engine/sim-ai/ai-port-plan.md";
+    /// A player took a vehicle seat: the player's AI slot notes it, and the actors of the units the vehicle
+    /// carries face the player.
+    AI_PLAYER_SEAT_NOTICE @ 0x001b_bcc0: [fn(object: eax, player: ecx, seat: stack 0) ret 4]; "docs/engine/sim-ai/ai-port-plan.md";
     /// Row 58's dispose map: the AI's arrays stop being valid and the AI is disabled.
     AI_MAP_DISPOSE @ 0x001c_7b20: [fn() ret 0]; "docs/engine/engine/world-teardown.md";
     /// Row 55's new map: the recorded animation's array is made valid and emptied.

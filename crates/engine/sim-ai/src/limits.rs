@@ -50,6 +50,11 @@ pub struct Limits {
     /// Pair timers the table holds (`1df70b`: `cmp bp, 8`; `sim_game::timers::MAX_TIMERS` is the
     /// guest table's size).
     pub pair_timers: usize,
+    /// Player slots (`1c77f9` makes a block of `0x38`, two slots of `0x1c`; `1c80f0`'s `mov edi, 2`;
+    /// `1c8150` and `1c8180`, `cmp eax, 2`). The first two are the guest's block
+    /// ([`crate::records::GUEST_PLAYER_SLOTS`]), the rest the store's own ([`Ai::more_player_slots`]);
+    /// a count under two is two.
+    pub player_slots: u32,
 }
 
 impl Limits {
@@ -72,12 +77,19 @@ impl Limits {
         vocalisations: 15,
         tidy_items: 256,
         pair_timers: 8,
+        player_slots: 2,
     };
+
+    /// The game's counts: retail's, and a player slot for each slot of the players array
+    /// (`sim_players::PLAYER_CAPACITY`, the co-op player limit), so the AI notices, tracks and keeps
+    /// near-object state for every player. A game of one or two players fills slots 0 and 1 as
+    /// retail does and leaves the rest empty.
+    pub const GAME: Self = Self { player_slots: sim_players::PLAYER_CAPACITY, ..Self::RETAIL };
 }
 
 impl Default for Limits {
     fn default() -> Self {
-        Self::RETAIL
+        Self::GAME
     }
 }
 
@@ -130,6 +142,23 @@ mod tests {
         assert_eq!(more.actors.capacity(), 512);
         assert_eq!(more.swarm_spawners.len(), 8);
         assert_eq!(more.props.capacity(), 256);
+    }
+
+    #[test]
+    fn the_store_has_a_player_slot_for_each_player_of_the_limits() {
+        assert_eq!(Ai::new().player_slot_count(), 2);
+        assert!(Ai::new().more_player_slots.is_empty());
+        assert_eq!(Limits::default().player_slots, 16);
+        assert_eq!(Ai::default().player_slot_count(), 16);
+        let four = Ai::with_limits(Limits { player_slots: 4, ..Limits::RETAIL });
+        assert_eq!(four.player_slot_count(), 4);
+        // The store's own slots start as the allocator's init leaves the guest's: no player, nothing near.
+        for i in 2..4 {
+            let s = four.player_slot(i);
+            assert_eq!((s.player(), s.near_object(), s.near_timer()), (u32::MAX, u32::MAX, 0));
+        }
+        // Fewer than the guest's two is two.
+        assert_eq!(Ai::with_limits(Limits { player_slots: 1, ..Limits::RETAIL }).player_slot_count(), 2);
     }
 
     #[test]

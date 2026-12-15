@@ -49,8 +49,12 @@ pub struct Ai {
     pub limits: Limits,
     /// `[0x4f55d0]`.
     pub globals: AiGlobals,
-    /// `[0x4f55cc]`.
+    /// `[0x4f55cc]`: player slots 0 and 1, the guest's block.
     pub player_slots: PlayerSlots,
+    /// Player slots 2 and up (`Limits::player_slots` less the guest's two): the store's own, in no
+    /// guest memory. A crossing reads and scatters the guest's block and leaves these as they are;
+    /// the section saves them. Slots past the guest's two are reached through [`Ai::player_slot`].
+    pub more_player_slots: Vec<PlayerSlot>,
     /// `[0x4f55f0]`.
     pub actors: Pool<Actor>,
     /// `[0x50241c]`.
@@ -130,6 +134,7 @@ impl Ai {
             limits,
             globals: AiGlobals::default(),
             player_slots: PlayerSlots::default(),
+            more_player_slots: (GUEST_PLAYER_SLOTS..limits.player_slots as usize).map(|_| PlayerSlot::empty()).collect(),
             actors: Pool::new(limits.actors, name::ACTOR),
             props: Pool::new(limits.props, name::PROP),
             prop_refs: Pool::new(limits.prop_refs, name::PROP),
@@ -165,9 +170,33 @@ impl Ai {
     }
 }
 
+impl Ai {
+    /// How many player slots the store holds: the guest's two and the store's own.
+    pub fn player_slot_count(&self) -> usize {
+        GUEST_PLAYER_SLOTS + self.more_player_slots.len()
+    }
+
+    /// Player slot `i`, copied out: 0 and 1 from the guest's block, the rest from the store's own.
+    pub fn player_slot(&self, i: usize) -> PlayerSlot {
+        match i.checked_sub(GUEST_PLAYER_SLOTS) {
+            None => self.player_slots.slot(i),
+            Some(k) => self.more_player_slots[k].clone(),
+        }
+    }
+
+    /// Writes player slot `i` back.
+    pub fn set_player_slot(&mut self, i: usize, s: &PlayerSlot) {
+        match i.checked_sub(GUEST_PLAYER_SLOTS) {
+            None => self.player_slots.set_slot(i, s),
+            Some(k) => self.more_player_slots[k] = s.clone(),
+        }
+    }
+}
+
+/// The game's store: [`Limits::GAME`], a player slot for every player.
 impl Default for Ai {
     fn default() -> Self {
-        Self::new()
+        Self::with_limits(Limits::default())
     }
 }
 
@@ -204,12 +233,12 @@ pub async fn f1c7790(cx: &mut crate::cx::AiCx<'_>) {
 /// `1c7fa0`: the AI globals block is zero, and each player slot holds no player and no near object.
 pub fn f1c7fa0(cx: &mut crate::cx::AiCx) {
     cx.ai.globals = AiGlobals::default();
-    for i in 0..PLAYER_SLOTS {
-        let mut s = cx.ai.player_slots.slot(i);
+    for i in 0..cx.ai.player_slot_count() {
+        let mut s = cx.ai.player_slot(i);
         s.set_player(u32::MAX);
         s.set_near_object(u32::MAX);
         s.set_near_timer(0);
-        cx.ai.player_slots.set_slot(i, &s);
+        cx.ai.set_player_slot(i, &s);
     }
 }
 
