@@ -1587,3 +1587,60 @@ fn an_open_brings_the_bench_to_the_tag_in_front() {
     assert_eq!(app.front_doc(), Some(Doc::Tag(weap_id())));
     assert_eq!(bench(&app), Some((weap_id(), "fields".to_owned())));
 }
+
+/// The side panel's Inspector beside the World edits a placement's tag in
+/// place (docs/apps/studio/editor-tags.md, "The side inspector"): the write
+/// is the tag's change in the one document, the World stays in front with
+/// the placement selected, the paired game is sent it, and the tag's own
+/// Undo takes it back. A refusal is kept for the Inspector to say, with
+/// the page unchanged.
+#[test]
+fn a_side_inspector_edit_keeps_the_world_and_reaches_the_game() {
+    let t = Temp::new("side-inspector-edit");
+    let mut app = level_app(&t.0);
+    app.sync_tags();
+    let placement = (BlockKind::Weapons, 0);
+    app.dispatch(Action::Select(Some(placement)));
+    let (page, front) = (app.front_page(), app.front_doc());
+    assert_eq!(page, Page::World);
+    let kept = |app: &App| {
+        assert_eq!(app.front_page(), page, "the page stays");
+        assert_eq!(app.front_doc(), front, "the tab stays");
+        assert_eq!(app.session.selection(), vec![placement], "the selection stays");
+    };
+
+    let write = set_field(&app.tags, weap_id(), "speed", &json!(3.5)).unwrap();
+    app.dispatch(Action::InspectorTag(write));
+    app.dispatch(Action::InspectorTag(TagAction::Seal));
+    assert_eq!(speed(&app), 3.5);
+    assert!(app.tags.is_changed(weap_id()), "the tag is changed, as a Tags page edit marks it");
+    kept(&app);
+
+    // What the paired game is sent: the document's diff from what it holds.
+    let (writes, _) = crate::play::tag_sync::diff(&crate::play::tag_sync::TagBaseline::default(), &app.tags);
+    assert!(
+        writes.iter().any(|w| w.tag == weap_id() && w.at == tag_tests::WEAP && w.value == 3.5f32.to_le_bytes()),
+        "the speed write goes to the game"
+    );
+
+    // The tag's Undo, the Inspector's row: the edit goes, the World stays.
+    assert!(app.doc_can(Doc::Tag(weap_id())).0, "the tag's Undo is on");
+    app.dispatch(Action::UndoDoc(Doc::Tag(weap_id())));
+    assert_eq!(speed(&app), 2.5);
+    assert!(!app.tags.is_changed(weap_id()));
+    kept(&app);
+
+    // A refused edit is said for its tag, beside the World.
+    app.dispatch(Action::InspectorTag(TagAction::Write(TagWrite {
+        tag: weap_id(),
+        address: 0xffff_ff00,
+        bytes: vec![0; 4],
+        label: "nowhere".into(),
+        merge: None,
+    })));
+    assert!(app.tag_refusal(weap_id()).is_some_and(|why| why.contains("outside")), "{:?}", app.tag_refusal(weap_id()));
+    kept(&app);
+    let write = set_field(&app.tags, weap_id(), "speed", &json!(4.0)).unwrap();
+    app.dispatch(Action::InspectorTag(write));
+    assert!(app.tag_refusal(weap_id()).is_none(), "an edit made clears it");
+}

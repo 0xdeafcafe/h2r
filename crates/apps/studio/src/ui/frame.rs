@@ -393,22 +393,17 @@ fn tag_head(link: &frame::Link) -> bool {
     }
 }
 
-/// A level's tag in front parks the World and the tag tree, so the editor
-/// has the width; the game and the camera are untouched. `beside` is the
-/// head's **World beside** switch; unset, a share the user set for this
-/// kind of bench (`sized`) keeps the World there.
-fn parks_home(editing: bool, beside: Option<bool>, sized: bool) -> bool {
-    editing && !beside.unwrap_or(sized)
+/// A level's tag in front keeps the World beside it, so an edit to the
+/// tag shows in the paired game as it is made. Only the head's **World
+/// beside** switch turned off (`beside` `Some(false)`) parks the World and
+/// the tag tree, so the editor has the width; the game, the camera and the
+/// selection are untouched either way.
+fn parks_home(editing: bool, beside: Option<bool>) -> bool {
+    editing && beside == Some(false)
 }
 
 fn home_parked(app: &App) -> bool {
-    use crate::app::bench_share;
-    !repository(app)
-        && parks_home(
-            app.frame.chain.current().is_some_and(tag_head),
-            app.frame.world_beside,
-            app.bench_share.get(bench_share::class(app)).is_some(),
-        )
+    !repository(app) && parks_home(app.frame.chain.current().is_some_and(tag_head), app.frame.world_beside)
 }
 
 /// The level: its scenario's link outside the tag lenses.
@@ -1619,12 +1614,11 @@ mod place_tests {
     }
 
     #[test]
-    fn a_tag_in_front_has_the_width_until_the_world_is_asked_beside_it() {
-        assert!(parks_home(true, None, false));
-        assert!(!parks_home(true, Some(true), false));
-        assert!(!parks_home(true, None, true));
-        assert!(parks_home(true, Some(false), true));
-        assert!(!parks_home(false, Some(false), false));
+    fn a_tag_in_front_keeps_the_world_beside_until_the_switch_parks_it() {
+        assert!(!parks_home(true, None), "an edit is seen in the World as it is made");
+        assert!(!parks_home(true, Some(true)));
+        assert!(parks_home(true, Some(false)), "World beside off gives the editor the width");
+        assert!(!parks_home(false, Some(false)), "no tag in front parks nothing");
     }
 
     #[test]
