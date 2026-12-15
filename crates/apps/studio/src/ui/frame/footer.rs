@@ -543,11 +543,14 @@ mod tests {
         let s = slot(vec![disc], None, None, Some(hint));
         assert!(s.work.is_some() && s.quiet.as_ref().is_some_and(|q| !q.info));
         assert_eq!(s.reserve(), WORK_RESERVE);
-        // Wide: both, the hint wholly left of the work.
-        let Some((h, _)) = drawn(1800.0, &s) else { return };
-        let ([work_x, ..], _) = h.scene.find("##footer-work").unwrap();
-        let ([_, _, hint_right, _], _) = h.scene.find("##footer-quiet").unwrap();
-        assert!(hint_right <= work_x);
+        // Wide: both, the hint wholly left of the work. Its context goes
+        // before the narrow one is made (one Dear ImGui context at a time).
+        {
+            let Some((h, _)) = drawn(1800.0, &s) else { return };
+            let ([work_x, ..], _) = h.scene.find("##footer-work").unwrap();
+            let ([_, _, hint_right, _], _) = h.scene.find("##footer-quiet").unwrap();
+            assert!(hint_right <= work_x);
+        }
         // Narrow: the work keeps its place, the hint is not drawn.
         let Some((h, _)) = drawn(400.0, &s) else { return };
         assert!(h.scene.find("##footer-work").is_ok());

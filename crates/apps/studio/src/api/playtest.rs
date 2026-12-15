@@ -81,7 +81,7 @@ impl Provider for Playtest {
                 m::MAP_REVIEW,
                 "Inspect the open level before playing. Check current starts for overlap, floor, headroom, navigation and dark areas. Geometry and light samples use the loaded BSP and stored lightmaps. No game or bake. Starts on first call. Read again for results, refresh to rerun after edits, wait to finish synchronously, go to frame a finding by zero-based index, show to toggle the report in the Playtest panel.",
                 r#"{"wait?":"boolean","refresh?":"boolean","go?":"integer","show?":"boolean"}"#,
-                r#"{"map":"string","busy":"boolean","stale":"boolean","show":"boolean","source":"string","counts?":"{errors,warnings,starts}","skipped?":"[string]","findings?":"[{kind,message,severity,at:[x,y,z]|null}]","selected":"integer|"highlight":"{trial,spot,positions,launches,stop}|null","trail":"{job,trial,tick,phase,done,total,outcome,seen_s}: where the run last was, kept after a failure"}"#,
+                r#"{"map":"string","busy":"boolean","stale":"boolean","show":"boolean","source":"string","counts?":"{errors,warnings,starts}","skipped?":"[string]","findings?":"[{kind,message,severity,at:[x,y,z]|null}]","selected":"integer|null","highlight":"{trial,spot,positions,launches,stop}|null","trail":"{job,trial,tick,phase,done,total,outcome,seen_s}: where the run last was, kept after a failure"}"#,
                 r#"{"wait":true}"#,
             ),
             def(

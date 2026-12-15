@@ -343,9 +343,11 @@ mod tests {
         assert!(matches!(patches.target, BarTarget::Disabled));
         assert!(patches.detail.ends_with("Open a scenario first: it is tested in one"), "{}", patches.detail);
         assert_eq!(row("scale-gizmo").shortcut, "Shift+S");
-        // Nothing of the cut menus, and no Cut, Copy or Paste.
+        // Nothing of the cut menus, and no Cut, Copy or Paste (the menu
+        // bar's only). About is ick's own window, so the bar opens it.
         assert!(rows.iter().all(|r| !r.detail.starts_with("Workspace") && !r.detail.starts_with("Rules")));
-        assert!(!ids.contains("menu:copy") && !ids.contains("menu:about"));
+        assert!(!ids.contains("menu:copy") && !ids.contains("menu:cut") && !ids.contains("menu:paste"));
+        assert!(row("about").label.starts_with("About "), "{}", row("about").label);
     }
 
     #[test]
