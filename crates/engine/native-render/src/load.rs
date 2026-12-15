@@ -5,10 +5,10 @@
 
 use std::io::{Read, Seek};
 
-use map::{Map, RawPointer, TagId};
+use map::{Map, TagId};
 use tags::geometry::{RawSource, Section, TagView, VertexKind};
 use tags::structure::streams::{baked_colors, stream_lighting_vectors};
-use level_geo::{GeoCaps, LevelGeo, WideSection, wgeo};
+use level_geo::{LevelGeo, WideSection};
 pub use tags::structure::streams::{
     BucketStreams, bucket_slice, bucket_streams, instance_run, lighting_vectors, program_lighting_vector,
 };
@@ -439,75 +439,23 @@ fn structure_inputs<E>(
     Ok((cluster_inputs, definition_inputs, failed))
 }
 
-/// Largest `wgeo` render block read, checked before reading.
-const MAX_RENDER_BLOCK: u32 = 1 << 30;
-
-/// The root of `wgeo` tag `id`.
-fn wgeo_root<R: Read + Seek>(map: &mut Map<R>, id: TagId) -> Result<wgeo::Root, Error> {
-    let tag = map.tag(id)?.clone();
-    let location = tag.location.ok_or("the tag has no payload")?;
-    let bytes = map.read_tag_bytes(id)?;
-    let view = TagView::new(&bytes, location.address);
-    Ok(wgeo::Root::decode(view.at(0, wgeo::SIZE)?)?)
-}
-
 /// The wide geometry of BSP `bsp` (docs/engine/wide-geometry.md, "The
-/// `wgeo` tag"): the map's `wgeo` tag whose root names `bsp`'s scenario
-/// structure slot (`wgeo::Root::structure`), its render block decoded
-/// under the tag's limits, for [`load_world`] and [`load_sections`].
+/// `wgeo` tag"), for [`load_world`] and [`load_sections`]: the map's
+/// `wgeo` tag whose root names `bsp`'s scenario structure slot, its render
+/// block decoded under the tag's limits (`level_geo::store::structure_geo`).
 /// `None` when no tag names the slot or the tag places no render block:
 /// the structure's sections are the `sbsp`'s own. A tag that places a
-/// block this build has no reader for ([`GeoCaps::BUILT`], "Admission"),
-/// two tags for one slot, or a root or block that does not read is a load
-/// error naming the map.
+/// block this build has no reader for (`level_geo::GeoCaps::BUILT`, "Admission"),
+/// two tags for one slot, a root or block that does not read, a section
+/// whose part count the `sbsp`'s guest part table disagrees with, or a
+/// section of more than 256 parts ("What the guest keeps") is a load error
+/// naming the map, the structure and the section.
 pub fn wide_geometry<R: Read + Seek>(
     map: &mut Map<R>,
     raw: &mut dyn RawSource,
     bsp: TagId,
 ) -> Result<Option<LevelGeo>, Error> {
-    let ids: Vec<TagId> = map.tags().iter().filter(|t| t.group.0 == wgeo::GROUP).map(|t| t.id).collect();
-    if ids.is_empty() {
-        return Ok(None);
-    }
-    let name = map.header().name.clone();
-    let slot = scenario_bsps(map)?
-        .iter()
-        .position(|&(id, _)| id == bsp)
-        .ok_or_else(|| format!("map {name}: BSP {:#010x} is not a scenario structure", bsp.0))?;
-    let mut found = None;
-    for id in ids {
-        let root = wgeo_root(map, id).map_err(|e| format!("map {name}: wgeo tag {:#010x}: {e}", id.0))?;
-        if usize::try_from(root.structure).ok() != Some(slot) {
-            continue;
-        }
-        if found.is_some() {
-            return Err(format!("map {name}: two wgeo tags name structure {slot}").into());
-        }
-        found = Some(root);
-    }
-    let Some(root) = found else { return Ok(None) };
-    let what = format!("map {name}: the wgeo tag of structure {slot}");
-    root.admit(&GeoCaps::BUILT).map_err(|e| format!("{what} is refused ({e})"))?;
-    if root.render == wgeo::RawRef::NONE {
-        return Ok(None);
-    }
-    if root.render.size > MAX_RENDER_BLOCK {
-        return Err(format!("{what}: the render block's {} bytes exceed the read budget", root.render.size).into());
-    }
-    let pointer = RawPointer::decode(root.render.offset).ok_or_else(|| format!("{what}: the render block has no pointer"))?;
-    let bytes = raw
-        .read_raw(pointer, root.render.size)
-        .map_err(|e| format!("{what}: the render block does not read ({e})"))?;
-    let sections = wgeo::decode_render(&bytes, &root.limits).map_err(|e| format!("{what}: {e}"))?;
-    if u32::try_from(sections.len()).ok() != Some(root.section_count) {
-        return Err(format!(
-            "{what}: the render block holds {} sections, the root says {}",
-            sections.len(),
-            root.section_count
-        )
-        .into());
-    }
-    Ok(Some(LevelGeo { limits: root.limits, sections }))
+    level_geo::store::structure_geo(map, raw, bsp)
 }
 
 /// The page a cluster's or instance's render info names: none for page

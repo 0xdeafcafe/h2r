@@ -1,7 +1,7 @@
 # Wide geometry: a level past the retail polygon caps
 
-Status: Partly built. Built: the store, its ids and limits, the `wgeo` tag with its render block, the loader that reads it with admission, and `u32` section and part indices through the renderer (slice W1, less its converters and the readers of "What the guest keeps"); of W3, the `wgeo` collision block's codec, which nothing reads yet, so admission refuses a map that places one. Not built: the rest of W3, and W4 to W7.
-Code: `crates/engine/level-geo` (`LevelGeo`, `GeoLimits`, `GeoCaps`, `WideSection`, `wgeo::Root`, `wgeo::encode_render`), `crates/formats/tag-defs-data/defs/wgeo.txt`, `crates/engine/sim-collision/src/bsp/wide.rs` (`encode_collision`, `decode_collision`, `Bsp::wide`), `native_render::load::wide_geometry`. Tests: `level-geo`'s unit tests, `every_disc_section_survives_the_wide_block` (`crates/engine/native-render/tests/wide_twin.rs`), `every_disc_bsp_survives_the_wide_block` (`crates/engine/engine/tests/sim_collision_differential/disc/wide_block.rs`), both on the disc.
+Status: Partly built. Built: the store, its ids and limits, the `wgeo` tag with its render block, the loader that reads it with admission and the part-count check, `u32` section and part indices through the renderer, the map-file readers of "What the guest keeps", and the render twin writer (`h2 maps widen`): slice W1, less its converters (W7); of W3, the `wgeo` collision block's codec, which nothing reads yet, so admission refuses a map that places one. Not built: the rest of W3, and W4 to W7.
+Code: `crates/engine/level-geo` (`LevelGeo`, `GeoLimits`, `GeoCaps`, `WideSection`, `wgeo::Root`, `wgeo::encode_render`, `store::structure_geo`, `store::StructureSections`, `twin::write`), `h2 maps widen` (`crates/apps/h2-tools/src/maps.rs`), `crates/formats/tag-defs-data/defs/wgeo.txt`, `crates/engine/sim-collision/src/bsp/wide.rs` (`encode_collision`, `decode_collision`, `Bsp::wide`), `native_render::load::wide_geometry`. Tests: `level-geo`'s unit tests (`the_twin_moves_every_section_into_its_wgeo_tag` in `src/twin_tests.rs`), `every_disc_section_survives_the_wide_block` and `every_disc_map_twin_builds_its_source_world` (`crates/engine/native-render/tests/wide_twin.rs`), `every_disc_bsp_survives_the_wide_block` (`crates/engine/engine/tests/sim_collision_differential/disc/wide_block.rs`), the last three on the disc.
 Switch: none. A map is wide when it carries a `wgeo` tag; a map without one loads as it does today.
 
 A wide level keeps its drawn and collision geometry in blocks only Rust
@@ -75,14 +75,36 @@ work as they do on a retail map.
 | The record walk (`engine::render_loop::world_walk`, `touch` and the data pointer at section `+0x50`) | the block's residency | resident: the block is small and loads with the level |
 | The light items (`engine::render::light_gather::items`), the light groups (`scene_extract::light_groups`), the layer build (`render_bridge::native_world::scene_build`, `0x4cbf0`) | the part count; a part's type, material and visibility fields | unchanged; the draw's range is the `World`'s, found by owner and part |
 | A guest layer item | a part as the low byte of its render argument | `GeoLimits::section_parts` is at most 256 on a wide map |
-| The lightmap sample under an object (`engine::sim_lightmap::object::ray`, `sample`) and the decal shade's lifted `0x14ac60` | the leaf triangle runs (`bsp+0x30`, `+0x50`; a definition's `+0xbc`, `+0xc4`), then the section's `u16` indices and vertices | the runs are written empty, so a hit resolves no triangle and no section is read; the object takes its game's probe light |
-| Readers of the map file (`tags::structure::GeometryHeader::load`): the lightmap bake's scene (`cmd-live`), Studio's geometry tools, `structure-import`, the debug views | whole sections | read `LevelGeo` through `native_render::load::wide_geometry`; a reader not moved finds sections with parts and no triangles |
+| The lightmap sample under an object (`engine::sim_lightmap::object::ray`, `sample`) and the decal shade's lifted `0x14ac60` | the leaf triangle runs (`bsp+0x30`, `+0x50`; a definition's `+0xbc`, `+0xc4`), then the section's `u16` indices and vertices | the runs are written empty: each leaf keeps its cluster with a zero run count, and the surface reference blocks (`bsp+0x4c`, a definition's `+0xc0`) hold none, so a hit resolves no triangle and no section is read; the object takes its game's probe light |
+| Readers of the map file (`tags::structure::GeometryHeader::load`): the lightmap bake's scene (`cmd-live` `lighting/solver/scene.rs`), Studio's world view and area pick (`scenario_edit::geometry::world_parts_lit`, `geometry_edit::areas::read_areas`), `structure-import`, the debug views (`agent` `debug_views/debug_static.rs`) | whole sections | read each owner's section through `level_geo::store::StructureSections`, which hands back the `wgeo` render block's section in retail form (`WideSection::to_retail`) and the `sbsp`'s own on a retail map; the renderer reads `LevelGeo` through `native_render::load::wide_geometry`. A reader not moved finds sections with parts and no triangles |
 
-`wide_geometry` refuses a map whose guest part table and wide section
-disagree on a section's part count. Sampling a lightmap under an object
+`level_geo::store::structure_geo`, which `wide_geometry` and
+`StructureSections` call, refuses a map whose guest part table and wide
+section disagree on a section's part count, and a wide section with more
+than 256 parts; the load error names the map, the structure and the
+section (`cluster 3`, `instanced definition 0`). Sampling a lightmap under an object
 on a wide map needs the leaf runs in a wide form, a `lit` block no slice
 builds: a level whose objects are lit that way stays inside the caps or
 keeps its retail sections.
+
+### The render twin
+
+`level_geo::twin::write` (CLI: `h2 maps widen`,
+[cli-tools.md](../apps/h2-tools/cli-tools.md)) turns a retail map into
+its wide twin: the same level with every structure's drawn geometry
+moved into a `wgeo` tag. It is the render twin test's input, and the
+form a converter writes for W7.
+
+| Piece | In the twin |
+|---|---|
+| `wgeo` tag, one per scenario structure | named as its `sbsp`; root names the structure slot; render block holds every section as the disc `sbsp` has it (clusters in order, then instanced definitions), widened by `WideSection::from_retail`, limits `GeoLimits::RETAIL` with `section_parts` 256 |
+| A section's block in the `sbsp` | its part table alone, rewritten in place: index ranges zero, no vertex buffers, no indices; the info's vertex and triangle counts zero |
+| Leaf triangle runs | empty, as in [What the guest keeps](#what-the-guest-keeps) |
+| Every other tag and raw block | byte-for-byte; the old geometry's bytes are zeroed, not reclaimed |
+| A section that does not decode | left out of both, and listed by the command; the native world drops it on the retail map too |
+
+It refuses a map that already has a `wgeo` tag, a section past 256
+parts, and a section in a shared resource map.
 
 ### The `wgeo` tag
 
@@ -210,7 +232,7 @@ that half works.
 | Slice | Builds | Lifted code that leaves | Proof |
 |---|---|---|---|
 | **W0** census and baseline | no engine code. `h2 graph build` on the tree, then the lifted callers of each Rust entry that turns an id into geometry; `profile.entries` over those ranges, `render.frame` and `sim.ledger` on one retail map and one Halo 3 map | none | a dated note under `docs/engine/notes/` |
-| **W1** wide render sections | `level-geo` with `GeoLimits`, the `wgeo` render block and decoder, `u32` section and part ranges through `native-render` and `frame-scene`; the part-count check of "What the guest keeps"; the map-file readers there moved to `LevelGeo` | none | render twin |
+| **W1** wide render sections | `level-geo` with `GeoLimits`, the `wgeo` render block and decoder, `u32` section and part ranges through `native-render` and `frame-scene`; the part-count check of "What the guest keeps"; the map-file readers there moved to `LevelGeo`; the render twin writer (`h2 maps widen`) | none | render twin |
 | **W2** typed ids | the id newtypes and boundary functions through `sim-collision`, `sim-collision-bridge`, `scene-extract` and `sim-havok::structure`; no behaviour change | none | the existing differentials, unchanged |
 | **W3** wide collision | `Bsp` with `u32` ids, the `wgeo` collision block as a decode source, `WideHit`, the three readers of "Ids at the guest boundary" | none; no entry has a lifted fallback ([collision-queries.md](sim-collision/collision-queries.md), "Bails and stats") | collision twin, subdivision twin |
 | **W4** physics on wide surfaces | `StructureGeo`; type 7 keys answered by the two entries that answer live faces (`HAVOK_LEVEL_KEYS` `0x1eece0`, `HAVOK_LEVEL_CHILD` `0x1ef950`), the polygon written as `sim_havok::structure::build_live` writes one; then the level-mesh agents (`0x2ea410`, `0x2eb990`, `0x2fa2f0`, `0x2faa60`, `0x2fb150`) and the builder `0x1edd00` as a full replacement | on a wide map the lifted key filter and getter are never reached; the five agents and the builder's decline path leave for every map | disc polygon sweep through both sources; the weld oracle (`sim_physics`) installed against a trace |
@@ -287,7 +309,9 @@ shared edge.
 
 | Test | Method | Passes when |
 |---|---|---|
-| Render twin | each disc map re-emitted with a `wgeo` render block; both loaded | section streams and draw lists are equal; frames from fixed cameras are pixel-equal |
+| Render twin | `every_disc_map_twin_builds_its_source_world`: each disc map's twin written by `level_geo::twin::write` to a temporary directory; source and twin through `native_render::load::load_world` | the twin's checksum is valid, the source has no wide geometry and the twin has; section streams and draw lists are equal |
+| Twin writer | `the_twin_moves_every_section_into_its_wgeo_tag` on an invented map | sections out, part tables kept with zero ranges, leaf runs empty, checksum valid, the `wgeo` block decodes to the source sections |
+| Part-count refusal | `a_part_count_the_guest_table_disagrees_with_is_refused_by_name`, `a_wide_section_past_256_parts_is_refused_by_name` | each is a load error naming the section |
 | Collision block round trip | `every_disc_bsp_survives_the_wide_block`: each disc structure and instance definition BSP through `Bsp::wide`, `encode_collision` and `decode_collision` under `GeoLimits::RETAIL` | every array equals the guest decode's |
 | Collision twin | each disc BSP re-emitted as a `wgeo` collision block; the differential harness's queries run on both sources | every result is bit-equal after `narrow` |
 | Subdivision twin | a disc BSP with each surface cut into four coplanar pieces, past 32,767 surfaces | every hit point, plane and material equals the source BSP's; ids map back through the cut |
@@ -328,6 +352,8 @@ shared edge.
 - That the record walk, the light items and the layer build draw a wide
   structure from a part table with zero ranges: read from the code, not
   run.
+- A twin's frames from fixed cameras against its source's (pixel-equal),
+  and a twin running in the game at all.
 - Frame time, collision cost and memory on a Halo 3 level at run time.
 
 ## Related

@@ -46,6 +46,8 @@ xapi = { path = "../../platform/xapi" }
 input = { path = "../../platform/input", default-features = false }
 # The retail object types and their scenario placement/palette layout.
 tags.workspace = true
+# A structure's sections from its `wgeo` tag on a wide twin (src/debug_views/debug_static.rs).
+level-geo = { path = "../../engine/level-geo" }
 # Hot iteration: live tag edits and render overrides (src/hot.rs).
 hot-render = { path = "../../platform/hot-render", optional = true }
 hot-tags = { path = "../hot-tags" }

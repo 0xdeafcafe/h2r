@@ -239,6 +239,12 @@ resolved file offsets, payload lengths and names, followed by whole-map group
 counts. Without an explicit disc, these use the existing `H2_DISC`/`disc/`
 selection. A local map path does not need a disc. Group filters use the printed
 FourCC order. Neither command writes game data.
+`h2 maps widen MAP --out PATH [--disc disc.iso] [--force]` writes MAP's wide
+twin to PATH, a new map file with each structure's render sections in a
+`wgeo` tag ([wide-geometry.md](../../engine/wide-geometry.md), "The render twin").
+It never overwrites MAP and refuses an existing PATH without `--force`. Load
+the twin by its map name from an override directory: `H2_MAP_DIR=DIR h2 play
+--level NAME` with the twin at `DIR/NAME.map`.
 
 **V:** validation opened every map on the supplied disc, parsed both indexed
 string tables and the class hierarchy, resolved scenario/globals and BSPs,
