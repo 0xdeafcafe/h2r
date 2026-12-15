@@ -680,6 +680,16 @@ impl WideHits {
         self.position(record, tick).map(|i| &self.hits[i])
     }
 
+    /// The latest hit of `tick` on BSP `bsp` whose surface is pane
+    /// `breakable` (the breakable flag set): the surface the pane break
+    /// floods from when its caller passes no seed (docs/engine/wide-geometry.md, "Glass").
+    pub fn latest_pane(&self, bsp: u32, breakable: u8, tick: u32) -> Option<&WideHit> {
+        self.hits
+            .iter()
+            .rev()
+            .find(|h| h.tick == tick && h.bsp == bsp && h.flags & crate::bsp::SURFACE_BREAKABLE != 0 && h.breakable == breakable)
+    }
+
     /// The BSP id and surface of the hit at `record` in `tick`.
     pub fn surface(&self, record: u32, tick: u32) -> Option<(u32, SurfaceId)> {
         self.get(record, tick).map(|h| (h.bsp, h.surface))
