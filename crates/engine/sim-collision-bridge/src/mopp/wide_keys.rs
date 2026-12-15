@@ -268,6 +268,23 @@ pub(crate) mod tests {
         assert_eq!(keys.map(|k| keeps(&g, &geo, k)), [false, false, true]);
     }
 
+    /// Map reset (`0x00183ec0`, `rep stosd` of `0x1080` words and one byte
+    /// of ones from `[0x4ed280]`) reads no surface: on a wide map it makes
+    /// every pane whole for the key filter as on any map.
+    #[test]
+    fn map_reset_s_fill_of_the_mask_makes_every_wide_pane_whole() {
+        let (mut g, geo) = panes();
+        let table = ARENA + 0x2000;
+        g.set_u32(table + 1, 0).unwrap();
+        g.set_u32(table + 0x201 + 4, 0).unwrap();
+        let keys = [0xe000_0000, 0xe000_0001, 0xe000_0002];
+        assert_eq!(keys.map(|k| keeps(&g, &geo, k)), [false, false, true]);
+        for at in 0..0x1080 * 4 + 1 {
+            g.set_u8(table + at, 0xff).unwrap();
+        }
+        assert_eq!(keys.map(|k| keeps(&g, &geo, k)), [true; 3]);
+    }
+
     #[test]
     #[should_panic(expected = "names a pane whose mask word")]
     fn a_pane_whose_mask_does_not_read_is_a_gap() {
