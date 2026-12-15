@@ -235,6 +235,31 @@ The draw's cluster picks its box; the fetch is trilinear and clamped inside
 the box, so one grid never bleeds into the next. A cluster without a box
 uses the hemisphere.
 
+### Emissive past the page
+
+A lit material's branch shader mixes the live light with the page by the
+page's share (`xps_dl_daylight`; 0.94 at the authored sun), which hides
+most of the live term, the probes' emissive with it. The stage keeps at
+least the emissive alone:
+
+```
+stage = max(mix(live, page * change, share), emissive)
+```
+
+`emissive` is the grid's emissive term times its gain, exposed as the stage
+is (`xps_dl_emissive`, `xps_dl_emissive_stage`). It is zero without a
+grid or with `dynamic.gi` 0. Where the bake already holds a glowing
+surface's light the page is above it and nothing changes. Where the bake
+holds less, as on a converted Halo 1 level whose bake held its lamps
+faintly or not at all, the surface's traced light shows, day and night,
+and stops at walls as the trace does.
+
+| Level | Points the emissive lifts | Source |
+|---|---|---|
+| Lockout | 0.3% | `census::tests::halo2s_pages_already_hold_their_emissive_light` |
+| Midship | 0.1% | the same |
+| Hang 'Em High (converted) | 12 to 25% within 2 units of a strip lamp | `census::tests::hangemhighs_blue_lamp_lights_its_probes` |
+
 A converted Halo 1 level's materials are `shad`s
 with its radiosity emitters in the parameter element
 ([h1-shaders.md](../h1-shaders.md), "Radiosity emitters"), so its lamps
