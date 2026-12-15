@@ -66,6 +66,22 @@ pub struct GameTypePage {
     /// A request for another game type waiting on the open script's Save,
     /// Discard or Cancel ([`App::rules_resolve`]).
     pub held: Option<Held>,
+    /// Where the script's Save writes, by the target, file and title it
+    /// was worked out for ([`App::rules_save_place`]).
+    save_place: Option<(String, Option<RulesPlace>)>,
+}
+
+/// Where the script's Save writes ([`App::rules_save_place`]): the edit
+/// target and the file in it. `copy` when the script was read from
+/// somewhere else (another package, a file outside the packages), so the
+/// header shows **Opened from** and **Save copy to** apart.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RulesPlace {
+    pub package: String,
+    /// The file Save writes: the opened one, or `rules/<name>` in the
+    /// package.
+    pub file: String,
+    pub copy: bool,
 }
 
 /// A game type request held whole while the script it replaces asks
@@ -91,6 +107,17 @@ pub struct TypeInfo {
     /// The retail game type it plays, for a retail type's script.
     pub retail: Option<GameType>,
     pub map_mode: Option<MapMode>,
+}
+
+/// The open game variant as the Variants lens of another game type's
+/// page sees it ([`App::variants_elsewhere`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Elsewhere {
+    pub name: String,
+    /// The game type it plays, in words.
+    pub plays: String,
+    /// The starter label that opens that game type's page.
+    pub home: Option<String>,
 }
 
 /// A starter label's name: `Slayer (built in)` is `Slayer`.
@@ -218,6 +245,71 @@ impl App {
         }
     }
 
+    /// The open game variant plays another game type than the page's:
+    /// its name, the game type it plays, and that type's starter label,
+    /// which opens its page again (`None` for a script none of the
+    /// starters is). The Variants lens then shows no form, Save or Use it
+    /// for it, so nothing typed on this page goes into another type's
+    /// variant; the variant itself stays open, unsaved edits and all.
+    pub fn variants_elsewhere(&mut self) -> Option<Elsewhere> {
+        if !self.rules.opened {
+            return None;
+        }
+        let info = self.game_type_info();
+        let page_prefix = self.game_type_prefix();
+        let script = self.variants_script();
+        let e = self.variants_editor();
+        let v = e.current()?;
+        let ty = v.game_type();
+        let prefix = e.script_prefix();
+        if info.retail == Some(ty) || (prefix.is_some() && prefix == page_prefix) {
+            return None;
+        }
+        let name = v.name();
+        let retail = || rules_edit::starters().into_iter().map(|(label, _)| label).find(|label| retail_of(label) == Some(ty));
+        let home = match &script {
+            Some((_, Some(starter))) => Some(starter.clone()),
+            _ => retail(),
+        };
+        let plays = home.as_deref().map_or_else(|| ty.label().to_owned(), |h| starter_name(h).to_owned());
+        Some(Elsewhere { name, plays, home })
+    }
+
+    /// Where the script's Save writes (`App::save_rules_item`): the opened
+    /// file when it is in the edit target, else a new `rules/<name>` there
+    /// (a copy when it was read from elsewhere). `None` with no target.
+    /// Worked out again only when the target, the file or the title
+    /// changes: it reads the packages.
+    pub fn rules_save_place(&mut self) -> Option<RulesPlace> {
+        let target = self.edit_target();
+        let key = format!("{target:?}|{:?}|{}", self.rules.path, self.rules.title);
+        if let Some((k, place)) = &self.game_setup.game_type.save_place
+            && *k == key
+        {
+            return place.clone();
+        }
+        let place = target.map(|package| {
+            let dir = crate::app::sound_import::package_dir(&self.data_root(), &package).ok();
+            match (&self.rules.path, dir) {
+                (Some(path), Some(dir)) if path.starts_with(&dir) => {
+                    let file = path.strip_prefix(&dir).unwrap_or(path.as_path()).display().to_string();
+                    RulesPlace { package, file, copy: false }
+                }
+                (opened, _) => {
+                    let name = rules_edit::script_file_name(&self.rules.title);
+                    let name = if name.contains("..") || name.contains(':') {
+                        format!("{}.rules", crate::app::edit_target::slug_of(&self.rules.title))
+                    } else {
+                        name
+                    };
+                    RulesPlace { package, file: format!("rules/{name}"), copy: opened.is_some() }
+                }
+            }
+        });
+        self.game_setup.game_type.save_place = Some((key, place.clone()));
+        place
+    }
+
     /// Show `lens` of the page.
     pub fn game_type_lens(&mut self, lens: Lens) {
         self.game_setup.game_type.lens = lens;
@@ -230,7 +322,16 @@ impl App {
         match lens {
             Lens::Script => (!self.rules.opened).then(|| "no script is open".to_owned()),
             Lens::Variants => {
-                self.variants_editor().current().is_none().then(|| "no game variant is open".to_owned())
+                if self.variants_editor().current().is_none() {
+                    return Some("no game variant is open".to_owned());
+                }
+                // Save here writes this game type's variant, never another's.
+                self.variants_elsewhere().map(|other| {
+                    format!(
+                        "the open variant, {}, plays {}: open {} to save it, or start a new {} variant here",
+                        other.name, other.plays, other.plays, self.rules.title
+                    )
+                })
             }
             Lens::MapSetup => match self.game_type_info().map_mode {
                 None => Some(format!("{} has no map setup: only Firefight and Siege place their own marks", self.rules.title)),
