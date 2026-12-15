@@ -330,7 +330,7 @@ async fn group_set_entry(cx: Cx) -> EntryResult {
     Ok(Ret::new(u32::from(al), 8))
 }
 
-/// The points whose register-level bodies this replaces.
+/// The points this replaces.
 pub const REPLACED: [&points::Point; 11] = [
     &points::DEVICE_GROUP_SET,
     &points::DEVICE_ROUND_RESET,

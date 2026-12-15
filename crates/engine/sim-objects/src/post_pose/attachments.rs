@@ -1,6 +1,6 @@
 //! `bef30 (object, lights, lists, recurse, keep)`; `ret 14`: the attachment
-//! refresh, transcribed from the register-level body
-//! (`engine::sim_objects::post`). `bc820` passes `(object, 1, 1, 0, 0)`.
+//! refresh, transcribed from
+//! retail's function. `bc820` passes `(object, 1, 1, 0, 0)`.
 //!
 //! The frame is four saved registers (`S` is `entry - 10`), the arguments
 //! at `entry + 4` on. Per object:

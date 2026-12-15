@@ -262,7 +262,7 @@ pub(crate) fn install(b: &mut Builder) {
     b.raw().implement_async(&points::BIPED_ANIMATION_START, LABEL, |cx| -> EntryFuture { Box::pin(animation_start(cx)) }).replaces_guest();
     b.raw().implement_async(&points::BIPED_STATE1_PERIODIC, LABEL, |cx| -> EntryFuture { Box::pin(state1_periodic(cx)) }).replaces_guest();
     b.raw().implement_async(&points::BIPED_STATE1_TICK, LABEL, |cx| -> EntryFuture { Box::pin(state1_tick(cx)) }).replaces_guest();
-    // Not in `REPLACED`: no register-level body of it is in the body table.
+    // Not in `REPLACED`, so `typed_entries::label` does not name it.
     b.raw().implement_async(&points::BIPED_STATE1_PLACE, LABEL, |cx| -> EntryFuture { Box::pin(state1_place(cx)) }).replaces_guest();
     b.raw().implement_async(&points::BIPED_CROUCH_GATE, LABEL, |cx| -> EntryFuture { Box::pin(crouch_gate(cx)) }).replaces_guest();
     b.raw().implement_async(&points::BIPED_MOVEMENT_VECTORS, LABEL, |cx| -> EntryFuture { Box::pin(movement_vectors(cx)) }).replaces_guest();

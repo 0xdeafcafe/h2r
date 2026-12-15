@@ -10,8 +10,8 @@
 //! |---|---|---|---|---|
 //! | `b7b40` (`CREATURE_PROBE_OBJECT_NEW`) | stack: placement; `ret 4` | `eax` the handle, or none | `object_new` | `sim_objects::object_new::GUEST_CALLS` |
 //!
-//! Every caller reaches it through the hook: the lifted guest callers, the
-//! register-level bodies and the Rust kernels that make it a guest call
+//! Every caller reaches it through the hook: the lifted guest callers and
+//! the Rust kernels that make it a guest call
 //! (the barrel spawn, the AI spawn, the creature probe).
 
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, GuestCall, Regs, Ret};

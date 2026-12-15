@@ -1,7 +1,6 @@
 //! The vehicle pose's channels `f0760` and their callback `f06e0` as typed
 //! entries (docs/engine/sim-objects/object-update.md, "Typed guest callouts"; slice K4
-//! of docs/engine/sim-world/sim-world-design.md), replacing the register-level bodies
-//! of `engine::sim_objects::vehicle_channels`.
+//! of docs/engine/sim-world/sim-world-design.md).
 //!
 //! The kernels are `sim_objects::vehicle_pose::{channels, sample}`;
 //! [`PoseCalls`] and [`SampleCalls`] are the live hosts. The channels'

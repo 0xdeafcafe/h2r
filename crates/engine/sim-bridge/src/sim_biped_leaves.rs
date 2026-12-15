@@ -2,7 +2,7 @@
 //! sim-world-design.md, slice K3): the carrier `baf40`, the seconds-to-ticks
 //! conversion `1469f0`, the animation kind `dd300` and the landing test
 //! `e4050`, over `sim_objects::biped_leaves`. They call no guest code: each
-//! reads the guest memory the register-level body read and answers `eax`.
+//! reads the guest memory retail's function reads and answers `eax`.
 //!
 //! | Entry | In | Out |
 //! |---|---|---|
@@ -25,7 +25,7 @@ mod tests;
 /// The label of the entries.
 pub const LABEL: &str = "biped leaves: typed";
 
-/// The points whose register-level bodies these replace.
+/// The points these replace.
 pub const REPLACED: [&points::Point; 4] = [
     &points::OBJECT_CARRIER,
     &points::GAME_SECONDS_TO_TICKS,

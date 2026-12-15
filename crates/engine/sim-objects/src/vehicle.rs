@@ -845,7 +845,7 @@ pub fn mover(object: u32) -> Option<(u32, crate::movement::MovementModel)> {
 }
 
 /// `efde0 (object) -> al`, and the high bytes of the `b9ef0` call's
-/// `eax` the register-level body returned with: the function's `eax`.
+/// `eax` retail returns with: the function's `eax`.
 pub async fn update<H: VehicleHost>(host: &mut H, body: &mut ObjectRecord, object: u32) -> u32 {
     let k = host.constants();
     let def = host.definition(body.field(ObjectCore::DEFINITION));

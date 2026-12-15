@@ -1,9 +1,7 @@
 //! The unit update as typed Rust over typed guest callouts
 //! (docs/engine/sim-world/sim-world-design.md, slice K1): `c6b30` and everything
-//! under it that is typed (`sim_objects::unit_update`), replacing the
-//! register-level bodies of `engine::sim_objects::{unit,
-//! unit_state::seats}` that only `c6b30` called, and (`anim`, slice K2) the
-//! unit animation state `111650` that replaces `unit_anim`.
+//! under it that is typed (`sim_objects::unit_update`), and (`anim`, slice K2) the unit animation
+//! state `111650`.
 //!
 //! The kernel is `unit_update::update`, `async` over [`UnitHost`].
 //! [`UnitCalls`] runs on the World's table. [`UpdateObjects`] publishes
@@ -80,7 +78,7 @@ pub mod biped_leaves;
 /// The label of the entry.
 pub const LABEL: &str = "units: typed";
 
-/// The points whose register-level bodies this replaces: `c6b30` and the
+/// The points this replaces: `c6b30` and the
 /// children only it called (`c6740`, `c6810`, `c6990`, `114c60`, `c50a0`,
 /// `c5eb0`, `ce0c0`), which the kernel runs typed, the movement `c60c0` and
 /// the animation state `111650`. The clamp `cba50` stays a body: the

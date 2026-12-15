@@ -1,6 +1,5 @@
 //! The device update `106790` as typed Rust over typed guest callouts
-//! (docs/engine/sim-objects/object-update.md, "Typed guest callouts"), replacing the
-//! register-level body that was `engine::sim_objects::device`.
+//! (docs/engine/sim-objects/object-update.md, "Typed guest callouts").
 //!
 //! The kernel is `sim_objects::device::update`, `async` over
 //! [`DeviceHost`]. [`DeviceCalls`] is the live host: it reads the body, the
@@ -360,7 +359,7 @@ pub async fn update_entry(cx: Cx) -> EntryResult {
     Ok(Ret::new(eax, 4))
 }
 
-/// The points whose register-level bodies this replaces.
+/// The points this replaces.
 pub const REPLACED: [&points::Point; 1] = [&points::DEVICE_UPDATE];
 
 /// The guest functions the entry calls out to, and the callback it hands
