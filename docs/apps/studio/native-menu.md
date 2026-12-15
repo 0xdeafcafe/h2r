@@ -97,7 +97,7 @@ warnings, as H2EK's Error Report did.
 
 ### The logo slot
 
-`crates/apps/studio/assets/about/logo.png` is the owner's override for
+`logo.png` in `crates/apps/studio/assets/about/` is the owner's override for
 ick's icon. None is committed; with none there, ick draws its
 [mark](#icks-mark).
 

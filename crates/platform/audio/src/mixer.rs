@@ -811,9 +811,7 @@ impl Mixer {
         if let (Some(r), true) = (self.reverb.as_mut(), reverb_live) {
             scratch.fill(0.0);
             r.process(&rin, &mut scratch);
-            for (o, w) in out.iter_mut().zip(&scratch) {
-                *o += w * master;
-            }
+            add_scaled(out, &scratch, master);
         }
         self.taps = taps;
         self.scratch = scratch;
@@ -865,27 +863,59 @@ impl Mixer {
             .filter(|(_, m)| m.is_playing())
             .map(|(&id, m)| (id, m))
             .collect();
-        let sends = |m: &MixIn, target: &MixIn| {
-            m.params()
-                .mix_bins
-                .as_ref()
-                .is_some_and(|bins| bins.iter().any(|&(bin, _)| bin == target.input_bin()))
-        };
-        let mut order = Vec::with_capacity(playing.len());
-        let mut left: Vec<usize> = (0..playing.len()).collect();
-        while !left.is_empty() {
-            let ready = left
-                .iter()
-                .position(|&t| {
-                    !left
-                        .iter()
-                        .any(|&s| s != t && sends(playing[s].1, playing[t].1))
-                })
-                .unwrap_or(0);
-            order.push(playing[left.remove(ready)].0);
-        }
-        order
+        let nodes: Vec<(u32, &[(u32, i32)])> = playing
+            .iter()
+            .map(|(_, m)| (m.input_bin(), m.params().mix_bins.as_deref().unwrap_or(&[])))
+            .collect();
+        send_order(&nodes).into_iter().map(|i| playing[i].0).collect()
     }
+}
+
+/// The order of `nodes` (each its input bin and the bins it sends to) with
+/// every node after each other node that sends to it. Each step takes the
+/// lowest index left that nothing left sends to, or the lowest index left
+/// when every node left has a sender (a cycle). The send graph is built once
+/// and in-degrees are kept as nodes leave: O(n^2) in the node count, where a
+/// search of the senders at every step is O(n^3).
+fn send_order(nodes: &[(u32, &[(u32, i32)])]) -> Vec<usize> {
+    let n = nodes.len();
+    let mut by_bin: Vec<(u32, usize)> =
+        nodes.iter().enumerate().map(|(i, &(b, _))| (b, i)).collect();
+    by_bin.sort_unstable();
+    // sends[s * n + t]: s sends to t (s != t).
+    let mut sends = vec![false; n * n];
+    let mut indegree = vec![0u32; n];
+    for (s, &(_, bins)) in nodes.iter().enumerate() {
+        for &(bin, _) in bins {
+            let from = by_bin.partition_point(|&(b, _)| b < bin);
+            for &(b, t) in &by_bin[from..] {
+                if b != bin {
+                    break;
+                }
+                if t != s && !sends[s * n + t] {
+                    sends[s * n + t] = true;
+                    indegree[t] += 1;
+                }
+            }
+        }
+    }
+    let mut done = vec![false; n];
+    let mut order = Vec::with_capacity(n);
+    for _ in 0..n {
+        let next = (0..n)
+            .find(|&t| !done[t] && indegree[t] == 0)
+            .or_else(|| (0..n).find(|&t| !done[t]))
+            .expect("a node is left");
+        done[next] = true;
+        order.push(next);
+        let row = &sends[next * n..(next + 1) * n];
+        for ((&edge, &gone), count) in row.iter().zip(&done).zip(&mut indegree) {
+            if edge && !gone {
+                *count -= 1;
+            }
+        }
+    }
+    order
 }
 
 /// A playing mix-in's input while the render is under way.
@@ -1064,8 +1094,11 @@ fn route_voice(
             ];
             hrtf.mix(dsrc, out, direction, [gains; 2]);
         } else {
-            add(out, dsrc, 0, 0, l * s.gain * s.left * master * direct * hr);
-            add(out, dsrc, 1, 1, r * s.gain * s.right * master * direct * hr);
+            let g = [
+                l * s.gain * s.left * master * direct * hr,
+                r * s.gain * s.right * master * direct * hr,
+            ];
+            add_pair(out, dsrc, [0, 1], g);
         }
         return true;
     };
@@ -1090,8 +1123,8 @@ fn route_voice(
         let ch = route::channel_of(i, channels);
         match dest {
             Dest::Out { left, right } => {
-                add(out, dsrc, ch, 0, g * left * master * direct);
-                add(out, dsrc, ch, 1, g * right * master * direct);
+                let pair = [g * left * master * direct, g * right * master * direct];
+                add_pair(out, dsrc, [ch, ch], pair);
             }
             Dest::Crosstalk { left, front } => {
                 if (binaural.is_some() || object.is_some())
@@ -1123,24 +1156,16 @@ fn route_voice(
                     let n = tap.samples.len().min(cx.frames);
                     let skip = cx.frames - n;
                     let start = tap.samples.len() - n;
-                    for (acc, frame) in tap.samples[start..]
-                        .iter_mut()
-                        .zip(dsrc.as_chunks::<2>().0.iter().skip(skip))
-                    {
-                        *acc += frame[ch] * g * direct;
-                    }
+                    let src = dsrc.get(2 * skip..).unwrap_or(&[]);
+                    add_send(&mut tap.samples[start..], src, ch, g, direct);
                 }
                 for bus in cx.buses.iter_mut().filter(|b| b.bin == bin && !b.done) {
-                    for (acc, frame) in bus.input.iter_mut().zip(dsrc.as_chunks::<2>().0) {
-                        *acc += frame[ch] * g * direct;
-                    }
+                    add_send(&mut bus.input, dsrc, ch, g, direct);
                 }
             }
             Dest::Reverb => {
                 if let Some(input) = cx.reverb_in.as_deref_mut() {
-                    for (acc, frame) in input.iter_mut().zip(wet_src.as_chunks::<2>().0) {
-                        *acc += frame[ch] * g * room;
-                    }
+                    add_send(input, wet_src, ch, g, room);
                 }
             }
             Dest::Dropped => {}
@@ -1157,14 +1182,42 @@ fn route_voice(
     reached
 }
 
+// The per-sample loops below run over whole frames (`[f32; 2]`) sliced to
+// the common length first, indexed by a counter, with their channels as
+// const parameters: no index checks, no closures and no iterator adapters
+// in the loop body. The play profile builds incrementally in many codegen
+// units, where `Zip::next` on these loops stayed a call per sample. Each
+// output sample takes the same float operations in the same order as the
+// zip loops did, so the samples are identical: the build uses no
+// fast-math, and Rust never fuses a multiply and an add
+// (`mixer::loop_tests` checks them bit for bit).
+
+/// The whole frames of `out` and `src` a zip of their frames would pair:
+/// both cut to the shorter.
+#[inline]
+fn frames_mut<'a, 'b>(
+    out: &'a mut [f32],
+    src: &'b [f32],
+) -> (&'a mut [[f32; 2]], &'b [[f32; 2]]) {
+    let (o, _) = out.as_chunks_mut::<2>();
+    let (s, _) = src.as_chunks::<2>();
+    let n = o.len().min(s.len());
+    (&mut o[..n], &s[..n])
+}
+
 /// `samples[i] += mean(src[2i], src[2i + 1]) * g`: a voice rendered as
 /// stereo frames onto an object slot's mono signal.
 fn add_object(samples: &mut [f32], src: &[f32], g: f32) {
     if g == 0.0 {
         return;
     }
-    for (o, s) in samples.iter_mut().zip(src.as_chunks::<2>().0) {
-        *o += (s[0] + s[1]) * 0.5 * g;
+    let (s, _) = src.as_chunks::<2>();
+    let n = samples.len().min(s.len());
+    let (o, s) = (&mut samples[..n], &s[..n]);
+    let mut i = 0;
+    while i < n {
+        o[i] += (s[i][0] + s[i][1]) * 0.5 * g;
+        i += 1;
     }
 }
 
@@ -1180,15 +1233,14 @@ fn to_side(side: Option<&mut [f32]>, p: &VoiceParams, src: &[f32], master: f32) 
     }
     let g = mb_to_gain(p.volume_mb) * headroom_gain(p.fx.headroom_mb) * master * 0.5;
     if g != 0.0 {
-        for (o, s) in side
-            .as_chunks_mut::<2>()
-            .0
-            .iter_mut()
-            .zip(src.as_chunks::<2>().0)
-        {
-            let m = (s[0] + s[1]) * g;
-            o[0] += m;
-            o[1] += m;
+        let (o, s) = frames_mut(side, src);
+        let n = o.len();
+        let mut i = 0;
+        while i < n {
+            let m = (s[i][0] + s[i][1]) * g;
+            o[i][0] += m;
+            o[i][1] += m;
+            i += 1;
         }
     }
     p.output == VoiceOutput::Side
@@ -1199,16 +1251,89 @@ fn add(out: &mut [f32], src: &[f32], from: usize, to: usize, g: f32) {
     if g == 0.0 {
         return;
     }
-    for (o, s) in out
-        .as_chunks_mut::<2>()
-        .0
-        .iter_mut()
-        .zip(src.as_chunks::<2>().0)
-    {
-        o[to] += s[from] * g;
+    match (from, to) {
+        (0, 0) => add_lane::<0, 0>(out, src, g),
+        (0, 1) => add_lane::<0, 1>(out, src, g),
+        (1, 0) => add_lane::<1, 0>(out, src, g),
+        (1, 1) => add_lane::<1, 1>(out, src, g),
+        _ => panic!("a stereo frame has channels 0 and 1, not {from} to {to}"),
     }
 }
 
+#[inline]
+fn add_lane<const FROM: usize, const TO: usize>(out: &mut [f32], src: &[f32], g: f32) {
+    let (o, s) = frames_mut(out, src);
+    let n = o.len();
+    let mut i = 0;
+    while i < n {
+        o[i][TO] += s[i][FROM] * g;
+        i += 1;
+    }
+}
+
+/// `add(out, src, from[0], 0, g[0])` then `add(out, src, from[1], 1, g[1])`
+/// in one pass. The two touch different samples, so each sample sees the
+/// same single add either way.
+fn add_pair(out: &mut [f32], src: &[f32], from: [usize; 2], g: [f32; 2]) {
+    match (g[0] == 0.0, g[1] == 0.0) {
+        (true, true) => {}
+        (false, true) => add(out, src, from[0], 0, g[0]),
+        (true, false) => add(out, src, from[1], 1, g[1]),
+        (false, false) => match from {
+            [0, 0] => add_both::<0, 0>(out, src, g),
+            [0, 1] => add_both::<0, 1>(out, src, g),
+            [1, 0] => add_both::<1, 0>(out, src, g),
+            [1, 1] => add_both::<1, 1>(out, src, g),
+            _ => panic!("a stereo frame has channels 0 and 1, not {from:?}"),
+        },
+    }
+}
+
+#[inline]
+fn add_both<const L: usize, const R: usize>(out: &mut [f32], src: &[f32], g: [f32; 2]) {
+    let (o, s) = frames_mut(out, src);
+    let [gl, gr] = g;
+    let n = o.len();
+    let mut i = 0;
+    while i < n {
+        o[i][0] += s[i][L] * gl;
+        o[i][1] += s[i][R] * gr;
+        i += 1;
+    }
+}
+
+/// `acc[i] += src[2i + ch] * g * k`, in that order: a voice's channel onto
+/// a mono send (a mix-in's input, a tap, the reverb's input).
+fn add_send(acc: &mut [f32], src: &[f32], ch: usize, g: f32, k: f32) {
+    match ch {
+        0 => add_send_lane::<0>(acc, src, g, k),
+        1 => add_send_lane::<1>(acc, src, g, k),
+        _ => panic!("a stereo frame has channels 0 and 1, not {ch}"),
+    }
+}
+
+#[inline]
+fn add_send_lane<const CH: usize>(acc: &mut [f32], src: &[f32], g: f32, k: f32) {
+    let (s, _) = src.as_chunks::<2>();
+    let n = acc.len().min(s.len());
+    let (a, s) = (&mut acc[..n], &s[..n]);
+    let mut i = 0;
+    while i < n {
+        a[i] += s[i][CH] * g * k;
+        i += 1;
+    }
+}
+
+/// `out[i] += src[i] * g` over the common length: the reverb's return.
+fn add_scaled(out: &mut [f32], src: &[f32], g: f32) {
+    let n = out.len().min(src.len());
+    let (o, s) = (&mut out[..n], &src[..n]);
+    let mut i = 0;
+    while i < n {
+        o[i] += s[i] * g;
+        i += 1;
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2575,5 +2700,203 @@ mod tests {
         assert_eq!(out[0], pcm[0] as f32 / 32768.0);
         assert!(out.iter().any(|v| v.abs() > 0.1));
         assert!(!m.buffer(id).unwrap().is_playing());
+    }
+}
+
+/// The mixing loops against the plain arithmetic they replace, bit for bit,
+/// on fixed inputs that include signed zeros, subnormals, infinities and NaN.
+#[cfg(test)]
+mod loop_tests {
+    use super::*;
+
+    /// The loop `add` replaced: run-time channels.
+    fn add_ref(out: &mut [f32], src: &[f32], from: usize, to: usize, g: f32) {
+        if g == 0.0 {
+            return;
+        }
+        for (o, s) in out.as_chunks_mut::<2>().0.iter_mut().zip(src.as_chunks::<2>().0) {
+            o[to] += s[from] * g;
+        }
+    }
+
+    /// The loop `add_send` replaced.
+    fn send_ref(acc: &mut [f32], src: &[f32], skip: usize, ch: usize, g: f32, k: f32) {
+        for (a, frame) in acc.iter_mut().zip(src.as_chunks::<2>().0.iter().skip(skip)) {
+            *a += frame[ch] * g * k;
+        }
+    }
+
+    /// The search `send_order` replaced.
+    fn send_order_ref(nodes: &[(u32, &[(u32, i32)])]) -> Vec<usize> {
+        let sends = |s: usize, t: usize| nodes[s].1.iter().any(|&(bin, _)| bin == nodes[t].0);
+        let mut order = Vec::new();
+        let mut left: Vec<usize> = (0..nodes.len()).collect();
+        while !left.is_empty() {
+            let ready = left
+                .iter()
+                .position(|&t| !left.iter().any(|&s| s != t && sends(s, t)))
+                .unwrap_or(0);
+            order.push(left.remove(ready));
+        }
+        order
+    }
+
+    struct Rng(u64);
+
+    impl Rng {
+        fn step(&mut self) -> u64 {
+            self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            self.0 >> 33
+        }
+
+        fn below(&mut self, n: u64) -> u64 {
+            self.step() % n
+        }
+
+        /// Mostly ordinary samples, sometimes a value that float arithmetic
+        /// treats specially.
+        fn sample(&mut self) -> f32 {
+            const ODD: [f32; 10] = [
+                0.0,
+                -0.0,
+                f32::MIN_POSITIVE,
+                -1e-40,
+                1e-45,
+                f32::INFINITY,
+                f32::NEG_INFINITY,
+                f32::NAN,
+                f32::MAX,
+                -1.0,
+            ];
+            if self.below(8) == 0 {
+                ODD[self.below(ODD.len() as u64) as usize]
+            } else {
+                (self.step() as f32 / (1u64 << 31) as f32) * 2.0 - 1.0
+            }
+        }
+
+        fn samples(&mut self, n: usize) -> Vec<f32> {
+            (0..n).map(|_| self.sample()).collect()
+        }
+    }
+
+    fn bits(v: &[f32]) -> Vec<u32> {
+        v.iter().map(|x| x.to_bits()).collect()
+    }
+
+    /// Output and source lengths: equal, either longer, odd, and past a
+    /// vector width with a tail.
+    const LENGTHS: [(usize, usize); 7] = [(0, 0), (2, 2), (6, 4), (4, 6), (7, 9), (66, 66), (514, 513)];
+
+    #[test]
+    fn loops_match_add_and_add_pair() {
+        let mut rng = Rng(1);
+        for round in 0..200 {
+            let (no, ns) = LENGTHS[round % LENGTHS.len()];
+            let base = rng.samples(no);
+            let src = rng.samples(ns);
+            let g = [rng.sample(), rng.sample()];
+            for from in [[0, 0], [0, 1], [1, 0], [1, 1]] {
+                for to in 0..2 {
+                    let (mut a, mut b) = (base.clone(), base.clone());
+                    add(&mut a, &src, from[0], to, g[0]);
+                    add_ref(&mut b, &src, from[0], to, g[0]);
+                    assert_eq!(bits(&a), bits(&b), "add round {round} {from:?} to {to}");
+                }
+                let (mut a, mut b) = (base.clone(), base.clone());
+                add_pair(&mut a, &src, from, g);
+                add_ref(&mut b, &src, from[0], 0, g[0]);
+                add_ref(&mut b, &src, from[1], 1, g[1]);
+                assert_eq!(bits(&a), bits(&b), "add_pair round {round} {from:?} {g:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn loops_match_add_send() {
+        let mut rng = Rng(2);
+        for round in 0..200 {
+            let (na, ns) = LENGTHS[round % LENGTHS.len()];
+            let (na, ns) = (na / 2 + round % 3, ns);
+            let base = rng.samples(na);
+            let src = rng.samples(ns);
+            let (g, k) = (rng.sample(), rng.sample());
+            for ch in 0..2 {
+                for skip in [0, 1, 3, 400] {
+                    let (mut a, mut b) = (base.clone(), base.clone());
+                    add_send(&mut a, src.get(2 * skip..).unwrap_or(&[]), ch, g, k);
+                    send_ref(&mut b, &src, skip, ch, g, k);
+                    assert_eq!(bits(&a), bits(&b), "send round {round} ch {ch} skip {skip}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn loops_match_object_side_and_return() {
+        let mut rng = Rng(4);
+        for round in 0..200 {
+            let (no, ns) = LENGTHS[round % LENGTHS.len()];
+            let base = rng.samples(no);
+            let src = rng.samples(ns);
+            let g = rng.sample();
+
+            let (mut a, mut b) = (base.clone(), base.clone());
+            add_object(&mut a, &src, g);
+            if g != 0.0 {
+                for (o, s) in b.iter_mut().zip(src.as_chunks::<2>().0) {
+                    *o += (s[0] + s[1]) * 0.5 * g;
+                }
+            }
+            assert_eq!(bits(&a), bits(&b), "object round {round}");
+
+            let (mut a, mut b) = (base.clone(), base.clone());
+            add_scaled(&mut a, &src, g);
+            for (o, w) in b.iter_mut().zip(&src) {
+                *o += w * g;
+            }
+            assert_eq!(bits(&a), bits(&b), "return round {round}");
+
+            let p = VoiceParams {
+                frequency: 48_000,
+                volume_mb: -(rng.below(3000) as i32),
+                pan_mb: 0,
+                spatial: None,
+                mix_bins: None,
+                fx: crate::fx::VoiceFx::default(),
+                output: VoiceOutput::Both,
+            };
+            let master = rng.sample();
+            let (mut a, mut b) = (base.clone(), base.clone());
+            to_side(Some(a.as_mut_slice()), &p, &src, master);
+            let g = mb_to_gain(p.volume_mb) * headroom_gain(p.fx.headroom_mb) * master * 0.5;
+            if g != 0.0 {
+                for (o, s) in b.as_chunks_mut::<2>().0.iter_mut().zip(src.as_chunks::<2>().0) {
+                    let m = (s[0] + s[1]) * g;
+                    o[0] += m;
+                    o[1] += m;
+                }
+            }
+            assert_eq!(bits(&a), bits(&b), "side round {round}");
+        }
+    }
+
+    #[test]
+    fn loops_match_send_order() {
+        let mut rng = Rng(3);
+        for round in 0..2000 {
+            let n = rng.below(14) as usize;
+            // Few bins, so inputs collide, nodes send to themselves and
+            // cycles form.
+            let bins = 1 + rng.below(10) as u32;
+            let sends: Vec<Vec<(u32, i32)>> = (0..n)
+                .map(|_| (0..rng.below(4)).map(|_| (rng.below(u64::from(bins) + 2) as u32, 0)).collect())
+                .collect();
+            let nodes: Vec<(u32, &[(u32, i32)])> = sends
+                .iter()
+                .map(|s| (rng.below(u64::from(bins)) as u32, s.as_slice()))
+                .collect();
+            assert_eq!(send_order(&nodes), send_order_ref(&nodes), "round {round}: {nodes:?}");
+        }
     }
 }

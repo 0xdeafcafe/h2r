@@ -227,7 +227,20 @@ own, so only the voices given that bin reach it. On the Xbox every submix
 had the same bin 31 in its voices' lists, meaning each voice's own output
 buffer. `render` mixes buses in
 dependency order; a mix-in sending to one already mixed this period (a cycle)
-is dropped, in id order, rather than delayed.
+is dropped, in id order, rather than delayed. The order (`send_order` in
+`crates/platform/audio/src/mixer.rs`) builds the send graph once a render
+and keeps each bus's count of unmixed senders, so it costs O(n²) in the
+playing mix-ins: each step takes the lowest id nothing unmixed sends to, or
+the lowest id left inside a cycle.
+
+The per-sample routing loops (`add`, `add_pair`, `add_send`) take their
+channels as const parameters, one loop instance per channel pair, so they
+compile to plain vectorised loops over whole frames. Each sample sees the
+same float operations in the same order as a loop with run-time channels,
+so the output is bit-identical (`mixer::loop_tests` checks them against
+that arithmetic on signed zeros, subnormals, infinities and NaN). A gain of
+exactly zero skips its loop; silent sources are still mixed, since adding
+`+0.0` turns a `-0.0` sample into `+0.0`.
 
 Channels: a mono voice puts its one channel on every pair; a stereo voice
 puts left on even pairs and right on odd ones (`{0, 1}`, `{0, 1, 4, 5}`).

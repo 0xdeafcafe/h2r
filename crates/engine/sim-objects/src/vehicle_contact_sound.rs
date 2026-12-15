@@ -145,7 +145,10 @@ async fn walk<H: Callout>(h: &mut H, t: u32, object: u32, body: u32, rec: u32, f
             }
             let value = h.read_u32(l(0x14));
             let (eax, ecx) = (h.read_u32(SOUND_EAX), h.read_u32(SOUND_ECX));
-            h.call("vehicle sound play 189060", GuestCall::new(SOUND).eax(eax).ecx(ecx).args([object, NONE, value])).await;
+            // `f6af7`: `ebx` holds the sound, which `189060` reads (it hands
+            // it to `189010` and `189340`).
+            let g = GuestCall::new(SOUND).eax(eax).ecx(ecx).ebx(sound).args([object, NONE, value]);
+            h.call("vehicle sound play 189060", g).await;
             h.write_u8(l(0x0e), 1);
         }
     }

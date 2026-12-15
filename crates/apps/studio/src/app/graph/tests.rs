@@ -429,3 +429,28 @@ fn the_app_builds_the_index_on_a_thread_and_reports_it() {
     app.invalidate_index();
     assert_eq!(app.index_status()["state"], "none");
 }
+
+#[test]
+fn a_superseded_build_stops_at_the_next_map_and_writes_nothing() {
+    let t = Temp::new("superseded");
+    let root = t.path("tags");
+    tree(&root);
+    let dir = t.path("data/workspace/index");
+    // Wanted for the first map only: the second is never read.
+    let read = Mutex::new(Vec::new());
+    let note = |d: usize, n: usize| read.lock().unwrap().push((d, n));
+    let wanted = || read.lock().unwrap().len() < 2;
+    let stopped = load_or_build_while(&root, &dir, &note, &wanted);
+    assert_eq!(stopped, Err(SUPERSEDED.to_owned()));
+    assert_eq!(*read.lock().unwrap(), [(0, 3), (1, 3)]);
+    assert!(!dir.join(FILE).exists());
+}
+
+#[test]
+fn invalidating_the_index_abandons_its_running_build() {
+    let mut state = GraphState { job: Some(Arc::new(Job::default())), ..Default::default() };
+    let job = state.job.clone().unwrap();
+    state.reset();
+    assert!(job.abandoned.load(Ordering::Acquire));
+    assert!(state.job.is_none());
+}
