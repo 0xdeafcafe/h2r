@@ -39,9 +39,23 @@ pub const POINTS: [&Point; 5] = [
     &points::PAGE_POOL_RELEASE,
 ];
 
-/// The entries' row: no object body is replaced, and the guest calls are
-/// the owners' callbacks, read from each record.
-pub const TYPED: TypedEntries = TypedEntries { entries: &[], calls: &[], install };
+/// The owners' callbacks the constructors' callers store (released,
+/// locked), which the entries call through each record. Declared so the
+/// lift keeps them whatever holds their address: the decal pool's two are
+/// Rust entries and need no declaration. A record whose callback is not
+/// here is still called; only its lift root is the holder's.
+pub const GUEST_CALLS: &[u32] = &[
+    0x0001_c7f0, 0x002b_cc80, // 0x1c88a
+    0x0012_38f0, 0x0012_38b0, // 0x123201, the resource cache
+    0x0012_d200, 0x0012_d1a0, // 0x12c177
+    0x0012_e290, 0x0012_e210, // 0x12d957
+    0x0014_11e0, 0x0014_1290, // 0x141163
+    0x0021_89e0, 0x0021_89a0, // 0x21863f
+];
+
+/// The entries' row: no object body is replaced; the guest calls are the
+/// owners' callbacks.
+pub const TYPED: TypedEntries = TypedEntries { entries: &[], calls: &[GUEST_CALLS], install };
 
 fn install(b: &mut Builder) {
     b.raw().implement_async(&points::PAGE_POOL_NEW, LABEL, |cx| Box::pin(create(cx))).replaces_guest();

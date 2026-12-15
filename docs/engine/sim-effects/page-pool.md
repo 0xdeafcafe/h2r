@@ -55,6 +55,8 @@ Callbacks. A callback is a guest call at retail's `ESP` with the registers retai
 | `0x13d830` from `0x13d370` | `0x1068` | as above |
 | `0x13d830` from `0x13d2b0` | `0x14` | as above |
 
+In the plan. The five entries are replaced in every profile, so the lift leaves their bodies out. The Rust that calls them as guest calls (`render_bridge::front_end`'s `0x43890` and `0x43990`, `engine::native_cache_flush`, `sim_anim::resource_services`) keeps its declarations: a call to a hooked entry runs the entry. The other owners' callbacks are `sim_page_pool::GUEST_CALLS`, so the lift keeps them whatever holds their address; the boot test `the_replacing_features_are_replaced_in_every_profile` checks the five.
+
 The decal store's steps reach the pool through `GuestPool` (`sim_decal_build::world`): its releases run the store's half of the callback first (`Decals::release`), then `page_pool::unlink`, inside the step.
 
 ## Rules and limits
