@@ -123,15 +123,19 @@ pub fn page_header(ui: &Ui, head: &PageHead<'_>) -> Option<usize> {
     let mut clicked = None;
     if beside && actions_w > 0.0 {
         ui.same_line_with_pos(left + avail - actions_w);
-        // Centre the chip and commands on the title's line.
+        // Centre the chip and commands on the title's line: one row y for
+        // every one of them (a `same_line` goes back to the line's top,
+        // which would leave the first alone lower).
         let [cx, cy] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([cx, cy + ((title_h - theme::control_h()) * 0.5).max(0.0).round()]);
+        let row_y = cy + ((title_h - theme::control_h()) * 0.5).max(0.0).round();
+        ui.set_cursor_screen_pos([cx, row_y]);
         if let (Some(w), Some(cw)) = (head.write, chip_w) {
             write_chip(ui, &w, cw);
         }
         for (i, a) in head.actions.iter().enumerate() {
             if i > 0 || chip_w.is_some() {
                 ui.same_line_with_spacing(0.0, gap);
+                ui.set_cursor_screen_pos([ui.cursor_screen_pos()[0], row_y]);
             }
             if head_action(ui, a) {
                 clicked = Some(i);
