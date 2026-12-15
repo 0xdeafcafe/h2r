@@ -581,8 +581,8 @@ marker is found the values are whatever earlier frames left there, and
 the bodies make every stack store retail makes so they match.
 
 **Callees** of the typed update that stay host callouts (`BipedHost`), with
-the bytes `ret` pops: `e3700`, `113e40`, `30bf0` (0); `e3380` (4); `e01d0`, `dc5c0`, `b58c0`, `111650`,
-`10f340` (8); `e4d90` (`c`); `e3910` (0: the state 3 turn); the notice's `1cd070` (`14`),
+the bytes `ret` pops: `30bf0` (0); `e01d0`, `dc5c0`, `b58c0`, `111650`,
+`10f340` (8); `e4d90` (`c`); the notice's `1cd070` (`14`),
 `113740` (0), `1cc0a0` (0), `ba350` (4), `113410` (4); `1e54d0` (4: the
 movement state change) and the shared `1e5af0` (4), `b8d30` (`c`); the
 action handlers (8, called through the descriptor table). `bba20`,
@@ -622,8 +622,12 @@ third clamp step, for a function start (`h2 analyze --explain de336`:
 the lifter marks those jumps as tail calls. The body runs it as its own
 block; the harness's lifted side steps on through it (`SPLITS`).
 
-**Movement.** The seat updates `e3380` and `e3700` and seat aim `df380`
-remain guest calls. The facing update `e01d0` is `biped::facing_update`,
+**Movement.** The seat aim `df380` remains a guest call. The seat update
+`e3380`, the fall test `e3700` (`biped::seat`), the state 3 turn `e3910`
+(`biped::turn`) and the post state `113e40` (`biped::queries`) are kernels
+the live host runs in place of its `BipedHost` callouts, over the retail
+frame; their entries (`sim_bridge::sim_biped::callees`) answer the unit and
+vehicle ports' guest calls. The facing update `e01d0` is `biped::facing_update`,
 the movement input `dc5c0` is `biped::movement_input` and the movement
 step `e24f0` is `biped::movement_step`. They use the retail frame.
 
