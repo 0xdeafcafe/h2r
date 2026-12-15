@@ -150,7 +150,11 @@ The offline `opening` report includes the design, scores and rejected tries.
 
 A scale change adds 0.32 to the score, or 0.95 after two consecutive
 destinations of one scale. Repeating the last published task costs 0.65.
-A forced task applies to all candidates.
+A forced task applies to all candidates. After two equal scales, half
+the draws move driving and walking evidence toward neutral, retaining
+one quarter of its strength. The network predicts each complete layout.
+Ranking uses the actual observations. The winning draw records its
+`travel_weight` alongside the original signals.
 
 Compact forks bring the outer bank
 up against the high road. Wide forks lower it to open the view. Both keep
