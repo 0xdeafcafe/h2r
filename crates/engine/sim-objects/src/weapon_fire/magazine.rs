@@ -10,10 +10,17 @@
 //! step down, and the state (1 to 3 refill, 5 begin, 6 install) runs its
 //! writer. `al` is whether anything changed. The tick rate word is a divisor:
 //! zero is a named panic (retail's `idiv` faults).
+//!
+//! The refill's two last steps are kernels here too, and the tick calls
+//! them as Rust: the holder's notice `fdc70` ([`notice`]) and the refill's
+//! end `102c60` ([`finish`]). Their guest callees are the typed unit
+//! action `e68c0`, the feedback `105fa0` and the slot installer `105a80`,
+//! each reached through its hook.
 
 use guest_layout::Datum;
 use guest_layout::entry::GuestCall;
 
+use super::NONE;
 use crate::callout::Callout;
 use crate::damage::guest::GuestMem;
 
@@ -23,8 +30,10 @@ pub const FRAME: u32 = 0x1c;
 pub const CLOCK: u32 = 0x0051_0c54;
 /// `(eax: object)`, marks the object's data changed.
 pub const MARK: u32 = 0x000a_7cd0;
-/// `(eax: object, esi: magazine; stack: flag byte); ret 4`, the slot's refill result.
-pub const FINISH: u32 = 0x0010_2c60;
+/// `(ecx: action; stack: unit); ret 4`, the unit's action request (typed, `BIPED_ACTION`).
+pub const UNIT_ACTION: u32 = 0x000e_68c0;
+/// `(ebx: object; stack: code); ret 4`, the feedback (typed, `WEAPON_FEEDBACK`).
+pub const FEEDBACK: u32 = 0x0010_5fa0;
 /// `(stack: object); ret 4` with `edi` the magazine, the slot's fill (typed, `WEAPON_MAGAZINE_FILL`).
 pub const FILL: u32 = 0x0010_2b90;
 /// `(stack: magazine); ret 4` with `edi` the object, the slot's begin (typed, `WEAPON_MAGAZINE_BEGIN`).
@@ -33,13 +42,74 @@ pub const BEGIN: u32 = 0x0010_2cc0;
 pub const INSTALL: u32 = 0x0010_5a80;
 /// `(eax: magazine; stack: object, skip); ret 8`, the rounds total (typed, `WEAPON_AMMO_TOTAL`).
 pub const TOTAL: u32 = 0x0010_08f0;
-/// `(stack: object, magazine); ret 8`, the magazine's change notice.
-pub const NOTICE: u32 = 0x000f_dc70;
 /// `(stack: object, barrel, deferred) -> al; ret 0c`, the barrel start (typed, `WEAPON_START`).
 pub const START: u32 = 0x0010_2540;
 
 fn s16(h: &(impl GuestMem + ?Sized), at: u32) -> i16 {
     h.read_u16(at) as i16
+}
+
+/// The weapon a unit holds in the hand whose index byte is at `unit + at`
+/// (`+212` or `+213`, `movsx`; `0xff` is none): its handle at `+218` by the
+/// index.
+fn in_hand(h: &(impl GuestMem + ?Sized), unit: u32, at: u32) -> u32 {
+    let index = h.read_u8(unit.wrapping_add(at)) as i8;
+    if index == -1 {
+        return NONE;
+    }
+    h.read_u32(unit.wrapping_add((i32::from(index) as u32).wrapping_mul(4)).wrapping_add(0x218))
+}
+
+/// `fdc70 (stack: object, magazine) -> al`; `ret 8`: a held weapon's
+/// magazine change, told to its holder. Without a holder (`+12c` bit 0
+/// clear, or `+154` none), when neither of the holder's hands holds the
+/// weapon, or for a magazine past 1 (its low word), nothing is called and
+/// `eax` is the body's address with `al` 0. Otherwise the holder's action
+/// `e68c0` takes code 0 (magazine 0) or 1 (magazine 1) for the first hand,
+/// 10 or 11 for the second, and `eax` is its answer.
+pub async fn notice<H: Callout>(h: &mut H, object: u32, magazine: u32) -> u32 {
+    let body = h.body(Datum(object));
+    let holder = if h.read_u8(body.wrapping_add(0x12c)) & 1 != 0 { h.read_u32(body.wrapping_add(0x154)) } else { NONE };
+    let none = body & 0xffff_ff00;
+    if holder == NONE {
+        return none;
+    }
+    let unit = h.body(Datum(holder));
+    let first = object == in_hand(h, unit, 0x212);
+    let second = in_hand(h, unit, 0x213);
+    if !first && object != second {
+        return none;
+    }
+    let code = match magazine as u16 {
+        0 => if first { 0 } else { 10 },
+        1 => if first { 1 } else { 11 },
+        _ => return none,
+    };
+    let call = GuestCall::new(UNIT_ACTION).ecx(code).args([holder]);
+    h.call("magazine notice action e68c0", call).await.eax
+}
+
+/// `102c60 (eax: object, esi: magazine; stack: flag byte) -> eax`; `ret 4`:
+/// the refill's end. The feedback `105fa0` takes code 0 when the flag is
+/// set; otherwise 12 for slot state 3, none for state 4 and 0 for the rest
+/// (the slot `+224 + 0x10 * magazine`, the index its low word). Then the
+/// slot installer `105a80` takes selector 5; `eax` is its answer.
+pub async fn finish<H: Callout>(h: &mut H, object: u32, magazine: u32, flag: u8) -> u32 {
+    let body = h.body(Datum(object));
+    let slot = body.wrapping_add((i32::from(magazine as u16 as i16) as u32) << 4).wrapping_add(0x224);
+    let code = if flag != 0 {
+        Some(0)
+    } else {
+        match h.read_u16(slot) {
+            3 => Some(0xc),
+            4 => None,
+            _ => Some(0),
+        }
+    };
+    if let Some(code) = code {
+        h.call("magazine finish feedback 105fa0", GuestCall::new(FEEDBACK).ebx(object).args([code])).await;
+    }
+    h.call("magazine finish slot 105a80", GuestCall::new(INSTALL).eax(5).args([object, magazine])).await.eax
 }
 
 /// `fdd50`.
@@ -108,12 +178,11 @@ pub async fn tick<H: Callout>(h: &mut H, entry_esp: u32, object: u32, index: u32
                 && h.read_u8(s) & 1 == 0
                 && !first
                 && !second
-                && h.call("magazine tick notice fdc70", GuestCall::new(NOTICE).args([object, index])).await.eax as u8 != 0
+                && notice(h, object, index).await as u8 != 0
             {
                 return result;
             }
-            let flag = (object & 0xffff_ff00) | u32::from(first || second);
-            h.call("magazine tick finish 102c60", GuestCall::new(FINISH).eax(object).esi(index).args([flag])).await;
+            finish(h, object, index, u8::from(first || second)).await;
         }
         5 => {
             h.call("magazine tick begin 102cc0", GuestCall::new(BEGIN).edi(object).args([index])).await;

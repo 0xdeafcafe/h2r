@@ -17,6 +17,10 @@
 //! | `1027b0` | `eax` trigger, `ecx` weapon; stack: three byte pointers | none |
 //! | `102100` | `eax` barrel; stack: weapon, two byte pointers | `al` |
 //! | `fdd50` | stack: weapon, magazine | `al` |
+//! | `fdc70` | stack: weapon, magazine | `al`: the unit action's, else the body with `al` 0 |
+//! | `102c60` | `eax` weapon, `esi` magazine; stack: flag byte | `eax` the slot installer's |
+//! | `105be0` | `eax` weapon | `eax` the body |
+//! | `105dd0` | stack: weapon, frame, event | `eax` the sound start's, else the entry's |
 //! | `102fb0` | stack: weapon, barrel word | none |
 //! | `ba7f0` | stack: owner, three words | `eax` the sender's, or all ones |
 
@@ -136,6 +140,43 @@ pub async fn magazine_tick(cx: Cx) -> EntryResult {
     let mut rt = Rt::new(&cx, e.esp.wrapping_sub(magazine::FRAME));
     let al = magazine::tick(&mut rt, e.esp, weapon, slot).await;
     Ok(Ret::new(u32::from(al), 8))
+}
+
+/// `fdc70 (stack: weapon, magazine) -> al`; `ret 8`. `eax` is the unit
+/// action's, else the body's address with `al` 0.
+pub async fn magazine_notice(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let (weapon, slot) = (cx.arg(0)?, cx.arg(1)?);
+    let mut rt = Rt::new(&cx, e.esp.wrapping_sub(SMALL_FRAME));
+    let eax = magazine::notice(&mut rt, weapon, slot).await;
+    Ok(Ret::new(eax, 8))
+}
+
+/// `102c60 (eax: weapon, esi: magazine; stack: flag byte) -> eax`; `ret 4`.
+pub async fn magazine_finish(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let flag = cx.arg(0)? as u8;
+    let mut rt = Rt::new(&cx, e.esp.wrapping_sub(SMALL_FRAME));
+    let eax = magazine::finish(&mut rt, e.eax, e.esi, flag).await;
+    Ok(Ret::new(eax, 4))
+}
+
+/// `105be0 (eax: weapon) -> eax`, the body's address.
+pub async fn ready_reset(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let mut rt = Rt::new(&cx, e.esp);
+    Ok(Ret::new(ready::reset(&mut rt, e.eax), 0))
+}
+
+/// `105dd0 (stack: weapon, frame, event) -> eax`; `ret 0c`. `eax` is the
+/// sound start's, or the entry's when no sound plays.
+pub async fn ready_sound(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let (weapon, event) = (cx.arg(0)?, cx.arg(2)?);
+    // The frame, and the three stack words of its callees below it.
+    let mut rt = Rt::new(&cx, e.esp.wrapping_sub(ready::SOUND_FRAME + 0xc));
+    let eax = ready::sound(&mut rt, e.esp, e.ecx, weapon, event).await;
+    Ok(Ret::new(eax.unwrap_or(e.eax), 12))
 }
 
 /// `102fb0 (stack: weapon, barrel word)`; `ret 8`. No caller reads `eax`.
