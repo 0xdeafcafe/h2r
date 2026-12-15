@@ -1,4 +1,4 @@
-//! The page pool's five functions as Rust entries
+//! The page pool's six functions as Rust entries
 //! (docs/engine/sim-effects/page-pool.md): `sim_effects::page_pool` over
 //! the record a caller passes, for every owner.
 //!
@@ -9,6 +9,7 @@
 //! | `0x13d2b0` release of every block | `page_pool::release_all` |
 //! | `0x13d370` allocate | `page_pool::allocate` |
 //! | `0x13d830` release | `page_pool::release` |
+//! | `0x13d8b0` resize | `page_pool::resize` |
 //!
 //! An owner's callback is a guest call at retail's `ESP` with retail's
 //! registers, except the decal store's two (`0x43820`, `0x43850`), which
@@ -30,13 +31,14 @@ mod tests;
 /// The label of the entries.
 pub const LABEL: &str = "sim.native.page-pool";
 
-/// The five entries, in address order.
-pub const POINTS: [&Point; 5] = [
+/// The six entries, in address order.
+pub const POINTS: [&Point; 6] = [
     &points::PAGE_POOL_NEW,
     &points::PAGE_POOL_RENUMBER,
     &points::PAGE_POOL_RELEASE_ALL,
     &points::PAGE_POOL_ALLOCATE,
     &points::PAGE_POOL_RELEASE,
+    &points::PAGE_POOL_RESIZE,
 ];
 
 /// The owners' callbacks the constructors' callers store (released,
@@ -63,6 +65,7 @@ fn install(b: &mut Builder) {
     b.raw().implement_async(&points::PAGE_POOL_RELEASE_ALL, LABEL, |cx| Box::pin(release_all(cx))).replaces_guest();
     b.raw().implement_async(&points::PAGE_POOL_ALLOCATE, LABEL, |cx| Box::pin(allocate(cx))).replaces_guest();
     b.raw().implement_async(&points::PAGE_POOL_RELEASE, LABEL, |cx| Box::pin(release(cx))).replaces_guest();
+    b.raw().implement_async(&points::PAGE_POOL_RESIZE, LABEL, |cx| Box::pin(resize(cx))).replaces_guest();
 }
 
 /// `0x13d170` (`ret 0x24`): stack `(record, name, units, shift, blocks,
@@ -100,4 +103,11 @@ pub(crate) async fn release(cx: Cx) -> EntryResult {
     let e = cx.entry();
     let live = page_pool::release(&cx, NATIVES, e.edi, e.ebx, 0).await?;
     Ok(Ret::new(live, 0))
+}
+
+/// `0x13d8b0` (`ret 4`): `eax` the record, stack `(units)`.
+pub(crate) async fn resize(cx: Cx) -> EntryResult {
+    let (at, units) = (cx.entry().eax, cx.arg(0)?);
+    let eax = page_pool::resize(&cx, NATIVES, at, units, 0).await?;
+    Ok(Ret::new(eax, 4))
 }

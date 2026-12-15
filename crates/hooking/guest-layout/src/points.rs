@@ -2013,6 +2013,10 @@ points! { ALL;
     /// A page pool block released, its owner's released callback first:
     /// EBX the handle, EDI the record.
     PAGE_POOL_RELEASE @ 0x0013_d830: [fn(handle: ebx, pool: edi) -> eax ret 0]; "docs/engine/sim-effects/page-pool.md";
+    /// A page pool's units set, each block past the new end released
+    /// through `PAGE_POOL_RELEASE`: EAX the record, stack the units, `ret 4`.
+    /// The resource cache's carve `0x00123230` tail-jumps to it.
+    PAGE_POOL_RESIZE @ 0x0013_d8b0: [fn(pool: eax, units: stack 0) -> eax ret 4]; "docs/engine/sim-effects/page-pool.md";
     /// The engine's qsort: ECX the count, EAX the base, stack `(size,
     /// compare, context)`, `ret 0xc`. The layer build sorts its entries
     /// with it (comparators `0x0003bb80`, `0x0003bbd0` for layer 5).

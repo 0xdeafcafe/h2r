@@ -1795,6 +1795,7 @@ fn the_replacing_features_are_replaced_in_every_profile() {
         &p::PAGE_POOL_RELEASE_ALL,
         &p::PAGE_POOL_ALLOCATE,
         &p::PAGE_POOL_RELEASE,
+        &p::PAGE_POOL_RESIZE,
     ] {
         assert_eq!(replaced.get(&point.base).map(|p| p.name), Some(point.name));
     }
