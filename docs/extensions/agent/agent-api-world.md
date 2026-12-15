@@ -289,7 +289,7 @@ h2 agent memory.tags '{}'
 
 ## `world.ai`
 
-`h2 agent world.ai` returns `{at, globals, actors, path_search}` at one game boundary
+`h2 agent world.ai` returns `{at, globals, actors, path_search, path_state}` at one game boundary
 (`crates/extensions/agent/src/ai.rs`). `globals` is `{on, initialised}`,
 the two bytes of the AI globals (`[0x4f55d0]`, `+0` and `+1`) that
 `ai_update` (`0x1c83c0`) needs set before it runs any actor, or null
@@ -310,6 +310,13 @@ only the raised limits allow), and `limits`, the game's
 `{nodes, open, waypoints, reach}` ([ai-port-plan.md](../../engine/sim-ai/ai-port-plan.md#fixed-counts)).
 Read it twice and take the difference to see how often a map reaches
 retail's numbers.
+
+`path_state` counts the sector-graph searches over the path state
+(`sim_ai::stats::path_state`, [path-state.md](../../engine/sim-ai/path-state.md)): `searches` (one per
+`2715a0`), `full_records` and `full_open` (records refused, and open-list pushes dropped, at the state's record
+limit), `cost_drops` (records dropped at the cost bound), `past_retail_records` and `past_retail_cost`
+(searches past retail's `0x400` records, records kept at a cost of `0x7fff` or more), and `limits`, the game's
+`{records, cost}`. A rising `cost_drops` on a large level is actors whose goal is past about 3000 units.
 
 Pass `{"movement":true}` for a `movement` sample on each actor. It uses
 the same biped fields as [`probe.move`](agent-api.md), including the

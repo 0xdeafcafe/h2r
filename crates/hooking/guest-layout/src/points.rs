@@ -682,6 +682,22 @@ points! { ALL;
     AI_SWARM_OBJECTS_CLEAR @ 0x0028_fdf0: [fn(swarm: eax) ret 0]; "docs/engine/sim-ai/ai-port-plan.md";
     /// An actor's path request: the legs, their smoothing and the route search, into the caller's answer block.
     AI_PATH_REQUEST @ 0x0027_0930: [fn(path: eax, actor: stack 0, out: stack 1) -> al ret 8]; "docs/engine/sim-ai/ai-port-plan.md";
+    // The sector-graph search over the path state and its readers: the records, open list and hash are
+    // Rust-owned past retail's limits, so every function that reads them is a port.
+    /// One request's sector-graph search: the first record, the search loop and the retry counter.
+    AI_PATH_SEARCH @ 0x0027_15a0: [fn(path: eax) -> al ret 0]; "docs/engine/sim-ai/path-state.md";
+    /// The sector-graph search loop: the cheapest open record, its edges and the records they make.
+    AI_PATH_SEARCH_LOOP @ 0x0027_1630: [fn(path: stack 0) -> al ret 4]; "docs/engine/sim-ai/path-state.md";
+    /// The path state's record for a key: its cost, the distance to the extra goal and the direction to take.
+    AI_PATH_RECORD_COST @ 0x0027_0750: [fn(point: eax, key: edx, path: ecx, cost: stack 0, near: stack 1, direction: stack 2) -> al ret 12]; "docs/engine/sim-ai/path-state.md";
+    /// Walks the path state's records from a sector's while they stay walkable from a point.
+    AI_PATH_RECORD_WALK @ 0x0027_0640: [fn(path: eax, point: stack 0, sector: stack 1, reached: stack 2, out: stack 3) -> al ret 16]; "docs/engine/sim-ai/path-state.md";
+    /// The path state's record at a sector, from its hash; `0xffff` for none.
+    AI_PATH_RECORD_AT @ 0x0027_2700: [fn(path: edx, sector: esi) -> eax ret 0]; "docs/engine/sim-ai/path-state.md";
+    /// Moves an entry of the path state's open list down.
+    AI_PATH_OPEN_SIFT_DOWN @ 0x0027_1ef0: [fn(path: eax, position: ecx) ret 0]; "docs/engine/sim-ai/path-state.md";
+    /// Puts a record and its cost on the path state's open list.
+    AI_PATH_OPEN_PUSH @ 0x0027_1fd0: [fn(path: eax, record: stack 0, cost: stack 1) ret 8]; "docs/engine/sim-ai/path-state.md";
     /// Whether a ray from `origin` along `direction` misses the friendlies in an actor's way; the friendly's prop reference goes to `out` when it is not null.
     AI_FRIENDLY_RAY @ 0x001c_8d20: [fn(direction: eax, actor: ecx, leave_out: stack 0, origin: stack 1, out: stack 2) -> al ret 12]; "docs/engine/sim-ai/ai-port-plan.md";
     /// Whether a thrown arc is clear of the level, the objects and the friendlies in an actor's way.
