@@ -500,6 +500,7 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
     // What each sound converted to, from earlier imports (h3_store_sound_memo).
     let halo3_dir = root.join(Game::Halo3.dir());
     run.sound_memo = SoundMemo::load(&halo3_dir, r.force);
+    run.cast = CastReceipts::load(&halo3_dir, &version, r.force);
     let mut maps = each_map(r.maps, say, |stem, say| {
         let source = select_source(&list, stem)?;
         if active.as_ref().is_none_or(|g| g.level != source.level) {
@@ -606,6 +607,10 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
     let committing = Instant::now();
     store.set_converter(&version).map_err(|e| anyhow!("{e}"))?;
     store.commit().map_err(|e| anyhow!("{e}"))?;
+    // After the commit: a receipt names tags the index holds.
+    if let Err(e) = run.cast.save() {
+        say(format!("{}: not written: {e}", run.cast.file.display()));
+    }
     if let Err(e) = run.sound_memo.save(&halo3_dir) {
         say(format!("{}: not written: {e}", halo3_dir.join(crate::h3_store_sound_memo::FILE).display()));
     }
@@ -766,6 +771,14 @@ fn shared_cast(
     }
     for (stem, roles) in sources {
         let units: Vec<_> = roles.iter().map(|&i| AI_UNITS[i]).collect();
+        let receipt = cast_receipt(files, stem, &roles);
+        if let Some(sha) = &receipt
+            && run.cast.current(stem, sha)
+        {
+            say(format!("  shared campaign characters: {stem} ({} roles), exported already", units.len()));
+            reports.push(MapReport::cached(store, &format!("shared-{stem}")));
+            continue;
+        }
         say(format!("  shared campaign characters: {stem} ({} roles)", units.len()));
         let mut set = indexed_set(files, stem, &mut run.bitmaps, say)?;
         let source = source_of(stem, LevelKind::Campaign);
@@ -787,9 +800,78 @@ fn shared_cast(
             store, &source, &mut set, &units, &names, gameplay.particle_shaders.as_deref(),
             keys, &mut report.level,
         ).map_err(|e| anyhow!("{stem}: campaign characters: {e}"))?;
+        // Only a clean export is not repeated: one with errors tries again.
+        if report.rejection_count() == 0
+            && let Some(sha) = receipt
+        {
+            run.cast.exported(stem, sha);
+        }
         reports.push(report);
     }
     Ok(reports)
+}
+
+/// What a shared cast export of `stem` for `roles` reads, hashed: the
+/// map's SHA-256 and the roles ([`CastReceipts`]). `None` when the map
+/// does not read.
+fn cast_receipt(files: Maps, stem: &str, roles: &[usize]) -> Option<String> {
+    let bytes = files.read_map(&format!("{stem}.map")).ok()?;
+    let mut h = Sha256::new();
+    h.update(b"h3 shared cast\0");
+    h.update(Sha256::digest(&bytes));
+    for &role in roles {
+        h.update((role as u32).to_le_bytes());
+    }
+    Some(tags::repo::hex(&h.finalize()))
+}
+
+/// The shared cast sources exported cleanly under this converter version
+/// (`<store>/halo3/cast`, a line `version  stem  receipt` each): an import
+/// that enters a level again does not export an unchanged source's
+/// characters, bitmaps and sounds again. `--force` exports each again.
+#[derive(Default)]
+struct CastReceipts {
+    file: PathBuf,
+    version: String,
+    /// Each source's receipt ([`cast_receipt`]) under `version`.
+    done: BTreeMap<String, String>,
+    force: bool,
+}
+
+impl CastReceipts {
+    fn load(dir: &Path, version: &str, force: bool) -> Self {
+        let file = dir.join("cast");
+        let done: BTreeMap<String, String> = hostfs::read_to_string(&file)
+            .map(|text| {
+                text.lines()
+                    .filter_map(|line| {
+                        let mut f = line.split('\t');
+                        let (v, stem, sha) = (f.next()?, f.next()?, f.next()?);
+                        (v == version).then(|| (stem.to_owned(), sha.to_owned()))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        Self { file, version: version.to_owned(), done, force }
+    }
+
+    /// Whether `stem`'s characters were exported from these inputs.
+    fn current(&self, stem: &str, sha: &str) -> bool {
+        !self.force && self.done.get(stem).is_some_and(|s| s == sha)
+    }
+
+    fn exported(&mut self, stem: &str, sha: String) {
+        self.done.insert(stem.to_owned(), sha);
+    }
+
+    /// Writes the receipts, after the store commits the tags they name.
+    fn save(&self) -> std::io::Result<()> {
+        if self.file.as_os_str().is_empty() {
+            return Ok(());
+        }
+        let text: String = self.done.iter().map(|(stem, sha)| format!("{}\t{stem}\t{sha}\n", self.version)).collect();
+        hostfs::write(&self.file, text)
+    }
 }
 
 /// What one import carries from map to map.
@@ -805,6 +887,8 @@ struct Run {
     /// with no pixels. A map meeting one again counts it and skips the decode.
     memo: BTreeMap<String, Option<String>>,
     sound_memo: SoundMemo,
+    /// The shared cast sources exported already ([`CastReceipts`]).
+    cast: CastReceipts,
     /// Each map's lightmaps and texture packs, built after the tags.
     jobs: Vec<Job>,
     /// The texture packs written so far, which a pack of the same maps
