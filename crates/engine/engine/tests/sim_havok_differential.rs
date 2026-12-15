@@ -5673,15 +5673,13 @@ const SH_BP_QUERY: u32 = SH_BASE + 0xfb80;
 const SH_QDATA: u32 = SH_BASE + 0xb800;
 /// The removal islands and their arrays, separate from the pending pairs in SH_MERGE.
 const SH_ISLAND: u32 = SH_BASE + 0xd000;
-/// The island integrate's virtuals: a constraint's step, a body's `vt[+8]` and `vt[+4]`.
-const SH_CSTEP: u32 = SH_BASE + 0xfb00;
-const SH_ESTEP: u32 = SH_BASE + 0xfa80;
-const SH_EFINISH: u32 = SH_BASE + 0xfa00;
-/// The deactivation test's body virtuals, slots 5 and 6.
-const SH_QUIET: u32 = SH_BASE + 0xf980;
-const SH_QUIET_REST: u32 = SH_BASE + 0xf900;
-/// The active islands' constraints, entities and bodies the integrate steps, and their table.
+/// The active islands' entity arrays, and the table their entities' motion states name.
 const SH_INTEG: u32 = SH_BASE + 0xe000;
+/// The motions the integrate steps and the deactivators read (`entity+0x3c`): the active
+/// islands' six, then the pending islands' three, 0x200 apart, and after them one table per
+/// [`FreeClass`] whose `vt[+8]` and `vt[+4]` are the image's own, run lifted beside the kernels.
+const SH_MOTIONS: u32 = SH_BASE + 0x18000;
+const SH_MOTION_TABLES: u32 = SH_MOTIONS + 0x1800;
 /// The deactivation case: islands, entities and listeners, the items to deactivate
 /// first, and the entities to release with their arrays.
 const SH_DEACT: u32 = SH_BASE + 0x8000;
@@ -5731,7 +5729,7 @@ fn sh_lifo(r: &mut Rng, mem: &mut FlatMemory) {
 
 /// One guest call as both sides log it: the registers and arguments the
 /// callee reads (stack addresses folded to one value) and the MXCSR it runs under.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct ShellCall {
     target: u32,
     ecx: u32,
@@ -5775,7 +5773,7 @@ fn sh_skip_report(cpu: &mut Cpu, mem: &FlatMemory) -> bool {
 
 /// The callees the lifted shell reaches, stubbed: entry, kind, stack
 /// arguments, bytes the callee pops.
-const SH_STUBS: [(u32, ShellCallee, u32, u32); 25] = [
+const SH_STUBS: [(u32, ShellCallee, u32, u32); 20] = [
     (0x0032_12d6, ShellCallee::Control, 2, 0),
     (SH_LISTENER, ShellCallee::Listener, 2, 8),
     (SH_BP_QUERY, ShellCallee::BroadphaseQuery, 2, 8),
@@ -5791,12 +5789,8 @@ const SH_STUBS: [(u32, ShellCallee, u32, u32); 25] = [
     (SH_AABB, ShellCallee::Aabb, 3, 12),
     // What the integrate phase calls (it runs lifted in the oracle, with the islands to
     // deactivate first `0x30ce20`, the deactivation `0x30cc60` and its listener walk
-    // `0x318620`, and the release `0x30d400`).
-    (SH_QUIET, ShellCallee::Quiet, 2, 8),
-    (SH_QUIET_REST, ShellCallee::QuietRest, 2, 8),
-    (SH_CSTEP, ShellCallee::ConstraintStep, 1, 4),
-    (SH_ESTEP, ShellCallee::EntityStep, 2, 8),
-    (SH_EFINISH, ShellCallee::EntityFinish, 1, 4),
+    // `0x318620`, the release `0x30d400`, and the motions' and deactivators' virtuals, which
+    // are kernels in the model): the deactivation listeners.
     (SH_LISTENER1, ShellCallee::Listener1, 1, 4),
     // The thread LIFO's virtuals, which the arrays (lifted in the oracle, `engine::havok_array`
     // in the model) call: slots 4, 5, 9 and 10.
@@ -5817,7 +5811,6 @@ struct ShellScript {
     /// The iterator's hits: array selector, body index, entity slot.
     hits: std::collections::VecDeque<(u8, u32, u32)>,
     kept: std::collections::VecDeque<bool>,
-    flags: std::collections::VecDeque<u8>,
     /// What a merge or a broadphase update adds to the overflow pool's first entry.
     bumps: std::collections::VecDeque<u32>,
     /// How many proxies a broadphase query finds, and how many islands a pair update collects.
@@ -5829,11 +5822,10 @@ struct ShellScript {
     drops: std::collections::VecDeque<bool>,
 }
 
-/// What a stub does: fills the iterator or the flag byte its caller
-/// passed, and returns `eax` (only `al` is read for the first two).
+/// What a stub does: fills the iterator its caller passed, and returns
+/// `eax` (only `al` is read for the iterator).
 enum ShellReply {
     Iterator { it: u32, hit: Option<(u8, u32, u32)> },
-    Flag { at: u32, byte: u8 },
     Eax(u32),
     /// Raises the overflow pool's first entry (the callee used overflow stack) and returns.
     Bump(u32),
@@ -5854,13 +5846,17 @@ impl ShellScript {
     fn new(r: &mut Rng) -> Self {
         let hits = (0..r.below(5)).map(|_| (r.below(2) as u8, r.below(3), r.below(4))).collect();
         let kept = (0..32).map(|_| r.below(2) == 1).collect();
-        let flags = (0..16).map(|_| r.below(2) as u8).collect();
+        // Sixteen draws once answered the deactivators, which run for real now; they stay so
+        // each seed's later draws are what they were.
+        for _ in 0..16 {
+            let _ = r.below(2);
+        }
         let bumps = (0..32).map(|_| if r.below(3) == 0 { 1 + r.below(5) } else { 0 }).collect();
         let queries = (0..8).map(|_| r.below(4)).collect();
         let collects = (0..16).map(|_| r.below(4)).collect();
         let evicts = (0..16).map(|_| r.below(3) as u8).collect();
         let drops = (0..8).map(|_| r.below(2) == 1).collect();
-        ShellScript { hits, kept, flags, bumps, queries, collects, evicts, drops }
+        ShellScript { hits, kept, bumps, queries, collects, evicts, drops }
     }
 
     /// The answer for `callee`, whose first stack argument or `ecx` is `it`.
@@ -5868,7 +5864,6 @@ impl ShellScript {
         let arg = args[0];
         match callee {
             ShellCallee::Next => ShellReply::Iterator { it: ecx, hit: self.hits.pop_front() },
-            ShellCallee::Quiet | ShellCallee::QuietRest => ShellReply::Flag { at: arg, byte: self.flags.pop_front().unwrap_or(1) },
             ShellCallee::LifoTake | ShellCallee::LifoBlock => ShellReply::Take { bytes: arg },
             ShellCallee::BroadphaseUpdate => ShellReply::Bump(self.bumps.pop_front().unwrap_or(0)),
             ShellCallee::BroadphaseQuery => ShellReply::Query { array: args[1], n: self.queries.pop_front().unwrap_or(0) },
@@ -5898,15 +5893,84 @@ fn sh_norm(v: u32) -> u32 {
 }
 
 /// The broadphase and integrate walk the same entity. Leave enough room
-/// for its listener headers as well as the collidable and motion pointer.
-fn sh_entity(mem: &mut FlatMemory, entity: u32, island: u32, slot: u32) {
-    let motion = entity + 0xa0;
+/// for its listener headers as well as the collidable and its motion state;
+/// the motion the integrate steps (`+0x3c`, `motion`) lies apart, since a
+/// stepped motion writes 0x110 bytes ([`sh_motions`]).
+fn sh_entity(mem: &mut FlatMemory, entity: u32, island: u32, slot: u32, motion: u32) {
+    let state = entity + 0xa0;
     word(mem, entity + 0xc, SH_SHAPE);
-    word(mem, entity + 0x14, motion);
+    word(mem, entity + 0x14, state);
     word(mem, entity + 0x3c, motion);
     word(mem, entity + 0x44, island);
     word(mem, entity + 0x58, slot);
-    word(mem, motion, SH_INTEG + 0x700);
+    word(mem, state, SH_INTEG + 0x700);
+}
+
+/// The motions and deactivators of the entities the integrate phase meets, from a stream of
+/// their own so the rest of each seed is what it was: a motion of each [`FreeClass`] with every
+/// field its virtuals read ([`seed_motion`]), a deactivator of each kind or none
+/// ([`seed_deactivator`]: never, Havok's and, with `halo`, Halo's), and each island world's
+/// gravity. The lifted integrate runs the image's virtuals on them; the model runs the kernels.
+/// The bracket's world keeps its own words in Halo's object tables, so it has no Halo kind.
+fn sh_motions(r: &mut Rng, mem: &mut FlatMemory, halo: bool) {
+    if halo {
+        deactivator_vtables(mem);
+    } else {
+        for (k, (a, b)) in [(Deactivator::NEVER, Deactivator::NEVER), (Deactivator::HAVOK_A, Deactivator::HAVOK_B)].into_iter().enumerate() {
+            word(mem, DEACTIVATOR_VTABLES + 0x20 * k as u32 + deact::SLOT_A, a);
+            word(mem, DEACTIVATOR_VTABLES + 0x20 * k as u32 + deact::SLOT_B, b);
+        }
+    }
+    for (k, class) in FreeClass::ALL.into_iter().enumerate() {
+        let table = SH_MOTION_TABLES + 0x40 * k as u32;
+        let (forces, pose) = class.slots();
+        word(mem, table + 8, forces);
+        word(mem, table + 4, pose);
+        // The body's bytes, the slot every body class shares (`engine::havok_array::entity_bytes`).
+        word(mem, table + 0x14, 0x0031_aac0);
+    }
+    let active = (0..6).map(|n| SH_ACTIVE_ENTITIES + 0x100 * n);
+    let pending = (0..3).map(|j| SH_MERGE + 0x300 * j + 0x100);
+    for (n, entity) in active.chain(pending).enumerate() {
+        let motion = SH_MOTIONS + 0x200 * n as u32;
+        seed_motion(r, mem, motion);
+        word(mem, motion, SH_MOTION_TABLES + 0x40 * r.below(4));
+        let kind = r.below(if halo { 4 } else { 3 });
+        seed_deactivator(r, mem, entity, motion, n as u32, kind);
+    }
+    for world in [SH_WORLD, SH_BASE + 0x4800, SH_BASE + 0x4c00, SH_BASE + 0x5000] {
+        put_lanes(mem, world + 0xe0, [float(r, -1.0, 1.0), float(r, -10.0, -5.0), float(r, -1.0, 1.0), 0.0]);
+    }
+    // Halo's deactivator points the game-time record at its own (`deact::GAME_TIME` is the shell's
+    // `TIME`): the shell's comes back, and the object check reads its half-word `+2`.
+    word(mem, shell::TIME, SH_TIME);
+}
+
+/// The image's motion virtuals ([`FreeClass`]) and deactivators with Halo's object check, which
+/// the lifted integrate phase reaches through tables.
+fn prime_motions(code: &mut lifted::Original) {
+    let free = FreeClass::ALL.into_iter().flat_map(|c| <[u32; 2]>::from(c.slots()));
+    let deactivators = [Deactivator::NEVER, Deactivator::HAVOK_A, Deactivator::HAVOK_B, Deactivator::HALO_A, Deactivator::HALO_B];
+    for f in free.chain(deactivators).chain([0x001d_1910, 0x000e_5240, deact::OBJECT_CHECK, 0x000e_fb60]) {
+        code.prime(f);
+    }
+}
+
+/// The calls of one seed, the model's and the lifted side's. The integrate phase's motion and
+/// deactivator virtuals run lifted on one side and as kernels on the other, and a kernel raises
+/// its SSE flags in its own MXCSR copy, not the guest's (`engine::havok_shell`): up to the step's
+/// `_clearfp`, whose `and` clears them, the lifted side's sticky flags hold the model's and may
+/// hold more. Every other word is equal, and so is the MXCSR from `_clearfp` on.
+fn sh_same_calls(model: &[ShellCall], lifted: &[ShellCall], why: &str) {
+    let clear = lifted.iter().position(|c| c.target == 0x0032_12c5).unwrap_or(lifted.len());
+    let flags = shell::MXCSR_FLAGS;
+    let strip = |log: &[ShellCall]| -> Vec<ShellCall> {
+        log.iter().enumerate().map(|(i, c)| ShellCall { mxcsr: if i < clear { c.mxcsr & !flags } else { c.mxcsr }, ..*c }).collect()
+    };
+    assert_eq!(strip(model), strip(lifted), "{why}: the calls, in order");
+    for (i, (m, l)) in model.iter().zip(lifted).enumerate().take(clear) {
+        assert_eq!(m.mxcsr & flags & !l.mxcsr, 0, "{why}: call {i}: the model's sticky flags {:#x}, the lifted side's {:#x}", m.mxcsr & flags, l.mxcsr & flags);
+    }
 }
 
 fn sh_world(r: &mut Rng, mem: &mut FlatMemory) {
@@ -5950,10 +6014,13 @@ fn sh_world(r: &mut Rng, mem: &mut FlatMemory) {
                 let world = SH_BASE + 0x4800 + 0x400 * b;
                 word(mem, body + 0x20, world);
                 assert!(mem.load(world + 0x23e, &[r.below(2) as u8]));
-                // What the integrate steps: constraints, then entities' bodies, or pairs.
+                // What the integrate steps: its entities' motions, or pairs. No actions: the image
+                // builds none, and the model holds one as a named gap (the draw keeps the seed's
+                // later words).
                 let at = SH_INTEG + 0x200 * b;
                 word(mem, body + 0x4c, at);
-                word(mem, body + 0x50, r.below(3));
+                let _ = r.below(3);
+                word(mem, body + 0x50, 0);
                 word(mem, body + 0x58, at + 0x100);
                 // No pairs: the island solve `0x31c100` is `sim_havok::island_solve` in the model and
                 // has its own differential test over islands it can read; random words would stop it.
@@ -5961,23 +6028,21 @@ fn sh_world(r: &mut Rng, mem: &mut FlatMemory) {
                 word(mem, body + 0x5c, 0);
                 word(mem, body + 0x3c, at + 0x40);
                 word(mem, body + 0x40, r.below(3));
-                // The island's times and count, against the world's limits.
-                let times = [0.0f32, 0.05, 0.3, 1.5, 2.0, f32::NAN];
+                // The island's times and count, against the world's limits. The times are finite:
+                // the deactivation kernel holds a non-finite one as a named gap.
+                let times = [0.0f32, 0.05, 0.3, 1.5, 2.0, 0.7];
                 word(mem, body + 0x34, times[r.below(6) as usize].to_bits());
                 word(mem, body + 0x38, times[r.below(6) as usize].to_bits());
                 assert!(mem.load(body + 0x2c, &[r.below(8) as u8]));
                 word(mem, world + 0x30, [0.1f32, 0.5, 1.0][r.below(3) as usize].to_bits());
                 word(mem, world + 0x34, [0.1f32, 0.5, 1.0][r.below(3) as usize].to_bits());
                 for k in 0..2 {
-                    word(mem, at + 4 * k, at + 0x20 + 0x10 * k);
-                    word(mem, at + 0x20 + 0x10 * k, SH_INTEG + 0x700);
-                    let entity = SH_ACTIVE_ENTITIES + 0x100 * (2 * b + k);
+                    let n = 2 * b + k;
+                    let entity = SH_ACTIVE_ENTITIES + 0x100 * n;
                     word(mem, at + 0x40 + 4 * k, entity);
-                    sh_entity(mem, entity, body, k);
-                    // The deactivation test: a body of its own for most entities.
-                    let quiet = at + 0xe0 + 0x10 * k;
-                    word(mem, entity + 0x54, if r.below(5) == 0 { 0 } else { quiet });
-                    word(mem, quiet, SH_INTEG + 0x780);
+                    sh_entity(mem, entity, body, k, SH_MOTIONS + 0x200 * n);
+                    // The deactivator is `sh_motions`'s; the draw keeps the seed's later words.
+                    let _ = r.below(5);
                 }
             }
             for e in 0..entities {
@@ -5985,12 +6050,6 @@ fn sh_world(r: &mut Rng, mem: &mut FlatMemory) {
             }
         }
     }
-    // The integrate's table: slot 1 and 2 of a body, slot 5 of a constraint.
-    word(mem, SH_INTEG + 0x700 + 4, SH_EFINISH);
-    word(mem, SH_INTEG + 0x700 + 8, SH_ESTEP);
-    word(mem, SH_INTEG + 0x700 + 0x14, SH_CSTEP);
-    word(mem, SH_INTEG + 0x780 + 0x14, SH_QUIET);
-    word(mem, SH_INTEG + 0x780 + 0x18, SH_QUIET_REST);
     // The collide phase's world words (docs/engine/sim-havok/havok-collide.md).
     word(mem, SH_WORLD + 0xc, [0u32, 1, 2, 3, u32::MAX][r.below(5) as usize]);
     word(mem, SH_WORLD + 0x24, [0u32, 1, 2, 4, u32::MAX][r.below(5) as usize]);
@@ -6060,7 +6119,7 @@ fn sh_world(r: &mut Rng, mem: &mut FlatMemory) {
         // member and sorted agent records. The island solve has its own
         // fixtures, as for the other active islands above.
         let entity = pending + 0x100;
-        sh_entity(mem, entity, pending, 0);
+        sh_entity(mem, entity, pending, 0, SH_MOTIONS + 0x200 * (6 + j));
         word(mem, pending, SH_TABLE);
         word(mem, pending + 0x20, SH_WORLD);
         word(mem, pending + 0x3c, pending + 0x200);
@@ -6099,28 +6158,23 @@ fn sh_world(r: &mut Rng, mem: &mut FlatMemory) {
                 };
                 word(mem, array + 4 * e, entry);
             }
-            // Exercise both merge copies over the same randomized lengths
-            // and capacities, with distinct constraints and real proxy keys.
+            // Exercise the record merge copy over the same randomized lengths and capacities,
+            // with real proxy keys. The pending islands' actions (`+0x4c`) are empty, with the
+            // same capacities: the image builds no action, and a merged island integrates, where
+            // the model holds an action as a named gap.
             if data == 0x4c || data == 0x74 {
                 let storage = pending + if data == 0x4c { 0x210 } else { 0x220 };
                 word(mem, pending + data, storage);
-                let len = sh_word(&mem.bytes, island + count);
+                let len = if data == 0x4c { 0 } else { sh_word(&mem.bytes, island + count) };
                 let cap = sh_word(&mem.bytes, island + capacity);
                 word(mem, pending + count, len);
                 word(mem, pending + capacity, (cap & 0x7fff_ffff).max(len) | (cap & 0x8000_0000));
                 for i in 0..len {
-                    if data == 0x4c {
-                        let constraint = pending + 0x240 + 0x20 * i;
-                        word(mem, storage + 4 * i, constraint);
-                        word(mem, constraint, SH_INTEG + 0x700);
-                        word(mem, constraint + 0x10, pending);
-                    } else {
-                        for k in [2 * i, 2 * i + 1] {
-                            let proxy = pending + 0x2a0 + 0x10 * k;
-                            let key = sh_word(&mem.bytes, array + 4 * k);
-                            word(mem, storage + 4 * k, proxy);
-                            word(mem, proxy + 4, key);
-                        }
+                    for k in [2 * i, 2 * i + 1] {
+                        let proxy = pending + 0x2a0 + 0x10 * k;
+                        let key = sh_word(&mem.bytes, array + 4 * k);
+                        word(mem, storage + 4 * k, proxy);
+                        word(mem, proxy + 4, key);
                     }
                 }
             }
@@ -6353,10 +6407,6 @@ fn sh_apply(bytes: &mut [u8], reply: ShellReply) -> u32 {
             bytes[it + 8..it + 12].copy_from_slice(&slot.to_le_bytes());
             0x4321_0001
         }
-        ShellReply::Flag { at, byte } => {
-            bytes[at as usize] = byte;
-            at
-        }
         ShellReply::Eax(v) => v,
         ShellReply::Query { array, n } => {
             let at = array as usize;
@@ -6433,9 +6483,6 @@ fn sh_call(callee: ShellCallee, target: u32, ecx: u32, edi: u32, eax: u32, args:
         ShellCallee::LifoGrow => (call.ecx, call.a0, call.a1, call.a2) = (ecx, a0, a1, a2),
         ShellCallee::LifoBlock => (call.ecx, call.a0) = (ecx, a0),
         ShellCallee::Listener1 => (call.ecx, call.a0) = (ecx, a0),
-        ShellCallee::Quiet | ShellCallee::QuietRest => (call.ecx, call.a0, call.a1) = (ecx, sh_norm(a0), a1),
-        ShellCallee::ConstraintStep | ShellCallee::EntityFinish => (call.ecx, call.a0) = (ecx, a0),
-        ShellCallee::EntityStep => (call.ecx, call.a0, call.a1) = (ecx, a0, a1),
         ShellCallee::Aabb => (call.ecx, call.a0, call.a1, call.a2) = (ecx, a0, a1, a2),
         ShellCallee::BroadphaseQuery => (call.ecx, call.a0, call.a1) = (ecx, a0, sh_norm(a1)),
         // The island passes' callees: stack-held arrays and frames folded to one value.
@@ -6501,10 +6548,12 @@ fn sh_model(bytes: Vec<u8>, mut script: ShellScript, mxcsr: u32) -> (Vec<ShellCa
 }
 
 /// The shell on seeded worlds: the lifted `0x1c3d30` with every callee
-/// stubbed and the model's [`Shell`] make the same calls in the same order
-/// with the same registers, arguments and MXCSR, leave the same RAM outside
-/// the dead stack and the same MXCSR; no world is no call; a live monitor
-/// timer stops the model by name.
+/// stubbed, its motions' and deactivators' virtuals run for real, and the
+/// model's [`Shell`] with its kernels make the same calls in the same order
+/// with the same registers, arguments and MXCSR (the sticky flags as
+/// [`sh_same_calls`] allows), leave the same RAM outside the dead stack, the
+/// stepped motions and deactivators included, and the same MXCSR; no world
+/// is no call; a live monitor timer stops the model by name.
 #[test]
 fn havok_shell_matches_lifted() {
     let Some((image, base)) = ram() else { return };
@@ -6535,7 +6584,10 @@ fn havok_shell_matches_lifted() {
     for pass in [0x002e_d7f0, 0x0031_75e0, 0x0031_73f0, 0x0031_7950, 0x0031_7c00, 0x0030_d870, 0x0030_d900, 0x002d_9160, 0x002d_91d0, 0x002d_8db0, 0x0037_2b50, 0x0037_2a80, 0x0030_d9a0, 0x0030_da30, 0x0031_7060, 0x0031_7100, 0x0031_63c0] {
         code.prime(pass);
     }
+    // The motions' and deactivators' virtuals run lifted beside the model's kernels.
+    prime_motions(&mut code);
     let (mut walked, mut destroyed, mut empty, mut islands, mut listeners) = (0, 0, 0, 0, 0);
+    let (mut stepped, mut moved, mut tested) = (0, 0, 0);
     let (mut merged, mut shape_queries) = (0, 0);
     let (mut removed, mut grown, mut heard, mut flagged) = (0, 0, 0, 0);
     let (mut evicted, mut torn, mut remade) = (0, 0, 0);
@@ -6544,17 +6596,26 @@ fn havok_shell_matches_lifted() {
         let mut r = Rng(0x001c_3d30_0000 + seed);
         let mut mem = base.clone();
         sh_world(&mut r, &mut mem);
+        sh_motions(&mut Rng(0x0030_fef0_0000 + seed), &mut mem, true);
         if seed % 16 == 15 {
             word(&mut mem, shell::WORLD, 0);
         }
         let script = ShellScript::new(&mut r);
         let mxcsr = sh_mxcsr(&mut r);
         let why = format!("seed {seed}");
+        let motions = SH_MOTIONS as usize..(SH_MOTIONS + 0x1200) as usize;
+        let motions_before = mem.bytes[motions.clone()].to_vec();
+        // The first times of the three islands `sh_world` makes active.
+        let timers = |bytes: &[u8]| (0..3).map(|b| sh_word(bytes, SH_BODIES + 0x100 * b + 0x34)).collect::<Vec<_>>();
+        let timers_before = timers(&mem.bytes);
 
         let (model_log, model_mxcsr, mut model_bytes) = sh_model(mem.bytes.clone(), script.clone(), mxcsr);
         let (lifted_log, lifted_mxcsr) = sh_lifted(&mut code, &mut mem, script, mxcsr);
-        assert_eq!(model_log, lifted_log, "{why}: the calls, in order");
+        sh_same_calls(&model_log, &lifted_log, &why);
         assert_eq!(model_mxcsr, lifted_mxcsr, "{why}: MXCSR at the return");
+        stepped += usize::from(lifted_log.iter().any(|c| c.target == 0x0032_12c5));
+        moved += usize::from(mem.bytes[motions] != motions_before[..]);
+        tested += usize::from(timers(&mem.bytes) != timers_before);
         let dead = (STACK - 0x1000) as usize..(STACK + 0x10) as usize;
         model_bytes[dead.clone()].fill(0);
         mem.bytes[dead].fill(0);
@@ -6579,6 +6640,9 @@ fn havok_shell_matches_lifted() {
     // The pools hold entries in most seeds, so the check runs the level 3 path: a report, the
     // evictions, the teardowns and rebuilds, and the heap pool made again when a rebuild drops it.
     let reported = SH_REPORTS.with(|n| n.get());
+    // A world is present in 15 of 16 seeds; its three active islands hold up to two entities
+    // each, a fixed motion one time in four, and the deactivation flag is set half the time.
+    assert!(stepped > 400 && moved > 128 && tested > 128, "{stepped} steps, {moved} with motions stepped, {tested} with an island tested");
     assert!(merged > 16 && shape_queries > 64, "{merged} merged islands, {shape_queries} shape queries");
     assert!(reported > 128 && evicted > 128 && torn > 32 && remade > 8, "{reported} reports, {evicted} evictions, {torn} teardowns, {remade} heap pools remade");
     // A removal is one `vt[+0x0c]` query of the broadphase, made for an object of the world's removal
@@ -6767,6 +6831,7 @@ fn prime_bracket(code: &mut lifted::Original) {
     for pass in [0x002e_d7f0, 0x0031_75e0, 0x0031_73f0, 0x0031_7950, 0x0031_7c00, 0x0030_d870, 0x0030_d900, 0x002d_9160, 0x002d_91d0, 0x002d_8db0, 0x0037_2b50, 0x0037_2a80, 0x0030_d9a0, 0x0030_da30, 0x0031_7060, 0x0031_7100, 0x0031_63c0] {
         code.prime(pass);
     }
+    prime_motions(code);
 }
 
 /// What the model's side does for one call of the bracket: logs it as the lifted side's stub does,
@@ -6831,13 +6896,14 @@ fn havok_bracket_matches_lifted() {
         let mut r = Rng(0x001c_2b10_0000 + seed);
         let mut mem = base.clone();
         br_world(&mut r, &mut mem, false);
+        sh_motions(&mut Rng(0x0030_fef1_0000 + seed), &mut mem, false);
         let script = BracketScript::new(&mut r);
         let mxcsr = sh_mxcsr(&mut r);
         let why = format!("seed {seed}");
 
         let (model_log, model_mxcsr, mut model_bytes) = br_model(mem.bytes.clone(), script.clone(), mxcsr, seed);
         let (lifted_log, lifted_mxcsr) = br_lifted(&mut code, &mut mem, script, mxcsr);
-        assert_eq!(model_log, lifted_log, "{why}: the calls, in order");
+        sh_same_calls(&model_log, &lifted_log, &why);
         assert_eq!(model_mxcsr, lifted_mxcsr, "{why}: MXCSR at the return");
         let dead = (STACK - 0x1000) as usize..(STACK + 0x10) as usize;
         model_bytes[dead.clone()].fill(0);
@@ -7078,13 +7144,14 @@ fn havok_teardown_matches_lifted() {
         let mut r = Rng(0x001c_27a0_0000 + seed);
         let mut mem = base.clone();
         td_world(&mut r, &mut mem);
+        sh_motions(&mut Rng(0x0030_fef2_0000 + seed), &mut mem, false);
         let script = TeardownScript::new(&mut r);
         let mxcsr = sh_mxcsr(&mut r);
         let why = format!("seed {seed}");
 
         let (model_log, model_mxcsr, mut model_bytes) = td_model(mem.bytes.clone(), script.clone(), mxcsr);
         let (lifted_log, lifted_mxcsr) = td_lifted(&mut code, &mut mem, script, mxcsr);
-        assert_eq!(model_log, lifted_log, "{why}: the calls, in order");
+        sh_same_calls(&model_log, &lifted_log, &why);
         assert_eq!(model_mxcsr, lifted_mxcsr, "{why}: MXCSR at the return");
         let dead = (STACK - 0x1000) as usize..(STACK + 0x10) as usize;
         model_bytes[dead.clone()].fill(0);
