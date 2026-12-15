@@ -8,6 +8,7 @@
 //! (`game.play {mode: "launch", variant}`) and is given to a playlist
 //! entry, as `playlist.entry_variant` gives a script's.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
@@ -33,8 +34,8 @@ pub enum VariantsEdit {
     File(PathBuf),
     /// One setting.
     Set { id: SettingId, value: i32 },
-    /// Commit the number being typed in a setting's field
-    /// ([`VariantsPage::draft`]): Enter, Tab or a click elsewhere.
+    /// Commit the numbers being typed in settings' fields
+    /// ([`VariantsPage::drafts`]): Enter, Tab or a click elsewhere.
     Commit,
     Name(String),
     Undo,
@@ -92,11 +93,13 @@ pub struct VariantsPage {
     /// the entry's key: [`App::variants_target`] finds its row now, in the
     /// playlist file and playlist it was picked in.
     target: Option<Target>,
-    /// A number being typed in a setting's field, as typed: committed on
-    /// Enter, Tab or a click elsewhere, and before Save, Launch or Give to
-    /// entry ([`App::variants_flush`]). Text that is not a whole number
-    /// stays, with why, and blocks those.
-    pub draft: Option<(SettingId, String)>,
+    /// The numbers being typed in settings' fields, as typed, one per
+    /// setting: committed on Enter, Tab or a click elsewhere, and before
+    /// Save, Launch or Give to entry ([`App::variants_flush`]). Text the
+    /// setting cannot take ([`draft_problem`]) stays at its own field, with
+    /// why, until it is corrected or Escape puts back the value: typing in
+    /// another field never drops it, and it blocks those.
+    pub drafts: BTreeMap<SettingId, String>,
     /// The Start from a built-in variant dialog is up (`variants.picker`).
     pub builtin_picker: bool,
     /// The playlist entry dialog is up (`variants.picker`).
@@ -117,7 +120,7 @@ impl VariantsPage {
     /// number typed and not yet committed. A new variant nobody has
     /// changed has none.
     pub fn dirty(&self) -> bool {
-        self.editor.as_ref().is_some_and(|e| e.has_changes() || (e.current().is_some() && self.draft.is_some()))
+        self.editor.as_ref().is_some_and(|e| e.has_changes() || (e.current().is_some() && !self.drafts.is_empty()))
     }
 
     /// The game types a new variant can be of: keys and labels.
@@ -202,7 +205,7 @@ impl App {
     pub fn variants_apply_now(&mut self, edit: VariantsEdit) -> Result<(), String> {
         // A number half typed goes with the value it was typed over.
         if replaces(&edit) || matches!(edit, VariantsEdit::Undo | VariantsEdit::Redo | VariantsEdit::Revert) {
-            self.game_setup.variants.draft = None;
+            self.game_setup.variants.drafts.clear();
         }
         let done = match edit {
             VariantsEdit::Resolve(choice) => return self.variants_apply(VariantsEdit::Resolve(choice)),
@@ -348,19 +351,45 @@ impl App {
         Ok(path)
     }
 
-    /// Commit the number being typed ([`VariantsPage::draft`]) as the
-    /// setting's value. Refused, keeping the text, when it is not a whole
-    /// number or the game would not take it.
+    /// Commit every number being typed ([`VariantsPage::drafts`]) as its
+    /// setting's value. Each one the setting cannot take stays, with its
+    /// text, and the answer names every one of them; the rest commit.
     pub fn variants_flush(&mut self) -> Result<(), String> {
-        let Some((id, text)) = self.game_setup.variants.draft.clone() else { return Ok(()) };
+        let drafts = std::mem::take(&mut self.game_setup.variants.drafts);
+        let mut kept = BTreeMap::new();
+        let mut why = Vec::new();
+        for (id, text) in drafts {
+            if let Err(e) = self.variants_commit(id, &text) {
+                why.push(e);
+                kept.insert(id, text);
+            }
+        }
+        self.game_setup.variants.drafts = kept;
+        if why.is_empty() { Ok(()) } else { Err(why.join("; ")) }
+    }
+
+    /// One setting's typed text as its value, or why not.
+    fn variants_commit(&mut self, id: SettingId, text: &str) -> Result<(), String> {
         let e = self.variants_editor();
         let title = e.schema().settings.get(&id).map_or_else(|| format!("setting {}", id.0), |d| d.title.to_string());
-        let n: i32 = text.trim().parse().map_err(|_| format!("{title}: {:?} is not a whole number", text.trim()))?;
+        let n = draft_value(id, text).map_err(|why| format!("{title}: {why}"))?;
         if e.current().and_then(|v| v.get(id)) != Some(n) {
             e.set_setting(id, n).map_err(|why| format!("{title}: {why}"))?;
         }
-        self.game_setup.variants.draft = None;
         Ok(())
+    }
+
+    /// Drops the open variant's unsaved work, all of it: the typed numbers,
+    /// a waiting question and the edits since it was opened or saved. Every
+    /// discard (Close page's Discard and close, the exit's Discard, the
+    /// Pending edits list) runs this, so a discarded variant is clean.
+    pub fn variants_discard(&mut self) {
+        let page = &mut self.game_setup.variants;
+        page.drafts.clear();
+        page.pending = None;
+        if page.editor.as_ref().is_some_and(VariantEditor::has_changes) {
+            self.variants_editor().revert();
+        }
     }
 
     /// The playlist entry the variant is given to, as `(playlist, row)`
@@ -557,6 +586,48 @@ impl App {
         let page = &self.game_setup.variants;
         json!({"builtin": page.builtin_picker, "entry": page.entry_picker})
     }
+}
+
+/// The values setting `id`'s field in the record holds, `(low, high)`:
+/// `None` for a setting the record does not store or any whole number.
+pub fn setting_bounds(id: SettingId) -> Option<(i32, i32)> {
+    use variants::record::Kind;
+    match variants::record::field(id)?.kind {
+        Kind::Bit16(_) | Kind::Bit32(_) | Kind::Bool8 => Some((0, 1)),
+        Kind::U8 => Some((0, 255)),
+        Kind::I16 => Some((i16::MIN.into(), i16::MAX.into())),
+        Kind::I32 => None,
+    }
+}
+
+/// [`setting_bounds`] as the field shows it: `0 or 1`, `0 to 255`.
+pub fn bounds_text(id: SettingId) -> String {
+    match setting_bounds(id) {
+        Some((0, 1)) => "0 or 1".to_owned(),
+        Some((lo, hi)) => format!("{lo} to {hi}"),
+        None => "a whole number".to_owned(),
+    }
+}
+
+/// The value typed text gives setting `id`, or why it gives none: not a
+/// whole number, or outside what the setting holds.
+pub fn draft_value(id: SettingId, text: &str) -> Result<i32, String> {
+    let n: i32 = text.trim().parse().map_err(|_| format!("{:?} is not a whole number ({})", text.trim(), bounds_text(id)))?;
+    match setting_bounds(id) {
+        Some((lo, hi)) if !(lo..=hi).contains(&n) => Err(format!("{n} is not {}", bounds_text(id))),
+        _ => Ok(n),
+    }
+}
+
+/// Why typed text cannot be setting `id`'s value, as its field says it.
+pub fn draft_problem(id: SettingId, text: &str) -> Option<String> {
+    draft_value(id, text).err()
+}
+
+/// A setting no source names: the built-in model's `Setting <n>`. The
+/// form keeps these under Advanced.
+pub fn unidentified(id: SettingId, title: &str) -> bool {
+    title == format!("Setting {}", id.0)
 }
 
 /// A built-in's name without the trailing icon glyph the game's list draws.

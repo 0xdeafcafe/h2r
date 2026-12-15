@@ -17,7 +17,7 @@ use crate::app::game_setup::firefight::{self as ff, FirefightEdit, Supply, Suppl
 use crate::app::game_setup::siege::{self, Side, SiegeEdit};
 use crate::app::game_setup::skulls::{self as sk, Card, Listed, SkullsEdit, cards};
 use crate::app::game_setup::game_content::{Row, RowKind, SavedVariant};
-use crate::app::game_setup::game_variants::{Picker, Resolve, SaveAs, VariantsEdit, VariantsPage};
+use crate::app::game_setup::game_variants::{self, Picker, Resolve, SaveAs, VariantsEdit, VariantsPage};
 use crate::app::game_setup::{Check, MapMode, Saved, SetupAction};
 use crate::app::{Action, App};
 use crate::theme::{self, ButtonKind, ValueBar, icon};
@@ -1702,15 +1702,21 @@ pub fn variants_form(ui: &Ui, app: &mut App, new: Option<(&str, VariantsEdit)>, 
         return;
     }
     let script = app.variants_script();
-    let draft = app.game_setup.variants.draft.clone();
+    let drafts = app.game_setup.variants.drafts.clone();
     let mut typed: Option<(variants::record::SettingId, String)> = None;
     let mut commit = false;
-    variants_fields(ui, app, script, draft.as_ref(), &mut typed, &mut commit, actions);
-    // The number being typed is kept as typed (`VariantsPage::draft`), and
-    // committed on Enter, Tab or a click elsewhere; Save, Launch and Give
-    // to entry commit it first.
-    if let Some(t) = typed {
-        app.game_setup.variants.draft = Some(t);
+    let mut escaped = None;
+    variants_fields(ui, app, script, &drafts, &mut typed, &mut commit, &mut escaped, actions);
+    // A number being typed is kept as typed, one per setting
+    // (`VariantsPage::drafts`), and committed on Enter, Tab or a click
+    // elsewhere; Save, Launch and Give to entry commit them first. Text
+    // the setting cannot take stays at its field until corrected, or
+    // Escape puts back the value.
+    if let Some((id, text)) = typed {
+        app.game_setup.variants.drafts.insert(id, text);
+    }
+    if let Some(id) = escaped {
+        app.game_setup.variants.drafts.remove(&id);
     }
     if commit {
         edit_variants(actions, VariantsEdit::Commit);
@@ -1722,9 +1728,10 @@ fn variants_fields(
     ui: &Ui,
     app: &App,
     script: Option<(String, Option<String>)>,
-    draft: Option<&(variants::record::SettingId, String)>,
+    drafts: &std::collections::BTreeMap<variants::record::SettingId, String>,
     typed: &mut Option<(variants::record::SettingId, String)>,
     commit: &mut bool,
+    escaped: &mut Option<variants::record::SettingId>,
     actions: &mut Vec<Action>,
 ) {
     let Some(e) = app.game_setup.variants.editor() else { return };
@@ -1750,50 +1757,102 @@ fn variants_fields(
         }
     });
     let label_w = 230.0;
+    // Settings no source names (the built-in model's `Setting <n>`) are
+    // kept apart, under Advanced, with what each one holds.
+    let mut unnamed = Vec::new();
     for page in e.schema().pages_for(v.game_type()) {
+        let shown: Vec<_> = page
+            .settings
+            .iter()
+            .filter(|id| {
+                let named = e.schema().settings.get(id).is_some_and(|d| !game_variants::unidentified(**id, &d.title));
+                if !named {
+                    unnamed.push(**id);
+                }
+                named
+            })
+            .collect();
+        if shown.is_empty() {
+            continue;
+        }
         theme::section(ui, &page.title);
-        for id in &page.settings {
-            let (Some(def), Some(value)) = (e.schema().settings.get(id), v.get(*id)) else { continue };
-            ui.align_text_to_frame_padding();
-            ui.text(&def.title);
-            ui.same_line_with_pos(label_w);
-            let key = format!("variant-set-{}", id.0);
-            let choices: Vec<(i32, String)> = def.choices.iter().map(|c| (c.value, c.label.to_string())).collect();
-            if choices.is_empty() {
-                let held = draft.filter(|(d, _)| d == id).map(|(_, t)| t.as_str());
-                let mut text = held.map_or_else(|| value.to_string(), str::to_owned);
-                ui.set_next_item_width(120.0);
-                if ui.input_text(format!("##{key}"), &mut text).build() {
-                    *typed = Some((*id, text.clone()));
-                }
-                // Enter, Tab, a click elsewhere; Escape puts back the
-                // value it was typed over, which commits nothing.
-                if ui.is_item_deactivated_after_edit() {
-                    *commit = true;
-                }
-                if !def.help.is_empty() {
-                    ui.set_item_tooltip(controls::tooltip(&def.help));
-                }
-                if let Some(t) = held
-                    && t.trim().parse::<i32>().is_err()
-                {
-                    ui.same_line();
-                    ui.text_colored(theme::ERROR, "Not a whole number: Save waits for one");
-                }
-            } else if let Some((off, on)) = switch_values(&choices) {
-                let now = value == on;
-                if controls::switch(ui, if now { "On" } else { "Off" }, &key, now) {
-                    edit_variants(actions, VariantsEdit::Set { id: *id, value: if now { off } else { on } });
-                }
-                if !def.help.is_empty() {
-                    ui.set_item_tooltip(controls::tooltip(&def.help));
-                }
-            } else if let Some(_list) = controls::field_menu(ui, &e.value_text(*id, value), &key, &def.help) {
-                for c in &def.choices {
-                    if controls::option_row(ui, format!("{}##{key}-{}", c.label, c.value), c.value == value) {
-                        edit_variants(actions, VariantsEdit::Set { id: *id, value: c.value });
-                    }
-                }
+        for id in shown {
+            variant_setting(ui, e, v, *id, label_w, drafts, typed, commit, escaped, actions);
+        }
+    }
+    unnamed.retain(|id| v.get(*id).is_some());
+    if !unnamed.is_empty() {
+        theme::section(ui, "Advanced");
+        if theme::fold_count(ui, "Unidentified settings##variant-unnamed", unnamed.len(), false) {
+            ui.text_wrapped(
+                "No source names these yet: the record stores them, so they are kept as numbers. \
+                 Each field says the values it holds; a name needs the disc's setting definitions.",
+            );
+            for id in unnamed {
+                variant_setting(ui, e, v, id, label_w, drafts, typed, commit, escaped, actions);
+            }
+        }
+    }
+}
+
+/// One setting's row of the form: its title, then a switch, a menu of the
+/// values the game offers, or a number field that keeps its typed text
+/// (`VariantsPage::drafts`), says the values it holds and, while the text
+/// is not one of them, why, beside the field.
+#[allow(clippy::too_many_arguments)]
+fn variant_setting(
+    ui: &Ui,
+    e: &variants::VariantEditor,
+    v: &variants::GameVariant,
+    id: variants::record::SettingId,
+    label_w: f32,
+    drafts: &std::collections::BTreeMap<variants::record::SettingId, String>,
+    typed: &mut Option<(variants::record::SettingId, String)>,
+    commit: &mut bool,
+    escaped: &mut Option<variants::record::SettingId>,
+    actions: &mut Vec<Action>,
+) {
+    let id = &id;
+    let (Some(def), Some(value)) = (e.schema().settings.get(id), v.get(*id)) else { return };
+    ui.align_text_to_frame_padding();
+    ui.text(&def.title);
+    ui.same_line_with_pos(label_w);
+    let key = format!("variant-set-{}", id.0);
+    let choices: Vec<(i32, String)> = def.choices.iter().map(|c| (c.value, c.label.to_string())).collect();
+    if choices.is_empty() {
+        let held = drafts.get(id).map(String::as_str);
+        let mut text = held.map_or_else(|| value.to_string(), str::to_owned);
+        ui.set_next_item_width(120.0);
+        if ui.input_text(format!("##{key}"), &mut text).build() {
+            *typed = Some((*id, text.clone()));
+        }
+        // Escape puts back the value it was typed over, and drops
+        // the held text; Enter, Tab or a click elsewhere commits.
+        if ui.is_item_deactivated() && ui.is_key_pressed(dear_imgui_rs::Key::Escape) {
+            *escaped = Some(*id);
+        } else if ui.is_item_deactivated_after_edit() {
+            *commit = true;
+        }
+        if !def.help.is_empty() {
+            ui.set_item_tooltip(controls::tooltip(&def.help));
+        }
+        ui.same_line();
+        match held.and_then(|t| game_variants::draft_problem(*id, t)) {
+            Some(why) => ui.text_colored(theme::ERROR, format!("{why}: Save waits for a correction, Escape puts back {value}")),
+            None => ui.text_disabled(game_variants::bounds_text(*id)),
+        }
+    } else if let Some((off, on)) = switch_values(&choices) {
+        let now = value == on;
+        if controls::switch(ui, if now { "On" } else { "Off" }, &key, now) {
+            edit_variants(actions, VariantsEdit::Set { id: *id, value: if now { off } else { on } });
+        }
+        if !def.help.is_empty() {
+            ui.set_item_tooltip(controls::tooltip(&def.help));
+        }
+    } else if let Some(_list) = controls::field_menu(ui, &e.value_text(*id, value), &key, &def.help) {
+        for c in &def.choices {
+            if controls::option_row(ui, format!("{}##{key}-{}", c.label, c.value), c.value == value) {
+                edit_variants(actions, VariantsEdit::Set { id: *id, value: c.value });
             }
         }
     }
@@ -1822,7 +1881,8 @@ pub fn variants_inspector(ui: &Ui, app: &mut App, st: &mut GameSetupUi, actions:
         states::draw(ui, &crate::app::panel_state::State::empty("No game variant is open").quiet(), false);
         return;
     };
-    let changed = e.has_changes();
+    // A number typed and not yet committed is a change too: Revert drops it.
+    let changed = page.dirty();
     controls::action_group(ui, |row| {
         if row.button(&format!("{} Save###variants-save", icon::SAVE), ButtonKind::Primary) {
             send(actions, SetupAction::Save(Saved::Variants));

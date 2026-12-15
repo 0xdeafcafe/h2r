@@ -144,11 +144,25 @@ Slayer variant** (`ui::game_setup::NEW_VARIANT`; on the game type page's
 Variants lens it points at the list's own **New**); the inspector waits
 quietly, and an empty **Saved** group is a one-line note.
 
-A number field keeps what is typed (`VariantsPage::draft`) and commits it
-on Enter, Tab or a click elsewhere; Escape puts back the value. Save,
-**Save and launch** and **Give to entry** commit it first
-(`App::variants_flush`). Text that is not a whole number stays, says so,
-and blocks them.
+A number field keeps what is typed, one draft per setting
+(`VariantsPage::drafts`), and commits it on Enter, Tab or a click
+elsewhere; Escape puts back the value and drops the draft. Beside the
+field it says the values the setting holds (`0 or 1`, `0 to 255`, from
+the record's field, `game_variants::setting_bounds`). Save, **Save and
+launch** and **Give to entry** commit every draft first
+(`App::variants_flush`). Text that is not a whole number, or a number
+outside those values, stays at its own field with why, and blocks them
+until corrected: editing another setting never drops it. **Revert** is
+on while a draft is held.
+
+Without the disc's definitions, settings no source names (the built-in
+model's `Setting <n>`) sit under **Advanced > Unidentified settings**,
+folded, with a note that a name needs the disc's definitions.
+
+Every discard of a changed variant (Close page's **Discard and close**,
+the exit's **Discard**, the Pending edits list) runs
+`App::variants_discard`: the drafts, a waiting question and the edits go
+together, so a discarded variant is clean and no exit asks about it.
 
 The picked entry is held by its identity, not its row: each playlist
 entry has a key of its own (`EditRecord::key`), kept through moves, edits,

@@ -741,10 +741,10 @@ mod tests {
         let typed = if now > 1 { now - 1 } else { now + 1 };
         edit(&mut app, VariantsEdit::Name("Typed".into()));
         // What the field holds after typing, before Enter, Tab or a click.
-        app.game_setup.variants.draft = Some((id, format!("{typed}")));
+        app.game_setup.variants.drafts.insert(id, format!("{typed}"));
         assert!(app.game_setup.variants.dirty());
         let clicked = app.variants_save().unwrap();
-        assert!(app.game_setup.variants.draft.is_none());
+        assert!(app.game_setup.variants.drafts.is_empty());
         assert_eq!(app.variants_editor().current().unwrap().get(id), Some(typed));
         let read = |path: &std::path::Path| variants::portable::import(&std::fs::read_to_string(path).unwrap()).unwrap().0;
         assert_eq!(read(&clicked).get(id), Some(typed), "Save wrote what was typed");
@@ -752,16 +752,80 @@ mod tests {
         // Enter then Save: the same record.
         edit(&mut app, VariantsEdit::New(variants::GameType::Slayer));
         edit(&mut app, VariantsEdit::Name("Entered".into()));
-        app.game_setup.variants.draft = Some((id, format!("{typed}")));
+        app.game_setup.variants.drafts.insert(id, format!("{typed}"));
         edit(&mut app, VariantsEdit::Commit);
         let entered = app.variants_save().unwrap();
         assert_eq!(read(&entered).get(id), read(&clicked).get(id));
 
         // Not a number: Save refuses and the text stays.
-        app.game_setup.variants.draft = Some((id, "4x".into()));
+        app.game_setup.variants.drafts.insert(id, "4x".into());
         let why = app.variants_save().unwrap_err();
         assert!(why.contains("not a whole number"), "{why}");
-        assert_eq!(app.game_setup.variants.draft, Some((id, "4x".into())));
+        assert_eq!(app.game_setup.variants.drafts.get(&id).map(String::as_str), Some("4x"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The fallback model's flag settings 11 and 12, each a bit (0 or 1).
+    fn flag_settings(app: &mut crate::App) -> (variants::record::SettingId, variants::record::SettingId) {
+        use super::game_variants::setting_bounds;
+        let e = app.variants_editor();
+        let v = e.current().unwrap();
+        let mut ids = e
+            .schema()
+            .pages_for(v.game_type())
+            .iter()
+            .flat_map(|p| p.settings.clone())
+            .filter(|id| setting_bounds(*id) == Some((0, 1)) && v.get(*id).is_some() && e.schema().settings[id].choices.is_empty());
+        (ids.next().expect("a 0-or-1 number"), ids.next().expect("another"))
+    }
+
+    /// Blind review #10: `1a` left in one setting, then another setting
+    /// changed: the first keeps its text and its reason, and Save refuses
+    /// naming it until it is corrected. A value out of the setting's
+    /// range is refused at its field with the values it takes.
+    #[test]
+    fn a_correction_waits_at_its_own_field_while_another_is_edited() {
+        let (mut app, dir) = with_package("drafts");
+        app.variants_apply(VariantsEdit::New(variants::GameType::Slayer)).unwrap();
+        app.variants_apply(VariantsEdit::Name("Corrected".into())).unwrap();
+        let (a, b) = flag_settings(&mut app);
+        app.game_setup.variants.drafts.insert(a, "1a".into());
+        let _ = app.variants_apply(VariantsEdit::Commit);
+        let next = 1 - app.variants_editor().current().unwrap().get(b).unwrap();
+        app.game_setup.variants.drafts.insert(b, next.to_string());
+        let why = app.variants_apply(VariantsEdit::Commit).unwrap_err();
+        assert!(why.contains("not a whole number"), "{why}");
+        assert_eq!(app.variants_editor().current().unwrap().get(b), Some(next), "the other setting committed");
+        assert_eq!(app.game_setup.variants.drafts.get(&a).map(String::as_str), Some("1a"), "the correction still waits");
+        assert!(app.variants_save().is_err(), "Save waits for it");
+        app.game_setup.variants.drafts.insert(a, "10".into());
+        let why = app.variants_save().unwrap_err();
+        assert!(why.contains("10 is not 0 or 1"), "{why}");
+        app.game_setup.variants.drafts.insert(a, "0".into());
+        app.variants_save().unwrap();
+        assert!(app.game_setup.variants.drafts.is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Blind review #9: a changed variant with a typed number left in a
+    /// field, its tab closed with Discard and close: nothing is unsaved,
+    /// so the exit has no row for it and the next New asks nothing.
+    #[test]
+    fn discard_and_close_leaves_no_hidden_variant() {
+        use crate::app::Doc;
+        let (mut app, dir) = with_package("discard");
+        app.open_page("game-variants").unwrap();
+        app.variants_apply(VariantsEdit::New(variants::GameType::Slayer)).unwrap();
+        let (a, _) = flag_settings(&mut app);
+        app.variants_apply(VariantsEdit::Name("Gone".into())).unwrap();
+        app.game_setup.variants.drafts.insert(a, "1a".into());
+        assert!(app.game_setup.variants.dirty());
+        app.discard_doc_edits(Doc::GameVariants);
+        assert!(!app.game_setup.variants.dirty(), "the typed number went too");
+        assert!(app.game_setup.variants.drafts.is_empty());
+        assert!(app.unsaved_drafts().is_empty(), "the exit asks about nothing: {:?}", app.unsaved_drafts());
+        app.variants_apply(VariantsEdit::New(variants::GameType::Slayer)).unwrap();
+        assert!(app.game_setup.variants.pending.is_none(), "New asks nothing");
         let _ = std::fs::remove_dir_all(dir);
     }
 

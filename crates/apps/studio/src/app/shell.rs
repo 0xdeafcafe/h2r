@@ -750,16 +750,14 @@ impl App {
                 }
                 None => setup.campaign = Default::default(),
             },
-            Doc::GameVariants => {
-                self.variants_editor().revert();
-            }
+            // The typed numbers and a waiting question go too: the closed
+            // tab leaves nothing unsaved behind.
+            Doc::GameVariants => self.variants_discard(),
             Doc::Rules => {
                 if self.rules.dirty() {
                     self.rules.revert();
                 }
-                if self.game_setup.variants.dirty() {
-                    self.variants_editor().revert();
-                }
+                self.variants_discard();
             }
             _ => {}
         }

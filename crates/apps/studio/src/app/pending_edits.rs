@@ -727,11 +727,7 @@ impl App {
                     self.rules.revert();
                 }
             }
-            PendingEdit::Draft(Draft { item: Item::GameVariant { .. }, .. }) => {
-                if self.game_setup.variants.dirty() {
-                    self.variants_editor().revert();
-                }
-            }
+            PendingEdit::Draft(Draft { item: Item::GameVariant { .. }, .. }) => self.variants_discard(),
             PendingEdit::Draft(Draft { item: Item::Cinematic { name, .. }, .. }) => {
                 self.cinematic_drop_draft(name);
             }
