@@ -433,10 +433,8 @@ Each guide gives its implementation status. Dated notes record tests and measure
 
 | Topic | Guides and notes |
 |---|---|
-| The game's containers | [Containers](games/campaign-evolved/containers.md) · [Level survey](games/campaign-evolved/notes/2026-12-15-level-survey.md) · [E10 content evidence](games/campaign-evolved/notes/2026-12-15-e10-content-evidence.md) |
-| Studio's read-only level view | [Level sources](games/campaign-evolved/view.md) |
-| Import E10 | [Tag store and campaign level](games/campaign-evolved/import.md) · [Scenario preview evidence](games/campaign-evolved/notes/2026-12-15-e10-scenario-preview.md) |
-| Structure geometry | [Geometry](games/campaign-evolved/geometry.md) · [Evidence](games/campaign-evolved/notes/2026-12-15-geometry-evidence.md) |
+| The game's containers | [Containers](games/campaign-evolved/containers.md) · [Level survey](games/campaign-evolved/notes/2026-12-15-level-survey.md) · [E10 content evidence](games/campaign-evolved/notes/2026-12-15-e10-content-evidence.md) · [Level sources](games/campaign-evolved/view.md) |
+| Import E10 | [Tag store and campaign level](games/campaign-evolved/import.md) · [Scenario preview evidence](games/campaign-evolved/notes/2026-12-15-e10-scenario-preview.md) · [Geometry](games/campaign-evolved/geometry.md) · [Geometry evidence](games/campaign-evolved/notes/2026-12-15-geometry-evidence.md) |
 | Tag payloads | [Typed tags](games/campaign-evolved/tags.md) · [E10 tag evidence](games/campaign-evolved/notes/2026-12-15-tag-payload-evidence.md) |
 
 ## Halo 1 in Halo 2

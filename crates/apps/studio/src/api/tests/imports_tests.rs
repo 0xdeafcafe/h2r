@@ -35,9 +35,9 @@ fn ready(t: &Temp) -> (App, Api) {
 fn imports_lists_and_selects_registered_evolved_store() {
     let t = Temp::new("imports-evolved");
     let (mut app, mut api) = ready(&t);
-    let levels = ::content::store::tags_root(&t.path("data")).join("evolved/levels");
+    let levels = ::content::store::tags_root(&t.path("data")).join("campaign-evolved/levels");
     std::fs::create_dir_all(&levels).unwrap();
-    std::fs::write(levels.join("e10.toml"), "stem = \"e10\"\nkind = \"campaign\"\nsource = \"disc\"\nsandbox = \"halo2\"\nscenario = \"scnr:evolved\\\\levels\\\\e10\"\n").unwrap();
+    std::fs::write(levels.join("e10.toml"), "stem = \"e10\"\nkind = \"campaign\"\nsource = \"disc\"\nsandbox = \"halo2\"\nscenario = \"scnr:campaign-evolved\\\\levels\\\\e10\"\n").unwrap();
     let list = call(&mut api, &mut app, m::IMPORTS_LIST, json!({"game":"campaign-evolved", "refresh":true}));
     assert_eq!(list["games"][0]["maps"][0]["map"], "e10");
     assert_eq!(list["games"][0]["maps"][0]["state"], "converted");
@@ -237,7 +237,7 @@ fn imports_view_evolved_tab_has_no_conversion_log() {
     let v = call(&mut api, &mut app, m::IMPORTS_VIEW, json!({"game":"campaign-evolved"}));
     assert_eq!(v["game"], "campaign-evolved");
     assert_eq!(code_of(api.call(&mut app, m::IMPORTS_VIEW, json!({"log":true}))), code::REFUSED);
-    let v = call(&mut api, &mut app, m::IMPORTS_VIEW, json!({}));
-    assert_eq!(code_of(api.call(&mut app, m::IMPORTS_VIEW, json!({"map":"alpha"}))), code::REFUSED);
+    let v = call(&mut api, &mut app, m::IMPORTS_VIEW, json!({"map":"e10"}));
     assert_eq!(v["game"], "campaign-evolved");
+    assert_eq!(v["map"], "e10");
 }

@@ -156,12 +156,29 @@ element:
 `h1_convert::shad::radiosity_emission` reads it for every shader that goes
 through `shad::bindings` (no list of maps), and `Library::record_on_stem`
 writes it (`write_emission`); the postprocess the draw reads is unchanged.
-The probe volume traces those surfaces as glowing materials, so their light
-is occluded by the level's geometry; it has grids only in clusters under
-openness 0.8, so a lamp in an open cluster lights through the glow
-lights alone, which compact patches cast (unshadowed spheres of at most 6 units; [dynamic-cluster-light.md](lighting/dynamic-cluster-light.md),
-"Probe volume"; [glow-lights.md](lighting/glow-lights.md)). Test:
-`h1_convert::shad::tests::a_radiosity_emitter_converts_to_the_shads_lightmap_emission`.
+
+Halo 1's lamps are mostly transparent strips: on the multiplayer maps
+every emitter is a `sotr` over `lights small strips` or the like, and
+Hang 'Em High has one, `levels\test\hangemhigh\shaders\hangemhigh blue
+light` (power 100, colour 0.604 0.800 0.894). The campaign adds `senv`
+panels (a10's `flourescent`, 80). `cargo xtask probe h1-emitters [map]`
+lists them off the disc.
+
+The probe volume traces the opaque structure and
+the transparent parts with an explicit `lightmap_emission`
+(`gi_volume::glowing_transparents`), so a lamp strip lights the probes and
+its light is occluded by the level's geometry. The volume has grids only in
+clusters under openness 0.8, so a lamp in an open cluster lights through
+the glow lights alone, which compact patches cast (unshadowed spheres of
+at most 6 units; [dynamic-cluster-light.md](lighting/dynamic-cluster-light.md),
+"Probe volume"; [glow-lights.md](lighting/glow-lights.md)). Every other
+shader writes `lightmap_emission` 0, an additive one too (retail's
+`one_add_illum` instances hold 1): it glows on screen and lights no probe.
+
+Tests: `h1_convert::shad::tests::a_radiosity_emitter_converts_to_the_shads_lightmap_emission`;
+on the disc `shad_rebuild::hangemhighs_blue_light_carries_its_radiosity_emission`
+and `store::hangemhighs_lamp_shad_is_stored_with_its_emission`;
+`native_render::level_world::gi_volume::tests::a_glowing_transparent_strip_is_traced_and_plain_glass_is_not`.
 The 0.5 is **S**: how Halo 1's bake scaled power into its pages is not read.
 Glass (`program::glass::clear_instance`) and the as-is groups (`spla`) carry
 no emitter.
