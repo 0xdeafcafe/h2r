@@ -3747,6 +3747,10 @@ points! { ALL;
     OBJECT_UNPARENT @ 0x000b_9a90: [fn(object: ebx) ret 0]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
     /// A child attaches to a parent (`eax` and `a` as `13c5a0` passes them).
     OBJECT_ATTACH @ 0x000b_8ee0: [fn(marker: eax, parent: stack 0, a: stack 1, child: stack 2) ret 12]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// The aim assist's candidate walk: the objects in the clusters a cone from `cluster` reaches and the players' root parents, each passed to `AIM_TARGET_CANDIDATE`; the candidate count.
+    AIM_TARGET_CANDIDATES @ 0x001a_54a0: [fn(params: stack 0, cluster: stack 1, point: stack 2, direction: stack 3, a: stack 4, candidates: stack 5, b: stack 6) -> eax ret 28]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// One object of the candidate walk: the candidate count after it.
+    AIM_TARGET_CANDIDATE @ 0x001a_56c0: [fn(params: stack 0, object: stack 1, point: stack 2, direction: stack 3, range: stack 4, width: stack 5, scale: stack 6, a: stack 7, candidates: stack 8, count: stack 9, b: stack 10) -> eax ret 44]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
 }
 
 /// The point at `base`, if the table names one.

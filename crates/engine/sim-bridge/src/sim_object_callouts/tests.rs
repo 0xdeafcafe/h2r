@@ -1,4 +1,4 @@
-//! The nine typed entries against their lifted bodies (`crate::lifted_diff`;
+//! The ten typed entries against their lifted bodies (`crate::lifted_diff`;
 //! needs `H2_XBE`, else each differential passes without running), over
 //! seeded worlds. Every guest callee is a stub on both sides, the type
 //! slots and the collector's passes at addresses the world's tables name;
@@ -142,6 +142,8 @@ fn retail_esp(target: u32) -> u32 {
         mark_walks::MARKER_TRANSFORMS => STACK - mark_walks::MARKER_CHILDREN_FRAME - 0xc - 4,
         mark_walks::DETACH => STACK - mark_walks::MARKER_CHILDREN_LOOP_FRAME - 4,
         mark_walks::ATTACH => STACK - mark_walks::MARKER_CHILDREN_LOOP_FRAME - 0xc - 4,
+        mark_walks::CONE_FLOOD => AIM_S - 0x10 - 0x1c - 4,
+        mark_walks::AIM_CANDIDATE => AIM_S - 0x10 - 0x2c - 4,
         t => panic!("no retail ESP for {t:#x}"),
     }
 }
@@ -700,4 +702,96 @@ fn the_typed_marker_children_matches_13c5a0() {
         }] += 1;
     }
     assert!(reached.iter().all(|&n| n > 100), "the cases reach every path ({reached:?})");
+}
+
+/// `1a54a0`'s params, players array and its rows and bitmap.
+const AIM_PARAMS: u32 = 0x0060_d000;
+const PLAYERS_AT: u32 = 0x0060_d100;
+const PLAYER_ROWS: u32 = 0x0060_d200;
+const PLAYER_BITS: u32 = 0x0060_d400;
+const PLAYER_ROW: u32 = 0x30;
+/// `1a54a0`'s `S`: the clusters at `+10`, the objects at `+410`.
+const AIM_S: u32 = STACK - mark_walks::AIM_CANDIDATES_FRAME;
+
+#[test]
+fn the_typed_aim_candidates_matches_1a54a0() {
+    let mut r = Rng::new(0x001a_54a0);
+    // Closed (range or angle not above zero), nothing listed, a walk to
+    // the end, a walk the count ends.
+    let mut reached = [0usize; 4];
+    for case_no in 0..1500 {
+        let mut w = world();
+        let generation = r.next();
+        put(&mut w, VISIT_ACTIVE, r.next());
+        put(&mut w, VISIT_ACTIVE + 4, generation);
+        for slot in 0..8 {
+            let marked = if r.next() % 5 == 0 { generation.wrapping_add(1) } else { r.next() };
+            put(&mut w, VISIT_MARKS + 4 * slot, marked);
+            // A parent below the slot, so every chain ends.
+            let parent = if slot > 0 && r.next() % 3 == 0 { handle(r.next() % slot) } else { NONE };
+            put(&mut w, body(slot) + 0x14, parent);
+        }
+        let floats = [0, 0x8000_0000, 0x3f80_0000, 0x4000_0000, 0xbf80_0000, 0x7fc0_0000, 0x3e80_0000, 0x4120_0000, 0x3fc9_0fdb];
+        // Now and then every float zero, negative or NaN: closed.
+        let closed = r.next() % 6 == 0;
+        for k in 0..8 {
+            let v = if closed {
+                r.pick(&[0, 0x8000_0000, 0xbf80_0000, 0x7fc0_0000])
+            } else if r.next() % 3 == 0 { r.pick(&floats) } else { r.pick(&[0x3f80_0000, 0x3e80_0000, 0x4120_0000, 0x3fc9_0fdb]) };
+            put(&mut w, AIM_PARAMS + 4 * k, v);
+        }
+        cluster_list(&mut w, &mut r, mark_walks::HEADS_COLLIDEABLE, HEADS_A, mark_walks::LIST_COLLIDEABLE, ARRAY_A);
+        cluster_list(&mut w, &mut r, mark_walks::HEADS_OTHER, HEADS_B, mark_walks::LIST_OTHER, ARRAY_B);
+        // The players: up to four rows, each a unit or none.
+        put(&mut w, guest_layout::global::PLAYERS.base, PLAYERS_AT);
+        put(&mut w, PLAYERS_AT + 0x24, PLAYER_ROW);
+        put(&mut w, PLAYERS_AT + 0x44, PLAYER_ROWS);
+        put(&mut w, PLAYERS_AT + 0x38, r.pick(&[0, 1, 2, 4, 4]));
+        put(&mut w, PLAYERS_AT + 0x48, PLAYER_BITS);
+        put(&mut w, PLAYER_BITS, r.next() & 0xf);
+        for row in 0..4 {
+            put(&mut w, PLAYER_ROWS + row * PLAYER_ROW + 0x2c, if r.next() % 4 == 0 { NONE } else { handle(r.next() % 8) });
+        }
+        w.push((AIM_S, vec![0; 0x20]));
+        junk(&mut w, AIM_S + 0x410, 0x40, &mut r);
+        junk(&mut w, STACK - 8, 8, &mut r);
+        let pair = |r: &mut Rng| r.pick(&[0, 1, 2, 3]) | (r.pick(&[0, 1, 2, 3]) << 16);
+        let flooded = r.pick(&[0, 1, 2, 3, 4, 0x8000, 0x0001_0002]);
+        let answers = leak((0..8).map(|_| Answer { eax: r.pick(&[0, 1, 5, 0x3f, 0x40, 0x41, NONE]), effect: None }).collect());
+        let stubs = [
+            Stub { effect: Some((AIM_S + 0x10, pair(&mut r))), second: Some((AIM_S + 0x14, pair(&mut r))), ..Stub::new(mark_walks::CONE_FLOOD, 7, 28, flooded) },
+            Stub { script: answers, ..Stub::new(mark_walks::AIM_CANDIDATE, 11, 44, 0) },
+        ];
+        let stack = [AIM_PARAMS, r.pick(&[3, 0xffff, 0x0001_0005]), r.next(), r.next(), r.next(), r.next(), r.next()];
+        let case = Case {
+            point: points::AIM_TARGET_CANDIDATES.base,
+            writes: &w,
+            regs: Regs { ecx: r.next(), ..regs() },
+            stack: &stack,
+            stubs: &stubs,
+            watch: &[
+                (VISIT_MARKS, 0x20),
+                (VISIT_ACTIVE, 8),
+                (STACK - 8, 8),
+                (STACK + 4, 28),
+                (AIM_S, 0x18),
+                (AIM_S + 0x410, 0x40),
+            ],
+        };
+        let name = format!("1a54a0 case {case_no}");
+        let (ret, calls) = typed(&name, &case, &aim_candidates_fn);
+        check_balanced(&name, &case, &aim_candidates_fn, u32::MAX);
+        let walked = calls.iter().filter(|c| c.target == mark_walks::AIM_CANDIDATE).count();
+        reached[match (calls.is_empty(), walked) {
+            (true, _) => 0,
+            (false, 0) => 1,
+            _ if ret.eax as i32 >= 0x40 => 3,
+            _ => 2,
+        }] += 1;
+    }
+    assert!(reached.iter().all(|&n| n > 50), "the cases reach every path ({reached:?})");
+}
+
+fn aim_candidates_fn(cx: Cx) -> EntryFuture {
+    Box::pin(aim_candidates_entry(cx))
 }

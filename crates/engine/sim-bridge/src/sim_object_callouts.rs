@@ -15,9 +15,10 @@
 //! | `bb430` (`OBJECT_CLUSTER_OBJECTS`) | stack: lists, count, clusters, capacity, out; `ret 14` | `ax` | `mark_walks::cluster_objects` | none |
 //! | `bec70` (`OBJECT_MARK`) | `eax` object; `ret` | `al` | `mark_walks::mark_object` | none |
 //! | `13c5a0` (`OBJECT_MARKER_CHILDREN`) | `esi` object, `eax` name, stack: a, b; `ret 8` | `eax` | `mark_walks::marker_children` | `b8d30`, `b9a90`, `b8ee0` |
+//! | `1a54a0` (`AIM_TARGET_CANDIDATES`) | stack: params, cluster, point, direction, a, candidates, b; `ret 1c` | `eax` | `mark_walks::aim_candidates` | `14a6d0`, `1a56c0` |
 //!
 //! `collect` runs `collect_gate` as Rust; both read `sim_objects::limits::LIMITS`.
-//! The marks readers (`bb050` and the last three) take each object's
+//! The marks readers (`bb050` and the last four) take each object's
 //! mark from `sim_objects::marks::current()` (docs/engine/sim-objects/object-update.md,
 //! "Visit marks").
 //!
@@ -44,7 +45,7 @@ mod tests;
 pub const LABEL: &str = "walk callouts: typed";
 
 /// The points whose lifted bodies these replace.
-pub const REPLACED: [&points::Point; 9] = [
+pub const REPLACED: [&points::Point; 10] = [
     &points::OBJECT_REPLICATED_TRANSFORM,
     &points::OBJECT_TYPE_NEW,
     &points::WEAPONS_DEFERRED_FIRE,
@@ -54,6 +55,7 @@ pub const REPLACED: [&points::Point; 9] = [
     &points::OBJECT_CLUSTER_OBJECTS,
     &points::OBJECT_MARK,
     &points::OBJECT_MARKER_CHILDREN,
+    &points::AIM_TARGET_CANDIDATES,
 ];
 
 /// The fixed guest functions the kernels call.
@@ -192,7 +194,16 @@ pub async fn marker_children_entry(cx: Cx) -> EntryResult {
     Ok(Ret::new(eax, 8))
 }
 
-/// The nine run no guest body.
+/// `1a54a0 (params, cluster, point, direction, a, candidates, b) -> eax`;
+/// `ret 1c`.
+pub async fn aim_candidates_entry(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let mut host = Host::new(&cx);
+    let eax = mark_walks::aim_candidates(&mut host, &marks::current(), e.esp, e.ecx).await;
+    Ok(Ret::new(eax, 28))
+}
+
+/// The ten run no guest body.
 fn install(b: &mut Builder) {
     b.raw()
         .implement_async(&points::OBJECT_REPLICATED_TRANSFORM, LABEL, |cx| -> EntryFuture { Box::pin(replicated_transform_entry(cx)) })
@@ -206,5 +217,8 @@ fn install(b: &mut Builder) {
     b.raw().implement_async(&points::OBJECT_MARK, LABEL, |cx| -> EntryFuture { Box::pin(mark_object_entry(cx)) }).replaces_guest();
     b.raw()
         .implement_async(&points::OBJECT_MARKER_CHILDREN, LABEL, |cx| -> EntryFuture { Box::pin(marker_children_entry(cx)) })
+        .replaces_guest();
+    b.raw()
+        .implement_async(&points::AIM_TARGET_CANDIDATES, LABEL, |cx| -> EntryFuture { Box::pin(aim_candidates_entry(cx)) })
         .replaces_guest();
 }
