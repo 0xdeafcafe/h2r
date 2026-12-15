@@ -358,6 +358,7 @@ fn prt_entries_match_the_lifted_original() {
         .unwrap_or_else(|_| vec![1, 7, 99]);
     let mut seen: BTreeMap<String, u32> = BTreeMap::new();
     for &seed in &seeds {
+        let started = std::time::Instant::now();
         for n in 0..160 {
             let mut a = case(&image.ram, seed, n);
             let mut b = FlatMemory { base: a.mem.base, bytes: a.mem.bytes.clone() };
@@ -380,7 +381,13 @@ fn prt_entries_match_the_lifted_original() {
             let (lo, hi) = (STACK_LO as usize, STACK_TOP as usize);
             a.mem.bytes[lo..hi].fill(0);
             b.bytes[lo..hi].fill(0);
-            if let Some(i) = a.mem.bytes.iter().zip(&b.bytes).position(|(x, y)| x != y) {
+            // Slice equality is one memcmp; the byte search runs only on a
+            // difference (64 MiB a case is too slow element by element).
+            if a.mem.bytes != b.bytes {
+                let i = a.mem.bytes.chunks(4096).zip(b.bytes.chunks(4096)).position(|(x, y)| x != y).map_or(0, |c| {
+                    let (x, y) = (&a.mem.bytes[c * 4096..], &b.bytes[c * 4096..]);
+                    c * 4096 + x.iter().zip(y).position(|(p, q)| p != q).unwrap_or(0)
+                });
                 let at = (i & !3) as u32;
                 panic!(
                     "seed {seed} case {n}: memory differs first at {i:#x}: word {:#010x} (original) vs {:#010x} (port); {:?}",
@@ -400,6 +407,7 @@ fn prt_entries_match_the_lifted_original() {
             };
             *seen.entry(key.into()).or_default() += 1;
         }
+        eprintln!("prt entries: seed {seed} equal in {:.1} s", started.elapsed().as_secs_f64());
     }
     eprintln!("prt entries: all equal; {seen:#?}");
     for k in ["pool full", "added, fixed coefficients", "added, probes", "added, one probe or none", "added, unlit", "not added"] {
