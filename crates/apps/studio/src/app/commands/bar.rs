@@ -214,6 +214,10 @@ fn add_rendered_bsps(app: &App, add: &mut impl FnMut(BarEntry, i32)) {
 
 fn add_shell(app: &App, add: &mut impl FnMut(BarEntry, i32)) {
     for panel in super::panels::PANELS {
+        // Playlists are a Live admin's: no row for anyone else.
+        if panel.playlists() && !app.live_account.is_admin() {
+            continue;
+        }
         // An editor opens on its main panel. Keep the View editor names
         // searchable without showing a second destination for the same panel.
         let detail = match panel.id {

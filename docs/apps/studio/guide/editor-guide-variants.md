@@ -269,8 +269,10 @@ This only matters if you run a Live server (see
 from your computer: you publish it to your server. So the tool is for
 Live admins: sign in to Live as an admin account in the bar's **Live**
 menu, and the menu shows **Playlists...**. Signed out, or signed in as an
-account that isn't an admin, there is no such row, and agents get
-`not_admin` from every `playlist.*` call.
+account that isn't an admin, there is no such row and no
+`Open editor: Playlists` in the command bar, `--hopper` opens nothing,
+and agents get `not_admin` from every `playlist.*` call and from opening
+the page.
 
 ### Open a file
 

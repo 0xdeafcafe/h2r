@@ -436,12 +436,20 @@ fn main() -> Result<()> {
     if let Some(on) = args.overlay {
         app.dispatch(Action::SetOverlay(on));
     }
-    match args.hopper.as_deref() {
+    // The Playlists tool is a Live admin's: `--hopper` and `--tool
+    // playlists` say so and open nothing for anyone else.
+    let playlists = args.hopper.is_some() || args.tool == Some(ToolKind::Playlists);
+    let refused = if playlists { app.playlists_refusal() } else { None };
+    if let Some(why) = refused {
+        eprintln!("h2studio: {why}");
+        app.error(why);
+    }
+    match args.hopper.as_deref().filter(|_| refused.is_none()) {
         Some("default") => app.dispatch(Action::NewDefaultHopper),
         Some(path) => app.dispatch(Action::OpenHopper(path.into())),
         None => {}
     }
-    if let Some(tool) = args.tool {
+    if let Some(tool) = args.tool.filter(|_| refused.is_none() || args.tool != Some(ToolKind::Playlists)) {
         app.dispatch(Action::SetTool(tool));
     }
     if let Some(pick) = &args.ui_screen {

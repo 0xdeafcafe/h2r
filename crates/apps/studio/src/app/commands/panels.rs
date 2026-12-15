@@ -55,7 +55,15 @@ impl Panel {
         LevelTab::ALL.iter().copied().find(|tab| tab.id() == self.id)
     }
 
+    /// One of the Playlists tool's panels: a Live admin's alone.
+    pub fn playlists(&self) -> bool {
+        matches!(self.at, Location::Editor(Surface::Playlists))
+    }
+
     pub fn available(&self, app: &App) -> bool {
+        if self.playlists() && !app.live_account.is_admin() {
+            return false;
+        }
         if self.level_tab().is_some() {
             return app.level_tab().is_some();
         }

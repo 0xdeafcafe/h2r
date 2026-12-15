@@ -553,6 +553,10 @@ pub(crate) fn palette_with(app: &App, query: &str, assets: &Palette) -> Palette 
     // The editors and windows the View menu opens, so every one is found
     // by name (docs/apps/studio/studio-flow.md, "One way in").
     for (surface, name) in Surface::EDITORS {
+        // Playlists are a Live admin's: no row for anyone else.
+        if surface == Surface::Playlists && !app.live_account.is_admin() {
+            continue;
+        }
         let label = format!("Open editor: {name}");
         // The scenario's editor is still found by "map".
         let detail = if surface == Surface::Scene { OPEN_SCENE_DETAIL } else { OPEN_DETAIL };

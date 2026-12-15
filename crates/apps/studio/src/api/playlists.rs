@@ -44,7 +44,7 @@ fn entries(app: &App, i: usize) -> usize {
 
 /// The refusal of a `playlist.*` call by an account that is not a Live
 /// admin, or by no account.
-fn not_admin(method: &str) -> RpcError {
+pub(crate) fn not_admin(method: &str) -> RpcError {
     let mut e = err(
         code::REFUSED,
         format!("{method} is a Live admin's: sign in to Live as an admin (the Live menu)"),

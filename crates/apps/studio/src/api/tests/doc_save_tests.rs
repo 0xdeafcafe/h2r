@@ -16,6 +16,8 @@ fn rules_and_playlist_save_only_in_the_chosen_package() {
     call(&mut api, &mut app, m::RULES_OPEN, json!({"path": script}));
     let playlist = t.path("multiplayer_hopper.dat");
     let playlist_before = std::fs::read(&playlist).unwrap();
+    // Playlists are a Live admin's.
+    app.live_account = crate::app::live_account::tests::admin();
     call(&mut api, &mut app, m::DOC_OPEN, json!({"playlists": playlist}));
 
     for (doc, word) in [(Doc::Rules, "rules"), (Doc::Playlists, "playlists")] {

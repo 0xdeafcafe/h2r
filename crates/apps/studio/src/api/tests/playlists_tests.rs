@@ -12,12 +12,16 @@ const ALL: [&str; 5] = [
     m::PLAYLIST_ENTRY_VARIANT,
 ];
 
+/// An app with a playlist file open, opened as an admin and then signed
+/// out.
 fn with_playlists(name: &str) -> (Temp, App, Api) {
     let t = Temp::new(name);
     let mut app = app(&t);
     let mut api = Api::new();
     let hop = t.path("multiplayer_hopper.dat").display().to_string();
+    app.live_account = admin();
     call(&mut api, &mut app, m::DOC_OPEN, json!({"playlists": hop}));
+    app.live_account = account().0;
     (t, app, api)
 }
 
@@ -69,4 +73,40 @@ fn params(method: &str) -> Value {
         m::PLAYLIST_ENTRY_VARIANT => json!({"playlist": 0, "entry": 0, "script": "open"}),
         _ => json!({"playlist": 0}),
     }
+}
+
+/// Every other way into Playlists refuses or hides for an account that is
+/// not a Live admin: `doc.open`, `shell.open`, `shell.panel`, the
+/// palette's and the command bar's rows and the page route. (`--hopper`
+/// and `--tool playlists` ask the same, in `main.rs`.)
+#[test]
+fn every_way_into_playlists_asks_for_a_live_admin() {
+    let t = Temp::new("playlists-routes");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let hop = t.path("multiplayer_hopper.dat").display().to_string();
+    for (method, params) in [
+        (m::DOC_OPEN, json!({"playlists": hop})),
+        (m::DOC_OPEN, json!({"playlists": "default"})),
+        (m::SHELL_OPEN, json!({"page": "playlists"})),
+        (m::SHELL_PANEL, json!({"panel": "playlists-list"})),
+    ] {
+        assert_not_admin(api.call(&mut app, method, params), method);
+    }
+    assert!(!app.hoppers.is_open());
+    let palette = crate::app::commands::palette(&app, "playlists");
+    assert!(!palette.entries.iter().any(|e| e.label == "Open editor: Playlists"), "the palette hides the editor");
+    let bar = call(&mut api, &mut app, m::COMMAND_LIST, json!({"query": "playlist"}));
+    let ids: Vec<&str> = bar["entries"].as_array().unwrap().iter().filter_map(|e| e["id"].as_str()).collect();
+    assert!(!ids.iter().any(|id| id.starts_with("panel:playlists")), "the command bar hides its panels: {ids:?}");
+    // The page route (a link, the menu's row) asks too.
+    app.dispatch(Action::OpenPage("playlists".into()));
+    assert!(!app.tabs().iter().any(|t| t.doc == crate::app::Doc::Playlists));
+    // An admin gets every one of them.
+    app.live_account = admin();
+    let palette = crate::app::commands::palette(&app, "playlists");
+    assert!(palette.entries.iter().any(|e| e.label == "Open editor: Playlists"));
+    call(&mut api, &mut app, m::DOC_OPEN, json!({"playlists": "default"}));
+    assert!(app.hoppers.is_open());
+    call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "playlists"}));
 }

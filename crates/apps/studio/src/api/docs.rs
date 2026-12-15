@@ -339,6 +339,10 @@ fn open(app: &mut App, p: &P) -> Reply {
             )
         }
         "playlists" => {
+            // The Playlists tool is a Live admin's.
+            if app.playlists_refusal().is_some() {
+                return Err(super::playlists::not_admin(m::DOC_OPEN));
+            }
             let action = match p.str("playlists")? {
                 "default" => Action::NewDefaultHopper,
                 "blank" => Action::NewHopper,
