@@ -387,6 +387,7 @@ main menu (`phase` `menu`) is handled at the status poll that shows it
 | It had been in its level (a round that ended, a test that finished) | starts the live view of the open map again, held (`App::world_live_restart`; only a live view the owner switched on), once; that start must reach its level before another follow |
 | It never reached its level | the start failed: `<level> did not open in the live view: <reason>`, the reason read from the engine's log (`launch::menu_reason`, the level boot's `not the requested level` line, [level-boot.md](../app/level-boot.md#what-a-run-says)). The engine is alive on its menu, so the World says `The level didn't load` (phase `load_failed`, not `exited`) with **Reload level** and **Stop** on ([the status screen](#the-worlds-loading-and-recovery-screen)). A level that comes up after all clears it |
 | A `--bots` start (its lobby is on the main menu) | waits: the menu before the level is the lobby |
+| A start on `mainmenu` (`launch::is_main_menu`, the menu's flythrough) | nothing: its menu is its level (`world_cut::Cut::reached`, `world_cut::on_main_menu`), the World cuts to it, and no player is placed |
 
 The live view follows the open **document** too: a game Studio started for
 a document ends, in any state, when another document opens

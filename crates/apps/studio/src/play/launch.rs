@@ -209,6 +209,14 @@ pub(crate) fn source_disc(source: &editor_core::MapSource) -> Option<PathBuf> {
         .then(|| root.to_owned())
 }
 
+/// Whether `level` is the main menu (`mainmenu`), a level Studio starts
+/// for the menu's flythrough: the game's own menu start loads its play
+/// copy (`boot::level_boot::main_menu_request`), it has no player to place,
+/// and its menu is the level (`world_cut::on_main_menu`).
+pub fn is_main_menu(level: &str) -> bool {
+    boot::level_boot::names_main_menu(level)
+}
+
 /// A disc level keeps its filename. Otherwise use the scenario basename
 /// the game opens. Store levels include the game prefix in this basename
 /// (`halo3_guardian`, from `sandbox::StoreLevel::open_scenario`).
@@ -1091,6 +1099,67 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
         let why = write_launch_copy(&session, &t.0.join("disc"), &t.0, &dir, None).unwrap_err();
         assert!(why.contains("two launch levels") && why.contains("slot") && why.contains("fixture"));
         assert!(!dir.join("fixture.map").exists());
+    }
+
+    /// The cinematic preview of the menu's flythrough: `mainmenu` (no
+    /// campaign or multiplayer header) starts through the same launch path
+    /// as a level. Its edited copy is the override's exact map, and the
+    /// game is asked for `halo2/mainmenu`, which the level boot reads as
+    /// the menu's own start.
+    #[test]
+    fn the_main_menu_launches_as_a_level_for_its_flythrough() {
+        let t = Temp::new("main-menu-launch");
+        let maps = t.0.join("disc/maps");
+        std::fs::create_dir_all(&maps).unwrap();
+        std::fs::write(maps.join("fixture.map"), scenario_edit::fixture::fixture()).unwrap();
+        let mut menu = scenario_edit::fixture::fixture();
+        menu[0x140..0x144].copy_from_slice(&2u32.to_le_bytes());
+        let scenario = br"scenarios\ui\mainmenu\mainmenu";
+        menu[0x1bc..0x2bc].fill(0);
+        menu[0x1bc..0x1bc + scenario.len()].copy_from_slice(scenario);
+        let source = maps.join("mainmenu.map");
+        std::fs::write(&source, &menu).unwrap();
+        let mut session = scenario_edit::Session::new();
+        session.open(scenario_edit::MapSource::file(&source)).unwrap();
+
+        let disc = t.0.join("disc");
+        let (request, stem) = find_launch_level(&disc, &t.0, "mainmenu", "", "").unwrap().unwrap();
+        assert!(request.is_main_menu(), "{request:?}");
+        assert_eq!((request.scenario.as_str(), stem.as_str()), (r"scenarios\ui\mainmenu\mainmenu", "mainmenu"));
+        let dir = t.0.join("override");
+        assert_eq!(write_launch_copy(&session, &disc, &t.0, &dir, None).unwrap(), "mainmenu");
+        assert!(dir.join("mainmenu.map").is_file());
+        assert_eq!(std::fs::read_to_string(dir.join("studio-package-map")).unwrap(), "mainmenu");
+        assert!(is_main_menu("mainmenu") && !is_main_menu("fixture"));
+
+        let l = Launch {
+            h2: "/h2".into(),
+            disc: disc.clone(),
+            data: t.0.clone(),
+            level: "mainmenu".into(),
+            disc_level: true,
+            socket: "/c/editor-1-2.sock".into(),
+            map_dir: Some(dir.clone()),
+            editor: true,
+            variant_file: None,
+            bots: None,
+            sim_speed: 1,
+            forge: false,
+            sandbox: Default::default(),
+            map_variant_file: None,
+            size: None,
+            hold: true,
+            editor_view: None,
+            walkthrough: false,
+            audio: false,
+            film: None,
+        };
+        let args = l.command().1;
+        let level = args.windows(2).find(|w| w[0] == "--level").map(|w| w[1].clone()).unwrap();
+        assert_eq!(level, "halo2/mainmenu");
+        // The game's own resolution of that argument is the menu's start.
+        let asked = boot::level_boot::resolve_in(&disc, Some(&t.0), &level, Default::default()).unwrap();
+        assert_eq!(asked, request);
     }
 
     #[test]
