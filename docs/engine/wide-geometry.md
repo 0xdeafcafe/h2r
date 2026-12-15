@@ -1,7 +1,7 @@
 # Wide geometry: a level past the retail polygon caps
 
-Status: Design. Nothing here is built.
-Code: none (the store goes in `crates/engine/level-geo`, its tag group in `crates/formats/tags`). Tests: none.
+Status: Design. Of the decal slice, the store and the builder's setup are built and not yet called (see "Decals"); the rest is not built.
+Code: the decal store `crates/engine/sim-effects/src/decals/`, the builder `crates/engine/sim-effects/src/decal_build/`; the geometry store goes in `crates/engine/level-geo`, its tag group in `crates/formats/tags`. Tests: the decal store's and setup's, beside them.
 Switch: none. A map is wide when it carries a `wgeo` tag; a map without one loads as it does today.
 
 A wide level keeps its drawn and collision geometry in blocks only Rust
@@ -193,6 +193,21 @@ stream word (setup's angle, sprite and radius; the keep draw and any trim
 draws; lifetime, decay and colour), the refusals (no cluster, the overlap
 gate, a bitmap not resident, an empty work list), and the bend round a
 shared edge.
+
+| Built | Where | From |
+|---|---|---|
+| `Decals`, `DecalLimits::RETAIL`, guest bytes both ways | `sim_effects::decals` | the arena blocks, the owner table `0x4c8798` |
+| Init, dispose, the map's reset and end, the owner rebuild, the cluster moves, the flush, the flag drop, the tick, the cluster's release, the chain delete | `decals::lifecycle` | `0x17d220`, `0x17d2a0`, `0x17d2e0`, `0x17d330`, `0x17d190`, `0x17d350`, `0x17d440`, `0x17d520`, `0x17d5f0`, `0x17d690` (`0x17cc60`, `0x17ccd0`), `0x17d710`, `0x17d810` |
+| `record_new`, `keep_trim`, `record_clone`, `spread_clusters` | `decals::records` | `0x17cfa0`, `0x17ce60`, `0x17d100`, `0x180b60` |
+| `DecalWorld`, `DecalRng`, `Fpu`, `Frame`, `DrawCache`, `WorkList`, `ClipScratch`, `Refusal` | `sim_effects::decal_build` | `add_chain`'s frames, the stream word, the BSP reads |
+| Setup: the overlap gate and history slot, the basis, the three draws, the sprite or square extents, the residency refusal | `decal_build::setup` | `0x17ef10`, `0x17cb00`, `0x142390`, `0x11d000` |
+
+Nothing calls them yet: the game runs the lifted island and the lifted
+updates over the guest arena. The vertex pool's allocator (`0x13d170`
+at `[0x509448]`) stays outside the store, reached through
+`decals::Allocator`; the store answers its two callbacks (`0x43820`,
+`0x43850`). Gather, clip, emit, the shade, the draw over the store, the
+entry, the hooks and the checkpoint save are not built.
 
 ## Interfaces
 
