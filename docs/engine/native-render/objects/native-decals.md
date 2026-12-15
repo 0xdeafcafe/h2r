@@ -1,14 +1,14 @@
 # Native decals
 
 Status: Built. All seven guest decal modes and the host's additive mode are admitted through `d3d::DrawAdmission`; pixel parity with D3D is not verified.
-Code: `crates/engine/render-bridge/src/decal_pool.rs` (creation), `crates/engine/render-bridge/src/native_decals.rs`, `crates/extensions/game-render/src/native_decals_glue.rs`, `crates/engine/native-render/src/decal.rs`, `decal_gpu.rs`. Tests: `crates/engine/render-bridge/tests/native_defaults.rs` (switch), `crates/engine/native-render/tests/decals_gpu.rs`.
+Code: `crates/engine/render-bridge/src/decal_pool.rs` and `crates/engine/sim-bridge/src/sim_decal_build/` (creation), `crates/engine/render-bridge/src/native_decals.rs` (the draw, and the store source it installs), `crates/extensions/game-render/src/native_decals_glue.rs`, `crates/engine/native-render/src/decal.rs`, `decal_gpu.rs`. Tests: `crates/engine/render-bridge/tests/native_defaults.rs` (switch), `crates/engine/native-render/tests/decals_gpu.rs`.
 Switch: `impl.render.native` (on), listed in [switches.md](../../../runtime/switches.md).
 
 The guest keeps the decal array and the wrapper's state. Where the guest callback runs, it keeps the per-record texture binds and duplicate markers and the stage replaces only the resolved `D3DDevice_DrawVertices` packet of each record; where the callback is cut, Rust walks it, writes its markers and draws each record from its mode's template ([retire-d3d-decals.md](../../../graphics/retire-d3d-decals.md)). Addresses and offsets below are research points from the guest code (**Code**, `h2 disasm`), not game data. Part of [native-renderer.md](../native-renderer.md).
 
 | Piece | Owner |
 |---|---|
-| decal array, wrapper state, final solid-offset reset | guest |
+| decal array (the Rust store's saved form), wrapper state, final solid-offset reset | guest |
 | texture binds, duplicate markers | none: the callback returns without its body ([retire-d3d-decals.md](../../../graphics/retire-d3d-decals.md)) |
 | the draw of each record | native stage from the scene's `DecalItem`s (`game-render/src/native_decals_glue.rs`) |
 | modes 0 to 7 | one admission each (7 is the host's [additive mode](#additive-mode)); depth, bias and blend per [Effective render state](#effective-render-state) |
@@ -47,14 +47,16 @@ The replayed layer setup uses `0x00015370(1)` for layers 1 and 3 (stencil `ALWAY
 
 ### Creation
 
-The pool is game state. `0x00043890` carves `0x14000` bytes from the top of the game-state arena, keeps its stream header at `[0x00509444]` (`+4` the physical base) and its allocator (`0x0013d170`, 64-byte units) at `[0x00509448]`. Checkpoints save the vertices with the records. `render_bridge::decal_pool` (feature `decal-pool`, every run) answers the one device step on the path.
+The pool is game state. `0x00043890` carves `0x14000` bytes from the top of the game-state arena, keeps its stream header at `[0x00509444]` (`+4` the physical base) and its allocator (`0x0013d170`, 64-byte units) at `[0x00509448]`. Checkpoints save the vertices with the records. `render_bridge::decal_pool` (feature `decal-pool`, every run) answers the one device step for the lifted callers of `0x000439d0`.
+
+`0x0017ee20` and the store's lifecycle are Rust entries (`sim_bridge::sim_decal_build`, [decal-builder-port.md](../../sim-effects/decal-builder-port.md), "The entry and its hooks"). Each runs the Rust builder over `sim_effects::decals::Decals` gathered from the arena and writes back what changed, so the records, buckets, owners and vertices stay in these guest blocks and checkpoints carry them. The allocator `0x0013d170` stays lifted: the entry calls `0x0013d370` and `0x0013d830` itself and stamps the allocation as `0x000439d0` would.
 
 ```mermaid
 flowchart LR
-  A[0x0017ee20 decal add] --> B[0x00180d80 build]
+  A[0x0017ee20 decal add: Rust entry] --> B[decal_build: setup, gather, emit]
   B --> C[0x0013d370 allocate quads x 64 bytes]
-  B --> R[0x0017cfa0 record]
-  B --> S[0x000439d0 vertex space: decal_pool]
+  B --> R[Decals::record_new]
+  B --> S[vertex space: the stamp and offset in Rust]
   S --> W[quads written, transformed in place]
   W --> X[scene_extract::decals reads them per view]
 ```
@@ -67,7 +69,7 @@ flowchart LR
 
 A call before the pool exists panics, `decal pool: ...`. Tests: `render-bridge/src/decal_pool.rs`.
 
-`scene_extract::decals` has two sources. The guest source reads the records at `0x004c152c` and the pool from guest memory. The store source reads the Rust decal store (`sim_effects::decals::Decals`) and the pool through its `Allocator`, and is used when the game installs one with `install_store`. The two make the same items; `the_store_draws_what_the_guest_draws` compares them over one arena ([decal-builder-port.md](../../sim-effects/decal-builder-port.md), "Render side").
+`scene_extract::decals` has two sources. The guest source reads the records at `0x004c152c` and the pool from guest memory. The store source reads the Rust decal store (`sim_effects::decals::Decals`) and the pool through its `Allocator`, and is the one the game draws from: `NativeDecals::build` installs it (`install_store`), reading the store as the last decal step left it (`sim_decal_build::lend`). A checkpoint revert, a full restore, a map load or a snapshot load drops that copy, and the draw shows no decals until the next step. The two make the same items; `the_store_draws_what_the_guest_draws` compares them over one arena ([decal-builder-port.md](../../sim-effects/decal-builder-port.md), "Render side").
 
 `0x0002c370` (`points::RENDER_DECAL_MODE`, EAX the mode) is the only caller of the state wrapper `0x00043a40` and supplies `0x00044040` as the callback to `0x00163cd0`. Its seven call sites in `render_scene_passes`, for view kinds 1 and 2 only, sit in this order:
 
@@ -209,7 +211,7 @@ The handoff supplies the resident stage views directly, with no custom bitmap de
 
 The callback issues one array draw after duplicate marking and bitmap and default-register setup. The ordered admission resolves that draw once. If the native packet cannot be recorded on every participating copy, the backend uses the resolved D3D packet. The callback continues at the ordinary draw return `0x00044195` and clears its admission scope at `0x000441aa`.
 
-The guest owns decal allocation, the vertices' writes and retirement ([Creation](#creation)). The log reports draws between completed presents with live decal pool occupancy and separately labelled process totals.
+The Rust store owns decal creation, the vertices' writes and retirement over the guest's blocks; the lifted allocator owns the pool's units ([Creation](#creation)). The log reports draws between completed presents with live decal pool occupancy and separately labelled process totals.
 
 ## Not verified
 

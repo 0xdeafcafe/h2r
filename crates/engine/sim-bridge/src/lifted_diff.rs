@@ -137,7 +137,7 @@ pub fn check(name: &str, case: &Case<'_>, entry: &EntryFn) -> bool {
 /// only `al`, or nothing, leaves leftovers in the rest (a stack address, a
 /// table offset) that a typed kernel has no reason to reproduce.
 pub fn check_masked(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32) -> bool {
-    run(name, case, entry, mask, false)
+    run(name, case, entry, mask, false, None)
 }
 
 /// [`check_masked`] for an entry that returns nothing on the x87 stack:
@@ -146,10 +146,26 @@ pub fn check_masked(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32) -> 
 /// stub popping its operands ([`Stub::st_pops`]), as the typed entry does
 /// by construction.
 pub fn check_balanced(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32) -> bool {
-    run(name, case, entry, mask, true)
+    run(name, case, entry, mask, true, None)
 }
 
-fn run(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32, balanced: bool) -> bool {
+/// What a [`Case`] holds on the typed side alone, and compares besides
+/// [`Case::watch`]: memory the lifted RAM cannot hold (a cached alias above
+/// `0x80000000`) or that only the typed entry reaches (the stack below its
+/// deepest call).
+pub struct Typed<'a> {
+    /// Maps and writes the typed side's memory after the case's writes.
+    pub prepare: &'a dyn Fn(&mut FakeGuest),
+    /// Compares the lifted RAM and the typed memory after both ran.
+    pub compare: &'a dyn Fn(&ir::interp::FlatMemory, &FakeGuest),
+}
+
+/// [`check_masked`] with [`Typed`]'s memory and comparison.
+pub fn check_typed(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32, typed: &Typed<'_>) -> bool {
+    run(name, case, entry, mask, false, Some(typed))
+}
+
+fn run(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32, balanced: bool, typed: Option<&Typed<'_>>) -> bool {
     let Some(image) = Image::get() else { return false };
 
     // The lifted side.
@@ -232,6 +248,9 @@ fn run(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32, balanced: bool) 
     for (i, a) in case.stack.iter().enumerate() {
         g.put_u32(STACK + 4 + 4 * i as u32, *a);
     }
+    if let Some(t) = typed {
+        (t.prepare)(&mut g);
+    }
     let regs = Regs { esp: STACK, ..case.regs };
     let mut seen: Vec<u32> = Vec::new();
     let run = testing::run(entry, g, regs, |c: &GuestCall, mem| {
@@ -295,6 +314,9 @@ fn run(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32, balanced: bool) 
         ram.read(at, &mut a).unwrap();
         let b = run.guest.bytes(at, len as usize).unwrap_or_else(|e| panic!("{name}: typed read {at:#x}: {e:?}"));
         assert_eq!(a, b, "{name}: memory {at:#x}+{len:#x}");
+    }
+    if let Some(t) = typed {
+        (t.compare)(&ram, &run.guest);
     }
     true
 }
