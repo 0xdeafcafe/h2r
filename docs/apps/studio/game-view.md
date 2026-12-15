@@ -744,6 +744,7 @@ Each phase has one primary action (`primary`), **Stop** while something runs, an
 | More → **Open log** | a run has a log, on macOS | the run's or the crash's log, with the opener's answer awaited (`open`, `opener_answer`) |
 | More → **Open crash report** | a crash with a report, on macOS | the `.ips` file, the same way |
 | More → **Copy log path**, **Copy crash report path** | the file is known, on any platform | its path on the clipboard |
+| More → **Copy build command**, **Copy install command** | the reason no `h2` binary | the whole command (`launch::H2_BUILD`, `launch::H2_INSTALL`) on the clipboard: the reason itself is one plain sentence (`launch::NO_H2`) |
 
 An open that fails (the file gone since the menu drew, an opener that does not run, or one that refuses) says why under the actions while that file is the one the screen shows: `Could not open <path>: <why>`, with **Copy file path** and **Dismiss** (`open_failed`). An open that works drops it.
 
