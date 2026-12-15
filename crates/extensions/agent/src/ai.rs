@@ -5,6 +5,8 @@ use guest_layout::view::{Datums, objects};
 use guest_layout::{GuestMemory, MemFault, actor::Actor, global::ACTORS};
 use serde_json::{Value, json};
 
+use crate::game_state::ArrayHead;
+use crate::peaks::{self, Game, Peaks};
 use crate::{Access, Agent};
 
 const ACTIVE_BSP: u32 = 0x004e0348;
@@ -173,18 +175,102 @@ fn snapshot(m: &dyn GuestMemory, movement: bool) -> Result<Vec<Value>, MemFault>
     Ok(actors)
 }
 
-/// Registers the read-only actor snapshot.
+/// The AI's datum arrays in the store's import order (`sim_ai::guest::at`,
+/// docs/engine/sim-ai/ai-port-plan.md, "The store"): our name, the global
+/// that holds the header, and the count the store's limits give it
+/// (`None` for the recorded animation, which no limit sizes).
+fn pool_table(l: &sim_ai::Limits) -> [(&'static str, u32, Option<u32>); 15] {
+    use sim_ai::guest::at;
+    [
+        ("actors", at::ACTORS, Some(l.actors)),
+        ("props", at::PROPS, Some(l.props)),
+        ("prop_refs", at::PROP_REFS, Some(l.prop_refs)),
+        ("tracks", at::TRACKS, Some(l.tracks)),
+        ("clumps", at::CLUMPS, Some(l.clumps)),
+        ("joints", at::JOINTS, Some(l.joints)),
+        ("firing_sets", at::FIRING_SETS, Some(l.firing_sets)),
+        ("squads", at::SQUADS, Some(l.squads)),
+        ("squad_groups", at::SQUAD_GROUPS, Some(l.squad_groups)),
+        ("swarms", at::SWARMS, Some(l.swarms)),
+        ("flocks", at::FLOCKS, Some(l.flocks)),
+        ("command_scripts", at::COMMAND_SCRIPTS, Some(l.command_scripts)),
+        ("cs_records", at::CS_RECORDS, Some(l.cs_records)),
+        ("vocalisations", at::VOCALISATIONS, Some(l.vocalisations)),
+        ("recorded_animation", at::RECORDED, None),
+    ]
+}
+
+/// Each AI array's header and its marks: the most live elements and the
+/// highest high-water mark this game. A pool whose global is null or whose
+/// header fails its check has null figures, never a fault.
+pub(crate) fn pools(m: &dyn GuestMemory, peaks: &mut Peaks, game: &Game) -> Vec<Value> {
+    let store = sim_ai::Limits::default();
+    let retail = pool_table(&sim_ai::Limits::RETAIL);
+    let block = crate::game_state::Block::read(m).base;
+    pool_table(&store)
+        .into_iter()
+        .zip(retail)
+        .map(|((name, global, store_limit), (_, _, retail_limit))| {
+            let header = m.u32(global).ok().filter(|h| *h != 0);
+            let head = header.and_then(|h| ArrayHead::read(m, h));
+            let in_block = header.zip(block).map(|(h, b)| h.wrapping_sub(b) < crate::game_state::SIZE);
+            let mut row = json!({
+                "name": name,
+                "global": global,
+                "header": header,
+                "readable": head.is_some(),
+                "in_game_state": in_block,
+                "store_limit": store_limit,
+                "retail_limit": retail_limit,
+            });
+            if let Some(a) = head {
+                row["retail_name"] = json!(a.name);
+                row["element_size"] = json!(a.element_size);
+                row["capacity"] = json!(a.capacity);
+                row["live"] = json!(a.live);
+                row["high_water"] = json!(a.high_water);
+                row["bytes"] = json!(a.bytes());
+                row["peak_live"] = json!(peaks.note(game, "live", name, a.header, a.live.into()));
+                row["peak_high_water"] = json!(peaks.note(game, "high_water", name, a.header, a.high_water.into()));
+            }
+            row
+        })
+        .collect()
+}
+
+/// Notes every pool's marks, for the ticker.
+fn note_pools(m: &dyn GuestMemory, peaks: &mut Peaks, game: &Game) {
+    for (name, global, _) in pool_table(&sim_ai::Limits::RETAIL) {
+        if let Some(a) = m.u32(global).ok().and_then(|h| ArrayHead::read(m, h)) {
+            peaks.note(game, "live", name, a.header, a.live.into());
+            peaks.note(game, "high_water", name, a.header, a.high_water.into());
+        }
+    }
+}
+
+/// Registers the read-only actor snapshot, and the ticker that keeps the
+/// pools' marks.
 pub fn install(agent: &Agent) {
     agent.add_game_method("world.ai", Access::Read, |p, ctx| {
         let movement = movement_requested(&p)?;
-        let (globals, actors) = ctx.with_guest(|m| {
+        let game = Game::of(&ctx.at);
+        let (globals, actors, pools) = ctx.with_guest(|m| {
+            let m: &dyn GuestMemory = m;
             globals(m)
                 .and_then(|g| Ok((g, snapshot(m, movement)?)))
+                .map(|(g, a)| (g, a, peaks::with(|p| pools(m, p, &game))))
                 .map_err(|e| {
                     RpcError::new(code::UNAVAILABLE, format!("reading AI at {:#x}", e.addr))
                 })
         })?;
-        Ok(json!({ "at": ctx.at, "globals": globals, "actors": actors, "path_search": path_search(sim_ai::stats::path_search()) }))
+        Ok(json!({ "at": ctx.at, "globals": globals, "actors": actors, "pools": pools, "path_search": path_search(sim_ai::stats::path_search()) }))
+    });
+    agent.add_ticker("world.ai.pools", |ctx| {
+        let game = Game::of(&ctx.at);
+        ctx.reader.with_guest(&mut |m| {
+            let m: &dyn GuestMemory = m;
+            peaks::with(|p| note_pools(m, p, &game));
+        });
     });
 }
 
@@ -268,6 +354,65 @@ mod tests {
         header.set_kind(&mut m, objects::BIPED).unwrap();
         m.put_u32(a.addr + 0x18, unit.raw() ^ 0x10000);
         assert!(snapshot(&m, true).unwrap()[0]["movement"].is_null());
+    }
+
+    #[test]
+    fn pools_report_each_array_header_and_keep_its_marks() {
+        let mut m = FakeGuest::new();
+        for (_, global, _) in pool_table(&sim_ai::Limits::RETAIL) {
+            m.put_u32(global, 0);
+        }
+        m.put_u32(guest_layout::points::GAME_STATE_BASE.base, 0x10000);
+        let pool = fake::datums::<Actor>(&mut m, 0x10040, 4);
+        let (first, _) = fake::push(&mut m, &pool);
+        let (second, _) = fake::push(&mut m, &pool);
+        m.put_u32(ACTORS.base, pool.array.addr);
+        let (mut p, g) = (Peaks::new(), Game::default());
+        let rows = pools(&m, &mut p, &g);
+        assert_eq!(rows.len(), 15);
+        let a = &rows[0];
+        assert_eq!(a["name"], "actors");
+        assert_eq!(a["readable"], true);
+        assert_eq!(a["retail_name"], "fake");
+        assert_eq!((a["capacity"].as_i64(), a["live"].as_i64(), a["high_water"].as_i64()), (Some(4), Some(2), Some(2)));
+        assert_eq!(a["element_size"], 0x888);
+        assert_eq!(a["in_game_state"], true);
+        assert_eq!((a["store_limit"].as_u64(), a["retail_limit"].as_u64()), (Some(256), Some(256)));
+        assert_eq!(a["peak_live"], 2);
+        // The header falls when the actors go; the marks stay.
+        pool.array.delete(&mut m, first).unwrap();
+        pool.array.delete(&mut m, second).unwrap();
+        let a = &pools(&m, &mut p, &g)[0];
+        assert_eq!((a["live"].as_i64(), a["high_water"].as_i64()), (Some(0), Some(0)));
+        assert_eq!((a["peak_live"].as_i64(), a["peak_high_water"].as_i64()), (Some(2), Some(2)));
+        // A null global, and a header that fails its check, have no figures.
+        let props = &pools(&m, &mut p, &g)[1];
+        assert_eq!(props["name"], "props");
+        assert!(props["header"].is_null() && props.get("live").is_none());
+        m.put_u32(sim_ai::guest::at::PROPS, 0x30000).put_u32(0x30000, 0);
+        let props = &pools(&m, &mut p, &g)[1];
+        assert_eq!(props["header"], 0x30000);
+        assert_eq!(props["readable"], false);
+        assert!(props.get("capacity").is_none());
+        assert!(pools(&m, &mut p, &g)[14]["store_limit"].is_null());
+    }
+
+    #[test]
+    fn the_ticker_notes_the_marks_the_method_reports() {
+        let mut m = FakeGuest::new();
+        let pool = fake::datums::<Actor>(&mut m, 0x10040, 8);
+        let handles: Vec<_> = (0..5).map(|_| fake::push(&mut m, &pool).0).collect();
+        m.put_u32(ACTORS.base, pool.array.addr);
+        let (mut p, g) = (Peaks::new(), Game::default());
+        note_pools(&m, &mut p, &g);
+        for h in handles {
+            pool.array.delete(&mut m, h).unwrap();
+        }
+        // The guest's other globals are unmapped: those rows are null, not faults.
+        let a = &pools(&m, &mut p, &g)[0];
+        assert_eq!(a["live"], 0);
+        assert_eq!(a["peak_live"], 5);
+        assert!(a["in_game_state"].is_null());
     }
 
     #[test]

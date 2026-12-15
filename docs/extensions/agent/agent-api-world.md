@@ -251,6 +251,68 @@ optional text looked up in the map's strings. It returns:
   the groups with no instances. A model of `ffffffff` or no render model
   carries a `note`: the lookup answers the object's root frame.
 
+## `memory.state`
+
+`h2 agent memory.state` returns the fixed game-state block: where it is, how
+much of it is taken and how much is free
+(`crates/extensions/agent/src/game_state.rs`). Run it after a level has
+loaded; the AI arrays and every other system's state are made at map init.
+It reads a few guest words, so it is cheap to poll.
+
+```text
+ base [0x4e6080]                                          base + 0x3fe000
+ │ header 0x1288 │ allocator │ arrays ──▶ │   free   │ ◀── top │
+                                cursor [0x4e6084]       [0x4e6088]
+ the last 0x40000 bytes are write-combined (0x123c20)
+```
+
+`0x123b30` carves the block off the tag arena's high cursor (`0x214f10`) and
+clears `0x3fe000` bytes. Every AI datum array comes from it: the makers
+(`0x1dfae0` for the actors, and the rest of `0x1c7790`'s calls) allocate
+through the allocator object at `[0x510c2c]`, whose vtable `0x453498` has
+`0x124700` at `+0`, a bump of `[0x4e6084]` with each size fed to the CRC
+`[0x4e608c]`. Neither it nor the inline bumps check the end. `[0x510800]`
+is a separate arena (`0x11cc20`'s, which the sound system's create uses);
+the method lists it as `side_arena`.
+
+| Field | Meaning |
+|---|---|
+| `at`, `allocated` | The game boundary; whether `[0x4e6080]` is set |
+| `base`, `size` | The block's virtual base and its bytes (`0x3fe000`) |
+| `used`, `top` | Bytes taken from the bottom (`[0x4e6084]`) and from the top (`[0x4e6088]`, the decal stream's `0x14000`) |
+| `free` | `size - used - top`: the room left between the two ends (negative when they cross) |
+| `write_combined_from`, `free_below_write_combined` | `0x3be000`, where `0x123c20`'s write-combined top `0x40000` starts, and `0x3be000 - used` |
+| `peak_taken`, `least_free` | The most bytes taken (`used + top`) this game, and `size` less it ([marks](#marks)) |
+| `size_crc`, `header` | The CRC of every size handed out, and the block's `0x1288`-byte header (`[0x4e6094]`) |
+| `allocator`, `allocator_alloc` | `[0x510c2c]` and its vtable's `+0` (`0x124700`) |
+| `backing` | `{base, asked}`: the arena carve `0x214f10` made (`[0x5020dc]`) and the bytes it asked for (`[0x5020e0]`) |
+| `side_arena` | `{base, used, size_crc}` of `0x11cc20`'s arena (`[0x510800]`, `+4`, `+8`) |
+
+The block keeps no list of what it holds. Pass `{"arrays":true}` to scan it
+(one `0x3fe000`-byte read) for datum-array headers (`d@t@` at `+0x2c`, a
+name, counts within the capacity) and lruv caches (`eeew` at `+0x68`):
+`arrays` lists each with `kind` (`datum_array` or `lruv`), `name`, `offset`
+and `header`, and a datum array's `capacity`, `element_size`, `live`,
+`high_water` and `bytes` (header, elements and bitmap); an lruv's `pages`.
+`listed_bytes` sums the arrays' bytes. An unreadable block gives `arrays`
+null and `arrays_error`.
+
+```sh
+h2 agent memory.state '{}'
+h2 agent memory.state '{"arrays":true}'
+```
+
+### Marks
+
+The guest keeps no high-water marks: a datum array's `+0x38` falls again
+when its top slot is deleted (`0x16ba40`). `memory.state`, `memory.tags` and
+`world.ai` note their figures at every game tick (`memory.tags`' pool once a
+second) and at every call, and report the largest seen
+(`crates/extensions/agent/src/peaks.rs`). A mark belongs to one game, the
+map and the game start (`at.map`, `at.activation`): a checkpoint revert
+keeps it, a new map or a new game clears it. Read a mark after playing the
+level through its heaviest fight.
+
 ## `memory.tags`
 
 `h2 agent memory.tags` returns where the loaded map's tag memory sits in the
@@ -283,13 +345,41 @@ it, is `null`.
 bound `map::writer::MULTIPLAYER_METADATA_BOUND` is set from it, less what the
 pool needs to run.
 
+After the load the cursors meet: `0x12c1e0` carves every whole page between
+them off the high cursor for the pool (base `[0x4e6460]`) and resizes the
+pool's lruv page cache (`[0x4e6464]`) to that many pages. Three more fields
+read that pool and what lies above it:
+
+| Field | Meaning |
+|---|---|
+| `pool` | The pool after the load, or null before it (an lruv cache read below) with its `base` |
+| `carves` | The named carves off the high end: `game_state` (`[0x5020dc]`, its asked bytes rounded to a page) and `animation_cache` (`[0x4e3b50]`, its cache's pages times the page, with `mode_bytes` `[0x4e3b58]` and the `cache` itself). Each has `base`, `physical`, `bytes` and `high_side` (whether it lies between the pool's end and `high_bound`) |
+| `high_side` | `{from, bytes, named_bytes, unnamed_bytes}`: from the pool's end (the high cursor before the pool, or the high cursor itself before the load) to `high_bound`, the named carves in it, and the rest (carves no field names) |
+
+An lruv cache (`0x13d170`) is read as:
+
+| Field | Meaning |
+|---|---|
+| `address`, `name` | The cache record and its name |
+| `pages`, `page_bytes`, `bytes` | `+0x30`, `1 << +0x34`, their product |
+| `entries` | `{capacity, live, high_water}` of its entry array (`+0x64`, `0x18` bytes an entry) |
+| `resident_pages`, `resident_bytes`, `free_pages` | Pages the live entries hold (`+4` of each), their bytes, and `pages` less them |
+| `end_page` | One past the highest page a live entry holds (`+8` first page plus `+4`) |
+| `peak_resident_pages`, `peak_end_page` | The marks of the two this game ([marks](#marks)) |
+| `refused` | `[{priority, pages}]`: for each priority whose word `+0x44 + 4p` is set, the smallest request the allocator `0x13d370` refused; it turns away any request that large at once (`0x13d3d6`). Empty when none was refused |
+
+The pool is a cache: it fills and evicts, so a full pool is normal. An
+empty `refused` over a play-through means every request found room; the
+marks show the most of the pool in use at once. A `peak_resident_pages`
+below `pages` means the pool never filled.
+
 ```sh
 h2 agent memory.tags '{}'
 ```
 
 ## `world.ai`
 
-`h2 agent world.ai` returns `{at, globals, actors, path_search}` at one game boundary
+`h2 agent world.ai` returns `{at, globals, actors, pools, path_search}` at one game boundary
 (`crates/extensions/agent/src/ai.rs`). `globals` is `{on, initialised}`,
 the two bytes of the AI globals (`[0x4f55d0]`, `+0` and `+1`) that
 `ai_update` (`0x1c83c0`) needs set before it runs any actor, or null
@@ -300,6 +390,24 @@ when available (`behavior_name`), and combat status. A missing unit,
 squad or behaviour is JSON null. The actor datum and unit ID have separate
 lifetimes: compare the same unit across ticks to measure movement, weapon
 and vehicle changes.
+
+`pools` lists the AI's 15 datum arrays in the store's order
+(`sim_ai::guest::at`; [ai-port-plan.md](../../engine/sim-ai/ai-port-plan.md#the-store)),
+read from each array's guest header, which the Rust store writes back at
+every crossing:
+
+| Field | Meaning |
+|---|---|
+| `name`, `global`, `header` | Our name (`actors`, `props`, `prop_refs`, `tracks`, `clumps`, `joints`, `firing_sets`, `squads`, `squad_groups`, `swarms`, `flocks`, `command_scripts`, `cs_records`, `vocalisations`, `recorded_animation`), the global holding the header, and the header (null while the array is not made) |
+| `readable`, `retail_name` | Whether the header passes its check (signature, name, counts within the capacity), and the name the game gave it |
+| `element_size`, `capacity`, `bytes` | Bytes per element, slots, and the header, elements and bitmap together |
+| `live`, `high_water` | Live elements (`+0x3c`) and one past the highest slot in use (`+0x38`) now |
+| `peak_live`, `peak_high_water` | The marks of the two this game ([marks](#marks)) |
+| `in_game_state` | Whether the header lies in the game-state block ([`memory.state`](#memorystate)) |
+| `store_limit`, `retail_limit` | The count `sim_ai::Limits::GAME` and `Limits::RETAIL` give the array (null for the recorded animation). The guest's `capacity` is what the store runs with: after an import the store's limits take the guest's counts |
+
+A row whose header is unreadable has no figure fields; it never fails the
+call.
 
 `path_search` counts the actors' route searches since the process started
 (`sim_ai::stats::path_search`): `searches` (one per try of a segment),

@@ -388,7 +388,7 @@ Tag readers with no state (`0x218c60` length, `0x218e50` mouth sample, `0x221810
 
 ### Lifecycle
 
-`sim_sound::lifecycle` is `0x1253d0` and `0x125600`. Create counts at `[0x4e6374]` and works only on the first call; dispose only on the last. Create takes everything from the game-state allocator (`[0x510800]` base, `[0x510804]` used, `[0x510808]` the CRC-32 register of each size, `0x11cc20`'s inline body) and allocates no pool or channel records: those are the table's.
+`sim_sound::lifecycle` is `0x1253d0` and `0x125600`. Create counts at `[0x4e6374]` and works only on the first call; dispose only on the last. Create takes everything from `0x11cc20`'s arena (`[0x510800]` base, `[0x510804]` used, `[0x510808]` the CRC-32 register of each size, `0x11cc20`'s inline body) and allocates no pool or channel records: those are the table's. That arena is not the game-state block (`[0x4e6080]`), which the AI arrays and most systems allocate from through `[0x510c2c]`.
 
 | Global | What | Kept in guest memory for |
 |---|---|---|
