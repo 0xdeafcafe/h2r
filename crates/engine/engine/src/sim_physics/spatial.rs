@@ -415,6 +415,10 @@ mod tests {
         g.map_zeroed(DATA, 0x9000, Permissions::RW).unwrap();
         g.map_zeroed(PROJECTION_AXES & !0xfff, 0x1000, Permissions::RW).unwrap();
         g.map_zeroed(STRUCTURE_GLOBAL & !0xfff, 0x1000, Permissions::RW).unwrap();
+        // The code pages `finish_fpu` reads each last x87 instruction from
+        // (`0x14a3be`, `0x12087b`, `0x14a51f`): zeros, the same on both sides.
+        g.map_zeroed(0x0012_0000, 0x1000, Permissions::RW).unwrap();
+        g.map_zeroed(0x0014_a000, 0x1000, Permissions::RW).unwrap();
         for (i, axis) in synth::CONSTS.projection.into_iter().flatten().enumerate() {
             g.set_u16(PROJECTION_AXES + 2 * i as u32, axis as u16).unwrap();
         }
@@ -480,7 +484,11 @@ mod tests {
         wide_level::install(WideLevel::new());
         for (i, (r, w)) in retail.iter().zip(&wide).enumerate() {
             assert_eq!(r.1, RETURN, "case {i}");
-            assert_eq!(r, w, "case {i}");
+            // A plane reject leaves the plane's address in eax's upper bytes:
+            // the header's on retail, the copy below the frame on a wide
+            // map. Callers read al.
+            let al = |c: &CpuAbi| CpuAbi { eax: c.eax & 0xff, ..*c };
+            assert_eq!((al(&r.0), r.1), (al(&w.0), w.1), "case {i}");
         }
         assert_eq!(retail[1].0.eax & 0xff, 0, "the plane rejects a sphere 10 from it");
         assert_eq!(refused.unwrap_err().addr, 5, "plane 5 is past the wall's one plane");
