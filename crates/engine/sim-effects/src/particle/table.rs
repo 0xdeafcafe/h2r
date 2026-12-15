@@ -28,10 +28,11 @@ pub const LOCATIONS: u32 = 0x0051_ec8c;
 /// The most of each record the four pools hold
 /// (docs/engine/sim-effects/effects-parts.md, "Pool limits").
 ///
-/// [`ParticleLimits::RETAIL`] is what the guest's initialiser `0x173de0`
-/// makes in game state (`mov ebx` at `0x173e0e`, `0x173e47`, `0x173e80`,
-/// `0x173eb9`), so what a running game has: an imported table takes each
-/// capacity from the guest's array header, whatever limits are named here.
+/// [`ParticleLimits::RETAIL`] is retail's initialiser `0x173de0` (`mov ebx`
+/// at `0x173e0e`, `0x173e47`, `0x173e80`, `0x173eb9`). The running game
+/// makes the guest arrays at `sim_bridge::sim_pool_setup::LIMITS`
+/// ([`crate::setup`]); an imported table takes each capacity from the
+/// guest's array header.
 /// [`ParticleTable::with_limits`] sizes a table Rust makes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ParticleLimits {

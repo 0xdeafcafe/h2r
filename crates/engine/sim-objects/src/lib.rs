@@ -80,6 +80,7 @@ pub mod projectile_sync;
 pub mod scenery;
 pub mod seat_ext;
 pub mod pool;
+pub mod pool_setup;
 pub mod sse;
 pub mod store;
 pub mod table;

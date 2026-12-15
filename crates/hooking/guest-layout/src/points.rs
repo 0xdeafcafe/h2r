@@ -1169,6 +1169,22 @@ points! { ALL;
     /// tag, an object and node or -1, -1, and a location or source; XMM0 the
     /// scale.
     LIGHT_CREATE @ 0x000c_0350: [fn(scale: xmm0, tag: stack 0, object: stack 1, node: stack 2, at: stack 3) ret 16], Optional; "docs/engine/sim-effects/effects-parts.md";
+    /// The lights initialiser (a lifecycle slot): the lights array
+    /// (`[0x4e030c]`, `0x110` bytes, 350 in retail) from the game-state
+    /// allocator `[0x510c2c]`, the lights globals (`[0x5107e8]`, `0xc`
+    /// arena bytes) and the cluster table `0x1cabc0`
+    /// (`sim_objects::lights::setup`).
+    LIGHTS_INITIALIZE @ 0x000b_ffa0: [fn() ret 0]; "docs/engine/sim-effects/effects-parts.md";
+    /// The effects initialiser (lifecycle slot 40): the effects
+    /// (`[0x4ea93c]`, `0x190` bytes, 256) and effect locations (`[0x4ea938]`,
+    /// `0x3c`, 512) from the game-state allocator, then a tail jump to
+    /// [`PARTICLES_INITIALIZE`] (`sim_effects::setup::effects`).
+    EFFECTS_INITIALIZE @ 0x0017_5b50: [fn() ret 0]; "docs/engine/sim-effects/effects-parts.md";
+    /// The particle arrays: systems (`[0x510c74]`, `0x54`, 128), particles
+    /// (`[0x51ec84]`, `0x40`, 1024), emitters (`[0x51ec88]`, `0x4c`, 256)
+    /// and locations (`[0x51ec8c]`, `0x34`, 256), from the game-state
+    /// allocator (`sim_effects::setup::particles`).
+    PARTICLES_INITIALIZE @ 0x0017_3de0: [fn() ret 0]; "docs/engine/sim-effects/effects-parts.md";
     /// The effect walk's first per-effect call: the effect's object
     /// bookkeeping; true when the effect is gone (a Rust kernel,
     /// `sim_effects::bodies::alive`, over `engine::effects_seam`).

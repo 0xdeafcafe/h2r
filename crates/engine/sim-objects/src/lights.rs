@@ -28,10 +28,10 @@ use crate::table::{ImportError, ObjectTable};
 /// The most lights the array holds (docs/engine/sim-effects/effects-parts.md,
 /// "Pool limits").
 ///
-/// [`LightLimits::RETAIL`] is what the guest's initialiser `0xbffa0` makes in
-/// game state (`mov ebx, 0x15e` at `0xbffc9`), so what a running game has: an
-/// imported table takes its capacity from the guest's array header,
-/// whatever limits are named here. [`LightTable::with_limits`] sizes a
+/// [`LightLimits::RETAIL`] is retail's initialiser `0xbffa0` (`mov ebx, 0x15e`
+/// at `0xbffc9`). The running game makes the guest array at
+/// `sim_bridge::sim_pool_setup::LIMITS` ([`setup`]); an imported table takes
+/// its capacity from the guest's array header. [`LightTable::with_limits`] sizes a
 /// table Rust makes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct LightLimits {
@@ -564,6 +564,7 @@ fn is_post<O: ObjectAccess>(objects: &O, handle: u32) -> bool {
 
 pub mod colour;
 pub mod record;
+pub mod setup;
 
 /// Runs a future that never waits (the tests' hosts answer at once).
 #[cfg(test)]

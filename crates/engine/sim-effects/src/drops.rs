@@ -1,8 +1,8 @@
 //! Allocations the guest's effect, light and particle arrays refused
 //! because they were full (docs/engine/sim-effects/effects-parts.md, "Pool
-//! limits"). Each array is the size its lifted initialiser gives it in game
-//! state (retail's: [`EffectLimits::RETAIL`], [`LightLimits::RETAIL`],
-//! [`ParticleLimits::RETAIL`]), and a full array makes `datum_new`
+//! limits"). Each array is the size its initialiser gives it
+//! (`sim_bridge::sim_pool_setup`, from [`EffectLimits`], [`LightLimits`] and
+//! [`ParticleLimits`]; [`capacity`]), and a full array makes `datum_new`
 //! (`0x16b840`) answer -1: the effect, light or particle is not made and the
 //! game carries on. Each refusal is counted here, by array, from the last
 //! map load ([`reset`]); the process's first of each array is logged, the
@@ -15,7 +15,7 @@
 //! table with no guest (the Theater stepper's) counts its own refusals
 //! (`Slab::dropped`, `EffectTable::dropped`, `LightTable::dropped`).
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use sim_objects::lights::LightLimits;
 
@@ -103,6 +103,23 @@ impl Pool {
 }
 
 static DROPS: [AtomicU64; Pool::ALL.len()] = [const { AtomicU64::new(0) }; Pool::ALL.len()];
+/// The count each array was made at; 0 until its initialiser ran here
+/// (retail's is then assumed).
+static MADE: [AtomicU32; Pool::ALL.len()] = [const { AtomicU32::new(0) }; Pool::ALL.len()];
+
+/// `pool`'s array was made with `count` elements (`sim_bridge::sim_pool_setup`).
+pub fn made(pool: Pool, count: u32) {
+    MADE[pool as usize].store(count, Ordering::Relaxed);
+}
+
+/// The elements `pool`'s array was made with: what its initialiser gave it
+/// in this process, else retail's.
+pub fn capacity(pool: Pool) -> u32 {
+    match MADE[pool as usize].load(Ordering::Relaxed) {
+        0 => pool.retail(),
+        n => n,
+    }
+}
 
 /// Count one refusal of `pool`; the process's first is logged. Returns the
 /// count with it.
@@ -112,9 +129,9 @@ pub fn note(pool: Pool) -> u64 {
         logging::warn_once!(
             target: "pools",
             key: pool.name(),
-            "pools: the guest's {} array is full ({} elements, as retail makes it): one was not made. Later refusals are counted (sim.arms pools.{}), not logged",
+            "pools: the guest's {} array is full ({} elements): one was not made. Later refusals are counted (sim.arms pools.{}), not logged",
             pool.name(),
-            pool.retail(),
+            capacity(pool),
             pool.name()
         );
     }
