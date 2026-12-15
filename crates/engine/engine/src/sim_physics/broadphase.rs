@@ -1,150 +1,18 @@
 //! The world broadphase batch update's arm (0x2e0350): the prediction of
 //! every register and every byte the call writes, compared with the guest's
 //! answer and, once `parity` has proven the arm, applied in its place.
-//! The batch owns its node and endpoint arrays as Rust vectors. The pair
-//! lists and the phantom marker arrays are appended on a journal, growing
-//! through the guest allocator (`sim_havok::array::expand`) when they
-//! fill, and every refusal is counted by reason ([`fallbacks`]).
+//! The model is `sim_havok::broadphase::capture`; this adapter reads the
+//! guest through it, folds its answer into the register file and spans,
+//! and counts every refusal by reason ([`fallbacks`]).
 
 use crate::sim_native::spans::Spans;
 use runtime::{CpuAbi, Guest, guest::Access};
-use sim_havok::broadphase::{Crossing, Endpoint, Node, Sweep};
-use sim_havok::mem::{Journal, Words};
-use std::collections::BTreeSet;
+use sim_havok::mem::Words;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-const NODE_ARRAY: u32 = 0x40;
-const AXIS_ARRAYS: [u32; 3] = [0x4c, 0x58, 0x64];
-const MARKERS: u32 = 0x78;
-// Read all float coefficients through the guest. The bias is added *after*
-// clamping and the resulting bits select the integer endpoint.
-const QUANTIZE_BIAS: u32 = 0x0041_25c0;
-const QUANTIZE_UPPER: u32 = 0x0041_25d0;
-const QUANTIZE_LOWER: u32 = 0x0041_25e0;
-
-#[derive(Clone, Copy)]
-struct Array {
-    data: u32,
-    count: u32,
-}
-
-impl Array {
-    fn read(g: &Guest, header: u32) -> Option<Self> {
-        let data = g.u32(header).ok()?;
-        let count = g.u32(header.checked_add(4)?).ok()?;
-        Some(Self { data, count })
-    }
-
-    fn bytes(self, g: &Guest, width: u32) -> Option<Vec<u8>> {
-        // Node and endpoint indices are 16 bits. This also bounds work
-        // before reserving memory for an unrecognised guest array.
-        if self.count > 1 << 16 { return None; }
-        let len = self.count.checked_mul(width)?;
-        self.data.checked_add(len)?;
-        let mut out = vec![0;len as usize];
-        if len != 0 { g.read_bytes(self.data, &mut out, 1).ok()?; }
-        Some(out)
-    }
-}
-
-fn word(bytes: &[u8], at: usize) -> u16 {
-    u16::from_le_bytes([bytes[at],bytes[at+1]])
-}
-
-fn nodes(bytes: &[u8]) -> Vec<Node> {
-    bytes.chunks_exact(16).map(|b| Node {
-        lower: [word(b,8),word(b,0),word(b,2)],
-        upper: [word(b,10),word(b,4),word(b,6)],
-        handle: u32::from_le_bytes(b[12..16].try_into().unwrap()),
-    }).collect()
-}
-
-fn node_bytes(nodes: &[Node]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(nodes.len()*16);
-    for node in nodes {
-        for value in [node.lower[1],node.lower[2],node.upper[1],node.upper[2],node.lower[0],node.upper[0]] {
-            out.extend(value.to_le_bytes());
-        }
-        out.extend(node.handle.to_le_bytes());
-    }
-    out
-}
-
-fn vector(g: &Guest, p:u32) -> Option<u128> {
-    if p & 15 != 0 { return None; }
-    Some(u128::from_le_bytes(g.read(p).ok()?))
-}
-
-struct Quantizer {
-    offsets: [u128;2],
-    scale: u128,
-    bounds: [u128;2],
-    bias: u128,
-}
-
-impl Quantizer {
-    fn read(g: &Guest, world:u32) -> Option<Self> {
-        Some(Self {
-            offsets: [vector(g,world.checked_add(0x10)?)?,vector(g,world.checked_add(0x20)?)?],
-            scale:vector(g,world.checked_add(0x30)?)?,
-            bounds:[vector(g,QUANTIZE_LOWER)?,vector(g,QUANTIZE_UPPER)?],
-            bias:vector(g,QUANTIZE_BIAS)?,
-        })
-    }
-
-    fn corner(&self, input:u128, high:bool, mxcsr:&mut u32) -> Result<(u128,[u16;3]),Decline> {
-        let float = |_| Decline::Float;
-        let shifted = simd::addps(mxcsr,input,self.offsets[high as usize]).map_err(float)?;
-        let scaled = simd::mulps(mxcsr,shifted,self.scale).map_err(float)?;
-        let capped = simd::minps(mxcsr,scaled,self.bounds[1]).map_err(float)?;
-        let floored = simd::maxps(mxcsr,capped,self.bounds[0]).map_err(float)?;
-        let encoded = simd::addps(mxcsr,floored,self.bias).map_err(float)?;
-        let ends = std::array::from_fn(|i| {
-            let coord = (encoded >> (32*i+7)) as u16;
-            if high { coord | 1 } else { coord & !1 }
-        });
-        Ok((encoded,ends))
-    }
-}
-
-/// Why a call was left to the lifted entry, counted by reason
-/// ([`fallbacks`]). `Memory` and `Float` are environment declines: the
-/// guest's faults and float state, which the model does not carry. The rest
-/// are the model's own limits.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Decline {
-    /// A word, vector or array the call reads is unreadable or misaligned
-    /// (retail would fault), or the batch is past the work bound.
-    Memory,
-    /// A quantizer operation raised an exception flag the model does not
-    /// carry.
-    Float,
-    /// The sweep's rows disagree with its endpoint arrays, or a node id is
-    /// outside the node array.
-    Sweep,
-    /// An array's growth took an allocator route outside `sim_havok::mem`.
-    Grow,
-    /// A store lands on a word the batch reads from the guest.
-    Alias,
-    /// The prediction's spans alias one another or are not plain writable
-    /// RAM; counted by the arm, not by [`capture`].
-    Apply,
-}
-
-impl Decline {
-    pub const ALL: [Decline; 6] = [Decline::Memory, Decline::Float, Decline::Sweep, Decline::Grow, Decline::Alias, Decline::Apply];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Decline::Memory => "memory",
-            Decline::Float => "float",
-            Decline::Sweep => "sweep",
-            Decline::Grow => "grow",
-            Decline::Alias => "alias",
-            Decline::Apply => "apply",
-        }
-    }
-}
+pub use sim_havok::broadphase::Decline;
+#[cfg(test)]
+use sim_havok::broadphase::{NODE_ARRAY, QUANTIZE_BIAS, QUANTIZE_LOWER, QUANTIZE_UPPER};
 
 static FALLBACKS: [AtomicU64; 6] = [const { AtomicU64::new(0) }; 6];
 
@@ -166,76 +34,14 @@ impl Words for View<'_> {
     }
 }
 
-fn load(j: &Journal, at: u32, bytes: u32) -> Result<u32, Decline> {
-    j.load(at, bytes).ok_or(Decline::Memory)
-}
-
-fn store(j: &mut Journal, at: u32, bytes: u32, value: u32) -> Result<(), Decline> {
-    j.store(at, bytes, value).ok_or(Decline::Memory)
-}
-
-const COUNT: u32 = 4;
-const CAPACITY: u32 = 8;
-const CAPACITY_MASK: u32 = 0x7fff_ffff;
-
-/// The guest's growth test before an append: the count equals the
-/// capacity (flag clear). `0x002d91d0(array, element)` then runs.
-fn grow_when_full(j: &mut Journal, array: u32, element: u32) -> Result<(), Decline> {
-    let count = load(j, array.wrapping_add(COUNT), 4)?;
-    let capacity = load(j, array.wrapping_add(CAPACITY), 4)? & CAPACITY_MASK;
-    if count == capacity {
-        sim_havok::array::expand(j, array, element).ok_or(Decline::Grow)?;
+impl sim_havok::broadphase::Memory for View<'_> {
+    fn vector(&self, at: u32) -> Option<[u8; 16]> {
+        self.0.read(at).ok()
     }
-    Ok(())
-}
 
-/// A pair list's append (`[ebp+0x14]`, `[ebp+0x18]`): grow when full, raise
-/// the count, then store the two handles at the old end.
-fn append_pair(j: &mut Journal, array: u32, handles: [u32; 2]) -> Result<(), Decline> {
-    grow_when_full(j, array, 8)?;
-    let count = load(j, array.wrapping_add(COUNT), 4)?;
-    let data = load(j, array, 4)?;
-    store(j, array.wrapping_add(COUNT), 4, count.wrapping_add(1))?;
-    let at = data.wrapping_add(count.wrapping_mul(8));
-    store(j, at, 4, handles[0])?;
-    store(j, at.wrapping_add(4), 4, handles[1])
-}
-
-/// A marker array's append: grow when full, store the node id at the end,
-/// then raise the count.
-fn marker_add(j: &mut Journal, array: u32, node: u16) -> Result<(), Decline> {
-    grow_when_full(j, array, 2)?;
-    let count = load(j, array.wrapping_add(COUNT), 4)?;
-    let data = load(j, array, 4)?;
-    store(j, data.wrapping_add(count.wrapping_mul(2)), 2, u32::from(node))?;
-    let count = load(j, array.wrapping_add(COUNT), 4)?;
-    store(j, array.wrapping_add(COUNT), 4, count.wrapping_add(1))
-}
-
-/// A marker array's swap-remove. A node that is not listed, or an array
-/// whose signed count is not positive, leaves the index at -1: the count
-/// still drops and the last word is written over the word before the data.
-fn marker_remove(j: &mut Journal, array: u32, node: u16) -> Result<(), Decline> {
-    let count = load(j, array.wrapping_add(COUNT), 4)?;
-    let mut index = u32::MAX;
-    if (count as i32) > 0 {
-        // Retail scans to the count; so does this, up to the work bound.
-        if count > 1 << 16 {
-            return Err(Decline::Memory);
-        }
-        let data = load(j, array, 4)?;
-        for i in 0..count {
-            if load(j, data.wrapping_add(i.wrapping_mul(2)), 2)? == u32::from(node) {
-                index = i;
-                break;
-            }
-        }
+    fn read_bytes(&self, at: u32, out: &mut [u8]) -> Option<()> {
+        self.0.read_bytes(at, out, 1).ok()
     }
-    let last = load(j, array.wrapping_add(COUNT), 4)?.wrapping_sub(1);
-    store(j, array.wrapping_add(COUNT), 4, last)?;
-    let data = load(j, array, 4)?;
-    let moved = load(j, data.wrapping_add(last.wrapping_mul(2)), 2)?;
-    store(j, data.wrapping_add(index.wrapping_mul(2)), 2, moved)
 }
 
 pub struct Prediction {
@@ -290,107 +96,25 @@ impl Prediction {
         if !bytes.is_empty() { self.spans.push((at,bytes)); }
         Some(())
     }
-
-    fn word(&mut self,at:u32, value:u32) -> Option<()> {
-        self.span(at,value.to_le_bytes().to_vec())
-    }
 }
 
 pub fn capture(cpu:&CpuAbi, g:&Guest) -> Result<Prediction,Decline> {
-    let read = |at:u32| g.u32(at).map_err(|_| Decline::Memory);
-    let plus = |a:u32,b:u32| a.checked_add(b).ok_or(Decline::Memory);
-    let aligned = |at:u32| vector(g,at).ok_or(Decline::Memory);
-    let stack = cpu.esp;
-    let handles = read(plus(stack,4)?)?;
-    let boxes = read(plus(stack,8)?)?;
-    let n = read(plus(stack,12)?)?;
-    let end = handles.checked_add(n.checked_mul(4).ok_or(Decline::Memory)?).ok_or(Decline::Memory)?;
+    let batch = sim_havok::broadphase::capture(&View(g), cpu.esp, cpu.ecx, cpu.mxcsr)?;
     let mut answer = Prediction { cpu:*cpu, spans:Vec::new() };
-    answer.cpu.esp = plus(stack,24)?;
-    answer.cpu.eax = end;
-    answer.cpu.ecx = end;
-    super::arithmetic(&mut answer.cpu,end,end,true);
-    if n == 0 { return Ok(answer); }
-    if n > 1 << 16 { return Err(Decline::Memory); }
-
-    let world = cpu.ecx;
-    let node_array = Array::read(g,plus(world,NODE_ARRAY)?).ok_or(Decline::Memory)?;
-    let node_rows = nodes(&node_array.bytes(g,16).ok_or(Decline::Memory)?);
-    let mut axes = [Vec::new(),Vec::new(),Vec::new()];
-    let mut axis_data = [0;3];
-    for (i,offset) in AXIS_ARRAYS.into_iter().enumerate() {
-        let a = Array::read(g,plus(world,offset)?).ok_or(Decline::Memory)?;
-        axis_data[i] = a.data;
-        axes[i] = a.bytes(g,4).ok_or(Decline::Memory)?.chunks_exact(4).map(|b| Endpoint { value:word(b,0), node:word(b,2) }).collect();
-    }
-    let mut sweep = Sweep { axes, nodes:node_rows };
-    // The pair lists are the caller's: the guest appends to them in place,
-    // growing them through the allocator when they fill.
-    let added_header = read(plus(stack,16)?)?;
-    let removed_header = read(plus(stack,20)?)?;
-    let view = View(g);
-    let mut j = Journal::new(&view);
-    let quantizer = Quantizer::read(g,world).ok_or(Decline::Memory)?;
-    // What the model reads from the guest itself, not through the journal:
-    // no store of the batch may land on it.
-    let mut reads: Vec<(u32,u32)> = vec![(handles,4*n),(boxes,32*n),(world,0x80),(QUANTIZE_BIAS,0x40)];
-    let mut objects = BTreeSet::new();
-    let mut aabb = boxes;
-    let mut upper_bits = 0;
-    for i in 0..n {
-        let handle = read(plus(handles,4*i)?)?;
-        objects.insert(handle);
-        let node = u16::try_from(read(handle)?).map_err(|_| Decline::Sweep)?;
-        let (_,lower) = quantizer.corner(aligned(aabb)?,false,&mut answer.cpu.mxcsr)?;
-        let (encoded,upper) = quantizer.corner(aligned(plus(aabb,16)?)?,true,&mut answer.cpu.mxcsr)?;
-        upper_bits = encoded;
-        aabb = plus(aabb,32)?;
-        let mut failure = None;
-        let moved = sweep.update(node,lower,upper, |crossing| {
-            let done = match crossing {
-                Crossing::Pair { added, handles } => append_pair(&mut j, if added { added_header } else { removed_header }, handles),
-                Crossing::Marker { added, offset, node } => {
-                    // `[world+0x78] + offset`, whose `+4` is the array.
-                    load(&j, world.wrapping_add(MARKERS), 4).and_then(|table| {
-                        let array = table.wrapping_add(offset).wrapping_add(4);
-                        if added { marker_add(&mut j, array, node) } else { marker_remove(&mut j, array, node) }
-                    })
-                }
-            };
-            done.map_err(|why| failure = Some(why)).ok()
-        });
-        if moved.is_none() { return Err(failure.unwrap_or(Decline::Sweep)); }
-    }
-
-    answer.cpu.edx = removed_header;
-    for (dst,value) in answer.cpu.xmm.iter_mut().zip([quantizer.scale,quantizer.bias,quantizer.bounds[0],quantizer.bounds[1],quantizer.offsets[1],upper_bits]) {
-        *dst = value.to_le_bytes();
-    }
-    let span = |answer:&mut Prediction, at:u32, bytes:Vec<u8>| answer.span(at,bytes).ok_or(Decline::Memory);
-    answer.word(plus(stack,8)?,aabb).ok_or(Decline::Memory)?;
-    span(&mut answer,node_array.data,node_bytes(&sweep.nodes))?;
-    for (base,ends) in axis_data.into_iter().zip(sweep.axes) {
-        let mut bytes = Vec::with_capacity(4*ends.len());
-        for end in ends { bytes.extend(end.value.to_le_bytes()); bytes.extend(end.node.to_le_bytes()); }
-        span(&mut answer,base,bytes)?;
-    }
-
-    // The journal's stores, in address order, adjacent words as one span.
-    let stores = j.finish();
-    reads.extend(objects.iter().map(|&o| (o,4)));
-    let hits = |at:u32,(start,len):(u32,u32)| u64::from(at) < u64::from(start)+u64::from(len) && u64::from(start) < u64::from(at)+4;
-    if stores.keys().any(|&at| reads.iter().any(|&r| hits(at,r))) { return Err(Decline::Alias); }
-    let mut run: Option<(u32,Vec<u8>)> = None;
-    for (at,value) in stores {
-        match &mut run {
-            Some((start,bytes)) if start.wrapping_add(bytes.len() as u32) == at => bytes.extend(value.to_le_bytes()),
-            _ => {
-                if let Some((start,bytes)) = run.take() { span(&mut answer,start,bytes)?; }
-                run = Some((at,value.to_le_bytes().to_vec()));
-            }
+    answer.cpu.esp = batch.esp;
+    answer.cpu.eax = batch.end;
+    answer.cpu.ecx = batch.end;
+    super::arithmetic(&mut answer.cpu,batch.end,batch.end,true);
+    if let Some(update) = batch.update {
+        answer.cpu.mxcsr = update.mxcsr;
+        answer.cpu.edx = update.removed_header;
+        for (dst,value) in answer.cpu.xmm.iter_mut().zip(update.xmm) {
+            *dst = value.to_le_bytes();
+        }
+        for (at,bytes) in update.spans {
+            answer.span(at,bytes).ok_or(Decline::Memory)?;
         }
     }
-    if let Some((start,bytes)) = run { span(&mut answer,start,bytes)?; }
     Ok(answer)
 }
 
@@ -639,41 +363,5 @@ mod tests {
         let c = cpu(&mut g, 1, [14, 2, 2], [17, 5, 5]);
         g.set_u32(ADDED + 8, 0).unwrap();
         assert_eq!(capture(&c, &g).err(), Some(Decline::Grow));
-    }
-
-    /// A phantom marker array's append and swap-remove, in place: the
-    /// node id lands at the end of the list and the count follows.
-    #[test]
-    fn marker_appends_and_swap_removes_are_journaled_in_place() {
-        const ARRAY: u32 = 0x0039_0000;
-        const DATA: u32 = 0x0039_1000;
-        let mut g = guest();
-        g.map_zeroed(ARRAY, 0x2000, Permissions::RW).unwrap();
-        // data 7, 9, 11 (count 3, capacity 4)
-        for (i, v) in [7u16, 9, 11].into_iter().enumerate() {
-            g.write_bytes(DATA + 2 * i as u32, &v.to_le_bytes(), 1).unwrap();
-        }
-        g.set_u32(ARRAY, DATA).unwrap();
-        g.set_u32(ARRAY + 4, 3).unwrap();
-        g.set_u32(ARRAY + 8, 4).unwrap();
-        let view = View(&g);
-        let mut j = Journal::new(&view);
-        marker_add(&mut j, ARRAY, 13).unwrap();
-        assert_eq!((j.load(ARRAY + 4, 4), j.load(DATA + 6, 2)), (Some(4), Some(13)));
-        marker_remove(&mut j, ARRAY, 7).unwrap();
-        assert_eq!((j.load(ARRAY + 4, 4), j.load(DATA, 2), j.load(DATA + 6, 2)), (Some(3), Some(13), Some(13)));
-        // A node that is not listed drops the count and writes the last word
-        // over the word before the data.
-        marker_remove(&mut j, ARRAY, 99).unwrap();
-        assert_eq!((j.load(ARRAY + 4, 4), j.load(DATA - 2, 2)), (Some(2), j.load(DATA + 4, 2)));
-        // An empty list underflows to -1 and writes its own word back.
-        let mut j = Journal::new(&view);
-        g_count_zero(&mut j, ARRAY);
-        marker_remove(&mut j, ARRAY, 5).unwrap();
-        assert_eq!(j.load(ARRAY + 4, 4), Some(u32::MAX));
-    }
-
-    fn g_count_zero(j: &mut Journal, array: u32) {
-        j.store(array + 4, 4, 0).unwrap();
     }
 }

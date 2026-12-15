@@ -43,6 +43,8 @@ use std::future::Future;
 
 use crate::device::DeviceAnimation;
 
+pub mod import;
+
 /// Offsets from the body: the records and the animation record.
 pub mod at {
     /// The start of [`MachineState`](super::MachineState).

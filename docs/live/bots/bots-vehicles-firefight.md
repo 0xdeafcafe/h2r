@@ -34,8 +34,7 @@ metadata and `S` one of its seat definitions.
 | a rocket launcher | `weap` zoom levels `+0x1fe` 1, and the blast role (§3.6) | | checked on Zanzibar's tags (zoom) | §3.6's handling table: the rocket launcher is the only blast weapon with a zoom level |
 
 How the bot reads them (`vehicle::read::sight`, once a frame for each bot
-in a multiplayer game, after the perception): the objects array (at most
-2048 slots) for live vehicle objects that are not wrecked and whose
+in a multiplayer game, after the perception): the objects array (every slot up to its capacity) for live vehicle objects that are not wrecked and whose
 definition is a `vehi` tag, each with its class and seats; a mounted
 turret's pose is made a world one from its vehicle's; then each listed
 player's living biped whose parent is one of those vehicles fills the

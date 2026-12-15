@@ -13,8 +13,9 @@
 //!
 //! `f3010 (stack: object, buffer, cell)`; `ret 0xc`, no answer. Every guest
 //! callee is one [`Callout`] with the registers and stack arguments retail
-//! sets: the root velocity `ba1d0`, the unit scale `d1210`, the vector
-//! normaliser `30bf0` and the contact solver `2056e0`. The two-vector
+//! sets: the root velocity `ba1d0`, the unit scale `d1210` and the vector
+//! normaliser `30bf0`. The contact solver `2056e0` is [`super::solve`],
+//! entered at the `ESP` retail's call gives it. The two-vector
 //! normaliser `2b400` and the length clamp `a75d0` are Rust
 //! ([`super::leaves`]), run inline over the registers retail leaves.
 
@@ -35,7 +36,6 @@ pub mod addr {
     pub const ROOT_VELOCITY: u32 = 0x000b_a1d0;
     pub const UNIT_SCALE: u32 = 0x000d_1210;
     pub const NORMALISE: u32 = 0x0003_0bf0;
-    pub const SOLVE: u32 = 0x0020_56e0;
 }
 
 #[allow(unused_assignments, unused_variables, unused_mut, clippy::all)]
@@ -1506,9 +1506,11 @@ pub async fn f3010<H: Callout>(h: &mut H, entry: u32, object: u32, buffer: u32, 
                 h.write_u32(entry.wrapping_sub(0x98), eax);  // f4158
                 h.put_f32(edi.wrapping_add(0x8c), x.r[0]);  // f4159
                 {
-                let call = x.pass(GuestCall::new(0x2056e0).args([h.read_u32(entry.wrapping_sub(0x98)), h.read_u32(entry.wrapping_sub(0x94)), h.read_u32(entry.wrapping_sub(0x90)), h.read_u32(entry.wrapping_sub(0x8c)), h.read_u32(entry.wrapping_sub(0x88))]), &[3, 4, 5, 6, 7]);  // f4161
-                let r = h.call("contact solve 2056e0", call).await;  // f4161
-                x.adopt(&r, &[3, 4, 5, 6, 7]);  // f4161
+                // The solver kernel enters below the five words just written;
+                // the `xmm3..xmm7` it leaves are written here before any read.
+                let words = [0x98u32, 0x94, 0x90, 0x8c, 0x88].map(|o| h.read_u32(entry.wrapping_sub(o)));
+                let [object, buffer, fraction, force, torque] = words;
+                super::solve::solve(h, entry.wrapping_sub(0x9c), object, buffer, fraction, force, torque).await;  // f4161
                 }
                 x.r[2] = h.f32_at(0x45dd30);  // f4166
                 fl = Fl::from_compare(x.cmp(x.r[2], h.f32_at(esi.wrapping_add(0x84))));  // f416e

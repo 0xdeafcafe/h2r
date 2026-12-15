@@ -27,7 +27,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use ::workspace::{SetLine, TagEdit};
 use ::workspace::patches::{Patch, Receipt};
-use content::package::{MapScope, Maps};
+use content::package::{ALWAYS_ON, MapScope, Maps};
 
 use super::edit_lines;
 use super::package_doc;
@@ -43,8 +43,11 @@ pub const NO_TARGET: &str = "there is no edit target: package.target {id} sets o
 pub enum EditChoice {
     /// An existing local package.
     Existing(String),
-    /// A new package of this display name.
+    /// A new package of this display name, its id made from it ([`slug_of`]).
     New(String),
+    /// A new package of this display name (0) and id (1): the picker's
+    /// free id when the name's own is taken ([`NewPackage::Taken`]).
+    NewAs(String, String),
     /// Drop the change that asked.
     Cancel,
 }
@@ -52,8 +55,67 @@ pub enum EditChoice {
 /// The first-edit picker while it is open.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Picker {
-    /// The name typed for **New package...**.
+    /// The name typed for **New package...**: kept when Create fails.
     pub new_name: String,
+    /// Why the last choice did not set the target, said under the name
+    /// until the name changes.
+    pub error: Option<String>,
+    /// The name field takes the keyboard on the picker's next frame.
+    pub focus: bool,
+}
+
+/// What **Create and use package** makes of a typed name, checked as it is
+/// typed so the picker says it before anything closes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NewPackage {
+    /// No name yet.
+    Empty,
+    /// A package of this id can be made.
+    Free(String),
+    /// A package has the name's id already: `name` is its display name,
+    /// `local` whether it is a local package edits can go to instead, and
+    /// `free` the first numbered id that no package has.
+    Taken { id: String, name: String, local: bool, free: String },
+}
+
+impl NewPackage {
+    /// Why Create is off, or `None` when it can make the package.
+    pub fn refusal(&self) -> Option<String> {
+        match self {
+            Self::Empty => Some("Enter a package name".to_owned()),
+            Self::Free(_) => None,
+            Self::Taken { id, .. } => Some(format!("Package ID {id} already exists")),
+        }
+    }
+}
+
+/// [`NewPackage`] for `name` over the packages there are, `(id, name,
+/// local)`. The ids Studio keeps for itself (`ALWAYS_ON`) are taken too.
+/// The write checks again (`package_doc::new`).
+pub fn new_package(name: &str, known: &[(String, String, bool)]) -> NewPackage {
+    if name.trim().is_empty() {
+        return NewPackage::Empty;
+    }
+    let owner = |id: &str| {
+        known
+            .iter()
+            .find(|(k, _, _)| k == id)
+            .map(|(_, name, local)| (name.clone(), *local))
+            .or_else(|| ALWAYS_ON.contains(&id).then(|| (id.to_owned(), false)))
+    };
+    let id = slug_of(name);
+    let Some((name, local)) = owner(&id) else {
+        return NewPackage::Free(id);
+    };
+    let free = (2..)
+        .map(|n| {
+            let tail = format!("-{n}");
+            let head: String = id.chars().take(40 - tail.len()).collect();
+            format!("{}{tail}", head.trim_end_matches('-'))
+        })
+        .find(|candidate| owner(candidate).is_none())
+        .expect("a numbered id is free");
+    NewPackage::Taken { id, name, local, free }
 }
 
 /// Where edits go, and what is waiting for it.
@@ -124,9 +186,10 @@ impl EditState {
         self.armed
     }
 
-    /// Open the first-edit picker with nothing held.
+    /// Open the first-edit picker with nothing held, its name field taking
+    /// the keyboard.
     pub fn open_picker(&mut self) {
-        self.picker.get_or_insert_with(Picker::default);
+        self.picker.get_or_insert_with(|| Picker { focus: true, ..Picker::default() });
     }
 }
 
@@ -348,6 +411,16 @@ impl App {
             .collect()
     }
 
+    /// Every package there is, `(id, name, local)`: the ids a new package
+    /// cannot take ([`new_package`]).
+    pub fn known_packages(&self) -> Vec<(String, String, bool)> {
+        self.package_set()
+            .listed
+            .iter()
+            .map(|l| (l.id.clone(), l.name.clone(), l.dir.is_some()))
+            .collect()
+    }
+
     /// A change of the tag editor on its way in: handed back to run. With no
     /// write target it is written to `scratch` (`App::patch_package`); no
     /// picker is asked first.
@@ -379,6 +452,11 @@ impl App {
     /// [`Action::ChooseEditTarget`].
     pub(super) fn choose_edit_target(&mut self, choice: EditChoice) {
         let data = self.data_root();
+        // A failed Create keeps the name as typed, and says why under it.
+        let typed = match &choice {
+            EditChoice::New(name) | EditChoice::NewAs(name, _) => name.clone(),
+            _ => String::new(),
+        };
         let picked = match choice {
             EditChoice::Cancel => {
                 self.edits.picker = None;
@@ -392,6 +470,7 @@ impl App {
                 let id = slug_of(&name);
                 package_doc::new(&data, &id, name.trim()).map(|_| id)
             }
+            EditChoice::NewAs(name, id) => package_doc::new(&data, &id, name.trim()).map(|_| id),
         };
         let set = picked.and_then(|id| package_doc::edit_target(&data, Some(id.as_str()), false).map(|_| id));
         match set {
@@ -415,7 +494,7 @@ impl App {
                 }
             }
             Err(e) => {
-                self.edits.open_picker();
+                self.edits.picker = Some(Picker { new_name: typed, error: Some(e.to_string()), focus: true });
                 self.error(e.to_string());
             }
         }
@@ -516,7 +595,51 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use super::{Tally, slug_of, tally};
+    use super::{EditChoice, NewPackage, Tally, new_package, slug_of, tally};
+    use crate::app::{Action, package_doc};
+
+    #[test]
+    fn a_new_name_says_its_id_and_a_taken_one_offers_the_package_and_a_free_id() {
+        fn known(rows: &[(&str, &str, bool)]) -> Vec<(String, String, bool)> {
+            rows.iter().map(|(i, n, l)| (i.to_string(), n.to_string(), *l)).collect()
+        }
+        assert_eq!(new_package("  ", &[]), NewPackage::Empty);
+        assert_eq!(new_package("  ", &[]).refusal().as_deref(), Some("Enter a package name"));
+        assert_eq!(new_package("My day", &[]), NewPackage::Free("my-day".into()));
+        let taken = new_package("Review", &known(&[("review", "Review", true), ("review-2", "Other", true)]));
+        assert_eq!(
+            taken,
+            NewPackage::Taken { id: "review".into(), name: "Review".into(), local: true, free: "review-3".into() }
+        );
+        assert_eq!(taken.refusal().as_deref(), Some("Package ID review already exists"));
+        // Studio's own ids are taken though no listed package has them.
+        assert!(matches!(new_package("Core", &[]), NewPackage::Taken { local: false, .. }));
+        // Two long names that cap to the same id: the free one still fits.
+        let long = format!("{}One", "1".repeat(40));
+        let id = slug_of(&long);
+        let NewPackage::Taken { free, .. } = new_package(&long, &known(&[(id.as_str(), "First", true)])) else {
+            panic!("the capped id is taken");
+        };
+        assert!(free.len() <= 40 && free.ends_with("-2") && content::package::valid_slug(&free), "{free}");
+    }
+
+    #[test]
+    fn a_create_that_fails_keeps_the_typed_name_and_says_why() {
+        let t = crate::app::map_cards_tests::Temp::new("edit-target-dup");
+        let mut app = crate::App::new();
+        app.set_data_root(t.0.join("data"));
+        package_doc::new(&app.data_root(), "review", "Review").unwrap();
+        app.edits.open_picker();
+        app.dispatch(Action::ChooseEditTarget(EditChoice::New("Review".into())));
+        let picker = app.edits.picker.as_ref().expect("the picker stays open");
+        assert_eq!(picker.new_name, "Review");
+        assert!(picker.error.as_deref().is_some_and(|e| e.contains("review")), "{picker:?}");
+        assert!(picker.focus, "the name takes the keyboard again");
+
+        app.dispatch(Action::ChooseEditTarget(EditChoice::NewAs("Review".into(), "review-2".into())));
+        assert!(app.edits.picker.is_none());
+        assert_eq!(app.edit_target().as_deref(), Some("review-2"));
+    }
 
     #[test]
     fn a_name_becomes_a_package_id() {

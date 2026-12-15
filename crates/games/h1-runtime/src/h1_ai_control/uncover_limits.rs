@@ -442,7 +442,10 @@ mod tests {
         guest
             .put_u32(0x51e9d8, squad_storage)
             .put_u32(0x51e9dc, group)
-            .map(group, campaign_squad_pool::GROUP_ALLOCATION_BYTES);
+            .map(group, campaign_squad_pool::group_allocation_bytes(256))
+            .put_u32(actors::ACTORS, 0x0083_0000)
+            .put_u32(0x0083_0000 + guest_layout::datum::layout::MAXIMUM_COUNT, 256)
+            .put_u32(0x0083_0000 + guest_layout::datum::layout::SIGNATURE, guest_layout::datum::SIGNATURE);
         let actor = actors::Actor {
             handle: 0x8123_0002,
             at: 0,

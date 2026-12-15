@@ -94,14 +94,31 @@ impl Pictures {
     }
 }
 
+/// The dialog, up while `app.new_asset.form.open` is (the agent's
+/// `asset.new.open` sets it too). It sizes to what it holds, capped by the
+/// work area, so it scrolls only when that overflows: a fixed 560 pt
+/// height put a thumb nearly as tall as its track beside a form that all
+/// but fitted.
 pub fn window(ui: &Ui, app: &mut App, st: &mut Pictures, gpu: &mut Gpu<'_>) {
-    let mut open = app.new_asset.form.open;
-    controls::dialog(ui, POPUP, &mut open, [492.0, 560.0], [620.0, 820.0], || {
-        app.imagegen.poll();
-        body(ui, app, st, gpu);
-        !app.new_asset.form.open
-    });
-    app.new_asset.form.open = open;
+    let up = ui.is_popup_open(POPUP);
+    if app.new_asset.form.open && !up {
+        ui.open_popup(POPUP);
+    } else if !app.new_asset.form.open && !up {
+        return;
+    }
+    let mut open = true;
+    let Some(modal) = controls::auto_dialog(ui, POPUP, Some(&mut open)) else {
+        app.new_asset.form.open = false;
+        return;
+    };
+    app.imagegen.poll();
+    body(ui, app, st, gpu);
+    let close = !app.new_asset.form.open || ui.is_key_pressed(Key::Escape);
+    if close {
+        ui.close_current_popup();
+    }
+    drop(modal);
+    app.new_asset.form.open = open && !close;
 }
 
 /// The fields' width in this window.

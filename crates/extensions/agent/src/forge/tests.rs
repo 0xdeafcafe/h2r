@@ -194,7 +194,7 @@ fn capacity_reports_arena_pool_counts_caps_and_contiguous_kit_tails() {
     assert_eq!(result["object_pool"], json!({"used": 2, "limit": 8}));
     assert_eq!(
         result["blocks"]["scenery"],
-        json!({"count": 4, "limit": 2000, "kit_left": 2})
+        json!({"count": 4, "limit": 32767, "kit_left": 2})
     );
     assert_eq!(
         result["blocks"]["device_groups"],

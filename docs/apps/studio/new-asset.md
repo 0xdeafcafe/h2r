@@ -107,6 +107,16 @@ offer falls back to the scope's start (`ligh`, `wgit`, `nhdt`); a folder
 outside the scope's own (`ui\screens\`, `ui\hud\`) does too; a package that
 is not local leaves the destination to the edit target.
 
+The path field takes the keyboard with its caret after a prefilled folder
+(`NewTagDraft::caret_end`), so the first key starts the name. Until the
+path has a name the dialog says what is missing; a complete one is shown as
+the tag it creates. `new_tag_path` names each mistake: no name after the
+folder, a `..` or `.` part ("Use a relative tag path without “..”"), a
+leading `\`, an empty folder, a part starting with a dot or ending with a
+dot or space, or a character a file name cannot hold. A diagnosis with an
+example gives one of the chosen type (`example_tag_path`:
+`ui\screens\new_screen`, `ui\hud\new_hud`, else `my_tags\new_<type>`).
+
 `App::new_tag_ready` checks, as the inputs change and again on **Create
 tag**: a local package is chosen, the scope offers the type, then
 `App::new_tag_check`'s path, open maps, tag repository and package. A tag

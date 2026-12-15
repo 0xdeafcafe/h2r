@@ -50,7 +50,10 @@ that reaches the function's return writes its stores, in order.
 - Called only from `node_matrices::update`, at `bd18c` (`e1670`), `bd1a7`
   (`1d3920`), `bd2a1` (`16d940`), `bd37d` (`1c6440`), `bd432` (`a98b0`)
   and `bd462` (`a9940`). Other callers of these functions still reach
-  the guest.
+  the guest, but for `e1670`: its entry is a typed entry
+  (`sim_bridge::sim_biped::callees`, kernel
+  `sim_objects::biped::queries::root_scale`), so a guest call to it, and
+  this port with the switch off, run that kernel.
 - `pose_callees::stats()` counts, per callee, the calls a port ran and
   the ones it declined.
 - The switch is read in `sim_bridge::sim_native`'s build.

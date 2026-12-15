@@ -184,6 +184,8 @@ pub mod native_map;
 #[cfg(feature = "gpu")]
 pub mod world_read;
 #[cfg(feature = "gpu")]
+pub mod wide_collision;
+#[cfg(feature = "gpu")]
 pub mod preview_targets;
 pub mod new_maps;
 #[cfg(feature = "test-maps")]
@@ -245,6 +247,7 @@ pub mod superbounce_font;
 pub mod superbounce_options;
 pub mod theater_api;
 pub mod touch_glue;
+pub mod mouse_look;
 pub mod trace;
 pub mod tweakers;
 pub mod ui;

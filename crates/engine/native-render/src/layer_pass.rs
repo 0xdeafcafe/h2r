@@ -157,7 +157,9 @@ pub struct LayerDraw {
     pub slot: u32,
     pub owner: LayerOwner,
     pub section: u16,
-    pub part: u8,
+    /// The part in its section: a world part's index, or an object
+    /// part's byte widened.
+    pub part: u32,
     pub shader: u32,
     pub layer: u8,
     /// The baseline resolved with [`Self::inputs`]. Use [`Self::implementation`] for the draw.
@@ -374,7 +376,7 @@ pub fn plan_item(pass: &LayerPass, item: &LayerItem, materials: &mut dyn Materia
         slot: item.slot,
         owner: item.owner,
         section: item.key.section,
-        part: item.key.part,
+        part: u32::from(item.key.part),
         shader,
         layer: pass.layer,
         material,
@@ -672,7 +674,7 @@ pub fn clear_layer_items(
             } else {
                 Owner::Instance((packed >> 18) & 0x7ff)
             };
-            ListItem::World(SkipItem { slot: i, owner, part: arg as u8, shader })
+            ListItem::World(SkipItem { slot: i, owner, part: u32::from(arg as u8), shader })
         };
         let skip = ask(found);
         if skip.take && (!kept || (kept_free && skip.free)) {
@@ -719,7 +721,7 @@ fn list_item(mem: &dyn scene_extract::GuestRead, items: u32, i: u32) -> Option<O
         } else {
             Owner::Instance((packed >> 18) & 0x7ff)
         };
-        ListItem::World(SkipItem { slot: i, owner, part: arg as u8, shader })
+        ListItem::World(SkipItem { slot: i, owner, part: u32::from(arg as u8), shader })
     }))
 }
 

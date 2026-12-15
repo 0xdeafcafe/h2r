@@ -36,7 +36,7 @@ cargo run --release -p studio -- [--disc <iso> | --map <file.map> | --folder <ma
 The package is `studio`; its binary is `h2-editor`. With no source it
 opens `H2_DISC`, else `disc/halo2.iso` when it exists
 (`editor_core::default_disc`); with none, it starts empty and **File >
-Open disc or scenario...** opens one later. A disc image lists every
+Open disc or map...** opens one later. A disc image lists every
 `/maps/*.map`; a loose `.map` lists itself, and its directory's
 `mainmenu.map`, `shared.map` and `single_player_shared.map` serve as the
 shared caches. The source is read-only.
@@ -379,14 +379,19 @@ UI; `ui/ui_screens.rs` draws it.
   is the topmost whose rectangle holds it (`UiScreens::widget_at`); the
   inspector shows its entry of `View::json`.
 - **The pad** sends `Action::UiPress(Input)` to the `Live` page; the
-  effect goes to the log. List screens step their real `ListClass`
+  effect goes to the log. Above it the screen's title, then the focused
+  row (`Focus · row n` faint, then its label). The keys keep the
+  controller's rows (Up Y Back, Left Right X B, Down A Start) while four fit
+  across the inspector, else five rows of two (`ui::ui_screens::pad_layout`). List screens step their real `ListClass`
   over an in-memory profile store, so nothing is written.
 - **Export** (`Action::UiExport(dir)`): the PNG, the JSON and
   `preview::write_sheet`'s files, refused inside a Git checkout (any
   folder with `.git` at or above it).
 - **Editing** (`Action::UiEdit`, `app/ui_screens/edit.rs`): select,
   drag, resize, nudge and retype widgets on the picture
-  (`ui/ui_screens/edit.rs`), with a **Selected** section and an
+  (`ui/ui_screens/edit.rs`), with a **Selected** section (its edges two a
+  row while each field shows a signed five-digit value beside its steppers,
+  else one a row: `rect_fields`) and an
   **Elements** table in the inspector ([main-menu.md](main-menu.md)):
   two-line rows, the element's ID (cut in the middle, whole on hover)
   over its top left, and its text over its bitmap. Our screens' edits change their

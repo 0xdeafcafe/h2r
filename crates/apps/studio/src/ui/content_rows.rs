@@ -1,7 +1,7 @@
 //! What the Content and Engine menus' rows do that no [`Action`] of its own
 //! does: the Games home, the tag views, the Imports and lightmaps dialogs,
 //! the game type editors and the Engine's tests of the open level. The
-//! pages (Tag repo, the Engine pages) are [`Action::OpenPage`]. The bar
+//! pages (Tag library, the Engine pages) are [`Action::OpenPage`]. The bar
 //! pushes [`Action::Row`] for a click and `shell.menu` runs the same
 //! action, so a row means one thing for the window and for an agent
 //! (docs/apps/studio/frame.md, "Content menu").
@@ -58,7 +58,11 @@ pub(crate) fn run(app: &mut App, row: Row) {
             // The window opens its picker on its next frame.
             let _ = app.dialog_set("scenarios", true, &Value::Null, true);
         }
-        Row::Games => app.frame.home = true,
+        // Home on its maps listing, the page the row names.
+        Row::Games => {
+            app.frame.home = true;
+            app.frame.home_maps = true;
+        }
         Row::All => {
             frame::show_repository(app);
             app.frame.tags_show_all = true;

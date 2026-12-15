@@ -132,7 +132,7 @@ pub struct WaterSet {
     materials: HashMap<u16, WaterMaterial>,
     /// Each water part, by owner and part index: its index range,
     /// lightmap page and material.
-    parts: HashMap<(Owner, u8), (u32, u32, Option<LightmapKey>, u16)>,
+    parts: HashMap<(Owner, u32), (u32, u32, Option<LightmapKey>, u16)>,
     /// The distinct render targets the materials sample (the supplies'
     /// `Target`s), ascending: the order of the sampled levels the
     /// reservation hands [`WaterSet::draw`].
@@ -191,7 +191,7 @@ impl WaterSet {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         world: &World,
-        parts: Vec<((Owner, u8), (u32, u32, Option<LightmapKey>, u16))>,
+        parts: Vec<((Owner, u32), (u32, u32, Option<LightmapKey>, u16))>,
         programs: HashMap<u16, (Vec<FogPass>, Vec<FogProgram>)>,
         targets: Vec<u32>,
         samples_view: bool,
@@ -253,7 +253,7 @@ impl WaterSet {
 
     /// Whether the set draws `part` of `owner`: the `prepare_copy` check
     /// that every selected part will record.
-    pub fn draws_part(&self, owner: Owner, part: u8) -> bool {
+    pub fn draws_part(&self, owner: Owner, part: u32) -> bool {
         let Some(&(_, count, page, material)) = self.parts.get(&(owner, part)) else { return false };
         count != 0 && self.materials.get(&material).is_some_and(|m| {
             let has_page = page.and_then(|k| self.pages.get(&k)).is_some_and(Option::is_some);
@@ -420,7 +420,7 @@ impl WaterSet {
         color_format: wgpu::TextureFormat,
         depth_format: wgpu::TextureFormat,
         copy: Option<&wgpu::TextureView>,
-        selected: &[(Owner, u8)],
+        selected: &[(Owner, u32)],
         sampled: &[Option<wgpu::TextureView>],
     ) -> Result<Vec<WaterItem>, &'static str> {
         let mut groups: HashMap<(u16, Option<LightmapKey>), Vec<wgpu::BindGroup>> = HashMap::new();
@@ -479,7 +479,7 @@ impl WaterSet {
         &self,
         view: &ViewInputs,
         fogs: &HashMap<u16, (shaders::psh::fog::Fog, [f32; 4])>,
-        selected: &[(Owner, u8)],
+        selected: &[(Owner, u32)],
     ) -> Result<Vec<(wgpu::Buffer, u64, Vec<u8>)>, &'static str> {
         let mut used: BTreeMap<u16, BTreeSet<u32>> = BTreeMap::new();
         for key in selected {
@@ -514,7 +514,7 @@ impl WaterSet {
         color_format: wgpu::TextureFormat,
         depth_format: wgpu::TextureFormat,
         copy: Option<&wgpu::TextureView>,
-        selected: &[(Owner, u8)],
+        selected: &[(Owner, u32)],
         sampled: &[Option<wgpu::TextureView>],
     ) -> usize {
         let Ok(items) = self.items(device, color_format, depth_format, copy, selected, sampled) else { return 0 };

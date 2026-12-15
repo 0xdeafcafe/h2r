@@ -37,7 +37,10 @@ fn sample() -> Tape {
     let stop = Call { entry: 0x003cd103, args: vec![1, 2, 3, 4], answer: Answer::Stop("unimplemented Live API XNetTsAddrToInAddr".into()) };
     Tape {
         calls: vec![recvfrom(7), would_block(), qos, recvfrom(9), stop],
-        pads: vec![PadRead { handle: 4, status: 0, packet: [3; PACKET] }, PadRead { handle: 4, status: 1167, packet: [0; PACKET] }],
+        pads: vec![
+            PadRead { handle: 4, status: 0, packet: [3; PACKET], look: [0x3c00_0000, 0xbf80_0000] },
+            PadRead { handle: 4, status: 1167, packet: [0; PACKET], look: [0, 0] },
+        ],
     }
 }
 

@@ -1,13 +1,16 @@
 //! `102d60`, `102e10`, `102f10`, `103dd0` and `104030` against the lifted
 //! bodies. Their guest callees (the state setter `1058b0`, the overheat
 //! state `105fa0`, the effect start `1039a0`, the deletion `b8540`) are
-//! stubs. `eax` of the ones that answer none is not compared.
+//! stubs. `eax` of the ones that answer none is not compared. The barrel
+//! magazine `1023d0` runs its holder notice `fdc70` as Rust; the unit
+//! action `e68c0` below it is a stub.
 
 use super::*;
 use sim_objects::damage::guest::{MODE_RECORD, ZERO};
+use sim_objects::weapon_fire::magazine::UNIT_ACTION;
 use sim_objects::weapon_fire::states::{SET_STATE, START_EFFECT};
 use sim_objects::weapon_fire::triggers::{
-    AMMO_TOTAL, BARREL_RECOVER, CHARGE_SCALE, DELETE, DESTROY, MAGAZINE_NOTICE, OVERHEAT_STATE, RATE_RECORD, TRIGGER_NOTICE,
+    AMMO_TOTAL, BARREL_RECOVER, CHARGE_SCALE, DELETE, DESTROY, OVERHEAT_STATE, RATE_RECORD, TRIGGER_NOTICE,
 };
 
 const TRIGGERS: u32 = 0x0062_8000;
@@ -234,12 +237,18 @@ fn barrel_magazine_matches() {
                                 }
                                 put8(&mut w, body(1) + 0x16e, action_flags);
                                 put(&mut w, body(1) + 0x14, parent);
+                                // The holder the notice `fdc70` (Rust in `1023d0`) tells: slot 3, the weapon in its first hand.
+                                put8(&mut w, body(1) + 0x12c, 1);
+                                put(&mut w, body(1) + 0x154, GRAND);
+                                put8(&mut w, body(3) + 0x212, 0);
+                                put8(&mut w, body(3) + 0x213, 0xff);
+                                put(&mut w, body(3) + 0x218, WEAPON);
                                 for b in 0..2u32 {
                                     put8(&mut w, body(1) + 0x1a5 + 0x34 * b, fired);
                                 }
                                 let stubs = [
                                     Stub::new(AMMO_TOTAL, 2, 8, total),
-                                    Stub::new(MAGAZINE_NOTICE, 2, 8, 0),
+                                    Stub::new(UNIT_ACTION, 1, 4, 0),
                                     Stub::new(BARREL_RECOVER, 1, 4, 0),
                                 ];
                                 let watch = watch();

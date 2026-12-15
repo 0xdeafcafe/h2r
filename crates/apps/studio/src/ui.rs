@@ -232,6 +232,8 @@ pub struct Studio {
     map_facts: Option<(String, u64, Option<crate::app::MapFacts>)>,
     /// The trigger volume the Scene tab last brought into view.
     volume_shown: [Option<usize>; 2],
+    /// The placement the Hierarchy last brought into view.
+    placement_shown: Option<(scenario_edit::BlockKind, usize)>,
     /// The block-out brush the Outline last opened its kind for.
     blockout_shown: [Option<String>; 2],
     /// Native file dialogs. Off in headless renders and tests.
@@ -383,12 +385,14 @@ impl Studio {
     fn run_fix(&mut self, ui: &Ui, fix: Fix, actions: &mut Vec<Action>) {
         match fix {
             Fix::OpenSource => self.open_source_dialog(actions),
+            Fix::OpenFolder => self.open_folder_dialog(actions),
             Fix::ShowLevels => actions.push(Action::ShowHome),
             Fix::CheckProblems => actions.push(Action::RefreshProblems(None)),
             Fix::NewPlaylist => actions.push(Action::NewHopper),
             Fix::StartGame => {
                 self.play.play.request(crate::play::pair::Request::StartOwn);
             }
+            Fix::PairGame => self.play.open_link_menu = true,
             Fix::ShowLog => {
                 let _ = ui;
                 self.show_drawer = Some(crate::app::frame::Drawer::Console);
@@ -422,6 +426,7 @@ impl Studio {
             log_pick: Default::default(),
             map_facts: None,
             volume_shown: [None, None],
+            placement_shown: None,
             blockout_shown: [None, None],
             dialogs: true,
             defer_slow: true,
@@ -1253,12 +1258,33 @@ impl Studio {
             Doc::Campaigns => game_setup::campaign_list(ui, app, gs, actions),
             _ => game_setup::variants_list(ui, app, gs, actions),
         });
-        frame::pinned(ui.window("###game-setup-centre"), r[1], WindowFlags::empty()).build(|| match doc {
+        // Game variants' inspector has nothing until a variant is open, and
+        // Campaigns' until there is a mission: the centre takes the rail
+        // meanwhile (the variants' form draws the page's dialogs).
+        let rail = match doc {
+            Doc::GameContent | Doc::Skulls => true,
+            Doc::Campaigns => !app.game_setup.campaign.missions.is_empty(),
+            _ => game_setup::variant_open(app),
+        };
+        let centre = if rail {
+            r[1]
+        } else {
+            frame::Rect { pos: r[1].pos, size: [r[2].pos[0] + r[2].size[0] - r[1].pos[0], r[1].size[1]] }
+        };
+        frame::pinned(ui.window("###game-setup-centre"), centre, WindowFlags::empty()).build(|| match doc {
             Doc::GameContent => game_setup::content_rows(ui, app, actions),
             Doc::Skulls => game_setup::skulls_cards(ui, app, actions),
             Doc::Campaigns => game_setup::campaign_missions(ui, app, gs, actions),
-            _ => game_setup::variants_form(ui, app, Some(game_setup::NEW_VARIANT), actions),
+            _ => {
+                game_setup::variants_form(ui, app, Some(game_setup::NEW_VARIANT), actions);
+                if !rail {
+                    game_setup::variants_dialogs(ui, app, gs, actions);
+                }
+            }
         });
+        if !rail {
+            return;
+        }
         frame::pinned(ui.window("###game-setup-inspector"), r[2], WindowFlags::empty()).build(|| match doc {
             Doc::GameContent => game_setup::content_detail(ui, app, actions),
             Doc::Skulls => game_setup::skulls_inspector(ui, app, actions),
@@ -1412,6 +1438,15 @@ impl Studio {
         let mut place = None;
         let mut label_place = None;
         let mut brush_pick = None;
+        // The Hierarchy brings a selection made elsewhere (the viewport, a
+        // search) into view once, opening its block.
+        let reveal = if hierarchy {
+            let fresh = sel.is_some() && sel != self.placement_shown;
+            self.placement_shown = sel;
+            sel.filter(|_| fresh)
+        } else {
+            None
+        };
         let draw = || {
             interact::panel(ui, interact::Panel::Outliner);
             let first_kind = scenario.blocks.iter().find(|b| !b.is_empty()).map(|b| b.def.kind);
@@ -1440,6 +1475,9 @@ impl Studio {
                 }
                 if hierarchy && filter.is_empty() && first_kind == Some(kind) {
                     ui.set_next_item_open_with_cond(true, Condition::FirstUseEver);
+                }
+                if reveal.is_some_and(|(k, _)| k == kind) {
+                    ui.set_next_item_open(true);
                 }
                 let node = theme::tree_node_with_glyph(ui, &format!("block-{kind:?}"), &header,
                     dear_imgui_rs::TreeNodeFlags::empty(), Some(glyph));
@@ -1551,9 +1589,19 @@ impl Studio {
                     }
                 };
                 if hierarchy {
-                    if let Some(_table) = outliner::instance_table(ui, shown.len(), cols) {
-                        for row in ListClipper::new(shown.len()).begin(ui).iter() {
+                    if let Some(_table) = outliner::instance_table(ui, cols) {
+                        let at = reveal
+                            .filter(|(k, _)| *k == kind)
+                            .and_then(|(_, i)| shown.iter().position(|&s| s == i));
+                        let mut clipper = ListClipper::new(shown.len()).begin(ui);
+                        if let Some(at) = at {
+                            clipper.include_item_by_index(at);
+                        }
+                        for row in clipper.iter() {
                             draw_row(shown[row], actions, &mut place);
+                            if Some(row) == at && !ui.is_item_visible() {
+                                ui.set_scroll_here_y(0.5);
+                            }
                         }
                     }
                     continue;
@@ -2018,26 +2066,57 @@ impl Studio {
                         }
                     }
                     theme::section(ui, "Create a package");
+                    // The name takes the keyboard as the picker opens, and
+                    // again (selected) after a Create that failed.
+                    if std::mem::take(&mut picker.focus) {
+                        ui.set_keyboard_focus_here();
+                    }
                     ui.set_next_item_width(width);
-                    ui.input_text("##new-package-name", &mut picker.new_name)
+                    let before = picker.new_name.clone();
+                    let enter = ui
+                        .input_text("##new-package-name", &mut picker.new_name)
                         .hint("New package name")
+                        .enter_returns_true(true)
                         .build();
-                    let off = picker.new_name.trim().is_empty().then_some("Enter a package name");
+                    if picker.new_name != before {
+                        picker.error = None;
+                    }
+                    // The id the name makes, checked before anything closes:
+                    // a taken one offers that package or a free id.
+                    let check = crate::app::edit_target::new_package(&picker.new_name, &app.known_packages());
+                    let off = check.refusal();
+                    if let Some(why) = &picker.error {
+                        controls::note(ui, why, Some(theme::ERROR));
+                    } else if let crate::app::edit_target::NewPackage::Free(id) = &check {
+                        controls::note(ui, &format!("Package ID {id}. Edits go to it once it is made."), None);
+                    } else if let crate::app::edit_target::NewPackage::Taken { id, name, local, free } = &check {
+                        controls::note(ui, &format!("Package ID {id} already exists"), Some(theme::ERROR));
+                        controls::action_group(ui, |row| {
+                            if *local && row.ghost(&format!("Use existing {name}"), "edit-target-existing") {
+                                answer = Some(EditChoice::Existing(id.clone()));
+                            }
+                            if row.ghost(&format!("Create as {free}"), "edit-target-free") {
+                                answer = Some(EditChoice::NewAs(picker.new_name.clone(), free.clone()));
+                            }
+                        });
+                    }
                     controls::action_group(ui, |row| {
                         if row.ghost("Cancel", "edit-target-cancel") || ui.is_key_pressed(Key::Escape) {
                             answer = Some(EditChoice::Cancel);
                         }
-                        if row.primary_action_off("Create package", "edit-target-new", off) {
+                        if row.primary_action_off("Create and use package", "edit-target-new", off.as_deref())
+                            || (enter && off.is_none())
+                        {
                             answer = Some(EditChoice::New(picker.new_name.clone()));
                         }
                     });
-                    match answer {
-                        Some(choice) => {
-                            ui.close_current_popup();
-                            actions.push(Action::ChooseEditTarget(choice));
-                        }
-                        None => app.edits.picker = Some(picker),
+                    // The picker stays until the choice is made: a Create
+                    // that fails reopens nothing and keeps the name
+                    // (`App::choose_edit_target`).
+                    if let Some(choice) = answer {
+                        actions.push(Action::ChooseEditTarget(choice));
                     }
+                    app.edits.picker = Some(picker);
                 }
             }
         }
@@ -2051,7 +2130,27 @@ impl Studio {
         let asked = app.dialogs.take_want("open-package");
         let requested = std::mem::take(&mut self.show_open_package);
         let mut want = asked.unwrap_or(requested || ui.is_popup_open(OPEN_PACKAGE));
+        // Both kinds of package, each under its own heading: the local
+        // packages search opens as documents (`package:<id>`), and the map
+        // packages made for the open scenario, which need one open.
         controls::dialog(ui, OPEN_PACKAGE, &mut want, [400.0, 120.0], [560.0, 560.0], || {
+            let width = ui.content_region_avail()[0];
+            theme::section(ui, "Local packages");
+            let locals = app.local_packages();
+            if locals.is_empty() {
+                states::empty(ui, "No local packages yet: New package on the Packages page makes one");
+            }
+            for (id, name) in &locals {
+                if package_row(ui, "open-local-package", id, name, width) {
+                    actions.push(Action::OpenAsset { asset: format!("package:{id}"), map: None });
+                    return true;
+                }
+            }
+            theme::section(ui, &format!("Packages made for {}", app.session.map_name().unwrap_or("the open scenario")));
+            if !app.session.is_open() {
+                states::empty(ui, "No scenario open: open one to list the packages made for it");
+                return false;
+            }
             let list = app.session.packages();
             if list.is_empty() {
                 states::empty(
@@ -2063,7 +2162,6 @@ impl Studio {
                     ),
                 );
             }
-            let width = ui.content_region_avail()[0];
             for p in &list {
                 if package_row(ui, "open-package", p.dir_name(), &p.manifest.display_name(), width) {
                     actions.push(Action::OpenPackage(p.dir_name().to_owned()));
@@ -2467,5 +2565,53 @@ mod slow_step_tests {
         assert_eq!(slow_step(&open, false).as_deref(), Some("Opening alpha"));
         let source = Action::OpenSource("discs/invented.map".into());
         assert_eq!(slow_step(&source, true).as_deref(), Some("Opening invented.map"));
+    }
+}
+
+#[cfg(test)]
+mod package_dialog_tests {
+    use crate::headless::Headless;
+    use crate::script::Step;
+
+    /// New package's name takes the keyboard as the picker opens, and
+    /// Enter creates the package and sends edits there.
+    #[test]
+    fn new_package_takes_typing_at_once_and_creates_on_enter() {
+        let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([1280.0, 900.0], 1.0) else {
+            return;
+        };
+        let t = crate::app::map_cards_tests::Temp::new("new-package-enter");
+        let mut app = crate::App::new();
+        app.set_data_root(t.0.join("data"));
+        app.edits.open_picker();
+        h.capture(&mut app, 3).unwrap();
+        h.step(&mut app, &Step::Type("My day".into())).unwrap();
+        assert_eq!(app.edits.picker.as_ref().map(|p| p.new_name.as_str()), Some("My day"));
+        h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Enter, 1)).unwrap();
+        h.capture(&mut app, 2).unwrap();
+        assert!(app.edits.picker.is_none(), "Enter made the package");
+        assert_eq!(app.edit_target().as_deref(), Some("my-day"));
+    }
+
+    /// File > Open package lists the local packages with no scenario open,
+    /// and a row opens the package's document, as search does.
+    #[test]
+    fn open_package_lists_local_packages_without_a_scenario() {
+        use crate::script::Button;
+        let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([1280.0, 900.0], 1.0) else {
+            return;
+        };
+        let t = crate::app::map_cards_tests::Temp::new("open-local-package");
+        let mut app = crate::App::new();
+        app.set_data_root(t.0.join("data"));
+        crate::app::package_doc::new(&app.data_root(), "review", "Review").unwrap();
+        app.packages_changed();
+        let _ = app.dialog_set("open-package", true, &serde_json::Value::Null, true);
+        h.capture(&mut app, 3).unwrap();
+        h.step(&mut app, &Step::Click("Review###open-local-package-review".into(), Button::Left)).unwrap();
+        h.capture(&mut app, 2).unwrap();
+        assert_eq!(app.package_document.id(), Some("review"));
     }
 }

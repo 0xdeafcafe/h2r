@@ -135,6 +135,9 @@ pub struct PlayUi {
     /// Native file dialogs (**Locate h2...**). Off in
     /// headless renders and tests.
     pub dialogs: bool,
+    /// Open the game link menu on the next frame: a page's **Pair a
+    /// game...** (`Fix::PairGame`) asks for it from outside the bar.
+    pub open_link_menu: bool,
 }
 
 impl Default for PlayUi {
@@ -152,6 +155,7 @@ impl Default for PlayUi {
             vr_picker: Default::default(),
             lab: Default::default(),
             dialogs: true,
+            open_link_menu: false,
         }
     }
 }
@@ -194,7 +198,11 @@ impl PlayUi {
     }
 
     pub fn session_menu(&mut self, ui: &Ui, app: &mut App, view: &LinkView, clicked: bool) {
-        self.link_popup(ui, app, view, clicked);
+        // Under the pill, right edges level: the pill ends the bar, and a
+        // popup at the mouse would cover it.
+        let anchor = [ui.item_rect_max()[0], ui.item_rect_max()[1] + 2.0];
+        let clicked = clicked || std::mem::take(&mut self.open_link_menu);
+        self.link_popup(ui, app, view, clicked, anchor);
         const ASK: &str = "Playtest";
         if app.pairing.prompt.is_some() && !ui.is_popup_open(ASK) {
             ui.open_popup(ASK);
@@ -229,10 +237,13 @@ impl PlayUi {
         }
     }
 
-    fn link_popup(&mut self, ui: &Ui, app: &mut App, view: &LinkView, clicked: bool) {
+    fn link_popup(&mut self, ui: &Ui, app: &mut App, view: &LinkView, clicked: bool, anchor: [f32; 2]) {
         // The session menu opens here in the global bar’s ID scope.
         if clicked {
             ui.open_popup(LINK_POPUP);
+        }
+        if ui.is_popup_open(LINK_POPUP) {
+            super::controls::next_popup_under_right(anchor);
         }
         let Some(_popup) = ui.begin_popup(LINK_POPUP) else {
             return;

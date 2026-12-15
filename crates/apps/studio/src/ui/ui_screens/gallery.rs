@@ -60,6 +60,8 @@ fn crumbs(
     let mut go = None;
     let parts = tree.crumbs(folder);
     let last_plain = current.is_none();
+    // A plain crumb sits on the linked crumbs' text line, not their top.
+    ui.align_text_to_frame_padding();
     if parts.is_empty() && last_plain {
         ui.text(root.title());
     } else if crate::ui::controls::ghost(ui, root.title(), "crumb-root") {

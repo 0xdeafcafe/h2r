@@ -12,7 +12,8 @@
 //! `+1f4..+22c`, `+238`, `+270`, `+27c`, `+280`) and the contact buffer
 //! `205be0` filled (`+6c` the step scale), moves the three lean cells toward
 //! their targets, builds the orientation blocks (`141590`, `142a60`,
-//! `141f60`, `11d790`) and hands the solver `2056e0` the forces.
+//! `141f60`, `11d790`) and hands the solver `2056e0` ([`super::solve`], a
+//! kernel too) the forces.
 //!
 //! The body is nine blocks over named values (the lean cells, the velocity
 //! `v`, the unit axis `n`, `w = v x n`, the pushes), each op on the game's
@@ -46,7 +47,6 @@ pub mod addr {
     pub const MULTIPLY: u32 = 0x0014_2a60;
     pub const TRACE: u32 = 0x0014_1f60;
     pub const ORIENT: u32 = 0x0011_d790;
-    pub const SOLVE: u32 = 0x0020_56e0;
     /// The clock record's pointer.
     pub const CLOCK: u32 = 0x0051_0c54;
     /// The first-use flag and the float it caches (the clock's rate times
@@ -634,5 +634,6 @@ pub async fn f2360<H: Callout>(h: &mut H, entry: u32, object: u32, buffer0: u32)
     h.put_f32(l(0x40), out_x);
     h.put_f32(l(0x44), out_y);
     h.put_f32(l(0x48), out_z);
-    h.call("hover solve 2056e0", GuestCall::new(SOLVE).args([object, buffer0, 0, l(0x14), l(0x40)])).await;
+    // Five pushes and the call: the solver enters at `a - 18`.
+    super::solve::pushed(h, a.wrapping_sub(0x18), [object, buffer0, 0, l(0x14), l(0x40)]).await;
 }

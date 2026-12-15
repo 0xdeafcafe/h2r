@@ -42,10 +42,24 @@ impl super::Studio {
             super::interact::panel(ui, super::interact::Panel::Fields);
         }
         self.placement_picker(ui, app, actions, true);
-        if selected {
-            theme::group_header(ui, "Properties");
-            super::inspector::draw(ui, &self.fonts, app, &mut self.inspector);
+        if !selected {
+            self.placement_tools(ui, app, gpu, actions);
+            return;
         }
+        // Properties scroll on their own under the Hierarchy, their
+        // heading pinned: the two scroll regions stack, so no scrollbar
+        // sits beside another and the panel itself does not scroll.
+        theme::group_header(ui, "Properties");
+        let height = ui.content_region_avail()[1].max(4.0 * theme::row_h());
+        theme::fixed_pane(ui, "##outliner-properties", [0.0, height], || {
+            super::interact::panel(ui, super::interact::Panel::Fields);
+            super::inspector::draw(ui, &self.fonts, app, &mut self.inspector);
+            self.placement_tools(ui, app, gpu, actions);
+        });
+    }
+
+    /// The placing options, place tools and modeling under the Outliner.
+    fn placement_tools(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, actions: &mut Vec<Action>) {
         super::tool_options::placement_group(ui, app, &mut self.viewport);
         super::place_tools::section(ui, app);
         super::modeling::section(ui, app, &mut self.modeling, gpu, &mut self.map_list, actions);
@@ -259,10 +273,12 @@ impl Columns {
     }
 }
 
-pub(super) fn instance_table(ui: &Ui, count: usize, cols: Columns) -> Option<impl Drop + '_> {
-    let height = table_height(ui, count.min(6));
+/// A block's placements as a table with no scroll of its own: the
+/// Hierarchy pane is the one scroll region around every block, so a long
+/// block never puts a second scrollbar beside the pane's.
+pub(super) fn instance_table(ui: &Ui, cols: Columns) -> Option<impl Drop + '_> {
     let n = 1 + usize::from(cols.ty) + usize::from(cols.team);
-    let table = ui.begin_table_with_sizing("##instances", n, TableFlags::SCROLL_Y, [0.0, height], 0.0)?;
+    let table = ui.begin_table_with_sizing("##instances", n, TableFlags::NONE, [0.0, 0.0], 0.0)?;
     ui.table_setup_column("Name", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(1.3)));
     if cols.ty {
         ui.table_setup_column("Type", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(1.0)));
@@ -270,7 +286,6 @@ pub(super) fn instance_table(ui: &Ui, count: usize, cols: Columns) -> Option<imp
     if cols.team {
         ui.table_setup_column("Team", TableColumnFlags::NONE, Some(TableColumnWidth::Fixed(ui.calc_text_size("Neutral")[0])));
     }
-    ui.table_setup_scroll_freeze(0, 1);
     theme::table_head(ui, &[]);
     Some(table)
 }

@@ -1,6 +1,6 @@
 //! A list row owns its whole pitch, including the pointer target.
 //! Section headers and virtualised rows use the same pitch.
-use dear_imgui_rs::{StyleVar, Ui};
+use dear_imgui_rs::{StyleColor, StyleVar, Ui};
 
 use crate::theme;
 
@@ -18,7 +18,7 @@ pub fn option_row(ui: &Ui, label: impl AsRef<str>, selected: bool) -> bool {
     let clicked = ListRow::new(text, selected).draw_with_width(ui, 0.0);
     if ui.is_item_hovered() {
         let name = super::visible(text);
-        let width = ui.item_rect_max()[0] - ui.item_rect_min()[0];
+        let width = ui.item_rect_max()[0] - ui.item_rect_min()[0] - 2.0 * row_inset();
         if ui.calc_text_size(name)[0] > width {
             ui.set_item_tooltip(name);
         }
@@ -69,14 +69,56 @@ impl<'a> ListRow<'a> {
         // Selectable extends its hit box by half the item spacing on each
         // side. These rows already fill the column and include the gap.
         let _spacing = ui.push_style_var(StyleVar::ItemSpacing([0.0; 2]));
-        let _align = ui.push_style_var(StyleVar::SelectableTextAlign([0.0, 0.5]));
-        ui.selectable_config(self.label)
-            .size([width, self.height])
-            .selected(self.selected)
-            .close_popups(self.close)
-            .allow_double_click(self.double)
-            .build()
+        // The label keeps the control inset from the fill's edge on every
+        // state: the selectable's own text (flush with its fill) is hidden
+        // and the label painted [`row_inset`] in, on the row's centre line.
+        // The label, its ID and what the probe reads stay the selectable's.
+        let shown = super::visible(self.label);
+        let inset = row_inset();
+        let ink = ui.style_color(StyleColor::Text);
+        let clicked = {
+            let _hide = ui.push_style_color(StyleColor::Text, [0.0; 4]);
+            ui.selectable_config(self.label)
+                .size([width, self.height])
+                .selected(self.selected)
+                .close_popups(self.close)
+                .allow_double_click(self.double)
+                .build()
+        };
+        let [x, y] = ui.item_rect_min();
+        if width <= 0.0 {
+            // A natural-width option fills its menu (width 0) and gives the
+            // menu its text's width plus the inset on both sides.
+            natural_room(x + ui.calc_text_size(shown)[0] + 2.0 * inset);
+        }
+        if !shown.is_empty() && ui.is_item_visible() {
+            let room = ui.item_rect_size()[0];
+            let text = theme::fit(ui, shown, (room - 2.0 * inset).max(0.0));
+            let top = y + ((self.height - ui.text_line_height()) * 0.5).round();
+            ui.get_window_draw_list().add_text([x + inset, top], theme::faded(ink, ui.clone_style().alpha()), &*text);
+        }
+        clicked
     }
+}
+
+/// Widen the current window's content to screen x `right`, as an item that
+/// wide would (a menu sizes itself from its content).
+fn natural_room(right: f32) {
+    // SAFETY: the current window on the UI thread inside a frame; null
+    // outside one.
+    unsafe {
+        let window = dear_imgui_rs::sys::igGetCurrentWindow();
+        if !window.is_null() {
+            let max = &mut (*window).DC.CursorMaxPos;
+            max.x = max.x.max(right);
+        }
+    }
+}
+
+/// How far a list row's label sits in from its fill's left edge: the
+/// density's control inset, as a field's or a button's text.
+pub fn row_inset() -> f32 {
+    theme::space().frame_padding[0]
 }
 
 /// Reserve a non-interactive row for a section label in a clipped list.

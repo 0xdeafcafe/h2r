@@ -12,13 +12,38 @@ pub(crate) use cli_common::{disc_map, load_map};
 
 pub(crate) static HELP_MAPS: Help = Help {
     name: "h2 maps",
-    usage: &["h2 maps [DISC]", "h2 maps install [--data <DIR>] [--disc <DISC>]"],
+    usage: &[
+        "h2 maps [DISC]",
+        "h2 maps install [--data <DIR>] [--disc <DISC>]",
+        "h2 maps widen MAP --out <PATH> [--disc <DISC>] [--force]",
+    ],
     summary: "List the maps on a disc, with their version, type, size and counts.",
-    commands: &[("install", "install the content offers with the game's installer (runs in h2; see h2 maps install --help)")],
+    commands: &[
+        ("install", "install the content offers with the game's installer (runs in h2; see h2 maps install --help)"),
+        ("widen", "write a map's wide twin: its structures' sections in wgeo tags (see h2 maps widen --help)"),
+    ],
     options: &[("--disc <DISC>", "the disc image (default: the default disc)")],
     sections: &[],
     examples: &["h2 maps", "h2 maps disc/halo2.iso"],
     see: &[],
+};
+
+pub(crate) static HELP_WIDEN: Help = Help {
+    name: "h2 maps widen",
+    usage: &["h2 maps widen MAP --out <PATH> [--disc <DISC>] [--force]"],
+    summary: "Write a map's wide twin: each structure's render sections in a wgeo tag, the sbsp cut to its part tables, the leaf triangle runs empty.",
+    commands: &[],
+    options: &[
+        ("--out <PATH>", "the map file to write (refused if it exists, unless --force)"),
+        ("--disc <DISC>", "the disc image MAP is read from when it is a name (default: the default disc)"),
+        ("--force", "replace an existing file at --out"),
+    ],
+    sections: &[],
+    examples: &[
+        "h2 maps widen lockout --out /tmp/wide/lockout.map",
+        "H2_MAP_DIR=/tmp/wide h2 play --level lockout",
+    ],
+    see: &["docs/engine/wide-geometry.md", "docs/apps/h2-tools/cli-tools.md"],
 };
 
 pub(crate) static HELP_TAGS: Help = Help {
@@ -60,6 +85,9 @@ pub(crate) static HELP_TAG: Help = Help {
 };
 
 pub(super) fn run(command: &str, args: Vec<String>) -> Result<()> {
+    if command == "maps" && args.first().map(String::as_str) == Some("widen") {
+        return widen(&args[1..]);
+    }
     let help = match command {
         "maps" => &HELP_MAPS,
         "tags" => &HELP_TAGS,
@@ -101,6 +129,53 @@ pub(super) fn run(command: &str, args: Vec<String>) -> Result<()> {
             _ => "`h2 tag` takes a map, a tag name and an optional group",
         })),
     }
+}
+
+/// `h2 maps widen`: the map's wide twin (`level_geo::twin::write`,
+/// docs/engine/wide-geometry.md, "What the guest keeps") written to `--out`.
+fn widen(args: &[String]) -> Result<()> {
+    let help = &HELP_WIDEN;
+    let (mut map, mut out, mut disc, mut force) = (None, None, None, false);
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--out" => out = Some(PathBuf::from(it.next().ok_or_else(|| help.error("--out needs a path"))?)),
+            "--disc" => disc = Some(PathBuf::from(it.next().ok_or_else(|| help.error("--disc needs an ISO path"))?)),
+            "--force" => force = true,
+            "-h" | "--help" => {
+                print!("{}", help.render());
+                return Ok(());
+            }
+            a if a.starts_with('-') => return Err(help.unknown(a)),
+            _ if map.is_none() => map = Some(a.clone()),
+            _ => return Err(help.error("`h2 maps widen` takes one map")),
+        }
+    }
+    let map = map.ok_or_else(|| help.error("name a map: a disc map or a .map file"))?;
+    let out = out.ok_or_else(|| help.error("--out names the twin's file"))?;
+    if out.exists() && !force {
+        return Err(help.error(&format!("{} exists; --force replaces it", out.display())));
+    }
+    if Path::new(&map).is_file() && std::fs::canonicalize(&map).ok() == std::fs::canonicalize(&out).ok() {
+        return Err(help.error("--out is the source map"));
+    }
+    let mut source = load_map(&map, disc)?;
+    let twin = level_geo::twin::write(&mut source).map_err(|e| anyhow::anyhow!("{e}"))?;
+    if let Some(dir) = out.parent().filter(|d| !d.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::write(&out, &twin.bytes)?;
+    for s in &twin.structures {
+        println!(
+            "structure {}: {} sections, {} vertices, {} indices, render block {} bytes",
+            s.slot, s.sections, s.vertices, s.indices, s.render_bytes
+        );
+        for u in &s.undecoded {
+            println!("  left out (does not decode): {u}");
+        }
+    }
+    println!("{}: {} bytes, checksum {:#010x}", out.display(), twin.bytes.len(), twin.checksum);
+    Ok(())
 }
 
 fn list_maps(path: &Path) -> Result<()> {
@@ -204,7 +279,7 @@ fn dump_tag(
 mod tests {
     #[test]
     fn help_documents_every_flag() {
-        cli_help::assert_help_documented!([super::HELP_MAPS, super::HELP_TAGS, super::HELP_TAG], &[]);
+        cli_help::assert_help_documented!([super::HELP_MAPS, super::HELP_TAGS, super::HELP_TAG, super::HELP_WIDEN], &[]);
     }
 
     #[test]

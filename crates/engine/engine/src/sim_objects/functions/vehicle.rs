@@ -15,7 +15,7 @@
 //! unknown name returns `al = 0` and stores nothing.
 //!
 //! Frame (`E` the entry `esp`): `E-18`..`E-1` locals (three cross-product
-//! components at `E-18`, `E-14`, `E-10`; a vector difference at `E-18`);
+//! components at `E-18`, `E-14`, `E-10`; the part of a vector across an axis at `E-18`);
 //! the object's and the name's argument slots `E+4` and `E+8` are reused
 //! as scratch floats once read.
 
@@ -50,7 +50,9 @@ pub(super) const RATIO: u32 = 0x000f_78b0;
 pub(super) const MAGNITUDE: u32 = 0x0002_4590;
 /// Flag word bit test `(bit: cl, word pointer: stack 0) -> al`, `ret 4`.
 pub(super) const FLAG: u32 = 0x000f_8070;
-/// Vector difference `(out: esi, a: edx, b: ecx, eax)`, plain `ret`.
+/// The part of a vector across an axis `(out: esi, vector: edx, axis: ecx)`:
+/// `vector - axis * (vector . axis)` into `out`; it does not read `eax`.
+/// Plain `ret`.
 pub(super) const DIFFERENCE: u32 = 0x0011_d580;
 
 /// f32 constants in the image's `.rdata`.
@@ -1036,7 +1038,7 @@ fn case_f7576(c: &mut CpuAbi, g: &mut Guest) -> Result<Next> {
     ratio_f784f(c, g)
 }
 
-/// `f75e5`: `11d580` writes body `+88` minus body `+70` at `E-18`
+/// `f75e5`: `11d580` writes the part of body `+88` across body `+70` at `E-18`
 /// (`esi` becomes that frame address), then the squared ratio of its
 /// length (sites `f75fb`, `f7607`, `f7610`).
 fn case_f75e5(c: &mut CpuAbi, _g: &mut Guest) -> Result<Next> {
