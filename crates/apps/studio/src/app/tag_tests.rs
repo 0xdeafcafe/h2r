@@ -1382,6 +1382,146 @@ fn an_edit_of_data_another_tag_holds_is_refused_and_changes_nothing() {
     assert!(!app.tags.is_changed(weap_id()));
     let said = app.status().map(|s| s.text().to_owned()).unwrap_or_default();
     assert!(said.contains(&owner) && said.contains("shares"), "{said}");
+    // The refusal changed no byte of either tag.
+    assert_eq!(app.tags.read(weap_id(), META + 0x1200, 0xc).unwrap(), before);
+
+    // Its owners name both tags; once the tab answers Edit both, the
+    // write goes through and is both tags' change.
+    let addr = crate::app::tag_api::addr(&app.tags, weap_id(), "parts[0].value").unwrap();
+    let owners = app.tags.owners(weap_id(), addr.at, addr.len);
+    assert_eq!(owners.tags, [weap_id(), other]);
+    assert!(owners.shared());
+    app.tags.allow_shared(weap_id());
+    let a = set_field(&app.tags, weap_id(), "parts[0].value", &json!(5)).unwrap();
+    tag(&mut app, a);
+    assert_eq!(app.tags.read(other, META + 0x1208, 4).unwrap(), 5u32.to_le_bytes());
+    assert!(app.tags.is_changed(other) && app.tags.is_changed(weap_id()));
+    let records = app.tag_records(Some(weap_id()), false);
+    assert_eq!(records.len(), 1, "{records:?}");
+    assert_eq!(records[0].owners, [weap_id(), other]);
+}
+
+/// A checkpoint holds the tag's draft; restoring it is one undo step, so
+/// one Undo takes the draft back to where it was before the restore.
+#[test]
+fn a_checkpoint_restore_is_one_undo_step() {
+    let t = Temp::new("checkpoint");
+    let (mut app, _, _) = app(&t.0);
+    set(&mut app, "speed", json!(4.0));
+    let c = app.checkpoint_add(weap_id(), "fast").unwrap();
+    assert_eq!(c.name, "fast");
+    assert_eq!(app.checkpoints().len(), 1);
+    set(&mut app, "speed", json!(1.0));
+    set(&mut app, "mode", json!("off"));
+    let steps = app.tags.undo_len();
+    assert!(app.checkpoint_restore(weap_id(), "fast").unwrap());
+    assert_eq!(app.tags.undo_len(), steps + 1, "one step");
+    assert_eq!(app.tags.read(weap_id(), WEAP, 4).unwrap(), 4.0f32.to_le_bytes());
+    assert_eq!(app.tags.read(weap_id(), WEAP + 6, 2).unwrap(), 2u16.to_le_bytes(), "mode is the disc's again");
+    app.dispatch(Action::Undo);
+    assert_eq!(app.tags.read(weap_id(), WEAP, 4).unwrap(), 1.0f32.to_le_bytes());
+    assert_eq!(app.tags.read(weap_id(), WEAP + 6, 2).unwrap(), 0u16.to_le_bytes());
+    assert!(app.checkpoint_restore(weap_id(), "none").is_err());
+}
+
+/// The draft's lines say a payload, a flag with an unnamed bit, bytes no
+/// field names, and a list's adds, moves and removes against Saved, and
+/// put back on a fresh document they make the same bytes.
+#[test]
+fn the_drafts_lines_rebuild_its_bytes() {
+    use crate::app::edit_lines;
+    let t = Temp::new("draft-lines");
+    let (mut app, _, src) = app_with_registry(&t.0, map_at_end(), partial_registry());
+    app.dispatch(Action::SetAllowGrowth(true));
+    set(&mut app, "flags", json!(["loud", "bit2"]));
+    let raw = crate::fields::write_action(weap_id(), WEAP + 6, vec![5, 0], "+0x6");
+    app.dispatch(raw);
+    app.dispatch(Action::Tag(TagAction::Seal));
+    let (at, _, f) = crate::app::tag_api::resolve(&app.tags, weap_id(), "parts").unwrap();
+    let tags::registry::Kind::Block(child) = &f.kind else { panic!("parts is a list") };
+    let pair = at + f.offset;
+    app.tags.move_element(weap_id(), pair, child, 0, 1, "parts").unwrap();
+    app.run_map_tag(TagAction::Block { tag: weap_id(), pair, layout: child.clone(), op: crate::app::BlockOp::Add });
+    set(&mut app, "parts[2].value", json!(5));
+    app.run_map_tag(TagAction::Block { tag: weap_id(), pair, layout: child.clone(), op: crate::app::BlockOp::Remove(0) });
+
+    let lines = edit_lines::of_doc(&app.tags);
+    assert!(lines.skipped.is_empty(), "{:?}", lines.skipped);
+    let e = &lines.edits[0];
+    let ops: Vec<_> = e.block.iter().map(|b| (b.op, b.index, b.to)).collect();
+    use ::workspace::Op;
+    // Saved [7, 9]; the draft [7, new]: 9 removed, one added.
+    assert_eq!(ops, [(Op::Remove, Some(1), None), (Op::Add, None, None)], "{e:?}");
+    let paths: Vec<&str> = e.set.iter().map(|l| l.path.as_str()).collect();
+    assert!(paths.contains(&"flags") && paths.contains(&"+0x6") && paths.contains(&"parts[1].value"), "{paths:?}");
+    let flags = e.set.iter().find(|l| l.path == "flags").unwrap();
+    assert_eq!(serde_json::to_value(&flags.value).unwrap(), json!(["loud", "bit2"]));
+    assert!(flags.from.is_some(), "the disc's flags guard the line");
+    let unnamed = e.set.iter().find(|l| l.path == "+0x6").unwrap();
+    assert_eq!(unnamed.value.as_str(), Some("0500"));
+    let want = app.tags.read(weap_id(), WEAP, 0x40).unwrap();
+    let want_parts = {
+        let (n, first) = app.tags.block(weap_id(), pair, child).unwrap();
+        (n, app.tags.read(weap_id(), first, n * child.size).unwrap())
+    };
+
+    // A fresh document of the same map, the lines applied: the same bytes.
+    let t2 = Temp::new("draft-lines-2");
+    let (mut fresh, _, _) = app_with_registry(&t2.0, src, partial_registry());
+    fresh.dispatch(Action::SetAllowGrowth(true));
+    fresh.sync_tags();
+    let failed = crate::app::edit_target::apply_edit(&mut fresh.tags, e);
+    assert!(failed.is_empty(), "{failed:?}");
+    assert_eq!(fresh.tags.read(weap_id(), WEAP, 8).unwrap(), want[..8]);
+    let (n, first) = fresh.tags.block(weap_id(), pair, child).unwrap();
+    assert_eq!((n, fresh.tags.read(weap_id(), first, n * child.size).unwrap()), want_parts);
+}
+
+/// A curve's payload is a `#data` line guarded by the disc payload's hash.
+#[test]
+fn a_payload_edit_is_a_data_line() {
+    use crate::app::edit_lines;
+    let t = Temp::new("draft-data");
+    let (mut app, _, _) = app_with_registry(&t.0, map(), data_registry());
+    let before = app.tags.read(weap_id(), PARTS, 2).unwrap();
+    app.dispatch(crate::fields::write_action(weap_id(), PARTS, vec![0xaa, 0xbb], "curve"));
+    app.dispatch(Action::Tag(TagAction::Seal));
+    let lines = edit_lines::of_doc(&app.tags);
+    assert!(lines.skipped.is_empty(), "{:?}", lines.skipped);
+    let l = &lines.edits[0].set[0];
+    assert_eq!(l.path, "curve#data");
+    // The pair says two bytes: the payload is those two, the guard the
+    // hash of the disc's two.
+    assert_eq!(::workspace::hex_bytes(&l.value).unwrap(), [0xaa, 0xbb]);
+    let disc = content_hash::Sha256::of(&before).to_string();
+    assert_eq!(l.from.as_ref().and_then(|v| v.as_str()), Some(disc.as_str()));
+    let item = &lines.items[0];
+    assert_eq!(item.addr.path.as_str(), "curve#data");
+    assert_eq!(item.addr.at, PARTS);
+}
+
+/// The weapon with a data reference `curve` where its parts list is.
+fn data_registry() -> &'static Registry {
+    static R: std::sync::OnceLock<Registry> = std::sync::OnceLock::new();
+    R.get_or_init(|| {
+        let schema = tags::schema::Schema::parse(
+            "group scnr 0x10 align 4\ngroup weap 0x10 align 4\n  0x8 block 0x1 align 1\n",
+        )
+        .unwrap();
+        let mut defs = tags::defs::Defs::default();
+        defs.parse_into(
+            "test",
+            "\
+group weap 0x10
+  0x0 f32 speed
+  0x4 flags16 flags bits=loud|quiet
+  0x6 enum16 mode values=off|on|auto
+  0x8 data curve
+",
+        )
+        .unwrap();
+        Registry::build(&schema, &defs)
+    })
 }
 
 /// The weapon with two fields named `flags`: the embedded `base` layer's

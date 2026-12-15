@@ -1450,11 +1450,12 @@ impl App {
     }
 
     /// Element `from` of the list at `list` takes slot `to`: one write of
-    /// the elements between, one undo step.
+    /// the elements between, one undo step. The elements keep their
+    /// origins (`TagDoc::move_element`), so a Save says it as a `move` line.
     fn move_element(&mut self, tag: TagId, list: &str, from: u32, to: u32) -> Result<String, String> {
         self.sync_tags();
         let (pair, child) = list_at(&self.tags, tag, list)?;
-        let (n, first) = self
+        let (n, _) = self
             .tags
             .block(tag, pair, &child)
             .ok_or("the list is outside the tag's address space")?;
@@ -1464,19 +1465,9 @@ impl App {
         if from == to {
             return Err("it is already there".into());
         }
-        let (lo, hi) = (from.min(to), from.max(to));
-        let bytes = self
-            .tags
-            .read(tag, first + lo * child.size, (hi - lo + 1) * child.size)
-            .ok_or("the list is outside the tag's address space")?;
-        let write = TagAction::Write(TagWrite {
-            tag,
-            address: first + lo * child.size,
-            bytes: moved_elements(&bytes, child.size as usize, from, to),
-            label: format!("{list}: {from} to {to}"),
-            merge: None,
-        });
-        self.tag_step(format!("move {list} {from} to {to}"), |app| app.tag_edit(write))?;
+        self.tag_step(format!("move {list} {from} to {to}"), |app| {
+            app.tags.move_element(tag, pair, &child, from, to, list)
+        })?;
         Ok(format!("moved {list}[{from}] to {to}"))
     }
 
