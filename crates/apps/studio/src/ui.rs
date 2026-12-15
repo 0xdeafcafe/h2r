@@ -232,6 +232,8 @@ pub struct Studio {
     map_facts: Option<(String, u64, Option<crate::app::MapFacts>)>,
     /// The trigger volume the Scene tab last brought into view.
     volume_shown: [Option<usize>; 2],
+    /// The placement the Hierarchy last brought into view.
+    placement_shown: Option<(scenario_edit::BlockKind, usize)>,
     /// The block-out brush the Outline last opened its kind for.
     blockout_shown: [Option<String>; 2],
     /// Native file dialogs. Off in headless renders and tests.
@@ -389,6 +391,7 @@ impl Studio {
             Fix::StartGame => {
                 self.play.play.request(crate::play::pair::Request::StartOwn);
             }
+            Fix::PairGame => self.play.open_link_menu = true,
             Fix::ShowLog => {
                 let _ = ui;
                 self.show_drawer = Some(crate::app::frame::Drawer::Console);
@@ -422,6 +425,7 @@ impl Studio {
             log_pick: Default::default(),
             map_facts: None,
             volume_shown: [None, None],
+            placement_shown: None,
             blockout_shown: [None, None],
             dialogs: true,
             defer_slow: true,
@@ -1412,6 +1416,15 @@ impl Studio {
         let mut place = None;
         let mut label_place = None;
         let mut brush_pick = None;
+        // The Hierarchy brings a selection made elsewhere (the viewport, a
+        // search) into view once, opening its block.
+        let reveal = if hierarchy {
+            let fresh = sel.is_some() && sel != self.placement_shown;
+            self.placement_shown = sel;
+            sel.filter(|_| fresh)
+        } else {
+            None
+        };
         let draw = || {
             interact::panel(ui, interact::Panel::Outliner);
             let first_kind = scenario.blocks.iter().find(|b| !b.is_empty()).map(|b| b.def.kind);
@@ -1440,6 +1453,9 @@ impl Studio {
                 }
                 if hierarchy && filter.is_empty() && first_kind == Some(kind) {
                     ui.set_next_item_open_with_cond(true, Condition::FirstUseEver);
+                }
+                if reveal.is_some_and(|(k, _)| k == kind) {
+                    ui.set_next_item_open(true);
                 }
                 let node = theme::tree_node_with_glyph(ui, &format!("block-{kind:?}"), &header,
                     dear_imgui_rs::TreeNodeFlags::empty(), Some(glyph));
@@ -1551,9 +1567,19 @@ impl Studio {
                     }
                 };
                 if hierarchy {
-                    if let Some(_table) = outliner::instance_table(ui, shown.len(), cols) {
-                        for row in ListClipper::new(shown.len()).begin(ui).iter() {
+                    if let Some(_table) = outliner::instance_table(ui, cols) {
+                        let at = reveal
+                            .filter(|(k, _)| *k == kind)
+                            .and_then(|(_, i)| shown.iter().position(|&s| s == i));
+                        let mut clipper = ListClipper::new(shown.len()).begin(ui);
+                        if let Some(at) = at {
+                            clipper.include_item_by_index(at);
+                        }
+                        for row in clipper.iter() {
                             draw_row(shown[row], actions, &mut place);
+                            if Some(row) == at && !ui.is_item_visible() {
+                                ui.set_scroll_here_y(0.5);
+                            }
                         }
                     }
                     continue;
