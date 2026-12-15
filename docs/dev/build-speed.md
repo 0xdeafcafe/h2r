@@ -187,6 +187,33 @@ capture. See [the dependency cuts](project-architecture.md).
 for a few constants and layouts; `engine` is 22,000 lines, so they are
 cheap to keep.
 
+### One feature set
+
+`h2` and `h2studio` share one build. `cargo h2 …` builds `cli` alone
+(`cargo run` takes one `-p`); `h2 update`, `cargo h2-all` and `just
+update` build `-p cli -p studio`. Cargo resolves features over the
+packages named, so a crate both reach with other features in the two
+builds compiles twice, and so does everything above it (`boot`,
+`game-render`, `cli` itself). On macOS the two resolve the same features for every
+crate in h2's build:
+
+| Where Studio added | Now |
+|---|---|
+| only `default` (`boot`, `game-render`) | Studio takes `default-features = false` and the features h2 desktop turns on (`crates/apps/studio/Cargo.toml`) |
+| more than h2 (`scenario-edit`'s `native-preview`, the AppKit and CoreGraphics features, tiny-skia's `bytemuck/aarch64_simd`, tempfile's `rustix` `default`) | cli's `desktop` turns them on too (`crates/apps/cli/Cargo.toml`; the objc2 crates as macOS-only deps) |
+
+The host build (`--no-default-features --features host`) has no
+`desktop`, so none of this reaches it.
+
+`cargo xtask features-match` guards it
+(`crates/tools/xtask/src/features_match.rs`): it runs `cargo tree -p cli`
+and `cargo tree -p cli -p studio` (normal edges, the host target or
+`--target`) and fails, naming each crate and the features Studio adds,
+when a crate in h2's build differs. Crates only Studio reaches are not
+compared. CI runs it on macOS on every push (`.github/workflows/ci.yml`,
+`features-match`). When it fails, fix the edge the same way: Studio
+takes named features, or h2's `desktop` turns the extra ones on.
+
 ### The offline tools in their own binary (`h2-tools`)
 
 The map, tag and script tools (`firefight kit`, `forge build`, `rules`,

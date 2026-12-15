@@ -24,6 +24,7 @@ cargo xtask docs-check [--strict] [PATH...]   # the docs against the repository
 cargo xtask docs-move --only graphics/ [--apply]   # move pages, repoint citations
 cargo xtask census-slots [--pruned DIR] [--md PATH]   # hard-coded object and physics counts in the image
 cargo xtask census-slots --limit-sites                # the object pool's limit sites and their status
+cargo xtask features-match            # h2 and h2studio resolve one feature set
 ```
 
 | Option | Meaning |

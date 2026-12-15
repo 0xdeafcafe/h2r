@@ -314,6 +314,13 @@ install   0.4s  copied h2 and h2studio into /Users/you/.cargo/bin
 app       0.9s  wrote /Users/you/Applications/ick.app to run /Users/you/.cargo/bin/h2 studio
 ```
 
+`h2` alone (`cargo h2 …`) and `h2` with `h2studio` (the update's `rust`
+step, `cargo h2-all`, `just update`) resolve one feature set on macOS,
+so they share every compiled crate: after a `cargo h2` build the update
+compiles only Studio's own crates, and the other way round. `cargo xtask
+features-match` fails when the two drift, and CI runs it on every push
+([build-speed.md](../../dev/build-speed.md#one-feature-set)).
+
 The image check runs in the new `h2` because only it carries the new
 generator hash (`crates/runtime/recomp/build.rs`). A rebuild reuses the
 image folder, so the emit receipt skips lifting and emission. The update

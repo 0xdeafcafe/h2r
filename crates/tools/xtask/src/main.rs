@@ -8,6 +8,7 @@ mod crate_graph;
 mod crate_table;
 mod docs_check;
 mod docs_move;
+mod features_match;
 mod generators;
 mod git;
 mod ledger;
@@ -60,6 +61,10 @@ Commands:
              check the docs against the repository (docs/meta/docs-style.md)
   docs-move  move docs pages by scripts/docs-pathmap.tsv and repoint every
              citation: `--only PREFIX | --pages FILE | --all [--apply]`
+  features-match [--target TRIPLE]
+             fail when a crate in h2's build (`-p cli`) resolves other features
+             beside h2studio (`-p cli -p studio`), so the two never compile
+             it twice (docs/dev/build-speed.md, One feature set)
   gen        run a generator for checked-in data (`cargo xtask gen` lists them)
   census-slots  the instructions in the retail image that hard-code the object
              pool or physics component counts beside their globals, as TSV
@@ -207,7 +212,7 @@ fn main() {
 }
 
 /// The repository commands (`crate-graph`, `crate-table`, `docs-check`,
-/// `docs-move`, `census-slots`) take their own flags and read the tree or the
+/// `docs-move`, `census-slots`, `features-match`) take their own flags and read the tree or the
 /// image directly, so they run before the test runner's option parsing and
 /// its `cargo metadata`. The exit
 /// code, or `None` when `args` name another command.
@@ -219,6 +224,7 @@ fn repo_command(args: &[String]) -> Option<i32> {
         "docs-check" => docs_check::run,
         "docs-move" => docs_move::run,
         "census-slots" => census_slots::run,
+        "features-match" => features_match::run,
         _ => return None,
     };
     let code = match docs_check::repo_root().and_then(|root| handler(&root, rest)) {

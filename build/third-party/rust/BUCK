@@ -15699,6 +15699,12 @@ cargo.rust_library(
     ],
 )
 
+alias(
+    name = "objc2-core-graphics",
+    actual = ":objc2-core-graphics-0.3",
+    visibility = ["PUBLIC"],
+)
+
 http_archive(
     name = "objc2-core-graphics-0.3.2.crate",
     sha256 = "e022c9d066895efa1345f8e33e584b9f958da2fd4cd116792e15e07e4720a807",
