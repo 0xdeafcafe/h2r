@@ -174,6 +174,11 @@ solo 100_citadel forerunner panel_elevator panel_elevator_generator
 solo 100_citadel forerunner panel_floor_ele panel_mast_side_blue
 solo 100_citadel forerunner panel_floor_ele_corner panel_floor_ele_corner_extra
 solo 110_hc covenant fs_cov_metal_strips_narrow panel_wall
+solo 110_hc covenant metals/fs_panel_f_blue metals/fs_panel_f_light_purple
+solo 110_hc covenant metals/fs_panel_f_purple fs_panel_f_purple
+solo 110_hc covenant metals/fs_panel_g_blue metals/fs_panel_g_light_purple
+solo 110_hc covenant metals/fs_panel_g_purple metals/fs_panel_g_purple_burnt
+solo 110_hc covenant metals/fs_panel_h_blue metals/fs_panel_h_purple
 solo 120_halo forerunner control_room_metal_wall metal_wall
 solo 120_halo forerunner ziggaraut_base_metal_ext ziggaraut_snowtrim
 solo 120_halo forerunner ziggaraut_base_metal ziggaraut_glass1
@@ -189,9 +194,9 @@ solo 120_halo forerunner 120_panel_deco_trim 120_panel_deco_trim_extra
 LOCATIONS
 
 # These are mission-specific even when the borrowed path itself matches.
-jq '.map="halo3_050_floodvoi"' "$work/halo3/halo3_040_voi.json" > "$work/halo3/other.json"
+jq '.map="halo3_050_floodvoi"' "$work/halo3/halo3_040_voi.json" "$work/halo3/halo3_110_hc.json" > "$work/halo3/other.json"
 jq -c --arg mode sp -f "$filter" "$work/halo3/other.json" |
-  jq -se 'length==5 and all(.[]; .faction=="unknown")' >/dev/null
+  jq -se 'length==10 and all(.[]; .faction=="unknown")' >/dev/null
 jq '.map="halo3_030_outskirts"' "$work/halo3/halo3_020_base.json" "$work/halo3/halo3_010_jungle.json" > "$work/halo3/other.json"
 jq -c --arg mode sp -f "$filter" "$work/halo3/other.json" |
   jq -se 'length==10 and all(.[]; .faction=="unknown")' >/dev/null

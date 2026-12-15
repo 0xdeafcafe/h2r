@@ -29,6 +29,8 @@ def h3_local_context($owner; $family):
   elif $owner=="solo/040_voi" and ($family|test("^metals/(voi_industrial_grating|metal_factory_outerpanel_([a-g]|[eg]_crudcorner|i(_nostripe)?))$")) then "human"
   # Only the three burned panels with an intact Flood Ship counterpart.
   elif $owner=="solo/050_floodvoi" and ($family|test("^fs_panel_(f_purple_burned|g_purple_burnt|h_blue_burned)$")) then "covenant"
+  # High Charity's intact ship panels. The light-purple names are ambiguous.
+  elif $owner=="solo/110_hc" and ($family|test("^metals/fs_panel_([fg]_(blue|purple)|h_blue)$")) then "covenant"
   elif $owner=="solo/100_citadel" and ($family|test("^panel_((column|floor|wall)_activation|wall_control_floor_2|elevator|floor_ele(_corner)?)$")) then "forerunner"
   elif ($structural|not) then null
   elif $owner|test("^(dlc/(armory|bunkerworld|docks|ghosttown|lockout|spacecamp|warehouse)|multi/(cyberdyne|deadlock|zanzibar)|solo/020_base)$") then "human"

@@ -46,10 +46,12 @@ These rules describe what a survey can establish. An entry here does not imply t
 | `050_floodvoi` | [Floodgate](https://www.halopedia.org/Floodgate), a crashed Covenant cruiser at a Traxus facility | Named human industrial structures and three local Covenant panel variants. Leave infection and loose debris unresolved |
 | `070_waste` | [The Ark](https://www.halopedia.org/The_Ark_%28level%29), a Forerunner facility and wall near the Cartographer | Exact local wall, column, walkway, panel and metal families only |
 | `100_citadel` | [The Covenant](https://www.halopedia.org/The_Covenant_%28level%29), the Ark’s Citadel and shield towers | Local Forerunner tower, hall, lift and activation-room components |
-| `110_hc` | [Cortana](https://www.halopedia.org/Cortana_%28level%29), High Charity under Flood control | Explicit faction tokens only |
+| `110_hc` | [Cortana](https://www.halopedia.org/Cortana_%28level%29), High Charity under Flood control | Local Covenant F/G blue and purple panels and H blue panel. No inference from infection, machinery or untyped floors |
 | `120_halo` | [Halo](https://www.halopedia.org/Halo_%28Halo_3_level%29), the unfinished ring and its Control Room ziggurat | Forerunner control-room structures and exact local beam and panel finishes |
 
 ## Special cases
+
+On [Cortana](https://www.halopedia.org/Cortana_%28level%29), only the `metals/fs_panel_` blue and purple F/G finishes and blue H finish receive a local Covenant estimate. The F/G pairs correspond to Assembly and Heretic’s named panel families. Floodgate also has damaged counterparts for F and G purple and H blue. The light-purple variants remain unresolved because the classifier interprets `light` as illumination. All five accepted panels have ambiguous cover. Borrowing one of these paths in another mission confers no context label.
 
 [Floodgate’s production notes](https://www.halopedia.org/Floodgate#Production_notes) trace the crashed ship and Cortana to the same Flood Ship geometry, citing Dan Miller and Vic DeLeon. This shared origin makes the missions related for evaluation. It does not establish that the released maps contain identical triangles. Floodgate uses intact `110_hc/shaders/metals/fs_panel_` finishes alongside local `fs_panel_f_purple_burned`, `fs_panel_g_purple_burnt` and `fs_panel_h_blue_burned`. Only these local damaged counterparts receive a Covenant context label. The three panels have no setting hint. `cov_blown_open_metal` keeps its explicit Covenant metal attribution and original name. [The classifier](train.go) treats “blown open” as damage and leaves its setting ambiguous.
 
