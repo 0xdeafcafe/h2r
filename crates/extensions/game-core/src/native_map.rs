@@ -347,6 +347,59 @@ pub fn open(name: &str) -> Result<(NativeMap, ResourceFiles), Error> {
     open_with_origin(name).map(|(map, files, _)| (map, files))
 }
 
+/// Whether a first look at the VFS file `name` would wait for a store
+/// level to resolve (`vfs::Vfs::resolves_on_use`, asked as a background
+/// reader, which only looks): if so it is asked for (`vfs::Vfs::prepare`,
+/// the level backend's worker resolves it off this lock) and this is true.
+/// False when the file is ready, is no store level, or cannot be made
+/// ready off the lock (the caller's open then resolves it, as before).
+/// Holds the VFS lock for the look only, never across a resolve
+/// (docs/games/h1/asset-store.md, "Resolved ahead").
+pub fn level_waits(vfs: &Mutex<Vfs>, name: &str) -> bool {
+    let mut v = vfs.lock().unwrap_or_else(|e| e.into_inner());
+    vfs::level_map::as_background_reader(|| v.resolves_on_use(name) && v.prepare(name))
+}
+
+/// `open()` once the file `name` is ready ([`level_waits`]), else `None`
+/// (it is asked for, and the caller goes on without it).
+pub fn when_ready<T>(vfs: &Mutex<Vfs>, name: &str, open: impl FnOnce() -> T) -> Option<T> {
+    (!level_waits(vfs, name)).then(open)
+}
+
+/// The VFS file [`open`] reads map `name` from when it is not the running
+/// one: an installed content map's, else the disc's.
+fn other_map_file(vfs: &Mutex<Vfs>, name: &str) -> String {
+    let content = vfs.lock().unwrap_or_else(|e| e.into_inner()).content_map_path(name);
+    content.unwrap_or_else(|| format!("{}\\maps\\{name}.map", vfs::CDROM_DEVICE))
+}
+
+/// [`open`] for a map that is not the running one (a donor: the Forge
+/// hologram material's `00a_introduction`), without waiting for it: `None`
+/// while its store level resolves, which this asks for, so a later call
+/// has it. The thread never holds the VFS lock across the resolve, as
+/// [`open`] of a cold level does.
+pub fn open_ready(name: &str) -> Result<Option<(NativeMap, ResourceFiles)>, Error> {
+    let sources = mounted(&SOURCES.lock().unwrap_or_else(|e| e.into_inner()))?;
+    let file = other_map_file(&sources.vfs, name);
+    when_ready(&sources.vfs, &file, || open(name)).transpose()
+}
+
+/// Ask for map `name` ahead of an [`open_ready`]: its store level resolves
+/// off every lock and is kept until read. Nothing when no VFS is mounted.
+pub fn ask(name: &str) {
+    let Ok(sources) = mounted(&SOURCES.lock().unwrap_or_else(|e| e.into_inner())) else {
+        return;
+    };
+    let file = other_map_file(&sources.vfs, name);
+    level_waits(&sources.vfs, &file);
+}
+
+/// The mounted game's VFS, when a boot has mounted one.
+pub fn mounted_vfs() -> Option<Arc<Mutex<Vfs>>> {
+    let sources = SOURCES.lock().unwrap_or_else(|e| e.into_inner()).upgrade()?;
+    Some(Arc::clone(&sources.vfs))
+}
+
 /// Resolve the world and its lighting policy from the very same slot.
 pub fn open_with_origin(name: &str) -> Result<(NativeMap, ResourceFiles, MapOrigin), Error> {
     let sources = mounted(&SOURCES.lock().unwrap_or_else(|e| e.into_inner()))?;

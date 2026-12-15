@@ -25,7 +25,11 @@ pub(super) struct Source {
 
 impl Source {
     pub(super) fn read(palettes: StagePalettes) -> Result<Self, load::Error> {
-        let (mut map, files) = native_map::open(MAP)?;
+        // Never resolved here: the main menu asks for it ahead
+        // (`native_map::ask`), and a load that comes first draws without it.
+        let (mut map, files) = native_map::open_ready(MAP)?.ok_or(
+            "its level is not resolved yet (asked for, off the VFS lock); this load draws Forge projections without it",
+        )?;
         let shader = map.tag(map::TagQuery::NameInGroup(SHADER, SHAD))?.id;
         let mut lib = tags_material::ShaderLibrary::read(&mut map)?;
         let mut material = lib.material(shader, None)?;

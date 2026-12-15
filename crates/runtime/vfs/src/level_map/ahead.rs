@@ -9,7 +9,7 @@
 //!
 //! | Thread | Does |
 //! |---|---|
-//! | `vfs-level-ahead` (one per backend, at background QoS) | resolves, one at a time, the multiplayer levels of the backend's [`LevelPaths`] table and the levels a background reader asked for ([`Ahead::want`]), under the sandbox in force, and keeps each ready; again when the sandbox or the table changes. Then, last and only under [`NATIVE`], the disc's campaign levels ([`Ahead::new`]'s `campaign`) while they fit [`READY_BYTES`]: the guest's predictive copy and our own readers open them in the menus and at a game's start |
+//! | `vfs-level-ahead` (one per backend, at background QoS) | resolves, one at a time, the multiplayer levels of the backend's [`LevelPaths`] table and the levels a background reader asked for ([`Ahead::want`]), under the sandbox in force, and keeps each ready; again when the sandbox or the table changes |
 //! | `vfs-level-open` (one per miss) | resolves the one level the game asked for that is not ready; the game waits for that level only |
 //! | a background reader ([`super::background_reader`]: the Siege census, the bots' nav) | takes a ready level or nothing: it never waits for a resolve (the census asks for the level instead, [`Ahead::want`]) |
 //! | the game | takes a ready level (a reader over its skeleton) or waits; never builds, opens or checks |
@@ -25,15 +25,13 @@ use std::{
 
 use tags::repo::StoreFile;
 
-use super::{ActiveSandbox, LevelPaths, NATIVE, SharedBuilds};
+use super::{ActiveSandbox, LevelPaths, SharedBuilds};
 use crate::store_map::open_image;
 
-/// Skeleton bytes kept ready past any open handle, per backend. A
-/// multiplayer level's skeleton is 7 to 25 MB, so ten to thirty levels of
-/// one sandbox fit; a native Halo 2 campaign level's is 7 to 19 MB, so most
-/// of the disc's fit. A table level past it opens again at its next use (no
-/// build: the worker built it); a campaign level past it resolves as the
-/// game opens it.
+/// Skeleton bytes kept ready past any open handle. A multiplayer level's
+/// skeleton is 7 to 25 MB, so ten to thirty levels of one sandbox fit; a
+/// table level past it opens again at its next use (no build: the worker
+/// built it).
 pub(super) const READY_BYTES: u64 = 256 << 20;
 
 /// Levels a background reader asked for that are kept past
@@ -164,13 +162,6 @@ struct State {
     /// Levels the worker has still to resolve under `filled`'s sandbox,
     /// asked ones first.
     queue: VecDeque<String>,
-    /// Campaign levels the worker has still to resolve under `filled`'s
-    /// sandbox, after `queue` is empty: [`NATIVE`] only, emptied when the
-    /// budget has no room for one more ([`Shared::next_campaign`]).
-    campaign: VecDeque<String>,
-    /// The largest skeleton among the campaign levels resolved under
-    /// `filled`'s sandbox: the room the next one is started in.
-    campaign_largest: u64,
     /// (level, sandbox) pairs some thread is resolving now.
     working: HashSet<(String, String)>,
     /// By level: each under the sandbox it holds.
@@ -197,8 +188,6 @@ struct Shared {
     raw: PathBuf,
     active: ActiveSandbox,
     paths: Option<LevelPaths>,
-    /// The disc's campaign levels, in the order the worker takes them.
-    campaign: Vec<String>,
     state: Mutex<State>,
     changed: Condvar,
 }
@@ -208,18 +197,9 @@ impl Shared {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Whether `level` is one of the disc's campaign levels resolved ahead
-    /// under `sandbox`: only [`NATIVE`]. Under another sandbox a campaign
-    /// level is a build of its own (a mixed one's skeleton is about 200 MB),
-    /// made when the game opens it or `sandbox.apply` asks for it.
-    fn is_campaign(&self, sandbox: &str, level: &str) -> bool {
-        sandbox == NATIVE && self.campaign.iter().any(|c| c == level)
-    }
-
     /// Refill the queue when the sandbox in force or the table moved:
-    /// ready levels of another sandbox, or no longer in the table (nor a
-    /// campaign level kept under it), go, and so do the asks (a reader asks
-    /// again under the new sandbox).
+    /// ready levels of another sandbox, or no longer in the table, go, and
+    /// so do the asks (a reader asks again under the new sandbox).
     fn fill(&self, st: &mut State) {
         let generation = self.paths.as_ref().map_or(0, LevelPaths::generation);
         let now = (self.active.get(), generation);
@@ -232,8 +212,7 @@ impl Shared {
         let (sandbox, table) = (&now.0, &st.table);
         let mut freed = 0;
         st.ready.retain(|level, r| {
-            let keep = r.sandbox == *sandbox
-                && (table.contains(level) || self.is_campaign(sandbox, level));
+            let keep = r.sandbox == *sandbox && table.contains(level);
             if !keep {
                 freed += r.bytes();
             }
@@ -245,61 +224,24 @@ impl Shared {
             .into_iter()
             .filter(|l| !st.ready.contains_key(l))
             .collect();
-        st.campaign = self
-            .campaign
-            .iter()
-            .filter(|l| self.is_campaign(sandbox, l) && !st.ready.contains_key(*l))
-            .cloned()
-            .collect();
-        st.campaign_largest = 0;
         st.filled = Some(now);
         self.changed.notify_all();
     }
 
-    /// The next campaign level to resolve under `sandbox`, once nothing
-    /// else is queued: none (and none after it under this fill) when the
-    /// budget has no room left for a skeleton as large as the largest
-    /// campaign one seen, so the worker never resolves a level it would
-    /// not keep.
-    fn next_campaign(&self, st: &mut State, sandbox: &str) -> Option<String> {
-        while let Some(level) = st.campaign.pop_front() {
-            if st.found(&level, sandbox).is_some()
-                || st.working.contains(&(level.clone(), sandbox.to_owned()))
-            {
-                continue;
-            }
-            if st.bytes + st.campaign_largest > READY_BYTES {
-                st.campaign.clear();
-                return None;
-            }
-            return Some(level);
-        }
-        None
-    }
-
-    /// Keep `r` when its level is the table's, was asked for, or is a
-    /// campaign level kept under its sandbox, under the sandbox the queue
-    /// was filled for: ready while it fits [`READY_BYTES`], else (an asked
-    /// level) spare.
+    /// Keep `r` when its level is the table's or was asked for, under the
+    /// sandbox the queue was filled for: ready while it fits
+    /// [`READY_BYTES`], else (an asked level) spare.
     fn offer(&self, st: &mut State, level: &str, r: &Arc<Resolved>) {
         let current = st.filled.as_ref().is_some_and(|(s, _)| *s == r.sandbox);
         let asked = st.asked.remove(level);
-        let campaign = self.is_campaign(&r.sandbox, level);
-        if !current || !(asked || campaign || st.table.contains(level)) {
+        if !current || !(asked || st.table.contains(level)) {
             return;
-        }
-        if campaign {
-            st.campaign_largest = st.campaign_largest.max(r.bytes());
         }
         let old = st.ready.get(level).map_or(0, |o| o.bytes());
         if st.bytes - old + r.bytes() <= READY_BYTES {
             st.bytes = st.bytes - old + r.bytes();
             st.ready.insert(level.to_owned(), Arc::clone(r));
             return;
-        }
-        if campaign {
-            // Full: no more campaign levels under this fill.
-            st.campaign.clear();
         }
         if asked {
             st.spare.retain(|(l, _)| l != level);
@@ -311,8 +253,7 @@ impl Shared {
     }
 
     /// The worker: the next queued level not ready nor in work, resolved
-    /// and kept, then the next campaign level while there is room; idle,
-    /// it looks again every [`POLL`] or when woken.
+    /// and kept; idle, it looks again every [`POLL`] or when woken.
     fn run(self: Arc<Self>) {
         let mut st = self.lock();
         loop {
@@ -328,7 +269,7 @@ impl Shared {
                         return Some(pair);
                     }
                 }
-                self.next_campaign(&mut st, &sandbox).map(|level| (level, sandbox))
+                None
             });
             let Some(pair) = next else {
                 st = self
@@ -377,25 +318,20 @@ pub(super) struct Ahead {
 
 impl Ahead {
     /// Over `paths`, a worker keeps every level it names ready under the
-    /// sandbox in force, and after them the `campaign` levels under
-    /// [`NATIVE`] while they fit [`READY_BYTES`] (the disc's campaign
-    /// levels, [`super::LevelMapBackend::new`]). With neither, the worker
-    /// starts at the first [`Ahead::want`], and levels resolve as they are
-    /// asked for.
+    /// sandbox in force; with none, the worker starts at the first
+    /// [`Ahead::want`], and levels resolve as they are asked for.
     pub fn new(
         builds: SharedBuilds,
         raw: PathBuf,
         active: ActiveSandbox,
         paths: Option<LevelPaths>,
-        campaign: Vec<String>,
     ) -> Self {
-        let ahead = paths.is_some() || !campaign.is_empty();
+        let ahead = paths.is_some();
         let shared = Arc::new(Shared {
             builds,
             raw,
             active,
             paths,
-            campaign,
             state: Mutex::new(State::default()),
             changed: Condvar::new(),
         });
@@ -455,7 +391,11 @@ impl Ahead {
 
     /// A background reader asks for `level` under the sandbox in force:
     /// the worker resolves it next and keeps it until it is read. Asked
-    /// for the levels a multiplayer list names (the Siege census).
+    /// for the levels a multiplayer list names (the Siege census), the
+    /// level the copy machine is about to open and the Forge hologram
+    /// material's donor (`game_core::map_copy::source_waits`,
+    /// `game_core::native_map::open_ready`): the worker resolves no other
+    /// campaign level.
     pub fn want(&self, level: &str) {
         let s = &self.shared;
         let mut st = s.lock();
@@ -498,7 +438,7 @@ impl Ahead {
     /// Drop `level`'s ready image unless it is (`sandbox`, `id`), what the
     /// level would be served under now (its identity moved under the same
     /// sandbox: the store changed); a table level is queued to be resolved
-    /// again, a campaign one after the rest.
+    /// again.
     pub fn forget_unless(&self, level: &str, sandbox: &str, id: Option<&str>) {
         let s = &self.shared;
         let mut st = s.lock();
@@ -513,9 +453,6 @@ impl Ahead {
         if st.table.contains(level) && !st.queue.iter().any(|l| l == level) {
             st.queue.push_back(level.to_owned());
             s.changed.notify_all();
-        } else if s.is_campaign(sandbox, level) && !st.campaign.iter().any(|l| l == level) {
-            st.campaign.push_back(level.to_owned());
-            s.changed.notify_all();
         }
     }
 
@@ -526,16 +463,14 @@ impl Ahead {
     }
 
     /// Wait until the worker has every queued level ready or in hand for the
-    /// sandbox in force, campaign levels too while they fit, at most
-    /// `limit`: for tests and tools.
+    /// sandbox in force, at most `limit`: for tests and tools.
     pub fn settle(&self, limit: Duration) -> bool {
         let s = &self.shared;
         let end = Instant::now() + limit;
         let mut st = s.lock();
         loop {
             s.fill(&mut st);
-            let idle = st.queue.is_empty() && st.campaign.is_empty() && st.working.is_empty();
-            if st.worker != Worker::Running || idle {
+            if st.worker != Worker::Running || (st.queue.is_empty() && st.working.is_empty()) {
                 return true;
             }
             let left = end.saturating_duration_since(Instant::now());

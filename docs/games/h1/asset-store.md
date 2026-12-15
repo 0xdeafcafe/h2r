@@ -399,11 +399,11 @@ same image: the `LevelId` travels as a retail level's identity does
 
 ### Resolved ahead
 
-No level is built, opened or checked on the thread that asks the backend for it (`crates/runtime/vfs/src/level_map/ahead.rs`), and no thread waits on a level resolve while it holds the VFS lock, other than the game opening a level and a native reader (`native_map::open`, which resolves its file under the lock) opening one that is not ready. The builds' lock (`SharedBuilds`, which the game thread's `LevelBuilds::id` takes in `opened` and `map_changed`) is held only to take a job: `LevelBuilds::image_job` gives the image (store look-up, build of a miss, report) as work run without it (`SandboxLevels::image_job`); a builder with none has `image` called under the lock, and a call over 50 ms logs how long.
+No level is built, opened or checked on the thread that asks the backend for it (`crates/runtime/vfs/src/level_map/ahead.rs`), and no thread waits on a level resolve while it holds the VFS lock, other than the game opening the level it loads. The builds' lock (`SharedBuilds`, which the game thread's `LevelBuilds::id` takes in `opened` and `map_changed`) is held only to take a job: `LevelBuilds::image_job` gives the image (store look-up, build of a miss, report) as work run without it (`SandboxLevels::image_job`); a builder with none has `image` called under the lock, and a call over 50 ms logs how long.
 
 | Thread | Does |
 |---|---|
-| `vfs-level-ahead`, one per backend, at background QoS (`background::lower_current`) | resolves, one at a time and each kept ready, the levels of the backend's `LevelPaths` table (the data partition's offers: store multiplayer levels, Map Pack scenarios, kits) and the levels a background reader asked for (`Backend::prepare`, the Siege census's list maps), under the sandbox in force. It starts again when the sandbox or the table changes. Over the DVD it then resolves the disc's campaign levels, last and only under `native` (see below). With no table and no campaign level it starts at the first ask |
+| `vfs-level-ahead`, one per backend, at background QoS (`background::lower_current`) | resolves, one at a time and each kept ready, the levels of the backend's `LevelPaths` table (the data partition's offers: store multiplayer levels, Map Pack scenarios, kits) and the levels a background reader asked for (`Backend::prepare`, the Siege census's list maps), under the sandbox in force. It starts again when the sandbox or the table changes. Over the DVD it starts at the first ask, and resolves a campaign level only when one is asked for (see the campaign levels below) |
 | `vfs-level-open`, one per miss | resolves the one level the game opens that is not ready; the game waits for that level only |
 | a background reader (`vfs::level_map::background_reader` on its thread, or `as_background_reader` around a call: the Siege census, a rules census, the bots' nav) | takes a ready level or nothing: `resolves_on_use` is true for a level not ready, and a look at it reads as not there yet (`Loaded::Pending`, `SharingViolation`), never a wait. The census asks for the level (`Vfs::prepare`) and reads it once ready; the bots' nav leaves it to the game's own open |
 | the game | takes a ready level as a `StoreFile::reader` over its skeleton, or waits for that one level |
@@ -412,22 +412,20 @@ The bytes served are the image's either way: a caller never gets another file wh
 
 | Held | Bound |
 |---|---|
-| ready levels (`READY_BYTES`), per backend | 256 MiB of skeleton (a multiplayer level is 7 to 25 MB, a native Halo 2 campaign level 7 to 19 MB) |
+| ready levels (`READY_BYTES`) | 256 MiB of skeleton (a multiplayer level is 7 to 25 MB) |
 | asked levels past it, until read (`SPARE`) | 2 levels |
 | images the backend holds (`IDLE_IMAGES`) | the open ones and the 2 used last |
 
-A table level past the budget opens again at its next use, with no build. A ready image whose identity moved under the same sandbox (the store changed) is dropped when `opened` or `map_changed` sees the new id, and queued again. Where no thread starts (the browser's wasm32 module) the caller resolves the level itself.
+A table level past the budget opens again at its next use, with no build. A ready image whose identity moved under the same sandbox (the store changed) is dropped when `opened` or `map_changed` sees the new id, and queued again. Where no thread starts (the browser's wasm32 module) the caller resolves the level itself. Tests: `level_map_a_load_on_the_game_thread_never_builds`, `level_map_table_levels_are_ready_ahead_once_per_sandbox`, `level_map_a_slow_resolve_holds_up_no_game_read_nor_identity_check`.
 
-**Campaign levels.** The game opens campaign levels it is not loading, and a level not ready makes it wait for the whole resolve (4 to 5 s for a Halo 2 one):
+**Campaign levels opened outside a load.** Two openers ask for a campaign level the game is not loading. Neither waits for it: each asks for it as a background reader (`native_map::level_waits`: `resolves_on_use`, then `Vfs::prepare`), and the DVD backend's worker resolves that one level. A resolve of a Halo 2 level takes 4 to 5 s.
 
-| Opener | Thread | When |
+| Opener | Before | Now |
 |---|---|---|
-| the main loop's predictive copy: `0x12b571` calls `0x163820`, which names the session's campaign level (`0x163680`, `0x163610`, through `CAMPAIGN_LEVEL_LOOKUP` and `NEXT_LEVEL`) and asks the copy machine for it (`0x213d20`); state 1 opens the disc file, then the payload is read whole or bound as a view ([cache-slots.md](../../runtime/cache-slots.md#the-copy-machine-binds-the-view)) | the game's | at the main menu's start and as the menus change the session's level |
-| the Forge hologram material, read from `00a_introduction` (`native_objects_glue::hologram_material`) | a native objects load, through `native_map::open`, which holds the VFS lock while the level resolves | every multiplayer level whose shaders lack layer 21 |
+| The main loop's predictive copy. `0x12b571` calls `0x163820`, which picks the session's campaign level (`0x163680`, `0x163610`) and requests a copy (`0x213d20`). Copy state 1 (`0x214292`) opens the path at `0x55bd21` | The game thread waits for the resolve, at the main menu's start and as the menus change the level | `map-copy.ready` skips the step while the level resolves. The main loop and the loading screen call again next frame. The flush loop (`0x213fa0`) still opens it at once. See [cache-slots.md](../../runtime/cache-slots.md#the-source-not-resolved-yet) |
+| The Forge hologram material, read from `00a_introduction` for a multiplayer level whose shaders lack layer 21 (`hologram_material::Source::read`) | `native_map::open` resolves the level while holding the VFS lock, so the game's next file call waits for it | `native_map::open_ready` reads it only when ready. The main menu's objects load asks for it (`native_map::ask`). A load that comes first draws without it, and the log names why |
 
-So over the DVD (`LevelMapBackend::new`) the worker resolves the disc's campaign levels too: each `maps\<level>.map` whose header has cache type 0 (`campaign_levels`, one listing and one 0x800-byte read a map at the mount), by name, after every table and asked level, only under `native`, and only while `READY_BYTES` has room for one as large as the largest it has kept; the first that does not fit ends them for that sandbox. Under another sandbox a campaign level is a build of its own (about 200 MB of skeleton under a mix) and resolves when the game opens it or `sandbox.apply` asks for it. A campaign level the worker has in hand when the game opens it is waited for, not resolved twice; one it has not reached resolves on `vfs-level-open` as before, so the main menu's first prediction can still wait when it comes before the worker reaches that level.
-
-Tests: `level_map_a_load_on_the_game_thread_never_builds`, `level_map_table_levels_are_ready_ahead_once_per_sandbox`, `level_map_a_slow_resolve_holds_up_no_game_read_nor_identity_check`, `level_map_campaign_levels_are_ready_before_the_game_opens_them`, `level_map_campaign_levels_are_resolved_ahead_under_the_native_sandbox_only`.
+Tests (`crates/extensions/game-core/src/map_copy/ready_tests.rs`): `a_held_copy_opens_its_level_without_the_game_waiting`, `a_donor_map_read_when_ready_holds_up_no_game_read` and `the_machine_holds_only_its_open_in_the_drawing_loops`.
 
 
 ## Settings

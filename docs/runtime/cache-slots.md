@@ -604,6 +604,49 @@ same bytes, checksum and steps in 6 frames instead of 82 for 41 chunks;
 with `map-copy.menu` in the menu, in 4 frames instead of 62 for 31
 chunks; a slow worker; a job that outlasts its yields; idle; the plan.
 
+### The source not resolved yet
+
+The main loop copies more than the level being loaded. Each frame
+`0x12b571` calls `0x163820`, which picks the session's campaign level
+(`0x163680`, then `0x163610` through `0x19c270` and `0x19c440`) and
+requests it with `0x213d20`. In the menus the main loop copies that
+level ahead.
+
+| State | Where | Does |
+|---|---|---|
+| 0 | `0x214222` | Normalises the request at `0x55bf28` into `0x55bd21` (`0x214db0`), giving `d:\maps\<name>.map` |
+| 1 | `0x214292` | Opens `0x55bd21` (`0x1a0b40`), keeps the result at `0x55bd00`, then goes to state 2 |
+
+The states are the switch at `0x21421b` over the table at `0x214858`.
+
+A store level resolves when the VFS first opens it, which takes 4 to 5 s
+for a Halo 2 campaign level. On the main loop that wait is the game
+thread's.
+
+**The fix: `map-copy.ready`** (on by default; `map_copy::source_waits`,
+`opening_source`, `may_hold`). The `map-copy` hook checks the call
+before it runs:
+
+1. The machine is in state 1, and the call returns to the main loop
+   (`0x12b571`) or the loading screen (`0x1639c2`).
+2. `native_map::level_waits` looks at the source's VFS file as a
+   background reader.
+3. If the file is a store level that is not ready, the hook asks for it
+   (`Vfs::prepare`) and returns AL 0 without stepping. Both callers drop
+   AL.
+4. The loop draws and calls again next frame. When the level is ready,
+   the step opens it without waiting.
+
+Only the requested level resolves, on the DVD level backend's worker
+([asset-store.md](../games/h1/asset-store.md#resolved-ahead)). The flush
+loop `0x213fa0` steps back to back with nothing drawn, so its call opens
+at once, as retail's does. A path that is not a store level, or that
+cannot be made ready off the VFS lock, is never held. Each hold logs one
+`map_copy` line when it starts and one with its milliseconds when it ends.
+`H2_FEATURES=-map-copy.ready` opens at once.
+
+Tests: `map_copy::ready_tests`.
+
 ## The status poll
 
 A static read of the 1.0 XBE, and a memo of its answer, always on
