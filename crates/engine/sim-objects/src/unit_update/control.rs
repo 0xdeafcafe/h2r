@@ -170,10 +170,10 @@ fn timed<H: UnitHost>(h: &mut H, unit: Datum) -> bool {
     }
     let period = if bits & TOGGLE != 0 {
         let n = fistp(f32::from(h.tick_rate()) * h.rate_scale());
-        if n == 0 || (count == i32::MIN && n == -1) {
-            panic!("unit_update::control: the toggle's period is {n} (a divide error at c4c19)");
+        match count.checked_rem(n) {
+            Some(r) => Some(r),
+            None => logging::gap!(None, "unit_update::control: the toggle's period is {n} (a divide error at c4c19); no toggle"),
         }
-        Some(count % n)
     } else {
         None
     };

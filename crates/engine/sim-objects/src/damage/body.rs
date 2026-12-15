@@ -66,6 +66,11 @@ pub async fn body_damage<H: Callout + Send>(h: &mut H, e: u32, frame: u32, objec
     h.enter(s);
     let mut sse = Sse::new();
     let info = h.read_u32(frame.wrapping_add(4));
+    if info == 0 {
+        // Retail reads addresses 0 and 8 here, which the guest image does not
+        // define for us; the effect is skipped.
+        return logging::gap!((), "damage body d8cb0: the frame has no damage information (object {object:#x}); effect skipped");
+    }
     let body = h.body(Datum(object));
     let mut amount = taken(h, frame, object, def, record).await;
     if amount > h.f32_at(ZERO) {
@@ -239,4 +244,43 @@ async fn share<H: Callout + Send>(h: &mut H, e1: u32, info: u32, first: u32, obj
         section::amount(h, e1.wrapping_sub(0x20), info, object, owner, index as u32, a, frame).await;
     }
     if h.read_u8(section.wrapping_add(4)) & 1 != 0 { 0.0 } else { amount }
+}
+
+#[cfg(test)]
+mod tests {
+    use guest_layout::entry::Regs;
+
+    use super::*;
+    use crate::damage::guest::fake::{Mem, delegate_guest_mem};
+    use crate::lights::block_on;
+
+    struct S {
+        m: Mem,
+        calls: usize,
+    }
+
+    delegate_guest_mem!(S, m);
+
+    impl Callout for S {
+        async fn call(&mut self, _: &'static str, _: GuestCall) -> Regs {
+            self.calls += 1;
+            Regs::default()
+        }
+    }
+
+    /// A frame whose information pointer is 0 (retail reads addresses 0
+    /// and 8 there) is a gap that skips the effect: no guest call, and the
+    /// frame's amount is left as it was.
+    #[test]
+    fn a_frame_without_information_is_a_gap_not_a_fault() {
+        let mut m = Mem::new();
+        let object = m.object(1, 0, 5);
+        let (frame, record, def) = (0x8000u32, 0x8100u32, 0x8200u32);
+        m.put_f32(frame + 0x1c, 2.0);
+        m.write_u32(frame + 4, 0);
+        let mut s = S { m, calls: 0 };
+        block_on(body_damage(&mut s, 0x9_0000, frame, object.raw(), def, record));
+        assert_eq!(s.calls, 0);
+        assert_eq!(s.m.f32_at(frame + 0x1c), 2.0);
+    }
 }

@@ -123,7 +123,7 @@ pub async fn tick<H: Callout>(h: &mut H, entry_esp: u32, object: u32, index: u32
     if s16(h, s.wrapping_add(4)) > 0 && s16(h, r.wrapping_add(8)) < s16(h, s.wrapping_add(0xa)) {
         let clock = h.read_u32(CLOCK);
         let rate = i32::from(s16(h, clock.wrapping_add(2)));
-        assert!(rate != 0, "magazine tick fdd50: the tick rate word is zero (retail's idiv faults)");
+        let rate = if rate == 0 { logging::gap!(1, "magazine tick fdd50: the tick rate word is zero (retail's idiv faults); divided by 1") } else { rate };
         let num = i32::from(s16(h, s.wrapping_add(4)));
         h.write_u16(r.wrapping_add(0xa), h.read_u16(r.wrapping_add(0xa)).wrapping_add((num % rate) as u16));
         h.write_u16(r.wrapping_add(8), (i32::from(s16(h, r.wrapping_add(8))) + num / rate) as u16);
