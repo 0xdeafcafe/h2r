@@ -20,8 +20,9 @@ const LABEL_SHARE: f32 = 0.45;
 /// The narrowest a value is beside its label; a row with less stacks.
 const VALUE_MIN: f32 = 120.0;
 /// The reset mark's slot at the label's left, kept when there is no mark
-/// so the labels never move.
-const MARK: f32 = 10.0;
+/// so the labels never move: as wide as the narrowest control
+/// (`layout_check::MIN_WIDTH`), since the mark is a button.
+const MARK: f32 = 12.0;
 /// Between a label and its unit.
 const UNIT_GAP: f32 = 6.0;
 
@@ -89,9 +90,11 @@ pub(super) fn label(ui: &Ui, id: &str, l: &Label) -> LabelHit {
     let mut hit = LabelHit::default();
     let h = ui.frame_height();
     let [mx, my] = ui.cursor_screen_pos();
-    let clicked = ui.invisible_button(format!("##{id}-reset"), [MARK, h]);
+    // The slot is a button only while there is a mark to click; an empty
+    // slot is space, not a control.
     if let Some(shipped) = l.shipped {
-        let c = [mx + 4.0, my + h * 0.5];
+        let clicked = ui.invisible_button(format!("##{id}-reset"), [MARK, h]);
+        let c = [mx + MARK * 0.5 - 1.0, my + h * 0.5];
         let hot = ui.is_item_hovered();
         theme::paint()
             .add_rect([c[0] - 2.5, c[1] - 2.5], [c[0] + 2.5, c[1] + 2.5], if hot { theme::TEXT } else { theme::ACCENT })
@@ -99,6 +102,8 @@ pub(super) fn label(ui: &Ui, id: &str, l: &Label) -> LabelHit {
             .build();
         ui.set_item_tooltip(format!("Changed. Click to put back the map's value: {shipped}"));
         hit.reset = clicked;
+    } else {
+        ui.dummy([MARK, h]);
     }
     ui.same_line_with_spacing(0.0, 0.0);
     ui.align_text_to_frame_padding();
