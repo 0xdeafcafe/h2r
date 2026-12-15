@@ -1351,7 +1351,7 @@ impl Studio {
             }
             ui.set_item_tooltip("On a page 1700 points wide and up, the Changes stand beside the Tag data form");
         }
-        super::tags::changes::body(ui, app, &mut st.changes, &mut st.changes_view, id, super::tags::changes::Fit::Lens, actions);
+        super::tags::changes::body(ui, app, &mut st.changes, &mut st.changes_view, id, actions);
         theme::section_gap(ui);
         if theme::fold(ui, "Package patches##changes-patches", false) {
             super::patches::section(ui, app, true);

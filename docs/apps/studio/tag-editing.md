@@ -276,7 +276,7 @@ on every list (`Cx::bar_cluster`):
 
 ```text
 v Parts   2 elements · 0–1  of 4   [0  kit] [1]          [+][⧉][🗑][↑][↓][…]
-|   Editing Parts 0  kit                              Needs Export map
+|   Parts 0  kit  ·  edits need Export map
 |   Item        [kit · Item collection        ] [Open] [Clear] […]
 ```
 
@@ -646,7 +646,7 @@ sound: one section, no list) has no outline: the form takes its column
 document grid ([design-standards.md](design-standards.md#the-tag-document-grid)).
 
 ```text
- 900   Weapon  Tag data  Bytes  Live  Changes      Preview  Links 67  Changes 2   >
+ 900   Weapon  Tag data  Bytes  Live  Changes                 Preview  Links 67   >
        [Search][Filter]
        Sections v | Object > Flags                                              [copy]
        +---------------------------------------------------+.........drawer......+
@@ -681,7 +681,7 @@ every tag, kept in the layout's file (`frame::aside_ini`).
 | Preview | Under the aside's head (**Preview**, **Sound** for a sound, and the fold `⟩`): the tag's picture in a well. A tag with no picture has no well: a group with no preview draws nothing, and one whose preview failed reads a dim `No preview` line with the reason as its tooltip |
 | Links | One section: chips (**All links**, then each kind with its count, the one place the total shows) over the kinds that have rows, each under a caption naming its kind: **Uses** and **Used by** (each row names the field it is linked through, from the map's reference graph, `ui/disc.rs`; the Index's rows stand in until the graph is read), **Holds**, **Held by**, **Placements**, **Maps**. One row per destination, its fields under it (`predicted_resources[1, 5, 9]`, `tags::by_destination`), with a count (`name ×3`); a name that repeats in a kind is shortened before its field, so the field that tells the rows apart stays. A kind shows 8 rows in the aside, 4 in the drawer, then **Show all**. A click previews the target in a tab, a double-click keeps the tab, a Cmd/Ctrl-click or a middle click opens it in a tab beside; an incoming link opens its source at the field. A row of a tag or another node goes through `App::go` (`Dest::Hop`), the one resolver of deep links |
 | History, Resources | Folded lists under Links: the package changes of the tag and its resources. A list with nothing in it is not drawn |
-| Drawer | On a narrow page: **Preview**, **Links 67** and **Changes 2** on the tab row (`ui/tags/drawer.rs`). One opens the drawer over the form's right edge, the body's height; the same button or Escape closes it. **Changes** holds the tag's [Changes](#changes) with Field, Draft and State; its count is the head's |
+| Drawer | On a narrow page: **Preview** and **Links 67** on the tab row (`ui/tags/drawer.rs`), their icons where the words would reach the tabs. One opens the drawer over the form's right edge, the body's height; the same button or Escape closes it. The tag's changes are its **Changes** tab |
 | Status bar | `ui/tags/status.rs`: the selected field's place, offset and size, the problems' count, the live state in a word (**Draft**, **Live edits**, **View only**, **Pending**, **Reload needed**, **Blocked**; its sentence on hover, a click opens Live), the format, the size and the maps holding the tag. Under 720 wide the format and the size drop |
 
 #### Tabs
@@ -795,7 +795,7 @@ Weapon blaster
   Range            [   0.4500 ] wu
   Model            [ blaster · Model ] [Open] [Clear] […]
 v Parts            2 items   [0  kit] [1]   After reload   [+][⧉][🗑][↑][↓][…]
-    Editing Parts 1                                   Needs Export map
+    Parts 1  ·  edits need Export map
         Shape      [ Box                  ]
         Owner      [ None ] [Open] [Clear]
       > Unnamed fields (2)    2 values

@@ -1,11 +1,10 @@
 //! The drawer of a narrow tag page (docs/apps/studio/tag-editing.md,
 //! "Panels on short windows"): under 1100 points the aside does not fit
-//! beside the form, so its parts are three buttons with counts on the
-//! view row (**Preview**, **Links 67**, **Changes 2**). One opens the
-//! drawer, 320 wide and the body's height, over the form's right edge;
-//! the same button or Escape closes it. Its Changes is the Changes account
-//! (`changes`) with Field, Draft and State, a row opening to its three
-//! values; its count is the write chip's.
+//! beside the form, so its parts are two buttons on the tab row
+//! (**Preview**, **Links 67**), icons where the words do not fit beside
+//! the tabs. One opens the drawer, 320 wide and the body's height, over
+//! the form's right edge; the same button or Escape closes it. The tag's
+//! changes are its **Changes** tab.
 
 use dear_imgui_rs::Ui;
 use tags::repo::TagKey;
@@ -19,45 +18,59 @@ use crate::ui::map_list::MapListUi;
 use crate::viewport::Gpu;
 
 /// The buttons' words: each part, with its count when it has one.
-pub fn labels(links: Option<usize>, changes: Option<usize>) -> [String; 3] {
-    let with = |word: &str, n: Option<usize>| match n {
-        Some(n) if n > 0 => format!("{word} {n}"),
-        _ => word.to_owned(),
+pub fn labels(links: Option<usize>) -> [String; 2] {
+    let links = match links {
+        Some(n) if n > 0 => format!("Links {n}"),
+        _ => "Links".to_owned(),
     };
-    [DrawerPart::Preview.label().to_owned(), with("Links", links), with("Changes", changes)]
+    [DrawerPart::Preview.label().to_owned(), links]
 }
 
 /// The counts the buttons show for the tag at `address`.
-pub fn counts(app: &mut App, st: &mut super::TagsUi, address: &Address, id: Option<map::TagId>) -> [String; 3] {
-    let links = super::aside::link_total(app, st, address);
-    let changes = id.map(|id| super::changes::unsaved(app, &mut st.changes, id));
-    labels(links, changes)
+pub fn counts(app: &mut App, st: &mut super::TagsUi, address: &Address) -> [String; 2] {
+    labels(super::aside::link_total(app, st, address))
 }
 
-/// The buttons' width on the view row, gaps included.
-pub fn width(ui: &Ui, labels: &[String; 3]) -> f32 {
+/// The buttons' width on the tab row, gaps included: as words, or as
+/// icons with `icons`.
+pub fn width(ui: &Ui, labels: &[String; 2], icons: bool) -> f32 {
     let gap = ui.clone_style().item_spacing()[0];
+    if icons {
+        return (theme::control_h() + gap) * labels.len() as f32;
+    }
     labels.iter().map(|l| theme::action_width(ui, l, theme::ButtonKind::Secondary) + gap).sum()
 }
 
-/// The three buttons, from the cursor: a click opens its part, or closes
-/// the drawer when that part is open.
-pub fn buttons(ui: &Ui, app: &mut App, labels: &[String; 3]) {
+/// The buttons, from the cursor: a click opens its part, or closes the
+/// drawer when that part is open. With `icons` each is its glyph (the
+/// aside rail's: a sound's player for a sound), its words the tooltip.
+pub fn buttons(ui: &Ui, app: &mut App, labels: &[String; 2], icons: bool, sound: bool) {
     let open = app.tag_views.live.drawer;
     for (i, part) in DrawerPart::ALL.into_iter().enumerate() {
         if i > 0 {
             ui.same_line();
         }
         let on = open == Some(part);
-        let kind = if on { theme::ButtonKind::Secondary } else { theme::ButtonKind::Ghost };
-        if kind.draw(ui, format!("{}###tag-drawer-{}", labels[i], part.id())) {
-            app.tag_views.live.drawer = if on { None } else { Some(part) };
-        }
-        ui.set_item_tooltip(match part {
+        let tip = match part {
             DrawerPart::Preview => "The preview, over the form's right edge (Escape closes it)",
             DrawerPart::Links => "What this tag uses and what uses it",
-            DrawerPart::Changes => "This tag's changes and where they are kept",
-        });
+        };
+        let clicked = if icons {
+            let glyph = match part {
+                DrawerPart::Preview if sound => theme::icon::SOUND,
+                DrawerPart::Preview => theme::icon::EYE,
+                DrawerPart::Links => theme::icon::TREE,
+            };
+            theme::icon_button(ui, glyph, &format!("tag-drawer-{}", part.id()), &format!("{}: {tip}", labels[i]), on)
+        } else {
+            let kind = if on { theme::ButtonKind::Secondary } else { theme::ButtonKind::Ghost };
+            let clicked = kind.draw(ui, format!("{}###tag-drawer-{}", labels[i], part.id()));
+            ui.set_item_tooltip(tip);
+            clicked
+        };
+        if clicked {
+            app.tag_views.live.drawer = if on { None } else { Some(part) };
+        }
     }
 }
 
@@ -81,9 +94,6 @@ pub fn draw(
             super::more(ui, app, st, t, actions);
         }
         DrawerPart::Links => super::links(ui, app, st, &Address::tag(key), t.id, super::LINK_ROWS.1, actions),
-        DrawerPart::Changes => {
-            super::changes::body(ui, app, &mut st.changes, &mut st.changes_view, t.id, super::changes::Fit::Drawer, actions)
-        }
     }
 }
 
@@ -93,7 +103,7 @@ mod tests {
 
     #[test]
     fn the_buttons_carry_their_counts() {
-        assert_eq!(labels(Some(67), Some(2)), ["Preview", "Links 67", "Changes 2"]);
-        assert_eq!(labels(None, Some(0)), ["Preview", "Links", "Changes"]);
+        assert_eq!(labels(Some(67)), ["Preview", "Links 67"]);
+        assert_eq!(labels(None), ["Preview", "Links"]);
     }
 }
