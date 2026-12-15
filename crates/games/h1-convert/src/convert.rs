@@ -406,7 +406,7 @@ fn prepare_with(
         .collision_bsps()?
         .try_into()
         .map_err(|_| Error::Invalid("a structure BSP should have one collision BSP"))?;
-    let collision = collision::convert(&col)?;
+    let collision = collision::convert(&col).map_err(|e| collision::past_u16(&h1_name, &col, e))?;
     let largest = collision
         .surfaces
         .iter()

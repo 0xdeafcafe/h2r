@@ -181,7 +181,8 @@ fn prepare(
         .collision_bsps()?
         .try_into()
         .map_err(|_| invalid(format!("bsp {index}: not one collision BSP")))?;
-    let collision = h1_convert::collision::convert(&col)?;
+    let collision = h1_convert::collision::convert(&col)
+        .map_err(|e| h1_convert::collision::past_u16(&h1.header().name, &col, e))?;
     let largest = collision
         .surfaces
         .iter()

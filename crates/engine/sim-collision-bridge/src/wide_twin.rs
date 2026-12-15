@@ -155,6 +155,31 @@ pub fn collision_from_source(bsps: &[SourceBsp], placements: &[WidePlacement], l
     finish(wides, limits, |level, first| placed_geo(placements, definitions, level, first))
 }
 
+/// The collision writer the twin and the converters pass to
+/// `level_geo::entry::write`: [`collision_from_source`], the codec
+/// `level_geo` has no dependency on.
+pub struct Writer;
+
+impl level_geo::entry::CollisionWriter for Writer {
+    fn write(
+        &self,
+        bsps: &[SourceBsp],
+        placements: &[WidePlacement],
+        limits: &GeoLimits,
+    ) -> Result<level_geo::entry::Collision, level_geo::store::Error> {
+        let c = collision_from_source(bsps, placements, limits)?;
+        Ok(level_geo::entry::Collision {
+            block: c.block,
+            mopp: c.mopp,
+            surfaces: c.surfaces,
+            collidables: c.collidables,
+            keyed: c.keyed,
+            breakable: c.breakable,
+            ringless: c.ringless,
+        })
+    }
+}
+
 fn bsp_name(i: usize) -> String {
     match i {
         0 => "the structure collision BSP".to_owned(),
