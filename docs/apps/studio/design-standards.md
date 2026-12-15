@@ -84,7 +84,13 @@ layout. Give the field picker and its list clipper the same row pitch.
 When a picker opens inside a form, Escape dismisses just the picker.
 
 Unsaved changes and the edit target require an explicit answer. Both
-keep Cancel and Escape and omit the title bar close button. While a new
+keep Cancel and Escape and omit the title bar close button. Every
+unsaved-changes prompt (a tool's own, the pending-edits list, Skulls and
+Campaigns' New and Open) puts its buttons in one order: Cancel, Discard,
+then the save. Enter alone runs the save, outside a text field, and the
+save button carries the focus ring so the key's target shows
+(`controls::enter_pressed`, `theme::enter_ring`). Over one row the list's
+save names the action ("Save and close"). While a new
 map builds, the dialog disables Cancel and stays open until the job ends.
 Closing the lightmap queue leaves its jobs running.
 

@@ -205,7 +205,7 @@ no menu bar of its own: the menus are the system's
   Quit, Restart, another map, Close scenario and Open ask one list of
   every edit they would drop: dirty tools, string drafts, the
   environment, a typed water height, variants, scripts and other drafts,
-  with Save all, Review per row, Discard and Cancel
+  with Review per row, then Cancel, Discard and Save all (Enter)
   ([studio-flow.md](studio-flow.md), "Unsaved edits at every exit").
 
 Shortcuts include Cmd/Ctrl+O to open, Cmd/Ctrl+S to save, Shift+Cmd/Ctrl+S

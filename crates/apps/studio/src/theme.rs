@@ -2358,6 +2358,13 @@ fn focus_ring(ui: &Ui) {
         .build();
 }
 
+/// A dialog's Enter target: the focus stroke on the button Enter runs
+/// (`ui::controls::enter_pressed`), so the key's target is seen before it
+/// is pressed.
+pub(crate) fn enter_ring(ui: &Ui) {
+    focus_ring(ui);
+}
+
 /// Keyboard navigation shows the same stroke on the focused control.
 pub(crate) fn nav_ring(ui: &Ui) {
     if keyboard_focus(ui) {

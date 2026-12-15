@@ -257,7 +257,7 @@ middle-click or **Close page** (`close_from_strip` in
 Close scenario** (`close-scenario`), which asks about its unsaved edits
 first. `shell.close {doc: "world"}` is refused; the scenario closes as
 `shell.close {doc: "map"}`. A setup tab asks first in the pending-edits
-list (Save all, Discard, Cancel), named in it ("closing the Skulls tab"),
+list (Cancel, Discard, Save and close), named in it ("closing the Skulls tab"),
 about only the drafts the close leaves with no editor (`App::doc_edits`):
 a skull set's, a campaign's or a game variant's edits (`PendingEdit::Doc`),
 and on the game

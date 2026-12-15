@@ -25,7 +25,7 @@ content** (`Doc::GameContent`, key `game-content`), the game type page
 content showing its variants (`game-content:variant`); the **Game
 variants** form (`Doc::GameVariants`, key `game-variants`) is the
 Variants lens's, and opens on its own for a variant with no script. A
-tab that holds unsaved edits asks Save all, Discard or Cancel in the
+tab that holds unsaved edits asks Cancel, Discard or Save and close in the
 pending-edits list before it closes. **Firefight** and **Siege** are
 editors of the Map home, next to Encounters. Each one saves to the edit target as content. A skull set and
 a campaign are `data` items. A Firefight or Siege setup is a map variant

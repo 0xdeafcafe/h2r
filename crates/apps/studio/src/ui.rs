@@ -1965,23 +1965,27 @@ impl Studio {
             }
             drop(wrap);
             ui.spacing();
+            // Cancel, Discard, then the save, which Enter runs (ringed);
+            // Escape is Cancel.
+            let enter = controls::enter_pressed(ui);
+            let saves = !matches!(tool, Surface::UiScreens | Surface::Tags | Surface::Scripts | Surface::Textures | Surface::Package);
             let answer = controls::action_group(ui, |row| {
                 let cancel = row.button("Cancel", Ghost) || ui.is_key_pressed(Key::Escape);
                 let discard = row.button("Discard", Danger);
                 let save = match tool {
                     Surface::Scene if beyond.is_none() && matches!(app.save_target(), SaveTarget::File(_) | SaveTarget::Package(_) | SaveTarget::EditTarget(Some(_))) => {
-                        row.button(&format!("{} Save", icon::SAVE), Primary).then_some(Answer::Save)
+                        (row.button(&format!("{} Save", icon::SAVE), Primary) || enter).then_some(Answer::Save)
                     }
                     Surface::Scene => {
-                        if row.button(&format!("{} Export map...", icon::SAVE), Primary) {
+                        if row.button(&format!("{} Export map...", icon::SAVE), Primary) || enter {
                             self.save_path_dialog(app).map(Answer::SaveAs)
                         } else {
                             None
                         }
                     }
-                    Surface::Playlists => row.button(&format!("{} Save", icon::SAVE), Primary).then_some(Answer::Save),
+                    Surface::Playlists => (row.button(&format!("{} Save", icon::SAVE), Primary) || enter).then_some(Answer::Save),
                     Surface::Hud => {
-                        if row.button(&format!("{} Save as...", icon::SAVE), Primary) {
+                        if row.button(&format!("{} Save as...", icon::SAVE), Primary) || enter {
                             hud::save_dialog(self.dialogs, app).map(Answer::SaveAs)
                         } else {
                             None
@@ -1989,6 +1993,9 @@ impl Studio {
                     }
                     Surface::UiScreens | Surface::Tags | Surface::Scripts | Surface::Textures | Surface::Package => None,
                 };
+                if saves {
+                    theme::enter_ring(ui);
+                }
                 if cancel { Some(Answer::Cancel) } else if discard { Some(Answer::Discard) } else { save }
             });
             if let Some(a) = answer {

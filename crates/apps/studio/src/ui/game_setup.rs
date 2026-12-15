@@ -201,15 +201,19 @@ fn replace_dialog(ui: &Ui, popup: &str, id: &str, name: &str, waiting: bool) -> 
     controls::dialog(ui, popup, &mut want, [380.0, 140.0], [540.0, 260.0], || {
         ui.text_wrapped(format!("{name} has unsaved changes. Save them before it is replaced?"));
         ui.spacing();
+        // The one order of every unsaved-changes prompt: Cancel, Discard,
+        // then Save, which Enter runs (ringed); Escape is Cancel.
         controls::action_group(ui, |row| {
-            if row.button(&format!("Save###{id}-save"), ButtonKind::Primary) {
-                answer = Some(Resolve::Save);
+            if row.button(&format!("Cancel###{id}-cancel"), ButtonKind::Secondary) {
+                answer = Some(Resolve::Cancel);
             }
             if row.button(&format!("Discard###{id}-discard"), ButtonKind::Danger) {
                 answer = Some(Resolve::Discard);
             }
-            if row.button(&format!("Cancel###{id}-cancel"), ButtonKind::Secondary) {
-                answer = Some(Resolve::Cancel);
+            let save = row.button(&format!("Save###{id}-save"), ButtonKind::Primary);
+            theme::enter_ring(ui);
+            if save || controls::enter_pressed(ui) {
+                answer = Some(Resolve::Save);
             }
         });
         answer.is_some()
