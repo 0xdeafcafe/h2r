@@ -972,6 +972,14 @@ points! { ALL;
     /// with it; on a wide map both read the wide BSP
     /// (docs/engine/wide-geometry.md, "Glass").
     PANE_BREAK @ 0x0018_4060: [fn(instance: eax, breakable: stack 0, packet: stack 1, seed: stack 2) ret 12], Optional; "docs/engine/wide-geometry.md";
+    /// Area damage on glass: each pane the packet's sphere (centre
+    /// `packet + 0x30`, the damage tag's radius) meets, by the structure's
+    /// second collision shape `[0x4f55b0]` and its key rows, takes the pane
+    /// break. Called by the area damage applier after its objects. Typed in
+    /// Rust (`sim_bridge::sim_glass`); on a wide map, which has no such
+    /// shape, the panes are found on the wide BSPs
+    /// (docs/engine/wide-geometry.md, "Glass").
+    PANE_AREA @ 0x0018_4250: [fn(packet: stack 0) ret 4], Optional; "docs/engine/wide-geometry.md";
     HAVOK_STRUCTURE_POLYGON @ 0x001e_dd00: [fn(shape: ecx, transform: edi, bsp: stack 0, flag: stack 1, owner: stack 2, surface: stack 3, tail: stack 4) -> eax ret 20], Hot; "docs/engine/sim-havok/havok-structure.md";
     /// The convex agent's process call, which the convex agent
     /// `0x00412c48` and the biped wrapper's agent call

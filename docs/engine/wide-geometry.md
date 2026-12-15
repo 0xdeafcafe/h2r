@@ -417,7 +417,7 @@ a wide map:
 | A shot or contact breaks a pane | J's record `+0x58` (the surface's flags) and `+0x59` (its breakable byte), and `0x1da550` for a contact whose polygon has flag `0x08` (the surface's `+5` byte through `[bsp + 0x2c]`) | J writes both for a wide hit, as for a guest one (`Record::structure_hit`, `InstanceHit::writes`), so the projectile and melee call the break `0x184060` (`PANE_BREAK`) with the hit's seed word, none. The break and its shatter `0x184440` are Rust (`sim_bridge::sim_glass`, [The pane break](#the-pane-break)): they read the wide BSP the empty header names through `sim_collision_bridge::glass::PaneGeometry`, the seed being the tick's wide hit on the pane (`WideHits::latest_pane`), else the pane's first surface; a pane with no surface in the BSP is a gap and stays whole. A type 7 polygon has no flags, so a contact breaks nothing |
 | The queries skip a broken pane | the mask `0x4ed280` by the surface's byte, under the breakable count and mask the caller passes | the vector test (C, D, J) and the volume search (`PaneMask`) read the mask the caller passes, as on a guest BSP |
 | Havok skips a broken pane | the key filter `0x1ef451` on a type 1 or 5 key (`0x184000` on the surface's byte) | the key pass, the ray's `level_key` and the native level agents drop a type 7 key whose collidable's pane is broken (`KeyAnswer::Broken`, [Physics keys](#physics-keys)) |
-| An explosion breaks the panes near it | the second program: at structure load `0x1c2910` builds a MOPP shape over `sbsp+0x204`/`+0x208` into `[0x4f55b0]` (not added to the world); area damage `0x184250` queries it with a sphere and hands each whole pane's key table row to the break `0x184060` | the twin's reference is none, so `[0x4f55b0]` stays null and `0x184250` returns at once: an explosion breaks no pane. A program over the wide panes would hand `0x184060` a wide seed, which it reads as a guest surface |
+| An explosion breaks the panes near it | the second program: at structure load `0x1c2910` builds a MOPP shape over `sbsp+0x204`/`+0x208` into `[0x4f55b0]` (not added to the world); area damage `0x184250` queries it with a sphere and hands each whole pane's key table row to the break `0x184060` | the twin's reference is none, so `[0x4f55b0]` stays null. Area damage is Rust (`PANE_AREA`, [Area damage](#area-damage)): with no shape on a wide map it finds the panes the sphere meets on the wide structure BSP and each instance's BSP and hands each whole one to the break with its seed surface |
 | Map reset makes every pane whole | `0x183ec0`, the glass entry of the game-state table (xbe offset `0x43cd88`), sets every bit of the mask (`0x1080` words and a byte from `[0x4ed280]`) and reads no surface | the same fill: every reader above reads the mask, so each pane is whole again |
 | Network peers learn a broken pane | `0x185630` (at game start, `0x6af30`, and from `0x183ee0`) walks the guest surfaces with the flag and numbers each pane into groups of 32 (`0x4ea960` the structure's, `0x4eaa60` an instance's, the pairs at `0x4eca80`); the break's message `0xa87a0` and the apply around `0x9d000` and `0x183f50` read them | the guest surfaces are empty, so no pane is numbered: a wide pane's break would not reach a peer |
 
@@ -456,6 +456,39 @@ Tests (`sim_glass/tests.rs`): against the lifted bodies on retail data,
 every call's registers, arguments and the blocks it reads, the mask, the
 random stream and the monitor byte; and on a wide map, the same pane
 widened, whose calls and mask match the guest BSP's.
+
+### Area damage
+
+`sim_glass` replaces `0x184250` (`PANE_AREA`) whole, a `replaces_guest`
+entry on every map. Its frame is retail's (`and esp, -16`, `0x834` bytes):
+the sphere and the hits' array are written where the shape's query reads
+them.
+
+```text
+184250  glass on? damage +0x20 or +0x24 not zero?
+        radius = damage +4; [0x4f55b0] shape?
+  shape: sphere (packet +0x30, radius >= 0), 0x53f50, [[shape]+0x28] query, 0x53f80
+         per row listed: key row [[0x4e0348]+0x210] + 32 * item;
+           pane whole (0x184000)? -> 0x184060 (instance, breakable, packet, row +4)
+         list grown? -> allocator [[0x480118]] virtual +0x14 frees it
+  none, wide header: per BSP (structure, then each instance placed),
+         per pane: the first breakable surface whose ring box the sphere meets
+           pane whole? -> the break (Rust), that surface the seed
+  none, retail header: nothing, as retail
+        any break -> [0x461f08] = 0
+```
+
+The wide path is not retail's second program: it tests the sphere
+against each surface's box of ring vertices (placed for an instance),
+not the pane's MOPP leaves, so a sphere near a box corner may break a
+pane retail's query would not list. A ring of more than 4096 edges is a
+gap and that BSP's panes take no area damage.
+
+Tests (`sim_glass/tests.rs`): against the lifted `0x184250` on retail
+data, the query's rows (one not whole), a grown list, a negative radius,
+no area, no shape; on a wide map, the sphere's break matches the direct
+break of the same pane, a sphere away from the panes breaks nothing, and
+a placed pane is met where its placement puts it.
 
 ### The readers of a hit's surface
 
@@ -852,6 +885,7 @@ The rest of the builder on a wide map:
 | lifted `DECAL_CREATE` `0x17e670`, four sites | `0x17ee20` | a new point, replaced whole; on a wide map the seed surface is `WideHit`'s `SurfaceId`, or for a copied placement the surface `Wide::probe` meets |
 | lifted Havok agents | the key pass `0x1eece0` and the child getter `0x1ef950`, as for a live face ([havok-structure.md](sim-havok/havok-structure.md), "Live hull faces") | keys of type 7 on a wide map; the getter answers from `StructureGeo` with no tail ([Physics keys](#physics-keys)) |
 | the projectile `0xfb2b9`, melee `0xcfe25`, area damage `0x184397`, Havok contacts `0x1da4f5` | the pane break `0x184060` (`PANE_BREAK`, a new point) | Rust on every map, the shatter `0x184440` with it (`sim_bridge::sim_glass`); a wide map's reads go to the wide BSP ([The pane break](#the-pane-break)) |
+| the area damage applier (`sim_damage_appliers::area`, after its objects) | area damage `0x184250` (`PANE_AREA`, a new point) | Rust on every map (`sim_bridge::sim_glass`); a wide map's panes are found on the wide BSPs ([Area damage](#area-damage)) |
 | converters | `h1_convert::structure::Structure::write` | adds the `wgeo` tag and its raw blocks |
 
 ## Rules and limits
@@ -1007,9 +1041,9 @@ The rest of the builder on a wide map:
   filter's `GuestPanes`) are tested against invented masks laid out as
   `0x184000` reads them, not against the lifted test. The break and its
   shatter are tested against the lifted bodies on invented retail data
-  and on that pane widened, not in a game. An explosion finds no wide
-  pane (`[0x4f55b0]` null), a contact none (no polygon flags), and
-  `0x185630` numbers no wide pane for peers.
+  and on that pane widened, not in a game; area damage likewise, its wide
+  path by box and not retail's query. A contact breaks no wide pane (no
+  polygon flags), and `0x185630` numbers no wide pane for peers.
 
 ## Related
 
