@@ -190,7 +190,9 @@ fn pool_writes(w: &mut Writes, blocks: &[(u32, u32, u32)]) {
 
 /// Two unit squares side by side on `z = 0`, sharing the edge `x = 1`.
 fn bsp_writes(w: &mut Writes) {
-    let mut header = vec![0u32; 16];
+    // The empty blocks point at the header: `wide_floor`'s image starts
+    // there, and a read at 0 faults in it even for no bytes.
+    let mut header: Vec<u32> = (0..16).map(|k| if k % 2 == 1 { BSP } else { 0 }).collect();
     header[2..4].copy_from_slice(&[1, PLANES]);
     header[10..12].copy_from_slice(&[2, SURFS]);
     header[12..14].copy_from_slice(&[7, EDGES]);
@@ -1227,7 +1229,8 @@ fn a_decal_lands_on_a_wide_surface_as_on_the_guest_one() {
 
     let _one = crate::lifted_diff::WIDE_LEVEL.lock().unwrap_or_else(|e| e.into_inner());
     wide_level::install(wide_floor());
-    let (before_missing, missing) = run(BSP_WIDE, NONE);
+    // No hit kept and nothing under the placement: a gap, carried on from.
+    let (before_missing, missing) = logging::gap::carry_on(|| run(BSP_WIDE, NONE));
     let hit = sim_collision::Hit {
         fraction: 0.5f32.to_bits(),
         plane_addr: 0,
@@ -1283,7 +1286,8 @@ fn a_copied_placement_finds_its_wide_surface_by_position_and_plane() {
     assert_eq!(wide.seed(COPY, 9, &at(0.0, 2.0, 2.0)).map(|s| s.get()), Some(past_caps::HIGH));
     assert_eq!(wide.seed(COPY, 9, &at(0.0, -2.0, 2.0)).map(|s| s.get()), Some(past_caps::LOW));
     assert_eq!(wide.probe(&at(0.0, 2.0, 2.0)).map(|s| s.get()), Some(past_caps::HIGH));
-    assert_eq!(wide.seed(COPY, 9, &at(5.0, 2.0, 2.0)), None, "nothing under it: no decal");
+    let missed = logging::gap::carry_on(|| wide.seed(COPY, 9, &at(5.0, 2.0, 2.0)));
+    assert_eq!(missed, None, "nothing under it: no decal, a gap");
 }
 
 /// `0x17d350`'s clusters from entry A's Rust walk, over a runtime guest:
@@ -1419,6 +1423,16 @@ fn the_flood_over_a_wide_bsp_floods_as_over_the_guest_planes() {
         let mut wide = past_caps::past_caps();
         for (i, plane) in p.planes.iter().enumerate() {
             wide.planes[i] = plane.map(f32::to_bits);
+            // Each plane's projection axis, as the guest picks it: z over
+            // y and x, then y over x.
+            let [x, y, z] = [plane[0].abs(), plane[1].abs(), plane[2].abs()];
+            wide.axis[i] = if z >= y && z >= x {
+                2
+            } else if y >= x {
+                1
+            } else {
+                0
+            };
         }
         let mut level = WideLevel::new();
         level.add(Bsp::from_wide(&wide, &CONSTS, Some(bsp)).expect("the twin builds")).expect("the twin adds");
