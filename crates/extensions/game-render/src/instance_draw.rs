@@ -2,7 +2,7 @@
 //! "Into the running game"; docs/engine/native-render/objects/native-objects.md,
 //! "Live instances"): once a frame the agent's instance set
 //! (`agent::hot::instances::latest`, `world.instance.set`) goes to the
-//! frame graph's bodies stage as one model per light model
+//! opaque world pass as one model per light model
 //! (`native_render::instance_models`, `native_render::bodies::publish_instances`),
 //! `quick` lit by the sun and the sky at each vertex's baked shares
 //! (`built_light`), `draft` flat. The first frame says `drawn: true` in every
@@ -11,7 +11,7 @@
 //! Incursion's two shelter fabrics are procedural. Other materials use the tag
 //! path `content/blockout/materials.yaml` picks (`blockout_build::Starter`),
 //! its base map read from the running level's map, else the disc map the set
-//! was picked from, and bound per material by the bodies' stage, on the
+//! was picked from, and bound per material by the world pass, on the
 //! build's world-aligned texture coordinates. Incursion loads the Forerunner
 //! kit and olive human wall panels with the world. Other faces draw white
 //! until their base maps load (one thread per material), or where the

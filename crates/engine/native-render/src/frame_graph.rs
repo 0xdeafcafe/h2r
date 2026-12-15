@@ -12,7 +12,7 @@
 
 pub mod display_rate;
 pub mod observe;
-mod bodies;
+pub(crate) mod bodies;
 mod exposure;
 pub mod game_stages;
 pub mod lake;

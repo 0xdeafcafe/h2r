@@ -1,4 +1,4 @@
-//! The Forge monitors' bodies in the frame graph (docs/game/
+//! Live opaque geometry and Forge monitors in the frame graph (docs/game/
 //! forge-monitor-appearance.md, ML4). The game publishes a [`Set`]
 //! ([`crate::bodies::publish`]); each game view of the frame gets one
 //! stage after its last stage, with the markers' place
@@ -25,9 +25,9 @@ use crate::stage::{FrameOp, Stage, StageWork};
 /// One device's uploaded models, kept across frames. The published
 /// `BodyModel`s are held here as long as the device is, so a pointer match
 /// is never a different model.
-struct Uploaded {
+pub(crate) struct Uploaded {
     device: wgpu::Device,
-    gpu: GpuModels,
+    pub(crate) gpu: GpuModels,
     models: Vec<(Arc<BodyModel>, u32)>,
     /// The live instances' change count the models were uploaded for.
     rev: u64,
@@ -91,35 +91,22 @@ impl Uploaded {
 /// The body stage of each game view, by the index of the op it follows,
 /// from the set the game last published. Empty when there is none.
 pub(crate) fn plan(ops: &[FrameOp], cameras: &Cameras) -> Vec<(usize, SlotAt, Box<dyn Stage>)> {
-    let set = bodies::published();
-    let groups = bodies::published_instances();
-    if set.is_none() && groups.is_empty() {
-        return Vec::new();
-    }
+    let Some(set) = bodies::published() else { return Vec::new() };
     let mut out = Vec::new();
     for (i, view) in last_stages(ops, Slot::in_game_view) {
         let Some(camera) = cameras.get(view) else { continue };
         let Some(rect) = guest_rect(&camera) else { continue };
-        if let Some(set) = &set {
-            let stage = BodyStage { set: Arc::clone(set), camera, rect, instances: None };
-            out.push((i, SlotAt { slot: Slot::AfterPost, view }, Box::new(stage) as Box<dyn Stage>));
-        }
-        // The live instances' groups draw after the bodies, each over the
-        // world's colour and depth as the bodies do, lit by its own light.
-        for (n, group) in groups.iter().enumerate() {
-            let stage = BodyStage { set: Arc::new(group.set.clone()), camera, rect, instances: Some((n, Arc::clone(group))) };
-            out.push((i, SlotAt { slot: Slot::AfterPost, view }, Box::new(stage) as Box<dyn Stage>));
-        }
+        let stage = BodyStage { set: Arc::clone(&set), camera, rect };
+        out.push((i, SlotAt { slot: Slot::AfterPost, view }, Box::new(stage) as Box<dyn Stage>));
     }
     out
 }
 
-/// One view's bodies, or one group of the live instances.
+/// Monitor bodies for one view.
 struct BodyStage {
     set: Arc<Set>,
     camera: RenderCamera,
     rect: (u32, u32, u32, u32),
-    instances: Option<(usize, Arc<bodies::InstanceGroup>)>,
 }
 
 impl Stage for BodyStage {
@@ -144,11 +131,49 @@ impl BodyStage {
     fn encode_on(&self, target: &ExternalAttachments) -> Result<ExternalEncoded, &'static str> {
         let [x, y, width, height] = texel_viewport(self.rect, target.size);
         let viewport = PassViewport { x, y, width, height };
-        let slot = uploaded_for(&target.device, &target.queue, self.instances.as_ref().map(|(n, _)| *n));
+        let batch = Batch::new(target, &self.set, None)?;
+        let ranges = batch.placed.len();
+        let camera = self.camera;
+        let (device, queue) = (target.device.clone(), target.queue.clone());
+        let arena = target.uploads.clone();
+        let (colour, depth) = (target.color.clone(), target.depth.clone());
+        let (colour_format, depth_format) = (target.color_format, target.depth_format);
+        Ok(ExternalEncoded {
+            ranges,
+            draws: ranges,
+            passes: 1,
+            commands: Box::new(move |encoder| {
+                let mut held = batch.prepare(&device, &queue, &arena, encoder, &camera);
+                held.gpu.encode(
+                    &device,
+                    encoder,
+                    &colour,
+                    colour_format,
+                    &depth,
+                    depth_format,
+                    viewport,
+                );
+            }),
+        })
+    }
+}
+
+/// Live groups use the same upload cache as monitors, but only the world
+/// owns their draw. Hold each group's draw list until the pass consumes it.
+pub(crate) struct Batch {
+    slot: Arc<Mutex<Uploaded>>,
+    placed: Vec<Placed>,
+}
+
+impl Batch {
+    pub(crate) fn len(&self) -> usize { self.placed.len() }
+
+    pub(crate) fn new(target: &ExternalAttachments, set: &Set, instances: Option<(usize, &bodies::InstanceGroup)>) -> Result<Self, &'static str> {
+        let slot = uploaded_for(&target.device, &target.queue, instances.as_ref().map(|(n, _)| *n));
         let mut placed = Vec::new();
         {
             let mut held = slot.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some((_, group)) = &self.instances {
+            if let Some((_, group)) = &instances {
                 if held.rev != group.rev {
                     // The instances changed: this device's old models go,
                     // so edits do not pile up in the GPU's memory.
@@ -166,14 +191,14 @@ impl BodyStage {
                 // A model's light moves without its mesh: only the light's
                 // buffer is made again.
                 for light in &group.lights {
-                    if let Some(model) = self.set.models.get(light.model) {
+                    if let Some(model) = set.models.get(light.model) {
                         let index = held.index_of(&target.queue, model);
                         held.light(index, light, &group.formation);
                     }
                 }
             }
-            for body in &self.set.bodies {
-                let Some(model) = self.set.models.get(body.model) else {
+            for body in &set.bodies {
+                let Some(model) = set.models.get(body.model) else {
                     continue;
                 };
                 let Some(nodes) = bodies::nodes(&model.model, body) else {
@@ -190,47 +215,18 @@ impl BodyStage {
         if placed.is_empty() {
             return Err("body stage has no body it can place");
         }
-        let camera = self.camera;
-        let (device, queue) = (target.device.clone(), target.queue.clone());
-        let arena = target.uploads.clone();
-        let (colour, depth) = (target.color.clone(), target.depth.clone());
-        let (colour_format, depth_format) = (target.color_format, target.depth_format);
-        let ranges = placed.len();
-        Ok(ExternalEncoded {
-            ranges,
-            draws: ranges,
-            passes: 1,
-            commands: Box::new(move |encoder| {
-                let mut held = slot.lock().unwrap_or_else(|e| e.into_inner());
-                let objects: Vec<ObjectInput<'_>> = placed
-                    .iter()
-                    .map(|p| ObjectInput {
-                        model: p.model,
-                        nodes: &p.nodes,
-                        sphere: p.sphere,
-                        highlight: p.highlight,
-                    })
-                    .collect();
-                {
-                    let mut uploads = gfx::ring::EncoderUploads {
-                        arena: &arena,
-                        device: &device,
-                        queue: &queue,
-                        encoder: &mut *encoder,
-                    };
-                    held.gpu
-                        .prepare(&device, &mut uploads, &camera, DepthRule::D24, &objects);
-                }
-                held.gpu.encode(
-                    &device,
-                    encoder,
-                    &colour,
-                    colour_format,
-                    &depth,
-                    depth_format,
-                    viewport,
-                );
-            }),
-        })
+        Ok(Self { slot, placed })
+    }
+
+    pub(crate) fn prepare(&self, device: &wgpu::Device, queue: &wgpu::Queue,
+        arena: &gfx::ring::SubmissionUploads, encoder: &mut wgpu::CommandEncoder,
+        camera: &RenderCamera) -> std::sync::MutexGuard<'_, Uploaded> {
+        let mut held = self.slot.lock().unwrap_or_else(|e| e.into_inner());
+        let objects: Vec<_> = self.placed.iter().map(|p| ObjectInput {
+            model: p.model, nodes: &p.nodes, sphere: p.sphere, highlight: p.highlight,
+        }).collect();
+        let mut uploads = gfx::ring::EncoderUploads { arena, device, queue, encoder };
+        held.gpu.prepare(device, &mut uploads, camera, DepthRule::D24, &objects);
+        held
     }
 }

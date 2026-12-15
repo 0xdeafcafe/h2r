@@ -59,7 +59,7 @@ The first grid for a lattice cell wins; grids past 256 are dropped. `publish` ap
 
 ## Draw
 
-`game-render` `terrain_draw` draws a patch as one model on the bodies' stage ([native-objects-programs.md](../native-render/objects/native-objects-programs.md#terrain-patches)). Built ground (the patches, and the `quick` live instances) is lit by the sun and the sky directly, baked against the ground as it stands (`built_light`). It reads no lightmap: a level made on demand has none, and one under new ground is wrong for it.
+`game-render` `terrain_draw` draws a patch as one model on the world pass ([native-objects-programs.md](../native-render/objects/native-objects-programs.md#terrain-patches)). Built ground (the patches, and the `quick` live instances) is lit by the sun and the sky directly, baked against the ground as it stands (`built_light`). It reads no lightmap: a level made on demand has none, and one under new ground is wrong for it.
 
 ```
  a patch or instance set or removed, or the sun moved 2 degrees
@@ -113,7 +113,7 @@ Under Lighting Dynamic built ground also joins the live sun ([dynamic-lighting.m
 | Role | How |
 |---|---|
 | Caster | each drawn model within 128 wu of the camera is a mesh of the sun's moving map (`built_light::casters`, `SunMesh`, about 0.2 MiB a patch). The map reaches 64 wu toward the light even when the base level holds only a small pad. |
-| Receiver | a second pipeline of the bodies' stage reads the sun's block and maps (`model_gpu::receive_source`, group 3): the sun takes the block's tint, strength and exposure as the cluster stage does, and where the moving map covers a fragment its lit fraction stands in the baked sun share's place, so a vehicle or an enemy shadows built ground. Past the map the baked share is the shadow |
+| Receiver | a second pipeline of the world pass reads the sun's block and maps (`model_gpu::receive_source`, group 3): the sun takes the block's tint, strength and exposure as the cluster stage does, and where the moving map covers a fragment its lit fraction stands in the baked sun share's place, so a vehicle or an enemy shadows built ground. Past the map the baked share is the shadow |
 
 Under every other lighting the baked share is the whole shadow.
 
@@ -150,7 +150,7 @@ A shader on a `detail_blend` template draws its first detail map times twice its
 | Dropping a duplicate lattice cell and patches past 256 inside `publish` suits the wire layer | the wire slice refuses both before it publishes |
 | Any of the draw's light on a GPU: the stream, the frame's rows, the receiving pipeline's shader and its sun group | a frame of a built hill and a site's walls on the empty scenario and on Coagulation, Lighting Retail and Dynamic |
 | Under Dynamic built ground matches the level's ground beside it, and under Retail it sits well beside a lightmapped level | the same frames; `world.patches` `light.sun_colour` and `sky` beside `render.cluster.*`'s outdoor record |
-| The bodies' stage and the sun block share clip w and world space, so the receiving pass looks the maps up at the right place | under Dynamic, a vehicle's shadow on a patch lies under the vehicle |
+| The world pass and the sun block share clip w and world space, so the receiving pass looks the maps up at the right place | under Dynamic, a vehicle's shadow on a patch lies under the vehicle |
 | A patch and the moving sun map agree: no acne on a patch that casts on itself | a low sun over a ridged patch under Dynamic |
 | The bake's time a patch (estimated 5 to 40 ms from the ray count) and the time to relight 25 | `world.patches` `light.ms` and `relit` after one `world.patch.stroke` |
 | A running day relights every patch each 2 degrees without falling behind | `sun.time.speed` up with 100 patches live, `light.sun` beside the live sun |

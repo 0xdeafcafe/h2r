@@ -831,19 +831,6 @@ impl GpuModels {
         if self.current.draws.is_empty() {
             return 0;
         }
-        self.pipeline(device, color_format, depth_format);
-        let key = (color_format, depth_format, self.drawing == crate::debug_mode::DebugMode::Overdraw);
-        // The receiving pass and its sun group, where the frame reads the
-        // live sun (`prepare`).
-        let receive = self
-            .receive
-            .as_ref()
-            .filter(|_| self.receiving)
-            .and_then(|r| Some((r.pipelines.get(&key)?, &r.group.as_ref()?.1)));
-        let pipeline = match receive {
-            Some((pipeline, _)) => pipeline,
-            None => &self.pipelines[&key],
-        };
         let keep = wgpu::Operations {
             load: wgpu::LoadOp::Load,
             store: wgpu::StoreOp::Store,
@@ -871,6 +858,27 @@ impl GpuModels {
             occlusion_query_set: None,
             multiview_mask: None,
         });
+        self.encode_in_pass(device, &mut pass, color_format, depth_format, viewport)
+    }
+
+    pub(crate) fn encode_in_pass(
+        &mut self, device: &wgpu::Device, pass: &mut wgpu::RenderPass<'_>,
+        color_format: wgpu::TextureFormat, depth_format: wgpu::TextureFormat, viewport: PassViewport,
+    ) -> usize {
+        if self.current.draws.is_empty() { return 0; }
+        self.pipeline(device, color_format, depth_format);
+        let key = (color_format, depth_format, self.drawing == crate::debug_mode::DebugMode::Overdraw);
+        // The receiving pass and its sun group, where the frame reads the
+        // live sun (`prepare`).
+        let receive = self
+            .receive
+            .as_ref()
+            .filter(|_| self.receiving)
+            .and_then(|r| Some((r.pipelines.get(&key)?, &r.group.as_ref()?.1)));
+        let pipeline = match receive {
+            Some((pipeline, _)) => pipeline,
+            None => &self.pipelines[&key],
+        };
         pass.set_viewport(viewport.x, viewport.y, viewport.width, viewport.height, 0.0, 1.0);
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, &self.frame_group, &[]);
