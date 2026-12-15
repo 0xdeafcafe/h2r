@@ -1,7 +1,7 @@
 # Wide geometry: a level past the retail polygon caps
 
-Status: Partly built. Built: the store, its ids and limits, the `wgeo` tag with its render block, the loader that reads it with admission and the part-count check, `u32` section and part indices through the renderer, the map-file readers of "What the guest keeps", and the render twin writer (`h2 maps widen`): slice W1, less its converters (W7); of W3, the `wgeo` collision block's codec and its query side (`Bsp::from_wide`, `u32` hit ids, `WideHit` and its store with held hits, `wide_level::install`), and the collision entries on an installed wide BSP ([The entries on a wide BSP](#the-entries-on-a-wide-bsp)); the item impulse and the pathfinding sector of a hit in Rust, with the rest record's hold at `0x10b850` and the sector arms of `0x26d100`, `0xdfdb0` and `0xf1070` ([The readers of a hit's surface](#the-readers-of-a-hits-surface)). No loader installs a level yet, so admission refuses a map that places a collision block. Of W5, the decal store, the builder's setup, gather, clip and emit, the decal shade and the draw over the store are built and not yet called (see "Decals"). Not built: the rest of W3 (the volume search's wide arm, the loader's install, a block that maps a wide surface to its pathfinding ref), W4, the rest of W5, W6 and W7.
-Code: `crates/engine/level-geo` (`LevelGeo`, `GeoLimits`, `GeoCaps`, `WideSection`, `wgeo::Root`, `wgeo::encode_render`, `store::structure_geo`, `store::StructureSections`, `twin::write`), `h2 maps widen` (`crates/apps/h2-tools/src/maps.rs`), `crates/formats/tag-defs-data/defs/wgeo.txt`, `crates/engine/sim-collision/src/bsp/wide.rs` (`encode_collision`, `decode_collision`, `Bsp::wide`, `Bsp::from_wide`), `crates/engine/sim-collision/src/wide_level.rs` (`WideLevel`, `install`, `named`, `WideHit`, `WideHits`), `CollisionWorld::bsp`, `crates/engine/sim-collision-bridge/src/queries/query.rs` (`Record::structure_hit`, `Pending`) and `query/native.rs` (`keep_wide_hit`, `game_tick`), `crates/engine/sim-bridge/src/sim_hit_readers.rs` (`impulse`, `sector`, `sites`), `crates/hooking/guest-layout/src/points/hit_sites.rs`, `native_render::load::wide_geometry`. The decal store `crates/engine/sim-effects/src/decals/` and builder `crates/engine/sim-effects/src/decal_build/`, with their tests beside them. Tests: `crates/engine/sim-bridge/src/sim_hit_readers/tests.rs` (the differentials against `0x10cf80` and `0x1fa3a0`, on the base XBE; the wide reads), `a_wide_hit_past_65535_reads_back_after_the_tick` (`crates/engine/engine/tests/sim_collision_differential/query.rs`), `level-geo`'s unit tests (`the_twin_moves_every_section_into_its_wgeo_tag` in `src/twin_tests.rs`), `crates/engine/sim-collision/src/wide_level/tests.rs`, `a_wide_bsp_answers_entry_c_with_its_ids_hidden` (`sim-collision-bridge/src/bsp/mod.rs`), `a_wide_structure_hit_writes_a_live_hull_s_words_and_keeps_its_ids_beside` (`queries/query.rs`), `a_wide_structure_bsp_answers_j_with_its_ids_beside_the_record` (`crates/engine/engine/tests/sim_collision_differential/query.rs`), `a_retail_bsp_answers_the_same_through_the_block` and `a_bsp_past_every_retail_cap_answers_with_its_ids` (`crates/engine/sim-collision/src/bsp/wide/query_tests.rs`), `every_disc_section_survives_the_wide_block` and `every_disc_map_twin_builds_its_source_world` (`crates/engine/native-render/tests/wide_twin.rs`), `every_disc_bsp_survives_the_wide_block` (`crates/engine/engine/tests/sim_collision_differential/disc/wide_block.rs`), the last three on the disc.
+Status: Partly built. Built: the store, its ids and limits, the `wgeo` tag with its render block, the loader that reads it with admission and the part-count check, `u32` section and part indices through the renderer, the map-file readers of "What the guest keeps", and the render twin writer (`h2 maps widen`): slice W1, less its converters (W7); of W3, the `wgeo` collision block's codec and its query side (`Bsp::from_wide`, `u32` hit ids, `WideHit` and its store with held hits, `wide_level::install`), and the collision entries on an installed wide BSP with the volume search and its records ([The entries on a wide BSP](#the-entries-on-a-wide-bsp)), and the loader's install ([Loading and naming](#loading-and-naming)); the item impulse and the pathfinding sector of a hit in Rust, with the rest record's hold at `0x10b850` and the sector arms of `0x26d100`, `0xdfdb0` and `0xf1070` ([The readers of a hit's surface](#the-readers-of-a-hits-surface)). Admission still refuses a map that places a collision block: the `hit_readers` cap is off until the readers' differentials have run ([Admission](#admission)). Of W5, the decal store, the builder's setup, gather, clip and emit, the decal shade and the draw over the store are built and not yet called (see "Decals"). Not built: the rest of W3 (a block that maps a wide surface to its pathfinding ref), W4, the rest of W5, W6 and W7.
+Code: `crates/engine/level-geo` (`LevelGeo`, `GeoLimits`, `GeoCaps`, `WideSection`, `wgeo::Root`, `wgeo::encode_render`, `store::structure_geo`, `store::StructureSections`, `twin::write`), `h2 maps widen` (`crates/apps/h2-tools/src/maps.rs`), `crates/formats/tag-defs-data/defs/wgeo.txt`, `crates/engine/sim-collision/src/bsp/wide.rs` (`encode_collision`, `decode_collision`, `Bsp::wide`, `Bsp::from_wide`), `crates/engine/sim-collision/src/wide_level.rs` (`WideLevel`, `WideEdges`, `install`, `named`, `named_edges`, `WideHit`, `WideHits`), `crates/engine/sim-collision/src/bsp/volume.rs` (`Bsp::volume_search`), `CollisionWorld::bsp`, `crates/engine/sim-collision-bridge/src/bsp/volume_search.rs` (the wide arm), `queries/volume_query/records.rs`, `crates/engine/sim-collision-bridge/src/wide_install.rs`, `crates/extensions/game-core/src/wide_collision.rs`, `crates/engine/sim-collision-bridge/src/queries/query.rs` (`Record::structure_hit`, `Pending`) and `query/native.rs` (`keep_wide_hit`, `game_tick`), `crates/engine/sim-bridge/src/sim_hit_readers.rs` (`impulse`, `sector`, `sites`), `crates/hooking/guest-layout/src/points/hit_sites.rs`, `native_render::load::wide_geometry` and `wide_collision`. The decal store `crates/engine/sim-effects/src/decals/` and builder `crates/engine/sim-effects/src/decal_build/`, with their tests beside them. Tests: `crates/engine/sim-bridge/src/sim_hit_readers/tests.rs` (the differentials against `0x10cf80` and `0x1fa3a0`, on the base XBE; the wide reads), `a_wide_hit_past_65535_reads_back_after_the_tick` (`crates/engine/engine/tests/sim_collision_differential/query.rs`), `level-geo`'s unit tests (`the_twin_moves_every_section_into_its_wgeo_tag` in `src/twin_tests.rs`), `crates/engine/sim-collision/src/wide_level/tests.rs`, `a_wide_bsp_answers_entry_c_with_its_ids_hidden` (`sim-collision-bridge/src/bsp/mod.rs`), `a_wide_structure_hit_writes_a_live_hull_s_words_and_keeps_its_ids_beside` (`queries/query.rs`), `a_wide_structure_bsp_answers_j_with_its_ids_beside_the_record` (`crates/engine/engine/tests/sim_collision_differential/query.rs`), `a_retail_bsp_answers_the_same_through_the_block`, `a_bsp_past_every_retail_cap_answers_with_its_ids` and `a_volume_search_past_every_retail_cap_lists_its_ids` (`crates/engine/sim-collision/src/bsp/wide/query_tests.rs`), `a_wide_bsp_lists_what_the_guest_walk_lists` and `a_wide_instance_bsp_writes_its_records_and_skips_the_lifted_call` (`sim-collision-bridge/src/bsp/volume_tests.rs`), `wide_install`'s tests, `every_disc_section_survives_the_wide_block` and `every_disc_map_twin_builds_its_source_world` (`crates/engine/native-render/tests/wide_twin.rs`), `every_disc_bsp_survives_the_wide_block` (`crates/engine/engine/tests/sim_collision_differential/disc/wide_block.rs`), the last three on the disc.
 Switch: none. A map is wide when it carries a `wgeo` tag; a map without one loads as it does today.
 
 A wide level keeps its drawn and collision geometry in blocks only Rust
@@ -240,7 +240,7 @@ Three lifted readers do not take such a hit as it is
 |---|---|---|---|
 | The item impulse `0x10cf80`, from the rest record `0x10b850` copies out of a hit | reads the surface table's row -1 and fetches that plane | replaced: the plane is the hit held for the item (`held_plane_of` of its handle) | yes: `sim_hit_readers::impulse`, the hold at `ITEM_REST_WRITE` |
 | The pathfinding sector of a hit `0x1fa3a0` | returns no sector, so an actor stores none | replaced; its callers' arms take the sector from `WideHit`'s surface | yes: `sim_hit_readers::sector`, the arms at `PLACE_SECTOR`, `GROUND_SECTOR`, `VEHICLE_SECTOR`; a wide surface's ref has no block yet, so the sector is none ([below](#the-readers-of-a-hits-surface)) |
-| The face record `0x245850`, under the volume query | never sees the hit: it takes surfaces from the guest BSP's volume search | the volume query's wide arm writes the face records | no |
+| The face record `0x245850`, under the volume query | never sees the hit: it takes surfaces from the guest BSP's volume search | the records come from the wide BSP's own arrays ([Volume search and records](#volume-search-and-records)) | yes |
 
 ### The readers of a hit's surface
 
@@ -298,19 +298,95 @@ query guard's `bsp_revision`): it has no guest bytes to watch.
 | G (cluster flood) | the portal planes from the wide BSP's planes (`clusters::flood::PlaneSource`) |
 | F, I (MOPP box and ray) | the structure's MOPP and its type 1 keys, which are W4's |
 | J (whole query) | a structure hit written as a live hull's (`Record::structure_hit`): fraction, material, the crossed plane flipped as the guest flips it, `+0x4c`, `+0x50` none, `+0x54` 0, `+0x58`, `+0x59` 0, `+0x5a` none; an instance hit on a wide definition likewise. The ids ride in a `Pending` while the record's hit bytes are the ones written, and go in a `WideHit` at commit. A live hit over a wide level takes the level's `WideHit` with its keys (`beneath`). The relocation reads a wide instance hit's model leaf from its `Pending` |
-| The volume search `0x1dde10` | no wide arm: it logs a gap once and lists nothing (counts 0, `eax` 0), so object location finds no leaf |
+| The volume search `0x1dde10` | the wide BSP's own search (`Bsp::volume_search`): the four lists and `eax` as the guest walk writes them ([Volume search and records](#volume-search-and-records)) |
+
+### Volume search and records
+
+The search's result holds ids only, each a `u32`, so a wide id fits and
+no field holds an address:
+
+| Result | Holds | Read by |
+|---|---|---|
+| `+0`, `+4..` | surface ids, distinct, at most 256 | the records `0x245aa0` (face `0x245850`) |
+| `+0x404`, `+0x408..` | edge ids, distinct, at most 256 | the records (edge `0x245540`) |
+| `+0x808`, `+0x80c..` | vertex ids, distinct, at most 256 | the records (vertex `0x245400`) |
+| `+0xc0c`, `+0xc10..` | leaf ids in walk order, duplicates kept, at most 256 | the volume query's cluster pass (`[[0x4e0348]+0x30] + 8 * leaf`, the structure's leaf table) and the object locator `0xbf510` (the first leaf) |
+| `eax` | 1 when a surface, edge or vertex is listed | the volume query, the instance test `0x16a0a0` |
+
+The records `0x245aa0` makes from the lists read the guest BSP's
+surface, edge and vertex blocks by id, which a wide BSP does not have,
+so both of its callers that can meet a wide BSP write them in Rust
+(`queries/volume_query/records.rs`), in the lifted order and float
+operation for operation:
+
+| Caller | On a wide BSP |
+|---|---|
+| The volume query `0x16a440` (Rust), the structure BSP | writes the records from the search's result instead of calling `0x245aa0`, and leaves `eax` and `edx` as its body does |
+| The instance test `0x16a0a0` (lifted), a definition BSP | the search writes the records with the test's placement matrix, then returns `eax` 0 so the test skips `0x245aa0`; its one caller, the volume query, reads neither its `eax` nor its `edx` |
+| The object-model search `0x1f0230` | never meets one: object models are not wide |
+
+Every record keeps its id in a 32-bit word at `+8` (block `+8` vertex
+records, `0x20` each; `+0x2008` edge records, `0x2c`; `+0x4c08` face
+records, `0x6c`; `u16` counts at `+0`, `+2`, `+4`, capped at 256). The
+sphere contact `0x16a8e0` and the sweep `0x2469b0` read the records'
+points, planes and header, not their ids; the lifted `0x245ef0` is
+reached only from an object query (`0x19cbb0`, no structure or instance
+bit). Named gaps, logged once with no record written: a height above 0
+(the extra records no current caller asks for), a face ring past the
+body's eight points, an edge or vertex with no surface on a side, and an
+operand off the float model.
+
+### Loading and naming
+
+`wide_install::install` (`sim-collision-bridge`) decodes the loaded
+structure's collision block under the level's limits and the image's
+matcher constants (`bsp::consts`), names each BSP and installs the level.
+The names come from the loaded structure (`[0x4e0348]`), in the block's
+order:
+
+| BSP | Name | Where the engine reads it |
+|---|---|---|
+| the structure's | `[structure + 0x18]`, the first element of the `sbsp`'s collision-BSP block | `[0x4e033c]` and `[0x4e0340]`, which the BSP switch copies from it; either names the same BSP when it differs (`WideLevel::alias`) |
+| instance definition `i` | `[structure + 0x13c] + 0xc8 * i + 0x70` | the instance test (`ebx + 0x70`), the instance trace E |
+
+A wide `sbsp` keeps zero collision counts, but the elements are there:
+each is an empty header whose address names its BSP. A block whose BSP
+count is not one plus the definitions is refused by name
+(`geo: collision: names <n>`) and nothing is installed.
+
+The feature `wide-collision` (`game_core::wide_collision`, registered by
+`register_sim` in a `gpu` build) reads the block from the player's map
+(`native_render::load::wide_collision`, under `wide_geometry`'s
+admission):
+
+| Point | Does |
+|---|---|
+| before `CACHE_TAGS_LOAD` | uninstalls: the map unloads |
+| after `BSP_SWITCH` | installs the new structure's level before its first query |
+| after `GAME_STATE_REVERT`, and a snapshot load | installs the loaded structure's level if it changed |
+
+The headless host has no reader for the map file, so it installs
+nothing; admission refuses a `wgeo` collision map there as on any build
+whose `GeoCaps` lack it.
 
 ### Admission
 
 A wide map loads only when every reader its blocks need is Rust.
-`GeoCaps` lists what the build has (`render`, `collision`, `physics`,
-`decals`; `GeoCaps::BUILT` has `render` alone: the entries answer a wide
-BSP, but the face records and the volume search's wide arm are not
-built, and no loader installs the block); a `wgeo` block with no
-matching cap refuses the map by name at load (`wgeo::Root::admit`, from
-`native_render::load::wide_geometry`). A reserved reference that is not
-none has no block defined and is always refused. No slice can ship a map
-that half works.
+`GeoCaps` lists what the build has:
+
+| Cap | Means | `GeoCaps::BUILT` |
+|---|---|---|
+| `render` | the render block's sections | yes |
+| `collision` | the collision block: the entries, the volume search and its records on a wide BSP, and the loader's install | yes |
+| `hit_readers` | the Rust readers of a wide hit's ids: `0x10cf80` with the rest record's hold at `0x10b850`, and `0x1fa3a0` with the arms at `0x26d100`, `0xdfdb0` and `0xf1070` | no: built, and off until their differentials have run |
+| `physics`, `decals` | W4, W5 | no |
+
+A collision block needs `collision` and `hit_readers` both, so
+`GeoCaps::BUILT` refuses a map that places one. A `wgeo` block with
+no matching cap refuses the map by name at load (`wgeo::Root::admit`,
+from `native_render::load::wide_geometry` and `wide_collision`). A
+reserved reference that is not none has no block defined and is always
+refused. No slice can ship a map that half works.
 
 ## Slices
 
@@ -385,6 +461,7 @@ at `[0x509448]`) stays outside the store, reached through
 |---|---|---|
 | `native_world_glue::load_ready` | `native_render::load::load_world` | takes sections from `LevelGeo`; fills it from `tags::geometry` or the `wgeo` render block |
 | collision entries A to J | `sim_collision` kernels | `CollisionWorld::bsp` answers a wide BSP by the guest pointer of its empty header (`sim_collision::wide_level::named`) |
+| `game_core::wide_collision`, after `BSP_SWITCH` | `native_render::load::wide_collision`, `sim_collision_bridge::wide_install::install` | installs the structure's wide BSPs ([Loading and naming](#loading-and-naming)) |
 | lifted `DECAL_CREATE` `0x17e670`, four sites | `0x17ee20` | a new point, replaced whole; on a wide map the seed surface is `WideHit`'s `SurfaceId` |
 | lifted Havok agents | the key pass `0x1eece0` and the child getter `0x1ef950`, as for a live face ([havok-structure.md](sim-havok/havok-structure.md), "Live hull faces") | keys of type 7 on a wide map; the getter answers from `StructureGeo` with no tail |
 | converters | `h1_convert::structure::Structure::write` | adds the `wgeo` tag and its raw blocks |
@@ -490,6 +567,16 @@ at `[0x509448]`) stays outside the store, reached through
 - An item whose rest bit (`+0x12c` bit 5) is set by anything but
   `0x10b850`'s structure or instance copy reads the hit last held for its
   handle.
+- The volume search on a wide BSP is checked against the guest walk's
+  ports on synthetic BSPs under `synth::CONSTS`, not against the lifted
+  bodies and not on disc BSPs. The records are read from the lifted
+  bodies (`0x245400`, `0x245540`, `0x245850` and their writers) and
+  checked by hand on one placed wall; no differential runs them against
+  the lifted code. The flags a subnormal or NaN normal raises in the
+  dominant axis's compares do not reach their MXCSR.
+- The install has run in unit tests only: no map with a `wgeo` collision
+  block loads yet (admission), so the `BSP_SWITCH`, revert and snapshot
+  observers have not run against a game.
 
 ## Related
 

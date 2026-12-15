@@ -82,8 +82,15 @@ pub struct GeoCaps {
     /// Render sections from the `render` block.
     pub render: bool,
     /// The structure's collision BSPs, and its instanced geometry
-    /// definitions', from a `collision` block.
+    /// definitions', from a `collision` block: the queries, the volume
+    /// search and its records answer a wide BSP, and the loader installs
+    /// the block.
     pub collision: bool,
+    /// The Rust readers of a wide hit's ids, which replace the lifted
+    /// readers of a hit record's leaf, surface and plane words. A
+    /// `collision` block needs them as well
+    /// (docs/engine/wide-geometry.md, "Admission").
+    pub hit_readers: bool,
     /// Physics keys into the wide collidables.
     pub physics: bool,
     /// Decals built on wide surfaces.
@@ -91,12 +98,16 @@ pub struct GeoCaps {
 }
 
 impl GeoCaps {
-    /// What this build reads: the render block alone. The `collision`
-    /// block has its codec (`sim_collision::bsp::wide`) and no query reads
-    /// it yet, so a map that places one is refused.
+    /// What this build reads: the render block, and the collision block's
+    /// queries and loader. A map that places a collision block is still
+    /// refused: its hit readers are not all built.
     pub const BUILT: Self = Self {
         render: true,
-        collision: false,
+        collision: true,
+        // The readers still to build: `0x10cf80` (the item's rest record,
+        // with the hold at `0x10b850` that copies a hit into it) and
+        // `0x1fa3a0` (with the arms at `0xdfdb0` and `0xf1070`).
+        hit_readers: false,
         physics: false,
         decals: false,
     };

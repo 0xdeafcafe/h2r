@@ -184,6 +184,8 @@ pub mod native_map;
 #[cfg(feature = "gpu")]
 pub mod world_read;
 #[cfg(feature = "gpu")]
+pub mod wide_collision;
+#[cfg(feature = "gpu")]
 pub mod preview_targets;
 pub mod new_maps;
 #[cfg(feature = "test-maps")]

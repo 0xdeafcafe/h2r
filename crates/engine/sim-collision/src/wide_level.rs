@@ -25,7 +25,7 @@
 //! with its tick, the record's next copy replaces it, a copy of a result
 //! with no wide hit drops it, and so does the owner's deletion
 //! ([`release_held`]).
-use crate::bsp::{Bsp, Consts, decode_collision};
+use crate::bsp::{Bsp, Consts, WideEdge, WideVertex, decode_collision};
 use crate::Hit;
 use level_geo::ids::{LeafId, PlaneId, SurfaceId};
 use level_geo::{GeoLimits, Narrow};
@@ -39,9 +39,20 @@ use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 #[derive(Debug, Default)]
 pub struct WideLevel {
     bsps: Vec<Arc<Bsp>>,
+    /// Each BSP's edges and vertices, by id: [`Bsp::from_wide`] keeps only
+    /// the rings, and the volume search lists edge and vertex ids
+    /// ([`Bsp::volume_search`]).
+    edges: Vec<Arc<WideEdges>>,
     /// The id of each BSP the guest names, by the pointer of its empty
     /// header.
     names: HashMap<u32, u32>,
+}
+
+/// A wide BSP's edges and vertices as the collision block holds them.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct WideEdges {
+    pub edges: Vec<WideEdge>,
+    pub vertices: Vec<WideVertex>,
 }
 
 impl WideLevel {
@@ -49,8 +60,13 @@ impl WideLevel {
         Self::default()
     }
 
-    /// Adds `bsp` and returns its id.
+    /// Adds `bsp`, with no edges or vertices, and returns its id.
     pub fn add(&mut self, bsp: Bsp) -> Result<u32, Narrow> {
+        self.add_with(bsp, WideEdges::default())
+    }
+
+    /// Adds `bsp` with its `edges` and returns its id.
+    pub fn add_with(&mut self, bsp: Bsp, edges: WideEdges) -> Result<u32, Narrow> {
         let id = u32::try_from(self.bsps.len()).map_err(|_| Narrow {
             record: "level",
             field: "bsps",
@@ -58,7 +74,20 @@ impl WideLevel {
         })?;
         self.name(id, &bsp);
         self.bsps.push(Arc::new(bsp));
+        self.edges.push(Arc::new(edges));
         Ok(id)
+    }
+
+    /// Names BSP `id` by a second guest pointer `addr` as well (the
+    /// engine's copies of a structure BSP's name,
+    /// docs/engine/wide-geometry.md, "Loading and naming"). False when
+    /// there is no such BSP, `addr` is 0, or it already names one.
+    pub fn alias(&mut self, addr: u32, id: u32) -> bool {
+        if addr == 0 || id as usize >= self.bsps.len() || self.names.contains_key(&addr) {
+            return false;
+        }
+        self.names.insert(addr, id);
+        true
     }
 
     /// Indexes `bsp`'s name under `id`; the first BSP given a name keeps it.
@@ -103,9 +132,13 @@ impl WideLevel {
                 value: total as u64,
             });
         }
-        for (i, b) in built.into_iter().enumerate() {
+        for (i, (b, w)) in built.into_iter().zip(wide).enumerate() {
             self.name((first + i) as u32, &b);
             self.bsps.push(Arc::new(b));
+            self.edges.push(Arc::new(WideEdges {
+                edges: w.edges,
+                vertices: w.vertices,
+            }));
         }
         Ok(first as u32)
     }
@@ -113,6 +146,11 @@ impl WideLevel {
     /// The BSP with id `id`.
     pub fn bsp(&self, id: u32) -> Option<&Arc<Bsp>> {
         self.bsps.get(id as usize)
+    }
+
+    /// The edges and vertices of BSP `id`.
+    pub fn edges(&self, id: u32) -> Option<&Arc<WideEdges>> {
+        self.edges.get(id as usize)
     }
 
     /// The BSP the guest names by the pointer `addr` of its empty header,
@@ -169,6 +207,16 @@ pub fn named(addr: u32) -> Option<(u32, Arc<Bsp>)> {
     }
     let level = level()?;
     level.named(addr).map(|(id, b)| (id, b.clone()))
+}
+
+/// [`named`], with the BSP's edges and vertices ([`WideLevel::edges`]).
+pub fn named_edges(addr: u32) -> Option<(Arc<Bsp>, Arc<WideEdges>)> {
+    if addr == 0 {
+        return None;
+    }
+    let level = level()?;
+    let (id, bsp) = level.named(addr)?;
+    Some((bsp.clone(), level.edges(id)?.clone()))
 }
 
 /// The hits of the installed level.
