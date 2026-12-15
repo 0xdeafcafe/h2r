@@ -1575,6 +1575,11 @@ pub fn variants_list(ui: &Ui, app: &mut App, st: &mut GameSetupUi, actions: &mut
         }
     }
     theme::section(ui, "Built-in");
+    // How the settings were read (no disc, no XBE) bears on the built-in
+    // variants: said beside them, wrapped.
+    if let Some(note) = app.game_setup.variants.note {
+        states::stale_line(ui, note);
+    }
     if controls::picker(ui, "Start from a built-in variant", "variants-builtin") {
         edit_variants(actions, VariantsEdit::Picker(Picker::Builtin, true));
     }
@@ -1805,13 +1810,25 @@ fn variants_fields(
     }
 }
 
+/// Whether a game variant is open: the inspector has something to show
+/// only then, and gives its rail to the form until one is.
+pub fn variant_open(app: &mut App) -> bool {
+    app.variants_editor().current().is_some()
+}
+
+/// The page's dialogs (replace a changed variant, pick a playlist entry),
+/// drawn by the inspector, or by the form while the inspector is away.
+pub fn variants_dialogs(ui: &Ui, app: &mut App, st: &mut GameSetupUi, actions: &mut Vec<Action>) {
+    app.variants_editor();
+    variant_replace_dialog(ui, app, actions);
+    entry_dialog(ui, app, st, actions);
+}
+
 /// Save, the edit history, what the game would reject, and where the
 /// variant is used: Launch on the open level, or a playlist entry picked
 /// from the open playlist file.
 pub fn variants_inspector(ui: &Ui, app: &mut App, st: &mut GameSetupUi, actions: &mut Vec<Action>) {
-    app.variants_editor();
-    variant_replace_dialog(ui, app, actions);
-    entry_dialog(ui, app, st, actions);
+    variants_dialogs(ui, app, st, actions);
     let entries = app.variants_entries();
     let dest = app.variants_destination();
     // The entry stays the one picked in its own playlist file: another
@@ -1819,9 +1836,6 @@ pub fn variants_inspector(ui: &Ui, app: &mut App, st: &mut GameSetupUi, actions:
     let picked = app.variants_target();
     let playlist_file = app.hoppers.path().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned());
     let page = &app.game_setup.variants;
-    if let Some(note) = page.note {
-        ui.text_colored(theme::WARN, note);
-    }
     let Some(e) = page.editor().filter(|e| e.current().is_some()) else {
         // The form beside it asks for the variant.
         states::draw(ui, &crate::app::panel_state::State::empty("No game variant is open").quiet(), false);

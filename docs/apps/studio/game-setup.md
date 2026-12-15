@@ -135,14 +135,17 @@ values the game offers).
 
 | Area | Holds |
 |---|---|
-| List | three groups of rows, each with its game type's glyph: **New**, a row per game type; **Built-in**, **Start from a built-in variant...**, a searchable dialog over the disc's own variants, which opens a copy to edit; **Saved**, the `game-variants` folder |
+| List | three groups of rows, each with its game type's glyph: **New**, a row per game type and a few words of how it plays; **Built-in**, **Start from a built-in variant...**, a searchable dialog over the disc's own variants, which opens a copy to edit; **Saved**, the `game-variants` folder |
 | Form | the name and what the variant is (`Slayer · rules script`, with **Open script** to show a built-in script in the Game types editor), then the settings of the game type by page (`Schema::pages_for`): a switch for a setting whose two values are Off and On (No and Yes, Disabled and Enabled), a menu of the values the game offers for the rest, a number field without the disc |
 | Inspector | **Save**, Undo, Redo, Revert, Close; what the game would reject; **Use it**: **Save and launch in the open level**, and **Give to entry** for the entry picked in a dialog of the open playlist file's entries (**Pick an entry...**, disabled with its reason while no playlist file is open) |
 
 With no variant open the form is the page's one prompt, with **New
 Slayer variant** (`ui::game_setup::NEW_VARIANT`; on the game type page's
-Variants lens it points at the list's own **New**); the inspector waits
-quietly, and an empty **Saved** group is a one-line note.
+Variants lens it points at the list's own **New**); the inspector is
+away and the form takes its rail (`ui::game_setup::variant_open`), and an
+empty **Saved** group is a one-line note. How the settings were read (no
+disc, no `default.xbe`) is an amber line under **Built-in**, the choice it
+bears on (`editor_core::variant_sources::NO_DISC`).
 
 A number field keeps what is typed (`VariantsPage::draft`) and commits it
 on Enter, Tab or a click elsewhere; Escape puts back the value. Save,

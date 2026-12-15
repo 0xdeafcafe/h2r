@@ -1257,12 +1257,29 @@ impl Studio {
             Doc::Campaigns => game_setup::campaign_list(ui, app, gs, actions),
             _ => game_setup::variants_list(ui, app, gs, actions),
         });
-        frame::pinned(ui.window("###game-setup-centre"), r[1], WindowFlags::empty()).build(|| match doc {
+        // Game variants' inspector has nothing until a variant is open: the
+        // form takes its rail meanwhile, and draws the page's dialogs.
+        let variants = !matches!(doc, Doc::GameContent | Doc::Skulls | Doc::Campaigns);
+        let rail = !variants || game_setup::variant_open(app);
+        let centre = if rail {
+            r[1]
+        } else {
+            frame::Rect { pos: r[1].pos, size: [r[2].pos[0] + r[2].size[0] - r[1].pos[0], r[1].size[1]] }
+        };
+        frame::pinned(ui.window("###game-setup-centre"), centre, WindowFlags::empty()).build(|| match doc {
             Doc::GameContent => game_setup::content_rows(ui, app, actions),
             Doc::Skulls => game_setup::skulls_cards(ui, app, actions),
             Doc::Campaigns => game_setup::campaign_missions(ui, app, gs, actions),
-            _ => game_setup::variants_form(ui, app, Some(game_setup::NEW_VARIANT), actions),
+            _ => {
+                game_setup::variants_form(ui, app, Some(game_setup::NEW_VARIANT), actions);
+                if !rail {
+                    game_setup::variants_dialogs(ui, app, gs, actions);
+                }
+            }
         });
+        if !rail {
+            return;
+        }
         frame::pinned(ui.window("###game-setup-inspector"), r[2], WindowFlags::empty()).build(|| match doc {
             Doc::GameContent => game_setup::content_detail(ui, app, actions),
             Doc::Skulls => game_setup::skulls_inspector(ui, app, actions),
