@@ -260,7 +260,7 @@ fn run(w: World, b: Boarding, seats: u16, whole: bool) -> (anyhow::Result<u8>, V
         move |cx| {
             let kit = kit.clone();
             Box::pin(async move {
-                if whole { drop_squad(&cx, &kit, b).await } else { place_squad_in(&cx, &kit, b).await }
+                if whole { drop_squad(&cx, &kit, b, 0).await } else { place_squad_in(&cx, &kit, b).await }
             })
         },
         move |c, m| engine.answer(c, m),
@@ -486,4 +486,143 @@ fn a_list_cast_with_the_squad_in_eax_is_refused_before_the_guest_sees_it() {
     assert!(why.contains("OBJECT_LIST_FROM_AI"), "{why}");
     assert!(why.contains("1 stack argument(s) and the call passes 0"), "{why}");
     assert!(calls.is_empty());
+}
+
+const SCRATCH: u32 = 0x9_0000;
+
+/// `engine` on ground at `ground` under every point (none: no ground
+/// anywhere): the collision query writes its hit and answers 1, and the
+/// ship's put is taken.
+fn with_ground(
+    mut engine: Engine,
+    ground: Option<f32>,
+) -> impl FnMut(&GuestCall, &mut dyn GuestMemory) -> Regs {
+    move |c, m| {
+        if c.target == points::OBJECT_SET_TRANSFORM.base {
+            return Regs { eax: 1, ..Default::default() };
+        }
+        if c.target != points::SIM_COLLISION_QUERY.base {
+            return engine.answer(c, m);
+        }
+        let [_, start, _, _, _, record] = c.args[..] else {
+            panic!("the query takes six stack arguments: {c:?}");
+        };
+        let Some(z) = ground else {
+            return Regs::default();
+        };
+        let [x, y, _] = m.vec3(start).unwrap();
+        for (k, v) in [x, y, z].into_iter().enumerate() {
+            m.set_f32(record + 8 + 4 * k as u32, v).unwrap();
+        }
+        Regs { eax: 1, ..Default::default() }
+    }
+}
+
+fn a_point() -> ::firefight::Spot {
+    ::firefight::Spot::from_world([400.0, 50.0, 3.0], None, None).unwrap()
+}
+
+#[test]
+fn a_pod_falls_to_the_ground_under_its_point_and_a_point_with_none_is_named() {
+    let fall = |ground: Option<f32>| {
+        let mut w = world(0, 0);
+        w.m.map(SCRATCH, guest::GROUND_SCRATCH);
+        let engine = Engine { pool: w.pool, ship: w.ship, seats: 0, placed: 0 };
+        drive(
+            w.m,
+            move |cx| Box::pin(async move { fall_at(&cx, SCRATCH, 0x777, a_point()).await }),
+            with_ground(engine, ground),
+        )
+    };
+    // From 40 wu over the ground straight down to it, in the pods' time.
+    let (launch, calls, _) = fall(Some(1.5));
+    assert_eq!(
+        launch.unwrap(),
+        Launch {
+            ship: 0x777,
+            path: vec![[400.0, 50.0, 41.5], [400.0, 50.0, 1.5]],
+            ticks: crate::firefight::pods::FALL_TICKS,
+        }
+    );
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].target, points::SIM_COLLISION_QUERY.base);
+    assert_eq!(calls[0].args[0], guest::GROUND_FLAGS);
+    // No ground: the refusal is `NoGround`, which names the point.
+    let (refused, calls, _) = fall(None);
+    let error = refused.unwrap_err();
+    assert_eq!(error.downcast_ref::<NoGround>(), Some(&NoGround { point: [400.0, 50.0, 3.0] }));
+    assert_eq!(
+        error.to_string(),
+        "no ground within 6 world units below [400, 50, 3]: nothing arrives there"
+    );
+    assert_eq!(calls.len(), 1);
+}
+
+#[test]
+fn a_ship_sent_to_a_point_is_put_at_its_run_in_held_and_boarded() {
+    let fly_in = [[400.0, 224.0, 49.0], [400.0, 50.0, 9.0]];
+    let send = |count: u16, ground: Option<f32>| {
+        let mut w = world(0, usize::from(count));
+        w.m.map(SCRATCH, guest::GROUND_SCRATCH);
+        let kit = read_kit(&w.m).unwrap().expect("the kit");
+        let seat = boarding(count, 4, w.ship);
+        let b = Boarding {
+            placement: Placement {
+                zone: ::firefight::NO_ZONE,
+                at: Some(a_point()),
+                ..seat.placement
+            },
+            ..seat
+        };
+        let ship = w.ship;
+        let engine = Engine { pool: w.pool, ship, seats: 4, placed: 0 };
+        let (launch, calls, m) = drive(
+            w.m,
+            move |cx| {
+                let kit = kit.clone();
+                Box::pin(async move { drop_squad_at(&cx, &kit, b, &fly_in, SCRATCH).await })
+            },
+            with_ground(engine, ground),
+        );
+        (launch, calls, m, ship)
+    };
+    let targets = |calls: &[GuestCall]| calls.iter().map(|c| c.target).collect::<Vec<_>>();
+    // The ground is looked for, then the ship is put at the head of the
+    // flight in, held, and loaded; the answer is the flight.
+    let (launch, calls, m, ship) = send(2, Some(1.0));
+    assert_eq!(launch.unwrap(), Launch { ship, path: fly_in.to_vec(), ticks: FLY_TICKS });
+    assert_eq!(
+        targets(&calls),
+        [
+            points::SIM_COLLISION_QUERY.base,
+            points::OBJECT_SET_TRANSFORM.base,
+            points::VEHICLE_HOVER.base,
+            points::AI_SQUAD_PLACE.base,
+            points::AI_SET_TEAM.base,
+            points::OBJECT_LIST_FROM_AI.base,
+            points::VEHICLE_LOAD.base,
+        ]
+    );
+    assert_eq!(calls[2], GuestCall::new(points::VEHICLE_HOVER.base).eax(ship).ecx(1));
+    // The squad has no zone.
+    assert_eq!(m.u16(SQUADS + u32::from(SQUAD) * 0x74 + 0x38).unwrap(), u16::MAX);
+
+    // More actors than seats: the rest stand around the point, each on its
+    // ground.
+    let (launch, calls, _, _) = send(6, Some(1.0));
+    launch.unwrap();
+    let placed: Vec<u32> = calls
+        .iter()
+        .filter(|c| c.target == points::AI_SQUAD_PLACE.base)
+        .map(|c| c.eax.unwrap())
+        .collect();
+    assert_eq!(placed, [4, 2]);
+    let casts = calls.iter().filter(|c| c.target == points::SIM_COLLISION_QUERY.base).count();
+    assert!(casts >= 3, "one for the point and one a start: {casts}");
+
+    // No ground under the point: refused with the point named, and the
+    // ship is not touched.
+    let (refused, calls, _, _) = send(2, None);
+    assert!(refused.unwrap_err().downcast_ref::<NoGround>().is_some());
+    assert_eq!(targets(&calls), [points::SIM_COLLISION_QUERY.base]);
 }

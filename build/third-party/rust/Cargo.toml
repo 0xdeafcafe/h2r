@@ -14,7 +14,7 @@ path = "lib.rs"
 [workspace]
 
 [dependencies]
-ab_glyph = { version = "=0.2.32", default-features = false, features = ["default", "gvar-alloc", "std", "variable-fonts"] }
+ab_glyph = { version = "=0.2.33", default-features = false, features = ["default", "gvar-alloc", "std", "variable-fonts"] }
 addr2line = { version = "=0.27.1", default-features = false, features = ["loader", "std"] }
 anyhow = { version = "=1.0.104", default-features = false, features = ["default", "std"] }
 async-trait = { version = "=0.1.92", default-features = false }

@@ -512,9 +512,9 @@ pub fn edge_fade(edge: [f32; 3], center: [f32; 3], power: f32, n_dot_v: f32) -> 
 /// A blended material's colour and alpha as the frame takes them, from
 /// its lit `diffuse` and self-illumination `emit` (linear, before the
 /// exposure): glass scales its diffuse by the albedo's alpha and writes
-/// [`glass_alpha`]; the halogram writes its glow times [`edge_fade`] and
-/// alpha 0 (`max oC0.xyz0`); any other blended material its albedo's
-/// alpha. `pre_multiplied_alpha` (5) scales the colour by the alpha
+/// [`glass_alpha`]. The halogram writes its glow times [`edge_fade`].
+/// It keeps albedo coverage for alpha blending and writes zero alpha
+/// otherwise. `pre_multiplied_alpha` (5) scales the colour by the alpha
 /// before the exposure (`mul r0.yzw, r0.yyzw, r0.xxxx`); the result goes
 /// to the screen ([`to_screen`]). `g_exposure.w`, which scales retail's
 /// written alpha, is taken as 1.
@@ -528,7 +528,7 @@ pub fn blended(b: &PixelBlend, diffuse: [f32; 3], emit: [f32; 3], exposure: f32)
     if let Some((edge, center, power)) = b.halogram {
         let fade = self::edge_fade(edge, center, power, b.n_dot_v.abs());
         lit = std::array::from_fn(|c| emit[c] * fade[c]);
-        alpha = 0.0;
+        alpha = if b.mode == 3 { b.albedo_alpha } else { 0.0 };
     }
     if b.mode == 5 {
         lit = lit.map(|x| x * alpha);

@@ -510,6 +510,16 @@ scenarios ([rules-engine.md](../rules/rules-engine.md#firefight-ai-and-bounces))
   `ally_rules_give_the_same_commands`; `tests/factions.rs` holds the
   admission rules.
 
+- A kit with no drop zone runs in the script too: `zoneless` is true
+  on a tick with no `ff_drop` record. `observe_squads` then takes a slot
+  that shows more actors than it counts as a squad of the wave
+  (`squad_state = reported`), `on tick` raises `wave_actors` to the most
+  actors seen and moves `spawning` to `fighting` at the first one, and
+  the wave clears as any other. The test is
+  `with_no_drop_zone_a_wave_is_the_squads_the_operator_places`
+  (`crates/formats/rules/tests/firefight.rs`); "The open kit" lists what
+  else reads a zone.
+
 - Two teams run in the script too. Each team's pool and score are
   globals (`pool_0`, `pool_1`, `score_0`, `score_1`), the player's team
   a per-player variable `on join` fixes from `team_of`, and a slot's
@@ -713,9 +723,11 @@ A snapshot is refused while a match runs.
 (`crates/formats/firefight/src/spot.rs`): the squad's starts are written
 around a point in place of the zone's firing positions. The zone still
 becomes the squad's (scenario squad `+0x38`), so its firing positions and
-orders are the zone's. Only the agent API's `firefight.command` makes
-one; the director's own placements, a pod's landing and a ship's rest on
-foot have none.
+orders are the zone's. A placement at a point may name no zone
+(`firefight::NO_ZONE`, 255): the squad's zone is then none (`0xffff`),
+which is every placement on a kit with no zones. Only the agent API's
+`firefight.command` makes one, and the host for the landing of a pod
+sent to a point; the director's own placements have none.
 
 | Field | In the log | From the call |
 |---|---|---|
@@ -769,6 +781,57 @@ The level is the same on every machine; live ground is the same only
 where each machine holds the same patches and hulls, so an entry with
 `at` replays to the same starts on a machine and in a film that hold the
 same live ground.
+
+#### Arrivals at a point
+
+`DropSquadAt` is `DropSquad` to a point: it carries the same `Spot` and
+goes through no fall and no path of the kit's. Only the agent API's
+`firefight.command` makes one (`drop_squad` with `at`).
+
+| Arrival | At the entry (`Host::apply`) | At the tick boundary (`runtime::make_calls`) | Later, as the host's own entries (`Host::arrivals`) |
+|---|---|---|---|
+| `foot` | `SquadOp::Place` with the point, then the hunt | `guest::place_squad_around` | none |
+| `pod`, or `auto` for a class that is not Covenant | the first free squad pod is the squad's (`SquadPods::start_at`); `Game::fall_at` | `ship::fall_at`: the ground under the point, then the fall from 40 world units above it (`POINT_FALL`, under the volume's top) straight down in `FALL_TICKS` (75) | `PlaceSquad` with the same `at` and zone when the fall is over |
+| `ship`, `phantom`, `pelican`, or `auto` for a Covenant class | the route (`spot::Route::to`) in the play volume; `Game::drop_squad_at`; the hunt | `ship::drop_squad_at`: the ground under the point, the ship put at the run-in, its hover hold on, the squad placed in it and the rest on foot around the point | `ShipUnload` at +240 ticks (`FLY_TICKS`), `ShipLeave` with zone `NO_ZONE` at +300 (`UNLOAD_TICKS` later), `ShipHover` off at +540 |
+
+```
+ run_in o                          o run_out     40 wu above the hover (CLIMB),
+         \                        /              or the volume's top if lower
+          \                      /
+  side of  '-----> o hover -----'                6 wu over the point (Phantom),
+  the play         |                             4 (Pelican): spot::hover_height
+  volume           X the point
+
+  the nearest of the four sides (-x, +x, -y, +y on a tie), square to it;
+  the approach is the distance to that side, 240 wu at most (APPROACH);
+  the ship leaves on the same heading, as far again or to the far side
+```
+
+The play volume is the loaded structure's world box (`guest::world_box`,
+`[0x4e0348] + 0x1ec`, the box Havok's world is built from), so a route
+stays inside the world. `Route::to` uses additions, multiplications and
+comparisons alone, and every machine that applies the entry flies the
+same floats. The host keeps each ship kind's last route: a `ShipLeave`
+whose zone is `NO_ZONE` flies out along it.
+
+The ground under the point is one cast of the collision query, from 1
+world unit above the point to 6 below (`ship::ground_under`, the cast
+`guest::ground` makes for a start), so a pod lands on live ground and a
+ship is sent only over ground. The cast is a guest call, made at the
+tick boundary after the entry is applied; the flight it allows comes
+back to the match in `runtime::Made::launches` and begins that tick.
+
+| Outcome | What the host does |
+|---|---|
+| no ground under the point | the entry is refused with "no ground within 6 world units below [x, y, z]: nothing arrives there" (`ship::NoGround`); `Host::no_ground` frees the pod (counted `no_ground`) or drops the ship's errand, and no squad is placed |
+| no free squad pod | on foot around the point (`no_free_pod`) |
+| no ship of the kind in the world, the ship already out (its hover hold is on), no play volume read, or a point outside the volume's sides | on foot around the point |
+| a ship on an errand to a point | the director is told the kind is not ready (`observe`), so its own squads walk or fall until the hold ends |
+
+`Host::arrivals` logs the landing and the errand's entries on the host
+whether the director runs or is held, so an operator who holds the
+director still sees its squads land. A replica and a film apply the same
+entries at the same ticks.
 
 ### The kit
 
@@ -1339,6 +1402,67 @@ Its tags count in the pods' bytes and `PodReport::tags`. A build that cannot
 install it is a `PodRefused` and goes without pods. The engine has not loaded
 the vehicle (**S**).
 
+#### The open kit
+
+A map with no room for drop zones (one pad, its ground laid live as
+patches) takes the open kit: the same transplant with nothing authored
+on the ground.
+
+| | The kit | The open kit (`firefight_kit::Mode::Open`) |
+|---|---|---|
+| Tags | the classes' characters, bipeds and weapons, the ships, the pods | the same |
+| Squads | sixteen `ff_slot_NN` and one `ff_class_<name>` a class | the same; each slot squad has 8 starts (`ai::OPEN_STARTS`) at the park, in no zone |
+| Zones, firing positions | `ff_drop_NN`, `ff_base_NN` | none |
+| Orders | `ff_hunt_NN`, `ff_hold_NN` | none |
+| Ships | parked, with an `ff_path_NN` a zone | parked 60 world units over the park (`ship::PARK_HEIGHT`), no path |
+| Pods | parked, with an `ff_fall_NN` a zone | parked at the top of the park's fall (`sky::plan_open`, `Falls::park`), no zone fall; the open starts keep their player falls |
+| Sectors | the structure's | the structure's (`nav::prepare_with`) |
+| Starting locations | rewritten to the home team | kept as the map has them |
+
+The park is the mean of the map's starting locations (`Navigation::park`,
+`bases::Source::Park`).
+
+A map asks for it by its ground's mode:
+
+| Where | How |
+|---|---|
+| `h2 firefight kit MAP --open` | builds `<data>/maps/firefight-open-MAP`; refused with `--probe` or `--layout` |
+| a workspace map's `ground.yaml` | `mode: open` (`workspace::ground::GroundMode`, `GroundJob::mode`; `boot::map_ground::recipe_of`) |
+| a Forge document's ground recipe | the parameter `mode` = `"open"` (`forge_doc::GroundMode`, `ForgeDoc::ground_mode`); its ground stamp differs from the kit's |
+| code | `firefight_kit::ground::Recipe::new(Mode::Open)`; `ff_drop` and `ff_base` labels are refused |
+
+The starter templates (`content/new-map/*.yaml`, `starter_map`) build no
+kit and offer no Firefight mode: a map made from one, such as Incursion,
+takes the open kit as a second step, by its ground file or the command.
+
+`firefight.kit` answers `open: true` on it, with `zones`, `bases`,
+`hunt_orders` and `pods.falls` empty, the sixteen `slots`, the `classes`,
+the parked `ships` (`ready` once `volume` is read) and the pods.
+
+The host runtime starts on a kit with no zone (`Host::start`), and what
+reads a zone has nothing to read:
+
+| Reads a zone | With none |
+|---|---|
+| `place_squad` and `drop_squad` without `at` (the zone's firing positions, fall, path) | `INVALID_PARAMS`: "the kit has no zone N (it has 0)"; a squad is placed with `at` and no `zone` |
+| a squad's firing positions and its orders' areas | a squad with no zone has neither ([actors-on-live-ground.md](../../engine/sim-ai/actors-on-live-ground.md#squads-with-no-zone)) |
+| the hunt order (`ff_hunt_NN` at a base) | `guest::hunt` gives no order and makes the squad aware of every living player |
+| the director's own squads (`pick_zone`, `place_next`, `place_ally`) | it places none: a wave is the squads the operator places (below) |
+| the sight pass and each zone's distance | not run |
+| `target` and `ally` (a team's base) | refused: the kit has no base |
+| two player teams (a base each) | `Host::start` refuses the definition |
+| the Clankers' bases and drop zones (`runtime::bot_context`) | empty |
+
+What reads none: each player's lives and the shared pool, respawns, the
+warmup and intermission clocks, the round, set and wave counters, the
+skulls, scoring, the bonus round's clock, the HUD's mode blob and the end
+of the match. With no `ff_drop` record (`zoneless` in `firefight.rules`)
+the script announces a wave and waits in `spawning`; a slot that shows
+more actors than the script counts becomes the wave's, the wave is
+fought from the first such squad, it is as large as the most actors it
+has shown, and it is cleared when they are dead, which starts the
+intermission and the next wave as on any kit.
+
 ### Scoring and stats
 
 - `Scoring` gives points by class; the multiplier is difficulty times
@@ -1530,6 +1654,7 @@ not hold (the Multiplayer Map Pack's) is left to the user's own kit.
 | Tool | Command or screen | Output |
 | --- | --- | --- |
 | `h2 firefight kit` | `h2 firefight kit MAP [--home red\|blue] [--disc ISO] [--data DIR] [--replace]` | `<data>/maps/firefight-MAP`, a map package that is MAP's Firefight variant |
+| `h2 firefight kit --open` | `h2 firefight kit MAP --open` | `<data>/maps/firefight-open-MAP`: the open kit, with no drop zone or base ("The open kit") |
 | Studio | the map's ground: `ground.build`, then `ground.save {name?}` ([editor agent API](../../apps/studio/agent-api/agent-api.md)) | `maps/<name>/map.toml` and `ground.yaml` in the edit target, and the built ground |
 | Forge | place drops, bases and cover, then save the map variant ([forge-firefight.md](../../extensions/forge/forge-firefight.md)) | a map variant with a ground recipe, which Change Map lists for Firefight |
 | Studio's Firefight tool | the Map home's Firefight tab or `firefight.*`: drops, defend points, cover, crates and the wave table, then Save ([game-setup.md](../../apps/studio/game-setup.md#firefight)) | `map-variants/<map>/firefight.h2mapvariant` in the edit target: the marks, crates, ground recipe and wave set |
@@ -2061,8 +2186,8 @@ log.
 | Method | Access | Purpose |
 |---|---|---|
 | `firefight.state` | read | whether the mode runs and why not, the role, set, round, wave, phase (the bonus round included), reserve, pool, live actors against the cap, the log head, and the entries the engine refused, and the placements no actor was ever seen for |
-| `firefight.command` | act | append one director command to the log on a host, or hold or run the director; refused on a client and in playback |
-| `firefight.kit` | read | whether the loaded map carries the kit, its slots, zones, classes and hunt order |
+| `firefight.command` | act | append one director command to the log on a host (a squad placed or dropped at a point with `at`), or hold or run the director; refused on a client and in playback |
+| `firefight.kit` | read | whether the loaded map carries the kit, its slots, zones, classes and hunt order, whether it is the open kit and the play volume |
 
 [agent-api.md](../../extensions/agent/agent-api-modes.md#firefight) has the params and
 results.
@@ -2091,6 +2216,11 @@ boundary. Every address below is **E** unless the row says otherwise.
 | Place a squad into a ship | `VEHICLE_LOAD` (`0x11b0c0`), `OBJECT_LIST_FROM_AI` (`0x272ea0`), `OBJECT_DELETE` | `place_squad_in` (`Game::drop_squad` through `drop_squad`) | built; rules-world R7 | Retail placement cannot seat into a given ship ([R6](../../extensions/game/notes/2026-11-24-vehicle-actions.md)), so the body places `min(count, free seats)` actors with every start of the slot squad at the ship's position, then loads the squad's actor list into the ship through the retail `vehicle_load_magic` body with the all-seats mapping. The free seats are the capacity the caller names less the bipeds attached to the ship. An actor the load left unattached is deleted, so none stands under the ship; a load that seats none is refused. The actors are read from the actors pool and not from the replicated ones, since a new actor has no entity until the tick's replication. The load's layout is read from the call at `0x2a411c`: the ship in EDX, the mapping and the list on the stack. The list cast takes the squad on the stack, as its HS caller at `0x2a5b5b` pushes it, and writes the list datum over that slot (`0x272ebf`). Every Firefight guest call is checked against its point's signature before it is made (`GuestCall::shape_error`), and a call of the wrong shape is refused by name, so a callee never reads or writes the entry's own frame |
 | Hold the ship, unload it | `VEHICLE_HOVER` (`0xf0fd0`), `VEHICLE_UNLOAD` (`0x11b2b0`, mapping -1) | `ship::hover`, `ship::unload` (`Game::hover`, `Game::unload`) | named; rules-world R7 | The director's `ShipHover` and `ShipUnload`, made at the boundary as the rules runtime makes `hover` and `unload`; each is refused for a ship no longer in the world |
 | Land the rest on foot | `AI_SQUAD_PLACE` | `drop_squad` | built | `drop_squad` places the remainder of the squad (`count` less those aboard) as `place_squad` does, in the same slot squad, so a wave never waits on the ship: a ship with no free seat, not in the world or whose load the engine refuses leaves the whole squad on foot, and the reason is printed |
+| Fall a pod to a point | the collision query `0x1697c0` (through `guest::ground`'s cast), `OBJECT_SET_TRANSFORM` | `ship::fall_at` (`Game::fall_at`), `ship::ground_under` | built; not run | One cast from 1 world unit above the point to 6 below gives the ground; the pod is put 40 above it (under the world box's top) and its flight to the ground begins that tick (`Made::launches`). No hit is `ship::NoGround`, which the runtime hands to `Host::no_ground` |
+| Send a ship to a point | the same cast, `VEHICLE_HOVER`, `VEHICLE_LOAD`, `AI_SQUAD_PLACE` | `ship::drop_squad_at` (`Game::drop_squad_at`) | built; not run | The ground under the point is looked for first; then the ship is put at the route's run-in, its hover hold set, the squad placed in it (`place_squad_in`) and the rest placed on foot around the point. The flight along the run-in begins that tick |
+| The play volume | the active structure `[0x4e0348]`, its world box at `+0x1ec` (`x0 y0 z0 x1 y1 z1`) | `world_box` (`Game::world_box`) | read from [geometry.md](../../games/h3/geometry.md) "World bounds"; not run | None for no structure, a box that is not finite or one with no extent. `firefight.kit`'s `volume` and the box a route is cut to |
+| A squad with no zone | scenario squad `+0x38` = `0xffff` | `place_squad_around` with `NO_ZONE` | built; not run | The squad's starts are the sampled ground around the point, with no firing position index. The areas of a squad with no order come from its zone (`0x204f93`), which takes none (**S**, one read of the routine) |
+| Hunt with no order | `AI_SEE_OBJECT` | `hunt` on a kit with no order and no base | built; not run | No order is given; the squad is made aware of every living player. A kit with bases and no order is still an error naming the order |
 | Credit a player's score | `SCORE_ADD` (`0x15b7c0`) | `credit_score` | traced | Slayer's kill callback is its engine's vtable slot `+0x78` (engine 2 at `0x55e4d8`), which `0x15ce70` calls last (`0x15d6a4`); it calls `0x15b7c0` with the score change in EAX and the killer's player datum on the stack (`0x2bc05d`). The routine adds the change's low 16 bits, signed, to row `+0x00` at `+0x308 + 0x1c * slot` of the game engine globals, clamps to ±30,000 (`0x15b849`), marks the statborg entity's player bit for replication (`0x15b88a`), updates the team score in a team game, checks the score limit when it is nonzero, and returns true. It refuses, returning false, without a game engine, while engine `+0x6c` is not 1, and on a machine where engine `+0xc04` is not 1 (unless game globals `+0x0c` is 4). `credit_score` passes the salted player datum and treats false as an error |
 | Lives and respawn | `PLAYER_OUT_OF_LIVES` (`0x15db30`), `PLAYER_RESPAWN_READY` (`0x15dd40`), `PLAYER_ENTITY_DIRTY` (`0xa7840`), `PLAYER_SPAWN` (`0x14f2e0`) | `engine_holds_respawns`, `respawn`; `Lives` writes nothing | traced; run R3 | No routine sets lives: the engine writes player `+0x1ac` itself. Round start sets it to the variant's lives setting (game globals `+0x1b8`, 0 meaning unlimited, `0x157d03`), and a death takes one on the authority (`0x15d01e`, gated by `GAME_ENGINE_AUTHORITATIVE`), then marks the player entity's bit `0x20` for clients (`0x15d03d`; a client applies it at `0x24e257`). The players update spawns a waiting player through `PLAYER_SPAWN` only when `PLAYER_RESPAWN_READY` says so (`0x14d430`), which refuses a player `PLAYER_OUT_OF_LIVES` reports: a positive lives setting, no unit and no lives left. So the hold is the variant's lives setting at 1, and `respawn` gives one life and marks bit `0x20`; the engine respawns the player when its respawn delay runs out and takes the life at the next death. The pool stays in the mode blob, so `Lives` changes nothing in the game. A team whose players are all out of lives leaves the playing-teams mask (`0x1925c6`); whether that ends the Slayer round before the director's `Finish` is part of R3 |
 | End the game | `GAME_END` (`0x1389c0`, no arguments, `ret`) | `end_game` | traced; run R4 | The routine latches game globals `+0x1128` once, sets the end delay at `+0x112c` from the tick rate and clears `+0x1129`; it checks nothing else. The engine's own round-over path ends a game in three steps (`0x15b5f9` to `0x15b624`): engine state `+0xc04` to 2, `GAME_END` unless latched, then the engine's changed flag (`+0`, bit `0x20`), skipping the first two while game globals `+0x0c` is 4. A client ends when the engine globals entity carries bit 4 (`0x24e52a`). `end_game` takes the same three steps and refuses in mode 4; whether a client ends with it is R4 |
@@ -2123,6 +2253,19 @@ run on the lab host with a kit map that carries a ship: R7 flies the ship
 ship at the flown position. The load's register and stack layout is
 confirmed by the same run: `place_squad_in` seats the free seats and no
 unattached actor stands under the ship.
+
+The open kit's runs are on a map built with it (`h2 firefight kit MAP
+--open`, or a workspace map whose `ground.yaml` says `mode: open`), in
+a Firefight game, with the director held for O2 to O5:
+
+| Run | Command | Expected |
+|---|---|---|
+| O1 | `h2 agent firefight.kit` and `h2 agent firefight.state` | `open` true, no zones or bases, sixteen slots, the classes, `volume` equal to the map's play volume, each ship `ready`; the state is running as `Host` |
+| O2 | `h2 agent firefight.command '{"command":{"place_squad":{"slot":0,"class":"elite","count":3,"weapon_tier":0,"at":[X,Y,Z],"radius":4}}}'`, then `h2 agent world.ai` | three actors of slot 0 on the ground around the point, aware of the player; the squad's zone none does not fault |
+| O3 | `drop_squad` with `"arrival":"pod"` and `at`, then `h2 agent sim.objects` over 75 ticks and `h2 agent world.ai` | the pod falls from 40 world units above the live ground to it; the log gains the host's `place_squad` at the same point and the squad stands around it |
+| O4 | `drop_squad` with `"arrival":"phantom"` and `at`, then again with `"pelican"` | the ship appears at the volume's nearest side, flies level to the hover point in 240 ticks, the log gains `ship_unload`, `ship_leave` with zone 255 and `ship_hover` off, and the squad is on the ground; `firefight.kit` shows the ship not `ready` in between |
+| O5 | `drop_squad` with `at` over no ground | `firefight.state`'s refused entries name "no ground within 6 world units below"; `firefight.kit`'s `pods.squad_fallbacks.no_ground` is 1 for a pod; no actor is placed |
+| O6 | `h2 agent firefight.command '{"director":"run"}'`, then O2 twice | `phase` is `spawning` until the first squad shows, then `fighting`; with every actor dead the intermission runs and `wave` goes up by one; lives and the round clock behave as on any kit |
 
 Kills come from `SimEvent::ActorKilled` (AN6), which is filled only while
 the object update runs in Rust. The killer's

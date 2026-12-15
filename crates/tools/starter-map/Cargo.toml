@@ -29,6 +29,7 @@ forge-build = { path = "../forge-build" }
 scenario-edit = { path = "../scenario-edit", default-features = false }
 map.workspace = true
 tags.workspace = true
+pathfind = { path = "../../formats/pathfind" }
 tag-repo-build.workspace = true
 content.workspace = true
 

@@ -982,11 +982,12 @@ fn fs_main(v: V) -> Out {
     }
     if (batch.albedo_option.w > 0.5) {
         // The halogram's static_per_pixel: the glow alone, times
-        // lerp(edge tint, centre tint, |N.V|^power); its alpha 0.
+        // lerp(edge tint, centre tint, |N.V|^power). Alpha blending
+        // needs coverage from the albedo, including its animated detail.
         let nv = abs(dot(normalize(v.normal), to_eye));
         let fade = mix(batch.edge_tint.rgb, batch.center_tint.rgb, h3_pow(nv, batch.edge_tint.w));
         lit = emit * select(vec3<f32>(1.0), fade, batch.center_tint.w > 0.5);
-        alpha = 0.0;
+        alpha = select(0.0, albedo_alpha, mode == 3.0);
         light_add = vec3<f32>(0.0);
     }
     // The atmosphere: `lit * extinction + inscatter`, before the exposure

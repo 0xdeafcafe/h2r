@@ -20,7 +20,7 @@ The words, one each across the window and the guide:
 
 | Part | Scope | State |
 |---|---|---|
-| Global bar | global | **Workspace**, **Content**, **Rules**, **Engine**, [**Devices**](home.md#device-builds), **Live**, **Package** (named for the write target), reload status, **Search** (⌘K), and at the right the active game and its session menu. `chain.get` reports the write target, the waiting count and the game under `global`. |
+| Global bar | global | **Workspace**, **Content**, **Rules**, **Engine**, [**Devices**](agent-api/agent-api-workspace.md#device-builds), **Live**, **Package** (named for the write target), reload status, **Search** (⌘K), and at the right the active game and its session menu. `chain.get` reports the write target, the waiting count and the game under `global`. |
 | Documents | the two homes, then open editors | one row: the **World** \| **Tags** switch between the two homes at its left ([studio-redesign.md](studio-redesign.md#two-homes)), a divider, then the tag and tool tabs. The home shown and the document in front are raised with an accent rule. The Scenarios picker is in the bar's Content menu |
 | Chain | your path | breadcrumbs for followed links at the right end of the document row (`ui/chain_row.rs`, drawn by `ui/document_tabs.rs`). The level tab represents the root scenario |
 | Here | the Scenario home, or the Tags home | the scenario viewport, or the tag tree of every map and package |

@@ -1434,6 +1434,7 @@ mod brushed_parts {
             brushed: Some(b),
             sky: None,
             volume: None,
+            live_surfaces: None,
         };
         build_over(&mut src, &base, &p, over).unwrap().report
     }

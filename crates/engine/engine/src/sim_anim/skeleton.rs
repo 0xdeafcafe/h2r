@@ -34,7 +34,7 @@ use crate::sim_native::spans::Spans;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// The pose matrix's sign mask (16 bytes).
-pub const SIGNS: u32 = 0x0045_3750;
+pub use crate::tick_poses::SIGNS;
 /// The return addresses the loop's two calls push.
 pub const POSE_RESUME: u32 = 0x000b_d55e;
 pub const COMPOSE_RESUME: u32 = 0x000b_d571;

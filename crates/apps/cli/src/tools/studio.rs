@@ -58,6 +58,28 @@ fn editor_command(launch: &Launch, args: &[String]) -> Result<Command> {
     Ok(editor)
 }
 
+/// The private companion always uses a built local editor. Resolve an
+/// installed h2 through the same sibling lookup as the Studio launcher when
+/// the current h2 came from a checkout without a sibling editor.
+pub(crate) fn companion() -> Result<Command> {
+    let exe = std::env::current_exe()?;
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    companion_in(&exe, std::env::split_paths(&path))
+}
+
+fn companion_in(exe: &std::path::Path, dirs: impl Iterator<Item = PathBuf>) -> Result<Command> {
+    let installed = dirs.filter(|dir| dir.is_absolute())
+        .map(|dir| dir.join(format!("h2{}", std::env::consts::EXE_SUFFIX)));
+    for game in std::iter::once(exe.to_path_buf()).chain(installed) {
+        if let Ok(path) = beside(&game, "h2-editor") {
+            let mut command = Command::new(path);
+            command.env("H2_BIN", exe);
+            return Ok(command);
+        }
+    }
+    bail!("Incursion needs a matching installed h2-editor beside h2 or on PATH")
+}
+
 fn game_disc(
     args: &[String],
     default: impl FnOnce() -> Option<PathBuf>,
@@ -181,7 +203,12 @@ mod tests {
                 .contains("h2-editor")
         );
         let sibling = dir.join(format!("h2-editor{}", std::env::consts::EXE_SUFFIX));
+        let checkout = dir.join("checkout").join("h2");
+        assert!(companion_in(&checkout, std::iter::once(dir.clone())).is_err());
         std::fs::write(&sibling, []).unwrap();
+        let fallback = companion_in(&checkout, std::iter::once(dir.clone())).unwrap();
+        assert_eq!(fallback.get_program(), sibling.as_os_str());
+        assert_eq!(companion_in(&exe, std::iter::empty()).unwrap().get_program(), sibling.as_os_str());
         let cmd = editor_command(&installed, &words(&["--pick", "a map"])).unwrap();
         assert_eq!(
             std::path::Path::new(cmd.get_program()),

@@ -1,28 +1,16 @@
-//! Human field works. The road faces the long side of the buildings. The
-//! first lookout teaches the silhouette of the later control rooms.
+//! Expedition shelters. The first lookout and the later dispatch decks
+//! use the same pitched fly, open back and portable radio bench.
 
 use super::{BED, CONCRETE, DECK, Kind, Kit, Layout, Part, STEEL, TRIM, site, slab, wall};
-use site::Side::{E, N, S, W};
 
 mod fittings;
 mod yard;
 
 const PLATE: &str = "starter/human_floor";
 const METAL: &str = "starter/human_metal";
+const CANVAS: &str = "incursion/canvas";
+const MESH: &str = "incursion/mesh";
 const LAMP: &str = "starter/human_light";
-// Use the blue and white base maps directly. The field kit has no
-// emissive pass, and the fluorescent map depicts a louvred housing.
-const BLUE: &str = "starter/covenant_panel";
-const WHITE: &str = "starter/covenant_light";
-
-fn opening(side: site::Side, offset: f32, width: f32, height: f32) -> site::Door {
-    site::Door {
-        side,
-        offset,
-        width,
-        height: Some(height),
-    }
-}
 
 // All elevations in the assembly are relative to its own floor. The
 // original kit remains at road level, even if the site builder refuses.
@@ -41,123 +29,71 @@ fn raised(
     Ok(())
 }
 
-// Two open end doors and a pair of firing windows. The standing route
-// runs the full length of the room. The desk is against the rear wall.
+// Both ends of the dry tent open onto the marked aisle. Offload through
+// the open back, leaving the two yard sightlines free across the front.
 fn watch_room(kit: &mut Kit, x: f32, y: f32, s: f32, kind: Option<Kind>) -> Result<(), String> {
-    let front = if s > 0. { S } else { N };
-    // Extend only the yard face to the lip of the deck. The rear stays
-    // fixed and both end doors still line up with the centre of the ramp.
-    let reach = if kind.is_some() { 6.8 } else { 3.5 };
-    let depth = reach + 3.5;
-    let shift = s * (reach - 3.5) * 0.5;
-    let height = match kind {
-        Some(Kind::Freight) => 3.4,
-        Some(Kind::Landing) => 2.9,
-        Some(Kind::Shore) | None => 2.4,
-    };
-    kit.add(
-        "watch",
-        STEEL,
-        vec![Part::Room {
-            at: [x, y - shift],
-            size: [12., depth],
-            height,
-            wall: 0.36,
-            yaw_deg: 0.,
-            floor: false,
-            roof: true,
-            doors: vec![
-                opening(W, shift / depth, 3.2, 1.9),
-                opening(E, shift / depth, 3.2, 1.9),
-                opening(front, -0.25, 4.2, 1.55),
-                opening(front, 0.25, 4.2, 1.55),
-            ],
-        }],
-    )?;
-    let face = y - s * (reach - 0.18);
-    kit.add(
-        "watch_sill",
-        CONCRETE,
-        vec![
-            slab([x - 3., face], [4.2, 0.5], 0.32, 0.32),
-            slab([x + 3., face], [4.2, 0.5], 0.32, 0.32),
-        ],
-    )?;
-    kit.add(
-        "watch_frame",
-        TRIM,
-        vec![
-            slab([x, y - s * (reach + 0.5)], [13.2, 1.1], 1.88, 0.2),
-            slab([x, y - shift], [13., depth + 0.7], height + 0.34, 0.24),
-        ],
-    )?;
+    fittings::tent(kit, x, y, s, kind);
+    fittings::station(kit, x, y, s)?;
+    // A small task lamp fixed to the open radio case.
     kit.add(
         "watch_light",
         LAMP,
-        vec![slab([x - 4., y], [0.6, 3.2], height, 0.1)],
+        vec![slab([x + 2.05, y + s * 2.83], [0.61, 0.5], 1.54, 0.06)],
     )?;
-    fittings::station(kit, x, y, s, height)?;
-    if kind.is_some() {
-        yard::signal(kit, y, s, height)?;
-    }
-    // The centre aisle and both window recesses stay open.
+    let Some(kind) = kind else {
+        return kit.add(
+            "radio",
+            METAL,
+            vec![
+                slab([x + 7.4, y + s * 1.65], [1.84, 1.52], 0.81, 0.81),
+                wall(
+                    [x + 7.25, y + s * 1.65],
+                    [x + 7.55, y + s * 1.65],
+                    8.4,
+                    0.18,
+                ),
+                slab([x + 7.4, y + s * 1.65], [3.4, 0.5], 6.15, 0.12),
+                slab([x + 7.4, y + s * 1.65], [2.1, 0.5], 7.35, 0.12),
+            ],
+        );
+    };
+    yard::signal(kit, y, s, fittings::RELAY)?;
+    // Unpack on the receiving side at freight and the pier. The strip
+    // crew work at the other end, beside the return to ground.
+    let u = x + if kind == Kind::Landing { 8.35 } else { -8.35 };
+    let bench = y + s * 2.24;
+    let mut cases = vec![slab([u, bench], [2.8, 1.12], 0.44, 0.44)];
     match kind {
-        Some(Kind::Freight) => {
-            // A stores counter returns along the left jamb. A high shelf
-            // holds a second row of freight cases under the raised roof.
-            kit.add(
-                "dispatch",
-                METAL,
-                vec![
-                    slab([x - 3., y + s * 2.4], [4.5, 1.2], 0.52, 0.52),
-                    slab([x - 4.8, y + s * 1.4], [0.9, 0.8], 0.52, 0.52),
-                    slab([x - 3., y + s * 2.7], [4.7, 1.1], 1.8, 0.14),
-                    slab([x - 3.6, y + s * 2.7], [2.3, 0.85], 2.6, 0.8),
-                ],
-            )?;
+        Kind::Freight => {
+            cases.push(slab([u - 0.55, bench], [1.38, 1.], 1.11, 0.67));
+            cases.push(slab([u - 0.55, bench], [1.42, 1.04], 1.22, 0.11));
         }
-        Some(Kind::Shore) => {
-            // A chart table between the windows splits the approach to
-            // the water's edge while leaving a route around each end.
-            kit.add(
-                "chart",
-                TRIM,
-                vec![
-                    slab([x, y - s * 3.2], [1.2, 2.1], 0.38, 0.38),
-                    slab([x, y - s * 3.2], [1.9, 3.], 0.48, 0.1),
-                ],
-            )?;
+        Kind::Shore => {
+            cases.push(slab([u, bench], [3., 1.43], 0.52, 0.08));
             kit.add(
                 "chart_lamp",
                 LAMP,
-                vec![slab([x, y - s * 3.2], [0.65, 2.3], height, 0.1)],
+                vec![slab([u - 1., bench + 0.4 * s], [0.5, 0.5], 0.61, 0.09)],
             )?;
         }
-        Some(Kind::Landing) => {
-            // Operations has two flight consoles looking out across the
-            // strip and a service aisle between the windows and the desks.
-            kit.add(
-                "flight",
-                PLATE,
-                vec![
-                    slab([x, y - s * 3.], [7.8, 1.35], 0.4, 0.4),
-                    slab([x - 2., y - s * 3.], [2.6, 0.55], 0.91, 0.51),
-                    slab([x + 2., y - s * 3.], [2.6, 0.55], 0.91, 0.51),
-                ],
-            )?;
+        Kind::Landing => {
+            for dx in [-0.71, 0.71] {
+                cases.push(slab([u + dx, bench + 0.23 * s], [1.12, 0.59], 0.87, 0.43));
+            }
         }
-        None => {}
     }
-    // Mount the aerial above the rear wall. Its crossbars make the
-    // occupied building recognisable from the far side of the yard.
-    kit.add(
-        "radio",
-        METAL,
-        vec![
-            slab([x + 4., y + s * 2.], [2.5, 2.], height + 1.15, 0.81),
-            wall([x + 4., y + s * 3.16], [x + 4., y + s * 3.46], 8.4, 0.28),
-            slab([x + 4., y + s * 3.31], [3.4, 0.5], 6.15, 0.18),
-            slab([x + 4., y + s * 3.31], [2.1, 0.5], 7.35, 0.18),
+    fittings::assembly(
+        kit,
+        "dispatch",
+        [
+            (STEEL, cases),
+            (
+                METAL,
+                vec![
+                    slab([u - 1., bench], [0.5, 1.17], 0.46, 0.45),
+                    slab([u + 1., bench], [0.5, 1.17], 0.46, 0.45),
+                ],
+            ),
         ],
     )
 }
@@ -191,40 +127,19 @@ impl Layout {
                     to: [104., y, h],
                     width: 6.,
                 },
-                // Stop flush with the back of stores. The return flight
-                // descends alongside this edge, open to the sky.
-                slab([116., y - s * 0.5], [24., 13.], h, 0.6),
+                // One continuous strip backs the native walk and the turn.
+                // Only the occupied tent projects out above the stores.
+                slab([116., y + s * 1.5], [24., 9.], h, 0.22),
+                slab([116., y - s * 5.], [13., 4.], h, 0.22),
             ],
         )?;
-        // A covered shortcut below the station. The wide door faces the
-        // defenders' approach and the end doors exit under the balconies.
-        let front = if s > 0. { S } else { N };
-        kit.add(
-            "stores",
-            CONCRETE,
-            vec![Part::Room {
-                at: [116., y],
-                size: [21., 12.],
-                height: h - 0.6,
-                wall: 0.65,
-                yaw_deg: 0.,
-                floor: false,
-                roof: false,
-                doors: vec![
-                    opening(front, -0.22, 5.5, 2.35),
-                    opening(front, 0.25, 3.2, 1.9),
-                    opening(E, 0., 4., 2.2),
-                    opening(W, -s * 0.34, 2.1, 1.9),
-                    opening(if s > 0. { N } else { S }, -8.6 / 21., 2.2, 2.15),
-                ],
-            }],
-        )?;
+        fittings::trestles(kit, y, s, h)?;
         kit.add(
             "stores_floor",
             PLATE,
             vec![
                 slab([116., y], [20.5, 11.5], 0.03, 0.2),
-                slab([116., y + s * 1.7], [3., 2.], 1.16, 1.13),
+                slab([116., y + s * 1.95], [3., 2.], 1.16, 1.13),
                 slab([118.6, y + s * 2.], [1.9, 1.5], 0.67, 0.64),
             ],
         )?;
@@ -232,9 +147,9 @@ impl Layout {
             "stores_lamps",
             LAMP,
             vec![
-                slab([111.4, y - 6.3 * s], [4., 0.65], h - 0.6, 0.13),
-                slab([121.25, y - 6.3 * s], [2.5, 0.65], h - 0.6, 0.13),
-                slab([117., y], [0.6, 4.], h - 0.6, 0.14),
+                slab([111.4, y - 6.3 * s], [1.2, 0.65], h - 0.22, 0.13),
+                slab([121.25, y - 6.3 * s], [0.95, 0.65], h - 0.22, 0.13),
+                slab([117., y], [0.55, 1.35], h - 0.22, 0.14),
             ],
         )?;
         let mut rails = Vec::new();
@@ -246,33 +161,22 @@ impl Layout {
                 width: 0.6,
             });
         }
-        // The station's window sills replace the rail across its frontage.
+        // Leave the rear landing beside the return flight accessible.
         rails.push(slab([114.75, y + s * 5.64], [21., 0.6], h + 0.46, 0.46));
-        for x in [107.25, 124.75] {
-            rails.push(slab([x, y - s * 6.63], [5.5, 0.6], h + 0.46, 0.46));
-        }
         kit.add("rails", TRIM, rails)?;
         self.back_ramp(kit)?;
-        // At the pier a lone high shelter leaves the inlet visible. The
-        // hangar covers the lower run, giving pilots a clear view of the
-        // pad at the top. The depot shelters alternate with open stretches.
-        let mut ribs = Vec::new();
-        let mut lamps = Vec::new();
+        // Stagger the short, dry stops to leave the last approach to
+        // the strip open and the pier's long view over the inlet clear.
+        let first = kit.items.len();
         let shelters: &[f32] = match self.design.kind {
             Kind::Freight => &[78., 95.],
             Kind::Shore => &[98.],
             Kind::Landing => &[73., 82.],
         };
         for &x in shelters {
-            let roof = h * (x + 3.5 - 68.) / 36. + 2.7;
-            for v in [y - 3.8, y + 3.8] {
-                ribs.push(wall([x - 2., v], [x + 2., v], roof, 0.55));
-            }
-            ribs.push(slab([x, y], [7., 8.6], roof + 0.35, 0.35));
-            lamps.push(slab([x - 2.7, y], [0.55, 4.6], roof, 0.15));
+            fittings::shelter(kit, x, y, h * (x + 3.5 - 68.) / 36. + 1.97);
         }
-        kit.add("shelters", METAL, ribs)?;
-        kit.add("shelter_lamps", LAMP, lamps)?;
+        fittings::pack(kit, "shelters", first);
         raised(kit, h, |upper| {
             watch_room(upper, 116., y, s, Some(self.design.kind))
         })?;
@@ -301,26 +205,6 @@ impl Layout {
     fn freight(&self, kit: &mut Kit) -> Result<(), String> {
         let s = self.side();
         let y = -s * (self.depth() - 5.);
-        let face = if s > 0. { N } else { S };
-        kit.add(
-            "freight",
-            STEEL,
-            vec![Part::Room {
-                at: [121., y],
-                size: [31., 13.],
-                height: 5.5,
-                wall: 0.55,
-                yaw_deg: 0.,
-                floor: false,
-                roof: true,
-                doors: vec![
-                    opening(W, 0., 6.5, 3.8),
-                    opening(E, 0., 6.5, 3.8),
-                    opening(face, -0.26, 7., 4.5),
-                    opening(face, 0.26, 7., 4.5),
-                ],
-            }],
-        )?;
         kit.add(
             "dock",
             CONCRETE,
@@ -344,14 +228,49 @@ impl Layout {
                 ));
             }
         }
+        let first = kit.items.len();
+        // Tension two independent rain sheets between the crane legs.
+        // Leave the short break at the centre for the upright and drain.
+        for u in [113., 129.] {
+            fittings::fly(
+                kit,
+                y,
+                14.4,
+                [[u - 7.94, 5.25], [u, 6.93], [u + 7.94, 5.56]],
+                0.,
+            );
+            // Suspend the ridge from both rails above the working lane.
+            for edge in [7., -6.75] {
+                frame.push(slab([u, y + s * edge], [0.5, 0.5], 7.73, 0.86));
+            }
+            frame.push(slab([u, y + s * 6.86], [16., 0.55], 5.24, 0.22));
+        }
+        fittings::pack(kit, "freight", first);
+        let first = kit.items.len();
+        frame.push(slab([121., y], [0.54, 14.15], 5.55, 0.22));
+        for post in [105., 121., 137.] {
+            for dx in [-4.6, 4.6] {
+                if !(105.0..137.0).contains(&(post + dx)) {
+                    continue;
+                }
+                let v = y + s * 7.;
+                kit.longitudinal(
+                    "haunch",
+                    STEEL,
+                    [v - 0.38, v + 0.38],
+                    &[[post, 5.73], [post + dx, 7.72], [post, 7.72]],
+                );
+            }
+        }
         kit.add("gantry", METAL, frame)?;
+        fittings::pack(kit, "gantry", first);
         kit.add(
             "hoist",
             TRIM,
             vec![
                 slab([129., y + 3. * s], [2.1, 23.], 9.6, 0.9),
                 slab([129., y + 11. * s], [2.8, 3.], 8.7, 1.3),
-                slab([129., y + 11. * s], [0.55, 0.55], 7.4, 1.9),
+                slab([129., y + 11. * s], [0.75, 0.75], 7.4, 1.9),
                 slab([129., y + 11. * s], [0.55, 0.55], 5.5, 1.9),
                 slab([129., y + 11. * s], [2.6, 0.86], 3.6, 0.4),
             ],
@@ -370,19 +289,16 @@ impl Layout {
             "bay_lights",
             LAMP,
             vec![
-                slab([113., y + 6.83 * s], [6., 0.7], 5.1, 0.24),
-                slab([129., y + 6.83 * s], [6., 0.7], 5.1, 0.24),
-                slab([121., y], [10., 0.7], 5.5, 0.15),
+                slab([113., y + 6.83 * s], [1.35, 0.7], 5.1, 0.24),
+                slab([129., y + 6.83 * s], [1.35, 0.7], 5.1, 0.24),
+                slab([121., y], [1.65, 0.7], 5.5, 0.15),
             ],
         )
     }
 
-    // A sheltered weighing booth at the dry end of the jetty. The roof
-    // steps out beyond the rail and the radio rack sits above the booth.
+    // The weighing tent straddles the pier. Stow the scales off the carry line.
     fn pier(&self, kit: &mut Kit) -> Result<(), String> {
         let s = self.side();
-        let seaward = if s > 0. { S } else { N };
-        let landward = if s > 0. { N } else { S };
         kit.add(
             "pier",
             CONCRETE,
@@ -400,29 +316,30 @@ impl Layout {
             }
             lower.add("piles", METAL, piles)
         })?;
-        kit.add(
-            "weigh",
-            STEEL,
-            vec![Part::Room {
-                at: [122., -s * 23.],
-                size: [9., 7.],
-                height: 2.65,
-                wall: 0.32,
-                yaw_deg: 0.,
-                floor: false,
-                roof: true,
-                doors: vec![
-                    opening(landward, 0., 3., 2.15),
-                    opening(seaward, 0., 3., 2.15),
-                    opening(W, 0., 3., 1.45),
-                    opening(E, 0., 3., 1.45),
-                ],
-            }],
-        )?;
+        let first = kit.items.len();
+        let q = -s * 23.;
+        fittings::fly(
+            kit,
+            q,
+            8.35,
+            [[116.8, 2.52], [123.35, 3.54], [127.2, 2.73]],
+            s,
+        );
+        // Two short windbreaks leave a straight carry from the boat.
+        for v in [q - 3.68, q + 3.68] {
+            for (u, z) in [(116.96, 2.59), (123.35, 3.62), (127.04, 2.81)] {
+                fittings::pole(kit, METAL, u, v, 0.13, z);
+            }
+            kit.add(
+                "screen",
+                CANVAS,
+                vec![wall([117., v], [120., v], 1.66, 0.11)],
+            )?;
+        }
+        fittings::pack(kit, "weigh", first);
         let mut rails = vec![
-            slab([122., -s * 23.], [11.4, 9.], 3.12, 0.37),
             slab([119., -s * 23.], [1.3, 3.], 0.5, 0.46),
-            slab([124., -s * 23.], [2., 1.6], 4., 0.88),
+            slab([124.5, -s * 23.], [2., 1.6], 0.92, 0.88),
         ];
         for x in [117.66, 126.34] {
             rails.push(slab([x, -s * 23.], [0.58, 3.], 0.52, 0.48));
@@ -437,8 +354,8 @@ impl Layout {
             "dock_lamps",
             LAMP,
             vec![
-                slab([122., -s * 19.], [3., 0.6], 2.75, 0.14),
-                slab([122., -s * 27.], [3., 0.6], 2.75, 0.14),
+                slab([123.35, -s * 19.25], [0.65, 0.5], 2.25, 0.14),
+                slab([123.35, -s * 26.75], [0.65, 0.5], 2.25, 0.14),
             ],
         )?;
         kit.add(
@@ -458,7 +375,6 @@ impl Layout {
     fn landing(&self, kit: &mut Kit) -> Result<(), String> {
         let s = self.side();
         let y = -s * (self.depth() - 6.);
-        let face = if s > 0. { N } else { S };
         kit.add(
             "landing",
             CONCRETE,
@@ -467,54 +383,55 @@ impl Layout {
                 slab([136., y], [13., 11.], 0.04, 0.38),
             ],
         )?;
+        let first = kit.items.len();
+        fittings::fly(
+            kit,
+            y,
+            11.3,
+            [[129.75, 3.04], [134.3, 4.52], [142.25, 2.53]],
+            s,
+        );
+        for v in [y - 5.22, y + 5.22] {
+            for (u, z) in [(130., 3.16), (134.3, 4.56), (142., 2.62)] {
+                fittings::pole(kit, METAL, u, v, 0.14, z);
+            }
+        }
+        // Windward sheet protects cases. Both ends are open for servicing.
         kit.add(
-            "hangar",
-            STEEL,
-            vec![Part::Room {
-                at: [136., y],
-                size: [11., 10.],
-                height: 3.8,
-                wall: 0.45,
-                yaw_deg: 0.,
-                floor: false,
-                roof: true,
-                doors: vec![
-                    opening(W, 0., 7.5, 3.15),
-                    opening(face, -0.1, 4., 2.7),
-                    opening(E, 0., 2.2, 1.7),
-                ],
-            }],
+            "screen",
+            CANVAS,
+            vec![wall([130., y - s * 5.22], [142., y - s * 5.22], 2.42, 0.12)],
         )?;
         kit.add(
             "service",
             METAL,
             vec![
-                slab([136., y], [12.5, 11.3], 4.25, 0.35),
                 slab([136., y - s * 3.4], [6.5, 1.8], 0.72, 0.68),
                 slab([136., y - s * 3.4], [2.7, 1.5], 1.85, 1.13),
                 slab([139., y + s * 3.35], [2., 2.], 1.14, 1.1),
             ],
         )?;
+        fittings::pack(kit, "service", first);
         let mut posts = Vec::new();
         let mut lights = vec![
-            slab([129.94, y], [0.68, 5.], 3.9, 0.16),
-            slab([136., y], [0.8, 6.], 3.8, 0.12),
+            slab([130., y + s * 5.18], [0.55, 0.55], 2.26, 0.16),
+            slab([134.3, y - s * 5.18], [0.55, 0.55], 2.26, 0.12),
         ];
         let mut bars = Vec::new();
         for side in [-1., 1.] {
             let v = y + side * 6.8;
             posts.push(wall([96., v], [97., v], 6.4, 0.85));
             posts.push(slab([96.5, v], [1.8, 1.8], 6.9, 0.5));
-            lights.push(slab([96.5, v], [1.35, 1.35], 7.25, 0.35));
+            lights.push(slab([96.5, v], [0.77, 0.77], 7.25, 0.35));
             for x in [103., 123.] {
                 bars.push(slab([x, v], [6., 0.65], 0.058, 0.12));
-                lights.push(slab([x, v], [1., 0.72], 0.075, 0.1));
+                bars.push(slab([x, v], [1., 0.72], 0.075, 0.1));
             }
             bars.push(slab([113. + side * 3., y], [0.8, 7.], 0.058, 0.12));
         }
         bars.push(slab([113., y], [5.2, 0.85], 0.058, 0.12));
         kit.add("beacons", TRIM, posts)?;
-        kit.add("alignment", PLATE, bars)?;
+        fittings::assembly(kit, "alignment", [(PLATE, bars)])?;
         kit.add("beacon_lights", LAMP, lights)
     }
 }
@@ -523,6 +440,45 @@ impl Layout {
 mod tests {
     use super::*;
     use crate::director::live::place::{Approach, Design, Scale, Side};
+
+    fn check_fabric(hulls: &[&site::Hull]) {
+        assert!(
+            hulls
+                .iter()
+                .any(|h| h.faces.iter().all(|f| f.material == CANVAS))
+        );
+        let mut panels = 0;
+        for h in hulls
+            .iter()
+            .filter(|h| h.faces.iter().any(|f| f.material == MESH))
+        {
+            panels += 1;
+            // Each pitched panel has two broad skins. A solid backing
+            // under the net would fill in the weave from the bench.
+            for up in [-1., 1.] {
+                let (face, _) = h
+                    .faces
+                    .iter()
+                    .zip(&h.planes)
+                    .find(|(_, p)| p[2] * up > 0.95)
+                    .expect("missing shade skin");
+                assert_eq!(face.material, MESH);
+                let centre = |axis: usize| {
+                    face.ring.iter().map(|p| p[axis]).sum::<f32>() / face.ring.len() as f32
+                };
+                let (x, y) = (centre(0), centre(1));
+                for other in hulls.iter().filter(|o| o.faces[0].material != MESH) {
+                    assert!(
+                        !other.planes.iter().all(|&[a, b, c, d]| {
+                            a * x + b * y + c * (DECK + 1.6) + c.min(0.) * 16. <= d
+                        }),
+                        "opaque backing at {x},{y}"
+                    );
+                }
+            }
+        }
+        assert_eq!(panels, 2);
+    }
 
     #[test]
     fn outposts_fit_both_shelves_and_leave_both_storeys_open() {
@@ -555,9 +511,18 @@ mod tests {
                         assert!(kit.items.iter().all(|i| i.hulls.len() <= site::MAX_HULLS));
                         let s = layout.side();
                         let y = s * layout.depth();
+                        assert!(
+                            hulls
+                                .iter()
+                                .flat_map(|h| &h.faces)
+                                .all(|face| face.material.starts_with("starter/human_")
+                                    || matches!(face.material.as_str(), CANVAS | MESH))
+                        );
+                        check_fabric(&hulls);
                         for fixture in [
+                            ".shelters:",
                             ".console:",
-                            ".crossing:",
+                            ".watch_frame:",
                             ".control_port:",
                             ".signal_truss:",
                         ] {
@@ -570,11 +535,14 @@ mod tests {
                                 .map(|f| f.material.as_str())
                                 .collect::<Vec<_>>();
                             assert!(
-                                materials.contains(&BLUE) && materials.contains(&WHITE),
+                                materials.contains(&STEEL) && materials.contains(&METAL),
                                 "{fixture}"
                             );
                             assert!(!materials.contains(&LAMP), "{fixture}");
                         }
+                        // The deck, yard and cargo use painted markings.
+                        // Only the small practical fixtures have lamp faces.
+                        assert!(hulls.iter().filter(|h| h.faces[0].material == LAMP).count() <= 8);
                         let clear = |x, y, z| {
                             assert!(
                                 !hulls.iter().any(|h| h
@@ -602,8 +570,24 @@ mod tests {
                                 clear(126.75 - i as f32 * 0.25, y + s * 7.5, DECK + dz);
                             }
                         }
-                        for i in 0..=15 {
-                            clear(111.4, y - s * (i as f32 * 0.5), BED + 1.);
+                        // A standing player can walk through the tied-back
+                        // stores flap and from dispatch to either opening.
+                        for i in 0..=30 {
+                            let t = i as f32 / 30.;
+                            for (x, v, floor) in [
+                                (111.4, 7.5 * t, BED),
+                                (116. - 3. * t, 6. * t, DECK),
+                                (116. + 3. * t, 6. * t, DECK),
+                            ] {
+                                let q = y - s * v;
+                                assert!(
+                                    !hulls.iter().any(|h| h.planes.iter().all(|&[a, b, c, d]| {
+                                        a * x + b * q + c * (floor + 0.12) + c.min(0.) * 1.6
+                                            <= d + 0.55 * a.hypot(b)
+                                    })),
+                                    "{design:?} blocks passage at {x},{q}"
+                                );
+                            }
                         }
                         for x in [88., 92., 100., 104.] {
                             for dx in [-1., 0., 1.] {
@@ -655,6 +639,16 @@ mod tests {
                         // player in the yard. A rail in front of the window
                         // or too much balcony can hide the target entirely.
                         for x in [113., 119.] {
+                            let stop = y - s * 6.;
+                            for h in &hulls {
+                                assert!(
+                                    !h.planes.iter().all(|&[a, b, c, d]| {
+                                        a * x + b * stop + c * (DECK + 0.12) + c.min(0.) * 1.6
+                                            <= d + 0.55 * a.hypot(b)
+                                    }),
+                                    "{design:?} blocks the window at {x},{stop}"
+                                );
+                            }
                             for i in 0..=512 {
                                 let t = i as f32 / 512.;
                                 clear(

@@ -186,6 +186,93 @@ fn ring_cell(k: i32, i: i32) -> (i32, i32) {
     (CORNER[side].0 * k + STEP[side].0 * along, CORNER[side].1 * k + STEP[side].1 * along)
 }
 
+/// How far a ship's approach to a point starts from it at most, and how
+/// far on it flies when it leaves, in world units: the volume's edge when
+/// that is nearer.
+pub const APPROACH: f32 = 240.0;
+/// How far above its hover point a ship's approach starts and its leaving
+/// ends, so the straight line between clears ground that rises on the way.
+pub const CLIMB: f32 = 40.0;
+
+/// How high over a point's ground a ship of `kind` hovers while it
+/// unloads: the kit's own hover for a kind whose tag gives none
+/// (`firefight_kit::ship::Dims::default_for`).
+pub const fn hover_height(kind: crate::ShipKind) -> f32 {
+    match kind {
+        crate::ShipKind::Phantom => 6.0,
+        crate::ShipKind::Pelican => 4.0,
+    }
+}
+
+/// A ship's way to a point and on: a straight approach from the play
+/// volume's edge down to the hover point, then on the same way out.
+///
+/// ```text
+///  run_in o                           o run_out      CLIMB above the hover
+///          \                         /
+///           \                       /
+///   edge     '------> o hover -----'                 hover_height over the point
+///   of the            |
+///   volume            X the point
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Route {
+    pub run_in: [f32; 3],
+    pub hover: [f32; 3],
+    pub run_out: [f32; 3],
+}
+
+impl Route {
+    /// The route to `point` for a ship that hovers `hover` over it, in the
+    /// play volume `bounds` (its least and greatest corner). The ship
+    /// comes in from the nearest of the volume's four sides, square to it
+    /// (the -x side, then +x, -y, +y on a tie), from the side itself or
+    /// [`APPROACH`] out, and leaves on the same heading as far again or to
+    /// the far side. Both ends are [`CLIMB`] above the hover, or at the
+    /// volume's top when that is lower. None for a point outside the
+    /// volume's sides. Additions, multiplications and comparisons alone,
+    /// so every machine flies the same floats.
+    pub fn to(point: [f32; 3], hover: f32, bounds: [[f32; 3]; 2]) -> Option<Self> {
+        let [min, max] = bounds;
+        let [x, y, z] = point;
+        if !(min[0] <= x && x <= max[0] && min[1] <= y && y <= max[1]) {
+            return None;
+        }
+        // Each side's distance and the heading of a ship that comes from it.
+        let sides = [
+            (x - min[0], max[0] - x, [1.0, 0.0]),
+            (max[0] - x, x - min[0], [-1.0, 0.0]),
+            (y - min[1], max[1] - y, [0.0, 1.0]),
+            (max[1] - y, y - min[1], [0.0, -1.0]),
+        ];
+        let mut best = sides[0];
+        for side in &sides[1..] {
+            if side.0 < best.0 {
+                best = *side;
+            }
+        }
+        let (near, far, [dx, dy]) = best;
+        let (before, after) = (near.min(APPROACH), far.min(APPROACH));
+        let level = z + hover;
+        let high = (level + CLIMB).min(max[2]).max(level);
+        Some(Self {
+            run_in: [x - dx * before, y - dy * before, high],
+            hover: [x, y, level],
+            run_out: [x + dx * after, y + dy * after, high],
+        })
+    }
+
+    /// The points of the flight in.
+    pub fn fly_in(&self) -> Vec<[f32; 3]> {
+        vec![self.run_in, self.hover]
+    }
+
+    /// The points of the flight out.
+    pub fn fly_out(&self) -> Vec<[f32; 3]> {
+        vec![self.hover, self.run_out]
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -326,5 +413,65 @@ mod tests {
         // An entry written before the field reads as one with no point.
         let old = serde_json::json!({"place_squad": {"slot": 1, "class": "elite", "count": 3, "zone": 0, "weapon_tier": 2}});
         assert_eq!(serde_json::from_value::<Command>(old).unwrap(), plain);
+    }
+
+    #[test]
+    fn a_drop_to_a_point_holds_integers_and_may_name_no_zone() {
+        let at = Spot::from_world([400.0, 50.0, 3.0], None, None).unwrap();
+        let dropped = Command::DropSquadAt {
+            slot: 2,
+            class: "elite".into(),
+            count: 3,
+            zone: crate::NO_ZONE,
+            weapon_tier: 1,
+            arrival: crate::Arrival::Pod,
+            ship: crate::ShipKind::Phantom,
+            at,
+        };
+        let value = serde_json::to_value(&dropped).unwrap();
+        assert_eq!(
+            value,
+            serde_json::json!({"drop_squad_at": {
+                "slot": 2, "class": "elite", "count": 3, "zone": 255, "weapon_tier": 1,
+                "arrival": "pod", "ship": "phantom",
+                "at": {"point": [204800, 25600, 1536], "radius": 1536},
+            }})
+        );
+        content::canonicalize(&value).unwrap();
+        assert_eq!(serde_json::from_value::<Command>(value).unwrap(), dropped);
+    }
+
+    /// A play volume of 42 by 14 cells of 32 units, 192 tall.
+    const VOLUME: [[f32; 3]; 2] = [[-32.0, -224.0, -32.0], [1312.0, 224.0, 160.0]];
+
+    #[test]
+    fn a_ship_comes_from_the_nearest_side_and_goes_on_the_same_way() {
+        // Nearest the +y side, 174 units off: from the side itself, and on
+        // for the approach's most.
+        let r = Route::to([400.0, 50.0, 3.0], 6.0, VOLUME).unwrap();
+        assert_eq!(r.hover, [400.0, 50.0, 9.0]);
+        assert_eq!(r.run_in, [400.0, 224.0, 49.0]);
+        assert_eq!(r.run_out, [400.0, -190.0, 49.0]);
+        assert_eq!((r.fly_in(), r.fly_out()), (vec![r.run_in, r.hover], vec![r.hover, r.run_out]));
+        // Near the pad: from the -x side, 42 units off, and on 240.
+        let r = Route::to([10.0, 0.0, 0.0], 4.0, VOLUME).unwrap();
+        assert_eq!((r.run_in, r.hover, r.run_out), ([-32.0, 0.0, 44.0], [10.0, 0.0, 4.0], [250.0, 0.0, 44.0]));
+        // In the middle of a wide volume the approach is its most.
+        let wide = [[-1000.0, -1000.0, 0.0], [1000.0, 1000.0, 500.0]];
+        let r = Route::to([0.0, 0.0, 0.0], 6.0, wide).unwrap();
+        assert_eq!((r.run_in, r.run_out), ([-240.0, 0.0, 46.0], [240.0, 0.0, 46.0]));
+    }
+
+    #[test]
+    fn a_route_keeps_under_the_volumes_top_and_refuses_a_point_outside_it() {
+        // The ends climb to the top and no higher; a hover over the top is level.
+        let r = Route::to([400.0, 0.0, 140.0], 6.0, VOLUME).unwrap();
+        assert_eq!((r.run_in[2], r.hover[2], r.run_out[2]), (160.0, 146.0, 160.0));
+        let r = Route::to([400.0, 0.0, 158.0], 6.0, VOLUME).unwrap();
+        assert_eq!((r.run_in[2], r.hover[2], r.run_out[2]), (164.0, 164.0, 164.0));
+        assert_eq!(Route::to([-40.0, 0.0, 0.0], 6.0, VOLUME), None);
+        assert_eq!(Route::to([0.0, 300.0, 0.0], 6.0, VOLUME), None);
+        assert_eq!(Route::to([f32::NAN, 0.0, 0.0], 6.0, VOLUME), None);
+        assert_eq!((hover_height(crate::ShipKind::Phantom), hover_height(crate::ShipKind::Pelican)), (6.0, 4.0));
     }
 }

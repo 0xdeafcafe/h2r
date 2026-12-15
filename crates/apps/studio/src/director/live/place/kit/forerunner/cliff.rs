@@ -2,7 +2,7 @@
 //! outside the galleries. Above them the skyline tells the driver which
 //! yard lies ahead, even when the two approaches are reversed.
 
-use super::{EDGE, Kind, Kit, LIGHT, Layout, MASS, PANEL, SLOT, Section};
+use super::{Kind, Kit, Layout, MASS, PANEL, SLOT, Section};
 
 impl Layout {
     pub(super) fn cliff(&self, kit: &mut Kit, u: f32) {
@@ -34,12 +34,12 @@ impl Layout {
                     Kind::Landing => face.wing(s, station),
                 }
             }
-            // One uninterrupted inclined plane from the gallery footing
-            // to the shoulder. The recess echoes the cut at the launch.
+            // Two battered cheeks share a buried bed. The joint widens
+            // uphill where the inside cheek has broken away.
             let mut foot = Section::default();
             foot.cut(
-                PANEL,
-                [-18., -7.],
+                SLOT,
+                [-14.5, -7.],
                 s,
                 &[
                     [15.2, -4.],
@@ -49,11 +49,18 @@ impl Layout {
                     [15.2, 17.4],
                 ],
             );
+            let rise = if station { 15.8 } else { 10.4 };
             foot.cut(
-                SLOT,
-                [-18.5, -17.9],
+                MASS,
+                [-18., -14.],
                 s,
-                &[[17., 1.], [23., 4.46], [23., 16.], [17., 16.]],
+                &[[15.2, -4.], [21., -4.], [18.4, rise], [15.2, rise - 1.85]],
+            );
+            foot.cut(
+                PANEL,
+                [-17.2, -14.],
+                s,
+                &[[22., -4.], [31., -4.], [31., 7.], [25., 17.4], [21.2, 15.2]],
             );
             foot.batter();
             face.0.extend(foot.0);
@@ -106,7 +113,7 @@ impl Section {
             ],
         );
         self.cut(
-            EDGE,
+            MASS,
             [-6., 5.5],
             s,
             &[
@@ -117,25 +124,14 @@ impl Section {
                 [24., h - 12.83],
             ],
         );
-        // A low, deep socket joins the feet. A single remnant of the
-        // cold seam survives on its lip, far below the broken summit.
+        // The socket lies behind both broken faces. Leave rock visible
+        // through the upper opening all the way down to the sill.
         let sill = (h - 24.).max(21.);
         self.cut(
             SLOT,
-            [-4., 3.5],
+            [-1.25, 3.5],
             s,
             &[[18., 12.], [25., 12.], [25., sill], [18., sill]],
-        );
-        self.cut(
-            LIGHT,
-            [-4.2, -3.9],
-            s,
-            &[
-                [20.3, sill - 0.65],
-                [22.7, sill - 0.65],
-                [22.7, sill - 0.35],
-                [20.3, sill - 0.35],
-            ],
         );
     }
 
@@ -192,6 +188,7 @@ mod tests {
                     items: vec![],
                 };
                 layout.cliff(&mut kit, 192.);
+                super::super::assert_inert(kit.items.iter().flat_map(|i| &i.hulls));
                 assert_eq!(kit.items.len(), 2);
                 assert!(kit.items.iter().all(|item| item.hulls.len() <= 10));
                 // From the yard, project along the road through the full
@@ -205,6 +202,21 @@ mod tests {
                     })
                 };
                 for s in [-1., 1.] {
+                    // Across the leaning foot at chest height above the
+                    // bank, both raised cheeks must stand proud of the bed.
+                    let in_foot = |offset: f32, depth: f32| {
+                        let x = layout.x + 192. + depth + 5. / 3_f32.sqrt();
+                        let y = s * offset;
+                        kit.items.iter().flat_map(|i| &i.hulls).any(|h| {
+                            h.planes
+                                .iter()
+                                .all(|&[a, b, c, d]| a * x + b * y + c * (BED + 5.) <= d)
+                        })
+                    };
+                    assert!(in_foot(17., -16.));
+                    assert!(!in_foot(20.8, -16.));
+                    assert!(in_foot(20.8, -14.25));
+                    assert!(in_foot(24., -16.));
                     assert!(!solid(s * 10., 1.6));
                     assert!(solid(s * 16., 7.));
                     assert_eq!(solid(s * 43., 35.), kind == Kind::Landing);

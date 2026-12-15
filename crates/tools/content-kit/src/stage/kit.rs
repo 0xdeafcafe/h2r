@@ -734,6 +734,21 @@ pub fn install_with(
     brushed: Option<&Brushed>,
     volume: Option<[f32; 6]>,
 ) -> Result<Installed> {
+    install_with_surfaces(set, layout, facts, keys, brushed, volume, None)
+}
+
+/// Install extra indexed surfaces after compiling the static MOPP.
+pub type LiveSurfaces = fn(&mut tags::collision::Bsp) -> std::result::Result<(), String>;
+
+pub(super) fn install_with_surfaces(
+    set: &mut TagSet,
+    layout: &Layout,
+    facts: &Facts,
+    keys: &Keys,
+    brushed: Option<&Brushed>,
+    volume: Option<[f32; 6]>,
+    live_surfaces: Option<LiveSurfaces>,
+) -> Result<Installed> {
     let find = |set: &TagSet, k: &TagKey| {
         set.find(k.group, &k.path)
             .ok_or_else(|| Error::Build(format!("the set has no {k}")))
@@ -944,6 +959,9 @@ pub fn install_with(
     let materials: Vec<usize> = (0..shader_ids.len()).collect();
     if volume.is_some() {
         extend_level_shape(&mut bsp, bounds)?;
+    }
+    if let Some(append) = live_surfaces {
+        append(&mut bsp).map_err(Error::Build)?;
     }
     let sound = match zones {
         Some(z) => Sound { leaves: z.leaves.clone(), ..Default::default() },

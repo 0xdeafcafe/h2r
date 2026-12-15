@@ -42,6 +42,8 @@ pub struct Solid {
 #[derive(Clone, Debug)]
 pub struct Built {
     pub model: Model,
+    /// Vertex range per input solid, including empty ranges for rejected faces.
+    pub vertices: Vec<std::ops::Range<usize>>,
     /// Index = the model-local material of a draw.
     pub materials: Vec<String>,
     /// A sphere around every vertex.
@@ -105,6 +107,8 @@ fn uv(p: [f32; 3], n: [f32; 3]) -> [f32; 2] {
 pub fn build(solids: &[Solid]) -> Built {
     let mut materials: Vec<String> = Vec::new();
     let mut sections = Vec::new();
+    let mut vertices = Vec::with_capacity(solids.len());
+    let mut start = 0;
     let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
     for solid in solids {
         let mut section = ModelSectionInput::default();
@@ -146,6 +150,9 @@ pub fn build(solids: &[Solid]) -> Built {
             }
         }
         section.parts = parts;
+        let end = start + section.positions.len();
+        vertices.push(start..end);
+        start = end;
         if !section.positions.is_empty() {
             sections.push(section);
         }
@@ -158,7 +165,8 @@ pub fn build(solids: &[Solid]) -> Built {
         let d = [hi[0] - c[0], hi[1] - c[1], hi[2] - c[2]];
         (c, (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt())
     };
-    Built { model, materials, sphere }
+    debug_assert_eq!(start, model.vertices.len());
+    Built { model, vertices, materials, sphere }
 }
 
 #[cfg(test)]

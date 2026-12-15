@@ -15,6 +15,8 @@
 
 use std::collections::BTreeMap;
 
+use ::firefight::Spot;
+
 use super::guest::PodFall;
 use super::pods::{FALL_TICKS, WRECK_TICKS};
 use super::ship::Launch;
@@ -26,6 +28,9 @@ pub enum Fallback {
     NoFall,
     /// Every squad pod is in use or gone.
     NoFreePod,
+    /// A fall to a point that has no ground under it: the squad is not
+    /// placed at all (`Host::no_ground`).
+    NoGround,
 }
 
 impl Fallback {
@@ -33,6 +38,7 @@ impl Fallback {
         match self {
             Fallback::NoFall => "no_fall",
             Fallback::NoFreePod => "no_free_pod",
+            Fallback::NoGround => "no_ground",
         }
     }
 }
@@ -53,6 +59,9 @@ pub struct Falling {
     pub count: u16,
     pub zone: u8,
     pub weapon_tier: u8,
+    /// The point the pod falls to and the squad is placed around
+    /// (`Command::DropSquadAt`); none for a fall to the zone.
+    pub at: Option<Spot>,
     /// The tick the fall began.
     pub started: u32,
     /// The landing has been logged as a `PlaceSquad`.
@@ -149,6 +158,36 @@ impl SquadPods {
             path: vec![fall.top, fall.ground],
             ticks: FALL_TICKS,
         })
+    }
+
+    /// Begin a squad's fall to a point at `tick`: the first free pod of
+    /// `pool` is the squad's, and the answer is its datum. The caller flies
+    /// it once the ground under the point is known (`Game::fall_at`).
+    /// `None` when no pod is free, counted as a fallback.
+    pub fn start_at(&mut self, pool: &[Option<u32>], kind: Kind, tick: u32, squad: Falling) -> Option<u32> {
+        let free = self
+            .range(kind)
+            .find(|&i| self.slots[i] == Slot::Free && pool.get(i).is_some_and(Option::is_some));
+        let Some(i) = free else {
+            self.fell_back(Fallback::NoFreePod);
+            return None;
+        };
+        self.slots[i] = Slot::Falling(Falling { started: tick, landed: false, ..squad });
+        self.counts.drops += 1;
+        pool[i]
+    }
+
+    /// The fall of `squad_slot`'s pod never began (no ground under its
+    /// point): the pod is free again, the drop is taken back and counted
+    /// as [`Fallback::NoGround`]. No landing is placed.
+    pub fn refused(&mut self, squad_slot: u8) {
+        for slot in &mut self.slots {
+            if matches!(slot, Slot::Falling(f) if f.slot == squad_slot && !f.landed) {
+                *slot = Slot::Free;
+                self.counts.drops = self.counts.drops.saturating_sub(1);
+                *self.counts.fallbacks.entry(Fallback::NoGround).or_default() += 1;
+            }
+        }
     }
 
     /// The squads whose fall is over by `tick` and whose landing is not yet

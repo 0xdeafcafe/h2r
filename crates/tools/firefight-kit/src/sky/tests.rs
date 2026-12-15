@@ -103,3 +103,57 @@ fn a_shader_named_sky_is_a_sky_material() {
     ];
     assert_eq!(sky_materials(names), [1, 3, 4]);
 }
+
+/// The object names in `fields`' names block, and where each one's
+/// placement stands.
+fn parked(fields: &[(usize, u32, Block)]) -> Vec<(String, V3)> {
+    fn block(fields: &[(usize, u32, Block)], at: usize) -> &[u8] {
+        &fields.iter().find(|f| f.0 == at).expect("a block").2.bytes
+    }
+    let (placements_at, _, stride) = tags::object::OBJECT_TYPES[1].placement.unwrap();
+    let names = block(fields, OBJECT_NAMES as usize);
+    let placements = block(fields, usize::from(placements_at));
+    names
+        .chunks(OBJECT_NAME)
+        .map(|n| {
+            let text = String::from_utf8_lossy(&n[..n.iter().position(|b| *b == 0).unwrap_or(32)]).into_owned();
+            let at = usize::from(u16::from_le_bytes([n[0x22], n[0x23]])) * usize::from(stride) + 8;
+            let f = |o: usize| f32::from_le_bytes(placements[at + o..at + o + 4].try_into().unwrap());
+            (text, [f(0), f(4), f(8)])
+        })
+        .collect()
+}
+
+#[test]
+fn an_open_kit_parks_the_squad_pods_over_its_park_with_no_zone_fall() {
+    let base = crate::testkit::court();
+    let mut map = Map::from_reader(std::io::Cursor::new(&base[..])).unwrap();
+    // Any tag stands in for the pod: the pools only name it.
+    let pod = map.tag(r"objects\weapons\rifle\plasma_rifle\plasma_rifle").unwrap().id;
+    let park = Fall { top: [14.0, 14.0, 40.0], ground: [14.0, 14.0, 0.0] };
+    let start = Fall { top: [3.0, 13.0, 40.0], ground: [3.0, 13.0, 0.0] };
+
+    // The park alone: the squad pools wait at its top, and no point set
+    // is made, so the scripting data is left as it is.
+    let alone = Falls { zones: Vec::new(), starts: vec![None; 3], park: Some(park) };
+    let mut fields = Vec::new();
+    author(&mut map, pod, None, &alone, 0, &mut fields, Vec::new()).unwrap().expect("authored");
+    let pods = parked(&fields);
+    assert_eq!(pods.len(), SQUAD_PODS);
+    for (n, (name, at)) in pods.iter().enumerate() {
+        assert_eq!(*name, format!("{POD_PREFIX}{n:02}"));
+        assert_eq!(*at, park.top);
+    }
+    assert!(fields.iter().all(|f| f.0 != layout::SCRIPTING_DATA.0));
+
+    // With a start under open sky: the player pool and its fall too.
+    let with_start = Falls { starts: vec![Some(start), None, None], ..alone };
+    let mut fields = Vec::new();
+    author(&mut map, pod, None, &with_start, 0, &mut fields, Vec::new()).unwrap().expect("authored");
+    let pods = parked(&fields);
+    assert_eq!(pods.len(), SQUAD_PODS + PLAYER_PODS);
+    assert!(pods[..SQUAD_PODS].iter().all(|(n, at)| n.starts_with(POD_PREFIX) && *at == park.top));
+    assert!(pods[SQUAD_PODS..].iter().all(|(n, at)| n.starts_with(PLAYER_POD_PREFIX) && *at == start.top));
+    let (_, count, _) = fields.iter().find(|f| f.0 == layout::SCRIPTING_DATA.0).expect("the point sets");
+    assert_eq!(*count, 1);
+}

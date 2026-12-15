@@ -30,7 +30,7 @@ impl Layout {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{BED, LIGHT};
+    use super::super::BED;
     use super::*;
     use crate::director::live::place::{Approach, Design, MAX_INDEX, Side};
 
@@ -119,6 +119,12 @@ mod tests {
                 let [x, y, z] = point(0.5);
                 let floor = layout.ground_height(u + 2., y - 1.).min(z);
                 assert!(occupied(&kit, [x, y - 1., floor - 1.], 0., 0.));
+                // The plinth still bites into the back wall where the
+                // facing is lost. Above it the step behind the rib is open.
+                if start == 36 {
+                    assert!(contacts(&kit, [x, y + 0.75, z + 1.], 0., 0.) >= 2);
+                    assert!(!occupied(&kit, [x, y + 1.4, z + 3.], 0., 0.));
+                }
                 // At the skylight only the two short returns carry roof.
                 for t in [0.0625, 0.9375] {
                     let [x, y, z] = point(t);
@@ -149,13 +155,7 @@ mod tests {
                 assert_eq!(shade(42.), v >= 85);
                 assert!(!shade(34.));
                 assert!(!shaded(&kit, layout.fork_roads(44.)[1]));
-                let seams = kit
-                    .items
-                    .iter()
-                    .filter(|i| i.id.starts_with("test.fold."))
-                    .flat_map(|i| &i.hulls)
-                    .filter(|h| h.faces.iter().any(|f| f.material == LIGHT));
-                assert!(seams.count() <= usize::from(v >= 85));
+                super::super::assert_inert(kit.items.iter().flat_map(|i| &i.hulls));
             }
         }
     }
@@ -184,13 +184,6 @@ mod tests {
                     for u in 28..=48 {
                         assert!(!shaded(&kit, [layout.x + u as f32, y, eye + 10.]));
                     }
-                    let contacts = kit
-                        .items
-                        .iter()
-                        .filter(|i| i.id.starts_with("test.cleft:"))
-                        .flat_map(|i| &i.hulls)
-                        .filter(|h| h.faces.iter().any(|f| f.material == LIGHT));
-                    assert_eq!(contacts.count(), 6);
                     for item in &kit.items {
                         for h in &item.hulls {
                             for (f, &[a, b, c, d]) in h.faces.iter().zip(&h.planes) {
