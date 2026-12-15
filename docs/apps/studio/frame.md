@@ -1,4 +1,4 @@
-| Path | The tags' folders as a collapsible tree with a count on each (`ui/tag_tree.rs`). Words keep only the matching tags: every folder on a match's path opens and a folder with no match is gone. One shut under the words opens again when they change, and clearing them gives back the folders open before (`tag_tree::Folds`).# The frame: Content, Chain, Bench
+# The frame: Content, Chain, Bench
 
 Studio opens on [Get Started](home.md#get-started) at every ordinary launch: **Open level**, **New scenario** and the recent levels, with **Continue** for the last session, then **Devices**, **Packages**, **Game content**, **Tag library** and **Disc and maps**.
 
@@ -165,11 +165,11 @@ strip the first time its link is in front, from any open
 (`App::sync_pages`), and keeps the link it was left on. Its tab brings that
 link back; a middle-click or **Close page** takes it off the strip. None
 draws in the dock, whose Bench can be hidden: the Engine pages, Devices,
-Imports and Pose draw their own page, the others the full-width Bench.
+Imports, Pose and Extract draw their own page, the others the full-width Bench.
 
 **Opening a page.** Every page opens one way, by its key
-(`App::open_page`, run as `Action::OpenPage`): the Content, Engine and Tools menu
-rows, the bar's **Devices**, the strip and `shell.open {page}`. There is one
+(`App::open_page`, run as `Action::OpenPage`): the Content, Engine and
+Tools menu rows, the bar's **Devices**, the strip and `shell.open {page}`. There is one
 of each page; opening one that is open brings it forward.
 
 | Menu row | Key | With nothing to show |
@@ -180,6 +180,7 @@ of each page; opening one that is open brings it forward.
 | Devices (the bar) | `devices` | no device: the Devices panel says what is missing |
 | Content > Imports... | `imports` | no disc folder or store: its list says the folder and the store hold no maps |
 | Tools > Pose | `pose` | no map, or no character yet: the page says which and offers **Choose character...** (`ui::pose_page`) |
+| Tools > Extract | `extract` | no map in front: the list says there is nothing to extract |
 | Content > Tag library | `tags` | the Tags home, indexing or empty |
 | Content > Strings, Fonts, Captures | `strings`, `fonts`, `films` | their own empty states |
 | Content > Skulls, Campaigns, Playlists; the command bar's Rules script editor | `skulls`, `campaigns`, `playlists`, `rules` | the tab opens empty and stays until it is closed |
@@ -722,7 +723,7 @@ row of it.
 | Type, narrowed | Words, a chip or Find uses list every group with a match, in name order. Words open every group with a match; one shut under them opens again when the words change. A lone group opens |
 | Group | Folded until opened. Its header has the chevron in its own glyph column, the toned-down type glyph, the plural name, the faint count and, at the right, the group's total size. A group the registry and kinds don't name is called by its file kind in words (**Planar fog**), never its raw code (`group_title`). Its rows are in by one glyph column: their names stand under the group's name and their sizes in the column of its total. The type shows in the header only |
 | Mixed rows | A row of **Recent**, **Edited** or **This level** has its type glyph in the groups' glyph column, so every name in the list starts at one edge |
-| Path | The tags' folders as a collapsible tree with a count on each (`ui/tag_tree.rs`). A filter opens every folder with a match; one closed under a filter opens again when the words change. A newly active tag has its folders opened and is scrolled to; **Reveal current** does it again |
+| Path | The tags' folders as a collapsible tree with a count on each (`ui/tag_tree.rs`). Words keep only the matching tags: every folder on a match's path opens and a folder with no match is gone. One shut under the words opens again when they change, and clearing them gives back the folders open before (`tag_tree::Folds`).
 | Related | **Uses** and **Used by** of the anchor, direct references only, each with the field that holds it (`map_tags::neighbors::related`) |
 | Similar | Up to 100 tags of the anchor's type that share name words, folders or dependencies, best first, each with why (`neighbors::similar`). Never the anchor. A word or dependency held by most of the type is not counted |
 | Anchor | The tag Related and Similar list. Coming from Type or Path it is the active tag (in front, else on the chain, else the one being edited, else last clicked). It stays while neighbours are opened; **Centre on** the active tag, or **Show Related/Similar to this** on a row's menu, moves it |

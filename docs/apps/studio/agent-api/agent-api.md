@@ -675,6 +675,33 @@ Moved to [agent-api-workspace.md](agent-api-workspace.md#sound-edits).
 
 Moved to [agent-api-workspace.md](agent-api-workspace.md#pictures-into-a-package).
 
+### Extract
+
+The Extract page as two calls (`crates/apps/studio/src/api/extract.rs`;
+[extract.md](../extract.md)). Both work on the map in front: the open
+level, or the map the Tags tool browses.
+
+| Method | Params | Result |
+|---|---|---|
+| `extract.plan` | `{tags?, query?, kinds?, out?, options?}` | `{out, options, items: [{tag, kind, files, notes}], skipped: [{tag, why}], files}`. Writes nothing |
+| `extract.run` | `extract.plan`'s, and `wait?` (default `true`) | `{out, written: [{tag, kind, files, notes, error}], skipped, files, failed}`: every file is on disk before the answer. `wait: false` starts the window's run instead (a tag a frame, progress in the footer's activity) and answers `{out, started}`; `REFUSED` while a run is under way |
+
+- **Picking.** `tags` lists names as the Tags tool writes them
+  (`snd!:objects\weapons\rifle\fire`), bare paths or ids. Without
+  `tags`, `query` (words of the path; a folder is its words) and
+  `kinds` (`sound`, `model`, `bitmap`, `strings`, `scenario`) filter
+  every tag Extract writes. A tag of another group is in `skipped`, with
+  why.
+- **`out`.** A folder; the default is `<data>/extract/<map>`. Each tag
+  writes under its own path there (`objects/weapons/rifle/rifle.glb`).
+- **`options`.** The keys are in [extract.md](../extract.md#interfaces). An
+  unknown key or word is `INVALID_PARAMS`, naming the keys.
+
+```sh
+h2 studio extract.plan '{"kinds":["model"],"query":"warthog"}'
+h2 studio extract.run '{"tags":["bipd:objects\\characters\\masterchief\\masterchief"],"options":{"animations":["combat:rifle:idle"],"obj":true}}'
+```
+
 ### Errors
 
 Moved to [agent-api-workspace.md](agent-api-workspace.md#errors).

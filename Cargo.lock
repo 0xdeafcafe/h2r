@@ -10990,6 +10990,7 @@ dependencies = [
  "campaign-evolved-tags",
  "campaign-evolved-view",
  "cmd-import",
+ "cmd-live",
  "content",
  "content-hash",
  "content-kit",

@@ -183,7 +183,7 @@ pub(super) fn draw(
             ui.same_line();
             catalogue_menu(ui, app, actions, Menu::Engine, "The game's interface and the running game");
             ui.same_line();
-            catalogue_menu(ui, app, actions, Menu::Tools, "Workbenches of their own: pose a character");
+            catalogue_menu(ui, app, actions, Menu::Tools, "Pose a character; take content out of your maps as files");
             ui.same_line();
             // A launcher at rest like Content and Engine beside it: the open
             // Devices page is marked once, by its tab in the strip.
