@@ -128,7 +128,15 @@ pub enum Value {
     Euler2([f32; 2]),
     Euler3([f32; 3]),
     Bounds([f32; 2]),
+    /// The four signed coordinates of an integer rectangle in stored order.
+    Rectangle2([i16; 4]),
     Color(u32),
+    /// Floating-point red, green and blue components in stored order.
+    RealRgb([f32; 3]),
+    /// Floating-point alpha, red, green and blue components in stored order.
+    RealArgb([f32; 4]),
+    /// Four-character tag group in display order, preserving sentinel bytes.
+    TagGroup([u8; 4]),
     Flags(u64),
     StringId(u32),
     Str(String),

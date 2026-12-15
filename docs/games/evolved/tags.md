@@ -53,7 +53,8 @@ boundaries need no alignment.
 | `tfgt` | Field type rows of three words: name offset, inline byte size, child flag |
 | `sarg` | Field rows of three words: name offset, type index, definition parameter |
 | `2vlb` | Block rows of three words: name offset, maximum count, element struct index. The last row supplies the root block. |
-| `2vcr`, `[==]` | Resource and interop layout tables |
+| `2vcr` | Pageable resource rows of three words: name offset, a word observed as zero and struct index |
+| `[==]` | Interop layout table |
 | `4vts` | Struct rows of 28 bytes: 16-byte identifier, name offset, first field index, trailing word |
 | `tadb` | Tag data containing one root `lbgt` |
 
@@ -84,16 +85,39 @@ children directly to the containing `tsgt`.
 | String ID | `isgt` | Text bytes, with no trailing NUL |
 | Tag reference | `frgt` | Reversed group then path bytes, with an empty body for a null reference |
 | Data | `adgt` | Data bytes. The field’s first inline word holds the byte count. |
-| Pageable resource | `c\0gt` | Opaque resource payload |
+| Pageable resource | `c\0gt` or `crgt` | Empty body or inline resource record and child directory |
 
 The scenario's zero-size effect scenery data struct occupies an unnamed
 custom slot in the embedded layout. Its inline width is zero and it
 still emits an empty `tsgt`. The external definition identifies the
 slot.
 
-The tree exposes the numeric ID of a string ID field. Pageable resources,
-API interop records and unsupported scalar types come through as raw bytes.
-The dump command limits traversal depth, elements per collection and total
-output.
+The tree exposes the numeric ID of a string ID field.
+
+Floating-point colours carry three RGB or four ARGB little-endian floats
+in channel order. An integer rectangle carries four signed 16-bit
+coordinates in stored order. A scalar tag group carries four reversed
+bytes. The tree exposes those bytes in display order and preserves
+sentinel values.
+
+Zero-width custom metadata and opaque API interop records come through
+as raw fields. The dump command limits traversal depth, elements per
+collection and total output.
+
+## Pageable resources
+
+The field argument selects a resource layout in `2vcr`. A populated
+`crgt` embeds a `tdgt` chunk containing the inline record bytes, then
+the record's normal `tsgt` child directory. The decoder returns that
+record as a struct. These bytes are in the owning tag's `.ubulk`.
+
+The observed eight-byte inline slot is `ff ff ff ff 00 00 00 00` in
+both populated and empty fields. The decoder preserves empty fields
+as raw inline bytes plus the twelve-byte empty child header.
+
+All eleven E10 BSPs have empty `api resource`, `tag_resources` and
+`cache_file_resources` fields. The E10 generated map packages import
+separate Unreal environment meshes. Their bulk packages are found
+through the map's imported package names in the shared container.
 
 See [Containers](containers.md) and [E10 tag evidence](notes/2026-12-15-tag-payload-evidence.md).
