@@ -19,8 +19,14 @@ pub const REPLACED: [&points::Point; 4] = [
     &points::OBJECT_TYPE_UPDATE,
 ];
 
+/// This module's row in the typed entry registry (`crate::typed_entries`).
+pub const TYPED: crate::typed_entries::TypedEntries = crate::typed_entries::TypedEntries {
+    entries: &[(LABEL, &REPLACED)],
+    calls: &[GUEST_CALLS],
+    install,
+};
+
 pub(crate) fn install(b: &mut Builder) {
-    b.calls_guest_slice(GUEST_CALLS);
     b.raw().implement_async(&points::OBJECTS_PRE_PHYSICS, LABEL, |cx| -> EntryFuture { Box::pin(pre_entry(cx)) }).replaces_guest();
     b.raw().implement_async(&points::OBJECTS_POST_PHYSICS, LABEL, |cx| -> EntryFuture { Box::pin(post_entry(cx)) }).replaces_guest();
     b.raw().implement_async(&points::OBJECTS_FINALIZE, LABEL, |cx| -> EntryFuture { Box::pin(finalize_entry(cx)) }).replaces_guest();

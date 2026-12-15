@@ -20,6 +20,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use input::gamepad::State;
+pub use input::look::Turn;
 
 /// Bytes of one `XINPUT_STATE` (packet number and gamepad).
 pub const PACKET: usize = State::SIZE;
@@ -42,6 +43,14 @@ pub trait InputTap: Send {
     ) {
         self.read(handle, status, packet);
     }
+
+    /// The direct look turn the same read carries (radians, `[right, up]`;
+    /// `input::look::Turn`), called right after
+    /// [`read_with_memory`](Self::read_with_memory) for that read. A tap may
+    /// replace it as it replaces the packet: a replay with the logged turn,
+    /// a tap that answers the read itself with none. A tap that wraps
+    /// another passes it on. Default: left as it is.
+    fn look(&mut self, _handle: u32, _turn: &mut Turn) {}
 
     /// Pump the four controller ports. A film replays device arrivals and
     /// removals here, including a replacement on the same port between reads.
@@ -85,6 +94,9 @@ pub struct Read {
     pub handle: u32,
     pub status: u32,
     pub packet: [u8; PACKET],
+    /// The direct look turn the read carried, as f32 bits
+    /// (`input::look::turn_bits`); `[0, 0]` is none.
+    pub look: [u32; 2],
 }
 
 /// Every read of a run, in order.
@@ -97,7 +109,9 @@ pub struct InputLog {
 pub const HEADER: &str = "# h2 input log v1";
 
 impl InputLog {
-    /// `read <n> tick=<t|-> handle=<hex> status=<n> packet=<44 hex>` per read.
+    /// `read <n> tick=<t|-> handle=<hex> status=<n> packet=<44 hex>` per
+    /// read, then ` look=<8 hex><8 hex>` (the turn's two f32 bit patterns)
+    /// when the read carried a direct look turn.
     pub fn to_text(&self) -> String {
         use std::fmt::Write as _;
         let mut s = format!("{HEADER}\n");
@@ -110,6 +124,9 @@ impl InputLog {
             );
             for b in r.packet {
                 let _ = write!(s, "{b:02x}");
+            }
+            if r.look != [0, 0] {
+                let _ = write!(s, " look={:08x}{:08x}", r.look[0], r.look[1]);
             }
             s.push('\n');
         }
@@ -161,11 +178,26 @@ impl InputLog {
             for (i, b) in packet.iter_mut().enumerate() {
                 *b = u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).map_err(|_| bad("packet"))?;
             }
+            let look = match words.next() {
+                None => [0, 0],
+                Some(w) => {
+                    let hex = w.strip_prefix("look=").ok_or_else(|| bad("look"))?;
+                    if hex.len() != 16 || !hex.is_ascii() {
+                        return Err(bad("look length"));
+                    }
+                    let word = |at: usize| u32::from_str_radix(&hex[at..at + 8], 16).map_err(|_| bad("look"));
+                    [word(0)?, word(8)?]
+                }
+            };
+            if words.next().is_some() {
+                return Err(bad("words after the read"));
+            }
             reads.push(Read {
                 tick,
                 handle,
                 status,
                 packet,
+                look,
             });
         }
         Ok(InputLog { reads })
@@ -222,8 +254,19 @@ impl InputTap for Recorder {
             handle,
             status: *status,
             packet: *packet,
+            look: [0, 0],
         });
         self.buffer_bytes.set((log.reads.capacity() * size_of::<Read>()) as u64);
+    }
+
+    /// Logs the turn with the read just logged.
+    fn look(&mut self, handle: u32, turn: &mut Turn) {
+        let mut log = self.log.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(last) = log.reads.last_mut()
+            && last.handle == handle
+        {
+            last.look = input::look::turn_bits(*turn);
+        }
     }
 
     fn cursor(&self) -> Option<u64> {
@@ -266,6 +309,8 @@ pub struct Replayer {
     log: InputLog,
     next: usize,
     stats: Arc<Mutex<ReplayStats>>,
+    /// The last read was answered from the log (its turn is the log's too).
+    answered: bool,
 }
 
 impl Replayer {
@@ -277,6 +322,7 @@ impl Replayer {
                 log,
                 next: 0,
                 stats: Arc::clone(&stats),
+                answered: false,
             },
             stats,
         )
@@ -299,15 +345,27 @@ impl InputTap for Replayer {
         let mut stats = self.stats.lock().unwrap_or_else(|e| e.into_inner());
         let Some(r) = self.log.reads.get(self.next) else {
             stats.past_end += 1;
+            self.answered = false;
             return;
         };
         self.next += 1;
+        self.answered = true;
         stats.replayed += 1;
         if r.handle != handle {
             stats.handle_mismatches += 1;
         }
         *status = r.status;
         *packet = r.packet;
+    }
+
+    /// The logged turn of the read just answered; a read past the end
+    /// keeps its live turn, as it keeps its live packet.
+    fn look(&mut self, _handle: u32, turn: &mut Turn) {
+        if self.answered
+            && let Some(r) = self.next.checked_sub(1).and_then(|i| self.log.reads.get(i))
+        {
+            *turn = input::look::turn_from_bits(r.look);
+        }
     }
 
     fn cursor(&self) -> Option<u64> {
@@ -349,18 +407,25 @@ mod tests {
                     handle: 0x5800_0000,
                     status: 0,
                     packet: packet(1),
+                    look: input::look::turn_bits([0.0123, -0.5]),
                 },
                 Read {
                     tick: None,
                     handle: 0x5800_0004,
                     status: 1167,
                     packet: packet(200),
+                    look: [0, 0],
                 },
             ],
         };
-        assert_eq!(InputLog::parse(&log.to_text()).unwrap(), log);
+        let text = log.to_text();
+        assert_eq!(text.matches(" look=").count(), 1, "only a read with a turn names one");
+        assert_eq!(InputLog::parse(&text).unwrap(), log);
         assert!(InputLog::parse("read 0").is_err());
         let one = |l: &str| InputLog::parse(&format!("{HEADER}\n{l}"));
+        let zeros = "00".repeat(PACKET);
+        assert!(one(&format!("read 0 tick=- handle=0 status=0 packet={zeros} look=0011")).is_err(), "look length");
+        assert!(one(&format!("read 0 tick=- handle=0 status=0 packet={zeros} spin=0")).is_err());
         assert!(
             one("read 1 tick=- handle=0 status=0 packet=00").is_err(),
             "order"
@@ -410,6 +475,31 @@ mod tests {
                 handle_mismatches: 1
             }
         );
+    }
+
+    #[test]
+    fn a_reads_look_turn_is_logged_and_replayed_bit_for_bit() {
+        let turns: [Turn; 3] = [[0.002_094_4, -0.000_7], [0.0; 2], [-1.5e-6, 0.25]];
+        let (mut rec, log) = Recorder::new();
+        for (i, t) in turns.iter().enumerate() {
+            let (mut status, mut p, mut look) = (0, packet(i as u8), *t);
+            rec.read(7, &mut status, &mut p);
+            rec.look(7, &mut look);
+            assert_eq!(look, *t, "recording leaves the turn as it is");
+        }
+        let log = log.lock().unwrap().clone();
+        let log = InputLog::parse(&log.to_text()).unwrap();
+        let (mut play, _) = Replayer::new(log);
+        for t in turns {
+            let (mut status, mut p, mut look) = (0, packet(99), [9.0, 9.0]);
+            play.read(7, &mut status, &mut p);
+            play.look(7, &mut look);
+            assert_eq!(look.map(f32::to_bits), t.map(f32::to_bits), "the live turn is replaced");
+        }
+        let (mut status, mut p, mut look) = (0, packet(99), [0.5, 0.0]);
+        play.read(7, &mut status, &mut p);
+        play.look(7, &mut look);
+        assert_eq!(look, [0.5, 0.0], "past the end: the live turn");
     }
 
     #[test]

@@ -107,7 +107,7 @@ fn saved(src: &[u8], p: &Patches) -> Vec<u8> {
 fn the_listing_names_the_bsp_with_its_counts() {
     let src = map_bytes(2);
     let cube = fixture::collision_cube();
-    let all = crate::list(&mut open(&src));
+    let all = crate::list(&mut open(&src), &mut NoRaw);
     let c = all.iter().find(|t| t.target == target()).expect("listed");
     assert_eq!(
         (c.vertices, c.triangles, c.parts, c.local),

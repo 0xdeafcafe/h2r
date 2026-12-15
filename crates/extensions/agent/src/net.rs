@@ -23,8 +23,6 @@ const SIM_MODE: u32 = 0x8;
 /// Object body `+0xd4`: the replication entity index, -1 without one
 /// (docs/live/actor-net/notes/ai-networking.md, "An object's entity").
 const BODY_ENTITY: u32 = 0xd4;
-/// The objects pool's size.
-const MAX_OBJECTS: i32 = 2048;
 
 /// The replication event types in the engine's order; the names are ours
 /// (docs/live/actor-net/notes/ai-networking.md).
@@ -182,7 +180,7 @@ fn objects(m: &dyn GuestMemory) -> Result<BTreeMap<&'static str, KindCount>, Mem
     let Some(pool) = Datums::<Header>::from_global(m, guest_layout::points::OBJECTS.base)? else {
         return Ok(kinds);
     };
-    for (_, header) in pool.live(m, MAX_OBJECTS)? {
+    for (_, header) in pool.live_all(m)? {
         let body = header.body(m)?;
         if body == 0 {
             continue;

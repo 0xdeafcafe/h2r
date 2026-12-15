@@ -68,7 +68,7 @@ fn source(m: &mut dyn GuestMemory, p: &RenderPickParams) -> Result<RenderPick, S
     let wanted = p.transparents.then(|| {
         // The parts the frame draws in the layers the world pass does not
         // own, besides the world's own transparents (layer 15).
-        let extra: Vec<(Owner, u8)> = layers
+        let extra: Vec<(Owner, u32)> = layers
             .iter()
             .filter(|l| !OPAQUE_LAYERS.contains(&l.layer))
             .map(|l| (l.owner, l.part))
@@ -161,7 +161,7 @@ fn layer_parts(scene: &FrameScene, index: usize) -> Vec<LayerPart> {
             out.push(LayerPart {
                 layer: pass.layer,
                 owner,
-                part: item.key.part,
+                part: u32::from(item.key.part),
                 shader: item.key.shader & 0xffff,
             });
         }
@@ -174,7 +174,7 @@ fn layer_parts(scene: &FrameScene, index: usize) -> Vec<LayerPart> {
 pub struct LayerPart {
     pub layer: u8,
     pub owner: Owner,
-    pub part: u8,
+    pub part: u32,
     /// The item's shader, by tag index.
     pub shader: u32,
 }
@@ -299,7 +299,7 @@ pub fn assemble(
                     Owner::Cluster(c) => (u16::try_from(c).ok(), None),
                     Owner::Instance(i) => (None, u16::try_from(i).ok()),
                 };
-                let mut parts: Vec<(u8, u8)> = h.same_material.clone();
+                let mut parts: Vec<(u8, u32)> = h.same_material.clone();
                 parts.extend(
                     layers
                         .iter()

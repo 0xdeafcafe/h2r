@@ -103,6 +103,7 @@ dependencies = [
  "hs",
  "image",
  "input",
+ "level-geo",
  "libc",
  "live-proto",
  "live-telemetry",
@@ -115,6 +116,7 @@ dependencies = [
  "serde",
  "serde_json",
  "settings",
+ "sim-ai",
  "sim-bench",
  "sim-bridge",
  "sim-collision",
@@ -1751,6 +1753,7 @@ dependencies = [
  "hs",
  "input",
  "kernel",
+ "level-geo",
  "level-packs",
  "level-store",
  "light-bake",
@@ -3111,6 +3114,7 @@ dependencies = [
  "host-dirs",
  "hs",
  "ir",
+ "level-geo",
  "lift",
  "lifted",
  "logging",
@@ -3811,6 +3815,7 @@ dependencies = [
  "shaders",
  "sim-bench",
  "sim-bridge",
+ "sim-collision-bridge",
  "sim-objects",
  "sim-sound",
  "sim-world",
@@ -4155,6 +4160,7 @@ dependencies = [
  "collision-build",
  "editor-core",
  "h1-convert",
+ "level-geo",
  "map",
  "mesh-edit",
  "mopp",
@@ -4777,6 +4783,7 @@ dependencies = [
  "forge-doc",
  "hs",
  "hud-kit",
+ "level-geo",
  "lsp-server",
  "lsp-types",
  "map",
@@ -4811,6 +4818,7 @@ dependencies = [
  "assets",
  "font",
  "infinitier_bik_decoder",
+ "level-geo",
  "map",
  "serde",
  "serde_json",
@@ -6074,6 +6082,7 @@ dependencies = [
 name = "level-geo"
 version = "0.1.0"
 dependencies = [
+ "map",
  "tag-defs-data",
  "tags",
 ]
@@ -9500,6 +9509,7 @@ dependencies = [
  "frame-scene",
  "game-markers",
  "gfx",
+ "level-geo",
  "level-light",
  "map",
  "mopp",
@@ -9532,11 +9542,13 @@ dependencies = [
  "guest-layout",
  "hud-kit-core",
  "ir",
+ "level-geo",
  "lift",
  "lifted",
  "logging",
  "map",
  "sim-core",
+ "sim-effects",
  "sim-objects",
  "sim-state",
  "sim-tags",
@@ -10099,7 +10111,9 @@ name = "sim-effects"
 version = "0.1.0"
 dependencies = [
  "guest-layout",
+ "level-geo",
  "logging",
+ "sim-core",
  "sim-objects",
  "sim-world",
  "simd",
@@ -10136,6 +10150,7 @@ version = "0.1.0"
 dependencies = [
  "guest-layout",
  "logging",
+ "map",
  "sim-collision",
  "sim-core",
  "sim-tags",
@@ -10797,6 +10812,7 @@ dependencies = [
  "collision-build",
  "content",
  "content-kit",
+ "level-geo",
  "map",
  "mesh-edit",
  "png 0.18.1",
@@ -13744,12 +13760,15 @@ version = "0.1.0"
 name = "xtask"
 version = "0.1.0"
 dependencies = [
+ "analyze",
  "anyhow",
  "host-dirs",
+ "iced-x86",
  "regex",
  "serde",
  "serde_json",
  "toml 0.9.12+spec-1.1.0",
+ "xbe",
 ]
 
 [[package]]

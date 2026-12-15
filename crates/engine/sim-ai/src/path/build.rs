@@ -32,7 +32,8 @@ use sim_core::det;
 use super::gm::{actor_at, r16, r32, rf, rv3, w8, w32};
 use crate::actor_helpers::f1e4a50;
 use crate::cx::AiCx;
-use crate::entry::{Entry, Port};
+use super::state::{self as st, NONE};
+use crate::entry::{Args, Entry, Port, Reg, Ret, RetKind, Sig};
 use crate::fp;
 use crate::x::path as xp;
 use crate::x::path_build as xb;
@@ -59,8 +60,17 @@ pub const PORTS: &[Port] = &[
     (0x270640, "path::build::f270640"),
 ];
 
-/// Functions of this module called from outside the AI.
-pub const ENTRIES: &[Entry] = &[];
+/// Functions of this module called from outside the AI: `270640` reads the path state's records
+/// ([`super::state`]), which only the ports hold past retail's limits.
+pub const ENTRIES: &[Entry] =
+    &[Entry::new(0x270640, Sig::new(&[Reg::Eax], 4, RetKind::Al), thunk_270640).replaces_guest().reads_no_tags()];
+
+fn thunk_270640<'a>(
+    cx: &'a mut AiCx<'_>,
+    a: &'a Args,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = Ret> + Send + 'a>> {
+    Box::pin(async move { Ret::al(f270640(cx, a.eax(), a.stack(0), a.stack(1), a.stack(2), a.stack(3)).await) })
+}
 
 /// `[0x4e034c]`: the globals whose table of per-kind numbers the tests read.
 const TABLE_AT: u32 = 0x004e_034c;
@@ -671,37 +681,34 @@ pub fn f270600(cx: &mut AiCx<'_>, set: u32, key: u32) -> bool {
     false
 }
 
-/// A record of the path state: `state + 0xb0 + index * 0x44`.
-fn record_at(state: u32, index: i16) -> u32 {
-    state.wrapping_add(0xb0).wrapping_add((i32::from(index) * 0x44) as u32)
-}
-
 /// `270640` (`eax` the path state; stack: a located point (a vector and its sector word at `+0xc`), a sector word, a byte
-/// out, a four-word out): from the state's record for the sector (`272700`), walks the records along their `next` words
-/// while they are in the point's sector and the trace to each record's point (`26c4e0`, from the point) goes through. The
-/// byte is 1 and the out is the state's start (`+0x14`) when the walk reached the end of the list; otherwise the byte is 0
-/// and the out is the last record walked to (`+0x18`). `al` is whether the state had a record for the sector.
+/// out, a four-word out; `ret 0x10`): from the state's record for the sector (`272700`), walks the records along their
+/// `+2` links while they are in the point's sector and the trace to each record's point (`26c4e0`, from the point)
+/// goes through. The byte is 1 and the out is the state's start (`+0x14`) when the walk reached the end of the list;
+/// otherwise the byte is 0 and the out is the last record walked to (`+0x18`). `al` is whether the state had a record for
+/// the sector. An entry that replaces the guest's body: its lifted caller is `1adff0`.
 pub async fn f270640(cx: &mut AiCx<'_>, state: u32, point: u32, sector: u32, reached_to: u32, out: u32) -> bool {
-    let index = xp::f272700(cx, state, sector).await;
-    if index == 0xffff {
+    let index = st::find(cx, state, sector);
+    if index == NONE {
         return false;
     }
-    let mut last = record_at(state, index as i16);
-    let mut next = r16(cx, last + 2);
-    while next != 0xffff {
-        let record = record_at(state, next as i16);
-        if r16(cx, point + 0xc) != r16(cx, record + 0x24) {
+    let mut last = index;
+    let mut next = st::parent(cx, state, last);
+    while next != NONE {
+        if r16(cx, point + 0xc) != st::r16_of(cx, state, next, 0x24) {
             break;
         }
-        let tag = r32(cx, record + 8);
+        let tag = st::r32_of(cx, state, next, 8);
         let world = r32(cx, state + 0x8c);
-        if xb::f26c4e0_at(cx, point, record + 0x18, world, sector, tag, 0).await {
+        // `26c4e0` reads the record's point through its address.
+        let to = st::stage(cx, state, next, 0) + 0x18;
+        if xb::f26c4e0_at(cx, point, to, world, sector, tag, 0).await {
             break;
         }
-        last = record;
-        next = r16(cx, record + 2);
+        last = next;
+        next = st::parent(cx, state, next);
     }
-    if r16(cx, last + 2) == 0xffff {
+    if st::parent(cx, state, last) == NONE {
         w8(cx, reached_to, 1);
         for i in 0..4 {
             let v = r32(cx, state + 0x14 + 4 * i);
@@ -710,7 +717,7 @@ pub async fn f270640(cx: &mut AiCx<'_>, state: u32, point: u32, sector: u32, rea
     } else {
         w8(cx, reached_to, 0);
         for i in 0..4 {
-            let v = r32(cx, last + 0x18 + 4 * i);
+            let v = st::r32_of(cx, state, last, 0x18 + 4 * i);
             w32(cx, out + 4 * i, v);
         }
     }

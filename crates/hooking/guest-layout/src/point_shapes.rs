@@ -105,6 +105,8 @@ pub static DECLARED: &[(&Point, &[Check])] = &[
     (&points::SIM_EVENT_GENERATE, &[]),
     (&points::GAME_SETUP_EVENT, &[]),
     (&points::WEAPON_UPDATE, &[]),
+    // `272020`'s jump table (0x2726e4..0x272700, seven entries) comes right before.
+    (&points::AI_PATH_RECORD_AT, &[]),
     // 0xd50e0..0xd50d8, 0x211773..0x21179e and 0x35875..0x35881 are the
     // last entries of the previous functions' jump tables.
     (&points::DAMAGE_BLOCK_ELEMENT, &[]),

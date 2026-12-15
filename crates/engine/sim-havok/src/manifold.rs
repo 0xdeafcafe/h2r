@@ -333,6 +333,30 @@ pub enum Added {
     Cut { count: u32 },
 }
 
+impl Added {
+    /// eax at the return: the moved slot, the manager's refusal, or the
+    /// count.
+    pub fn eax(self) -> u32 {
+        match self {
+            Self::Moved { slot, .. } => slot,
+            Self::Refused { eax } => eax,
+            Self::Taken { count, .. } | Self::Cut { count } => count,
+        }
+    }
+
+    /// ecx and edx at the return where the call sets them itself (moved,
+    /// taken). After a refusal or a cut they are whatever the manager's
+    /// add or [`cut`] left, which the model does not track; both callers
+    /// (`0x002eede4`, `0x002fa965`) write them before they read them.
+    pub fn ecx_edx(self) -> Option<(u32, u32)> {
+        match self {
+            Self::Moved { ecx, edx, .. } => Some((ecx, edx)),
+            Self::Taken { count, id } => Some((count, id)),
+            Self::Refused { .. } | Self::Cut { .. } => None,
+        }
+    }
+}
+
 /// `|a - b|^2` over x, y and z: `subps`, `mulps`, then `y + x` and `z +
 /// that`, stored to binary32.
 fn gap2(sse: &mut Sse, a: u128, b: u128) -> u32 {
@@ -697,6 +721,7 @@ mod tests {
     struct Manager {
         added: Vec<([u32; 4], [u32; 8])>,
         removed: Vec<u32>,
+        refuse: bool,
     }
 
     impl PointCalls for Manager {
@@ -704,7 +729,7 @@ mod tests {
             assert_eq!(manager, MANAGER);
             let contact = std::array::from_fn(|i| j.get(args[3] + 4 * i as u32).unwrap());
             self.added.push((args, contact));
-            Ok(0xabcd_0009)
+            Ok(if self.refuse { 0x1234_ffff } else { 0xabcd_0009 })
         }
         fn remove(&mut self, _: &mut Journal, manager: u32, id: u32, _: u32) -> Result<(), Fallback> {
             assert_eq!(manager, MANAGER);
@@ -760,6 +785,22 @@ mod tests {
     }
 
     #[test]
+    fn a_refused_point_writes_its_slot_but_not_the_count() {
+        let h = point_heap(&[([0.0, 1.0, 0.0, 1.0], [0.0; 4], 1)], [2.0, 0.0, 0.0, 0.0]);
+        let mut j = Journal::new(&h);
+        let mut m = Manager { refuse: true, ..Manager::default() };
+        let added = add_point(&mut j, &point_args(), FPU, &mut m).unwrap();
+        // The add's eax whole, its low half `0xffff`; ecx and edx are the add's.
+        assert_eq!(added, Added::Refused { eax: 0x1234_ffff });
+        assert_eq!((added.eax(), added.ecx_edx()), (0x1234_ffff, None));
+        let w = j.finish();
+        assert!(!w.contains_key(&COUNT));
+        let slot = SLOTS + slot::BYTES;
+        assert_eq!([0, 0x0c, 0x2c].map(|o| w[&(slot + o)]), [f(2.0), f(0.25), f(0.3)]);
+        assert_eq!(Added::Taken { count: 2, id: 7 }.ecx_edx(), Some((2, 7)));
+    }
+
+    #[test]
     fn a_fifth_point_is_cut_back_to_four() {
         let slots = [
             ([0.0, 0.0, 0.0, 1.0], [0.0; 4], 1),
@@ -772,7 +813,9 @@ mod tests {
         let mut m = Manager::default();
         // Marked: the new point (farthest from slot 0), slot 0 (from it),
         // slot 1 (the first widest), slot 2 (farthest from slot 1).
-        assert_eq!(add_point(&mut j, &point_args(), FPU, &mut m), Ok(Added::Cut { count: 4 }));
+        let added = add_point(&mut j, &point_args(), FPU, &mut m);
+        assert_eq!(added, Ok(Added::Cut { count: 4 }));
+        assert_eq!(added.map(|a| (a.eax(), a.ecx_edx())), Ok((4, None)));
         assert_eq!(m.removed, [4]);
         let w = j.finish();
         assert_eq!(w[&COUNT], 4);

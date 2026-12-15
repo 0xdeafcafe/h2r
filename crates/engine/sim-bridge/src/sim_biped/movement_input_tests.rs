@@ -1,6 +1,9 @@
 //! `dc5c0` ([`sim_objects::biped::movement_input`]) against the lifted body
 //! on one memory (`crate::lifted_diff`; needs `H2_XBE`, else each test
-//! passes without running). `e0dc0` and `e4050` run in the lifted body.
+//! passes without running). `e0dc0` and `e4050` run in the lifted body;
+//! `dfa60` and `e59e0` run there too, and as kernels on the typed side
+//! (`e59e0` with `1cdcd0` answering 0, so it reads only the matrix's
+//! origin, which the stubs write; its own differential covers the rest).
 //! Other callees are stubs. The test compares the body, the
 //! definition, the out block and the frame's locals and each
 //! callee's registers and stack arguments. A seed fills the body, the
@@ -11,6 +14,7 @@
 use guest_layout::datum::layout::DATA;
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, Regs, Ret};
 use guest_layout::points;
+use sim_objects::biped::movement_callees::addr as mc;
 use sim_objects::biped::movement_input::{self, FRAME_BYTES, addr as a};
 
 use crate::lifted_diff::{Case, Rng, STACK, Stub, Writes, check_masked, fill, put, putf};
@@ -31,6 +35,8 @@ const VIEW: u32 = 0x0064_3c00;
 const VIEW2: u32 = 0x0064_3d00;
 const VIEW3: u32 = 0x0064_3e00;
 const CELLS: u32 = 0x0064_4000;
+const CROUCH_TABLE: u32 = 0x0064_4300;
+const CROUCH: u32 = 0x0064_4400;
 const OBJECT: u32 = 0xe200_0001;
 const OBJECT2: u32 = 0xe200_0002;
 const TAG: u32 = 0xe3e3_0009;
@@ -150,6 +156,12 @@ fn check(seed: u32, state: u8) -> bool {
     put(&mut w, CLOCK_AT + 8, rng.next());
     put(&mut w, UNITS + UNIT_INDEX * 160 + 4, rng.pick(&[0, 2]));
     put(&mut w, 0x0046_87b0, VEC);
+    // The crouch gate `dfa60`: the crouch record, the globals' element.
+    fill(&mut w, CROUCH, 0x21c * 2, &mut rng);
+    put(&mut w, BODY + 0x13c, rng.pick(&[u32::MAX, 1, 1]));
+    put(&mut w, mc::CROUCH_TABLE, CROUCH_TABLE);
+    put(&mut w, CROUCH_TABLE + 0x44, CROUCH);
+    put(&mut w, CELLS + 0x20 + 0xf4, CELLS + 0x180);
     let stubs = [
         Stub::new(a::POSITION, 0, 0, 0),
         Stub::new(a::TARGET_ROOT, 0, 0, OBJECT2),
@@ -159,9 +171,11 @@ fn check(seed: u32, state: u8) -> bool {
         Stub::new(a::SWEEP, 6, 24, rng.pick(&[0, 1])),
         Stub::new(a::SEAT_CLEARANCE, 2, 8, 0),
         Stub::new(a::SEAT_AIM, 3, 12, 0),
-        Stub { xmm0: rng.pick(&[0, 0.5f32.to_bits(), 1.0f32.to_bits()]), ..Stub::new(a::CROUCH_GATE, 0, 0, 0) },
+        Stub { xmm0: rng.pick(&[0, 0.5f32.to_bits(), 1.0f32.to_bits()]), ..Stub::new(mc::CURVE, 0, 0, 0) },
         Stub { xmm0: rng.pick(&[0, 0.5f32.to_bits(), 1.0f32.to_bits()]), ..Stub::new(a::IMPORT_FRACTION, 0, 0, 0) },
-        Stub::new(a::VECTORS, 0, 0, 0),
+        // `e59e0`'s matrix origin (`ESP` at the call less `34` plus `28`).
+        Stub { effect: Some((t - 0x10, rng.next())), second: Some((t - 0xc, rng.next())), ..Stub::new(mc::WORLD_MATRIX, 1, 4, 0) },
+        Stub { effect: Some((t - 8, rng.next())), ..Stub::new(mc::BLOCK_FRAME, 2, 8, 0) },
         Stub { xmm0: rng.pick(&[0, 0.5f32.to_bits(), 1.0f32.to_bits()]), ..Stub::new(a::NORMALIZE, 0, 0, 0) },
         Stub::new(a::REFERENCE, 0, 0, 0),
         Stub::new(a::BODY_VELOCITY, 0, 0, 0),

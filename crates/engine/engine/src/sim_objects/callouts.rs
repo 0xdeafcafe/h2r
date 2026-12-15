@@ -764,9 +764,10 @@ pub(super) const COLLECT_SITES: [u32; 4] = [0xbf38a, 0xbf449, 0xbf48a, 0xbf4b1];
 /// `ebp`, `esi`, `edi`) the done byte is `[esp+13]`, the scratch at
 /// `[esp+214]` (`2800` bytes) and the handle buffer at `[esp+14]` (`200`
 /// entries). `ebp` is the mode: from phase state `+1`/`+2` when a
-/// collection was asked (`+2` clear gives 1, else 0), else 2 when memory
-/// is short (heap `[4de2ec]` free space above `cccc`, fewer than `766`
-/// objects, and `+4` at least `32`) or 3. Each pass of the table at
+/// collection was asked (`+2` clear gives 1, else 0), else 3 when the
+/// heap's free bytes (`[4de2ec]`) or the free slots (`800` less the
+/// array's active count) are at or under `cccc` or `66`, else the end
+/// (no collection) when the state's word `+4` is below `32`, else 2. Each pass of the table at
 /// `440578` (`edi`) runs while `bf1c0` (`eax` mode, `esi` the done byte)
 /// says yes: a pass whose type bits hold the mode (and, gated, only once
 /// done) calls `pre(mode, scratch, 2800)` once and `main(mode, scratch,

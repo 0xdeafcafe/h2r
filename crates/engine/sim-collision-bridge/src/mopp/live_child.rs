@@ -6,7 +6,9 @@
 //! `0x001edd00` writes for a level surface ([`sim_havok::structure::build_live`],
 //! flag 1, owner -1), with a valid structure material row ([`material_row`]); a stale one
 //! as the empty shape [`super::ray::callbacks::level_child`] gives a rejected
-//! key. Any other key is declined, and the lifted `0x001ef950` runs.
+//! key. On a retail map any other key is declined, and the lifted
+//! `0x001ef950` runs; on a wide map every key is answered
+//! ([`super::wide_keys`]) and the lifted getter never runs.
 //!
 //! The polygon has no tail (`+0x08`, [`sim_havok::structure::LIVE_TAIL`]),
 //! where retail's has the key. Halo's cast collector `0x001822f0` (a
@@ -35,9 +37,11 @@ use runtime::{CpuAbi, GuestFault, TransferAbi};
 use sim_collision::layout;
 use sim_collision::live_faces::{self, KEY_TYPE, Lookup};
 use sim_havok::mem::{Journal, Words};
+use sim_collision::wide_level::StructureGeo;
 use sim_havok::structure::build_live;
 
 use super::ray::callbacks::empty_shape;
+use super::wide_keys;
 
 /// The word `hulls_hit` takes a live hull's material from: a half-word. Its
 /// value is the global material id [`material_row`] prefers.
@@ -118,16 +122,36 @@ pub(crate) fn write_face(
     }
 }
 
-/// `0x001ef950` at its entry. `Ok(None)` for a key that is not type 6, or
-/// one this cannot write (an unwritable buffer, a ring the builder refuses):
-/// the guest runs and answers as it does. Otherwise the shape is written,
-/// EAX is the buffer (0 for a null buffer, which gets nothing), and the call
-/// returns, popping its two stack words. Only EAX and ESP change.
+/// `0x001ef950` at its entry. On a retail map, `Ok(None)` for a key that
+/// is not type 6, or one this cannot write (an unwritable buffer, a ring
+/// the builder refuses): the guest runs and answers as it does. On a wide
+/// map every key is answered ([`wide_keys::write_child`]) and the lifted
+/// getter never runs. Otherwise the shape is written, EAX is the buffer
+/// (0 for a null buffer, which gets nothing), and the call returns,
+/// popping its two stack words. Only EAX and ESP change.
 pub fn level_child_live(
     c: &mut CpuAbi,
     g: &mut impl CollisionMemory,
 ) -> Result<Option<TransferAbi>, GuestFault> {
+    level_child_on(c, g, wide_keys::active().as_deref())
+}
+
+/// [`level_child_live`] on the map whose collidables are `wide` (none on a
+/// retail map).
+pub fn level_child_on(
+    c: &mut CpuAbi,
+    g: &mut impl CollisionMemory,
+    wide: Option<&StructureGeo>,
+) -> Result<Option<TransferAbi>, GuestFault> {
     let key = g.u32(c.esp.wrapping_add(4))?;
+    if let Some(geo) = wide {
+        let buffer = g.u32(c.esp.wrapping_add(8))?;
+        if buffer != 0 {
+            wide_keys::write_child(g, geo, key, buffer)?;
+        }
+        c.eax = buffer;
+        return Ok(Some(g.ret(c, 8)?));
+    }
     if key >> 29 != KEY_TYPE {
         return Ok(None);
     }
@@ -239,6 +263,50 @@ pub(crate) mod tests {
 
     fn words(g: &Guest, at: u32, n: u32) -> Vec<u32> {
         (0..n).map(|i| g.u32(at + 4 * i).unwrap()).collect()
+    }
+
+    /// [`level_child_on`] on a wide map whose collidables are `geo`.
+    fn call_wide(g: &mut Guest, geo: &StructureGeo, key: u32, buffer: u32) -> (CpuAbi, Option<TransferAbi>) {
+        for (k, w) in [RETURN, key, buffer].into_iter().enumerate() {
+            g.set_u32(SP + 4 * k as u32, w).unwrap();
+        }
+        let mut c = CpuAbi {
+            esp: SP,
+            eax: 0x1111,
+            ecx: 0x2222,
+            ..CpuAbi::default()
+        };
+        let t = level_child_on(&mut c, g, Some(geo)).unwrap();
+        (c, t)
+    }
+
+    #[test]
+    fn on_a_wide_map_a_type_7_key_is_answered_and_the_getter_never_runs() {
+        let geo = wide_keys::tests::level();
+        let mut g = guest();
+        let key = sim_collision::wide_level::physics::pack(0x1_0002).unwrap();
+        let (c, t) = call_wide(&mut g, &geo, key, SHAPE);
+        assert_eq!(t.unwrap().target_pc, RETURN);
+        assert_eq!((c.eax, c.esp, c.ecx), (SHAPE, SP + 12, 0x2222));
+        assert_eq!(g.u32(SHAPE).unwrap(), POLYGON_VTABLE);
+        assert_eq!((g.u32(SHAPE + 0x10).unwrap(), g.u32(SHAPE + 0x14).unwrap()), (key, 3));
+        assert_eq!(g.u32(SHAPE + 0x08).unwrap(), 0, "no tail");
+        // A null buffer gets nothing, and the call still returns.
+        let (c, t) = call_wide(&mut g, &geo, key, 0);
+        assert_eq!(t.unwrap().target_pc, RETURN);
+        assert_eq!((c.eax, c.esp), (0, SP + 12));
+        // A stale live key: the empty shape, answered here.
+        let mut g = guest();
+        let (_, t) = call_wide(&mut g, &geo, live_faces::key(0xfff0, 3), SHAPE);
+        assert!(t.is_some());
+        assert_eq!(g.u32(SHAPE).unwrap(), data::EMPTY_SHAPE);
+    }
+
+    #[test]
+    #[should_panic(expected = "type 1, on a wide map")]
+    fn on_a_wide_map_a_type_1_key_is_a_gap_and_not_the_lifted_getter() {
+        let geo = wide_keys::tests::level();
+        call_wide(&mut guest(), &geo, 1 << 29 | 3, SHAPE);
     }
 
     #[test]

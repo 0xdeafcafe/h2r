@@ -22,19 +22,23 @@
 //! components in the docs below are the sums' order, not the memory's). The distances that end in `fsqrt`
 //! (`210970`, `210ac0`) take the root on the x87 and give it as the `f32` the callers store.
 //!
-//! The path state's heap (`271e50`, `271ef0`, `271fd0`) is the open list of the route search: up to `0x3ff`
+//! The path state's heap (`271e50`, `271ef0`, `271fd0`) is the open list of the sector-graph search: up to `0x3ff`
 //! entries of a node and its key from `state + 0x110b2` (four bytes each, entry 1 the root), the count at
-//! `+0x110b0`, and in each node's record (`0x44` bytes from `+0xf0`) the entry that holds it.
+//! `+0x110b0`, and in each node's record (`0x44` bytes from `+0xf0`) the entry that holds it. These are retail's
+//! bodies over the guest block; [`super::state`] calls them at retail's limits and keeps its own list past them.
+//! `271ef0` and `271fd0` are entries that replace the guest's bodies, through [`super::state`]; their only callers,
+//! `271630` and `2713f0`, are ports, so no lifted code calls them. `271e50` is not an entry: its callers are
+//! `271630` and `271fd0`.
 //!
 //! The ports read and write the pathfinding element, the path state and the guest's own words where they are,
 //! as the path island does ([`super::gm`]); the object bodies, the references and the vocalisations are the
-//! stores'. `ENTRIES` stays empty: the callers outside the AI are hooked by lanes 2, 3 and 27.
+//! stores'.
 
 use guest_layout::Off;
 
 use super::gm::{r8, r16, r32, w16};
 use crate::cx::AiCx;
-use crate::entry::{Entry, Port};
+use crate::entry::{Args, Entry, Port, Reg, Ret, RetKind, Sig};
 use crate::fp;
 use crate::foreign;
 use crate::l2::NONE;
@@ -73,7 +77,28 @@ pub const PORTS: &[Port] = &[
 ];
 
 /// Functions of this module called from outside the AI.
-pub const ENTRIES: &[Entry] = &[];
+pub const ENTRIES: &[Entry] = &[
+    Entry::new(0x271ef0, Sig::new(&[Reg::Eax, Reg::Ecx], 0, RetKind::None), thunk_271ef0).replaces_guest().reads_no_tags(),
+    Entry::new(0x271fd0, Sig::new(&[Reg::Eax], 2, RetKind::None), thunk_271fd0).replaces_guest().reads_no_tags(),
+];
+
+type EntryFuture<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = Ret> + Send + 'a>>;
+
+/// `271ef0`'s entry: the position is `bx`, sign extended (retail's `movsx ecx, bx` of the `ecx` it was given).
+fn thunk_271ef0<'a>(cx: &'a mut AiCx<'_>, a: &'a Args) -> EntryFuture<'a> {
+    Box::pin(async move {
+        super::state::sift_down(cx, a.eax(), i32::from(a.ecx() as u16 as i16));
+        Ret::none()
+    })
+}
+
+fn thunk_271fd0<'a>(cx: &'a mut AiCx<'_>, a: &'a Args) -> EntryFuture<'a> {
+    Box::pin(async move {
+        let node = super::state::index_of_word(a.stack(0) as u16);
+        super::state::push(cx, a.eax(), node, i32::from(a.stack(1) as u16 as i16));
+        Ret::none()
+    })
+}
 
 /// `[0x4e0348]`: the structure bsp; `+0xc4` is a count and `+0xc8` the pathfinding element.
 const BSP: u32 = 0x004e_0348;

@@ -405,7 +405,7 @@ fn is_first_level(level: &u8) -> bool {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct StructureLevel {
     pub owner: Owner,
-    pub part: u8,
+    pub part: u32,
     pub level: u8,
 }
 

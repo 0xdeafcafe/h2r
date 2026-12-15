@@ -107,8 +107,14 @@ macro_rules! boxed {
     };
 }
 
+/// This module's row in the typed entry registry (`crate::typed_entries`).
+pub const TYPED: crate::typed_entries::TypedEntries = crate::typed_entries::TypedEntries {
+    entries: &[(LABEL, &REPLACED)],
+    calls: &[CALLS],
+    install,
+};
+
 pub(crate) fn install(b: &mut Builder) {
-    b.calls_guest_slice(CALLS);
     b.raw().implement_async(&points::PROJECTILE_ATTACHMENT, LABEL, boxed!(attachment)).replaces_guest();
     b.raw().implement_async(&points::PROJECTILE_ATTACHMENT_SET, LABEL, boxed!(attachment_set)).replaces_guest();
     b.raw().implement_async(&points::PROJECTILE_RAISE_STATE, LABEL, boxed!(raise_state)).replaces_guest();

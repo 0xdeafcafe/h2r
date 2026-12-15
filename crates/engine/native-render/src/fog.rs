@@ -83,7 +83,9 @@ pub fn planar_gate<M: GuestRead + ?Sized>(mem: &M) -> Option<bool> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FogItem {
     pub owner: Owner,
-    pub part: u8,
+    /// The part in its section: the low byte of the item's render
+    /// argument, widened.
+    pub part: u32,
     /// The item's shader datum's low word, the tag index.
     pub shader: u16,
     /// The implementation the layer's build binds ([`layer_implementation`]);
@@ -258,7 +260,7 @@ fn classify(
         Owner::Instance((packed >> 18) & 0x7ff)
     };
     let shader = mem.read_u32(item + 8)? as u16;
-    let fog_item = FogItem { owner, part: arg as u8, shader, implementation };
+    let fog_item = FogItem { owner, part: u32::from(arg as u8), shader, implementation };
     Some(match native(fog_item) {
         Ok(()) => Class::Native(item, mask, fog_item),
         Err(why) => Class::Kept(why),

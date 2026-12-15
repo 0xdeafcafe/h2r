@@ -136,7 +136,10 @@ fn callees() -> Vec<Callee> {
         // answer below checks the two frame-relative output pointers.
         c(0x1cd6c0, 1, &[EAX, EBX, EDI], &[(0, 0)]),
         c(0xb9dd0, 0, &[EAX], &[]),
-        c(0xe59e0, 0, &[EAX], &[]),
+        // `e59e0` runs inline on the typed side and lifted on the other;
+        // its matrix and frame test are these two, the frame pointers masked.
+        c(0xba160, 1, &[EAX], &[(0, 0)]),
+        c(0x1cdcd0, 2, &[EDI], &[(0, 0), (1, 0)]),
         c(0x1d0870, 0, &[], &[]),
         c(0x1cd510, 0, &[ECX], &[]),
     ]
@@ -185,6 +188,13 @@ fn the_movement_block_builders_match_the_lifted_ones() {
                         vector(ram, s.regs[ESI]);
                         0
                     }
+                    0xba160 => {
+                        for i in 0..13 {
+                            ram.put(s.args[0] + 4 * i, value(&mut r).to_bits());
+                        }
+                        0
+                    }
+                    0x1cdcd0 => r.pick(&[0, 1]),
                     0x1d0870 => {
                         vector(ram, s.regs[EDI]);
                         0
