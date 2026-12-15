@@ -18,7 +18,6 @@ use std::io::{Cursor, Read, Seek};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tags::geometry::TagView;
-use tags::structure::GeometryHeader;
 use tags::structure::StructureRender;
 
 /// What a package's display details are.
@@ -294,7 +293,10 @@ pub fn open_package(
 ///   order, each geometry block: `0x00` when it has none; `0x01`, the `u32`
 ///   block size and the block's bytes when it is in the map's own file;
 ///   `0x02`, the `u32` raw pointer word and the `u32` size when it is in a
-///   shared cache.
+///   shared cache;
+/// - then, when the BSP is a wide twin's (its sections in a `wgeo` render
+///   block, `level_geo::store::render_block`), `0x03` and that block as a
+///   geometry block above.
 ///
 /// Integers are little-endian. Placement edits and appended metadata leave
 /// it unchanged, so an editor package reports its base's geometry.
@@ -319,14 +321,22 @@ pub fn geometry_hash<R: Read + Seek>(map: &mut Map<R>) -> Result<Sha256> {
         }
         h.update(&size.to_le_bytes());
         h.update(&map.read_file_range(offset.into(), size.into())?);
-        let bsp = StructureRender::read(map, map::TagId(word(0x14)))?;
+        let id = map::TagId(word(0x14));
+        let bsp = StructureRender::read(map, id)?;
         let headers = bsp
             .clusters
             .iter()
             .map(|c| &c.geometry)
             .chain(bsp.instance_definitions.iter().map(|d| &d.geometry));
         for g in headers {
-            hash_block(&mut h, map, g)?;
+            hash_block(&mut h, map, g.block.block, g.block.block_size)?;
+        }
+        // A wide twin's sections are its `wgeo` render block
+        // (docs/engine/wide-geometry.md, "What the guest keeps").
+        let wide = level_geo::store::render_block(map, id).map_err(|e| Error::Package(e.to_string()))?;
+        if let Some((pointer, size)) = wide {
+            h.update(&[3]);
+            hash_block(&mut h, map, Some(pointer), size)?;
         }
     }
     Ok(h.finish())
@@ -335,10 +345,10 @@ pub fn geometry_hash<R: Read + Seek>(map: &mut Map<R>) -> Result<Sha256> {
 fn hash_block<R: Read + Seek>(
     h: &mut content_hash::Hasher,
     map: &mut Map<R>,
-    g: &GeometryHeader,
+    block: Option<RawPointer>,
+    size: u32,
 ) -> Result<()> {
-    let size = g.block.block_size;
-    match g.block.block {
+    match block {
         None => h.update(&[0]),
         Some(RawPointer {
             file: ResourceFile::Local,

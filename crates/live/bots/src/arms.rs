@@ -1096,9 +1096,6 @@ pub fn read(m: &dyn GuestMemory, unit: u32) -> R<Arms> {
     Ok(arms)
 }
 
-/// Objects looked at, at most.
-pub const OBJECT_LIMIT: i32 = 2048;
-
 /// The weapons lying in the world: live weapon objects with no parent
 /// (nobody holds them).
 pub fn pickups(m: &dyn GuestMemory) -> R<Vec<Pickup>> {
@@ -1187,7 +1184,7 @@ fn scan_into(
         Senses::Near(at) => grenade_defs(m).map(|defs| (Some(at), defs)),
         Senses::All => grenade_defs(m).map(|defs| (None, defs)),
     };
-    for record in array.live_iter(m, OBJECT_LIMIT)? {
+    for record in array.live_iter_all(m)? {
         let (h, header) = record?;
         let site = match header.kind(m)? {
             objects::VEHICLE => {

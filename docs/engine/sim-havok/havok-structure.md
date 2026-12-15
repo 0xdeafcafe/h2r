@@ -1,7 +1,7 @@
 # The Havok structure polygon: the level's child shapes
 
-Status: Partly built. The polygon builder `0x001edd00`, which every child-shape getter of the structure's containers calls, runs as a answering arm; the per-structure polygon cache (`StructureGeo`) and the MOPP through phase 2's decode wait for the narrowphase slices that read them.
-Code: `crates/engine/sim-havok/src/structure.rs` (`build`), `crates/engine/engine/src/sim_physics/structure_polygon.rs` (the capture), `crates/engine/engine/src/sim_physics/parity.rs` (`physics.structure.polygon`). Tests: `crates/engine/engine/tests/sim_havok_differential.rs` (seeded surfaces, the arm, the declines, the disc sweep) and the unit tests in `structure.rs`.
+Status: Partly built. The polygon builder `0x001edd00`, which every child-shape getter of the structure's containers calls, is Rust whole: its lifted body is pruned and every call is answered. The per-structure polygon cache (`StructureGeo`) and the MOPP through phase 2's decode wait for the narrowphase slices that read them.
+Code: `crates/engine/sim-havok/src/structure.rs` (`build_in`, `Refusal`), `crates/engine/engine/src/sim_physics/structure_polygon.rs` (the entry: `capture`, `answer`, `entry`), `crates/engine/sim-bridge/src/sim_physics.rs` (its install). Tests: `crates/engine/engine/tests/sim_havok_differential.rs` (seeded surfaces, the entry, the cases retail defines, the cases it does not, the disc sweep) and the unit tests in `structure.rs`.
 Always installed: the physics entries have no switch.
 
 A level's collision is a MOPP tree whose keys of type 1 name collision
@@ -25,6 +25,17 @@ and a scan of the XBE, **Code**, **S** supposed).
 The collection's other virtuals are the child count `0x001ee470`
 (`vt[+0x28]`) and the key walk `0x001ee490`/`0x001ee4a0`. A null buffer
 returns 0 without a build. **E**
+
+These three are the builder's only callers in the XBE (a scan for
+`call`/`jmp rel32` to `0x001edd00`; no data word holds it). All three are
+lifted: `0x001ee4d0` is reached through the collection vtable's word at
+`0x004561c8`, `0x001ee500` from the level getter's type 5 path, and the
+level getter `0x001ef950` (`vt[+0x34]` of the level vtable, word at
+`0x0045612c`) runs its lifted body on a retail map for keys other than
+type 6 (`HAVOK_LEVEL_CHILD`, below). Each returns the builder's eax to its
+own caller. The Rust callers are the ray's level callbacks
+(`sim_collision_bridge::mopp::ray::callbacks`, `structure::build` on a
+journal). **E**
 
 ## The builder
 
@@ -70,19 +81,42 @@ flowchart LR
   included.
 - The builder bounds nothing: a ring longer than the buffer overruns it.
 
-**The port.** `sim_havok::structure::build` on a journal, the engine's
-`sim_physics/structure_polygon.rs` capture with eax and ecx the shape,
-edx the tail, ebx, ebp, esi and edi, and `parity`'s
-`physics.structure.polygon` arm answering every call from the first (sim-rewrite-havok.md
-§9.5). Declines, counted by reason (`structure::fallbacks`,
-`havok.islands`'s `polygon`):
+## The builder's entry
 
-| Reason | When |
-|---|---|
-| `memory` | a word is unmapped, a half-word straddles a word, a store unaligned or unwritable, or two stores share physical bytes |
-| `ring` | a ring that does not close within 65,536 edges (the next edge is a function of the edge, and an edge index is a half-word, so retail's loop never ends); longer rings build |
-| `float` | a transform under an MXCSR that does not mask every exception |
-| `unobserved` | kept on the wire; no call is audited, so it reads 0 |
+`HAVOK_STRUCTURE_POLYGON` is one `replaces_guest` implement
+(`sim-bridge/src/sim_physics.rs`), so the lifted body leaves the lift and
+every call, from the three lifted callers above, is answered by
+`engine::sim_physics::structure_polygon::entry`:
+
+```
+entry ──► capture: build_in on a journal (reads see its own stores)
+            │ ok, stores plain RAM, no aliasing ──► apply: shape, eax ecx edx, esp, MXCSR flags
+            │ ok, two stores share physical bytes ──► build_in again straight on the guest, in order
+            └ refused (below) ──► empty shape at ecx, eax = ecx, esp popped, gap logged once
+```
+
+`sim_havok::structure::build_in` makes every access at retail's address
+and width, so an unaligned shape or record is written as retail's
+unaligned stores write it, and a ring longer than the caller's buffer
+overwrites what follows it. A transform runs under the call's MXCSR,
+which collects the flags its arithmetic raises; an exception that is
+unmasked but not raised changes nothing.
+
+Retail has no defined answer in five cases. Each refuses before anything
+is written (`structure::Refusal`), and the entry answers the empty shape
+(vtable `0x00456134`, one reference, `+0x08` 0: what the level getter
+gives a rejected key, which every caller hands on through eax):
+
+| Refusal | When | Retail |
+|---|---|---|
+| `fault` | a word the builder reads is unmapped, or a stack argument is | its load page-faults |
+| `ring` | the ring does not close within 65,536 edges (the next edge is a function of the edge, and an edge index is a half-word) | the loop never ends, storing up through memory until a store faults |
+| `float` | a transform raises an exception the MXCSR leaves unmasked | `#XM` |
+| `unwritable` | a store lands outside plain writable memory | its store page-faults |
+| `frame` | a store lands in the builder's frame (`esp - 0x18` to the end of its arguments: saved registers, return address, the arguments it reads back each edge) | it returns through, or walks on, the words the shape overwrote |
+
+An unreadable return address is the guest's own fault (`GuestFault`), as
+retail's `ret` would be. Nothing goes back to lifted code.
 
 The disc sweep `every_disc_surface_polygon_matches_the_lifted_builder`
 (`#[ignore]`, `H2_DISC` and `H2_XBE`) builds every surface of every
@@ -112,6 +146,14 @@ is held (`sim_collision::live_faces::any`).
 |---|---|---|---|
 | The key filter pass `0x001eece0` | `HAVOK_LEVEL_KEYS` | Keeps the keys retail's filter `0x001ef3e0` keeps, in order (`ray::callbacks::level_key`), then, called from the box query (return `0x001eea78`), appends `live_faces::overlapping`'s keys for the query box: hull faces, then the patch triangles under it | `sim_collision_bridge::mopp::live_keys` |
 | The child getter `0x001ef950` | `HAVOK_LEVEL_CHILD` | A type 6 key that names a held face or a live patch triangle is written as the polygon `0x001edd00` writes (`structure::build_live`: flag 1, owner -1, the key as the surface word, no tail); a stale one is the empty shape; any other key runs the lifted getter | `sim_collision_bridge::mopp::live_child` |
+
+On a wide map (a level installed with its collidables,
+[wide-geometry.md](../wide-geometry.md#physics-keys)) both entries answer
+every key whatever is held, and neither runs its lifted body: the pass
+keeps type 7 keys that name a collidable and live faces, dropping any
+other key as a gap; the getter writes a type 7 key's polygon as
+`structure::build_live_bits` writes it, with the collidable's ring and
+material (`sim_collision_bridge::mopp::wide_keys`).
 
 A hull face's key is `6 << 29 | generation << 16 | slot` (generation 12
 bits, slot 16, bit 28 clear). A terrain patch's triangle ([terrain

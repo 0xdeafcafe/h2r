@@ -451,3 +451,55 @@ impl<S: Source> Run<'_, S> {
         Ok(result)
     }
 }
+
+/// Where `0x000d16d0` reads its default light: a pointer to three floats.
+pub const DECAL_DEFAULT_LIGHT: u32 = 0x0046_8714;
+
+/// `0x000d16d0` (`lightmap_sample`, stdcall `ret 8`, ESI the hit; the
+/// colour's output and a scratch slot pushed): the lightmap's colour under
+/// a structure hit, each channel held to [0, 1]. `None` (AL 0, nothing
+/// stored) for an object hit (`[hit+8]` not -1), a block not resident, or
+/// a lightmap page that does not read. Its one caller is the decal shade
+/// `0x000d47d0` ([`super::decal`]).
+///
+/// Unlike the sampler's structure path it reads no base map, normal or
+/// instance vertex colour, and no instance's `+0x56`: the page and palette
+/// from the cluster's or the instance's lightmap entry, the lightmap UV
+/// (`(0, 0)` with no fourth stream), the page's texel over the default
+/// light `[0x00468714]`. The scratch slot (the shade's own argument slot)
+/// takes the low byte cleared at `0x000d16e1` and a float at `0x000d17b2`;
+/// both are the caller's dead stack, not output.
+pub fn lightmap_sample(src: &impl Source, hit: u32) -> Result<Option<[u32; 3]>, GuestFault> {
+    let mut r = Run { src, writes: Vec::new() };
+    r.lightmap_under(hit)
+}
+
+impl<S: Source> Run<'_, S> {
+    fn lightmap_under(&mut self, hit: u32) -> Result<Option<[u32; 3]>, GuestFault> {
+        if self.u32(at(hit, 8))? != NONE {
+            return Ok(None);
+        }
+        let Some(section) = geometry::block(self, hit)? else {
+            return Ok(None);
+        };
+        // 0x000d1707..0x000d173a.
+        let group = self.u32(at(self.u32(LIGHTMAP)?, 0x84))?;
+        let instance = self.u32(at(hit, 4))?;
+        let entry = if instance != NONE {
+            at(self.u32(at(group, 0x4c))?, instance.wrapping_mul(4))
+        } else {
+            at(self.u32(at(group, 0x2c))?, self.u32(hit)?.wrapping_mul(4))
+        };
+        let palette = self.u8(at(entry, 2))? as i8 as i32;
+        let page = self.i16(entry)?;
+        let mut light = self.vec3(self.u32(DECAL_DEFAULT_LIGHT)?)?;
+        let tri = self.u32(at(hit, 0x28))?;
+        let (u, v) = (self.f32(at(hit, 0x30))?, self.f32(at(hit, 0x34))?);
+        let (lu, lv) = geometry::lightmap_uv(self, section, tri, u, v)?.unwrap_or((0.0, 0.0));
+        // 0x000d178c: any result but 0 is AL 0 with nothing stored.
+        if texture::lightmap(self, page, palette, lu, lv, &mut light)? != 0 {
+            return Ok(None);
+        }
+        Ok(Some(clamp01(light)))
+    }
+}

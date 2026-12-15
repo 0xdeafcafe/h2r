@@ -19,6 +19,7 @@ pub mod l2;
 pub mod limits;
 pub mod nav;
 pub mod records;
+pub mod stats;
 pub mod store;
 pub mod tags;
 pub mod tags_l2;
@@ -41,6 +42,10 @@ pub mod top_tail;
 pub mod actor_tail;
 #[cfg(test)]
 mod tail_tests;
+#[cfg(test)]
+mod player_slots_tests;
+#[cfg(test)]
+mod swarm_spawner_tests;
 pub mod update;
 
 // Lane 2.

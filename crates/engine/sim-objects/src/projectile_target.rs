@@ -101,7 +101,7 @@ impl Fpu {
 
     fn ok(&self, what: &str, code: u32) -> u32 {
         if code & fp::status::MASK != fp::status::OK || self.0.status & fp::SW_ES != 0 {
-            panic!("projectile target: the x87 model refuses the {what} ({code:#x})");
+            logging::gap!((), "projectile target: the x87 model refuses the {what} ({code:#x})");
         }
         code
     }

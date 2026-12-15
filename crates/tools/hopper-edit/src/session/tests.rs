@@ -116,7 +116,7 @@ fn without_a_disc_there_is_a_catalog_note_and_the_fallback_schema() {
     s.set_data_root(std::env::temp_dir().join(format!("hopper-edit-data-{}", std::process::id())));
     s.refresh_catalog(None);
     assert!(s.catalog().is_none());
-    assert!(s.catalog_note().unwrap().contains("No disc"));
+    assert!(s.catalog_note().unwrap().contains("until a disc is open"));
     s.refresh_variants(None);
     let c = s.variant_choices().unwrap();
     assert!(c.saved.is_empty());

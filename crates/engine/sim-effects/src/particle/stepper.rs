@@ -34,7 +34,7 @@ use super::owner::Owners;
 use super::place;
 use super::records::{NONE, System, system_flag};
 use super::shape::Retail;
-use super::table::ParticleTable;
+use super::table::{ParticleLimits, ParticleTable};
 use super::update::{self, Call};
 use super::walk::{self, EffectLoc, Mounted, Walk};
 
@@ -365,8 +365,10 @@ fn frame(scene: &Scene) -> Frame {
 }
 
 impl Stepper {
+    /// A stepper on a table of [`ParticleLimits::RAISED`]: playback has no
+    /// guest array to match, so it holds more than retail's.
     pub fn new() -> Self {
-        Self::with_table(ParticleTable::new())
+        Self::with_table(ParticleTable::with_limits(ParticleLimits::RAISED))
     }
 
     pub fn with_table(table: ParticleTable) -> Self {
@@ -393,8 +395,7 @@ impl Stepper {
 
     /// Drop everything: a seek's rebuild starts from nothing.
     pub fn clear(&mut self) {
-        let t = &self.table;
-        self.table = ParticleTable::with_capacity(t.particles.capacity(), t.emitters.capacity(), t.systems.capacity());
+        self.table = ParticleTable::with_limits(self.table.limits());
         self.lives.clear();
         self.previous.clear();
         self.owners = Owners::default();

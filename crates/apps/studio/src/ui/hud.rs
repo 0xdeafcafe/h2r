@@ -84,10 +84,14 @@ const PICTURE: [f32; 2] = [640.0, 480.0];
 pub fn tree(ui: &Ui, app: &mut App, st: &mut HudUi, fonts: &Fonts, actions: &mut Vec<Action>) {
     super::frame::stage_lens::kit_menu(ui, app, None);
     let target = app.hud.session.as_mut().map(|session| session.map_mut().header().name.clone());
+    let no_map = target.as_ref().is_none_or(String::is_empty);
     let clicked = {
-        let _disabled = ui.begin_disabled_with_cond(target.as_ref().is_none_or(String::is_empty));
+        let _disabled = ui.begin_disabled_with_cond(no_map);
         super::controls::picker(ui, "New HUD tag", "new-hud-tag")
     };
+    if no_map && ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
+        ui.set_item_tooltip("Choose a map below for the HUD tag");
+    }
     if clicked && let Some(map) = target {
         super::new_tag::open(app, crate::app::assets::NewTagScope::Hud(map));
     }
@@ -611,7 +615,9 @@ pub fn inspector(
     theme::bold_text(ui, fonts, "Widget");
     match app.hud.selected {
         Some(key) => properties(ui, &mut app.hud, &mut st.panel, key, actions),
-        None => states::empty(ui, "Click a widget in the picture or the list to edit it"),
+        // A short line under the heading, not a block centred in the
+        // room: the checks start right under it.
+        None => controls::note(ui, "No widget selected: click one in the picture or the list to edit it.", None),
     }
     ui.spacing();
     ui.separator();

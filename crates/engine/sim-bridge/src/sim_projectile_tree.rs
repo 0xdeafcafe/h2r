@@ -330,8 +330,14 @@ macro_rules! boxed {
     };
 }
 
+/// This module's row in the typed entry registry (`crate::typed_entries`).
+pub const TYPED: crate::typed_entries::TypedEntries = crate::typed_entries::TypedEntries {
+    entries: &[(LABEL, &REPLACED)],
+    calls: &[CALLS],
+    install,
+};
+
 pub(crate) fn install(b: &mut Builder) {
-    b.calls_guest_slice(CALLS);
     b.raw().implement_async(&points::CREATURE_PROBE_REPLICA_PHYSICS, LABEL, boxed!(replica_physics)).replaces_guest();
     b.raw().implement_async(&points::PROJECTILE_COMPONENT_SYNC, LABEL, boxed!(component_sync)).replaces_guest();
     b.raw().implement_async(&points::PROJECTILE_COLLIDE, LABEL, boxed!(collide)).replaces_guest();

@@ -564,12 +564,20 @@ impl CollisionWorld {
     /// The decoded BSP the guest names by `addr` (the pointer to its eight
     /// blocks), decoding it the first time. `consts` is read only when a
     /// decode is needed.
+    ///
+    /// A wide BSP the installed level names by `addr`
+    /// ([`crate::wide_level::named`]) comes first: its guest header is the
+    /// empty one the guest keeps, and nothing of it is decoded or held in
+    /// this world's budget (docs/engine/wide-geometry.md, "Interfaces").
     pub fn bsp(
         &self,
         g: &impl GuestRead,
         addr: u32,
         consts: impl FnOnce() -> Result<Consts, Bail>,
     ) -> Result<Arc<Bsp>, Bail> {
+        if let Some((_, wide)) = crate::wide_level::named(addr) {
+            return Ok(wide);
+        }
         let epoch = self.epoch.get();
         let memory = g.memory_revision();
         let header = Bsp::read_header(g, addr)?;

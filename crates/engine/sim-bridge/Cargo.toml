@@ -63,6 +63,9 @@ hs = { workspace = true, features = ["fixture"] }
 ir.workspace = true
 xiso.workspace = true
 sim-objects = { workspace = true, features = ["synth"] }
+# The wide BSP past every retail cap the hit readers' tests read back
+# (sim_hit_readers/tests.rs, `sim_collision::bsp::wide::past_caps`).
+sim-collision = { workspace = true, features = ["synth"] }
 
 [lints]
 workspace = true

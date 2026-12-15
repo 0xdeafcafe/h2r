@@ -205,3 +205,65 @@ fn placement_keeps_the_flag_word_bits_it_does_not_own() {
     placed(&mut f, 0, 1, 0x08);
     assert_eq!(body(&f, at::FLAGS), 0x100 | 1 | 0x80);
 }
+
+/// A body with an animation block at `+0x40` (the manager word `+12a`)
+/// whose graph is `graph`.
+fn animated(f: &mut Fake, graph: u32) -> u32 {
+    let anim = BODY + 0x40;
+    f.set_u16(BODY + 0x12a, 0x40);
+    f.set_u32(anim + 0x68, graph);
+    f.set_u32(anim + 0x70, 0x70);
+    f.set_u32(anim + 0x74, 0x74);
+    f.set_u32(anim + 0x78, 0x78);
+    anim
+}
+
+#[test]
+fn an_overlay_select_without_an_object_or_block_answers_the_name() {
+    let mut f = Fake::new();
+    assert_eq!(block_on(overlay_select(&mut f, POSITION_CHANNEL, OVERLAY_A, NONE)), OVERLAY_A & !0xff);
+    f.set_u16(BODY + 0x12a, 0xffff);
+    assert_eq!(block_on(overlay_select(&mut f, POSITION_CHANNEL, OVERLAY_A, OBJECT)), OVERLAY_A & !0xff);
+    assert!(f.log.is_empty());
+}
+
+#[test]
+fn an_overlay_select_the_channel_holds_only_marks() {
+    let mut f = Fake::new();
+    let anim = animated(&mut f, DEFINITION_DATUM);
+    f.held = 1;
+    f.mark_answer = 0x1234_5600;
+    assert_eq!(block_on(overlay_select(&mut f, POWER_CHANNEL, OVERLAY_B, OBJECT)), 0x1234_5601);
+    assert_eq!(f.log, [format!("held {anim:#x} {OVERLAY_B:#x} {:#x}", BODY + POWER_CHANNEL), format!("mark_chain {OBJECT:#x}")]);
+}
+
+#[test]
+fn an_overlay_select_finds_and_starts_the_overlay() {
+    let mut f = Fake::new();
+    let anim = animated(&mut f, DEFINITION_DATUM);
+    f.found = 0x0003_0002;
+    f.started = 1;
+    f.mark_answer = 0xabcd_ef00;
+    assert_eq!(block_on(overlay_select(&mut f, POSITION_CHANNEL, OVERLAY_A, OBJECT)), 0xabcd_ef01);
+    let record = BODY + POSITION_CHANNEL;
+    assert_eq!(
+        f.log[1],
+        format!("find {OVERLAY_A:#x} {anim:#x} {:x?}", [DEFINITION, SLOT, 0x70, 0x74, 0x78, 0, 0, 0])
+    );
+    assert_eq!(f.log[2], format!("start {record:#x} {DEFINITION_DATUM:#x} {:x?}", [0x0003_0002, OVERLAY_A, NONE, NONE, 1]));
+    assert_eq!(f.log.len(), 4);
+}
+
+#[test]
+fn an_overlay_select_that_finds_nothing_or_has_no_graph_answers_zero() {
+    let mut f = Fake::new();
+    animated(&mut f, DEFINITION_DATUM);
+    f.found = 0xffff_0000;
+    f.started = 1;
+    assert_eq!(block_on(overlay_select(&mut f, POSITION_CHANNEL, OVERLAY_A, OBJECT)) & 0xff, 0);
+    assert_eq!(f.log.len(), 3);
+    let mut f = Fake::new();
+    animated(&mut f, NONE);
+    assert_eq!(block_on(overlay_select(&mut f, POSITION_CHANNEL, OVERLAY_A, OBJECT)) & 0xff, 0);
+    assert_eq!(f.log.len(), 2);
+}

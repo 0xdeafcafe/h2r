@@ -104,7 +104,20 @@ impl Feature for NativeDecals {
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
         b.snapshot(hooks::SnapshotPolicy::Stateless);
+        // The views read the decal store the game builds in Rust
+        // (`sim_bridge::sim_decal_build`), not the guest's arena.
+        scene_extract::decals::install_store(Some(Arc::new(DecalStore)));
         Ok(())
+    }
+}
+
+/// The decal store as the last simulation step left it
+/// (`sim_bridge::sim_decal_build::lend`).
+struct DecalStore;
+
+impl scene_extract::decals::StoreSource for DecalStore {
+    fn with(&self, f: &mut dyn FnMut(&sim_effects::decals::Decals, &dyn sim_effects::decals::Allocator)) {
+        sim_bridge::sim_decal_build::lend(f)
     }
 }
 

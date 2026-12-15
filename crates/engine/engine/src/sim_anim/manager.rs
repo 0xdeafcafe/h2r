@@ -78,6 +78,7 @@ pub(crate) mod resource;
 pub use resource::ResourceState;
 mod watch;
 pub(crate) mod resource_services;
+pub mod resource_size;
 pub(crate) mod sampling;
 pub(crate) mod tracks;
 pub(crate) mod upper;
@@ -92,6 +93,7 @@ static BODIES: LazyLock<Vec<&'static Body>> = LazyLock::new(|| {
         queries::BODIES,
         resource::BODIES,
         resource_services::BODIES,
+        resource_size::BODIES,
         actions::BODIES,
         channel_eval::BODIES,
         channel_select::BODIES,

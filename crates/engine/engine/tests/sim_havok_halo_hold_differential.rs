@@ -20,7 +20,9 @@
 use ir::interp::{Cpu, FlatMemory};
 use lifted::Code as _;
 use lifted::image::{Image, Rng};
+use sim_havok::commit;
 use sim_havok::halo::Fallback;
+use sim_havok::halo::resume;
 use sim_havok::halo::activity_hold::{self as hold, Calls, Frame};
 use sim_havok::jacobian::Fpu;
 use sim_havok::mem::{Journal, Words};
@@ -321,6 +323,15 @@ impl Calls for Stubs {
     }
 }
 
+std::thread_local! {
+    /// While set, each stub call [`run`] answers as (callee, `esp`, return
+    /// address).
+    static SITES: std::cell::RefCell<Option<Vec<(u32, u32, u32)>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The callees the stubs answer.
+const STUBBED: [u32; 7] = [0x0017_5fa0, 0x0017_b030, 0x0018_9650, 0x0018_a6c0, 0x0017_7260, 0x0022_84c0, 0x0022_7af0];
+
 /// Run the lifted code from `cpu.eip` until it returns to `EXIT`, the
 /// unported callees answered by the stubs.
 fn run(code: &mut lifted::Original, cpu: &mut Cpu, mem: &mut FlatMemory) {
@@ -329,6 +340,14 @@ fn run(code: &mut lifted::Original, cpu: &mut Cpu, mem: &mut FlatMemory) {
             return;
         }
         let sp = cpu.gpr[4];
+        if STUBBED.contains(&cpu.eip) {
+            let ret = mem.read_u32(sp).unwrap();
+            SITES.with(|s| {
+                if let Some(v) = s.borrow_mut().as_mut() {
+                    v.push((cpu.eip, sp, ret));
+                }
+            });
+        }
         let arg = |mem: &FlatMemory, i: u32| mem.read_u32(sp + 4 + 4 * i).unwrap();
         let ret = |cpu: &mut Cpu, mem: &FlatMemory, pop: u32| {
             cpu.eip = mem.read_u32(sp).unwrap();
@@ -858,4 +877,66 @@ fn the_hold_release_matches_the_lifted_release() {
     // 1 spawn, 2 update, 3 attach, 4 adopt, 5 destroy, 6 contact, 7 geometry.
     assert!(kinds[1..].iter().all(|&n| n > 20), "every call out was reached: {kinds:?}");
     assert!(updated > 200, "{updated} updated");
+}
+
+/// The hold's release entered at retail's stack ([`hold::release_hold_at`])
+/// with every call out a guest call ([`resume::resumable`]): the model
+/// stops at each, the test runs the stubbed callee in the interpreter
+/// from the entry the model gives (its registers, its `esp`, the return
+/// address and arguments it stored), and the model replays past it. The
+/// calls are the lifted run's (callee, `esp` and return address, in
+/// order), and the stubs' logs and every byte of memory equal it.
+#[test]
+fn the_hold_release_resumed_across_guest_calls_matches_the_lifted_release() {
+    let Some((image, base)) = ram() else { return };
+    let mut code = code(image);
+    let (mut stops, mut resumed) = (0, 0);
+    for seed in 0..1200u64 {
+        let mut r = Rng(0x2277_c000 + seed);
+        let mut mem = base.clone();
+        world(&mut r, &mut mem);
+        let e = entry(&mut r);
+        if r.below(4) != 0 {
+            half(&mut mem, e + 8, 1);
+            byte(&mut mem, e + 0x10, 1);
+        }
+        let handle = r.below(ENTRIES);
+        let fpu = fpu(seed);
+        let why = format!("seed {seed} {fpu:x?}");
+        // The model, each guest call run in the interpreter.
+        let mut model = mem.clone();
+        let mut state = commit::Resume::default();
+        let mut sites = Vec::new();
+        loop {
+            let before = model.clone();
+            let view = Flat(&before);
+            let mut j = Journal::new(&view);
+            let step = resume::resumable(&mut j, &mut state, |j, calls| hold::release_hold_at(j, fpu, calls, e, handle, STACK))
+                .unwrap_or_else(|f| panic!("{why}: declined {f:?} after {} calls", sites.len()));
+            apply(&mut model, j);
+            let Some(c) = step else { break };
+            assert_eq!(model.read_u32(c.esp), Some(c.ret), "{why}: the return address is stored");
+            sites.push((c.target, c.esp, c.ret));
+            word(&mut model, c.esp, EXIT);
+            let mut cpu = Cpu { gpr: [c.eax, c.ecx, c.edx, c.ebx, c.esp, 0x2222, c.esi, c.edi], eip: c.target, ..Cpu::default() };
+            cpu.xmm[0] = u128::from(c.xmm0);
+            cpu.mxcsr = fpu.mxcsr;
+            cpu.x87.control = fpu.control;
+            run(&mut code, &mut cpu, &mut model);
+            assert_eq!(cpu.gpr[4], c.esp + 4 + c.pop, "{why}: {:#x} pops its arguments", c.target);
+            word(&mut model, c.esp, c.ret);
+            state.answers.push(cpu.gpr[0]);
+        }
+        // The lifted release whole.
+        let mut real = mem.clone();
+        SITES.with(|s| *s.borrow_mut() = Some(Vec::new()));
+        call(&mut code, &mut real, 0x2277b0, Regs { eax: e, esi: handle, edi: 0x4444, ..Regs::default() }, &[], 0, fpu);
+        let expected = SITES.with(|s| s.borrow_mut().take()).unwrap();
+        assert_eq!(sites, expected, "{why}: the guest calls");
+        clear_frame([&mut real, &mut model]);
+        assert_eq!(first_difference(&real, &model), None, "{why}: first different byte");
+        stops += sites.len();
+        resumed += usize::from(sites.len() > 1);
+    }
+    assert!(stops > 400 && resumed > 100, "{stops} guest calls, {resumed} releases resumed more than once");
 }

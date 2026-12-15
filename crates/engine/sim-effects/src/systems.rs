@@ -359,8 +359,9 @@ pub const FULL_NOTED: u32 = 0x0047_ff88;
 /// None is made when the entry's flag byte `+16` has bit 3, its tag `+4`
 /// is -1, the tag has no interface ([`interface`], which sets it), its
 /// count `+30` is not above 0, the owner is not -1 and has no free pair
-/// ([`has_free_pair`]), or the systems array is full (then, at most once a
-/// minute of ticks, the tick is noted at `0x47ff88`). A new system's flags
+/// ([`has_free_pair`]), or the systems array is full (counted,
+/// [`crate::drops`]; then, at most once a minute of ticks, the tick is
+/// noted at `0x47ff88`). A new system's flags
 /// `+c` are 9 with bit 4 from the entry's bit 0, bit 5 from bit 1 and bit
 /// 6 from bit 2; `+28` and `+2c` are two draws from the stream's word 4
 /// (`fild`, `fmul [45dc50]`, `fstp`: exact before the store's one
@@ -388,6 +389,7 @@ pub fn create(r: &mut dyn Records, m: &mut dyn GuestMemory, entry: u32, owner: u
     }
     let header = m.u32(SYSTEMS)?;
     let Some(handle) = DatumArray::at(header).new_datum(m)? else {
+        crate::drops::note(crate::drops::Pool::ParticleSystem);
         let time = m.u32(GAME_TIME)?;
         let minute = i32::from(m.u16(time.wrapping_add(2))? as i16).wrapping_mul(0x3c);
         let tick = m.u32(time.wrapping_add(8))?;

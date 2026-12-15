@@ -27,7 +27,7 @@ use sim_world::Handle;
 pub const TICK: f32 = sim_effects::particle::stepper::TICK;
 /// The most particles alive at once: the stepper's pool. Past it a birth is
 /// dropped (counted in [`Particles::dropped`]).
-pub const MAX_PARTICLES: usize = sim_effects::particle::table::PARTICLE_CAPACITY as usize;
+pub const MAX_PARTICLES: usize = sim_effects::particle::table::ParticleLimits::RAISED.particles as usize;
 /// Ticks of starts a seek replays before its target, so the particles alive
 /// at the target are there: the longest particle life an emitter may have.
 pub const MAX_LIFE_TICKS: u32 = 30 * 20;

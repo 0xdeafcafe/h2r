@@ -254,6 +254,13 @@ pub fn event_bodies(j: &Journal, event: u32) -> Result<Option<(u32, u32)>, Fallb
 /// (`this`; the callback's object is `this - 4`), the event on the stack,
 /// `ret 4`. `esp` is the stack pointer at the entry.
 pub fn listener(j: &mut Journal, fpu: Fpu, this: u32, event: u32, esp: u32) -> Result<(), Fallback> {
+    listener_with(j, fpu, &mut activity_hold::NoCalls, this, event, esp)
+}
+
+/// [`listener`] with the activity holds' calls out (the effect code,
+/// [`activity_hold::Calls`]) made through `calls`, each announced at
+/// retail's stack ([`activity_hold::Calls::site`]).
+pub fn listener_with(j: &mut Journal, fpu: Fpu, calls: &mut dyn activity_hold::Calls, this: u32, event: u32, esp: u32) -> Result<(), Fallback> {
     if word(j, event.wrapping_add(EVENT_REJECT))? == 1 {
         return Ok(());
     }
@@ -305,7 +312,7 @@ pub fn listener(j: &mut Journal, fpu: Fpu, this: u32, event: u32, esp: u32) -> R
     } else {
         Args { object, side: 1, scale: out_1, manager, id, self_coll: b, other_coll: a, self_entity: ent_b, other_entity: ent_a, other_shape_coll: a }
     };
-    callback(j, fpu, &args, entry).map(|_| ())
+    callback_with(j, fpu, calls, &args, entry).map(|_| ())
 }
 
 /// `0x00277b80`'s ten arguments by what they are: `arg0` the listener's
@@ -549,6 +556,15 @@ fn scales(j: &Journal, fpu: Fpu, colls: [u32; 2], keys: [u32; 2]) -> Result<Scal
 /// the stack pointer at the entry (at the return address). Returns eax: the
 /// contact's index in the component's array, or `-1`.
 pub fn callback(j: &mut Journal, fpu: Fpu, a: &Args, esp: u32) -> Result<u32, Fallback> {
+    callback_with(j, fpu, &mut activity_hold::NoCalls, a, esp)
+}
+
+/// [`callback`] with the holds' calls out made through `calls`: retail
+/// enters `0x001d0400` at `esp - 0xb0`, `0x001d5500` at `esp - 0x80` and
+/// `0x002264a0` at `esp - 0x84`, and the entries below pass the stack on
+/// ([`object_contacts::add_contact_at`], [`activity_pool::make_room_at`],
+/// [`activity_pool::create_entry_at`]).
+pub fn callback_with(j: &mut Journal, fpu: Fpu, calls: &mut dyn activity_hold::Calls, a: &Args, esp: u32) -> Result<u32, Fallback> {
     // The frame after `sub esp, 0x68` and four pushes.
     let frame = esp.wrapping_sub(0x78);
     // The other collidable's properties `0x2001` and `0x2002`, then the
@@ -598,7 +614,7 @@ pub fn callback(j: &mut Journal, fpu: Fpu, a: &Args, esp: u32) -> Result<u32, Fa
             half_10: u32::from(s.ids[0]),
             half_12: u32::from(s.ids[1]),
         };
-        index = object_contacts::add_contact(j, fpu, &args)?;
+        index = object_contacts::add_contact_at(j, fpu, calls, &args, esp.wrapping_sub(0xb0))?;
     }
     if index == u32::MAX {
         return Ok(index);
@@ -618,10 +634,10 @@ pub fn callback(j: &mut Journal, fpu: Fpu, a: &Args, esp: u32) -> Result<u32, Fa
             return Ok(index);
         }
         let distance = activity_pool::nearest_player_distance(j, fpu, record.wrapping_add(0x1c), 1)?;
-        if !activity_pool::make_room(j, fpu, l34, component, distance)? {
+        if !activity_pool::make_room_at(j, fpu, calls, l34, component, distance, esp.wrapping_sub(0x80))? {
             return Ok(index);
         }
-        activity = activity_pool::create_entry(j, fpu, record, 1)?;
+        activity = activity_pool::create_entry_at(j, fpu, calls, record, 1, esp.wrapping_sub(0x84))?;
         contact_effects::append_handle(j, component, activity)?;
         if activity == u32::MAX {
             return Ok(index);

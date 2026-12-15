@@ -328,12 +328,14 @@ The reads live in `play/engine/live.rs` on `app.pairing.engine_live`:
   `engine.live` is called for it. With no page shown for five seconds the
   worker ends and its connection closes. Nothing is read per frame on the
   window's thread.
-- **States.** `offline` says how to pair a game (Start the game on an open
-  level); `waiting`; `failed` with the reason; `ready`. Each part of Objects
-  keeps its last value and its own age when its call fails (a map load
-  refuses `world.query`), and the failed calls are listed under the age
-  line. A method the game lacks (`game.code` off `h2 play`) is named, not
-  counted as a failure.
+- **States.** `offline` names the page under its glyph and offers the one
+  way to get a game: **Start the game** on an open level, else **Pair a
+  game...**, which opens the bar's game link menu (`Fix::PairGame`);
+  `waiting`; `failed` with the reason; `ready`. Each part of Objects keeps
+  its last value and its own age when its call fails (a map load refuses
+  `world.query`), and the failed calls are listed under the age line. A
+  method the game lacks (`game.code` off `h2 play`) is named, not counted as
+  a failure.
 - **Objects filter.** Words naming a kind (`weapon`, `vehicle`, ...) go to
   `world.query` as `kind`, the rest as `tag` (part of the definition's
   name), so the filter covers every object, not just the page read. Prev and

@@ -10,6 +10,11 @@
 //! [`Fp`]: exact when every operand is on the fast path, and otherwise
 //! [`Fp::exact`] is false and the caller computes the bounds in the guest
 //! body instead.
+//!
+//! [`update`] is `bdef0` itself: the typed kernel the entry runs, over the
+//! object's typed fields and its guest callouts.
+
+pub mod update;
 
 use crate::defs::Def;
 use crate::object_core::ObjectCore;

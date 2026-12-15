@@ -818,7 +818,7 @@ fn client_tape() -> crate::tape::Tape {
     };
     crate::tape::Tape {
         calls: (0..5000u32).map(|i| recv(i as u8)).collect(),
-        pads: vec![PadRead { handle: 4, status: 0, packet: [1; crate::tape::PACKET] }],
+        pads: vec![PadRead { handle: 4, status: 0, packet: [1; crate::tape::PACKET], look: [0, 0] }],
     }
 }
 

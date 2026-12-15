@@ -5,8 +5,9 @@
 //! same objects and the same callout log: the target and the inputs the
 //! callee reads (the registers and stack words it takes, the memory they
 //! point at, never an address in either side's own frame), answered by one
-//! seeded stub. The stub that writes (`d0080`) writes the same bytes on
-//! both sides.
+//! seeded stub. The stubs that write (`1e3370`, `b9dd0`, `b8d30`) write the
+//! same bytes on both sides. `kernels_diff` holds the unit callouts
+//! (`d0080`, `110ab0`, `cc010`, `ca0b0`) to their lifted bodies alone.
 //!
 //! Needs the user's XBE (`lifted::image`); skipped without it.
 
@@ -21,6 +22,8 @@ use runtime::guest::{Guest, Permissions};
 use std::sync::{Arc, Mutex};
 
 mod after_root_diff;
+mod anim_leaves_diff;
+mod kernels_diff;
 
 const RAM: u32 = 8 << 20;
 const STACK: u32 = 0x007f_0000;
@@ -460,8 +463,16 @@ fn pool_image(ram: &ir::interp::FlatMemory, seed: u64) -> Guest {
     for k in 0..(3 * 0x34 / 4) {
         w32(&mut g, v + 0x100 + 4 * k, r.float());
     }
+    // The game's random stream (`[[4e7408]]`, `d0080`'s draw): its seed in
+    // the pool's free page.
+    w32(&mut g, RANDOM_SEED_PTR, RANDOM_SEED_AT);
+    w32(&mut g, RANDOM_SEED_AT, (seed as u32).wrapping_mul(0x2545_f491) ^ 0x5bd1_e995);
     g
 }
+
+/// The pointer to the game's random seed, and where the pool keeps it.
+const RANDOM_SEED_PTR: u32 = 0x004e_7408;
+const RANDOM_SEED_AT: u32 = 0x0060_7000;
 
 /// The call a callee is asked, normalised to what it reads.
 type Log = Vec<(u32, Vec<u32>)>;
@@ -494,7 +505,6 @@ fn inputs(g: &Guest, target: u32, r: &Raw) -> Vec<u32> {
     match target {
         0xe68c0 => vec![ecx, a[0]],
         0x113da0 | 0x113df0 | 0x1143d0 | 0xf42f0 | 0xcc380 | 0xd0d20 | 0x10f5f0 => vec![eax],
-        0x110ab0 => vec![a[0]],
         // The seats' callouts: the marker frame, the positions, the state
         // clear and apply, and the view test.
         0xb8d30 => vec![a[0], a[1], a[2], ecx & 0xff],
@@ -522,7 +532,9 @@ fn inputs(g: &Guest, target: u32, r: &Raw) -> Vec<u32> {
         0x100430 => vec![a[0], a[1] & 0xffff, a[2]],
         0xe6fe0 => vec![eax, ecx],
         0x100880 => vec![eax, ebx],
-        0xd0080 => vec![eax, esi, ebx],
+        // `d0080`'s actor facing: the actor, the desired facing (twice), the
+        // body, and the unit with `bl` cleared.
+        0x1e3370 => vec![eax, ecx, esi, edi, ebx],
         0xc7070 => vec![ecx],
         // The movement's callouts.
         0xc4970 => vec![ecx],
@@ -534,7 +546,7 @@ fn inputs(g: &Guest, target: u32, r: &Raw) -> Vec<u32> {
 /// The bytes the callee pops.
 fn pop(target: u32) -> u32 {
     match target {
-        0xe68c0 | 0x110ab0 | 0x1daea0 | 0x1d9240 | 0xd6660 => 4,
+        0xe68c0 | 0x1daea0 | 0x1d9240 | 0xd6660 => 4,
         0xb8d30 => 12,
         0x100430 => 12,
         0x1c9c80 => 16,
@@ -564,11 +576,12 @@ fn answer(g: &mut Guest, ram: &ir::interp::FlatMemory, seed: u64, n: usize, targ
     let mut ecx = 0x1357;
     let eax = match target {
         0xc4970 | 0xbba20 => v & 1,
-        0xd0080 => {
+        // The actor writes the desired facing and answers whether it did.
+        0x1e3370 => {
             for k in 0..3 {
                 w32(g, i[1] + 4 * k, [0.0f32, 0.5, 1.0, -1.0][((v >> (2 * k)) & 3) as usize].to_bits());
             }
-            0
+            (v >> 8) & 1
         }
         // The linked unit's name: the image's own immediates or another.
         0x10f5f0 => {
@@ -598,7 +611,7 @@ fn answer(g: &mut Guest, ram: &ir::interp::FlatMemory, seed: u64, n: usize, targ
             ecx = u32::from(u16::from_le_bytes([ram.bytes[at], ram.bytes[at + 1]]));
             u32::MAX
         }
-        0x113da0 | 0x113df0 | 0xf42f0 | 0xcc380 | 0xc7070 | 0x110ab0 | 0xe6fe0 | 0x100880 => v & 1,
+        0x113da0 | 0x113df0 | 0xf42f0 | 0xcc380 | 0xc7070 | 0xe6fe0 | 0x100880 => v & 1,
         _ => 0,
     };
     Ans { eax, ecx, xmm0: None }
@@ -821,7 +834,22 @@ fn the_typed_state_update_matches_c58f0() {
     // The channel gate steps `113d20` and `113d60` run inline (the
     // animation step they call, `1d9240`, is a callout), as do the grenade
     // pick `cbec0` and the finish `d1540` with the hand test `101640`.
-    let inline = [points::UNIT_IDLE_TEST.base, 0xe6fe0, 0x113da0, 0x113df0, 0x113d20, 0x113d60, 0xcbec0, 0xd1540, 0x101640];
+    // The weapon hold `110ab0` with its overlay test `c70b0` (and `c7070`)
+    // is typed too.
+    let inline = [
+        points::UNIT_IDLE_TEST.base,
+        0xe6fe0,
+        0x113da0,
+        0x113df0,
+        0x113d20,
+        0x113d60,
+        0xcbec0,
+        0xd1540,
+        0x101640,
+        points::UNIT_WEAPON_HOLD.base,
+        0xc70b0,
+        0xc7070,
+    ];
     body(&points::UNIT_UPDATE_STATE, &inline, 400, state_entry);
 }
 
@@ -852,9 +880,23 @@ fn the_typed_control_update_matches_c49b0() {
     // The linked unit's state `10f720` (with the graph's marker scans
     // `1dae20` and `1dae50`; the element lookup `1daea0` is a callout) and
     // the stance test `1143d0` are typed too.
+    // The seat facing `d0080` is typed too (its actor facing `1e3370` a
+    // callout in both).
     // The control read `d0d20` is typed too, with the player array's test
     // `16bae0` (the binding calls it makes are callouts).
-    let inline = [0xf42f0, 0xcc380, 0x10f5f0, 0xc7070, 0x10f720, 0x1143d0, 0x1dae20, 0x1dae50, 0xd0d20, 0x16bae0];
+    let inline = [
+        0xf42f0,
+        0xcc380,
+        0x10f5f0,
+        0xc7070,
+        0x10f720,
+        0x1143d0,
+        0x1dae20,
+        0x1dae50,
+        0xd0d20,
+        0x16bae0,
+        points::UNIT_SEAT_FACING.base,
+    ];
     body(&points::UNIT_UPDATE_CONTROL, &inline, 400, control_entry);
 }
 

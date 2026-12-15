@@ -13,7 +13,7 @@
 //! - **Recent levels**: **Continue** first, with what the held session
 //!   reopens and whether it checks out (`App::continue_check`), then the
 //!   levels last opened.
-//! - Below: **Devices**, **Packages**, **Game content**, **Tag repo** and
+//! - Below: **Devices**, **Packages**, **Game content**, **Tag library** and
 //!   **Disc and maps**.
 use std::sync::Arc;
 
@@ -349,7 +349,7 @@ fn recent(
     Some(HomeExit::Editor)
 }
 
-/// The secondary entries: Devices, Packages, Game content, Tag repo, and Disc
+/// The secondary entries: Devices, Packages, Game content, Tag library, and Disc
 /// and maps (the disc folder by game, its installs, and paths to open).
 fn entries(ui: &Ui, app: &mut App, st: &mut WorkspaceUi, fonts: &Fonts) -> Option<HomeExit> {
     let devices = if app.device_build.busy() {
@@ -371,9 +371,9 @@ fn entries(ui: &Ui, app: &mut App, st: &mut WorkspaceUi, fonts: &Fonts) -> Optio
     let repo = if ready {
         "Browse tags and inspect their references."
     } else {
-        "Extract tags from a Halo 2 source to browse and inspect them."
+        "Set up the tag library to browse every map's tags. New tag works without it."
     };
-    if destination(ui, fonts, "Tag repo###home-repository", repo) {
+    if destination(ui, fonts, "Tag library###home-repository", repo) {
         if ready {
             return Some(HomeExit::Repository);
         }

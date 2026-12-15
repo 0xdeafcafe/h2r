@@ -79,7 +79,7 @@ impl ApplyHost for S {
         self.log.push(format!("norm {word:x}"));
         self.norm
     }
-    async fn section_effect(&mut self, _info: u32, object: Datum, owner: u32, index: u32, amount: f32, frame: u32) {
+    async fn section_effect(&mut self, _e: u32, _info: u32, object: Datum, owner: u32, index: u32, amount: f32, frame: u32) {
         self.log.push(format!("effect {:x} owner {owner:x} section {index} amount {amount} frame {frame:x}", object.raw()));
         // `daaa0` leaves the delete flag in the frame.
         let flags = self.m.read_u32(frame + 0x30);

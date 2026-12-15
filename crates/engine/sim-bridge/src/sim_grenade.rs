@@ -680,9 +680,14 @@ pub const REPLACED: [&points::Point; 4] = [
     &points::UNIT_GRENADE_RELEASE,
 ];
 
+/// This module's row in the typed entry registry (`crate::typed_entries`).
+pub const TYPED: crate::typed_entries::TypedEntries = crate::typed_entries::TypedEntries {
+    entries: &[(LABEL, &REPLACED)],
+    calls: &[GUEST_CALLS, &release::CALLS],
+    install,
+};
+
 pub(crate) fn install(b: &mut Builder) {
-    b.calls_guest_slice(GUEST_CALLS);
-    b.calls_guest_slice(&release::CALLS);
     b.raw()
         .implement_async(&points::UNIT_GRENADE_START, LABEL, |cx| -> EntryFuture { Box::pin(start_entry(cx)) })
         .replaces_guest();

@@ -56,8 +56,12 @@ pub fn store(source: Option<&MapSource>, data_root: Option<&Path>) -> SaveStore 
     SaveStore::new(save_root(data_root), names(source))
 }
 
+/// [`editor`]'s note with no disc: the built-in setting model stands in.
+pub const NO_DISC: &str = "Using built-in settings: open a disc for the game's own settings and variants";
+
 /// A variant editor for `source`, and what the user should know about how
-/// it was built (no disc, no XBE), if anything.
+/// it was built (no disc, no XBE), if anything: a sentence, its
+/// consequence first.
 pub fn editor(
     source: Option<&MapSource>,
     data_root: Option<&Path>,
@@ -65,9 +69,9 @@ pub fn editor(
     let (schema, from_disc) = schema(source);
     let store = store(source, data_root);
     let note = if !from_disc {
-        Some("no disc: using the built-in setting model")
+        Some(NO_DISC)
     } else if store.names.is_none() {
-        Some("no default.xbe in the disc or beside its maps (or set H2_XBE): saved variants can be edited, but not created")
+        Some("Saved variants can be edited but not created: no default.xbe in the disc or beside its maps (or set H2_XBE)")
     } else {
         None
     };
@@ -94,7 +98,7 @@ mod tests {
     fn without_a_source_the_editor_uses_the_built_in_model() {
         let dir = std::env::temp_dir().join(format!("editor-core-vs-{}", std::process::id()));
         let (e, note) = editor(None, Some(&dir));
-        assert_eq!(note, Some("no disc: using the built-in setting model"));
+        assert_eq!(note, Some(NO_DISC));
         assert!(e.current().is_none() && !e.is_dirty());
         let _ = std::fs::remove_dir_all(dir);
     }
