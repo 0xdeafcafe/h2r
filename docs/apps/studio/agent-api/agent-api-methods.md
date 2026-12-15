@@ -541,10 +541,10 @@ Notes on some:
   the count, on an empty block, where a moved element already is, and on
   the scenario's placement lists, which `scenario.add` and
   `scenario.delete` change. A refused call changes nothing (a step made
-  before the refusal is taken back, `App::roll_back_tags`). A change no
-  edit line can say (a list that grew or moved) is done and answered as
-  done, `count` the list's real length; the log's notice says the edit
-  target does not hold it (`App::notice`).
+  before the refusal is taken back, `App::roll_back_tags`). A list's adds,
+  moves and removes are the tag's `block` lines at Save; a change no edit
+  line can say is done and answered as done, and the log's notice says it
+  needs Export map (`App::notice`).
 
   The element menu's clipboard commands are
   `clipboard.copy` and `clipboard.cut` with `what: element` (`path:
@@ -570,6 +570,31 @@ Notes on some:
   brought the tag into the project and `chip` the chip the page shows
   for it. A path that is not a list of the element, or an index past
   the list, is `INVALID_PARAMS`.
+- **Draft and Save.** Tag edits are the map's draft until Save
+  ([editor-tags.md](../editor-tags.md), "The document"; `api/tag_draft.rs`
+  over `app/edit_target.rs` and `app/tag_checkpoint.rs`). `tag.set` takes
+  `<field>#data` for a data reference's payload (hex, any length) and
+  `shared: "both"`, the tab's answer **Edit both**, for a write into data
+  another tag holds (refused naming it otherwise).
+
+  | Method | Params | Result |
+  |---|---|---|
+  | `tag.changes` | `{tag?, state?, saved?}` | `{changes: [{tag, path, words, at, len, disc, saved, draft, state, why, package, patch, owners}], counts: {unsaved, saved, skipped, needs_export, off, failed}, unsaved}`: the draft's changes against Saved, then (`saved`, default true) the lines the enabled local packages give the map; `unsaved` is the write chip's count |
+  | `tag.owners` | `{tag, path}` | `{path, at, len, owners, shared, world, read_only, edit_both}`: the tags whose bytes the field's are |
+  | `tag.save` | `{tag, package?, reach?}` | `{package, reach, applied, skipped, needs_export, failed, elsewhere, clean, line}`: one tag's draft filed in `package` (else the write target, else `scratch`), checked in the package's build receipt for the map; `reach` is `"all"` or a list of maps (else the bench's) |
+  | `tag.copy_changes` | `{tag, from, to}` | the receipt `tag.save` answers, for the tag's saved patches written to `to` and checked there; `from` keeps them |
+  | `tag.checkpoint.add` | `{tag, name}` | `{name, tag, at, changed}`: the tag's draft named |
+  | `tag.checkpoint.list` | `{tag?}` | `{checkpoints: [{name, tag, at, changed}]}`, oldest first |
+  | `tag.checkpoint.restore` | `{tag, name}` | `{changed}`: the draft put back to the checkpoint, one undo step |
+
+  A value of a payload in `tag.changes` is `{length, sha256}`; a list
+  element's is `{element: "added"|"removed"}` or `{index}` for a move.
+  States: `unsaved` (the draft differs from Saved), `saved`, `skipped`
+  (the build skips the line on the map: why), `needs_export` (no line can
+  say it), `off` (its patch is off) and `failed` (Save could not write
+  it). `tag.save` and `tag.copy_changes` write packages: the owner's while
+  a request waits for review.
+
 - **Pick lists.** `tag.choices {tag, path, query?, kind?, limit?}`
   returns what the field panel's pick dialog lists for the field at
   `path` (`fields::picker`). A choice gives `{values: [{value, name}]}`,

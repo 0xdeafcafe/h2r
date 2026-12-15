@@ -59,14 +59,67 @@ and BSP regions. `App::sync_tags` loads them when the tool first opens
 for a map revision. The BSP buffers use file offsets as keys because
 their virtual addresses can overlap.
 
-The overlay and undo stack track
-each write by region and address. Writes from a drag merge by key within
-the region until `TagAction::Seal`.
+Three layers, each the one below with changes on top:
 
-The session stores the changed runs
-through `Session::set_tag_patches` and `Session::set_bsp_patches`. The
-map's dirty mark, map files and packages include both. Undo and redo in
-the Tags tool step through tag edits.
+```
+ Draft   what the tabs show: the overlay of unsaved writes, with undo
+   │      (`TagDoc` overlay, undo steps, element origins)
+ Saved   the disc with the patches the enabled local packages apply on
+   │      the map, folded in on open (`App::apply_saved_baseline`,
+   │      `TagDoc::fold_base`); never undo steps
+ Disc    the map as shipped (`Loaded::disc` keeps the bytes Saved covers)
+```
+
+The overlay and undo stack track each write by region and address. Writes
+from a drag merge by key within the region until `TagAction::Seal`. Undo
+and redo in the Tags tool step through tag edits.
+
+| Step | What happens |
+| --- | --- |
+| Open | The disc loads; each enabled local package's patches that its build receipt applies on the map (load order, then the write target) are applied and folded into Saved. The map is not dirty for them. |
+| Write, undo, redo | The draft changes. The draft's lines (`app/edit_lines.rs`) go to the recovery file `<data>/drafts/<map>.yaml`, in a patch's line format, with the checkpoints named in comments. The session's changed runs (`Session::set_tag_patches`, `set_bsp_patches`) are against the disc, so map files and packages include Saved and the draft. |
+| Next open after a run that did not end | The recovery file is set aside under `<data>/drafts/recovered/`; `App::restore_draft` applies its lines as the draft, `App::discard_draft` drops it. |
+| Save (`App::save_tags`) | The draft's lines are filed in the write target, else `scratch` (`workspace::patches::file_draft`): each tag's `block` lines as one new patch, each `set` line in the patch that holds its field over the map or a new one scoped to the bench's maps. A field back at the disc's value comes out of the package unless another package gives it. Save reads the package's build receipt for the map: lines it applies are Saved (`TagDoc::settle_tag`); one it skips, that is off or misses the map, or whose write failed is named with why and stays in the draft; a change no line says needs Export map. |
+| Choosing another package | Moves nothing: the next Save files the whole draft there. |
+
+What a line says (`app/edit_lines.rs`, the draft against Saved; the format
+is [tag-workspace.md](../../tools/workspace/tag-workspace.md), "Edits are
+data"):
+
+| Change | Line |
+| --- | --- |
+| A named field | `set <path>` with the value `tag.read` shows; `from` the disc's value where the path reaches the same element on the disc |
+| A flag with no name | `set` of the flag list, the bit as `bit<N>` |
+| Bytes no field names (`+0x<offset>`, and `unknown` fields) | `set <element>.+0x<offset>`, hex |
+| A data reference's payload (a curve) | `set <field>#data`, hex at any length; `from` the disc payload's SHA-256 |
+| A list's elements removed, added, moved | `block` lines in that order (`remove index`, `add`, `move index to`), from the element origins (`TagDoc::origins_at`); a new element's fields are `set` lines |
+| A raw pointer, a word, a BSP descriptor, bytes no walk reaches | none: **Needs export** |
+
+Every change has an address (`app/field_addr.rs`, `FieldAddr`: tag, path,
+region, bytes). A path names a field by its sections (`object.flags`,
+`item.flags`), `+0x<offset>` where the definition has no name or two
+fields share one, and `#data` for a payload. The Changes account
+(`App::tag_records`, `app/tag_changes.rs`) gives each change its Disc,
+Saved and Draft values, its state (unsaved, saved, skipped, needs export,
+off, failed), the package and patch that hold it, and its owners; the
+write chip's count is `Counts::not_clean`. `tag.changes` answers the same
+records.
+
+**Owners** (`TagDoc::owners`): the tag, and every other tag whose own
+bytes hold some of the edited bytes (a block or data the map stores once
+for two tags). The first write into another tag's bytes is refused,
+naming it; **Edit both** (`TagDoc::allow_shared`, `tag.set` with
+`shared: "both"`) answers for the tab, and the write is then both tags'
+change.
+
+**Checkpoints** (`app/tag_checkpoint.rs`): a named copy of a tag's draft
+(its bytes that differ from Saved and its lists' origins,
+`TagDoc::snapshot`). **Restore** is one undo step (`TagDoc::restore`).
+They last while the map is open.
+
+**Copy changes** (`App::copy_changes`, `tag.copy_changes`) writes a tag's
+saved patches from one package to another and verifies them in its
+receipt; the first keeps them.
 
 What can be written, and what not (the reason shows in the panel and as
 the refusal's text):
@@ -74,17 +127,17 @@ the refusal's text):
 | What | Why |
 | --- | --- |
 | Fields of any tag in the ordinary metadata whose group has a layout | Editable: fixed-length patches in place. |
-| Counts, addresses, raw pointers and sizes, BSP descriptors | Shown only: changing them by hand corrupts the map. Blocks change through add / remove / duplicate. |
+| Counts, addresses, raw pointers and sizes, BSP descriptors | Shown only: changing them by hand corrupts the map. Blocks change through add / remove / duplicate / move. |
 | The scenario tag | The field panel shows the source values through `scnr.txt`. The Scenario tool owns edits. Placement and palette blocks link to Scene. |
-| A block or data that lies in another tag's own bytes (the map stores it once for two tags, such as two shaders' parameters) | Refused, naming the other tag (`TagDoc::sharer`): the write would be the other tag's change in the dirty marks, the diff and the package, and reach both tags in the game. |
+| A block or data that lies in another tag's own bytes (the map stores it once for two tags, such as two shaders' parameters) | Refused, naming the other tag, until the tab answers **Edit both**: the write is then both tags' change in the dirty marks, the Changes account and the package, and reaches both tags in the game. |
 | Tags in a structure BSP region (`sbsp`, `ltmp`) | Editable in place through their layouts. Child block addresses resolve in the same region. The tree row identifies the BSP. |
 | Tags with no data in the map (shared-map tags) | Nothing to show here; the tree names the shared cache that has their data (`[in shared]`), and **Show it in ...** browses it there. |
 | Tags of a browsed map | Read-only: only the open map saves. |
 | A group with no layout, a tag shorter than its layout | Read-only (hex only without a layout). |
 | String IDs | Any string the map's string table has, picked from a searched list, or new text added on **Add as new string ID** ([string-ids.md](string-ids.md)). |
-| Data references | Their bytes, in place (same length), up to 4 KiB shown and edited. |
+| Data references | Their bytes, in place (same length) or resized (a curve), up to 4 KiB shown and edited. |
 
-**Blocks** (`BlockOp`, each one undo step):
+**Blocks** (`BlockOp`, each one undo step; a move is `TagDoc::move_element`):
 
 | Command | What it does |
 |---|---|
@@ -93,6 +146,7 @@ the refusal's text):
 | `Duplicate(i)` | inserts a copy of element `i` after it |
 | `Remove(i)` | removes element `i`; later elements move down (the last slot keeps its bytes, dead until re-added) |
 | `Clear` | removes every element: the count goes to zero, the slots keep their bytes and the block keeps its room |
+| move `from` → `to` | element `from` takes slot `to`; the ones between shift one; each element keeps its origin |
 
 Within the elements it had in the source (and while it still points where it
 did) a block changes in place. BSP blocks use their source capacity. Blocks in
