@@ -76,9 +76,13 @@ The tangent frame rotates without scaling. The child keeps its vertex colours, U
 
 A vacant `zone_asset_datum` slot can use buffer bytes from the same disc's `ResourceIndex`. The owner and geometry type must match at each indexed source. The lookup requires the exact `mode` path, import and node checksums, node hierarchy and transforms, geometry flags, compression, meshes, parts and node maps.
 
-Some campaign models keep a local geometry definition with an explicitly empty page segment. `ResourceEntry::stripped_geometry` checks the geometry type, flags 2, bits 1 and all sixteen segment bytes set to `ff`. The local owner and datum salt must match. In this case `model::indexed_buffers` also compares the local definition bytes, root and fixups against the supplying definition. This permits matching zero import checksums when both definitions exist. A vacant slot requires a nonzero checksum. A damaged or partial segment stays on the local read path.
+Some campaign models keep a local geometry definition with an explicitly empty page segment. `ResourceEntry::stripped_geometry` checks the geometry type, flags 2, bits 1 and all sixteen segment bytes set to `ff`. A damaged or partial segment stays on the local read path.
 
-The index reads the matching source spans on demand and bounds each span by the next segment on its page. All matching resource definitions and fixups must agree. `geometry::buffer_hash` hashes the ordered vertex and index streams, including their types, formats, lengths and data. Padding and neighbouring resources do not contribute. The converter decodes one copy when all SHA-256 digests agree. The model's loss record names the slot, supplying resources and digest. A missing or conflicting match is an export error.
+The local owner and datum salt must match. For stripped geometry, `model::indexed_buffers` compares the local definition bytes, root and fixups against the supplying definition. Matching zero import checksums require both definitions. A vacant slot requires a nonzero checksum.
+
+The index reads source spans on demand and bounds each span by the next segment on its page. All matching resource definitions and fixups must agree. `geometry::buffer_hash` hashes the ordered vertex and index streams, including their types, formats, lengths and data. It excludes padding and neighbouring resources.
+
+The converter decodes one copy when all SHA-256 digests agree. The model's loss record names the slot, supplying resources and digest. A missing or conflicting match is an export error.
 
 | Rule | Where |
 |---|---|
