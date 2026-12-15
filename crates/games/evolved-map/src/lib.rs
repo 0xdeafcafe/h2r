@@ -18,6 +18,12 @@
 //! `.wem` audio; [`Pak`] reads their footers, index and full directory
 //! index and extracts entries.
 //!
+//! A tag asset serializes as a Zen package ([`ZenPackage`], the `.uasset`)
+//! whose export is a thin wrapper; the tag's own bytes are the `.ubulk`
+//! chunk, framed by the game's tag registry ([`TagFraming`]): the group
+//! code, the definition version and the string table of field names the
+//! records key into.
+//!
 //! No game data is in this crate or its tests: the unit tests build invented
 //! containers in memory, and the tests on the owner's install skip without
 //! `EVOLVED_PAKS`. `docs/games/evolved/containers.md` has the format.
@@ -27,6 +33,7 @@
 mod directory;
 mod package;
 mod pak;
+mod tag;
 mod ucas;
 mod utoc;
 
@@ -37,12 +44,15 @@ mod pak_tests;
 #[cfg(test)]
 mod real_tests;
 #[cfg(test)]
+mod tag_tests;
+#[cfg(test)]
 mod testing;
 #[cfg(test)]
 mod tests;
 
 pub use package::{ExportEntry, ObjectIndex, ObjectRef, ZenPackage};
 pub use pak::{Pak, PakEntry};
+pub use tag::TagFraming;
 pub use ucas::Ucas;
 pub use utoc::{Chunk, ChunkKind, ContainerHeader, Toc};
 

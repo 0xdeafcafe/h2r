@@ -207,6 +207,33 @@ pub fn build_package(package_name: &str, export_name: &str, payload: &[u8]) -> V
     b
 }
 
+/// Builds an invented tag payload: the lead words, the group code
+/// (byte-reversed as the registry writes it), the version, some metadata,
+/// the `str*` record, the string table and the `x+zs` end magic.
+pub fn build_tag(group: &str, version: u32, strings: &[&str]) -> Vec<u8> {
+    let mut b = vec![0u8; 0x24];
+    b.extend_from_slice(&1u32.to_le_bytes());
+    b.extend_from_slice(&2u32.to_le_bytes());
+    b.extend_from_slice(&u32::MAX.to_le_bytes());
+    let mut code = [0u8; 4];
+    code.copy_from_slice(group.as_bytes());
+    code.reverse();
+    b.extend_from_slice(&code);
+    b.extend_from_slice(&version.to_le_bytes());
+    b.extend_from_slice(&[0u8; 8]); // two metadata words
+    b.extend_from_slice(b"*rts");
+    b.extend_from_slice(&0u32.to_le_bytes());
+    let mut table = Vec::new();
+    for s in strings {
+        table.extend_from_slice(s.as_bytes());
+        table.push(0);
+    }
+    b.extend_from_slice(&(table.len() as u32).to_le_bytes());
+    b.extend_from_slice(&table);
+    b.extend_from_slice(b"x+zs");
+    b
+}
+
 /// Builds a directory index: mount `/Content/`, one directory `Assets`, and
 /// the named files pointing at their chunks.
 fn directory_index(files: &[(&str, u32)]) -> Vec<u8> {
