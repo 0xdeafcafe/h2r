@@ -202,6 +202,10 @@ pub struct Applied {
     pub sheet_fields: usize,
     /// Player HUDs (`nhdt`) that gained or lost the health widget.
     pub health_huds: usize,
+    /// Player HUDs the health meter or the shield warning was refused for
+    /// ([`SandboxSource::player_hud`]): each is served as the store has it
+    /// (logged once).
+    pub health_gaps: Vec<HealthGap>,
     /// HUDs (`nhdt`) whose converted reticles were marked to turn red on
     /// an aim target ([`crate::sandbox_reticle`]).
     pub reticle_huds: usize,
@@ -245,6 +249,15 @@ pub struct SeatMode {
     pub seat: String,
     /// The graph's mode it shares.
     pub mode: String,
+}
+
+/// A player HUD that draws no health meter, or no shield warning.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HealthGap {
+    /// The HUD (`nhdt`).
+    pub hud: TagKey,
+    /// Why the build left it out.
+    pub why: String,
 }
 
 /// A seat a player's graph has no mode for.
@@ -1787,57 +1800,98 @@ impl<S: TagSource> SandboxSource<S> {
     /// A player unit's HUD: Halo 1's health widget added when the target's
     /// health is Halo 1's, removed otherwise. A plain shield meter also
     /// needs the depletion warning, independently of the health rules.
+    ///
+    /// A refusal is that HUD's gap ([`Self::health_gap`]), never the
+    /// level's failure: the HUD is served without the piece refused.
     fn player_hud(&mut self, tag: LooseTag) -> Result<LooseTag> {
         let key = tag.key.clone();
         let health = self.resolved.get(&self.target).expect("checked in new").health;
         let mut rec = self.rec_of(&tag)?;
         let ammo = sandbox_health::shader();
         let changed = if health == Game::Halo1 {
-            if self.held.is_none() {
-                self.held = Some(self.inner.keys().into_iter().collect());
-            }
-            if !self.held.as_ref().expect("read above").contains(&ammo) {
-                return Err(self.fail(&key, format!("the health meter draws {ammo}, which the store lacks")));
-            }
-            match sandbox_health::plate_of(&rec, &ammo).map_err(|e| self.fail(&key, e))? {
-                None => false,
-                Some(plate) => {
-                    // The bitmaps of the shield plate, which the meter is fitted to.
-                    let mut art = BTreeMap::new();
-                    for layer in plate.layers() {
-                        if art.contains_key(&layer.bitmap) {
-                            continue;
-                        }
-                        let Some(found) = self.inner.read(&layer.bitmap)? else {
-                            return Err(self.fail(
-                                &key,
-                                format!("the health meter is fitted to {}, which the store lacks", layer.bitmap),
-                            ));
-                        };
-                        art.insert(layer.bitmap.clone(), found);
-                    }
-                    let meter = sandbox_health_meter::make(&key, &plate, &art, &mut |r| {
-                        self.inner.raw(r).map_err(|e| e.to_string())
-                    })
-                    .map_err(|e| self.fail(&key, e))?;
-                    let changed =
-                        sandbox_health::add_health(&mut rec, &meter, &ammo).map_err(|e| self.fail(&key, e))?;
-                    for (res, bytes) in meter.raws {
-                        self.strip_pixels.insert(res.hash, bytes);
-                    }
-                    self.strip_bitmaps.insert(meter.bitmap.key.clone(), meter.bitmap);
-                    changed
+            match self.health_meter(&key, &mut rec, &ammo)? {
+                Ok(changed) => changed,
+                Err(why) => {
+                    self.health_gap(&key, format!("{why}: it draws no health meter"));
+                    false
                 }
             }
         } else {
             sandbox_health::remove_health(&mut rec)
         };
-        let warning = sandbox_health::shield_warning(&mut rec, &ammo).map_err(|e| self.fail(&key, e))?;
+        // On a copy: a refusal leaves the HUD as it was.
+        let mut warned = rec.clone();
+        let warning = match sandbox_health::shield_warning(&mut warned, &ammo) {
+            Ok(true) => {
+                rec = warned;
+                true
+            }
+            Ok(false) => false,
+            Err(why) => {
+                self.health_gap(&key, format!("{why}: its shield meter has no warning"));
+                false
+            }
+        };
         if !changed && !warning {
             return Ok(tag);
         }
         self.applied.health_huds += 1;
         self.tag_of(&key, &tag, &rec)
+    }
+
+    /// Halo 1's health meter added to the player HUD `rec` (`key`), fitted
+    /// to its shield plate: whether the HUD changed. The inner error is a
+    /// refusal, with `rec` as it was: the store lacks the meter's shader
+    /// or a bitmap of the plate, the HUD has no shield meter to fit to, or
+    /// no band can be made for its plate.
+    fn health_meter(&mut self, key: &TagKey, rec: &mut Record, ammo: &TagKey) -> Result<std::result::Result<bool, String>> {
+        if self.held.is_none() {
+            self.held = Some(self.inner.keys().into_iter().collect());
+        }
+        if !self.held.as_ref().expect("read above").contains(ammo) {
+            return Ok(Err(format!("the health meter draws {ammo}, which the store lacks")));
+        }
+        let plate = match sandbox_health::plate_of(rec, ammo) {
+            Ok(Some(plate)) => plate,
+            Ok(None) => return Ok(Ok(false)),
+            Err(why) => return Ok(Err(why)),
+        };
+        // The bitmaps of the shield plate, which the meter is fitted to.
+        let mut art = BTreeMap::new();
+        for layer in plate.layers() {
+            if art.contains_key(&layer.bitmap) {
+                continue;
+            }
+            let Some(found) = self.inner.read(&layer.bitmap)? else {
+                return Ok(Err(format!("the health meter is fitted to {}, which the store lacks", layer.bitmap)));
+            };
+            art.insert(layer.bitmap.clone(), found);
+        }
+        let made =
+            sandbox_health_meter::make(key, &plate, &art, &mut |r| self.inner.raw(r).map_err(|e| e.to_string()));
+        let meter = match made {
+            Ok(meter) => meter,
+            Err(why) => return Ok(Err(why)),
+        };
+        let changed = match sandbox_health::add_health(rec, &meter, ammo) {
+            Ok(changed) => changed,
+            Err(why) => return Ok(Err(why)),
+        };
+        for (res, bytes) in meter.raws {
+            self.strip_pixels.insert(res.hash, bytes);
+        }
+        self.strip_bitmaps.insert(meter.bitmap.key.clone(), meter.bitmap);
+        Ok(Ok(changed))
+    }
+
+    /// One player HUD's gap: logged once and listed in
+    /// [`Applied::health_gaps`] once.
+    fn health_gap(&mut self, hud: &TagKey, why: String) {
+        logging::log_once!(warn, target: "sandbox_health", "sandbox {}: {hud}: {why}", self.target);
+        let gap = HealthGap { hud: hud.clone(), why };
+        if !self.applied.health_gaps.contains(&gap) {
+            self.applied.health_gaps.push(gap);
+        }
     }
 
     /// An imported HUD: its converted reticles marked to turn red on an aim target

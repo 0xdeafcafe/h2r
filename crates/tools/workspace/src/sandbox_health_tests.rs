@@ -237,8 +237,8 @@ fn the_health_widget_is_the_shield_meters_with_the_body_and_the_clock_as_its_inp
         assert_eq!(health.get(registration), Some(&point(at.0, at.1)));
     }
     // Fullscreen: the band starts 4 texels left of the fill's top left and
-    // 5 above it.
-    assert_eq!(health.get("registration_full"), Some(&point(4.5 / 91.0, 5.5 / 28.0)));
+    // 9 above it.
+    assert_eq!(health.get("registration_full"), Some(&point(4.5 / 91.0, 9.5 / 32.0)));
     // A second add changes nothing; a remove undoes the first.
     assert_eq!(add_health(&mut rec, &meter, &ammo), Ok(false));
     assert_eq!(plate_of(&rec, &ammo), Ok(None));
@@ -263,17 +263,17 @@ fn a_halo2_biped_under_halo1_health_gets_the_meter() {
     let meter = k(b"bitm", &format!("{}{METER_SUFFIX}", hud.path));
     assert_eq!(w[4].get("bitmap"), Some(&as_ref(&meter)));
     assert_eq!(w[4].get("shader"), Some(&as_ref(&shader())));
-    assert_eq!(w[4].get("registration_full"), Some(&point(4.5 / 91.0, 5.5 / 28.0)));
-    assert_eq!(w[4].get("registration_half"), Some(&point(4.5 / 72.0, 4.5 / 26.0)));
+    assert_eq!(w[4].get("registration_full"), Some(&point(4.5 / 91.0, 9.5 / 32.0)));
+    assert_eq!(w[4].get("registration_half"), Some(&point(4.5 / 72.0, 8.5 / 30.0)));
     assert_eq!(src.applied().health_huds, 1);
     // The build serves the bitmap it wrote, with its pixels: the
-    // fullscreen band (91 x 28) and the split-screen one (72 x 26).
+    // fullscreen band (91 x 32) and the split-screen one (72 x 30).
     assert!(src.keys().contains(&meter));
     let tag = src.read(&meter).unwrap().expect("the written bitmap");
     let rec = decode(def_of(meter.group).unwrap(), &tag).unwrap();
     let Some(Val::Block(images)) = rec.get("images") else { panic!("images") };
     let sizes: Vec<_> = images.iter().map(|i| (i.get("width").cloned(), i.get("height").cloned())).collect();
-    assert_eq!(sizes, [(Some(Val::Int(91)), Some(Val::Int(28))), (Some(Val::Int(72)), Some(Val::Int(26)))]);
+    assert_eq!(sizes, [(Some(Val::Int(91)), Some(Val::Int(32))), (Some(Val::Int(72)), Some(Val::Int(30)))]);
     for image in images {
         let Some(Val::Raw(tags::defs::RawVal::Res(res))) = image.get("lod_0") else { panic!("pixels") };
         assert_eq!(src.raw(res).unwrap().len(), res.len as usize);
@@ -327,14 +327,14 @@ fn halo1_health_with_the_halo3_hud_wraps_the_band_under_the_shield_border_at_the
         assert_eq!(health.get(sequence), Some(&Val::Int(0)));
         assert_eq!(health.get(offset), Some(&pair(272, -2)));
         // The band starts 5 texels left of the ramp's image, on its top row.
-        assert_eq!(health.get(registration), Some(&point(160.5 / 321.0, 0.5 / 33.0)));
+        assert_eq!(health.get(registration), Some(&point(160.5 / 321.0, 0.5 / 39.0)));
     }
     let meter = k(b"bitm", &format!("{}{METER_SUFFIX}", hud.path));
     assert_eq!(health.get("bitmap"), Some(&as_ref(&meter)));
     let rec = decode(def_of(meter.group).unwrap(), &src.read(&meter).unwrap().expect("the written bitmap")).unwrap();
     let Some(Val::Block(images)) = rec.get("images") else { panic!("images") };
     assert_eq!(images.len(), 1);
-    assert_eq!((images[0].get("width"), images[0].get("height")), (Some(&Val::Int(321)), Some(&Val::Int(33))));
+    assert_eq!((images[0].get("width"), images[0].get("height")), (Some(&Val::Int(321)), Some(&Val::Int(39))));
 }
 
 #[test]
@@ -454,19 +454,60 @@ fn a_hud_no_player_unit_names_is_left_alone() {
 }
 
 /// A store that lacks a bitmap of the shield plate or the shader the meter
-/// draws through is a named build error, not a meter without it.
+/// draws through is that HUD's named gap: the HUD is served as the store
+/// has it, and the level builds.
 #[test]
-fn a_store_lacking_a_tag_the_meter_needs_fails_naming_it() {
+fn a_store_lacking_a_tag_the_meter_needs_is_that_huds_named_gap() {
     let hud = h2_hud();
     for (lacking, named) in
         [(h2_shield_key(), "shield_meter"), (h2_tracker_key(), "motion_sensor"), (shader(), "ammo_meter")]
     {
         let unit = r"objects\characters\masterchief\masterchief";
-        let mut src = source("halo1", "halo2", unit, tag_of(&hud, &hud_record()));
+        let stored = tag_of(&hud, &hud_record());
+        let mut src = source("halo1", "halo2", unit, stored.clone());
         src.inner_mut().0.retain(|t| t.key != lacking);
-        let err = src.read(&hud).unwrap_err().to_string();
-        assert!(err.contains(named) && err.contains("which the store lacks"), "{err}");
+        let out = src.read(&hud).unwrap().expect("the HUD");
+        assert_eq!(out, stored, "{named}");
+        // Read again: the gap is listed once.
+        src.read(&hud).unwrap();
+        let applied = src.applied();
+        assert_eq!(applied.health_huds, 0);
+        assert_eq!(applied.health_gaps.len(), 1, "{:?}", applied.health_gaps);
+        let gap = &applied.health_gaps[0];
+        assert_eq!(gap.hud, hud);
+        assert!(gap.why.contains(named) && gap.why.contains("which the store lacks"), "{}", gap.why);
+        assert!(gap.why.ends_with("it draws no health meter"), "{}", gap.why);
     }
+}
+
+/// A HUD the meter cannot be fitted to is that HUD's named gap, never the
+/// level's failure: an empty HUD (a level with no HUD keeps an `nhdt` of
+/// no widgets under the player's HUD's name) and a shield meter with no
+/// side to wrap.
+#[test]
+fn a_hud_the_meter_is_refused_for_is_served_without_it_and_named() {
+    let hud = h2_hud();
+    let unit = r"objects\characters\masterchief\masterchief";
+    let mut centred = hud_record();
+    widgets_mut(&mut centred)[1].set("anchor", Val::Enum(4)).unwrap();
+    for (rec, why) in [(hud_of(Vec::new()), "the HUD has no shield meter"), (centred, "not a corner of the screen")] {
+        let stored = tag_of(&hud, &rec);
+        let mut src = source("halo1", "halo2", unit, stored.clone());
+        let out = src.read(&hud).unwrap().expect("the HUD");
+        assert_eq!(out, stored, "{why}");
+        let applied = src.applied();
+        assert_eq!(applied.health_huds, 0);
+        assert_eq!(applied.health_gaps.len(), 1, "{:?}", applied.health_gaps);
+        assert_eq!(applied.health_gaps[0].hud, hud);
+        assert!(applied.health_gaps[0].why.contains(why), "{}", applied.health_gaps[0].why);
+        // No meter bitmap is served for it.
+        let meter = k(b"bitm", &format!("{}{METER_SUFFIX}", hud.path));
+        assert!(!src.keys().contains(&meter));
+    }
+    // A HUD that has health already, or the other health, has no gap.
+    let mut src = source("halo2", "halo2", unit, tag_of(&hud, &hud_of(Vec::new())));
+    src.read(&hud).unwrap();
+    assert!(src.applied().health_gaps.is_empty());
 }
 
 /// Halo 1's own HUD (converted from its `unhi`) draws its health meter on

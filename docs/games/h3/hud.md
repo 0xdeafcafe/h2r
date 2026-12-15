@@ -166,14 +166,24 @@ each hit's `damage_response`, is not drawn
 
 Under `health: halo1` the build adds Halo 1's health meter as a band around
 the shield border ([health.md](../h1-runtime/health.md), "The health meter
-in the HUD"): 321 x 33 texels, 4 thick, one clear texel off the border,
-down its left end, under its bottom and up its right end. The widget is the
-shield meter's with another bitmap and registration: its top-centre point,
-fit flags and scale effect are the shield's, so the band stays around the
-border at every aspect. It draws through `ammo_meter` with the shield
-ramp's own split (`0xb7` lit: alpha `0x2d`, green `0x8a`) in the shield
-meter's colour, is yellow from half health down and flashes the flash red
-from a quarter (`hud_kit_core::walk::vitality_colour`).
+in the HUD"), one clear texel off the border: down its left end, under its
+bottom and up its right end, 4 texels thick at the ends and 10 along the
+bar's long edge. One generator fits it to each player HUD's own border:
+
+| HUD | Border | Band |
+|---|---|---|
+| `spartan_h3_hud` | 311 x 28, chamfered top corners | 321 x 39 texels; its cuts are diagonals on the long edge |
+| `elite_h3_hud` | 320 x 45, a chevron with a 56 texel foot | 330 x 56; its cuts go square across the curved underside |
+| `monitor_h3_hud` | 311 x 56, an arch | 321 x 67; the same, with the cross under the arch's feet |
+
+The widget is the shield meter's with another bitmap and registration: its
+top-centre point, fit flags and scale effect are the shield's, so the band
+stays around the border at every aspect. It draws through `ammo_meter`
+with the shield ramp's own split (`0xb7` lit: alpha `0x2d`, green `0x8a`)
+in the shield meter's colour, is yellow from half health down and flashes
+the flash red from a quarter (`hud_kit_core::walk::vitality_colour`). A
+border no band can be made for leaves that HUD without one, as a named
+gap, and the level builds.
 
 Halo 2's meter shader fills where the texture's blue channel is below `hud_input1` ([h1-runtime/hud.md](../h1-runtime/hud.md), "Placement"). A Halo 3 meter takes a derived bitmap: `h3_assets::ramp::meter_ramp_masked` gives it the sprite's size, blue rising across the long side (left to right when wide, bottom to top when tall), and the art's shape (`ramp::mask`: the art's alpha, or the brighter of its red and green when the alpha is flat or next to nothing; never blue, which Halo 3 reads as the fill order), so bullet ticks fill tick by tick. The fill direction is **S**. A sprite whose art does not decode gets the opaque rectangle (`meter_ramp`), named in the report.
 

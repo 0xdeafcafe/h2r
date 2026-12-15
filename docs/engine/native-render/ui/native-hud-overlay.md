@@ -322,7 +322,10 @@ reticle halves `0x0400` and `0x0401`) from
 clock on input 2. An idle bitmap widget laid on that meter (the same
 anchor, flags, registrations, offsets and effects: its frame) gets
 `0x0806` (`walk::DEPLETION_FRAME`) and the same two inputs. The native
-layered shield keeps its own draw.
+layered shield keeps its own draw: Halo 2's `shield_mask` pulses its frame
+red through its own shader, `widget_flash_red_pulse`, on input `0x16`
+(the HUD clock while the shield is under 0.2), 2.5 times a second
+([health.md](../../../games/h1-runtime/health.md), "HUD").
 
 While the shield reads zero they flash as Halo 3's shield does
 ([the note](../../../games/h3/notes/2026-12-15-shield-empty-evidence.md)):

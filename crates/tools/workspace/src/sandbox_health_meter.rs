@@ -15,9 +15,10 @@
 //! 2. **Wraps it** ([`fit`], [`crate::sandbox_health_band`]): the band
 //!    follows the plate's outline [`BAND_GAP`] clear texels off it, around
 //!    the side that faces the middle of the screen ([`Side`]) and down both
-//!    ends to the plate's far edge. It is an eighth of the plate's rows
-//!    thick ([`thickness`]), in [`SEGMENTS`] segments cut on the diagonal,
-//!    with a cross at their middle.
+//!    ends to the plate's far edge. It is an eighth of the plate's depth
+//!    thick down the ends ([`thickness`], [`Outline::depth`]) and two and a
+//!    half times that along the plate's long run ([`long`]), in
+//!    [`SEGMENTS`] segments with a cross at their middle.
 //! 3. **Writes the image** ([`meter_rgba`]) for Halo 2's legacy meter
 //!    shader: a segment's blue is the fill it lights at ([`threshold`]),
 //!    its alpha a quarter of the plate's own opacity and its green the
@@ -33,7 +34,7 @@
 
 use std::collections::BTreeMap;
 
-use h1_convert::health_hud::{BAND_GAP, BAND_MIN, BAND_ROWS, METER_SUFFIX, SEGMENTS, SHOWN_ALPHA};
+use h1_convert::health_hud::{BAND_GAP, BAND_LONG, BAND_MIN, BAND_ROWS, METER_SUFFIX, SEGMENTS, SHOWN_ALPHA};
 use map::FourCC;
 use tags::defs::{Record, Target, Val, decode, default_record, encode};
 use tags::records::BitmapImage;
@@ -129,10 +130,19 @@ impl Picture {
 }
 
 /// Shown texels in the shield image's texel space: for each row, its first
-/// and last shown column.
+/// and last shown column, and for each column its first and last shown
+/// row.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Outline {
     rows: BTreeMap<i32, (i32, i32)>,
+    columns: BTreeMap<i32, (i32, i32)>,
+}
+
+/// Widens the span at `key` of `spans` to take in `first..=last`.
+fn widen(spans: &mut BTreeMap<i32, (i32, i32)>, key: i32, first: i32, last: i32) {
+    let span = spans.entry(key).or_insert((first, last));
+    span.0 = span.0.min(first);
+    span.1 = span.1.max(last);
 }
 
 impl Outline {
@@ -143,20 +153,20 @@ impl Outline {
                 if picture.shown(x, y, legacy) < SHOWN_ALPHA {
                     continue;
                 }
-                let column = at.0 + x as i32;
-                let span = self.rows.entry(at.1 + y as i32).or_insert((column, column));
-                span.0 = span.0.min(column);
-                span.1 = span.1.max(column);
+                let (column, row) = (at.0 + x as i32, at.1 + y as i32);
+                widen(&mut self.rows, row, column, column);
+                widen(&mut self.columns, column, row, row);
             }
         }
     }
 
-    /// Adds every row of `other`.
+    /// Adds every row and column of `other`.
     pub fn join(&mut self, other: &Outline) {
         for (&y, &(first, last)) in &other.rows {
-            let span = self.rows.entry(y).or_insert((first, last));
-            span.0 = span.0.min(first);
-            span.1 = span.1.max(last);
+            widen(&mut self.rows, y, first, last);
+        }
+        for (&x, &(first, last)) in &other.columns {
+            widen(&mut self.columns, x, first, last);
         }
     }
 
@@ -188,29 +198,61 @@ impl Outline {
         self.rows.get(&y).is_some_and(|&(first, last)| (first..=last).contains(&x))
     }
 
-    /// The body: the rows around the widest one that are half as wide as
-    /// it or more, which leaves out a stray texel under a plate.
+    /// The plate's depth: the median over its shown columns of the rows
+    /// from a column's first shown texel to its last. A plate that is an
+    /// arch, a chevron or a curve is as deep as its stroke and fill run,
+    /// not as its bounds are high. 0 when nothing shows.
+    pub fn depth(&self) -> usize {
+        let mut spans: Vec<i32> = self.columns.values().map(|&(first, last)| last - first + 1).collect();
+        spans.sort_unstable();
+        spans.get(spans.len() / 2).map_or(0, |&rows| rows.max(0) as usize)
+    }
+
+    /// The body: the rows from the widest one out, up and down, as far as
+    /// each is a quarter as wide as the row before it or more. That leaves
+    /// out a stray texel under a plate (a row of one texel beside a row of
+    /// 63) and keeps a plate that narrows to a point or a foot. Its
+    /// columns are cut to those rows.
     pub fn body(&self) -> Outline {
         let width = |span: &(i32, i32)| span.1 - span.0 + 1;
-        let Some((&widest, most)) = self.rows.iter().max_by_key(|&(&y, span)| (width(span), std::cmp::Reverse(y))) else {
+        let Some((&widest, _)) = self.rows.iter().max_by_key(|&(&y, span)| (width(span), std::cmp::Reverse(y))) else {
             return Outline::default();
         };
-        let wide = |y: i32| self.rows.get(&y).is_some_and(|span| 2 * width(span) >= width(most));
+        // Whether row `to` carries on the body from row `from`.
+        let carries = |from: i32, to: i32| match (self.rows.get(&from), self.rows.get(&to)) {
+            (Some(before), Some(next)) => 4 * width(next) >= width(before),
+            _ => false,
+        };
         let (mut top, mut bottom) = (widest, widest);
-        while wide(top - 1) {
+        while carries(top, top - 1) {
             top -= 1;
         }
-        while wide(bottom + 1) {
+        while carries(bottom, bottom + 1) {
             bottom += 1;
         }
-        Outline { rows: self.rows.range(top..=bottom).map(|(&y, &span)| (y, span)).collect() }
+        let columns = self
+            .columns
+            .iter()
+            .filter_map(|(&x, &(first, last))| {
+                let (first, last) = (first.max(top), last.min(bottom));
+                (first <= last).then_some((x, (first, last)))
+            })
+            .collect();
+        Outline { rows: self.rows.range(top..=bottom).map(|(&y, &span)| (y, span)).collect(), columns }
     }
 }
 
-/// The band's thickness for a plate of `rows` rows: one in [`BAND_ROWS`]
-/// of them, to the nearest texel, and [`BAND_MIN`] at least.
-pub fn thickness(rows: usize) -> usize {
-    ((rows + BAND_ROWS / 2) / BAND_ROWS).max(BAND_MIN)
+/// The band's thickness down the ends of a plate `depth` rows deep
+/// ([`Outline::depth`]): one in [`BAND_ROWS`] of them, to the nearest
+/// texel, and [`BAND_MIN`] at least.
+pub fn thickness(depth: usize) -> usize {
+    ((depth + BAND_ROWS / 2) / BAND_ROWS).max(BAND_MIN)
+}
+
+/// The band's thickness along the plate's long run for `thickness` down
+/// its ends: [`BAND_LONG`] times it, rounded down (7 for 3, 10 for 4).
+pub fn long(thickness: usize) -> usize {
+    thickness * BAND_LONG.0 / BAND_LONG.1
 }
 
 /// The blue of segment `segment` (0 the first): the legacy meter shader
@@ -261,8 +303,8 @@ pub struct Fit {
 /// The band around the plate `measured` on `side`, clear of everything
 /// else drawn with the shield meter.
 pub fn fit(side: Side, measured: &Measured) -> Result<Fit, String> {
-    let rows = measured.plate.rows();
-    let band = wrap(rows, side, BAND_GAP, thickness(rows.len()), SEGMENTS)?;
+    let ends = thickness(measured.plate.depth());
+    let band = wrap(measured.plate.rows(), side, BAND_GAP, ends, long(ends), SEGMENTS)?;
     for y in 0..band.height {
         for x in 0..band.width {
             let (px, py) = (band.origin.0 + x as i32, band.origin.1 + y as i32);
@@ -318,7 +360,9 @@ pub struct Meter {
     pub raws: Vec<(RawRes, Vec<u8>)>,
     /// Fullscreen, half and quarter screen.
     pub modes: [Placed; 3],
-    /// The fit of each sequence of the bitmap.
+    /// The fit of each sequence of the bitmap: what the tests check the
+    /// written images against.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fits: Vec<Fit>,
 }
 

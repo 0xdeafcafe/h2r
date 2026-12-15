@@ -49,11 +49,18 @@ pub const SHOWN_ALPHA: u8 = 0x10;
 /// the plate's own stroke (V: the outline of Halo 2's `shield_meter` frame
 /// and of Halo 3's `shield_border` is one texel at full strength).
 pub const BAND_GAP: usize = 1;
-/// The band is one in this many of the plate's rows thick, to the nearest
-/// texel (3 on Halo 2's 24 and 22 row plates, 4 on Halo 3's 28).
+/// The band is one in this many of the plate's depth thick, to the nearest
+/// texel. The depth is the median over the plate's columns of the rows a
+/// column shows across (3 on Halo 2's plates, 24 and 22 deep; 4 on Halo
+/// 3's, the Spartan's 28 deep, the Elite's 33 and the Monitor's 30).
 pub const BAND_ROWS: usize = 8;
 /// The band is never thinner than this: a cross needs three texels.
 pub const BAND_MIN: usize = 3;
+/// The band's weight along the plate's long run (the edges of its outline
+/// on the wrapped side that are nearer level than upright) for its weight
+/// down the ends, as a ratio: two and a half times, rounded down (7 for 3,
+/// 10 for 4). The ends keep the plain weight.
+pub const BAND_LONG: (usize, usize) = (5, 2);
 /// What the build adds to the HUD's path for the meter's bitmap
 /// (`ui\hud\masterchief` draws `ui\hud\masterchief_h1_health_meter`).
 pub const METER_SUFFIX: &str = "_h1_health_meter";

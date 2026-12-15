@@ -584,6 +584,9 @@ fn build_sandbox(
     for g in &a.seat_gaps {
         println!("  seat gap: {} has no mode for {}'s seat {:?}", g.graph, g.vehicle, g.seat);
     }
+    for g in &a.health_gaps {
+        println!("  health gap: {}: {}", g.hud, g.why);
+    }
     for gap in &a.prompt_gaps {
         println!("  gap: {gap}");
     }

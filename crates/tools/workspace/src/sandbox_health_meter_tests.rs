@@ -6,20 +6,21 @@
 //! each row's first and last texel that draws with an alpha of 16 or more,
 //! at one opacity for a whole image (the measured median, or the outline's
 //! and the interior's). The motion tracker's image is its measured size
-//! with an invented disc. No game data.
+//! with an invented disc. The Elite's and the Monitor's Halo 3 plates are
+//! their borders' measured row spans alone. No game data.
 
 use std::collections::BTreeMap;
 
-use h1_convert::health_hud::{BAND_GAP, BAND_MIN, BAND_ROWS, METER_SUFFIX, SEGMENTS};
+use h1_convert::health_hud::{BAND_GAP, BAND_LONG, BAND_MIN, BAND_ROWS, METER_SUFFIX, SEGMENTS};
 use map::FourCC;
 use tags::defs::{Val, decode, default_record};
 use tags::repo::{LooseTag, RawRes, TagKey};
 
 use crate::edit::def_of;
-use crate::sandbox_health_band::{Band, Cell, path, wrap};
+use crate::sandbox_health_band::{Band, Cell, cut_width, path, wrap};
 use crate::sandbox_health_meter::{
-    Fit, Layer, Measured, Meter, Outline, Picture, Plate, Side, draw, fit, image_rgba, make, measure, meter_rgba,
-    pictures, registration, sheet, shift, split, thickness, threshold,
+    Fit, Layer, Measured, Meter, Outline, Picture, Plate, Side, draw, fit, image_rgba, long, make, measure,
+    meter_rgba, pictures, registration, sheet, shift, split, thickness, threshold,
 };
 
 /// Rows of one image: the first row, then each row's first and last shown
@@ -70,6 +71,27 @@ const H3_BORDER: Spans = (0, &[
     (8, 302), (7, 303), (6, 304), (5, 305), (4, 306), (3, 307), (2, 308), (1, 309), (0, 310), (0, 310),
     (0, 310), (0, 310), (0, 310), (0, 310), (0, 310), (0, 310), (0, 310), (0, 310), (0, 310), (0, 310),
     (0, 310), (0, 310), (0, 310), (0, 310), (0, 310), (0, 310), (0, 310), (0, 310),
+]);
+/// The converted Halo 3 Elite's border (`elite_shield_border`, 320 x 45):
+/// rows 0..44. A chevron: its top widens down to the tips on rows 19 and
+/// 20, its underside curves in to a foot 56 texels wide.
+const H3_ELITE_BORDER: Spans = (0, &[
+    (14, 305), (13, 306), (13, 306), (12, 307), (11, 308), (10, 309), (10, 309), (9, 310), (8, 311), (7, 312),
+    (6, 313), (6, 313), (5, 314), (4, 315), (4, 315), (3, 316), (2, 317), (1, 318), (1, 318), (0, 319),
+    (0, 319), (1, 318), (5, 314), (9, 310), (12, 307), (16, 303), (21, 298), (25, 294), (29, 290), (33, 286),
+    (38, 281), (42, 276), (47, 272), (52, 267), (57, 262), (62, 257), (68, 251), (74, 245), (80, 239), (86, 233),
+    (93, 226), (101, 218), (109, 210), (119, 200), (132, 187),
+]);
+/// The converted Halo 3 Monitor's border (`monitor_shield_border`,
+/// 311 x 56): rows 0..55. An arch from a peak 15 texels wide down to feet
+/// the image's whole width.
+const H3_MONITOR_BORDER: Spans = (0, &[
+    (148, 162), (129, 181), (118, 192), (110, 200), (104, 206), (97, 213), (92, 218), (87, 223), (83, 227),
+    (78, 232), (74, 236), (71, 239), (67, 243), (63, 247), (60, 250), (57, 253), (54, 256), (51, 259), (48, 262),
+    (45, 265), (42, 268), (39, 271), (37, 274), (34, 276), (32, 278), (29, 281), (27, 283), (24, 286), (22, 288),
+    (20, 290), (18, 292), (16, 294), (13, 297), (11, 299), (9, 301), (7, 303), (6, 304), (4, 306), (2, 308),
+    (1, 309), (0, 310), (0, 310), (0, 310), (0, 310), (0, 309), (0, 309), (0, 309), (0, 309), (0, 309), (0, 309),
+    (0, 309), (0, 309), (1, 309), (1, 309), (1, 309), (1, 309),
 ]);
 
 /// An image of `size` with `spans` painted: `rim` on a row's first and
@@ -223,12 +245,17 @@ fn fit_of(fixture: &Fixture, mode: usize) -> Fit {
     fit(fixture.plate.side, &measured).unwrap()
 }
 
-/// Halo 2's fullscreen band, 91 x 28 from (-4, -5) of the fill's texels: a
-/// segment's number on each of its texels, `+` on the cross.
-const H2_BAND: [&str; 28] = [
-    "        11111 2222222222222 333333333333333  +  444444444444444 5555555555555 66666        ",
-    "       11111 2222222222222 3333333333333333 +++ 4444444444444444 5555555555555 66666       ",
-    "      11111 2222222222222 33333333333333333  +  44444444444444444 5555555555555 66666      ",
+/// Halo 2's fullscreen band, 91 x 32 from (-4, -9) of the fill's texels: a
+/// segment's number on each of its texels, `+` on the cross. Seven texels
+/// thick over the frame's top, three down its chamfers and ends.
+const H2_BAND: [&str; 32] = [
+    "            1111  222222222  33333333333    +++    44444444444  555555555  6666            ",
+    "           1111  222222222  333333333333    +++    444444444444  555555555  6666           ",
+    "          1111  222222222  3333333333333  +++++++  4444444444444  555555555  6666          ",
+    "         1111  222222222  33333333333333  +++++++  44444444444444  555555555  6666         ",
+    "        1111  222222222  333333333333333  +++++++  444444444444444  555555555  6666        ",
+    "       1111  222222222  3333333333333333    +++    4444444444444444  555555555  6666       ",
+    "      1111  222222222  33333333333333333    +++    44444444444444444  555555555  6666      ",
     "     1111                                                                         6666     ",
     "    1111                                                                           6666    ",
     "   1111                                                                             6666   ",
@@ -256,15 +283,20 @@ const H2_BAND: [&str; 28] = [
     "        0000                                                                   7777        ",
 ];
 
-/// Halo 2's split-screen band, 72 x 26 from (-4, -4).
-const H2_SPLIT_BAND: [&str; 26] = [
-    "      11111 222222222 33333333333  +  444444444444 555555555 66666      ",
-    "     11111 222222222 333333333333 +++ 4444444444444 555555555 66666     ",
-    "    11111 222222222 3333333333333  +  44444444444444 555555555 66666    ",
+/// Halo 2's split-screen band, 72 x 30 from (-4, -8).
+const H2_SPLIT_BAND: [&str; 30] = [
+    "          1111  22222  3333333    +++    444444444  5555  6666          ",
+    "         1111  22222  33333333    +++    4444444444  5555  6666         ",
+    "        1111  22222  333333333  +++++++  44444444444  5555  6666        ",
+    "       1111  22222  3333333333  +++++++  444444444444  5555  6666       ",
+    "      1111  22222  33333333333  +++++++  4444444444444  5555  6666      ",
+    "     1111  22222  333333333333    +++    44444444444444  5555  6666     ",
+    "    1111  22222  3333333333333    +++    444444444444444  5555  6666    ",
     "   1111                                                          6666   ",
     "  1111                                                            6666  ",
     " 1111                                                              6666 ",
     "1111                                                                6666",
+    "111                                                                  666",
     "111                                                                  666",
     "111                                                                  666",
     "111                                                                  666",
@@ -279,17 +311,16 @@ const H2_SPLIT_BAND: [&str; 26] = [
     "000                                                                  777",
     "000                                                                  777",
     "000                                                                  777",
-    "000                                                                  777",
     "000                                                                 7777",
     "0000                                                               7777 ",
     " 0000                                                             7777  ",
     "  0000                                                           7777   ",
 ];
 
-/// The left 48 columns of Halo 3's band, 321 x 33 from (-5, 0) of the
+/// The left 48 columns of Halo 3's band, 321 x 39 from (-5, 0) of the
 /// ramp's texels: rows 0..7 beside the border's chamfer, 8..28 beside its
-/// end, 29..32 under it.
-const H3_BAND_LEFT: [&str; 33] = [
+/// end, four texels thick, and 29..38 under it, ten thick.
+const H3_BAND_LEFT: [&str; 39] = [
     "     000000                                     ",
     "    000000                                      ",
     "   000000                                       ",
@@ -319,10 +350,16 @@ const H3_BAND_LEFT: [&str; 33] = [
     "0000                                            ",
     "0000                                            ",
     "0000                                            ",
-    "000000000000000000000 11111111111111111111111111",
-    "00000000000000000000 111111111111111111111111111",
-    "0000000000000000000 1111111111111111111111111111",
-    "000000000000000000 11111111111111111111111111111",
+    "00000000000000000000000  11111111111111111111111",
+    "0000000000000000000000  111111111111111111111111",
+    "000000000000000000000  1111111111111111111111111",
+    "00000000000000000000  11111111111111111111111111",
+    "0000000000000000000  111111111111111111111111111",
+    "000000000000000000  1111111111111111111111111111",
+    "00000000000000000  11111111111111111111111111111",
+    "0000000000000000  111111111111111111111111111111",
+    "000000000000000  1111111111111111111111111111111",
+    "00000000000000  11111111111111111111111111111111",
 ];
 
 fn counts(band: &Band) -> Vec<usize> {
@@ -366,12 +403,60 @@ fn the_halo3_plate_measures_as_the_converted_images_do() {
     }
 }
 
+fn depth_of(fixture: &Fixture, mode: usize) -> usize {
+    measure(&fixture.plate, mode, &fixture.drawn()).unwrap().plate.depth()
+}
+
+fn crosses(band: &Band) -> usize {
+    band.cells.iter().filter(|&&c| c == Cell::Cross).count()
+}
+
 #[test]
-fn the_band_is_an_eighth_of_the_plates_rows_thick_and_one_texel_off_it() {
-    assert_eq!((BAND_GAP, BAND_ROWS, BAND_MIN), (1, 8, 3));
-    // Halo 2 fullscreen and split screen, Halo 3.
+fn the_band_is_an_eighth_of_the_plates_depth_thick_and_one_texel_off_it() {
+    assert_eq!((BAND_GAP, BAND_ROWS, BAND_MIN, BAND_LONG), (1, 8, 3, (5, 2)));
+    // The plates' depths: Halo 2 fullscreen and split screen, Halo 3.
+    assert_eq!((depth_of(&h2(), 0), depth_of(&h2(), 1), depth_of(&h3(), 0)), (24, 22, 28));
     assert_eq!((thickness(24), thickness(22), thickness(28)), (3, 3, 4));
+    // The Halo 3 Elite's and Monitor's, 33 and 30 deep.
+    assert_eq!((thickness(33), thickness(30)), (4, 4));
     assert_eq!((thickness(0), thickness(8), thickness(36), thickness(40)), (3, 3, 5, 5));
+    // Two and a half times that along the long run, and a cut a quarter of
+    // the band's weight wide.
+    assert_eq!((long(3), long(4), long(5)), (7, 10, 12));
+    assert_eq!([3, 4, 7, 10].map(cut_width), [1, 1, 2, 2]);
+}
+
+#[test]
+fn a_plates_depth_is_its_columns_median_not_its_height() {
+    // An arch 21 rows high whose stroke is 4 texels deep: rows 0..3 span
+    // the top, then two legs 4 texels wide run down to row 20.
+    let mut arch = Outline::default();
+    let bar = Picture { width: 40, height: 4, rgba: vec![255; 40 * 4 * 4] };
+    let leg = Picture { width: 4, height: 17, rgba: vec![255; 4 * 17 * 4] };
+    arch.add(&bar, false, (0, 0));
+    arch.add(&leg, false, (0, 4));
+    arch.add(&leg, false, (36, 4));
+    assert_eq!(arch.bounds(), Some((0, 0, 39, 20)));
+    assert_eq!(arch.rows().len(), 21);
+    assert_eq!(arch.depth(), 4);
+    assert_eq!(arch.body().depth(), 4);
+    // Joined outlines join their columns; nothing shown is no depth.
+    let mut joined = Outline::default();
+    joined.join(&arch);
+    assert_eq!(joined, arch);
+    assert_eq!(Outline::default().depth(), 0);
+    // The body keeps a plate that narrows and drops a stray texel under
+    // it: a row less than a quarter as wide as the one before.
+    let mut plate = Outline::default();
+    for (row, width) in [40usize, 30, 20, 10, 1].into_iter().enumerate() {
+        let line = Picture { width, height: 1, rgba: vec![255; width * 4] };
+        plate.add(&line, false, (0, row as i32));
+    }
+    let body = plate.body();
+    assert_eq!(body.bounds(), Some((0, 0, 39, 3)));
+    // Column 0 loses its stray row; the median column is 3 deep.
+    assert_eq!((plate.depth(), body.depth()), (3, 3));
+    assert!(plate.covers(0, 4) && !body.covers(0, 4));
 }
 
 #[test]
@@ -379,19 +464,21 @@ fn the_halo2_band_wraps_the_frame_from_foot_to_foot() {
     assert_eq!(SEGMENTS, 8);
     let halo2 = h2();
     let full = fit_of(&halo2, 0);
-    assert_eq!((full.band.origin, full.band.width, full.band.height, full.lit), ((-4, -5), 91, 28, 0xb0));
+    assert_eq!((full.band.origin, full.band.width, full.band.height, full.lit), ((-4, -9), 91, 32, 0xb0));
     assert_eq!(full.band.rows(), H2_BAND);
-    assert_eq!(counts(&full.band), [48, 54, 39, 48, 48, 39, 54, 48]);
+    assert_eq!(counts(&full.band), [48, 67, 63, 98, 98, 63, 67, 48]);
+    assert_eq!(crosses(&full.band), 33);
     let split = fit_of(&halo2, 1);
-    assert_eq!((split.band.origin, split.band.width, split.band.height, split.lit), ((-4, -4), 72, 26, 0x6b));
+    assert_eq!((split.band.origin, split.band.width, split.band.height, split.lit), ((-4, -8), 72, 30, 0x6b));
     assert_eq!(split.band.rows(), H2_SPLIT_BAND);
+    assert_eq!(counts(&split.band), [33, 68, 35, 70, 84, 28, 68, 34]);
     assert_eq!(fit_of(&halo2, 2), split);
 }
 
 #[test]
 fn the_halo3_band_cradles_the_border_from_chamfer_to_chamfer() {
     let under = fit_of(&h3(), 0);
-    assert_eq!((under.band.origin, under.band.width, under.band.height, under.lit), ((-5, 0), 321, 33, 0xb7));
+    assert_eq!((under.band.origin, under.band.width, under.band.height, under.lit), ((-5, 0), 321, 39, 0xb7));
     let rows = under.band.rows();
     assert_eq!(rows.iter().map(|row| &row[..48]).collect::<Vec<_>>(), H3_BAND_LEFT);
     // The right end mirrors the left; the cross is under the middle.
@@ -399,10 +486,62 @@ fn the_halo3_band_cradles_the_border_from_chamfer_to_chamfer() {
         let right: String = row[321 - 6..].chars().rev().collect();
         assert_eq!(right.replace('7', "0"), &left[..6]);
     }
-    assert_eq!(&rows[29][155..165], "333  ++  4");
-    assert_eq!(&rows[30][155..165], "333 ++++ 4");
-    assert_eq!(counts(&under.band), [207, 180, 180, 182, 178, 180, 180, 207]);
-    assert_eq!(under.band.cells.iter().filter(|&&c| c == Cell::Cross).count(), 12);
+    assert_eq!(&rows[29][148..173], "333333     ++++     44444");
+    assert_eq!(&rows[32][148..173], "333333  ++++++++++  44444");
+    assert_eq!(&rows[38][148..173], "333333     ++++     44444");
+    assert_eq!(counts(&under.band), [314, 430, 430, 435, 425, 430, 430, 314]);
+    assert_eq!(crosses(&under.band), 64);
+}
+
+/// The outline of a border given by its row spans alone.
+fn outline_of(size: (usize, usize), spans: Spans) -> Outline {
+    let (width, height, rgba) = paint(size, spans, solid(0xff), solid(0xff));
+    let mut outline = Outline::default();
+    outline.add(&Picture { width, height, rgba }, false, (0, 0));
+    outline
+}
+
+/// Every Halo 3 player HUD's plate takes a band: the Elite's chevron and
+/// the Monitor's arch have almost no level or upright edge, so their cuts
+/// go square across the band where they fall.
+#[test]
+fn the_elites_and_the_monitors_halo3_plates_take_a_band_of_eight_segments() {
+    // Both plates are 4 thick down the ends (33 and 30 deep) and 10 under.
+    let elite = outline_of((320, 45), H3_ELITE_BORDER);
+    assert_eq!(elite.body(), elite, "the foot is part of the plate");
+    let band = wrap(elite.rows(), Side::Below, BAND_GAP, 4, 10, SEGMENTS).unwrap();
+    assert_eq!((band.origin, band.width, band.height), ((-5, 0), 330, 56));
+    assert_eq!(counts(&band), [279, 438, 436, 451, 451, 436, 438, 279]);
+    assert_eq!(crosses(&band), 64);
+    // The cross is under the foot (row 44), one clear row below it.
+    let rows = band.rows();
+    assert_eq!(&rows[46][150..186], "33333333     ++++     44444444444444");
+    assert_eq!(&rows[49][150..186], "33333333  ++++++++++  44444444444444");
+    assert!(rows[45][150..186].trim().is_empty(), "the gap under the foot");
+
+    let monitor = outline_of((311, 56), H3_MONITOR_BORDER);
+    assert_eq!(monitor.body(), monitor, "the peak is part of the plate");
+    let band = wrap(monitor.rows(), Side::Below, BAND_GAP, 4, 10, SEGMENTS).unwrap();
+    assert_eq!((band.origin, band.width, band.height), ((-5, 0), 321, 67));
+    assert_eq!(counts(&band), [171, 328, 764, 775, 785, 610, 470, 171]);
+    assert_eq!(crosses(&band), 64);
+
+    // Neither band touches its plate: a clear texel all around each of its
+    // texels, corners too.
+    for (plate, side) in [(&elite, Side::Below), (&monitor, Side::Below)] {
+        let band = wrap(plate.rows(), side, BAND_GAP, 4, 10, SEGMENTS).unwrap();
+        for by in 0..band.height {
+            for bx in 0..band.width {
+                if band.cells[by * band.width + bx] == Cell::Clear {
+                    continue;
+                }
+                let (x, y) = (band.origin.0 + bx as i32, band.origin.1 + by as i32);
+                for (dx, dy) in [(-1, -1), (0, -1), (1, -1), (-1, 0), (0, 0), (1, 0), (-1, 1), (0, 1), (1, 1)] {
+                    assert!(!plate.covers(x + dx, y + dy), "({x}, {y}) is against the plate");
+                }
+            }
+        }
+    }
 }
 
 #[test]
@@ -420,13 +559,9 @@ fn the_segments_light_from_the_left_end_around_to_the_right() {
         let cross: Vec<usize> = (0..band.width)
             .filter(|&x| (0..band.height).any(|y| band.cells[y * band.width + x] == Cell::Cross))
             .collect();
-        assert_eq!(cross.len(), thickness(fit_rows(&fixture)));
+        assert_eq!(cross.len(), long(thickness(depth_of(&fixture, 0))));
         assert!(starts[3].unwrap() < cross[0] && cross[cross.len() - 1] < starts[4].unwrap());
     }
-}
-
-fn fit_rows(fixture: &Fixture) -> usize {
-    measure(&fixture.plate, 0, &fixture.drawn()).unwrap().plate.rows().len()
 }
 
 /// Whether the layer's pictures show a texel at (`x`, `y`) of the shield
@@ -515,13 +650,13 @@ fn the_registration_draws_the_image_at_the_fit_through_the_walks_corners() {
             assert_eq!(meter[3] - meter[2], fit.band.height as f32);
         }
     }
-    // Halo 2 fullscreen: 4 left of and 5 above the fill's top left.
+    // Halo 2 fullscreen: 4 left of and 9 above the fill's top left.
     let full = fit_of(&h2(), 0);
-    assert_eq!(registration((0.0, 0.0), (128, 32), &full), (4.5 / 91.0, 5.5 / 28.0));
+    assert_eq!(registration((0.0, 0.0), (128, 32), &full), (4.5 / 91.0, 9.5 / 32.0));
     // Halo 3: 5 left of the ramp's image, whose middle is the point, and
     // on its top row.
     let under = fit_of(&h3(), 0);
-    assert_eq!(registration((0.5, 0.0), (311, 28), &under), (160.5 / 321.0, 0.5 / 33.0));
+    assert_eq!(registration((0.5, 0.0), (311, 28), &under), (160.5 / 321.0, 0.5 / 39.0));
 }
 
 /// The segments the legacy meter shader lights at `fill`: a texel is lit
@@ -557,7 +692,7 @@ fn the_image_is_lit_as_the_plate_and_dim_where_unlit() {
     }
     let band = fit_of(&h2(), 0).band;
     let rgba = meter_rgba(&band, 0xb0);
-    assert_eq!(rgba.len(), 91 * 28 * 4);
+    assert_eq!(rgba.len(), 91 * 32 * 4);
     let texel = |x: usize, y: usize| <[u8; 4]>::try_from(&rgba[(y * 91 + x) * 4..][..4]).unwrap();
     for y in 0..band.height {
         for x in 0..band.width {
@@ -572,8 +707,9 @@ fn the_image_is_lit_as_the_plate_and_dim_where_unlit() {
     }
     // A clear texel beside a segment carries its order, and in a cut the
     // later segment's, so a filtered edge of an unlit segment never reads
-    // as lit: the top row is segment 1 on columns 8..12, a cut, segment 2.
-    assert_eq!((texel(7, 0)[2], texel(12, 0)[2], texel(13, 0)[2], texel(14, 0)[2]), (32, 32, 64, 64));
+    // as lit: the top row is segment 1 on columns 12..15, a cut two texels
+    // wide, then segment 2.
+    assert_eq!((texel(11, 0)[2], texel(15, 0)[2], texel(16, 0)[2], texel(17, 0)[2]), (32, 32, 64, 64));
     // Far from any segment nothing is ordered.
     assert_eq!((texel(0, 0)[2], texel(40, 10)[2]), (0, 0));
 }
@@ -587,8 +723,8 @@ fn the_build_writes_one_image_for_each_distinct_fit() {
     // Fullscreen, then the one split-screen fit both split modes share.
     assert_eq!(meter.fits, [fit_of(&halo2, 0), fit_of(&halo2, 1)]);
     assert_eq!(meter.modes.map(|m| m.sequence), [0, 1, 1]);
-    assert_eq!(meter.modes[0].registration, (4.5 / 91.0, 5.5 / 28.0));
-    assert_eq!(meter.modes[1].registration, (4.5 / 72.0, 4.5 / 26.0));
+    assert_eq!(meter.modes[0].registration, (4.5 / 91.0, 9.5 / 32.0));
+    assert_eq!(meter.modes[1].registration, (4.5 / 72.0, 8.5 / 30.0));
     assert_eq!(meter.modes[2], meter.modes[1]);
     let rec = decode(def_of(FourCC(*b"bitm")).unwrap(), &meter.bitmap).unwrap();
     let Some(Val::Block(sequences)) = rec.get("sequences") else { panic!("sequences") };
@@ -606,7 +742,7 @@ fn the_build_writes_one_image_for_each_distinct_fit() {
     let meter = halo3.meter(&hud(r"halo3\ui\chud\spartan_h3_hud"));
     assert_eq!(meter.fits, [fit_of(&halo3, 0)]);
     assert_eq!(meter.modes.map(|m| m.sequence), [0, 0, 0]);
-    assert!(meter.modes.iter().all(|m| m.registration == (160.5 / 321.0, 0.5 / 33.0)));
+    assert!(meter.modes.iter().all(|m| m.registration == (160.5 / 321.0, 0.5 / 39.0)));
 }
 
 #[test]
@@ -646,16 +782,26 @@ fn a_band_that_cannot_be_made_is_refused_by_name() {
     let slab = Picture { width: 6, height: 3, rgba: vec![255; 6 * 3 * 4] };
     let mut small = Outline::default();
     small.add(&slab, false, (0, 0));
-    let err = wrap(small.rows(), Side::Above, BAND_GAP, BAND_MIN, SEGMENTS).unwrap_err();
-    assert!(err.contains("the health band"), "{err}");
-    // And a diamond: its slanted sides take no cut, so the cuts fall on one
-    // another.
+    let err = wrap(small.rows(), Side::Above, BAND_GAP, BAND_MIN, long(BAND_MIN), SEGMENTS).unwrap_err();
+    assert!(err.contains("no room for the cross"), "{err}");
+    // And a diamond: its top is two texels, too short for the cross.
     let mut diamond = Outline::default();
     for (row, half) in [0, 10, 20, 30, 40, 30, 20, 10, 0].into_iter().enumerate() {
         let line = Picture { width: 2 * half + 2, height: 1, rgba: vec![255; (2 * half + 2) * 4] };
         diamond.add(&line, false, (40 - half as i32, row as i32));
     }
-    assert!(wrap(diamond.rows(), Side::Above, BAND_GAP, BAND_MIN, SEGMENTS).is_err());
+    let err = wrap(diamond.rows(), Side::Above, BAND_GAP, BAND_MIN, long(BAND_MIN), SEGMENTS).unwrap_err();
+    assert!(err.contains("no room for the cross"), "{err}");
+    // A wedge: the middle of its outline is on its slope.
+    let mut wedge = Outline::default();
+    for (row, width) in [10usize, 20, 30, 40].into_iter().enumerate() {
+        let line = Picture { width, height: 1, rgba: vec![255; width * 4] };
+        wedge.add(&line, false, (0, row as i32));
+    }
+    let err = wrap(wedge.rows(), Side::Above, BAND_GAP, BAND_MIN, long(BAND_MIN), SEGMENTS).unwrap_err();
+    assert!(err.contains("not level at its middle"), "{err}");
+    // A long run thinner than the ends is not a band.
+    assert!(wrap(small.rows(), Side::Above, BAND_GAP, 4, 3, SEGMENTS).is_err());
 }
 
 #[test]

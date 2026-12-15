@@ -8,16 +8,21 @@
 //!    less its edge on the far side: the bottom edge for a band that wraps
 //!    the top ([`Side::Above`]), the top edge for one that wraps the bottom.
 //!    It runs from that edge's left end around the plate to its right end.
-//! 2. **The band** is every texel whose centre is more than `gap` and at
-//!    most `gap + thickness` texels outside an edge of the outline and no
-//!    further outside any other, in the plate's rows on the far side. Its
-//!    corners are mitred, so it turns on the outline's own angles.
+//! 2. **The band** is every texel whose centre is more than `gap` texels
+//!    outside an edge of the outline and no further outside any edge than
+//!    `gap` plus that edge's weight, in the plate's rows on the far side.
+//!    An edge on the wrapped side that is nearer level than upright (the
+//!    plate's long run) has the weight `long`, every other edge
+//!    `thickness`. Its corners are mitred, so it turns on the outline's own
+//!    angles, and the lighter run carries on beside the end of the heavier.
 //! 3. **The cuts** split it into segments of one length along the outline
-//!    ([`wrap`]). A cut is one diagonal of texels across the band, rising to
-//!    the right in the first half and falling in the second, and sits on a
-//!    straight edge at least `thickness` texels from a corner.
+//!    ([`wrap`]). A cut is a quarter of the band's weight wide where it
+//!    falls ([`cut_width`]). Near a level or upright edge it is a diagonal
+//!    of texels across the band on that edge, rising to the right in the
+//!    first half and falling in the second; on a slanted run
+//!    it goes square across the band at its own place.
 //! 4. **The cross** takes the place of the middle cut: a plus as high as
-//!    the band is thick, `gap` clear texels on either side of it.
+//!    the band is thick there, a cut's width clear on either side of it.
 //!
 //! A band that does not come apart into its segments is refused by name.
 
@@ -174,8 +179,14 @@ struct Edge {
     by: Point,
     /// Its length squared, in texels.
     squared: i64,
-    /// Where it starts along the outline, in 256ths of a texel.
+    /// Where it starts along the outline and how long it is, in 256ths of
+    /// a texel.
     start: i64,
+    length: i64,
+    /// The band's weight on it, in texels.
+    weight: i64,
+    /// How wide a cut across the band on it is ([`cut_width`]).
+    cut: i64,
 }
 
 impl Edge {
@@ -189,6 +200,23 @@ impl Edge {
     fn steps(&self) -> i64 {
         self.by.0.abs() + self.by.1.abs()
     }
+
+    /// Whether it is level or upright.
+    fn straight(&self) -> bool {
+        self.by.0 == 0 || self.by.1 == 0
+    }
+
+    /// How far from its ends a diagonal cut stays: the band's plain weight
+    /// `thickness`, and half this edge's own.
+    fn room(&self, thickness: i64) -> i64 {
+        thickness.max((self.weight + 1) / 2)
+    }
+}
+
+/// How wide a cut is across a band `weight` texels thick: a quarter of it
+/// to the nearest texel, one at least (1 for 3 and 4, 2 for 7 and 10).
+pub fn cut_width(weight: usize) -> usize {
+    ((weight + 1) / 4).max(1)
 }
 
 /// The edge texel (`x`, `y`) is furthest outside: the first of equals.
@@ -210,29 +238,31 @@ fn owner(edges: &[Edge], x: i64, y: i64, way: i64) -> usize {
     best
 }
 
-/// The corner on a straight (level or upright) edge nearest `at` along the
-/// outline and `thickness` texels or more from the edge's ends (its middle
-/// on a shorter edge): the edge and the corner.
-fn anchor(edges: &[Edge], at: i64, thickness: i64) -> Option<(usize, Point)> {
+/// The edge the place `at` along the outline is on.
+fn on(edges: &[Edge], at: i64) -> usize {
+    edges.iter().position(|edge| at < edge.start + edge.length).unwrap_or(edges.len().saturating_sub(1))
+}
+
+/// Where a diagonal cut nearest `at` along the outline can sit: on a level
+/// or upright edge, [`Edge::room`] texels or more from its ends. The edge,
+/// the corner along it in texels, and how far from `at` that is in 256ths.
+/// `None` when no edge has the room.
+fn diagonal(edges: &[Edge], at: i64, thickness: i64) -> Option<(usize, i64, i64)> {
     let mut best: Option<(i64, usize, i64)> = None;
     for (i, edge) in edges.iter().enumerate() {
-        if edge.by.0 != 0 && edge.by.1 != 0 {
+        let (steps, room) = (edge.steps(), edge.room(thickness));
+        if !edge.straight() || steps < 2 * room {
             continue;
         }
-        let steps = edge.steps();
-        let (lo, hi) = if steps < 2 * thickness { (steps / 2, steps / 2) } else { (thickness, steps - thickness) };
         let along = at - edge.start;
-        let step = if along > 0 { (2 * along + 256) / 512 } else { lo };
-        let step = step.clamp(lo, hi);
+        let step = if along > 0 { (2 * along + 256) / 512 } else { room };
+        let step = step.clamp(room, steps - room);
         let miss = (at - (edge.start + step * 256)).abs();
         if best.is_none_or(|(least, _, _)| miss < least) {
             best = Some((miss, i, step));
         }
     }
-    let (_, i, step) = best?;
-    let edge = &edges[i];
-    let steps = edge.steps();
-    Some((i, (edge.from.0 + edge.by.0 / steps * step, edge.from.1 + edge.by.1 / steps * step)))
+    best.map(|(miss, i, step)| (i, step, miss))
 }
 
 /// The texels the band is worked out in.
@@ -260,18 +290,20 @@ impl Frame {
 const CROSS: u8 = u8::MAX;
 
 /// The band on `side` of the plate whose `rows` are given (each row's
-/// first and last texel): `gap` clear texels off its outline, `thickness`
-/// thick, in `segments` segments with the cross at their middle.
+/// first and last texel): `gap` clear texels off its outline, `long` thick
+/// along the plate's long run and `thickness` elsewhere, in `segments`
+/// segments with the cross at their middle.
 pub fn wrap(
     rows: &BTreeMap<i32, (i32, i32)>,
     side: Side,
     gap: usize,
     thickness: usize,
+    long: usize,
     segments: usize,
 ) -> Result<Band, String> {
     let (g, t, k) = (gap as i64, thickness as i64, segments as i64);
-    if t < 1 || !(4..=36).contains(&k) || k % 2 != 0 {
-        return Err(format!("a health band of {segments} segments, {thickness} thick, is not made"));
+    if t < 1 || long < thickness || !(4..=36).contains(&k) || k % 2 != 0 {
+        return Err(format!("a health band of {segments} segments, {thickness} and {long} thick, is not made"));
     }
     let way = match side {
         Side::Above => 1,
@@ -283,8 +315,20 @@ pub fn wrap(
     for pair in line.windows(2) {
         let by = (pair[1].0 - pair[0].0, pair[1].1 - pair[0].1);
         let squared = by.0 * by.0 + by.1 * by.1;
-        edges.push(Edge { from: pair[0], by, squared, start: total });
-        total += root(squared << 16);
+        // The wrapped side runs left to right: its edges nearer level than
+        // upright are the long run.
+        let weight = if by.0 > by.1.abs() { long } else { thickness };
+        let length = root(squared << 16);
+        edges.push(Edge {
+            from: pair[0],
+            by,
+            squared,
+            start: total,
+            length,
+            weight: weight as i64,
+            cut: cut_width(weight) as i64,
+        });
+        total += length;
     }
     let (Some(&first), Some(&last)) = (rows.keys().next(), rows.keys().next_back()) else {
         return Err("the shield plate shows no texel".into());
@@ -292,7 +336,7 @@ pub fn wrap(
     let (first, last) = (i64::from(first), i64::from(last));
     let left = line.iter().map(|p| p.0).min().unwrap_or(0);
     let right = line.iter().map(|p| p.0).max().unwrap_or(0);
-    let reach = g + t;
+    let reach = g + edges.iter().map(|edge| edge.weight).max().unwrap_or(t);
     let frame = Frame {
         left: left - reach - 1,
         top: match side {
@@ -309,59 +353,101 @@ pub fn wrap(
         for edge in &edges {
             let off = edge.off(x, y, way);
             if off > 0 {
-                within &= off * off <= 4 * reach * reach * edge.squared;
+                let far = g + edge.weight;
+                within &= off * off <= 4 * far * far * edge.squared;
                 beyond |= off * off > 4 * g * g * edge.squared;
             }
         }
         inside[i] = within && beyond;
     }
 
+    // The cross sits on the edge the outline's middle is on, which makes
+    // room for it and its two clear sides out of the segments' length.
+    let centre = on(&edges, total / 2);
+    let (weight, clear) = (edges[centre].weight, edges[centre].cut);
+    if edges[centre].by.1 != 0 {
+        return Err("the shield plate's outline is not level at its middle".into());
+    }
+    if edges[centre].steps() < weight + 2 * clear {
+        return Err("the shield plate's outline has no room for the cross at its middle".into());
+    }
+    let each = (total - ((weight + 2 * clear) << 8)) / k;
+    if each <= 0 {
+        return Err(format!("the shield plate's outline is too short for {segments} segments"));
+    }
+
     // The cuts: 0 where there is none, else the cut's number or the cross.
     let mut mark = vec![0u8; inside.len()];
-    let each = (total - ((t + 2 * g) << 8)) / k;
     for cut in 1..k {
-        let at = match cut.cmp(&(k / 2)) {
-            std::cmp::Ordering::Less => cut * each,
-            std::cmp::Ordering::Equal => total / 2,
-            std::cmp::Ordering::Greater => total - (k - cut) * each,
-        };
-        let (index, point) = anchor(&edges, at, t).ok_or("the shield plate's outline has no straight edge")?;
-        let by = edges[index].by;
         if cut == k / 2 {
-            if by.1 != 0 {
-                return Err("the shield plate's outline is not level at its middle".into());
-            }
-            let left = point.0 - (t + 1) / 2;
+            let edge = &edges[centre];
+            let half = (weight + 1) / 2;
+            let (lo, hi) = (half + clear, edge.steps() - (weight - half) - clear);
+            let step = ((2 * (total / 2 - edge.start) + 256) / 512).clamp(lo, hi);
+            let left = edge.from.0 + edge.by.0.signum() * step - half;
             let top = match side {
-                Side::Above => point.1 - g - t,
-                Side::Below => point.1 + g,
+                Side::Above => edge.from.1 - g - weight,
+                Side::Below => edge.from.1 + g,
             };
-            let inset = t / 3;
-            let arm = |n: i64| (inset..t - inset).contains(&n);
-            for y in top..top + t {
-                for x in left - g..left + t + g {
+            let inset = weight / 3;
+            let arm = |n: i64| (inset..weight - inset).contains(&n);
+            for y in top..top + weight {
+                for x in left - clear..left + weight + clear {
                     let i = frame
                         .at(x, y)
                         .filter(|&i| inside[i])
                         .ok_or("the health band is not straight where its cross sits")?;
                     let (u, v) = (x - left, y - top);
-                    mark[i] = if (0..t).contains(&u) && (arm(u) || arm(v)) { CROSS } else { cut as u8 };
+                    mark[i] = if (0..weight).contains(&u) && (arm(u) || arm(v)) { CROSS } else { cut as u8 };
                 }
             }
             continue;
         }
-        // The diagonal through the middle of the band's thickness.
-        let depth = g + (t + 1) / 2;
-        let middle = (point.0 + way * by.1.signum() * depth, point.1 - way * by.0.signum() * depth);
         let rising = cut < k / 2;
-        let span = 2 * reach + 1;
+        let at = if rising { cut * each } else { total - (k - cut) * each };
+        if let Some((index, step, _)) = diagonal(&edges, at, t).filter(|&(_, _, miss)| 2 * miss <= each) {
+            // A diagonal through the middle of the band's weight.
+            let edge = &edges[index];
+            let steps = edge.steps();
+            let point = (edge.from.0 + edge.by.0 / steps * step, edge.from.1 + edge.by.1 / steps * step);
+            let depth = g + (edge.weight + 1) / 2;
+            let middle = (point.0 + way * edge.by.1.signum() * depth, point.1 - way * edge.by.0.signum() * depth);
+            let span = 2 * (g + edge.weight) + 2 * edge.cut - 1;
+            for (i, (x, y)) in frame.texels().enumerate() {
+                if !inside[i] {
+                    continue;
+                }
+                let past = if rising { x + y - (middle.0 + middle.1 - 1) } else { (middle.0 - middle.1) - (x - y) };
+                if (0..edge.cut).contains(&past)
+                    && (2 * x + 1 - 2 * middle.0).abs() <= span
+                    && (2 * y + 1 - 2 * middle.1).abs() <= span
+                    && owner(&edges, x, y, way) == index
+                {
+                    mark[i] = cut as u8;
+                }
+            }
+            continue;
+        }
+        // No level or upright edge near: square across the band, at the
+        // cut's own place on the edge it falls on.
+        let edge = &edges[on(&edges, at)];
+        let local = at - edge.start;
+        let point = (
+            edge.from.0 * 256 + (edge.by.0 * local * 256).div_euclid(edge.length),
+            edge.from.1 * 256 + (edge.by.1 * local * 256).div_euclid(edge.length),
+        );
+        let near = (reach + edge.cut + 1) * 256;
+        let half = edge.cut * 128;
         for (i, (x, y)) in frame.texels().enumerate() {
-            let on = if rising { x + y == middle.0 + middle.1 - 1 } else { x - y == middle.0 - middle.1 };
-            if inside[i]
-                && on
-                && (2 * x + 1 - 2 * middle.0).abs() <= span
-                && (2 * y + 1 - 2 * middle.1).abs() <= span
-                && owner(&edges, x, y, way) == index
+            if !inside[i] || edge.off(x, y, way) <= 0 {
+                continue;
+            }
+            // How far along the edge the texel's centre is, in 256ths.
+            let along = (((2 * x + 1 - 2 * edge.from.0) * edge.by.0 + (2 * y + 1 - 2 * edge.from.1) * edge.by.1) * 32768)
+                .div_euclid(edge.length);
+            if (local - half..local + half).contains(&along)
+                && (x * 256 + 128 - point.0).abs() <= near
+                && (y * 256 + 128 - point.1).abs() <= near
             {
                 mark[i] = cut as u8;
             }
