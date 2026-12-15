@@ -87,13 +87,13 @@ sphere against a welded tree:
 |---|---|---|
 | 1 | the collidable `{[[B] + 0xc], [B + 4], [B + 8], B}`; the child-list update `0x002e96a0` on it | `children::update` |
 | 2 | a LIFO array of `[agent + 0x10]` 48-byte candidates (`0x002faeb0`) | `children::local_new` |
-| 3 | each child whose agent is not the empty agent: its shape (`[tree + 0xc]->vt[+0x34]`) and both types (`vt[+0x14]`); when the dispatcher's function is `0x002f0e70` (sphere against polygon), a candidate `{position, FLT_MAX, normal, agent, shape, key, kind}` (regrowth `0x002d91d0`) and its kind from `0x002f0f70`; else the child's `vt[+0x10](A, collidable, input, collector)` | `point` |
+| 3 | each child whose agent is not the empty agent: its shape (`[tree + 0xc]->vt[+0x34]`) and both types (`vt[+0x14]`); when the dispatcher's function is `0x002f0e70` (sphere against triangle: Havok types 4 and 5; a level polygon, type `0x18`, is an alternate of the convex type 1 and never meets it), a candidate `{position, FLT_MAX, normal, agent, shape, key, kind}` (regrowth `0x002d91d0`) and its kind from `0x002f0f70`; else the child's `vt[+0x10](A, collidable, input, collector)` | `point` |
 | 4 | a selection sort on distance (`+0xc`, the first strictly smaller, x87 `fcom`); after each pick, every later kind-2 candidate not nearer than `[0x00412f58]` whose offset along the pick's normal is not above `[[input + 0xc] + 0xc]` gets kind 0 and swaps with the last active one | `order` |
 | 5 | every candidate: kind set: copied to the collector (regrowth `0x002d91d0`); an agent with no id (`+0xc` word `0xffff`) gets one from the manager `[agent + 8]`'s `vt[+4](A, collidable, input, point)`, the id goes to the point's `+0x20`, no id drops the point; kind 0 with an id: the manager's `vt[+8](id)`, the id cleared | `emit` |
 | 6 | the LIFO array given back (`0x002faf50`) | `children::local_free` |
 | 7 | `ret 0x10`, eax `0x002faf50`'s: the candidates' capacity word when the array never grew (negative), else the memory system's free (`[0x00480118]->vt[+0x14]`) | `Ret` |
 
-`0x002f0f70` moves the polygon's three vertices into B's space
+`0x002f0f70` moves the triangle's three vertices into B's space
 (`vertices`, SSE under `sim_havok::fp::Exact`), calls the closest
 feature `0x00308d90(A's centre, vertices, agent + 0x10, out)`, and
 (`reach`) when the radii plus the tolerance pass the distance (x87,
@@ -177,12 +177,17 @@ The vtables are listed in [havok-step.md](havok-step.md), "Collision agents".
 - The differential has not run against the image yet.
 - The x87 data registers the balanced `fld`/`fstp` pairs leave in empty
   slots, and the x87 last-instruction pointers, are not modelled.
-- On a wide map, the child agents' full calls on a type 7 polygon: the
-  closest-feature query and the weld pass are compared against the lifted
-  code ([wide-geometry.md](../wide-geometry.md#verification)); the
-  sphere-polygon agent `0x2f0e70` with `0x308d90`, and the convex agent's
-  contact and manifold on a polygon, are not. The wide unit test computes
-  its contact points itself.
+- On a wide map, the child agent's full call on a type 7 polygon: the
+  closest-feature query, the convex agent `0x2eeb40` (contact, manifold,
+  the manager's add and removal stubbed on both sides) and the weld pass
+  are compared against the lifted code
+  ([wide-geometry.md](../wide-geometry.md#verification)); the arm's
+  manager add through the real manager (`commit::ADD`) on a polygon is
+  not. A level polygon never reaches the sphere-triangle agent
+  `0x2f0e70` (`a_level_polygon_never_meets_the_sphere_triangle_agent`,
+  from the image's registration code), so the sphere welding agent's
+  candidate path never runs for a level child and `0x308d90` stays lifted.
+  The wide unit test computes its contact points itself.
 
 ## Related
 

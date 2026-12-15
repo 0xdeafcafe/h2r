@@ -106,7 +106,7 @@ const LINEAR: u32 = 0x0048_0398;
 const STREAM_HEAD: u32 = 0x0048_0154;
 const STREAM_END: u32 = 0x0048_0158;
 const EMPTY_AGENT: u32 = children::EMPTY_AGENT;
-const SPHERE_POLYGON: u32 = sphere_weld::SPHERE_POLYGON_CREATE;
+const SPHERE_POLYGON: u32 = sphere_weld::SPHERE_TRIANGLE_CREATE;
 const NOT_OWNED: u32 = 0x8000_0000;
 const NO_ID: u32 = 0xffff;
 /// A child shape's type a sphere-against-polygon agent serves, and one it
