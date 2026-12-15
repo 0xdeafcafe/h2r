@@ -3,8 +3,9 @@
 //! page's **Wave** tab, drawing the sound of the tab's own address, read
 //! on a worker (`App::sound_read`; a spinner line and the shape of what
 //! comes while it reads), or with no map that holds it read from the
-//! source map that does ([`held`]). A row for each permutation with its
-//! duration and the levels `sound.measure` gives it, the picked one's waveform, **Play** and
+//! source map that does ([`held`]). The sound's facts, a table of its
+//! permutations with the levels `sound.measure` gives each ([`permutations`]),
+//! the picked one's waveform, **Play** and
 //! **Stop**, a click on the waveform to play from there, and under the
 //! waveform the permutation's mouth curve as a filled track on the same
 //! time axis — read even when the audio itself cannot be decoded. A drag
@@ -26,13 +27,14 @@
 //! ([`super::lipsync_face`], docs/apps/studio/rich-editors.md, "Lipsync
 //! face").
 //!
-//! Under all that, the **Lines** pane (`ui::voices::lines::sound_pane`)
-//! holds the **New line** draft (`ui::voices::new_line`: voice, setup, the
+//! Under all that, for speech alone ([`is_dialogue`]), the **Lines** pane
+//! (`ui::voices::lines::sound_pane`) holds the **New line** draft
+//! (`ui::voices::new_line`: voice, setup, the
 //! Chat's variants, three takes, Keep) and the batch's rows whose target
 //! is this sound, whose said line's waveform draws under the sound's own
 //! on the same axis.
 //!
-//! Up front, the header's playback fields: class, flags, and the playback
+//! Up front, the header's facts: class, flags by name, and the playback
 //! row's gain, gain spread, pitch bounds and distances. A drag on the
 //! waveform selects a part; **Loop** repeats the selection (or the whole
 //! permutation) until **Stop** (`App::sound_play_region`, `sound.play`'s
@@ -137,23 +139,110 @@ fn clock(ms: u64) -> String {
     format!("{}:{:02}.{}", ms / 60_000, ms / 1000 % 60, ms / 100 % 10)
 }
 
-/// A permutation's row: its place, length, levels (or why there are none)
-/// and mouth curve, the numbers `sound.measure` and `sound.mouth` give.
-pub fn row_text(row: &SoundRow) -> String {
-    let head = format!("[{}.{}]", row.range, row.permutation);
-    let mouth = row
-        .mouth_ticks
-        .map_or(String::new(), |t| format!("  mouth {t} ticks"));
+/// A permutation's cells in the **Permutations** table: its index (the
+/// pitch range's too when the sound has several), length, loudness,
+/// peak, the Clipped mark's words and the mouth curve's ticks, the
+/// numbers `sound.measure` and `sound.mouth` give. A permutation whose
+/// levels could not be measured says why in its Loudness cell.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RowCells {
+    pub index: String,
+    pub length: String,
+    pub loudness: String,
+    pub peak: String,
+    /// The Peak cell's tooltip: how many samples touch full scale.
+    pub peak_tip: Option<String>,
+    /// The Clipped mark's tooltip, when the permutation clips: runs of
+    /// [`audio::meter::CLIP_RUN`] or more samples at full scale.
+    pub clipped: Option<String>,
+    pub mouth: Option<String>,
+}
+
+/// [`RowCells`] of `row`; `ranges` when the sound has more than one
+/// pitch range.
+pub fn row_cells(row: &SoundRow, ranges: bool) -> RowCells {
+    let index = if ranges { format!("{}.{}", row.range, row.permutation) } else { row.permutation.to_string() };
+    let mouth = row.mouth_ticks.map(|t| format!("{t} ticks"));
     match &row.levels {
-        Ok(l) => format!(
-            "{head}  {:.2} s  {:.1} LUFS  peak {:.1} dBFS{}{mouth}",
-            l.duration_ms as f64 / 1000.0,
-            l.lufs,
-            l.peak_dbfs,
-            if l.clipped > 0 { "  clipped" } else { "" },
-        ),
-        Err(why) => format!("{head}  {} bytes  {why}{mouth}", row.encoded_bytes),
+        Ok(l) => RowCells {
+            index,
+            length: format!("{:.2} s", l.duration_ms as f64 / 1000.0),
+            loudness: format!("{:.1}", l.lufs),
+            peak: format!("{:.1}", l.peak_dbfs),
+            peak_tip: (l.clipped > 0).then(|| rail_words(l)),
+            clipped: (l.clip_runs > 0).then(|| rail_words(l)),
+            mouth,
+        },
+        Err(why) => RowCells {
+            index,
+            length: format!("{} bytes", row.encoded_bytes),
+            loudness: why.clone(),
+            mouth,
+            ..RowCells::default()
+        },
     }
+}
+
+/// How a permutation touches full scale: its runs of
+/// [`audio::meter::CLIP_RUN`] or more samples (clipping), and its lone
+/// samples at the rail (a codec's overshoot, which Xbox ADPCM clamps).
+fn rail_words(l: &crate::api::sound_measure::meter::Levels) -> String {
+    let run = audio::meter::CLIP_RUN;
+    let samples = format!("{} sample{} at full scale", l.clipped, if l.clipped == 1 { "" } else { "s" });
+    match l.clip_runs {
+        0 => format!("{samples}, none {run} in a row: the codec's overshoot held at the rail, not clipping"),
+        n => format!("{n} run{} of {run} or more samples at full scale ({samples})", if n == 1 { "" } else { "s" }),
+    }
+}
+
+/// The header's flags (`snd!` `+0`) by name: Halo 1's bits 0 and 1, and
+/// the three the engine reads (`tag_writers::sounds::convert::snd`).
+/// Another bit is named by its number.
+const FLAG_NAMES: [(u16, &str); 5] = [
+    (0x0001, "Fit to ADPCM blocks"),
+    (0x0002, "Split into permutations"),
+    (0x0400, "Class min distance"),
+    (0x0800, "Class max distance"),
+    (0x1000, "No cone"),
+];
+
+/// `flags` in words, comma separated: "None" when no bit is set.
+pub fn flag_words(flags: u16) -> String {
+    let words: Vec<String> = (0..16)
+        .map(|b| 1u16 << b)
+        .filter(|bit| flags & bit != 0)
+        .map(|bit| {
+            FLAG_NAMES
+                .iter()
+                .find(|(b, _)| *b == bit)
+                .map_or_else(|| format!("Bit {}", bit.trailing_zeros()), |(_, n)| (*n).to_owned())
+        })
+        .collect();
+    if words.is_empty() { "None".to_owned() } else { words.join(", ") }
+}
+
+/// The compression `sound.read` names (`tags::sound::Compression`'s
+/// names) as a reader says it.
+pub fn compression_words(name: &str) -> String {
+    match name {
+        "XboxAdpcm" => "Xbox ADPCM".to_owned(),
+        "ImaAdpcm" => "IMA ADPCM".to_owned(),
+        "Wma" => "WMA".to_owned(),
+        "NoneLittleEndian" => "PCM, little-endian".to_owned(),
+        "NoneBigEndian" => "PCM, big-endian".to_owned(),
+        other => other.strip_prefix("Unknown(").and_then(|n| n.strip_suffix(')')).map_or_else(|| other.to_owned(), |n| format!("Unknown ({n})")),
+    }
+}
+
+/// The classes whose sounds are said lines (`tag_writers::sounds::H2_NAMES`):
+/// unit_dialog, cortana_mission, cortana_cinematic, mission_dialog and
+/// cinematic_dialog.
+const DIALOGUE_CLASSES: [u8; 5] = [19, 45, 46, 47, 48];
+
+/// Whether a sound is speech: a dialogue class, or a permutation with a
+/// mouth curve (a character says it). Only speech has the **Lines** pane.
+pub fn is_dialogue(info: &SoundInfo, rows: &[SoundRow]) -> bool {
+    DIALOGUE_CLASSES.contains(&info.class) || rows.iter().any(|r| r.mouth_ticks.is_some())
 }
 
 /// Sound `key` in the shown map, when the shown map holds its data: the
@@ -188,6 +277,18 @@ pub fn window(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut SoundUi, key: 
             // The sound's own lines: new takes the voice that says its
             // path makes, under the sound's waveform on one axis
             // (docs/apps/studio/studio-flow.md, "Voices and the announcer").
+            // Only speech has them: a dialogue class or a voiced take,
+            // or a sound with lines or a draft already started.
+            let speech = match (&st.info, &st.rows) {
+                (Some((_, Ok(info))), Some((_, Ok(rows)))) => is_dialogue(info, rows),
+                (Some((_, Ok(info))), _) => is_dialogue(info, &[]),
+                _ => false,
+            };
+            let started = !app.sound_lines(&key.path).is_empty()
+                || app.voices.new_lines.drafts.iter().any(|d| d.from_tag.as_deref() == Some(key.path.as_str()));
+            if !speech && !started {
+                return;
+            }
             let original = st
                 .clip
                 .as_ref()
@@ -366,49 +467,57 @@ const FACT_W: f32 = 240.0;
 /// The gap between two rows of facts.
 const FACT_ROW_GAP: f32 = 6.0;
 
+/// A fact: its label, its value, and what a hover on it says (the value
+/// whole when it is cut, or its tooltip).
+type Fact<'a> = (&'a str, String, Option<String>);
+
 /// The sound's facts as a grid of label and value cells, as many columns
-/// as fit: its format, class and flags, the playback row's gain, pitch
-/// and distance, and with `take` (one permutation) its length and levels.
+/// as fit: its format, class and flags (named, the hex value on hover),
+/// the playback row's gain, pitch and distance, and with `take` (one
+/// permutation) its length and levels.
 fn facts(ui: &Ui, info: &SoundInfo, take: Option<&SoundRow>) {
-    let mut cells: Vec<(&str, String)> = vec![
-        ("Rate", info.sample_rate.map_or_else(|| "unknown".to_owned(), |r| format!("{r} Hz"))),
-        ("Channels", info.encoding.to_string()),
-        ("Compression", info.compression.to_string()),
-        ("Class", ::workspace::import::class_name(info.class).unwrap_or("unnamed class").to_owned()),
-        ("Flags", format!("{:#06x}", info.flags)),
+    let mut cells: Vec<Fact> = vec![
+        ("Rate", info.sample_rate.map_or_else(|| "unknown".to_owned(), |r| format!("{r} Hz")), None),
+        ("Channels", info.encoding.to_string(), None),
+        ("Compression", compression_words(&info.compression), None),
+        ("Class", ::workspace::import::class_name(info.class).unwrap_or("unnamed class").to_owned(), Some(format!("Class {}", info.class))),
+        ("Flags", flag_words(info.flags), Some(format!("{:#06x}", info.flags))),
     ];
     if let Some(p) = info.playback {
-        cells.push(("Gain", format!("{:+.1} dB \u{b1} {:.1}", p.gain_db, p.gain_range_db)));
-        cells.push(("Pitch", format!("{:+} to {:+} cents", p.pitch_cents[0], p.pitch_cents[1])));
-        cells.push(("Distance", format!("{:.1} to {:.1}", p.distance[0], p.distance[1])));
+        cells.push(("Gain", format!("{:+.1} dB \u{b1} {:.1}", p.gain_db, p.gain_range_db), None));
+        cells.push(("Pitch", format!("{:+} to {:+} cents", p.pitch_cents[0], p.pitch_cents[1]), None));
+        cells.push(("Distance", format!("{:.1} to {:.1}", p.distance[0], p.distance[1]), None));
     }
     if let Some(row) = take {
+        let c = row_cells(row, false);
         match &row.levels {
-            Ok(l) => {
-                cells.push(("Length", format!("{:.2} s", l.duration_ms as f64 / 1000.0)));
-                cells.push(("Loudness", format!("{:.1} LUFS", l.lufs)));
-                cells.push(("Peak", format!("{:.1} dBFS{}", l.peak_dbfs, if l.clipped > 0 { ", clipped" } else { "" })));
+            Ok(_) => {
+                cells.push(("Length", c.length, None));
+                cells.push(("Loudness", format!("{} LUFS", c.loudness), None));
+                let clipped = if c.clipped.is_some() { ", clipped" } else { "" };
+                cells.push(("Peak", format!("{} dBFS{clipped}", c.peak), c.clipped.or(c.peak_tip)));
             }
-            Err(why) => cells.push(("Levels", why.clone())),
+            Err(why) => cells.push(("Levels", why.clone(), None)),
         }
-        if let Some(t) = row.mouth_ticks {
-            cells.push(("Mouth", format!("{t} ticks")));
+        if let Some(t) = c.mouth {
+            cells.push(("Mouth", t, None));
         }
     }
     fact_grid(ui, &cells);
 }
 
 /// `cells` as a grid: labels dim, values in the text colour cut to their
-/// cell (whole on hover), row by row across as many columns as fit.
-fn fact_grid(ui: &Ui, cells: &[(&str, String)]) {
+/// cell, row by row across as many columns as fit. A hover on a cell
+/// shows its tooltip, or a cut value whole.
+fn fact_grid(ui: &Ui, cells: &[Fact]) {
     let gap = crate::ui::tags::grid::GAP;
     let row_gap = FACT_ROW_GAP;
     let avail = ui.content_region_avail()[0].max(FACT_W);
     let columns = ((avail / FACT_W).floor() as usize).clamp(1, cells.len().max(1));
-    let label_w = cells.iter().map(|(l, _)| ui.calc_text_size(l)[0]).fold(0.0, f32::max).ceil() + 2.0 * gap;
+    let label_w = cells.iter().map(|(l, ..)| ui.calc_text_size(l)[0]).fold(0.0, f32::max).ceil() + 2.0 * gap;
     let line = ui.text_line_height();
     let [x0, y0] = ui.cursor_screen_pos();
-    for (i, (label, value)) in cells.iter().enumerate() {
+    for (i, (label, value, tip)) in cells.iter().enumerate() {
         let (column, row) = (i % columns, i / columns);
         let at = [x0 + column as f32 * FACT_W, y0 + row as f32 * (line + row_gap)];
         let room = FACT_W - label_w - gap;
@@ -417,8 +526,13 @@ fn fact_grid(ui: &Ui, cells: &[(&str, String)]) {
         dl.add_text(at, theme::DIM, label);
         dl.add_text([at[0] + label_w, at[1]], theme::TEXT, &shown);
         drop(dl);
-        if shown != *value && ui.is_mouse_hovering_rect(at, [at[0] + FACT_W, at[1] + line]) {
-            ui.tooltip_text(value);
+        if ui.is_mouse_hovering_rect(at, [at[0] + FACT_W, at[1] + line]) {
+            match (tip, shown != *value) {
+                (Some(t), true) => ui.tooltip_text(format!("{value}\n{t}")),
+                (Some(t), false) => ui.tooltip_text(t),
+                (None, true) => ui.tooltip_text(value),
+                (None, false) => {}
+            }
         }
     }
     let rows = cells.len().div_ceil(columns);
@@ -485,6 +599,120 @@ fn replace_row(ui: &Ui, app: &mut App, st: &mut SoundUi, id: TagId) {
     }
 }
 
+/// The **Permutations** table's width at most: its numbers stay near
+/// their index on a wide page.
+const TAKES_MAX_W: f32 = 640.0;
+/// The rows the table shows before it scrolls: a long bank of takes must
+/// leave room to inspect the waveform and keys.
+const VISIBLE_TAKES: usize = 6;
+
+/// The **Permutations** table: a row a permutation, with its index,
+/// length, loudness, peak and a Clipped mark ([`row_cells`]), the gain
+/// column when a permutation has a gain of its own and the mouth column
+/// when one is voiced. A click on a row picks it: the permutation it
+/// returns.
+fn permutations(ui: &Ui, info: &SoundInfo, rows: &[SoundRow], pick: (usize, usize)) -> Option<(usize, usize)> {
+    use dear_imgui_rs::{SelectableFlags, TableColumnFlags, TableColumnWidth, TableFlags, TableRowFlags};
+    let gain = |row: &SoundRow| {
+        info.ranges.get(row.range).and_then(|r| r.get(row.permutation)).map_or(0, |p| p.gain_db)
+    };
+    let gains = rows.iter().any(|r| gain(r) != 0);
+    let voiced = rows.iter().any(|r| r.mouth_ticks.is_some());
+    let ranges = rows.iter().any(|r| r.range > 0);
+    let mut heads = vec![("Index", 0.6), ("Length", 1.0), ("Loudness (LUFS)", 1.4), ("Peak (dBFS)", 1.2), ("Clipped", 1.0)];
+    if gains {
+        heads.push(("Gain (dB)", 1.0));
+    }
+    if voiced {
+        heads.push(("Mouth", 1.0));
+    }
+    let numbers: Vec<usize> = heads
+        .iter()
+        .enumerate()
+        .filter(|(_, (h, _))| !matches!(*h, "Index" | "Clipped" | "Mouth"))
+        .map(|(i, _)| i)
+        .collect();
+    let row_h = theme::row_h();
+    let width = ui.content_region_avail()[0].min(TAKES_MAX_W);
+    let mut flags = theme::table_flags();
+    let height = if rows.len() > VISIBLE_TAKES {
+        flags.flags |= TableFlags::SCROLL_Y;
+        (VISIBLE_TAKES + 1) as f32 * row_h
+    } else {
+        0.0
+    };
+    let mut picked = None;
+    let Some(_t) = ui.begin_table_with_sizing("##sound-takes", heads.len(), flags, [width, height], 0.0) else {
+        return None;
+    };
+    ui.table_setup_scroll_freeze(0, 1);
+    for (head, weight) in &heads {
+        ui.table_setup_column(*head, TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(*weight)));
+    }
+    theme::table_head(ui, &numbers);
+    for row in rows {
+        let at = (row.range, row.permutation);
+        let c = row_cells(row, ranges);
+        ui.table_next_row_with_flags(TableRowFlags::NONE, row_h);
+        ui.table_next_column();
+        {
+            let _align = ui.push_style_var(dear_imgui_rs::StyleVar::SelectableTextAlign([0.0, 0.5]));
+            if ui
+                .selectable_config(format!("{}##sound-perm-{}-{}", c.index, row.range, row.permutation))
+                .size([0.0, row_h])
+                .selected(pick == at)
+                .flags(SelectableFlags::SPAN_ALL_COLUMNS | SelectableFlags::ALLOW_OVERLAP)
+                .build()
+            {
+                picked = Some(at);
+            }
+        }
+        let cell = |text: &str, tip: Option<&str>| {
+            ui.table_next_column();
+            ui.align_text_to_frame_padding();
+            theme::cell_right(ui, text);
+            if let Some(t) = tip
+                && ui.is_item_hovered()
+            {
+                ui.tooltip_text(t);
+            }
+        };
+        cell(&c.length, None);
+        match &row.levels {
+            Ok(_) => cell(&c.loudness, None),
+            // Why it has no levels, cut to the cell (whole on hover).
+            Err(why) => {
+                ui.table_next_column();
+                ui.align_text_to_frame_padding();
+                let shown = controls::fit_text(ui, why, ui.content_region_avail()[0]);
+                ui.text_colored(theme::WARN, &shown);
+                if ui.is_item_hovered() {
+                    ui.tooltip_text(why);
+                }
+            }
+        }
+        cell(&c.peak, c.peak_tip.as_deref());
+        ui.table_next_column();
+        ui.align_text_to_frame_padding();
+        if let Some(tip) = &c.clipped {
+            ui.text_colored(theme::WARN, format!("{} Clipped", icon::ALERT));
+            if ui.is_item_hovered() {
+                ui.tooltip_text(tip);
+            }
+        }
+        if gains {
+            let g = gain(row);
+            cell(&if g != 0 { format!("{g:+}") } else { String::new() }, None);
+        }
+        if voiced {
+            ui.table_next_column();
+            ui.align_text_to_frame_padding();
+            ui.text_disabled(c.mouth.as_deref().unwrap_or(""));
+        }
+    }
+    picked
+}
+
 fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut SoundUi, id: TagId, key: Key) {
     // The read runs on a worker (`App::sound_read`): until it lands the
     // tab draws its shape and what it reads, never an empty page.
@@ -524,7 +752,7 @@ fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut SoundUi, id: TagId, 
         }
     };
     // The facts, with one permutation's length and levels among them;
-    // several are a list of their own.
+    // several are a table of their own.
     let rows = match &st.rows {
         Some((_, Ok(rows))) => rows.as_slice(),
         _ => &[],
@@ -532,37 +760,10 @@ fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut SoundUi, id: TagId, 
     facts(ui, &info, (rows.len() == 1).then(|| &rows[0]));
     if rows.len() > 1 {
         theme::section(ui, format!("Permutations  {}", rows.len()));
-        // A long bank of takes must leave room to inspect the waveform and keys.
-        const VISIBLE_TAKES: usize = 6;
-        let mut picked = None;
-        let mut list = || {
-            for row in rows {
-                let pick = (row.range, row.permutation);
-                let gain = info
-                    .ranges
-                    .get(row.range)
-                    .and_then(|r| r.get(row.permutation))
-                    .map_or(0, |p| p.gain_db);
-                let label = format!(
-                    "{}{}##sound-perm-{}-{}",
-                    row_text(row),
-                    if gain != 0 { format!("  gain {gain:+} dB") } else { String::new() },
-                    row.range,
-                    row.permutation
-                );
-                if super::controls::list_row(ui, &label, st.pick == pick) {
-                    picked = Some(pick);
-                }
-            }
-        };
-        if rows.len() > VISIBLE_TAKES {
-            let h = VISIBLE_TAKES as f32 * theme::row_h();
-            let _tag = ui.push_id(id.0 as usize);
-            theme::fixed_pane(ui, "##sound-takes", [0.0, h], list);
-        } else {
-            list();
-        }
-        if let Some(pick) = picked && pick != st.pick {
+        let _tag = ui.push_id(id.0 as usize);
+        if let Some(pick) = permutations(ui, &info, rows, st.pick)
+            && pick != st.pick
+        {
             st.select_take(pick);
         }
     }
@@ -997,7 +1198,7 @@ mod tests {
     }
 
     /// Each permutation's row carries the numbers `sound.measure` gives
-    /// it, and its text says them.
+    /// it, and its cells say them.
     #[test]
     fn each_permutation_row_carries_sound_measures_numbers() {
         let (mut app, dir) = open("rows");
@@ -1027,12 +1228,11 @@ mod tests {
                 perm["levels"],
                 "the row's levels are the API's"
             );
-            let text = row_text(row);
-            assert!(text.contains(&format!("{:.1} LUFS", l.lufs)), "{text}");
-            assert!(
-                text.contains(&format!("peak {:.1} dBFS", l.peak_dbfs)),
-                "{text}"
-            );
+            let c = row_cells(row, false);
+            assert_eq!(c.index, row.permutation.to_string());
+            assert_eq!(c.loudness, format!("{:.1}", l.lufs));
+            assert_eq!(c.peak, format!("{:.1}", l.peak_dbfs));
+            assert_eq!(c.clipped.is_some(), l.clip_runs > 0, "{c:?}");
         }
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -1057,7 +1257,82 @@ mod tests {
         let rows = app.sound_rows(id).unwrap();
         let ticks = app.sound_mouth(id, 0, 0).unwrap().unwrap().len();
         assert_eq!(rows[0].mouth_ticks, Some(ticks));
-        assert!(row_text(&rows[0]).contains(&format!("mouth {ticks} ticks")));
+        assert_eq!(row_cells(&rows[0], false).mouth, Some(format!("{ticks} ticks")));
+        let info = app.sound_info(id).unwrap();
+        assert!(is_dialogue(&info, &rows), "a voiced take is speech, whatever its class");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    fn row(pcm: &[i16]) -> SoundRow {
+        SoundRow {
+            range: 0,
+            permutation: 2,
+            encoded_bytes: 36,
+            levels: Ok(audio::meter::measure(pcm, 1, 22_050)),
+            mouth_ticks: None,
+        }
+    }
+
+    /// A lone sample at full scale is the codec's overshoot, not a clip:
+    /// the Peak cell says so on hover and the row has no Clipped mark. A
+    /// run of three is clipping.
+    #[test]
+    fn only_a_run_at_full_scale_marks_a_permutation_clipped() {
+        let mut pcm = vec![1000i16; 2205];
+        pcm[100] = i16::MAX;
+        pcm[900] = i16::MIN;
+        let lone = row_cells(&row(&pcm), false);
+        assert_eq!((lone.index.as_str(), lone.peak.as_str()), ("2", "0.0"));
+        assert_eq!(lone.clipped, None);
+        assert!(lone.peak_tip.as_deref().is_some_and(|t| t.starts_with("2 samples at full scale")), "{lone:?}");
+        pcm[500..504].fill(i16::MAX);
+        let run = row_cells(&row(&pcm), true);
+        assert_eq!(run.index, "0.2");
+        assert_eq!(run.clipped.as_deref(), Some("1 run of 3 or more samples at full scale (6 samples at full scale)"));
+        let quiet = row_cells(&row(&[1000; 2205]), false);
+        assert_eq!((quiet.clipped, quiet.peak_tip), (None, None));
+    }
+
+    /// A refused permutation says why in its Loudness cell.
+    #[test]
+    fn a_permutation_without_levels_says_why() {
+        let r = SoundRow { levels: Err("no decoder for WMA".into()), ..row(&[0; 4]) };
+        let c = row_cells(&r, false);
+        assert_eq!((c.length.as_str(), c.loudness.as_str(), c.peak.as_str()), ("36 bytes", "no decoder for WMA", ""));
+    }
+
+    /// Flags by name, an unnamed bit by its number; compression as said.
+    #[test]
+    fn flags_and_compression_read_as_words() {
+        assert_eq!(flag_words(0x1002), "Split into permutations, No cone");
+        assert_eq!(flag_words(0x1c01), "Fit to ADPCM blocks, Class min distance, Class max distance, No cone");
+        assert_eq!(flag_words(0x0010), "Bit 4");
+        assert_eq!(flag_words(0), "None");
+        assert_eq!(compression_words("XboxAdpcm"), "Xbox ADPCM");
+        assert_eq!(compression_words("NoneLittleEndian"), "PCM, little-endian");
+        assert_eq!(compression_words("Unknown(9)"), "Unknown (9)");
+    }
+
+    /// Only speech has the Lines pane: a dialogue class, or a voiced
+    /// take. A weapon's fire has none.
+    #[test]
+    fn only_speech_has_the_lines_pane() {
+        let info = |class| SoundInfo {
+            sample_rate: Some(22_050),
+            encoding: "Mono".into(),
+            compression: "XboxAdpcm".into(),
+            max_play_time_ms: 0,
+            flags: 0,
+            class,
+            playback: None,
+            ranges: Vec::new(),
+        };
+        let take = row(&[0; 4]);
+        assert!(!is_dialogue(&info(4), std::slice::from_ref(&take)), "weapon_fire");
+        for class in DIALOGUE_CLASSES {
+            assert!(is_dialogue(&info(class), &[]), "class {class}");
+        }
+        let voiced = SoundRow { mouth_ticks: Some(12), ..take };
+        assert!(is_dialogue(&info(4), &[voiced]));
     }
 }

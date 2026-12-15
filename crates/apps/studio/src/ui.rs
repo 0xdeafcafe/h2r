@@ -114,7 +114,7 @@ pub mod review;
 mod concepts;
 mod look;
 mod preview_switch;
-mod sound;
+pub(crate) mod sound;
 mod lipsync;
 mod lipsync_face;
 mod music;
