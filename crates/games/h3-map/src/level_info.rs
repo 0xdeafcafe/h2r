@@ -218,3 +218,20 @@ pub fn read_picture<R: Read + Seek>(image: R, info: &LevelInfo) -> Result<Vec<u8
     }
     picture_jpeg(&disc::read_file(image, &format!("{IMAGES_DIR}{}.blf", info.picture))?)
 }
+
+/// The checkout's folder of official map pictures for the levels whose
+/// files carry none (the DLC maps, loose in `h3x/` with no `.blf` beside
+/// them): `content/map-images/halo3/<stem>.jpg`, with `SOURCES.tsv` naming
+/// each one's URL (docs/apps/studio/editor-scenario.md, "The Maps list's cards").
+pub const FALLBACK_PICTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../content/map-images/halo3");
+
+/// Level `stem`'s picture from a folder of fallback pictures (`dir`, as
+/// [`FALLBACK_PICTURES`]): `<stem>.jpg`, lower case, when it is a JPEG (a
+/// checkout without its Git LFS files holds pointer text there: none).
+pub fn fallback_picture(dir: &std::path::Path, stem: &str) -> Option<Vec<u8>> {
+    if stem.is_empty() || stem.contains(['/', '\\', '.']) {
+        return None;
+    }
+    let bytes = std::fs::read(dir.join(format!("{}.jpg", stem.to_ascii_lowercase()))).ok()?;
+    bytes.starts_with(&[0xff, 0xd8]).then_some(bytes)
+}
