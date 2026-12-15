@@ -564,7 +564,7 @@ pub fn pose_at(timeline: &Timeline, points: &[CameraPoint], tick: u32) -> Option
 }
 
 /// The lens `timeline` has at `tick`, in the game's measure (horizontal
-/// degrees across 4:3, [`crate::camera::DEFAULT_FOV`]): the angle of the
+/// degrees across 4:3, [`crate::play::camera::DEFAULT_FOV`]): the angle of the
 /// last `camera_set_field_of_view`, or the straight line to it from the
 /// lens before while its ticks run. Before the first, and past a call
 /// whose angle is not a number (a global, an expression), the lens stays
