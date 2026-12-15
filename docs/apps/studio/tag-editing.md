@@ -224,6 +224,7 @@ field without a range takes its storage type's.
 |---|---|
 | `tag.data` row | `range: {min, max, step, unit, words}` or null; `out_of_range` true when a component of the value lies outside |
 | `tag.set` | refuses a number outside: `<field>: <value> is out of range: <words> (force: true writes it anyway)`; `force: true` writes it |
+| The form | the range in the row's `?` (`0 to 1`, `-90 to 90 degrees`); a whole number's box takes only whole numbers inside it (`row::int_bounds`); a typed number outside is refused, the box outlined in the error tone and `1.5 is out of range: must be 0 to 1.` under the row; a stored value outside reads `Outside its range (0 to 1): kept as it is.` in amber |
 | `step` | a slider hint; no value is refused for it |
 
 A value out of range is flagged, never clamped: a retail value outside

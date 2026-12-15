@@ -759,6 +759,17 @@ pub fn storage_words(kind: &Kind) -> String {
     }
 }
 
+/// The whole numbers field `f` takes: its storage type's range
+/// ([`int_range`]) within its definition's `min=` and `max=`
+/// (`app::field_range`), when it gives them.
+pub fn int_bounds(f: &Field) -> Option<(i64, i64)> {
+    let (lo, hi) = int_range(&f.kind)?;
+    let Some(r) = crate::app::field_range::of(f) else { return Some((lo, hi)) };
+    let lo = r.min.map_or(lo, |m| (m.ceil() as i64).max(lo));
+    let hi = r.max.map_or(hi, |m| (m.floor() as i64).min(hi));
+    Some((lo, hi.max(lo)))
+}
+
 /// The least and most an integer field holds: its storage type's bounds.
 pub fn int_range(kind: &Kind) -> Option<(i64, i64)> {
     let Kind::Int { bytes, signed, .. } = kind else { return None };

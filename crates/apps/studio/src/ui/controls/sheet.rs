@@ -334,9 +334,22 @@ pub fn whole(v: f64, lo: i64, hi: i64) -> Result<i64, String> {
         return Err(format!("{} is not a whole number: this field stores whole numbers only.", trim(v)));
     }
     if v < lo as f64 || v > hi as f64 {
-        return Err(format!("{} is outside {lo} to {hi}.", trim(v)));
+        return Err(format!("{} is out of range: must be {} to {}.", trim(v), grouped(lo), grouped(hi)));
     }
     Ok(v as i64)
+}
+
+/// A whole number with its thousands grouped: `65,535`, `-32,768`.
+pub fn grouped(n: i64) -> String {
+    let digits = n.unsigned_abs().to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    if n < 0 { format!("-{out}") } else { out }
 }
 
 /// A number as typed: no trailing zeros.
@@ -367,18 +380,28 @@ pub struct IntBox {
 pub fn integer(ui: &Ui, id: &str, v: i64, width: f32, speed: f32, lo: i64, hi: i64, letter: Option<&str>) -> IntBox {
     let mut x = v as f64;
     let changed = theme::number_whole(ui, id, &mut x, width, speed, lo as f64, hi as f64, letter);
-    let item = ui.item_id().raw();
     let mut taken = None;
-    if changed {
-        match whole(x, lo, hi) {
-            Ok(n) => {
-                clear_refusal(item);
-                taken = (n != v).then_some(n);
-            }
-            Err(why) => REFUSED.with(|r| *r.borrow_mut() = Some((item, why))),
-        }
-    } else if ui.is_item_activated() {
-        clear_refusal(item);
+    let verdict = changed.then(|| {
+        whole(x, lo, hi).map(|n| {
+            taken = (n != v).then_some(n);
+        })
+    });
+    let refused = checked(ui, verdict);
+    IntBox { taken, refused }
+}
+
+/// After a number box (the last item): `verdict` is what became of its
+/// input this frame (none when nothing was typed, `Err` with why it was
+/// refused). A refusal stands until the box is next used: the box is
+/// outlined in the error tone with why on hover, and the reason returned
+/// for the row's note.
+pub fn checked(ui: &Ui, verdict: Option<Result<(), String>>) -> Option<String> {
+    let item = ui.item_id().raw();
+    match verdict {
+        Some(Ok(())) => clear_refusal(item),
+        Some(Err(why)) => REFUSED.with(|r| *r.borrow_mut() = Some((item, why))),
+        None if ui.is_item_activated() => clear_refusal(item),
+        None => {}
     }
     let refused = refusal(item);
     if let Some(why) = &refused {
@@ -392,7 +415,7 @@ pub fn integer(ui: &Ui, id: &str, v: i64, width: f32, speed: f32, lo: i64, hi: i
             ui.set_item_tooltip(why);
         }
     }
-    IntBox { taken, refused }
+    refused
 }
 
 fn clear_refusal(item: u32) {
@@ -564,7 +587,9 @@ mod tests {
         assert!(why.contains("2.75") && why.contains("whole number"), "{why}");
         assert_eq!(whole(3.0, 0, 255), Ok(3));
         assert_eq!(whole(-2.0, -128, 127), Ok(-2));
-        assert!(whole(256.0, 0, 255).unwrap_err().contains("0 to 255"));
+        assert!(whole(256.0, 0, 255).unwrap_err().contains("must be 0 to 255"));
+        assert!(whole(70000.0, 0, 65535).unwrap_err().contains("0 to 65,535"));
+        assert_eq!((grouped(-32768), grouped(999), grouped(1000)), ("-32,768".to_owned(), "999".to_owned(), "1,000".to_owned()));
         assert!(whole(f64::NAN, 0, 255).is_err());
     }
 

@@ -1643,8 +1643,11 @@ impl Cx<'_, '_> {
             ui.text(doc);
         }
         let mut kind = format!("{} · {}", r.type_words, row::storage_words(&f.kind));
-        if let Some((lo, hi)) = row::int_range(&f.kind) {
-            kind.push_str(&format!(" · {lo} to {hi}"));
+        // The definition's range, in the shown unit, else the storage's.
+        if let Some(words) = crate::app::field_range::words(f) {
+            kind.push_str(&format!(" · {words}"));
+        } else if let Some((lo, hi)) = row::int_range(&f.kind) {
+            kind.push_str(&format!(" · {} to {}", sheet::grouped(lo), sheet::grouped(hi)));
         }
         if let Some(unit) = r.unit {
             kind.push_str(&format!(" · in {unit}"));
@@ -1921,6 +1924,15 @@ impl Cx<'_, '_> {
             self.hover(at, layout, r);
         }
         off.end();
+        // A stored value outside the definition's range (a retail value)
+        // is kept as it is and said, amber, under the control.
+        if note.is_none()
+            && crate::app::field_range::of(f).is_some()
+            && crate::app::field_range::outside(f, &crate::app::field_range::numbers(&crate::app::tag_api::value(self.doc, self.tag, at, f))).is_some()
+        {
+            let words = crate::app::field_range::words(f).unwrap_or_default();
+            note = Some((format!("Outside its range ({words}): kept as it is."), theme::WARN));
+        }
         let place = self.row;
         self.tail(r);
         if let (Some(row), Some((text, tone))) = (place, note) {
@@ -2082,7 +2094,7 @@ impl Cx<'_, '_> {
     ) -> Option<(String, [f32; 4])> {
         let ui = self.ui;
         let n = bytes as usize;
-        let (lo, hi) = row::int_range(&f.kind).unwrap_or((i64::MIN, i64::MAX));
+        let (lo, hi) = row::int_bounds(f).unwrap_or((i64::MIN, i64::MAX));
         let v: Vec<i64> = (0..count as usize)
             .map(|i| {
                 let u = le(b, i * n, n);
@@ -2136,6 +2148,7 @@ impl Cx<'_, '_> {
         let run = view_as::eligible(count as usize);
         let chosen = if run { self.chosen_view(f, count as usize) } else { None };
         let mut open_math = self.math_asked.take_if(|at| *at == a).is_some();
+        let mut refused: Option<String> = None;
         if let Some(kind) = chosen {
             let text = view_as::summary(kind, &view_as::display(kind, &v, false));
             if theme::field_button(ui, "view-summary", &text, theme::Trail::None, width) {
@@ -2153,21 +2166,37 @@ impl Cx<'_, '_> {
                 }
                 let axis = row::axis(f, i);
                 let mut shown = if degrees { value.to_degrees() } else { *value };
-                if theme::number_f32_lettered(ui, &format!("##v-{i}"), &mut shown, each, speed, precision, axis) {
-                    *value = if degrees { shown.to_radians() } else { shown };
+                let changed = theme::number_f32_lettered(ui, &format!("##v-{i}"), &mut shown, each, speed, precision, axis);
+                // A number outside the definition's range is refused, the
+                // value kept (`app::field_range`).
+                let stored = if degrees { shown.to_radians() } else { shown };
+                let verdict = changed.then(|| match crate::app::field_range::outside(f, &[f64::from(stored)]) {
+                    Some(x) => Err(format!(
+                        "{x} is out of range: must be {}.",
+                        crate::app::field_range::words(f).unwrap_or_default()
+                    )),
+                    None => Ok(()),
+                });
+                if verdict == Some(Ok(())) {
+                    *value = stored;
                     // Keep the untouched components bit-exact.
                     let mut out = b.to_vec();
                     out[4 * i..4 * i + 4].copy_from_slice(&value.to_le_bytes());
                     self.write(a, out, &f.name);
                 }
-                if let Some(axis) = axis {
+                let why = sheet::checked(ui, verdict);
+                if let (Some(axis), None) = (axis, &why) {
                     ui.set_item_tooltip(axis);
                 }
+                refused = refused.or(why);
                 self.after();
             }
         }
         if run {
             self.view_as_popover(a, f, &v, chosen, open_math);
+        }
+        if let Some(why) = refused {
+            return Some((why, theme::ERROR));
         }
         let range = v.len() == 2 && (hint == Hint::Bounds || f.axes == ["min", "max"]);
         if range {
