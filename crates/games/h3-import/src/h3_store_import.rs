@@ -1301,7 +1301,7 @@ fn import_map(r: &Request, shared: &Shared, store: &mut Store, glyphs: &mut Weap
         (Some(campaign), menu)
     } else {
         glyphs.draw(&mut set, &source.stem, Game::Halo3.prefix(), say);
-        (None, crate::h3_store_info::read(&open_image, &source.stem))
+        (None, crate::h3_store_info::read(open_image, &source.stem))
     };
     store.clear_level_errors(&source.stem);
     let mut report = MapReport { stem: source.stem.clone(), ..MapReport::default() };
@@ -1332,7 +1332,7 @@ fn import_map(r: &Request, shared: &Shared, store: &mut Store, glyphs: &mut Weap
     // stores them as the sheet a build appends).
     let halo3_materials = h3_convert::materials::read_globals(&mut set.main)
         .map_err(|e| anyhow!("{}: the globals' materials: {e}", source.stem))?;
-    let map_globals = h3_convert::materials::globals(&globals, &halo3_materials);
+    let map_globals = h3_convert::materials::globals(globals, &halo3_materials);
     let t = Instant::now();
     let mut members = BTreeMap::new();
     let (bsps, mut materials) = structures(

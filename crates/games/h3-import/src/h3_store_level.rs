@@ -1494,7 +1494,7 @@ pub fn item_kind(group: FourCC, role: &str) -> Option<arsenal::ItemKind> {
 /// Export sandbox rows first so a library-only conversion cannot change
 /// their shared dependencies. Aliases retain their row's equipment kind.
 /// An unclassified equipment tag has no safe default and is reported.
-fn item_exports<'a>(rows: &'a Rows, library: BTreeSet<Object>) -> Vec<(&'a str, TagKey, bool)> {
+fn item_exports(rows: &Rows, library: BTreeSet<Object>) -> Vec<(&str, TagKey, bool)> {
     let mut queue = Vec::new();
     let mut seen = BTreeSet::new();
     for (role, row) in &rows.halo3.roles {

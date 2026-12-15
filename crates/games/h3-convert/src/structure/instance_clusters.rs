@@ -105,7 +105,7 @@ pub fn split(m: Mesh, world: impl Fn([f32; 3]) -> [f32; 3], bsp: &Bsp, leaf_clus
     let mut tally: BTreeMap<u16, usize> = BTreeMap::new();
     let mut report = Report::default();
     for t in m.parts.iter().flat_map(|p| &p.triangles) {
-        let found = triangle_clusters(bsp, leaf_clusters, t.map(|v| world_of(v)));
+        let found = triangle_clusters(bsp, leaf_clusters, t.map(&world_of));
         for &c in &found {
             *tally.entry(c).or_default() += 1;
         }

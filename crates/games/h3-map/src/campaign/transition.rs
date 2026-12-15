@@ -316,13 +316,13 @@ fn control(program: &Program, name: &str) -> Result<usize> {
 // A static insertion index of one leaves precisely the player-volume
 // disjunct for subsequent encounters. Check both sides of the wake guard, including
 // its binding to the same global as the preceding encounter.
-fn dispatch<'a>(
-    body: &'a [Expr],
+fn dispatch(
+    body: &[Expr],
     insertion: usize,
     previous: usize,
     next: usize,
     threshold: i16,
-) -> Result<(&'a Expr, &'a Expr)> {
+) -> Result<(&Expr, &Expr)> {
     let mut stages = body
         .windows(3)
         .filter(|rows| rows[2].builtin("if") && rows[2].args.get(1).is_some_and(|e| e.wakes(next)));

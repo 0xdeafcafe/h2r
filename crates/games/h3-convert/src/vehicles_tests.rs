@@ -445,6 +445,7 @@ fn a_written_permutation_carries_its_states() {
 // ---- the Hornet and the Chopper ---------------------------------------------------
 
 /// Riverworld's Hornet `vtol_type` (docs/games/h3/notes/2026-12-06-hornet-chopper-research.md).
+#[allow(clippy::approx_constant)] // Riverworld's Hornet tag values (1.0472, 6.2832), kept as stored
 fn hornet_drive() -> Fields {
     let floats = |a: f32, b: f32| H3Val::Num(Num::Floats(vec![a, b]));
     let vtol = DRIVE_FIELDS.iter().find(|(b, _)| *b == "vtol_type").unwrap().1;
@@ -605,6 +606,7 @@ fn the_hornet_maps_its_vtol_fields_onto_type_3_and_the_extension() {
 /// cycle in Halo 2's boost words, and magic turning, bank, wheel
 /// acceleration, gyroscope and boost push in the extension.
 #[test]
+#[allow(clippy::approx_constant)] // the Chopper tag's own values (6.2832, 3.1416), kept as stored
 fn the_chopper_is_a_jeep_with_its_boost_and_the_extension() {
     let mut src = source();
     src.type_block = "chopper_type".into();

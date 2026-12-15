@@ -257,6 +257,7 @@ mod tests {
     use super::reversed;
 
     #[test]
+    #[allow(clippy::excessive_precision)] // seam coordinates as printed from the source map, kept verbatim
     fn seam_rounding_preserves_winding_and_rejects_a_real_gap() {
         let a = [
             [-71.5036, 92.240936, 4.562813],
