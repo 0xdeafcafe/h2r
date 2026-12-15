@@ -281,3 +281,25 @@ fn the_mouth_takes_a_weight_and_refuses_one_out_of_range() {
     // The stickman's map has no sound.
     assert!(app.pose_sounds().is_empty());
 }
+
+#[test]
+fn the_pose_page_in_front_takes_cmd_z_for_the_pose() {
+    use crate::app::edit_owner::EditOwner;
+    use crate::app::{Action, Doc};
+    let t = Temp::new("keys");
+    let mut app = stickman(&t);
+    let id = biped_id(&app);
+    app.pose_open(id).unwrap();
+    app.open_page("pose").unwrap();
+    let graph = app.pose_character().unwrap().graph;
+    assert_eq!(app.edit_owner(true), None, "nothing to undo yet");
+    app.pose_set(0, Some(turn([0.0, 0.0, 1.0], 90.0)), None).unwrap();
+    // The page's Undo, Cmd+Z and pose.undo are one step of the graph's document.
+    assert_eq!(app.edit_owner(true), Some(EditOwner::Doc(Doc::Tag(graph))));
+    assert_eq!(app.pose_history().unwrap(), [true, false]);
+    app.perform(Action::Undo, true).unwrap();
+    assert_eq!(app.pose_keyed(0).unwrap(), [false, false], "Cmd+Z took the turn back");
+    assert_eq!(app.pose_history().unwrap(), [false, true]);
+    app.perform(Action::Redo, true).unwrap();
+    assert_eq!(app.pose_keyed(0).unwrap(), [true, false], "and Shift+Cmd+Z put it back");
+}

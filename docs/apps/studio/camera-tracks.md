@@ -68,7 +68,8 @@ camera reads the track every frame it places itself (`0x0023cbb0`,
    until release (`side_release`). A click alone writes nothing.
 5. **Undo.** The editor's **Undo** and **Redo** buttons and the Edit
    menu's (Cmd+Z, Shift+Cmd+Z, `doc.undo`) while the track's tab is in
-   front take the same step (`App::camera_track_step`; the tab's
+   front take the same step (`Action::UndoDoc` on the tab, which runs
+   `App::camera_track_step`; the tab's
    `doc_can` is the open track's history), and the menu names the track
    ("Undo in camera\test"). Each is off when the track's history has no
    step. Undo and Redo look at the step without taking it

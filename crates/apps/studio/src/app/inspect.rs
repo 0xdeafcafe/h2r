@@ -397,13 +397,7 @@ impl App {
         state.hits.extend(landed.hits);
         state.landed = Some(landed.hop.clone());
         state.note = None;
-        self.hop_to(landed.hop);
-    }
-
-    /// One hop along the chain from the bench in front.
-    pub fn hop_to(&mut self, address: Address) {
-        let scope = super::frame::scope_for(&self.frame.chain, self.loaded_map(), None);
-        self.frame.chain.hop(super::frame::Link { address, lens: "primary".into(), selection: None, scope });
+        self.hop_to(landed.hop, "primary");
     }
 
     /// The soup of BSP `bsp`'s clusters, or of the definition a placement

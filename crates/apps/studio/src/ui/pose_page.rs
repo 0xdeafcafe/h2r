@@ -29,7 +29,7 @@ use tags::anim_keys::Kind;
 
 use super::anim::skeleton::Skeleton;
 use super::controls::{self, Dial, ViewState};
-use crate::app::App;
+use crate::app::{Action, App, Doc};
 use crate::app::anim::{AnimError, Drive, FacePose, node_label, parent_of};
 use crate::app::pose::{self, Angle, Backdrop, Light, View};
 use crate::app::pose_catalog;
@@ -178,16 +178,22 @@ pub(super) fn draw(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PoseUi) {
 fn head(ui: &Ui, app: &mut App) {
     use controls::drawer::Act;
     let name = app.pose.character.as_ref().map(|c| c.name.clone());
-    let history = app.pose_history().ok();
+    // The pose is a document of its graph: Undo and Redo are the graph's
+    // document's, the step Cmd+Z takes with the page in front
+    // (docs/apps/studio/studio-flow.md, "Shared patterns").
+    let graph = app.pose.character.as_ref().map(|c| Doc::Tag(c.graph));
     let mut acts = vec![Act::button("Choose character...", "pose-choose", ButtonKind::Secondary)
         .tip("Pick a character of the map the Tags tool shows")];
-    if let Some([undo, redo]) = history {
+    let mut steps = None;
+    if let Some(doc) = graph {
+        let (undo, redo) = app.doc_can(doc);
         acts.push(Act::button("Undo", "pose-undo", ButtonKind::Secondary).off((!undo).then_some("Nothing to undo")));
         acts.push(Act::button("Redo", "pose-redo", ButtonKind::Secondary).off((!redo).then_some("Nothing to redo")));
         acts.push(Act::button("Reset pose", "pose-reset-all", ButtonKind::Secondary)
             .tip("Every bone back to the model's rest pose, one step"));
         acts.push(Act::button("Mirror pose", "pose-mirror-all", ButtonKind::Secondary)
             .tip("Swap the pose left for right across the character's middle"));
+        steps = Some([Action::UndoDoc(doc), Action::RedoDoc(doc)]);
     }
     let right = controls::page_head::acts_width(ui, &acts);
     let mut band = controls::page_head(ui, (icon::RUN, theme::DIM), "Pose", name.as_deref().unwrap_or("No character"), right);
@@ -195,11 +201,10 @@ fn head(ui: &Ui, app: &mut App) {
     band.end();
     match clicked {
         Some(0) => app.pose_open_picker(),
-        Some(1) => {
-            let _ = app.pose_undo(false);
-        }
-        Some(2) => {
-            let _ = app.pose_undo(true);
+        Some(n @ (1 | 2)) => {
+            if let Some(steps) = steps {
+                app.dispatch(steps[n - 1].clone());
+            }
         }
         Some(3) => {
             let r = app.pose_reset(None).map(|n| format!("Back to rest: {n} keys removed")).map_err(|e| e.to_string());

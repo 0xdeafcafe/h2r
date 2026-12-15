@@ -57,6 +57,14 @@ impl App {
         if self.fonts_in_front() {
             return vec![EditOwner::Font];
         }
+        // The Pose page with a character on it claims the keys for the pose,
+        // a document of its graph: the head's Undo and Redo take the same
+        // step.
+        if self.front_page() == super::shell::Page::Link(super::shell::LinkPage::Pose)
+            && let Some(c) = &self.pose.character
+        {
+            return vec![EditOwner::Doc(Doc::Tag(c.graph))];
+        }
         // Home and a link page (Strings, Session, Devices, ...) show no
         // editor's stack: the tool behind them is not in front, so a step
         // from it reveals it first ([`Self::edit_run`]).

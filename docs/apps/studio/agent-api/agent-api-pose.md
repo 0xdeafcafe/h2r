@@ -22,7 +22,7 @@ case) or index.
 | `pose.set` | `{node, rotation?, angles?, translation?, select?}` | `{node, changed, bone}` |
 | `pose.reset` | `{node?}` | `{removed}` |
 | `pose.mirror` | `{node?}` | `{wrote: [bone]}` |
-| `pose.undo` | `{redo?}` | `{moved, can_undo, can_redo}` |
+| `pose.undo` | `{redo?}` | `{moved, can_undo, can_redo}`: the newest step of the graph's document, as the page's Undo and Cmd+Z take |
 | `pose.presets` | `{}` | `{presets: [{name, from, bones}]}` |
 | `pose.preset.save` | `{name}` | `{name, bones, path}` |
 | `pose.preset.apply` | `{name}` | `{bones, missing}` |
