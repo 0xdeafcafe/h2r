@@ -67,7 +67,8 @@ use crate::h3_store_packs::{PackFiles, Written};
 /// Rebuild Covenant scenarios with movable crash debris bound to crate placements.
 /// Score rows draw Halo 3's unfilled meter as a backing under the fill.
 /// The empty shield's glow is drawn, pulsed by the walk.
-pub const CONVERTER: u32 = 260;
+/// A vehicle's phantom carries all four of Halo 3's sphere sets.
+pub const CONVERTER: u32 = 261;
 
 /// Keep the multiplayer batch first, then convert missions in campaign order.
 /// This keeps existing multiplayer imports and fresh installs in the same

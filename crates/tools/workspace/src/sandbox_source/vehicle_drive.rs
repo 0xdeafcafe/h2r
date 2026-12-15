@@ -19,7 +19,8 @@
 //! vehicle the fill has a step for ends one of four ways
 //! ([`SandboxSource::drive_outcome`]): refit, made, left by a named claim
 //! (a turret has no drive, [`TURRET`]; the reader finds no own drive,
-//! [`NO_OWN_DRIVE`]), or a build error naming it (no donor of its type:
+//! [`NO_OWN_DRIVE`]; the gameplay sandbox says it has no donor of its type,
+//! [`NO_TYPE_DONOR`]), or a build error naming it (no donor of its type:
 //! the missing `donors.vehicle.type<N>` row; an unknown type word; no
 //! reader or maker).
 
@@ -164,7 +165,7 @@ pub(super) struct Plans {
     pub parts: HashMap<TagKey, (TagKey, Part)>,
     pub made: HashMap<TagKey, LooseTag>,
     /// Vehicles the fill leaves as they are, and why ([`TURRET`],
-    /// [`NO_OWN_DRIVE`]): a claim, never a quiet skip.
+    /// [`NO_OWN_DRIVE`], [`NO_TYPE_DONOR`]): a claim, never a quiet skip.
     pub settled: HashMap<TagKey, &'static str>,
 }
 
@@ -177,6 +178,12 @@ pub(super) const TURRET: &str = "a turret: no drive to refit or make";
 /// A vehicle its own model's reader finds no drive for (no movement
 /// entry: Halo 1 runs no physics for it).
 pub(super) const NO_OWN_DRIVE: &str = "no own drive (no movement record)";
+
+/// A vehicle of a type the gameplay sandbox says it has no donor for
+/// (`donors.vehicle.type<N>: none`, [`crate::sandbox::NO_DONOR`]): there
+/// is no tuning to refit or make its drive from, so it keeps its own
+/// record and update. A gap, named, not a build error.
+pub(super) const NO_TYPE_DONOR: &str = "a gap: the gameplay sandbox has no donor of its type (donors.vehicle.type<N>: none)";
 
 /// The vehi field of the wheels' circumference.
 const WHEEL_CIRCUMFERENCE: &str = "wheel_circumference";
@@ -313,7 +320,7 @@ impl<S: TagSource> SandboxSource<S> {
     /// naming the reader missing.
     /// What the `vehicle.drive` fill does to `vehicle`, planned when the
     /// source opened: `refit from <donor>`, `made from <donor>`, or why it
-    /// is left as it is (a turret, no own drive); `None` for a vehicle the
+    /// is left as it is (a turret, no own drive, no donor of its type); `None` for a vehicle the
     /// fill has no step for (its drive at home under the gameplay).
     pub fn drive_outcome(&self, vehicle: &TagKey) -> Option<String> {
         if let Some(plan) = self.drives.vehicles.get(vehicle) {
@@ -352,7 +359,10 @@ impl<S: TagSource> SandboxSource<S> {
                             continue;
                         }
                     };
-                let step = self.drive_donor(step, own.kind)?;
+                let Some(step) = self.drive_donor(step, own.kind)? else {
+                    self.drives.settled.insert(tag.key.clone(), NO_TYPE_DONOR);
+                    continue;
+                };
                 let plan = self.plan_drive(&tag, &own, step, write)?;
                 self.drives.vehicles.insert(tag.key.clone(), plan);
             } else if let Some(maker) = self.drive_set.maker(&target) {
@@ -366,7 +376,10 @@ impl<S: TagSource> SandboxSource<S> {
                 }
                 // The donor first: a type no sandbox has a donor for (a boat)
                 // fails naming its row before its points are read.
-                let step = self.drive_donor(step, kind)?;
+                let Some(step) = self.drive_donor(step, kind)? else {
+                    self.drives.settled.insert(tag.key.clone(), NO_TYPE_DONOR);
+                    continue;
+                };
                 let own = self.ground_points(&tag, &rec, kind)?;
                 let plan = self.plan_make(&tag, maker, own, step)?;
                 self.drives.vehicles.insert(tag.key.clone(), plan);
@@ -412,17 +425,21 @@ impl<S: TagSource> SandboxSource<S> {
     /// The step with its donor: the ladder's when it is of the vehicle's
     /// type (a role or alias of another type is skipped: a Mongoose aliased
     /// to a Ghost takes no hover drive), else the gameplay sandbox's donor
-    /// of the vehicle's type (`donors.vehicle.type<N>`). None is an error
-    /// naming the vehicle, as is a type donor of another type.
-    fn drive_donor(&mut self, mut step: Step, kind: DriveKind) -> Result<Step> {
+    /// of the vehicle's type (`donors.vehicle.type<N>`); `None` when that row
+    /// is `none` ([`NO_TYPE_DONOR`]). No row is an error naming the vehicle,
+    /// as is a type donor of another type.
+    fn drive_donor(&mut self, mut step: Step, kind: DriveKind) -> Result<Option<Step>> {
         if let Some(d) = step.donor.clone() {
             if self.donor_kind(&d, &step.sandbox)? == Some(kind) {
-                return Ok(step);
+                return Ok(Some(step));
             }
             step.donor = None;
         }
         let row = format!("vehicle.type{}", kind.word());
         let x = self.resolved.provider(&step.sandbox).or_else(|| self.resolved.get(&step.sandbox));
+        if x.and_then(|x| x.donors.get(&row)).is_some_and(|r| r == crate::sandbox::NO_DONOR) {
+            return Ok(None);
+        }
         let donor = x
             .and_then(|x| x.donors.get(&row))
             .and_then(|role| match x.and_then(|x| x.roles.get(role)) {
@@ -453,7 +470,7 @@ impl<S: TagSource> SandboxSource<S> {
         }
         step.rung = Rung::Donor;
         step.donor = Some(donor);
-        Ok(step)
+        Ok(Some(step))
     }
 
     /// A Halo 2-form vehicle's own contact points: each friction point and

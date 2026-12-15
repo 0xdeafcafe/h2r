@@ -49,7 +49,7 @@ flowchart LR
 | `hud_interfaces`, each seat's `unit_hud_interface` (`chdt`) | `unit.hud_interfaces`, each seat's `unit_hud_interface` | the HUD step's `nhdt` for that `chdt` (`arsenal::hud_key`), when the step draws its shape (`Chud::is_drawn`: a shield collection, weapon stats or a crosshair) |
 | `melee_damage`, `boarding_melee_damage`, `landing_melee_damage`, `flurry_melee_damage`, `obstacle_smash_damage` (`jpt!`) | the same `unit` slots | converted as a weapon's damage effects are (`arsenal::convert_refs`); a slot Halo 3 leaves empty is empty |
 | `suspension_sound`, `special_effect` | the same slots | the sound stored through the sound sink, the effect converted as an item's; empty when Halo 3 names none |
-| `phantom_shapes[0]` | `phantom_shapes[0]` | flags bits 0 and 1, the box `x0..z1`, `multisphere_count` and the first sphere set (`write_phantom`) |
+| `phantom_shapes[0]` | `phantom_shapes[0]` | flags bits 0 and 1, the box `x0..z1`, `multisphere_count` and all four sphere sets, the later ones from `sphere_representation_<n>_number_of_spheres` and `four_vectors_<n>_[w_]sphere_<k>` to `multisphere_<n>`'s `number_of_spheres`, `sphere_<k>` and `sphere_radius_<k>` (`write_phantom`) |
 | `vehicle_flags` | `vehicle_flags` | Halo 3 bits 3, 5, 6, 7 on Halo 2 bits 8, 11, 12, 13 (`FLAG_BITS`, `vehicle_flags`); every other bit is the template's |
 
 The Halo 2 template of each Halo 3 vehicle (`VEHICLES`):
@@ -220,6 +220,23 @@ A function Halo 3 names that the template already exports keeps the template's, 
 | `vehicle.hornet` | Hornet | alias: Banshee | alias: Banshee |
 | `weapon.turret.machinegun`, `weapon.turret.plasma` | the detached turret weapons ([Detaching a turret](#detaching-a-turret)) | `none` | `none` |
 
+### Under Halo 1's gameplay
+
+A Halo 3 vehicle kept under a sandbox whose gameplay is Halo 1's gets an
+`h1mv` record made from its own points by its Halo 2 type, and Halo 1's
+step moves it, as a Halo 2 vehicle does (`vehicle.drive`,
+[cross-game-data.md](../../dev/cross-game-data.md)). A role or alias of
+another type is skipped for the type's donor row.
+
+| Halo 3 | Type | Under `halo1` |
+|---|---|---|
+| warthog (all three), Mongoose, Chopper | jeep (1) | made from Halo 1's Warthog (`donors.vehicle.type1`); the Chopper's extension behaviours (boost, bank) are not run by Halo 1's step |
+| Ghost, Prowler, Wraith | scout (4) | made from Halo 1's Ghost |
+| Banshee | fighter (5) | made from Halo 1's Banshee; with no contact points of its own it takes the donor's mass point layout (`OwnDrive::bodies`) |
+| Scorpion, Elephant | tank (0) | made from Halo 1's Scorpion |
+| the turrets (vehicle and weapon turrets, Shade, plasma cannon, defenders) | turret (6) | a named claim, no drive (`vehicle_drive::TURRET`) |
+| Hornet | dropship (3) | a named gap: Halo 1's sandbox has no plane donor (`donors.vehicle.type3: none`, `vehicle_drive::NO_TYPE_DONOR`); it keeps its own record and Halo 2's update |
+
 ### Detaching a turret
 
 Halo 3's machine-gun turret and plasma cannon are tags in two groups at one path: the `vehi` a map places (`vehicle.turret.*`) and the `weap` a player carries after tearing it off its mount (`weapon.turret.*`, rows of their own). The `weap` converts as any weapon does ([weapons.md](weapons.md)), with Halo 3's tuning and its `support_weapon` flag in the engine extension's whole flag word; its movement penalty fields are Halo 2's own and slow the carrier. No map places the weapon, so a row converts it only for the detach.
@@ -280,7 +297,7 @@ A vehicle's `material_effects` (`foot`: impact, scrape and tire sounds and effec
   The importer reports a seat marker the model lacks and a label aliased to the template's. The unit weapon fallback, camera markers the model lacks, dropped attachments and widgets are named.
 - What stays Halo 2's, piece by piece (each is named in the vehicle's losses only when it applies):
   - **Camera tracks, HUDs**: Halo 3's when it names one that converts. A vehicle, or a seat, that names none (or none the HUD step draws) keeps the template's, because Halo 2's camera needs a track and a seat shows its HUD from the template's `nhdt`; that is a named loss per seat.
-  - **Phantom**: Halo 3's box and first sphere set. Halo 2's other three sphere sets, header words and shape indices are the shape's own bookkeeping; the phantom is built from the box alone (`0x205510`, [rebuild-vehicles.md](../h1/objects/rebuild-vehicles.md)). A vehicle Halo 3 gives none keeps the template's box, named, since Halo 2's hover lift casts against it. Halo 3's `phmo` phantoms (push volumes) are the object path's, not a vehicle's (`phantoms::phantoms_from_physics`).
+  - **Phantom**: Halo 3's box and its four sphere sets. Halo 2 builds the hover box from the box (`0x205510`, [rebuild-vehicles.md](../h1/objects/rebuild-vehicles.md)) and the wheel phantom from the sets, the friction loop reading point `i`'s contact from sphere `i` (`sim_objects::vehicle_body`), so a vehicle of more than eight friction points needs the second set; the set headers and shape indices are the loader's (`0x205550`). A vehicle Halo 3 gives none keeps the template's box, named, since Halo 2's hover lift casts against it. Halo 3's `phmo` phantoms (push volumes) are the object path's, not a vehicle's (`phantoms::phantoms_from_physics`).
   - **Vehicle flags**: the four AI bits Halo 2's AI reads (8, 11, 12, 13) are Halo 3's. Halo 3's other bits (no friction with driver, door opening, autoaim, does not require driver, hovering, noncombat, causes collision damage, huge physics group, wheelie hack, auto turret) have no Halo 2 bit proven to mean the same and are named when set; Halo 2's low bits (the physics wakes) and its own high bits stay the template's, since Halo 2's type code reads them.
   - **Speeds**: a jeep, tank or Chopper block has no speed numbers (those vehicles drive on Halo 3's engine, gears and wheel, `DRIVE_FIELDS`), so Halo 2's cap and rates are the template's, each named with its value.
   - **Damage**: the vehicle's body and section damage is Halo 3's ([above](#how-it-works)); its melee and obstacle-smash effects are Halo 3's. Halo 3's `collision_damage`, `boost_collision_damage`, `exit_and_detach_damage`, the boost responses, `eviction_melee_*`, `boarding_melee_response` and `melee_sound` have no Halo 2 slot and are named when set.
