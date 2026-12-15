@@ -30,7 +30,7 @@ map = { workspace = true, optional = true }
 xiso = { workspace = true, optional = true }
 # Halo 1 maps and disc (`h2 h1`, `h2 import halo1`).
 h1-map = { path = "../../games/h1-map", optional = true }
-evolved-map = { path = "../../games/evolved-map" }
+evolved-map.workspace = true
 # Halo 1 multiplayer levels converted (`h2 import halo1`).
 h1-convert = { path = "../../games/h1-convert", optional = true }
 # `h2 lighting split`: the solver's shadow mask uses the state tables (CPU only).
