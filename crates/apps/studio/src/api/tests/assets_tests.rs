@@ -306,7 +306,7 @@ fn new_tag_opens_through_go_and_one_that_does_not_open_stays_written() {
             Err("no route".into())
         })
         .unwrap();
-    let why = made.unopened.unwrap();
+    let why = made.unopened.clone().unwrap();
     assert!(why.contains("was written to kit-test but did not open: no route"), "{why}");
     assert!(made.reply["doc"].is_null());
     // New tag shows where it went, to open again or reveal.
