@@ -29,8 +29,13 @@ pub struct TagFraming {
     pub version: u32,
     /// The string table's names, in order.
     pub strings: Vec<String>,
-    /// The metadata words between the version and the string table, raw.
+    /// The metadata words between the version and the string table, raw:
+    /// a checksum, BLAM-family words, section and block counts (the string
+    /// table's size and the offset directory's size are among them).
     pub meta: Vec<u32>,
+    /// The offset directory after the string table: offsets into the
+    /// records, one per block or field section.
+    pub directory: Vec<u32>,
 }
 
 fn u32at(b: &[u8], o: usize) -> u32 {
@@ -98,7 +103,20 @@ impl TagFraming {
             q += 4;
         }
 
-        Ok(TagFraming { group, version, strings, meta })
+        // The offset directory: the `x+zs` magic, a word, its byte size,
+        // then the offsets.
+        let mut directory = Vec::new();
+        if end_at + 12 <= payload.len() {
+            let size = u32at(payload, end_at + 8) as usize;
+            let start = end_at + 12;
+            if size % 4 == 0 && start + size <= payload.len() {
+                for i in 0..size / 4 {
+                    directory.push(u32at(payload, start + i * 4));
+                }
+            }
+        }
+
+        Ok(TagFraming { group, version, strings, meta, directory })
     }
 
     /// The framing's group code as text, if it is printable.

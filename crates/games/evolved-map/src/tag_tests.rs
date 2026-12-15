@@ -33,6 +33,10 @@ fn e10_tags_read_their_framing() {
     assert!(framing.strings.contains(&"scenario_type_enum".to_string()));
     assert!(framing.strings.contains(&"don't strip pathfinding".to_string()));
     assert!(!framing.meta.is_empty());
+    // The offset directory: one row per block or field section, pointing
+    // into the records; its size is the metadata's 668-word run.
+    assert_eq!(framing.directory.len(), 668);
+    assert!(framing.directory.iter().all(|o| (*o as usize) < scenario.len()));
 
     let bsp = c
         .read_package("Tags/Levels/Halo1/Solo/Extra/E10/_Generated_/BSP_9_LiftRoom-scenario_structure_bsp.ubulk")
