@@ -174,7 +174,7 @@ stays, with the reason, **gone** = deleted.
 | 24 | "Is a converted Halo 1 campaign" by map name | `game_core::health::HALO1_LEVELS`; `game-h1` AI control, script builtins, conversation; `campaign_cache::is_h1_level` | each hook | seam: a marker the scenario converter writes; hooks ask it |
 | 25 | Countdown digit string ids for `d40` | `h1_script_builtins/countdown.rs` | game start | tag: the converter records the ids |
 | 26 | HUD swap and precision item swap written into loaded tags | `game_core::hud_swap::apply`, `precision::apply` | game activation | row: applied at build |
-| 27 | Motion-sensor centre written to the executable's table | `hud_swap::Sensor::activate`, `HALO3_SENSOR` | game activation | seam: the value in the stored HUD, one engine write |
+| 27 | Motion-sensor centre written to the executable's table | `hud_swap::Sensor::activate`, the HUD model's `SensorCentre` | game activation | seam: the value in the stored HUD, one engine write |
 | 28 | Format table installed by map name | `game_core::loaded_map::install_formats` | game start | kept: read from the image served, not looked up by name |
 | 29 | Sky drawn unfogged by key prefix `halo1\`, `halo3\` | `native_objects_glue/sky.rs` | map open | tag: a flag the sky converter writes |
 

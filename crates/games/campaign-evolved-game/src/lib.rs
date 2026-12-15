@@ -9,7 +9,7 @@
 //! the game whose object runs, every answer but the world's own is owed, and
 //! the note says what runs instead.
 
-use game_registry::{Capability, Game, Reply};
+use game_registry::{Capability, Game, Health, Hud, Reply};
 
 /// Halo: Campaign Evolved, key `campaign-evolved`: the store's folder and
 /// prefix. `evolved` alone would read as Combat Evolved.
@@ -33,6 +33,16 @@ impl Game for CampaignEvolved {
 
     fn name(&self) -> &'static str {
         "Halo: Campaign Evolved"
+    }
+
+    /// None: its levels run under another sandbox's.
+    fn health(&self) -> Option<Health> {
+        None
+    }
+
+    /// None: its `chud` tags are not converted.
+    fn hud(&self) -> Option<Hud> {
+        None
     }
 
     #[deny(clippy::wildcard_enum_match_arm)]

@@ -59,6 +59,8 @@ frame-types = { path = "../../platform/frame-types" }
 png.workspace = true
 # Halo 2's global material names, read from the Halo 2 disc by the disc tier.
 xiso.workspace = true
+# The `halo3` HUD layout the sensor centre must match (hud_tests.rs).
+hud-kit-core.workspace = true
 
 [lints]
 workspace = true

@@ -94,9 +94,8 @@ fn serve_levels(
     let levels = levels.on_served(std::sync::Arc::new(|name, entry| {
         let built = entry.map(|e| game::sandbox::Built {
             sandbox: e.sandbox.clone(),
-            halo1_health: e.health == "halo1",
-            halo1_hud: e.hud == "halo1",
-            halo3_hud: e.hud == "halo3",
+            health: e.health.clone(),
+            hud: e.hud.clone(),
             movement: e.movement.clone(),
             game: game::sandbox::store_game_of(name),
             formats: e.format_table().unwrap_or_else(|why| {

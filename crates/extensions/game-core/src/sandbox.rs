@@ -372,17 +372,17 @@ pub fn install(store: &std::sync::Arc<settings::Store>) {
 }
 
 /// What a served level's image was built for: its entry's sandbox and the
-/// two things a sandbox changes beside its tags.
+/// model words a sandbox picks beside its tags, each resolved through the
+/// games the engine registers (`game_registry`), never read as a game.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Built {
     /// The sandbox id.
     pub sandbox: String,
-    /// Its `health` is Halo 1's.
-    pub halo1_health: bool,
-    /// Its `hud` is Halo 1's.
-    pub halo1_hud: bool,
-    /// Its `hud` is Halo 3's (docs/games/h3/hud.md).
-    pub halo3_hud: bool,
+    /// Its `health` model word: the model the match runs
+    /// ([`crate::health::model_of`]).
+    pub health: String,
+    /// Its `hud` model word: the HUD the match shows ([`crate::hud::style_of`]).
+    pub hud: String,
     /// The sandbox's movement model word (`halo1`, `halo2`, `halo3`;
     /// `sim_objects::movement`), empty for Halo 2's.
     /// [`crate::loaded_map::republish`] starts the match with it.
@@ -418,7 +418,7 @@ pub fn record(name: &str, built: Option<Built>) {
 pub fn game_word(name: &str) -> &'static str {
     match loaded(name) {
         Some(b) if b.movement == "halo3" => "h3",
-        Some(b) if b.movement == "halo1" || b.halo1_health => "h1",
+        Some(b) if b.movement == "halo1" || b.health == "halo1" => "h1",
         _ => "h2",
     }
 }
@@ -565,9 +565,8 @@ mod tests {
         let mut served = Served::default();
         let built = |id: &str| Built {
             sandbox: id.into(),
-            halo1_health: false,
-            halo1_hud: false,
-            halo3_hud: id == "halo3",
+            health: "halo2".into(),
+            hud: id.into(),
             movement: id.into(),
             game: if id == "halo3" { "halo3".into() } else { String::new() },
             formats: Default::default(),
@@ -594,9 +593,8 @@ mod tests {
         set(NATIVE);
         let b = Built {
             sandbox: "halo1".into(),
-            halo1_health: true,
-            halo1_hud: true,
-            halo3_hud: false,
+            health: "halo1".into(),
+            hud: "halo1".into(),
             movement: String::new(),
             game: "halo1".into(),
             formats: Default::default(),

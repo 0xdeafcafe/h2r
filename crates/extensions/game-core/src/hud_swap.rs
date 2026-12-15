@@ -29,8 +29,10 @@
 //! centres them elsewhere, so while it is shown the table holds Halo 1's
 //! centre (the converter's `hud_sensor`) for every screen mode, as the
 //! Halo 1 widgets use one offset for all; every other activation puts
-//! back what the table held before the first write ([`Sensor`]). Halo 3's
-//! HUD centres them at [`HALO3_SENSOR`] the same way.
+//! back what the table held before the first write ([`Sensor`]). Which
+//! centre a style takes is its HUD model's (`game_registry::SensorCentre`):
+//! the host's own table, the converted map's measured centre (Halo 1's), or
+//! the HUD layout's under the model word (Halo 3's, `content/modes/hud-layouts.yaml`).
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -41,6 +43,7 @@ use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::tags::{GroupTag, entry_layout, tag_entry_checked, tag_get_checked};
 
 pub use crate::hud::HudStyle;
+use game_registry::SensorCentre;
 
 /// The feature's id (`features.h1-hud`).
 pub const FEATURE: &str = "h1-hud";
@@ -63,13 +66,6 @@ const NHDT: u32 = u32::from_be_bytes(*b"nhdt");
 /// 83 x 83 `motion_sensor` background), then an unused fourth.
 pub const SENSOR_CENTRES: u32 = 0x0047_ff40;
 pub const SENSOR_MODES: usize = 3;
-
-/// Where Halo 3's HUD centres the sensor, from the bottom-left corner of
-/// Halo 2's HUD frame: Halo 3's `sensor_origin` (55, 630) in its 920 by
-/// 690 4:3 view, scaled by 544 / 920 (`h3_convert::hud::sensor_centre`,
-/// docs/games/h3/hud.md, "The motion sensor"). One for every screen mode,
-/// as the converted widgets use one offset for all.
-pub const HALO3_SENSOR: [i16; 2] = [33, -35];
 
 /// The sensor table's entries for the three screen modes.
 pub type SensorTable = [[i16; 2]; SENSOR_MODES];
@@ -121,9 +117,10 @@ pub struct Sensor {
 }
 
 impl Sensor {
-    /// Writes Halo 1's `centre` for every screen mode when `style` is
-    /// Halo 1's and the map has one, else Halo 2's own table back.
-    /// Returns whether the table changed.
+    /// Writes the centre `style`'s HUD model asks for: the map's `centre`
+    /// for every screen mode (none: the host's table), the style's layout
+    /// (full screen, then split for both split modes), or the host's own
+    /// table back. Returns whether the table changed.
     pub fn activate(
         &mut self,
         m: &mut dyn GuestMemory,
@@ -132,10 +129,13 @@ impl Sensor {
     ) -> Result<bool, MemFault> {
         let now = read_sensor(&*m)?;
         let retail = *self.retail.get_or_insert(now);
-        let want = match (style, centre) {
-            (HudStyle::Halo1, Some(c)) => [c; SENSOR_MODES],
-            (HudStyle::Halo3, _) => [HALO3_SENSOR; SENSOR_MODES],
-            _ => retail,
+        let want = match style.model.sensor {
+            SensorCentre::Map => centre.map_or(retail, |c| [c; SENSOR_MODES]),
+            SensorCentre::Layout => {
+                let l = style.layout();
+                [l.sensor, l.split_sensor, l.split_sensor]
+            }
+            SensorCentre::Host => retail,
         };
         if want == now {
             return Ok(false);
@@ -186,15 +186,8 @@ pub fn apply(
     for s in swaps {
         // The style's HUD, if the owner has one: a Halo 1 map has no Halo 3
         // HUD, and a Halo 3 level no Halo 1 one.
-        let to = match style {
-            HudStyle::Halo1 => s.halo1,
-            HudStyle::Halo2 => s.halo2,
-            HudStyle::Halo3 => match s.halo3 {
-                Some(d) => d,
-                None => continue,
-            },
-        };
-        let ours: Vec<u32> = [s.halo1, s.halo2].into_iter().chain(s.halo3).collect();
+        let Some(to) = s.hud_for(style.word) else { continue };
+        let ours: Vec<u32> = s.huds().collect();
         if tag_get_checked(&*m, DatumHandle(to), GroupTag(NHDT))?.is_none() {
             continue;
         }
@@ -306,7 +299,7 @@ fn locked(s: &std::sync::Mutex<Sensor>) -> std::sync::MutexGuard<'_, Sensor> {
 
 impl hooks::Feature for HudSwap {
     fn manifest(&self) -> hooks::Manifest {
-        hooks::Manifest::new(FEATURE, "Halo 1's or Halo 2's HUD on converted Halo 1 maps")
+        hooks::Manifest::new(FEATURE, "The HUD model's HUD and sensor centre on converted maps")
             .doc("docs/games/h1-runtime/hud.md")
     }
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {

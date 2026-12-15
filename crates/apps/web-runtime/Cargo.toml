@@ -30,7 +30,7 @@ machine = ["dep:runtime", "dep:kernel", "dep:vfs", "dep:x87", "dep:ir", "dep:xbe
 # from content/). Not default: the page contract
 # and the machine check without them (docs/apps/web-runtime/web-runtime.md,
 # "Services").
-services = ["machine", "halo1", "dep:h3-import", "dep:agent", "dep:xapi", "dep:dsound", "dep:audio", "dep:input", "dep:hooks", "dep:guest-layout", "dep:render-bridge", "dep:bink-hle", "dep:game", "dep:h1-runtime", "dep:settings", "dep:workspace", "dep:live-net", "dep:live-hle", "dep:tags", "dep:tag-defs-data"]
+services = ["machine", "halo1", "dep:h3-import", "dep:agent", "dep:xapi", "dep:dsound", "dep:audio", "dep:input", "dep:hooks", "dep:guest-layout", "dep:render-bridge", "dep:bink-hle", "dep:game", "dep:h1-runtime", "dep:h1-game", "dep:h2-game", "dep:h3-game", "dep:campaign-evolved-game", "dep:settings", "dep:workspace", "dep:live-net", "dep:live-hle", "dep:tags", "dep:tag-defs-data"]
 # Halo 1's disc converted into the tag store (src/halo1.rs): the import the
 # `h2` CLI runs, with the data root's file system (`content::store`).
 halo1 = ["machine", "dep:h1-import", "dep:content", "dep:tag-repo-build", "dep:map", "dep:tags", "dep:hostfs"]
@@ -96,6 +96,12 @@ bink-hle = { path = "../../platform/bink-hle", default-features = false, feature
 # store the page keeps as text (`plan::text_settings`, src/page_settings.rs).
 game = { path = "../../extensions/game", default-features = false, features = ["rules", "movie-player"], optional = true }
 h1-runtime = { path = "../../games/h1-runtime", default-features = false, optional = true }
+# The games' manifests: the health and HUD models the served level's
+# words resolve through (services.rs, as boot registers them).
+h1-game = { workspace = true, optional = true }
+h2-game = { workspace = true, optional = true }
+h3-game = { workspace = true, optional = true }
+campaign-evolved-game = { workspace = true, optional = true }
 # Where a setting came from (`settings::Source`): the browser's Frame Rate
 # default yields to a row the page kept (src/services.rs `browser_frame_rate`).
 settings = { path = "../../formats/settings", optional = true }

@@ -6,7 +6,7 @@
 //! Most of its answers are `own`: the recompiled update and the native
 //! ports of it.
 
-use game_registry::{Capability, Game, Reply};
+use game_registry::{Capability, Game, Health, Hud, Reply, SensorCentre};
 
 /// Halo 2, model word `halo2`.
 pub struct Halo2;
@@ -26,6 +26,18 @@ impl Game for Halo2 {
 
     fn name(&self) -> &'static str {
         "Halo 2"
+    }
+
+    fn health(&self) -> Option<Health> {
+        Some(Health { body_heals: true })
+    }
+
+    fn hud(&self) -> Option<Hud> {
+        Some(Hud { sensor: SensorCentre::Host, energy_huds: &[r"ui\hud\plasma_sword", r"ui\hud\pr_hud", r"ui\hud\pp_test"] })
+    }
+
+    fn hosts(&self) -> bool {
+        true
     }
 
     #[deny(clippy::wildcard_enum_match_arm)]
