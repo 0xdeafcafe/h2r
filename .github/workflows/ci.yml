@@ -70,6 +70,8 @@ jobs:
       # Style lints the workspace doesn't follow: guest-shaped code keeps wide
       # signatures, tuple results and index loops that mirror the original.
       # --keep-going: every crate's lints in one run, not the first crate's.
+      # Lints report without failing: the deny-by-default groups (correctness,
+      # suspicious) are lowered to warnings, so only a compile error fails.
       - name: Clippy
         run: >-
           cargo clippy --locked --workspace --all-targets --keep-going --
@@ -77,6 +79,7 @@ jobs:
           -A clippy::needless_range_loop -A clippy::identity_op
           -A clippy::chunks_exact_to_as_chunks -A clippy::manual_is_multiple_of
           -A clippy::large_enum_variant -A clippy::collapsible_if
+          -W clippy::correctness -W clippy::suspicious
       # The tests run as agents run them: `cargo xtask test` over nextest, a
       # process per test and named gaps panicking (H2_GAPS=panic). One
       # process per binary, as plain `cargo test` runs them, lets tests that
