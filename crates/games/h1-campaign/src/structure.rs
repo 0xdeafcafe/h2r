@@ -399,7 +399,7 @@ impl Prepared {
     /// finds it (`tags::repo::companion`).
     fn write_wide(&self, set: &mut TagSet, s: &Structure<'_>, sbsp: TagId, ltmp: TagId, runs: &[WideRun]) -> Result<usize> {
         let (section, sections) = s.write_wide(set, sbsp, ltmp, runs)?;
-        structure::wide::write_wgeo(set, sbsp, self.index as u32, sections)
+        structure::wide::write_wgeo(set, sbsp, self.index as u32, sections, None)
             .map_err(|e| invalid(format!("bsp {} ({}): {e}", self.index, self.name)))?;
         Ok(section)
     }

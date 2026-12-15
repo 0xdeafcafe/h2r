@@ -8,7 +8,7 @@ use map::{CacheType, FourCC, TagId};
 use scenario_edit::{BlockKind, Scenario};
 use tags::schema::{Field, Schema};
 
-use super::{PlanInput, halo1, map_name, prepare_with, scenario_path, structure_mopp};
+use super::{PlanInput, halo1, map_name, prepare_with, scenario_path};
 use crate::ambience::{self, Installed, MAX_PALETTE};
 use crate::level::LevelSet;
 use crate::{Error, Result, placements, textures};
@@ -169,7 +169,7 @@ pub fn level_set(
     })?;
     let first = set.slots.len();
     let p = halo1::prepare_objects(h1, p, first, objects)?;
-    let mopp = structure_mopp(&p.collision)?;
+    let mopp = p.collision.mopp()?;
     let added = p
         .objects
         .as_ref()

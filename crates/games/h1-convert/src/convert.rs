@@ -123,8 +123,9 @@ pub struct Prepared {
     pub dropped: Vec<String>,
     /// What the Halo 1 map has, to compare with what was placed.
     pub source: SourceCounts,
-    /// The collision BSP, converted.
-    pub collision: tags::collision::Bsp,
+    /// The collision BSP, converted: Halo 2's `u16` form, or past a `u16`
+    /// field the neutral wide form ([`collision::convert_level`]).
+    pub collision: collision::LevelBsp,
     /// Collision materials written.
     pub collision_materials: usize,
     /// Render sections, one cluster each: on the wide render path, each
@@ -406,11 +407,10 @@ fn prepare_with(
         .collision_bsps()?
         .try_into()
         .map_err(|_| Error::Invalid("a structure BSP should have one collision BSP"))?;
-    let collision = collision::convert(&col).map_err(|e| collision::past_u16(&h1_name, &col, e))?;
+    let collision = collision::convert_level(&col)?;
     let largest = collision
-        .surfaces
-        .iter()
-        .map(|s| s.material)
+        .materials()
+        .into_iter()
         .filter(|&m| m != u16::MAX)
         .max()
         .map_or(0, |m| usize::from(m) + 1);
@@ -446,7 +446,7 @@ fn prepare_with(
 
     let written = [ambience.backgrounds.len(), ambience.environments.len()];
     let (sound_clusters, sound_leaves) =
-        crate::clusters::sound_zones(&src, collision.leaves.len(), |z| {
+        crate::clusters::sound_zones(&src, collision.tree().leaf_count(), |z| {
             ambience.index(0, z, written)
         })?;
     let templates = Templates::default();
@@ -607,8 +607,11 @@ impl Prepared {
             clusters: self.sound_clusters.clone(),
             leaves: self.sound_leaves.clone(),
         };
+        // A wide level's `sbsp` keeps an empty collision BSP, as a wide
+        // twin's does; the BSP goes in its `wgeo` tag.
+        let empty = tags::collision::Bsp::default();
         let structure = Structure {
-            collision: &self.collision,
+            collision: self.collision.retail().unwrap_or(&empty),
             collision_materials: self.collision_materials,
             sections: &self.sections,
             materials: &materials,
@@ -623,13 +626,26 @@ impl Prepared {
             // Every multiplayer cluster takes its sky's fog.
             atmosphere: &[],
         };
-        let Some((runs, _)) = &self.wide else {
-            let section = structure.write(set, self.sbsp, self.ltmp)?;
-            return Ok((section, structure.checksum, None));
+        // A wide collision goes in the `wgeo` tag, with the wide render's
+        // sections when the level has them; its MOPP is the `sbsp`'s.
+        let runs = self.wide.as_ref().map(|(runs, _)| runs.as_slice());
+        let (section, sections) = match (self.collision.wide(), runs) {
+            (Some(w), runs) => structure.write_wide_collision(set, self.sbsp, self.ltmp, runs, w)?,
+            (None, Some(runs)) => structure.write_wide(set, self.sbsp, self.ltmp, runs)?,
+            (None, None) => {
+                let section = structure.write(set, self.sbsp, self.ltmp)?;
+                return Ok((section, structure.checksum, None));
+            }
         };
-        let (section, sections) = structure.write_wide(set, self.sbsp, self.ltmp, runs)?;
-        let id = structure::wide::write_wgeo(set, self.sbsp, 0, sections)
+        let (id, written) = structure::wide::write_wgeo(set, self.sbsp, 0, sections, self.collision.wide().cloned())
             .map_err(|e| Error::no_rebuild(&self.h1_name, "structure", e))?;
+        if written.as_ref().is_some_and(|code| code.as_slice() != mopp) {
+            return Err(Error::no_rebuild(
+                &self.h1_name,
+                "structure",
+                "the sbsp's MOPP is not the wgeo collision's (take it from LevelBsp::mopp)",
+            ));
+        }
         Ok((section, structure.checksum, Some(id)))
     }
 

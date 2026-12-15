@@ -134,6 +134,29 @@ fn build_full(
     visibility: &crate::clusters::Visibility,
     atmosphere: &[u8],
 ) -> Built {
+    build_level(sections, lit, sounds, visibility, atmosphere, false)
+}
+
+/// The invented room past a `u16` field: an edge names vertex 70,000.
+fn far_room() -> h1_map::bsp::CollisionBsp {
+    let mut far = room();
+    let last = far.vertices.len() - 1;
+    far.vertices.resize(70_001, far.vertices[last]);
+    far.edges[0].start_vertex = 70_000;
+    far
+}
+
+/// [`build_full`]; with `wide`, over [`far_room`] in the wide form
+/// ([`Structure::write_wide_collision`]), `Built::collision` the empty BSP
+/// the `sbsp` keeps.
+fn build_level(
+    sections: &[Section],
+    lit: bool,
+    sounds: bool,
+    visibility: &crate::clusters::Visibility,
+    atmosphere: &[u8],
+    wide: bool,
+) -> Built {
     let mut set = TagSet::new(CacheType::Multiplayer, "t", "invented\\t");
     for g in [b"matg", b"scnr", b"sbsp", b"ltmp"] {
         set.add_group(FourCC(*g), None, None);
@@ -168,7 +191,12 @@ fn build_full(
     } else {
         TagId::NULL
     };
-    let collision = crate::collision::convert(&room()).unwrap();
+    let level = if wide {
+        crate::collision::convert_level(&far_room()).unwrap()
+    } else {
+        crate::collision::LevelBsp::Retail(crate::collision::convert(&room()).unwrap())
+    };
+    let collision = level.retail().cloned().unwrap_or_default();
     let t = templates(&mut set);
     let mopp = stand_in_mopp();
     let mut sound = Sound::default();
@@ -198,7 +226,7 @@ fn build_full(
         sound.clusters = (0..n)
             .map(|c| [(c % 2) as i16, if c % 2 == 0 { 0 } else { -1 }])
             .collect();
-        sound.leaves = (0..collision.leaves.len())
+        sound.leaves = (0..level.tree().leaf_count())
             .map(|k| (k % n) as u16)
             .collect();
     }
@@ -217,7 +245,10 @@ fn build_full(
         visibility,
         atmosphere,
     };
-    let section = s.write(&mut set, sbsp, ltmp).unwrap();
+    let section = match level.wide() {
+        Some(w) => s.write_wide_collision(&mut set, sbsp, ltmp, None, w).unwrap().0,
+        None => s.write(&mut set, sbsp, ltmp).unwrap(),
+    };
     let mut descriptor = Block::zeroed(0x44);
     for (at, field) in [
         (0, BspField::FileOffset),
@@ -243,6 +274,26 @@ fn build_full(
 
 fn word(b: &[u8], at: usize) -> u32 {
     u32::from_le_bytes(b[at..at + 4].try_into().unwrap())
+}
+
+/// A level past a `u16` collision field: its `sbsp` keeps the empty
+/// collision BSP a wide twin keeps, and its leaf runs, one per leaf of the
+/// wide BSP, as the retail form's.
+#[test]
+fn a_wide_collision_level_keeps_an_empty_collision_bsp_and_its_leaf_runs() {
+    let sections = pack(&meshes(), &[0, 1]);
+    let b = build_level(&sections, false, false, &Default::default(), &[], true);
+    let mut map = Map::from_reader(Cursor::new(b.bytes.clone())).unwrap();
+    let at = map.tag(b.sbsp).unwrap().location.unwrap().address;
+    let p = map.read_tag_bytes(b.sbsp).unwrap();
+    let off = |a: u32| (a - at) as usize;
+    assert_eq!(word(&p, 0x14), 1);
+    let col = tags::collision::Bsp::decode_blocks(&p, at, off(word(&p, 0x18))).unwrap();
+    assert_eq!(col, b.collision);
+    assert_eq!(col, tags::collision::Bsp::default(), "the wide twin's empty header");
+    assert_eq!(word(&p, 0x2c) as usize, far_room().leaves.len());
+    let leaves = off(word(&p, 0x30));
+    assert_eq!(p[leaves + 2..leaves + 8], [3, 0, 0, 0, 0, 0], "leaf 0's run, as the retail form's");
 }
 
 #[test]
@@ -1108,7 +1159,7 @@ fn a_cluster_past_65535_vertices_reads_back_from_the_built_map() {
         atmosphere: &[],
     };
     let (section, written) = s.write_wide(&mut set, sbsp, ltmp, &runs).unwrap();
-    let wgeo = wide::write_wgeo(&mut set, sbsp, 0, written.clone()).unwrap();
+    let wgeo = wide::write_wgeo(&mut set, sbsp, 0, written.clone(), None).unwrap().0;
     assert_eq!(set.slots[wgeo.index()].name.as_deref(), Some("invented\\t"), "at the sbsp's path");
     let mut descriptor = Block::zeroed(0x44);
     for (at, field) in [(0, BspField::FileOffset), (4, BspField::Size), (8, BspField::Address)] {

@@ -774,7 +774,9 @@ impl Templates {
 /// Everything a converted structure is made of.
 #[derive(Debug, Clone)]
 pub struct Structure<'a> {
-    /// The collision BSP, converted.
+    /// The collision BSP, converted; on a level past a `u16` field
+    /// ([`Structure::write_wide_collision`]) the empty one a wide twin's
+    /// `sbsp` keeps.
     pub collision: &'a Bsp,
     /// Collision materials to write (at least one past the largest surface
     /// material).
@@ -1125,7 +1127,32 @@ impl Structure<'_> {
     /// a new raw resource, and adds the BSP section. Returns its index in
     /// [`TagSet::bsps`].
     pub fn write(&self, set: &mut TagSet, sbsp: TagId, ltmp: TagId) -> Result<usize> {
-        self.write_with(set, sbsp, ltmp, None)
+        self.write_with(set, sbsp, ltmp, None, None)
+    }
+
+    /// [`Structure::write`] (or with `runs`, [`Structure::write_wide`]) for
+    /// a level whose collision BSP is past a `u16` field and goes in its
+    /// `wgeo` tag: the `sbsp` keeps the empty collision header a wide twin
+    /// keeps (every block field zero, docs/engine/wide-geometry.md, "What
+    /// reads the emptied collision"), and its leaf runs, one per leaf of
+    /// `collision`, from `collision`'s tree. [`Structure::collision`] must
+    /// be empty. Returns the section and the wide render's sections (none
+    /// without `runs`).
+    pub fn write_wide_collision(
+        &self,
+        set: &mut TagSet,
+        sbsp: TagId,
+        ltmp: TagId,
+        runs: Option<&[wide::WideRun]>,
+        collision: &level_geo::wide_bsp::WideBsp,
+    ) -> Result<(usize, Vec<level_geo::WideSection>)> {
+        if *self.collision != Bsp::default() {
+            return Err(Error::Invalid("a wide collision's sbsp keeps an empty collision BSP"));
+        }
+        match runs {
+            None => Ok((self.write_with(set, sbsp, ltmp, None, Some(collision))?, Vec::new())),
+            Some(runs) => self.write_wide_with(set, sbsp, ltmp, runs, Some(collision)),
+        }
     }
 
     /// [`Structure::write`] for a structure on the wide render path
@@ -1144,6 +1171,17 @@ impl Structure<'_> {
         ltmp: TagId,
         runs: &[wide::WideRun],
     ) -> Result<(usize, Vec<level_geo::WideSection>)> {
+        self.write_wide_with(set, sbsp, ltmp, runs, None)
+    }
+
+    fn write_wide_with(
+        &self,
+        set: &mut TagSet,
+        sbsp: TagId,
+        ltmp: TagId,
+        runs: &[wide::WideRun],
+        collision: Option<&level_geo::wide_bsp::WideBsp>,
+    ) -> Result<(usize, Vec<level_geo::WideSection>)> {
         let clusters = self.clusters();
         if runs.len() != clusters {
             return Err(Error::Invalid("the wide runs are not one per cluster"));
@@ -1153,12 +1191,24 @@ impl Structure<'_> {
                 return Err(Error::Invalid("a wide cluster's section is not its run's part table"));
             }
         }
-        let section = self.write_with(set, sbsp, ltmp, Some(runs))?;
+        let section = self.write_with(set, sbsp, ltmp, Some(runs), collision)?;
         let wide = runs.iter().map(|r| r.to_wide(|m| self.part_kind(m))).collect();
         Ok((section, wide))
     }
 
-    fn write_with(&self, set: &mut TagSet, sbsp: TagId, ltmp: TagId, runs: Option<&[wide::WideRun]>) -> Result<usize> {
+    fn write_with(
+        &self,
+        set: &mut TagSet,
+        sbsp: TagId,
+        ltmp: TagId,
+        runs: Option<&[wide::WideRun]>,
+        wide_collision: Option<&level_geo::wide_bsp::WideBsp>,
+    ) -> Result<usize> {
+        // The tree the leaf runs follow: the wide BSP's on a wide level.
+        let tree: &dyn crate::collision::Tree = match wide_collision {
+            Some(w) => w,
+            None => self.collision,
+        };
         let clusters = self.clusters();
         if clusters > 512 {
             return Err(Error::TooBig {
@@ -1348,7 +1398,7 @@ impl Structure<'_> {
             let c = self.sound.leaves.get(k).copied().unwrap_or(0);
             if usize::from(c) < clusters { c } else { 0 }
         };
-        let lists = crate::leaf_triangles::leaf_triangles(self.collision, self.sections, |k| {
+        let lists = crate::leaf_triangles::leaf_triangles(tree, self.sections, |k| {
             usize::from(leaf_cluster(k))
         });
         let (leaves, leaf_triangles) = crate::leaf_triangles::runs(&lists, leaf_cluster)?;
@@ -1365,7 +1415,7 @@ impl Structure<'_> {
         root.put_f32(0x1c, self.vehicle_limits.0)
             .put_f32(0x20, self.vehicle_limits.1)
             .put_f32(0x1c0, 0.0);
-        root.block(0x2c, self.collision.leaves.len() as u32, leaves);
+        root.block(0x2c, tree.leaf_count() as u32, leaves);
         if !leaf_triangles.is_empty() {
             root.block(
                 0x4c,

@@ -1319,9 +1319,19 @@ pub fn merge_scenery_collision(
         let centre = pose.point(sphere.0).map(|v| v as f32);
         spheres.push((name.clone(), placed.position, centre, sphere.1));
         let mut joined = false;
+        // The merge is written over Halo 2's `u16` form: a wide level with
+        // solid scenery is refused by name.
+        let crate::collision::LevelBsp::Retail(level) = &mut p.collision else {
+            return Err(Error::no_rebuild(
+                &p.h1_name,
+                name,
+                "scenery collision on a level past a u16 collision field: the scenery merge 
+                 (scenery_collision::merge) reads Halo 2's u16 form",
+            ));
+        };
         for bsp in bsps.iter() {
             match transformed(bsp, &pose).and_then(|world| {
-                merge_materials(&mut p.collision, &world, |index| index, Some(centre))
+                merge_materials(level, &world, |index| index, Some(centre))
             }) {
                 Ok(m) => {
                     for l in m.stand_ins {
@@ -1338,9 +1348,9 @@ pub fn merge_scenery_collision(
         scenery.solid += usize::from(joined);
     }
     // The merged level as a whole, once: each piece was checked as it joined.
-    crate::collision::check_bounds(&p.collision)
+    crate::collision::check_bounds(p.collision.tree())
         .map_err(|e| Error::no_rebuild(&p.h1_name, "scenery collision", e.to_string()))?;
-    check_placement_searches(&p.collision, &spheres, crate::collision::MAX_PLACEMENT_SURFACE_TESTS)
+    check_placement_searches(p.collision.tree(), &spheres, crate::collision::MAX_PLACEMENT_SURFACE_TESTS)
         .map_err(|(what, e)| Error::no_rebuild(&p.h1_name, &what, e))
 }
 
@@ -1354,8 +1364,8 @@ pub type PlacedSphere = (String, [f32; 3], [f32; 3], f32);
 /// volume search at its bounding radius (`0x000bf510`,
 /// [`crate::collision::sphere_walk`]), summed against `max` (the import
 /// passes [`crate::collision::MAX_PLACEMENT_SURFACE_TESTS`]).
-pub fn check_placement_searches(
-    bsp: &tags::collision::Bsp,
+pub fn check_placement_searches<T: crate::collision::Tree + ?Sized>(
+    bsp: &T,
     spheres: &[PlacedSphere],
     max: usize,
 ) -> std::result::Result<(), (String, String)> {

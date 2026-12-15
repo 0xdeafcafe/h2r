@@ -283,28 +283,45 @@ pub fn cluster_bounds(sections: &[Section], runs: Option<&[WideRun]>) -> Vec<[f3
     }
 }
 
-/// The render-only `wgeo` tag of the structure in scenario slot `slot`
-/// whose `sbsp` is `sbsp` and whose clusters are `sections`
-/// (`Structure::write_wide`), written through the neutral entry
-/// (`level_geo::entry`) under [`limits`] and added at the `sbsp`'s path:
-/// no field names a `wgeo` tag, so a build from the store reaches it as
-/// the BSP's companion (`tags::repo::companion`). Refused by name: an
-/// `sbsp` with no name, or the entry's refusal.
+/// The `wgeo` tag of the structure in scenario slot `slot` whose `sbsp`
+/// is `sbsp`: its clusters `sections` on the wide render path
+/// (`Structure::write_wide`; none on the retail one) and its collision BSP
+/// `collision` when it is past a `u16` field (none: render only), written
+/// through the neutral entry (`level_geo::entry`, the collision by
+/// `sim_collision_bridge::wide_twin::Writer`) under [`limits`] widened to
+/// hold the BSP, and added at the `sbsp`'s path: no field names a `wgeo`
+/// tag, so a build from the store reaches it as the BSP's companion
+/// (`tags::repo::companion`). Returns the tag and, with a collision, the
+/// MOPP the `sbsp` carries. Refused by name: an `sbsp` with no name, or
+/// the entry's refusal.
 pub fn write_wgeo(
     set: &mut map::build::TagSet,
     sbsp: map::TagId,
     slot: u32,
     sections: Vec<WideSection>,
-) -> std::result::Result<map::TagId, String> {
-    let level = level_geo::entry::Level { limits: limits(&sections), slot, sections, collision: None };
-    let wgeo = level_geo::entry::write(&level, None).map_err(|e| format!("the wgeo tag: {e}"))?;
+    collision: Option<level_geo::wide_bsp::WideBsp>,
+) -> std::result::Result<(map::TagId, Option<Vec<u8>>), String> {
+    let bsps: Vec<_> = collision.into_iter().collect();
+    let limits = level_geo::entry::covering(limits(&sections), &[], &bsps);
+    let collision = (!bsps.is_empty()).then(|| level_geo::entry::LevelCollision {
+        bsps,
+        placements: Vec::new(),
+        path_refs: None,
+        lit: None,
+    });
+    let writer = sim_collision_bridge::wide_twin::Writer;
+    let writer = collision.as_ref().map(|_| &writer as &dyn level_geo::entry::CollisionWriter);
+    let level = level_geo::entry::Level { limits, slot, sections, collision };
+    let wgeo = level_geo::entry::write(&level, writer).map_err(|e| format!("the wgeo tag: {e}"))?;
+    let mopp = wgeo.collision.as_ref().map(|c| c.mopp.clone());
     let path = set
         .slots
         .get(sbsp.index())
         .and_then(|s| s.name.clone())
         .ok_or("the wgeo tag: the sbsp has no name to share")?;
     set.add_group(map::FourCC(level_geo::wgeo::GROUP), None, None);
-    wgeo.add_to(set, &path).map_err(|e| format!("the wgeo tag: {e}"))
+    let id = wgeo.add_to(set, &path).map_err(|e| format!("the wgeo tag: {e}"))?;
+    Ok((id, mopp))
 }
 
 /// The limits a wide structure's `wgeo` tag records: retail's, with a
