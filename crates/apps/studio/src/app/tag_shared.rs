@@ -1,0 +1,100 @@
+//! Shared data at the row (docs/apps/studio/editor-tags.md, "The
+//! document"): a write into a block or data the map stores once for
+//! several tags is refused (`tag_doc::SHARED_PREFIX`) until the tab
+//! answers **Edit both**, once. The refused edit is held here with the
+//! other tags' names, so the page can ask (`ui/tags/receipt.rs`) and run
+//! it on the answer; the refusal is still logged, so an API call that
+//! meets it is refused as before.
+use map::TagId;
+
+use super::tag_doc::{SHARED_PREFIX, TagAction};
+use crate::App;
+
+/// The question a refused write into shared data asks the tab.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SharedAsk {
+    /// The tag whose tab made the edit.
+    pub tag: TagId,
+    /// The other tags that hold the bytes, by name.
+    pub others: Vec<String>,
+    /// The edit, run again on **Edit both**.
+    pub action: TagAction,
+}
+
+/// The tag a tag edit writes, when it names one.
+fn action_tag(a: &TagAction) -> Option<TagId> {
+    match a {
+        TagAction::Write(w) => Some(w.tag),
+        TagAction::SetPhysicsShape { tag, .. }
+        | TagAction::Block { tag, .. }
+        | TagAction::SetString { tag, .. }
+        | TagAction::ResizeData { tag, .. } => Some(*tag),
+        TagAction::Select(_) | TagAction::Seal => None,
+    }
+}
+
+/// The other tags a shared refusal names: `shared: 0x… is in data this
+/// tag shares with a, b: an edit here …`.
+pub fn others_named(why: &str) -> Vec<String> {
+    let Some(rest) = why.strip_prefix(SHARED_PREFIX) else {
+        return Vec::new();
+    };
+    let Some((_, names)) = rest.split_once("shares with ") else {
+        return Vec::new();
+    };
+    let names = names.split_once(": ").map_or(names, |(n, _)| n);
+    names.split(", ").map(str::trim).filter(|n| !n.is_empty()).map(str::to_owned).collect()
+}
+
+impl App {
+    /// Hold `action`, which `why` refused as a write into shared data, for
+    /// the tab to answer. Whether it was such a refusal.
+    pub(crate) fn hold_shared(&mut self, action: &TagAction, why: &str) -> bool {
+        if !why.starts_with(SHARED_PREFIX) {
+            return false;
+        }
+        let Some(tag) = action_tag(action) else {
+            return false;
+        };
+        self.edits.shared_ask = Some(SharedAsk { tag, others: others_named(why), action: action.clone() });
+        true
+    }
+
+    /// The question waiting for the tab of `tag`, if any.
+    pub fn shared_ask(&self, tag: TagId) -> Option<&SharedAsk> {
+        self.edits.shared_ask.as_ref().filter(|a| a.tag == tag)
+    }
+
+    /// Answer the question: **Edit both** remembers the answer for the tab
+    /// (`TagDoc::allow_shared`) and makes the held edit; else it is
+    /// dropped, and the next edit there asks again.
+    pub fn answer_shared(&mut self, both: bool) {
+        let Some(ask) = self.edits.shared_ask.take() else {
+            return;
+        };
+        if both {
+            self.tags.allow_shared(ask.tag);
+            self.run_map_tag(ask.action);
+        }
+    }
+
+    /// Open Export map... for what Save left that no package can hold
+    /// (the receipt's **Export map…**).
+    pub fn ask_export(&mut self) {
+        self.offer_export();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_shared_refusal_names_the_other_tags() {
+        let why = format!(
+            "{SHARED_PREFIX} 0x1234 is in data this tag shares with objects\\a\\banshee_oil_cab, objects\\b\\x: an edit here changes them too. Answer Edit both"
+        );
+        assert_eq!(others_named(&why), ["objects\\a\\banshee_oil_cab", "objects\\b\\x"]);
+        assert!(others_named("the block is full").is_empty());
+    }
+}

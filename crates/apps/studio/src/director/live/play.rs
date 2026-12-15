@@ -40,7 +40,7 @@ struct NativeIdentity {
     opposed_to_player: bool,
 }
 
-#[derive(Clone, Copy, serde::Deserialize)]
+#[derive(Clone, Copy, PartialEq, serde::Deserialize)]
 struct NativeActor {
     #[serde(flatten)]
     id: NativeIdentity,
@@ -53,6 +53,8 @@ struct NativeEncounter {
     index: u32,
     commit: u64,
     generation: u64,
+    landings: [[f32; 3]; 2],
+    placement: Option<[NativeActor; 2]>,
     roster: Option<[NativeActor; 2]>,
 }
 
@@ -112,6 +114,28 @@ impl NativeEncounter {
         {
             return Err("invalid native roster or living count".into());
         }
+        // A recovered Start can arrive several ticks late. Verify arrival
+        // against the frozen host receipt, even on our first observation.
+        let mut placement: [NativeActor; 2] = serde::Deserialize::deserialize(&n["placement"])
+            .map_err(|e| format!("missing native placement: {e}"))?;
+        placement.sort_by_key(|a| a.id.slot);
+        if self.placement.is_some_and(|p| p != placement)
+            || placement.iter().zip(&actors).any(|(a, b)| a.id != b.id)
+        {
+            return Err("native roster differs from placement receipt".into());
+        }
+        for (actor, at) in placement.iter().zip(self.landings) {
+            let [x, y, z] = actor.position;
+            if !actor.alive
+                || !actor.position.iter().all(|v| v.is_finite())
+                || (x - at[0]).hypot(y - at[1]).hypot(z - at[2]) > 1.0
+            {
+                return Err(format!(
+                    "unverified native landing for slot {}",
+                    actor.id.slot
+                ));
+            }
+        }
         if let Some(previous) = self.roster
             && previous
                 .iter()
@@ -120,6 +144,7 @@ impl NativeEncounter {
         {
             return Err("native roster changed identity or revived a member".into());
         }
+        self.placement = Some(placement);
         self.roster = Some(actors);
         Ok(())
     }
@@ -153,21 +178,32 @@ impl NativeEncounter {
     }
 }
 
-fn native_intent(place: &Place, counts: &Value, index: u32) -> Result<Value, String> {
+fn native_intent(place: &Place, counts: &Value, index: u32) -> Result<NativeEncounter, String> {
     let corridor = &place.report["checks"]["native_corridor"];
     let walk = &counts["walk"];
     let commit = counts["commit"]
         .as_u64()
         .filter(|n| *n > 0)
-        .ok_or("missing final native region receipt")?;
+        .ok_or("missing native region receipt")?;
     let generation = walk["generation"]
         .as_u64()
         .filter(|n| *n > 0)
         .ok_or("missing native walk generation")?;
-    if walk["index"] != index || walk["y"] != place.deck[1] as i32 {
+    if generation != commit || walk["index"] != index || walk["y"] != place.deck[1] as i32 {
         return Err("wrong native walk binding".into());
     }
-    for key in ["start", "deck"] {
+    for key in ["surfaces", "sectors"] {
+        let refs: [u16; 5] = serde::Deserialize::deserialize(&walk[key])
+            .map_err(|_| format!("missing native walk {key}"))?;
+        if refs
+            .iter()
+            .enumerate()
+            .any(|(i, r)| *r == u16::MAX || refs[..i].contains(r))
+        {
+            return Err(format!("invalid native walk {key}"));
+        }
+    }
+    let landing = |key: &str| -> Result<[f32; 3], String> {
         let point = |data: &Value| {
             serde_json::from_value::<[f32; 3]>(data[key].clone())
                 .map_err(|_| format!("missing native {key}"))
@@ -180,8 +216,21 @@ fn native_intent(place: &Place, counts: &Value, index: u32) -> Result<Value, Str
         {
             return Err(format!("native {key} does not match solved ground"));
         }
+        Ok(a)
+    };
+    // The lower stores floor shares dispatch XY. Both elevations must
+    // match the independently solved crossing before any web is cut.
+    for key in ["start", "deck", "below"] {
+        landing(key)?;
     }
-    Ok(json!({"commit":commit,"generation":generation,"start":walk["start"],"deck":walk["deck"]}))
+    Ok(NativeEncounter {
+        index,
+        commit,
+        generation,
+        landings: [landing("crew")?, landing("defender")?],
+        placement: None,
+        roster: None,
+    })
 }
 
 fn require_traversal(status: &Value) -> Result<(), String> {
@@ -298,17 +347,10 @@ fn open_portal(
     index: u32,
     webs: &[String],
     counts: &mut Value,
-    native: bool,
+    mut native: Option<&mut NativeEncounter>,
 ) -> Result<bool, String> {
     use crate::director::expedition::publish::remove_web;
 
-    if native
-        && (counts["commit"].as_u64().is_none()
-            || counts["walk"]["index"] != index
-            || counts["walk"]["generation"].as_u64().is_none())
-    {
-        return Err("unconfirmed native region or walk binding".into());
-    }
     for id in webs {
         if !shared.lock().unwrap().active() {
             return Ok(false);
@@ -322,8 +364,15 @@ fn open_portal(
         let mut state = shared.lock().unwrap();
         state.info["counts"] = counts.clone();
         state.record(json!({"kind":"portal","index":index,"released":id,"counts":receipt}));
-        if native && counts["commit"].as_u64().is_none() {
-            return Err(format!("missing native region commit after removing {id}"));
+        if let Some(owned) = native.as_deref_mut() {
+            let commit = counts["commit"]
+                .as_u64()
+                .filter(|n| *n > 0)
+                .ok_or_else(|| format!("missing native region commit after removing {id}"))?;
+            if commit <= owned.commit {
+                return Err(format!("stale native region commit after removing {id}"));
+            }
+            owned.commit = commit;
         }
     }
     Ok(shared.lock().unwrap().active())
@@ -887,6 +936,10 @@ impl Run {
         self.place = place;
         self.current = Some(plan.clone());
         self.spare = spare;
+        let mut native = self
+            .native
+            .then(|| native_intent(&self.place, &counts, index))
+            .transpose()?;
         // The previous encounter still belongs to this run, even on Stop
         // or a failed frame wait. Never send its cleanup to the new index.
         let settled = driver::after_publish(link, self.epoch, &counts, || {
@@ -903,7 +956,7 @@ impl Run {
                 index,
                 &webs,
                 &mut counts,
-                self.native,
+                native.as_mut(),
             )
         });
         self.retire(link, shared, retiring)?;
@@ -926,17 +979,11 @@ impl Run {
             "arrivals":arrivals,"to_deck":deck_route(&self.place, self.traversal),"squad_size":plan.squad_size,
             "target":plan.target,"objective":plan.objective,"sequence":plan.sequence,
             "traversal":self.traversal});
-        if self.native {
-            let intent = native_intent(&self.place, &counts, index)?;
-            self.native_encounter = Some(NativeEncounter {
-                index,
-                commit: intent["commit"].as_u64().ok_or("missing native commit")?,
-                generation: intent["generation"]
-                    .as_u64()
-                    .ok_or("missing native generation")?,
-                roster: None,
-            });
-            request["native"] = intent;
+        if let Some(owned) = native {
+            self.native_encounter = Some(owned);
+            let [start, deck] = owned.landings;
+            request["native"] = json!({"commit":owned.commit,"generation":owned.generation,
+                "start":start,"deck":deck});
             request["squad_size"] = json!(1);
         }
         if !shared.lock().unwrap().active() {

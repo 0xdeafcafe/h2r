@@ -412,6 +412,15 @@ pub fn view_state_marked(ui: &Ui, state: ViewState, mark: &str, title: &str, det
     }
 }
 
+/// A calm notice above a page's content: the band of [`view_state`] in
+/// the neutral blue under `glyph`, for something to know rather than
+/// something wrong (Get Started's safe start). `action` is the whole label
+/// of its one command (`Start safe###workspace-safe-start`). Whether the
+/// action was pressed.
+pub fn notice(ui: &Ui, glyph: &str, title: &str, detail: &str, action: Option<&str>) -> bool {
+    band(ui, glyph, (theme::INFO, theme::INFO_SOFT), title, detail, action)
+}
+
 /// A band's inset on every side, and its rail's width.
 const BAND_PAD: f32 = 8.0;
 const RAIL_W: f32 = 2.0;

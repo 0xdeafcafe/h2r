@@ -651,24 +651,9 @@ fn run(doc: &mut TagDoc, cmd: &Command) -> Result<Outcome, String> {
             duplicate(doc, tag, &list, *i, copied)?;
         }
         Op::Block(op) => doc.block_op(tag, list.pair, &list.child, op)?,
-        Op::Move(order) => {
-            let size = list.child.size as usize;
-            let now = doc
-                .read(tag, list.address, n * list.child.size)
-                .ok_or("the list is outside the tag")?;
-            let bytes = order
-                .iter()
-                .flat_map(|&i| &now[i as usize * size..][..size])
-                .copied()
-                .collect();
-            doc.write(TagWrite {
-                tag,
-                address: list.address,
-                bytes,
-                label: format!("move elements of {}", cmd.path),
-                merge: None,
-            })?;
-        }
+        // The elements keep their origins, so a Save says the new order as
+        // `move` lines (`app/edit_lines.rs`), not as every field rewritten.
+        Op::Move(order) => doc.reorder(tag, list.pair, &list.child, order, &format!("move elements of {}", cmd.path))?,
     }
     let renumbered = renumber(doc, tag, &cmd.path, &cmd.op, n)?;
     let count = doc.pair(tag, list.pair).map_or(0, |(c, _)| c);

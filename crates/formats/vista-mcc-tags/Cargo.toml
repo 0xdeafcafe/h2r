@@ -1,0 +1,19 @@
+[package]
+name = "vista-mcc-tags"
+description = "Halo 2 Vista and MCC tag layouts as an edit table over the Xbox layouts, and element conversion either way (docs/formats/tags/vista-mcc-layouts.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+map.workspace = true
+vista-mcc-map.workspace = true
+tag-repo-build.workspace = true
+tag-writers.workspace = true
+tags.workspace = true
+
+[dev-dependencies]
+tag-defs-data.workspace = true
+
+[lints]
+workspace = true

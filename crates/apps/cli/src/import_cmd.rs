@@ -307,7 +307,7 @@ mod tests {
                 src(Kind::MapPack, "disc/mappack.iso"),
                 src(Kind::Halo1Ce, "disc/h1pcce"),
                 src(Kind::Halo3Xbox, "disc/h3/halo3.iso"),
-                src(Kind::Halo2Pc, "disc/vista"),
+                src(Kind::Halo2Vista, "disc/vista"),
             ],
             unknown: Vec::new(),
         };

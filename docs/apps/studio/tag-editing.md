@@ -97,16 +97,29 @@ hides the extension ([tag-definitions.md](../../formats/tags/tag-definitions.md)
 | `named` | Whether a definition names the field. | `Field::named` |
 | `type_words` | One of the words in the type table. | `Kind`, `Hint` |
 | `unit` | A unit word or none. | `Field::unit` (below) |
-| `value`, `file_value` | The value, and the value in the loaded file when they differ. | `tag_api::value`, `TagDoc::read_source` |
+| `value`, `file_value` | The value, and the value in the loaded file when they differ. An angle's are degrees, its stored radians in `raw` (`raw_unit: "radians"`). | `tag_api::value`, `TagDoc::read_source`, `row::degrees_json` |
+| `mark` | The change bar: `unsaved` (the draft differs from Saved), `edited` (Saved differs from Disc: a package changes it), `unknown` (a choice value nothing names), or none. | `row::mark` |
 | `read_only` | None, or the reason as a sentence. | `TagDoc::refusal`, `Kind::is_structural`, the scenario owner rule |
 | `effect` | When a change takes effect (below). | `tag_sync::effect` |
 | `live` | With a game connected and the field changed: sent, waiting, or refused, with why. | `play::issues::IssueIndex` |
 | `description`, `evidence` | The definition's `doc` and its meaning text. | `Field::doc`, `Field::meaning` |
 
-A row is one line: an edited dot, the label, the widget, the unit, and at
-the right edge the effect or live state when there is one. The
-description, type, offset, address and evidence are in the tooltip and in
-the Field details pane, not on the row.
+A row is a Sheet row ([design-standards.md](design-standards.md#the-sheet-row)):
+the change bar, the label cut to its column with `?`, the control at its
+width class, the unit in its own column, the effect or live chip, and
+`⋯`. The description, type, storage and range, path, offset and length,
+the Disc and Saved values (`row::values`) and the evidence are in the `?`
+popover and the Field details pane, not on the row; a field the preview
+reads (`row::fed_by`: an object's model, a model's render model) carries
+an eye there. Saved is the loaded file's value (`row::saved_bytes`, the
+seam the change records fill), so Edited and **Reset to disc** wait on
+packages that change a field.
+
+The row menu (`⋯`, or a right-click on the label) holds **Copy value**
+(the whole value, an angle in degrees), **Copy path**, **Copy n fields**
+and **Paste**, **Reset to saved** (`tag.reset`), **Reset to disc**, **View
+as** for a float run, **Show as...** for an unnamed value and **Show in
+Bytes**.
 
 Type words, shown in tooltips, details and `tag.fields`:
 
@@ -128,8 +141,8 @@ Type words, shown in tooltips, details and `tag.fields`:
 | `Pad` | `Padding` |
 
 Numeric arrays use the definition's `axes=` labels. Two-value bounds
-default to `min` and `max`. Labels appear beside their numbers when
-space permits and on hover in narrow rows. `tag.fields` returns these
+default to `min` and `max`. Each label is faint inside its box's left
+(`X Y Z`, `min max`), never a coloured bar. `tag.fields` returns these
 names in `axes`.
 
 ### When it takes effect
@@ -289,44 +302,58 @@ Cancel. In the search box, Up and Down highlight matches and Enter
 applies the highlighted result. An empty result never clears a reference.
 Choose **No tag** explicitly to clear it.
 
-- **Choice (enum).** The row shows the value's name. The picker lists
-  every named value. A value named by a tag group's code (`weap`) shows
-  the group's kind name (`Weapon`). A value with no name is the current
-  one's number and `unnamed` in the row (the row model's text, and the
-  picker's, is `Value 7 (not named)`), and **Enter a number...** sets any value
-  the field's width holds.
-- **Switches (flags).** The row shows the switches that are on as small
-  chips after the label (`Loud` `Quiet`, then `+2` with the rest in its
-  tooltip when they do not fit), or `none on`
-  (`row::flag_chip_texts`). The row model's `summary` keeps the long text
-  (`2 of 9 on: Loud, Quiet`) for `tag.fields`. Expanded, named bits are
-  checkboxes in two columns, then `Unnamed bits` folded (`3 on`), with
-  every remaining bit as `Bit 7`, set or not. The hex word is in details.
-- **Tag reference.** The row shows the kind and the tag's last path
-  segment (`Model  blaster`), the whole path in the tooltip, and its
-  actions. Click the value for the picker, **Open** to follow the reference
-  with Back, or **Clear** to remove the reference. **More** offers
-  **Import...** on the Tags form
-  ([editor-tags.md](editor-tags.md), "The windows and the panel"). The picker lists the map's tags of the allowed groups
+- **Choice (enum).** The row shows the value's name in an M well. The
+  picker lists every named value. A value named by a tag group's code
+  (`weap`) shows the group's kind name (`Weapon`). A value with no name
+  reads `Unknown (7)` with an amber bar, kept until it is changed (the row
+  model's text, and the picker's, is `Value 7 (not named)`), and **Enter a
+  number...** sets any value the field's width holds.
+- **Switches (flags).** The row is an L well that counts named and
+  unnamed apart (`2 of 13 on: Does not cast shadow, Hidden +1 unnamed`,
+  `row::flags_well_text`); a click opens the check list under the row,
+  from the control's x, and closes it again. Named bits are checkboxes in
+  two columns, then **Unnamed bits (n)** folded (`3 on`), with every
+  remaining bit as `Bit 7`, set or not. Over 16 switches the list leads
+  with a filter box. The row model's `summary` keeps the long text for
+  `tag.fields`. The hex word is in details.
+- **Tag reference.** The row is an L well: the kind's glyph, the tag's
+  name and kind, the whole path in the tooltip, then **Open** and
+  **Clear** at fixed x. Click the well for the picker, **Open** to follow
+  the reference with Back, or **Clear** to set it to the format's empty
+  value (`0xffffffff`, its kind word kept). **More** offers **Import...**
+  on the Tags form ([editor-tags.md](editor-tags.md), "The windows and the
+  panel"). A reference is in one of four states (`reference::State`,
+  `tag.reference`'s `state`): a tag; `None`; `Unused (0)`, a reserved zero
+  the format keeps where a definition has a bare datum over an empty
+  block's address, shown only, with no Clear (`clear` refuses it); or a
+  tag the map lacks, a red well naming its kind and id with **Copy** in
+  Open's place. The picker lists the map's tags of the allowed groups
   with no cap (clipped), searched by words as the tag tree is
   (`tag_tree::search`), with **No tag** first. When several kinds are
   allowed, a `Kind` row at the top opens a second picker.
-- **Name (string ID).** Text, as built. A name the map lacks shows `New
-  name, added on save` beside the field before Enter is pressed.
+- **Name (string ID).** An M text box. Text the map lacks says `New
+  string` inside the box before it is committed; **Add as new string
+  ID** writes it.
 
 ### Number runs
 
-A run of fixed numbers is a compact row of boxes, not one stretched over
-the sheet: a lone number is 120 points wide, a pair 104, three or four
-floats 84 each (whole numbers 72), five or six 76 (whole numbers 56)
-(`fields::run_box`). Six whole zero fields (a model's LOD section groups)
-are about 350 points.
+A number is an S box (96 points), scrubbed by a drag or typed after a
+double-click. A whole number refuses a fraction: `2.75` stays in the box,
+outlined in the error tone, with `2.75 is not a whole number` under the
+row, and is never stored as `2` (`sheet::integer`); `tag.set` refuses it
+too. Its range is the storage type's (`row::int_range`, shown in `?`).
+An angle is stored in radians and shown in degrees with the `°` unit;
+`tag.fields` answers `value` in degrees and `raw` in radians, and
+`tag.set` takes degrees unless `raw: true`. A run of two or three is an M
+control of 64 point boxes, each with its axis letter inside; a longer run
+takes the row. A range whose min is above its max is saved as it is,
+with an amber note under it.
 
 ### View as and the math popover
 
 Any run of 2 to 6 floats (a vector, `Position bounds` of 6, `Texcoord
-bounds` of 4) has a **View as** menu after its boxes (`fields/view_as.rs`,
-`fields/view_as_ui.rs`):
+bounds` of 4) has a **View as** submenu in its row menu, never a button
+on the row (`fields/view_as.rs`, `fields/view_as_ui.rs`):
 
 | View | Fits | Reads as |
 |---|---|---|
@@ -343,7 +370,7 @@ its indices and the field's name, `mode:sections.bounds`,
 `[Studio][Tags]` section, as `ViewAs=<key>=<id>`; it holds for every tag of
 the kind and every element of a list. **Numbers** clears it. A viewed row
 shows the summary line in a field in place of the boxes; a click on it
-opens the math popover, as **Math...** in the menu does.
+opens the math popover, as **Math...** in the row menu does.
 
 The popover (`Cx::math_popover`) holds a working copy of the run
 (`view_as::Draft`):
@@ -372,35 +399,49 @@ The popover (`Cx::math_popover`) holds a working copy of the run
 
 ### Finding a field
 
-The search sits on the Bench head's view row ([The tag sheet](#the-tag-sheet)); a sheet
+The search field sits on the Bench head's view row ([The tag sheet](#the-tag-sheet)); a sheet
 with no tag head, or a head too narrow for it, draws it above the rows
-(`tags::search_row`):
+(`tags::search_row`). **Filter** is one menu beside it (`Controls`,
+[frame.md](frame.md#controls)), its label carrying the count of filters on
+(`Filter . 1`): **Changed only**, **Show unnamed fields**, and open or fold
+every list when the element has lists.
+
+While it holds a query (or **Changed** is on) the results stand beside the
+form, in the outline column (`ui/tags/search.rs`); on a narrow page, in the
+form under the search. The form keeps its rows and scrolls to a hit.
 
 ```text
-[ Search fields                         ] [ Filter v ]
-                                            [ ] Changed only
-                                            [ ] Show unnamed fields
-                                            Open every list / Fold every list
+ OUTLINE COLUMN, searching                FORM (unchanged, scrolls to the hit)
+ [Names] Values  Changed  Refs
+ In: Whole tag v
+ FIELDS . 1
+ Strip index          19,365 elements    one hit for a field 19,365
+ Collision BSP > Leaves > Triangles      elements hold
+ VALUES . 0
+ Searched 5,000 of 19,365 . Triangles . 0 hits
+ [ Continue ]  Search all
 ```
 
-**Filter** is one menu beside the search (`Controls`, [frame.md](frame.md#controls));
-its label carries the count of filters on (`Filter . 1`). Open and fold
-every list appear when the element has lists.
+| Part | Does |
+|---|---|
+| **Names** | the schema (`fields::find::Schema`): every field of every layout once, with the lists it lives in and how many elements hold it. Complete and instant on any tag; built once per tag revision and scope. Then the values, as **Values** |
+| **Values** | the value walk (`fields::find::ValueWalk`): each element's value text (a number, a choice, the switches on, the referenced tag's name). A query starting `=` asks for values only (`=auto`, `=0.5`) |
+| **Changed** | the tag's change records (`fields::find::changed` over `App::tag_records`), not a walk: complete on a structure BSP. The **Filter** menu's **Changed only** is the same switch |
+| **Refs** | the values of references |
+| **In:** | **Whole tag**, or **This element**: the element the form shows, its lists included. A search begun inside a list element starts there |
+| Frontier | the walk runs 4 ms a frame, shows hits as found and prints `Searched 5,000 of 19,365 . Triangles . 0 hits`. At 5,000 list items it waits for **Continue** (5,000 more) or **Search all**; it never stops on its own short of the last element |
+| A result | two lines: the label and the value on the first, each cut to its own column with an 8 pt gutter between (`search::columns`), so a value never stands over its label; the lists or crumbs on the second, folded in the middle; the whole text on hover |
+| Picking one | a click or Enter takes the form there (a name hit to its first element) and selects it; the list stays. Up and Down step the list, Cmd+G and Shift+Cmd+G step it from anywhere on the page, Escape gives the outline back with the query kept |
+| Nothing found | `No field matches "xyz" in Whole tag` with **Clear** and **Search values instead** |
+| Per tab | the query, chips, scope, results and selection are the tab's (`TagView::find`); another tab starts empty. A new keystroke, scope, chip or tag revision drops the older walk |
 
-Search matches words against the label, the name, the path, the
-description, the type words, choice and switch names, and the value
-text: the number, the choice, the switches on, the referenced tag's name,
-a list's size. A query that starts with `=` matches the value text only
-(`=auto`, `=0.5`). The command bar searches the open tag's fields the
-same way ([studio-redesign.md](studio-redesign.md#the-shell), "Command
-bar").
-
-The search walks every element of every list from the element shown, to
-depth 12 and 5,000 elements. Hits replace the rows as a flat list of breadcrumb and
-value; choosing one opens its lists and scrolls to it
-(`tag_api::field_focus`). Reaching the budget prints `Search stopped
-after 5,000 list items. Open a list and search there.` **Changed only**
-lists the fields that differ from the file, the same way.
+`tag.find` answers the same three with `mode`: `names` (`fields`, each with
+its `pattern`, first `path`, `lists` and `elements`), `values` or `refs`
+from a cursor (`from`, `budget`; answers `searched`, `total` and `next`,
+null past the last element) and `changed`. Without `mode` it answers the
+panel walk `tag.view` and the command bar use: every element of every list
+from the element shown, to depth 12 and 5,000 elements, cut with `Search
+stopped after 5,000 list items. Open a list and search there.`
 
 Breadcrumbs sit under the header: `Weapon blaster > Parts > 1 barrel`.
 Each crumb goes there. Back and Forward (`nav.back`, `nav.forward`) step
@@ -420,14 +461,54 @@ shows the tag's resources as built.
 
 Two facts, kept apart everywhere:
 
-- **Saved** is about the map file. An edit changes the document and is an
-  undo step ([editor.md](editor.md), "The document"). The file changes on
-  Save or Export map... A changed field has a dot until
-  the map is saved; the header counts them (`3 unsaved changes`).
+- **Saved** is about the packages. An edit changes the tag's draft and is
+  an undo step ([editor-tags.md](editor-tags.md), "The document"); Save
+  (Cmd+S) writes the draft to the write chip's package and reads the
+  package's build receipt back. The write chip, the outline's foot and the
+  drawer's **Changes** button count the tag's changes the draft holds that
+  no package does (`● 3 unsaved`): one number, `Counts::not_clean` of the
+  tag's change records (`ui/tags/changes.rs`, `changes::unsaved`).
 - **Sent** is about a running game. It needs a game connected on the same
   map with Edit on ([live-mirror.md](../live-mirror/live-mirror.md), "How an edit
   applies"). Sending does not save, and saving does not send. A change
-  sent to a game is gone when that game exits unless the map was saved.
+  sent to a game is gone when that game exits unless it was saved.
+
+Bands under the head, each until it is answered or closed
+(`ui/tags/receipt.rs`):
+
+| Band | Says | Offers |
+|---|---|---|
+| Receipt | the last Save, by outcome: `✓ Saved 12 changes to tag-b · this map only`, `! 1 skipped: …`, `▲ 2 need Export map: …`, `✕ 1 failed: …`, and other packages that change the tag | **Show in Changes** (skipped), **Export map…**, **Save again** (failed), **Close** |
+| Recovered draft | a run that did not end left a draft of the map | **Restore 3 unsaved changes** (`App::restore_draft`), **Discard** (`App::discard_draft`) |
+| Shared data | an edit into bytes other tags share, naming them (`App::shared_ask`) | **Edit both**, remembered for the tab, then the edit is made; **Cancel**; **Open the other** |
+
+#### Changes
+
+The tag's **Changes** lens (the `patches` lens id), the narrow page's
+**Changes** drawer and, on a page 1700 points wide and up, the second pane
+beside the form are one account (`ui/tags/changes.rs`): the change records
+of `App::tag_records`, never a walk of the form. A row is a field, a list
+element or a data payload.
+
+```text
+ [This tag 3]  All tags   Unsaved 2  Saved 1  Skipped 1      Checkpoint…  Copy to…
+ ◆ before recoil pass · 5 min ago · 24 bytes changed · Restore
+ Field                       Disc     Saved    Draft    State              Where
+ ▌ Object › Bounding radius  0.1500   0.1500   0.2100   Unsaved            → tag-a
+ ▌ Object › Effect size …    Small    Medium   Medium   Saved p-0001       tag-a
+ ▌ ⧉ Parameters 0 › … · also banshee_oil_cab.shad   #FF8000  Unsaved      → tag-a
+```
+
+| Part | Does |
+|---|---|
+| Scope | **This tag**, or **All tags** grouped by tag, each heading opening its tag |
+| State chips | **Unsaved** (with failed), **Saved** (with off), **Skipped**, **Needs export**, each with its count; a chip keeps that state |
+| Columns | Field, Disc, Saved, Draft, State, Where in the lens and the pane; Field, Draft, State in the drawer, a row opening to its three values. The mark is amber for unsaved, the accent for saved, red for one a package could not take |
+| A row | takes the form to the field |
+| **Checkpoint…** | names the tag's draft as it is now (`App::checkpoint_add`); the strip's **Restore** puts it back in one undo step |
+| **Copy to…** | writes the tag's saved changes from one package to another, verified (`App::copy_changes`), then offers **Remove from …** |
+| Beside the form | the pane comes beside the form while the tag has changes; **Hide** gives the room back for the tab, **Show beside the form** in the lens brings it again |
+| Package patches | folded under the lens: the write target's patches ([frame-content.md](frame-content.md#scoped-patches)) |
 
 Undo and conflicts follow [live-mirror.md](../live-mirror/live-mirror.md), "Undo and
 sync". The Pending tab's headings are the effect sentences, and each row
@@ -475,18 +556,18 @@ the second pane, then the form's margin.
 |---|---|
 | Identity | A coloured type mark spans the path row and the title. The group code and the selectable path sit above the name. Long paths wrap at a separator, then scroll within the second line. **Copy** takes the entire path |
 | Commands | Back, Forward, **Tag actions** and [Ask Agent](studio-chat.md) sit at the right of the name, or below it in narrow panes. A right-click on Back or Forward lists the chain's links, newest first (`tag_header::history_menu`) |
-| Destination | The page kit's write chip (`controls::write_chip`, [design-standards.md](design-standards.md)): the package edits are saved in and the maps they reach (**<map> only**, **all n maps**), with a dot and the unsaved count while the tag differs from its file; **Read only** for a tag this map may not write or a map browsed, the whole reason its tooltip. **Save** follows the chip of a tag edits reach, off while nothing is unsaved (`Action::Save`). Beside them, how edits reach a game: **Draft** with no game, **Live edits**, **View only**, **Pending**, **Reload needed** or **Blocked**, a menu with the details and **Show pending edits**. It sits at the right of the path row when that row has 320 points to spare, else on a row of its own, and cuts its words in the middle before it is ever left out |
-| View row | The view switch at the left: the lenses (Fields, Bytes, Live, Patches, and a type's own editor), segmented while they fit, else one picker. A group with tag views (`fields::rich`) shows them in place of its Fields lens: **Fields**, then each view as its editor (a shader's is **Program**). While the form shows, its one **Search fields** and **Filter** sit at the right, then the aside's fold, or on a narrow page the drawer's buttons. Too narrow for the search, the sheet draws it above the rows |
+| Destination | The page kit's write chip (`controls::write_chip`, [design-standards.md](design-standards.md)): the package edits are saved in and the maps they reach (**<map> only**, **all n maps**), with a dot and the unsaved count (the tag's [Changes](#changes) its draft holds that no package does); **Read only** for a tag this map may not write or a map browsed, the whole reason its tooltip. **Save** follows the chip of a tag edits reach, off while nothing is unsaved (`Action::Save`). Beside them, how edits reach a game: **Draft** with no game, **Live edits**, **View only**, **Pending**, **Reload needed** or **Blocked**, a menu with the details and **Show pending edits**. It sits at the right of the path row when that row has 320 points to spare, else on a row of its own, and cuts its words in the middle before it is ever left out |
+| View row | The view switch at the left: the lenses (Fields, Bytes, Live, Changes, and a type's own editor), segmented while they fit, else one picker. A group with tag views (`fields::rich`) shows them in place of its Fields lens: **Fields**, then each view as its editor (a shader's is **Program**). While the form shows, its one **Search fields** and **Filter** sit at the right, then the aside's fold, or on a narrow page the drawer's buttons. Too narrow for the search, the sheet draws it above the rows |
 | Tag actions | The size and BSP (the datum, the address and the layout's coverage on hover) and a shared map's note; where edits reach, **This scenario only** or **All scenarios** (`TagsUi::set_scope`, the link's `Scope`; the tag keeps the choice while the map is open and the document tab reflects it); **Open scenario** for a scenario's tag lenses; [World beside](frame.md#docking), return to the map or the link before, **New from this** and **Bring into**; favourite, **Export...** with its two options and **Import over this tag...**. The menu keeps its chevron on narrow panes |
 | Read-only band | Only when the tag cannot be edited here (`tags::access_band`): a band (`controls::view_state`, Read only) with the whole reason, never cut, under it, when the reason is the layout (`tag_doc::TOO_SHORT`), **Editable tags beside it**: up to 8 editable tags of the open map with the same leaf name, a leaf that extends it or the same folder (`tags::related_path`), each opening as a tag list click does; then **Edit in a map**, which lists **Edit only in <map>** for each map that holds the tag and **Edit in all n maps**; a pick opens that map with the tag's tab in front and that scope. A map browsed read-only has no band: the chip names it |
 | Path bar | See [The path bar](#the-path-bar) |
-| Outline | See [The outline](#the-outline). While a search or **Changed only** is on, the column holds the flat hit list (`outline::results`); a page with no outline column shows the hits in the form's place |
+| Outline | See [The outline](#the-outline). While a search or **Changed** is on, the column holds the search's results (`outline::results`, [Finding a field](#finding-a-field)); a page with no outline column shows them in the form's place |
 | Form | The rows, editable as soon as the tag opens. It scrolls on its own |
-| Second pane | A host for Compare, the Changes table or a pinned tag (`tags::SecondPane`, `tags::second_pane`); empty, its room is the form's |
+| Second pane | A host for Compare, the Changes table or a pinned tag (`tags::SecondPane`, `tags::second_pane`); the Changes stand there while the tag has changes ([Changes](#changes)); empty, its room is the form's |
 | Preview | The tag's picture in a well. A tag with no picture has no well: a group with no preview draws nothing, and one whose preview failed reads a dim `No preview` line with the reason as its tooltip |
 | Links | One section: chips (**All links**, then each kind with its count, the one place the total shows) over the kinds that have rows, each under a caption naming its kind: **Uses** and **Used by** (each row names the field it is linked through, from the map's reference graph, `ui/disc.rs`; the Index's rows stand in until the graph is read), **Holds**, **Held by**, **Placements**, **Maps**. One row per destination, its fields under it (`predicted_resources[1, 5, 9]`, `tags::by_destination`), with a count (`name ×3`); a name that repeats in a kind is shortened before its field, so the field that tells the rows apart stays. A kind shows 8 rows in the aside, 4 in the drawer, then **Show all**. A click previews the target in a tab, a double-click keeps the tab, a Cmd/Ctrl-click or a middle click opens it in a tab beside; an incoming link opens its source at the field. A row of a tag or another node goes through `App::go` (`Dest::Hop`), the one resolver of deep links |
 | History, Resources | Folded lists under Links: the package changes of the tag and its resources. A list with nothing in it is not drawn |
-| Drawer | On a narrow page: **Preview**, **Links 67** and **Changes 2** on the view row (`ui/tags/drawer.rs`). One opens the drawer over the form's right edge, the body's height; the same button or Escape closes it. Changes holds the pending edits list until the Changes lens fills it |
+| Drawer | On a narrow page: **Preview**, **Links 67** and **Changes 2** on the view row (`ui/tags/drawer.rs`). One opens the drawer over the form's right edge, the body's height; the same button or Escape closes it. **Changes** holds the tag's [Changes](#changes) with Field, Draft and State; its count is the write chip's |
 
 #### One view per tab
 
@@ -600,8 +681,7 @@ fails on any outside `theme.rs`):
 | Command palette, `palette.rs` | `##palette-results` is `theme::bounded_list` | 4 |
 
 `##log-lines`, `##map-grid` and `##bsp-bytes` are whole-surface bodies
-and pass. The field panel's pickers and the search hit list of this
-design use `theme::bounded_list`.
+and pass. The field panel's pickers use `theme::bounded_list`; the search's results scroll in the outline column's pane.
 
 ## Interfaces
 
@@ -676,7 +756,7 @@ by `session.methods` and documented in [agent-api.md](agent-api/agent-api.md).
 |---|---|---|
 | `tag.fields` (extended) | `{tag, path?, unnamed?}` (`unnamed` default true) | each row gains `label`, `named`, `type`, `unit`, `editable`, `read_only`, `edited`, `file_value`, `effect: {id, text, why}`, `live`, `path`, `choices` or `bits` or `groups`; a `List` row gains `count`, `capacity` |
 | `tag.elements` | `{tag, path, filter?, offset?, limit?}` | `{count, capacity, elements: [{index, title, path}], truncated}` |
-| `tag.find` | `{tag, query?, path?, changed?, unnamed?, ranked?, limit?}` | `{hits: [{path, breadcrumbs, label, type, value, value_text, matched, on}], truncated, why}` |
+| `tag.find` | `{tag, query?, path?, changed?, unnamed?, ranked?, limit?, mode?, from?, budget?}` | `{hits: [{path, breadcrumbs, label, type, value, value_text, matched, on}], truncated, why}`; with `mode`: `names` adds `fields`, `values` and `refs` add `searched`, `total`, `next`, `changed` adds `changes` ([Finding a field](#finding-a-field)) |
 | `tag.choices` | `{tag, path, query?, kind?, limit?}` | what the picker lists: `{values: [{value, name}]}`, `{bits: [...]}` or `{kinds, tags: [{id, group, name}], truncated}` |
 | `tag.bytes` | `{tag, path?}` (an element or a field), or a range and the lens's extras ([bytes-lens.md](bytes-lens.md)) | `{address, offset, size, hex, file_hex, spans: [{offset, size, name, named}], changed}` |
 | `tag.reset` | `{tag, path}` | `{value}`; one undo step that writes the file's bytes back |

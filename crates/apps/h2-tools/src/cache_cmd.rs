@@ -30,8 +30,8 @@ pub(crate) static HELP: Help = Help {
         ("-o, --out <FILE>", "the cache file to write (export, import: required)"),
         ("--json", "print the report as JSON"),
         ("--force", "overwrite an existing output"),
-        ("--pc-maps <DIR>", "vista, mcc: the target game's maps, for the shader templates, passes and cursor"),
-        ("--shared", "vista, mcc: leave the tags the --pc-maps name in the shared map to it"),
+        ("--target-maps <DIR>", "vista, mcc: the target game's maps, for the shader templates, passes and cursor"),
+        ("--shared", "vista, mcc: leave the tags the --target-maps name in the shared map to it"),
         ("--caches <PATH>", "vista, mcc: the folder or Halo 2 disc image with the Xbox shared caches MAP points into; import: the folder of the Vista ones (default: MAP's folder)"),
         ("--disc <ISO|XBE>", "vista, mcc: the Xbox disc or its default.xbe, for the scene palette P8 bump and P8 images widen through (default: $H2_DISC, then the disc in disc/)"),
         ("--tags <DIR>", "import: the Xbox tag store (default: the data root's)"),
@@ -41,14 +41,14 @@ pub(crate) static HELP: Help = Help {
         &[
             ("xbox", "retail Halo 2: this engine's tag groups, extension areas and raised bounds taken out"),
             ("port", "this engine: the map as it is, checked"),
-            ("vista", "Halo 2 Vista: the tags in the PC layouts and container; partly built, never loaded by the game"),
+            ("vista", "Halo 2 Vista: the tags in the Vista/MCC layouts and container; partly built, never loaded by the game"),
             ("mcc", "Halo 2 in The Master Chief Collection: as vista, with MCC's layouts; not checked on an MCC file"),
         ],
     )],
     examples: &[
         "h2 cache check maps/riverworld.map",
         "h2 cache export maps/riverworld.map --target xbox --out /tmp/xbox/riverworld.map",
-        "h2 cache export maps/riverworld.map --target vista --pc-maps ~/halo2-vista/maps --out /tmp/vista/riverworld.map",
+        "h2 cache export maps/riverworld.map --target vista --target-maps ~/halo2-vista/maps --out /tmp/vista/riverworld.map",
         "h2 cache import ~/halo2-vista/maps/riverworld.map --out /tmp/port/riverworld.map",
     ],
     see: &["docs/formats/map/cache-targets.md"],
@@ -62,13 +62,13 @@ pub(crate) struct Args {
     pub out: Option<PathBuf>,
     pub json: bool,
     pub force: bool,
-    /// The target game's maps (PC targets).
-    pub pc_maps: Option<PathBuf>,
-    /// The folder of the Xbox shared caches (PC targets).
+    /// The target game's maps (Vista/MCC targets).
+    pub target_maps: Option<PathBuf>,
+    /// The folder of the Xbox shared caches (Vista/MCC targets).
     pub caches: Option<PathBuf>,
-    /// Leave the shared map's tags to it (PC targets).
+    /// Leave the shared map's tags to it (Vista/MCC targets).
     pub shared: bool,
-    /// The Xbox disc or its `default.xbe`, for the bump palette (PC targets).
+    /// The Xbox disc or its `default.xbe`, for the bump palette (Vista/MCC targets).
     pub disc: Option<PathBuf>,
 }
 
@@ -83,7 +83,7 @@ pub(crate) fn parse(args: &[String]) -> Result<Option<Args>> {
     };
     let (mut map, mut target, mut out) = (None, None, None);
     let (mut json, mut force, mut shared) = (false, false, false);
-    let (mut pc_maps, mut caches, mut disc) = (None, None, None);
+    let (mut target_maps, mut caches, mut disc) = (None, None, None);
     while let Some(arg) = it.next() {
         match arg.as_str() {
             "--target" => {
@@ -94,7 +94,7 @@ pub(crate) fn parse(args: &[String]) -> Result<Option<Args>> {
             "--json" => json = true,
             "--force" => force = true,
             "--shared" => shared = true,
-            "--pc-maps" => pc_maps = Some(PathBuf::from(it.next().context("--pc-maps needs a folder")?)),
+            "--target-maps" => target_maps = Some(PathBuf::from(it.next().context("--target-maps needs a folder")?)),
             "--caches" => caches = Some(PathBuf::from(it.next().context("--caches needs a folder or a disc image")?)),
             "--disc" => disc = Some(PathBuf::from(it.next().context("--disc needs a disc image or default.xbe")?)),
             "-h" | "--help" => return Ok(None),
@@ -119,13 +119,13 @@ pub(crate) fn parse(args: &[String]) -> Result<Option<Args>> {
     if !export && out.is_some() {
         return Err(HELP.error("check writes nothing; drop --out"));
     }
-    if !target.is_pc() && (shared || pc_maps.is_some() || caches.is_some() || disc.is_some()) {
-        return Err(HELP.error("--pc-maps, --shared, --caches and --disc go with --target vista or mcc"));
+    if !target.is_vista_mcc() && (shared || target_maps.is_some() || caches.is_some() || disc.is_some()) {
+        return Err(HELP.error("--target-maps, --shared, --caches and --disc go with --target vista or mcc"));
     }
-    if shared && pc_maps.is_none() {
-        return Err(HELP.error("--shared needs --pc-maps"));
+    if shared && target_maps.is_none() {
+        return Err(HELP.error("--shared needs --target-maps"));
     }
-    Ok(Some(Args { export, map, target, out, json, force, pc_maps, caches, shared, disc }))
+    Ok(Some(Args { export, map, target, out, json, force, target_maps, caches, shared, disc }))
 }
 
 pub(super) fn run(args: Vec<String>) -> Result<()> {
@@ -139,8 +139,8 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
         print!("{}", HELP.render());
         return Ok(());
     };
-    if args.target.is_pc() {
-        return crate::cache_pc::run(&args);
+    if args.target.is_vista_mcc() {
+        return crate::cache_vista_mcc::run(&args);
     }
     let source = std::fs::read(&args.map).with_context(|| format!("reading {}", args.map.display()))?;
     if !args.export {
@@ -322,7 +322,7 @@ mod tests {
                 out: Some("b.map".into()),
                 json: false,
                 force: true,
-                pc_maps: None,
+                target_maps: None,
                 caches: None,
                 shared: false,
                 disc: None,
@@ -346,16 +346,16 @@ mod tests {
     }
 
     #[test]
-    fn the_pc_targets_take_their_maps_and_caches() {
-        let a = args("export a.map --target vista --out b.map --pc-maps v --shared --caches x").unwrap().unwrap();
+    fn the_vista_mcc_targets_take_their_maps_and_caches() {
+        let a = args("export a.map --target vista --out b.map --target-maps v --shared --caches x").unwrap().unwrap();
         assert_eq!(a.target, CacheTarget::Vista);
-        assert_eq!((a.pc_maps, a.caches, a.shared), (Some("v".into()), Some("x".into()), true));
+        assert_eq!((a.target_maps, a.caches, a.shared), (Some("v".into()), Some("x".into()), true));
         let a = args("export a.map --target vista --out b.map --disc d.iso").unwrap().unwrap();
         assert_eq!(a.disc, Some("d.iso".into()));
         assert!(args("export a.map --target xbox --out b.map --disc d.iso").is_err(), "an Xbox export widens nothing");
-        assert!(args("export a.map --target mcc --out b.map").unwrap().unwrap().pc_maps.is_none());
+        assert!(args("export a.map --target mcc --out b.map").unwrap().unwrap().target_maps.is_none());
         assert!(args("export a.map --target vista --out b.map --shared").is_err(), "--shared with no maps");
-        assert!(args("export a.map --target xbox --out b.map --pc-maps v").is_err(), "an Xbox export has no donors");
+        assert!(args("export a.map --target xbox --out b.map --target-maps v").is_err(), "an Xbox export has no donors");
     }
 
     #[test]

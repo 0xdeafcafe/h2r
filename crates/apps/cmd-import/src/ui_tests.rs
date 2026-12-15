@@ -43,7 +43,7 @@ fn scan() -> Scan {
             src(Kind::Halo1Pc, 200 << 20),
             src(Kind::Halo1Ce, 100 << 20),
             src(Kind::Halo3Xbox, 6 << 30),
-            src(Kind::Halo2Pc, 1 << 20),
+            src(Kind::Halo2Vista, 1 << 20),
         ],
         unknown: vec![Unknown {
             path: PathBuf::from("/d/mystery.iso"),
@@ -284,7 +284,7 @@ fn yes_chooses_from_what_is_there() {
             Kind::Halo1Xbox,
             Kind::Halo1Ce,
             Kind::Halo3Xbox,
-            Kind::Halo2Pc
+            Kind::Halo2Vista
         ]
     );
 }

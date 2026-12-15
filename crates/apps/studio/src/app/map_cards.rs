@@ -427,6 +427,18 @@ pub fn halo2_note(map: &str) -> &'static str {
     }
 }
 
+/// The name of a map that is not a level (the menus, the shared maps), by
+/// its file stem: none of the game's level lists name it, so this does.
+pub fn shared_map_name(stem: &str) -> Option<&'static str> {
+    Some(match stem.to_ascii_lowercase().as_str() {
+        "mainmenu" => "Main menu",
+        "shared" => "Shared",
+        "single_player_shared" => "Single-player shared",
+        "ui" => "Menus",
+        _ => return None,
+    })
+}
+
 /// [`halo2_note`] for a Halo 1 map.
 pub fn halo1_note(map: &str) -> &'static str {
     match map.to_ascii_lowercase().as_str() {

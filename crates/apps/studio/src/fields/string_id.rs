@@ -131,6 +131,16 @@ pub(super) enum Commit {
     Keep,
 }
 
+/// What the box says of text the map has no string for, before it is
+/// committed: **Add as new string ID** writes it.
+pub(super) const NEW_STRING: &str = "New string";
+
+/// Whether the box shows [`NEW_STRING`]: text typed, changed from the
+/// field's, that the map has no string for.
+pub(super) fn is_new(typed: &str, current: &str, exact: Option<u32>) -> bool {
+    !typed.is_empty() && typed != current && exact.is_none()
+}
+
 /// What Enter (`entered`) or leaving the box does with `typed`: the picked
 /// suggestion wins on Enter; text the map has sets it; text it lacks is
 /// never added here.
@@ -215,6 +225,15 @@ impl Cx<'_, '_> {
         open.refresh(self.doc, &typed);
         open.anchor = [min[0], max[1] + 2.0];
         open.width = (max[0] - min[0]).max(super::TEXT_BOX);
+        // Text the map has no string for says so in the box before it is
+        // committed.
+        if active && is_new(&typed, &current, open.found.exact) {
+            let w = ui.calc_text_size(NEW_STRING)[0];
+            let y = (min[1] + (max[1] - min[1] - ui.text_line_height()) * 0.5).round();
+            if max[0] - w - 8.0 > min[0] + ui.calc_text_size(&typed)[0] + 16.0 {
+                ui.get_window_draw_list().add_text([max[0] - w - 8.0, y], theme::WARN, NEW_STRING);
+            }
+        }
         if active && ui.is_key_pressed(Key::DownArrow) {
             open.step(true);
         }
@@ -465,5 +484,14 @@ mod tests {
     fn a_click_away_never_adds_new_text_and_escape_never_commits() {
         assert_eq!(dismiss("brand_new", "old", &found(None, &[]), true, false, true, true), Some(Commit::Close));
         assert_eq!(dismiss("rifle", "old", &found(Some(7), &["rifle"]), true, true, false, true), Some(Commit::Close));
+    }
+
+    /// The box says `New string` only for changed text the map lacks.
+    #[test]
+    fn new_text_says_new_string_before_it_is_committed() {
+        assert!(is_new("plasma_rifle_new", "plasma_rifle", None));
+        assert!(!is_new("plasma_rifle", "plasma_rifle", None), "unchanged");
+        assert!(!is_new("", "plasma_rifle", None), "cleared");
+        assert!(!is_new("plasma_pistol", "plasma_rifle", Some(7)), "the map has it");
     }
 }
