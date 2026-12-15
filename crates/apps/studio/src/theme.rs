@@ -934,15 +934,15 @@ pub fn link_badge(ui: &Ui, tone: LinkTone, text: &str) {
     badge(ui, ink, text);
 }
 
-/// A badge at the cursor: h 18, caption text on the neutral well. It takes its place in the layout as a dummy.
+/// A badge at the cursor: h 18, caption text inside a hairline outline
+/// with no fill, so a passive fact (a type, a source) reads quieter than
+/// the controls beside it and the same as the write chip's outline. It
+/// takes its place in the layout as a dummy.
 pub fn badge(ui: &Ui, colour: [f32; 4], text: &str) {
     let [x, y] = ui.cursor_screen_pos();
     let size = [caption_width(ui, text) + 2.0 * BADGE_PAD, BADGE_H];
     let dl = paint();
-    dl.add_rect([x, y], [x + size[0], y + size[1]], ink(INPUT))
-        .rounding(CONTROL_R)
-        .filled(true)
-        .build();
+    badge_outline(&dl, [x, y], [x + size[0], y + size[1]]);
     caption_text(ui, &dl, [x + BADGE_PAD, y + (BADGE_H - CAPTION_SIZE) * 0.5], ink(colour), text);
     drop(dl);
     ui.dummy(size);
@@ -954,9 +954,14 @@ pub fn badge(ui: &Ui, colour: [f32; 4], text: &str) {
 pub(crate) fn pill_at(ui: &Ui, at: [f32; 2], colour: [f32; 4], text: &str) -> f32 {
     let w = caption_width(ui, text) + 2.0 * BADGE_PAD;
     let dl = paint();
-    dl.add_rect(at, [at[0] + w, at[1] + BADGE_H], ink(INPUT)).rounding(CONTROL_R).filled(true).build();
+    badge_outline(&dl, at, [at[0] + w, at[1] + BADGE_H]);
     caption_text(ui, &dl, [at[0] + BADGE_PAD, at[1] + (BADGE_H - CAPTION_SIZE) * 0.5], ink(colour), text);
     w
+}
+
+/// A badge's or pill's hairline outline from `a` to `b`.
+fn badge_outline(dl: &Paint, a: [f32; 2], b: [f32; 2]) {
+    dl.add_rect([a[0] + 0.5, a[1] + 0.5], [b[0] - 0.5, b[1] - 0.5], ink(RULE_STRONG)).rounding(CONTROL_R).build();
 }
 
 /// The height of a badge or pill.

@@ -312,7 +312,9 @@ chips whose menu inserts, copies, pastes, moves and deletes
 | A choice that changes the look | Tiles that show it (sky, time, clouds, falloff) | `thumbnail_grid`, `sky_thumb` |
 | The last operation's options | A card by the viewport, shown only while there is one | `last_op`, `last_op_head` |
 | One of many like things (a BSP's clusters) | A grid of cells: its short name over a bar of its size against the biggest. Click goes there, hover shows it in the World | `size_cell`, `size_share` |
-| A kind or state | A filled badge: glyph and one word | `mark_badge` |
+| A kind or state | A filled badge: glyph and one word, for a selection or an exceptional state | `mark_badge` |
+| A passive count or fact (`39 built-in`) | An outlined badge in the dim ink, no fill, so it never outweighs a control beside it; a row of them wraps each whole | `count_badge` |
+| A type or source in a header | An outlined caption chip, as the write chip is outlined | `theme::badge` |
 
 ```
  icon_modes   icon_toolbar (groups, hairline between)      mark_badge

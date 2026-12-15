@@ -966,6 +966,34 @@ pub fn mark_badge(ui: &Ui, mark: Mark, text: &str, colour: [f32; 4]) {
     record(Kind::Readout, text);
 }
 
+/// The width a [`count_badge`] of `text` takes.
+pub fn count_badge_width(ui: &Ui, text: &str) -> f32 {
+    6.0 + 16.0 + 3.0 + theme::caption_width(ui, text) + 7.0
+}
+
+/// A passive count or fact (`39 built-in`): `mark` and `text` in the dim
+/// ink inside a hairline outline, no fill, so it never outweighs a control
+/// beside it. A solid [`mark_badge`] is for a selection or an exceptional
+/// state. Not a control.
+pub fn count_badge(ui: &Ui, mark: Mark, text: &str) {
+    let h = theme::CONTROL_H_COMPACT;
+    let w = count_badge_width(ui, text);
+    let [x, y] = ui.cursor_screen_pos();
+    ui.dummy([w, h]);
+    let dl = theme::paint();
+    dl.add_rect([x + 0.5, y + 1.5], [x + w - 0.5, y + h - 1.5], ink(ui, theme::RULE_STRONG)).rounding(theme::CONTROL_R).build();
+    paint_mark(ui, &dl, mark, [x + 6.0 + 8.0, y + h * 0.5], ink(ui, theme::FAINT));
+    theme::caption_text(
+        ui,
+        &dl,
+        [x + 6.0 + 16.0 + 3.0, y + ((h - theme::CAPTION_SIZE) * 0.5).round() - 1.0],
+        ink(ui, theme::DIM),
+        text,
+    );
+    drop(dl);
+    record(Kind::Readout, text);
+}
+
 /// The last operation's options, by the viewport (Blender's adjust last
 /// operation): a small card whose lower left corner sits at `corner`,
 /// headed by the operation's `mark` and `title`, `note` a line under it
