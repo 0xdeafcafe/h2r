@@ -308,6 +308,10 @@ impl Default for Scopes {
     }
 }
 
+/// Why the Playlists page's Save (File > Save, File > Save playlist file)
+/// is off with no playlist file open.
+pub const NO_PLAYLIST_FILE: &str = "Open a playlist file first";
+
 /// The tools' documents, in the order their tabs are first given.
 pub const TOOL_DOCS: [Doc; 12] = [
     Doc::Map,
@@ -630,6 +634,8 @@ impl App {
         match doc {
             Doc::SourceAsset(_) => self.source_asset(doc).map(|s| s.title().to_owned()).unwrap_or_default(),
             Doc::Map => self.loaded_map().or_else(|| self.loaded_halo1()).unwrap_or("map").to_owned(),
+            // The page's name until a file is open: no document yet.
+            Doc::Playlists if !self.hoppers.is_open() => "Playlists".to_owned(),
             Doc::Playlists => self.hoppers.path().and_then(|p| p.file_name()).map_or_else(
                 || "untitled playlists".to_owned(),
                 |n| n.to_string_lossy().into_owned(),
@@ -748,8 +754,10 @@ impl App {
             return Ok(());
         }
         let action = self.doc_save_action(doc).ok_or_else(|| format!("{} has nothing to save", self.doc_title(doc)))?;
-        self.run(action);
-        if self.doc_dirty(doc) { Err("the save failed: the Log says why".into()) } else { Ok(()) }
+        // The save's own reason, as every caller says it (Close page,
+        // Quit, the Pending edits list), never a pointer to the log.
+        let lines = self.run_logged(action);
+        if self.doc_dirty(doc) { Err(super::pending_edits::save_failure(&lines)) } else { Ok(()) }
     }
 
     /// Drop the edits closing `doc` asks about: the set, campaign or
@@ -770,16 +778,14 @@ impl App {
                 }
                 None => setup.campaign = Default::default(),
             },
-            Doc::GameVariants => {
-                self.variants_editor().revert();
-            }
+            // The typed numbers and a waiting question go too: the closed
+            // tab leaves nothing unsaved behind.
+            Doc::GameVariants => self.variants_discard(),
             Doc::Rules => {
                 if self.rules.dirty() {
                     self.rules.revert();
                 }
-                if self.game_setup.variants.dirty() {
-                    self.variants_editor().revert();
-                }
+                self.variants_discard();
             }
             _ => {}
         }

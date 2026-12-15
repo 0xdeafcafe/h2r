@@ -1060,8 +1060,8 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::PLAYLIST_SET,
-        "Set a playlist's title or description. One undo step each",
-        r#"{"playlist":"integer","title?":"string","description?":"string"}"#,
+        "Set a playlist's title or description (REFUSED, whole, for text past the file's room in UTF-8 bytes: 15 for a title, 127 for a description; never cut short), `template` (make the slot a playlist of that kind), `clear: true` (remove it when the file is saved) or `restore: true` (take back a clear before Save: the playlist as it was). One undo step each",
+        r#"{"playlist":"integer","title?":"string","description?":"string","template?":"integer","clear?":"bool","restore?":"bool"}"#,
         r#"{"playlist":"integer"}"#,
         r#"{"playlist":0,"title":"Agent Playlist"}"#,
     ),

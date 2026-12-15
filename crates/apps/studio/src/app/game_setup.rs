@@ -492,6 +492,18 @@ impl super::App {
         }
     }
 
+    /// Why Save cannot work now for the open skull set or campaign, as its
+    /// page knows it: a campaign with no mission, or no package to save in.
+    /// The question New or another row waits on offers no Save then: it
+    /// says why and offers to go back and fix it.
+    pub fn setup_save_refusal(&self, what: Saved) -> Option<String> {
+        let page = match what {
+            Saved::Campaign => self.game_setup.campaign.refusal(),
+            _ => None,
+        };
+        page.or_else(|| self.edit_target().is_none().then(|| "choose a package to save in first (the edit target)".to_owned()))
+    }
+
     /// New or a saved campaign in the open one's place, as
     /// [`Self::skulls_replace`].
     fn campaign_replace(&mut self, next: Replace) -> Result<(), String> {
@@ -522,7 +534,8 @@ impl super::App {
         match answer {
             Resolve::Cancel => Ok(()),
             Resolve::Discard => self.campaign_replace_now(next),
-            Resolve::Save => match self.save_setup(Saved::Campaign) {
+            // The page's own reason, before a save is tried.
+            Resolve::Save => match self.setup_save_refusal(Saved::Campaign).map_or_else(|| self.save_setup(Saved::Campaign), Err) {
                 Ok(()) => self.campaign_replace_now(next),
                 Err(why) => {
                     self.game_setup.campaign.pending = Some(next);
@@ -674,6 +687,29 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    /// Blind review #18: a renamed campaign with no mission, then New: the
+    /// question knows Save cannot work and says why, and Save there keeps
+    /// the campaign and the question without trying; with a mission it
+    /// saves.
+    #[test]
+    fn new_campaign_prompt_knows_save_needs_a_mission() {
+        let (mut app, dir) = with_package("prompt");
+        package_doc::edit_target(&app.data_root(), Some("ux"), false).unwrap();
+        app.packages_changed();
+        campaign(&mut app, CampaignEdit::Info(json!({"key": "empty", "name": "My campaignTest"})));
+        campaign(&mut app, CampaignEdit::New);
+        assert_eq!(app.game_setup.campaign.pending, Some(Replace::New));
+        let why = app.setup_save_refusal(Saved::Campaign).expect("Save cannot work");
+        assert!(why.contains("mission"), "{why}");
+        app.run_game_setup(SetupAction::ResolveCampaign(Resolve::Save));
+        assert_eq!(app.game_setup.campaign.pending, Some(Replace::New), "still asking");
+        assert_eq!(app.game_setup.campaign.info.name, "My campaignTest", "the draft is kept");
+        app.run_game_setup(SetupAction::ResolveCampaign(Resolve::Cancel));
+        add(&mut app, "01a_tutorial");
+        assert_eq!(app.setup_save_refusal(Saved::Campaign), None);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     /// Review #4: with Coast set to Legendary, clicking the campaign that
     /// is open keeps the draft; New waits on Save, Discard or Cancel, and
     /// Cancel keeps the draft and the selection.
@@ -773,10 +809,10 @@ mod tests {
         let typed = if now > 1 { now - 1 } else { now + 1 };
         edit(&mut app, VariantsEdit::Name("Typed".into()));
         // What the field holds after typing, before Enter, Tab or a click.
-        app.game_setup.variants.draft = Some((id, format!("{typed}")));
+        app.game_setup.variants.drafts.insert(id, format!("{typed}"));
         assert!(app.game_setup.variants.dirty());
         let clicked = app.variants_save().unwrap();
-        assert!(app.game_setup.variants.draft.is_none());
+        assert!(app.game_setup.variants.drafts.is_empty());
         assert_eq!(app.variants_editor().current().unwrap().get(id), Some(typed));
         let read = |path: &std::path::Path| variants::portable::import(&std::fs::read_to_string(path).unwrap()).unwrap().0;
         assert_eq!(read(&clicked).get(id), Some(typed), "Save wrote what was typed");
@@ -784,16 +820,80 @@ mod tests {
         // Enter then Save: the same record.
         edit(&mut app, VariantsEdit::New(variants::GameType::Slayer));
         edit(&mut app, VariantsEdit::Name("Entered".into()));
-        app.game_setup.variants.draft = Some((id, format!("{typed}")));
+        app.game_setup.variants.drafts.insert(id, format!("{typed}"));
         edit(&mut app, VariantsEdit::Commit);
         let entered = app.variants_save().unwrap();
         assert_eq!(read(&entered).get(id), read(&clicked).get(id));
 
         // Not a number: Save refuses and the text stays.
-        app.game_setup.variants.draft = Some((id, "4x".into()));
+        app.game_setup.variants.drafts.insert(id, "4x".into());
         let why = app.variants_save().unwrap_err();
         assert!(why.contains("not a whole number"), "{why}");
-        assert_eq!(app.game_setup.variants.draft, Some((id, "4x".into())));
+        assert_eq!(app.game_setup.variants.drafts.get(&id).map(String::as_str), Some("4x"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The fallback model's flag settings 11 and 12, each a bit (0 or 1).
+    fn flag_settings(app: &mut crate::App) -> (variants::record::SettingId, variants::record::SettingId) {
+        use super::game_variants::setting_bounds;
+        let e = app.variants_editor();
+        let v = e.current().unwrap();
+        let mut ids = e
+            .schema()
+            .pages_for(v.game_type())
+            .into_iter()
+            .flat_map(|p| p.settings)
+            .filter(|id| setting_bounds(*id) == Some((0, 1)) && v.get(*id).is_some() && e.schema().settings[id].choices.is_empty());
+        (ids.next().expect("a 0-or-1 number"), ids.next().expect("another"))
+    }
+
+    /// Blind review #10: `1a` left in one setting, then another setting
+    /// changed: the first keeps its text and its reason, and Save refuses
+    /// naming it until it is corrected. A value out of the setting's
+    /// range is refused at its field with the values it takes.
+    #[test]
+    fn a_correction_waits_at_its_own_field_while_another_is_edited() {
+        let (mut app, dir) = with_package("drafts");
+        app.variants_apply(VariantsEdit::New(variants::GameType::Slayer)).unwrap();
+        app.variants_apply(VariantsEdit::Name("Corrected".into())).unwrap();
+        let (a, b) = flag_settings(&mut app);
+        app.game_setup.variants.drafts.insert(a, "1a".into());
+        let _ = app.variants_apply(VariantsEdit::Commit);
+        let next = 1 - app.variants_editor().current().unwrap().get(b).unwrap();
+        app.game_setup.variants.drafts.insert(b, next.to_string());
+        let why = app.variants_apply(VariantsEdit::Commit).unwrap_err();
+        assert!(why.contains("not a whole number"), "{why}");
+        assert_eq!(app.variants_editor().current().unwrap().get(b), Some(next), "the other setting committed");
+        assert_eq!(app.game_setup.variants.drafts.get(&a).map(String::as_str), Some("1a"), "the correction still waits");
+        assert!(app.variants_save().is_err(), "Save waits for it");
+        app.game_setup.variants.drafts.insert(a, "10".into());
+        let why = app.variants_save().unwrap_err();
+        assert!(why.contains("10 is not 0 or 1"), "{why}");
+        app.game_setup.variants.drafts.insert(a, "0".into());
+        app.variants_save().unwrap();
+        assert!(app.game_setup.variants.drafts.is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Blind review #9: a changed variant with a typed number left in a
+    /// field, its tab closed with Discard and close: nothing is unsaved,
+    /// so the exit has no row for it and the next New asks nothing.
+    #[test]
+    fn discard_and_close_leaves_no_hidden_variant() {
+        use crate::app::Doc;
+        let (mut app, dir) = with_package("discard");
+        app.open_page("game-variants").unwrap();
+        app.variants_apply(VariantsEdit::New(variants::GameType::Slayer)).unwrap();
+        let (a, _) = flag_settings(&mut app);
+        app.variants_apply(VariantsEdit::Name("Gone".into())).unwrap();
+        app.game_setup.variants.drafts.insert(a, "1a".into());
+        assert!(app.game_setup.variants.dirty());
+        app.discard_doc_edits(Doc::GameVariants);
+        assert!(!app.game_setup.variants.dirty(), "the typed number went too");
+        assert!(app.game_setup.variants.drafts.is_empty());
+        assert!(app.unsaved_drafts().is_empty(), "the exit asks about nothing: {:?}", app.unsaved_drafts());
+        app.variants_apply(VariantsEdit::New(variants::GameType::Slayer)).unwrap();
+        assert!(app.game_setup.variants.pending.is_none(), "New asks nothing");
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -841,8 +941,76 @@ mod tests {
         assert_eq!(app.variants_target(), None, "another file: no destination");
         app.dispatch(crate::app::Action::OpenHopper(friday));
         assert_eq!(app.variants_target(), Some(at), "its own file again");
-        app.hoppers.edit(|h| h[at.0].title = "Renamed".into());
-        assert_eq!(app.variants_target(), None, "the playlist it was picked in changed");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Blind review #4: the entry picked is moved down a row; Give to entry
+    /// gives the variant to that entry in its new row, not to whatever
+    /// took its old row, and a removed entry asks for a fresh pick.
+    #[test]
+    fn give_to_entry_follows_the_entry_not_the_row() {
+        let (mut app, dir) = with_package("follow");
+        let hop = dir.join("multiplayer_hopper.dat");
+        std::fs::write(&hop, hopper_edit::fixture::sample().build()).unwrap();
+        app.dispatch(crate::app::Action::OpenHopper(hop));
+        let p = app.variants_entries().iter().find(|(_, _, l)| l.len() >= 2).expect("a playlist of two").0;
+        app.variants_apply(VariantsEdit::Target(Some((p, 0)))).unwrap();
+        let picked = app.hoppers.hoppers().unwrap()[p].records[0].clone();
+        app.dispatch(crate::app::Action::EditPlaylist(crate::app::PlaylistEdit::Move { playlist: p, entry: 0, to: 1 }));
+        assert_eq!(app.variants_target(), Some((p, 1)), "the entry moved down a row");
+        assert_eq!(app.hoppers.hoppers().unwrap()[p].records[1], picked);
+        app.hoppers.edit(|h| h[p].title = "Renamed".into());
+        assert_eq!(app.variants_target(), Some((p, 1)), "a renamed playlist keeps the entry");
+        app.dispatch(crate::app::Action::EditPlaylist(crate::app::PlaylistEdit::Remove { playlist: p, entry: 1 }));
+        assert_eq!(app.variants_target(), None, "the entry is gone: pick again");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Blind review #8: a different variant saved under a name at the
+    /// 31-unit limit: Save writes one copy whose name the record holds and
+    /// differs from the original, and saving again rewrites that copy
+    /// rather than making a third file.
+    #[test]
+    fn a_copy_of_a_full_length_name_is_one_file_and_renamed() {
+        let (mut app, dir) = with_package("dupname");
+        let full = "1234567890123456789012345678901";
+        assert_eq!(full.encode_utf16().count(), variants::record::MAX_NAME_UNITS);
+        app.variants_apply(VariantsEdit::New(variants::GameType::Slayer)).unwrap();
+        app.variants_apply(VariantsEdit::Name(full.into())).unwrap();
+        let first = app.variants_save().unwrap();
+        app.variants_apply(VariantsEdit::New(variants::GameType::Oddball)).unwrap();
+        app.variants_apply(VariantsEdit::Name(full.into())).unwrap();
+        let copy = app.variants_save().unwrap();
+        assert_ne!(copy, first);
+        let name = app.variants_editor().current().unwrap().name();
+        assert_ne!(name, full, "the copy is told apart by name");
+        assert!(name.ends_with(" 2") && name.encode_utf16().count() <= variants::record::MAX_NAME_UNITS, "{name}");
+        let again = app.variants_save().unwrap();
+        assert_eq!(again, copy, "the second Save rewrites the copy");
+        assert_eq!(app.variants_files_typed().len(), 2, "two files, not three");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Blind review #14: with a different variant under the name, the
+    /// inspector's words keep both files: the warning names the file kept,
+    /// the copy line names the copy and its name, Save says it writes a
+    /// copy, and Replace names the file it would overwrite.
+    #[test]
+    fn the_overwrite_warning_names_both_files() {
+        let (mut app, dir) = with_package("overwrite");
+        app.variants_apply(VariantsEdit::New(variants::GameType::Slayer)).unwrap();
+        app.variants_apply(VariantsEdit::Name("Slayer Pro".into())).unwrap();
+        let first = app.variants_save().unwrap();
+        assert_eq!(app.variants_destination().unwrap().save_label(), "Save", "its own file");
+        app.variants_apply(VariantsEdit::New(variants::GameType::Oddball)).unwrap();
+        app.variants_apply(VariantsEdit::Name("Slayer Pro".into())).unwrap();
+        let d = app.variants_destination().unwrap();
+        assert_eq!(d.save_label(), "Save a copy");
+        let [warning, copy, replace] = d.copy_words().expect("a different variant holds the name");
+        let kept = first.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(warning.contains(&kept), "{warning}");
+        assert!(copy.contains("Slayer Pro 2") && copy.contains("Slayer Pro 2.h2variant"), "{copy}");
+        assert_eq!(replace, format!("Replace {kept}..."));
         let _ = std::fs::remove_dir_all(dir);
     }
 

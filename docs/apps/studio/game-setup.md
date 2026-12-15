@@ -133,8 +133,12 @@ prompt of their own.
 
 New and a saved row never drop a changed set or campaign: each waits on
 **Save**, **Discard** or **Cancel** (`Replace`, `skulls.pending`,
-`campaign.pending`). Cancel keeps the draft and its selection. Clicking
-the row that is open does nothing.
+`campaign.pending`). Cancel keeps the draft and its selection. While
+Save cannot work (a campaign with no mission, or no package to save in:
+`App::setup_save_refusal`, the page's own reason), the question says why
+and offers no Save: its first choice goes back to the page with the draft
+kept (**Return to add a mission**, else **Keep editing**), beside
+**Discard**. Clicking the row that is open does nothing.
 
 ### Game variants
 
@@ -159,15 +163,33 @@ empty **Saved** group is a one-line note. How the settings were read (no
 disc, no `default.xbe`) is an amber line under **Built-in**, the choice it
 bears on (`editor_core::variant_sources::NO_DISC`).
 
-A number field keeps what is typed (`VariantsPage::draft`) and commits it
-on Enter, Tab or a click elsewhere; Escape puts back the value. Save,
-**Save and launch** and **Give to entry** commit it first
-(`App::variants_flush`). Text that is not a whole number stays, says so,
-and blocks them.
+A number field keeps what is typed, one draft per setting
+(`VariantsPage::drafts`), and commits it on Enter, Tab or a click
+elsewhere; Escape puts back the value and drops the draft. Beside the
+field it says the values the setting holds (`0 or 1`, `0 to 255`, from
+the record's field, `game_variants::setting_bounds`). Save, **Save and
+launch** and **Give to entry** commit every draft first
+(`App::variants_flush`). Text that is not a whole number, or a number
+outside those values, stays at its own field with why, and blocks them
+until corrected: editing another setting never drops it. **Revert** is
+on while a draft is held.
 
-The picked entry belongs to the playlist file and the playlist it was
-picked in, and the picker shows the file's name (`App::variants_target`).
-Another file open, or a renamed playlist, needs a fresh pick.
+Without the disc's definitions, settings no source names (the built-in
+model's `Setting <n>`) sit under **Advanced > Unidentified settings**,
+folded, with a note that a name needs the disc's definitions.
+
+Every discard of a changed variant (Close page's **Discard and close**,
+the exit's **Discard**, the Pending edits list) runs
+`App::variants_discard`: the drafts, a waiting question and the edits go
+together, so a discarded variant is clean and no exit asks about it.
+
+The picked entry is held by its identity, not its row: each playlist
+entry has a key of its own (`EditRecord::key`), kept through moves, edits,
+undo and save, and new for an added or copied entry. **Give to entry**
+gives the variant to that entry wherever moves have put it
+(`App::variants_target`). The picker names the playlist, row, map and the
+variant the entry carries, and the file. Another file open, or the entry
+removed (its playlist cleared or remade), needs a fresh pick.
 
 The variant's Undo and Redo are Edit > Undo and Redo, and Cmd+Z, while
 its form is in front (the tab or the Variants lens); with no step they are
@@ -184,10 +206,16 @@ script's options are edited in the Game type script editor, not here.
 The inspector shows where Save writes (`App::variants_destination`).
 The file name comes from the variant's name, so two names can share one
 (`A:B` and `A?B` both give `A_B.h2variant`). When that file exists and is
-not the open one, the inspector warns, and **Save** (and **Save and
-launch**, which saves first) writes a copy under a free name instead
-(`Slayer Pro 2`, renaming the variant to match). **Replace it** is the
-only way to overwrite the other file (`SaveAs::Replace`).
+not the open one, the inspector warns, wrapped, one file a line
+(`Destination::copy_words`): the file kept, then what **Save a copy**
+writes. The Save button reads **Save a copy** then, and it (and **Save
+and launch**, which saves first) writes a copy under a free name instead
+(`Slayer Pro 2`, renaming the variant to match). A name at the 31-unit
+limit is shortened on a character boundary to leave the number room, and
+a copy name the record refuses writes nothing; the open variant is then
+the copy, so the next Save rewrites it. **Replace <file>...** is the
+only way to overwrite the other file (`SaveAs::Replace`), and it asks
+first, naming the exact path.
 
 New, Open, a built-in, a saved row, another game type or Close never
 drops a changed variant. Each asks **Save**, **Discard** or **Cancel**

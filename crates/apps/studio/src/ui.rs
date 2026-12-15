@@ -1933,7 +1933,9 @@ impl Studio {
             // An exit or a map change: every unsaved edit, one list.
             if app.pending_list().is_some() {
                 pending_edits::draw(ui, app);
-                if app.pending().is_none() {
+                // A save that waits on a package gives way to the picker;
+                // the list comes back, as it was, once the picker closes.
+                if app.pending().is_none() || app.edits.picker.is_some() {
                     ui.close_current_popup();
                 }
                 return;
@@ -2051,6 +2053,11 @@ impl Studio {
                 Some(mut picker) => {
                     let width = controls::dialog_width(ui, 400.0);
                     let mut answer = None;
+                    // What waits on the choice: a save, by what it writes.
+                    if let Some(why) = &picker.why {
+                        controls::note(ui, why, None);
+                        ui.spacing();
+                    }
                     let packages = app.local_packages();
                     if !packages.is_empty() {
                         theme::section(ui, "Use a local package");

@@ -17,7 +17,7 @@ use crate::app::game_setup::firefight::{self as ff, FirefightEdit, Supply, Suppl
 use crate::app::game_setup::siege::{self, Side, SiegeEdit};
 use crate::app::game_setup::skulls::{self as sk, Card, Listed, SkullsEdit, cards};
 use crate::app::game_setup::game_content::{Row, RowKind, SavedVariant};
-use crate::app::game_setup::game_variants::{Picker, Resolve, SaveAs, VariantsEdit, VariantsPage};
+use crate::app::game_setup::game_variants::{self, Picker, Resolve, SaveAs, VariantsEdit, VariantsPage};
 use crate::app::game_setup::{Check, MapMode, Saved, SetupAction};
 use crate::app::{Action, App};
 use crate::theme::{self, ButtonKind, ValueBar, icon};
@@ -49,6 +49,8 @@ pub struct GameSetupUi {
     /// for (the target, the name or key, where it came from).
     skull_place: Option<(String, Option<sk::Destination>)>,
     campaign_place: Option<(String, Option<camp::Destination>)>,
+    /// The file **Replace** would overwrite, while its confirmation is up.
+    replace_confirm: Option<std::path::PathBuf>,
 }
 
 fn send(actions: &mut Vec<Action>, a: SetupAction) {
@@ -191,29 +193,47 @@ fn save_place(ui: &Ui, id: &str, what: Saved, place: Option<(&str, &str, Option<
 
 /// The question New or another saved set or campaign waits on while the
 /// open one has unsaved changes: Save, Discard or Cancel. Closing it is
-/// Cancel, which keeps the open one and its selection.
-fn replace_dialog(ui: &Ui, popup: &str, id: &str, name: &str, waiting: bool) -> Option<Resolve> {
+/// Cancel, which keeps the open one and its selection. While Save cannot
+/// work (`refusal`, the page's own reason: `App::setup_save_refusal`), the
+/// question says why, offers no Save, and its first choice is `fix`, which
+/// goes back to the page with the draft kept.
+fn replace_dialog(ui: &Ui, popup: &str, id: &str, name: &str, waiting: bool, refusal: Option<&str>, fix: &str) -> Option<Resolve> {
     let mut want = waiting;
     if !want && !ui.is_popup_open(popup) {
         return None;
     }
     let mut answer = None;
-    controls::dialog(ui, popup, &mut want, [380.0, 140.0], [540.0, 260.0], || {
-        ui.text_wrapped(format!("{name} has unsaved changes. Save them before it is replaced?"));
+    controls::dialog(ui, popup, &mut want, [380.0, 140.0], [540.0, 280.0], || {
+        match refusal {
+            None => ui.text_wrapped(format!("{name} has unsaved changes. Save them before it is replaced?")),
+            Some(why) => {
+                ui.text_wrapped(format!("{name} has unsaved changes, and it cannot be saved yet:"));
+                controls::note(ui, &format!("{} {why}", icon::ALERT), Some(theme::ERROR));
+            }
+        }
         ui.spacing();
         // The one order of every unsaved-changes prompt: Cancel, Discard,
         // then Save, which Enter runs (ringed); Escape is Cancel.
         controls::action_group(ui, |row| {
-            if row.button(&format!("Cancel###{id}-cancel"), ButtonKind::Secondary) {
+            if refusal.is_none() && row.button(&format!("Cancel###{id}-cancel"), ButtonKind::Secondary) {
                 answer = Some(Resolve::Cancel);
             }
             if row.button(&format!("Discard###{id}-discard"), ButtonKind::Danger) {
                 answer = Some(Resolve::Discard);
             }
-            let save = row.button(&format!("Save###{id}-save"), ButtonKind::Primary);
-            theme::enter_ring(ui);
-            if save || controls::enter_pressed(ui) {
-                answer = Some(Resolve::Save);
+            match refusal {
+                None => {
+                    let save = row.button(&format!("Save###{id}-save"), ButtonKind::Primary);
+                    theme::enter_ring(ui);
+                    if save || controls::enter_pressed(ui) {
+                        answer = Some(Resolve::Save);
+                    }
+                }
+                Some(_) => {
+                    if row.button(&format!("{fix}###{id}-fix"), ButtonKind::Primary) {
+                        answer = Some(Resolve::Cancel);
+                    }
+                }
             }
         });
         answer.is_some()
@@ -231,7 +251,9 @@ const CAMPAIGN_REPLACE_POPUP: &str = "Unsaved campaign###campaign-replace";
 /// Save writes, and the sets the packages that are on hold.
 pub fn skulls_list(ui: &Ui, app: &App, st: &mut GameSetupUi, actions: &mut Vec<Action>) {
     let page = &app.game_setup.skulls;
-    if let Some(answer) = replace_dialog(ui, SKULLS_REPLACE_POPUP, "skulls-replace", &page.set.name, page.pending.is_some()) {
+    let refusal = app.setup_save_refusal(Saved::Skulls);
+    let fix = "Keep editing";
+    if let Some(answer) = replace_dialog(ui, SKULLS_REPLACE_POPUP, "skulls-replace", &page.set.name, page.pending.is_some(), refusal.as_deref(), fix) {
         send(actions, SetupAction::ResolveSkulls(answer));
     }
     page_heading(ui, "Skull set", page.dirty());
@@ -432,7 +454,9 @@ fn game_label(game: &str) -> &'static str {
 /// saved in the packages that are on.
 pub fn campaign_list(ui: &Ui, app: &App, st: &mut GameSetupUi, actions: &mut Vec<Action>) {
     let e = &app.game_setup.campaign;
-    if let Some(answer) = replace_dialog(ui, CAMPAIGN_REPLACE_POPUP, "campaign-replace", &e.info.name, e.pending.is_some()) {
+    let refusal = app.setup_save_refusal(Saved::Campaign);
+    let fix = if e.missions.is_empty() { "Return to add a mission" } else { "Keep editing" };
+    if let Some(answer) = replace_dialog(ui, CAMPAIGN_REPLACE_POPUP, "campaign-replace", &e.info.name, e.pending.is_some(), refusal.as_deref(), fix) {
         send(actions, SetupAction::ResolveCampaign(answer));
     }
     page_heading(ui, "Campaign", e.dirty());
@@ -1758,15 +1782,21 @@ pub fn variants_form(ui: &Ui, app: &mut App, new: Option<(&str, VariantsEdit)>, 
         return;
     }
     let script = app.variants_script();
-    let draft = app.game_setup.variants.draft.clone();
+    let drafts = app.game_setup.variants.drafts.clone();
     let mut typed: Option<(variants::record::SettingId, String)> = None;
     let mut commit = false;
-    variants_fields(ui, app, script, draft.as_ref(), &mut typed, &mut commit, actions);
-    // The number being typed is kept as typed (`VariantsPage::draft`), and
-    // committed on Enter, Tab or a click elsewhere; Save, Launch and Give
-    // to entry commit it first.
-    if let Some(t) = typed {
-        app.game_setup.variants.draft = Some(t);
+    let mut escaped = None;
+    variants_fields(ui, app, script, &drafts, &mut typed, &mut commit, &mut escaped, actions);
+    // A number being typed is kept as typed, one per setting
+    // (`VariantsPage::drafts`), and committed on Enter, Tab or a click
+    // elsewhere; Save, Launch and Give to entry commit them first. Text
+    // the setting cannot take stays at its field until corrected, or
+    // Escape puts back the value.
+    if let Some((id, text)) = typed {
+        app.game_setup.variants.drafts.insert(id, text);
+    }
+    if let Some(id) = escaped {
+        app.game_setup.variants.drafts.remove(&id);
     }
     if commit {
         edit_variants(actions, VariantsEdit::Commit);
@@ -1778,9 +1808,10 @@ fn variants_fields(
     ui: &Ui,
     app: &App,
     script: Option<(String, Option<String>)>,
-    draft: Option<&(variants::record::SettingId, String)>,
+    drafts: &std::collections::BTreeMap<variants::record::SettingId, String>,
     typed: &mut Option<(variants::record::SettingId, String)>,
     commit: &mut bool,
+    escaped: &mut Option<variants::record::SettingId>,
     actions: &mut Vec<Action>,
 ) {
     let Some(e) = app.game_setup.variants.editor() else { return };
@@ -1806,50 +1837,102 @@ fn variants_fields(
         }
     });
     let label_w = 230.0;
+    // Settings no source names (the built-in model's `Setting <n>`) are
+    // kept apart, under Advanced, with what each one holds.
+    let mut unnamed = Vec::new();
     for page in e.schema().pages_for(v.game_type()) {
+        let shown: Vec<_> = page
+            .settings
+            .iter()
+            .filter(|id| {
+                let named = e.schema().settings.get(*id).is_some_and(|d| !game_variants::unidentified(**id, &d.title));
+                if !named {
+                    unnamed.push(**id);
+                }
+                named
+            })
+            .collect();
+        if shown.is_empty() {
+            continue;
+        }
         theme::section(ui, &page.title);
-        for id in &page.settings {
-            let (Some(def), Some(value)) = (e.schema().settings.get(id), v.get(*id)) else { continue };
-            ui.align_text_to_frame_padding();
-            ui.text(&def.title);
-            ui.same_line_with_pos(label_w);
-            let key = format!("variant-set-{}", id.0);
-            let choices: Vec<(i32, String)> = def.choices.iter().map(|c| (c.value, c.label.to_string())).collect();
-            if choices.is_empty() {
-                let held = draft.filter(|(d, _)| d == id).map(|(_, t)| t.as_str());
-                let mut text = held.map_or_else(|| value.to_string(), str::to_owned);
-                ui.set_next_item_width(120.0);
-                if ui.input_text(format!("##{key}"), &mut text).build() {
-                    *typed = Some((*id, text.clone()));
-                }
-                // Enter, Tab, a click elsewhere; Escape puts back the
-                // value it was typed over, which commits nothing.
-                if ui.is_item_deactivated_after_edit() {
-                    *commit = true;
-                }
-                if !def.help.is_empty() {
-                    ui.set_item_tooltip(controls::tooltip(&def.help));
-                }
-                if let Some(t) = held
-                    && t.trim().parse::<i32>().is_err()
-                {
-                    ui.same_line();
-                    ui.text_colored(theme::ERROR, "Not a whole number: Save waits for one");
-                }
-            } else if let Some((off, on)) = switch_values(&choices) {
-                let now = value == on;
-                if controls::switch(ui, if now { "On" } else { "Off" }, &key, now) {
-                    edit_variants(actions, VariantsEdit::Set { id: *id, value: if now { off } else { on } });
-                }
-                if !def.help.is_empty() {
-                    ui.set_item_tooltip(controls::tooltip(&def.help));
-                }
-            } else if let Some(_list) = controls::field_menu(ui, &e.value_text(*id, value), &key, &def.help) {
-                for c in &def.choices {
-                    if controls::option_row(ui, format!("{}##{key}-{}", c.label, c.value), c.value == value) {
-                        edit_variants(actions, VariantsEdit::Set { id: *id, value: c.value });
-                    }
-                }
+        for id in shown {
+            variant_setting(ui, e, v, *id, label_w, drafts, typed, commit, escaped, actions);
+        }
+    }
+    unnamed.retain(|id| v.get(*id).is_some());
+    if !unnamed.is_empty() {
+        theme::section(ui, "Advanced");
+        if theme::fold_count(ui, "Unidentified settings##variant-unnamed", unnamed.len(), false) {
+            ui.text_wrapped(
+                "No source names these yet: the record stores them, so they are kept as numbers. \
+                 Each field says the values it holds; a name needs the disc's setting definitions.",
+            );
+            for id in unnamed {
+                variant_setting(ui, e, v, id, label_w, drafts, typed, commit, escaped, actions);
+            }
+        }
+    }
+}
+
+/// One setting's row of the form: its title, then a switch, a menu of the
+/// values the game offers, or a number field that keeps its typed text
+/// (`VariantsPage::drafts`), says the values it holds and, while the text
+/// is not one of them, why, beside the field.
+#[allow(clippy::too_many_arguments)]
+fn variant_setting(
+    ui: &Ui,
+    e: &variants::VariantEditor,
+    v: &variants::GameVariant,
+    id: variants::record::SettingId,
+    label_w: f32,
+    drafts: &std::collections::BTreeMap<variants::record::SettingId, String>,
+    typed: &mut Option<(variants::record::SettingId, String)>,
+    commit: &mut bool,
+    escaped: &mut Option<variants::record::SettingId>,
+    actions: &mut Vec<Action>,
+) {
+    let id = &id;
+    let (Some(def), Some(value)) = (e.schema().settings.get(id), v.get(*id)) else { return };
+    ui.align_text_to_frame_padding();
+    ui.text(&def.title);
+    ui.same_line_with_pos(label_w);
+    let key = format!("variant-set-{}", id.0);
+    let choices: Vec<(i32, String)> = def.choices.iter().map(|c| (c.value, c.label.to_string())).collect();
+    if choices.is_empty() {
+        let held = drafts.get(id).map(String::as_str);
+        let mut text = held.map_or_else(|| value.to_string(), str::to_owned);
+        ui.set_next_item_width(120.0);
+        if ui.input_text(format!("##{key}"), &mut text).build() {
+            *typed = Some((*id, text.clone()));
+        }
+        // Escape puts back the value it was typed over, and drops
+        // the held text; Enter, Tab or a click elsewhere commits.
+        if ui.is_item_deactivated() && ui.is_key_pressed(dear_imgui_rs::Key::Escape) {
+            *escaped = Some(*id);
+        } else if ui.is_item_deactivated_after_edit() {
+            *commit = true;
+        }
+        if !def.help.is_empty() {
+            ui.set_item_tooltip(controls::tooltip(&def.help));
+        }
+        ui.same_line();
+        match held.and_then(|t| game_variants::draft_problem(*id, t)) {
+            Some(why) => ui.text_colored(theme::ERROR, format!("{why}: Save waits for a correction, Escape puts back {value}")),
+            None => ui.text_disabled(game_variants::bounds_text(*id)),
+        }
+    } else if let Some((off, on)) = switch_values(&choices) {
+        let now = value == on;
+        if controls::switch(ui, if now { "On" } else { "Off" }, &key, now) {
+            edit_variants(actions, VariantsEdit::Set { id: *id, value: if now { off } else { on } });
+        }
+        if !def.help.is_empty() {
+            ui.set_item_tooltip(controls::tooltip(&def.help));
+        }
+    } else if let Some(_list) = controls::field_menu(ui, &e.value_text(*id, value), &key, &def.help) {
+        for c in &def.choices {
+            if controls::option_row(ui, format!("{}##{key}-{}", c.label, c.value), c.value == value) {
+                edit_variants(actions, VariantsEdit::Set { id: *id, value: c.value });
             }
         }
     }
@@ -1861,11 +1944,13 @@ pub fn variant_open(app: &mut App) -> bool {
     app.variants_editor().current().is_some()
 }
 
-/// The page's dialogs (replace a changed variant, pick a playlist entry),
+/// The page's dialogs (replace a changed variant, confirm overwriting
+/// another variant's file, pick a playlist entry),
 /// drawn by the inspector, or by the form while the inspector is away.
 pub fn variants_dialogs(ui: &Ui, app: &mut App, st: &mut GameSetupUi, actions: &mut Vec<Action>) {
     app.variants_editor();
     variant_replace_dialog(ui, app, actions);
+    variant_overwrite_dialog(ui, st, actions);
     entry_dialog(ui, app, st, actions);
 }
 
@@ -1876,9 +1961,10 @@ pub fn variants_inspector(ui: &Ui, app: &mut App, st: &mut GameSetupUi, actions:
     variants_dialogs(ui, app, st, actions);
     let entries = app.variants_entries();
     let dest = app.variants_destination();
-    // The entry stays the one picked in its own playlist file: another
-    // file open, or rows that moved, ask for a fresh pick.
+    // The entry picked, by its key, wherever moves have put it; another
+    // file open, or the entry gone, ask for a fresh pick.
     let picked = app.variants_target();
+    let target_label = app.variants_target_label();
     let playlist_file = app.hoppers.path().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned());
     let page = &app.game_setup.variants;
     let Some(e) = page.editor().filter(|e| e.current().is_some()) else {
@@ -1886,9 +1972,13 @@ pub fn variants_inspector(ui: &Ui, app: &mut App, st: &mut GameSetupUi, actions:
         states::draw(ui, &crate::app::panel_state::State::empty("No game variant is open").quiet(), false);
         return;
     };
-    let changed = e.has_changes();
+    // A number typed and not yet committed is a change too: Revert drops it.
+    let changed = page.dirty();
+    // A different variant under the name: Save keeps it and writes a copy,
+    // and says so on the button.
+    let save = dest.as_ref().map_or("Save", |d| d.save_label());
     controls::action_group(ui, |row| {
-        if row.button(&format!("{} Save###variants-save", icon::SAVE), ButtonKind::Primary) {
+        if row.button(&format!("{} {save}###variants-save", icon::SAVE), ButtonKind::Primary) {
             send(actions, SetupAction::Save(Saved::Variants));
             st.variant_files = None;
             st.type_variants = None;
@@ -1902,18 +1992,16 @@ pub fn variants_inspector(ui: &Ui, app: &mut App, st: &mut GameSetupUi, actions:
     // under the same file is never overwritten unless Replace is chosen.
     let file_of = |p: &std::path::Path| p.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
     match &dest {
-        Ok(d) => match &d.copy {
-            Some((copy, name)) => {
-                ui.text_colored(
-                    theme::WARN,
-                    format!("{} is a different variant. Save keeps it and saves this one as {name} ({}).", file_of(&d.named), file_of(copy)),
-                );
-                if controls::action(ui, "Replace it", "variants-replace-file") {
-                    send(actions, SetupAction::ReplaceVariant);
-                    st.variant_files = None;
-                    st.type_variants = None;
+        Ok(d) => match d.copy_words() {
+            Some([warning, copy, replace]) => {
+                // Wrapped, each file on its own line: the warning, what
+                // Save a copy writes, and what Replace would overwrite.
+                controls::note(ui, &warning, Some(theme::WARN));
+                controls::note(ui, &copy, None);
+                if controls::action(ui, &replace, "variants-replace-file") {
+                    st.replace_confirm = Some(d.named.clone());
                 }
-                ui.set_item_tooltip(format!("Overwrite {} with this variant", d.named.display()));
+                ui.set_item_tooltip(format!("Asks first: overwrites {} with this variant", d.named.display()));
             }
             None => controls::readout(ui, &format!("Saves to {}", file_of(d.saves_to())), None),
         },
@@ -1950,13 +2038,9 @@ pub fn variants_inspector(ui: &Ui, app: &mut App, st: &mut GameSetupUi, actions:
         Some(file) => ui.text_disabled(&format!("Give it to an entry of {file}")),
         None => ui.text_disabled("Give it to an entry of the open playlist file"),
     }
-    let target = picked.and_then(|(p, n)| {
-        let (_, title, list) = entries.iter().find(|(hp, _, _)| *hp == p)?;
-        let (_, label, _) = list.iter().find(|(en, _, _)| *en == n)?;
-        Some(match &playlist_file {
-            Some(file) => format!("{title}, {label} \u{b7} {file}"),
-            None => format!("{title}, {label}"),
-        })
+    let target = target_label.map(|label| match &playlist_file {
+        Some(file) => format!("{label} \u{b7} {file}"),
+        None => label,
     });
     let none_open = entries.is_empty();
     let clicked = {
@@ -1979,6 +2063,42 @@ pub fn variants_inspector(ui: &Ui, app: &mut App, st: &mut GameSetupUi, actions:
         && let Some((p, n)) = picked
     {
         send(actions, SetupAction::UseVariant { playlist: p, entry: n });
+    }
+}
+
+const VARIANT_OVERWRITE_POPUP: &str = "Replace a saved variant###variants-overwrite";
+
+/// The confirmation **Replace <file>...** asks before it overwrites a
+/// different variant's file: the exact file, and the one way to do it.
+/// Closing it is Cancel.
+fn variant_overwrite_dialog(ui: &Ui, st: &mut GameSetupUi, actions: &mut Vec<Action>) {
+    let mut want = st.replace_confirm.is_some();
+    if !want && !ui.is_popup_open(VARIANT_OVERWRITE_POPUP) {
+        return;
+    }
+    let file = st.replace_confirm.clone().unwrap_or_default();
+    let mut answer = None;
+    controls::dialog(ui, VARIANT_OVERWRITE_POPUP, &mut want, [380.0, 150.0], [560.0, 280.0], || {
+        ui.text_wrapped(format!("Overwrite {}?", file.display()));
+        ui.text_wrapped("The variant saved there is replaced by this one; it cannot be brought back.");
+        ui.spacing();
+        controls::action_group(ui, |row| {
+            if row.button("Replace###variants-overwrite-yes", ButtonKind::Danger) {
+                answer = Some(true);
+            }
+            if row.button("Cancel###variants-overwrite-no", ButtonKind::Secondary) {
+                answer = Some(false);
+            }
+        });
+        answer.is_some()
+    });
+    if answer == Some(true) {
+        send(actions, SetupAction::ReplaceVariant);
+        st.variant_files = None;
+        st.type_variants = None;
+    }
+    if answer.is_some() || !want {
+        st.replace_confirm = None;
     }
 }
 
