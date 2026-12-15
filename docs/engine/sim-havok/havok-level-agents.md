@@ -1,7 +1,7 @@
 # The Havok level-mesh agents
 
-Status: Partly built. The three reversed process calls and the child-list update `0x002e96a0` are typed entries. The BV-tree agent `0x002ea410` and the sphere welding agent `0x002fb150` are lifted.
-Code: `crates/engine/engine/src/havok_level_agents/` (`reversed.rs`, `children.rs`), `crates/engine/sim-bridge/src/sim_physics.rs` (`install_level_agents`). Tests: the unit tests in `reversed.rs` and `children/tests.rs`.
+Status: Partly built. The three reversed process calls, the child-list update `0x002e96a0` and the BV-tree agent `0x002ea410` are typed entries, and the pair pass runs the BV-tree agent inline. The sphere welding agent `0x002fb150` is lifted.
+Code: `crates/engine/engine/src/havok_level_agents/` (`reversed.rs`, `children.rs`, `tree.rs`), `crates/engine/engine/src/havok_passes/collide.rs` (`Work::TreeChildren`), `crates/engine/sim-bridge/src/sim_physics.rs` (`install_level_agents`). Tests: the unit tests in `reversed.rs`, `children/tests.rs`, `tree.rs` and `havok_passes/collide.rs`.
 Always installed: the physics entries have no switch.
 
 A level-mesh agent pairs a body with a shape that holds many children:
@@ -57,6 +57,26 @@ the memory system's included (`[0x00480118]`: `vt[+0x10]` allocate,
 `vt[+0x14]` free, `vt[+0x24]` and `vt[+0x28]` the LIFO's), is a guest
 call.
 
+### The BV-tree agent
+
+`0x002ea410` (thiscall on the agent, `(A, B, input, collector)`,
+`ret 0x10`), `engine::havok_level_agents::tree::entry`:
+
+| # | Retail | Here |
+|---|---|---|
+| 1 | a timer record `0x00412ac8` while the stream `[0x00480154]` is below `[0x00480158]` | `marker` |
+| 2 | the child-list update `0x002e96a0(A, B, input, 0x002e90f0)` | `children::update` |
+| 3 | the child array and its end read once; a timer record `0x00412ab8`; the container `[[B] + 0xc]` | the same reads |
+| 4 | each child: `container->vt[+0x34](key, buffer)`, then `child->vt[+0x10](A, {shape, key, [B + 8], B}, input, collector)` | guest calls |
+| 5 | a timer record `0x004129fc` | `marker` |
+
+The island pair pass runs the same steps inside its dispatch
+(`havok_passes::collide`, `Work::TreeChildren`): the update is a guest
+call its own entry answers, the shape call's eax comes back through
+`Dispatch::complete`, and each child agent is dispatched as the pass
+dispatches any agent, so a convex or sphere child runs in Rust
+([havok-collide.md](havok-collide.md#the-pair-passes)).
+
 ## Interfaces
 
 | Point | Address | Entry |
@@ -65,8 +85,9 @@ call.
 | `HAVOK_WELD_REVERSED` | `0x002faa60` | `reversed::weld_entry` |
 | `HAVOK_SPHERE_WELD_REVERSED` | `0x002fb910` | `reversed::sphere_weld_entry` |
 | `HAVOK_TREE_CHILDREN` | `0x002e96a0` | `children::entry` |
+| `HAVOK_TREE_PROCESS` | `0x002ea410` | `tree::entry` |
 
-Guest calls kept in the lift: `0x002ea410`, `0x002fa2f0`, `0x002fb150`.
+Guest calls kept in the lift: `0x002fa2f0`, `0x002fb150`.
 The vtables are listed in [havok-step.md](havok-step.md), "Collision agents".
 
 ## Rules and limits
@@ -79,6 +100,8 @@ The vtables are listed in [havok-step.md](havok-step.md), "Collision agents".
   collidable and the arrays, and the same values in them.
 - The x87 tolerance runs under the game's control word `0x027f`; a
   fault the helper reports is a gap, answered in host binary64.
+- The timer stream on is a gap: its records carry `rdtsc`, which has no
+  port, so none is written.
 - A transform `0x002da4d0` cannot read (unmapped or not 16-aligned) is
   a fault, as `movaps` would raise.
 
@@ -89,8 +112,8 @@ The vtables are listed in [havok-step.md](havok-step.md), "Collision agents".
 
 ## Not verified
 
-- No differential test runs the reversed entries or the child-list
-  update against the lifted bodies: only the unit tests check them,
+- No differential test runs the reversed entries, the child-list
+  update or the BV-tree agent against the lifted bodies: only the unit tests check them,
   over scripted virtuals.
 
 ## Related

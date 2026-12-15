@@ -213,6 +213,7 @@ fn install_level_agents(b: &mut Builder) {
         (&points::HAVOK_WELD_REVERSED, reversed::weld_entry),
         (&points::HAVOK_SPHERE_WELD_REVERSED, reversed::sphere_weld_entry),
         (&points::HAVOK_TREE_CHILDREN, agents::children::entry),
+        (&points::HAVOK_TREE_PROCESS, agents::tree::entry),
     ] {
         b.raw().implement_async(point, PHYSICS, entry).replaces_guest();
     }
@@ -481,7 +482,7 @@ mod tests {
         assert!(rebuild.replaces_guest() && rebuild.continuation_sites().0.is_empty());
         // The level-mesh agents are typed entries with no lifted body to
         // fall back to.
-        for point in [&points::HAVOK_TREE_REVERSED, &points::HAVOK_WELD_REVERSED, &points::HAVOK_SPHERE_WELD_REVERSED, &points::HAVOK_TREE_CHILDREN] {
+        for point in [&points::HAVOK_TREE_REVERSED, &points::HAVOK_WELD_REVERSED, &points::HAVOK_SPHERE_WELD_REVERSED, &points::HAVOK_TREE_CHILDREN, &points::HAVOK_TREE_PROCESS] {
             let hook = plan.chains[&point.base].implement.as_ref().unwrap();
             assert_eq!(hook.label, PHYSICS, "{:?}", point.name);
             assert!(hook.replaces_guest() && hook.continuation_sites().0.is_empty(), "{:?}", point.name);
