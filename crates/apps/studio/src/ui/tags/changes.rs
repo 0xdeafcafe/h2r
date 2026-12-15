@@ -272,6 +272,7 @@ pub fn body(ui: &Ui, app: &mut App, cache: &mut Cache, view: &mut View, id: TagI
     let mut go = None;
     if view.all {
         let mut tags: Vec<TagId> = rows.iter().map(|r| r.addr.tag).collect();
+        tags.sort();
         tags.dedup();
         for t in tags {
             let _id = ui.push_id(t.0 as i32);
