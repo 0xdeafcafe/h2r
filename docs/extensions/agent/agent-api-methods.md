@@ -179,7 +179,7 @@ connection to hold `session.claim`.
 | `maps.load`, `maps.test.list`, `create`, `load`, `remove` | act, read, act, act, act | [Test maps](agent-api-checks.md#test-maps) |
 | `maps.list`, `maps.rescan` | read, act | [The map list](../game/map-select.md#the-map-list-over-the-agent-api) |
 | `packages.list` | read | [Content packages](agent-api-checks.md#content-packages) |
-| `store.status` | read | [The tag store](agent-api-checks.md#the-tag-store) |
+| `store.status`, `store.imports` | read | [The tag store](agent-api-checks.md#the-tag-store) |
 
 A new method gets a row here and a section for its domain. The names
 live in `crates/extensions/agent-proto/src` (`method::ALL`, `hot::method::ALL`,

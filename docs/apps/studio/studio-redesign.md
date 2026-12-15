@@ -1235,6 +1235,11 @@ describes.
   that unit. A failed unit records whether it left output (`had_output`).
   If that output disappears, prepare retries the unit. A failure that
   left no output waits for a changed key or `--force`.
+- **Deferred.** A converter may leave a unit it is to convert for a later
+  run (`Converter::defers`): the unit is listed in `Converted::deferred`,
+  is neither converted nor counted in `to_convert`, and its stamp line is
+  left as it was, so it is still stale. The Halo 3 converter defers its
+  stale campaign levels at the start of `h2 play`, `run` and `serve`.
 - **No disc.** A converter that finds no input gives its reason. With
   nothing converted before (no stamp entry, and `Converter::kept` false:
   no output of the converter's own command), the stamp records the
@@ -1247,8 +1252,10 @@ describes.
   `h2 play`, `h2 run` and `h2 serve` call `package_prepare::before_boot`
   before they boot, which runs `import_cmd::at_start` ([h2 import](../cli/import.md#at-start)):
   each source the disc folder holds that `workspace::pending` finds stale
-  (a converter version bump included) converts, one line per source, and
-  nothing converts while the game draws; it never stops the boot. `--no-import` or `H2_IMPORT=0` skips it. `--no-halo1`, `--no-mappack`, `H2_HALO1` and
+  (a converter version bump included) converts, one line per source; it
+  never stops the boot. The stale Halo 3 campaign levels are the exception:
+  they convert after boot in a background child while the game draws
+  ([Halo 3, After boot](../../games/h3/import.md#after-boot)). `--no-import` or `H2_IMPORT=0` skips it. `--no-halo1`, `--no-mappack`, `H2_HALO1` and
   `H2_MAPPACK` leave that converter out of the run, and its stamp as it
   was. `h2 package prepare [--disc] [--data] [--force] [--no-halo1]
   [--no-mappack]` runs it alone and prints what is off and what failed;

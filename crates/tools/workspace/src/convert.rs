@@ -15,6 +15,10 @@
 //!   whose output is gone is converted again on its own. This includes a
 //!   partial output that disappeared after an error. A failure that made
 //!   nothing waits for a changed key or a forced run.
+//! - A converter may leave a unit that is to convert for a later run
+//!   ([`Converter::defers`]: the Halo 3 import before boot leaves its stale
+//!   campaign levels, docs/games/h3/import.md, "Prepare"). The unit is
+//!   listed in [`Converted::deferred`] and its stamp line is not touched.
 //! - With no input (no disc) and nothing converted before, the package is
 //!   off with the converter's reason: the stamp's `off` line, which
 //!   [`crate::GameSet::read`] reads ([`inputs_off`]). Outputs converted
@@ -135,6 +139,12 @@ pub trait Converter {
     /// The units `input` gives under `spec`'s settings, in order. A setting
     /// it does not know is an error.
     fn units(&self, input: &Input, spec: &ConvertSpec) -> Result<Vec<Unit>, String>;
+    /// Whether this run leaves `unit`, which is to convert, for a later run
+    /// ([`Converted::deferred`]): it is not converted and its stamp line is
+    /// left as it was, so it is still to convert next time. None by default.
+    fn defers(&self, _unit: &Unit) -> bool {
+        false
+    }
     /// Convert `todo`, calling `done` with each unit's name and outcome as
     /// it finishes. A unit it never calls `done` for is left for the next
     /// run. Every line the converter has for the person goes through `say`
@@ -334,6 +344,9 @@ pub struct Converted {
     pub not_retried: usize,
     /// Units a dry run ([`pending`]) found to convert, and did not.
     pub to_convert: usize,
+    /// Units to convert that the converter left for a later run
+    /// ([`Converter::defers`]): in neither `ran` nor `to_convert`.
+    pub deferred: Vec<Ran>,
     pub off: Vec<InputOff>,
     pub failed: Vec<ConvertFailed>,
     pub skipped: Vec<Skipped>,
@@ -505,6 +518,13 @@ fn convert_item(
                 out.held += 1;
             } else if st.failed.get(&u.name).is_some_and(|f| f.key == *key && (!f.had_output || made)) {
                 out.not_retried += 1;
+            } else if conv.defers(u) {
+                // Left for a later run: its stamp line stays as it is.
+                out.deferred.push(Ran {
+                    package: id.to_owned(),
+                    item: index,
+                    unit: u.name.clone(),
+                });
             } else {
                 st.done.remove(&u.name);
                 st.failed.remove(&u.name);

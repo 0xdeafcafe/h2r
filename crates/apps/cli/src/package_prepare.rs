@@ -24,7 +24,7 @@ use ark_install::prepare::{Opts, prepare, summary};
 
 static HELP: Help = Help {
     name: "h2 package prepare",
-    usage: &["h2 package prepare [--disc <PATH>] [--data <PATH>] [--force] [--no-halo1] [--no-halo3] [--no-mappack]"],
+    usage: &["h2 package prepare [--disc <PATH>] [--data <PATH>] [--force] [--no-halo1] [--no-halo3] [--no-mappack] [--level <STEM>]..."],
     summary: "Run the convert items of the game's packages: the Halo 1, Halo 3 and Map Pack imports.",
     commands: &[],
     options: &[
@@ -34,6 +34,7 @@ static HELP: Help = Help {
         ("--no-halo1", "skip the Halo 1 import (or set H2_HALO1=0)"),
         ("--no-halo3", "skip the Halo 3 import (or set H2_HALO3=0)"),
         ("--no-mappack", "skip the Map Pack install (or set H2_MAPPACK=0)"),
+        ("--level <STEM>", "convert only this stale Halo 3 level, holding the store's later lock (the child the game's after-boot conversion runs); repeatable"),
     ],
     sections: &[(
         "NOTES",
@@ -42,7 +43,7 @@ static HELP: Help = Help {
             ("Halo 1", "needs the Halo 1 disc beside the game disc and Halo 2 extracted"),
             ("Halo 3", "needs halo3.iso beside the game disc"),
             ("Map Pack", "needs the Map Pack disc beside the game disc"),
-            ("play, run, serve", "do this before they boot"),
+            ("play, run, serve", "do this before they boot, except stale Halo 3 campaign levels, which convert after boot (H2_IMPORT_WAIT=1 converts them first)"),
         ],
     )],
     examples: &["h2 package prepare", "h2 package prepare --disc disc/halo2.iso --no-halo3", "h2 package prepare --force"],
@@ -62,7 +63,8 @@ pub fn before_boot(
     no_import: bool,
 ) {
     let enable = crate::import_cmd::Enable::from_flags(no_halo1, no_halo3, no_mappack);
-    crate::import_cmd::at_start(disc, data, enable, no_import);
+    let later = crate::import_cmd::at_start(disc, data, enable, no_import);
+    crate::import_later::start(disc, data, later);
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -73,6 +75,7 @@ struct Args {
     no_halo1: bool,
     no_halo3: bool,
     no_mappack: bool,
+    levels: Vec<String>,
 }
 
 fn parse(args: &[String]) -> Result<Args> {
@@ -92,6 +95,12 @@ fn parse(args: &[String]) -> Result<Args> {
             "--no-halo1" => out.no_halo1 = true,
             "--no-halo3" => out.no_halo3 = true,
             "--no-mappack" => out.no_mappack = true,
+            "--level" => out.levels.push(
+                it.next()
+                    .filter(|v| !v.starts_with("--"))
+                    .ok_or_else(|| HELP.error("--level needs a level stem"))?
+                    .to_ascii_lowercase(),
+            ),
             other => return Err(HELP.unknown(other)),
         }
     }
@@ -109,6 +118,9 @@ pub fn run(args: Vec<String>) -> Result<()> {
         .or_else(|| std::env::var_os("H2_DISC").map(PathBuf::from))
         .unwrap_or_else(|| crate::repo_root().join("disc").join("halo2.iso"));
     let data = a.data.unwrap_or_else(content::store::default_data_root);
+    if !a.levels.is_empty() {
+        return crate::import_cmd::levels_later(&disc, &data, &a.levels);
+    }
     let o = Opts {
         force: a.force,
         halo1: crate::h1_import::auto_enabled(a.no_halo1),
@@ -120,6 +132,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
         // import` converted, or is off and says why.
         halo2_vista: true,
         halo2_vista_dir: None,
+        halo3_defer: crate::h3_store_import::package::Defer::Nothing,
     };
     // The store first: the one place a stale store extracts besides
     // `h2 build`.
@@ -162,5 +175,8 @@ mod tests {
         assert!(!b.no_halo3);
         assert!(parse(&words(&["--data"])).unwrap_err().to_string().contains("--data"));
         assert!(parse(&words(&["--what"])).unwrap_err().to_string().contains("--what"));
+        let l = parse(&words(&["--level", "010_Jungle", "--level", "020_base"])).unwrap();
+        assert_eq!(l.levels, ["010_jungle", "020_base"]);
+        assert!(parse(&words(&["--level"])).unwrap_err().to_string().contains("--level"));
     }
 }
