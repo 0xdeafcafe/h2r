@@ -8,9 +8,9 @@
 //! |---|---|---|---|---|
 //! | `bc470` (`OBJECT_PRE_UPDATE`) | stack: object; `ebx`, `edx` reach `bba20`, `a9570`; `ret 4` | `al` (all of `eax` retail's) | `pre` | `bba20`, `a9570`, `1cd4e0`, `108c60`, `d5de0`, `be8e0`, `1ced00`; itself as Rust for the children |
 //! | `bc820` (`OBJECT_POST_UPDATE`) | stack: object; `ret 4` | `be1d0`'s `eax` | `post` | `bc5e0`, `bd090`, `1d3920`, `bdef0`, `bef30`, `be1d0`; `108cd0` and itself as Rust |
-//! | `108cd0` (`OBJECT_TYPE_POST_UPDATE`) | `edi` object; `ret` | the terminating entry's address | `type_post_update` | slot `+44` |
-//! | `109050` (`OBJECT_TYPE_POSE`) | `ebx` object; stack: s0, s1, s2; `ret c` | the terminating entry's address | `type_pose` | slot `+6c` |
-//! | `1090d0` (`OBJECT_TYPE_AFTER_ROOT`) | `ebx` object; stack: matrix; `ret 4` | the terminating entry's address | `type_after_root` | slot `+70` |
+//! | `108cd0` (`OBJECT_TYPE_POST_UPDATE`) | `edi` object; `ret` | the terminating entry's address | `type_post_update` | slot `+44`; `118b80` (creature) as Rust through `CreatureCalls::nested` |
+//! | `109050` (`OBJECT_TYPE_POSE`) | `ebx` object; stack: s0, s1, s2; `ret c` | the terminating entry's address | `type_pose` | slot `+6c`; `f0f50`, `107000` as Rust |
+//! | `1090d0` (`OBJECT_TYPE_AFTER_ROOT`) | `ebx` object; stack: matrix; `ret 4` | the terminating entry's address | `type_after_root` | slot `+70`; `10a390` as Rust (`142a60` through `sim_anim::skeleton::compose`) |
 //!
 //! Callers left: the typed walks (`sim_walks`) call `bc470` and `bc820` as
 //! guest calls; `bd090` (the `sim_objects::pose` body) calls `1090d0`; the
@@ -22,13 +22,22 @@
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, GuestCall, Regs, Ret};
 use guest_layout::points;
 use hooks::Builder;
+use sim_anim::skeleton::compose;
+use sim_core::det::Fp;
+use sim_core::math::NodeMatrix;
+use sim_objects::creature;
 use sim_objects::object_update::{self, UpdateHost};
 
 use crate::callouts::call;
+use crate::sim_creature::CreatureCalls;
 use crate::typed_entries::TypedEntries;
 
 #[cfg(test)]
 mod tests;
+
+/// The guest's MXCSR under which `142a60` runs for the scenery after-root
+/// (default rounding, exceptions masked), as `sim_poses_crate`'s.
+const MXCSR: u32 = 0x1f80;
 
 /// The label of the entries.
 pub const LABEL: &str = "object updates and type dispatchers: typed";
@@ -46,8 +55,14 @@ pub const REPLACED: [&points::Point; 5] = [
 /// indirect, through the descriptors).
 pub const GUEST_CALLS: &[u32] = &object_update::GUEST_CALLS;
 
-/// This module's row in the typed entry registry (`crate::typed_entries`).
-pub const TYPED: TypedEntries = TypedEntries { entries: &[(LABEL, &REPLACED)], calls: &[GUEST_CALLS], install };
+/// This module's row in the typed entry registry (`crate::typed_entries`);
+/// the slot kernels the dispatchers run as Rust make the pose slots' and
+/// the creature's guest calls.
+pub const TYPED: TypedEntries = TypedEntries {
+    entries: &[(LABEL, &REPLACED)],
+    calls: &[GUEST_CALLS, crate::sim_poses_crate::GUEST_CALLS, crate::sim_creature::CALLS],
+    install,
+};
 
 /// Guest memory over the entry's context; each guest call is made with
 /// `ESP` at the kernel's `low`, so the bytes retail pushed lie above the
@@ -75,6 +90,28 @@ impl UpdateHost for Host {
     async fn call(&mut self, what: &'static str, low: u32, c: GuestCall) -> Regs {
         let reserve = self.cx.entry().esp.wrapping_sub(low);
         call(&self.cx, what, c.reserve(reserve)).await
+    }
+    fn compose(&mut self, parent: u32, matrix: u32) {
+        let a = self.matrix_at(parent);
+        let b = self.matrix_at(matrix);
+        let (out, _) = compose(&mut Fp::guest(MXCSR), &a, &b);
+        self.cx
+            .write(|m| m.write(matrix, &out.to_bytes()))
+            .unwrap_or_else(|e| panic!("object update: the matrix at {matrix:#x}: {e:?}"));
+    }
+    async fn creature_post_update(&mut self, entry: u32, object: u32) {
+        let mut host = CreatureCalls::nested(self.cx.clone(), entry, creature::POST_FRAME);
+        creature::post_update(&mut host, object).await;
+    }
+}
+
+impl Host {
+    fn matrix_at(&self, at: u32) -> NodeMatrix {
+        let mut bytes = [0u8; 0x34];
+        self.cx
+            .read(|m| m.read(at, &mut bytes))
+            .unwrap_or_else(|e| panic!("object update: the matrix at {at:#x}: {e:?}"));
+        NodeMatrix::from_bytes(&bytes)
     }
 }
 

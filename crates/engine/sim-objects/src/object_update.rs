@@ -11,7 +11,11 @@
 //! less the bytes retail pushed (its frame). The two updates recurse into
 //! the children (body `+10`, then each child's next sibling `+c`) as Rust,
 //! at the child's retail `E`; `bc820` runs `108cd0` as Rust the same way.
-//! A type slot is the indirect call through the level's descriptor.
+//! A type slot is the indirect call through the level's descriptor, or,
+//! where the object's [`Kind`] has a typed kernel for that level's slot
+//! in this crate and the descriptor holds retail's function there, that
+//! kernel run as Rust at the `ESP` retail's call gives the callee
+//! ([`rust_slot`], [`RustSlot`]).
 //!
 //! The caller-saved registers retail passes a callee are tracked in
 //! [`Scratch`]: `eax` always (each callee answers one), `ecx` and `edx`
@@ -22,17 +26,22 @@
 //! |---|---|---|---|
 //! | [`pre`] | `(object: stack 0) -> al`; `ret 4` | `10` | `bba20`, `a9570`, `1cd4e0`, `108c60`, `d5de0`, `be8e0`, `1ced00` |
 //! | [`post`] | `(object: stack 0)`; `ret 4` | `2c` (`30` at `1d3920`) | `bc5e0`, `bd090`, `1d3920`, `bdef0`, `bef30`, `be1d0` |
-//! | [`type_post_update`] | `(object: edi)`; `ret` | `4` | slot `+44 (object)` |
-//! | [`type_pose`] | `(object: ebx, s0, s1, s2)`; `ret c` | `c` | slot `+6c (object, s0, s1, s2)` |
-//! | [`type_after_root`] | `(object: ebx, matrix)`; `ret 4` | `c` | slot `+70 (object, matrix)` |
+//! | [`type_post_update`] | `(object: edi)`; `ret` | `4` | slot `+44 (object)`; as Rust: `118b80` (creature) |
+//! | [`type_pose`] | `(object: ebx, s0, s1, s2)`; `ret c` | `c` | slot `+6c (object, s0, s1, s2)`; as Rust: `f0f50` (vehicle), `107000` (machine, control, light fixture) |
+//! | [`type_after_root`] | `(object: ebx, matrix)`; `ret 4` | `c` | slot `+70 (object, matrix)`; as Rust: `10a390` (scenery) |
 
 use std::future::Future;
 use std::pin::Pin;
 
+use guest_layout::Datum;
 use guest_layout::entry::{GuestCall, Regs};
 use guest_layout::points;
 
+use crate::callout::Callout;
+use crate::damage::guest::GuestMem;
+use crate::kind_state::{Kind, Level};
 use crate::object_walks::DESCRIPTORS;
+use crate::poses_crate::{self, DEVICE_FRAME, SCENERY_FRAME, SlotHost, VEHICLE_FRAME};
 
 /// `bba20 (eax object)`: wake the object's root for the post walk.
 pub const WAKE_FOR_POST: u32 = points::OBJECT_WAKE_FOR_POST.base;
@@ -132,6 +141,175 @@ pub trait UpdateHost: Send {
     /// Calls the guest function `c.target` with `ESP` at `low` before the
     /// call's arguments are pushed; the registers it answers in.
     fn call(&mut self, what: &'static str, low: u32, c: GuestCall) -> impl Future<Output = Regs> + Send;
+
+    /// Sets the two bytes at `at`, low byte first.
+    fn write_u16(&mut self, at: u32, v: u16) {
+        let [lo, hi] = v.to_le_bytes();
+        self.write_u8(at, lo);
+        self.write_u8(at.wrapping_add(1), hi);
+    }
+
+    /// `142a60 (ecx parent, edx matrix; out matrix)` as Rust, for the
+    /// scenery after-root `10a390`: the node matrix at `matrix` composed
+    /// after the one at `parent`, written back over `matrix`.
+    fn compose(&mut self, parent: u32, matrix: u32);
+
+    /// The creature's post update `118b80` (`crate::creature::post_update`)
+    /// as Rust, entered at `entry` (its return address; `object` at
+    /// `entry+4`): its guest calls go below `entry` less its frame
+    /// (`crate::creature::POST_FRAME`).
+    fn creature_post_update(&mut self, entry: u32, object: u32) -> impl Future<Output = ()> + Send;
+}
+
+/// A type slot's function that runs as Rust in the dispatchers: a typed
+/// kernel of this crate, taken only when the descriptor's slot holds its
+/// retail address ([`RustSlot::address`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RustSlot {
+    /// `f0f50`, `vehi` slot `+6c`: [`poses_crate::vehicle_pose`].
+    VehiclePose,
+    /// `107000`, `devi` slot `+6c`: [`poses_crate::device_pose`].
+    DevicePose,
+    /// `10a390`, `scen` slot `+70`: [`poses_crate::scenery_after_root`].
+    SceneryAfterRoot,
+    /// `118b80`, `crea` slot `+44`: `crate::creature::post_update`, through
+    /// [`UpdateHost::creature_post_update`].
+    CreaturePostUpdate,
+}
+
+impl RustSlot {
+    /// The retail function the kernel replaces.
+    pub const fn address(self) -> u32 {
+        match self {
+            RustSlot::VehiclePose => points::VEHICLE_POSE.base,
+            RustSlot::DevicePose => points::DEVICE_POSE.base,
+            RustSlot::SceneryAfterRoot => points::SCENERY_AFTER_ROOT.base,
+            RustSlot::CreaturePostUpdate => points::CREATURE_POST_UPDATE.base,
+        }
+    }
+
+    /// The stack words retail's slot call pushes (the object first).
+    pub const fn args(self) -> u32 {
+        match self {
+            RustSlot::VehiclePose | RustSlot::DevicePose => 4,
+            RustSlot::SceneryAfterRoot => 2,
+            RustSlot::CreaturePostUpdate => 1,
+        }
+    }
+}
+
+/// Retail's type slots in the three dispatchers' offsets (`+44`, `+6c`,
+/// `+70`): the level, the offset, the function, and the kernel that runs
+/// it as Rust (`None`: a guest call, whose function may itself be a typed
+/// entry). A level and offset not listed holds no slot in retail.
+pub const RETAIL_SLOTS: [(Level, u32, u32, Option<RustSlot>); 7] = [
+    (Level::Biped, POST_SLOT, points::BIPED_POST_UPDATE.base, None),
+    (Level::Creature, POST_SLOT, points::CREATURE_POST_UPDATE.base, Some(RustSlot::CreaturePostUpdate)),
+    (Level::Unit, POSE_SLOT, points::SIM_UNIT_POSE.base, None),
+    (Level::Vehicle, POSE_SLOT, points::VEHICLE_POSE.base, Some(RustSlot::VehiclePose)),
+    (Level::Device, POSE_SLOT, points::DEVICE_POSE.base, Some(RustSlot::DevicePose)),
+    (Level::Unit, AFTER_ROOT_SLOT, points::UNIT_AFTER_ROOT.base, None),
+    (Level::Scenery, AFTER_ROOT_SLOT, points::SCENERY_AFTER_ROOT.base, Some(RustSlot::SceneryAfterRoot)),
+];
+
+/// The kernel that runs the slot at `off` of level `n` of the object's
+/// ancestry as Rust: a `match` on the object's kind and that level, then
+/// the slot's address held to the kernel's retail one, so a descriptor a
+/// mod changed reaches its own function as a guest call. `None` for a type
+/// byte past the table.
+pub fn rust_slot(kind: Option<Kind>, n: u32, off: u32, slot: u32) -> Option<RustSlot> {
+    let kind = kind?;
+    let rust = match (kind, kind.level(n)?, off) {
+        (Kind::Creature, Level::Creature, POST_SLOT) => RustSlot::CreaturePostUpdate,
+        (Kind::Vehicle, Level::Vehicle, POSE_SLOT) => RustSlot::VehiclePose,
+        (Kind::Machine | Kind::Control | Kind::LightFixture, Level::Device, POSE_SLOT) => RustSlot::DevicePose,
+        (Kind::Scenery, Level::Scenery, AFTER_ROOT_SLOT) => RustSlot::SceneryAfterRoot,
+        // Biped, vehicle (`unit` levels), weapon, equipment, garbage,
+        // projectile, sound scenery, crate: every slot a guest call.
+        _ => return None,
+    };
+    (slot == rust.address()).then_some(rust)
+}
+
+/// Guest memory and guest calls for a slot kernel run as Rust: each call
+/// goes below `low` (the kernel's entry less its frame), through the
+/// dispatcher's host.
+struct SlotCalls<'a, H> {
+    h: &'a mut H,
+    low: u32,
+}
+
+impl<H: UpdateHost> GuestMem for SlotCalls<'_, H> {
+    fn read_u8(&self, at: u32) -> u8 {
+        self.h.read_u8(at)
+    }
+    fn read_u16(&self, at: u32) -> u16 {
+        self.h.read_u16(at)
+    }
+    fn read_u32(&self, at: u32) -> u32 {
+        self.h.read_u32(at)
+    }
+    fn write_u8(&mut self, at: u32, v: u8) {
+        self.h.write_u8(at, v)
+    }
+    fn write_u16(&mut self, at: u32, v: u16) {
+        self.h.write_u16(at, v)
+    }
+    fn write_u32(&mut self, at: u32, v: u32) {
+        self.h.write_u32(at, v)
+    }
+    fn header(&self, h: Datum) -> u32 {
+        let data = self.h.read_u32(self.h.read_u32(points::OBJECTS.base).wrapping_add(DATA));
+        data.wrapping_add((h.raw() & 0xffff).wrapping_mul(HEADER_BYTES))
+    }
+    fn definition(&self, tag: u32) -> u32 {
+        self.h.read_u32(self.h.read_u32(points::TAG_ENTRIES.base).wrapping_add((tag & 0xffff) << 4).wrapping_add(8))
+    }
+    fn info(&mut self, h: Datum) -> u32 {
+        logging::gap!(0, "type dispatcher: no slot kernel here asks d5b60 (object {:#x})", h.raw())
+    }
+    fn enter(&mut self, lowest: u32) {
+        self.low = self.low.min(lowest);
+    }
+}
+
+impl<H: UpdateHost> Callout for SlotCalls<'_, H> {
+    async fn call(&mut self, what: &'static str, c: GuestCall) -> Regs {
+        self.h.call(what, self.low, c).await
+    }
+}
+
+impl<H: UpdateHost> SlotHost for SlotCalls<'_, H> {
+    fn compose(&mut self, parent: u32, matrix: u32) {
+        self.h.compose(parent, matrix)
+    }
+}
+
+/// Runs `rust` as retail's slot call would enter it: `ESP` at `entry`
+/// (`low` less the pushed arguments and the return address), the
+/// arguments (`object`, then `rest`) at `entry+4` as retail pushed them.
+/// The return address word is not written; no kernel reads it.
+async fn run_slot<H: UpdateHost>(h: &mut H, rust: RustSlot, low: u32, object: u32, rest: [u32; 3]) {
+    let entry = low.wrapping_sub(4 * (rust.args() + 1));
+    h.write_u32(entry.wrapping_add(4), object);
+    for (i, &v) in rest.iter().take(rust.args() as usize - 1).enumerate() {
+        h.write_u32(entry.wrapping_add(8 + 4 * i as u32), v);
+    }
+    match rust {
+        RustSlot::VehiclePose => {
+            let mut s = SlotCalls { h, low: entry.wrapping_sub(VEHICLE_FRAME) };
+            poses_crate::vehicle_pose(&mut s, entry, object, rest).await;
+        }
+        RustSlot::DevicePose => {
+            let mut s = SlotCalls { h, low: entry.wrapping_sub(DEVICE_FRAME) };
+            poses_crate::device_pose(&mut s, entry, object, rest).await;
+        }
+        RustSlot::SceneryAfterRoot => {
+            let mut s = SlotCalls { h, low: entry.wrapping_sub(SCENERY_FRAME) };
+            poses_crate::scenery_after_root(&mut s, object, rest[0]).await;
+        }
+        RustSlot::CreaturePostUpdate => h.creature_post_update(entry, object).await,
+    }
 }
 
 /// The caller-saved registers as retail holds them; `None` is a register
@@ -394,32 +572,41 @@ async fn component_nodes<H: UpdateHost>(h: &mut H, esp: u32, body: u32, record: 
 }
 
 /// The descriptor of `object`'s type (`[468630 + 4 * (i8) body[+aa]]`),
-/// and the objects' data pointer the lookup leaves in `edx`.
-fn descriptor<H: UpdateHost>(h: &H, object: u32) -> (u32, u32) {
+/// the objects' data pointer the lookup leaves in `edx`, and the type as a
+/// [`Kind`] (`None` past the table, which retail indexes all the same).
+fn descriptor<H: UpdateHost>(h: &H, object: u32) -> (u32, u32, Option<Kind>) {
     let data = h.read_u32(h.read_u32(points::OBJECTS.base).wrapping_add(DATA));
     let body = h.read_u32(data.wrapping_add((object & 0xffff).wrapping_mul(HEADER_BYTES)).wrapping_add(HEADER_BODY));
-    let kind = h.read_u8(body.wrapping_add(BODY_KIND)) as i8 as i32 as u32;
-    (h.read_u32(DESCRIPTORS.wrapping_add(kind.wrapping_mul(4))), data)
+    let byte = h.read_u8(body.wrapping_add(BODY_KIND));
+    let kind = byte as i8 as i32 as u32;
+    (h.read_u32(DESCRIPTORS.wrapping_add(kind.wrapping_mul(4))), data, Kind::from_type(byte))
 }
 
 /// `108cd0 (object: edi)`; `ret`, entered at `esp` with the caller's
 /// `ebx`: slot `+44` of each level, called `(object)` with `ecx` the level,
-/// `esi` the address of its entry. `eax` at return is the address of the
-/// list's terminating entry, `ecx` 0.
+/// `esi` the address of its entry, or run as Rust ([`rust_slot`]). `eax`
+/// at return is the address of the list's terminating entry, `ecx` 0.
 pub async fn type_post_update<H: UpdateHost>(h: &mut H, esp: u32, ebx: u32, object: u32) -> Scratch {
-    let (desc, data) = descriptor(h, object);
+    let (desc, data, kind) = descriptor(h, object);
     let mut at = desc.wrapping_add(ANCESTRY);
     let mut level = h.read_u32(at);
     let mut edx = Some(data);
     let low = esp.wrapping_sub(TYPE_POST_FRAME);
+    let mut n = 0u32;
     while level != 0 {
         let slot = h.read_u32(level.wrapping_add(POST_SLOT));
         if slot != 0 {
-            let s = Scratch { eax: slot, ecx: Some(level), edx };
-            let c = s.on(GuestCall::new(slot)).ebx(ebx).esi(at).edi(object).args([object]);
-            h.call("object type post update slot", low, c).await;
+            if let Some(rust) = rust_slot(kind, n, POST_SLOT, slot) {
+                run_slot(&mut *h, rust, low, object, [0; 3]).await;
+            } else {
+                let s = Scratch { eax: slot, ecx: Some(level), edx };
+                let c = s.on(GuestCall::new(slot)).ebx(ebx).esi(at).edi(object).args([object]);
+                h.call("object type post update slot", low, c).await;
+            }
+            // Either way the callee's `edx` is the CPU's now.
             edx = None;
         }
+        n = n.wrapping_add(1);
         level = h.read_u32(at.wrapping_add(4));
         at = at.wrapping_add(4);
     }
@@ -435,10 +622,11 @@ fn level_at(desc: u32, n: u32) -> (u32, u32) {
 /// `109050 (object: ebx, s0, s1, s2)`; `ret c`, entered at `esp`: slot
 /// `+6c` of each level, called `(object, s0, s1, s2)` with `ecx` `s0` and
 /// `edx` `s1` (read from the argument slots before each call), `esi` the
-/// descriptor and `edi` the level's number. `eax` at return is the address
-/// of the list's terminating entry.
+/// descriptor and `edi` the level's number, or run as Rust
+/// ([`rust_slot`]). `eax` at return is the address of the list's
+/// terminating entry.
 pub async fn type_pose<H: UpdateHost>(h: &mut H, esp: u32, object: u32) -> Scratch {
-    let (desc, data) = descriptor(h, object);
+    let (desc, data, kind) = descriptor(h, object);
     let s2 = h.read_u32(esp.wrapping_add(0xc));
     let low = esp.wrapping_sub(DISPATCH_FRAME);
     let (mut at, mut edx) = (desc.wrapping_add(ANCESTRY), data);
@@ -449,8 +637,12 @@ pub async fn type_pose<H: UpdateHost>(h: &mut H, esp: u32, object: u32) -> Scrat
         if slot != 0 {
             let s1 = h.read_u32(esp.wrapping_add(8));
             let s0 = h.read_u32(esp.wrapping_add(4));
-            let c = GuestCall::new(slot).eax(slot).ecx(s0).edx(s1).ebx(object).esi(desc).edi(n).args([object, s0, s1, s2]);
-            h.call("object type pose slot", low, c).await;
+            if let Some(rust) = rust_slot(kind, n, POSE_SLOT, slot) {
+                run_slot(&mut *h, rust, low, object, [s0, s1, s2]).await;
+            } else {
+                let c = GuestCall::new(slot).eax(slot).ecx(s0).edx(s1).ebx(object).esi(desc).edi(n).args([object, s0, s1, s2]);
+                h.call("object type pose slot", low, c).await;
+            }
         }
         n = n.wrapping_add(1);
         (at, edx) = level_at(desc, n);
@@ -462,10 +654,10 @@ pub async fn type_pose<H: UpdateHost>(h: &mut H, esp: u32, object: u32) -> Scrat
 /// `1090d0 (object: ebx, matrix)`; `ret 4`, entered at `esp`: slot `+70`
 /// of each level, called `(object, matrix)` with `ecx` the level, `edx`
 /// the objects' data at level 0 and the level's number after, `esi` the
-/// number and `edi` the descriptor. `eax` at return is the address of the
-/// list's terminating entry.
+/// number and `edi` the descriptor, or run as Rust ([`rust_slot`]). `eax`
+/// at return is the address of the list's terminating entry.
 pub async fn type_after_root<H: UpdateHost>(h: &mut H, esp: u32, object: u32) -> Scratch {
-    let (desc, data) = descriptor(h, object);
+    let (desc, data, kind) = descriptor(h, object);
     let matrix = h.read_u32(esp.wrapping_add(4));
     let low = esp.wrapping_sub(DISPATCH_FRAME);
     let (mut at, mut edx) = (desc.wrapping_add(ANCESTRY), data);
@@ -474,8 +666,12 @@ pub async fn type_after_root<H: UpdateHost>(h: &mut H, esp: u32, object: u32) ->
     while level != 0 {
         let slot = h.read_u32(level.wrapping_add(AFTER_ROOT_SLOT));
         if slot != 0 {
-            let c = GuestCall::new(slot).eax(slot).ecx(level).edx(edx).ebx(object).esi(n).edi(desc).args([object, matrix]);
-            h.call("object type after root slot", low, c).await;
+            if let Some(rust) = rust_slot(kind, n, AFTER_ROOT_SLOT, slot) {
+                run_slot(&mut *h, rust, low, object, [matrix, 0, 0]).await;
+            } else {
+                let c = GuestCall::new(slot).eax(slot).ecx(level).edx(edx).ebx(object).esi(n).edi(desc).args([object, matrix]);
+                h.call("object type after root slot", low, c).await;
+            }
         }
         n = n.wrapping_add(1);
         (at, edx) = level_at(desc, n);
