@@ -30,6 +30,8 @@ pub struct HeadAction<'a> {
 pub struct PageHead<'a> {
     /// The type glyph before the title.
     pub glyph: Glyph,
+    /// "" in a docked tool whose dock head already names it: the header
+    /// is then the source line, then the write chip and commands.
     pub title: &'a str,
     /// The item's type, on a chip that leads the path line ("" for none).
     pub kind: &'a str,
@@ -86,9 +88,12 @@ pub fn page_header(ui: &Ui, head: &PageHead<'_>) -> Option<usize> {
         let _title = theme::push_title(ui);
         (ui.calc_text_size(head.glyph.0)[0] + 4.0, ui.calc_text_size(head.title)[0], ui.frame_height())
     };
-    let beside = actions_beside(avail - glyph_w, title_w, actions_w, gap);
+    // With no title (the dock above names the tool) the chip and the
+    // commands take their own row under the source.
+    let titled = !head.title.is_empty();
+    let beside = titled && actions_beside(avail - glyph_w, title_w, actions_w, gap);
     let room = avail - glyph_w - if beside && actions_w > 0.0 { actions_w + gap } else { 0.0 };
-    {
+    if titled {
         let _title = theme::push_title(ui);
         ui.align_text_to_frame_padding();
         theme::type_glyph::lead(ui, head.glyph);

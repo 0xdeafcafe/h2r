@@ -688,6 +688,16 @@ impl TextUi {
         if reveal {
             self.annotations = true;
         }
+        // The page owns its one title, as Fonts does: the bench above it
+        // has no head of its own.
+        controls::page_header(ui, &PageHead {
+            glyph: theme::type_glyph::tag(FourCC(*b"unic")),
+            title: "Strings",
+            kind: "",
+            path: "",
+            write: None,
+            actions: &[],
+        });
         let mut view = usize::from(self.annotations);
         if crate::theme::segmented(ui, "text-view", &["Localized strings", "Map annotations"], &mut view) {
             self.annotations = view == 1;

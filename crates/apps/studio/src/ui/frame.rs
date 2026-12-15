@@ -791,6 +791,8 @@ impl Studio {
             // The VR workspace has its own scene and test toolbar.
             Bench::Link(l) if l.lens == "primary"
                 && matches!(&l.address, Address::Other { kind, rest } if kind == "game" && rest == "vr") => 0.0,
+            // Strings and Fonts own their one title (`controls::page_header`).
+            Bench::Link(l) if matches!(&l.address, Address::Other { kind, .. } if kind == "text" || kind == "font") => 0.0,
             // A tag's head measures itself (`tag_header::height`).
             Bench::Link(l) if tag_head(l) || scenario_head(l) => 1.0,
             // Wide enough, the view picker shares the name row (item 9).
@@ -837,16 +839,6 @@ impl Studio {
             Bench::Empty => {}
             Bench::Level => {}
             Bench::Link(l) => {
-                if matches!(&l.address, Address::Other { kind, .. } if kind == "text") {
-                    let _title = ui.push_font(self.fonts.title);
-                    ui.text("Text");
-                    return;
-                }
-                if matches!(&l.address, Address::Other { kind, .. } if kind == "font") {
-                    let _title = ui.push_font(self.fonts.title);
-                    ui.text("Fonts");
-                    return;
-                }
                 if tag_head(l) {
                     self.tag_head_rows(ui, app, l, actions);
                     return;
@@ -1097,7 +1089,7 @@ impl Studio {
             }
             // A string table is text: the string table of the map.
             (Address::Tag { .. }, "primary") if t == NodeType::TEXT => {
-                let window = pinned(ui.window("Text###bench-text"), r, WindowFlags::empty());
+                let window = pinned(ui.window("Strings###bench-text"), r, WindowFlags::empty());
                 window.build(|| self.text.draw(ui, app, gpu, &mut self.map_list));
             }
             // The structure BSP's World lens is a summary; the form is Fields.
@@ -1172,7 +1164,7 @@ impl Studio {
                 window.build(|| self.article.draw(ui, app, &self.fonts, rest));
             }
             (Address::Other { kind, .. }, _) if kind == "text" => {
-                let window = pinned(ui.window("Text###bench-text"), r, WindowFlags::empty());
+                let window = pinned(ui.window("Strings###bench-text"), r, WindowFlags::empty());
                 window.build(|| self.text.draw(ui, app, gpu, &mut self.map_list));
             }
             (Address::Other { kind, .. }, _) if kind == "font" => {
