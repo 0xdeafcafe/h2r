@@ -1,6 +1,6 @@
 # A Halo 2 Vista map as an Xbox map (`pc-tags::import`)
 
-Status: Partly built. The owner's two Vista multiplayer maps import whole and build as Xbox-layout maps that read back. One loads in the game and reaches gameplay with its HUD, weapons and objects; the level's own geometry does not draw yet ([In the game](#in-the-game)). Shaders no rule fits are approximated, lightmap pages are quantised to their palettes, and tags only Vista's shared map holds are left out.
+Status: Partly built. The owner's two Vista multiplayer maps import whole and build as Xbox-layout maps that read back. Both load in the game, reach gameplay and draw their level; the sky does not draw ([In the game](#in-the-game)). Shaders no rule fits are approximated, lightmap pages are quantised to their palettes, and tags only Vista's shared map holds are left out.
 Code: `crates/formats/pc-tags/src/import.rs` (`VistaImport`, `to_xbox_map`, `to_xbox_map_from`, `to_xbox_map_over_store`, `ImportReport`, `Reached`), `crates/formats/pc-tags/src/import_sounds.rs` (`settle`, `Settled`), `crates/formats/pc-tags/src/import_shaders.rs` (`to_xbox_shader`, `nearest_template`, `How`, `Usual`, `Learned`). `crates/apps/h2-tools/src/cache_import.rs` (`h2 cache import`), `crates/apps/ark-install/src/vista.rs` (the `halo2-vista` converter of `h2 import`). Tests: `crates/formats/pc-tags/src/import_tests.rs`, `crates/formats/pc-tags/src/import_sounds_tests.rs`, `crates/formats/pc-tags/src/import_shaders_tests.rs`.
 Switch: none.
 
@@ -301,23 +301,21 @@ known.
 holding both imported levels, driven with `game.load` and
 `session.when` ([agent-api-host.md](../../extensions/agent/agent-api-host.md#loading-a-level)):
 
-| Step | Multiplayer 1 |
-|---|---|
-| `game.load` resolves the stem | yes, as a multiplayer level |
-| The structure BSP loads as a region | yes |
-| Phase `gameplay`, 90 ticks | yes; no panic, no unmapped read |
-| HUD, first-person weapon, objects | draw; the objects are dark |
-| The level's own geometry | 2 of 183 materials draw: the renderer does not decode a 32-bit lightmap page that has a palette |
-| The one world part that draws | every second triangle is missing |
-| The sky | does not draw |
+| Step | Multiplayer 1 | Multiplayer 2 |
+|---|---|---|
+| `game.load` resolves the stem | yes, as a multiplayer level | yes |
+| The structure BSP loads as a region | yes | yes |
+| Phase `gameplay`, 90 ticks | yes; no panic, no unmapped read | yes |
+| HUD, first-person weapon | draw | draw |
+| The level's own geometry | draws, textured and lightmapped; no material rejected | draws; 274 of 276 materials (2 rejected: "stage 0 bitmap is a linear texture"), 2 parts of one cluster have no opaque program |
+| The sky | does not draw: its shader has no pass the renderer takes | does not draw, the same |
 
 ## Not verified
 
-- Whether the second multiplayer map loads: not tried since its scenario was made to check.
+- How close the quantised lightmaps are to Vista's on screen, the water in play, sounds, and a full match: only frames at a spawn point were looked at.
 - Why a re-slotted `shad` differs from the store's of the same name, and whether it draws the same.
 - Whether a refitted or approximated `shad` renders right on the Xbox engine.
 - Whether a settled own sound plays in the game.
-- Whether the game draws the P8 lightmap pages of an imported map.
 
 ## Related
 

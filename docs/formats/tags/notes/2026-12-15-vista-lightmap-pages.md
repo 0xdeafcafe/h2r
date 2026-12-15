@@ -9,7 +9,9 @@ follows the `ltmp` (Vista: an ordinary tag; Xbox: the BSP region the
 scenario's descriptor names) to its lightmap groups (`+0x80`, `0x68`
 bytes): the palettes (`+0x8`, `0x400` bytes), the bitmap reference
 (`+0x18`) and the cluster and instance render infos (`+0x28`, `+0x48`:
-page `i16`, palette `i8`). For each image of the lightmap `bitm` it reads
+page `i16`, palette `i8`).
+
+For each image of the lightmap `bitm` it reads
 the element (format `+0xc`, flags `+0xe`, levels `+0x14`) and, on Vista,
 inflates LOD 0 and compares every texel with the palette the render infos
 pair the page with. Each texel's nearest entry is the least squared
