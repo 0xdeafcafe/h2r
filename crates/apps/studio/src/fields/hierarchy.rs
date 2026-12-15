@@ -20,16 +20,23 @@ const STEP: &str = " \u{203a} ";
 
 /// The line from the cursor to the right edge, one control high: its
 /// selected fill and accent bar, else a faint fill under the pointer.
-/// Drawn before the line's items, so they sit on it.
+/// Drawn before the line's items, so they sit on it. The hover reaches
+/// down over the item spacing to the next line, so the pointer never falls
+/// between rows, and eases in and out (`theme::motion`).
 pub(super) fn row_backdrop(ui: &Ui, selected: bool) {
     let [x, y] = ui.cursor_screen_pos();
     let max = [x + ui.content_region_avail()[0], y + ui.frame_height()];
-    let hovered = ui.is_window_hovered() && ui.is_mouse_hovering_rect([x, y], max);
+    let reach = [max[0], max[1] + theme::space().item_spacing[1]];
+    let hovered = ui.is_window_hovered() && ui.is_mouse_hovering_rect([x, y], reach);
     if selected {
         fill(ui, [x, y], max, theme::SELECT_PRESS);
         accent_bar(ui, [x, y], max[1]);
-    } else if hovered {
-        fill(ui, [x, y], max, theme::HOVER);
+    } else {
+        let key = ui.get_id("##row-backdrop").raw();
+        if hovered || theme::motion::live(key) {
+            let t = theme::motion::hover_key(ui, key, hovered);
+            fill(ui, [x, y], max, theme::faded(theme::HOVER, t));
+        }
     }
 }
 
