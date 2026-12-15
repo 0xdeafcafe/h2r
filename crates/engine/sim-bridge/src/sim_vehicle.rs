@@ -5,7 +5,9 @@
 //! channels `f0760` and `f06e0` ([`pose`]), and the vehicle physics types
 //! `f1cd0` and `f1f80` with the contact solver `2056e0`
 //! (`sim_objects::vehicle_physics::{f1cd0, f1f80, solve}`, which the
-//! update's kernels also call directly).
+//! update's kernels also call directly). The solver calls the contact
+//! forces kernel `vehicle_physics::forces` directly, so its callees
+//! (`crate::sim_vehicle_forces::GUEST_CALLS`) are this row's too.
 //!
 //! The kernels are `sim_objects::vehicle::{update, gate, reset_contacts}`;
 //! [`VehicleCalls`] is the live host. The object walk runs against the guest
@@ -228,7 +230,6 @@ pub const GUEST_CALLS: &[u32] = &[
     vehicle_physics::f4800::addr::TIMER_TEST,
     vehicle_physics::f4800::addr::FRACTION,
     vehicle_physics::f4800::addr::PRODUCT,
-    vehicle_physics::solve::addr::FORCES,
     vehicle_physics::solve::addr::PRODUCT,
     vehicle_physics::solve::addr::TRANSPOSE,
     vehicle_physics::solve::addr::IMPULSE,
@@ -1310,7 +1311,7 @@ pub const REPLACED: [&points::Point; 8] = [
 /// This module's row in the typed entry registry (`crate::typed_entries`).
 pub const TYPED: crate::typed_entries::TypedEntries = crate::typed_entries::TypedEntries {
     entries: &[(LABEL, &REPLACED)],
-    calls: &[GUEST_CALLS, pose::GUEST_CALLS],
+    calls: &[GUEST_CALLS, pose::GUEST_CALLS, crate::sim_vehicle_forces::GUEST_CALLS],
     install,
 };
 
@@ -1372,6 +1373,8 @@ mod delete_tests;
 mod type_tests;
 #[cfg(test)]
 mod solve_tests;
+#[cfg(test)]
+mod forces_tests;
 
 /// The tick each stepped vehicle last slid on, for the map epoch it slid
 /// in: a slide starts on a tick when the vehicle did not slide on the one

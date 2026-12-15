@@ -14,6 +14,7 @@
 //! not write names itself as a fault.
 
 use super::physics_tests::{Rng, fill, put, putf, regs, world};
+use super::forces_tests::{below_solve, forces_frame};
 use super::solve_tests::{SET, fill_stack, solve_stubs, solve_world};
 use super::*;
 use crate::lifted_diff::{Case, STACK, Stub, check_masked};
@@ -96,6 +97,9 @@ mod f3010_case {
         fill(&mut w, locals, 0x74, &mut rng);
         solve_world(&mut w, &mut rng, SET, true, seed % 4);
         fill_stack(&mut w, &mut rng, locals);
+        // The forces' frame below the solver's (`f3010` enters it at
+        // `ESP - 9c`).
+        forces_frame(&mut w, &mut rng, below_solve(STACK - 0x9c));
         let length = [0.0f32, 1.3, -1.0, 0.0001][seed as usize % 4];
         let mut stubs = vec![
             Stub::new(a::ROOT_VELOCITY, 1, 4, 0),
@@ -172,6 +176,9 @@ mod f4800_case {
         fill(&mut w, locals, 0xd8, &mut rng);
         solve_world(&mut w, &mut rng, SET_F4800, false, seed % 4);
         fill_stack(&mut w, &mut rng, locals);
+        // The forces' frame below the solver's (`f4800` enters it at
+        // `ESP - 100`).
+        forces_frame(&mut w, &mut rng, below_solve(STACK - 0x100));
         let pick = |bit: u32| (seed >> bit) & 1;
         let mut stubs = vec![
             Stub::new(a::TRICK_START, 0, 0, pick(0)),

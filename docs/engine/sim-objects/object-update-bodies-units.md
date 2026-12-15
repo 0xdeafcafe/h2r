@@ -292,12 +292,23 @@ less `0x9c` in `f3010` and `0x100` in `f4800`), so no guest call to the three
 is left. Their guest callees: `f1740`, `f1950` (the engine), `f14f0` (the gear
 power), `f5e00` (the fraction), `f1c80`, `f5ee0` and the CRT `fmod` `373b6a`
 (an x87 call: `sim-objects` has no `fmod` of its own) in both types; `f5bf0`,
-the steering matrix `141e10` and `142a60` in the wheels; the contact forces
-`206090`, the root velocity `ba1d0`, the rigid body's transform virtual
-(`[vtable + 34h]`), `142eb0`, `142b80` and the impulse `b77d0` in the solver.
-`sim_vehicle::solve_tests` checks each against its lifted body under
-`lifted_diff::check_balanced` (the x87 stack and `MXCSR` come back as they
-went in).
+the steering matrix `141e10` and `142a60` in the wheels; the root velocity
+`ba1d0`, the rigid body's transform virtual (`[vtable + 34h]`), `142eb0`,
+`142b80` and the impulse `b77d0` in the solver.
+
+The solver's head, the contact forces `206090`, is a typed kernel as well
+(`sim_objects::vehicle_physics::forces`, split by phase into `antigravity`,
+`friction` and `hold`; typed entry `sim_bridge::sim_vehicle_forces`), entered
+by the solver at the `ESP` retail's call gives it. Its contact setup `207ab0`
+is a Rust leaf. Its guest callees: the root velocity `ba1d0`, the ripple
+noise `17c900`, the anti-gravity probe `182800`, the contact records `1821d0`,
+the rigid body's motion type virtual (`[vtable + 18h]`), the push `1d1010`,
+and the holds: feed `2078f0`, release `2079f0`, lookup `227990`, run `2294a0`
+and end `22a4b0`.
+
+`sim_vehicle::solve_tests` and `sim_vehicle::forces_tests` check each against
+its lifted body under `lifted_diff::check_balanced` (the x87 stack and `MXCSR`
+come back as they went in).
 
 The contact gather `205be0` (`vehicle_gather`), the contact
 effects `f6060`, `f62f0` (`vehicle_effects`) and the contact sound `f6670`

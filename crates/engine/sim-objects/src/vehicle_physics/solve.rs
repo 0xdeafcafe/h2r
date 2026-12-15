@@ -4,8 +4,9 @@
 //! "Slice 10 body"), transcribed from `h2 disasm`.
 //!
 //! `2056e0 (stack: object, buffer, fraction, force, torque)`; `ret 14h`.
-//! The contact forces `206090` fill a force and a torque in the frame; the
-//! force (plus `force`'s vector when it is not null) over the buffer's
+//! The contact forces `206090` ([`super::forces`], called directly at the
+//! `ESP` retail's call gives it) fill a force and a torque in the frame;
+//! the force (plus `force`'s vector when it is not null) over the buffer's
 //! step scale (`+6c`) and the torque (plus `torque`'s) through the rigid
 //! body's rotation (its transform `[vtable + 34h]`, times the buffer's
 //! matrix at `+c`, times its transpose) are added to the root velocities
@@ -14,10 +15,9 @@
 //! velocities on, and the contact mask `+38e` takes one bit per contact.
 //!
 //! Every guest callee stays one [`Callout`] with the registers and stack
-//! arguments retail sets (the names in [`addr`]): the contact forces
-//! `206090` (not ported: `sim_bridge::sim_vehicle_forces`), the root
-//! velocity `ba1d0`, the rigid body's transform (a Havok virtual), the
-//! matrix product `142eb0` and transpose `142b80`, and the impulse `b77d0`.
+//! arguments retail sets (the names in [`addr`]): the root velocity
+//! `ba1d0`, the rigid body's transform (a Havok virtual), the matrix
+//! product `142eb0` and transpose `142b80`, and the impulse `b77d0`.
 //! The frame is retail's (aligned to 16 bytes below the saved `ebp`), so a
 //! callee handed a pointer into it sees what retail wrote there; `a` below
 //! is `ESP` after the three saved registers, and a retail `[esp + x]` there
@@ -41,7 +41,8 @@ use crate::sse::Sse;
 pub mod addr {
     /// The solver itself.
     pub const SOLVE: u32 = 0x0020_56e0;
-    /// `206090 (stack: buffer, &force, &torque) -> al`; `ret 0Ch`.
+    /// `206090 (stack: buffer, &force, &torque) -> al`; `ret 0Ch`: the
+    /// kernel [`super::super::forces`].
     pub const FORCES: u32 = 0x0020_6090;
     /// `ba1d0 (eax: object, ecx: &linear; stack: &angular)`; `ret 4`.
     pub const ROOT_VELOCITY: u32 = 0x000b_a1d0;
@@ -107,11 +108,12 @@ pub async fn solve<H: Callout>(
     let component = h.read_u32(body.wrapping_add(0xb4)) & 0xffff;
     let record = h.read_u32(h.read_u32(COMPONENTS).wrapping_add(0x44)).wrapping_add(component.wrapping_mul(0xa0));
 
-    // The contact forces: the force at `a + 18`, the torque at `a + 24`.
+    // The contact forces (the kernel, at the `ESP` retail's call gives it):
+    // the force at `a + 18`, the torque at `a + 24`.
     h.put_f32(l(0x30), step);
-    let r = h.call("contact solve forces 206090", GuestCall::new(FORCES).args([buffer, l(0x18), l(0x24)])).await;
+    let al = super::forces::pushed(h, a.wrapping_sub(0x10), [buffer, l(0x18), l(0x24)]).await;
     let mut fraction = f32::from_bits(fraction);
-    if r.eax as u8 == 0 {
+    if al as u8 == 0 {
         fraction = zero;
         h.put_f32(ebp.wrapping_add(0x10), zero);
     }
