@@ -8,9 +8,7 @@
 //! tags of the placements selected in the view are marked. The tag under
 //! the pointer (else the one on the Bench) shows its relations: the rows
 //! that use it and the rows it uses are marked, and its placements are
-//! outlined in the viewport. While one of the map's tags is on the Bench
-//! the same list stands beside it as the Map tags column, the open tag
-//! marked. A click previews the tag in a tab, a double-click keeps the tab,
+//! outlined in the viewport. A click previews the tag in a tab, a double-click keeps the tab,
 //! Cmd/Ctrl-click opens it in a tab beside the front one, and a row drags
 //! to a reference field, the viewport or a palette. The state is
 //! `app.frame.map_tags` (`app::map_tags`), which `chain.layout` sets too.
@@ -77,9 +75,6 @@ impl SidebarTagsUi {
     }
 }
 
-/// The Map tags column's width beside a tag on the Bench, points.
-pub(super) const COLUMN_W: f32 = 260.0;
-
 /// A list narrower than this, points, leaves the scope mark to the hover
 /// card, so the name has the room.
 const SCOPE_AT: f32 = 400.0;
@@ -116,19 +111,6 @@ impl super::Studio {
         let map = crate::app::places::here_map(app).unwrap_or_default();
         theme::group_header(ui, &format!("Tags in {map}  {}", super::library::grouped(count)));
         self.map_tag_list(ui, app, false);
-    }
-
-    /// The Map tags column beside one of the open map's tags on the Bench:
-    /// its name and count, a button that hides it (Cmd+L shows it again),
-    /// then the list, the tag in front marked.
-    pub(super) fn map_tags_column(&mut self, ui: &Ui, app: &mut App) {
-        let count = app.tags.tags().len();
-        theme::group_header_reserving(ui, &format!("Scenario tags  {}", super::library::grouped(count)), theme::control_h());
-        ui.same_line_with_pos(ui.cursor_pos()[0] + ui.content_region_avail()[0] - theme::control_h());
-        if theme::icon_button(ui, theme::icon::CLOSE, "map-tags-column-hide", "Hide the scenario's tags (Cmd+L shows them)", false) {
-            app.frame.tags_column_hidden = true;
-        }
-        self.map_tag_list(ui, app, true);
     }
 
     /// The list at the height left: the Map tags tool's (`fill` false), or

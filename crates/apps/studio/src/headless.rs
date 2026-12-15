@@ -1310,8 +1310,11 @@ mod tests {
             "viewport-placement-picker",
             "##outliner-body",
             "##placement-hierarchy",
-            // The scenario sidebar and the two independently scrolling tag panes.
-            "##map-tags-column",
+            // The scenario sidebar and the independently scrolling tag panes.
+            "##tag-outline",
+            "##tag-second",
+            "##tag-drawer",
+            "##tag-path-picker",
             // A group in that sidebar is a bounded list of up to eight rows.
             "##sidebar-tags-table",
             "##tag-form",

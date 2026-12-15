@@ -433,13 +433,11 @@ pub struct Frame {
     pub map_tags: super::map_tags::MapTags,
     /// The tab the next tag opened from a tag list gets.
     pub tab_open: TabOpen,
-    /// The Map tags column beside a level's tag is hidden (Cmd+L shows it).
-    pub tags_column_hidden: bool,
     /// The tag head's **World beside** switch (`ui/frame.rs`
     /// `parks_home`): unset follows the user's share for the bench.
     pub world_beside: Option<bool>,
-    /// The widths the user dragged (the Map home's tool panel, the Map
-    /// tags column, the tag sheet's Links), kept by the session.
+    /// The widths the user dragged (the Map home's tool panel, the tag
+    /// sheet's Links), kept by the session.
     pub widths: Widths,
     /// The Tags home's Map filter and View by (`ui/library.rs`).
     pub tags_home: TagsHome,
@@ -493,8 +491,6 @@ pub struct Widths {
     pub map_panel: Option<f32>,
     /// The tool panel is folded to its rail of icons.
     pub map_panel_collapsed: bool,
-    /// The Map tags column beside a tag on the Bench.
-    pub tags_column: Option<f32>,
     /// The tag sheet's Links panel.
     pub links: Option<f32>,
     /// The Links panel is folded away.
@@ -509,7 +505,6 @@ impl Widths {
         json!({
             "map_panel": self.map_panel,
             "map_panel_collapsed": self.map_panel_collapsed,
-            "tags_column": self.tags_column,
             "links": self.links,
             "links_hidden": self.links_hidden,
             "drawer": self.drawer,
@@ -521,7 +516,6 @@ impl Widths {
         Self {
             map_panel: width("map_panel"),
             map_panel_collapsed: value["map_panel_collapsed"].as_bool().unwrap_or_default(),
-            tags_column: width("tags_column"),
             links: width("links"),
             links_hidden: value["links_hidden"].as_bool().unwrap_or_default(),
             drawer: width("drawer"),
