@@ -39,7 +39,6 @@ pub mod addr {
     pub const STATE_GATE: u32 = 0x0013_8fa0;
     pub const ANIMATION_READY: u32 = 0x0010_f720;
     pub const SETTLE: u32 = 0x000b_9b90;
-    pub const ANIMATION_START: u32 = 0x000e_16b0;
     pub const CLUSTER: u32 = 0x001e_d430;
     pub const CLUSTER_OBJECT: u32 = 0x0018_3c60;
     pub const RANDOM_RANGE: u32 = 0x0002_59d0;
@@ -48,8 +47,6 @@ pub mod addr {
     pub const IMPULSE: u32 = 0x001d_1010;
     pub const RECORD_INDEX: u32 = 0x000b_67a0;
     pub const FALLBACK: u32 = 0x000e_18d0;
-    pub const PERIODIC: u32 = 0x000e_1a80;
-    pub const TICK: u32 = 0x000e_0e00;
     pub const WAKE: u32 = 0x000b_77d0;
     pub const REQUEST: u32 = 0x001c_3770;
     pub const DEBUG_BYTES: u32 = 0x0051_07ec;
@@ -123,9 +120,10 @@ pub async fn state3_step<H: Callout>(h: &mut H, entry: u32, object: u32, entry_e
         // `idiv`: a zero or overflowing divisor faults on retail's CPU.
         assert!(period != 0 && !(tick == i32::MIN && period == -1), "biped state 1: the periodic's divide faults ({tick} / {period})");
         if tick % period == 0 {
-            h.call("biped state 1 periodic e1a80", GuestCall::new(PERIODIC).eax(object)).await;
+            super::state1::periodic(h, a.wrapping_sub(4), object).await;
         }
-        h.call("biped state 1 tick e0e00", GuestCall::new(TICK).eax(object)).await;
+        // `e1a80` and `e0e00` are `super::state1`'s kernels, called at `A`.
+        super::state1::tick(h, a.wrapping_sub(4), object).await;
         return 1;
     }
 
@@ -180,9 +178,9 @@ pub async fn state3_step<H: Callout>(h: &mut H, entry: u32, object: u32, entry_e
     }
     let held_bit = ((u32::from(h.read_u16(body.wrapping_add(0x348))) >> 9) & 1) as u8;
     h.write_u8(a.wrapping_add(0x0f), held_bit);
-    let start = GuestCall::new(ANIMATION_START).eax(u32::from(held_bit)).ebx(body).esi(esi).edi(entry_edi).args([object]);
-    let r = h.call("biped state 0 animation start e16b0", start).await;
-    if r.eax as u8 == 0 {
+    // `e16b0` (`super::state1::animation_start`) below the pushed object.
+    let started = super::state1::animation_start(h, a.wrapping_sub(8), object).await;
+    if started == 0 {
         h.write_u8(body.wrapping_add(0x34b), 0);
         h.write_u16(body.wrapping_add(0x348), h.read_u16(body.wrapping_add(0x348)) | esi as u16);
         return res;

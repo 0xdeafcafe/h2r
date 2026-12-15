@@ -437,6 +437,12 @@ How the bodies keep the contract is in "Slice 6c bodies" below.
 | `e45e0` | `BIPED_FALL_UPDATE` | `(object: esi)`; `ret` | segment |
 | `e4c50` | `BIPED_ANIMATION_STATE_UPDATE` | `(object: edi)`; `ret` | segment |
 | `de190` | `BIPED_LOOK_UPDATE` | `(object: eax)`; `ret` | segment |
+| `e16b0` | `BIPED_ANIMATION_START` | `(object: stack 0) -> al`; `ret 4` | typed entry (`sim_bridge::sim_biped::callees`, kernel `biped::state1`) the state 3 step `e0ef0` runs |
+| `e1a80`, `e0e00` | `BIPED_STATE1_PERIODIC`, `BIPED_STATE1_TICK` | `(object: eax)`; `ret` | typed entries, kernels `biped::state1` the state 3 step runs |
+| `dfa60` | `BIPED_CROUCH_GATE` | `(object: eax) -> xmm0`; `ret` | typed entry, kernel `biped::movement_callees` the movement input `dc5c0` runs |
+| `e59e0` | `BIPED_MOVEMENT_VECTORS` | `(object: eax, look: ebx, position: esi)`; `ret` | typed entry, kernel `biped::movement_callees` the movement input runs |
+| `e0c70` | `BIPED_CROUCH_WALK` | `(word: ecx, object: ebx)`; `ret` | typed entry, kernel `biped::movement_callees` the movement step `e24f0` runs |
+| `e2e90` | `BIPED_STATE_RECORD` | `(object: eax, record: ebx, word: edi, kind, byte, out: stack)`; `ret 0c` | typed entry, kernel `biped::movement_callees` the movement step runs |
 
 How the bodies keep the contract is in "Slice 7a bodies" below.
 

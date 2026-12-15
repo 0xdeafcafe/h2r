@@ -1,0 +1,214 @@
+//! The sub-state 1 entries of [`super::callees`] (`e16b0`, `e1a80`,
+//! `e0e00`) against the lifted bodies on one memory (`crate::lifted_diff`;
+//! needs `H2_XBE`, else each test passes without running). Every guest
+//! callee is a stub; what one would leave in the frame (the position) is
+//! the frame's seeded words, on both sides. `e16b0` runs the tick inline
+//! on the typed side and the lifted `e0e00` on the other. The frames are
+//! compared where retail's locals lie, with the bodies, the records and
+//! the unit row.
+//!
+//! Unreached: a record list longer than a few records (a negative byte
+//! count is a loop of hundreds of millions in retail too).
+
+use guest_layout::datum::layout::DATA;
+use guest_layout::entry::{Cx, EntryFuture, Regs};
+use guest_layout::points;
+use sim_objects::biped::state1::addr as a;
+
+use super::callees;
+use crate::lifted_diff::{Case, Rng, STACK, Stub, Writes, check_masked, fill, put, putf};
+
+const ARRAY: u32 = 0x0064_0000;
+const DATA_PTR: u32 = 0x0064_0100;
+const BODY: u32 = 0x0064_1000;
+const TAGS: u32 = 0x0064_2000;
+const DEF: u32 = 0x0064_2400;
+const ANIMS: u32 = 0x0064_2800;
+const CLOCK_AT: u32 = 0x0064_2c00;
+const TABLE_AT: u32 = 0x0064_2d00;
+const ROWS: u32 = 0x0064_3000;
+const NODES: u32 = 0x0064_3800;
+const PTRS: u32 = 0x0064_3c00;
+const POINTS: u32 = 0x0064_4000;
+const OBJECT: u32 = 0xe200_0001;
+const TAG: u32 = 0xe3e3_0009;
+const UNIT: u32 = 5;
+const NONE: u32 = u32::MAX;
+
+fn put8(w: &mut Writes, at: u32, v: u8) {
+    w.push((at, vec![v]));
+}
+
+fn put16(w: &mut Writes, at: u32, v: u16) {
+    w.push((at, v.to_le_bytes().to_vec()));
+}
+
+/// The objects array with the biped in slots 1 to 4, its definition, and the
+/// unit table with its row `UNIT` (and the row `ffff` an index of none
+/// reads, its flags only).
+fn world(w: &mut Writes, rng: &mut Rng) -> u32 {
+    fill(w, BODY, 0x500, rng);
+    fill(w, ROWS + UNIT * 160, 160, rng);
+    put(w, points::OBJECTS.base, ARRAY);
+    put(w, ARRAY + DATA, DATA_PTR);
+    // Slots 1 to 4 all hold the biped, so the handle's low bits vary.
+    for slot in 1..=4 {
+        put(w, DATA_PTR + 12 * slot + 8, BODY);
+    }
+    put(w, BODY, TAG);
+    put(w, points::TAG_ENTRIES.base, TAGS);
+    put(w, TAGS + ((TAG & 0xffff) << 4) + 8, DEF);
+    put(w, a::UNITS, TABLE_AT);
+    put(w, TABLE_AT + 0x44, ROWS);
+    put(w, ROWS.wrapping_add(0xffff * 160) + 4, rng.pick(&[0, 0x800]));
+    put(w, BODY + 0xb4, rng.pick(&[UNIT, UNIT, UNIT, NONE]));
+    let row = ROWS + UNIT * 160;
+    put(w, row + 4, rng.pick(&[0x800, 0x800, 0, 0xffff_f7ff]));
+    row
+}
+
+fn regs() -> Regs {
+    Regs { eax: OBJECT, ecx: 0x1234, edx: 0x5678, ebx: 9, ebp: 10, esi: 11, edi: 12, ..Default::default() }
+}
+
+fn start_fn(cx: Cx) -> EntryFuture {
+    Box::pin(callees::animation_start(cx))
+}
+
+fn periodic_fn(cx: Cx) -> EntryFuture {
+    Box::pin(callees::state1_periodic(cx))
+}
+
+fn tick_fn(cx: Cx) -> EntryFuture {
+    Box::pin(callees::state1_tick(cx))
+}
+
+/// The tick's words: the state, the channel count and the constants.
+fn tick_words(w: &mut Writes, rng: &mut Rng, row: u32) {
+    put(w, row + 0x80, rng.pick(&[0, 1, 2, 4, 0x8000_0000]));
+    for (at, v) in [(a::K_ONE, 1.0f32), (a::K_W0, rng.float()), (a::K_W2, rng.float()), (a::K_W3, rng.float())] {
+        putf(w, at, v);
+    }
+}
+
+fn tick_stubs(rng: &mut Rng) -> [Stub; 2] {
+    let fade = rng.pick(&[0, 1.0f32.to_bits(), 0.25f32.to_bits(), 0x7fc0_0000]);
+    [Stub { xmm0: fade, ..Stub::new(a::FADE, 0, 0, rng.next()) }, Stub::new(a::CHANNEL_WEIGHT, 1, 4, rng.next())]
+}
+
+fn start_case(seed: u32) -> bool {
+    let mut rng = Rng::new(seed);
+    let mut w = Writes::new();
+    let locals = STACK - 0x18;
+    let row = world(&mut w, &mut rng);
+    fill(&mut w, DEF, 0x300, &mut rng);
+    fill(&mut w, ANIMS, 0x180, &mut rng);
+    fill(&mut w, locals, 0x18, &mut rng);
+    put(&mut w, DEF + 0x288, ANIMS);
+    put8(&mut w, BODY + 0x3ff, rng.pick(&[0, 1, 2]) as u8);
+    put8(&mut w, BODY + 0xc0, rng.pick(&[0, 0x40, 0xbf, 0xff]) as u8);
+    put16(&mut w, BODY + 0x348, rng.pick(&[0, 0x200, 0x200, 0xfdff]) as u16);
+    // The record list: up to three records of 52 bytes at `+200`.
+    put16(&mut w, BODY + 0x114, rng.pick(&[0, 51, 52, 104, 156]) as u16);
+    put16(&mut w, BODY + 0x116, 0x200);
+    putf(&mut w, a::K_LIFT, rng.float());
+    put8(&mut w, BODY + 0x3dc, rng.pick(&[3, 3, 1]) as u8);
+    put16(&mut w, BODY + 0x112, rng.pick(&[0xffff, 3]) as u16);
+    put(&mut w, a::CLOCK, CLOCK_AT);
+    put(&mut w, CLOCK_AT + 8, rng.next());
+    tick_words(&mut w, &mut rng, row);
+    let [fade, channel] = tick_stubs(&mut rng);
+    let stubs = [
+        Stub::new(a::F_B8840, 0, 0, rng.next()),
+        Stub::new(a::POSITION, 0, 0, rng.next()),
+        Stub::new(a::REQUEST, 2, 8, rng.next()),
+        Stub::new(a::PLACE, 2, 8, rng.pick(&[0, 1, 1, 0x100, 0xffff_ff01])),
+        Stub::new(a::UNIT_RESET, 0, 0, rng.next()),
+        fade,
+        channel,
+    ];
+    let case = Case {
+        point: points::BIPED_ANIMATION_START.base,
+        writes: &w,
+        regs: regs(),
+        stack: &[OBJECT],
+        stubs: &stubs,
+        watch: &[(locals, 0x18), (BODY, 0x500), (row, 160)],
+    };
+    check_masked(&format!("e16b0 seed {seed}"), &case, &start_fn, 0xff)
+}
+
+#[test]
+fn the_typed_animation_start_matches_the_lifted_one() {
+    for seed in 1..=400 {
+        if !start_case(seed) {
+            return;
+        }
+    }
+}
+
+fn periodic_case(seed: u32) -> bool {
+    let mut rng = Rng::new(seed);
+    let mut w = Writes::new();
+    let locals = STACK - 0x10;
+    let row = world(&mut w, &mut rng);
+    fill(&mut w, locals, 0x10, &mut rng);
+    fill(&mut w, POINTS, 0x300, &mut rng);
+    put8(&mut w, BODY + 0x34b, rng.pick(&[1, 1, 1, 0]) as u8);
+    put8(&mut w, row + 0x18, rng.pick(&[0, 1, 2, 2, 0x80, 0xff]) as u8);
+    put(&mut w, row + 0x74, rng.pick(&[3, 3, 3, 2, 0, NONE]));
+    put(&mut w, row + 0x70, NODES);
+    for i in 0..3 {
+        put(&mut w, NODES + 96 * i + 0x40, PTRS + 0x40 * i);
+        put(&mut w, PTRS + 0x40 * i + 0x3c, POINTS + 0x100 * i);
+    }
+    let weight = rng.pick(&[0, 1.0f32.to_bits(), 0.5f32.to_bits()]);
+    let stubs = [Stub { xmm0: weight, ..Stub::new(a::RECORD_WEIGHT, 0, 0, rng.next()) }, Stub::new(a::PLACE, 2, 8, rng.next())];
+    let case = Case {
+        point: points::BIPED_STATE1_PERIODIC.base,
+        writes: &w,
+        regs: regs(),
+        stack: &[],
+        stubs: &stubs,
+        watch: &[(locals, 0x10), (BODY, 0x500), (row, 160)],
+    };
+    check_masked(&format!("e1a80 seed {seed}"), &case, &periodic_fn, 0)
+}
+
+#[test]
+fn the_typed_state1_periodic_matches_the_lifted_one() {
+    for seed in 1..=300 {
+        if !periodic_case(seed) {
+            return;
+        }
+    }
+}
+
+fn tick_case(seed: u32) -> bool {
+    let mut rng = Rng::new(seed);
+    let mut w = Writes::new();
+    let locals = STACK - 0x14;
+    let row = world(&mut w, &mut rng);
+    fill(&mut w, locals, 0x14, &mut rng);
+    put8(&mut w, BODY + 0x3dc, rng.pick(&[3, 3, 3, 1]) as u8);
+    tick_words(&mut w, &mut rng, row);
+    let stubs = tick_stubs(&mut rng);
+    let case = Case {
+        point: points::BIPED_STATE1_TICK.base,
+        writes: &w,
+        regs: Regs { eax: rng.pick(&[OBJECT, 0xe200_0002, 0xe200_0003, 0xe200_0004]), ..regs() },
+        stack: &[],
+        stubs: &stubs,
+        watch: &[(locals, 0x14), (BODY, 0x500), (row, 160)],
+    };
+    check_masked(&format!("e0e00 seed {seed}"), &case, &tick_fn, 0)
+}
+
+#[test]
+fn the_typed_state1_tick_matches_the_lifted_one() {
+    for seed in 1..=300 {
+        if !tick_case(seed) {
+            return;
+        }
+    }
+}

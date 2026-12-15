@@ -102,6 +102,10 @@ mod callees;
 #[cfg(test)]
 mod callees_tests;
 #[cfg(test)]
+mod movement_callees_tests;
+#[cfg(test)]
+mod state1_tests;
+#[cfg(test)]
 mod impact_tests;
 #[cfg(test)]
 mod state3_step_tests;
@@ -1172,16 +1176,13 @@ const CALLS: &[u32] = &[
     sim_objects::biped::facing_update::addr::F_1FAF80,
     sim_objects::biped::movement_input::addr::IMPORT_FRACTION,
     sim_objects::biped::movement_input::addr::IN_SIGHT,
-    sim_objects::biped::movement_input::addr::CROUCH_GATE,
     sim_objects::biped::movement_input::addr::SEAT_AIM,
     sim_objects::biped::movement_input::addr::SEAT_CLEARANCE,
-    sim_objects::biped::movement_input::addr::VECTORS,
     sim_objects::biped::movement_input::addr::COMPONENT,
     sim_objects::biped::movement_block::addr::ROOT_MOTION,
     sim_objects::biped::movement_input::addr::DIFFICULTY_SCALE,
     MOVE_VECTORS,
     sim_objects::biped::movement_step::addr::PHYSICS,
-    sim_objects::biped::movement_step::addr::STATE_RECORD,
     sim_objects::biped::movement_step::addr::BLOCK_VECTOR,
     sim_objects::biped::movement_step::addr::ANIMATION_FIND,
     sim_objects::biped::movement_step::addr::ANIMATION_START,
@@ -1191,7 +1192,6 @@ const CALLS: &[u32] = &[
     sim_objects::biped::movement_step::addr::PART_APPLY,
     sim_objects::biped::movement_step::addr::STATE4_FINISH,
     sim_objects::biped::movement_step::addr::STATE_TIMER,
-    sim_objects::biped::movement_step::addr::CROUCH_WALK,
     sim_objects::biped::movement_step::addr::CROUCH_RATE,
     sim_objects::biped::movement_step::addr::POSE_CHECK,
     sim_objects::biped::movement_step::addr::ROOT_UPDATE,
@@ -1200,7 +1200,6 @@ const CALLS: &[u32] = &[
     state3_step::addr::STATE_GATE,
     state3_step::addr::ANIMATION_READY,
     state3_step::addr::SETTLE,
-    state3_step::addr::ANIMATION_START,
     state3_step::addr::CLUSTER,
     state3_step::addr::CLUSTER_OBJECT,
     state3_step::addr::RANDOM_RANGE,
@@ -1208,8 +1207,6 @@ const CALLS: &[u32] = &[
     state3_step::addr::IMPULSE,
     state3_step::addr::RECORD_INDEX,
     state3_step::addr::FALLBACK,
-    state3_step::addr::PERIODIC,
-    state3_step::addr::TICK,
     state3_step::addr::WAKE,
     state3_step::addr::REQUEST,
     ANIMATION_READY,

@@ -3484,6 +3484,24 @@ points! { ALL;
     /// The pose's root scale: the fade of body `+3ec` times `[45ded8]`
     /// in state 3 with `+34b` set, else 0.
     BIPED_ROOT_SCALE @ 0x000e_1670: [fn(object: eax) -> xmm0 ret 0], Hot; "docs/engine/sim-world/sim-world-design.md";
+    /// The state 3 step's entry to sub-state 1: the position plus the
+    /// definition's `+288` entry handed to `0xe1b60`; `al` its answer.
+    BIPED_ANIMATION_START @ 0x000e_16b0: [fn(object: stack 0) -> al ret 4], Hot; "docs/engine/sim-world/sim-world-design.md";
+    /// Sub-state 1's periodic: the unit's current record's node position
+    /// and weight handed to `0xe1b60`.
+    BIPED_STATE1_PERIODIC @ 0x000e_1a80: [fn(object: eax) ret 0], Hot; "docs/engine/sim-world/sim-world-design.md";
+    /// Sub-state 1's tick: the fade of body `+3ec` weighed into each of the
+    /// unit's channels (`0x1d35d0`).
+    BIPED_STATE1_TICK @ 0x000e_0e00: [fn(object: eax) ret 0], Hot; "docs/engine/sim-world/sim-world-design.md";
+    /// The movement input's crouch gate: 1, or the crouch record's curve.
+    BIPED_CROUCH_GATE @ 0x000d_fa60: [fn(object: eax) -> xmm0 ret 0], Hot; "docs/engine/sim-world/sim-world-design.md";
+    /// The movement input's position and look vector in the world, by the
+    /// animation block's frame (`0x1cdcd0`) and the world matrix.
+    BIPED_MOVEMENT_VECTORS @ 0x000e_59e0: [fn(object: eax, look: ebx, position: esi) ret 0], Hot; "docs/engine/sim-world/sim-world-design.md";
+    /// The movement step's crouch walk (`0x1d5120`) into body `+3aa`.
+    BIPED_CROUCH_WALK @ 0x000e_0c70: [fn(word: ecx, object: ebx) ret 0], Hot; "docs/engine/sim-world/sim-world-design.md";
+    /// The movement step's animation record names by state and kind.
+    BIPED_STATE_RECORD @ 0x000e_2e90: [fn(object: eax, record: ebx, word: edi, kind: stack 0, byte: stack 1, out: stack 2) ret 12], Hot; "docs/engine/sim-world/sim-world-design.md";
     // The rasterizer's start-up and shutdown in Rust, with no device
     // (docs/engine/render-bridge/guest-entries.md, "Start-up and shutdown").
     /// `boot_display_once`: the boot device made and released.
