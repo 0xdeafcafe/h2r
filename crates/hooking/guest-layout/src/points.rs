@@ -864,7 +864,9 @@ points! { ALL;
     FIRST_PERSON_POSE_UPDATE @ 0x0016_760c: [opaque], Hot; "docs/live/sim-bench/sim-budget.md";
     FIRST_PERSON_FILTER_UPDATE @ 0x0016_6d75: [opaque], Hot; "docs/live/sim-bench/sim-budget.md";
     LIGHT_RECORD_UPDATE @ 0x000c_0c80: [fn(light: stack 0) ret 4], Hot; "docs/live/sim-bench/sim-budget.md";
-    HAVOK_WELD_CONTACTS @ 0x002f_a2f0: [opaque], Hot; "docs/live/sim-bench/sim-budget.md";
+    /// The welding agents' process call, a structural port
+    /// (`engine::sim_physics::weld`, docs/engine/sim-havok/havok-collide.md, "The weld pass").
+    HAVOK_WELD_CONTACTS @ 0x002f_a2f0: [fn(agent: ecx, a: stack 0, b: stack 1, input: stack 2, out: stack 3) ret 16], Hot; "docs/engine/sim-havok/havok-collide.md";
     HAVOK_SOLVER @ 0x0031_c940: [opaque], Hot; "docs/live/sim-bench/sim-budget.md";
     /// The physics checkpoint bracket: takes every object's body out of the
     /// world and steps it once, for a save, a revert or a rebuild. An async

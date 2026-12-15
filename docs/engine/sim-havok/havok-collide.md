@@ -1,7 +1,7 @@
 # The Havok collide phase
 
 Status: The phase, the island collide, the island's broadphase pass, the agent pass, both pair passes, the two listener walks, the pending pass and the two removal passes are Rust inside the shell (`engine::havok_shell`, `engine::havok_passes`); the integrate phase, the world passes' one lifted caller, is Rust too. The pair manager's update, new sphere contact commits, the convex calls the model declines and several agent classes still call the guest. The three world passes' frame replays (`sim_physics/world_passes.rs`) have no caller left.
-Code: `crates/engine/engine/src/havok_passes.rs` (the four island passes), `crates/engine/engine/src/sim_physics/weld_leaves.rs` (the weld pass's leaves), `crates/engine/engine/src/sim_physics/world_passes.rs`, `crates/engine/engine/src/havok_shell.rs` (the phase), `crates/hooking/guest-layout/src/points.rs` (the points below). Tests: `havok_shell_matches_lifted` (the phase, against the lifted `0x30fcb0`); `weld_leaves_differential.rs` (the weld leaves); `havok_world_passes` (`crates/engine/engine/tests/sim_physics_differential.rs`).
+Code: `crates/engine/engine/src/havok_passes.rs` (the four island passes), `crates/engine/engine/src/sim_physics/weld.rs` and `weld_leaves.rs` (the weld pass and its leaves), `crates/engine/engine/src/sim_physics/world_passes.rs`, `crates/engine/engine/src/havok_shell.rs` (the phase), `crates/hooking/guest-layout/src/points.rs` (the points below). Tests: `havok_shell_matches_lifted` (the phase, against the lifted `0x30fcb0`); `weld_differential.rs`, `weld_leaves_differential.rs` (the weld pass and its leaves); `havok_world_passes` (`crates/engine/engine/tests/sim_physics_differential.rs`).
 Always installed: the physics entries have no switch.
 
 The first of the world step's two phases. The step tree, the censuses
@@ -203,8 +203,31 @@ last first, the rest shifted down and the count reduced.
 The welding agents' process call `0x002fa2f0` collects one candidate
 record per child of the tree, sorts them by distance, removes the ones a
 closer welded candidate hides, and hands the rest to the add-point call or
-the manifold refresh. Its leaves are Rust kernels with typed entries
-(`sim_physics/weld_leaves.rs`); their lifted bodies are pruned. **E**
+the manifold refresh. The pass is a structural port (`sim_physics/weld.rs`,
+the typed entry `HAVOK_WELD_CONTACTS`) and its leaves are Rust kernels with
+typed entries (`sim_physics/weld_leaves.rs`); all their lifted bodies are
+pruned. **E**
+
+| Step | Retail | In the port |
+|---|---|---|
+| Child list update | `0x002e96a0(a, &T, input, 0x002e90f0)` | guest call |
+| Candidate array | `0x002f9c10` on `S+0x6c`, one `0x100`-byte key buffer per child | guest call (a typed entry) |
+| Per child with a live agent | shape `[vt+0x34]`, two types `[vt+0x14]`, accept byte `[0x00461f0c]`, then `[vt+0x10]` (rejected) or `[vt+0x20]` and `0x002f9e80` | guest calls; the record filled and the normal rotated (`0x002da730`) in Rust |
+| Sort and weld | selection by distance; an accepted record welds the later ones (`0x002fa0d0`) | Rust |
+| Existing points | each candidate's child points (`+0x18`, from `+0x40`) weld the candidates | Rust |
+| Emit | add-point `0x00302c70` for an accepted record in the welded count; refresh `0x00302eb0` for each | guest calls |
+| Release | `0x002f9ca0`, then `[vt+0x14]` for an owned buffer | guest calls |
+
+`S` is esp after the prologue, `((entry − 4) & ~15) − 0x330`. The port
+writes retail's frame: every local, saved register, the SEH record and
+the return address of each inline call (`0x00301a40`, `0x002da730`,
+`0x002fa0d0`), and leaves every register, flag, x87 and XMM value retail
+has at each guest call. While the monitor stream is on it appends
+retail's two records, the counter read outside the memory lock. The
+manifold refresh stays a guest call: `sim_havok::manifold::refresh`
+declines a non-finite floor, which a candidate's stale distance can give.
+`weld_differential.rs` compares the pass with the lifted call at every
+guest call and the return, all RAM included.
 
 | Leaf | Point | Does | Guest calls |
 |---|---|---|---|
@@ -246,7 +269,9 @@ A rejected candidate keeps its stale `+0x00..+0x6f`: its stale distance
 manifold refresh reads it. The bytes depend on what ran below, which is
 why the frames the Rust callers write matter: a Rust frame writes no
 retail locals, and a guest call's return token sits where retail's return
-address was.
+address was. The pass's own guest calls leave none of their return slots
+in the bytes a record keeps: only the closest-feature call's, at the
+record's `+0x78`, falls inside, and the key overwrites it.
 
 ## Related
 
