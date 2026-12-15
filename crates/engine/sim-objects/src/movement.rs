@@ -83,6 +83,16 @@ impl MovementModel {
         }
     }
 
+    /// The home word of a definition in `format`: the game whose data it
+    /// carries (`sim_tags::formats`).
+    pub const fn of_format(format: TagFormat) -> MovementModel {
+        match format {
+            TagFormat::Halo1 => MovementModel::Halo1,
+            TagFormat::Halo2 => MovementModel::Halo2,
+            TagFormat::Halo3 => MovementModel::Halo3,
+        }
+    }
+
     /// The model whose [`word`](Self::word) is `w`, any case.
     pub fn from_word(w: &str) -> Option<MovementModel> {
         [MovementModel::Halo1, MovementModel::Halo2, MovementModel::Halo3]
@@ -179,14 +189,7 @@ pub fn route(model: MovementModel, kind: Kind, data: Data) -> Route {
 /// match's `model`, or, when the match plays the level's own game
 /// (`own_game`), the game of the definition's format.
 pub fn vehicle_game(model: MovementModel, own_game: bool, format: TagFormat) -> MovementModel {
-    if !own_game {
-        return model;
-    }
-    match format {
-        TagFormat::Halo1 => MovementModel::Halo1,
-        TagFormat::Halo2 => MovementModel::Halo2,
-        TagFormat::Halo3 => MovementModel::Halo3,
-    }
+    if own_game { MovementModel::of_format(format) } else { model }
 }
 
 /// One gap: a definition that lacks the model's data.
@@ -307,6 +310,7 @@ fn current_match<R>(f: impl FnOnce(&mut Match) -> R) -> R {
 pub fn start(model: MovementModel, own_game: bool) {
     current_match(|m| *m = Match::start(model, own_game));
     crate::steps::clear_unported();
+    crate::bridge::clear_gaps();
 }
 
 /// A rules capability's override of the model, before the first tick.

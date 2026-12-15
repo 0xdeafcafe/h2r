@@ -328,7 +328,7 @@ fn run_configured(
     campaign_evolved_game::register();
     // The games behind the engine's seams (docs/dev/multi-game.md), Halo
     // 2's included: its vehicle update is the `halo2` vehicle step.
-    sim_objects::vehicle::register();
+    sim_objects::native::register();
     h1_sim::register();
     h3_sim::register();
     // The loaded map's strings, which name the structure's materials for

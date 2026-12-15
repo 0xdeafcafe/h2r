@@ -502,11 +502,28 @@ pub const REPORT: &str = "h1";
 /// [`sim_objects::grenade_steps::register_launch`]).
 pub fn register() {
     steps::register(Arc::new(Halo1Movement));
-    sim_objects::weapon_steps::register_release_cancels_repeat(TagFormat::Halo1);
+    sim_objects::weapon_steps::register_release_cancels_repeat(MovementModel::Halo1);
     sim_objects::object_floats::register(Arc::new(crate::floats::Halo1Floats));
     sim_objects::grenade_steps::register_launch(Arc::new(crate::grenade::Halo1Launch));
+    register_entries();
     steps::register_store(store::KIND, || Box::new(H1Store::new()));
     steps::register_report(store::KIND, REPORT, report);
+}
+
+/// Halo 1's answers with no step of its own (`h1-game`'s manifest): `host`
+/// for its grenade slots, weapons, projectiles and machines (Halo 2's
+/// update on its converted fields), `off` for hit aftermath, equipment and
+/// turret detach. Its gravity scale is registered by [`crate::gravity`].
+pub fn register_entries() {
+    use sim_objects::bridge::Entry::{Host, Off};
+    let h1 = MovementModel::Halo1;
+    sim_objects::grenade_steps::register_entry(h1, Host);
+    sim_objects::weapon_steps::register_entry(h1, Host);
+    sim_objects::projectile_steps::register_entry(h1, Host);
+    sim_objects::machine_rules::register_entry(h1, Host);
+    sim_objects::damage_steps::register_entry(h1, Off);
+    sim_objects::equipment_steps::register_entry(h1, Off);
+    sim_objects::detach_rules::register_entry(h1, Off);
 }
 
 /// Registers Halo 1's movement in a registry the host holds.

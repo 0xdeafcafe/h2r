@@ -453,7 +453,7 @@ fn the_halo_3_floater_source_reads_each_kinds_own_area() {
     let word = |at: u32| words.get(&at).copied().unwrap_or(0);
     let def = Definition { datum: 1, address: 0, format: TagFormat::Halo3, word: &word, tags: &NoTags };
     let s = crate::seam::Halo3Floats;
-    assert!(s.claims(TagFormat::Halo3) && !s.claims(TagFormat::Halo2) && !s.claims(TagFormat::Halo1));
+    assert_eq!(s.model(), sim_objects::movement::MovementModel::Halo3);
     let f = s.floater(ObjectKind::Vehicle, &def).expect("the bit and a box");
     assert_eq!(f.density, 0.5);
     assert!(s.floater(ObjectKind::Biped, &def).is_none());

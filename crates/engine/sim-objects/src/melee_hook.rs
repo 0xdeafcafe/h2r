@@ -6,15 +6,14 @@
 //! ([`Hook::Blow`]), or lands nothing ([`Hook::Cancel`]: the weapon prevents
 //! melee; [`Hook::Clang`]: this strike meets a clanging weapon's).
 //!
-//! The same routing as the trigger loop's ([`WeaponSteps::route`]): a weapon
-//! takes the step when a registered step claims its definition's format and
-//! the match's model enables it. Every other weapon, and every match with no
-//! registered step, is [`Hook::Halo2`] and asks the host for nothing.
-
-use sim_tags::formats::TagFormat;
+//! The same routing as the trigger loop's ([`crate::weapon_steps::step_for`],
+//! the shared router): a weapon takes the step when its definition's model
+//! word and the match's model are the step's. Every other weapon, and every
+//! match with no registered step, is [`Hook::Halo2`] and asks the host for
+//! nothing.
 
 use crate::movement::MovementModel;
-use crate::weapon_steps::{Blow, LungeIn, MeleeIn, Route, WeaponStepHost, WeaponSteps, ran};
+use crate::weapon_steps::{Blow, LungeIn, MeleeIn, WeaponStepHost, WeaponSteps, ran, step_for};
 
 /// What Halo 2's melee hit does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -128,28 +127,18 @@ pub fn take_areas() -> Vec<PendingArea> {
 }
 
 /// The decision for `weapon` (the object handle the step is asked about;
-/// its definition is `definition`, in `format`) under the match's `model`.
+/// its definition is `definition`, whose data is in `data`) under the
+/// match's `model` ([`crate::weapon_steps::step_for`]).
 pub fn decide(
     steps: &WeaponSteps,
     model: MovementModel,
-    format: TagFormat,
+    data: MovementModel,
     weapon: u32,
     definition: u32,
     strike: &MeleeIn,
     host: &mut dyn WeaponStepHost,
 ) -> Hook {
-    let model = match steps.route(model, format) {
-        Route::Halo2 => return Hook::Halo2,
-        Route::Gap(model) => {
-            let _ = logging::gap!(
-                false,
-                "{model} weapon (definition {definition:#010x}): the weapon has another game's data and the match's movement model does not enable it"
-            );
-            return Hook::Halo2;
-        }
-        Route::Registered(model) => model,
-    };
-    let Some(step) = steps.for_model(model) else {
+    let Some((model, step)) = step_for(steps, model, data, definition) else {
         return Hook::Halo2;
     };
     match ran(step.melee(weapon, strike, host), model, definition) {
@@ -168,14 +157,13 @@ pub fn decide(
 pub fn lunge(
     steps: &WeaponSteps,
     model: MovementModel,
-    format: TagFormat,
+    data: MovementModel,
     weapon: u32,
     definition: u32,
     strike: &LungeIn,
     host: &mut dyn WeaponStepHost,
 ) -> Option<[f32; 3]> {
-    let Route::Registered(model) = steps.route(model, format) else { return None };
-    let step = steps.for_model(model)?;
+    let (model, step) = step_for(steps, model, data, definition)?;
     ran(step.lunge(weapon, strike, host), model, definition).flatten()
 }
 
@@ -191,6 +179,7 @@ pub fn swap(current: (u32, u32), blow: Blow) -> Option<(u32, u32)> {
 mod tests {
     use super::*;
     use crate::weapon_steps::{MeleeOut, NoHost, Unported, WeaponStep};
+    use sim_tags::formats::TagFormat;
     use std::sync::Arc;
 
     const PLAYER: Blow = Blow { damage: 1, response: 2 };
@@ -200,9 +189,6 @@ mod tests {
     impl WeaponStep for Fake {
         fn model(&self) -> MovementModel {
             MovementModel::Halo3
-        }
-        fn claims(&self, format: TagFormat) -> bool {
-            format == TagFormat::Halo3
         }
         fn melee(&self, _: u32, _: &MeleeIn, _: &mut dyn WeaponStepHost) -> Result<MeleeOut, Unported> {
             self.0
@@ -216,7 +202,7 @@ mod tests {
     }
 
     fn run(steps: &WeaponSteps, model: MovementModel, format: TagFormat) -> Hook {
-        decide(steps, model, format, 7, 0x2000_0001, &MeleeIn::default(), &mut NoHost)
+        decide(steps, model, MovementModel::of_format(format), 7, 0x2000_0001, &MeleeIn::default(), &mut NoHost)
     }
 
     #[test]
@@ -260,22 +246,24 @@ mod tests {
     }
 
     #[test]
-    fn a_format_no_step_claims_is_halo_2() {
+    fn another_games_weapon_is_halo_2() {
         let steps = registry(Ok(MeleeOut { blow: PLAYER, clang: None }));
         assert_eq!(run(&steps, MovementModel::Halo3, TagFormat::Halo2), Hook::Halo2);
     }
 
-    /// A named gap (a test run panics on every gap, `H2_GAPS=panic`); outside
-    /// tests Halo 2's melee runs.
+    /// A named gap ([`crate::bridge::gaps`]), and Halo 2's melee runs.
     #[test]
-    #[should_panic(expected = "the match's movement model does not enable it")]
-    fn a_claimed_weapon_under_another_model_is_halo_2() {
+    fn a_games_weapon_under_another_model_is_a_gap_and_halo_2() {
         let steps = registry(Ok(MeleeOut { blow: PLAYER, clang: None }));
         assert_eq!(run(&steps, MovementModel::Halo2, TagFormat::Halo3), Hook::Halo2);
+        let named = crate::bridge::gaps().into_iter().any(|g| {
+            g.definition == 0x2000_0001 && g.missing.want == MovementModel::Halo2 && g.missing.data == MovementModel::Halo3
+        });
+        assert!(named, "the gap is named");
     }
 
     #[test]
-    fn a_claimed_weapon_under_its_model_lands_the_steps_blow() {
+    fn a_games_weapon_under_its_model_lands_the_steps_blow() {
         let steps = registry(Ok(MeleeOut { blow: PLAYER, clang: None }));
         assert_eq!(run(&steps, MovementModel::Halo3, TagFormat::Halo3), Hook::Blow(PLAYER));
     }
@@ -308,16 +296,13 @@ mod tests {
         fn model(&self) -> MovementModel {
             MovementModel::Halo3
         }
-        fn claims(&self, format: TagFormat) -> bool {
-            format == TagFormat::Halo3
-        }
         fn lunge(&self, _: u32, _: &LungeIn, _: &mut dyn WeaponStepHost) -> Result<Option<[f32; 3]>, Unported> {
             Ok(self.0)
         }
     }
 
     fn dash(steps: &WeaponSteps, model: MovementModel, format: TagFormat) -> Option<[f32; 3]> {
-        lunge(steps, model, format, 7, 0x2000_0001, &LungeIn::default(), &mut NoHost)
+        lunge(steps, model, MovementModel::of_format(format), 7, 0x2000_0001, &LungeIn::default(), &mut NoHost)
     }
 
     #[test]

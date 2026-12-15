@@ -55,9 +55,9 @@ use std::future::Future;
 use std::sync::Arc;
 
 use guest_layout::Datum;
-use sim_tags::formats::TagFormat;
 
-use crate::damage_steps::{self, Branch, DamageSteps};
+use crate::bridge::{self, Capability, Route};
+use crate::damage_steps::{self, DamageSteps};
 use crate::movement::{Kind, MovementModel};
 
 /// The retail constants the pass reads from the image's data, in one place.
@@ -256,9 +256,10 @@ pub trait InstanceHost {
     fn strike_model(&mut self) -> MovementModel {
         crate::movement::resolve()
     }
-    /// The format of the definition `datum` (the loaded map's format table).
-    fn strike_format(&self, datum: u32) -> TagFormat {
-        sim_tags::formats::of(datum)
+    /// The model word the definition `datum`'s data is in for its hit
+    /// aftermath ([`crate::bridge::model_of`]).
+    fn strike_data(&self, datum: u32) -> MovementModel {
+        bridge::model_of(Capability::UnitHitAftermath, datum)
     }
     /// What the hit leaves behind once Halo 2's shield and body damage have
     /// taken it: the host builds the [`damage_steps::Aftermath`] from the
@@ -277,28 +278,24 @@ fn unit_kind(kind: u8) -> bool {
     (1u32 << (kind & 31)) & 3 != 0
 }
 
-/// The registered step whose aftermath this victim takes, when the match's
-/// model has one for a biped whose definition carries its data; a biped
-/// that lacks the data is a named gap. Halo 2's shield and body damage take
-/// the hit either way.
+/// The registered step whose aftermath this victim takes, when the shared
+/// router ([`crate::bridge`], `unit.hit_aftermath`) gives a biped the
+/// match's step for its definition's data; a biped with no bridge is a
+/// named gap, and a game that answers off adds nothing. Halo 2's shield
+/// and body damage take the hit either way.
 fn aftermath_route<H: InstanceHost>(host: &mut H, body_at: u32) -> Option<(Arc<DamageSteps>, MovementModel)> {
     if host.read_u8(body_at.wrapping_add(body::KIND)) != 0 {
         return None;
     }
     let model = host.strike_model();
-    if matches!(model, MovementModel::Halo1 | MovementModel::Halo2) {
-        return None;
-    }
     let steps = host.strike_steps();
     let tag = host.read_u32(body_at.wrapping_add(body::TAG));
-    match damage_steps::branch(model, steps.claim(model, Kind::Biped, host.strike_format(tag))) {
-        Branch::Step(model) => Some((steps, model)),
-        Branch::Gap(model) => {
-            crate::movement::note_gap(model, Kind::Biped, tag);
-            None
-        }
-        Branch::Halo2 => None,
-    }
+    let data = host.strike_data(tag);
+    let stepped = match bridge::route_data(&steps, Capability::UnitHitAftermath, model, data, tag) {
+        Route::Step(model, step) if step.serves(Kind::Biped) => Some(model),
+        Route::Step(..) | Route::Native(_) | Route::Off | Route::Gap(_) => None,
+    };
+    stepped.map(|model| (steps, model))
 }
 
 fn f32_at<H: InstanceHost>(h: &H, at: u32) -> f32 {
@@ -588,7 +585,7 @@ pub async fn instance<H: InstanceHost>(
             }
             if let Some((steps, model)) = &route {
                 if hits.0 || hits.1 {
-                    if let Some(step) = steps.for_model(*model) {
+                    if let Some(step) = steps.step(*model) {
                         // The damage block starts 0x10 into the definition (the `jpt!`).
                         host.strike_aftermath(current, record, damage.wrapping_sub(def::DAMAGE), step);
                     }

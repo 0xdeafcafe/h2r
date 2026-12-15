@@ -5,11 +5,12 @@
 //! answers from baked data: whether a door is an obstacle, and whether a
 //! machine counts as pathfinding-mobile. A game answers them through a
 //! [`MachineRules`] it registers at startup, and only for a machine whose
-//! definition is in that game's format (owner pick 3a): the machine word
-//! holds the format code ([`crate::machine_slots::format_code`]), written at
-//! machine new, and [`MachineRulesSet::for_code`] reads it. A Halo 2 machine
-//! (code 0) has no rules here and keeps Halo 2's behaviour. The engine names
-//! no game.
+//! definition carries that game's data (owner pick 3a): the machine word
+//! holds its home's format code ([`crate::machine_slots::format_code`]),
+//! written at machine new, and [`MachineRulesSet::for_code`] routes it
+//! through the shared router ([`crate::bridge`], `device.machines`). A Halo
+//! 2 machine (code 0) runs the native entry, Halo 2's device update, with
+//! no rules here. The engine names no game.
 //!
 //! The values cross as plain data, in the units and meanings of the rule's
 //! own game: the host reads them from its bodies and tags ([`ObstacleDef`],
@@ -17,10 +18,11 @@
 //! the engine calls these questions yet: the AI that asks them is not a
 //! Rust system, so the first caller is the game's own port of it.
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use sim_tags::formats::TagFormat;
 
+use crate::bridge::{self, Capability, Entry, Global, Registry, Route};
 use crate::movement::MovementModel;
 
 /// The machine definition's part of the door test: `mach +0x11e` (the flag
@@ -106,11 +108,8 @@ pub enum MobileObject {
 
 /// One game's machine rules.
 pub trait MachineRules: Send + Sync {
-    /// The movement key it serves: the game it is for.
+    /// The model word it is registered under: the game it is for.
     fn model(&self) -> MovementModel;
-
-    /// Whether a machine definition in `format` has this game's rules.
-    fn claims(&self, format: TagFormat) -> bool;
 
     /// The door test: whether the machine is an obstacle, and whether its
     /// door blocks. `reach` is the crossing question ([`Self::crossing`]),
@@ -125,31 +124,32 @@ pub trait MachineRules: Send + Sync {
     fn pathfinding_mobile(&self, object: MobileObject) -> Option<bool>;
 }
 
-/// The registered rules, one per model key.
-#[derive(Clone, Default)]
-pub struct MachineRulesSet(Vec<Arc<dyn MachineRules>>);
+/// The registered entries, one per model word: Halo 2's device update is
+/// the native entry ([`crate::native`]), a host's machines take it.
+pub type MachineRulesSet = Registry<dyn MachineRules>;
 
-impl MachineRulesSet {
-    /// Registers `rules`, replacing earlier rules for the same model.
+impl Registry<dyn MachineRules> {
+    /// Registers `rules` under their model word, replacing earlier rules.
     pub fn register(&mut self, rules: Arc<dyn MachineRules>) {
-        self.0.retain(|r| r.model() != rules.model());
-        self.0.push(rules);
+        self.insert(rules.model(), Entry::Step(rules));
     }
 
-    /// The rules a machine definition in `format` runs under. Halo 2's own
-    /// definitions, and any format no rules claim, have none.
-    pub fn for_format(&self, format: TagFormat) -> Option<&dyn MachineRules> {
-        self.0.iter().find(|r| r.claims(format)).map(|r| &**r)
-    }
-
-    /// The rules for a machine whose word holds format `code`
-    /// ([`crate::machine_slots::format_code`]); `None` for Halo 2's code,
-    /// for a code no format has, and for a format no rules claim.
-    pub fn for_code(&self, code: u8) -> Option<&dyn MachineRules> {
-        match TagFormat::from_code(code)? {
-            TagFormat::Halo2 => None,
-            format => self.for_format(format),
+    /// The rules a machine whose data is in `data` runs under (the shared
+    /// router, `device.machines`: each machine by its own data's word).
+    /// The native entry's machines, and a machine with no bridge (a named
+    /// gap), have none.
+    pub fn for_data(&self, data: MovementModel) -> Option<&dyn MachineRules> {
+        match bridge::route_data(self, Capability::Machines, data, data, 0) {
+            Route::Step(_, r) => Some(r),
+            Route::Native(_) | Route::Off | Route::Gap(_) => None,
         }
+    }
+
+    /// The rules for a machine whose word holds format code `code`
+    /// ([`crate::machine_slots::format_code`]: the definition's home,
+    /// cached at machine new); `None` for a code no format has.
+    pub fn for_code(&self, code: u8) -> Option<&dyn MachineRules> {
+        self.for_data(bridge::home(TagFormat::from_code(code)?))
     }
 
     /// The rules for a machine word.
@@ -158,34 +158,35 @@ impl MachineRulesSet {
     }
 }
 
-static REGISTERED: Mutex<Option<Arc<MachineRulesSet>>> = Mutex::new(None);
+static REGISTERED: Global<dyn MachineRules> = Global::new();
 
 /// The process's registry, which the composition root fills at startup
-/// ([`register`]).
+/// ([`register`], [`register_entry`]).
 pub fn registered() -> Arc<MachineRulesSet> {
-    REGISTERED.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default()
+    REGISTERED.get()
 }
 
 /// Registers `rules` in the process's registry.
 pub fn register(rules: Arc<dyn MachineRules>) {
-    let mut g = REGISTERED.lock().unwrap_or_else(|e| e.into_inner());
-    let mut set = g.as_deref().cloned().unwrap_or_default();
-    set.register(rules);
-    *g = Some(Arc::new(set));
+    REGISTERED.insert(rules.model(), Entry::Step(rules));
+}
+
+/// Registers `model`'s entry other than rules ([`Entry::Native`]: the
+/// engine's device update; [`Entry::Host`]: the native entry's).
+pub fn register_entry(model: MovementModel, entry: Entry<dyn MachineRules>) {
+    REGISTERED.insert(model, entry);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use MovementModel::{Halo1, Halo2, Halo3};
 
-    struct Fake(TagFormat);
+    struct Fake(MovementModel);
 
     impl MachineRules for Fake {
         fn model(&self) -> MovementModel {
-            MovementModel::Halo3
-        }
-        fn claims(&self, format: TagFormat) -> bool {
-            format == self.0
+            self.0
         }
         fn door_obstacle(&self, _: &ObstacleDef, _: &DoorFacts, _: &mut dyn FnMut() -> bool) -> DoorObstacle {
             DoorObstacle::Skip
@@ -199,20 +200,32 @@ mod tests {
     }
 
     #[test]
-    fn a_halo_2_machine_has_no_rules() {
+    fn machines_route_by_the_shared_table() {
+        bridge::check_table::<dyn MachineRules>(Capability::Machines, || Arc::new(Fake(Halo1)));
+    }
+
+    /// Halo 2's device update native, Halo 1 a host, Halo 3's rules.
+    fn all() -> MachineRulesSet {
         let mut set = MachineRulesSet::default();
-        set.register(Arc::new(Fake(TagFormat::Halo3)));
+        set.insert(Halo2, Entry::Native);
+        set.insert(Halo1, Entry::Host);
+        set.register(Arc::new(Fake(Halo3)));
+        set
+    }
+
+    #[test]
+    fn a_halo_2_machine_runs_the_native_update_with_no_rules() {
+        let set = all();
         assert!(set.for_code(0).is_none(), "code 0 is Halo 2's: its behaviour is Halo 2's");
         assert!(set.for_word(0x40).is_none(), "an awake Halo 2 machine word");
     }
 
     #[test]
-    fn a_marked_machine_has_its_formats_rules() {
-        let mut set = MachineRulesSet::default();
-        set.register(Arc::new(Fake(TagFormat::Halo3)));
+    fn a_marked_machine_has_its_games_rules() {
+        let set = all();
         let code = u32::from(TagFormat::Halo3.code());
         assert!(set.for_word((code << crate::machine_slots::FORMAT_SHIFT) | 0x40).is_some());
-        assert!(set.for_code(TagFormat::Halo1.code()).is_none(), "no rules claim Halo 1's format here");
+        assert!(set.for_code(TagFormat::Halo1.code()).is_none(), "Halo 1's machines take Halo 2's update");
         assert!(set.for_code(3).is_none(), "a code no format has");
     }
 
@@ -226,10 +239,10 @@ mod tests {
 
     #[test]
     fn registering_again_replaces_the_models_rules() {
-        let mut set = MachineRulesSet::default();
-        set.register(Arc::new(Fake(TagFormat::Halo1)));
-        set.register(Arc::new(Fake(TagFormat::Halo3)));
-        assert!(set.for_format(TagFormat::Halo1).is_none());
-        assert!(set.for_format(TagFormat::Halo3).is_some());
+        let mut set = all();
+        set.register(Arc::new(Fake(Halo3)));
+        assert!(set.for_data(Halo3).is_some());
+        set.insert(Halo3, Entry::Host);
+        assert!(set.for_data(Halo3).is_none());
     }
 }

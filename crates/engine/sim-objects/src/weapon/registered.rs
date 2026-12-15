@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use super::*;
 use crate::movement::MovementModel;
-use crate::weapon_steps::{BarrelNow, ChargeRule, HeatRule, Route, WeaponStepHost};
+use crate::weapon_steps::{BarrelNow, ChargeRule, HeatRule, WeaponStepHost};
 
 /// Body offset of the first barrel's record, and a record's size.
 const BARREL_BASE: u32 = 0x1a4;
@@ -33,28 +33,17 @@ impl<H: WeaponHost> WeaponStepHost for View<'_, H> {
     }
 }
 
-/// The model whose registered step's rules this weapon takes, if one does;
-/// a weapon with a game's data under a model that does not enable it logs
-/// its gap.
+/// The model whose registered step's rules this weapon takes, if one does
+/// (the shared router, [`crate::weapon_steps::step_for`]); a weapon with a
+/// game's data under a model that does not enable it is a named gap.
 fn model_of<H: WeaponHost>(host: &mut H, datum: Datum) -> Option<MovementModel> {
     let steps = host.weapon_steps();
-    let format = host.format_of(datum.raw());
-    if !steps.claims_any(format) {
+    if !steps.has_steps() {
         return None;
     }
+    let data = crate::bridge::home(host.format_of(datum.raw()));
     let model = host.movement_model();
-    match steps.route(model, format) {
-        Route::Registered(model) => Some(model),
-        Route::Gap(model) => {
-            let definition = datum.raw();
-            let _ = logging::gap!(
-                false,
-                "{model} weapon (definition {definition:#010x}): the weapon has another game's data and the match's movement model does not enable it"
-            );
-            None
-        }
-        Route::Halo2 => None,
-    }
+    crate::weapon_steps::step_for(&steps, model, data, datum.raw()).map(|(model, _)| model)
 }
 
 /// The barrels' state bytes and burst counters as the heat rule reads them.
@@ -76,7 +65,7 @@ pub(super) fn heat<H: WeaponHost>(host: &mut H, body: &ObjectRecord, object: u32
     };
     let barrels = barrels_now(body, def);
     let steps = host.weapon_steps();
-    let Some(step) = steps.for_model(model) else {
+    let Some(step) = steps.step(model) else {
         return HeatRule::default();
     };
     let answer = step.heat(object, &barrels, &mut View(&mut *host));
@@ -91,7 +80,7 @@ pub(super) fn charge<H: WeaponHost>(host: &mut H, body: &ObjectRecord, object: u
         return ChargeRule::default();
     };
     let steps = host.weapon_steps();
-    let Some(step) = steps.for_model(model) else {
+    let Some(step) = steps.step(model) else {
         return ChargeRule::default();
     };
     let answer = step.charge(object, trigger as u16, &mut View(&mut *host));
