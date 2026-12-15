@@ -1,5 +1,5 @@
-//! The unit animation slot request `10ff40` (`sim_units::anim_leaves::
-//! slot_request_entry`) against its lifted body on one memory
+//! The unit animation requests' entries (`sim_units::anim_leaves`): the
+//! slot request `10ff40` and the channel restart `114330`, each against its lifted body on one memory
 //! (`crate::lifted_diff`; needs `H2_XBE`, else the test passes without
 //! running). The lifted side runs the lifted `1103a0` inside it, the typed
 //! side its kernel; every other callee (`c7070`, `c8fc0`, `e70b0`,
@@ -138,5 +138,45 @@ fn the_typed_slot_request_matches_10ff40() {
             watch: &[(OUT, 1), (BODY, BODY_SIZE)],
         };
         check_balanced(&format!("10ff40 seed {seed}"), &case, &e_request, 0xff);
+    }
+}
+
+fn e_restart(cx: Cx) -> EntryFuture {
+    Box::pin(anim_leaves::channel_restart_entry(cx))
+}
+
+#[test]
+fn the_typed_channel_restart_matches_114330() {
+    if Image::get().is_none() {
+        return;
+    }
+    for seed in 1..=300u32 {
+        let mut r = Rng::new(seed);
+        let Some(mut writes) = world(&mut r) else { return };
+        // The graph `A+68` and the words passed with it; the tag entry it
+        // names.
+        put(&mut writes, BODY + A_OFF + 0x68, r.pick(&[NONE, TAG, TAG]));
+        for off in [0x70, 0x74, 0x78] {
+            put(&mut writes, BODY + A_OFF + off, r.next());
+        }
+        // `1dbc80` writes the kept word (`E-4`): found (`ffff` not its high
+        // word) or not, or leaves the entry's `ecx` there.
+        let mut find = Stub::new(addr::GRAPH_FIND, 8, 0x20, r.next());
+        find.effect = match r.next() % 3 {
+            0 => Some((STACK - 4, 0x0003_0012)),
+            1 => Some((STACK - 4, 0xffff_0012)),
+            _ => None,
+        };
+        let stubs = [find, Stub::new(addr::CHANNEL_RESTART, 6, 0x18, r.pick(&[0, 1, 0x100]))];
+        let regs = Regs { eax: UNIT, ecx: r.pick(&[0x1234_5678, 0xffff_0000]), ebx: r.next(), ..Default::default() };
+        let case = Case {
+            point: 0x0011_4330,
+            writes: &writes,
+            regs,
+            stack: &[],
+            stubs: &stubs,
+            watch: &[(BODY, BODY_SIZE), (STACK - 4, 4)],
+        };
+        check_balanced(&format!("114330 seed {seed}"), &case, &e_restart, 0);
     }
 }

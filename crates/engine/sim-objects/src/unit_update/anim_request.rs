@@ -56,6 +56,14 @@ pub mod addr {
     pub const BLOCK_START: u32 = 0x001c_bcb0;
     /// `10f430 (eax flags; seven words) -> al`, `ret 0x1c`.
     pub const NOTICE: u32 = 0x0010_f430;
+    /// `1dbc80 (eax name, ebx passed on; graph, out, three words, 0, 0, 0)`,
+    /// `ret 0x20`: the graph's entry for a name.
+    pub const GRAPH_FIND: u32 = 0x001d_bc80;
+    /// `1cb410 (eax block, ebx flags; channel, entry, name, -1, -1, 1) -> al`,
+    /// `ret 0x18`.
+    pub const CHANNEL_RESTART: u32 = 0x001c_b410;
+    /// The tag entries' pointer, which `114330` leaves in `ecx`.
+    pub const TAG_ENTRIES: u32 = 0x004e_3b44;
 }
 
 /// The name the request word `600008c` is a step of, and its step
@@ -207,4 +215,58 @@ async fn request_held<H: Callout>(h: &mut H, unit: u32, header: u32, name: u32, 
         return false;
     }
     h.call("unit request e4050", GuestCall::new(addr::LANDING_TEST).eax(unit)).await.eax as u8 != 0
+}
+
+/// `114330`'s frame (`push ecx` and two pushes): its calls are made at the
+/// entry `ESP` less this, and the graph's answer lands in the kept word at
+/// `E-4`.
+pub const RESTART_FRAME: u32 = 0xc;
+
+/// The name `114330` looks up and restarts.
+const RESTART_NAME: u32 = 0x1000_0551;
+
+/// `114330 (eax unit)`, no answer read: with the animation block's graph
+/// `A+68` set, `1dbc80` looks up `10000551` (with `A+70`, `A+74`, `A+78`)
+/// into the kept word `E-4`; a found entry (its high word not `ffff`) is
+/// started on the channels block's channel `C+dc` (`1cb410`, `ebx` `803f`),
+/// and a start clears bit 7 of `C+0`. `e` is the entry `ESP`; `ebx` the
+/// entry's, which `1dbc80` passes on; `ecx` the entry's, which retail
+/// pushes as the kept word.
+pub async fn channel_restart<H: Callout>(h: &mut H, e: u32, unit: Datum, ecx: u32, ebx: u32) {
+    // `push ecx`: the kept word starts as the entry's `ecx`.
+    h.write_u32(e.wrapping_sub(4), ecx);
+    let body = h.body(unit);
+    let a = anim_block(h, body);
+    let c = channels(h, body);
+    let graph = h.read_u32(a.wrapping_add(0x68));
+    if graph == NONE {
+        return;
+    }
+    let kept = e.wrapping_sub(4);
+    let (x, y) = (h.read_u32(a.wrapping_add(0x74)), h.read_u32(a.wrapping_add(0x78)));
+    let w = h.read_u32(a.wrapping_add(0x70));
+    let g = GuestCall::new(addr::GRAPH_FIND)
+        .eax(RESTART_NAME)
+        .ecx(h.read_u32(addr::TAG_ENTRIES))
+        .edx(h.definition(graph))
+        .ebx(ebx)
+        .esi(a)
+        .edi(c)
+        .args([h.definition(graph), kept, w, x, y, 0, 0, 0]);
+    h.call("unit restart 1dbc80", g).await;
+    if h.read_u16(kept.wrapping_add(2)) == 0xffff {
+        return;
+    }
+    let found = h.read_u32(kept);
+    let g = GuestCall::new(addr::CHANNEL_RESTART)
+        .eax(a)
+        .ecx(c.wrapping_add(0xdc))
+        .ebx(0x803f)
+        .esi(a)
+        .edi(c)
+        .args([c.wrapping_add(0xdc), found, RESTART_NAME, NONE, NONE, 1]);
+    if h.call("unit restart 1cb410", g).await.eax as u8 != 0 {
+        let b = h.read_u8(c);
+        h.write_u8(c, b & 0x7f);
+    }
 }

@@ -16,6 +16,7 @@
 //! | `10eef0` | `eax` unit, `dl` byte, stack: arg; `ret 4` | `eax` | `default_name` (`10f630` inline) | `1ce180 (ecx, edx 7000101, edi block; name, 1, 0)` |
 //! | `1103a0` | stack: unit, name, byte; `ret 0xc` | `eax` | `anim_state::name_allowed` | `c7070 (eax as retail leaves it, ecx unit) -> al`, at `E-1c` |
 //! | `10ff40` | `ecx` slot, stack: unit, a, b, out, c, d; `ret 0x18` | `al` | `anim_request::slot_request` (`1103a0` as Rust) | `c8fc0`, `e70b0`, `e4050`, `1c6390`, `1cbb50`, `10f430`, `1cbcb0` |
+//! | `114330` | `eax` unit | none | `anim_request::channel_restart` | `1dbc80`, `1cb410` |
 //!
 //! `111650` runs the kernels directly (`super::anim`), each at the `ESP`
 //! retail's call gives it; these entries answer the guest calls left: the
@@ -37,7 +38,7 @@ use super::kernels::Rt;
 pub const LABEL: &str = "unit animation leaves: typed";
 
 /// The points whose lifted bodies these replace.
-pub const REPLACED: [&points::Point; 11] = [
+pub const REPLACED: [&points::Point; 12] = [
     &points::UNIT_ANIM_SCALES_STEP,
     &points::UNIT_ANIM_WEIGHTS_BLEND,
     &points::ANIM_VECTOR_TAIL,
@@ -49,6 +50,7 @@ pub const REPLACED: [&points::Point; 11] = [
     &points::UNIT_DEFAULT_ANIM_NAME,
     &points::UNIT_ANIM_NAME_ALLOWED,
     &points::UNIT_ANIM_SLOT_REQUEST,
+    &points::UNIT_ANIM_CHANNEL_RESTART,
 ];
 
 /// The guest functions the kernels call.
@@ -63,6 +65,8 @@ pub const GUEST_CALLS: &[u32] = &[
     anim_request::addr::CHANNEL_START,
     anim_request::addr::BLOCK_START,
     anim_request::addr::NOTICE,
+    anim_request::addr::GRAPH_FIND,
+    anim_request::addr::CHANNEL_RESTART,
 ];
 
 /// `10dc70 (unit: eax) -> al`.
@@ -152,7 +156,15 @@ pub async fn slot_request_entry(cx: Cx) -> EntryResult {
     Ok(Ret::new(u32::from(al), 24))
 }
 
-/// The eleven run no guest body: [`REPLACED`]'s guest code is left out of
+/// `114330 (unit: eax)`; no caller reads `eax`.
+pub async fn channel_restart_entry(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let mut rt = Rt::new(&cx, e.esp.wrapping_sub(anim_request::RESTART_FRAME));
+    anim_request::channel_restart(&mut rt, e.esp, Datum(e.eax), e.ecx, e.ebx).await;
+    Ok(Ret::new(e.eax, 0))
+}
+
+/// The twelve run no guest body: [`REPLACED`]'s guest code is left out of
 /// the lift.
 pub(crate) fn install(b: &mut Builder) {
     b.raw().implement_async(&points::UNIT_ANIM_SCALES_STEP, LABEL, |cx| -> EntryFuture { Box::pin(scales_step_entry(cx)) }).replaces_guest();
@@ -172,5 +184,7 @@ pub(crate) fn install(b: &mut Builder) {
     b.raw().implement_async(&points::UNIT_ANIM_NAME_ALLOWED, LABEL, |cx| -> EntryFuture { Box::pin(name_allowed_entry(cx)) })
         .replaces_guest();
     b.raw().implement_async(&points::UNIT_ANIM_SLOT_REQUEST, LABEL, |cx| -> EntryFuture { Box::pin(slot_request_entry(cx)) })
+        .replaces_guest();
+    b.raw().implement_async(&points::UNIT_ANIM_CHANNEL_RESTART, LABEL, |cx| -> EntryFuture { Box::pin(channel_restart_entry(cx)) })
         .replaces_guest();
 }
