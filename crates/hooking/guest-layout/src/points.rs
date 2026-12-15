@@ -876,6 +876,17 @@ points! { ALL;
     /// (`engine::havok_rebuild`); the deactivation `0x0030cc60` it called
     /// is the shell's, so the lifted function is pruned.
     HAVOK_ISLAND_REBUILD @ 0x001c_50c0: [fn() ret 0]; "docs/engine/sim-havok/havok-step.md";
+    /// The BV-tree agent's reversed process call (`vt[+0x10]` of
+    /// `0x412adc` and `0x412b28`): the direct call `0x2ea410` with A and B
+    /// swapped, then the appended normals sign-flipped. An async entry
+    /// (`engine::havok_level_agents::reversed`).
+    HAVOK_TREE_REVERSED @ 0x002e_b990: [fn(this: ecx, a: stack 0, b: stack 1, input: stack 2, collector: stack 3) -> eax ret 16], Hot; "docs/engine/sim-havok/havok-level-agents.md";
+    /// The welding agent's reversed process call (`0x412f7c`), over
+    /// `0x2fa2f0`. The same body.
+    HAVOK_WELD_REVERSED @ 0x002f_aa60: [fn(this: ecx, a: stack 0, b: stack 1, input: stack 2, collector: stack 3) -> eax ret 16], Hot; "docs/engine/sim-havok/havok-level-agents.md";
+    /// The sphere welding agent's reversed process call (`0x412fd0`), over
+    /// `0x2fb150`. The same body.
+    HAVOK_SPHERE_WELD_REVERSED @ 0x002f_b910: [fn(this: ecx, a: stack 0, b: stack 1, input: stack 2, collector: stack 3) -> eax ret 16], Hot; "docs/engine/sim-havok/havok-level-agents.md";
     /// The physics component array (`[0x51e9b8]`, `0xa0` bytes, 512 in
     /// retail) from the system allocator `[0x468758]`, called by the
     /// physics initialiser `0x1c25a0` (`sim_objects::physics_components`).
