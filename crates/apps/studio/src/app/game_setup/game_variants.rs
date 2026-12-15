@@ -64,6 +64,19 @@ pub enum Picker {
     Entry,
 }
 
+/// The playlist entry picked for Give to entry: the entry by its identity
+/// ([`hopper_edit::model::EditRecord::key`]), so a move, an added or a
+/// removed row above it never turns it into another entry.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Target {
+    /// The playlist file it was picked in.
+    file: Option<PathBuf>,
+    /// The playlist, by slot.
+    playlist: usize,
+    /// The entry's key.
+    key: u64,
+}
+
 /// The page's state. The editor is made when the page is first used, from
 /// the open source's setting definitions.
 #[derive(Default)]
@@ -75,12 +88,10 @@ pub struct VariantsPage {
     from_disc: bool,
     /// The file the open variant was opened from or last saved to.
     pub file: Option<PathBuf>,
-    /// The playlist entry the variant is given to (`variants.target`), as
-    /// picked: [`App::variants_target`] holds it to the playlist file and
-    /// the playlist it was picked in.
-    pub target: Option<(usize, usize)>,
-    /// The playlist file and the playlist's title the target was picked in.
-    target_of: Option<(Option<PathBuf>, String)>,
+    /// The playlist entry the variant is given to (`variants.target`), by
+    /// the entry's key: [`App::variants_target`] finds its row now, in the
+    /// playlist file and playlist it was picked in.
+    target: Option<Target>,
     /// A number being typed in a setting's field, as typed: committed on
     /// Enter, Tab or a click elsewhere, and before Save, Launch or Give to
     /// entry ([`App::variants_flush`]). Text that is not a whole number
@@ -247,21 +258,19 @@ impl App {
                 Ok(())
             }
             VariantsEdit::Target(at) => {
-                let title = match at {
+                let target = match at {
                     Some((p, n)) => {
                         let entries = self.variants_entries();
-                        let found = entries.iter().find(|(hp, _, list)| *hp == p && list.iter().any(|(en, _, _)| *en == n));
-                        let Some((_, title, _)) = found else {
+                        let listed = entries.iter().any(|(hp, _, list)| *hp == p && list.iter().any(|(en, _, _)| *en == n));
+                        let key = self.hoppers.hoppers().and_then(|hs| hs.get(p)?.records.get(n)).map(|r| r.key);
+                        let (true, Some(key)) = (listed, key) else {
                             return Err(format!("playlist {} has no entry {}: variants.target lists the entries", p + 1, n + 1));
                         };
-                        Some(title.clone())
+                        Some(Target { file: self.hoppers.path().map(Path::to_path_buf), playlist: p, key })
                     }
                     None => None,
                 };
-                let file = self.hoppers.path().map(Path::to_path_buf);
-                let page = &mut self.game_setup.variants;
-                page.target = at;
-                page.target_of = title.map(|title| (file, title));
+                self.game_setup.variants.target = target;
                 return Ok(());
             }
             VariantsEdit::Picker(which, open) => {
@@ -352,20 +361,32 @@ impl App {
         Ok(())
     }
 
-    /// The playlist entry the variant is given to, while the playlist file
-    /// it was picked in is the one open and its playlist is still there
-    /// under the same title: another file, or rows that moved, need a
+    /// The playlist entry the variant is given to, as `(playlist, row)`
+    /// now: the entry picked, found by its key wherever moves put it, while
+    /// the playlist file it was picked in is the one open. Another file, or
+    /// the entry gone (removed, its playlist cleared or remade), needs a
     /// fresh pick.
     pub fn variants_target(&self) -> Option<(usize, usize)> {
-        let page = &self.game_setup.variants;
-        let (p, n) = page.target?;
-        let (file, title) = page.target_of.as_ref()?;
-        if file.as_deref() != self.hoppers.path() {
+        let t = self.game_setup.variants.target.as_ref()?;
+        if t.file.as_deref() != self.hoppers.path() {
             return None;
         }
+        let h = self.hoppers.hoppers()?.get(t.playlist)?;
+        if hopper_edit::model::is_unused(h) {
+            return None;
+        }
+        let n = h.records.iter().position(|r| r.key == t.key)?;
+        Some((t.playlist, n))
+    }
+
+    /// The picked entry as the page and `variants.target` name it: its
+    /// playlist, row, map and the variant it carries now.
+    pub fn variants_target_label(&self) -> Option<String> {
+        let (p, n) = self.variants_target()?;
         let entries = self.variants_entries();
-        let (_, now, list) = entries.iter().find(|(hp, _, _)| *hp == p)?;
-        (now == title && list.iter().any(|(en, _, _)| *en == n)).then_some((p, n))
+        let (_, title, list) = entries.iter().find(|(hp, _, _)| *hp == p)?;
+        let (_, label, what) = list.iter().find(|(en, _, _)| *en == n)?;
+        Some(if what.is_empty() { format!("{title}, {label}") } else { format!("{title}, {label} \u{b7} {what}") })
     }
 
     /// The saved variants by name: name, file and game type.
@@ -398,7 +419,18 @@ impl App {
             .filter(|(_, h)| !hopper_edit::model::is_unused(h))
             .map(|(i, h)| {
                 let title = [&h.title, &h.name].into_iter().find(|t| !t.is_empty()).cloned().unwrap_or_else(|| format!("Playlist {}", i + 1));
-                let entries = h.records.iter().enumerate().map(|(n, r)| (n, format!("Entry {}", n + 1), r.string.trim().to_owned())).collect();
+                // The row, its map and its variant: what tells two entries
+                // apart once rows move.
+                let catalog = self.hoppers.catalog();
+                let entries = h
+                    .records
+                    .iter()
+                    .enumerate()
+                    .map(|(n, r)| {
+                        let map = catalog.and_then(|c| c.map_by_id(r.id)).map_or_else(|| format!("map {}", r.id), |m| m.name.clone());
+                        (n, format!("Entry {} \u{b7} {map}", n + 1), r.string.trim().to_owned())
+                    })
+                    .collect();
                 (i, title, entries)
             })
             .collect()
@@ -505,11 +537,10 @@ impl App {
     /// be picked, as `variants.target` states them.
     pub fn variants_target_json(&self) -> Value {
         let entries = self.variants_entries();
-        let target = self.variants_target().and_then(|(p, n)| {
-            let (_, title, list) = entries.iter().find(|(hp, _, _)| *hp == p)?;
-            let (_, label, _) = list.iter().find(|(en, _, _)| *en == n)?;
-            Some(json!({"playlist": p, "entry": n, "label": format!("{title}, {label}")}))
-        });
+        let target = self
+            .variants_target()
+            .zip(self.variants_target_label())
+            .map(|((p, n), label)| json!({"playlist": p, "entry": n, "label": label}));
         json!({
             "target": target,
             "entries": entries

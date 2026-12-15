@@ -809,8 +809,28 @@ mod tests {
         assert_eq!(app.variants_target(), None, "another file: no destination");
         app.dispatch(crate::app::Action::OpenHopper(friday));
         assert_eq!(app.variants_target(), Some(at), "its own file again");
-        app.hoppers.edit(|h| h[at.0].title = "Renamed".into());
-        assert_eq!(app.variants_target(), None, "the playlist it was picked in changed");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Blind review #4: the entry picked is moved down a row; Give to entry
+    /// gives the variant to that entry in its new row, not to whatever
+    /// took its old row, and a removed entry asks for a fresh pick.
+    #[test]
+    fn give_to_entry_follows_the_entry_not_the_row() {
+        let (mut app, dir) = with_package("follow");
+        let hop = dir.join("multiplayer_hopper.dat");
+        std::fs::write(&hop, hopper_edit::fixture::sample().build()).unwrap();
+        app.dispatch(crate::app::Action::OpenHopper(hop));
+        let p = app.variants_entries().iter().find(|(_, _, l)| l.len() >= 2).expect("a playlist of two").0;
+        app.variants_apply(VariantsEdit::Target(Some((p, 0)))).unwrap();
+        let picked = app.hoppers.hoppers().unwrap()[p].records[0].clone();
+        app.dispatch(crate::app::Action::EditPlaylist(crate::app::PlaylistEdit::Move { playlist: p, entry: 0, to: 1 }));
+        assert_eq!(app.variants_target(), Some((p, 1)), "the entry moved down a row");
+        assert_eq!(app.hoppers.hoppers().unwrap()[p].records[1], picked);
+        app.hoppers.edit(|h| h[p].title = "Renamed".into());
+        assert_eq!(app.variants_target(), Some((p, 1)), "a renamed playlist keeps the entry");
+        app.dispatch(crate::app::Action::EditPlaylist(crate::app::PlaylistEdit::Remove { playlist: p, entry: 1 }));
+        assert_eq!(app.variants_target(), None, "the entry is gone: pick again");
         let _ = std::fs::remove_dir_all(dir);
     }
 

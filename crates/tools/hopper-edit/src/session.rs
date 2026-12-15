@@ -96,6 +96,17 @@ impl State {
             baseline,
         }
     }
+
+    /// Takes `from`'s entry keys ([`EditHopper`] records, position for
+    /// position), for the image `from` was just written to.
+    fn keep_keys(&mut self, from: &[EditHopper]) {
+        for (h, old) in self.hoppers.iter_mut().zip(from) {
+            for (r, o) in h.records.iter_mut().zip(&old.records) {
+                r.key = o.key;
+            }
+        }
+        self.baseline = Arc::new(self.hoppers.clone());
+    }
 }
 
 struct Doc {
@@ -405,7 +416,10 @@ impl HopperSession {
             doc.saved = doc.state.base.clone();
         } else {
             let base = Arc::new(file);
-            let next = State::new(base.clone());
+            let mut next = State::new(base.clone());
+            // The image was written from the working copy, entry for
+            // entry: each entry keeps its identity through the save.
+            next.keep_keys(&doc.state.hoppers);
             doc.undo.record(std::mem::replace(&mut doc.state, next));
             doc.saved = base;
         }

@@ -1808,9 +1808,10 @@ pub fn variants_inspector(ui: &Ui, app: &mut App, st: &mut GameSetupUi, actions:
     entry_dialog(ui, app, st, actions);
     let entries = app.variants_entries();
     let dest = app.variants_destination();
-    // The entry stays the one picked in its own playlist file: another
-    // file open, or rows that moved, ask for a fresh pick.
+    // The entry picked, by its key, wherever moves have put it; another
+    // file open, or the entry gone, ask for a fresh pick.
     let picked = app.variants_target();
+    let target_label = app.variants_target_label();
     let playlist_file = app.hoppers.path().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned());
     let page = &app.game_setup.variants;
     if let Some(note) = page.note {
@@ -1885,13 +1886,9 @@ pub fn variants_inspector(ui: &Ui, app: &mut App, st: &mut GameSetupUi, actions:
         Some(file) => ui.text_disabled(&format!("Give it to an entry of {file}")),
         None => ui.text_disabled("Give it to an entry of the open playlist file"),
     }
-    let target = picked.and_then(|(p, n)| {
-        let (_, title, list) = entries.iter().find(|(hp, _, _)| *hp == p)?;
-        let (_, label, _) = list.iter().find(|(en, _, _)| *en == n)?;
-        Some(match &playlist_file {
-            Some(file) => format!("{title}, {label} \u{b7} {file}"),
-            None => format!("{title}, {label}"),
-        })
+    let target = target_label.map(|label| match &playlist_file {
+        Some(file) => format!("{label} \u{b7} {file}"),
+        None => label,
     });
     let none_open = entries.is_empty();
     let clicked = {

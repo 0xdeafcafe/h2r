@@ -41,8 +41,14 @@ pub struct SlotRef {
 
 /// One entry: a map (`id`) with a game variant, picked with probability
 /// `dwords[0]` (its weight) over the hopper's total.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct EditRecord {
+    /// The entry's identity in this session ([`fresh_key`]): kept through
+    /// moves, edits, undo and save, new for an added or copied entry.
+    /// Something that points at an entry (the Game variants page's Give to
+    /// entry) holds this, never the row number. Not part of the entry's
+    /// content: two records equal but for it are equal.
+    pub key: u64,
     pub id: u32,
     pub string: String,
     pub flags: u32,
@@ -57,6 +63,27 @@ pub struct EditRecord {
     /// the source slot's last 0x130 bytes. `None` keeps the source's.
     pub picked: Option<Box<[u8; VARIANT_SIZE]>>,
 }
+
+/// A key no other record of this run has ([`EditRecord::key`]).
+pub fn fresh_key() -> u64 {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
+impl PartialEq for EditRecord {
+    fn eq(&self, o: &Self) -> bool {
+        self.id == o.id
+            && self.string == o.string
+            && self.flags == o.flags
+            && self.dwords == o.dwords
+            && self.variant == o.variant
+            && self.src == o.src
+            && self.picked == o.picked
+    }
+}
+
+impl Eq for EditRecord {}
 
 impl EditRecord {
     pub fn weight(&self) -> u32 {
@@ -297,6 +324,7 @@ pub fn builtin_record(map_id: u32, key: &str) -> Option<EditRecord> {
     slot[VARIANT_AT..].copy_from_slice(v.bytes());
     let inside = slot_record(&slot);
     Some(EditRecord {
+        key: fresh_key(),
         id: map_id,
         string: inside.string,
         flags: inside.flags,
@@ -319,6 +347,7 @@ pub fn load(file: &HopperFile) -> Vec<EditHopper> {
                 .map(|j| {
                     let r = file.record(i, j).expect("slot in range");
                     EditRecord {
+                        key: fresh_key(),
                         id: r.id,
                         string: r.string,
                         flags: r.flags,
@@ -570,9 +599,10 @@ pub fn duplicate_record(h: &mut EditHopper, i: usize) -> bool {
     if h.records.len() >= MAX_RECORDS {
         return false;
     }
-    let Some(r) = h.records.get(i).cloned() else {
+    let Some(mut r) = h.records.get(i).cloned() else {
         return false;
     };
+    r.key = fresh_key();
     h.records.insert(i + 1, r);
     true
 }
@@ -592,7 +622,8 @@ pub fn add_record(h: &mut EditHopper) -> bool {
     if h.records.len() >= MAX_RECORDS {
         return false;
     }
-    let r = h.records.last().cloned().unwrap_or(EditRecord {
+    let mut r = h.records.last().cloned().unwrap_or(EditRecord {
+        key: 0,
         id: 0,
         string: String::new(),
         flags: 0,
@@ -601,6 +632,7 @@ pub fn add_record(h: &mut EditHopper) -> bool {
         src: None,
         picked: None,
     });
+    r.key = fresh_key();
     h.records.push(r);
     true
 }

@@ -150,9 +150,13 @@ on Enter, Tab or a click elsewhere; Escape puts back the value. Save,
 (`App::variants_flush`). Text that is not a whole number stays, says so,
 and blocks them.
 
-The picked entry belongs to the playlist file and the playlist it was
-picked in, and the picker shows the file's name (`App::variants_target`).
-Another file open, or a renamed playlist, needs a fresh pick.
+The picked entry is held by its identity, not its row: each playlist
+entry has a key of its own (`EditRecord::key`), kept through moves, edits,
+undo and save, and new for an added or copied entry. **Give to entry**
+gives the variant to that entry wherever moves have put it
+(`App::variants_target`). The picker names the playlist, row, map and the
+variant the entry carries, and the file. Another file open, or the entry
+removed (its playlist cleared or remade), needs a fresh pick.
 
 The variant's Undo and Redo are Edit > Undo and Redo, and Cmd+Z, while
 its form is in front (the tab or the Variants lens); with no step they are
