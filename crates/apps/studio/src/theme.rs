@@ -2572,7 +2572,7 @@ pub fn icon_button_sized(ui: &Ui, glyph: &str, id: &str, tip: &str, on: bool, si
 }
 
 /// One icon of a vertical rail (the Map home's tools): a `size` square
-/// under `label` (its words before `###` are the tooltip's, not drawn),
+/// under `label` (`<glyph>###<id>`: the glyph drawn is all it shows),
 /// the glyph in its own colour, and a 2 pt accent bar at the left edge
 /// while it is the one shown.
 pub(crate) fn rail_tab(ui: &Ui, label: &str, (glyph, colour): (&'static str, [f32; 4]), size: f32, selected: bool) -> bool {
@@ -3872,6 +3872,11 @@ pub(crate) fn tree_node_with_glyph<'ui>(
         left += ui.calc_text_size(shape)[0] + 4.0;
     }
     let text = fit(ui, label, (right - left - 4.0).max(0.0));
+    // The probe measures what the row shows, not the whole name.
+    #[cfg(feature = "native")]
+    if text != label {
+        crate::probe::shown_last_item(&text);
+    }
     dl.add_text([left, top], ink(TREE_INK.with(Cell::get).unwrap_or(TEXT)), text);
     node
 }

@@ -188,7 +188,13 @@ fn unreachable_fixes(app: &App, h: &Headless) -> Vec<String> {
     let scope = app.scope();
     let mut out = Vec::new();
     for panel in app.panels_shown() {
-        let Some(fix) = app.panel_state(panel).fix() else {
+        let state = app.panel_state(panel);
+        // A quiet panel leaves the asking to the one beside it
+        // (`State::quiet`): its fix is drawn there, not here.
+        if matches!(&state, crate::app::panel_state::State::Empty(e) if e.quiet) {
+            continue;
+        }
+        let Some(fix) = state.fix() else {
             continue;
         };
         let id = panel.window_id(scope);
@@ -271,21 +277,28 @@ fn every_declared_fixture_is_the_state_the_panel_shows() {
     );
 }
 
-/// The Map home's rail: every tool an icon, top down in order, inside the
-/// rail and clear of the one above.
+/// The Map home's rail (`##side-rail`, `ui::frame::docking`): every tool an
+/// icon, top down in order, inside the rail and clear of the one above.
 fn check_level_tabs(h: &Headless, at: &str) {
     use crate::app::level_tab::LevelTab;
-    let Some(rail) = h.scene.windows.iter().find(|w| w.name == "##level-tabs") else {
+    let Some(rail) = h.scene.windows.iter().find(|w| w.name == "##side-rail") else {
         return;
     };
     let controls: Vec<_> = h.controls.iter().filter(|d| d.window == rail.name).collect();
-    let jobs = LevelTab::ALL.map(|job| job.short_label());
-    let shown: Vec<_> = controls.iter().map(|d| d.shown.as_str()).collect();
-    assert_eq!(shown, jobs, "{at}: rail tools");
+    // A map's rail has the tools its game has, in the order of
+    // `LevelTab::ALL`.
+    let places: Vec<Option<usize>> = controls
+        .iter()
+        .map(|d| LevelTab::ALL.iter().position(|t| d.label.ends_with(&format!("###level-tab-{}", t.label()))))
+        .collect();
+    let labels: Vec<_> = controls.iter().map(|d| d.label.as_str()).collect();
+    assert!(!controls.is_empty() && places.iter().all(Option::is_some), "{at}: rail tools {labels:?}");
+    assert!(places.windows(2).all(|p| p[0] < p[1]), "{at}: rail tools out of order {labels:?}");
 
-    let mut bottom = rail.rect[1];
+    // A rail too short for its icons scrolls: the first may start above it.
+    let mut bottom = f32::NEG_INFINITY;
     for control in controls {
-        let (r, _) = h.scene.find(&format!("##level-tabs>{}", control.label)).unwrap();
+        let (r, _) = h.scene.find(&format!("{}>{}", rail.name, control.label)).unwrap();
         assert!(r[0] >= rail.rect[0] - 0.5 && r[2] <= rail.rect[2] + 0.5, "{at}: outside the rail {control:?}");
         assert!(r[1] >= bottom - 0.5, "{at}: overlapping {control:?}");
         bottom = r[3];
@@ -486,8 +499,10 @@ fn game_setup_pages_fit_their_panes_at_900_and_1280() {
             game_setup_page(&mut app, page);
             h.frames(&mut app, 6).unwrap();
             let at = format!("{page}/{}x{}", size[0], size[1]);
+            // Empty, Game variants gives its inspector's room to the form.
+            let want = if page == "game-variants-empty" { 2 } else { 3 };
             let panes = h.scene.windows.iter().filter(|w| own(&w.name)).count();
-            assert!(panes >= 3, "{at}: the page's three panes were not drawn");
+            assert!(panes >= want, "{at}: the page's {want} panes were not drawn ({panes})");
             drawn += 1;
             let mut checks = layout_check::check(&h.scene.items, &h.scene.windows, size);
             checks.extend(layout_check::check_items(&h.scene.items, &h.scene.windows));
@@ -574,7 +589,7 @@ fn the_item_checks_reject_a_broken_panel() {
                 ui.button_with_size("A label far too long for its button##cut-text", [60.0, 24.0]);
                 ui.button_with_size("##squeezed", [6.0, 24.0]);
                 ui.child_window("rows").size([400.0, 60.0]).build(ui, || {
-                    ui.set_cursor_pos([300.0, 10.0]);
+                    ui.set_cursor_pos([200.0, 10.0]);
                     ui.button_with_size("Apply##past-the-panel", [80.0, 24.0]);
                 });
             });

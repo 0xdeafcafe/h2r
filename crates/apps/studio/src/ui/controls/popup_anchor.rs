@@ -321,7 +321,7 @@ mod tests {
             h.draw(|ui| {
                 ui.window("Host###popup-anchor-test").position([0.0, 0.0], dear_imgui_rs::Condition::Always).size([800.0, 600.0], dear_imgui_rs::Condition::Always).build(|| {
                     ui.set_cursor_screen_pos([600.0, 540.0]);
-                    ui.button_with_size("Wide button##anchor", [150.0, 24.0]);
+                    ui.invisible_button("Wide button##anchor", [150.0, 24.0]);
                     button = Some(last_item_rect(ui));
                     if frame == 0 {
                         open_popup_below(ui, "##anchor-list");

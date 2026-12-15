@@ -49,7 +49,7 @@ blank.
 | Normal | 1440 x 900 |
 | Scale | 1x, 2x (the font atlas follows) |
 | Workspaces | every `ToolKind` in its scope, Project and Package; together they show every panel |
-| Narrow pages | the game setup pages at 900 x 640 and 1280 x 800, 1x (`game_setup_pages_fit_their_panes_at_900_and_1280`): Playlists on the default lineup, Skulls with a changed set, Campaigns with three games' missions and one inspected, Game variants empty and with a Slayer variant open; overlap, clipped, unreachable, outside, narrow and text-cut, in the page's own panes |
+| Narrow pages | the game setup pages at 900 x 640 and 1280 x 800, 1x (`game_setup_pages_fit_their_panes_at_900_and_1280`): Playlists on the default lineup, Skulls with a changed set, Campaigns with three games' missions and one inspected, Game variants empty (its list and form: the inspector's room goes to the form) and with a Slayer variant open; overlap, clipped, unreachable, outside, narrow and text-cut, in the page's own panes |
 
 | Check | Fails when |
 |---|---|
@@ -57,9 +57,9 @@ blank.
 | clipped | a widget is cut by its window's content edge where the window does not scroll that way, or by the screen |
 | unreachable | a widget lies wholly outside its window or the screen where nothing scrolls it into view, or a window with no scrollbar and no wheel has content past its edge (Dear ImGui draws none of it, so the window's overflow is the evidence) |
 | outside | a widget of a child window is cut or hidden by a panel around it that cannot scroll that way (the child is wider or taller than its panel) |
-| text-cut | a widget is narrower than the text its label shows (the label before `##`, measured in the body font) |
+| text-cut | a widget is narrower than the text its label shows (the label before `##`, measured in the body font). A tree row that cuts its name to fit with … reports the cut text (`probe::shown_last_item`), and a rail icon's label is its glyph |
 | narrow | a widget is under 12 points wide (`MIN_WIDTH`) and less than 48 high, so a field or button shows nothing usable; thin splitters and Dear ImGui's own `#` parts are left out |
-| fix reachable | a panel's state offers a command and its button is not among the drawn widgets |
+| fix reachable | a panel's state offers a command and its button is not among the drawn widgets; a quiet panel (`State::quiet`) is left out, as the panel beside it asks |
 | level menu | the document strip lacks **Open level**, or a duplicate trigger appears in the frame |
 
 The checks are `layout_check::check` over what `probe` recorded (Dear
@@ -72,7 +72,7 @@ frame drawn after each size and scale's frames.
 | Broken example (gate test) | Must find |
 |---|---|
 | `the_geometry_checks_find_what_a_broken_frame_draws` | an overlap, a cut button, an overflowing window |
-| `the_item_checks_reject_a_broken_panel` | a label wider than its button, a 6-point field, a button of a 400-point child past its 240-point panel; a tidy panel beside them has no findings |
+| `the_item_checks_reject_a_broken_panel` | a label wider than its button, a 6-point field, a button of a 400-point child across the edge of its 240-point panel (a button wholly past the edge is clipped before it reports, so the probe never sees it); a tidy panel beside them has no findings |
 
 `layout_check::tests` holds the same cases as rectangles. A silent probe or
 a check that finds nothing cannot pass.

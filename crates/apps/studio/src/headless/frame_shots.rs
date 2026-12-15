@@ -411,10 +411,12 @@ fn the_frame_screens_render_with_one_shape() {
         crate::app::places::places("example", s).into_iter().next().expect("a placement")
     };
     app.dispatch(Action::Select(Some((first.kind, first.index))));
-    // The map stays full height until the placement picker opens.
+    // The map stays full height until the placement picker opens: no
+    // Scene panel (`###outliner`) under it. The Outliner tool's own panes
+    // (`##outliner-properties`) sit in the side panel.
     app.filter = "blaster".into();
     h.frames(&mut app, 2).unwrap();
-    assert!(rect(&h, "outliner").is_none());
+    assert!(rect(&h, "###outliner").is_none());
     h.step(&mut app, &Step::Click("###find-placements".into(), Button::Left)).unwrap();
     shot(&mut h, &mut app, &dir, "2-placing-here-75");
     assert!(
