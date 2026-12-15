@@ -29,7 +29,7 @@ use crate::sim_ai_host::GuestHost;
 const NOT_INSTALLED: [u32; 3] = [0x001c_83c0, 0x0025_c170, 0x001c_79e0];
 
 /// The point of each installed entry, by address.
-const POINTS: [&Point; 35] = [
+const POINTS: [&Point; 41] = [
     &points::AI_UPDATE_BEHAVIORS,
     &points::AI_BEHAVIOUR_MARK_STACK,
     &points::AI_BEHAVIOUR_FIND,
@@ -65,6 +65,12 @@ const POINTS: [&Point; 35] = [
     &points::AI_TEAM_RELATION,
     &points::AI_INJURY_NOTICE,
     &points::AI_KILL_NOTICE,
+    &points::AI_LEVEL_PLAYER_SLOTS,
+    &points::AI_PLAYER_SLOT_ADD,
+    &points::AI_PLAYER_SLOTS_EMPTY,
+    &points::AI_PLAYER_SLOTS_FORGET_OBJECT,
+    &points::AI_SEAT_HELD,
+    &points::AI_PLAYER_SEAT_NOTICE,
 ];
 
 /// The points of the written senses' entries (lane 3), by address.
@@ -276,7 +282,7 @@ pub(crate) fn install(b: &mut Builder) {
                 continue;
             }
             let (addr, sig, thunk) = (e.addr, e.sig, e.call);
-            let needs_tags = !sim_ai::lifecycle::PORTS.iter().any(|(at, _)| *at == e.addr);
+            let needs_tags = e.reads_tags() && !sim_ai::lifecycle::PORTS.iter().any(|(at, _)| *at == e.addr);
             let label: &'static str = Box::leak(format!("sim-ai: {:#x}", e.addr).into_boxed_str());
             let hook = match e.tags_only() {
                 Some(body) => {

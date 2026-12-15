@@ -41,6 +41,8 @@ pub mod top_tail;
 pub mod actor_tail;
 #[cfg(test)]
 mod tail_tests;
+#[cfg(test)]
+mod player_slots_tests;
 pub mod update;
 
 // Lane 2.
