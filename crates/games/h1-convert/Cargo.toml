@@ -20,6 +20,8 @@ h1-assets = { path = "../h1-assets" }
 assets.workspace = true
 # Its cloud layer as a `sky-clouds` document (sky_clouds.rs).
 sky-clouds = { path = "../../platform/sky-clouds" }
+# Its world, what the day cycle moves its sun by (sky_world.rs).
+sky-light = { path = "../../platform/sky-light" }
 serde.workspace = true
 serde_yaml_ng.workspace = true
 # Map list, sky and sound gestalt writers for a fresh map.

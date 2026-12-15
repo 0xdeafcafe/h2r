@@ -145,6 +145,7 @@ mod sandbox_reticle;
 mod sandbox_zoom_hud;
 mod sandbox_health_band;
 mod sandbox_health_meter;
+mod sandbox_weapon_icon;
 pub mod sandbox_source;
 pub mod level_sandbox;
 mod rewrite;
@@ -204,6 +205,8 @@ mod sandbox_tests;
 mod sandbox_weapon_hud_tests;
 #[cfg(test)]
 mod sandbox_zoom_hud_tests;
+#[cfg(test)]
+mod sandbox_weapon_icon_tests;
 #[cfg(test)]
 mod sandbox_vehicle_prompts_tests;
 #[cfg(test)]
