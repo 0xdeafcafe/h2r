@@ -132,6 +132,12 @@ the window and the API stay one path.
   bad mode are `INVALID_PARAMS`. `recording.path {clear?, limit?}` reads
   the path (`recording`, `player`, `count`, the last `limit` `points`,
   `truncated`) and with `clear` drops it.
+  `recording.check {name, unit?}` starts the game capturing the unit
+  (`unit.capture.start`) and plays the recording on it as
+  `recording.play` does; `{name, stop: true}` ends the capture and lines
+  it up with the open map's stream (`app::recording_check::compare`),
+  answering `matches`, `lead`, `compared` and each channel's `max` and
+  `first_off` ([cinematics.md](../cinematics.md#checks-against-the-game)).
   **Writing (rich editors K3).** `recording.write {name, initial?,
   trailer?, events?}` edits one stream, all or nothing, as one undo
   step: `initial` sets unit control fields by the names `recording.read`

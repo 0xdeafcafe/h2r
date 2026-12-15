@@ -680,6 +680,15 @@ prop is a track whose inspector edits its position and scale. The
 progress symbol's own animation is its tag's (`jmad`), not the script's: the
 timeline shows no animation for it.
 
+The live view starts on `mainmenu` as on any level, through the same
+launch (`play::launch::prepare_map`): the play copy, edits included, is
+the override's `mainmenu.map`, and the game is asked for `halo2/mainmenu`,
+which its level boot reads as the menu's own start
+([level-boot.md](../app/level-boot.md#the-main-menu-as-a-level)). The
+menu is that game's level ([Follow the open
+map](game-view.md#follow-the-open-map)), so the flythrough plays in it
+with no player placed (`the_main_menu_launches_as_a_level_for_its_flythrough`).
+
 The disc image is needed: `mainmenu.map` and its executable come from it
 (`disc_main_menu_flythrough_on_the_timeline`, ignored without it).
 
@@ -695,7 +704,8 @@ Studio's API (`crates/apps/studio/src/api/cinematics.rs`; shapes in
 | `cinematic.play` | `{name}` | the game's answer; `REFUSED` without a paired, running game |
 | `cinematic.stop` | `{name?}` | `{stopped, note}`; after a seek `{stopped, note, restored: true}` |
 | `cinematic.scrub` | `{name?, tick, look_through?}` | the playhead and the camera there |
-| `cinematic.scrub` | `{in_game: true}` and one of `{tick}`, `{pause: bool}`, `{step: 1..600}`, `{restore: true}` | the above, and `game: {name, tick, held, loaded?, ran, saved, skipped, checkpoints, restored, ended}` ([Seek in the game](#seek-in-the-game)) |
+| `cinematic.scrub` | `{in_game: true}` and one of `{tick}`, `{pause: bool}`, `{step: 1..600}`, `{restore: true}`; with `tick`, `game_camera?: true` | the above, and `game: {name, tick, held, loaded?, ran, saved, skipped, checkpoints, restored, ended}` ([Seek in the game](#seek-in-the-game)); with `game_camera`, `game_camera: {eye, yaw, pitch, fov, off}`: the game's drawn camera (`render.view.current`) and `off` (`distance`, `yaw`, `pitch` in degrees) from the timeline's camera at the playhead, null where it has none (`api::cinematics::camera_off`) |
+| `recording.check` | `{name, unit?}`, then `{name, stop: true}` | start: `started: {capture, played}`, the game capturing the player's unit and playing the recording on it; stop: `{matches, captured, lead, compared, channels: [{channel, max, first_off}], stopped?}`, the capture against the open map's stream (`app::recording_check::compare`; throttle 0.01, directions 0.5 degrees, flags and weapons exact) |
 | `cinematic.point.set` | `{index or name, position?, orientation?}` | the point, `edited`, and `live` (how the game's write went) |
 | `cinematic.undo` | `{redo?}` | `{changed}` |
 | `cine.read` | `{name?, tick?}` | the set piece: shots (with `style`), actors (with where they stand at `tick`, `pose: schematic`), lines, calls, `tracks`, `studio` (possessed, take, playing, follow, props, picked, view), `pending?` |
@@ -727,6 +737,89 @@ The game's API (`crates/extensions/agent/src/cinematic.rs`,
 and `unit.possess`, `unit.release`, `unit.capture.start`, `unit.capture.stop`,
 `unit.capture.status` (`crates/extensions/agent/src/sim/possess.rs`,
 [agent-api-input.md](../../extensions/agent/agent-api-input.md#unit-possess-and-capture)).
+
+## Checks against the game
+
+The owner runs these against Studio's own game. Each step is one call whose
+answer says what happened. Studio is `h2 studio <method> '<json>'`. The game
+is `h2 agent <method> '<json>'` on the socket `game.status` names, for reads
+only. Start Studio on the disc (`h2-editor --disc <iso> --pick <map>`), open
+the Cinematics page, and start the live view with `game.start {}`. Leave
+`game.status` until it says `connected`.
+
+| Check | Map, cutscene |
+|---|---|
+| [Play](#play-check) | `01b_spacestation`, `c01_outro_scene_06` |
+| [Seek](#seek-check) | the same, then `mainmenu`, `mainmenu_flythrough` for the camera |
+| [Take playback](#take-playback-check) | a cutscene with an actor that `cine.read` gives `named: true` |
+| [Recording curves](#recording-curves-check) | any recording `recording.list` lists |
+| [The main menu](#main-menu-check) | `mainmenu` |
+
+### Play check
+
+| Step | Call | Answer to read |
+|---|---|---|
+| 1 | `h2 studio cinematic.read '{"name":"c01_outro_scene_06"}'` | `ticks` (T) and `open` 0 |
+| 2 | `h2 studio cinematic.play '{"name":"c01_outro_scene_06"}'` | `{name, script, kind, slot, tick}`: the thread slot and the game tick it started at. `REFUSED` says why (no game, paused, co-op) |
+| 3 | `h2 agent cinematic.list` | the cutscene's `state` is `running` or `sleeping`. `h2 agent session.status` gives `phase` `cinematic` |
+| 4 | after T/30 seconds, `h2 agent cinematic.list` | `state` `idle` |
+| 5 | `h2 studio cinematic.stop '{}'` | `{stopped, note}` |
+
+Pass: the cutscene starts, runs and is idle about T ticks later.
+
+### Seek check
+
+| Step | Call | Answer to read |
+|---|---|---|
+| 1 | `h2 studio cinematic.scrub '{"name":"c01_outro_scene_06","in_game":true,"tick":300,"game_camera":true}'` | `game.tick` 300, `game.held` true, `game.saved` (the start). `game_camera` is the game's drawn camera. `off` is null here: a camera animation's shot has no camera on Studio's timeline yet |
+| 2 | the same with `"tick":100` | `game.loaded` true (a checkpoint loaded), `game.tick` 100 |
+| 3 | the same with `"tick":600` | `game.checkpoints` grows, `game.skipped` lists any that a busy boundary skipped |
+| 4 | `h2 studio shell.capture '{"out":"/tmp/seek-600.png"}'` | the page with the game's picture at tick 600 |
+| 5 | `h2 studio cinematic.stop '{}'` | `restored: true` |
+| 6 | on `mainmenu` ([The main menu](#main-menu-check)): `h2 studio cinematic.scrub '{"name":"mainmenu_flythrough","in_game":true,"tick":400,"game_camera":true}'` | `game_camera.off`: `distance`, `yaw`, `pitch` between the game's camera and the timeline's |
+
+Pass: each `game.tick` is the tick asked for. On the flythrough, `off` is
+small while a shot holds (a `camera_set` that has arrived). The game eases a
+move and Studio's line does not, so a tick inside a travel differs.
+
+### Take playback check
+
+| Step | Call | Answer to read |
+|---|---|---|
+| 1 | `h2 studio cine.set '{"possess":"<actor>"}'` | `game`: the unit the player now drives |
+| 2 | `h2 studio cine.set '{"record":"start"}'` | `take: {actor, tick, recording}` |
+| 3 | drive the unit in the game for a few seconds | |
+| 4 | `h2 studio cine.set '{"record":"stop"}'` | `take: {recording, index, ticks, samples, cue}` |
+| 5 | `h2 studio cine.set '{"release":true}'` | the player's own unit back |
+| 6 | `h2 studio game.start '{}'` | the game starts again on the edited copy, which holds the take's stream and its cue |
+| 7 | `h2 studio recording.check '{"name":"<recording>"}'` | `started.capture` and `started.played`: the game captures player 0's unit and plays the take on it |
+| 8 | after `ticks`/30 seconds, `h2 studio recording.check '{"name":"<recording>","stop":true}'` | `matches`, `lead`, `compared` and each channel's `max` and `first_off` |
+| 9 | `h2 studio recording.path '{}'` | the positions the unit went through (`count`, `points`) |
+
+Pass: `matches` true. Otherwise `first_off` names the first tick where a
+channel's playback leaves the take.
+
+### Recording curves check
+
+| Step | Call | Answer to read |
+|---|---|---|
+| 1 | `h2 studio cine.set '{"recording":{"name":"<recording>","channel":"throttle_x","keys":[{"tick":0,"value":0},{"tick":30,"value":1,"interp":"linear"},{"tick":90,"value":1},{"tick":120,"value":0,"interp":"smooth"}]}}'` | the recording's channels, `throttle_x` as given |
+| 2 | `h2 studio game.start '{}'` | the game on the edited copy |
+| 3 | `h2 studio recording.check '{"name":"<recording>"}'`, wait its `ticks`/30 seconds, then the same with `"stop":true` | `matches`, and `throttle`'s `max` and `first_off` |
+| 4 | `h2 studio recording.path '{}'` | the unit moves forward from tick 30 to 120 and stands still outside that range |
+
+Pass: `matches` true.
+
+### Main menu check
+
+| Step | Call | Answer to read |
+|---|---|---|
+| 1 | `h2-editor --disc <iso> --pick mainmenu`, Cinematics page, `h2 studio game.start '{}'` | `game.status` `connected`, with no `did not open in the live view` |
+| 2 | `h2 agent session.status` | `map` `mainmenu`, `mode` `main_menu` |
+| 3 | `h2 studio cine.set '{"menu":true}'` | the flythrough on the timeline |
+| 4 | the seek check's step 6 | as there |
+
+Pass: the live view shows the menu, and the flythrough plays and seeks.
 
 ## Undo
 
@@ -825,6 +918,12 @@ the same the other way.
 - Possession keeps the unit's AI actor: the AI may steer it between the
   player's inputs. The control fields' offsets are read from the
   executable, not checked on a running game.
-- A recorded take has not been played back in the game.
+- A recorded take, and a recording written from curves, have not been
+  played back in the game: `recording.check` is that check ([Checks
+  against the game](#checks-against-the-game)) and has run only against a
+  fake game.
+- The live view on `mainmenu` has not been started: whether the menu's
+  session takes `cinematic.seek` and `sim.mount` as a level's does is the
+  [main menu check](#main-menu-check).
 - Whether the menu scene places `progress_symbol` (the blue hologram the
   owner calls "the blue tiny"), and where, is not read from the disc yet.
