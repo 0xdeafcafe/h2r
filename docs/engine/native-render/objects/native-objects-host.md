@@ -91,26 +91,41 @@ as the game's Swap does
 ## The sorted layer
 
 `HostObjects::stage_sorted` is `stage` for a stage of its own (Studio's
-Pose page, `app::pose_stage`): after the opaque stage it draws each
-placement's layer-15 parts (a visor, glass, a shield's sheen) as the game's
-sorted list draws an object's (`0x00040f60`) and the sky's walk its own
-(`sky::plan`):
+Pose page, `app::pose_stage`). It draws each placement as the game's frame
+draws an object: layer 1 before layer 3, and the layer-15 parts (a visor,
+glass, a shield's sheen) after them, as the game's sorted list draws an
+object's (`0x00040f60`) and the sky's walk its own (`sky::plan`).
+
+Layer 1 writes the scene's depth and fills the texture accumulation target
+(`Game(1)`). Layer 3's passes test that depth `Equal`, write none, and read
+the target. A frame with no layer 1 draws none of layer 3. The game's frame
+issues it from `frame.rs`'s candidates (`plan.rs`, `layered`); the stage
+issues the same ops (`native_layers_glue::object_layer_ops`).
 
 ```text
- place_parts --> (opaque) stage_placed --> ObjectsDraw.stage   (Opaque)
-      |
-      +--> sorted parts, farthest placement first
-             --> push_layer (15) + push_layer_item per part and pass
+ place_parts --> layer-3 parts with a layer-1 pass (Items.first)
+      |            --> plan_items (1, implementation 2, texaccum)
+      |            --> ObjectsDraw.before: Bind { Game(1), SceneDepth },
+      |                LayerViewPass, Bind { SceneColour, SceneDepth }   (Opaque)
+      +--> (opaque) stage_placed --> ObjectsDraw.stage                    (Opaque)
+      +--> sorted parts (Items.sorted), farthest placement first
+             --> plan_items (15): push_layer + push_layer_item per part and pass
              --> plan_layer_item (opaque_states, the pass's own over them)
              --> ObjectsPass (ViewSlot::Late) --> ObjectsDraw.sorted (AfterLights)
 ```
 
-Placements sort back to front by their distance from the eye; a
-placement's parts keep their order (section, then part). A part pass the
-planner refuses is named in `left_out`; a pipeline still compiling holds
-the whole run (`warming`). The parts carry no lighting record (`lighting:
-None`). The World viewport keeps `stage`, which names the sorted parts as
-left out, until its own before and after check.
+A scene layer hands the frame `before` and the stages in order through
+`SceneLayer::build_ops` (level-frame). Placements sort back to front by
+their distance from the eye; a placement's parts keep their order (section,
+then part). A part pass the planner refuses is named in `left_out`. A
+pipeline still compiling in layer 1 holds the object's layer 3 too, and one
+in layer 15 holds the sorted run (`warming`). The parts carry no lighting
+record (`lighting: None`). `Placed::sections` names each drawn section's
+parts by layer (3, 1, 15, neither), which shows where a part such as a
+visor lies.
+
+The World viewport keeps `stage`: no layer 1, and the sorted parts named
+as left out, until its own before and after check.
 
 ## Shadows
 

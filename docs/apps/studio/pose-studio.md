@@ -159,8 +159,9 @@ The stage and `pose.render` draw through the game's renderer
 with no game (`game-render` `native_objects_glue::host::HostObjects`,
 [native-objects-host.md](../../engine/native-render/objects/native-objects-host.md)),
 off the UI thread, once per map and object. It is placed at the origin in
-the page's pose (`HostPlacement::nodes`). Its layer-3 parts and its sorted
-layer-15 parts (Chief's visor) go through the game's planners
+the page's pose (`HostPlacement::nodes`). Its layer-1 parts (the depth and
+accumulation pass that layer 3 tests `Equal`), its layer-3 parts and its
+sorted layer-15 parts (Chief's visor) go through the game's planners
 (`HostObjects::stage_sorted`). The frame is drawn by `native_render::Renderer`
 through the graph and its post chain, then copied into a texture of the
 stage's own.
@@ -190,6 +191,9 @@ The first finished picture of each load and size is read back (`GameStage::check
   ─► the camera does not see the character ─► the pose moves the mesh away (at rest it draws)
   ─► encoded but nothing reached the target (the first draw's depth, colour writes, blend, cull)
 ```
+
+The counts include the layer-1 parts and each drawn section's parts by
+layer (`Placed::sections`).
 
 A frame drawn again that holds the character is no failure: the first
 finished frame was a frame early.

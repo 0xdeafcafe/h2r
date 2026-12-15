@@ -89,8 +89,9 @@ case) or index.
   once the character's pipelines are made, else through the native preview
   with a note giving the reason (docs/apps/studio/pose-studio.md,
   "Renderer"). `quality` is `game` or `preview`; `gaps` names the parts the
-  game's renderer left out; `parts` is `{opaque, sorted}`, the layer-3 and
-  layer-15 parts it drew (null for the preview). `renderer: "preview"`
+  game's renderer left out; `parts` is `{opaque, first, sorted, sections}`: the
+  layer-3, layer-1 and layer-15 parts it drew, and each drawn section's
+  parts by layer (null for the preview). `renderer: "preview"`
   draws the preview alone, for a side-by-side.
   `view` is `front`, `side`, `three_quarter` or `back`, framed on the character;
   `backdrop` is `dark`, `mid` or `light`; `light` is `camera`, `top` or

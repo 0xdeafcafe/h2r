@@ -370,12 +370,20 @@ pub struct Placed {
     /// The sorted layer's (layer 15) parts the stage drew
     /// ([`HostObjects::stage_sorted`]); 0 for [`HostObjects::stage`].
     pub sorted: usize,
+    /// Layer 1's parts the stage drew (the depth and accumulation layer 3
+    /// draws over, [`HostObjects::stage_sorted`]); 0 for
+    /// [`HostObjects::stage`].
+    pub first: usize,
+    /// Each drawn section's parts by layer, for a reader of what drew:
+    /// `model section: layer 3 [parts], layer 1 [parts], layer 15 [parts],
+    /// neither [parts]`.
+    pub sections: Vec<String>,
 }
 
-/// A placed part the sorted layer (layer 15) draws: its object, its
-/// section's rows under the placement's pose and how many passes its
-/// shader has.
-struct SortedPart {
+/// A placed part a layer besides 3 draws (layer 1, the sorted layer 15):
+/// its object, its section's rows under the placement's pose and how many
+/// passes its shader has in the layer.
+struct ItemPart {
     key: u32,
     model: u32,
     section: u16,
@@ -384,6 +392,15 @@ struct SortedPart {
     passes: u8,
     flags: PartFlags,
     rows: Vec<frame_scene::Row>,
+}
+
+/// The parts [`HostObjects::place_parts`] found for the layers besides 3.
+#[derive(Default)]
+struct Items {
+    /// Layer 1's, in the placements' order.
+    first: Vec<ItemPart>,
+    /// The sorted layer's, in the placements' order.
+    sorted: Vec<ItemPart>,
 }
 
 impl HostObjects {
@@ -400,9 +417,9 @@ impl HostObjects {
     pub fn place(
         &self, scene: &mut frame_scene::SceneBuilder, placements: &[HostPlacement], defaults: Option<frame_scene::Defaults>,
     ) -> Placed {
-        let (mut placed, sorted) = self.place_parts(scene, placements, defaults);
+        let (mut placed, items) = self.place_parts(scene, placements, defaults);
         let mut by_section: Vec<(u32, u16, usize)> = Vec::new();
-        for s in &sorted {
+        for s in &items.sorted {
             match by_section.iter_mut().find(|(m, section, _)| (*m, *section) == (s.model, s.section)) {
                 Some((_, _, n)) => *n += 1,
                 None => by_section.push((s.model, s.section, 1)),
@@ -412,12 +429,14 @@ impl HostObjects {
         placed
     }
 
-    /// [`Self::place`]'s pushes, and the sorted layer's parts it found, in
-    /// the placements' order.
+    /// [`Self::place`]'s pushes, and the parts it found for layer 1 (each
+    /// layer-3 part whose shader has a layer-1 pass in the model's
+    /// programs) and the sorted layer, in the placements' order.
     fn place_parts(
         &self, scene: &mut frame_scene::SceneBuilder, placements: &[HostPlacement], defaults: Option<frame_scene::Defaults>,
-    ) -> (Placed, Vec<SortedPart>) {
-        let mut sorted = Vec::new();
+    ) -> (Placed, Items) {
+        let mut items = Items::default();
+        let lit = self.models.lit.lock().unwrap_or_else(|e| e.into_inner());
         let (_, first) = scene.open_at().unwrap_or((0, 0));
         let mut placed = Placed { instances: first..first, ..Placed::default() };
         let coverage = self.models.coverage.read().unwrap_or_else(|e| e.into_inner());
@@ -472,6 +491,7 @@ impl HostObjects {
                         continue;
                     }
                 };
+                let (mut first, mut drawn) = (Vec::new(), Vec::new());
                 for &(part, shader) in &view.layer3 {
                     if !cover.ranges.contains_key(&(section, part)) {
                         placed.left_out.push(format!("model {:#010x} section {section} part {part}: no layer-3 program", mode.0));
@@ -486,6 +506,14 @@ impl HostObjects {
                     if scene.push_part_at_level(instance, slot, key, 3, flags, None, None, 0, &rows).is_ok() {
                         slot += 1;
                         placed.parts += 1;
+                        drawn.push(part);
+                        // Layer 1 lays the depth (and the accumulation) this
+                        // part's layer-3 passes test equal against.
+                        let passes = lit.as_ref().and_then(|l| l.layer_pass_count(mode.0, 1, 0, section, part, shader));
+                        if let Some(passes) = passes.and_then(|n| u8::try_from(n).ok()).filter(|&n| n > 0) {
+                            first.push(part);
+                            items.first.push(ItemPart { key: p.key, model: mode.0, section, part, shader, passes, flags, rows: rows.clone() });
+                        }
                     }
                 }
                 for &(part, shader, passes) in &view.sorted {
@@ -494,12 +522,17 @@ impl HostObjects {
                     } else {
                         PartFlags::STRIP
                     };
-                    sorted.push(SortedPart { key: p.key, model: mode.0, section, part, shader, passes, flags, rows: rows.clone() });
+                    items.sorted.push(ItemPart { key: p.key, model: mode.0, section, part, shader, passes, flags, rows: rows.clone() });
                 }
+                let sorted: Vec<u8> = view.sorted.iter().map(|s| s.0).collect();
+                placed.sections.push(format!(
+                    "model {:#010x} section {section}: layer 3 {drawn:?}, layer 1 {first:?}, layer 15 {sorted:?}, neither {:?}",
+                    mode.0, view.neither
+                ));
             }
             placed.instances.end = instance + 1;
         }
-        (placed, sorted)
+        (placed, items)
     }
 }
 
@@ -564,18 +597,27 @@ impl HostObjects {
         self.stage_placed(scene, placements, placed, time, target, sky)
     }
 
-    /// [`Self::stage`] for a stage of its own (Pose's character), with
-    /// the sorted layer drawn too: after the opaque stage, each placement's
-    /// layer-15 parts (a visor, glass, a shield's sheen) as the game's
-    /// sorted list draws an object's ([`sorted_stage`]), the farthest
-    /// placement first, into [`ObjectsDraw::sorted`] for the frame's
-    /// `AfterLights` slot. The World viewport keeps [`Self::stage`], which
-    /// names those parts as left out, until its own before and after check.
+    /// [`Self::stage`] for a stage of its own (Pose's character), with the
+    /// layers around layer 3 drawn too, as the game's frame draws an
+    /// object's (`plan.rs`):
+    ///
+    /// - before it, layer 1 ([`ObjectsDraw::before`]): each layer-3 part
+    ///   whose shader has a layer-1 pass lays the depth its layer-3 passes
+    ///   test equal against and fills the accumulation target they sample,
+    ///   drawn into that target over the scene's depth
+    ///   (`native_layers_glue::object_layer_ops`);
+    /// - after it and the lights, the sorted layer ([`ObjectsDraw::sorted`]):
+    ///   each placement's layer-15 parts (a visor, glass, a shield's sheen)
+    ///   as the sorted list draws an object's, the farthest placement first.
+    ///
+    /// A layer-1 or layer-3 pipeline still compiling holds the object whole
+    /// (`plan::holds_object`). The World viewport keeps [`Self::stage`],
+    /// which draws neither, until its own before and after check.
     pub fn stage_sorted(
         &self, scene: &mut frame_scene::SceneBuilder, placements: &[HostPlacement], defaults: Option<frame_scene::Defaults>,
         time: Option<f64>, target: (wgpu::Device, wgpu::TextureFormat, wgpu::TextureFormat),
     ) -> Result<ObjectsDraw, String> {
-        let (placed, mut sorted) = self.place_parts(scene, placements, defaults);
+        let (placed, mut items) = self.place_parts(scene, placements, defaults);
         let eye = scene.open().map_or([0.0; 3], |(_, view)| view.camera.position);
         // The sorted list's order across objects: back to front by each
         // placement's distance from the eye; a placement's parts keep
@@ -583,18 +625,45 @@ impl HostObjects {
         let far = |key: u32| {
             placements.iter().find(|p| p.key == key).map_or(0.0, |p| (0..3).map(|k| (p.placement.position[k] - eye[k]).powi(2)).sum::<f32>())
         };
-        sorted.sort_by(|a, b| far(b.key).total_cmp(&far(a.key)));
+        items.sorted.sort_by(|a, b| far(b.key).total_cmp(&far(a.key)));
+        let inputs = frame_scene::LayerInputs { time, defaults, ..Default::default() };
+        let frame = scene.scene().map_or(0, |s| s.id.frame);
+        let first = if items.first.is_empty() {
+            None
+        } else {
+            Some(plan_items(&self.models, scene, ONE, &items.first, inputs, target.clone())?)
+        };
         let mut out = self.stage_placed(scene, placements, placed, time, target.clone(), false)?;
-        if sorted.is_empty() {
+        if let Some(first) = first {
+            out.placed.left_out.extend(first.refused);
+            out.placed.first = first.parts;
+            if first.warming {
+                // Layer 1 holds its object whole, as layer 3 does.
+                out.warming = true;
+                out.stage = None;
+                out.issued[0] = 0;
+                return Ok(out);
+            }
+            if !first.draws.is_empty() {
+                let texaccum = frame_accumulation(&first.draws);
+                let models: Arc<dyn crate::native_layers_glue::LayerModels> = Arc::<Models>::clone(&self.models);
+                let token = crate::native_world_glue::view_token(frame, 0);
+                out.before = crate::native_layers_glue::object_layer_ops(0, token, ONE, models, first.draws, texaccum);
+            }
+        }
+        if items.sorted.is_empty() {
             return Ok(out);
         }
-        let inputs = frame_scene::LayerInputs { time, defaults, ..Default::default() };
-        let drawn = sorted_stage(&self.models, scene, &sorted, inputs, target)?;
-        out.placed.left_out.extend(drawn.refused);
-        out.placed.sorted = drawn.parts;
-        out.warming |= drawn.warming;
-        out.sorted = drawn.stage;
-        out.issued[1] = drawn.draws;
+        let sorted = plan_items(&self.models, scene, SORTED, &items.sorted, inputs, target)?;
+        out.placed.left_out.extend(sorted.refused);
+        out.placed.sorted = sorted.parts;
+        out.warming |= sorted.warming;
+        if !sorted.warming && !sorted.draws.is_empty() {
+            out.issued[1] = sorted.draws.len();
+            out.sorted = Some(Box::new(ObjectsPass {
+                slot: ViewSlot::Late, view: 0, models: Arc::clone(&self.models), draws: sorted.draws, mirror_extra: Vec::new(), mirror_bodies: Vec::new(), texaccum: None, spheres: Default::default(), bodies_after: 0, sky: false,
+            }));
+        }
         Ok(out)
     }
 
@@ -611,7 +680,7 @@ impl HostObjects {
             self.offer_casters(epoch);
             scene.add_nearby_casters(casters).map_err(|why| format!("objects: casters {why:?}"))?;
         }
-        let mut out = ObjectsDraw { stage: None, sorted: None, warming: false, issued: [0, 0], placed };
+        let mut out = ObjectsDraw { before: Vec::new(), stage: None, sorted: None, warming: false, issued: [0, 0], placed };
         if out.placed.parts == 0 {
             return Ok(out);
         }
@@ -650,6 +719,11 @@ impl HostObjects {
 
 /// What [`HostObjects::stage`] gives a frame.
 pub struct ObjectsDraw {
+    /// The ops before the opaque stage, in the frame's `Opaque` slot:
+    /// layer 1's ([`HostObjects::stage_sorted`]: the accumulation target
+    /// bound over the scene's depth, the layer's stage, the scene's colour
+    /// bound again). Empty from [`HostObjects::stage`].
+    pub before: Vec<native_render::stage::FrameOp>,
     /// The game's objects stage for the opaque slot; `None` when no draw
     /// is ready.
     pub stage: Option<Box<dyn native_render::stage::Stage>>,
@@ -667,83 +741,85 @@ pub struct ObjectsDraw {
     pub placed: Placed,
 }
 
-/// What [`sorted_stage`] made of the placements' sorted parts.
-struct SortedDrawn {
-    stage: Option<Box<dyn native_render::stage::Stage>>,
+/// What [`plan_items`] made of a layer's parts.
+struct ItemsPlanned {
+    draws: Vec<(u32, PlannedDraw)>,
     /// The parts planned.
     parts: usize,
     /// Each part pass the planner refused, named.
     refused: Vec<String>,
+    /// A pipeline of the draws is still compiling: none is drawn.
     warming: bool,
-    /// The draws the stage carries.
-    draws: usize,
 }
 
-/// The sorted layer's (layer 15) stage of `parts` in the open view of
-/// `scene`, as the game's sorted list draws an object's transparent parts
-/// (`0x00040f60`) and the sky's walk draws its own ([`sky::plan`]): a
-/// layer pass carrying `inputs`, one item per part and pass in the order
-/// given, each planned through the part's layer-15 program on the opaque
-/// pass's device states, its own pass states over them (`LayerState::GuestPrefix`:
-/// the blend, the depth write off). The draws make the objects' late run
-/// (`ViewSlot::Late`), after the opaque objects and the lights. A part
-/// pass that does not plan is named and left out; a pipeline still
-/// compiling holds the whole run for a later frame.
-fn sorted_stage(
-    models: &Arc<Models>, scene: &mut frame_scene::SceneBuilder, parts: &[SortedPart], inputs: frame_scene::LayerInputs,
+/// `layer`'s items of `parts` in the open view of `scene`, planned as the
+/// game's plan plans an object's items of a layer besides 3 (`plan.rs`'s
+/// `layered`) and the sky's walk its own ([`sky::plan`]): a layer pass
+/// carrying `inputs`, one item per part and pass in the order given, each
+/// planned through the part's program of the layer on the opaque pass's
+/// device states with its own pass states over them
+/// (`LayerState::GuestPrefix`), `c[18]` carried from item to item. Layer 1's
+/// pass is the game's (the stencil off, the accumulation target its
+/// colour); the sorted layer's is the sky's. A part pass that does not
+/// plan is named and left out; a pipeline still compiling marks the whole
+/// set warming.
+fn plan_items(
+    models: &Arc<Models>, scene: &mut frame_scene::SceneBuilder, layer: u8, parts: &[ItemPart], inputs: frame_scene::LayerInputs,
     target: (wgpu::Device, wgpu::TextureFormat, wgpu::TextureFormat),
-) -> Result<SortedDrawn, String> {
+) -> Result<ItemsPlanned, String> {
     use frame_scene::{ItemKey, LayerItem, LayerOwner, LayerPass};
     use native_render::object_program_gpu::{MaterialConstant18, ObjectLayerEntry};
+    let one = layer == ONE;
     let index = scene
-        .push_layer(LayerPass { layer: SORTED, stencil_off: false, texaccum: false, items: 0..0, remainder: 0, inputs })
-        .map_err(|why| format!("objects: the sorted layer's pass {why:?}"))?;
+        .push_layer(LayerPass { layer, stencil_off: one, texaccum: one, items: 0..0, remainder: 0, inputs })
+        .map_err(|why| format!("objects: layer {layer}'s pass {why:?}"))?;
+    // Layer 1 draws the layer-3 implementation's class; the sorted layer
+    // the template's level 0 passes, as the sky's.
+    let implementation = if one { IMPLEMENTATION } else { 0 };
     let mut slot = 0;
     for p in parts {
         for pass in 0..p.passes {
             let item = LayerItem {
                 slot, owner: LayerOwner::Object(InstanceKey(p.key)),
-                key: ItemKey { record: 0, shader: p.shader, section: p.section, part: p.part, implementation: 0 },
+                key: ItemKey { record: 0, shader: p.shader, section: p.section, part: p.part, implementation },
                 level: 0, pass, model: p.model, rows: 0..0, lighting: None, flags: p.flags, subparts: None, refusal: None, prt: None,
             };
-            scene.push_layer_item(item, &p.rows).map_err(|why| format!("objects: a sorted item {why:?}"))?;
+            scene.push_layer_item(item, &p.rows).map_err(|why| format!("objects: a layer {layer} item {why:?}"))?;
             slot += 1;
         }
     }
     let (built, _) = scene.open().ok_or("objects: no scene is open")?;
-    let pass = built.layer_passes.get(index as usize).ok_or("objects: the sorted pass is not in the scene")?;
-    // Layer fifteen never binds the layer-one material constant.
-    let entry = ObjectLayerEntry { states: opaque_states(), c18: MaterialConstant18::new([0.; 4], None, None) };
-    let mut out = SortedDrawn { stage: None, parts: 0, refused: Vec::new(), warming: false, draws: 0 };
-    let mut draws = Vec::new();
+    let pass = built.layer_passes.get(index as usize).ok_or("objects: the layer's pass is not in the scene")?;
+    // No guest's material bank: `c[18]` starts at zero, and a pass that
+    // writes it leaves its row to the items after it.
+    let mut entry = ObjectLayerEntry { states: opaque_states(), c18: MaterialConstant18::new([0.; 4], None, None) };
+    let mut out = ItemsPlanned { draws: Vec::new(), parts: 0, refused: Vec::new(), warming: false };
     let mut lit = models.lit.lock().unwrap_or_else(|e| e.into_inner());
     let lit = lit.as_mut().ok_or("objects: the GPU geometry is not uploaded")?;
     for item in built.items_of(pass) {
-        match lit.plan_layer_item(item.model, SORTED, built, pass, item, &entry) {
+        match lit.plan_layer_item(item.model, layer, built, pass, item, &entry) {
             Ok(planned) => {
                 out.parts += usize::from(item.pass == 0);
-                draws.extend(planned.into_iter().map(|d| (item.model, d)));
+                entry.c18 = lit.c18_after(item.model, entry.c18, &planned);
+                out.draws.extend(planned.into_iter().map(|d| (item.model, d)));
             }
             Err(why) => out.refused.push(format!(
-                "model {:#010x} section {} part {} pass {} (sorted layer): {why:?}",
+                "model {:#010x} section {} part {} pass {} (layer {layer}): {why:?}",
                 item.model, item.key.section, item.key.part, item.pass
             )),
         }
     }
-    if draws.is_empty() {
+    if out.draws.is_empty() {
         return Ok(out);
     }
     let (gpu, colour, depth) = target;
-    if !lit.frame_pipelines_ready(&gpu, colour, depth, &draws).map_err(|why| format!("objects: a sorted pipeline: {why}"))? {
-        out.warming = true;
-        return Ok(out);
-    }
-    out.draws = draws.len();
-    out.stage = Some(Box::new(ObjectsPass {
-        slot: ViewSlot::Late, view: 0, models: Arc::clone(models), draws, mirror_extra: Vec::new(), mirror_bodies: Vec::new(), texaccum: None, spheres: Default::default(), bodies_after: 0, sky: false,
-    }));
+    out.warming = !lit.frame_pipelines_ready(&gpu, colour, depth, &out.draws).map_err(|why| format!("objects: a layer {layer} pipeline: {why}"))?;
     Ok(out)
 }
+
+/// Layer 1: the depth and the texture accumulation an object's layer 3
+/// draws over (`frame.rs`'s `ITEM_LAYERS`, drawn before layer 3).
+const ONE: u8 = 1;
 
 /// The sorted layer ([`frame`]'s `SORTED_LAYER`).
 const SORTED: u8 = 15;

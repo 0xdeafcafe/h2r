@@ -14,7 +14,8 @@
 //!        |  HostObjects::load (off the UI thread)
 //!        v
 //!  CharacterLayer: HostPlacement { nodes: the pose } -> stage_sorted
-//!        |   Opaque: layer 3     AfterLights: layer 15 (the visor)
+//!        |   Opaque: layer 1 (depth, accumulation), layer 3
+//!        |   AfterLights: layer 15 (the visor)
 //!        v
 //!  LevelFrame { scene: [character], look: noon over the backdrop }
 //!        |   Renderer::draw_hosted (the graph, its post)
@@ -113,6 +114,10 @@ pub(crate) struct CharacterLayer {
     parts: usize,
     sorted: usize,
     drew: bool,
+    /// The last frame's layer-1 parts, and each drawn section's parts by
+    /// layer (`Placed::sections`).
+    first: usize,
+    sections: Vec<String>,
     /// The draws the last frame's opaque and sorted stages carried.
     issued: [usize; 2],
     /// Draw at rest, not in [`Self::nodes`]: the probe's second frame.
@@ -124,11 +129,32 @@ impl SceneLayer for CharacterLayer {
         "pose character"
     }
 
+    /// The stages alone; the frame takes [`Self::build_ops`], which binds
+    /// layer 1's target around its stage.
     fn build(
         &mut self,
         scene: &mut frame_scene::SceneBuilder,
-        _: &frame_types::RenderCamera,
+        camera: &frame_types::RenderCamera,
     ) -> Vec<(frame_types::Slot, Box<dyn native_render::Stage>)> {
+        self.build_ops(scene, camera)
+            .into_iter()
+            .filter_map(|(slot, op)| match op {
+                native_render::FrameOp::Stage { stage, .. } => Some((slot, stage)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Layer 1's ops (the accumulation target over the scene's depth),
+    /// then layer 3's stage, in the `Opaque` slot; the sorted layer's stage
+    /// in `AfterLights` (`HostObjects::stage_sorted`).
+    fn build_ops(
+        &mut self,
+        scene: &mut frame_scene::SceneBuilder,
+        _: &frame_types::RenderCamera,
+    ) -> Vec<(frame_types::Slot, native_render::FrameOp)> {
+        use frame_types::{Slot, SlotAt};
+        use native_render::FrameOp;
         use native_render::frame_graph::targets::{COLOUR_FORMAT, DEPTH_FORMAT};
         let placement = HostPlacement {
             key: CHARACTER,
@@ -146,11 +172,15 @@ impl SceneLayer for CharacterLayer {
                 self.left_out = drawn.placed.left_out;
                 self.parts = drawn.placed.parts;
                 self.sorted = drawn.placed.sorted;
+                self.first = drawn.placed.first;
+                self.sections = drawn.placed.sections;
                 self.issued = drawn.issued;
                 self.drew = drawn.stage.is_some() || drawn.sorted.is_some();
-                let opaque = drawn.stage.map(|s| (frame_types::Slot::Opaque, s));
-                let late = drawn.sorted.map(|s| (frame_types::Slot::AfterLights, s));
-                opaque.into_iter().chain(late).collect()
+                let stage = |slot: Slot, stage| (slot, FrameOp::Stage { slot: SlotAt { slot, view: 0 }, stage });
+                let mut ops: Vec<(Slot, FrameOp)> = drawn.before.into_iter().map(|op| (Slot::Opaque, op)).collect();
+                ops.extend(drawn.stage.map(|s| stage(Slot::Opaque, s)));
+                ops.extend(drawn.sorted.map(|s| stage(Slot::AfterLights, s)));
+                ops
             }
             Err(why) => {
                 self.error = Some(why);
@@ -184,6 +214,11 @@ pub(crate) struct Drew {
     /// The layer-3 (opaque) and layer-15 (sorted) parts the frame planned.
     pub opaque: usize,
     pub sorted: usize,
+    /// The layer-3 parts with a layer-1 pass (the depth and accumulation
+    /// pass drawn before layer 3), and each drawn section's parts by
+    /// layer (`Placed::sections`): where a visor's part lies.
+    pub first: usize,
+    pub sections: Vec<String>,
 }
 
 /// The game's renderer for one stage: the loaded character and the
@@ -294,7 +329,7 @@ impl GameStage {
             let first = l.left_out.first().map_or("no part of it has a layer-3 or layer-15 program".to_owned(), Clone::clone);
             return Err(format!("nothing of the character draws: {first}"));
         }
-        Ok(Drew { any: l.drew, warming: l.warming, gaps: l.left_out.clone(), opaque: l.parts, sorted: l.sorted })
+        Ok(Drew { any: l.drew, warming: l.warming, gaps: l.left_out.clone(), opaque: l.parts, sorted: l.sorted, first: l.first, sections: l.sections.clone() })
     }
 
     /// The last frame's colour (`Rgba8Unorm`, gamma space) and its size.
@@ -412,9 +447,9 @@ impl GameStage {
             return Ok(());
         }
         let report = self.frame.as_ref().map(|f| (f.report.stages, f.report.draws, f.report.render_passes));
-        let (issued, rest_nodes) = {
+        let (issued, first, sections, rest_nodes) = {
             let l = lock(layer);
-            (l.issued, l.objects.rest_nodes(l.definition))
+            (l.issued, l.first, l.sections.join("; "), l.objects.rest_nodes(l.definition))
         };
         // The same frame at rest: does the pose move the mesh away?
         lock(layer).at_rest = true;
@@ -457,7 +492,7 @@ impl GameStage {
         };
         let report = report.map_or("no frame".to_owned(), |(s, d, p)| format!("{s} stages, {d} draws, {p} passes"));
         Err(format!(
-            "the game's picture holds none of the character: {step} [plan: {} opaque and {} sorted draws; frame: {report}; encode: {} encoded ({packets} packets), {} dropped; centre {ahead:.2} ahead, radius {radius:.2}; at rest: {}; pose from rest: {}]",
+            "the game's picture holds none of the character: {step} [plan: {first} layer-1 parts, {} opaque and {} sorted draws; frame: {report}; encode: {} encoded ({packets} packets), {} dropped; centre {ahead:.2} ahead, radius {radius:.2}; at rest: {}; pose from rest: {}; parts by section: {sections}]",
             issued[0],
             issued[1],
             encoded.len(),
@@ -516,6 +551,8 @@ fn character_load(
             parts: 0,
             sorted: 0,
             drew: false,
+            first: 0,
+            sections: Vec::new(),
             issued: [0, 0],
             at_rest: false,
         })
