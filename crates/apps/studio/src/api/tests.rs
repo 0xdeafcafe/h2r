@@ -1060,6 +1060,12 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::POSE_PRESET_APPLY
         | m::POSE_MOUTH
         | m::POSE_LIPSYNC
+        | m::POSE_CHARACTERS
+        | m::POSE_IK
+        | m::POSE_LOOK
+        | m::POSE_SELECT
+        | m::POSE_CAMERA
+        | m::POSE_PANEL
         | m::POSE_RENDER => {
             let map = t.path("pose.map");
             std::fs::write(&map, super::anim::tests::anim_map(true)).unwrap();
@@ -2198,11 +2204,15 @@ fn every_method_in_methods_has_a_test() {
                         | m::LIGHT_INSPECT
                         // The invented level has no light to edit or place
                         // (api/tests/lighting_tests.rs).
-                                                // The invented stickman.s map has no sound to lip-sync
+                        | m::LIGHT_EDIT
+                        | m::LIGHT_PLACE
+                        // The invented stickman's map has no sound to lip-sync
                         // (api/tests/pose_tests.rs drives the mouth by weight).
                         | m::POSE_LIPSYNC
-| m::LIGHT_EDIT
-                        | m::LIGHT_PLACE
+                        // The stickman has no hand, foot or head for IK or the
+                        // Look tool (app/pose_ik.rs tests them on an invented arm).
+                        | m::POSE_IK
+                        | m::POSE_LOOK
                         // A time of day needs a level or a game (api/tests/env_tests.rs).
                         | m::ENV_SET
                         | m::ENV_SUN

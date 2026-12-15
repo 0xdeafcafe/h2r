@@ -207,7 +207,7 @@ impl App {
 
     /// The Pose page is in front with a character on it: Undo and Redo are
     /// the pose's alone.
-    fn pose_in_front(&self) -> bool {
+    pub(crate) fn pose_in_front(&self) -> bool {
         matches!(self.front_page(), super::shell::Page::Link(super::shell::LinkPage::Pose)) && self.pose.character.is_some()
     }
 

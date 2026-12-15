@@ -585,7 +585,7 @@ mod frame_shots;
 mod narrow_pages;
 
 #[cfg(all(test, unix))]
-mod pose_shots;
+mod pose_page;
 
 #[cfg(all(test, unix))]
 mod tag_page;

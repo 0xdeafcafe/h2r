@@ -17,6 +17,8 @@ use crate::App;
 use crate::app::anim::{AnimError, FacePose, node_label, parent_of, tree_order};
 use crate::app::pose::{self, Angle, Backdrop, Light};
 
+mod controls;
+
 const OPEN: MethodDef = def(
     m::POSE_OPEN,
     "Put a character on the Pose page and bring the page forward: `character` an object tag of the map the Tags tool shows whose model names an animation graph (a biped, a vehicle...). Its pose is a one-frame document on the graph's skeleton, kept while Studio runs: opening it again finds the pose as it was left. Without `character` only the characters answer (as the page's picker lists them). REFUSED for an object whose model names no graph or does not use it",
@@ -26,9 +28,9 @@ const OPEN: MethodDef = def(
 );
 const GET: MethodDef = def(
     m::POSE_GET,
-    "The pose on the page: each bone's local rotation ([x,y,z,w] and `angles` [yaw,pitch,roll] degrees), translation, whether each is posed (keyed) or at the model's rest, its depth, its opposite on the other side, and its posed model-space matrix; the selected bone, the mouth (its weight, what drives it: talk, jaw or none, and the sound it was read from), undo and redo, and the stage's view",
+    "The pose on the page: each bone's local rotation ([x,y,z,w] and `angles` [yaw,pitch,roll] degrees), translation, whether each is posed (keyed) or at the model's rest, its depth, its opposite on the other side, and its posed model-space matrix; the selected bone, the mouth (its weight, what drives it: talk, jaw or none, and the sound it was read from), undo and redo (`undo_step` names the step, as Edit > Undo does), the page's panels and tool (as pose.panel answers), and the stage's view",
     "{}",
-    r#"{"character":"{tag,name,group,graph,bones}","bones":"[{index,name,parent,depth,opposite,posed:{rotation,translation},rotation,angles,translation,world}]","selected":"integer|null","mouth":"{weight,drive,talk,sound,at_ms,ticks,byte}","can_undo":"boolean","can_redo":"boolean","view":"{yaw,pitch,zoom,backdrop,light}","notes":"[string]"}"#,
+    r#"{"character":"{tag,name,group,graph,bones}","bones":"[{index,name,parent,depth,opposite,posed:{rotation,translation},rotation,angles,translation,world}]","selected":"integer|null","mouth":"{weight,drive,talk,sound,at_ms,ticks,byte}","can_undo":"boolean","can_redo":"boolean","undo_step":"string|null","panels":"{left,right,right_folded,drawer,tool,space,bones_hidden}","view":"{yaw,pitch,zoom,backdrop,light}","notes":"[string]"}"#,
     "{}",
 );
 const SET: MethodDef = def(
@@ -54,9 +56,9 @@ const MIRROR: MethodDef = def(
 );
 const UNDO: MethodDef = def(
     m::POSE_UNDO,
-    "Undo the pose's newest step, or with `redo` redo the one undone last: the page's Undo and Redo",
+    "Undo the pose's newest step, or with `redo` redo the one undone last: the step Cmd+Z and Edit > Undo take while the page is in front (`step` names it, as the menu does)",
     r#"{"redo?":"boolean"}"#,
-    r#"{"moved":"boolean","can_undo":"boolean","can_redo":"boolean"}"#,
+    r#"{"moved":"boolean","can_undo":"boolean","can_redo":"boolean","undo_step":"string|null","redo_step":"string|null"}"#,
     "{}",
 );
 const PRESETS: MethodDef = def(
@@ -96,8 +98,8 @@ const LIPSYNC: MethodDef = def(
 );
 const RENDER: MethodDef = def(
     m::POSE_RENDER,
-    "Draw the pose as the page's stage does (the native preview renderer: base maps, one key light, no game shaders) to a PNG outside Git: `view` front, side or three_quarter framed on the character, default the stage's own orbit; `backdrop` dark, mid or light and `light` camera, top or rim, default the stage's. With no renderer here the PNG is null and a note says why",
-    r#"{"path?":"string (a .png)","size?":"[w,h] (default [640,480])","view?":"front|side|three_quarter","backdrop?":"dark|mid|light","light?":"camera|top|rim"}"#,
+    "Draw the pose as the page's stage does (the native preview renderer: base maps, one key light, no game shaders) to a PNG outside Git: `view` front, side, three_quarter or back framed on the character, default the stage's own orbit; `backdrop` dark, mid or light and `light` camera, top or rim, default the stage's. With no renderer here the PNG is null and a note says why",
+    r#"{"path?":"string (a .png)","size?":"[w,h] (default [640,480])","view?":"front|side|three_quarter|back","backdrop?":"dark|mid|light","light?":"camera|top|rim"}"#,
     r#"{"png":"string|null","width":"integer","height":"integer","covered":"integer","notes":"[string]"}"#,
     r#"{"path":"$OUT/pose.png","view":"front"}"#,
 );
@@ -109,7 +111,26 @@ pub struct PoseApi {
 
 impl Provider for PoseApi {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![OPEN, GET, SET, RESET, MIRROR, UNDO, PRESETS, PRESET_SAVE, PRESET_APPLY, MOUTH, LIPSYNC, RENDER]
+        vec![
+            OPEN,
+            controls::CHARACTERS,
+            GET,
+            SET,
+            controls::IK,
+            controls::LOOK,
+            controls::SELECT,
+            RESET,
+            MIRROR,
+            UNDO,
+            controls::CAMERA,
+            controls::PANEL,
+            PRESETS,
+            PRESET_SAVE,
+            PRESET_APPLY,
+            MOUTH,
+            LIPSYNC,
+            RENDER,
+        ]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -127,6 +148,12 @@ impl Provider for PoseApi {
             m::POSE_MOUTH => mouth(app, &p),
             m::POSE_LIPSYNC => lipsync(app, &p),
             m::POSE_RENDER => self.render(app, &p),
+            m::POSE_CHARACTERS => controls::characters(app, &p),
+            m::POSE_IK => controls::ik(app, &p),
+            m::POSE_LOOK => controls::look(app, &p),
+            m::POSE_SELECT => controls::select(app, &p),
+            m::POSE_CAMERA => controls::camera(app, &p),
+            m::POSE_PANEL => controls::panel(app, &p),
             _ => return None,
         })
     }
@@ -258,6 +285,8 @@ fn get(app: &mut App) -> Reply {
         },
         "can_undo": can_undo,
         "can_redo": can_redo,
+        "undo_step": app.pose_step_title(true),
+        "panels": controls::panel_json(app),
         "view": {"yaw": v.yaw.to_degrees(), "pitch": v.pitch.to_degrees(), "zoom": v.zoom, "backdrop": app.pose.backdrop.name(), "light": app.pose.light.name()},
         "notes": notes,
     }))
@@ -302,7 +331,13 @@ fn mirror(app: &mut App, p: &P) -> Reply {
 fn undo(app: &mut App, p: &P) -> Reply {
     let moved = app.pose_undo(p.bool("redo")?).map_err(failed)?;
     let [can_undo, can_redo] = app.pose_history().map_err(failed)?;
-    Ok(json!({"moved": moved, "can_undo": can_undo, "can_redo": can_redo}))
+    Ok(json!({
+        "moved": moved,
+        "can_undo": can_undo,
+        "can_redo": can_redo,
+        "undo_step": app.pose_step_title(true),
+        "redo_step": app.pose_step_title(false),
+    }))
 }
 
 fn presets(app: &mut App) -> Reply {

@@ -1,7 +1,7 @@
 //! The Pose page (docs/apps/studio/pose-studio.md): one rigged character of
 //! the map the Tags tool shows, its bones posed by hand, its mouth opened by
 //! a slider or a sound's lip-sync curve, and the result drawn. The page
-//! (`ui::pose_page`) and `pose.*` (`api::pose`) both call the functions
+//! (`ui::pose`) and `pose.*` (`api::pose`) both call the functions
 //! here, so they are one path.
 //!
 //! **The pose is a document.** Opening a character starts a one-frame base
@@ -26,7 +26,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use anim_edit::Node;
+use anim_edit::{Gesture, Node};
 use map::TagId;
 use scenario_edit::geometry::Camera;
 use scenario_edit::native_view::preview;
@@ -58,6 +58,8 @@ pub struct Character {
     pub name: String,
     /// Its group, four letters (`bipd`).
     pub group: String,
+    /// The map it was opened on, as the Tags tool named it.
+    pub map: Option<String>,
     /// The animation graph its model names.
     pub graph: TagId,
     /// The pose document.
@@ -137,16 +139,18 @@ pub enum Angle {
     Front,
     Side,
     ThreeQuarter,
+    Back,
 }
 
 impl Angle {
-    pub const ALL: [Angle; 3] = [Angle::Front, Angle::Side, Angle::ThreeQuarter];
+    pub const ALL: [Angle; 4] = [Angle::Front, Angle::Side, Angle::ThreeQuarter, Angle::Back];
 
     pub fn name(self) -> &'static str {
         match self {
             Angle::Front => "front",
             Angle::Side => "side",
             Angle::ThreeQuarter => "three_quarter",
+            Angle::Back => "back",
         }
     }
 
@@ -155,6 +159,7 @@ impl Angle {
             Angle::Front => "Front",
             Angle::Side => "Side",
             Angle::ThreeQuarter => "3/4",
+            Angle::Back => "Back",
         }
     }
 
@@ -169,6 +174,7 @@ impl Angle {
             Angle::Front => (0.0, 0.08),
             Angle::Side => (std::f32::consts::FRAC_PI_2, 0.08),
             Angle::ThreeQuarter => (std::f32::consts::FRAC_PI_4, 0.3),
+            Angle::Back => (std::f32::consts::PI, 0.08),
         }
     }
 }
@@ -203,6 +209,34 @@ impl View {
     /// The angle named, keeping what is framed.
     pub fn turn_to(&mut self, angle: Angle) {
         (self.yaw, self.pitch) = angle.yaw_pitch();
+    }
+
+    /// Frame a ball of `radius` round `centre` (a bone, Shift+F): no zoom,
+    /// no pan.
+    pub fn frame_on(&mut self, centre: [f32; 3], radius: f32) {
+        self.bounds = Some((centre.map(|c| c - radius), centre.map(|c| c + radius)));
+        self.zoom = 1.0;
+        self.pan = [0.0; 3];
+    }
+
+    /// The camera as it starts (`0`): the three-quarter view, framing what
+    /// it framed.
+    pub fn reset(&mut self) {
+        let bounds = self.bounds;
+        *self = View { bounds, ..View::default() };
+    }
+
+    /// Nearer or farther by `factor`, keeping the point `offset` points
+    /// from the picture's centre (`height` points tall) under the pointer.
+    pub fn zoom_toward(&mut self, camera: &Camera, factor: f32, offset: [f32; 2], height: f32) {
+        let before = self.zoom;
+        self.zoom_by(factor);
+        let f = self.zoom / before;
+        let units = 2.0 * camera.distance * (camera.fov_y * 0.5).tan() / height.max(1.0);
+        let [_, right, up] = camera.basis();
+        for k in 0..3 {
+            self.pan[k] += (right[k] * offset[0] - up[k] * offset[1]) * units * (1.0 - f);
+        }
     }
 
     /// Frame `bounds` again: no zoom, no pan.
@@ -419,6 +453,129 @@ pub struct PoseStudio {
     docs: HashMap<(Option<String>, TagId), u64>,
     /// Read from the data root on first use.
     presets: Option<Result<Vec<Preset>, String>>,
+    /// What a drag on the selected bone's handle does.
+    pub tool: Tool,
+    /// The axes the Rotate and Move gizmos turn and move along.
+    pub space: Space,
+    /// The bones' points and lines hidden on the stage (`H`).
+    pub bones_hidden: bool,
+    /// The columns: the tab each shows, the right one folded to its rail,
+    /// the left one's drawer open over the stage on a narrow page.
+    pub panels: Panels,
+    /// Hands and feet held where they are while other bones move.
+    pub pins: Vec<Pin>,
+    /// Each limb's pole, by the bone ending it: where its elbow or knee
+    /// points.
+    pub poles: HashMap<usize, [f32; 3]>,
+    /// The Look tool's point, model space.
+    pub look: Option<[f32; 3]>,
+}
+
+/// What a drag on the selected bone's handle does (docs/apps/studio/
+/// pose-studio.md, "Controls").
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Tool {
+    /// Rings on the bone: turn it (E).
+    #[default]
+    Rotate,
+    /// Arrows: move it, or on a hand or a foot reach the limb to it by IK
+    /// (W).
+    Move,
+    /// A point in front of the face the head and neck turn to (Q).
+    Look,
+}
+
+impl Tool {
+    pub const ALL: [Tool; 3] = [Tool::Rotate, Tool::Move, Tool::Look];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Tool::Rotate => "rotate",
+            Tool::Move => "move",
+            Tool::Look => "look",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Tool::Rotate => "Rotate",
+            Tool::Move => "Move",
+            Tool::Look => "Look",
+        }
+    }
+
+    pub fn parse(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|t| t.name() == name)
+    }
+}
+
+/// The gizmo's axes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Space {
+    #[default]
+    Local,
+    World,
+}
+
+/// The left column's tabs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LeftTab {
+    #[default]
+    Bones,
+    Poses,
+}
+
+impl LeftTab {
+    pub const ALL: [LeftTab; 2] = [LeftTab::Bones, LeftTab::Poses];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            LeftTab::Bones => "Bones",
+            LeftTab::Poses => "Poses",
+        }
+    }
+}
+
+/// The right column's tabs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RightTab {
+    #[default]
+    Bone,
+    Look,
+}
+
+impl RightTab {
+    pub const ALL: [RightTab; 2] = [RightTab::Bone, RightTab::Look];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            RightTab::Bone => "Bone",
+            RightTab::Look => "Look",
+        }
+    }
+}
+
+/// The page's columns (`pose.panel`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Panels {
+    pub left: LeftTab,
+    pub right: RightTab,
+    /// The right column folded to its rail (Cmd+Alt+0).
+    pub right_folded: bool,
+    /// On a page under 760 wide, the left column's tab open as a drawer
+    /// over the stage.
+    pub drawer: Option<LeftTab>,
+    /// Cmd+S asked for the pose to be saved: the Poses tab's name field
+    /// takes the keys once.
+    pub save_asked: bool,
+}
+
+/// A hand or a foot held in place (`P`): IK keeps it at `at` (model
+/// space) while the pelvis or spine moves.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pin {
+    pub end: usize,
+    pub at: [f32; 3],
 }
 
 fn refused(why: impl Into<String>) -> AnimError {
@@ -500,19 +657,19 @@ pub fn opposite(nodes: &[Node], node: usize) -> Option<usize> {
 // ---------------------------------------------------------------------
 // Quaternions, `[x, y, z, w]`, composed as the engine does ([`hamilton`]).
 
-const IDENTITY: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
+pub(super) const IDENTITY: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
 
-fn conj([x, y, z, w]: [f32; 4]) -> [f32; 4] {
+pub(super) fn conj([x, y, z, w]: [f32; 4]) -> [f32; 4] {
     [-x, -y, -z, w]
 }
 
-fn unit(q: [f32; 4]) -> [f32; 4] {
+pub(super) fn unit(q: [f32; 4]) -> [f32; 4] {
     let l = q.iter().map(|v| v * v).sum::<f32>().sqrt();
     if l > 1e-12 && l.is_finite() { q.map(|v| v / l) } else { IDENTITY }
 }
 
 /// `v` turned by `q`.
-fn rotate(q: [f32; 4], [x, y, z]: [f32; 3]) -> [f32; 3] {
+pub(super) fn rotate(q: [f32; 4], [x, y, z]: [f32; 3]) -> [f32; 3] {
     let [a, b, c, _] = hamilton(hamilton(q, [x, y, z, 0.0]), conj(q));
     [a, b, c]
 }
@@ -624,9 +781,13 @@ impl App {
         let name = entry.map_or_else(|| id_text(object), |t| t.name.clone());
         let group = entry.map_or_else(String::new, |t| tags::defs::fourcc_text(t.group));
         let same = self.pose.character.as_ref().is_some_and(|c| c.object == object);
-        self.pose.character = Some(Character { object, name, group, graph, doc, rest });
+        let map = self.shown_map_name().map(str::to_owned);
+        self.pose.character = Some(Character { object, name, group, map, graph, doc, rest });
         if !same {
             self.pose.selected = None;
+            self.pose.pins.clear();
+            self.pose.poles.clear();
+            self.pose.look = None;
             self.pose.mouth = Mouth::default();
             let angle = (self.pose.view.yaw, self.pose.view.pitch);
             self.pose.view = View { yaw: angle.0, pitch: angle.1, ..View::default() };
@@ -722,7 +883,15 @@ impl App {
         };
         let title = format!("{verb} {}", self.pose_bone_name(node));
         let before = self.pose_serial();
-        let changed = self.pose_key(&values)?;
+        let g = self.pose_gesture(None)?;
+        let doc = self.pose_character()?.doc;
+        let clip = self.anim_doc_mut(doc)?;
+        let mut changed = 0;
+        for &(n, kind, value) in &values {
+            changed += usize::from(clip.set_key_during_gesture(n, kind, 0, value, None, Some(g)).map_err(AnimError::Refused)?);
+        }
+        // Hands and feet pinned stay where they are.
+        self.pose_hold_pins(g, Some(node))?;
         self.pose_title(before, title);
         Ok(changed)
     }
@@ -980,6 +1149,217 @@ pub fn draw(
     let rgba = crate::headless::read_texture(device, queue, texture).map_err(|e| format!("{e:#}"))?;
     Ok((rgba, texture.width(), texture.height()))
 }
+
+// ---------------------------------------------------------------------
+// Selection, IK, look and pins (docs/apps/studio/pose-studio.md,
+// "Controls").
+
+/// A step of the selection through the skeleton (the stage's keys).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step {
+    /// `[`: the parent.
+    Parent,
+    /// `]`: the first child.
+    Child,
+    /// Up: the sibling before.
+    Previous,
+    /// Down: the sibling after.
+    Next,
+    /// Tab: the bone on the other side.
+    Opposite,
+}
+
+impl App {
+    /// Every bone's local rotation and translation as posed.
+    fn pose_locals(&self) -> Result<(Vec<Node>, Vec<([f32; 4], [f32; 3])>), AnimError> {
+        let nodes = self.pose_nodes()?.to_vec();
+        let local = (0..nodes.len()).map(|i| self.pose_local(i)).collect::<Result<Vec<_>, _>>()?;
+        Ok((nodes, local))
+    }
+
+    /// Every bone's model-space rotation and position as posed (no
+    /// mouth): where the IK, look and pin handles stand.
+    pub fn pose_world(&self) -> Result<Vec<([f32; 4], [f32; 3])>, AnimError> {
+        let (nodes, local) = self.pose_locals()?;
+        Ok(super::pose_ik::world(&nodes, &local))
+    }
+
+    /// The limb `end` ends, when it is a hand or a foot.
+    pub fn pose_limb(&self, end: usize) -> Option<super::pose_ik::Limb> {
+        super::pose_ik::limb(self.pose_nodes().ok()?, end)
+    }
+
+    /// Select `node` (none with `None`), refused for a bone the skeleton
+    /// lacks.
+    pub fn pose_select(&mut self, node: Option<usize>) -> Result<Option<usize>, AnimError> {
+        let n = self.pose_nodes()?.len();
+        if let Some(i) = node
+            && i >= n
+        {
+            return Err(refused(format!("no bone {i} of {n}")));
+        }
+        self.pose.selected = node;
+        Ok(node)
+    }
+
+    /// Move the selection a `step`; the bone it lands on, or the same one
+    /// where the step leads nowhere.
+    pub fn pose_select_step(&mut self, step: Step) -> Result<Option<usize>, AnimError> {
+        let nodes = self.pose_nodes()?.to_vec();
+        let Some(at) = self.pose.selected else {
+            return Ok(None);
+        };
+        let siblings = |p: Option<usize>| -> Vec<usize> { (0..nodes.len()).filter(|&i| parent_of(&nodes, i) == p).collect() };
+        let to = match step {
+            Step::Parent => parent_of(&nodes, at),
+            Step::Child => (0..nodes.len()).find(|&i| parent_of(&nodes, i) == Some(at)),
+            Step::Previous | Step::Next => {
+                let row = siblings(parent_of(&nodes, at));
+                let k = row.iter().position(|&i| i == at).unwrap_or(0);
+                match step {
+                    Step::Previous => k.checked_sub(1).map(|k| row[k]),
+                    _ => row.get(k + 1).copied(),
+                }
+            }
+            Step::Opposite => opposite(&nodes, at),
+        };
+        if let Some(to) = to {
+            self.pose.selected = Some(to);
+        }
+        Ok(self.pose.selected)
+    }
+
+    /// The gesture `gesture` names, else a new one: every write of one
+    /// edit (a limb's two bones, the pins it holds) is one step.
+    fn pose_gesture(&mut self, gesture: Option<Gesture>) -> Result<Gesture, AnimError> {
+        let doc = self.pose_character()?.doc;
+        Ok(match gesture {
+            Some(g) => g,
+            None => self.anim_doc_mut(doc)?.begin_gesture(),
+        })
+    }
+
+    /// Key `rotations` (local) at frame 0 as part of `gesture`.
+    fn pose_turn(&mut self, rotations: &[(usize, [f32; 4])], gesture: Gesture) -> Result<(), AnimError> {
+        let doc = self.pose_character()?.doc;
+        let clip = self.anim_doc_mut(doc)?;
+        for &(node, r) in rotations {
+            clip.set_key_during_gesture(node, Kind::Rotation, 0, unit(r), None, Some(gesture)).map_err(AnimError::Refused)?;
+        }
+        Ok(())
+    }
+
+    /// Where `l`'s elbow or knee points: where its pole was last put, else
+    /// out through the joint.
+    pub fn pose_pole(&self, l: super::pose_ik::Limb) -> Result<[f32; 3], AnimError> {
+        if let Some(p) = self.pose.poles.get(&l.end) {
+            return Ok(*p);
+        }
+        Ok(super::pose_ik::default_pole(&self.pose_world()?, l))
+    }
+
+    /// Reach the limb `end` ends to `target` (model space), its elbow or
+    /// knee toward `pole` (kept for the limb; its last one without), as
+    /// one undo step or part of `gesture`'s: "Undo Move r_hand (IK)".
+    /// Refused for a bone that ends no arm or leg.
+    pub fn pose_ik(&mut self, end: usize, target: [f32; 3], pole: Option<[f32; 3]>, gesture: Option<Gesture>) -> Result<(), AnimError> {
+        let (nodes, local) = self.pose_locals()?;
+        let l = super::pose_ik::limb(&nodes, end).ok_or_else(|| {
+            refused(format!(
+                "{} ends no arm or leg: IK reaches from a hand (under a forearm and an upper arm) or a foot (under a calf and a thigh)",
+                node_label(&nodes, end)
+            ))
+        })?;
+        let pole = match pole {
+            Some(p) => p,
+            None => self.pose_pole(l)?,
+        };
+        self.pose.poles.insert(end, pole);
+        let (upper, lower) = super::pose_ik::solve(&nodes, &local, l, target, pole).ok_or_else(|| refused("the limb's bones have no length"))?;
+        let before = self.pose_serial();
+        let g = self.pose_gesture(gesture)?;
+        self.pose_turn(&[(l.upper, upper), (l.lower, lower)], g)?;
+        self.pose_hold_pins(g, Some(end))?;
+        self.pose_title(before, format!("Move {} (IK)", node_label(&nodes, end)));
+        Ok(())
+    }
+
+    /// The Look tool's point: where it was put, else in front of the face
+    /// (Halo's models face +x).
+    pub fn pose_look_point(&self) -> Result<[f32; 3], AnimError> {
+        if let Some(p) = self.pose.look {
+            return Ok(p);
+        }
+        let (head, _) = super::pose_ik::head_and_neck(self.pose_nodes()?).ok_or_else(|| refused("the skeleton has no head bone"))?;
+        let [x, y, z] = self.pose_world()?[head].1;
+        Ok([x + LOOK_AHEAD, y, z])
+    }
+
+    /// Turn the head and neck so the face follows the Look point to `to`
+    /// (model space), one step or part of `gesture`'s: "Undo Look".
+    pub fn pose_look(&mut self, to: [f32; 3], gesture: Option<Gesture>) -> Result<(), AnimError> {
+        let from = self.pose_look_point()?;
+        let (nodes, local) = self.pose_locals()?;
+        let (head, neck) = super::pose_ik::head_and_neck(&nodes).ok_or_else(|| refused("the skeleton has no head bone"))?;
+        let turns = super::pose_ik::look(&nodes, &local, head, neck, from, to);
+        let before = self.pose_serial();
+        let g = self.pose_gesture(gesture)?;
+        self.pose_turn(&turns, g)?;
+        self.pose.look = Some(to);
+        self.pose_title(before, format!("Look with {}", node_label(&nodes, head)));
+        Ok(())
+    }
+
+    /// Pin a hand or a foot where it stands (`on`), or let it go; whether
+    /// it is pinned now.
+    pub fn pose_pin(&mut self, end: usize, on: bool) -> Result<bool, AnimError> {
+        let nodes = self.pose_nodes()?;
+        if super::pose_ik::limb(nodes, end).is_none() {
+            return Err(refused(format!("{} is not a hand or a foot", node_label(nodes, end))));
+        }
+        self.pose.pins.retain(|p| p.end != end);
+        if on {
+            let at = self.pose_world()?[end].1;
+            self.pose.pins.push(Pin { end, at });
+        }
+        Ok(on)
+    }
+
+    /// Reach each pinned limb but `moved` back to its pin, as part of
+    /// `gesture` (the edit that moved what it hangs from).
+    pub fn pose_hold_pins(&mut self, gesture: Gesture, moved: Option<usize>) -> Result<(), AnimError> {
+        for pin in self.pose.pins.clone() {
+            if Some(pin.end) == moved {
+                continue;
+            }
+            let (nodes, local) = self.pose_locals()?;
+            let Some(l) = super::pose_ik::limb(&nodes, pin.end) else { continue };
+            // A pinned limb's own bones turned by hand let it go.
+            if moved.is_some_and(|m| m == l.upper || m == l.lower) {
+                continue;
+            }
+            let pole = self.pose_pole(l)?;
+            if let Some((upper, lower)) = super::pose_ik::solve(&nodes, &local, l, pin.at, pole) {
+                self.pose_turn(&[(l.upper, upper), (l.lower, lower)], gesture)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Turn `node` by `degrees` about its own axis `axis` (0 x roll, 1 y
+    /// pitch, 2 z yaw), one step: the stage's Cmd+arrow nudge.
+    pub fn pose_nudge(&mut self, node: usize, axis: usize, degrees: f32) -> Result<usize, AnimError> {
+        let (r, _) = self.pose_local(node)?;
+        let mut a = [0.0; 3];
+        a[axis.min(2)] = 1.0;
+        let (s, c) = (degrees.to_radians() * 0.5).sin_cos();
+        let turn = [a[0] * s, a[1] * s, a[2] * s, c];
+        self.pose_set(node, Some(hamilton(r, turn)), None)
+    }
+}
+
+/// How far in front of the face the Look point starts, model units.
+const LOOK_AHEAD: f32 = 0.4;
 
 #[cfg(test)]
 #[path = "pose_tests.rs"]

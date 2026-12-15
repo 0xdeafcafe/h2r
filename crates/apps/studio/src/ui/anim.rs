@@ -813,31 +813,11 @@ fn step_button(ui: &Ui, id: &str, glyph: &str, tip: &str) -> bool {
     theme::icon_button(ui, glyph, id, tip, false)
 }
 
-/// The scrub bar: a 4 pt `INPUT` track, the played part `ACCENT`, a 10 pt
-/// round `TEXT` grab. Returns the frame dragged to.
+/// The scrub bar (`controls::scrub_bar`), a tick a frame: the frame
+/// dragged to.
 fn scrub_bar(ui: &Ui, id: &str, at: f32, last: f32, width: f32) -> Option<f32> {
-    let h = theme::control_h();
-    ui.invisible_button(id, [width.max(40.0), h]);
-    // The knob is 5 pt out from its centre: the track stops 5 pt short of
-    // each side so the knob stays inside the item.
-    let [x, y] = ui.item_rect_min();
-    let (x, w) = (x + 5.0, (ui.item_rect_size()[0] - 10.0).max(1.0));
-    let cy = y + h * 0.5;
-    let frac = if last > 0.0 { (at / last).clamp(0.0, 1.0) } else { 0.0 };
-    let dl = ui.get_window_draw_list();
-    dl.add_rect([x, cy - 2.0], [x + w, cy + 2.0], theme::INPUT)
-        .rounding(2.0)
-        .filled(true)
-        .build();
-    dl.add_rect([x, cy - 2.0], [x + w * frac, cy + 2.0], theme::ACCENT)
-        .rounding(2.0)
-        .filled(true)
-        .build();
-    dl.add_circle([x + w * frac, cy], 5.0, theme::TEXT).filled(true).build();
-    (ui.is_item_active() && last > 0.0).then(|| {
-        let f = ((ui.io().mouse_pos()[0] - x) / w).clamp(0.0, 1.0);
-        (f * last).round()
-    })
+    let s = controls::Scrub { length: last, position: at, ticks: Some(1.0), ..Default::default() };
+    controls::scrub_bar(ui, id, s, width).map(f32::round)
 }
 
 fn transport(ui: &Ui, st: &mut AnimUi, frames: usize, aim_grid: bool) {
@@ -890,7 +870,7 @@ fn transport(ui: &Ui, st: &mut AnimUi, frames: usize, aim_grid: bool) {
     let spacing = ui.clone_style().item_spacing()[0];
     if let Some(f) = scrub_bar(
         ui,
-        "##anim-scrub",
+        "anim-scrub",
         st.transport.frame,
         frames.saturating_sub(1) as f32,
         ui.content_region_avail()[0] - caption_w - spacing,
