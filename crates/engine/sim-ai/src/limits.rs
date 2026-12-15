@@ -59,6 +59,16 @@ pub struct Limits {
     /// `262ba0`, `targeting/refresh.rs`, reads the mark). Retail rotates five from the cursor, so with many actors
     /// one sees a new or moved target late; `u32::MAX` selects every live actor each tick.
     pub perception_per_tick: u32,
+    /// Nodes of the route search's block (`2c3680`: `cmp word [block+0x2a], 0x40`); at most `i16::MAX`.
+    pub path_nodes: usize,
+    /// Slots of the search's open list (`2c3680`: `cmp word [block+0xd2c], 0x40`); at most `i16::MAX`.
+    pub path_open: usize,
+    /// Waypoints the smoothing (`2c2060`: `cmp bx, 4`) and the route search (`2c41b0`: `cmp word [a6], 4`)
+    /// make. The path request's answer block holds 4 (`path::head::ANSWER_WAYPOINTS`).
+    pub path_waypoints: usize,
+    /// World units from the request's start within which the smoothing makes waypoints (`2c2060`:
+    /// `[0x45e17c]`, `400.0`, the square).
+    pub path_reach: u32,
 }
 
 impl Limits {
@@ -83,13 +93,27 @@ impl Limits {
         pair_timers: 8,
         player_slots: 2,
         perception_per_tick: 5,
+        path_nodes: 64,
+        path_open: 64,
+        path_waypoints: 4,
+        path_reach: 20,
     };
 
     /// The game's counts: retail's, and a player slot for each slot of the players array
     /// (`sim_players::PLAYER_CAPACITY`, the co-op player limit), so the AI notices, tracks and keeps
     /// near-object state for every player, and every live actor's perception is refreshed each tick. A game of one or two players fills slots 0 and 1 as
     /// retail does and leaves the rest empty.
-    pub const GAME: Self = Self { player_slots: sim_players::PLAYER_CAPACITY, perception_per_tick: u32::MAX, ..Self::RETAIL };
+    /// The route search is raised where only Rust holds the result: its nodes and open list are a
+    /// Rust value per segment (`path::block::Search`), so they are 512 each. The waypoints stay 4: the
+    /// path request's answer block in the guest holds 4. The reach stays 20: it shapes where the 4 land,
+    /// and `270d90` cuts the legs at 40 units before the smoothing sees them.
+    pub const GAME: Self = Self {
+        player_slots: sim_players::PLAYER_CAPACITY,
+        perception_per_tick: u32::MAX,
+        path_nodes: 512,
+        path_open: 512,
+        ..Self::RETAIL
+    };
 }
 
 impl Default for Limits {

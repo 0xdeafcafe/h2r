@@ -15,6 +15,8 @@ render-bridge = { path = "../../engine/render-bridge", default-features = false 
 sim-bridge = { path = "../../engine/sim-bridge" }
 # The effects phase's counters for sim.arms (docs/engine/sim-effects/effects-parts.md).
 sim-effects.workspace = true
+# The route search's counters for world.ai (docs/engine/sim-ai/ai-port-plan.md, "Fixed counts").
+sim-ai.workspace = true
 agent-proto = { path = "../agent-proto" }
 forge = { path = "../forge" }
 forge-doc.workspace = true

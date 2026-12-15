@@ -289,7 +289,7 @@ h2 agent memory.tags '{}'
 
 ## `world.ai`
 
-`h2 agent world.ai` returns `{at, globals, actors}` at one game boundary
+`h2 agent world.ai` returns `{at, globals, actors, path_search}` at one game boundary
 (`crates/extensions/agent/src/ai.rs`). `globals` is `{on, initialised}`,
 the two bytes of the AI globals (`[0x4f55d0]`, `+0` and `+1`) that
 `ai_update` (`0x1c83c0`) needs set before it runs any actor, or null
@@ -300,6 +300,16 @@ when available (`behavior_name`), and combat status. A missing unit,
 squad or behaviour is JSON null. The actor datum and unit ID have separate
 lifetimes: compare the same unit across ticks to measure movement, weapon
 and vehicle changes.
+
+`path_search` counts the actors' route searches since the process started
+(`sim_ai::stats::path_search`): `searches` (one per try of a segment),
+`full_nodes` and `full_open` (searches that filled the search block or its
+open list at the limits they ran with), `past_retail_nodes` and
+`past_retail_open` (searches that held more than retail's 64 of either, which
+only the raised limits allow), and `limits`, the game's
+`{nodes, open, waypoints, reach}` ([ai-port-plan.md](../../engine/sim-ai/ai-port-plan.md#fixed-counts)).
+Read it twice and take the difference to see how often a map reaches
+retail's numbers.
 
 Pass `{"movement":true}` for a `movement` sample on each actor. It uses
 the same biped fields as [`probe.move`](agent-api.md), including the

@@ -452,7 +452,8 @@ smoothing `2c2060` and the disc tangent geometry) is documented in the header of
 Ported as typed internals with no hook of their own: the tangent geometry (`2c0c40` `2c1c00` `2c1d90` `2c2740`
 `2c2910`), the open list (`2c3550` `2c35c0` `2c3cc0`), the search block (`2c3680` `2c3900` `2c39f0` `2c3d40` `2c4030`,
 `path/block.rs`: `Search::{add_node, start, expand, step, run}`) and the route search `2c41b0` (`path/route.rs`:
-`plan`). Retail's 64s (nodes, open list, discs, the four waypoints out) are `Limits` and `RouteLimits` values, and
+`plan`). Retail's 64s (nodes, open list, discs, the four waypoints out) are `block::Limits` and `RouteLimits`
+values, which the head takes from the store's `sim_ai::Limits` ("Fixed counts"), and
 the calls that leave the island (`26ccb0` `26c590` `2104b0` `210690`) are the `Cut` and `RouteCut`
 traits the region's entry binds to `x::` wrappers. The discs round a way (`2c0d60` `RouteCut::build_discs`, with the
 marker collectors `26f930` `26fbf0` `26fe20` and the tests `26f8f0`, `b9ce0`, `b8bd0` and `142570` it uses) are
@@ -472,8 +473,13 @@ The head is `path/head.rs`: `270930` (`f270930`), `270d90`, `26f3f0` and `270400
 reaches. `path/region.rs` binds `Gate`, `Cut`, `RouteCut` and `SmoothCut` to the `x::path` wrappers
 (`1fa6b0`, `26ccb0`, `26c590`, `26c4e0`, `2104b0`, `210690`, `272700`, `270240`, `26d100`;
 `322bd8` is `fp::acos`) and reads the pathfinding element, path state and actor from guest memory. The one
-`replaces_guest` entry is `270930` (`AI_PATH_REQUEST`); the other three leave the lift with it. The request's
-cache (`state+0x50`) is a named gap.
+`replaces_guest` entry is `270930` (`AI_PATH_REQUEST`, `path::search::ENTRIES`, installed by
+`sim_bridge::sim_ai_entries`): play runs the Rust head, smoothing and route search, and the other three leave
+the lift with it. Its differential cases (`tests/differential/path/search.rs`, `objects.rs`) run the lifted
+body and the port over seeded path states, pathfinding elements and objects at `Limits::RETAIL`. The head
+takes its counts from `cx.ai.limits` (the game's store is built at `Limits::GAME`, "Fixed counts"). Named gaps,
+logged once: the request's cache (`state+0x50`), a path record naming a negative leg (`270d90`), and a
+`path_waypoints` past the answer block's 4 (held at 4).
 
 ### Lane 4: aim, fire, dialogue
 
@@ -616,6 +622,25 @@ read by hand):
 | `player_slots` | 2 | `1c77f9` (block `0x38`) | the guest's block: players `14c320` (swap, writes slots 0 and 1) and `14c540` (delete, clears them); lifted callers of `1c8180` that keep its slot address (`1bbc00` at `1bbc32`, `1bc0b2`, `1fbbab`, the lifted copies of `2678e0`, `2680ac`, `26bb89`) and of `1c8150` (`1bc0bb`, `264ad5`) see slots 0 and 1. Ported, over every slot: `1c7fa0`, `1c7fe0`, `1c8010`, `1c80f0`, `1c8150`, `1c8180`, `1c81c0` (`1c81cd`), `1c8390`, `1b8d80` (`1b8e7a`), `1bbcc0` (`1bbcf8`), `266640` (`26692d`, `266b8b`) | `Limits::player_slots`: `RETAIL` 2, `GAME` `sim_players::PLAYER_CAPACITY` (16). Slots 0 and 1 are the guest's block, the rest `Ai::more_player_slots` (the store's own, saved by `Ai::encode`) |
 | `perception_per_tick` | 5 | `1e2f50` (the slice it marks `selected`, `+0x48`) | the lifted copy `engine/src/ai_update/actors.rs` (`select`, `let mut left = 5`), run only where the AI row is not the Rust one; `262ba0` reads the mark, not a count | `Limits::perception_per_tick`: `RETAIL` 5, `GAME` `u32::MAX` (every live actor). The cursor word (`AiGlobals +0x368`) is `-1` after a tick that selects every actor, which is retail's value when fewer than five are live |
 | teams | 16 | | `pair_timers::SIDE` (the 16 x 16 matrices) | `rules::Limits` holds the team count |
+| `path_nodes`, `path_open` | 64, 64 | none: a Rust value per segment (`path::block::Search`) | `2c3680` (`cmp word [block+0x2a], 0x40`, `cmp word [block+0xd2c], 0x40`); `2c41b0`'s chain (`cmp dx, 0x40`) is held to `path_nodes`; the request cache's four search blocks (`+0x15be4`, `0xdb0` bytes each, a named gap) | ported (`path::block`); `GAME`: 512 each |
+| `path_waypoints` | 4 | | `2c2060` (`cmp bx, 4`), `2c41b0` (`cmp word [a6], 4`); the answer block `270930` writes: 4 of `0x1c` at `+0x30`, count byte `+0x2d`, read by its caller `1f8a70` | ported; held at 4 by the answer block (`path::head::ANSWER_WAYPOINTS`) |
+| `path_reach` | 20 | | `2c2060` (`[0x45e17c]`, `400.0`, the square) | ported; `GAME` keeps 20: `270d90` cuts the legs at 40 units first |
+
+`Limits::GAME` is the game's (`Limits::default()`, `Ai::default()`, so `guest::AI`); `Limits::RETAIL` is the
+differentials' (`Ai::new()`, `case::Fixture`). They differ only in `path_nodes` and `path_open`: a search
+that fits in 64 of each is the same search at either. `sim_ai::stats::path_search` counts the searches, those
+that filled the block or the open list, and those that went past retail's 64; the agent's `world.ai` reports
+it as `path_search`.
+
+Guest records that still pin a path count, whatever `Limits` says:
+
+| Record | Count | Readers |
+|---|---|---|
+| the answer block of `270930` (the actor's stored path) | 4 waypoints, a byte count | `1f8a70` (lifted) and the movement code it hands the block to |
+| the path state's records (`state+0xb0`, `0x44` bytes, count `+0xae`) | `0x400` records | `271630` and `2715a0` (ported, `path::build2`, called from `props::second`), `270d90` (`path::head`), `272700` (lifted, `x::path`) |
+| the path state's open list (`+0x110b0`) and sector hash (`+0x120b6`, 4096 words) | the heap's slots, 4096 buckets; a record's integer cost under `0x7fff` | `271630`, `271ef0` and `271fd0` (lifted, `x::path_build`) |
+| the request's cache (`state+0x50`, `+0x147b4` discs and `+0x15be4` search blocks, four slots) | 4 segments, 64 discs, 64 nodes | a named gap: the port plans as if there is none |
+| sector numbers | `u16` (`-1` none) in the pathfinding element's links, the path state (`+0x20`, a record's `+0x24`) and each waypoint's `+0x18` | every reader of the element and the state; the Rust side keeps them `i16` |
 
 The player slots hold every player the AI knows. `Ai::new` (`RETAIL`) has
 the guest's two; `Ai::default` (`Limits::GAME`) has one a player. A game of
