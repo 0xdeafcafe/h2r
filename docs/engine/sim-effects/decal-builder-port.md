@@ -274,7 +274,7 @@ Neither is a call, a jump table or an address taken, so the cut has no edge ther
 
 | Rung | What | How |
 |---|---|---|
-| 1a. Kernel differential | the pure members (`clip_polygon`, `plane_point`, `surface_plane_reach`, `basis_from_plane`, `frame_build`, `pack_vertex_word`, `sprite_rect`), the absorbed leaves and `X87::acos`, each against its lifted body on `ir::interp` from hand-built states | `crates/engine/engine/tests/decal_build_differential.rs`, the `sim_effects_differential.rs` pattern (`FlatMemory`, `Cpu`, the image's code); each lane adds its members' cases |
+| 1a. Kernel differential | the pure members (`clip_polygon`, `plane_point`, `surface_plane_reach`, `basis_from_plane`, `frame_build`, `pack_vertex_word`, `sprite_rect`), the absorbed leaves and `X87::acos`, each against its lifted body on `ir::interp` from hand-built states | a test under `crates/engine/engine/tests/` on the `sim_effects_differential.rs` pattern (`FlatMemory`, `Cpu`, the image's code); each lane adds its members' cases |
 | 1b. Entry differential | `add_chain` whole: at each call of `0x17ee20` in a parity trace the oracle snapshots the machine, runs the lifted island and the port from it, and compares memory outside the dead stack and `DEAD_SCRATCH`, `al`, the stream word, FP state | an interception in `sim_parity.rs`, the mechanism its `RUST_OWNED` entries use; needs no entry-state capture |
 | 2. Tick parity | whole ticks holding decal creations, Rust against lifted `GAME_TICK` | `scripts/sim-parity.sh` on the existing traces and the two new scenarios |
 | 3. Run digests | `h2 sim diff` on a firefight run | arena digests cover the records and the pool, both in the game-state arena |
@@ -352,7 +352,7 @@ None of the lanes is scheduled (see Status). When they run, A goes first and fix
 
 ## Not verified
 
-- Everything above is read from disassembly; no function has run under a differential. Lane A's cases are written (`decal_build_differential.rs`) and have not been compiled or run.
+- Everything above is read from disassembly; no function has run under a differential.
 - `emit`, `pack_vertex_word`, the colour leaves, `surface_shade`, `lightmap_sample` and the store draw source have unit tests only; none has run against the lifted body.
 - That `0x17d5e0` is driven by cluster activation: it is an address-taken callback (world-teardown.md row 37) whose body compares two cluster bit vectors; its driver was not read.
 - The meaning of stack 4 beyond its two uses, and `emit`'s use of it.
