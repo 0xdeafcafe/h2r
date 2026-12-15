@@ -3,7 +3,7 @@
 
 use crate::theme::{self, ButtonKind};
 use crate::ui::controls::{self, HeadAction, PageHead};
-use dear_imgui_rs::{SelectableFlags, TableColumnFlags, TableColumnWidth, Ui, WindowKey};
+use dear_imgui_rs::{Key, SelectableFlags, TableColumnFlags, TableColumnWidth, Ui, WindowKey};
 use serde_json::{Value, json};
 use studio_proto::method as m;
 
@@ -76,6 +76,46 @@ fn patch_row(ui: &Ui, item: &Value, asset: &str, tag: &str) -> bool {
 
 fn command(actions: &mut Vec<Action>, method: &'static str, params: Value) {
     actions.push(Action::PackageCommand { method, params });
+}
+
+const RENAME: &str = "##rename-package";
+
+/// Why Rename is off for `new` over the name the package has (`old`).
+fn rename_refusal(old: &str, new: &str) -> Option<&'static str> {
+    if new.trim().is_empty() {
+        Some("Enter a name")
+    } else if new.trim() == old {
+        Some("Type a new name")
+    } else {
+        None
+    }
+}
+
+/// **Rename…**: the name selected and taking the keyboard; Enter or
+/// **Rename** writes it, Escape or **Cancel** leaves it as it was. The id
+/// stays, and the popup says so.
+fn rename_popup(ui: &Ui, id: &str, old: &str, name: &mut String, actions: &mut Vec<Action>) {
+    let Some(_popup) = ui.begin_popup(RENAME) else {
+        return;
+    };
+    if ui.is_window_appearing() {
+        ui.set_keyboard_focus_here();
+    }
+    let enter = ui.input_text("Name", name).enter_returns_true(true).build();
+    controls::note(ui, &format!("The display name changes. The package ID stays {id}."), None);
+    let off = rename_refusal(old, name);
+    let (cancel, apply) = controls::action_group(ui, |row| {
+        (
+            row.action_off("Cancel", "package-rename-cancel", None),
+            row.primary_action_off("Rename", "package-rename-apply", off),
+        )
+    });
+    if cancel || ui.is_key_pressed(Key::Escape) {
+        ui.close_current_popup();
+    } else if (apply || enter) && off.is_none() {
+        command(actions, m::PACKAGE_SET, json!({"id": id, "path": "name", "value": name.trim()}));
+        ui.close_current_popup();
+    }
 }
 
 /// **New package…**: the name takes the keyboard, the id it makes is
@@ -169,6 +209,14 @@ pub(super) fn window(
                 off: (!(local && dialogs)).then_some("Export is available for local packages in the window"),
             },
             HeadAction { text: "Set as edit target", id: "package-target", kind: ButtonKind::Secondary, off: target_off },
+            // On the title's own line: a local package's display name
+            // changes, its id stays.
+            HeadAction {
+                text: "Rename\u{2026}",
+                id: "package-rename",
+                kind: ButtonKind::Secondary,
+                off: (!local).then_some("Built-in packages are read-only"),
+            },
         ];
         let clicked = controls::page_header(ui, &PageHead {
             glyph: (theme::icon::PACKAGE, theme::DIM),
@@ -193,8 +241,13 @@ pub(super) fn window(
                 }
             }
             Some(4) => command(actions, m::PACKAGE_TARGET, json!({"id": id})),
+            Some(5) => {
+                st.name = title.clone();
+                ui.open_popup(RENAME);
+            }
             _ => {}
         }
+        rename_popup(ui, id, &title, &mut st.name, actions);
         if let Some(why) = read["why"].as_str() {
             controls::note(ui, why, Some(theme::DIM));
         }
@@ -281,19 +334,6 @@ pub(super) fn window(
             }
         }
         if let Some(_manifest) = theme::tree_node(ui, "Manifest", "Manifest", dear_imgui_rs::TreeNodeFlags::empty()) {
-            if local && controls::ghost(ui, "Rename...", "Rename...") {
-                st.name = app.doc_title(crate::app::Doc::Package);
-                ui.open_popup("##rename-package");
-            }
-            if let Some(_popup) = ui.begin_popup("##rename-package") {
-                ui.input_text("Name", &mut st.name).build();
-                let name = st.name.trim();
-                let _disabled = ui.begin_disabled_with_cond(name.is_empty());
-                if crate::theme::ButtonKind::Secondary.draw(ui, "Rename") {
-                    command(actions, m::PACKAGE_SET, json!({"id": id, "path": "name", "value": name}));
-                    ui.close_current_popup();
-                }
-            }
             for (label, value) in [("Package", &read["package"]), ("Credit", &read["credit"]), ("Lock", &read["lock"])] {
                 ui.text_disabled(label);
                 ui.text_wrapped(serde_json::to_string_pretty(value).unwrap_or_default());
@@ -306,11 +346,12 @@ pub(super) fn window(
                 ui.text_wrapped(finding["message"].as_str().unwrap_or_default());
             }
         }
-        if let Some((method, result)) = &app.package_document.result {
+        // The last command in words (`package_doc::receipt`); its reply is
+        // in the Log.
+        if let Some((_, result)) = &app.package_document.result {
             ui.separator();
-            ui.text_disabled(method);
             match result {
-                Ok(value) => ui.text_wrapped(serde_json::to_string_pretty(value).unwrap_or_default()),
+                Ok(_) => ui.text_wrapped(app.package_document.receipt.as_deref().unwrap_or_default()),
                 Err(message) => ui.text_wrapped(message),
             }
         }
@@ -332,5 +373,40 @@ mod tests {
         assert_eq!(initial_map(maps.iter(), open, &[data, beta]), Some("beta"));
         let absent = json!({"changes_map":true, "maps":["gamma"]});
         assert_eq!(initial_map(maps.iter(), open, &[absent]), None);
+    }
+
+    #[test]
+    fn rename_applies_only_a_new_name() {
+        assert_eq!(rename_refusal("Review", "  "), Some("Enter a name"));
+        assert_eq!(rename_refusal("Review", "Review "), Some("Type a new name"));
+        assert_eq!(rename_refusal("Review", "ReviewUX"), None);
+    }
+
+    /// Rename sits in the page header, takes the keyboard with the name
+    /// selected, and Enter writes it.
+    #[test]
+    fn rename_takes_the_keyboard_and_enter_writes_it() {
+        use crate::script::{Button, Step};
+        let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = crate::headless::Headless::new([1280.0, 900.0], 1.0) else {
+            return;
+        };
+        let t = crate::app::map_cards_tests::Temp::new("package-rename");
+        let mut app = App::new();
+        app.set_data_root(t.0.join("data"));
+        crate::app::package_doc::new(&app.data_root(), "ux-5", "Review").unwrap();
+        app.dispatch(Action::OpenAsset { asset: "package:ux-5".into(), map: None });
+        h.capture(&mut app, 3).unwrap();
+        h.step(&mut app, &Step::Click("Rename\u{2026}###package-rename".into(), Button::Left)).unwrap();
+        h.step(&mut app, &Step::Wait(2)).unwrap();
+        // The whole name is selected: typing replaces it.
+        h.step(&mut app, &Step::Type("ReviewUX".into())).unwrap();
+        h.step(&mut app, &Step::Key(Key::Enter, 1)).unwrap();
+        h.capture(&mut app, 2).unwrap();
+        assert_eq!(app.package_document.name(), Some("ReviewUX"));
+        assert_eq!(
+            app.package_document.receipt.as_deref(),
+            Some("Renamed Review to ReviewUX. Package ID stays ux-5.")
+        );
     }
 }
