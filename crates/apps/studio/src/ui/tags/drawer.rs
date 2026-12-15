@@ -61,10 +61,16 @@ pub fn buttons(ui: &Ui, app: &mut App, labels: &[String; 2], icons: bool, sound:
                 DrawerPart::Preview => theme::icon::EYE,
                 DrawerPart::Links => theme::icon::TREE,
             };
-            theme::icon_button(ui, glyph, &format!("tag-drawer-{}", part.id()), &format!("{}: {tip}", labels[i]), on)
+            let id = format!("tag-drawer-{}", part.id());
+            let clicked = theme::icon_button(ui, glyph, &id, &format!("{}: {tip}", labels[i]), on);
+            crate::ui::controls::record(crate::ui::controls::Kind::Tool, &format!("{glyph}##{id}"));
+            clicked
         } else {
             let kind = if on { theme::ButtonKind::Secondary } else { theme::ButtonKind::Ghost };
-            let clicked = kind.draw(ui, format!("{}###tag-drawer-{}", labels[i], part.id()));
+            let label = format!("{}###tag-drawer-{}", labels[i], part.id());
+            let clicked = kind.draw(ui, &label);
+            // The head's tab row is chrome: its buttons are of the controls' grammar.
+            crate::ui::controls::record(crate::ui::controls::Kind::Action, &label);
             ui.set_item_tooltip(tip);
             clicked
         };

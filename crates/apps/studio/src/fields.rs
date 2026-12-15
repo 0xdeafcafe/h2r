@@ -1544,7 +1544,10 @@ impl Cx<'_, '_> {
             || ui.is_popup_open("##row-menu");
         let key = (self.tag, r.address);
         let pinned = self.st.help_pinned == Some(key);
-        let (help_hovered, help_clicked) = sheet::help(ui, "##help", [x + grid.help_x(), top], hot || pinned);
+        // A label over its control runs on to the menu's slot less the `?`
+        // (its `room` above), so the `?` stands after it there, not over it.
+        let help_x = if place.under { (grid.menu_x - sheet::HELP).max(grid.label_x) } else { grid.help_x() };
+        let (help_hovered, help_clicked) = sheet::help(ui, "##help", [x + help_x, top], hot || pinned);
         if help_clicked {
             self.st.help_pinned = if pinned { None } else { Some(key) };
             if !pinned {

@@ -419,8 +419,10 @@ fn the_frame_screens_render_with_one_shape() {
     assert!(rect(&h, "###outliner").is_none());
     h.step(&mut app, &Step::Click("###find-placements".into(), Button::Left)).unwrap();
     shot(&mut h, &mut app, &dir, "2-placing-here-75");
+    // A fold row's label is its title and key (`tree::Line::label`), its
+    // count ("\u{d7}2") the faint meta; a fold is only made of two or more.
     assert!(
-        h.scene.items.iter().any(|i| i.label.contains("blaster \u{d7}2")),
+        h.scene.items.iter().any(|i| i.label.starts_with("blaster###fold-Weapons-")),
         "the two blasters fold: {:?}",
         h.scene.items.iter().filter(|i| i.window.contains("viewport-placement-picker")).map(|i| &i.label).collect::<Vec<_>>()
     );

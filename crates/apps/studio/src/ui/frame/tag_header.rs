@@ -637,7 +637,10 @@ impl Studio {
         };
         let off = theme::off(ui, why);
         let kind = if none { theme::ButtonKind::Secondary } else { theme::ButtonKind::Primary };
-        let pressed = kind.draw_sized(ui, format!("{SAVE}###tag-save"), SAVE_W);
+        let save = format!("{SAVE}###tag-save");
+        let pressed = kind.draw_sized(ui, &save, SAVE_W);
+        // An action of the controls' grammar, at the head's fixed width.
+        controls::record(controls::Kind::Action, &save);
         off.end();
         if !none && ui.is_item_hovered() {
             ui.tooltip_text(keys::tip(&format!("Save to {scope_text}"), "save"));
