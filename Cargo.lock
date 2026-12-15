@@ -3200,11 +3200,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "evolved-convert"
+version = "0.1.0"
+dependencies = [
+ "collision-build",
+ "level-geo",
+ "tags",
+]
+
+[[package]]
 name = "evolved-map"
 version = "0.1.0"
 dependencies = [
  "level-sources",
  "lztans",
+ "serde",
+ "serde_json",
  "thiserror 2.0.21",
 ]
 
