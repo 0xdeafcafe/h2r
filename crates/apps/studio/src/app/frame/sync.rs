@@ -221,6 +221,47 @@ impl App {
         {
             link.lens = "primary".into();
         }
+        self.fields_lens_for(doc);
+    }
+
+    /// A tag opened as fields shows the field panel whatever lens its link
+    /// remembered: an explicit Open as fields wins over the last visit's
+    /// editor (a graph's Motion, which declines a tag marked as fields).
+    fn fields_lens_for(&mut self, doc: Doc) {
+        if let Doc::Tag(id) = doc
+            && self.as_fields(id)
+            && let Some(i) = self.frame.chain.cursor
+            && let Some(link) = self.frame.chain.links.get_mut(i)
+        {
+            link.lens = "fields".into();
+        }
+    }
+
+    /// After an open that put `doc` in front: the bench shows `doc` too, so
+    /// the selected tab, the header and the work area name one document.
+    /// A link already on `doc` (one a browser row or a reference hopped to,
+    /// with its part and selection) is kept; otherwise the bench is brought
+    /// to it as a tab click brings it ([`Self::focus_document_bench`]).
+    pub(crate) fn bench_follows(&mut self, doc: Doc) {
+        if self.front_doc() != Some(doc) {
+            return;
+        }
+        let key = match doc {
+            Doc::Map => self.scenario_key(),
+            Doc::Tag(id) => self.tags.tag(id).map(|t| TagKey::new(t.group, &t.name)),
+            _ => return,
+        };
+        let shows = key.is_some_and(|key| {
+            self.frame
+                .chain
+                .current()
+                .is_some_and(|l| matches!(&l.address, Address::Tag { key: held, .. } if *held == key))
+        });
+        if shows {
+            self.fields_lens_for(doc);
+        } else {
+            self.focus_document_bench(doc);
+        }
     }
 
     /// Run once a frame before the frame draws. A tag list's preview ask
