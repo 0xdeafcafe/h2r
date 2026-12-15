@@ -11,6 +11,7 @@ pub trait Fields: Sized {
     fn flags(&self, name: &str) -> Option<u64>;
     fn point3(&self, name: &str) -> Option<[f32; 3]>;
     fn plane3(&self, name: &str) -> Option<[f32; 4]>;
+    fn plane2(&self, name: &str) -> Option<[f32; 3]>;
     fn reference_path(&self, name: &str) -> Option<&str>;
 }
 
@@ -36,6 +37,12 @@ impl Fields for evolved_tags::Struct {
     fn plane3(&self, n: &str) -> Option<[f32; 4]> {
         match self.get(n) {
             Some(evolved_tags::Value::Plane3(p)) => Some(*p),
+            _ => None,
+        }
+    }
+    fn plane2(&self, n: &str) -> Option<[f32; 3]> {
+        match self.get(n) {
+            Some(evolved_tags::Value::Plane2(p)) => Some(*p),
             _ => None,
         }
     }
@@ -145,6 +152,9 @@ pub fn from_fields<T: Fields>(name: &str, root: &T) -> Result<Bsp, String> {
         materials: soups,
         collision: None,
         instances: instances(root)?,
+        instance_definitions: Vec::new(),
+        instance_trees: Vec::new(),
+        losses: Vec::new(),
     })
 }
 
@@ -175,6 +185,7 @@ pub fn instances<T: Fields>(root: &T) -> Result<Vec<Instance>, String> {
                 compression: row
                     .integer("compression_index")
                     .ok_or_else(|| missing("compression_index"))?,
+                collidable: row.flags("flags").unwrap_or(4) & 4 != 0,
             };
             if !std::iter::once(instance.scale)
                 .chain(instance.position)
@@ -216,6 +227,14 @@ pub fn collision_from_raw_items<T: Fields>(root: &T) -> Result<Vec<CollisionFace
                 .into(),
         ),
     };
+    collision_faces(bsp, plane_mask)
+}
+
+/// Extract oriented surface polygons from a decoded collision BSP.
+pub fn collision_faces<T: Fields>(
+    bsp: &T,
+    plane_mask: usize,
+) -> Result<Vec<CollisionFace>, String> {
     let surfaces = bsp.block("surfaces").ok_or("missing collision surfaces")?;
     let edges = bsp.block("edges").ok_or("missing collision edges")?;
     let vertices = bsp.block("vertices").ok_or("missing collision vertices")?;
@@ -250,7 +269,7 @@ pub fn collision_from_raw_items<T: Fields>(root: &T) -> Result<Vec<CollisionFace
         let flags = surface
             .flags("flags")
             .ok_or("missing collision surface flags")?;
-        if flags & !0x81 != 0 {
+        if flags & !0x1ff != 0 {
             return Err(format!(
                 "collision surface {surface_index}: unsupported flags {flags:#x}"
             ));
@@ -312,11 +331,14 @@ pub fn collision_from_raw_items<T: Fields>(root: &T) -> Result<Vec<CollisionFace
             normal[2] += (a[0] - b[0]) * (a[1] + b[1]);
         }
         let dot = normal[0] * plane[0] + normal[1] * plane[1] + normal[2] * plane[2];
-        if !dot.is_finite() || dot.abs() < 1e-10 {
+        if !dot.is_finite() {
             return Err(format!(
-                "collision surface {surface_index}: invalid plane or ring"
+                "collision surface {surface_index}: invalid plane or ring dot={dot:?} plane={plane:?} points={:?}",
+                &points[..points.len().min(5)]
             ));
         }
+        // collision-build rejects a polygon whose area is at most 1e-8.
+        let degenerate = dot.abs() <= 2e-8;
         if (dot < 0.0) != (flags & 0x80 != 0) {
             points.reverse();
         }
@@ -325,9 +347,106 @@ pub fn collision_from_raw_items<T: Fields>(root: &T) -> Result<Vec<CollisionFace
             material_index: u16::try_from(index(surface, "material")?)
                 .map_err(|_| "collision material past u16")?,
             two_sided: flags & 1 != 0,
+            source_flags: flags as u16,
+            degenerate,
         });
     }
     Ok(faces)
+}
+
+/// Convert an inline 16-bit collision tree with the shared Halo 3 decoder.
+fn collision_tree<T: Fields>(bsp: &T) -> Result<tags::collision::Bsp, String> {
+    fn integer<T: Fields>(row: &T, name: &str) -> Result<i64, String> {
+        row.integer(name).ok_or_else(|| format!("missing {name}"))
+    }
+    fn put16(out: &mut Vec<u8>, value: i64) -> Result<(), String> {
+        if !(-32768..=65535).contains(&value) {
+            return Err(format!("collision word {value} exceeds 16 bits"));
+        }
+        out.extend_from_slice(&(value as u16).to_be_bytes());
+        Ok(())
+    }
+    fn floats<const N: usize>(out: &mut Vec<u8>, values: [f32; N]) {
+        for value in values {
+            out.extend_from_slice(&value.to_bits().to_be_bytes());
+        }
+    }
+    let rows = |name| {
+        bsp.block(name)
+            .ok_or_else(|| format!("missing collision {name}"))
+    };
+    let mut blocks: [Vec<u8>; 8] = Default::default();
+    for r in rows("bsp3d nodes")? {
+        blocks[0].extend_from_slice(&(integer(r, "node data designator")? as u64).to_be_bytes());
+    }
+    for r in rows("planes")? {
+        floats(
+            &mut blocks[1],
+            r.plane3("plane").ok_or("missing collision plane")?,
+        );
+    }
+    for r in rows("leaves")? {
+        let flags = r.flags("flags").ok_or("missing collision leaf flags")?;
+        blocks[2].push(u8::try_from(flags).map_err(|_| "collision leaf flags past byte")?);
+        blocks[2].push(0);
+        put16(&mut blocks[2], integer(r, "bsp2d reference count")?)?;
+        blocks[2].extend_from_slice(&(integer(r, "first bsp2d reference")? as u32).to_be_bytes());
+    }
+    for r in rows("bsp2d references")? {
+        put16(&mut blocks[3], integer(r, "plane")?)?;
+        put16(&mut blocks[3], integer(r, "bsp2d node")?)?;
+    }
+    for r in rows("bsp2d nodes")? {
+        floats(
+            &mut blocks[4],
+            r.plane2("plane").ok_or("missing collision 2d plane")?,
+        );
+        put16(&mut blocks[4], integer(r, "left child")?)?;
+        put16(&mut blocks[4], integer(r, "right child")?)?;
+    }
+    for r in rows("surfaces")? {
+        let flags = r.flags("flags").ok_or("missing collision surface flags")?;
+        let plane = integer(r, "plane index")?;
+        put16(
+            &mut blocks[5],
+            (plane & 0x7fff) | if flags & 0x80 != 0 { 0x8000 } else { 0 },
+        )?;
+        for name in [
+            "first edge",
+            "material",
+            "breakable surface set",
+            "breakable surface",
+        ] {
+            put16(&mut blocks[5], integer(r, name)?)?;
+        }
+        blocks[5].push(flags as u8);
+        blocks[5].push(0);
+    }
+    for r in rows("edges")? {
+        for name in [
+            "start vertex",
+            "end vertex",
+            "forward edge",
+            "reverse edge",
+            "left surface",
+            "right surface",
+        ] {
+            put16(&mut blocks[6], integer(r, name)?)?;
+        }
+    }
+    for r in rows("vertices")? {
+        floats(
+            &mut blocks[7],
+            r.point3("point").ok_or("missing collision vertex")?,
+        );
+        put16(&mut blocks[7], integer(r, "first edge")?)?;
+        put16(&mut blocks[7], integer(r, "sink")?)?;
+    }
+    h3_convert::collision::decode(&blocks, |m| {
+        u16::try_from(m)
+            .map_err(|_| h3_convert::Error::Invalid("negative collision material".into()))
+    })
+    .map_err(|e| e.to_string())
 }
 
 /// Extract render and inline source collision together. Resource-only tags
@@ -336,6 +455,173 @@ pub fn from_tag<T: Fields>(name: &str, root: &T) -> Result<Bsp, String> {
     let mut bsp = from_fields(name, root)?;
     bsp.collision = Some(collision_from_raw_items(root)?);
     Ok(bsp)
+}
+
+/// Build an untextured render mesh from the source structure and instance
+/// collision polygons, retaining definition-local collision separately.
+pub fn gray_box<T: Fields>(name: &str, root: &T) -> Result<Bsp, String> {
+    let mut structure = collision_from_raw_items(root)?;
+    let instances = instances(root)?;
+    let items = root
+        .structure("resource interface")
+        .and_then(|i| i.block("raw_resources"))
+        .and_then(|b| b.first())
+        .and_then(|r| r.structure("raw_items"))
+        .ok_or("missing inline structure resources")?;
+    let definitions = items
+        .block("instanced geometries definitions")
+        .ok_or("missing instance definitions")?;
+    let mut shapes = Vec::with_capacity(definitions.len());
+    let mut trees = Vec::with_capacity(definitions.len());
+    for (i, def) in definitions.iter().enumerate() {
+        let collision = def
+            .structure("collision info")
+            .ok_or_else(|| format!("definition {i}: missing collision info"))?;
+        shapes
+            .push(collision_faces(collision, 0x7fff).map_err(|e| format!("definition {i}: {e}"))?);
+        trees.push(
+            collision_tree(collision).map_err(|e| format!("definition {i} collision tree: {e}"))?,
+        );
+    }
+    // Two-sided coincident faces with the same material and flags represent
+    // the same collision. The compiler cannot insert overlapping coplanar
+    // polygons, so retain one and report the count.
+    fn dedup(faces: &mut Vec<CollisionFace>) -> usize {
+        let before = faces.len();
+        let mut seen = std::collections::BTreeSet::new();
+        faces.retain(|f| {
+            if !f.two_sided {
+                return true;
+            }
+            let mut points: Vec<[u32; 3]> = f.points.iter().map(|p| p.map(f32::to_bits)).collect();
+            points.sort_unstable();
+            seen.insert((f.material_index, f.source_flags & !0x80, points))
+        });
+        before - faces.len()
+    }
+    let mut duplicates = dedup(&mut structure);
+    for shape in &mut shapes {
+        duplicates += dedup(shape);
+    }
+    let source_materials = root
+        .block("collision materials")
+        .ok_or("missing collision materials")?;
+    let mut materials = std::collections::BTreeMap::<u16, MaterialSoup>::new();
+    let mut degenerate_triangles = 0usize;
+    let mut emit = |face: &CollisionFace, transform: Option<&Instance>| -> Result<(), String> {
+        if face.degenerate {
+            return Ok(());
+        }
+        let slot = usize::from(face.material_index);
+        if slot >= source_materials.len() {
+            return Err(format!(
+                "collision material {slot} outside {} records",
+                source_materials.len()
+            ));
+        }
+        let name = source_materials[slot]
+            .reference_path("render method")
+            .or_else(|| source_materials[slot].reference_path("render method{old shader}"))
+            .filter(|p| !p.is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(|| format!("collision_material_{slot}"));
+        let soup = materials
+            .entry(face.material_index)
+            .or_insert_with(|| MaterialSoup {
+                material: name,
+                material_index: face.material_index,
+                triangles: Vec::new(),
+            });
+        let transform_point = |p: [f32; 3]| match transform {
+            None => p,
+            Some(t) => std::array::from_fn(|axis| {
+                t.position[axis]
+                    + t.scale
+                        * (p[0] * t.basis[0][axis]
+                            + p[1] * t.basis[1][axis]
+                            + p[2] * t.basis[2][axis])
+            }),
+        };
+        if transform.is_some_and(|t| t.scale == 0.0) {
+            return Err("zero instance scale".into());
+        }
+        for i in 1..face.points.len().saturating_sub(1) {
+            let mut triangle = [
+                transform_point(face.points[0]),
+                transform_point(face.points[i]),
+                transform_point(face.points[i + 1]),
+            ];
+            if transform.is_some_and(|t| t.scale < 0.0) {
+                triangle.swap(1, 2);
+            }
+            let a = std::array::from_fn::<_, 3, _>(|j| triangle[1][j] - triangle[0][j]);
+            let b = std::array::from_fn::<_, 3, _>(|j| triangle[2][j] - triangle[0][j]);
+            let cross = [
+                a[1] * b[2] - a[2] * b[1],
+                a[2] * b[0] - a[0] * b[2],
+                a[0] * b[1] - a[1] * b[0],
+            ];
+            if cross.iter().map(|x| x * x).sum::<f32>().sqrt() <= 1e-10 {
+                degenerate_triangles += 1;
+                continue;
+            }
+            soup.triangles.push(triangle);
+        }
+        Ok(())
+    };
+    for face in &structure {
+        emit(face, None)?;
+    }
+    for (i, instance) in instances.iter().enumerate() {
+        let def = usize::try_from(instance.definition)
+            .ok()
+            .and_then(|j| shapes.get(j))
+            .ok_or_else(|| format!("instance {i}: invalid definition {}", instance.definition))?;
+        for face in def {
+            emit(face, Some(instance))?;
+        }
+    }
+    let all = structure.iter().chain(shapes.iter().flatten());
+    let (path_only, slip, degenerate) = all.fold((0usize, 0usize, 0usize), |(p, s, d), f| {
+        (
+            p + usize::from(f.source_flags & 0x100 != 0),
+            s + usize::from(f.source_flags & 0x40 != 0),
+            d + usize::from(f.degenerate),
+        )
+    });
+    let mut losses = Vec::new();
+    if path_only != 0 {
+        losses.push(format!(
+            "{path_only} pathfinding-only source surfaces excluded from rebuilt collision"
+        ));
+    }
+    if slip != 0 {
+        losses.push(format!("{slip} collision slip flags omitted"));
+    }
+    if degenerate != 0 {
+        losses.push(format!(
+            "{degenerate} negligible source polygons omitted from gray render"
+        ));
+    }
+    if degenerate_triangles != 0 {
+        losses.push(format!(
+            "{degenerate_triangles} negligible render triangles omitted"
+        ));
+    }
+    if duplicates != 0 {
+        losses.push(format!(
+            "{duplicates} coincident two-sided source polygons deduplicated in gray render"
+        ));
+    }
+    Ok(Bsp {
+        name: name.into(),
+        materials: materials.into_values().collect(),
+        collision: Some(structure),
+        instances,
+        instance_definitions: shapes,
+        instance_trees: trees,
+        losses,
+    })
 }
 
 /// Read a structure BSP's asset and decode it through the tag parser.
@@ -349,6 +635,19 @@ pub fn read_structure(
         return Err(format!("{name}: expected sbsp, found {}", tag.group));
     }
     from_tag(name, &tag.root).map_err(|e| format!("{name}: {e}"))
+}
+
+/// Decode an asset and build its collision-derived gray box.
+pub fn read_gray_box(
+    container: &mut evolved_map::Container,
+    name: &str,
+    definitions: &evolved_tags::Definitions,
+) -> Result<Bsp, String> {
+    let tag = evolved_tags::read_tag(container, name, definitions).map_err(|e| e.to_string())?;
+    if tag.group != "sbsp" {
+        return Err(format!("{name}: expected sbsp, found {}", tag.group));
+    }
+    gray_box(name, &tag.root).map_err(|e| format!("{name}: {e}"))
 }
 
 #[cfg(test)]
@@ -422,6 +721,9 @@ mod tests {
         }
         fn plane3(&self, n: &str) -> Option<[f32; 4]> {
             self.planes.get(n).copied()
+        }
+        fn plane2(&self, _n: &str) -> Option<[f32; 3]> {
+            None
         }
         fn reference_path(&self, n: &str) -> Option<&str> {
             self.refs.get(n).copied()

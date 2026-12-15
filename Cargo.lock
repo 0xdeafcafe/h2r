@@ -3208,6 +3208,7 @@ dependencies = [
  "evolved-map",
  "evolved-tags",
  "h1-convert",
+ "h3-convert",
  "level-geo",
  "map",
  "tags",

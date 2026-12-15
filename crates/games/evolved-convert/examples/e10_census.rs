@@ -60,6 +60,136 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for name in names {
         let tag = evolved_tags::read_tag(&mut container, &name, &defs)?;
         println!("BSP {name}");
+        match evolved_convert::source::gray_box(&name, &tag.root) {
+            Ok(bsp) => {
+                let triangles: usize = bsp.materials.iter().map(|m| m.triangles.len()).sum();
+                println!(
+                    " GRAY triangles={triangles} indices={} parts={} definitions={} instances={}",
+                    triangles.saturating_mul(3),
+                    bsp.materials.len(),
+                    bsp.instance_definitions.len(),
+                    bsp.instances.len()
+                );
+                println!(" GRAY losses={:?}", bsp.losses);
+                for material in bsp.materials.iter().take(8) {
+                    println!(
+                        " GRAY material={} name={}",
+                        material.material_index, material.material
+                    );
+                }
+                if std::env::args().any(|a| a == "--write") {
+                    if let Some(def) = bsp.instance_definitions.get(37) {
+                        for face in def
+                            .iter()
+                            .filter(|f| f.source_flags & 0x100 == 0 && !f.degenerate)
+                            .take(2)
+                        {
+                            println!(
+                                " GRAY definition37 face material={} flags={:#x} points={:?}",
+                                face.material_index,
+                                face.source_flags,
+                                &face.points[..face.points.len().min(8)]
+                            );
+                        }
+                    }
+                    let mut set = map::build::TagSet::new(
+                        map::CacheType::Multiplayer,
+                        "e10",
+                        "invented\\e10",
+                    );
+                    for g in [b"sbsp", b"ltmp"] {
+                        set.add_group(map::FourCC(*g), None, None);
+                    }
+                    let sbsp = set.add_tag(
+                        map::FourCC(*b"sbsp"),
+                        "invented\\e10",
+                        map::build::TagPayload::Empty,
+                    )?;
+                    let ltmp = set.add_tag(
+                        map::FourCC(*b"ltmp"),
+                        "invented\\e10",
+                        map::build::TagPayload::Empty,
+                    )?;
+                    let n = bsp
+                        .materials
+                        .iter()
+                        .map(|m| usize::from(m.material_index) + 1)
+                        .max()
+                        .unwrap_or(1);
+                    println!(
+                        " GRAY writer={:?}",
+                        evolved_convert::write_structure(
+                            &bsp,
+                            &mut set,
+                            sbsp,
+                            ltmp,
+                            &vec![map::TagId::NULL; n],
+                            &vec![0; n]
+                        )
+                    );
+                }
+            }
+            Err(e) => println!(" GRAY error={e}"),
+        }
+        if let Some(def) = tag
+            .root
+            .structure("resource interface")
+            .and_then(|i| i.block("raw_resources"))
+            .and_then(|v| v.first())
+            .and_then(|r| r.structure("raw_items"))
+            .and_then(|i| i.block("instanced geometries definitions"))
+            .and_then(|v| v.first())
+        {
+            println!(
+                " SAMPLE mesh={:?} compression={:?}",
+                def.integer("mesh index"),
+                def.integer("compression index")
+            );
+            if let Some(collision) = def.structure("collision info") {
+                match evolved_convert::source::collision_faces(collision, 0x7fff) {
+                    Ok(faces) => println!(
+                        " SAMPLE triangulation faces={} triangles={}",
+                        faces.len(),
+                        faces
+                            .iter()
+                            .map(|f| f.points.len().saturating_sub(2))
+                            .sum::<usize>()
+                    ),
+                    Err(e) => println!(" SAMPLE triangulation error={e}"),
+                }
+            }
+            for name in [
+                "collision info",
+                "render bsp",
+                "surfaces",
+                "surface to triangle mapping",
+            ] {
+                if let Some(s) = def.structure(name) {
+                    for field in ["planes", "surfaces", "edges", "vertices"] {
+                        if let Some(rows) = s.block(field) {
+                            println!(
+                                " SAMPLE {name}/{field} count={} first={:?}",
+                                rows.len(),
+                                rows.first()
+                            );
+                        }
+                    }
+                }
+                if let Some(rows) = def.block(name) {
+                    println!(" SAMPLE {name} count={}", rows.len());
+                    if name != "render bsp" {
+                        println!(" SAMPLE {name} first={:?}", rows.first());
+                    } else if let Some(s) = rows.first() {
+                        for f in ["planes", "surfaces", "edges", "vertices"] {
+                            println!(
+                                " SAMPLE render bsp/{f} count={}",
+                                s.block(f).map_or(0, |v| v.len())
+                            );
+                        }
+                    }
+                }
+            }
+        }
         if let Some(render) = tag.root.structure("render geometry") {
             let meshes = render.block("meshes").unwrap_or_default();
             let temporary = render.block("per mesh temporary").unwrap_or_default();
@@ -94,6 +224,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 materials: vec![],
                 collision: Some(faces),
                 instances: vec![],
+                instance_definitions: vec![],
+                instance_trees: vec![],
+                losses: vec![],
             };
             println!(
                 " collision_compile={:?}",
@@ -116,14 +249,75 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let definitions = items
                 .block("instanced geometries definitions")
                 .unwrap_or_default();
+            let render_bsps: usize = definitions
+                .iter()
+                .map(|d| d.block("render bsp").map_or(0, |v| v.len()))
+                .sum();
+            let surface_records: usize = definitions
+                .iter()
+                .map(|d| d.block("surfaces").map_or(0, |v| v.len()))
+                .sum();
+            let mappings: usize = definitions
+                .iter()
+                .map(|d| {
+                    d.block("surface to triangle mapping")
+                        .map_or(0, |v| v.len())
+                })
+                .sum();
+            let empty_shapes = definitions
+                .iter()
+                .filter(|d| {
+                    d.structure("collision info")
+                        .and_then(|b| b.block("surfaces"))
+                        .is_none_or(|s| s.is_empty())
+                })
+                .count();
+            println!(
+                " definition_resources render_bsps={render_bsps} surfaces={surface_records} mappings={mappings} empty_collision={empty_shapes}"
+            );
+            let maximum_surfaces = definitions
+                .iter()
+                .filter_map(|d| d.structure("collision info"))
+                .filter_map(|s| s.block("surfaces"))
+                .map(|s| s.len())
+                .max()
+                .unwrap_or(0);
+            let mut def_triangles = Vec::new();
+            let mut errors = Vec::new();
+            for (i, def) in definitions.iter().enumerate() {
+                match def
+                    .structure("collision info")
+                    .ok_or_else(|| "missing collision info".to_string())
+                    .and_then(|b| evolved_convert::source::collision_faces(b, 0x7fff))
+                {
+                    Ok(faces) => def_triangles.push(
+                        faces
+                            .iter()
+                            .map(|f| f.points.len().saturating_sub(2))
+                            .sum::<usize>(),
+                    ),
+                    Err(e) => {
+                        if errors.len() < 5 {
+                            errors.push((i, e));
+                        }
+                        def_triangles.push(0);
+                    }
+                }
+            }
             let mut counts = [0usize; 3];
             let mut unresolved = 0;
+            let mut triangles = 0usize;
             for p in &placements {
                 let info = usize::try_from(p.definition)
                     .ok()
                     .and_then(|i| definitions.get(i))
                     .and_then(|d| d.structure("collision info"));
                 if let Some(info) = info {
+                    triangles += usize::try_from(p.definition)
+                        .ok()
+                        .and_then(|i| def_triangles.get(i))
+                        .copied()
+                        .unwrap_or(0);
                     for (i, n) in ["surfaces", "edges", "vertices"].iter().enumerate() {
                         counts[i] += info.block(n).map_or(0, |b| b.len());
                     }
@@ -134,6 +328,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             println!(
                 " flattened_instance_collision surfaces={} edges={} vertices={} unresolved={unresolved}",
                 counts[0], counts[1], counts[2]
+            );
+            println!(" maximum_definition_surfaces={maximum_surfaces}");
+            println!(
+                " flattened_triangles={triangles} indices={} errors={errors:?}",
+                triangles.saturating_mul(3)
             );
         }
         for field in ["render geometry", "resource interface"] {

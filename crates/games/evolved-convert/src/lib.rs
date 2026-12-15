@@ -22,6 +22,12 @@ pub struct Bsp {
     pub collision: Option<Vec<CollisionFace>>,
     /// Source instanced-geometry placements; mesh and definition are source indices.
     pub instances: Vec<Instance>,
+    /// Definition-local collision, indexed by placement definition.
+    pub instance_definitions: Vec<Vec<CollisionFace>>,
+    /// Directly converted source collision trees, in definition order.
+    pub instance_trees: Vec<tags::collision::Bsp>,
+    /// Named source collision features not represented by the writer.
+    pub losses: Vec<String>,
 }
 
 /// A source placement's uniform scale, basis, translation and references.
@@ -33,6 +39,7 @@ pub struct Instance {
     pub definition: i64,
     pub mesh: i64,
     pub compression: i64,
+    pub collidable: bool,
 }
 
 /// A collision polygon in source units, wound toward empty space.
@@ -41,6 +48,9 @@ pub struct CollisionFace {
     pub points: Vec<[f32; 3]>,
     pub material_index: u16,
     pub two_sided: bool,
+    pub source_flags: u16,
+    /// Face has negligible area and cannot be emitted as triangles.
+    pub degenerate: bool,
 }
 
 /// Independent triangles sharing a material. Winding faces empty space.
@@ -90,6 +100,9 @@ pub fn stand_in() -> Scenario {
             }],
             collision: None,
             instances: Vec::new(),
+            instance_definitions: Vec::new(),
+            instance_trees: Vec::new(),
+            losses: Vec::new(),
         }],
         player_start: [0.0, 0.0, 0.5],
     }
@@ -101,14 +114,20 @@ pub fn stand_in() -> Scenario {
 pub fn compile_collision(bsp: &Bsp) -> collision_build::Result<collision_build::Compiled> {
     let mut polygons = Vec::new();
     if let Some(faces) = &bsp.collision {
-        polygons.extend(faces.iter().map(|face| {
-            let polygon = collision_build::Polygon::new(face.points.clone(), face.material_index);
-            if face.two_sided {
-                polygon.two_sided()
-            } else {
-                polygon
+        for face in faces {
+            // Pathfinding-only surfaces are not physical; Halo 2 has no slip
+            // flag. `gray_box` records both counts in `Bsp::losses`.
+            if face.source_flags & 0x100 != 0 || face.degenerate {
+                continue;
             }
-        }));
+            let mut polygon =
+                collision_build::Polygon::new(face.points.clone(), face.material_index);
+            polygon.flags = (face.source_flags & 0x3f) as u8;
+            if face.two_sided {
+                polygon = polygon.two_sided();
+            }
+            polygons.push(polygon);
+        }
     } else {
         for material in &bsp.materials {
             let material_index = material.material_index;
@@ -120,6 +139,7 @@ pub fn compile_collision(bsp: &Bsp) -> collision_build::Result<collision_build::
         }
     }
     let opts = collision_build::Options {
+        weld: 1e-6,
         limits: collision_build::Limits::STRUCTURE,
         ..Default::default()
     };
@@ -153,6 +173,8 @@ mod tests {
             ],
             material_index: 0,
             two_sided: false,
+            source_flags: 0,
+            degenerate: false,
         }]);
         let compiled = compile_collision(&bsp).unwrap();
         assert!(compiled.report.dropped.is_empty());
@@ -195,6 +217,9 @@ mod tests {
             name: "large".into(),
             collision: None,
             instances: Vec::new(),
+            instance_definitions: Vec::new(),
+            instance_trees: Vec::new(),
+            losses: Vec::new(),
             materials: vec![MaterialSoup {
                 material: "placeholder".into(),
                 material_index: 0,
@@ -246,8 +271,28 @@ mod tests {
                 TagPayload::Built(Block::zeroed(0x40)),
             )
             .unwrap();
-        let section =
-            write_structure(&stand_in().bsps[0], &mut set, sbsp, ltmp, &[shader], &[0]).unwrap();
+        let mut fixture = stand_in();
+        fixture.bsps[0]
+            .instance_definitions
+            .push(vec![CollisionFace {
+                points: vec![[-1., -1., 0.], [1., -1., 0.], [1., 1., 0.], [-1., 1., 0.]],
+                material_index: 0,
+                two_sided: false,
+                source_flags: 0,
+                degenerate: false,
+            }]);
+        fixture.bsps[0].instances.push(Instance {
+            scale: 2.,
+            basis: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
+            position: [1., 0., 0.],
+            definition: 0,
+            mesh: 0,
+            compression: 0,
+            collidable: true,
+        });
+        let section = write_structure(&fixture.bsps[0], &mut set, sbsp, ltmp, &[shader], &[0])
+            .unwrap()
+            .section;
         let mut descriptor = Block::zeroed(0x44);
         for (at, field) in [
             (0, BspField::FileOffset),
@@ -265,7 +310,7 @@ mod tests {
         let (bytes, _) = set.build().unwrap();
         let mut source = Map::from_reader(Cursor::new(bytes)).unwrap();
         let original = source.read_tag_bytes(sbsp).unwrap();
-        let twin = widen_render_map_with_geometry(&mut source, &stand_in().bsps).unwrap();
+        let twin = widen_render_map_with_geometry(&mut source, &fixture.bsps).unwrap();
         struct Raw(Vec<u8>);
         impl tags::geometry::RawSource for Raw {
             fn read_raw(&mut self, p: map::RawPointer, size: u32) -> tags::Result<Vec<u8>> {
@@ -288,6 +333,8 @@ mod tests {
         assert_eq!(word(&payload, 0x14), 1);
         assert_eq!(word(&payload, 0x1e0), word(&original, 0x1e0));
         assert_ne!(word(&payload, 0x1e0), 0);
+        assert_eq!(word(&payload, 0x138), 1, "one instance definition");
+        assert_eq!(word(&payload, 0x140), 1, "one instance placement");
         let address = map.tag(sbsp).unwrap().location.unwrap().address;
         let at = (word(&payload, 0x18) - address) as usize;
         let collision = tags::collision::Bsp::decode_blocks(&payload, address, at).unwrap();
@@ -296,7 +343,7 @@ mod tests {
                 .hit
                 .is_some()
         );
-        let mut large = stand_in().bsps.remove(0);
+        let mut large = fixture.bsps.remove(0);
         large.materials[0].triangles = vec![large.materials[0].triangles[0]; 22_000];
         let large_twin = widen_render_map_with_geometry(&mut source, &[large]).unwrap();
         let mut raw = Raw(large_twin.bytes.clone());
@@ -457,6 +504,186 @@ pub fn wide_render_block(bsp: &Bsp, limits: &level_geo::GeoLimits) -> Result<Vec
     Ok(block)
 }
 
+fn instance_physics(
+    bsp: &Bsp,
+) -> Result<
+    (
+        h1_convert::instances::Instances<tags::collision::Bsp>,
+        Vec<String>,
+    ),
+    String,
+> {
+    use h1_convert::instances::{Definition, Instances, Placement};
+    let mut out = Instances {
+        definitions: Vec::new(),
+        placements: Vec::new(),
+    };
+    let mut mapped = std::collections::BTreeMap::<(usize, u32), i16>::new();
+    let mut losses = Vec::new();
+    for (index, p) in bsp.instances.iter().enumerate() {
+        if !p.collidable {
+            continue;
+        }
+        if p.scale <= 0.0 {
+            return Err(format!("instance {index}: nonpositive scale"));
+        }
+        let source = usize::try_from(p.definition)
+            .ok()
+            .and_then(|i| bsp.instance_definitions.get(i))
+            .ok_or_else(|| format!("instance {index}: invalid definition {}", p.definition))?;
+        if source
+            .iter()
+            .all(|face| face.source_flags & 0x100 != 0 || face.degenerate)
+        {
+            continue;
+        }
+        let key = (p.definition as usize, p.scale.to_bits());
+        let def = if let Some(&id) = mapped.get(&key) {
+            id
+        } else {
+            let id = i16::try_from(out.definitions.len())
+                .map_err(|_| "instance definitions exceed 32768")?;
+            let mut faces = source.clone();
+            for f in &mut faces {
+                for point in &mut f.points {
+                    for coordinate in point {
+                        *coordinate *= p.scale;
+                    }
+                }
+            }
+            let synthetic = Bsp {
+                name: bsp.name.clone(),
+                materials: Vec::new(),
+                collision: Some(faces),
+                instances: Vec::new(),
+                instance_definitions: Vec::new(),
+                instance_trees: Vec::new(),
+                losses: Vec::new(),
+            };
+            let direct = bsp
+                .instance_trees
+                .get(key.0)
+                .filter(|_| source.iter().all(|f| f.source_flags & 0x100 == 0));
+            let compiled = if let Some(tree) = direct {
+                let mut tree = tree.clone();
+                for v in &mut tree.vertices {
+                    v.point = v.point.map(|x| x * p.scale);
+                }
+                for plane in &mut tree.planes {
+                    plane.0[3] *= p.scale;
+                }
+                for node in &mut tree.nodes_2d {
+                    node.plane[2] *= p.scale;
+                }
+                collision_build::Compiled {
+                    bsp: tree,
+                    surface_source: Vec::new(),
+                    report: Default::default(),
+                }
+            } else {
+                match compile_collision(&synthetic) {
+                    Ok(c) => c,
+                    Err(collision_build::Error::Overlap { .. }) => {
+                        let mut polygons: Vec<_> = synthetic
+                            .collision
+                            .as_ref()
+                            .unwrap()
+                            .iter()
+                            .filter(|f| f.source_flags & 0x100 == 0 && !f.degenerate)
+                            .map(|f| {
+                                let mut p = collision_build::Polygon::new(
+                                    f.points.clone(),
+                                    f.material_index,
+                                );
+                                p.flags = (f.source_flags & 0x3f) as u8;
+                                p
+                            })
+                            .collect();
+                        let mut result = None;
+                        for _ in 0..3 {
+                            let disjoint = collision_build::disjoint::disjoint(&polygons);
+                            losses.push(format!("instance definition {}: {} overlapping polygons cut and {} covered polygons omitted", p.definition, disjoint.cut.len(), disjoint.covered.len()));
+                            polygons = disjoint.polygons;
+                            match collision_build::build_with(
+                                &polygons,
+                                &collision_build::Options {
+                                    weld: 1e-6,
+                                    limits: collision_build::Limits::STRUCTURE,
+                                    ..Default::default()
+                                },
+                            ) {
+                                Ok(c) => {
+                                    result = Some(c);
+                                    break;
+                                }
+                                Err(collision_build::Error::Overlap { .. }) => continue,
+                                Err(e) => {
+                                    return Err(format!(
+                                        "instance definition {} after disjoint: {e}",
+                                        p.definition
+                                    ));
+                                }
+                            }
+                        }
+                        result.ok_or_else(|| format!("instance definition {}: overlapping collision polygons remain after disjoint", p.definition))?
+                    }
+                    Err(e) => return Err(format!("instance definition {}: {e}", p.definition)),
+                }
+            };
+            if !compiled.report.dropped.is_empty() {
+                losses.push(format!(
+                    "instance definition {}: collision compiler dropped {} negligible polygons",
+                    p.definition,
+                    compiled.report.dropped.len()
+                ));
+            }
+            if compiled.bsp.surfaces.len() >= 0x2000 {
+                return Err(format!(
+                    "instance definition {}: {} surfaces exceed the 8191 Havok instance key limit",
+                    p.definition,
+                    compiled.bsp.surfaces.len()
+                ));
+            }
+            let (centre, half) = collision_build::coll::bsp_box(&compiled.bsp);
+            let radius = half.iter().map(|x| x * x).sum::<f32>().sqrt().max(0.001);
+            out.definitions.push(Definition {
+                checksum: 0,
+                centre,
+                radius,
+                collision: compiled.bsp,
+            });
+            mapped.insert(key, id);
+            id
+        };
+        if out.placements.len() >= 0x1_0000 {
+            return Err("collidable instance placements exceed 65536".into());
+        }
+        let d = &out.definitions[def as usize];
+        let centre = std::array::from_fn(|axis| {
+            p.position[axis]
+                + d.centre[0] * p.basis[0][axis]
+                + d.centre[1] * p.basis[1][axis]
+                + d.centre[2] * p.basis[2][axis]
+        });
+        out.placements.push(Placement {
+            scale: 1.0,
+            basis: p.basis,
+            position: p.position,
+            definition: def,
+            collidable: true,
+            sphere: (centre, d.radius),
+        });
+    }
+    Ok((out, losses))
+}
+
+/// The BSP section index and named collision conversion losses.
+#[derive(Debug)]
+pub struct StructureWritten {
+    pub section: usize,
+    pub losses: Vec<String>,
+}
+
 /// Write a retail-collision structure into an importer's tag set. The caller
 /// supplies one placeholder shader and global material per source material
 /// index. Once the scenario map is assembled, `widen_render_map` moves its
@@ -469,11 +696,8 @@ pub fn write_structure(
     ltmp: map::TagId,
     shaders: &[map::TagId],
     globals: &[u16],
-) -> Result<usize, String> {
+) -> Result<StructureWritten, String> {
     use h1_convert::structure::{self, Mesh, Sound, Structure, Templates, Vertex};
-    if !bsp.instances.is_empty() {
-        return Err("source instance geometry is not written".into());
-    }
     if shaders.len() != globals.len() || shaders.is_empty() {
         return Err("shader and global material tables must be equally sized and nonempty".into());
     }
@@ -491,12 +715,28 @@ pub fn write_structure(
     }) {
         return Err("collision material index outside the placeholder table".into());
     }
+    if bsp
+        .instance_definitions
+        .iter()
+        .flatten()
+        .any(|f| usize::from(f.material_index) >= globals.len())
+    {
+        return Err("instance collision material index outside the placeholder table".into());
+    }
     // The guest needs a part table and accurate cluster bounds, not its own
     // copy of the full mesh. A few source triangles per material preserve
     // those bounds; the complete mesh replaces the twin's render block.
     let mut seen = std::collections::BTreeSet::new();
-    let mut seed = bsp.clone();
-    for soup in &mut seed.materials {
+    let mut seed = Bsp {
+        name: bsp.name.clone(),
+        materials: Vec::new(),
+        collision: None,
+        instances: Vec::new(),
+        instance_definitions: Vec::new(),
+        instance_trees: Vec::new(),
+        losses: Vec::new(),
+    };
+    for soup in &bsp.materials {
         if !seen.insert(soup.material_index) {
             return Err("a material index occurs in more than one soup".into());
         }
@@ -545,7 +785,11 @@ pub fn write_structure(
         selected.push(farthest.0);
         selected.sort_unstable();
         selected.dedup();
-        soup.triangles = selected.into_iter().map(|i| soup.triangles[i]).collect();
+        seed.materials.push(MaterialSoup {
+            material: soup.material.clone(),
+            material_index: soup.material_index,
+            triangles: selected.into_iter().map(|i| soup.triangles[i]).collect(),
+        });
     }
     let wide = wide_render(&seed)?;
     let f32_at = |data: &[u8], at: usize| f32::from_le_bytes(data[at..at + 4].try_into().unwrap());
@@ -599,16 +843,15 @@ pub fn write_structure(
         );
     }
     let compiled = compile_collision(bsp).map_err(|e| e.to_string())?;
+    let mut losses = bsp.losses.clone();
     if !compiled.report.dropped.is_empty() {
-        return Err(format!(
-            "collision compiler dropped {} polygons",
+        losses.push(format!(
+            "structure collision compiler dropped {} negligible polygons",
             compiled.report.dropped.len()
         ));
     }
-    let instances = h1_convert::instances::Instances::<&tags::collision::Bsp> {
-        definitions: Vec::new(),
-        placements: Vec::new(),
-    };
+    let (instances, instance_losses) = instance_physics(bsp)?;
+    losses.extend(instance_losses);
     let mopp = instances
         .level_mopp(&compiled.bsp)
         .map_err(|e| e.to_string())?;
@@ -632,7 +875,7 @@ pub fn write_structure(
     let bounds = sections[0].bounds();
     let sound = Sound::default();
     let visibility = h1_convert::clusters::Visibility::default();
-    Structure {
+    let section = Structure {
         collision: &compiled.bsp,
         collision_materials: shaders.len(),
         sections: &sections,
@@ -648,7 +891,16 @@ pub fn write_structure(
         atmosphere: &[],
     }
     .write(set, sbsp, ltmp)
-    .map_err(|e| e.to_string())
+    .map_err(|e| e.to_string())?;
+    let root = match set.tag_mut(sbsp).map(|t| &mut t.payload) {
+        Some(map::build::TagPayload::Built(root)) => root,
+        _ => return Err("structure writer left no sbsp".into()),
+    };
+    let placements = (0..instances.placements.len()).map(|i| i as u16).collect();
+    instances
+        .write_instances(root, map::TagId::NULL, &[placements])
+        .map_err(|e| e.to_string())?;
+    Ok(StructureWritten { section, losses })
 }
 
 /// Widen an assembled map's seed sections, retaining retail collision.
@@ -669,8 +921,8 @@ pub fn widen_render_map_with_geometry<R: std::io::Read + std::io::Seek>(
     use std::io::Cursor;
 
     let mut twin = widen_render_map(map)?;
-    if twin.structures.len() != bsps.len() || twin.structures.iter().any(|s| s.sections != 1) {
-        return Err("one source BSP per single-section structure is required".into());
+    if twin.structures.len() != bsps.len() {
+        return Err("one source BSP per structure is required".into());
     }
     let mut widened =
         map::Map::from_reader(Cursor::new(twin.bytes.clone())).map_err(|e| e.to_string())?;
@@ -705,8 +957,9 @@ pub fn widen_render_map_with_geometry<R: std::io::Read + std::io::Seek>(
             .bytes
             .get(start..end)
             .ok_or("twin render range out of bounds")?;
-        let old = level_geo::wgeo::decode_render(old, &root.limits).map_err(|e| e.to_string())?;
-        if old.len() != 1
+        let mut old =
+            level_geo::wgeo::decode_render(old, &root.limits).map_err(|e| e.to_string())?;
+        if old.is_empty()
             || old[0]
                 .parts
                 .iter()
@@ -720,7 +973,15 @@ pub fn widen_render_map_with_geometry<R: std::io::Read + std::io::Seek>(
         root.limits.section_vertices = root.limits.section_vertices.max(section.vertex_count);
         root.limits.section_indices = root.limits.section_indices.max(count);
         root.limits.section_parts = 256;
-        let block = wide_render_block(bsp, &root.limits)?;
+        if section.parts.len() > 256 {
+            return Err("wide section exceeds 256 parts".into());
+        }
+        old[0] = section;
+        let block = level_geo::wgeo::encode_render(&old);
+        if block.len() > level_geo::store::MAX_RENDER_BLOCK as usize {
+            return Err("render block exceeds the host read budget".into());
+        }
+        level_geo::wgeo::decode_render(&block, &root.limits).map_err(|e| e.to_string())?;
         root.render.size = u32::try_from(block.len()).map_err(|_| "render block past 4 GiB")?;
         root.render.offset = 0;
         replacements.push((id, slot, root, block, vertices, count));
