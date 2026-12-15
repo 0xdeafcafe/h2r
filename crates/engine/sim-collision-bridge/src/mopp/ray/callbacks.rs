@@ -668,7 +668,7 @@ pub fn list_element(g: &impl Memory, this: u32, key: u32, off: u32) -> Result<u3
 
 /// `0x00184000`: whether breakable surface `index` of instance `instance`
 /// (`-1` the structure) is intact.
-fn breakable_intact(g: &impl Memory, index: u32, instance: u32) -> Result<bool, Bail> {
+pub(crate) fn breakable_intact(g: &impl Memory, index: u32, instance: u32) -> Result<bool, Bail> {
     if index == u32::MAX {
         return Ok(true);
     }
