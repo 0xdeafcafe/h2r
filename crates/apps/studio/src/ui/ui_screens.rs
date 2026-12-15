@@ -73,6 +73,8 @@ struct Cx<'a> {
     at: Option<Browse>,
     /// A filter is typed: every folder with a match opens.
     open: bool,
+    /// Our screens with unsaved edits: their rows are marked.
+    dirty: Vec<String>,
     actions: &'a mut Vec<Action>,
 }
 
@@ -102,6 +104,7 @@ pub fn tree(
         pick: app.ui_screens.pick.clone(),
         at: app.ui_screens.gallery.at.clone(),
         open: !filter.is_empty(),
+        dirty: app.ui_screens.edit.dirty_screens(),
         actions,
     };
 
@@ -200,7 +203,13 @@ fn ours_row(ui: &Ui, item: &Item, cx: &mut Cx<'_>) {
         .unwrap_or(&[]);
     let picked = matches!(&cx.pick, Some(Pick::Native { screen: s, .. }) if s == screen);
     let flags = if cx.open || picked { dear_imgui_rs::TreeNodeFlags::DEFAULT_OPEN } else { dear_imgui_rs::TreeNodeFlags::empty() };
-    let node = crate::theme::tree_node(ui, &format!("ui-{screen}"), &format!("{}  {}", icon::LAYERS, item.label), flags);
+    // A screen with unsaved edits is marked, whichever is shown.
+    let edited = cx.dirty.iter().any(|d| d == screen);
+    let label = format!("{}  {}{}", icon::LAYERS, if edited { "* " } else { "" }, item.label);
+    let node = crate::theme::tree_node(ui, &format!("ui-{screen}"), &label, flags);
+    if edited {
+        ui.set_item_tooltip(format!("{screen}.yaml has unsaved edits"));
+    }
     let Some(_node) = node else { return };
     for state in states {
         let this = Pick::Native {

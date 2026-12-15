@@ -663,3 +663,20 @@ fn a_refused_save_keeps_its_edits_and_its_screen() {
     assert_eq!(app.ui_screens.edit.last_error, None, "the refusal was the other screen's");
     assert!(app.tool_dirty(ToolKind::UiScreens));
 }
+
+/// The tab's unsaved mark is every screen's edits, so its title names the
+/// edited screen when another is shown (finding 20).
+#[test]
+fn the_tab_names_the_edited_screen_when_another_shows() {
+    use crate::app::Doc;
+    let t = Temp::new("tab-title");
+    let mut app = app(&t);
+    edit(&mut app, EditAction::SetText { id: "title".into(), text: "Example One".into() }).unwrap();
+    let edited = app.doc_title(Doc::Ui);
+    assert!(!edited.contains("changed"), "the edited screen is the one shown: {edited}");
+    show(&mut app, "account");
+    let title = app.doc_title(Doc::Ui);
+    assert!(title.starts_with("account / "), "{title}");
+    assert!(title.ends_with(&format!(" · {SCREEN} changed")), "{title}");
+    assert!(app.doc_dirty(Doc::Ui));
+}
