@@ -12,7 +12,7 @@
 //!
 //! | Step | Entry | Puts |
 //! |---|---|---|
-//! | bitmaps | `h3_assets::store::to_store`, each `bitm` of the map | `halo3\<path>.bitm` |
+//! | bitmaps | `h3_assets::store::read_bitmap` and `ReadBitmap::convert` (one worker per core), each `bitm` of the map | `halo3\<path>.bitm` |
 //! | sounds | every sound, loop and environment through `h3_assets::sounds` | `snd!`, `lsnd` and `snde` keys under `halo3` |
 //! | structure | `h3_convert::structure::convert` and `to_store`, each structure BSP | `halo3\<bsp path>.sbsp` and `.ltmp` |
 //! | lightmaps | [`lightmaps`]: each structure BSP's lighting through `h3_convert::lighting::convert`; run for every map after the tags, on up to [`MAX_WORKERS`] threads ([`finish_deferred`]) | `<data>/lightmaps/<stem>-bsp<N>/<state hash>.h2lm` |
@@ -32,6 +32,7 @@
 //! recorded, since the level reaches those tags. So is each placement or field the scenario
 //! conversion leaves out, under its Halo 3 tag's key (docs/games/h3/scenario.md).
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use crate::DiscRef;
 use hostfs::PathExt;
@@ -45,7 +46,7 @@ use anyhow::{Context, Result, anyhow};
 use h1_objects::base::stored_materials as halo2_globals;
 use h1_store::key::Game;
 use h1_store::{Built, LevelKind, Outcome, Source, SourceKind, Store};
-use h3_assets::store::{Ctx, Sink};
+use h3_assets::store::{Ctx, ReadBitmap, Sink};
 use h3_convert::scenario::{BspRef, apply_zone_skies};
 use h3_convert::structure;
 use h3_map::bitmap::Pages;
@@ -649,6 +650,9 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
 /// The most threads that build lightmaps and texture packs at once: each
 /// holds a map set and a structure's worth of lighting in memory.
 pub(crate) const MAX_WORKERS: usize = if cfg!(target_arch = "wasm32") { 1 } else { 4 };
+/// The most sounds read ahead of the one the store takes next: each holds
+/// its compressed samples and then its converted ones (a few MB at most).
+const SOUNDS_AHEAD: usize = 64;
 /// The shared default bitmaps' folder: the same tags in every map, read
 /// from the shared maps.
 const DEFAULT_BITMAPS: &str = "shaders\\default_bitmaps\\";
@@ -1628,7 +1632,9 @@ fn say_losses<'a>(root: &Path, reports: impl Iterator<Item = &'a MapReport>, ver
     }
 }
 
-/// Every `bitm` of the map, through `h3_assets::store::to_store`; one met
+/// Every `bitm` of the map: read from the map on this thread
+/// (`h3_assets::store::read_bitmap`), converted on up to one worker per core
+/// (`ReadBitmap::convert`), put in tag order. One met
 /// in an earlier import of this disc is put from the bitmap memo
 /// (`receipts`, keyed by [`bitmap_fingerprint`] under `disc`).
 #[allow(clippy::too_many_arguments)]
@@ -1650,72 +1656,125 @@ fn bitmaps<R: std::io::Read + std::io::Seek>(
         report.errors.push((bitmap_key("arrays"), format!("finding the arrays' readers: {e}")));
         Default::default()
     });
-    let mut pages = Pages::default();
+    // Each bitmap's fate is settled before any is put: no name repeats in a
+    // map, and a receipt serves only its own fingerprint.
+    let plan: Vec<Planned> = ids
+        .into_iter()
+        .map(|id| {
+            let name = set.main.tag_name(id).unwrap_or("?").to_owned();
+            // A shared default bitmap met again in this import is the same
+            // tag in the same shared map: counted as reused, not decoded.
+            let shared_default = name.to_ascii_lowercase().starts_with(DEFAULT_BITMAPS);
+            let met = if shared_default { memo.get(&name).cloned() } else { None };
+            // A bitmap an earlier import of this disc converted is put from
+            // its receipt, not decoded (h3_store_memo).
+            let fp = disc.map(|d| bitmap_fingerprint(d, &source.stem, &name));
+            let served = fp.is_some_and(|fp| receipts.serves(&fp).is_some());
+            Planned { id, name, shared_default, met, fp, served }
+        })
+        .collect();
+    // The map is read on this thread, in tag order, so the pages kept
+    // between images are those of a serial run; workers untile and convert
+    // ([`h3_assets::store::ReadBitmap::convert`]); this thread puts each
+    // in tag order, so the store's choices are those of a serial run.
+    let set = RefCell::new(set);
+    let pages = RefCell::new(Pages::default());
+    let read = |id| {
+        let (mut set, mut pages) = (set.borrow_mut(), pages.borrow_mut());
+        catch_unwind(AssertUnwindSafe(|| h3_assets::store::read_bitmap(&mut **set, &play, &zone, &mut *pages, id)))
+    };
+    let convert = |read: std::thread::Result<h3_assets::Result<ReadBitmap>>| {
+        read.and_then(|r| catch_unwind(AssertUnwindSafe(|| r.and_then(ReadBitmap::convert))))
+    };
+    let reads = plan.into_iter().map(|p| {
+        let read = (p.met.is_none() && !p.served).then(|| read(p.id));
+        (p, read)
+    });
     let mut sink = StoreSink { store, source, variants };
-    for id in ids {
-        let name = set.main.tag_name(id).unwrap_or("?").to_owned();
-        // A shared default bitmap met again in this import is the same
-        // tag in the same shared map: counted as reused, not decoded.
-        let shared_default = name.to_ascii_lowercase().starts_with(DEFAULT_BITMAPS);
-        if shared_default && let Some(met) = memo.get(&name) {
-            match met {
-                None => report.bitmaps.reused += 1,
-                Some(why) => report.bitmaps_left.push((bitmap_key(&name), why.clone())),
-            }
-            continue;
-        }
-        // A bitmap an earlier import of this disc converted is put from
-        // its receipt, not decoded (h3_store_memo).
-        let fp = disc.map(|d| bitmap_fingerprint(d, &source.stem, &name));
-        if let Some(fp) = fp
-            && let Some(receipt) = receipts.serves(&fp)
-            && let Ok(Some((outcome, again))) = receipt.reuse(&mut sink, &bitmap_key(&name))
-        {
-            if shared_default && matches!(outcome, Outcome::New | Outcome::Reused { variant: None }) {
-                memo.insert(name.clone(), None);
-            }
-            report.bitmaps.add(&outcome);
-            if let Some(again) = again {
-                receipts.extend(vec![(fp, again)]);
-            }
-            continue;
-        }
-        let mut recorded = Recorded { inner: &mut sink, receipts: Vec::new() };
-        let mut ctx = Ctx { sink: &mut recorded, set: &mut *set, play: &play, zone: &zone, pages: &mut pages };
-        let done = catch_unwind(AssertUnwindSafe(|| h3_assets::store::to_store(&mut ctx, id)));
-        let put = std::mem::take(&mut recorded.receipts);
-        match done {
-            Ok(Ok(stored)) => {
-                if shared_default && matches!(stored.outcome, Outcome::New | Outcome::Reused { variant: None }) {
-                    memo.insert(name.clone(), None);
+    let Ok(()) = h1_import::workers::ordered(
+        reads,
+        usize::MAX,
+        |(p, read)| (p, read.map(convert)),
+        |(p, converted)| {
+            if let Some(met) = p.met {
+                match met {
+                    None => report.bitmaps.reused += 1,
+                    Some(why) => report.bitmaps_left.push((bitmap_key(&p.name), why)),
                 }
-                // One tag put, under the bitmap's key: its receipt.
-                if let Some(fp) = fp
-                    && stored.outcome != Outcome::DiscWins
-                    && put.len() == 1
-                    && put[0].key == stored.key
-                    && receipts.has_room(0)
-                {
-                    receipts.extend(put.into_iter().map(|r| (fp, r)).collect());
+                return Ok::<_, std::convert::Infallible>(());
+            }
+            if p.served
+                && let Some(fp) = p.fp
+                && let Some(receipt) = receipts.serves(&fp)
+                && let Ok(Some((outcome, again))) = receipt.reuse(&mut sink, &bitmap_key(&p.name))
+            {
+                if p.shared_default && matches!(outcome, Outcome::New | Outcome::Reused { variant: None }) {
+                    memo.insert(p.name.clone(), None);
                 }
-                report.bitmaps.add(&stored.outcome)
-            }
-            Ok(Err(h3_assets::Error::H3(h3_map::Error::NoData(why)))) => {
-                let why = format!("no pixels in the map ({why})");
-                if shared_default {
-                    memo.insert(name.clone(), Some(why.clone()));
+                report.bitmaps.add(&outcome);
+                if let Some(again) = again {
+                    receipts.extend(vec![(fp, again)]);
                 }
-                report.bitmaps_left.push((bitmap_key(&name), why))
+                return Ok(());
             }
-            Ok(Err(e @ h3_assets::Error::Array(_))) => {
-                let reader = readers.get(&name.to_ascii_lowercase()).copied().unwrap_or("no reader: no output of the import draws it");
-                report.bitmaps_left.push((bitmap_key(&name), format!("{e}; {reader}")));
+            // Not read ahead (its receipt was expected to serve): read and
+            // convert it here.
+            let converted = converted.unwrap_or_else(|| convert(read(p.id)));
+            let mut recorded = Recorded { inner: &mut sink, receipts: Vec::new() };
+            let done = converted.and_then(|c| catch_unwind(AssertUnwindSafe(|| {
+                let c = c?;
+                let outcome = recorded.put(&c.built)?;
+                Ok::<_, h3_assets::Error>(h3_assets::store::Stored { key: c.built.tag.key.clone(), outcome, images: c.images })
+            })));
+            let put = std::mem::take(&mut recorded.receipts);
+            let name = p.name;
+            match done {
+                Ok(Ok(stored)) => {
+                    if p.shared_default && matches!(stored.outcome, Outcome::New | Outcome::Reused { variant: None }) {
+                        memo.insert(name.clone(), None);
+                    }
+                    // One tag put, under the bitmap's key: its receipt.
+                    if let Some(fp) = p.fp
+                        && stored.outcome != Outcome::DiscWins
+                        && put.len() == 1
+                        && put[0].key == stored.key
+                        && receipts.has_room(0)
+                    {
+                        receipts.extend(put.into_iter().map(|r| (fp, r)).collect());
+                    }
+                    report.bitmaps.add(&stored.outcome)
+                }
+                Ok(Err(h3_assets::Error::H3(h3_map::Error::NoData(why)))) => {
+                    let why = format!("no pixels in the map ({why})");
+                    if p.shared_default {
+                        memo.insert(name.clone(), Some(why.clone()));
+                    }
+                    report.bitmaps_left.push((bitmap_key(&name), why))
+                }
+                Ok(Err(e @ h3_assets::Error::Array(_))) => {
+                    let reader = readers.get(&name.to_ascii_lowercase()).copied().unwrap_or("no reader: no output of the import draws it");
+                    report.bitmaps_left.push((bitmap_key(&name), format!("{e}; {reader}")));
+                }
+                Ok(Err(e)) => report.errors.push((bitmap_key(&name), e.to_string())),
+                Err(_) => report.errors.push((bitmap_key(&name), "the conversion panicked".into())),
             }
-            Ok(Err(e)) => report.errors.push((bitmap_key(&name), e.to_string())),
-            Err(_) => report.errors.push((bitmap_key(&name), "the conversion panicked".into())),
-        }
-    }
+            Ok(())
+        },
+    );
     Ok(())
+}
+
+/// A bitmap of [`bitmaps`] and what is known of it before it is read.
+struct Planned {
+    id: h3_map::TagId,
+    name: String,
+    shared_default: bool,
+    /// A shared default bitmap met earlier in the import: `None` put,
+    /// `Some` why it was not.
+    met: Option<Option<String>>,
+    fp: Option<h1_store::InputsHash>,
+    /// The bitmap memo has its receipt.
+    served: bool,
 }
 
 /// A [`Sink`] that keeps a [`Receipt`] of each tag it puts through `inner`.
@@ -1862,7 +1921,9 @@ fn sounds<R: std::io::Read + std::io::Seek>(
     }
 
     // The iterator owns access to the map and its page cache. Only the
-    // four in-flight jobs carry samples. No worker ever writes the store.
+    // jobs in flight carry samples: one worker per core, up to
+    // [`SOUNDS_AHEAD`] read ahead so a long sound at the head of the queue
+    // leaves the other workers busy. No worker ever writes the store.
     let reads = plan.into_iter().map(|(key, job)| {
         let read = job.map(|id| attempt(|| SoundSource::read(set, &zone, &play, &gestalt, id)));
         (key, read)
@@ -1872,9 +1933,10 @@ fn sounds<R: std::io::Read + std::io::Seek>(
         Cached(SoundSource),
     }
     let mut additions = Vec::new();
-    h1_import::workers::ordered(
+    h1_import::workers::ordered_ahead(
         reads,
-        4,
+        usize::MAX,
+        SOUNDS_AHEAD,
         |(key, job)| {
             let converted = job.map(|read| read.and_then(|s| attempt(|| {
                 // The sounds' own output version, not CONVERTER: the memo

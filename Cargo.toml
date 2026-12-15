@@ -249,3 +249,6 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.sha2]
 opt-level = 3
+# The XMA decoder: a Halo 3 import decodes every sound through it.
+[profile.dev.package.xma]
+opt-level = 3

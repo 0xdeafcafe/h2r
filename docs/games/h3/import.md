@@ -432,7 +432,7 @@ Per map, `import.log` has `string lists N (R English rows)`, then each vehicle p
 
 | Step | How |
 |---|---|
-| tag store | maps commit in order. Bounded sound workers convert samples and the importer writes the results in source order |
+| tag store | maps commit in order. One sound worker per core converts samples, up to 64 sounds read ahead (`SOUNDS_AHEAD`, `h1_import::workers::ordered_ahead`) so a long sound does not idle the others, and the importer writes the results in source order |
 | vacant animation groups | The [graph reader](animation.md#the-graph) accepts matching members from the disc index for a wholly stripped graph. Missing or conflicting copies remain errors. |
 | missing model geometry | The disc index keeps [buffer records](objects.md#render-models) for vacant model slots and explicitly empty geometry segments. Workers share the requested page slices and read each matching layout once. |
 | placed objects, skies and library | Up to four workers share the resource index and cached pages. The same queue as Halo 1 commits results in source order, with placements first. When a shared model needs a different collision layout, the writer rebuilds that chain with its own tag keys. |
@@ -440,6 +440,7 @@ Per map, `import.log` has `string lists N (R English rows)`, then each vehicle p
 | consecutive texture packs | `textures::BspPacks` moves decoded mip buffers between successive structures of one map when bitmap path, frame index and layout match. Each structure has its own checksum, material list and diagnostics. Failed reads are retried |
 | lightmap bundles and texture packs | alongside shared character and glyph export, one job per map on up to 4 threads (`h3_store_import::run_jobs`): each job opens the map's set again and writes only its own files under `<data>/lightmaps` and `<data>/materials`; the maps share only the table of written packs a pack of the same maps clones ("Texture pack copies"); their errors are recorded in the store afterwards, in map order |
 | shared campaign characters | The cast index selects a source for each role by tag path. Shared diagnostics appear under `shared-<source>` and count towards the error total without adding a level or changing a requested map’s counts. A source exported in this pass reuses its own bitmap writes and successful sound keys. Its bitmap and sound errors are retained under both scopes and counted once when the source map is requested. A cached selection that omits that map still reports the shared errors. Skipped, incomplete and unselected sources read their own resources. The timing summary counts the cast step separately. A source exported with no error under this converter, from a map of the same SHA-256 for the same roles, is not exported again (`<store>/halo3/cast`, `CastReceipts`, written after the store commits; `--force` exports it again). |
+| bitmaps | the import thread reads each tag and inflates its pages in tag order (`h3_assets::store::read_bitmap`); one worker per core untiles and converts (`ReadBitmap::convert`); the import thread puts each in tag order, so pages kept, variants and outcomes are those of a serial run |
 | particle gradients | a `prt3` palette gradient is read once per map set (`MapSet::sprites`, `h3_convert::particles::palette_texels`): its bitmap sits on a page of up to 60 MB, and a level's weapons, vehicles and effects name the same few gradients again and again |
 | sounds and bitmaps met before | served by the [sound and bitmap memos](#sound-and-bitmap-memos), not decoded |
 | shared default bitmaps | a bitmap under `shaders\default_bitmaps\` met again in the import is the same tag in the same shared map: it is counted as reused, or as left out again, and is not decoded (`Run::memo`) |
@@ -530,7 +531,7 @@ Steps per map, each put under `halo3\` into the Halo 3 store (`Store::open_game(
 
 | # | Step | Code, page |
 |---|---|---|
-| 1 | every `bitm` | `h3_assets::store::to_store` ([bitmaps.md](bitmaps.md)) |
+| 1 | every `bitm` | `h3_assets::store::read_bitmap` on the import thread, `ReadBitmap::convert` on one worker per core, put in tag order ([bitmaps.md](bitmaps.md)) |
 | 2 | background sounds and sound environments the acoustics palettes name, with their sounds | [sound.md](sound.md) |
 | 3 | every structure BSP: an `sbsp` and an `ltmp` | `h3_convert::structure::convert`, `to_store` ([geometry.md](geometry.md)) |
 | 4 | each BSP's lightmap bundle to `<data>/lightmaps/<map>-bsp<N>/` | `h3_convert::lighting::convert` ([lighting.md](lighting.md), "The bundle") |
