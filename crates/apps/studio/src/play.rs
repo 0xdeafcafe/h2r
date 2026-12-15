@@ -1538,7 +1538,9 @@ impl Play {
         self.rest_tried = None;
         self.rest_due = None;
         app.pairing.restarts = 0;
-        let why = app.pairing.start_failure.take().or_else(|| app.pairing.exited.take().map(|e| e.why));
+        // Try again on a stalled retry keeps that retry's reason, with a
+        // fresh clock.
+        let why = app.pairing.start_failure.take().or_else(|| app.pairing.exited.take().map(|e| e.why)).or_else(|| self.retrying.take().map(|(why, _)| why));
         app.pairing.exited = None;
         self.retrying = why.map(|why| (why, Instant::now()));
     }

@@ -17,6 +17,8 @@ team=
 keys=
 halo1=
 halo3=
+custom=
+customdata=
 case "$target" in
   ios|iphone|ipad)
     if [ "$target" != ios ]; then family=$target; fi
@@ -37,9 +39,9 @@ case "$action" in
     allowed=
     if [ "$action" = install ]; then allowed=$selector; fi
     case "$target" in
-      ios|tvos) allowed="$allowed iso mappack halo1 halo3 maps module team" ;;
-      xbox) allowed="$allowed iso mappack halo1 halo3 maps module keys" ;;
-      quest) allowed="$allowed iso mappack halo1 halo3 maps" ;;
+      ios|tvos) allowed="$allowed iso mappack halo1 halo3 custom customdata maps module team" ;;
+      xbox) allowed="$allowed iso mappack halo1 halo3 custom customdata maps module keys" ;;
+      quest) allowed="$allowed iso mappack halo1 halo3 custom customdata maps" ;;
     esac
     h2_args "$allowed" "$@"
     if [ -n "$team" ]; then
@@ -55,7 +57,7 @@ case "$action" in
       h2_build_args
       if [ "$maps" != all ]; then
         for arg in "$@"; do
-          case "$arg" in halo1=*|halo3=*|mappack=*) h2_die "extra discs require maps=all" ;; esac
+          case "$arg" in halo1=*|halo3=*|mappack=*|custom=*) h2_die "extra discs and custom maps require maps=all" ;; esac
         done
         mappack=
       else
@@ -63,6 +65,7 @@ case "$action" in
         if [ -n "$mappack" ]; then build_args+=(--mappack "$mappack"); fi
         if [ -n "$halo1" ]; then build_args+=(--halo1 "$halo1"); fi
         if [ -n "$halo3" ]; then build_args+=(--halo3 "$halo3"); fi
+        if [ -n "$custom" ]; then build_args+=(--custom-data "$customdata" --custom "$custom"); fi
       fi
       h2_iso
     fi ;;
@@ -84,7 +87,7 @@ case "$action" in
   data)
     case "$target" in
       quest) h2_args "device" "$@" ;;
-      ios|tvos) h2_args "device iso mappack halo1 halo3" "$@"; h2_iso; h2_mappack ;;
+      ios|tvos) h2_args "device iso mappack halo1 halo3 custom customdata" "$@"; h2_iso; h2_mappack ;;
       *) h2_die "data requires an Apple or standalone Quest target" ;;
     esac ;;
   *) h2_die "unknown device action $action" ;;
@@ -95,6 +98,17 @@ for disc in "$halo1" "$halo3"; do
     [[ "$disc" = /* && -f "$disc" ]] || h2_die "halo1 and halo3 require absolute paths to ISO files"
   fi
 done
+# Custom maps: package names under <customdata>/maps, made or imported in
+# Studio (ship/platform/pack-content.sh carries them).
+if [ -n "$custom" ]; then
+  [[ "$custom" =~ ^[A-Za-z0-9_-]{1,64}(,[A-Za-z0-9_-]{1,64})*$ ]] ||
+    h2_die "custom takes map package names (letters, digits, _ and -) separated by commas"
+  [[ ",$custom," != *,cache,* ]] || h2_die "cache is not a custom map"
+  [[ "$customdata" = /* && -d "$customdata/maps" ]] ||
+    h2_die "custom needs customdata=, the absolute data root whose maps folder holds them"
+elif [ -n "$customdata" ]; then
+  h2_die "customdata only goes with custom="
+fi
 
 if [ "$target" = xbox ]; then
   if [ "$action" != build ]; then
@@ -188,7 +202,7 @@ if [ "$action" = reload ]; then
 fi
 if [ "$action" = data ]; then
   id=$(h2_bundle_id "$dir" "$bundle")
-  exec ship/platform/apple/data.sh "$target" "$device" "$id" "$iso" "$mappack" "$halo1" "$halo3"
+  exec ship/platform/apple/data.sh "$target" "$device" "$id" "$iso" "$mappack" "$halo1" "$halo3" "$customdata" "$custom"
 fi
 if [ "$action" = debug ] || [ "$action" = run ]; then
   id=$(h2_bundle_id "$dir" "$bundle")

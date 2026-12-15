@@ -215,14 +215,54 @@ fn a_hidden_page_reads_nothing_and_a_shown_one_keeps_one_read_in_flight() {
 
     // Shown with nothing in flight: one read goes to the session's worker.
     live.want(Which::Session);
-    live.pump(Some((1, nowhere.clone())), t0 + EVERY * 3);
+    live.pump(Some((1, nowhere)), t0 + EVERY * 3);
     assert!(live.gate(Which::Session).in_flight() && live.worker.is_some());
+}
 
-    // Held: Objects asks for nothing more.
+/// Hold pauses the Objects page's background refresh, but a selection, a
+/// filter or a page asked for is read once, as is a page with nothing read
+/// yet: no "Reading the object" waits on a read that never starts.
+#[test]
+fn hold_pauses_the_clock_but_lets_an_asked_read_through() {
+    let nowhere = Endpoint::Unix(std::env::temp_dir().join(format!("h2e-live-hold-{}.sock", std::process::id())));
+    let t0 = Instant::now();
+    let objects = Which::Objects.index();
     let mut held = Live { hold: true, ..Live::default() };
-    held.want(Which::Objects);
-    held.pump(Some((1, nowhere)), t0);
-    assert!(held.gate(Which::Objects).asked.is_none());
+    let pump = |live: &mut Live, at: Instant| {
+        live.want(Which::Objects);
+        live.pump(Some((1, nowhere.clone())), at);
+    };
+    // Nothing read yet: the first read goes even held.
+    pump(&mut held, t0);
+    assert_eq!(held.gate(Which::Objects).asked, Some(t0), "a held page with nothing shown is read once");
+    held.gates[objects].in_flight = None;
+
+    // Due by the clock: held, nothing more.
+    pump(&mut held, t0 + EVERY * 3);
+    assert_eq!(held.gate(Which::Objects).asked, Some(t0), "the background refresh is paused");
+
+    // Each explicit change is read once, through Hold.
+    let mut at = t0 + EVERY * 3;
+    for (what, change) in [
+        ("select", (|l: &mut Live| l.select(Some("weapon.e0000002".into()))) as fn(&mut Live)),
+        ("filter", |l: &mut Live| l.set_filter("weapon")),
+        ("page", |l: &mut Live| l.set_offset(PAGE)),
+    ] {
+        at += EVERY;
+        change(&mut held);
+        assert!(held.gate(Which::Objects).dirty, "{what}");
+        pump(&mut held, at);
+        assert_eq!(held.gate(Which::Objects).asked, Some(at), "{what} is read while held");
+        assert!(!held.gate(Which::Objects).dirty, "{what}");
+        held.gates[objects].in_flight = None;
+        pump(&mut held, at + EVERY * 3);
+        assert_eq!(held.gate(Which::Objects).asked, Some(at), "{what}: once, then held again");
+    }
+
+    // Released: the clock reads again.
+    held.hold = false;
+    pump(&mut held, at + EVERY * 5);
+    assert_eq!(held.gate(Which::Objects).asked, Some(at + EVERY * 5));
 }
 
 #[test]

@@ -254,6 +254,39 @@ fn select_and_scrub_share_the_editors_state() {
     assert_eq!(v["open"], Value::Null);
 }
 
+/// The World gizmo's drag is the shared camera keys' (`viewport::camera_keys`):
+/// however many frames it moves, one undo step, written when it ends.
+#[test]
+fn the_shared_camera_keys_drag_is_one_undo_step_of_the_track() {
+    use crate::app::camera_keys::CameraKeys;
+    use crate::viewport::camera_track::TrackKey;
+    use crate::viewport::cinematics::matrix;
+    let (_t, mut app, mut api) = setup("ct-keys");
+    call(
+        &mut api,
+        &mut app,
+        m::CAMERA_TRACK_SELECT,
+        json!({"track": ITEM, "point": 3, "anchor": {"position": [10.0, 0.0, 0.0], "yaw": 0.0}}),
+    );
+    let anchor = track::Anchor { position: [10.0, 0.0, 0.0], yaw: 0.0 };
+    let point = track::with(|e| e.track.points[3].clone());
+    let key = TrackKey { anchor, point, index: 3 };
+    for to in [[8.0, 0.0, 2.0], [7.5, 0.0, 2.5]] {
+        key.drag(&mut app, &matrix(to, [0.0; 3]));
+        assert!(key.dragging(&app));
+    }
+    key.end(&mut app);
+    assert!(!key.dragging(&app) && !app.camera_track_in_gesture());
+    let v = call(&mut api, &mut app, m::CAMERA_TRACK_READ, json!({}));
+    assert_eq!(v["points"][3]["position"], json!([-2.5f32, 0.0, 2.5f32]));
+    assert_eq!((v["editor"]["undo"].clone(), v["editor"]["redo"].clone()), (json!(1), json!(0)));
+    // The one step takes the whole drag back.
+    app.camera_track_step(true);
+    let v = call(&mut api, &mut app, m::CAMERA_TRACK_READ, json!({}));
+    assert_eq!(v["points"][3]["position"], json!(key.point.position));
+    assert_eq!((v["editor"]["undo"].clone(), v["editor"]["redo"].clone()), (json!(0), json!(1)));
+}
+
 #[test]
 fn a_map_or_repository_track_is_read_only_here() {
     let (_t, mut app, mut api) = setup("ct-readonly");
@@ -262,4 +295,95 @@ fn a_map_or_repository_track_is_read_only_here() {
     assert_eq!(e.code, code::INVALID_PARAMS);
     let e = api.call(&mut app, m::CAMERA_TRACK_READ, json!({"track": "weap:objects\\x"})).unwrap_err();
     assert!(e.message.contains("not a camera track"), "{e}");
+}
+
+#[test]
+fn a_click_on_another_side_view_handle_selects_it_and_writes_nothing() {
+    use crate::ui::camera_track::{SideView, side_hold, side_press, side_release};
+    let (t, mut app, mut api) = setup("ct-side-click");
+    call(&mut api, &mut app, m::CAMERA_TRACK_SELECT, json!({"track": ITEM, "point": 2}));
+    let written = source(&t, "tags/camera/test.trak.yaml");
+    let points = track::with(|e| e.track.points.clone());
+    let view = SideView::fit(&points, [0.0, 0.0], 400.0);
+    let b = view.to(points[5].position[0], points[5].position[2]);
+    // Point 2 selected, a press on point 5 and a tremble short of a drag.
+    let mut held = side_press(view, &points, [b[0] + 2.0, b[1]]).expect("point 5's handle");
+    side_hold(&mut app, &mut held, [b[0] + 4.5, b[1] + 1.0]);
+    side_release(&mut app, &held);
+    let v = call(&mut api, &mut app, m::CAMERA_TRACK_READ, json!({}));
+    assert_eq!(v["editor"]["selected"], 5);
+    assert_eq!(v["editor"]["undo"], 0, "a click is no edit");
+    assert_eq!(v["points"][2]["position"], json!(points[2].position));
+    assert_eq!(v["points"][5]["position"], json!(points[5].position));
+    assert_eq!(source(&t, "tags/camera/test.trak.yaml"), written, "a click writes nothing");
+    // A drag moves the point pressed, from where the pointer took it, and
+    // nothing else: one undo step.
+    let mut held = side_press(view, &points, [b[0] + 2.0, b[1]]).expect("point 5's handle");
+    side_hold(&mut app, &mut held, [b[0] + 32.0, b[1]]);
+    side_hold(&mut app, &mut held, [b[0] + 32.0, b[1] - 10.0]);
+    side_release(&mut app, &held);
+    let [f, u] = view.offset([b[0] + 30.0, b[1] - 10.0]);
+    let v = call(&mut api, &mut app, m::CAMERA_TRACK_READ, json!({}));
+    let at = &v["points"][5]["position"];
+    assert!((at[0].as_f64().unwrap() - f64::from(f)).abs() < 1e-4, "{at}");
+    assert_eq!(at[1].as_f64().unwrap(), f64::from(points[5].position[1]));
+    assert!((at[2].as_f64().unwrap() - f64::from(u)).abs() < 1e-4, "{at}");
+    for i in (0..9).filter(|&i| i != 5) {
+        assert_eq!(v["points"][i]["position"], json!(points[i].position), "point {i}");
+    }
+    assert_eq!(v["editor"]["undo"], 1);
+    assert_ne!(source(&t, "tags/camera/test.trak.yaml"), written);
+}
+
+#[test]
+fn another_track_opens_with_its_own_live_preview_and_anchor() {
+    let (_t, mut app, mut api) = setup("ct-live");
+    call(
+        &mut api,
+        &mut app,
+        m::CAMERA_TRACK_SELECT,
+        json!({"track": ITEM, "live": "camera\\test", "anchor": {"position": [1.0, 2.0, 3.0], "yaw": 0.5}}),
+    );
+    track::with(|e| e.said = Some("previewed on camera\\test: 0 rows refused".into()));
+    // An edit of a track that is not open previews nothing onto the open one's.
+    call(&mut api, &mut app, m::CAMERA_TRACK_SET, json!({"track": "item:track-test:1", "flip": true}));
+    let v = call(&mut api, &mut app, m::CAMERA_TRACK_SELECT, json!({}));
+    assert_eq!(v["said"], "previewed on camera\\test: 0 rows refused");
+    // Opening the other: no live preview, no anchor, nothing said.
+    let v = call(&mut api, &mut app, m::CAMERA_TRACK_SELECT, json!({"track": "item:track-test:1"}));
+    assert_eq!(v["open"], "item:track-test:1");
+    assert_eq!(v["live"], Value::Null);
+    assert_eq!(v["anchor"], Value::Null);
+    assert_eq!(v["said"], Value::Null);
+    call(&mut api, &mut app, m::CAMERA_TRACK_SET, json!({"flip": true}));
+    let v = call(&mut api, &mut app, m::CAMERA_TRACK_SELECT, json!({}));
+    assert_eq!(v["said"], Value::Null, "no preview without its own live choice");
+    // Back to the first: its choices come back with it.
+    let v = call(&mut api, &mut app, m::CAMERA_TRACK_SELECT, json!({"track": ITEM}));
+    assert_eq!(v["live"], "camera\\test");
+    assert_eq!(v["anchor"]["position"], json!([1.0, 2.0, 3.0]));
+    assert_eq!(v["said"], Value::Null);
+}
+
+#[test]
+fn undo_in_the_edit_menu_takes_the_camera_editors_step_while_its_tab_is_in_front() {
+    let (_t, mut app, mut api) = setup("ct-undo");
+    assert!(app.open_source_asset(ITEM, true));
+    call(&mut api, &mut app, m::CAMERA_TRACK_SELECT, json!({"track": ITEM}));
+    let before = call(&mut api, &mut app, m::CAMERA_TRACK_READ, json!({}))["points"][1]["position"].clone();
+    call(&mut api, &mut app, m::CAMERA_TRACK_SET, json!({"point": {"index": 1, "position": [-0.6, 0.0, 2.1]}}));
+    assert_eq!(app.edit_menu_text(true), "Undo in camera\\test");
+    let v = call(&mut api, &mut app, m::DOC_UNDO, json!({}));
+    assert_eq!(v["done"], true, "{v}");
+    let read = call(&mut api, &mut app, m::CAMERA_TRACK_READ, json!({}));
+    assert_eq!(read["points"][1]["position"], before);
+    assert_eq!((read["editor"]["undo"].clone(), read["editor"]["redo"].clone()), (json!(0), json!(1)));
+    assert_eq!(app.edit_menu_text(false), "Redo in camera\\test");
+    call(&mut api, &mut app, m::DOC_REDO, json!({}));
+    let read = call(&mut api, &mut app, m::CAMERA_TRACK_READ, json!({}));
+    assert_eq!(read["points"][1]["position"], json!([-0.6f32, 0.0, 2.1f32]));
+    // The editor's own button takes the same step.
+    app.camera_track_step(true);
+    let read = call(&mut api, &mut app, m::CAMERA_TRACK_READ, json!({}));
+    assert_eq!(read["points"][1]["position"], before);
 }

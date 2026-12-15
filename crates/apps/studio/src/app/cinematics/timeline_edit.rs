@@ -47,7 +47,8 @@ impl crate::app::App {
         let scripts = self.script_names();
         let is_script = |n: &str| scripts.iter().any(|s| s.eq_ignore_ascii_case(n));
         let script = piece.name.clone();
-        let reread = |s: &str| super::set_piece::read(s, &script, &is_script);
+        let facts = &self.cinematics.facts;
+        let reread = |s: &str| facts.with(&is_script, |l| super::set_piece::read_in(s, &script, l));
         let new = edit::move_call(&source, &piece, span, tick, &reread).map_err(Refusal::Params)?;
         if new == source {
             return Err(Refusal::Params(format!("the call is already at {tick}")));

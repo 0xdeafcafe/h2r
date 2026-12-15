@@ -3,13 +3,16 @@
 //! status screen"): the phase, the map, the attempt, the host and the
 //! reason, the start's steps, one primary action for the phase, **Stop**
 //! and a **More** menu with the other way out, **Copy details**, **Open
-//! log** and **Open crash report**. The log's tail and the crash report's
+//! log** and **Open crash report**, and each file's path to copy. An
+//! open that fails says why beside the actions, with **Copy file path**.
+//! The log's tail and the crash report's
 //! frames fold under **Technical details**. The whole screen is a pane of
 //! the World's own rectangle that scrolls, so nothing falls outside it at
 //! any size. Only the level's own picture ever shows after it: nothing of
 //! an earlier map is held behind it.
 
-use std::path::Path;
+use std::cell::RefCell;
+use std::path::{Path, PathBuf};
 
 use dear_imgui_rs::{ChildFlags, Ui, WindowFlags};
 
@@ -75,8 +78,9 @@ const fn offer(act: Act, label: &'static str, id: &'static str) -> Offer {
 /// start under way has none (Stop is beside it).
 pub(super) fn primary(r: &Recovery, phase: Phase) -> Option<Offer> {
     match (r, phase) {
-        // A retry that started nothing after `rec::SLOW` may be asked again.
-        (Recovery::Retrying { slow: true, .. }, _) => Some(offer(Act::Retry, "Try again", "render-retry")),
+        // A retry that started nothing after `rec::SLOW` (`Phase::Stalled`)
+        // may be asked again.
+        (Recovery::Retrying { slow: true, .. }, _) | (_, Phase::Stalled) => Some(offer(Act::Retry, "Try again", "render-retry")),
         (_, Phase::Reconnecting | Phase::Lost) => Some(offer(Act::Reconnect, "Reconnect now", "world-reconnect")),
         (_, Phase::LoadFailed) => Some(offer(Act::Reload, "Reload level", "world-reload")),
         (_, Phase::Exited) => Some(offer(Act::Retry, "Restart game", "render-retry")),
@@ -98,7 +102,8 @@ pub(super) fn alternatives(phase: Phase, own_game: bool) -> Vec<Offer> {
 /// Why `act` is not offered in `phase`.
 pub(super) fn phase_off(phase: Phase, act: Act) -> Option<&'static str> {
     match (act, phase) {
-        (Act::Retry, Phase::Exited | Phase::RetryDue | Phase::Stopped | Phase::Idle) => None,
+        // A stalled retry runs nothing: asking again is no second game.
+        (Act::Retry, Phase::Exited | Phase::RetryDue | Phase::Stopped | Phase::Idle | Phase::Stalled) => None,
         (Act::Retry, Phase::Reconnecting | Phase::Lost) => Some("The game is still running: reconnect to it"),
         (Act::Retry, Phase::LoadFailed) => Some("The game is still running: reload the level"),
         (Act::Retry, Phase::Starting | Phase::WaitingForMap) => Some("The game is starting"),
@@ -107,7 +112,7 @@ pub(super) fn phase_off(phase: Phase, act: Act) -> Option<&'static str> {
         (Act::Reconnect, _) => Some("There is no link to reconnect"),
         (Act::Reload, Phase::LoadFailed | Phase::Reconnecting | Phase::Lost) => None,
         (Act::Reload, _) => Some("No game of Studio's is up to reload"),
-        (Act::Stop, Phase::Starting | Phase::WaitingForMap | Phase::LoadFailed | Phase::Reconnecting | Phase::Lost | Phase::RetryDue) => None,
+        (Act::Stop, Phase::Starting | Phase::Stalled | Phase::WaitingForMap | Phase::LoadFailed | Phase::Reconnecting | Phase::Lost | Phase::RetryDue) => None,
         (Act::Stop, _) => Some("Nothing is running"),
     }
 }
@@ -269,10 +274,15 @@ fn head(ui: &Ui, s: &Screen<'_>, compact: bool, width: f32) {
         Recovery::None => {}
         Recovery::Starting(st) => starting(ui, st, compact),
         Recovery::Retrying { why: last, elapsed, slow } => {
-            title(ui, theme::TEXT, "Starting the live view again\u{2026}");
+            // Stalled: no game process runs, so this is no start under way.
+            if *slow {
+                title(ui, theme::WARN, "The live view didn't start");
+            } else {
+                title(ui, theme::TEXT, "Starting the live view again\u{2026}");
+            }
             why(ui, &format!("Last attempt: {last}"), compact, width);
             if *slow {
-                ui.text_colored(theme::WARN, format!("Nothing has started after {}.", rec::seconds(*elapsed)));
+                ui.text_colored(theme::WARN, format!("No game has started after {}.", rec::seconds(*elapsed)));
             } else {
                 ui.text_disabled(format!("{} so far", rec::seconds(*elapsed)));
             }
@@ -363,6 +373,23 @@ enum More {
     Copy,
     OpenLog,
     OpenReport,
+    CopyLogPath,
+    CopyReportPath,
+}
+
+/// An **Open log** or **Open crash report** that did not open: the file
+/// and why. The screen says so beside the actions, with **Copy file
+/// path**, while that file is the one it shows; a later open that works,
+/// or **Dismiss**, drops it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct OpenFailed {
+    path: PathBuf,
+    why: String,
+}
+
+thread_local! {
+    /// The screen's last failed open (view state of the screen alone).
+    static OPEN_FAILED: RefCell<Option<OpenFailed>> = const { RefCell::new(None) };
 }
 
 /// The primary action, **Stop** while something runs, and **More**,
@@ -380,11 +407,14 @@ fn actions(ui: &Ui, s: &Screen<'_>) -> Option<Act> {
         .map(|o| MenuItem::new(More::Act(o.act), o.id, icon::PLAY, o.label, "End Studio's game and start the level again").off(offer_off(s, o)).row())
         .collect();
     rows.push(MenuItem::new(More::Copy, "world-recovery-copy-details", icon::COPY, "Copy details", "The phase, the reason, the run, the first failure and the log's last lines").row());
+    // Each file can be opened, and its path copied wherever it cannot.
     if let Some(log) = log {
         rows.push(MenuItem::new(More::OpenLog, "world-recovery-open-log", icon::LOG, "Open log", log.display().to_string()).off(open_off(log)).row());
+        rows.push(MenuItem::new(More::CopyLogPath, "world-recovery-copy-log-path", icon::COPY, "Copy log path", log.display().to_string()).row());
     }
     if let Some(report) = report {
         rows.push(MenuItem::new(More::OpenReport, "world-recovery-open-report", icon::FILE, "Open crash report", report.path.display().to_string()).off(open_off(&report.path)).row());
+        rows.push(MenuItem::new(More::CopyReportPath, "world-recovery-copy-report-path", icon::COPY, "Copy crash report path", report.path.display().to_string()).row());
     }
     action_group(ui, |g| {
         if let Some(o) = primary(s.recovery, s.phase)
@@ -408,17 +438,67 @@ fn actions(ui: &Ui, s: &Screen<'_>) -> Option<Act> {
         }
         Some(More::OpenLog) => {
             if let Some(log) = log {
-                open(log);
+                open_noting(log);
             }
         }
         Some(More::OpenReport) => {
             if let Some(report) = report {
-                open(&report.path);
+                open_noting(&report.path);
+            }
+        }
+        Some(More::CopyLogPath) => {
+            if let Some(log) = log {
+                copy_path(ui, log);
+            }
+        }
+        Some(More::CopyReportPath) => {
+            if let Some(report) = report {
+                copy_path(ui, &report.path);
             }
         }
         None => {}
     }
+    open_failed(ui, &[log, report.map(|r| r.path.as_path())]);
     act
+}
+
+fn copy_path(ui: &Ui, path: &Path) {
+    crate::ui::console::copy_text(ui, &path.display().to_string());
+    crate::ui::toast::push("Copied file path");
+}
+
+/// Open `path`; a failure is kept to show beside the actions, a success
+/// drops the last one.
+fn open_noting(path: &Path) {
+    let failed = open(path).err().map(|why| OpenFailed { path: path.to_path_buf(), why });
+    OPEN_FAILED.with(|f| *f.borrow_mut() = failed);
+}
+
+/// The last failed open, under the actions, while its file is one of
+/// `shown` (the screen's log and crash report): what did not open and why,
+/// **Copy file path** and **Dismiss**.
+fn open_failed(ui: &Ui, shown: &[Option<&Path>]) {
+    let Some(f) = OPEN_FAILED.with(|f| f.borrow().clone()) else {
+        return;
+    };
+    if !shown.iter().flatten().any(|p| *p == f.path.as_path()) {
+        return;
+    }
+    crate::ui::message::line(ui, "world-recovery-open-failed", &open_failed_line(&f.path, &f.why), theme::ERROR);
+    let (copy, dismiss) = action_group(ui, |g| {
+        (g.action_off("Copy file path", "world-recovery-copy-path", None), g.ghost("Dismiss", "world-recovery-open-dismiss"))
+    });
+    if copy {
+        copy_path(ui, &f.path);
+    }
+    if dismiss {
+        OPEN_FAILED.with(|f| *f.borrow_mut() = None);
+    }
+}
+
+/// What the screen says when a file did not open.
+fn open_failed_line(path: &Path, why: &str) -> String {
+    format!("Could not open {}: {why}", path.display())
 }
 
 fn crashed_head(ui: &Ui, c: &Crashed, compact: bool, width: f32) {
@@ -486,8 +566,33 @@ fn open_off(path: &Path) -> Option<&'static str> {
     }
 }
 
-fn open(path: &Path) {
-    let _ = std::process::Command::new("open").arg(path).spawn();
+/// Open `path` with the system's opener and wait for its answer: a file
+/// gone since the menu drew, an opener that does not run or one that
+/// refuses (no app for the file) says why.
+fn open(path: &Path) -> Result<(), String> {
+    if let Some(why) = open_off(path) {
+        return Err(why.to_owned());
+    }
+    let out = std::process::Command::new("open")
+        .arg(path)
+        .output()
+        .map_err(|e| format!("the opener did not run: {e}"))?;
+    opener_answer(out.status.success(), out.status.code(), &String::from_utf8_lossy(&out.stderr))
+}
+
+/// What the opener's exit means: nothing when it succeeded, else its own
+/// first line, else its status.
+fn opener_answer(success: bool, code: Option<i32>, stderr: &str) -> Result<(), String> {
+    if success {
+        return Ok(());
+    }
+    match stderr.lines().map(str::trim).find(|l| !l.is_empty()) {
+        Some(line) => Err(line.to_owned()),
+        None => Err(match code {
+            Some(c) => format!("the opener exited with status {c}"),
+            None => "the opener was stopped by a signal".to_owned(),
+        }),
+    }
 }
 
 #[cfg(test)]
@@ -596,6 +701,63 @@ mod tests {
         assert_eq!(primary(&stalled, Phase::Starting).map(|o| (o.act, o.label)), Some((Act::Retry, "Try again")));
     }
 
+    /// One frame of `s` in a test window over `rect`: what it answered.
+    fn frame(h: &mut crate::headless::Headless, s: &Screen<'_>, rect: [f32; 4]) -> Option<Act> {
+        use dear_imgui_rs::Condition;
+        let mut act = None;
+        h.draw(|ui| {
+            ui.window("World###world-recovery-test")
+                .size([rect[2] + 40.0, rect[3] + 60.0], Condition::Always)
+                .position([0.0, 0.0], Condition::Always)
+                .build(|| act = super::draw(ui, rect, s));
+        })
+        .unwrap();
+        act
+    }
+
+    /// Draws `s` and clicks `id` (move, press, release): what the screen
+    /// answered.
+    fn click(h: &mut crate::headless::Headless, s: &Screen<'_>, rect: [f32; 4], id: &str) -> Option<Act> {
+        frame(h, s, rect);
+        frame(h, s, rect);
+        let (_, at) = h.scene.find(id).unwrap_or_else(|e| panic!("no {id}: {e:?}"));
+        let mut got = None;
+        for down in [false, false, true, false, false] {
+            h.mouse(at, down);
+            got = got.or(frame(h, s, rect));
+        }
+        got
+    }
+
+    /// A retry that spawned no game after `SLOW` is stalled, not a start
+    /// under way: the drawn Try again is enabled and answers Retry, and
+    /// Stop is on to cancel it. A launch check's refusal still holds it.
+    #[test]
+    fn a_stalled_retry_with_no_game_draws_try_again_enabled() {
+        use crate::headless::{Headless, ONE_CONTEXT};
+        let stalled = Recovery::Retrying { why: "ascension did not open".into(), elapsed: rec::SLOW, slow: true };
+        let phase = stalled.phase();
+        assert_eq!(phase, Phase::Stalled);
+        assert_eq!(phase_off(phase, Act::Retry), None);
+        assert_eq!(phase_off(phase, Act::Stop), None);
+        assert_eq!(retry_off(phase, None, None, false), None, "nothing runs, nothing to stop first");
+        assert_eq!(retry_off(phase, Some("busy"), None, false), Some("busy"), "the launch check still counts");
+        // A retry still inside `SLOW` is a start under way: no Try again.
+        let waiting = Recovery::Retrying { why: "x".into(), elapsed: Default::default(), slow: false };
+        assert_eq!(waiting.phase(), Phase::Starting);
+        assert_eq!(primary(&waiting, waiting.phase()), None);
+
+        let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([1000.0, 800.0], 1.0) else { return };
+        let run = Record::default();
+        let rect = [20.0, 30.0, 640.0, 480.0];
+        let on = Screen { recovery: &stalled, phase, run: &run, map: Some("ascension"), retry_off: retry_off(phase, None, None, false), reload_off: None, own_game: false };
+        assert_eq!(click(&mut h, &on, rect, "Try again###render-retry"), Some(Act::Retry), "Try again is drawn enabled");
+        assert!(h.scene.find("Stop###world-stop").is_ok(), "Stop is drawn");
+        let refused = Screen { retry_off: Some("busy"), ..on };
+        assert_eq!(click(&mut h, &refused, rect, "Try again###render-retry"), None, "a refused launch draws it disabled");
+    }
+
     #[test]
     fn retry_is_not_told_to_stop_a_game_whose_link_is_only_reconnecting() {
         let busy = Some("open a scenario first, and wait for the game link and any playtest to finish");
@@ -666,5 +828,23 @@ mod tests {
                 assert!(y0 >= rect[1] && y1 <= rect[1] + ht, "{w}x{ht}: {id} y {y0}..{y1}");
             }
         }
+    }
+
+    #[test]
+    fn a_failed_open_says_why_from_the_openers_answer() {
+        assert_eq!(opener_answer(true, Some(0), ""), Ok(()));
+        assert_eq!(
+            opener_answer(false, Some(1), "\nThe file /tmp/x.ips does not exist.\nmore"),
+            Err("The file /tmp/x.ips does not exist.".into())
+        );
+        assert_eq!(opener_answer(false, Some(1), "  "), Err("the opener exited with status 1".into()));
+        assert_eq!(opener_answer(false, None, ""), Err("the opener was stopped by a signal".into()));
+        // A file gone since the menu drew is refused before the opener runs.
+        let gone = Path::new("/nonexistent/h2-recovery/play-9.log");
+        assert!(open(gone).is_err());
+        assert_eq!(
+            open_failed_line(gone, "The file is gone"),
+            "Could not open /nonexistent/h2-recovery/play-9.log: The file is gone"
+        );
     }
 }

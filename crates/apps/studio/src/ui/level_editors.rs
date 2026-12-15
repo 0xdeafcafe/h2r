@@ -1,12 +1,13 @@
-//! The Map home's Cinematics tool, and the read-only rows a raw Halo 1
-//! map shows in place of a tool.
+//! The Map home's Cinematics page and the dock's Cinematics tool (both
+//! `cinematics::document`), and the read-only rows a raw Halo 1 map shows
+//! in place of a tool.
 
 use dear_imgui_rs::{Ui, WindowFlags};
 
 use super::frame::{Rect, pinned};
 use crate::viewport::Gpu;
 
-use super::{Studio, cinematic_drafts, cinematics, controls};
+use super::{Studio, cinematics, controls};
 use crate::app::{Action, App};
 use crate::theme;
 
@@ -92,22 +93,37 @@ impl Studio {
         let stage = Rect { pos: [x, y], size: [w, stage_h.max(1.0)] };
         let tracks = Rect { pos: [x, y + stage_h + 1.0], size: [w, (h - stage_h - 1.0).max(1.0)] };
         self.viewport_window(ui, app, gpu, stage, actions);
-        let key = self.keys.cinematics.clone();
-        pinned(ui.window(&key), tracks, WindowFlags::empty()).build(|| {
-            self.level_cinematics(ui, app, actions);
-        });
+        self.halo1_camera_tracks(ui, app, tracks);
     }
 
-    pub(super) fn level_cinematics(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
-        if reference_tags(ui, app, "Camera tracks", &[b"trak"]) {
+    /// The dock's Cinematics tool: the same page as the Cinematics body,
+    /// with the game view left to the World panel (one running game, one
+    /// picture of it).
+    pub(super) fn cinematics_tool(&mut self, ui: &Ui, app: &mut App, rect: Rect, actions: &mut Vec<Action>) {
+        if app.halo1_view().is_some() {
+            self.halo1_camera_tracks(ui, app, rect);
             return;
         }
-        if theme::fold(ui, "Drafts", true) {
-            cinematic_drafts::draw(ui, app, actions);
-        }
-        app.sync_cinematics();
-        if let Some(cinematics::GameRequest::Start) = cinematics::draw(ui, app, actions) {
+        let [x, y] = rect.pos;
+        let [w, h] = rect.size;
+        let request = cinematics::document(ui, app, [x, y, w, h], actions, &mut |ui, _app, stage| {
+            let [x, y, w, h] = stage;
+            theme::placed_pane(ui, "##cine-stage", [x, y], [w, h], WindowFlags::NO_SCROLLBAR,
+                dear_imgui_rs::ChildFlags::NONE, || {
+                    ui.text_disabled("The game view is the World panel's.");
+                    theme::settle_cursor(ui);
+                });
+        });
+        if let Some(cinematics::GameRequest::Start) = request {
             self.play.play.request(crate::play::pair::Request::Play);
         }
+    }
+
+    /// Raw Halo 1's camera tracks, read-only, in a pinned window at `rect`.
+    fn halo1_camera_tracks(&self, ui: &Ui, app: &App, rect: Rect) {
+        let key = self.keys.cinematics.clone();
+        pinned(ui.window(&key), rect, WindowFlags::empty()).build(|| {
+            reference_tags(ui, app, "Camera tracks", &[b"trak"]);
+        });
     }
 }

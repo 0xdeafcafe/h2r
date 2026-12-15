@@ -166,8 +166,29 @@ pub enum BlockOp {
     Clear,
 }
 
+/// How many block operations [`TagDoc::block_ops_since`] reaches back.
+const BLOCK_OPS_KEPT: usize = 64;
+
 /// Why **Delete all** is off on a list with no elements.
 pub const ALREADY_EMPTY: &str = "the list has no elements";
+
+/// Why a field of an element the edits made has no file value.
+pub const NEW_ELEMENT: &str = "It is a new element: the loaded file has no value for it.";
+
+/// Where the elements of a block that a block operation changed lay in
+/// the loaded file: per element, in order, its address there, `None` for
+/// one the edits made ([`TagDoc::element_origin`]).
+#[derive(Clone, Debug, PartialEq)]
+struct Origins {
+    /// Bytes per element.
+    size: u32,
+    from: Vec<Option<u32>>,
+}
+
+/// A change of one block's [`Origins`] by a step: the tag and the block's
+/// elements address, and the origins before and after (`None`: the block
+/// has none of its own).
+type OriginEdit = ((TagId, u32), Option<Origins>, Option<Origins>);
 
 /// The tag editor's commands (through [`crate::Action::Tag`]).
 #[derive(Clone, Debug, PartialEq)]
@@ -263,6 +284,9 @@ struct Step {
     tag: Option<TagId>,
     /// The block a block operation changed ([`TagDoc::live_blocks`]).
     blocks: Vec<BlockEdit>,
+    /// The element origins the step changed, in order
+    /// ([`TagDoc::element_origin`]): an undo puts each back.
+    origins: Vec<OriginEdit>,
     /// When the step was made beside every other step of the open map's
     /// tags ([`TagDoc::next_step`]): a tab's undo takes the newest.
     serial: u64,
@@ -400,6 +424,14 @@ pub struct TagDoc {
     pub(super) uses_cache: std::cell::RefCell<(u64, std::sync::Arc<super::tag_api::UsesIndex>)>,
     /// Writes not yet taken by the fan-out ([`Self::take_changes`]).
     changes: Vec<Change>,
+    /// The latest block operations, oldest first, each with the shape
+    /// revision it made ([`Self::block_ops_since`]).
+    block_ops: std::collections::VecDeque<(u64, TagId, u32, BlockOp)>,
+    /// Where the elements of each block a block operation changed lay in
+    /// the loaded file, by tag and the block's elements address now
+    /// ([`Self::element_origin`]). A block with no entry has its file's
+    /// elements where they were.
+    origins: BTreeMap<(TagId, u32), Origins>,
 }
 
 impl Default for TagDoc {
@@ -442,6 +474,8 @@ impl TagDoc {
             homes_cache: Default::default(),
             uses_cache: Default::default(),
             changes: Vec::new(),
+            block_ops: std::collections::VecDeque::new(),
+            origins: BTreeMap::new(),
         }
     }
 
@@ -682,6 +716,7 @@ impl TagDoc {
         self.selected = None;
         self.undo.clear();
         self.redo.clear();
+        self.origins.clear();
         self.sealed = true;
         self.error = None;
         self.rev += 1;
@@ -1034,7 +1069,9 @@ impl TagDoc {
         if matches!(op, BlockOp::Add | BlockOp::Duplicate(_) | BlockOp::Insert(_))
             && n >= self.capacity(tag, pair)
         {
-            return self.grow(tag, pair, layout, op, n, a);
+            self.grow(tag, pair, layout, op, n, a)?;
+            self.note_block_op(tag, pair, op);
+            return Ok(());
         }
         let elem = |i: u32| a + i * size;
         let mut step = Step {
@@ -1115,11 +1152,120 @@ impl TagDoc {
                     .collect(),
             ));
         }
+        step.origins = self.reorigin(tag, a, a, size, n, op);
         self.changed_tag_step(tag, &step);
         self.push_step(tag, step);
         self.sealed = true;
         self.shape_rev += 1;
+        self.note_block_op(tag, pair, op);
         Ok(())
+    }
+
+    /// Move the origins of the block of `n` elements that lay at `from`
+    /// as `op` moves its elements, the block now at `to` (`from` unless it
+    /// grew), and return the change for the step to undo.
+    fn reorigin(
+        &mut self,
+        tag: TagId,
+        from: u32,
+        to: u32,
+        size: u32,
+        n: u32,
+        op: &BlockOp,
+    ) -> Vec<OriginEdit> {
+        let old = self.origins.get(&(tag, from)).cloned();
+        let mut list = match &old {
+            Some(o) => o.from.clone(),
+            None => (0..n).map(|j| self.element_origin(tag, from + j * size).ok()).collect(),
+        };
+        list.resize(n as usize, None);
+        match *op {
+            BlockOp::Add => list.push(None),
+            // The copy is the one after `i`.
+            BlockOp::Duplicate(i) => list.insert((i as usize + 1).min(list.len()), None),
+            BlockOp::Insert(i) => list.insert((i as usize).min(list.len()), None),
+            BlockOp::Remove(i) if (i as usize) < list.len() => {
+                list.remove(i as usize);
+            }
+            BlockOp::Remove(_) => {}
+            BlockOp::Clear => list.clear(),
+        }
+        let new = Origins { size, from: list };
+        if to == from {
+            self.origins.insert((tag, from), new.clone());
+            return vec![((tag, from), old, Some(new))];
+        }
+        self.origins.remove(&(tag, from));
+        let before = self.origins.insert((tag, to), new.clone());
+        vec![((tag, from), old, None), ((tag, to), before, Some(new))]
+    }
+
+    fn set_origins(&mut self, key: (TagId, u32), origins: Option<Origins>) {
+        match origins {
+            Some(o) => self.origins.insert(key, o),
+            None => self.origins.remove(&key),
+        };
+    }
+
+    /// The loaded file's address of the element at `at` of `tag`, as the
+    /// block operations since the load moved it: an element that moved
+    /// up or down its list keeps its own file value for **Reset to file
+    /// value** and the changed mark. `Err` with the reason for an element
+    /// the edits made, which the file has no value for. An element of a
+    /// block no operation changed (and the tag's root) is where it was.
+    pub fn element_origin(&self, tag: TagId, at: u32) -> Result<u32, &'static str> {
+        if let Some((&(_, a), o)) = self.origins.range((tag, 0)..=(tag, at)).next_back()
+            && o.size > 0
+            && (at - a) % o.size == 0
+            && let Some(from) = o.from.get(((at - a) / o.size) as usize)
+        {
+            return from.ok_or(NEW_ELEMENT);
+        }
+        if self.tag(tag).is_some_and(|t| t.bsp.is_none()) && self.is_grown_room(at) {
+            return Err(NEW_ELEMENT);
+        }
+        Ok(at)
+    }
+
+    /// The loaded file's `len` bytes at `offset` into the element at `at`
+    /// of `tag`, wherever that element lay in the file
+    /// ([`Self::element_origin`]). `Ok(None)` when the file has no bytes
+    /// there.
+    pub fn read_origin(
+        &self,
+        tag: TagId,
+        at: u32,
+        offset: u32,
+        len: u32,
+    ) -> Result<Option<&[u8]>, &'static str> {
+        let from = self.element_origin(tag, at)?;
+        Ok(self.read_source(tag, from + offset, len))
+    }
+
+    /// Keep `op` on the block at `pair` in the short journal a view reads to
+    /// keep an element it holds by index ([`Self::block_ops_since`]).
+    fn note_block_op(&mut self, tag: TagId, pair: u32, op: &BlockOp) {
+        if self.block_ops.len() == BLOCK_OPS_KEPT {
+            self.block_ops.pop_front();
+        }
+        self.block_ops.push_back((self.shape_rev, tag, pair, op.clone()));
+    }
+
+    /// The block operations made after shape revision `rev`, oldest first:
+    /// the block's `(count, address)` pair and the operation. A view that
+    /// holds an element by its index (the field panel's selected row,
+    /// `fields::PanelState`) moves it as an insert or a removal moved the
+    /// element. `None` when the journal no longer reaches back to `rev`,
+    /// or an undo, redo or load changed the shape since.
+    pub fn block_ops_since(&self, rev: u64) -> Option<Vec<(TagId, u32, &BlockOp)>> {
+        if rev == self.shape_rev {
+            return Some(Vec::new());
+        }
+        let ops: Vec<_> = self.block_ops.iter().filter(|(made, ..)| *made > rev).collect();
+        // Every revision since `rev` is one of these operations.
+        let whole = ops.len() as u64 == self.shape_rev - rev.min(self.shape_rev)
+            && ops.iter().zip(rev + 1..).all(|((made, ..), want)| *made == want);
+        whole.then(|| ops.into_iter().map(|(_, tag, pair, op)| (*tag, *pair, op)).collect())
     }
 
     /// Whether a running game can be given `op`'s result as a block move:
@@ -1234,6 +1380,7 @@ impl TagDoc {
                     .collect(),
             ));
         }
+        step.origins = self.reorigin(tag, a, at, size, n, op);
         self.changed_tag_step(tag, &step);
         self.push_step(tag, step);
         self.sealed = true;
@@ -1438,6 +1585,9 @@ impl TagDoc {
         for (at, before, _) in step.writes.iter().rev() {
             self.put(*at, before);
         }
+        for (key, before, _) in step.origins.iter().rev() {
+            self.set_origins(*key, before.clone());
+        }
         self.changed_step(&step);
         if let Some(l) = self.loaded.as_mut() {
             let keep = l.new_strings.len().saturating_sub(step.strings.len());
@@ -1460,6 +1610,9 @@ impl TagDoc {
         let step = self.redo.remove(i);
         for (at, _, after) in &step.writes {
             self.put(*at, after);
+        }
+        for (key, _, after) in &step.origins {
+            self.set_origins(*key, after.clone());
         }
         self.changed_step(&step);
         if let Some(l) = self.loaded.as_mut() {
@@ -1575,6 +1728,7 @@ impl TagDoc {
             one.shape |= s.shape;
             one.reload.extend(s.reload);
             one.writes.extend(s.writes);
+            one.origins.extend(s.origins);
             one.strings.extend(s.strings);
         }
         self.undo.push(one);
@@ -2052,5 +2206,52 @@ mod form_tests {
         app.dispatch(Action::Undo);
         block(&mut app, BlockOp::Remove(0)).unwrap();
         assert!(app.tags.in_project(weap), "a block command brings it in too");
+    }
+
+    /// Reset to file value and the changed mark follow each element across
+    /// a removal, an insert and their undo and redo: an element that moved
+    /// to another slot keeps its own file value, and a new element has
+    /// none.
+    #[test]
+    fn reset_and_the_changed_mark_follow_the_element_across_list_edits() {
+        let t = Temp::new("reset-identity");
+        let (mut app, ..) = tag_tests::app(&t.0);
+        let weap = tag_tests::weap_id();
+        let reset = |app: &App, path: &str| tag_api::reset(&app.tags, weap, path);
+        let set = |app: &mut App, path: &str, v: i64| {
+            let a = tag_api::set_field(&app.tags, weap, path, &json!(v)).unwrap();
+            app.dispatch(Action::Tag(a));
+            app.dispatch(Action::Tag(TagAction::Seal));
+        };
+        assert_eq!(values(&app), [json!(7), json!(9)]);
+        // A (7) goes; B (9) moves into its slot with its own file value.
+        block(&mut app, BlockOp::Remove(0)).unwrap();
+        assert_eq!(values(&app), [json!(9)]);
+        assert_eq!(reset(&app, "parts[0].value"), Ok(None), "B is as the file has it");
+        assert_eq!(crate::fields::row::unsaved(&app.tags, weap), Some(1), "only the count changed");
+        set(&mut app, "parts[0].value", 5);
+        let back = reset(&app, "parts[0].value").unwrap().expect("B changed");
+        app.dispatch(Action::Tag(back));
+        assert_eq!(values(&app), [json!(9)], "B's own value, not A's");
+        // A blank element before B: B moves up, the new one has no file value.
+        block(&mut app, BlockOp::Insert(0)).unwrap();
+        assert_eq!(values(&app), [json!(0), json!(9)]);
+        assert_eq!(reset(&app, "parts[0].value"), Err(NEW_ELEMENT.into()));
+        assert_eq!(reset(&app, "parts[1].value"), Ok(None));
+        // Undo the insert, the reset, the set and the removal: each element
+        // is back where the file has it.
+        for _ in 0..4 {
+            app.dispatch(Action::Undo);
+        }
+        assert_eq!(values(&app), [json!(7), json!(9)]);
+        assert_eq!(reset(&app, "parts[0].value"), Ok(None));
+        assert_eq!(reset(&app, "parts[1].value"), Ok(None));
+        // Redo the removal: B is in slot 0 again with its own file value.
+        app.dispatch(Action::Redo);
+        assert_eq!(values(&app), [json!(9)]);
+        set(&mut app, "parts[0].value", 3);
+        let back = reset(&app, "parts[0].value").unwrap().expect("B changed");
+        app.dispatch(Action::Tag(back));
+        assert_eq!(values(&app), [json!(9)]);
     }
 }

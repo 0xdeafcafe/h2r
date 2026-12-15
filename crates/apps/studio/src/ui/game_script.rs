@@ -558,16 +558,27 @@ fn symbols_picker(ui: &Ui, app: &mut App) {
     }
 }
 
-/// What the buffer is, where Save writes it and where a reload goes.
-fn target_row(ui: &Ui, app: &App) {
+/// What the buffer is, where it was opened from, where Save writes it
+/// (the one place `App::save_rules_item` writes) and where a reload goes.
+fn target_row(ui: &Ui, app: &mut App) {
+    let place = app.rules_save_place();
     let r = &app.rules;
-    let (file, state) = match &r.path {
-        Some(p) => (p.display().to_string(), if r.dirty() { "Unsaved draft" } else { "Saved" }),
-        None => ("no file yet".to_owned(), if r.dirty() { "Unsaved draft" } else { "Not saved" }),
+    let state = match &r.path {
+        Some(_) => if r.dirty() { "Unsaved draft" } else { "Saved" },
+        None => if r.dirty() { "Unsaved draft" } else { "Not saved" },
+    };
+    let save = match &place {
+        Some(p) if p.copy => format!("Save copy to: {} in {}", p.file, p.package),
+        Some(p) => format!("Save: {} in {}", p.file, p.package),
+        None => "Save: no edit target yet (the first Save asks for a package)".to_owned(),
+    };
+    let opened = match (&r.path, &place) {
+        (Some(path), Some(p)) if p.copy => format!("Opened from: {}  \u{b7}  ", path.display()),
+        _ => String::new(),
     };
     let colour = if r.dirty() { theme::WARN } else { theme::DIM };
     ui.text_colored(colour, format!("{} \u{b7} {state}", r.title));
-    let line = format!("Save: {file}  \u{b7}  Reload: Studio's game");
+    let line = format!("{opened}{save}  \u{b7}  Reload: Studio's game");
     ui.same_line();
     if ui.calc_text_size(&line)[0] > ui.content_region_avail()[0] {
         ui.new_line();

@@ -104,9 +104,10 @@ fn opening_a_row_focuses_the_document_and_the_field() {
     app.dispatch(Action::OpenProblem(index_of(&app, "check")));
     assert_eq!(app.front_doc(), Some(Doc::Tag(kit_id())));
     assert_eq!(app.nav_location().path.as_deref(), Some("count"));
-    // A screen's finding opens the tool that holds the screen.
+    // A screen's finding opens the UI tab, through the one resolver.
     app.dispatch(Action::OpenProblem(index_of(&app, "ui")));
     assert_eq!(app.tool, ToolKind::UiScreens);
+    assert_eq!(app.front_doc(), Some(Doc::Ui));
     // A row that is not in the list is said in the log.
     let before = app.log().len();
     app.dispatch(Action::OpenProblem(99));

@@ -337,3 +337,47 @@ fn builtins_take_a_listings_names_only_where_the_signature_matches() {
     assert!(matches!(&l.doc, Some((_, Err(e))) if e.contains("no script documentation entries")));
     assert_eq!(l.naming.name(4), None);
 }
+
+/// The unsaved-edits list's Review on a HaloScript draft shows that draft:
+/// the Scripts tool in front with the row's own definition selected, not
+/// whichever was shown last. A draft of a map that is not open says what
+/// to do and moves nothing.
+#[test]
+fn review_shows_the_rows_own_script_draft() {
+    use crate::app::pending_edits::PendingEdit;
+    let t = Temp::new("scripts-review");
+    let mut app = open(&t, true);
+    let (map, key) = {
+        let l = loaded(&app);
+        (l.map.clone(), nav::Key::of(&l.map, l.entry(Item::Script(0)).unwrap()))
+    };
+    let mut d = nav::Draft::new("(script static void helper)");
+    d.replace("(script static void helper (invented_wait 1))");
+    app.scripts.drafts.borrow_mut().insert(key.clone(), d);
+    app.scripts.selected = Some(Item::Script(1));
+    app.dispatch(Action::SetTool(ToolKind::Scenario));
+
+    app.dispatch(Action::Quit);
+    let row = PendingEdit::Script(key.clone());
+    assert!(app.pending_list().is_some_and(|l| l.edits.contains(&row)), "{:?}", app.pending_list());
+    assert_eq!(row.label(&app), format!("HaloScript draft helper ({map})"));
+    assert!(!row.saves_here() && row.saved_by().is_some(), "the row says where it is saved");
+    app.review_pending(&row);
+    assert!(app.pending().is_none() && !app.should_quit());
+    assert_eq!(app.tool, ToolKind::Scripts);
+    assert_eq!(app.scripts.selected, Some(Item::Script(0)), "the row's own script");
+
+    // Another map's draft: the list stays and the row says to open it.
+    let other = nav::Key { map: "another".into(), ..key };
+    let mut d = nav::Draft::new("(a)");
+    d.replace("(b)");
+    app.scripts.drafts.borrow_mut().insert(other.clone(), d);
+    app.dispatch(Action::SetTool(ToolKind::Scenario));
+    app.dispatch(Action::Quit);
+    let row = PendingEdit::Script(other);
+    app.review_pending(&row);
+    assert_eq!(app.pending(), Some(&Action::Quit), "the exit still waits");
+    let why = app.pending_list().and_then(|l| l.review_failure(&row)).expect("the row says why").to_owned();
+    assert!(why.contains("open another"), "{why}");
+    assert_eq!(app.tool, ToolKind::Scenario, "nothing moved");
+}

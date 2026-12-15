@@ -1003,3 +1003,118 @@ fn disc_main_menu_flythrough_on_the_timeline() {
         eprintln!("menu prop {block:?} {index}: {name}");
     }
 }
+
+/// The Cinematics page in front, Cmd-Z (`Action::Undo`, the Edit menu's
+/// Undo) is the cinematic's history: named after the shown cutscene, the
+/// page's own Undo call, never the scenario session behind the page.
+#[test]
+fn cmd_z_on_the_cinematics_page_steps_the_cinematic() {
+    use crate::app::edit_owner::EditOwner;
+    use crate::app::shell::Page;
+    let t = Temp::new("cine-cmd-z");
+    let mut app = open(cutscene_source(&t.0, true), &t);
+    app.open_page("cinematics").unwrap();
+    assert_eq!(app.front_page(), Page::Cinematics);
+    assert_eq!(app.edit_owner(true), None, "nothing edited yet");
+    app.dispatch(Action::Cinematic(CinematicAction::PointSet {
+        index: 1,
+        position: Some([1.0, 2.0, 3.0]),
+        orientation: None,
+    }));
+    assert!(app.session.is_dirty());
+    assert_eq!(app.edit_owner(true), Some(EditOwner::Cinematic));
+    assert_eq!(app.edit_menu_text(true), "Undo in intro");
+    app.dispatch(Action::Undo);
+    assert_eq!(app.cinematics.level().unwrap().points, points());
+    assert!(!app.session.is_dirty());
+    assert_eq!(app.cinematic_can(), (false, true));
+    assert_eq!(app.edit_owner(false), Some(EditOwner::Cinematic));
+    app.dispatch(Action::Redo);
+    assert_eq!(app.cinematics.level().unwrap().points[1].position, [1.0, 2.0, 3.0]);
+    assert_eq!(app.front_page(), Page::Cinematics);
+}
+
+/// A shot edit's undo takes back its own compile. A compile made in the
+/// Scripts tool after it stays: the shot's source is compiled back over
+/// it, and only a compile still on top of the stack is popped.
+#[test]
+fn a_shot_undo_leaves_a_later_scripts_compile_alone() {
+    let t = Temp::new("cine-own-compile");
+    let mut app = open(cutscene_source(&t.0, true), &t);
+    let ticks = |app: &App| app.cinematic_piece("intro").unwrap().shots[0].ticks;
+    let depth = |app: &App| app.scripts.edit.as_ref().unwrap().depth();
+    assert_eq!(app.cinematic_retime("intro", 0, 45), Ok(Landed::Compiled));
+    assert_eq!((ticks(&app), depth(&app)), (45, (1, 0)));
+    // The Scripts tool compiles another script after it.
+    let helper = app.cinematic_map_source("helper").unwrap();
+    app.script_compile(&helper, Some("helper"), true).unwrap();
+    let scripts_own = app.scripts.edit.as_ref().unwrap().top(false);
+    assert_eq!(depth(&app), (2, 0));
+    // The shot's undo compiles intro back; helper's compile is still there.
+    assert_eq!(app.cinematic_shot_undo(), Ok(true));
+    assert_eq!((ticks(&app), depth(&app)), (30, (3, 0)));
+    assert_ne!(app.scripts.edit.as_ref().unwrap().top(false), scripts_own);
+    // Redo compiles the edit again; an undo now finds its own compile on
+    // top and pops it.
+    assert_eq!(app.cinematic_history_step(true), Ok(true));
+    assert_eq!((ticks(&app), depth(&app)), (45, (4, 0)));
+    assert_eq!(app.cinematic_history_step(false), Ok(true));
+    assert_eq!((ticks(&app), depth(&app)), (30, (3, 1)));
+}
+
+/// A shot edit whose recompile fails is kept as the cutscene's draft with
+/// why, shown on the page and listed with the unsaved edits; Review opens
+/// the page on it, and its undo drops it.
+#[test]
+fn a_failed_recompile_is_a_listed_draft() {
+    use crate::app::pending_edits::{Draft, Item, PendingEdit, Scope};
+    use crate::app::shell::Page;
+    let t = Temp::new("cine-draft");
+    let mut app = open(cutscene_source(&t.0, true), &t);
+    let landed = app
+        .cinematic_source_edit("intro", "(script static void intro\n  (no_such_call))".into())
+        .unwrap();
+    let Landed::Pending(why) = landed.clone() else { panic!("the source compiled: {landed:?}") };
+    assert_eq!(app.cinematics.pending_of("intro").map(|p| p.why.clone()), Some(why.clone()));
+    let rows = app.pending_edits(Scope::Map);
+    let row = rows
+        .iter()
+        .find(|r| matches!(r, PendingEdit::Draft(Draft { item: Item::Cinematic { name, .. }, .. }) if name == "intro"))
+        .unwrap_or_else(|| panic!("no draft row in {rows:?}"))
+        .clone();
+    assert!(row.label(&app).contains(&why), "{}", row.label(&app));
+    assert!(!row.saves_here() && row.saved_by().is_some());
+    assert!(app.dirty_names().iter().any(|n| n.starts_with("Cinematic draft · intro")));
+    app.review_pending(&row);
+    assert_eq!(app.front_page(), Page::Cinematics);
+    assert_eq!(app.cinematics.selected.as_deref(), Some("intro"));
+    // Never silently lost: only its own undo (or the exit's answer) drops it.
+    app.dispatch(Action::Undo);
+    assert!(app.cinematics.pending_of("intro").is_none());
+    assert!(app.cinematic_drafts().is_empty());
+}
+
+/// The World gizmo's drag of a camera point is the shared camera keys'
+/// (`viewport::camera_keys`): one undo step of the cinematic's history.
+#[test]
+fn the_shared_camera_keys_drag_is_one_undo_step_of_the_cinematic() {
+    use crate::app::camera_keys::CameraKeys;
+    use crate::viewport::GizmoOp;
+    use crate::viewport::cinematics::{PointKey, matrix};
+    let t = Temp::new("cine-keys");
+    let mut app = open(cutscene_source(&t.0, true), &t);
+    app.dispatch(Action::Cinematic(CinematicAction::SelectPoint(Some(0))));
+    let key = PointKey { index: 0, before: points()[0].clone(), op: GizmoOp::Translate };
+    for x in [1.0, 2.0] {
+        key.drag(&mut app, &matrix([x, 0.0, 0.0], [0.0; 3]));
+        assert!(key.dragging(&app));
+    }
+    key.end(&mut app);
+    assert!(!key.dragging(&app));
+    let p = app.cinematics.level().unwrap().points[0].position;
+    assert!((p[0] - 2.0).abs() < 1e-5 && p[1].abs() < 1e-5 && p[2].abs() < 1e-5, "{p:?}");
+    assert_eq!(app.cinematic_can(), (true, false));
+    app.dispatch(Action::Cinematic(CinematicAction::Undo { redo: false }));
+    assert_eq!(app.cinematics.level().unwrap().points, points(), "the whole drag in one step");
+    assert_eq!(app.cinematic_can(), (false, true));
+}

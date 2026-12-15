@@ -141,7 +141,7 @@ impl Studio {
             }
         }
         if let Some(key) = open {
-            super::frame::hop_lens(app, Address::tag(&key), "fields");
+            app.hop_lens_to(Address::tag(&key), "fields");
             return;
         }
         if groups.is_empty() {

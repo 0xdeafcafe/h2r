@@ -9,7 +9,7 @@ use std::{
 
 use serde_json::{Value, json};
 
-use super::{App, frame, graph::Address};
+use super::App;
 
 #[derive(Clone, Debug)]
 pub struct Draft {
@@ -74,27 +74,14 @@ pub fn save(data: &Path, draft: &Draft) -> std::io::Result<()> {
 }
 
 impl App {
+    /// The drafts are on the open map's Cinematics page (its outline's
+    /// Drafts fold): show it, with a new draft when `create`.
     pub(super) fn open_cinematic_drafts(&mut self, create: bool) {
         if create {
             self.new_cinematic_draft();
         }
-        let address = Address::Other {
-            kind: "cine".into(),
-            rest: "drafts".into(),
-        };
-        if !self
-            .frame
-            .chain
-            .current()
-            .is_some_and(|link| link.address == address)
-        {
-            self.frame.peek = None;
-            self.frame.chain.hop(frame::Link {
-                address,
-                lens: "primary".into(),
-                selection: None,
-                scope: frame::Scope::Everywhere,
-            });
+        if !self.choose_level_tab(super::level_tab::LevelTab::Cinematics) {
+            self.info("Cinematic drafts are on a map's Cinematics page: open a map");
         }
     }
 
