@@ -60,9 +60,13 @@ source block `encode(decode(block))` is the block.
 
 ## Structure BSP render geometry
 
-- **Read.** `tags::structure::StructureRender::read`, then
-  `GeometryHeader::load` per cluster and per instanced geometry
-  definition. One mesh per section; a part is a face group; the part's
+- **Read.** `tags::structure::StructureRender::read`, then each
+  cluster's and instanced geometry definition's section through
+  `level_geo::store::StructureSections` (`GeometryHeader::load` on a
+  retail map; a wide twin's `wgeo` render block, which the session opens
+  for viewing and refuses to write,
+  [wide-geometry.md](../../engine/wide-geometry.md#what-the-guest-keeps)).
+  One mesh per section; a part is a face group; the part's
   material is the face material. Instances are objects placing a
   definition's mesh (`InstancedGeometryInstance::transform`).
 - **Edit.** Positions are `f32` (stream `01`), texture coordinates `f32`

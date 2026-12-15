@@ -57,20 +57,11 @@ fn root<R: Read + Seek>(map: &mut Map<R>, id: TagId) -> Result<wgeo::Root, Error
     Ok(wgeo::Root::decode(view.at(0, wgeo::SIZE)?)?)
 }
 
-/// The wide geometry of BSP `bsp`: the map's `wgeo` tag whose root names
-/// `bsp`'s scenario structure slot (`wgeo::Root::structure`), its render
-/// block decoded under the tag's limits. `None` when no tag names the slot
-/// or the tag places no render block: the structure's sections are the
-/// `sbsp`'s own. A tag that places a block this build has no reader for
-/// ([`GeoCaps::BUILT`], "Admission"), two tags for one slot, a root or
-/// block that does not read, or a block the `sbsp`'s part table disagrees
-/// with ([`check_guest_parts`]) is an error naming the map, the structure
-/// and the section.
-pub fn structure_geo<R: Read + Seek>(
-    map: &mut Map<R>,
-    raw: &mut dyn RawSource,
-    bsp: TagId,
-) -> Result<Option<LevelGeo>, Error> {
+/// The admitted root of the `wgeo` tag that names BSP `bsp`'s scenario
+/// structure slot and places a render block, with the name errors about it
+/// carry (`map NAME: the wgeo tag of structure N`). `None` when no tag
+/// names the slot or the tag places no render block.
+fn wide_root<R: Read + Seek>(map: &mut Map<R>, bsp: TagId) -> Result<Option<(wgeo::Root, String)>, Error> {
     let ids: Vec<TagId> = map.tags().iter().filter(|t| t.group.0 == wgeo::GROUP).map(|t| t.id).collect();
     if ids.is_empty() {
         return Ok(None);
@@ -97,6 +88,39 @@ pub fn structure_geo<R: Read + Seek>(
     if root.render == wgeo::RawRef::NONE {
         return Ok(None);
     }
+    Ok(Some((root, what)))
+}
+
+/// Where BSP `bsp`'s `wgeo` render block lies in the map's raw data and
+/// its size, read from the tag's root alone (no raw read): for a reader
+/// that takes the block's bytes rather than its sections (the package's
+/// geometry hash). `None` when the structure's sections are the `sbsp`'s
+/// own ([`structure_geo`]'s `None`).
+pub fn render_block<R: Read + Seek>(map: &mut Map<R>, bsp: TagId) -> Result<Option<(RawPointer, u32)>, Error> {
+    let Some((root, what)) = wide_root(map, bsp)? else { return Ok(None) };
+    let pointer = RawPointer::decode(root.render.offset).ok_or_else(|| format!("{what}: the render block has no pointer"))?;
+    Ok(Some((pointer, root.render.size)))
+}
+
+/// The refusal a writer of `sbsp` sections gives on a wide structure, which
+/// has none to write (docs/engine/wide-geometry.md, "What the guest keeps").
+pub const WIDE_WRITE_REFUSAL: &str = "the map is a wide twin: this structure's sections are in its wgeo tag, and only the sbsp's sections are written";
+
+/// The wide geometry of BSP `bsp`: the map's `wgeo` tag whose root names
+/// `bsp`'s scenario structure slot (`wgeo::Root::structure`), its render
+/// block decoded under the tag's limits. `None` when no tag names the slot
+/// or the tag places no render block: the structure's sections are the
+/// `sbsp`'s own. A tag that places a block this build has no reader for
+/// ([`GeoCaps::BUILT`], "Admission"), two tags for one slot, a root or
+/// block that does not read, or a block the `sbsp`'s part table disagrees
+/// with ([`check_guest_parts`]) is an error naming the map, the structure
+/// and the section.
+pub fn structure_geo<R: Read + Seek>(
+    map: &mut Map<R>,
+    raw: &mut dyn RawSource,
+    bsp: TagId,
+) -> Result<Option<LevelGeo>, Error> {
+    let Some((root, what)) = wide_root(map, bsp)? else { return Ok(None) };
     if root.render.size > MAX_RENDER_BLOCK {
         return Err(format!("{what}: the render block's {} bytes exceed the read budget", root.render.size).into());
     }
@@ -195,9 +219,29 @@ impl StructureSections {
         Self { wide: None, clusters: 0 }
     }
 
+    /// A structure of `clusters` clusters whose sections are `geo`'s
+    /// (clusters in index order, then the instanced definitions), as
+    /// [`Self::read`] holds a `wgeo` render block: for a reader that has
+    /// the store already, and for tests of a reader's wide path with no
+    /// map file.
+    pub fn from_wide(geo: LevelGeo, clusters: usize) -> Self {
+        Self { wide: Some(geo), clusters }
+    }
+
     /// The structure's wide geometry, when it has a `wgeo` render block.
     pub fn wide(&self) -> Option<&LevelGeo> {
         self.wide.as_ref()
+    }
+
+    /// An instanced definition's opaque-vertex count, the section info's
+    /// `u16` at `+0xc` that sizes a placement's lightmap bucket run, from
+    /// `header`, its geometry header. `None` on a wide structure: the twin
+    /// zeroes the count in the `sbsp` and the `wgeo` tag carries none.
+    pub fn opaque_vertices(&self, header: &GeometryHeader) -> Option<usize> {
+        match self.wide {
+            Some(_) => None,
+            None => Some(usize::from(header.info.unknown_0c)),
+        }
     }
 
     /// Cluster `index`'s section, `header` its geometry header.

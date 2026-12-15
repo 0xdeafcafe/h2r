@@ -13,7 +13,7 @@ use tags::structure::{STRUCTURE_SECTION, StructureRender};
 
 use super::write;
 use crate::render::WideSection;
-use crate::store::{StructureSections, structure_geo};
+use crate::store::{StructureSections, render_block, structure_geo};
 use crate::wgeo;
 
 /// Raw blocks of one map file held in memory.
@@ -219,11 +219,27 @@ fn the_twin_moves_every_section_into_its_wgeo_tag() {
     let read = StructureSections::read(&mut map, &mut raw, bsp).unwrap();
     let structure = StructureRender::read(&mut map, bsp).unwrap();
     let c = read.cluster(0, &structure.clusters[0].geometry, &mut raw, Some(1)).unwrap().unwrap();
-    let source = before[0].as_ref().unwrap();
-    assert_eq!((c.indices.clone(), c.vertex_count()), (source.indices.clone(), source.vertex_count()));
+    let first = before[0].as_ref().unwrap();
+    assert_eq!((c.indices.clone(), c.vertex_count()), (first.indices.clone(), first.vertex_count()));
     assert!(read.cluster(1, &structure.clusters[1].geometry, &mut raw, Some(1)).unwrap().is_none());
     let d = read.definition(0, &structure.instance_definitions[0].geometry, &mut raw, Some(1)).unwrap().unwrap();
     assert_eq!(d.indices, before[2].as_ref().unwrap().indices);
+    // The same reads through a store already held.
+    let held = StructureSections::from_wide(geo.clone(), structure.clusters.len());
+    let mut nothing = Bytes(&[]);
+    let h = held.definition(0, &structure.instance_definitions[0].geometry, &mut nothing, Some(1)).unwrap().unwrap();
+    assert_eq!(h.indices, d.indices);
+    assert_eq!(read.opaque_vertices(&structure.instance_definitions[0].geometry), None);
+
+    // The twin's structure is wide and names its render block; the source's is not.
+    let (pointer, size) = render_block(&mut map, bsp).unwrap().expect("a render block");
+    assert_eq!((pointer.file, size > 0), (ResourceFile::Local, true));
+    let mut source_map = Map::from_reader(Cursor::new(&source[..])).unwrap();
+    assert_eq!(render_block(&mut source_map, bsp).unwrap(), None);
+    let retail = StructureSections::read(&mut source_map, &mut Bytes(&source), bsp).unwrap();
+    let source_structure = StructureRender::read(&mut source_map, bsp).unwrap();
+    let header = &source_structure.instance_definitions[0].geometry;
+    assert_eq!(retail.opaque_vertices(header), Some(usize::from(header.info.unknown_0c)));
 
     // A twin is not twinned again.
     let e = write(&mut map).unwrap_err();

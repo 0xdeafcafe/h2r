@@ -269,12 +269,29 @@ fn select_light<R: Read + Seek>(
 /// The structure's sections as its map file holds them: its `wgeo` tag's
 /// render block when it has one, in retail form, else the `sbsp`'s blocks
 /// (docs/engine/wide-geometry.md, "What the guest keeps").
-fn structure_sections<R: Read + Seek>(
+pub(in crate::lighting) fn structure_sections<R: Read + Seek>(
     map: &mut Map<R>,
     files: &mut ResourceFiles,
     bsp: &StructureRender,
 ) -> Result<StructureSections> {
     StructureSections::read(map, &mut Raw(files), bsp.tag).map_err(|e| anyhow::anyhow!("{e}"))
+}
+
+/// Instanced definition `index`'s opaque-vertex count (section info
+/// `+0xc`), which sizes a placement's lightmap bucket run. Refused on a
+/// wide twin, whose `sbsp` keeps the count zero and whose `wgeo` tag
+/// carries none (`StructureSections::opaque_vertices`).
+pub(in crate::lighting) fn opaque_vertices(
+    sections: &StructureSections,
+    header: &tags::structure::GeometryHeader,
+    index: usize,
+) -> Result<usize> {
+    sections.opaque_vertices(header).with_context(|| {
+        format!(
+            "instanced definition {index}: the map is a wide twin, which keeps no opaque-vertex count \
+             (section info +0xc) for a placement's lightmap bucket run"
+        )
+    })
 }
 
 fn world_geometry<R: Read + Seek>(
