@@ -1,6 +1,6 @@
 //! The post-update shell's typed entries (docs/engine/sim-bridge/lifted-to-rust-map.md,
-//! "Post-update shell and node matrices"), replacing the register-level
-//! bodies of `engine::sim_objects::{post, pose}` and the lifted `bdb60`, `bd970`, `1d3920`,
+//! "Post-update shell and node matrices"), replacing the lifted shell
+//! and `bdb60`, `bd970`, `1d3920`,
 //! `1d3d20`, `a9820`, `a98b0` and `a9940`. All are installed and marked
 //! `replaces_guest` but the motion query `a9820`, whose lifted callers keep
 //! its body.
@@ -145,7 +145,7 @@ use crate::typed_entries::TypedEntries;
 /// The label of the entries.
 pub const LABEL: &str = "post-update shell: typed";
 
-/// The points whose register-level bodies these replace.
+/// The points these replace.
 pub const REPLACED: [&points::Point; 11] = [
     &points::OBJECT_ANIMATION_LAYERS,
     &points::PHYSICS_COMPONENT_NODES,

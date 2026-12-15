@@ -1,6 +1,5 @@
 //! The machine update `1152e0` as typed Rust over typed guest callouts
-//! (docs/engine/sim-objects/object-update.md, "Typed guest callouts"), replacing the
-//! register-level body that was `engine::sim_objects::machine`.
+//! (docs/engine/sim-objects/object-update.md, "Typed guest callouts").
 //!
 //! The kernel is `sim_objects::machine::update`, `async` over
 //! [`MachineHost`]. [`MachineCalls`] is the live host: it reads the body,
@@ -467,7 +466,7 @@ pub async fn update_entry_with(cx: Cx, leaves: Leaves) -> EntryResult {
     Ok(Ret::new(eax, 4))
 }
 
-/// The points whose register-level bodies this replaces.
+/// The points this replaces.
 pub const REPLACED: [&points::Point; 1] = [&points::MACHINE_UPDATE];
 
 /// This module's row in the typed entry registry (`crate::typed_entries`).

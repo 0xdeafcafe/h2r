@@ -125,7 +125,7 @@ pub async fn update_entry(cx: Cx) -> EntryResult {
     Ok(Ret::new(1, 4))
 }
 
-/// The points whose register-level bodies this replaces.
+/// The points this replaces.
 pub const REPLACED: [&points::Point; 2] = [&points::PROJECTILE_UPDATE, &points::PROJECTILE_STEP];
 
 /// This module's row in the typed entry registry (`crate::typed_entries`).

@@ -15,10 +15,6 @@
 //! (`crate::native_cache_flush`, the render bridge's) and the particle
 //! update's (`crate::sim_effects`).
 //!
-//! A body whose point other features hook as well (a `before` or `after`,
-//! an observer) is [`Table::guard`]ed: calls into it go through the
-//! runtime, so its hooks run around it as around the original.
-//!
 //! Besides the dispatcher: [`alu`] and [`sse`], the integer and SSE
 //! instruction helpers; [`frame`], the stack slots; [`damage`], the tick's
 //! combat event recorders; [`functions`], the tag-function curve
@@ -32,7 +28,6 @@ pub(crate) mod sse;
 
 use guest_layout::points::Point;
 use runtime::{CpuAbi, Guest, GuestFault, TransferAbi};
-use std::sync::atomic::{AtomicBool, Ordering};
 
 pub type Result<T> = std::result::Result<T, GuestFault>;
 
@@ -125,8 +120,6 @@ impl PcIndex {
 pub struct Table {
     bodies: Vec<&'static Body>,
     index: PcIndex,
-    /// Per body: calls into it go through the runtime ([`Table::guard`]).
-    guarded: Vec<AtomicBool>,
     /// Per body: its segments read and write no float state
     /// ([`Table::float_free`]).
     no_float: Vec<bool>,
@@ -147,9 +140,8 @@ impl Table {
             return Err(TableError::Duplicate(w[0].0));
         }
         let index = PcIndex::new(index);
-        let guarded = bodies.iter().map(|_| AtomicBool::new(false)).collect();
         let no_float = vec![false; bodies.len()];
-        Ok(Table { bodies, index, guarded, no_float, nearest_x87: false })
+        Ok(Table { bodies, index, no_float, nearest_x87: false })
     }
 
     /// The bodies starting at `entries` read and write no MXCSR, x87 or
@@ -206,27 +198,6 @@ impl Table {
     fn find(&self, pc: u32) -> Option<(Role, u16)> {
         let (_, role, body) = self.index.slots[self.index.probe(pc)]?;
         Some((role, body))
-    }
-
-    /// Send calls into the body at `entry` through the runtime from now
-    /// on: another feature hooks its point too, and a call [`drive`]
-    /// fused would skip those hooks. The body still runs, entered by the
-    /// point's chain. False when no body starts at `entry`. The installer
-    /// guards every such point when the plan is installed; a guard is
-    /// never lifted, which costs a dispatch, never a hook.
-    pub fn guard(&self, entry: u32) -> bool {
-        match self.find(entry) {
-            Some((Role::Entry, body)) => {
-                self.guarded[usize::from(body)].store(true, Ordering::Relaxed);
-                true
-            }
-            _ => false,
-        }
-    }
-
-    /// Whether the body at `entry` is [`Table::guard`]ed.
-    pub fn guarded(&self, entry: u32) -> bool {
-        matches!(self.find(entry), Some((Role::Entry, body)) if self.guarded[usize::from(body)].load(Ordering::Relaxed))
     }
 
     /// Whether a body starts at `addr`: the installer gives such a point
@@ -286,8 +257,7 @@ fn unowned(pc: u32) -> GuestFault {
 
 /// Run the body at `pc` (an entry or a site in `table`) and every body it
 /// reaches by call, return or tail jump, until a transfer leaves the
-/// table: a call to a function with no body (a true callout) or to a
-/// guarded one, a return to a caller that is not a body site, or a tail
+/// table: a call to a function with no body (a true callout), a return to a caller that is not a body site, or a tail
 /// jump to guest code. That
 /// transfer is returned for the runtime to take. The guest stack holds
 /// every frame, so the runtime can stop at any callout and resume at the
@@ -357,15 +327,14 @@ pub fn drive_admitting(
     loop {
         progress(&mut fused, first, pc);
         let transfer = run_segment(table.bodies[body], cpu, g, pc)?;
-        // One probe supplies the role, guard, float policy and next body.
-        // Guarded entries must still run the complete hook chain.
+        // One probe supplies the role, float policy and next body.
         let Some((role, next)) = table.find(transfer.target_pc) else {
             return Ok(transfer);
         };
         let next = usize::from(next);
         let fuse = match transfer.kind {
             runtime::abi::CALL | runtime::abi::JUMP => {
-                role == Role::Entry && !table.guarded[next].load(Ordering::Relaxed)
+                role == Role::Entry
             }
             runtime::abi::RETURN => role == Role::Site,
             _ => false,

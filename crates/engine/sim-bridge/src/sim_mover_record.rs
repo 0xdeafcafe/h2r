@@ -1,6 +1,5 @@
 //! The early-mover record `109660` as typed Rust over typed guest callouts
-//! (docs/engine/sim-objects/object-update.md, "Typed guest callouts"), replacing the
-//! register-level body that was `engine::sim_objects::mover_record`.
+//! (docs/engine/sim-objects/object-update.md, "Typed guest callouts").
 //!
 //! The kernel is `sim_objects::mover_record::update`, `async` over
 //! [`MoverHost`]. [`MoverCalls`] is the live host: it reads the mover's
@@ -233,7 +232,7 @@ pub async fn update_entry(cx: Cx) -> EntryResult {
     Ok(Ret::new(eax, 0))
 }
 
-/// The points whose register-level bodies this replaces.
+/// The points this replaces.
 pub const REPLACED: [&points::Point; 1] = [&points::OBJECT_EARLY_MOVER_RECORD];
 
 /// This module's row in the typed entry registry (`crate::typed_entries`).

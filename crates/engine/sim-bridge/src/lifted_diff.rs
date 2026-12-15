@@ -14,7 +14,9 @@
 //! word at each callout and at the return.
 //!
 //! The typed side faults on an address the case did not write, so a case
-//! that passes names everything the body reads. Callees write nothing: a
+//! that passes names everything the body reads; [`check_image`] gives it the
+//! image's RAM below [`IMAGE_SPAN`] as well, for an update that reads tag
+//! data and constants the case does not name. Callees write nothing: a
 //! case that needs the callee's effect writes it up front. Needs the base
 //! XBE (`H2_XBE`); [`check`] returns false and the test passes without it.
 
@@ -101,6 +103,11 @@ impl Stub {
     }
 }
 
+/// [`Stub::args`] for a callee whose argument count the case does not
+/// state: the lifted side records eight stack words, and the typed call's
+/// arguments are compared with as many of them as it passes.
+pub const ANY_ARGS: usize = usize::MAX;
+
 /// One input.
 pub struct Case<'a> {
     pub point: u32,
@@ -143,14 +150,14 @@ pub fn check(name: &str, case: &Case<'_>, entry: &EntryFn) -> bool {
 /// only `al`, or nothing, leaves leftovers in the rest (a stack address, a
 /// table offset) that a typed kernel has no reason to reproduce.
 pub fn check_masked(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32) -> bool {
-    run(name, case, entry, mask, false, false, None).is_some()
+    run(name, case, entry, mask, false, false, None, false).is_some()
 }
 
 /// [`check_masked`], and the typed side's memory after it: a sequence
 /// of cases starts each from the last one's end. `None` without the
 /// image.
 pub fn check_state(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32) -> Option<FakeGuest> {
-    run(name, case, entry, mask, false, false, None)
+    run(name, case, entry, mask, false, false, None, false)
 }
 
 /// [`check_masked`] for an entry that returns nothing on the x87 stack:
@@ -159,7 +166,7 @@ pub fn check_state(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32) -> O
 /// stub popping its operands ([`Stub::st_pops`]), as the typed entry does
 /// by construction.
 pub fn check_balanced(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32) -> bool {
-    run(name, case, entry, mask, true, false, None).is_some()
+    run(name, case, entry, mask, true, false, None, false).is_some()
 }
 
 /// [`check_balanced`] for an entry whose own x87 or SSE instructions run
@@ -168,7 +175,7 @@ pub fn check_balanced(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32) -
 /// [`GuestCall::x87_status`] applied, and at the return, with
 /// `Ret::x87_status` applied, must be the lifted CPU's.
 pub fn check_x87(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32) -> bool {
-    run(name, case, entry, mask, true, true, None).is_some()
+    run(name, case, entry, mask, true, true, None, false).is_some()
 }
 
 /// What a [`Case`] holds on the typed side alone, and compares besides
@@ -184,7 +191,7 @@ pub struct Typed<'a> {
 
 /// [`check_balanced`] with [`Typed`]'s memory and comparison.
 pub fn check_balanced_typed(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32, typed: &Typed<'_>) -> bool {
-    run(name, case, entry, mask, true, Some(typed)).is_some()
+    run(name, case, entry, mask, true, false, Some(typed), false).is_some()
 }
 
 /// Asserts the stack words in `[from, to)` agree after both sides ran,
@@ -206,9 +213,22 @@ pub fn stack_matches(name: &str, ram: &ir::interp::FlatMemory, guest: &FakeGuest
     }
 }
 
+/// What [`check_image`] gives the typed side of the image's RAM: every
+/// byte below this address (the sections, and the low memory the lifted
+/// side reads as zeroes). A case's own window lies at or above it.
+pub const IMAGE_SPAN: u32 = 0x0060_0000;
+
+/// [`check_masked`] with the typed side over the image's RAM below
+/// [`IMAGE_SPAN`] as well, under the case's writes: for a kernel that reads tag data,
+/// constants and globals the case does not name one by one (the vehicle,
+/// item, weapon and projectile updates).
+pub fn check_image(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32) -> bool {
+    run(name, case, entry, mask, false, false, None, true).is_some()
+}
+
 /// [`check_masked`] with [`Typed`]'s memory and comparison.
 pub fn check_typed(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32, typed: &Typed<'_>) -> bool {
-    run(name, case, entry, mask, false, false, Some(typed)).is_some()
+    run(name, case, entry, mask, false, false, Some(typed), false).is_some()
 }
 
 fn run(
@@ -219,6 +239,7 @@ fn run(
     balanced: bool,
     x87_flags: bool,
     typed: Option<&Typed<'_>>,
+    over_image: bool,
 ) -> Option<FakeGuest> {
     let image = Image::get()?;
 
@@ -252,7 +273,8 @@ fn run(
         assert!(steps < STEPS, "{name}: the lifted body ran past {STEPS} steps at {:#x}", cpu.eip);
         if let Some(stub) = case.stubs.iter().find(|s| s.target == cpu.eip) {
             let esp = cpu.gpr[4];
-            let args = (0..stub.args as u32).map(|i| word(&mut ram, esp + 4 + 4 * i)).collect();
+            let count = if stub.args == ANY_ARGS { 8 } else { stub.args as u32 };
+            let args = (0..count).map(|i| word(&mut ram, esp + 4 + 4 * i)).collect();
             let n = lifted_calls.iter().filter(|c: &&Call| c.target == stub.target).count();
             let (eax, effect) = stub.answer(n);
             let status = cpu.x87.status;
@@ -293,6 +315,13 @@ fn run(
 
     // The typed side.
     let mut g = FakeGuest::new();
+    if over_image {
+        // The image's RAM below [`IMAGE_SPAN`], as the lifted side holds
+        // it, under the case's writes.
+        let base = image.ram.base;
+        let end = (IMAGE_SPAN - base) as usize;
+        g.put(base, &image.ram.bytes[..end.min(image.ram.bytes.len())]);
+    }
     // The stack: a typed callout reserves its scratch block (the vehicle's
     // frame is 0x1984 bytes) below the entry's `ESP`, and its arguments lie
     // beneath that.
@@ -327,9 +356,10 @@ fn run(
         // A stub leaves `xmm3..xmm7` as the caller passed them.
         let xmm_hi = std::array::from_fn(|i| c.xmm_hi[i].unwrap_or(0));
         // The lifted stub writes only EAX among the general registers.
-        // Pass through an explicit ECX for callers that forward it, e.g.
-        // e0ef0's state gate followed by the two animation queries.
-        Regs { eax, ecx: c.ecx.unwrap_or_default(), xmm0: u128::from(stub.xmm0), st0: stub.st0, xmm_hi, ..Default::default() }
+        // Pass through an explicit ECX and EDX for callers that read them
+        // back, e.g. e0ef0's state gate followed by the two animation
+        // queries, and the item's transform `142570` (its out in `edx`).
+        Regs { eax, ecx: c.ecx.unwrap_or_default(), edx: c.edx.unwrap_or_default(), xmm0: u128::from(stub.xmm0), st0: stub.st0, xmm_hi, ..Default::default() }
     });
     let ret = run.result.clone().unwrap_or_else(|e| panic!("{name}: the typed entry: {e}"));
     assert_eq!(
@@ -366,7 +396,9 @@ fn run(
                 assert_eq!(v, lifted, "{at}: {what}");
             }
         }
-        assert_eq!(t.args, l.args, "{at}: stack arguments");
+        let any = case.stubs.iter().any(|s| s.target == t.target && s.args == ANY_ARGS);
+        let lifted_args = if any { &l.args[..t.args.len().min(l.args.len())] } else { &l.args[..] };
+        assert_eq!(t.args, lifted_args, "{at}: stack arguments");
         if case.stubs.iter().any(|s| s.target == t.target && s.st_pops > 0) {
             assert_eq!(t.x87, l.x87, "{at}: x87 operands");
         }

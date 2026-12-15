@@ -435,7 +435,7 @@ fn callback_slots() -> impl Iterator<Item = Slot> {
 }
 
 /// Every guest callback entry the retail reference reaches, including the
-/// slots the native walk answers directly in Rust.
+/// slots the typed entries answer directly in Rust.
 pub fn guest_calls() -> Vec<u32> {
     let mut out: Vec<u32> = callback_slots()
         .filter_map(Slot::address)

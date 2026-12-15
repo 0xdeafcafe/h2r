@@ -54,8 +54,8 @@ pub fn set(k: Kernel, enabled: bool) {
 /// declines (a float environment it does not take, data it cannot read),
 /// with nothing written: the caller runs the guest's visit.
 ///
-/// The live game's guest callers keep `sim_objects`' register-level body
-/// there, whose list-head calls go to the runner; the phantom executor
+/// The live game's guest callers reach the typed entry there
+/// (`sim_bridge::sim_object_callouts`) through the runner; the phantom executor
 /// installs this instead (`game_core::bot_glue::retail_input::body`), so
 /// the interaction search's call returns in place.
 pub fn spatial_visit(

@@ -102,7 +102,7 @@ on a second executor (`Chain::render_thread`,
 [second-executor.md](../../runtime/second-executor.md)). An implementation
 marked `HookRef::when_shared` is told its point's address at install when
 other hooks share its chain (`hooks::install::guard_shared_bodies`); the
-object update's bodies guard themselves that way. A hook may declare
+animation rows use it to stop calling a shared row directly. A hook may declare
 resume sites (`resumes`, `generated_resumes`) for an implementation that
 re-enters at base-image return addresses.
 
