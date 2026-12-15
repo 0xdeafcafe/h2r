@@ -860,7 +860,7 @@ impl Hle {
         }
     }
     /// A rules IR blob by its full SHA-256 (64 lowercase hex digits), from
-    /// `GET /v1/rules/{hash}/ir` as the first account signed in. Waits at
+    /// `GET /v1/game-types/{hash}/ir` as the first account signed in. Waits at
     /// most `wait` for the server; call with no guest memory held, it never
     /// takes guest memory. The blob is as the server sent it: the caller
     /// checks its hash and verifies it (docs/formats/rules/rules-engine.md, "The

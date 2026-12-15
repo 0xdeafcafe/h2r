@@ -326,11 +326,11 @@ The client side (`h2 live mods import`, `h2 live mods capture`, `h2 live maps pu
 
 ## Rules scripts
 
-Moved to [Live API: rules scripts and game variants](live-api-rules.md#rules-scripts).
+Moved to [Live API: game types and game variants](live-api-rules.md#game-types).
 
 ## Game variants
 
-Moved to [Live API: rules scripts and game variants](live-api-rules.md#game-variants).
+Moved to [Live API: game types and game variants](live-api-rules.md#game-variants).
 
 ## Packages
 

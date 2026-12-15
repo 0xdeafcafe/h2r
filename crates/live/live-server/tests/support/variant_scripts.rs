@@ -1,5 +1,5 @@
 //! Both homes execute these requests against their own event store: the
-//! script view of `/v1/rules/check` and a variant made from a script
+//! script view of `/v1/game-types/check` and a variant made from a script
 //! (docs/formats/variants/rules-variants.md, "Copies, saves, files and Live"). The
 //! native server runs it on SQLite, the Worker on its SQL store, and both
 //! must answer the same fields.
@@ -63,7 +63,7 @@ async fn call(
 pub async fn exercise(live: Arc<Live>) {
     // The script view: settings in words, the quick marks, who scores.
     let check = json!({"source": DUEL}).to_string().into_bytes();
-    let (status, v) = call(&live, "POST", "/v1/rules/check", None, check).await;
+    let (status, v) = call(&live, "POST", "/v1/game-types/check", None, check).await;
     assert_eq!(status, 200, "{v}");
     assert_eq!(v["ok"], true, "{v}");
     assert_eq!(v["scoring"], "carrier");

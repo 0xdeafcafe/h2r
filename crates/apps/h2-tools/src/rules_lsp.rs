@@ -2,7 +2,7 @@
 //! stdout (docs/formats/rules/rules-engine.md, "Security and usability"; the editor extensions in
 //! docs/formats/rules/rules-editors.md). Incremental document sync in UTF-16
 //! positions; every answer comes from `rules::ide`, as Live's
-//! `POST /v1/rules/ide` does. `workspace/executeCommand` runs the
+//! `POST /v1/game-types/ide` does. `workspace/executeCommand` runs the
 //! commands that ask Studio: reload the file into the paired game, and
 //! run it over a scenario (`studio_link`). [`Server::handle`] is the
 //! whole protocol after `initialize`, so tests drive it without a process.

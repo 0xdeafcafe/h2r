@@ -115,6 +115,18 @@ preset compiles back to the same preset
   and imports variants as presets.
 - Studio's game type page edits presets through `splice`
   ([game-setup.md](../../apps/studio/game-setup.md#game-type-page)).
+- `h2 rules check` prints each preset's line (`preset "Pro": 3 settings,
+  1 option, record engine 2 (Slayer)`) and refuses a preset whose record
+  `record_for_preset` refuses (`crates/apps/h2-tools/src/rules_cmd.rs`,
+  `check_text`).
+- `h2 variants port` and `h2 variants migrate DIR` import variants as
+  presets of `<script name snake_case>.rules` files; `h2 variants
+  from-script FILE --preset NAME` writes a preset's `.h2variant`
+  (`crates/apps/h2-tools/src/variants_cmd.rs`,
+  [variants.md](../variants/variants.md#portable-files)).
+- Live publishes a game type whole at `/v1/game-types` and derives each
+  preset's `.h2variant` at `/v1/game-types/{hash}/presets/{name}/h2variant`
+  ([live-api-rules.md](../../live/live-server/api/live-api-rules.md#game-types)).
 
 ## Rules and limits
 

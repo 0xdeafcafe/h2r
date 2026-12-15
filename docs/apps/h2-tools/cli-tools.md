@@ -46,7 +46,7 @@ The commands `h2-tools` runs (`tools::TOOLS`):
 | Command | Module in `crates/apps/h2-tools/src` |
 |---|---|
 | `rules check\|build\|run\|sim\|caps\|builtin\|settings\|lsp\|editors` | `rules_cmd.rs`, `rules_lsp.rs`, `rules_editors.rs` |
-| `variants port\|from-script` | `variants_cmd.rs` |
+| `variants port\|migrate\|from-script` | `variants_cmd.rs` |
 | `package check\|build` | `package_cmd.rs` (over `crates/tools/workspace`; [studio-redesign.md](../studio/studio-redesign.md), "Packages") |
 | `sandbox explain` | `sandbox_cmd.rs` (the role ladder of a sandbox or mix, `workspace::facets`; [cross-game-data.md](../../dev/cross-game-data.md)) |
 | `games list`, `games explain [GAME|CAPABILITY]` | `games_cmd.rs` (each registered game's answer to every capability, `game_registry`; [game-capabilities.md](../../dev/game-capabilities.md)) |

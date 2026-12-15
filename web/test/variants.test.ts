@@ -229,7 +229,7 @@ describe("the mock's variants", async () => {
     const file = await call(m, "GET", `/v1/variants/${items[0]!.id}/h2variant`);
     expect(isBundle(file!.body)).toBe(true);
     expect(file!.headers!["content-disposition"]).toContain(".h2variant");
-    expect(await m.handle(new Request("http://m/v1/rules"), new URL("http://m/v1/rules"))).toBeNull();
+    expect(await m.handle(new Request("http://m/v1/game-types"), new URL("http://m/v1/game-types"))).toBeNull();
   });
 
   test("bundle, publish, unlisted for the author only, delete", async () => {

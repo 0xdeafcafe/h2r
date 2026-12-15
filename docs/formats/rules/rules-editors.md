@@ -22,7 +22,7 @@ A game type script (a `.rules` file in the
 [rules language](rules-engine.md#the-language)) is written in VS
 Code or Zed. Both start our language server, `h2 rules lsp`, which answers
 every request from `rules::ide`, the same module Studio's script window and
-Live's `POST /v1/rules/ide` use. Each extension also highlights on its own,
+Live's `POST /v1/game-types/ide` use. Each extension also highlights on its own,
 so a file reads well before the server starts. Studio's **Open in VS
 Code** and **Open in Zed** open the script there, each save comes back
 into Studio and the paired game, and Studio's edits go to the file

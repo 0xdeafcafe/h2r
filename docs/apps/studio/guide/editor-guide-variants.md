@@ -138,7 +138,8 @@ text for the next open.
   defaults, and the script with its source
   (`variants::portable::from_script`, as `h2 variants from-script`
   does). The script has to build and fit its budget. A `.h2variant`
-  you were given ports to a script with `h2 variants port`.
+  you were given imports as a preset of its game type's `.rules` file
+  with `h2 variants port`.
 
 The toolbar groups the file (**New…**, **Open…**, **Save**), the text
 (**Symbols…**, **Back**, **Format**, **Rename**) and where it goes

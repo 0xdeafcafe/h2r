@@ -511,8 +511,9 @@ and is refused if picked another way. An entry runs a rules script:
 `playlist.entry_variant {playlist, entry, script}` gives it the variant
 record of the script open in the script editor (`script: "open"`) or of
 a starter by name (`rules_edit::find_starter`, `variants::portable::record_for_named`);
-a script made elsewhere is ported with `h2 variants port` and loaded
-into the picker as a file.
+a script made elsewhere is written as a `.h2variant` with `h2 variants
+from-script` (a preset with `--preset NAME`) and loaded into the picker
+as a file.
 
 **Start from a preset**: the web builder's historical lineups, resolved
 against the disc's maps and the entries already in the file (each new

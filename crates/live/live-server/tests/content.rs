@@ -970,7 +970,7 @@ async fn a_ranked_session_names_a_script_the_ranked_policy_takes() {
     let saved = h
         .call(
             Method::POST,
-            "/v1/rules",
+            "/v1/game-types",
             &[
                 h.bearer(&u, lxm::CONTENT_WRITE),
                 ("content-type", "application/json".into()),

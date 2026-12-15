@@ -238,7 +238,7 @@ function parseReport(v: unknown): CheckReport | null {
   };
 }
 
-/** `POST /v1/rules/check`'s answer. */
+/** `POST /v1/game-types/check`'s answer. */
 export function parseCheck(body: unknown): CheckResult {
   const b = obj(body);
   return {
@@ -580,7 +580,7 @@ export function wireEvent(e: ScenarioEvent): Record<string, unknown> {
   return out;
 }
 
-/** `POST /v1/rules/run`'s scenario: the tick list grouped by tick, in tick
+/** `POST /v1/game-types/run`'s scenario: the tick list grouped by tick, in tick
  *  order, events of one tick in the order they were listed. */
 export function buildScenario(d: ScenarioDraft): Record<string, unknown> {
   const byTick = new Map<number, Record<string, unknown>[]>();
@@ -658,7 +658,7 @@ const readObjects = (v: unknown): ScenarioObject[] | undefined => {
 };
 
 /** A scenario as the server sends one (a generated match's, in
- *  `POST /v1/rules/run`'s shape) as a draft the page shows and edits. */
+ *  `POST /v1/game-types/run`'s shape) as a draft the page shows and edits. */
 export function draftOfWire(v: unknown): ScenarioDraft {
   // The server names the map `map`; `labelled` is its older name.
   const b = obj(v), variant = readVariant(b.variant), objects = readObjects(b.map ?? b.labelled);
@@ -878,7 +878,7 @@ export interface RunFailed { ok: false; errors: Problem[]; map?: string[] }
 
 const vars = (v: unknown): TraceVar[] => arr(v).map(obj).map((x) => ({ name: str(x.name), value: str(x.value) }));
 
-/** `POST /v1/rules/run`'s answer. */
+/** `POST /v1/game-types/run`'s answer. */
 export function parseTrace(body: unknown): Trace | RunFailed {
   const b = obj(body);
   if (b.ok !== true && Array.isArray(b.errors)) return { ok: false, errors: parseProblems(b.errors), ...(strs(b.map).length ? { map: strs(b.map) } : {}) };
@@ -1084,7 +1084,7 @@ export function rerolled(seed: number, random: () => number = Math.random): numb
   return next === seed ? (seed % MAX_SEED) + 1 : next;
 }
 
-/** `POST /v1/rules/simulate`'s body: `matches` seeds from `seed`. */
+/** `POST /v1/game-types/simulate`'s body: `matches` seeds from `seed`. */
 export function simRequest(source: string, setup: SimSetup, matches: number, seed: number = setup.seed): Record<string, unknown> {
   return { source, players: setup.players, teams: setup.teamPlay ? 2 : 0, seed, matches };
 }
@@ -1121,7 +1121,7 @@ function simWinner(v: unknown): SimWinner {
   return { kind, index: typeof w.index === "number" ? w.index : null };
 }
 
-/** `POST /v1/rules/simulate`'s answer. */
+/** `POST /v1/game-types/simulate`'s answer. */
 export function parseSim(body: unknown): SimResult | RunFailed {
   const b = obj(body);
   if (b.ok !== true && Array.isArray(b.errors)) return { ok: false, errors: parseProblems(b.errors) };
@@ -1323,10 +1323,12 @@ export function saveDraft(storage: Pick<Storage, "setItem"> | null, d: Draft): v
 
 // ---------- the API ----------
 
-/** A script `GET /v1/rules/builtin` lists: an engine port, or an example
+/** A script `GET /v1/game-types/builtin` lists: an engine port, or an example
  *  (`example`, with its `key`) that rides `engine` as its carrier. */
 export interface Builtin { name: string; engine: number; source: string; hash: string | null; example: boolean; key: string | null }
-export interface ScriptSummary { hash: string; name: string; version: number; author: string; gamertag: string; saved_at: string }
+/** A published game type: `presets` are its presets' names, each a variant at
+ *  {@link presetFileUrl}. */
+export interface ScriptSummary { hash: string; name: string; version: number; author: string; gamertag: string; saved_at: string; presets: string[] }
 export interface Script extends ScriptSummary { source: string }
 
 export function parseBuiltins(body: unknown): Builtin[] {
@@ -1334,8 +1336,13 @@ export function parseBuiltins(body: unknown): Builtin[] {
 }
 
 const summaryOf = (s: Record<string, unknown>): ScriptSummary => ({
-  hash: str(s.hash), name: str(s.name), version: num(s.version), author: str(s.author), gamertag: str(s.gamertag), saved_at: str(s.saved_at),
+  hash: str(s.hash), name: str(s.name), version: num(s.version), author: str(s.author), gamertag: str(s.gamertag), saved_at: str(s.saved_at), presets: strs(s.presets),
 });
+
+/** `GET /v1/game-types/{hash}/presets/{name}/h2variant`: a preset's `.h2variant`, derived from its game type. */
+export function presetFileUrl(api: string, hash: string, preset: string): string {
+  return `${api}/game-types/${encodeURIComponent(hash)}/presets/${encodeURIComponent(preset)}/h2variant`;
+}
 
 export function parseScripts(body: unknown): ScriptSummary[] {
   return arr(obj(body).items).map(obj).filter((s) => /^[0-9a-f]{64}$/.test(str(s.hash))).map(summaryOf);
@@ -1362,29 +1369,29 @@ const postJson = (fetchFn: typeof fetch, url: string, body: unknown, headers: Re
   fetchFn(url, { method: "POST", signal, headers: { accept: "application/json", "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
 
 export async function checkRules(api: string, source: string, fetchFn: typeof fetch = fetch, signal?: AbortSignal): Promise<CheckResult> {
-  return parseCheck(await answer(await postJson(fetchFn, `${api}/rules/check`, { source }, {}, signal)));
+  return parseCheck(await answer(await postJson(fetchFn, `${api}/game-types/check`, { source }, {}, signal)));
 }
 
 export async function runRules(api: string, source: string, scenario: ScenarioDraft, fetchFn: typeof fetch = fetch, signal?: AbortSignal): Promise<Trace | RunFailed> {
-  return parseTrace(await answer(await postJson(fetchFn, `${api}/rules/run`, { source, scenario: buildScenario(scenario) }, {}, signal)));
+  return parseTrace(await answer(await postJson(fetchFn, `${api}/game-types/run`, { source, scenario: buildScenario(scenario) }, {}, signal)));
 }
 
 /** Plays `matches` generated matches from `seed` (the setup's when not
  *  given); the answer's `match` is `seed`'s, in full. */
 export async function simulateRules(api: string, source: string, setup: SimSetup, matches: number, seed: number = setup.seed, fetchFn: typeof fetch = fetch, signal?: AbortSignal): Promise<SimResult | RunFailed> {
-  return parseSim(await answer(await postJson(fetchFn, `${api}/rules/simulate`, simRequest(source, setup, matches, seed), {}, signal)));
+  return parseSim(await answer(await postJson(fetchFn, `${api}/game-types/simulate`, simRequest(source, setup, matches, seed), {}, signal)));
 }
 
 export async function fetchBuiltins(api: string, fetchFn: typeof fetch = fetch): Promise<Builtin[]> {
-  return parseBuiltins(await answer(await fetchFn(`${api}/rules/builtin`, { headers: { accept: "application/json" } })));
+  return parseBuiltins(await answer(await fetchFn(`${api}/game-types/builtin`, { headers: { accept: "application/json" } })));
 }
 
 export async function fetchScripts(api: string, author: string, fetchFn: typeof fetch = fetch): Promise<ScriptSummary[]> {
-  return parseScripts(await answer(await fetchFn(`${api}/rules?author=${encodeURIComponent(author)}`, { headers: { accept: "application/json" } })));
+  return parseScripts(await answer(await fetchFn(`${api}/game-types?author=${encodeURIComponent(author)}`, { headers: { accept: "application/json" } })));
 }
 
 export async function fetchScript(api: string, hash: string, fetchFn: typeof fetch = fetch): Promise<Script | null> {
-  return parseScript(await answer(await fetchFn(`${api}/rules/${encodeURIComponent(hash)}`, { headers: { accept: "application/json" } })));
+  return parseScript(await answer(await fetchFn(`${api}/game-types/${encodeURIComponent(hash)}`, { headers: { accept: "application/json" } })));
 }
 
 /** The script view (the check's answer) of the script with this hash: a
@@ -1401,10 +1408,10 @@ export async function fetchScriptView(api: string, hash: string, fetchFn: typeof
   return source === null ? null : checkRules(api, source, fetchFn);
 }
 
-/** Saves a script that verifies; whether this saved it (false: the hash
- *  was already saved, by anyone). */
+/** Publishes a game type that verifies; whether this saved it (false: the
+ *  same file was there, or another account published the hash first). */
 export async function saveRules(api: string, aud: string, me: LocalAccount, source: string, fetchFn: typeof fetch = fetch): Promise<{ saved: boolean; script: Script | null }> {
   const token = await issueToken(me, aud, CONTENT_WRITE);
-  const b = obj(await answer(await postJson(fetchFn, `${api}/rules`, { source }, { authorization: `Bearer ${token}` })));
+  const b = obj(await answer(await postJson(fetchFn, `${api}/game-types`, { source }, { authorization: `Bearer ${token}` })));
   return { saved: b.saved === true, script: parseScript(b.script) };
 }

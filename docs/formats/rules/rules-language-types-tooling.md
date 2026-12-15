@@ -10,7 +10,7 @@ the checker's `code` and its `fixes` (`ide/fix.rs`); `ide::actions`
 returns the fixes at a range (LSP `textDocument/codeAction`), and
 `ide::rename` renames a declaration and its uses. `h2 rules lsp`
 (`crates/apps/h2-tools/src/rules_lsp.rs`) answers both, and Live's
-`POST /v1/rules/ide` has them as the `actions` and `rename` operations.
+`POST /v1/game-types/ide` has them as the `actions` and `rename` operations.
 The web workbench's editor (**Code**, `web/src/stats/rulesMonaco.ts`)
 asks `actions` over the selection for Monaco's quick fixes (Ctrl/Cmd+.,
 the first preferred) and `rename` for F2, which shows a refused name's
@@ -139,14 +139,14 @@ with the start gate's check.
   receives the things (`labelled`, `numbers`, `object_teams`) only if it
   passes. A problem is `RunError::Map` with the check's text, and
   nothing runs: `workbench::run` and `Runner::new`, `scenario::run`
-  (`h2 rules run --scenario`) and `POST /v1/rules/run` (`{ok: false,
+  (`h2 rules run --scenario`) and `POST /v1/game-types/run` (`{ok: false,
   errors: [], map: [text]}`) all give it. A scenario with no `map` takes
   `labels::minimal(ir, teams)` as things from `scenario::MAP_BASE`.
   `labelled` is the older name of `map` in a file and a request.
 - **Generated matches.** **Code**, `sim.rs`. `labels::minimal(ir, teams)`
   gives the smallest census the check accepts: one of each single label,
   the minimum of each set, each number, one per team. The match
-  generator (`sim::simulate`, `POST /v1/rules/simulate`) uses it as the
+  generator (`sim::simulate`, `POST /v1/game-types/simulate`) uses it as the
   map of a match it invents (`sim::objects`), with a member for each
   team in play added to each label it leaves empty, so a generated match is never a blocked
   one and an Oddball match has its ball; its players walk into every thing but a starting
@@ -318,7 +318,7 @@ Every slice leaves the tree green and lands by itself. Paths are under
 | 1 (built) | The IR's tables and the check | `ir.rs`, `verify.rs`, `vm.rs`, `ty.rs`, `labels.rs` (new: `check`, `minimal`), `crates/formats/firefight/src/script.rs`; in `lang/lower.rs` only the label and tag writers (a string label is an unbounded `objects` set) | each verifier refusal; `members` stops at `max`; `check` gives each text of the gate's "The check" from a hand-built census; `check(ir, minimal(ir))` passes for every built-in; the IR fuzz seeds are remade | every existing test passes on the changed tables | the scenario-events lane |
 | 2 (built) | The checker and labels | `lang/check.rs`, `lang/sig.rs`, `lang/types.rs` (new); `lang/ast.rs`, `lang/parse.rs`, `lang/lex.rs`, `lang/lower.rs`, `lang/mod.rs`; `builtin/*.rules`, `builtin/mod.rs`, `crates/formats/rules/tests/*`; the scripts in `docs/formats/rules/rules-engine.md` and `.claude/skills/h2-rules/*` | one test per diagnostic code for labels, `T?` and narrowing, `zone`, `weapon`, `is` and handlers by label; `sig` erases to `caps::ENTRIES`; a script with five errors reports five; every built-in compiles, verifies, fits the budget and passes its scenario tests | the string label forms are gone from the grammar and the tree; a built-in's label table carries its declarations; `lower.rs` makes no type decision | 1 |
 | 3 (built) | The host gate | `crates/extensions/game-rules/src/rules/runtime.rs`, `rules/guest.rs`, `rules/feature.rs`; `crates/formats/forge-doc/src/labels.rs` (`of_file`, `of_game`, which build a `rules::labels::Census`); `crates/extensions/agent-proto/src/rules.rs` (`blocked`); `crates/extensions/game/src/registration.rs` (the `film` argument) | over invented guest memory and a Forge document: a map that lacks `goal` gives `Status::Blocked`, one `Call::End` and no VM; a map that has it starts; `film` skips the check; a Forge session refuses without ending; `of_file` equals `of_game` on one fixture; `rules.state` lists the problems | `Runtime::start` runs the check and a blocked game ends in its first tick | 1 |
-| 4 (built) | Scenario maps | `scenario.rs`, `workbench.rs`, `fake.rs`, `sim.rs`; the `run`, `check` and `simulate` wire types in `crates/live/live-proto/src/rules.rs` and their use in `crates/live/live-server/src/rule_scripts.rs` | a scenario with a map runs Siege's phases on the fake; a missing label is a `map` problem and no run; the check report lists `labels` and `minimal` from a hand-built blob; a generated match passes the check | `h2 rules run`, `POST /v1/rules/run` and `/v1/rules/simulate` take a map with classes; the report has `labels` | 1; the scenario lane and the generator lane |
+| 4 (built) | Scenario maps | `scenario.rs`, `workbench.rs`, `fake.rs`, `sim.rs`; the `run`, `check` and `simulate` wire types in `crates/live/live-proto/src/rules.rs` and their use in `crates/live/live-server/src/rule_scripts.rs` | a scenario with a map runs Siege's phases on the fake; a missing label is a `map` problem and no run; the check report lists `labels` and `minimal` from a hand-built blob; a generated match passes the check | `h2 rules run`, `POST /v1/game-types/run` and `/v1/game-types/simulate` take a map with classes; the report has `labels` | 1; the scenario lane and the generator lane |
 | 5 (built) | Time, constants, match, value functions | the `lang/` files, the built-ins, the tests and the doc scripts of slice 2 | one test per diagnostic code; a `time` option's bits equal an `int` option's of the same range, and its label ends ` (seconds)`; the built-ins' scenario tests | the fixtures of "Stronger typing" compile or fail with the texts on this page; the built-ins use `time`, `const` and `match` | 2 |
 | 6 (built) | The editor's Rust half | `ide/*`, `crates/apps/h2-tools/src/rules_lsp.rs`; the `ide` route's `actions` and `rename` in `rule_scripts.rs` | hover, completion order in `inside(p, ` and after `is`, tokens, definition, references and rename for a label; each fix applied gives a script without that error; `ide/model.rs` holds no type inference | `rules::ide` reads `Checked`; `h2 rules lsp` answers `codeAction` and `rename` | 2; beside 5 |
 | 7 (built) | The lobby gate | `crates/extensions/game-core/src/rules_gate.rs` (new), `rules/mod.rs`, `crates/extensions/game-core/src/lobby_mode.rs` (`start_refused`, the `LOBBY_VARIANT_PANEL` hook), `lobby_status.rs`, `lobby_mode/tests.rs` | over invented guest memory and a map fixture: a changed map, Forge map or variant runs the check once; a blocked pair answers `REFUSED_STATE` and the status line's text, with `(and n more)`; Forge mode is not held; a host block becomes the lobby's verdict; `rules.state` lists the problems in the lobby | Start Game does nothing on a blocked pair and the status line says why | 3 |
@@ -344,7 +344,7 @@ Where the slices meet the lanes in flight:
   types it gives them ("Time"). Slice 4 adds `class` to its labelled
   objects. Slice 9 puts `check_pairs` beside its hopper policy. Slice 10
   types the holes of its `message`.
-- **The match generator lane** (`sim.rs`, `/v1/rules/simulate`). Slice 4
+- **The match generator lane** (`sim.rs`, `/v1/game-types/simulate`). Slice 4
   gives a generated match `labels::minimal` as its map, and is the one
   slice here that edits `sim.rs`.
 
@@ -363,5 +363,5 @@ Where the slices meet the lanes in flight:
 - [rules-start-gate.md](rules-start-gate.md): the check a map must pass before a script game starts, and where it runs.
 - [rules-engine.md](rules-engine.md): the engine, IR, VM, API and workbench.
 - [forge-design.md](../../extensions/forge/forge-design.md), [forge-features.md](../../extensions/forge/forge-features.md): the Forge document and what a label sits on.
-- [live-api.md](../../live/live-server/api/live-api-content.md#rules-scripts): the routes slices 4, 6 and 9 change.
+- [live-api-rules.md](../../live/live-server/api/live-api-rules.md#game-types): the routes slices 4, 6 and 9 change.
 - [web-app.md](../../live/web/web-app-pages.md#game-type-scripts): the workbench's layout and copy.

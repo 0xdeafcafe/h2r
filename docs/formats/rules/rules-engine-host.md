@@ -28,7 +28,7 @@ index (`+0x44`):
 | any other | refused: "script mode `n` is unknown to this build" |
 
 **Fetching a blob.** A blob that is neither built in nor in the store
-comes from Live, `GET /v1/rules/{hash}/ir`, by the full 64-digit hash:
+comes from Live, `GET /v1/game-types/{hash}/ir`, by the full 64-digit hash:
 the record carries only the prefix, so the full hash is the one a store
 bundle names for it (a Live variant's bundle names its script by hash).
 The start observer fetches it first, with no guest memory held, only on

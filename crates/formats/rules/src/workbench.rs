@@ -1,6 +1,6 @@
 //! The workbench: a script's check report and a scenario run over
-//! [`FakeGame`], as plain data. Live's `/v1/rules/check` and
-//! `/v1/rules/run` and the web workbench read these
+//! [`FakeGame`], as plain data. Live's `/v1/game-types/check` and
+//! `/v1/game-types/run` and the web workbench read these
 //! (`docs/formats/rules/rules-engine.md`, "Workbench").
 //!
 //! A run is deterministic: the same source, scenario and seed give the same

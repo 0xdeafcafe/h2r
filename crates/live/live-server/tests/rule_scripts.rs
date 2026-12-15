@@ -1,7 +1,8 @@
-//! The rules workbench (docs/live/live-server/api/live-api.md "Rules scripts"): check,
-//! run and the built-ins are public and rate-limited; an account saves a
-//! script that verifies, once per hash; anyone reads it back, its IR and
-//! an author's list; a second server on the log reads the same. Run with
+//! Game types (docs/live/live-server/api/live-api-rules.md "Game types"): check,
+//! run and the built-ins are public and rate-limited; an account publishes
+//! a game type that verifies, and only its first publisher publishes the
+//! hash again; anyone reads it back, its IR, its presets' variants and an
+//! author's list; a second server on the log reads the same. Run with
 //! the server's own timers and with none (the Worker's Durable Object).
 use crate::common::*;
 use axum::{http::Method, http::StatusCode};
@@ -22,7 +23,7 @@ async fn post(h: &Harness, path: &str, body: Value, headers: &[(&str, String)]) 
 #[tokio::test]
 async fn check_reports_the_hash_the_budget_and_errors_with_places() {
     let h = harness().await;
-    let r = post(&h, "/v1/rules/check", json!({"source": rules::builtin::SLAYER}), &[]).await;
+    let r = post(&h, "/v1/game-types/check", json!({"source": rules::builtin::SLAYER}), &[]).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.error());
     let v = r.json();
     assert_eq!(v["ok"], true);
@@ -39,7 +40,7 @@ async fn check_reports_the_hash_the_budget_and_errors_with_places() {
     assert_eq!(v["report"]["labels"], json!([]));
     assert_eq!(v["report"]["minimal"], json!([]));
 
-    let r = post(&h, "/v1/rules/check", json!({"source": BROKEN}), &[]).await;
+    let r = post(&h, "/v1/game-types/check", json!({"source": BROKEN}), &[]).await;
     assert_eq!(r.status, StatusCode::OK);
     let v = r.json();
     assert_eq!(v["ok"], false);
@@ -47,15 +48,15 @@ async fn check_reports_the_hash_the_budget_and_errors_with_places() {
     assert!(v["report"].is_null());
 
     let caps = "rules \"T\" 1\ntype slayer\nteams 2\nrequires player.team\non spawn(p) { set_team(p, team 1) }\n";
-    let v = post(&h, "/v1/rules/check", json!({"source": caps}), &[]).await.json();
+    let v = post(&h, "/v1/game-types/check", json!({"source": caps}), &[]).await.json();
     assert_eq!(v["report"]["capabilities"][0]["name"], "player.team");
     assert_eq!(v["report"]["capabilities"][0]["words"], "moves players between teams");
     assert_eq!(v["report"]["unhostable"], json!(["set_team"]));
 
     let big = "x".repeat(live_proto::rules::MAX_SOURCE + 1);
-    let r = post(&h, "/v1/rules/check", json!({"source": big}), &[]).await;
+    let r = post(&h, "/v1/game-types/check", json!({"source": big}), &[]).await;
     assert_eq!(r.status, StatusCode::PAYLOAD_TOO_LARGE, "{}", r.error());
-    let r = post(&h, "/v1/rules/check", json!({"src": "x"}), &[]).await;
+    let r = post(&h, "/v1/game-types/check", json!({"src": "x"}), &[]).await;
     assert_eq!(r.status, StatusCode::BAD_REQUEST);
 }
 
@@ -73,7 +74,7 @@ async fn run_traces_a_scenario_on_the_fake_game() {
         ],
     });
     let body = json!({"source": rules::builtin::SLAYER, "scenario": scenario});
-    let r = post(&h, "/v1/rules/run", body.clone(), &[]).await;
+    let r = post(&h, "/v1/game-types/run", body.clone(), &[]).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.error());
     let v = r.json();
     assert_eq!(v["ok"], true);
@@ -93,25 +94,25 @@ async fn run_traces_a_scenario_on_the_fake_game() {
     assert_eq!(v["last_tick"], 30);
     assert_eq!(v["scores"], json!([{"slot": 0, "score": 0}, {"slot": 1, "score": 0}]));
     // The same request, the same trace.
-    assert_eq!(post(&h, "/v1/rules/run", body, &[]).await.json(), v);
+    assert_eq!(post(&h, "/v1/game-types/run", body, &[]).await.json(), v);
 
     // A map the script has no requirement of runs, under either name, with
     // the things' classes; one with an unknown field or class is refused.
     for key in ["map", "labelled"] {
         let mut with = scenario.clone();
         with[key] = json!([{"label": "hill", "object": 40, "number": 0, "class": "volume"}]);
-        let r = post(&h, "/v1/rules/run", json!({"source": rules::builtin::SLAYER, "scenario": with}), &[]).await;
+        let r = post(&h, "/v1/game-types/run", json!({"source": rules::builtin::SLAYER, "scenario": with}), &[]).await;
         assert_eq!(r.status, StatusCode::OK, "{key}: {}", r.error());
         assert_eq!(r.json()["ok"], true);
     }
     let mut bad = scenario.clone();
     bad["map"] = json!([{"label": "hill", "object": 40, "class": "wall"}]);
-    let r = post(&h, "/v1/rules/run", json!({"source": rules::builtin::SLAYER, "scenario": bad}), &[]).await;
+    let r = post(&h, "/v1/game-types/run", json!({"source": rules::builtin::SLAYER, "scenario": bad}), &[]).await;
     assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.error());
 
     let r = post(
         &h,
-        "/v1/rules/run",
+        "/v1/game-types/run",
         json!({"source": BROKEN, "scenario": {}}),
         &[],
     )
@@ -128,7 +129,7 @@ async fn run_traces_a_scenario_on_the_fake_game() {
     ] {
         let r = post(
             &h,
-            "/v1/rules/run",
+            "/v1/game-types/run",
             json!({"source": rules::builtin::SLAYER, "scenario": bad}),
             &[],
         )
@@ -140,7 +141,7 @@ async fn run_traces_a_scenario_on_the_fake_game() {
 #[tokio::test]
 async fn builtins_are_listed_with_their_source() {
     let h = harness().await;
-    let r = h.get("/v1/rules/builtin").await;
+    let r = h.get("/v1/game-types/builtin").await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.error());
     let v = r.json();
     let items = v["items"].as_array().expect("items");
@@ -166,7 +167,7 @@ async fn builtins_are_listed_with_their_source() {
 const IDE_SRC: &str = "rules \"T\" 1\ntype slayer\noption points: int 1..5 = 1\non kill(victim, killer) {\n    score(killer, points)\n    \n}\n";
 
 async fn ide(h: &Harness, body: Value) -> Value {
-    let r = post(h, "/v1/rules/ide", body, &[]).await;
+    let r = post(h, "/v1/game-types/ide", body, &[]).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.error());
     r.json()
 }
@@ -281,14 +282,14 @@ async fn ide_answers_each_op_in_lsp_shapes() {
         json!({"source": src, "op": "tokens", "extra": 1}),
         json!({"op": "tokens"}),
     ] {
-        let r = post(&h, "/v1/rules/ide", bad.clone(), &[]).await;
+        let r = post(&h, "/v1/game-types/ide", bad.clone(), &[]).await;
         assert_eq!(r.status, StatusCode::BAD_REQUEST, "{bad}: {}", r.error());
     }
     let big = "x".repeat(live_proto::rules::MAX_SOURCE + 1);
-    let r = post(&h, "/v1/rules/ide", json!({"source": big, "op": "tokens"}), &[]).await;
+    let r = post(&h, "/v1/game-types/ide", json!({"source": big, "op": "tokens"}), &[]).await;
     assert_eq!(r.status, StatusCode::PAYLOAD_TOO_LARGE);
 
-    let r = h.call(Method::GET, "/v1/rules/ide/legend", &[], "").await;
+    let r = h.call(Method::GET, "/v1/game-types/ide/legend", &[], "").await;
     assert_eq!(r.status, StatusCode::OK);
     assert_eq!(r.json(), json!({"legend": rules::ide::LEGEND}));
 }
@@ -298,7 +299,7 @@ async fn ide_requests_are_rate_limited_apart_from_checks() {
     let h = harness().await;
     let mut limited = false;
     for _ in 0..(live_server::rule_scripts::RATE.1 + 5) {
-        let r = post(&h, "/v1/rules/ide", json!({"source": "x", "op": "tokens"}), &[]).await;
+        let r = post(&h, "/v1/game-types/ide", json!({"source": "x", "op": "tokens"}), &[]).await;
         if r.status == StatusCode::TOO_MANY_REQUESTS {
             limited = true;
             break;
@@ -307,7 +308,7 @@ async fn ide_requests_are_rate_limited_apart_from_checks() {
     }
     assert!(limited, "the burst runs out");
     // A check still has its own bucket.
-    let r = post(&h, "/v1/rules/check", json!({"source": "x"}), &[]).await;
+    let r = post(&h, "/v1/game-types/check", json!({"source": "x"}), &[]).await;
     assert_eq!(r.status, StatusCode::OK);
 }
 
@@ -316,7 +317,7 @@ async fn checks_are_rate_limited_per_client() {
     let h = harness().await;
     let mut limited = false;
     for _ in 0..(live_server::rule_scripts::RATE.1 + 5) {
-        let r = post(&h, "/v1/rules/check", json!({"source": "x"}), &[]).await;
+        let r = post(&h, "/v1/game-types/check", json!({"source": "x"}), &[]).await;
         if r.status == StatusCode::TOO_MANY_REQUESTS {
             limited = true;
             break;
@@ -331,7 +332,7 @@ async fn save(h: &Harness, who: Option<&User>, source: &str) -> Resp {
         .map(|u| h.bearer(u, lxm::CONTENT_WRITE))
         .into_iter()
         .collect();
-    post(h, "/v1/rules", json!({"source": source}), &headers).await
+    post(h, "/v1/game-types", json!({"source": source}), &headers).await
 }
 
 async fn flow(timers: Timers) {
@@ -370,12 +371,12 @@ async fn flow(timers: Timers) {
     assert_eq!(h.post_event(&me, forged).await.status, StatusCode::FORBIDDEN);
 
     for h in [&h, &start_with(store.clone(), live_server::Policy::default(), timers).await] {
-        let r = h.get(&format!("/v1/rules/{hash}")).await;
+        let r = h.get(&format!("/v1/game-types/{hash}")).await;
         assert_eq!(r.status, StatusCode::OK, "{}", r.error());
         assert_eq!(r.json()["source"], rules::builtin::SLAYER);
         assert_eq!(r.json()["name"], "Slayer");
 
-        let r = h.get(&format!("/v1/rules/{hash}/ir")).await;
+        let r = h.get(&format!("/v1/game-types/{hash}/ir")).await;
         assert_eq!(r.status, StatusCode::OK);
         assert_eq!(
             r.body,
@@ -383,19 +384,19 @@ async fn flow(timers: Timers) {
         );
 
         for author in ["Scripter".to_string(), me.xuid.to_string()] {
-            let r = h.get(&format!("/v1/rules?author={author}")).await;
+            let r = h.get(&format!("/v1/game-types?author={author}")).await;
             assert_eq!(r.status, StatusCode::OK, "{}", r.error());
             assert_eq!(r.json()["items"][0]["hash"], hash);
         }
-        let r = h.get("/v1/rules?author=Other").await;
+        let r = h.get("/v1/game-types?author=Other").await;
         assert_eq!(r.json()["items"], json!([]));
-        assert_eq!(h.get("/v1/rules?author=Nobody").await.status, StatusCode::NOT_FOUND);
-        assert_eq!(h.get("/v1/rules").await.status, StatusCode::BAD_REQUEST);
+        assert_eq!(h.get("/v1/game-types?author=Nobody").await.status, StatusCode::NOT_FOUND);
+        assert_eq!(h.get("/v1/game-types").await.status, StatusCode::BAD_REQUEST);
         assert_eq!(
-            h.get(&format!("/v1/rules/{}", "cd".repeat(32))).await.status,
+            h.get(&format!("/v1/game-types/{}", "cd".repeat(32))).await.status,
             StatusCode::NOT_FOUND
         );
-        assert_eq!(h.get("/v1/rules/nope").await.status, StatusCode::NOT_FOUND);
+        assert_eq!(h.get("/v1/game-types/nope").await.status, StatusCode::NOT_FOUND);
     }
 }
 
@@ -413,7 +414,7 @@ async fn saving_with_no_timers() {
 async fn simulate_plays_a_generated_match_and_sums_up_a_batch() {
     let h = harness().await;
     let body = json!({"source": rules::builtin::SLAYER, "players": 8, "teams": 2, "seed": 5, "matches": 6});
-    let r = post(&h, "/v1/rules/simulate", body.clone(), &[]).await;
+    let r = post(&h, "/v1/game-types/simulate", body.clone(), &[]).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.error());
     let v = r.json();
     assert_eq!(v["ok"], true);
@@ -450,12 +451,12 @@ async fn simulate_plays_a_generated_match_and_sums_up_a_batch() {
     assert!(first["type"] == "kill" || first["type"] == "spawn", "{first}");
     assert!(m["trace"]["limit"] == "score" || m["trace"]["limit"] == "time");
     // The same request, the same answer.
-    assert_eq!(post(&h, "/v1/rules/simulate", body, &[]).await.json(), v);
+    assert_eq!(post(&h, "/v1/game-types/simulate", body, &[]).await.json(), v);
 
     // The match's scenario runs again through `run`, to the same scores.
     let again = post(
         &h,
-        "/v1/rules/run",
+        "/v1/game-types/run",
         json!({"source": rules::builtin::SLAYER, "scenario": m["scenario"]}),
         &[],
     )
@@ -467,7 +468,7 @@ async fn simulate_plays_a_generated_match_and_sums_up_a_batch() {
     // One match: no summary, the match alone.
     let v = post(
         &h,
-        "/v1/rules/simulate",
+        "/v1/game-types/simulate",
         json!({"source": rules::builtin::SLAYER, "seed": 7}),
         &[],
     )
@@ -482,7 +483,7 @@ async fn simulate_plays_a_generated_match_and_sums_up_a_batch() {
 #[tokio::test]
 async fn simulate_refuses_a_bad_setup_and_reports_a_script_that_does_not_build() {
     let h = harness().await;
-    let r = post(&h, "/v1/rules/simulate", json!({"source": BROKEN}), &[]).await;
+    let r = post(&h, "/v1/game-types/simulate", json!({"source": BROKEN}), &[]).await;
     assert_eq!(r.status, StatusCode::OK);
     assert_eq!(r.json()["ok"], false);
     assert_eq!(r.json()["errors"][0]["line"], 4);
@@ -499,11 +500,11 @@ async fn simulate_refuses_a_bad_setup_and_reports_a_script_that_does_not_build()
     ] {
         let mut body = bad.clone();
         body["source"] = json!(rules::builtin::SLAYER);
-        let r = post(&h, "/v1/rules/simulate", body, &[]).await;
+        let r = post(&h, "/v1/game-types/simulate", body, &[]).await;
         assert_eq!(r.status, StatusCode::BAD_REQUEST, "{bad}: {}", r.error());
     }
     let big = "x".repeat(live_proto::rules::MAX_SOURCE + 1);
-    let r = post(&h, "/v1/rules/simulate", json!({"source": big}), &[]).await;
+    let r = post(&h, "/v1/game-types/simulate", json!({"source": big}), &[]).await;
     assert_eq!(r.status, StatusCode::PAYLOAD_TOO_LARGE, "{}", r.error());
 }
 
@@ -515,7 +516,7 @@ async fn simulate_shares_the_workbench_bucket_and_a_batch_costs_more() {
     for _ in 0..(live_server::rule_scripts::RATE.1 + 5) {
         let r = post(
             &h,
-            "/v1/rules/simulate",
+            "/v1/game-types/simulate",
             json!({"source": rules::builtin::SLAYER, "players": 2, "matches": 2, "length": 5}),
             &[],
         )
@@ -535,7 +536,7 @@ async fn simulate_shares_the_workbench_bucket_and_a_batch_costs_more() {
 #[tokio::test]
 async fn the_script_view_lists_settings_and_quick() {
     let h = harness().await;
-    let r = post(&h, "/v1/rules/check", json!({"source": rules::builtin::DUEL}), &[]).await;
+    let r = post(&h, "/v1/game-types/check", json!({"source": rules::builtin::DUEL}), &[]).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.error());
     let v = r.json();
     assert_eq!(v["ok"], true);
@@ -555,13 +556,94 @@ async fn the_script_view_lists_settings_and_quick() {
     assert_eq!(quick[0], json!({"kind": "setting", "name": "score_limit", "label": score["label"]}));
 
     // A script that scores itself and declares no settings.
-    let v = post(&h, "/v1/rules/check", json!({"source": rules::builtin::SLAYER}), &[]).await.json();
+    let v = post(&h, "/v1/game-types/check", json!({"source": rules::builtin::SLAYER}), &[]).await.json();
     assert_eq!(v["scoring"], "script");
     assert!(v.get("settings").is_none());
     assert!(v.get("quick").is_none());
     // A script that does not build has none of it.
-    let v = post(&h, "/v1/rules/check", json!({"source": BROKEN}), &[]).await.json();
+    let v = post(&h, "/v1/game-types/check", json!({"source": BROKEN}), &[]).await.json();
     for k in ["scoring", "about", "settings", "quick"] {
         assert!(v.get(k).is_none(), "{k}");
+    }
+}
+
+const COUNT_UP: &str = "rules \"Count Up\" 1\ntype slayer\noption kill_points: int 1..5 = 1\non kill(victim, killer) {\n    if let k = killer {\n        score(k, kill_points)\n    }\n}\n\npreset \"Pro\" {\n    score_limit = 50\n    kill_points = 2\n}\n";
+
+async fn publish(h: &Harness, who: &User, body: Value) -> Resp {
+    post(h, "/v1/game-types", body, &[h.bearer(who, lxm::CONTENT_WRITE)]).await
+}
+
+#[tokio::test]
+async fn a_game_types_presets_are_variants_its_author_publishes_again() {
+    let store: Arc<dyn Store> = Arc::new(MemoryStore::new());
+    let h = start_with(store.clone(), live_server::Policy::default(), Timers::Spawned).await;
+    let me = h.create("Scripter").await;
+    let other = h.create("Other").await;
+    let hash = rules::compile(COUNT_UP).unwrap().id().to_string();
+
+    let r = publish(&h, &me, json!({"source": COUNT_UP})).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.error());
+    assert_eq!(r.json()["script"]["presets"], json!(["Pro"]));
+
+    // A preset's variant: from_preset, its source attached, its author in.
+    let r = h.get(&format!("/v1/game-types/{hash}/presets/pro/h2variant")).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.error());
+    assert!(r.headers["content-disposition"].to_str().unwrap().contains("Pro.h2variant"));
+    let b = variants::portable::read(std::str::from_utf8(&r.body).unwrap()).unwrap();
+    let c = rules::lang::diagnose(COUNT_UP);
+    let mut want = variants::game_type::from_preset(c.ir.as_ref().unwrap(), Some(COUNT_UP), &c.presets[0]).unwrap();
+    want.author = Some(variants::portable::Author { xuid: me.xuid.to_string(), gamertag: "Scripter".into() });
+    assert_eq!(b, want);
+    assert_eq!(b.script.as_ref().unwrap().hash, hash);
+    let r = h.get(&format!("/v1/game-types/{hash}/presets/Nope/h2variant")).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+
+    // Its author publishes it again with another preset: the same hash, a
+    // newer file. The same file again changes nothing.
+    let more = format!("{COUNT_UP}\npreset \"Quick\" {{\n    time_limit = 300s\n}}\n");
+    assert_eq!(rules::compile(&more).unwrap().id().to_string(), hash);
+    let r = publish(&h, &me, json!({"source": more})).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.error());
+    assert_eq!(r.json()["saved"], true);
+    assert_eq!(r.json()["script"]["presets"], json!(["Pro", "Quick"]));
+    let r = publish(&h, &me, json!({"source": more})).await;
+    assert_eq!((r.status, r.json()["saved"].clone()), (StatusCode::OK, json!(false)));
+    // Anyone else's publish of the hash keeps the author's.
+    let r = publish(&h, &other, json!({"source": COUNT_UP})).await;
+    assert_eq!((r.status, r.json()["saved"].clone()), (StatusCode::OK, json!(false)));
+    assert_eq!(r.json()["script"]["gamertag"], "Scripter");
+    assert_eq!(r.json()["script"]["presets"], json!(["Pro", "Quick"]));
+
+    // A preset whose record the game would not keep is refused by name.
+    let jugg = "rules \"J\" 1\ntype juggernaut\nuses juggernaut\npreset \"Teams\" {\n    team_play = true\n}\n";
+    let r = publish(&h, &me, json!({"source": jugg})).await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+    assert!(r.json()["message"].as_str().unwrap().starts_with("preset \"Teams\": "), "{}", r.json());
+
+    // A game type of several files travels with its modules.
+    let main = "rules \"Split\" 1\ntype slayer\nuse \"waves.rules\"\non kill(v, k) { if k != none { score(k, bonus()) } }\n\npreset \"Two\" {\n    score_limit = 20\n}\n";
+    let waves = "const base = 2\nfn bonus() -> int = base + 1\n";
+    let r = publish(&h, &me, json!({"source": main})).await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "a module it lacks");
+    let r = publish(&h, &me, json!({"source": main, "modules": {"waves.rules": waves}})).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.error());
+    let split = r.json()["script"]["hash"].as_str().unwrap().to_string();
+    assert_eq!(r.json()["script"]["modules"]["waves.rules"], waves);
+
+    // A second server on the log reads the same.
+    for h in [&h, &start_with(store.clone(), live_server::Policy::default(), Timers::Spawned).await] {
+        let r = h.get(&format!("/v1/game-types/{hash}")).await;
+        assert_eq!(r.json()["source"], more);
+        assert_eq!(r.json()["presets"], json!(["Pro", "Quick"]));
+        let r = h.get(&format!("/v1/game-types/{hash}/presets/Quick/h2variant")).await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.error());
+        let r = h.get(&format!("/v1/game-types/{split}/ir")).await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.error());
+        let read = |n: &str| (n == "waves.rules").then(|| waves.to_string());
+        assert_eq!(r.body, rules::lang::compile_files("x.rules", main, &read).unwrap().encode());
+        let r = h.get(&format!("/v1/game-types/{split}/presets/Two/h2variant")).await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.error());
+        let b = variants::portable::read(std::str::from_utf8(&r.body).unwrap()).unwrap();
+        assert_eq!(b.script.as_ref().unwrap().modules["waves.rules"], waves);
     }
 }

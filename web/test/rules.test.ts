@@ -375,18 +375,18 @@ describe("a variant page's script view", () => {
     const urls: string[] = [];
     const f = (async (url: string) => {
       urls.push(url);
-      if (url.endsWith(`/rules/${HASH}`)) return reply({ error: "not_found", message: "no such script" }, 404);
-      if (url.endsWith("/rules/builtin")) return reply({ items: [{ name: "Duel", engine: 2, source: SRC, hash: HASH, example: false }] });
+      if (url.endsWith(`/game-types/${HASH}`)) return reply({ error: "not_found", message: "no such script" }, 404);
+      if (url.endsWith("/game-types/builtin")) return reply({ items: [{ name: "Duel", engine: 2, source: SRC, hash: HASH, example: false }] });
       return reply(checked);
     }) as unknown as typeof fetch;
     const v = await fetchScriptView("/v1", HASH, f);
     expect(v?.scoring).toBe("carrier");
     expect(v?.quick.map((q) => q.name)).toEqual(["score_limit"]);
-    expect(urls.at(-1)).toBe("/v1/rules/check");
+    expect(urls.at(-1)).toBe("/v1/game-types/check");
   });
 
   test("a hash the server has no script for is null", async () => {
-    const f = (async (url: string) => (url.endsWith("/rules/builtin") ? reply({ items: [] }) : reply({ error: "not_found", message: "x" }, 404))) as unknown as typeof fetch;
+    const f = (async (url: string) => (url.endsWith("/game-types/builtin") ? reply({ items: [] }) : reply({ error: "not_found", message: "x" }, 404))) as unknown as typeof fetch;
     expect(await fetchScriptView("/v1", HASH, f)).toBeNull();
   });
 });
@@ -457,7 +457,7 @@ describe("the calls", () => {
     const { f, calls } = recorder((url) => json(url.endsWith("/check") ? { ok: true, hash: "ab".repeat(32), errors: [] } : { ok: true, saved: true, script: { hash: "ab".repeat(32), name: "Test", version: 1, source: SRC } }, 201));
     const c = await checkRules("http://x/v1", SRC, f);
     expect(c.ok).toBe(true);
-    expect(calls[0]!.url).toBe("http://x/v1/rules/check");
+    expect(calls[0]!.url).toBe("http://x/v1/game-types/check");
     expect(JSON.parse(String(calls[0]!.init.body))).toEqual({ source: SRC });
     const r = await saveRules("http://x/v1", "localhost", me(), SRC, f);
     expect(r.saved).toBe(true);
@@ -471,7 +471,7 @@ describe("the calls", () => {
     const stop = new AbortController();
     const t = await runRules("http://x/v1", SRC, defaultScenario(), f, stop.signal);
     expect(runFailed(t)).toBe(false);
-    expect(calls[0]!.url).toBe("http://x/v1/rules/run");
+    expect(calls[0]!.url).toBe("http://x/v1/game-types/run");
     expect(JSON.parse(String(calls[0]!.init.body))).toEqual({ source: SRC, scenario: buildScenario(defaultScenario()) });
     expect(calls[0]!.init.signal).toBe(stop.signal);
   });
@@ -496,10 +496,10 @@ describe("the mock's workbench", async () => {
 
   test("run scores kills; builtin lists Slayer", async () => {
     const m = new MockRules(new World());
-    const r = await m.handle(new Request("http://m/v1/rules/run", { method: "POST", body: JSON.stringify({ source: SRC, scenario: buildScenario(defaultScenario()) }) }), new URL("http://m/v1/rules/run"));
+    const r = await m.handle(new Request("http://m/v1/game-types/run", { method: "POST", body: JSON.stringify({ source: SRC, scenario: buildScenario(defaultScenario()) }) }), new URL("http://m/v1/game-types/run"));
     const t = parseTrace(r!.body) as Trace;
     expect(t.ticks[0]!.calls[0]).toEqual({ entry: "score", args: ["player 0", "1"] });
-    const b = await m.handle(new Request("http://m/v1/rules/builtin"), new URL("http://m/v1/rules/builtin"));
+    const b = await m.handle(new Request("http://m/v1/game-types/builtin"), new URL("http://m/v1/game-types/builtin"));
     expect((b!.body as { items: Array<{ name: string }> }).items[0]!.name).toBe("Slayer");
     const listed = parseBuiltins(b!.body);
     expect(listed[0]).toMatchObject({ name: "Slayer", example: false, key: null });
@@ -509,7 +509,7 @@ describe("the mock's workbench", async () => {
 
   test("with the tools off every route is a server from before them", async () => {
     const m = new MockRules(new World(), false);
-    for (const [path, method] of [["/v1/rules/check", "POST"], ["/v1/rules/run", "POST"], ["/v1/rules/simulate", "POST"], ["/v1/rules/builtin", "GET"], ["/v1/rules/ide", "POST"]] as const) {
+    for (const [path, method] of [["/v1/game-types/check", "POST"], ["/v1/game-types/run", "POST"], ["/v1/game-types/simulate", "POST"], ["/v1/game-types/builtin", "GET"], ["/v1/game-types/ide", "POST"]] as const) {
       const r = await m.handle(new Request(`http://m${path}`, { method, body: method === "POST" ? JSON.stringify({ source: SRC }) : undefined }), new URL(`http://m${path}`));
       expect(r!.status).toBe(404);
       const body = r!.body as { error: string; message: string };
@@ -683,7 +683,7 @@ describe("generated matches", () => {
     const stop = new AbortController();
     const r = await simulateRules("http://x/v1", SRC, { players: 4, teamPlay: true, seed: 9 }, 25, undefined, f, stop.signal);
     expect(simFailed(r)).toBe(false);
-    expect(calls[0]!.url).toBe("http://x/v1/rules/simulate");
+    expect(calls[0]!.url).toBe("http://x/v1/game-types/simulate");
     expect(JSON.parse(String(calls[0]!.init.body))).toEqual({ source: SRC, players: 4, teams: 2, seed: 9, matches: 25 });
     expect(calls[0]!.init.signal).toBe(stop.signal);
     await simulateRules("http://x/v1", SRC, { players: 4, teamPlay: false, seed: 9 }, 1, 12, f);
@@ -696,7 +696,7 @@ describe("the mock's generated matches", async () => {
   const { World } = await import("../mock/world");
   const call = async (body: unknown) => {
     const m = new MockRules(new World());
-    return m.handle(new Request("http://m/v1/rules/simulate", { method: "POST", body: JSON.stringify(body) }), new URL("http://m/v1/rules/simulate"));
+    return m.handle(new Request("http://m/v1/game-types/simulate", { method: "POST", body: JSON.stringify(body) }), new URL("http://m/v1/game-types/simulate"));
   };
 
   test("the same seed gives the same batch, and another seed another", async () => {
@@ -736,7 +736,7 @@ describe("the mock's generated matches", async () => {
     expect(one.summary).toBeNull();
     expect(one.rows).toEqual([]);
     expect(one.match.scenario.players.length).toBe(8);
-    const again = await m.handle(new Request("http://m/v1/rules/run", { method: "POST", body: JSON.stringify({ source: SRC, scenario: buildScenario(one.match.scenario) }) }), new URL("http://m/v1/rules/run"));
+    const again = await m.handle(new Request("http://m/v1/game-types/run", { method: "POST", body: JSON.stringify({ source: SRC, scenario: buildScenario(one.match.scenario) }) }), new URL("http://m/v1/game-types/run"));
     expect((parseTrace(again!.body) as Trace).scores).toEqual(one.match.trace.scores);
   });
 
