@@ -2609,9 +2609,16 @@ pub fn search_button_width(ui: &Ui) -> f32 {
 /// The command launcher expands to name the searchable content when
 /// the window has room. The compact form retains the same hit target.
 pub fn search_button(ui: &Ui, id: &str, tip: &str, width: f32) -> bool {
+    launcher(ui, id, tip, width, &[SEARCH_SCOPE, "Search ick", "Search"])
+}
+
+/// [`search_button`] with its own `hints`, longest first: the widest that
+/// fits is drawn (the Agent panel's way into the command bar).
+pub fn launcher(ui: &Ui, id: &str, tip: &str, width: f32, hints: &[&str]) -> bool {
     let (minimum, cap) = search_button_parts(ui);
     let w = width.max(minimum);
-    let wide = w >= minimum + ui.calc_text_size("Search")[0] + 12.0;
+    let shortest = hints.last().map_or(0.0, |h| ui.calc_text_size(h)[0]);
+    let wide = w >= minimum + shortest + 12.0;
     let h = control_h();
     let (clicked, hovered, held) = press_box(ui, &format!("{}##{id}", icon::SEARCH), [w, h]);
     let colour = eased_ink(DIM, TEXT, hovered, held);
@@ -2626,8 +2633,9 @@ pub fn search_button(ui: &Ui, id: &str, tip: &str, width: f32) -> bool {
     let cx = x + w - cap - 4.0;
     if wide {
         let start = x + 8.0 + glyph_w + 6.0;
-        let hint = [SEARCH_SCOPE, "Search ick", "Search"]
-            .into_iter()
+        let hint = hints
+            .iter()
+            .copied()
             .find(|text| ui.calc_text_size(text)[0] <= cx - start - 6.0)
             .unwrap_or("");
         dl.add_text([start, text_top(ui, y, h)], ink(colour), hint);
