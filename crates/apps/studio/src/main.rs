@@ -304,6 +304,9 @@ fn ini_path() -> PathBuf {
 mod incursion_companion;
 
 fn main() -> Result<()> {
+    // The games, before any subcommand runs: a sandbox file names its games
+    // by their keys, and the level store's games are theirs.
+    boot::register_games();
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--incursion-companion")) {
         return incursion_companion::run();
     }

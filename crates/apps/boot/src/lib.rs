@@ -8,9 +8,16 @@
 //! Nothing derived from the disc is written outside the caller's output
 //! directory, which should be under `$TMPDIR` or `target/`.
 
-// The tag definitions for this crate's tests (`tags::defs::install`).
+// The tag definitions for this crate's tests (`tags::defs::install`), and
+// the games and their store places ([`register_level_build`]), as every
+// binary installs them.
 #[cfg(test)]
-tag_defs_data::install_for_tests!();
+fn install_for_tests(files: tags::defs::Files) {
+    tags::defs::install(files);
+    register_level_build();
+}
+#[cfg(test)]
+tag_defs_data::install_for_tests!(crate::install_for_tests);
 
 pub use game::*;
 // Two independent launch steps at once (beside.rs).
@@ -143,20 +150,28 @@ pub fn install_tag_definitions() {
     register_level_build();
 }
 
-/// The guests' store namespaces and their readers and makers for facet fills
-/// (`tags::facets`, docs/dev/cross-game-data.md, "`vehicle.drive`"): Halo
-/// 1's, which `h1_sim::register` also registers beside its movement step.
-/// And the games' manifests, whose `weapon.dual_wield` answers decide a
-/// build's dual wield (`workspace::sandbox_source`, docs/dev/game-capabilities.md),
-/// and whose store places are the level store's games
-/// (`game::sandbox::register_stores`).
-/// Idempotent.
-pub fn register_level_build() {
+/// The games the engine hosts, Halo 2 first, and their store places as the
+/// level store's games (docs/dev/game-capabilities.md, "Identity"): the one
+/// list of games every binary registers. A sandbox file names its games by
+/// these keys, so each `main` calls this before any subcommand runs, and
+/// [`register_level_build`] and the run call it too. Idempotent.
+pub fn register_games() {
     h2_game::register();
     h1_game::register();
     h3_game::register();
     campaign_evolved_game::register();
     game::sandbox::register_stores();
+}
+
+/// The guests' store namespaces and their readers and makers for facet fills
+/// (`tags::facets`, docs/dev/cross-game-data.md, "`vehicle.drive`"): Halo
+/// 1's, which `h1_sim::register` also registers beside its movement step.
+/// And the games ([`register_games`]), whose `weapon.dual_wield` answers
+/// decide a build's dual wield (`workspace::sandbox_source`,
+/// docs/dev/game-capabilities.md).
+/// Idempotent.
+pub fn register_level_build() {
+    register_games();
     h1_sim::drive_facets::register();
     campaign_evolved_import::register();
 }
@@ -330,13 +345,8 @@ fn run_configured(
     replay: Option<(theater::Replay, Instant)>,
 ) -> Result<RunReport> {
     // The games the engine hosts and their capability answers, Halo 2
-    // first (docs/dev/game-capabilities.md).
-    h2_game::register();
-    h1_game::register();
-    h3_game::register();
-    campaign_evolved_game::register();
-    // Their store places are the level store's list of games.
-    game::sandbox::register_stores();
+    // first, and their store places (docs/dev/game-capabilities.md).
+    register_games();
     // The games behind the engine's seams (docs/dev/multi-game.md), Halo
     // 2's included: its vehicle update is the `halo2` vehicle step.
     sim_objects::native::register();

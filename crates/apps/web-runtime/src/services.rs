@@ -775,11 +775,7 @@ mod enabled {
         // The games and their health and HUD models, which the served
         // level's words resolve through, as boot registers them
         // (docs/dev/game-capabilities.md, "Health and HUD models").
-        h2_game::register();
-        h1_game::register();
-        h3_game::register();
-        campaign_evolved_game::register();
-        game::sandbox::register_stores();
+        crate::content::register_games();
         let game = game::plan::register_game(
             &mut features,
             game::plan::Host {
@@ -1330,6 +1326,7 @@ mod enabled {
         // documents before registration asks for the first screen.
         fn page_registry() -> hooks::Registry {
             tags::defs::install(tag_defs_data::FILES);
+            crate::content::register_games();
             let switches = page_switches();
             let _ = crate::content::set(&|name| switches.feature(name, true));
             hooks::Registry::new(switches)

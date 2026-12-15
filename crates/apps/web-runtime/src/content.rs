@@ -27,6 +27,20 @@ pub(crate) mod baked {
     include!(concat!(env!("OUT_DIR"), "/packages_baked.rs"));
 }
 
+/// The games the browser hosts, as boot registers them
+/// (docs/dev/game-capabilities.md): their capability answers and models,
+/// the words a sandbox file names them by (`workspace::sandbox::Game`), and
+/// their store places, handed to the level store
+/// (`game::sandbox::register_stores`). Before any sandbox parses;
+/// idempotent.
+pub fn register_games() {
+    h2_game::register();
+    h1_game::register();
+    h3_game::register();
+    campaign_evolved_game::register();
+    game::sandbox::register_stores();
+}
+
 /// The baked packages, with a line for each that did not read.
 pub fn baked() -> (Vec<workspace::Loaded>, Vec<String>) {
     workspace::baked(baked::BAKED)
@@ -108,6 +122,7 @@ mod tests {
     /// reads, and with every feature on all of them are on, ours.
     #[test]
     fn the_baked_set_is_every_content_package_on() {
+        register_games();
         let set = set(&|_| true);
         assert!(set.problems.is_empty(), "{:?}", set.problems);
         let on = ids(&set);
@@ -129,6 +144,7 @@ mod tests {
     /// `core` and `ui` are always on.
     #[test]
     fn a_feature_off_leaves_its_package_out() {
+        register_games();
         let set = set(&|f| f != "pogo");
         let on = ids(&set);
         assert!(!on.iter().any(|p| p == "pogo"), "{on:?}");
@@ -144,6 +160,7 @@ mod tests {
     /// name. Nothing else on the disc goes through it.
     #[test]
     fn the_rewrite_runs_the_kits_on_the_files_they_are_for() {
+        register_games();
         let set = set(&|_| true);
         let rewrite = rewrite(&set, None);
         assert!(!rewrite.is_empty());

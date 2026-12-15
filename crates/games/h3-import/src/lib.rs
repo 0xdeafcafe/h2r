@@ -3,8 +3,18 @@
 
 pub use h1_import::disc::DiscRef;
 
+// The tag definitions for this crate's tests, and the games a sandbox
+// file names by their keys (`workspace::sandbox::Game`), as boot registers
+// them.
 #[cfg(test)]
-tag_defs_data::install_for_tests!();
+fn install_for_tests(files: tags::defs::Files) {
+    tags::defs::install(files);
+    h2_game::register();
+    h1_game::register();
+    h3_game::register();
+}
+#[cfg(test)]
+tag_defs_data::install_for_tests!(crate::install_for_tests);
 
 #[cfg(test)]
 fn repo_root() -> std::path::PathBuf {
