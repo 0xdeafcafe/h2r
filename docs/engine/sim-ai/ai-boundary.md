@@ -220,14 +220,12 @@ does the same:
 | a pool with no guest array (a harness's `Take::Whole`, an array the guest has not made), or an element whose read faults | zero bytes, as an unmapped guest read; the fault is a gap once per array |
 | `slots::delete` of a free slot | a gap at the call site and nothing changes: retail clears the salt again and drops the live count by one, a count a pool (its live slots) does not hold |
 | `l2::handle` of a free slot, for a call that takes a handle | a gap at the call site and `Handle::NONE`, which the callee refuses as stale |
+| a free object slot (`cx.obj`, `cx.obj_mut`) | a gap at the call site, then `ObjectTable::stale_at`: the header the delete left (the table's own for a slot freed since its last scatter, else the guest's) and `body_size` bytes at its body address, through the crossing's reader (`guest::ReaderMem`) |
+| a free player slot (`cx.player`) | a gap at the call site, then `PlayersState::stale_at`: the player as freed since the last scatter, else the guest's element |
 
 `Ai::stale` is emptied at every crossing in (`read_in`), never saved or
 hashed. A slot the port freed this crossing reads the guest's bytes from
 the start of the crossing, not the record the free dropped.
-
-Not covered: `cx.obj`, `cx.obj_mut` and `cx.player` read other stores
-(`sim_objects::ObjectTable`, `sim_players`); a free slot there is still a
-named panic.
 
 Tests set `H2_GAPS=panic`; `logging::gap::carry_on` runs a closure with
 its thread's gaps logged, for a test of what a caller does after the gap

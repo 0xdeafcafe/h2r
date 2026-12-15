@@ -251,3 +251,37 @@ fn a_freed_prop_references_track_is_its_stale_one() {
     let track = carry_on(|| with_cx!(w, cx, crate::perception::f25d700(&mut cx, FREED)));
     assert_eq!(track, Some(0x8003_0005));
 }
+
+/// `cx.obj` of an object freed this crossing: a gap, then the header the delete left (its kind and
+/// cluster); a write through `cx.obj_mut` stays in the crossing's copy.
+#[test]
+fn a_freed_object_reads_the_header_its_delete_left() {
+    let mut w = World::new();
+    let h = w.objects.alloc(sim_objects::ObjectRecord { kind: 3, cluster: 9, ..Default::default() }).expect("room");
+    w.objects.delete(h).expect("live");
+    if panics() {
+        assert!(panic_text(|| with_cx!(w, cx, cx.obj(h.raw()).kind)).is_some());
+    }
+    let (kind, cluster, written) = carry_on(|| {
+        with_cx!(w, cx, {
+            let r = cx.obj(h.raw());
+            let (kind, cluster) = (r.kind, r.cluster);
+            cx.obj_mut(h.raw()).flags = 0x40;
+            (kind, cluster, cx.obj(h.raw()).flags)
+        })
+    });
+    assert_eq!((kind, cluster, written), (3, 9, 0x40));
+    assert!(w.objects.handle_at(h.index()).is_none(), "the table keeps the slot free");
+}
+
+/// `cx.player` of a player freed this crossing reads the player as freed.
+#[test]
+fn a_freed_player_reads_as_freed() {
+    let mut w = World::new();
+    let mut p = sim_players::Player::default();
+    p.bytes[0x10] = 0x77;
+    let h = w.players.alloc(p).expect("room");
+    w.players.delete(h).expect("live");
+    let byte = carry_on(|| with_cx!(w, cx, cx.player(h.raw()).bytes[0x10]));
+    assert_eq!(byte, 0x77);
+}
