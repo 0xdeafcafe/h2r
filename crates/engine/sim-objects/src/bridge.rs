@@ -21,6 +21,7 @@
 //!
 //! | Wanted resolves to | Data resolves to | Route |
 //! |---|---|---|
+//! | another word | a game's own step | a gap: the match does not enable it ([`Why::Refused`]) |
 //! | `w` | `w` | `w`'s step ([`Route::Step`]) or native update ([`Route::Native`]) |
 //! | anything | off | nothing ([`Route::Off`]): the object's game never does it |
 //! | `w` | another word | a gap: the object lacks `w`'s data |
@@ -38,6 +39,7 @@
 
 use std::collections::BTreeSet;
 use std::fmt;
+use std::sync::atomic::{AtomicPtr, Ordering};
 use std::sync::{Arc, Mutex};
 
 pub use game_registry::Capability;
@@ -162,6 +164,9 @@ pub enum Why {
     NoNative(MovementModel),
     /// The wanted word's rules and the object's data do not meet.
     Apart,
+    /// The object's data is a game's with a step of its own, and the
+    /// wanted word is another: the match does not enable that game's step.
+    Refused,
 }
 
 /// An object with no bridge for a seam.
@@ -254,6 +259,11 @@ impl<T: ?Sized> Registry<T> {
     /// are wanted (the module's table).
     pub fn route(&self, want: MovementModel, data: MovementModel) -> Route<'_, T> {
         let gap = |why| Route::Gap(Missing { want, data, why });
+        // The object carries a game's own step and another word's rules are
+        // wanted: the match refuses it, whatever the wanted word registered.
+        if want != data && matches!(self.entry(data), Some(Entry::Step(_))) {
+            return gap(Why::Refused);
+        }
         let w = match self.resolve(want) {
             Ok(w) => w,
             Err(why) => return gap(why),
@@ -274,18 +284,81 @@ impl<T: ?Sized> Registry<T> {
     }
 }
 
-/// A process-wide registry: the composition root fills it at startup
-/// ([`Global::insert`]); the hosts' default.
-pub struct Global<T: ?Sized>(Mutex<Option<Arc<Registry<T>>>>);
+/// A value the composition root publishes at startup and every tick reads:
+/// a read takes no lock and no count. Each change publishes a new value
+/// behind an atomic pointer; the old one is leaked, so a reader's
+/// reference stays valid (changes are a few dozen at startup, and a test's
+/// registrations).
+pub struct Published<V> {
+    current: AtomicPtr<Arc<V>>,
+    write: Mutex<()>,
+}
 
-impl<T: ?Sized> Global<T> {
+impl<V: Clone + Send + Sync + 'static> Published<V> {
     pub const fn new() -> Self {
-        Global(Mutex::new(None))
+        Published { current: AtomicPtr::new(std::ptr::null_mut()), write: Mutex::new(()) }
     }
 
-    /// The registry as filled so far.
+    /// The value as published so far; `init` publishes the first one.
+    pub fn load_or(&self, init: impl FnOnce() -> V) -> &'static Arc<V> {
+        let p = self.current.load(Ordering::Acquire);
+        if !p.is_null() {
+            // SAFETY: `current` only ever holds null or a pointer from
+            // `Box::into_raw` in `update_or`, which is never freed.
+            return unsafe { &*p };
+        }
+        self.update_or(init, |_| {});
+        self.load_or(|| unreachable!("published above"))
+    }
+
+    /// Changes the value, starting from `init` when nothing is published:
+    /// readers see the new one on their next read.
+    pub fn update_or(&self, init: impl FnOnce() -> V, f: impl FnOnce(&mut V)) {
+        let _held = self.write.lock().unwrap_or_else(|e| e.into_inner());
+        let p = self.current.load(Ordering::Acquire);
+        // SAFETY: as in `load_or`; writers are serialised by `write`.
+        let mut v = if p.is_null() { init() } else { V::clone(unsafe { &*p }) };
+        f(&mut v);
+        self.current.store(Box::into_raw(Box::new(Arc::new(v))), Ordering::Release);
+    }
+}
+
+impl<V: Default + Clone + Send + Sync + 'static> Published<V> {
+    /// The value as published so far, the default before the first change.
+    pub fn load(&self) -> &'static Arc<V> {
+        self.load_or(V::default)
+    }
+
+    /// Changes the value, starting from the default.
+    pub fn update(&self, f: impl FnOnce(&mut V)) {
+        self.update_or(V::default, f);
+    }
+}
+
+impl<V: Clone + Send + Sync + 'static> Default for Published<V> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// A process-wide registry: the composition root fills it at startup
+/// ([`Global::insert`]); the hosts' default. Reads take no lock
+/// ([`Published`]).
+pub struct Global<T: ?Sized>(Published<Registry<T>>);
+
+impl<T: ?Sized + Send + Sync + 'static> Global<T> {
+    pub const fn new() -> Self {
+        Global(Published::new())
+    }
+
+    /// The registry as filled so far, without a lock or a count.
+    pub fn load(&self) -> &'static Arc<Registry<T>> {
+        self.0.load_or(Registry::default)
+    }
+
+    /// The registry as filled so far, shared.
     pub fn get(&self) -> Arc<Registry<T>> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default()
+        self.load().clone()
     }
 
     /// Sets `model`'s entry.
@@ -293,16 +366,14 @@ impl<T: ?Sized> Global<T> {
         self.update(|r| r.insert(model, entry));
     }
 
-    /// Changes the registry in place.
+    /// Changes the registry: a new one is published, readers see it on
+    /// their next read.
     pub fn update(&self, f: impl FnOnce(&mut Registry<T>)) {
-        let mut g = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        let mut all = g.as_deref().cloned().unwrap_or_default();
-        f(&mut all);
-        *g = Some(Arc::new(all));
+        self.0.update_or(Registry::default, f);
     }
 }
 
-impl<T: ?Sized> Default for Global<T> {
+impl<T: ?Sized + Send + Sync + 'static> Default for Global<T> {
     fn default() -> Self {
         Self::new()
     }
@@ -327,6 +398,10 @@ impl fmt::Display for Gap {
                 write!(f, "{cap} {want}: {m} hosts it and no native step is registered (definition {def:#010x}); Halo 2's code runs")
             }
             Why::Apart => write!(f, "{cap} {want}: the definition {def:#010x} carries {data}'s data; Halo 2's code runs"),
+            Why::Refused => write!(
+                f,
+                "{cap} {want}: the definition {def:#010x} carries {data}'s data and the match's movement model does not enable it; Halo 2's code runs"
+            ),
         }
     }
 }

@@ -216,11 +216,18 @@ runs:
 
 | Wanted | Data | Route |
 |---|---|---|
+| another word | a game's own step | gap (`Why::Refused`): the match does not enable the object's game; the grenade and weapon routers panic in tests on it (`logging::gap!`) |
 | `w` | `w` | `w`'s step, or the native update |
 | any | off | nothing |
 | `w` | another word | gap: the object lacks `w`'s data |
 | off | a word | gap: the match does not run the object's data |
 | no entry, or a host with no native entry | any | gap |
+
+The registries are read once per object per seam per tick, so a read takes
+no lock: `bridge::Published` holds the registry behind an atomic pointer and
+each registration publishes a new one (the old one is leaked; registrations
+are a few dozen at startup). The match's movement model is mirrored in
+atomics under its lock (`movement::model`, `movement::resolve` once sealed).
 
 | Seam (capability) | Wanted word | Halo 1 | Halo 2 | Halo 3 |
 |---|---|---|---|---|

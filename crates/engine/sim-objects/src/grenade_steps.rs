@@ -32,7 +32,7 @@ use sim_tags::grenade::Grenades;
 use sim_world::Store;
 
 use crate::movement::MovementModel;
-use crate::bridge::{self, Capability, Entry, Global, Registry};
+use crate::bridge::{self, Capability, Entry, Global, Registry, Route, Why};
 pub use crate::weapon_steps::Unported;
 
 /// The slots a unit may have across every game; Halo 2 uses the first two.
@@ -267,7 +267,14 @@ impl Registry<dyn GrenadeStep> {
 /// both be the game's. Halo 2's slots are the native entry (`None`, Halo
 /// 2's path); another game's table is a named gap.
 pub fn step_for(steps: &GrenadeSteps, model: MovementModel, data: MovementModel) -> Option<(MovementModel, &dyn GrenadeStep)> {
-    bridge::step_of_data(steps, Capability::Grenades, model, data, 0)
+    match bridge::route_data(steps, Capability::Grenades, model, data, 0) {
+        Route::Step(m, s) => Some((m, s)),
+        // A named gap (a test run panics on it, `H2_GAPS=panic`).
+        Route::Gap(m) if m.why == Why::Refused => {
+            logging::gap!(None, "{model} grenades: the match has another game's grenade table and its movement model does not enable it")
+        }
+        Route::Native(_) | Route::Off | Route::Gap(_) => None,
+    }
 }
 
 static REGISTERED: Global<dyn GrenadeStep> = Global::new();
@@ -418,7 +425,7 @@ pub fn launches() -> Arc<Registry<dyn LaunchStep>> {
 /// Whether any game registered a launch step of its own: a host asks
 /// before it reads the thrower's definition.
 pub fn has_launches() -> bool {
-    LAUNCHES.get().has_steps()
+    LAUNCHES.load().has_steps()
 }
 
 /// The launch step a thrower whose definition `definition` (its full
@@ -426,7 +433,7 @@ pub fn has_launches() -> bool {
 /// shared router, `grenade.launch`); `None` keeps the engine's release (the
 /// native entry's, or a named gap).
 pub fn launch_for(model: MovementModel, data: MovementModel, definition: u32) -> Option<Arc<dyn LaunchStep>> {
-    let all = LAUNCHES.get();
+    let all = LAUNCHES.load();
     let (model, _) = bridge::step_of_data(&all, Capability::GrenadeLaunch, model, data, definition)?;
     all.step_arc(model)
 }
@@ -527,8 +534,8 @@ mod tests {
         steps.insert(Halo1, Entry::Host);
         steps.register(Arc::new(Fake(Halo3)));
         assert_eq!(step_for(&steps, Halo3, Halo3).map(|(m, _)| m), Some(Halo3));
-        assert!(step_for(&steps, Halo2, Halo3).is_none(), "a gap");
-        assert!(matches!(steps.route(Halo2, Halo3), bridge::Route::Gap(_)));
+        assert!(matches!(steps.route(Halo2, Halo3), bridge::Route::Gap(m) if m.why == bridge::Why::Refused));
+        assert!(matches!(steps.route(Halo3, Halo2), bridge::Route::Gap(m) if m.why == bridge::Why::Apart));
         for (want, data) in [(Halo2, Halo2), (Halo1, Halo1), (Halo1, Halo2), (Halo2, Halo1)] {
             assert!(matches!(steps.route(want, data), bridge::Route::Native(Halo2)), "{want} {data}: Halo 2's slots");
         }

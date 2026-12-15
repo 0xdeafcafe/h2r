@@ -46,7 +46,7 @@
 //! No game is named here: a game registers its source
 //! ([`register`]) and the host asks [`resolve`].
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use sim_tags::TagBytes;
 use sim_tags::formats::TagFormat;
@@ -183,20 +183,17 @@ impl Registry<dyn FloaterSource> {
     }
 }
 
-static REGISTERED: Mutex<Option<Arc<FloaterSources>>> = Mutex::new(None);
+static REGISTERED: crate::bridge::Published<FloaterSources> = crate::bridge::Published::new();
 
 /// The process's sources: [`FloaterSources::base`] and what the
 /// composition root registers at startup ([`register`]).
 pub fn registered() -> Arc<FloaterSources> {
-    REGISTERED.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_else(|| Arc::new(FloaterSources::base()))
+    REGISTERED.load_or(FloaterSources::base).clone()
 }
 
 /// Registers `source` in the process's registry.
 pub fn register(source: Arc<dyn FloaterSource>) {
-    let mut g = REGISTERED.lock().unwrap_or_else(|e| e.into_inner());
-    let mut all = g.as_deref().cloned().unwrap_or_else(FloaterSources::base);
-    all.register(source);
-    *g = Some(Arc::new(all));
+    REGISTERED.update_or(FloaterSources::base, |all| all.register(source));
 }
 
 /// Where a floater's values came from.

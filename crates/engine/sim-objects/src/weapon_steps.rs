@@ -16,12 +16,12 @@
 //! | [`WeaponStep::charge`]: does a charge trigger need a fresh press, fire its first barrel while charging | `weapon/triggers.rs`, the charge arm and state 1 | Halo 2's arm |
 //! | [`WeaponStep::melee`], [`WeaponStep::lunge`]: the blow, the clang, the dash | the melee hook | Halo 2's blow and lunge |
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use sim_tags::generated::Weap;
 use sim_world::Store;
 
-use crate::bridge::{self, Capability, Entry, Registry};
+use crate::bridge::{self, Capability, Entry, Registry, Route, Why};
 use crate::movement::MovementModel;
 
 /// Why a step did not run: a named gap the caller logs before Halo 2's
@@ -230,20 +230,27 @@ pub fn step_for(
     data: MovementModel,
     definition: u32,
 ) -> Option<(MovementModel, &dyn WeaponStep)> {
-    bridge::step_of_data(&steps.steps, Capability::WeaponFire, model, data, definition)
+    match bridge::route_data(&steps.steps, Capability::WeaponFire, model, data, definition) {
+        Route::Step(m, s) => Some((m, s)),
+        // A named gap (a test run panics on it, `H2_GAPS=panic`).
+        Route::Gap(m) if m.why == Why::Refused => logging::gap!(
+            None,
+            "{model} weapon (definition {definition:#010x}): the weapon has another game's data and the match's movement model does not enable it"
+        ),
+        Route::Native(_) | Route::Off | Route::Gap(_) => None,
+    }
 }
 
-static REGISTERED: Mutex<Option<Arc<WeaponSteps>>> = Mutex::new(None);
+static REGISTERED: crate::bridge::Published<WeaponSteps> = crate::bridge::Published::new();
 
 /// The process's registry, which the composition root fills at startup
 /// ([`register`], [`register_entry`]); the hosts' default `weapon_steps`.
 pub fn registered() -> Arc<WeaponSteps> {
-    REGISTERED.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default()
+    REGISTERED.load().clone()
 }
 
 fn update(f: impl FnOnce(&mut WeaponSteps)) {
-    let mut g = REGISTERED.lock().unwrap_or_else(|e| e.into_inner());
-    f(Arc::make_mut(g.get_or_insert_with(Arc::default)));
+    REGISTERED.update(f);
 }
 
 /// Registers `step` in the process's registry.
@@ -303,8 +310,7 @@ mod tests {
         steps.insert(Halo1, Entry::Host);
         steps.register(Arc::new(Fake(Halo3)));
         assert_eq!(step_for(&steps, Halo3, Halo3, 1).map(|(m, _)| m), Some(Halo3));
-        assert!(step_for(&steps, Halo2, Halo3, 1).is_none());
-        assert!(matches!(steps.routes().route(Halo2, Halo3), bridge::Route::Gap(_)));
+        assert!(matches!(steps.routes().route(Halo2, Halo3), bridge::Route::Gap(m) if m.why == bridge::Why::Refused));
         assert!(matches!(steps.routes().route(Halo1, Halo3), bridge::Route::Gap(_)));
         assert!(matches!(steps.routes().route(Halo3, Halo2), bridge::Route::Gap(_)), "Halo 2's weapon under Halo 3's match");
         for (want, data) in [(Halo2, Halo2), (Halo1, Halo1), (Halo1, Halo2), (Halo2, Halo1)] {

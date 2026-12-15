@@ -61,6 +61,7 @@
 use std::collections::BTreeSet;
 use std::fmt;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use sim_tags::formats::TagFormat;
 
@@ -300,8 +301,28 @@ static MATCH: Mutex<Match> = Mutex::new(Match {
     gaps: Gaps(BTreeSet::new()),
 });
 
+// The match's model, its own-game flag and its seal, mirrored after each
+// change under the lock: a dispatch reads them once per object per seam
+// per tick, without the lock.
+static MODEL: AtomicU8 = AtomicU8::new(MovementModel::Halo2 as u8);
+static OWN_GAME: AtomicBool = AtomicBool::new(false);
+static SEALED: AtomicBool = AtomicBool::new(false);
+
 fn current_match<R>(f: impl FnOnce(&mut Match) -> R) -> R {
-    f(&mut MATCH.lock().unwrap_or_else(|e| e.into_inner()))
+    let mut m = MATCH.lock().unwrap_or_else(|e| e.into_inner());
+    let r = f(&mut m);
+    MODEL.store(m.model as u8, Ordering::Release);
+    OWN_GAME.store(m.own_game, Ordering::Release);
+    SEALED.store(m.sealed, Ordering::Release);
+    r
+}
+
+fn mirrored_model() -> MovementModel {
+    match MODEL.load(Ordering::Acquire) {
+        x if x == MovementModel::Halo1 as u8 => MovementModel::Halo1,
+        x if x == MovementModel::Halo3 as u8 => MovementModel::Halo3,
+        _ => MovementModel::Halo2,
+    }
 }
 
 /// Game start: the sandbox's `movement` becomes the match's model, with
@@ -320,17 +341,20 @@ pub fn rules_override(model: MovementModel) -> Result<(), Sealed> {
 
 /// The model the dispatch uses; the first call seals it.
 pub fn resolve() -> MovementModel {
+    if SEALED.load(Ordering::Acquire) {
+        return mirrored_model();
+    }
     current_match(Match::resolve)
 }
 
 /// The model without sealing it.
 pub fn model() -> MovementModel {
-    current_match(|m| m.model())
+    mirrored_model()
 }
 
 /// Whether the match plays the level's own game ([`vehicle_game`]).
 pub fn own_game() -> bool {
-    current_match(|m| m.own_game())
+    OWN_GAME.load(Ordering::Acquire)
 }
 
 /// Records and logs (once per definition and model) that `definition`

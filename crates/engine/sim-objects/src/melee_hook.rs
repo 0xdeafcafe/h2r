@@ -251,15 +251,13 @@ mod tests {
         assert_eq!(run(&steps, MovementModel::Halo3, TagFormat::Halo2), Hook::Halo2);
     }
 
-    /// A named gap ([`crate::bridge::gaps`]), and Halo 2's melee runs.
+    /// A named gap (a test run panics on every gap, `H2_GAPS=panic`); outside
+    /// tests Halo 2's melee runs.
     #[test]
-    fn a_games_weapon_under_another_model_is_a_gap_and_halo_2() {
+    #[should_panic(expected = "the match's movement model does not enable it")]
+    fn a_games_weapon_under_another_model_is_halo_2() {
         let steps = registry(Ok(MeleeOut { blow: PLAYER, clang: None }));
         assert_eq!(run(&steps, MovementModel::Halo2, TagFormat::Halo3), Hook::Halo2);
-        let named = crate::bridge::gaps().into_iter().any(|g| {
-            g.definition == 0x2000_0001 && g.missing.want == MovementModel::Halo2 && g.missing.data == MovementModel::Halo3
-        });
-        assert!(named, "the gap is named");
     }
 
     #[test]

@@ -76,7 +76,7 @@ pub fn registered() -> Arc<GravityScales> {
 /// full salted datum) under the match's model ([`GravityScales::factor`]).
 pub fn factor(definition: u32) -> f32 {
     let data = bridge::model_of(Capability::Gravity, definition);
-    REGISTRY.get().factor(movement::model(), data, definition)
+    REGISTRY.load().factor(movement::model(), data, definition)
 }
 
 /// `world` times `factor`; `world` itself, to the bit, when the factor
