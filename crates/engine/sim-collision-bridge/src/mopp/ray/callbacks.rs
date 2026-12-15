@@ -63,7 +63,7 @@ use runtime::CpuAbi;
 use sim_core::det::{Fp, St, X87};
 use sim_core::math::{NodeMatrix, Vec3};
 use sim_havok::mem::{Journal, Words};
-use sim_havok::structure::{self, Args, Fallback};
+use sim_havok::structure::{self, Args, Refusal};
 use std::cmp::Ordering;
 
 mod capsule;
@@ -783,9 +783,9 @@ fn polygon(g: &mut impl CollisionMemory, a: &Args, mxcsr: u32) -> Result<u32, Ba
         let view = View(&*g);
         let mut j = Journal::new(&view);
         structure::build(&mut j, a, mxcsr).map_err(|f| match f {
-            Fallback::Memory => Bail::Fault,
-            Fallback::Ring => data_bail("polygon builder 0x001edd00", format_args!("surface {} of bsp {:#010x} has a ring over {} vertices", a.surface, a.bsp, structure::MAX_RING)),
-            Fallback::Float | Fallback::Unobserved => Bail::Float,
+            Refusal::Fault | Refusal::Unwritable | Refusal::Frame => Bail::Fault,
+            Refusal::Ring => data_bail("polygon builder 0x001edd00", format_args!("surface {} of bsp {:#010x} has a ring over {} vertices", a.surface, a.bsp, structure::MAX_RING)),
+            Refusal::Float => Bail::Float,
         })?;
         j.finish()
     };

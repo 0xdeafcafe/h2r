@@ -5,9 +5,8 @@
 //! **Answering arms.** The broadphase batch update (`broadphase`), the
 //! island integrate (`0x316a20`, `island_integrate`: the island solve or
 //! each entity's unconstrained virtuals, on a journal), the deactivation
-//! test (`0x316b30`, `deactivation`), the structure polygon builder (`0x1edd00`, `structure_polygon`),
-//! the convex agent's process call (`0x2eeb40`, `convex_agent`: the
-//! separated-pair path), the closest-feature query (`0x3048a0`,
+//! test (`0x316b30`, `deactivation`), the convex agent's process call
+//! (`0x2eeb40`, `convex_agent`: the separated-pair path), the closest-feature query (`0x3048a0`,
 //! `convex_query`: the whole query, the triangle case and its penetration
 //! call included) and the add-point call (`0x302c70`, `contact_point`:
 //! every way the call ends, moved, taken, refused and cut) answer every
@@ -16,6 +15,8 @@
 //! differential tests' job (each module's `matches` against the lifted
 //! entry). A call the model refuses is counted on the arm and by reason
 //! in its `sim_havok::*::fallbacks`, and runs the lifted entry.
+//! The structure polygon builder (`0x1edd00`) is no arm: it replaces its
+//! lifted body whole (`structure_polygon`).
 //!
 //! The contact commit (`0x318c10`, `contact_commit`, `sim_havok::commit`)
 //! drives the `Commit` kernel step by step ([`commit_begin`],
@@ -34,7 +35,7 @@
 //! `eflags` is not modelled, and no differential test pins it, so an
 //! applied motion could not be shown to leave the guest's registers.
 
-use super::{broadphase, contact_commit, contact_point, convex_agent, convex_query, deactivation, island_integrate, motion, structure_polygon};
+use super::{broadphase, contact_commit, contact_point, convex_agent, convex_query, deactivation, island_integrate, motion};
 use sim_collision_bridge::mopp::boxq as mopp_box;
 use runtime::{CpuAbi, Guest};
 use std::cell::RefCell;
@@ -81,20 +82,18 @@ pub static MOTION_FORCES: Arm = Arm::new("physics.motion.forces");
 pub static MOPP_BOX: Arm = Arm::new("physics.mopp.box");
 pub static ISLAND_INTEGRATE: Arm = Arm::new("physics.island.integrate");
 pub static DEACTIVATION: Arm = Arm::new("physics.island.deactivation");
-pub static STRUCTURE_POLYGON: Arm = Arm::new("physics.structure.polygon");
 pub static CONVEX_AGENT: Arm = Arm::new("physics.agent.convex");
 pub static CONVEX_QUERY: Arm = Arm::new("physics.agent.query");
 pub static CONTACT_POINT: Arm = Arm::new("physics.agent.point");
 pub static CONTACT_COMMIT: Arm = Arm::new("physics.contact.commit");
 
-static ARMS: [&Arm; 11] = [
+static ARMS: [&Arm; 10] = [
     &BROADPHASE,
     &MOTION_POSE,
     &MOTION_FORCES,
     &MOPP_BOX,
     &ISLAND_INTEGRATE,
     &DEACTIVATION,
-    &STRUCTURE_POLYGON,
     &CONVEX_AGENT,
     &CONVEX_QUERY,
     &CONTACT_POINT,
@@ -112,7 +111,7 @@ pub(super) fn compare(arm: &Arm, matched: bool) {
 
 /// The arms' counts since start, in table order, for tests and reports:
 /// (name, matched, mismatched, declined).
-pub fn status() -> [(&'static str, u64, u64, u64); 11] {
+pub fn status() -> [(&'static str, u64, u64, u64); 10] {
     ARMS.map(|a| {
         (
             a.name,
@@ -131,15 +130,13 @@ pub struct Takeover {
 }
 
 /// The answering arms' counts: the broadphase batch update's, the island
-/// integrate's, the deactivation test's, the
-/// structure polygon builder's, the convex agent's, the closest-feature
+/// integrate's, the deactivation test's, the convex agent's, the closest-feature
 /// query's, the add-point call's and the contact commit's.
-pub fn takeover() -> [Takeover; 8] {
+pub fn takeover() -> [Takeover; 7] {
     [
         BROADPHASE.take_over(),
         ISLAND_INTEGRATE.take_over(),
         DEACTIVATION.take_over(),
-        STRUCTURE_POLYGON.take_over(),
         CONVEX_AGENT.take_over(),
         CONVEX_QUERY.take_over(),
         CONTACT_POINT.take_over(),
@@ -243,24 +240,6 @@ pub fn deactivation_enter(cpu: &mut CpuAbi, guest: &mut Guest) -> Step {
         cpu,
         guest,
         |cpu, guest| deactivation::capture(cpu, guest).map_err(model::count).ok(),
-        |p, cpu, guest| {
-            let applied = p.apply(cpu, guest);
-            if !applied {
-                model::count(model::Fallback::Memory);
-            }
-            applied
-        },
-    )
-}
-
-/// The structure polygon builder's arm, at its entry: as [`integrate_enter`].
-pub fn polygon_enter(cpu: &mut CpuAbi, guest: &mut Guest) -> Step {
-    use sim_havok::structure as model;
-    enter(
-        &STRUCTURE_POLYGON,
-        cpu,
-        guest,
-        |cpu, guest| structure_polygon::capture(cpu, guest).map_err(model::count).ok(),
         |p, cpu, guest| {
             let applied = p.apply(cpu, guest);
             if !applied {
@@ -571,7 +550,6 @@ mod tests {
                 "physics.mopp.box",
                 "physics.island.integrate",
                 "physics.island.deactivation",
-                "physics.structure.polygon",
                 "physics.agent.convex",
                 "physics.agent.query",
                 "physics.agent.point",
@@ -584,7 +562,6 @@ mod tests {
                 "physics.broadphase",
                 "physics.island.integrate",
                 "physics.island.deactivation",
-                "physics.structure.polygon",
                 "physics.agent.convex",
                 "physics.agent.query",
                 "physics.agent.point",
