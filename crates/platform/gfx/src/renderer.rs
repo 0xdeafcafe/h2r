@@ -270,6 +270,11 @@ impl RecordedDraw {
         self.scissor = self.scissor.intersect(scissor);
     }
 
+    /// The draw's scissor is empty: an encode skips it.
+    pub fn scissored_out(&self) -> bool {
+        self.scissor.is_empty()
+    }
+
     /// Resolve the cached pipeline before an ordered replacement commits.
     pub fn pipeline_valid(&self) -> bool {
         self.pipeline.get().is_some()
@@ -425,6 +430,14 @@ pub fn encode_pass(
 /// draws that sample it). Draws that ask for a pass of their own are refused, as is a draw whose pipeline did not build;
 /// nothing is encoded then.
 pub fn encode_in_pass(pass: &mut wgpu::RenderPass<'_>, draws: &[RecordedDraw]) -> Result<(), &'static str> {
+    encode_in_pass_with(pass, draws, &mut PassState::default())
+}
+
+/// [`encode_in_pass`] into a pass that `state` has followed since it was
+/// begun: a draw sets only what differs from what the pass already has,
+/// across the calls that encode into it (the frame graph's stages that
+/// share one pass, `native_render::frame_graph`'s `Walk::draws`).
+pub fn encode_in_pass_with(pass: &mut wgpu::RenderPass<'_>, draws: &[RecordedDraw], state: &mut PassState) -> Result<(), &'static str> {
     if draws.iter().any(|d| d.new_pass) {
         return Err("a draw asks for a pass of its own");
     }
@@ -432,7 +445,6 @@ pub fn encode_in_pass(pass: &mut wgpu::RenderPass<'_>, draws: &[RecordedDraw]) -
     if draws.iter().any(|d| d.pipeline.get().is_none()) {
         return Err("a draw's pipeline did not build");
     }
-    let mut state = PassState::default();
     for p in draws {
         if let Some(pipeline) = p.pipeline.get() {
             state.draw(pass, p, pipeline);
@@ -442,70 +454,81 @@ pub fn encode_in_pass(pass: &mut wgpu::RenderPass<'_>, draws: &[RecordedDraw]) -
 }
 
 /// The state an open render pass has had set, so a draw only sets what
-/// differs from the draw before it. A pipeline switch keeps bind groups wgpu
-/// has already validated against a compatible layout, so groups are
-/// compared by value.
+/// differs from what the pass holds. Make one with the pass and keep it for
+/// the pass alone. A pipeline switch keeps bind groups wgpu has already
+/// validated against a compatible layout, so groups are compared by value.
 #[derive(Default)]
-struct PassState<'a> {
-    last: Option<(&'a RecordedDraw, &'a wgpu::RenderPipeline)>,
-    groups: [Option<(&'a wgpu::BindGroup, &'a [u32])>; 4],
+pub struct PassState {
+    pipeline: Option<wgpu::RenderPipeline>,
+    groups: [Option<(wgpu::BindGroup, Vec<u32>)>; 4],
+    viewport: Option<DrawViewport>,
+    scissor: Option<ScissorRect>,
+    blend_constant: Option<wgpu::Color>,
+    stencil_ref: Option<u32>,
+    vertex: VertexBuffers,
+    index: Option<(wgpu::Buffer, u64, u64)>,
 }
 
-impl<'a> PassState<'a> {
+impl PassState {
     /// Encodes `p` with `pipeline`.
-    fn draw(
-        &mut self,
-        pass: &mut wgpu::RenderPass<'_>,
-        p: &'a RecordedDraw,
-        pipeline: &'a wgpu::RenderPipeline,
-    ) {
+    fn draw(&mut self, pass: &mut wgpu::RenderPass<'_>, p: &RecordedDraw, pipeline: &wgpu::RenderPipeline) {
         // The attachments may be larger than the logical target (a depth
         // surface bigger than the colour surface): the viewport and scissor
         // were checked against, and clamped to, the logical size.
         if p.scissor.is_empty() {
             return;
         }
-        let last = self.last.map(|(l, _)| l);
         let v = p.viewport;
-        if last.is_none_or(|l| l.viewport != v) {
+        if self.viewport != Some(v) {
             pass.set_viewport(v.x, v.y, v.width, v.height, v.min_depth, v.max_depth);
+            self.viewport = Some(v);
         }
         let s = p.scissor;
-        if last.is_none_or(|l| l.scissor != s) {
+        if self.scissor != Some(s) {
             pass.set_scissor_rect(s.x, s.y, s.width, s.height);
+            self.scissor = Some(s);
         }
-        if self.last.is_none_or(|(_, l)| l != pipeline) {
+        if self.pipeline.as_ref() != Some(pipeline) {
             pass.set_pipeline(pipeline);
+            self.pipeline = Some(pipeline.clone());
         }
-        let groups = p
-            .bind_groups
-            .iter()
-            .map(|g| (g.index, &g.group, g.offsets.as_slice()));
-        for (index, group, offsets) in groups {
-            match self.groups.get_mut(index as usize) {
-                Some(Some((g, o))) if *g == group && *o == offsets => {}
-                slot => {
-                    pass.set_bind_group(index, group, offsets);
-                    if let Some(slot) = slot {
-                        *slot = Some((group, offsets));
-                    }
+        for g in &p.bind_groups {
+            let held = self.groups.get(g.index as usize).and_then(Option::as_ref);
+            if held.is_some_and(|(group, offsets)| *group == g.group && *offsets == g.offsets) {
+                continue;
+            }
+            pass.set_bind_group(g.index, &g.group, &g.offsets);
+            if let Some(slot) = self.groups.get_mut(g.index as usize) {
+                *slot = Some((g.group.clone(), g.offsets.clone()));
+            }
+        }
+        if self.blend_constant != Some(p.blend_constant) {
+            pass.set_blend_constant(p.blend_constant);
+            self.blend_constant = Some(p.blend_constant);
+        }
+        if self.stencil_ref != Some(p.stencil_ref) {
+            pass.set_stencil_reference(p.stencil_ref);
+            self.stencil_ref = Some(p.stencil_ref);
+        }
+        // A slot keeps its buffer range until a draw sets another.
+        for (i, range) in p.vertex_buffers.iter().enumerate() {
+            if self.vertex.get(i) != Some(range) {
+                let (buf, off, len) = range;
+                pass.set_vertex_buffer(i as u32, buf.slice(*off..*off + *len));
+                match self.vertex.get_mut(i) {
+                    Some(held) => *held = range.clone(),
+                    None => self.vertex.push(range.clone()),
                 }
             }
         }
-        if last.is_none_or(|l| l.blend_constant != p.blend_constant) {
-            pass.set_blend_constant(p.blend_constant);
-        }
-        if last.is_none_or(|l| l.stencil_ref != p.stencil_ref) {
-            pass.set_stencil_reference(p.stencil_ref);
-        }
-        // Every draw stages its own vertices and indices.
-        for (i, (buf, off, len)) in p.vertex_buffers.iter().enumerate() {
-            pass.set_vertex_buffer(i as u32, buf.slice(*off..*off + *len));
-        }
         match &p.indices {
             None => pass.draw(0..p.vertices, p.instances.clone()),
-            Some((buf, off, len)) => {
-                pass.set_index_buffer(buf.slice(*off..*off + *len), wgpu::IndexFormat::Uint32);
+            Some(range) => {
+                if self.index.as_ref() != Some(range) {
+                    let (buf, off, len) = range;
+                    pass.set_index_buffer(buf.slice(*off..*off + *len), wgpu::IndexFormat::Uint32);
+                    self.index = Some(range.clone());
+                }
                 match &p.indirect {
                     Some((args, at, 1)) => pass.draw_indexed_indirect(args, *at),
                     Some((args, at, n)) => pass.multi_draw_indexed_indirect(args, *at, *n),
@@ -513,7 +536,6 @@ impl<'a> PassState<'a> {
                 }
             }
         }
-        self.last = Some((p, pipeline));
     }
 }
 
