@@ -625,9 +625,10 @@ mod tests {
         assert!(chain.implement.is_none() && chain.before.len() == 1);
         assert_eq!(
             plan.chains.len(),
-            // 14 physics arms, the weld pass and its leaves, the contact
-            // listener and the four lifecycle drivers.
-            PHYSICS_PORTS.len() + 14 + 1 + engine::sim_physics::weld_leaves::POINTS.len() + 1 + 4,
+            // 14 physics arms, the weld pass and its leaves, the six
+            // level-mesh agents, the contact listener and the four
+            // lifecycle drivers.
+            PHYSICS_PORTS.len() + 14 + 1 + engine::sim_physics::weld_leaves::POINTS.len() + 6 + 1 + 4,
             "unexpected extra chains"
         );
     }
