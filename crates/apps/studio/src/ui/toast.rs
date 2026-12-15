@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 use std::time::{Duration, Instant};
 
-use dear_imgui_rs::{Condition, StyleColor, Ui, WindowFlags};
+use dear_imgui_rs::{StyleColor, Ui, WindowFlags};
 
 use crate::theme;
 
@@ -31,9 +31,6 @@ pub fn draw(ui: &Ui) {
     }) else {
         return;
     };
-    let vp = ui.main_viewport();
-    let (pos, size) = (vp.work_pos(), vp.work_size());
-    let width = ui.calc_text_size(&text)[0] + 2.0 * ui.clone_style().window_padding()[0];
     let flags = WindowFlags::NO_DECORATION
         | WindowFlags::NO_MOVE
         | WindowFlags::NO_DOCKING
@@ -43,8 +40,6 @@ pub fn draw(ui: &Ui) {
         | WindowFlags::NO_NAV
         | WindowFlags::ALWAYS_AUTO_RESIZE;
     let _fill = ui.push_style_color(StyleColor::WindowBg, theme::POPUP);
-    ui.window("##studio-toast")
-        .flags(flags)
-        .position([pos[0] + (size[0] - width).max(0.0) * 0.5, pos[1] + size[1] - 72.0], Condition::Always)
+    crate::ui::controls::toast_window(ui, "##studio-toast", flags)
         .build(|| ui.text(&text));
 }

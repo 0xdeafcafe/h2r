@@ -105,7 +105,7 @@ pub fn window(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, gpu: &mut Gpu<'_>
         return;
     }
     let mut open = true;
-    ui.window("Clouds###clouds-editor")
+    crate::ui::controls::dialog_window(ui, "Clouds###clouds-editor", dear_imgui_rs::WindowFlags::empty())
         .size([980.0, 660.0], Condition::FirstUseEver)
         .opened(&mut open)
         .build(|| body(ui, app, st, gpu));

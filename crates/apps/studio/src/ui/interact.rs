@@ -731,24 +731,20 @@ pub(crate) fn sheet(ui: &Ui) {
     }
     let vp = ui.main_viewport();
     let work = (vp.work_pos(), vp.work_size());
-    let (pos, size) = fit_sheet(work, [work.0[0] + 60.0, work.0[1] + 60.0], [460.0, 620.0]);
+    let (_, size) = fit_sheet(work, [work.0[0] + 60.0, work.0[1] + 60.0], [460.0, 620.0]);
     let mut open = true;
     let _edge = ui.push_style_color(dear_imgui_rs::StyleColor::Border, theme::RULE_STRONG);
     let _border = ui.push_style_var(dear_imgui_rs::StyleVar::WindowBorderSize(1.0));
-    ui.window("Keyboard shortcuts###shortcut-sheet")
-        .position(pos, Condition::FirstUseEver)
+    crate::ui::controls::dialog_window(ui, "Keyboard shortcuts###shortcut-sheet", dear_imgui_rs::WindowFlags::empty())
         .size(size, Condition::FirstUseEver)
         .opened(&mut open)
         .build(|| {
-            // A rectangle restored from the last session, or a smaller
-            // window since, comes back inside.
-            let (at, now) = (ui.window_pos(), ui.window_size());
-            let (fit_at, fit_size) = fit_sheet(work, at, now);
+            // Centred on the work area (`controls::dialog_window`); a size
+            // bigger than a smaller window since shrinks back inside.
+            let now = ui.window_size();
+            let (_, fit_size) = fit_sheet(work, ui.window_pos(), now);
             if fit_size != now {
                 ui.set_window_size(fit_size);
-            }
-            if fit_at != at {
-                ui.set_window_pos(fit_at);
             }
             ui.text_disabled("Cmd is Ctrl on other keyboards. A panel's keys are live while it has the focus.");
             ui.child_window("##shortcut-table").size([0.0, 0.0]).build(ui, || {

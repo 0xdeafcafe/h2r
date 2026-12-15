@@ -34,6 +34,8 @@ mod page;
 pub use page::*;
 pub mod popup_anchor;
 pub use popup_anchor::{begin_popup_below, open_popup_below, open_popup_from};
+pub mod anchored;
+pub use anchored::{Anchor, Host, anchored_window, dialog_window, toast_window};
 mod framing;
 pub use framing::{Framing, centred, framing_flags, framing_items, picture_room};
 
@@ -92,9 +94,6 @@ thread_local! {
     static NEXT_POPUP_W: std::cell::Cell<f32> = const { std::cell::Cell::new(0.0) };
     /// The labels [`fit_text`] cut this frame, while recording.
     static CUTS: RefCell<Option<Vec<String>>> = const { RefCell::new(None) };
-    /// Each open [`auto_dialog`]: the frame it opened and the last frame
-    /// it was drawn, so it stays centred while it settles ([`SETTLE_FRAMES`]).
-    static SETTLING: RefCell<Vec<(String, usize, usize)>> = const { RefCell::new(Vec::new()) };
 }
 
 /// A line of text drawn over the World's picture, with the rectangle it
@@ -1244,67 +1243,30 @@ pub fn enter_pressed(ui: &Ui) -> bool {
 /// is required. Fixed-width canvases remain reachable on small screens.
 pub(crate) fn auto_dialog<'ui>(ui: &'ui Ui, id: &'ui str, open: Option<&'ui mut bool>) -> Option<theme::DialogSurface<'ui>> {
     use dear_imgui_rs::WindowFlags;
-    let up = ui.is_popup_open(id);
-    let now = ui.frame_count();
-    let settling = SETTLING.with(|s| {
-        let mut s = s.borrow_mut();
-        let at = s.iter().position(|(d, ..)| d == id);
-        if !up {
-            if let Some(at) = at {
-                s.remove(at);
-            }
-            return false;
-        }
-        // Opened afresh unless it was drawn the frame before: a caller can
-        // stop drawing a dialog without this seeing it close.
-        let opened = match at {
-            Some(at) if s[at].2 + 1 >= now => {
-                s[at].2 = now;
-                s[at].1
-            }
-            Some(at) => {
-                s[at] = (id.to_owned(), now, now);
-                now
-            }
-            None => {
-                s.push((id.to_owned(), now, now));
-                now
-            }
-        };
-        now - opened < SETTLE_FRAMES
-    });
-    if !up {
+    if !ui.is_popup_open(id) {
         return None;
     }
-    place_dialog_when(ui, [0.0; 2], [f32::MAX; 2], settling);
+    // Centred every frame: its first frames measure wrapped text at a
+    // narrow width, and the size it settles to stays centred.
+    place_dialog(ui, [0.0; 2], [f32::MAX; 2]);
     theme::dialog_surface(ui, id, open, WindowFlags::ALWAYS_AUTO_RESIZE | WindowFlags::HORIZONTAL_SCROLLBAR)
 }
 
-/// The frames an [`auto_dialog`] stays centred after it opens. Its first
-/// frames measure wrapped text at a narrow width, so its size settles
-/// over a few frames: centred on the first frame alone, a tall first
-/// guess left the top edge high once the dialog shrank. After these it
-/// stays where it is, so a drag holds.
-const SETTLE_FRAMES: usize = 4;
-
+/// The next window, a dialog, centred on the main window's work area
+/// every frame and bounded by `min` and `max` within it.
 fn place_dialog(ui: &Ui, min: [f32; 2], max: [f32; 2]) {
-    place_dialog_when(ui, min, max, false);
-}
-
-/// [`place_dialog`], centring every frame while `settling` rather than
-/// on appearing alone.
-fn place_dialog_when(ui: &Ui, min: [f32; 2], max: [f32; 2], settling: bool) {
     let viewport = ui.main_viewport();
     let [x, y] = viewport.work_pos();
     let [w, h] = viewport.work_size();
     let (min, max) = dialog_bounds([w, h], min, max);
     next_window_bounds(min, max);
-    // Centre on open. Leave the title draggable while the dialog is up.
+    // Centred every frame, so a resized window re-centres it; dialogs
+    // are not dragged (docs/apps/studio/design-standards.md, "Views are anchored").
     // SAFETY: sets only the next window on the UI thread's context.
     unsafe {
         dear_imgui_rs::sys::igSetNextWindowPos(
             dear_imgui_rs::sys::ImVec2_c { x: x + w * 0.5, y: y + h * 0.5 },
-            if settling { dear_imgui_rs::sys::ImGuiCond_Always } else { dear_imgui_rs::sys::ImGuiCond_Appearing },
+            dear_imgui_rs::sys::ImGuiCond_Always,
             dear_imgui_rs::sys::ImVec2_c { x: 0.5, y: 0.5 },
         );
     }

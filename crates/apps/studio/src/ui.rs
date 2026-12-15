@@ -144,7 +144,7 @@ pub mod rules_slot;
 use std::path::PathBuf;
 
 use dear_imgui_rs::{
-    Condition, Key, ListClipper, MouseButton, StyleVar, Ui, WindowFlags, WindowHoveredFlags,
+    Key, ListClipper, MouseButton, StyleVar, Ui, WindowFlags, WindowHoveredFlags,
 };
 use editor_core::Status;
 use scenario_edit::BlockKind;
@@ -376,19 +376,13 @@ impl Studio {
         let step = &held.step;
         let vp = ui.main_viewport();
         let (pos, size) = (vp.work_pos(), vp.work_size());
-        let width = ui.calc_text_size(step)[0] + 80.0;
         let flags = WindowFlags::NO_DECORATION
             | WindowFlags::NO_MOVE
             | WindowFlags::NO_DOCKING
             | WindowFlags::NO_SAVED_SETTINGS
             | WindowFlags::NO_NAV_FOCUS
             | WindowFlags::ALWAYS_AUTO_RESIZE;
-        ui.window("##studio-busy")
-            .flags(flags)
-            .position(
-                [pos[0] + (size[0] - width).max(0.0) * 0.5, pos[1] + size[1] * 0.4],
-                Condition::Always,
-            )
+        controls::anchored_window(ui, "##studio-busy", controls::Host { pos, size }, controls::Anchor::Centre, [0.0, 0.0], flags)
             .build(|| states::loading_step(ui, step));
     }
 

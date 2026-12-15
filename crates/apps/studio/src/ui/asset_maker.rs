@@ -38,7 +38,7 @@ pub fn window(ui: &Ui, app: &mut App, dialogs: bool) {
     let mut open = true;
     let view = ui.main_viewport().work_size();
     let _pad = ui.push_style_var(dear_imgui_rs::StyleVar::WindowPadding(theme::space().window_padding));
-    ui.window("Make###asset-make")
+    crate::ui::controls::dialog_window(ui, "Make###asset-make", dear_imgui_rs::WindowFlags::empty())
         .size([520.0_f32.min(view[0] * 0.9), 640.0_f32.min(view[1] * 0.9)], Condition::FirstUseEver)
         .opened(&mut open)
         .build(|| body(ui, app, dialogs));

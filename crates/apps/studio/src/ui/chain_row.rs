@@ -2,7 +2,7 @@
 //! Following a link restores its bench, and hovering it offers a peek.
 //! The bar's level menu also returns to the scenario or Content.
 
-use dear_imgui_rs::{Condition, Ui, WindowFlags};
+use dear_imgui_rs::{Ui, WindowFlags};
 
 use crate::app::App;
 use crate::app::crumbs::{self, Crumb};
@@ -548,15 +548,12 @@ pub(super) fn peek_card(ui: &Ui, app: &mut App) {
     let package = app.edit_target();
     let scope = frame::scope_for(&app.frame.chain, here.as_deref(), None);
     let peek = frame::peek(&address, index.as_deref(), &scope, package.as_deref(), here.as_deref());
-    let pos = ui.main_viewport().work_pos();
     let flags = WindowFlags::NO_DECORATION
         | WindowFlags::ALWAYS_AUTO_RESIZE
         | WindowFlags::NO_SAVED_SETTINGS
         | WindowFlags::NO_FOCUS_ON_APPEARING
         | WindowFlags::NO_NAV_FOCUS;
-    ui.window("##studio-peek")
-        .flags(flags)
-        .position([pos[0] + 10.0, pos[1] + theme::BAR + 6.0], Condition::Always)
+    controls::anchored_window(ui, "##studio-peek", controls::Host::main(ui), controls::Anchor::TopLeft, [10.0, theme::BAR + 6.0], flags)
         .build(|| {
             ui.text(frame::peek_text(&peek));
             ui.separator();

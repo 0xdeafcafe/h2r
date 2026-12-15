@@ -134,7 +134,7 @@ pub fn window(ui: &Ui, app: &App, st: &mut ModelEditor, gpu: &mut Gpu<'_>, pictu
     let mut open = true;
     // Set again by the canvas when the pointer is over it.
     st.keys = false;
-    ui.window(format!("Model editor: {title}###model-editor"))
+    crate::ui::controls::dialog_window(ui, &format!("Model editor: {title}###model-editor"), dear_imgui_rs::WindowFlags::empty())
         .size([760.0, 560.0], Condition::FirstUseEver)
         .opened(&mut open)
         .build(|| body(ui, app, st, target, mesh, gpu, pictures, actions));

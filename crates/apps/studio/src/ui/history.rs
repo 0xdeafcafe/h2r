@@ -120,7 +120,7 @@ pub(super) fn window(ui: &Ui, app: &App, st: &mut HistoryUi, actions: &mut Vec<A
         return;
     }
     let mut open = true;
-    ui.window("History###history")
+    crate::ui::controls::dialog_window(ui, "History###history", dear_imgui_rs::WindowFlags::empty())
         .size([860.0, 640.0], Condition::FirstUseEver)
         .opened(&mut open)
         .build(|| body(ui, app, st, actions));

@@ -47,7 +47,7 @@ pub fn window(
     }
     app.imagegen.poll();
     let mut open = true;
-    ui.window("Image editor###image-gen")
+    crate::ui::controls::dialog_window(ui, "Image editor###image-gen", dear_imgui_rs::WindowFlags::empty())
         .size([540.0, 720.0], Condition::FirstUseEver)
         .opened(&mut open)
         .build(|| {
