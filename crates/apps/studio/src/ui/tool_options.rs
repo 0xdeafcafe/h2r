@@ -20,13 +20,13 @@ pub const ANGLE_NUDGE_STEPS: [f32; 6] = [1.0, 5.0, 15.0, 30.0, 45.0, 90.0];
 /// button is hovered, for the status bar's hint.
 pub(super) fn button(ui: &Ui, app: &mut App, viewport: &mut ViewportView) -> bool {
     if super::controls::tool(ui, icon::SLIDERS, "tool-options", false, true) {
-        ui.open_popup("tool-options");
+        crate::ui::controls::open_popup_below(ui, "tool-options");
     }
     let hovered = ui.is_item_hovered();
     ui.set_item_tooltip("Tool options: nudge steps, gravity, snaps and random turns");
     let popup = {
         let _style = theme::popup_style(ui);
-        ui.begin_popup("tool-options")
+        crate::ui::controls::begin_popup_below(ui, "tool-options")
     };
     if let Some(_popup) = popup {
         controls(ui, app, viewport);

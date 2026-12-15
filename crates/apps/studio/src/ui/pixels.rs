@@ -405,9 +405,9 @@ fn tools(ui: &Ui, app: &mut App) {
         .size([swatch, swatch])
         .build()
     {
-        ui.open_popup("##px-colour-popup");
+        crate::ui::controls::open_popup_below(ui, "##px-colour-popup");
     }
-    if let Some(_popup) = ui.begin_popup("##px-colour-popup")
+    if let Some(_popup) = crate::ui::controls::begin_popup_below(ui, "##px-colour-popup")
         && ui.color_picker4("##px-colour-picker", &mut c)
     {
         b.color = to_u8(c);
@@ -704,14 +704,14 @@ fn in_use(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PixelsUi) {
     let name = subject_name(&subject, list);
     if controls::action(ui, &format!("{name}\u{2026}"), "px-use-pick") {
         st.find.clear();
-        ui.open_popup("##px-use-picker");
+        crate::ui::controls::open_popup_below(ui, "##px-use-picker");
     }
     if let Some(why) = &why
         && ui.is_item_hovered()
     {
         ui.tooltip_text(format!("Shown: {why}"));
     }
-    if let Some(_popup) = ui.begin_popup("##px-use-picker") {
+    if let Some(_popup) = crate::ui::controls::begin_popup_below(ui, "##px-use-picker") {
         pick = picker(ui, list, &subject, &mut st.find);
         if pick.is_some() {
             ui.close_current_popup();

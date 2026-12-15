@@ -463,7 +463,7 @@ pub(crate) fn looks_popup(ui: &Ui, app: &mut App) {
     }
     let popup = {
         let _style = crate::theme::popup_style(ui);
-        ui.begin_popup("water-looks")
+        crate::ui::controls::begin_popup_below(ui, "water-looks")
     };
     let Some(_popup) = popup else {
         app.water.picker = false;

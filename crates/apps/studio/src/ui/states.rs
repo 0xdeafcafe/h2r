@@ -113,10 +113,10 @@ pub fn help(ui: &Ui, id: &str, text: &str) {
     ui.same_line();
     let popup = format!("##help-{id}");
     if theme::button(ui, &format!("?##help-button-{id}"), ButtonKind::Ghost) {
-        ui.open_popup(&popup);
+        crate::ui::controls::open_popup_below(ui, &popup);
     }
     ui.set_item_tooltip("More about this");
-    if let Some(_popup) = ui.begin_popup(&popup) {
+    if let Some(_popup) = crate::ui::controls::begin_popup_below(ui, &popup) {
         let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + HELP_WIDTH);
         ui.text(text);
     }

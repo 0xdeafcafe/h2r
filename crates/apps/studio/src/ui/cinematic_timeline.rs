@@ -653,7 +653,7 @@ fn ruler(
         STATE.with(|s| s.borrow_mut().menu_at = Some(under()));
         ui.open_popup("##tl-ruler-menu");
     }
-    if let Some(_menu) = ui.begin_popup("##tl-ruler-menu") {
+    if let Some(_menu) = crate::ui::controls::begin_popup_below(ui, "##tl-ruler-menu") {
         let at = STATE.with(|s| s.borrow().menu_at).unwrap_or(tool.playhead);
         if ui.menu_item_enabled_selected_no_shortcut(&format!("Add a marker at {}##tl-marker-add", timeline::time_in(at, tool.view.time)), false, true) {
             actions.push(Action::Cinematic(CinematicAction::MarkerAdd { tick: at, name: None }));

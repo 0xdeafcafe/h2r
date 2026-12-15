@@ -325,7 +325,7 @@ const COPY: &str = "Copy changes to##changes-copy";
 fn tools(ui: &Ui, app: &mut App, view: &mut View, id: TagId, mine: &[Record]) {
     if controls::ghost(ui, "Checkpoint\u{2026}", "changes-checkpoint-open") {
         view.checkpoint.clear();
-        ui.open_popup(CHECKPOINT);
+        crate::ui::controls::open_popup_below(ui, CHECKPOINT);
     }
     ui.set_item_tooltip("Name this tag's draft as it is now, to come back to it in one step");
     // A copy moves Saved lines: the packages that hold this tag's.
@@ -339,7 +339,7 @@ fn tools(ui: &Ui, app: &mut App, view: &mut View, id: TagId, mine: &[Record]) {
     ui.same_line();
     let off = ui.begin_disabled_with_cond(from.is_empty());
     if controls::ghost(ui, "Copy to\u{2026}", "changes-copy-open") {
-        ui.open_popup(COPY);
+        crate::ui::controls::open_popup_below(ui, COPY);
     }
     off.end();
     ui.set_item_tooltip(if from.is_empty() {
@@ -347,7 +347,7 @@ fn tools(ui: &Ui, app: &mut App, view: &mut View, id: TagId, mine: &[Record]) {
     } else {
         "Write this tag's saved changes to another package, verified, then offer to remove them from the first"
     });
-    if let Some(_p) = ui.begin_popup(CHECKPOINT) {
+    if let Some(_p) = crate::ui::controls::begin_popup_below(ui, CHECKPOINT) {
         ui.text("Name the draft as it is now");
         ui.set_next_item_width(240.0);
         let done = ui.input_text("##changes-checkpoint-name", &mut view.checkpoint).enter_returns_true(true).build();
@@ -359,7 +359,7 @@ fn tools(ui: &Ui, app: &mut App, view: &mut View, id: TagId, mine: &[Record]) {
             }
         }
     }
-    if let Some(_p) = ui.begin_popup(COPY) {
+    if let Some(_p) = crate::ui::controls::begin_popup_below(ui, COPY) {
         let packages = app.local_packages();
         let tag_ref = edit_lines::tag_ref(&app.tags, id);
         for f in &from {

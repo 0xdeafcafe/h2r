@@ -512,9 +512,9 @@ fn symbols_picker(ui: &Ui, app: &mut App) {
         SYMBOL_PICK.with_borrow_mut(|p| {
             *p = SymbolPick { focus: true, ..SymbolPick::default() };
         });
-        ui.open_popup(SYMBOLS);
+        crate::ui::controls::open_popup_below(ui, SYMBOLS);
     }
-    let Some(_popup) = ui.begin_popup(SYMBOLS) else {
+    let Some(_popup) = crate::ui::controls::begin_popup_below(ui, SYMBOLS) else {
         return;
     };
     let items = &app.rules.analysis.outline;

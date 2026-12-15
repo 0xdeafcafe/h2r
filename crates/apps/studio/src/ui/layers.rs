@@ -201,7 +201,7 @@ pub(super) fn controls(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     if let Some(grid) = grid {
         let popup = {
             let _style = theme::popup_style(ui);
-            ui.begin_popup("##view-grid")
+            crate::ui::controls::begin_popup_below(ui, "##view-grid")
         };
         if let Some(_popup) = popup {
             let steps: Vec<MenuRow<u16>> = forge_shapes::units::GRIDS

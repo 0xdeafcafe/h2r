@@ -78,7 +78,7 @@ pub(super) fn section(ui: &Ui, app: &mut App, quiet: bool) {
         drawer::empty(ui, theme::icon::PACKAGE, "No patches yet", "Edits you make in a package are listed here.", None);
     }
     let mut ask: Option<Ask> = None;
-    let mut open_picker: Option<String> = None;
+    let mut open_picker: Option<(String, controls::popup_anchor::Rect)> = None;
     for r in &view.rows {
         let _id = ui.push_id(r.id.as_str());
         // The row says what changed: the label the patch was given, else
@@ -115,7 +115,7 @@ pub(super) fn section(ui: &Ui, app: &mut App, quiet: bool) {
             .draw(ui);
         hit.trailing(ui);
         if controls::ghost(ui, "Maps\u{2026}", "maps") {
-            open_picker = Some(r.id.clone());
+            open_picker = Some((r.id.clone(), controls::popup_anchor::last_item_rect(ui)));
         }
         ui.set_item_tooltip(&format!("Applies to {}. Pick the maps it applies to", r.maps));
         ui.same_line_with_spacing(0.0, drawer::GAP);
@@ -129,15 +129,15 @@ pub(super) fn section(ui: &Ui, app: &mut App, quiet: bool) {
         ui.set_item_tooltip(if r.on { "On: the patch applies. Click to turn it off" } else { "Off. Click to apply it again" });
         hit.end(ui);
     }
-    if let Some(id) = open_picker {
+    if let Some((id, from)) = open_picker {
         match app.open_picker_for(&view.package, &id) {
             Ok(()) => {
-                ui.open_popup(PICKER);
+                controls::open_popup_from(ui, PICKER, from);
             }
             Err(e) => app.error(e),
         }
     }
-    if let Some(_popup) = ui.begin_popup(PICKER) {
+    if let Some(_popup) = crate::ui::controls::begin_popup_below(ui, PICKER) {
         if let Some(pk) = app.patch_state.picker.clone() {
             ui.text(format!("Applies to  {}", pk.id));
             ui.separator();

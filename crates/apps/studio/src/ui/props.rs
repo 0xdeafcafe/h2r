@@ -396,14 +396,14 @@ pub(super) fn menu(
     // (the look of `controls::field_menu`, unrecorded, as other values).
     let list = format!("##{id}-list");
     if theme::field_button(ui, id, &text, theme::Trail::Chevron, width) {
-        ui.open_popup(&list);
+        crate::ui::controls::open_popup_below(ui, &list);
     }
     if !tip.is_empty() {
         ui.set_item_tooltip(tip);
     }
     super::controls::next_popup_size([200.0, 0.0], [360.0, 420.0]);
     let style = theme::popup_style(ui);
-    let popup = ui.begin_popup(&list);
+    let popup = crate::ui::controls::begin_popup_below(ui, &list);
     drop(style);
     let mut picked = None;
     if let Some(_list) = popup {
