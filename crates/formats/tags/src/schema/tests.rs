@@ -926,6 +926,30 @@ fn static_pose_rotations_survive_address_shaped_quaternion_pairs() {
     assert_eq!(&schema, Schema::builtin());
 }
 
+/// A level description's two CJK characters read as an address in the
+/// metadata window. Every word of a level record's names and descriptions
+/// is plain data, in the checked-in schema as inference marks them.
+#[test]
+fn level_text_is_plain_words_whatever_its_characters() {
+    let mut schema = Schema::builtin().clone();
+    let scenario = schema.groups.get_mut(&FourCC(*b"scnr")).unwrap();
+    let Some(Field::Block(level)) = scenario.fields.get_mut(&0x398) else { panic!("missing level data") };
+    let mem = Memory::from_regions(vec![], vec![(0x8006_1000, 0x8100_0000)]);
+    for (at, first, end) in [(0x8, 0x10, 0xb50), (0x10, 0xc, 0xb4c)] {
+        let Some(Field::Block(record)) = level.fields.get_mut(&at) else { panic!("missing record") };
+        let mut bytes = vec![0u8; record.size as usize];
+        for o in (first..end).step_by(4) {
+            bytes[o..o + 4].copy_from_slice(&[0xcd, 0x53, 0x0c, 0x80]);
+        }
+        assert_eq!(stray(record, &bytes, (0, 0), &mem), None);
+        // Without its mark a word of the text is an undescribed pointer.
+        record.fields.remove(&(first as u32 + 0x40));
+        assert_eq!(stray(record, &bytes, (0, 0), &mem), Some((first as u32 + 0x40, 0x800c_53cd)));
+    }
+    super::infer::apply_engine_data(&mut schema);
+    assert_eq!(&schema, Schema::builtin());
+}
+
 #[test]
 fn gear_curves_are_inline_floats_through_extraction_and_inference() {
     let mut inferred = Schema::builtin().clone();

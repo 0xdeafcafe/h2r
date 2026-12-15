@@ -19,7 +19,13 @@
 //! alike), colours by lane in order (Vista's target bits 5-7 are the Xbox
 //! lane; its bits 0-4 a D3D constant register).
 //!
-//! See `docs/formats/map/vista-import.md`, "Shaders".
+//! The export runs the same rules the other way ([`to_vista_shader`]):
+//! an Xbox shader whose template no Vista map at hand holds goes onto the
+//! Vista template [`nearest_vista_template`] picks, learning from the
+//! Vista maps' shaders; colours are not re-targeted (no `Recoloured`).
+//!
+//! See `docs/formats/map/vista-import.md`, "Shaders", and
+//! `docs/formats/map/cache-targets.md`, "Shaders without a Vista template".
 use crate::convert;
 use map::FourCC;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -176,26 +182,131 @@ pub fn to_xbox_shader(
     xbox_stem: &LooseTag,
     usual: &mut dyn FnMut(&TagKey) -> Result<Option<Learned>>,
 ) -> Result<Refit> {
+    refit_with(shad, vista_stem, xbox_stem, usual, Toward::Xbox)
+}
+
+/// `shad`, an Xbox shader in the Xbox layout compiled against
+/// `xbox_stem` (the template it names), on `vista_stem`, a template a
+/// Vista map holds: copied, re-slotted or approximated ([`How`]; colour
+/// re-targeting, `Recoloured`, is the import's alone). `usual` gives what
+/// the Vista maps' shaders on a template usually hold. The export's refit
+/// for a shader whose own template no Vista map at hand holds
+/// ([`nearest_vista_template`]); the tag stays in the Xbox layout, naming
+/// `vista_stem`, for `convert::to_pc`.
+pub fn to_vista_shader(
+    shad: &LooseTag,
+    xbox_stem: &LooseTag,
+    vista_stem: &LooseTag,
+    usual: &mut dyn FnMut(&TagKey) -> Result<Option<Learned>>,
+) -> Result<Refit> {
+    refit_with(shad, Some(xbox_stem), vista_stem, usual, Toward::Vista)
+}
+
+/// Of `candidates` (Vista templates), the one `xbox_stem`'s shaders refit
+/// onto best: the most of its bound slots fed through passes of the same
+/// `spas`, then the fewest left to approximate, then the longest shared
+/// path prefix. A candidate some slot of which two Xbox slots feed, or
+/// that no Xbox slot feeds at all, is never nearest; `None` when none is
+/// left.
+pub fn nearest_vista_template<'c>(xbox_stem: &LooseTag, candidates: &'c [LooseTag]) -> Result<Option<&'c LooseTag>> {
+    let source = Template::read(xbox_stem)?;
+    let prefix = |k: &TagKey| {
+        k.path
+            .bytes()
+            .zip(xbox_stem.key.path.bytes())
+            .take_while(|(a, b)| a.eq_ignore_ascii_case(b))
+            .count()
+    };
+    let mut best: Option<((usize, std::cmp::Reverse<usize>, usize), &LooseTag)> = None;
+    for c in candidates.iter().filter(|c| c.key.group == STEM) {
+        let Ok(target) = Template::read(c) else { continue };
+        let map = slot_map(Some(&source), &target, Toward::Vista);
+        if !map.twice.is_empty() || map.fed.is_empty() {
+            continue;
+        }
+        let score = (map.fed.len(), std::cmp::Reverse(map.unfed.len()), prefix(&c.key));
+        if best.as_ref().is_none_or(|(b, _)| score > *b) {
+            best = Some((score, c));
+        }
+    }
+    Ok(best.map(|(_, c)| c))
+}
+
+/// Which way a refit goes: the platform of the template it fits onto.
+/// The other platform's template is the one the shader was compiled for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Toward {
+    Xbox,
+    Vista,
+}
+
+impl Toward {
+    /// The platform of the template fitted onto.
+    fn target(self) -> &'static str {
+        match self {
+            Toward::Xbox => "Xbox",
+            Toward::Vista => "Vista",
+        }
+    }
+
+    /// The platform the shader was compiled for.
+    fn source(self) -> &'static str {
+        match self {
+            Toward::Xbox => "Vista",
+            Toward::Vista => "Xbox",
+        }
+    }
+
+    /// Where [`Learned`] comes from: the Xbox store or the donor maps.
+    fn store(self) -> &'static str {
+        match self {
+            Toward::Xbox => "store",
+            Toward::Vista => "donor",
+        }
+    }
+
+    /// The lane of a colour binding of the target's template, then of the
+    /// source's.
+    #[allow(clippy::type_complexity)]
+    fn lanes(self) -> (fn(&Binding) -> Option<u8>, fn(&Binding) -> Option<u8>) {
+        match self {
+            Toward::Xbox => (xbox_lane, vista_lane),
+            Toward::Vista => (vista_lane, xbox_lane),
+        }
+    }
+}
+
+/// `shad`, compiled against `source_stem` (`None`: not at hand), fitted
+/// onto `target_stem` ([`to_xbox_shader`], [`to_vista_shader`]).
+fn refit_with(
+    shad: &LooseTag,
+    source_stem: Option<&LooseTag>,
+    target_stem: &LooseTag,
+    usual: &mut dyn FnMut(&TagKey) -> Result<Option<Learned>>,
+    toward: Toward,
+) -> Result<Refit> {
     let key = &shad.key;
     let named = template(shad)?;
-    if let Some(vs) = vista_stem
+    if let Some(vs) = source_stem
         && named != vs.key
     {
         return Err(bad(key, format!("names template {named}, not {}", vs.key)));
     }
-    if xbox_stem.key.group != STEM {
-        return Err(bad(key, format!("{} is not a template", xbox_stem.key)));
+    if target_stem.key.group != STEM {
+        return Err(bad(key, format!("{} is not a template", target_stem.key)));
     }
-    let v = vista_stem.map(Template::read).transpose()?;
-    let x = Template::read(xbox_stem)?;
+    let v = source_stem.map(Template::read).transpose()?;
+    let x = Template::read(target_stem)?;
     let mut tree = tree_of(shad)?.clone();
     let pp = shad_postprocess(key, &tree)?;
-    let refused = |why: String| bad(key, format!("does not refit onto {}: {why}", xbox_stem.key));
+    let refused = |why: String| bad(key, format!("does not refit onto {}: {why}", target_stem.key));
     let mut how = None;
     if let Some(v) = &v {
         if same_subtree(v.tree, v.pp, x.tree, x.pp, 0) {
             how = Some(How::Copied);
-        } else if let Some((colours, animations)) = recolour(&tree, pp, v, &x) {
+        } else if toward == Toward::Xbox
+            && let Some((colours, animations)) = recolour(&tree, pp, v, &x)
+        {
             set_block(&mut tree, pp, PP_COLOURS, Some(colours));
             if let Some(a) = animations {
                 set_block(&mut tree, pp, PP_ANIMATIONS, Some(a));
@@ -206,27 +317,28 @@ pub fn to_xbox_shader(
     let how = match how {
         Some(h) => h,
         None => {
-            let map = slot_map(v.as_ref(), &x);
+            let map = slot_map(v.as_ref(), &x, toward);
             if !map.twice.is_empty() {
-                return Err(refused(unresolved(&map)));
+                return Err(refused(unresolved(&map, toward)));
             }
             if map.unfed.is_empty() && v.is_some() {
                 How::Reslotted {
-                    dropped_animations: reslot(&mut tree, pp, &map, &x).map_err(refused)?,
+                    dropped_animations: reslot(&mut tree, pp, &map, &x, toward).map_err(refused)?,
                 }
             } else {
                 let why = if v.is_some() {
-                    unresolved(&map)
+                    unresolved(&map, toward)
                 } else {
-                    "no Vista template at hand".to_string()
+                    format!("no {} template at hand", toward.source())
                 };
-                let learned = usual(&xbox_stem.key)?
-                    .ok_or_else(|| refused(format!("{why}, and no store shader on the template to learn from")))?;
-                approximate(&mut tree, pp, &map, &x, &learned).map_err(|e| refused(format!("{why}; {e}")))?
+                let learned = usual(&target_stem.key)?.ok_or_else(|| {
+                    refused(format!("{why}, and no {} shader on the template to learn from", toward.store()))
+                })?;
+                approximate(&mut tree, pp, &map, &x, &learned, toward).map_err(|e| refused(format!("{why}; {e}")))?
             }
         }
     };
-    retarget(&mut tree, pp, &xbox_stem.key);
+    retarget(&mut tree, pp, &target_stem.key);
     let (nodes, raws) = convert::compact(std::mem::take(&mut tree.nodes), &tree.raws).map_err(|e| bad(key, e))?;
     tree.nodes = nodes;
     tree.raws = raws;
@@ -622,26 +734,33 @@ fn vista_lane(b: &Binding) -> Option<u8> {
     (b.target < 0x100).then_some((b.target >> 5) as u8)
 }
 
-/// Colour bindings of one implementation paired, Xbox `x` with Vista `v`:
-/// by lane, in order. `(Vista index, Xbox index)` into the slices, and
-/// whether every binding of both found a partner.
-fn pair_colours(x: &[(usize, Binding)], v: &[(usize, Binding)]) -> (Vec<(usize, usize)>, bool) {
-    let mut xs: BTreeMap<u8, Vec<usize>> = BTreeMap::new();
+/// The lane of an Xbox colour binding: its lane byte.
+fn xbox_lane(b: &Binding) -> Option<u8> {
+    Some(b.lane)
+}
+
+/// Colour bindings of one implementation paired, the target template's
+/// `x` with the source's `v`: by lane, in order, each side's lane read as
+/// its platform encodes it (`toward`). `(source index, target index)`
+/// into the slices, and whether every binding of both found a partner.
+fn pair_colours(x: &[(usize, Binding)], v: &[(usize, Binding)], toward: Toward) -> (Vec<(usize, usize)>, bool) {
+    let (x_lane, v_lane) = toward.lanes();
+    let mut xs: BTreeMap<Option<u8>, Vec<usize>> = BTreeMap::new();
     let mut vs: BTreeMap<Option<u8>, Vec<usize>> = BTreeMap::new();
     for (i, (_, b)) in x.iter().enumerate() {
-        xs.entry(b.lane).or_default().push(i);
+        xs.entry(x_lane(b)).or_default().push(i);
     }
     for (i, (_, b)) in v.iter().enumerate() {
-        vs.entry(vista_lane(b)).or_default().push(i);
+        vs.entry(v_lane(b)).or_default().push(i);
     }
     let mut out = Vec::new();
-    let mut whole = !vs.contains_key(&None);
-    for (lane, xl) in &xs {
-        let vl = vs.get(&Some(*lane)).map(Vec::as_slice).unwrap_or_default();
+    let mut whole = !vs.contains_key(&None) && !xs.contains_key(&None);
+    for (lane, xl) in xs.iter().filter(|(l, _)| l.is_some()) {
+        let vl = vs.get(lane).map(Vec::as_slice).unwrap_or_default();
         whole &= vl.len() == xl.len();
         out.extend(vl.iter().zip(xl).map(|(v, x)| (*v, *x)));
     }
-    whole &= vs.keys().flatten().all(|l| xs.contains_key(l));
+    whole &= vs.keys().all(|l| xs.contains_key(l));
     (out, whole)
 }
 
@@ -692,7 +811,7 @@ fn recolour(tree: &Tree, pp: u32, v: &Template, x: &Template) -> Option<(Node, O
     let mut slots: BTreeMap<u8, u8> = BTreeMap::new();
     for (vi, xi) in v.implementations.iter().zip(&x.implementations) {
         let (vc, xc) = (vi.of(Kind::Colour), xi.of(Kind::Colour));
-        let (p, whole) = pair_colours(xc, vc);
+        let (p, whole) = pair_colours(xc, vc, Toward::Xbox);
         if !whole {
             return None;
         }
@@ -784,7 +903,7 @@ fn by(pass: &Option<TagKey>) -> String {
 
 /// The [`SlotMap`] of `x` from `v`; with no Vista template every bound
 /// slot is unfed.
-fn slot_map(v: Option<&Template>, x: &Template) -> SlotMap {
+fn slot_map(v: Option<&Template>, x: &Template, toward: Toward) -> SlotMap {
     let mut votes: BTreeMap<(Kind, u8), BTreeSet<u8>> = BTreeMap::new();
     for xp in &x.passes {
         let Some(v) = v else { break };
@@ -797,7 +916,7 @@ fn slot_map(v: Option<&Template>, x: &Template) -> SlotMap {
                     }
                 }
                 let (xc, vc) = (xi.of(Kind::Colour), vi.of(Kind::Colour));
-                for (a, b) in pair_colours(xc, vc).0 {
+                for (a, b) in pair_colours(xc, vc, toward).0 {
                     votes.entry((Kind::Colour, xc[b].1.source)).or_default().insert(vc[a].1.source);
                 }
             }
@@ -824,13 +943,13 @@ fn slot_map(v: Option<&Template>, x: &Template) -> SlotMap {
 /// the same input of a pass both templates have. The animation entries
 /// dropped, or why the rule does not fit (the unfed slots when every
 /// other slot resolves).
-fn reslot(tree: &mut Tree, pp: u32, map: &SlotMap, x: &Template) -> std::result::Result<usize, String> {
+fn reslot(tree: &mut Tree, pp: u32, map: &SlotMap, x: &Template, toward: Toward) -> std::result::Result<usize, String> {
     let fills: BTreeMap<(Kind, u8), Fill> = map.fed.iter().map(|(k, vs)| (*k, Fill::Vista(*vs))).collect();
-    rebuild(tree, pp, x, &fills)
+    rebuild(tree, pp, x, &fills, toward)
 }
 
 /// The reason a [`SlotMap`] does not resolve.
-fn unresolved(map: &SlotMap) -> String {
+fn unresolved(map: &SlotMap, toward: Toward) -> String {
     let mut why = String::new();
     if !map.unfed.is_empty() {
         let list: Vec<String> = map
@@ -838,13 +957,13 @@ fn unresolved(map: &SlotMap) -> String {
             .iter()
             .map(|((kind, xs), pass)| format!("{} {xs}{}", kind.word(), by(pass)))
             .collect();
-        let _ = write!(why, "Xbox slots no Vista binding feeds: {}", list.join(", "));
+        let _ = write!(why, "{} slots no {} binding feeds: {}", toward.target(), toward.source(), list.join(", "));
     }
     if !map.twice.is_empty() {
         if !why.is_empty() {
             why.push_str("; ");
         }
-        let _ = write!(why, "Xbox slots fed by two Vista slots: {}", map.twice.join(", "));
+        let _ = write!(why, "{} slots fed by two {} slots: {}", toward.target(), toward.source(), map.twice.join(", "));
     }
     why
 }
@@ -859,6 +978,7 @@ fn approximate(
     map: &SlotMap,
     x: &Template,
     learned: &Learned,
+    toward: Toward,
 ) -> std::result::Result<How, String> {
     let runtime = runtime_maps(tree);
     let mut fills: BTreeMap<(Kind, u8), Fill> = map.fed.iter().map(|(k, vs)| (*k, Fill::Vista(*vs))).collect();
@@ -896,9 +1016,9 @@ fn approximate(
         }
     }
     if !none.is_empty() {
-        return Err(format!("slots no store shader on the template holds: {}", none.join(", ")));
+        return Err(format!("slots no {} shader on the template holds: {}", toward.store(), none.join(", ")));
     }
-    let dropped = rebuild(tree, pp, x, &fills)?;
+    let dropped = rebuild(tree, pp, x, &fills, toward)?;
     Ok(How::Approximated {
         resolved: map.fed.len(),
         by_role,
@@ -922,7 +1042,13 @@ fn runtime_maps(tree: &Tree) -> [Option<TagKey>; 4] {
 /// slot no binding reads: null bitmap, zero values); the animation tree
 /// left empty, the parameter bitmaps re-indexed, the predicted bitmaps
 /// rebuilt. The animation entries dropped.
-fn rebuild(tree: &mut Tree, pp: u32, x: &Template, fills: &BTreeMap<(Kind, u8), Fill>) -> std::result::Result<usize, String> {
+fn rebuild(
+    tree: &mut Tree,
+    pp: u32,
+    x: &Template,
+    fills: &BTreeMap<(Kind, u8), Fill>,
+    toward: Toward,
+) -> std::result::Result<usize, String> {
     let bound = x.bound();
     let mut past = Vec::new();
     let mut new: Vec<(Kind, Node)> = Vec::new();
@@ -973,7 +1099,7 @@ fn rebuild(tree: &mut Tree, pp: u32, x: &Template, fills: &BTreeMap<(Kind, u8), 
         new.push((kind, node));
     }
     if !past.is_empty() {
-        return Err(format!("Vista slots past the shader's arrays: {}", past.join(", ")));
+        return Err(format!("{} slots past the shader's arrays: {}", toward.source(), past.join(", ")));
     }
     let old_bitmaps: Vec<Option<TagKey>> = bitmap_keys(array(tree, pp, PP_BITMAPS, 0xc).ok().flatten());
     let new_bitmaps: Vec<Option<TagKey>> = bitmap_keys(new.iter().find(|(k, _)| *k == Kind::Bitmap).map(|(_, n)| n));

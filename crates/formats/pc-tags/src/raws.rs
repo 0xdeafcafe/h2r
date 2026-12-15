@@ -71,17 +71,31 @@ pub fn to_xbox(
     kind: PcKind,
     raw: &mut dyn FnMut(&RawRes) -> Result<Vec<u8>>,
 ) -> Result<Resources> {
-    convert(tag, kind, raw, Way::ToXbox)
+    convert(tag, kind, raw, Way::ToXbox, None)
 }
 
 /// `tag`, already in the `kind` layout, with its Xbox resources in the
-/// `kind` form. `raw` reads a resource the tree names.
+/// `kind` form. `raw` reads a resource the tree names. A P8 bump image is
+/// refused: use [`to_pc_with_bump_palette`].
 pub fn to_pc(
     tag: &LooseTag,
     kind: PcKind,
     raw: &mut dyn FnMut(&RawRes) -> Result<Vec<u8>>,
 ) -> Result<Resources> {
-    convert(tag, kind, raw, Way::ToPc)
+    convert(tag, kind, raw, Way::ToPc, None)
+}
+
+/// [`to_pc`], with P8 bump images widened through `bump_palette`, the
+/// game's bump palette (`tags::lighting::scene_palette` of the disc's
+/// `default.xbe`; `pc_bitmap::to_pc_with_bump_palette`). `None` refuses
+/// them as [`to_pc`] does.
+pub fn to_pc_with_bump_palette(
+    tag: &LooseTag,
+    kind: PcKind,
+    bump_palette: Option<&[u32; 256]>,
+    raw: &mut dyn FnMut(&RawRes) -> Result<Vec<u8>>,
+) -> Result<Resources> {
+    convert(tag, kind, raw, Way::ToPc, bump_palette)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -95,6 +109,7 @@ fn convert(
     kind: PcKind,
     raw: &mut dyn FnMut(&RawRes) -> Result<Vec<u8>>,
     way: Way,
+    bump_palette: Option<&[u32; 256]>,
 ) -> Result<Resources> {
     let unchanged = || Resources {
         tag: tag.clone(),
@@ -117,6 +132,7 @@ fn convert(
         key: tag.key.to_string(),
         raw,
         way,
+        bump_palette,
         read: HashMap::new(),
         tree: tree.clone(),
         made: Vec::new(),
@@ -136,11 +152,13 @@ fn convert(
 }
 
 /// One tag's conversion under way.
-struct Cx<'a> {
+struct Cx<'a, 'p> {
     /// The tag, as errors name it.
     key: String,
     raw: &'a mut dyn FnMut(&RawRes) -> Result<Vec<u8>>,
     way: Way,
+    /// The game's bump palette, for P8 bump images going to the PC.
+    bump_palette: Option<&'p [u32; 256]>,
     /// The source bytes of each raw read so far, by index (a raw two
     /// fields name is read once).
     read: HashMap<u32, Vec<u8>>,
@@ -148,7 +166,7 @@ struct Cx<'a> {
     made: Vec<(RawRes, Vec<u8>)>,
 }
 
-impl Cx<'_> {
+impl Cx<'_, '_> {
     fn invalid(&self, what: impl std::fmt::Display) -> Error {
         Error::Invalid(format!("{}: {what}", self.key))
     }
@@ -241,11 +259,13 @@ impl Cx<'_> {
             flags: u16_at(&e, FLAGS_AT),
             pixels: Vec::new(),
         };
-        if self.way == Way::ToPc && matches!(shape.format, PixelFormat::P8Bump) {
+        if self.way == Way::ToPc && matches!(shape.format, PixelFormat::P8Bump) && self.bump_palette.is_none() {
             return Err(self.invalid(format!(
-                "image {i} is P8 bump, which needs the game's bump palette to go to the PC"
+                "image {i} is P8 bump, which needs the game's bump palette to go to the PC: \
+                 give the Xbox disc or its default.xbe (h2 cache export --disc)"
             )));
         }
+        let palette = self.bump_palette;
         let mut first = None;
         for (lod, r) in lods {
             let size_at = LOD_SIZE_AT + 4 * lod as usize;
@@ -255,7 +275,11 @@ impl Cx<'_> {
             let (image, out) = match self.way {
                 Way::ToPc => {
                     sub.pixels = bytes;
-                    let pc = pc_bitmap::to_pc(&sub).map_err(|e| self.invalid(at(e)))?;
+                    let pc = match palette {
+                        Some(p) => pc_bitmap::to_pc_with_bump_palette(&sub, p),
+                        None => pc_bitmap::to_pc(&sub),
+                    }
+                    .map_err(|e| self.invalid(at(e)))?;
                     let packed = pc_bitmap::pack_vista(&pc.pixels);
                     (pc, packed)
                 }

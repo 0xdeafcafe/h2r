@@ -1,6 +1,6 @@
 # Geometry vertex streams on Halo 2 Vista
 
-Status: Partly built. Both directions convert every stream type the owner's Vista maps and the Xbox disc use; four-node positions and the decorator set's vertices are refused.
+Status: Partly built. Both directions convert every stream type the owner's Vista maps and the Xbox disc use; four-node positions are refused; the decorator set's Vista type follows the numbering rule, not a Vista file.
 Code: `crates/formats/tags/src/pc_geometry.rs` (`to_pc`, `from_pc`, `pc_streams`, `PcVertexKind`, `INLINE_DESCRIPTOR`). Tests: `crates/formats/tags/src/pc_geometry_tests.rs`.
 Switch: none.
 
@@ -55,11 +55,30 @@ are the layouts of Xbox `0x34`, `0x36` and `0x3c`).
 | `0x35` / 20 | `0x33` / 32 | decal: f32×3 position, f32×2 texture coordinate, the same coordinate again, 4 colour bytes | position and colour copied, coordinate `s / 32767` written twice; `from_pc` refuses a second coordinate that is not the first |
 | `0x37` / 28 | `0x35` / 48 | sprite: f32×3 position, two f32×3 vectors, f32×2 texture coordinate, 4 colour bytes | vectors 11:11:10 unpacked, coordinate `s / 32767` |
 | `0x3d` / 32 | `0x3b` / 56 | particle model: f32×3 position, f32×3 normal, tangent and binormal, f32×2 texture coordinate | vectors 11:11:10 unpacked, the rest copied |
-| `0x33` / 32 (decorator set) | not seen | | refused |
+| `0x33` / 32 (decorator set) | `0x31` / 56 (inferred: [decorator set](#decorator-set)) | f32×3 position, f32×3 normal, tangent and bitangent, f32×2 texture coordinate: the tag's own vertex (`DECR +0x20`, `0x38` bytes) | vectors 11:11:10 unpacked, the rest copied; `from_pc` refuses a vector outside `[-1, 1]` by more than 1/511 |
 | `0x2e` / 4 (Halo 3 import's colour) | none | | refused |
 
 Descriptor bytes 2 to `0x1f` are zero on both sides and stay so. A zeroed
 descriptor with no data (lightmap buckets reserve one) is kept.
+
+## Decorator set
+
+The Xbox `DECR` block (`DECR +0x38`) holds one inline stream, type `0x33`
+/ 32, whose rows are the tag's own vertices (`DECR +0x20`) with the three
+vectors packed: position and coordinate bytes equal on every row, and
+each word nearest the tag's normal, tangent and bitangent in that order
+(the [note](notes/2026-12-15-xbox-to-vista-bump-and-decorator-sets.md)).
+The Xbox table's float twin of `0x33` is `0x32` (`0x3c` and `0x3d` are
+the particle model's pair, with the same attributes), so by the
+numbering above Vista's type is `0x31`, with the layout of Vista `0x3b`
+and of the tag's vertex.
+
+| Fact | Source |
+|---|---|
+| Xbox `0x33`: 0 f32×3, 4, 6, 5 11:11:10, 3 f32×2, stride 32; `0x32` the same with f32×3 vectors, stride 56 | **E** `0x0043f408` |
+| Xbox rows against the tag's vertices | **V**, 30 streams, 8,467 rows, in 12 of 20 Xbox maps read |
+| Vista `DECR` blocks | none to read: the 9 `DECR` the three Vista maps name are shared-map slots |
+| Vista `0x31` | inferred from Vista = Xbox float twin − 1, which holds for every pair the Vista maps show |
 
 ## Compression box
 
@@ -114,6 +133,8 @@ sprite coordinates are always s16 on the Xbox.
 | Xbox `0x30` is one 11:11:10 vector and Vista `0x2f` three floats, with the same length spread | **V** note, "Lightmap streams" |
 | Vista `0x1d` in `[0, 1]`, as the Xbox `0x1f` s16 values | **V** note, "Lightmap streams" |
 | Inline descriptors: `secondary` `0xffff` on every decorator cache block and particle model stream, on both sides | **V** the [2026-12-15 note](notes/2026-12-15-vista-inline-streams.md), "Blocks without a descriptor block" |
+| Xbox `0x33` rows against the `DECR` tag's own vertices | **V** the [Xbox to Vista note](notes/2026-12-15-xbox-to-vista-bump-and-decorator-sets.md), "Decorator sets" |
+| Xbox `0x32` and `0x33` layouts | **E** the stream format table `0x0043f408` in `default.xbe` |
 | Xbox `0x35`, `0x37`, `0x3d` layouts | **E** the stream format table `0x0043f408` in `default.xbe` |
 | Vista `0x33` decal and `0x35` sprite rows against the tag's own vertices; Xbox `0x35` and `0x37` rows against theirs | **V** 2026-12-15 note, "Decorator streams" |
 | Vista `0x3b` against Xbox `0x3d` on the main menu's particle model, row for row | **V** 2026-12-15 note, "Particle model" |
@@ -124,8 +145,11 @@ sprite coordinates are always s16 on the Xbox.
 
 - Whether Vista draws a section converted by `to_pc`, or the Xbox game one
   converted by `from_pc`: no converted map has been loaded.
-- The Vista type for four-node positions (Xbox `0x0a`) and for the
-  decorator set's vertices (Xbox `0x33`): no Vista map here holds one.
+- The Vista type for four-node positions (Xbox `0x0a`): no Vista map here
+  holds one.
+- The decorator set's Vista type `0x31`: the three Vista maps here keep
+  every `DECR` in the shared map, which is not here ([decorator
+  set](#decorator-set)).
 - The lightmap colour's channel order rests on the mean colour of each
   Vista map's lightmap against its bucket colours, not on a lightmap both
   platforms share; a wrong order swaps red and blue in instance lighting.
@@ -137,3 +161,4 @@ sprite coordinates are always s16 on the Xbox.
 - [pc-container.md](../map/pc-container.md): reading a Vista map.
 - [notes/2026-12-14-vista-vertex-streams.md](notes/2026-12-14-vista-vertex-streams.md): the probe and its results.
 - [notes/2026-12-15-vista-inline-streams.md](notes/2026-12-15-vista-inline-streams.md): inline descriptors, decorator, particle and lightmap colour streams.
+- [notes/2026-12-15-xbox-to-vista-bump-and-decorator-sets.md](notes/2026-12-15-xbox-to-vista-bump-and-decorator-sets.md): the decorator set's Xbox stream against its tag.
