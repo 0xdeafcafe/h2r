@@ -189,11 +189,11 @@ fn held_for(device: &wgpu::Device) -> Arc<Mutex<Held>> {
             module: &module,
             entry_point: Some("vs"),
             compilation_options: Default::default(),
-            buffers: &[wgpu::VertexBufferLayout {
+            buffers: &[Some(wgpu::VertexBufferLayout {
                 array_stride: std::mem::size_of::<WorldVertex>() as u64,
                 step_mode: wgpu::VertexStepMode::Vertex,
                 attributes: &attributes,
-            }],
+            })],
         },
         // Glass is seen from both sides.
         primitive: wgpu::PrimitiveState { cull_mode: None, ..Default::default() },
