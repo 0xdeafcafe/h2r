@@ -1,7 +1,9 @@
 //! The sound editor, the document of a `snd!` tag
-//! (docs/apps/studio/studio-redesign.md, "The sound editor"): it draws the
-//! front tab's sound while the Tags tool shows it (else the selected one:
-//! a browsed map has no tabs). A row for each permutation with its
+//! (docs/apps/studio/studio-redesign.md, "The sound editor"): the tag
+//! page's **Wave** tab, drawing the sound of the tab's own address, read
+//! on a worker (`App::sound_read`; a spinner line and the shape of what
+//! comes while it reads), or with no map that holds it read from the
+//! source map that does ([`held`]). A row for each permutation with its
 //! duration and the levels `sound.measure` gives it, the picked one's waveform, **Play** and
 //! **Stop**, a click on the waveform to play from there, and under the
 //! waveform the permutation's mouth curve as a filled track on the same
@@ -50,8 +52,10 @@ use dear_imgui_rs::{MouseButton, Ui};
 use map::TagId;
 use tags::sound::MOUTH_HZ;
 
-use crate::app::audition::{Clip, SoundError, SoundInfo, SoundRow};
-use crate::app::{Action, App, Doc, ToolKind};
+use crate::app::audition::{Clip, HeldRead, SoundError, SoundInfo, SoundRead, SoundRow};
+use crate::app::tag_doc::Access;
+use crate::app::{Action, App, Doc};
+use tags::repo::TagKey;
 use crate::theme::{self, icon};
 use crate::viewport::Gpu;
 use super::controls;
@@ -94,6 +98,10 @@ pub struct SoundUi {
     /// What the last replace wrote.
     note: Option<String>,
     keys: super::lipsync::KeysUi,
+    /// A held sound's waveforms (the tag, the width they were made for,
+    /// one per permutation), and the permutation it plays.
+    held_peaks: Option<(String, usize, Vec<Vec<[i16; 2]>>)>,
+    held_playing: Option<(String, usize)>,
 }
 
 impl SoundUi {
@@ -148,34 +156,30 @@ pub fn row_text(row: &SoundRow) -> String {
     }
 }
 
-/// The sound the editor draws: the front tab's while the Tags tool shows
-/// it, else the one selected there (a browsed map has no tabs). `None` for any
-/// other kind.
-pub fn target(app: &App) -> Option<(TagId, String)> {
-    if app.tool != ToolKind::Tags
-        || matches!(app.front_doc(), Some(Doc::Voice | Doc::Forge | Doc::SourceAsset(_)))
-    {
-        return None;
-    }
-    let id = app.front_tag_doc().or(app.shown_tags().selected)?;
-    // A tab opened as fields shows the field panel alone.
-    if app.as_fields(id) {
-        return None;
-    }
-    let entry = app.shown_tags().tag(id)?;
-    (entry.group.0 == *b"snd!").then(|| (id, entry.name.clone()))
+/// Sound `key` in the shown map, when the shown map holds its data: the
+/// tag the Fields tab and its player read. `None` when no map is open, or
+/// the shown one does not hold it (the Wave tab then reads it from the
+/// source map that does, [`held`]).
+pub fn shown_id(app: &App, key: &TagKey) -> Option<TagId> {
+    let doc = app.shown_tags();
+    let id = crate::app::tag_api::find_tag(doc, &::workspace::edits::key_text(key))?;
+    doc.tag(id).filter(|t| !matches!(t.access, Access::None(_))).map(|t| t.id)
 }
 
-/// The window, when the front document is a sound.
-pub fn window(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut SoundUi) {
-    let Some((id, name)) = target(app) else {
-        return;
-    };
-    let key: Key = (app.shown_map_name().map(str::to_owned), id);
+/// The Wave tab of sound `key`: the tag of the tab's own address, never
+/// the selection or the front tab (a New line's map reads, another tab,
+/// or a browse must not take it away). Something is always drawn: the
+/// sound, its read in progress, or why it can't be read.
+pub fn window(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut SoundUi, key: &TagKey) {
+    let shown = shown_id(app, key);
     super::frame::pane(ui.window("Sound###sound"), dear_imgui_rs::WindowFlags::empty())
         .build(|| {
-            ui.text(format!("{} {name}", icon::SOUND));
-            body(ui, app, gpu, st, id, key);
+            ui.text(format!("{} {}", icon::SOUND, key.path));
+            let Some(id) = shown else {
+                held(ui, app, st, key);
+                return;
+            };
+            body(ui, app, gpu, st, id, (app.shown_map_name().map(str::to_owned), id));
             // The sound's own lines: new takes the voice that says its
             // path makes, under the sound's waveform on one axis
             // (docs/apps/studio/studio-flow.md, "Voices and the announcer").
@@ -184,8 +188,109 @@ pub fn window(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut SoundUi) {
                 .as_ref()
                 .and_then(|c| c.1.as_ref().ok())
                 .map(|c| c.duration_ms());
-            super::voices::lines::sound_pane(ui, app, &name, original);
+            super::voices::lines::sound_pane(ui, app, &key.path, original);
         });
+}
+
+/// While a read runs: the shape of what comes (a permutation row and an
+/// empty waveform band) under a spinner line naming the map being read.
+fn reading(ui: &Ui, map: &str, ms: u64) {
+    super::states::loading_step(ui, &format!("Reading the sound from {map} ({:.1} s)", ms as f64 / 1000.0));
+    ui.separator();
+    ui.text_disabled("[0.0]  …");
+    ui.separator();
+    let width = ui.content_region_avail()[0].max(64.0);
+    let origin = ui.cursor_screen_pos();
+    ui.dummy([width, WAVE_HEIGHT]);
+    draw_waveform(ui, origin, width, &[]);
+}
+
+/// A sound no shown map holds (no map is open, or the open one does not
+/// use it), read from the source map that does: its format, then each
+/// permutation's length, waveform and **Play** / **Stop**. Read only: its
+/// edits (Replace, the mouth curve, New line) need the map that holds it
+/// open, and the line under the format says so.
+fn held(ui: &Ui, app: &mut App, st: &mut SoundUi, key: &TagKey) {
+    let sound = match app.sound_held(key) {
+        HeldRead::Reading { ms } => {
+            reading(ui, "the source's maps", ms);
+            return;
+        }
+        HeldRead::Failed(e) => {
+            super::states::failed(ui, "The sound could not be read", e.to_string());
+            if controls::action(ui, "Try again", "sound-held-again") {
+                app.sound_held_again(key);
+            }
+            return;
+        }
+        HeldRead::Ready { sound, .. } => sound,
+    };
+    let info = &sound.info;
+    ui.text_disabled(format!(
+        "{} Hz, {}, {}",
+        info.sample_rate.map_or_else(|| "unknown rate".to_owned(), |r| r.to_string()),
+        info.encoding,
+        info.compression
+    ));
+    header_fields(ui, info);
+    ui.text_disabled(format!("Read from {}, read only: open that map to edit this sound", sound.map));
+    ui.separator();
+    if sound.takes.is_empty() {
+        ui.text_disabled("This sound has no permutations");
+        return;
+    }
+    let state = app.sound_state();
+    let width = ui.content_region_avail()[0].max(64.0);
+    let bins = width as usize;
+    let text = ::workspace::edits::key_text(key);
+    if st.held_peaks.as_ref().is_none_or(|(k, b, _)| *k != text || *b != bins) {
+        let peaks = sound
+            .takes
+            .iter()
+            .map(|t| t.clip.as_ref().map(|c| c.peaks(bins)).unwrap_or_default())
+            .collect();
+        st.held_peaks = Some((text.clone(), bins, peaks));
+    }
+    for (i, take) in sound.takes.iter().enumerate() {
+        let _id = ui.push_id(i as i32);
+        let head = format!("[{}.{}]", take.range, take.permutation);
+        match &take.clip {
+            Ok(clip) => {
+                let playing = state.playing && st.held_playing == Some((text.clone(), i));
+                let (glyph, tip) = if playing { (icon::STOP, "Stop") } else { (icon::PLAY, "Play this permutation") };
+                if theme::icon_button(ui, glyph, "held-play", tip, playing) {
+                    if playing {
+                        app.sound_stop();
+                        st.held_playing = None;
+                    } else {
+                        match app.sound_play_clip(clip) {
+                            Ok(_) => st.held_playing = Some((text.clone(), i)),
+                            Err(e) => st.problem = Some(e.to_string()),
+                        }
+                    }
+                }
+                ui.same_line();
+                ui.align_text_to_frame_padding();
+                ui.text_disabled(format!(
+                    "{head}  {}   {} Hz, {} channel{}",
+                    clock(clip.duration_ms()),
+                    clip.rate,
+                    clip.channels,
+                    if clip.channels == 1 { "" } else { "s" }
+                ));
+                let origin = ui.cursor_screen_pos();
+                ui.dummy([width, WAVE_HEIGHT]);
+                let peaks = st.held_peaks.as_ref().and_then(|(_, _, p)| p.get(i)).map_or(&[][..], Vec::as_slice);
+                draw_waveform(ui, origin, width, peaks);
+            }
+            Err(why) => {
+                ui.text_colored(theme::WARN, format!("{} {head}  {why}", icon::ALERT));
+            }
+        }
+    }
+    if let Some(p) = &st.problem {
+        super::states::failed(ui, "The sound did not play", p);
+    }
 }
 
 fn draw_waveform(ui: &Ui, origin: [f32; 2], width: f32, peaks: &[[i16; 2]]) {
@@ -329,6 +434,23 @@ fn replace_row(ui: &Ui, app: &mut App, st: &mut SoundUi, id: TagId) {
 }
 
 fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut SoundUi, id: TagId, key: Key) {
+    // The read runs on a worker (`App::sound_read`): until it lands the
+    // tab draws its shape and what it reads, never an empty page.
+    match app.sound_read(id) {
+        SoundRead::Reading { map, ms } => {
+            reading(ui, &map, ms);
+            return;
+        }
+        SoundRead::Failed(e) => {
+            super::states::failed(ui, "The sound could not be read", e.to_string());
+            if controls::action(ui, "Try again", "sound-read-again") {
+                app.sound_read_again(id);
+                st.info = None;
+            }
+            return;
+        }
+        SoundRead::Ready { .. } => {}
+    }
     if st.info.as_ref().map(|i| &i.0) != Some(&key) {
         st.info = Some((key.clone(), app.sound_info(id)));
         st.rows = Some((key.clone(), app.sound_rows(id)));
@@ -337,13 +459,17 @@ fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut SoundUi, id: TagId, 
     let info = match st.info.as_ref().map(|i| &i.1) {
         Some(Ok(info)) => info.clone(),
         Some(Err(e)) => {
-            ui.text_colored(theme::WARN, format!("{} {e}", icon::ALERT));
+            super::states::failed(ui, "The sound could not be read", e.to_string());
             if controls::action(ui, "Try again", "sound-info") {
+                app.sound_read_again(id);
                 st.info = None;
             }
             return;
         }
-        None => return,
+        None => {
+            super::states::loading_step(ui, "Reading the sound");
+            return;
+        }
     };
     ui.text_disabled(format!(
         "{} Hz, {}, {}",
@@ -406,7 +532,10 @@ fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut SoundUi, id: TagId, 
             }
             None
         }
-        None => return,
+        None => {
+            super::states::loading_step(ui, "Decoding the permutation");
+            return;
+        }
     };
     let state = app.sound_state();
     let here = state.tag == Some(id) && (state.range, state.permutation) == st.pick;
@@ -698,6 +827,12 @@ mod tests {
 
     const SND: &str = r"snd!:objects\test\blaster";
 
+    /// The sound the Wave tab of `SND` draws, and its path.
+    fn target(app: &App) -> Option<(TagId, String)> {
+        let key = TagKey::new(map::FourCC(*b"snd!"), r"objects\test\blaster");
+        shown_id(app, &key).map(|id| (id, key.path))
+    }
+
     fn open(name: &str) -> (App, std::path::PathBuf) {
         let dir = std::env::temp_dir().join(format!("h2s-sound-doc-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -774,12 +909,11 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    /// An invented sound opens as a tab in the sound editor, which draws
-    /// it while the tab is in front and not for another kind of tag.
+    /// An invented sound opens as a tab in the sound editor, and its Wave
+    /// tab reads the tag of its own address.
     #[test]
     fn an_invented_sound_opens_as_a_tab() {
         let (mut app, dir) = open("tab");
-        assert_eq!(target(&app), None, "no tab is open");
         app.dispatch(Action::OpenAsset {
             asset: format!("tag:{SND}"),
             map: None,
@@ -793,16 +927,14 @@ mod tests {
             (tab["editor"].as_str(), tab["group"].as_str()),
             (Some("audition"), Some("snd!"))
         );
-        // The map's own tab in front: the sound editor is not drawn.
-        app.dispatch(Action::FocusDoc(Doc::Map));
-        assert_eq!(target(&app), None);
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    /// A voice document in front draws no sound editor, though a sound is
-    /// still the Tags tool's selection; the sound's tab brings it back.
+    /// A voice document in front, or another tab, does not take the
+    /// sound's Wave tab away: it reads the tag of its own address, not the
+    /// front tab or the selection.
     #[test]
-    fn a_voice_in_front_leaves_the_sound_editor_undrawn() {
+    fn a_voice_in_front_leaves_the_sound_editor_its_sound() {
         let (mut app, dir) = open("voice-front");
         app.dispatch(Action::OpenAsset {
             asset: format!("tag:{SND}"),
@@ -811,14 +943,11 @@ mod tests {
         let Some(Doc::Tag(id)) = app.front_doc() else {
             panic!("the sound has no tab: {:?}", app.tabs());
         };
-        assert!(target(&app).is_some());
         app.open_voice("cortana");
         assert_eq!(app.front_doc(), Some(Doc::Voice));
-        assert_eq!(target(&app), None, "the voice is in front");
-        // Undo on the voice's tab says there is nothing of its own to take.
-        app.dispatch(Action::UndoDoc(Doc::Voice));
-        app.dispatch(Action::FocusDoc(Doc::Tag(id)));
-        assert_eq!(target(&app).map(|t| t.0), Some(id));
+        assert_eq!(target(&app).map(|t| t.0), Some(id), "the voice is in front");
+        app.dispatch(Action::FocusDoc(Doc::Map));
+        assert_eq!(target(&app).map(|t| t.0), Some(id), "the map is in front");
         let _ = std::fs::remove_dir_all(dir);
     }
 

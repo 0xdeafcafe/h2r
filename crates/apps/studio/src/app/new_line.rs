@@ -508,6 +508,15 @@ impl App {
         Ok(())
     }
 
+    /// Stops `character`'s setup chain: no further step starts. A step
+    /// whose job already runs (a transcription, a model install, a
+    /// fine-tune) finishes on its own thread; its result is not taken up.
+    pub fn new_line_setup_cancel(&mut self, character: &str) {
+        if let Some(s) = self.voices.new_lines.setups.iter_mut().find(|s| s.character == character && s.step.running()) {
+            s.step = Step::Failed("cancelled".into());
+        }
+    }
+
     /// Moves every running setup on by one step, and every take. True
     /// while there is more to do.
     pub fn poll_new_lines(&mut self) -> bool {

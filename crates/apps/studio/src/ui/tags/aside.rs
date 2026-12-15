@@ -49,7 +49,7 @@ pub fn preview(
     let well = super::preview::Visual::well_height(ui.content_region_avail()[0]);
     st.visual.draw_in_well(ui, app, key, gpu, pictures, "tag-form", well);
     if sound {
-        st.sound.draw(ui, app, t.id, t.group.0 == *b"lsnd");
+        st.sound.draw_compact(ui, app, t.id, t.group.0 == *b"lsnd");
     }
 }
 

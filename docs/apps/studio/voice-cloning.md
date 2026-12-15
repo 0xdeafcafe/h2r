@@ -202,6 +202,12 @@ sound, or a character's voice) or from the Chat
    starts it from the top; the fine-tune's refusal for too little speech
    (under 10 minutes) is one such stop, and `min_minutes` lowers it. The
    chain needs the disc open for step 1. Everything runs on this Mac.
+   **Cancel** beside the running step (`App::new_line_setup_cancel`)
+   stops the chain before its next step; a step whose job already runs
+   finishes on its own thread and is not taken up. Step 1 reads every map
+   of the source through the Tags tool (`AppLines`), then puts the map
+   shown before back as it was, its selected tag with it, so the sound
+   page the line was started from keeps its tag.
 3. **The line.** Typed, or written by the Chat: **Write with Chat**
    (`voice.newline.write`) sends one message into the Chat's Rush session
    (`rush session send`) with the character's name, the scene the user
