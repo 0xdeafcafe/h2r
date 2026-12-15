@@ -211,22 +211,29 @@ fn ours_row(ui: &Ui, item: &Item, cx: &mut Cx<'_>) {
         .unwrap_or(&[]);
     let picked = matches!(&cx.pick, Some(Pick::Native { screen: s, .. }) if s == screen);
     let flags = if cx.open || picked { dear_imgui_rs::TreeNodeFlags::DEFAULT_OPEN } else { dear_imgui_rs::TreeNodeFlags::empty() };
-    let node = crate::theme::tree_node(ui, &format!("ui-{screen}"), &format!("{}  {}", icon::LAYERS, item.label), flags);
+    let lead = format!("{}  ", icon::LAYERS);
+    let node = crate::theme::tree_node(ui, &format!("ui-{screen}"), &format!("{lead}{}", item.label), flags);
     let Some(_node) = node else { return };
+    // The states are leaves of the same tree row, their labels one indent
+    // step past the screen's text (past its glyph), never left of it.
+    let past_glyph = ui.calc_text_size(&lead)[0];
+    ui.indent_by(past_glyph);
     for state in states {
         let this = Pick::Native {
             screen: screen.to_string(),
             state: state.clone(),
         };
         let on = cx.pick.as_ref() == Some(&this);
-        if ui
-            .selectable_config(format!("{state}##ui-{screen}-{state}"))
-            .selected(on)
-            .build()
-        {
+        let mut leaf = dear_imgui_rs::TreeNodeFlags::LEAF | dear_imgui_rs::TreeNodeFlags::NO_TREE_PUSH_ON_OPEN;
+        if on {
+            leaf |= dear_imgui_rs::TreeNodeFlags::SELECTED;
+        }
+        let _ = crate::theme::tree_node(ui, &format!("ui-{screen}-{state}"), state, leaf);
+        if ui.is_item_clicked() {
             cx.actions.push(Action::UiPick(this));
         }
     }
+    ui.unindent_by(past_glyph);
 }
 
 /// A retail screen: a row named by its tag's last part, the tag in the
