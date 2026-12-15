@@ -6,8 +6,11 @@
 //! [`disc_and_loose_maps`]). Each map is one unit, imported on its own and
 //! stamped as its import ends ([`convert_batches`]; a forced run imports
 //! them together), so a run stopped part way keeps the maps it finished.
-//! The store skips each map it recorded under the current converter, so a
-//! run after a finished one converts nothing.
+//! The stamp's version is every part's ([`converter_version`],
+//! `h3_import::h3_store_parts`), so any part's bump runs every unit; the
+//! store then skips each map whose parts are all current and runs only
+//! the changed step of a map whose HUD or strings part alone changed, so
+//! a run after a finished one converts nothing.
 //!
 //! When Halo 2 is not extracted into the store (or the import cannot start
 //! for another reason), the import says so, that map and the ones after it
