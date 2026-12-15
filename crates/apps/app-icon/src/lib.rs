@@ -18,7 +18,8 @@ pub struct Rgba {
     pub pixels: Vec<u8>,
 }
 
-/// Decodes an 8-bit RGBA PNG.
+/// Decodes a PNG to 8-bit RGBA: colour, grey or palette, with or without
+/// alpha.
 pub fn decode(bytes: &[u8]) -> Result<Rgba, String> {
     let mut dec = png::Decoder::new(std::io::Cursor::new(bytes));
     dec.set_transformations(
@@ -27,13 +28,18 @@ pub fn decode(bytes: &[u8]) -> Result<Rgba, String> {
     let mut r = dec.read_info().map_err(|e| e.to_string())?;
     let mut pixels = vec![0; r.output_buffer_size().ok_or("image too large")?];
     let info = r.next_frame(&mut pixels).map_err(|e| e.to_string())?;
-    if info.color_type != png::ColorType::Rgba || info.bit_depth != png::BitDepth::Eight {
-        return Err(format!(
-            "{:?} {:?}, expected 8-bit RGBA",
-            info.color_type, info.bit_depth
-        ));
-    }
     pixels.truncate(info.buffer_size());
+    let pixels = match (info.color_type, info.bit_depth) {
+        (png::ColorType::Rgba, png::BitDepth::Eight) => pixels,
+        (png::ColorType::GrayscaleAlpha, png::BitDepth::Eight) => {
+            pixels.chunks(2).flat_map(|p| [p[0], p[0], p[0], p[1]]).collect()
+        }
+        (colour, depth) => {
+            return Err(format!(
+                "{colour:?} {depth:?}, expected 8-bit RGBA or grey with alpha"
+            ));
+        }
+    };
     Ok(Rgba {
         width: info.width,
         height: info.height,

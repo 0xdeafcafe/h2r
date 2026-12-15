@@ -68,7 +68,7 @@ a window-drawn dialog, so a headless Studio refuses it
 
 | Part | Holds |
 |---|---|
-| Left | ick's mark at 80 pt, a texture of `app_icon::ick::render` (the [mark](#icks-mark)) |
+| Left | ick's icon at 96 pt, a texture of `app_icon::ick::icon`: the [logo slot](#the-logo-slot) when it is filled, else the drawn [mark](#icks-mark) |
 | Middle, 380 pt | the name and what ick is; Version, Commit (sha on branch), Built and Platform as `theme::kv` rows (`app::BuildInfo::baked`, the game watermark's commit, branch and build time from `crates/apps/app/build.rs`); **After H2EK**, the homage; **Where things are**, key hints from the shortcut table (`app::shortcuts::text`, `panel_text`: Command bar, Quick open, All shortcuts, Play), two to a row when both fit; **Credits**, the source link and the trademark line. Every line wraps at the column's edge (`controls::note`, `kv`); text that outgrows the column scrolls it, nothing is cut |
 | Right | the photo card (`ui::about::ass_error`) |
 | Footer | **Copy version info** at the left puts the build rows on the clipboard (one `label: value` line each, after `ick (h2studio)`) and reads **Copied** for 1.5 s; **OK**, the primary, at the right, carries the Enter ring. Enter, Escape and the close button dismiss the window |
@@ -95,25 +95,52 @@ The Problems drawer draws the same card, scaled to the drawer's height
 16 pt), in its corner when the checks finish with no errors and some
 warnings, as H2EK's Error Report did.
 
+### The logo slot
+
+`crates/apps/studio/assets/about/logo.png` is the owner's override for
+ick's icon. None is committed; with none there, ick draws its
+[mark](#icks-mark).
+
+| | |
+|---|---|
+| File | any PNG (colour or grey, with or without alpha), square; a wider or taller one is centre-cropped to a square |
+| Read | at run time from the checkout ick was built from (`app_icon::ick::LOGO_PATH`), once per process: no rebuild, but a running Studio keeps the icon it started with |
+| Used by | the About window's left column, the unbundled `h2studio` Dock tile and `ick.app`'s `AppIcon.icns`, which `h2 update` and `just mac-studio-dock` write. All take `app_icon::ick::icon`, which scales the logo to each size (each pixel the alpha-weighted mean of the pixels under it) |
+| Size | 1024 x 1024 px covers every iconset size; draw it on Apple's grid (an 824 px plate) to match other Dock icons |
+| Git | `.gitattributes` keeps `assets/about/*.png` out of LFS, so a committed logo is the picture, not a pointer. An unreadable file falls back to the drawn mark |
+
 ### ick's mark
 
-`app_icon::ick` (`crates/apps/app-icon/src/ick.rs`) draws ick's icon from
-shapes at any pixel size, so one mark serves every place ick shows one and
-nothing generated is committed:
+`app_icon::ick` (`crates/apps/app-icon/src/ick.rs`) draws ick's mascot
+from shapes at any pixel size: an original holographic head pulling the
+"got the ick" face. It is no one's likeness. Nothing generated is
+committed.
 
 ```text
-   .-~~~-.     an accent ring (theme ACCENT), open at the upper right,
- /    o    \   round a white lowercase i (theme TEXT),
-|     |     |  on Studio's dark plate (824 on a 1024 grid, corner 185)
- \    |    /
-   `-...-'
++--------------------------+
+|   .--------.             |  the head: accent violet #9B8AFF, scanlined,
+|  /  ^   --  \  ,||,      |  plasma-cyan #2DD4E8 rim, leaning back from
+| |  (o_ )(o_) | |  |      |  a palm raised at it; one brow up, the other
+| |   ~~~~~~   | '--'      |  flat; half-lidded eyes sliding right; a wavy
+|  '----------'            |  grimace
+|         i c k            |  the wordmark, bold and round, a light tint
++--------------------------+  of the accent; all on Studio's dark plate
 ```
+
+| Size | Shows |
+|---|---|
+| Above 32 px | the head and its hand above the wordmark "ick" (`FACE_WITH_WORD`, `word`) |
+| 32 px and below | the head alone, larger, without the hand, scanlines or word; rounder, lidless eyes (`FACE_ALONE`) |
+| 16 px | also without the brows: the eyes and the mouth |
+
+Strokes keep a minimum width in pixels, so a line survives small sizes.
+The scanlines fade out where a line would be under 3 px.
 
 | Where | How |
 |---|---|
-| About window | a 256 px render, uploaded once, drawn at 80 pt |
-| Unbundled `h2studio` Dock tile | `app_icon::set_dock_icon_png` with a 512 px PNG (`src/main.rs`); from `ick.app` the bundle's icon stays |
-| `ick.app` | `AppIcon.icns` from the ten iconset sizes, `iconutil` ([building.md](../cli/building.md#ick-in-the-dock)) |
+| About window | a 256 px `icon`, uploaded once, drawn at 96 pt |
+| Unbundled `h2studio` Dock tile | `app_icon::set_dock_icon_png` with a 512 px `ick::png` (`src/main.rs`); from `ick.app` the bundle's icon stays |
+| `ick.app` | `AppIcon.icns` from `ick::png` at the ten iconset sizes, `iconutil` ([building.md](../cli/building.md#ick-in-the-dock)) |
 
 ## Frame protocol
 

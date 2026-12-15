@@ -20,8 +20,9 @@
 //! +----------------------------------------------------------------------+
 //! ```
 //!
-//! The left column is ick's mark (`app_icon::ick`, the icon `ick.app` and
-//! the unbundled Dock tile carry), drawn from a texture of its render. The
+//! The left column is ick's icon (`app_icon::ick::icon`: the owner's
+//! `assets/about/logo.png` when there is one, else the drawn mascot; the
+//! icon `ick.app` and the unbundled Dock tile carry), as a texture. The
 //! middle column wraps every line to its width and scrolls if a short
 //! window leaves it too little room, so nothing is cut.
 //!
@@ -75,7 +76,7 @@ static PHOTO_JPEG: &[u8] = include_bytes!("../../assets/about/ass.jpg");
 
 /// The mark's size in the left column, and the pixels it is rendered at
 /// (2x and more, for Retina).
-const MARK_PT: f32 = 80.0;
+const MARK_PT: f32 = 96.0;
 const MARK_PX: u32 = 256;
 
 /// The columns: the mark, the words, the photo's card, and the gap between.
@@ -115,10 +116,11 @@ fn photo() -> Option<&'static Arc<Picture>> {
         .as_ref()
 }
 
-/// ick's mark rendered once per process.
+/// ick's mark (`app_icon::ick::icon`: the owner's logo.png, else the drawn
+/// mascot), once per process.
 fn mark() -> &'static Arc<Picture> {
     static MARK_PICTURE: OnceLock<Arc<Picture>> = OnceLock::new();
-    MARK_PICTURE.get_or_init(|| Arc::new(Picture { width: MARK_PX, height: MARK_PX, rgba: app_icon::ick::render(MARK_PX) }))
+    MARK_PICTURE.get_or_init(|| Arc::new(Picture { width: MARK_PX, height: MARK_PX, rgba: app_icon::ick::icon(MARK_PX) }))
 }
 
 /// Upload the photo and the mark when a widget drew one last frame
