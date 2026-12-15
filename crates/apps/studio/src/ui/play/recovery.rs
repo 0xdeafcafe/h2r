@@ -426,6 +426,12 @@ fn head(ui: &Ui, s: &Screen<'_>, compact: bool, width: f32) {
                 rec::seconds(*gives_up_in),
             ));
         }
+        Recovery::Waiting { why: w, elapsed, load } => {
+            title(ui, theme::TEXT, "Waiting for the game…");
+            why(ui, w, compact, width);
+            let busy = load.as_deref().map_or_else(|| "The game answers but is busy".to_owned(), |l| format!("The game is loading its level: {l}"));
+            ui.text_disabled(format!("{busy}. Waiting {}; the live view resumes by itself.", rec::seconds(*elapsed)));
+        }
         Recovery::Lost { why: w } => {
             title(ui, theme::ERROR, "The live view was lost");
             why(ui, w, compact, width);

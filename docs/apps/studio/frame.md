@@ -332,15 +332,19 @@ The World's tools sit on the side panel's **rail** (`rail_tools`,
 `layout.get` and `layout.set` read and set the regions
 ([agent-api-workspace.md](agent-api/agent-api-workspace.md#layout)).
 
-While a tag of an open level is on the Bench, the World and the tag tree take
-no room (`ui/frame.rs` `parks_home`): the editor has the width; Back, Forward
-and their history menu, and the **Scenario tags** tool (Cmd+L), are its
-navigators. The game, the camera
-and the selection are untouched, so going back to the level finds them as they
-were, and a parked World releases captured input.
+While a tag of an open level is on the Bench, the World stays beside it at the
+class's share (`ui/frame.rs` `parks_home`), so an edit to the tag shows in the
+paired game as it is made. The tag head's **World beside** switch turned off
+parks the World and the tag tree: the editor has the width; Back, Forward and
+their history menu, and the **Scenario tags** tool (Cmd+L), are its
+navigators. The game, the camera and the selection are untouched either way,
+so going back to the level finds them as they were, and a parked World
+releases captured input. A share set for the class in front (below) turns the
+switch back to unset, which shows the World.
 
-The tag head's **World
-beside** switch shows it next to the tag to compare. A share set for the class in front (below) also shows the World.
+The Inspector beside the World edits a placement's tags in place
+([editor-tags.md](editor-tags.md#the-side-inspector)): no edit there opens
+another page.
 
 The viewport's share follows what is in front of the Bench
 (`app::bench_share`); a share the user sets beats it, per class.

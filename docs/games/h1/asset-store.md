@@ -148,10 +148,19 @@ one line on the console.
 
 A file written in the last hour (`SWEEP_GRACE`) stays: another import's
 files are not yet in the index it reads. When no variant file on disk
-matches a variant the index names, nothing is removed. The raw resources
-a removed variant named stay under `raw/` until a raw prune (Studio's
-`workspace.prune`, or the one after an extraction; [tag-repo.md](../../formats/tags/tag-repo.md),
-"Pruning raw resources"). The old main file beside a newer variant stays.
+matches a variant the index names, nothing is removed. The old main file
+beside a newer variant stays.
+
+After the sweep the import prunes the raw files nothing names any more
+(`Store::prune_raws`, `tags::repo::prune`): the pixels and payloads the
+removed variants were the last to name, and a Halo 3 texture pack's maps
+no pack names. Every game's tags, the manifests, the extent tables and
+the texture pack indexes count as namers, and a raw file written in the
+last hour (`RAW_GRACE`) stays ([tag-repo.md](../../formats/tags/tag-repo.md),
+"Pruning raw resources"). Its removals are counted in one
+`store: removed <n> raw file(s) nothing names` line. A Halo 1 import
+writes no pixels outside the store's tags and raw files besides each
+level's own pictures (`preview.jpg`, the menu picture).
 
 ## Conversion memo
 
@@ -527,7 +536,7 @@ h2 tags build <store> <scenario> --sandbox <id> [--sandboxes DIR] --out <map>   
 | weapon glyphs | every source opened has its weapons drawn into `<data>/h1/weapon-glyphs.h1wg` when the set lacks them (`h1_assets::glyphs`; [button-icons.md](../../platform/input/button-icons.md), "Halo 1 weapon glyphs") |
 | cards | each listed level's menu picture is rendered after the import ([level-cards.md](level-cards.md)); no GPU adapter fails naming it. `--no-cards` skips it |
 | old converted maps | after a run that writes (not `--dry-run`), each campaign level the store holds loses the old converter's `<data>/campaigns/halo1/<level>.map` and `h2/<level>.map` (`h1_store_import::drop_converted_maps`), each named on the console: the game takes the level from the store, and Live art its card. `campaign.toml`, `cards/`, `*.hud.toml`, `import.stamp` and `import-timing.txt` stay |
-| superseded versions | after the store's last commit, the variants no level and no current index line names and the temporary files of stopped writes go (`Store::sweep`, "Sweeping old variants"), counted in one `store: removed ...` line |
+| superseded versions | after the store's last commit, the variants no level and no current index line names and the temporary files of stopped writes go (`Store::sweep`, "Sweeping old variants"), counted in one `store: removed ...` line; then the raw files nothing names (`Store::prune_raws`) |
 | exit | non-zero when any level is not listed |
 
 `h1_import::import::prefetch` uses `h1_import::workers::ordered` to read, hash

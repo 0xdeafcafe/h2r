@@ -43,7 +43,8 @@ pub fn mark(app: &mut App, d: Drawer) -> Mark {
             };
             (icon::ALERT, count(n), tone)
         }
-        Drawer::Jobs => (icon::LOG, count(app.jobs.running_count()), theme::ACCENT),
+        // Everything running, not only the Jobs entries (`App::activity`).
+        Drawer::Jobs => (icon::LOG, count(app.activity().len()), theme::ACCENT),
         Drawer::Patches => (icon::LAYERS, count(app.patch_view().rows.len()), theme::ACCENT),
         Drawer::Imports => {
             let share = app.content_progress().filter(|p| p.finished.is_none()).map(|p| {
@@ -756,6 +757,29 @@ pub fn empty(ui: &Ui, glyph: &str, title: &str, hint: &str, action: Option<(&str
             theme::empty_state(ui, glyph, title, hint);
             false
         }
+    }
+}
+
+/// A progress bar from `min` to `max`: the rule-grey track, the accent
+/// fill to `share`, or with `None` an accent segment sweeping the track
+/// for work of unknown length (a [`Row`]'s foot sweeps alike). The
+/// footer's activity element, its hover list and the Jobs drawer's
+/// running tasks all draw it.
+pub fn bar(ui: &Ui, min: [f32; 2], max: [f32; 2], share: Option<f32>) {
+    let dl = theme::paint();
+    let r = ((max[1] - min[1]) * 0.5).max(0.0);
+    dl.add_rect(min, max, theme::RULE).rounding(r).filled(true).build();
+    let w = max[0] - min[0];
+    let (a, b) = match share {
+        Some(s) => (min[0], min[0] + w * s.clamp(0.0, 1.0)),
+        None => {
+            let span = w * 0.3;
+            let a = min[0] + (w + span) * (ui.time() * 0.6).fract() as f32 - span;
+            (a.max(min[0]), (a + span).min(max[0]))
+        }
+    };
+    if b > a {
+        dl.add_rect([a, min[1]], [b, max[1]], theme::ACCENT).rounding(r).filled(true).build();
     }
 }
 

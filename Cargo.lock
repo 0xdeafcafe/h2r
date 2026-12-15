@@ -5034,7 +5034,6 @@ dependencies = [
  "h3-tags",
  "hostfs",
  "level-packs",
- "libc",
  "map",
  "sha2 0.10.9",
  "sky-clouds",
@@ -13893,6 +13892,9 @@ dependencies = [
  "serde_json",
  "toml 0.9.12+spec-1.1.0",
  "xbe",
+ "xenos-ucode",
+ "xiso",
+ "zlib-rs",
 ]
 
 [[package]]

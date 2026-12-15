@@ -88,8 +88,8 @@ group jpt! 0x120 retail=0xc8 h1=0x114
   0xe8 f32 h3_directional_flash_size beside=player_responses -- D engine extension: Halo 3 drdf class +0x40 (size)
   0xec f32 h3_directional_flash_inner_scale beside=player_responses -- D engine extension: Halo 3 drdf class +0x44 (inner_scale)
   0xf0 f32 h3_directional_flash_outer_scale beside=player_responses -- D engine extension: Halo 3 drdf class +0x48 (outer_scale)
-  0xf4 f32[4] h3_directional_flash_shielded_color view=argb beside=player_responses -- D engine extension: Halo 3 drdf class +0x4c of the shielded class, float ARGB, alpha first
-  0x104 f32[4] h3_directional_flash_unshielded_color view=argb beside=player_responses -- D engine extension: Halo 3 drdf class +0x4c of the unshielded class, float ARGB, alpha first
+  0xf4 f32[4] h3_directional_flash_shielded_color view=argb beside=player_responses -- D engine extension: Halo 3 drdf class +0x4c of the shielded class; V a display colour, float ARGB 0 to 1, alpha first
+  0x104 f32[4] h3_directional_flash_unshielded_color view=argb beside=player_responses -- D engine extension: Halo 3 drdf class +0x4c of the unshielded class; V a display colour, float ARGB 0 to 1, alpha first
   0x114 u32 h1_extension_signature -- D engine extension: h2ex (tags::defs::EXTENSION_SIGNATURE) when the Halo 1 area below is present (a Halo 1 tag always has it)
   0x118 u32 h1_damage_category beside=category -- D engine extension: the Halo 1 damage category: the high word is `map::H1_DAMAGE_CATEGORY` (0x4831), the low word the source dialogue category (sniper 5, falling 1, flame 7 ...); zero when the tag is not a converted Halo 1 damage
   0x11c f32 h1_death_impulse beside=maximum_stun -- D engine extension: the Halo 1 damage impulse the deathflying dialogue line tests (>= 2.0)

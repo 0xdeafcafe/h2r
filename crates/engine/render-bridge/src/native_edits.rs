@@ -227,9 +227,44 @@ pub fn drain(consumer: Consumer) -> Vec<Edit> {
     edits
 }
 
+/// Why the map load's edits are not in the metadata overlay, keyed by the
+/// load ([`generation`]): a map the hot-edit glue finds no file for (a
+/// converted Halo 1 level). Its native copies read the file's bytes, so a
+/// refresh or a reload from the file would not show the edit
+/// ([`unbacked`]).
+static UNBACKED: Mutex<Option<(u64, String)>> = Mutex::new(None);
+
+/// The hot-edit glue could not put an edit of this map load in the
+/// metadata overlay, for `why`.
+pub fn set_unbacked(why: &str) {
+    *UNBACKED.lock().unwrap_or_else(|e| e.into_inner()) = Some((generation(), why.to_owned()));
+}
+
+/// Why this map load's edits are not in the overlaid file, if they are
+/// not ([`set_unbacked`]): a native copy refreshed or reloaded from the
+/// file would show none of them.
+pub fn unbacked() -> Option<String> {
+    let now = generation();
+    UNBACKED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .filter(|(at, _)| *at == now)
+        .map(|(_, why)| why.clone())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_unbacked_map_is_named_for_its_load_only() {
+        set_unbacked("the loaded map's file is not found");
+        assert_eq!(unbacked().as_deref(), Some("the loaded map's file is not found"));
+        *UNBACKED.lock().unwrap() = Some((generation().wrapping_add(1), "another load".into()));
+        assert_eq!(unbacked(), None, "another map load's file holds its own edits");
+        *UNBACKED.lock().unwrap() = None;
+    }
 
     #[test]
     fn edits_go_to_their_consumers_once_per_owner() {

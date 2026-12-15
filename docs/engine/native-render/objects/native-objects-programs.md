@@ -80,7 +80,7 @@ Other materials load on first use, one thread per material. Workers queue result
 
 The bodies' stage draws one picture a material: the structure's own programs are the translated guest passes and need a guest record an instance does not have, so a shader's other maps are not drawn, and `dev` (the ruler) and a shader no map holds draw white. The picture is the shader's base map (the first bitmap `load::is_base_map_name` takes). A `detail_blend` template's base map is a tint and blend mask laid over the whole level by the structure's own texture coordinates (Coagulation's ground), which a face tiled by world position cannot place, so there the picture is the first detail map after it (the next bitmap that is no default, bump or fade map), times twice the base map's mean colour, as the level's pass draws detail times base times two (`instance_draw::tinted`; tests `a_detail_blend_shader_draws_its_first_detail_and_any_other_its_base_map`, `a_detail_is_tinted_by_twice_its_base_maps_mean_colour`).
 
-A model can carry a light a vertex (`bodies::ModelLight`, four bytes a vertex: its share of the sky, its share of the sun, the formation channel (zero by default) and alpha 1; `GpuModels::set_vertex_light`, the pipeline's second vertex buffer; a model with none binds zeros). Under a built light (`GpuModels::built`, `model_gpu::BuiltLight`: the open sky's upper and lower colours, the bounce and the sun, in the lightmap page's units) such a vertex draws `picture x e x 2` with `e = (mix(ground, upper, 0.5 + 0.5 n.z) + bounce x max(0.5 - 0.5 n.z, 0)) x sky share + sun x max(n.l, 0) x sun share`, the arithmetic of Lighting Dynamic's cluster stage ([dynamic-cluster-light.md](../lighting/dynamic-cluster-light.md)); `model_gpu::lit` is the same on the CPU, for tests. Any other vertex takes the frame's ambient and directional term.
+A model can carry a light a vertex (`bodies::ModelLight`, four bytes a vertex: its share of the sky, its share of the sun, the formation byte (zero by default) and alpha 1; `GpuModels::set_vertex_light`, the pipeline's second vertex buffer; a model with none binds zeros). Under a built light (`GpuModels::built`, `model_gpu::BuiltLight`: the open sky's upper and lower colours, the bounce and the sun, in the lightmap page's units) such a vertex draws `picture x e x 2` with `e = (mix(ground, upper, 0.5 + 0.5 n.z) + bounce x max(0.5 - 0.5 n.z, 0)) x sky share + sun x max(n.l, 0) x sun share`, the arithmetic of Lighting Dynamic's cluster stage ([dynamic-cluster-light.md](../lighting/dynamic-cluster-light.md)); `model_gpu::lit` is the same on the CPU, for tests. Any other vertex takes the frame's ambient and directional term.
 
 Where the built light says `receive` and the device has the sun's resources, the pass is a second pipeline whose shader has the live sun in the stand-ins' place (`model_gpu::receive_source`: `live_sun`, `live_cover`, `live_expose` over `shaders::psh::sun_receive_wgsl`, group 3): the sun takes the sun block's tint, strength and exposure, and the moving map's lit fraction stands in for the baked sun share where that map covers the fragment. The terrain patches and the `quick` instances use it.
 
@@ -94,7 +94,45 @@ Only the outgoing gate's three removable webs (`live.P.web.0:0` through `live.P.
 
 `models.wgsl` darkens two small pockets under the arch and catches the existing light on falling grains. Two uniform rows hold the fixed jamb positions and remaining lifetimes. The dust fades out within 0.6 seconds, when the shader bypasses the effect entirely.
 
-The pass keeps opaque coverage and the same depth. It changes no mesh, collision, shadow map or terrain reveal.
+The dust keeps opaque coverage and the same depth. It changes no mesh, collision, shadow map or terrain reveal.
+
+#### Paint-in
+
+When a destination arrives, `formation` also paints it in. The destination is drawn whole behind its webs until the renderer sees the first web (`live.P.web.N:0`) gone, or at once if a slow frame missed every cut. Only the newest destination paints.
+
+```mermaid
+flowchart LR
+  A[destination arrives] -->|drawn whole| B[waiting]
+  B -->|first web gone| C[fill runs]
+  C -->|front past span + band + 1.5 s| D[drawn whole]
+  A -.->|restore, reload, place removed| D
+```
+
+The order (`instance_draw::formation::order`) is a geodesic over the pieces' boxes:
+
+| Step | Rule |
+|---|---|
+| Start | The join's line (x = 224 + 256 x opening, y = 0) at the height of the ground there |
+| Spread | Dijkstra over boxes within 0.6 units of each other. A step costs the distance from the piece's entry to the nearest point of the next box, which becomes its entry |
+| Jump | A piece that touches nothing on the way costs 1.75 x its distance + 6, so a roof fills from its walls |
+| Vertex | Least of entry distance plus distance from the entry, over its piece and each touching box that holds it, so patches agree along a seam |
+
+Each piece's vertices carry two bytes in the light stream (`bodies::RevealKeys`, `Formation::tagged`). The blue byte keeps the channel in its low four bits, sets `REVEAL_TAG` (16) and holds the corner class in bits 5 and 6. Alpha keeps its high bit and holds the key, the square root of the arrival's share of the span in 128 steps. A vertex with no light of its own is not tagged and draws whole. `models.wgsl` decodes both in the vertex shader and hands the channel on flat.
+
+The corner classes (first, second, last, other corner of a face's fan) give three outline functions, so `min` is zero on the polygon's edges and not on its diagonals. Ground uses a two-unit lattice instead.
+
+| Fragment, by `lead` = front - arrival + noise | Draws |
+|---|---|
+| Below -ahead | Nothing |
+| -ahead to 0 | Faint cyan wire on the outlines, flickering in |
+| 0 to band | Faceted hard-light panels, screen-door translucent at the fill, with a white-hot leading edge, a rising scan line and bright seams |
+| Above band | The material with an edge trace and glow that cool over about 1.5 seconds |
+
+Ground vertices sink by the rise (1.25 units) ahead of the fill and come up through the band. The noise is value noise from the world position and a seed from the pieces' ids, so the same plan paints the same way.
+
+`Run` sets the timing from the span: the front crosses in `clamp(span / 60, 2.5, 4.5)` seconds, the wire leads by `0.45 x speed` (6 to 40 units) and the band is `0.25 x speed` (4 to 24 units). The front is a function of the host clock since the cut, so a slow frame skips ahead and a frame after the end draws whole. Two uniform rows carry the front, span, speed and seed, then the shape. With the span zero the shader skips the effect.
+
+The tags change only the upload copy of the light stream. `formation` folds a stamp into the tagged lights' change count, so the device uploads the stream again when the paint-in starts and ends. Models, bodies, the agent's sets and collision are unchanged (test `the_paint_changes_only_light_tags_and_rows_never_a_piece_or_its_collision`).
 
 Timing starts when the renderer observes the patches and follows the monotonic host clock. Instances and patches have separate reads, so a slow frame can miss a web removal or the entire gate sequence. The draw has no presentation acknowledgement, and the effect can expire while paused. Geometry edits still rebuild the affected group and lighting can finish later.
 
@@ -197,7 +235,7 @@ Layer 19 takes fog vector 41 and scalar 39 from the view captured at layer begin
 
   An implementation whose base program reads the colour or the lighting vector compiles a second program over the section's streams plus the two the draw adds (`LitPart::structure_lit`, its `ObjectPass::prt` naming the added registers), over the section's own buffer. A record with `structure_lit::adds_streams` draws it (`part_implementation`); its plan reads the placement's streams from guest memory (`structure_lit::streams`, the block's vertex buffers) and gathers the registers the program reads (`LitObjects::fill_structure_lit`; a `0x2f` colour's three bytes become the `D3DCOLOR` the program was compiled for). The encode binds them beside the section's buffer, as layer 5's PRT stream. The plan gathers a draw's stream every frame, but the encode draws it from a buffer the section's buffer holds on the GPU while its bytes repeat (`object_program_gpu::HeldStreams`, two streams a buffer, the least recently drawn replaced): a stream equal byte for byte to one held is not staged again, and a new one gets a buffer of its own, written ahead of its submission (`a_repeated_gathered_stream_is_drawn_from_its_held_buffer`).
 
-  A record whose program reads a stream its block does not give, or whose block is not resident, is a named gap, as the game draws nothing for it. A record that is not structure-lit has no program for such an implementation. A `lightmap_perpixel*` classification (semantic 9, the lightmap coordinate) builds for no record: no stream of a model draw gives it.
+  A record whose program reads a stream its block does not give, or whose block is not resident, is a named gap, as the game draws nothing for it. A record that is not structure-lit has no program for such an implementation. A `lightmap_perpixel*` classification (semantic 9, the lightmap coordinate) builds for no record: no stream of a model draw gives it. When neither program of an implementation builds, its reason is the structure-lit program's if the base lacked only the added registers (`implementation_reason`), and a later level that builds nothing names only the implementations a model record draws (`level_refusal`).
 
   A section's streams are gathered once per declaration, each register's guest bytes in a 16-byte slot (`object_streams::gather`). The vertex unit converts them with the formats and shader fetch the D3D path's default (GPU) fetch uses (`object_program_gpu::vertex_fetch`, `input_fetch`; `NORMSHORT3` as `snorm16x4` read `(x, y, z, 1)`, and so on).
 

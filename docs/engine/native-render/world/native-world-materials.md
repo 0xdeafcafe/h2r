@@ -84,7 +84,7 @@ The main menu's dynamic detail shader, for example, declares five input register
 
 `tex_bump`'s bump stage (stage 2) is `P8Bump`, and `P8` is palettised too. The tag has no palette, and `assets` decodes both as their index in every channel. The D3D path samples them through the device palette bound at their stage, so the native pass expands them through the same one.
 
-The load takes the palettes bound at stages 0..3 when it starts, as the game records them (`native_targets_glue::stage_palette`): a stage whose cache word at `0x484DC0` names one of the `[0x5093AC]` headers at `0x484DD0` (12 bytes each) holds that palette, any other the default `[0x484DBC]`. The entries are the header's `Data` in contiguous memory, 256 >> the size code in `Common`'s top two bits.
+The load takes the palettes bound at stages 0..3 when it starts, as the game records them (`native_targets_glue::stage_palette`): a stage whose cache word at `0x484DC0` names one of the `[0x5093AC]` headers at `0x484DD0` (12 bytes each) holds that palette, any other the default `[0x484DBC]`. The entries are the header's `Data` in contiguous memory, 256 >> the size code in `Common`'s top two bits. A stage of 0..2 with no full palette takes the default (`native_world_glue::scene_load_palettes`); before the start-up has made it (an editor hold prepares the objects as the VFS mounts), the table the start-up copies, `0x468848`.
 
 The default palette holds the bump maps' 256 tangent-space normals, copied from `0x468848` at start-up (`render_bridge::rasterizer::palette_fill`, `0x1d3f0`). An entry it lacks reads as zero, the normal (-1, -1, -1), and draws the bump map's indices past it as black crackle. It refuses a palettised bitmap at stage 3 or at a stage with no full 256-entry palette.
 

@@ -308,7 +308,7 @@ arm lockout dispatch H2_DISPATCH_STATS=1
 arm lockout entries  H2_ENTRY_STATS=1          # a `thunk` count means the image has T3
 arm lockout profile  H2_PERF_FROM=level H2_PROFILE_HZ=500 H2_PROFILE_CPU=1 H2_PROFILE="$out/prof-lockout"
 h2 analyze --functions "$out/functions.txt"
-python3 -I scripts/sim-attribution/attribute.py --xbe "${H2_XBE:?}" \
+cargo xtask probe attribute --xbe "${H2_XBE:?}" \
     --functions "$out/functions.txt" --profile "$out/prof-lockout" --work "$out/work" \
     --objdump "$(brew --prefix llvm@22)/bin/llvm-objdump" \
     --ms "$(jq -s 'map(.wall.ms_per_tick) | sort | .[1]' "$out"/lockout-base-t{1,2,3}.json)" \

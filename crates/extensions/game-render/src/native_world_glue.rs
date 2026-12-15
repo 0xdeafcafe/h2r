@@ -626,12 +626,8 @@ impl Glue {
         if !native_edits::pending(Consumer::World) || self.refreshing.load(Ordering::Acquire) {
             return;
         }
-        let (ready, key) = {
-            let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            match (state.ready.as_ref(), state.key.as_ref()) {
-                (Some(ready), Some(key)) if key.current() => (Arc::clone(ready), key.clone()),
-                _ => return,
-            }
+        let Some((ready, key)) = self.state.lock().unwrap_or_else(|e| e.into_inner()).edit_target() else {
+            return;
         };
         let edits = native_edits::drain(Consumer::World);
         if edits.is_empty() {
@@ -639,14 +635,15 @@ impl Glue {
         }
         self.refreshing.store(true, Ordering::Release);
         let refreshing = Arc::clone(&self.refreshing);
+        let worker_key = key.clone();
         let launched = background::spawn("native-world edits", move || {
-            refresh_world(&key, &ready, &edits);
+            refresh_world(&worker_key, &ready, &edits);
             refreshing.store(false, Ordering::Release);
         });
         if let Err(e) = launched {
             self.refreshing.store(false, Ordering::Release);
             logging::warn!(target: "native_world", "could not start the live edit refresh ({e}); the world reloads");
-            native_map_work::reload_bsp();
+            reload_for_edit(&key, "the refresh did not start");
         }
     }
 }
@@ -759,20 +756,62 @@ fn decode_pages<R: std::io::Read + std::io::Seek>(
     out
 }
 
+/// Reloads the world for a live edit it cannot take in place, as a swap
+/// (`native_map_work::reload_bsp_swap`): the world drawn now stays
+/// current and keeps drawing until the reload is complete
+/// ([`MapState::drawn`]), and the load is asked for in the same step, so
+/// no frame finds the world gone with nothing in flight or asked for
+/// ([`ready_or_pending`]). This runs on the refresh's worker, while the
+/// guest thread draws: `reload_bsp` would make the drawn world stale
+/// before it asks for the load.
+fn reload_for_edit(key: &BspKey, why: &str) {
+    logging::info!(target: "native_world", "{} BSP {}: a live edit reloads the world ({why}); the world drawn stays until the reload is complete", key.map, key.index);
+    native_map_work::reload_bsp_swap();
+}
+
+/// `edits` without the metadata edits ([`Edit::Tag`], [`Edit::Shader`])
+/// when the overlaid file does not hold them (`unbacked`, from
+/// `native_edits::unbacked`), with why and how many were left out: the
+/// world reads metadata from the file, so neither a refresh nor a reload
+/// would show them. Raw edits go through the raw overlay and stay.
+///
+/// [`Edit::Tag`]: render_bridge::native_edits::Edit::Tag
+/// [`Edit::Shader`]: render_bridge::native_edits::Edit::Shader
+fn backed_edits(
+    edits: &[render_bridge::native_edits::Edit],
+    unbacked: Option<String>,
+) -> (Vec<render_bridge::native_edits::Edit>, Option<(String, usize)>) {
+    use render_bridge::native_edits::Edit;
+    let Some(why) = unbacked else { return (edits.to_vec(), None) };
+    let (kept, skipped): (Vec<Edit>, Vec<Edit>) =
+        edits.iter().copied().partition(|e| !matches!(e, Edit::Tag { .. } | Edit::Shader { .. }));
+    let skipped = (!skipped.is_empty()).then(|| (why, skipped.len()));
+    (kept, skipped)
+}
+
 /// Applies one drain of live edits to `ready`, the world of `key`: the
 /// sections decoded again and replaced in place with their bounds
 /// recomputed (the GPU world's and the admission's), the images decoded
 /// again at each stage that samples them and their textures rewritten.
 /// A section the world cannot take in place reloads the world
-/// (`native_map_work::reload_bsp`): until the reload publishes, its parts
-/// keep their guest draws from guest memory. An image whose size, levels or
-/// format changed keeps its pixels until the map reloads, and says so.
-/// Edited shaders go first ([`refresh_shaders`]).
+/// ([`reload_for_edit`]): the world drawn now keeps drawing until the
+/// reload is complete, and a reload that fails keeps it
+/// ([`MapState::publish`]). An image whose size, levels or format changed
+/// keeps its pixels until the map reloads, and says so. Edited shaders go
+/// first ([`refresh_shaders`]). Metadata edits the overlaid file does not
+/// hold (`native_edits::unbacked`: a converted map with no file) are not
+/// applied: a refresh or a reload from the file would read the old bytes.
 fn refresh_world(key: &BspKey, ready: &Ready, edits: &[render_bridge::native_edits::Edit]) {
-    let reload = |why: String| {
-        logging::info!(target: "native_world", "{} BSP {}: a live edit reloads the world ({why})", key.map, key.index);
-        native_map_work::reload_bsp();
-    };
+    let reload = |why: String| reload_for_edit(key, &why);
+    let (edits, unbacked) = backed_edits(edits, render_bridge::native_edits::unbacked());
+    if let Some((why, skipped)) = unbacked {
+        logging::warn!(
+            target: "native_world",
+            "{} BSP {}: {skipped} live edit(s) not applied to the native world: the map's file does not hold them ({why}); the world drawn stays",
+            key.map, key.index
+        );
+    }
+    let edits = &edits[..];
     let plan = refresh_plan(ready.bsp_tag, edits);
     if ready.owns_display_lightmaps()
         && (plan.reload.is_some() || !plan.sections.is_empty() || !plan.shaders.is_empty() || !plan.images.is_empty())
@@ -1684,8 +1723,26 @@ const DEFAULT_SCENE_PALETTE: u32 = crate::native_targets_glue::DEFAULT_PALETTE;
 /// The scene reset binds this palette; each native draw still checks its bindings.
 pub fn scene_load_palettes(mem: &dyn GuestMemory) -> StagePalettes {
     let mut bound = stage_palettes(mem);
-    supply_scene_palette(&mut bound, || palette_entries(mem, mem.u32(DEFAULT_SCENE_PALETTE).ok()?));
+    supply_scene_palette(&mut bound, || default_scene_palette(mem));
     bound
+}
+
+/// The default palette's entries: those of the palette `[0x484DBC]` names,
+/// or, while it names none, the 256 words the rasterizer's start-up copies
+/// into it (`render_bridge::rasterizer::PALETTE_SOURCE`, `0x468848`). An
+/// editor hold prepares the objects as the VFS mounts
+/// (`native_objects_glue::prepare_editor_objects`), before the game's
+/// start-up has made the palette; without the table, every `P8Bump`
+/// bump map and cutout on stages 0..2 was refused there. The draw still
+/// checks the live binding (`palettes_hold`).
+fn default_scene_palette(mem: &dyn GuestMemory) -> Option<Vec<u32>> {
+    match mem.u32(DEFAULT_SCENE_PALETTE).ok()? {
+        0 => {
+            let bytes = mem.bytes(render_bridge::rasterizer::PALETTE_SOURCE, 4 * 256).ok()?;
+            Some(bytes.chunks_exact(4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect())
+        }
+        header => palette_entries(mem, header),
+    }
 }
 
 /// The entries of the palette whose header is `header`
@@ -2196,10 +2253,13 @@ fn load_ready(
         // Lighting Dynamic's irradiance probe volume (dynamic-cluster-light.md,
         // "Probe volume"): the structure's own geometry, each material's
         // bounce colour and glow, and the baked lights the cluster set
-        // holds, traced once here. A Halo 1 or Halo 3 level has no Halo 2
-        // shader tags to read the materials from: its clusters keep their
+        // holds, traced once here. A converted Halo 1 level's materials are
+        // Halo 2 `shad`s carrying its radiosity emitters (h1-shaders.md,
+        // "Radiosity emitters"); the few it keeps as Halo 1 tags read as
+        // grey and emit nothing. A Halo 3 level has no Halo 2 shader
+        // tags to read the materials from: its clusters keep their
         // hemisphere until its source supplies albedo.
-        if foreign.is_empty() && h3_bundle.is_none() {
+        if !material_probes_only && h3_bundle.is_none() {
             let (lights, interiors) = published
                 .as_ref()
                 .map(|c| {
@@ -2539,11 +2599,12 @@ fn halo3_import(key: &BspKey, checksum: u32) -> Option<level_packs::lightmap_bun
 
 /// The texture pack of the BSP whose structure checksum is `checksum`:
 /// the first `<data>/materials/*-bsp<index>/textures.h2tp` that names it,
-/// as the import writes them (docs/games/h3/materials.md, "The texture
-/// pack"). `None`, logged, when there is none: the materials draw their
-/// family's default maps.
+/// as the import writes them, its pixels read from the store's raw files
+/// (docs/games/h3/materials.md, "The texture pack"). Only the index of a
+/// pack for another structure is read. `None`, logged, when there is none:
+/// the materials draw their family's default maps.
 fn halo3_textures(key: &BspKey, checksum: u32) -> Option<level_packs::texture_pack::Pack> {
-    use level_packs::texture_pack::{self as tp, Pack};
+    use level_packs::texture_pack::{self as tp, Index, Pack};
     let root = crate::native_map::data_root()?.join(tp::DIRECTORY);
     let suffix = format!("-bsp{}", key.index);
     let mut found: Vec<std::path::PathBuf> = std::fs::read_dir(&root)
@@ -2556,12 +2617,16 @@ fn halo3_textures(key: &BspKey, checksum: u32) -> Option<level_packs::texture_pa
         .collect();
     found.sort();
     for path in found {
-        match Pack::read(&path) {
-            Ok(p) if p.structure_checksum == checksum => {
+        let read = Index::open(&path).and_then(|i| match i.structure_checksum() == checksum {
+            true => Pack::read(&path).map(Some),
+            false => Ok(None),
+        });
+        match read {
+            Ok(Some(p)) => {
                 logging::info!(target: "native_world", "{} BSP {}: halo 3 maps from {} ({} maps)", key.map, key.index, path.display(), p.textures.len());
                 return Some(p);
             }
-            Ok(_) => {}
+            Ok(None) => {}
             Err(e) => logging::info!(target: "native_world", "{}: {e}", path.display()),
         }
     }
@@ -3013,6 +3078,37 @@ mod tests {
         assert_eq!(refresh_plan(None, &[ours]), RefreshPlan::default());
     }
 
+    /// Edit → reload refused: on a map whose file does not hold its
+    /// metadata edits (a converted Halo 1 level), a shader or structure
+    /// field edit is left out, so it neither refreshes nor reloads the
+    /// world; raw edits, which the raw overlay serves, still apply.
+    #[test]
+    fn a_live_edit_of_metadata_the_file_does_not_hold_reloads_nothing() {
+        use render_bridge::native_edits::{Edit, KIND_CLUSTER, SBSP};
+        let bsp = Some(TagId(0xe2b4_0012));
+        let shader = Edit::Shader { tag: 0xe3d4_0260 };
+        let field = Edit::Tag { group: SBSP, tag: 0xe2b4_0012 };
+        let image = Edit::Image { bitmap: 0xe000_0100, image: 3 };
+        let section = Edit::Section { bsp: 0xe2b4_0012, kind: KIND_CLUSTER, index: 1, grown: false };
+        let edits = [shader, field, image, section];
+
+        let (kept, skipped) = backed_edits(&edits, Some("the loaded map's file is not found".into()));
+        assert_eq!(kept, vec![image, section]);
+        assert_eq!(skipped, Some(("the loaded map's file is not found".into(), 2)));
+        let plan = refresh_plan(bsp, &kept);
+        assert_eq!(plan.reload, None, "nothing reloads for an edit no reload would show");
+        assert!(plan.shaders.is_empty());
+
+        let (shader_only, skipped) = backed_edits(&[shader], Some("no file".into()));
+        assert_eq!(refresh_plan(bsp, &shader_only), RefreshPlan::default());
+        assert_eq!(skipped.map(|(_, n)| n), Some(1));
+
+        let (all, skipped) = backed_edits(&edits, None);
+        assert_eq!(all, edits.to_vec(), "a map whose file holds its edits keeps them all");
+        assert_eq!(skipped, None);
+        assert!(refresh_plan(bsp, &all).shaders == vec![0xe3d4_0260]);
+    }
+
     /// A template edit picks every world material whose shader is built
     /// from it, and only those, each shader asked once.
     #[test]
@@ -3199,6 +3295,25 @@ mod tests {
         assert_eq!(inherited_cull((CullMode::Cw, FrontFace::Cw)), (Some(wgpu::Face::Front), wgpu::FrontFace::Cw));
         assert_eq!(inherited_cull((CullMode::Ccw, FrontFace::Cw)), (Some(wgpu::Face::Back), wgpu::FrontFace::Cw));
         assert_eq!(inherited_cull((CullMode::None, FrontFace::Ccw)), (None, wgpu::FrontFace::Ccw));
+    }
+
+    /// At an editor hold the objects load before the rasterizer's start-up
+    /// made the default palette: stages 0..2 take the table it copies, so a
+    /// P8 bump map there expands; stage 3 (a lightmap's) stays unbound.
+    #[test]
+    fn before_the_start_up_the_scene_stages_take_the_default_palettes_table() {
+        let mut m = guest_layout::memory::FlatMemory::new(0x0040_0000, 0x0021_0000);
+        let table = normals();
+        for (i, w) in table.iter().enumerate() {
+            m.set_u32(render_bridge::rasterizer::PALETTE_SOURCE + 4 * i as u32, *w).unwrap();
+        }
+        assert_eq!(m.u32(DEFAULT_SCENE_PALETTE).unwrap(), 0, "no palette made yet");
+        let bound = scene_load_palettes(&m);
+        assert_eq!(bound, [Some(table.clone()), Some(table.clone()), Some(table.clone()), None]);
+        let mut decoder = StageDecoder::new(bound);
+        let mut images = StageImages::new();
+        let p8 = |pal: &Option<Vec<u32>>| stage_image(tags::PixelFormat::P8Bump, indexed([1; 4]), 2, pal);
+        assert_eq!(decoder.take(&mut images, (TagId(0xe000_0001), 0), 2, &mut |pal| p8(pal)), Ok(true));
     }
 
     #[test]

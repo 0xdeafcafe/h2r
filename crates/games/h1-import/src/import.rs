@@ -60,7 +60,7 @@ pub fn converter_version() -> String {
 }
 
 /// Raised when the level step's output changes for the same source.
-pub const LEVEL_CONVERTER: u32 = 51;
+pub const LEVEL_CONVERTER: u32 = 52;
 
 /// The sandbox a level is native to.
 const NATIVE: &str = "halo1";
@@ -897,6 +897,13 @@ pub fn import_discs(
         Ok(swept) if !swept.is_empty() => say(format!("store: {}", swept.line())),
         Ok(_) => {}
         Err(e) => say(format!("store: superseded versions not removed: {e}")),
+    }
+    // The raw files the swept tags and any rewritten texture pack were the
+    // last to name (docs/formats/tags/tag-repo.md, "Pruning raw resources").
+    match store.prune_raws(h1_store::RAW_GRACE) {
+        Ok(pruned) if !pruned.removed.is_empty() => say(format!("store: {}", pruned.line())),
+        Ok(_) => {}
+        Err(e) => say(format!("store: raw files nothing names not removed: {e}")),
     }
     let file = root.join(key::Game::Halo1.dir()).join("import.log");
     match full.write(&file) {

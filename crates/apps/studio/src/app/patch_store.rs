@@ -644,6 +644,11 @@ fn value_words(v: &serde_yaml_ng::Value) -> String {
     match v {
         Y::Null => "none".to_owned(),
         Y::Bool(b) => if *b { "on" } else { "off" }.to_owned(),
+        // Tag floats are f32: printed as one, 0.26 rather than 0.25999999046325684.
+        Y::Number(n) if n.is_f64() => n.as_f64().map_or_else(|| n.to_string(), |f| {
+            let s = (f as f32).to_string();
+            if s.contains(['.', 'e', 'i', 'N']) { s } else { format!("{s}.0") }
+        }),
         Y::Number(n) => n.to_string(),
         // Hex bytes and a payload's SHA-256 are cut: the tooltip has the patch.
         Y::String(s) if s.chars().count() > 24 => format!("{}\u{2026}", s.chars().take(12).collect::<String>()),

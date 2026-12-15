@@ -43,7 +43,7 @@ For the historical pilot, pair Studio with a separate writable Incursion game an
 | Observe | Record observations and build proposed places offline. No host encounter or fresh map is required. Nothing is published to the game. |
 | Stop Incursion | Stop taking decisions, retire the active encounter and close the Rush session. The ground stays in place. Reload Incursion before another live run. |
 
-All live modes support one human and four fixed joins after the canyon. The host installs the checked destination and removes the front leaves together, then [three solid webs clear in order](incursion-neural.md#how-the-passage-opens). A little dust falls at the upper corners of the opening. The Director cannot excavate arbitrary walls.
+All live modes support one human and four fixed joins after the canyon. The host installs the checked destination and removes the front leaves together, then [three solid webs clear in order](incursion-neural.md#how-the-passage-opens). A little dust falls at the upper corners of the opening. When the first web comes down, the destination paints itself in from the join. The Director cannot excavate arbitrary walls.
 
 | Stage | What happens |
 |---|---|

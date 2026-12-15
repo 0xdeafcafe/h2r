@@ -421,13 +421,16 @@ fn the_frame_screens_render_with_one_shape() {
     let share = here_share(&h, "viewport", "side-head");
     assert!(share > 0.6, "Here at 75 %: World is wide, {share}");
 
-    // A tag parks the World by default. Asking for it beside the form
-    // brings it back at the form's 50 / 50 share.
+    // A tag keeps the World beside it, at the form's 50 / 50 share, so an
+    // edit is seen in the game as it is made. World beside off parks it.
     hop(&mut app, tag(b"weap", "objects\\test\\blaster"), "primary", Scope::Level("example".into()));
     shot(&mut h, &mut app, &dir, "3-tag-data-here-20");
     assert_eq!(app.frame.chain.links.len(), 3);
-    assert!(rect(&h, "viewport").is_none(), "the tag parks the World");
-    app.frame.world_beside = Some(true);
+    assert!(rect(&h, "viewport").is_some(), "the tag keeps the World beside it");
+    app.frame.world_beside = Some(false);
+    h.frames(&mut app, 3).unwrap();
+    assert!(rect(&h, "viewport").is_none(), "World beside off parks the World");
+    app.frame.world_beside = None;
     h.frames(&mut app, 3).unwrap();
     // The Bench holds the tag's page alone: no Scenario tags column.
     assert!(rect(&h, "bench-map-tags").is_none(), "a tag page has no Scenario tags column");

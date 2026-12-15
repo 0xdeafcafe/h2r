@@ -161,6 +161,7 @@ pub mod agent_edit;
 pub mod chat_session;
 pub mod rush_bin;
 pub mod rush_run;
+pub mod activity;
 pub mod jobs;
 pub mod imports;
 pub mod campaign_evolved_import;
@@ -975,6 +976,9 @@ pub struct App {
     log: Vec<LogLine>,
     /// Lines ever logged (the log drops its oldest past [`LOG_LIMIT`]).
     logged: u64,
+    /// The newest error line nobody has seen: the footer keeps it until
+    /// it is opened or dismissed ([`App::error_seen`]).
+    unseen_error: Option<String>,
     started: std::time::Instant,
     quit: bool,
     /// Whether a newer Studio or game is on disk, and what waits on a restart.
@@ -1326,6 +1330,7 @@ impl App {
             hopper_preset: None,
             log: Vec::new(),
             logged: 0,
+            unseen_error: None,
             started: std::time::Instant::now(),
             quit: false,
             update: Default::default(),
@@ -1700,9 +1705,25 @@ impl App {
         let status = Status::Error(msg.into());
         if self.log.last().is_some_and(|l| l.status == status && !l.quiet) {
             self.logged += 1;
+            // Met again: it shows again, even when it was dismissed.
+            if let Status::Error(e) = status {
+                self.unseen_error = Some(e);
+            }
             return;
         }
         self.push(status, false);
+    }
+
+    /// The newest error the footer keeps until it is seen: opened in the
+    /// Console or dismissed ([`Self::error_seen`]).
+    pub fn unseen_error(&self) -> Option<&str> {
+        self.unseen_error.as_deref()
+    }
+
+    /// The footer's error was opened or dismissed: it leaves the footer
+    /// and stays in the Console.
+    pub fn error_seen(&mut self) {
+        self.unseen_error = None;
     }
     /// An error line that reports and does not refuse: the action it came
     /// from was done, and the line says what of it is not kept (a tag
@@ -1716,6 +1737,9 @@ impl App {
     }
     fn push(&mut self, status: Status, quiet: bool) {
         self.logged += 1;
+        if let (Status::Error(e), false) = (&status, quiet) {
+            self.unseen_error = Some(e.clone());
+        }
         self.log.push(LogLine {
             status,
             at: self.started.elapsed().as_secs_f64(),
@@ -2654,6 +2678,7 @@ impl App {
         };
         // Held for the tab's Edit both when it meets shared data.
         let held = (!matches!(action, TagAction::Select(_) | TagAction::Seal)).then(|| action.clone());
+        let named = tag_shared::action_tag(&action);
         let r = match action {
             TagAction::Select(id) => {
                 if self.tags.tag(id).is_some() {
@@ -2696,11 +2721,15 @@ impl App {
             }
         };
         match r {
-            Ok(()) => self.push_tag_patches(),
+            Ok(()) => {
+                self.note_tag_edit(named, None);
+                self.push_tag_patches()
+            }
             Err(e) => {
                 if let Some(a) = &held {
                     self.hold_shared(a, &e);
                 }
+                self.note_tag_edit(named, Some(&e));
                 self.error(e)
             }
         }

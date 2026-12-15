@@ -147,7 +147,7 @@ pub fn atlas_size() -> (u16, u16) {
 }
 
 /// The atlas regions a part names, in pixels (x0, y0, x1, y1): the table
-/// `scripts/pogo-atlas.py` paints and `content/pogo/README.md` lists.
+/// `content-gen pogo-atlas` paints and `content/pogo/README.md` lists.
 pub fn regions() -> Vec<(&'static str, [u16; 4])> {
     manifest().atlas.regions()
 }

@@ -88,6 +88,9 @@ pub struct Jobs {
     last_id: u64,
     /// A Problems row opened by the user: bring this console line into view.
     pub reveal: Option<(u64, u64)>,
+    /// A running task picked in the footer (`app::activity::Task::key`):
+    /// the Jobs drawer shows it (its job, or its row under Running).
+    pub focus: Option<String>,
     refresh_findings: bool,
     #[cfg(test)]
     program: Option<PathBuf>,
@@ -131,8 +134,13 @@ impl Jobs {
         self.entries.iter().find(|e| e.id == id).map(|e| e.path.as_path())
     }
 
-    pub fn running_count(&self) -> usize {
-        self.entries.iter().filter(|e| e.state == "running").count()
+    /// The running jobs, oldest first: id, label, when it started (ms)
+    /// and the last line its own output printed (`app::activity`).
+    pub fn running(&self) -> impl Iterator<Item = (u64, &'static str, u64, Option<&str>)> {
+        self.entries.iter().filter(|e| e.state == "running").map(|e| {
+            let last = e.log.ring.lines.iter().rev().find(|l| l.stream != "system").map(|l| l.text.as_str());
+            (e.id, e.spec.label, e.started, last)
+        })
     }
 
     pub fn list(&self) -> Value {

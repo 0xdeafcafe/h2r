@@ -809,6 +809,9 @@ pub fn render_view_stats(app: &mut App, now: std::time::Instant) -> Value {
         "measuring": s.measuring,
         "input_to_photon_ms": s.input_to_photon_ms,
         "at_rest": picture.at_rest(now),
+        "hitches": s.hitches,
+        "hitch_max_ms": s.hitch_max_ms,
+        "gap_ms": s.gap_ms,
         "size": s.size,
         "fell_back": s.fell_back,
     })

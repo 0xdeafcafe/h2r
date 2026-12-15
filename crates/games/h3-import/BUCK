@@ -63,12 +63,7 @@ workspace_library(
         "//crates/platform/sky-clouds:sky-clouds",
         "//crates/runtime/timeline:timeline",
         "//crates/tools/workspace:workspace",
-    ] + select({
-        "config//os:macos": [
-            "//build/third-party/rust:libc",
-        ],
-        "DEFAULT": [],
-    }),
+    ],
 )
 
 workspace_test(
@@ -111,10 +106,5 @@ workspace_test(
         "//crates/platform/sky-clouds:sky-clouds",
         "//crates/runtime/timeline:timeline",
         "//crates/tools/workspace:workspace",
-    ] + select({
-        "config//os:macos": [
-            "//build/third-party/rust:libc",
-        ],
-        "DEFAULT": [],
-    }),
+    ],
 )
