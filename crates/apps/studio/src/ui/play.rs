@@ -1118,6 +1118,8 @@ fn lighting_chip(ui: &Ui, app: &mut App) {
         app.light_bake_ask_dismiss();
     }
     ui.set_item_tooltip("Leave it; nothing bakes until you ask (Esc)");
+    // The strip goes on beside the chip, not on a row of its own.
+    super::controls::same_line_if_fits(ui, "Setup: Map native");
 }
 
 fn bots_picker(ui: &Ui, play: &mut Play) {
