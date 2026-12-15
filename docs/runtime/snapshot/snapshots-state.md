@@ -175,8 +175,14 @@ a blocker that appears during the save, the build key).
   one). The boot loop calls `Agent::run_snapshots` between slices; a job
   that finds a blocker waits for the next tick, up to `max_ticks`, then
   answers `BUSY`. With no ticks (loading, or `-agent`) every slice boundary
-  is a try. The machine is driven without the agent's lock held: the
-  agent's own feature section locks it.
+  is a try. An unmounted simulation (an editor game at rest, `sim.mount`)
+  draws frames and runs no tick, and a boundary inside a frame can find
+  hooks waiting on guest calls (a `continuation` blocker), so
+  its jobs are due where the frame gate (`GAME_UPDATE_TICKS`) returns
+  instead: the `agent` feature's observer there calls `Agent::at_rest_gate`
+  and ends the slice as at a tick. A held game whose gate has not come for
+  a second tries at every boundary again. The machine is driven without
+  the agent's lock held: the agent's own feature section locks it.
 - `boot::snapshot_glue` owns the parts and their orders. Save: `d3d` (drains
   the render thread through `Backend::drain`, then `Device::save_snapshot`),
   `dsound` (and the mixer's `audio`), `audioout`, `wma`, `guest` (layout,

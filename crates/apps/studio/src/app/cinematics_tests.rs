@@ -10,6 +10,7 @@ use agent::Access;
 use agent_proto::sim::SessionKind;
 use hs::cinematic::level::{self, CameraPoint, Flag, Title};
 use hs::fixture::{Builtin, Exe, Tables};
+use editor_core::Status;
 use scenario_edit::fixture;
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
@@ -1193,6 +1194,29 @@ fn a_skim_shows_a_tick_and_leaves_the_playhead() {
     assert_eq!(app.cinematics.skim, None);
 }
 
+/// `cinematic.view` sets the timeline's zoom and pan as the panel does; a
+/// pan before the panel has fitted the view needs a zoom, and the panel's
+/// clamp holds `"end"` to the cutscene.
+#[test]
+fn the_timeline_view_pans_to_either_end_for_an_agent() {
+    let t = Temp::new("cinematics-view");
+    let mut app = open(cutscene_source(&t.0, true), &t);
+    let mut api = Api::new();
+    call(&mut api, &mut app, m::CINEMATIC_SCRUB, json!({"name": "intro", "tick": 0}));
+    let e = api.call(&mut app, m::CINEMATIC_VIEW, json!({"pan": "end"})).unwrap_err();
+    assert_eq!(e.code, code::REFUSED, "{}", e.message);
+    let v = call(&mut api, &mut app, m::CINEMATIC_VIEW, json!({"zoom": 4.0, "pan": "end"}));
+    assert_eq!((v["zoom"].as_f64(), v["pan"].as_f64(), v["ticks"].as_u64()), (Some(4.0), Some(120.0), Some(120)));
+    // The panel's next frame, 200 points wide, puts the last tick at the right edge.
+    let held = app.cinematics.view.clamped(120, 200.0);
+    assert_eq!(held.pan, 70.0);
+    let v = call(&mut api, &mut app, m::CINEMATIC_VIEW, json!({"pan": "start"}));
+    assert_eq!(v["pan"].as_f64(), Some(0.0));
+    let e = api.call(&mut app, m::CINEMATIC_VIEW, json!({"zoom": -1})).unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS);
+    assert_eq!(call(&mut api, &mut app, m::CINEMATIC_VIEW, json!({"zoom": 99.0}))["zoom"].as_f64(), Some(40.0));
+}
+
 /// A skim is Studio's alone until **Skim the game** is on: off (the
 /// default), Studio's own running game is never asked; on, the skim seeks
 /// it at the live rate. `game` alone sets the switch and leaves the skim.
@@ -1290,4 +1314,168 @@ fn the_stage_steps_out_and_lists_the_camera_setups() {
     assert_eq!(app.cinematics.view.time, timeline::TimeDisplay::Frames);
     let e = api.call(&mut app, m::CINEMATIC_STAGE, json!({"time": "beats"})).unwrap_err();
     assert_eq!(e.code, code::INVALID_PARAMS);
+}
+
+/// Studio's own held editor game, as `h2studio` starts one: paired, in the
+/// edit stance, the playhead allowed to drive it.
+#[cfg(unix)]
+fn own(app: &mut App, game: &fake::Game) {
+    pair(app, game, false);
+    if let Some(p) = app.pairing.published.as_mut() {
+        p["stance"] = json!("edit");
+    }
+    let mut view = crate::play::Play::new().link_view(app);
+    view.own = Some(crate::play::OwnGame {
+        level: "example".into(),
+        socket: game.path.display().to_string(),
+        editor: true,
+        forge: false,
+        running: true,
+    });
+    app.pairing.link = Some(Arc::new(view));
+}
+
+/// The game's sim gate answering `mounted`, or failing its read.
+#[cfg(unix)]
+fn mount_reads(game: &fake::Game, mounted: Option<bool>) {
+    game.agent.add_method(crate::play::SIM_MOUNT, Access::Act, move |_| match mounted {
+        Some(on) => Ok(json!({"mounted": on})),
+        None => Err(agent_proto::RpcError::new(agent_proto::code::UNAVAILABLE, "the read did not answer")),
+    });
+}
+
+#[cfg(unix)]
+fn pauses(asked: &Arc<Mutex<Vec<(String, Value)>>>) -> Vec<Value> {
+    let mut asked = asked.lock().unwrap();
+    let out = asked.iter().filter(|(n, _)| n == agent_proto::cinematic::PAUSE).map(|(_, p)| p.clone()).collect();
+    asked.clear();
+    out
+}
+
+/// Play in game on a held game lets its simulation run, so the cutscene
+/// plays: when the gate reads unmounted, and when that read fails and the
+/// pairing says the game is in the edit stance. A game that runs is left
+/// alone.
+#[test]
+#[cfg(unix)]
+fn play_in_game_releases_a_held_game_even_when_its_mount_read_fails() {
+    let t = Temp::new("cinematics-held-play");
+    let mut app = open(cutscene_source(&t.0, true), &t);
+    let mut api = Api::new();
+    let (game, asked) = game("cine-held-play", true);
+    pair(&mut app, &game, false);
+
+    mount_reads(&game, Some(false));
+    call(&mut api, &mut app, m::CINEMATIC_PLAY, json!({"name": "intro"}));
+    assert_eq!(pauses(&asked), [json!({"on": false})], "the held game was released");
+    assert!(app.cinematics.play_released);
+
+    mount_reads(&game, None);
+    if let Some(p) = app.pairing.published.as_mut() {
+        p["stance"] = json!("edit");
+    }
+    call(&mut api, &mut app, m::CINEMATIC_PLAY, json!({"name": "intro"}));
+    assert_eq!(pauses(&asked), [json!({"on": false})], "a failed read does not leave it held");
+
+    if let Some(p) = app.pairing.published.as_mut() {
+        p["stance"] = json!("play");
+    }
+    call(&mut api, &mut app, m::CINEMATIC_PLAY, json!({"name": "intro"}));
+    assert!(pauses(&asked).is_empty(), "a running game is not asked to run");
+    mount_reads(&game, Some(true));
+    call(&mut api, &mut app, m::CINEMATIC_PLAY, json!({"name": "intro"}));
+    assert!(pauses(&asked).is_empty());
+}
+
+/// A held game that will not run says so: the call is refused with what to
+/// do, and the page and the status bar say it, once while it stays the same.
+#[test]
+#[cfg(unix)]
+fn a_game_that_stays_held_says_so_on_the_page_and_the_status_bar_once() {
+    let t = Temp::new("cinematics-stays-held");
+    let mut app = open(cutscene_source(&t.0, true), &t);
+    let mut api = Api::new();
+    let (game, _asked) = game("cine-stays-held", true);
+    pair(&mut app, &game, false);
+    mount_reads(&game, Some(false));
+    game.agent.add_method(agent_proto::cinematic::PAUSE, Access::Act, |_| {
+        Err(agent_proto::RpcError::new(agent_proto::code::UNAVAILABLE, "no gate to release"))
+    });
+    let e = api.call(&mut app, m::CINEMATIC_PLAY, json!({"name": "intro"})).unwrap_err();
+    assert_eq!(e.code, code::REFUSED);
+    assert!(e.message.contains("stayed held") && e.message.contains("Play in game again"), "{}", e.message);
+
+    let said = |app: &App| {
+        app.log()
+            .iter()
+            .filter(|l| matches!(&l.status, Status::Error(m) if m.starts_with("Cinematics:") && m.contains("stayed held")))
+            .count()
+    };
+    app.dispatch(Action::Cinematic(CinematicAction::Play("intro".into())));
+    assert!(
+        matches!(&app.cinematics.game, Some(Err(m)) if m.contains("stayed held")),
+        "{:?}",
+        app.cinematics.game
+    );
+    assert!(matches!(app.status(), Some(Status::Error(m)) if m.contains("stayed held")), "{:?}", app.status());
+    app.dispatch(Action::Cinematic(CinematicAction::Play("intro".into())));
+    assert_eq!(said(&app), 1, "the same cause is said once");
+}
+
+/// The transport's Play runs Studio's own game with the playhead: a play
+/// from the playhead, one job on the seek thread.
+#[test]
+#[cfg(unix)]
+fn transport_play_runs_the_own_game_from_the_playhead() {
+    let t = Temp::new("cinematics-transport-play");
+    let mut app = open(cutscene_source(&t.0, true), &t);
+    let mut api = Api::new();
+    call(&mut api, &mut app, m::CINEMATIC_SCRUB, json!({"name": "intro", "tick": 0}));
+    let (game, _asked) = game("cine-transport-play", true);
+    own(&mut app, &game);
+    assert!(app.cinematic_seek_gate().is_ok());
+
+    app.dispatch(Action::Cinematic(CinematicAction::Preview(true)));
+    assert!(app.cinematics.preview.is_some());
+    assert!(app.cinematics.scrubbing, "the play went to the game");
+    assert_eq!(
+        app.cinematics.seek.sent(),
+        Some(&(seek::Op::Run { name: "intro".into(), tick: 0 }, None)),
+    );
+    app.dispatch(Action::Cinematic(CinematicAction::Preview(false)));
+    assert!(app.cinematics.preview.is_none());
+}
+
+/// A playhead the game cannot follow says why, on the page and in the
+/// status bar, once a cause; with no game at all it says once that it moves
+/// ick's view only.
+#[test]
+#[cfg(unix)]
+fn a_playhead_the_game_cannot_follow_says_why_once() {
+    let t = Temp::new("cinematics-follow-refused");
+    let mut app = open(cutscene_source(&t.0, true), &t);
+    let mut api = Api::new();
+    call(&mut api, &mut app, m::CINEMATIC_SCRUB, json!({"name": "intro", "tick": 0}));
+    let lines = |app: &App, what: &str| app.log().iter().filter(|l| format!("{:?}", l.status).contains(what)).count();
+
+    // No game: Studio's own view, said once.
+    app.cinematic_seek_to(30, false);
+    app.cinematic_seek_to(40, false);
+    assert_eq!(lines(&app, "moves ick's view only"), 1);
+    assert!(matches!(app.status(), Some(Status::Info(_))), "{:?}", app.status());
+    assert!(!app.cinematics.scrubbing);
+
+    // A paired game that is not Studio's own: refused, said once.
+    let (game, asked) = game("cine-follow-refused", true);
+    pair(&mut app, &game, false);
+    app.cinematic_seek_to(30, false);
+    app.cinematic_seek_to(50, false);
+    assert!(
+        matches!(&app.cinematics.game, Some(Err(m)) if m.contains("did not follow the playhead")),
+        "{:?}",
+        app.cinematics.game
+    );
+    assert!(matches!(app.status(), Some(Status::Error(m)) if m.contains("did not follow")), "{:?}", app.status());
+    assert_eq!(lines(&app, "did not follow the playhead"), 1);
+    assert!(asked.lock().unwrap().is_empty());
 }

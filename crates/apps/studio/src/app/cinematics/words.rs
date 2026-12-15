@@ -153,10 +153,53 @@ pub fn game_problem(text: &str) -> (&'static str, NextStep) {
     let t = text.to_ascii_lowercase();
     if t.contains("put back") || t.contains("not stopped") || t.contains("stop again") {
         ("The game was not stopped", NextStep::StopAgain)
+    } else if t.contains("could not save its state") {
+        ("The game could not save its state for the seek", NextStep::SeekAgain)
+    } else if t.contains("stayed held") {
+        ("The game stayed held: the cutscene does not run", NextStep::Dismiss)
     } else if t.contains("seek") || t.contains("try again") || t.contains("start before") {
         ("The game could not follow the playhead", NextStep::SeekAgain)
     } else {
         ("The game did not do it", NextStep::Dismiss)
+    }
+}
+
+/// A script string as the map holds it: the decompiled source writes a
+/// backslash as `\\` and a quote as `\"` (`hs::source`'s escapes), so a
+/// tag path read from it shows each backslash twice until this.
+pub fn unescape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            match chars.clone().next() {
+                Some(n @ ('\\' | '"')) => {
+                    out.push(n);
+                    chars.next();
+                }
+                _ => out.push(c),
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// A tag path's last part: `objects\characters\miranda\08_intra3\08_intra3`
+/// is `08_intra3`.
+pub fn tag_leaf(path: &str) -> &str {
+    path.rsplit(['\\', '/']).next().unwrap_or(path)
+}
+
+/// A cue's source as a short name: an animation's `graph animation` is the
+/// graph's last part and the animation (`08_intra3 miranda_03`), anything
+/// else its last part. The full path is the tooltip's.
+pub fn short_source(source: &str) -> String {
+    let source = source.trim();
+    match source.rsplit_once(' ') {
+        Some((graph, animation)) if graph.contains(['\\', '/']) => format!("{} {animation}", tag_leaf(graph.trim())),
+        _ => tag_leaf(source).to_owned(),
     }
 }
 
@@ -221,5 +264,26 @@ mod tests {
         assert_eq!(NextStep::SeekAgain.label(), "Seek again");
         assert_eq!(sentence("  the game said no"), "The game said no");
         assert_eq!(sentence(""), "");
+        let start = super::super::seek::start_failed("busy at each of the 300 points");
+        assert_eq!(game_problem(&start), ("The game could not save its state for the seek", NextStep::SeekAgain));
+        assert!(start.contains("nothing was changed") && start.contains("Seek again"), "{start}");
+        let held = "intro not played: the cutscene was sent, but the game stayed held, so it does not run (Stop the scene and Play in game again): gone";
+        assert_eq!(game_problem(held).1, NextStep::Dismiss);
+    }
+
+    /// The decompiled source doubles each backslash; the page shows the
+    /// path as the map holds it, and its last part where room is short.
+    #[test]
+    fn script_strings_show_single_backslashes_and_short_names() {
+        assert_eq!(unescape(r"objects\\characters\\miranda\\08_intra3"), r"objects\characters\miranda\08_intra3");
+        assert_eq!(unescape(r#"say \"hi\" \n"#), r#"say "hi" \n"#);
+        assert_eq!(unescape(r"one\two"), r"one\two");
+        assert_eq!(tag_leaf(r"objects\characters\miranda\08_intra3"), "08_intra3");
+        assert_eq!(
+            short_source(r"objects\characters\miranda\08_intra3\08_intra3 miranda_03"),
+            "08_intra3 miranda_03"
+        );
+        assert_eq!(short_source(r"sound\dialog\intro\line_one"), "line_one");
+        assert_eq!(short_source("chief_walk"), "chief_walk");
     }
 }

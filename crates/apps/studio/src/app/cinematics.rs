@@ -39,6 +39,7 @@
 //! page's Undo and Redo and Cmd-Z while the page is in front step it.
 
 pub mod authored;
+pub mod bsp;
 pub mod curves;
 pub mod curves_edit;
 pub mod history;
@@ -428,6 +429,14 @@ pub struct CinematicsTool {
     /// What the game said to the last call or live write: `Ok` a line,
     /// `Err` why not.
     pub game: Option<Result<String, String>>,
+    /// The last refusal said in the status bar ([`App::cinematic_say`]):
+    /// one cause is said once, not every frame it holds.
+    pub(crate) said: Option<String>,
+    /// The shot Studio's view last went to (its scene and `Shot::index`),
+    /// and the BSP it plays in by index and name ([`bsp`]): the
+    /// inspector's BSP row for that shot.
+    pub(crate) shot_seen: Option<(String, usize)>,
+    pub shot_bsp: Option<(u16, String)>,
     /// The shown cutscene as a set piece, read again whenever its source
     /// or the map changes; `Err` why it does not read.
     pub piece: Option<Result<set_piece::SetPiece, String>>,
@@ -1282,6 +1291,8 @@ impl super::App {
         {
             *self.session.camera_mut() = camera;
         }
+        // A shot in another BSP: Studio's view goes there (bsp.rs).
+        self.cinematic_view_bsp();
         if !self.cinematics.look_through || !self.cinematic_can_look() {
             return;
         }
@@ -1394,7 +1405,7 @@ impl super::App {
             }),
             CinematicAction::Play(name) => {
                 let said = crate::api::cinematics::play_on(self, &name);
-                self.cinematics.game = Some(match said {
+                self.cinematic_say(match said {
                     Ok(_) => Ok(format!("{name}: playing")),
                     Err(e) => Err(format!("{name} not played: {}", e.message)),
                 });
@@ -1566,7 +1577,7 @@ impl super::App {
             }
             CinematicAction::Stop => {
                 let said = crate::api::cinematics::stop_on(self, None);
-                self.cinematics.game = Some(match said {
+                self.cinematic_say(match said {
                     Ok(v) => Ok(format!(
                         "stopped {}",
                         v["stopped"].as_array().map_or(0, Vec::len)

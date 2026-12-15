@@ -9,7 +9,10 @@
 //! ([`SnapshotMachine`]). A job that finds a blocker waits for the next
 //! tick and tries again, at most `max_ticks` times, then answers
 //! [`code::BUSY`] with the blockers. With no ticks (loading, or no tick
-//! observer) every slice boundary is a try.
+//! observer) every slice boundary is a try. An unmounted simulation (an
+//! editor game at rest) runs frames and no ticks: its jobs are due at the
+//! frame gate instead ([`Agent::at_rest_gate`]), where nothing of the
+//! renderer waits on a guest call.
 //!
 //! The machine is driven without the agent's lock held: the plan's
 //! feature sections include the agent's own ([`Agent::save_state`]).
@@ -25,6 +28,11 @@ use agent_proto::{At, RpcError, code};
 use serde_json::Value;
 
 use super::{Agent, ConnId, State, params, to_value};
+
+/// How long an unmounted simulation may go without its frame gate before
+/// its jobs try at every slice boundary again: a game whose gate never
+/// comes (no frame runs) still answers, busy or not.
+const REST_GATE_STALE: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// The snapshot store, for the methods that need no machine: list, drop,
 /// and the name checks a save or load makes before it waits for a tick.
@@ -131,6 +139,21 @@ impl Agent {
         !self.lock().snap_jobs.is_empty()
     }
 
+    /// An unmounted simulation passed its frame gate (the main loop's
+    /// `GAME_UPDATE_TICKS` returned with no tick run): the boundary of a
+    /// game at rest, as a tick is of one that plays. Every queued job is
+    /// due at this slice's end. True when any is: the caller ends the
+    /// slice early (`Runtime::request_preempt`). A mounted game's jobs
+    /// wait for their tick, so this answers false there.
+    pub fn at_rest_gate(&self) -> bool {
+        let mut s = self.lock();
+        if s.shutdown || !s.mount.unmounted() {
+            return false;
+        }
+        s.rest_gate = Some(Instant::now());
+        s.arm_snapshots()
+    }
+
     /// Between slices, on the game's thread: runs the save and load jobs
     /// that are due, on `machine`. Call it after
     /// [`Agent::between_slices`], with nothing of the game's locked.
@@ -140,7 +163,7 @@ impl Agent {
             if s.shutdown || s.snap_jobs.is_empty() {
                 return;
             }
-            let idle = s.no_tick_hook || !s.ticking();
+            let idle = s.snapshots_idle();
             let (due, wait): (VecDeque<Job>, VecDeque<Job>) = std::mem::take(&mut s.snap_jobs)
                 .into_iter()
                 .partition(|j| j.due || idle);
@@ -177,7 +200,7 @@ impl Agent {
                     let mut e = RpcError::new(
                         code::BUSY,
                         format!(
-                            "not quiescent at {} slice boundaries: {}",
+                            "the game was busy at each of the {} points it tried, so nothing was saved or loaded (what held it: {})",
                             job.tries,
                             job.blockers.join("; ")
                         ),
@@ -351,6 +374,22 @@ impl State {
             blockers: Vec::new(),
         });
         None
+    }
+
+    /// Whether a job tries at every slice boundary, not only at the one a
+    /// tick or the rest gate armed. A loading game has neither. An
+    /// unmounted simulation runs frames but no ticks: a boundary inside
+    /// its frame finds the renderer's hooks waiting on guest calls, so it
+    /// waits for the frame's gate ([`Agent::at_rest_gate`]), unless no gate
+    /// has come for [`REST_GATE_STALE`].
+    pub(super) fn snapshots_idle(&self) -> bool {
+        if self.no_tick_hook {
+            return true;
+        }
+        if self.mount.unmounted() {
+            return self.rest_gate.is_none_or(|t| t.elapsed() >= REST_GATE_STALE);
+        }
+        !self.ticking()
     }
 
     /// At a tick: every queued job is due at this slice's end. Whether
