@@ -1118,3 +1118,55 @@ fn the_shared_camera_keys_drag_is_one_undo_step_of_the_cinematic() {
     assert_eq!(app.cinematics.level().unwrap().points, points(), "the whole drag in one step");
     assert_eq!(app.cinematic_can(), (false, true));
 }
+
+#[test]
+fn a_typed_cue_is_written_before_compile_and_kept_when_it_cannot_be() {
+    let temp = Temp::new("draft-cue");
+    let mut app = open(cutscene_source(&temp.0, true), &temp);
+    assert!(app.new_cinematic_draft());
+    let source = app.cinematic_drafts.active.as_ref().unwrap().source.clone();
+    let at = |call: &str| {
+        let s = source.find(call).unwrap();
+        (s, s + call.len())
+    };
+    let (start, stop) = (at("(cinematic_start)"), at("(cinematic_stop)"));
+    // Typed into the cue field, Update cue never pressed.
+    app.cinematic_cue_pick(stop).unwrap();
+    app.cinematic_drafts.cue.as_mut().unwrap().text = "(sleep 30) (cinematic_stop)".into();
+    let done = app.cinematic_draft_compile();
+    let written = app.cinematic_drafts.active.as_ref().unwrap().source.clone();
+    assert!(written.contains("(sleep 30) (cinematic_stop)"), "{written}");
+    assert!(app.cinematic_drafts.cue.is_none());
+    let saved = crate::app::cinematic_drafts::saved(&app.data_root()).unwrap();
+    assert_eq!(saved[0].source, written, "the draft's file holds the cue");
+    // The compile ran the dry run on the written source first.
+    let fit = app.cinematic_drafts.fit.clone().unwrap();
+    assert_eq!(fit.source, written);
+    match done {
+        Ok(()) => assert!(fit.result.is_ok()),
+        Err(why) => assert!(why.contains("cannot take this draft"), "{why}"),
+    }
+
+    // A cue whose place in the source moved is not written, and its text stays.
+    app.cinematic_cue_pick(start).unwrap();
+    app.cinematic_drafts.cue.as_mut().unwrap().text = "(cinematic_start) (sleep 5)".into();
+    app.cinematic_drafts.active.as_mut().unwrap().source.insert_str(0, "; note\n");
+    let why = app.cinematic_draft_compile().unwrap_err();
+    assert!(why.contains("no longer at its place"), "{why}");
+    assert_eq!(app.cinematic_drafts.cue.as_ref().unwrap().text, "(cinematic_start) (sleep 5)");
+    assert!(app.cinematic_cue_pick(stop).is_err(), "another cue waits for this one");
+    assert!(!app.new_cinematic_draft(), "so does a new draft");
+    assert_eq!(app.cinematic_drafts.cue.as_ref().unwrap().text, "(cinematic_start) (sleep 5)");
+}
+
+#[test]
+fn a_map_that_cannot_take_the_draft_says_so_before_compile() {
+    let temp = Temp::new("draft-fit");
+    let mut app = open(cutscene_source(&temp.0, false), &temp);
+    assert!(app.new_cinematic_draft());
+    let why = app.cinematic_draft_fit().unwrap_err();
+    assert!(why.contains("cannot take this draft"), "{why}");
+    // Nothing was compiled or written into the map.
+    assert!(!app.tool_dirty(crate::app::ToolKind::Scenario));
+    assert_eq!(app.cinematic_draft_compile().unwrap_err(), why);
+}
