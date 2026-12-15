@@ -968,7 +968,8 @@ points! { ALL;
     /// `[0x4ed280]`, floods its surfaces with shards (`0x00184440`) and
     /// tells peers. Called by the projectile (`0xfb2b9`), melee
     /// (`0xcfe25`), area damage (`0x184397`) and Havok contacts
-    /// (`0x1da4f5`). On a wide map the break is refused, a gap
+    /// (`0x1da4f5`). Typed in Rust (`sim_bridge::sim_glass`), the shatter
+    /// with it; on a wide map both read the wide BSP
     /// (docs/engine/wide-geometry.md, "Glass").
     PANE_BREAK @ 0x0018_4060: [fn(instance: eax, breakable: stack 0, packet: stack 1, seed: stack 2) ret 12], Optional; "docs/engine/wide-geometry.md";
     HAVOK_STRUCTURE_POLYGON @ 0x001e_dd00: [fn(shape: ecx, transform: edi, bsp: stack 0, flag: stack 1, owner: stack 2, surface: stack 3, tail: stack 4) -> eax ret 20], Hot; "docs/engine/sim-havok/havok-structure.md";

@@ -45,6 +45,28 @@ fn a_result_that_is_not_a_wide_hit_forgets_the_record_s_hits() {
     assert_eq!(hits.surface(0x200, 8), Some((0, SurfaceId::new(3))));
 }
 
+/// The pane break's seed: the latest hit of the tick on the BSP and pane.
+#[test]
+fn the_latest_hit_of_the_tick_on_a_pane_seeds_its_break() {
+    let pane = |record: u32, tick: u32, surface: u32, breakable: u8| WideHit {
+        flags: crate::bsp::SURFACE_BREAKABLE,
+        breakable,
+        ..hit(record, tick, surface)
+    };
+    let mut hits = WideHits::new();
+    hits.insert(pane(0x100, 7, 1, 4));
+    hits.insert(pane(0x200, 7, 2, 4));
+    hits.insert(pane(0x300, 7, 3, 5));
+    hits.insert(hit(0x400, 7, 9));
+    hits.insert(pane(0x500, 6, 8, 4));
+    let surface = |hits: &WideHits, bsp, breakable, tick| hits.latest_pane(bsp, breakable, tick).map(|h| h.surface.get());
+    assert_eq!(surface(&hits, 0, 4, 7), Some(2), "the latest of the tick");
+    assert_eq!(surface(&hits, 0, 5, 7), Some(3));
+    assert_eq!(surface(&hits, 0, 0, 7), None, "a hit without the breakable flag is no pane");
+    assert_eq!(surface(&hits, 0, 4, 6), Some(8));
+    assert_eq!(surface(&hits, 1, 4, 7), None, "another BSP's");
+}
+
 /// The rest record: a held hit outlives its tick, the record's next copy
 /// replaces it, a copy of a result with no wide hit drops it.
 #[test]
@@ -305,6 +327,7 @@ fn a_broken_pane_s_key_is_dropped_and_no_gap() {
 fn the_guest_s_mask_is_read_as_retail_s_pane_test_reads_it() {
     // [0x4ed280] = 0x1000, structure 2: its panes at 0x1000 + 1 + 64, an
     // instance's at 0x1000 + 0x201 + 0x800 + instance.
+    use crate::GuestRead;
     struct Mem;
     impl GuestRead for Mem {
         fn read(&self, addr: u32, dst: &mut [u8]) -> Result<(), crate::Fault> {
