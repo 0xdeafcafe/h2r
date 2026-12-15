@@ -3125,6 +3125,17 @@ points! { ALL;
     DAMAGE_SECTION_PASS @ 0x000d_82e0: [fn(record: stack 0, scale: stack 1, object: stack 2, frame: stack 3) -> eax ret 16], Hot; "docs/engine/sim-objects/object-update.md";
     /// A damage record's notice of a unit's passengers (`sim_objects::damage::notice`): the record and the object on the stack; `eax` from the last callee.
     DAMAGE_NOTICE @ 0x000d_b210: [fn(record: stack 0, object: stack 1) -> eax ret 8], Hot; "docs/engine/sim-objects/object-update.md";
+    // The section states and the area damage's object pass (`sim_objects::damage::{section, area_object}`).
+    /// Area damage on one object (`sim_objects::damage::area_object`): the record copy, the object and a walk byte (its siblings, then each one's children); the cone and falloff weights into the record, then the damage instance `d7b80`.
+    DAMAGE_AREA_OBJECT @ 0x000d_74e0: [fn(record: stack 0, object: stack 1, walk: stack 2) ret 12], Hot; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// Whether a section's state may be taken (`sim_objects::damage::section::state_check`): the section in `eax`, the state in `ecx`, the damage information in `edx`, the object on the stack; `al`.
+    DAMAGE_STATE_CHECK @ 0x000d_9f70: [fn(index: eax, state: ecx, info: edx, object: stack 0) -> al ret 4], Hot; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// A section's state taken (`sim_objects::damage::section::state`): the state in `eax`; the information, the object, the owner block, the section and the caller's `0x34`-byte frame on the stack.
+    DAMAGE_SECTION_STATE @ 0x000d_a110: [fn(state: eax, info: stack 0, object: stack 1, owner: stack 2, index: stack 3, frame: stack 4) ret 20], Hot; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// A section's share of a damage amount (`sim_objects::damage::section::amount`): the information, the object, the owner block, the section, the amount (`f32`) and the frame; the level byte, and at 255 the open states.
+    DAMAGE_SECTION_AMOUNT @ 0x000d_aaa0: [fn(info: stack 0, object: stack 1, owner: stack 2, index: stack 3, amount: stack 4, frame: stack 5) ret 24], Hot; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// A destroyed or depleted section's states at threshold 0 taken (`sim_objects::damage::section::effect`): the information, the object, the owner block, the section and the frame.
+    DAMAGE_SECTION_EFFECT @ 0x000d_ae60: [fn(info: stack 0, object: stack 1, owner: stack 2, index: stack 3, frame: stack 4) ret 20], Hot; "docs/engine/sim-bridge/lifted-to-rust-map.md";
     /// A projectile's attachment handle (`sim_objects::projectile_leaves`): the object in `eax`; the handle, or all ones for none, in `eax`.
     PROJECTILE_ATTACHMENT @ 0x000f_d410: [fn(object: eax) -> eax ret 0], Hot; "docs/engine/sim-bridge/lifted-to-rust-map.md";
     /// Sets a projectile's attachment handle: the object in `eax`, the handle on the stack; `eax` the body, or the slot's index.

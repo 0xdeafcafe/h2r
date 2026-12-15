@@ -144,6 +144,7 @@ fn player_at<M: Mem + ?Sized>(m: &M, player: Datum) -> Option<Player> {
 
 pub mod apply;
 pub mod area;
+pub mod area_object;
 pub mod cleanup;
 pub mod deplete;
 pub mod destroyed;
@@ -154,6 +155,7 @@ pub mod notice;
 pub mod report;
 pub mod report_build;
 pub mod scale;
+pub mod section;
 pub mod shield;
 pub mod weight;
 

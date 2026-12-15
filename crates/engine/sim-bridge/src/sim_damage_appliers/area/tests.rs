@@ -1,12 +1,14 @@
 //! The typed `d6c80` against the lifted body (`crate::lifted_diff`; needs
 //! `H2_XBE`, else the test passes without running). The callees are stubs:
 //! `bb050` answers a count and writes the list's first two words, `badc0`
-//! one pointer, so the victim list, the table walk and the copy are
-//! compared through the callouts' arguments and the frame.
+//! one pointer, `d74e0`'s area test no hit (`d74e0` is lifted on one side
+//! and Rust on the other), so the victim list, the table walk and the copy
+//! are compared through the callouts' arguments and the frame.
 
 use super::*;
 use crate::lifted_diff::{Case, STACK, Stub, check};
 use guest_layout::entry::Regs;
+use sim_objects::damage::area_object::{AREA_MARK, AREA_TEST};
 
 const ARRAY: u32 = 0x0060_0000;
 const DATA_PTR: u32 = 0x0060_0100;
@@ -120,7 +122,11 @@ fn the_typed_area_pass_matches_the_lifted_one() {
                                         ..Stub::new(QUERY, 7, 28, count)
                                     },
                                     Stub::new(LOOKUP, 1, 4, FOUND),
-                                    Stub::new(APPLY, 3, 12, 0),
+                                    // `d74e0` runs as Rust on the typed side and lifted on
+                                    // the other; its area test answers no hit, so it asks
+                                    // the mark and returns (its own tests are `sections`').
+                                    Stub::new(AREA_TEST, 1, 4, 0),
+                                    Stub::new(AREA_MARK, 2, 8, 0),
                                     Stub::new(AFTER, 1, 4, 0),
                                 ];
                                 let case = Case {
