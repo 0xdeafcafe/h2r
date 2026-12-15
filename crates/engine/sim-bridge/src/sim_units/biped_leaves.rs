@@ -1,0 +1,69 @@
+//! Biped and item functions the lifted code and the Rust ports call as
+//! guest functions, as typed entries marked `replaces_guest`
+//! (docs/engine/sim-bridge/lifted-to-rust-map.md, "Biped leaves"), over
+//! [`Rt`] (guest memory, guest calls below the kernel's frame):
+//!
+//! | Entry | In | Out | Kernel | Guest calls |
+//! |---|---|---|---|---|
+//! | `df5f0` | `eax` object, `ecx` out, stack: height, radius; `ret 8` | | `biped::clearance::clearance` | `b9dd0`, at `E-10` |
+//! | `e18d0` | `eax` object, stack: push; `ret 4` | | `biped::fallback::fallback` (`10f430`, `df5f0`, `30bf0` as Rust) | `bfa40`, `ba350`, `b9b90`, `1c3770`, `c5460`, `ba1d0`, `b75a0`, at `E-28`; the notice's and the clearance's too |
+//!
+//! Each answers every caller, lifted or Rust; no entry runs a lifted body.
+//! The biped's state 3 step (`state3_step`) and seat aim
+//! (`movement_input`) still reach `e18d0` and `df5f0` as guest calls,
+//! which these entries answer.
+
+use guest_layout::entry::{Cx, EntryFuture, EntryResult, Ret};
+use guest_layout::points;
+use hooks::Builder;
+use sim_objects::biped::{clearance, fallback};
+use sim_objects::unit_update::anim_notice;
+
+use super::kernels::Rt;
+
+/// The label of the entries.
+pub const LABEL: &str = "biped leaves: typed";
+
+/// The points whose lifted bodies these replace.
+pub const REPLACED: [&points::Point; 2] = [&points::BIPED_CLEARANCE, &points::BIPED_STATE_FALLBACK];
+
+/// The guest functions the kernels call.
+pub const GUEST_CALLS: &[u32] = &[
+    clearance::addr::POSITION,
+    fallback::addr::UNWAKE,
+    fallback::addr::RATE,
+    fallback::addr::B9B90,
+    fallback::addr::C3770,
+    fallback::addr::C5460,
+    fallback::addr::VELOCITY,
+    fallback::addr::B75A0,
+    anim_notice::addr::START,
+    anim_notice::addr::RESET,
+    anim_notice::addr::BUSY,
+    anim_notice::addr::UPDATE,
+];
+
+/// `df5f0 (object: eax, out: ecx; height, radius: stack)`; `ret 8`.
+pub async fn clearance_entry(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let (height, radius) = (cx.arg(0)?, cx.arg(1)?);
+    let mut rt = Rt::new(&cx, e.esp.wrapping_sub(clearance::FRAME));
+    let eax = clearance::clearance(&mut rt, Some(e.esp), e.eax, e.ecx, height, radius).await;
+    Ok(Ret::new(eax, 8))
+}
+
+/// `e18d0 (object: eax; push: stack 0)`; `ret 4`.
+pub async fn fallback_entry(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let push = cx.arg(0)?;
+    let mut rt = Rt::new(&cx, e.esp.wrapping_sub(fallback::FRAME));
+    let eax = fallback::fallback(&mut rt, e.esp, e.eax, push, e.ebx).await;
+    Ok(Ret::new(eax, 4))
+}
+
+/// The entries run no guest body: [`REPLACED`]'s guest code is left out
+/// of the lift.
+pub(crate) fn install(b: &mut Builder) {
+    b.raw().implement_async(&points::BIPED_CLEARANCE, LABEL, |cx| -> EntryFuture { Box::pin(clearance_entry(cx)) }).replaces_guest();
+    b.raw().implement_async(&points::BIPED_STATE_FALLBACK, LABEL, |cx| -> EntryFuture { Box::pin(fallback_entry(cx)) }).replaces_guest();
+}

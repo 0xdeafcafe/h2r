@@ -573,6 +573,8 @@ How the bodies keep the contract is in "Slice 10 body" below.
 | `10f430` | `UNIT_ANIM_NOTICE` | `(flags: eax; object, a1..a6: stack) -> al`; `ret 0x1c`. Called from `111650` and `10ff40` (run directly), `hs_runtime`, the biped kernels (over the biped host, `biped::notice`) and lifted code | typed entry (`unit_update::anim_notice`); `1137b0` as Rust (`biped::notice::speed_of`), five guest calls |
 | `c5740` | `UNIT_CAMO_SET` | `(unit: eax; on: stack 0)`; `ret 4`. Called from the light `c50a0` (a guest call from its port), the lifted `cfc90` and `d0e00` | typed entry (`unit_update::camo_switch`); `c5340` and `c5890` as Rust, `189210` its guest call |
 | `c5890` | `UNIT_STATE_SOUND` | `(state: ax)`, `ebx` and `esi` passed on; `ret`. Called from `c50a0` (a guest call) and `c5740` | typed entry (`unit_update::camo_switch`); `189210` its guest call |
+| `df5f0` | `BIPED_CLEARANCE` | `(object: eax, out: ecx; height, radius: stack)`; `ret 8`. Called from `e18d0` (run directly), the seat aim (`movement_input`, a guest call), the AI and lifted code | typed entry (`biped::clearance`); `b9dd0` its guest call |
+| `e18d0` | `BIPED_STATE_FALLBACK` | `(object: eax; push: stack 0)`; `ret 4`. Called from the state 3 step (`state3_step`, a guest call) and lifted code | typed entry (`biped::fallback`); `10f430`, `df5f0`, `30bf0` as Rust, seven guest calls |
 
 How the bodies keep the contract is in "Slice 6c bodies" below.
 

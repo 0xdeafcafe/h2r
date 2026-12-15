@@ -471,3 +471,122 @@ mod camo {
         }
     }
 }
+
+// `df5f0` and `e18d0` (`sim_units::biped_leaves`).
+
+mod biped {
+    use super::*;
+    use crate::lifted_diff::fill;
+    use crate::sim_units::biped_leaves;
+    use sim_objects::biped::clearance::addr as cl;
+    use sim_objects::biped::fallback::addr as fb;
+
+    const GAME: u32 = 0x0060_6000;
+    const OUT3: u32 = 0x0060_3100;
+
+    fn e_clearance(cx: Cx) -> EntryFuture {
+        Box::pin(biped_leaves::clearance_entry(cx))
+    }
+
+    fn e_fallback(cx: Cx) -> EntryFuture {
+        Box::pin(biped_leaves::fallback_entry(cx))
+    }
+
+    /// The clearance's definition words and the crouch.
+    fn dress(w: &mut Writes, r: &mut Rng) -> Option<()> {
+        put(w, DEF + 0x264, r.pick(&[0, 1, 2, 3]));
+        for off in [0x268, 0x26c, 0x270] {
+            putf(w, DEF + off, r.float());
+        }
+        putf(w, BODY + 0x2c4, r.float());
+        put(w, cl::HALF, image_word(cl::HALF)?);
+        Some(())
+    }
+
+    #[test]
+    fn the_typed_clearance_matches_df5f0() {
+        if Image::get().is_none() {
+            return;
+        }
+        for seed in 1..=300u32 {
+            let mut r = Rng::new(seed);
+            let Some(mut writes) = super::world(&mut r) else { return };
+            if dress(&mut writes, &mut r).is_none() {
+                return;
+            }
+            fill(&mut writes, OUT3, 16, &mut r);
+            let mut position = Stub::new(cl::POSITION, 0, 0, r.next());
+            position.effect = Some((OUT3 + 8, r.float().to_bits()));
+            let case = Case {
+                point: 0x000d_f5f0,
+                writes: &writes,
+                regs: Regs { eax: UNIT, ecx: OUT3, ..Default::default() },
+                stack: &[OUT3 + 0x10, OUT3 + 0x14],
+                stubs: &[position],
+                watch: &[(OUT3, 0x18)],
+            };
+            check_balanced(&format!("df5f0 seed {seed}"), &case, &e_clearance, 0);
+        }
+    }
+
+    #[test]
+    fn the_typed_fallback_matches_e18d0() {
+        if Image::get().is_none() {
+            return;
+        }
+        let s = STACK - 0x28;
+        for seed in 1..=600u32 {
+            let mut r = Rng::new(seed);
+            let Some(mut writes) = super::world(&mut r) else { return };
+            if dress(&mut writes, &mut r).is_none() {
+                return;
+            }
+            put(&mut writes, BODY + 4, r.pick(&[0, 1 << 29, 0xffff_ffff]));
+            writes.push((BODY + 0x112, (r.pick(&[0xffff, 3]) as u16).to_le_bytes().to_vec()));
+            writes.push((BODY + 0x349, vec![r.pick(&[0, 0xff]) as u8]));
+            writes.push((BODY + 0x34b, vec![r.pick(&[0, 1, 2]) as u8]));
+            put(&mut writes, fb::GAME_GLOBALS, GAME);
+            put(&mut writes, GAME + 0x1130, r.next());
+            for at in [fb::HALF, fb::FLOOR, fb::SMALL, fb::ZERO, fb::B75A0_EDX] {
+                put(&mut writes, at, image_word(at)?);
+            }
+            // The frame: the clearance's out words and the velocity
+            // `ba1d0` leaves at `S+10` (its level part zero at times).
+            fill(&mut writes, s, 0x28, &mut r);
+            if r.next() % 3 == 0 {
+                put(&mut writes, s + 0x10, 0);
+                put(&mut writes, s + 0x14, 0);
+            }
+            let a = |t, n, p, r: &mut Rng| Stub::new(t, n, p, r.pick(&[0, 1, 0x100]));
+            let mut b9b90 = a(fb::B9B90, 1, 4, &mut r);
+            b9b90.edx_low = true;
+            // `1c3770` may set the state byte again.
+            let mut c3770 = a(fb::C3770, 2, 8, &mut r);
+            c3770.effect = Some((BODY + 0x348, r.pick(&[0, 0x0100_0000])));
+            let stubs = [
+                a(fb::UNWAKE, 1, 4, &mut r),
+                a(fb::RATE, 1, 4, &mut r),
+                a(na::START, 5, 0x14, &mut r),
+                a(na::RESET, 0, 0, &mut r),
+                a(na::BUSY, 0, 0, &mut r),
+                a(na::UPDATE, 1, 4, &mut r),
+                b9b90,
+                c3770,
+                a(cl::POSITION, 0, 0, &mut r),
+                a(fb::C5460, 7, 0x1c, &mut r),
+                a(fb::VELOCITY, 1, 4, &mut r),
+                a(fb::B75A0, 3, 0xc, &mut r),
+            ];
+            let push = r.pick(&[0, 1, 0x100]);
+            let case = Case {
+                point: 0x000e_18d0,
+                writes: &writes,
+                regs: Regs { eax: UNIT, ebx: r.next(), ..Default::default() },
+                stack: &[push],
+                stubs: &stubs,
+                watch: &[(BODY, BODY_SIZE), (STACK - 0x1c, 0x1c), (STACK + 4, 4), (GAME + 0x1130, 4)],
+            };
+            check_balanced(&format!("e18d0 seed {seed}"), &case, &e_fallback, 0);
+        }
+    }
+}

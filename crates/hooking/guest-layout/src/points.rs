@@ -3633,6 +3633,11 @@ points! { ALL;
     BIPED_JUMP_UPDATE @ 0x000e_4680: [fn(object: edi) -> al ret 0], Hot; "docs/engine/sim-objects/object-update.md";
     /// Apply a jump along the biped's up axis relative to its moving support.
     BIPED_JUMP @ 0x000e_4770: [fn(object: stack 0) -> al ret 4], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The biped's state fallback (the state 3 step's other states): the
+    /// pose, rate and notice reset, then the push by the clearance.
+    BIPED_STATE_FALLBACK @ 0x000e_18d0: [fn(object: eax, push: stack 0) ret 4], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The biped's clearance: its raised position, standing height and radius.
+    BIPED_CLEARANCE @ 0x000d_f5f0: [fn(object: eax, out: ecx, height: stack 0, radius: stack 1) ret 8], Hot; "docs/engine/sim-objects/object-update.md";
     /// Fills the physics step's input record (`0x1e68a0`) and, by the
     /// state, its fields `+44`, `+48`, `+4c`.
     BIPED_PHYSICS_INPUT @ 0x000d_d0d0: [fn(object: stack 0, record: stack 1, flag: stack 2) ret 12], Hot; "docs/engine/sim-objects/object-update.md";

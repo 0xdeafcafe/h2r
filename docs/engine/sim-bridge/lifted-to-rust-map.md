@@ -991,3 +991,12 @@ Unit animation functions outside `111650`'s own callees are typed kernels transc
 | `0xc5890` state sound (`ax` state; `ret`) | `unit_update::camo_switch::state_sound`: the globals' sound `[[[4e034c]+134]+8·state+e8]`; not none, `189210` plays it (`eax` `4000095`, `edi` the words `-1`, sound, `[45dbc0]`, 0 at `E-10`, the caller's `ebx` and `esi`) | `0x189210`, at `E-14` | `sim_units::requests` |
 
 The differentials run each lifted body against its entry over seeded worlds (`sim_units/tests/requests_diff.rs`, `crate::lifted_diff`), every guest callee a stub, and compare the callee log, `al`, the bytes popped, the x87 and MXCSR state and the watched memory.
+
+## Biped leaves
+
+Biped and item functions outside the biped update's own kernels are typed kernels over a callout host (`Callout`), transcribed from the disassembly, entries marked `replaces_guest` in `sim_units::biped_leaves`; each answers every caller, lifted or Rust, through its hook. The differentials are `sim_units/tests/requests_diff.rs` (`mod biped`, `mod item`).
+
+| Entry | Kernel | Guest callouts left |
+|---|---|---|
+| `0xdf5f0` clearance (`eax` object, `ecx` out; stack: height, radius; `ret 8`) | `biped::clearance::clearance`: `out` the world position raised by the radius `D+270` unless bit 0 of `D+264`; `height` `D+268` to `D+26c` by the crouch `+2c4`, less half the radius (`[45dc0c]`), or 0 with bit 1 of `D+264`; `radius` `D+270` | `0xb9dd0` (`eax` object, `esi` out), at `E-10` |
+| `0xe18d0` state fallback (`eax` object; stack: push; `ret 4`) | `biped::fallback::fallback`: with bit 29 of `+4`, the pose unwake (a parent at `+112`), the rate `3e88b439` and the notice `d000042` (`10f430` as Rust); the state byte `+34b` and the low bits of `+349` cleared; with `push` and the byte set again, the clearance (Rust) and `c5460` with half the radius, the velocity and, past `[45e230]`, `b75a0` when its level part normalises (`30bf0` as Rust) to exactly `[45dbd8]`; a byte that was 1 counts down `[[4e6948]+1130]` | `0xbfa40`, `0xba350`, `0xb9b90`, `0x1c3770`, `0xc5460`, `0xba1d0`, `0xb75a0`, at `E-28`; the notice's and the clearance's at `E-28` too, not retail's deeper `ESP` |
