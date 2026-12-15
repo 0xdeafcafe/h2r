@@ -9,7 +9,7 @@
 //! entry), the playlists are painted rows with a size bar, an entry's
 //! weight is a bar and its chance a share bar, and an unused slot offers
 //! its kinds as tiles. The raw fields at the foot of the inspector keep
-//! their number boxes: they are the file's bytes, as the tag Fields page
+//! their number boxes: they are the file's bytes, as the tag's Tag data page
 //! is (docs/apps/studio/design-standards.md, "Rule 1").
 
 use crate::ui::controls::{self, Mark, ToolItem};

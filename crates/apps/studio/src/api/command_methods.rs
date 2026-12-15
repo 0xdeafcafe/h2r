@@ -24,7 +24,7 @@ pub(crate) fn is_action(method: &MethodDef) -> bool {
             | m::PACKAGE_LIST | m::PACKAGE_READ | m::PACKAGE_DIFF | m::PACKAGE_STACK | m::EDITS_LIST
             | m::PROBLEMS_LIST | m::WORKSPACE_STATUS | m::NODE_RESOLVE | m::NODE_LINKS | m::NODE_REACH | m::NODE_PEEK | m::NODE_COLUMN | m::LIBRARY_LIST | m::BENCH_LIVE | m::BENCH_TIMELINE | m::CHAIN_GET | m::PATCHES_LIST | m::PATCHES_PICKER | m::PATCHES_RECEIPT | m::STAGE_STATUS
             | m::FORGE_VARIANT_LIST | m::FORGE_VARIANT_READ | m::FORGE_ITEMS | m::FORGE_PALETTE
-            | m::TAG_LIST | m::TAG_FIELDS | m::TAG_FIND | m::TAG_SEARCH | m::TAG_CHOICES | m::TAG_NAMES
+            | m::TAG_LIST | m::TAG_DATA | m::TAG_FIND | m::TAG_SEARCH | m::TAG_CHOICES | m::TAG_NAMES
             | m::TAG_BYTES | m::TAG_ELEMENTS | m::TAG_READ | m::TAG_TREE | m::TAG_REFS
             | m::TAG_KINDS | m::TAG_SUBJECT | m::TAG_CHAIN | m::TAG_RESOURCES | m::TAG_COLOURS | m::FX_READ | m::FONT_LIST | m::FONT_READ
             | m::TAG_CHANGES | m::TAG_OWNERS | m::TAG_CHECKPOINT_LIST

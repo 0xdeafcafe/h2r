@@ -81,7 +81,7 @@ impl super::Studio {
         split_grip(ui, &mut self.outline[1], avail - GRIP);
         let height = ui.content_region_avail()[1].max(4.0 * theme::row_h());
         theme::inset_pane(ui, "##outliner-properties", [0.0, height], || {
-            super::interact::panel(ui, super::interact::Panel::Fields);
+            super::interact::panel(ui, super::interact::Panel::TagData);
             drawer::section(ui, "Properties", None);
             if let Some(view) = app.halo1_view() {
                 self.halo1_inspector(ui, app, view);

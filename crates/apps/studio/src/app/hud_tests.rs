@@ -98,7 +98,7 @@ fn opening_another_map_asks_about_unsaved_edits_and_save_as_writes() {
 /// the field panel's document shows it, one undo puts both back, and a
 /// write outside the widget's record is refused.
 #[test]
-fn field_panel_writes_are_hud_edits() {
+fn tag_data_panel_writes_are_hud_edits() {
     use crate::app::TagWrite;
     let (_t, _, mut app) = open("panel");
     app.dispatch(Action::HudSelect(Some(STRAY)));

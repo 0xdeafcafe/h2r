@@ -214,7 +214,7 @@ const STRIP: f32 = 48.0;
 const STRIP_PX: u32 = 96;
 
 /// The bitmap's images as a strip of thumbnails, each with its index, size
-/// and format (`StripImage::caption`); a pick selects `images[n]` in Fields
+/// and format (`StripImage::caption`); a pick selects `images[n]` in Tag data
 /// and Bytes. Shown for a bitmap of the open map with more than one image.
 /// One thumbnail is decoded a frame, so a bitmap of 59 images never stalls.
 fn strip(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PixelsUi) {

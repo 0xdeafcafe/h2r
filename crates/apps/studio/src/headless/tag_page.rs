@@ -13,7 +13,7 @@ use crate::ui::tags::layout::{Class, GRIP};
 /// The reference windows.
 const SIZES: [[f32; 2]; 3] = [[900.0, 640.0], [1280.0, 800.0], [1920.0, 1080.0]];
 
-/// The weapon's page in front, as a hop from Here.
+/// The weapon's page in front on its Tag data tab, as a hop from Here.
 fn open_weapon(h: &mut Headless, app: &mut App) {
     // The page alone at the reference width: World beside off.
     app.frame.world_beside = Some(false);
@@ -21,7 +21,7 @@ fn open_weapon(h: &mut Headless, app: &mut App) {
     app.frame.chain.restore(None);
     app.frame.chain.hop(crate::app::frame::Link {
         address: crate::app::graph::Address::tag(&key),
-        lens: "primary".into(),
+        lens: "data".into(),
         selection: None,
         scope: crate::app::frame::Scope::Everywhere,
     });
@@ -116,16 +116,15 @@ fn the_tag_page_lays_out_at_each_reference_window() {
         assert_eq!(view.path_bar, place, "{size:?}: the path bar names the top row's place");
         assert!(h.studio.tags.panel.selected.is_none(), "{size:?}: nothing is selected until the author picks");
 
-        // One left edge: the head's first tab and the path bar's first
-        // crumb put their text on it (each control's hover fill hangs left
-        // of it by its own padding).
-        let tab = h.scene.find("###lens-0").map(|(r, _)| r);
+        // One left edge: the first tab's words and the path bar's first
+        // crumb stand on it (a tab's hit area reaches half its 20 pt gap
+        // left of its words, a crumb's hover fill its own padding).
+        let tab = h.scene.find("##tag-tab-weapon").map(|(r, _)| r);
         let crumb = h.scene.find("###tag-path-0").map(|(r, _)| r);
         if let (Ok(tab), Ok(crumb)) = (tab, crumb) {
-            let comfortable = crate::theme::Density::Comfortable.space().bar_control_pad;
             let compact = crate::theme::Density::Compact.space().bar_control_pad;
             assert!(
-                ((tab[0] + comfortable) - (crumb[0] + compact)).abs() < 0.5,
+                ((tab[0] + 10.0) - (crumb[0] + compact)).abs() < 0.5,
                 "{size:?}: the tabs and the crumbs share one edge: {tab:?} {crumb:?}"
             );
         }

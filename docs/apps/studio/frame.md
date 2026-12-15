@@ -401,7 +401,7 @@ The viewport's share follows what is in front of the Bench
 | Class | In front | Here | Bench |
 |---|---|---|---|
 | World | Here, a placement, the level's scenario or structure, a brush, a cinematic | 75 % | 25 %, at least 360 pt |
-| Form | a tag with no editor of its own, a string table, the Fields, Bytes, Live and Patches lens of any tag | 50 % | 50 % |
+| Form | a tag with no editor of its own, a string table, the Tag data, Bytes, Live and Changes lens of any tag | 50 % | 50 % |
 | Editor | the primary lens of a bitmap, material, model, sound, animation, HUD or screen; a package, the game | 20 %, hidden under 260 pt | 80 % |
 
 The backtick key and `chain.layout {here}` set the share for the class in
@@ -825,10 +825,10 @@ answers `preview` and `scope` per tag tab, and `shell.open {tag, preview}`
 opens a tag in the preview tab ([agent-api.md](agent-api/agent-api.md)).
 
 Every open that puts a tag in front (a Browser row, Go to, `shell.open`,
-**Open as fields**) brings the Bench to it as a tab click does
+**Open as Tag data**) brings the Bench to it as a tab click does
 (`App::bench_follows`): the selected tab, the header and the work area
 name one document. A link already on the tag (one a row or reference
-hopped to) is kept; Open as fields sets its lens to Fields, whatever lens
+hopped to) is kept; Open as Tag data sets its tab to Tag data, whatever tab
 an earlier visit left.
 
 Raw Halo 1 maps open as read-only references. Their tabs list the source

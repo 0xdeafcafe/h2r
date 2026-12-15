@@ -206,7 +206,7 @@ fn receipt(ui: &Ui, app: &mut App, st: &mut super::TagsUi) {
             if let Some(c) = app.frame.chain.cursor
                 && let Some(link) = app.frame.chain.links.get_mut(c)
             {
-                link.lens = "patches".into();
+                link.lens = "changes".into();
             }
         }
         Some(Act::ExportMap) => app.ask_export(),

@@ -1,5 +1,5 @@
 //! The field panel's row model: one element of a tag as rows a person can
-//! read, with no UI calls. The panel draws these rows and `tag.fields`
+//! read, with no UI calls. The panel draws these rows and `tag.data`
 //! returns them, so the two never disagree (`docs/apps/studio/tag-editing.md`,
 //! "One row model").
 use std::collections::BTreeMap;
@@ -91,7 +91,7 @@ pub enum Sending {
 }
 
 impl Sending {
-    /// The id in `tag.fields`.
+    /// The id in `tag.data`.
     pub fn id(self) -> &'static str {
         match self {
             Self::Sent => "sent",
@@ -431,7 +431,7 @@ pub fn words(name: &str) -> String {
     out
 }
 
-/// The type in words, for tooltips, details and `tag.fields`.
+/// The type in words, for tooltips, details and `tag.data`.
 pub fn type_words(kind: &Kind) -> &'static str {
     match kind {
         Kind::Int { .. } => "Whole number",
@@ -625,7 +625,7 @@ pub fn mark_of(unsaved: bool, edited: bool, unknown: bool) -> Mark {
 }
 
 /// A row's change mark (docs/apps/studio/tag-editing.md, "One row
-/// model"): its 2 pt bar's colour and `tag.fields`' `mark`.
+/// model"): its 2 pt bar's colour and `tag.data`' `mark`.
 pub fn mark(r: &Row) -> Mark {
     let unknown = matches!(r.field.kind, Kind::Enum { .. })
         && r.summary.as_deref().and_then(unnamed_choice).is_some();
@@ -1107,7 +1107,7 @@ impl Row<'_> {
         }
     }
 
-    /// The row as `tag.fields` returns it. A list's `value` is its count.
+    /// The row as `tag.data` returns it. A list's `value` is its count.
     pub fn json(&self, doc: &TagDoc, tag: TagId, at: u32) -> Value {
         let f = self.field;
         let width = f.kind.width();

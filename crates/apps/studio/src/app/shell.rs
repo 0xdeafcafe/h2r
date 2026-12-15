@@ -407,7 +407,7 @@ pub fn tool_for(editor: Editor) -> ToolKind {
     match editor {
         Editor::Scenario => ToolKind::Scenario,
         Editor::Textures => ToolKind::Textures,
-        Editor::FieldPanel
+        Editor::TagDataPanel
         | Editor::Modeling
         | Editor::Audition
         | Editor::Hud
@@ -616,14 +616,14 @@ impl App {
 
     fn tag_editor(&self, id: TagId) -> Editor {
         if self.fields_only.contains(&id) {
-            return Editor::FieldPanel;
+            return Editor::TagDataPanel;
         }
         self.tags
             .tag(id)
-            .map_or(Editor::FieldPanel, |t| kinds::kind(t.group).editor)
+            .map_or(Editor::TagDataPanel, |t| kinds::kind(t.group).editor)
     }
 
-    /// The tag's tab is open as fields ([`super::Action::OpenFields`]): the
+    /// The tag's tab is open as Tag data ([`super::Action::OpenFields`]): the
     /// field panel shows it, and its group's own editor (the sound editor,
     /// the animation window, the Textures canvas) stays away.
     pub fn as_fields(&self, id: TagId) -> bool {
@@ -1668,7 +1668,10 @@ impl App {
         }
         if let Doc::Tag(id) = doc {
             v["editor"] = json!(self.tag_editor(id).id());
-            v["fields"] = json!(self.as_fields(id));
+            // The tab it opens on: Tag data when it was opened as Tag data,
+            // else its kind tab (`frame::default_tab`).
+            let kind = self.tags.tag(id).and_then(|t| super::frame::kind_tab(t.group));
+            v["tab"] = json!(if self.as_fields(id) { "data" } else { kind.map_or("data", |k| k.id) });
             v["id"] = json!(format!("{:#010x}", id.0));
             v["map"] = json!(tab.map);
             v["preview"] = json!(tab.preview);
@@ -1688,7 +1691,7 @@ mod front_tests {
 
     /// A tag opened with its map (`Action::OpenFields`) opens that map for it:
     /// the map's tab, new on the strip, leaves the tag's tab in front and
-    /// open as fields (the pick used to end on the scenario).
+    /// open as Tag data (the pick used to end on the scenario).
     #[test]
     fn a_map_opened_for_a_tag_leaves_the_tags_tab_in_front() {
         let t = Temp::new("edit-only-in-map");

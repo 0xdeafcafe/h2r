@@ -1,6 +1,6 @@
 //! The Bytes lens (docs/apps/studio/bytes-lens.md): a tag's bytes as a
 //! structured hex editor. The field tree on the left and the hex grid in
-//! the middle share one selection with the Fields lens; every byte is
+//! the middle share one selection with the Tag data tab; every byte is
 //! tinted by the kind of field it belongs to; the inspector on the right
 //! reads the cursor as typed values and writes them back. Edits go
 //! through the tag editor's own command (`app::byte_map::write`), so
@@ -59,9 +59,9 @@ pub struct BytesView {
     node: Option<usize>,
     /// Open tree nodes.
     open: HashSet<usize>,
-    /// The Fields selection last followed (or set from here).
+    /// The Tag data selection last followed (or set from here).
     synced: Option<(TagId, u32)>,
-    /// A tree node to hand to the Fields lens next frame.
+    /// A tree node to hand to the Tag data tab next frame.
     to_fields: Option<usize>,
     scroll_grid: bool,
     scroll_tree: bool,
@@ -84,7 +84,7 @@ pub struct BytesView {
     note: Option<String>,
     /// The field tree's width as its splitter left it (0: not dragged).
     tree_w: f32,
-    /// The side pane shown where only one fits: 0 Fields, 1 Inspector.
+    /// The side pane shown where only one fits: 0 Structure, 1 Inspector.
     side: usize,
     /// Bytes on a grid row this frame: 16, or 8 where 16 do not fit.
     cols: u32,
@@ -161,7 +161,7 @@ impl BytesView {
         }
     }
 
-    /// Follow the Fields lens's selected row, and hand it the node picked
+    /// Follow the Tag data tab's selected row, and hand it the node picked
     /// here.
     pub fn sync(&mut self, doc: &TagDoc, id: TagId, panel: &mut PanelState) {
         self.rebuild(doc, id);
@@ -210,7 +210,7 @@ impl BytesView {
         self.scroll_tree = true;
     }
 
-    /// Select node `i` in the tree and the grid, and in Fields next frame.
+    /// Select node `i` in the tree and the grid, and in Tag data next frame.
     fn pick_node(&mut self, i: usize) {
         self.reveal(i);
         self.scroll_tree = false;
@@ -253,7 +253,7 @@ impl BytesView {
     }
 
     /// Select the field, element or data bytes a path names (`path#data`
-    /// for a data reference's bytes), in the tree, the grid and Fields.
+    /// for a data reference's bytes), in the tree, the grid and Tag data.
     /// Whether the path names a node whose bytes are in the tag.
     pub fn select_path(&mut self, path: &FieldPath) -> bool {
         match self.map.by_field_path(path) {
@@ -271,7 +271,7 @@ impl BytesView {
         self.node.or_else(|| self.map.leaf_at(self.map.base + self.cursor))
     }
 
-    /// The selection as a [`FieldAddr`], for Fields, Changes and Back.
+    /// The selection as a [`FieldAddr`], for Tag data, Changes and Back.
     pub fn selected_addr(&self, doc: &TagDoc) -> Option<FieldAddr> {
         let tag = self.map.tag?;
         self.map.addr(self.current()?, byte_map::region_of(doc, tag))
@@ -300,7 +300,7 @@ impl BytesView {
     }
 }
 
-/// Make node `i` the Fields lens's selected row and open its lists there.
+/// Make node `i` the Tag data tab's selected row and open its lists there.
 /// The `(tag, address)` it selected.
 fn select_in_fields(map: &ByteMap, doc: &TagDoc, id: TagId, i: usize, panel: &mut PanelState) -> Option<(TagId, u32)> {
     let mut k = i;
@@ -464,7 +464,7 @@ fn offset_digits(size: u32) -> u32 {
 enum Panes {
     /// The field tree, the grid and the inspector side by side.
     Three { tree: f32, grid: f32, side: f32 },
-    /// The grid beside one side pane, Fields or Inspector.
+    /// The grid beside one side pane, Structure or Inspector.
     Two { grid: f32, side: f32 },
     /// The grid over one side pane.
     Stacked,
@@ -543,11 +543,11 @@ fn head_title(ui: &Ui, fonts: &Fonts, r: [f32; 4], title: &str) {
     ui.get_window_draw_list().add_text([r[0] + 10.0, y], theme::DIM, title);
 }
 
-/// The side pane's switch where only one side pane fits: Fields or
+/// The side pane's switch where only one side pane fits: Structure or
 /// Inspector.
 fn side_switch(ui: &Ui, v: &mut BytesView, r: [f32; 4]) {
     ui.set_cursor_screen_pos([r[0] + 6.0, r[1] + ((r[3] - r[1] - theme::control_h()) * 0.5).round()]);
-    if let Some(i) = controls::segmented(ui, &["Fields", "Inspector"], "bytes-side", v.side) {
+    if let Some(i) = controls::segmented(ui, &["Structure", "Inspector"], "bytes-side", v.side) {
         v.side = i;
     }
 }
@@ -635,7 +635,7 @@ pub fn draw(
     match panes {
         Panes::Three { tree: tw, grid: gw, side } => {
             pane(ui, "tree", [tw, body], inset, WindowFlags::empty(), |part| match part {
-                Part::Head(r) => head_title(ui, fonts, r, "Fields"),
+                Part::Head(r) => head_title(ui, fonts, r, "Structure"),
                 Part::Body => tree(ui, doc, v, id, fonts),
             });
             ui.same_line_with_spacing(0.0, 0.0);
@@ -1669,7 +1669,7 @@ fn inspector(
             if !value.is_empty() {
                 copy = row.action_off("Copy value", "bytes-copy-value", None);
             }
-            show = row.action_off("Show in Fields", "bytes-select-field", None);
+            show = row.action_off("Show in Tag data", "bytes-select-field", None);
             if let Some(t) = n.target
                 && v.map.in_tag(t)
             {
@@ -2056,15 +2056,15 @@ mod tests {
         v.sync(doc, id, &mut panel);
         let s = panel.selected.clone().unwrap();
         assert_eq!((s.address, s.prefix.as_str()), (crate::app::tag_tests::PARTS + 0xc + 8, "parts[1]."));
-        // And the other way: a Fields pick moves the cursor.
+        // And the other way: a Tag data pick moves the cursor.
         panel.selected = Some(Selected { address: crate::app::tag_tests::WEAP + 6, prefix: String::new(), ..s.clone() });
         v.sync(doc, id, &mut panel);
         assert_eq!(v.selection(), (6, 7));
         assert_eq!(v.node, v.map.by_path("mode"));
     }
 
-    /// One selection: a Fields row selects its bytes, a path picked here
-    /// (by its FieldAddr path) selects the Fields row, and back.
+    /// One selection: a Tag data row selects its bytes, a path picked here
+    /// (by its FieldAddr path) selects the Tag data row, and back.
     #[test]
     fn a_fields_selection_is_the_bytes_range_and_back() {
         let (app, _t) = test_app("bytes-view-addr");
@@ -2080,7 +2080,7 @@ mod tests {
         let addr = v.selected_addr(doc).unwrap();
         assert_eq!((addr.path.as_str(), addr.at, addr.len), ("parts[1].value", s.address, 4));
         assert_eq!(v.selection(), (addr.at - v.map.base, addr.at - v.map.base + 3));
-        // A Fields pick of another row moves the range and the address.
+        // A Tag data pick of another row moves the range and the address.
         panel.selected = Some(Selected { address: crate::app::tag_tests::WEAP + 6, path: "mode".into(), prefix: String::new(), ..s });
         v.sync(doc, id, &mut panel);
         assert_eq!(v.selected_addr(doc).unwrap().path.as_str(), "mode");
@@ -2107,7 +2107,7 @@ mod tests {
         let data = v.current().unwrap();
         assert_eq!(v.map.nodes[data].kind, NodeKind::Payload);
         assert_eq!(v.selected_addr(doc).unwrap().path.as_str(), "blob#data");
-        // Fields selects the data field itself.
+        // Tag data selects the data field itself.
         v.sync(doc, id, &mut panel);
         assert_eq!(panel.selected.as_ref().map(|s| s.path.as_str()), Some("blob"));
         assert!(v.select_path(&FieldPath::new("blob")));

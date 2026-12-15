@@ -1,5 +1,5 @@
 //! A field's range over the agent API (docs/apps/studio/tag-editing.md,
-//! "Ranges"): `tag.fields` gives it and flags a value outside, `tag.set`
+//! "Ranges"): `tag.data` gives it and flags a value outside, `tag.set`
 //! refuses a value outside with the range unless `force`, on the invented
 //! weapon of `app/tag_tests.rs` (speed 2.5; the kit's part has value 7).
 use super::*;
@@ -37,7 +37,7 @@ fn row(api: &mut Api, app: &mut App, weap: &str, path: &str) -> Value {
         Some(a) => json!({"tag": weap, "path": a}),
         None => json!({"tag": weap}),
     };
-    let rows = call(api, app, m::TAG_FIELDS, p);
+    let rows = call(api, app, m::TAG_DATA, p);
     let want = path.to_string();
     rows["fields"]
         .as_array()
@@ -48,7 +48,7 @@ fn row(api: &mut Api, app: &mut App, weap: &str, path: &str) -> Value {
         .unwrap_or_else(|| panic!("no row {path}: {rows}"))
 }
 
-/// `tag.fields` names the range, and a disc value outside it is flagged,
+/// `tag.data` names the range, and a disc value outside it is flagged,
 /// not clamped.
 #[test]
 fn tag_fields_gives_the_range_and_flags_a_value_outside_it() {

@@ -11,7 +11,7 @@ second view of the same document as the field panel
 ([tag-editing.md](tag-editing.md)), never a second document. The one rule
 that must hold: every byte a rich editor changes goes through `TagDoc` or
 the Scenario session as an ordinary edit, so undo, save, packages, the
-Pending tab and `tag.fields` see it exactly as if the fields had been
+Pending tab and `tag.data` see it exactly as if the fields had been
 typed, and anything the editor cannot write it refuses by name.
 
 The editor is Dear ImGui (`dear_imgui_rs`) on wgpu, native Rust
@@ -29,7 +29,7 @@ as `registry::Field::view`). A view is one of two shapes:
 | Shape | Attached by | Shown as | Examples |
 |---|---|---|---|
 | Field view | a `view=<word>` attribute on the field's definition line (below) | the row's own widget; a button on the row opens a dialog for the full editor | colour, function curve, mouth curve |
-| Tag view | the tag's group | a tab beside **Fields** in the tag's panel, and a window of its own from **Open alone** | Shader, Sound, Scripts, Recordings, Model ([model-tab.md](model-tab.md)) |
+| Tag view | the tag's group | a tab beside **Tag data** in the tag's panel, and a window of its own from **Open alone** | Shader, Sound, Scripts, Recordings, Model ([model-tab.md](model-tab.md)) |
 
 `view=` joins the definition attributes of tag-editing.md's slice T4
 (`label`, `unit`, `axes`, `title`, `applies`). Its word list is closed and
@@ -37,17 +37,17 @@ the parser refuses any other word: `rgb`, `argb`, `rgb8`, `argb8`,
 `xrgb8`, `hdr_rgb`, `function`. Each line carries its evidence as a name
 does ([tag-definitions.md](../../formats/tags/tag-definitions.md)).
 
-`tag.fields` rows carry the field's word in `view` (null for a field with
+`tag.data` rows carry the field's word in `view` (null for a field with
 none), and `tag.view` gives `tabs` and `tab` and takes `tab`. The parser
 refuses a word outside the list, and a word on a type it does not fit:
 `rgb` and `hdr_rgb` need `f32[3]`, `argb` `f32[4]`, the three packed forms
 a `u32`, `function` a `data` reference.
 
 A tag view is one line in `fields::rich::TAG_VIEWS` (`id`, `label`,
-`groups`, `draw`). A tag whose group has a view shows **Fields** and the
+`groups`, `draw`). A tag whose group has a view shows **Tag data** and the
 view's tab as a row of buttons over the panel (`rich::tab_bar`, in
 `ui/tags.rs`); the chosen tab is `fields::Settings::tab`, not saved, and a
-tab the selected tag's group lacks shows **Fields**. A group with no view
+tab the selected tag's group lacks shows **Tag data**. A group with no view
 has no bar. The Model tab's row draws nothing: `ui/tags.rs` calls
 `fields::model_view::draw` with the app mutable, as the tab reads and
 caches the model while it draws.
@@ -71,7 +71,7 @@ through `TagDoc`; a data reference there changes length through
 `Session::resize_data` (below).
 
 A row that has a field view keeps its plain form: **Show as fields** on
-the dialog and `tag.fields` always give the underlying values. A tag view
+the dialog and `tag.data` always give the underlying values. A tag view
 that cannot model a tag (a layout it does not recognise, a refused
 decode) shows the reason and a **Show fields** button; it never draws a
 partial picture as if it were whole.
@@ -289,7 +289,7 @@ preview, then the parameters in four folding sections.
   (`shad.txt` names the view); the swatch opens the colour dialog of
   "Colours".
 - **Vectors**: the vertex constants, each four numbers, with **Edit in
-  Fields**, which shows the field in the Fields tab. The tab does not edit
+  Tag data**, which shows the field in the Tag data tab. The tab does not edit
   them itself.
 - **Animation** has one row per animated
   property with its input (an object function or game time and its
@@ -1222,7 +1222,7 @@ list and a detail on the data-view kit: **Content** > **Text**
 
 ### Effects, particles, decals and sky
 
-Six tag views, one per group, each a tab beside **Fields**
+Six tag views, one per group, each a tab beside **Tag data**
 (`fields::fx`, `fields::fx::look`). The model is `app::fx`: each group
 read from the document by offset with its edits (a flattened property
 struct repeats its leaf names, so the readers go by the definitions'
@@ -1323,7 +1323,7 @@ already a namespace there (player models and looks), so poses use `anim.*`.
 
 | Method | Params | Result |
 |---|---|---|
-| `tag.fields` (extended) | as tag-editing.md | a row with a field view gains `view` (its word); a colour row gains `colour: {form, by, hex, rgba, intensity?}`; a function row gains `function: {type, ranged, range, length}` |
+| `tag.data` (extended) | as tag-editing.md | a row with a field view gains `view` (its word); a colour row gains `colour: {form, by, hex, rgba, intensity?}`; a function row gains `function: {type, ranged, range, length}` |
 | `tag.set` (extended) | a colour row's `value` may be `"#aarrggbb"`, `"#rrggbb"` or `{rgba, intensity?}` | as built |
 | `tag.colours` | `{tag}` | every colour row of the tag, every list walked as `tag.find` walks: `{colours: [{path, label, form, by, hex, rgba, intensity?}], truncated}` |
 | `function.read` | `{tag, path}` | `{type, ranged, sub_types, range, length, sets: [...], editable, read_only}` |
@@ -1381,8 +1381,8 @@ uses the built `render.dump`, `render.reload` and `render.overrides`.
   the scenario session, apart from what it is showing (the selected
   permutation, the preview clock, the scroll). Closing and reopening a
   view loses nothing.
-- Fields stay true. Any tag a rich view shows can be opened as fields,
-  and `tag.fields` never differs from what a view wrote.
+- Fields stay true. Any tag a rich view shows can be opened as Tag data,
+  and `tag.data` never differs from what a view wrote.
 - A preview is the game's picture or nothing. Shader previews draw only
   through `native_render`, and an effect's or particle's **Rendered**
   stage through its particle draw, with what Studio supplies named under
@@ -1423,7 +1423,7 @@ the first one whose needs are met.
 
 | # | Slice | Size | Needs | Accepted when |
 |---|---|---|---|---|
-| X1 (built) | **The seam**: `fields::rich`, the `view=` attribute and its parser, tag-view tabs, `view` on `tag.fields` rows | S | T2, T4 | an invented group with one `view=` word of each kind lists them; an unknown word fails the `defs` suite |
+| X1 (built) | **The seam**: `fields::rich`, the `view=` attribute and its parser, tag-view tabs, `view` on `tag.data` rows | S | T2, T4 | an invented group with one `view=` word of each kind lists them; an unknown word fails the `defs` suite |
 | C1 (built) | **Colour picker**: the five forms, the dialog, recent and saved colours, hex in `tag.set`, `tag.colours` | M | X1, T6 | headless: pick a colour through the dialog on an invented tag of each form; the bytes equal the picked value after quantisation; a drag is one undo step |
 | C2 (built for `obje`, `deca`, `lens`, `sky `, `spas`, `hmt ` and other colour-bearing groups) | **Colour forms for a group** (repeatable): `view=` on a group's colour fields with evidence | S each | X1 | the group's colour rows in `tag.colours` rise; each line cites its source |
 | A1 | **Sound audition**: decode, the host output, waveform, play and scrub, `sound.read`, `sound.play` | M | X1 | an invented ADPCM sound plays through the headless sink to its sample count; a WMA sound without the executable is refused by name |

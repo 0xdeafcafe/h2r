@@ -9,7 +9,7 @@
 //! a type change, which rebuilds the blob at the new type's length with
 //! its defaults (`Function::with_kind`) and resizes the data
 //! (`TagAction::ResizeData`); either way it is one undo step, and save
-//! and `tag.fields` see it as an ordinary edit.
+//! and `tag.data` see it as an ordinary edit.
 //!
 //! The plot is `Function::evaluate` itself (the engine's evaluator,
 //! ported), sampled over the input's `[0, 1]`; the agent API's
@@ -115,7 +115,7 @@ pub(super) fn not_a_function(doc: &TagDoc, tag: TagId, n: u32, start: u32) -> St
     }
 }
 
-/// The `function` key of a `tag.fields` row: `{type, ranged, range,
+/// The `function` key of a `tag.data` row: `{type, ranged, range,
 /// length}`, or null when the data is not a function blob.
 pub fn row_json(doc: &TagDoc, tag: TagId, address: u32) -> Value {
     match function(doc, tag, address) {

@@ -553,7 +553,7 @@ impl App {
             None => true,
             Some(link) => match &link.address {
                 Address::Tag { key, .. } => {
-                    key.group.0 == *b"scnr" && !frame::TAG_LENSES.contains(&link.lens.as_str())
+                    key.group.0 == *b"scnr" && !frame::TAG_TABS.contains(&link.lens.as_str())
                 }
                 Address::Other { kind, .. } => kind == "place",
                 _ => false,

@@ -11,13 +11,13 @@ use crate::ui::tags::search::GUTTER;
 /// The reference windows.
 const SIZES: [[f32; 2]; 3] = [[900.0, 640.0], [1280.0, 800.0], [1920.0, 1080.0]];
 
-/// The weapon's page in front, as a hop from Here.
+/// The weapon's page in front on its Tag data tab, as a hop from Here.
 fn open_weapon(h: &mut Headless, app: &mut App) {
     let key = ::tags::repo::TagKey::new(map::FourCC(*b"weap"), "objects\\test\\blaster");
     app.frame.chain.restore(None);
     app.frame.chain.hop(crate::app::frame::Link {
         address: crate::app::graph::Address::tag(&key),
-        lens: "primary".into(),
+        lens: "data".into(),
         selection: None,
         scope: crate::app::frame::Scope::Everywhere,
     });

@@ -777,7 +777,7 @@ pub fn draw(
             }
         });
         drop(dense);
-        ui.text_disabled("Up/Down move \u{b7} Enter opens \u{b7} Alt+Enter opens Fields");
+        ui.text_disabled("Up/Down move \u{b7} Enter opens \u{b7} Alt+Enter opens Tag data");
         if ui.is_window_focused() && ui.is_key_pressed(Key::Enter) {
             open_tag = open_tag.or_else(|| selected.cloned()).or_else(|| tags.first().map(|t| t.address.clone()));
         }
@@ -910,9 +910,9 @@ pub fn draw(
         }
     }
     ui.text_disabled(if app.session.is_open() {
-        "Click a tag to open it \u{b7} Alt-click for Fields \u{b7} drag one onto the Scenario tab to use it"
+        "Click a tag to open it \u{b7} Alt-click for Tag data \u{b7} drag one onto the Scenario tab to use it"
     } else {
-        "Click a tag to open it \u{b7} Alt-click for Fields"
+        "Click a tag to open it \u{b7} Alt-click for Tag data"
     });
     if ui.is_window_focused() && !ui.io().want_text_input() && ui.is_key_pressed(Key::Enter) {
         open_tag = open_tag.or_else(|| st.selected.clone());
@@ -977,7 +977,7 @@ fn keyboard_peek(ui: &Ui, raw: &str) {
 }
 
 pub(super) fn open_fields(app: &mut App, address: &str, map: Option<&str>) {
-    open_lens(app, address, map, "fields");
+    open_lens(app, address, map, "data");
 }
 
 /// The tag in its own editor (the bench's primary lens), which is the field
@@ -991,7 +991,7 @@ pub(super) fn open_editor(app: &mut App, address: &str, map: Option<&str>) {
 /// beside already, so picking its tag shows its fields.
 pub(super) fn editor_lens(address: &Address) -> &'static str {
     match address {
-        Address::Tag { key, .. } if key.group.0 == *b"scnr" => "fields",
+        Address::Tag { key, .. } if key.group.0 == *b"scnr" => "data",
         _ => "primary",
     }
 }
@@ -1140,6 +1140,6 @@ mod tests {
     fn a_tag_list_opens_the_editor_except_on_the_scenario() {
         let lens = |a: &str| editor_lens(&Address::parse(a).unwrap());
         assert_eq!(lens("tag:bitm:a\\b"), "primary");
-        assert_eq!(lens("tag:scnr:a\\b"), "fields");
+        assert_eq!(lens("tag:scnr:a\\b"), "data");
     }
 }

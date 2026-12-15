@@ -915,7 +915,7 @@ pub const ANIM_PREVIEW: f32 = 0.12;
 
 /// How tight a surface is. Comfortable is the default: chrome, lists,
 /// panels, popups, dialogs, settings. Compact is for data only: the field
-/// sheet (Fields, Bytes, Live and Patches lenses), tables, the outliner and
+/// sheet (Tag data, Bytes, Live and Changes lenses), tables, the outliner and
 /// tag trees, the hex and terminal views, the Problems list. Compact is the
 /// same look at another size, not a second look.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -5286,6 +5286,11 @@ mod icon_glyph_tests {
             "\u{2318}F finds a field", "\u{2325}\u{21e7}\u{2303}\u{21a9}\u{232b}\u{23ce}",
         ] {
             assert!(missing_glyphs(label).is_empty(), "{label}: {:?}", missing_glyphs(label));
+        }
+        // Every key the tag page writes (`ui::tags::keys`), on its words.
+        for key in crate::ui::tags::keys::TAG_PAGE {
+            let tip = crate::ui::tags::keys::tip(key.words, key.id);
+            assert!(missing_glyphs(&tip).is_empty(), "{tip}: {:?}", missing_glyphs(&tip));
         }
     }
 }

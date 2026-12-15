@@ -181,7 +181,7 @@ on one grid (`ui/controls/sheet.rs`, drawn by `fields::Cx::label` and
 
 | Part | Rule |
 |---|---|
-| Change bar | 2 pt in the gutter left of the grid's edge, the row's full height: amber for Unsaved (the draft differs from Saved), accent for Edited (a package changes it), amber for a choice value nothing names; none otherwise. `tag.fields` answers the same `mark` |
+| Change bar | 2 pt in the gutter left of the grid's edge, the row's full height: amber for Unsaved (the draft differs from Saved), accent for Edited (a package changes it), amber for a choice value nothing names; none otherwise. `tag.data` answers the same `mark` |
 | Label | The section's column, only as wide as its widest label needs with its `?` (`Grid::fitted`): at least 96 pt, at most 200 on a page, 180 on a page under 1100 pt, 132 in a side panel (440 pt or narrower). A longer label is cut at its end, whole on hover; never wrapped beside its control |
 | `?` | At the label column's right edge while the row is under the pointer or selected. Hover shows the field's help, storage and range, path, offset and length, its Disc and Saved values and an eye where the preview reads the field; a click pins it |
 | Control | One x for every control, after the label column, and one width rule: every value (a number, a choice, a switches well, a name, a colour, a vector's boxes together, a range) takes the room up to 280 pt (`sheet::VALUE`), so a number is as wide as a choice; a reference, a curve or data the room up to 560 (`sheet::WIDE`). No control runs the page's width. A row with less than 96 pt beside its label puts its control under the label, and a side panel always puts a wide one there; the label then wraps |
@@ -200,55 +200,72 @@ the pointer. A value that cannot change draws read only
 ### The tag document grid
 
 Every part of a tag document stands on one grid (`ui/tags/grid.rs`, its
-constants public for a tab's own content to fit to): one left edge, one
-row height, one gap scale, the Sheet row's label and value rules, and
-the aside's one width.
+constants public for a tab's own content to fit to): six docked bands,
+one left edge, one row height, one gap scale, the Sheet row's label and
+value rules, and the aside's one width.
 
 ```text
-EDGE (the document's content x: `grid::INSET`, 8 pt, in from the window for the head and the body alike)
-│
-│◆ sound_name  snd! › sounddialog…sound_name ⎘   [chip · Save · Live] ‹ › Tag actions  Ask   head, 34
-│Fields  Wave  Bytes                                        [Search fields][Filter]   view row, 34
-│Sound › Flags                                                                         ⎘   path bar, 28
-├─ outline 200 ─┬8┬───────────────── form ─────────────────────┬8┬─── aside 320 ───┐   one top edge
-│Outline      ⋯ │ │▌Label ..... ? │ value ≤ 280 │ unit │     ⋯ │ │Preview ──────── ⟩│
-│▾ Weapon    61 │ │▌Label ..... ? │ value ≤ 280 │      │     ⋯ │ │ well, Links      │
-│  › Parts    2 │ │                                            │ │                  │
-└───────────────┴─┴────────────────────────────────────────────┴─┴──────────────────┘
- rows 22 (compact), gaps 8 in a row, 2 between rows, 8 above a section
+ EDGE 12                                                              EDGE 12
+A│▣ sound_name  snd!  (● Local scratch · lockout only ▾)  3 unsaved   ‹ › │ Ask  Tag actions ▾  Save│ HEAD_H 56
+ │  sound › weapons › … › sound_name ⎘                                                            │
+B│Wave   Tag data   Bytes   Live ●   Changes ● 3                     [Overview|VR poses]        ⟩│ TABS_H 32
+C│(the tab's tools: Find a field, filters)                                                       │ TOOLBAR_H 34
+D│Sound › Flags                                                                                 ⎘│ PATH_BAR_H 28
+E├─ outline 200 ─┬1┬──────────────── form ──────────────────┬1┬──── aside 320 ────┐  one top edge
+ │Outline      ⋯ │ │▌Label ..... ? │ value ≤ 280 │ unit │ ⋯ │ │Preview ────────── ⟩│
+ │▾ Sound     13 │ │▌Label ..... ? │ value ≤ 280 │      │ ⋯ │ │ well, Links        │
+F│Flags · 2 selected       ! 1 problem       ● Live edits   Halo 2 · 4.2 KB · 3 maps                │ STATUS_H 24
 ```
 
 Folded, the aside is a rail 28 wide (`layout::RAIL`) at the right edge,
 a grip from the form, which takes the rest:
 
 ```text
-├─ outline 200 ─┬8┬──────────────────────── form ──────────────────────────────┬8┬28┐
-│Outline      ⋯ │ │▌Label ..... ? │ value ≤ 280 │ unit │                     ⋯ │ │ ⟨│  unfold
-│▾ Weapon    61 │ │▌Label ..... ? │ value ≤ 280 │      │                     ⋯ │ │ ◉│  preview (a sound: its player)
-│               │ │                                                          │ │ ⋔│  Links
-│               │ │                                                          │ │ ≡│  History
-└───────────────┴─┴──────────────────────────────────────────────────────────┴─┴──┘
+├─ outline 200 ─┬1┬──────────────────────── form ──────────────────────────┬1┬28┐
+│Outline      ⋯ │ │▌Label ..... ? │ value ≤ 280 │ unit │                 ⋯ │ │ ⟨│  unfold
+│▾ Weapon    61 │ │▌Label ..... ? │ value ≤ 280 │      │                 ⋯ │ │ ◉│  preview (a sound: its player)
+│               │ │                                                      │ │ ⋔│  Links
+│               │ │                                                      │ │ ≡│  History
+└───────────────┴─┴──────────────────────────────────────────────────────┴─┴──┘
 ```
 
-| Part | Rule |
+| Measure | Value | Name |
+|---|---|---|
+| The edge, left and right | 12 | `grid::EDGE` |
+| Head, one row of commands | 56 (+34 for a second row under 560 wide) | `HEAD_H`, `HEAD_ROW2_H`, `HEAD_TWO_ROWS_UNDER` |
+| Tabs | 32 | `TABS_H` |
+| Toolbar | 34 | `TOOLBAR_H` |
+| Path bar | 28 | `PATH_BAR_H` |
+| Status bar | 24 | `STATUS_H` |
+| A grip between panes | a 1 pt line, a 7 pt target | `GRIP`, `GRIP_HIT` |
+| Gaps | 8 in a row, 2 between rows, 12 between section cards | `GAP`, `ROW_GAP`, `SECTION_GAP` |
+| Aside, folded | 320 (400 wide), rail 28 | `ASIDE`, `RAIL_W` |
+
+| Band | Rule |
 |---|---|
-| Edge | `grid::EDGE`. The head's type mark, the first tab's text, the first crumb's text, the outline's text and the field labels stand on it; hover fills and the tab underline hang into the inset left of it, and a field's change bar takes the gutter (`grid::GUTTER`, 8 pt) |
-| Head | One row, every part on its centre line: the type mark, the title, the group code and the path (cut in its middle, whole on hover) with Copy, then the write chip, Save and how edits reach a game, then Back, Forward, **Tag actions** and Ask. Where the row has under 320 pt for the destination it takes a row of its own from the edge; a dock too narrow for the title beside the commands gives them one too |
-| View row | The lenses from the edge, segmented; the one search at the right (on a narrow page, the drawer's buttons) |
-| Path bar | The selected field's crumbs, or the place of the form's top row (its section, lists and elements) while nothing is selected. The last crumb is plain emphasised text, never a tab's underline |
-| Body | Panes with no inset, a grip of 8 between two, each pane's first row on one top edge. The outline 200 (240 on a wide page) only where a tag has two places to go among its sections and lists; the form; the aside 320 at every width |
-| Aside | Its head on the top edge: its first part's title (**Preview**, **Sound** for a sound), a hairline and the fold `⟩` at the right (`tags::aside_head`). Folded, a rail of `layout::RAIL` 28 (`tags::aside_rail`): `⟨` at its top, then one icon for each part (the preview or a sound's player, Links, History), a section gap under `⟨`; any of them opens it. Alt+Cmd+0 folds and opens it; `tag.view {aside_folded}` sets it. The fold is the user's, kept in the layout's file (`[Studio][Frame]`, `frame::aside_ini`) for every tag |
+| Edge | `grid::EDGE`. The head's kind tile, the first tab's words, the toolbar's first control, the first crumb's text, the outline's text, the field labels and the status bar's first fact stand on it; hover fills hang into the edge left of it, and a field's change bar takes the gutter (`grid::GUTTER`, 8 pt). Every band and pane window takes it as its horizontal padding |
+| A, head | `ui/frame/tag_header.rs`. Left, on the title's centre line: the kind tile (32, corner 8), the title, the kind chip (`snd!`; `· Halo 1` for another game's tag), the scope chip (`● package · reach ▾`, its dot amber while unsaved, green once saved into the package; **Read only** with an eye glyph when nothing can change, the reason on hover) and **3 unsaved**, which opens Changes. Under them, the path cut in its middle (whole on hover) and Copy. Right: Back and Forward (a right-click lists the page's history), a divider, Ask, **Tag actions** and **Save** (64 wide, the primary button while there is something to save). Under 900 wide Ask and Tag actions are icons; under 720 the path drops its middle crumbs and the kind chip drops; under 560 the commands take a second row |
+| B, tabs | `ui/frame/tag_tabs.rs`. Underline tabs from the edge, 20 between them, the selected one's words in text colour over a 2 pt accent line: the kind tab, then **Tag data**, **Bytes**, **Live** and **Changes** (`frame::tag_tabs`). Changes carries an amber dot and the unsaved count; Live a green dot while a game takes edits (blue while one is on its way). At the right: the fold of the side panel, the drawer's buttons on a narrow page, and a kind tab's views as a segmented switch (a weapon's **Overview** and **VR poses**) |
+| C, toolbar | The tab's own tools: on Tag data the one Find a field and its filters |
+| D, path bar | The selected field's crumbs, or the place of the form's top row (its section, lists and elements) while nothing is selected. The last crumb is plain emphasised text, never a tab's underline |
+| E, body | Panes with no inset, a 1 pt grip between two (a 7 pt target), each pane's first row on one top edge. The outline 200 (240 on a wide page) only where a tag has two places to go among its sections and lists; the form; the aside 320 (400 on a wide page) |
+| Aside | Its head on the top edge: its first part's title (**Preview**, **Sound** for a sound), a hairline and the fold `⟩` at the right (`tags::aside_head`). Folded, a rail of `layout::RAIL` 28 (`tags::aside_rail`): `⟨` at its top, then one icon for each part (the preview or a sound's player, Links, History), a section gap under `⟨`; any of them opens it. Alt+Cmd+0, the fold on the tab row and `tag.view {aside_folded}` fold and open it. The fold is the user's, kept in the layout's file (`[Studio][Frame]`, `frame::aside_ini`) for every tag |
+| F, status bar | `ui/tags/status.rs`, `##bench-status`. Left the selection (the field's place, its offset and size), middle the problems' count, right the live state in a word with its sentence on hover (`tag_header::delivery`; a click opens Live), then the format, the size and the maps holding the tag. Under 720 wide the format and the size drop |
 | Rows | `grid::row()`: a control's height at the density drawn, 22 in the field sheet. Sheet rows ([The Sheet row](#the-sheet-row)); section heads are one centre line |
-| Gaps | `grid::GAP` 8 between the parts of a row, `ROW_GAP` 2 between rows, `SECTION_GAP` 8 above a section (the compact density's) |
 
 No hint, count or selection stands anywhere the grid does not put one:
 a count belongs to its section head or outline node, and a row or node
 is selected only when the author selected it.
 
+The page's key words come from one table, `ui/tags/keys.rs`
+(`keys::TAG_PAGE`): each command's tooltip says its keys from there
+(`keys::tip`), so a menu, a button and the help never disagree.
+
 ### The write chip
 
 A page that writes has one write chip in its header, first among its
-commands. It is the only place a view says where an edit goes and
+commands. A tag page says it in its head's scope chip ([The tag document
+grid](#the-tag-document-grid)), with the same dots and words. It is the only place a view says where an edit goes and
 whether it is written: no view draws its own **Saved** or save wording
 beside it.
 
@@ -256,7 +273,6 @@ beside it.
 |---|---|---|
 | `WriteChip::To` with `unsaved > 0` | Amber dot, `package · scope`, **3 unsaved** | Changes not yet written |
 | `WriteChip::To` with `unsaved == 0` | Faint ring, `package · scope` | The document matches its file |
-| `WriteChip::Patched` | Green dot, `package · scope`, **saved p-0001 · 1 map change**; the tooltip says the map's changes stay until it is exported | A tag sheet whose write target holds a patch for the tag (`ui/frame/tag_header.rs`): the last patch written apart from how the open map still differs from its file, which a save to a package never clears. Whether the game has it is the sheet's Live menu beside the chip |
 | `WriteChip::ReadOnly(why)` | Eye glyph, **Read only**; `why` on hover | Nothing here can change. The page turns Save off with the same reason |
 
 `unsaved` comes from comparing the document with its file, never from a
@@ -442,7 +458,7 @@ Every tool and editor page is built from the controls below
 | No row for a value that is not there | A control with no value is not drawn. A section with none shows one quiet line, or waits |
 | A colour is one swatch | A red, green and blue triple is never three rows |
 
-**Exception: the Fields page.** A tag's raw **Fields** view keeps its
+**Exception: the Tag data page.** A tag's raw **Tag data** view keeps its
 dense rows of name and typed value with number boxes, as Guerilla and
 Bonobo lay tags out. Rule 1 covers every other page. Its rows are Sheet
 rows ([The Sheet row](#the-sheet-row)): a label column as wide as the section needs with `?`,
@@ -509,7 +525,7 @@ and the page matches it.
 | A deliberate layout | One mockup a page, kept in the page's doc. No form that scrolls |
 | Polish | Hover and press states on everything, even spacing and alignment, visible feedback while dragging |
 | An empty state | With nothing to edit the page shows what to do, and the one action that starts it |
-| Number boxes | None. Only the raw Fields page has them |
+| Number boxes | None. Only the raw Tag data page has them |
 
 ### Geometry kinds
 

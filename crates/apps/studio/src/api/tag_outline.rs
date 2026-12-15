@@ -70,9 +70,9 @@ pub(super) fn outline(app: &mut App, p: &P) -> Reply {
 pub(super) fn location(app: &App, tag: TagId) -> Value {
     let Some(t) = app.shown_tags().tag(tag) else { return Value::Null };
     let address = Address::tag(&TagKey::new(t.group, &t.name)).to_string();
-    let lens = app.frame.chain.current().map_or("fields", |l| l.lens.as_str());
+    let lens = app.frame.chain.current().map_or("data", |l| l.lens.as_str());
     if app.tag_views.live.address == address {
         return app.tag_views.live.location(lens);
     }
-    app.tag_views.parked(&address).map_or(Value::Null, |v| v.location("fields"))
+    app.tag_views.parked(&address).map_or(Value::Null, |v| v.location("data"))
 }

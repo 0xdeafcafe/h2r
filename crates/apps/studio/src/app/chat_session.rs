@@ -368,7 +368,7 @@ It is undoable and writes nothing to disk. If a field refuses, say why and stop.
         where_ = context.lines(),
         json = json_text(key),
         read = m::TAG_READ,
-        fields = m::TAG_FIELDS,
+        fields = m::TAG_DATA,
         set = m::TAG_SET,
         diff = context.diff(),
         check = m::CHECK_RUN,

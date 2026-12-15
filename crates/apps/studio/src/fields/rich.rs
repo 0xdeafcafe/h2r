@@ -3,9 +3,9 @@
 //!
 //! A rich view is one of two shapes. A **field view** is a `view=<word>`
 //! on a field's definition line ([`tags::defs::FieldView`]); the row keeps
-//! its plain form and `tag.fields` gives the word in its `view` key. A
+//! its plain form and `tag.data` gives the word in its `view` key. A
 //! **tag view** is attached to a tag's group and shows as a tab beside
-//! **Fields** ([`tabs`]); the table is [`TAG_VIEWS`], and each slice that
+//! **Tag data** ([`tabs`]); the table is [`TAG_VIEWS`], and each slice that
 //! adds a view adds one line to it (the Shader tab, `super::shader`).
 //! Nothing here writes: a view reads and writes through `TagDoc` (or the
 //! Scenario session) like the panel does.
@@ -23,7 +23,7 @@ use crate::viewport::Gpu;
 
 /// The id of the plain field panel's tab, and of the tab `tag.view` shows
 /// when none is named.
-pub const FIELDS_TAB: &str = "fields";
+pub const DATA_TAB: &str = "data";
 
 /// What a tag view draws with beside the app: the GPU and the picture
 /// cache for its images, the field panel's state (its colour and pick
@@ -125,12 +125,12 @@ pub struct Tab {
     pub label: &'static str,
 }
 
-/// The tabs of a tag of `group` in `table`: **Fields** first, then each
-/// view of the group in table order. One tab (**Fields**) means no tab bar.
+/// The tabs of a tag of `group` in `table`: **Tag data** first, then each
+/// view of the group in table order. One tab (**Tag data**) means no tab bar.
 pub fn tabs_in(table: &[TagView], group: FourCC) -> Vec<Tab> {
     let mut out = vec![Tab {
-        id: FIELDS_TAB,
-        label: "Fields",
+        id: DATA_TAB,
+        label: "Tag data",
     }];
     out.extend(
         table
@@ -150,13 +150,13 @@ pub fn tabs(group: FourCC) -> Vec<Tab> {
 }
 
 /// The tab shown for a tag of `group` when `want` is asked for: `want`
-/// when the group has it, else **Fields** (a tab chosen for one tag does
+/// when the group has it, else **Tag data** (a tab chosen for one tag does
 /// not follow the selection to a tag that lacks it).
 pub fn tab_in(table: &[TagView], group: FourCC, want: &str) -> &'static str {
     tabs_in(table, group)
         .into_iter()
         .find(|t| t.id == want)
-        .map_or(FIELDS_TAB, |t| t.id)
+        .map_or(DATA_TAB, |t| t.id)
 }
 
 /// [`tab_in`] over [`TAG_VIEWS`].
@@ -171,7 +171,7 @@ pub fn tag_view(group: FourCC, id: &str) -> Option<&'static TagView> {
         .find(|v| v.id == id && v.groups.contains(&group))
 }
 
-/// The `view` key of a `tag.fields` row: the field's `view=` word, or
+/// The `view` key of a `tag.data` row: the field's `view=` word, or
 /// null when it has none.
 pub fn view_json(field: &Field) -> Value {
     field.view.map_or(Value::Null, |v| json!(v.word()))
@@ -193,7 +193,7 @@ pub fn stored_form(view: FieldView) -> &'static str {
 
 /// Draw the tab bar of a tag whose group has tag views, and say which tab
 /// is shown (`shown` as [`tab`] gives it). Returns the tab clicked, if it
-/// is not the shown one. Draws nothing for a group with only **Fields**.
+/// is not the shown one. Draws nothing for a group with only **Tag data**.
 pub fn tab_bar(ui: &Ui, group: FourCC, shown: &str) -> Option<&'static str> {
     let tabs = tabs(group);
     if tabs.len() < 2 {
@@ -201,11 +201,11 @@ pub fn tab_bar(ui: &Ui, group: FourCC, shown: &str) -> Option<&'static str> {
     }
     // One segmented control after its caption: the group's own editor
     // (`Sky editor`, `Model editor`; a shader's is its `Program`) and the
-    // whole form, `All fields`, so no word repeats a lens tab (`Fields`).
+    // whole form, `Tag data`.
     let labels: Vec<String> = tabs
         .iter()
         .map(|t| match t.id {
-            FIELDS_TAB => "All fields".to_owned(),
+            DATA_TAB => "Tag data".to_owned(),
             _ if t.label == "Shader" => "Program".to_owned(),
             _ => format!("{} editor", t.label),
         })
@@ -249,25 +249,25 @@ mod tests {
     fn a_group_with_no_view_has_only_the_fields_tab() {
         let t = tabs_in(&table(), FourCC(*b"weap"));
         assert_eq!(t.len(), 1);
-        assert_eq!(t[0].id, FIELDS_TAB);
+        assert_eq!(t[0].id, DATA_TAB);
         assert_eq!(tabs_in(&[], SOUND).len(), 1);
     }
 
     #[test]
     fn views_follow_fields_in_table_order() {
         let ids: Vec<_> = tabs_in(&table(), SOUND).iter().map(|t| t.id).collect();
-        assert_eq!(ids, ["fields", "sound", "wave"]);
+        assert_eq!(ids, ["data", "sound", "wave"]);
         let ids: Vec<_> = tabs_in(&table(), SHADER).iter().map(|t| t.id).collect();
-        assert_eq!(ids, ["fields", "wave"]);
+        assert_eq!(ids, ["data", "wave"]);
     }
 
     #[test]
     fn a_tab_the_group_lacks_falls_back_to_fields() {
         let t = table();
         assert_eq!(tab_in(&t, SOUND, "sound"), "sound");
-        assert_eq!(tab_in(&t, SHADER, "sound"), FIELDS_TAB);
-        assert_eq!(tab_in(&t, SOUND, "nonsense"), FIELDS_TAB);
-        assert_eq!(tab_in(&t, SOUND, ""), FIELDS_TAB);
+        assert_eq!(tab_in(&t, SHADER, "sound"), DATA_TAB);
+        assert_eq!(tab_in(&t, SOUND, "nonsense"), DATA_TAB);
+        assert_eq!(tab_in(&t, SOUND, ""), DATA_TAB);
     }
 
     fn field(view: Option<FieldView>) -> Field {
@@ -303,7 +303,7 @@ mod tests {
             (*b"ligh", "light"),
         ] {
             let ids: Vec<_> = tabs(FourCC(group)).iter().map(|t| t.id).collect();
-            assert_eq!(ids, [FIELDS_TAB, id]);
+            assert_eq!(ids, [DATA_TAB, id]);
             assert!(tag_view(FourCC(group), id).is_some());
         }
     }

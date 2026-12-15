@@ -168,7 +168,7 @@ fn a_weapon_lists_its_model_sound_and_projectile_by_role() {
         .iter()
         .map(|e| e["id"].as_str().unwrap())
         .collect();
-    assert_eq!(editors, ["field_panel", "modeling", "hud"], "{v}");
+    assert_eq!(editors, ["tag_data_panel", "modeling", "hud"], "{v}");
 }
 
 #[test]

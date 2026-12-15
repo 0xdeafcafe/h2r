@@ -1276,7 +1276,7 @@ fn tag_fields_describe_root_and_nested_registry_fields() {
     app.dispatch(Action::OpenSource(source));
     let mut api = Api::new();
 
-    let root = call(&mut api, &mut app, m::TAG_FIELDS, json!({"tag":"itmc"}));
+    let root = call(&mut api, &mut app, m::TAG_DATA, json!({"tag":"itmc"}));
     let rows = root["fields"].as_array().unwrap();
     let respawn = rows.iter().find(|f| f["name"] == "respawn_time").unwrap();
     assert_eq!(respawn["offset"], 8);
@@ -1308,7 +1308,7 @@ fn tag_fields_describe_root_and_nested_registry_fields() {
     let nested = call(
         &mut api,
         &mut app,
-        m::TAG_FIELDS,
+        m::TAG_DATA,
         json!({"tag":"itmc", "path":"entries[0]"}),
     );
     let weight = &nested["fields"][0];
@@ -1325,14 +1325,14 @@ fn tag_fields_describe_root_and_nested_registry_fields() {
     let via_offset = call(
         &mut api,
         &mut app,
-        m::TAG_FIELDS,
+        m::TAG_DATA,
         json!({"tag":"itmc", "path":"+0x0[0]"}),
     );
     assert_eq!(nested, via_offset);
     assert_eq!(
         code_of(api.call(
             &mut app,
-            m::TAG_FIELDS,
+            m::TAG_DATA,
             json!({"tag":"itmc", "path":"entries[1]"}),
         )),
         code::REFUSED
@@ -1439,7 +1439,7 @@ fn tag_bytes_tile_the_element_and_tag_reset_is_one_undo_step() {
     );
 
     let speed = |api: &mut Api, app: &mut App| {
-        let rows = call(api, app, m::TAG_FIELDS, json!({ "tag": weap }));
+        let rows = call(api, app, m::TAG_DATA, json!({ "tag": weap }));
         rows["fields"][0].clone()
     };
     call(&mut api, &mut app, m::TAG_SET, json!({"tag": weap, "path": "speed", "value": 4.0}));
@@ -1475,7 +1475,7 @@ fn tag_bytes_gives_a_range_with_its_fields_readings_finds_and_changes() {
     let mut api = Api::new();
     let weap = format!("{:#010x}", tag_tests::weap_id().0);
 
-    let all = call(&mut api, &mut app, m::TAG_BYTES, json!({"tag": weap, "offset": 0, "fields": true}));
+    let all = call(&mut api, &mut app, m::TAG_BYTES, json!({"tag": weap, "offset": 0, "structure": true}));
     assert_eq!((all["address"].clone(), all["offset"].clone(), all["size"].clone()), (json!(tag_tests::WEAP), json!(0), json!(0x40)));
     assert_eq!(all["changed"], json!([]));
     let fields = all["fields"].as_array().unwrap();
@@ -1584,15 +1584,27 @@ fn tag_elements_are_titled_and_an_element_opens_alone() {
     // Open alone, as the panel's button does.
     let alone = call(&mut api, &mut app, m::TAG_VIEW, json!({"tag": weap, "path": "parts[1]"}));
     assert_eq!(alone["path"], "parts[1]");
-    // A weapon has Fields and the Model tab (docs/apps/studio/model-tab.md);
-    // another tab is refused by name.
+    // A weapon's page has its kind tab, then Tag data, Bytes, Live and
+    // Changes (docs/apps/studio/tag-editing.md, "Tabs"), and opens on the
+    // kind tab; another tab or view is refused by name.
+    let ids: Vec<&str> = alone["tabs"].as_array().unwrap().iter().map(|t| t["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, ["weapon", "data", "bytes", "live", "changes"]);
+    assert_eq!(alone["tabs"][0]["label"], "Weapon");
+    assert!(alone["tabs"].as_array().unwrap().iter().all(|t| t["mark"].is_null()), "a clean tag, no game: no marks");
+    assert_eq!(alone["default_tab"], "weapon");
+    assert_eq!(alone["state"], "ready");
+    assert!(alone["scope"]["reach"].is_string(), "{}", alone["scope"]);
+    let weapon = call(&mut api, &mut app, m::TAG_VIEW, json!({"tab": "weapon"}));
+    assert_eq!(weapon["tab"], "weapon");
+    assert_eq!(app.tag_fields.tab, "model", "the weapon tab draws the model view");
+    let data = call(&mut api, &mut app, m::TAG_VIEW, json!({"tab": "data"}));
+    assert_eq!(data["tab"], "data");
+    assert_eq!(app.tag_fields.tab, "data");
+    let refused = api.call(&mut app, m::TAG_VIEW, json!({"tab": "sound"})).unwrap_err();
+    assert_eq!(refused.code, code::REFUSED);
+    assert!(refused.message.contains("weapon, data, bytes, live, changes"), "{}", refused.message);
     assert_eq!(
-        alone["tabs"],
-        json!([{"id": "fields", "label": "Fields"}, {"id": "model", "label": "Model"}])
-    );
-    assert_eq!(alone["tab"], "fields");
-    assert_eq!(
-        code_of(api.call(&mut app, m::TAG_VIEW, json!({"tab": "sound"}))),
+        code_of(api.call(&mut app, m::TAG_VIEW, json!({"view": "nope"}))),
         code::REFUSED
     );
     assert_eq!(alone["breadcrumbs"], json!(["weap: objects\\test\\blaster", "Parts 1"]));
@@ -1668,10 +1680,10 @@ fn tag_view_folds_unnamed_fields_and_opens_them_on_request() {
     let gap = &open["rows"][3];
     assert_eq!((gap["label"].as_str(), gap["path"].as_str()), (Some("Value at +0x6"), Some("+0x6")));
     assert_eq!(gap["show_as"], "whole_number");
-    // tag.fields gives every row in the panel's order.
-    let every = call(&mut api, &mut app, m::TAG_FIELDS, json!({ "tag": weap }));
+    // tag.data gives every row in the panel's order.
+    let every = call(&mut api, &mut app, m::TAG_DATA, json!({ "tag": weap }));
     assert_eq!(every["fields"], open["rows"]);
-    let named = call(&mut api, &mut app, m::TAG_FIELDS, json!({ "tag": weap, "unnamed": false }));
+    let named = call(&mut api, &mut app, m::TAG_DATA, json!({ "tag": weap, "unnamed": false }));
     assert_eq!(named["fields"].as_array().unwrap().len(), 3);
 
     let hex = call(

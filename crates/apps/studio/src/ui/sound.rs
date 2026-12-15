@@ -157,7 +157,7 @@ pub fn row_text(row: &SoundRow) -> String {
 }
 
 /// Sound `key` in the shown map, when the shown map holds its data: the
-/// tag the Fields tab and its player read. `None` when no map is open, or
+/// tag the Tag data tab and its player read. `None` when no map is open, or
 /// the shown one does not hold it (the Wave tab then reads it from the
 /// source map that does, [`held`]).
 pub fn shown_id(app: &App, key: &TagKey) -> Option<TagId> {

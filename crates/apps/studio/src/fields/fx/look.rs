@@ -468,7 +468,7 @@ pub fn draw_lens(ui: &Ui, app: &App, tag: TagId, cx: &mut ViewCx<'_, '_>, action
     tag_row(ui, doc, "Bitmap", l.bitmap, actions);
     angle_row(ui, doc, tag, "+0x0", "Falloff angle", l.falloff_angle, cx.panel, actions);
     angle_row(ui, doc, tag, "+0x4", "Cutoff angle", l.cutoff_angle, cx.panel, actions);
-    ui.text_disabled("The cosines at +0x8 and +0xc follow each angle on the disc; Fields writes them.");
+    ui.text_disabled("The cosines at +0x8 and +0xc follow each angle on the disc; Tag data writes them.");
     number_row(ui, doc, tag, "+0x10", "Occlusion radius (wu)", l.occlusion_radius, cx.panel, actions);
     number_row(ui, doc, tag, "+0x18", "Near fade (wu)", l.near_fade, cx.panel, actions);
     number_row(ui, doc, tag, "+0x1c", "Far fade (wu)", l.far_fade, cx.panel, actions);

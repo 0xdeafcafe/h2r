@@ -17,7 +17,7 @@
 //! Every write is a same-length byte write through `TagDoc` with the
 //! field panel's merge key, so a drag is one undo step ([`pick`], then
 //! [`finish`]); `tag.set` takes `"#aarrggbb"` or `{rgba, intensity?}`
-//! ([`from_json`]); `tag.fields` rows carry [`row_json`]; `tag.colours`
+//! ([`from_json`]); `tag.data` rows carry [`row_json`]; `tag.colours`
 //! lists them.
 
 use crate::ui::controls;
@@ -263,7 +263,7 @@ pub fn paste(form: FieldView, text: &str, now: Colour) -> Option<Colour> {
     Some(held(form, Colour::new(rgba, now.intensity)))
 }
 
-/// The `colour` key of a `tag.fields` row: `{form, by, hex, rgba,
+/// The `colour` key of a `tag.data` row: `{form, by, hex, rgba,
 /// intensity?}`.
 pub fn colour_json(form: FieldView, by: &str, c: Colour) -> Value {
     let mut out = json!({

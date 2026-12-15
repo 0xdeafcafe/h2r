@@ -1477,9 +1477,9 @@ mod tests {
             d(Kind::Menu, "Unsaved content package \u{25be}###bar-writes", "##studio-bar"),
             d(Kind::Menu, "Example level \u{25be}###link-pill", "##studio-bar"),
             d(Kind::Tab, "example###document-Map", "##document-tabs"),
-            d(Kind::Tab, "Fields###lens-primary", "##bench-head"),
+            d(Kind::Tab, "Tag data###lens-primary", "##bench-head"),
             d(Kind::Tab, "Jobs (0)###drawer-jobs", "##drawer-row"),
-            d(Kind::Tab, "Patches###lens-patches", "##bench-head"),
+            d(Kind::Tab, "Changes###lens-changes", "##bench-head"),
             d(Kind::Readout, "EDITS GO TO scratch", "##bench-head"),
         ];
         let items: Vec<_> = drawn.iter().filter(|x| x.kind != Kind::Readout).map(|x| item(&x.label, &x.window)).collect();

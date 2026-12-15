@@ -46,7 +46,11 @@ mod footer;
 mod level_panel;
 pub(crate) mod plan_lens;
 pub(crate) mod stage_lens;
+mod tag_actions;
 mod tag_header;
+mod tag_tabs;
+pub(crate) use tag_header::{delivery, foreign_game, issue_of, scope_json};
+pub(crate) use tag_tabs::{live_mark, tabs_json};
 
 /// The gap between two parts: the hairline the frame's rule fill shows
 /// between panes (docs/apps/studio/frame.md).
@@ -219,7 +223,7 @@ enum EmptyBench {
     OpenTag(map::TagId),
 }
 
-/// A Fields or Bytes tab whose tag the open map does not hold: one state
+/// A Tag data or Bytes tab whose tag the open map does not hold: one state
 /// in place of the form (`tags_side::lost_tag`), **Close tab** first and
 /// **Find by name**, which opens the command bar on the tag's name.
 /// Whether it drew. A browsed map, a Halo 1 level and no level at all
@@ -327,7 +331,7 @@ pub(super) fn show_repository(app: &mut App) {
 }
 
 /// The Map home: back to the open level, on the tool it was left on. The
-/// scenario's own tag editor (its Fields) gives way to the level.
+/// scenario's own tag editor (its Tag data) gives way to the level.
 pub(super) fn show_map(app: &mut App) {
     let tab = app.level_tab().unwrap_or_default();
     if !app.choose_level_tab(tab) {
@@ -379,16 +383,16 @@ enum Bench {
 
 fn tag_form(link: &frame::Link) -> bool {
     matches!(&link.address, Address::Tag { key, .. } if key.group.0 != *b"scnr")
-        && (link.lens == "fields" || (link.lens == "primary" && NodeType::of(&link.address) == NodeType::TAG))
+        && (link.lens == "data" || (link.lens == "primary" && NodeType::of(&link.address) == NodeType::TAG))
 }
 
 /// A tag heads with one head in every lens: the name and where it lives
 /// with the asks at the right, then the lens tabs. A level's scenario is a
-/// tag like any other in its tag lenses (Fields, Bytes, Live, Patches); its
+/// tag like any other in its tag lenses (Tag data, Bytes, Live, Changes); its
 /// `primary` lens is the level, the Map home.
 fn tag_head(link: &frame::Link) -> bool {
     match &link.address {
-        Address::Tag { key, .. } => key.group.0 != *b"scnr" || frame::TAG_LENSES.contains(&link.lens.as_str()),
+        Address::Tag { key, .. } => key.group.0 != *b"scnr" || frame::TAG_TABS.contains(&link.lens.as_str()),
         _ => false,
     }
 }
@@ -455,21 +459,6 @@ fn bench_of(app: &App) -> Bench {
     }
 }
 
-/// The tag's primary lens draws an editor of its own in `link_body`
-/// (pixels, a wave, a pose, a stage, a model, text, a structure summary);
-/// for every other type it is the field form.
-fn own_primary(a: &Address) -> bool {
-    let t = NodeType::of(a);
-    let Address::Tag { key, .. } = a else { return true };
-    t == NodeType::TEXT
-        || t == NodeType::SOUND
-        || t == NodeType::BITMAP
-        || t == NodeType::ANIMATION
-        || t == NodeType::HUD
-        || t == NodeType::SCREEN
-        || matches!(&key.group.0, b"sbsp" | b"hlmt" | b"mode")
-}
-
 /// Back or Forward through what the Bench showed: along the chain's hops
 /// first (a reference followed, a Links row), else through the tags and
 /// documents visited in the open map (`App::navigate`).
@@ -490,39 +479,34 @@ pub(super) fn step(app: &mut App, forward: bool) {
     }
 }
 
-/// The lenses of a link: the bench's own first, the tag's after it. A
-/// tag's `patches` lens is **Changes** (`tags::changes`): the account of
-/// what differs, with the package patches folded under it.
-fn lenses(a: &Address) -> Vec<(&'static str, &'static str)> {
+/// Show tab `n` (1 the first) of the tag page in front, as Alt+Cmd+1 to 5
+/// do (`frame::tag_tabs`); nothing off a tag page or past its last tab.
+pub(crate) fn pick_tag_tab(app: &mut App, n: usize) {
+    let Some(link) = app.frame.chain.current() else { return };
+    if !matches!(link.address, Address::Tag { .. } | Address::Raw(_)) {
+        return;
+    }
+    let a = link.address.clone();
+    let Some((tab, _)) = n.checked_sub(1).and_then(|i| frame::tag_tabs(&a).into_iter().nth(i)) else { return };
+    if let Some(lens) = frame::lens_of(&a, tab, None) {
+        tag_header::select_lens(app, lens);
+    }
+}
+
+/// The lenses of a link, as its tabs: a tag's are its kind tab (its
+/// `primary` lens, `frame::kind_tab`), then Tag data, Bytes, Live and
+/// Changes (`frame::tag_tabs`); a raw resource's Bytes and Changes. A
+/// kind tab's other views (`mouth`, `rig`, `vr`) are lenses inside it, not
+/// tabs. **Changes** (`tags::changes`) is the account of what differs.
+pub(super) fn lenses(a: &Address) -> Vec<(&'static str, &'static str)> {
     let t = NodeType::of(a);
     match a {
-        // A scenario is a tag in its tag lenses; the level it roots is
-        // the Map home (`level_panel`), not a lens of the tag.
-        Address::Tag { key, .. } if key.group.0 == *b"scnr" => {
-            vec![("fields", "Fields"), ("bytes", "Bytes"), ("live", "Live"), ("patches", "Changes")]
+        Address::Tag { .. } => {
+            let kind = frame::kind_tab_of(a).map(|k| k.id);
+            frame::tag_tabs(a).into_iter().map(|(id, label)| (if Some(id) == kind { "primary" } else { id }, label)).collect()
         }
-        Address::Tag { key, .. } if t == NodeType::TAG && key.group.0 == *b"weap" => vec![
-            ("primary", "Fields"),
-            ("vr", "VR poses"),
-            ("bytes", "Bytes"),
-            ("live", "Live"),
-            ("patches", "Changes"),
-        ],
-        // A type with no body of its own in `link_body` (a sky, a light,
-        // an effect, a shader) shows the field form as its primary lens:
-        // one Fields tab, not two that draw the same form.
-        Address::Tag { .. } if !own_primary(a) => {
-            vec![("primary", "Fields"), ("bytes", "Bytes"), ("live", "Live"), ("patches", "Changes")]
-        }
-        Address::Tag { .. } => vec![
-            ("primary", t.destination),
-            ("fields", "Fields"),
-            ("bytes", "Bytes"),
-            ("live", "Live"),
-            ("patches", "Changes"),
-        ],
         Address::Other { kind, .. } if kind == "place" => {
-            vec![("primary", "Place"), ("live", "Live"), ("patches", "Patches")]
+            vec![("primary", "Place"), ("live", "Live"), ("changes", "Changes")]
         }
         Address::Other { kind, rest } if kind == "game" && crate::app::inspect::place_of(rest) != crate::app::inspect::Place::Other => {
             vec![("primary", "Face")]
@@ -533,7 +517,7 @@ fn lenses(a: &Address) -> Vec<(&'static str, &'static str)> {
         }
         Address::Other { kind, .. } if kind == "cine" => vec![("primary", "Timeline"), ("live", "Live")],
         Address::Other { kind, .. } if kind == "hud" || kind == "screen" => {
-            vec![("primary", t.destination), ("live", "Live"), ("patches", "Patches")]
+            vec![("primary", t.destination), ("live", "Live"), ("changes", "Changes")]
         }
         _ => vec![("primary", t.destination)],
     }
@@ -849,7 +833,7 @@ impl Studio {
             _ => false,
         };
         let head_h = match &bench {
-            Bench::Link(l) if tag_head(l) => tag_header::height(ui, l, r.size[0]),
+            Bench::Link(l) if tag_head(l) => tag_header::height(l, r.size[0]) + crate::ui::tags::grid::TABS_H,
             _ => head_lines * line + if tight { 0.0 } else { 8.0 },
         };
         let (head, body) = r.cut_top(head_h);
@@ -869,7 +853,34 @@ impl Studio {
                 .build();
         });
         drop(pad);
+        // A tag's page ends in its status bar (band F).
+        let body = match &bench {
+            Bench::Link(l) if tag_head(l) && body.size[1] > 3.0 * super::tags::grid::STATUS_H => {
+                let h = super::tags::grid::STATUS_H;
+                let (body, bar) = body.cut_top(body.size[1] - h);
+                self.status_bar(ui, app, l, bar);
+                body
+            }
+            _ => body,
+        };
         self.bench_body(ui, app, gpu, &bench, body, actions);
+    }
+
+    /// The tag page's status bar in `r`: `CHROME`, a line on its top.
+    fn status_bar(&mut self, ui: &Ui, app: &mut App, l: &frame::Link, r: Rect) {
+        let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
+        let _bg = ui.push_style_color(StyleColor::WindowBg, theme::CHROME);
+        let window = pinned(ui.window("##bench-status"), r, WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE);
+        let mut click = None;
+        window.build(|| {
+            let [x, y] = r.pos;
+            ui.get_window_draw_list().add_line([x, y + 0.5], [x + r.size[0], y + 0.5], theme::LINE).build();
+            ui.set_cursor_screen_pos(r.pos);
+            click = super::tags::status::bar(ui, app, &l.address, r.size[0]);
+        });
+        if click == Some(super::tags::status::StatusClick::Live) {
+            tag_header::select_lens(app, "live");
+        }
     }
 
     fn bench_head(&mut self, ui: &Ui, app: &mut App, bench: &Bench, actions: &mut Vec<Action>) {
@@ -1124,7 +1135,7 @@ impl Studio {
         let t = NodeType::of(&l.address);
         let lens = l.lens.as_str();
         // A sound's read starts when its page opens, on any tab: the Wave
-        // tab and the Fields tab's player find it read or reading.
+        // tab and the Tag data tab's player find it read or reading.
         if let Address::Tag { key, .. } = &l.address
             && key.group.0 == *b"snd!"
             && let Some(id) = super::sound::shown_id(app, key)
@@ -1133,7 +1144,7 @@ impl Studio {
         }
         match (&l.address, lens) {
             (_, "live") => self.live_window(ui, app, &l.address, r),
-            (Address::Tag { .. }, "patches") => {
+            (Address::Tag { .. }, "changes") => {
                 let _dense = theme::density(ui, theme::Density::Compact);
                 let window = pinned(ui.window("Changes###bench-changes"), r, WindowFlags::empty());
                 window.build(|| {
@@ -1143,7 +1154,7 @@ impl Studio {
                     self.changes_lens(ui, app, actions);
                 });
             }
-            (Address::Other { .. }, "patches") => {
+            (Address::Other { .. }, "changes") => {
                 // The field sheet's lenses are data: the compact density.
                 let _dense = theme::density(ui, theme::Density::Compact);
                 next(r);
@@ -1178,7 +1189,7 @@ impl Studio {
                 let window = pinned(ui.window("Strings###bench-text"), r, WindowFlags::empty());
                 window.build(|| self.text.draw(ui, app, gpu, &mut self.map_list));
             }
-            // The structure BSP's World lens is a summary; the form is Fields.
+            // The structure BSP's World lens is a summary; the form is Tag data.
             (Address::Tag { key, .. }, "primary") if key.group.0 == *b"sbsp" => {
                 let window = pinned(ui.window("Structure###bench-bsp"), r, WindowFlags::empty());
                 window.build(|| {
@@ -1193,7 +1204,7 @@ impl Studio {
                     // A dialogue tag is a list of its lines' sounds.
                     _ => {
                         pane(ui.window("Sound###sound"), WindowFlags::empty()).build(|| {
-                            theme::empty_card(ui, &self.fonts, "A dialogue tag lists its lines' sounds: open one from Fields", || {});
+                            theme::empty_card(ui, &self.fonts, "A dialogue tag lists its lines' sounds: open one from Tag data", || {});
                         });
                     }
                 }
@@ -1224,7 +1235,10 @@ impl Studio {
                 let window = pinned(ui.window("Model###bench-model"), r, WindowFlags::empty());
                 window.build(|| self.model_bench(ui, app, gpu, id, actions));
             }
-            (Address::Tag { .. }, lens) if lens != "vr" => self.fields_window(ui, app, gpu, r, actions),
+            (Address::Tag { .. }, lens) if lens != "vr" => {
+                self.sync_sheet_tab(app, l);
+                self.fields_window(ui, app, gpu, r, actions)
+            }
             (Address::Other { kind, .. }, _) if kind == "place" => self.place_window(ui, app, gpu, r, actions),
             (Address::Other { kind, rest }, "primary")
                 if kind == "game" && crate::app::inspect::place_of(rest) != crate::app::inspect::Place::Other =>
@@ -1322,7 +1336,7 @@ impl Studio {
             if controls::ghost(ui, "Show beside the form", "changes-beside-show") {
                 app.tag_views.live.changes_beside = Some(true);
             }
-            ui.set_item_tooltip("On a page 1700 points wide and up, the Changes stand beside the Fields form");
+            ui.set_item_tooltip("On a page 1700 points wide and up, the Changes stand beside the Tag data form");
         }
         super::tags::changes::body(ui, app, &mut st.changes, &mut st.changes_view, id, super::tags::changes::Fit::Lens, actions);
         theme::section_gap(ui);
@@ -1331,14 +1345,55 @@ impl Studio {
         }
     }
 
-    /// The Fields lens: the tag's every field, Today's field panel.
+    /// The page's tab and the sheet's tag view kept in step: a kind tab
+    /// shows its tag view (a shader's Program, a model's Model), Tag data
+    /// the form. A tab the page moved to picks the view; a view the sheet
+    /// moved to itself (a shader's **Edit in Tag data**) moves the page.
+    fn sync_sheet_tab(&mut self, app: &mut App, l: &frame::Link) {
+        use crate::fields::rich::DATA_TAB;
+        let kind = frame::kind_tab_of(&l.address);
+        let place = l.address.to_string();
+        let now = app.tag_fields.tab.clone();
+        let moved = matches!(&self.tags.sheet_tab, Some((at, lens, tab)) if *at == place && *lens == l.lens && *tab != now);
+        let lens = if moved {
+            let lens = match kind {
+                Some(k) if k.rich == Some(now.as_str()) => "primary",
+                _ => "data",
+            };
+            if let Some(c) = app.frame.chain.cursor
+                && let Some(link) = app.frame.chain.links.get_mut(c)
+                && link.address == l.address
+            {
+                link.lens = lens.to_owned();
+            }
+            lens.to_owned()
+        } else {
+            let want = match kind {
+                Some(k) if l.lens == "primary" => k.rich.unwrap_or(DATA_TAB),
+                _ => DATA_TAB,
+            };
+            if app.tag_fields.tab != want {
+                app.tag_fields.tab = want.to_owned();
+            }
+            l.lens.clone()
+        };
+        self.tags.sheet_tab = Some((place, lens, app.tag_fields.tab.clone()));
+    }
+
+    /// The Tag data tab: the tag's every field, Today's field panel.
     fn fields_window(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, r: Rect, actions: &mut Vec<Action>) {
         let key = self.keys.panels(self.scope).inspector.clone();
         // The field sheet is data: the compact density.
         let _dense = theme::density(ui, theme::Density::Compact);
+        // Its panes stand on the document's edge (`grid::EDGE`).
+        let mut padding = theme::space().window_padding;
+        padding[0] = super::tags::grid::EDGE;
+        let pad = ui.push_style_var(StyleVar::WindowPadding(padding));
         let window = pinned(ui.window(&key), r, WindowFlags::empty());
         window.build(|| {
-            super::interact::panel(ui, super::interact::Panel::Fields);
+            // Only this window takes it, not its panes and popups.
+            drop(pad);
+            super::interact::panel(ui, super::interact::Panel::TagData);
             if lost_tag(ui, app) {
                 return;
             }
@@ -1354,7 +1409,7 @@ impl Studio {
         let _dense = theme::density(ui, theme::Density::Compact);
         let window = pinned(ui.window(&key), r, WindowFlags::empty());
         window.build(|| {
-            super::interact::panel(ui, super::interact::Panel::Fields);
+            super::interact::panel(ui, super::interact::Panel::TagData);
             if let Some(view) = app.campaign_evolved_view() {
                 self.campaign_evolved_inspector(ui, app, view);
                 return;

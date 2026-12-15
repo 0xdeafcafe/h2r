@@ -366,7 +366,7 @@ pub mod method {
     pub const STAGE_CAMERA: &str = "stage.camera";
 
     pub const TAG_LIST: &str = "tag.list";
-    pub const TAG_FIELDS: &str = "tag.fields";
+    pub const TAG_DATA: &str = "tag.data";
     pub const TAG_VIEW: &str = "tag.view";
     pub const TAG_OUTLINE: &str = "tag.outline";
     pub const TAG_FIND: &str = "tag.find";

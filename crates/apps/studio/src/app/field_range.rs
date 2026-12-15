@@ -2,7 +2,7 @@
 //! docs/formats/tags/tag-definitions.md, "Editor attributes";
 //! docs/apps/studio/tag-editing.md, "Ranges"). The range is in the unit the
 //! field is shown in: degrees for an angle, stored in radians. A value out
-//! of range is flagged (`tag.fields` `out_of_range`) and refused by
+//! of range is flagged (`tag.data` `out_of_range`) and refused by
 //! `tag.set` unless forced; nothing clamps it.
 use serde_json::{Value, json};
 use tags::defs::Range;
