@@ -1499,7 +1499,7 @@ impl App {
             ToolKind::Hud => self.hud.is_dirty(),
             // Our screens' edits are files of the checkout; a retail
             // screen's are the map's, as the tag editor's are.
-            ToolKind::UiScreens => self.ui_screens.edit.ours.dirty(),
+            ToolKind::UiScreens => self.ui_screens.edit.dirty(),
             // The tag editor's edits are the map's: the scenario session
             // saves them and its dirty mark counts them.
             ToolKind::Tags | ToolKind::Scripts | ToolKind::Package => false,
@@ -1752,7 +1752,7 @@ impl App {
                 ToolKind::Playlists => self.run(Action::SaveHopper),
                 ToolKind::Hud => self.error("save the HUD edits with Save as..."),
                 ToolKind::UiScreens => {
-                    if let Err(e) = self.ui_screens.edit.ours.save() {
+                    if let Err(e) = self.ui_save_ours() {
                         self.error(e);
                     }
                 }
@@ -1788,6 +1788,7 @@ impl App {
             ToolKind::Hud => self.hud = HudTool::default(),
             ToolKind::UiScreens => {
                 self.ui_screens.edit.ours.discard();
+                self.ui_screens.edit.drop_text();
                 self.ui_screens.redraw_edits();
             }
             ToolKind::Textures => {
@@ -2265,6 +2266,13 @@ impl App {
             }
             Action::UiPick(pick) => {
                 self.sync_ui_disc();
+                // The text typed into the field is the screen's it was
+                // typed on, made an edit there before another shows; the
+                // last refusal was about that screen too.
+                if self.ui_screens.pick.as_ref() != Some(&pick) {
+                    self.ui_settle_text();
+                    self.ui_screens.edit.last_error = None;
+                }
                 if let Err(e) = self.ui_screens.select(pick) {
                     self.error(format!("{e:#}"));
                 }

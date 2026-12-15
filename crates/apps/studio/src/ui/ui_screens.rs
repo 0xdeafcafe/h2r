@@ -73,6 +73,8 @@ struct Cx<'a> {
     at: Option<Browse>,
     /// A filter is typed: every folder with a match opens.
     open: bool,
+    /// Our screens with unsaved edits: their rows are marked.
+    dirty: Vec<String>,
     actions: &'a mut Vec<Action>,
 }
 
@@ -92,16 +94,16 @@ pub fn tree(
     if super::controls::picker(ui, "New screen tag", "new-screen-tag") {
         super::new_tag::open(app, crate::app::assets::NewTagScope::Screens);
     }
-    ui.set_next_item_width(-1.0);
-    ui.input_text("##ui-filter", &mut st.filter)
-        .hint(format!("{} Filter screens", icon::SEARCH))
-        .build();
+    // The shared search box: its x clears the filter (the pick stays).
+    let width = ui.content_region_avail()[0];
+    theme::search(ui, "##ui-filter", "Filter screens", &mut st.filter, width);
     let filter = st.filter.to_ascii_lowercase();
     let shown = |name: &str| filter.is_empty() || name.to_ascii_lowercase().contains(&filter);
     let mut cx = Cx {
         pick: app.ui_screens.pick.clone(),
         at: app.ui_screens.gallery.at.clone(),
         open: !filter.is_empty(),
+        dirty: app.ui_screens.edit.dirty_screens(),
         actions,
     };
 
@@ -200,7 +202,13 @@ fn ours_row(ui: &Ui, item: &Item, cx: &mut Cx<'_>) {
         .unwrap_or(&[]);
     let picked = matches!(&cx.pick, Some(Pick::Native { screen: s, .. }) if s == screen);
     let flags = if cx.open || picked { dear_imgui_rs::TreeNodeFlags::DEFAULT_OPEN } else { dear_imgui_rs::TreeNodeFlags::empty() };
-    let node = crate::theme::tree_node(ui, &format!("ui-{screen}"), &format!("{}  {}", icon::LAYERS, item.label), flags);
+    // A screen with unsaved edits is marked, whichever is shown.
+    let edited = cx.dirty.iter().any(|d| d == screen);
+    let label = format!("{}  {}{}", icon::LAYERS, if edited { "* " } else { "" }, item.label);
+    let node = crate::theme::tree_node(ui, &format!("ui-{screen}"), &label, flags);
+    if edited {
+        ui.set_item_tooltip(format!("{screen}.yaml has unsaved edits"));
+    }
     let Some(_node) = node else { return };
     for state in states {
         let this = Pick::Native {
@@ -549,7 +557,7 @@ pub fn inspector(
         ui.spacing();
         ui.separator();
     }
-    edit::selected(ui, app, &mut st.edit, fonts, actions);
+    edit::selected(ui, app, fonts, actions);
     if theme::fold(ui, "Elements##ui-widgets", true) {
         edit::widget_list(ui, app, &mut st.edit, actions);
     }
@@ -624,5 +632,16 @@ mod tests {
         assert_eq!(pad_key_width(190.0, 56.0, 6.0), 59.0);
         // Narrower than one key: the key keeps its width, cut to the row.
         assert_eq!(pad_key_width(40.0, 56.0, 6.0), 40.0);
+    }
+
+    /// The screen filter is the shared search box, with its clear x, as
+    /// Game content's is (the blind review's finding 50): no bare
+    /// input of its own.
+    #[test]
+    fn the_screen_filter_is_the_shared_search_box() {
+        let src = include_str!("ui_screens.rs");
+        let tree = &src[src.find("pub fn tree(").unwrap()..src.find("fn root_node(").unwrap()];
+        assert!(tree.contains("theme::search(ui, \"##ui-filter\""), "{tree}");
+        assert!(!tree.contains("input_text("), "{tree}");
     }
 }

@@ -7,7 +7,7 @@
 use dear_imgui_rs::{Key, Ui};
 
 use super::controls;
-use crate::app::pending_edits::PendingEdit;
+use crate::app::pending_edits::{PendingEdit, PendingList};
 use crate::app::{Action, Answer, App, Doc};
 use crate::theme;
 
@@ -18,9 +18,23 @@ fn doing(app: &App, action: Option<&Action>) -> (String, &'static str) {
         Some(Action::Quit) => ("quitting".into(), "Discard and quit"),
         Some(Action::RestartStudio) => ("restarting".into(), "Discard and restart"),
         Some(Action::CloseDoc(Doc::Map)) => (format!("closing the scenario {}", app.doc_title(Doc::Map)), "Discard and close"),
+        // Its title is the screen shown, not the edits the close drops.
+        Some(Action::CloseDoc(Doc::Ui)) => ("closing the UI Screens tab".into(), "Discard and close"),
         Some(Action::CloseDoc(doc)) => (format!("closing the {} tab", app.doc_title(*doc)), "Discard and close"),
         Some(Action::OpenFont(_)) => ("opening another font".into(), "Discard and open"),
         _ => ("opening another map".into(), "Discard and open"),
+    }
+}
+
+/// The Discard button's words: what it drops, when that is a count of
+/// files (closing UI Screens drops every edited screen, a row each).
+fn discard_words(action: Option<&Action>, list: &PendingList, plain: &str) -> String {
+    match action {
+        Some(Action::CloseDoc(Doc::Ui)) => {
+            let n = list.edits.len();
+            format!("Discard changes to {n} screen{}", if n == 1 { "" } else { "s" })
+        }
+        _ => plain.to_owned(),
     }
 }
 
@@ -36,6 +50,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App) {
         return;
     };
     let (what, discard_label) = doing(app, app.pending());
+    let discard_label = discard_words(app.pending(), &list, discard_label);
     let width = controls::dialog_width(ui, 460.0);
     let n = list.edits.len();
     let wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + width);
@@ -90,7 +105,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App) {
     let none_save = list.edits.iter().all(|e| !e.saves_here()).then_some("Save these in their editors (Review)");
     let answer = controls::action_group(ui, |row| {
         let cancel = row.ghost("Cancel", "pending-cancel") || ui.is_key_pressed(Key::Escape);
-        let discard = row.button(discard_label, theme::ButtonKind::Danger);
+        let discard = row.button(&discard_label, theme::ButtonKind::Danger);
         let save = row.primary_action_off("Save all", "pending-save-all", none_save);
         if cancel {
             Some(Answer::Cancel)
@@ -122,5 +137,19 @@ mod tests {
         assert_eq!(what, "closing the Game variants tab");
         assert!(doing(&app, Some(&Action::CloseDoc(Doc::Map))).0.starts_with("closing the scenario "));
         assert_eq!(doing(&app, Some(&Action::Quit)).0, "quitting");
+    }
+
+    /// Closing UI Screens names the tool, not the screen shown, and its
+    /// Discard counts the screens it drops (the blind review's finding 6).
+    #[test]
+    fn closing_ui_screens_counts_what_discard_drops() {
+        use crate::app::pending_edits::{Draft, Item};
+        let app = App::new();
+        assert_eq!(doing(&app, Some(&Action::CloseDoc(Doc::Ui))).0, "closing the UI Screens tab");
+        let row = |s: &str| PendingEdit::Draft(Draft { label: s.into(), page: None, item: Item::UiScreen { screen: s.into() } });
+        let list = PendingList { edits: vec![row("a"), row("b")], ..Default::default() };
+        let close = Action::CloseDoc(Doc::Ui);
+        assert_eq!(discard_words(Some(&close), &list, "Discard and close"), "Discard changes to 2 screens");
+        assert_eq!(discard_words(Some(&Action::Quit), &list, "Discard and quit"), "Discard and quit");
     }
 }
