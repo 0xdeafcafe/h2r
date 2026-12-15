@@ -411,6 +411,11 @@ pub fn test_idle(g: &mut guest_layout::testing::FakeGuest) {
     const EMPTY_MOVERS: u32 = 0x006a_6000;
     const STATE: u32 = 0x006a_8000;
     g.map(EMPTY_ARRAY, 0x1000).map(EMPTY_MOVERS, 0x2000).map(STATE, 4);
+    // A retail datum array of 16 twelve-byte headers, none made, so a
+    // store import reads it as an empty table.
+    let (data, bitmap) = (EMPTY_ARRAY + 0x100, EMPTY_ARRAY + 0x400);
+    g.put_u32(EMPTY_ARRAY + 0x20, 16).put_u32(EMPTY_ARRAY + 0x24, 12).put_u16(EMPTY_ARRAY + 0x40, 0x8000);
+    g.put_u32(EMPTY_ARRAY + 0x44, data).put_u32(EMPTY_ARRAY + 0x48, bitmap);
     g.put_u32(object_walks::OBJECTS, EMPTY_ARRAY)
         .put_u32(object_walks::LIST_OWNER, EMPTY_MOVERS)
         .put_u32(object_walks::PHASE_STATE, STATE);
