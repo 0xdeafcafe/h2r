@@ -467,6 +467,8 @@ pub struct Row<'a> {
     trailing: f32,
     tip: Option<&'a str>,
     progress: Option<Option<f32>>,
+    fold: Option<bool>,
+    indent: u8,
 }
 
 /// What a [`Row`] did this frame, and where it is.
@@ -493,6 +495,8 @@ impl<'a> Row<'a> {
             trailing: 0.0,
             tip: None,
             progress: None,
+            fold: None,
+            indent: 0,
         }
     }
 
@@ -537,6 +541,19 @@ impl<'a> Row<'a> {
         self
     }
 
+    /// A row that folds the rows under it: a chevron before its glyph,
+    /// down while `open`.
+    pub fn fold(mut self, open: bool) -> Self {
+        self.fold = Some(open);
+        self
+    }
+
+    /// A row under a folding row: in by one glyph column a level.
+    pub fn indent(mut self, level: u8) -> Self {
+        self.indent = level;
+        self
+    }
+
     pub fn draw(self, ui: &Ui) -> RowHit {
         let h = theme::row_h();
         let [x, y] = ui.cursor_screen_pos();
@@ -568,7 +585,12 @@ impl<'a> Row<'a> {
         }
         let inset = super::row_inset();
         let ty = text_y(ui, y, h);
-        let mut left = x + inset;
+        let mut left = x + inset + f32::from(self.indent) * (GLYPH + GAP);
+        if let Some(open) = self.fold {
+            let dir = if open { theme::Chevron::Down } else { theme::Chevron::Right };
+            theme::chevron_on(&dl, [left + 6.0, y + h * 0.5], dir, 6.0, theme::DIM);
+            left += 12.0 + GAP;
+        }
         if let Some((glyph, tone)) = self.glyph {
             let gw = ui.calc_text_size(glyph)[0];
             dl.add_text([(left + (GLYPH - gw) * 0.5).round(), ty], tone, glyph);
