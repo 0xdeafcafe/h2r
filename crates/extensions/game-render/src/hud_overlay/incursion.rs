@@ -1,13 +1,15 @@
 //! Solo expedition guidance. Project at frame seal so turning the camera
 //! moves the pointers even between successive objective updates.
-use super::canvas::{self, Canvas, Colour, FONT, ICE, TEXT};
+use super::canvas::{self, Canvas, Colour, ICE, TEXT};
 use frame_scene::{
     ClipRect, FrameScene, Overlay, OverlayBlend, OverlayMaterial, OverlayVertex, ViewKind, ViewSlot,
 };
 use frame_types::{RenderCamera, transform};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-const BACK: Colour = [0.008, 0.035, 0.105, 0.84];
+const SHADOW: Colour = [0.008, 0.035, 0.105, 0.78];
+const CAPTION_WIDTH: f32 = 144.;
+const CAPTION_HEIGHT: f32 = 17.;
 const HEIGHT: f32 = 720.;
 
 // The automatic host still needs its lobby to run. Cover just that
@@ -51,6 +53,7 @@ fn loading_screen() {
         (HEIGHT - 32.) / 2.,
         32.,
         width * 0.8,
+        TEXT,
     );
     c.overlay.set_slot(ViewSlot::Ui);
     canvas::submit(c.overlay.into(), &fonts, output, "Incursion loading");
@@ -100,10 +103,10 @@ fn project(camera: &RenderCamera, [x, y, z]: [f32; 3], width: f32) -> Option<Mar
 fn pointer(c: &mut Canvas<'_>, marker: Marker) {
     let [x, y] = marker.tip;
     let [dx, dy] = marker.direction;
-    let colour = [0.52, 0.91, 1., 1.];
+
     // Two strokes of the chevron share a tip. The dark edge preserves
     // the silhouette against sky and snow.
-    for (offset, thickness, color) in [(2., 9., BACK), (0., 5., colour)] {
+    for (offset, thickness, color) in [(1., 4.5, SHADOW), (0., 2.5, ICE)] {
         let vertex = |along: f32, across: f32| OverlayVertex {
             position: [
                 x + (offset - along) * dx - across * dy,
@@ -118,8 +121,8 @@ fn pointer(c: &mut Canvas<'_>, marker: Marker) {
                 c.clip,
                 [
                     vertex(0., 0.),
-                    vertex(10., s * 12.),
-                    vertex(10. + thickness, s * 12.),
+                    vertex(6., s * 8.),
+                    vertex(6. + thickness, s * 8.),
                     vertex(thickness, 0.),
                 ],
             );
@@ -127,15 +130,47 @@ fn pointer(c: &mut Canvas<'_>, marker: Marker) {
     }
 }
 
-fn label(c: &mut Canvas<'_>, text: &str, x: f32, y: f32, height: f32, room: f32) -> f32 {
-    let Some((line, h)) = c.fonts.layout(FONT, text) else {
+fn label(
+    c: &mut Canvas<'_>,
+    text: &str,
+    x: f32,
+    y: f32,
+    height: f32,
+    room: f32,
+    colour: Colour,
+) -> f32 {
+    let font = hud_kit_core::model::NAVPOINT_FONT.engine();
+    let Some((line, h)) = c.fonts.layout(font, text) else {
         return 0.;
     };
-    let width = (line.width as f32 * height / h.max(1) as f32).min(room);
+    let scale = (height / h.max(1) as f32).min(room / line.width.max(1) as f32);
+    let width = line.width as f32 * scale;
     let left = x - width / 2.;
-    c.fill(left - 9., y - 3., width + 18., height + 6., BACK);
-    c.text(text, [left, y], room, height, TEXT, false);
-    width + 18.
+    let top = y + (height - h as f32 * scale) / 2.;
+    // Keep contrast over bright terrain without obscuring the view between glyphs.
+    let mut glyphs = canvas::glyphs(&line, [left + 1., top + 1.], scale);
+    if !glyphs.is_empty() {
+        let material = OverlayMaterial::text(font as u16);
+        let _ = c.overlay.push_text_run(material, c.clip, SHADOW, &glyphs);
+        for glyph in &mut glyphs {
+            glyph.rect = glyph.rect.map(|coord| coord - 1.);
+        }
+        let _ = c.overlay.push_text_run(material, c.clip, colour, &glyphs);
+    }
+    width
+}
+
+fn caption_top([x, y]: [f32; 2], first: Option<[f32; 2]>) -> f32 {
+    // When the controls line up, put the lower caption below both tips.
+    // The projected arrows always stay on their actual targets.
+    if let Some([a, b]) = first
+        && (a - x).abs() < CAPTION_WIDTH + 2.
+        && (b - y).abs() < 48.
+    {
+        y + 14.
+    } else {
+        y - 32.
+    }
 }
 
 pub(crate) fn draw(scene: &FrameScene) {
@@ -162,18 +197,27 @@ pub(crate) fn draw(scene: &FrameScene) {
     };
 
     if let Some(total) = objective.merit {
-        label(&mut c, &format!("{total} Merit"), width / 2., 11., 18., 180.);
+        label(
+            &mut c,
+            &format!("{total} Merit"),
+            width / 2.,
+            14.,
+            16.,
+            180.,
+            ICE,
+        );
     }
     let w = label(
         &mut c,
         objective.text,
         width / 2.,
-        38.,
-        26.,
+        33.,
+        22.,
         (width * 0.45).min(460.),
+        TEXT,
     );
     if let Some(held) = objective.capture.filter(|held| *held > 0.) {
-        c.fill((width - w) / 2., 67., w * held, 4., ICE);
+        c.fill((width - w) / 2., 58., w * held.min(1.), 2., ICE);
     }
     let mut marks = objective.targets.map(|target| {
         let target = target?;
@@ -187,21 +231,13 @@ pub(crate) fn draw(scene: &FrameScene) {
     }
     let mut first: Option<[f32; 2]> = None;
     for (target, marker) in marks.into_iter().flatten() {
-        let [x, y] = marker.tip;
-        let mut top = y - 46.;
-        // The two controls can have the same bearing. Stack their
-        // captions without moving either arrow off its actual target.
-        if let Some([a, b]) = first
-            && (a - x).abs() < 174.
-            && (b - y).abs() < 68.
-        {
-            top = y.max(b) + 22.;
-        }
+        let x = marker.tip[0];
+        let top = caption_top(marker.tip, first);
         let text = match target.metres {
             Some(m) => format!("{}  {m} m", target.label),
             None => target.label.to_owned(),
         };
-        label(&mut c, &text, x, top, 19., 156.);
+        label(&mut c, &text, x, top, CAPTION_HEIGHT, CAPTION_WIDTH, ICE);
         pointer(&mut c, marker);
         first = Some(marker.tip);
     }
@@ -212,6 +248,46 @@ pub(crate) fn draw(scene: &FrameScene) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn captions_use_only_hud_glyphs_and_their_shadow() {
+        let file = super::super::tests::invented_font(&[(u16::from(b'A'), 6, 8, 15)]);
+        let fonts =
+            hud_edit::render::Fonts::served(b"0\n1\n2\n3\n4\n5\nhud", [("hud".to_owned(), file)]);
+        let mut c = Canvas {
+            fonts: &fonts,
+            overlay: Overlay::new([1280, 720]),
+            clip: ClipRect::full([1280, 720]),
+        };
+        let width = label(&mut c, "AAAA", 640., 33., 22., 24., TEXT);
+        assert!((width - 24.).abs() < 0.001);
+        assert_eq!(c.overlay.items.len(), 2);
+        assert!(
+            c.overlay
+                .items
+                .iter()
+                .all(|i| i.material == OverlayMaterial::text(6))
+        );
+        assert_eq!(c.overlay.items[0].color, SHADOW);
+        assert_eq!(c.overlay.items[1].color, TEXT);
+        let (shadow, face) = c.overlay.glyphs.split_at(4);
+        assert_eq!(face.len(), 4);
+        for (s, f) in shadow.iter().zip(face) {
+            assert_eq!(s.rect.map(|coord| coord - 1.), f.rect);
+        }
+    }
+
+    #[test]
+    fn coincident_waypoints_leave_both_captions_clear_of_the_chevron() {
+        let tip = [640., 360.];
+        assert!(caption_top(tip, None) + CAPTION_HEIGHT < tip[1] - 13.);
+        assert!(caption_top(tip, Some(tip)) > tip[1] + 13.);
+        let separate = [840., 360.];
+        assert_eq!(
+            caption_top(separate, Some(tip)),
+            caption_top(separate, None)
+        );
+    }
 
     #[test]
     fn private_boot_keeps_other_screens_dialogs_and_map_failures_visible() {

@@ -412,12 +412,10 @@ impl Cx<'_, '_> {
             ui.text_disabled(format!("{} of {}", thousands(order.len() as u32), thousands(n)));
         }
         ui.same_line();
-        ui.align_text_to_frame_padding();
-        ui.text_disabled("#");
-        ui.same_line();
-        ui.set_next_item_width(ui.calc_text_size("000000")[0] + 2.0 * theme::space().bar_control_pad);
+        ui.set_next_item_width(ui.calc_text_size("Go to #")[0] + 2.0 * theme::space().bar_control_pad + 8.0);
         let entered = ui
             .input_text("##table-jump", &mut view.jump)
+            .hint("Go to #")
             .enter_returns_true(true)
             .build();
         let jumped = jump(&view.jump, n);
@@ -441,14 +439,18 @@ impl Cx<'_, '_> {
             view.jump.clear();
         }
         ui.same_line();
-        if theme::filter_chip(ui, None, "\u{25cf} Changed", "table-changed", view.changed_only) {
+        if theme::filter_chip(ui, None, "Changed", "table-changed", view.changed_only) {
             view.changed_only = !view.changed_only;
         }
         if ui.is_item_hovered() {
             ui.set_item_tooltip("Only the elements that differ from the file");
         }
         ui.same_line();
-        if crate::ui::controls::ghost(ui, "Columns", "table-columns") {
+        let columns_clicked = crate::ui::controls::ghost(ui, "Columns", "table-columns");
+        if ui.is_item_hovered() {
+            ui.set_item_tooltip("Pick the fields shown as columns");
+        }
+        if columns_clicked {
             crate::ui::controls::open_popup_below(ui, "##table-columns");
         }
         if let Some(_popup) = crate::ui::controls::begin_popup_below(ui, "##table-columns") {
@@ -470,11 +472,9 @@ impl Cx<'_, '_> {
             }
         }
         ui.same_line();
-        if crate::ui::controls::ghost(ui, if view.whole { "\u{2921}" } else { "\u{2922}" }, "table-whole") {
+        let whole_tip = if view.whole { "Back to its own height" } else { "Give the table the form's height" };
+        if theme::icon_button(ui, icon::MAXIMIZE, "table-whole", whole_tip, view.whole) {
             view.whole = !view.whole;
-        }
-        if ui.is_item_hovered() {
-            ui.set_item_tooltip(if view.whole { "Back to its own height" } else { "Give the table the form's height" });
         }
 
         // The rows.
@@ -489,7 +489,11 @@ impl Cx<'_, '_> {
         let picked = pick::picked_elements(tag, &r.path);
         let flags = theme::table_flags()
             .flags(TableFlags::ROW_BG | TableFlags::BORDERS_INNER_H | TableFlags::PAD_OUTER_X | TableFlags::SCROLL_Y);
-        let ncols = 2 + cols.len();
+        // No element has a title: no Title column, the index alone.
+        let titled = titles.iter().any(Option::is_some);
+        let ncols = 1 + usize::from(titled) + cols.len();
+        let pad = theme::space().bar_control_pad;
+        let index_w = ui.calc_text_size(n.saturating_sub(1).to_string())[0].max(ui.calc_text_size("# \u{25b4}")[0]) + 2.0 * pad;
         let mut clicked: Option<(u32, Option<Pick>)> = None;
         let mut sorted: Option<SortBy> = None;
         let mut moved: Option<(Action, u32)> = None;
@@ -497,15 +501,21 @@ impl Cx<'_, '_> {
         let mut key_move: Option<u32> = None;
         if let Some(_t) = ui.begin_table_with_sizing("##element-table", ncols, flags, [0.0, height], 0.0) {
             ui.table_setup_scroll_freeze(0, 1);
-            ui.table_setup_column("#", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(0.5)));
-            ui.table_setup_column("Title", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(2.0)));
+            ui.table_setup_column("#", TableColumnFlags::NONE, Some(TableColumnWidth::Fixed(index_w)));
+            if titled {
+                ui.table_setup_column("Title", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(160.0)));
+            }
+            // Each field's share follows its header's words, so a long
+            // header is not the one cut.
             for f in &cols {
-                ui.table_setup_column(row::label(f), TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(1.0)));
+                let w = ui.calc_text_size(row::label(f))[0].max(64.0) + 2.0 * pad;
+                ui.table_setup_column(row::label(f), TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(w)));
             }
             // The header: a click sorts by the column.
             ui.table_next_row_with_flags(dear_imgui_rs::TableRowFlags::HEADERS, row_h);
             let heads: Vec<(String, SortBy)> = [("#".to_owned(), SortBy::Index), ("Title".to_owned(), SortBy::Title)]
                 .into_iter()
+                .filter(|(_, by)| titled || *by != SortBy::Title)
                 .chain(cols.iter().map(|f| (row::label(f), SortBy::Field(f.name.clone()))))
                 .collect();
             for (k, (label, by)) in heads.iter().enumerate() {
@@ -521,8 +531,13 @@ impl Cx<'_, '_> {
                     _ => "",
                 };
                 let _dim = ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::DIM);
-                if ui.selectable_config(format!("{label}{arrow}##head{k}")).build() {
+                let room = ui.content_region_avail()[0];
+                let words = crate::ui::controls::fit_text(ui, &format!("{label}{arrow}"), room);
+                if ui.selectable_config(format!("{words}##head{k}")).build() {
                     sorted = Some(by.clone());
+                }
+                if ui.is_item_hovered() {
+                    ui.set_item_tooltip(format!("{label}: a click sorts by it"));
                 }
             }
             if let Some(i) = scroll_to.and_then(|i| order.iter().position(|&o| o == i)) {
@@ -541,8 +556,11 @@ impl Cx<'_, '_> {
                         .build();
                 }
                 let on = i == shown || picked.contains(&i);
+                // The index centred on the row, on the cells' line.
+                let _align = ui.push_style_var(dear_imgui_rs::StyleVar::SelectableTextAlign([0.0, 0.5]));
                 if ui
                     .selectable_config(format!("{i}##row{i}"))
+                    .size([0.0, row_h])
                     .selected(on)
                     .flags(SelectableFlags::SPAN_ALL_COLUMNS | SelectableFlags::ALLOW_OVERLAP)
                     .build()
@@ -567,12 +585,16 @@ impl Cx<'_, '_> {
                     ) {
                         moved = Some((action, i));
                     }
-                    if let Some(_menu) = ui.begin_popup_context_item() {
+                    if let Some(_menu) = crate::ui::controls::context_menu(ui, &format!("element-{}-{i}", r.path)) {
                         self.element_menu(r, list, child, i);
                     }
                 }
-                ui.table_next_column();
-                ui.text(titles::title(&titles, i).unwrap_or(""));
+                drop(_align);
+                if titled {
+                    ui.table_next_column();
+                    ui.align_text_to_frame_padding();
+                    ui.text(titles::title(&titles, i).unwrap_or(""));
+                }
                 for f in &cols {
                     ui.table_next_column();
                     let value = tag_api::value(doc, tag, at, f);
@@ -587,6 +609,7 @@ impl Cx<'_, '_> {
                             write = Some((format!("{}[{i}].{}", r.path, tag_api::step_name(child, f)), text));
                         }
                     } else {
+                        ui.align_text_to_frame_padding();
                         ui.text(&text);
                     }
                 }

@@ -493,7 +493,7 @@ pub fn predict(m: &dyn GuestMemory, esp: u32, mxcsr: u32, fcw: u16) -> Result<Pr
     let ctx = m.u32(esp.wrapping_add(0xc))?;
     let one = m.u32(ONE)?;
     let mut x = Model {
-        m: Overlay { base: m, writes: BTreeMap::new() },
+        m: Overlay::new(m),
         s: Sse { mxcsr },
         fcw,
         one,
@@ -528,7 +528,7 @@ pub fn predict(m: &dyn GuestMemory, esp: u32, mxcsr: u32, fcw: u16) -> Result<Pr
 
     let finish = |x: Model<'_>, points: u32, ret: u8| -> Result<Prediction, Error> {
         let vertices = x.m.bytes(out, (points * POINT_BYTES) as usize)?;
-        Ok(Prediction { out, points, vertices, ret, writes: x.m.writes })
+        Ok(Prediction { out, points, vertices, ret, writes: x.m.writes.into_map() })
     };
 
     // A list that comes back to a point is a cycle the original runs on

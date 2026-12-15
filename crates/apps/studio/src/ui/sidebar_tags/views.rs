@@ -15,7 +15,7 @@ use crate::app::graph::{Address, Index};
 use crate::app::map_tags::{self, Arrange, MapTags, neighbors};
 use crate::app::tag_doc::TagEntry;
 use crate::app::{App, TagDoc};
-use crate::theme;
+use crate::theme::{self, icon};
 
 /// What the rows asked for this frame.
 #[derive(Default)]
@@ -120,23 +120,23 @@ impl RowContext<'_> {
             let io = ui.io();
             out.pick = Some(if io.key_ctrl() || io.key_super() { Pick::Beside(t.id) } else { Pick::Edit(t.id) });
         }
-        if let Some(_menu) = ui.begin_popup_context_item() {
-            if ui.menu_item("Open in a tab") {
+        if let Some(_menu) = super::super::controls::context_menu(ui, &format!("map-tag-{}", t.name)) {
+            if theme::MenuEntry::new("Open in a tab").icon(icon::FILE).show(ui) {
                 out.pick = Some(Pick::Tab { address: address.clone(), id: t.id });
             }
-            if ui.menu_item("Copy path") {
+            if theme::MenuEntry::new("Copy path").icon(icon::COPY).show(ui) {
                 super::super::interact::set_system_text(ui, &t.name);
             }
-            if ui.menu_item("Open in Tags") {
+            if theme::MenuEntry::new("Open in Tags").icon(icon::TREE).show(ui) {
                 out.pick = Some(Pick::Reveal(address.clone()));
             }
-            if ui.menu_item("Find uses") {
+            if theme::MenuEntry::new("Find uses").icon(icon::SEARCH).show(ui) {
                 out.pick = Some(Pick::Uses(t.id));
             }
-            if ui.menu_item("Show Related to this") {
+            if theme::MenuEntry::new("Show Related to this").icon(icon::LAYERS).show(ui) {
                 out.pick = Some(Pick::Show(Arrange::Related, key_of(t)));
             }
-            if ui.menu_item("Show Similar to this") {
+            if theme::MenuEntry::new("Show Similar to this").icon(icon::LAYERS).show(ui) {
                 out.pick = Some(Pick::Show(Arrange::Similar, key_of(t)));
             }
         }

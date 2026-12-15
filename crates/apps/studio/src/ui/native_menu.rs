@@ -20,6 +20,7 @@ use crate::app::dock::Panel;
 use crate::app::rules_view::RulesViewCommand;
 use crate::app::shortcuts::{self, Command as K};
 use crate::app::{Action, App};
+use crate::theme;
 
 #[cfg(target_os = "macos")]
 mod appkit;
@@ -161,13 +162,18 @@ pub(super) struct Menu {
     pub rows: Vec<Row>,
 }
 
-/// Whether an item is on, whether it shows a check, and its words now.
+/// Whether an item is on, whether it shows a check, its words now, and
+/// why it is off (its tooltip while greyed; every off item has one).
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(super) struct State {
     pub enabled: bool,
     pub checked: bool,
     pub title: String,
+    pub why: Option<String>,
 }
+
+/// Why Find and Select All are off: they are the rules editor's.
+const RULES_ONLY: &str = "Click into the rules editor first: these are its keys";
 
 /// Entries whose keys stay with the window: what they do depends on the
 /// panel or text field that has the keyboard, which the window's own
@@ -226,23 +232,53 @@ fn shown_title(app: &App, entry: Entry) -> String {
     }
 }
 
-/// A View > Panels row's state: whether it can run, and its mark. The
+/// A View > Panels row's mark. The
 /// side panel has one visibility check (the Inspector's row, **Side
 /// panel**); a level tool is marked only while it is the tool the side
 /// panel shows, one mark among them, and is off with no level open. A
 /// drawer panel is checked while the drawer shows it.
-fn panel_state(app: &App, panel: Panel) -> (bool, bool) {
-    let enabled = panel.closable() && panel_off(app, panel).is_none();
-    let checked = match panel.tool() {
+fn panel_checked(app: &App, panel: Panel) -> bool {
+    match panel.tool() {
         Some(tab) => app.panel_open(panel) && app.level_tab() == Some(tab),
         None => app.panel_open(panel),
-    };
-    (enabled, checked)
+    }
 }
 
-/// Why a View > Panels row cannot run now: a level tool with no level.
+/// Why a View > Panels row cannot run now: a main-view panel never
+/// closes, a level tool needs a level.
 fn panel_off(app: &App, panel: Panel) -> Option<&'static str> {
+    if !panel.closable() {
+        return Some("The main view is always shown");
+    }
     (panel.tool().is_some() && app.level_tab().is_none()).then_some("Open a scenario first: the side panel's tools are a level's")
+}
+
+/// An entry's [`State`]: `window` answers a window item's reason and mark.
+/// An entry is off exactly when it has a reason, so an off row always
+/// says why (`native_rows_say_why_when_off`).
+fn state_of(app: &App, entry: Entry, window: impl Fn(WindowItem) -> (Option<&'static str>, bool)) -> State {
+    let (why, checked) = match entry {
+        Entry::Def(d) => match d.run {
+            Run::Window(item) => {
+                let (why, checked) = window(item);
+                (why.map(str::to_owned), checked)
+            }
+            Run::Command(c) => {
+                let checked = match c {
+                    MenuCommand::AllowGrowth => app.session.allow_growth(),
+                    MenuCommand::AllowUnverifiedGeometry => app.modeling.allow_unverified,
+                    MenuCommand::Overlay => app.overlay_shown(),
+                    _ => false,
+                };
+                (c.item(app).off.map(str::to_owned), checked)
+            }
+            Run::Clip(_) | Run::System(_) => (None, false),
+            _ => (catalogue::off(app, d), catalogue::current(app, d)),
+        },
+        Entry::RulesFind | Entry::RulesSelectAll => (Some(RULES_ONLY.to_owned()), false),
+        Entry::Panel(p) => (panel_off(app, p).map(str::to_owned), panel_checked(app, p)),
+    };
+    State { enabled: why.is_none(), checked, title: shown_title(app, entry), why }
 }
 
 /// The menus, in the bar's order: Studio, File, Edit, View, Go, Game,
@@ -358,27 +394,9 @@ impl Studio {
     }
 
     /// Whether an entry can run now, whether it shows a check (a toggle
-    /// that is on, or the page in front), and its words now.
+    /// that is on, or the page in front), its words now, and why it is off.
     fn native_state(&self, app: &App, entry: Entry) -> State {
-        let (enabled, checked) = match entry {
-            Entry::Def(d) => match d.run {
-                Run::Window(item) => (self.item_enabled(item, app), self.item_checked(item, app)),
-                Run::Command(c) => {
-                    let checked = match c {
-                        MenuCommand::AllowGrowth => app.session.allow_growth(),
-                        MenuCommand::AllowUnverifiedGeometry => app.modeling.allow_unverified,
-                        MenuCommand::Overlay => app.overlay_shown(),
-                        _ => false,
-                    };
-                    (c.item(app).action.is_some(), checked)
-                }
-                Run::Clip(_) | Run::System(_) => (true, false),
-                _ => (catalogue::off(app, d).is_none(), catalogue::current(app, d)),
-            },
-            Entry::RulesFind | Entry::RulesSelectAll => (false, false),
-            Entry::Panel(p) => panel_state(app, p),
-        };
-        State { enabled, checked, title: shown_title(app, entry) }
+        state_of(app, entry, |item| (self.item_off(item, app), self.item_checked(item, app)))
     }
 
     /// What a row says on hover: why it is off, else what it does, for
@@ -463,14 +481,14 @@ impl Studio {
                     let state = self.native_state(app, item.entry);
                     // The words change (Undo names its owner); the id stays
                     // the row's label.
-                    if ui.menu_item_enabled_selected_with_shortcut(
-                        format!("{}###{}", state.title, item.title),
-                        key_text(item.entry),
-                        state.checked,
-                        state.enabled,
-                    ) {
+                    // An off row says why (`theme::menu_item`); one that can
+                    // run says what it does.
+                    let label = format!("{}###{}", state.title, item.title);
+                    let key = key_text(item.entry);
+                    if theme::menu_item(ui, label, Some(&key), state.checked, state.why.as_deref()) {
                         self.run_native(ui, app, item.entry, actions);
-                    } else if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED)
+                    } else if state.enabled
+                        && ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::FOR_TOOLTIP)
                         && let Some(line) = self.entry_line(ui, app, item.entry)
                     {
                         ui.tooltip_text(line);
@@ -717,6 +735,52 @@ mod tests {
         for (i, (_, item)) in items(&menus).into_iter().enumerate() {
             assert_eq!(flat[i].id(), item.entry.id(), "{}", item.title);
             assert_eq!(title(flat[i]), item.title);
+        }
+    }
+
+    /// An off row always says why, in real words: every system menu row
+    /// and every catalogue row (the bar's menus, Content, the command
+    /// bar), with no scenario open and with one.
+    #[test]
+    fn native_rows_say_why_when_off() {
+        let t = crate::app::shell_tests::Temp::new("menu-why");
+        let path = t.0.join("example.map");
+        std::fs::write(&path, scenario_edit::fixture::fixture()).unwrap();
+        let mut app = App::new();
+        app.set_data_root(t.0.join("data"));
+        let says = |what: &str, why: Option<String>| {
+            if let Some(why) = why {
+                assert!(!why.trim().is_empty(), "{what} is off with an empty reason");
+                assert!(!why.contains("Not available"), "{what} is off with no real reason: {why}");
+            }
+        };
+        let mut seen_off = 0;
+        for opened in [false, true] {
+            if opened {
+                app.dispatch(Action::OpenSource(path.clone()));
+            }
+            for entry in flat(&menus(&app)) {
+                // A window item's reason is `Studio::item_off`'s, which
+                // this state stands in for.
+                let state = state_of(&app, entry, |_| (Some("Open an ick window to choose files"), false));
+                assert_eq!(state.enabled, state.why.is_none(), "{}", title(entry));
+                seen_off += usize::from(!state.enabled);
+                says(&title(entry), state.why);
+                if let Some(Run::Command(c)) = entry.run() {
+                    let item = c.item(&app);
+                    assert_eq!(item.action.is_none(), item.off.is_some(), "{} runs exactly when it has no reason", title(entry));
+                }
+            }
+            for d in catalogue::CATALOGUE.iter() {
+                says(d.id, catalogue::off(&app, d));
+            }
+        }
+        assert!(seen_off > 0, "a fresh window has rows that are off");
+        // The examples the owner named: Content's Forge and Lightmaps.
+        let fresh = App::new();
+        for id in ["forge", "lightmaps"] {
+            let d = catalogue::find(id).unwrap();
+            assert!(catalogue::off(&fresh, d).is_some_and(|w| w.starts_with("Open a")), "{id} says why with no scenario");
         }
     }
 }

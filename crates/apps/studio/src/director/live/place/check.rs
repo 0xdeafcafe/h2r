@@ -259,6 +259,36 @@ fn east_return(place: &Place) -> [Point; 10] {
     ]
 }
 
+// Enter through the tied-back flap on the yard side and leave through
+// the open east end. Turn between the bulkheads on the way to the cache.
+fn stores_walk(place: &Place) -> Vec<Point> {
+    let [x, y, _] = place.deck;
+    let [_, _, z] = place.stores_point();
+    let at = |u, v| [x - 116. + u, y + y.signum() * v, z];
+    let [(a, rear_a), (b, rear_b)] = place.kind.bulkheads();
+    let middle = (a + b) * 0.5;
+    let first = if rear_a { 4.2 } else { 2.4 };
+    let last = if rear_b { 4.2 } else { 2.4 };
+    let mut walk = vec![
+        at(111.4, -7.5),
+        at(111.4, 0.),
+        at(113., 0.),
+        at(113., first),
+        at(middle, first),
+    ];
+    if first != last {
+        walk.push(at(middle, last));
+    }
+    walk.extend([
+        at(122., last),
+        place.stores_point(),
+        at(125., 3.5),
+        at(125., 0.),
+        at(128., 0.),
+    ]);
+    walk
+}
+
 // A single convex backing must contain all eight corners, so there is no
 // unsampled crack between panels. Never count either leaf or another web
 // towards the proof. Keep every removable face inside its own narrow slice.
@@ -438,7 +468,45 @@ pub(super) fn verify(place: &Place, alternative: &[Point]) -> Result<Value, Stri
     }
     // All walks must work before the exit opens.
     world.solids.extend_from_slice(&world.gate);
+    if let Some(room) = &place.side_room {
+        let shutter = place
+            .instances
+            .iter()
+            .find(|i| i.id == room.shutter)
+            .ok_or("missing side room shutter")?;
+        if !shutter
+            .hulls
+            .iter()
+            .any(|h| intersects(h, room.door, 0.55, 1.6))
+        {
+            return Err("unsealed side room".into());
+        }
+        let open = World {
+            cells: world.cells.clone(),
+            solids: place
+                .instances
+                .iter()
+                .filter(|i| i.id != room.shutter)
+                .flat_map(|i| &i.hulls)
+                .collect(),
+            gate: Vec::new(),
+        };
+        // Walk around the east side of the traffic frame's footing.
+        let [x, y, z] = room.approach;
+        let route = [
+            [x + 5., 0., z],
+            [x + 5., y, z],
+            room.approach,
+            room.door,
+            room.cache,
+        ];
+        open.walk_both_ways(&route, ["side room entry", "side room return"])?;
+        for pair in route.windows(2) {
+            open.sweep_clear(pair[0], pair[1], 0.55, 1.6)?;
+        }
+    }
     let mut crown = None;
+    let mut stores = None;
     let (escape, max_walk_grade_deg) = if place.arrivals.is_empty() {
         let walk = world.crown_walk(&place.waypoints, alternative)?;
         let grade = world.walk_both_ways(&walk, ["crown to wash", "crown to ridge"])?;
@@ -448,6 +516,14 @@ pub(super) fn verify(place: &Place, alternative: &[Point]) -> Result<Value, Stri
         let front = world.walk_both_ways(&place.to_deck, ["front ascent", "front descent"])?;
         let route = east_return(place);
         let east = world.walk_both_ways(&route, ["east descent", "east ascent"])?;
+        let walk = stores_walk(place);
+        world.walk_both_ways(&walk, ["stores entry", "stores exit"])?;
+        for pair in walk.windows(2) {
+            world.sweep_clear(pair[0], pair[1], 0.55, 1.6)?;
+        }
+        // The covered bypass and the direct aisle meet at both ends.
+        world.sweep_clear(route[6], *walk.last().unwrap(), 0.55, 1.6)?;
+        stores = Some(walk);
         for &[x, y, z] in &place.arrivals {
             world.clear([x, y, z], 1., 2.)?;
             for u in [-1., 0., 1.] {
@@ -471,6 +547,7 @@ pub(super) fn verify(place: &Place, alternative: &[Point]) -> Result<Value, Stri
         "walking_markers": place.to_deck.len(),
         "crown_walk": crown,
         "east_return": escape,
+        "stores_walk": stores,
         "exit_sealed": !world.gate.is_empty(),
         "portal_webs": place.webs.len(),
     });
@@ -863,6 +940,57 @@ mod tests {
         }
         // At the dismount the near stone hides even the centre.
         assert!(!visible(68., 0., 89.));
+    }
+
+    #[test]
+    fn stores_walk_reaches_a_screened_room_and_exits_onto_the_aisle() {
+        use super::super::Kind;
+
+        let mut routes = BTreeSet::new();
+        for kind in [Kind::Freight, Kind::Shore, Kind::Landing] {
+            for side in [Side::North, Side::South] {
+                let mut place = build(
+                    1,
+                    &Design {
+                        kind,
+                        side,
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
+                let walk = stores_walk(&place);
+                assert_eq!(place.report["checks"]["stores_walk"], json!(walk));
+                assert!(walk.contains(&place.stores_point()));
+                let y = place.deck[1];
+                let [u, _, z] = place.stores_point();
+                let panels = place
+                    .instances
+                    .iter_mut()
+                    .find(|i| i.id.contains(".stores:"))
+                    .unwrap();
+                routes.insert(
+                    walk.iter()
+                        .map(|p| p[1].abs().to_bits())
+                        .collect::<Vec<_>>(),
+                );
+
+                // Extend the solid partition screening the cache across
+                // the west hatch. The direct aisle must still work.
+                let mut obstruction = panels.clone();
+                let screen = [u, y + 1.35 * y.signum(), z + 0.6];
+                obstruction.hulls.retain(|h| intersects(h, screen, 0., 0.));
+                assert_eq!(obstruction.hulls.len(), 1);
+                crate::director::expedition::crossing::place_on_chord(
+                    std::slice::from_mut(&mut obstruction),
+                    [-2., 0., 0.],
+                    [0.; 2],
+                );
+                panels.hulls.extend(obstruction.hulls);
+                let error = verify(&place, &place.alternative).unwrap_err();
+                assert!(error.contains("stores entry: blocked route"), "{error}");
+            }
+        }
+        assert_eq!(routes.len(), 3);
     }
 
     #[test]

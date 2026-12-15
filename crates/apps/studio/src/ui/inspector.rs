@@ -340,7 +340,8 @@ fn volume(ui: &Ui, app: &mut App, index: usize) {
     }
     let (mut edited, mut done) = (None, false);
     if controls::page_section(ui, "volume-box", "Box", None, true) {
-        let d = ui.begin_disabled_with_cond(locked.is_some() || !v.in_world());
+        let why = locked.as_deref().or_else(|| (!v.in_world()).then_some(unplaced));
+        let d = theme::off(ui, why);
         (edited, done) = volume_box(ui, &v.frame);
         d.end();
         if let Some(why) = &locked {
@@ -413,7 +414,7 @@ fn bsp_link_menu(ui: &Ui, app: &App, volume: usize, actions: &mut Vec<Action>) {
     if let Some(_menu) = super::controls::menu(ui, "Link BSPs", "link-bsp", "Choose which BSP the player leaves and enters") {
         let block = scenario.volume_block(scenario_edit::volumes::VolumeKind::BspSwitch);
         if !app.session.allow_growth() && block.len() >= block.capacity() {
-            if ui.menu_item("Allow growing full blocks") {
+            if theme::MenuEntry::new("Allow growing full blocks").icon(icon::PLUS).show(ui) {
                 actions.push(Action::SetAllowGrowth(true));
             }
             return;
@@ -423,7 +424,7 @@ fn bsp_link_menu(ui: &Ui, app: &App, volume: usize, actions: &mut Vec<Action>) {
             if let Some(_from) = ui.begin_menu(label) {
                 ui.text_disabled("To");
                 for (to, name) in names.iter().filter(|(index, _)| index != from) {
-                    if ui.menu_item(name) {
+                    if theme::MenuEntry::new(name).show(ui) {
                         actions.push(Action::LinkBsp(scenario_edit::volumes::BspSwitch {
                             volume, from: *from, to: *to,
                         }));
@@ -911,7 +912,7 @@ fn breadcrumbs(ui: &Ui, app: &App, location: &NavLocation, tag: TagId, actions: 
         ("tags-back", "Back", false, theme::Chevron::Left, NavAction::Back),
         ("tags-forward", "Forward", true, theme::Chevron::Right, NavAction::Forward),
     ] {
-        let off = ui.begin_disabled_with_cond(!app.can_navigate(forward));
+        let off = theme::off_if(ui, !app.can_navigate(forward), if forward { "Nothing to go forward to" } else { "Nothing to go back to" });
         if theme::chevron_button(ui, id, tip, dir) {
             actions.push(Action::Navigate(action));
         }
@@ -926,12 +927,14 @@ fn breadcrumbs(ui: &Ui, app: &App, location: &NavLocation, tag: TagId, actions: 
         (icon::UNDO, "tags-undo", "Undo the last edit to this tag", can.0, Action::UndoDoc(Doc::Tag(tag))),
         (icon::REDO, "tags-redo", "Redo the edit to this tag", can.1, Action::RedoDoc(Doc::Tag(tag))),
     ] {
-        let off = ui.begin_disabled_with_cond(!on);
+        let off = theme::off_if(ui, !on, if glyph == icon::UNDO { "Nothing to undo" } else { "Nothing to redo" });
         if controls::tool(ui, glyph, id, false, false) {
             actions.push(action);
         }
         off.end();
-        ui.set_item_tooltip(tip);
+        if on {
+            ui.set_item_tooltip(tip);
+        }
         ui.same_line_with_spacing(0.0, 2.0);
     }
     if location.trail.is_empty() {

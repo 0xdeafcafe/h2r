@@ -9,7 +9,7 @@ use std::time::Duration;
 use guest_layout::GuestMemory;
 use sim_bridge::sim_sound::{
     levels::CLASS_STATES,
-    mixer_feed::{FEED_PERIOD_MS, MixerHost},
+    mixer_feed::{Chunks, Clips, FEED_PERIOD_MS, MixerHost},
 };
 use sim_sound::{
     class::MUSIC,
@@ -19,7 +19,7 @@ use sim_sound::{
     instances::{SourceParams, TagIndex},
 };
 use sim_world::Handle;
-use sound_clips::{ClipSource, GestaltLibrary, OwnedRaw};
+use sound_clips::{ClipError, ClipKey, ClipSource, GestaltLibrary, Got, OwnedRaw};
 
 const MAP: &str = "05a_deltaapproach";
 const TRACK: &str = r"sound\music\10_retro_full\10retro";
@@ -38,63 +38,77 @@ pub(super) fn connect(mixer: &Arc<Mutex<audio::Mixer>>, tables: Option<&Arc<wma:
     });
 }
 
-/// Proximity is a proxy for contact. A casualty also counts so ranged
-/// engagements can start the score before the player reaches the post.
+const HOLD: u32 = 12 * sim_sound::events::TICKS_PER_SECOND;
+const PIECES: [&str; 3] = ["alt_loop", "loop", "out"];
+
 #[derive(Default)]
 struct Contact {
     count: Option<usize>,
-    engaged: bool,
-    ranged_ticks: u8,
+    vitality: Option<(u32, f32)>,
+    nearby: bool,
+    hold: u32,
 }
 
 impl Contact {
-    fn sample(&mut self, player: Option<[f32; 3]>, defenders: &[[f32; 3]]) -> bool {
+    fn sample(
+        &mut self,
+        player: Option<[f32; 3]>,
+        defenders: &[[f32; 3]],
+        vitality: Option<(u32, f32)>,
+        secured: bool,
+        complete: bool,
+    ) -> [f32; 3] {
+        if complete {
+            return [0., 0., 1.];
+        }
+        let Some(at) = player else {
+            *self = Self::default();
+            return [0.; 3];
+        };
         let lost = self
             .count
             .replace(defenders.len())
             .is_some_and(|n| defenders.len() < n);
-        let Some(at) = player.filter(|_| !defenders.is_empty()) else {
-            self.engaged = false;
-            self.ranged_ticks = 0;
-            return false;
-        };
-        // Different enter and exit radii keep the track from retriggering
-        // when the player moves around the edge of a defended site.
-        let radius: f32 = if self.engaged { 30.0 } else { 20.0 };
-        // A distant casualty should play a phrase, not one tick of music.
-        self.ranged_ticks = if lost {
-            150
+        let hit = self
+            .vitality
+            .zip(vitality)
+            .is_some_and(|((unit, before), (now, after))| unit == now && after < before);
+        self.vitality = vitality;
+        let distance = defenders
+            .iter()
+            .map(|p| p.iter().zip(at).map(|(a, b)| (a - b).powi(2)).sum::<f32>())
+            .fold(f32::INFINITY, f32::min)
+            .sqrt();
+        // Keep the proximity latch separate from ranged combat so a hit
+        // does not latch the player inside the wider exit radius.
+        self.nearby = distance <= if self.nearby { 30. } else { 20. };
+        self.hold = if defenders.is_empty() {
+            0
+        } else if self.nearby || hit || lost {
+            HOLD
         } else {
-            self.ranged_ticks.saturating_sub(1)
+            self.hold.saturating_sub(1)
         };
-        self.engaged = self.ranged_ticks > 0
-            || defenders.iter().any(|p| {
-                p.iter().zip(at).map(|(a, b)| (a - b).powi(2)).sum::<f32>() <= radius * radius
-            });
-        self.engaged
+        // Linear amplitudes relative to the combat peak (-12 dB).
+        if secured {
+            [0.5, 0., 0.]
+        } else if self.hold > 0 {
+            [0., 1., 0.]
+        } else {
+            let approach = ((50. - distance) / 30.).clamp(0., 1.);
+            [0.112 + 0.17 * approach, 0., 0.]
+        }
     }
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 struct Cue {
-    piece: Option<&'static str>,
+    levels: [f32; 3],
     db: Option<f32>,
 }
 
 impl Cue {
-    fn new(m: &dyn GuestMemory, combat: bool, secured: bool, complete: bool) -> Self {
-        let (piece, trim) = if complete {
-            ("out", 12.0)
-        } else if secured {
-            ("alt_loop", 16.0)
-        } else if combat {
-            ("loop", 12.0)
-        } else {
-            return Self {
-                piece: None,
-                db: None,
-            };
-        };
+    fn new(m: &dyn GuestMemory, levels: [f32; 3]) -> Self {
         // Same per-class fader as GuestLevels. Leave headroom for dialogue.
         let db = m
             .u32(CLASS_STATES)
@@ -102,11 +116,8 @@ impl Cue {
             .filter(|&p| p != 0)
             .and_then(|p| m.f32(p.checked_add(16 * u32::from(MUSIC) + 4)?).ok())
             .filter(|db| db.is_finite() && *db > -64.0)
-            .map(|db| db.min(0.0) - trim);
-        Self {
-            piece: Some(piece),
-            db,
-        }
+            .map(|db| db.min(0.0) - 12.0);
+        Self { levels, db }
     }
 }
 
@@ -126,9 +137,12 @@ impl Score {
         defenders: &[[f32; 3]],
         secured: bool,
         complete: bool,
+        vitality: Option<(u32, f32)>,
     ) {
-        let combat = self.contact.sample(player, defenders);
-        let cue = Cue::new(m, combat, secured && player.is_some(), complete);
+        let levels = self
+            .contact
+            .sample(player, defenders, vitality, secured, complete);
+        let cue = Cue::new(m, levels);
         if self.last == Some(cue) {
             return;
         }
@@ -176,7 +190,7 @@ fn play(
     let gestalt = tags::sound::Gestalt::read(&mut map).map_err(|e| e.to_string())?;
     let mut library = GestaltLibrary::new(gestalt, Box::new(OwnedRaw(files)));
     let mut tags = std::collections::BTreeMap::new();
-    for piece in ["loop", "alt_loop", "out"] {
+    for piece in PIECES {
         let path = format!(r"{TRACK}\{piece}");
         let tag = map
             .tag(map::TagQuery::NameInGroup(&path, map::FourCC(*b"snd!")))
@@ -188,83 +202,172 @@ fn play(
     }
     drop(map);
     let clips = ClipSource::new(library, Some(tables), ClipSource::DEFAULT_BUDGET);
-    let mut host = MixerHost::new(mixer, clips);
-    // One private stream. Each cue plays its segment once. A change to
-    // the class fader updates the voice without restarting the music.
-    let handle = Handle::new(1, 0);
-    let mut current = None;
-    let mut feeding = false;
+    let mut host = MixerHost::new(
+        mixer,
+        ScoreClips {
+            source: Arc::new(clips),
+            ending: tags["out"],
+        },
+    );
+    let result = mix(&mut host, PIECES.map(|p| tags[p]), rx);
+    host.clear();
+    result
+}
+
+// MixerHost treats each stream as one segment. Reopen at EOF in its
+// read-ahead queue, so repeats use the audio clock even during a sim stall.
+struct ScoreClips {
+    source: Arc<ClipSource>,
+    ending: TagIndex,
+}
+
+impl Clips for ScoreClips {
+    fn get(&mut self, key: ClipKey) -> Result<Got, ClipError> {
+        self.source.get(key)
+    }
+
+    fn stream(&mut self, key: ClipKey) -> Result<Box<dyn Chunks>, ClipError> {
+        let reader = self.source.stream(key)?;
+        if key.tag.0 == self.ending.0 {
+            return Ok(Box::new(reader));
+        }
+        let source = self.source.clone();
+        Ok(Box::new(Repeat {
+            reader: Box::new(reader),
+            reopen: move || Ok(Box::new(source.stream(key)?) as Box<dyn Chunks>),
+            heard: false,
+        }))
+    }
+}
+
+struct Repeat<F> {
+    reader: Box<dyn Chunks>,
+    reopen: F,
+    heard: bool,
+}
+
+impl<F: Fn() -> Result<Box<dyn Chunks>, ClipError> + Send> Chunks for Repeat<F> {
+    fn channels(&self) -> u16 {
+        self.reader.channels()
+    }
+    fn rate(&self) -> u32 {
+        self.reader.rate()
+    }
+    fn next_chunk(&mut self) -> Result<Option<Vec<i16>>, ClipError> {
+        loop {
+            if let Some(pcm) = self.reader.next_chunk()? {
+                self.heard |= !pcm.is_empty();
+                return Ok(Some(pcm));
+            }
+            if !self.heard {
+                return Err(ClipError::Failed("empty Incursion music loop".into()));
+            }
+            self.reader = (self.reopen)()?;
+            self.heard = false;
+        }
+    }
+}
+
+// Smooth in amplitude. A matching attack and release preserves the sum
+// while switching pieces, including if contact returns partway through.
+fn fade(level: f32, target: f32, seconds: f32) -> f32 {
+    let next = target + (level - target) * (-seconds / 1.2).exp();
+    if (next - target).abs() < 0.001 {
+        target
+    } else {
+        next
+    }
+}
+
+fn mix(
+    host: &mut MixerHost<ScoreClips>,
+    tags: [TagIndex; 3],
+    rx: mpsc::Receiver<Cue>,
+) -> Result<(), String> {
+    let Ok(mut cue) = rx.recv() else {
+        return Ok(());
+    };
+    let mut levels = [0.; 3];
     let mut scene = Scene::default();
-    while let Ok(mut cue) = rx.recv() {
-        // The encounter may have advanced or ended while opening the map.
+    let mut last = std::time::Instant::now();
+    loop {
+        // A donor load may outlast the encounter. Discard stale cues
+        // before opening a stream or spending any time on decode.
         loop {
             match rx.try_recv() {
                 Ok(newer) => cue = newer,
-                Err(mpsc::TryRecvError::Disconnected) => {
-                    host.clear();
-                    return Ok(());
-                }
+                Err(mpsc::TryRecvError::Disconnected) => return Ok(()),
                 Err(mpsc::TryRecvError::Empty) => break,
             }
         }
-        let Some(piece) = cue.piece else {
-            if current.take().is_some() {
-                host.clear();
-            }
-            continue;
-        };
-        if current != Some(piece) {
-            host.clear();
-            host.event(&TableEvent::Started {
-                handle,
-                tag: tags[piece],
-                object: None,
-                class: MUSIC,
-                announcer: false,
-                selection: Selection {
-                    range: 0,
-                    permutation: 0,
-                    chunk: 0,
-                },
-                gain: 0.0,
-                pitch: 0.0,
-                source: SourceParams::default(),
-                looping: true,
-                detail: false,
-                level: 0.0,
-                distance: [0.0; 2],
-                submix_distance: false,
-                track: Some((handle, 0)),
-                follows: None,
-                custom: u32::MAX,
-                seed: 0,
-                tick: 0,
-            });
-            let counters = host.feed_counters();
-            if counters.clip_failed + counters.clip_refused > 0 || host.held() == 0 {
-                host.clear();
-                return Err(format!("could not stream {TRACK}\\{piece}"));
-            }
-            if !feeding && let Err(e) = host.spawn_feeder(Duration::from_millis(FEED_PERIOD_MS)) {
-                host.clear();
-                return Err(e.to_string());
-            }
-            feeding = true;
-            current = Some(piece);
-        }
+        let elapsed = last.elapsed().as_secs_f32().min(0.1);
+        last = std::time::Instant::now();
         scene.gains.clear();
-        scene.gains.push((
-            handle,
-            cue.db.map(|db| ChannelMix {
-                db,
-                distance: [0.0; 2],
-                flat: None,
-            }),
-        ));
+        for (i, level) in levels.iter_mut().enumerate() {
+            let handle = Handle::new(1, i as u16);
+            let before = *level;
+            *level = fade(before, cue.levels[i], elapsed);
+            if *level == 0. {
+                if before > 0. {
+                    host.event(&TableEvent::Ended {
+                        handle,
+                        reason: sim_sound::owners::Reason::Faded,
+                        tick: 0,
+                    });
+                }
+                continue;
+            }
+            if before == 0. {
+                host.event(&TableEvent::Started {
+                    handle,
+                    tag: tags[i],
+                    object: None,
+                    class: MUSIC,
+                    announcer: false,
+                    selection: Selection {
+                        range: 0,
+                        permutation: 0,
+                        chunk: 0,
+                    },
+                    gain: 0.0,
+                    pitch: 0.0,
+                    source: SourceParams::default(),
+                    looping: PIECES[i] != "out",
+                    detail: false,
+                    level: 0.0,
+                    distance: [0.0; 2],
+                    submix_distance: false,
+                    track: Some((handle, 0)),
+                    follows: None,
+                    custom: u32::MAX,
+                    seed: 0,
+                    tick: 0,
+                });
+                if host.voice(handle).is_none() {
+                    return Err(format!("could not stream {TRACK}\\{}", PIECES[i]));
+                }
+            }
+            scene.gains.push((
+                handle,
+                cue.db.map(|db| ChannelMix {
+                    db: db + 20. * level.log10(),
+                    distance: [0.; 2],
+                    flat: None,
+                }),
+            ));
+        }
+        // frame also refills all active streams on this private worker.
         host.frame(&scene);
+        let counters = host.feed_counters();
+        if counters.clip_failed + counters.clip_refused > 0 {
+            return Err(format!("could not decode {TRACK}"));
+        }
+        match rx.recv_timeout(Duration::from_millis(FEED_PERIOD_MS)) {
+            Ok(newer) => cue = newer,
+            Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(()),
+            Err(mpsc::RecvTimeoutError::Timeout) => (),
+        }
     }
-    host.clear();
-    Ok(())
 }
 
 #[cfg(test)]
@@ -273,21 +376,84 @@ mod tests {
     use guest_layout::testing::FakeGuest;
 
     #[test]
-    fn approach_contact_retreat_and_ranged_casualties() {
+    fn approach_contact_lull_and_clearance() {
         let mut contact = Contact::default();
-        let post = [[0.; 3]];
-        let sample = |d| Some([d, 0., 0.]);
-        assert!(!contact.sample(sample(21.), &post));
-        assert!(contact.sample(sample(20.), &post));
-        assert!(contact.sample(sample(29.), &post));
-        assert!(!contact.sample(sample(31.), &post));
-        assert!(!contact.sample(sample(40.), &[[0.; 3]; 2]));
-        assert!(contact.sample(sample(40.), &post));
-        assert!(contact.sample(sample(40.), &post));
-        assert!(!contact.sample(None, &post));
-        assert!(!contact.sample(sample(25.), &post));
-        assert!(contact.sample(sample(1.), &post));
-        assert!(!contact.sample(sample(1.), &[]));
+        let mut sample = |d, n, hp| {
+            contact.sample(
+                Some([d, 0., 0.]),
+                &[[0.; 3]; 2][..n],
+                Some((1, hp)),
+                false,
+                false,
+            )
+        };
+        let far = sample(60., 2, 2.);
+        let near = sample(21., 2, 2.);
+        assert!(near[0] > far[0] && far[0] > 0.);
+        let combat = [0., 1., 0.];
+        assert_eq!(sample(20., 2, 2.), combat);
+        for _ in 0..HOLD {
+            assert_eq!(sample(29., 2, 2.), combat);
+        }
+        for _ in 1..HOLD {
+            assert_eq!(sample(60., 2, 2.), combat);
+        }
+        assert_eq!(sample(60., 2, 2.), far);
+        assert_eq!(sample(60., 2, 1.5), combat);
+        for _ in 0..HOLD {
+            sample(60., 2, 1.5);
+        }
+        assert_eq!(sample(60., 2, 1.5), far);
+        assert_eq!(sample(60., 1, 1.5), combat);
+        assert_eq!(sample(60., 0, 1.5), far);
+    }
+
+    #[test]
+    fn crossfade_can_reverse_and_releases_the_old_voice() {
+        let mut a = fade(1., 0., 0.01);
+        let mut b = fade(0., 1., 0.01);
+        assert!(a > 0.99 && b > 0.);
+        for _ in 0..100 {
+            a = fade(a, 0., 0.01);
+            b = fade(b, 1., 0.01);
+        }
+        assert!(a > 0.3 && b > 0.3 && (a + b - 1.).abs() < 0.001);
+        assert!(fade(a, 1., 0.01) > a);
+        for _ in 0..900 {
+            b = fade(b, 0., 0.01);
+        }
+        assert_eq!(b, 0.);
+    }
+
+    #[test]
+    fn repeat_reopens_at_the_next_sample_and_refuses_empty_loops() {
+        struct Phrase(u8);
+        impl Chunks for Phrase {
+            fn channels(&self) -> u16 {
+                1
+            }
+            fn rate(&self) -> u32 {
+                44100
+            }
+            fn next_chunk(&mut self) -> Result<Option<Vec<i16>>, ClipError> {
+                if self.0 == 0 {
+                    return Ok(None);
+                }
+                self.0 -= 1;
+                Ok(Some(vec![self.0 as i16]))
+            }
+        }
+        let mut stream = Repeat {
+            reader: Box::new(Phrase(2)),
+            reopen: || Ok(Box::new(Phrase(2)) as Box<dyn Chunks>),
+            heard: false,
+        };
+        for n in [1, 0, 1, 0, 1] {
+            assert_eq!(stream.next_chunk().unwrap(), Some(vec![n]));
+        }
+        stream.reader = Box::new(Phrase(0));
+        stream.heard = false;
+        assert!(stream.next_chunk().is_err());
     }
 
     #[test]
@@ -300,50 +466,37 @@ mod tests {
             .put_u32(CLASS_STATES, base)
             .put_f32(level, -6.0);
         let (tx, rx) = mpsc::channel();
-        let quiet = Cue {
-            piece: None,
-            db: None,
-        };
         let mut score = Score {
-            last: Some(quiet),
+            last: Some(Cue {
+                levels: [0.; 3],
+                db: None,
+            }),
             tx: Some(tx),
             ..Score::default()
         };
         let at = Some([0.; 3]);
-        score.update(&m, at, &[[60.; 3]], false, false);
-        assert!(rx.try_recv().is_err());
-        score.update(&m, at, &[[1.; 3]], false, false);
+        score.update(&m, at, &[], true, false, None);
         assert_eq!(
             rx.try_recv().unwrap(),
             Cue {
-                piece: Some("loop"),
+                levels: [0.5, 0., 0.],
                 db: Some(-18.)
             }
         );
-        score.update(&m, at, &[], false, false);
-        assert_eq!(rx.try_recv().unwrap(), quiet);
-        score.update(&m, at, &[], true, false);
+        score.update(&m, None, &[], false, false, None);
+        assert_eq!(rx.try_recv().unwrap().levels, [0.; 3]);
+        score.update(&m, at, &[], false, false, None);
+        assert!(rx.try_recv().unwrap().levels[0] > 0.);
+        m.put_f32(level, -64.);
+        score.update(&m, at, &[], true, true, None);
         assert_eq!(
             rx.try_recv().unwrap(),
             Cue {
-                piece: Some("alt_loop"),
-                db: Some(-22.)
-            }
-        );
-        score.update(&m, None, &[], false, false);
-        assert_eq!(rx.try_recv().unwrap(), quiet);
-        score.update(&m, at, &[], true, false);
-        assert_eq!(rx.try_recv().unwrap().piece, Some("alt_loop"));
-        m.put_f32(level, -64.0);
-        score.update(&m, at, &[], true, true);
-        assert_eq!(
-            rx.try_recv().unwrap(),
-            Cue {
-                piece: Some("out"),
+                levels: [0., 0., 1.],
                 db: None
             }
         );
-        score.update(&m, at, &[], true, true);
+        score.update(&m, at, &[], true, true, None);
         assert!(rx.try_recv().is_err());
         score.stop();
         assert_eq!(rx.try_recv(), Err(mpsc::TryRecvError::Disconnected));

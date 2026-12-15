@@ -119,12 +119,12 @@ pub(super) fn verify(place: &Place) -> Result<Value, String> {
     {
         return Err("expected a level patch join, uphill ramp and dispatch landing".into());
     }
-    foundation(place, *turn, end[0])?;
+    foundation(place, *turn, deck[0] + 6.)?;
     let start = floor(place, [(x + seam[0]) * 0.5, y, z]);
     let goal = floor(place, *deck);
     let below = floor(place, [deck[0], y, z]);
-    let low = [below[0] - HALF_WIDTH, y, below[2]];
-    let high = [below[0] + HALF_WIDTH, y, below[2]];
+    let low = [below[0] - 5.5, y, below[2]];
+    let high = [below[0] + 6., y, below[2]];
     let quads = [
         strip(*turn, seam),
         strip(seam, *toe),
@@ -140,7 +140,7 @@ pub(super) fn verify(place: &Place) -> Result<Value, String> {
         support(place, &quads[3])?,
         support(place, &quads[4])?,
     ];
-    for (from, to) in [(*turn, *toe), (*toe, *crest), (*crest, end), (below, below)] {
+    for (from, to) in [(*turn, *toe), (*toe, *crest), (*crest, end), (low, high)] {
         if let Some(item) = place.instances.iter().find(|i| {
             i.hulls
                 .iter()
@@ -190,13 +190,15 @@ pub(super) fn verify(place: &Place) -> Result<Value, String> {
     let stores = bind(4, below)?;
     let [crew, defender] = incursion::posts(&quads).map(|p| floor(place, p));
     bind(2, crew)?;
-    for post in incursion::defenders(defender) {
+    for (i, post) in incursion::defenders(defender).into_iter().enumerate() {
         let at = floor(place, post);
-        bind(3, at)?;
+        let surface = incursion::defender_surface(i);
+        bind(surface, at)?;
+        let from = if surface == 4 { below } else { crew };
         if let Some(item) = place.instances.iter().find(|i| {
             i.hulls
                 .iter()
-                .any(|h| incursion::obscures_posts(&h.planes, [crew, at]))
+                .any(|h| incursion::obscures_posts(&h.planes, [from, at]))
         }) {
             return Err(format!("{} obscures native posts", item.id));
         }

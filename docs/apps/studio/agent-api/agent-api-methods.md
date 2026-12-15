@@ -446,17 +446,19 @@ Notes on some:
   default 16) rows of `{at, colour}` over the input 0 to 1. The blob
   does not say it is a colour, so the caller picks the field.
 - **The field panel.** `tag.view {tag?, path?, field?, search?,
-  changed?, unnamed?, show_as?, tab?, view?, aside_folded?}` drives the Tags tool's panel and
+  changed?, unnamed?, show_as?, tab?, view?, compare?, aside_folded?}` drives the Tags tool's panel and
   returns what it shows. `tag` selects a tag in the Tags tool. `path`,
   a list element (`parts[1]`, or by offset `+0x8[1]`), shows that
   element as the whole panel, as its **Open alone** does; empty shows
   the root. `field`, a `tag.set` path, focuses that field through the
   navigation (as `nav.go`), which opens its lists and its Unnamed
   fields group; on its own it is shown from the root, and it clears the
-  filters. `search` sets the filter row's **Find a field** (empty
-  clears it) and `changed` sets **Changed only**; with either on, the
+  filters. `search` sets the toolbar's **Find a field** (empty
+  clears it) and `changed` sets the **Changed** chip; with either on, the
   hit list replaces the rows, as `tag.find` describes. `unnamed` sets
-  **Show unnamed fields**. `show_as: {path, as}` sets how an unnamed
+  the **Unnamed** chip. `compare` (`off`, `saved`, `disc`) sets the
+  toolbar's **Compare**: a row whose value differs from that layer shows
+  it after the unit, with a Revert. `show_as: {path, as}` sets how an unnamed
   value is shown (`decimal`, `whole_number`, `hex`, or null for the
   guess from its bits), kept for that field of every tag of the group
   and saved with the layout. `aside_folded` folds the tag page's side
@@ -467,7 +469,7 @@ Notes on some:
   With no params it only reads. The result
   is `{tag, tabs, tab, view, default_tab, scope, state, read_only, path,
   breadcrumbs, field, search, changed, unnamed, rows, unnamed_hidden,
-  header, aside_folded, location}`: `tabs` is the page's tabs in order,
+  header, aside_folded, compare, location}`: `tabs` is the page's tabs in order,
   `[{id, label, mark}]`, the kind tab first (`wave`, `shader`, `weapon`;
   none on a kind without one), then `data`, `bytes`, `live` and `changes`
   ([tag-editing.md](../tag-editing.md#tabs)); `mark` is
@@ -501,8 +503,8 @@ Notes on some:
   a tag no tab has shown: `{address, tab, selected, path_bar, top_row,
   scroll, class, own_first, drawer, widths, panes}`, `selected` the
   selected row's address `{tag, path, at, len}`, `path_bar` the path
-  bar's crumbs as drawn and `top_row` the path of the form's topmost
-  visible row they name, `scroll` each pane's (`form`, `outline`,
+  bar's crumbs as drawn (the kind name alone while nothing is selected),
+  `top_row` the path of the form's topmost visible row, `scroll` each pane's (`form`, `outline`,
   `aside`), `class` the width class (`narrow`, `medium`, `wide`), and
   `panes` each pane's rectangle as last drawn (`path_bar`, `outline`,
   `form`, `aside`, `rail` while folded, `second`, `drawer`)

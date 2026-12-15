@@ -257,7 +257,7 @@ pub struct Params {
     pub bloom: [f32; 4],
     /// Shoulder start, contrast, saturation, glare gain.
     pub grade: [f32; 4],
-    /// The sun's uv, 1 when the sun is ahead of the eye, width over height.
+    /// The sun's uv, minimum sky depth (zero disables glare), width over height.
     pub sun: [f32; 4],
     /// The glare's tint and radius.
     pub glare: [f32; 4],
@@ -274,14 +274,16 @@ impl Params {
     /// through `lens` when there is one.
     pub fn new(look: &Look, size: (u32, u32), sun: Option<[f32; 2]>, lens: Option<Lens>) -> Self {
         let [r, g, b] = look.glare_tint;
-        let (u, v, ahead) = sun.map_or((0.5, 0.5, 0.0), |[u, v]| (u, v, 1.0));
+        let (u, v, sky) = sun
+            .filter(|uv| uv.iter().all(|&v| (0.0..1.0).contains(&v)))
+            .map_or((0.5, 0.5, 0.0), |[u, v]| (u, v, crate::sky_draw::SKY_DEPTH));
         let shows = look.crease > 0.0 || look.ridge > 0.0;
         let lens = lens.filter(|_| shows).map_or([0.0; 4], |l| [l.far, l.pixels_per_unit, 1.0, 0.0]);
         let lens = [lens[0], lens[1], lens[2], look.sharpen];
         Self {
             bloom: [look.threshold, look.knee, look.near_gain, look.far_gain],
             grade: [look.shoulder, look.contrast, look.saturation, look.glare],
-            sun: [u, v, ahead, size.0.max(1) as f32 / size.1.max(1) as f32],
+            sun: [u, v, sky, size.0.max(1) as f32 / size.1.max(1) as f32],
             glare: [r, g, b, look.glare_radius],
             cavity: [look.crease, look.ridge, look.cavity_radius, look.cavity_reach],
             lens,
@@ -625,6 +627,7 @@ impl Glamour {
             })
         });
         let lens = lens.filter(|_| depth_view.is_some());
+        let sun = sun.filter(|_| depth_view.is_some());
         if contact && lens.is_none() {
             return 0;
         }
@@ -729,7 +732,10 @@ mod tests {
         assert_eq!(std::mem::size_of::<Params>(), 96);
         let p = Params::new(&Look::GLAMOUR, (1920, 1080), Some([0.25, 0.1]), None);
         assert_eq!(p.bloom, [0.72, 0.2, 0.35, 0.45]);
-        assert_eq!(p.sun[..3], [0.25, 0.1, 1.0]);
+        assert_eq!(p.sun[..3], [0.25, 0.1, crate::sky_draw::SKY_DEPTH]);
+        for uv in [[-0.01, 0.5], [0.5, 1.0], [f32::NAN, 0.0]] {
+            assert_eq!(Params::new(&Look::GLAMOUR, (8, 8), Some(uv), None).sun[2], 0.);
+        }
         assert!((p.sun[3] - 16.0 / 9.0).abs() < 1e-6);
         assert_eq!(Params::new(&Look::GLAMOUR, (1, 1), None, None).sun[2], 0.0, "no sun, no glare");
         assert_eq!(Params::new(&Look::GLAMOUR, (0, 0), None, None).sun[3], 1.0, "an empty target does not divide by zero");

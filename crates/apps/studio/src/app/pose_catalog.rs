@@ -1,5 +1,5 @@
 //! Every character the Pose page can pose, from every map of the source
-//! (docs/apps/studio/pose-studio.md, "Choosing a character"): read on a
+//! (docs/apps/studio/pose-studio.md, "How it works"): read on a
 //! worker, one map at a time, so the page lists them with no map open and
 //! fills in as each map is read. A pick shows the character's map in the
 //! Tags tool read only ([`App::browse_tags`]), never as the editor's level,

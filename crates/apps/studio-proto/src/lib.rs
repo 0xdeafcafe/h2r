@@ -1034,6 +1034,7 @@ pub mod method {
     pub const CINEMATIC_MARKER_SET: &str = "cinematic.marker.set";
     pub const CINEMATIC_MARKER_REMOVE: &str = "cinematic.marker.remove";
     pub const CINEMATIC_STAGE: &str = "cinematic.stage";
+    pub const CINEMATIC_VIEW: &str = "cinematic.view";
     // Package cinematics: points, flags and titles added and removed
     // (docs/apps/studio/cinematics.md, "Package cinematics").
     pub const CINEMATIC_POINT_ADD: &str = "cinematic.point.add";

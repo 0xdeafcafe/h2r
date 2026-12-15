@@ -7,7 +7,10 @@
 //!   the stores, the stream and the [`Env`](sim_players::system::Env) from it.
 //!   The rows between the guest's and the world's copies are the guest's
 //!   phases, which write the arena beyond the sets they declare, so the row
-//!   starts from what the arena holds.
+//!   starts from what the arena holds. The object table is read by the
+//!   seam's [`ImportObjects`] ([`enter_with`]): the bridge's reads only
+//!   what its write watch saw written (`sim_bridge::world::import_world_objects_watched`),
+//!   [`import_objects`] compares every body.
 //! - [`leave`] writes what the guest's later phases read: the players whole
 //!   (their globals and first-person block are not slot-tracked), the
 //!   object table's dirty slots and the stream.
@@ -26,10 +29,20 @@ pub const BEFORE_ENTRY: u32 = 0x0014_d3a0;
 /// Row 18's guest entry.
 pub const AFTER_ENTRY: u32 = 0x0014_d8b0;
 
-/// The guest's objects array into the world's object table. No map loaded,
-/// or the global unreadable, leaves an empty table; an array that disagrees
-/// with itself is a bug in the writer that left it so.
-fn import_objects(world: &World, m: &(impl Mem + ?Sized)) {
+/// How a seam brings the world's object table up to the guest before a
+/// players row: the table after it is what [`ObjectTable::import`] of the
+/// guest gives, bit for bit, whichever way it reads.
+pub type ImportObjects = fn(&World, &mut dyn GuestMemory);
+
+/// The guest's objects array into the world's object table, every body
+/// compared ([`ImportObjects`] for a seam with no write watch). No map
+/// loaded, or the global unreadable, leaves an empty table; an array that
+/// disagrees with itself is a bug in the writer that left it so.
+pub fn import_objects(world: &World, m: &mut dyn GuestMemory) {
+    import_objects_from(world, &*m)
+}
+
+fn import_objects_from(world: &World, m: &(impl Mem + ?Sized)) {
     // The table the world holds is read in place (bulk header reads, allocations and frees
     // followed, no change to a slot that agrees), and replaced by a whole import only for
     // another array or none yet, as `sim_bridge::world::import_object_table` does.
@@ -66,12 +79,18 @@ pub fn scatter_objects(world: &World, m: &mut dyn GuestMemory) -> Result<(), Mem
 }
 
 /// Before the row. Row 1 takes the tick's mask and entries from
-/// `world.input` (`takes_input`); row 18 takes none.
+/// `world.input` (`takes_input`); row 18 takes none. The objects are read
+/// by [`import_objects`].
 pub fn enter(world: &mut World, m: &mut dyn GuestMemory, takes_input: bool) -> Result<(), MemFault> {
+    enter_with(world, m, takes_input, import_objects)
+}
+
+/// [`enter`], the object table read by `objects`.
+pub fn enter_with(world: &mut World, m: &mut dyn GuestMemory, takes_input: bool, objects: ImportObjects) -> Result<(), MemFault> {
     scatter_players(world, m, false)?;
     scatter_objects(world, m)?;
     refresh_players(world, &*m);
-    import_objects(world, &*m);
+    objects(world, &mut *m);
     world.rng = read_seed(&*m)?;
     let mut env = env::import(&*m)?;
     if takes_input {

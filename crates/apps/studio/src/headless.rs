@@ -597,7 +597,13 @@ mod tag_search;
 mod tag_head_shots;
 
 #[cfg(all(test, unix))]
+mod tag_bsp_shots;
+
+#[cfg(all(test, unix))]
 mod flicker;
+
+#[cfg(all(test, unix))]
+mod off_shots;
 
 /// Writes a captured frame to `$H2_STUDIO_SHOT_DIR` when it is set, as
 /// `<test>-<n>.png` (the thread's name, which is the test's under a test
@@ -2223,7 +2229,8 @@ mod tests {
         assert_eq!(h.studio.tags.panel.link, crate::fields::Link::Viewing);
         let viewing = same_rows(&h, &mut app);
         let parts = viewing.iter().find(|r| r["path"] == "parts").unwrap();
-        assert_eq!(parts["chip"], "After reload");
+        assert!(parts["chip"].is_null(), "an unchanged list has no chip");
+        assert_eq!(parts["effect"]["id"], "reload");
         let speed = viewing.iter().find(|r| r["path"] == "speed").unwrap();
         assert!(speed["chip"].is_null(), "an unchanged not_known field has no chip");
         assert_eq!(speed["effect"]["id"], "not_known");
@@ -2355,9 +2362,12 @@ mod tests {
         let drawn = h.studio.tags.drawn.clone();
         let head = h.scene.find("win:##bench-head").expect("the tag's head").0;
         assert!((drawn.top - head[1]).abs() <= 1.0, "the head starts the page: {drawn:?} {head:?}");
-        // One search, on the head's view row, not over the rows.
+        // One search, on the toolbar under the head and its tabs, above
+        // the rows.
         let search = h.scene.find("##field-search").expect("the form's search").0;
-        assert!(search[1] >= head[1] && search[3] <= head[3] + 0.5, "the search is in the head: {search:?} {head:?}");
+        assert!(search[1] >= head[3] - 0.5, "the search is under the head: {search:?} {head:?}");
+        let first_row = drawn.first_row.expect("the form drew its rows");
+        assert!(search[3] <= first_row + 0.5, "the search is above the rows: {search:?} {first_row}");
         assert_eq!(h.scene.items.iter().filter(|i| i.label == "##field-search").count(), 1);
         // The first editable row, within 200 points of the page's top.
         let first = drawn.first_row.expect("the form drew its rows");

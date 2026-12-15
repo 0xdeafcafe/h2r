@@ -1020,6 +1020,37 @@ fn a_reload_preflights_the_whole_pending_destination_before_reserving() {
 }
 
 #[test]
+fn local_start_rechecks_the_lobby_and_owns_the_map_until_its_ticket_drops() {
+    for (pending, same_lobby) in [(0, true), (1, true), (0, false)] {
+        let (mut world, options) = reload_world();
+        let q = shared();
+        lock(&q).arm();
+        let Call::QueueGame { steps } = replay_options(options.clone()) else { unreachable!() };
+        let request = queue_local_game(&q, steps, move |_| {
+            assert_eq!(pending, 0, "a pending transition must reject before checking the lobby");
+            same_lobby.then_some(()).ok_or("selection changed".into())
+        }).unwrap();
+        world.g.put_u8(OPTIONS_PENDING, pending);
+        assert!(submit(&q, replay_options(options.clone())).is_err());
+        assert!(queue_reload(&q, options.clone(), None).is_err());
+        let (cx, mut future) = queued_future(&q, world.g, SCRATCH, &Arc::new(AtomicBool::new(false)));
+        let accepted = pending == 0 && same_lobby;
+        if accepted {
+            expect_guest_call(&mut future, &cx, guest_layout::points::OPTIONS_QUEUE.base);
+            guest_layout::entry::resume(&cx, Regs::default());
+        }
+        expect_guest_call(&mut future, &cx, guest_layout::points::GAME_TICK.base);
+        assert_eq!(request.outcome().unwrap().is_ok(), accepted);
+        assert!(lock(&q).live().is_some(), "the DVD source is still mounted");
+        assert!(submit(&q, replay_options(options.clone())).is_err());
+        assert!(submit(&q, Call::QueueGame { steps: vec![] }).is_ok(), "menu calls stay usable");
+        drop(request);
+        assert!(lock(&q).live().is_none());
+        assert!(submit(&q, replay_options(options)).is_ok());
+    }
+}
+
+#[test]
 fn ordinary_game_queues_keep_retails_pending_transition_rules() {
     let (mut world, options) = reload_world();
     world.g.put_u8(OPTIONS_PENDING, 1);

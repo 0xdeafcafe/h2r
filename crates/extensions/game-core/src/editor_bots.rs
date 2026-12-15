@@ -38,6 +38,9 @@ use bots::phantom::{Identity, MAX_PHANTOMS, PhantomHandle, Phantoms};
 use guest_layout::memory::GuestMemory;
 
 pub mod host;
+mod local_incursion;
+pub(crate) use local_incursion::install_local_round_policy;
+pub use local_incursion::local_incursion_team;
 pub mod profile;
 #[cfg(test)]
 mod tests;

@@ -107,7 +107,7 @@ fn top(piece: &SetPiece, span: (usize, usize)) -> bool {
 fn text(piece_source: Option<&str>, span: (usize, usize)) -> String {
     piece_source
         .and_then(|s| s.get(span.0..span.1))
-        .map_or_else(String::new, |t| t.split_whitespace().collect::<Vec<_>>().join(" "))
+        .map_or_else(String::new, |t| super::words::unescape(&t.split_whitespace().collect::<Vec<_>>().join(" ")))
 }
 
 fn actor_track(piece: &SetPiece, a: &Actor, source: Option<&str>) -> Track {
@@ -123,9 +123,11 @@ fn actor_track(piece: &SetPiece, a: &Actor, source: Option<&str>) -> Track {
                 Some(ActorKind::Ai) => "ai",
                 _ => "object",
             };
+            // A short name on the clip: a tag path's last part, the
+            // animation after its graph's. The tooltip has the call whole.
             let label = match (&c.source, what) {
-                (Some(s), "object") => format!("{} {s}", short(&c.call)),
-                (Some(s), _) => s.clone(),
+                (Some(s), "object") => format!("{} {}", short(&c.call), super::words::short_source(s)),
+                (Some(s), _) => super::words::short_source(s),
                 (None, _) => short(&c.call).to_owned(),
             };
             Item {
@@ -402,12 +404,22 @@ impl View {
         }
     }
 
-    /// Keep some of the cutscene on screen.
+    /// Keep the view on the cutscene: never before its first tick, never
+    /// past its end. A cutscene shorter than the canvas starts at the
+    /// left edge.
     fn clamp_pan(&mut self, ticks: u32, width: f32) {
         let shown = width / self.zoom.max(1e-6);
-        let lo = -shown * 0.5;
-        let hi = (ticks as f32 - shown * 0.5).max(lo);
-        self.pan = self.pan.clamp(lo, hi);
+        let hi = (ticks as f32 - shown).max(0.0);
+        self.pan = if self.pan.is_finite() { self.pan.clamp(0.0, hi) } else { 0.0 };
+    }
+
+    /// This view held to the cutscene ([`Self::clamp_pan`]): a view kept
+    /// from another length, or a canvas that grew, never shows past an end.
+    pub fn clamped(mut self, ticks: u32, width: f32) -> View {
+        if self.ready() {
+            self.clamp_pan(ticks, width);
+        }
+        self
     }
 
     /// The tick a drag to `x` lands on: the nearest of `marks` within

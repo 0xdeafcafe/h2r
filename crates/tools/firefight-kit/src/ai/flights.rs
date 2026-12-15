@@ -1,5 +1,5 @@
 //! One zone per possible Incursion ramp. Only a published ramp receives
-//! squads. Its disconnected downstairs witness is never an order target.
+//! squads. Its disconnected stores floor has a separate order.
 use super::{Order, ScenarioAi, Zone, hold_orders, hunt_orders};
 use anyhow::{Context, Result, ensure};
 use h1_campaign::ai::{
@@ -73,10 +73,12 @@ fn records_for(pf: &PathfindingData) -> Result<(Vec<Zone>, Vec<Order>)> {
 
 fn orders(zones: &[Zone]) -> Result<Vec<Order>> {
     let indices = (0..zones.len()).collect::<Vec<_>>();
-    let mut orders = hunt_orders(zones, &indices).map_err(anyhow::Error::msg)?;
-    // Area zero belongs to the Marine, area one to the defenders.
-    for order in &mut orders {
-        order.primary_areas.retain(|p| p.area == 1);
+    // Area zero belongs to the Marine. Separate orders prevent guards
+    // below dispatch from trying to reach the disconnected landing.
+    let mut orders = hunt_orders(zones, &indices.repeat(2)).map_err(anyhow::Error::msg)?;
+    for (i, order) in orders.iter_mut().enumerate() {
+        let area = if i < zones.len() { 1 } else { 2 };
+        order.primary_areas.retain(|p| p.area == area);
         ensure!(order.primary_areas.len() == 1, "missing defense area");
     }
     orders.extend(hold_orders(zones, &indices).map_err(anyhow::Error::msg)?);
@@ -99,25 +101,31 @@ fn zone(i: usize, flight: &Flight) -> Zone {
     for (area, (name, offsets)) in [
         ("crest", &[-2.5f32, -1.0][..]),
         ("landing", &[1.5, 4.5, 7.5, 10.5][..]),
+        ("stores", &incursion::STORES_OFFSETS[..]),
     ]
     .into_iter()
     .enumerate()
     {
         let first = zone.firing_positions.len();
         for &dx in offsets {
-            let uphill = dx < 0.;
+            let stores = area == 2;
+            let uphill = !stores && dx < 0.;
             let pitch = if uphill {
                 std::f32::consts::FRAC_PI_2 - libm::atanf(grade)
             } else {
                 std::f32::consts::FRAC_PI_2
             };
             zone.firing_positions.push(FiringPosition {
-                position: [crest + dx, y, top + dx.min(0.) * grade],
+                position: if stores {
+                    [crest + 12. + dx, y, flight.quads[4][0][2]]
+                } else {
+                    [crest + dx, y, top + dx.min(0.) * grade]
+                },
                 reference_frame: -1,
                 flags: opts.firing_position_flags,
                 area: area as i16,
                 cluster: 0,
-                sector: u32::from(flight.sectors[if uphill { 2 } else { 3 }]),
+                sector: u32::from(flight.sectors[area + 2]),
                 normal: [if uphill { std::f32::consts::PI } else { 0. }, pitch],
             });
         }
@@ -164,7 +172,7 @@ mod tests {
                 };
                 let z = zone(zones.len(), &flight);
                 for point in &z.firing_positions {
-                    let sector = if point.area == 0 { 2 } else { 3 };
+                    let sector = point.area as usize + 2;
                     let q = flight.quads[sector];
                     assert_eq!(point.sector, u32::from(flight.sectors[sector]));
                     let [x, py, h] = point.position;
@@ -177,11 +185,11 @@ mod tests {
             }
         }
         let commands = orders(&zones).unwrap();
-        assert_eq!(commands.len(), 32);
+        assert_eq!(commands.len(), 48);
         for (i, o) in commands.iter().enumerate() {
             assert_eq!(o.primary_areas.len(), 1);
             assert_eq!(o.primary_areas[0].zone, (i % 16) as i16);
-            assert_eq!(o.primary_areas[0].area, i16::from(i < 16));
+            assert_eq!(o.primary_areas[0].area, [1, 2, 0][i / 16]);
         }
     }
 }

@@ -5,7 +5,7 @@ Code: `crates/apps/studio/src/director/` contains `live.rs` (adaptive Incursion)
 Tests: `director/live/tests.rs`, `director/live/brain.rs`, `director/run/tests.rs`, `director/brain/tests.rs`, `api/director.rs`, `api/tests/director_scope_tests.rs`, `ui/console/director.rs`.
 Switch: none.
 
-**`h2 play --level incursion`** starts a [private game](editor-scenario.md#new-maps) and a matching headless Studio companion. The companion picks a seed and starts the local neural Director, which plans routes and objectives as you move. At each destination a Marine on the upper ramp faces a campaign Elite and up to two Grunts guarding the dispatch control. No manual Studio start or Rush login is needed.
+**`h2 play --level incursion`** starts a [private game](editor-scenario.md#new-maps) and a matching headless Studio companion. The companion picks a seed and starts the local neural Director, which plans routes and objectives as you move. At each destination a Marine on the upper ramp faces campaign Elites and Grunts defending the ramp, landing and stores. No manual Studio start or Rush login is needed.
 
 On a **separately paired game**, [Studio's neural API](incursion-neural.md) defaults to traversal without actors. Request `population: "native"` for native squads on a prepared host. The [Rush pilot](#incursion-pilot) uses opposing bots. [Falls Road](#falls-road) tests a fixed route without combat.
 
@@ -43,7 +43,7 @@ The game starts its neural Director automatically. For a separate manual test, p
 | Observe | Record observations and build proposed places offline. No host encounter or fresh map is required. Nothing is published to the game. |
 | Stop Incursion | Stop taking decisions, retire the active encounter and close the Rush session. The ground stays in place. Reload Incursion before another live run. |
 
-All live modes support one human and four fixed joins after the canyon. The host installs the checked destination and removes the front leaves together, then [three solid webs clear in order](incursion-neural.md#how-the-passage-opens). A little dust falls at the upper corners of the opening. The Director cannot excavate arbitrary walls.
+All live modes support one human and four fixed joins after the starting area. The host installs the checked destination and removes the front leaves together, then [three solid webs clear in order](incursion-neural.md#how-the-passage-opens). A little dust falls at the upper corners of the opening. The Director cannot excavate arbitrary walls.
 
 | Stage | What happens |
 |---|---|
@@ -64,14 +64,14 @@ Use `director.incursion` on the ordinary Studio socket. Only the owner may start
 |---|---|
 | `check` | Build the canyon and default continuation offline. Returns `{canyon, fallback, plan, max_destinations, neural}` with features for the fallback. With `all: true`, check 48 fixed designs in each of four slots, including joins and capacity, then train the [environment scorer](incursion-scorer.md). Returns `{sweep, neural}`. |
 | `compose` | On the owner socket, supply an unsigned 32-bit `seed` and `signals` for a [checked route](incursion-neural.md) offline. |
-| `geometry` | Solve one place offline. Pass integer `index` 0 for the canyon or 1–4 for a destination. Returns `{report, patches, instances}`. Destinations also return `neural` and accept optional `design` and `model` objects. |
+| `geometry` | Solve one place offline. Pass integer `index` 0 for the opening or 1–4 for a destination. Returns `{report, patches, instances}`. Pass the opening design from `compose` to replay it, or omit it for the fixed canyon. Destinations also return `neural` and accept optional `design` and `model` objects. |
 | `start` | `source: "neural"` requires an unsigned 32-bit `seed`, defaults to traversal and refuses `traversal: false` or `observe_only: true`. For native actors supply `population: "native"`, omit `traversal` and check `incursion.status.native_ready`. For `rush` and `scripted`, omit `seed` and `population`. These default to the opposing bot pilot and accept either `traversal: true` or `observe_only: true`. |
 | `status` (default) | Returns `state` and, for a run, `mode` (`native`, `traversal`, `opposing_bot_pilot` or `observe_only`), `native`, `traversal`, `run`, `source`, `trace` and any session, latest observation or errors. States are `idle`, `starting`, `observing`, `playing`, `stopping`, `stopped`, `failed` and `completed`. |
 | `stop` | Requests shutdown and reports the current state. Check `status` until `stopping` ends. Unconfirmed native retirement returns `failed` with the encounter index and original commit in `error`. |
 
 For a visual check, call `director.incursion` with `{"action":"geometry","index":1,"design":{"kind":"shore","side":"south","scale":"wide"}}`. Omitted fields default to freight, north, split, compact and tunnel. `live.rs` returns anchors, routes, checks, counts and the full [region payloads](../../extensions/agent/agent-api-edit.md#incursion-regions) without pairing, writing files or publishing. Patches carry base64 heights, holes and weights, and instance hulls carry draw faces and collision planes.
 
-At each destination Studio checks two walks between the yard and dispatch in both directions with the gate closed. The front ramp follows `report.to_deck` and the east route through stores follows `report.checks.east_return`. The [offline pathfinding check](../../engine/sim-ai/actors-on-live-ground.md#incursion-corridor) in `report.checks.native_corridor` covers only the front approach across the seam and up the ramp. It runs without live actors.
+The stores approach and return are checked in `report.checks.stores_walk`. At each destination Studio checks two walks between the yard and dispatch in both directions with the gate closed. The front ramp follows `report.to_deck` and the east route through stores follows `report.checks.east_return`. The [offline pathfinding check](../../engine/sim-ai/actors-on-live-ground.md#incursion-corridor) in `report.checks.native_corridor` covers only the front approach across the seam and up the ramp. It runs without live actors.
 
 The scripted fixture proposes wide freight in a vehicle or compact landing on foot. It reserves the last of two revisions for a voluntary visit. A stop can suggest a shore with either control, a return can suggest a relay, and a visible return can prompt one patrol diversion per place.
 

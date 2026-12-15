@@ -14,7 +14,7 @@ use studio_proto::{code, method as m};
 use tags::registry::{Kind, Layout};
 
 use super::scenario::refused;
-use super::{METHODS, MethodDef, P, Provider, Reply, def, err};
+use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
 use crate::app::tag_api;
 use crate::app::interact::{ClipAction, Source};
@@ -134,9 +134,9 @@ fn rows(
 
 const VIEW: MethodDef = def(
     m::TAG_VIEW,
-    "Drive the Tags tool's field panel and read what it shows. `tag` selects a tag in the Tags tool; `path` (a list element, `parts[1]`) shows that element as the whole panel, as Open alone does (empty for the root); `field` (a tag.set path) focuses a field, opening its lists and its Unnamed fields group (alone, from the root, and clearing the filters); `search` sets the filter row's Find a field (empty clears it); `changed` sets Changed only; `unnamed` sets Show unnamed fields; `show_as` sets how an unnamed value is shown (`as` null for the guess), kept for that field of every tag of the kind; `tab` shows one of the tag's page `tabs` (its kind tab, `data`, `bytes`, `live`, `changes`) and `view` one of its kind tab's views (a weapon's `overview`, `vr_poses`; a view alone is the kind tab's), each refused naming the ones the tag has; the page in front takes the tab when it is the tag's; `aside_folded` folds the tag page's side panel (the preview, a sound's player, Links, History) to its 28 pt rail, giving the body its width, or opens it: the user's setting for every tag, saved with the layout, as the panel's fold, its rail and Alt+Cmd+0 set it. With none it only reads. `aside_folded` answers the setting. `tabs` are the page's tabs in order, Changes marked `unsaved` with the head's count and Live `live` while a game takes the edits (`sending` while one is on its way); `tab` and `view` the tab shown, `default_tab` the one the tag opens on; `scope` the head's scope chip (the package edits are saved into, the maps they reach); `state` `ready`, `missing` or `no_definition` (no layout: Bytes shows it); `read_only` why nothing here can be changed, null when it can. `path` is the element shown and `breadcrumbs` its crumbs as drawn, `rows` the rows the panel shows of it — with a search or Changed only on, the hit list's rows, each a `tag.data` row of the field it found — `unnamed_hidden` the unnamed rows in a folded group (0 with a filter on), `header` the header's lines as drawn, with the search budget's sentence last when the walk stopped at 5,000 list items; `location` the tab's view of the tag (its tab, the selected field's address, the path bar's crumbs and the top row they name, each pane's scroll, the width class and the panes' rectangles), null for a tag no tab has shown",
-    r#"{"tag?":"string|integer","path?":"string (a list element shown alone, parts[1]; empty for the root)","field?":"string","search?":"string","changed?":"boolean","unnamed?":"boolean","show_as?":"{path: string, as: decimal|whole_number|hex|null}","tab?":"string (a page tab id)","view?":"string (a view of the kind tab)","aside_folded?":"boolean"}"#,
-    r#"{"tag":"string|null","path":"string","breadcrumbs":"[string]","field":"string|null","search":"string (empty when none)","changed":"boolean","unnamed":"boolean","rows":"[tag.data row]","unnamed_hidden":"integer","header":"[string]","tabs":"[{id,label,mark:{kind:unsaved,count}|{kind:live|sending}|null}]","tab":"string (the page tab shown)","view":"string|null (the view inside the kind tab)","default_tab":"string (the tab the tag opens on)","scope":"{package,label,reach,maps:integer|null}","state":"ready|missing|no_definition","read_only":"string|null (why nothing here can be changed)","aside_folded":"boolean","location":"{address,tab,selected:{tag,path,at,len}|null,path_bar:[string],top_row,scroll:{form,outline,aside},class:narrow|medium|wide,own_first,drawer,widths,panes:{path_bar,outline,form,aside,rail,second,drawer}}|null"}"#,
+    "Drive the Tags tool's field panel and read what it shows. `tag` selects a tag in the Tags tool; `path` (a list element, `parts[1]`) shows that element as the whole panel, as Open alone does (empty for the root); `field` (a tag.set path) focuses a field, opening its lists and its Unnamed fields group (alone, from the root, and clearing the filters); `search` sets the filter row's Find a field (empty clears it); `changed` sets Changed only; `unnamed` sets Show unnamed fields; `compare` sets the toolbar's Compare (`off`, `saved`, `disc`: a row whose value differs shows the other with a Revert), answered as `compare`; `show_as` sets how an unnamed value is shown (`as` null for the guess), kept for that field of every tag of the kind; `tab` shows one of the tag's page `tabs` (its kind tab, `data`, `bytes`, `live`, `changes`) and `view` one of its kind tab's views (a weapon's `overview`, `vr_poses`; a view alone is the kind tab's), each refused naming the ones the tag has; the page in front takes the tab when it is the tag's; `aside_folded` folds the tag page's side panel (the preview, a sound's player, Links, History) to its 28 pt rail, giving the body its width, or opens it: the user's setting for every tag, saved with the layout, as the panel's fold, its rail and Alt+Cmd+0 set it. With none it only reads. `aside_folded` answers the setting. `tabs` are the page's tabs in order, Changes marked `unsaved` with the head's count and Live `live` while a game takes the edits (`sending` while one is on its way); `tab` and `view` the tab shown, `default_tab` the one the tag opens on; `scope` the head's scope chip (the package edits are saved into, the maps they reach); `state` `ready`, `missing` or `no_definition` (no layout: Bytes shows it); `read_only` why nothing here can be changed, null when it can. `path` is the element shown and `breadcrumbs` its crumbs as drawn, `rows` the rows the panel shows of it — with a search or Changed only on, the hit list's rows, each a `tag.data` row of the field it found — `unnamed_hidden` the unnamed rows in a folded group (0 with a filter on), `header` the header's lines as drawn, with the search budget's sentence last when the walk stopped at 5,000 list items; `location` the tab's view of the tag (its tab, the selected field's address, the path bar's crumbs and the top row they name, each pane's scroll, the width class and the panes' rectangles), null for a tag no tab has shown",
+    r#"{"tag?":"string|integer","path?":"string (a list element shown alone, parts[1]; empty for the root)","field?":"string","search?":"string","changed?":"boolean","unnamed?":"boolean","show_as?":"{path: string, as: decimal|whole_number|hex|null}","tab?":"string (a page tab id)","view?":"string (a view of the kind tab)","compare?":"off|saved|disc","aside_folded?":"boolean"}"#,
+    r#"{"tag":"string|null","path":"string","breadcrumbs":"[string]","field":"string|null","search":"string (empty when none)","changed":"boolean","unnamed":"boolean","rows":"[tag.data row]","unnamed_hidden":"integer","header":"[string]","tabs":"[{id,label,mark:{kind:unsaved,count}|{kind:live|sending}|null}]","tab":"string (the page tab shown)","view":"string|null (the view inside the kind tab)","default_tab":"string (the tab the tag opens on)","scope":"{package,label,reach,maps:integer|null}","state":"ready|missing|no_definition","read_only":"string|null (why nothing here can be changed)","aside_folded":"boolean","compare":"off|saved|disc","location":"{address,tab,selected:{tag,path,at,len}|null,path_bar:[string],top_row,scroll:{form,outline,aside},class:narrow|medium|wide,own_first,drawer,widths,panes:{path_bar,outline,form,aside,rail,second,drawer}}|null"}"#,
     r#"{"tag":"itmc","search":"reload"}"#,
 );
 
@@ -205,6 +205,11 @@ fn view(app: &mut App, p: &P) -> Reply {
             Some(to) => app.tag_fields.show_as.insert(key, to),
             None => app.tag_fields.show_as.remove(&key),
         };
+    }
+    if let Some(v) = p.get("compare") {
+        let word = v.as_str().unwrap_or_default();
+        app.tag_fields.compare = panel::Compare::of_id(word)
+            .ok_or_else(|| err(code::INVALID_PARAMS, format!("compare: {word:?} is not off, saved or disc")))?;
     }
     if let Some(v) = p.get("aside_folded") {
         app.frame.aside_folded = v
@@ -325,6 +330,7 @@ fn view(app: &mut App, p: &P) -> Reply {
         "unnamed_hidden": unnamed_hidden,
         "header": header,
         "aside_folded": app.frame.aside_folded,
+        "compare": app.tag_fields.compare.id(),
         "location": super::tag_outline::location(app, tag),
     }))
 }
@@ -1084,16 +1090,8 @@ fn form(app: &mut App, p: &P) -> Reply {
     }))
 }
 
-fn block_def(name: &'static str, summary: &'static str, params: &'static str) -> MethodDef {
-    let base = METHODS.iter().find(|d| d.name == name).expect("in the table");
-    MethodDef {
-        name,
-        summary,
-        params,
-        result: r#"{"count":"integer|null (the block's elements now)"}"#,
-        example: base.example,
-        planned: None,
-    }
+fn block_def(name: &'static str, summary: &'static str, params: &'static str, example: &'static str) -> MethodDef {
+    def(name, summary, params, r#"{"count":"integer|null (the block's elements now)"}"#, example)
 }
 
 impl Provider for TagFields {
@@ -1116,16 +1114,19 @@ impl Provider for TagFields {
                 m::TAG_BLOCK_ADD,
                 "Add an element to a tag block (path from the root, `parts` or `parts[0].bones`), where the block has room in its source; refused with the reason otherwise",
                 r#"{"tag":"string","path":"string (a block)","like?":"integer"}"#,
+                r#"{"tag":"scnr","path":"starting_locations","like":0}"#,
             ),
             block_def(
                 m::TAG_BLOCK_REMOVE,
                 "Remove an element of a tag block, or a chunk of it as one undo step (`indices`, in any order, or the range `from` to `to`, in place of `index`); one `index` renumbers the index fields into the list in the same step (`renumbered`), a signed one that named it set to -1",
                 r#"{"tag":"string","path":"string (a block)","index?":"integer","indices?":"[integer]","from?":"integer","to?":"integer"}"#,
+                r#"{"tag":"scnr","path":"netgame_flags","index":0}"#,
             ),
             block_def(
                 m::TAG_BLOCK_DUPLICATE,
                 "Duplicate an element of a tag block: a deep copy, its nested lists and data copied into new room of its own (the reply's `copied` counts them; refused with the reason where they cannot be), the index fields into the list renumbered in the same undo step (`renumbered`)",
                 r#"{"tag":"string","path":"string (a block)","index":"integer"}"#,
+                r#"{"tag":"scnr","path":"starting_locations","index":0}"#,
             ),
             BLOCK_INSERT,
             BLOCK_CLEAR,

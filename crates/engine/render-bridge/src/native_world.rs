@@ -91,7 +91,7 @@ pub trait Host: Send + Sync {
     fn retire_bsp(&self) {}
 
     /// Publish completed worker resources before the frame draws its views.
-    fn begin_frame(&self) {}
+    fn begin_frame(&self, _mem: &dyn GuestMemory) {}
 
     /// Starts the shared BSP load once the scene binds its world palettes.
     fn load_bsp(&self, _mem: &dyn GuestMemory, _bsp: u32) -> bool {
@@ -176,6 +176,17 @@ impl GuestRead for Mem<'_> {
     fn read_u32(&self, addr: u32) -> Option<u32> {
         self.0.u32(addr).ok()
     }
+
+    /// One read of the whole range (a node matrix, a palette): through a
+    /// setup's overlay over the sim's view that is one walk of each,
+    /// where word by word it was one a word. A range the one read does
+    /// not answer is read word by word, as the words would answer it.
+    fn read_bytes(&self, addr: u32, buf: &mut [u8]) -> Option<()> {
+        if self.0.read(addr, buf).is_ok() {
+            return Some(());
+        }
+        scene_extract::read_words(self, addr, buf)
+    }
 }
 
 impl GuestWrite for Mem<'_> {
@@ -189,9 +200,9 @@ pub(crate) fn retire_bsp() {
     if let Some(host) = host { host.retire_bsp(); }
 }
 
-pub(crate) fn begin_frame() {
+pub(crate) fn begin_frame(mem: &dyn GuestMemory) {
     let host = HOST.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    if let Some(host) = host { host.begin_frame(); }
+    if let Some(host) = host { host.begin_frame(mem); }
 }
 
 /// Both a scene base layer and the dynamic light pass can be the first

@@ -19,7 +19,7 @@
 struct Params {
     bloom: vec4f,  // threshold, knee, level 0 gain, level 1 gain
     grade: vec4f,  // shoulder start, contrast, saturation, glare gain
-    sun: vec4f,    // sun uv, 1 when the sun is ahead of the eye, width / height
+    sun: vec4f,    // sun uv, minimum sky depth (0 disables glare), width / height
     glare: vec4f,  // sun tint rgb, glare radius (of the height)
     cavity: vec4f, // crease, ridge, tap radius (world units), reach (radii)
     lens: vec4f,   // far, pixels per world unit at depth 1, 1 when drawn, sharpen strength
@@ -261,11 +261,10 @@ fn cavity_at(pos: vec4f, uv: vec2f, plain: f32) -> f32 {
     }
     var c = scene.rgb * shape + tight * p.bloom.z + wide * p.bloom.w;
 
-    // The sun's glare: a warm halo and a tighter core around the sun's
-    // place on screen, as strong as the sun is bright there (the wide
-    // bloom at the sun is the sky's, and is dark where a wall covers it).
-    if p.sun.z > 0.5 {
-        let at = clamp(p.sun.xy, vec2f(0.), vec2f(1.));
+    // Test the light source, not each pixel of its halo. Wide bloom alone
+    // also sees bright walls and sky bleeding over the edge of a roof.
+    if p.sun.z > 0.0 && p.grade.w > 0.0 && stored_at(p.sun.xy) >= p.sun.z {
+        let at = p.sun.xy;
         let seen = luma(textureSampleLevel(tex_c, smp, at, 0.).rgb);
         let shown = smoothstep(0.05, 0.35, seen);
         let d = (uv - p.sun.xy) * vec2f(p.sun.w, 1.);

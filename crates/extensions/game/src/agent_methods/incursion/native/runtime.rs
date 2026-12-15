@@ -1,5 +1,6 @@
 //! Native open-kit calls, exclusively on the private game tick.
 use super::*;
+use agent::hot::region::STORES_OFFSETS;
 use crate::{
     actor_net::squads::Placement,
     firefight::{
@@ -32,22 +33,36 @@ pub(super) fn active(m: &dyn GuestMemory) -> Result<(), String> {
     Ok(())
 }
 
-fn kit(m: &dyn GuestMemory) -> Result<KitLayout, String> {
-    let kit = guest::read_kit(m)
+fn kit(m: &dyn GuestMemory, index: u8) -> Result<KitLayout, String> {
+    let mut kit = guest::read_kit(m)
         .map_err(|e| format!("reading the local squad kit: {e:?}"))?
         .ok_or("the Incursion starter has no open squad kit")?;
     if kit.zones.len() != 16
         || !kit.bases.is_empty()
-        || kit.hunt_orders.len() != 16
+        || kit.hunt_orders.len() != 32
         || kit.hold_orders.len() != 16
         || kit.zones.iter().enumerate().any(|(i, z)| {
             z.index != i as u16
-                || z.starts.len() != 6
+                || z.starts.len() != 6 + STORES_OFFSETS.len()
                 || kit.hunt_orders[i] != Some(i as u16)
-                || kit.hold_orders[i] != Some(16 + i as u16)
+                || kit.hunt_orders[16 + i] != Some(16 + i as u16)
+                || kit.hold_orders[i] != Some(32 + i as u16)
         })
     {
         return Err("Incursion requires the campaign ramp zones and orders".into());
+    }
+    // The shared Firefight layout has room for one bank. Resolve by name
+    // on every read so a changed squad row cannot authorize retirement.
+    let records = agent::sim::ai::squads(m).map_err(|e| format!("{e:?}"))?;
+    kit.squads.fill(None);
+    for (local, slot) in slots(index).into_iter().enumerate() {
+        let name = format!("ff_slot_{slot:02}");
+        let mut rows = records.iter().filter(|(r, _)| r.name == name);
+        let row = &rows.next().ok_or("missing native slot")?.0;
+        if row.starts == 0 || rows.next().is_some() {
+            return Err(format!("invalid or duplicate open-kit slot {slot}"));
+        }
+        kit.squads[local] = Some(row.index);
     }
     Ok(kit)
 }
@@ -98,19 +113,9 @@ pub(in super::super) fn ready(m: &dyn GuestMemory) -> Result<(), String> {
     {
         return Err("native AI was not initialised at map load".into());
     }
-    let k = kit(m)?;
+    let k = kit(m, 1)?;
+    kit(m, 2)?;
     campaign_classes(m, &k)?;
-    let records = agent::sim::ai::squads(m).map_err(|e| format!("{e:?}"))?;
-    for slot in 0..16 {
-        let n = guest::squad_index(&k, slot).map_err(|e| e.to_string())?;
-        let row = &records.get(usize::from(n)).ok_or("missing native slot")?.0;
-        if row.starts == 0
-            || row.name != format!("ff_slot_{slot:02}")
-            || records.iter().filter(|(r, _)| r.name == row.name).count() != 1
-        {
-            return Err(format!("invalid or duplicate open-kit slot {slot}"));
-        }
-    }
     Ok(())
 }
 
@@ -130,7 +135,10 @@ fn zone_for([x, y, z]: Point, zones: &[guest::KitZone]) -> Result<u8, String> {
     // Resolve by the bound geometry, independent of the order in which
     // the map builder enumerated the four possible lateral offsets.
     let mut matches = zones.iter().filter(|zone| {
-        zone.starts.len() == 6
+        zone.starts.len() == 6 + STORES_OFFSETS.len()
+            && zone.starts[6..].iter().zip(STORES_OFFSETS).all(|(&([px, py, pz], frame), dx)| {
+                frame == u16::MAX && px == x + 2. + dx && py == y && (pz - 4.03).abs() < 0.001
+            })
             && zone
                 .starts
                 .iter()
@@ -152,10 +160,13 @@ impl Job {
         let k = cx.read(|m| {
             self.authorize(m, true)?;
             ready(m)?;
-            kit(m)
+            kit(m, self.index)
         })?;
         let classes = cx.read(|m| campaign_classes(m, &k))?;
         let zone = zone_for(self.intent.deck, &k.zones)?;
+        // Face the arriving fork once. Native perception owns all later turns.
+        let approach = cx.read(|m| body(m, None).map(|b| b.at))
+            .ok_or("missing native player at approach")?;
         let slots = slots(self.index);
         let away = if self.home == 0 { 1 } else { 0 };
         if opposed(cx, self.home, self.home).await?
@@ -169,7 +180,7 @@ impl Job {
             let row = class_row(i);
             let character = classes[usize::from(row - 1)];
             let team = if i == 0 { self.home } else { away };
-            let squad = guest::squad_index(&k, slot).map_err(|e| e.to_string())?;
+            let squad = guest::squad_index(&k, i as u8).map_err(|e| e.to_string())?;
             let [x, y, z] = self.intent.post(i);
             let ground = guest::ground(cx, scratch, [x, y], z + 0.25, z - 0.25)
                 .await
@@ -182,11 +193,11 @@ impl Job {
             let spot = ::firefight::Spot::from_world(
                 point,
                 Some(0.),
-                Some(if i == 0 { 0. } else { std::f32::consts::PI }),
+                Some(post_yaw(i, point, approach)),
             )
             .map_err(|e| e.to_string())?;
             let p = Placement {
-                slot,
+                slot: i as u8,
                 character: row,
                 count: 1,
                 zone,
@@ -246,15 +257,18 @@ impl Job {
             if a.character != character || a.team != team || !(distance2(a.position, point) <= 0.25)
             {
                 return Err(format!(
-                    "native slot {slot} class, allegiance or placement mismatch"
+                    "native slot {slot} squad {squad} row {row} mismatch: expected character \
+                     {character:#06x} team {team} at {point:?}, got character {:#06x} team {} \
+                     at {:?} (distance {}, limit 0.5)",
+                    a.character, a.team, a.position, distance2(a.position, point).sqrt()
                 ));
             }
         }
-        Ok(())
+        self.place_pickups(cx, scratch).await
     }
 
     pub(super) async fn order(&self, cx: &Cx) -> Result<(), String> {
-        let k = cx.read(kit)?;
+        let k = cx.read(|m| kit(m, self.index))?;
         let zone = usize::from(zone_for(self.intent.deck, &k.zones)?);
         for i in 0..=usize::from(self.defenders) {
             let command = cx.read(|m| -> Result<_, String> {
@@ -266,7 +280,7 @@ impl Job {
                 if !actor.alive || actor.rider_squad.is_some() {
                     return Ok(None);
                 }
-                if guest::squad_index(&k, actor.slot).map_err(|e| e.to_string())? != actor.squad
+                if guest::squad_index(&k, i as u8).map_err(|e| e.to_string())? != actor.squad
                     || !owned_slot(m, actor.squad, &roster.members)?
                 {
                     return Err("native squad changed before its area order".into());
@@ -276,7 +290,9 @@ impl Job {
                 } else {
                     &k.hunt_orders
                 };
-                let order = orders[zone].ok_or("missing native ramp order")?;
+                let stores = i > LANDING_GUARDS && i <= RAMP_START;
+                let target = if stores { zone + k.zones.len() } else { zone };
+                let order = orders[target].ok_or("missing native ramp order")?;
                 Ok(Some((actor.squad, order)))
             })?;
             if let Some((squad, order)) = command {
@@ -297,12 +313,15 @@ impl Job {
 
     pub(super) async fn erase(&self, cx: &Cx) -> Result<(), String> {
         let roster = self.roster().clone();
-        for &(slot, squad) in &roster.attempted {
+        for (local, &(slot, squad)) in roster.attempted.iter().enumerate() {
+            if slots(self.index).get(local) != Some(&slot) {
+                return Err("native retirement bank changed".into());
+            }
             let check = |m: &dyn GuestMemory| -> Result<_, String> {
                 self.authorize(m, false)?;
                 no_waves()?;
-                let k = kit(m)?;
-                if guest::squad_index(&k, slot).map_err(|e| e.to_string())? != squad {
+                let k = kit(m, self.index)?;
+                if guest::squad_index(&k, local as u8).map_err(|e| e.to_string())? != squad {
                     return Err("native slot mapping changed".into());
                 }
                 Ok((k, owned_slot(m, squad, &roster.members)?))
@@ -311,14 +330,14 @@ impl Job {
             if !occupied {
                 continue;
             }
-            guest::erase_squad(cx, &k, slot)
+            guest::erase_squad(cx, &k, local as u8)
                 .await
                 .map_err(|e| e.to_string())?;
             if cx.read(check)?.1 {
                 return Err(format!("native slot {slot} was not retired"));
             }
         }
-        Ok(())
+        self.erase_pickups(cx).await
     }
 }
 
@@ -340,6 +359,9 @@ mod tests {
                 [332.5, 23., 7.5],
                 [335.5, 23., 7.5],
                 [338.5, 23., 7.5],
+                [335.5, 23., 4.03],
+                [345., 23., 4.03],
+                [340., 23., 4.03],
             ]
             .into_iter()
             .map(|p| (p, u16::MAX))
@@ -352,7 +374,7 @@ mod tests {
         zones.push(zone);
         assert!(zone_for(deck, &zones).is_err());
         zones[0].starts[4].0[2] = 4.03;
-        zones[1].starts.pop();
+        zones[1].starts[6].0[2] = 7.5;
         assert!(zone_for(deck, &zones).is_err());
     }
 }

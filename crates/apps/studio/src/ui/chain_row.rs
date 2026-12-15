@@ -11,7 +11,7 @@ use crate::app::level_catalog::{Entry, OpenWith, What};
 use super::controls::{self, MenuItem};
 use super::map_list::MapListUi;
 use crate::viewport::Gpu;
-use crate::theme;
+use crate::theme::{self, icon};
 
 /// The chain links shown beside the global controls.
 pub(super) fn links(app: &App) -> Vec<Crumb> {
@@ -83,8 +83,8 @@ pub(super) fn draw(ui: &Ui, app: &mut App, crumbs: &[Crumb], edge: f32) {
                 }
                 // Closing a link drops it and the links hopped to from it.
                 let mut close = ui.is_item_clicked_with_button(dear_imgui_rs::MouseButton::Middle);
-                if let Some(_popup) = ui.begin_popup_context_item()
-                    && ui.menu_item("Close")
+                if let Some(_popup) = controls::context_menu(ui, &format!("chain-{i}"))
+                    && theme::MenuEntry::new("Close").icon(icon::CLOSE).show(ui)
                 {
                     close = true;
                 }
@@ -504,8 +504,12 @@ fn card(ui: &Ui, game: &str, e: &Entry<'_>, current: bool, scene: bool, pictures
         Some((texture, crop(pic.width, pic.height)))
     });
     let (glyph, tint) = entry_glyph(e);
-    let off = matches!(e.what, What::Locked(_) | What::Unsupported(_));
-    let _off = ui.begin_disabled_with_cond(off);
+    let why = match &e.what {
+        What::Locked(why) => Some(why.as_str()),
+        What::Unsupported(why) => Some(*why),
+        _ => None,
+    };
+    let _off = theme::off(ui, why);
     // A source card (import it, or why not) keeps its glyph.
     let level = !matches!(e.what, What::Import { .. } | What::Unsupported(_));
     let look = theme::MapCardLook {

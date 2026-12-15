@@ -2,7 +2,7 @@
 //! Keep all authored coordinates local to the slot. The deck always has a
 //! continuous ramp, whatever the landmark and side the Director chooses.
 
-use super::{BED, DECK, Exit, Instance, Kind, Layout, MAX_INDEX, Patch};
+use super::{BED, DECK, Exit, Instance, Kind, Layout, MAX_INDEX, Opening, Patch};
 use crate::director::{
     expedition::crossing::place_on_chord,
     site::{self, Part},
@@ -90,7 +90,8 @@ impl Layout {
         self.rocks(&mut kit, patches)?;
         if self.index != 0 {
             self.facility(&mut kit)?;
-        } else {
+            self.side_room(&mut kit)?;
+        } else if !matches!(self.opening(), Some(Opening::Beach | Opening::Alpine)) {
             self.lookout(&mut kit)?;
         }
         let gate = self.monuments(&mut kit)?;

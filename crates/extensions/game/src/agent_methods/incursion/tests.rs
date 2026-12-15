@@ -371,6 +371,31 @@ fn native_controls_cannot_bypass_even_one_surviving_defender() {
 }
 
 #[test]
+fn undefended_intel_can_be_taken_during_combat_but_delivery_requires_clearance() {
+    let mut p = plan();
+    p.sequence = Sequence::Relay;
+    for origin in [Zone::Yard, Zone::Deck] {
+        p.objective = origin;
+        let mut goal = Objective::new(origin);
+        let pickup = p.point(origin);
+        let drop = p.point(origin.other());
+        let mut at = |unit, pos, enemies: &[Point]| {
+            goal.advance_native(&p, Some((unit, pos)), enemies, || unreachable!())
+                .unwrap()
+        };
+        assert_eq!(at(1, pickup, &[pickup]), None);
+        assert_eq!(at(1, pickup, &[drop]), Some(origin));
+        assert_eq!(at(1, drop, &[pickup]), None);
+        assert_eq!(at(2, drop, &[pickup]), None);
+        assert_eq!(at(2, pickup, &[drop]), Some(origin));
+        assert!(!goal.complete());
+        assert_eq!(goal.secured, [origin]);
+        goal.advance_native(&p, Some((2, drop)), &[], || Ok(())).unwrap();
+        assert!(goal.complete());
+    }
+}
+
+#[test]
 fn native_sweep_requires_the_upper_level_and_awards_once() {
     let p = plan();
     let mut goal = Objective::new(p.objective);
@@ -466,10 +491,13 @@ fn native_guidance_follows_the_nearest_survivor_then_the_intel_and_exit() {
         (target.label, target.at)
     };
     assert_eq!(marker(&goal, &[p.yard, p.deck]), ("Defender", p.deck));
-    assert_eq!(marker(&goal, &[p.yard]), ("Defender", p.yard));
+    assert_eq!(marker(&goal, &[p.yard]), ("Intel", p.deck));
+    let hud = goal.native_guidance(&p, Some(p.deck), &[p.yard]);
+    assert_eq!(hud.targets[1].unwrap().at, p.yard);
     assert_eq!(marker(&goal, &[]), ("Intel", p.deck));
     goal.advance_native(&p, Some((1, p.deck)), &[], || unreachable!())
         .unwrap();
+    assert_eq!(marker(&goal, &[p.yard]), ("Defender", p.yard));
     assert_eq!(marker(&goal, &[]), ("Yard", p.yard));
     goal.advance_native(&p, Some((1, p.yard)), &[], || Ok(()))
         .unwrap();
@@ -493,4 +521,25 @@ fn adviser_transitions_are_stable_across_status_reads_and_prioritize_completion(
     e.objective.held = HOLD;
     e.advise(6, false, true, false, true);
     assert_eq!(json!(e.advice)["event"], "expedition_complete");
+}
+
+#[test]
+fn stores_relay_requires_entry_and_the_same_carrier() {
+    let mut p = plan();
+    p.sequence = Sequence::Relay;
+    p.objective = Zone::Deck;
+    let stores = [p.deck[0] + 6., p.deck[1] + 3.5, p.yard[2] + 0.03];
+    p.intel = Some(stores);
+    let mut goal = Objective::new(p.objective);
+    let mut visit = |id, at, guards: &[Point]| {
+        goal.advance_native(&p, Some((id, at)), guards, || Ok(())).unwrap()
+    };
+    assert_eq!(visit(1, p.deck, &[]), None);
+    assert_eq!(visit(1, stores, &[stores]), None);
+    assert_eq!(visit(1, stores, &[p.deck]), Some(Zone::Deck));
+    assert_eq!(visit(1, p.yard, &[p.deck]), None);
+    assert_eq!(visit(2, p.yard, &[]), None);
+    assert_eq!(visit(2, stores, &[]), Some(Zone::Deck));
+    assert_eq!(visit(2, p.yard, &[]), Some(Zone::Yard));
+    assert!(goal.complete());
 }

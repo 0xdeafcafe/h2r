@@ -705,7 +705,7 @@ impl Studio {
             }
         }
         self.palette.draw(ui, app, api, gpu, &mut self.map_list);
-        if let Some(address) = self.palette.take_reveal() {
+        if let Some(address) = self.palette.take_reveal().or_else(document_tabs::tab_menu::take_reveal) {
             frame::open_in_tags(app, &mut self.library, &address);
         }
         self.perf.draw(ui);
@@ -1071,7 +1071,7 @@ impl Studio {
                 // The strip from the keyboard runs the catalogue's Go >
                 // Tabs commands (Next tab, Previous tab, Close page), so
                 // the key and the menu row are one command.
-                C::NextPage | C::PreviousPage | C::ClosePage => {
+                C::NextPage | C::PreviousPage | C::ClosePage | C::CloseOthers | C::ReopenClosed => {
                     let go = crate::app::commands::catalogue::keyed(command);
                     match go.and_then(|d| crate::app::commands::catalogue::off(app, d)) {
                         Some(why) => app.info(why),
@@ -1696,12 +1696,12 @@ impl Studio {
         let out = tree::draw(ui, state, &lines, reveal_at, |line, _hit| {
             match (&line.hit, line.eye) {
                 (Hit::Group, Some((Eye::Block(kind), _))) => {
-                    if let Some(_p) = ui.begin_popup_context_item() {
+                    if let Some(_p) = controls::context_menu(ui, &format!("outline-block-{kind:?}")) {
                         place = entry_menu(ui, session, kind, None, actions).or(place);
                     }
                 }
                 (Hit::Group, Some((Eye::Volumes, _))) => {
-                    if let Some(_p) = ui.begin_popup_context_item() {
+                    if let Some(_p) = controls::context_menu(ui, "outline-volumes") {
                         volume_menu(ui, session, actions);
                     }
                 }
@@ -1724,7 +1724,7 @@ impl Studio {
                         |p, t| app.drop_check(p, t),
                     );
                     actions.extend(dropped);
-                    if let Some(_p) = ui.begin_popup_context_item() {
+                    if let Some(_p) = controls::context_menu(ui, &format!("outline-row-{kind:?}-{i}")) {
                         place = entry_menu(ui, session, kind, Some(i), actions).or(place);
                     }
                 }
@@ -1905,7 +1905,14 @@ impl Studio {
                         app.pairing.input.captured(),
                         !engine_picture || app.pairing.view.drawn().is_some(),
                     );
-                    let _off = ui.begin_disabled_with_cond(!can_edit);
+                    let why = if app.pairing.input.captured() {
+                        Some("Release the game's keyboard and mouse first")
+                    } else if !can_edit {
+                        Some("The game has no camera from ick yet: leave Player or wait for its picture")
+                    } else {
+                        None
+                    };
+                    let _off = theme::off(ui, why);
                     // A very small manual split may need a second line.
                     // Keep its inset and the transform group intact.
                     if has_run || (maps && !narrow) {
@@ -2396,17 +2403,14 @@ fn entry_menu(
     let add = session.add_refusal(kind);
     let remove = session.remove_refusal(kind);
     let item = |label: String, refusal: Option<&'static str>| -> bool {
-        let clicked = ui.menu_item_enabled_selected_no_shortcut(label, false, refusal.is_none());
-        if let Some(why) = refusal {
-            ui.set_item_tooltip(why);
-        }
-        clicked
+        theme::menu_item(ui, label, None, false, refusal)
     };
     if let Some(i) = index {
-        if item(format!("{} Duplicate", icon::COPY), add) {
+        let (dup, del) = (shortcuts::text(shortcuts::Command::Duplicate), shortcuts::text(shortcuts::Command::Delete));
+        if theme::MenuEntry::new("Duplicate").icon(icon::COPY).key(&dup).why(add).show(ui) {
             actions.push(Action::DuplicateEntry(kind, i));
         }
-        if item(format!("{} Delete", icon::TRASH), remove) {
+        if theme::MenuEntry::new("Delete").icon(icon::TRASH).key(&del).why(remove).danger().show(ui) {
             actions.push(Action::DeleteEntry(kind, i));
         }
         ui.separator();
@@ -2438,11 +2442,8 @@ fn volume_menu(ui: &Ui, session: &scenario_edit::Session, actions: &mut Vec<Acti
             true,
         ),
     ] {
-        if ui.menu_item_enabled_selected_no_shortcut(label, false, refusal.is_none()) {
+        if theme::menu_item(ui, label, None, false, refusal.as_deref()) {
             actions.push(Action::AddVolume { frame: None, kill });
-        }
-        if let Some(why) = refusal {
-            ui.set_item_tooltip(why);
         }
     }
 }

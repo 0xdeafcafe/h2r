@@ -15,12 +15,12 @@
 //! there.
 #![cfg_attr(not(feature = "native"), allow(dead_code))]
 use std::borrow::Cow;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::ffi::CString;
 
 use dear_imgui_rs::{
     ChildFlags, ComboBoxOptions, ComboBoxPreviewMode, ComboBoxToken, Context, Drag, DrawListMut,
-    FontConfig, FontId, FontSource, MouseCursor, NumericFormat, StbTrueTypeFontData, Style,
+    FontConfig, FontId, FontSource, ItemHoveredFlags, MouseCursor, NumericFormat, StbTrueTypeFontData, Style,
     StyleColor, TableFlags, TableOptions, TableSizingPolicy, TreeNodeFlags,
     TreeNodeToken, Ui, WindowFlags,
 };
@@ -1126,6 +1126,14 @@ pub(crate) fn caption_width(ui: &Ui, text: &str) -> f32 {
     }
 }
 
+/// `text` cut in the middle to `max` points as the caption font measures
+/// it ([`fit_middle`] in [`caption_text`]'s font), so a chip measured with
+/// [`caption_width`] keeps its words whole in that width.
+pub(crate) fn caption_fit_middle(ui: &Ui, text: &str, max: f32) -> String {
+    let _font = CAPTION_FONT.with(Cell::get).map(|f| ui.push_font(f));
+    fit_middle(ui, text, max)
+}
+
 /// Caption-font text on a draw list.
 pub(crate) fn caption_text(ui: &Ui, dl: &Paint, at: [f32; 2], colour: [f32; 4], text: &str) {
     let _font = CAPTION_FONT.with(Cell::get).map(|f| ui.push_font(f));
@@ -1258,7 +1266,10 @@ pub fn apply(style: &mut Style) {
     // No window menu button: the "▼" on every docked panel's tab bar.
     style.set_window_menu_button_position(dear_imgui_rs::Direction::None);
     style.set_hover_delay_normal(TOOLTIP_DELAY);
-    style.set_hover_flags_for_tooltip_mouse(Hover::DELAY_NORMAL);
+    // A disabled control's tooltip shows too: it says why it is off
+    // (`theme::off`); Dear ImGui hides every tooltip of a disabled item
+    // otherwise.
+    style.set_hover_flags_for_tooltip_mouse(Hover::DELAY_NORMAL | Hover::ALLOW_WHEN_DISABLED);
 
     // Shape and spacing (docs/apps/studio/frame.md, "Surfaces and
     // controls"). Panes take their hairlines from the frame, so windows
@@ -1448,6 +1459,228 @@ pub fn quiet_fields(ui: &Ui) -> QuietFields {
 /// scope, else [`Face::Raised`].
 fn field_face() -> Face {
     if QUIET.with(Cell::get) > 0 { Face::Field } else { Face::Raised }
+}
+
+// ---- Off: a control that cannot be used now, and why ----
+
+thread_local! {
+    /// The reasons of the [`Off`] scopes open, innermost last.
+    static OFF_WHY: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    /// A reason a shared control inside an [`Off`] scope asked to show:
+    /// shown once the scope has ended, so the tooltip is not greyed too.
+    static OFF_TIP: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+/// A control or a block of them that cannot be used now, and why
+/// (docs/apps/studio/design-standards.md, "Control states"). Greyed and
+/// unclickable while `why` is `Some`; the reason is the tooltip of what the
+/// scope drew, hovered even while disabled: of each shared control
+/// ([`press_box`]), of the last item, and of the block's rows. With `None`
+/// it does nothing. Every disabled control in the window goes through
+/// here, so a disabled control always says why
+/// (`theme::off_tests::every_disabled_site_says_why`).
+pub fn off<'ui>(ui: &'ui Ui, why: Option<&str>) -> Off<'ui> {
+    let Some(why) = why else {
+        return Off { ui, token: None, why: None, start: [0.0; 2] };
+    };
+    OFF_WHY.with(|w| w.borrow_mut().push(why.to_owned()));
+    let start = ui.cursor_screen_pos();
+    Off { ui, token: Some(ui.begin_disabled_with_cond(true)), why: Some(why.to_owned()), start }
+}
+
+/// [`off`] for a condition with one reason: off with `why` while `cond`.
+pub fn off_if<'ui>(ui: &'ui Ui, cond: bool, why: &str) -> Off<'ui> {
+    off(ui, cond.then_some(why))
+}
+
+/// An open [`off`] scope: ends the disabled block and shows its reason on
+/// drop (or [`Off::end`]).
+pub struct Off<'ui> {
+    ui: &'ui Ui,
+    token: Option<dear_imgui_rs::DisabledToken<'ui>>,
+    why: Option<String>,
+    /// Where the scope began drawing, for the block's hover rect.
+    start: [f32; 2],
+}
+
+impl Off<'_> {
+    /// End the scope here (the same as dropping it).
+    pub fn end(self) {}
+}
+
+impl Drop for Off<'_> {
+    fn drop(&mut self) {
+        let Some(why) = self.why.take() else { return };
+        OFF_WHY.with(|w| w.borrow_mut().pop());
+        // The block ends first: a tooltip begun inside it would be greyed.
+        drop(self.token.take());
+        let ui = self.ui;
+        let asked = OFF_TIP.with(|t| t.borrow_mut().take());
+        if let Some(asked) = asked {
+            ui.tooltip_text(asked);
+            return;
+        }
+        if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED | ItemHoveredFlags::FOR_TOOLTIP) {
+            ui.tooltip_text(&why);
+            return;
+        }
+        // A block of rows: the rect from where it began to its last item,
+        // the window's width wide once it runs past one line.
+        let (min, max) = (ui.item_rect_min(), ui.item_rect_max());
+        let lo = [self.start[0].min(min[0]), self.start[1].min(min[1])];
+        let mut hi = max;
+        if max[1] > self.start[1] + ui.frame_height_with_spacing() {
+            hi[0] = hi[0].max(ui.window_pos()[0] + ui.window_size()[0]);
+        }
+        if ui.is_window_hovered() && ui.is_mouse_hovering_rect(lo, hi) {
+            ui.tooltip_text(&why);
+        }
+    }
+}
+
+/// Inside an [`off`] scope, the reason the last item shows when it is
+/// hovered: [`press_box`] asks for it, the scope shows it as it ends.
+fn off_tip(ui: &Ui) {
+    let Some(why) = OFF_WHY.with(|w| w.borrow().last().cloned()) else { return };
+    if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED | ItemHoveredFlags::FOR_TOOLTIP) {
+        OFF_TIP.with(|t| *t.borrow_mut() = Some(why));
+    }
+}
+
+/// One row of a menu (docs/apps/studio/design-standards.md, "Menus"): the
+/// shared look of every menu item, a context menu's, a ⋯ menu's and the
+/// shell's alike. An icon slot, the title, the key chord right-aligned and
+/// dim, a check, a submenu chevron, the danger ink for a destructive
+/// command, and the off state with its reason as the tooltip
+/// ([`off`]). Built with [`MenuEntry::new`], drawn with [`MenuEntry::show`].
+#[derive(Clone, Copy, Default)]
+pub struct MenuEntry<'a> {
+    /// The title, with a `##id` after it when two rows share one.
+    pub label: &'a str,
+    pub icon: &'a str,
+    /// The chord as the shortcut table writes it (`app::shortcuts::text`),
+    /// "" for none; drawn in the Mac's key glyphs.
+    pub key: &'a str,
+    pub why: Option<&'a str>,
+    pub checked: bool,
+    pub danger: bool,
+}
+
+impl<'a> MenuEntry<'a> {
+    pub fn new(label: &'a str) -> Self {
+        Self { label, ..Self::default() }
+    }
+
+    pub fn icon(mut self, icon: &'a str) -> Self {
+        self.icon = icon;
+        self
+    }
+
+    pub fn key(mut self, key: &'a str) -> Self {
+        self.key = key;
+        self
+    }
+
+    pub fn why(mut self, why: Option<&'a str>) -> Self {
+        self.why = why;
+        self
+    }
+
+    pub fn checked(mut self, checked: bool) -> Self {
+        self.checked = checked;
+        self
+    }
+
+    pub fn danger(mut self) -> Self {
+        self.danger = true;
+        self
+    }
+
+    /// The title it shows and its icon: a label written `"{icon} Title"`
+    /// gives its glyph to the icon slot.
+    fn parts(&self) -> (&'a str, &'a str) {
+        let title = self.label.split("##").next().unwrap_or(self.label);
+        let mut chars = title.chars();
+        match chars.next() {
+            Some(c) if ('\u{e000}'..='\u{f8ff}').contains(&c) && self.icon.is_empty() => {
+                let glyph = &title[..c.len_utf8()];
+                (title[c.len_utf8()..].trim_start(), glyph)
+            }
+            _ => (title, self.icon),
+        }
+    }
+
+    /// The row at the cursor, as wide as the menu: whether it was picked
+    /// (never while off). A pick closes the menu.
+    pub fn show(&self, ui: &Ui) -> bool {
+        let (title, glyph) = self.parts();
+        let natural = 2.0 * MENU_PAD_X
+            + MENU_ICON_COL
+            + ui.calc_text_size(title)[0]
+            + menu_row_trail(ui, self.key, self.checked, false);
+        let width = natural.max(ui.content_region_avail()[0]).max(MENU_MIN_ROW_W).ceil();
+        let look = MenuRowLook {
+            icon: glyph,
+            title,
+            explain: "",
+            shortcut: self.key,
+            current: false,
+            checked: self.checked,
+            colour: None,
+            switch: None,
+            value: "",
+            danger: self.danger,
+            submenu: false,
+        };
+        let id = format!("{}###menu-{}", title, self.label);
+        let clicked = {
+            let _off = off(ui, self.why);
+            menu_row(ui, &id, width, &look).0
+        };
+        let picked = clicked && self.why.is_none();
+        if picked {
+            ui.close_current_popup();
+        }
+        picked
+    }
+}
+
+/// A menu item that may be off ([`MenuEntry`]): `shortcut` the chord as
+/// the shortcut table writes it, `selected` its check, `why` the reason it
+/// is off. Whether it was picked. Every menu item goes through here or
+/// [`MenuEntry`] (`every_disabled_site_says_why`).
+pub fn menu_item(ui: &Ui, label: impl AsRef<str>, shortcut: Option<&str>, selected: bool, why: Option<&str>) -> bool {
+    MenuEntry::new(label.as_ref()).key(shortcut.unwrap_or("")).checked(selected).why(why).show(ui)
+}
+
+/// A chord as the menus draw it: the Mac's key glyphs (`⌃⌥⇧⌘`, `⌫`, `⎋`,
+/// `⏎`) for `Cmd+Shift+Z` and the like on macOS, the words elsewhere.
+pub fn key_glyphs(chord: &str) -> String {
+    if !cfg!(target_os = "macos") || chord.is_empty() {
+        return chord.to_owned();
+    }
+    // `Chord::label` writes the modifiers Ctrl, Alt, Shift, Cmd: the
+    // Mac's glyph order, ⌃⌥⇧⌘.
+    let (mut keys, mut key) = (String::new(), chord);
+    for (word, glyph) in [("Ctrl+", "\u{2303}"), ("Alt+", "\u{2325}"), ("Shift+", "\u{21e7}"), ("Cmd+", "\u{2318}")] {
+        if let Some(rest) = key.strip_prefix(word) {
+            key = rest;
+            keys.push_str(glyph);
+        }
+    }
+    keys.push_str(match key {
+        "Del" | "Delete" | "Backspace" => "\u{232b}",
+        "Esc" | "Escape" => "\u{238b}",
+        "Enter" | "Return" => "\u{23ce}",
+        "Tab" => "\u{21e5}",
+        k => k,
+    });
+    keys
+}
+
+/// The reason of the innermost open [`off`] scope, if any.
+pub fn off_now() -> Option<String> {
+    OFF_WHY.with(|w| w.borrow().last().cloned())
 }
 
 /// Open a [`ReadOnly`] scope when `on`.
@@ -1945,6 +2178,8 @@ fn press_box_reaching(ui: &Ui, label: &str, size: [f32; 2], below: f32) -> (bool
     #[cfg(feature = "native")]
     crate::probe::label_last_item(label);
     control_baseline(ui, size[1]);
+    // Inside an `off` scope the reason is this control's tooltip.
+    off_tip(ui);
     let hovered = ui.is_item_hovered();
     // A disabled control is never hovered, so it keeps the arrow.
     if hovered {
@@ -3076,18 +3311,46 @@ pub fn search_focus(ui: &Ui, id: &str, hint: &str, text: &mut String, width: f32
     changed || cleared
 }
 
-/// The scrub handle at a number box's right end: drag it to change the
-/// value. The box itself only ever types.
-pub const SCRUB_HANDLE: f32 = 14.0;
+/// How far a press on a number box moves before it is a scrub, not a
+/// click that types.
+pub const SCRUB_SLOP: f32 = 3.0;
 
 thread_local! {
     /// The number box being typed in: its item id and its text so far.
     static NUMBER_EDIT: std::cell::RefCell<Option<(u32, String)>> = const { std::cell::RefCell::new(None) };
-    /// The scrub in progress: the handle's id, the value it started from
-    /// and the pointer's travel since.
-    static NUMBER_SCRUB: Cell<Option<(u32, f64, f32)>> = const { Cell::new(None) };
+    /// The press in progress on a box at rest: its id, the value it
+    /// started from, the pointer's travel since, and whether it is a scrub
+    /// (it moved past [`SCRUB_SLOP`]) or was cancelled with Escape.
+    static NUMBER_SCRUB: Cell<Option<(u32, f64, f32, Scrub)>> = const { Cell::new(None) };
+    /// A scrub that changed its value ended this frame: the caller closes
+    /// the undo step ([`number_settled`]).
+    static NUMBER_SETTLED: Cell<bool> = const { Cell::new(false) };
     /// The box an arrow key stepped: it takes the keys back next frame.
     static NUMBER_REFOCUS: Cell<Option<u32>> = const { Cell::new(None) };
+}
+
+/// Whether a number box holds the keys, what is typed in it (tests).
+#[cfg(test)]
+pub(crate) fn number_typing() -> Option<String> {
+    NUMBER_EDIT.with(|e| e.borrow().as_ref().map(|(_, t)| t.clone()))
+}
+
+/// What a press on a number box at rest has become.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Scrub {
+    /// Not yet past [`SCRUB_SLOP`]: a release types.
+    Press,
+    /// Moving the value.
+    Moving,
+    /// Escape put the value back; the press ends with the release.
+    Cancelled,
+}
+
+/// Whether a number box's scrub that changed its value ended this frame,
+/// taken once: the caller closes its undo step, as it does when a typed
+/// value is committed (`is_item_deactivated_after_edit`).
+pub fn number_settled() -> bool {
+    NUMBER_SETTLED.with(|s| s.replace(false))
 }
 
 /// The step an Up or Down press makes: 1, or 10 with Shift.
@@ -3120,13 +3383,14 @@ struct NumberBox<'a> {
     set: &'a dyn Fn(f64) -> bool,
 }
 
-/// A number field (docs/apps/studio/frame.md, "Surfaces and controls"): a
-/// text box that one click puts the caret in with the value selected,
-/// ready to type. Enter, Tab or a click away commits what was typed;
-/// Escape puts the value back. Up and Down step it by one (Shift: ten).
-/// The value is scrubbed only on its handle, the [`SCRUB_HANDLE`] at the
-/// box's right end, never on the text. `letter` names a run's component
-/// faint inside the box's left (`X`, `min`). Whether the value changed.
+/// A number field (docs/apps/studio/frame.md, "Surfaces and controls"): a click puts the caret in it with the
+/// value selected, ready to type; a press dragged sideways past
+/// [`SCRUB_SLOP`] scrubs the value instead (Shift ten times faster, Alt a
+/// tenth), Escape during the drag putting back the value it started
+/// from. Enter, Tab or a click away commits what was typed; Escape puts
+/// the value back. Up and Down step it by one (Shift: ten). The wheel
+/// does nothing to it. `letter` names a run's component faint inside the
+/// box's left (`X`, `min`). Whether the value changed.
 fn number_box(ui: &Ui, id: &str, width: f32, letter: Option<&str>, n: NumberBox<'_>) -> bool {
     use dear_imgui_rs::Key;
     let label = hidden(id).into_owned();
@@ -3134,42 +3398,69 @@ fn number_box(ui: &Ui, id: &str, width: f32, letter: Option<&str>, n: NumberBox<
     let h = control_h();
     let [x, y] = ui.cursor_screen_pos();
     let mut changed = false;
-    // The handle first, so it keeps the pointer over its square. A
-    // read-only box has none.
-    if w >= 3.0 * SCRUB_HANDLE && !read_only_now() {
-        let hx = x + w - SCRUB_HANDLE;
-        ui.set_cursor_screen_pos([hx, y]);
-        ui.invisible_button(format!("{label}-scrub"), [SCRUB_HANDLE, h]);
-        let handle = ui.item_id().raw();
-        let (hot, held) = (ui.is_item_hovered(), ui.is_item_active());
-        if hot || held {
-            ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
-            ui.set_item_tooltip("Drag to change");
-        }
-        if ui.is_item_activated() {
-            NUMBER_SCRUB.with(|s| s.set(Some((handle, n.value, 0.0))));
-        }
-        if held && let Some((at, start, travel)) = NUMBER_SCRUB.with(Cell::get).filter(|s| s.0 == handle) {
-            let travel = travel + ui.io().mouse_delta()[0];
-            NUMBER_SCRUB.with(|s| s.set(Some((at, start, travel))));
-            let v = scrub_value(start, travel, n.speed, n.whole);
-            if v != n.value {
-                changed |= (n.set)(v);
-            }
-        } else if ui.is_item_deactivated() {
-            NUMBER_SCRUB.with(|s| s.set(None));
-        }
-        let ink_at = if hot || held { TEXT } else { FAINT };
-        let cy = y + h * 0.5;
-        let dl = paint();
-        chevron_on(&dl, [hx + 4.0, cy], Chevron::Left, 3.0, ink_at);
-        chevron_on(&dl, [hx + 9.0, cy], Chevron::Right, 3.0, ink_at);
-        ui.set_cursor_screen_pos([x, y]);
-    }
     let cid = CString::new(label.as_str()).unwrap_or_default();
     // SAFETY: hashes the label on the current window's ID stack, as the
     // input below does.
     let item = unsafe { dear_imgui_rs::sys::igGetID_Str(cid.as_ptr()) };
+    // While the box is typed in, the text box takes the pointer (the caret,
+    // a selection). At rest a press over the whole box is ours first: a
+    // release where it was pressed types, a drag scrubs.
+    let typing = NUMBER_REFOCUS.with(Cell::get) == Some(item)
+        || NUMBER_EDIT.with(|e| e.borrow().as_ref().is_some_and(|(at, _)| *at == item));
+    if !typing && !read_only_now() {
+        ui.invisible_button(format!("{label}-press"), [w, h]);
+        let press = ui.item_id().raw();
+        let (hot, held) = (ui.is_item_hovered(), ui.is_item_active());
+        let mut state = NUMBER_SCRUB.with(Cell::get).filter(|s| s.0 == press);
+        if ui.is_item_activated() {
+            state = Some((press, n.value, 0.0, Scrub::Press));
+        }
+        if held && let Some((at, start, travel, mode)) = state {
+            let io = ui.io();
+            let rate = if io.key_shift() { 10.0 } else if io.key_alt() { 0.1 } else { 1.0 };
+            let travel = travel + io.mouse_delta()[0] * rate;
+            let mode = match mode {
+                Scrub::Press if travel.abs() > SCRUB_SLOP => Scrub::Moving,
+                m => m,
+            };
+            let mode = if mode == Scrub::Moving && ui.is_key_pressed(Key::Escape) {
+                changed |= (n.set)(start);
+                Scrub::Cancelled
+            } else {
+                mode
+            };
+            if mode == Scrub::Moving {
+                let v = scrub_value(start, travel, n.speed, n.whole);
+                if v != n.value {
+                    changed |= (n.set)(v);
+                }
+            }
+            state = Some((at, start, travel, mode));
+        }
+        if ui.is_item_deactivated() {
+            match state.map(|s| s.3) {
+                // A click: the text box takes the keys, the value selected.
+                Some(Scrub::Press) => NUMBER_REFOCUS.with(|r| r.set(Some(item))),
+                Some(Scrub::Moving) => NUMBER_SETTLED.with(|s| s.set(true)),
+                _ => {}
+            }
+            state = None;
+        }
+        if held && state.is_some_and(|s| s.3 == Scrub::Moving) {
+            ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
+        } else if hot || held {
+            ui.set_mouse_cursor(Some(MouseCursor::TextInput));
+        }
+        match state {
+            Some(s) => NUMBER_SCRUB.with(|c| c.set(Some(s))),
+            None => NUMBER_SCRUB.with(|c| {
+                if c.get().is_some_and(|s| s.0 == press) {
+                    c.set(None);
+                }
+            }),
+        }
+        ui.set_cursor_screen_pos([x, y]);
+    }
     if NUMBER_REFOCUS.with(Cell::get) == Some(item) {
         NUMBER_REFOCUS.with(|r| r.set(None));
         ui.set_keyboard_focus_here();
@@ -3197,7 +3488,14 @@ fn number_box(ui: &Ui, id: &str, width: f32, letter: Option<&str>, n: NumberBox<
             .into_iter()
             .find(|(k, _)| ui.is_key_pressed(*k))
             .map(|(_, up)| number_step(up, shift));
-        if let Some(step) = step {
+        if ui.is_key_pressed(Key::Tab) {
+            // Tab commits what is typed as it moves on, whether or not the
+            // focus has left the box by the time it is read.
+            if text.trim() != n.rest.trim() {
+                changed |= (n.typed)(&text);
+            }
+            NUMBER_EDIT.with(|e| *e.borrow_mut() = None);
+        } else if let Some(step) = step {
             // Step from what is typed, then take the keys back next frame
             // with the stepped value selected.
             let from = (n.parse)(&text).unwrap_or(n.value);
@@ -3633,19 +3931,29 @@ pub fn tree_row(ui: &Ui, id: &str, row: TreeRow<'_>) -> bool {
     }
     let left = gutter + 20.0;
     let room = (right - left).max(0.0);
+    // The label keeps its words: the note goes first, then the label is
+    // cut at its end; what was cut or dropped is the row's tooltip.
     let note_w = row.note.map_or(0.0, |n| caption_width(ui, n) + 6.0);
-    let label_room = if note_w > 0.0 && room - note_w >= room * 0.6 { room - note_w } else { room };
-    let lw = {
+    let (lw, cut) = {
         // A selected row's label is Medium.
         let _medium = row.selected.then(|| MEDIUM_FONT.with(Cell::get)).flatten().map(|f| ui.push_font(f));
-        let label = fit(ui, row.label, label_room);
+        let label = fit(ui, row.label, room);
         dl.add_text([left, ty], ink(TREE_INK.with(Cell::get).unwrap_or(TEXT)), &label);
-        ui.calc_text_size(&label)[0]
+        (ui.calc_text_size(&label)[0], label != row.label)
     };
-    if let Some(note) = row.note
-        && left + lw + note_w <= right
-    {
-        caption_text(ui, &dl, [left + lw + 6.0, y + (row_h() - CAPTION_SIZE) * 0.5 + 1.0], ink(FAINT), note);
+    let mut dropped = false;
+    if let Some(note) = row.note {
+        if !cut && left + lw + note_w <= right {
+            caption_text(ui, &dl, [left + lw + 6.0, y + (row_h() - CAPTION_SIZE) * 0.5 + 1.0], ink(FAINT), note);
+        } else {
+            dropped = true;
+        }
+    }
+    if hovered && (cut || dropped) {
+        match row.note {
+            Some(note) => ui.tooltip_text(format!("{}  {note}", row.label)),
+            None => ui.tooltip_text(row.label),
+        }
     }
     clicked
 }
@@ -3986,6 +4294,11 @@ pub(crate) struct MenuRowLook<'a> {
     pub switch: Option<bool>,
     /// An option's value at the right, before a chevron ("" for none).
     pub value: &'a str,
+    /// A destructive command (Delete, Close without saving): its title and
+    /// icon in the error ink.
+    pub danger: bool,
+    /// A row that opens a submenu: the chevron at its right.
+    pub submenu: bool,
 }
 
 /// The line height of the caption font.
@@ -4005,7 +4318,7 @@ pub(crate) fn fit_caption(ui: &Ui, text: &str, max: f32) -> String {
 pub(crate) fn menu_row_trail(ui: &Ui, shortcut: &str, checked: bool, switch: bool) -> f32 {
     let mut w = 0.0;
     if !shortcut.is_empty() {
-        w += caption_width(ui, shortcut);
+        w += ui.calc_text_size(key_glyphs(shortcut))[0];
     }
     if switch {
         w += MENU_SWITCH_W + if shortcut.is_empty() { 0.0 } else { 8.0 };
@@ -4033,11 +4346,17 @@ pub(crate) fn menu_row(ui: &Ui, label: &str, width: f32, row: &MenuRowLook<'_>) 
     {
         let _icon = icon_size(ui, MENU_ICON_SIZE);
         let top = y + ((h - MENU_ICON_SIZE) * 0.5).round();
-        let colour = row.colour.unwrap_or(if row.current { TEXT } else { eased_ink(DIM, TEXT, hovered, held) });
+        let colour = if row.danger {
+            ERROR
+        } else {
+            row.colour.unwrap_or(if row.current { TEXT } else { eased_ink(DIM, TEXT, hovered, held) })
+        };
         dl.add_text([x + MENU_PAD_X, top], ink(colour), row.icon);
     }
     let left = x + MENU_PAD_X + MENU_ICON_COL;
-    let trail = if row.value.is_empty() {
+    let trail = if row.submenu {
+        MENU_GAP + 10.0
+    } else if row.value.is_empty() {
         menu_row_trail(ui, row.shortcut, row.checked, row.switch.is_some())
     } else {
         ui.calc_text_size(row.value)[0] + 18.0 + MENU_GAP
@@ -4051,7 +4370,7 @@ pub(crate) fn menu_row(ui: &Ui, label: &str, width: f32, row: &MenuRowLook<'_>) 
         y + ((h - line - 2.0 - cap) * 0.5).round()
     };
     let title = fit(ui, row.title, (room - trail).max(0.0));
-    dl.add_text([left, title_y], ink(TEXT), &title);
+    dl.add_text([left, title_y], ink(if row.danger { ERROR } else { TEXT }), &title);
     let mut cut = title != row.title;
     if !row.explain.is_empty() {
         let explain = fit_caption(ui, row.explain, room);
@@ -4082,13 +4401,18 @@ pub(crate) fn menu_row(ui: &Ui, label: &str, width: f32, row: &MenuRowLook<'_>) 
         dl.add_circle(knob, r - 3.0, ink(motion::blend(DIM, TEXT, t))).filled(true).build();
         right -= 8.0;
     }
-    if !row.value.is_empty() {
+    if row.submenu {
+        chevron_on(&dl, [right - 4.0, title_y + line * 0.5], Chevron::Right, 8.0, DIM);
+    } else if !row.value.is_empty() {
         let w = ui.calc_text_size(row.value)[0];
         chevron_on(&dl, [right - 5.0, text_top(ui, y, h) + line * 0.5], Chevron::Down, 8.0, DIM);
         dl.add_text([right - 18.0 - w, text_top(ui, y, h)], ink(TEXT), row.value);
     } else if !row.shortcut.is_empty() {
-        let w = caption_width(ui, row.shortcut);
-        caption_text(ui, &dl, [right - w, title_y + ((line - cap) * 0.5).round()], ink(FAINT), row.shortcut);
+        // The chord in the text size and dim ink, as the bar's ⌘K reads:
+        // the key glyphs are too small to read in the caption font.
+        let keys = key_glyphs(row.shortcut);
+        let w = ui.calc_text_size(&keys)[0];
+        dl.add_text([right - w, title_y], ink(DIM), &keys);
     }
     nav_ring(ui);
     (clicked, cut)
@@ -4272,10 +4596,13 @@ pub fn title(ui: &Ui, fonts: &Fonts, text: &str) {
     ui.text(text);
 }
 
-/// The product's name as ick draws it (src/brand.rs), in the title font.
-pub fn wordmark(ui: &Ui, fonts: &Fonts) {
-    let _font = ui.push_font(fonts.title);
-    ui.text(crate::brand::PRODUCT);
+/// Left-aligned ick wordmark, centred on the heading's midline. Returns
+/// the right edge so the kit name can follow it at any font scale.
+pub fn wordmark(ui: &Ui, [x, mid]: [f32; 2]) -> f32 {
+    let _font = push_title_at(ui, 36.0);
+    let name = crate::brand::PRODUCT;
+    paint().add_text([x, (mid - ui.text_line_height() * 0.5).round()], ink(TEXT), name);
+    x + ui.calc_text_size(name)[0]
 }
 
 /// A caption: 12 pt, dim unless `colour` is given.
@@ -5870,3 +6197,145 @@ mod visual_tool_tests {
 pub const SKULL_GOLD: [f32; 4] = [0.93, 0.76, 0.32, 1.0];
 /// A silver skull's tier colour.
 pub const SKULL_SILVER: [f32; 4] = [0.78, 0.81, 0.86, 1.0];
+
+// The rule that a disabled control says why, held over the sources.
+#[cfg(test)]
+mod off_tests {
+    use std::path::{Path, PathBuf};
+
+    fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                sources(&path, out);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                out.push(path);
+            }
+        }
+    }
+
+    /// The code of a line: what comes before a `//` comment.
+    fn code(line: &str) -> &str {
+        line.split("//").next().unwrap_or("")
+    }
+
+    /// The last argument of the call whose `(` ends `head` in `text`.
+    fn last_arg(text: &str) -> String {
+        let (mut depth, mut arg, mut last, mut quoted) = (1usize, String::new(), String::new(), false);
+        let mut chars = text.chars();
+        while let Some(c) = chars.next() {
+            match c {
+                '\\' if quoted => {
+                    chars.next();
+                    continue;
+                }
+                '"' => quoted = !quoted,
+                '(' | '[' | '{' if !quoted => depth += 1,
+                ')' | ']' | '}' if !quoted => {
+                    depth -= 1;
+                    if depth == 0 {
+                        let arg = arg.trim();
+                        return if arg.is_empty() { last } else { arg.to_owned() };
+                    }
+                }
+                ',' if !quoted && depth == 1 => {
+                    last = arg.trim().to_owned();
+                    arg.clear();
+                    continue;
+                }
+                _ => {}
+            }
+            arg.push(c);
+        }
+        last
+    }
+
+    /// No control is greyed without a reason: outside `theme.rs`, which
+    /// holds [`super::off`], [`super::menu_item`] and the read-only scope,
+    /// nothing opens a disabled block or draws a menu item that may be
+    /// off, so each goes through the calls that take a `why`.
+    #[test]
+    fn every_disabled_site_says_why() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut files = Vec::new();
+        sources(&root, &mut files);
+        assert!(files.len() > 100, "the crate's sources are found");
+        let mut bare = Vec::new();
+        for path in files {
+            let rel = path.strip_prefix(&root).unwrap().display().to_string();
+            if rel == "theme.rs" {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            let lines: Vec<&str> = text.lines().map(code).collect();
+            let joined = lines.join("\n");
+            for (n, line) in lines.iter().enumerate() {
+                if line.contains("begin_disabled") || line.contains("igBeginDisabled") {
+                    bare.push(format!("{rel}:{}: a disabled block with no reason: use theme::off", n + 1));
+                }
+            }
+            for head in ["menu_item_enabled_selected_no_shortcut(", "menu_item_enabled_selected_with_shortcut("] {
+                for (at, _) in joined.match_indices(head) {
+                    let enabled = last_arg(&joined[at + head.len()..]);
+                    if enabled != "true" {
+                        let n = joined[..at].matches('\n').count() + 1;
+                        bare.push(format!("{rel}:{n}: a menu item off by `{enabled}` with no reason: use theme::menu_item"));
+                    }
+                }
+            }
+        }
+        assert!(bare.is_empty(), "every disabled control says why:\n{}", bare.join("\n"));
+    }
+
+    /// Every menu row is the shared one ([`super::MenuEntry`]: icon, title,
+    /// the table's chord, the off reason) and every right-click menu opens
+    /// beside its item (`controls::context_menu`): nothing outside
+    /// `theme.rs` draws Dear ImGui's own menu items or context popups.
+    #[test]
+    fn every_menu_row_is_the_shared_one() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut files = Vec::new();
+        sources(&root, &mut files);
+        let mut raw = Vec::new();
+        for path in files {
+            let rel = path.strip_prefix(&root).unwrap().display().to_string();
+            if rel == "theme.rs" {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            for (n, line) in text.lines().map(code).enumerate() {
+                for call in [
+                    ".menu_item(",
+                    "menu_item_with_shortcut(",
+                    "menu_item_enabled_selected",
+                    "menu_item_toggle(",
+                    "menu_item_config(",
+                    "begin_popup_context_item",
+                ] {
+                    if line.contains(call) {
+                        raw.push(format!("{rel}:{}: {call}: use theme::MenuEntry / controls::context_menu", n + 1));
+                    }
+                }
+            }
+        }
+        assert!(raw.is_empty(), "menus draw the shared row:\n{}", raw.join("\n"));
+    }
+
+    /// The menus write a chord in the Mac's glyphs, modifiers in its order.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn chords_read_as_the_macs_glyphs() {
+        assert_eq!(super::key_glyphs("Cmd+W"), "\u{2318}W");
+        assert_eq!(super::key_glyphs("Alt+Cmd+W"), "\u{2325}\u{2318}W");
+        assert_eq!(super::key_glyphs("Shift+Cmd+T"), "\u{21e7}\u{2318}T");
+        assert_eq!(super::key_glyphs("Del"), "\u{232b}");
+        assert_eq!(super::key_glyphs(""), "");
+    }
+
+    #[test]
+    fn the_scan_reads_a_calls_last_argument() {
+        assert_eq!(last_arg("\"a, (b)\", false, on) {"), "on");
+        assert_eq!(last_arg("label,\n    selected,\n    !a && f(b),\n) {"), "!a && f(b)");
+        assert_eq!(last_arg("x, true)"), "true");
+    }
+}

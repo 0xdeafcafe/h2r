@@ -66,8 +66,12 @@ pub(crate) struct WriteWatch {
     // subscriptions or consumes dirt. Compared only with this Guest's mirror.
     pub(crate) epoch: u64,
     subscribers: Vec<Subscriber>,
-    /// Union of every subscriber's watched pages.
-    union: Bits,
+    /// Pages a write would change state for: the union, over unmuted
+    /// subscribers, of `watched & !dirty`. Exact at every return of a
+    /// method that changes watched, dirty or muted state; a page outside
+    /// it is unwatched, watched only by muted subscribers, or already
+    /// dirty for every unmuted watcher, so a store to it marks nothing.
+    pending: Bits,
     /// Some page is watched by an unmuted subscriber. Writes test only this
     /// flag while nothing is watched.
     active: bool,
@@ -78,11 +82,26 @@ impl Default for WriteWatch {
         Self {
             epoch: 1,
             subscribers: Vec::new(),
-            union: bits(),
+            pending: bits(),
             active: false,
             next_id: 1,
         }
     }
+}
+
+fn find(subscribers: &mut [Subscriber], id: WatchId) -> Result<&mut Subscriber, WatchError> {
+    subscribers
+        .iter_mut()
+        .find(|s| s.id == id)
+        .ok_or(WatchError::UnknownWatch)
+}
+
+/// Word `w` of `pending` from scratch.
+fn pending_word(subscribers: &[Subscriber], w: usize) -> u64 {
+    subscribers
+        .iter()
+        .filter(|s| !s.muted)
+        .fold(0, |bits, s| bits | (s.watched[w] & !s.dirty[w]))
 }
 
 /// Word index and in-word mask for each word covering pages `[first, last]`.
@@ -105,8 +124,9 @@ impl WriteWatch {
     pub(crate) fn note(&mut self, start: usize, len: usize) {
         let first = start >> PAGE_SHIFT;
         let last = (start + len - 1) >> PAGE_SHIFT;
-        // The usual store is in one page nobody watches: one bit test.
-        if first == last && self.union[first / 64] & (1 << (first % 64)) == 0 {
+        // The usual store is in one page that is unwatched or already dirty
+        // for every unmuted watcher: one bit test.
+        if first == last && self.pending[first / 64] & (1 << (first % 64)) == 0 {
             return;
         }
         self.mark(first, last);
@@ -114,13 +134,18 @@ impl WriteWatch {
     #[inline(never)]
     fn mark(&mut self, first: usize, last: usize) {
         for (w, mask) in words(first, last) {
-            let hit = self.union[w] & mask;
+            let hit = self.pending[w] & mask;
             if hit == 0 {
                 continue;
             }
+            // Every unmuted watcher of these pages has them dirty below.
+            self.pending[w] &= !hit;
             for s in &mut self.subscribers {
+                if s.muted {
+                    continue;
+                }
                 let mine = hit & s.watched[w];
-                if mine != 0 && !s.muted {
+                if mine != 0 {
                     s.dirty[w] |= mine;
                     s.any_dirty = true;
                     s.dirty_words = (s.dirty_words.0.min(w), s.dirty_words.1.max(w + 1));
@@ -137,17 +162,55 @@ impl WriteWatch {
             s.any_dirty = false;
             s.dirty_words = (WORDS, 0);
         }
+        self.rebuild_pending();
     }
-    /// Recompute the union after a watched set changed. O(subscribers * 256).
-    fn refresh(&mut self) {
-        self.union.fill(0);
-        for s in &mut self.subscribers {
-            for (u, w) in self.union.iter_mut().zip(s.watched.iter()) {
-                *u |= w;
+    /// Recompute `pending` from every subscriber. O(subscribers * 256).
+    fn rebuild_pending(&mut self) {
+        self.pending.fill(0);
+        for s in self.subscribers.iter().filter(|s| !s.muted) {
+            for (p, (w, d)) in self
+                .pending
+                .iter_mut()
+                .zip(s.watched.iter().zip(s.dirty.iter()))
+            {
+                *p |= w & !d;
             }
+        }
+    }
+    /// Recompute `pending` and `active` after a watched set shrank or a
+    /// subscriber came or went. O(subscribers * 256).
+    fn refresh(&mut self) {
+        for s in &mut self.subscribers {
             s.watches_any = s.watched.iter().any(|&w| w != 0);
         }
+        self.rebuild_pending();
         self.refresh_active();
+    }
+    /// Mute or unmute `id`, keeping `pending` exact; the previous state.
+    /// Muting recomputes only the words where `id` had pages pending.
+    fn set_muted(&mut self, id: WatchId, muted: bool) -> Result<bool, WatchError> {
+        let i = self
+            .subscribers
+            .iter()
+            .position(|s| s.id == id)
+            .ok_or(WatchError::UnknownWatch)?;
+        let previous = std::mem::replace(&mut self.subscribers[i].muted, muted);
+        if previous != muted {
+            for w in 0..WORDS {
+                let s = &self.subscribers[i];
+                let mine = s.watched[w] & !s.dirty[w];
+                if mine == 0 {
+                    continue;
+                }
+                if muted {
+                    self.pending[w] = pending_word(&self.subscribers, w);
+                } else {
+                    self.pending[w] |= mine;
+                }
+            }
+        }
+        self.refresh_active();
+        Ok(previous)
     }
     /// Recompute `active` after muting changed. O(subscribers).
     fn refresh_active(&mut self) {
@@ -156,19 +219,10 @@ impl WriteWatch {
     }
     #[cfg(any(target_os = "macos", all(target_os = "linux", target_arch = "x86_64")))]
     pub(crate) fn awaiting_writes(&self, word: usize) -> u64 {
-        if self.union[word] == 0 {
-            return 0;
-        }
-        self.subscribers
-            .iter()
-            .filter(|s| !s.muted)
-            .fold(0, |bits, s| bits | (s.watched[word] & !s.dirty[word]))
+        self.pending[word]
     }
     fn get(&mut self, id: WatchId) -> Result<&mut Subscriber, WatchError> {
-        self.subscribers
-            .iter_mut()
-            .find(|s| s.id == id)
-            .ok_or(WatchError::UnknownWatch)
+        find(&mut self.subscribers, id)
     }
     /// Number later subscriptions from `first` on, so ids adopted from
     /// another Guest ([`Guest::adopt_watch`]) never collide with this
@@ -235,22 +289,33 @@ impl Guest {
     pub fn watch_writes(&mut self, id: WatchId, addr: u32, len: u32) -> Result<(), WatchError> {
         let (first, last) = pages(addr, len)?;
         self.fold_cards();
-        let s = self.watch.get(id)?;
+        let WriteWatch {
+            subscribers,
+            pending,
+            active,
+            epoch,
+            ..
+        } = &mut self.watch;
+        let s = find(subscribers, id)?;
         let mut changed = false;
         for (w, mask) in words(first, last) {
-            changed |= s.watched[w] & mask != mask;
-            s.watched[w] |= mask;
+            let added = mask & !s.watched[w];
+            if added == 0 {
+                continue;
+            }
+            changed = true;
+            s.watched[w] |= added;
+            // Additions only add to `pending`; only removals need the
+            // whole rebuild. A muted watch still owns its pages but adds
+            // none until it is unmuted (`set_muted`).
+            if !s.muted {
+                pending[w] |= added & !s.dirty[w];
+            }
         }
         if changed {
-            // Additions cannot clear anyone's bits. Only removals need to
-            // rebuild the whole union. A muted watch still owns its pages.
             s.watches_any = true;
-            let active = !s.muted;
-            for (w, mask) in words(first, last) {
-                self.watch.union[w] |= mask;
-            }
-            self.watch.active |= active;
-            self.watch.epoch = self.watch.epoch.wrapping_add(1);
+            *active |= !s.muted;
+            *epoch = epoch.wrapping_add(1);
         }
         Ok(())
     }
@@ -288,10 +353,19 @@ impl Guest {
     }
     /// [`take_dirty`](Self::take_dirty) into `out`, which is cleared first, so
     /// a caller draining on every guest call reuses one buffer.
-    pub fn take_dirty_into(&mut self, id: WatchId, out: &mut Vec<DirtyRange>) -> Result<(), WatchError> {
+    pub fn take_dirty_into(
+        &mut self,
+        id: WatchId,
+        out: &mut Vec<DirtyRange>,
+    ) -> Result<(), WatchError> {
         out.clear();
         self.fold_cards();
-        let s = self.watch.get(id)?;
+        let WriteWatch {
+            subscribers,
+            pending,
+            ..
+        } = &mut self.watch;
+        let s = find(subscribers, id)?;
         let range = |(a, b): (usize, usize)| DirtyRange {
             addr: CONTIGUOUS_BASE | ((a as u32) << PAGE_SHIFT),
             len: ((b - a) as u32) << PAGE_SHIFT,
@@ -316,6 +390,10 @@ impl Guest {
         let mut run: Option<(usize, usize)> = None;
         for w in lo..hi {
             let mut word = std::mem::take(&mut s.dirty[w]);
+            // Its watched pages here are clean again, so pending for it.
+            if !s.muted {
+                pending[w] |= s.watched[w];
+            }
             // A run of set bits at a time, not a bit at a time.
             while word != 0 {
                 let low = word.trailing_zeros() as usize;
@@ -352,14 +430,13 @@ impl Guest {
         self.watch.get(id)?;
         // Stores before the mute are reported to `id`, those inside it not.
         self.fold_cards();
-        let previous = std::mem::replace(&mut self.watch.get(id)?.muted, true);
-        self.watch.refresh_active();
+        let previous = self.watch.set_muted(id, true)?;
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(self)));
         self.fold_cards();
-        if let Ok(s) = self.watch.get(id) {
-            s.muted = previous;
+        // `f` may have unsubscribed `id`: then there is nothing to restore.
+        if self.watch.set_muted(id, previous).is_err() {
+            self.watch.refresh_active();
         }
-        self.watch.refresh_active();
         match result {
             Ok(r) => Ok(r),
             Err(panic) => std::panic::resume_unwind(panic),
@@ -416,7 +493,9 @@ impl Guest {
             }
         }
         self.watch.refresh();
-        source.watch.epoch = source.watch.epoch.wrapping_add(1);
+        // The moved dirty pages are clean there again: pending, and a new
+        // epoch, on `source` too.
+        source.watch.refresh();
         n
     }
     /// The folded address (`0x80000000 | pa`) of mapped virtual `va`, or None
@@ -449,10 +528,11 @@ mod tests {
             g.watch.mark(62, 65);
             assert!(!g.has_dirty(a));
             assert!(g.has_dirty(b));
-        }).unwrap();
-        let union = g.watch.union.clone();
+        })
+        .unwrap();
+        let pending = g.watch.pending.clone();
         g.watch.refresh();
-        assert_eq!(g.watch.union, union);
+        assert_eq!(g.watch.pending, pending);
         assert!(g.unsubscribe_writes(b));
         assert!(g.watch.active);
         g.watch.mark(65, 65);
@@ -482,5 +562,267 @@ mod tests {
         assert_eq!(pages(last, 0x1001), Err(WatchError::InvalidRange));
         assert_eq!(pages(0x7fff_f000, 0x1000), Err(WatchError::InvalidRange));
         assert_eq!(pages(0x8000_0000, 0), Err(WatchError::InvalidRange));
+    }
+
+    /// Pages the model touches: five words, so ranges cross word edges.
+    const SPAN: usize = 320;
+
+    struct Sub {
+        id: WatchId,
+        watched: Vec<bool>,
+        dirty: Vec<bool>,
+        muted: bool,
+    }
+
+    /// The watch the straightforward way: a write loops every subscriber.
+    #[derive(Default)]
+    struct Model {
+        subs: Vec<Sub>,
+    }
+    impl Model {
+        fn sub(&mut self, id: WatchId) -> Option<&mut Sub> {
+            self.subs.iter_mut().find(|s| s.id == id)
+        }
+        fn write(&mut self, first: usize, last: usize) {
+            for s in self.subs.iter_mut().filter(|s| !s.muted) {
+                for p in first..=last {
+                    if s.watched[p] {
+                        s.dirty[p] = true;
+                    }
+                }
+            }
+        }
+    }
+
+    struct Rng(u64);
+    impl Rng {
+        fn below(&mut self, n: usize) -> usize {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            (self.0 % n as u64) as usize
+        }
+    }
+
+    fn word_of(bits: &[bool], w: usize) -> u64 {
+        (0..64)
+            .filter(|b| bits.get(w * 64 + b).copied().unwrap_or(false))
+            .fold(0, |word, b| word | 1 << b)
+    }
+
+    fn check(g: &Guest, m: &Model) {
+        let watch = &g.watch;
+        assert_eq!(watch.subscribers.len(), m.subs.len());
+        for (s, t) in watch.subscribers.iter().zip(&m.subs) {
+            assert_eq!((s.id, s.muted), (t.id, t.muted));
+            for w in 0..WORDS {
+                let (watched, dirty) = if w < SPAN.div_ceil(64) {
+                    (word_of(&t.watched, w), word_of(&t.dirty, w))
+                } else {
+                    (0, 0)
+                };
+                assert_eq!(s.watched[w], watched, "watched word {w}");
+                assert_eq!(s.dirty[w], dirty, "dirty word {w}");
+                if s.dirty[w] != 0 {
+                    assert!(s.dirty_words.0 <= w && w < s.dirty_words.1);
+                }
+            }
+            assert_eq!(g.has_dirty(t.id), t.dirty.iter().any(|&d| d));
+        }
+        for w in 0..WORDS {
+            assert_eq!(
+                watch.pending[w],
+                pending_word(&watch.subscribers, w),
+                "pending word {w}"
+            );
+        }
+        let active = m
+            .subs
+            .iter()
+            .any(|s| !s.muted && s.watched.iter().any(|&p| p));
+        assert_eq!(watch.active, active);
+    }
+
+    /// Pages `first..first + count` as a folded range, its end ragged.
+    fn span(r: &mut Rng) -> (usize, usize, u32, u32) {
+        let first = r.below(SPAN);
+        let count = 1 + r.below(70.min(SPAN - first));
+        let len = ((count - 1) << PAGE_SHIFT) + 1 + r.below(PAGE_SIZE as usize);
+        let addr = CONTIGUOUS_BASE + ((first as u32) << PAGE_SHIFT);
+        (first, first + count - 1, addr, len as u32)
+    }
+
+    fn pick(m: &Model, r: &mut Rng) -> Option<WatchId> {
+        (!m.subs.is_empty()).then(|| m.subs[r.below(m.subs.len())].id)
+    }
+
+    fn step(g: &mut Guest, m: &mut Model, r: &mut Rng, depth: u32) {
+        match r.below(41) {
+            0..=2 if m.subs.len() < 4 => {
+                let id = g.subscribe_writes("model");
+                m.subs.push(Sub {
+                    id,
+                    watched: vec![false; SPAN],
+                    dirty: vec![false; SPAN],
+                    muted: false,
+                });
+            }
+            3 => {
+                if let Some(id) = pick(m, r) {
+                    assert!(g.unsubscribe_writes(id));
+                    m.subs.retain(|s| s.id != id);
+                }
+            }
+            4..=9 => {
+                if let Some(id) = pick(m, r) {
+                    let (first, last, addr, len) = span(r);
+                    g.watch_writes(id, addr, len).unwrap();
+                    m.sub(id).unwrap().watched[first..=last].fill(true);
+                }
+            }
+            10..=12 => {
+                if let Some(id) = pick(m, r) {
+                    let (first, last, addr, len) = span(r);
+                    g.unwatch_writes(id, addr, len).unwrap();
+                    let s = m.sub(id).unwrap();
+                    s.watched[first..=last].fill(false);
+                    s.dirty[first..=last].fill(false);
+                }
+            }
+            13..=29 => {
+                // Mostly one page, sometimes up to three; repeats are common.
+                let first = r.below(SPAN - 3);
+                let start = (first << PAGE_SHIFT) + r.below(PAGE_SIZE as usize);
+                let len = 1 + if r.below(4) == 0 {
+                    r.below(2 * PAGE_SIZE as usize)
+                } else {
+                    0
+                };
+                if g.watch.active() {
+                    g.watch.note(start, len);
+                }
+                m.write(start >> PAGE_SHIFT, (start + len - 1) >> PAGE_SHIFT);
+            }
+            30..=34 => {
+                if let Some(id) = pick(m, r) {
+                    let got: Vec<usize> = g
+                        .take_dirty(id)
+                        .unwrap()
+                        .iter()
+                        .flat_map(|d| {
+                            let a = ((d.addr - CONTIGUOUS_BASE) >> PAGE_SHIFT) as usize;
+                            a..a + (d.len >> PAGE_SHIFT) as usize
+                        })
+                        .collect();
+                    let s = m.sub(id).unwrap();
+                    let want: Vec<usize> = (0..SPAN).filter(|&p| s.dirty[p]).collect();
+                    assert_eq!(got, want);
+                    s.dirty.fill(false);
+                }
+            }
+            35..=39 if depth < 2 => {
+                if let Some(id) = pick(m, r) {
+                    let s = m.sub(id).unwrap();
+                    let previous = std::mem::replace(&mut s.muted, true);
+                    let n = r.below(8);
+                    g.writes_unreported(id, |g| {
+                        check(g, m);
+                        for _ in 0..n {
+                            step(g, m, r, depth + 1);
+                        }
+                    })
+                    .unwrap();
+                    if let Some(s) = m.sub(id) {
+                        s.muted = previous;
+                    }
+                }
+            }
+            40 => {
+                g.watch.clear_dirty();
+                for s in &mut m.subs {
+                    s.dirty.fill(false);
+                }
+            }
+            _ => {}
+        }
+        check(g, m);
+    }
+
+    #[test]
+    fn pending_marks_exactly_what_the_subscriber_loop_marks() {
+        for seed in [1u64, 0x9e37_79b9_7f4a_7c15, 0xdead_beef, 42] {
+            let mut g = Guest::new();
+            let (mut m, mut r) = (Model::default(), Rng(seed));
+            for _ in 0..3000 {
+                step(&mut g, &mut m, &mut r, 0);
+            }
+        }
+    }
+
+    #[test]
+    fn a_repeat_write_to_a_dirty_page_leaves_pending_clear() {
+        let mut g = Guest::new();
+        let a = g.subscribe_writes("a");
+        let b = g.subscribe_writes("b");
+        g.watch_writes(a, CONTIGUOUS_BASE, 2 << PAGE_SHIFT).unwrap();
+        g.watch_writes(b, CONTIGUOUS_BASE + PAGE_SIZE, PAGE_SIZE)
+            .unwrap();
+        assert_eq!(g.watch.pending[0], 0b11);
+        g.watch.note(PAGE_SIZE as usize, 4);
+        assert_eq!(g.watch.pending[0], 0b01);
+        g.watch.note(PAGE_SIZE as usize + 8, 4);
+        assert_eq!(
+            g.take_dirty(b).unwrap(),
+            vec![DirtyRange {
+                addr: CONTIGUOUS_BASE + PAGE_SIZE,
+                len: PAGE_SIZE
+            }]
+        );
+        assert_eq!(g.watch.pending[0], 0b11);
+        g.writes_unreported(b, |g| {
+            // Page 1 is dirty for `a`, the only unmuted watcher of it.
+            assert_eq!(g.watch.pending[0], 0b01);
+            g.watch.note(PAGE_SIZE as usize, 4);
+            assert_eq!(g.watch.pending[0], 0b01);
+        })
+        .unwrap();
+        // `b` missed the muted write and has the page pending again.
+        assert_eq!(g.watch.pending[0], 0b11);
+        assert!(!g.has_dirty(b));
+    }
+
+    #[test]
+    fn adopting_a_watch_keeps_pending_exact_on_both_guests() {
+        let mut source = Guest::new();
+        let mut view = Guest::new();
+        let a = source.subscribe_writes("view");
+        let other = source.subscribe_writes("other");
+        source
+            .watch_writes(a, CONTIGUOUS_BASE, 4 << PAGE_SHIFT)
+            .unwrap();
+        source
+            .watch_writes(other, CONTIGUOUS_BASE, PAGE_SIZE)
+            .unwrap();
+        source.watch.note(0, 2 << PAGE_SHIFT);
+        assert_eq!(source.watch.pending[0], 0b1100);
+        assert_eq!(view.adopt_watch(&mut source, "view"), 1);
+        // `a`'s dirt moved to the view, so all its pages are clean on the
+        // source; `other` keeps page 0 dirty.
+        assert_eq!(source.watch.pending[0], 0b1111);
+        assert!(source.has_dirty(other));
+        assert_eq!(view.watch.pending[0], 0b1100);
+        for g in [&source, &view] {
+            for w in 0..WORDS {
+                assert_eq!(g.watch.pending[w], pending_word(&g.watch.subscribers, w));
+            }
+        }
+        assert_eq!(
+            view.take_dirty(a).unwrap(),
+            vec![DirtyRange {
+                addr: CONTIGUOUS_BASE,
+                len: 2 * PAGE_SIZE
+            }]
+        );
+        assert_eq!(view.watch.pending[0], 0b1111);
     }
 }

@@ -77,11 +77,23 @@ pub fn scatter_seed(rng: &Rng, m: &mut dyn GuestMemory) -> Result<(), MemFault> 
 /// Before the `World` row `row`, with the tick record at `record`: import
 /// what it reads from the guest. A row this module does not serve has
 /// nothing to import.
-pub fn enter(row: &System, _record: u32, world: &mut World, m: &mut dyn GuestMemory) -> Result<(), MemFault> {
+pub fn enter(row: &System, record: u32, world: &mut World, m: &mut dyn GuestMemory) -> Result<(), MemFault> {
+    enter_with(row, record, world, m, system::import_objects)
+}
+
+/// [`enter`], rows 1 and 18 reading the object table by `objects`
+/// ([`system::ImportObjects`]): the bridge's seam passes its watched read.
+pub fn enter_with(
+    row: &System,
+    _record: u32,
+    world: &mut World,
+    m: &mut dyn GuestMemory,
+    objects: system::ImportObjects,
+) -> Result<(), MemFault> {
     match row.entry {
         random::ENTRY => random::enter(&*m, world),
-        system::BEFORE_ENTRY => system::enter(world, m, true),
-        system::AFTER_ENTRY => system::enter(world, m, false),
+        system::BEFORE_ENTRY => system::enter_with(world, m, true, objects),
+        system::AFTER_ENTRY => system::enter_with(world, m, false, objects),
         _ => Ok(()),
     }
 }

@@ -271,9 +271,10 @@ fn native_corridor_crosses_a_patch_and_returns_above_a_separate_floor() {
                 .any(|h| pathfind::incursion::obscures_posts(&h.planes, posts))
         };
         assert!(blocked([start, deck]));
-        for post in pathfind::incursion::defenders(defender) {
-            assert!(!blocked([crew, post]));
-            assert!(!blocked([post, crew]));
+        for (i, post) in pathfind::incursion::defenders(defender).into_iter().enumerate() {
+            let from = if pathfind::incursion::defender_surface(i) == 4 { below } else { crew };
+            assert!(!blocked([from, post]));
+            assert!(!blocked([post, from]));
         }
         assert!(deck[2] >= DECK && deck[2] < DECK + 0.12);
         assert!((below[2] - (BED + 0.03)).abs() < 0.002);

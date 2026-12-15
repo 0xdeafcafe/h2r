@@ -410,6 +410,8 @@ impl GameLink for Game {
         let now = self.tick + self.elapsed_during_reveals;
         let settled = now + if self.handover { 74 } else { 3 };
         Ok(match method {
+            "sim.pools" => json!({"at":{"map_ticks":now}}),
+            "render.stats" => json!({"effects":{"particles":{"drawn":42}}}),
             "edit.map" => {
                 if self.fault == Fault::PauseAtReveal && self.paused_once {
                     let mut state = self.shared.lock().unwrap();
@@ -621,7 +623,7 @@ impl GameLink for Game {
                             assert_eq!(self.stops.len(), self.starts.len());
                             assert_eq!(self.webs, 3 * index as usize);
                             assert_eq!(params["traversal"], true);
-                            assert!((1..=3).contains(&params["squad_size"].as_u64().unwrap()));
+                            assert!((1..=13).contains(&params["squad_size"].as_u64().unwrap()));
                             assert_eq!(params["arrivals"], json!([]));
                         }
                         self.starts.push(params.clone());
@@ -668,7 +670,7 @@ impl GameLink for Game {
                     {
                         return Ok(self.retirement(index, &plan["native"]["commit"]));
                     }
-                    let slot = 4 * (index - 1);
+                    let slot = 14 * ((index - 1) % 2);
                     let salt = index << 16;
                     let defenders = plan["squad_size"].as_u64().unwrap();
                     let mut actors = json!([
@@ -676,14 +678,16 @@ impl GameLink for Game {
                          "class_row":1,"character":2,"actor":salt+1,"unit":salt+0x10002,
                          "position":plan["native"]["start"],"alive":true}
                     ]);
-                    let [x, y, z]: [f32; 3] =
+                    let landing: [f32; 3] =
                         serde_json::from_value(plan["native"]["deck"].clone()).unwrap();
+                    let posts = pathfind::incursion::defenders(landing);
                     for j in 0..defenders {
+                        let class_row = if matches!(j, 0 | 4 | 7) { 2 } else { 3 };
                         actors.as_array_mut().unwrap().push(json!({
                             "role":"defender","slot":slot+1+j,"squad":slot+8+j,"team":1,
-                            "opposed_to_player":true,"class_row":2+j.min(1),"character":3+j.min(1),
+                            "opposed_to_player":true,"class_row":class_row,"character":class_row+1,
                             "actor":salt+2+j,"unit":salt+0x10003+j,
-                            "position":[x-3.*j as f32,y,z],"alive":true
+                            "position":posts[j as usize],"alive":true
                         }));
                     }
                     if self.fault == Fault::NativeDuplicateDefender {
@@ -700,7 +704,8 @@ impl GameLink for Game {
                         actors.as_array_mut().unwrap().pop();
                         alive -= 1;
                     } else if self.fault == Fault::NativeExtraWrongFloor {
-                        placement[2]["position"][2] = json!(4.03);
+                        // A stores guard at dispatch XY must settle downstairs.
+                        placement[7]["position"][2] = json!(7.5);
                     } else if self.fault == Fault::NativeWrongFloor {
                         placement[1]["position"][2] = json!(4.03);
                     } else if self.fault == Fault::NativeEmptyActors {
@@ -807,11 +812,11 @@ fn verified_native_losses_keep_the_same_roster_through_handover() {
     let (game, rows, result) = trial_source(false, Fault::NativeDeath, true, Some(42));
     result.unwrap();
     assert_eq!(game.stops, [1, 2]);
-    assert_eq!(game.starts[1]["squad_size"], 2);
+    assert!(matches!(game.starts[1]["squad_size"].as_u64(), Some(10 | 12)));
     assert!(rows.iter().any(|row| {
         let encounter = &row["obs"]["encounter"];
         encounter["index"] == 1
-            && encounter["alive"] == 2
+            && encounter["alive"] == game.starts[0]["squad_size"]
             && encounter["native"]["actors"][1]["alive"] == false
     }));
 }
@@ -892,7 +897,8 @@ fn native_crossings_size_defenders_and_require_every_identity_before_completion(
             let native = &start["native"];
             // On foot, driving, on foot after clearing dispatch with the
             // ally alive, then driving past surviving defenders.
-            let defenders = [2usize, 3, 3, 3][i];
+            let defenders = 10usize + usize::from(reveal["pacing"] == "pressure")
+                + 2 * usize::from(reveal["plan"]["design"]["scale"] == "wide");
             assert_eq!(start["squad_size"], defenders);
             assert_eq!(reveal["plan"]["squad_size"], defenders);
             assert_eq!(start["index"], index);
@@ -918,13 +924,14 @@ fn native_crossings_size_defenders_and_require_every_identity_before_completion(
             assert_eq!(actors.as_array().unwrap().len(), 1 + defenders);
             for j in 0..=defenders {
                 assert_eq!(actors[j]["role"], if j == 0 { "crew" } else { "defender" });
-                assert_eq!(actors[j]["slot"], i * 4 + j);
+                assert_eq!(actors[j]["slot"], (i % 2) * 14 + j);
+                assert_eq!(actors[j]["class_row"], [1, 2, 3, 3, 3, 2, 3, 3, 2, 3, 3, 3, 3, 3][j]);
                 assert_eq!(actors[j]["opposed_to_player"], j != 0);
                 assert_eq!(actors[j]["alive"], true);
                 if j > 0 {
                     let control = start["deck"][0].as_f64().unwrap();
                     let post = actors[j]["position"][0].as_f64().unwrap();
-                    assert_eq!(control - post, 2. + 3. * (j - 1) as f64);
+                    assert_eq!(control - post, [2., 5., 8., 11., 4.5, -5., 0., 24., 33., 42., 27., 36., 45.][j - 1]);
                 }
             }
             assert_ne!(actors[0]["actor"], actors[1]["actor"]);
@@ -970,15 +977,22 @@ fn invalid_native_ground_or_nonce_never_authorizes_another_start() {
 
 #[test]
 fn native_handover_uses_last_web_commit_and_retires_each_original_nonce() {
-    let (game, _, result) = trial_source(false, Fault::Native, true, Some(42));
+    let (game, rows, result) = trial_source(false, Fault::Native, true, Some(42));
     result.unwrap();
+    let samples: Vec<_> = rows.iter().filter(|row| row["kind"] == "capacity").collect();
+    assert_eq!(samples[0]["stage"], "opening");
+    assert_eq!(samples.iter().filter(|row| row["stage"] == "crew").count(), 2);
+    for row in samples {
+        assert!(row["snapshot"]["at"]["map_ticks"].is_u64());
+        assert_eq!(row["render_effects"]["particles"]["drawn"], 42);
+    }
     assert_eq!(game.webs, 6);
     assert_eq!(game.stops, [1, 2]);
     assert_eq!(game.starts.len(), 2);
     for (i, p) in game.starts.iter().enumerate() {
         assert_eq!(p["native"]["commit"], 23 + i * 10);
         assert_eq!(p["native"]["generation"], 20 + i * 10);
-        assert_eq!(p["squad_size"], 2);
+        assert!(matches!(p["squad_size"].as_u64(), Some(10 | 12)));
         assert_eq!(p["arrivals"], json!([]));
     }
     let (game, _, result) = trial_source(false, Fault::MissingWebCommit, true, Some(42));
@@ -1270,6 +1284,20 @@ fn compose_rejects_bad_dimensions_and_values_before_solving() {
 }
 
 #[test]
+fn seeded_openings_are_repeatable_and_cover_both_scales_and_enclosures() {
+    let mut profiles = Vec::new();
+    for seed in 0..128 {
+        let (design, _) = creative::policy::opening(seed, 0);
+        assert_eq!(design, creative::policy::opening(seed, 0).0);
+        let profile = (design.exit, design.scale);
+        if !profiles.contains(&profile) {
+            profiles.push(profile);
+        }
+    }
+    assert_eq!(profiles.len(), 4);
+}
+
+#[test]
 fn composed_designs_replay_with_the_same_reports_and_only_accepted_history() {
     let result = compose(&json!({"seed":42,"signals":[
         [1,1,0,0,0,0],[0.5,0.3,0.7,0,1,0],[0.5,0.3,0.7,1,0,0],[0,1,0,0,0,0]
@@ -1277,12 +1305,19 @@ fn composed_designs_replay_with_the_same_reports_and_only_accepted_history() {
     .unwrap();
     let journey = result["journey"].as_array().unwrap();
     assert_eq!(journey.len(), 4);
-    let canyon = place::canyon().unwrap();
+    let (canyon, _) = creative::opening(42).unwrap();
+    assert_eq!(result["opening"], canyon.report);
+    let replay = geometry(0, Some(&result["opening"]["design"]), None).unwrap();
+    let mut report = canyon.report.clone();
+    report.as_object_mut().unwrap().remove("policy");
+    report.as_object_mut().unwrap().remove("rejections");
+    assert_eq!(replay["report"], report);
+    assert!(geometry(0, Some(&json!({})), None).is_err());
     let mut patches = canyon.patches.len() as u64;
     let mut instances = canyon.instances.len() as u64;
     for (i, leg) in journey.iter().enumerate() {
         assert_eq!(leg["index"], i + 1);
-        assert_eq!(leg["policy"]["history_len"], i);
+        assert_eq!(leg["policy"]["history_len"], i.max(1));
         assert_eq!(leg["attempt"], leg["rejections"].as_array().unwrap().len());
         assert_eq!(leg["seam_checked"], true);
         let design = &leg["plan"]["design"];
@@ -1343,7 +1378,7 @@ fn neural_traversal_revises_through_the_gate_and_remembers_only_publications() {
                     history.push(row["plan"]["design"].clone());
                 }
                 Some("obs") => assert_eq!(row["obs"]["history"], json!(history)),
-                Some("proposal") => assert_eq!(row["policy"]["history_len"], history.len()),
+                Some("proposal") => assert_eq!(row["policy"]["history_len"], history.len().max(1)),
                 _ => {}
             }
         }

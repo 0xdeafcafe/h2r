@@ -348,7 +348,7 @@ pub(crate) fn falloff_curve(falloff: Falloff, x: f32) -> f32 {
 fn sculpt(ui: &Ui, b: &mut BrushSettings, kind: TargetKind) {
     theme::section_gap(ui);
     if kind != TargetKind::Cluster {
-        let _off = ui.begin_disabled_with_cond(true);
+        let _off = theme::off(ui, Some("Select a structure cluster to sculpt"));
         controls::toggle(ui, "Sculpt brush", "sculpt-on", &mut false);
         drop(_off);
         controls::note(ui, "Select a structure cluster to sculpt in the viewport.", None);

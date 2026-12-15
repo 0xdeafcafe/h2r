@@ -387,6 +387,14 @@ h2 agent memory.tags '{}'
 `h2 agent sim.pools` returns how full the object pool, the physics
 components and the Havok heap run, with their marks and the counts of
 the systems that free them (`crates/extensions/agent/src/sim_pools.rs`).
+
+The same snapshot includes `ai` (the pool rows from `world.ai`),
+`path_search` and `path_state` (process counters), plus `effects`
+keyed by pool name. Each effect, light and particle row includes the
+live header capacity, retail limit, occupancy, peaks and `declined`
+allocations since map load. Compare refusals between samples taken on
+the same map. A full pool alone does not establish a dropped effect.
+
 It takes no parameters and reads a few headers and the body heap's block
 chain (up to one read per object), so poll it about once a second, not
 every frame. A word that cannot be read, and every figure built from it,

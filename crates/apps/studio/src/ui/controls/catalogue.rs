@@ -344,7 +344,7 @@ fn sheet_specimen(ui: &Ui, i: usize) {
             theme::field_button_faint(ui, "ref-none", "None", theme::Trail::None, w);
         }),
         ("Owner", Mark::None, Size::L, None, |ui, w| {
-            let _off = ui.begin_disabled_with_cond(true);
+            let _off = theme::off(ui, Some("Nothing uses this tag"));
             theme::field_button_faint(ui, "ref-unused", "Unused (0)", theme::Trail::None, w);
         }),
         ("Shader", Mark::None, Size::L, None, |ui, w| {

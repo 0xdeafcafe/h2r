@@ -226,19 +226,20 @@ pub fn draw(ui: &Ui, app: &mut App, st: &mut ProblemsUi, actions: &mut Vec<Actio
                 if hit.double {
                     actions.push(Action::OpenProblem(i));
                 }
-                if let Some(_menu) = ui.begin_popup_context_item() {
+                if let Some(_menu) = crate::ui::controls::context_menu(ui, &format!("problem-{i}")) {
                     let opens = p.asset.is_some() || p.tool.is_some() || p.area == "jobs";
-                    if ui.menu_item_enabled_selected_no_shortcut("Open", false, opens) {
+                    let why = (!opens).then_some("This problem names no tag or tool to open");
+                    if theme::MenuEntry::new("Open").icon(icon::FILE).why(why).show(ui) {
                         actions.push(Action::OpenProblem(i));
                     }
                     if let Some(path) = job_log(p) {
-                        if ui.menu_item("Open log") {
+                        if theme::MenuEntry::new("Open log").icon(icon::LOG).show(ui) {
                             actions.push(Action::OpenProblem(i));
                         }
-                        if ui.menu_item("Reveal in Finder") {
+                        if theme::MenuEntry::new("Reveal in Finder").icon(icon::FOLDER_OPEN).show(ui) {
                             actions.push(Action::RevealPath(path.to_owned()));
                         }
-                        if ui.menu_item("Copy path") {
+                        if theme::MenuEntry::new("Copy path").icon(icon::COPY).show(ui) {
                             crate::ui::console::copy_text(ui, path);
                         }
                     }

@@ -32,6 +32,7 @@ use super::table::Opens;
 use super::{Cx, DOT, Element, FILTER_AFTER, GAP, Row, command, form, hierarchy, row, titles};
 use crate::app::interact::{ClipAction, PasteTo, Payload, Source, Target, doc_drop_check};
 use crate::app::tag_structure::{self as structure, Op};
+use crate::app::shortcuts::{self, Command as K};
 use crate::app::{Action, BlockOp, NavAction, TagAction};
 use crate::theme::{self, icon};
 use crate::ui::interact::{self as pick, Pick};
@@ -56,14 +57,11 @@ fn cluster_width() -> f32 {
     CLUSTER as f32 * theme::control_h() + (CLUSTER - 1) as f32 * ICON_GAP
 }
 
-/// The hover text of the command just drawn: `why` it is off, else the
-/// tooltip `tip` makes (only while hovered).
+/// The hover text of the command just drawn while it is on (an off command
+/// shows its `why` itself): the tooltip `tip` makes.
 fn explain(ui: &Ui, why: Option<&str>, tip: impl FnOnce() -> String) {
-    if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
-        match why {
-            Some(why) => ui.set_item_tooltip(why),
-            None => ui.set_item_tooltip(tip()),
-        }
+    if why.is_none() && ui.is_item_hovered() {
+        ui.set_item_tooltip(tip());
     }
 }
 
@@ -72,7 +70,7 @@ fn explain(ui: &Ui, why: Option<&str>, tip: impl FnOnce() -> String) {
 /// Whether it was pressed while on.
 fn icon_verb(ui: &Ui, glyph: &str, id: &str, why: Option<&str>, tip: impl FnOnce() -> String) -> bool {
     let clicked = {
-        let _off = ui.begin_disabled_with_cond(why.is_some());
+        let _off = theme::off(ui, why);
         theme::icon_button(ui, glyph, id, "", false)
     };
     explain(ui, why, tip);
@@ -83,7 +81,7 @@ fn icon_verb(ui: &Ui, glyph: &str, id: &str, why: Option<&str>, tip: impl FnOnce
 /// square, one control high, labelled `{text}###{id}`: as [`icon_verb`].
 fn square(ui: &Ui, text: &str, id: &str, why: Option<&str>, tip: impl FnOnce() -> String) -> bool {
     let clicked = {
-        let _off = ui.begin_disabled_with_cond(why.is_some());
+        let _off = theme::off(ui, why);
         theme::ButtonKind::Ghost.draw_sized(ui, format!("{text}###{id}"), theme::control_h())
     };
     explain(ui, why, tip);
@@ -321,9 +319,9 @@ impl Cx<'_, '_> {
         }
     }
 
-    /// The line over an open list's element: which element the fields under
-    /// it change, with every element it is inside, and where a change of
-    /// the list is kept.
+    /// The line over an open list's element, a hint in faint text, not
+    /// content: which element the fields under it change, with every
+    /// element it is inside, and where a change of the list is kept.
     fn scope_line(&mut self, r: &Row, shown: u32, n: u32) {
         let ui = self.ui;
         let picked = pick::picked_elements(self.tag, &r.path)
@@ -338,11 +336,10 @@ impl Cx<'_, '_> {
         } else {
             None
         };
-        ui.text_disabled("Editing");
-        ui.same_line();
         let dest_width = dest.map_or(0.0, |d| ui.calc_text_size(d.words())[0] + 2.0 * GAP);
         let room = (ui.content_region_avail()[0] - dest_width).max(40.0);
-        ui.text(crate::ui::controls::fit_text(ui, &words, room));
+        let line = format!("Fields below edit {words}");
+        ui.text_colored(theme::FAINT, crate::ui::controls::fit_text(ui, &line, room));
         if ui.is_item_hovered() {
             let path = format!("{}{}[{shown}]", self.prefix, r.field.name);
             let chunk = if picked > 1 {
@@ -354,7 +351,7 @@ impl Cx<'_, '_> {
         }
         if let Some(dest) = dest {
             ui.same_line_with_spacing(0.0, 2.0 * GAP);
-            ui.text_disabled(dest.words());
+            ui.text_colored(theme::FAINT, dest.words());
             if ui.is_item_hovered() {
                 ui.set_item_tooltip(match dest {
                     structure::Destination::Package => "A package line keeps this list's changes",
@@ -501,7 +498,7 @@ impl Cx<'_, '_> {
             if self.form {
                 self.element_menu(r, list, child, shown);
                 self.move_box(r, list, child, shown);
-            } else if ui.menu_item("Show bytes") {
+            } else if theme::MenuEntry::new("Show bytes").icon(icon::BINARY).show(ui) {
                 self.show_bytes(list, child, shown);
             }
         }
@@ -532,7 +529,7 @@ impl Cx<'_, '_> {
         let mut draft = self.st.settings.form.move_draft(tag, &r.path);
         ui.set_next_item_width(ui.calc_text_size("00000")[0] + 2.0 * theme::space().bar_control_pad);
         let entered = {
-            let _off = ui.begin_disabled_with_cond(fixed.is_some());
+            let _off = theme::off(ui, fixed);
             ui.input_text("##block-move-to", &mut draft)
                 .enter_returns_true(true)
                 .build()
@@ -801,7 +798,7 @@ impl Cx<'_, '_> {
             ) {
                 moved = Some((action, i));
             }
-            if let Some(_menu) = ui.begin_popup_context_item() {
+            if let Some(_menu) = crate::ui::controls::context_menu(ui, &format!("element-{}-{i}", r.path)) {
                 self.element_menu(r, list, child, i);
             }
             i += 1;
@@ -846,7 +843,7 @@ impl Cx<'_, '_> {
         let tag = self.tag;
         let n = list.count;
         let b = form::buttons(self.doc, tag, r.address, child, i, r.read_only);
-        let writable = r.read_only.or_else(|| self.doc.refusal(tag)).is_none();
+        let locked = r.read_only.or_else(|| self.doc.refusal(tag));
         let element = |k: u32| format!("{}[{k}]", r.path);
         let picked: Vec<u32> = pick::picked_elements(tag, &r.path)
             .into_iter()
@@ -862,39 +859,43 @@ impl Cx<'_, '_> {
                 Source::Element { tag, path: element(i) }
             }
         };
-        let item = |label: &str, on: bool| ui.menu_item_enabled_selected_no_shortcut(label, false, on);
+        let (copy_key, cut_key, dup_key) = (shortcuts::text(K::Copy), shortcuts::text(K::Cut), shortcuts::text(K::Duplicate));
+        let item = |label: &str, ic: &str, key: &str, danger: bool, why: Option<&str>| {
+            let entry = theme::MenuEntry::new(label).icon(ic).key(key).why(why);
+            (if danger { entry.danger() } else { entry }).show(ui)
+        };
 
-        if item("Add at end", b.add.is_none()) {
+        if item("Add at end", icon::PLUS, "", false, b.add) {
             self.bar_op(r, child, n, i, BlockOp::Add);
         }
-        if item("Insert before", b.insert.is_none()) {
+        if item("Insert before", icon::PLUS, "", false, b.insert) {
             self.bar_op(r, child, n, i, BlockOp::Insert(i));
         }
-        if item("Insert after", b.insert.is_none()) {
+        if item("Insert after", icon::PLUS, "", false, b.insert) {
             self.bar_op(r, child, n, i, BlockOp::Insert(i + 1));
         }
-        if item("Duplicate", b.duplicate.is_none()) {
+        if item("Duplicate", icon::COPY, &dup_key, false, b.duplicate) {
             self.bar_op(r, child, n, i, BlockOp::Duplicate(i));
         }
         ui.separator();
-        if item(&format!("Copy {words}"), true) {
+        if item(&format!("Copy {words}"), icon::COPY, &copy_key, false, None) {
             self.actions.push(Action::Clipboard(ClipAction::Copy(source())));
         }
-        if item(&format!("Cut {words}"), b.delete.is_none()) {
+        if item(&format!("Cut {words}"), "", &cut_key, false, b.delete) {
             self.actions.push(Action::Clipboard(ClipAction::Cut(source())));
             pick::clear_elements();
         }
         // What the clipboard holds for this list: elements of its layout,
         // from this tag or another.
         let held = pick::elements_clip().filter(|c| c.layout == child.name && c.size == child.size);
-        if item("Paste before", b.insert.is_none()) {
+        if item("Paste before", "", "", false, b.insert) {
             self.paste(PasteTo::Element { tag, path: element(i) });
         }
-        if item("Paste after", b.insert.is_none()) {
+        if item("Paste after", "", "", false, b.insert) {
             self.paste(PasteTo::Element { tag, path: element(i + 1) });
         }
         let over = held.as_ref().is_none_or(|c| i as usize + c.count <= n as usize);
-        if item("Paste over", writable && over) {
+        if item("Paste over", "", "", false, locked.or((!over).then_some("The clipboard holds more elements than follow this one"))) {
             self.paste(PasteTo::Over { tag, path: element(i) });
         }
         match &held {
@@ -912,14 +913,14 @@ impl Cx<'_, '_> {
             ("Move to first", (i > 0).then_some(0)),
             ("Move to last", (i + 1 < n).then_some(n - 1)),
         ] {
-            if item(label, writable && to.is_some())
+            if item(label, "", "", false, locked.or(to.is_none().then_some(if i == 0 { "Already the first element" } else { "Already the last element" })))
                 && let Some(to) = to
             {
                 self.move_to(r, i, to);
             }
         }
         ui.separator();
-        if item(&format!("Delete {words}"), b.delete.is_none()) {
+        if item(&format!("Delete {words}"), icon::TRASH, "", true, b.delete) {
             if many {
                 self.actions.push(Action::Clipboard(ClipAction::Delete(source())));
                 pick::clear_elements();
@@ -928,16 +929,16 @@ impl Cx<'_, '_> {
             }
         }
         ui.separator();
-        if item("Copy list", true) {
+        if item("Copy list", icon::COPY, "", false, None) {
             self.actions.push(Action::Clipboard(ClipAction::Copy(Source::Field {
                 tag,
                 path: r.path.clone(),
             })));
         }
-        if item("Paste at end", b.add.is_none()) {
+        if item("Paste at end", "", "", false, b.add) {
             self.paste(PasteTo::Field { tag, path: r.path.clone() });
         }
-        if item("Delete all##clear", b.delete_all.is_none()) {
+        if item("Delete all##clear", icon::TRASH, "", true, b.delete_all) {
             self.bar_op(r, child, n, i, BlockOp::Clear);
         }
         if child.fields.iter().any(|field| {
@@ -949,17 +950,17 @@ impl Cx<'_, '_> {
             ui.text_disabled("Pasted elements start with empty nested lists and data");
         }
         let shown = self.st.settings.form.element(tag, &r.path).min(n.saturating_sub(1));
-        if self.form && i != shown && item(&format!("Compare with element {shown}"), true) {
+        if self.form && i != shown && item(&format!("Compare with element {shown}"), icon::DIFF, "", false, None) {
             let mut view = self.st.settings.form.table(tag, &r.path);
             view.compare = Some(i);
             self.st.settings.form.set_table(tag, &r.path, view);
             self.st.settings_changed = true;
         }
         ui.separator();
-        if item("Show bytes", true) {
+        if item("Show bytes", icon::BINARY, "", false, None) {
             self.show_bytes(list, child, i);
         }
-        if self.st.open_alone && item("Open alone", true) {
+        if self.st.open_alone && item("Open alone", icon::MAXIMIZE, "", false, None) {
             self.actions.push(Action::Navigate(NavAction::Go {
                 tag,
                 path: None,

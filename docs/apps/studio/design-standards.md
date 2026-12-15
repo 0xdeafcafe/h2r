@@ -88,14 +88,16 @@ layout. Give the field picker and its list clipper the same row pitch.
 When a picker opens inside a form, Escape dismisses just the picker.
 
 Unsaved changes and the edit target require an explicit answer. Both
-keep Cancel and Escape and omit the title bar close button. Every
-unsaved-changes prompt (a tool's own, the pending-edits list, Skulls and
+keep Cancel and Escape and omit the title bar close button.
+
+Every unsaved-changes prompt (a tool's own, the pending-edits list, Skulls and
 Campaigns' New and Open) puts its buttons in one order: Cancel, Discard,
 then the save. Enter alone runs the save, outside a text field, and the
 save button carries the focus ring so the key's target shows
 (`controls::enter_pressed`, `theme::enter_ring`). Over one row the list's
-save names the action ("Save and close"). While a new
-map builds, the dialog disables Cancel and stays open until the job ends.
+save names the action ("Save and close").
+
+While a new map builds, the dialog disables Cancel and stays open until the job ends.
 Closing the lightmap queue leaves its jobs running.
 
 `ui/controls/actions.rs`, `form.rs`, `list.rs`, `pane.rs` and `page.rs` test
@@ -179,8 +181,9 @@ on one grid (`ui/controls/sheet.rs`, drawn by `fields::Cx::label` and
 `Cx::tail`):
 
 ```
-▌ │ Label ......... ? │ value: the room up to 280 │ unit 48 │ ⋯ 24
-▌ │ Label ......... ? │ wide: the room up to 560            │ ⋯ 24
+▌ │ Label ......... ? │ number 96 │ unit                         │ ⋯ 24
+▌ │ Label ......... ? │ value: the room up to 280 │ unit         │ ⋯ 24
+▌ │ Label ......... ? │ wide: the room up to 560                 │ ⋯ 24
 ```
 
 | Part | Rule |
@@ -188,8 +191,8 @@ on one grid (`ui/controls/sheet.rs`, drawn by `fields::Cx::label` and
 | Change bar | 2 pt in the gutter left of the grid's edge, the row's full height: amber for Unsaved (the draft differs from Saved), accent for Edited (a package changes it), amber for a choice value nothing names; none otherwise. `tag.data` answers the same `mark` |
 | Label | The section's column, only as wide as its widest label needs with its `?` (`Grid::fitted`): at least 96 pt, at most 200 on a page, 180 on a page under 1100 pt, 132 in a side panel (440 pt or narrower). A longer label is cut at its end, whole on hover; never wrapped beside its control |
 | `?` | At the label column's right edge while the row is under the pointer or selected. Hover shows the field's help, storage and range, path, offset and length, its Disc and Saved values and an eye where the preview reads the field; a click pins it |
-| Control | One x for every control, after the label column, and one width rule: every value (a number, a choice, a switches well, a name, a colour, a vector's boxes together, a range) takes the room up to 280 pt (`sheet::VALUE`), so a number is as wide as a choice; a reference, a curve or data the room up to 560 (`sheet::WIDE`). No control runs the page's width. A row with less than 96 pt beside its label puts its control under the label, and a side panel always puts a wide one there; the label then wraps |
-| Unit | A column of its own right after the value column (48 pt, 32 in a side panel), faint, so numbers align whatever their unit and each unit reads beside its value. An HDR colour's multiplier sits there |
+| Control | One x for every control, after the label column, and three widths (`sheet::Size`, `sheet::width`): a number is 96 pt (`sheet::S`); a run of two or three numbers (bounds, a point) is that many 96 pt boxes 4 apart, on the single numbers' grid; every other value (a choice, a switches well, a name, a colour) takes the room up to 280 (`sheet::VALUE`); a reference, a curve or data the room up to 560 (`sheet::WIDE`). No control runs the page's width. A row with less room beside its label than its class's least (96, 160, 200: `sheet::min_room`) puts its control under the label, and a side panel always puts a wide one there; the label then wraps |
+| Unit | 6 pt after the control (`Grid::unit_at`, `sheet::UNIT_GAP`), faint, kept before the row's menu, so each unit reads beside its value. An HDR colour's multiplier sits there |
 | `⋯` | The row menu at the right edge, on hover: Copy value, Copy path, copy and paste fields, Reset to saved, Reset to disc, View as (a float run), Show in Bytes. A right-click on the label opens it too |
 | Notes | Under the control, from its x: a refused input in the error tone, a reversed range in amber. Each row is one group, so the next row starts under its tallest part at any scale |
 
@@ -250,8 +253,8 @@ a grip from the form, which takes the rest:
 | Edge | `grid::EDGE`. The head's kind tile, the first tab's words, the toolbar's first control, the first crumb's text, the outline's text, the field labels and the status bar's first fact stand on it; hover fills hang into the edge left of it, and a field's change bar takes the gutter (`grid::GUTTER`, 8 pt). Every band and pane window takes it as its horizontal padding |
 | A, head | `ui/frame/tag_header.rs`. Left, on the title's centre line: the kind tile (32, corner 8), the title, the kind chip (`snd!`; `· Halo 1` for another game's tag), the scope chip (`● package · reach ▾`, its dot amber while unsaved, green once saved into the package; **Read only** with an eye glyph when nothing can change, the reason on hover) and **3 unsaved**, which opens Changes. Under them, the path cut in its middle (whole on hover) and Copy. Right: Back and Forward (a right-click lists the page's history), a divider, Ask, **Tag actions** and **Save** (64 wide, the primary button while there is something to save). Under 900 wide Ask and Tag actions are icons; under 720 the path drops its middle crumbs and the kind chip drops; under 560 the commands take a second row |
 | B, tabs | `ui/frame/tag_tabs.rs`. Underline tabs from the edge, 20 between them, the selected one's words in text colour over a 2 pt accent line: the kind tab, then **Tag data**, **Bytes**, **Live** and **Changes** (`frame::tag_tabs`). Changes carries an amber dot and the unsaved count; Live a green dot while a game takes edits (blue while one is on its way). At the right: the fold of the side panel, the drawer's buttons on a narrow page, and a kind tab's views as a segmented switch (a weapon's **Overview** and **VR poses**) |
-| C, toolbar | The tab's own tools: on Tag data the one Find a field and its filters |
-| D, path bar | The selected field's crumbs, or the place of the form's top row (its section, lists and elements) while nothing is selected. The last crumb is plain emphasised text, never a tab's underline |
+| C, toolbar | The tab's own tools: on Tag data Find a field (280 at most), the **Changed** and **Unnamed** chips, **Compare** as a segmented control, hairlines between the groups, open and fold all at the right (`tags::toolbar`) |
+| D, path bar | The selected field's crumbs and **Copy path** at the right, or the kind name alone in `FAINT` while nothing is selected. Under 1100 **Jump to** leads it. The last crumb is plain emphasised text, never a tab's underline |
 | E, body | Panes with no inset, a 1 pt grip between two (a 7 pt target), each pane's first row on one top edge. The outline 200 (240 on a wide page) only where a tag has two places to go among its sections and lists; the form; the aside 320 (400 on a wide page) |
 | Aside | Its head on the top edge: its first part's title (**Preview**, **Sound** for a sound), a hairline and the fold `⟩` at the right (`tags::aside_head`). Folded, a rail of `layout::RAIL` 28 (`tags::aside_rail`): `⟨` at its top, then one icon for each part (the preview or a sound's player, Links, History), a section gap under `⟨`; any of them opens it. Alt+Cmd+0, the fold on the tab row and `tag.view {aside_folded}` fold and open it. The fold is the user's, kept in the layout's file (`[Studio][Frame]`, `frame::aside_ini`) for every tag |
 | F, status bar | `ui/tags/status.rs`, `##bench-status`. Left the selection (the field's place, its offset and size), middle the problems' count, right the live state in a word with its sentence on hover (`tag_header::delivery`; a click opens Live), then the format, the size and the maps holding the tag. Under 720 wide the format and the size drop |
@@ -676,10 +679,11 @@ The verbs the owner chose keep their names: **Walk here**, **Launch**,
 
 ## Menus
 
-Every bar dropdown and viewport popover is a rich menu
-(`ui/controls.rs` `rich_menu`, `rich_rows`, `rich_row`; drawn by
-`theme::menu_row`). A row is 44 pt tall (30 without an explainer) and
-reads left to right:
+Every menu draws one row, `theme::menu_row`: the bar dropdowns and
+viewport popovers as rich menus (`ui/controls.rs` `rich_menu`,
+`rich_rows`, `rich_row`), and every other menu item, a right-click menu's
+or a ⋯ menu's, as a `theme::MenuEntry` (or `theme::menu_item`). A row is
+44 pt tall (30 without an explainer) and reads left to right:
 
 ```text
 +--------------------------------------------------------------+
@@ -696,8 +700,10 @@ reads left to right:
 |---|---|
 | Icon | 16 pt in a 28 pt column, dim at rest; a type glyph keeps its type's ink |
 | Title and explainer | the title in text ink, one caption line under it in dim ink. A row that cannot be used fades its icon and title and says why in place of its explainer, in unfaded `#A0A0A0`. A cut title or explainer has the whole text as its tooltip |
-| Right side | the shortcut in faint caption text; a check for a toggle; a switch for a setting (picking it flips the setting and the menu stays open); a value with ▾ for a row that opens a list of its own over the menu |
+| Right side | the key chord in dim ink at the text size, from the shortcut table (`app::shortcuts::text`, so it cannot drift) and in the Mac's glyphs, `⇧⌘T` (`theme::key_glyphs`); a submenu's chevron; a check for a toggle; a switch for a setting (picking it flips the setting and the menu stays open); a value with ▾ for a row that opens a list of its own over the menu |
 | Current | the place or choice in effect has the selected fill and a 2 pt accent rule at its left |
+| Danger | a destructive command (Delete, Remove, Clear, Discard) draws its icon and title in the error ink (`MenuEntry::danger`) |
+| Off | greyed, with its reason as the tooltip ([Control states](#control-states)) |
 | Groups | small caps faint labels (`theme::menu_group`) and 1 pt rules (`theme::menu_rule`) |
 | Width | as wide as its widest title and explainer, 240 pt at least and 420 pt at most with the popup padding |
 | Tiles | a short set of things to add is a tile menu (`rich_tiles`, `theme::menu_tile`): 104 × 76 pt tiles, three to a line, the type glyph at 24 pt in its ink over the name; the explainer is the tooltip. **Add placement** is one |
@@ -710,8 +716,9 @@ Content and Engine use the same command ribbon
 (`ui/controls/ribbon.rs`): each group a 300 pt column of rich rows under
 its heading, with a distinct icon tint. The groups and rows come from the
 command catalogue (`app/commands/catalogue.rs`, [frame.md](frame.md#menus)),
-which also gives their order in `shell.menus`. A row shows its one-line
-explanation, or why it is off; the page in front is marked current. An
+which also gives their order in `shell.menus`.
+
+A row explains the command or why it is off. The ribbon marks the current page. An
 explanation is at most 44 characters, the column's room (the catalogue's
 test holds it). When width runs short, the columns wrap as units.
 
@@ -754,7 +761,9 @@ The bar's game link pill opens its menu under it with right edges level
 open under the Content menu's button (`chain_row::popup_at`). A page can
 open the pill's menu with a state's button (`Fix::PairGame`).
 
-These stay at the mouse: context menus (a right click), the viewport's
+A right-click menu opens beside the item it belongs to, by the same
+rule (`controls::context_menu`): a tab's under the tab, a row's under the
+row. These stay at the mouse: a right click on empty space, the viewport's
 key menus (Add, the pie, Tool), and lists a menu's row opens (More's
 tool lists, View's grid steps, a package's Rename…), which open where
 that row was. Modals are centred ([Views are anchored](#views-are-anchored)); a tool is a page ([A tool is a tab](#a-tool-is-a-tab-a-modal-only-asks)).
@@ -865,7 +874,8 @@ a lone glyph in place of a picture.
 | Part | Rule | Tokens |
 |---|---|---|
 | Column | The work area less 24 pt each side, at most 1400 pt, centred; 28 pt between blocks | `HOME_MARGIN`, `HOME_MAX_W`, `HOME_GAP` |
-| Hero | Square, full width. The level's picture full bleed (`welcome::cover`), darkened and softened (`welcome::backdrop`), under a scrim dark at the words' side, framed again at the right from 720 pt; else its poster. A 3 pt rail and the eyebrow in the poster's ink, the name in SemiBold 34, at most two lines each of name and description, the words at most 560 pt wide. One primary action | `HERO_*` |
+| Masthead | Set ick in SemiBold 36 beside a hairline and the kit name in tracked capitals. Omit the kit name if it would wrap. Show the small portrait here whenever the banner has other artwork | `BRAND_H`, `TRACKING` |
+| Hero | Square, full width. The level's picture full bleed (`welcome::cover`), darkened and softened (`welcome::backdrop`), under a scrim dark at the words' side, framed again at the right from 720 pt. Without a level picture, use the portrait from 640 pt and a poster below that. A 3 pt rail and the eyebrow in the banner accent, the name in SemiBold 34, at most two lines each of name and description, the words at most 560 pt wide. One primary action | `HERO_*` |
 | Card | Whole rows only, at most two, with **More levels…** in the heading for the rest. A raised card with a 16:9 picture on top (at rest a step darker, whole under the pointer), its name in Medium and its line in caption. A caption pill on the picture says when; the open level has the accent border | `CARD_*` |
 | Poster | Lit top to deep foot of its tone, a sheen at the top left, a ring's arc, the kind's glyph at 26 % and the name in SemiBold 20 with a shadow. White on both its tones keeps 4.5:1 (the module's test holds it) | `POSTER_*`, `POSTER_NAME_SIZE` |
 | Tile | A raised card: a 34 pt badge of its accent at 16 % with the icon at 18 pt, the title in Medium, a chevron, what it opens in caption under them, and a wash of the accent at its top left. All tiles of a grid share the tallest's height, and a tile given less room ends its words with an ellipsis; the rows are as even as they fall (`welcome::balanced`) | `TILE_*`, `RIBBON_INKS` |
@@ -908,14 +918,35 @@ violet would vanish. Text inputs and number fields keep the well and take
 the ring while editing.
 
 A number field is a text box (`theme::number_box`): one click puts the
-caret in with the value selected, ready to type. Enter, Tab or a click
-away commits; Escape puts the value back; Up and Down step it by one,
-ten with Shift. Only its handle, the 14 pt `‹›` at its right end, scrubs
-the value by a drag; the text never does.
+caret in with the value selected, ready to type: Enter, Tab or a click
+away commits, Escape puts the value back, and Up and Down step it by one,
+ten with Shift. A press dragged sideways past 3 pt (`theme::SCRUB_SLOP`)
+scrubs the value instead, the pointer an east-west arrow (Shift ten times
+faster, Alt a tenth); Escape during the drag puts back the value it
+started from. The wheel never changes it. A whole drag or one committed
+typing is one undo step (`theme::number_settled`).
+
+A disabled control always says why: hovering it shows the reason as its
+tooltip, even while it is greyed.
+
+| Control | Takes its reason from |
+|---|---|
+| A control or block (button, tool, tab, field) | `theme::off(ui, why)`, `theme::off_if(ui, cond, why)` |
+| A menu item | `theme::menu_item(ui, label, key, selected, why)` |
+| A catalogue row (bar menus, Content, command bar) | its `when` and `catalogue::off` |
+| A system menu item (macOS) | `State::why`, set as the item's tooltip |
+
+Nothing calls `begin_disabled` or passes a bare `false` as a menu item's
+enabled flag outside `theme.rs`. The test
+`theme::off_tests::every_disabled_site_says_why` scans the crate's sources and
+fails on any such call, and `native_rows_say_why_when_off` checks the menu
+tables. A reason is a short sentence in sentence case with no full stop.
+It names what is missing or what to do first: "Open a scenario first",
+"Needs a game running", "Nothing to undo". `shell.menus` answers each off
+item's `why`.
 
 A value that cannot change is read only (`theme::read_only`), never an
-input that refuses: its text faint, no frame and no hover, no scrub
-handle, and the not-allowed cursor over it. A field button in the scope
+input that refuses: its text faint, no frame and no hover, no scrub, and the not-allowed cursor over it. A field button in the scope
 draws no face and no chevron.
 
 Shared drawing lives in `crates/apps/studio/src/theme.rs`, `theme/type_glyph.rs`, `theme/tool_glyph.rs`, `ui/controls.rs` and `ui/controls/visual.rs`. [Frame controls](frame.md#controls)

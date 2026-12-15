@@ -213,7 +213,7 @@ fn body(ui: &Ui, b: &Bench, fonts: &Fonts, dialogs: bool) -> Option<Edit> {
         None => wrapped(ui, "No sketch: import a PNG or JPEG to draw over", None),
     }
     {
-        let _off = ui.begin_disabled_with_cond(!dialogs);
+        let _off = theme::off_if(ui, !dialogs, "File dialogs are not available here");
         if controls::picker(ui, "Import sketch", "plan-import") && dialogs {
             let file = rfd::FileDialog::new()
                 .set_title("Choose a sketch")

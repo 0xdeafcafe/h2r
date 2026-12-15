@@ -240,7 +240,7 @@ fn build(menus: &[Menu]) -> Option<()> {
     let entries = super::flat(menus);
     let shown = entries
         .iter()
-        .map(|&entry| State { enabled: true, checked: false, title: super::title(entry) })
+        .map(|&entry| State { enabled: true, checked: false, title: super::title(entry), why: None })
         .collect();
     INSTALLED.with(|cell| {
         *cell.borrow_mut() = Some(Installed {
@@ -290,6 +290,16 @@ pub(super) fn sync(states: &[State], rules_front: bool) {
                 // SAFETY: setTitle: takes an NSString, which the item copies.
                 unsafe {
                     let _: () = msg_send![&**item, setTitle: &*title];
+                }
+            }
+            // An off item's tooltip says why it is off; an item that can
+            // run has none.
+            if shown.why != want.why {
+                let tip = want.why.as_deref().map(NSString::from_str);
+                // SAFETY: setToolTip: takes an NSString or nil, which the
+                // item copies.
+                unsafe {
+                    let _: () = msg_send![&**item, setToolTip: tip.as_deref()];
                 }
             }
             shown.clone_from(want);

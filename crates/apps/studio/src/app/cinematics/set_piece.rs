@@ -585,13 +585,15 @@ fn shots(calls: &[Call], sleeps: &[Sleep], ticks: u32) -> Vec<Shot> {
         .collect()
 }
 
-/// A string argument's text without its quotes.
+/// A string argument's text without its quotes, its escapes read: a tag
+/// path has one backslash between its parts, as the map holds it.
 fn unquote(arg: &str) -> String {
     let t = arg.trim();
-    t.strip_prefix('"')
-        .and_then(|t| t.strip_suffix('"'))
-        .unwrap_or(t)
-        .to_owned()
+    let inner = t.strip_prefix('"').and_then(|t| t.strip_suffix('"'));
+    match inner {
+        Some(s) => super::words::unescape(s),
+        None => t.to_owned(),
+    }
 }
 
 fn actors(calls: &[Call]) -> Vec<Actor> {

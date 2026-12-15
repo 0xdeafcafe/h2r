@@ -415,14 +415,9 @@ pub fn segmented_off(
         }
         let why = reason(off, i);
         let clicked = {
-            let _grey = ui.begin_disabled_with_cond(why.is_some());
+            let _off = theme::off(ui, why);
             tab(ui, o, &format!("{id}-{i}"), i == selected)
         };
-        if let Some(why) = why {
-            if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
-                ui.set_item_tooltip(why);
-            }
-        }
         if pickable(clicked, why) {
             picked = Some(i);
         }
@@ -485,15 +480,10 @@ pub(crate) fn label_action(ui: &Ui, label: &str, off: Option<&str>) -> bool {
 
 fn command(ui: &Ui, label: &str, kind: theme::ButtonKind, off: Option<&str>) -> bool {
     let clicked = {
-        let _disabled = ui.begin_disabled_with_cond(off.is_some());
+        let _off = theme::off(ui, off);
         theme::button(ui, label, kind)
     };
     record(if visible(label).ends_with(ELLIPSIS) { Kind::Picker } else { Kind::Action }, label);
-    if let Some(why) = off
-        && ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED)
-    {
-        ui.set_item_tooltip(why);
-    }
     clicked
 }
 
@@ -562,6 +552,22 @@ fn dropdown<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, field_width: Opti
     // The list's look and padding, pushed for its Begin only: a bar draws
     // with no vertical padding of its own, and the list's rows keep the
     // controls' border.
+    let style = theme::popup_style(ui);
+    let popup = ui.begin_popup(&list);
+    drop(style);
+    popup
+}
+
+/// The right-click menu of the last item (a tab, a row, a tree item, a
+/// field): opened against that item, never over it
+/// ([`popup_anchor::place`]), with the menus' look and padding. Its rows
+/// are [`theme::MenuEntry`]s. `id` names the menu, one per item.
+pub fn context_menu<'ui>(ui: &'ui Ui, id: &str) -> Option<PopupToken<'ui>> {
+    let list = format!("##{id}-context");
+    if ui.is_item_clicked_with_button(dear_imgui_rs::MouseButton::Right) {
+        popup_anchor::open_popup_below(ui, &list);
+    }
+    popup_anchor::place_next_popup(ui, &list);
     let style = theme::popup_style(ui);
     let popup = ui.begin_popup(&list);
     drop(style);
@@ -842,12 +848,16 @@ pub fn rich_row<K>(ui: &Ui, item: &MenuItem<K>, width: f32) -> bool {
         colour: item.colour,
         switch: switch_of(item),
         value: &item.value,
+        danger: false,
+        submenu: false,
     };
+    // An item that is off says why as its tooltip; one whose text is cut
+    // shows it whole.
     let (clicked, cut) = {
-        let _off = ui.begin_disabled_with_cond(item.off.is_some());
+        let _off = theme::off(ui, item.off.as_deref());
         theme::menu_row(ui, &item.label(), width, &look)
     };
-    if cut && ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
+    if item.off.is_none() && cut && ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::FOR_TOOLTIP) {
         ui.tooltip_text(tooltip(&format!("{}: {}", item.title, item.line())));
     }
     clicked && item.off.is_none()
@@ -866,10 +876,10 @@ pub fn rich_tiles<K: Clone>(ui: &Ui, items: &[MenuItem<K>], columns: usize) -> O
         }
         let colour = item.colour.unwrap_or(theme::DIM);
         let (clicked, _cut) = {
-            let _off = ui.begin_disabled_with_cond(item.off.is_some());
+            let _off = theme::off(ui, item.off.as_deref());
             theme::menu_tile(ui, &item.label(), (item.icon, colour), &item.title, item.mark == MenuMark::Current)
         };
-        if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
+        if item.off.is_none() && ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::FOR_TOOLTIP) {
             ui.tooltip_text(tooltip(&format!("{}: {}", item.title, item.line())));
         }
         if clicked && item.off.is_none() && picked.is_none() {

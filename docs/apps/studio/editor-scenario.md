@@ -488,21 +488,31 @@ campaign Marine, Elite and Grunt classes and checks each class's biped
 after packing and on cache hits. Missing classes or an over-budget kit
 stop launch.
 
-The Marine joins the player's team. The first defender is
-a campaign Elite and the remaining defenders are Grunts. The generic
+The Marine joins the player's team. Campaign Elites lead Grunts
+on the landing, in the stores and along the ramp. The generic
 kit's multiplayer Elite stays parked.
 
-The desktop menu prepares the map and checks Ick before handing off to
-the private process. Start queues the selected options during preparation.
-Leaving the lobby, opening a dialog or changing the variant cancels that
-request. The private process reopens the game window for loopback networking.
+The [desktop menu](../../../crates/apps/cli/src/play_cmd/incursion_menu.rs)
+prepares the map and checks Ick in the background. Start queues the selected
+options during preparation. Leaving the lobby, opening a dialog or changing
+the variant cancels that request.
 
-One player joins a private loopback
+Solo Split Screen loads the generated map in the running game. The menu
+applies Quick Options to the built-in Incursion record. The Director starts
+only once the game confirms the local round. Before acknowledging Ick,
+the launcher checks that `session.takeover_info` identifies this window's
+process. Returning to the menu stops the companion. Another expedition
+waits for it to exit and takes a fresh map and option selection.
+
+In direct play, one player joins a private loopback
 Incursion host with unlimited lives, no time or score limit and friendly
 fire off. The matching `h2studio` beside `h2` or on PATH runs the neural
 Director headlessly over the game's own local agent socket. Both binaries
 must carry the same known Git revision from `app::BuildInfo`. Direct play
 refuses a mismatch before opening the window or attaching the Director.
+
+Direct play and lobby preparation allow 45 seconds for the first Ick
+identity reply. Attaching the prepared companion in play allows ten seconds.
 
 The [startup probe](../../../crates/apps/studio/src/incursion_companion/startup.rs)
 waits on `session.status` while the game prepares content. It reports progress
@@ -548,7 +558,7 @@ This runs the same map preparation and validation without importing tags,
 building the game image, starting a game or requiring an editor. The kit
 root defaults to `--data`. Repeat the command with the same paths to check
 for `verified cached` and the same input digest. A hit checks the served
-file digest, map checksum, installed class and all 16 slots. A missing or
+file digest, map checksum, installed class and all 28 slots. A missing or
 damaged native output triggers a rebuild. Host readiness and actual actor
 placement require a running game.
 

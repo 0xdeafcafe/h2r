@@ -61,6 +61,22 @@ A focus of 1 preserves the original projection. The range is
 [Halo 3 surfaces](../../../games/h3/dynamic-lighting.md#the-response-dynamic_light)
 use a cone exponent for focus. Both paths use the existing light pass.
 
+## Incursion surfaces
+
+The generated terrain and quick instances draw outside the BSP light
+lists. At frame start, `game-render/src/instance_draw/lamp.rs` reads
+the local biped's ramped integrated light level. The beam follows
+the drawn camera within one world unit of the biped. In a vehicle the
+beam instead follows the live Warthog headlight marker and intensity,
+matched by the parent datum and light definition.
+
+`native-render/src/models.wgsl` applies a soft analytic cone and diffuse
+facing term to these surfaces. Both beams end at six units. The flashlight
+starts fading at two units and the headlights at three.
+
+This pass has no
+gel texture or separate shadow map. Draft instances stay flat.
+
 ## Rules and limits
 
 - Retail frames, and a capture under Retail, draw implementation 4 alone;

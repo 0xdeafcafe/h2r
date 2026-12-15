@@ -57,8 +57,6 @@ pub fn build_campaign(
     build_open(base, name, ELITE_UNIT, rows, Some(&classes))
 }
 
-const SLOTS: usize = firefight::director::SQUAD_SLOTS;
-
 /// No donor packages, carriers, waves or map-library registration. Use the
 /// same installed class properties and fit checks as the built-in kit.
 pub fn build(base: &[u8], name: &str, unit_path: &str, rows: &EliteRows) -> Result<Vec<u8>> {
@@ -73,7 +71,13 @@ fn build_open(
     classes: Option<&Classes<'_>>,
 ) -> Result<Vec<u8>> {
     let config = Config {
-        dropship: Dropship::None,
+        // The campaign donor can supply optional traffic. Fit drops
+        // transports before touching any required campaign class.
+        dropship: if classes.is_some() {
+            Dropship::Auto
+        } else {
+            Dropship::None
+        },
         no_pods: true,
         ..Config::default()
     };
@@ -94,6 +98,13 @@ fn build_open(
         built.cut.is_empty() && built.problems.is_empty(),
         "open kit failed to fit the scenario"
     );
+    if classes.is_some() {
+        for ship in [built.ship, built.pelican].into_iter().flatten() {
+            if let Some(reason) = ship.why {
+                eprintln!("Incursion omitted {:?} traffic: {reason}", ship.kind);
+            }
+        }
+    }
     Ok(built.bytes)
 }
 
@@ -165,16 +176,18 @@ fn validate_open(
         palette.push(id);
     }
     let records = ScenarioAi::read_map(&mut map)?;
-    if extra.is_empty() {
+    let slots = if extra.is_empty() {
         ensure!(
             records.zones.is_empty() && records.orders.is_empty(),
             "unexpected Open orders"
         );
+        firefight::director::SQUAD_SLOTS
     } else {
         ai::verify_flights(&mut map, &records)?;
-    }
+        pathfind::incursion::KIT_SLOTS
+    };
     ensure!(
-        records.character_palette == palette && records.squads.len() == SLOTS + palette.len(),
+        records.character_palette == palette && records.squads.len() == slots + palette.len(),
         "expected the Open slot bank and the installed class palette"
     );
     let park = records.squads[0]
@@ -183,20 +196,26 @@ fn validate_open(
         .context("missing Open park")?
         .position;
     for (i, squad) in records.squads.iter().enumerate() {
-        let (expected, faction, row) = if i < SLOTS {
+        if i < slots && !extra.is_empty() {
+            ensure!(
+                squad.major_upgrade == ai::NO_MAJOR_UPGRADE,
+                "Incursion slot {i} permits a character upgrade"
+            );
+        }
+        let (expected, faction, row) = if i < slots {
             (format!("ff_slot_{i:02}"), firefight::Faction::Covenant, -1)
-        } else if i == SLOTS {
+        } else if i == slots {
             (
                 format!("{}elite", ai::CLASS_PREFIX),
                 firefight::Faction::Covenant,
                 0,
             )
         } else {
-            let (label, _, _, faction) = extra[i - SLOTS - 1];
+            let (label, _, _, faction) = extra[i - slots - 1];
             (
                 format!("{}{label}", ai::CLASS_PREFIX),
                 faction,
-                (i - SLOTS) as i16,
+                (i - slots) as i16,
             )
         };
         ensure!(

@@ -99,6 +99,47 @@ fn watch_room(kit: &mut Kit, x: f32, y: f32, s: f32, kind: Option<Kind>) -> Resu
 }
 
 impl Layout {
+    // Keep the shutter separate. Its removal must leave every load-bearing
+    // surface, including the floor underneath the reward, in the same set.
+    pub(super) fn side_room(&self, kit: &mut Kit) -> Result<(), String> {
+        let s = self.side();
+        let room = Part::Room {
+            at: [140., s * 20.],
+            yaw_deg: 0.,
+            size: [8., 8.],
+            height: 3.,
+            wall: 0.4,
+            doors: vec![site::Door {
+                side: if s > 0. { site::Side::S } else { site::Side::N },
+                offset: 0.,
+                width: 3.,
+                height: Some(2.4),
+            }],
+            floor: true,
+            roof: true,
+        };
+        fittings::assembly(
+            kit,
+            "cache",
+            [
+                (STEEL, vec![room]),
+                (LAMP, vec![slab([140., s * 21.], [2., 0.6], 3., 0.12)]),
+                (
+                    METAL,
+                    vec![
+                        slab([137.2, s * 21.], [1.4, 4.], 0.9, 0.9),
+                        slab([142.8, s * 22.], [1.4, 2.], 1.3, 1.3),
+                    ],
+                ),
+            ],
+        )?;
+        kit.add(
+            "shutter",
+            TRIM,
+            vec![wall([138.5, s * 16.2], [141.5, s * 16.2], 2.4, 0.32)],
+        )
+    }
+
     pub(super) fn lookout(&self, kit: &mut Kit) -> Result<(), String> {
         raised(kit, 9. - BED, |upper| {
             upper.add(
@@ -134,13 +175,14 @@ impl Layout {
             ],
         )?;
         fittings::trestles(kit, y, s, h)?;
+        self.stores(kit, y, s, h - 0.22)?;
         kit.add(
             "stores_floor",
             PLATE,
             vec![
                 slab([116., y], [20.5, 11.5], 0.03, 0.2),
-                slab([116., y + s * 1.95], [3., 2.], 1.16, 1.13),
-                slab([118.6, y + s * 2.], [1.9, 1.5], 0.67, 0.64),
+                slab([110.3, y + s * 3.8], [2., 1.6], 1.16, 1.13),
+                slab([123.8, y + s * 4.82], [1.9, 0.8], 0.67, 0.64),
             ],
         )?;
         kit.add(
@@ -149,7 +191,7 @@ impl Layout {
             vec![
                 slab([111.4, y - 6.3 * s], [1.2, 0.65], h - 0.22, 0.13),
                 slab([121.25, y - 6.3 * s], [0.95, 0.65], h - 0.22, 0.13),
-                slab([117., y], [0.55, 1.35], h - 0.22, 0.14),
+                slab([121.6, y + s * 3.5], [0.55, 1.35], h - 0.22, 0.14),
             ],
         )?;
         let mut rails = Vec::new();
@@ -198,6 +240,46 @@ impl Layout {
             Kind::Shore => self.pier(kit),
             Kind::Landing => self.landing(kit),
         }
+    }
+
+    // The front aisle runs between the stair and the loading doors. Slip
+    // through the west hatch to bypass it, then rejoin by the east door.
+    fn stores(&self, kit: &mut Kit, y: f32, s: f32, ceiling: f32) -> Result<(), String> {
+        let at = |u, v| [u, y + s * v];
+        let panel = |a, b| wall(a, b, ceiling, 0.28);
+        let mut partitions = vec![
+            panel(at(105., -1.35), at(110.3, -1.35)),
+            panel(at(112.5, -1.35), at(119.8, -1.35)),
+            panel(at(122., -1.35), at(127., -1.35)),
+            panel(at(108.8, 1.35), at(112., 1.35)),
+            panel(at(114., 1.35), at(124., 1.35)),
+            panel(at(126., 1.35), at(127., 1.35)),
+        ];
+        // Stagger the bulkheads to break sight across the back rooms.
+        // Leave the return stair's foot at x=107.4 open to the aisle.
+        for (u, rear_passage) in self.design.kind.bulkheads() {
+            let (start, end) = if rear_passage {
+                (1.35, 3.23)
+            } else {
+                (3.32, 5.4)
+            };
+            partitions.push(panel(at(u, start), at(u, end)));
+        }
+        let shell = vec![
+            panel(at(108.8, 1.35), at(108.8, 5.4)),
+            panel(at(108.8, 5.4), at(127., 5.4)),
+            panel(at(127., 5.4), at(127., 1.35)),
+        ];
+        let lintels = [113., 125.].map(|u| slab(at(u, 1.35), [2.4, 0.55], ceiling, ceiling - 2.05));
+        fittings::assembly(
+            kit,
+            "stores",
+            [
+                (CONCRETE, shell),
+                (STEEL, partitions),
+                (TRIM, lintels.into()),
+            ],
+        )
     }
 
     // A drive-through depot and bridge crane. The hoist hangs over the

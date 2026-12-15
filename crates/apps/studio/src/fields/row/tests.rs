@@ -218,9 +218,9 @@ fn a_changed_row_has_its_file_value_and_chips_need_a_game() {
         &context(Link::Viewing),
     );
     let chips: Vec<_> = viewing.iter().map(|r| r.chip).collect();
-    // Viewing, a changed field waits in Pending; an unchanged one of
-    // unknown effect has no chip; a list applies after reload.
-    assert_eq!(chips, [Some("Waiting"), None, None, Some("After reload")]);
+    // Viewing, a changed field waits in Pending; an unchanged field or
+    // list has no chip, whatever its effect.
+    assert_eq!(chips, [Some("Waiting"), None, None, None]);
     assert_eq!(viewing[0].sending, Some(Sending::Waiting));
     let editing = rows(
         &app.tags,
@@ -240,7 +240,8 @@ fn a_changed_row_has_its_file_value_and_chips_need_a_game() {
         None,
         "read-only"
     );
-    assert_eq!(chip(Link::Editing, Effect::Now, false, false), Some("Now"));
+    assert_eq!(chip(Link::Editing, Effect::Now, false, false), None, "unchanged: no chip on every row");
+    assert_eq!(chip(Link::Editing, Effect::Now, true, false), Some("Now"));
 }
 
 #[test]
@@ -611,6 +612,15 @@ fn a_fields_three_values_are_disc_saved_and_draft() {
     assert!(!saved_differs(&app.tags, weap, tag_tests::WEAP, &speed));
     let parts = layout.fields.iter().find(|f| f.name == "parts").unwrap();
     assert_eq!(values(&app.tags, weap, tag_tests::WEAP, parts), None, "a list has no one value");
+
+    // A change folded into the base (a package's, applied on open) is
+    // Saved: Disc stays the map as shipped, read through `read_disc`, so
+    // the two differ and Reset to disc has something to put back.
+    app.tags.fold_base();
+    let v = values(&app.tags, weap, tag_tests::WEAP, &speed).unwrap();
+    assert_eq!((v.disc.as_deref(), v.saved.as_deref(), v.draft.as_deref()), (Some("2.5"), Some("3.0"), Some("3.0")));
+    assert!(saved_differs(&app.tags, weap, tag_tests::WEAP, &speed));
+    assert_eq!(disc_bytes(&app.tags, weap, tag_tests::WEAP, &speed), Some(2.5f32.to_le_bytes().to_vec()));
 }
 
 /// The switches well's words: named switches on of how many, which, and

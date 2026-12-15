@@ -159,6 +159,17 @@ impl hooks::Feature for AgentFeature {
                 }
             })
             .last();
+        // A game at rest (the simulation unmounted) has no tick: its frame
+        // gate returning is the boundary its saves and loads wait for, as a
+        // tick is in a game that plays (exec/snap.rs, `at_rest_gate`).
+        let rest = self.0.clone();
+        b.raw()
+            .observe_after(&guest_layout::points::GAME_UPDATE_TICKS, "snapshots at rest", move |o| {
+                if rest.at_rest_gate() {
+                    o.runtime.request_preempt(runtime::preempt::REQUEST);
+                }
+            })
+            .optional();
         let revert = self.0.clone();
         b.raw().observe_after(&guest_layout::points::GAME_STATE_REVERT, "mirror-cut", move |o| {
             // A revert restores the cutscene byte without `cinematic_stop`.

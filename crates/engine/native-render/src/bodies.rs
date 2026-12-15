@@ -232,6 +232,8 @@ mod published {
         /// nothing else.
         pub lights: Vec<ModelLight>,
         pub formation: Formation,
+        /// Local lighting on built surfaces outside the BSP light lists.
+        pub lamp: Option<crate::model_gpu::Lamp>,
         /// The polygon offset the group's draws take, so a face coplanar
         /// with the structure wins its depth test
         /// ([`crate::instance_models::DEPTH_OFFSET`]).

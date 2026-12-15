@@ -112,6 +112,7 @@ fn the_file_menu_lists_the_three_mesh_items_off_without_a_window() {
         let row = file.iter().find(|r| r["id"] == id).unwrap_or_else(|| panic!("{id} is in the File menu"));
         assert_eq!(row["label"], label);
         assert_eq!(row["enabled"], false, "{id}");
+        assert!(row["why"].as_str().is_some_and(|w| !w.is_empty()), "{id} says why it is off");
     }
     // No window, so no file dialog: each is off whatever the app says. With
     // the fixture map open a new map can be made; it is no New map package,

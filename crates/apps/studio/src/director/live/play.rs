@@ -17,8 +17,29 @@ use crate::director::{
 use serde_json::{Value, json};
 use std::{collections::VecDeque, sync::mpsc::SyncSender};
 
+mod exploration;
+
 const ENCOUNTER: &str = "incursion.encounter";
 const STATUS: &str = "incursion.status";
+
+// One game boundary per transition. The renderer answers independently
+// and its counters are process totals. Never hold the lock during a call.
+fn trace_pools(link: &mut dyn GameLink, shared: &Shared, index: u32, stage: &str) {
+    if link.has("sim.pools") && shared.lock().unwrap().active() {
+        let snapshot = link.call("sim.pools", json!({}))
+            .unwrap_or_else(|error| json!({"error":error}));
+        let render = if link.has("render.stats") && snapshot.get("error").is_none() {
+            match link.call("render.stats", json!({})) {
+                Ok(mut stats) => stats.get_mut("effects").map(Value::take).unwrap_or_default(),
+                Err(error) => json!({"error":error}),
+            }
+        } else {
+            Value::Null
+        };
+        shared.lock().unwrap().record(json!({"kind":"capacity","stage":stage,
+            "index":index,"snapshot":snapshot,"render_effects":render}));
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -57,24 +78,51 @@ struct NativeEncounter {
     roster: Option<Vec<NativeActor>>,
 }
 
-// Each destination owns four consecutive host slots. Unused slots stay
-// reserved until retirement, so a smaller party never shifts the next.
-const NATIVE_SLOTS: u32 = 4;
+// Alternate full banks only after confirmed retirement of the previous party.
+const NATIVE_SLOTS: u32 = pathfind::incursion::MAX_DEFENDERS as u32 + 1;
 
-fn approaching_post(pos: Option<[f32; 3]>, dead: bool, [x, y, _]: [f32; 3]) -> bool {
-    !dead && pos.is_some_and(|[a, b, _]| a >= x || (x - a).hypot(y - b) <= 42.)
+fn approaching_post(pos: Option<[f32; 3]>, dead: bool, riding: bool, [x, _, _]: [f32; 3]) -> bool {
+    let lead = if riding { 80. } else { 44. };
+    !dead && pos.is_some_and(|[a, _, _]| a >= x - lead)
 }
 
-fn defenders(in_vehicle: bool, died: bool, previous: Option<&NativeEncounter>) -> u8 {
-    if died {
-        return 1;
+#[derive(Debug, Default, PartialEq, Clone, Copy, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Pacing {
+    #[default]
+    Hold,
+    Pressure,
+    Reward,
+    Relief,
+}
+
+impl Pacing {
+    fn choose(self, died: bool, clean: bool, riding: bool, explored: bool) -> Self {
+        if died {
+            Self::Relief
+        } else if clean || explored {
+            Self::Reward
+        } else if riding && !self.pressure() {
+            Self::Pressure
+        } else {
+            Self::Hold
+        }
     }
-    let cleared = previous
-        .and_then(|e| e.roster.as_deref()?.split_first())
-        .is_some_and(|(crew, enemies)| {
-            crew.alive && !enemies.is_empty() && enemies.iter().all(|d| !d.alive)
-        });
-    2 + u8::from(in_vehicle || cleared)
+
+    fn support(self) -> bool {
+        matches!(self, Self::Reward | Self::Relief)
+    }
+
+    fn pressure(self) -> bool {
+        self == Self::Pressure
+    }
+}
+
+fn defenders(scale: place::Scale, pacing: Pacing) -> u8 {
+    if pacing == Pacing::Relief {
+        return 6;
+    }
+    10 + 2 * u8::from(scale == place::Scale::Wide) + u8::from(pacing.pressure())
 }
 
 impl NativeEncounter {
@@ -103,12 +151,13 @@ impl NativeEncounter {
         }
         let mut actors: Vec<NativeActor> = serde::Deserialize::deserialize(&n["actors"])
             .map_err(|e| format!("invalid native roster: {e}"))?;
-        if actors.len() != self.landings.len() || !(2..=4).contains(&actors.len()) {
+        if actors.len() != self.landings.len() || !(2..=NATIVE_SLOTS as usize).contains(&actors.len())
+        {
             return Err("invalid native roster size".into());
         }
         actors.sort_by_key(|a| a.id.slot);
         let crew = actors[0].id;
-        let first = NATIVE_SLOTS * (self.index - 1);
+        let first = NATIVE_SLOTS * ((self.index - 1) % 2);
         let alive = actors.iter().filter(|a| a.alive).count();
         let salted = |id: u32| id >> 16 != 0 && id as u16 != u16::MAX;
         let enemy = if crew.team == 0 { 1 } else { 0 };
@@ -119,12 +168,18 @@ impl NativeEncounter {
                 } else {
                     NativeRole::Defender
                 };
+                let class_row = match i {
+                    0 => 1,
+                    1 => 2,
+                    _ if i == pathfind::incursion::LANDING_GUARDS + 1
+                        || i == pathfind::incursion::RAMP_START + 1 => 2,
+                    _ => 3,
+                };
                 u32::from(a.id.slot) != first + i as u32
                     || a.id.role != expected
                     || a.id.opposed_to_player != (i != 0)
                     || (i != 0 && a.id.team != enemy)
-                    // Open campaign rows are Marine, Elite, then Grunt.
-                    || a.id.class_row != 1 + i.min(2) as u16
+                    || a.id.class_row != class_row
                     || actors[..i].iter().any(|other| {
                         (a.id.class_row == other.id.class_row)
                             != (a.id.character == other.id.character)
@@ -215,8 +270,8 @@ fn native_intent(
     index: u32,
     count: u8,
 ) -> Result<NativeEncounter, String> {
-    if !(1..=3).contains(&count) {
-        return Err("native encounter needs one to three defenders".into());
+    if !(1..=pathfind::incursion::MAX_DEFENDERS).contains(&usize::from(count)) {
+        return Err("native encounter needs one to thirteen defenders".into());
     }
     let corridor = &place.report["checks"]["native_corridor"];
     let walk = &counts["walk"];
@@ -425,6 +480,8 @@ fn open_portal(
 
 struct Run {
     epoch: u64,
+    pacing: Pacing,
+    reward_room: bool,
     traversal: bool,
     native: bool,
     // The host can still own the previous squad after self.index advances.
@@ -449,9 +506,18 @@ struct Run {
 
 impl Run {
     fn new(epoch: u64, config: &Config) -> Result<Self, String> {
-        let place = place::canyon()?;
+        let (place, director) = if let Some(seed) = config.neural_seed {
+            let (place, design) = super::creative::opening(seed)?;
+            let mut director = Director::new(config.menu);
+            director.opening = Some(design);
+            (place, Some(director))
+        } else {
+            (place::canyon()?, None)
+        };
         Ok(Self {
             epoch,
+            pacing: Pacing::Hold,
+            reward_room: false,
             traversal: config.traversal,
             native: config.native,
             native_encounter: None,
@@ -466,7 +532,7 @@ impl Run {
             spare: Prepared::spare(1, config.menu)?,
             encounter: Value::Null,
             watch: Watch::default(),
-            director: config.neural_seed.map(|_| Director::new(config.menu)),
+            director,
             redirect_zone: None,
             recent: VecDeque::new(),
         })
@@ -649,7 +715,9 @@ impl Run {
             "observation":id,"tick":tick,"index":self.index,"observe_only":config.observe_only,
             "mode":config.mode(),"traversal":self.traversal && !self.native,"native":self.native,
             "player":{"position":sample.pos,"in_vehicle":sample.in_vehicle,"dead":sample.dead,"zone":zone},
-            "place":if config.observe_only {json!("pad")} else if self.index == 0 {json!("canyon")}
+            "place":if config.observe_only {json!("pad")} else if self.index == 0 {
+                self.place.report.get("opening").cloned().unwrap_or_else(||json!("canyon"))
+            }
                 else {self.place.report["design"].clone()},
             "current":self.current,"encounter":self.encounter,"visit":self.watch.visit(),
             "anchors":(!config.observe_only).then(||json!({
@@ -848,6 +916,9 @@ impl Run {
         }
         if status["objective_complete"] == true && self.encounter["objective_complete"] != true {
             self.watch.event(tick, "objective_complete");
+            if self.native {
+                trace_pools(link, shared, self.index, "objective");
+            }
         }
         if status["alive"] != self.encounter["alive"] {
             self.watch.event(tick, "squad_changed");
@@ -958,13 +1029,21 @@ impl Run {
             decision,
             source,
         } = next;
+        let signals = self.director.as_ref().map(Director::signals).unwrap_or_default();
+        let clean = why == "earned_exit" && self.native_encounter.as_ref()
+            .and_then(|e| e.roster.as_deref()?.split_first())
+            .is_some_and(|(crew, enemies)| {
+                crew.alive && !enemies.is_empty() && enemies.iter().all(|d| !d.alive)
+            });
+        let died = std::mem::take(&mut self.died_since_reveal);
         if self.native {
-            plan.squad_size = defenders(
-                sample.in_vehicle,
-                std::mem::take(&mut self.died_since_reveal),
-                self.native_encounter.as_ref(),
-            );
+            self.pacing = self.pacing.choose(died, clean, sample.in_vehicle,
+                signals[2] >= 0.6 && why != "bypass_exit");
+            plan.squad_size = defenders(plan.design.scale, self.pacing);
+            self.reward_room = place.side_room.is_some() && (self.pacing.support()
+                || (why == "canyon_exit" && !sample.in_vehicle));
         }
+        let pacing = self.pacing;
         self.revision += 1;
         self.index = index;
         self.journey_counts = total;
@@ -979,8 +1058,10 @@ impl Run {
             state.record(
                 json!({"kind":"reveal","tick":tick,"index":index,"source":source,
                 "decision":decision,"revision":self.revision,"plan":plan,"why":why,
+                "pacing":pacing,"signals":signals,"clean":clean,"died":died,"reward_room":self.reward_room,
                 "released":self.place.gate,"counts":counts,"journey_counts":total}),
             );
+            state.info["pacing"] = json!(pacing);
             state.info["previous_geometry"] = self.place.report.take();
             state.info["geometry"] = place.report.clone();
             state.info["index"] = json!(index);
@@ -1043,8 +1124,24 @@ impl Run {
             "target":plan.target,"objective":plan.objective,"sequence":plan.sequence,
             "traversal":self.traversal});
         if let Some(owned) = native {
+            // Pacing decides whose aircraft crosses. The shape's span and
+            // cut select a local variant and the direction of approach.
+            if pacing.support() || pacing.pressure() {
+                let [span, _, _, _, _, cut, ..] = plan.design.shape.unwrap_or_default();
+                request["flyover_role"] = json!(if pacing.support() { "support" } else { "pressure" });
+                request["flyover_variant"] = json!(span);
+                request["flyover"] = json!(if cut < 128 { -1 } else { 1 });
+            } else {
+                request["flyover_role"] = json!("none");
+            }
             request["native"] = json!({"commit":owned.commit,"generation":owned.generation,
                 "start":owned.landings[0],"deck":owned.landings[1]});
+            if plan.sequence == super::gate::Sequence::Relay {
+                request["intel"] = json!(self.place.stores_point());
+            }
+            if self.reward_room {
+                request["reward_room"] = json!(true);
+            }
             self.awaiting_crew = Some((owned, request));
             self.encounter = json!({"phase":"approach","index":index,
                 "objective":plan.objective,"sequence":plan.sequence,"objective_complete":false});
@@ -1055,15 +1152,16 @@ impl Run {
 
     fn approach(&mut self, link: &mut dyn GameLink, shared: &Shared, sample: &Sample) -> Result<(), String> {
         let Some((owned, _)) = &self.awaiting_crew else { return Ok(()) };
-        // The posts face one another. Starting them back at the previous
-        // gate lets the encounter resolve before the player sees the ramp.
-        // Crossing the post also counts, even on the opposite fork.
-        if !approaching_post(sample.pos, sample.dead, owned.landings[0]) {
+        // Stage both groups as the player enters the destination, before
+        // either fork reaches the foot of the ramp. No lateral penalty.
+        if !approaching_post(sample.pos, sample.dead, sample.in_vehicle, owned.landings[0]) {
             return Ok(());
         }
         let (owned, request) = self.awaiting_crew.take().unwrap();
         self.native_encounter = Some(owned);
-        self.start_encounter(link, shared, sample.tick, sample.tick, request)?;
+        let started = self.start_encounter(link, shared, sample.tick, sample.tick, request);
+        trace_pools(link, shared, self.index, if started.is_ok() { "crew" } else { "crew_error" });
+        started?;
         if self.native_encounter.is_some() {
             self.watch.event(sample.tick, "crew_activated");
             shared.lock().unwrap().record(json!({"kind":"crew_activated","index":self.index,
@@ -1195,7 +1293,8 @@ pub(super) fn drive(
             state.info["geometry"] = run.place.report.clone();
             state.info["counts"] = counts.clone();
             state.info["journey_counts"] = json!(run.journey_counts);
-            state.record(json!({"kind":"canyon","tick":first.tick,"epoch":epoch}));
+            state.record(json!({"kind":"canyon","tick":first.tick,"epoch":epoch,
+                "opening":run.place.report["opening"],"design":run.place.report["design"]}));
             if !state.active() {
                 return Ok(());
             }
@@ -1204,13 +1303,16 @@ pub(super) fn drive(
             return Ok(());
         }
         driver::start(link, epoch)?;
+        if run.native {
+            trace_pools(link, shared, 0, "opening");
+        }
     }
     let result = run.play(link, shared, config, &tx, first.tick);
     // Retry an unconfirmed handover even if the new region has no encounter.
     let previous = run.live().then_some(run.index);
     if let Err(error) = run.retire(link, shared, previous) {
         return Err(match result {
-            Err(cause) if cause != error => format!("{cause}. {error}"),
+            Err(cause) if cause != error => format!("{cause}. Cleanup failed: {error}"),
             Err(cause) => cause,
             Ok(()) => error,
         });
@@ -1257,6 +1359,12 @@ impl Run {
                     self.approach(link, shared, &sample)?;
                 } else {
                     self.update(link, shared, tick)?;
+                    if let Err(error) = self.explore(link, shared, &sample) {
+                        // A refused optional cache cannot close the main exit.
+                        shared.lock().unwrap().record(json!({
+                            "kind":"side_room_error","index":self.index,"tick":tick,"error":error,
+                        }));
+                    }
                 }
             }
             self.track(&sample, config.observe_only);
@@ -1306,14 +1414,19 @@ mod tests {
     #[test]
     fn crew_waits_for_a_live_approach_on_either_fork() {
         let post = [319., 23., 4.];
-        assert!(!approaching_post(None, false, post));
-        assert!(!approaching_post(Some([209., 23., 1.]), false, post));
-        assert!(!approaching_post(Some([303., 23., 1.]), true, post));
-        assert!(approaching_post(Some([277., 23., 1.]), false, post));
-        assert!(approaching_post(Some([320., -34., 1.]), false, post));
-        assert_eq!(defenders(true, true, None), 1);
-        assert_eq!(defenders(false, false, None), 2);
-        assert_eq!(defenders(true, false, None), 3);
+        assert!(!approaching_post(Some([239., 23., 1.]), false, false, post));
+        assert!(approaching_post(Some([275., -34., 1.]), false, false, post));
+        assert!(!approaching_post(None, false, true, post));
+        assert!(!approaching_post(Some([209., 23., 1.]), false, true, post));
+        assert!(!approaching_post(Some([303., 23., 1.]), true, true, post));
+        assert!(approaching_post(Some([239., 23., 1.]), false, true, post));
+        assert!(approaching_post(Some([239., -34., 1.]), false, true, post));
+        assert!(approaching_post(Some([320., -34., 1.]), false, true, post));
+        use place::Scale::{Compact, Wide};
+        assert_eq!(defenders(Wide, Pacing::Relief), 6);
+        assert_eq!(defenders(Compact, Pacing::Hold), 10);
+        assert_eq!(defenders(Wide, Pacing::Hold), 12);
+        assert_eq!(defenders(Wide, Pacing::Pressure), 13);
     }
 
     #[test]
@@ -1472,4 +1585,15 @@ mod tests {
         assert!(!run.at_exit([gate, 0., floor + 8.]));
         assert!(!run.at_exit([gate - 1., 0., floor]));
     }
+}
+
+#[test]
+fn pace_recovers_and_rewards_before_pressing_again() {
+    use Pacing::*;
+    assert_eq!(Hold.choose(false, false, true, false), Pressure);
+    assert_eq!(Pressure.choose(false, false, true, false), Hold);
+    assert_eq!(Pressure.choose(false, true, true, false), Reward);
+    assert_eq!(Hold.choose(false, false, false, true), Reward);
+    assert_eq!(Reward.choose(true, true, true, true), Relief);
+    assert_eq!(Relief.choose(false, false, false, false), Hold);
 }

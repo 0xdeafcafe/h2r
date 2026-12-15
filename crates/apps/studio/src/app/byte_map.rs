@@ -1033,7 +1033,8 @@ pub fn values(doc: &TagDoc, tag: TagId, node: &Node) -> Option<Values> {
     let w = f.kind.width();
     let element = node.element;
     let line = |b: &[u8]| json_line(&tag_api::value_of(doc, tag, element, f, b));
-    let disc = doc.read_origin(tag, element, f.offset, w).ok().flatten().map(|b| line(b));
+    // The map as shipped, under the packages' patches.
+    let disc = doc.element_origin(tag, element).ok().and_then(|from| doc.read_disc(tag, from + f.offset, w)).map(|b| line(&b));
     let saved = saved_bytes(doc, tag, element, f.offset, w).map(|b| line(&b));
     let draft = doc.read(tag, node.address, w)?;
     Some(Values { disc, saved, draft: line(draft.as_slice()) })

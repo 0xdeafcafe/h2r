@@ -36,6 +36,16 @@ impl Objective {
         self.held == HOLD
     }
 
+    fn pickup(&self, plan: &Plan) -> Point {
+        plan.intel.unwrap_or_else(|| plan.point(self.current))
+    }
+
+    fn intel_available(&self, plan: &Plan, defenders: &[Point]) -> bool {
+        plan.sequence == Sequence::Relay
+            && self.secured.is_empty()
+            && !defenders.iter().any(|&at| within(at, self.pickup(plan), CAPTURE_RADIUS))
+    }
+
     /// Called only after a successful active roster sample. A native relay
     /// stores the carrier's salted unit handle so a respawn cannot deliver it.
     pub fn advance_native(
@@ -45,7 +55,7 @@ impl Objective {
         defenders: &[Point],
         award: impl FnOnce() -> Result<(), String>,
     ) -> Result<Option<Zone>, String> {
-        if self.complete() || !defenders.is_empty() {
+        if self.complete() {
             return Ok(None);
         }
         if self.holder.is_some() && self.holder != player.map(|(unit, _)| unit) {
@@ -56,19 +66,26 @@ impl Objective {
         let Some((unit, at)) = player else {
             return Ok(None);
         };
+        // A flank can win the pickup. Delivery and all other rewards still
+        // require the entire roster to be clear.
+        if !defenders.is_empty() && !self.intel_available(plan, defenders) {
+            return Ok(None);
+        }
         let reached = |zone| within(at, plan.point(zone), CAPTURE_RADIUS);
         let zone = match plan.sequence {
             Sequence::Single if within(at, plan.deck, SWEEP_RADIUS) => Zone::Deck,
             Sequence::Single => return Ok(None),
             Sequence::Either if reached(self.current.other()) => self.current.other(),
-            _ if !reached(self.current) => return Ok(None),
             Sequence::Relay if self.secured.is_empty() => {
+                let radius = if plan.intel.is_some() { 1.2 } else { CAPTURE_RADIUS };
+                if !within(at, self.pickup(plan), radius) { return Ok(None); }
                 let pickup = self.current;
                 self.holder = Some(unit);
                 self.secured.push(pickup);
                 self.current = pickup.other();
                 return Ok(Some(pickup));
             }
+            _ if !reached(self.current) => return Ok(None),
             _ => self.current,
         };
         award()?;
@@ -103,7 +120,32 @@ impl Objective {
             .iter()
             .min_by(|&&a, &&b| super::distance2(origin, a).total_cmp(&super::distance2(origin, b)))
         {
-            let text = if defenders.len() == 1 {
+            if defenders.len() > 2 && plan.native.is_some() {
+                let (text, marker) = match plan.sequence {
+                    Sequence::Relay if self.secured.is_empty() => {
+                        ("Breach the stores - take the intel", ("Intel", self.pickup(plan)))
+                    }
+                    Sequence::Relay => ("Protect the intel - secure the route",
+                        match self.current {
+                            Zone::Yard => ("Yard", plan.yard),
+                            Zone::Deck => ("Upper deck", plan.deck),
+                        }),
+                    Sequence::Single => ("Secure the upper deck", ("Upper deck", plan.deck)),
+                    Sequence::Either => ("Clear the extraction zone", ("Yard", plan.yard)),
+                };
+                return crate::objective_hud::incursion(text, pos, marker, None, None);
+            }
+            let text = if self.intel_available(plan, defenders) {
+                return crate::objective_hud::incursion(
+                    "Flank the defenders - take the intel",
+                    pos,
+                    ("Intel", self.pickup(plan)),
+                    Some(("Defender", nearest)),
+                    None,
+                );
+            } else if !self.secured.is_empty() {
+                "Protect the intel - clear the defenders"
+            } else if defenders.len() == 1 {
                 "Eliminate the last defender"
             } else {
                 "Eliminate the defenders"
@@ -113,7 +155,7 @@ impl Objective {
             match plan.sequence {
                 Sequence::Relay if self.secured.is_empty() => (
                     "Recover the intel",
-                    ("Intel", plan.point(self.current)),
+                    ("Intel", self.pickup(plan)),
                     None,
                 ),
                 Sequence::Relay => {

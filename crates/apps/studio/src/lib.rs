@@ -144,8 +144,8 @@ pub fn context(ini: Option<std::path::PathBuf>) -> (Context, theme::Fonts) {
         // Without its `[Window]` sections: no window comes back where it was
         // dragged (docs/apps/studio/design-standards.md, "Views are anchored").
         if let Some(text) = ini.and_then(|path| std::fs::read_to_string(path).ok()) {
-            // The web build checked on a host has no `ui` module and no
-            // windows to place.
+            // `ui` is the native build's; the web feature on a desktop
+            // target (`--no-default-features --features web`) loads it as is.
             #[cfg(feature = "native")]
             let text = ui::controls::anchored::without_window_places(&text);
             ctx.load_ini_settings(&text);

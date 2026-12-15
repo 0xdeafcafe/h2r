@@ -622,6 +622,11 @@ For [native encounters](agent-api-sim.md#incursion-encounters), supply
 The result includes `commit` and, on a new binding, a `walk` receipt with
 measured `crew` and `defender` posts.
 
+A region edit removing just one known portal web or cache shutter
+rechecks the remaining flight floors and preserves their generations.
+Keep the original encounter commit for cleanup. A standalone instance
+removal instead invalidates the live navigation binding.
+
 The result gives counts in `patches`, `instances`, `removed_patches`,
 `removed_instances`, `live_patches` and `live_instances`. The implementation
 is in `crates/extensions/agent/src/hot/region.rs`.

@@ -5,6 +5,16 @@ use h1_campaign::ai::h2::{Area, Character, FiringPosition};
 use map::build::{TagPayload, TagSet};
 use tags::geometry::TagView;
 
+#[test]
+fn only_incursion_slots_disable_random_major_upgrades() {
+    let park = Some([0.0; 3]);
+    for (incursion, expected) in [(true, 3), (false, 0)] {
+        let bank = squads(&[], 0, false, &[], park, incursion).unwrap();
+        assert_eq!(bank.len(), if incursion { 28 } else { SQUAD_SLOTS });
+        assert!(bank.iter().all(|slot| slot.major_upgrade == expected));
+    }
+}
+
 fn zone() -> Zone {
     let firing_positions = [[1.0, 2.0, 0.0], [2.0, 2.0, 0.0]]
         .into_iter()

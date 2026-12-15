@@ -48,6 +48,22 @@ impl Counts {
     }
 }
 
+pub(super) fn opening(seed: u32) -> Result<(Place, Design), String> {
+    let mut rejected = Vec::new();
+    for attempt in 0..ATTEMPTS {
+        let (design, receipt) = policy::opening(seed, attempt);
+        match place::opening(design) {
+            Ok(mut place) => {
+                place.report["policy"] = receipt;
+                place.report["rejections"] = json!(rejected);
+                return Ok((place, design));
+            }
+            Err(reason) => rejected.push(reason),
+        }
+    }
+    Err(format!("opening rejected all proposals: {rejected:?}"))
+}
+
 pub(super) fn compose(p: &Value) -> Result<Value, String> {
     let seed = p["seed"]
         .as_u64()
@@ -74,7 +90,8 @@ pub(super) fn compose(p: &Value) -> Result<Value, String> {
         }
         inputs.push(signals);
     }
-    let mut previous = place::canyon()?;
+    let (mut previous, start) = opening(seed)?;
+    let opening_report = previous.report.clone();
     let mut counts = Counts::default().including(&previous)?;
     let mut history = Vec::new();
     let mut last_task = None;
@@ -88,7 +105,7 @@ pub(super) fn compose(p: &Value) -> Result<Value, String> {
                 seed,
                 index,
                 signals,
-                &history,
+                if history.is_empty() { std::slice::from_ref(&start) } else { &history },
                 attempt,
                 super::MenuOptions::default(),
                 last_task,
@@ -116,7 +133,7 @@ pub(super) fn compose(p: &Value) -> Result<Value, String> {
         last_task = Some(plan.sequence);
         previous = next;
     }
-    Ok(json!({"source":"neural","seed":seed,"traversal":true,"journey":journey,"counts":counts}))
+    Ok(json!({"source":"neural","seed":seed,"traversal":true,"opening":opening_report,"journey":journey,"counts":counts}))
 }
 
 // Interpolate the actual fork. Which route is high depends on the solved
@@ -268,6 +285,7 @@ fn discretionary(place: &Place, old: [f32; 3], pos: [f32; 3], status: &Value) ->
 
 #[derive(Default)]
 pub(super) struct Director {
+    pub opening: Option<Design>,
     pub menu: super::MenuOptions,
     pub history: Vec<Design>,
     last_task: Option<Sequence>,
@@ -343,7 +361,7 @@ impl Director {
             seed,
             index,
             signals,
-            &self.history,
+            if self.history.is_empty() { self.opening.as_slice() } else { &self.history },
             self.attempt,
             self.menu,
             self.last_task,

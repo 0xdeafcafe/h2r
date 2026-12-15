@@ -672,14 +672,16 @@ fn create_clip(ui: &Ui, app: &mut App, st: &mut AnimUi, tag: TagId, info: &AnimI
         made = Some(app.anim_new(tag, &st.name, st.new_frames.max(0) as usize));
     }
     ui.same_line();
-    let duplicate_enabled = match st.clip {
-        Clip::Draft(_) => true,
-        Clip::Retail(index) => info
-            .animations
-            .get(index)
-            .is_some_and(|a| !a.aim_grid && a.error.is_none()),
+    let duplicate_why = match st.clip {
+        Clip::Draft(_) => None,
+        Clip::Retail(index) => match info.animations.get(index) {
+            Some(a) if a.aim_grid => Some("An aim grid cannot be duplicated"),
+            Some(a) if a.error.is_some() => Some("This animation has an error, so it cannot be duplicated"),
+            Some(_) => None,
+            None => Some("Pick an animation first"),
+        },
     };
-    let disabled = ui.begin_disabled_with_cond(!duplicate_enabled);
+    let disabled = theme::off(ui, duplicate_why);
     if controls::action(ui, "Duplicate", "anim-duplicate") {
         made = Some(match st.clip {
             Clip::Draft(id) => app.anim_duplicate_doc(id, &st.name),

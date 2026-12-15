@@ -876,6 +876,8 @@ impl Studio {
     /// The tag page's status bar in `r`: `CHROME`, a line on its top.
     fn status_bar(&mut self, ui: &Ui, app: &mut App, l: &frame::Link, r: Rect) {
         let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
+        // 24 high: under ImGui's least window size (32) without this.
+        let _least = ui.push_style_var(StyleVar::WindowMinSize([1.0, 1.0]));
         let _bg = ui.push_style_color(StyleColor::WindowBg, theme::CHROME);
         let window = pinned(ui.window("##bench-status"), r, WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE);
         let mut click = None;
@@ -884,6 +886,10 @@ impl Studio {
             ui.get_window_draw_list().add_line([x, y + 0.5], [x + r.size[0], y + 0.5], theme::LINE).build();
             ui.set_cursor_screen_pos(r.pos);
             click = super::tags::status::bar(ui, app, &l.address, r.size[0]);
+            // The bar places its parts with set_cursor_screen_pos; an
+            // item after the last one closes the window cleanly (ImGui's
+            // "SetCursorPos extends the window" check aborts otherwise).
+            ui.dummy([0.0, 0.0]);
         });
         if click == Some(super::tags::status::StatusClick::Live) {
             tag_header::select_lens(app, "live");
@@ -1398,14 +1404,17 @@ impl Studio {
         let pad = ui.push_style_var(StyleVar::WindowPadding(padding));
         let window = pinned(ui.window(&key), r, WindowFlags::empty());
         window.build(|| {
-            // Only this window takes it, not its panes and popups.
-            drop(pad);
+            // Only this window takes it, not its panes and popups: they
+            // draw with the usual padding again (a token pushed outside the
+            // window cannot end inside it).
+            let _usual = ui.push_style_var(StyleVar::WindowPadding(theme::space().window_padding));
             super::interact::panel(ui, super::interact::Panel::TagData);
             if lost_tag(ui, app) {
                 return;
             }
             super::tags::fields(ui, app, &mut self.tags, &self.fonts, self.dialogs, gpu, &mut self.map_list, actions);
         });
+        drop(pad);
     }
 
     /// The Place lens: the selected placement's position, rotation,

@@ -24,7 +24,7 @@ The words, one each across the window and the guide:
 | Documents | the two homes, then open editors | one row: the **World** \| **Tags** switch between the two homes at its left ([studio-redesign.md](studio-redesign.md#two-homes)), a divider, then the tag and tool tabs. The home shown and the document in front are raised with an accent rule. The Scenarios picker is in the bar's Content menu |
 | Chain | your path | breadcrumbs for followed links at the right end of the document row (`ui/chain_row.rs`, drawn by `ui/document_tabs.rs`). The level tab represents the root scenario |
 | Here | the Scenario home, or the Tags home | the scenario viewport, or the tag tree of every map and package |
-| Bench | one asset | the active editor. A tag page is the whole Bench: the head's write chip and **Save**, the view row and search, the path bar, then the outline, the fields and the aside by width ([tag-editing.md](tag-editing.md#the-tag-sheet)) |
+| Bench | one asset | the active editor. A tag page is the whole Bench: the head's write chip and **Save**, the tabs, the toolbar and its search, the path bar, then the outline, the fields and the aside by width ([tag-editing.md](tag-editing.md#the-tag-sheet)) |
 | Drawer | work waiting or running | Jobs (background tasks and logs), Pending edits (the unsaved documents and drafts Quit asks about, each with Review; the package's patches; the edits not yet in the game; generation), Problems, Console, Review (agents' work for your verdict, [Reviewing agent work](guide/editor-guide-content.md#reviewing-agent-work)) |
 
 ## The window
@@ -228,9 +228,11 @@ write) at zero in the deep-link files.
 
 **Keys.** Shift+Cmd+] and Shift+Cmd+[ step to the next and the previous
 page of the strip, wrapping, those its width hides included; Cmd+W closes
-the page in front as **Close page** does (`App::close_front_page`). They
-are the catalogue's **Go > Tabs** commands (Next tab, Previous tab, Close
-page; `catalogue::keyed`), so the key and the menu row are one command.
+the page in front as **Close page** does (`App::close_front_page`),
+Alt+Cmd+W closes the other saved documents and Shift+Cmd+T reopens the
+tag tab closed last. They are the catalogue's **Go > Tabs** commands (Next
+tab, Previous tab, Close page, Close others, Reopen closed tab;
+`catalogue::keyed`), so the key and the menu row are one command.
 
 **Save and Undo follow the page in front.** File > Save and Cmd+S save
 the visible page's document (`App::visible_doc`, `App::save_action`):
@@ -818,8 +820,21 @@ VS Code:
 | Gesture | Tab |
 |---|---|
 | Click in a tag list (the Tags home, a Links row; Scenario tags edits in place, [Map tags](#map-tags)) | The **preview** tab: its name faint with a dotted rule; the next preview takes its place (`App::frame.tab_open`, `Tabs::open_tag`) |
-| Double-click, **Keep open** on the tab's menu, a double-click on the tab, an edit of the tag | The tab is kept: the next preview opens a tab of its own (`App::pin_doc`) |
+| Double-click, **Pin** on the tab's menu, a double-click on the tab, an edit of the tag | The tab is kept: the next preview opens a tab of its own (`App::pin_doc`) |
 | Cmd/Ctrl-click, middle-click (a list row, a Links row, a reference's **Open**) | A kept tab just after the front one; the front stays (`App::open_tag_beside`, `Action::OpenTagBeside`) |
+
+A document tab's right-click menu opens under the tab
+(`ui/document_tabs/tab_menu.rs`), each row with its key:
+
+| Group | Rows |
+|---|---|
+| Close | **Close** ⌘W, **Close others** ⌥⌘W, **Close to the right**, **Close saved**: a batch close takes only saved documents and never the map's tab (`App::batch_close`), so it asks nothing |
+| History | **Reopen closed tab** ⇧⌘T: the tag tab closed last (`App::reopen_closed`) |
+| Tag | **Copy path** (`path.group`), **Reveal in Tags** |
+| Keep | **Pin** keeps a preview tab; **Unpin** lets the next preview replace it (`App::unpin_doc`) |
+
+Go > Tabs has **Close others** and **Reopen closed tab** with the same
+keys.
 
 Several tags open as several tabs. A tag's tab carries its type glyph and its
 scope chip, **This scenario** or **All scenarios** (`App::tab_scope`), the scope its

@@ -636,6 +636,7 @@ pub fn panel_ids(m: &mut dyn GuestMemory, store: &Store) -> Result<Vec<u32>, Mem
             }
             // In CUSTOM GAMES the variant's name is the line under the map's.
             if state.mode == Mode::Multiplayer
+                && !map_locked(m)
                 && let Some(picked) = crate::map_variant::picked()
             {
                 lines.push(format!("Map variant {}", picked.name));
@@ -748,6 +749,9 @@ pub fn start_refused(m: &dyn GuestMemory) -> bool {
 /// of the table failed ([`crate::map_variant::hold`]). A pick made on
 /// another map is cleared first.
 pub fn variant_hold(m: &dyn GuestMemory) -> Option<String> {
+    if map_locked(m) {
+        return None;
+    }
     let map = m.u32(crate::h1_options_row::LOBBY_MAP).ok();
     crate::map_variant::sync(map);
     // A Forge lobby's map is built with the kit before Start.

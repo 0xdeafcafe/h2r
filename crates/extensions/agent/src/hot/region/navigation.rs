@@ -194,7 +194,7 @@ fn bind(
     names: &[&str],
 ) -> Result<(Walk, Vec<Floor>), String> {
     let q = flight.quads;
-    foundation(grids, q[0][0], q[3][2])?;
+    foundation(grids, q[0][0], q[4][2])?;
     let y = req.y as f32;
     let centre = |[x, _, z]: Point| [x, y, z];
     let deck_x = q[3][1][0] - 1.;
@@ -212,7 +212,7 @@ fn bind(
     }
     let prefix = format!("live.{}.", req.index);
     for (i, h) in hulls.iter().enumerate() {
-        if incursion::blocks_walk(&h.planes, below, below)
+        if incursion::blocks_walk(&h.planes, centre(q[4][0]), centre(q[4][1]))
             || q[..4]
                 .iter()
                 .any(|f| incursion::blocks_walk(&h.planes, centre(f[0]), centre(f[1])))
@@ -278,11 +278,12 @@ fn bind(
     let [ramp, landing] = incursion::posts(&q);
     let crew = sample(2, ramp)?;
     let mut posts = incursion::defenders(landing);
-    for post in &mut posts {
-        *post = sample(3, *post)?;
+    for (i, post) in posts.iter_mut().enumerate() {
+        *post = sample(incursion::defender_surface(i), *post)?;
+        let from = if incursion::defender_surface(i) == 4 { below } else { crew };
         if hulls
             .iter()
-            .any(|h| incursion::obscures_posts(&h.planes, [crew, *post]))
+            .any(|h| incursion::obscures_posts(&h.planes, [from, *post]))
         {
             return Err("blocked native post sightline".into());
         }
@@ -313,7 +314,8 @@ fn web(changes: &Changes) -> Option<&str> {
         && changes.instances.is_empty()
         && changes.patches.is_empty()
         && changes.remove_patches.is_empty()
-        && (0..4).any(|p| (0..3).any(|i| id == &format!("live.{p}.web.{i}:0"))))
+        && ((0..4).any(|p| (0..3).any(|i| id == &format!("live.{p}.web.{i}:0")))
+            || (1..=4).any(|p| id == &format!("live.{p}.shutter:0"))))
     .then_some(id.as_str())
 }
 
@@ -353,7 +355,7 @@ impl Pending {
             }
             requests.push((req, None));
         }
-        // Only a new checked flight or an exact portal delta may carry
+        // Only a checked flight or a single portal or shutter cut carries
         // earlier generations forward. Rebuild the hull indices in either
         // case. Any other geometry transaction retires the bindings.
         if changes.walk.is_some() || web(changes).is_some() {
@@ -582,6 +584,8 @@ mod tests {
                 .unwrap_err()
                 .contains("unbound flight hit")
         );
+        plated[0] = slab(344.9, 345.1, 4.08, 4.08);
+        assert!(bind(req, flight, &ground, &plated, &names).unwrap_err().contains("unbound flight hit"));
         let hit = live_floor::nearest(
             Some(&hulls[1..]),
             Some(&ground),
@@ -613,7 +617,7 @@ mod tests {
     }
 
     #[test]
-    fn only_a_pure_known_web_delta_qualifies_for_rebinding() {
+    fn only_a_pure_known_portal_or_shutter_delta_qualifies_for_rebinding() {
         let edit = |v| {
             serde_json::from_value::<super::super::Wire>(v)
                 .unwrap()
@@ -627,7 +631,14 @@ mod tests {
                 assert_eq!(web(&changes), Some(id.as_str()));
             }
         }
+        for i in 1..=4 {
+            let id = format!("live.{i}.shutter:0");
+            let changes = edit(json!({"remove_instances":[id]}));
+            assert_eq!(web(&changes), Some(id.as_str()));
+        }
         for v in [
+            json!({"remove_instances":["live.0.shutter:0"]}),
+            json!({"remove_instances":["live.1.shutter:0","live.1.walk:0"]}),
             json!({"remove_instances":["live.2.walk:0"]}),
             json!({"remove_instances":["live.2.web.3:0"]}),
             json!({"remove_instances":["live.2.web.0:0"],"remove_patches":["ground"]}),

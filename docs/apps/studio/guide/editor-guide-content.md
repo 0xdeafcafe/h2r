@@ -445,7 +445,7 @@ How to change things:
   **Insert** puts one before the entry shown, **Duplicate** copies it,
   **Delete** removes it and **Delete all** empties the list. **Open
   alone** shows one entry as the whole panel, with breadcrumbs back to
-  the tag. The two chevron buttons at the right end of the search row open
+  the tag. The two chevron buttons at the right end of the toolbar open
   and fold every list. **Edit > Allow growing full blocks** lets lists in ordinary
   tag data grow beyond their original size. Save writes the longer list
   at the end of the map's tag data. Hover a greyed-out button for the

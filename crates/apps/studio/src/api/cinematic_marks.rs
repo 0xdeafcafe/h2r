@@ -63,7 +63,15 @@ const STAGE: MethodDef = def(
     r#"{"step_out":true}"#,
 );
 
-pub(super) const METHODS: [MethodDef; 6] = [SKIM, MARKERS, MARKER_ADD, MARKER_SET, MARKER_REMOVE, STAGE];
+const VIEW: MethodDef = def(
+    m::CINEMATIC_VIEW,
+    "The timeline's zoom and pan: zoom in points a tick (at most 40), pan the tick at the left edge or \"start\" or \"end\". With either given, set it first; the panel holds the view to the cutscene on its next frame (never before 0 s nor past the end), so the answer's pan is what was asked until a frame draws. A pan before the panel first fits the view needs zoom with it",
+    r#"{"zoom?":"number (points a tick)","pan?":"number (tick) | start | end"}"#,
+    r#"{"zoom":"number (0: not fitted yet)","pan":"number","ticks":"integer"}"#,
+    r#"{"pan":"end"}"#,
+);
+
+pub(super) const METHODS: [MethodDef; 7] = [SKIM, MARKERS, MARKER_ADD, MARKER_SET, MARKER_REMOVE, STAGE, VIEW];
 
 pub(super) fn call(app: &mut App, method: &str, params: &Value) -> Option<Reply> {
     let p = &P(params);
@@ -74,6 +82,7 @@ pub(super) fn call(app: &mut App, method: &str, params: &Value) -> Option<Reply>
         m::CINEMATIC_MARKER_SET => marker_set(app, p),
         m::CINEMATIC_MARKER_REMOVE => marker_remove(app, p),
         m::CINEMATIC_STAGE => stage(app, p),
+        m::CINEMATIC_VIEW => view(app, p),
         _ => return None,
     })
 }
@@ -153,6 +162,46 @@ fn marker_remove(app: &mut App, p: &P) -> Reply {
     shown(app)?;
     let gone = app.cinematic_marker_remove(index).map_err(refusal)?;
     Ok(json!({"removed": {"tick": gone.tick, "name": gone.name}, "markers": listed(app.cinematics.markers_shown())}))
+}
+
+/// The timeline's zoom and pan, set first when given. The panel clamps
+/// the pan on its next frame (`View::clamped`), so `"end"` asks for the
+/// cutscene's length and lands with its last tick at the right edge.
+fn view(app: &mut App, p: &P) -> Reply {
+    let zoom = match p.get("zoom") {
+        None => None,
+        Some(v) => match v.as_f64() {
+            Some(z) if z > 0.0 && z.is_finite() => Some((z as f32).min(timeline::ZOOM_MAX)),
+            _ => return Err(err(code::INVALID_PARAMS, "zoom is a number of points a tick above 0")),
+        },
+    };
+    let pan = p.get("pan").cloned();
+    shown(app)?;
+    let tool = &app.cinematics;
+    let ticks = tool.row().map_or(0, |r| r.timeline.ticks).max(tool.piece().map_or(0, |p| p.ticks)).max(1);
+    let pan = match pan {
+        None => None,
+        Some(Value::String(s)) if s == "start" => Some(0.0),
+        Some(Value::String(s)) if s == "end" => Some(ticks as f32),
+        Some(v) => match v.as_f64() {
+            Some(t) if t.is_finite() => Some(t as f32),
+            _ => return Err(err(code::INVALID_PARAMS, "pan is a tick, \"start\" or \"end\"")),
+        },
+    };
+    if pan.is_some() && zoom.is_none() && !app.cinematics.view.ready() {
+        return Err(err(code::REFUSED, "the timeline has not been drawn, so it has no zoom to pan at: give zoom with pan, or draw a frame first"));
+    }
+    let mut view = app.cinematics.view;
+    if let Some(z) = zoom {
+        view.zoom = z;
+    }
+    if let Some(t) = pan {
+        view.pan = t;
+    }
+    // As the panel's CinematicAction::View does.
+    app.cinematics.view = view;
+    let v = app.cinematics.view;
+    Ok(json!({"zoom": v.zoom, "pan": v.pan, "ticks": ticks}))
 }
 
 fn stage(app: &mut App, p: &P) -> Reply {

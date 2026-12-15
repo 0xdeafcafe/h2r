@@ -165,12 +165,12 @@ What a row shows depends on the game link (`app.pairing.published`):
 | Link | Row | Header line |
 |---|---|---|
 | No game, or a game on another map | No chip. | `Changes are saved with the map.` |
-| Connected, View | Chip on fields whose effect is known or `reload`. A changed field shows `Waiting`. | `Game connected, viewing. Changes wait in Pending until you turn Edit on.` |
+| Connected, View | A changed field shows `Waiting`; an unchanged one has no chip, its effect in its help and tooltip. | `Game connected, viewing. Changes wait in Pending until you turn Edit on.` |
 | Connected, Edit | The same chips. A changed field shows `Sent`, `Waiting for reload` or `Not sent`, with the reason in the tooltip. | `Game connected. Changes are sent as you make them.` |
 
-A `not_known` field has no chip until it is changed (**Design**): with
-`applies` on so few fields, a chip on every row is the built panel's
-noise in other words. The unknown is still named in three places: the
+No row has a chip until it is changed: a chip on every row says
+nothing. The effect of an unchanged row is in its help, its tooltip and
+`tag.data`. The unknown is still named in three places: the
 header adds `Fields with no mark are sent at once; when the game reads
 them is not known. Reload the map to be sure.`, the changed row reads
 `Sent · Not known`, and the details pane and `tag.data` give the
@@ -183,8 +183,8 @@ evidence in that line's meaning text
 ([tag-definitions.md](../../formats/tags/tag-definitions.md)). A block whose
 engine reader runs on each use is marked once.
 
-Block and data rows have the `reload` effect when a game is connected and
-no chip otherwise. The word `Reload` leaves the block header.
+Block and data rows have the `reload` effect when a game is connected,
+and a chip only once changed. The word `Reload` leaves the block header.
 
 ### Names, labels and units
 
@@ -224,6 +224,7 @@ field without a range takes its storage type's.
 |---|---|
 | `tag.data` row | `range: {min, max, step, unit, words}` or null; `out_of_range` true when a component of the value lies outside |
 | `tag.set` | refuses a number outside: `<field>: <value> is out of range: <words> (force: true writes it anyway)`; `force: true` writes it |
+| The form | the range in the row's `?` (`0 to 1`, `-90 to 90 degrees`); a whole number's box takes only whole numbers inside it (`row::int_bounds`); a typed number outside is refused, the box outlined in the error tone and `1.5 is out of range: must be 0 to 1.` under the row; a stored value outside reads `Outside its range (0 to 1): kept as it is.` in amber |
 | `step` | a slider hint; no value is refused for it |
 
 A value out of range is flagged, never clamped: a retail value outside
@@ -255,8 +256,7 @@ choice is kept per group and offset in the editor's settings and is in
 
 The group opens by itself when it holds the focused field
 (`PanelState::focus_field`), a changed field, a field with a Pending
-mark, or a search hit. **Show unnamed fields** in the panel's **Filter**
-menu opens every group at once and is saved with the layout. The group
+mark, or a search hit. The toolbar's **Unnamed** chip opens every group at once and is saved with the layout. The group
 sits under the named rows as a dim footer, after a rule. Padding is in the
 same group, last, as one line per span (`Padding, 8 bytes at +0x18`); the
 `padding` checkbox goes.
@@ -407,10 +407,11 @@ Choose **No tag** explicitly to clear it.
 
 ### Number runs
 
-A number is a value-width box (the room up to 280 points, as a choice),
+A number is a 96 point box (`sheet::S`; a choice, a vector or a range
+takes the room up to 280, a reference up to 560), its unit 6 after it,
 typed after one click, stepped with Up and Down (Shift: ten) and
-scrubbed only on its `‹›` handle (design-standards.md, "Control
-states"). A whole number refuses a fraction: `2.75` stays in the box,
+scrubbed by a sideways drag past 3 points (design-standards.md,
+"Control states"). A whole number refuses a fraction: `2.75` stays in the box,
 outlined in the error tone, with `2.75 is not a whole number` under the
 row, and is never stored as `2` (`sheet::integer`); `tag.set` refuses it
 too. Its range is the storage type's (`row::int_range`, shown in `?`).
@@ -472,12 +473,19 @@ The popover (`Cx::math_popover`) holds a working copy of the run
 
 ### Finding a field
 
-The search field sits on the Bench head's view row ([The tag sheet](#the-tag-sheet)); a sheet
-with no tag head, or a head too narrow for it, draws it above the rows
-(`tags::search_row`). **Filter** is one menu beside it (`Controls`,
-[frame.md](frame.md#controls)), its label carrying the count of filters on
-(`Filter . 1`): **Changed only**, **Show unnamed fields**, and open or fold
-every list when the element has lists.
+The search field leads the toolbar under the tabs ([The tag sheet](#the-tag-sheet)),
+280 wide or half the toolbar if that is less (`tags::toolbar`, `FIND_W`).
+After a hairline come two chips, lit while on: **Changed** (`Changed 3`,
+the unsaved count, while the tag has changes) and **Unnamed** (show the
+unnamed fields). After another hairline, **Compare** (Off, Saved, Disc;
+[Compare](#compare)); at the right end, two chevrons open or fold every
+list when the element has lists. Where they do not all fit, **Unnamed**,
+**Compare** and the lists' buttons go into `⋯` at the right
+(`tag-toolbar-more`) and the search keeps at least 160.
+
+| Toolbar at 1440 | |
+|---|---|
+| `[ Find a field  Cmd+F ] │ (Changed 3) (Unnamed) │ Compare [Off│Saved│Disc]      ⌄ ⌃` | search, filters, compare, open and fold all |
 
 While it holds a query (or **Changed** is on) the results stand beside the
 form, in the outline column (`ui/tags/search.rs`); on a narrow page, in the
@@ -587,6 +595,23 @@ Undo and conflicts follow [live-mirror.md](../live-mirror/live-mirror.md), "Undo
 sync". The Pending tab's headings are the effect sentences, and each row
 reads `tag · breadcrumb · reason`, without addresses.
 
+#### Compare
+
+The toolbar's **Compare** sets a layer the form reads each row against
+(`fields::Compare`, kept with the tab's view): **Off**, **Saved** (the
+packages' value, `TagDoc::read_origin`) or **Disc** (the map as shipped,
+`TagDoc::read_disc`). A row whose draft differs shows the other value in
+faint text after its unit, then a Revert that writes it back in one undo
+step (`Cx::compared`):
+
+```text
+ Weight          [ 0.85 ] kg   was 1.2  ↶
+ Zoom levels     [ 2    ]      disc 1   ↶
+```
+
+Read-only rows and rows with no room for it show nothing.
+**Changed** still means changed from Saved.
+
 ### The tag sheet
 
 The tag page is the whole tab: six docked bands, the head, the tabs, the
@@ -602,7 +627,7 @@ window (`headless/tag_page.rs`).
 |---|---|---|
 | Head | 56 (90 under 560 wide) | The kind tile, the title, the kind chip, the scope chip and the unsaved count, the path with **Copy**; Back and Forward (a right-click lists the chain's last 12 places, `battle_rifle › Tag data`), Ask, **Tag actions** and **Save** |
 | Tabs | 32 | The kind tab, Tag data, Bytes, Live and Changes ([Tabs](#tabs)); at the right a kind tab's views, the drawer's buttons (narrow) and the side panel's fold |
-| Toolbar | 34 | The tab's tools: on Tag data the one search and its filters |
+| Toolbar | 34 | The tab's tools: on Tag data the search, the **Changed** and **Unnamed** chips, **Compare**, and open and fold all ([Finding a field](#finding-a-field)) |
 | Path bar | 28, pinned | Where the form is (`ui/tags/path_bar.rs`) |
 | Body | the rest | The outline, the form, the second pane and the aside by width; each scrolls on its own and the page never does |
 | Status bar | 24 | The selection, the problems, the live state (a click opens Live), the format, the size and the maps holding the tag |
@@ -611,7 +636,7 @@ The body by the page's width (the window less the rail; `ui/tags/layout.rs`):
 
 | Page width | Outline | Form | Second pane | Aside |
 |---|---|---|---|---|
-| under 1100 (a 900 window) | **Sections ▾** in the path bar | the whole width | none | a drawer, 320 wide, over the form's right edge |
+| under 1100 (a 900 window) | **Jump to** in the path bar | the whole width | none | a drawer, 320 wide, over the form's right edge |
 | 1100 to 1700 (1280) | 200, dragged 160 to 320 | the rest, at least 560 | none | 320, dragged 240 to 400 |
 | 1700 and up (1920) | 240 | 760 | what is left, when a pane holds something | 320 |
 
@@ -700,7 +725,7 @@ shown; `tag.view` lists them with their marks.
 #### One view per tab
 
 Each tag tab keeps its own view (`app/tag_view.rs` `TagView`): the
-search, **Changed only**, the tab and the open bars (`fields::ViewSettings`),
+search, **Changed only**, **Compare**, the tab and the open bars (`fields::ViewSettings`),
 the open elements, the selection and the lists' folds
 (`fields::PanelView`), each pane's scroll, the outline's open nodes and
 order, the drawer and the dragged widths. Bringing another tag to the
@@ -734,20 +759,21 @@ a time.
 
 ### The path bar
 
-Pinned under the view row, from the grid's edge, it names where the form
-is (`path_bar::trail`). With a field selected: its section, each list and
-element it is in, then the field
-(`Item › Predicted resources 23 › 4 battle_rifle_lod › Weight`). With
-nothing selected it stops at the place of the topmost visible row (its
-section, lists and elements), never naming a field nobody picked.
+Pinned under the toolbar, from the grid's edge, it names where the form
+is (`path_bar::trail`).
+
+| State | Shows |
+|---|---|
+| A field selected | Its section, each list and element it is in, then the field: `Item › Predicted resources 23 › 4 battle_rifle_lod › Weight`, and `⎘` (**Copy path**, the `tag.set` path) at the right |
+| Nothing selected | The tag's kind name alone in faint text (`Weapon`): no crumbs and no Copy, never a place nobody picked |
 
 The last crumb is plain emphasised text, the ones above it dim; none
 carries a tab's underline. A list's crumb goes to the list; an element's
 opens that list's element picker. Too long, the middle crumbs fold to
-`… ▾`; the first and the last two always show.
+`…`, whose menu lists them; the first and the last two always show.
 
-`⎘` copies the field's path. On a narrow page **Sections ▾**
-leads it, the outline's sections and lists as a menu.
+On a narrow page **Jump to** leads it: the outline's sections and lists
+as a menu hung from it.
 
 ### The designed panel
 
@@ -898,7 +924,7 @@ by `session.methods` and documented in [agent-api.md](agent-api/agent-api.md).
 | `tag.choices` | `{tag, path, query?, kind?, limit?}` | what the picker lists: `{values: [{value, name}]}`, `{bits: [...]}` or `{kinds, tags: [{id, group, name}], truncated}` |
 | `tag.bytes` | `{tag, path?}` (an element or a field), or a range and the lens's extras ([bytes-lens.md](bytes-lens.md)) | `{address, offset, size, hex, file_hex, spans: [{offset, size, name, named}], changed}` |
 | `tag.reset` | `{tag, path}` | `{value}`; one undo step that writes the file's bytes back |
-| `tag.view` | `{tag?, path?, field?, search?, changed?, unnamed?, show_as?}` (all optional; none reads) | `{tag, path, breadcrumbs, field, search, changed, unnamed, rows, unnamed_hidden, header: [string]}` |
+| `tag.view` | `{tag?, path?, field?, search?, changed?, unnamed?, show_as?, compare?}` (all optional; none reads) | `{tag, path, breadcrumbs, field, search, changed, unnamed, compare, rows, unnamed_hidden, header: [string]}` |
 | `tag.names` | `{group?}` | per group: `{title, named, unnamed, reserved, described, with_unit, with_effect, unnamed_fields: [{path, type, size}], reserved_fields: [{path, offset, type, size, evidence}]}` |
 | `mirror.pending` (changed) | | a row's `class` is replaced by `effect` (an id of the table above, or `object`) and `text` |
 

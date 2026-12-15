@@ -239,35 +239,24 @@ pub(super) fn tent(kit: &mut Kit, x: f32, y: f32, s: f32, kind: Option<Kind>) {
     pack(kit, "watch_frame", first);
 }
 
-// The heavy footings stay behind. Pin the steel staging to them and
-// hang the dry stores between two bents, open to the rear stair.
+// Brace the projecting balcony. The stores walls support the main deck.
 pub(super) fn trestles(kit: &mut Kit, y: f32, s: f32, h: f32) -> Result<(), String> {
     let first = kit.items.len();
     let mut pads = vec![];
-    for (v, posts) in [
-        (-5.3, &[105.25, 116., 127.35][..]),
-        (2.42, &[105.25, 116., 127.35][..]),
-        (6.48, &[109.96, 122.04][..]),
-    ] {
-        let q = y - s * v;
-        for &u in posts {
-            pads.push(slab([u, q], [0.92, 0.92], 0.33, 0.51));
-            pole(kit, METAL, u, q, 0.25, h - 0.23);
-        }
-        let a = posts[0];
-        let b = posts[posts.len() - 1];
-        strip(
-            kit,
-            STEEL,
-            q,
-            0.32,
-            [[a - 0.4, h - 0.5], [b + 0.4, h - 0.5]],
-            0.28,
-        );
-        for (u, dx) in [(a, 1.86), (b, -1.86)] {
-            strip(kit, TRIM, q, 0.22, [[u, 1.87], [u + dx, h - 0.54]], 0.19);
-        }
+    let q = y - s * 6.48;
+    for (u, dx) in [(109.96, 1.86), (122.04, -1.86)] {
+        pads.push(slab([u, q], [0.92, 0.92], 0.33, 0.51));
+        pole(kit, METAL, u, q, 0.25, h - 0.23);
+        strip(kit, TRIM, q, 0.22, [[u, 1.87], [u + dx, h - 0.54]], 0.19);
     }
+    strip(
+        kit,
+        STEEL,
+        q,
+        0.32,
+        [[109.56, h - 0.5], [122.44, h - 0.5]],
+        0.28,
+    );
     kit.add("pads", CONCRETE, pads)?;
     // A short slit in a hanging sheet, with its bottom corners tied
     // back. The adjoining loading bay takes the full height of the deck.

@@ -216,13 +216,17 @@ impl Cx<'_, '_> {
 
         ui.separator();
         {
-            let _off = ui.begin_disabled_with_cond(locked || !d.changed());
+            let why = if locked {
+                Some("This tag cannot be written here")
+            } else if !d.changed() {
+                Some("No expression has changed anything yet")
+            } else {
+                None
+            };
+            let _off = theme::off(ui, why);
             if crate::theme::ButtonKind::Primary.draw(ui, "Apply##math-apply") {
                 apply = true;
             }
-        }
-        if locked {
-            ui.set_item_tooltip("This tag cannot be written here");
         }
         ui.same_line();
         if crate::theme::ButtonKind::Ghost.draw(ui, "Close##math-close") {

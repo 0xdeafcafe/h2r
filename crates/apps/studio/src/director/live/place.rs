@@ -77,12 +77,21 @@ pub(super) enum Exit {
     Pass,
 }
 
+#[derive(Debug, Serialize)]
+pub(super) struct SideRoom {
+    pub shutter: String,
+    pub approach: Point,
+    pub door: Point,
+    pub cache: Point,
+}
+
 #[derive(Debug)]
 pub(super) struct Place {
     pub patches: Vec<Patch>,
     pub instances: Vec<Instance>,
     pub gate: Vec<String>,
     pub webs: Vec<String>,
+    pub side_room: Option<SideRoom>,
     pub reveal_x: f32,
     pub entry: Point,
     pub yard: Point,
@@ -92,21 +101,47 @@ pub(super) struct Place {
     pub waypoints: Vec<Point>,
     pub(super) alternative: Vec<Point>,
     shape: Option<[u8; 8]>,
+    kind: Kind,
     pub to_deck: Vec<Point>,
     pub report: Value,
 }
 
-pub(super) fn canyon() -> Result<Place, String> {
-    Layout {
-        index: 0,
-        x: 0.,
-        len: CANYON,
-        design: Design {
-            exit: Exit::Pass,
-            ..Design::default()
-        },
+impl Kind {
+    // Local x and whether the opening lies against the rear wall.
+    fn bulkheads(self) -> [(f32, bool); 2] {
+        match self {
+            Self::Freight => [(115., true), (119., false)],
+            Self::Shore => [(116., false), (120., true)],
+            Self::Landing => [(115., true), (117.5, true)],
+        }
     }
-    .solve()
+}
+
+impl Place {
+    pub(super) fn stores_point(&self) -> Point {
+        let [x, y, _] = self.deck;
+        [x + 6., y + 3.5 * y.signum(), self.yard[2] + 0.03]
+    }
+}
+
+pub(super) fn canyon() -> Result<Place, String> {
+    Layout::start(Design { exit: Exit::Pass, ..Design::default() }).solve()
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Opening {
+    Facility,
+    Terrace,
+    Beach,
+    Alpine,
+}
+
+pub(super) fn opening(design: Design) -> Result<Place, String> {
+    if design.shape.is_none() || design.section.is_some() {
+        return Err("opening requires shape and no destination section".into());
+    }
+    Layout::start(design).solve()
 }
 
 pub(super) fn build(index: u32, design: &Design) -> Result<Place, String> {
@@ -129,6 +164,19 @@ struct Layout {
 }
 
 impl Layout {
+    fn start(design: Design) -> Self {
+        Self { index: 0, x: 0., len: CANYON, design }
+    }
+
+    fn opening(&self) -> Option<Opening> {
+        (self.index == 0 && self.design.shape.is_some()).then_some(match (self.design.exit, self.design.scale) {
+            (Exit::Tunnel, Scale::Compact) => Opening::Facility,
+            (Exit::Tunnel, Scale::Wide) => Opening::Terrace,
+            (Exit::Pass, Scale::Compact) => Opening::Alpine,
+            (Exit::Pass, Scale::Wide) => Opening::Beach,
+        })
+    }
+
     fn destination(index: u32, design: Design) -> Self {
         Self {
             index,
@@ -211,6 +259,12 @@ impl Layout {
             .collect::<Vec<_>>();
         let mut result = Place {
             patches,
+            side_room: (!canyon).then(|| SideRoom {
+                shutter: format!("live.{}.shutter:0", self.index),
+                approach: [x + 140., self.side() * 12., BED],
+                door: [x + 140., self.side() * 16., BED],
+                cache: [x + 140., self.side() * 21., BED],
+            }),
             webs: if terminal {
                 Vec::new()
             } else {
@@ -233,7 +287,9 @@ impl Layout {
             arrivals,
             waypoints,
             alternative,
-            shape: self.design.shape,
+            // Only destinations have the shaped fork and crossing.
+            shape: if canyon { None } else { self.design.shape },
+            kind: self.design.kind,
             to_deck,
             report: Value::Null,
         };
@@ -248,8 +304,12 @@ impl Layout {
             "to_deck":result.to_deck,"arrivals":result.arrivals,"reveal_x":result.reveal_x,
             "waypoints":result.waypoints,"alternative":result.alternative,"checks":checks,
             "patches":result.patches.len(),"instances":result.instances.len(),"gate":result.gate,
-            "webs":result.webs,
+            "webs":result.webs,"side_room":result.side_room,
         });
+        if let Some(opening) = self.opening() {
+            result.report["opening"] = json!(opening);
+            result.report["design"] = json!(self.design);
+        }
         if let Some(predictions) = self.experimental_roof_finishes() {
             result.report["experimental_roof_finishes"] = json!(predictions);
         }

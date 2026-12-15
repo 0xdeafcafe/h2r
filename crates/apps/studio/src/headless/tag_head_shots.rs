@@ -131,9 +131,17 @@ fn the_tag_actions_and_scope_menus_open_from_the_head() {
     h.frames(&mut app, 3).unwrap();
 
     click(&mut h, &mut app, "##tag-scope");
-    for id in ["tag-scope-level", "tag-scope-all", "tag-scope-scratch", "tag-scope-new"] {
+    // A click outside an open menu only closes it: the first click may
+    // close Tag actions, the second opens the scope's.
+    if h.scene.find("tag-scope-scratch").is_err() {
+        click(&mut h, &mut app, "##tag-scope");
+    }
+    for id in ["tag-scope-all", "tag-scope-scratch", "tag-scope-new"] {
         assert!(h.scene.find(id).is_ok(), "the scope menu has {id}");
     }
+    // `<map> only` where a map is open or browsed.
+    let level = app.browsing().or(app.loaded_map()).is_some();
+    assert_eq!(h.scene.find("tag-scope-level").is_ok(), level, "the scope menu's map row with a map open: {level}");
     h.screenshot(&mut app, 4, &shots().join("tag-scope-menu.png")).unwrap();
     let _ = std::fs::remove_dir_all(&dir);
 }

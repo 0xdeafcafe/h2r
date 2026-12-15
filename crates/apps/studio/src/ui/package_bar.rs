@@ -139,7 +139,7 @@ pub(super) fn draw(
         ui.same_line();
         controls::readout(ui, &waiting_text(waiting), None);
         ui.same_line();
-        let off = ui.begin_disabled_with_cond(!view.paired);
+        let off = theme::off_if(ui, !view.paired, "Needs a game running");
         if super::controls::ghost(ui, "Reload map", "bar-reload") {
             play.play.request(Request::Apply(Apply::Reload));
         }
@@ -191,7 +191,7 @@ fn stack(ui: &Ui, app: &mut App, ask: &mut Option<Ask>) {
         let _id = ui.push_id(r.id.as_str());
         let mut on = r.on;
         let locked = r.always_on;
-        let disabled = ui.begin_disabled_with_cond(locked);
+        let disabled = theme::off_if(ui, locked, "This package is always on");
         if theme::checkbox(ui, "##on", &mut on) {
             *ask = Some(Ask::Toggle(r.id.clone(), on));
         }
