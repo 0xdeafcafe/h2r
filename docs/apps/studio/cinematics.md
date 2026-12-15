@@ -214,19 +214,42 @@ real end.
 | To the paired game | the game's `cinematic.point.set`, at the end of a drag and after each set |
 
 The viewport draws every point with the way it looks, the shown cutscene's
-path through them and the playhead's camera
-(`crates/apps/studio/src/viewport/cinematics.rs`). The picked point takes
-the move and rotate gizmo. In a multiplayer level, Studio opens the viewport
-on the first authored point with its default lens ([Opening a level](frame.md#opening-a-level)).
+camera path and the playhead's camera
+(`crates/apps/studio/src/viewport/cinematics.rs`):
+
+| Mark | What it is | From |
+|---|---|---|
+| Camera path | a polyline through the points the `camera_set`s visit, in order; a repeat adds nothing, a point the map lacks is left out | `viewport::cinematics::polyline` over `app::cinematics::path` |
+| Playhead camera | a frustum at the playhead's camera: the eye, a near face at 0.15 and a far face at 1.2 world units, at 16:9, and a tick on top for up | `viewport::cinematics::Frustum`, `shot` |
+| Its lens | the script's `camera_set_field_of_view` at the playhead, else the game's default (`play::camera::DEFAULT_FOV`, horizontal degrees across 4:3) | `app::cinematics::lens_at` |
+
+A package cinematic's animation shot is drawn the same way: it compiles to
+sampled points and a `camera_set` each (`app::cinematics::authored::camera_points`).
+A Halo 2 `camera_set_animation(_relative)` shot has no path and no frustum:
+Studio does not sample the camera clip of its jmad.
+
+Who draws them:
+
+| Stage | Drawn by |
+|---|---|
+| The game's picture shows here | the game, as world marks (`viewport::cinematics::world`); Studio keeps the names |
+| No game, or no frame of it yet | Studio, over its own view from the World camera, which flies as over the game's picture (`ui::level_editors` `Stage::Studio`, `viewport::cinematics::overlay`) |
+
+The picked point takes the move and rotate gizmo. In a multiplayer level,
+Studio opens the viewport on the first authored point with its default lens
+([Opening a level](frame.md#opening-a-level)).
 
 ### Scrub and look through
 
 The playhead is Studio's. `app::cinematics::pose_at` gives the camera at a
 tick: the last `camera_set`'s point, or the straight line to it from the one
-before while its ticks run. With **Look through** on, Studio's own game draws
-from that camera through the Game panel's free view
-(`play::camera::Sync::choose`), and from the picked point while one is
-picked, so a drag shows in the game as it happens.
+before while its ticks run. `app::cinematics::lens_at` gives the lens the
+same way: the last `camera_set_field_of_view`'s angle, or the straight line
+to it while its ticks run. Scrubbing moves the frustum and its lens on the
+stage, with or without a game. With **Look through** on, Studio's own game
+draws from that camera through the Game panel's free view
+(`play::camera::Sync::choose`) at the default lens, and from the picked point
+while one is picked, so a drag shows in the game as it happens.
 
 ## Set pieces
 
