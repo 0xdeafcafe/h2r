@@ -291,25 +291,23 @@ fn body(ui: &Ui, w: f32, h: f32, s: &Screen<'_>) -> Option<Act> {
     ui.set_cursor_screen_pos([ox + left, oy + top]);
     let pad = card_pad(compact);
     let mut act = None;
-    // The card's face and inset, popped inside it (last pushed first) so
-    // what it holds, its menus among them, keeps its own.
-    let mut face = Some((
+    // The card's face and inset, pushed in the World's window and popped
+    // there once the card ends (last pushed first): ImGui refuses a style
+    // popped inside a child window it was not pushed in.
+    let (bg, edge, round, inset) = (
         ui.push_style_color(StyleColor::ChildBg, theme::POPUP),
         ui.push_style_color(StyleColor::Border, theme::RULE_STRONG),
         ui.push_style_var(StyleVar::ChildRounding(6.0)),
         ui.push_style_var(StyleVar::WindowPadding(pad)),
-    ));
+    );
     let flags = ChildFlags::BORDERS | ChildFlags::AUTO_RESIZE_Y | ChildFlags::ALWAYS_USE_WINDOW_PADDING;
     ui.child_window(CARD_ID).size([width, 0.0]).child_flags(flags).build(ui, || {
-        if let Some((bg, edge, round, inset)) = face.take() {
-            drop(inset);
-            drop(round);
-            drop(edge);
-            drop(bg);
-        }
         act = card(ui, s, compact, (width - 2.0 * pad[0]).max(1.0));
     });
-    drop(face);
+    drop(inset);
+    drop(round);
+    drop(edge);
+    drop(bg);
     CARD_H.with(|c| c.set(ui.item_rect_size()[1]));
     act
 }
