@@ -609,6 +609,19 @@ Four descriptor slots are typed entries marked `replaces_guest` (`sim_bridge::si
 
 The register-level bodies (`engine::sim_objects::{slot_pose, after_root, bloc}`) stay in `BODIES` for the native walk table the engine's differential drives; `typed_entries` leaves them out of the live install. The differential (`sim_poses_crate/tests.rs`) runs each lifted body against its entry over seeded worlds, every callee a stub (`142a60` runs in the interpreter), and compares the callee log, `eax` where a caller reads it (`al` of the crate), the bytes popped, the watched memory (the argument slots, `f0f50`'s frame, the crate's `+bc`, the composed matrix) and the lifted x87 stack; `each_guest_call_starts_at_retails_esp` holds every call to the `ESP` above.
 
+## Type function imports
+
+Four type levels' function imports (slot `+4c` of their descriptors, `(object: stack 0, name: stack 1, value out: stack 2, active out: stack 3) -> al`, `ret 10`) are typed entries marked `replaces_guest` (`sim_bridge::sim_type_imports_b`, in its `TYPED` row). The import dispatcher `0x108d90` reaches each through the descriptors' slot; the unit import `0xc6b90` also calls `0xff5f0` for the held weapon. Each kernel compares the name signed against the string IDs in the instruction bytes, read from the loaded image, stores the value and "value above zero" for a name it knows and answers `eax` 1, or answers `al` 0 over what retail's `eax` held and stores nothing. The float arithmetic is scalar SSE in retail's operand order (`sim_objects::sse::Sse`).
+
+| Entry | Kernel | Frame retail keeps | Guest callouts left |
+|---|---|---|---|
+| `0xff5f0` weapon | `weapon::import::weapon_import`, over a `Callout` host: a body float, a barrel's float, a trigger's value, the maximum over barrels, triggers and the heat, a magazine's fraction or a digit of its rounds, a body flag, or the multiplayer value; most clamped to `[0, 1]` | the five pushes (`E-4` the definition over the saved `ecx`); the maximum writes the trigger count over the name's slot `E+8` and reads it back | `0x102070` (a trigger's value, `xmm0`), `0x10cf50`, `0x162b10`, `0x162b70` (`xmm0`), each made below `E-14` with retail's `xmm2`, `xmm3` and `xmm4` |
+| `0xfbe70` projectile | `projectile::import::projectile_import`: five names from the body (`+12c` flags, `+158`, `+168`) and definition (`+e0`, `+17c`..`+194`) | `ebx` at `E-4` | none |
+| `0x106d70` device | `device::import::device_import`: seven names from the body, the power group (`[0x4e0328]`) and definition; the three `\|a\| / b` quotients on the `x87` model under the game's control word, each stored over the object's slot `E+4` and read back | `ebx` at `E-4` | none |
+| `0x11bd60` machine and crate | `machine::import::machine_import`: through the body's physics component (`+b4`, `0xa0`-byte records at `[0x51e9b8]`); `ffffff00` with none | `ebx`, `esi` at `E-4`, `E-8` | `0x1d3550` (the component's import), made below `E-8` |
+
+The register-level bodies `engine::sim_objects::functions::{weapon, projectile, device, machine}` stay as the oracle of the engine's own differentials; the body table leaves them out. The differential (`sim_type_imports_b/tests.rs`) runs each lifted body alone against its entry over seeded worlds, every callee a stub on both sides, and compares the callee log, `eax` and the bytes popped, the outs, the pushed words and the argument slots written, and the x87 stack.
+
 ## Projectile tree
 
 Five more callees of the projectile step `0xf8eb0` are typed entries over their own kernels (`sim_bridge::sim_projectile_tree`, one differential per body in `sim_projectile_tree/tests.rs`). Each runs its guest callees through `Rt` (the damage callees' host), in a frame that is retail's where a callee reads it:
