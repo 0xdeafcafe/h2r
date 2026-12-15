@@ -1020,7 +1020,7 @@ mod tests {
     /// An invented font: a blank record every unit maps to, with a glyph
     /// of its own for each `(unit, width, height, alpha over 15)`, in the
     /// font's ascent of 12.
-    fn invented_font(glyphs: &[(u16, u16, u16, u16)]) -> Vec<u8> {
+    pub(super) fn invented_font(glyphs: &[(u16, u16, u16, u16)]) -> Vec<u8> {
         let mut base = vec![0; font::RECORDS_OFFSET + font::RECORD_LEN];
         let mut put = |at: usize, bytes: &[u8]| base[at..at + bytes.len()].copy_from_slice(bytes);
         put(font::HEADER_OFFSET, &font::MAGIC.to_le_bytes());

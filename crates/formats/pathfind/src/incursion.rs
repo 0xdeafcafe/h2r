@@ -20,24 +20,29 @@ pub fn posts(q: &[Quad; 5]) -> [[f32; 3]; 2] {
     ]
 }
 
-pub const LANDING_GUARDS: usize = 3;
-pub const MAX_DEFENDERS: usize = 7;
+pub const LANDING_GUARDS: usize = 4;
+pub const STORES_OFFSETS: [f32; 3] = [-4.5, 5., 0.];
+pub const RAMP_START: usize = LANDING_GUARDS + STORES_OFFSETS.len();
+// Spread the first sentries along the whole approach. Reinforce the gaps.
+const RAMP_DEPTHS: [f32; 6] = [12., 21., 30., 15., 24., 33.];
+pub const MAX_DEFENDERS: usize = RAMP_START + RAMP_DEPTHS.len();
+pub const KIT_SLOTS: usize = 2 * (MAX_DEFENDERS + 1);
 
-/// Fill the landing from the control back toward the crest. The second
-/// group climbs from below the Marine on the same supported flight.
 pub fn defenders([x, y, z]: [f32; 3]) -> [[f32; 3]; MAX_DEFENDERS] {
     std::array::from_fn(|i| {
         if i < LANDING_GUARDS {
             [x - 3. * i as f32, y, z]
+        } else if i < RAMP_START {
+            [x + 2. + STORES_OFFSETS[i - LANDING_GUARDS], y, 4.03]
         } else {
-            let down = 12. + 6. * (i - LANDING_GUARDS) as f32;
+            let down = RAMP_DEPTHS[i - RAMP_START];
             [x - 10. - down, y, z - down * (3.5 / 36.)]
         }
     })
 }
 
 pub fn defender_surface(i: usize) -> usize {
-    if i < LANDING_GUARDS { 3 } else { 2 }
+    if i < LANDING_GUARDS { 3 } else if i < RAMP_START { 4 } else { 2 }
 }
 
 pub const EYE_HEIGHT: f32 = 0.6;
@@ -90,7 +95,7 @@ pub struct Flight {
     pub sectors: [u16; 5],
 }
 
-/// The last quad is a disconnected check directly below dispatch.
+/// The last quad is the disconnected stores aisle below dispatch.
 pub fn quads(index: u8, y: i32) -> Result<[Quad; 5], String> {
     if !(1..=4).contains(&index) || !OFFSETS.contains(&y) {
         return Err("expected Incursion destination 1..4 and y ±23 or ±34".into());
@@ -110,7 +115,7 @@ pub fn quads(index: u8, y: i32) -> Result<[Quad; 5], String> {
         strip(x + 64., x + 68., 4., 4.),
         strip(x + 68., x + 104., 4., 7.5),
         strip(x + 104., x + 117., 7.5, 7.5),
-        strip(x + 116. - 0.6, x + 116. + 0.6, 4.03, 4.03),
+        strip(x + 110.5, x + 122., 4.03, 4.03),
     ])
 }
 
@@ -219,13 +224,16 @@ mod tests {
                 assert_eq!(defender, [crest + 10., y as f32, 7.5]);
                 let control = q[3][1][0] - 1.;
                 let posts = defenders(defender);
-                assert_eq!(posts.map(|p| control - p[0]), [2., 5., 8., 24., 30., 36., 42.]);
+                assert_eq!(posts.map(|p| control - p[0]), [2., 5., 8., 11., 4.5, -5., 0., 24., 33., 42., 27., 36., 45.]);
                 for (i, [x, py, z]) in posts.into_iter().enumerate() {
                     let face = q[defender_surface(i)];
                     let [[a, _, lo], [b, _, hi], ..] = face;
                     assert!(x > a && x < b && py == crew[1]);
                     assert!((z - (lo + (hi - lo) * (x - a) / (b - a))).abs() < 0.001);
                     assert!((x - crew[0]).abs() > 3.);
+                    for &[px, _, pz] in &posts[..i] {
+                        assert!((x - px).hypot(z - pz) >= 3.);
+                    }
                 }
                 let rib = [
                     [-1., 0., 0., -crest - 0.1],

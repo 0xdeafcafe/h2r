@@ -143,14 +143,14 @@ fn the_kept_tags_are_the_vehicles_the_sky_and_the_role_shaders() {
     let kept = t.kept(Kind::Multiplayer).unwrap();
     assert_eq!(kept.len(), mp.keep.len() + mp.roles.len(), "each once");
     let has = |group: &[u8; 4], end: &str| kept.iter().any(|k| k.group == FourCC(*group) && k.path.ends_with(end));
-    assert!(has(b"vehi", "\\ghost"));
     assert!(has(b"vehi", "\\scorpion"));
     let sky = t.sky_for(Kind::Multiplayer).unwrap();
     assert_eq!(sky.group, FourCC(*b"sky "));
     assert!(sky.path.ends_with("\\coagulation"));
     assert!(!kept.contains(&sky), "the active sky is already a build root");
     assert!(t.sky_for(Kind::Campaign).is_none());
-    // The Warthog is placed, so it is a root without being kept.
+    // Both rides are placed, so each is a root without being kept.
+    assert!(mp.items.iter().any(|i| i.tag.ends_with("\\ghost")));
     assert!(mp.items.iter().any(|i| i.tag.ends_with("\\warthog")));
     assert!(!mp.keep.iter().any(|k| mp.items.iter().any(|i| &i.tag == k)), "a placed tag is not kept too");
 

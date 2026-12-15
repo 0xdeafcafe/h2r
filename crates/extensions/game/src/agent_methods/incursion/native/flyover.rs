@@ -1,5 +1,5 @@
 //! One optional unpiloted crossing using the ship flight runtime. The
-//! Director chooses the sign. Only the private host picks a tag and path.
+//! Director chooses a role, variant and sign. Only the host picks a tag and path.
 use super::*;
 use crate::{
     firefight::ship::{self, ShipPut},
@@ -9,6 +9,50 @@ use guest_layout::{DatumHandle, entry::GuestCall, object::DEPLETED, tags::GroupT
 
 const TICKS: u32 = 300;
 const MARGIN: f32 = 12.;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Aircraft {
+    Banshee,
+    Phantom,
+    Pelican,
+}
+
+impl Aircraft {
+    fn ticks(self) -> u32 {
+        match self {
+            Self::Banshee => TICKS,
+            Self::Phantom | Self::Pelican => 420,
+        }
+    }
+
+    fn tag(self) -> &'static str {
+        match self {
+            Self::Banshee => r"objects\vehicles\banshee\banshee",
+            Self::Phantom => r"objects\vehicles\phantom\phantom",
+            Self::Pelican => r"objects\vehicles\pelican\pelican",
+        }
+    }
+}
+
+fn select(
+    role: FlyoverRole,
+    variant: u8,
+    lookup: impl Fn(&str) -> Option<u32>,
+) -> Option<(Aircraft, u32)> {
+    use Aircraft::*;
+    // Fit may have dropped one or both transports. Never put a hostile
+    // aircraft in the sky in response to a request for friendly support.
+    let candidates: &[Aircraft] = match role {
+        FlyoverRole::None => &[],
+        FlyoverRole::Support => &[Pelican],
+        FlyoverRole::Pressure if variant >= 128 => &[Phantom, Banshee],
+        FlyoverRole::Pressure => &[Banshee, Phantom],
+    };
+    candidates
+        .iter()
+        .find_map(|&kind| lookup(kind.tag()).map(|tag| (kind, tag)))
+}
 
 fn route(x: f32, dir: i8, roof: f32) -> Option<[Point; 2]> {
     // Keep both ends inside content/new-map/incursion.yaml's play volume.
@@ -119,6 +163,9 @@ impl Action {
 
 pub(super) struct Pass {
     dir: i8,
+    role: FlyoverRole,
+    variant: u8,
+    aircraft: Option<Aircraft>,
     phase: &'static str,
     tag: u32,
     object: Option<u32>,
@@ -128,9 +175,16 @@ pub(super) struct Pass {
 }
 
 impl Pass {
-    pub(super) fn new(dir: i8) -> Self {
+    pub(super) fn new(dir: i8, role: Option<FlyoverRole>, variant: u8) -> Self {
         Self {
             dir,
+            role: role.unwrap_or(if dir == 0 {
+                FlyoverRole::None
+            } else {
+                FlyoverRole::Pressure
+            }),
+            variant,
+            aircraft: None,
             phase: if dir == 0 { "off" } else { "ready" },
             tag: 0,
             object: None,
@@ -141,7 +195,8 @@ impl Pass {
     }
 
     pub(super) fn view(&self) -> Value {
-        json!({"direction":self.dir,"phase":self.phase,"object":self.object,"error":self.error})
+        json!({"direction":self.dir,"phase":self.phase,"object":self.object,"error":self.error,
+            "role":self.role,"variant":self.variant,"aircraft":self.aircraft})
     }
 
     // Drain every submitted call, including a launch racing Stop. An
@@ -174,7 +229,8 @@ impl Pass {
                     };
                     if let Action::Launch(path) = action {
                         self.phase = "flying";
-                        if let Err(e) = self.flights.begin(object, &path, tick, TICKS) {
+                        let ticks = self.aircraft.expect("selected before launch").ticks();
+                        if let Err(e) = self.flights.begin(object, &path, tick, ticks) {
                             self.error = Some(e.to_string());
                         }
                     }
@@ -196,12 +252,13 @@ impl Pass {
                 Action::Remove(id)
             }
         } else if self.phase == "ready" && !stop {
-            let Some(tag) =
-                sim_bridge::tag_names::datum_of(r"objects\vehicles\banshee\banshee", *b"vehi")
-            else {
+            let Some((aircraft, tag)) = select(self.role, self.variant, |name| {
+                sim_bridge::tag_names::datum_of(name, *b"vehi")
+            }) else {
                 self.phase = "missing_tag";
                 return Ok(true);
             };
+            self.aircraft = Some(aircraft);
             let Some(path) = path(job, self.dir) else {
                 self.phase = "no_clearance";
                 return Ok(true);
@@ -232,6 +289,20 @@ impl Pass {
 mod tests {
     use super::*;
     use guest_layout::{global, testing::FakeGuest, view::fake};
+
+    #[test]
+    fn optional_transports_preserve_the_requested_side() {
+        use Aircraft::*;
+        let all = |_: &str| Some(1);
+        let base = |name: &str| (name == Banshee.tag()).then_some(2);
+        assert_eq!(select(FlyoverRole::None, 255, all), None);
+        assert_eq!(select(FlyoverRole::Support, 0, all), Some((Pelican, 1)));
+        assert_eq!(select(FlyoverRole::Support, 0, base), None);
+        assert_eq!(select(FlyoverRole::Pressure, 127, all), Some((Banshee, 1)));
+        assert_eq!(select(FlyoverRole::Pressure, 128, all), Some((Phantom, 1)));
+        assert_eq!(select(FlyoverRole::Pressure, 128, base), Some((Banshee, 2)));
+        assert!(Phantom.ticks() > Banshee.ticks());
+    }
 
     #[test]
     fn move_and_remove_require_the_same_unoccupied_aircraft() {

@@ -26,7 +26,6 @@ use serde_json::{Value, json};
 use crate::{agent_glue, editor_bots, hud_kit};
 
 mod adviser;
-mod announcer;
 #[cfg(any(feature = "gpu", test))]
 mod headlights;
 mod native;
@@ -58,6 +57,14 @@ impl Zone {
     }
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, serde::Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+enum FlyoverRole {
+    None,
+    Support,
+    Pressure,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Plan {
@@ -81,6 +88,14 @@ struct Plan {
     native: Option<native::Intent>,
     #[serde(default)]
     flyover: i8,
+    #[serde(default)]
+    flyover_role: Option<FlyoverRole>,
+    #[serde(default)]
+    flyover_variant: u8,
+    #[serde(default)]
+    reward_room: bool,
+    #[serde(default)]
+    intel: Option<Point>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -145,8 +160,24 @@ impl Plan {
     }
 
     fn check(&self) -> Result<(), RpcError> {
+        if self.reward_room && self.native.is_none() {
+            return Err(invalid("a reward room requires native crews"));
+        }
+        if let Some(at) = self.intel {
+            let [x, y, _] = self.deck;
+            let stores = [x + 6., y + 3.5 * y.signum(), self.yard[2] + 0.03];
+            if self.native.is_none() || self.sequence != Sequence::Relay || !matches!(distance2(at, stores), d if d <= 0.0001) {
+                return Err(invalid("intel must be at the native relay stores"));
+            }
+        }
         if !(-1..=1).contains(&self.flyover) || (self.flyover != 0 && self.native.is_none()) {
             return Err(invalid("flyover needs native crews and direction -1, 0 or 1"));
+        }
+        if self
+            .flyover_role
+            .is_some_and(|role| (role == FlyoverRole::None) != (self.flyover == 0))
+        {
+            return Err(invalid("flyover role and direction disagree"));
         }
         if let Some(intent) = self.native {
             intent.check(self)?;
@@ -679,15 +710,12 @@ impl Encounter {
         if let Some(alive) = &defenders {
             self.advise(tick, native_started, alive.is_empty(), carrying, secured.is_some());
         }
-        if let Some(id) = announcer::line(&self.plan, native_started, local.is_some(), secured, complete, final_win) {
-            crate::medal_announcer::announce_id(id);
-        }
         #[cfg(feature = "gpu")]
         if self.native.is_some() || self.pilot.is_some() {
             self.music.update(m, local.map(|b| b.at),
                 defenders.as_deref().unwrap_or(&[self.plan.point(self.plan.target)]),
                 !self.objective.secured.is_empty() && defenders.as_ref().is_none_or(Vec::is_empty),
-                complete);
+                complete, local.and_then(|b| Some((b.unit, b.body.shield(m).ok()? + b.body.health(m).ok()?))));
         }
         if let Some(zone) = secured {
             if let (Some(n), true, Some(body)) = (&self.native, complete, local) {

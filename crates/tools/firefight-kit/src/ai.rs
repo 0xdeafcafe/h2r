@@ -142,7 +142,7 @@ pub(crate) fn prepare<R: Read + Seek>(
     let base_zones: Vec<usize> = (drops.len()..drops.len() + bases.len()).collect();
     let mut zones = drops;
     zones.extend(bases);
-    // Incursion orders use the same ordinal scheme, one per flight.
+    // Incursion uses two hunt orders and one hold order per flight.
     let orders = if body.incursion {
         if park.is_none() || probe || !zones.is_empty() {
             return Err("Incursion requires parked slots and no static arena".into());
@@ -309,7 +309,13 @@ fn squads(
     if zones.is_empty() && park.is_none() {
         return Err("no drop zones for the Firefight squads".into());
     }
-    let slots = if probe { 1 } else { SQUAD_SLOTS };
+    let slots = if probe {
+        1
+    } else if incursion {
+        pathfind::incursion::KIT_SLOTS
+    } else {
+        SQUAD_SLOTS
+    };
     let mut squads = Vec::with_capacity(slots);
     let start = |position: [f32; 3], reference_frame: i16, yaw: f32| StartingLocation {
         name: 0,

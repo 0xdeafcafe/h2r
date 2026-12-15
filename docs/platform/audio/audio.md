@@ -500,15 +500,9 @@ The build renders two synthetic voice clips from
 corresponding generated clip. Studio's Sound tool can measure the
 embedded clips as `announcer/firefight` and `announcer/siege`.
 
-Incursion calls `attack` when the roster activates with a living player.
-Sweep uses `wave-complete`, delivery and extraction use `round-complete`,
-and the final objective uses `set-complete`. A Recover pickup has a HUD
-prompt only.
-
-Traversal and the bot pilot use `site-captured`. The last
-capture waits for the overshield grant. Status reads and failed placements
-produce no cue
-(`crates/extensions/game/src/agent_methods/incursion/announcer.rs`).
+Incursion uses HUD guidance and a continuous score for its objectives.
+The Director does not enqueue multiplayer medal announcements for
+encounter transitions. See `game-core/src/sound_feed/incursion.rs`.
 
 - **Taking turns with the game.** Our clips have no sound tag, so they
   cannot be lines in the game's queue. A clip of ours starts only when the

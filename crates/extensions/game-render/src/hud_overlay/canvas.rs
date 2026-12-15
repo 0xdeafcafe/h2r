@@ -38,20 +38,7 @@ impl Canvas<'_> {
         let width = laid.width as f32 * scale;
         let x = if right { x - width } else { x };
         let y = y + (height - line as f32 * scale) / 2.;
-        let glyphs: Vec<_> = laid
-            .glyphs
-            .iter()
-            .filter(|g| g.width != 0 && g.height != 0)
-            .map(|g| OverlayGlyph {
-                index: g.index,
-                rect: [
-                    x + g.x as f32 * scale,
-                    y + g.y as f32 * scale,
-                    x + (g.x + i64::from(g.width)) as f32 * scale,
-                    y + (g.y + i64::from(g.height)) as f32 * scale,
-                ],
-            })
-            .collect();
+        let glyphs = glyphs(&laid, [x, y], scale);
         if !glyphs.is_empty() {
             let _ = self.overlay.push_text_run(
                 OverlayMaterial::text(FONT as u16),
@@ -63,6 +50,23 @@ impl Canvas<'_> {
         width
     }
 }
+
+pub(super) fn glyphs(laid: &font::Layout, [x, y]: [f32; 2], scale: f32) -> Vec<OverlayGlyph> {
+    laid.glyphs
+        .iter()
+        .filter(|g| g.width != 0 && g.height != 0)
+        .map(|g| OverlayGlyph {
+            index: g.index,
+            rect: [
+                x + g.x as f32 * scale,
+                y + g.y as f32 * scale,
+                x + (g.x + i64::from(g.width)) as f32 * scale,
+                y + (g.y + i64::from(g.height)) as f32 * scale,
+            ],
+        })
+        .collect()
+}
+
 pub(super) fn submit(picture: Arc<Overlay>, fonts: &Fonts, output: (u32, u32), name: &str) {
     let assets = super::SLOT
         .lock()

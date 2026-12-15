@@ -88,7 +88,7 @@ the destination and its signed lateral offset, for example
 | On a hit | `crates/engine/sim-collision/src/live_floor.rs` checks the collision snapshot, winning source, plane, footprint and height. Only the supported crossing paint and control plate can supply shallow detail. |
 
 The host binds a walk only on a successful swap. A failed check leaves
-the previous region intact. Removing a portal web updates the commit
+the previous region intact. Removing one portal web or cache shutter updates the commit
 nonce and rechecks the surviving walk under its original generation.
 
 A new checked destination rechecks earlier strips. Other region changes,
@@ -106,8 +106,8 @@ The campaign starter supplies one zone for each of the 16 possible
 flights. `crates/tools/firefight-kit/src/ai/flights.rs` generates these
 zones against the full sector table and verifies them after packing.
 The Marine's hold order covers two positions on the ascending ramp.
-The defenders' hunt order covers four positions on the landing. The
-disconnected downstairs witness belongs to neither area.
+The landing hunt order covers four positions. A separate hunt order covers three positions on the
+disconnected stores floor below.
 
 Once all actors settle, the host rechecks the publication and ownership
 and sends `AI_SET_ORDERS` to each living squad still on foot. It leaves

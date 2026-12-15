@@ -31,7 +31,7 @@ fn campaign_key(base_key: &str, tree: &Path) -> Result<String> {
     use tags::repo::{TagKey, TagRepo};
     let repo = TagRepo::for_map(tree, open::CAMPAIGN_DONOR)?;
     let mut hash = Sha256::new();
-    hash.update(b"incursion-campaign-flights-v2");
+    hash.update(b"incursion-campaign-traffic-v3");
     hash.update(base_key.as_bytes());
     hash.update(open::CAMPAIGN_DONOR.as_bytes());
     hash.update(Sha256::digest(std::fs::read(
@@ -120,7 +120,7 @@ pub(crate) fn prepare(data: &Path, kit_data: &Path) -> Result<()> {
         && open::validate_campaign(&bytes, INCURSION).is_ok()
     {
         eprintln!(
-            "play: verified cached Incursion Open kit {} (16 slots, 8 starts each, campaign Marine, Elite and Grunt, ramp zones and orders, input {input})",
+            "play: verified cached Incursion Open kit {} (28 slots, 8 starts each, campaign Marine, Elite and Grunt, ramp and stores orders, input {input})",
             output.display()
         );
         return Ok(());
@@ -148,7 +148,7 @@ pub(crate) fn prepare(data: &Path, kit_data: &Path) -> Result<()> {
     write_atomic(&stamp, receipt(&input, &saved).as_bytes())
         .with_context(|| format!("saving {}", stamp.display()))?;
     eprintln!(
-        "play: built and verified Incursion Open kit {} (16 slots, 8 starts each, campaign Marine, Elite and Grunt, ramp zones and orders, input {input})",
+        "play: built and verified Incursion Open kit {} (28 slots, 8 starts each, campaign Marine, Elite and Grunt, ramp and stores orders, input {input})",
         output.display()
     );
     Ok(())

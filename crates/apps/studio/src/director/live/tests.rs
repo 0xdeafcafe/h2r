@@ -623,7 +623,7 @@ impl GameLink for Game {
                             assert_eq!(self.stops.len(), self.starts.len());
                             assert_eq!(self.webs, 3 * index as usize);
                             assert_eq!(params["traversal"], true);
-                            assert!((1..=7).contains(&params["squad_size"].as_u64().unwrap()));
+                            assert!((1..=13).contains(&params["squad_size"].as_u64().unwrap()));
                             assert_eq!(params["arrivals"], json!([]));
                         }
                         self.starts.push(params.clone());
@@ -670,7 +670,7 @@ impl GameLink for Game {
                     {
                         return Ok(self.retirement(index, &plan["native"]["commit"]));
                     }
-                    let slot = 8 * ((index - 1) % 2);
+                    let slot = 14 * ((index - 1) % 2);
                     let salt = index << 16;
                     let defenders = plan["squad_size"].as_u64().unwrap();
                     let mut actors = json!([
@@ -682,7 +682,7 @@ impl GameLink for Game {
                         serde_json::from_value(plan["native"]["deck"].clone()).unwrap();
                     let posts = pathfind::incursion::defenders(landing);
                     for j in 0..defenders {
-                        let class_row = if j == 0 || j == 3 { 2 } else { 3 };
+                        let class_row = if matches!(j, 0 | 4 | 7) { 2 } else { 3 };
                         actors.as_array_mut().unwrap().push(json!({
                             "role":"defender","slot":slot+1+j,"squad":slot+8+j,"team":1,
                             "opposed_to_player":true,"class_row":class_row,"character":class_row+1,
@@ -704,7 +704,8 @@ impl GameLink for Game {
                         actors.as_array_mut().unwrap().pop();
                         alive -= 1;
                     } else if self.fault == Fault::NativeExtraWrongFloor {
-                        placement[2]["position"][2] = json!(4.03);
+                        // A stores guard at dispatch XY must settle downstairs.
+                        placement[7]["position"][2] = json!(7.5);
                     } else if self.fault == Fault::NativeWrongFloor {
                         placement[1]["position"][2] = json!(4.03);
                     } else if self.fault == Fault::NativeEmptyActors {
@@ -811,7 +812,7 @@ fn verified_native_losses_keep_the_same_roster_through_handover() {
     let (game, rows, result) = trial_source(false, Fault::NativeDeath, true, Some(42));
     result.unwrap();
     assert_eq!(game.stops, [1, 2]);
-    assert!((5..=6).contains(&game.starts[1]["squad_size"].as_u64().unwrap()));
+    assert!(matches!(game.starts[1]["squad_size"].as_u64(), Some(10 | 12)));
     assert!(rows.iter().any(|row| {
         let encounter = &row["obs"]["encounter"];
         encounter["index"] == 1
@@ -896,8 +897,8 @@ fn native_crossings_size_defenders_and_require_every_identity_before_completion(
             let native = &start["native"];
             // On foot, driving, on foot after clearing dispatch with the
             // ally alive, then driving past surviving defenders.
-            let defenders = [5usize, 6, 6, 6][i]
-                + usize::from(reveal["plan"]["design"]["scale"] == "wide");
+            let defenders = 10usize + usize::from(reveal["pacing"] == "pressure")
+                + 2 * usize::from(reveal["plan"]["design"]["scale"] == "wide");
             assert_eq!(start["squad_size"], defenders);
             assert_eq!(reveal["plan"]["squad_size"], defenders);
             assert_eq!(start["index"], index);
@@ -923,14 +924,14 @@ fn native_crossings_size_defenders_and_require_every_identity_before_completion(
             assert_eq!(actors.as_array().unwrap().len(), 1 + defenders);
             for j in 0..=defenders {
                 assert_eq!(actors[j]["role"], if j == 0 { "crew" } else { "defender" });
-                assert_eq!(actors[j]["slot"], (i % 2) * 8 + j);
-                assert_eq!(actors[j]["class_row"], [1, 2, 3, 3, 2, 3, 3, 3][j]);
+                assert_eq!(actors[j]["slot"], (i % 2) * 14 + j);
+                assert_eq!(actors[j]["class_row"], [1, 2, 3, 3, 3, 2, 3, 3, 2, 3, 3, 3, 3, 3][j]);
                 assert_eq!(actors[j]["opposed_to_player"], j != 0);
                 assert_eq!(actors[j]["alive"], true);
                 if j > 0 {
                     let control = start["deck"][0].as_f64().unwrap();
                     let post = actors[j]["position"][0].as_f64().unwrap();
-                    assert_eq!(control - post, [2., 5., 8., 24., 30., 36., 42.][j - 1]);
+                    assert_eq!(control - post, [2., 5., 8., 11., 4.5, -5., 0., 24., 33., 42., 27., 36., 45.][j - 1]);
                 }
             }
             assert_ne!(actors[0]["actor"], actors[1]["actor"]);
@@ -991,7 +992,7 @@ fn native_handover_uses_last_web_commit_and_retires_each_original_nonce() {
     for (i, p) in game.starts.iter().enumerate() {
         assert_eq!(p["native"]["commit"], 23 + i * 10);
         assert_eq!(p["native"]["generation"], 20 + i * 10);
-        assert!((5..=6).contains(&p["squad_size"].as_u64().unwrap()));
+        assert!(matches!(p["squad_size"].as_u64(), Some(10 | 12)));
         assert_eq!(p["arrivals"], json!([]));
     }
     let (game, _, result) = trial_source(false, Fault::MissingWebCommit, true, Some(42));

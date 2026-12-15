@@ -10,7 +10,7 @@ fn only_incursion_slots_disable_random_major_upgrades() {
     let park = Some([0.0; 3]);
     for (incursion, expected) in [(true, 3), (false, 0)] {
         let bank = squads(&[], 0, false, &[], park, incursion).unwrap();
-        assert_eq!(bank.len(), SQUAD_SLOTS);
+        assert_eq!(bank.len(), if incursion { 28 } else { SQUAD_SLOTS });
         assert!(bank.iter().all(|slot| slot.major_upgrade == expected));
     }
 }
