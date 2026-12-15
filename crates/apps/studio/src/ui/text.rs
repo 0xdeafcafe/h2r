@@ -287,6 +287,13 @@ fn revert_off(drafted: bool) -> Option<&'static str> {
     (!drafted).then_some("No draft: the field shows what the game shows")
 }
 
+/// The params a row's **Save** (`strings.set`, with `text` added) and
+/// **Remove package text** (`strings.reset`) send: the row's key, and the
+/// map its listing read, which the API refuses once another map is open.
+pub(crate) fn row_params(id: &str, language: Language, package: &str, listed: Option<&str>) -> Value {
+    json!({"id": id, "language": language.code(), "package": package, "map": listed})
+}
+
 /// Why **Use game text** is off, if it is.
 fn reset_off(overridden: bool, stale: Option<&'static str>) -> Option<&'static str> {
     if !overridden { Some("The package holds no text for it: the game's own shows") } else { stale }
@@ -1372,7 +1379,7 @@ impl TextUi {
                 controls::note(ui, tag, Some(theme::TEXT));
             }
         }
-        let params = json!({"id": e.id, "language": e.language.code(), "package": self.package, "map": self.listed});
+        let params = row_params(&e.id, e.language, &self.package, self.listed.as_deref());
         let mut call = match clicked {
             Some(0) => {
                 let mut p = params.clone();
@@ -1471,6 +1478,73 @@ fn icon_grid(ui: &Ui, sheet: Option<Sheet<'_>>, why: Option<&str>) -> Option<u16
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rows_save_and_remove_carry_the_listed_map_and_change_that_row_alone() {
+        use ::workspace::strings::{self as overrides, Override};
+        use content::package::{Kind, Maps};
+        use studio_proto::code;
+        use tags::localization::StringId;
+
+        use crate::app::package_doc as doc;
+        use crate::app::patch_store::SCRATCH;
+
+        let data = std::env::temp_dir().join(format!("h2s-text-row-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        std::fs::create_dir_all(&data).unwrap();
+        let mut app = App::new();
+        app.set_data_root(data.clone());
+        app.set_loaded_map("tiny");
+        let file = overrides::file_for("tiny");
+        let line = |id: u32, language: Language, text: &str| Override { id: StringId(id), language, text: text.into() };
+        let saved = || {
+            let text = doc::item_file(&data, SCRATCH, Kind::Strings, &file).unwrap().unwrap();
+            overrides::parse(&text).unwrap().into_iter().map(|o| (o.id.0, o.language, o.text)).collect::<Vec<_>>()
+        };
+        doc::new(&data, SCRATCH, "Scratch").unwrap();
+        let three = [
+            line(0x0800_0001, Language::English, "Hi"),
+            line(0x0800_0001, Language::German, "Hallo"),
+            line(0x0800_0002, Language::English, "Bye"),
+        ];
+        let text = overrides::write(&three).unwrap();
+        doc::put_item_file(&data, SCRATCH, Kind::Strings, &file, Maps::Names(vec!["tiny".into()]), &text).unwrap();
+        let before = saved();
+        let mut api = Api::new();
+        // A row listed while another map was open: both actions are refused
+        // for the stale listing, and nothing changes.
+        let stale = row_params("0x08000001", Language::English, SCRATCH, Some("beta"));
+        let got = api.call(&mut app, method::STRINGS_RESET, stale.clone()).unwrap_err();
+        assert_eq!(got.code, code::REFUSED, "{}", got.message);
+        let mut set = stale;
+        set["text"] = json!("Hey");
+        let got = api.call(&mut app, method::STRINGS_SET, set).unwrap_err();
+        assert_eq!(got.code, code::REFUSED, "{}", got.message);
+        assert!(got.message.contains("beta"), "{}", got.message);
+        assert_eq!(saved(), before);
+        // The open map's listing: the map param is the method's own, and
+        // Remove takes the chosen row's line alone.
+        let here = row_params("0x08000001", Language::English, SCRATCH, Some("tiny"));
+        let mut set = here.clone();
+        set["text"] = json!("Hey");
+        if let Err(got) = api.call(&mut app, method::STRINGS_SET, set) {
+            // No map is read here, so the key look-up fails; the params passed.
+            assert_ne!(got.code, code::INVALID_PARAMS, "{}", got.message);
+            assert!(!got.message.contains("beta"), "{}", got.message);
+        }
+        let done = api.call(&mut app, method::STRINGS_RESET, here).unwrap();
+        assert_eq!(done["removed"], true);
+        assert_eq!(done["map"], "tiny");
+        assert_eq!(
+            saved(),
+            [(0x0800_0001, Language::German, "Hallo".to_owned()), (0x0800_0002, Language::English, "Bye".to_owned())]
+        );
+        // A listing with no map named writes the open one.
+        let unnamed = row_params("0x08000002", Language::English, SCRATCH, None);
+        assert_eq!(api.call(&mut app, method::STRINGS_RESET, unnamed).unwrap()["removed"], true);
+        assert_eq!(saved(), [(0x0800_0001, Language::German, "Hallo".to_owned())]);
+        let _ = std::fs::remove_dir_all(&data);
+    }
 
     #[test]
     fn the_banner_states_the_full_count_and_where_the_edits_are() {

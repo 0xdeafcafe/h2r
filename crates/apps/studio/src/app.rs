@@ -1418,6 +1418,12 @@ impl App {
     pub fn loaded_map(&self) -> Option<&str> {
         self.loaded.as_deref()
     }
+    /// Name the loaded map without reading one, for tests of the calls
+    /// keyed on it.
+    #[cfg(test)]
+    pub(crate) fn set_loaded_map(&mut self, map: &str) {
+        self.loaded = Some(map.to_owned());
+    }
     pub fn saved_path(&self) -> Option<&Path> {
         self.saved_path.as_deref()
     }
