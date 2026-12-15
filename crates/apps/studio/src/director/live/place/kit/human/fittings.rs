@@ -1,9 +1,7 @@
 //! Group the visible and solid parts of each fitting by location. A desk or
 //! loading island occupies one or two game instances.
 
-use super::{
-    BLUE, CONCRETE, Kind, Kit, Layout, METAL, PLATE, Part, STEEL, TRIM, WHITE, site, slab, wall,
-};
+use super::{CONCRETE, Kind, Kit, Layout, METAL, PLATE, Part, STEEL, TRIM, site, slab, wall};
 use crate::director::live::place::Approach;
 
 pub(super) fn assembly<const N: usize>(
@@ -15,6 +13,11 @@ pub(super) fn assembly<const N: usize>(
     for (material, parts) in groups {
         kit.add(name, material, parts)?;
     }
+    pack(kit, name, first);
+    Ok(())
+}
+
+pub(super) fn pack(kit: &mut Kit, name: &str, first: usize) {
     let mut parts = kit
         .items
         .drain(first..)
@@ -27,81 +30,172 @@ pub(super) fn assembly<const N: usize>(
             hulls: parts.by_ref().take(site::MAX_HULLS).collect(),
         });
     }
+}
+
+// A pitched sheet with two raised hoops. Keep the edges of the hoops
+// proud of the eaves as well as the roof. Pack with the supporting frame.
+pub(super) fn awning(kit: &mut Kit, [x, y, roof]: [f32; 3], [width, depth]: [f32; 2]) {
+    for (offset, half, rise, mat) in [
+        (0., depth, 0., STEEL),
+        (0.95 - depth, 0.22, 0.16, TRIM),
+        (depth - 0.95, 0.22, 0.16, TRIM),
+    ] {
+        let eave = width + rise * 0.5;
+        let ridge = width - 2.05;
+        kit.longitudinal(
+            "awning",
+            mat,
+            [y + offset - half, y + offset + half],
+            &[
+                [x - eave, roof + rise],
+                [x + eave, roof + rise],
+                [x + eave, roof + 0.27 + rise],
+                [x + ridge, roof + 1.43 + rise],
+                [x - ridge, roof + 1.43 + rise],
+                [x - eave, roof + 0.27 + rise],
+            ],
+        );
+    }
+}
+
+// Folded roof over the command trailer. The yard side carries two
+// independently hung shutters and a bolted repair over the centre post.
+pub(super) fn cab(
+    kit: &mut Kit,
+    x: f32,
+    y: f32,
+    depth: f32,
+    s: f32,
+    roof: f32,
+) -> Result<(), String> {
+    let first = kit.items.len();
+    let front = y - s * depth * 0.5;
+    let span = |v: f32, half: f32| {
+        let centre = front - s * v;
+        [centre - half, centre + half]
+    };
+    kit.longitudinal(
+        "shell",
+        STEEL,
+        span(0.33 - depth * 0.5, depth * 0.5 + 0.94),
+        &[
+            [x - 6.95, roof - 1.22],
+            [x + 6.95, roof - 1.22],
+            [x + 6.95, roof - 0.8],
+            [x + 5.55, roof],
+            [x - 5.55, roof],
+            [x - 6.95, roof - 0.8],
+        ],
+    );
+    for (dx, lip, drop) in [(-3., 1.37, 1.12), (3., 1.01, 1.26)] {
+        let u = x + dx;
+        kit.longitudinal(
+            "shutter",
+            TRIM,
+            span(lip * 0.5 - 0.04, lip * 0.5),
+            &[
+                [u - 2.37, drop + 0.35],
+                [u - 1.89, drop],
+                [u + 1.89, drop],
+                [u + 2.37, drop + 0.35],
+                [u + 2.37, 2.26],
+                [u - 2.37, 2.26],
+            ],
+        );
+        kit.add(
+            "hinge",
+            METAL,
+            vec![slab([u, front - s * (lip - 0.22)], [3.7, 0.64], 2.13, 0.27)],
+        )?;
+    }
+    // Clip one corner of the patch. The four hex heads project from
+    // the plate, with their backs buried just inside its face.
+    kit.longitudinal(
+        "patch",
+        TRIM,
+        span(0.18, 0.23),
+        &[
+            [x - 0.74, 0.25],
+            [x + 0.75, 0.25],
+            [x + 0.75, 1.94],
+            [x + 0.32, 2.42],
+            [x - 0.74, 2.42],
+        ],
+    );
+    for u in [x - 0.48, x + 0.48] {
+        for z in [0.55, 1.81] {
+            kit.longitudinal(
+                "bolt",
+                METAL,
+                span(0.46, 0.09),
+                &[
+                    [u - 0.14, z],
+                    [u - 0.07, z - 0.12],
+                    [u + 0.07, z - 0.12],
+                    [u + 0.14, z],
+                    [u + 0.07, z + 0.12],
+                    [u - 0.07, z + 0.12],
+                ],
+            );
+        }
+    }
+    pack(kit, "watch_frame", first);
     Ok(())
 }
 
+// The radio set and its open transit case sit against the back wall.
+// Leave the front of the bench free for the operator and the through aisle.
 pub(super) fn station(kit: &mut Kit, x: f32, y: f32, s: f32, height: f32) -> Result<(), String> {
-    // The narrow central gap between the screens lines up with the desk
-    // support and the overhead fluorescent. A contrasting kick plate and
-    // two exposed equipment feet break up the silhouette at eye height.
-    let u = x + 1.;
-    let at = |dx: f32, v: f32| [u + dx, y + s * v];
-    let mut housings = Vec::new();
-    let mut lamps = vec![slab(at(0., 2.33), [2.8, 0.56], 1.67, 0.11)];
-    let mut displays = Vec::new();
-    let mut brackets = Vec::new();
-    for side in [-1., 1.] {
-        housings.push(slab(at(side * 1.13, 2.46), [0.61, 1.08], 0.36, 0.36));
-        housings.push(slab(at(side * 0.69, 2.78), [1.32, 0.57], 1.19, 0.73));
-        displays.push(slab(at(side * 0.69, 2.68), [1.1, 0.55], 1.11, 0.53));
-        brackets.push(slab(at(side * 0.69, 1.96), [0.94, 0.61], 0.52, 0.06));
-        displays.push(slab(at(side * 0.69, 1.96), [0.76, 0.5], 0.54, 0.06));
-        brackets.push(wall(
-            at(side * 1.55, 2.08),
-            at(side * 1.55, 3.14),
-            1.7,
-            0.18,
-        ));
+    let at = |dx: f32, v: f32| [x + 1. + dx, y + s * v];
+    let mut hardware = vec![
+        slab(at(0., 2.37), [3.4, 1.46], 0.46, 0.1),
+        slab(at(-0.56, 2.37), [1.47, 0.66], 1.12, 0.51),
+        slab(at(1.05, 2.46), [0.83, 1.1], 0.86, 0.12),
+    ];
+    for dx in [-1.23, 1.23] {
+        hardware.push(slab(at(dx, 2.4), [0.5, 1.23], 0.36, 0.36));
     }
-    // One bank of left-aligned readouts and one centred stepped
-    // silhouette. Recess the backs of the bars into the blue screens.
-    for (i, length) in [0.56, 0.78, 0.94].into_iter().enumerate() {
-        let offset = 0.12 * i as f32;
-        lamps.push(slab(
-            at(-1.16 + length * 0.5, 2.63),
-            [length, 0.5],
-            0.74 + offset,
-            0.055,
-        ));
-        lamps.push(slab(at(0.69, 2.63), [length, 0.5], 0.98 - offset, 0.075));
-    }
+    // A pair of chunky switch guards on the recessed face, with a folded
+    // lid and two different sized cases in place of luminous displays.
     assembly(
         kit,
         "console",
         [
-            (STEEL, housings),
-            (BLUE, displays),
-            (WHITE, lamps),
-            (PLATE, brackets),
-            (CONCRETE, vec![slab(at(0., 2.37), [3.4, 1.46], 0.46, 0.1)]),
             (
-                METAL,
+                STEEL,
                 vec![
-                    slab(at(0., 2.65), [3.3, 1.04], 1.81, 0.14),
-                    slab(at(0., 2.96), [0.7, 0.5], 0.36, 0.36),
-                    slab(at(0., 2.86), [3.3, 0.6], 1.49, 0.19),
+                    slab(at(-0.56, 2.55), [1.85, 1.13], 1.28, 0.82),
+                    slab(at(1.05, 2.44), [0.98, 1.21], 0.8, 0.34),
+                    slab(at(1.05, 2.95), [1., 0.52], 1.49, 0.63),
+                ],
+            ),
+            (METAL, hardware),
+            (
+                TRIM,
+                vec![
+                    slab(at(-0.56, 2.45), [1.98, 1.33], 1.39, 0.11),
+                    slab(at(-1., 2.14), [0.51, 0.5], 0.95, 0.21),
+                    slab(at(-0.15, 2.14), [0.51, 0.5], 0.95, 0.21),
                 ],
             ),
         ],
     )?;
-    // A vented service rack returns from the right of the desk, on
-    // the same wall as the radio antenna outside the station.
+    // A strapped accumulator with projecting cooling fins.
     let mut vents = Vec::new();
-    for h in [0.45, 0.71, 0.97, 1.23] {
+    for h in [0.52, 0.81, 1.1] {
         vents.push(slab(at(3., 1.94), [1.48, 0.52], h, 0.14));
     }
     assembly(
         kit,
         "rack",
         [
-            (STEEL, vec![slab(at(3., 2.52), [1.86, 1.23], 1.84, 1.84)]),
+            (STEEL, vec![slab(at(3., 2.52), [1.86, 1.23], 1.63, 1.63)]),
             (METAL, vents),
-            (BLUE, vec![slab(at(3., 2.08), [1.48, 0.56], 1.72, 0.32)]),
-            (WHITE, vec![slab(at(2.82, 2.), [0.84, 0.52], 1.61, 0.09)]),
+            (TRIM, vec![slab(at(3., 2.52), [2.01, 1.4], 1.8, 0.17)]),
         ],
     )?;
 
-    // Deeper collar, recessed door lights and projecting canopy. The
+    // Reinforced jambs with replaceable steel wear plates. The
     // outer cheeks stop well short of the sightlines through the windows.
     let mut jaws = Vec::new();
     let mut feet = Vec::new();
@@ -118,7 +212,7 @@ pub(super) fn station(kit: &mut Kit, x: f32, y: f32, s: f32, height: f32) -> Res
     assembly(
         kit,
         "bulkhead",
-        [(METAL, jaws), (CONCRETE, feet), (WHITE, markers)],
+        [(STEEL, jaws), (TRIM, feet), (METAL, markers)],
     )
 }
 
@@ -161,7 +255,7 @@ impl Layout {
                     ],
                 ),
                 (
-                    WHITE,
+                    METAL,
                     vec![
                         slab([65.4, y], [0.5, 1.12], 2.69, 0.67),
                         slab([63., y - s * 1.41], [4.8, 0.6], 3.55, 0.14),
@@ -186,7 +280,7 @@ impl Layout {
         // gap above the pallets frames the station beyond the canopy.
         let mut posts = Vec::new();
         let mut footings = Vec::new();
-        let mut lights = Vec::new();
+        let mut braces = Vec::new();
         for u in [87.5, 98.5] {
             for edge in [-2.65, 2.65] {
                 let q = y + edge;
@@ -194,7 +288,7 @@ impl Layout {
                 footings.push(slab([u, q], [1.36, 1.27], 0.71, 0.83));
             }
             posts.push(slab([u, y], [1.1, 7.8], 5.27, 0.42));
-            lights.push(slab([u, y], [0.65, 3.85], 4.85, 0.15));
+            braces.push(slab([u, y], [0.65, 5.85], 4.85, 0.29));
         }
         let mut roof = vec![
             slab([93., y + 2.65], [13., 0.75], 5.78, 0.51),
@@ -216,7 +310,7 @@ impl Layout {
                 (CONCRETE, footings),
                 (METAL, posts),
                 (STEEL, roof),
-                (WHITE, lights),
+                (TRIM, braces),
             ],
         )?;
         assembly(
@@ -255,7 +349,7 @@ impl Layout {
     fn exit_frame(&self, kit: &mut Kit) -> Result<(), String> {
         let mut towers = Vec::new();
         let mut feet = Vec::new();
-        let mut lamps = Vec::new();
+        let mut collars = Vec::new();
         for s in [-1., 1.] {
             let y = 7.7 * s;
             feet.push(slab([140., y], [6.6, 2.9], 0.6, 0.94));
@@ -263,17 +357,17 @@ impl Layout {
             towers.push(wall([139., y], [141., y], 7.2, 1.3));
             towers.push(slab([140., y], [3.3, 2.], 7.7, 0.5));
             towers.push(slab([140., y - s * 0.72], [2.77, 2.12], 6.6, 0.75));
-            lamps.push(slab([139.1, y], [0.5, 1.05], 4.45, 1.45));
-            lamps.push(slab([140., y - s * 1.34], [2.4, 0.65], 5.85, 0.16));
+            collars.push(slab([140., y], [2.35, 1.55], 3.15, 0.47));
+            collars.push(slab([140., y - s * 1.34], [2.4, 0.65], 5.85, 0.29));
         }
         if self.design.kind != Kind::Shore {
             towers.push(slab([140., 0.], [2.2, 17.], 8.2, 0.5));
-            lamps.push(slab([140., 0.], [0.6, 6.], 7.7, 0.14));
+            collars.push(slab([140., 0.], [2.45, 3.7], 8.43, 0.93));
         }
         assembly(
             kit,
             "departure",
-            [(CONCRETE, feet), (TRIM, towers), (WHITE, lamps)],
+            [(CONCRETE, feet), (STEEL, towers), (METAL, collars)],
         )
     }
 }
