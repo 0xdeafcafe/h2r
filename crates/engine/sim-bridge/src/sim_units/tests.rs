@@ -22,6 +22,7 @@ use runtime::guest::{Guest, Permissions};
 use std::sync::{Arc, Mutex};
 
 mod after_root_diff;
+mod anim_leaves_diff;
 mod kernels_diff;
 
 const RAM: u32 = 8 << 20;
