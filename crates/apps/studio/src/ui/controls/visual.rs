@@ -25,11 +25,49 @@ pub(crate) struct EmptyAction<'a> {
 /// No invisible hit target covers the button.
 pub(crate) fn empty_view(
     ui: &Ui,
+    size: [f32; 2],
+    glyph: &str,
+    title: &str,
+    hint: &str,
+    action: Option<EmptyAction<'_>>,
+) -> bool {
+    empty_view_in(ui, size, glyph, title, hint, action, false)
+}
+
+thread_local! {
+    /// The last [`empty_card`] drawn, by frame: what marks drawn under it
+    /// keep their labels clear of ([`card_keep_out`]).
+    static CARD: std::cell::Cell<Option<(usize, [f32; 4])>> = const { std::cell::Cell::new(None) };
+}
+
+/// Where an [`empty_card`] stood this frame or the last (`[x0, y0, x1,
+/// y1]`): labels drawn under it are left out there, not half hidden.
+pub(crate) fn card_keep_out(ui: &Ui) -> Option<[f32; 4]> {
+    CARD.with(|c| c.get()).filter(|(f, _)| ui.frame_count().saturating_sub(*f) <= 1).map(|(_, r)| r)
+}
+
+/// [`empty_view`] on a solid card of its own: over a picture or marks
+/// that would show through its text (the World and the cinematic stage
+/// with no live view).
+pub(crate) fn empty_card(
+    ui: &Ui,
+    size: [f32; 2],
+    glyph: &str,
+    title: &str,
+    hint: &str,
+    action: Option<EmptyAction<'_>>,
+) -> bool {
+    empty_view_in(ui, size, glyph, title, hint, action, true)
+}
+
+fn empty_view_in(
+    ui: &Ui,
     [w, h]: [f32; 2],
     glyph: &str,
     title: &str,
     hint: &str,
     action: Option<EmptyAction<'_>>,
+    card: bool,
 ) -> bool {
     let [x, y] = ui.cursor_screen_pos();
     let cx = x + w * 0.5;
@@ -66,7 +104,22 @@ pub(crate) fn empty_view(
     let icon_h = if !glyph.is_empty() && room >= text_h + 42.0 { 42.0 } else { 0.0 };
     let total = icon_h + text_h + if text_h > 0.0 { gap } else { 0.0 } + button;
     let mut top = y + ((h - total) * 0.5).round();
-    let draw = |s: &str, at: f32, colour: [f32; 4]| {
+    if card && total > 0.0 {
+        // As wide as its widest line, title, hint row or button.
+        let title_w = {
+            let _title = ui.push_font_with_size(None, heading);
+            ui.calc_text_size(theme::fit(ui, title, width))[0]
+        };
+        let button_w = action.as_ref().map_or(0.0, |c| theme::action_width(ui, c.label, theme::ButtonKind::Primary));
+        let used = rows.iter().map(|r| ui.calc_text_size(r)[0]).fold(title_w.max(button_w), f32::max).max(icon_h);
+        let (pad_x, pad_y) = (20.0, 16.0);
+        let a = [(cx - used * 0.5 - pad_x).max(x).round(), (top - pad_y).max(y).round()];
+        let b = [(cx + used * 0.5 + pad_x).min(x + w).round(), (top + total + pad_y).min(y + h).round()];
+        theme::paint().add_rect(a, b, theme::CANVAS).filled(true).rounding(8.0).build();
+        theme::paint().add_rect(a, b, theme::RULE).rounding(8.0).thickness(1.0).build();
+        CARD.with(|c| c.set(Some((ui.frame_count(), [a[0], a[1], b[0], b[1]]))));
+    }
+    let draw =|s: &str, at: f32, colour: [f32; 4]| {
         let size = ui.calc_text_size(s);
         let pos = [(cx - size[0] * 0.5).round(), at];
         theme::paint().add_text(pos, colour, s);

@@ -505,7 +505,9 @@ pub(super) fn overlay(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4], by_game:
     if tool.hide_points {
         return;
     }
-    actors(ui, app, cam, rect, by_game);
+    // Clear of the card the stage shows over the marks (Live World is off).
+    let mut labels = Labels(crate::ui::controls::card_keep_out(ui).into_iter().collect());
+    actors(ui, app, cam, rect, by_game, &mut labels);
     if tool.in_shot {
         return;
     }
@@ -537,7 +539,9 @@ pub(super) fn overlay(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4], by_game:
                 dl.add_line(*a, *b, colour).thickness(2.0).build();
             }
         }
-        dl.add_text([p[0] + 8.0, p[1] - 7.0], colour, &f.name);
+        if labels.claim(ui, [p[0] + 8.0, p[1] - 7.0], &f.name) {
+            dl.add_text([p[0] + 8.0, p[1] - 7.0], colour, &f.name);
+        }
     }
     if shown.points.is_empty() {
         return;
@@ -591,14 +595,48 @@ pub(super) fn overlay(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4], by_game:
                 .filled(true)
                 .build();
         }
-        if picked || visits.contains(&i) {
+        if (picked || visits.contains(&i)) && labels.claim(ui, [a[0] + 8.0, a[1] - 7.0], &p.name) {
             dl.add_text([a[0] + 8.0, a[1] - 7.0], colour, &p.name);
         }
     }
 }
 
+/// The labels drawn over the stage this frame: a label that would land on
+/// one already drawn is left out (its mark stays), so names never pile
+/// into each other.
+struct Labels(Vec<[f32; 4]>);
+
+impl Labels {
+    /// Whether `text` at `at` is clear of every label drawn so far; if so
+    /// it is counted as drawn.
+    fn claim(&mut self, ui: &Ui, at: [f32; 2], text: &str) -> bool {
+        let [w, h] = ui.calc_text_size(text);
+        let r = [at[0], at[1], at[0] + w, at[1] + h];
+        if self.0.iter().any(|o| r[0] < o[2] && o[0] < r[2] && r[1] < o[3] && o[1] < r[3]) {
+            return false;
+        }
+        self.0.push(r);
+        true
+    }
+}
+
+/// Actors standing within this many points of each other share a label.
+const SAME_SPOT: f32 = 6.0;
+
+/// One label for the actors at one spot: the first's name and where it
+/// stands, and how many more stand there.
+fn spot_label(names: &[(String, String)]) -> String {
+    match names {
+        [] => String::new(),
+        [(name, at)] => format!("{name} ({at})"),
+        [(name, at), rest @ ..] => format!("{name} +{} ({at})", rest.len()),
+    }
+}
+
 /// The set piece's actors at the playhead, as diamonds with their names.
-fn actors(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4], by_game: bool) {
+/// Actors at one spot (a scene puts them all at its anchor flag) share one
+/// label: `miranda +7 (anchor_flag_intra3)`.
+fn actors(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4], by_game: bool, labels: &mut Labels) {
     let stand = actors_at(app);
     if stand.is_empty() {
         return;
@@ -610,6 +648,7 @@ fn actors(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4], by_game: bool) {
         [rect[0] + rect[2], rect[1] + rect[3]],
         true,
     );
+    let mut spots: Vec<([f32; 2], Vec<(String, String)>)> = Vec::new();
     for (name, position, at) in stand {
         let Some([x, y]) = cam.project(position, aspect) else {
             continue;
@@ -620,7 +659,18 @@ fn actors(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4], by_game: bool) {
         for (a, b) in corners.iter().zip(corners.iter().cycle().skip(1)).filter(|_| !by_game) {
             dl.add_line(*a, *b, theme::WARN).thickness(2.0).build();
         }
-        dl.add_text([p[0] + 8.0, p[1] - 7.0], theme::WARN, format!("{name} ({at})"));
+        let near = |q: &[f32; 2]| (q[0] - p[0]).abs() <= SAME_SPOT && (q[1] - p[1]).abs() <= SAME_SPOT;
+        match spots.iter_mut().find(|(q, _)| near(q)) {
+            Some((_, names)) => names.push((name.to_string(), at.to_string())),
+            None => spots.push((p, vec![(name.to_string(), at.to_string())])),
+        }
+    }
+    for (p, names) in &spots {
+        let text = spot_label(names);
+        let at = [p[0] + 8.0, p[1] - 7.0];
+        if labels.claim(ui, at, &text) {
+            dl.add_text(at, theme::WARN, &text);
+        }
     }
 }
 
@@ -664,6 +714,14 @@ mod tests {
 
     fn near(a: Vec3, b: Vec3) -> bool {
         a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-4)
+    }
+
+    #[test]
+    fn actors_at_one_spot_share_one_label() {
+        let one = |n: &str| (n.to_owned(), "placement".to_owned());
+        assert_eq!(spot_label(&[one("index")]), "index (placement)");
+        assert_eq!(spot_label(&[one("miranda"), one("monitor"), one("tartarus")]), "miranda +2 (placement)");
+        assert_eq!(spot_label(&[]), "");
     }
 
     #[test]
