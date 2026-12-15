@@ -72,9 +72,10 @@ func lipOffset(x, y float64) float64 {
 }
 
 type portrait struct {
-	word *image.NRGBA
-	ink  image.Rectangle
-	live *image.NRGBA
+	word       *image.NRGBA
+	ink        image.Rectangle
+	live       *image.NRGBA
+	unlettered bool
 
 	im     *image.NRGBA
 	scene  *image.NRGBA
@@ -169,49 +170,143 @@ func (p *portrait) mean(x, y, r int) light {
 	return l
 }
 
-// Average only covered pixels so the cream doesn't bleed into the edges.
+// The two cameras see the same keyed face. Match the clean Studio lighting
+// to the game camera at the brow, pupils, nose, mouth and hairline. The
+// underlying affine transform accounts for the head tilt. Blend its local
+// residuals to keep adjacent features continuous.
+type anchor struct{ x, y, u, v float64 }
+
+var landmarks = []anchor{
+	{285, 397, 415, 510}, {422, 363, 588, 491},
+	{250, 364, 366, 466}, {301, 347, 432, 467}, {389, 323, 548, 438}, {447, 306, 618, 415},
+	{328, 443, 454, 594}, {367, 457, 496, 603}, {394, 455, 545, 604},
+	{350, 474, 486, 634}, {313, 545, 426, 701}, {341, 520, 460, 686}, {370, 518, 501, 686},
+	{453, 535, 604, 718}, {377, 554, 515, 741}, {401, 625, 538, 822},
+	{243, 332, 358, 433}, {324, 250, 488, 333}, {410, 227, 588, 315},
+	{469, 399, 646, 550}, {486, 475, 679, 606}, {472, 573, 640, 780},
+	{251, 467, 367, 590}, {289, 570, 411, 715},
+}
+
+func alignedFace(x, y float64) (float64, float64) {
+	affine := func(x, y float64) (float64, float64) {
+		return 415 + 1.25*(x-285) - .15*(y-397), 510 + .15*(x-285) + 1.26*(y-397)
+	}
+	u, v := affine(x, y)
+	var du, dv, sum float64
+	for _, p := range landmarks {
+		s, t := affine(p.x, p.y)
+		w := 1 / (144 + (x-p.x)*(x-p.x) + (y-p.y)*(y-p.y))
+		du += (p.u - s) * w * w
+		dv += (p.v - t) * w * w
+		sum += w * w
+	}
+	return (u + du/sum) / 1.5, (v + dv/sum) / 1.5
+}
+
+func smooth(x float64) float64        { x = clamp(x); return x * x * (3 - 2*x) }
+func spot(x, y, w, h float64) float64 { return math.Exp(-x*x/(w*w) - y*y/(h*h)) }
+
+// Retain the game pass on the hair and collar. On the face, use
+// the clean light pass to separate expression detail from emissive traces.
+func (p *portrait) relight(x, y float64, game rgb) rgb {
+	t := clamp((game.r*.54 + game.g*.46 - 7) / 88)
+	c := mix(rgb{10, 15, 39}, rgb{103, 167, 244}, t)
+	c = mix(c, game, .34)
+	if p.im == nil || x < 185 || x > 530 || y < 165 || y > 690 {
+		return c
+	}
+	u, v := alignedFace(x, y)
+	s := p.im.NRGBAAt(int(u*3.2), int((v+lipOffset(u, v))*3.2))
+	if s == p.im.NRGBAAt(0, 0) {
+		return c
+	}
+	mask := smooth((x-210)/56) * smooth((510-x)/54) * smooth((y-190)/68) * smooth((668-y)/58)
+	r, g := float64(s.R), float64(s.G)
+	l := r*.71 + g*.29
+	key := mix(rgb{12, 19, 54}, rgb{58, 110, 184}, clamp((l-17)/49))
+	key = mix(key, rgb{164, 224, 255}, clamp((l-66)/62))
+	key = mix(key, rgb{231, 252, 255}, clamp((l-128)/65))
+	iris := clamp((g - r - 18) / 66)
+	key = mix(key, rgb{12, 44, 82}, iris*.97)
+	// A narrow reflection of the key light in both irises.
+	spec := spot(u-274, v-338, 2.1, 2.1) + spot(u-389, v-324, 2.5, 2.5)
+	key = key.add(rgb{210, 237, 255}.mul(spec))
+	// The dark seam between the teeth and cheek exaggerates the coarse
+	// triangular edge of the opening. Diffuse the light across the gap.
+	if u > 282 && u < 400 && v > 451 && v < 481 {
+		t := (u - 282) / 118
+		middle := 467 + 10*t - 8*math.Sin(t*math.Pi)
+		width := 7.4 * math.Sin(math.Pi*math.Pow(t, .78))
+		edge := smooth((width - math.Abs(v-middle) + 2) / 4)
+		key = mix(key, rgb{161, 206, 244}, edge*.49)
+	}
+	traces := clamp((game.b - game.r*1.6 - 40) / 85)
+	key = key.add(rgb{44, 73, 125}.mul(traces * .22))
+	return mix(c, key, .91*mask)
+}
+
 func (p *portrait) projectLive() {
 	p.area = make([]light, (grid+1)*(grid+1))
 	for y := 0; y < grid; y++ {
 		var row light
 		for x := 0; x < grid; x++ {
 			s := p.live.NRGBAAt(x*2048/grid, y*2048/grid)
-			a := float64(s.A) / 255
 			c := rgb{float64(s.R), float64(s.G), float64(s.B)}
-			row = row.add(light{c.mul(a), a})
+			if s.A > 0 {
+				// The extracted hologram is 78% opaque in the interior.
+				a := clamp(float64(s.A) / (255 * .78))
+				c = p.relight(float64(x)*1024/grid, float64(y)*1024/grid, c)
+				row = row.add(light{c.mul(a), a})
+			}
 			i := (y+1)*(grid+1) + x + 1
 			p.area[i] = p.area[i-grid-1].add(row)
 		}
 	}
 }
 
-// Frame the isolated game pass with a rounded bust crop. The crown extends
-// above the plate. Keep it opaque at the crossing for a continuous silhouette.
+// Interpolate the softened silhouette separately from the texture. Otherwise
+// the enlarged top of the hair steps along the projection grid.
+func (p *portrait) silhouette(x, y int) float64 {
+	return p.mean(x, y, 20).a*.28 + p.mean(x, y, 45).a*.72
+}
+
+// The crown extends above the plate. Fade out the collar under the type.
 func (p *portrait) cairo(x, y float64, small bool) (rgb, float64) {
-	scale, top := .49, 42.
+	scale, top := .638, 45.
+	if p.unlettered {
+		scale, top = .75, 52
+	}
 	if small {
 		scale, top = .79, 74
 	}
-	sx := int(((x-512)/scale + 921) * grid / 2048)
-	sy := int(((y-top)/scale + 309) * grid / 2048)
+	u := ((x-512)/(scale*1.075) + 818) * grid / 2048
+	v := ((y-top)/scale + 309) * grid / 2048
+	sx, sy := int(u), int(v)
 	fine := p.mean(sx, sy, 1)
-	soft := p.mean(sx, sy, 12)
-	a := clamp((soft.a - .38) * 10)
+	soft := p.mean(sx, sy, 20)
+	wide := p.mean(sx, sy, 45)
+	d := soft.a*.28 + wide.a*.72
+	if d > .32 && d < .62 {
+		dx, dy := u-float64(sx), v-float64(sy)
+		d = (d*(1-dx)+p.silhouette(sx+1, sy)*dx)*(1-dy) + (p.silhouette(sx, sy+1)*(1-dx)+p.silhouette(sx+1, sy+1)*dx)*dy
+	}
+	a := clamp((d-.465)*10 + .5)
 	if a == 0 {
 		return rgb{}, 0
 	}
-	// Lift the face's midtones and keep the luminous glyphs below clipping.
 	c := soft.c
 	if fine.a > 0 {
-		c = mix(soft.c, fine.c, .61)
+		c = mix(soft.c, fine.c, .87*smooth(fine.a))
 	}
-	l := clamp((c.r*.55 + c.g*.45 - 17) / 74)
-	tint := mix(rgb{13, 16, 54}, rgb{141, 214, 255}, l)
-	c = mix(tint, c, .28).add(rgb{12, 19, 45}.mul(clamp((c.b - 130) / 90)))
-	a *= .93
+	c = c.add(rgb{113, 197, 255}.mul((1 - wide.a) * 1.18)).add(wide.c.mul(.07))
+	a *= .96
 	if !small {
-		a *= 1 + .075*clamp((180-y)/80)
-		a *= clamp((724 - y - .00059*(x-512)*(x-512)) / 2)
+		a *= 1 + .041*clamp((180-y)/80)
+		if p.unlettered {
+			a *= 1 - .64*smooth((y-704)/240)
+		} else {
+			a *= 1 - smooth((y-593)/248)
+		}
 	}
 	return c, a
 }
@@ -224,7 +319,7 @@ func (p *portrait) sample(x, y float64, small, transparent bool) (rgb, float64) 
 	u := int(((x-512)/scale + 375) * grid / 800)
 	v := int(((y-top)/scale + 154) * grid / 800)
 	plate := box(x-512, y-512, 412, 412, 185)
-	if small && plate > 0 {
+	if plate > 0 && (p.live == nil && small || p.live != nil && y >= 100 && !transparent) {
 		return rgb{}, 0
 	}
 	a := 1.
@@ -233,8 +328,14 @@ func (p *portrait) sample(x, y float64, small, transparent bool) (rgb, float64) 
 	}
 	bg, ink := rgb{25, 26, 29}, rgb{236, 236, 236}
 	if p.live != nil {
-		bg, ink = rgb{249, 242, 224}, rgb{24, 29, 60}
+		bg, ink = rgb{15, 17, 22}, rgb{228, 234, 241}
+		bg = bg.add(rgb{18, 22, 29}.mul(spot(x-500, y-300, 415, 395)))
+		bg = bg.add(rgb{14, 17, 21}.mul(clamp(1 + plate/3)))
 		c, alpha := p.cairo(x, y, small)
+		if transparent {
+			alpha *= 1 - smooth((y-840)/180)
+			alpha *= smooth(math.Min(x, 1024-x) / 90)
+		}
 		if a == 0 {
 			bg, a = c, alpha
 		} else {
@@ -276,8 +377,8 @@ func (p *portrait) sample(x, y float64, small, transparent bool) (rgb, float64) 
 			}
 		}
 	}
-	if !small && y > 750 && y < 890 && x > 380 && x < 640 {
-		k := float64(p.ink.Dx()) / 212
+	if !p.unlettered && !small && y > 750 && y < 890 && x > 380 && x < 640 {
+		k := float64(p.ink.Dx()) / 174
 		center := p.ink.Min.Add(p.ink.Max)
 		alpha := float64(p.word.NRGBAAt(int((x-512)*k+float64(center.X)/2), int((y-819)*k+float64(center.Y)/2)).A) / 255
 		if alpha > 0 {
@@ -369,7 +470,7 @@ func (p *portrait) studio(dir string) error {
 	return nil
 }
 
-func run(dir, live string) error {
+func run(dir, live, clean string) error {
 	var p portrait
 	var err error
 	if p.word, err = load(filepath.Join(dir, "source", "word.png")); err != nil {
@@ -386,10 +487,29 @@ func run(dir, live string) error {
 		if p.live.Bounds() != image.Rect(0, 0, 2048, 2048) || p.live.Opaque() {
 			return fmt.Errorf("expected a 2048px transparent Cairo portrait")
 		}
+		if clean != "" {
+			if p.im, err = load(clean); err != nil {
+				return err
+			}
+			if p.im.Bounds() != image.Rect(0, 0, 2560, 2560) {
+				return fmt.Errorf("expected a 2560px Studio portrait")
+			}
+		}
 		p.projectLive()
 	} else if err = p.studio(dir); err != nil {
 		return err
 	}
+	if err := p.export(dir); err != nil {
+		return err
+	}
+	if p.live != nil {
+		p.unlettered = true
+		return p.export(filepath.Join(dir, "portrait-only"))
+	}
+	return nil
+}
+
+func (p *portrait) export(dir string) error {
 	set := filepath.Join(dir, "ick.iconset")
 	if err := os.MkdirAll(set, 0755); err != nil {
 		return err
@@ -419,15 +539,18 @@ func run(dir, live string) error {
 }
 
 func main() {
-	if len(os.Args) < 2 || len(os.Args) > 3 {
-		fmt.Fprintln(os.Stderr, "usage: go run main.go <portrait directory> [transparent Cairo render]")
+	if len(os.Args) < 2 || len(os.Args) > 4 {
+		fmt.Fprintln(os.Stderr, "usage: go run main.go <portrait directory> [transparent Cairo render [Studio portrait]]")
 		os.Exit(2)
 	}
-	var live string
-	if len(os.Args) == 3 {
+	var live, clean string
+	if len(os.Args) >= 3 {
 		live = os.Args[2]
 	}
-	if err := run(os.Args[1], live); err != nil {
+	if len(os.Args) == 4 {
+		clean = os.Args[3]
+	}
+	if err := run(os.Args[1], live, clean); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

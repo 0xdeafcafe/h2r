@@ -1,7 +1,8 @@
 #!/bin/bash
-# render.sh OUT [CAIRO_PNG]
-# With a transparent Cairo portrait, export the cream icon directly. Otherwise
-# use a private Studio session with 01b_spacestation open (--pick).
+# render.sh OUT [CAIRO_PNG [STUDIO_PORTRAIT_PNG]]
+# The Cairo export uses the isolated 2048px game shot. Supply portrait.png
+# from a Studio run to restore facial detail under the hologram. With no
+# PNGs, use a private Studio session with 01b_spacestation open (--pick).
 # H2_STUDIO selects the socket. Output stays outside Git. No saved map edits.
 set -euo pipefail
 out=${1:?supply an output directory outside Git}
@@ -18,10 +19,13 @@ export_icons() {
     go run "$here/main.go" "$out" "$@"
     if command -v iconutil >/dev/null; then
         iconutil -c icns -o "$out/ick.icns" "$out/ick.iconset"
+        if [[ $# -gt 0 ]]; then
+            iconutil -c icns -o "$out/portrait-only/ick.icns" "$out/portrait-only/ick.iconset"
+        fi
     fi
 }
-if [[ $# -eq 2 ]]; then
-    export_icons "$2"
+if [[ $# -ge 2 ]]; then
+    export_icons "${@:2}"
     exit 0
 fi
 : "${H2_STUDIO:?select the private Studio socket}"
