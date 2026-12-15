@@ -176,6 +176,10 @@ fn pose_render_draws_the_stickman_or_says_why_not() {
             assert!(std::path::Path::new(png).is_file(), "{got}");
             assert_eq!((got["width"].clone(), got["height"].clone()), (json!(160), json!(120)));
             assert!(got["covered"].as_u64().unwrap() > 0, "the stickman covers some of it: {got}");
+            // The invented map has no default.xbe: the game's renderer cannot
+            // load the stickman, and the preview draws it, saying why.
+            assert_eq!(got["quality"], "preview", "{got}");
+            assert!(got["notes"].to_string().contains("shown in preview quality"), "{got}");
         }
         None => assert!(got["notes"].to_string().contains("renderer"), "{got}"),
     }

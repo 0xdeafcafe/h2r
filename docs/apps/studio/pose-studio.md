@@ -1,11 +1,13 @@
 # The Pose page: pose a character and its face
 
 Status: Partly built. No brow sliders, no thumbnails in the picker and no
-save of a pose as an animation; the stage draws through the native preview
-renderer, not the game's object draw.
+save of a pose as an animation; the game's renderer lights the character
+with the game's default object lighting under a noon sun, not the page's
+light choice.
 Code: `crates/apps/studio/src/app/pose.rs` (`PoseStudio`, `App::pose_open`),
 `crates/apps/studio/src/app/pose_ik.rs` (IK, Look),
 `crates/apps/studio/src/ui/pose/mod.rs` (`draw`), `crates/apps/studio/src/api/pose/mod.rs` (`pose.*`).
+`crates/apps/studio/src/app/pose_stage.rs` (the game's renderer on the stage).
 Tests: `crates/apps/studio/src/app/pose_tests.rs`, `crates/apps/studio/src/api/tests/pose_tests.rs`,
 `crates/apps/studio/src/headless/pose_page.rs` (the page on the disc's characters).
 Switch: none.
@@ -32,8 +34,8 @@ and `pose.undo` all take the graph's newest step (`Doc::Tag(graph)`,
    object ─► hlmt ─► mode + jmad ──► one-frame AnimDoc (kept per map + object)
                                    │ keys at frame 0, one gesture per drag
                                    ▼
-   Loaded::pose(doc, 0, overlay = mouth) ─► model-space bones ─► Portrait
-                                                                (preview renderer)
+   Loaded::pose(doc, 0, overlay = mouth) ─► model-space bones ─► the game's renderer
+                                                                (else Portrait, the preview)
 ```
 
 | Step | Code |
@@ -45,7 +47,7 @@ and `pose.undo` all take the graph's newest step (`Doc::Tag(graph)`,
 | A bone set is a key at frame 0; a dial or gizmo drag merges into one undo step | `App::pose_set`, `anim_edit::Gesture` (`begin_gesture`) |
 | With the page in front and a character on it, Cmd+Z, Shift+Cmd+Z and Edit > Undo and Redo take the graph document's steps, the pose's among them, and nothing behind the page; a pose step is named for the menu (**Undo Rotate l_forearm**, **Undo Reset pose**, **Undo Mirror pose**, **Undo Apply pose "salute"**), a step of another of the graph's documents reads **Undo in** the graph | `EditOwner::Doc(Doc::Tag(graph))`, `App::pose_title`, `App::pose_step_title`, `AnimDoc::name_step`, `App::doc_next_serial` |
 | Unkeyed bones are the model's rest; the mouth's overlay goes over the pose; worlds compose parent first | `Loaded::pose`, `App::anim_doc_pose_mouth` |
-| The stage draws the posed model through a resident preview renderer; the picture is cached on (document, revision, mouth weight) | `pose::draw`, `scenario_edit::native_view::preview::Portrait` |
+| The stage draws the posed model through the game's renderer, else a resident preview renderer, its chip saying which; the picture is cached on (document, revision, mouth weight, view, size, backdrop, light, renderer) | `pose_stage::GameStage`, `pose::draw`, `scenario_edit::native_view::preview::Portrait` |
 
 Pose documents stay out of the Animation window's drafts and unsaved list
 (`Anim::posing`).
@@ -60,7 +62,7 @@ Pose documents stay out of the Animation window's drafts and unsaved list
 │ └───────────┘ │                                                    │ ┌ l_forearm  Reset ────┐ │
 │ Bones  Poses  │                 (the character)                    │ ├ Limb ────────────────┤ │
 │ ┌ Skeleton ─┐ │                                                    │ └ Whole pose ──────────┘ │
-│ ┌ Face ─────┐ │ [! Preview renderer]                          [⌘]  │                         │
+│ ┌ Face ─────┐ │ [! 1 part not as in game]                     [⌘]  │                         │
 └───────────────┴────────────────────────────────────────────────────┴─────────────────────────┘
 ```
 
@@ -152,24 +154,48 @@ sound through Studio's audio and moves **At** with it.
 
 ## Renderer
 
-The stage and `pose.render` draw through the native preview renderer
-(`Portrait`, the Lit debug mode): base maps, one key light from the light
-choice, no game shaders. A part whose game shader is an illuminated bump
-and environment map draws as its base map alone, so it can read as a dark
-solid: the frame of 04b_floodlab's `door_tron_lg_containment_shield`
-(part 0.0, `tex_bump_env_illum_combined`, opaque) is a black slab behind
-the door (`model.parts` lists each part's shader and template). The game's own object draw
-(`game-render` `native_objects_glue::host::HostObjects`,
-[native-objects-host.md](../../engine/native-render/objects/native-objects-host.md))
-cannot host the page yet. It lacks:
+The stage and `pose.render` draw through the game's renderer
+(`app::pose_stage`). The character is loaded by the game's object loader
+with no game (`game-render` `native_objects_glue::host::HostObjects`,
+[native-objects-host.md](../../engine/native-render/objects/native-objects-host.md)),
+off the UI thread, once per map and object. It is placed at the origin in
+the page's pose (`HostPlacement::nodes`). Its layer-3 parts and its sorted
+layer-15 parts (Chief's visor) go through the game's planners
+(`HostObjects::stage_sorted`). The frame is drawn by `native_render::Renderer`
+through the graph and its post chain, then copied into a texture of the
+stage's own.
 
-- a pose: `HostPlacement` carries one placement matrix, so objects draw at
-  their rest pose, with no per-node matrices;
-- the sorted (transparent) parts: layer 15 is left out and named;
-- a light of its own: the lighting sample runs on guest memory, and the
-  host gives the level's light or defaults read from `default.xbe`;
-- a picture of its own: it draws into the viewport's level frame, not a
-  standalone preview texture.
+```text
+ GameStage::route ── Loading ──────────► preview + "Preview quality while the game's renderer loads"
+       │          ── Preview(why) ─────► preview + "Shown in preview quality" [Try again]
+       ▼ Game
+ CharacterLayer (HostPlacement { nodes: the pose }) ─► LevelFrame { scene, look: noon over the backdrop }
+       ─► Renderer (graph, post) ─► HostedFrame colour ─► the stage's texture | read back (pose.render)
+```
+
+The renderer's chip (bottom left) says what drew the picture, and
+`pose.get`'s `stage` says the same:
+
+| Chip | When | `pose.render` |
+|---|---|---|
+| none | the game's renderer drew everything | `quality: "game"`, `gaps: []` |
+| **N parts not as in game**, each named in its tooltip | a part the game's planner left out or refused | `quality: "game"`, `gaps` |
+| **Preview quality while the game's renderer loads** | the load or the first pipelines are not done | (it waits for them) |
+| **Shown in preview quality**, the reason in its tooltip, **Try again** | the game's renderer cannot draw the character: no `default.xbe` tables, a definition that did not load, nothing of it with a program | `quality: "preview"`, a note with the reason |
+
+The fallback is the native preview (`Portrait`, the Lit debug mode): base
+maps, one key light from the light choice, no game shaders. There a part
+whose game shader is an illuminated bump and environment map draws as its
+base map alone. The frame of 04b_floodlab's
+`door_tron_lg_containment_shield` (part 0.0, `tex_bump_env_illum_combined`)
+then reads as a black slab behind the door (`model.parts` lists each
+part's shader and template). `pose.render {renderer: "preview"}` draws the
+preview alone, for a side-by-side.
+
+The game's route lights the character with the game's default object
+lighting (no lighting record, the inputs' defaults from `default.xbe`) under
+the noon sun of Dynamic lighting. The page's light choice applies to the
+preview only.
 
 ## Agent API
 

@@ -19,7 +19,7 @@ case) or index.
 |---|---|---|
 | `pose.open` | `{character?}` | `{characters: [{tag, name, group, graph}], character: {tag, name, group, graph, bones} or null}` |
 | `pose.characters` | `{query?}` | `{reading, read, total, maps: [{map, characters: [{object, name, group}]}]}` |
-| `pose.get` | `{}` | `{character, bones, selected, mouth, can_undo, can_redo, undo_step, panels, view, notes}` |
+| `pose.get` | `{}` | `{character, bones, selected, mouth, can_undo, can_redo, undo_step, panels, view, stage, notes}` |
 | `pose.set` | `{node, rotation?, angles?, translation?, select?}` | `{node, changed, bone}` |
 | `pose.ik` | `{node, target?, pole?, pin?}` | `{node, upper, lower, end, pole, pinned}` |
 | `pose.look` | `{to?}` | `{point, head, neck}` |
@@ -34,7 +34,7 @@ case) or index.
 | `pose.preset.apply` | `{name}` | `{bones, missing}` |
 | `pose.mouth` | `{weight}` | `{weight, drive, talk}` |
 | `pose.lipsync` | `{sound, at_ms}` | `{weight, voiced, tick, ticks, byte, drive}` |
-| `pose.render` | `{path?, size?, view?, backdrop?, light?}` | `{png, width, height, covered, notes}` |
+| `pose.render` | `{path?, size?, view?, backdrop?, light?, renderer?}` | `{png, width, height, covered, quality, gaps, parts, notes}` |
 
 - `pose.open` with `character` opens it and brings the page forward;
   opening it again finds the pose as it was left. Without it only the
@@ -47,6 +47,10 @@ case) or index.
   are keyed (the rest are the model's rest); `world` is the posed
   model-space matrix. `mouth` is `{weight, drive, talk, sound, at_ms,
   ticks, byte}`; `drive` is `talk`, `jaw` or `none`.
+  `stage` is what drew the page's stage last, as its renderer's chip says:
+  `{quality, gaps, why}`, `quality` `game` or `preview` (null before the
+  page drew it), `gaps` the parts not as in the game, `why` the preview's
+  reason.
 - `pose.characters` lists every map's posable objects as the picker
   does, the shown map first; while the catalogue is read on its worker
   `reading` is true and `read` is below `total`.
@@ -80,8 +84,14 @@ case) or index.
   `INVALID_PARAMS`. `pose.lipsync` takes the weight from `sound`'s
   lip-sync curve at `at_ms` (`sound.face`'s weight); a tag that is no
   sound is `REFUSED`.
-- `pose.render` draws the stage's picture through the native preview
-  renderer to a PNG outside Git (default `<out>/pose/<name>.png`).
+- `pose.render` draws the stage's picture to a PNG outside Git (default
+  `<out>/pose/<name>.png`) as the stage does: through the game's renderer
+  once the character's pipelines are made, else through the native preview
+  with a note giving the reason (docs/apps/studio/pose-studio.md,
+  "Renderer"). `quality` is `game` or `preview`; `gaps` names the parts the
+  game's renderer left out; `parts` is `{opaque, sorted}`, the layer-3 and
+  layer-15 parts it drew (null for the preview). `renderer: "preview"`
+  draws the preview alone, for a side-by-side.
   `view` is `front`, `side`, `three_quarter` or `back`, framed on the character;
   `backdrop` is `dark`, `mid` or `light`; `light` is `camera`, `top` or
   `rim`. Each defaults to the stage's own. With no renderer `png` is

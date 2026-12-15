@@ -229,6 +229,7 @@ pub(super) fn draw(far: &[FarModel], mode: TagId, inputs: &frame_scene::LayerInp
             definition: fm.loaded.definition,
             placement: frame_scene::NodeMatrix { scale: pose.scale, forward: pose.forward, left: pose.left, up: pose.up, position: pose.position },
             light,
+            nodes: None,
         };
         match fm.loaded.objects.stage_as(builder, &[placement], Some(defaults), Some(time), crate::native_world_glue::pipeline_target(), true) {
             Ok(drawn) => match drawn.stage {
@@ -342,6 +343,7 @@ mod tests {
             definition,
             placement: frame_scene::NodeMatrix { scale: pose.scale, forward: pose.forward, left: pose.left, up: pose.up, position: pose.position },
             light: None,
+            nodes: None,
         };
         let drawn = objects.stage_as(&mut scene, &[placement], Some(defaults), Some(1.0), target, true).unwrap();
         assert!(!drawn.warming && drawn.stage.is_some(), "left out: {:?}", drawn.placed.left_out);

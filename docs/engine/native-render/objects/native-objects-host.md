@@ -1,7 +1,7 @@
 # Placed objects with no guest
 
-Status: Partial. Loading, placement, the draw and the cast shadows are built; the lighting sample is not.
-Code: `crates/extensions/game-render/src/native_objects_glue/host.rs` (`HostObjects`, `RestModel`), `crates/extensions/game-render/src/native_objects_glue.rs` (`load_definition`, `CasterSet`), `crates/extensions/game-render/src/native_objects_glue/plan.rs` (`opaque`, `held_objects`, `issue`). `crates/engine/scene-extract/src/layout/nearby_casters.rs` (`host_casters`). Tests: `native_objects_glue::host::tests`, `nearby_casters::tests::a_hosts_roots_are_ranked_as_the_pools`, `object_lighting::tests::the_defaults_read_from_the_executables_image`; the disc test `studio::viewport::level::tests::the_coagulation_objects_draw_and_cast`.
+Status: Partial. Loading, placement (at rest or posed), the draw, the sorted layer for a stage of its own and the cast shadows are built; the lighting sample is not.
+Code: `crates/extensions/game-render/src/native_objects_glue/host.rs` (`HostObjects`, `RestModel`), `crates/extensions/game-render/src/native_objects_glue.rs` (`load_definition`, `CasterSet`), `crates/extensions/game-render/src/native_objects_glue/plan.rs` (`opaque`, `held_objects`, `issue`). `crates/engine/scene-extract/src/layout/nearby_casters.rs` (`host_casters`). Tests: `native_objects_glue::host::tests` (`posed_nodes_replace_rest_matrices`), `nearby_casters::tests::a_hosts_roots_are_ranked_as_the_pools`, `object_lighting::tests::the_defaults_read_from_the_executables_image`; the disc tests `studio::viewport::level::tests::the_coagulation_objects_draw_and_cast` and `studio::headless::pose_page::disc_pose_stage_by_the_game_renderer`.
 Switch: none.
 
 A host with no game (Studio's own drawing) draws a scenario's placed objects
@@ -32,7 +32,7 @@ the game reads from the object's records instead.
 | render model, programs, textures | `preload_model` | the same |
 | caster model | `CasterSet::add` | the same |
 | sections drawn | the object's render records | the default variant's, highest detail (`RestModel`) |
-| nodes, rows | the object's node matrices, its records' node blocks | the placement after each rest matrix; `TagPose::rows` under the placement |
+| nodes, rows | the object's node matrices, its records' node blocks | the placement after each rest matrix, or after each posed node (`HostPlacement::nodes`); `TagPose::rows` under the placement |
 | implementation | the record's light class (`records::light_class`) | 2: no lightmap placement under an active lightmap |
 | lighting | the record's copy after the sample (`0x0003dfe0`, `0x000d4080`) | a level light (`level_lighting`, `object_lighting::light::level_words`) or none |
 | input defaults | `[0x004686d4] + 4`, `[0x00468710]` in memory | the same reads over `default.xbe` (`object_lighting::defaults_from_image`) |
@@ -50,8 +50,15 @@ nodes, sphere, lighting and the inputs' defaults, then each layer-3 part of
 its drawn sections (`ModelCoverage::view_sections`) with the section's
 rows. At rest every row is the placement's: a node's matrix is the
 placement after its rest matrix, and its rows are that under its inverse
-bind (`0x001376c0`). A part with no layer-3 program and the sorted layer's
-parts are left out and named (`Placed::left_out`).
+bind (`0x001376c0`). A posed placement (`HostPlacement::nodes`, one
+model-space matrix per node, what an animation composes:
+`scenario_edit::native_view::posed_nodes`) takes its nodes in place of the
+rest matrices (`RestModel::posed`), so a node's rows are the placement
+after the posed node after its inverse bind, as the game's are after its
+animation; its casters take the same nodes. A pose that is not one matrix
+per node draws at rest, named. A part with no layer-3 program is left out
+and named (`Placed::left_out`); so are the sorted layer's parts, unless the
+stage draws them ([the sorted layer](#the-sorted-layer)).
 
 The game samples the lightmap under each object to light it; that sample
 runs on guest memory. A host gives a level's light (`HostPlacement::light`,
@@ -81,6 +88,30 @@ compiles, on the frame clock `LevelFrame::build` ticks once a sealed frame
 as the game's Swap does
 ([the sky with no guest](native-objects-sky-host.md)).
 
+## The sorted layer
+
+`HostObjects::stage_sorted` is `stage` for a stage of its own (Studio's
+Pose page, `app::pose_stage`): after the opaque stage it draws each
+placement's layer-15 parts (a visor, glass, a shield's sheen) as the game's
+sorted list draws an object's (`0x00040f60`) and the sky's walk its own
+(`sky::plan`):
+
+```text
+ place_parts --> (opaque) stage_placed --> ObjectsDraw.stage   (Opaque)
+      |
+      +--> sorted parts, farthest placement first
+             --> push_layer (15) + push_layer_item per part and pass
+             --> plan_layer_item (opaque_states, the pass's own over them)
+             --> ObjectsPass (ViewSlot::Late) --> ObjectsDraw.sorted (AfterLights)
+```
+
+Placements sort back to front by their distance from the eye; a
+placement's parts keep their order (section, then part). A part pass the
+planner refuses is named in `left_out`; a pipeline still compiling holds
+the whole run (`warming`). The parts carry no lighting record (`lighting:
+None`). The World viewport keeps `stage`, which names the sorted parts as
+left out, until its own before and after check.
+
 ## Shadows
 
 The placed objects cast through the game's own shadow list and its sun
@@ -96,7 +127,7 @@ cascades:
 ```
 
 Each placement is a root as the list reads a live object
-(`nearby_casters::HostRoot`): its sphere and nodes at rest, its tags'
+(`nearby_casters::HostRoot`): its sphere and its nodes (at rest or posed), its tags'
 type, shadow policy (`obje +0x18`) and last LOD distance (`ShadowTags`),
 and its light's sample (`shadow_sample`). The list's own code admits,
 ranks across frames and thresholds them (`host_casters`, the code

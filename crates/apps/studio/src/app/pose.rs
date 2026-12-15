@@ -469,6 +469,9 @@ pub struct PoseStudio {
     pub poles: HashMap<usize, [f32; 3]>,
     /// The Look tool's point, model space.
     pub look: Option<[f32; 3]>,
+    /// What drew the stage's picture last, as its renderer's chip says
+    /// (`app::pose_stage`).
+    pub shown: super::pose_stage::Shown,
 }
 
 /// What a drag on the selected bone's handle does (docs/apps/studio/

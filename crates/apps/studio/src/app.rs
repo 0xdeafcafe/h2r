@@ -13,6 +13,7 @@ pub mod anim;
 pub mod pose;
 pub mod pose_catalog;
 pub mod pose_ik;
+pub mod pose_stage;
 pub mod audition;
 pub mod sound_mouth;
 pub mod lipsync;
