@@ -72,10 +72,22 @@ pub enum LinkPage {
     Strings,
     /// The font editor (`font:Fonts`).
     Fonts,
+    /// Make's makers (`tool:make`; docs/apps/studio/asset-makers.md).
+    Make,
+    /// The image editor on a bitmap's slot (`tool:image-editor`).
+    ImageEditor,
+    /// The model editor on the section in edit mode (`tool:model-editor`).
+    ModelEditor,
+    /// The project's history (`tool:history`).
+    History,
+    /// The Clouds editor (`tool:clouds`).
+    Clouds,
+    /// The keyboard shortcuts (`tool:shortcuts`).
+    Shortcuts,
 }
 
 impl LinkPage {
-    pub const ALL: [LinkPage; 10] = [
+    pub const ALL: [LinkPage; 16] = [
         LinkPage::Vr,
         LinkPage::Session,
         LinkPage::Rendering,
@@ -86,6 +98,12 @@ impl LinkPage {
         LinkPage::Packages,
         LinkPage::Strings,
         LinkPage::Fonts,
+        LinkPage::Make,
+        LinkPage::ImageEditor,
+        LinkPage::ModelEditor,
+        LinkPage::History,
+        LinkPage::Clouds,
+        LinkPage::Shortcuts,
     ];
 
     /// The page a link to `address` opens, if it opens one. A face of the
@@ -105,6 +123,12 @@ impl LinkPage {
             ("pkg", _) => LinkPage::Packages,
             ("text", _) => LinkPage::Strings,
             ("font", _) => LinkPage::Fonts,
+            ("tool", "make") => LinkPage::Make,
+            ("tool", "image-editor") => LinkPage::ImageEditor,
+            ("tool", "model-editor") => LinkPage::ModelEditor,
+            ("tool", "history") => LinkPage::History,
+            ("tool", "clouds") => LinkPage::Clouds,
+            ("tool", "shortcuts") => LinkPage::Shortcuts,
             (k, _) if crate::app::films::is_kind(k) => LinkPage::Films,
             _ => return None,
         })
@@ -123,6 +147,12 @@ impl LinkPage {
             LinkPage::Packages => "packages",
             LinkPage::Strings => "strings",
             LinkPage::Fonts => "fonts",
+            LinkPage::Make => "make",
+            LinkPage::ImageEditor => "image-editor",
+            LinkPage::ModelEditor => "model-editor",
+            LinkPage::History => "history",
+            LinkPage::Clouds => "clouds",
+            LinkPage::Shortcuts => "shortcuts",
         }
     }
 
@@ -143,6 +173,12 @@ impl LinkPage {
             LinkPage::Packages => "Packages",
             LinkPage::Strings => "Strings",
             LinkPage::Fonts => "Fonts",
+            LinkPage::Make => "Make",
+            LinkPage::ImageEditor => "Image editor",
+            LinkPage::ModelEditor => "Model editor",
+            LinkPage::History => "History",
+            LinkPage::Clouds => "Clouds",
+            LinkPage::Shortcuts => "Keyboard shortcuts",
         }
     }
 
@@ -154,6 +190,13 @@ impl LinkPage {
             LinkPage::Session | LinkPage::Rendering | LinkPage::Objects | LinkPage::Devices | LinkPage::Imports => {
                 Body::Page(self)
             }
+            // A tool is a page of its own (docs/apps/studio/frame.md, "Tool pages").
+            LinkPage::Make
+            | LinkPage::ImageEditor
+            | LinkPage::ModelEditor
+            | LinkPage::History
+            | LinkPage::Clouds
+            | LinkPage::Shortcuts => Body::Page(self),
             LinkPage::Vr | LinkPage::Films | LinkPage::Packages | LinkPage::Strings | LinkPage::Fonts => Body::Bench,
         }
     }
@@ -173,6 +216,12 @@ impl LinkPage {
             LinkPage::Packages => other("pkg", package),
             LinkPage::Strings => other("text", "Text"),
             LinkPage::Fonts => other("font", "Fonts"),
+            LinkPage::Make => other("tool", "make"),
+            LinkPage::ImageEditor => other("tool", "image-editor"),
+            LinkPage::ModelEditor => other("tool", "model-editor"),
+            LinkPage::History => other("tool", "history"),
+            LinkPage::Clouds => other("tool", "clouds"),
+            LinkPage::Shortcuts => other("tool", "shortcuts"),
         }
     }
 }
@@ -207,6 +256,12 @@ impl Body {
             Body::Page(LinkPage::Objects) => "page:objects",
             Body::Page(LinkPage::Devices) => "page:devices",
             Body::Page(LinkPage::Imports) => "page:imports",
+            Body::Page(LinkPage::Make) => "page:make",
+            Body::Page(LinkPage::ImageEditor) => "page:image-editor",
+            Body::Page(LinkPage::ModelEditor) => "page:model-editor",
+            Body::Page(LinkPage::History) => "page:history",
+            Body::Page(LinkPage::Clouds) => "page:clouds",
+            Body::Page(LinkPage::Shortcuts) => "page:shortcuts",
             Body::Page(_) => "page",
         }
     }

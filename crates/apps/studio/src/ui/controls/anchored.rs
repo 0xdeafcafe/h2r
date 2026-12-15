@@ -158,12 +158,6 @@ pub fn anchored_window<'ui>(
     ui.window(name.to_owned()).flags(ANCHORED | flags)
 }
 
-/// A dialog window: centred on the main window, re-centred when it is
-/// resized, not draggable.
-pub fn dialog_window<'ui>(ui: &'ui Ui, name: &str, flags: WindowFlags) -> Window<'ui> {
-    anchored_window(ui, name, Host::main(ui), Anchor::Centre, [0.0, 0.0], flags)
-}
-
 /// The toast: the bottom right corner of the main window, growing up and
 /// left as its text does.
 pub fn toast_window<'ui>(ui: &'ui Ui, name: &str, flags: WindowFlags) -> Window<'ui> {
@@ -309,7 +303,7 @@ mod tests {
 
     /// Every `ui.window(` outside tests is a frame pane (`frame::pinned`,
     /// `frame::pane`) or on [`MOVABLE`]; every other window goes through
-    /// [`anchored_window`], [`dialog_window`] or [`toast_window`].
+    /// [`anchored_window`] or [`toast_window`]; a tool is a page (`ui::tool_pages`).
     #[test]
     fn anchored_views_leave_no_free_window() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -340,7 +334,7 @@ mod tests {
         }
         assert!(
             found.is_empty(),
-            "windows not anchored (use frame::pinned, controls::anchored_window, dialog_window or toast_window): {found:#?}"
+            "windows not anchored (use frame::pinned, controls::anchored_window or toast_window; a tool is a page of the strip): {found:#?}"
         );
         let stale: Vec<&str> = MOVABLE.iter().map(|(f, _)| *f).filter(|f| !allowed.contains(f)).collect();
         assert!(stale.is_empty(), "MOVABLE names files with no free window: {stale:?}");

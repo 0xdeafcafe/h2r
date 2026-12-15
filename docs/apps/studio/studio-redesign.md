@@ -1814,10 +1814,9 @@ waits for the return to World.
 | Tab, Shift+Tab, Enter, Esc | A field being typed in | The next field, the one before, keep, put back |
 | Cmd+/ | Everywhere | The shortcut sheet |
 
-The sheet (Cmd+/, **Help > Keyboard shortcuts**) is drawn from the table,
-a section per context. It stays inside the work area with a 12 pt inset
-at any size, restored or dragged (`interact::fit_sheet`), and its table
-scrolls under the fixed note. The menus take their key text from the table
+The sheet (Cmd+/, **Help > Keyboard shortcuts**) is a page of the strip
+(`shortcuts`, [frame.md](frame.md#tool-pages)) drawn from the table, a
+section per context; its table scrolls under the fixed note. The menus take their key text from the table
 (`shortcuts::text`), and `shortcut.list` returns the rows.
 
 ### Interaction over the API

@@ -1891,6 +1891,7 @@ impl App {
             }
         }
         self.sync_pages();
+        self.sync_tool_pages();
     }
 
     fn run_action(&mut self, action: Action) {

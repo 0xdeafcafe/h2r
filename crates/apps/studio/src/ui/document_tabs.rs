@@ -467,6 +467,12 @@ fn link_tip(link: LinkPage) -> &'static str {
         LinkPage::Packages => "Packages: the packages the open scenario writes to",
         LinkPage::Strings => "Strings: the string tables",
         LinkPage::Fonts => "Fonts: the fonts the menus and the HUD draw with",
+        LinkPage::Make => "Make: each kind's Classic and AI makers, and the one chosen",
+        LinkPage::ImageEditor => "Image editor: generate and edit a bitmap's picture",
+        LinkPage::ModelEditor => "Model editor: the model section in edit mode",
+        LinkPage::History => "History: the project's commits, branches and restores",
+        LinkPage::Clouds => "Clouds: the open scenario's cloud layers",
+        LinkPage::Shortcuts => "Keyboard shortcuts: every key, from the one shortcut table",
     }
 }
 

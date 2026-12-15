@@ -110,7 +110,7 @@ signin-code/code-wrong --ui-press up,right`.
 menu icon, a screen's art, a HUD widget's picture or any texture. It is
 on a selected picture in **Selected** here, on a bitmap widget in the
 HUD tool, and as **Generate...** in the Textures tool's PNG panel. Each
-opens the **Image editor** window on that image of the map open in
+opens the **Image editor** page on that image of the map open in
 Studio (for a menu, open your `mainmenu` map first).
 
 1. **Image** is the image the picture goes into; the line under it gives

@@ -36,7 +36,7 @@ command bar and `shell.menus`.
 | Go | Command bar, Quick open, Get Started, World, Back, Forward, Next and Previous tab |
 | Game | Play, Stop, Pause, Resume, Step, Edit, Preview in game, the game switches, Pending edits |
 | Window | Minimize, Zoom, Bring All to Front |
-| Help | Keyboard shortcuts |
+| Help | Keyboard shortcuts (a page of the strip, [frame.md](frame.md#tool-pages)) |
 
 Content and Engine are the global bar's ribbons, not menu bar menus.
 Without the system menu bar (`native_menu` off) `window_menu_bar` draws the

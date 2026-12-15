@@ -655,7 +655,29 @@ open the pill's menu with a state's button (`Fix::PairGame`).
 These stay at the mouse: context menus (a right click), the viewport's
 key menus (Add, the pie, Tool), and lists a menu's row opens (More's
 tool lists, View's grid steps, a package's Rename…), which open where
-that row was. Dialogs are centred ([Views are anchored](#views-are-anchored)).
+that row was. Modals are centred ([Views are anchored](#views-are-anchored)); a tool is a page ([A tool is a tab](#a-tool-is-a-tab-a-modal-only-asks)).
+
+### A tool is a tab; a modal only asks
+
+A tool or an editor (Make, the image editor, the model editor, History,
+Clouds, the keyboard shortcuts) opens as one page of the strip, with the
+page layout: its page header, then its controls and body. Opening it again
+brings the same tab forward; its state is kept while another tab is in
+front. Nothing that is a place to work opens as a window over the frame
+([frame.md](frame.md#tool-pages)).
+
+A modal only asks, and blocks until answered:
+
+| Stays a modal | Examples |
+|---|---|
+| Save, Discard or Cancel | unsaved edits on close or open, Quit |
+| A destructive confirm | Revert, Reset, Overwrite, Replace, Restore |
+| A one-field prompt | Rename, Save to scenario, New game type script |
+| A pick from a short list | a tag, a colour, a bitmap, a built-in variant |
+| The OS file picker | Open, Import, Export |
+
+A new tool gets a `LinkPage` and its `tool:<key>` address, never a
+window; a new modal goes through `controls::dialog` or `auto_dialog`.
 
 ### Views are anchored
 
@@ -664,9 +686,9 @@ a place it is re-placed at every frame:
 
 | Kind | Held to | How |
 |---|---|---|
-| Pane | a region of the frame's docking layout | `frame::pinned`, `frame::pane` (`PANE` flags) |
+| Pane, and a tool's page | a region of the frame's docking layout; a tool is a page of the strip ([A tool is a tab](#a-tool-is-a-tab-a-modal-only-asks)) | `frame::pinned`, `frame::pane` (`PANE` flags) |
 | Overlay (toolbar, chip, tool panel, peek card, completion list) | a named corner or edge of its host rect, a fixed offset in | `controls::anchored_window(ui, name, host, Anchor::TopRight, offset, flags)` |
-| Dialog and tool window | the main window's centre | `controls::dialog_window`, `controls::dialog`, `auto_dialog`, `theme::dialog_surface` |
+| Modal (it asks) | the main window's centre | `controls::dialog`, `auto_dialog`, `theme::dialog_surface` |
 | Toast | the bottom-right corner, one stack | `controls::toast_window` |
 
 Tooltips and popups follow [Popups open beside their button](#popups-open-beside-their-button).

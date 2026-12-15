@@ -1,11 +1,11 @@
 # The model editor
 
 Status: Partly built. One render model section at a time; Textured shades each face with its material's diffuse picture only; the game has not loaded a saved patch yet.
-Code: `crates/apps/studio/src/ui/model_edit.rs` (`window`), `crates/apps/studio/src/app/model_edit.rs` (`App::find_model`, `App::model_section`, `App::save_mesh_edits`), `crates/apps/studio/src/app/package_doc.rs` (`put_map_patch`), `crates/apps/studio/src/api/geometry/model_edit.rs` (`mesh.open`, `mesh.op`, `mesh.stats`, `mesh.save`, `mesh.select`), `crates/tools/mesh-edit/src/modal.rs` (`Modal`), `crates/tools/mesh-edit/src/inspect.rs` (`Mesh::stats`, `Mesh::ids_in_box`).
+Code: `crates/apps/studio/src/ui/model_edit.rs` (`page`, `sync`), `crates/apps/studio/src/app/model_edit.rs` (`App::find_model`, `App::model_section`, `App::save_mesh_edits`), `crates/apps/studio/src/app/package_doc.rs` (`put_map_patch`), `crates/apps/studio/src/api/geometry/model_edit.rs` (`mesh.open`, `mesh.op`, `mesh.stats`, `mesh.save`, `mesh.select`), `crates/tools/mesh-edit/src/modal.rs` (`Modal`), `crates/tools/mesh-edit/src/inspect.rs` (`Mesh::stats`, `Mesh::ids_in_box`).
 Tests: `crates/apps/studio/src/api/tests/model_edit_tests.rs`, the unit tests in `crates/tools/mesh-edit/src/{modal,inspect}.rs`.
 Switch: none. The save obeys Edit's **Allow unverified geometry writes**.
 
-The model editor edits a render model (`mode`) of the open map face by face, with Blender's selection, keys and modal G, R and S. It is a window over the Modeling tool's session ([modeling.md](../../tools/mesh-edit/modeling.md)): the section opens in edit mode, every edit is a `MeshOp` applied as one undo step of the map document, and the bytes saved are the ones the map's own save writes for that section. Save puts those bytes in the edit target as a `map-patch` item. An edit the format cannot hold yet is refused at save with the reason; nothing is written.
+The model editor edits a render model (`mode`) of the open map face by face, with Blender's selection, keys and modal G, R and S. It is a page of the strip ([frame.md](frame.md#tool-pages)) over the Modeling tool's session ([modeling.md](../../tools/mesh-edit/modeling.md)): the section opens in edit mode, every edit is a `MeshOp` applied as one undo step of the map document, and the bytes saved are the ones the map's own save writes for that section. Save puts those bytes in the edit target as a `map-patch` item. An edit the format cannot hold yet is refused at save with the reason; nothing is written.
 
 ## Layout
 
@@ -46,9 +46,9 @@ mesh.open {tag} / Edit mode on a model section
         v
 GeometrySession (geometry_edit): the section as a mesh_edit::Mesh
         |                     ^
-        | one MeshOp a step   | ModelAction::Apply (window keys, panel, mesh.op, mesh.select)
+        | one MeshOp a step   | ModelAction::Apply (page keys, panel, mesh.op, mesh.select)
         v                     |
-Model editor window (ui/model_edit.rs): orbit camera, solid | wire | textured,
+Model editor page (ui/model_edit.rs): orbit camera, solid | wire | textured,
 selection overlay, modal G R S preview
         |
         v  Save to package / mesh.save
@@ -57,7 +57,7 @@ App::geometry_changes -> fresh Scenario + set_geometry_changes -> edited_bytes
 ```
 
 1. **Open.** `App::find_model` finds the `mode` by tag id, path or a unique part of the path in the open map's index. `App::model_section` lists its sections (`geometry_edit::list_model`) and picks one: the one asked for, else the one with the most triangles, the main region's highest level of detail. `ModelAction::Open` reads it as a mesh, coincident vertices welded.
-2. **The window.** `ui::model_edit::window` draws while the target in edit mode is a model section. The faces are painted far to near with their outlines, so nearer faces hide the edges behind them. Solid shades each face by how squarely it faces the eye; Wire draws edges only; Textured maps each face's corner texture coordinates onto its material's diffuse picture (`ui::uv::picture`), and a face without one is shaded solid. The selection draws over everything by mode. The camera frames the section when it opens and on **Frame** or Home.
+2. **The page.** `ui::model_edit::page` draws the target in edit mode; a model section entering edit mode brings the page forward and edit mode ending closes it (`ui::model_edit::sync`). The faces are painted far to near with their outlines, so nearer faces hide the edges behind them. Solid shades each face by how squarely it faces the eye; Wire draws edges only; Textured maps each face's corner texture coordinates onto its material's diffuse picture (`ui::uv::picture`), and a face without one is shaded solid. The selection draws over everything by mode. The camera frames the section when it opens and on **Frame** or Home.
 3. **Selecting.** A click picks the element under the pointer (`app::mesh_tool::click_ops`), a drag boxes (`box_ops`); Shift adds (a click toggles), Ctrl or Cmd takes a box away. L and Ctrl+L select linked, Ctrl+= and Ctrl+- grow and shrink, A, Alt+A and Ctrl+I select all, none and the inverse.
 4. **Modal transforms.** G, R and S start a `mesh_edit::Modal` about the selection's centre. The pointer drives it in the view's plane (move), round the pivot (rotate) or toward and away from it (scale). X, Y and Z keep it to that axis, Shift with the key to the plane without it, the same key again frees it. A typed number sets the amount: units for move, degrees for rotate, a factor for scale. The selected vertices are drawn where it puts them. Enter or a left click applies it as one `MeshOp::Transform`; Esc or a right click drops it. After Shift+D (duplicate) a move starts at once, as in Blender.
 5. **Ops.** The rest of the edit-mode keymap (`app::mesh_tool::KEYMAP`) applies its op with the values its tool last ended on: E extrude, X or Delete delete, M merge, Shift+N recalculate normals outward, Alt+N flip, I inset, Ctrl+B bevel, Ctrl+R loop cut (through the edge under the pointer), F fill, Ctrl+T triangulate. Tab leaves edit mode. The rail's icons apply the same ops.
@@ -67,7 +67,7 @@ App::geometry_changes -> fresh Scenario + set_geometry_changes -> edited_bytes
 
 ## Keys
 
-The window has the keys while the pointer is over its canvas or a modal transform runs; the level viewport's edit-mode keys stand down then (`ui.rs`, `ModelEditor::has_keys`).
+The page has the keys while the pointer is over its canvas or a modal transform runs; the level viewport's edit-mode keys stand down then (`ui.rs`, `ModelEditor::has_keys`).
 
 | Key | Does |
 |---|---|
@@ -122,4 +122,4 @@ h2 studio mesh.save '{}'
 - [modeling.md](../../tools/mesh-edit/modeling.md): the kernel, the ops, the level viewport's edit mode.
 - [modeling-targets.md](../../tools/mesh-edit/modeling-targets.md): the `mode` section round trip and its write classes.
 - [studio-redesign.md](studio-redesign.md), "Contents": the `map-patch` item.
-- [design-standards.md](design-standards.md): the window's controls.
+- [design-standards.md](design-standards.md): the page's controls.

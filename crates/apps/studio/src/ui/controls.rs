@@ -35,7 +35,7 @@ pub use page::*;
 pub mod popup_anchor;
 pub use popup_anchor::{begin_popup_below, open_popup_below, open_popup_from};
 pub mod anchored;
-pub use anchored::{Anchor, Host, anchored_window, dialog_window, toast_window};
+pub use anchored::{Anchor, Host, anchored_window, toast_window};
 mod framing;
 pub use framing::{Framing, centred, framing_flags, framing_items, picture_room};
 

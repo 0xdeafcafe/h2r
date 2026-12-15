@@ -5,7 +5,9 @@
 //! app holds (New map, New asset, Generate lightmaps, Imports, New tag) is
 //! switched here at once; a popup only the window draws (the Scenarios
 //! picker, Open package, About) is queued for its next frame, and the window
-//! reports what it shows.
+//! reports what it shows. A tool (Make, the image editor, the model
+//! editor, History, Clouds, the keyboard shortcuts) is a page, not a
+//! dialog: its id opens and closes its tab ([`App::open_tool_page`]).
 
 use serde_json::{Value, json};
 use starter_map::Kind;
@@ -30,6 +32,13 @@ pub const DIALOGS: &[DialogInfo] = &[
     DialogInfo { id: "new-asset", label: "New asset", about: "Make a picture with Codex and keep it in a package", window: false },
     DialogInfo { id: "imports", label: "Imports", about: "The Imports page: Halo 1, Halo 3 and Campaign Evolved conversions, failures and gaps", window: false },
     DialogInfo { id: "new-tag", label: "New tag", about: "Make a tag in a package", window: false },
+    // The tools: each opens its page of the strip (docs/apps/studio/frame.md, "Tool pages").
+    DialogInfo { id: "make", label: "Make", about: "The Make page: each kind's Classic and AI makers", window: false },
+    DialogInfo { id: "image-editor", label: "Image editor", about: "The image editor page, on the bitmap slot last picked", window: false },
+    DialogInfo { id: "model-editor", label: "Model editor", about: "The model editor page, on the model section in edit mode", window: false },
+    DialogInfo { id: "history", label: "History", about: "The History page: the project's commits, branches and restores", window: false },
+    DialogInfo { id: "clouds", label: "Clouds", about: "The Clouds editor page", window: false },
+    DialogInfo { id: "shortcuts", label: "Keyboard shortcuts", about: "The keyboard shortcuts page", window: false },
     DialogInfo { id: "scenarios", label: "Scenarios", about: "The picker that opens a scenario", window: true },
     DialogInfo { id: "open-package", label: "Open package", about: "A local package, or one made for the open scenario", window: true },
     DialogInfo { id: "about", label: concat!("About ", crate::product!()), about: "ick's mark, the version, the credits and the .ASS Error photo", window: true },
@@ -122,6 +131,7 @@ impl App {
             "new-asset" => self.new_asset.form.open,
             "imports" => self.imports_visible(),
             "new-tag" => self.edits.new_tag.is_some(),
+            _ if tool_page(id).is_some() => tool_page(id).is_some_and(|page| self.link_page_open(page)),
             _ => self.dialogs.wanted(id).unwrap_or_else(|| self.dialogs.shown.contains(&id)),
         }
     }
@@ -178,6 +188,11 @@ impl App {
             ("new-map", false) => self.dialogs.new_map = None,
             ("new-asset", _) => self.new_asset.form.open = open,
             ("imports", _) => self.imports_show(open, None),
+            (id, open) if tool_page(id).is_some() => match tool_page(id) {
+                Some(page) if open => self.open_tool_page(page),
+                Some(page) => self.close_tool_page(page),
+                None => {}
+            },
             // The one New tag flow, prefilled from the page in front.
             ("new-tag", true) if self.edits.new_tag.is_none() => {
                 self.open_new_tag(NewTagScope::Repository, self.new_tag_context());
@@ -188,6 +203,11 @@ impl App {
         }
         Ok(info.id)
     }
+}
+
+/// The tool page dialog `id` opens, if it is a tool's.
+fn tool_page(id: &str) -> Option<super::shell::LinkPage> {
+    super::shell::LinkPage::from_key(id).filter(|p| p.is_tool())
 }
 
 /// `name`, `kind` and `starter` of a `shell.dialog {id: "new-map"}`.
