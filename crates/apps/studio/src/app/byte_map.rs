@@ -1036,9 +1036,10 @@ pub fn values(doc: &TagDoc, tag: TagId, node: &Node) -> Option<Values> {
     let w = f.kind.width();
     let element = node.element;
     let line = |b: &[u8]| json_line(&tag_api::value_of(doc, tag, element, f, b));
-    let disc = doc.read_origin(tag, element, f.offset, w).ok().flatten().map(line);
+    let disc = doc.read_origin(tag, element, f.offset, w).ok().flatten().map(|b| line(b));
     let saved = saved_bytes(doc, tag, element, f.offset, w).map(|b| line(&b));
-    Some(Values { disc, saved, draft: line(&doc.read(tag, node.address, w)?) })
+    let draft = doc.read(tag, node.address, w)?;
+    Some(Values { disc, saved, draft: line(draft.as_slice()) })
 }
 
 /// The Saved bytes of a field: the disc's with the enabled packages'
