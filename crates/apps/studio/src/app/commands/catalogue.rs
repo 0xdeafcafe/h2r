@@ -402,28 +402,28 @@ pub(crate) const CATALOGUE: &[Def] = &[
     // Help.
     def("cheat-sheet", M::Help, "", i::COMMAND, "Keyboard shortcuts", "Every key, from the one shortcut table", R::Window(W::CheatSheet)).key(K::CheatSheet),
     // Content: what can be opened.
-    def("maps", M::Content, "Scenario", i::MAP, "Scenarios", "Pick a scenario to open, or close the open one", R::Row(Row::Maps)),
+    def("maps", M::Content, "Scenario", i::MAP, "Scenarios", "Open a scenario, or close the open one", R::Row(Row::Maps)),
     def("new-map", M::Content, "Scenario", i::MAP_PLUS, "New scenario...", "Name a scenario, pick a starter and build it", R::Window(W::NewMap)),
     def("forge", M::Content, "Scenario", i::PENCIL_RULER, "Forge", "Edit the open level as a map variant", R::Act(forge)).when(scenario),
-    def("lightmaps", M::Content, "Scenario", i::SPARKLES, "Lightmaps", "Each BSP's lightmap, the shading views, and Bake", R::Act(lightmaps)).when(scenario),
-    def("tags", M::Content, "Library", i::TREE, "Tag repo", "Browse every tag in the store, across all maps", R::Page("tags")),
+    def("lightmaps", M::Content, "Scenario", i::SPARKLES, "Lightmaps", "Each BSP's lightmap, its shading, and Bake", R::Act(lightmaps)).when(scenario),
+    def("tags", M::Content, "Library", i::TREE, "Tag repo", "Every tag in the store, across all maps", R::Page("tags")),
     def("text", M::Content, "Library", i::LANGUAGES, "Strings", "Search and edit the maps' strings and labels", R::Page("strings")),
     def("fonts", M::Content, "Library", i::TYPE, "Fonts", "Edit the game's fonts, glyph by glyph", R::Page("fonts")),
-    def("films", M::Content, "Library", i::FILM, "Captures", "Watch recorded games and browse your screenshots", R::Page("films")),
-    def("game-content", M::Content, "Game content", i::SWORDS, "Game content", "Game types, scripts, variants, map variants and films", R::Act(game_content)),
-    def("game-variants", M::Content, "Game content", i::SLIDERS, "Game variants", "Pick a game type, set its rules, save a variant", R::Page("game-content:variant")),
+    def("films", M::Content, "Library", i::FILM, "Captures", "Browse films and screenshots", R::Page("films")),
+    def("game-content", M::Content, "Game content", i::SWORDS, "Game content", "Game types, scripts, variants and films", R::Act(game_content)),
+    def("game-variants", M::Content, "Game content", i::SLIDERS, "Game variants", "Pick a game type, set rules, save a variant", R::Page("game-content:variant")),
     def("clips", M::Content, "Game content", i::SKIP_FORWARD, "Clips", "Theater's saved ranges of films, in Captures", R::Act(clips)),
     def("playlists", M::Content, "Game content", i::LOG, "Playlists", "Which maps and variants a playlist rotates", R::Page("playlists")),
-    def("skulls", M::Content, "Game content", i::SHIELD, "Skulls", "Skull sets: which skulls are on and their effects", R::Page("skulls")),
+    def("skulls", M::Content, "Game content", i::SHIELD, "Skulls", "Skull sets: which are on and what they do", R::Page("skulls")),
     def("campaigns", M::Content, "Game content", i::FLAG, "Campaigns", "Ordered missions of Halo 1, 2 and 3 levels", R::Page("campaigns")),
-    def("games", M::Content, "Sources", i::DISC, "Games", "The discs and games installed in your disc folder", R::Row(Row::Games)),
-    def("imports", M::Content, "Sources", i::PACKAGE, "Imports...", "Halo 1 and 3 conversions: state, failures and gaps", R::Row(Row::Imports)),
+    def("games", M::Content, "Sources", i::DISC, "Games", "The discs and games in your disc folder", R::Row(Row::Games)),
+    def("imports", M::Content, "Sources", i::PACKAGE, "Imports...", "Halo 1 and 3 conversions and their gaps", R::Row(Row::Imports)),
     // Engine: the game's own parts and the running game.
-    def("engine-ui", M::Engine, "Interface", i::MAXIMIZE, "UI", "The game's menus and screens, laid out and checked", R::Page("ui")),
+    def("engine-ui", M::Engine, "Interface", i::MAXIMIZE, "UI", "Lay out and check game screens", R::Page("ui")),
     def("engine-hud", M::Engine, "Interface", i::SLIDERS, "HUD", "The in-game HUD: meters, reticles and text", R::Page("hud")),
-    def("engine-vr", M::Engine, "Interface", i::GLASSES, "VR", "Test scenes, hands and weapon grips in a headset", R::Page("vr")),
+    def("engine-vr", M::Engine, "Interface", i::GLASSES, "VR", "Hands, grips and test scenes in a headset", R::Page("vr")),
     def("engine-session", M::Engine, "Live game", i::GAMEPAD, "Session", "The running game: its link, state and timing", R::Page("session")),
-    def("engine-rendering", M::Engine, "Live game", i::GAUGE, "Rendering", "The game's render passes, with Off and Solo on each", R::Page("rendering")),
+    def("engine-rendering", M::Engine, "Live game", i::GAUGE, "Rendering", "Render passes, each with Off and Solo", R::Page("rendering")),
     def("engine-objects", M::Engine, "Live game", i::BOXES, "Objects", "The objects alive in the running game", R::Page("objects")),
     // Devices: one tab.
     def("device-builds", M::Devices, "", i::MONITOR_SMARTPHONE, "Devices", "Build, install and debug for Apple devices, Quest and Xbox", R::Window(W::DeviceBuilds)),
@@ -596,6 +596,11 @@ mod tests {
             assert!(!d.icon.is_empty() && !d.label.is_empty(), "{}", d.id);
             let n = d.explain.chars().count();
             assert!((1..=60).contains(&n) && !d.explain.contains('\n'), "{}: {n} characters", d.id);
+            // The ribbon's 300 pt column shows about 44 characters of a
+            // caption before it cuts one (`controls::ribbon::COLUMN`).
+            if matches!(d.menu, Menu::Content | Menu::Engine) {
+                assert!(n <= 44, "{}: {n} characters cut in the ribbon's column", d.id);
+            }
         }
         // A menu's groups are contiguous: a group never comes back later.
         for menu in Menu::ALL {

@@ -1529,18 +1529,19 @@ fn type_icon(ty: GameType) -> &'static str {
     }
 }
 
-/// What a game type plays like, one line.
+/// What a game type plays like, in the few words a list row shows whole
+/// beside its icon in the 220 pt list (under 28 characters).
 fn type_note(ty: GameType) -> &'static str {
     match ty {
-        GameType::Ctf => "Take the other team's flag to your base",
+        GameType::Ctf => "Capture the enemy flag",
         GameType::Slayer => "Score by killing",
         GameType::Oddball => "Score by holding the ball",
         GameType::King => "Score by holding the hill",
-        GameType::Juggernaut => "One strong player, hunted by the rest",
-        GameType::Territories => "Hold more territories than the other team",
-        GameType::Assault => "Plant the bomb in their base, or defend",
+        GameType::Juggernaut => "One player versus all",
+        GameType::Territories => "Hold the most territories",
+        GameType::Assault => "Bomb their base, or defend",
         GameType::Script => "Plays a rules script",
-        GameType::Other(_) => "A game type of another engine",
+        GameType::Other(_) => "Another engine's game type",
     }
 }
 
