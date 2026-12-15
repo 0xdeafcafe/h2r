@@ -2,8 +2,10 @@
 //! without an adapter): the noise the compute passes make is the CPU's and
 //! its mip levels are means of it, the layer draws over the sky and not
 //! over a near surface, two eyes 6.4 cm apart see the same clouds, and the
-//! sky cube's numbers on the GPU are the CPU's. `preview_frames` renders an
-//! item's review sheet over a painted sky.
+//! sky cube's numbers on the GPU are the CPU's, and a headless frame
+//! through the frame graph holds the layer and lists its passes for
+//! `render.frame`. `preview_frames` renders an item's review sheet over a
+//! painted sky.
 #![cfg(feature = "gpu")]
 use frame_types::RenderCamera;
 use sky_clouds::SkyClouds;
@@ -805,4 +807,122 @@ fn preview_frames() {
         .map(|k| Shot { name: format!("seq-{k:02}"), camera: camera((6.0 * k as f32).to_radians(), 8.0), seconds: 4.0 + k as f32 })
         .collect();
     run(&sequence, 4, false);
+}
+
+/// What a walk's observer is told of the clouds, as text: each run, slot
+/// and stage, and each draw by its stage, its shader (the pass's label)
+/// and its target.
+struct Told(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
+
+impl native_render::frame_graph::WalkObserver for Told {
+    fn recording(&self) -> bool {
+        true
+    }
+    fn pass(&mut self, colour: frame_types::TargetRef, depth: frame_types::TargetRef) {
+        self.0.lock().unwrap().push(format!("pass {colour:?} {depth:?}"));
+    }
+    fn slot(&mut self, view: u8, slot: &'static str) {
+        self.0.lock().unwrap().push(format!("slot {view} {slot}"));
+    }
+    fn stage(&mut self, name: &'static str) {
+        self.0.lock().unwrap().push(format!("stage {name}"));
+    }
+    fn draw(&mut self, draw: &native_render::frame_graph::DrawNote) {
+        self.0.lock().unwrap().push(format!("draw {} {} {}", draw.stage, draw.summary.shader, draw.target));
+    }
+    fn clear(&mut self) {}
+    fn copy(&mut self, _: frame_types::TargetRef, _: frame_types::TargetRef) {}
+    fn snapshot(&mut self, _: usize, _: &mut dyn FnMut() -> Result<native_render::frame_graph::Snapshot, String>) {}
+    fn complete(self: Box<Self>, _: &native_render::frame_graph::FrameReport, _: u64) {}
+}
+
+/// A stage that draws nothing, in its view's `slot`.
+struct Quiet(&'static str);
+
+impl native_render::Stage for Quiet {
+    fn name(&self) -> &'static str {
+        self.0
+    }
+    fn record(&mut self, _: &gfx::external::ExternalAttachments, _: &native_render::program::ViewInputs) -> native_render::StageWork {
+        native_render::StageWork::Encoded(gfx::external::ExternalEncoded { ranges: 0, draws: 0, passes: 0, commands: Box::new(|_| {}) })
+    }
+}
+
+/// A sky-blue frame with game view 0 looking up into [`look`]'s layer: an
+/// opaque stage and a transparent one, watched by `told` when given.
+fn cloud_frame(told: Option<std::sync::Arc<std::sync::Mutex<Vec<String>>>>) -> native_render::Frame {
+    use frame_scene::{SceneBuilder, SceneId, Stamp, ViewKey, ViewKind};
+    use frame_types::{Slot, SlotAt, TargetRef};
+    use native_render::FrameOp;
+    let mut b = SceneBuilder::default();
+    b.begin(SceneId::default());
+    // The whole guest frame (top, left, bottom, right).
+    let camera = RenderCamera { viewport: [0, 0, 480, 640], ..camera(0.0) };
+    b.open_view(ViewKey { kind: ViewKind::Game, player: 0, view: 0 }, camera).unwrap();
+    let scene = b.seal(Stamp::default()).expect("a scene");
+    let [r, g, b, a] = SKY.map(|c| c as f32);
+    let stage = |slot, name| FrameOp::Stage { slot: SlotAt { slot, view: 0 }, stage: Box::new(Quiet(name)) };
+    let ops = vec![
+        FrameOp::Bind { colour: TargetRef::SceneColour, depth: TargetRef::SceneDepth },
+        FrameOp::Clear {
+            colour: TargetRef::SceneColour,
+            depth: TargetRef::SceneDepth,
+            clear: gfx::Clear { color: Some([r, g, b, a]), depth: Some(1.0), stencil: Some(0), color_mask: None },
+        },
+        stage(Slot::Opaque, "world"),
+        stage(Slot::Transparents, "glass"),
+    ];
+    let observe: Option<native_render::frame_graph::Observe> =
+        told.map(|t| Box::new(move |_, _| Box::new(Told(t)) as Box<dyn native_render::frame_graph::WalkObserver>) as _);
+    native_render::Frame {
+        scene,
+        ops,
+        present: gfx::present_camera::Present::Guest { image: None, reference: false },
+        readback: None,
+        observe,
+        projection_factor: None,
+        particles: None,
+    }
+}
+
+/// A headless frame through the frame graph with Clouds On and a layer in
+/// force (an `h2 serve` with `H2_BOOT_GFX`, a `render.capture`): the
+/// capture holds the layer, and the walk tells its observer
+/// (`render.frame`) of the clouds' passes, a run of their own on the
+/// scene's colour after the view's last stage before its transparents,
+/// the noise's passes first on the layer's first frame
+/// (docs/engine/native-render/post/clouds.md, "The passes").
+#[test]
+fn a_headless_frame_with_clouds_on_records_the_cloud_passes() {
+    let Ok(ctx) = gfx::GfxContext::headless() else {
+        eprintln!("no wgpu adapter; skipping");
+        return;
+    };
+    use native_render::options::Clouds as Row;
+    let size = (160, 120);
+    let on = native_render::RenderOptions { clouds: Row::On, ..Default::default() };
+    let off = native_render::RenderOptions { clouds: Row::Off, ..on };
+    sky_clouds::set(Some(look()));
+    let told = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let mut renderer = native_render::Renderer::new(ctx.clone(), size);
+    let with = renderer.capture_frame_with(&mut cloud_frame(Some(told.clone())), size, on);
+    let lines = told.lock().unwrap().clone();
+    let without = native_render::Renderer::new(ctx.clone(), size).capture_frame_with(&mut cloud_frame(None), size, off);
+    sky_clouds::set(None);
+
+    let at = |line: &str| lines.iter().position(|l| l == line).unwrap_or_else(|| panic!("{line:?} in {lines:#?}"));
+    let clouds = at("stage clouds");
+    assert!(at("stage world") < clouds && clouds < at("stage glass"), "after the opaque stage, before the transparents: {lines:#?}");
+    assert_eq!(lines[clouds - 2..clouds], ["pass SceneColour None".to_string(), "slot 0 opaque".to_string()], "{lines:#?}");
+    let named: Vec<String> = lines[clouds + 1..].iter().take_while(|l| l.starts_with("draw clouds ")).cloned().collect();
+    assert_eq!(named.len() as u64, NOISE_PASSES + native_render::clouds::PASSES, "{named:#?}");
+    assert!(named[..NOISE_PASSES as usize].iter().all(|l| l.starts_with("draw clouds Clouds noise")), "{named:#?}");
+    let frame_passes: Vec<String> = named[NOISE_PASSES as usize..].iter().map(|l| l["draw clouds ".len()..].to_string()).collect();
+    for (told, (label, _)) in frame_passes.iter().zip(native_render::clouds::frame_passes(size, native_render::clouds::march_scale(&look()))) {
+        assert!(told.starts_with(&format!("{label} ")), "{told} is {label}");
+    }
+    assert!(frame_passes.last().is_some_and(|l| l.ends_with(&format!("{}x{} {:?}", size.0, size.1, COLOUR_FORMAT))), "the composite draws the scene: {frame_passes:#?}");
+
+    let difference = mean_difference(&with.rgba, &without.rgba);
+    assert!(difference > 0.02, "the capture holds the layer: {difference}");
 }
