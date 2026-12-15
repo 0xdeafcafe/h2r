@@ -15,16 +15,22 @@
 //! | [`replicated_transform`] | `(object: eax)`; `ret` | `28`, then `esi`, `edi`, `ebx` | `a9640`, `a9820`, `a9a70`, `a9b40`, `a99f0` |
 //! | [`type_new`] | `(object: ebx, a, b) -> al`; `ret 8` | `ebp`, `esi`, `edi` | each ancestor's slot `+2c` |
 //! | [`deferred_fire`] | `()`; `ret` | `14` | `baeb0`, `fd980` |
-//! | [`collect`] | `()`; `ret` | `2a04` (`_chkstk`), then `ebx`, `ebp`, `esi`, `edi` | `bf1c0`, each pass's `pre` and `main` |
+//! | [`collect`] | `()`; `ret` | `2a04` (`_chkstk`), then `ebx`, `ebp`, `esi`, `edi` | each pass's `pre` and `main` |
+//! | [`collect_gate`] | `(mode: eax, done: esi) -> al`; `ret` | `edi` (mode 3) | none |
 //! | [`spatial_visit`] | `(lists, types, location, centre, radius, out, capacity) -> ax`; `ret 1c` | `420`, then `ebx`, `ebp`, `esi`, `edi` | `14a5b0`, `b8940`, `b8a10` |
 //!
 //! Each returns the `eax` retail leaves; the callers read `al` or `ax`.
+//! [`collect`] runs [`collect_gate`] as Rust, and both take their sizes
+//! and thresholds from an [`ObjectLimits`] ([`crate::limits::LIMITS`] in
+//! play).
 
 use guest_layout::Datum;
 use guest_layout::entry::GuestCall;
 use guest_layout::points;
 
 use crate::callout::Callout;
+use crate::damage::guest::GuestMem;
+use crate::limits::ObjectLimits;
 use crate::sse::Sse;
 
 const NONE: u32 = u32::MAX;
@@ -43,7 +49,8 @@ pub const REPLICATED_REPORT: u32 = points::OBJECT_REPLICATED_REPORT.base;
 pub const ITERATOR_NEXT: u32 = points::OBJECT_ITERATOR_NEXT.base;
 /// `fd980 (weapon)`; `ret 4`.
 pub const DEFERRED_FIRE_ONE: u32 = points::WEAPON_DEFERRED_FIRE_ONE.base;
-/// `bf1c0 (eax mode, esi done) -> al`; `ret`.
+/// `bf1c0 (eax mode, esi done) -> al`; `ret`: [`collect_gate`], no guest
+/// call.
 pub const COLLECT_GATE: u32 = points::OBJECTS_COLLECT_GATE.base;
 /// `14a5b0 (cluster, centre, radius, capacity, out) -> ax`; `ret 14`.
 pub const CLUSTER_FLOOD: u32 = points::COLLISION_CLUSTER_FLOOD.base;
@@ -52,9 +59,9 @@ pub const CLUSTER_FIRST_COLLIDEABLE: u32 = points::OBJECT_CLUSTER_FIRST_COLLIDEA
 /// `b8a10 (ebx next; cluster, bounds) -> eax`; `ret 8`.
 pub const CLUSTER_FIRST_OTHER: u32 = points::OBJECT_CLUSTER_FIRST_OTHER.base;
 
-/// Every fixed guest function the five kernels call. The type slots and
-/// the collector's passes are called at addresses read from their tables.
-pub const GUEST_CALLS: [u32; 11] = [
+/// Every fixed guest function the kernels call. The type slots and the
+/// collector's passes are called at addresses read from their tables.
+pub const GUEST_CALLS: [u32; 10] = [
     REPLICATED_ATTACHED,
     REPLICATED_READ,
     REPLICATED_POSITION,
@@ -62,7 +69,6 @@ pub const GUEST_CALLS: [u32; 11] = [
     REPLICATED_REPORT,
     ITERATOR_NEXT,
     DEFERRED_FIRE_ONE,
-    COLLECT_GATE,
     CLUSTER_FLOOD,
     CLUSTER_FIRST_COLLIDEABLE,
     CLUSTER_FIRST_OTHER,
@@ -79,6 +85,16 @@ pub const PHASE_STATE: u32 = 0x004d_e2f4;
 pub const HEAP_STATE: u32 = 0x004d_e2ec;
 /// The return address the stack probe `320560` leaves at `E-4`.
 const COLLECT_PROBE_RETURN: u32 = 0x000b_f38a;
+/// The return address `bf380`'s call of `bf1c0` (at `0xbf444`) leaves at
+/// `S-4`.
+const COLLECT_GATE_RETURN: u32 = 0x000b_f449;
+/// `bf380` ends, in no mode, while the phase state's word `+4` is below
+/// this (`cmp word [eax+4], 0x32` at `0xbf3fa`). Not a share of the pool.
+const COLLECT_WORD_FLOOR: i16 = 0x32;
+/// `bf1c0` in mode 2 answers another pass while the word is above this
+/// (`cmp word [eax+4], 0x1e` at `0xbf22d`, `setg`). Not a share of the
+/// pool.
+const GATE_WORD_FLOOR: i16 = 0x1e;
 /// `[0x45dbd8]`: `0.0`, the radius the visit floods above.
 pub const ZERO: u32 = 0x0045_dbd8;
 /// The visit's active byte, generation and per-slot marks.
@@ -253,49 +269,38 @@ pub async fn deferred_fire<H: Callout>(h: &mut H, entry: u32) -> u32 {
 /// entry `ecx` at `E-8`; it is no guest call here.
 ///
 /// The mode: with phase state `+1` set, 1 when `+2` is clear, else 0;
-/// otherwise 3 when the heap's free space (`+2c` less `[+38] - +28 + +38`)
-/// is at most `cccc` or at most `66` object slots are free (`800 - [objects
-/// +3c]`), none (the end) when the state's word `+4` is below `32`, else
-/// 2. Then the passes from `440578` while `bf1c0(mode)` answers yes: a pass
-/// whose type bits hold the mode (and, gated, only with the gate's done
-/// byte set) calls `pre(mode, scratch, 2800)` once (`ret c`) and
-/// `main(mode, scratch, 2800, S+12, buffer, 200)` (`ret 18`); a set `S+12`
-/// repeats the pass. The phase state's `+1` and `+2` are cleared at every
-/// end. `ebx`, `ecx` are the entry's; `ecx` reaches `bf1c0`, which writes
-/// only `cl`, so each call passes what retail holds there.
-pub async fn collect<H: Callout>(h: &mut H, entry: u32, ebx: u32, ecx: u32) -> u32 {
+/// otherwise 3 when the heap's free space ([`heap_free`]) is at most
+/// `limits.collect_heap_free` (retail `cccc`) or at most
+/// `limits.collect_slots_free` (`66`) of `limits.slots` (`800`) are free
+/// (less `[objects+3c]`, the active count), none (the end) when the
+/// state's word `+4` is below `32`, else 2. Then the passes from `440578`
+/// while [`collect_gate`] (`bf1c0`, run as Rust over the same `limits`)
+/// answers yes: a pass whose type bits hold the mode (and, gated, only
+/// with the gate's done byte set) calls `pre(mode, scratch, 2800)` once
+/// (`ret c`) and `main(mode, scratch, 2800, S+12, buffer, 200)` (`ret
+/// 18`); a set `S+12` repeats the pass. The phase state's `+1` and `+2`
+/// are cleared at every end. `ebx`, `ecx` are the entry's.
+pub async fn collect<H: Callout>(h: &mut H, limits: &ObjectLimits, entry: u32, ebx: u32, ecx: u32) -> u32 {
     h.write_u32(entry.wrapping_sub(4), COLLECT_PROBE_RETURN);
     h.write_u32(entry.wrapping_sub(8), ecx);
     let s = entry.wrapping_sub(COLLECT_FRAME);
     let state = h.read_u32(PHASE_STATE);
-    let mut ecx = ecx;
     let mode;
     if h.read_u8(state.wrapping_add(1)) != 0 {
         let full = h.read_u8(state.wrapping_add(2));
-        ecx = low(ecx, full.into());
         mode = u32::from(full == 0);
+    } else if heap_free(h) as i32 <= limits.collect_heap_free as i32 {
+        mode = 3;
     } else {
-        let heap = h.read_u32(HEAP_STATE);
-        let top = h.read_u32(heap.wrapping_add(0x38));
-        let used = if top != 0 {
-            h.read_u32(top).wrapping_sub(h.read_u32(heap.wrapping_add(0x28))).wrapping_add(top)
-        } else {
-            0
-        };
-        ecx = h.read_u32(heap.wrapping_add(0x2c)).wrapping_sub(used);
-        if ecx as i32 <= 0xcccc {
+        let objects = h.read_u32(points::OBJECTS.base);
+        let active = h.read_u32(objects.wrapping_add(0x3c));
+        if limits.slots.wrapping_sub(active) as i32 <= limits.collect_slots_free as i32 {
             mode = 3;
+        } else if (h.read_u16(state.wrapping_add(4)) as i16) < COLLECT_WORD_FLOOR {
+            clear_asked(h, state);
+            return objects;
         } else {
-            let objects = h.read_u32(points::OBJECTS.base);
-            ecx = h.read_u32(objects.wrapping_add(0x3c));
-            if 0x800u32.wrapping_sub(ecx) as i32 <= 0x66 {
-                mode = 3;
-            } else if (h.read_u16(state.wrapping_add(4)) as i16) < 0x32 {
-                clear_asked(h, state);
-                return objects;
-            } else {
-                mode = 2;
-            }
+            mode = 2;
         }
     }
     let done = s.wrapping_add(0x13);
@@ -310,13 +315,14 @@ pub async fn collect<H: Callout>(h: &mut H, entry: u32, ebx: u32, ecx: u32) -> u
             clear_asked(h, state);
             return 0;
         }
-        let gate = GuestCall::new(COLLECT_GATE).eax(mode).ecx(ecx).esi(done).reserve(COLLECT_FRAME);
-        if h.call("collect gate bf1c0", gate).await.eax & 0xff == 0 {
+        // `call bf1c0` at `0xbf444`, with `edi` the pass.
+        let gate = s.wrapping_sub(4);
+        h.write_u32(gate, COLLECT_GATE_RETURN);
+        if collect_gate(h, limits, gate, mode, done, pass) & 0xff == 0 {
             let state = h.read_u32(PHASE_STATE);
             clear_asked(h, state);
             return state;
         }
-        ecx = mode;
         let bit = 1u32 << (mode & 31);
         let runs = h.read_u32(pass.wrapping_sub(8)) & bit != 0
             && (h.read_u8(pass.wrapping_sub(4)) == 0 || h.read_u8(done) != 0);
@@ -348,7 +354,7 @@ pub async fn collect<H: Callout>(h: &mut H, entry: u32, ebx: u32, ecx: u32) -> u
                 .edi(pass)
                 .args([mode, scratch, 0x2800, pass_done, s.wrapping_add(0x14), 0x200])
                 .reserve(COLLECT_FRAME);
-            ecx = h.call("collect pass main", c).await.ecx;
+            h.call("collect pass main", c).await;
             if h.read_u8(pass_done) != 0 {
                 continue;
             }
@@ -358,7 +364,58 @@ pub async fn collect<H: Callout>(h: &mut H, entry: u32, ebx: u32, ecx: u32) -> u
     }
 }
 
-fn clear_asked<H: Callout>(h: &mut H, state: u32) {
+/// The object heap's free bytes, as `bf380` and `bf1c0` read them: its
+/// size `+2c` less what is handed out, `[+38] - +28 + +38` (none when
+/// `+38` is 0).
+fn heap_free<H: GuestMem>(h: &H) -> u32 {
+    let heap = h.read_u32(HEAP_STATE);
+    let top = h.read_u32(heap.wrapping_add(0x38));
+    let used = if top != 0 {
+        h.read_u32(top).wrapping_sub(h.read_u32(heap.wrapping_add(0x28))).wrapping_add(top)
+    } else {
+        0
+    };
+    h.read_u32(heap.wrapping_add(0x2c)).wrapping_sub(used)
+}
+
+/// `bf1c0 (mode: eax, done: esi) -> al`; `ret`: whether the collector
+/// runs another pass in `mode`, and the done byte at `done` (written in
+/// every mode) that lets its gated passes run. `entry` is the gate's
+/// `ESP` (its return address); `edi` the entry's, which mode 3 pushes at
+/// `entry-4`. Signed compares throughout.
+///
+/// | Mode | Answer (`al`) | Done byte | `eax` above `al` |
+/// |---|---|---|---|
+/// | 1 or below | 1 | 0 | the mode's |
+/// | 2 | the phase state's word `+4` above `1e` | 0 | `[0x4de2f4]` |
+/// | 3 and above | heap free below `limits.pass_heap_free` (`19999`), or slots above the high water (`[objects+20] - [objects+38]`) below `limits.pass_slots_free` (`cc`) | heap free below `limits.gated_heap_free` (`6666`), or those slots below `limits.gated_slots_free` (`33`) | `[0x4e0300]` |
+///
+/// The slot count is the array header's maximum (`+20`), as retail reads
+/// it; the thresholds are the limits'. Retail's `ecx` and `edx` leftovers
+/// are not kept: its one caller, `bf380` ([`collect`]), reads only `al`.
+pub fn collect_gate<H: GuestMem>(h: &mut H, limits: &ObjectLimits, entry: u32, mode: u32, done: u32, edi: u32) -> u32 {
+    if mode as i32 <= 1 {
+        h.write_u8(done, 0);
+        return low(mode, 1);
+    }
+    if mode == 2 {
+        let state = h.read_u32(PHASE_STATE);
+        let more = (h.read_u16(state.wrapping_add(4)) as i16) > GATE_WORD_FLOOR;
+        h.write_u8(done, 0);
+        return low(state, more.into());
+    }
+    let free = heap_free(h) as i32;
+    h.write_u32(entry.wrapping_sub(4), edi);
+    let objects = h.read_u32(points::OBJECTS.base);
+    let high = h.read_u32(objects.wrapping_add(0x38));
+    let slots = h.read_u32(objects.wrapping_add(0x20)).wrapping_sub(high) as i32;
+    let more = free < limits.pass_heap_free as i32 || slots < limits.pass_slots_free as i32;
+    let gated = free < limits.gated_heap_free as i32 || slots < limits.gated_slots_free as i32;
+    h.write_u8(done, gated.into());
+    low(objects, more.into())
+}
+
+fn clear_asked<H: GuestMem>(h: &mut H, state: u32) {
     h.write_u8(state.wrapping_add(1), 0);
     h.write_u8(state.wrapping_add(2), 0);
 }
@@ -581,4 +638,122 @@ fn reaches<H: Callout>(h: &H, bounds: u32, q: &Query, collideable: bool) -> bool
     let distance = s.add(partial, bb);
     let rr = s.mul(reach, reach);
     s.at_least(rr, distance)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::damage::guest::fake::Mem;
+    use crate::lights::block_on;
+    use guest_layout::entry::Regs;
+
+    const ARRAY: u32 = 0x2000;
+    const HEAP: u32 = 0x3000;
+    const STATE: u32 = 0x3100;
+    const ENTRY: u32 = 0x8000;
+    const DONE: u32 = 0x5000;
+    const MAIN: u32 = 0x9000;
+    const EDI: u32 = 0x0d0d_0d0d;
+
+    /// A heap of `free` bytes (no top, so nothing handed out) and an array
+    /// of `max` slots, `high` of them under the high water and `active`
+    /// live. The phase state asks nothing; its word is 0.
+    fn world(free: u32, max: u32, high: u32, active: u32) -> Host {
+        let mut m = Mem::new();
+        m.write_u32(PHASE_STATE, STATE);
+        m.write_u32(HEAP_STATE, HEAP);
+        m.write_u32(HEAP + 0x2c, free);
+        m.write_u32(points::OBJECTS.base, ARRAY);
+        m.write_u32(ARRAY + 0x20, max);
+        m.write_u32(ARRAY + 0x38, high);
+        m.write_u32(ARRAY + 0x3c, active);
+        // One pass for mode 3, ungated, with no `pre`.
+        m.write_u32(COLLECT_TABLE - 8, 1 << 3);
+        m.write_u32(COLLECT_TABLE + 4, MAIN);
+        Host { mem: m, calls: Vec::new() }
+    }
+
+    struct Host {
+        mem: Mem,
+        calls: Vec<GuestCall>,
+    }
+
+    crate::damage::guest::fake::delegate_guest_mem!(Host, mem);
+
+    impl Callout for Host {
+        async fn call(&mut self, _: &'static str, c: GuestCall) -> Regs {
+            self.calls.push(c);
+            Regs::default()
+        }
+    }
+
+    /// `bf1c0` in mode 3: its answer and done byte.
+    fn gate(h: &mut Host, limits: &ObjectLimits) -> (bool, u8) {
+        let eax = collect_gate(h, limits, ENTRY, 3, DONE, EDI);
+        assert_eq!(h.read_u32(ENTRY - 4), EDI, "mode 3 pushes edi");
+        assert_eq!(eax & !0xff, ARRAY & !0xff);
+        (eax & 0xff != 0, h.read_u8(DONE))
+    }
+
+    #[test]
+    fn the_gate_thresholds_scale_with_a_raised_pool() {
+        let retail = ObjectLimits::RETAIL;
+        let raised = ObjectLimits::scaled(4096, 2 << 20);
+        // 0x100 slots above the high water: room in 2,048 (not below
+        // `cc`), short in 4,096 (below `199`).
+        assert_eq!(gate(&mut world(0x10_0000, 0x800, 0x700, 0), &retail), (false, 0));
+        assert_eq!(gate(&mut world(0x20_0000, 0x1000, 0xf00, 0), &raised), (true, 0));
+        // `1a000` heap bytes free: room in 1 MiB, short in 2 MiB.
+        assert_eq!(gate(&mut world(0x1_a000, 0x800, 0, 0), &retail), (false, 0));
+        assert_eq!(gate(&mut world(0x1_a000, 0x1000, 0, 0), &raised), (true, 0));
+        // `8000` free: another pass in both; the gated passes only below
+        // the raised fortieth (`cccc`, retail's `6666`).
+        assert_eq!(gate(&mut world(0x8000, 0x800, 0, 0), &retail), (true, 0));
+        assert_eq!(gate(&mut world(0x8000, 0x1000, 0, 0), &raised), (true, 1));
+        // `40` slots above the high water: gated in 4,096 (below `66`), not
+        // in 2,048 (not below `33`).
+        assert_eq!(gate(&mut world(0x20_0000, 0x800, 0x7c0, 0), &retail), (true, 0));
+        assert_eq!(gate(&mut world(0x20_0000, 0x1000, 0xfc0, 0), &raised), (true, 1));
+    }
+
+    #[test]
+    fn the_gate_answers_the_low_modes_without_the_counts() {
+        let mut h = world(0, 0, 0, 0);
+        h.write_u8(DONE, 1);
+        assert_eq!(collect_gate(&mut h, &ObjectLimits::RETAIL, ENTRY, 1, DONE, EDI), 1);
+        assert_eq!(h.read_u8(DONE), 0);
+        assert_eq!(h.read_u32(ENTRY - 4), 0, "only mode 3 pushes edi");
+        h.write_u16(STATE + 4, 0x1f);
+        assert_eq!(collect_gate(&mut h, &ObjectLimits::RETAIL, ENTRY, 2, DONE, EDI), (STATE & !0xff) | 1);
+        h.write_u16(STATE + 4, 0x1e);
+        assert_eq!(collect_gate(&mut h, &ObjectLimits::RETAIL, ENTRY, 2, DONE, EDI), STATE & !0xff);
+    }
+
+    /// The modes `collect` picks: the main of mode 3's pass runs, or the
+    /// collector ends (the phase state's word is below `32`) and answers
+    /// the objects array.
+    fn collect_mode(h: &mut Host, limits: &ObjectLimits) -> Option<u32> {
+        let eax = block_on(collect(h, limits, ENTRY, 0, 0));
+        if eax == ARRAY {
+            assert!(h.calls.is_empty());
+            return None;
+        }
+        assert_eq!(h.read_u32(ENTRY - COLLECT_FRAME - 4), COLLECT_GATE_RETURN);
+        let main = h.calls.iter().find(|c| c.target == MAIN).expect("the pass's main ran");
+        Some(main.args[0])
+    }
+
+    #[test]
+    fn the_collector_thresholds_scale_with_a_raised_pool() {
+        let retail = ObjectLimits::RETAIL;
+        let raised = ObjectLimits::scaled(4096, 2 << 20);
+        // `c0` slots free (less the active count): mode 3 in 4,096 (at
+        // most `cc`), not in 2,048 (above `66`).
+        assert_eq!(collect_mode(&mut world(0x20_0000, 0x1000, 0xf40, 0xf40), &raised), Some(3));
+        assert_eq!(collect_mode(&mut world(0x10_0000, 0x800, 0x740, 0x740), &retail), None);
+        // `1_0000` heap bytes free: mode 3 in 2 MiB (at most `1_9999`), not
+        // in 1 MiB (above `cccc`).
+        assert_eq!(collect_mode(&mut world(0x1_0000, 0x1000, 0, 0), &raised), Some(3));
+        assert_eq!(collect_mode(&mut world(0x1_0000, 0x800, 0, 0), &retail), None);
+    }
 }

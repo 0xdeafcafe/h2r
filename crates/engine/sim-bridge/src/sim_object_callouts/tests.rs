@@ -1,8 +1,9 @@
-//! The five typed entries against their lifted bodies (`crate::lifted_diff`;
+//! The six typed entries against their lifted bodies (`crate::lifted_diff`;
 //! needs `H2_XBE`, else each differential passes without running), over
 //! seeded worlds. Every guest callee is a stub on both sides, the type
 //! slots and the collector's passes at addresses the world's tables name;
-//! the stack probe `320560` runs in the interpreter on the lifted side.
+//! the stack probe `320560` and, under `bf380`, its gate `bf1c0` (Rust on
+//! the typed side) run in the interpreter on the lifted side.
 //! Each case compares the callee log (target, the registers the typed call
 //! sets, the stack words), `eax`, the bytes popped and the watched memory
 //! (the frame words retail leaves below `E`, the argument slots, the
@@ -105,6 +106,10 @@ fn collect_fn(cx: Cx) -> EntryFuture {
     Box::pin(collect_entry(cx))
 }
 
+fn gate_fn(cx: Cx) -> EntryFuture {
+    Box::pin(collect_gate_entry(cx))
+}
+
 fn visit_fn(cx: Cx) -> EntryFuture {
     Box::pin(spatial_visit_entry(cx))
 }
@@ -118,7 +123,6 @@ fn retail_esp(target: u32) -> u32 {
         REPLICATED_READ | REPLICATED_MOTION | REPLICATED_REPORT => STACK - 0x34 - 4 - 4,
         t if SLOTS.contains(&t) => STACK - 0xc - 0xc - 4,
         ITERATOR_NEXT | DEFERRED_FIRE_ONE => STACK - 0x14 - 4 - 4,
-        COLLECT_GATE => COLLECT_S - 4,
         t if PRES.contains(&t) => COLLECT_S - 0xc - 4,
         t if MAINS.contains(&t) => COLLECT_S - 0x18 - 4,
         CLUSTER_FLOOD => VISIT_S - 0x14 - 4,
@@ -300,26 +304,36 @@ fn the_typed_deferred_fire_matches_fd910() {
     assert!(fired > 300, "the cases fire weapons ({fired})");
 }
 
+/// The heap and the objects array's counts the collector and its gate
+/// read: a heap with or without a top, its free bytes on each side of
+/// the thresholds, and the array's active count, maximum and high water.
+fn collect_counts(w: &mut Writes, r: &mut Rng) {
+    put(w, HEAP_STATE, HEAP);
+    let top = r.pick(&[0, 0, TOP]);
+    put(w, HEAP + 0x38, top);
+    put(w, HEAP + 0x28, 0x1000);
+    put(w, TOP, r.pick(&[0x1000, 0x5000, 0x2_0000]));
+    let free = r.pick(&[0x100, 0x6665, 0x6666, 0xcccc, 0xcccd, 0x1_9998, 0x1_9999, 0x2_0000, 0x8_0000]);
+    put(w, HEAP + 0x2c, free);
+    put(w, ARRAY + 0x3c, r.pick(&[0x10, 0x79a, 0x799, 0x800]));
+    put(w, ARRAY + 0x20, r.pick(&[0x800, 0x800, 0x400]));
+    put(w, ARRAY + 0x38, r.pick(&[0x10, 0x733, 0x734, 0x735, 0x7cc, 0x7cd, 0x7ce, 0x800]));
+}
+
 /// The collector's world: the phase state, the heap and object counts
-/// that pick the mode, and up to three passes. The mode the phase
-/// state asks for, none when the counts pick it.
+/// that pick the mode and that its gate `bf1c0` reads (run as Rust on the
+/// typed side, lifted on the other), and up to three passes. The mode the
+/// phase state asks for, none when the counts pick it.
 fn collect_world(r: &mut Rng) -> (Writes, Vec<Stub>, Option<u32>) {
     let mut w = world();
     put(&mut w, PHASE_STATE, STATE);
     let asked = r.pick(&[0, 0, 1, 0x80]);
     let full = r.pick(&[0, 1]);
     put(&mut w, STATE, (r.next() & 0xff) | (asked << 8) | (full << 16) | (r.next() << 24));
-    let word = r.pick(&[0, 0x31, 0x32, 0x40, 0x8000]);
+    let word = r.pick(&[0, 0x1e, 0x1f, 0x31, 0x32, 0x40, 0x8000]);
     put(&mut w, STATE + 4, word);
-    put(&mut w, HEAP_STATE, HEAP);
-    let top = r.pick(&[0, TOP]);
-    put(&mut w, HEAP + 0x38, top);
-    put(&mut w, HEAP + 0x28, 0x1000);
-    put(&mut w, TOP, r.pick(&[0x1000, 0x5000, 0x2_0000]));
-    let free = r.pick(&[0x100, 0xcccc, 0xcccd, 0x2_0000, 0x8_0000]);
-    put(&mut w, HEAP + 0x2c, free);
-    put(&mut w, ARRAY + 0x3c, r.pick(&[0x10, 0x79a, 0x799, 0x800]));
-    let passes = r.pick(&[0, 1, 2, 3]);
+    collect_counts(&mut w, r);
+    let passes = r.pick(&[0, 1, 2, 3, 3]);
     let mut stubs = Vec::new();
     for k in 0..passes {
         let at = COLLECT_TABLE + 0x10 * k;
@@ -335,25 +349,23 @@ fn collect_world(r: &mut Rng) -> (Writes, Vec<Stub>, Option<u32>) {
         stubs.push(Stub { script: leak(answers), ..Stub::new(MAINS[k as usize], 6, 24, 0) });
     }
     put(&mut w, COLLECT_TABLE + 0x10 * passes + 4, 0);
-    let gates: Vec<Answer> = (0..r.pick(&[1, 3, 6]))
-        .map(|_| {
-            let yes = r.pick(&[0, 1, 1, 1, 0x100]);
-            Answer { eax: (r.next() & !0x1ff) | yes, effect: Some((COLLECT_S + 0x13, r.pick(&[0, 1]) | (r.next() << 8))) }
-        })
-        .collect();
-    stubs.push(Stub { script: leak(gates), ..Stub::new(COLLECT_GATE, 0, 0, 0) });
     let mode = (asked & 0xff != 0).then(|| u32::from(full == 0));
     (w, stubs, mode)
 }
 
+/// `bf380` at [`LIMITS`] (retail's): its gate `bf1c0` is Rust on the
+/// typed side and the lifted body on the other, so the case compares the
+/// gate's answers, its done byte and the two words it leaves below `S`
+/// (the return address `bf449`, and `edi` in mode 3).
 #[test]
 fn the_typed_collect_matches_bf380() {
     let mut r = Rng::new(0x000b_f380);
-    // The asked modes, the counted ones, the early end.
-    let mut reached = [0usize; 3];
+    // The asked modes, the counted ones, the early end, a gate's no.
+    let mut reached = [0usize; 4];
     let mut mains = 0;
     for case_no in 0..1500 {
         let (mut w, stubs, asked) = collect_world(&mut r);
+        junk(&mut w, COLLECT_S - 8, 8, &mut r);
         junk(&mut w, COLLECT_S + 0x10, 8, &mut r);
         junk(&mut w, STACK - 8, 8, &mut r);
         let case = Case {
@@ -362,18 +374,61 @@ fn the_typed_collect_matches_bf380() {
             regs: Regs { ebx: r.next(), ecx: r.next(), edx: r.next(), ..regs() },
             stack: &[],
             stubs: &stubs,
-            watch: &[(STATE, 8), (COLLECT_S + 0x10, 8), (STACK - 8, 8)],
+            watch: &[(STATE, 8), (COLLECT_S - 8, 8), (COLLECT_S + 0x10, 8), (STACK - 8, 8)],
         };
-        let calls = both(&format!("bf380 case {case_no}"), &case, &collect_fn);
+        let name = format!("bf380 case {case_no}");
+        let (ret, calls) = typed(&name, &case, &collect_fn);
+        check_balanced(&name, &case, &collect_fn, u32::MAX);
         mains += calls.iter().filter(|c| MAINS.contains(&c.target)).count();
-        reached[match (asked, calls.is_empty()) {
+        reached[match (asked, ret.eax) {
             (Some(_), _) => 0,
-            (None, false) => 1,
-            (None, true) => 2,
+            (None, ARRAY) => 2,
+            (None, STATE) => 3,
+            (None, _) => 1,
         }] += 1;
     }
-    assert!(reached.iter().all(|&n| n > 50), "the cases reach every mode ({reached:?})");
+    assert!(reached[..3].iter().all(|&n| n > 50), "the cases reach every mode ({reached:?})");
+    assert!(reached[3] > 5, "the gate says no ({reached:?})");
     assert!(mains > 150, "the cases run passes ({mains})");
+}
+
+/// `bf1c0` alone: each mode, the counts on each side of its four
+/// thresholds, the done byte and the `edi` mode 3 pushes.
+#[test]
+fn the_typed_collect_gate_matches_bf1c0() {
+    let mut r = Rng::new(0x000b_f1c0);
+    let done = STACK - 0x100;
+    // Mode 1 or below, mode 2, mode 3 no, mode 3 yes.
+    let mut reached = [0usize; 4];
+    for case_no in 0..1500 {
+        let mut w = world();
+        put(&mut w, PHASE_STATE, STATE);
+        put(&mut w, STATE, r.next());
+        put(&mut w, STATE + 4, r.pick(&[0, 0x1d, 0x1e, 0x1f, 0x32, 0x8000]) | (r.next() << 16));
+        collect_counts(&mut w, &mut r);
+        junk(&mut w, done, 4, &mut r);
+        junk(&mut w, STACK - 8, 8, &mut r);
+        let mode = r.pick(&[0, 1, 2, 2, 3, 3, 3, 4, NONE, 0x8000_0002]);
+        let case = Case {
+            point: COLLECT_GATE,
+            writes: &w,
+            regs: Regs { eax: mode, ecx: r.next(), esi: done, edi: r.next(), ..regs() },
+            stack: &[],
+            stubs: &[],
+            watch: &[(done, 4), (STACK - 8, 8), (STATE, 8)],
+        };
+        let name = format!("bf1c0 case {case_no}");
+        let (ret, calls) = typed(&name, &case, &gate_fn);
+        assert!(calls.is_empty(), "{name}: the gate calls nothing");
+        check_balanced(&name, &case, &gate_fn, u32::MAX);
+        let yes = ret.eax & 0xff != 0;
+        reached[match mode as i32 {
+            m if m <= 1 => 0,
+            2 => 1,
+            _ => 2 + usize::from(yes),
+        }] += 1;
+    }
+    assert!(reached.iter().all(|&n| n > 10), "the cases reach every mode and answer ({reached:?})");
 }
 
 /// One reference list of the visit's world: its array header, records
