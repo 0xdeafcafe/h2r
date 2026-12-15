@@ -114,9 +114,18 @@ fn exposure_patch(current: sky_light::exposure::ExposureDoc, edit: &Value) -> Re
     if edit.is_null() {
         return Ok(Default::default());
     }
+    let edit = edit.as_object().ok_or("exposure must be an object or null")?;
     let mut merged = current.json();
-    for (key, value) in edit.as_object().ok_or("exposure must be an object or null")? {
+    for (key, value) in edit {
         merged[key] = value.clone();
+    }
+    // The night's band holds the day's: a day_max raised past it carries
+    // night_max up, as `ExposureDoc::from_json` does with none given; a
+    // night_max the edit names is checked as given.
+    if !edit.contains_key("night_max")
+        && let Some(day_max) = merged["day_max"].as_f64()
+    {
+        merged["night_max"] = serde_json::json!(f64::from(current.night_max).max(day_max));
     }
     sky_light::exposure::ExposureDoc::from_json(&merged)
 }
