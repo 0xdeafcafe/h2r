@@ -20,6 +20,9 @@ struct View {
     // The viewport in target texels (x, y, width, height): where a soft
     // draw finds a particle centre's pixel (`surface_side`).
     viewport: vec4<f32>,
+    // The system's origin in xyz, w 1 when it has one: the point
+    // `surface_side` tests for all its particles.
+    origin: vec4<f32>,
 }
 
 @group(0) @binding(0) var<storage, read> particles: array<Particle>;
@@ -784,18 +787,29 @@ fn soft_k(in: Out) -> f32 {
 
 // particle_system.rs `depth::SURFACES`.
 const SURFACES: u32 = 4u;
+// particle_system.rs `depth::SURFACE_BIAS`: world units the tested point
+// moves towards the eye, so an effect born on the glass is in front.
+const SURFACE_BIAS: f32 = 0.05;
 
-// The side of the transparent surfaces a particle is on, one answer for
-// the whole particle (a per-pixel compare cannot tell: a floor is nearer
-// than the centre at the bottom of the screen): 1 where its centre is
-// nearer than the surfaces' depth at the centre's own pixel, with no
-// surface there, or off screen; 0 where the centre is behind a surface
-// (a particle seen through a window, which the opaque scene alone hides),
+// The side of the transparent surfaces a system's particles are on, one
+// answer for the whole particle (a per-pixel compare cannot tell: a floor
+// is nearer than the centre at the bottom of the screen). The tested point
+// is the system's origin (`view.origin`, `w` 1: where its effect or emitter
+// was born, the same for all its particles, so a detonation that scatters
+// its centres below a glass floor is still on the camera's side), else the
+// particle's centre, either moved `SURFACE_BIAS` towards the eye. 1 where
+// that point is nearer than the surfaces' depth at its own pixel, with no
+// surface there, or off screen; 0 where it is behind a surface (an
+// explosion seen through a window, which the opaque scene alone hides),
 // and 0 where the view drew no surfaces.
-fn surface_side(position: vec3<f32>) -> f32 {
+fn surface_side(centre: vec3<f32>) -> f32 {
     if ((u32(view.depth.w) & SURFACES) == 0u) {
         return 0.0;
     }
+    let born = select(centre, view.origin.xyz, view.origin.w > 0.5);
+    let to_eye = view.eye.xyz - born;
+    let reach = length(to_eye);
+    let position = born + to_eye * (min(SURFACE_BIAS, reach) / max(reach, 1e-6));
     let c = view.clip_from_world * vec4<f32>(position, 1.0);
     let d = w_depth(dot(view.w_row, vec4<f32>(position, 1.0)));
     if (c.w <= 0.0 || d.y == 0.0) {

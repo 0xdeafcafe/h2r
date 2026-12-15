@@ -236,7 +236,25 @@ fn owned_policy(hidden: bool) -> winit::platform::macos::ActivationPolicy {
     if hidden { ActivationPolicy::Prohibited } else { ActivationPolicy::Accessory }
 }
 
+/// Keeps macOS from napping the process. App Nap drops a process whose
+/// window is covered to background priority, and on a busy machine the game
+/// then stops ticking and its agent socket stops answering. The activity is
+/// held for the life of the process; the display and the machine may still
+/// sleep.
+#[cfg(target_os = "macos")]
+fn hold_awake() {
+    use objc2_foundation::{NSActivityOptions, NSProcessInfo, NSString};
+    let reason = NSString::from_str("the game runs while its window is covered");
+    let activity = NSProcessInfo::processInfo().beginActivityWithOptions_reason(
+        NSActivityOptions::UserInitiatedAllowingIdleSystemSleep | NSActivityOptions::LatencyCritical,
+        &reason,
+    );
+    std::mem::forget(activity);
+}
+
 pub(crate) fn run(config: AppConfig, guest: GuestFn) -> anyhow::Result<ExitReport> {
+    #[cfg(target_os = "macos")]
+    hold_awake();
     #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
     let mut builder = EventLoop::<UserEvent>::with_user_event();
     #[cfg(target_os = "macos")]

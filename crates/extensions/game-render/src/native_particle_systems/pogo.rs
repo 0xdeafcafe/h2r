@@ -73,6 +73,7 @@ fn layer(style: PogoStyle, name: &str, blend: Blend, axis: bool, births: Vec<Spa
         blend,
         births,
         first_person: None,
+        born: None,
     }
 }
 
