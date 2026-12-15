@@ -2187,19 +2187,23 @@ mod tests {
         let drawn = |h: &Headless| -> Vec<String> {
             h.studio.tags.panel.drawn.iter().map(|d| d.path.clone()).collect()
         };
-        // The bar opens on the list's first element, counted on the
-        // stepper's drop-down.
+        // The bar opens on the list's first element, its two elements
+        // as tabs, with no stepper beside them.
         assert!(!drawn(&h).iter().any(|p| p.starts_with("parts[")), "folded at first");
         // The header's left end: the element's title shares its row.
         h.step(&mut app, &click("Parts@8,8")).unwrap();
-        assert!(h.scene.items.iter().any(|i| i.label == "1 of 2##element"), "the stepper counts it");
+        assert!(h.scene.items.iter().any(|i| i.label.ends_with("###strip1")), "a tab per element");
+        assert!(!h.scene.items.iter().any(|i| i.label.ends_with("##element")), "tabs, no stepper");
         assert!(!h.scene.items.iter().any(|i| i.label.starts_with("element")), "no number box");
+        // The list's commands sit at the line's right end, open or not.
+        for id in ["##block-add", "##block-duplicate", "##block-delete", "###block-up", "###block-down", "###block-more"] {
+            assert!(h.scene.items.iter().any(|i| i.label.ends_with(id)), "{id} on the line");
+        }
         let open = drawn(&h);
         assert!(open.contains(&"parts[0].item".to_owned()), "{open:?}");
 
-        // The drop-down lists the elements; a pick shows that one instead.
-        h.step(&mut app, &click("1 of 2##element")).unwrap();
-        h.step(&mut app, &click("1##el1")).unwrap();
+        // A tab shows its element instead.
+        h.step(&mut app, &click("###strip1")).unwrap();
         h.frames(&mut app, 2).unwrap();
         let open = drawn(&h);
         assert!(open.contains(&"parts[1].item".to_owned()), "{open:?}");
