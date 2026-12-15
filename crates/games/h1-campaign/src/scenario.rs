@@ -117,7 +117,7 @@ fn cluster_datum(b: &BspSlot) -> Block {
 }
 
 /// Squad records reserved in the native campaign game-state allocation.
-pub const MAX_SQUADS: usize = engine::campaign_squad_pool::LIMIT;
+pub const MAX_SQUADS: usize = engine::ai_pools::squads::LIMIT;
 /// Squad groups the engine holds: the array at `0x002009ad` (`mov
 /// ebx,64h`, `0x38` per datum), one datum per `+0x158` element. **E**.
 pub const MAX_SQUAD_GROUPS: usize = 0x64;
@@ -1039,7 +1039,7 @@ pub fn write(
         }
     }
     if opts.ai
-        && !engine::campaign_squad_pool::holds(plan.ai.squads.len(), plan.ai.squad_groups.len())
+        && !engine::ai_pools::squads::holds(plan.ai.squads.len(), plan.ai.squad_groups.len())
     {
         return Err(invalid(format!(
             "ai: {} squads and {} squad groups, the native campaign squad and group pools cannot hold them",

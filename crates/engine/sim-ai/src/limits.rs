@@ -29,7 +29,7 @@ pub struct Limits {
     pub joints: u32,
     /// Dynamic firing point set slots (`1c78ea`).
     pub firing_sets: u32,
-    /// Squad slots (`200974`: `ebx = 0x14f`); `engine/src/campaign_squad_pool.rs` raises the guest's.
+    /// Squad slots (`200974`: `ebx = 0x14f`); `engine::ai_pools` makes the guest's at this count, or at a reservation's.
     pub squads: u32,
     /// Squad group slots (`2009ad`).
     pub squad_groups: u32,
@@ -129,6 +129,23 @@ impl Limits {
         path_nodes: 512,
         path_open: 512,
         ..Self::RETAIL
+    };
+
+    /// The wide pools (docs/engine/sim-ai/ai-pools.md): [`Self::GAME`] with 512 actors and the
+    /// arrays actors fill raised in proportion. The guest's arrays are made at these counts by
+    /// `engine::ai_pools` when the game runs wide (`H2_AI_POOLS=wide`); the store takes them on
+    /// import. These numbers, and `engine::ai_pools::WIDE_ROOM`, are what a measuring run sets
+    /// (ai-pools.md, "Setting the table"). The clumps, joints, firing sets, flocks, swarms, swarm
+    /// spawners, joint command scripts and vocalisations stay retail's.
+    pub const WIDE: Self = Self {
+        actors: 512,
+        props: 512,
+        prop_refs: 2048,
+        tracks: 200,
+        squads: 670,
+        squad_groups: 100,
+        command_scripts: 80,
+        ..Self::GAME
     };
 }
 

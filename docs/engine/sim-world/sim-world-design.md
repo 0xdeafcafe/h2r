@@ -616,7 +616,7 @@ kept as a fallback.
 | H0 | `hud` from `GUEST_CALLS` and the guest ledger |
 | S1b | `engine/src/{players_phases,countdown_requests}.rs`, `players_phases/`, `tick_phases/screen_shake.rs`, H0's port; `impl.sim.present`, `Present::LocalOnly` and `PRESENT_SEEDS` |
 | SC | `engine/src/{hs_update,hs_runtime,hs_guest,hs_pool,hs_syntax,hs_object_lists}.rs` and their folders |
-| A1.. | `engine/src/{ai_update,squad_pool,campaign_squad_pool}.rs`, `ai_update/` |
+| A1.. | `engine/src/{ai_update,squad_pool}.rs`, `engine/src/ai_pools/`, `ai_update/` |
 | Z1 | `lockstep::hash_sim` and its block variants; `SimWorld`'s arena pairing; `tick-ledger.toml` and `seam-ledger.toml` at 0 |
 | Z2 | `PoolMem`, `PlayersMem`, `SimOwned`; `ObjectTable::import` and `scatter`; `untyped-bytes.toml`; the `bytes` arm of `record!` |
 

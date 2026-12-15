@@ -803,6 +803,12 @@ points! { ALL;
     AI_SPAWN_AT_SQUAD_START @ 0x0020_3780: [fn(context: eax, start: ecx, squad: stack 0, flags: stack 1) -> eax ret 8]; "docs/games/h1-runtime/ai-control.md";
     AI_SQUADS_ALLOCATE @ 0x0020_0930: [fn() ret 0]; "docs/games/h1-runtime/ai-control.md";
     AI_SQUADS_INITIALIZE @ 0x0020_0b30: [fn() ret 0]; "docs/games/h1/ai/ai.md";
+    /// The game-state allocator's `+0` (vtable `0x453498`): stdcall `(bytes)`, the block's
+    /// bump cursor `[0x4e6084]` moved by the bytes rounded up to 4 and the size CRC fed.
+    GAME_STATE_ALLOCATE @ 0x0012_4700: [opaque]; "docs/engine/sim-ai/ai-pools.md";
+    /// `data_initialize_contiguous`: EBX the count, EDX the element size, ECX the alignment,
+    /// the stack the buffer, the name and the allocator (`ret 0xc`). An ABI override.
+    DATUM_ARRAY_INITIALIZE_CONTIGUOUS @ 0x0016_b5f0: [opaque]; "docs/engine/sim-ai/ai-pools.md";
     /// The frame's local tick batch and its elapsed seconds output.
     GAME_UPDATE_TICKS @ 0x0013_7f70: [fn(ticks: eax, elapsed: ebx) ret 0]; "docs/games/h1-runtime/script-builtins.md";
     /// Per-frame gameplay updates after the local simulation batch.
