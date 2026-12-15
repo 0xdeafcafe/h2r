@@ -3698,6 +3698,29 @@ pub fn model_draws_implementation(n: usize, declared: usize) -> bool {
     declared == 1 || matches!(n, 1..=3)
 }
 
+/// Why an implementation did not build, given its compile over the
+/// section's own streams (`base`) and over the streams a structure-lit
+/// record's draw adds (`structure_lit`): when the base lacked only those
+/// streams' registers, the structure-lit compile is the one a record
+/// would draw, so its reason (a stage bitmap that does not decode, say)
+/// is the one named.
+fn implementation_reason(base: String, structure_lit: String) -> String {
+    if base.contains("only a structure-lit record's draw adds these") { structure_lit } else { base }
+}
+
+/// Why no implementation of a level's pass built, as one line: the
+/// reasons of the implementations a model record can draw
+/// ([`model_draws_implementation`]), not implementation 0's, which only a
+/// record without a model (a BSP instance) picks and whose lightmap
+/// coordinate no object draw supplies; every reason when none is
+/// drawable.
+fn level_refusal(reasons: &[(usize, String)], declared: usize) -> String {
+    let drawable: Vec<&str> =
+        reasons.iter().filter(|(n, _)| model_draws_implementation(*n, declared)).map(|(_, e)| e.as_str()).collect();
+    let named: Vec<&str> = if drawable.is_empty() { reasons.iter().map(|(_, e)| e.as_str()).collect() } else { drawable };
+    if named.is_empty() { "no implementation".to_string() } else { named.join("; ") }
+}
+
 /// One mode section as the lit build reads it: its index (the render
 /// record key's section), its classification inputs (`+0x18` geometry
 /// classification, `+0x14` influences), its decompression rows, its
@@ -4105,7 +4128,7 @@ pub fn lit_model(
                             slot[n] = Some((base + program, buffer));
                         }
                     }
-                    Err(_) => reasons.push((n, e)),
+                    Err(lit) => reasons.push((n, implementation_reason(e, lit))),
                 },
             }
         }
@@ -4115,9 +4138,8 @@ pub fn lit_model(
                 out.implementation_refused.push((m, *n, e.clone()));
             }
         }
-        let reasons: Vec<String> = reasons.into_iter().map(|(_, e)| e).collect();
         if mask == 0 {
-            let why = if reasons.is_empty() { "no implementation".to_string() } else { reasons.join("; ") };
+            let why = level_refusal(&reasons, declared);
             if level == 0 {
                 out.refused.push((m, why));
                 continue;
@@ -6667,6 +6689,24 @@ mod tests {
         assert!(!model_draws_implementation(0, 5) && !model_draws_implementation(4, 5));
         assert!((1..=3).all(|n| model_draws_implementation(n, 5)));
         assert!(model_draws_implementation(0, 1));
+    }
+
+    /// A level whose implementations all fail names what stops the ones a
+    /// model record draws: implementation 1's structure-lit compile (its
+    /// palettized bump stage), not the vertex colour its base compile
+    /// lacked; implementation 0 (a BSP instance's, reading the lightmap
+    /// coordinate) is left out.
+    #[test]
+    fn a_refused_level_names_the_drawable_implementations_real_reason() {
+        let lit_only = |r: &str| format!("vertex program reads registers we do not supply (0x00c0): v6 lighting vector, v7 {r}: only a structure-lit record's draw adds these");
+        let stage = "implementation 1 stage 2's bitmap does not decode (stage 2 bitmap is palettized and no palette is bound at its stage)";
+        assert_eq!(implementation_reason(lit_only("vertex colour"), stage.into()), stage);
+        let other = "implementation 2 has no vertex program".to_string();
+        assert_eq!(implementation_reason(other.clone(), stage.into()), other);
+        let reasons = vec![(0, lit_only("lightmap coordinate")), (1, stage.to_string()), (2, other.clone())];
+        assert_eq!(level_refusal(&reasons, 4), format!("{stage}; {other}"));
+        assert_eq!(level_refusal(&reasons[..1], 4), lit_only("lightmap coordinate"), "none drawable: every reason");
+        assert_eq!(level_refusal(&[], 4), "no implementation");
     }
 
     #[test]
