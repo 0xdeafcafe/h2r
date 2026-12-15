@@ -14,8 +14,11 @@ is CC0. The brands and marks belong to Apple Inc., Meta Platforms, Inc.
 and Microsoft Corporation respectively. Their use identifies supported
 devices and implies no affiliation or endorsement.
 
-`crates/apps/studio/assets/fonts/device-marks.py` verifies the source
-SVGs and converts their paths to the three glyphs in `device-marks.ttf`.
+`scripts/device-marks` (Go, standard library only) verifies the source
+SVGs and converts their paths to the three glyphs in
+`crates/apps/studio/assets/fonts/device-marks.ttf`:
+`go run ./scripts/device-marks -icons DIR` (add `-verify` to check the
+digests only).
 
 ## The game's media, under the Game Content Usage Rules
 

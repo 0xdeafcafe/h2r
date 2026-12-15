@@ -37,6 +37,8 @@ fn an_import_names_what_is_wrong_with_its_params() {
         (json!({"file": file, "scale": 0}), code::INVALID_PARAMS),
         (json!({"file": file, "max_picture": 100}), code::INVALID_PARAMS),
         (json!({"file": file, "template": "palace"}), code::INVALID_PARAMS),
+        (json!({"file": file, "base_environment": "yes"}), code::INVALID_PARAMS),
+        (json!({"file": file, "map": "yard", "base_environment": true}), code::INVALID_PARAMS),
         // A package with no report.json was not made by map.new.
         (json!({"file": file, "map": "yard"}), code::REFUSED),
         (json!({"file": file, "map": "../yard"}), code::INVALID_PARAMS),

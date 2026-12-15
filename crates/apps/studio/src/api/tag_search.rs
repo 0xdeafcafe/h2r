@@ -83,17 +83,14 @@ impl Provider for TagSearch {
     }
 }
 
-/// The game a tag path is from: the importers keep Halo 1's and Halo 3's
-/// tags under `halo1\` and `halo3\`.
+/// The game a tag path is from: the registered game whose store keys it is
+/// under (`game_registry::Store::key_prefix`, `halo1\`; either slash), else
+/// the host's. Empty with no game registered.
 pub fn game_of(path: &str) -> &'static str {
-    let p = path.to_ascii_lowercase();
-    if p.starts_with("halo3\\") || p.starts_with("halo3/") {
-        "halo3"
-    } else if p.starts_with("halo1\\") || p.starts_with("halo1/") {
-        "halo1"
-    } else {
-        "halo2"
-    }
+    let p = path.replace('/', "\\");
+    let under = |prefix: &str| p.get(..prefix.len()).is_some_and(|h| h.eq_ignore_ascii_case(prefix));
+    let game = game_registry::stores().into_iter().find(|(_, s)| under(s.key_prefix)).map(|(g, _)| g).or_else(game_registry::host);
+    game.map_or("", |g| g.key())
 }
 
 /// A query read as words: the game, the groups and the name terms.
@@ -104,20 +101,16 @@ pub struct Wanted {
     pub terms: Vec<String>,
 }
 
+/// The registered game `word` names, by itself or with the word after it
+/// ("halo 3"; `game_registry::of_word`): its key, and whether it took the
+/// next word.
 fn game_word(word: &str, next: Option<&str>) -> Option<(&'static str, bool)> {
-    let game = |n: &str| match n {
-        "1" | "ce" => Some("halo1"),
-        "2" => Some("halo2"),
-        "3" => Some("halo3"),
-        _ => None,
-    };
-    match word {
-        "halo" => next.and_then(game).map(|g| (g, true)),
-        "halo1" | "h1" | "ce" => Some(("halo1", false)),
-        "halo2" | "h2" => Some(("halo2", false)),
-        "halo3" | "h3" => Some(("halo3", false)),
-        _ => None,
+    if let Some(n) = next
+        && let Some(g) = game_registry::of_word(&format!("{word} {n}"))
+    {
+        return Some((g.key(), true));
     }
+    game_registry::of_word(word).map(|g| (g.key(), false))
 }
 
 /// The group a type word (or its plural) means.

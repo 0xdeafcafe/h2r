@@ -86,6 +86,16 @@ fn a_structures_piece_brushes_are_crates_beside_the_template_pieces() {
     assert_eq!(crates, before + 1);
 }
 
+#[test]
+fn retaining_the_base_environment_is_explicit_in_the_build_key() {
+    let mut t = Template::named("empty").unwrap();
+    assert!(!t.base_environment);
+    assert!(!serde_json::to_string(&t).unwrap().contains("base_environment"));
+    t.base_environment = true;
+    let saved = serde_json::to_string(&t).unwrap();
+    assert!(serde_json::from_str::<Template>(&saved).unwrap().base_environment);
+}
+
 /// A structure with no mood lays out and keys its build exactly as before
 /// the mood existed: the same layout (so the same lightmap and sky), the
 /// same template text in the build key, the stage's dome. A mood's sun and

@@ -271,7 +271,7 @@ impl App {
     }
 
     /// The whole BSP's meshes as they are now.
-    fn whole_meshes(&self) -> Vec<(Target, Arc<Mesh>)> {
+    pub(super) fn whole_meshes(&self) -> Vec<(Target, Arc<Mesh>)> {
         self.whole_targets()
             .into_iter()
             .filter_map(|t| Some((t, self.modeling.session.mesh(t)?.clone())))
@@ -358,7 +358,7 @@ impl App {
     }
 
     /// `steps` as one undo step of the whole BSP, the run before it sealed.
-    fn whole_apply(&mut self, steps: Steps, merge: Option<u64>) -> Result<(), String> {
+    pub(super) fn whole_apply(&mut self, steps: Steps, merge: Option<u64>) -> Result<(), String> {
         if merge.is_none() {
             self.modeling.session.seal();
             if let Some(why) = self.modeling.session.take_refusal() {
@@ -453,7 +453,7 @@ impl App {
     }
 
     /// [`WholeAction::Op`].
-    fn whole_op(&mut self, ops: Vec<MeshOp>, merge: Option<u64>) -> Result<(), String> {
+    pub(super) fn whole_op(&mut self, ops: Vec<MeshOp>, merge: Option<u64>) -> Result<(), String> {
         let meshes = self.whole_meshes();
         let refs: Vec<(Target, &Mesh)> = meshes.iter().map(|(t, m)| (*t, &**m)).collect();
         let centre = Whole::new(&refs).centre();
@@ -785,20 +785,24 @@ fn read_materials<R: std::io::Read + std::io::Seek>(map: &mut map::Map<R>, tag: 
     shaders
         .into_iter()
         .enumerate()
-        .map(|(i, id)| {
-            let shader = map.tag(id).ok().filter(|t| t.group.0 == *b"shad").map(|t| (t.id, t.name.clone()));
-            let base = shader.as_ref().and_then(|(id, _)| native_render::load::base_map(map, *id));
-            WholeMaterial {
-                index: i as u16,
-                name: shader
-                    .as_ref()
-                    .and_then(|(_, n)| n.clone())
-                    .unwrap_or_else(|| format!("material {i}")),
-                shader: shader.map(|(id, _)| id),
-                base,
-            }
-        })
+        .map(|(i, id)| material_at(map, i, id))
         .collect()
+}
+
+/// The material at `index` whose shader is the tag `id`, with the
+/// shader's name and base map.
+pub(super) fn material_at<R: std::io::Read + std::io::Seek>(map: &mut map::Map<R>, index: usize, id: TagId) -> WholeMaterial {
+    let shader = map.tag(id).ok().filter(|t| t.group.0 == *b"shad").map(|t| (t.id, t.name.clone()));
+    let base = shader.as_ref().and_then(|(id, _)| native_render::load::base_map(map, *id));
+    WholeMaterial {
+        index: index as u16,
+        name: shader
+            .as_ref()
+            .and_then(|(_, n)| n.clone())
+            .map_or_else(|| format!("material {index}"), |n| n),
+        shader: shader.map(|(id, _)| id),
+        base,
+    }
 }
 
 /// `ops_of(mesh)` for every cluster, the ones with none left out.

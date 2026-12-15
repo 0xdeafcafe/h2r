@@ -651,7 +651,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             call(api, app, m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
         }
         m::VOICE_CHARACTERS | m::VOICE_DATASET_BUILD | m::VOICE_DATASET_STATUS => {
-            // Invented maps and the fake sidecar (never Python).
+            // Invented maps and the fake sidecar (never whisper.cpp).
             super::voice_clone::test_setup(app, false, false);
         }
         m::VOICE_CLONE_TRAIN
@@ -2218,6 +2218,10 @@ fn every_method_in_methods_has_a_test() {
                 if d.name == m::VOLUME_LINK_BSP
                     && e.code == code::INVALID_PARAMS
                     && e.message.contains("two different BSPs") => {}
+            (None, Err(e))
+                if d.name == m::MAP_FORK && e.code == code::REFUSED && e.message.contains("ascension") => {}
+            (None, Err(e))
+                if d.name == m::SCENERY_PLACE && e.code == code::REFUSED && e.message.contains("mine") => {}
             // The gauges are read from the disc's base map, and a build
             // needs a package of the block-out kind (api/blockout_doc.rs;
             // `blockout_doc_tests` runs what needs neither).

@@ -553,7 +553,7 @@ the data; `api/projects.rs` implements the calls.
 | Method | Does |
 |---|---|
 | `project.list`, `project.read {project, closure?}` | list projects and resolve one without building |
-| `project.build {project}` | build the map package and receipt |
+| `project.build {project}` | build the map package and receipt, then refresh Studio's map library |
 | `project.play {project}` | build and load the result in the paired game; refuses without a game |
 | `edits.list`, `edits.check {project}` | list edit files or check a project's edits over its layers |
 | `edits.set {file, tag, path, value, project?}` | write a field edit; a project records the tag hash |
@@ -615,10 +615,14 @@ Code: `api/import.rs`.
 
 ## Art into a material slot
 
-`slot.preview {file, tag, slot, on_screen?, mip?, out?}` shows the existing
-image and the fitted PNG without writing a package. `import.slot {file, tag,
-slot, package?, id?}` adds the image and a scoped shader edit to a local
-package. Unsupported slots are refused with a reason. See
+`slot.preview {file?, donor?, tag, slot, on_screen?, mip?, out?}` shows the
+existing image and the fitted PNG without writing a package. `import.slot
+{file?, donor?, tag, slot, package?, id?, maps?}` adds the image and a scoped
+shader edit to a local package; both items take the `maps` scope (an array
+such as `["orphaned"]` for a map fork, default `"all"`). `donor: {map, bsp?,
+bitmap}` in place of `file` takes the top mip of a bitmap from an installed
+Halo 3 texture pack (`bsp` defaults to zero). Unsupported slots are refused
+with a reason. See
 [Art into a material slot](../../../tools/workspace/tag-workspace.md#art-into-a-material-slot).
 
 ## Sound edits

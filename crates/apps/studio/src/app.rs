@@ -71,6 +71,7 @@ pub mod blockout_tools;
 pub mod bsp_areas;
 pub mod rendered_bsp;
 pub mod bsp_edit;
+pub mod bsp_surface;
 pub mod bsp_whole;
 pub mod geometry_kind;
 pub mod bsp_surgery;

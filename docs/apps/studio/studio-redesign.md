@@ -1687,6 +1687,7 @@ API (`api/interact.rs`) makes the same actions from `drop.*` and
 | | A list's bar | Adds an element and sets its first reference that takes the kind: a palette entry | No reference of an element takes the kind; the list is full; the tag is the scenario (its palettes are read from the map) |
 | A tag's row in the Tags home or in Scenario tags | The same three targets | As the Browser's row. Each line ends with how far the tag reaches (**This scenario only**, **shared by 4 maps**). A tag the open map does not hold is brought in: **copies warthog into ascension**; once the map holds it, the same drop sets the reference or places it | No map holds the tag; the open map is read only |
 | | The viewport | Places the tag where the cursor meets the level, from the block whose palette lists it (an item collection goes to the block that names its item itself) | No palette lists the tag; the block is full and growth is off; the cursor is off the level |
+| A shader (`shad`) from the Browser | The level's surface | Changes the material of the faces under the pointer: every face of that material, or with Alt the flat area, or the selected faces when the face is one of them ([bsp-editing.md](bsp-editing.md#drop-a-shader-on-the-surface)) | No level is open; the pointer meets nothing; the faces already use the shader; the shader is not in the open map |
 | Files from the Finder | The window | `.wav`, `.png`, a model `.yaml`: a package item (`app/assets/drop.rs`). `.h2variant`: a new game variant. A map, a disc image or a folder: the source | A mesh file (`.obj`, `.glb`, `.gltf`) starts a new map from it, or with a New map package open asks between a new map and replacing that map's structure, which overwrites the edits made in Studio ([structure-import.md](structure-import.md#in-the-window)). Any other extension |
 | A row of a list's element drop-down | Another row of the list | The element takes that slot; the ones between move one | Another list; the tag is read only |
 | A Scene list row | A row of the same block | The placement takes that slot (the block's tail is removed and added in the new order, one step) | Another block; netgame flags (areas and labels are by slot); a placement from the slot on has a scenario object name |
@@ -1810,13 +1811,13 @@ scrolls under the fixed note. The menus take their key text from the table
 | `clipboard.paste {to?, at?, tag?, path?, text?}` | paste at the cursor (`at`), onto a field, before or after an element or over it (`to: element`, `after`, `over`); `text` is the system clipboard's |
 | `clipboard.duplicate {what, ...}` | duplicate placements or a list element in place |
 | `clipboard.clear` | empty it |
-| `drop.check {payload, target}` | `{ok, does, why}`: what the drop would do, or the refusal |
-| `drop.apply {payload, target, discard?}` | the drop; `REFUSED` with `drop.check`'s reason |
+| `drop.check {payload, target}` | `{ok, does, why}`: what the drop would do, or the refusal. A shader on `{surface}` answers "<old> → <new>, N faces", "… N faces of this flat area" with `narrow`, or "… the N selected faces" when the hit face is selected |
+| `drop.apply {payload, target, discard?}` | the drop; `REFUSED` with `drop.check`'s reason. A shader on `{surface}` is one undo step of the whole BSP, opened for the default structure first when none is open |
 | `shortcut.list {context?}` | the table's rows, the contexts and `clashes` (empty) |
 
 A payload is `{tag}`, `{files}`, `{element: {tag, path}}` or
 `{placements: [{block, index}]}`. A target is `{field: {tag, path}}`,
-`{viewport: [x, y, z]}`, `{list: {tag, path}}`, `{element: {tag, path}}`,
+`{viewport: [x, y, z]}`, `{surface: {origin, dir, narrow?}}` (the pointer's ray), `{list: {tag, path}}`, `{element: {tag, path}}`,
 `{placement: {block, index}}`, `{layer: id}` or `{window: {package?}}`.
 A clipboard or drop edit that requires a target returns `NO_TARGET` with none selected; a dropped map or
 variant over unsaved edits is `UNSAVED` without `discard`.

@@ -108,7 +108,7 @@ fn campaign_slots(installed: &[String], overrides: Option<&Path>) -> (u32, Campa
         if file.len > u64::from(NATIVE_CAMPAIGN_FILE_LIMIT) {
             large.retain(|n| !n.eq_ignore_ascii_case(&name));
         }
-        if is_h1_level(name.as_bytes()) {
+        if is_campaign_level(name.as_bytes()) {
             size = size.max(capacity(file.len));
         }
     }
@@ -145,16 +145,16 @@ fn capacity(bytes: u64) -> u32 {
         .next_multiple_of(1 << 20) as u32
 }
 
-fn is_h1_level(name: &[u8]) -> bool {
-    crate::health::HALO1_LEVELS
-        .iter()
-        .any(|n| n.as_bytes().eq_ignore_ascii_case(name))
+/// Whether the header name `name` is a registered game's converted campaign
+/// level (`game_registry::Game::campaign_levels`).
+fn is_campaign_level(name: &[u8]) -> bool {
+    std::str::from_utf8(name).is_ok_and(|n| game_registry::of_campaign_level(n).is_some())
 }
 
 // The header holds the unqualified stem, even when the opened file was
 // game-qualified. Loose converted disc levels can also exist without a store.
 fn converted_name(name: &[u8], installed: &[String]) -> bool {
-    is_h1_level(name) || installed.iter().any(|n| name.eq_ignore_ascii_case(n.as_bytes()))
+    is_campaign_level(name) || installed.iter().any(|n| name.eq_ignore_ascii_case(n.as_bytes()))
 }
 
 struct CampaignLimit {
@@ -462,12 +462,13 @@ mod tests {
 
     #[test]
     fn converted_cache_capacity_matches_whole_mib_within_native_bounds() {
+        crate::register_games();
         assert_eq!(capacity(0), RETAIL);
         assert_eq!(capacity(u64::from(RETAIL) + 1), RETAIL + (1 << 20));
         assert_eq!(capacity(u64::MAX), NATIVE_CAMPAIGN_FILE_LIMIT);
-        assert!(is_h1_level(b"A30"));
-        assert!(!is_h1_level(b"a30_extra"));
-        assert!(!is_h1_level(b"05a_deltaapproach"));
+        assert!(is_campaign_level(b"A30"));
+        assert!(!is_campaign_level(b"a30_extra"));
+        assert!(!is_campaign_level(b"05a_deltaapproach"));
     }
 
     #[test]
@@ -503,6 +504,7 @@ mod tests {
 
     #[test]
     fn size_covers_store_levels_and_the_internal_name_of_a_loose_map() {
+        crate::register_games();
         use std::io::{Seek, SeekFrom, Write};
         struct Temp(PathBuf);
         impl Drop for Temp {
@@ -541,6 +543,7 @@ mod tests {
 
     #[test]
     fn reload_uses_the_active_slot_and_its_installed_header_validator() {
+        crate::register_games();
         let mut m = Guest::new();
         for at in [crate::map_slots::CURRENT, CAMPAIGN_ROW] {
             m.map_zeroed(at & !(PAGE_SIZE - 1), PAGE_SIZE, Permissions::RW).unwrap();
@@ -584,6 +587,7 @@ mod tests {
 
     #[test]
     fn only_a_registered_store_campaign_can_exceed_the_retail_header_ceiling() {
+        crate::register_games();
         const HEADER: u32 = 0x1000;
         const REJECTED: u32 = 0xfeed_ab00;
         const OK: u32 = REJECTED | 1;
@@ -638,6 +642,7 @@ mod tests {
 
     #[test]
     fn both_slots_get_the_new_capacity_and_the_table_stays_read_only() {
+        crate::register_games();
         let mut m = Guest::new();
         let page = CAMPAIGN_ROW & !(PAGE_SIZE - 1);
         m.map_zeroed(page, PAGE_SIZE, Permissions::RW).unwrap();

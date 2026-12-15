@@ -2,7 +2,7 @@
 //! code behaves ([game-capabilities.md](../../../../docs/dev/game-capabilities.md)).
 //! An `owed` reply is the design; its note says what runs instead.
 
-use game_registry::{Capability, Game, Health, Hud, Reply, SensorCentre};
+use game_registry::{Capability, Game, Health, Hud, Reply, SensorCentre, Store};
 
 /// Halo 3, model word `halo3`.
 pub struct Halo3;
@@ -22,6 +22,23 @@ impl Game for Halo3 {
 
     fn name(&self) -> &'static str {
         "Halo 3"
+    }
+
+    fn label(&self) -> &'static str {
+        "Halo 3"
+    }
+
+    fn level_word(&self) -> &'static str {
+        "h3"
+    }
+
+    fn words(&self) -> &'static [&'static str] {
+        &["halo 3"]
+    }
+
+    /// `<store>/halo3/`, its tags under `halo3\`, its maps `halo3_<stem>`.
+    fn store(&self) -> Option<Store> {
+        Some(Store { dir: "halo3", key_prefix: "halo3\\", map_prefix: "halo3_", format: "halo3" })
     }
 
     /// None while its own model is owed (`unit.health`): `halo3.sandbox.yaml`

@@ -8,7 +8,7 @@
 //! (`app::announcer`). docs/apps/studio/voice-cloning.md.
 //!
 //! Everything is written under `<data root>/voices/<character>/`
-//! (datasets, fine-tunes, lines) or the caches dir (the sidecar's venv and
+//! (datasets, fine-tunes, lines) or the caches dir (the sidecar's model and
 //! base weights): never in a checkout, never uploaded.
 
 use std::collections::BTreeMap;
@@ -203,7 +203,7 @@ fn default_launcher() -> Arc<dyn Launcher> {
     Arc::new(crate::voice::sidecar::Managed::default())
 }
 
-/// In a test, never Python: the fake sidecar, not installed.
+/// In a test, never whisper.cpp: the fake sidecar, not installed.
 #[cfg(test)]
 fn default_launcher() -> Arc<dyn Launcher> {
     Arc::new(crate::voice::fake::FakeLauncher::default())

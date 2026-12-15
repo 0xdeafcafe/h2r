@@ -39,15 +39,12 @@ pub const LOG_LINES: usize = 200;
 /// Gaps listed on a map's row; the rest are counted.
 const GAPS_SHOWN: usize = 8;
 
-/// The store folder a game's conversions fill; `None` for Halo 2, whose
-/// extract is not an import of this view.
+/// The store folder a game's conversions fill: the registered game's store
+/// place (`game_registry::Store`, as the level store holds it); `None` for
+/// the host, whose extract is not an import of this view.
 pub fn store_game(game: Game) -> Option<StoreGame> {
-    match game {
-        Game::Halo1 => Some(StoreGame::Halo1),
-        Game::Halo3 => Some(StoreGame::Halo3),
-        Game::CampaignEvolved => Some(campaign_evolved_import::game()),
-        Game::Halo2 => None,
-    }
+    let store = game_registry::find(game.key())?.store()?;
+    StoreGame::from_dir(store.dir)
 }
 
 /// The agent API's and the tab's id of a game.

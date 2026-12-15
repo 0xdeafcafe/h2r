@@ -1,6 +1,6 @@
 # Asset makers: make one like this, make with code
 
-Status: Built (the capability table; pictures and WAV sounds; a windowed run is not verified). Code: `crates/apps/studio/src/asset_maker/`, `src/app/asset_maker.rs`, `src/api/asset_maker.rs`, `src/ui/asset_maker.rs`. Tests: in-source and `src/api/tests/asset_maker_tests.rs`. Switch: `H2_MAKE_PYTHON`.
+Status: Built (the capability table; pictures and WAV sounds; a windowed run is not verified). Code: `crates/apps/studio/src/asset_maker/`, `src/app/asset_maker.rs`, `src/api/asset_maker.rs`, `src/ui/asset_maker.rs`. Tests: in-source and `src/api/tests/asset_maker_tests.rs`. Switch: `H2_MAKE_GO`.
 
 New in-game assets in the style of existing ones, by two routes. A picture from words alone, with no existing asset to match, is [New picture](new-asset.md). Both run for Halo 1, Halo 2 and Halo 3 assets of the open map.
 
@@ -11,9 +11,10 @@ flowchart LR
   B -->|words only| G[default image source]
   G --> S[sheet: original beside candidates at game size]
   S -->|owner Keep| P[(package bitmap item + provenance)]
-  C[Chat] -->|writes| X[generator script]
-  X -->|sandbox, --describe| Q[sliders]
-  X -->|sandbox, run| O[out.png / out.wav]
+  C[Chat] -->|writes| X[generators/name.go]
+  X -->|go build| B[binary]
+  B -->|sandbox, --describe| Q[sliders]
+  B -->|sandbox, run| O[out.png / out.wav]
   O -->|owner Keep| P2[(package item + its recipe folder)]
 ```
 
@@ -39,7 +40,7 @@ Each cell's prerequisites are checked when the table is drawn or asked:
 |---|---|---|
 | A local package to keep into | `App::local_packages` | Bitmap, Sound, Model, Shader, Effect |
 | The image source ready | Codex installed and signed in (`codex_link::Status::ready`); any other source counts as ready | Bitmap AI, Material AI |
-| The macOS sandbox and `python3` | `code::sandbox_available`; for Make with code only, so Import runs without it | Bitmap and Sound Classic |
+| The macOS sandbox and the `go` tool | `code::sandbox_available`; for Make with code only, so Import runs without it | Bitmap and Sound Classic |
 | An image open in the Image editor | the window's `like`; for Make one like this only, as New picture needs none | Bitmap AI |
 | A block-out map open | `blockout.doc()` | Material |
 | An accepted key concept | `concepts/chosen.yaml` beside the block-out; for the look only | Material AI |
@@ -98,14 +99,14 @@ Keep writes what `import.bitmap` writes: one linear ARGB8888 image, no mips. The
 
 ## Make with code (`make.code.*`)
 
-The Chat (Rush) writes a Python 3 script; Studio runs it.
+The Chat (Rush) writes a Go program (one file); Studio builds it and runs it.
 
 | Method | Does |
 |---|---|
-| `make.code.ask` | Builds the request: contract, script path (`<package>/generators/<name>.py` with `pack`), the traits and style source of `like`. `send` also pushes it into the Chat session (`rush session send`). The window's button does. |
-| `make.code.params` | `script --describe` in the sandbox: `{output: png\|wav, params: [{name, label, type, min, max, default, options}]}`. Each param is a slider (`float`, `int`), a checkbox (`bool`), a choice or a colour. |
-| `make.code.run` | `script --out DIR --params FILE` with `values` over the defaults, checked against each param. A job; `make.code.result` has the preview (`out.png` or `out.wav`), the log, the error kind. |
-| `make.code.keep` | Owner's. Imports the output as a bitmap or sound item, and puts the script (`<name>.py`), `<name>.params.json` and `<name>.generator.json` (script SHA-256, params, output) in the asset's own recipe folder (below). Refused when the script changed since the run: run it again. |
+| `make.code.ask` | Builds the request: contract, script path (`<package>/generators/<name>.go` with `pack`), the traits and style source of `like`. `send` also pushes it into the Chat session (`rush session send`). The window's button does. |
+| `make.code.params` | `gen --describe` in the sandbox: `{output: png\|wav, params: [{name, label, type, min, max, default, options}]}`. Each param is a slider (`float`, `int`), a checkbox (`bool`), a choice or a colour. |
+| `make.code.run` | `gen --out DIR --params FILE` with `values` over the defaults, checked against each param. A job; `make.code.result` has the preview (`out.png` or `out.wav`), the log, the error kind. |
+| `make.code.keep` | Owner's. Imports the output as a bitmap or sound item, and puts the script (`<name>.go`), `<name>.params.json` and `<name>.generator.json` (script SHA-256, params, output) in the asset's own recipe folder (below). Refused when the script changed since the run: run it again. |
 
 **The recipe folder.** Each kept asset's recipe is
 `<package>/generators/<source file without extension>/`
@@ -119,9 +120,11 @@ the folder before Keep and asks for **Replace that recipe**.
 import, and only then moves the staging folder into place: a refused or
 failed import leaves the old folder and its files as they were.
 
-Contract: standard-library Python, same params give the same bytes, output `out.png` (RGBA) or `out.wav` (16-bit PCM). Rust or WGSL generators are not run; a script of another language is not accepted.
+Contract: one Go file (`package main`, standard library only: no cgo, no modules, no network), same params give the same bytes, output `out.png` (RGBA) or `out.wav` (16-bit PCM). Any other extension is refused. Rust or WGSL generators are not run.
 
-**The sandbox.** `code::run_script` starts `/usr/bin/sandbox-exec` with a profile (`code::profile`): everything readable, `file-write*` denied except the run's output directory and `/dev/null`, `network*` denied. The environment is cleared (`HOME` and `TMPDIR` are inside the output directory), 60 seconds, 64 MiB output. Without `sandbox-exec` (not macOS) nothing runs: `sandbox_unavailable`, no unsandboxed fallback.
+**The build.** `code::build` runs `go build -trimpath` (cgo off, `GO111MODULE=off`, `GOPROXY=off`, `GOTOOLCHAIN=local`, environment cleared) on the file into `<out>/.tmp/gen` before the sandbox: compiling runs none of the generator's code. The compiled packages are shared in `<caches>/asset-maker/go-build`, so only the first build compiles the standard library (180 seconds allowed). A compile error is `failed` with the compiler's output as the log; no `go` is `no_toolchain`.
+
+**The sandbox.** `code::run_script` starts the built binary under `/usr/bin/sandbox-exec` with a profile (`code::profile`): everything readable, `file-write*` denied except the run's output directory and `/dev/null`, `network*` denied. The environment is cleared (`HOME` and `TMPDIR` are inside the output directory), 60 seconds, 64 MiB output. Without `sandbox-exec` (not macOS) nothing runs: `sandbox_unavailable`, no unsandboxed fallback.
 
 **Re-run on edit.** The Make window calls `App::make_code_tick` each frame: when the newest run's script file changed it runs again with the values that still fit. A drag updates the draft until release. Changes made during a run collect into one next run. Keep requires output matching the draft, the name the run was given and the script as it ran (`make.code.result`'s `script_current`): the window hides Keep and says which changed.
 

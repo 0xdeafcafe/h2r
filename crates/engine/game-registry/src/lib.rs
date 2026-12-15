@@ -1,11 +1,16 @@
 //! The games the engine hosts, Halo 2 included, and each one's answer to
 //! every capability ([game-capabilities.md](../../../../docs/dev/game-capabilities.md)).
 //!
-//! A game is a [`Game`]: a key (the model word, `halo1`), a name, and an
-//! answer to every [`Capability`]. A game's crate answers in one `match`
-//! with no wildcard arm, so a new capability does not compile until every
-//! game answers it. The composition root hands each game to [`register`],
-//! which refuses a game whose answers break a rule ([`Game::problems`]).
+//! A game is a [`Game`]: a key (the model word, `halo1`), its names and
+//! store place ([`Store`]), and an answer to every [`Capability`]. The
+//! registry is the one list of games: a site that needs a game's folder,
+//! map prefix or words asks it ([`of_store_dir`], [`of_word`],
+//! [`of_campaign_level`], [`of_models`]) instead of naming the game.
+//!
+//! A game's crate answers in one `match` with no wildcard arm, so a new
+//! capability does not compile until every game answers it. The
+//! composition root hands each game to [`register`], which refuses a game
+//! whose answers break a rule ([`Game::problems`]).
 //!
 //! This crate names no game.
 
@@ -300,12 +305,50 @@ pub struct Hud {
     pub energy_huds: &'static [&'static str],
 }
 
+/// Where a game's imported levels sit in the level store, and what they are
+/// called (`level_store::key::Game` is filled from it at boot). The host has
+/// none: its maps are the disc's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Store {
+    /// The store folder (`<store>/<dir>/`), the tags' key prefix's word
+    /// (`<dir>\`) and a qualified level's game (`halo1/beavercreek`): `halo1`.
+    pub dir: &'static str,
+    /// The prefix of its tags' keys: `halo1\`.
+    pub key_prefix: &'static str,
+    /// What a map file of one of its levels starts with: `halo1_`
+    /// (`halo1_beavercreek`), so no level takes a host map's name.
+    pub map_prefix: &'static str,
+    /// The format word its stored tags carry (`tags::repo::TagFormat::word`).
+    pub format: &'static str,
+}
+
 /// A game the engine hosts.
 pub trait Game: Send + Sync {
-    /// The model word: `halo1`, `halo2`, `halo3`.
+    /// The model word, which a sandbox file writes for the game's `health`,
+    /// `hud`, `movement` and `homes` (the sandbox word): `halo1`, `halo2`,
+    /// `halo3`.
     fn key(&self) -> &'static str;
     /// The name players see.
     fn name(&self) -> &'static str;
+    /// The short name a list or a notice shows: `Halo 1`, `Halo 3`.
+    fn label(&self) -> &'static str;
+    /// The word a level of this game is keyed by in light and sky packages
+    /// (`content::package::SKY_GAMES`, `level_light`): `h1`, `h2`, `h3`.
+    fn level_word(&self) -> &'static str;
+    /// Other words a person types for it in a search ("h1", "ce", "halo 1"),
+    /// beyond its key and level word.
+    fn words(&self) -> &'static [&'static str] {
+        &[]
+    }
+    /// Its place in the level store; `None` for the host, whose maps are
+    /// the disc's.
+    fn store(&self) -> Option<Store>;
+    /// Its campaign levels' stems as a converted map's header names them
+    /// (`a10`): what marks a loaded map as one of its converted campaign
+    /// levels.
+    fn campaign_levels(&self) -> &'static [&'static str] {
+        &[]
+    }
     /// The game's reply for one capability. Answer in one `match` with no
     /// wildcard arm (`#[deny(clippy::wildcard_enum_match_arm)]`).
     fn answer(&self, capability: Capability) -> Reply;
@@ -375,6 +418,8 @@ pub struct Registry {
 pub enum Refused {
     /// Another game holds the key.
     Duplicate(&'static str),
+    /// Another game holds the store folder: the second key.
+    StoreTaken(&'static str),
     /// Another game is the host already ([`Game::hosts`]): the second key.
     SecondHost(&'static str),
     /// The game's answers break a rule.
@@ -385,6 +430,7 @@ impl std::fmt::Display for Refused {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Refused::Duplicate(key) => write!(f, "game {key} is registered twice"),
+            Refused::StoreTaken(key) => write!(f, "game {key}'s store folder is another game's"),
             Refused::SecondHost(key) => write!(f, "game {key} says it is the host, and another game is"),
             Refused::Problems(problems) => {
                 let lines: Vec<String> = problems.iter().map(Problem::to_string).collect();
@@ -407,6 +453,11 @@ impl Registry {
         }
         if game.hosts() && self.host().is_some() {
             return Err(Refused::SecondHost(game.key()));
+        }
+        if let Some(store) = game.store()
+            && self.of_store_dir(store.dir).is_some()
+        {
+            return Err(Refused::StoreTaken(game.key()));
         }
         self.games.push(game);
         Ok(())
@@ -437,6 +488,35 @@ impl Registry {
     pub fn games(&self) -> &[&'static dyn Game] {
         &self.games
     }
+
+    /// The game whose store folder is `dir`, any case.
+    pub fn of_store_dir(&self, dir: &str) -> Option<&'static dyn Game> {
+        self.games.iter().copied().find(|g| g.store().is_some_and(|s| s.dir.eq_ignore_ascii_case(dir)))
+    }
+
+    /// The game whose word `word` is, any case: its key, its level word or
+    /// one of its [`Game::words`].
+    pub fn of_word(&self, word: &str) -> Option<&'static dyn Game> {
+        let w = word.trim();
+        self.games.iter().copied().find(|g| {
+            [g.key(), g.level_word()].into_iter().chain(g.words().iter().copied()).any(|x| x.eq_ignore_ascii_case(w))
+        })
+    }
+
+    /// The game one of whose campaign levels the map `name` (a converted
+    /// map's header name, any case) is ([`Game::campaign_levels`]).
+    pub fn of_campaign_level(&self, name: &str) -> Option<&'static dyn Game> {
+        let n = name.trim();
+        self.games.iter().copied().find(|g| g.campaign_levels().iter().any(|l| l.eq_ignore_ascii_case(n)))
+    }
+
+    /// The game a level built for these model words is of: the movement
+    /// word's game when it is not the host, else the health word's, else the
+    /// host. The words a sky or light package keys a loaded level by.
+    pub fn of_models(&self, movement: &str, health: &str) -> Option<&'static dyn Game> {
+        let guest = |w: &str| self.find(w).filter(|g| !g.hosts());
+        guest(movement).or_else(|| guest(health)).or_else(|| self.host())
+    }
 }
 
 static REGISTRY: RwLock<Registry> = RwLock::new(Registry { games: Vec::new() });
@@ -460,6 +540,32 @@ pub fn games() -> Vec<&'static dyn Game> {
     REGISTRY.read().unwrap_or_else(|e| e.into_inner()).games().to_vec()
 }
 
+/// The registered game whose store folder is `dir` ([`Registry::of_store_dir`]).
+pub fn of_store_dir(dir: &str) -> Option<&'static dyn Game> {
+    REGISTRY.read().unwrap_or_else(|e| e.into_inner()).of_store_dir(dir)
+}
+
+/// The registered game a typed word names ([`Registry::of_word`]).
+pub fn of_word(word: &str) -> Option<&'static dyn Game> {
+    REGISTRY.read().unwrap_or_else(|e| e.into_inner()).of_word(word)
+}
+
+/// The registered game whose campaign level `name` is ([`Registry::of_campaign_level`]).
+pub fn of_campaign_level(name: &str) -> Option<&'static dyn Game> {
+    REGISTRY.read().unwrap_or_else(|e| e.into_inner()).of_campaign_level(name)
+}
+
+/// The registered game a level of these model words is of ([`Registry::of_models`]).
+pub fn of_models(movement: &str, health: &str) -> Option<&'static dyn Game> {
+    REGISTRY.read().unwrap_or_else(|e| e.into_inner()).of_models(movement, health)
+}
+
+/// Every registered game with a place in the level store, in
+/// registration order, with that place.
+pub fn stores() -> Vec<(&'static dyn Game, Store)> {
+    games().into_iter().filter_map(|g| Some((g, g.store()?))).collect()
+}
+
 /// The registered host ([`Registry::host`]).
 pub fn host() -> Option<&'static dyn Game> {
     REGISTRY.read().unwrap_or_else(|e| e.into_inner()).host()
@@ -479,6 +585,14 @@ pub fn hud_model(key: &str) -> Option<(&'static dyn Game, Hud)> {
 pub fn explain(game: &dyn Game) -> String {
     let mut out = String::new();
     let _ = writeln!(out, "{} ({})", game.name(), game.key());
+    match game.store() {
+        Some(s) => {
+            let _ = writeln!(out, "  store:        {}/ (maps {}*, tags {}), level word {}", s.dir, s.map_prefix, s.format, game.level_word());
+        }
+        None => {
+            let _ = writeln!(out, "  store:        none (its maps are the disc's), level word {}", game.level_word());
+        }
+    }
     let width = Capability::ALL.iter().map(|c| c.word().len()).max().unwrap_or(0);
     for capability in Capability::ALL {
         let reply = game.answer(capability);

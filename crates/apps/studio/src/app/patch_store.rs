@@ -193,10 +193,19 @@ impl App {
         // converted again makes a new world, so a take's donor is never
         // judged on a stale read.
         let converted = self.converted_tags();
+        // The onto projects (map forks) by name, each with its base: a
+        // new fork makes a new world.
+        let forks: std::collections::BTreeMap<String, String> =
+            ::workspace::project::list(&self.project_roots())
+                .into_iter()
+                .filter(|p| p.mode == Some(::workspace::Mode::Onto))
+                .filter_map(|p| p.name.zip(p.base))
+                .collect();
         if let Some((r, made_from, conv, world)) = &self.patch_state.world
             && *r == root
             && Arc::ptr_eq(made_from, &ix)
             && Arc::ptr_eq(conv, &converted)
+            && world.forks == forks
         {
             return Some(Arc::clone(world));
         }
@@ -209,7 +218,7 @@ impl App {
                 (name.clone(), MapInfo { class, tags: ix.map_tags(name).unwrap_or_default() })
             })
             .collect();
-        let world = Arc::new(World { maps, donors: converted.donors() });
+        let world = Arc::new(World { maps, donors: converted.donors(), forks });
         self.patch_state.world = Some((root, ix, converted, Arc::clone(&world)));
         Some(world)
     }

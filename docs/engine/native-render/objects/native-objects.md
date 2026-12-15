@@ -146,14 +146,29 @@ distinct. The loader checks the level, checksum, metadata,
 definition order, stream formats, live cube mode, the palettes bound at stages 0..2 and those used
 for decoding. A mismatch or a failed preparation takes the normal load
 path. Only the activation worker publishes the full set, including
-skies, developer models and shadow casters. The first frame still waits
-for every render set.
+skies, developer models and shadow casters. It publishes in the two phases below;
+the reader skips the definitions the preparation built.
 
 Objects enter the graph once their map load publishes resident models and the material pipelines are ready on a following frame. A completed load without models, a missing requested variant or a failed pipeline compilation raises a named error.
 
-The activation hook starts a utility-priority worker for the mounted map. It reads every object palette in the mounted scenario, including entries with no placement, and walks those definitions first, followed by the remaining object tags. It decodes each distinct render model once, creates its GPU resources and submits its texture uploads.
+The activation hook starts a utility-priority worker for the mounted map. It reads every object palette in the mounted scenario, including entries with no placement, and walks those definitions first, then the map's skies, followed by the remaining object tags. It decodes each distinct render model once, creates its GPU resources and submits its texture uploads.
 
-It publishes the completed definition index and resident models together. The first swap after publication makes them eligible for native draws, and later spawns share those models. The indexed emitter handles resident-plan misses while the models, bindings and target pipelines warm.
+It publishes the models in two phases over one set of draw-set, coverage, Halo 1 and Halo 3 handles (`native_objects_glue::publish`, `phase_models`), so the loader keeps uploading into the sets the first phase offered:
+
+```
+palette defs ─ skies ─ [phase 1] ─ rest of the tag index ─ far models ─ [phase 2]
+                          │                                              │
+                 index: the palette                              index: every definition
+                 covered: the palette's definitions              covered: none (all)
+```
+
+- Phase 1 comes after the scenario's palettes and the skies. The state records the definitions it resolved (`MapState::covered`) and the models carry the index, Dev models and marker variants so far.
+- Phase 2 comes after the rest of the tag index, the far models of the 3D sky preset and the release of the decoded images. Its tables hold phase 1's, it keeps phase 1's frame so nothing leaves residency, and it clears `covered`.
+- A load that was replaced publishes neither phase. Each render model's assets are finished for the palette once, by the first phase that holds it.
+
+The map load's poll (`Glue::poll`) answers resident once a phase is published and every live object's definition is covered (`covers`): the first game frame waits for the models of the objects it has, not for every object tag in the map. The live definitions are read from the sim's object pool (`scene_extract::layout::objects::live_definitions`). An object whose definition is in the rest of the tag index is not resident until phase 2; its walk gives the guest's draw (`ObjectWalk::Unresident`) until then.
+
+The first swap after publication makes the models eligible for native draws, and later spawns share those models. The indexed emitter handles resident-plan misses while the models, bindings and target pipelines warm.
 
 Map activation and snapshot reload invalidate the previous load's work. A pass that already committed holds its models until recording ends. The last reference sends their GPU resources to the shared map retirement worker for destruction. First-person models use the same worker.
 
@@ -192,19 +207,19 @@ The object load reads, parses and uploads side by side. `native_objects_glue::Lo
 
 Under a short lock each reader reserves the next upload slot in a shared queue of at least four and two per reader (`queue_depth`), resolves the definition and claims its render model if it is the first use. It releases the lock before reading geometry, materials, images and caster cutouts.
 
-The readers share one `shader_cache::Prewarm` for the load. It deduplicates before copying and sends cache slots to workers, so a worker can start parsing without hashing the source again. The loader thread uploads meanwhile, in the definitions' order, and finds each module made or being made:
+The readers share one `shader_cache::Prewarm` for the load. It deduplicates before copying and sends cache slots to workers, so a worker can start parsing without hashing the source again. The loader thread uploads meanwhile, in the reader's order (the scenario's palettes, the skies, then the rest of the tag index: `LoadAhead::items`), and finds each module made or being made:
 
 ```
-slots:    d0        d1        d2        …  sky   (ordered even when d1 finishes before d0)
+slots:    d0        d1        sky       d2  …  (ordered even when d1 finishes before d0)
              │ model   │         │
-loader:      upload d0 ─ upload d1 ─ upload d2 ─ …  upload sky
+loader:      upload d0 ─ upload d1 ─ upload sky ─ upload d2 ─ …
              │ sources
 workers:  [parse][parse][parse]…  (H2_SHADER_THREADS, default cores − 2, at most 8)
 ```
 
 - A reader sends each definition's resolved variant, absence or refusal. Only the first definition of a render model carries its geometry and programs. The uploader consumes the same resolution even for a shared model. The loader takes message `n` before it uploads definition `n` (`LoadAhead::wait_for`), so it never waits for a model the reader will not send. A model the reader did not read (a Forge twin, a reader that stopped) is read at its upload.
-- Each reader's stage palettes join the loader's in `Models::palettes` (`merge_used_palettes`), and its decoded images go when it ends. The readers and the loader decode each bitmap once between them: their decoders share one `stage_images::SharedDecodes`, whose tables (`OnceTable`) are keyed by (bitmap, image) for a cube or volume and by (bitmap, image) plus, for a palettized image, the first stage holding its palette, for a 2D stage image. The first asker of a key claims its slot and decodes with no table lock held; any other asker of that key takes the same `Arc` (blocking on that slot alone while it is made) instead of decoding again. A decoder still keeps its own image map and records. `render.scene` lists `native_stage_image_decoded`, `native_stage_image_shared` (decodes avoided) and `native_stage_image_waited` (of those, asks that blocked on a decode in progress). `load_objects` empties the tables once the skies are uploaded. The reader prepares caster alpha tests from the same decoded images as the materials. A model read at upload uses the uploader's decoder for both. Each decoder remembers confirmed 2D shapes by bitmap and image while keeping palette expansions separate.
-- The prewarm lives until the loader has uploaded the skies (`LoadAhead::finish`); a load that ends early closes the channel, and a reader waiting to send ends.
+- Each reader's stage palettes join the loader's in `Models::palettes` (`merge_used_palettes`), and its decoded images go when it ends. The readers and the loader decode each bitmap once between them: their decoders share one `stage_images::SharedDecodes`, whose tables (`OnceTable`) are keyed by (bitmap, image) for a cube or volume and by (bitmap, image) plus, for a palettized image, the first stage holding its palette, for a 2D stage image. The first asker of a key claims its slot and decodes with no table lock held; any other asker of that key takes the same `Arc` (blocking on that slot alone while it is made) instead of decoding again. A decoder still keeps its own image map and records. `render.scene` lists `native_stage_image_decoded`, `native_stage_image_shared` (decodes avoided) and `native_stage_image_waited` (of those, asks that blocked on a decode in progress). `load_objects` empties the tables once its last model is uploaded. The reader prepares caster alpha tests from the same decoded images as the materials. A model read at upload uses the uploader's decoder for both. Each decoder remembers confirmed 2D shapes by bitmap and image while keeping palette expansions separate.
+- The prewarm lives until the loader has uploaded its last model (`LoadAhead::finish`); a load that ends early closes the channel, and a reader waiting to send ends.
 - Each source is still parsed once: a worker skips a slot that is made, and an upload that reaches a source first parses it itself.
 - The first ask of a source a worker made counts as neither parsed nor reused, so the counters read as they do with no workers.
 - Each worker allocates under a heap tag of its own (`render.shader_module.<n>`), so the workers do not share one tag's counters on naga's many small allocations.
@@ -216,7 +231,7 @@ The compile before the upload is shared the same way: `object_program::object_pa
 
 Each program keeps only its own bind group. A stage whose image is missing gets a black texel that is never shared.
 
-A load keeps no decoded CPU image: `native_objects_glue::load_objects` calls `stage_images::release_decoded` once every definition and sky model is uploaded, and the reader's decodes go when it ends (the first-person and Halo 1 loads release once their model is), so the GPU texture is the only copy (`native.decoded_image_bytes` falls back) and a bitmap several models share is decoded once across the readers (`SharedDecodes`).
+A load keeps no decoded CPU image: `native_objects_glue::load_objects` calls `stage_images::release_decoded` once every definition and sky model is uploaded, and the reader's decodes go when it ends (the first-person and Halo 1 loads release once their model is), so the GPU texture is the only copy (`native.decoded_image_bytes` falls back) and a bitmap several models share is decoded once across the readers (`SharedDecodes`). A reader makes the stage textures of its model too (`LitModelInput::upload_textures`, after it offers the model's sources to the prewarm): the first reader to reach a stage image (the `StageImage` key above) biases its signed channels, creates the texture and writes its mips, other readers take the same view (`StageTextures`), and the program input carries the view in `LitProgramInput::uploaded` in place of the image. The loader's `Shared::adopt` keeps the first view per key, so its upload of a model does buffers, bind groups and module lookups but no per-image work; animated-frame images and models read at the upload (a Forge twin, `H2_SHADER_THREADS=0`, the staging sets of a live edit) still upload on the calling thread. `render.scene` lists `native_object_stage_texture_prepared` and `native_object_stage_texture_shared`, and `h2 agent loads` splits `setup_object_upload_ns` into `setup_object_upload_textures_ns`, `setup_object_upload_buffers_ns` and `setup_object_upload_modules_ns` (the last includes a wait for a prewarm parse in flight).
 
 A staging set (`LitObjects::empty_with_layout`) starts with nothing shared, so a refreshed model uploads its edited images again. An image rewrite (`LitObjects::rewrite_image`) writes the shared texture, so every program that binds it sees the edit. `LitObjects::created` counts what a set made. The size of the saving is in [notes/native-objects-resources.md](../../../graphics/notes/native-objects-resources.md).
 
