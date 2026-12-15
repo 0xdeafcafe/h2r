@@ -95,6 +95,7 @@ connection to hold `session.claim`.
 | `world.patch.set`, `world.patch.stroke`, `world.patch.state`, `world.patch.remove`, `world.patch.clear` | act | [Live terrain patches](agent-api-edit.md#live-terrain-patches) |
 | `world.patches`, `world.patch.at` | read | [Live terrain patches](agent-api-edit.md#live-terrain-patches) |
 | `world.ground` | read | [Live terrain patches](agent-api-edit.md#live-terrain-patches) |
+| `world.region.set` | act | [Incursion regions](agent-api-edit.md#incursion-regions) |
 | `edit.collision.pairs` | read | [Collision edits](agent-api-edit.md#collision-edits) |
 | `edit.collision.stage`, `edit.collision.commit` | act | [Collision edits](agent-api-edit.md#collision-edits) |
 | `log.read` | read | [Reading the log](../../runtime/logging/logging.md#reading-the-log) |
@@ -133,6 +134,8 @@ connection to hold `session.claim`.
 | `state.save`, `load`, `list`, `drop`, `fork` | act (`list` read) | [`state`](agent-api-input.md#state-machine-snapshots) |
 | `bots.stats` | read | [Bot combat](agent-api-sim.md#bot-combat) |
 | `bots.add`, `bots.remove` | act | [Seating bots](agent-api-sim.md#seating-bots) |
+| `incursion.status` | read | [Incursion encounters](agent-api-sim.md#incursion-encounters) |
+| `incursion.encounter` | act | [Incursion encounters](agent-api-sim.md#incursion-encounters) |
 | `bots.bounce_to` | act | [Bounce routes](agent-api-sim.md#bounce-routes) |
 | `bots.bounce_status`, `superbounce.spots` | read | [Bounce routes](agent-api-sim.md#bounce-routes) |
 | `player.goto`, `player.goto_cancel` | act | [`player.goto`](agent-api-sim.md#playergoto-drive-the-player-somewhere) |

@@ -167,6 +167,11 @@ pub const DEFER_TICKS_MAX: u64 = 300;
 const DEFER_WALL: Duration = Duration::from_secs(60);
 
 impl GameCtx<'_> {
+    /// The edit.map epoch at this boundary, including snapshot restores.
+    pub fn edit_epoch(&self) -> u64 {
+        self.epoch
+    }
+
     pub(crate) fn edit_lifetime(&mut self) -> Arc<AtomicU64> {
         let epoch = self.epoch;
         self.map_lifetime.get_or_insert_with(|| Arc::new(AtomicU64::new(epoch))).clone()

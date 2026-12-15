@@ -330,8 +330,9 @@ pub mod forge_readout {
 pub mod firefight {
     use super::*;
     use crate::views::firefight::{
-        BANNER, BANNER_LONGEST, ENEMIES, ENEMIES_LONGEST, LIVES, LIVES_LONGEST, NAME, ROUND,
-        ROUND_LONGEST, SKULLS, WAVE, WAVE_LONGEST, skull_glyphs,
+        BANNER, BANNER_LONGEST, ENEMIES, ENEMIES_LONGEST, LIFE_GLYPHS, LIVES, LIVES_ICON,
+        LIVES_LONGEST, NAME, Pip, ROUND, ROUND_LONGEST, ROUNDS, SET, SET_LONGEST, SKULL_GLYPHS,
+        SKULLS, WAVE, WAVE_LONGEST, WAVES, pip_glyphs,
     };
 
     /// A place with the offsets it has in each mode: none where it is
@@ -364,19 +365,27 @@ pub mod firefight {
                 corner((x, -up), Some((x, -up)), quarter.map(|up| (x, -up))),
             )
         };
+        // A picture's top left is at `x`, `up` above the corner: the same at
+        // half size, 14 lower in a quarter, as the lines are.
+        let picture = |id, glyphs, x: i16, up: i16| {
+            Element::gauge(id, glyphs, corner((x, -up), Some((x, -up)), Some((x, 14 - up))))
+        };
         let mut elements = vec![
-            line(LIVES, LIVES_LONGEST, -6, 91, Some(77)),
-            line(ENEMIES, ENEMIES_LONGEST, -80, 91, Some(77)),
+            line(LIVES, LIVES_LONGEST, -19, 91, Some(77)),
+            picture(LIVES_ICON, LIFE_GLYPHS, -17, 86),
+            line(ENEMIES, ENEMIES_LONGEST, -56, 91, Some(77)),
             line(WAVE, WAVE_LONGEST, -6, 112, Some(98)),
             line(ROUND, ROUND_LONGEST, -108, 112, None),
+            line(SET, SET_LONGEST, -87, 112, Some(98)),
         ];
+        for (i, id) in ROUNDS.into_iter().enumerate() {
+            elements.push(picture(id, pip_glyphs(Pip::Round), -(10 * i as i16 + 61), 106));
+        }
+        for (i, id) in WAVES.into_iter().enumerate() {
+            elements.push(picture(id, pip_glyphs(Pip::Wave), -(8 * i as i16 + 13), 106));
+        }
         for (i, id) in SKULLS.into_iter().enumerate() {
-            let x = -(16 * i as i16 + 20);
-            elements.push(Element::gauge(
-                id,
-                skull_glyphs(i),
-                corner((x, -127), Some((x, -127)), None),
-            ));
+            elements.push(picture(id, SKULL_GLYPHS, -(20 * i as i16 + 25), 132));
         }
         let mut banner = Element::channel(BANNER, Kind::Banner { longest: BANNER_LONGEST });
         banner.at = place(Anchor::TopLeft, (0, 0), Some((0, 0)), None);

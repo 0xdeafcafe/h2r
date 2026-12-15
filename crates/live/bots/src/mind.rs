@@ -22,6 +22,7 @@ use crate::tactics::{self, Shot, Style, Tactics};
 
 mod errand;
 pub(crate) mod feel;
+pub mod live;
 mod look;
 mod order;
 pub(crate) mod pad;
@@ -305,6 +306,7 @@ pub struct Mind {
     damage_tick: Option<u32>,
     foot_plan: crate::work::PlanSchedule,
     foot_refresh: bool,
+    live_route: live::Route,
     last_seen: Option<(u32, Vec3, u32)>,
     /// The nearest dot the last glance at the tracker read, if the glance
     /// was taken.
@@ -507,6 +509,7 @@ impl Mind {
             damage_tick: None,
             foot_plan: Default::default(),
             foot_refresh: false,
+            live_route: Default::default(),
             last_seen: None,
             radar: None,
             tracker: Default::default(),
@@ -599,6 +602,7 @@ impl Mind {
                 let to = sub(part, eye);
                 (len(to) < NOTICE_NEAR || angle_between(to, me.aim) < NOTICE_CONE)
                     && (observed.is_some() || map.is_none_or(|m| m.walls.clear(eye, part)))
+                    && live::clear(eye, part, false)
             })
         }));
     }
@@ -610,6 +614,7 @@ impl Mind {
     }
 
     pub(crate) fn invalidate_routes(&mut self) {
+        self.live_route = Default::default();
         self.follower = None;
         self.goal = None;
         self.foot_plan = Default::default();
@@ -2044,6 +2049,16 @@ impl Mind {
         bodies: &[Vec3],
     ) -> Option<Walk> {
         self.navigated = true;
+        // Orders on freshly published terrain can lie far outside the
+        // map's baked mesh. Never substitute a straight walk on failure.
+        if let Some(crate::brain::Order::GoUntilCleared(_) | crate::brain::Order::Hold(..)) =
+            self.decisions.order()
+            && let Some(direction) = self.live_route.steer(at, goal, bodies)
+        {
+            self.follower = None;
+            self.stuck.reset();
+            return Some(Walk::straight(direction));
+        }
         let (dir, waypoint, pace, follower_jump) = match map {
             None => {
                 let d = [goal[0] - at[0], goal[1] - at[1]];

@@ -4,24 +4,26 @@
 //!
 //! Halo 2 keeps the weapon top right, the grenades top left, the shield and
 //! tracker bottom left and the game type's score plate bottom right. The
-//! Firefight block is two lines of words over the plate, in the plate's own
-//! font and ending where the plate's own text ends:
+//! Firefight block stands over the plate, in the plate's own font and
+//! ending where the plate's own text ends. What it shows and in what order
+//! is Halo 3: ODST's Firefight HUD: the skulls on as a row of badges, the
+//! round and the wave as pips, the lives as a count beside their mark:
 //!
 //! ```text
-//!                             [s][s][s]     the skulls on
-//!      Set 2  Round 2 of 3   Wave 3 of 5    where the match is
-//!               Enemies 12       Lives 4    what is left
-//!                               (5:00)      the plate: time left, with a limit
-//!                               Holdout     the plate: the variant's name
-//!              110 [e][===========] <       the plate: the score rows
+//!                         [s][s][s]     the skulls on, packed from the right
+//!           Set 2  o o o  / / / / /     a circle a round, a bar a wave
+//!               Enemies 12    4 [l]     what is left: the enemies, the lives
+//!                               (5:00)  the plate: time left, with a limit
+//!                               Holdout the plate: the variant's name
+//!              110 [e][===========] <   the plate: the score rows
 //! ```
 //!
-//! Every readout is a word and its number, so each says what it is. The
-//! plate shows the score, so the block has no score line. [`layout`] is a
-//! pure function of a [`Mode`], the viewer's roster slot, the [`Scope`] and
-//! the [`Screen`]; the HUD kit's `firefight` HUD draws these elements at the
-//! same places (`content/modes/huds/firefight.hud.yaml`) and [`check`] holds
-//! them off Halo 2's own.
+//! The plate shows the score, so the block has no score line. [`layout`] is
+//! a pure function of a [`Mode`], the viewer's roster slot, the [`Scope`]
+//! and the [`Screen`]; the HUD kit's `firefight` HUD draws these elements,
+//! by the same ids, at the same places
+//! (`content/modes/huds/firefight.hud.yaml`) and [`check`] holds them off
+//! Halo 2's own.
 //!
 //! Every number here that the retail HUD decides is measured: the plate's
 //! from the scoreboard tag and the frames of a match
@@ -39,32 +41,59 @@ use super::{Mode, Scope, lives_of};
 /// A text line's height: font 6's (`hud_kit_core::plate::LINE`). The kit
 /// claims a text's whole line, so the lines are a whole line apart.
 pub const LINE: i16 = plate::LINE;
-/// Where the lines end, left of the frame's right edge: where the plate's
+/// Where the words end, left of the frame's right edge: where the plate's
 /// own text lines end (`frame-001400.jpg`: `Holdout` ends at 888 of 960,
 /// the frame's edge at 898, 1.296 screen pixels a HUD pixel).
 pub const END: i16 = plate::TEXT_END;
-/// The room each readout has: its widest words in font 6
-/// (`h2 font conduit-13 "Lives 999"` and so on give the width in pixels).
-pub const LIVES_W: i16 = 64;
+/// Where a picture's cell ends, left of the frame's right edge: a pixel
+/// right of the words, for a picture's ink is a pixel inside its cell
+/// (`font::skulls`).
+pub const CELL_END: i16 = END - 1;
+/// The room each line of words has: its widest words in font 6
+/// (`h2 font conduit-13 "Enemies 999"` and so on give the width in
+/// pixels): `999`, `Enemies 999`, `Wave 16 of 16`,
+/// `Set 256  Round 12 of 12` and `Set 256`.
+pub const LIVES_W: i16 = 27;
 pub const ENEMIES_W: i16 = 85;
 pub const WAVE_W: i16 = 92;
 pub const ROUND_W: i16 = 156;
+pub const SET_W: i16 = 51;
 /// Between two readouts on a line: a little over a digit.
 pub const GAP: i16 = 10;
-/// A skull's picture, the pitch of the slots, and the row's gap over the
-/// upper line.
-pub const SKULL: i16 = 14;
-pub const SKULL_PITCH: i16 = 16;
-pub const SKULL_GAP: i16 = 1;
-/// The lives line at one life: it blinks as it appears.
-pub const LAST_LIFE: &str = "Last life";
+/// The lives' mark, wide and tall, and its gap from the count.
+pub const LIFE: i16 = kit::LIFE_PICTURE;
+pub const LIFE_GAP: i16 = 2;
+/// How far under a line's top font 6's capitals begin (rows 5 to 16 of
+/// the 21): the mark's top, so the mark stands on the count's baseline.
+pub const INK_DOWN: i16 = 5;
+/// A pip's height, how far under the upper line's top the pips begin (a
+/// pip is the height of a capital, a row lower), and a round's and a
+/// wave's pip's width.
+pub const PIP: i16 = kit::PIP_PICTURE;
+pub const PIP_DOWN: i16 = 6;
+pub const ROUND_PIP_W: i16 = kit::Pip::Round.width() as i16;
+pub const WAVE_PIP_W: i16 = kit::Pip::Wave.width() as i16;
+/// Between the wave pips, the round pips and the set's words.
+pub const GROUP_GAP: i16 = 6;
+/// A skull's badge, wide and tall: a place of the row.
+pub const SKULL: i16 = kit::SKULL_PICTURE;
+/// Where each piece ends, left of the frame's right edge: the lives'
+/// count left of its mark, the enemies a [`GAP`] left of the widest
+/// count, the round's words a gap left of the widest wave words, the
+/// round pips a [`GROUP_GAP`] left of the five wave pips and the set's
+/// words a group's gap left of the three round pips.
+pub const LIVES_END: i16 = CELL_END + LIFE + LIFE_GAP;
+pub const ENEMIES_END: i16 = LIVES_END + LIVES_W + GAP;
+pub const ROUND_END: i16 = END + WAVE_W + GAP;
+pub const ROUND_PIPS_END: i16 = CELL_END + WAVE_PIP_W * kit::WAVE_PIPS as i16 + GROUP_GAP;
+pub const SET_END: i16 = ROUND_PIPS_END + ROUND_PIP_W * kit::ROUND_PIPS as i16 + GROUP_GAP;
 /// The largest lives and enemies the lines show.
 pub const LIVES_MAX: u16 = 999;
 pub const ENEMIES_MAX: u16 = 999;
 /// The widest banner, in characters: the longest skull name and " ON".
 pub const BANNER_CHARS: usize = 23;
-/// The skull slots: one per skull, by slot, fixed for the HUD's life.
-/// Slot 6 is Iron, which has no session skull yet.
+/// The skulls that have a picture, by slot: the row shows the ones on in
+/// this order. Slot 6 is Iron, which has no session skull yet.
 pub const SKULL_SLOTS: [Option<Skull>; 7] = [
     Some(Skull::Ghost),
     Some(Skull::Catch),
@@ -74,15 +103,19 @@ pub const SKULL_SLOTS: [Option<Skull>; 7] = [
     Some(Skull::Mythic),
     None,
 ];
-/// The elements' ids: the four readouts, the seven skull slots, the banner.
-pub const LIVES: &str = "lives";
-pub const ENEMIES: &str = "enemies";
-pub const WAVE: &str = "wave";
-pub const ROUND: &str = "round";
-pub const BANNER: &str = "banner";
-pub const SKULL_IDS: [&str; 7] = [
-    "skull_0", "skull_1", "skull_2", "skull_3", "skull_4", "skull_5", "skull_6",
-];
+/// The elements' ids, the kit's own: the lives' count and mark, the
+/// enemies, the wave's and the round's words, the set's, the round and
+/// wave pips and the skull row's places (each from the right), the banner.
+pub const LIVES: &str = kit::LIVES;
+pub const LIVES_ICON: &str = kit::LIVES_ICON;
+pub const ENEMIES: &str = kit::ENEMIES;
+pub const WAVE: &str = kit::WAVE;
+pub const ROUND: &str = kit::ROUND;
+pub const SET: &str = kit::SET;
+pub const BANNER: &str = kit::BANNER;
+pub const ROUND_PIP_IDS: [&str; kit::ROUND_PIPS] = kit::ROUNDS;
+pub const WAVE_PIP_IDS: [&str; kit::WAVE_PIPS] = kit::WAVES;
+pub const SKULL_IDS: [&str; 7] = kit::SKULLS;
 /// How far above the frame's bottom the game draws its timed centred
 /// line, the banner (`hud_kit::preview::BANNER_UP`; E `0x0024d554`).
 pub const BANNER_UP: i16 = 40;
@@ -235,47 +268,59 @@ impl Screen {
         }
     }
 
-    /// Whether the whole block is drawn: a quarter drops the round, the
-    /// skulls and the banner, and keeps the lives, the enemies and the wave.
+    /// A quarter draws the block one plate line lower, with no words for
+    /// the round and no banner.
     fn small(self) -> bool {
         self == Screen::Quarter
     }
 }
 
-/// A readout's slot: its line at the room of its widest words, fixed for
-/// the screen, whatever the state. The lower line's top is a line above
-/// the plate's top; the lives and the wave end at [`END`], the enemies and
-/// the round a [`GAP`] left of them. None for the round in a quarter, and
-/// for an id that is not a readout's.
-pub fn slot(id: &str, screen: Screen) -> Option<Rect> {
-    let f = screen.frame();
-    let (end, row, w) = match id {
-        LIVES => (END, 0, LIVES_W),
-        ENEMIES => (END + LIVES_W + GAP, 0, ENEMIES_W),
-        WAVE => (END, 1, WAVE_W),
-        ROUND if !screen.small() => (END + WAVE_W + GAP, 1, ROUND_W),
-        _ => return None,
-    };
-    let top = screen.plate_top() + LINE * (row + 1);
-    Some(Rect::new(f.right() - end - w, f.bottom() - top, w, LINE))
+/// A place's number in `ids`: which pip or which place of the skull row
+/// `id` is, from the right.
+fn place(ids: &[&str], id: &str) -> Option<i16> {
+    ids.iter().position(|i| *i == id).map(|i| i as i16)
 }
 
-/// The slot of skull slot `i`: fixed for the screen, whatever the state,
-/// in a row over the upper line, right to left from where the lines end.
-/// None in a quarter, which draws no skulls.
-pub fn skull_slot(i: usize, screen: Screen) -> Option<Rect> {
-    if screen.small() {
-        return None;
-    }
+/// An element's slot: fixed for the screen, whatever the state. The lower
+/// line's top is a line above the plate's top and the upper line's a line
+/// above that; the skull row stands on the upper line. Words have their
+/// line at the room of their widest; a picture has its cell. The wave's
+/// words end at [`END`] and the pictures at [`CELL_END`]; the rest stand
+/// left of them ([`LIVES_END`] and the others). None for the round's
+/// words in a quarter, and for an id that has no slot (the banner's,
+/// which the game places).
+pub fn slot(id: &str, screen: Screen) -> Option<Rect> {
     let f = screen.frame();
-    let top = screen.plate_top() + LINE * 2 + SKULL_GAP + SKULL;
-    let right = f.right() - END - SKULL_PITCH * i as i16;
-    Some(Rect::new(right - SKULL, f.bottom() - top, SKULL, SKULL))
+    let lower = screen.plate_top() + LINE;
+    let upper = lower + LINE;
+    // Each as its right end left of the frame's right edge, its top above
+    // the frame's bottom, and its size.
+    let (end, top, w, h) = match id {
+        LIVES => (LIVES_END, lower, LIVES_W, LINE),
+        LIVES_ICON => (CELL_END, lower - INK_DOWN, LIFE, LIFE),
+        ENEMIES => (ENEMIES_END, lower, ENEMIES_W, LINE),
+        WAVE => (END, upper, WAVE_W, LINE),
+        ROUND if !screen.small() => (ROUND_END, upper, ROUND_W, LINE),
+        SET => (SET_END, upper, SET_W, LINE),
+        id => {
+            if let Some(j) = place(&WAVE_PIP_IDS, id) {
+                (CELL_END + WAVE_PIP_W * j, upper - PIP_DOWN, WAVE_PIP_W, PIP)
+            } else if let Some(j) = place(&ROUND_PIP_IDS, id) {
+                (ROUND_PIPS_END + ROUND_PIP_W * j, upper - PIP_DOWN, ROUND_PIP_W, PIP)
+            } else if let Some(k) = place(&SKULL_IDS, id) {
+                (CELL_END + SKULL * k, upper + SKULL, SKULL, SKULL)
+            } else {
+                return None;
+            }
+        }
+    };
+    Some(Rect::new(f.right() - end - w, f.bottom() - top, w, h))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Text,
+    /// One picture of a run: a skull's badge, a pip, the lives' mark.
     Gauge,
     /// The game's own timed centred line: the game places it, so it has a
     /// point and no extent here.
@@ -285,12 +330,14 @@ pub enum Kind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Look {
     Normal,
+    /// The last life: it blinks as it appears.
+    Last,
     /// The warning style: no lives left.
     Warning,
 }
 
 /// One element for one viewer. A hidden element keeps its rectangle: no
-/// readout and no skull ever moves.
+/// element ever moves.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Element {
     pub id: &'static str,
@@ -299,21 +346,35 @@ pub struct Element {
     pub shown: bool,
     /// A text element's words, right-justified in its rectangle.
     pub text: String,
+    /// A gauge's picture, as its step in the kit's run: a place of the
+    /// skull row has its skull's slot and one (`kit::SKULL_GLYPHS`), a pip
+    /// its [`kit::Step`], the lives' mark 1 filled and 0 hollow.
+    pub step: u8,
     pub look: Look,
 }
 
-/// The lives' words and look for `n` lives.
+/// The lives' count and look for `n` lives.
 pub fn lives_text(n: u16) -> (String, Look) {
-    match n {
-        0 => ("No lives".into(), Look::Warning),
-        1 => (LAST_LIFE.into(), Look::Normal),
-        n => (format!("Lives {}", n.min(LIVES_MAX)), Look::Normal),
-    }
+    let look = match n {
+        0 => Look::Warning,
+        1 => Look::Last,
+        _ => Look::Normal,
+    };
+    (n.min(LIVES_MAX).to_string(), look)
 }
 
 /// The enemies' words: those alive and still to come in the wave.
 pub fn enemies_text(left: u16) -> String {
     format!("Enemies {}", left.min(ENEMIES_MAX))
+}
+
+/// Whether the round and the wave are pips: no bonus round is on, and the
+/// definition has no more rounds than round pips and no more waves a
+/// round than wave pips. Else they are words in the pips' place.
+pub fn as_pips(m: &Mode) -> bool {
+    m.bonus_left == 0
+        && (1..=kit::ROUND_PIPS).contains(&usize::from(m.rounds))
+        && (1..=kit::WAVE_PIPS).contains(&usize::from(m.waves))
 }
 
 /// The wave's words: the wave of the round, or a bonus round's clock.
@@ -325,24 +386,35 @@ pub fn wave_text(m: &Mode) -> String {
     format!("Wave {} of {}", u16::from(m.wave) + 1, m.waves)
 }
 
-/// The round's words: the round of the set, after the set's number where
+/// The set's words, beside the round pips where the sets repeat.
+pub fn set_text(m: &Mode) -> String {
+    format!("Set {}", u16::from(m.set) + 1)
+}
+
+/// The round's words: the round of the set, after the set's words where
 /// the sets repeat.
 pub fn round_text(m: &Mode) -> String {
     let round = format!("Round {} of {}", u16::from(m.round) + 1, m.rounds);
     if m.endless {
-        format!("Set {}  {round}", u16::from(m.set) + 1)
+        format!("{}  {round}", set_text(m))
     } else {
         round
     }
 }
 
-/// The widest words a readout's slot has room for (the kit's `longest`).
+/// Which skulls are on, by slot ([`SKULL_SLOTS`]).
+pub fn skulls_on(m: &Mode) -> [bool; 7] {
+    SKULL_SLOTS.map(|skull| skull.is_some_and(|s| m.skulls & (1 << s as u8) != 0))
+}
+
+/// The widest words a line's slot has room for (the kit's `longest`).
 pub fn longest(id: &str) -> Option<&'static str> {
     match id {
         LIVES => Some(kit::LIVES_LONGEST),
         ENEMIES => Some(kit::ENEMIES_LONGEST),
         WAVE => Some(kit::WAVE_LONGEST),
         ROUND => Some(kit::ROUND_LONGEST),
+        SET => Some(kit::SET_LONGEST),
         _ => None,
     }
 }
@@ -350,7 +422,12 @@ pub fn longest(id: &str) -> Option<&'static str> {
 /// The elements for `m` as the player at roster slot `local` sees them in
 /// `scope` on `screen`, with the banner's words if one is up. Always the
 /// same elements for a screen, in [`IDS`] order; a hidden one keeps its
-/// place. A quarter has no round and no skull slots.
+/// place. A quarter has no words for the round.
+///
+/// The skulls on are packed from the right in slot order
+/// (`kit::packed`), so the row has no gap. The round and the wave are
+/// pips ([`as_pips`], `kit::pips`) with the set's words beside them, or
+/// words in the same place; never both.
 pub fn layout(
     m: &Mode,
     local: u8,
@@ -359,48 +436,65 @@ pub fn layout(
     banner: Option<&str>,
 ) -> Vec<Element> {
     let f = screen.frame();
-    let small = screen.small();
     let block = scope != Scope::Monitor;
     let on = !m.stage.over();
-    let bonus = m.bonus_left > 0;
-    let mut out = Vec::with_capacity(IDS.len());
-    let mut line = |id: &'static str, text: String, shown: bool, look: Look| {
-        if let Some(rect) = slot(id, screen) {
-            out.push(Element {
-                id,
-                kind: Kind::Text,
-                rect,
-                shown,
-                text,
-                look,
-            });
-        }
+    let words = |id: &'static str, shown: bool, text: String, look: Look| {
+        slot(id, screen).map(|rect| Element {
+            id,
+            kind: Kind::Text,
+            rect,
+            shown,
+            text,
+            step: 0,
+            look,
+        })
     };
-
-    // What is left: the viewer's lives in a match, and the wave's enemies
-    // while a wave is on.
-    let own = lives_of(m, local).filter(|_| block && scope == Scope::Match && on);
-    let (words, look) = lives_text(own.unwrap_or(0));
-    line(LIVES, words, own.is_some(), look);
-    let fighting = block && m.stage.wave_on() && !bonus;
-    line(ENEMIES, enemies_text(m.left), fighting, Look::Normal);
-    // Where the match is: the wave (a bonus round's clock in its place) and
-    // the round.
-    line(WAVE, wave_text(m), block && on, Look::Normal);
-    line(ROUND, round_text(m), block && on, Look::Normal);
-
-    for (i, skull) in SKULL_SLOTS.iter().enumerate() {
-        let Some(rect) = skull_slot(i, screen) else {
-            continue;
-        };
-        out.push(Element {
-            id: SKULL_IDS[i],
+    let picture = |id: &'static str, shown: bool, step: u8, look: Look| {
+        slot(id, screen).map(|rect| Element {
+            id,
             kind: Kind::Gauge,
             rect,
-            shown: block && skull.is_some_and(|s| m.skulls & (1 << s as u8) != 0),
+            shown,
             text: String::new(),
-            look: Look::Normal,
-        });
+            step,
+            look,
+        })
+    };
+    let mut out = Vec::with_capacity(IDS.len());
+
+    // What is left: the viewer's lives in a match, beside their mark, and
+    // the wave's enemies while a wave is on.
+    let own = lives_of(m, local).filter(|_| block && scope == Scope::Match && on);
+    let (count, look) = lives_text(own.unwrap_or(0));
+    out.extend(words(LIVES, own.is_some(), count, look));
+    let left = u8::from(own.is_some_and(|n| n > 0));
+    out.extend(picture(LIVES_ICON, own.is_some(), left, look));
+    let fighting = block && m.stage.wave_on() && m.bonus_left == 0;
+    out.extend(words(ENEMIES, fighting, enemies_text(m.left), Look::Normal));
+
+    // Where the match is: the round and the wave as pips with the set
+    // beside them, or as words (a bonus round's clock in the wave's place).
+    let here = block && on;
+    let pips = as_pips(m);
+    out.extend(words(WAVE, here && !pips, wave_text(m), Look::Normal));
+    out.extend(words(ROUND, here && !pips, round_text(m), Look::Normal));
+    out.extend(words(SET, here && pips && m.endless, set_text(m), Look::Normal));
+    let pip = |id: &'static str, step: Option<kit::Step>| {
+        picture(id, here && pips && step.is_some(), step.map_or(0, |s| s as u8), Look::Normal)
+    };
+    let rounds: [Option<kit::Step>; kit::ROUND_PIPS] = kit::pips(m.round, m.rounds);
+    for (id, step) in ROUND_PIP_IDS.into_iter().zip(rounds) {
+        out.extend(pip(id, step));
+    }
+    let waves: [Option<kit::Step>; kit::WAVE_PIPS] = kit::pips(m.wave, m.waves);
+    for (id, step) in WAVE_PIP_IDS.into_iter().zip(waves) {
+        out.extend(pip(id, step));
+    }
+
+    // The skulls on: place `k` of the row shows the `k`th of them.
+    for (id, skull) in SKULL_IDS.into_iter().zip(kit::packed(skulls_on(m))) {
+        let step = skull.map_or(0, |slot| slot as u8 + 1);
+        out.extend(picture(id, block && skull.is_some(), step, Look::Normal));
     }
 
     // The game's timed line: centred across the frame, the game's own
@@ -409,19 +503,31 @@ pub fn layout(
         id: BANNER,
         kind: Kind::Line,
         rect: Rect::new(f.x + f.w / 2, f.bottom() - BANNER_UP, 0, 0),
-        shown: banner.is_some() && !small,
+        shown: banner.is_some() && !screen.small(),
         text: banner.unwrap_or("").to_owned(),
+        step: 0,
         look: Look::Normal,
     });
     out
 }
 
+/// The round and the wave as words stand where the pips and the set's
+/// words do: `a` and `b` are one of each, which never show together
+/// ([`as_pips`]).
+fn alternates(a: &str, b: &str) -> bool {
+    let words = |id: &str| id == WAVE || id == ROUND;
+    let pips = |id: &str| id == SET || ROUND_PIP_IDS.contains(&id) || WAVE_PIP_IDS.contains(&id);
+    (words(a) && pips(b)) || (pips(a) && words(b))
+}
+
 /// What is wrong with `elements` on `screen`: an element outside the
 /// frame, on one of Halo 2's own pieces ([`Screen::retail`], the plate's
-/// second row and time left included) or on another, a repeated id, a
-/// readout or a skull off its slot, words wider than their slot's. Hidden
-/// elements are held to it too: a slot is checked for every state it may
-/// show. Empty when the layout is sound.
+/// second row and time left included) or on another, a repeated id, an
+/// element off its slot, words wider than their slot's. Hidden elements
+/// are held to it too: a slot is checked for every state it may show.
+/// The one pair that may share a place is the round or the wave as words
+/// and a pip or the set's words, and only while one of the two is hidden.
+/// Empty when the layout is sound.
 pub fn check(screen: Screen, elements: &[Element]) -> Vec<String> {
     let mut bad = Vec::new();
     let f = screen.frame();
@@ -442,19 +548,15 @@ pub fn check(screen: Screen, elements: &[Element]) -> Vec<String> {
             }
         }
         for o in &elements[..i] {
-            if e.rect.overlaps(&o.rect) {
+            let apart = alternates(e.id, o.id) && !(e.shown && o.shown);
+            if e.rect.overlaps(&o.rect) && !apart {
                 bad.push(format!("{} overlaps {}", e.id, o.id));
             }
         }
-        if let Some(n) = SKULL_IDS.iter().position(|id| *id == e.id) {
-            if skull_slot(n, screen) != Some(e.rect) {
-                bad.push(format!("{}: off its slot", e.id));
-            }
+        if e.kind != Kind::Line && slot(e.id, screen) != Some(e.rect) {
+            bad.push(format!("{}: off its slot", e.id));
         }
         if e.kind == Kind::Text {
-            if slot(e.id, screen) != Some(e.rect) {
-                bad.push(format!("{}: off its slot", e.id));
-            }
             let room = longest(e.id).map_or(0, |t| t.chars().count());
             if e.text.chars().count() > room {
                 bad.push(format!("{}: {:?} is wider than its slot", e.id, e.text));
@@ -465,18 +567,5 @@ pub fn check(screen: Screen, elements: &[Element]) -> Vec<String> {
 }
 
 /// The ids, in the order [`layout`] makes them (the kit's draw order); a
-/// quarter has no round and no skull slots.
-pub const IDS: [&str; 12] = [
-    LIVES,
-    ENEMIES,
-    WAVE,
-    ROUND,
-    SKULL_IDS[0],
-    SKULL_IDS[1],
-    SKULL_IDS[2],
-    SKULL_IDS[3],
-    SKULL_IDS[4],
-    SKULL_IDS[5],
-    SKULL_IDS[6],
-    BANNER,
-];
+/// quarter has no words for the round.
+pub const IDS: [&str; 22] = kit::IDS;

@@ -31,10 +31,19 @@ pub const COLLECTION_ENTRY: usize = 0x10;
 /// surfaces than that is refused rather than written with surfaces
 /// physics can't hit.
 pub fn structure_mopp(bsp: &tags::collision::Bsp) -> Result<Vec<u8>> {
+    structure_mopp_in(bsp, None)
+}
+
+/// As [`structure_mopp`], with an optional play volume in structure bounds order.
+pub fn structure_mopp_in(bsp: &tags::collision::Bsp, bounds: Option<[f32; 6]>) -> Result<Vec<u8>> {
     if bsp.surfaces.len() > 0x1_0000 {
         return Err(Error::TooManySurfaces(bsp.surfaces.len()));
     }
-    Ok(mopp::build_structure(bsp))
+    let region = bounds.map(|[x0, x1, y0, y1, z0, z1]| mopp::Aabb {
+        min: [x0, y0, z0],
+        max: [x1, y1, z1],
+    });
+    Ok(mopp::build::build_structure_in(bsp, region))
 }
 
 /// Halo 1's multiplayer maps: internal name, display name, and the Halo 2

@@ -422,7 +422,7 @@ Per map, `import.log` has `string lists N (R English rows)`, then each vehicle p
 
 | Where | What |
 |---|---|
-| console, per map | Elapsed time, new and reused tags, and the error count. The importer prints each distinct conversion error and refusal after processing the maps. Failed maps, failed report writes and the path to outstanding errors remain visible. |
+| console, per map | Elapsed time, new and reused tags, and the error count. The importer prints each distinct conversion error and refusal after processing the maps. The install result says `level registered` when a scenario has a level entry but tag conversion failed. A refused scenario gives the reason it could not register. Failed report writes and the path to outstanding errors remain visible. |
 | `<data>/tags/halo3/import.log` | everything of the run, map by map under `== <stem> ==`: the summary line, each error, left-out bitmap, sound note, the lightmap and pack lines, the sandbox rows, the HUD and strings lines, the HUD and structure losses, the unmapped entries. A run replaces the file |
 | `--verbose` | Also prints per-map details including repeated notes, the [loss summary and full list](#losses), and phase timings |
 | timing | The console shows total elapsed time. `import.log` also records phase timings including wall time and summed thread time for lightmaps and texture packs. |
@@ -433,7 +433,7 @@ Per map, `import.log` has `string lists N (R English rows)`, then each vehicle p
 |---|---|
 | tag store | maps commit in order. Bounded sound workers convert samples and the importer writes the results in source order |
 | vacant animation groups | The [graph reader](animation.md#the-graph) accepts matching members from the disc index for a wholly stripped graph. Missing or conflicting copies remain errors. |
-| vacant model geometry | The disc index keeps [buffer records](objects.md#render-models) for paths with missing geometry. Workers share the requested page slices and read each matching layout once. |
+| missing model geometry | The disc index keeps [buffer records](objects.md#render-models) for vacant model slots and explicitly empty geometry segments. Workers share the requested page slices and read each matching layout once. |
 | placed objects, skies and library | Up to four workers share the resource index and cached pages. The same queue as Halo 1 commits results in source order, with placements first. When a shared model needs a different collision layout, the writer rebuilds that chain with its own tag keys. |
 | structure BSPs | Single structures use the open map. For larger scenarios the shared Halo 1 and Halo 3 import queue runs up to four workers, each with an independent disc reader and a common resource index. The importer writes tags, water packs, variants and losses in scenario order. |
 | consecutive texture packs | `textures::BspPacks` moves decoded mip buffers between successive structures of one map when bitmap path, frame index and layout match. Each structure has its own checksum, material list and diagnostics. Failed reads are retried |

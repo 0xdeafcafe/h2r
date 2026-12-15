@@ -13,6 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use crate::scoring::ScoreReason;
+use crate::spot::Spot;
 use crate::{Arrival, Difficulty, MAX_TEAMS, ShipKind, Skull};
 
 /// Squad slots the kit provides on every map.
@@ -56,6 +57,13 @@ pub enum Command {
         count: u16,
         zone: u8,
         weapon_tier: u8,
+        /// Where the squad starts in place of the zone's firing positions:
+        /// around a point, each start on the ground under it. The zone
+        /// still names the squad's firing positions and orders. Only the
+        /// agent API's `firefight.command` makes one; the director's own
+        /// placements have none.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        at: Option<Spot>,
     },
     /// `PlaceSquad` by drop ship: the ship flies in over the zone and the
     /// squad is placed into it, up to its free seats; the rest of the squad

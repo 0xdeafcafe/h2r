@@ -438,13 +438,14 @@ pub trait VehicleHost {
         std::future::ready(())
     }
 
-    /// A registered step's surface effect ([`StepEvent::MaterialEffect`]).
-    /// The default names the gap.
+    /// A registered step's surface contact ([`StepEvent::MaterialEffect`]),
+    /// once a tick for each point in contact. The default names the gap.
     #[allow(clippy::too_many_arguments)]
     fn step_material_effect(
         &mut self,
         _body: &mut ObjectRecord,
         _object: u32,
+        _point: u8,
         _material: Option<&'static str>,
         _position: [f32; 3],
         _direction: [f32; 3],
@@ -453,6 +454,13 @@ pub trait VehicleHost {
         _rolling: bool,
     ) -> impl Future<Output = ()> + Send {
         logging::gap!((), "vehicle: this host spawns no registered step's material effect");
+        std::future::ready(())
+    }
+
+    /// After a registered step's events: the contacts of `object` that
+    /// asked for no [`Self::step_material_effect`] this tick end. The
+    /// default keeps none.
+    fn step_contacts_end(&mut self, _body: &mut ObjectRecord, _object: u32) -> impl Future<Output = ()> + Send {
         std::future::ready(())
     }
 
@@ -663,8 +671,8 @@ async fn step_events<H: VehicleHost>(
             StepEvent::Sound { sound, scale } => host.step_sound(body, object, sound, scale).await,
             StepEvent::RiderDamage => riders(host, body).await,
             StepEvent::CollisionDamage { scale } => host.step_collision_damage(body, object, scale).await,
-            StepEvent::MaterialEffect { material, position, direction, scale, metal, rolling } => {
-                host.step_material_effect(body, object, material, position, direction, scale, metal, rolling).await
+            StepEvent::MaterialEffect { point, material, position, direction, scale, metal, rolling } => {
+                host.step_material_effect(body, object, point, material, position, direction, scale, metal, rolling).await
             }
             StepEvent::Effect { position, forward, normal, scale } => {
                 host.step_effect(body, object, position, forward, normal, scale).await
@@ -678,6 +686,7 @@ async fn step_events<H: VehicleHost>(
             StepEvent::Animate => animate = true,
         }
     }
+    host.step_contacts_end(body, object).await;
     if animate { tail(host, body, object, k, false).await | 1 } else { 1 }
 }
 

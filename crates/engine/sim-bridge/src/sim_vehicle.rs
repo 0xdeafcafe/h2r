@@ -28,7 +28,7 @@
 //! | collision damage | the falling damage block's `+2c` through `d6660` and `d7b80`, the scale at `+54` |
 //! | effect | the definition's `+2a0` through `1763a0` and `175fa0`, `f6060`'s descriptor |
 //! | markers | `b8d30` in Rust (`engine::sim_native::marker::lookup`), the name's string ID from the map's strings (`step_structure::string_id`) |
-//! | material effect | a point that starts to slide: the definition's material effects (`obje +58`), kind 14 (a sliding contact's) at the global material `11c120` finds under the point (else the step's material by name), through `188180`; a rolling point plays nothing |
+//! | material effect | a contact hold per mass point, as `2294a0` keeps one: on a new kind (14 sliding, 13 rolling) or material, `1883e0` at the global material `11c120` finds under the point (else the step's material by name) for the definition's material effects (`obje +58`); its sounds loops owned by the vehicle (`188f90`, the level at `+8`, a rolling hold's the alternate), its effects spawned at the point (`175fa0`) and moved with it (`17b030`); the loops stopped and the effects destroyed (`177260`) the first tick the point asks for none |
 //!
 //! They work in the contact buffer's part of the frame, which a stepped
 //! vehicle does not gather.
@@ -139,11 +139,31 @@ const DEF_EFFECT: u32 = 0x2a0;
 /// `+0b`).
 const DEF_MATERIAL_EFFECTS: u32 = 0x58;
 const DEF_EFFECT_SIZE: u32 = 0x1a;
-/// The material effect kind of a sliding contact: `228f30` sets an
-/// activity entry's kind 2 for a contact sliding past its threshold and
-/// `2285d0` asks `1883e0` for kind 14 (`0xe`) for it (kind 3, rolling,
-/// is 13; an impact is 10 plus the size class).
+/// The material effect kinds of a contact: `228f30` sets an activity
+/// entry's kind 2 for a contact sliding past its threshold and 3 for a
+/// rolling one, and `2285d0` asks `1883e0` for kind 14 (`0xe`) and 13 for
+/// them (an impact is 10 plus the size class).
 const SLIDING: u32 = 14;
+const ROLLING: u32 = 13;
+/// A contact's calls: `188f90` (a loop row owned by an object), `17b030`
+/// (an effect moved), `177260` (an effect destroyed).
+const OBJECT_LOOP: u32 = 0x0018_8f90;
+const EFFECT_UPDATE: u32 = 0x0017_b030;
+const EFFECT_DESTROY: u32 = 0x0017_7260;
+/// The loop rows (`[4ed28c]`, `0x18` bytes: flags `+4`, level `+8`, sound
+/// `+c`, owner `+10`), the effects (`[4ea93c]`, their location lists at
+/// `+7c`) and the effect locations (`[4ea938]`, `0x3c` bytes, the
+/// thirteen words `17b030` writes at `+8`).
+const LOOP_TABLE: u32 = 0x004e_d28c;
+const LOOP_ROW: u32 = 0x18;
+const EFFECT_TABLE: u32 = 0x004e_a93c;
+const EFFECT_LOCATIONS: u32 = 0x7c;
+const LOCATION_TABLE: u32 = 0x004e_a938;
+const LOCATION_ROW: u32 = 0x3c;
+const DATUM_DATA: u32 = DATA;
+const DATUM_SIZE: u32 = guest_layout::datum::layout::ELEMENT_SIZE;
+/// The location name of `2294a0`'s chain block (`+d4`).
+const CONTACT_LOCATION_NAME: u32 = 0x0600_022b;
 /// The `i16` `1883e0` reads as no global material.
 const NO_MATERIAL: u32 = 0xffff;
 /// The object's location (`+28`), whose first two words `188180` copies
@@ -159,6 +179,17 @@ const STEP_CHAIN: u32 = 0x200;
 const STEP_VECTORS: u32 = 0x300;
 const STEP_DESCRIPTOR: u32 = 0x380;
 const STEP_MARKERS: u32 = 0x400;
+/// A contact's scratch, the markers' bytes (the two never run at once):
+/// the point, the leaf lookup's point and word, `1883e0`'s four outputs,
+/// the chain block, the effect request and the location block.
+const STEP_CONTACT: u32 = STEP_MARKERS;
+const CONTACT_POSITION: u32 = 0x00;
+const CONTACT_LEAF: u32 = 0x10;
+const CONTACT_OUTS: u32 = 0x30;
+const CONTACT_CHAIN: u32 = 0x40;
+const CONTACT_DESCRIPTOR: u32 = 0x60;
+const CONTACT_BLOCK: u32 = 0xc0;
+const _: () = assert!(STEP_CONTACT + CONTACT_BLOCK + 0x34 <= STEP_MARKER_STACK);
 const STEP_MARKER_STACK: u32 = 0xc80;
 /// The markers one lookup answers at most (`f6060`'s block holds 16).
 const MARKERS: u32 = 16;
@@ -224,8 +255,11 @@ pub const GUEST_CALLS: &[u32] = &[
     vehicle_effects::addr::FACE,
     vehicle_effects::addr::CHAIN_POINT,
     vehicle_effects::addr::SPAWN,
-    impact::addr::EFFECTS,
+    impact::addr::EFFECT_HANDLES,
     impact::addr::LEAF,
+    OBJECT_LOOP,
+    EFFECT_UPDATE,
+    EFFECT_DESTROY,
     POW,
     CHILD_APPLY,
     BA7F0,
@@ -409,6 +443,203 @@ impl VehicleCalls {
         let hit = self.on(body, "step material leaf 11c120", call).await.eax & 0xff != 0;
         let word = self.u32_at(scratch + 0x10) & 0xffff;
         (hit && word != u32::from(u16::MAX)).then_some(word)
+    }
+
+    /// The global material of a contact at `position`: the one Halo 2
+    /// finds under the point ([`Self::surface_material`]), else the one
+    /// the step names (`step_structure::global_material_index`), else none.
+    /// A name the loaded globals lack is a named gap and plays nothing.
+    async fn contact_material(&mut self, body: &mut ObjectRecord, position: [f32; 3], material: Option<&'static str>) -> Option<u32> {
+        let at = self.s(STEP_CONTACT);
+        let location = self.body_addr + OBJECT_LOCATION;
+        if let Some(i) = self.surface_material(body, location, position, at + CONTACT_LEAF).await {
+            return Some(i);
+        }
+        let Some(name) = material else {
+            return Some(NO_MATERIAL);
+        };
+        match self.cx.read(|m| crate::step_structure::global_material_index(m, name)) {
+            Some(Some(i)) => Some(u32::from(i)),
+            found => logging::gap!(
+                None,
+                "vehicle: a registered step's contact names {name}, which the loaded globals {}; it plays none",
+                if found.is_none() { "cannot be read for" } else { "do not hold" }
+            ),
+        }
+    }
+
+    /// A contact's hold made, as `2294a0`'s follow makes one for a new
+    /// kind: `1883e0` for the sounds and effects of `kind` at `index`, the
+    /// first two pairs (`follow` hands it no third); each sound a loop
+    /// owned by `object` at `level`, each effect spawned at the point.
+    #[allow(clippy::too_many_arguments)]
+    async fn contact_start(
+        &mut self,
+        object: u32,
+        effects: u32,
+        size: u32,
+        index: u32,
+        kind: u32,
+        position: [f32; 3],
+        direction: [f32; 3],
+        level: f32,
+        tick: u32,
+    ) -> Contact {
+        let at = self.s(STEP_CONTACT);
+        let outs = at + CONTACT_OUTS;
+        self.put(at + CONTACT_POSITION, &position.map(f32::to_bits));
+        self.put(outs, &[NONE; 4]);
+        let surface = u32::from(self.u16_at(impact::addr::NO_SURFACE));
+        let call = GuestCall::new(impact::addr::EFFECT_HANDLES).ebx(effects).args([
+            0,
+            at + CONTACT_POSITION,
+            surface,
+            index,
+            kind,
+            size,
+            outs,
+            outs + 4,
+            outs + 8,
+            outs + 12,
+            0,
+            0,
+        ]);
+        self.off("step contact handles 1883e0", call).await;
+        let [sound_a, effect_a, sound_b, effect_b] = [0, 4, 8, 12].map(|o| self.u32_at(outs + o));
+        logging::log_once!(
+            info,
+            target: "vehicle",
+            key: format_args!("step contact {effects:#x} {index} {kind}"),
+            "vehicle: a stepped vehicle's contact of kind {kind} at global material {index} (foot {effects:#x}): sounds {sound_a:#x} {sound_b:#x}, effects {effect_a:#x} {effect_b:#x}"
+        );
+        let mut c = Contact { kind, material: index, rows: [NONE; 2], effects: [NONE; 2], tick };
+        for (slot, sound) in [sound_a, sound_b].into_iter().enumerate() {
+            if sound == NONE {
+                continue;
+            }
+            // `188f90`: `esi` the sound, `edi` the owner object, the node
+            // word (`+6`, none) and the scale function (`+14`, none).
+            let call = GuestCall::new(OBJECT_LOOP).esi(sound).edi(object).args([0xffff, NONE]);
+            let row = self.off("step contact loop 188f90", call).await.eax;
+            if let Some(at) = self.loop_row(row) {
+                // Flag bit 0: the level is `+8`; bit 4: the alternate, for
+                // a rolling hold (`229bbe`, `18a720`).
+                let flags = self.u8_at(at + 4) | 1 | if kind == ROLLING { 0x10 } else { 0 };
+                self.put8(at + 4, flags);
+                self.put(at + 8, &[level.to_bits()]);
+                c.rows[slot] = row;
+            }
+        }
+        for (slot, effect) in [effect_a, effect_b].into_iter().enumerate() {
+            if effect == NONE {
+                continue;
+            }
+            // `2294a0`'s request (`build_request` in
+            // `sim_havok::halo::activity_hold`): flags 0, the effect, no
+            // object, marker or node, the seven-word chain block (the
+            // point, the direction, the location name `0600022b`) at
+            // `+1c`, 1 at `+20`, the level at `+40` and `+44`, the colours.
+            let (chain, descriptor) = (at + CONTACT_CHAIN, at + CONTACT_DESCRIPTOR);
+            let mut block = [0u32; 7];
+            block[..3].copy_from_slice(&position.map(f32::to_bits));
+            block[3..6].copy_from_slice(&direction.map(f32::to_bits));
+            block[6] = CONTACT_LOCATION_NAME;
+            self.put(chain, &block);
+            let mut d = [0u32; 0x18];
+            d[1] = effect;
+            d[2] = NONE;
+            d[3] = NONE;
+            d[4] = NONE;
+            d[5] = 0x0000_ffff;
+            d[6] = 0x0000_ffff;
+            d[7] = chain;
+            d[8] = 1;
+            d[0x10] = level.to_bits();
+            d[0x11] = level.to_bits();
+            d[0x15] = 0xff80_8080;
+            d[0x16] = 0xff80_8080;
+            self.put(descriptor, &d);
+            let call = GuestCall::new(vehicle_effects::addr::SPAWN).args([descriptor]);
+            c.effects[slot] = self.off("step contact effect 175fa0", call).await.eax;
+        }
+        c
+    }
+
+    /// A held contact's tick: its loops at `level`, its effects moved to
+    /// the point (`17b030`, as `2294a0`'s finish moves them: the effect's
+    /// first location with its position replaced, written to each of its
+    /// locations). An effect that answers it has ended is let go.
+    async fn contact_follow(&mut self, c: &mut Contact, position: [f32; 3], level: f32) {
+        for row in c.rows {
+            if let Some(at) = self.loop_row(row) {
+                self.put(at + 8, &[level.to_bits()]);
+            }
+        }
+        let block = self.s(STEP_CONTACT) + CONTACT_BLOCK;
+        for slot in 0..2 {
+            let effect = c.effects[slot];
+            if effect == NONE {
+                continue;
+            }
+            let location = self.effect_location(effect);
+            let arg = match location {
+                Some(record) => {
+                    let mut words: Vec<u32> = (0..13).map(|i| self.u32_at(record + 8 + 4 * i)).collect();
+                    words[1..4].copy_from_slice(&position.map(f32::to_bits));
+                    self.put(block, &words);
+                    block
+                }
+                None => 0,
+            };
+            let call = GuestCall::new(EFFECT_UPDATE).ecx(effect).eax(0).xmm0(u128::from(level.to_bits())).args([0, arg, 0]);
+            if self.off("step contact effect 17b030", call).await.eax & 0xff == 0 {
+                c.effects[slot] = NONE;
+            }
+        }
+    }
+
+    /// `22a060` for a contact: its loops stopped (flag bit 1), its effects
+    /// destroyed (`177260`).
+    async fn contact_release(&mut self, c: Contact) {
+        for row in c.rows {
+            if let Some(at) = self.loop_row(row) {
+                let flags = self.u8_at(at + 4);
+                self.put8(at + 4, flags | 2);
+            }
+        }
+        for effect in c.effects {
+            if effect != NONE {
+                self.off("step contact effect 177260", GuestCall::new(EFFECT_DESTROY).edi(effect).args([1])).await;
+            }
+        }
+    }
+
+    /// The row of `[4ed28c]` the handle `row` names, while it is that
+    /// row (its salt still the handle's).
+    fn loop_row(&self, row: u32) -> Option<u32> {
+        if row == NONE {
+            return None;
+        }
+        let table = self.u32_at(LOOP_TABLE);
+        let at = self.u32_at(table + DATUM_DATA) + (row & 0xffff) * LOOP_ROW;
+        (u32::from(self.u16_at(at)) == row >> 16).then_some(at)
+    }
+
+    /// The first location record of the effect `effect` (`[4ea93c]`, its
+    /// `+7c` list; the record in `[4ea938]`), while the effect lives.
+    fn effect_location(&self, effect: u32) -> Option<u32> {
+        let table = self.u32_at(EFFECT_TABLE);
+        let size = self.u32_at(table + DATUM_SIZE);
+        let at = self.u32_at(table + DATUM_DATA) + (effect & 0xffff) * size;
+        if u32::from(self.u16_at(at)) != effect >> 16 {
+            return None;
+        }
+        let first = self.u32_at(at + EFFECT_LOCATIONS);
+        if first == NONE {
+            return None;
+        }
+        let locations = self.u32_at(LOCATION_TABLE);
+        Some(self.u32_at(locations + DATUM_DATA) + (first & 0xffff) * LOCATION_ROW)
     }
 }
 
@@ -861,6 +1092,7 @@ impl VehicleHost for VehicleCalls {
         &mut self,
         body: &mut ObjectRecord,
         object: u32,
+        point: u8,
         material: Option<&'static str>,
         position: [f32; 3],
         direction: [f32; 3],
@@ -869,66 +1101,58 @@ impl VehicleHost for VehicleCalls {
         rolling: bool,
     ) {
         // Halo 2 plays a vehicle's ground contacts through its contact
-        // holds: the friction points' contacts (the type physics' tail
-        // `206090`, through `2078f0`) and the hull's Havok contacts each
-        // keep an activity entry that `228f30` sorts every tick into
-        // rolling (kind 3) or sliding (kind 2) and `2294a0` plays: on a
-        // slide's start `2284c0`/`2285d0` look up the definition's material
-        // effects (`obje +58`) for kind 14 at the contact's global material
-        // (`1883e0`), spawn the effects and start the sounds as loops owned
-        // by the entry (`18a6c0`), which `22a060` stops when the slide ends.
-        // A rolling entry spawns nothing and loops the material's rolling
-        // sound.
+        // holds (`2294a0`): a friction point's contact keeps an activity
+        // entry that `228f30` sorts each tick into sliding (kind 2) or
+        // rolling (kind 3). When the kind changes, `2284c0`/`2285d0` look
+        // up the definition's material effects (`obje +58`, `ebx`) for
+        // kind 14 or 13 at the contact's global material (`1883e0`), start
+        // the two sounds as loops (`18a6c0`, a row of `[4ed28c]`; the
+        // rolling kind's with flag bit 4, the alternate) and spawn the two
+        // effects (`175fa0`); each tick the effects follow the contact
+        // (`17b030`); `22a060` stops the loops (flag bit 1) and destroys
+        // the effects (`177260`) when the contact ends.
         //
-        // A stepped vehicle runs neither, so a sliding point takes the
-        // one-shot spawner over the same lookup, `188180` (the biped's
-        // landing, `sim_objects::biped::impact`), once when the vehicle
-        // starts to slide: the effects and sounds of kind 14 for the
-        // surface's material, the definition's size class, at the point,
-        // along the direction. The held loop and a rolling tyre's loop are
-        // named gaps. A definition with no material effects plays none, as
-        // `2284c0`. Halo 2's kind 14 is one for every contact, so `metal`
-        // has nothing to choose.
-        if rolling {
-            return logging::gap!(
-                (),
-                "vehicle: a registered step's rolling tyre plays no rolling loop (Halo 2's contact hold kind 3, 2294a0)"
-            );
-        }
-        let def = self.definition_address(body.field(ObjectCore::DEFINITION).raw());
-        let effects = self.u32_at(def + DEF_MATERIAL_EFFECTS);
-        if effects == NONE || !slide_starts(object, self.clock().tick) {
+        // A stepped vehicle has no activity entries, so this host keeps
+        // the hold itself, one per mass point ([`Contact`]), and makes the
+        // same calls: the loops are owned by the vehicle (`188f90`, owner
+        // type 1, flag bit 0 with the level at `+8`, which the sound pass
+        // reads instead of the object's function; a row whose object is
+        // gone the pass stops itself, `18c19c`), the effects are spawned at
+        // the point and moved with it. Halo 1's metal points never roll.
+        let tick = self.clock().tick;
+        let kind = if rolling { ROLLING } else { SLIDING };
+        let Some(index) = self.contact_material(body, position, material).await else {
             return;
-        }
-        let vectors = self.s(STEP_VECTORS);
-        self.put(vectors, &position.map(f32::to_bits));
-        self.put(vectors + 0x10, &direction.map(f32::to_bits));
-        let location = self.body_addr + OBJECT_LOCATION;
-        let index = match self.surface_material(body, location, position, vectors + 0x20).await {
-            Some(i) => i,
-            None => match material {
-                // The surface under the point has no material word: the
-                // one the step names, as `2285d0` takes the contact's.
-                None => NO_MATERIAL,
-                Some(name) => match self.cx.read(|m| crate::step_structure::global_material_index(m, name)) {
-                    Some(Some(i)) => u32::from(i),
-                    found => {
-                        return logging::gap!(
-                            (),
-                            "vehicle: a registered step's material effect names {name}, which the loaded globals {}; it plays none",
-                            if found.is_none() { "cannot be read for" } else { "do not hold" }
-                        );
-                    }
-                },
-            },
         };
-        let size = u32::from(self.u8_at(def + DEF_EFFECT_SIZE));
-        let forward = self.u32_at(impact::addr::FORWARD_VECTOR);
-        let call = GuestCall::new(impact::addr::EFFECTS)
-            .eax(vectors)
-            .ecx(vectors + 0x10)
-            .args([effects, object, SLIDING, size, index, forward, location, scale.to_bits()]);
-        self.on(body, "step material effect 188180", call).await;
+        let level = scale.clamp(0.0, 1.0);
+        let key = (object, point);
+        match contacts::take(key) {
+            Some(mut c) if c.kind == kind && c.material == index => {
+                self.contact_follow(&mut c, position, level).await;
+                c.tick = tick;
+                contacts::put(key, c);
+            }
+            held => {
+                if let Some(c) = held {
+                    self.contact_release(c).await;
+                }
+                let def = self.definition_address(body.field(ObjectCore::DEFINITION).raw());
+                let effects = self.u32_at(def + DEF_MATERIAL_EFFECTS);
+                let size = u32::from(self.u8_at(def + DEF_EFFECT_SIZE));
+                let c = self.contact_start(object, effects, size, index, kind, position, direction, level, tick).await;
+                contacts::put(key, c);
+            }
+        }
+    }
+
+    async fn step_contacts_end(&mut self, _body: &mut ObjectRecord, object: u32) {
+        // `22a060` for every contact of this vehicle no point asked for
+        // this tick, and for any vehicle's that has not stepped for two
+        // ticks (gone, or no longer stepped).
+        let tick = self.clock().tick;
+        for c in contacts::ended(object, tick) {
+            self.contact_release(c).await;
+        }
     }
 
     async fn step_effect(&mut self, body: &mut ObjectRecord, _object: u32, position: [f32; 3], forward: [f32; 3], normal: [f32; 3], scale: f32) {
@@ -1299,21 +1523,64 @@ mod delete_tests;
 #[cfg(test)]
 mod type_tests;
 
-/// The tick each stepped vehicle last slid on, for the map epoch it slid
-/// in: a slide starts on a tick when the vehicle did not slide on the one
-/// before ([`VehicleCalls::step_material_effect`]).
-static SLIDES: std::sync::Mutex<Option<(u64, std::collections::HashMap<u32, u32>)>> = std::sync::Mutex::new(None);
+/// A stepped vehicle's contact hold for one mass point
+/// ([`VehicleCalls::step_material_effect`]): its kind (13 rolling, 14
+/// sliding), its global material, its two loop rows and two effects (each
+/// a handle or none), and the tick it was last asked for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Contact {
+    pub(crate) kind: u32,
+    pub(crate) material: u32,
+    pub(crate) rows: [u32; 2],
+    pub(crate) effects: [u32; 2],
+    pub(crate) tick: u32,
+}
 
-/// Whether `object`'s slide starts at `tick`: true on the first sliding
-/// tick after one without, false on any later point or tick of the same
-/// slide.
-fn slide_starts(object: u32, tick: u32) -> bool {
-    let epoch = sim_world::map_epoch();
-    let mut held = SLIDES.lock().unwrap_or_else(|e| e.into_inner());
-    if !matches!(&*held, Some((e, _)) if *e == epoch) {
-        *held = Some((epoch, std::collections::HashMap::new()));
+/// The contacts held, by object and mass point, for the map epoch they
+/// were made in: a new map's tables hold none of the old map's rows or
+/// effects, so a new epoch drops them all unreleased.
+pub(crate) mod contacts {
+    use super::Contact;
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+
+    type Held = HashMap<(u32, u8), Contact>;
+
+    static HELD: Mutex<Option<(u64, Held)>> = Mutex::new(None);
+
+    /// The ticks a contact outlives its vehicle's last step: a vehicle
+    /// that has not stepped for longer is gone or no longer stepped.
+    pub(crate) const STALE: u32 = 2;
+
+    fn with<T>(f: impl FnOnce(&mut Held) -> T) -> T {
+        let epoch = sim_world::map_epoch();
+        let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
+        if !matches!(&*held, Some((e, _)) if *e == epoch) {
+            *held = Some((epoch, HashMap::new()));
+        }
+        f(&mut held.as_mut().expect("set above").1)
     }
-    let slides = &mut held.as_mut().expect("set above").1;
-    let last = slides.insert(object, tick);
-    !matches!(last, Some(t) if t == tick || t.wrapping_add(1) == tick)
+
+    /// The contact of `key`, taken out.
+    pub(crate) fn take(key: (u32, u8)) -> Option<Contact> {
+        with(|h| h.remove(&key))
+    }
+
+    pub(crate) fn put(key: (u32, u8), c: Contact) {
+        with(|h| h.insert(key, c));
+    }
+
+    /// The contacts that end after `object`'s step at `tick`, taken out:
+    /// its own not asked for at `tick`, and any whose last tick is more
+    /// than [`STALE`] ticks back.
+    pub(crate) fn ended(object: u32, tick: u32) -> Vec<Contact> {
+        with(|h| {
+            let gone: Vec<(u32, u8)> = h
+                .iter()
+                .filter(|((o, _), c)| (*o == object && c.tick != tick) || tick.wrapping_sub(c.tick) > STALE)
+                .map(|(k, _)| *k)
+                .collect();
+            gone.into_iter().filter_map(|k| h.remove(&k)).collect()
+        })
+    }
 }

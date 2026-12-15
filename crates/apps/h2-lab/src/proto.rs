@@ -859,6 +859,7 @@ const PLAYER_ACT_PREFIXES: &[&str] = &[
     "superbounce.", "theater.", "firefight.", "unit.",
 ];
 const PLAYER_ACT_METHODS: &[&str] = &[
+    "incursion.encounter", agent_proto::hot::method::WORLD_REGION_SET,
     "session.claim", "session.release", "session.pause", "session.resume", "session.step",
     "session.request_takeover", "host.pause", "host.step", "host.quit", "sim.state.set",
     "sim.give", "sim.spawn", "world.poke", "world.object.set", "world.object.animate",
@@ -912,6 +913,7 @@ pub const STUDIO_PLAYER: &str = "player";
 /// only looks. `vr.capture` is here because the host chooses where its
 /// picture goes. `host.memory` is refused with `report`.
 const STUDIO_READS: &[&str] = &[
+    "incursion.status",
     agent_proto::method::STATUS,
     agent_proto::method::METHODS,
     agent_proto::method::FEATURES,
@@ -1608,12 +1610,14 @@ mod tests {
         for call in [
             "press a", "pause", "step 3", "claim", "unpress", "input.pad {}", "game.load {}",
             "world.poke {}", "cheat.set {}", "-", "run s.txt", "sim.state.set {}", "state load x",
+            "incursion.encounter {}", "world.region.set {}",
         ] {
             assert!(player_refusal(&w(call)).is_some(), "{call}");
         }
         for call in [
             "status", "methods", "count team", "query {}", "session.wait {}", "render.stats",
             "world.object x", "counters", "ui", "frame draws", "watch", "capture 30", "vr.projection",
+            "incursion.status {}",
         ] {
             assert!(player_refusal(&w(call)).is_none(), "{call}");
         }

@@ -247,6 +247,14 @@ fn a_sliding_grounded_point_plays_its_materials_effect() {
         })
         .collect();
     assert_eq!(rolls, [false, true, false, false], "the metal point never rolls");
+    let points: Vec<u8> = events
+        .iter()
+        .map(|e| match e {
+            StepEvent::MaterialEffect { point, .. } => *point,
+            _ => panic!("{e:?}"),
+        })
+        .collect();
+    assert_eq!(points, [0, 1, 0, 1], "each effect names its mass point");
 
     // None named: nothing.
     events.clear();

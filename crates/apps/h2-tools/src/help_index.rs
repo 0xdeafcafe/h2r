@@ -30,7 +30,7 @@ pub(crate) static INDEX: Index = Index {
                 ("tags extract|build", "the tag repository"),
                 ("tags project|edits", "the workspace's projects and edit files"),
                 ("tag MAP NAME [GROUP]", "decode one tag"),
-                ("cache export|check MAP", "export a map for retail Xbox, this engine or MCC"),
+                ("cache export|check|import MAP", "export a map for retail Xbox, this engine, Vista or MCC; import a Vista map"),
                 ("strings MAP", "a map's localized text"),
             ],
         },

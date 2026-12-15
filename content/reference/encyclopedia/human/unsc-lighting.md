@@ -3,7 +3,7 @@ title: UNSC lighting
 faction: human
 kind: aesthetic
 summary: How human spaces are lit: warm practical lamps, cold screens, alert reds and the city at night.
-see_also: [cairo-station, unsc-architecture, unsc-materials, unsc-navy, new-mombasa, unsc-signage]
+see_also: [cairo-station, unsc-architecture, unsc-materials, unsc-navy, new-mombasa, unsc-signage, human-expeditions]
 cards: []
 sources:
   - {title: "The Complete, Untold History of Halo (Bungie-era quotes only)", author: "Steve Haske (VICE)", date: "2017-05-30", url: "https://www.vice.com/en/article/the-complete-untold-history-of-halo-an-oral-history/"}
