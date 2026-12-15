@@ -609,7 +609,7 @@ read by hand):
 | `actors` | 256 | `1dfb09` | none in the 783 touchers | |
 | `tidy_items` | 256 | | `1c875c`, `1c8816` (`cmp dx, 0x100`) | ported (`top::f1c8700`) |
 | `props`, `prop_refs`, `tracks` | 256, 1024, 100 | `25c198`, `25c1d1`, `25c20a` | none | |
-| `clumps` | 20 | `1c786f` | `269bcb`: `cmp word [esp+0x14], 0x14`, a count of clumps in `269870` (**S**) | lane 16 |
+| `clumps` | 20 | `1c786f` | none: `269bcb` (`cmp word [esp+0x14], 0x14`) and `269d21` (`0x32`) bound a per-clump counter of the props `269870` makes (`269c26`) or keeps (`269d0e`), a budget, not the clump array's count | ported (`clumps::upkeep`, `CLUMP_PROPS_LOW_SCORE`, `CLUMP_PROPS`) |
 | `joints`, `firing_sets` | 20, 15 | `1c78a8`, `1c78ea` | none | |
 | `squads`, `squad_groups` | 335, 100 | `200974`, `2009ad` (retail, hooked) | none | |
 | `swarms` | 32 | `28d959` | none (the `and 0x1f` hits are bitmap words) | |
