@@ -146,13 +146,13 @@ fn call(api: &mut Api, app: &mut App, method: &str, params: Value) -> Value {
 }
 
 #[test]
-fn evolved_open_returns_the_container_tree_and_decoded_e10_facts() {
-    let (Some(paks), Some(definitions)) = (std::env::var_os("EVOLVED_PAKS"), std::env::var_os("EVOLVED_DEFINITIONS")) else { return };
+fn campaign_campaign_evolved_open_returns_the_container_tree_and_decoded_e10_facts() {
+    let (Some(paks), Some(definitions)) = (std::env::var_os("CAMPAIGN_EVOLVED_PAKS"), std::env::var_os("CAMPAIGN_EVOLVED_DEFINITIONS")) else { return };
     let paks = PathBuf::from(paks);
     let mut app = App::new();
     app.set_data_root(std::env::temp_dir().join(format!("h2s-evolved-api-{}", std::process::id())));
     let mut api = Api::new();
-    let result = call(&mut api, &mut app, "evolved.open", json!({
+    let result = call(&mut api, &mut app, "campaign-evolved.open", json!({
         "path": paks.join("pakchunk510-Windows.utoc"),
         "map": "pakchunk510-Windows"
     }));
@@ -207,7 +207,7 @@ fn example(d: &MethodDef, t: &Temp, _app: &mut App) -> Value {
         text = text.replace("$CONTENT", &folder.display().to_string());
     }
     if text.contains("$PAKS") {
-        if let Some(paks) = std::env::var_os("EVOLVED_PAKS") {
+        if let Some(paks) = std::env::var_os("CAMPAIGN_EVOLVED_PAKS") {
             text = text.replace("$PAKS", &std::path::PathBuf::from(paks).display().to_string());
         }
     }
@@ -1979,9 +1979,9 @@ fn every_method_in_methods_has_a_test() {
     for d in Api::new().methods() {
         // This method's example needs the user's installed IoStore source.
         // Its install-backed test below is gated on both source and defs.
-        if d.name == "evolved.open"
-            && (std::env::var_os("EVOLVED_PAKS").is_none()
-                || std::env::var_os("EVOLVED_DEFINITIONS").is_none())
+        if d.name == "campaign-evolved.open"
+            && (std::env::var_os("CAMPAIGN_EVOLVED_PAKS").is_none()
+                || std::env::var_os("CAMPAIGN_EVOLVED_DEFINITIONS").is_none())
         {
             ran.push(d.name);
             continue;

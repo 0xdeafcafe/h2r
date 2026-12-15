@@ -39,7 +39,7 @@ flowchart LR
 | Step | Rule | Code |
 |---|---|---|
 | Which light | definition bit 5, a gel bitmap bound (`LightConstants::gel`, `engine::light_passes::gel`), neither the context-zero nor the shadow flag | `light_passes::takes_spot`, `Sphere::takes_spot` |
-| Retail stage | the light's passes as before, implementation 4; drawn where the frame does not emit glow | `Draws::Replaced`, `Stage::evolved_replaced`, `glow_lights::skips_replaced` |
+| Retail stage | the light's passes as before, implementation 4; drawn where the frame does not emit glow | `Draws::Replaced`, `Stage::campaign_evolved_replaced`, `glow_lights::skips_replaced` |
 | Spot stage | layer 12 takes implementation 3 (`SPOT_IMPLEMENTATION`) over the structure, placements and the open view's objects; layer 13 is retail's (none for this light) | `light_passes::spot_implementation`, `host::parts`, `first_person::wanted` |
 | Cone and angles | The tag supplies the field of view, near width and height stretch. Focus magnifies the transverse components of the two gel rows (`c[33]`, `c[34]`) in a copy for the spot stage. | `native_lights_glue::host::focused_spot` |
 | Soft edge | the gel's own falloff; outside the frustum the stage reads its border colour (`border_scope`), behind the lamp too (`behind_scope`) | [native-lights.md](native-lights.md), "Behind the light" |

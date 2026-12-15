@@ -19,6 +19,10 @@ impl Words for View<'_> {
     fn get(&self, addr: u32) -> Option<u32> {
         self.0.u32(addr).ok()
     }
+
+    fn read_words(&self, addr: u32, bytes: &mut [u8]) -> Option<()> {
+        self.0.read_bytes(addr, bytes, 4).ok()
+    }
 }
 
 /// An entry's arguments, from the frame: the pool in ecx, then stack words.

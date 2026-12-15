@@ -181,7 +181,7 @@ pub(super) fn complete(
     graph: &mut LooseTag,
     mut wanted: BTreeSet<String>,
 ) -> Result<(), String> {
-    let Some(game) = Game::ALL.into_iter().find(|g| g.owns(&graph.key)) else {
+    let Some(game) = Game::of_key(&graph.key) else {
         return Ok(());
     };
     let base = graph.tree().ok_or("missing rider graph")?;

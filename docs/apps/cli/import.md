@@ -44,6 +44,7 @@ superseded and the temporary files of stopped writes
 | `h2 import` | scans the disc folder and opens the picker (below); `--list` prints it, `--yes` imports every part that is new or stale, no screen |
 | `h2 import halo2 [iso] [--data DIR] [--no-mappack]` | the Halo 2 extract and the Map Pack, each only if stale |
 | `h2 import halo1 ...`, `h2 import halo3 ...` | one source, with its own options (`--ce`, `--map`, `--force`, `--dry-run`, ...); a source already imported under the current converter is skipped ([Halo 1](../../games/h1/asset-store.md), [Halo 3](../../games/h3/import.md)) |
+| `h2 import campaign-evolved [e10] [--data DIR]` | install the E10 stand-in; `--container FILE --definitions DIR` installs the [Campaign Evolved source scenario preview](../../games/campaign-evolved/import.md#source-scenario) |
 | `h2 tags extract [--out REPO]` | the raw extractor; `REPO` defaults to `<data>/tags` |
 
 `h2 import [--disc DIR] [--list] [--yes]`: `--disc` is the folder to scan

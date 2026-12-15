@@ -55,6 +55,7 @@ pub(crate) mod stage_checks;
 mod collision;
 mod colours;
 mod command;
+mod campaign_evolved_scan;
 pub(crate) mod command_methods;
 mod shader;
 mod h1_look;
@@ -361,7 +362,7 @@ pub const METHODS: &[MethodDef] = &[
         "null",
     ),
     def(
-        "evolved.open",
+        "campaign-evolved.open",
         "Open one Campaign Evolved container as a read-only source inventory. Path is a .utoc, legacy .pak or containing folder; inventory includes the directory index and level facts. Uses the same SelectEvolvedMap action as a picker card; reads the user's container data only",
         r#"{"path":"string (a .utoc, legacy .pak or discovered Paks source folder)","map":"string (a container stem, e.g. pakchunk510-windows)","discard?":"boolean"}"#,
         r#"{"map":"string","source":"string","log":"[string]","inventory":"{mount_point,directories,unreal,tags,scenario}"}"#,
@@ -1509,11 +1510,11 @@ impl Api {
             "get_started" => get_started(app, method),
             "rules" if method == m::RULES_VIEW => Ok(app.rules_view.report(self.window)),
             "source" | "doc" => docs::call(app, method, &p),
-            "evolved" if method == "evolved.open" => {
+            "campaign-evolved" if method == "campaign-evolved.open" => {
                 let path = std::path::PathBuf::from(p.str("path")?);
                 let map = p.str("map")?.to_owned();
                 let log = app.perform(crate::app::Action::SelectEvolvedMap { path: path.clone(), map: map.clone() }, p.bool("discard")?).map_err(|why| err(code::REFUSED, why.to_string()))?;
-                Ok(json!({"map": map, "source": path.display().to_string(), "log": log, "inventory": app.evolved_view().map(serde_json::to_value).transpose().map_err(|e| err(code::FAILED, e.to_string()))?}))
+                Ok(json!({"map": map, "source": path.display().to_string(), "log": log, "inventory": app.campaign_evolved_view().map(serde_json::to_value).transpose().map_err(|e| err(code::FAILED, e.to_string()))?}))
             }
             "command" => self.command(app, method, &p, &methods),
             "shell" if method == m::SHELL_MENU => self.shell_menu(app, &p),

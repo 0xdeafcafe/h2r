@@ -3125,7 +3125,7 @@ struct BundleBatches {
     dynamic_blocks: HashMap<u16, psh::LightmapArmBlock>,
     /// Each page's Evolved block, rewritten when the stereo draw starts
     /// or stops ([`ProgramSet::bundle_look_writes`]).
-    evolved_blocks: HashMap<u16, psh::LightmapArmBlock>,
+    campaign_evolved_blocks: HashMap<u16, psh::LightmapArmBlock>,
     /// Whether the blocks' `ambient` fetch is the four-tap one now.
     bicubic: std::sync::atomic::AtomicBool,
 }
@@ -4818,7 +4818,7 @@ impl ProgramSet {
             to_sun,
             dynamic: crate::bundle_world::dynamic_layers(device, queue),
             dynamic_blocks: HashMap::new(),
-            evolved_blocks: HashMap::new(),
+            campaign_evolved_blocks: HashMap::new(),
             bicubic: std::sync::atomic::AtomicBool::new(bicubic_now()),
         };
         let mut groups: HashMap<(u16, LightmapKey, u32), [BatchTextures; 3]> = HashMap::new();
@@ -4846,7 +4846,7 @@ impl ProgramSet {
                         out.dynamic_blocks.insert(key.page, block);
                         crate::bundle_world::block_writable(device, block)
                     } else if soft {
-                        out.evolved_blocks.insert(key.page, block);
+                        out.campaign_evolved_blocks.insert(key.page, block);
                         crate::bundle_world::block_writable(device, block)
                     } else {
                         crate::bundle_world::block(device, block)
@@ -5082,7 +5082,7 @@ impl ProgramSet {
             return Vec::new();
         }
         let mut writes = Vec::new();
-        for (arm, blocks) in [(ARM_EVOLVED, &b.evolved_blocks), (ARM_DYNAMIC, &b.dynamic_blocks)] {
+        for (arm, blocks) in [(ARM_EVOLVED, &b.campaign_evolved_blocks), (ARM_DYNAMIC, &b.dynamic_blocks)] {
             for (page, block) in blocks {
                 if let Some((_, buffers)) = b.pages.get(page) {
                     writes.push((buffers[arm].clone(), 0, block.with_look(true, now).to_bytes()));

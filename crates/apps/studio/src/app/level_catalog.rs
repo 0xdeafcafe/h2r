@@ -379,7 +379,7 @@ impl App {
         let mut covered_h2 = false;
         let mut covered_h1 = false;
         for f in found {
-            if f.game == evolved_view::GAME {
+            if f.game == campaign_evolved_view::GAME {
                 let Some(tab) = tabs.iter_mut().find(|t| t.key == f.game) else { continue };
                 for mode in MODES {
                     let mut entries: Vec<_> = f.levels.iter().filter(|l| l.mode == mode).map(|l| Entry {
@@ -622,7 +622,7 @@ impl App {
         for f in found {
             let kind = Kind::from_slug(f.slug);
             let id = kind.map(|k| k.source_id(&f.path));
-            let evolved = f.game == evolved_view::GAME;
+            let evolved = f.game == campaign_evolved_view::GAME;
             let state = if evolved { "available" } else { kind.map_or("unsupported", |k| self.content_state_of(k, id.as_deref().unwrap_or_default())) };
             let opens_now = evolved || kind.is_some_and(|k| opens(k).is_ok());
             let id = id.or_else(|| evolved.then(|| format!("{}:{}", f.slug, f.path.display())));

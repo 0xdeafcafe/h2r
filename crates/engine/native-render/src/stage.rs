@@ -328,7 +328,7 @@ pub trait Stage: Send {
     /// first-person flashlight's retail program, which those frames replace
     /// with its spot): drawn in frames that do not emit glow alone
     /// (`crate::glow_lights::skips_replaced`).
-    fn evolved_replaced(&self) -> bool {
+    fn campaign_evolved_replaced(&self) -> bool {
         false
     }
 

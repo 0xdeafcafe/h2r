@@ -66,13 +66,9 @@ impl Donor {
     }
 }
 
-/// Whether `key` is under a converted game's prefix (`halo1\`, `halo3\`).
+/// Whether the key is under an imported game's prefix.
 pub fn is_converted_key(key: &TagKey) -> bool {
-    Game::ALL.into_iter().any(|g| {
-        key.path
-            .get(..g.prefix().len())
-            .is_some_and(|p| p.eq_ignore_ascii_case(g.prefix()))
-    })
+    key.path.split_once('\\').is_some_and(|(dir, _)| Game::from_dir(dir).is_some())
 }
 
 /// The converted level `from` names by its map name (`halo3_guardian`,

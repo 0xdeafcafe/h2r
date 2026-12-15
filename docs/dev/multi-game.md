@@ -48,6 +48,7 @@ game keys. The module inside is plain: `h1_render::world`, never
 | `<game>-contract` | Names the converter writes and the runtime reads (markers, slots, function names) | formats |
 | `<game>-assets` | Asset decoding: bitmaps, sounds, models | tools |
 | `<game>-convert` | Writing converted tags and maps for the host | tools |
+| `<game>-import` | Installing converted tags and level records in the store | tools |
 | `<game>-campaign` | Campaign-only conversion: scripts, AI, cinematics | tools |
 | `<game>-store` | The installed-content index | tools |
 | `<game>-view` | What Studio shows of the game's own maps, read-only (sources, triangles, placements, base maps) | tools |
@@ -126,7 +127,7 @@ each game's crate names what it owns:
  level-sources::host   (Halo 2: Xbox disc, Map Pack, DLC, PC maps)
  h1-store::finder      (Halo 1: Xbox disc, PC, Custom Edition)
  h3-map::finder        (Halo 3: Xbox 360 disc)
- evolved-map::finder   (Campaign Evolved: a UE5 IoStore Paks folder, claimed by the `.utoc` magic)
+ campaign-evolved-map::finder   (Campaign Evolved: a UE5 IoStore Paks folder, claimed by the `.utoc` magic)
         │
  studio  app/level_catalog.rs  ── joins the install state, builds the tabs
 ```
@@ -140,6 +141,19 @@ each game's crate names what it owns:
 | the call | `studio::app::level_catalog::registry` | one `register` per game, the composition root |
 
 Studio opens imported levels through `studio::app::store_levels::StoreLevels` (`holds`, `store_file`). The window's `FromStore` calls `boot::store_status::level_store_file` with the store folder's `level_store::key::Game`. Tests supply an invented store. The worker reads the same seekable Halo 2 image as the game, fetching raw resources by range ([Halo 3 in Studio](../games/h3/import.md#in-studio)).
+
+`workspace::level_sandbox` includes a stored `wgeo` tag sharing an imported
+scenario BSP's key path as an additional build root. The same path serves
+wide render geometry with the structure's retail collision.
+
+Store addressing uses the `level_store::key::Game` descriptor registry.
+A guest supplies its folder slug, tag-key prefix, label and stored tag
+format. `boot::register_level_build` registers the descriptor before the
+game or Studio reads the store. `Game::all()` searches the built-in folders
+first, then registered folders. The resolver accepts the folder-qualified
+level name and the corresponding prefixed map name. Campaign Evolved
+registers its descriptor in `campaign_evolved_import::register` and stores Halo 2
+tags ([E10 import](../games/campaign-evolved/import.md)).
 
 To add a game: write `<game>-<role>::finder` with a `Finder`, add its
 `register` to that function, and add its disc or folder to the Open level

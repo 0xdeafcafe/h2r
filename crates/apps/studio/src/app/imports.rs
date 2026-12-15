@@ -61,7 +61,7 @@ pub fn game_named(id: &str) -> Option<StoreGame> {
 /// The Imports view's state (`App::imports`).
 #[derive(Default)]
 pub struct Imports {
-    /// The tab: an index of [`StoreGame::ALL`].
+    /// The tab: an index of [`StoreGame::all`].
     pub tab: usize,
     /// The search over the maps.
     pub query: String,
@@ -438,7 +438,7 @@ impl App {
             return read.clone();
         }
         let tags = ::content::store::tags_root(&self.data_root());
-        let read: Vec<GameRead> = StoreGame::ALL.into_iter().map(|g| read_game(&tags, g)).collect();
+        let read: Vec<GameRead> = StoreGame::all().into_iter().map(|g| read_game(&tags, g)).collect();
         self.imports.read = Some((Instant::now(), read.clone()));
         read
     }
@@ -521,6 +521,12 @@ impl App {
             refused: 0,
         };
         let mut rows: BTreeMap<String, MapRow> = BTreeMap::new();
+        if game.dir() == "campaign-evolved" && self.campaign_evolved_import_source("e10").is_some() {
+            let mut row = blank("e10", "not_converted");
+            row.group = Group::Campaign;
+            row.source = Some("campaign-evolved-windows".into());
+            rows.insert("e10".into(), row);
+        }
         for s in &sources {
             let id = source_id(s);
             let state = self.content_state(s);
@@ -558,6 +564,19 @@ impl App {
             if row.state == "not_converted" && (!row.errors.is_empty() || row.refused > 0) {
                 row.state = "failed";
             }
+            if game.dir() == "campaign-evolved" && stem == "e10" && let Some(job) = self.campaign_evolved_import_latest() {
+                match job["status"].as_str() {
+                    Some("running") => row.state = "converting",
+                    Some("failed") if row.state != "converted" => {
+                        row.state = "failed";
+                        if let Some(error) = job["error"].as_str() { row.errors.push(error.to_owned()); }
+                    }
+                    _ => {}
+                }
+                if let Some(losses) = job["losses"].as_object() {
+                    row.losses.extend(losses.iter().map(|(reason, count)| format!("{reason}: {count}")));
+                }
+            }
         }
         rows.into_values().collect()
     }
@@ -569,7 +588,7 @@ impl App {
         let last = self.content_last_install().map(|(s, r)| json!({"source": s, "ok": r.is_ok(), "error": r.as_ref().err()}));
         let query = query.trim().to_lowercase();
         let mut games = Vec::new();
-        for game in StoreGame::ALL {
+        for game in StoreGame::all() {
             if only.is_some_and(|g| g != game) {
                 continue;
             }
@@ -677,6 +696,11 @@ impl App {
     /// The drawer tab's label: **Imports**, with the share done while a
     /// conversion runs, so it can be watched from any other tab.
     pub fn imports_tab_label(&self) -> String {
+        if let Some(job) = self.campaign_evolved_import_latest().filter(|p| p["status"] == "running") {
+            let done = job["done"].as_u64().unwrap_or(0);
+            let total = job["total"].as_u64().unwrap_or(0);
+            return (done * 100).checked_div(total).map(|p| format!("Imports ({} %)", p.min(100))).unwrap_or_else(|| "Imports (converting)".into());
+        }
         match self.content_progress().filter(|p| p.finished.is_none()) {
             Some(p) if p.total > 0 => format!("Imports ({} %)", (p.done * 100 / p.total).min(100)),
             Some(_) => "Imports (converting)".to_owned(),
@@ -693,7 +717,7 @@ impl App {
     /// the drawer away when it is the one in front.
     pub fn imports_show(&mut self, open: bool, game: Option<StoreGame>) {
         if let Some(g) = game {
-            self.imports.tab = StoreGame::ALL.iter().position(|x| *x == g).unwrap_or(0);
+            self.imports.tab = StoreGame::all().iter().position(|x| *x == g).unwrap_or(0);
         }
         if open {
             self.frame.home = false;

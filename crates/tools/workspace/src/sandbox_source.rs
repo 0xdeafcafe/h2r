@@ -594,7 +594,7 @@ impl<S: TagSource> SandboxSource<S> {
             return Ok(());
         }
         // The vehicles a rung can name, owned, with their roles.
-        let game = level_store::key::Game::ALL.into_iter().find(|g| g.owns(player));
+        let game = level_store::key::Game::of_key(player);
         let own = self
             .resolved
             .sources()
@@ -715,7 +715,7 @@ impl<S: TagSource> SandboxSource<S> {
         let Some(tree) = scenario.as_ref().and_then(LooseTag::tree) else { return Ok(()) };
         let aliases = seat_modes::requested(tree, &configured);
         let mut wanted = BTreeSet::new();
-        if level_store::key::Game::ALL.into_iter().any(|g| g.owns(&key)) {
+        if level_store::key::Game::of_key(&key).is_some() {
             let vehicles: BTreeSet<_> = tree.nodes.iter().flat_map(|n| &n.fields).filter_map(|(_, v)| match v {
                 Value::Ref(k) if k.group == FourCC(*b"vehi") => Some(k),
                 _ => None,
@@ -1897,7 +1897,7 @@ impl<S: TagSource> SandboxSource<S> {
     /// An imported HUD: its converted reticles marked to turn red on an aim target
     /// ([`crate::sandbox_reticle`]). The tag as it was when none is.
     fn reticles(&mut self, tag: LooseTag) -> Result<LooseTag> {
-        if !level_store::key::Game::ALL.into_iter().any(|game| game.owns(&tag.key)) {
+        if level_store::key::Game::of_key(&tag.key).is_none() {
             return Ok(tag);
         }
         // An alias draws the tag it names, which is marked when read.

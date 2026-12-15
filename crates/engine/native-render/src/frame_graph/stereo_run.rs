@@ -135,7 +135,7 @@ pub(super) fn run(frame: &mut Frame, view: u8, device: &wgpu::Device, options: &
             }
             FrameOp::Stage { slot, stage } => {
                 let skipped = crate::glow_lights::skips(stage.glow_light(), options.lighting)
-                    || crate::glow_lights::skips_replaced(stage.evolved_replaced(), options.lighting);
+                    || crate::glow_lights::skips_replaced(stage.campaign_evolved_replaced(), options.lighting);
                 if skipped {
                     Op::Passed
                 } else if slot.view == view

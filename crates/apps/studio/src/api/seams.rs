@@ -104,6 +104,7 @@ pub trait Provider {
 
 /// Registers every tool's provider. Each lane adds its line here.
 pub fn register(api: &mut Api) {
+    api.register(Box::new(super::campaign_evolved_scan::EvolvedScanApi));
     // studio-tags: every field of any tag through the Tags tool's commands.
     api.register(Box::new(super::tag_fields::TagFields));
     // The tags' draft, Save and checkpoints.
@@ -138,6 +139,7 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::content::ContentApi));
     // The Imports view: Halo 1 and Halo 3 conversions, gaps and logs.
     api.register(Box::new(super::imports::ImportsApi));
+    api.register(Box::new(super::campaign_evolved_import::EvolvedImportApi));
     // The Links column, the Library, the Live lens and the Timeline (read-only).
     api.register(Box::new(super::bench::Bench));
     // What fills the Tags home beside the tree: Continue, a folder's gallery.
