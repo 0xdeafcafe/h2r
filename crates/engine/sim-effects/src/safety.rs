@@ -57,7 +57,11 @@ const UNFLAGGED: i16 = 0;
 /// matrices), which the Rust side has not: a logged gap, and the object's
 /// own node matrix is taken. The object is the live one in the effect's
 /// object slot (salt not compared); an effect with no object in the store,
-/// or a table that starts or ends outside the body, panics by name.
+/// or a table that starts or ends outside the body, is a gap that takes the
+/// identity matrix (retail reads a dead datum or the memory past the body).
+/// The matrix of no transform: scale 1, the rotation identity, the origin.
+const IDENTITY: [f32; MATRIX_WORDS] = [1.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0];
+
 pub fn node_matrix(objects: &ObjectTable, effect: &Effect, node: u16) -> [f32; MATRIX_WORDS] {
     let index: i16 = if node == 0xffff {
         -1
@@ -69,13 +73,15 @@ pub fn node_matrix(objects: &ObjectTable, effect: &Effect, node: u16) -> [f32; M
     };
     let object = effect.object();
     let Some((_, record)) = objects.at_slot_of(object) else {
-        panic!("effects: the object {object:#x} of an effect's node {node:#x} is not in the objects store (0x17aec0)");
+        return logging::gap!(IDENTITY, "effects: the object of an effect's node is not in the objects store (0x17aec0 reads a dead datum); the identity matrix is taken");
     };
     let at = i64::from(record.body_u16(NODE_TABLE) as i16) + i64::from(index) * MATRIX_BYTES;
     let start = usize::try_from(at)
         .ok()
-        .filter(|s| s + MATRIX_WORDS * 4 <= record.body.len())
-        .unwrap_or_else(|| panic!("effects: the object {object:#x}'s node matrix {index} is at body {at:#x}, outside its {:#x}-byte body (0x17aec0)", record.body.len()));
+        .filter(|s| s + MATRIX_WORDS * 4 <= record.body.len());
+    let Some(start) = start else {
+        return logging::gap!(IDENTITY, "effects: an object's node matrix is outside its body (0x17aec0 reads past it); the identity matrix is taken");
+    };
     let mut words = [0.0f32; MATRIX_WORDS];
     for (n, w) in words.iter_mut().enumerate() {
         let b = start + n * 4;
@@ -156,7 +162,9 @@ fn near(effect: &Effect, unit: u32, reach: f32, one: f32, objects: &ObjectTable,
         let node = m.u16(found.wrapping_add(2))?;
         let point = if node == 0xffff { offset } else { through(&node_matrix(objects, effect, node), offset, one) };
         let Some((_, body)) = objects.at_slot_of(unit) else {
-            panic!("effects: the player's unit {unit:#x} is not in the objects store (0x1778d0)");
+            at = next;
+            logging::gap!((), "effects: the player's unit is not in the objects store (0x1778d0 reads a dead datum); the location does not cover it");
+            continue;
         };
         if covers(point, body.field(ObjectCore::BOUND_CENTER), body.field(ObjectCore::BOUND_RADIUS), reach) {
             return Ok(true);
@@ -291,11 +299,23 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "the player's unit")]
-    fn a_unit_outside_the_store_panics_by_name() {
+    fn a_unit_outside_the_store_is_a_gap_that_is_not_covered() {
         let mut g = guest(1.0);
         location(&mut g, 0, 0xffff, NONE, [0.0; 3]);
         let (effects, objects, _) = world(effect(0x8001_0000, NONE), unit([0.0; 3], 1.0));
-        let _ = effect_near_unit(&effects, &[0x8001_0009], &objects, &g);
+        let got = logging::gap::probe(|| effect_near_unit(&effects, &[0x8001_0009], &objects, &g).unwrap());
+        if let Some(near) = got {
+            assert!(!near);
+        }
+    }
+
+    #[test]
+    fn a_node_matrix_of_an_object_outside_the_store_is_the_identity() {
+        let e = effect(0x8001_0000, NONE);
+        let empty = ObjectTable::default();
+        let got = logging::gap::probe(|| node_matrix(&empty, &e, 1));
+        if let Some(m) = got {
+            assert_eq!(m, IDENTITY);
+        }
     }
 }

@@ -115,10 +115,23 @@ fn a_detach_reaches_the_attachment_at_the_next_scatter() {
 }
 
 #[test]
-#[should_panic(expected = "effects: detach of slot 1, which is not live")]
-fn a_detach_of_a_free_slot_panics_by_name() {
+fn a_detach_of_a_free_slot_is_a_gap_and_still_releases_the_attachment() {
     let mut t = EffectTable::import(&guest()).unwrap().unwrap();
-    t.detach(1, 0);
+    let done = logging::gap::probe(|| t.detach(1, 0));
+    if done.is_some() {
+        assert!(t.handle_at(1).is_none());
+    }
+}
+
+#[test]
+fn a_location_chain_past_the_heads_reads_none_and_drops_the_write() {
+    let mut e = Effect::default();
+    let read = logging::gap::probe(|| e.location_head(Effect::LOCATION_SLOTS));
+    assert!(read.is_none_or(|v| v == NONE));
+    let wrote = logging::gap::probe(|| e.set_location_head(Effect::LOCATION_SLOTS + 3, 5));
+    if wrote.is_some() {
+        assert_eq!(e.location_head(0), 0);
+    }
 }
 
 /// The fields the walk's callees use sit where retail keeps them.

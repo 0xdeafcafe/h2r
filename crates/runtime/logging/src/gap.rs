@@ -34,3 +34,15 @@ macro_rules! gap {
         $default
     }};
 }
+
+/// For a test of a gap site: runs `f`. Under `H2_GAPS=panic` (every
+/// `cargo xtask test` run) the gap must panic, and the answer is `None`;
+/// otherwise the gap carries on and the answer is `Some(value)`.
+pub fn probe<T>(f: impl FnOnce() -> T) -> Option<T> {
+    if panics() {
+        assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).is_err(), "the gap did not panic under H2_GAPS=panic");
+        None
+    } else {
+        Some(f())
+    }
+}

@@ -352,8 +352,11 @@ mod tests {
 
     #[test]
     fn a_bad_count_is_a_gap_not_a_panic() {
-        assert_eq!(ripple_quotient(3, 0), 0);
-        assert_eq!(ripple_quotient(i32::MIN, -1), 0);
         assert_eq!(ripple_quotient(3, 2), 1);
+        for (next, count) in [(3, 0), (i32::MIN, -1)] {
+            if let Some(q) = logging::gap::probe(|| ripple_quotient(next, count)) {
+                assert_eq!(q, 0);
+            }
+        }
     }
 }

@@ -29,7 +29,7 @@
 //! arguments; they are dead after its `ret 8`, and the kernel does not
 //! write them.
 
-use guest_layout::memory::{GuestMemory, MemFault};
+use guest    r.unwrap_or_else(|_| logging::gap!(0, "effects: cone: the x87 model refuses the {what}; it answers 0"))layout::memory::{GuestMemory, MemFault};
 use x87::abi::{self, ARITH_POP, X87Abi, arith_op, src_kind, unary_op};
 
 use crate::event;
@@ -55,7 +55,7 @@ fn x(what: &str, r: Result<u32, Refused>) -> u32 {
 fn step(s: &mut X87Abi, what: &str, run: impl FnOnce(&mut X87Abi) -> u32) {
     let code = run(s);
     if code & abi::status::MASK != abi::status::OK || s.status & abi::SW_ES != 0 {
-        panic!("effects: cone: the x87 model refuses the {what} ({code:#x})");
+        logging::gap!((), "effects: cone: the x87 model refuses the {what} ({code:#x}); the step goes on");
     }
 }
 
@@ -79,7 +79,7 @@ fn unary(s: &mut X87Abi, op: u32) {
 fn store(s: &mut X87Abi, pop: bool) -> u32 {
     let (code, st) = abi::st_f32(s, 0);
     if code & abi::status::MASK != abi::status::OK {
-        panic!("effects: cone: the x87 model refuses the store ({code:#x})");
+        logging::gap!((), "effects: cone: the x87 model refuses the store ({code:#x}); the step goes on");
     }
     abi::store_commit(s, st.status, pop);
     st.value

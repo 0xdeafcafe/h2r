@@ -128,6 +128,38 @@ impl<R: Image> Slab<R> {
     pub fn at_chain(&self, word: u32) -> Option<Handle> {
         self.pool.handle_at(word as u16)
     }
+    /// [`Self::get`] for a handle that came out of guest memory (a list head,
+    /// a call argument): retail indexes the slot and reads or writes its
+    /// bytes whether or not it is live, which only a freed slot's stale bytes
+    /// see and nothing live reads. A free slot here is a gap at `site` (one
+    /// log per site) and `None`; the caller skips the step.
+    pub fn live(&self, h: Handle, site: &'static str) -> Option<&R> {
+        let r = self.pool.get(h);
+        if r.is_none() {
+            self.gone(site);
+        }
+        r
+    }
+    /// [`Self::get_mut`] with [`Self::live`]'s gap.
+    pub fn live_mut(&mut self, h: Handle, site: &'static str) -> Option<&mut R> {
+        if self.pool.get(h).is_none() {
+            self.gone(site);
+            return None;
+        }
+        self.pool.get_mut(h)
+    }
+    /// [`Self::at_chain`] with [`Self::live`]'s gap: a chain word that names a free slot.
+    pub fn chain(&self, word: u32, site: &'static str) -> Option<Handle> {
+        let h = self.at_chain(word);
+        if h.is_none() {
+            self.gone(site);
+        }
+        h
+    }
+    #[cold]
+    fn gone(&self, site: &str) {
+        logging::gap!((), "effects {site}: a slot of the pool {:#x} is not live; retail reads and writes the freed slot's bytes, which nothing live reads; the step is skipped", self.name);
+    }
     pub fn iter(&self) -> impl Iterator<Item = (Handle, &R)> {
         self.pool.iter()
     }

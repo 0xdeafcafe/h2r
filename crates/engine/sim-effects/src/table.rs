@@ -130,16 +130,17 @@ impl Effect {
     pub const LOCATION_HEADS: usize = 0x7c;
     pub const LOCATION_SLOTS: usize = 32;
 
-    /// Chain head number `slot`. A slot past the block panics by name: the
-    /// words after it are other fields, which retail would read as heads
-    /// from a definition that names more chains than the effect holds.
+    /// Chain head number `slot`. A slot past the block is a gap that answers
+    /// none: the words after it are other fields, which retail would read as
+    /// heads from a definition that names more chains than the effect holds.
     pub fn location_head(&self, slot: usize) -> u32 {
-        let at = Self::location_head_at(slot);
+        let Some(at) = Self::location_head_at(slot) else { return NONE };
         u32::from_le_bytes(self.bytes[at..at + 4].try_into().expect("four bytes"))
     }
 
+    /// A slot past the block is the same gap; the write is dropped.
     pub fn set_location_head(&mut self, slot: usize, v: u32) {
-        let at = Self::location_head_at(slot);
+        let Some(at) = Self::location_head_at(slot) else { return };
         self.bytes[at..at + 4].copy_from_slice(&v.to_le_bytes());
     }
 
@@ -163,9 +164,11 @@ impl Effect {
         self.bytes[at..at + 4].copy_from_slice(&v.to_le_bytes());
     }
 
-    fn location_head_at(slot: usize) -> usize {
-        assert!(slot < Self::LOCATION_SLOTS, "effects: location chain {slot} is past the effect's {} heads", Self::LOCATION_SLOTS);
-        Self::LOCATION_HEADS + slot * 4
+    fn location_head_at(slot: usize) -> Option<usize> {
+        if slot >= Self::LOCATION_SLOTS {
+            return logging::gap!(None, "effects: a location chain past the effect's {} heads (retail reads the fields after them); it reads none and a write is dropped", Self::LOCATION_SLOTS);
+        }
+        Some(Self::LOCATION_HEADS + slot * 4)
     }
 }
 
@@ -355,12 +358,13 @@ impl EffectTable {
 
     /// An effect's delete releases its attachment: the effect's `+8` goes
     /// to -1 and the attachment record's released bit is set at the next
-    /// scatter. Panics when `slot` is not live.
+    /// scatter. A slot that is not live is a gap: retail writes the dead
+    /// datum, which nothing reads, and the attachment is still released.
     pub fn detach(&mut self, slot: u16, attachment: u32) {
-        let Some(h) = self.handle_at(slot) else {
-            panic!("effects: detach of slot {slot}, which is not live");
-        };
-        self.get_mut(h).expect("a live handle").set_attachment(NONE);
+        match self.handle_at(slot) {
+            Some(h) => self.get_mut(h).expect("a live handle").set_attachment(NONE),
+            None => logging::gap!((), "effects: detach of an effect slot that is not live (retail writes the dead datum); the attachment is released"),
+        }
         self.released.lock().unwrap_or_else(|e| e.into_inner()).push(attachment);
     }
 
@@ -763,7 +767,7 @@ pub fn import_with(m: &(impl Mem + ?Sized), held: &mut EffectTable, unwritten: &
     *held = match EffectTable::import(m) {
         Ok(Some(t)) => t,
         Ok(None) | Err(ImportError::Fault(_)) => EffectTable::default(),
-        Err(e) => panic!("effects: the guest's effects array is corrupt: {e:?}"),
+        Err(e) => logging::gap!(EffectTable::default(), "effects: the guest's effects array is corrupt ({e:?}); the held table is empty"),
     };
     true
 }
