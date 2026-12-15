@@ -1774,7 +1774,7 @@ impl Cx<'_, '_> {
         // The disc's value: apart from Saved only where a package changes
         // the field (`row::values`).
         let values = row::values(self.doc, self.tag, at, f);
-        let disc = self.doc.read_origin(self.tag, at, f.offset, f.kind.width()).ok().flatten().map(<[u8]>::to_vec);
+        let disc = row::disc_bytes(self.doc, self.tag, at, f);
         let why = match (&values, &disc) {
             _ if r.read_only.is_some() => r.read_only.map(str::to_owned),
             (Some(v), Some(_)) if v.saved.is_some() && v.saved != v.disc => None,

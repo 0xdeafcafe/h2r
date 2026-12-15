@@ -657,16 +657,24 @@ pub fn values(doc: &TagDoc, tag: TagId, at: u32, f: &Field) -> Option<Values> {
     }
     let w = f.kind.width();
     let line = |b: &[u8]| json_line(&tag_api::value_of(doc, tag, at, f, b));
-    let disc = doc.read_origin(tag, at, f.offset, w).ok().flatten().map(|b| line(b));
+    let disc = disc_bytes(doc, tag, at, f).map(|b| line(b.as_slice()));
     let saved = saved_bytes(doc, tag, at, f).map(|b| line(b.as_slice()));
     let draft = doc.read(tag, at + f.offset, w).map(|b| line(b.as_slice()));
     Some(Values { disc, saved, draft })
 }
 
+/// The Disc bytes of the field `f` of the element at `at`: the map as
+/// shipped, under the enabled packages' patches (`TagDoc::read_disc`).
+/// None for a field of an element the disc does not have.
+pub fn disc_bytes(doc: &TagDoc, tag: TagId, at: u32, f: &Field) -> Option<Vec<u8>> {
+    let from = doc.element_origin(tag, at).ok()?;
+    doc.read_disc(tag, from + f.offset, f.kind.width())
+}
+
 /// The Saved bytes of the field `f` of the element at `at`: the loaded
-/// file's, which is the baseline a draft is compared with ([`unsaved`]).
-/// The seam lane A's change records fill (`tag_changes::Record::saved`):
-/// where a package changes a field, Saved and Disc differ.
+/// file's, the disc's with the enabled packages' patches, which is the
+/// baseline a draft is compared with ([`unsaved`]). Where a package
+/// changes a field, Saved and Disc differ.
 fn saved_bytes(doc: &TagDoc, tag: TagId, at: u32, f: &Field) -> Option<Vec<u8>> {
     doc.read_origin(tag, at, f.offset, f.kind.width()).ok().flatten().map(<[u8]>::to_vec)
 }
@@ -676,9 +684,8 @@ pub fn saved_differs(doc: &TagDoc, tag: TagId, at: u32, f: &Field) -> bool {
     if matches!(f.kind, Kind::Block(_) | Kind::Data | Kind::Pad { .. }) {
         return false;
     }
-    let disc = doc.read_origin(tag, at, f.offset, f.kind.width()).ok().flatten();
-    match (disc, saved_bytes(doc, tag, at, f)) {
-        (Some(disc), Some(saved)) => disc != saved.as_slice(),
+    match (disc_bytes(doc, tag, at, f), saved_bytes(doc, tag, at, f)) {
+        (Some(disc), Some(saved)) => disc != saved,
         _ => false,
     }
 }
