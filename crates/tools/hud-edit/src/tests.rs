@@ -47,6 +47,26 @@ const TEXT0: WidgetKey = WidgetKey {
     index: 0,
 };
 
+#[test]
+fn a_loose_hud_preview_finds_fonts_in_its_shared_cache_folder() {
+    let (temp, path, _, _, _) = open();
+    let maps = temp.0.join("fallback");
+    std::fs::create_dir_all(maps.join("fonts")).unwrap();
+    std::fs::write(maps.join("fonts/font_table.txt"), b"fixture.font\n").unwrap();
+    let source = MapSource::file(&path).with_shared(Some(maps.clone()));
+    let session = HudSession::open(source, "hudtest").unwrap();
+    assert!(session.fonts_found());
+    assert_eq!(session.source.path, path);
+    assert_eq!(session.source.shared, Some(maps));
+
+    // Font lookup must still use the local source first, even if an explicit
+    // shared-cache location is missing or is not a readable image.
+    std::fs::create_dir_all(temp.0.join("fonts")).unwrap();
+    std::fs::write(temp.0.join("fonts/font_table.txt"), b"local.font\n").unwrap();
+    let source = MapSource::file(&path).with_shared(Some(temp.0.join("missing.iso")));
+    assert!(HudSession::open(source, "hudtest").unwrap().fonts_found());
+}
+
 fn rect(p: &crate::render::Picture, hud: usize, key: WidgetKey) -> Rect {
     p.placed
         .iter()

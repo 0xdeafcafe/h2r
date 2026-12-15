@@ -202,6 +202,8 @@ mod sandbox_health_meter_tests;
 #[cfg(test)]
 mod sandbox_tests;
 #[cfg(test)]
+mod sandbox_evolved_installed_tests;
+#[cfg(test)]
 mod sandbox_weapon_hud_tests;
 #[cfg(test)]
 mod sandbox_zoom_hud_tests;

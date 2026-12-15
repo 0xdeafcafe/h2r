@@ -31,3 +31,17 @@ fn rejects_short_and_versioned_packages() {
     bytes[0] = 1; // versioning info present
     assert!(matches!(ZenPackage::read(&bytes), Err(Error::Format(_))));
 }
+
+#[test]
+fn script_import_keeps_the_complete_identity() {
+    let raw = 0x4162_064e_39b7_15c5;
+    assert_eq!(ObjectIndex { raw }.resolve(), ObjectRef::ScriptImport(raw & ((1u64 << 62) - 1)));
+}
+
+#[test]
+fn numbered_export_names_use_unreal_display_number() {
+    let mut bytes = build_package("P", "t", b"payload");
+    let export = u32::from_le_bytes(bytes[0x20..0x24].try_into().unwrap()) as usize;
+    bytes[export + 20..export + 24].copy_from_slice(&3u32.to_le_bytes());
+    assert_eq!(ZenPackage::read(&bytes).unwrap().exports[0].name,"t_2");
+}

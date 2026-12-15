@@ -171,7 +171,12 @@ fn drop_link(app: &mut App) -> Reply {
 /// `game.stop`: ends the game Studio launched; a connected game is not
 /// Studio's to stop.
 fn stop(app: &mut App) -> Reply {
-    app.pairing.resolver.may_stop().map_err(|why| err(code::REFUSED, why))?;
+    // A child can fail before its agent socket establishes a session. The
+    // window still owns that process and publishes can_stop from its handle.
+    // An established foreign session retains its independent lifecycle guard.
+    if app.pairing.resolver.current().is_some() {
+        app.pairing.resolver.may_stop().map_err(|why| err(code::REFUSED, why))?;
+    }
     super::game_link::enqueue(app, Request::EndGame)
 }
 

@@ -321,10 +321,7 @@ fn integer(row: &Struct, name: &str) -> Result<i64, String> {
 }
 
 fn name_id(row: &Struct) -> Option<u32> {
-    match row.get("name") {
-        Some(Value::StringId(id)) => Some(*id),
-        _ => None,
-    }
+    row.string_id("name")
 }
 
 fn asset<'a>(row: &'a Struct, name: &str, group: &str) -> Result<&'a TagRef, String> {

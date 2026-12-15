@@ -8,7 +8,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 pub mod announcer;
-mod halo2_disc;
+pub(crate) mod halo2_disc;
 pub mod anim;
 pub mod pose;
 pub mod pose_catalog;
@@ -2952,6 +2952,17 @@ impl App {
         }
         match MapSource::open(path) {
             Ok(source) => {
+                // A loose derived map replaces the visible source, but still
+                // needs the last opened retail disc's shared art and fonts.
+                // Remember the declared cache source before that transition.
+                match &source {
+                    MapSource::Disc(disc) => self.halo2_fallback = Some(disc.path().to_owned()),
+                    MapSource::Folder(maps) if ["shared.map", "single_player_shared.map", "mainmenu.map"]
+                        .iter().any(|name| maps.join(name).is_file()) => {
+                        self.halo2_fallback = Some(maps.clone());
+                    }
+                    _ => {}
+                }
                 self.maps = source.map_names();
                 self.h2_map_groups = source.map_groups();
                 self.info(format!(

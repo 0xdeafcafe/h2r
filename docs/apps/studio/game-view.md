@@ -37,6 +37,20 @@ the host.
 | One picture | the Game panel, `game.snapshot` and the Game window read one `render.picture` ring subscription (`Bridge.picture`). Moving the panel between the dock and the Game window keeps the session, its camera, pause, stream and input capture; only the surface changes ("Pop out") |
 | Preview refusals | **Preview in game** says why it cannot run in the window's words, naming the controls a person sees (`App::in_game_off`: Play, the game link menu, Resume, Save and launch); `game.preview` keeps the method names (`App::in_game_available`). Each document kind has its own reason (`App::game_preview`) |
 
+Play, warm previews and simulation resolve the game disc through
+`App::play_disc` in `app/halo2_disc.rs`: the visible source's image or
+extracted disc, the Halo 2 source retained when opening a loose derived
+map, then configured disc discovery. The retained source supplies game
+resources; the derived document keeps its own map and launch copy.
+
+World readiness, Play controls and `game.wait_frame {level: true}` use the
+same map identity comparison as `game.status.matches`: the document name
+or its source cache header name. A renamed loose file can therefore show
+the native level it actually contains. Document labels and placement/edit
+addresses keep the file identity; `world.get.game.map` keeps the game's
+reported identity. Live edit and sample checks still require their source
+checksum checks.
+
 `game.status` returns the session with its origin, rights, access, endpoint,
 map, tick and placement beside the link and the picture
 ([agent-api-pairing.md](agent-api/agent-api-pairing.md)).
@@ -315,8 +329,9 @@ window.
   turn while a surface picture is open: `Picture::releases_pending`,
   `main.rs`). The third surface is the game's, so it writes a frame at
   every present and never over a frame Studio has not taken (it overwrites
-  the unread newest only when the other two are held). A frame taken but
-  replaced before any GPU submission drew it (a covered window, a hidden
+  the unread newest only when the other two are held).
+
+  A frame taken but replaced before any GPU submission drew it (a covered window, a hidden
   pane) is released at once (`Surfaces::show`); a drawn slot no GPU
   submission released (a headless run) after 100 ms (`play::picture`,
   `RELEASE_AFTER`). A covered window takes frames every 4 ms while its pane
@@ -378,14 +393,23 @@ sealed scene at a tick, not whatever was last presented.
 With Live World on, the Studio window keeps a [warm game](loading.md#the-world-while-a-level-loads)
 ready before map selection. Opening a supported level gives that process
 the map and leaves it at rest (`Play::drive_rest`, `--editor-hold`).
+
 The World shows one quiet line after the read until the game presents the
-level. With Live World off, the World offers to enable it. **Walk here**
-resumes a held game (`Play::walk_here`). **Launch** starts the game
+level. With Live World off, the World offers to enable it.
+
+**Walk here** resumes a held game (`Play::walk_here`). **Launch** starts the game
 unheld (`Request::Launch`). The launch's own finish
 (`Play::finish_playtest`) resumes only a launch that is not held: a held
 multiplayer level resumed there played its round to the end, and the engine
-went to its main menu. View and lighting changes leave it held. Active
-tests keep running while a script or another editor is in front.
+went to its main menu.
+
+An initial socket retry preserves an owned launch's readiness wait even
+when the level provides its spawn and no editor placement is pending.
+The link still needs fresh capabilities and status to finish the launch;
+an interrupted dispatched move is not replayed.
+
+View and lighting changes leave it held. Active tests keep running while
+a script or another editor is in front.
 
 The held game draws its first level frame from the launch pose. Studio
 waits for an in-level status before sending the latest camera over
@@ -433,7 +457,9 @@ scenario) starts from its tags as they are (`launch::tags_launch`): the
 play copy, unsaved edits included, is written under the document's own name
 in the map override folder, and the game resolves that name from the copy's
 header (`level_boot::tags_request`, which also resolves a map of the tag
-store by its manifest). No package is made and no build step is asked for;
+store by its manifest).
+
+No package is made and no build step is asked for;
 the panel shows "Preparing the live view of <level>…" while the level loads, and never again once the live picture is up on that level (`play::world_cut`). The level boots
 straight in (no main menu, attract or sign-in, above). The game's agent
 `game.load` resolves names the same way.
@@ -858,12 +884,15 @@ build, map, log, attempt}`. `id` numbers the launch and names its log
 (`play-<id>.log`), `host` is this Mac, `build` the `h2` that was started and
 when it was built, `attempt` counts the starts since the game was last
 live or the map changed. `run::Record` (`app.pairing.run`) keeps the
-current run, the first failure `{run, why, tail, log}` and the stop. The
-first failure of an episode is kept with the log's tail from that
+current run, the first failure `{run, why, tail, log}` and the stop.
+
+The first failure of an episode is kept with the log's tail from that
 moment: a retry, the game's own restart and a second crash leave it, and
 the Log prints `first failure of this start: <run>`. A live game or another
 map forgets it. `game.status`' `world.run` and `world.first_failure` report
-both. Tests: `studio::play::run::tests`, `studio::play::recovery::tests`,
+both.
+
+Tests: `studio::play::run::tests`, `studio::play::recovery::tests`,
 `studio::ui::play::recovery::tests` and `studio::play::feedback::tests`
 (`the_drop_link_fault_is_reconnecting_not_exited_and_comes_back_without_a_toast`,
 `a_mirror_worker_that_panicked_is_a_lost_link_not_a_crash`,
@@ -941,15 +970,20 @@ own asks for the shared surfaces, else the ring ([Frames](#frames)). The
 panel polls once a frame while it is drawn, takes the newest frame, draws
 its surface or uploads it to a texture (`ui::game_view`), above the
 session controls, under the game's map, phase and the link plate's state.
+
 Under it, the size, rate, dropped frames and the frame's tick; a picture
 that has published nothing for two seconds says how long, and keeps the
 last frame. A hidden panel does
 not read, and the game stops copying frames a second after the newest one
 went unread; a shown one is read every event-loop turn (`Picture::pump`),
-so it never idles out. See [Snappy World](notes/2026-12-08-snappy-world.md). A game over `tcp://` has no ring and the panel says why
+so it never idles out.
+
+See [Snappy World](notes/2026-12-08-snappy-world.md). A game over `tcp://` has no ring and the panel says why
 (the stream's JPEG frames are not decoded yet). The picture ends with the
-session and is opened again after the game closed it. An independently
-launched game keeps its own window and its own input. Studio does not load
+session and is opened again after the game closed it.
+
+An independently launched game keeps its own window and its own input.
+Studio does not load
 maps into it; what F5 may do to a foreign game is unchanged
 ([editor.md](editor.md#play-and-pair)).
 
@@ -979,6 +1013,7 @@ first frame already fits, Studio skips the initial resize request.
 and `cropped`;
 `pane_size::Drawn`). Both windows keep the picture quiet while the game
 is held, paused or warm. The two-second stall timer excludes that time.
+
 While the game reports a map load, the line gives its stage and percentage.
 If load updates stop for two seconds the pane can warn again. The transport
 age in `game.status` always measures the actual frame age
@@ -1276,8 +1311,9 @@ wire is a screen-space quad at its `width` (pixels at 1080p; crosses,
 frustums, links and wires 2, the selected one 3 in
 `viewport/world_marks.rs`), scaled by the view's height over 1080 (never
 below 1) and anti-aliased over one pixel at its edge. It fades to a quarter
-of its alpha behind the level; faces and glyphs are hidden by it. Glyphs and
-wires meet the depth a little towards the eye (`markers::EDITOR_DEPTH_BIAS`).
+of its alpha behind the level; faces and glyphs are hidden by it.
+
+Glyphs and wires meet the depth a little towards the eye (`markers::EDITOR_DEPTH_BIAS`).
 The gizmo stays over everything.
 
 **Depth.** The fallback's: the level's own triangles (the Structure layer, `Session::world`)
@@ -1377,8 +1413,9 @@ The choice starts as the game's own (`Engine::lighting` is `None`, shown as
 Retail), so a fresh game is sent no lighting. A choice is the session's
 (`Engine::choose_lighting`) and applies to each game Studio starts: the pump sends a live choice once per
 launch (`Play::engine_pump`, `engine::lighting_params`), Dynamic included. A change that needs the live sun
-(the time of day, the sun, a Dynamic term view) chooses Dynamic. A game
-Studio did not start is sent nothing until the next own start. With no
+(the time of day, the sun, a Dynamic term view) chooses Dynamic.
+
+A game Studio did not start is sent nothing until the next own start. With no
 game the choice waits too. `world.lighting {mode?}` does the same for agents
 ([agent API](agent-api/agent-api-workspace.md), "One World"); it is not
 `view.lighting`, the Draft's own view.
@@ -1519,8 +1556,9 @@ Studio ([agent-api.md](agent-api/agent-api.md)):
 | GV5 | Cameras: free and editor-synced, on `render.view` | `studio/src/play/camera.rs`, the panel's toolbar, `game.camera` | the viewport's eye reaches the game each frame it changes and not otherwise; switching to Player resets the view (built, `play::camera::tests`) | the viewport and the panel show the same eye |
 | GV6 | Own-game edits without Pending: structural changes build and reload on their own | `studio/src/play/{sync.rs, playtest.rs}` | on the fake game: a structural edit queues one build and one reload, debounced, and restores the place | a placement added in Studio is in the panel seconds later with no click |
 
-GV1 needs nothing. GV2 and GV3 need GV1. GV4 needs GV3. GV5 needs GV3
-and the stage's S4. GV6 needs GV3 and the workspace's W5.
+GV1 needs nothing. GV2 and GV3 need GV1. GV4 needs GV3.
+
+GV5 needs GV3 and the stage's S4. GV6 needs GV3 and the workspace's W5.
 
 ## Related
 

@@ -196,7 +196,11 @@ impl Pak {
             parsed.push(PakEntry { name, ..e });
         }
 
-        Ok(Pak { file, entries: parsed, mount_point })
+        Ok(Pak {
+            file,
+            entries: parsed,
+            mount_point,
+        })
     }
 
     /// The entries the directory index lists.
@@ -218,7 +222,11 @@ impl Pak {
             .ok_or(Error::Format("no such pak entry"))?;
         let entry = self.entries[index].clone();
         if entry.method.is_empty() {
-            return read_exact_at(&mut self.file, entry.offset + entry.entry_size, entry.uncompressed as usize);
+            return read_exact_at(
+                &mut self.file,
+                entry.offset + entry.entry_size,
+                entry.uncompressed as usize,
+            );
         }
         if entry.method != "Oodle" {
             return Err(Error::UnsupportedMethod(0));
@@ -234,8 +242,19 @@ impl Pak {
         } else {
             entry.block_sizes.clone()
         };
+        if entry.block_size == 0 && block_sizes.len() != 1 {
+            return Err(Error::Format(
+                "zero pak block size requires one compressed block",
+            ));
+        }
         for size in block_sizes {
-            let take = left.min(entry.block_size);
+            // Compact single-block entries omit the limit: the entire
+            // declared uncompressed payload belongs to that block.
+            let take = if entry.block_size == 0 {
+                left
+            } else {
+                left.min(entry.block_size)
+            };
             let buf = read_exact_at(&mut self.file, pos, size as usize)?;
             let decoded = crate::ucas::decode_oodle(&buf, take as usize)
                 .map_err(|e| Error::Decode(e.to_string()))?;
@@ -247,6 +266,54 @@ impl Pak {
             return Err(Error::Format("pak entry blocks do not cover it"));
         }
         Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod single_block_tests {
+    use super::*;
+
+    #[test]
+    fn zero_block_limit_reads_the_declared_single_payload() {
+        let path =
+            std::env::temp_dir().join(format!("evolved-pak-single-{}.bin", std::process::id()));
+        let bytes = b"invented stored Oodle block";
+        let payload = [&[0x4c, 0x06][..], bytes.as_slice()].concat();
+        std::fs::write(&path, &payload).unwrap();
+        let mut pak = Pak {
+            file: File::open(&path).unwrap(),
+            mount_point: String::new(),
+            entries: vec![PakEntry {
+                name: "single".into(),
+                offset: 0,
+                compressed: payload.len() as u64,
+                uncompressed: bytes.len() as u64,
+                method: "Oodle".into(),
+                block_size: 0,
+                entry_size: 0,
+                block_sizes: Vec::new(),
+            }],
+        };
+        assert_eq!(pak.read_entry("single").unwrap(), bytes);
+        drop(pak);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn installed_project_config_can_read_implicit_single_blocks() {
+        let Some(paks) = std::env::var_os("CAMPAIGN_EVOLVED_PAKS") else {
+            return;
+        };
+        let mut pak =
+            Pak::open(&std::path::PathBuf::from(paks).join("pakchunk0-Windows.pak")).unwrap();
+        let bytes = pak
+            .read_entry("Meteorite/Config/DefaultEngine.ini")
+            .unwrap();
+        assert!(
+            std::str::from_utf8(&bytes)
+                .unwrap()
+                .contains("GameMapsSettings")
+        );
     }
 }
 

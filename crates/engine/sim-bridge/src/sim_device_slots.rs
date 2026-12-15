@@ -230,8 +230,8 @@ impl MachineSlotHost for SlotCalls {
         self.go("device object mark b8b70", GuestCall::new(MARK).esi(object)).await
     }
 
-    async fn path_link(&mut self, object: u32) {
-        self.go("machine pathfinding reference 2101d0", GuestCall::new(PATH_LINK).edx(object)).await;
+    async fn path_link(&mut self, object: u32, data: u32) {
+        self.go("machine pathfinding reference 2101d0", GuestCall::new(PATH_LINK).eax(data).edx(object)).await;
     }
 
     async fn pose_block(&mut self, object: u32) -> (u32, u32) {

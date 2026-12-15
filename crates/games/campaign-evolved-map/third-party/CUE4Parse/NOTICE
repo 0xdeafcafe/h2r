@@ -1,0 +1,9 @@
+Nanite serialization format and decoding references:
+CUE4Parse contributors, https://github.com/FabianFG/CUE4Parse
+Upstream commit cdfa8a2d2cb351331b017f15e0deeca53dc6ea6f
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The Rust decoder implements sequential strip traversal, bounded source
+stream decoding and checked page reference resolution. Source files describe
+the adaptations. CUE4Parse's unrelated compression, audio and image codec
+dependencies are not included by this implementation.

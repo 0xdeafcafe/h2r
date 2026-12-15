@@ -1,9 +1,9 @@
 # Halo: Campaign Evolved containers
 
 Status: Reference. The reader is built ([`campaign-evolved-map`](../../../crates/games/campaign-evolved-map/));
-the conversion to Halo 2 tags is not started.
+partial canonical tag conversion is described in [import.md](import.md).
 Code: [`crates/games/campaign-evolved-map/`](../../../crates/games/campaign-evolved-map/).
-Switch: none. CLI: `h2 campaign-evolved list|extract` ([`campaign_evolved_cmd.rs`](../../../crates/apps/cli/src/campaign_evolved_cmd.rs)).
+Switch: none. CLI: `h2 campaign-evolved list|extract|dump|dependencies` ([`campaign_evolved_cmd.rs`](../../../crates/apps/cli/src/campaign_evolved_cmd.rs)).
 
 Halo: Campaign Evolved is a fan remake of Halo 1's campaign on Unreal
 Engine 5 (project `Meteorite`). Its install is UE5 IoStore ("Zen")
@@ -14,6 +14,48 @@ own (the community's `camden-smallwood/definitions` repo, tree
 so a level's exports carry tag-shaped data rather than plain UE assets.
 
 ## What the install holds
+
+`h2 campaign-evolved dependencies CONTAINER NAME` follows the cooked
+package's explicit imported-package names transitively. The reader visits
+each normalized package identity once, tolerates cycles, reports missing
+imports and refuses conflicting duplicate copies. Its JSON lists each
+package's exports and available bulk sidecars without extracting copies.
+This dependency discovery does not claim that a mesh or texture is decoded.
+
+## Source visual data
+
+The Halo tag bulk and the Unreal visual packages are separate inputs.
+`campaign-evolved-tags` retains serialized string-ID text for bone and
+animation identities. `campaign-evolved-map` reads the cooked visual streams:
+
+| Module | Source data |
+|---|---|
+| `texture` | Validated Texture2D platform records, original BC mip blocks and virtual texture tile tables |
+| `skeletal_mesh` | Vertex/index streams, UV channels, skin weights and section bone maps |
+| `static_mesh` | Complete inline native LOD arrays, original indices, material sections and vertex attributes |
+| `reference_skeleton` | Named reference bones, hierarchy and float or double transforms |
+| `nanite` | Cluster topology, vertex attributes, material slots and checked cross-page vertex references |
+| `nanite_resource` | Root/stream page tables, dependencies and full-detail leaf selection |
+| `reflection` | Compiled UE property metadata from the installed executable |
+| `bindings` | Schema-checked UObject fields, named variants, component paths and material overrides |
+
+Native stream discovery requires a complete, uniquely validated framing;
+unsupported or ambiguous records fail. A dependency filename does not select
+a cosmetic variant, material slot or bone binding. Material UV conversion
+requires explicit source semantics; a virtual texture's UDIM grid alone does
+not establish how the material uses its coordinates.
+
+`campaign-evolved-convert::visual` writes source geometry and source bone
+maps to canonical model buffers. Unit and handedness conversion are explicit.
+Deriving missing tangent frames or reducing skin weights to four influences
+requires a declared policy and reports the affected vertices.
+
+`campaign-evolved-convert::animation` writes compatible source node channels
+and named action routes; unsupported graph inheritance, transitions and
+supplemental streams remain named gaps. The content importer stages these
+readers and writers through its shared source cache and central repository
+transaction. [import.md](import.md) states its coverage and explicit host
+approximations.
 
 All containers live in `Meteorite/Content/Paks/`. The game key is
 `campaign-evolved`: `evolved` alone reads as Combat Evolved, and `hce` is

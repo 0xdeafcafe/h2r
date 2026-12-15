@@ -3,8 +3,16 @@
 #![forbid(unsafe_code)]
 
 mod geometry;
+pub mod automatic;
+pub mod assets;
+pub mod visual_build;
+pub mod visual_source;
+pub mod visual_assemble;
+pub mod objects;
+mod objects_projectiles;
 mod scenario;
 pub mod source;
+pub mod source_sockets;
 mod writer;
 
 pub use geometry::{BspGeometry, LevelGeometry, MaterialGeometry, e10_stand_in};

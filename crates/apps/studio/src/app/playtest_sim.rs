@@ -61,10 +61,7 @@ impl SimSource {
         let h2 = crate::play::launch::find_h2(None).ok_or(
             "no h2 binary: build it beside the editor (cargo build --release -p cli --bin h2), or install it",
         )?;
-        let disc = app
-            .source()
-            .and_then(crate::play::launch::source_disc)
-            .or_else(|| editor_core::default_disc(None))
+        let disc = app.play_disc()
             .ok_or("the sim needs the disc: open its image or its extracted maps folder, or set H2_DISC")?;
         Ok(SimSource {
             h2,

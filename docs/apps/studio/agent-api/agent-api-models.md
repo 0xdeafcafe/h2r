@@ -162,6 +162,7 @@ several tags is `INVALID_PARAMS` with the candidates.
   for the weapon's class and type, or the weapon names no class;
   `data.label` is the label asked for) and `pose_fails` (the clip does not
   pose the biped).
+
   When no bitmap name identifies a material's base map, the preview takes
   the diffuse texture bound at stage zero of the shader's first LOD, with
   its image index, skipping engine default bitmaps and palettised bump
@@ -200,6 +201,24 @@ several tags is `INVALID_PARAMS` with the candidates.
   honor an existing region's [hidden permutation](../../../formats/tags/objects.md).
   Named choices still require a section.
 
+  Canonical world and first-person render models also require at most
+  `tags::model::NATIVE_OBJECT_REGION_LIMIT` regions (16), the capacity of
+  the native object's permutation state. `native_region_limit` is an error
+  even when the larger model is structurally valid and the inspector can
+  render it. The model decoder and inspector retain their decoding budgets;
+  world model node counts retain their dynamic pose storage.
+
+  Models referenced by weapon `first_person` entries or player-representation
+  hands require at most `tags::model::NATIVE_FIRST_PERSON_NODE_LIMIT` nodes
+  (64), the capacity of the native first-person matrix and pose banks.
+  The check follows root aliases and recognizes standalone models used in
+  those roles. A 122-node world body remains valid; a 65-node first-person
+  rig produces `native_first_person_node_limit` with `path: nodes`.
+
+  Selected first-person animation graphs have the same limit: a 64-node model with a
+  65-node `jmad` still overflows the pose banks and produces the error on
+  the graph. Body/world animation graphs retain their dynamic node storage.
+
   | Code | Severity | Finding |
   |---|---|---|
   | `no_first_person` | error | the `weap` has no `first_person` entry (`path: first_person`): the first-person view has no weapon model |
@@ -213,6 +232,8 @@ several tags is `INVALID_PARAMS` with the candidates.
   | `variant_missing` | error | the variant asked for, or the object's `default_variant`, is not in the `hlmt` |
   | `no_sections` | error, warning | a permutation the variant picks has no section in the render model (`path` on the `hlmt`), or a render-model region has none at all |
   | `node_count_mismatch` | error | the `hlmt` and its `mode` disagree on the node count |
+  | `native_region_limit` | error | a standalone, world or first-person `mode` exceeds the native object's 16-region permutation state (`path: regions`); `check.run` prefixes the code with `model.` |
+  | `native_first_person_node_limit` | error | a weapon first-person/player-hands `mode` or selected first-person `jmad` exceeds the 64-node first-person matrix/pose banks (`path: nodes`); world model poses use dynamic storage |
   | `missing_marker` | error, warning | a barrel's `optional_barrel_marker_name` the weapon's model lacks; a player unit's `right_hand_node` its model lacks |
   | `untextured` | warning | materials with no decodable base map |
   | `model_fails`, `render_model_unreadable`, `model_invalid`, `unreadable` | error | the model, its geometry or the tag does not read |

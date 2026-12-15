@@ -21,7 +21,7 @@ const LOCAL_LOD_SCALE: u32 = 0x0044_ae90;
 const OBJECT_LOD_SCALE: u32 = 0x0045_e384;
 pub(in crate::native_scene_lists) const HIGHEST_LOD: u8 = 5;
 const ABSENT: u8 = u8::MAX;
-const REGION_LIMIT: usize = 16;
+const REGION_LIMIT: usize = tags::model::NATIVE_OBJECT_REGION_LIMIT;
 
 #[derive(Default)]
 pub(super) struct Prepared {

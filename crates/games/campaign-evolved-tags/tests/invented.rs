@@ -54,6 +54,10 @@ fn string(table: &mut Vec<u8>, value: &str) -> u32 {
 }
 
 fn payload(count: u32) -> Vec<u8> {
+    payload_with_string_id(count, 42, b"example")
+}
+
+fn payload_with_string_id(count: u32, id: u32, id_text: &[u8]) -> Vec<u8> {
     let mut strings = Vec::new();
     let mut types = Vec::new();
     let mut fields = Vec::new();
@@ -113,7 +117,7 @@ fn payload(count: u32) -> Vec<u8> {
     top.extend([0; 16]);
     top.extend(words(&[4, 0, 0, 0, 0]));
     top.extend([11, 12, 13]);
-    top.extend(words(&[42]));
+    top.extend(words(&[id]));
     for channel in [0.125_f32, 0.25, 0.5, 1.0, 0.25, 0.5, 0.75] {
         top.extend(channel.to_le_bytes());
     }
@@ -129,7 +133,7 @@ fn payload(count: u32) -> Vec<u8> {
     chunk(&mut children, b"tsgt", 0, &[]);
     chunk(&mut children, b"frgt", 0, b"tsetexample\\tag");
     chunk(&mut children, b"adgt", 0, &[1, 2, 3, 4]);
-    chunk(&mut children, b"isgt", 0, b"example");
+    chunk(&mut children, b"isgt", 0, id_text);
     chunk(&mut top, b"tsgt", children.len() as u32, &children);
     let mut data = Vec::new();
     chunk(&mut data, b"lbgt", 0, &top);
@@ -163,7 +167,8 @@ fn decodes_typed_children_and_keeps_unknown_bytes() {
         ("test", r"example\tag")
     );
     assert_eq!(root.data("blob"), Some([1, 2, 3, 4].as_slice()));
-    assert!(matches!(root.get("id"), Some(Value::StringId(42))));
+    assert_eq!(root.string_id("id"), Some(42));
+    assert_eq!(root.string_id_text("id"), Some("example"));
     assert!(matches!(
         root.get("rgb"),
         Some(Value::RealRgb([0.125, 0.25, 0.5]))
@@ -180,6 +185,47 @@ fn decodes_typed_children_and_keeps_unknown_bytes() {
     assert!(matches!(root.get("unknown"), Some(Value::Raw(bytes)) if bytes == &[11, 12, 13]));
     let empty = decode(&payload(0), &def).unwrap();
     assert!(empty.root.block("items").unwrap().is_empty());
+}
+
+#[test]
+fn campaign_evolved_string_id_text_preserves_zero_ids_empty_unicode_and_non_utf8_children() {
+    let def = Definition::from_json(DEFINITION).unwrap();
+    for (bytes, expected) in [
+        (b"body".as_slice(), Some("body")),
+        (b"".as_slice(), Some("")),
+        ("épaule".as_bytes(), Some("épaule")),
+        ([0xff, 0x80, 0].as_slice(), None),
+        (b"body\0trailing".as_slice(), Some("body\0trailing")),
+    ] {
+        let tag = decode(&payload_with_string_id(2, 0, bytes), &def).unwrap();
+        assert_eq!(tag.root.string_id("id"), Some(0));
+        assert_eq!(tag.root.string_id_text("id"), expected);
+        let Some(Value::StringIdText {
+            id,
+            bytes: retained,
+        }) = tag.root.get("id")
+        else {
+            panic!("expected a text-bearing string ID");
+        };
+        assert_eq!(*id, 0);
+        assert_eq!(retained, bytes);
+        assert_eq!(tag.root.string_id("number"), None);
+        assert_eq!(tag.root.string_id_text("missing"), None);
+    }
+}
+
+#[test]
+fn campaign_evolved_inline_only_string_ids_keep_the_numeric_api() {
+    let root = campaign_evolved_tags::Struct {
+        fields: vec![campaign_evolved_tags::Field {
+            name: "node".into(),
+            ty: "string_id".into(),
+            definition: String::new(),
+            value: Value::StringId(42),
+        }],
+    };
+    assert_eq!(root.string_id("node"), Some(42));
+    assert_eq!(root.string_id_text("node"), None);
 }
 
 #[test]

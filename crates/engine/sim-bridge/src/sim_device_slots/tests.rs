@@ -11,6 +11,32 @@ const BODY: u32 = 0x0060_1000;
 const TAGS: u32 = 0x0060_2000;
 const DEFINITION: u32 = 0x0060_2800;
 const OBJECT: u32 = 0xe200_0001;
+
+#[test]
+fn path_link_passes_the_validated_data_and_object_in_their_registers() {
+    use guest_layout::entry::{EntryFuture, testing};
+    use guest_layout::testing::FakeGuest;
+
+    const PATH_DATA: u32 = 0x0060_8000;
+    let entry = |cx: Cx| -> EntryFuture {
+        Box::pin(async move {
+            SlotCalls::new(cx).path_link(OBJECT, PATH_DATA).await;
+            Ok(Ret::new(0, 0))
+        })
+    };
+    let mut guest = FakeGuest::new();
+    guest.map(0x8000, 0x1000);
+    let run = testing::run(&entry, guest, Regs { esp: 0x8800, ..Default::default() }, |call, _| {
+        assert_eq!(call.target, PATH_LINK);
+        assert_eq!(call.eax, Some(PATH_DATA));
+        assert_eq!(call.edx, Some(OBJECT));
+        assert!(call.args.is_empty());
+        Regs::default()
+    });
+    assert!(run.result.is_ok());
+    assert_eq!(run.calls.len(), 1);
+}
+
 const NONE: u32 = u32::MAX;
 const GRAPH: u32 = 0x0abc_0005;
 /// The animation block, at the manager word's offset from the body.

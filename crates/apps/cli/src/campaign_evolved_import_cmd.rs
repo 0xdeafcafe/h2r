@@ -1,4 +1,4 @@
-//! `h2 import campaign-evolved` installs the E10 stand-in in the selected tag store.
+//! `h2 import campaign-evolved` installs E10 or source players and weapons.
 
 use anyhow::Result;
 use cli_help::Help;
@@ -7,15 +7,15 @@ use std::path::PathBuf;
 
 static IMPORT_HELP: Help = Help {
     name: "h2 import campaign-evolved",
-    usage: &["h2 import campaign-evolved [e10] [--data DIR] [--container FILE --definitions DIR]"],
-    summary: "Install Campaign Evolved E10 in the tag store.",
+    usage: &["h2 import campaign-evolved [e10|player-weapons] [--data DIR] [--container FILE --definitions DIR]"],
+    summary: "Install Campaign Evolved E10 or source players and weapons in the tag store.",
     commands: &[],
     options: &[
         (
             "--data DIR",
             "the data root (default: the data root of h2 play)",
         ),
-        ("--container FILE", "E10's .utoc, with its .ucas beside it"),
+        ("--container FILE", "E10's .utoc, or shared pakchunk0 for player-weapons; sibling .ucas required"),
         (
             "--definitions DIR",
             "tag definitions for the source scenario and structures",
@@ -33,6 +33,7 @@ pub(super) fn import(args: &[String]) -> Result<()> {
     let mut container = None;
     let mut definitions = None;
     let mut level_given = false;
+    let mut content = false;
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "-h" | "--help" => IMPORT_HELP.exit(),
@@ -49,11 +50,22 @@ pub(super) fn import(args: &[String]) -> Result<()> {
                 *slot = Some(PathBuf::from(path));
             }
             "e10" if !level_given => level_given = true,
+            "player-weapons" if !level_given => { level_given = true; content = true; }
             other => return Err(IMPORT_HELP.unknown(other)),
         }
     }
     let data = data.unwrap_or_else(content::store::default_data_root);
     let store = content::store::tags_root(&data);
+    if content {
+        let container = container.ok_or_else(|| IMPORT_HELP.error("player-weapons needs --container pakchunk0-Windows.utoc"))?;
+        let definitions = definitions.ok_or_else(|| IMPORT_HELP.error("player-weapons needs --definitions DIR"))?;
+        let report = campaign_evolved_import::automatic::import_source(&store, &container, &definitions)
+            .map_err(anyhow::Error::msg)?;
+        boot::finish_stamp::refresh_levels(&data, boot::store_status::build_levels_index)
+            .map_err(anyhow::Error::msg)?;
+        println!("{}", serde_json::to_string_pretty(&report)?);
+        return Ok(());
+    }
     let scenario = match (container, definitions) {
         (Some(container), Some(definitions)) => {
             Some(read_e10(&container, &definitions).map_err(anyhow::Error::msg)?)

@@ -749,6 +749,9 @@ pub const SANDBOX_HALO3: i64 = 3;
 pub const SANDBOX_CUSTOM: i64 = 4;
 /// Take this campaign choice from the campaign sandbox.
 pub const SANDBOX_FOLLOW: i64 = 5;
+/// A partial content port, offered only for Weapons and Player axes.
+/// Values 4 (Custom) and 5 (Use All) retain their saved meanings.
+pub const SANDBOX_CAMPAIGN_EVOLVED: i64 = 6;
 
 pub(crate) const AXIS_CHOICES: &[Choice] = &[
     Choice {
@@ -770,6 +773,20 @@ pub(crate) const AXIS_CHOICES: &[Choice] = &[
         value: SANDBOX_HALO3,
         name: "halo3",
         label: "Halo 3",
+    },
+];
+
+/// The supported source-tuned content choices, without offering a full
+/// gameplay, HUD, vehicle or AI conversion.
+pub(crate) const CONTENT_AXIS_CHOICES: &[Choice] = &[
+    AXIS_CHOICES[0],
+    AXIS_CHOICES[1],
+    AXIS_CHOICES[2],
+    AXIS_CHOICES[3],
+    Choice {
+        value: SANDBOX_CAMPAIGN_EVOLVED,
+        name: "campaign-evolved",
+        label: "Campaign Evolved tuning",
     },
 ];
 
@@ -795,6 +812,15 @@ const CAMPAIGN_CHOICES: &[Choice] = &[
     AXIS_CHOICES[1],
     AXIS_CHOICES[2],
     AXIS_CHOICES[3],
+];
+
+const CAMPAIGN_CONTENT_CHOICES: &[Choice] = &[
+    CAMPAIGN_CHOICES[0],
+    CONTENT_AXIS_CHOICES[0],
+    CONTENT_AXIS_CHOICES[1],
+    CONTENT_AXIS_CHOICES[2],
+    CONTENT_AXIS_CHOICES[3],
+    CONTENT_AXIS_CHOICES[4],
 ];
 
 /// The sandbox a level loads in, as a preset: `native` (its own game's), a
@@ -826,18 +852,21 @@ pub static GAME_SANDBOX: Def = Def {
 
 macro_rules! sandbox_axis {
     ($name:ident, $key:literal, $label:literal, $help:literal, $where:literal) => {
+        sandbox_axis!($name, $key, $label, $help, $where, AXIS_CHOICES);
+    };
+    ($name:ident, $key:literal, $label:literal, $help:literal, $where:literal, $choices:expr) => {
         #[doc = $help]
         pub static $name: Def = Def {
             key: $key,
             label: $label,
             help: concat!(
                 $help,
-                " Native keeps the level's own game's; Halo 1, Halo 2 or Halo 3 swaps in that \
-                 game's. Chosen on ", $where, "; applies at the level's \
+                " Native keeps the level's own game's. Installed choices swap in their \
+                 content. Chosen on ", $where, "; applies at the level's \
                  next load, or at once with the debug menu's Apply to this game \
                  (docs/games/h1/asset-store.md)."
             ),
-            kind: Kind::Choice(AXIS_CHOICES),
+            kind: Kind::Choice($choices),
             default: Value::Int(SANDBOX_NATIVE),
             env: None,
             flag: None,
@@ -862,8 +891,9 @@ sandbox_axis!(
     GAME_SANDBOX_WEAPONS,
     "game.sandbox.weapons",
     "Weapons",
-    "Which game's weapons, equipment, grenades and first-person arms a level plays with.",
-    "a multiplayer game's Sandbox Options page"
+    "Which game's weapons, equipment, grenades and first-person arms a level plays with. Campaign Evolved tuning uses source weapon numbers with borrowed host assets.",
+    "a multiplayer game's Sandbox Options page",
+    CONTENT_AXIS_CHOICES
 );
 sandbox_axis!(
     GAME_SANDBOX_VEHICLES,
@@ -876,8 +906,9 @@ sandbox_axis!(
     GAME_SANDBOX_BIPEDS,
     "game.sandbox.bipeds",
     "Player",
-    "Which game's player units and falling damage a level plays with.",
-    "a multiplayer game's Sandbox Options page"
+    "Which game's player units and falling damage a level plays with. Campaign Evolved tuning uses source player numbers with a borrowed host body.",
+    "a multiplayer game's Sandbox Options page",
+    CONTENT_AXIS_CHOICES
 );
 sandbox_axis!(
     GAME_SANDBOX_MULTIPLAYER_CHARACTERS,
@@ -903,6 +934,9 @@ sandbox_axis!(
 
 macro_rules! campaign_axis {
     ($name:ident, $key:literal, $label:literal, $source:literal) => {
+        campaign_axis!($name, $key, $label, $source, CAMPAIGN_CHOICES);
+    };
+    ($name:ident, $key:literal, $label:literal, $source:literal, $choices:expr) => {
         pub static $name: Def = Def {
             key: $key,
             label: $label,
@@ -910,7 +944,7 @@ macro_rules! campaign_axis {
                 "Choose which game's ", $source, " a campaign uses. Use All follows the ",
                 "campaign default. Native uses the level's own game. Applies at the next level load."
             ),
-            kind: Kind::Choice(CAMPAIGN_CHOICES),
+            kind: Kind::Choice($choices),
             default: Value::Int(SANDBOX_FOLLOW),
             env: None,
             flag: None,
@@ -940,7 +974,8 @@ campaign_axis!(
     GAME_SANDBOX_CAMPAIGN_WEAPONS,
     "game.sandbox.campaign.weapons",
     "Weapons",
-    "weapons and equipment"
+    "weapons and equipment",
+    CAMPAIGN_CONTENT_CHOICES
 );
 campaign_axis!(
     GAME_SANDBOX_CAMPAIGN_VEHICLES,
@@ -952,7 +987,8 @@ campaign_axis!(
     GAME_SANDBOX_CAMPAIGN_BIPEDS,
     "game.sandbox.campaign.bipeds",
     "Player Bipeds",
-    "player units"
+    "player units",
+    CAMPAIGN_CONTENT_CHOICES
 );
 campaign_axis!(
     GAME_SANDBOX_CAMPAIGN_GAMEPLAY,
@@ -1962,6 +1998,16 @@ mod tests {
         assert_eq!(SANDBOX_AXES.len(), 6, "the multiplayer preset covers six axes");
         assert_eq!(GAME_SANDBOX.parse("custom").unwrap(), Value::Int(SANDBOX_CUSTOM));
         assert!(GAME_SANDBOX_HUD.parse("custom").is_err(), "an axis has no custom");
+        for def in [&GAME_SANDBOX_WEAPONS, &GAME_SANDBOX_BIPEDS, &GAME_SANDBOX_CAMPAIGN_WEAPONS, &GAME_SANDBOX_CAMPAIGN_BIPEDS] {
+            assert_eq!(def.parse("campaign-evolved").unwrap(), Value::Int(SANDBOX_CAMPAIGN_EVOLVED));
+        }
+        for def in [&GAME_SANDBOX, &GAME_SANDBOX_HUD, &GAME_SANDBOX_VEHICLES,
+            &GAME_SANDBOX_GAMEPLAY, &GAME_SANDBOX_MULTIPLAYER_CHARACTERS, &GAME_SANDBOX_CAMPAIGN,
+            &GAME_SANDBOX_CAMPAIGN_HUD, &GAME_SANDBOX_CAMPAIGN_VEHICLES, &GAME_SANDBOX_CAMPAIGN_GAMEPLAY, &GAME_SANDBOX_CHARACTERS] {
+            assert!(def.parse("campaign-evolved").is_err(), "{}", def.key);
+        }
+        assert_eq!(GAME_SANDBOX.parse("custom").unwrap(), Value::Int(4));
+        assert_eq!(GAME_SANDBOX_CAMPAIGN_WEAPONS.parse("sandbox").unwrap(), Value::Int(5));
         // The axes are saved in the file and read back (their keys have a
         // second dot, which the file keeps inside the `game` table's key).
         s.set(GAME_SANDBOX_HUD.key, Value::Int(SANDBOX_HALO1)).unwrap();

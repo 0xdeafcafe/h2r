@@ -12,6 +12,41 @@ use std::path::{Path, PathBuf};
 
 use editor_core::MapSource;
 
+impl super::App {
+    /// Disc used by Play and simulation: the visible source, the last retail
+    /// source retained across a derived-map open, then configured discovery.
+    pub(crate) fn play_disc(&self) -> Option<PathBuf> {
+        self.source.as_ref().and_then(source_disc)
+            .or_else(|| self.halo2_fallback.as_deref().and_then(launch_path))
+            .or_else(|| editor_core::default_disc(None))
+    }
+}
+
+/// A direct source's playable image or extracted disc root. This is separate
+/// from fallback resolution so a loose map is never labelled a retail map
+/// merely because its shared data comes from a retained disc.
+pub(crate) fn source_disc(source: &MapSource) -> Option<PathBuf> {
+    let maps = match source {
+        MapSource::Disc(disc) => return Some(disc.path().to_owned()),
+        MapSource::Folder(dir) => dir.as_path(),
+        MapSource::Loose(file) => file.parent()?,
+    };
+    extracted_root(maps)
+}
+
+fn extracted_root(path: &Path) -> Option<PathBuf> {
+    if xbe_in(path).is_some() { return Some(path.to_owned()); }
+    if !path.file_name()?.eq_ignore_ascii_case("maps") { return None; }
+    let root = path.parent()?;
+    let root = if root.as_os_str().is_empty() { Path::new(".") } else { root };
+    xbe_in(root).map(|_| root.to_owned())
+}
+
+fn launch_path(path: &Path) -> Option<PathBuf> {
+    if is_xbe(path) { return path.parent().and_then(extracted_root); }
+    if path.is_dir() { extracted_root(path) } else { Some(path.to_owned()) }
+}
+
 fn is_xbe(p: &Path) -> bool {
     p.file_name().is_some_and(|n| n.eq_ignore_ascii_case("default.xbe"))
 }
@@ -95,6 +130,27 @@ mod tests {
     fn an_image_is_its_own_shared_place() {
         let image = Path::new("/nonexistent/halo2.iso");
         assert_eq!(shared(image), Some(image.to_owned()));
+    }
+
+    #[test]
+    fn play_prefers_the_visible_disc_then_retained_image_and_normalizes_extracted_sources() {
+        let d = dir("play-source");
+        let maps = d.join("Maps");
+        std::fs::create_dir(&maps).unwrap();
+        let xbe = d.join("DEFAULT.XBE");
+        std::fs::write(&xbe, b"invented").unwrap();
+        assert_eq!(launch_path(&maps), Some(d.clone()));
+        assert_eq!(launch_path(&xbe), Some(d.clone()));
+        assert_eq!(launch_path(&d), Some(d.clone()));
+        let image = d.join("retained.iso");
+        std::fs::write(&image, b"image path fixture").unwrap();
+        let mut app = super::super::App::new();
+        app.set_halo2_fallback(Some(image.clone()));
+        app.source = Some(MapSource::Folder(maps));
+        assert_eq!(app.play_disc(), Some(d.clone()));
+        app.source = Some(MapSource::Loose(d.join("derived/example.map")));
+        assert_eq!(app.play_disc(), Some(image));
+        let _ = std::fs::remove_dir_all(d);
     }
 
     #[test]

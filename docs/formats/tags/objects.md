@@ -326,6 +326,20 @@ on the disc, 13,099 do. Block spans are therefore checked against the whole
 ordinary metadata region and four-byte alignment, never against the owning
 tag. Aliased blocks are flagged, not rejected.
 
+A zero-sized render-model identity can share a canonical model's exact
+metadata address. The model geometry and material readers resolve a unique,
+nonempty `mode` owner at that address in the same address space. Geometry
+resource ownership is checked against that canonical owner while the decoded
+model retains the requested alias identity. Interior, wrong-class, absent
+and ambiguous root owners are refused; aliases allocate no second payload.
+
+Object-family definitions use the same root-identity rule in their ordinary
+metadata catalogue. `Catalog::root_tag` resolves a zero-sized identity to its
+unique same-class owner before `Context::decode` checks root size; the
+decoded object's datum and name remain the requested alias's. This also
+allows borrowed pickup aliases to follow the canonical owner's model chain
+in the native renderer without copying definition or model payloads.
+
 Decoding one tag is capped by a `Budget`:
 
 - 65,536 decoded elements in total, counted with repeats.

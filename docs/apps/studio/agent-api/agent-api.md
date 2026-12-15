@@ -754,6 +754,55 @@ open the imported level with `imports.open {"game":"campaign-evolved","map":"e10
 The provider tests in `crates/apps/studio/src/api/campaign_evolved_import.rs` cover
 missing parameters and unknown job ids.
 
+`campaign-evolved.content.import {container, definitions?, data?}` imports
+the source assault rifle, magnum, shotgun, sniper, player and hands from
+`pakchunk0-Windows.utoc` without rebuilding E10. It returns an asynchronous
+job `id`. The shared progress method reports `read_objects`, `index` and
+`done`.
+
+At completion `content` contains `revision`, `objects`, `visuals`, `hud` and
+`hud_layouts`. The latter reports source sensor/text placement plans with
+`active: false`, or an explicit unsupported-layout error; it never activates
+a source HUD or changes the host sensor model.
+
+Each object names `group`, `path`, `source`, `donor`, `applied`, `gaps`,
+`behavior_home`, `capabilities` and `variant`. Graphics dependencies are included
+in `objects`, so automatic freshness checks cover them. `visuals` records
+source world/FP/hands keys, component counts, bounds, appearance selections
+and unconverted features. Source geometry, textures and Blam graphs use host
+rendering and animation routes; independent weapon mechanics, Unreal material
+effects and source HUD artwork remain explicit gaps.
+
+Missing schemas,
+missing donors and incompatible object topology fail explicitly. Only one
+level or content import runs at a time. This reusable API is the content
+installation path for agents and Studio, rather than a runtime debug hook.
+
+## Sandbox content previews
+
+`sandbox.preview {level, sandbox, out?, halo2?, open?, discard?}` builds an
+installed store level through `workspace::level_sandbox::{target_of,build_file}`
+and opens the resulting map for content inspection. `sandbox` is an installed
+preset or a mixed-axis id. Saved game choices are unchanged and packages are
+not enabled by this call. Uninstalled content is a named refusal.
+
+`out` is a
+`.map` path outside Git, defaulting to Studio's `sandbox` output directory.
+`halo2` supplies the source disc for shared resources. `open` defaults to true;
+opening observes the usual pending-edit refusal unless `discard` is explicit.
+
+The result names `path`, `level`, resolved `sandbox`, `opened`, `tags`,
+`players`, `swapped`, `zoom_huds`, `homes` and `formats`. Each zoom refit names
+its weapon, generated HUD, base HUD, scope donor, piece count and replaced
+label count. Use `model.render`, `hud.render` and `check.run` on the snapshot.
+
+The snapshot is for inspection; runtime checks use the game's level-image
+path, which carries its routing metadata. No game starts automatically.
+
+This API covers repeated imported-content checks through the existing facet
+builder instead of introducing a one-off runtime hook. Its refusal test is
+in `crates/apps/studio/src/api/sandbox_preview.rs`.
+
 
 ## The Content tree
 

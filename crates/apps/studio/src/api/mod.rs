@@ -57,6 +57,7 @@ mod colours;
 pub(crate) mod command;
 mod campaign_evolved_scan;
 mod campaign_evolved_import;
+mod sandbox_preview;
 pub(crate) mod command_methods;
 mod shader;
 mod h1_look;

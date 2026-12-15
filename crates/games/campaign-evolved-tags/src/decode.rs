@@ -313,8 +313,14 @@ impl<'a> Decoder<'a> {
                     Ok(Value::TagReference(reference))
                 }
                 "string_id" => {
-                    children.expect(b"isgt")?;
-                    Ok(scalar("string_id", bytes))
+                    let body = children.expect(b"isgt")?;
+                    if bytes.len() != 4 {
+                        return Err(invalid("string ID inline slot must be four bytes"));
+                    }
+                    Ok(Value::StringIdText {
+                        id: word(bytes),
+                        bytes: body.to_vec(),
+                    })
                 }
                 "data" => {
                     let body = children.expect(b"adgt")?;

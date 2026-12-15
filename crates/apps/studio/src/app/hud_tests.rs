@@ -53,6 +53,67 @@ fn a_map_opens_with_its_first_hud_shown() {
 }
 
 #[test]
+fn a_loose_hud_map_keeps_its_local_source_and_uses_the_disc_fallback() {
+    let (temp, path, mut app) = open("shared-fallback");
+    let disc = temp.0.join("halo2");
+    let maps = disc.join("maps");
+    std::fs::create_dir_all(maps.join("fonts")).unwrap();
+    std::fs::write(maps.join("shared.map"), b"shared cache fixture").unwrap();
+    std::fs::write(maps.join("fonts/font_table.txt"), b"fixture.font\n").unwrap();
+    app.set_halo2_fallback(Some(disc));
+    app.dispatch(Action::HudOpenMap("hudtest".into()));
+    let session = app.hud.session.as_ref().unwrap();
+    assert_eq!(session.source.path, path);
+    assert_eq!(session.source.region, None);
+    assert_eq!(session.source.shared, Some(maps.clone()));
+    assert!(session.fonts_found(), "the HUD must look for fonts at its shared-cache source");
+
+    // An explicit shared source takes priority over the application's default,
+    // while resolved package bytes and their save location stay unchanged.
+    let own = scenario_edit::MapSource {
+        bytes: Some(std::sync::Arc::from(&b"local bytes"[..])),
+        ..scenario_edit::MapSource::file(&path).with_shared(Some(maps))
+    };
+    assert_eq!(app.hud_source(own.clone()), own);
+}
+
+#[test]
+fn opening_a_loose_hud_map_retains_the_previously_opened_retail_source() {
+    let (temp, path, mut app) = open("remember-shared-source");
+    let maps = temp.0.join("retail-maps");
+    std::fs::create_dir_all(maps.join("fonts")).unwrap();
+    std::fs::write(maps.join("shared.map"), hud_edit::fixture::build().0).unwrap();
+    std::fs::write(maps.join("fonts/font_table.txt"), b"fixture.font\n").unwrap();
+    // This is the ordinary source.open/startup --disc flow, without a card
+    // or preview call explicitly configuring set_halo2_fallback.
+    app.dispatch(Action::OpenSource(maps.clone()));
+    assert_eq!(app.halo2_fallback, Some(maps.clone()));
+    app.dispatch(Action::OpenSource(path.clone()));
+    app.dispatch(Action::HudOpenMap("hudtest".into()));
+    let session = app.hud.session.as_ref().unwrap();
+    assert_eq!(session.source.path, path);
+    assert_eq!(session.source.region, None);
+    assert_eq!(session.source.shared, Some(maps));
+    assert!(session.fonts_found());
+}
+
+#[test]
+fn play_resolves_the_retained_disc_after_opening_a_derived_map() {
+    let (temp, path, mut app) = open("remember-play-disc");
+    let disc = temp.0.join("retail-disc");
+    let maps = disc.join("maps");
+    std::fs::create_dir_all(&maps).unwrap();
+    std::fs::write(disc.join("DEFAULT.XBE"), b"invented executable").unwrap();
+    std::fs::write(maps.join("shared.map"), hud_edit::fixture::build().0).unwrap();
+    app.dispatch(Action::OpenSource(maps));
+    app.dispatch(Action::OpenSource(path.clone()));
+    assert_eq!(app.play_disc(), Some(disc));
+    assert_eq!(app.source().and_then(crate::play::launch::source_disc), None,
+        "using the retained disc does not turn the derived map into a retail map");
+    assert!(matches!(app.source(), Some(editor_core::MapSource::Loose(file)) if file == &path));
+}
+
+#[test]
 fn a_drag_is_one_undo_step_and_marks_the_tool_dirty() {
     let (_t, _, mut app) = open("drag");
     app.dispatch(Action::HudSelect(Some(STRAY)));

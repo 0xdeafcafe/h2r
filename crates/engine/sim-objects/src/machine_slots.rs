@@ -139,8 +139,9 @@ pub trait MachineSlotHost: SlotHost {
 
     /// `b8b70(esi: object) -> eax`: the object is marked for replication.
     fn mark(&mut self, object: u32) -> impl Future<Output = u32> + Send;
-    /// `2101d0(edx: object)`: the pathfinding reference the policy asks for.
-    fn path_link(&mut self, object: u32) -> impl Future<Output = ()> + Send;
+    /// `2101d0(eax: data, edx: object)`: the pathfinding reference the
+    /// policy asks for, using the structure data the policy validated.
+    fn path_link(&mut self, object: u32, data: u32) -> impl Future<Output = ()> + Send;
     /// `20a9a0(eax: object, esi: block) -> eax`: the pose block (`0x54`
     /// bytes) built in a frame; its `eax` and the block's address.
     fn pose_block(&mut self, object: u32) -> impl Future<Output = (u32, u32)> + Send;
@@ -224,7 +225,7 @@ async fn link<H: MachineSlotHost>(h: &mut H, object: u32, body: u32, placement: 
     }
     let table = h.u32(data + 0x34);
     if h.u8(table.wrapping_add(u32::from(reference) * 0x1c)) & 1 != 0 {
-        h.path_link(object).await;
+        h.path_link(object, data).await;
     }
 }
 

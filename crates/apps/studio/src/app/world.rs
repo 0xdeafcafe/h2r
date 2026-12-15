@@ -128,8 +128,8 @@ impl super::App {
         let Some(map) = self.pairing.published.as_ref().and_then(|p| p["map"].as_str()) else {
             return GameAt::Nowhere;
         };
-        match places::here_map(self) {
-            Some(here) if here == map => GameAt::Here,
+        match crate::play::pair::map_match(self, Some(map)) {
+            agent_proto::discover::MapMatch::Same => GameAt::Here,
             _ => GameAt::Elsewhere(map.to_owned()),
         }
     }
@@ -192,7 +192,7 @@ impl super::App {
             "halo1": self.halo1_way().map(|(map, way)| json!({"map": map, "way": way.name()})),
             "game": match self.game_at() {
                 GameAt::Nowhere => Value::Null,
-                GameAt::Here => json!({"map": places::here_map(self), "on_here": true}),
+                GameAt::Here => json!({"map": self.pairing.published.as_ref().and_then(|p| p["map"].as_str()), "on_here": true}),
                 GameAt::Elsewhere(m) => json!({"map": m, "on_here": false}),
             },
         })

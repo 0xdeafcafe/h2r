@@ -154,6 +154,8 @@ fn head(ui: &Ui, app: &mut App, game: Game, rows: &[MapRow], dialogs: bool) -> b
         acts.push(drawer::Act::button("Open pak…", "imports-pak", ButtonKind::Secondary).off(no_picker));
         acts.push(drawer::Act::button("Open folder…", "imports-paks", ButtonKind::Secondary).off(no_picker));
         acts.push(drawer::Act::button("Definitions…", "imports-definitions", ButtonKind::Ghost).off(no_picker));
+        acts.push(drawer::Act::button("Import weapons and player", "imports-evolved-content", ButtonKind::Secondary)
+            .off(if app.campaign_evolved_content_source().is_some() { None } else { no_picker }));
     }
     use controls::page_head::{acts_width, filter_width};
     let right = filter_width(ui, &options) + SEARCH_W + acts_width(ui, &acts) + 2.0 * controls::page_head::GAP;
@@ -198,6 +200,7 @@ fn head(ui: &Ui, app: &mut App, game: Game, rows: &[MapRow], dialogs: bool) -> b
                 }
             }
         }
+        Some(4) if evolved => app.imports.note = start_evolved_content(app, dialogs),
         _ => {}
     }
     false
@@ -247,6 +250,7 @@ fn progress(ui: &Ui, app: &App, game: Game, rows: &[MapRow]) {
         if status == "running" {
             let stage = match p["stage"].as_str().unwrap_or("") {
                 "read_scenario" => "Reading scenario",
+                "read_objects" => "Reading weapons and players",
                 "write_tags" => "Writing tags",
                 "sweep" => "Cleaning superseded tags",
                 "index" => "Updating the store index",
@@ -255,11 +259,15 @@ fn progress(ui: &Ui, app: &App, game: Game, rows: &[MapRow]) {
             };
             let done = p["done"].as_u64().unwrap_or(0);
             let total = p["total"].as_u64().unwrap_or(0);
-            let mut loading = Loading::step(format!("E10: {stage}"));
+            let subject = if p["level"] == "campaign-evolved/player-weapons" { "Weapons and player" } else { "E10" };
+            let mut loading = Loading::step(format!("{subject}: {stage}"));
             if total > 0 {
                 loading = loading.fraction(done as f32 / total as f32);
             }
             states::loading(ui, &loading);
+            return;
+        } else if game.dir() == "campaign-evolved" && status == "done" && p["content"].is_object() {
+            wrapped(ui, "Imported Campaign Evolved weapons, player and hands. Choose Campaign Evolved for Weapons or Player in Sandbox Options. The report lists host features and remaining conversion gaps.", theme::TEXT);
             return;
         } else if game.dir() == "campaign-evolved" && status == "failed" {
             states::failed(ui, "The import did not finish", p["error"].as_str().unwrap_or("Unknown error"));
@@ -576,6 +584,17 @@ fn detail(ui: &Ui, app: &mut App, game: Game, row: &MapRow, dialogs: bool) {
 }
 
 /// Select the source for this map and ask for definitions only on first use.
+fn start_evolved_content(app: &mut App, dialogs: bool) -> Option<String> {
+    let container = app.campaign_evolved_content_source().or_else(|| {
+        dialogs.then(|| rfd::FileDialog::new().set_title("Choose shared pakchunk0-Windows.utoc")
+            .add_filter("IoStore container", &["utoc"]).pick_file()).flatten()
+    })?;
+    let definitions = app.campaign_evolved_definitions().or_else(|| {
+        dialogs.then(|| rfd::FileDialog::new().set_title("Choose schema JSON folder (haloce_evolved)").pick_folder()).flatten()
+    })?;
+    app.campaign_evolved_content_start(&container.to_string_lossy(), None, Some(&definitions.to_string_lossy())).err()
+}
+
 fn start_evolved(app: &mut App, stem: &str, dialogs: bool) -> Option<String> {
     let pick = |title: &str| dialogs.then(|| rfd::FileDialog::new().set_title(title));
     let container = app

@@ -51,6 +51,64 @@ fn a_first_start_that_reaches_its_level_is_playing() {
     assert_eq!(app.pairing.play_state, PlayState::Playing);
 }
 
+#[cfg(unix)]
+#[test]
+fn an_owned_level_spawn_launch_survives_an_early_socket_loss_and_becomes_playing() {
+    let (_t, game, mut app, mut play) = paired("owned-level-spawn-retry", "example", SessionKind::Local);
+    let endpoint = Endpoint::Unix(game.path.clone());
+    play.child = Some(std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap().into());
+    play.child_endpoint = Some(endpoint.clone());
+    play.own_game = Some(("example".into(), true));
+    play.own_document = Some("example".into());
+    app.pairing.resolver.end();
+    app.pairing.resolver.begin(session::Origin::Launched, endpoint, None).unwrap();
+    app.pairing.play_state = PlayState::Booting;
+    play.waiting = Waiting::Launch;
+    play.pending_spawn = None;
+    play.on_event(&mut app, Event::Lost("initial socket has not opened yet".into()));
+    assert_eq!(play.waiting, Waiting::Launch, "level-spawn readiness survives independently of editor placement");
+    assert!(play.methods.is_none() && play.status.is_none());
+    assert!(play.pending_spawn.is_none());
+    play.continue_playtest(&mut app);
+    assert_eq!(app.pairing.play_state, PlayState::Booting, "a dropped link does not fabricate readiness");
+    until(&mut play, &mut app, "the owned game answered capabilities/status and finished launch", |p, a| {
+        p.is_paired() && p.methods.is_some() && p.status.is_some() && a.pairing.play_state == PlayState::Playing
+    });
+    assert!(play.own_game());
+    assert_eq!(app.pairing.resolver.current().unwrap().origin, session::Origin::Launched);
+    assert_eq!(play.waiting, Waiting::Idle);
+    assert!(game.calls("sim.state.set").is_empty(), "the level's spawn was not replaced or replayed");
+    play.stop_world(&mut app);
+}
+
+#[cfg(unix)]
+#[test]
+fn unrelated_launches_and_dispatched_spawns_are_not_replayed_after_a_drop() {
+    for dispatched in [false, true] {
+        let tag = if dispatched { "owned-dispatched-spawn-loss" } else { "unrelated-launch-loss" };
+        let (t, game, mut app, mut play) = paired(tag, "example", SessionKind::Local);
+        play.child = Some(std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap().into());
+        play.child_endpoint = Some(Endpoint::Unix(game.path.clone()));
+        play.own_game = Some(("example".into(), true));
+        app.pairing.play_state = PlayState::Booting;
+        if dispatched {
+            play.waiting = Waiting::Spawn(Instant::now());
+            play.pending_spawn = Some(Destination::Position([1.0, 2.0, 3.0]));
+        } else {
+            play.waiting = Waiting::Launch;
+            play.pending_spawn = None;
+            // A non-owned endpoint gains no launch wait merely because
+            // some child is tracked by this editor.
+            play.child_endpoint = Some(Endpoint::Unix(t.0.join("another-child.sock")));
+        }
+        play.on_event(&mut app, Event::Lost("the transport failed".into()));
+        assert_eq!(play.waiting, Waiting::Idle);
+        assert!(play.pending_spawn.is_none());
+        assert!(game.calls("sim.state.set").is_empty());
+        play.stop_game(&mut app);
+    }
+}
+
 #[test]
 fn stop_keeps_a_game_without_mount_paused_and_returns_the_preview() {
     let (_t, game, mut app, mut play) = playing_without_mount("warm-stop");
@@ -285,6 +343,36 @@ fn game_stop_ends_even_a_playing_game() {
     play.request(Request::EndGame);
     play.update(&mut app);
     assert_eq!(app.pairing.play_state, PlayState::Idle);
+}
+
+#[cfg(unix)]
+#[test]
+fn api_stop_reaps_a_preconnect_owned_child_and_cancels_its_restart() {
+    for lost in [false, true] {
+        let t = super::testing::Temp::new(if lost { "owned-child-lost-stop" } else { "owned-child-starting-stop" });
+        let mut app = super::tests::editor(&t);
+        let mut play = Play::default();
+        play.child = Some(std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap().into());
+        play.child_endpoint = Some(Endpoint::Unix(t.0.join("never-connected.sock")));
+        play.own_game = Some(("example".into(), true));
+        play.own_document = Some("example".into());
+        if lost { play.conn = Conn::Lost("guest failed before opening its socket".into()); }
+        app.pairing.play_state = PlayState::Booting;
+        app.pairing.live_world = true;
+        play.update(&mut app);
+        assert!(app.pairing.resolver.current().is_none());
+        assert!(play.child.is_some());
+        let answer = crate::api::Api::new().call(&mut app, studio_proto::method::GAME_STOP, json!({})).unwrap();
+        assert_eq!(answer["requested"], true);
+        play.update(&mut app);
+        assert!(play.child.is_none(), "the owned child is killed and reaped without connecting");
+        assert!(play.own_game.is_none());
+        assert!(play.child_endpoint.is_none());
+        assert!(app.pairing.run.is_stopped(Some("example")));
+        for _ in 0..3 { play.update(&mut app); }
+        assert!(play.child.is_none());
+        assert!(app.pairing.requests.is_empty(), "a stopped failed launch is not automatically restarted");
+    }
 }
 
 /// A game that rests (`sim.mount`): Stop unmounts its simulation in place.

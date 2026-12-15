@@ -42,6 +42,61 @@ fn validate_definitions(path: &std::path::Path) -> Result<(), String> {
 }
 
 impl App {
+    pub fn campaign_evolved_content_source(&self) -> Option<PathBuf> {
+        if let Some(scan) = self.campaign_evolved_scan.as_ref() {
+            if let Some(path) = scan.container_for("pakchunk0-Windows") { return Some(path); }
+            let folder = if scan.source().is_dir() { scan.source() } else { scan.source().parent()? };
+            if let Some(path) = super::campaign_evolved_scan::resolve_container(folder, "pakchunk0-Windows") { return Some(path); }
+        }
+        self.content()?.levels.iter().filter(|source| source.game == "campaign-evolved")
+            .find_map(|source| super::campaign_evolved_scan::resolve_container(&source.path, "pakchunk0-Windows"))
+    }
+
+    pub fn campaign_evolved_content_start(
+        &mut self, container: &str, data: Option<&str>, definitions: Option<&str>,
+    ) -> Result<Value, String> {
+        let container = PathBuf::from(container);
+        if !container.is_file() || !container.with_extension("ucas").is_file() {
+            return Err("select the shared pakchunk0 .utoc with its sibling .ucas".into());
+        }
+        let data = data.map(PathBuf::from).unwrap_or_else(|| self.data_root().to_path_buf());
+        let defs = definitions.map(PathBuf::from).or_else(|| self.campaign_evolved_definitions())
+            .ok_or("choose the haloce_evolved definitions folder first")?;
+        let loaded = campaign_evolved_tags::Definitions::load_dir(&defs).map_err(|e| e.to_string())?;
+        for group in ["weap", "bipd", "proj"] {
+            if loaded.get(group).is_none() { return Err(format!("definitions lack {group}")); }
+        }
+        let mut state = jobs().lock().unwrap();
+        if state.jobs.values().any(|v| v["status"] == "running") {
+            return Err("a Campaign Evolved import is already running".into());
+        }
+        state.next += 1;
+        let id = state.next;
+        state.jobs.insert(id, json!({"id":id,"status":"running","stage":"read_objects","done":0,"total":2,"losses":{},"error":null,"level":"campaign-evolved/player-weapons"}));
+        drop(state);
+        self.set_data_root(data.clone());
+        self.imports_forget();
+        thread::spawn(move || {
+            let result = std::panic::catch_unwind(|| {
+                let store = content::store::tags_root(&data);
+                let report = campaign_evolved_import::automatic::import_source(&store, &container, &defs)?;
+                stage(id, "index", 1);
+                boot::finish_stamp::refresh_levels(&data, boot::store_status::build_levels_index)?;
+                serde_json::to_value(report).map_err(|e| e.to_string())
+            });
+            match result {
+                Ok(Ok(report)) => update(id, |v| {
+                    v["status"] = json!("done"); v["stage"] = json!("done"); v["done"] = json!(2); v["content"] = report;
+                }),
+                result => update(id, |v| {
+                    v["status"] = json!("failed");
+                    v["error"] = json!(match result { Ok(Err(e)) => e, _ => "content import worker panicked".into() });
+                }),
+            }
+        });
+        Ok(json!({"id":id}))
+    }
+
     pub fn campaign_evolved_definitions(&self) -> Option<PathBuf> {
         std::env::var_os("H2_CAMPAIGN_EVOLVED_DEFS")
             .or_else(|| std::env::var_os("CAMPAIGN_EVOLVED_DEFINITIONS")).map(PathBuf::from)

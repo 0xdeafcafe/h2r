@@ -133,9 +133,31 @@ impl HudTool {
 }
 
 impl App {
+    /// Keep a loose/generated map's local reader and save path while supplying
+    /// the same Halo 2 shared-cache fallback that scenario previews use.
+    fn hud_source(&self, source: EditSource) -> EditSource {
+        if source.shared.is_some()
+            || source.region.is_some()
+            || super::halo2_disc::has_shared_beside(&source.path)
+        {
+            return source;
+        }
+        let shared = self
+            .shared_caches()
+            .filter(|place| {
+                place.is_file()
+                    || ["shared", "single_player_shared", "mainmenu"]
+                        .iter()
+                        .any(|name| place.join(format!("{name}.map")).is_file())
+            })
+            .or_else(|| self.halo2_fallback.as_deref().and_then(super::halo2_disc::shared));
+        source.with_shared(shared)
+    }
+
     pub(super) fn hud_open_level(&mut self) {
         let Some(source) = self.session.source().cloned() else { return };
         let name = self.session.map_name().unwrap_or_default().to_owned();
+        let source = self.hud_source(source);
         if let Err(why) = self.hud.open(source, &name) {
             self.error(format!("{name}: {why:#}"));
         }
@@ -143,15 +165,16 @@ impl App {
 
     /// Opens a map of the source in the HUD tool.
     pub(super) fn hud_open_map(&mut self, name: &str) {
-        let Some(source) = &self.source else {
+        let Some(source) = self.map_location(name) else {
             self.error("open a disc, map or folder first");
             return;
         };
         let r = source
-            .location(name)
             .map_err(|e| anyhow::anyhow!("{e}"))
-            .map(|(path, region)| EditSource::region(path, region))
-            .and_then(|s| self.hud.open(s, name));
+            .and_then(|s| {
+                let source = self.hud_source(s);
+                self.hud.open(source, name)
+            });
         match r {
             Ok(n) => self.log_debug(format!("{name}: {n} HUDs")),
             Err(e) => self.error(format!("{name}: {e:#}")),
@@ -177,6 +200,7 @@ impl App {
                 bytes: Some(Arc::from(bytes)),
                 ..anchor
             };
+            let source = self.hud_source(source);
             self.hud.open(source, &entry.label())
         });
         match r {

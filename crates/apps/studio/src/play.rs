@@ -1080,10 +1080,7 @@ impl Play {
         }
         let h2 = launch::find_h2(Some(PathBuf::from(self.h2_path.trim())).as_deref())
             .ok_or(launch::NO_H2)?;
-        let disc = app
-            .source()
-            .and_then(launch::source_disc)
-            .or_else(|| editor_core::default_disc(None))
+        let disc = app.play_disc()
             .ok_or("h2 play needs the disc: open its image or its extracted maps folder, or set H2_DISC")?;
         let setup = if package.is_none() { setup::current(app) } else { setup::Setup::default() };
         if setup.loadout != Default::default() && !setup::multiplayer(app) {
@@ -2155,8 +2152,17 @@ impl Play {
                 }
                 Request::Stop => self.stop_request(app),
                 Request::EndGame => {
-                    self.release_game(app, WarmEvent::Release);
-                    Self::back_to_map(app);
+                    // Recheck lifecycle rights after queueing: a foreign
+                    // connection established meanwhile is not ours to stop.
+                    if app.pairing.resolver.current().is_some()
+                        && let Err(why) = app.pairing.resolver.may_stop()
+                    {
+                        app.error(why);
+                        continue;
+                    }
+                    // Includes an owned child that never published a socket.
+                    // A deliberate end also cancels automatic warm restarts.
+                    self.stop_world(app);
                 }
                 Request::StartPackage(preview) => {
                     let launch = self.prepare_launch(app, None, Some(&preview));
@@ -2550,12 +2556,19 @@ impl Play {
                     // Its reply may have been lost after the host queued the reload.
                     // The reopened socket only reads the identity of the loaded copy.
                     copy.check_identity = true;
-                } else if self.waiting != Waiting::Launch || self.pending_spawn.is_none() {
+                } else if self.waiting != Waiting::Launch
+                    || (self.pending_spawn.is_none()
+                        && !(self.child.is_some() && self.own_game()
+                            && app.pairing.play_state == PlayState::Booting))
+                {
                     // Once a move is dispatched its outcome is unknown on a drop.
                     self.waiting = Waiting::Idle;
                     self.pending_spawn = None;
                     self.spawn_deadline = None;
                 }
+                // An owned boot also waits for capabilities/status when the
+                // level supplies its spawn. No editor move is pending in that
+                // case; an early socket retry must not lose launch completion.
                 self.methods = None;
                 app.pairing.prompt = None;
                 app.pairing.drop_stream();
