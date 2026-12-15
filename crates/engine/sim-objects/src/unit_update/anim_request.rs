@@ -83,7 +83,7 @@ const PROBE: u32 = 0x0700_0101;
 /// `1103a0` refuses, or `c8fc0` answers, or the unit's word from `e70b0`
 /// is not 0, or the object is a biped (type 0) whose `e4050` answers. With
 /// a request name, the block's channel is copied and `1cbb50` asked to
-/// start it; a start, or a held request, steps the names `600008c` and
+/// start it; a start it refuses, or a held request, steps the names `600008c` and
 /// `600008e` and drops the slot name, others answer the notice's byte at
 /// once. Then, with bit 7 of `C+0` and the channel `C+dc` live, a rate of
 /// it above `D+108` keeps going, else the answer is the notice's byte.
@@ -125,7 +125,9 @@ pub async fn slot_request<H: Callout>(h: &mut H, e: u32, k: u32, args: [u32; 6])
                 held = request_held(h, e.wrapping_sub(FRAME), [request, a, body], unit, header, name, at(0x12)).await;
             }
         }
-        let mut stepped = false;
+        // `110099`: a start the copied channel refuses steps the name, as a
+        // held request does; one it takes goes on to the notice.
+        let mut refused = false;
         if request != NONE {
             let g = GuestCall::new(addr::CHANNEL_COPY).eax(at(0x28)).ecx(a);
             h.call("unit request copy 1c6390", g).await;
@@ -137,9 +139,9 @@ pub async fn slot_request<H: Callout>(h: &mut H, e: u32, k: u32, args: [u32; 6])
                 0,
                 0,
             ]);
-            stepped = h.call("unit request start 1cbb50", g).await.eax as u8 != 0;
+            refused = h.call("unit request start 1cbb50", g).await.eax as u8 == 0;
         }
-        if stepped || held {
+        if refused || held {
             request = match request {
                 r if r == STEP_A.0 => STEP_A.1,
                 r if r == STEP_B.0 => STEP_B.1,
@@ -280,5 +282,74 @@ pub async fn channel_restart<H: Callout>(h: &mut H, e: u32, unit: Datum, ecx: u3
     if h.call("unit restart 1cb410", g).await.eax as u8 != 0 {
         let b = h.read_u8(c);
         h.write_u8(c, b & 0x7f);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use guest_layout::entry::Regs;
+
+    use super::*;
+    use crate::damage::guest::GuestMem;
+    use crate::damage::guest::fake::{Mem, delegate_guest_mem};
+    use crate::lights::block_on;
+
+    /// Answers `1cbb50` with `start` and `1cbcb0` with 1; every other call
+    /// with 0. Logs each call's target.
+    struct S {
+        m: Mem,
+        start: u32,
+        calls: Vec<u32>,
+    }
+
+    delegate_guest_mem!(S, m);
+
+    impl Callout for S {
+        async fn call(&mut self, _: &'static str, c: GuestCall) -> Regs {
+            self.calls.push(c.target);
+            let eax = match c.target {
+                addr::CHANNEL_START => self.start,
+                addr::BLOCK_START => 1,
+                _ => 0,
+            };
+            Regs { eax, ..Regs::default() }
+        }
+    }
+
+    /// Slot 3 (no hold test) with a slot name and a request name that is
+    /// not one of the stepped pair.
+    fn slot_three(start: u32) -> (S, [u32; 6]) {
+        let mut m = Mem::new();
+        let unit = m.object(1, 1, 0x1234_0005);
+        let body = Mem::slot_body(1);
+        m.write_u16(body + 0x12a, 0x100);
+        m.write_u16(body + 0x33e, 0x200);
+        m.write_u32(addr::SLOT_NAME + 12, 0x0a00_0001);
+        m.write_u32(addr::SLOT_CHANNEL + 12, NONE);
+        m.write_u32(addr::SLOT_INDEX + 12, 0);
+        m.write_u32(addr::REQUEST_NAMES, 0x0500_0002);
+        let out = 0x8000;
+        m.write_u8(out, 0x5a);
+        (S { m, start, calls: Vec::new() }, [unit.raw(), 0, 0, out, 0, 0])
+    }
+
+    /// `110099`: a request the copied channel takes goes on to the notice
+    /// and starts on the block; one it refuses (and not of the stepped
+    /// pair) answers the notice's byte at once. Retail's `je` on `al` 0 is
+    /// the step, not the start.
+    #[test]
+    fn a_request_the_copied_channel_takes_starts_and_one_it_refuses_does_not() {
+        let (mut s, args) = slot_three(1);
+        let al = block_on(slot_request(&mut s, 0x9_0000, 3, args));
+        assert_eq!(al, 1);
+        assert_eq!(s.m.read_u8(args[3]), 1);
+        assert!(s.calls.contains(&crate::unit_update::anim_notice::addr::START), "the notice ran: {:x?}", s.calls);
+        assert_eq!(s.calls.last(), Some(&addr::BLOCK_START));
+
+        let (mut s, args) = slot_three(0);
+        let al = block_on(slot_request(&mut s, 0x9_0000, 3, args));
+        assert_eq!(al, 0);
+        assert_eq!(s.m.read_u8(args[3]), 0);
+        assert_eq!(s.calls, [addr::CHANNEL_COPY, addr::CHANNEL_START]);
     }
 }
