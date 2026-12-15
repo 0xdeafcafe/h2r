@@ -147,7 +147,7 @@ pub struct LevelRef {
     pub cache_type: CacheType,
     /// The map's internal name.
     pub name: String,
-    /// An imported level's native sandbox (a Halo 1 or Halo 3 import);
+    /// An imported level's native sandbox;
     /// `None` for a retail Halo 2 map.
     pub halo1: Option<String>,
     /// The game whose store folder holds an imported level's entry; `None`
@@ -180,7 +180,7 @@ pub(crate) fn level_of_stem(stem: &str, cache_type: CacheType) -> LevelRef {
 pub const DEFAULT_GLOBALS: &str = "globals\\globals";
 
 /// The level `stem` of the store at `store`: a retail Halo 2 map (its
-/// manifest) or an imported level (its Halo 1 or Halo 3 entry); none is an
+/// manifest) or an imported level (its store entry); neither is an
 /// error.
 pub fn level_ref(store: &Path, stem: &str) -> Result<LevelRef, String> {
     let stem = stem.to_ascii_lowercase();
@@ -221,7 +221,7 @@ pub fn level_ref(store: &Path, stem: &str) -> Result<LevelRef, String> {
         .map_err(|e| format!("level {stem}: {e}"))?
         .ok_or_else(|| {
             format!(
-                "the store at {} has no level {stem} (no manifest, no Halo 1 or Halo 3 entry)",
+                "the store at {} has no manifest or imported entry for level {stem}",
                 store.display()
             )
         })?;
@@ -471,13 +471,12 @@ fn built_inputs_with(
 }
 
 /// The store revisions a build of `level` reads (`games`: the games whose
-/// tags the build's sandboxes have, [`Resolved::games_of`]): Halo 1's when
-/// the level is a Halo 1 import or `games` has Halo 1, Halo 3's when the
-/// level is a Halo 3 import or `games` has Halo 3, joined by `+` in that
-/// order; empty for a retail level in Halo 2's own sandbox.
+/// tags the build's sandboxes have, [`Resolved::games_of`]): the level's
+/// store game and each game in `games`, joined by `+` in registry order.
+/// Empty for a retail level in Halo 2's own sandbox.
 pub fn revision_of(store: &Path, level: &LevelRef, games: &[level_store::key::Game]) -> String {
     use level_store::key::Game as G;
-    G::ALL
+    G::all()
         .into_iter()
         .filter(|game| level.game == Some(*game) || games.contains(game))
         .map(|game| level_store::read_revision(game, store).unwrap_or_default())
@@ -779,7 +778,7 @@ fn prepare(
 pub(crate) fn refuse_lossy(tags: &[LooseTag]) -> Result<(), String> {
     let lossy: Vec<String> = tags
         .iter()
-        .filter(|t| !level_store::key::Game::ALL.iter().any(|game| game.owns(&t.key)))
+        .filter(|t| level_store::key::Game::of_key(&t.key).is_none())
         .filter_map(|t| {
             let tr = t.tree().filter(|tr| !tr.losses.is_empty())?;
             Some(format!("{} ({})", t.key, tr.losses.join("; ")))

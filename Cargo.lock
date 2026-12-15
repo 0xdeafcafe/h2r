@@ -943,6 +943,7 @@ dependencies = [
  "dsound",
  "emit",
  "engine",
+ "evolved-import",
  "film",
  "firefight-kit",
  "font",
@@ -1395,6 +1396,7 @@ dependencies = [
  "dhat",
  "dsound",
  "emit",
+ "evolved-import",
  "evolved-map",
  "film",
  "firefight-kit",
@@ -3200,11 +3202,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "evolved-import"
+version = "0.1.0"
+dependencies = [
+ "content-kit",
+ "h1-campaign",
+ "h1-convert",
+ "h1-store",
+ "level-store",
+ "map",
+ "structure-import",
+ "tag-repo-build",
+ "tags",
+]
+
+[[package]]
 name = "evolved-map"
 version = "0.1.0"
 dependencies = [
  "level-sources",
  "lztans",
+ "serde",
+ "serde_json",
  "thiserror 2.0.21",
 ]
 

@@ -82,9 +82,16 @@ pub struct Args {
 
 pub static HELP: Help = Help {
     name: "h2 import",
-    usage: &["h2 import [--disc DIR] [--list] [--yes]", "h2 import halo1|halo2|halo3 [OPTIONS]"],
+    usage: &[
+        "h2 import [--disc DIR] [--list] [--yes]",
+        "h2 import halo1|halo2|halo3 [OPTIONS]",
+        "h2 import evolved [e10] [--data DIR]",
+    ],
     summary: "Show what the disc folder holds and import what is picked.",
-    commands: &[("halo1|halo2|halo3", "import one source, with its own options (h2 import halo1 --help)")],
+    commands: &[
+        ("halo1|halo2|halo3", "import one source, with its own options (h2 import halo1 --help)"),
+        ("evolved", "install the Campaign Evolved E10 stand-in"),
+    ],
     options: &[
         ("--disc <DIR>", "the folder to look in (default: the folder of $H2_DISC, else disc/)"),
         ("--list", "print what was found and where each stands; no screen"),

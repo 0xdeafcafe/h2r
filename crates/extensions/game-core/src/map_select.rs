@@ -118,12 +118,12 @@ impl Category {
     ];
 
     /// The category of the levels imported from `game`
-    /// (`level_store::key::Game`): one a game the store holds, so a game added
-    /// to the store has to name its category here.
+    /// (`level_store::key::Game`). Registered guests share the Mods category.
     pub fn of_game(game: level_store::key::Game) -> Category {
         match game {
             level_store::key::Game::Halo1 => Category::Halo1,
             level_store::key::Game::Halo3 => Category::Halo3,
+            level_store::key::Game::Registered(_) => Category::Mods,
         }
     }
 

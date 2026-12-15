@@ -1,0 +1,21 @@
+[package]
+name = "evolved-import"
+description = "Campaign Evolved levels into the playable tag store"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+content-kit = { path = "../../tools/content-kit" }
+h1-campaign = { path = "../h1-campaign" }
+h1-convert = { path = "../h1-convert" }
+h1-store = { path = "../h1-store" }
+level-store.workspace = true
+map.workspace = true
+structure-import = { path = "../../tools/structure-import" }
+tag-repo-build.workspace = true
+tags.workspace = true
+
+[lints]
+workspace = true

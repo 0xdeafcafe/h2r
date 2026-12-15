@@ -378,10 +378,7 @@ impl Donation {
 
     /// `Halo 3 guardian (disc, converter 61)`: the patch's label.
     pub fn label(&self) -> String {
-        let game = match self.from.game {
-            Game::Halo1 => "Halo 1",
-            Game::Halo3 => "Halo 3",
-        };
+        let game = self.from.game.label();
         let mut s = format!("from {game} {} ({}", self.from.map, self.from.source);
         if let Some(c) = self.from.converter {
             s.push_str(&format!(", converter {c}"));

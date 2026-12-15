@@ -143,12 +143,13 @@ pub fn install_tag_definitions() {
     register_level_build();
 }
 
-/// The games' readers and makers for the level build's facet fills
+/// The guests' store namespaces and their readers and makers for facet fills
 /// (`tags::facets`, docs/dev/cross-game-data.md, "`vehicle.drive`"): Halo
 /// 1's, which `h1_sim::register` also registers beside its movement step.
 /// Idempotent.
 pub fn register_level_build() {
     h1_sim::drive_facets::register();
+    evolved_import::register();
 }
 
 /// Register the retail image's hooked interior sites (the render sites, the
