@@ -31,6 +31,9 @@ use super::App;
 
 /// The Keychain service and account the sign-in is kept under.
 pub const SERVICE: &str = "h2-studio-live";
+
+/// [`App::playlists_refusal`]'s words.
+pub const PLAYLISTS_NOT_ADMIN: &str = "Playlists are a Live admin's tool: sign in to Live as an admin (the Live menu)";
 #[cfg(target_os = "macos")]
 const ACCOUNT: &str = "sign-in";
 /// How long one request may take.
@@ -598,6 +601,16 @@ impl App {
             LiveAction::SignOut => self.live_sign_out(),
             LiveAction::Menu => self.live_menu_open(),
         }
+    }
+
+    /// Why the Playlists tool does not open: it is a Live admin's, and the
+    /// signed-in account is not one (or none is signed in). `None` for an
+    /// admin. Every outside way in asks (the Live menu shows its row to an
+    /// admin alone): `Action::OpenPage("playlists")`, `shell.open`,
+    /// `doc.open`, `shell.panel`, `--hopper` and `--tool playlists`; the
+    /// palette and the command bar hide its rows ([`LiveAccount::is_admin`]).
+    pub fn playlists_refusal(&mut self) -> Option<&'static str> {
+        (!self.live_account.admin_now()).then_some(PLAYLISTS_NOT_ADMIN)
     }
 
     /// The signed-in gamertag, reading the Keychain the first time.

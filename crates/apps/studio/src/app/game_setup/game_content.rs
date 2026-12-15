@@ -215,13 +215,6 @@ fn read(src: &str) -> (Vec<String>, usize, bool, String) {
     (presets, handlers, ok, checks)
 }
 
-/// The name a file's `rules "Name" 1` line declares, read even when the
-/// file does not build.
-fn declared_name(src: &str) -> Option<String> {
-    let rest = src.lines().map(str::trim_start).find_map(|l| l.strip_prefix("rules \""))?;
-    let name = rest.split('"').next()?.trim();
-    (!name.is_empty()).then(|| name.to_owned())
-}
 
 impl App {
     /// The open playlist file's entries as `(where, variant name)`, in the
@@ -307,7 +300,7 @@ impl App {
                     None => (Vec::new(), 0, false, "The source file does not read".to_owned()),
                 };
                 // The name the file declares, else its file's.
-                let title = text.as_deref().and_then(declared_name).unwrap_or_else(|| file.strip_suffix(".rules").unwrap_or(file).to_owned());
+                let title = text.as_deref().and_then(crate::app::rules_edit::declared_name).unwrap_or_else(|| file.strip_suffix(".rules").unwrap_or(file).to_owned());
                 let asset = format!("item:{id}:{n}");
                 items.push(Row {
                     id: asset.clone(),

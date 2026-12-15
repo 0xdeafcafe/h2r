@@ -221,6 +221,10 @@ fn open_page(app: &mut App, p: &P, page: &str, discard: bool) -> Reply {
         Some(doc) if !app.is_page_key(page) => app.doc_key(doc),
         _ => page.to_owned(),
     };
+    // The Playlists tool is a Live admin's.
+    if key == "playlists" && app.playlists_refusal().is_some() {
+        return Err(super::playlists::not_admin(m::SHELL_OPEN));
+    }
     if !app.is_page_key(&key) {
         let strip: Vec<String> = app.strip_pages().into_iter().map(|p| app.page_key(p)).collect();
         return Err(err(
@@ -280,6 +284,9 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
             let panel = crate::app::commands::panels::PANELS.iter().find(|panel| panel.id == id)
                 .ok_or_else(|| err(code::INVALID_PARAMS, format!("unknown ick panel {id:?}")))?;
             app.sync_tabs();
+            if panel.playlists() && app.playlists_refusal().is_some() {
+                return Err(super::playlists::not_admin(m::SHELL_PANEL));
+            }
             if !panel.available(app) {
                 let why = if panel.level_tab().is_some() {
                     format!("Open a scenario first: the {} belongs to it", panel.label.to_lowercase())

@@ -212,7 +212,7 @@ impl App {
     /// changes: it reads the packages.
     pub fn rules_save_place(&mut self) -> Option<RulesPlace> {
         let target = self.edit_target();
-        let key = format!("{target:?}|{:?}|{}", self.rules.path, self.rules.title);
+        let key = format!("{target:?}|{:?}|{}", self.rules.path, self.rules.save_name());
         if let Some((k, place)) = &self.game_setup.game_type.save_place
             && *k == key
         {
@@ -226,9 +226,9 @@ impl App {
                     RulesPlace { package, file, copy: false }
                 }
                 (opened, _) => {
-                    let name = rules_edit::script_file_name(&self.rules.title);
+                    let name = rules_edit::script_file_name(&self.rules.save_name());
                     let name = if name.contains("..") || name.contains(':') {
-                        format!("{}.rules", crate::app::edit_target::slug_of(&self.rules.title))
+                        format!("{}.rules", crate::app::edit_target::slug_of(&self.rules.save_name()))
                     } else {
                         name
                     };

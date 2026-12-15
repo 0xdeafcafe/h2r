@@ -423,8 +423,10 @@ The native form of the web admin's playlist builder (docs/live/live-server/admin
 server's copy. Playlists are a Live admin's tool: the page opens from the bar's
 **Live** menu, whose **Playlists...** row only a signed-in Live admin sees
 (`LiveAccount::is_admin`, `ui/bar.rs`), or by its key
-(`shell.open {page: "playlists"}`); every `playlist.*` call is `REFUSED`
-with `why: not_admin` for anyone else
+(`shell.open {page: "playlists"}`). For anyone else the command bar hides
+`Open editor: Playlists` and its panels, and every way in refuses with
+`why: not_admin` (`App::playlists_refusal`): every `playlist.*` call,
+`shell.open`, `doc.open` and `shell.panel`, and `--hopper` at launch
 ([agent-api.md](agent-api/agent-api.md#live-account)). No File or Content
 menu row opens it.
 

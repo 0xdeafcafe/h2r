@@ -1787,6 +1787,13 @@ impl App {
     /// Run an action. One that would drop unsaved edits is held instead,
     /// and [`Self::pending`] asks the user ([`Self::resolve`]).
     pub fn dispatch(&mut self, action: Action) {
+        // The Playlists page is a Live admin's: the Live menu shows its
+        // row to an admin alone, and a page route asks again.
+        let playlists = matches!(&action, Action::OpenPage(key) if key == "playlists");
+        if playlists && let Some(why) = self.playlists_refusal() {
+            self.error(why);
+            return;
+        }
         // Every edit an exit or a map change drops, in one list.
         if let Some(list) = self.pending_list_for(&action) {
             self.pending = Some((action, Unsaved::List(list)));

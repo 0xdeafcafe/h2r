@@ -328,8 +328,13 @@ fn game_content_lists_each_game_type_with_its_presets() {
     call(&mut api, &mut app, m::PACKAGE_NEW, json!({"id": "rules-example", "name": "rules-example"}));
     let source = "rules \"Invented\" 1\ntype slayer\nuses slayer\n\npreset \"Short\" {\n    score_limit = 10\n}\n";
     call(&mut api, &mut app, m::RULES_OPEN, json!({"source": source}));
+    // A game type made from source is named by its `rules` line: its tab,
+    // and the file its first Save writes.
+    assert_eq!(app.doc_title(crate::app::Doc::Rules), "Invented");
     let saved = call(&mut api, &mut app, m::GAME_TYPE_SAVE, json!({"lens": "rules", "package": "rules-example"}));
     assert_eq!(saved["lens"], "rules");
+    assert!(saved["path"].as_str().unwrap().ends_with("invented.rules"), "{saved}");
+    assert_eq!(app.doc_title(crate::app::Doc::Rules), "Invented");
     assert!(std::fs::read_to_string(saved["path"].as_str().unwrap()).unwrap().contains("preset \"Short\""));
 
     let list = call(&mut api, &mut app, m::GAME_CONTENT_LIST, json!({}));

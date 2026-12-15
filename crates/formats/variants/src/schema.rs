@@ -260,8 +260,9 @@ pub trait Source {
 }
 
 impl Schema {
-    /// The symbolic model: every setting the record stores, grouped as
-    /// "Game" (settings for every type) and one page per game type.
+    /// The symbolic model: every setting the record stores, the ones every
+    /// type has in our sections ([`fallback_section`]: match, player, team,
+    /// vehicles, weapons) and one page per game type.
     pub fn fallback() -> Self {
         let mut settings = BTreeMap::new();
         for id in record::all_settings() {
@@ -278,15 +279,18 @@ impl Schema {
                 },
             );
         }
-        let mut pages = vec![Page {
-            id: 9,
-            title: "Game".into(),
-            settings: settings
-                .keys()
-                .copied()
-                .filter(|s| record::fallback_owner(*s).is_none())
-                .collect(),
-        }];
+        let mut pages: Vec<Page> = FALLBACK_SECTIONS
+            .iter()
+            .map(|&(id, title)| Page {
+                id,
+                title: title.into(),
+                settings: settings
+                    .keys()
+                    .copied()
+                    .filter(|s| record::fallback_owner(*s).is_none() && fallback_section(*s) == id)
+                    .collect(),
+            })
+            .collect();
         for ty in GameType::ALL {
             pages.push(Page {
                 id: 12 + ty.engine() as u32,
@@ -569,6 +573,32 @@ impl Schema {
     }
 }
 
+/// The built-in model's sections of the settings every game type has, in
+/// order: `(page id, title)`. Ours, not the disc's: with no disc the
+/// record's settings are grouped by what they are about. Match options
+/// take id 10 and team options 31, ids no disc page uses for every type
+/// ([`Schema::pages_for`] shows them for every type).
+pub const FALLBACK_SECTIONS: [(u32, &str); 5] = [
+    (10, "Match options"),
+    (9, "Player options"),
+    (31, "Team options"),
+    (11, "Vehicle options"),
+    (12, "Weapon options"),
+];
+
+/// The built-in model's section ([`FALLBACK_SECTIONS`]) of a setting every
+/// game type has: match options for the score, time, rounds, players and
+/// the settings no source names yet.
+pub fn fallback_section(s: SettingId) -> u32 {
+    match s.0 {
+        16..=21 | 25 | 26 | 104 | 105 => 9,
+        24 | 91 | 93 => 31,
+        75..=82 => 11,
+        83..=89 | 94 => 12,
+        _ => 10,
+    }
+}
+
 /// Our title for a page id (the tag has none; see [`Schema::pages_for`]).
 pub fn page_title(id: u32) -> String {
     match id {
@@ -831,5 +861,31 @@ mod script_tests {
         assert!(v.bytes()[record::TYPE_AREA].iter().all(|&b| b == 0));
         assert_eq!(schema.pages_for(v.game_type()), schema.pages[..1]);
         assert!(schema.validate(&v).is_empty());
+    }
+
+    /// With no disc, the settings every type has are in our sections, each
+    /// once, and a type's own are on its page after them.
+    #[test]
+    fn the_built_in_model_puts_each_setting_in_one_section() {
+        let s = Schema::fallback();
+        let pages = s.pages_for(GameType::Slayer);
+        let titles: Vec<&str> = pages.iter().map(|p| p.title.as_str()).collect();
+        assert_eq!(titles[..5], ["Match options", "Player options", "Team options", "Vehicle options", "Weapon options"]);
+        let mut seen = std::collections::BTreeSet::new();
+        for page in &s.pages {
+            for id in &page.settings {
+                assert!(seen.insert(*id), "setting {} is on two pages", id.0);
+            }
+        }
+        // 103 is stored but on no page ([`record::fallback_owner`]).
+        let paged = s.settings.keys().filter(|id| !matches!(record::fallback_owner(**id), Some(GameType::Other(_)))).count();
+        assert_eq!(seen.len(), paged);
+        let on = |id: u32| s.pages.iter().find(|p| p.settings.contains(&SettingId(id))).map(|p| p.title.as_str());
+        assert_eq!(on(10), Some("Match options"));
+        assert_eq!(on(19), Some("Player options"));
+        assert_eq!(on(24), Some("Team options"));
+        assert_eq!(on(76), Some("Vehicle options"));
+        assert_eq!(on(89), Some("Weapon options"));
+        assert_eq!(on(96), Some("Juggernaut options"));
     }
 }

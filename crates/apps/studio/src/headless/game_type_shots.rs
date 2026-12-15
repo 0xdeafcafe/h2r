@@ -1,8 +1,9 @@
-//! Game content and the game type page's Presets lens
-//! (docs/apps/studio/game-setup.md), drawn headless over the repo's
-//! built-in scripts and a temporary data root whose package holds game
-//! types of its own: one with presets, one under a long name, one that
-//! does not build. One PNG each in `<temp>/studio-game-type-shots/`, at
+//! Game content and the game type page (its head on each lens, the
+//! Presets lens's form and a menu of it open; docs/apps/studio/game-setup.md),
+//! drawn headless over the repo's built-in scripts and a temporary data
+//! root whose package holds game types of its own: one with presets, one
+//! under a long name, one that does not build. One PNG each in
+//! `<temp>/studio-game-type-shots/`, at
 //! 1440 x 900 and 900 x 700, each checked with the gate's geometry, text
 //! and control checks scoped to the page's window.
 use serde_json::json;
@@ -44,7 +45,7 @@ fn with_package(root: &std::path::Path) -> App {
     save(
         &mut api,
         &mut app,
-        "rules \"Team Rush\" 1\ntype slayer\nuses slayer\nabout \"Teams race to the score.\"\n\npreset \"Rush\" {\n    about \"First to twenty.\"\n    score_limit = 20\n}\n\npreset \"Long rush\" {\n    score_limit = 50\n    starting_weapon = magnum\n}\n\npreset \"Practice\" {\n}\n",
+        "rules \"Team Rush\" 1\ntype slayer\nuses slayer\nabout \"Teams race to the score.\"\n\npreset \"Rush\" {\n    about \"First to twenty.\"\n    score_limit = 20\n}\n\npreset \"Long rush\" {\n    score_limit = 50\n    starting_weapon = magnum\n    shields = overshields\n    motion_sensor = false\n    light_vehicle = ghost\n}\n\npreset \"Practice\" {\n}\n",
     );
     save(&mut api, &mut app, &format!("rules \"{LONG}\" 1\ntype slayer\nuses slayer\n"));
     let broken = save(&mut api, &mut app, "rules \"Broken rush\" 1\ntype slayer\nuses slayer\n");
@@ -121,6 +122,30 @@ fn game_content_and_the_presets_lens_draw_on_real_data() {
         app.game_content_open(&id, crate::app::game_setup::game_content::RowAction::Open, Some(Lens::Presets), true).unwrap();
         app.preset_apply(PresetEdit::Select("Long rush".into())).unwrap();
         written.push(shot(&mut h, &mut app, "presets", "rules-script", None));
+        // The starting weapon's menu, open: the names the script writes.
+        // The form scrolls down to it first.
+        h.frames(&mut app, 2).unwrap();
+        let form = h.scene.items.iter().find(|i| i.window.contains("##presets-form")).expect("the form is drawn").rect;
+        h.mouse([(form[0] + form[2]) * 0.5, (form[1] + form[3]) * 0.5], false);
+        h.step(&mut app, &Step::Wheel(-30.0)).unwrap();
+        let weapon = item_at(&h, "preset-set-89").expect("the starting weapon is drawn");
+        let at = [(weapon[0] + weapon[2]) * 0.5, (weapon[1] + weapon[3]) * 0.5];
+        h.mouse(at, true);
+        h.frames(&mut app, 1).unwrap();
+        h.mouse(at, false);
+        h.frames(&mut app, 2).unwrap();
+        written.push(shot(&mut h, &mut app, "presets-menu", "rules-script", None));
+        h.mouse([-1.0e4, -1.0e4], true);
+        h.frames(&mut app, 1).unwrap();
+        h.mouse([(form[0] + form[2]) * 0.5, (form[1] + form[3]) * 0.5], false);
+        h.step(&mut app, &Step::Wheel(30.0)).unwrap();
+        h.mouse([-1.0e4, -1.0e4], false);
+        // The same game type on its Rules and Map setup lenses: one head.
+        app.game_type_lens(Lens::Rules);
+        written.push(shot(&mut h, &mut app, "rules-head", "rules-script", None));
+        app.game_type_lens(Lens::MapSetup);
+        written.push(shot(&mut h, &mut app, "map-setup-head", "rules-script", None));
+        app.game_type_lens(Lens::Presets);
         // A preset name at the 31-character cap in the list and the head.
         app.preset_apply(PresetEdit::Rename("Twenty-minute rush, magnum only".into())).unwrap();
         written.push(shot(&mut h, &mut app, "presets-long-name", "rules-script", None));

@@ -1389,8 +1389,8 @@ pub fn map_setup_lens(ui: &Ui, app: &mut App, st: &mut GameSetupUi, actions: &mu
         states::empty(
             ui,
             &format!(
-                "{} has no map setup of its own: only Firefight and Siege place their marks on a map. Other game types play on the map's own spawns and objectives, which Forge edits.",
-                info.title
+                "{} has no map setup of its own: only Firefight and Siege place marks on a map. Other game types use the map's own spawns, set in Forge.",
+                app.rules.display_name()
             ),
         );
         return;

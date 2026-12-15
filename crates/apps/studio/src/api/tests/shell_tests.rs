@@ -1004,6 +1004,8 @@ fn shell_tabs_describes_the_frame_and_world_never_closes() {
 fn shell_open_page_opens_each_page_once_and_close_gives_the_front_back() {
     let t = Temp::new("shell-pages");
     let mut app = app(&t);
+    // Playlists are a Live admin's.
+    app.live_account = crate::app::live_account::tests::admin();
     let mut api = Api::new();
     call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "world"}));
     let pages = [

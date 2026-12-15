@@ -654,6 +654,23 @@ impl App {
     }
 }
 
+/// The rules table's row ([`rules::settings::TABLE`]) that stores record
+/// setting `id` on the game type with engine index `carrier`: its kind
+/// and named values, what the form shows with no disc.
+pub fn table_row(id: SettingId, carrier: u8) -> Option<&'static rules::settings::Row> {
+    rules::settings::TABLE.iter().find(|r| r.setting(carrier) == Some(id.0))
+}
+
+/// The record settings preset `p` sets on `carrier`, by number: its table
+/// rows' and its raw ones.
+pub fn preset_setting_ids(p: &rules::preset::Preset, carrier: u8) -> std::collections::BTreeSet<u32> {
+    p.settings
+        .iter()
+        .filter_map(|s| rules::settings::row_at(s.index)?.setting(carrier))
+        .chain(p.raw.iter().map(|r| r.setting))
+        .collect()
+}
+
 /// The values setting `id`'s field in the record holds, `(low, high)`:
 /// `None` for a setting the record does not store or any whole number.
 pub fn setting_bounds(id: SettingId) -> Option<(i32, i32)> {

@@ -972,19 +972,13 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         n if n.starts_with("codex.") || n.starts_with("asset.new") => new_asset_tests::setup(api, app, t, n),
         n if n.starts_with("ai.") => ai_tests::setup(app, t),
         m::DOC_CLOSE | m::PLAYLIST_LIST | m::PLAYLIST_GET | m::PLAYLIST_SET | m::PLAYLIST_ENTRY => {
-            c(
-                m::DOC_OPEN,
-                json!({"playlists": t.path("multiplayer_hopper.dat").display().to_string()}),
-            );
             // Playlists are a Live admin's tool.
             app.live_account = crate::app::live_account::tests::admin();
+            call(api, app, m::DOC_OPEN, json!({"playlists": t.path("multiplayer_hopper.dat").display().to_string()}));
         }
         m::PLAYLIST_ENTRY_VARIANT => {
-            c(
-                m::DOC_OPEN,
-                json!({"playlists": t.path("multiplayer_hopper.dat").display().to_string()}),
-            );
             app.live_account = crate::app::live_account::tests::admin();
+            call(api, app, m::DOC_OPEN, json!({"playlists": t.path("multiplayer_hopper.dat").display().to_string()}));
             // The entry takes the script open in the editor.
             app.rules.open_starter("slayer").unwrap();
         }
@@ -3986,8 +3980,8 @@ fn undo_and_redo_through_the_api_for_each_document() {
     assert_eq!(flag_position(&app), [4.0, 5.0, 6.0]);
 
     let hop = t.path("multiplayer_hopper.dat").display().to_string();
-    call(&mut api, &mut app, m::DOC_OPEN, json!({"playlists": hop}));
     app.live_account = crate::app::live_account::tests::admin();
+    call(&mut api, &mut app, m::DOC_OPEN, json!({"playlists": hop}));
     call(
         &mut api,
         &mut app,

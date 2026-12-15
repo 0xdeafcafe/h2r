@@ -199,7 +199,7 @@ Options:
 | `--folder <dir>` | Open a folder of `.map` files. |
 | `--halo1 <file.iso or dir>` | A Halo 1 disc image or folder of Halo 1 maps, to look at (section 4). Without it, the editor uses `H1_ISO`, then `H1_MAP_DIR`, then `disc/halo1.iso`. |
 | `--mappack <file.iso or dir>` | The Halo 2 Multiplayer Map Pack disc, to add its nine maps. Without it, the editor uses `H2_MAPPACK_ISO`, then a `mappack.iso` next to the Halo 2 disc, then `disc/mappack.iso`. |
-| `--hopper <file>` | Open this `multiplayer_hopper.dat` in the Playlists tool at startup. |
+| `--hopper <file>` | Open this `multiplayer_hopper.dat` in the Playlists tool at startup; signed in as a Live admin only, else it prints why and opens nothing. |
 | `--data <dir>` | The game's data folder: where saved variants and map packages go. It defaults to the same folder `h2 play` uses (`~/Library/Application Support/h2recomp/data`). |
 
 If you start the game with `h2 play --data <dir>`, give the editor the

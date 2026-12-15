@@ -103,9 +103,9 @@ impl App {
         if !self.rules.opened {
             return Err(Refusal::Refused("no script is open".into()));
         }
-        let name = super::rules_edit::script_file_name(&self.rules.title);
+        let name = super::rules_edit::script_file_name(&self.rules.save_name());
         let name = if name.contains("..") || name.contains(':') {
-            format!("{}.rules", super::edit_target::slug_of(&self.rules.title))
+            format!("{}.rules", super::edit_target::slug_of(&self.rules.save_name()))
         } else {
             name
         };
