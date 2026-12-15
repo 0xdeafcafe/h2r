@@ -35,7 +35,7 @@ and the next one converts only the rest:
 
 After its last commit each store import removes the tag versions it
 superseded and the temporary files of stopped writes
-([asset-store.md](../../games/h1/asset-store.md), "Superseded versions").
+([asset-store.md](../../games/h1/asset-store.md), "Stale variants").
 
 ## Command
 

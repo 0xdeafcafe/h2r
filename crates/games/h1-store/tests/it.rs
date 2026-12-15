@@ -1297,7 +1297,7 @@ fn a_new_converter_is_recorded_as_the_sources_are_forgotten() {
 /// the main file, the newest line's variant and a variant a level entry
 /// still names stay. A variant no line names (a run stopped before its
 /// commit) and a stopped write's temporary file go. A file younger than the
-/// grace stays (docs/games/h1/asset-store.md, "Superseded versions").
+/// grace stays (docs/games/h1/asset-store.md, "Stale variants").
 #[test]
 fn the_sweep_removes_what_a_reconversion_superseded() {
     use std::time::Duration;

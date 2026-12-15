@@ -396,7 +396,7 @@ h2 import halo3 [iso] [--map NAME]... [--data DIR] [--h3x DIR]... [--no-h3x] [--
 | error lifetime | A converter change or `--force` drops unversioned and older errors, including those on maps outside the request, and any refusals left without a cause. A level retains its errors until its next conversion. A shared character export replaces its own diagnostics on refresh. Writing or reusing the same tag key from a different source cannot clear either report. |
 | left out | `import.log` and `--verbose` name each omitted bitmap and explain [empty resource rows and arrays](bitmaps.md#empty-resource-rows) |
 | rerun | A map whose SHA-256 is in `halo3/sources.txt` under the current converter (`halo3/converter`, `h3.<n>`) is skipped; `--force` converts again and every unchanged key is reused. A run under a new converter empties `sources.txt` and records the version as it starts (`Store::forget_sources`), so a run stopped part way keeps the maps whose receipts it wrote |
-| superseded versions | after the store's last commit, the variants no level and no current index line names and the temporary files of stopped writes go ([asset-store.md](../h1/asset-store.md), "Superseded versions") |
+| stale variants | after the store's last commit, the variants no level and no current index line names and the temporary files of stopped writes go ([asset-store.md](../h1/asset-store.md), "Stale variants") |
 | output | Progress per map, unresolved errors and total time. See [Console and log](#console-and-log). |
 
 ### Strings

@@ -889,7 +889,7 @@ pub fn import_discs(
     store.commit().map_err(|e| anyhow!("{e}"))?;
     timings.add("store commit", committing.elapsed());
     // What this run superseded, now that the index no longer names it
-    // (docs/games/h1/asset-store.md, "Superseded versions").
+    // (docs/games/h1/asset-store.md, "Stale variants").
     match store.sweep(h1_store::SWEEP_GRACE) {
         Ok(swept) if !swept.is_empty() => say(format!("store: {}", swept.line())),
         Ok(_) => {}

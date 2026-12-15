@@ -202,7 +202,7 @@ A projectile is drawn three ways:
   gravity and drag, and ends at the first hit of the level
   (`Session::surface_hit`'s ray against the BSP). It is our integrator,
   not the engine's projectile step, which also homes and bounces
-  (`PROJECTILE_STEP`, `crates/engine/engine/src/sim_objects/projectile_step.rs`).
+  (`PROJECTILE_STEP`, `crates/engine/sim-objects/src/projectile_step.rs`).
   The editor shows the arc's error against the trail once the projectile
   has flown it, so a wrong arc is visible as wrong.
 - **The impact**: the `events` layer's projectile-ended record, as a mark

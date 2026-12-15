@@ -1,4 +1,4 @@
-//! The campaign squad arrays' reservation (docs/games/h1-runtime/ai-control.md, "Squad array").
+//! The campaign squad arrays' reservation (docs/games/h1-runtime/ai-control.md, "Roster and storage").
 //!
 //! The arrays are the engine's AI pools (`engine::ai_pools`): this feature asks them for
 //! [`squads::LIMIT`] squad rows and an actor-state row behind the group array for each actor
