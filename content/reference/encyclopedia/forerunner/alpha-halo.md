@@ -26,6 +26,7 @@ sources:
   - {title: "Halo: Combat Evolved storyboards, X40 (archive of all 29 sheets)", author: "Halopedia", date: "", url: "https://www.halopedia.org/Halo:_Combat_Evolved_storyboards#X40"}
   - {title: "Halo CE storyboards (artist's portfolio)", author: "Lee R. Wilson", date: "", url: "https://dangerousonion.artstation.com/projects/OodZmJ"}
   - {title: "Digsite Deep Dive", author: "Halo Waypoint", date: "", url: "https://www.halowaypoint.com/news/digsite-deep-dive"}
+  - {title: "Halo: Combat Evolved (PC), multiplayer map Danger Canyon", author: "Bungie, Gearbox Software", date: "2003", url: ""}
 ---
 
 # Alpha Halo (Installation 04)
@@ -86,6 +87,21 @@ The sheets are pencil, in daylight. They show no lamp on the tower, no colour an
 2. **Most of it is below.** Each mission that enters a structure goes down. The mass in the valley is the top of something larger (M 94).
 3. **It is dark until it acts.** A light means a machine has woken. In this game that is a beam, a generator or the ring itself, and each one is bad news.
 4. **The land is pleasant.** Grass, water and a blue sky sit beside a closed dark mass. The contrast does the work. A grim landscape would spend it.
+
+## The beam tower is not symmetrical
+
+The first beam tower in the level "Halo" stands in the opening valley.
+
+| Seen | What it does |
+|---|---|
+| Two flat blades side by side with a clear gap | Sky shows through from top to collar, and the gap still reads from far across the valley |
+| One blade has a diagonal slot. The other is plain | The pair cannot be mirrored |
+| The two tops are cut at different heights | The outline differs from each side |
+| Face on it is about four times as wide as it is thick | Edge on it is one thin shaft, so it changes as the visitor walks round |
+| Lights are about a hundredth of the built surface | The one that matters is a short slit between the blades, seen from below |
+| It is pale against a dusk sky | It is found by silhouette and value |
+
+The retail tower is pale. Incursion's dark stone-metal for this ring is a project choice. Keep the contrast with the sky whichever way the value goes. The shelf in Halo PC's Danger Canyon uses the same family of metal on a cliff. See [[forerunner-architecture]] for the shared form and [[valley-landmarks]] for the two-way read.
 
 ## Compare the three places
 

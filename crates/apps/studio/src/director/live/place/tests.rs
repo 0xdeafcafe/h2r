@@ -89,6 +89,7 @@ fn revising_a_destination_keeps_the_port_but_changes_both_approaches_and_the_lan
         scale: Scale::Wide,
         exit: Exit::Pass,
         shape: None,
+        section: None,
     };
     let replacement = build(1, &choice).unwrap();
     shared_port(&origin, &initial);
@@ -259,6 +260,19 @@ fn native_corridor_crosses_a_patch_and_returns_above_a_separate_floor() {
         let (start, deck, below) = (point("start"), point("deck"), point("below"));
         assert!(start[0] < p.deck[0] - 52.);
         assert_eq!(deck[..2], below[..2]);
+        let (crew, defender) = (point("crew"), point("defender"));
+        assert_eq!(crew[..2], [p.deck[0] - 21., p.deck[1]]);
+        assert!((crew[2] - 6.625).abs() < 0.002);
+        assert_eq!(defender, [p.deck[0] - 10., p.deck[1], DECK]);
+        let blocked = |posts| {
+            p.instances
+                .iter()
+                .flat_map(|i| &i.hulls)
+                .any(|h| pathfind::incursion::obscures_posts(&h.planes, posts))
+        };
+        assert!(blocked([start, deck]));
+        assert!(!blocked([crew, defender]));
+        assert!(!blocked([defender, crew]));
         assert!(deck[2] >= DECK && deck[2] < DECK + 0.12);
         assert!((below[2] - (BED + 0.03)).abs() < 0.002);
     }
@@ -298,6 +312,7 @@ fn legacy_design_wire_format_and_shape_domain() {
     let legacy = json!({"kind":"freight","side":"north","approach":"split","scale":"compact","exit":"tunnel"});
     let design: Design = serde_json::from_value(legacy.clone()).unwrap();
     assert_eq!(design.shape, None);
+    assert_eq!(design.section, None);
     assert_eq!(json!(design), legacy);
     for shape in [
         json!([0, 0, 0, 0, 0, 0, 0]),
@@ -305,6 +320,50 @@ fn legacy_design_wire_format_and_shape_domain() {
         json!([0, 0, 0, 0, 0, 0, 0, 256]),
     ] {
         assert!(serde_json::from_value::<Design>(json!({"shape":shape})).is_err());
+    }
+}
+
+#[test]
+fn tunnel_section_requires_three_bytes_and_a_shaped_nonterminal_tunnel() {
+    let design = Design {
+        shape: Some([128; 8]),
+        section: Some([0, 128, 255]),
+        ..Design::default()
+    };
+    let wire = json!(design);
+    assert_eq!(wire["section"], json!([0, 128, 255]));
+    assert_eq!(
+        serde_json::from_value::<Design>(wire.clone()).unwrap(),
+        design
+    );
+    for section in [
+        json!([0, 1]),
+        json!([0, 1, 2, 3]),
+        json!([-1, 1, 2]),
+        json!([0, 1, 256]),
+    ] {
+        let mut bad = wire.clone();
+        bad["section"] = section;
+        assert!(serde_json::from_value::<Design>(bad).is_err());
+    }
+    for (index, bad) in [
+        (
+            1,
+            Design {
+                shape: None,
+                ..design
+            },
+        ),
+        (
+            1,
+            Design {
+                exit: Exit::Pass,
+                ..design
+            },
+        ),
+        (MAX_INDEX, design),
+    ] {
+        assert!(build(index, &bad).unwrap_err().contains("section requires"));
     }
 }
 

@@ -107,6 +107,49 @@ fn ledge(
     Ok(loft(at, [toe, shoulder, crest], mat))
 }
 
+// Shore. Studio reference.brief (articles only, no approved cards):
+// fa28600575a19f7908b07d0fd20d34785f1f7c20e8eb029efd6fc08009c440f7
+// forerunner-terrain, valley-landmarks
+// 401960e4a47290f06ab65e4cb7e35a3df834a0670df2ebfeaa778d2949e83ff2
+// forerunner-architecture, forerunner-scale
+//
+// The same joint direction runs through the headland and its broken
+// shelves. Keep a broad sloping top, with a steep scarp below the worn
+// edge. Eleven draws, as for both shard and ledge.
+fn shore_bed(
+    rng: &mut Stream,
+    ground: &Ground,
+    at: [f32; 3],
+    span: f32,
+    rise: f32,
+    mat: &str,
+) -> Result<site::Hull, String> {
+    let side = at[1].signum();
+    let strike = side * rng.range(0.08, 0.19);
+    let depth = rng.range(0.32, 0.44);
+    let dip = rng.range(-0.2, 0.08);
+    let lip = rng.range(0.61, 0.84);
+    let points: [_; 6] =
+        std::array::from_fn(|i| ((i as f32 + 0.24 + rng.signed() * 0.15) * (TAU / 6.)).sin_cos());
+    let crown = rng.range(0.61, 0.83);
+    // Contract towards an interior point on the high side. Applying the
+    // dip to all three sections keeps the joint faces planar after burial.
+    let ring = |r: f32, h: f32| {
+        points.map(|(v, u)| {
+            let x = r * u - (1. - r) * 0.34;
+            let y = r * v + (1. - r) * side * 0.42;
+            [
+                span * x,
+                span * (depth * y + strike * x),
+                rise * (h + dip * x + side * 0.19 * y),
+            ]
+        })
+    };
+    let mut toe = ring(1., -0.22);
+    bury_toe(ground, at, &mut toe)?;
+    Ok(loft(at, [toe, ring(0.94, lip), ring(crown, 1.)], mat))
+}
+
 // Matching convex rings, wound outwards at the last section.
 fn loft<const N: usize, const M: usize>(
     at: [f32; 3],
@@ -305,7 +348,9 @@ impl Layout {
             }
         }
 
+        let shore = self.index != 0 && self.design.kind == Kind::Shore;
         let mut parts = Vec::new();
+        let mut strand = 0..0;
         if self.index == 0 {
             // Leave the crest open on the lookout side. The lower wash
             // runs between successive tongues of rock and the centre fin.
@@ -347,15 +392,20 @@ impl Layout {
             // The loose line at the water's edge follows the strand.
             let far = match self.design.kind {
                 Kind::Freight => &[(63., 58., 4.3), (100., 54., 5.5), (131., 58., 4.)][..],
+                // Two interlocking runs taper into the inlet. Leave a
+                // detached reef and a long bare reach opposite the pier.
                 Kind::Shore => &[
-                    (61., 54., 3.3),
-                    (85., 57., 2.),
-                    (98., 54., 3.7),
-                    (131., 56., 2.6),
-                    (146., 55., 5.),
+                    (61., 55., 10.),
+                    (72., 52., 7.),
+                    (93., 55., 5.2),
+                    (141., 54., 8.5),
+                    (153., 56., 11.),
                 ][..],
                 Kind::Landing => &[(72., 55., 5.2), (118., 55., 5.7)][..],
             };
+            if shore {
+                strand = parts.len()..parts.len() + far.len();
+            }
             for &(u, v, size) in far {
                 parts.push((u, -s * v, size));
             }
@@ -389,13 +439,29 @@ impl Layout {
             // surface, including where a cluster straddles two shelves.
             let mut hulls = Vec::new();
             let drift = rng.range(-0.12, 0.12);
-            for (dx, dy, width, height, mat) in [
-                (0., 0., 0.48, 1., &sandstone),
-                (0.37, -0.2 + drift, 0.32, 0.67, &earth),
-                (0.07 + drift, -0.48, 0.19, 0.19, &earth),
-            ] {
+            let beach = strand.contains(&i);
+            let fragments = if beach {
+                // A joint along the waterline, its broken step and a thin
+                // fan of warmer sediment feathering into the beach.
+                [
+                    (0., 0., 0.91, 0.55, &sandstone),
+                    (0.54, -0.19 + drift, 0.66, 0.33, &sandstone),
+                    (-0.12 + drift, -0.49, 0.82, 0.085, &earth),
+                ]
+            } else {
+                [
+                    (0., 0., 0.48, 1., &sandstone),
+                    (0.37, -0.2 + drift, 0.32, 0.67, &earth),
+                    (0.07 + drift, -0.48, 0.19, 0.19, &earth),
+                ]
+            };
+            for (dx, dy, width, height, mat) in fragments {
                 let at = anchor(u + size * dx, y + y.signum() * size * dy)?;
-                hulls.push(loft(at, shard(&mut rng, width * size, height * rise), mat));
+                hulls.push(if beach {
+                    shore_bed(&mut rng, &ground, at, width * size, height * rise, mat)?
+                } else {
+                    loft(at, shard(&mut rng, width * size, height * rise), mat)
+                });
             }
             kit.items.push(site::Instance {
                 id: format!("{}.stone:{i}", kit.prefix),
@@ -414,18 +480,34 @@ impl Layout {
             (end - 58., -54., 18., 11.),
             (end - 40., -65., 16., 24.),
         ];
-        for (i, &(u, v, span, rise)) in self.walls().iter().chain(&cheeks).enumerate() {
+        let walls = self.walls();
+        for (i, &(u, v, span, rise)) in walls.iter().chain(&cheeks).enumerate() {
             let y = self.side() * v;
             let s = y.signum();
             let mat = if v.abs() >= 65. { &grey } else { &sandstone };
             let main = anchor(u, y)?;
             let foot = anchor(u - span * 0.19, y - s * span * 0.32)?;
             let back = anchor(u + span * 0.53, y + s * span * 0.24)?;
-            let rib = ledge(&mut rng, &ground, main, span, rise, mat)?;
-            let spur = ledge(&mut rng, &ground, foot, span * 0.83, rise * 0.48, mat)?;
-            let mut stone = shard(&mut rng, span * 0.56, rise * 1.21);
-            bury_toe(&ground, back, &mut stone[0])?;
-            let hulls = vec![rib, spur, loft(back, stone, mat)];
+            let hulls = if shore && v < 0. && i < walls.len() {
+                vec![
+                    shore_bed(&mut rng, &ground, main, span, rise * 0.68, &sandstone)?,
+                    shore_bed(
+                        &mut rng,
+                        &ground,
+                        foot,
+                        span * 0.83,
+                        rise * 0.23,
+                        &sandstone,
+                    )?,
+                    shore_bed(&mut rng, &ground, back, span * 0.59, rise, mat)?,
+                ]
+            } else {
+                let rib = ledge(&mut rng, &ground, main, span, rise, mat)?;
+                let spur = ledge(&mut rng, &ground, foot, span * 0.83, rise * 0.48, mat)?;
+                let mut stone = shard(&mut rng, span * 0.56, rise * 1.21);
+                bury_toe(&ground, back, &mut stone[0])?;
+                vec![rib, spur, loft(back, stone, mat)]
+            };
             kit.items.push(site::Instance {
                 id: format!("{}.wall:{i}", kit.prefix),
                 hulls,
@@ -508,6 +590,8 @@ fn fractured_faces_match_their_collision_even_in_the_last_slot() {
         let ribs = [
             ledge(&mut rng, &ground, [1220., 62., 35.], 20., 6., "stone").unwrap(),
             ledge(&mut rng, &ground, [1220., -70., 42.], 12., 31., "stone").unwrap(),
+            shore_bed(&mut rng, &ground, [1220., 62., 35.], 16., 22., "stone").unwrap(),
+            shore_bed(&mut rng, &ground, [1220., -70., 42.], 5., 0.19, "stone").unwrap(),
         ];
         for rib in &ribs {
             for &[x, y, z] in &rib.faces[0].ring {
@@ -530,6 +614,50 @@ fn fractured_faces_match_their_collision_even_in_the_last_slot() {
                         .flat_map(|f| &f.ring)
                         .all(|p| distance(p) < 0.002)
                 );
+            }
+        }
+    }
+}
+
+#[test]
+fn shore_shelves_leave_bare_strand_across_the_pier() {
+    use crate::director::live::place::{Approach, Design, Scale, Side};
+    for (index, side, scale, approach) in [
+        (1, Side::North, Scale::Wide, Approach::Split),
+        (MAX_INDEX, Side::South, Scale::Compact, Approach::Switchback),
+    ] {
+        let layout = Layout::destination(
+            index,
+            Design {
+                kind: Kind::Shore,
+                side,
+                scale,
+                approach,
+                ..Design::default()
+            },
+        );
+        // solve also checks both drives, the walk and the native corridor.
+        let place = layout.solve().unwrap();
+        let rocks: Vec<_> = place
+            .instances
+            .iter()
+            .filter(|item| item.id.contains(".stone:") || item.id.contains(".wall:"))
+            .collect();
+        assert_eq!(rocks.len(), if index == MAX_INDEX { 36 } else { 34 });
+        assert!(rocks.iter().all(|item| item.hulls.len() == 3));
+        for i in 4..=8 {
+            let id = format!("live.{index}.stone:{i}");
+            let shelf = rocks.iter().find(|item| item.id == id).unwrap();
+            let crest = &shelf.hulls[0].faces[1].ring;
+            let west = crest.iter().map(|p| p[0]).fold(f32::INFINITY, f32::min);
+            let east = crest.iter().map(|p| p[0]).fold(f32::NEG_INFINITY, f32::max);
+            assert!(east - west > 4., "pinched crest on {id}");
+            for h in &shelf.hulls {
+                for &[x, y, _] in &h.faces[0].ring {
+                    let u = x - layout.x;
+                    assert!(-layout.side() * y > 42.);
+                    assert!(if i <= 6 { u < 101. } else { u > 131. });
+                }
             }
         }
     }

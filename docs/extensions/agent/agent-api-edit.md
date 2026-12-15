@@ -598,7 +598,7 @@ unclassified remote peers and requests during loading are refused.
 
 | Params | Meaning |
 |---|---|
-| `{epoch, patches?, instances?, remove_patches?, remove_instances?}` | Inline region |
+| `{epoch, patches?, instances?, remove_patches?, remove_instances?, walk?}` | Inline region |
 | `{epoch, stage}` | Staged region on the same connection |
 
 Each omitted array is empty. The two removal arrays take IDs. Missing IDs
@@ -609,12 +609,17 @@ Each patch array and the resulting set may hold up to 256 entries.
 The limit for instances is 1,024. Duplicate replacement IDs, two patches in one cell, a cell
 held by an unrelated patch or any invalid entry leave both sets unchanged.
 
-For a region over the 1 MiB request limit, send the four arrays together
+For a region over the 1 MiB request limit, send the arrays and optional `walk` together
 as a UTF-8 JSON object without `epoch`. Split the bytes into 512 KiB
 chunks, base64 each chunk and append them with [`edit.stage.put`](#raw-edits).
 Pass the returned stage ID alongside `epoch`. A successful call consumes
 the stage, publishes collision for both sets and queues a wake around the
 old and new solids that changed.
+
+For [native encounters](agent-api-sim.md#incursion-encounters), supply
+`walk: {index, y}` to bind the [front ramp](../../engine/sim-ai/actors-on-live-ground.md#binding-a-published-flight).
+The result includes `commit` and, on a new binding, a `walk` receipt with
+measured `crew` and `defender` posts.
 
 The result gives counts in `patches`, `instances`, `removed_patches`,
 `removed_instances`, `live_patches` and `live_instances`. The implementation
