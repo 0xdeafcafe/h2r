@@ -200,6 +200,7 @@ reason.
 | `Failed` | A band above what still shows: red rail and glyph on the soft red fill, the cause and an action |
 | `Offline`, `Stale` | The same band in amber |
 | `ReadOnly` | The same band in blue |
+| Notice | `controls::notice`: the same blue band under a glyph of its own, for something to know rather than something wrong (Get Started's safe start, recovered text, the install) |
 
 A band's action sits at its right while its text keeps 180 pt, else under
 the text.
@@ -508,6 +509,23 @@ every `menu`, `drop_menu` and `status_menu` drawn meanwhile is a member.
 
 Menus outside a bar (inspector values, a panel's own dropdowns) are not
 members and keep click to open.
+
+## Get Started
+
+Home is the one page drawn to be looked at before it is worked in
+(`theme/welcome.rs`, [home.md](home.md#get-started)). It keeps the frame's
+surfaces and type and adds a picture, a poster and a tile; it never shows
+a lone glyph in place of a picture.
+
+| Part | Rule | Tokens |
+|---|---|---|
+| Column | The work area less 24 pt each side, at most 1160 pt, centred; 28 pt between blocks | `HOME_MARGIN`, `HOME_MAX_W`, `HOME_GAP` |
+| Hero | Square, full width. The level's picture full bleed (`welcome::cover`) under a scrim dark at the words' side, framed again at the right from 720 pt; else its poster. A 3 pt rail and the eyebrow in the poster's ink, the name in SemiBold 34, at most two lines each of name and description, the words at most 560 pt wide. One primary action | `HERO_*` |
+| Card | A raised card with a 16:9 picture on top (at rest a step darker, whole under the pointer), its name in Medium and its line in caption. A caption pill on the picture says when; the open level has the accent border | `CARD_*` |
+| Poster | Lit top to deep foot of its tone, a sheen at the top left, a ring's arc, the kind's glyph at 26 % and the name in SemiBold 20 with a shadow. White on both its tones keeps 4.5:1 (the module's test holds it) | `POSTER_*`, `POSTER_NAME_SIZE` |
+| Tile | A raised card: a 34 pt badge of its accent at 16 % with the icon at 18 pt, the title in Medium, a chevron, what it opens in caption under them, and a wash of the accent at its top left. All tiles of a grid share the tallest's height; the rows are as even as they fall (`welcome::balanced`) | `TILE_*`, `RIBBON_INKS` |
+| Heading | Tracked faint capitals in caption, then a hairline to the column's edge | `TRACKING` |
+| Notice | `controls::notice` above the hero, never amber body text | `INFO`, `INFO_SOFT` |
 
 ## Control states
 

@@ -3371,6 +3371,10 @@ pub(crate) fn map_card(ui: &Ui, label: &str, card: &MapCardLook<'_>) -> bool {
     clicked
 }
 
+// ---- Get Started (docs/apps/studio/design-standards.md, "Get Started") ----
+
+pub mod welcome;
+
 /// An icon tile of a tile menu (`ui::controls::rich_tiles`): its size.
 pub(crate) const MENU_TILE_W: f32 = 104.0;
 /// Section accents in the app bar. Selection and error colours keep their own roles.
