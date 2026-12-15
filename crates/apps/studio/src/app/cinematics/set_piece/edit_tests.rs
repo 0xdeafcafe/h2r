@@ -85,3 +85,16 @@ fn a_place_after_an_untimed_wait_is_refused() {
     let e = insert_at(src, &p, 10, "(object_create a)").unwrap_err();
     assert!(e.contains("untimed wait"), "{e}");
 }
+
+/// A counted sleep on the camera has no number to split: a place inside
+/// it is refused, one after it lands at its real tick.
+#[test]
+fn a_place_inside_a_sleep_on_the_camera_is_refused() {
+    let p = super::super::tests::scene();
+    let src = super::super::tests::SCENE;
+    let e = insert_at(src, &p, 30, "(object_create a)").unwrap_err();
+    assert!(e.contains("no number to split"), "{e}");
+    // Inside the literal tail it splits the sleep as before.
+    let out = insert_at(src, &p, 70, "(object_create a)").unwrap();
+    assert!(out.contains("(sleep 10)\n    (object_create a)\n    (sleep 59)"), "{out}");
+}

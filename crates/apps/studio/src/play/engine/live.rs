@@ -648,7 +648,10 @@ pub struct Live {
     /// kinds and tag of it.
     pub filter: String,
     pub query: Query,
-    /// Held: the Objects page reads nothing more and keeps what it shows.
+    /// Held: the Objects page's background refresh pauses and it keeps
+    /// what it shows. An explicit change (a selection, the filter, a page)
+    /// is still read, once, as is a page with nothing read yet, so nothing
+    /// waits on a read that never starts.
     pub hold: bool,
     gates: [Gate; 3],
     /// The session the reads are of (its nonce).
@@ -778,10 +781,12 @@ impl Live {
         }
         self.last_wanted = Some(now);
         for which in wanted {
-            if which == Which::Objects && self.hold {
+            let gate = &self.gates[which.index()];
+            // Hold pauses the clock's reads, not the ones asked for, nor a
+            // page's first read (of a new session too).
+            if which == Which::Objects && self.hold && !gate.dirty && gate.asked.is_some() {
                 continue;
             }
-            let gate = &self.gates[which.index()];
             let due = gate.dirty || gate.asked.is_none_or(|t| now.duration_since(t) >= EVERY);
             if gate.in_flight() || !due {
                 continue;

@@ -300,6 +300,7 @@ impl crate::app::App {
                 recording_curves::rewrite(Game::Halo2, version, &original, channel, keys)
             })
             .map_err(from_recordings)?;
+        self.cinematic_record(super::history::Kind::Curve);
         let depth = self.recording_undo_depth();
         let c = &mut self.cinematics.curves;
         if c.draft.as_ref().is_some_and(|d| d.recording.eq_ignore_ascii_case(name) && d.channel == channel) {
@@ -373,16 +374,18 @@ impl crate::app::App {
     }
 
     /// Undo (or redo) the last recording edit, with the selection it left
-    /// (or had). A selection record that is not this edit's (another tool
-    /// wrote in between) is dropped with the selection.
-    pub fn cinematic_curve_step(&mut self, redo: bool) -> Result<(), Refusal> {
+    /// (or had); `false` when there is none. A selection record that is not
+    /// this edit's (another tool wrote in between) is dropped with the
+    /// selection.
+    pub fn cinematic_curve_step(&mut self, redo: bool) -> Result<bool, Refusal> {
         self.cinematics.curves.draft = None;
         let depth = self.recording_undo_depth();
         let done = self.recording_step(redo).map_err(from_recordings)?;
-        let c = &mut self.cinematics.curves;
         if !done {
-            return Ok(());
+            return Ok(false);
         }
+        self.cinematics.history.stepped(super::history::Kind::Curve, redo);
+        let c = &mut self.cinematics.curves;
         let (from, to) = if redo { (&mut c.sel_redo, &mut c.sel_undo) } else { (&mut c.sel_undo, &mut c.sel_redo) };
         let own = from.last().is_some_and(|s| if redo { s.depth == depth + 1 } else { s.depth == depth });
         match from.pop().filter(|_| own) {
@@ -397,7 +400,7 @@ impl crate::app::App {
                 c.selected.clear();
             }
         }
-        Ok(())
+        Ok(true)
     }
 }
 

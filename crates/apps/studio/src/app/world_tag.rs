@@ -113,6 +113,25 @@ pub fn wrote(app: &mut App) {
     forget(app);
 }
 
+/// Drops the draft over the source (`EnvState::world_source_draft`): the
+/// source's world is in force again, as an undoable step. The
+/// unsaved-edits list's Discard and the Environment header's Revert run
+/// it. Nothing to do with no draft or with the tag in the open map.
+pub fn discard_draft(app: &mut App) -> Result<(), String> {
+    if app.pairing.environment.world_draft.is_none() {
+        return Ok(());
+    }
+    let t = find(app)?;
+    let (None, Some(saved)) = (t.doc, t.saved) else { return Ok(()) };
+    if set(app, saved, true).is_err() {
+        // A source that fails the check still drops the draft over it.
+        app.pairing.environment.world_draft = None;
+        app.pairing.environment.world = None;
+        env::sync_world(app);
+    }
+    Ok(())
+}
+
 /// What a save would write, without reading the source again: the source
 /// and the fields changed since it.
 pub fn pending(app: &mut App) -> Result<(PathBuf, Vec<&'static str>), String> {

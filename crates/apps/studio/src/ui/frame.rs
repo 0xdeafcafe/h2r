@@ -515,9 +515,10 @@ pub(super) fn chip(ui: &Ui, app: &mut App, a: &Address, id: &str) -> bool {
     clicked
 }
 
-/// One hop along the chain from the bench in front.
+/// One hop along the chain from the bench in front, through the one
+/// resolver ([`App::hop_to`]).
 pub(super) fn hop(app: &mut App, a: Address) {
-    hop_lens(app, a, "primary");
+    app.hop_lens_to(a, "primary");
 }
 
 /// Open `a` fresh: the chain becomes that one link (a pick in a list, Cmd+K,
@@ -527,14 +528,6 @@ pub(super) fn open(app: &mut App, a: Address) {
     let ask = app.frame.repository.then_some("repository");
     let scope = frame::scope_for(&app.frame.chain, app.loaded_map(), ask);
     app.frame.chain.open(frame::Link { address: a, lens: "primary".into(), selection: None, scope });
-}
-
-/// One hop along the chain, the bench open on `lens`.
-pub(super) fn hop_lens(app: &mut App, a: Address, lens: &str) {
-    app.frame.home = false;
-    let ask = app.frame.repository.then_some("repository");
-    let scope = frame::scope_for(&app.frame.chain, app.loaded_map(), ask);
-    app.frame.chain.hop(frame::Link { address: a, lens: lens.into(), selection: None, scope });
 }
 
 impl Studio {
@@ -1062,14 +1055,6 @@ impl Studio {
         }
     }
 
-    fn cinematic_request(&mut self, request: Option<super::cinematics::GameRequest>) {
-        use crate::play::pair::Request;
-        match request {
-            Some(super::cinematics::GameRequest::Start) => self.play.play.request(Request::Play),
-            None => {}
-        }
-    }
-
     fn link_body(
         &mut self,
         ui: &Ui,
@@ -1192,17 +1177,25 @@ impl Studio {
             }
             (Address::Other { kind, .. }, _) if kind == "font" => {
                 let window = pinned(ui.window("Fonts###bench-fonts"), r, WindowFlags::empty());
-                window.build(|| super::font_edit::draw(ui, app, gpu, &mut self.map_list));
+                let dialogs = self.dialogs;
+                window.build(|| super::font_edit::draw(ui, app, gpu, &mut self.map_list, dialogs));
             }
-            (Address::Other { kind, rest }, _) if kind == "cine" && rest == "drafts" => {
-                let window = pinned(ui.window("Cinematic drafts###bench-cinematic-drafts"), r, WindowFlags::empty());
-                window.build(|| super::cinematic_drafts::draw(ui, app, actions));
-            }
-            (Address::Other { kind, .. }, _) if kind == "cine" => {
-                app.sync_cinematics();
-                let window = pinned(ui.window(&self.keys.cinematics), r, WindowFlags::empty());
-                let request = window.build(|| super::cinematics::draw(ui, app, actions)).flatten();
-                self.cinematic_request(request);
+            // A cutscene and the drafts are the Cinematics page's: the
+            // panel has that one UI (docs/apps/studio/cinematics.md).
+            (Address::Other { kind, rest }, _) if kind == "cine" => {
+                let window = pinned(ui.window("Cinematics###bench-cine"), r, WindowFlags::empty());
+                window.build(|| {
+                    theme::empty_card(ui, &self.fonts, "Cutscenes open on the Cinematics page", || {
+                        if controls::action(ui, "Open Cinematics", "bench-cine-open") {
+                            if let Some((_, name)) = rest.split_once('/') {
+                                actions.push(Action::Cinematic(crate::app::cinematics::CinematicAction::Select(
+                                    name.to_owned(),
+                                )));
+                            }
+                            app.choose_level_tab(crate::app::level_tab::LevelTab::Cinematics);
+                        }
+                    });
+                });
             }
             (Address::Other { kind, .. }, _) if kind == "pkg" || kind == "patch" => {
                 let dialogs = self.dialogs;
@@ -1363,7 +1356,9 @@ impl Studio {
                 super::package::window(ui, app, &key, &mut self.package, self.dialogs, actions);
             }
             (Some(Doc::Rules), _) => self.rules_window(ui, app, r),
-            (Some(Doc::GameSetup), _) => self.game_setup_windows(ui, app, three, actions),
+            (Some(doc @ (Doc::Skulls | Doc::Campaigns | Doc::GameVariants | Doc::GameContent)), _) => {
+                self.game_setup_windows(ui, app, doc, three, actions);
+            }
             (_, Surface::Playlists) => self.playlist_windows(ui, app, three, actions),
             (_, Surface::UiScreens) => self.ui_screen_windows(ui, app, gpu, three, actions),
             (_, Surface::Hud) => self.hud_windows(ui, app, gpu, three, actions),
@@ -1599,10 +1594,11 @@ mod page_tests {
         assert_eq!(app.front_page(), Page::World);
         agrees(&app, "dock");
 
-        // Workspace > Home shows Home, and again leaves it there.
+        // Go > Get Started shows Home, and again leaves it there.
         for _ in 0..2 {
-            h.step(&mut app, &Step::Click("##studio-bar>###bar-workspace".into(), Button::Left)).unwrap();
-            h.step(&mut app, &Step::Click("###workspace-home".into(), Button::Left)).unwrap();
+            let home = crate::app::commands::catalogue::get("home");
+            let go = crate::app::commands::catalogue::action(&app, home).expect("Get Started runs");
+            app.dispatch(go);
             h.capture(&mut app, 2).unwrap();
             assert_eq!(app.front_page(), Page::Home);
             agrees(&app, "first_start");

@@ -20,7 +20,7 @@ use std::time::Instant;
 
 use dear_imgui_rs::Ui;
 
-use super::super::controls;
+use super::super::controls::{self, ViewState};
 use super::super::props::{self, Label};
 use crate::app::clouds;
 use crate::app::environment::{self as env, CycleKind, SkyPick};
@@ -52,6 +52,16 @@ pub struct SkyUi {
     editing: Option<(u64, map::TagId)>,
     /// The cloud rows (`ui::light_sky`).
     clouds: super::super::light_sky::SkyTagsUi,
+    /// What the panel's last save did ([`wrote_line`]).
+    wrote: Option<Wrote>,
+}
+
+/// What a save of the panel did: the environment's (Save time of day) or
+/// the clouds' (Save clouds), its line or why it failed.
+#[derive(Clone, Debug, PartialEq)]
+enum Wrote {
+    Env(Result<String, String>),
+    Clouds(Result<String, String>),
 }
 
 const PICKS: [SkyPick; 3] = [SkyPick::Sky, SkyPick::Clouds, SkyPick::Sun];
@@ -71,7 +81,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut SkyUi, pick: SkyPick) {
     match pick {
         SkyPick::Sky => {
             theme::section(ui, "Time of day");
-            said = time_of_day(ui, app).or(said);
+            said = time_of_day(ui, app, st).or(said);
             sky_tag(ui, app, st);
         }
         SkyPick::Clouds => said = clouds_panel(ui, app, st),
@@ -79,7 +89,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut SkyUi, pick: SkyPick) {
             theme::section(ui, "Sun");
             said = sun_panel(ui, app);
             theme::section(ui, "Time of day");
-            said = time_of_day(ui, app).or(said);
+            said = time_of_day(ui, app, st).or(said);
         }
     }
     if let Some(s) = said {
@@ -87,6 +97,59 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut SkyUi, pick: SkyPick) {
     }
     if let Some(s) = &app.pairing.environment.said {
         controls::readout(ui, s, None);
+    }
+    wrote_line(ui, app, st);
+}
+
+/// Saves the environment, as the Environment tool's Save does.
+fn save_env(app: &mut App) -> Wrote {
+    Wrote::Env(env::save_for_target(app).map(|s| format!("{} \u{b7} {}", s.package, crate::ui::light_env::short_file(&s.place))))
+}
+
+/// A saved line, a long path in it cut in the middle (whole on hover).
+fn saved_line(ui: &Ui, line: &str) {
+    let shown = theme::fit_middle(ui, line, ui.content_region_avail()[0].max(1.0));
+    controls::readout(ui, &shown, Some(theme::DIM));
+    if shown != line {
+        ui.set_item_tooltip(line);
+    }
+}
+
+/// Under the panel, what its last save did: **Saved to <file>** while
+/// nothing has changed since (an edit takes the line away, so a draft
+/// never reads as saved), or a Failed band with the reason and **Save
+/// again** while there is still something to save.
+fn wrote_line(ui: &Ui, app: &mut App, st: &mut SkyUi) {
+    let Some(wrote) = st.wrote.clone() else {
+        return;
+    };
+    let env_dirty = app.pairing.environment.dirty();
+    let clouds_pending = clouds::pending(app).is_ok();
+    let (keep, again) = match &wrote {
+        Wrote::Env(Ok(to)) if !env_dirty => {
+            saved_line(ui, &format!("Saved to {to}"));
+            (true, false)
+        }
+        Wrote::Clouds(Ok(line)) if !clouds_pending => {
+            saved_line(ui, line);
+            (true, false)
+        }
+        Wrote::Env(Err(why)) if env_dirty => {
+            let again = controls::view_state(ui, ViewState::Failed, "The environment was not saved", why, Some(("Save again", "sky-env-save-again")));
+            (true, again)
+        }
+        Wrote::Clouds(Err(why)) if clouds_pending => {
+            let again = controls::view_state(ui, ViewState::Failed, "The clouds were not saved", why, Some(("Save again", "sky-clouds-save-again")));
+            (true, again)
+        }
+        _ => (false, false),
+    };
+    st.wrote = keep.then_some(wrote.clone());
+    if again {
+        st.wrote = Some(match wrote {
+            Wrote::Env(_) => save_env(app),
+            Wrote::Clouds(_) => Wrote::Clouds(clouds::save(app)),
+        });
     }
 }
 
@@ -101,7 +164,7 @@ fn slider(ui: &Ui, id: &str, value: f32, min: f32, max: f32) -> Option<f32> {
 
 /// The hour, Play or Pause, the speed and the cycle type: the viewport
 /// bar's controls, through the same functions.
-fn time_of_day(ui: &Ui, app: &mut App) -> Option<String> {
+fn time_of_day(ui: &Ui, app: &mut App, st: &mut SkyUi) -> Option<String> {
     let mut said = None;
     let speeds = env::speeds(app);
     let state = &app.pairing.environment;
@@ -151,7 +214,7 @@ fn time_of_day(ui: &Ui, app: &mut App) -> Option<String> {
     props::indent(ui);
     let dirty = app.pairing.environment.dirty();
     if controls::action_off(ui, "Save time of day", "sky-env-save", (!dirty).then_some("Nothing changed since the last save")) {
-        said = Some(env::save(app).map_or_else(|why| why, |place| format!("Saved to {place}")));
+        st.wrote = Some(save_env(app));
     }
     said
 }
@@ -226,7 +289,7 @@ fn clouds_panel(ui: &Ui, app: &mut App, st: &mut SkyUi) -> Option<String> {
     let pending = clouds::pending(app);
     let save_off = pending.as_ref().err().cloned();
     if controls::action_off(ui, "Save clouds", "sky-clouds-save", save_off.as_deref()) {
-        said = Some(clouds::save(app).unwrap_or_else(|why| why));
+        st.wrote = Some(Wrote::Clouds(clouds::save(app)));
     }
     if let Ok((file, fields)) = &pending {
         ui.set_item_tooltip(format!("Write {} into {}", fields.join(", "), file.display()));

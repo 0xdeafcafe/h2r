@@ -225,6 +225,17 @@ fn has_group(tag_group: &str, wanted: &str) -> bool {
     tag_group.trim().eq_ignore_ascii_case(wanted.trim())
 }
 
+/// What New tag opens with from the tree: the selected tag's folder and
+/// type, else the type a `bipd:` search token names. The package is the
+/// page in front's ([`super::new_tag::open_with`]).
+fn new_tag_context(selected: Option<&str>, group: Option<&str>) -> crate::app::assets::NewTagContext {
+    let mut context = selected.map(crate::app::assets::NewTagContext::of_tag).unwrap_or_default();
+    if context.group.is_none() {
+        context.group = group.and_then(tags::defs::parse_fourcc);
+    }
+    context
+}
+
 /// The Map filter: `shared` keeps a tag every picked map holds, otherwise
 /// only a tag the picked maps hold and no other map does.
 fn map_filter(held: &[String], picked: &[String], shared: bool) -> bool {
@@ -457,10 +468,9 @@ pub fn draw(
     // The ghost's text, not its padding, ends at the content edge.
     ui.same_line_with_pos((right - picker_w + ui.clone_style().frame_padding()[0]).max(0.0));
     if super::controls::picker_text(ui, "New tag", new_id) {
-        match &map {
-            Some(map) => super::new_tag::open(app, crate::app::assets::NewTagScope::Map(map.clone())),
-            None => super::new_tag::open(app, crate::app::assets::NewTagScope::Repository),
-        }
+        use crate::app::assets::NewTagScope;
+        let scope = map.clone().map_or(NewTagScope::Repository, NewTagScope::Map);
+        super::new_tag::open_with(app, scope, new_tag_context(st.selected.as_deref(), tk.group.as_deref()));
     }
     // The art bible's cards, beside the tags, where cards or notes exist.
     if map.is_none() && super::reference::ready(app) {
@@ -928,6 +938,20 @@ mod tests {
 
     fn bitmap(path: &str) -> Tag {
         Tag { path: path.into(), group: "bitm".into(), address: format!("tag:bitm:{path}") }
+    }
+
+    #[test]
+    fn new_tag_starts_beside_the_selected_tag_else_on_the_searched_type() {
+        let rifle = new_tag_context(Some("tag:weap:objects\\weapons\\rifle"), Some("ligh"));
+        assert_eq!(rifle.folder.as_deref(), Some("objects\\weapons\\"));
+        assert_eq!(rifle.group, Some(map::FourCC(*b"weap")));
+        assert_eq!(rifle.package, None);
+        let searched = new_tag_context(None, Some("ligh"));
+        assert_eq!((searched.folder, searched.group), (None, Some(map::FourCC(*b"ligh"))));
+        // A tag at the root has no folder; a token too short is no type.
+        let root = new_tag_context(Some("tag:weap:rifle"), Some("bip"));
+        assert_eq!((root.folder, root.group), (None, Some(map::FourCC(*b"weap"))));
+        assert_eq!(new_tag_context(None, Some("bip")), Default::default());
     }
 
     #[test]

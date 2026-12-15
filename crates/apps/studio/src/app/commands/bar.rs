@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use serde_json::{Value, json};
 
 use super::{
-    Action, App, MenuCommand, Palette, QuickTags, Selection, assets, levels, other_assets,
+    Action, App, Palette, QuickTags, Selection, assets, levels, other_assets,
 };
 use crate::app::disc_search::Query;
 
@@ -187,16 +187,9 @@ fn objects(app: &App) -> Vec<BarEntry> {
     rows
 }
 
+/// The panels of the dock, each by name. Get Started and the menus'
+/// commands are the catalogue's rows ([`super::menu_bar::entries`]).
 fn add_shell(app: &App, add: &mut impl FnMut(BarEntry, i32)) {
-    let mut row = BarEntry::new(
-        "tab:home".to_owned(),
-        "tab",
-        "Home",
-        "Show the levels and the packages",
-        method("shell.front", json!({"tab":"home"})),
-    );
-    row.shortcut = crate::app::shortcuts::text(crate::app::shortcuts::Command::Home);
-    add(row, 0);
     for panel in super::panels::PANELS {
         // An editor opens on its main panel. Keep the View editor names
         // searchable without showing a second destination for the same panel.
@@ -220,18 +213,6 @@ fn add_shell(app: &App, add: &mut impl FnMut(BarEntry, i32)) {
             ),
             0,
         );
-    }
-    for command in MenuCommand::ALL {
-        let item = command.item(app);
-        let mut row = BarEntry::new(
-            format!("menu:{}", item.label),
-            "command",
-            item.label,
-            item.detail.unwrap_or_else(|| "Menu command".to_owned()),
-            item.action.map_or(BarTarget::Disabled, BarTarget::Action),
-        );
-        row.shortcut = item.shortcut.to_owned();
-        add(row, 0);
     }
 }
 
