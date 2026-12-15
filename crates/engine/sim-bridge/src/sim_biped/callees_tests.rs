@@ -281,7 +281,8 @@ fn the_typed_state3_turn_matches_the_lifted_one() {
 fn post_state_case(seed: u32) -> bool {
     let mut rng = Rng::new(seed);
     let mut w = Writes::new();
-    fill(&mut w, BODY, 0x400, &mut rng);
+    // From below the body: a block at `-100` lies there.
+    fill(&mut w, BODY - 0x100, 0x500, &mut rng);
     objects(&mut w);
     let block = rng.pick(&[0x200, 0x200, 0xff00]) as u16;
     put16(&mut w, BODY + 0x12a, block);
@@ -290,7 +291,17 @@ fn post_state_case(seed: u32) -> bool {
     put(&mut w, at, rng.pick(&[1, 1, 1, NONE]));
     put16(&mut w, at + 6, rng.pick(&[1, 1, 1, 0xffff]) as u16);
     put8(&mut w, at + 0x6c, rng.pick(&[0, 0, 2, 1, 0xff]) as u8);
-    let stubs = [Stub::new(q::BLOCK_BUSY, 0, 0, rng.pick(&[0, 0, 1, 0x100]))];
+    // The block's two channels, which `10ee20` reads (in Rust on the typed
+    // side, its lifted body on the other).
+    for ch in [at, at + 0x40] {
+        if ch != at {
+            put(&mut w, ch, rng.pick(&[NONE, 0, 5]));
+            put16(&mut w, ch + 6, rng.pick(&[0xffff, 0, 3]) as u16);
+        }
+        put8(&mut w, ch + 0x11, rng.pick(&[0, 1, 8, 9, 2]) as u8);
+        put8(&mut w, ch + 0x12, rng.pick(&[0, 1, 3]) as u8);
+    }
+    let stubs: [Stub; 0] = [];
     let case = Case {
         point: points::BIPED_POST_STATE.base,
         writes: &w,

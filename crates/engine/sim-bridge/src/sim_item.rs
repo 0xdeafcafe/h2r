@@ -15,18 +15,23 @@
 //! and the record's floats at `+3c`, `+58` and `+88` (`+b8`: a byte, 4).
 //! The callees' registers are the table in `sim_objects::item`'s docs.
 //!
-//! Two of the update's callees are Rust kernels as well, each a typed
-//! entry (`replaces_guest`) for its guest callers and called directly by
-//! the update at the `ESP` retail's call gives it (the entry's less
-//! `CALL_ESP`), over `Rt`:
+//! Three of the update's callees, and the follow's contact, are Rust
+//! kernels as well, each a typed entry (`replaces_guest`) for any guest
+//! caller and called directly by its Rust caller at the `ESP` retail's
+//! call gives it (from the update, the entry's less `CALL_ESP`, or
+//! `ATTACHED_CALL_ESP` for the attached move), over `Rt`:
 //!
 //! | Entry | In | Out | Kernel |
 //! |---|---|---|---|
 //! | `10b850` `ITEM_FOLLOW` | stack: object; `ret 4` | `eax` | `item::follow::follow` |
 //! | `10d5f0` `ITEM_SPIN` | `eax` object; `ret` | `eax` the body | `item::spin::spin` |
+//! | `10d710` `ITEM_ATTACHED_MOVE` | `eax` `&point`, `edi` `&axis`, stack: object, `&out`; `ret 8` | `eax` | `item::attached::attached_move` |
+//! | `10c880` `ITEM_CONTACT` | `ecx` `&velocity`, `esi` `&record`, stack: object, `&next`; `ret 8` | `eax` | `item::contact::contact` |
 //!
-//! The follow's callees are guest calls (`item::follow::GUEST_CALLS`). At
-//! the rest record's write it calls `sim_hit_readers::sites::rest_write`
+//! The update and the follow call the attached move; the follow calls the
+//! contact. No caller reads either's `eax`. Their callees, and the
+//! follow's, are guest calls (`GUEST_CALLS` of each). At
+//! the rest record's write the follow calls `sim_hit_readers::sites::rest_write`
 //! with its frame and the body, as the `ITEM_REST_WRITE` hook does inside
 //! the lifted body; the hook stays installed.
 
@@ -39,6 +44,7 @@ use sim_objects::ObjectRecord;
 use sim_objects::callout::Callout;
 use sim_objects::damage::guest::GuestMem;
 use sim_objects::item::follow::{self, FollowHost};
+use sim_objects::item::{attached, contact};
 use sim_objects::item::spin;
 use sim_objects::item::{self, Constants, Definition, ItemHost};
 use sim_objects::world_position;
@@ -51,12 +57,19 @@ pub const LABEL: &str = "item: typed";
 /// The labels of the follow's and the spin's entries.
 pub const FOLLOW_LABEL: &str = "item follow: typed";
 pub const SPIN_LABEL: &str = "item spin: typed";
+/// The labels of the attached move's and the contact's entries.
+pub const ATTACHED_LABEL: &str = "item attached move: typed";
+pub const CONTACT_LABEL: &str = "item contact: typed";
 
 /// How far below the update's entry `ESP` the follow and the spin begin
 /// (`10b837`, `10b6dc`: `0xac`, four registers, and the call).
 const CALL_ESP: u32 = 0xc0;
 /// Where the follow returns to in `10b4d0`.
 const FOLLOW_RETURN: u32 = 0x0010_b83c;
+/// How far below the update's entry `ESP` the attached move begins
+/// (`10b624`: two arguments more), and where it returns to.
+const ATTACHED_CALL_ESP: u32 = 0xc8;
+const ATTACHED_RETURN: u32 = 0x0010_b629;
 
 /// `10b4d0`'s frame, and where its slots sit in it.
 const FRAME: u32 = 0xc0;
@@ -75,7 +88,6 @@ const DAMPING: u32 = 0x0045_dc84;
 const GROUND_TEST: u32 = 0x0018_4000;
 const NODE_MATRICES: u32 = 0x000b_8bd0;
 const TRANSFORM: u32 = 0x0014_2570;
-const ATTACHED_MOVE: u32 = 0x0010_d710;
 const FALL: u32 = 0x0010_cf80;
 const BEFORE_DELETE: u32 = 0x000b_c190;
 const LOCATION_CALL: u32 = 0x000b_a300;
@@ -89,7 +101,6 @@ pub const GUEST_CALLS: &[u32] = &[
     points::OBJECT_GET_TYPED.base,
     NODE_MATRICES,
     TRANSFORM,
-    ATTACHED_MOVE,
     FALL,
     points::OBJECT_WAKE_FOR_POST.base,
     BEFORE_DELETE,
@@ -167,8 +178,14 @@ impl ItemHost for ItemCalls {
     }
 
     async fn attached_move(&mut self, body: &mut ObjectRecord, object: u32, edx: u32) {
-        let call = GuestCall::new(ATTACHED_MOVE).eax(edx).edi(self.0.body_addr.wrapping_add(0x158)).args([object, 0]);
-        self.0.on(body, "item attached move 10d710", call).await;
+        // The attached move, in Rust where `10b624` calls it: `push 0;
+        // push ebx; call` leaves the return address and the two arguments.
+        self.0.flush(body);
+        let esp = self.0.cx.entry().esp.wrapping_sub(ATTACHED_CALL_ESP);
+        self.0.put(esp, &[ATTACHED_RETURN, object, 0]);
+        let axis = self.0.body_addr.wrapping_add(0x158);
+        attached::attached_move(&mut Rt::new(&self.0.cx), esp, edx, axis, object, 0).await;
+        self.0.reload(body);
     }
 
     async fn fall(&mut self, body: &mut ObjectRecord, object: u32, vector: [f32; 3]) {
@@ -352,6 +369,24 @@ pub async fn spin_entry(cx: Cx) -> EntryResult {
     Ok(Ret::new(eax, 0))
 }
 
+/// `10d710 (point: eax, axis: edi, object: stack 0, out: stack 1) -> eax`;
+/// `ret 8`. Nothing reads its `eax`.
+pub async fn attached_move_entry(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let (object, out) = (cx.arg(0)?, cx.arg(1)?);
+    let eax = attached::attached_move(&mut Rt::new(&cx), e.esp, e.eax, e.edi, object, out).await;
+    Ok(Ret::new(eax, 8))
+}
+
+/// `10c880 (velocity: ecx, record: esi, object: stack 0, next: stack 1) ->
+/// eax`; `ret 8`. Nothing reads its `eax`.
+pub async fn contact_entry(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let (object, next) = (cx.arg(0)?, cx.arg(1)?);
+    let eax = contact::contact(&mut Rt::new(&cx), e.esp, e.ecx, e.esi, object, next).await;
+    Ok(Ret::new(eax, 8))
+}
+
 /// `10b4d0 (object: stack 0) -> al`; `ret 4`.
 pub async fn update_entry(cx: Cx) -> EntryResult {
     let object = cx.arg(0)?;
@@ -374,7 +409,7 @@ pub const REPLACED: [&points::Point; 1] = [&points::ITEM_UPDATE];
 /// This module's row in the typed entry registry (`crate::typed_entries`).
 pub const TYPED: crate::typed_entries::TypedEntries = crate::typed_entries::TypedEntries {
     entries: &[(LABEL, &REPLACED)],
-    calls: &[GUEST_CALLS, follow::GUEST_CALLS],
+    calls: &[GUEST_CALLS, follow::GUEST_CALLS, attached::GUEST_CALLS, contact::GUEST_CALLS],
     install,
 };
 
@@ -389,6 +424,12 @@ pub(crate) fn install(b: &mut Builder) {
         .replaces_guest();
     b.raw()
         .implement_async(&points::ITEM_SPIN, SPIN_LABEL, |cx| -> EntryFuture { Box::pin(spin_entry(cx)) })
+        .replaces_guest();
+    b.raw()
+        .implement_async(&points::ITEM_ATTACHED_MOVE, ATTACHED_LABEL, |cx| -> EntryFuture { Box::pin(attached_move_entry(cx)) })
+        .replaces_guest();
+    b.raw()
+        .implement_async(&points::ITEM_CONTACT, CONTACT_LABEL, |cx| -> EntryFuture { Box::pin(contact_entry(cx)) })
         .replaces_guest();
 }
 

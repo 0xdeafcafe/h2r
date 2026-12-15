@@ -26,6 +26,7 @@ pub mod movement_callees;
 pub mod movement_input;
 pub mod movement_step;
 pub mod notice;
+pub mod place;
 pub mod request;
 pub mod seat;
 pub mod post;

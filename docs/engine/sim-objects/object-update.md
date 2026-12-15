@@ -385,6 +385,8 @@ How the body keeps the contract is in "Slice 8 body" below.
 | `10b4d0` | `ITEM_UPDATE` | `(object: stack 0) -> al`; `ret 4`. Slot `+40` of `item`; weapons, equipment and garbage inherit it | typed entry |
 | `10b850` | `ITEM_FOLLOW` | `(object: stack 0) -> eax`; `ret 4`. Called by `10b4d0` ("The item follow") | typed entry (`sim_objects::item::follow`) |
 | `10d5f0` | `ITEM_SPIN` | `(object: eax)`; `ret`. Called by `10b4d0`, `10b850`, `10cf80` | typed entry (`sim_objects::item::spin`) |
+| `10d710` | `ITEM_ATTACHED_MOVE` | `(point: eax, axis: edi, object: stack 0, out: stack 1) -> eax`; `ret 8`. Called by `10b4d0`, `10b850` | typed entry (`sim_objects::item::attached`) |
+| `10c880` | `ITEM_CONTACT` | `(velocity: ecx, record: esi, object: stack 0, next: stack 1) -> eax`; `ret 8`. Called by `10b850` | typed entry (`sim_objects::item::contact`) |
 | `10a2f0` | `SCENERY_UPDATE` | `(object: stack 0) -> al`; `ret 4`. Slot `+40` of `scen` | typed entry |
 | `106790` | `DEVICE_UPDATE` | `(object: stack 0) -> al`; `ret 4`. Slot `+40` of `devi`; machines, controls and light fixtures inherit it | segment |
 | `1152e0` | `MACHINE_UPDATE` | `(object: stack 0) -> al`; `ret 4`. Slot `+40` of `mach` | typed entry |
@@ -403,15 +405,22 @@ How the body keeps the contract is in "Slice 8 body" below.
 
 ### The item follow
 
-The item update's last callee `10b850` and the spin `10d5f0` are Rust
-kernels (`sim_objects::item::{follow, spin}`), each a typed entry marked
-`replaces_guest` in `sim_bridge::sim_item`. The update calls both directly,
-at the `ESP` its retail call gives them (its entry's less `0xc0`).
+The item update's last callee `10b850`, the spin `10d5f0`, the attached
+move `10d710` and the contact `10c880` are Rust kernels
+(`sim_objects::item::{follow, spin, attached, contact}`), each a typed
+entry marked `replaces_guest` in `sim_bridge::sim_item`. Their Rust
+callers call them directly, at the `ESP` the retail call gives them: the
+update calls the follow and the spin at its entry's less `0xc0` and the
+attached move at less `0xc8`; the follow calls the contact and the
+attached move at its frame less `0xc`, and the spin at its frame less 4.
+No caller reads the attached move's or the contact's `eax`.
 
 | Entry | Point | ABI | Kernel |
 |---|---|---|---|
 | `10b850` | `ITEM_FOLLOW` | `(object: stack 0) -> eax`; `ret 4`. Frame `0x13c` | `item::follow::follow` (with `follow_hit`, `follow_turn`) |
 | `10d5f0` | `ITEM_SPIN` | `(object: eax)`; `ret`. Frame `0x10` | `item::spin::spin` |
+| `10d710` | `ITEM_ATTACHED_MOVE` | `(point: eax, axis: edi, object: stack 0, out: stack 1) -> eax`; `ret 8`. Frame `0xc0` | `item::attached::attached_move` |
+| `10c880` | `ITEM_CONTACT` | `(velocity: ecx, record: esi, object: stack 0, next: stack 1) -> eax`; `ret 8`. Frame `0x48` | `item::contact::contact` |
 
 ```mermaid
 flowchart LR
@@ -429,8 +438,9 @@ flowchart LR
 |---|---|
 | Move | velocity `+88` to the frame; `109a00`; gravity off the vertical unless definition `+bc` bit 2 |
 | Query | `1697c0` from `+64` along velocity times the step; J's record at the frame's `+58` |
+| Contact | every hit: `10c880` weighs the velocity (`1201a0`), plays the definition's effect `+58` (`188180`) and sound `+100` (`1895f0`) at a third of it, clamped to `0..1` |
 | Bounce | velocity plus the normal times `-v.n * -1.4` or `-1.8` (cap 15 off ground); a structure surface with flag bit 5 adds its direction (`181db0`); the next position from `168f40` |
-| Rest | `10d710`, velocity zeroed, angular velocity along the normal; structure or instance: rest record `+12c` bit 5, `+130..+137`; object: `b8bd0`, `142700`, `+12c` bit 6, `+13b`, `+13c` |
+| Rest | `10d710` (the node marker turned onto the normal and placed at the point, `b8d30`, `1420f0`, `b92d0`), velocity zeroed, angular velocity along the normal; structure or instance: rest record `+12c` bit 5, `+130..+137`; object: `b8bd0`, `142700`, `+12c` bit 6, `+13b`, `+13c` |
 | Spin | axis `+158`, `sin`/`cos` of length times step at `+164`/`+168`, `+12c` bit 4 |
 | Turn | with `+12c` bit 4: Rodrigues about `+158` on the marker's matrix or forward `+70` and up `+7c`, then made orthonormal |
 
@@ -501,7 +511,7 @@ How the bodies keep the contract is in "Slice 10 body" below.
 | `10dc70`, `10eaf0`, `110fc0`, `113910` | `UNIT_ANIM_SCALES_STEP`, `UNIT_ANIM_WEIGHTS_BLEND`, `UNIT_CHANNEL_NAME_TEST`, `UNIT_ANIM_TIMERS_TICK` | `(unit: eax) -> al`; `ret`. Called from `111650` only | typed entries (`sim_bridge::sim_units::anim_leaves`); `111650` runs their kernels (`unit_update::anim_leaves`) directly |
 | `10ee70`, `10eea0` | `ANIM_VECTOR_TAIL`, `ANIM_VECTOR_BIT` | `(vector: edx) -> eax`, `(bit: ecx, vector: edx) -> al`; `ret`. Called from `111650`'s seat chain only | typed entries, run directly the same way |
 | `111010` | `UNIT_OVERLAY_ALLOWS` | `(unit: ecx) -> al`; `ret`. Called from `111650` only | typed entry, run directly; `c7070` its guest call |
-| `10ee20` | `ANIM_BLOCK_DONE` | `(block: ecx) -> al`; `ret`. Called from `111650` and the biped's post state `113e40` | typed entry, run directly by `111650`; `e6800` inline |
+| `10ee20` | `ANIM_BLOCK_DONE` | `(block: ecx) -> al`; `ret`. Called from `111650` and the biped's post state `113e40` | typed entry, run directly by `111650` and `113e40`; `e6800` inline |
 | `10eef0` | `UNIT_DEFAULT_ANIM_NAME` | `(unit: eax, byte: dl, arg: stack 0) -> eax`; `ret 4`. Called from `111650` and the vehicle's `ea8e0` | typed entry, run directly by `111650`; `10f630` inline, `1ce180` its guest call |
 | `1103a0` | `UNIT_ANIM_NAME_ALLOWED` | `(unit: stack 0, name: stack 1, byte: stack 2) -> al`; `ret 0xc`. Called from `111650` and the lifted `10ff40` | typed entry (`unit_update::anim_state`), run directly by `111650`; `c7070` its guest call |
 
@@ -523,6 +533,7 @@ How the bodies keep the contract is in "Slice 6c bodies" below.
 | `de190` | `BIPED_LOOK_UPDATE` | `(object: eax)`; `ret` | segment |
 | `e16b0` | `BIPED_ANIMATION_START` | `(object: stack 0) -> al`; `ret 4` | typed entry (`sim_bridge::sim_biped::callees`, kernel `biped::state1`) the state 3 step `e0ef0` runs |
 | `e1a80`, `e0e00` | `BIPED_STATE1_PERIODIC`, `BIPED_STATE1_TICK` | `(object: eax)`; `ret` | typed entries, kernels `biped::state1` the state 3 step runs |
+| `e1b60` | `BIPED_STATE1_PLACE` | `(object: edi, position: stack 0, weight: stack 1) -> eax`; `ret 8` | typed entry, kernel `biped::place` that `e16b0` and `e1a80` run |
 | `dfa60` | `BIPED_CROUCH_GATE` | `(object: eax) -> xmm0`; `ret` | typed entry, kernel `biped::movement_callees` the movement input `dc5c0` runs |
 | `e59e0` | `BIPED_MOVEMENT_VECTORS` | `(object: eax, look: ebx, position: esi)`; `ret` | typed entry, kernel `biped::movement_callees` the movement input runs |
 | `e0c70` | `BIPED_CROUCH_WALK` | `(word: ecx, object: ebx)`; `ret` | typed entry, kernel `biped::movement_callees` the movement step `e24f0` runs |

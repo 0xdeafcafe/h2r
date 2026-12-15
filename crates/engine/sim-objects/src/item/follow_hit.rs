@@ -88,8 +88,10 @@ pub(super) async fn respond<H: FollowHost>(h: &mut H, s: &mut St) {
     h.put_f32(f + NEXT, x2);
     h.put_f32(f + NEXT + 4, x1);
     h.put_f32(f + NEXT + 8, x0);
-    let call = GuestCall::new(addr::CONTACT).ecx(f + VELOCITY).esi(f + RECORD).args([object, f + NEXT]);
-    h.call("item follow 10c880", call).await;
+    // `call 10c880` after two pushes: its `ESP` is the frame's less `0xc`.
+    // Its `eax` is not read; the follow's guest calls go at the frame again.
+    super::contact::contact(h, f.wrapping_sub(0xc), f + VELOCITY, f + RECORD, object, f + NEXT).await;
+    h.enter(f);
 
     let kind = h.read_u32(f + RECORD);
     let flags = h.read_u8(f + HIT_FLAGS);
@@ -274,8 +276,9 @@ async fn rest<H: FollowHost>(h: &mut H, s: &mut St) {
     h.write_u32(f + NEXT + 8, p[2]);
     h.write_u8(body.wrapping_add(0x13a), 0);
     h.write_u32(f + NEXT + 4, p[1]);
-    let call = GuestCall::new(addr::ATTACHED_MOVE).eax(f + POINT).edi(f + NORMAL).args([object, f + NEXT]);
-    h.call("item follow 10d710", call).await;
+    // `call 10d710` after two pushes, as the contact; its `eax` is not read.
+    super::attached::attached_move(h, f.wrapping_sub(0xc), f + POINT, f + NORMAL, object, f + NEXT).await;
+    h.enter(f);
 
     // The velocity zeroed, the angular velocity kept along the normal.
     let zero = h.read_u32(ZERO_VECTOR);
