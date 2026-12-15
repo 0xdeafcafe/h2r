@@ -124,6 +124,8 @@ pub mod method {
 
     /// Per-brain controller decisions and match combat counters, registered by the game.
     pub const BOT_STATS: &str = "bots.stats";
+    /// What the bots cost per tick, stage by stage (`bots::timing`), registered by the game.
+    pub const BOT_TIMING: &str = "bots.timing";
 
     /// Object and map edits for a paired editor. A host lists each only
     /// when it serves it, so a client decides from `session.methods`.

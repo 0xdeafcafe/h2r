@@ -223,6 +223,14 @@ fn sim_env(config: &sim_bench::config::MatchConfig) {
         {
             std::env::set_var(bots::think::PIPELINE_ENV, if on { "1" } else { "0" });
         }
+        // A headless sim thinks serially unless asked; live play batches
+        // (bots::think::headless_threads).
+        if let Some(v) = bots::think::headless_threads(
+            std::env::var(bots::think::THREADS_ENV).ok().as_deref(),
+            std::env::var(bots::think::PIPELINE_ENV).ok().as_deref(),
+        ) {
+            std::env::set_var(bots::think::THREADS_ENV, v);
+        }
         std::env::remove_var("H2_LEVEL");
         std::env::remove_var(agent_proto::ENV);
     }

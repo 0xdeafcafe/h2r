@@ -23,7 +23,17 @@ Our estimate is under 0.1 ms per bot per tick on the host's CPU. The game's
 own cost for the bot's player is the same as for a human: one more biped
 simulated. A phantom adds a remote player's distributed updates to
 each client. A real lobby of the same size has the same update count.
-Measure in a run (§11).
+Measure in a run (§11) with `h2 agent bots.timing`, which gives each
+stage's time per bot and per tick, and the game thread's share
+([Bot timing](../../../extensions/agent/agent-api-sim.md#bot-timing)).
+
+What keeps the per-tick work down without changing a decision:
+
+| Where | What is saved |
+|---|---|
+| The object-table walk (`arms::share_ground`) | Once per tick for every bot; its lists are kept and refilled each tick. |
+| The sight filter (`perceive::body_in_view`) | The visual range is checked before the ray, so a player or actor out of range casts none. |
+| A failed foot plan (`nav::Reach`) | A plain search that runs out leaves the start's reachable set with the bot. A goal outside it fails with no search, on every later plan from that polygon, and roaming answers its other candidates from it. The bot drops it with its routes. |
 
 ### 5.4 Waiting for the black screen
 
@@ -68,15 +78,19 @@ thread. The environment selects three of the modes available through
 
 | `H2_BOT_THREADS` | `H2_BOT_PIPELINE` | Mode |
 |---|---|---|
-| unset, `0`, `off` | unset, off | **Serial** (the default): each phantom sampled whole at its own slot. |
-| `N` or `auto` | unset, off | **Batched**: every phantom at the tick's first gather, the thinks across `N` workers. |
+| `0`, `off` | unset, off | **Serial**: each phantom sampled whole at its own slot. A headless sim's default. |
+| `N`, `auto` or unset | unset, off | **Batched**: every phantom at the tick's first gather, the thinks across `N` workers (`auto` when unset). Live play's default. |
 | `N`, `auto` or unset | `1`, `on` | **Pipelined**: batched, and the thinks overlap the guest's tick. |
 
 `auto` takes one worker fewer than the cores, at most 8. The game thread
 also runs queued thinks while it waits for them.
 
-Serial is the default. `h2 sim run` sets the variables only from the
-match file, so a match with no `bot_threads` thinks serially; see
+Live play (`h2 play`, `h2 serve`) thinks batched: the thinks leave the
+game thread and the pads are the serial ones. A headless sim (`h2 sim
+run`, Studio's sim) thinks serially unless its match or the environment
+asks otherwise (`think::headless_threads`): over a whole sim, batched ran
+9% slower ([sim-10x.md](../../sim-bench/sim-10x.md), B1). `H2_BOT_THREADS=0`
+forces serial anywhere and `H2_BOT_THREADS=auto` forces batched; see
 [sim.md](../../sim-bench/sim.md#bot-thinking-across-cores).
 
 A batched sample has three phases (`PadSource::observe`, `think`,
@@ -131,6 +145,20 @@ read walks it once for pickups, supplies, held power, loose and live
 grenades and vehicles (`arms::ground_for`); the others copy what it found
 and keep the live grenades within `incoming::DANGER` of their own feet. The
 walk costs once per tick, not once per bot.
+
+The same scope shares the tick's other reads every bot makes alike
+(`bots::tick_reads`). Each is made by the first phantom to ask and copied
+by the rest:
+
+| Read | Each bot keeps for itself |
+|---|---|
+| The listed players (`guest::Roster`): team, machine, position, aim, held weapons, the tracker's movement, the contact | Its own row's shield, health, full shield, arms and zoom |
+| The vehicles and their riders (`vehicle::read::SharedSight`) | Its own seat: the last rider with its machine |
+| Firefight's actors, a campaign's hostile actors | Nothing |
+| The objective | `me`, its own index |
+
+A read that faults faults for every bot alike: each copy gives what was
+read before the fault, then the fault, as its own read would have.
 
 **Same-tick overlap** (`impl.sim.bot-overlap` in a sim) uses the batch's
 slot order and observations. The calling seat thinks inline. Other seats
