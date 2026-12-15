@@ -20,7 +20,7 @@ fn ai_on(f: &mut Fixture) {
     // A scenario with no AI block (`2959c0` finds the counts at `+0xc8` and `+0x120` not above zero).
     f.tags = std::mem::take(&mut f.tags).with_scenario_ai(None);
     // The slots as `1c8010` leaves them: no player, nothing noticed near.
-    for i in 0..sim_ai::records::PLAYER_SLOTS {
+    for i in 0..sim_ai::records::GUEST_PLAYER_SLOTS {
         let mut s = f.ai.player_slots.slot(i);
         s.set_player(u32::MAX);
         s.set_near_object(u32::MAX);

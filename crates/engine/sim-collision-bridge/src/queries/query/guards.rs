@@ -115,9 +115,14 @@ impl<M: CollisionMemory> CollisionMemory for Guard<'_, M> {
         self.base.writable(at, len)
     }
     fn bsp_revision(&mut self, addr: u32) -> Result<(u64, u64), Bail> {
-        self.separate(addr, HEADER_BYTES)?;
         self.separate(layout::ZERO, 4)?;
         self.separate(layout::PROJECTION, 36)?;
+        // A wide BSP (docs/engine/wide-geometry.md) has no guest bytes to
+        // keep apart from the outputs.
+        if sim_collision::wide_level::named(addr).is_some() {
+            return self.base.bsp_revision(addr);
+        }
+        self.separate(addr, HEADER_BYTES)?;
         let h = Bsp::read_header(&Read(&*self.base, (0, 0)), addr)?;
         for (i, stride) in block::STRIDE.into_iter().enumerate() {
             self.separate(

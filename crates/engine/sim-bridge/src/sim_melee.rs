@@ -410,6 +410,13 @@ fn now(m: &dyn GuestMemory) -> Option<u32> {
     m.u32(time.wrapping_add(8)).ok()
 }
 
+/// This module's row in the typed entry registry (`crate::typed_entries`).
+pub const TYPED: crate::typed_entries::TypedEntries = crate::typed_entries::TypedEntries {
+    entries: &[],
+    calls: &[],
+    install,
+};
+
 pub(crate) fn install(b: &mut Builder) {
     b.raw().before(&points::UNIT_MELEE_TARGET, LABEL, |c| {
         let rt = Arc::clone(c.ctx.runtime());

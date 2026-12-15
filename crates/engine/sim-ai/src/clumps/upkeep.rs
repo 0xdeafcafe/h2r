@@ -747,13 +747,23 @@ pub fn f269da0(a: &[u32; 4], b: &[u32; 4]) -> i32 {
     }
 }
 
+/// `269870`'s budget of props one clump keeps (`269d21`: `cmp word [esp+0x14], 0x32`). The word at `esp+0x14` counts
+/// the props this call made (`269c26`, after `26a4f0`) or kept (`269d0e`) for this one clump, so it is no count of an
+/// array: neither the clump array (`Limits::clumps`, also 20) nor the props array (256) bounds it. It is a tuning value
+/// and stays retail's whatever the limits.
+const CLUMP_PROPS: i16 = 0x32;
+
+/// `269870`'s budget of props kept for low-score candidates (score under 3): `269bcb`, `cmp word [esp+0x14], 0x14`,
+/// the same per-clump counter as [`CLUMP_PROPS`], so not `Limits::clumps` though both are 20.
+const CLUMP_PROPS_LOW_SCORE: i16 = 0x14;
+
 /// `269870` (`eax` a clump): the clump's props are brought up to date. The range is the largest perception range of
 /// its actors (at least 50); the clusters the actors stand in and those they reach are the cluster mask; the actors'
 /// objects are marked and the clump's props scored (`269e60`), dropped (`26aaf0`) when under the clump's least score;
 /// each object of the type mask in a masked cluster adds its candidate (`269de0`); the candidates, sorted (`269da0`),
 /// are given props: a candidate without one gets a new prop (`26a4f0`, `26a310`, `26a960`), one with one the score
-/// and, when its kind changes, the observation of the new kind; at most 0x32 are kept, the rest (and the low scores
-/// after 0x14) dropped.
+/// and, when its kind changes, the observation of the new kind; at most `CLUMP_PROPS` are kept, the rest (and the
+/// low scores after `CLUMP_PROPS_LOW_SCORE`) dropped.
 pub async fn f269870(cx: &mut AiCx<'_>, clump: u32) {
     let mut range = 50.0f32;
     let mut actor = l2::clump(cx.ai, clump).first_actor();
@@ -857,7 +867,7 @@ pub async fn f269870(cx: &mut AiCx<'_>, clump: u32) {
         }
         let e = entries[i as usize];
         let score = e[2] as u16 as i16;
-        if score < 3 && created >= 0x14 {
+        if score < 3 && created >= CLUMP_PROPS_LOW_SCORE {
             break;
         }
         let kind = e[0] as u16 as i16;
@@ -877,7 +887,7 @@ pub async fn f269870(cx: &mut AiCx<'_>, clump: u32) {
             created = created.wrapping_add(1);
         }
         i += 1;
-        if created >= 0x32 {
+        if created >= CLUMP_PROPS {
             break;
         }
     }

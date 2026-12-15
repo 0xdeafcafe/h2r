@@ -824,13 +824,13 @@ mod switch {
         app.dispatch(Action::OpenDoc(Doc::Tag(weap_id())));
         app.pairing.published.as_mut().unwrap()["paused"] = json!(true);
         assert_eq!(click(&mut api, &mut app, None), None);
-        assert!(logged(&app, "the paired game is paused: resume it (game.control) to preview"));
+        assert!(logged(&app, "The game is paused: Resume it in the game link menu to preview"));
         assert!(game.calls("sim.give").is_empty());
 
         // Not paired at all.
         let mut alone = tabbed::app(&Temp::new("pv-click-alone").0);
         alone.dispatch(Action::OpenDoc(Doc::Tag(weap_id())));
         assert_eq!(click(&mut api, &mut alone, None), None);
-        assert!(logged(&alone, "no game session") || logged(&alone, "previews run in the editor window"));
+        assert!(logged(&alone, "No game is running") || logged(&alone, "previews run in the editor window"));
     }
 }

@@ -246,7 +246,9 @@ the window and the API stay one path.
 - **UI screen edits.** `api/ui_edit.rs` registers `UiEdit` for the
   `ui.*` edit methods over `Action::UiEdit` (`app/ui_screens/edit.rs`),
   the same edits the canvas makes. Our screens' edits change their YAML
-  docs and `ui.save` writes the sources named in the checkout’s UI package; a retail screen's
+  docs and `ui.save` writes the sources named in the checkout’s UI package (text typed into
+  the window's field and not entered, which `ui.edits` reports as `typed`, is made an edit
+  first); a retail screen's
   are tag writes on the open `mainmenu` map, undone with it and saved by
   `doc.save`. Each edit answers with the widget and the checks' findings
   on the edited view; `ui.animate` writes a transition's filmstrip PNG

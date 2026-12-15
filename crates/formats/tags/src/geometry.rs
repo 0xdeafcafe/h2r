@@ -826,7 +826,15 @@ pub fn decode_section(
             }
             n
         }
-        None if vertex_count == Some(0) && parts.is_empty() && indices.is_empty() => 0,
+        // An owner with no geometry, or a wide map's part table: parts that
+        // name no index, with no indices and no streams
+        // (docs/engine/wide-geometry.md, "What the guest keeps").
+        None if vertex_count == Some(0)
+            && indices.is_empty()
+            && parts.iter().all(|p| p.index_count == 0) =>
+        {
+            0
+        }
         None => return Err(Error::Invalid("section has no vertex streams")),
     };
     if vertex_count.is_some_and(|n| n != vertices) {

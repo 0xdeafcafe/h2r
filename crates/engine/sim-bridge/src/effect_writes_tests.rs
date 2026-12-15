@@ -1,6 +1,6 @@
 use super::*;
 use runtime::guest::Permissions;
-use sim_effects::table::{ARRAY, EFFECT_CAPACITY, STRIDE};
+use sim_effects::table::{ARRAY, EffectLimits, STRIDE};
 
 const BASE: u32 = 0x0040_0000;
 const LEN: u32 = 0x0020_0000;
@@ -8,7 +8,7 @@ const HEADER: u32 = 0x0050_0000;
 const BITMAP: u32 = 0x0050_0100;
 const DATA: u32 = 0x0050_1000;
 /// The bytes a save keeps: the header, the bitmap and every element.
-const SAVED: std::ops::Range<u32> = HEADER..DATA + EFFECT_CAPACITY * STRIDE;
+const SAVED: std::ops::Range<u32> = HEADER..DATA + EffectLimits::RETAIL.effects * STRIDE;
 
 fn put(g: &mut Guest, at: u32, v: &[u8]) {
     GuestMemory::write(g, at, v).unwrap();
@@ -27,7 +27,7 @@ fn guest() -> Guest {
     g.map(BASE, LEN, 0x10_0000, Permissions::RW).unwrap();
     put(&mut g, ARRAY, &HEADER.to_le_bytes());
     put(&mut g, HEADER, &0x6566u16.to_le_bytes());
-    put(&mut g, HEADER + 0x20, &(EFFECT_CAPACITY as i32).to_le_bytes());
+    put(&mut g, HEADER + 0x20, &(EffectLimits::RETAIL.effects as i32).to_le_bytes());
     put(&mut g, HEADER + 0x24, &(STRIDE as i32).to_le_bytes());
     put(&mut g, HEADER + 0x34, &1i32.to_le_bytes());
     put(&mut g, HEADER + 0x38, &3i32.to_le_bytes());

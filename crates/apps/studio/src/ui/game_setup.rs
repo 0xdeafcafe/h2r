@@ -299,9 +299,9 @@ pub fn skulls_cards(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
     let per_row = per_row as usize;
     for (n, card) in all.iter().enumerate() {
         if n == content::skull_set::RETAIL {
-            theme::section(ui, "Ours");
+            theme::section(ui, "Our skulls");
         } else if n == 0 {
-            theme::section(ui, "Halo 2's");
+            theme::section(ui, "Halo 2 skulls");
         }
         let column = if n < content::skull_set::RETAIL { n } else { n - content::skull_set::RETAIL };
         if column % per_row != 0 {
@@ -507,11 +507,13 @@ pub fn campaign_missions(ui: &Ui, app: &App, st: &mut GameSetupUi, actions: &mut
     // With no level to add, Add mission could do nothing: the pane asks
     // for a source instead, the one action that fills it.
     if levels.is_empty() && e.missions.is_empty() && e.removed.is_empty() {
+        // A disc or map, or a folder of maps: both choosers, side by side,
+        // named as File > Open names them.
         let state = crate::app::panel_state::State::empty_with(
-            "No campaign level is installed: open a disc or a folder of maps",
+            "No campaign level is installed: open a disc, a map or a folder of maps",
             crate::app::panel_state::Fix::OpenSource,
         );
-        states::draw(ui, &state, false);
+        states::draw_with_also(ui, &state, crate::app::panel_state::Fix::OpenFolder);
         return;
     }
     let width = ui.content_region_avail()[0];
@@ -670,27 +672,47 @@ pub fn campaign_inspector(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
 
 // ---- Map modes ----
 
-/// A readiness list, a row a check: a mark, the label and the note.
-fn checklist(ui: &Ui, id: &str, checks: &[Check]) {
-    let Some(_t) = ui.begin_table_with_flags(id, 2, theme::table_flags()) else { return };
-    ui.table_setup_column("Check", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(1.0)));
-    ui.table_setup_column("State", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(1.4)));
+/// The room between a readiness row's label and its state.
+const CHECK_GUTTER: f32 = 12.0;
+/// The narrowest a readiness state keeps beside its label before it goes
+/// under it.
+const CHECK_STATE_MIN: f32 = 140.0;
+
+/// Where a readiness list's state column starts: after the widest label
+/// (`label_w`, with its mark) and the gutter while the state keeps
+/// [`CHECK_STATE_MIN`] of `room`, else `None` and each state goes on its
+/// own line under its label.
+fn checklist_state_x(label_w: f32, room: f32) -> Option<f32> {
+    let x = (label_w + CHECK_GUTTER).ceil();
+    (x + CHECK_STATE_MIN <= room).then_some(x)
+}
+
+/// A readiness list, a row a check: a mark, the label and the note. The
+/// label column is as wide as the widest label; a note wraps in its
+/// column, or under its label, indented past the mark, when the two do
+/// not both fit. Neither is cut.
+fn checklist(ui: &Ui, checks: &[Check]) {
+    let gap = ui.clone_style().item_spacing()[0];
+    let mark_w = [icon::CHECK_CIRCLE, icon::ALERT_TRIANGLE, icon::ALERT].iter().map(|m| ui.calc_text_size(m)[0]).fold(0.0, f32::max) + gap;
+    let label_w = checks.iter().map(|c| ui.calc_text_size(c.label)[0]).fold(0.0, f32::max) + mark_w;
+    let left = ui.cursor_pos()[0];
+    let room = ui.content_region_avail()[0];
+    let state_x = checklist_state_x(label_w, room);
+    let _wrap = ui.push_text_wrap_pos(left + room);
     for c in checks {
-        ui.table_next_row();
-        ui.table_next_column();
         let (mark, ink) = match (c.done, c.blocks) {
             (true, _) => (icon::CHECK_CIRCLE, theme::OK),
             (false, true) => (icon::ALERT_TRIANGLE, theme::ERROR),
             (false, false) => (icon::ALERT, theme::WARN),
         };
         ui.text_colored(ink, mark);
-        ui.same_line();
+        ui.same_line_with_pos(left + mark_w);
         ui.text(c.label);
-        ui.table_next_column();
-        ui.text_colored(if c.done { theme::DIM } else { theme::TEXT }, theme::fit(ui, &c.note, ui.content_region_avail()[0]));
-        if ui.is_item_hovered() {
-            ui.set_item_tooltip(controls::tooltip(&c.note));
+        match state_x {
+            Some(x) => ui.same_line_with_pos(left + x),
+            None => ui.set_cursor_pos([left + mark_w, ui.cursor_pos()[1]]),
         }
+        ui.text_colored(if c.done { theme::DIM } else { theme::TEXT }, &c.note);
     }
 }
 
@@ -942,7 +964,7 @@ pub fn firefight_panel(ui: &Ui, app: &mut App, st: &mut GameSetupUi, actions: &m
     if let Some(on) = mode_head(ui, app, MapMode::Firefight, dirty, refusal, t.source.as_ref(), t.overlay, actions) {
         firefight(actions, FirefightEdit::Overlay(on));
     }
-    checklist(ui, "##ff-checks", &checks);
+    checklist(ui, &checks);
     if !problems.is_empty() {
         for p in &problems {
             let text = format!("{} {}", icon::ALERT_TRIANGLE, p.sentence(&t.waves));
@@ -1030,7 +1052,7 @@ fn ff_map_page(
             theme::cell_right(ui, &flag.to_string());
         }
     }
-    ui.text_colored(theme::DIM, "Whether a pod or a drop ship reaches a drop is found when the kit builds: Studio does not preview it");
+    controls::note(ui, "Whether a pod or a drop ship reaches a drop is found when the kit builds: Studio does not preview it", None);
     theme::section(ui, "Crates");
     let pick = t.item.clone().or_else(|| items.first().cloned());
     let width = ui.content_region_avail()[0];
@@ -1100,7 +1122,7 @@ fn ff_rules_page(ui: &Ui, t: &ff::FirefightTool, actions: &mut Vec<Action>) {
         if controls::count_bar(ui, "ff-scale", "Growth a set, %", &mut scale, 0, 50, width) {
             firefight(actions, FirefightEdit::SetRules { endless: None, scale: Some((scale * 10) as u16) });
         }
-        ui.text_colored(theme::DIM, "Skulls arriving in sets 2, 3 and 4");
+        controls::note(ui, "Skulls arriving in sets 2, 3 and 4", None);
         if let Some(next) = skull_chips(ui, "ff-set-skull", &t.waves.set.skulls) {
             firefight(actions, FirefightEdit::SetSkulls(next));
         }
@@ -1164,7 +1186,7 @@ fn wave_table(ui: &Ui, t: &ff::FirefightTool, problems: &[forge_doc::waves::Prob
     });
     let Some(round) = def.rounds.get(t.round) else { return };
     let r = t.round;
-    ui.text_colored(theme::DIM, "Skulls turning on this round");
+    controls::note(ui, "Skulls turning on this round", None);
     if let Some(next) = skull_chips(ui, "ff-round-skull", &round.skulls_on) {
         firefight(actions, FirefightEdit::RoundSkulls { round: r, skulls: next });
     }
@@ -1303,7 +1325,7 @@ pub fn siege_panel(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         send(actions, SetupAction::PlanSiege);
     }
     ui.set_item_tooltip("Replace the layout with one laid out between the two flag stands, as siege.layout does");
-    checklist(ui, "##siege-checks", &checks);
+    checklist(ui, &checks);
     walk_report(ui, t.walk.as_ref(), l);
     // The strip: a column a phase, the final stand last, and a column
     // that starts a new phase while there is room.
@@ -1357,7 +1379,7 @@ pub fn siege_panel(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     let site_phases: Vec<(i32, String)> = phases.iter().filter(|p| p.0 < last).cloned().collect();
     if phase > last {
         theme::section(ui, format!("New phase {}", last + 1));
-        ui.text_colored(theme::DIM, "Take a flag as its site: the final stand moves after it");
+        controls::note(ui, "Take a flag as its site: the final stand moves after it", None);
         if site_chips(ui, l, flags, last, actions) {
             siege(actions, SiegeEdit::Phase(last));
         }
@@ -1368,7 +1390,7 @@ pub fn siege_panel(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     let flag_select = |f: u32| Some(Action::Select(Some((BlockKind::NetgameFlags, f as usize))));
     let is_picked = |kind: BlockKind, i: u32| picked == Some((kind, i as usize));
     if final_stand {
-        ui.text_colored(theme::DIM, "Goal: the flag the final assault takes");
+        controls::note(ui, "Goal: the flag the final assault takes", None);
         if let Some(_c) = theme::combo(ui, "##siege-goal", &l.goal.map_or("None".into(), |g| format!("Flag {g}")), width) {
             if ui.selectable("None") {
                 siege(actions, SiegeEdit::Goal(None));
@@ -1385,7 +1407,7 @@ pub fn siege_panel(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
             actions.push(Action::Select(Some((BlockKind::NetgameFlags, g as usize))));
         }
     } else {
-        ui.text_colored(theme::DIM, "Sites: the flags the attackers take in this phase");
+        controls::note(ui, "Sites: the flags the attackers take in this phase", None);
         for &(f, p) in l.sites.iter().filter(|s| s.1 == phase) {
             if let Some(to) = siege_entry(ui, &format!("siege-site-{f}"), &format!("Flag {f}"), is_picked(BlockKind::NetgameFlags, f), p, &site_phases, flag_select(f), actions) {
                 siege(actions, SiegeEdit::Site { flag: f, phase: to });
@@ -1412,7 +1434,7 @@ pub fn siege_panel(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
             }
         }
     }
-    ui.text_colored(theme::DIM, "Gates: solid objects that open as this phase starts");
+    controls::note(ui, "Gates: solid objects that open as this phase starts", None);
     let gate_phases: Vec<(i32, String)> = phases.iter().filter(|p| p.0 > 0).cloned().collect();
     for b in l.barriers.iter().filter(|b| b.phase == phase) {
         let id = format!("siege-gate-{}-{}", b.block.name(), b.index);
@@ -1442,7 +1464,7 @@ pub fn siege_panel(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
 /// the script said. Marked out of date once the layout changes.
 fn walk_report(ui: &Ui, walk: Option<&Result<siege::Walk, String>>, current: &siege::Layout) {
     let Some(walk) = walk else {
-        ui.text_colored(theme::DIM, "Not walked yet: Walk phases runs the siege script over this layout");
+        controls::note(ui, "Not walked yet: Walk phases runs the siege script over this layout", None);
         return;
     };
     let w = match walk {
@@ -1507,7 +1529,7 @@ fn walk_report(ui: &Ui, walk: Option<&Result<siege::Walk, String>>, current: &si
 fn site_chips(ui: &Ui, l: &siege::Layout, flags: usize, phase: i32, actions: &mut Vec<Action>) -> bool {
     let free: Vec<u32> = (0..flags as u32).filter(|f| !l.sites.iter().any(|s| s.0 == *f) && l.goal != Some(*f)).collect();
     if free.is_empty() {
-        ui.text_colored(theme::DIM, "Every flag is taken: add a flag on the map for another site");
+        controls::note(ui, "Every flag is taken: add a flag on the map for another site", None);
         return false;
     }
     let mut took = false;
@@ -1552,18 +1574,19 @@ fn type_icon(ty: GameType) -> &'static str {
     }
 }
 
-/// What a game type plays like, one line.
+/// What a game type plays like, in the few words a list row shows whole
+/// beside its icon in the 220 pt list (under 28 characters).
 fn type_note(ty: GameType) -> &'static str {
     match ty {
-        GameType::Ctf => "Take the other team's flag to your base",
+        GameType::Ctf => "Capture the enemy flag",
         GameType::Slayer => "Score by killing",
         GameType::Oddball => "Score by holding the ball",
         GameType::King => "Score by holding the hill",
-        GameType::Juggernaut => "One strong player, hunted by the rest",
-        GameType::Territories => "Hold more territories than the other team",
-        GameType::Assault => "Plant the bomb in their base, or defend",
+        GameType::Juggernaut => "One player versus all",
+        GameType::Territories => "Hold the most territories",
+        GameType::Assault => "Bomb their base, or defend",
         GameType::Script => "Plays a rules script",
-        GameType::Other(_) => "A game type of another engine",
+        GameType::Other(_) => "Another engine's game type",
     }
 }
 
@@ -1597,6 +1620,11 @@ pub fn variants_list(ui: &Ui, app: &mut App, st: &mut GameSetupUi, actions: &mut
         }
     }
     theme::section(ui, "Built-in");
+    // How the settings were read (no disc, no XBE) bears on the built-in
+    // variants: said beside them, wrapped.
+    if let Some(note) = app.game_setup.variants.note {
+        states::stale_line(ui, note);
+    }
     if controls::picker(ui, "Start from a built-in variant", "variants-builtin") {
         edit_variants(actions, VariantsEdit::Picker(Picker::Builtin, true));
     }
@@ -1827,13 +1855,25 @@ fn variants_fields(
     }
 }
 
+/// Whether a game variant is open: the inspector has something to show
+/// only then, and gives its rail to the form until one is.
+pub fn variant_open(app: &mut App) -> bool {
+    app.variants_editor().current().is_some()
+}
+
+/// The page's dialogs (replace a changed variant, pick a playlist entry),
+/// drawn by the inspector, or by the form while the inspector is away.
+pub fn variants_dialogs(ui: &Ui, app: &mut App, st: &mut GameSetupUi, actions: &mut Vec<Action>) {
+    app.variants_editor();
+    variant_replace_dialog(ui, app, actions);
+    entry_dialog(ui, app, st, actions);
+}
+
 /// Save, the edit history, what the game would reject, and where the
 /// variant is used: Launch on the open level, or a playlist entry picked
 /// from the open playlist file.
 pub fn variants_inspector(ui: &Ui, app: &mut App, st: &mut GameSetupUi, actions: &mut Vec<Action>) {
-    app.variants_editor();
-    variant_replace_dialog(ui, app, actions);
-    entry_dialog(ui, app, st, actions);
+    variants_dialogs(ui, app, st, actions);
     let entries = app.variants_entries();
     let dest = app.variants_destination();
     // The entry stays the one picked in its own playlist file: another
@@ -1841,9 +1881,6 @@ pub fn variants_inspector(ui: &Ui, app: &mut App, st: &mut GameSetupUi, actions:
     let picked = app.variants_target();
     let playlist_file = app.hoppers.path().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned());
     let page = &app.game_setup.variants;
-    if let Some(note) = page.note {
-        ui.text_colored(theme::WARN, note);
-    }
     let Some(e) = page.editor().filter(|e| e.current().is_some()) else {
         // The form beside it asks for the variant.
         states::draw(ui, &crate::app::panel_state::State::empty("No game variant is open").quiet(), false);
@@ -2076,5 +2113,21 @@ pub fn map_setup_lens(ui: &Ui, app: &mut App, st: &mut GameSetupUi, actions: &mu
     match mode {
         MapMode::Firefight => firefight_panel(ui, app, st, actions),
         MapMode::Siege => siege_panel(ui, app, actions),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn readiness_states_go_under_their_labels_before_either_is_cut() {
+        // Firefight's labels with their mark beside a 300 pt panel.
+        assert_eq!(checklist_state_x(130.0, 300.0), Some(142.0));
+        // Too narrow for the state beside the label: under it.
+        assert_eq!(checklist_state_x(130.0, 260.0), None);
+        // The gutter is kept whatever the label.
+        let x = checklist_state_x(97.3, 600.0).unwrap();
+        assert!(x - 97.3 >= CHECK_GUTTER);
     }
 }

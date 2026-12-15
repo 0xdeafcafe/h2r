@@ -31,7 +31,7 @@ pub const DIALOGS: &[DialogInfo] = &[
     DialogInfo { id: "imports", label: "Imports", about: "Halo 1 and 3 conversions: state, failures and gaps", window: false },
     DialogInfo { id: "new-tag", label: "New tag", about: "Make a tag in a package", window: false },
     DialogInfo { id: "scenarios", label: "Scenarios", about: "The picker that opens a scenario", window: true },
-    DialogInfo { id: "open-package", label: "Open package", about: "The packages made for the open scenario", window: true },
+    DialogInfo { id: "open-package", label: "Open package", about: "A local package, or one made for the open scenario", window: true },
 ];
 
 /// The New scenario dialog's fields.

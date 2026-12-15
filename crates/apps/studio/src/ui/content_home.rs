@@ -70,6 +70,10 @@ fn chip(state: &str) -> (&'static str, LinkTone) {
 fn header(ui: &Ui, app: &App, s: &Source, actions: &mut Vec<Action>) {
     let id = source_id(s);
     let glyph = if s.path.is_file() { icon::DISC } else { icon::FOLDER };
+    // One text line for the row: the name and facts sit on the Install
+    // button's text line, the chip centred on it.
+    let (left, right) = (ui.cursor_pos()[0], ui.cursor_pos()[0] + ui.content_region_avail()[0]);
+    ui.align_text_to_frame_padding();
     ui.text(format!("{glyph}  {}", s.kind.label()));
     if ui.is_item_hovered() {
         ui.set_item_tooltip(s.path.display().to_string());
@@ -82,14 +86,24 @@ fn header(ui: &Ui, app: &App, s: &Source, actions: &mut Vec<Action>) {
     ));
     let state = app.content_state(s);
     let (text, tone) = chip(state);
-    ui.same_line();
-    theme::link_badge(ui, tone, text);
     let verb = match state {
         "new" => Some("Install"),
         "stale" => Some("Update"),
         "probe_failed" => Some("Retry"),
         _ => None,
     };
+    // The chip and the verb end at the row's right edge, so every
+    // source's Install sits at the same x.
+    let gap = theme::space().item_spacing[0];
+    let tail = theme::caption_width(ui, text) + 2.0 * theme::BADGE_PAD
+        + verb.map_or(0.0, |v| gap + theme::action_width(ui, v, theme::ButtonKind::Secondary));
+    let end = ui.item_rect_max()[0] - ui.window_pos()[0] + ui.scroll_x();
+    if end + 2.0 * gap + tail <= right && right - tail > left {
+        ui.same_line_with_pos(right - tail);
+    } else {
+        ui.same_line();
+    }
+    theme::link_badge(ui, tone, text);
     if let Some(verb) = verb {
         ui.same_line();
         let busy = app.content_progress().map(|p| format!("{} is installing", p.source));
@@ -154,7 +168,8 @@ fn cards(ui: &Ui, app: &App, at: usize, s: &Source, filter: &str, actions: &mut 
             ui.same_line_with_spacing(0.0, CARD_GAP);
         }
         shown += 1;
-        let text = controls::fit_text(ui, &label, CARD[0] - 12.0);
+        let inset = controls::row_inset();
+        let text = controls::fit_text(ui, &label, CARD[0] - 2.0 * inset);
         // The card's well, under the selectable's hover and press.
         let [x, y] = ui.cursor_screen_pos();
         ui.get_window_draw_list()
@@ -162,11 +177,16 @@ fn cards(ui: &Ui, app: &App, at: usize, s: &Source, filter: &str, actions: &mut 
             .rounding(theme::CONTROL_R)
             .filled(true)
             .build();
-        if ui
-            .selectable_config(format!("{text}###content-{at}-{map}"))
-            .size(CARD)
-            .build()
-        {
+        // The name inset from the well's edge and on its centre line: the
+        // selectable's own text (flush with its top left) is hidden.
+        let ink = ui.style_color(StyleColor::Text);
+        let open = {
+            let _hide = ui.push_style_color(StyleColor::Text, [0.0; 4]);
+            ui.selectable_config(format!("{text}###content-{at}-{map}")).size(CARD).build()
+        };
+        let top = y + ((CARD[1] - ui.text_line_height()) * 0.5).round();
+        ui.get_window_draw_list().add_text([x + inset, top], theme::faded(ink, ui.clone_style().alpha()), &text);
+        if open {
             actions.push(Action::OpenContent {
                 kind: s.kind,
                 path: s.path.clone(),

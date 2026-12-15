@@ -22,7 +22,8 @@ mod transport;
 /// The game's UI picture, in its pixels.
 const PICTURE: [f32; 2] = [640.0, 480.0];
 
-/// The pad as the inspector lays it out: rows of (input, label).
+/// The pad as the inspector lays it out where four keys fit a row: rows
+/// of (input, label), the directions on the left, as on the controller.
 const PAD: [&[(Input, &str)]; 3] = [
     &[(Input::Up, "Up"), (Input::Y, "Y"), (Input::Back, "Back")],
     &[
@@ -36,6 +37,16 @@ const PAD: [&[(Input, &str)]; 3] = [
         (Input::A, "A"),
         (Input::Start, "Start"),
     ],
+];
+
+/// The pad where four keys do not fit a row: five rows of two, so no key
+/// is left alone on a row and each pair stays together.
+const PAD_PAIRS: [&[(Input, &str)]; 5] = [
+    &[(Input::Up, "Up"), (Input::Down, "Down")],
+    &[(Input::Left, "Left"), (Input::Right, "Right")],
+    &[(Input::A, "A"), (Input::B, "B")],
+    &[(Input::X, "X"), (Input::Y, "Y")],
+    &[(Input::Back, "Back"), (Input::Start, "Start")],
 ];
 
 mod gallery;
@@ -73,6 +84,8 @@ struct Cx<'a> {
     at: Option<Browse>,
     /// A filter is typed: every folder with a match opens.
     open: bool,
+    /// Our screens with unsaved edits: their rows are marked.
+    dirty: Vec<String>,
     actions: &'a mut Vec<Action>,
 }
 
@@ -92,18 +105,18 @@ pub fn tree(
     if super::controls::picker(ui, "New screen tag", "new-screen-tag") {
         super::new_tag::open(app, crate::app::assets::NewTagScope::Screens);
     }
-    ui.set_next_item_width(-1.0);
+    // The shared search box: its x clears the filter (the pick stays).
     // Cmd+F: the page's search (`interact::find_target`).
-    super::interact::find_here(ui, super::interact::Panel::Page);
-    ui.input_text("##ui-filter", &mut st.filter)
-        .hint(format!("{} Filter screens", icon::SEARCH))
-        .build();
+    let width = ui.content_region_avail()[0];
+    let focus = super::interact::find_asked(super::interact::Panel::Page);
+    theme::search_focus(ui, "##ui-filter", "Filter screens", &mut st.filter, width, focus);
     let filter = st.filter.to_ascii_lowercase();
     let shown = |name: &str| filter.is_empty() || name.to_ascii_lowercase().contains(&filter);
     let mut cx = Cx {
         pick: app.ui_screens.pick.clone(),
         at: app.ui_screens.gallery.at.clone(),
         open: !filter.is_empty(),
+        dirty: app.ui_screens.edit.dirty_screens(),
         actions,
     };
 
@@ -202,22 +215,34 @@ fn ours_row(ui: &Ui, item: &Item, cx: &mut Cx<'_>) {
         .unwrap_or(&[]);
     let picked = matches!(&cx.pick, Some(Pick::Native { screen: s, .. }) if s == screen);
     let flags = if cx.open || picked { dear_imgui_rs::TreeNodeFlags::DEFAULT_OPEN } else { dear_imgui_rs::TreeNodeFlags::empty() };
-    let node = crate::theme::tree_node(ui, &format!("ui-{screen}"), &format!("{}  {}", icon::LAYERS, item.label), flags);
+    // A screen with unsaved edits is marked, whichever is shown.
+    let edited = cx.dirty.iter().any(|d| d == screen);
+    let label = format!("{}  {}{}", icon::LAYERS, if edited { "* " } else { "" }, item.label);
+    let node = crate::theme::tree_node(ui, &format!("ui-{screen}"), &label, flags);
+    if edited {
+        ui.set_item_tooltip(format!("{screen}.yaml has unsaved edits"));
+    }
     let Some(_node) = node else { return };
+    // The states are leaves of the same tree row, their labels one indent
+    // step past the screen's text (past its glyph), never left of it.
+    let past_glyph = ui.calc_text_size(&lead)[0];
+    ui.indent_by(past_glyph);
     for state in states {
         let this = Pick::Native {
             screen: screen.to_string(),
             state: state.clone(),
         };
         let on = cx.pick.as_ref() == Some(&this);
-        if ui
-            .selectable_config(format!("{state}##ui-{screen}-{state}"))
-            .selected(on)
-            .build()
-        {
+        let mut leaf = dear_imgui_rs::TreeNodeFlags::LEAF | dear_imgui_rs::TreeNodeFlags::NO_TREE_PUSH_ON_OPEN;
+        if on {
+            leaf |= dear_imgui_rs::TreeNodeFlags::SELECTED;
+        }
+        let _ = crate::theme::tree_node(ui, &format!("ui-{screen}-{state}"), state, leaf);
+        if ui.is_item_clicked() {
             cx.actions.push(Action::UiPick(this));
         }
     }
+    ui.unindent_by(past_glyph);
 }
 
 /// A retail screen: a row named by its tag's last part, the tag in the
@@ -526,15 +551,27 @@ pub fn inspector(
     let native = matches!(s.pick.as_ref(), Some(Pick::Native { .. }));
     if native {
         heading("Page");
-        if let Some(sum) = s.summary() {
+        // The screen's title, then the focused row on a line of its own,
+        // its index faint, so the screen, the focus and the row's label
+        // never run together.
+        if let Some(spec) = s.spec() {
+            let _wrap = ui.push_text_wrap_pos(0.0);
+            ui.text(if spec.title.is_empty() { &spec.name } else { &spec.title });
+            ui.text_colored(theme::FAINT, format!("Focus · row {}", spec.focus));
+            if let Some((label, value)) = spec.rows.get(spec.focus).map(|r| r.cells(spec.style)) {
+                ui.same_line();
+                ui.text(value.map_or_else(|| label.clone(), |v| format!("{label} = {v}")));
+            }
+        } else if let Some(sum) = s.summary() {
             ui.text_wrapped(sum);
         }
-        // Equal columns across the inspector, four while the widest key
-        // fits one (each row wraps before a key would cross the edge).
+        // Equal columns across the inspector: the controller's rows while
+        // four keys fit, else five rows of two.
         let kind = theme::ButtonKind::Secondary;
         let widest = PAD.iter().flat_map(|row| row.iter()).map(|(_, label)| theme::action_width(ui, label, kind)).fold(0.0, f32::max);
-        let key_w = pad_key_width(ui.content_region_avail()[0], widest, theme::space().item_spacing[0]);
-        for row in PAD {
+        let (four, key_w) = pad_layout(ui.content_region_avail()[0], widest, theme::space().item_spacing[0]);
+        let rows: &[&[(Input, &str)]] = if four { &PAD } else { &PAD_PAIRS };
+        for &row in rows {
             controls::action_group(ui, |keys| {
                 for (input, label) in row {
                     if keys.item(key_w, |ui| kind.draw_sized(ui, format!("{label}##pad-{label}"), key_w)) {
@@ -551,7 +588,7 @@ pub fn inspector(
         ui.spacing();
         ui.separator();
     }
-    edit::selected(ui, app, &mut st.edit, fonts, actions);
+    edit::selected(ui, app, fonts, actions);
     if theme::fold(ui, "Elements##ui-widgets", true) {
         edit::widget_list(ui, app, &mut st.edit, actions);
     }
@@ -603,15 +640,14 @@ pub fn inspector(
     }
 }
 
-/// The pad's most keys a row.
-const PAD_COLUMNS: usize = 4;
-
-/// A pad key's width in `avail`: equal columns, [`PAD_COLUMNS`] while the
-/// widest key fits one, else as many as fit, never narrower than the
-/// widest key (or the whole row).
-fn pad_key_width(avail: f32, widest: f32, gap: f32) -> f32 {
-    let cols = (((avail + gap) / (widest + gap)).floor() as usize).clamp(1, PAD_COLUMNS);
-    ((avail - gap * (cols - 1) as f32) / cols as f32).floor().max(widest.min(avail))
+/// The pad's layout in `avail`: whether the controller's rows of four
+/// ([`PAD`]) fit with each key at least `widest`, and the keys' width in
+/// equal columns of four, or of two ([`PAD_PAIRS`]); never narrower than
+/// the widest key (or the whole row).
+fn pad_layout(avail: f32, widest: f32, gap: f32) -> (bool, f32) {
+    let four = 4.0 * widest + 3.0 * gap <= avail;
+    let cols = if four { 4.0 } else { 2.0 };
+    (four, ((avail - gap * (cols - 1.0)) / cols).floor().max(widest.min(avail)))
 }
 
 #[cfg(test)]
@@ -620,11 +656,29 @@ mod tests {
 
     #[test]
     fn the_pad_keys_share_the_inspector_in_equal_columns() {
-        // A 1280-point window's inspector: four columns.
-        assert_eq!(pad_key_width(276.0, 56.0, 6.0), 64.0);
-        // A 900-point window's: as many as the widest key allows.
-        assert_eq!(pad_key_width(190.0, 56.0, 6.0), 59.0);
+        // A 1280-point window's inspector: the controller's rows of four.
+        assert_eq!(pad_layout(276.0, 56.0, 6.0), (true, 64.0));
+        // A 900-point window's: five rows of two, no key left alone.
+        assert_eq!(pad_layout(190.0, 56.0, 6.0), (false, 92.0));
         // Narrower than one key: the key keeps its width, cut to the row.
-        assert_eq!(pad_key_width(40.0, 56.0, 6.0), 40.0);
+        assert_eq!(pad_layout(40.0, 56.0, 6.0), (false, 40.0));
+        // Both layouts hold every key once.
+        let keys = |rows: &[&[(Input, &str)]]| {
+            let mut k: Vec<&str> = rows.iter().flat_map(|r| r.iter().map(|(_, l)| *l)).collect();
+            k.sort_unstable();
+            k
+        };
+        assert_eq!(keys(&PAD), keys(&PAD_PAIRS));
+    }
+
+    /// The screen filter is the shared search box, with its clear x, as
+    /// Game content's is (the blind review's finding 50): no bare
+    /// input of its own.
+    #[test]
+    fn the_screen_filter_is_the_shared_search_box() {
+        let src = include_str!("ui_screens.rs");
+        let tree = &src[src.find("pub fn tree(").unwrap()..src.find("fn root_node(").unwrap()];
+        assert!(tree.contains("theme::search(ui, \"##ui-filter\""), "{tree}");
+        assert!(!tree.contains("input_text("), "{tree}");
     }
 }

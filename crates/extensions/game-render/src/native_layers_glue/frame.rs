@@ -135,7 +135,7 @@ pub(super) fn draw(
         })
         .collect();
     // Drops the parts of materials a step could not draw.
-    let drop_materials = |parts: &mut Vec<(Owner, u8)>, bad: &HashSet<u16>| {
+    let drop_materials = |parts: &mut Vec<(Owner, u32)>, bad: &HashSet<u16>| {
         if !bad.is_empty() {
             parts.retain(|key| !bad.contains(&data.part_set[key].0));
         }
@@ -167,6 +167,11 @@ pub(super) fn draw(
             Owner::Cluster(i) => LayerOwner::Cluster(u16::try_from(i).unwrap_or_default()),
             Owner::Instance(i) => LayerOwner::Placement(u16::try_from(i).unwrap_or_default()),
         };
+        // The item key is the guest's shape, a byte for the part; the
+        // draw finds its part by `slot` in `parts`, so the key only names it.
+        let key_part = u8::try_from(part).unwrap_or_else(|_| {
+            logging::gap!(u8::MAX, "one_frame: BSP layer item key: a wide section's part past 255 has no guest part byte; its item is named part 255")
+        });
         builder
             .push_layer_item(
                 LayerItem {
@@ -176,7 +181,7 @@ pub(super) fn draw(
                         record: 0,
                         shader,
                         section: 0,
-                        part,
+                        part: key_part,
                         implementation: 0,
                     },
                     level: 0,
@@ -426,7 +431,7 @@ fn shader_flags(mem: &dyn GuestMemory, shader: u32) -> u8 {
 /// engine texture id's index in them, and whether a pass samples the
 /// view's own colour.
 fn engine_targets(
-    mem: &dyn GuestMemory, data: &LayerData, parts: &[(Owner, u8)], layer: u8,
+    mem: &dyn GuestMemory, data: &LayerData, parts: &[(Owner, u32)], layer: u8,
 ) -> (Vec<TargetRef>, Vec<(u8, usize)>, bool, Vec<u8>) {
     let mut ids: Vec<u8> = parts.iter()
         .flat_map(|key| data.engine_textures(data.part_set[key].0))
@@ -569,7 +574,7 @@ fn push_transparents(
     view: u8,
     token: u64,
     ready: Option<Arc<Ready>>,
-    world: Vec<(Owner, u8)>,
+    world: Vec<(Owner, u32)>,
     keys: Vec<SortKey>,
     camera: [f32; 3],
     objects: ObjectTransparents,

@@ -144,9 +144,39 @@ fn half(b: &[u8], at: usize) -> u16 {
 /// Where a portal's records and planes are, and the image's projection rows.
 struct Planes<'a> {
     portals: u32,
-    distance: u32,
-    normal: u32,
+    distance: PlaneSource,
+    normal: PlaneSource,
     projection: &'a [[i16; 3]; 6],
+}
+
+/// A collision BSP's planes as a portal names them: the guest's plane
+/// block, or a wide BSP's planes when the installed level names the
+/// header (docs/engine/wide-geometry.md): its guest header is empty, and a
+/// portal's plane index is an index into the wide BSP's planes.
+enum PlaneSource {
+    Guest(u32),
+    Wide(std::sync::Arc<crate::Bsp>),
+}
+
+impl PlaneSource {
+    /// The planes of the collision BSP whose header is at `bsp`.
+    fn of<G: GuestRead>(r: &mut Reader<'_, G>, bsp: u32) -> Result<Self, Bail> {
+        if let Some((_, wide)) = crate::wide_level::named(bsp) {
+            return Ok(Self::Wide(wide));
+        }
+        Ok(Self::Guest(r.u32(bsp.wrapping_add(layout::BSP_PLANES))?))
+    }
+
+    /// The first `words` words of plane `index` (the portal's `u32`).
+    fn words<G: GuestRead>(&self, r: &mut Reader<'_, G>, index: u32, words: usize) -> Result<[u32; 4], Bail> {
+        match self {
+            Self::Guest(planes) => {
+                let b = r.bytes(planes.wrapping_add(index.wrapping_shl(4)), 4 * words as u32)?;
+                Ok(std::array::from_fn(|k| if k < words { word(&b, 4 * k) } else { 0 }))
+            }
+            Self::Wide(bsp) => bsp.planes.get(index as usize).copied().ok_or(Bail::Data),
+        }
+    }
 }
 
 /// Reads that remember their spans, so a provider can watch them.
@@ -206,8 +236,8 @@ impl Topology {
         let portals_at = r.u32(s.wrapping_add(PORTALS))?;
         let head = r.bytes(s.wrapping_add(CLUSTER_COUNT), 8)?;
         let (count, clusters_at) = (word(&head, 0), word(&head, 4));
-        let distance_planes = r.u32(own_bsp.wrapping_add(BSP_PLANES))?;
-        let normal_planes = r.u32(key.bsp.wrapping_add(BSP_PLANES))?;
+        let distance_planes = PlaneSource::of(&mut r, own_bsp)?;
+        let normal_planes = PlaneSource::of(&mut r, key.bsp)?;
         let n = count.min(MAX_CLUSTERS);
         let block = r.bytes(clusters_at, n * CLUSTER_STRIDE)?;
         let mut builder = PortalBuilder::default();
@@ -301,11 +331,10 @@ impl PortalBuilder {
         planes: &Planes<'_>,
     ) -> Result<Test, Bail> {
         use layout::*;
-        let plane_offset = word(p, PORTAL_PLANE as usize).wrapping_shl(4);
-        let plane = r.bytes(planes.distance.wrapping_add(plane_offset), 16)?;
-        let plane: [u32; 4] = std::array::from_fn(|k| word(&plane, 4 * k));
+        let index = word(p, PORTAL_PLANE as usize);
+        let plane = planes.distance.words(r, index, 4)?;
         let sphere: [u32; 4] = std::array::from_fn(|k| word(p, PORTAL_SPHERE as usize + 4 * k));
-        let projection = self.projection(r, p, planes, plane_offset);
+        let projection = self.projection(r, p, planes, index);
         Ok(Test {
             plane,
             sphere,
@@ -318,11 +347,11 @@ impl PortalBuilder {
         r: &mut Reader<'_, G>,
         p: &[u8],
         planes: &Planes<'_>,
-        plane_offset: u32,
+        index: u32,
     ) -> Result<Projection, Bail> {
         use layout::*;
-        let normal = r.bytes(planes.normal.wrapping_add(plane_offset), 12)?;
-        let normal: [u32; 3] = std::array::from_fn(|k| word(&normal, 4 * k));
+        let [nx, ny, nz, _] = planes.normal.words(r, index, 3)?;
+        let normal = [nx, ny, nz];
         let crate::bsp::Pick {
             axis,
             positive,

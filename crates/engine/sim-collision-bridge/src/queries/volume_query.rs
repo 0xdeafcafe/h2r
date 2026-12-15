@@ -7,6 +7,7 @@
 //! transfer resumed at the retail site after it
 //! (`guest_layout::points::COLLISION_VOLUME_QUERY`).
 mod bounds;
+pub(crate) mod records;
 
 use crate::glue::{Memory, add_flags, call, logic_flags, pop, push, ret};
 use runtime::{CpuAbi, GuestFault, TransferAbi};
@@ -153,6 +154,24 @@ fn widen(c: &mut CpuAbi, a: u32, b: u32) -> u32 {
 
 fn after_search(c: &mut CpuAbi, g: &mut impl Memory) -> Out {
     if c.eax & 0xff != 0 && c.ebx != 0 {
+        if let Some((bsp, topology)) = sim_collision::wide_level::named_edges(c.edi) {
+            // A wide structure BSP: its records come from its own arrays,
+            // as `0x245aa0` would leave them (`records`).
+            let a = records::Args {
+                matrix: 0,
+                height: g.u32(c.esp.wrapping_add(0x1038))?,
+                value: g.u32(c.esp.wrapping_add(0x103c))?,
+                first: u32::MAX,
+                second: u32::MAX,
+                block: c.ebp,
+            };
+            let [surfaces, edges, vertices] = records::read_lists(g, c.esi)?;
+            let lists = records::Lists { surfaces: &surfaces, edges: &edges, vertices: &vertices };
+            c.ebx = c.ebp;
+            c.edi = c.esi;
+            records::write(c, g, &bsp, &topology, &lists, c.esi, &a)?;
+            return after_instances(c, g);
+        }
         c.eax = g.u32(c.esp.wrapping_add(0x103c))?;
         c.ecx = g.u32(c.esp.wrapping_add(0x1038))?;
         push(c, g, u32::MAX)?;

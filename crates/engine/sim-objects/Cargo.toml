@@ -24,6 +24,9 @@ sim-collision.workspace = true
 # The x87 model: the movement's trig and double-rounded sums and the
 # projectile step's `fsin` and `fcos`.
 x87.workspace = true
+# The placement limits the re-create pass lays its mask out by
+# (`placement_respawn`; `map::limits`).
+map.workspace = true
 
 [features]
 # `synth`: synthetic object pools and definition tags in guest form, for

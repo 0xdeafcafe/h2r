@@ -36,7 +36,9 @@ connection to hold `session.claim`.
 | `world.effect_parts` | read | [`world.effect_parts`](agent-api-world.md#worldeffect_parts) |
 | `world.effect_systems` | read | [`world.effect_systems`](agent-api-world.md#worldeffect_systems) |
 | `object.markers` | read | [`object.markers`](agent-api-world.md#objectmarkers) |
+| `memory.state` | read | [`memory.state`](agent-api-world.md#memorystate) |
 | `memory.tags` | read | [`memory.tags`](agent-api-world.md#memorytags) |
+| `sim.pools` | read | [`sim.pools`](agent-api-world.md#simpools) |
 | `world.breakable` | read | [`world.breakable`](agent-api-world.md#worldbreakable-broken-glass) |
 | `net.replication` | read | [`net.replication`](agent-api-world.md#netreplication) |
 | `actors.net` | read | [`actors.net`](agent-api-world.md#actorsnet) |

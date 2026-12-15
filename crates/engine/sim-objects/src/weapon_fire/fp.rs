@@ -7,9 +7,11 @@
 //! operations in retail's order.
 
 /// `floor` of a finite binary64. Its NaN and infinity path (`0x324995`, the
-/// CRT's error handling) is not modelled: a named panic.
+/// CRT's error handling) is not modelled: a gap that keeps the value.
 pub fn floor(x: f64) -> f64 {
-    assert!(x.is_finite(), "floor 0x321099 of {x}: the CRT's NaN and infinity path 0x324995 is not modelled");
+    if !x.is_finite() {
+        return logging::gap!(x, "floor 0x321099 of {x}: the CRT's NaN and infinity path 0x324995 is not modelled; the value stands");
+    }
     x.floor()
 }
 

@@ -1358,3 +1358,81 @@ fn scenario_undo_reaches_the_tag_edits_the_dirty_mark_counts() {
     app.dispatch(Action::Redo);
     assert_eq!(fields(&app)["speed"], json!(4.0));
 }
+
+/// A block the map stores once and points two tags at (two shaders'
+/// parameters): the weapon's parts list lies in tag 3's own bytes. An
+/// edit of it through the weapon is refused by name and changes neither
+/// tag, so no dirty mark, diff or patch is put on the other tag.
+#[test]
+fn an_edit_of_data_another_tag_holds_is_refused_and_changes_nothing() {
+    let t = Temp::new("shared-block");
+    let mut src = map();
+    let w = META_FILE + 0x1100;
+    let other = fixture::id(3);
+    put(&mut src, w + 8, 1);
+    put(&mut src, w + 0xc, META + 0x1200);
+    let (mut app, _, _) = app_on(&t.0, src);
+    let owner = app.tags.tag(other).unwrap().name.clone();
+    let before = app.tags.read(other, META + 0x1200, 0xc).unwrap();
+
+    let a = set_field(&app.tags, weap_id(), "parts[0].value", &json!(5)).unwrap();
+    tag(&mut app, a);
+    assert_eq!(app.tags.read(other, META + 0x1200, 0xc).unwrap(), before);
+    assert!(!app.tags.is_changed(other));
+    assert!(!app.tags.is_changed(weap_id()));
+    let said = app.status().map(|s| s.text().to_owned()).unwrap_or_default();
+    assert!(said.contains(&owner) && said.contains("shares"), "{said}");
+}
+
+/// The weapon with two fields named `flags`: the embedded `base` layer's
+/// at +0x4 and the weapon's own at +0x8 (as Object's and Item's are in a
+/// retail weapon).
+fn two_flags_registry() -> &'static Registry {
+    static R: std::sync::OnceLock<Registry> = std::sync::OnceLock::new();
+    R.get_or_init(|| {
+        let schema = tags::schema::Schema::parse("group scnr 0x10 align 4\ngroup weap 0x10 align 4\n").unwrap();
+        let mut defs = tags::defs::Defs::default();
+        defs.parse_into(
+            "test",
+            "\
+struct base 0x8
+  0x0 f32 speed
+  0x4 flags16 flags bits=loud|quiet
+  0x6 enum16 mode values=off|on|auto
+group weap 0x10
+  0x0 struct base base
+  0x8 flags32 flags bits=_|_|unaffected_by_gravity
+  0xc u32 value
+",
+        )
+        .unwrap();
+        Registry::build(&schema, &defs)
+    })
+}
+
+/// A name two fields share addresses neither: `flags` is refused with
+/// both offsets, never resolved to the first (another field), and every
+/// row's path, read key and edit names its own field by offset.
+#[test]
+fn a_field_name_two_fields_share_addresses_neither() {
+    let t = Temp::new("two-flags");
+    let (mut app, _, _) = app_with_registry(&t.0, map(), two_flags_registry());
+    let id = weap_id();
+    let why = set_field(&app.tags, id, "flags", &json!(["unaffected_by_gravity"])).unwrap_err();
+    assert!(why.contains("+0x4") && why.contains("+0x8"), "{why}");
+    assert!(tag_api::resolve(&app.tags, id, "flags").is_err());
+
+    let layout = app.tags.layout(id).unwrap().clone();
+    let own = layout.field_at(0x8).unwrap();
+    let base = layout.field_at(0x4).unwrap();
+    assert_eq!(tag_api::step_name(&layout, own), "+0x8");
+    assert_eq!(tag_api::step_name(&layout, base), "+0x4");
+    assert_eq!(tag_api::step_name(&layout, layout.field_at(0x0).unwrap()), "speed");
+    let f = fields(&app);
+    assert!(f.get("flags").is_none() && f.get("+0x4").is_some() && f.get("+0x8").is_some(), "{f}");
+
+    let before = app.tags.read(id, WEAP + 4, 2).unwrap();
+    set(&mut app, "+0x8", json!(["unaffected_by_gravity"]));
+    assert_eq!(app.tags.read(id, WEAP + 4, 2).unwrap(), before, "the other flags field is untouched");
+    assert_eq!(fields(&app)["+0x8"], json!(["unaffected_by_gravity"]));
+}

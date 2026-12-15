@@ -186,8 +186,13 @@ fn name(m: &dyn GuestMemory, at: u32) -> Result<String, RpcError> {
 fn threads(m: &dyn GuestMemory) -> Result<Value, RpcError> {
     let (count, defs) = definitions(m, 0x1b8)?;
     let array = DatumArray::at(pointer(m, THREADS)?);
+    // The guest's records mirror the VM's threads; the map's load sized the
+    // array (engine::hs_pool), so its own capacity bounds the slots.
     let used = array.header_field(m, layout::HIGH_WATER).map_err(fault)?;
-    if !(0..=320).contains(&used) { return Err(unavailable("invalid HS thread count")); }
+    let records = array.header_field(m, layout::MAXIMUM_COUNT).map_err(fault)?;
+    if !(0..=records).contains(&used) || records > hs::vm::RETAIL_THREADS as i32 {
+        return Err(unavailable("invalid HS thread count"));
+    }
     let mut out = Vec::new();
     for slot in 0..used {
         let Some(at) = array.get_absolute(m, slot).map_err(fault)? else { continue };
@@ -345,6 +350,7 @@ mod tests {
             .put(0x2000, &[0;32]).put(0x2000, b"wave").put_u16(0x2020, 1)
             .put_u32(THREADS, 0x3000).put_u32(0x3000 + layout::ELEMENT_SIZE, 0x418)
             .put_u32(0x3000 + layout::HIGH_WATER, 2).put_u32(0x3000 + layout::DATA, 0x4000)
+            .put_u32(0x3000 + layout::MAXIMUM_COUNT, 320)
             .put_u16(0x4000, 0).put_u16(0x4418, 8).put_u8(0x441a, 0)
             .put_u16(0x441c, 0).put_u32(0x4420, (-2i32) as u32);
         let v = threads(&m).unwrap();

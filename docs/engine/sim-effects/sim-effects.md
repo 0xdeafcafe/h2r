@@ -43,14 +43,14 @@ Rust-owned data, so Theater steps particles with no guest running.
 | Module | Retail | What it does |
 |---|---|---|
 | `records.rs` | `[0x51ec84]` particles (`0x40`), `[0x51ec88]` emitters (`0x4c`), `[0x510c74]` systems (`0x54`) | each layout as a record that round-trips its retail bytes |
-| `table.rs` | the four datum arrays | `ParticleTable`: four pools (particles, emitters, systems and the locations `[0x51ec8c]`) with retail's salted handles, `import` and `scatter` for the guest's arrays, and `ParticleStore`, the world's `kind::PARTICLES` section |
+| `table.rs` | the four datum arrays | `ParticleTable`: four pools (particles, emitters, systems and the locations `[0x51ec8c]`) with retail's salted handles, sized by `ParticleLimits` (`RETAIL` 1,024, 256, 128, 256; an import takes each guest header's count; [effects-parts.md](effects-parts.md#pool-limits)), `import` and `scatter` for the guest's arrays, and `ParticleStore`, the world's `kind::PARTICLES` section |
 | `update.rs` | `PARTICLE_SYSTEM_UPDATE` `247140` | one emitter's particles a tick: age, wrap or expire, rest test, motion, death, unlink and bounds, in retail's order |
 | `emitter.rs`, `place.rs` | `247470`, `247950`'s tail, `173fd0`, `143070`, `2ba3e0` and kin | the emitter step, the birth tail and the placement leaves ([below](#emitter-step-and-birth-tail)) |
 | `birth.rs` | `PARTICLE_BIRTH` `247950` (data half), `247470`'s accumulator loop | slot, head link, flags, variant and four 16-bit draws; lifespan and spin; whole births owed |
 | `shape.rs` | `PARTICLE_BIRTH`'s shape stage `249170`, the property sampler `246cd0` | rate, spin, position and direction of a newborn from one of ten shapes, over a `Retail` address space |
 | `inputs.rs` | `173ba0`, `248df0` | the values a property reads (age, draws, place, colour, clock, effect datum, fraction, alpha byte), for each bit of a mask |
 | `clock.rs` | `175270`, `248620`, `248d90`, `248970` | a system's tick, its location and the emission fade ([below](#system-clock-and-emission-fade)) |
-| `stepper.rs` | | `Stepper::start(env, retail, effect, place, seed)` (`start_at` with a `Mount`), `tick(env, retail)` at the fixed 30 Hz and `read()` for the native particle stage |
+| `stepper.rs` | | `Stepper::start(env, retail, effect, place, seed)` (`start_at` with a `Mount`), `tick(env, retail)` at the fixed 30 Hz and `read()` for the native particle stage, on a table of `ParticleLimits::RAISED` (32,768 particles, 4,096 of the rest) |
 
 Every float in the update is one SSE scalar op on the `simd` model under
 MXCSR `0x1f80`, destination operand first, so results and NaN payloads are

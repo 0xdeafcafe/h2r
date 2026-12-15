@@ -44,7 +44,7 @@ excludes the flag, bomb, ball and Juggernaut item from supplies.
 The two hands use slots `U+0x212` and `U+0x213`. The first other occupied
 slot is the stowed weapon.
 
-`arms::pickups` walks the objects array (at most 2048) for live weapon
+`arms::pickups` walks the objects array (every slot up to its capacity) for live weapon
 objects with no parent: placed weapons from the netgame spawns and dropped
 ones alike. A pickup is **useful** when it is a gun with something in it.
 A fault while reading weapons leaves the bot playing without the weapons

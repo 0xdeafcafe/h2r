@@ -1045,13 +1045,7 @@ impl TagFields {
                 let action = tag_api::block(app.shown_tags(), id, path, op)
                     .map_err(|e| err(code::REFUSED, format!("{path}: {e}")))?;
                 perform(app, action)?;
-                let count = tag_api::resolve(&app.tags, id, path)
-                    .ok()
-                    .and_then(|(at, _, f)| {
-                        tag_api::value(&app.tags, id, at, &f)
-                            .as_array()
-                            .map(Vec::len)
-                    });
+                let count = block_count(app, id, path);
                 match asked {
                     BlockOp::Insert(index) => Ok(json!({ "count": count, "index": index })),
                     BlockOp::Clear => Ok(json!({ "count": count, "removed": before })),
@@ -1062,18 +1056,26 @@ impl TagFields {
     }
 }
 
-/// The elements the block at `path` has now.
+/// The elements the block at `path` has now: its pair's count, not the
+/// length of a read, which stops at `tag_api`'s preview of a long list.
 fn block_count(app: &App, id: TagId, path: &str) -> Option<usize> {
     let (at, _, f) = tag_api::resolve(&app.tags, id, path).ok()?;
-    tag_api::value(&app.tags, id, at, &f).as_array().map(Vec::len)
+    let Kind::Block(child) = &f.kind else {
+        return None;
+    };
+    app.tags.block(id, at + f.offset, child).map(|(n, _)| n as usize)
 }
 
 /// Run a window command that edits the tag, one undo step; a refusal is
-/// `REFUSED` with its reason.
+/// `REFUSED` with its reason and leaves the tags as they were.
 fn act(app: &mut App, action: Action) -> Result<(), agent_proto::RpcError> {
-    app.perform(action, false).map_err(|r| match r {
-        crate::app::Refused::Failed(e) => err(code::REFUSED, e),
-        other => refused(other),
+    let mark = app.tags.undo_len();
+    app.perform(action, false).map_err(|r| {
+        app.roll_back_tags(mark);
+        match r {
+            crate::app::Refused::Failed(e) => err(code::REFUSED, e),
+            other => refused(other),
+        }
     })?;
     Ok(())
 }
@@ -1089,9 +1091,15 @@ pub(super) fn no_target(app: &App) -> Result<(), agent_proto::RpcError> {
 
 /// Applies a Tags tool command the way the window does, with its outcome.
 pub(super) fn perform(app: &mut App, action: crate::app::TagAction) -> Result<(), agent_proto::RpcError> {
-    app.perform(Action::Tag(action), false).map_err(|r| match r {
-        crate::app::Refused::Failed(e) => err(code::REFUSED, e),
-        other => refused(other),
+    let mark = app.tags.undo_len();
+    app.perform(Action::Tag(action), false).map_err(|r| {
+        // A refused command changes nothing: a step it made before the
+        // refusal came is taken back.
+        app.roll_back_tags(mark);
+        match r {
+            crate::app::Refused::Failed(e) => err(code::REFUSED, e),
+            other => refused(other),
+        }
     })?;
     // End the step: the next call is its own undo step.
     let _ = app.perform(Action::Tag(crate::app::TagAction::Seal), false);

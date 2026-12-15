@@ -6,19 +6,26 @@
 //!
 //! * Keys are digital: buttons report 255, stick keys full deflection
 //!   (diagonals are normalised to the unit circle), trigger keys 1.0.
-//! * Mouse motion drives the right stick when `mouse.look` is on. Motion is
-//!   held until the guest has read a state carrying it
+//! * Mouse motion turns the player when `mouse.look` is on. Motion is held
+//!   until the guest has read a state carrying it
 //!   ([`HostBackend::state_read`]), not until the next `sync`: the manager
-//!   syncs far more often than the game polls, and a per-sync reset left the
-//!   game seeing a centred stick on almost every read. The deflection is the
-//!   mouse *speed* over the guest's read interval, `delta * sensitivity *
-//!   (1/60 s) / interval` (the interval counts as at least 1/60 s), so at a
-//!   60 Hz read rate it is `delta * sensitivity` as before, and since Halo
-//!   treats the stick as a turn rate, turning per mouse count does not grow
-//!   or shrink with the game's frame rate. Motion left unread for over
-//!   [`STALE_MOTION`] is dropped instead of arriving later as a flick.
+//!   syncs far more often than the game polls, and a per-sync reset would
+//!   lose most of it.
+//!   - **Direct** (a look sink is installed, [`crate::look::direct`]): the
+//!     counts become a turn of a fixed angle per count
+//!     ([`crate::look::direct_turn`]), reported by
+//!     [`HostBackend::look_turn`] and carried by the guest's read
+//!     (`InputManager::take_look`). The right stick is the keys' alone.
+//!     No turn while a menu owns the pad.
+//!   - **Stick** (no sink): the deflection is the mouse *speed* over the
+//!     guest's read interval, `delta * sensitivity * (1/60 s) / interval`
+//!     (the interval counts as at least 1/60 s); Halo treats the stick as
+//!     a turn rate.
+//!
+//!   Motion left unread for over [`STALE_MOTION`] is dropped instead of
+//!   arriving later as a flick.
 //! * The virtual pad is not "physical": no deadzone is applied, so tiny mouse
-//!   deltas still register.
+//!   deltas still register on the stick path.
 //! * Rumble is off by default (`XInputSetState` returns 50, like a pad without
 //!   motors). [`KeyboardMouse::set_rumble_supported`] makes the pad advertise both
 //!   motors and accept feedback like a standard controller; requests then
@@ -45,7 +52,7 @@ use crate::bindings::{Bindings, Control, Input, MouseButton, canonical_key, menu
 use crate::gamepad::Rumble;
 use crate::host::{HostButton, HostButtons, HostPad, HostPadId, HostPadState};
 
-use crate::look::LookMotion;
+use crate::look::{LookMotion, Turn};
 pub use crate::look::{LOOK_FRAME, STALE_MOTION};
 use crate::touch::{TouchFrame, TouchPad, TouchTuning};
 
@@ -121,6 +128,11 @@ struct Inner {
     mouse: HashSet<MouseButton>,
     /// Mouse motion the guest has not read yet (`crate::look`).
     look: LookMotion,
+    /// Mouse look goes direct (`Some(true)`) or on the stick
+    /// (`Some(false)`); `None` follows [`crate::look::direct`].
+    direct: Option<bool>,
+    /// The direct turn the newest state carries ([`HostBackend::look_turn`]).
+    turn: Turn,
     enabled: bool,
     rumble_supported: bool,
     rumble: Rumble,
@@ -141,6 +153,7 @@ impl Inner {
 
     fn drop_motion(&mut self) {
         self.look.clear();
+        self.turn = [0.0; 2];
     }
 
     fn held(&self, c: Control) -> bool {
@@ -169,6 +182,8 @@ impl KeyboardMouse {
                 keys: HashMap::new(),
                 mouse: HashSet::new(),
                 look: LookMotion::default(),
+                direct: None,
+                turn: [0.0; 2],
                 enabled: true,
                 rumble_supported: false,
                 rumble: Rumble::default(),
@@ -213,6 +228,12 @@ impl KeyboardMouse {
         if !on {
             i.release_all();
         }
+    }
+
+    /// Mouse look direct (`Some(true)`), on the stick (`Some(false)`), or
+    /// as [`crate::look::direct`] says (`None`, the default).
+    pub fn set_direct_look(&self, direct: Option<bool>) {
+        self.lock().direct = direct;
     }
 
     /// Advertise motors and accept rumble feedback (see the module docs).
@@ -377,7 +398,7 @@ impl KeyboardMouse {
     }
 
     /// Relative mouse motion in counts (screen space: +y is down). Non-finite
-    /// values are ignored. It stays on the right stick until the guest reads it.
+    /// values are ignored. It is held until the guest reads it.
     pub fn mouse_motion(&self, dx: f64, dy: f64) {
         if dx.is_finite() && dy.is_finite() {
             let now = (self.clock)();
@@ -449,6 +470,8 @@ impl KeyboardMouse {
     /// spends the motion this state carried.
     pub fn state(&self) -> HostPadState {
         let now = (self.clock)();
+        // Asked before the lock: the flag is the host's.
+        let menu_up = (self.menu)();
         let mut i = self.lock();
         use Control::*;
         let mut s = HostPadState::default();
@@ -483,12 +506,31 @@ impl KeyboardMouse {
             axis(i.held(RightStickDown), i.held(RightStickUp)),
         );
         let m = i.bindings.mouse;
-        // Mouse up (dy < 0) looks up. Unclamped here: the vector is scaled
-        // back to the unit circle below, which keeps a fast flick's direction.
-        let (lx, ly) = i.look.stick(now, f64::from(m.sensitivity), m.invert_y);
-        if m.look {
-            s.right_stick.0 = (f64::from(s.right_stick.0) + lx) as f32;
-            s.right_stick.1 = (f64::from(s.right_stick.1) + ly) as f32;
+        let direct = i.direct.unwrap_or_else(crate::look::direct);
+        if m.look && direct {
+            // Direct: the counts become a turn that rides with the read
+            // (`look_turn`); the stick stays where the keys put it. No turn
+            // while a menu owns the pad: the motion is dropped.
+            let counts = i.look.sample();
+            i.turn = if menu_up {
+                [0.0; 2]
+            } else {
+                crate::look::direct_turn(
+                    counts,
+                    f64::from(m.sensitivity),
+                    m.invert_y,
+                    crate::touch_look::zoom(),
+                )
+            };
+        } else {
+            i.turn = [0.0; 2];
+            // Mouse up (dy < 0) looks up. Unclamped here: the vector is scaled
+            // back to the unit circle below, which keeps a fast flick's direction.
+            let (lx, ly) = i.look.stick(now, f64::from(m.sensitivity), m.invert_y);
+            if m.look {
+                s.right_stick.0 = (f64::from(s.right_stick.0) + lx) as f32;
+                s.right_stick.1 = (f64::from(s.right_stick.1) + ly) as f32;
+            }
         }
         let t = i.touch.state(now);
         s.buttons = HostButtons::from_bits(s.buttons.bits() | t.buttons.bits());
@@ -538,6 +580,12 @@ impl HostBackend for KeyboardMouse {
         let mut i = self.lock();
         i.look.read(now);
         i.touch.read(now);
+    }
+
+    /// The turn the newest state carries (direct mouse look); zero on the
+    /// stick path.
+    fn look_turn(&mut self, _id: HostPadId) -> Turn {
+        self.lock().turn
     }
 
     fn set_rumble(&mut self, _id: HostPadId, rumble: Rumble) {
@@ -657,6 +705,59 @@ mod tests {
         *now.lock().unwrap() += STALE_MOTION + LOOK_FRAME;
         k.mouse_motion(1.0, 0.0);
         assert_eq!(gp(&k).thumb_rx, (0.04f32 * 32767.0).round() as i16);
+    }
+
+    /// A direct-look pad on a hand-wound clock, with `menu` as the menu flag.
+    fn direct(menu: bool) -> (KeyboardMouse, Arc<Mutex<Instant>>) {
+        let (k, now) = clocked(Bindings::default());
+        let k = k.with_menu_flag(Arc::new(move || menu));
+        k.set_direct_look(Some(true));
+        (k, now)
+    }
+
+    #[test]
+    fn direct_look_turns_by_angle_and_leaves_the_stick_centred() {
+        let (mut k, now) = direct(false);
+        k.mouse_motion(10.0, -5.0); // right, up
+        let g = gp(&k);
+        assert_eq!((g.thumb_rx, g.thumb_ry), (0, 0), "no stick deflection");
+        let want = crate::look::direct_turn((10.0, -5.0), 0.04, false, crate::touch_look::zoom());
+        assert_eq!(k.look_turn(HostPadId(0)), want);
+        assert!(want[0] > 0.0 && want[1] > 0.0);
+        // However long the motion took: an angle, not a rate.
+        *now.lock().unwrap() += LOOK_FRAME * 30;
+        let _ = k.state();
+        assert_eq!(k.look_turn(HostPadId(0)), want);
+        // Read: spent. Motion after the sample survives it.
+        k.mouse_motion(2.0, 0.0);
+        k.state_read(HostPadId(0));
+        let _ = k.state();
+        let rest = crate::look::direct_turn((2.0, 0.0), 0.04, false, crate::touch_look::zoom());
+        assert_eq!(k.look_turn(HostPadId(0)), rest);
+        k.state_read(HostPadId(0));
+        let _ = k.state();
+        assert_eq!(k.look_turn(HostPadId(0)), [0.0; 2]);
+    }
+
+    #[test]
+    fn direct_look_keeps_the_keys_stick_and_drops_turns_under_a_menu() {
+        let b = Bindings::from_toml("[bind]\nright_stick_right = [\"L\"]").unwrap();
+        let (k, _) = clocked(b);
+        k.set_direct_look(Some(true));
+        let k = k.with_menu_flag(Arc::new(|| false));
+        k.key_down("KeyL");
+        k.mouse_motion(50.0, 0.0);
+        assert_eq!(gp(&k).thumb_rx, 32767, "a bound key still deflects the stick");
+        let (mut m, _) = direct(true);
+        m.mouse_motion(50.0, 0.0);
+        let _ = m.state();
+        assert_eq!(m.look_turn(HostPadId(0)), [0.0; 2], "no turn under a menu");
+        // The stick path stays for a pad told so.
+        let (mut s, _) = clocked(Bindings::default());
+        s.set_direct_look(Some(false));
+        s.mouse_motion(5.0, 0.0);
+        assert!(gp(&s).thumb_rx > 0);
+        assert_eq!(s.look_turn(HostPadId(0)), [0.0; 2]);
     }
 
     #[test]

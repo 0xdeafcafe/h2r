@@ -360,8 +360,6 @@ pub(super) fn sun(ui: &Ui, app: &mut App) {
 pub(super) struct EnvWrite {
     /// The file, as the chip names it: `environment/<map>.json`.
     pub file: String,
-    /// Its whole path, the header's path line.
-    pub place: String,
     /// The draft's values its file does not hold yet ([`unsaved`]), and
     /// the fields of each cloud or world draft over its source.
     pub unsaved: usize,
@@ -427,7 +425,7 @@ pub(super) fn env_write(app: &mut App) -> Option<EnvWrite> {
     }
     let unsaved = timed + sources.iter().map(|s| s.2).sum::<usize>();
     let sources = sources.into_iter().map(|(what, file, _)| (what, file)).collect();
-    Some(EnvWrite { file: short_file(&place), place, unsaved, sources })
+    Some(EnvWrite { file: short_file(&place), unsaved, sources })
 }
 
 /// Saves the time of day and each cloud or world draft
@@ -438,7 +436,7 @@ pub(super) fn save_env(app: &mut App, failed: &mut Option<String>) {
 }
 
 /// The tool's header (the data-view kit's, `controls::page_header`): the
-/// file the environment is kept in, the write chip (where edits
+/// write chip (the file the environment is kept in, where edits
 /// go and how many are unsaved, from the real comparison, a cloud or world
 /// draft over its source counted and named under it) and Save, Revert and
 /// Reset to game, greyed with the reason. The dock's head names the tool,
@@ -463,7 +461,9 @@ pub(super) fn header(ui: &Ui, app: &mut App, failed: &mut Option<String>) {
         // The dock's head over the panel names the tool.
         title: "",
         kind: "Time, sky and light",
-        path: write.as_ref().map_or("", |w| w.place.as_str()),
+        // The write chip names the file (`environment/<map>.json`): a
+        // second, full path beside it only repeated its end.
+        path: "",
         write: write.as_ref().map(|w| WriteChip::To { package: &w.file, scope: "This map", unsaved: w.unsaved }),
         actions: shown,
     };

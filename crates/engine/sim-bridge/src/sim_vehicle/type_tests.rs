@@ -1,8 +1,10 @@
 //! The vehicle physics types `f3010` and `f4800`
 //! ([`sim_objects::vehicle_physics`]) against the lifted bodies on one
 //! memory (`crate::lifted_diff`; needs `H2_XBE`, else each test passes
-//! without running). Every guest callee is a stub; what a callee would
-//! leave in the frame is written into it first, on both sides. The frame
+//! without running). Every guest callee is a stub but the contact solver
+//! `2056e0`: the kernel on the typed side, the lifted body on the other,
+//! its callees stubbed as in `solve_tests`. What a callee would leave in
+//! the frame is written into it first, on both sides. The frame
 //! (its locals, not the registers the function saves), the body, the
 //! buffer and the definition are compared.
 //!
@@ -12,6 +14,8 @@
 //! not write names itself as a fault.
 
 use super::physics_tests::{Rng, fill, put, putf, regs, world};
+use super::forces_tests::{below_solve, forces_frame};
+use super::solve_tests::{SET, fill_stack, solve_stubs, solve_world};
 use super::*;
 use crate::lifted_diff::{Case, STACK, Stub, check_masked};
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, Ret};
@@ -91,13 +95,18 @@ mod f3010_case {
         // below them are not compared.
         let locals = STACK - 0x74;
         fill(&mut w, locals, 0x74, &mut rng);
+        solve_world(&mut w, &mut rng, SET, true, seed % 4);
+        fill_stack(&mut w, &mut rng, locals);
+        // The forces' frame below the solver's (`f3010` enters it at
+        // `ESP - 9c`).
+        forces_frame(&mut w, &mut rng, below_solve(STACK - 0x9c));
         let length = [0.0f32, 1.3, -1.0, 0.0001][seed as usize % 4];
-        let stubs = [
+        let mut stubs = vec![
             Stub::new(a::ROOT_VELOCITY, 1, 4, 0),
             Stub { xmm0: 0.7f32.to_bits(), ..Stub::new(a::UNIT_SCALE, 0, 0, 0) },
             Stub { xmm0: length.to_bits(), ..Stub::new(a::NORMALISE, 0, 0, 0) },
-            Stub::new(a::SOLVE, 5, 0x14, 0),
         ];
+        stubs.extend(solve_stubs(seed));
         let cell = 0.04f32 + (seed % 5) as f32 * 0.01;
         let case = Case {
             point: 0x000f_3010,
@@ -157,16 +166,21 @@ mod f4800_case {
         put(&mut w, 0x0064_0100 + 24 + 8, BODY2);
         put(&mut w, BODY + 0x248, if seed % 3 == 0 { u32::MAX } else { 0xe200_0002 });
         // The buffer's contact set: a record with a small count at `+3c`.
-        const SET: u32 = 0x0064_9400;
-        fill(&mut w, SET, 0x80, &mut rng);
-        put(&mut w, BUF + 4, SET);
-        put(&mut w, SET + 0x3c, seed % 4);
+        const SET_F4800: u32 = 0x0064_9400;
+        fill(&mut w, SET_F4800, 0x80, &mut rng);
+        put(&mut w, BUF + 4, SET_F4800);
+        put(&mut w, SET_F4800 + 0x3c, seed % 4);
         // The locals sit at `[STACK - 0xd8, STACK)`; the saved registers
         // below them are not compared.
         let locals = STACK - 0xd8;
         fill(&mut w, locals, 0xd8, &mut rng);
+        solve_world(&mut w, &mut rng, SET_F4800, false, seed % 4);
+        fill_stack(&mut w, &mut rng, locals);
+        // The forces' frame below the solver's (`f4800` enters it at
+        // `ESP - 100`).
+        forces_frame(&mut w, &mut rng, below_solve(STACK - 0x100));
         let pick = |bit: u32| (seed >> bit) & 1;
-        let stubs = [
+        let mut stubs = vec![
             Stub::new(a::TRICK_START, 0, 0, pick(0)),
             Stub::new(a::A9120, 2, 8, 0),
             Stub::new(a::TRICK_STEP, 2, 8, pick(1)),
@@ -178,8 +192,8 @@ mod f4800_case {
             Stub { xmm0: [0.0f32, 0.3, 1.0, 0.8][(seed >> 3) as usize % 4].to_bits(), ..Stub::new(a::FRACTION, 0, 0, 0) },
             Stub::new(a::PRODUCT, 0, 0, locals),
             Stub::new(a::TRACE, 0, 0, 0),
-            Stub::new(a::SOLVE, 5, 0x14, 0),
         ];
+        stubs.extend(solve_stubs(seed));
         let case = Case {
             point: 0x000f_4800,
             writes: &w,

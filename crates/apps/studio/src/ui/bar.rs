@@ -182,10 +182,9 @@ pub(super) fn draw(
             ui.same_line();
             catalogue_menu(ui, app, actions, Menu::Engine, "The game's interface and the running game");
             ui.same_line();
-            if controls::document_tab_marked(
-                ui, device_word, "bar-devices", app.front_page() == crate::app::shell::Page::Link(crate::app::shell::LinkPage::Devices),
-                device_glyph, device_badge, false,
-            ) {
+            // A launcher at rest like Content and Engine beside it: the open
+            // Devices page is marked once, by its tab in the strip.
+            if controls::document_tab_marked(ui, device_word, "bar-devices", false, device_glyph, device_badge, false) {
                 command = Some(Command::Devices);
             }
             if let Some(status) = badge {

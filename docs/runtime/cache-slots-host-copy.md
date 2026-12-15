@@ -2,7 +2,7 @@
 
 Status: Built.
 Code: `crates/extensions/game-core/src/map_copy_direct.rs` (`advance`, `note_start`, `observe`, `idle`, `census`), `crates/extensions/game-core/src/map_copy.rs` (`paced_direct`), `crates/runtime/vfs/src/lib.rs` (`format_cache_device`, `blank_slots`, `note_slot_source`, `slot_removed`), `crates/runtime/vfs/src/host.rs` (`format_keeping`). Tests: `map_copy_direct::tests`, `crates/runtime/vfs/tests/storage.rs` (`the_cache_format_keeps_unchanged_slots_and_empties_the_slots_below`).
-Switch: `map-copy.direct`, `map-copy.keep` (both on by default for a player's boot), listed in [switches.md](switches.md).
+Switch: `map-copy.direct`, `map-copy.alias`, `map-copy.keep` (all on by default for a player's boot), listed in [switches.md](switches.md).
 
 Two ways a player's game spends less time on retail's cache-slot copy
 ([cache-slots.md](cache-slots.md)) while the game sees the results of its
@@ -44,6 +44,13 @@ lobby, at the last chunk. The last chunk is the game's: its job, its
 checksum, the compare with the header and the states after the payload.
 A read or write that moves less than a chunk stops the host at that chunk
 with nothing recorded for it, says so once (a `map_copy` warning naming the payload offset and the file's error, kept for `map_copy_direct::last_stop`), and the game copies the rest. The game meets the same read error at that chunk, and its copy fails with no word of why: the source's own line names the file (for a store level, `level maps: <path>: <raw hash and range>`).
+
+With `map-copy.alias` (on by default) the slot is bound as a VFS view of
+the source instead, and the host writes none of the payload: see
+[The copy machine binds the view](cache-slots.md#the-copy-machine-binds-the-view).
+The copy described here is what a bind that fails falls back to. A slot
+that was a view is not kept across launches: its file's header is the
+zeroed one, so the sample digest at N:'s next format does not match.
 
 `0x55bf24` is the copy's priority, not the map's type: the request's
 argument to `0x213d20`, raised in place when a caller asks again for the

@@ -14,8 +14,6 @@ use guest_layout::entry::Regs;
 const NONE: u32 = u32::MAX;
 /// The body's damage fields start here.
 const BASE: u32 = at::BODY;
-/// Where `da110`'s record lies in the frame.
-const RESULT: u32 = RECORD;
 
 const ARRAY: u32 = 0x0060_0000;
 const DATA_PTR: u32 = 0x0060_0100;
@@ -41,6 +39,18 @@ const PLAYER: u32 = 0xe100_0000;
 const ACTOR_DATUM: u32 = 0xa000_0003;
 /// Retail's frame: where the callees' result words lie.
 const FRAME_AT: u32 = STACK - FRAME;
+/// `d9f70`'s entry `ESP`: below the frame, its argument and the return
+/// address.
+const CHECK_AT: u32 = FRAME_AT - 8;
+/// The checked section's states (`0x50` bytes each), `ba690`'s region
+/// list, and the information's regions (`0x14` bytes each, key at `+4`).
+const STATES: u32 = 0x0060_2400;
+const LIST: u32 = 0x0060_2800;
+const REGIONS_AT: u32 = 0x0060_2900;
+const REGION_KEY: u32 = 0x0bad_0001;
+/// `d9f70`'s and `da110`'s callees the scenes reach.
+const REGIONS: u32 = sim_objects::damage::section::REGIONS;
+const STATE_NOTICE: u32 = sim_objects::damage::section::STATE_NOTICE;
 
 fn le(v: u32) -> Vec<u8> {
     v.to_le_bytes().to_vec()
@@ -48,6 +58,17 @@ fn le(v: u32) -> Vec<u8> {
 
 fn f(v: f32) -> Vec<u8> {
     le(v.to_bits())
+}
+
+/// What the state `da110` takes does to its record.
+#[derive(Clone, Copy, PartialEq)]
+enum Damage {
+    Nothing,
+    /// The state's region key is the information's first region, case 1:
+    /// bit 0 of the low mask at `+2c`, an effect.
+    Effect,
+    /// The state's kill flag, outside the silent mode: bit 2 at `+30`.
+    Destroyed,
 }
 
 /// What a case varies.
@@ -84,9 +105,12 @@ struct Scene {
     dt: f32,
     /// The frame word the entry finds at `S+24`.
     slot: u32,
-    check: u32,
-    /// What `da110` leaves in its block: the word at `+2c` or at `+30`.
-    damage: Option<(u32, u32)>,
+    /// Whether `d9f70` passes the checked state: its region `+22` is
+    /// negative, or `ba690` lists a level under the state's `+20`.
+    check: bool,
+    /// What `da110` leaves in its record: the region bit at `+2c`, the
+    /// kill at `+30`.
+    damage: Damage,
     overshield_player: u32,
     stun_hold: u32,
     recent: u32,
@@ -124,8 +148,8 @@ impl Scene {
             ticks: 2,
             dt: 0.5,
             slot: 0xaabb_cc00,
-            check: 0,
-            damage: None,
+            check: false,
+            damage: Damage::Nothing,
             overshield_player: NONE,
             stun_hold: 0,
             recent: 0,
@@ -194,7 +218,8 @@ fn writes(s: &Scene) -> Vec<(u32, Vec<u8>)> {
         (MAX_OVERSHIELD, f(3.0)),
         (DRAIN_SCALE, f(1.0)),
         (BYTE_SCALE, f(100.0)),
-        (INFO_AT, info.to_retail()),
+        // The record's fields lie from the information's `+38`.
+        (INFO_AT + sim_objects::damage_update::info::RECORD, info.to_retail()),
         (points::ACTORS.base, le(ACTORS)),
         (ACTORS + DATA, le(ACTOR_DATA)),
         (ACTOR_DATA + 3 * 0x888 + 0x54, le(ACTOR_REC)),
@@ -202,6 +227,30 @@ fn writes(s: &Scene) -> Vec<(u32, Vec<u8>)> {
         // What the entry finds in its frame.
         (FRAME_AT + 0x24, le(s.slot)),
     ];
+    // The checked section's states, the third of them `d9f70`'s and
+    // `da110`'s: no region (`+22` all ones) when the check passes, region 0
+    // otherwise, with no effect, spawn, seats or end.
+    let entry = STATES + 3 * 0x50;
+    w.push((STATES, vec![0; 8 * 0x50]));
+    w.push((entry + 0x22, if s.check { vec![0xff, 0xff] } else { vec![0, 0] }));
+    w.push((entry + 0x20, vec![0, 0]));
+    w.push((entry + 0x10, le(NONE)));
+    w.push((entry + 0x18, le(NONE)));
+    w.push((entry + 4, le(if s.damage == Damage::Destroyed { 0x80 } else { 0 })));
+    if s.damage == Damage::Effect {
+        w.push((entry + 2, vec![1, 0]));
+        w.push((entry + 0x3c, le(REGION_KEY)));
+        w.push((INFO_AT + 0xe0, le(1)));
+        w.push((INFO_AT + 0xe4, le(REGIONS_AT)));
+        w.push((REGIONS_AT + 4, le(REGION_KEY)));
+    }
+    // `ba690`'s list: region 0 at level 5, not under the state's 0.
+    w.push((LIST, vec![0, 5, 0, 0, 0, 0, 0, 0]));
+    // `da110`'s reads of the object: the header's type byte (a biped),
+    // and the body's attachment word (the silent mode's byte is the
+    // network byte at the globals' `+c`).
+    w.push((DATA_PTR + 12, le(0)));
+    w.push((BODY_AT + 0xd4, le(NONE)));
     for (i, &(level, hold, timer)) in s.sections.iter().enumerate() {
         let mut section = DamageSection::default();
         section.set_level(level);
@@ -209,14 +258,18 @@ fn writes(s: &Scene) -> Vec<(u32, Vec<u8>)> {
         section.set_timer(timer);
         w.push((SECTIONS_AT + 8 * i as u32, section.to_retail()));
         w.push((DEFINITIONS + 0x38 * i as u32 + 0x2c, f(s.rate)));
+        w.push((DEFINITIONS + 0x38 * i as u32 + 0x10, le(STATES)));
     }
     w
 }
 
 fn stubs(s: &Scene) -> Vec<Stub> {
     vec![
-        Stub::new(SECTION_CHECK, 1, 4, s.check),
-        Stub { effect: s.damage, ..Stub::new(SECTION_DAMAGE, 5, 0x14, 0x1111) },
+        // `d9f70`'s and `da110`'s callees: they run as Rust on the typed
+        // side and lifted on the other. `ba690` fills the count over the
+        // object's slot and the list's pointer below `d9f70`'s frame.
+        Stub { effect: Some((CHECK_AT + 4, 1)), second: Some((CHECK_AT - 0xc, LIST)), ..Stub::new(REGIONS, 1, 4, 0x1111) },
+        Stub::new(STATE_NOTICE, 3, 0xc, 0x1212),
         Stub::new(SECTION_EFFECTS, 3, 12, 0x2222),
         Stub::new(SECTION_DESTROYED, 1, 4, 0x3333),
         Stub::new(ACTOR, 0, 0, ACTOR_REC),
@@ -248,17 +301,16 @@ fn hold(held: u16, sub: u16) -> u16 {
 
 fn scenes() -> Vec<(&'static str, Scene)> {
     let base = Scene::new;
-    // The result word `da110` leaves at `+2c` (an effect) and at `+30`
-    // (a destroyed section).
-    let effect = Some((FRAME_AT + RESULT + 0x2c, 0x0000_0100));
-    let destroyed = Some((FRAME_AT + RESULT + 0x30, 0x0000_0004));
+    // What `da110` leaves at `+2c` (an effect) and at `+30` (a destroyed
+    // section).
+    let (effect, destroyed) = (Damage::Effect, Damage::Destroyed);
     let shielded = || Scene { shield_max: 1.0, shield: 0.25, ..base() };
     let regenerating = || Scene { body_max: 1.0, body: 0.5, ..base() };
     let sectioned = || Scene {
         info_count: 2,
         count_word: 2 << 3,
         sections: vec![(0, hold(2, 5), 0), (0, hold(1, 3), 0), (0, 0, 0), (0, 0, 0)],
-        check: 1,
+        check: true,
         ..base()
     };
     let decaying = |level: u8, timer: u16| Scene {
@@ -315,7 +367,7 @@ fn scenes() -> Vec<(&'static str, Scene)> {
         ("pending damage, bit six", Scene { flags: 0x40, ..base() }),
         ("pending damage, bit ten", Scene { flags: 0x400 | 0x8000, ..base() }),
         ("pending damage, network four", Scene { flags: 0x40 | 0x400, network: 4, ..base() }),
-        ("sections held", Scene { check: 0, ..sectioned() }),
+        ("sections held", Scene { check: false, ..sectioned() }),
         ("sections checked, no effect", sectioned()),
         ("a section damaged, an effect", Scene { damage: effect, ..sectioned() }),
         ("a section damaged, destroyed", Scene { damage: destroyed, ..sectioned() }),

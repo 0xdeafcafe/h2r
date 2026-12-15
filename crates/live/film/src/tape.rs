@@ -13,7 +13,8 @@
 //!   `select` and FIONREAD results, `XNetGetConnectStatus`, QoS results,
 //!   host randomness and the Live service's answers. Each holds what the
 //!   call returned and every guest byte it wrote.
-//! - **Pads**: every `XInputGetState` result (`xapi::tap`).
+//! - **Pads**: every `XInputGetState` result (`xapi::tap`), with the direct
+//!   look turn the read carried (two f32 bit patterns, little-endian).
 //!
 //! A tape block is one stream's run of consecutive entries. Inflated, it
 //! is `u8 version | u8 stream | u64 first index | u32 count` and then the
@@ -22,8 +23,9 @@
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 
-/// The tape layout this build writes and reads.
-pub const VERSION: u8 = 1;
+/// The tape layout this build writes and reads. 2: a pad read carries its
+/// direct look turn.
+pub const VERSION: u8 = 2;
 /// Bytes of one `XINPUT_STATE` (packet number and gamepad).
 pub const PACKET: usize = 22;
 /// The most entries one block holds.
@@ -129,6 +131,10 @@ pub struct PadRead {
     pub handle: u32,
     pub status: u32,
     pub packet: [u8; PACKET],
+    /// The direct look turn the read carried (radians `[right, up]`, as
+    /// f32 bits; `[0, 0]` is none): mouse look's angles
+    /// (`input::look`, docs/platform/input/input.md "Mouse look").
+    pub look: [u32; 2],
 }
 
 /// A whole tape: both streams from index 0.
@@ -286,6 +292,8 @@ pub fn encode_pads(first: u64, pads: &[PadRead]) -> Vec<u8> {
         put(&mut out, p.handle.into());
         put(&mut out, p.status.into());
         out.extend_from_slice(&p.packet);
+        out.extend_from_slice(&p.look[0].to_le_bytes());
+        out.extend_from_slice(&p.look[1].to_le_bytes());
     }
     out
 }
@@ -393,6 +401,10 @@ pub fn decode_block(bytes: &[u8]) -> Result<Block> {
                         handle: c.word()?,
                         status: c.word()?,
                         packet: c.take(PACKET)?.try_into()?,
+                        look: [
+                            u32::from_le_bytes(c.take(4)?.try_into()?),
+                            u32::from_le_bytes(c.take(4)?.try_into()?),
+                        ],
                     })
                 })
                 .collect::<Result<_>>()?,

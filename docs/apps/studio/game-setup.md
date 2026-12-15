@@ -24,11 +24,13 @@ content** (`Doc::GameContent`, key `game-content`), the game type page
 `Doc::Campaigns`) and **Playlists**. Content > Game variants opens Game
 content showing its variants (`game-content:variant`); the **Game
 variants** form (`Doc::GameVariants`, key `game-variants`) is the
-Variants lens's, and opens on its own for a variant with no script. A
-tab that holds unsaved edits asks Cancel, Discard or Save and close in the
+Variants lens's, and opens on its own for a variant with no script.
+
+A tab that holds unsaved edits asks Cancel, Discard or Save and close in the
 pending-edits list before it closes. **Firefight** and **Siege** are
-editors of the Map home, next to Encounters. Each one saves to the edit target as content. A skull set and
-a campaign are `data` items. A Firefight or Siege setup is a map variant
+editors of the Map home, next to Encounters. Each one saves to the edit target as content.
+
+A skull set and a campaign are `data` items. A Firefight or Siege setup is a map variant
 of the open map. Every control sends one `Action::GameSetup(SetupAction)`,
 and the agent API's methods make the same edits through the same
 functions.
@@ -65,14 +67,18 @@ Firefight editor (Map home)          Siege editor (Map home)
 
 The page shows a card for each skull, in the engine's order. The fifteen
 retail skulls come from `game_core::skulls::ABOUT`. Our six follow from
-index 15 (`content::skull_set::KEYS`). A card paints the skull in its
+index 15 (`content::skull_set::KEYS`).
+
+A card paints the skull in its
 tier's colour, gold or silver. The cards share the pane's width (at
 least 150 points each, no empty strip after the last column), and a
 name takes two lines before it is cut.
 
 Single-click selects a card, which keeps an accent outline whether it is
 on or off: it is the one the inspector changes. Double-click turns it on
-or off. The inspector shows the selected skull:
+or off.
+
+The inspector shows the selected skull:
 its switch, what it does, its tier, whether a multiplayer game may name it
 (`live_proto::skulls::MULTIPLAYER`) and the level that stocks it. For our
 skulls it also shows the effect's dials as value bars. A dial's default is
@@ -141,14 +147,17 @@ values the game offers).
 
 | Area | Holds |
 |---|---|
-| List | three groups of rows, each with its game type's glyph: **New**, a row per game type; **Built-in**, **Start from a built-in variant...**, a searchable dialog over the disc's own variants, which opens a copy to edit; **Saved**, the `game-variants` folder |
-| Form | the name and what the variant is (`Slayer Â· rules script`, with **Open script** to show a built-in script in the Game types editor), then the settings of the game type by page (`Schema::pages_for`): a switch for a setting whose two values are Off and On (No and Yes, Disabled and Enabled), a menu of the values the game offers for the rest, a number field without the disc |
+| List | three groups of rows, each with its game type's glyph: **New**, a row per game type and a few words of how it plays; **Built-in**, **Start from a built-in variant...**, a searchable dialog over the disc's own variants, which opens a copy to edit; **Saved**, the `game-variants` folder |
+| Form | the name and what the variant is (`Slayer · rules script`, with **Open script** to show a built-in script in the Game types editor), then the settings of the game type by page (`Schema::pages_for`): a switch for a setting whose two values are Off and On (No and Yes, Disabled and Enabled), a menu of the values the game offers for the rest, a number field without the disc |
 | Inspector | **Save**, Undo, Redo, Revert, Close; what the game would reject; **Use it**: **Save and launch in the open level**, and **Give to entry** for the entry picked in a dialog of the open playlist file's entries (**Pick an entry...**, disabled with its reason while no playlist file is open) |
 
 With no variant open the form is the page's one prompt, with **New
 Slayer variant** (`ui::game_setup::NEW_VARIANT`; on the game type page's
-Variants lens it points at the list's own **New**); the inspector waits
-quietly, and an empty **Saved** group is a one-line note.
+Variants lens it points at the list's own **New**); the inspector is
+away and the form takes its rail (`ui::game_setup::variant_open`), and an
+empty **Saved** group is a one-line note. How the settings were read (no
+disc, no `default.xbe`) is an amber line under **Built-in**, the choice it
+bears on (`editor_core::variant_sources::NO_DISC`).
 
 A number field keeps what is typed (`VariantsPage::draft`) and commits it
 on Enter, Tab or a click elsewhere; Escape puts back the value. Save,
@@ -162,7 +171,7 @@ Another file open, or a renamed playlist, needs a fresh pick.
 
 The variant's Undo and Redo are Edit > Undo and Redo, and Cmd+Z, while
 its form is in front (the tab or the Variants lens); with no step they are
-off, never a step of a document behind ([studio-flow.md](studio-flow.md#undo-and-unsaved-changes)).
+off, never a step of a document behind ([native-menu.md](native-menu.md#frame-protocol)).
 
 A new variant nobody has changed is clean: the tab, **Unsaved changes** and **Revert** show an edit only after one (`VariantEditor::has_changes`). The two dialogs are `variants.picker` (`which` builtin or entry), the entry pick is `variants.target`.
 
@@ -194,8 +203,8 @@ mission...** picks one, grouped by game. Drag a row to reorder.
 
 With no mission the centre is the page's one prompt: pick a level under
 **Add mission**, or, with no campaign level installed, **Open a disc or
-scenario...**; the inspector waits quietly until there is a mission to
-select (`State::quiet`).
+scenario...**; the inspector is away and the centre takes its rail until
+there is a mission to select (`Studio::game_setup_windows`).
 
 The inspector sets the mission's difficulty, co-op seats, skulls, starting
 location and end trigger volume. **Open level** opens the mission's
@@ -270,7 +279,9 @@ seen through three lenses:
 | Map setup | the open map's Firefight or Siege editor | the map variant of the open map |
 
 Each lens has its own dirty mark and its own Save (`App::game_type_save`).
-There is no save of all three. A built-in or example script opens clean:
+There is no save of all three.
+
+A built-in or example script opens clean:
 it is dirty only once edited, so closing or quitting over an untouched one
 asks nothing. Until it is saved its Save reads **Save a copy** and writes
 it into the edit target (`RulesEditor::is_starter`). Opening another game type, or a new or

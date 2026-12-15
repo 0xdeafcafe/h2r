@@ -8,7 +8,8 @@ use super::{MenuItem, Ui, dropdown, next_popup_size, rich_row, theme};
 const GUTTER: f32 = 12.0;
 const EDGE: f32 = 8.0;
 
-/// A group's column: as wide as a row with a 60 character explanation.
+/// A group's column: room for a row's explanation of about 44 characters
+/// (the catalogue's test keeps Content's and Engine's within it).
 pub(crate) const COLUMN: f32 = 300.0;
 
 /// Whether each group sits beside the one before it, and the widest line:
