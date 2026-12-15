@@ -780,19 +780,43 @@ impl crate::app::App {
     /// is the last word. Without an own game of Studio's the scrub stays
     /// Studio's own, as it was, and nothing is said.
     pub fn cinematic_seek_follow(&mut self, live: bool) {
+        self.cinematic_seek_to(self.cinematics.playhead, live);
+    }
+
+    /// Have the own game show `tick` of the shown cutscene: the playhead's
+    /// follow, and a skim's. `live` holds it to the drag's rate.
+    pub fn cinematic_seek_to(&mut self, tick: u32, live: bool) {
         if !self.cinematic_can_look() || self.cinematics.restoring {
             return;
         }
         let Some(name) = self.cinematics.selected.clone() else { return };
         match self.cinematic_seek_gate() {
             Ok(endpoint) => {
-                let tick = self.cinematics.playhead;
                 let job = Job::new(endpoint, Op::Seek { name, tick }, live, self.cinematic_seek_rev());
                 self.cinematics.scrubbing = true;
                 self.cinematics.seek.request(job, Instant::now());
             }
             Err(why) if !live => self.cinematics.game = Some(Err(why)),
             Err(_) => {}
+        }
+    }
+
+    /// The pointer skims the timeline at `tick`, or left it (`None`): the
+    /// viewport shows that instant ([`super::CinematicsTool::shown_tick`])
+    /// and the own game seeks to it at the drag's rate; leaving lands the
+    /// game back on the playhead. The playhead does not move.
+    pub fn cinematic_skim(&mut self, tick: Option<u32>) {
+        let ticks = self.cinematics.row().map_or(0, |r| r.timeline.ticks).max(self.cinematics.observed_end);
+        let tick = tick.map(|t| t.min(ticks));
+        let was = std::mem::replace(&mut self.cinematics.skim, tick);
+        if was == tick {
+            return;
+        }
+        self.cinematic_show();
+        match tick {
+            Some(t) => self.cinematic_seek_to(t, true),
+            None if self.cinematics.scrubbing => self.cinematic_seek_follow(false),
+            None => {}
         }
     }
 

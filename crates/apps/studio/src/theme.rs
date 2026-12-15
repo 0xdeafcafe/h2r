@@ -4773,6 +4773,8 @@ pub const TIMELINE_VIOLET: [f32; 4] = [0.70, 0.60, 0.95, 1.0];
 pub const TIMELINE_TEAL: [f32; 4] = [0.45, 0.82, 0.82, 1.0];
 pub const TIMELINE_LIVE: [f32; 4] = [0.95, 0.30, 0.30, 1.0];
 pub const TIMELINE_INK: [f32; 4] = [0.08, 0.08, 0.09, 1.0];
+/// The cinematic timeline's markers.
+pub const TIMELINE_MARKER: [f32; 4] = [0.96, 0.64, 0.30, 1.0];
 
 /// The bytes view's tone bands behind the bytes, and their legend swatches.
 pub const BYTES_NUMBER: [f32; 4] = [0.36, 0.56, 0.86, 1.0];

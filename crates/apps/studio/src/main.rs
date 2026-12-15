@@ -1564,6 +1564,9 @@ impl ApplicationHandler for Runner {
             WindowEvent::CloseRequested => self.app.dispatch(Action::Quit),
             // Files from the Finder over the window: it is outlined, with
             // what it takes (`ui::interact::files_overlay`).
+            // A trackpad pinch: the panel under the pointer zooms by it
+            // (`ui::interact::pinch_take`).
+            WindowEvent::PinchGesture { delta, .. } => studio::ui::interact::pinch(delta),
             WindowEvent::HoveredFile(_) => studio::ui::interact::files_hover(true),
             WindowEvent::HoveredFileCancelled => studio::ui::interact::files_hover(false),
             // A source file (a WAV, a PNG, a model YAML) goes into the

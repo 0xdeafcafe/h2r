@@ -1,7 +1,7 @@
 # Cinematics in Studio
 
 Status: Partly built. Slices 1 to 3b (list, play, stop, scrub, camera point edits, the set piece, the timeline panel with cut styles and moved calls), possess and record, the main menu's flythrough, and package cinematics (new from a template, camera points, flags, titles and JMA shots, saved as package source); the map's own title and flag edits and an in-game seek are slices 4 and 5.
-Code: `crates/apps/studio/src/app/cinematics.rs` (`App::sync_cinematics`, `App::run_cinematic`, `App::cinematic_retime`, `App::cinematic_add_shot`, `Facts`), `crates/apps/studio/src/app/cinematics/set_piece.rs` (`read`, `retime`, `add_shot`), `crates/apps/studio/src/app/cinematics/set_piece/edit.rs` (`CutStyle`, `insert_at`, `move_call`), `crates/apps/studio/src/app/cinematics/timeline.rs` (`tracks`, `View`), `crates/apps/studio/src/app/cinematics/timeline_edit.rs`, `crates/apps/studio/src/app/cinematics/words.rs` (`call_words`, `game_problem`), `crates/apps/studio/src/app/cinematics/take.rs`, `crates/apps/studio/src/app/cinematics/history.rs`, `crates/apps/studio/src/app/cinematics/authored.rs` (`Authored`, `Edit`, `Template`, `App::cinematic_new`, `App::cinematic_author`, `App::cinematic_save`, `App::cinematic_shot_import`), `crates/tools/workspace/src/cinematic.rs` (`Cinematic`, `Cinematic::compiled`), `crates/formats/jma/src/camera_track.rs` (`camera_frames`), `crates/apps/studio/src/app/cinematic_drafts.rs`, `crates/apps/studio/src/app/camera_keys.rs`, `crates/apps/studio/src/ui/cinematic_timeline.rs`, `crates/apps/studio/src/ui/cinematics.rs` (`document`, `regions`), `crates/apps/studio/src/ui/cinematic_authored.rs`, `crates/apps/studio/src/ui/cinematic_drafts.rs`, `crates/apps/studio/src/viewport/cinematics.rs` (`shown`, `AuthoredKey`), `crates/apps/studio/src/app/cinematics/curves.rs`, `crates/apps/studio/src/app/cinematics/curves_edit.rs`, `crates/apps/studio/src/ui/cinematic_curves.rs`, `crates/formats/hs/src/cinematic.rs` (`timeline`, `timeline_in`, `Lookup`), `crates/formats/hs/src/recording_capture.rs` (`encode`), `crates/formats/hs/src/recording_curves.rs` (`Curves`), `crates/extensions/agent/src/cinematic.rs` (`install`), `crates/extensions/agent/src/sim/possess.rs` (`install`). Tests: `crates/apps/studio/src/app/cinematics_tests.rs`, `crates/apps/studio/src/api/tests/cinematic_authoring_tests.rs`, `crates/tools/workspace/src/cinematic.rs` (its tests), `crates/apps/studio/src/app/cinematics/{set_piece_tests,timeline_tests,take_tests}.rs`, `crates/apps/studio/src/app/cinematics/set_piece/edit_tests.rs`, `crates/formats/hs/src/recording_capture_tests.rs`, `crates/formats/hs/src/recording_curves_tests.rs`, `crates/apps/studio/src/app/cinematics/{curves_tests,curves_edit_tests}.rs`, `crates/extensions/agent/src/sim/possess_tests.rs`.
+Code: `crates/apps/studio/src/app/cinematics.rs` (`App::sync_cinematics`, `App::run_cinematic`, `App::cinematic_retime`, `App::cinematic_add_shot`, `Facts`), `crates/apps/studio/src/app/cinematics/set_piece.rs` (`read`, `retime`, `add_shot`), `crates/apps/studio/src/app/cinematics/set_piece/edit.rs` (`CutStyle`, `insert_at`, `move_call`), `crates/apps/studio/src/app/cinematics/timeline.rs` (`tracks`, `View`), `crates/apps/studio/src/app/cinematics/timeline_edit.rs`, `crates/apps/studio/src/app/cinematics/lanes.rs` (`setups`, `keys`, `fade_at`), `crates/apps/studio/src/app/cinematics/markers.rs`, `crates/apps/studio/src/api/cinematic_marks.rs`, `crates/apps/studio/src/ui/cinematic_marks.rs` (`overview`, `skim`), `crates/apps/studio/src/ui/cinematic_lanes.rs`, `crates/apps/studio/src/ui/cinematic_frame.rs` (`aim`, `frame`), `crates/apps/studio/src/app/cinematics/words.rs` (`call_words`, `game_problem`), `crates/apps/studio/src/app/cinematics/take.rs`, `crates/apps/studio/src/app/cinematics/history.rs`, `crates/apps/studio/src/app/cinematics/authored.rs` (`Authored`, `Edit`, `Template`, `App::cinematic_new`, `App::cinematic_author`, `App::cinematic_save`, `App::cinematic_shot_import`), `crates/tools/workspace/src/cinematic.rs` (`Cinematic`, `Cinematic::compiled`), `crates/formats/jma/src/camera_track.rs` (`camera_frames`), `crates/apps/studio/src/app/cinematic_drafts.rs`, `crates/apps/studio/src/app/camera_keys.rs`, `crates/apps/studio/src/ui/cinematic_timeline.rs`, `crates/apps/studio/src/ui/cinematics.rs` (`document`, `regions`), `crates/apps/studio/src/ui/cinematic_authored.rs`, `crates/apps/studio/src/ui/cinematic_drafts.rs`, `crates/apps/studio/src/viewport/cinematics.rs` (`shown`, `AuthoredKey`), `crates/apps/studio/src/app/cinematics/curves.rs`, `crates/apps/studio/src/app/cinematics/curves_edit.rs`, `crates/apps/studio/src/ui/cinematic_curves.rs`, `crates/formats/hs/src/cinematic.rs` (`timeline`, `timeline_in`, `Lookup`), `crates/formats/hs/src/recording_capture.rs` (`encode`), `crates/formats/hs/src/recording_curves.rs` (`Curves`), `crates/extensions/agent/src/cinematic.rs` (`install`), `crates/extensions/agent/src/sim/possess.rs` (`install`). Tests: `crates/apps/studio/src/app/cinematics_tests.rs`, `crates/apps/studio/src/api/tests/cinematic_authoring_tests.rs`, `crates/tools/workspace/src/cinematic.rs` (its tests), `crates/apps/studio/src/app/cinematics/{set_piece_tests,timeline_tests,take_tests}.rs`, `crates/apps/studio/src/app/cinematics/set_piece/edit_tests.rs`, `crates/formats/hs/src/recording_capture_tests.rs`, `crates/formats/hs/src/recording_curves_tests.rs`, `crates/apps/studio/src/app/cinematics/{curves_tests,curves_edit_tests}.rs`, `crates/extensions/agent/src/sim/possess_tests.rs`.
 Switch: none.
 
 | Piece | Where it lives | Studio reads | Studio writes |
@@ -386,7 +386,7 @@ Studio's one cutscene editor:
 
 | Opened from | What shows |
 |---|---|
-| **Cinematics** in the workspace strip | the page; `ui/level_editors.rs` passes the 16:9 stage to the same game view as World, without the World toolbar, the status line or the time-of-day bar (`Viewport::no_daylight`: the script lights the scene) |
+| **Cinematics** in the workspace strip | the page; `ui/level_editors.rs` passes the 16:9 stage to the same game view as World, without the World toolbar, the status line or the time-of-day bar (`Viewport::no_daylight`: the script lights the scene), looking through the shot camera in a frame ([Live in a frame](#live-in-a-frame)) |
 | A level dock's **Cinematics** tab (`Studio::cinematics_tool`) | the page, its stage a note: the game view is the World panel's, not drawn twice |
 | A `cine:<map>/<name>` bench address | a card whose **Open Cinematics** picks that cutscene and opens the page |
 | **Go to → New cinematic** | the page's drafts (`App::open_cinematic_drafts`); with no map open, a note to open one |
@@ -394,34 +394,40 @@ Studio's one cutscene editor:
 Raw Halo 1 camera tracks show as read-only rows on the dock's tab.
 
 ```
-+--------------+------------------------------+----------------+
-| New cinematic|                              | (game's band)  |
-| [search    ] |      game view (16:9)        | Selected: rows |
-| > Scenes   9 |      stage(rect)             | and its verbs  |
-|   Shot 0     |                              | > Shots and    |
-| > Helpers  9 |                              |   dialogue     |
-| > Camera pts |                              | > Script       |
-| > Actors   2 |                              |   events 12    |
-+--------------+------------------------------+----------------+
-| |< <> > <>| >| | (loop)  00:01.19 / 00:02.15  In..Out x       (snap)[Zoom ==  2.5s](fit) | Play in game  Stop scene | View v |
-+-------------------------------------------------------------------------------------------------+
-| ~ =     | 0s    0.5s    1s    1.5s    2s  [==== in-out ====]  2.5s     <- ruler, pinned      |
-| v [] Camera    m l | [| cam_a  cut      ][> cam_b  ease 60 //hatched//]                         |
-| v R  grunt     m l | [rec walk ======== teal underline]                                          |
-|   (+) Dialogue     | [|intro_line ] [|title_one]                                                 |
-|   ~  Lighting none |                                                                             |
-| v >_ Calls     m l | | | ||  chips, one opens under the pointer: [| print hello ]                |
-|                    |  (grid down to the drawer's foot)                                          |
-+-------------------------------------------------------------------------------------------------+
++--------------+------------------------------------+----------------+
+| New cinematic| Shot 2 · cam_b        [Step out]   | (game's band)  |
+| [search    ] | :  ...........................  :  | Selected: rows |
+| > Scenes   9 | :  : game view through the  :  :  | and its verbs  |
+|   Shot 0     | :  : shot camera (16:9)     :  :  | > Shots and    |
+| > Helpers  9 | :  :........................:  :  |   dialogue     |
+| > Camera pts | intro         50°  00:01.19/02.15  | > Script       |
+| > Actors   2 |   (safe guides, burn-in, stage)    |   events 12    |
++--------------+------------------------------------+----------------+
+| |< <> > <>| >| | (loop)  00:01.19 / 00:02.15  In..Out x   (snap)(step out)[Zoom == 2.5s](fit) | Play in game  Stop scene | View v |
++-------------------------------------------------------------------------------------------------------------+
+|                    | [##|== window ==|######'####]           <- overview: the whole cutscene, drag the window|
+| ~ =                | 0s    0.5s    1s  ¦  1.5s    2s          <- ruler: labels, skim ghost ¦, playhead     |
+|                    |   |> door opens     |> beat               <- markers' strip                            |
+|                    | [============ work area ============]     <- work area bar (in and out)                |
+| v [] Camera  > s m l | [| cam_a  cut      ][> cam_b  ease 60 //hatched//]                                    |
+|    Position        | ~~~~~~~~~~~~~/~~~~~~~~~~~~~  x y z curves, keys: [] hold <> line () ease               |
+|    Rotation  0° 3° | ______________/¯¯¯¯¯¯¯¯¯¯¯                                                             |
+|    Lens       50.0°| ------------------------------                                                          |
+|    Fade         0% | __________________________/                                                             |
+| v R  grunt   > s m l | [rec walk ======== teal underline]                                                   |
+|   (+) Dialogue     | [|intro_line ] [|title_one]                                                            |
+| v >_ Calls     s m l | | | ||  chips, one opens under the pointer: [| print hello ]                          |
+|                    |  (grid, marker lines and the skim ghost down to the drawer's foot)                     |
++-------------------------------------------------------------------------------------------------------------+
 ```
 
 | Region | Size at `[x, y, w, h]` (`regions`) | Holds |
 |---|---|---|
 | Outline | 17% of `w`, 150 to 240 points; none under 520 | **New cinematic**, drafts, a search, then the sections ([The outline](#the-outline)) |
-| Game view | the room between the columns, fitted 16:9 (`fit_16_9`) | the caller's picture, no overlay on its foot |
+| Game view | the room between the columns, fitted 16:9 (`fit_16_9`) | the caller's picture through the shot camera, its guides and burn-in, and **Step out** |
 | Inspector | 22% of `w`, 220 to 320 points; none under 760 | what the game said, a package cinematic's lists and **Save**, then the picked thing's rows and verbs, the set piece and the script events |
 | Transport | full `w`, 36 points | [The transport](#the-transport) |
-| Timeline | full `w`, 44% of `h` (200 to 460), flush | the pinned ruler and the tracks in a pane of their own that fills it ([The timeline panel](#the-timeline-panel)) |
+| Timeline | full `w`, 44% of `h` (200 to 460), flush | the pinned overview bar and ruler, and the tracks in a pane of their own that fills it ([The timeline panel](#the-timeline-panel)) |
 
 Rows are 22 points in the outline and the inspector. A region with no room
 (`has_room`) is not drawn, so a zero-size child never covers the panes below
@@ -448,27 +454,28 @@ The main menu's flythrough and its props are in the transport's **View** menu
 ### The transport
 
 ```
-[|<][<>][>][<>][>|] | [loop]   00:01.19 / 00:02.15   In 00:00.10 – Out 00:01.00 [x]     [snap][Zoom ▓▓░ 2.5s][fit] | [Play in game][Stop scene] | [View ▾]
+[|<][<>][>][<>][>|] | [loop]   00:01.19 / 00:02.15   In 00:00.10 – Out 00:01.00 [x]     [snap][step out][Zoom ▓▓░ 2.5s][fit] | [Play in game][Stop scene] | [View ▾]
 ```
 
 | Part | Does |
 |---|---|
-| Keys (`controls::icon_toolbar`) | to the start (Home), to the previous key (Up), play or pause Studio's play (Space), to the next key (Down), to the end (End). A key is an item edge of a track that is not muted (`cinematic_timeline::key_marks`, `timeline::prev_mark`, `next_mark`) |
+| Keys (`controls::icon_toolbar`) | to the start (Home), to the previous key (Up), play or pause Studio's play (Space), to the next key (Down), to the end (End). A key is an item edge of a track that is not left out (muted, or not soloed while another track is) or a marker (`cinematic_timeline::transport_marks`, `timeline::prev_mark`, `next_mark`) |
 | Loop | Studio's play goes round at the end, or at the range's out (`CinematicAction::Loop`; a continuous script always loops) |
-| Timecode | the playhead and the length as `mm:ss.ff`, 30 frames a second (`timeline::timecode`); the in and out range after it with its clear button |
+| Time | the playhead and the length as the timeline writes times (`View::time`, `timeline::time_in`): the timecode `mm:ss.ff` (30 frames a second), frames (`45f`) or seconds (`1.50s`); a click goes to the next. While the pointer skims, the skim's time in the accent. The in and out range after it with its clear button |
 | Snap | drags land on another item's edge within 6 points, else the ruler's minor step (`View::snapped`) |
+| Step out | the stage leaves the shot camera for a free one over every camera setup, and back ([Live in a frame](#live-in-a-frame)) |
 | Zoom | a bar from all the way out to all the way in on a log scale (`timeline::zoom_share`, `zoom_of_share`, `View::zoom_to`); its number is how long the timeline shows |
 | Fit (F) | the whole cutscene across the panel |
 | **Play in game** / **Start game** | plays the scene in the running game from its start (`CinematicAction::Play`); with no game, **Start game** starts one |
 | **Stop scene** | stops it and puts the game back (`CinematicAction::Stop`) |
-| **View** | what the strip had no room for, the range's verbs, Undo and Redo, Look through, Follow camera, camera points in the viewport, the main menu's flythrough and its props |
+| **View** | what the strip had no room for, the range's verbs, Undo and Redo, Look through, Follow camera, camera points in the viewport, Step out, a marker at the playhead, how times are written, the main menu's flythrough and its props |
 
 The strip gives up parts to **View** as it narrows (`transport_tier`):
 
 | Strip width | On the strip | In **View** |
 |---|---|---|
 | 900 or more | everything | the look, follow, points, range, Undo and Redo, main menu |
-| 700 to 900 | all but snap, zoom and fit | those |
+| 700 to 900 | all but snap, step out, zoom and fit | those |
 | 520 to 700 | also not the timecode and the game's verbs | those too |
 | under 520 | to the start and play | the key steps, end and loop too |
 
@@ -484,6 +491,7 @@ pane a frame.
 | Up, Down | to the previous key, to the next key |
 | I, O, X | in at the playhead, out at the playhead, clear the range |
 | F | fit the cutscene |
+| M | a marker at the playhead ([Markers](#markers)) |
 | Delete, Backspace | removes the picked channel keys, once, when the curve editor is on screen with keys picked (`delete_pressed`) |
 
 The keys act only when the pointer is over the document window and no text
@@ -526,14 +534,22 @@ as its name in words with its arguments.
 ## The timeline panel
 
 The panel draws the shown set piece as tracks (`timeline::tracks`, regrouped
-by `document_tracks`, drawn by `ui::cinematic_timeline`) under a pinned ruler.
-The tracks scroll in a pane of their own (`##tl-tracks`); open tracks grow to
-fill the drawer, each by one factor and at most 1.75 times its own height
-(`fill_rows`), and what is left stays as grid down to the drawer's foot.
+by `document_tracks`, drawn by `ui::cinematic_timeline`) under a pinned
+overview bar and ruler. The tracks scroll in a pane of their own
+(`##tl-tracks`); open tracks grow to fill the drawer, each by one factor and
+at most 1.75 times its own height (`fill_rows`), and what is left stays as
+grid down to the drawer's foot.
+
+| Overview bar (`cinematic_marks::overview`) | What it does |
+|---|---|
+| The bar | the whole cutscene across the canvas: its shots, the work area, the markers and the playhead |
+| The window | the ticks the tracks show (`timeline::overview_window`); drag it to pan |
+| The window's ends | drag to show more or less of the cutscene (`timeline::view_of_window`) |
+| A click elsewhere | centres the window there |
 
 | Track | Calls (`document_tracks`) | Clips | Click | Drag |
 |---|---|---|---|---|
-| Camera | the shots | a camera clip a shot: its point, cut style glyph and travel; its length under its name when the row has room; a camera animation's shot is one clip its frames long | the shot and its point | the right edge: the shot's length |
+| Camera | the shots | a camera clip a shot: its point, cut style glyph and travel; its length under its name when the row has room; a camera animation's shot is one clip its frames long. The arrow opens its lanes ([Camera lanes](#camera-lanes)) | the shot and its point | the right edge: the shot's length |
 | Actor (one each) | its cues | its recordings (their own length), animations, teleports, creates | the call; the header picks the actor (Possess, Record) | a cue on the script's own sequence |
 | Dialogue | lines and titles | a line clip by name | the call | the call |
 | Sound | sound starts | a clip by file | the call | the call |
@@ -545,11 +561,13 @@ fill the drawer, each by one factor and at most 1.75 times its own height
 
 | Layout (`ui/cinematic_timeline.rs`) | Rule |
 |---|---|
-| Header (`header_parts`) | 176 points: collapse chevron, the track's icon (`track_mark`; an actor's kind badge, R recording, A animation, O object, AI squad, ringed while possessed), its name, an actor's fold-out arrow to its curves, mute and lock. Mute and lock show while on or under the pointer |
+| Header (`header_parts`) | 196 points: collapse chevron, the track's icon (`track_mark`; an actor's kind badge, R recording, A animation, O object, AI squad, ringed while possessed), its name, the fold-out arrow (an actor's curves, the camera's lanes), solo, mute and lock. The arrow and the switches show only while on or while the header is under the pointer |
 | Clip (`clip`) | an item with a length spans it, a solid 3-point edge at its start; a mark's bar is as long as its name and stops 2 points short of the next item on its row (`next_on_row`); a call is an 8-point chip (`CHIP`) that opens to its name over its neighbours (`opened`) |
+| Hover | a clip's tooltip says what it is and its name, its start, end and length, a shot's camera point (where it stands and the lens there), the script line, whether its timing is approximate and whether it drags (`tip_rows`); a clip that drags shows grips on its edges, a shot's retimable edge its own |
 | Stack (`levels`, `level_row`) | items that start on one tick stack in 18-point sub-rows, the first on the track's own row |
 | Empty or collapsed (`height`) | a 16-point slim row; a collapsed track keeps a tick a item |
 | Muted | dimmed, out of snapping and of the transport's key steps |
+| Soloed | while any track is soloed, every track that is not is as if muted (`Switches::quiet`) |
 | Locked | no drag, no shot-edge retime |
 
 The switches are the panel's own, per track, for the session.
@@ -571,12 +589,15 @@ readers (`hs::cinematic` and `set_piece`) do the same.
 
 | Ruler | What it does |
 |---|---|
-| Labels (`timeline::ruler_step`, `ruler_label`) | at least 70 points apart, at round times: whole seconds (`12s`, `1:05` past a minute), tenths between them (`1.5s`), frames at the closest zoom (`15f`) |
+| Labels (`timeline::ruler_step`, `ruler_label_in`) | at least 70 points apart, at round times: whole seconds (`12s`, `1:05` past a minute), tenths between them (`1.5s`), frames at the closest zoom (`15f`); in frames (`45`) or seconds (`1.5s`) when the transport writes times so |
+| Markers' strip | under the labels ([Markers](#markers)) |
+| Work area bar | along the foot: the in and out range in the accent, else the whole cutscene, faint |
+| Skim | the pointer over the ruler or the tracks draws a ghost playhead with its time ([Skim](#skim)) |
 | Playhead | the accent handle on the ruler and a line through the tracks; red while a take records |
 | Click or drag | scrubs; the game follows ([Seek in the game](#seek-in-the-game)) |
 | Shift and drag | sets the in and out range, snapped as a drag is |
 | The range's ends | drag to move them |
-| Right click | in at the playhead, out at the playhead, clear (`range_items`) |
+| Right click | a marker there; in at the playhead, out at the playhead, clear (`range_items`) |
 
 The range is `View::range`. Studio's play starts inside it and stops at its
 out, or with Loop goes round to its in (`timeline::play_from`, `play_at`);
@@ -584,14 +605,87 @@ outside it the tracks are shaded. Showing another cutscene clears it.
 
 | Control | What it does |
 |---|---|
-| Ctrl/Cmd + wheel | zoom about the pointer (`View::zoom_at`) |
-| Shift + wheel, side wheel, middle drag | pan |
+| Trackpad pinch, Ctrl/Cmd + wheel | zoom about the pointer (`View::zoom_at`; a pinch by its magnification, `timeline::pinch_factor`, from the window's `PinchGesture`, `ui::interact::pinch_take`) |
+| Two-finger sideways scroll, Shift + wheel, side wheel, middle drag | pan |
 | Drag a clip | it keeps the point it was grabbed by under the pointer |
 | Empty canvas | a click scrubs and clears the pick |
 | **Follow camera** (**View**) | the Scene viewport looks through the playhead's camera (`App::cinematic_show`, `camera_at`) |
 | Inspector, shot | cut style (Cut, Ease, Travel), travel ±1 and ±15 ticks, its point's fields |
 | Inspector, call | its source, ±1 and ±15 ticks, **To playhead** |
 | Inspector, prop | position and scale, as scenario field edits |
+
+### Skim
+
+The pointer over the ruler or the tracks, with no button held, skims: a ghost
+playhead follows it (`cinematic_marks::skim`, `ghost`) and the tick under it is
+what the viewport, the stage's shot camera, Follow camera and look-through show
+(`CinematicAction::Skim`, `CinematicsTool::shown_tick`). Studio's own game,
+when attached, seeks to it through the scrub's path at the drag's rate, about
+three seeks a second (`App::cinematic_skim`, `cinematic_seek_to`,
+`seek::LIVE_EVERY`). The playhead stays. Leaving the timeline ends the skim
+and lands the game back on the playhead; a click commits the tick as a scrub.
+`cinematic.skim` does the same for agents.
+
+### Markers
+
+A marker is a named tick of Studio's own on a cutscene's ruler, for finding a
+beat again (`app::cinematics::markers`). They are kept per cutscene for the
+session, with the map, and never written to the script.
+
+| Do | How |
+|---|---|
+| Add | M at the playhead, a right click on the ruler at the pointer, **View → Add a marker**, or `cinematic.marker.add`; named `Marker N`, the first N free |
+| Move | drag its pennant (it snaps as a clip does), or `cinematic.marker.set {index, tick}` |
+| Rename | double-click it, its right-click menu's **Rename…**, or `cinematic.marker.set {index, name}` |
+| Go to | click it, or its menu's **Go to it** |
+| Remove | its menu's **Remove**, or `cinematic.marker.remove` |
+
+A marker draws as a pennant with its name on the ruler's strip, a line down the
+tracks and a tick on the overview bar, and counts as a key for the transport's
+previous and next key and for snapping.
+
+### Camera lanes
+
+The Camera track's arrow opens a lane each for what the camera does, with the
+value drawn as a curve along the cutscene and the script's keys as glyphs
+(`app::cinematics::lanes`, `ui::cinematic_lanes`):
+
+| Lane | Curve | Keys | Header |
+|---|---|---|---|
+| Position | x, y, z in red, green and blue, each to its own range (`pose_at`) | each `camera_set` | the values at the shown tick |
+| Rotation | yaw, pitch, roll, degrees | each `camera_set` | the values |
+| Lens | the field of view (`lens_at`) | each `camera_set_field_of_view` | degrees |
+| Fade | 0 clear to 1 black (`fade_at`: `fade_out` to 1, `fade_in` to 0 over their ticks) | each `fade_out` and `fade_in` | per cent |
+
+A key's glyph says how the value leaves it (`key_glyph`): a square holds (a cut,
+no ticks), a diamond moves along a line, a circle eases (a `camera_set` with
+travel: the game eases the move). The same glyphs mark a recording's keys by
+their interpolation (step, linear, smooth). A key under the pointer grows,
+shows its move as a handle to where it lands (a smooth key in the curve editor
+its two flat handles), says what it is, and a click puts the playhead on it.
+The lanes read the script: a shot's travel and length edit in the inspector.
+
+### Live in a frame
+
+The Cinematics stage looks through the shot camera at the shown tick (the
+skim's, else the playhead's): the World camera is the shot's, at the script's
+lens (`cinematic_frame::aim`, `shot_camera`), so Studio's view and the game's
+picture are the cutscene as it plays. Over it go the action-safe (90%) and
+title-safe (80%) guides, a centre cross and the burn-in: the shot's number and
+point at the top left, the time and the length at the bottom right (in the
+accent, with **Skimming**, while the pointer skims), the scene and the lens
+(`frame`, `safe_areas`, `burn_in`). The camera does not fly while it looks
+through the shot, and the viewport leaves the path and the setups out of the
+picture (`CinematicsTool::in_shot`).
+
+**Step out** (the stage's top right, the transport's toggle, **View**, or
+`cinematic.stage {step_out: true}`) gives the stage back the free World camera
+it had before. Every camera setup then draws as a frustum at its point and lens
+(`lanes::setups`; in Studio's lines, or as the game's world marks): the shot at
+the shown tick in green, the rest in the accent, the one under the pointer in
+white with its shot, time and lens. A click on a frustum puts the playhead on
+that shot (`viewport::cinematics::setup_pick`). **Shot camera** steps back in.
+The frustums show in World too, with the path.
 
 ### Cut styles
 
@@ -777,6 +871,12 @@ Studio's API (`crates/apps/studio/src/api/cinematics.rs`; shapes in
 | `recording.check` | `{name, unit?}`, then `{name, stop: true}` | start: `started: {capture, played}`, the game capturing the player's unit and playing the recording on it; stop: `{matches, captured, lead, compared, channels: [{channel, max, first_off}], stopped?}`, the capture against the open map's stream (`app::recording_check::compare`; throttle 0.01, directions 0.5 degrees, flags and weapons exact) |
 | `cinematic.point.set` | `{index or name, position?, orientation?}` | the point, `edited`, and `live` (how the game's write went) |
 | `cinematic.undo` | `{redo?}` | `{changed}` |
+| `cinematic.skim` | `{tick?}` | `{skim, playhead, camera}`: the viewport, the stage and the own game show `tick` while the playhead stays; no `tick` ends it ([Skim](#skim)) |
+| `cinematic.markers` | none | `{name, markers: [{index, tick, name}]}` ([Markers](#markers)) |
+| `cinematic.marker.add` | `{tick?, name?}` | `{index, marker, markers}`; at the playhead by default, named `Marker N` |
+| `cinematic.marker.set` | `{index, tick?, name?}` | `{index, markers}`; the list stays in tick order |
+| `cinematic.marker.remove` | `{index}` | `{removed, markers}` |
+| `cinematic.stage` | `{step_out?, time?: timecode\|frames\|seconds}` | `{step_out, time, tick, shown_time, setups: [{index, tick, end, point, lens}], active}` ([Live in a frame](#live-in-a-frame)) |
 | `cine.read` | `{name?, tick?}` | the set piece: shots (with `style`), actors (with where they stand at `tick`, `pose: schematic`), lines, calls, `tracks`, `studio` (possessed, take, playing, follow, props, picked, view), `pending?` |
 | `cine.set` | `{name?}` with one of `{recording: {name, channel, keys: [{tick, value, interp?}]}}` (one channel's keys replaced, no cutscene needed; answers the recording's channels; `cine.read`'s actors carry `recording` with every channel's keys), or one of `{shot, ticks}`, `{add_shot: {after, point, ticks, travel?}}`, `{point: {name, position?, orientation?}}`, `{undo: true}`, `{travel: {shot, ticks}}`, `{style: {shot, style}}`, `{move: {span, tick}}`, `{possess: actor}`, `{release: true}`, `{record: start or stop}`, `{preview: bool}`, `{follow: bool}`, `{menu: true}`, `{prop: {block, index, on?}}` | `{landed, why?, changed?, game?, take?, piece}` |
 | `cinematic.point.add` | `{cinematic?, name?, position?, orientation?}` | `{index, cinematic}`; at the World view by default |

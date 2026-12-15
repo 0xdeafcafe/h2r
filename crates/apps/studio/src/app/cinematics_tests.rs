@@ -1170,3 +1170,72 @@ fn a_map_that_cannot_take_the_draft_says_so_before_compile() {
     assert!(!app.tool_dirty(crate::app::ToolKind::Scenario));
     assert_eq!(app.cinematic_draft_compile().unwrap_err(), why);
 }
+
+#[test]
+fn a_skim_shows_a_tick_and_leaves_the_playhead() {
+    let t = Temp::new("cinematics-skim");
+    let mut app = open(cutscene_source(&t.0, true), &t);
+    let mut api = Api::new();
+    call(&mut api, &mut app, m::CINEMATIC_SCRUB, json!({"name": "intro", "tick": 0}));
+    let v = call(&mut api, &mut app, m::CINEMATIC_SKIM, json!({"tick": 60}));
+    assert_eq!((v["skim"].as_u64(), v["playhead"].as_u64()), (Some(60), Some(0)));
+    assert_eq!(v["camera"]["position"], json!([5.0, 0.0, 2.0]));
+    assert_eq!(app.cinematics.shown_tick(), 60);
+    // Past the end holds at the end; no tick ends the skim.
+    assert_eq!(call(&mut api, &mut app, m::CINEMATIC_SKIM, json!({"tick": 9000}))["skim"], 120);
+    let v = call(&mut api, &mut app, m::CINEMATIC_SKIM, json!({}));
+    assert!(v["skim"].is_null());
+    assert_eq!(app.cinematics.shown_tick(), 0);
+    // Another cutscene shown ends it too.
+    call(&mut api, &mut app, m::CINEMATIC_SKIM, json!({"tick": 30}));
+    app.cinematics.selected = None;
+    assert!(app.cinematic_select("intro").is_ok());
+    assert_eq!(app.cinematics.skim, None);
+}
+
+#[test]
+fn markers_are_added_moved_renamed_and_removed() {
+    let t = Temp::new("cinematics-markers");
+    let mut app = open(cutscene_source(&t.0, true), &t);
+    let mut api = Api::new();
+    call(&mut api, &mut app, m::CINEMATIC_SCRUB, json!({"name": "intro", "tick": 0}));
+    let v = call(&mut api, &mut app, m::CINEMATIC_MARKER_ADD, json!({"tick": 30}));
+    assert_eq!((v["index"].as_u64(), v["marker"]["name"].as_str()), (Some(0), Some("Marker 1")));
+    call(&mut api, &mut app, m::CINEMATIC_MARKER_ADD, json!({"tick": 90, "name": "door opens"}));
+    // At the playhead by default.
+    let v = call(&mut api, &mut app, m::CINEMATIC_MARKER_ADD, json!({}));
+    assert_eq!(v["marker"], json!({"tick": 0, "name": "Marker 2"}));
+    let v = call(&mut api, &mut app, m::CINEMATIC_MARKER_SET, json!({"index": 0, "tick": 100}));
+    assert_eq!(v["index"], 2);
+    let v = call(&mut api, &mut app, m::CINEMATIC_MARKER_SET, json!({"index": 1, "name": "beat"}));
+    assert_eq!(v["markers"][1], json!({"index": 1, "tick": 90, "name": "beat"}));
+    let e = api.call(&mut app, m::CINEMATIC_MARKER_SET, json!({"index": 1})).unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS);
+    let v = call(&mut api, &mut app, m::CINEMATIC_MARKER_REMOVE, json!({"index": 0}));
+    assert_eq!(v["removed"]["name"], "Marker 1");
+    let v = call(&mut api, &mut app, m::CINEMATIC_MARKERS, json!({}));
+    assert_eq!(v["markers"], json!([{"index": 0, "tick": 90, "name": "beat"}, {"index": 1, "tick": 100, "name": "Marker 2"}]));
+    let e = api.call(&mut app, m::CINEMATIC_MARKER_REMOVE, json!({"index": 7})).unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS);
+    // The panel's M and the transport's step keys use them.
+    app.dispatch(Action::Cinematic(CinematicAction::MarkerAdd { tick: 15, name: None }));
+    assert!(app.cinematics.markers_shown().iter().any(|m| m.tick == 15));
+}
+
+#[test]
+fn the_stage_steps_out_and_lists_the_camera_setups() {
+    let t = Temp::new("cinematics-stage");
+    let mut app = open(cutscene_source(&t.0, true), &t);
+    let mut api = Api::new();
+    call(&mut api, &mut app, m::CINEMATIC_SCRUB, json!({"name": "intro", "tick": 0}));
+    let v = call(&mut api, &mut app, m::CINEMATIC_STAGE, json!({}));
+    assert_eq!((v["step_out"].as_bool(), v["time"].as_str()), (Some(false), Some("timecode")));
+    assert_eq!(v["setups"][0]["point"], "cam_a");
+    assert_eq!(v["active"], 0);
+    let v = call(&mut api, &mut app, m::CINEMATIC_STAGE, json!({"step_out": true, "time": "frames"}));
+    assert_eq!((v["step_out"].as_bool(), v["time"].as_str()), (Some(true), Some("frames")));
+    assert!(app.cinematics.step_out);
+    assert_eq!(app.cinematics.view.time, timeline::TimeDisplay::Frames);
+    let e = api.call(&mut app, m::CINEMATIC_STAGE, json!({"time": "beats"})).unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS);
+}
