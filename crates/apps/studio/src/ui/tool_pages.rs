@@ -2,7 +2,7 @@
 //! image editor, the model editor, History, Clouds and the keyboard
 //! shortcuts, each a page of the strip drawn over the whole width under
 //! the strip, never a window over the frame. Each page is the page layout:
-//! the header naming the tool (`controls::page_header`), then the tool's
+//! the head naming the tool (`controls::page_head`), then the tool's
 //! own controls and body, scrolling under it. Which tool is open, and its
 //! state, are the app's (`app::shell::tool_pages`).
 //!
@@ -16,7 +16,7 @@
 
 use dear_imgui_rs::{Ui, WindowFlags};
 
-use super::controls::{self, PageHead};
+use super::controls;
 use super::frame::{Rect, pinned};
 use super::{Studio, asset_maker, clouds_editor, history, image_gen, interact, light_dialog, model_edit, new_asset};
 use crate::app::shell::LinkPage;
@@ -43,15 +43,7 @@ impl Studio {
                 LinkPage::ImageEditor => app.image_panel.slot.as_ref().map(|(bitmap, image)| format!("{bitmap} · image {image}")).unwrap_or_default(),
                 _ => String::new(),
             };
-            controls::page_header(ui, &PageHead {
-                glyph: crate::theme::type_glyph::address(&page.address("")),
-                title: page.title(),
-                kind: "tool",
-                path: &path,
-                write: None,
-                actions: &[],
-            });
-            ui.separator();
+            controls::page_head(ui, crate::theme::type_glyph::address(&page.address("")), page.title(), &path, 0.0).end();
             ui.child_window(format!("##tool-page-{}", page.key())).size([0.0, 0.0]).build(ui, || match page {
                 LinkPage::Make => asset_maker::page(ui, app, self.dialogs),
                 LinkPage::ImageEditor => image_gen::page(ui, app, self.dialogs, actions, &mut self.image_editor, gpu),

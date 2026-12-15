@@ -4322,10 +4322,13 @@ pub fn title(ui: &Ui, fonts: &Fonts, text: &str) {
     ui.text(text);
 }
 
-/// The product's name as ick draws it (src/brand.rs), in the title font.
-pub fn wordmark(ui: &Ui, fonts: &Fonts) {
-    let _font = ui.push_font(fonts.title);
-    ui.text(crate::brand::PRODUCT);
+/// Left-aligned ick wordmark, centred on the heading's midline. Returns
+/// the right edge so the kit name can follow it at any font scale.
+pub fn wordmark(ui: &Ui, [x, mid]: [f32; 2]) -> f32 {
+    let _font = push_title_at(ui, 36.0);
+    let name = crate::brand::PRODUCT;
+    paint().add_text([x, (mid - ui.text_line_height() * 0.5).round()], ink(TEXT), name);
+    x + ui.calc_text_size(name)[0]
 }
 
 /// A caption: 12 pt, dim unless `colour` is given.

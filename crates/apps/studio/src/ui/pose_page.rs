@@ -32,7 +32,8 @@ use super::controls::{self, Dial, ViewState};
 use crate::app::App;
 use crate::app::anim::{AnimError, Drive, FacePose, node_label, parent_of};
 use crate::app::pose::{self, Angle, Backdrop, Light, View};
-use crate::theme::{self, ValueBar, icon};
+use crate::app::pose_catalog;
+use crate::theme::{self, ButtonKind, ValueBar, icon};
 use crate::viewport::Gpu;
 
 /// The bones' and the inspector's columns.
@@ -128,27 +129,27 @@ pub(super) fn draw(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PoseUi) {
     sounds_dialog(ui, app);
     let Some(c) = app.pose.character.clone() else {
         st.clear(gpu);
-        let pressed = if app.shown_map_name().is_none() {
+        // No character yet: every map's characters in the body, searchable,
+        // with no map to open first.
+        if app.source().is_none() {
             controls::view_state_marked(
                 ui,
                 ViewState::NoSource,
                 icon::RUN,
-                "No map open",
-                "The Pose page poses a character of the map the Tags tool shows: open a map first",
+                "No disc or maps folder",
+                "The Pose page lists the characters of every map of a disc or maps folder: open one from Home",
                 None,
-            )
-        } else {
-            controls::view_state_marked(
-                ui,
-                ViewState::Empty,
-                icon::RUN,
-                "No character on the page",
-                "Choose a biped or another object whose model has a skeleton and an animation graph",
-                Some(("Choose character...", "pose-empty-choose")),
-            )
-        };
-        if pressed {
-            app.pose_open_picker();
+            );
+            return;
+        }
+        let mut query = std::mem::take(&mut app.pose.characters.query);
+        theme::section(ui, "Choose a character");
+        let width = ui.content_region_avail()[0];
+        theme::search(ui, "pose-body-search", "Search every map's characters", &mut query, width);
+        let picked = catalog_list(ui, app, &query, 0.0, "pose-body");
+        app.pose.characters.query = query;
+        if let Some((map, object)) = picked {
+            pick(app, &map, object);
         }
         return;
     };
@@ -171,117 +172,131 @@ pub(super) fn draw(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PoseUi) {
     }
 }
 
-/// The page's name, the character and the pose's commands.
+/// The page's head (`controls::page_head`): the mark, **Pose**, the
+/// character as its subtitle, and the pose's commands; then the last
+/// message as the body's stat line.
 fn head(ui: &Ui, app: &mut App) {
-    {
-        let _title = theme::push_title(ui);
-        ui.align_text_to_frame_padding();
-        theme::type_glyph::lead(ui, (icon::RUN, theme::DIM));
-        ui.text("Pose");
-    }
-    ui.same_line();
-    ui.align_text_to_frame_padding();
+    use controls::drawer::Act;
     let name = app.pose.character.as_ref().map(|c| c.name.clone());
-    controls::readout(ui, name.as_deref().unwrap_or("No character"), None);
-    ui.same_line();
-    if controls::action(ui, "Choose character...", "pose-choose") {
-        app.pose_open_picker();
+    let history = app.pose_history().ok();
+    let mut acts = vec![Act::button("Choose character...", "pose-choose", ButtonKind::Secondary)
+        .tip("Pick a character of the map the Tags tool shows")];
+    if let Some([undo, redo]) = history {
+        acts.push(Act::button("Undo", "pose-undo", ButtonKind::Secondary).off((!undo).then_some("Nothing to undo")));
+        acts.push(Act::button("Redo", "pose-redo", ButtonKind::Secondary).off((!redo).then_some("Nothing to redo")));
+        acts.push(Act::button("Reset pose", "pose-reset-all", ButtonKind::Secondary)
+            .tip("Every bone back to the model's rest pose, one step"));
+        acts.push(Act::button("Mirror pose", "pose-mirror-all", ButtonKind::Secondary)
+            .tip("Swap the pose left for right across the character's middle"));
     }
-    ui.set_item_tooltip("Pick a character of the map the Tags tool shows");
-    if let Ok([undo, redo]) = app.pose_history() {
-        ui.same_line();
-        if controls::action_off(ui, "Undo", "pose-undo", (!undo).then_some("Nothing to undo")) {
+    let right = controls::page_head::acts_width(ui, &acts);
+    let mut band = controls::page_head(ui, (icon::RUN, theme::DIM), "Pose", name.as_deref().unwrap_or("No character"), right);
+    let clicked = band.acts(&acts);
+    band.end();
+    match clicked {
+        Some(0) => app.pose_open_picker(),
+        Some(1) => {
             let _ = app.pose_undo(false);
         }
-        ui.same_line();
-        if controls::action_off(ui, "Redo", "pose-redo", (!redo).then_some("Nothing to redo")) {
+        Some(2) => {
             let _ = app.pose_undo(true);
         }
-        ui.same_line();
-        if controls::action(ui, "Reset pose", "pose-reset-all") {
+        Some(3) => {
             let r = app.pose_reset(None).map(|n| format!("Back to rest: {n} keys removed")).map_err(|e| e.to_string());
             said(app, r);
         }
-        ui.set_item_tooltip("Every bone back to the model's rest pose, one step");
-        ui.same_line();
-        if controls::action(ui, "Mirror pose", "pose-mirror-all") {
+        Some(4) => {
             let r = app.pose_mirror(None).map(|b| format!("Mirrored: {} bones", b.len())).map_err(|e| e.to_string());
             said(app, r);
         }
-        ui.set_item_tooltip("Swap the pose left for right across the character's middle");
+        _ => {}
     }
     if let Some(s) = &app.pose.said {
         let (text, colour) = match s {
-            Ok(t) => (t.as_str(), theme::DIM),
-            Err(t) => (t.as_str(), theme::ERROR),
+            Ok(t) => (t.clone(), theme::DIM),
+            Err(t) => (t.clone(), theme::ERROR),
         };
-        controls::readout(ui, text, Some(colour));
+        controls::stat_line(ui, &[(text, colour)]);
     }
-    ui.separator();
 }
 
-/// The picker: a search, then the map's posable objects by kind, each row
-/// its name and path; the one on the page is marked. A pick opens it.
+/// Every map's posable objects, a group per map (the one shown first),
+/// each by kind and name; the one on the page is marked. While maps are
+/// still read a progress line heads the list. The pick, if one was made.
+fn catalog_list(ui: &Ui, app: &mut App, query: &str, height: f32, id: &str) -> Option<(String, TagId)> {
+    let first = app.shown_map_name().map(str::to_owned);
+    let on = app.pose.character.as_ref().map(|c| (first.clone(), c.object));
+    let cat = app.pose_catalog();
+    let (reading, read, total) = (cat.reading(), cat.maps.len(), cat.total);
+    let groups = pose_catalog::by_map(&cat.maps, query, first.as_deref());
+    if reading {
+        crate::ui::states::loading_step(ui, &format!("Reading the maps' characters: {read} of {total}"));
+    }
+    if groups.is_empty() && !reading {
+        crate::ui::states::empty(
+            ui,
+            if query.trim().is_empty() {
+                "No map of the source has an object whose model has a skeleton and an animation graph"
+            } else {
+                "No character matches"
+            },
+        );
+        return None;
+    }
+    let mut picked = None;
+    // A height of 0 fills what is left of the window.
+    let size = if height > 0.0 { [0.0, height.max(80.0)] } else { [0.0, 0.0] };
+    theme::fixed_pane(ui, &format!("##{id}-list"), size, || {
+        let inner = ui.content_region_avail()[0];
+        for g in &groups {
+            theme::list_caption(ui, g.map);
+            for r in &g.rows {
+                let mut four = [b' '; 4];
+                for (o, b) in four.iter_mut().zip(r.group.bytes()) {
+                    *o = b;
+                }
+                let (glyph, colour) = theme::type_glyph::tag(FourCC(four));
+                let short = r.name.rsplit(['\\', '/']).next().unwrap_or(&r.name);
+                let current = on.as_ref().is_some_and(|(m, o)| {
+                    *o == r.object && m.as_deref().is_some_and(|m| m.eq_ignore_ascii_case(g.map))
+                });
+                let item = controls::MenuItem::new((), format!("{id}-{}-{:x}", g.map, r.object.0), glyph, short, r.name.clone())
+                    .colour(colour)
+                    .current(current);
+                if controls::rich_row(ui, &item, inner) {
+                    picked = Some((g.map.to_owned(), r.object));
+                }
+            }
+        }
+    });
+    picked
+}
+
+/// Put a picked character on the page and say how it went.
+fn pick(app: &mut App, map: &str, object: TagId) {
+    let r = app.pose_pick(map, object).map(|c| format!("{} is on the page", c.name)).map_err(|e| e.to_string());
+    said(app, r);
+}
+
+/// The picker: a search, then every map's posable objects by map
+/// ([`catalog_list`]). A pick opens it.
 fn characters_dialog(ui: &Ui, app: &mut App) {
-    let picker = &mut app.pose.characters;
-    let mut want = picker.open;
-    let mut query = std::mem::take(&mut picker.query);
-    let rows = picker.rows.take();
-    let on = app.pose.character.as_ref().map(|c| c.object);
+    let mut want = app.pose.characters.open;
+    let mut query = std::mem::take(&mut app.pose.characters.query);
     let mut picked = None;
     controls::dialog(ui, CHARACTERS, &mut want, [440.0, 320.0], [640.0, 680.0], || {
         let width = ui.content_region_avail()[0];
         theme::section(ui, "Characters");
         theme::search(ui, "pose-character-search", "Search characters", &mut query, width);
-        let rows = match &rows {
-            Some(Ok(rows)) => rows.as_slice(),
-            Some(Err(why)) => {
-                crate::ui::states::empty(ui, why);
-                return controls::ghost(ui, "Close", "pose-character-close");
-            }
-            None => &[],
-        };
-        let groups = pose::grouped(rows, &query);
-        if groups.is_empty() {
-            crate::ui::states::empty(
-                ui,
-                if rows.is_empty() {
-                    "No object of this map has a model with a skeleton and an animation graph"
-                } else {
-                    "No character matches"
-                },
-            );
-        }
-        let count: usize = groups.iter().map(|g| g.rows.len() + 1).sum();
-        theme::bounded_list(ui, "##pose-character-list", width, 38.0, count, 10, || {
-            let inner = ui.content_region_avail()[0];
-            for g in &groups {
-                theme::list_caption(ui, g.label);
-                for r in &g.rows {
-                    let mut four = [b' '; 4];
-                    for (o, b) in four.iter_mut().zip(r.group.bytes()) {
-                        *o = b;
-                    }
-                    let (glyph, colour) = theme::type_glyph::tag(FourCC(four));
-                    let short = r.name.rsplit(['\\', '/']).next().unwrap_or(&r.name);
-                    let item = controls::MenuItem::new((), format!("pose-character-{:x}", r.object.0), glyph, short, r.name.clone())
-                        .colour(colour)
-                        .current(on == Some(r.object));
-                    if controls::rich_row(ui, &item, inner) {
-                        picked = Some(r.object);
-                    }
-                }
-            }
-        });
+        let height = (ui.content_region_avail()[1] - theme::control_h() - 8.0).max(160.0);
+        picked = catalog_list(ui, app, &query, height, "pose-character");
         controls::ghost(ui, "Close", "pose-character-close")
     });
-    let picker = &mut app.pose.characters;
-    picker.open = want;
-    picker.query = query;
-    picker.rows = rows;
-    if let Some(object) = picked {
-        let r = app.pose_open(object).map(|c| format!("{} is on the page", c.name)).map_err(|e| e.to_string());
-        said(app, r);
+    app.pose.characters.open = want;
+    app.pose.characters.query = query;
+    if let Some((map, object)) = picked {
+        app.pose.characters.open = false;
+        pick(app, &map, object);
     }
 }
 

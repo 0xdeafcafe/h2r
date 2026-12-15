@@ -14,7 +14,7 @@ use studio_proto::{code, method as m};
 use tags::registry::{Kind, Layout};
 
 use super::scenario::refused;
-use super::{METHODS, MethodDef, P, Provider, Reply, def, err};
+use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
 use crate::app::tag_api;
 use crate::app::interact::{ClipAction, Source};
@@ -1090,16 +1090,8 @@ fn form(app: &mut App, p: &P) -> Reply {
     }))
 }
 
-fn block_def(name: &'static str, summary: &'static str, params: &'static str) -> MethodDef {
-    let base = METHODS.iter().find(|d| d.name == name).expect("in the table");
-    MethodDef {
-        name,
-        summary,
-        params,
-        result: r#"{"count":"integer|null (the block's elements now)"}"#,
-        example: base.example,
-        planned: None,
-    }
+fn block_def(name: &'static str, summary: &'static str, params: &'static str, example: &'static str) -> MethodDef {
+    def(name, summary, params, r#"{"count":"integer|null (the block's elements now)"}"#, example)
 }
 
 impl Provider for TagFields {
@@ -1122,16 +1114,19 @@ impl Provider for TagFields {
                 m::TAG_BLOCK_ADD,
                 "Add an element to a tag block (path from the root, `parts` or `parts[0].bones`), where the block has room in its source; refused with the reason otherwise",
                 r#"{"tag":"string","path":"string (a block)","like?":"integer"}"#,
+                r#"{"tag":"scnr","path":"starting_locations","like":0}"#,
             ),
             block_def(
                 m::TAG_BLOCK_REMOVE,
                 "Remove an element of a tag block, or a chunk of it as one undo step (`indices`, in any order, or the range `from` to `to`, in place of `index`); one `index` renumbers the index fields into the list in the same step (`renumbered`), a signed one that named it set to -1",
                 r#"{"tag":"string","path":"string (a block)","index?":"integer","indices?":"[integer]","from?":"integer","to?":"integer"}"#,
+                r#"{"tag":"scnr","path":"netgame_flags","index":0}"#,
             ),
             block_def(
                 m::TAG_BLOCK_DUPLICATE,
                 "Duplicate an element of a tag block: a deep copy, its nested lists and data copied into new room of its own (the reply's `copied` counts them; refused with the reason where they cannot be), the index fields into the list renumbered in the same undo step (`renumbered`)",
                 r#"{"tag":"string","path":"string (a block)","index":"integer"}"#,
+                r#"{"tag":"scnr","path":"starting_locations","index":0}"#,
             ),
             BLOCK_INSERT,
             BLOCK_CLEAR,

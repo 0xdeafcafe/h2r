@@ -18,7 +18,7 @@
 //!
 //! The painting is `theme::welcome`.
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use cmd_import::Game;
 use dear_imgui_rs::{TextureId, Ui};
@@ -138,6 +138,18 @@ fn texture(level: &Level, pictures: &mut MapListUi, gpu: &mut Gpu<'_>) -> Option
     Some((texture, [pic.width, pic.height]))
 }
 
+/// The icon's portrait layer, without its plate or lettering. Share the
+/// decoded pixels across frames and let each renderer own its texture.
+fn portrait(pictures: &mut MapListUi, gpu: &mut Gpu<'_>) -> Option<TextureId> {
+    static PORTRAIT: OnceLock<Arc<Picture>> = OnceLock::new();
+    let pic = PORTRAIT.get_or_init(|| {
+        let image = app_icon::decode(include_bytes!("../../../assets/about/cortana.png"))
+            .expect("bundled ick portrait");
+        Arc::new(Picture { width: image.width, height: image.height, rgba: image.pixels })
+    });
+    pictures.picture(gpu, "get-started:portrait", pic)
+}
+
 /// The room between Home's blocks on a page of [`welcome::tallness`]
 /// `tall`, over the item spacing on each side.
 fn gap(ui: &Ui, tall: f32) {
@@ -155,26 +167,32 @@ pub(super) fn draw(
     pictures: &mut MapListUi,
     gpu: &mut Gpu<'_>,
 ) -> Option<HomeExit> {
-    // A tall window spreads the page out: more room between its blocks
-    // and a taller hero, rather than half the window left empty.
-    let tall = welcome::tallness(ui.content_region_avail()[1]);
-    let held = app.continue_check().is_some();
+    let plan = app.continue_check();
+    let held = plan.is_some();
     let greeting = !held && !can_resume;
-    // The welcome picks up the level last opened, when there is one.
-    let latest = if greeting { latest_level(app) } else { None };
+    // Resolve the picture once so the header and the hero agree on
+    // where Cortana belongs, even for a level without a thumbnail.
+    let level = match plan {
+        Some(plan) => plan.level.as_deref().and_then(|l| held_level(app, l, plan.source.as_deref())),
+        None if can_resume => find_level(app, |e, _| e.current.then_some(u8::from(e.picture.is_none()))),
+        None => latest_level(app),
+    };
+    let picture = level.as_ref().and_then(|l| texture(l, pictures, gpu));
+    let art = welcome::masthead(ui, picture, portrait(pictures, gpu));
+    let tall = welcome::tallness(ui.content_region_avail()[1]);
     opening(ui, app);
     interrupted(ui, app);
     recovered_text(ui, app);
     // A welcome with no level to pick up says where the install stands itself.
-    if !greeting || latest.is_some() {
+    if !greeting || level.is_some() {
         install_state(ui, app);
     }
     let exit = if held {
-        continue_hero(ui, app, st, can_resume, tall, pictures, gpu).flatten()
+        continue_hero(ui, app, st, can_resume, tall, level.as_ref(), art).flatten()
     } else if can_resume {
-        return_hero(ui, app, tall, pictures, gpu)
+        return_hero(ui, app, tall, level.as_ref(), art)
     } else {
-        welcome_hero(ui, app, latest.as_ref(), actions, tall, pictures, gpu)
+        welcome_hero(ui, app, level.as_ref(), actions, tall, art)
     };
     if exit.is_some() {
         return exit;
@@ -376,8 +394,7 @@ fn welcome_hero(
     latest: Option<&Level>,
     actions: &mut Vec<Action>,
     tall: f32,
-    pictures: &mut MapListUi,
-    gpu: &mut Gpu<'_>,
+    art: welcome::HeroArt,
 ) -> Option<HomeExit> {
     let (title, about, eyebrow) = match latest {
         Some(l) => (
@@ -393,7 +410,7 @@ fn welcome_hero(
     let room = welcome::hero(
         ui,
         &HeroLook {
-            picture: latest.and_then(|l| texture(l, pictures, gpu)),
+            art,
             poster: latest.map_or(welcome::POSTER_H2_CAMPAIGN, Level::poster),
             glyph: latest.map_or(icon::MAP, |l| l.glyph),
             eyebrow: &eyebrow,
@@ -423,22 +440,20 @@ fn welcome_hero(
 }
 
 /// Back on Home with a level open: that level, with **Return to editor**.
-fn return_hero(ui: &Ui, app: &App, tall: f32, pictures: &mut MapListUi, gpu: &mut Gpu<'_>) -> Option<HomeExit> {
-    let level = find_level(app, |e, _| e.current.then_some(u8::from(e.picture.is_none())));
+fn return_hero(ui: &Ui, app: &App, tall: f32, level: Option<&Level>, art: welcome::HeroArt) -> Option<HomeExit> {
     let title = match &level {
         Some(l) => l.title.clone(),
         None => app.loaded_map().map_or_else(|| "Pick up where you were".to_owned(), str::to_owned),
     };
-    let eyebrow = level.as_ref().map_or_else(|| "Open now".to_owned(), |l| format!("Open now \u{b7} {}", l.kind()));
-    let about = level.as_ref().map(|l| l.about.clone()).unwrap_or_default();
-    let picture = level.as_ref().and_then(|l| texture(l, pictures, gpu));
+    let eyebrow = level.map_or_else(|| "Open now".to_owned(), |l| format!("Open now \u{b7} {}", l.kind()));
+    let about = level.map(|l| l.about.clone()).unwrap_or_default();
     let lines = [HeroLine { glyph: "", tone: theme::DIM, text: "Your tabs and edits are as you left them." }];
     let room = welcome::hero(
         ui,
         &HeroLook {
-            picture,
-            poster: level.as_ref().map_or(welcome::POSTER_OTHER, Level::poster),
-            glyph: level.as_ref().map_or(icon::FOLDER_OPEN, |l| l.glyph),
+            art,
+            poster: level.map_or(welcome::POSTER_OTHER, Level::poster),
+            glyph: level.map_or(icon::FOLDER_OPEN, |l| l.glyph),
             eyebrow: &eyebrow,
             title: &title,
             about: &about,
@@ -462,11 +477,10 @@ fn continue_hero(
     st: &mut WorkspaceUi,
     can_resume: bool,
     tall: f32,
-    pictures: &mut MapListUi,
-    gpu: &mut Gpu<'_>,
+    level: Option<&Level>,
+    art: welcome::HeroArt,
 ) -> Option<Option<HomeExit>> {
     let plan = app.continue_check()?;
-    let level = plan.level.as_deref().and_then(|l| held_level(app, l, plan.source.as_deref()));
     let mut lines: Vec<(&'static str, [f32; 4], String)> = vec![("", theme::DIM, plan.line())];
     if plan.ok() {
         // "Checked" only for a level found in its source's list of maps;
@@ -480,22 +494,21 @@ fn continue_hero(
     if let Some(why) = app.continue_failed().map(str::to_owned).or_else(|| st.continue_note.clone()) {
         lines.push((icon::ALERT, theme::WARN, why));
     }
-    let title = level.as_ref().map_or_else(|| plan.title(), |l| l.title.clone());
-    let eyebrow = level.as_ref().map_or_else(|| "Continue".to_owned(), |l| format!("Continue \u{b7} {}", l.kind()));
+    let title = level.map_or_else(|| plan.title(), |l| l.title.clone());
+    let eyebrow = level.map_or_else(|| "Continue".to_owned(), |l| format!("Continue \u{b7} {}", l.kind()));
     let glyph = match &level {
         Some(l) => l.glyph,
         None if plan.package.is_some() => icon::PACKAGE,
         None if plan.repository => theme::type_glyph::tags_home().0,
         None => icon::FOLDER_OPEN,
     };
-    let about = level.as_ref().map(|l| l.about.clone()).unwrap_or_default();
-    let picture = level.as_ref().and_then(|l| texture(l, pictures, gpu));
+    let about = level.map(|l| l.about.clone()).unwrap_or_default();
     let shown: Vec<HeroLine<'_>> = lines.iter().map(|(glyph, tone, text)| HeroLine { glyph, tone: *tone, text }).collect();
     let room = welcome::hero(
         ui,
         &HeroLook {
-            picture,
-            poster: level.as_ref().map_or(welcome::POSTER_OTHER, Level::poster),
+            art,
+            poster: level.map_or(welcome::POSTER_OTHER, Level::poster),
             glyph,
             eyebrow: &eyebrow,
             title: &title,
