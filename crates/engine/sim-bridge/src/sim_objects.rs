@@ -550,6 +550,16 @@ mod tests {
         const CALLER: u32 = 0x0001_2345;
         let pose = points::OBJECT_NODE_MATRICES.base;
         let root = points::OBJECT_ROOT.base;
+        // The two register-level bodies, whatever typed entries replace them
+        // in the live table.
+        static T: std::sync::LazyLock<Table> = std::sync::LazyLock::new(|| {
+            Table::new(objects::BODIES.iter().filter(|b| {
+                [points::OBJECT_NODE_MATRICES.base, points::OBJECT_ROOT.base].contains(&b.point.base)
+            }))
+            .unwrap()
+            .float_free(native_walk::FLOAT_FREE)
+        });
+        let table = || -> &'static Table { &T };
         let mut d = Dispatch::default();
         d.register_generated_rust(pose, |_, _, _| panic!("bd090 is never the guest's")).unwrap();
         d.register_generated_rust(root, |_, _, _| panic!("the root leaf is never the guest's")).unwrap();

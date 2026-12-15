@@ -101,6 +101,7 @@ pub mod x80;
 pub mod x86;
 pub mod xmm;
 pub mod view;
+pub mod object_getters;
 pub mod wake;
 pub mod wake_table;
 pub mod walk;
