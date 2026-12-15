@@ -3786,6 +3786,8 @@ points! { ALL;
     WEAPON_DEFERRED_FIRE_ONE @ 0x000f_d980: [fn(weapon: stack 0) ret 4]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
     /// Whether the collector runs another pass in `mode`; writes the done byte at `[esi]`.
     OBJECTS_COLLECT_GATE @ 0x000b_f1c0: [fn(mode: eax, done: esi) -> al ret 0]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// The collector's root pass `pre`: the unattached root objects into the scratch (a count, then the handles), at most the pool's slots.
+    OBJECTS_COLLECT_GATHER @ 0x000b_f240: [fn(mode: stack 0, scratch: stack 1, size: stack 2) ret 12]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
     /// A cluster's first collideable object reference: the handle, its bounds at `[bounds]`, the next reference at `[ebx]`.
     OBJECT_CLUSTER_FIRST_COLLIDEABLE @ 0x000b_8940: [fn(next: ebx, cluster: stack 0, bounds: stack 1) -> eax ret 8]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
     /// The same for the cluster's other list.

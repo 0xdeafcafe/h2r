@@ -3,7 +3,8 @@
 //!
 //! Retail sizes the objects array and the object body heap in `b67c0`
 //! (`objects_initialize`) and repeats what follows from those sizes as
-//! immediates in the collector `bf380` and its gate `bf1c0`. Each
+//! immediates in the collector `bf380`, its gate `bf1c0` and its root pass
+//! `bf240` (the scratch it fills holds at most `slots` handles). Each
 //! threshold is a fixed share of a size: a twentieth, a tenth or a
 //! fortieth, rounded down. [`ObjectLimits::scaled`] derives all of them
 //! from the two sizes, and [`ObjectLimits::RETAIL`] is `scaled(0x800,
@@ -45,6 +46,12 @@ pub struct ObjectLimits {
     /// The same for slots above the high water (`cmp edx, 0x33` at
     /// `0xbf219`, `jl`): a fortieth of the slots.
     pub gated_slots_free: u32,
+    /// The collector's scratch bytes: `bf380` keeps `2800` at `S+214`, up to
+    /// its entry `ESP`, and hands their address and size to each pass's
+    /// `pre` and `main`. The root pass `bf240` fills it with a count and
+    /// one handle per object, so it holds at least `4 + 4 * slots`: retail's
+    /// `2800`, or more for a larger pool, rounded up to 16 bytes.
+    pub collect_scratch: u32,
 }
 
 impl ObjectLimits {
@@ -65,7 +72,22 @@ impl ObjectLimits {
             pass_slots_free: slots / 10,
             gated_heap_free: heap_bytes / 40,
             gated_slots_free: slots / 40,
+            collect_scratch: Self::scratch_for(slots),
         }
+    }
+
+    /// Retail's `2800` scratch bytes, or room for a count and `slots`
+    /// handles when that is more.
+    const fn scratch_for(slots: u32) -> u32 {
+        let need = (4 + 4 * slots + 0xf) & !0xf;
+        if need > 0x2800 { need } else { 0x2800 }
+    }
+
+    /// `bf380`'s frame below its entry `ESP`: the done bytes and the buffer
+    /// (`214`) and the scratch. Retail's is `2a14`: the stack probe's
+    /// `2a04` and four pushed registers.
+    pub const fn collect_frame(&self) -> u32 {
+        0x214 + self.collect_scratch
     }
 }
 
@@ -133,6 +155,7 @@ mod tests {
         assert_eq!((r.collect_heap_free, r.collect_slots_free), (0xcccc, 0x66));
         assert_eq!((r.pass_heap_free, r.pass_slots_free), (0x1_9999, 0xcc));
         assert_eq!((r.gated_heap_free, r.gated_slots_free), (0x6666, 0x33));
+        assert_eq!((r.collect_scratch, r.collect_frame()), (0x2800, 0x2a14));
         assert_eq!(LIMITS, ObjectLimits::RETAIL);
         assert_eq!(ObjectLimits::default(), ObjectLimits::RETAIL);
     }
@@ -144,6 +167,10 @@ mod tests {
         assert_eq!((r.collect_heap_free, r.collect_slots_free), (0x1_9999, 0xcc));
         assert_eq!((r.pass_heap_free, r.pass_slots_free), (0x3_3333, 0x199));
         assert_eq!((r.gated_heap_free, r.gated_slots_free), (0xcccc, 0x66));
+        // A count and 4,096 handles: `4004` bytes, rounded to `4010`.
+        assert_eq!((r.collect_scratch, r.collect_frame()), (0x4010, 0x4224));
+        assert_eq!(ObjectLimits::scaled(0xa00, 0x10_0000).collect_scratch, 0x2810);
+        assert_eq!(ObjectLimits::scaled(0x400, 0x10_0000).collect_scratch, 0x2800);
     }
 
     #[test]

@@ -252,17 +252,18 @@ The rules, in `crates/engine/sim-bridge/src/callouts.rs`:
 
 ## Object limits
 
-`sim_objects::limits::ObjectLimits` holds the object pool's two sizes
-and the collector's six thresholds. Each threshold is a fixed share of a
-size, rounded down; `ObjectLimits::scaled(slots, heap_bytes)` derives
-them, and `RETAIL` is `scaled(0x800, 0x100000)`, which gives retail's
-immediates exactly. The kernels `collect` (`bf380`) and `collect_gate`
-(`bf1c0`) take an `ObjectLimits`; the typed entries pass
-`limits::LIMITS`, which is `RETAIL`.
+`sim_objects::limits::ObjectLimits` holds the object pool's two sizes,
+the collector's six thresholds and its scratch size. Each threshold is a
+fixed share of a size, rounded down; `ObjectLimits::scaled(slots,
+heap_bytes)` derives them, and `RETAIL` is `scaled(0x800, 0x100000)`,
+which gives retail's immediates exactly. The kernels `collect`
+(`bf380`), `collect_gate` (`bf1c0`) and `collect_gather` (`bf240`) take
+an `ObjectLimits`; the typed entries pass `limits::LIMITS`, which is
+`RETAIL`.
 
 | Field | Share | Retail | Read by | Retail's immediate |
 |---|---|---|---|---|
-| `slots` | | `800` | `bf380` | `b67c0`: `mov eax, 0x800` at `0xb67e1`; `bf380`: `mov edx, 0x800` at `0xbf3ee` |
+| `slots` | | `800` | `bf380`; `bf240`: the most handles gathered | `b67c0`: `mov eax, 0x800` at `0xb67e1`; `bf380`: `mov edx, 0x800` at `0xbf3ee`; `bf240`: `cmp edi, 0x800` at `0xbf272` |
 | `heap_bytes` | | `100000` | (the shares) | `b67c0`: `mov eax, 0x100000` at `0xb67f5` |
 | `collect_heap_free` | 1/20 heap | `cccc` | `bf380`: mode 3 at or below | `cmp ecx, 0xcccc` at `0xbf3de` |
 | `collect_slots_free` | 1/20 slots | `66` | `bf380`: mode 3 at or below | `cmp edx, 0x66` at `0xbf3f5` |
@@ -270,6 +271,7 @@ immediates exactly. The kernels `collect` (`bf380`) and `collect_gate`
 | `pass_slots_free` | 1/10 slots | `cc` | `bf1c0` mode 3: another pass below | `cmp edx, 0xcc` at `0xbf203` |
 | `gated_heap_free` | 1/40 heap | `6666` | `bf1c0` mode 3: done byte below | `cmp ecx, 0x6666` at `0xbf211` |
 | `gated_slots_free` | 1/40 slots | `33` | `bf1c0` mode 3: done byte below | `cmp edx, 0x33` at `0xbf219` |
+| `collect_scratch` | `4 + 4 * slots`, at least `2800`, 16-aligned | `2800` | `bf380`: scratch at `S+214`, the size passed to each pass; frame `214 + collect_scratch` | `bf380`: the probe's `mov eax, 0x2a04` and `push 0x2800` |
 
 The two kernels count free slots differently, as retail does: `bf380`
 takes `slots` less the array's active count (`+3c`); `bf1c0` takes the
@@ -277,10 +279,14 @@ array header's maximum (`+20`) less its high water (`+38`). The phase
 state word floors (`32` at `0xbf3fa`, `1e` at `0xbf22d`) are no share of
 the pool and stay constants in `sim_objects::object_callouts`.
 
-At `RETAIL` both kernels match their lifted bodies (`sim_object_callouts`
-tests `the_typed_collect_matches_bf380`, which runs the lifted `bf1c0`
-under the lifted `bf380`, and `the_typed_collect_gate_matches_bf1c0`).
-The unit tests in `object_callouts` run both at `scaled(4096, 0x200000)`.
+At `RETAIL` the three kernels match their lifted bodies
+(`sim_object_callouts` tests `the_typed_collect_matches_bf380`, which
+runs the lifted `bf1c0` under the lifted `bf380`,
+`the_typed_collect_gate_matches_bf1c0`, and
+`the_typed_collect_gather_matches_bf240` with
+`the_typed_collect_gather_stops_at_retails_800`). The unit tests in
+`object_callouts` run them at `scaled(4096, 0x200000)`: the gather takes
+all 4,096 roots into a `4010`-byte scratch in a `4224`-byte frame.
 
 `collect` counts what it does in `object_callouts::collect_counts`: the
 runs by mode (mode 3 split by its trigger, heap or slots), the runs that
@@ -625,7 +631,7 @@ Slot `+6c`, called by the pose dispatcher `109050` as `(object, s0, s1, s2)`. Bo
 
 ### Walk callouts
 
-The callouts the walks, the per-object updates and the type callbacks make that are bodies of their own, in the walk table (`native_walk::POINTS`). Bodies in `sim_objects::callouts`; `109660` and `b7b40` are typed entries ("Typed guest callouts"), and so are `a9570`, `108a90`, `fd910`, `bf380`, its gate `bf1c0` and `bb050` (`sim_bridge::sim_object_callouts` over `sim_objects::object_callouts`; their bodies serve the native walk table alone; `b7b40` is `sim_bridge::sim_object_new`, its register-level body `sim_objects::object_new` left out of the body table), and the object delete group `b8540`, `b83b0` and `b8460` are typed entries marked `replaces_guest` (`sim_bridge::sim_object_delete`) over the kernels `sim_objects::object_delete::{delete, delete_tree, free_tree}`, so the table leaves their bodies out. The trees call the delete and themselves as Rust, at the `ESP` retail's call gives the callee; every other callee of theirs is a guest call at retail's `ESP` (differential `sim_object_delete::tests`). Every other callee is a guest call, but the two table writers below; `b7b40` makes all 35 of its callees guest calls, `108a90` and `b8540` among them. `bb050` uses SSE, so it is not `FLOAT_FREE`.
+The callouts the walks, the per-object updates and the type callbacks make that are bodies of their own, in the walk table (`native_walk::POINTS`). Bodies in `sim_objects::callouts`; `109660` and `b7b40` are typed entries ("Typed guest callouts"), and so are `a9570`, `108a90`, `fd910`, `bf380`, its gate `bf1c0`, its root gather `bf240` and `bb050` (`sim_bridge::sim_object_callouts` over `sim_objects::object_callouts`; their bodies serve the native walk table alone; `b7b40` is `sim_bridge::sim_object_new`, its register-level body `sim_objects::object_new` left out of the body table), and the object delete group `b8540`, `b83b0` and `b8460` are typed entries marked `replaces_guest` (`sim_bridge::sim_object_delete`) over the kernels `sim_objects::object_delete::{delete, delete_tree, free_tree}`, so the table leaves their bodies out. The trees call the delete and themselves as Rust, at the `ESP` retail's call gives the callee; every other callee of theirs is a guest call at retail's `ESP` (differential `sim_object_delete::tests`). Every other callee is a guest call, but the two table writers below; `b7b40` makes all 35 of its callees guest calls, `108a90` and `b8540` among them. `bb050` uses SSE, so it is not `FLOAT_FREE`.
 
 | Entry | Point | ABI | What it does |
 |---|---|---|---|
@@ -635,8 +641,9 @@ The callouts the walks, the per-object updates and the type callbacks make that 
 | `b8540` | `OBJECT_DELETE` | `(object: stack 0)`; `ret 4` | Typed entry. `bef30(handle, 1, 0, 0, 0)` when `b9ce0` says no and `b9d20` yes; DELETE on the header; `b8b70`; `10a250` for type 6; `bf090`; body `+a4`, `+a8`, `+ab` none; `15b220(+af)` when set; `109400`, `bb950(0, none)`, `a7a60`, `10ace0` |
 | `b83b0` | `OBJECT_DELETE_TREE` | `(object: stack 0, top: stack 1)`; `ret 8` | Typed entry. `b8540`, the eight callbacks at `468664`, then each child (`+10` along `+0c`): in network mode 4 a child with an owner (`+d4`) is kept, through `cc590` for a biped or vehicle and `b9a90` for the rest when attached (`+14`), and left alone when not; every other is `b83b0(child, 0)`. `top` is never read; `eax` is none |
 | `b8460` | `OBJECT_FREE_TREE` | `(object: stack 0, top: stack 1)`; `ret 8` | Typed entry. With `top` (its low byte): `b9890` when attached, `b7300`, `b87b0` when in the world. Then `d4a60`, `bee60`, `b8460(child, 0)` per child, `146bf0` around `1c37f0` and `278f00` when `+c0` bit 6, `108bf0`, `bc300(handle)`, whose `eax` it returns |
-| `bf380` | `OBJECTS_COLLECT` | no arguments; `ret`; frame `2a04` from the probe `320560` | The mode from phase state `+1`/`+2` (asked: 1 or 0), else 3 when the heap's free space is at most `collect_heap_free` (retail `cccc`) or at most `collect_slots_free` (`66`) of `slots` (`800`) are free, else none (the end) when the state's word `+4` is below `32`, else 2 (["Object limits"](#object-limits)). Each pass of `440578` whose type bits hold the mode runs while the gate `bf1c0` says yes: `pre(mode, scratch, 2800)` once, `main(mode, scratch, 2800, &done, buffer, 200)`, again while it sets `done`. Typed entry; the probe and the gate are no guest calls there |
+| `bf380` | `OBJECTS_COLLECT` | no arguments; `ret`; frame `2a04` from the probe `320560` | The mode from phase state `+1`/`+2` (asked: 1 or 0), else 3 when the heap's free space is at most `collect_heap_free` (retail `cccc`) or at most `collect_slots_free` (`66`) of `slots` (`800`) are free, else none (the end) when the state's word `+4` is below `32`, else 2 (["Object limits"](#object-limits)). Each pass of `440578` whose type bits hold the mode runs while the gate `bf1c0` says yes: `pre(mode, scratch, size)` once, `main(mode, scratch, size, &done, buffer, 200)`, again while it sets `done`; the scratch and `size` are `collect_scratch` (`2800`). Typed entry; the probe and the gate are no guest calls there |
 | `bf1c0` | `OBJECTS_COLLECT_GATE` | `(mode: eax, done: esi) -> al`; `ret` | Mode 1 or below: yes, done 0. Mode 2: yes while the phase state's word `+4` is above `1e`, done 0. Mode 3: yes while the heap's free space is below `pass_heap_free` (`19999`) or the slots above the high water (`[objects+20] - [objects+38]`) below `pass_slots_free` (`cc`); done set below `gated_heap_free` (`6666`) or `gated_slots_free` (`33`). Typed entry (`collect_gate`); `bf380` is its one lifted caller, and `collect` runs it as Rust |
+| `bf240` | `OBJECTS_COLLECT_GATHER` | `(mode, scratch, size)`; `ret c` | The root pass's `pre`: the phase state's root list (`+8`, next at body `+1c`) into the scratch, a count then handles, each root with no parent (`+14`) and, on a client, no `+d4`; at most `slots` (retail `cmp edi, 0x800` at `0xbf272`). Typed entry (`collect_gather`); `bf380` calls it as a guest call through its pass table |
 | `bb050` | `OBJECT_SPATIAL_VISIT` | seven stack arguments; `ret 1c` | The cluster flood `14a5b0` (or the location's one cluster), then each cluster's collideable list (`b8940`) and other list (`b8a10`): each reference whose type is asked, not yet marked this generation and whose bounds sphere reaches the query's goes to `out`, at most `capacity`. Typed entry; the body is the register-level port `sim_physics::visit` taken into the table, as `bd090` takes `node_matrices`. `sim_native` has no hook here |
 | `109660` | `OBJECT_EARLY_MOVER_RECORD` | `(index: ecx, mover: eax)`; `ret` | The early-mover record ("What `109660` writes", [object-update-bodies-core.md](object-update-bodies-core.md)): a typed entry; `1d08e0`, `141590`, `142a60` and `30bf0` are guest calls |
 | `b7b40` | `CREATURE_PROBE_OBJECT_NEW` | `(placement: stack 0) -> eax`; `ret 4` | A typed entry over `sim_objects::object_new` (`sim_bridge::sim_object_new`; [lifted-to-rust-map.md](../sim-bridge/lifted-to-rust-map.md), "Object creation"): -1 for a placement whose tag is none, a failed allocation `bc280`, block sizing `bc380` or tag check `1c3930`, or a refusing type new `108a90`; else the new handle, through the setup callees and, when `b8820` says so, `b8540` |
