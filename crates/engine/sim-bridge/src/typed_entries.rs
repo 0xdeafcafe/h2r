@@ -51,6 +51,7 @@ pub const ALL: &[&TypedEntries] = &[
     &crate::sim_creature::TYPED,
     &crate::sim_vehicle::TYPED,
     &crate::sim_item::TYPED,
+    &crate::sim_hit_readers::TYPED,
     &crate::sim_weapon::TYPED,
     &crate::sim_scenery::TYPED,
     &crate::sim_device::TYPED,

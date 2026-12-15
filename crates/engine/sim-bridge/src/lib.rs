@@ -37,6 +37,7 @@ pub mod sim_biped;
 pub mod sim_biped_leaves;
 pub mod sim_creature;
 pub mod sim_item;
+pub mod sim_hit_readers;
 pub mod sim_units;
 pub mod sim_vehicle;
 pub mod step_structure;

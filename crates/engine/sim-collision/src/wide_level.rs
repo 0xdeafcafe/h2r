@@ -19,9 +19,12 @@
 //!
 //! A hit the guest copies into a record that outlives the tick (an item's
 //! rest record, written by `0x10b850` and read by `0x10cf80`) is a held
-//! hit ([`WideHits::hold`]), keyed by that record's address alone: it
-//! does not expire with its tick, the record's next copy replaces it, and
-//! a copy of a result with no wide hit drops it.
+//! hit ([`WideHits::hold`]), keyed by the record's owner alone (the
+//! item's datum handle: the object pool's compaction moves a body, so an
+//! address does not name a rest record for its life): it does not expire
+//! with its tick, the record's next copy replaces it, a copy of a result
+//! with no wide hit drops it, and so does the owner's deletion
+//! ([`release_held`]).
 use crate::bsp::{Bsp, Consts, decode_collision};
 use crate::Hit;
 use level_geo::ids::{LeafId, PlaneId, SurfaceId};
@@ -186,15 +189,34 @@ pub fn surface_of(record: u32, tick: u32) -> Option<(u32, SurfaceId)> {
     hits().surface(record, tick)
 }
 
-/// The plane of the hit held for the record at `rest` ([`WideHits::hold`]).
+/// The plane of the hit held under the key `rest` ([`WideHits::hold`]).
 pub fn held_plane_of(rest: u32) -> Option<WidePlane> {
     let level = level()?;
     hits().held_plane(&level, rest)
 }
 
-/// The BSP and surface of the hit held for the record at `rest`.
+/// The BSP and surface of the hit held under the key `rest`.
 pub fn held_surface_of(rest: u32) -> Option<(u32, SurfaceId)> {
     hits().held(rest).map(|h| (h.bsp, h.surface))
+}
+
+/// The wide hit J wrote to the result record at `record` in `tick`.
+pub fn hit_of(record: u32, tick: u32) -> Option<WideHit> {
+    if !installed() {
+        return None;
+    }
+    hits().get(record, tick).copied()
+}
+
+/// The plane of `hit`'s surface, read from the installed level.
+pub fn plane_of_hit(hit: &WideHit) -> Option<WidePlane> {
+    plane_in(&level()?, hit)
+}
+
+/// Drops the hit held under `rest`: its owner was deleted. Nothing
+/// happens with no level installed. Whether there was one.
+pub fn release_held(rest: u32) -> bool {
+    installed() && hits().release(rest)
 }
 
 /// Drops every wide hit written before `tick`. Held hits stay.
@@ -206,7 +228,7 @@ pub fn clear_hits(tick: u32) {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WideHit {
     /// The guest address of the result record J wrote the hit to; of a
-    /// held hit, the record the guest copied it into.
+    /// held hit, the key it is held under (its owner's datum handle).
     pub record: u32,
     /// The tick J ran in.
     pub tick: u32,
@@ -320,10 +342,11 @@ impl WideHits {
         self.hits.len() != before
     }
 
-    /// The guest copied J's result at `from`, written in `tick`, into the
-    /// record at `rest`, which outlives the tick (an item's rest record,
-    /// `0x10b850`). A wide hit at `from` is held for `rest` in place of
-    /// any before; with none, `rest` holds none. Whether one is held.
+    /// The guest copied J's result at `from`, written in `tick`, into a
+    /// record that outlives the tick, kept under the key `rest` (an item's
+    /// rest record, `0x10b850`, under the item's datum handle). A wide hit
+    /// at `from` is held for `rest` in place of any before; with none,
+    /// `rest` holds none. Whether one is held.
     pub fn hold(&mut self, from: u32, tick: u32, rest: u32) -> bool {
         self.release(rest);
         let Some(hit) = self.get(from, tick).copied() else {

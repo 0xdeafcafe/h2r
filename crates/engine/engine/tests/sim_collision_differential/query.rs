@@ -9,6 +9,8 @@ const CLUSTER_RECORDS: u32 = TOPOLOGY;
 const BOUNDARIES: u32 = TOPOLOGY + 0x400;
 const MATERIALS: u32 = TOPOLOGY + 0x800;
 const HANDLE: u32 = 0x1234_0005;
+/// The wide level is process-wide: the tests that install one take turns.
+static WIDE_LEVEL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 pub(super) fn fixture(image: &[u8], wall: bool, flags: u32, epoch: u32) -> Ram<'_> {
     let mut m = fresh(image);
@@ -109,6 +111,7 @@ fn a_wide_structure_bsp_answers_j_with_its_ids_beside_the_record() {
     use sim_collision::synth::{CONSTS, Image};
     use sim_collision::wide_level::{self, WideLevel};
     with_oracle("whole collision query on a wide BSP", |_, image| {
+        let _one = WIDE_LEVEL.lock().unwrap_or_else(|e| e.into_inner());
         static EPOCH: Epoch = Epoch::new();
         /// No other test names it, and nothing is written there.
         const WIDE: u32 = 0x0065_0000;
@@ -164,6 +167,157 @@ fn a_wide_structure_bsp_answers_j_with_its_ids_beside_the_record() {
         assert_eq!(kept.1.map(|p| p.id.get()), Some(0));
         assert_eq!(missed.1, 0);
         assert_eq!(forgotten, None);
+    });
+}
+
+/// A hit on a surface past 65,535 (`past_caps::HIGH`, the wall of
+/// `sim_collision::bsp::wide::past_caps`) through J, read back by the
+/// readers that replace the lifted ones (`sim_bridge::sim_hit_readers`,
+/// docs/engine/wide-geometry.md): the rest record's copy holds it for the
+/// item, the next tick drops J's hit, and the item impulse `0x10cf80`
+/// still snaps the item onto the wall's plane; the sector reader walks the
+/// pathfinding 2D BSP from the surface's ref along that plane.
+#[test]
+fn a_wide_hit_past_65535_reads_back_after_the_tick() {
+    use guest_layout::entry::{Cx, EntryFuture, GuestCall, Regs, testing};
+    use guest_layout::testing::FakeGuest;
+    use sim_bridge::sim_hit_readers::sector::{SurfaceRefs, wide_sector};
+    use sim_bridge::sim_hit_readers::{impulse, sites};
+    use sim_collision::bsp::wide::past_caps;
+    use sim_collision::synth::CONSTS;
+    use sim_collision::wide_level::{self, WideLevel};
+
+    /// The test's block: every wide surface's ref is the 2D BSP's node 0.
+    struct Node0;
+    impl SurfaceRefs for Node0 {
+        fn surface_ref(&self, _bsp: u32, _surface: u32) -> Option<u32> {
+            Some(0x8000_0000)
+        }
+    }
+    fn entry(cx: Cx) -> EntryFuture {
+        Box::pin(impulse::impulse_entry(cx))
+    }
+
+    with_oracle("the readers of a wide hit", |_, image| {
+        let _one = WIDE_LEVEL.lock().unwrap_or_else(|e| e.into_inner());
+        static EPOCH: Epoch = Epoch::new();
+        /// No other test names it, and nothing is written there.
+        const WIDE: u32 = 0x0065_8000;
+        const TIME: u32 = 0x0065_9000;
+        const TICK: u32 = 300;
+        const OBJECT: u32 = 0xe203_0003;
+        const OBJECTS: u32 = 0x0060_0000;
+        const BODY: u32 = 0x0060_1000;
+        const VECTOR: u32 = 0x0060_2000;
+        const PATHFINDING: u32 = 0x0060_6000;
+        const NODES: u32 = 0x0060_6200;
+        const ARENA: u32 = 0x0070_0000;
+        const ESP: u32 = OUT - 0x58;
+
+        let block = sim_collision::bsp::encode_collision(&[past_caps::past_caps()]);
+        let mut level = WideLevel::new();
+        level.add_block(&block, &past_caps::LIMITS, &CONSTS, &[WIDE]).unwrap();
+        let cpu = CpuAbi {
+            esp: STACK,
+            mxcsr: 0x1fa0,
+            ..CpuAbi::xbox_thread()
+        };
+        let world = CollisionWorld::new(&EPOCH);
+        let mut m = fixture(image, true, 1, 0x6123_abcd);
+        m.word(points::GAME_TIME.base, TIME);
+        m.word(TIME + 8, TICK);
+        m.word(layout::STRUCTURE_BSP, WIDE);
+        m.word(0x004e_0340, WIDE);
+        // Into the wall's upper half: `past_caps::HIGH`.
+        put_vector(&mut m, START, [-2.0, 1.0, 1.0]);
+        put_vector(&mut m, DELTA, [4.0, 0.0, 0.0]);
+
+        // The level is process-wide: take it down before any assert.
+        wide_level::install(level);
+        let hit = {
+            let mut c = cpu;
+            adapter::query::query(&mut c, &mut m, &world).unwrap().map(|_| c.eax & 0xff)
+        };
+        let mut record = [0u8; 0x5c];
+        m.read(OUT, &mut record).unwrap();
+        let kept = wide_level::hit_of(OUT, TICK);
+
+        // The guest's view the readers take: the record where J wrote it,
+        // the item's rest write over it (`0x10b850`'s frame), the
+        // structure's pathfinding block, the item's body.
+        let mut g = FakeGuest::new();
+        g.map(ARENA, 0x0010_0000);
+        g.put(OUT, &record);
+        g.put_u32(0x004e_0340, WIDE);
+        g.put_u32(points::GAME_TIME.base, TIME);
+        g.put_u32(TIME + 8, TICK);
+        g.put_u32(0x004e_0300, OBJECTS);
+        g.put_u32(OBJECTS + 0x44, OBJECTS + 0x100);
+        g.put_u32(OBJECTS + 0x100 + 3 * 12 + 8, BODY);
+        g.put_u32(ESP + 0x140, OBJECT);
+        g.put_u32(0x004e_0348, PATHFINDING - 0x100);
+        g.put_u32(PATHFINDING - 0x100 + 0xc4, 1);
+        g.put_u32(PATHFINDING - 0x100 + 0xc8, PATHFINDING);
+        g.put_u32(PATHFINDING, 10);
+        g.put_u32(PATHFINDING + 0x18, 1);
+        g.put_u32(PATHFINDING + 0x1c, NODES);
+        // Node 0: `p0 > 0` in front (sector 7), else behind (sector 8).
+        for (k, w) in [1.0f32.to_bits(), 0, 0, 7, 8].into_iter().enumerate() {
+            g.put_u32(NODES + 4 * k as u32, w);
+        }
+        let sector = kept.and_then(|h| {
+            let plane = wide_level::plane_of_hit(&h)?;
+            wide_sector(&g, &h, &plane, &Node0, OUT + 8).ok()
+        });
+        sites::rest_write(&g, ESP, BODY);
+        let held = wide_level::held_surface_of(OBJECT);
+
+        // The next tick: J's hit goes, the held one stays.
+        g.put_u32(TIME + 8, TICK + 1);
+        wide_level::clear_hits(TICK + 1);
+        let dropped = wide_level::hit_of(OUT, TICK);
+        g.put_u8(BODY + 0x12c, 0x20);
+        g.put_u32(BODY + 0x14, u32::MAX);
+        g.put_u16(BODY + 0x132, 0xffff);
+        g.put_u16(BODY + 0x134, 0xffff);
+        g.put_u32(BODY + 0x14c, 0);
+        for (k, x) in [1.0f32, 0.0, 0.0].into_iter().enumerate() {
+            g.put_u32(VECTOR + 4 * k as u32, x.to_bits());
+        }
+        // The marker's point, in the impulse's frame (`esp - 0xb0 + 0xa0`).
+        let esp = ARENA + 0x8000;
+        for (k, x) in [1.0f32, 2.0, 3.0].into_iter().enumerate() {
+            g.put_u32(esp - 0x10 + 4 * k as u32, x.to_bits());
+        }
+        g.put_u32(esp + 4, OBJECT);
+        g.put_u32(esp + 8, 0);
+        g.put_u32(0x004e_7408, ARENA + 0x100);
+        g.put_u32(0x0046_87b0, ARENA + 0x200);
+        let mut placed = None;
+        let run = testing::run(&entry, g, Regs { eax: VECTOR, esp, ..Regs::default() }, |c: &GuestCall, mem| {
+            if c.target == 0x000b_75a0 {
+                placed = Some([0, 4, 8].map(|o| mem.u32(c.eax.unwrap() + o).unwrap()));
+            }
+            Regs { eax: u32::from(c.target == 0x000b_8d30), xmm0: u128::from(1.0f32.to_bits()), ..Regs::default() }
+        });
+        let released = wide_level::release_held(OBJECT);
+        wide_level::install(WideLevel::new());
+
+        assert_eq!(hit, Some(1), "J hit the wall: {:?}", sim_collision::take_bail());
+        assert_eq!(&record[0x4c..0x54], &[0xff; 8], "no leaf or surface word");
+        let kept = kept.expect("J kept the wide hit");
+        assert_eq!((kept.surface.get(), kept.plane.get(), kept.flip), (past_caps::HIGH, past_caps::WALL, true));
+        assert!(kept.surface.get() > 65_535);
+        // The wall's flipped plane is `-1, 0, 0`: the largest axis is x,
+        // its sign negative, so the walk takes `(z, y)` of the hit point,
+        // whose `z` is 1: in front of node 0.
+        assert_eq!(sector, Some(7));
+        assert_eq!(held.map(|(b, s)| (b, s.get())), Some((0, past_caps::HIGH)));
+        assert_eq!(dropped, None);
+        run.result.unwrap();
+        let k = 0.05f32 - -1.0f32;
+        assert_eq!(placed, Some([1.0f32 - k, 2.0, 3.0].map(f32::to_bits)));
+        assert!(released);
     });
 }
 

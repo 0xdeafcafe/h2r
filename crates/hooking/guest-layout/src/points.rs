@@ -23,6 +23,7 @@
 pub mod ai_gates;
 pub mod cache_wait;
 pub mod game_types;
+pub mod hit_sites;
 pub mod lobby_sites;
 pub mod render_aspect;
 pub mod scene_effects;
@@ -151,8 +152,9 @@ pub const UNIT_MELEE_TARGET: Point =
 
 /// Every hooked interior site the lift exposes as an instruction entry, in
 /// order: the render sites, the scene effects, the script index's, the
-/// skulls' and the AI's gates, the cache wait, the shell's root request and
-/// the melee hit test's target point.
+/// skulls' and the AI's gates, the cache wait, the shell's root request,
+/// the melee hit test's target point and the readers of a wide hit's
+/// surface ([`hit_sites`]).
 /// What `boot::register_image_entries` hands the image builder
 /// (`recomp::register_retail_entries`) and the browser's lifter passes as
 /// `wasmgen::LiftOptions::expose`.
@@ -165,6 +167,7 @@ pub fn image_entries() -> impl Iterator<Item = u32> {
         .chain(cache_wait::instruction_entries())
         .chain(lobby_sites::instruction_entries())
         .chain([SHELL_ROOT_REQUEST.base, UNIT_MELEE_TARGET.base])
+        .chain(hit_sites::instruction_entries())
 }
 
 /// Beginning and end of the index build within the sorted dispatcher.
@@ -504,6 +507,12 @@ points! { ALL;
     COLLISION_OBJECT_QUERY @ 0x0016_96d0: [fn(flags: eax, record: edi, object: stack 0, start: stack 1, delta: stack 2, ignore_a: stack 3, ignore_b: stack 4) -> al ret 20], Optional; "docs/engine/sim-collision/collision-queries.md";
     /// A collision-BSP plane by index (bit 15 flips it) copied to a 16-byte buffer.
     COLLISION_PLANE_FETCH @ 0x0014_a300: [fn(out: eax, plane: edx, bsp: stack 0) ret 4], Optional; "docs/engine/sim-collision/collision-queries.md";
+    /// The item impulse: applies the vector at EAX to a resting item, snapping it onto the plane of
+    /// the surface its rest record names (`+0x132` instance, `+0x134` surface) first; `flag` is a byte.
+    ITEM_IMPULSE @ 0x0010_cf80: [fn(vector: eax, object: stack 0, flag: stack 1) ret 8], Hot; "docs/engine/wide-geometry.md";
+    /// The pathfinding sector under a hit: an object's, an instance's or a structure surface's
+    /// (its ref, then the pathfinding 2D BSP at the projected point); -1 none.
+    PATH_SECTOR_OF_HIT @ 0x001f_a3a0: [fn(instance: eax, object: ecx, surface: stack 0, key: stack 1, point: stack 2) -> eax ret 12], Hot; "docs/engine/wide-geometry.md";
     /// The parameter where a segment first meets a sphere, on the x87 stack.
     COLLISION_SPHERE_ROOT @ 0x0011_e6f0: [fn(center: eax, start: ecx, direction: edx, radius: stack 0) ret 4], Optional; "docs/engine/sim-collision/collision-queries.md";
     /// Whether a point lies on a triangle, and its two weights.

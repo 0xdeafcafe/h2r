@@ -566,6 +566,8 @@ impl WideBsp {
     }
 }
 
+#[cfg(any(test, feature = "synth"))]
+pub mod past_caps;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
