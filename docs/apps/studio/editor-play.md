@@ -424,7 +424,12 @@ server's copy:
   `package_doc::document_place`). **File > Export playlist file...**
   writes a copy. An envelope
   larger than the game's 128 KiB download buffer is refused (the game would
-  keep its built-in playlists).
+  keep its built-in playlists). With no file open the list is the page's
+  one empty state (`panel_state::PLAYLISTS_EMPTY`), with **Open playlist
+  file...**, **Start from the default lineup** and **New blank file**;
+  the panes beside it wait quietly, the tab says **Playlists**, and File >
+  Save is off with the reason Save playlist file gives (`Open a playlist
+  file first`, `shell::NO_PLAYLIST_FILE`).
 - **Entries** (centre): a type badge and a bar of the entries used, the
   playlist's title (15 bytes) and description (127 bytes), each with its
   `used/max` byte budget beside it (UTF-8 bytes, so an accented letter

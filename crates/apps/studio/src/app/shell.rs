@@ -308,6 +308,10 @@ impl Default for Scopes {
     }
 }
 
+/// Why the Playlists page's Save (File > Save, File > Save playlist file)
+/// is off with no playlist file open.
+pub const NO_PLAYLIST_FILE: &str = "Open a playlist file first";
+
 /// The tools' documents, in the order their tabs are first given.
 pub const TOOL_DOCS: [Doc; 12] = [
     Doc::Map,
@@ -630,6 +634,8 @@ impl App {
         match doc {
             Doc::SourceAsset(_) => self.source_asset(doc).map(|s| s.title().to_owned()).unwrap_or_default(),
             Doc::Map => self.loaded_map().or_else(|| self.loaded_halo1()).unwrap_or("map").to_owned(),
+            // The page's name until a file is open: no document yet.
+            Doc::Playlists if !self.hoppers.is_open() => "Playlists".to_owned(),
             Doc::Playlists => self.hoppers.path().and_then(|p| p.file_name()).map_or_else(
                 || "untitled playlists".to_owned(),
                 |n| n.to_string_lossy().into_owned(),

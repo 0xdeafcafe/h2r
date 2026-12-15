@@ -12,7 +12,7 @@ use std::collections::VecDeque;
 
 use serde_json::{Value, json};
 
-use super::{Doc, Surface};
+use super::{Doc, NO_PLAYLIST_FILE, Surface};
 use crate::app::frame::sync::{brought_by, off_chain};
 use crate::app::frame::{self, Link};
 use crate::app::graph::Address;
@@ -693,6 +693,8 @@ impl App {
             // The open font, as the header's Save writes it.
             Page::Link(LinkPage::Fonts) => self.font_save_off().map_or(Ok(Action::SaveFont), Err),
             Page::Home | Page::Tags | Page::Link(_) => Err("The page in front has no document to save"),
+            // The same reason File > Save playlist file gives.
+            Page::Doc(Doc::Playlists) if !self.hoppers.is_open() => Err(NO_PLAYLIST_FILE),
             _ => self
                 .visible_doc()
                 .and_then(|doc| self.doc_save_action(doc))

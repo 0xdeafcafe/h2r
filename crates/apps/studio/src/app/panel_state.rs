@@ -39,6 +39,9 @@ impl Kind {
     }
 }
 
+/// What the Playlists page says with no playlist file open.
+pub const PLAYLISTS_EMPTY: &str = "No playlist file is open: open one, start from the default lineup, or start a blank file";
+
 /// The one command a state offers: what fills an empty panel, or what
 /// fixes an error. The window runs it (`ui::Studio::run_fix`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -689,13 +692,12 @@ impl App {
                     State::empty("Open a package in the Browser to see its items")
                 }
             }
-            P::PlaylistList | P::PlaylistEntries | P::PlaylistInspector => {
-                if self.hoppers.is_open() {
-                    State::Ready
-                } else {
-                    State::empty_with("Open a playlist file, or start a blank one", Fix::NewPlaylist)
-                }
-            }
+            // One empty state, on the list: it offers Open, the default
+            // lineup and a blank file (`ui::playlists::list`); the panes
+            // beside it wait quietly.
+            P::PlaylistList | P::PlaylistEntries | P::PlaylistInspector if self.hoppers.is_open() => State::Ready,
+            P::PlaylistList => State::empty_with(PLAYLISTS_EMPTY, Fix::NewPlaylist),
+            P::PlaylistEntries | P::PlaylistInspector => State::empty(PLAYLISTS_EMPTY).quiet(),
             P::ScreenList | P::HudList => State::Ready,
             P::ScreenPreview => {
                 if self.ui_screens.pick.is_some() || self.ui_screens.gallery.at.is_some() {

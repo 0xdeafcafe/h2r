@@ -118,7 +118,7 @@ impl MenuCommand {
                 if !playlists {
                     Some(PLAYLISTS)
                 } else if app.hoppers.path().is_none() {
-                    Some("Open a playlist file first")
+                    Some(super::shell::NO_PLAYLIST_FILE)
                 } else {
                     None
                 },

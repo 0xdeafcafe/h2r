@@ -79,6 +79,32 @@ fn title_of(h: &EditHopper) -> &str {
 /// The file commands, where the file was read and where Save writes it,
 /// and the 16 playlists.
 pub fn list(ui: &Ui, app: &mut App, st: &mut PlaylistsUi, fonts: &Fonts, dialogs: bool, actions: &mut Vec<Action>) {
+    // No file open: the page's one empty state, here, with the three ways
+    // to start, each named; the panes beside it wait quietly.
+    if !app.hoppers.is_open() {
+        states::empty(ui, crate::app::panel_state::PLAYLISTS_EMPTY);
+        controls::action_group(ui, |row| {
+            if row.primary_action_off("Open playlist file...", "playlist-empty-open", None)
+                && let Some(p) = open_dialog(dialogs)
+            {
+                actions.push(Action::OpenHopper(p));
+            }
+            row.ui().set_item_tooltip("A multiplayer_hopper.dat: a console image or a downloaded envelope");
+        });
+        controls::action_group(ui, |row| {
+            if row.action_off("Start from the default lineup", "playlist-empty-default", None) {
+                actions.push(Action::NewDefaultHopper);
+            }
+            row.ui().set_item_tooltip("The playlists a Live server serves before a file is published");
+        });
+        controls::action_group(ui, |row| {
+            if row.ghost("New blank file", "playlist-empty-new") {
+                actions.push(Action::NewHopper);
+            }
+            row.ui().set_item_tooltip("Every playlist empty");
+        });
+        return;
+    }
     let file = [
         ToolItem::new(Mark::Font(icon::PLUS), "playlist-new", "A blank file: every playlist empty"),
         ToolItem::new(

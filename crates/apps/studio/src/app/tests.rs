@@ -448,6 +448,24 @@ fn the_log_is_bounded_and_suggests_save_names() {
 
 // ---------- playlists ----------
 
+/// Blind review #35: the Playlists page with no file is the page, not an
+/// untitled document: the tab says Playlists, Save is off with the same
+/// reason as Save playlist file, and only the list shows the empty state.
+#[test]
+fn an_empty_playlists_page_is_no_document() {
+    use crate::app::panel_state::{Panel, State};
+    let mut app = App::new();
+    app.open_page("playlists").unwrap();
+    assert_eq!(app.doc_title(Doc::Playlists), "Playlists");
+    assert_eq!(app.save_action().unwrap_err(), crate::app::shell::NO_PLAYLIST_FILE);
+    let quiet = |s: State| matches!(s, State::Empty(e) if e.quiet);
+    assert!(!quiet(app.panel_state(Panel::PlaylistList)), "the list shows the one empty state");
+    assert!(quiet(app.panel_state(Panel::PlaylistEntries)) && quiet(app.panel_state(Panel::PlaylistInspector)));
+    app.dispatch(Action::NewDefaultHopper);
+    assert_eq!(app.doc_title(Doc::Playlists), "untitled playlists");
+    assert!(app.save_action().is_ok());
+}
+
 fn hopper_file(t: &Temp) -> PathBuf {
     let p = t.0.join("multiplayer_hopper.dat");
     std::fs::write(&p, hopper_edit::fixture::sample().build()).unwrap();
