@@ -16,16 +16,18 @@
 //! | [`normalize`] | `0x001201a0`: a vector scaled to length one |
 //! | [`first_is_faster`] | `0x002283e0`: whether one component's object moves faster than another's |
 //!
-//! Calls out that are not ported here: the entry's effect links
-//! (`0x00177260`, the effects' restart) and the hold calls `0x00227990`,
-//! `0x00229430` and `0x002294a0` return [`Fallback::Virtual`] with the
-//! callee's address, and the journal is discarded. The datum array's new
-//! and delete are [`super::datum`]'s, the hold release [`super::activity_hold`]'s.
+//! The entry's effect links (`0x00177260`, the effects' restart) go out
+//! through [`super::activity_hold::Calls`]; the hold calls (`0x002277b0`
+//! and the record path's `0x00227990`, `0x00229430`, `0x002294a0`) are
+//! [`super::activity_hold`]'s. The `_at` entries take the guest's `esp` so
+//! that those calls can run in the guest at retail's stack. The datum
+//! array's new and delete are [`super::datum`]'s.
 //!
 //! The locals a guest function keeps on the stack are Rust values; the
 //! stack words a function overwrites in its caller's frame are dead and
 //! not modelled.
 use super::*;
+use super::activity_hold::{self as hold, Calls as HoldCalls, NoCalls};
 use crate::fp::{Arith, Exact};
 use crate::jacobian::{Fx, Sse, lane, splat};
 use crate::solver::{finite, load};
@@ -489,6 +491,25 @@ pub fn place_entry(j: &mut Journal, fpu: Fpu, entry: u32, first_index: u32, seco
 /// datum new returns `-1`) is [`Fallback::Memory`]: the guest then writes
 /// past the array.
 pub fn create_entry(j: &mut Journal, fpu: Fpu, request: u32, kind: u32) -> Result<u32, Fallback> {
+    create_entry_in(j, fpu, &mut NoCalls, request, kind, None)
+}
+
+/// [`create_entry`] entered at `esp` (its return address there), the
+/// hold's release entered at `esp - 0x14` and calling out through `calls`.
+pub fn create_entry_at(j: &mut Journal, fpu: Fpu, calls: &mut dyn HoldCalls, request: u32, kind: u32, esp: u32) -> Result<u32, Fallback> {
+    create_entry_in(j, fpu, calls, request, kind, Some(esp))
+}
+
+/// `0x002277b0` entered at `esp` when it is known
+/// ([`hold::release_hold_at`]), else on the model's own frame.
+fn let_go(j: &mut Journal, fpu: Fpu, calls: &mut dyn HoldCalls, entry: u32, handle: u32, esp: Option<u32>) -> Result<(), Fallback> {
+    match esp {
+        Some(esp) => hold::release_hold_at(j, fpu, calls, entry, handle, esp),
+        None => hold::release_hold(j, fpu, calls, entry, handle),
+    }
+}
+
+fn create_entry_in(j: &mut Journal, fpu: Fpu, calls: &mut dyn HoldCalls, request: u32, kind: u32, esp: Option<u32>) -> Result<u32, Fallback> {
     masked(fpu)?;
     let header = word(j, ACTIVITY)?;
     let handle = super::datum::new(j, header)?;
@@ -570,7 +591,7 @@ pub fn create_entry(j: &mut Journal, fpu: Fpu, request: u32, kind: u32) -> Resul
         let first_index = word(j, request.wrapping_add(8))?;
         let second_index = word(j, request.wrapping_add(0x14))?;
         place_entry(j, fpu, entry, first_index, second_index)?;
-        super::activity_hold::release_hold(j, fpu, &mut super::activity_hold::NoCalls, entry, handle)?;
+        let_go(j, fpu, calls, entry, handle, esp.map(|e| e.wrapping_sub(0x14)))?;
     }
     Ok(handle)
 }
@@ -588,11 +609,25 @@ fn data_of(j: &Journal, table: u32) -> Result<u32, Fallback> {
 ///
 /// Calling convention: one stack argument `handle` (`ret 4`); no result.
 /// `ebx`, `ebp`, `esi`, `edi` are kept; `eax`, `ecx`, `edx` and `xmm0` are
-/// scratch (`xmm0` is read by the hold calls, which are not ported here).
-/// An entry with an effect link (`+0x38`, `+0x3c`: `0x00177260`) or a hold
-/// the component's own lists keep (`0x00227990`, `0x00229430`,
-/// `0x002294a0`) is [`Fallback::Virtual`] with the callee's address.
+/// scratch. An entry's effect links (`+0x38`, `+0x3c`) are destroyed by
+/// `0x00177260` ([`hold::Calls::destroy_effect`]) and cleared; a hold the
+/// component's record list keeps is run once more when it is the last
+/// reference ([`hold::run_hold`]: `0x00227990`, `0x00229430`,
+/// `0x002294a0`). Without a [`hold::Calls`] that answers it, an effect
+/// link is [`Fallback::Virtual`] `0x00177260`.
 pub fn release_entry(j: &mut Journal, fpu: Fpu, handle: u32) -> Result<(), Fallback> {
+    release_entry_in(j, fpu, &mut NoCalls, handle, None)
+}
+
+/// [`release_entry`] entered at `esp` (its return address there): each
+/// `0x00177260` is entered at `esp - 0x24` (returning to `0x00226744` and
+/// `0x0022675a`), `0x002277b0` at `esp - 0x20` and the record path's
+/// `0x002294a0` at `esp - 0x2c`.
+pub fn release_entry_at(j: &mut Journal, fpu: Fpu, calls: &mut dyn HoldCalls, handle: u32, esp: u32) -> Result<(), Fallback> {
+    release_entry_in(j, fpu, calls, handle, Some(esp))
+}
+
+fn release_entry_in(j: &mut Journal, fpu: Fpu, calls: &mut dyn HoldCalls, handle: u32, esp: Option<u32>) -> Result<(), Fallback> {
     let entry = datum(j, ACTIVITY, handle, 0xa0)?;
     let component = datum(j, COMPONENTS, word(j, entry.wrapping_add(0x24))?, 0xa0)?;
     let rank = byte(j, entry.wrapping_add(3))?;
@@ -610,14 +645,20 @@ pub fn release_entry(j: &mut Journal, fpu: Fpu, handle: u32) -> Result<(), Fallb
             put_word(j, entry.wrapping_add(at), u32::MAX)?;
         }
     }
-    for at in [0x38u32, 0x3c] {
-        if word(j, entry.wrapping_add(at))? != u32::MAX {
-            return Err(Fallback::Virtual(0x0017_7260));
+    for (at, ret) in [(0x38u32, 0x0022_6744), (0x3c, 0x0022_675a)] {
+        let effect = word(j, entry.wrapping_add(at))?;
+        if effect != u32::MAX {
+            if let Some(esp) = esp {
+                calls.site(esp.wrapping_sub(0x24), ret);
+            }
+            calls.destroy_effect(j, fpu, effect, 1)?;
+            put_word(j, entry.wrapping_add(at), u32::MAX)?;
         }
     }
+    let release = esp.map(|e| e.wrapping_sub(0x20));
     if half(j, entry.wrapping_add(8))? != 0 {
         if byte(j, entry.wrapping_add(0x0d))? != 0xff {
-            super::activity_hold::release_hold(j, fpu, &mut super::activity_hold::NoCalls, entry, handle)?;
+            let_go(j, fpu, calls, entry, handle, release)?;
         } else {
             let mut i = 0u32;
             while (i as i32) < word(j, component.wrapping_add(0x8c))? as i32 {
@@ -626,7 +667,7 @@ pub fn release_entry(j: &mut Journal, fpu: Fpu, handle: u32) -> Result<(), Fallb
                 }
                 let item = word(j, component.wrapping_add(0x88))?.wrapping_add(i.wrapping_mul(0x48));
                 if word(j, item.wrapping_add(8))? == handle {
-                    super::activity_hold::release_hold(j, fpu, &mut super::activity_hold::NoCalls, entry, handle)?;
+                    let_go(j, fpu, calls, entry, handle, release)?;
                     put_word(j, item.wrapping_add(8), u32::MAX)?;
                 }
                 i += 1;
@@ -638,9 +679,7 @@ pub fn release_entry(j: &mut Journal, fpu: Fpu, handle: u32) -> Result<(), Fallb
                 }
                 let record = word(j, component.wrapping_add(0x7c))?.wrapping_add(i.wrapping_mul(0xc));
                 if word(j, record.wrapping_add(4))? == handle {
-                    if half(j, entry.wrapping_add(8))? == 1 && byte(j, entry.wrapping_add(0x10))? == 1 {
-                        return Err(Fallback::Virtual(0x0022_7990));
-                    }
+                    hold::run_hold(j, fpu, calls, entry, handle, esp.map(|e| e.wrapping_sub(0x2c)))?;
                     let held = half(j, entry.wrapping_add(8))?;
                     put_half(j, entry.wrapping_add(8), held.wrapping_sub(1))?;
                     let record = word(j, component.wrapping_add(0x7c))?.wrapping_add(i.wrapping_mul(0xc));
@@ -691,6 +730,19 @@ pub fn release_entry(j: &mut Journal, fpu: Fpu, handle: u32) -> Result<(), Fallb
 /// = `threshold`; `al` is the result. `eax` (preset to `-1` by the
 /// callers, not read), `ecx`, `edx` and `xmm0..1` are scratch.
 pub fn make_room(j: &mut Journal, fpu: Fpu, handle: u32, owner: u32, threshold: u32) -> Result<bool, Fallback> {
+    make_room_in(j, fpu, &mut NoCalls, handle, owner, threshold, None)
+}
+
+/// [`make_room`] entered at `esp` (its return address there): its
+/// [`release_entry_at`] is entered at `esp - 0x18`.
+#[allow(clippy::too_many_arguments)]
+pub fn make_room_at(j: &mut Journal, fpu: Fpu, calls: &mut dyn HoldCalls, handle: u32, owner: u32, threshold: u32, esp: u32) -> Result<bool, Fallback> {
+    make_room_in(j, fpu, calls, handle, owner, threshold, Some(esp))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn make_room_in(j: &mut Journal, fpu: Fpu, calls: &mut dyn HoldCalls, handle: u32, owner: u32, threshold: u32, esp: Option<u32>) -> Result<bool, Fallback> {
+    let release = esp.map(|e| e.wrapping_sub(0x18));
     masked(fpu)?;
     let mut e = Exact::new(fpu.mxcsr);
     let mut best = u32::MAX;
@@ -729,7 +781,7 @@ pub fn make_room(j: &mut Journal, fpu: Fpu, handle: u32, owner: u32, threshold: 
     if by_list {
         let data = data_of(j, LISTS)?;
         let victim = word(j, data.wrapping_add((((list & 0xffff) << 4).wrapping_add(best)).wrapping_mul(4)).wrapping_add(4))?;
-        release_entry(j, fpu, victim)?;
+        release_entry_in(j, fpu, calls, victim, release)?;
     } else {
         let header = word(j, ACTIVITY)?;
         if word(j, header.wrapping_add(0x3c))? == 0x20 {
@@ -738,7 +790,7 @@ pub fn make_room(j: &mut Journal, fpu: Fpu, handle: u32, owner: u32, threshold: 
                 let pool = word(j, header.wrapping_add(0x44))?;
                 let distance = word(j, pool.wrapping_add((tail & 0xffff).wrapping_mul(0xa0)).wrapping_add(4))?;
                 if ja(comiss(&mut e, distance, threshold)) {
-                    release_entry(j, fpu, tail)?;
+                    release_entry_in(j, fpu, calls, tail, release)?;
                     let last = word(j, RANK_LAST)? as i32;
                     put_word(j, RANK_LAST, if last > 0 { (last - 1) as u32 } else { u32::MAX })?;
                 }

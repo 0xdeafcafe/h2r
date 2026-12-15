@@ -376,10 +376,11 @@ function per guest function, each compared with the lifted original:
 
 The response reads each shape's animation through `0x00181db0` and
 `0x000355e0`, which evaluate function records through `0x0013b390`;
-`function_value` ports every record type but the two that call `pow`
-(`0x00372d48`), with the ramp table `0x0017ca10`, the cycle table
-`0x0017c900` and `_CIfmod`; types `9` and `10` name `pow` and the control
-points `0x0013bec0`.
+`function_value` ports every record type, with the ramp table
+`0x0017ca10`, the cycle table `0x0017c900`, `_CIfmod`, and for types `9`
+and `10` the CRT `pow` `0x00372d48` (`object_contacts::ci_pow`) and the
+control points `0x0013bec0`; a `pow` that takes the CRT's error path is
+refused as a named gap.
 
 The component constructor initialises these three words at
 `0x001cf9c6..0x001cf9d2`. The existing

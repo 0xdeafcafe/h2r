@@ -29,6 +29,7 @@
 //! (the CRT's error paths) is [`Fallback::Virtual`] with [`POW`], noted
 //! once as a named gap.
 use super::*;
+use super::activity_hold::{Calls as HoldCalls, NoCalls};
 use crate::fp::{Arith, Exact};
 use crate::jacobian::Fx;
 use crate::solver::{finite, load};
@@ -452,6 +453,17 @@ pub struct AddArgs {
 /// when refused. Ebx, ebp, esi and edi are kept; ecx and edx are
 /// clobbered.
 pub fn add_contact(j: &mut Journal, fpu: Fpu, a: &AddArgs) -> Result<u32, Fallback> {
+    add_contact_in(j, fpu, &mut NoCalls, a, None)
+}
+
+/// [`add_contact`] entered at `esp` (its return address there), its hold
+/// calls out through `calls` ([`super::activity_hold::Calls`]): the
+/// eviction's [`remove_contact`] is entered at `esp - 0x1c`.
+pub fn add_contact_at(j: &mut Journal, fpu: Fpu, calls: &mut dyn HoldCalls, a: &AddArgs, esp: u32) -> Result<u32, Fallback> {
+    add_contact_in(j, fpu, calls, a, Some(esp))
+}
+
+fn add_contact_in(j: &mut Journal, fpu: Fpu, calls: &mut dyn HoldCalls, a: &AddArgs, esp: Option<u32>) -> Result<u32, Fallback> {
     let c = a.component;
     let array = c.wrapping_add(component::ARRAY);
     let count = word(j, c.wrapping_add(component::COUNT))? as i32;
@@ -477,7 +489,7 @@ pub fn add_contact(j: &mut Journal, fpu: Fpu, a: &AddArgs) -> Result<u32, Fallba
         if pick == u32::MAX {
             return Ok(u32::MAX);
         }
-        remove_contact(j, fpu, c, pick)?;
+        remove_contact_in(j, fpu, calls, c, pick, esp.map(|e| e.wrapping_sub(0x1c)))?;
     }
     let index = word(j, c.wrapping_add(component::COUNT))?;
     let count = word(j, c.wrapping_add(component::COUNT))?;
@@ -530,6 +542,17 @@ pub fn add_contact(j: &mut Journal, fpu: Fpu, a: &AddArgs) -> Result<u32, Fallba
 /// [`contact_response`] at its own index byte (`+0x45`). Ebx, ebp, esi
 /// and edi are kept; eax, ecx and edx are clobbered.
 pub fn remove_contact(j: &mut Journal, fpu: Fpu, component: u32, index: u32) -> Result<(), Fallback> {
+    remove_contact_in(j, fpu, &mut NoCalls, component, index, None)
+}
+
+/// [`remove_contact`] entered at `esp` (its return address there), the
+/// hold's release ([`super::activity_hold::release_hold_at`]) entered at
+/// `esp - 0x14` and calling out through `calls`.
+pub fn remove_contact_at(j: &mut Journal, fpu: Fpu, calls: &mut dyn HoldCalls, component: u32, index: u32, esp: u32) -> Result<(), Fallback> {
+    remove_contact_in(j, fpu, calls, component, index, Some(esp))
+}
+
+fn remove_contact_in(j: &mut Journal, fpu: Fpu, calls: &mut dyn HoldCalls, component: u32, index: u32, esp: Option<u32>) -> Result<(), Fallback> {
     let data = word(j, component.wrapping_add(component::ARRAY))?;
     let off = index.wrapping_mul(contact::BYTES);
     let entry = data.wrapping_add(off);
@@ -539,7 +562,10 @@ pub fn remove_contact(j: &mut Journal, fpu: Fpu, component: u32, index: u32) -> 
     let responds = flags >> 5 & 1 != 0;
     if hold != u32::MAX {
         let at = datum(j, ACTIVITY, hold, 0xa0)?;
-        super::activity_hold::release_hold(j, fpu, &mut super::activity_hold::NoCalls, at, hold)?;
+        match esp {
+            Some(esp) => super::activity_hold::release_hold_at(j, fpu, calls, at, hold, esp.wrapping_sub(0x14))?,
+            None => super::activity_hold::release_hold(j, fpu, calls, at, hold)?,
+        }
         put_word(j, entry.wrapping_add(contact::HOLD), u32::MAX)?;
     }
     let count = word(j, component.wrapping_add(component::COUNT))?;

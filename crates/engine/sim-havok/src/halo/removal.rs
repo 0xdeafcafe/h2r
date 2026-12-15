@@ -233,9 +233,12 @@ pub(super) fn reserved(j: &Journal, p: u32) -> Result<bool, Fallback> {
 /// `0x003155f0` `+0x28` to the third size, each after calling
 /// `0x0031bd90`. Those are the classes the image builds a contact
 /// constraint of; any other is [`Fallback::Virtual`] with its sizes
-/// function, a named gap.
+/// function, a named gap ([`super::gap`]).
 pub fn class_rows(sizes_fn: u32) -> Result<u32, Fallback> {
-    crate::commit::CLASS_SIZES.iter().find(|c| c.0 == sizes_fn).map(|c| c.1).ok_or(Fallback::Virtual(sizes_fn))
+    crate::commit::CLASS_SIZES.iter().find(|c| c.0 == sizes_fn).map(|c| c.1).ok_or_else(|| {
+        super::gap("removal: a constraint class the image never builds a contact constraint of");
+        Fallback::Virtual(sizes_fn)
+    })
 }
 
 /// `0x00316060`, thiscall on the island, `(constraint)`, `ret 4`: the
@@ -245,7 +248,7 @@ pub fn class_rows(sizes_fn: u32) -> Result<u32, Fallback> {
 /// is marked changed (`+0x28`), and the
 /// constraint's reference count (`+6`) drops: at zero a constraint not in
 /// the reserved range is destroyed through `vt[0]`, which is not
-/// transcribed.
+/// transcribed: a named gap ([`super::gap`]).
 pub fn island_remove(j: &mut Journal, island: u32, constraint: u32) -> Result<(), Fallback> {
     let count = word(j, island.wrapping_add(0x5c))?;
     let mut index: i32 = -1;
@@ -296,6 +299,7 @@ pub fn island_remove(j: &mut Journal, island: u32, constraint: u32) -> Result<()
         put_half(j, constraint.wrapping_add(6), 1)?;
         return Ok(());
     }
+    super::gap("removal: a constraint's last reference (its destructor vt[0])");
     Err(Fallback::Virtual(word(j, vt)?))
 }
 

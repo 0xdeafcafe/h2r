@@ -369,6 +369,9 @@ fn drive(m: &mut FlatMemory, fpu: Fpu, why: &str) -> (Committed, u32) {
                 // The stub leaves eax as the call found it: the vtable.
                 return (c.removed(m.read_u32(MANAGER).unwrap()), calls + 1);
             }
+            // Only a listener answered in Rust stops inside itself
+            // (`sim_havok_halo_hold_differential`, the resumed release).
+            Step::Guest(call) => panic!("{why}: a guest call inside a listener no one answers in Rust: {call:x?}"),
         }
         calls += 1;
     }

@@ -15,6 +15,7 @@
 //! | [`datum`] | `datum_new` `0x0016b840`, `datum_delete` `0x0016ba40` |
 //! | [`activity_pool`] | the pool's creation and release: `0x002264a0`, `0x001d5500`, `0x002266a0`, `0x00227390` |
 //! | [`activity_hold`] | the pool's holds and lookups: `0x002294a0`, `0x002277b0` and their callees, `0x001d5460`, `0x002276d0` |
+//! | [`resume`] | the listener resumed across the guest calls the holds make (`commit::Step::Guest`) |
 //!
 //! Every function here is one guest function: the same loads and stores
 //! in the same order, x87 under the control word and packed or scalar SSE
@@ -35,6 +36,7 @@ pub mod datum;
 pub mod object_contacts;
 pub mod process;
 pub mod removal;
+pub mod resume;
 
 pub use crate::jacobian::Fpu;
 
