@@ -3,6 +3,8 @@
 //! This is plain source data, not a loaded `sbsp` or a `wgeo` tag. The
 //! stand-in exists to develop the conversion route before tag decoding.
 
+pub mod source;
+
 /// One scenario, with a named structure for each source BSP.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Scenario {
@@ -107,7 +109,10 @@ mod tests {
     #[test]
     fn stand_in_render_round_trips_through_host_reader() {
         let source = stand_in();
-        let limits = level_geo::GeoLimits { section_parts: 256, ..level_geo::GeoLimits::RETAIL };
+        let limits = level_geo::GeoLimits {
+            section_parts: 256,
+            ..level_geo::GeoLimits::RETAIL
+        };
         let bytes = wide_render_block(&source.bsps[0], &limits).unwrap();
         let sections = level_geo::wgeo::decode_render(&bytes, &limits).unwrap();
         assert_eq!(sections.len(), 1);
@@ -120,8 +125,128 @@ mod tests {
     #[test]
     fn render_refuses_input_over_declared_limits() {
         let source = stand_in();
-        let limits = level_geo::GeoLimits { section_vertices: 23, ..level_geo::GeoLimits::RETAIL };
+        let limits = level_geo::GeoLimits {
+            section_vertices: 23,
+            ..level_geo::GeoLimits::RETAIL
+        };
         assert!(wide_render_block(&source.bsps[0], &limits).is_err());
+    }
+
+    #[test]
+    fn wide_render_keeps_indices_past_retail_width() {
+        let triangle = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
+        let bsp = Bsp {
+            name: "large".into(),
+            materials: vec![MaterialSoup {
+                material: "placeholder".into(),
+                material_index: 0,
+                triangles: vec![triangle; 22_000],
+            }],
+        };
+        let limits = level_geo::GeoLimits {
+            section_vertices: 66_000,
+            section_indices: 66_000,
+            section_parts: 256,
+            ..level_geo::GeoLimits::RETAIL
+        };
+        let block = wide_render_block(&bsp, &limits).unwrap();
+        let sections = level_geo::wgeo::decode_render(&block, &limits).unwrap();
+        assert_eq!(sections[0].indices.last(), Some(&65_999));
+    }
+
+    #[test]
+    fn render_twin_retains_retail_collision_and_mopp() {
+        use map::build::{Block, BspField, FixupKind, TagPayload, TagSet};
+        use map::{CacheType, FourCC, Map};
+        use std::io::Cursor;
+
+        let mut set = TagSet::new(CacheType::Multiplayer, "standin", "invented\\standin");
+        for g in [b"matg", b"scnr", b"sbsp", b"ltmp", b"shad"] {
+            set.add_group(FourCC(*g), None, None);
+        }
+        set.strings = vec![Some(String::new())];
+        let globals = set
+            .add_tag(
+                FourCC(*b"matg"),
+                "globals\\globals",
+                TagPayload::Built(Block::zeroed(0x40)),
+            )
+            .unwrap();
+        let scenario = set
+            .add_tag(FourCC(*b"scnr"), "invented\\standin", TagPayload::Empty)
+            .unwrap();
+        let sbsp = set
+            .add_tag(FourCC(*b"sbsp"), "invented\\standin", TagPayload::Empty)
+            .unwrap();
+        let ltmp = set
+            .add_tag(FourCC(*b"ltmp"), "invented\\standin", TagPayload::Empty)
+            .unwrap();
+        let shader = set
+            .add_tag(
+                FourCC(*b"shad"),
+                "invented\\placeholder",
+                TagPayload::Built(Block::zeroed(0x40)),
+            )
+            .unwrap();
+        let section =
+            write_structure(&stand_in().bsps[0], &mut set, sbsp, ltmp, &[shader], &[0]).unwrap();
+        let mut descriptor = Block::zeroed(0x44);
+        for (at, field) in [
+            (0, BspField::FileOffset),
+            (4, BspField::Size),
+            (8, BspField::Address),
+        ] {
+            descriptor.fixup(at, FixupKind::Bsp { section, field });
+        }
+        descriptor.tag_id(0x14, sbsp).tag_id(0x1c, ltmp);
+        let mut scen = Block::zeroed(0x3e0);
+        scen.block(0x210, 1, descriptor);
+        set.tag_mut(scenario).unwrap().payload = TagPayload::Built(scen);
+        set.scenario = scenario;
+        set.globals = globals;
+        let (bytes, _) = set.build().unwrap();
+        let mut source = Map::from_reader(Cursor::new(bytes)).unwrap();
+        let original = source.read_tag_bytes(sbsp).unwrap();
+        let twin = widen_render_map_with_geometry(&mut source, &stand_in().bsps).unwrap();
+        struct Raw(Vec<u8>);
+        impl tags::geometry::RawSource for Raw {
+            fn read_raw(&mut self, p: map::RawPointer, size: u32) -> tags::Result<Vec<u8>> {
+                if p.file != map::ResourceFile::Local {
+                    return Err(tags::Error::MissingResource(p.file));
+                }
+                let start = p.offset as usize;
+                Ok(self.0[start..start + size as usize].to_vec())
+            }
+        }
+        let mut raw = Raw(twin.bytes.clone());
+        let mut map = Map::from_reader(Cursor::new(twin.bytes)).unwrap();
+        map.validate_checksum().unwrap();
+        let geo = level_geo::store::structure_geo(&mut map, &mut raw, sbsp)
+            .unwrap()
+            .unwrap();
+        assert_eq!(geo.sections[0].vertex_count, 24);
+        let payload = map.read_tag_bytes(sbsp).unwrap();
+        let word = |p: &[u8], at: usize| u32::from_le_bytes(p[at..at + 4].try_into().unwrap());
+        assert_eq!(word(&payload, 0x14), 1);
+        assert_eq!(word(&payload, 0x1e0), word(&original, 0x1e0));
+        assert_ne!(word(&payload, 0x1e0), 0);
+        let address = map.tag(sbsp).unwrap().location.unwrap().address;
+        let at = (word(&payload, 0x18) - address) as usize;
+        let collision = tags::collision::Bsp::decode_blocks(&payload, address, at).unwrap();
+        assert!(
+            collision_build::query::vector(&collision, [0.2, 0.1, 1.0], [0.2, 0.1, -1.0])
+                .hit
+                .is_some()
+        );
+        let mut large = stand_in().bsps.remove(0);
+        large.materials[0].triangles = vec![large.materials[0].triangles[0]; 22_000];
+        let large_twin = widen_render_map_with_geometry(&mut source, &[large]).unwrap();
+        let mut raw = Raw(large_twin.bytes.clone());
+        let mut large_map = Map::from_reader(Cursor::new(large_twin.bytes)).unwrap();
+        let geo = level_geo::store::structure_geo(&mut large_map, &mut raw, sbsp)
+            .unwrap()
+            .unwrap();
+        assert_eq!(geo.sections[0].indices.last(), Some(&65_999));
     }
 }
 
@@ -244,20 +369,308 @@ pub fn wide_render(bsp: &Bsp) -> Result<level_geo::render::WideSection, String> 
 /// part table, a `wgeo` root, and the level's collision and metadata.
 pub fn wide_render_block(bsp: &Bsp, limits: &level_geo::GeoLimits) -> Result<Vec<u8>, String> {
     let triangles = bsp.materials.iter().try_fold(0usize, |n, soup| {
-        n.checked_add(soup.triangles.len()).ok_or("triangle count overflow")
+        n.checked_add(soup.triangles.len())
+            .ok_or("triangle count overflow")
     })?;
     let vertices = triangles.checked_mul(3).ok_or("vertex count overflow")?;
-    let parts = bsp.materials.iter().filter(|soup| !soup.triangles.is_empty()).count();
+    let parts = bsp
+        .materials
+        .iter()
+        .filter(|soup| !soup.triangles.is_empty())
+        .count();
     if vertices > limits.section_vertices as usize || vertices > limits.section_indices as usize {
-        return Err(format!("{vertices} vertices and indices exceed section limits ({}, {})", limits.section_vertices, limits.section_indices));
+        return Err(format!(
+            "{vertices} vertices and indices exceed section limits ({}, {})",
+            limits.section_vertices, limits.section_indices
+        ));
     }
     if parts > limits.section_parts.min(256) as usize {
-        return Err(format!("{parts} parts exceed section limit {}", limits.section_parts.min(256)));
+        return Err(format!(
+            "{parts} parts exceed section limit {}",
+            limits.section_parts.min(256)
+        ));
     }
     let section = wide_render(bsp)?;
     let block = level_geo::wgeo::encode_render(&[section]);
+    if block.len() > level_geo::store::MAX_RENDER_BLOCK as usize {
+        return Err("render block exceeds the host read budget".into());
+    }
     level_geo::wgeo::decode_render(&block, limits).map_err(|e| e.to_string())?;
     Ok(block)
+}
+
+/// Write a retail-collision structure into an importer's tag set. The caller
+/// supplies one placeholder shader and global material per source material
+/// index. Once the scenario map is assembled, `widen_render_map` moves its
+/// render geometry to wgeo while leaving this collision and its MOPP intact.
+/// This route retains retail collision limits.
+pub fn write_structure(
+    bsp: &Bsp,
+    set: &mut map::build::TagSet,
+    sbsp: map::TagId,
+    ltmp: map::TagId,
+    shaders: &[map::TagId],
+    globals: &[u16],
+) -> Result<usize, String> {
+    use h1_convert::structure::{self, Mesh, Sound, Structure, Templates, Vertex};
+    if shaders.len() != globals.len() || shaders.is_empty() {
+        return Err("shader and global material tables must be equally sized and nonempty".into());
+    }
+    if bsp
+        .materials
+        .iter()
+        .any(|m| usize::from(m.material_index) >= shaders.len())
+    {
+        return Err("source material index outside the placeholder table".into());
+    }
+    // The guest needs a part table and accurate cluster bounds, not its own
+    // copy of the full mesh. A few source triangles per material preserve
+    // those bounds; the complete mesh replaces the twin's render block.
+    let mut seen = std::collections::BTreeSet::new();
+    let mut seed = bsp.clone();
+    for soup in &mut seed.materials {
+        if !seen.insert(soup.material_index) {
+            return Err("a material index occurs in more than one soup".into());
+        }
+        if soup.triangles.is_empty() {
+            continue;
+        }
+        let mut selected = vec![0usize];
+        for axis in 0..3 {
+            for largest in [false, true] {
+                let mut best = (
+                    0usize,
+                    if largest {
+                        f32::NEG_INFINITY
+                    } else {
+                        f32::INFINITY
+                    },
+                );
+                for (i, triangle) in soup.triangles.iter().enumerate() {
+                    for point in triangle {
+                        if !point[axis].is_finite() {
+                            return Err("non-finite vertex".into());
+                        }
+                        if (largest && point[axis] > best.1) || (!largest && point[axis] < best.1) {
+                            best = (i, point[axis]);
+                        }
+                    }
+                }
+                selected.push(best.0);
+            }
+        }
+        let bounds =
+            h1_convert::structure::bounds(selected.iter().flat_map(|&i| soup.triangles[i]));
+        let centre =
+            std::array::from_fn::<_, 3, _>(|axis| (bounds[2 * axis] + bounds[2 * axis + 1]) / 2.0);
+        let mut farthest = (0usize, -1.0f32);
+        for (i, triangle) in soup.triangles.iter().enumerate() {
+            for point in triangle {
+                let distance = (0..3)
+                    .map(|axis| (point[axis] - centre[axis]).powi(2))
+                    .sum::<f32>();
+                if distance > farthest.1 {
+                    farthest = (i, distance);
+                }
+            }
+        }
+        selected.push(farthest.0);
+        selected.sort_unstable();
+        selected.dedup();
+        soup.triangles = selected.into_iter().map(|i| soup.triangles[i]).collect();
+    }
+    let wide = wide_render(&seed)?;
+    let f32_at = |data: &[u8], at: usize| f32::from_le_bytes(data[at..at + 4].try_into().unwrap());
+    let u32_at = |data: &[u8], at: usize| u32::from_le_bytes(data[at..at + 4].try_into().unwrap());
+    let mut meshes = Vec::new();
+    let mut materials = Vec::new();
+    for part in &wide.parts {
+        let start = part.first_index as usize;
+        let end = start + part.index_count as usize;
+        let mut vertices = Vec::with_capacity(end - start);
+        for i in start..end {
+            let pos = &wide.streams[0].data;
+            let uv = &wide.streams[1].data;
+            let frame = &wide.streams[2].data;
+            let frame = [
+                u32_at(frame, i * 12),
+                u32_at(frame, i * 12 + 4),
+                u32_at(frame, i * 12 + 8),
+            ];
+            vertices.push(Vertex {
+                position: [
+                    f32_at(pos, i * 12),
+                    f32_at(pos, i * 12 + 4),
+                    f32_at(pos, i * 12 + 8),
+                ],
+                texcoord: [f32_at(uv, i * 8), f32_at(uv, i * 8 + 4)],
+                frame,
+                lightmap: [0.0; 2],
+                incident: frame[0],
+            });
+        }
+        let triangles = (0..vertices.len() as u32 / 3)
+            .map(|i| [3 * i, 3 * i + 1, 3 * i + 2])
+            .collect();
+        meshes.push(Mesh {
+            shader: String::new(),
+            page: None,
+            cluster: 0,
+            vertices,
+            triangles,
+        });
+        materials.push(part.material);
+    }
+    let sections = structure::pack(&meshes, &materials);
+    // Splitting a cluster without source visibility and leaf assignments
+    // would silently make collision and visibility disagree.
+    if sections.len() != 1 {
+        return Err(
+            "geometry needs more than one retail section; cluster partition is not implemented"
+                .into(),
+        );
+    }
+    let compiled = compile_collision(bsp).map_err(|e| e.to_string())?;
+    if !compiled.report.dropped.is_empty() {
+        return Err(format!(
+            "collision compiler dropped {} polygons",
+            compiled.report.dropped.len()
+        ));
+    }
+    let instances = h1_convert::instances::Instances::<&tags::collision::Bsp> {
+        definitions: Vec::new(),
+        placements: Vec::new(),
+    };
+    let mopp = instances
+        .level_mopp(&compiled.bsp)
+        .map_err(|e| e.to_string())?;
+    let mut templates = Templates::default();
+    for (&shader, &global) in shaders.iter().zip(globals) {
+        let mut head = [0u8; 16];
+        head[4..8].copy_from_slice(&map::TagId::NULL.0.to_le_bytes());
+        head[8..12].copy_from_slice(&map::FourCC(*b"shad").as_u32().to_le_bytes());
+        head[12..16].copy_from_slice(&shader.0.to_le_bytes());
+        templates.material_heads.push(head);
+        templates.part_kinds.push(structure::PART_KIND);
+        let mut row = [0u8; structure::COLLISION_MATERIAL];
+        row[4..8].copy_from_slice(&map::TagId::NULL.0.to_le_bytes());
+        row[8..10].copy_from_slice(&global.to_le_bytes());
+        row[10..12].copy_from_slice(&(-1i16).to_le_bytes());
+        row[12..16].copy_from_slice(&map::FourCC(*b"shad").as_u32().to_le_bytes());
+        row[16..20].copy_from_slice(&shader.0.to_le_bytes());
+        templates.collision_materials.push(row);
+    }
+    let material_table: Vec<usize> = (0..shaders.len()).collect();
+    let bounds = sections[0].bounds();
+    let sound = Sound::default();
+    let visibility = h1_convert::clusters::Visibility::default();
+    Structure {
+        collision: &compiled.bsp,
+        collision_materials: shaders.len(),
+        sections: &sections,
+        materials: &material_table,
+        bounds,
+        vehicle_limits: (0.0, 0.0),
+        mopp: &mopp,
+        checksum: 0,
+        templates: &templates,
+        lightmap_bitmap: map::TagId::NULL,
+        sound: &sound,
+        visibility: &visibility,
+        atmosphere: &[],
+    }
+    .write(set, sbsp, ltmp)
+    .map_err(|e| e.to_string())
+}
+
+/// Widen an assembled map's seed sections, retaining retail collision.
+fn widen_render_map<R: std::io::Read + std::io::Seek>(
+    map: &mut map::Map<R>,
+) -> Result<level_geo::twin::Twin, String> {
+    level_geo::twin::write(map, None).map_err(|e| e.to_string())
+}
+
+/// Replace the render-only twin's seed sections with full 32-bit geometry.
+/// `bsps` is ordered by the scenario's structure slots. The guest part
+/// tables and retail collision must have been built for the same sources.
+pub fn widen_render_map_with_geometry<R: std::io::Read + std::io::Seek>(
+    map: &mut map::Map<R>,
+    bsps: &[Bsp],
+) -> Result<level_geo::twin::Twin, String> {
+    use map::build::{Block, RawRef, TagPayload, TagSet};
+    use std::io::Cursor;
+
+    let mut twin = widen_render_map(map)?;
+    if twin.structures.len() != bsps.len() || twin.structures.iter().any(|s| s.sections != 1) {
+        return Err("one source BSP per single-section structure is required".into());
+    }
+    let mut widened =
+        map::Map::from_reader(Cursor::new(twin.bytes.clone())).map_err(|e| e.to_string())?;
+    let tags: Vec<_> = widened
+        .tags()
+        .iter()
+        .filter(|t| t.group.0 == level_geo::wgeo::GROUP)
+        .map(|t| t.id)
+        .collect();
+    if tags.len() != bsps.len() {
+        return Err("wide tag count does not match structures".into());
+    }
+    let mut replacements = Vec::new();
+    for id in tags {
+        let bytes = widened.read_tag_bytes(id).map_err(|e| e.to_string())?;
+        let mut root = level_geo::wgeo::Root::decode(&bytes).map_err(|e| e.to_string())?;
+        let slot = root.structure as usize;
+        let bsp = bsps
+            .get(slot)
+            .ok_or("wide tag names an unknown structure slot")?;
+        let section = wide_render(bsp)?;
+        let pointer =
+            map::RawPointer::decode(root.render.offset).ok_or("twin has no render pointer")?;
+        if pointer.file != map::ResourceFile::Local {
+            return Err("twin render is not local".into());
+        }
+        let start = pointer.offset as usize;
+        let end = start
+            .checked_add(root.render.size as usize)
+            .ok_or("twin render range overflow")?;
+        let old = twin
+            .bytes
+            .get(start..end)
+            .ok_or("twin render range out of bounds")?;
+        let old = level_geo::wgeo::decode_render(old, &root.limits).map_err(|e| e.to_string())?;
+        if old.len() != 1
+            || old[0]
+                .parts
+                .iter()
+                .map(|p| p.material)
+                .ne(section.parts.iter().map(|p| p.material))
+        {
+            return Err("wide geometry does not match the guest part table".into());
+        }
+        let count = u32::try_from(section.indices.len()).map_err(|_| "too many indices")?;
+        let vertices = section.vertex_count;
+        root.limits.section_vertices = root.limits.section_vertices.max(section.vertex_count);
+        root.limits.section_indices = root.limits.section_indices.max(count);
+        root.limits.section_parts = 256;
+        let block = wide_render_block(bsp, &root.limits)?;
+        root.render.size = u32::try_from(block.len()).map_err(|_| "render block past 4 GiB")?;
+        root.render.offset = 0;
+        replacements.push((id, slot, root, block, vertices, count));
+    }
+    let mut set = TagSet::from_map(&mut widened).map_err(|e| e.to_string())?;
+    for (id, slot, root, block, vertices, indices) in replacements {
+        let raw = set.add_raw(block, 0x200);
+        let mut data = Block::new(root.encode());
+        data.raw(level_geo::wgeo::RAW[0].2 as u32, RawRef::Local(raw));
+        set.tag_mut(id).ok_or("wide tag disappeared")?.payload = TagPayload::Built(data);
+        twin.structures[slot].vertices = u64::from(vertices);
+        twin.structures[slot].indices = u64::from(indices);
+        twin.structures[slot].render_bytes = root.render.size as usize;
+    }
+    let (bytes, layout) = set.build().map_err(|e| e.to_string())?;
+    twin.bytes = bytes;
+    twin.checksum = layout.checksum;
+    Ok(twin)
 }
 
 // Signed normalized 11:11:10, the structure vertex tangent frame format.

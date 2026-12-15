@@ -11,4 +11,6 @@ workspace = true
 [dependencies]
 collision-build = { path = "../../tools/collision-build" }
 level-geo = { path = "../../engine/level-geo" }
+h1-convert = { path = "../h1-convert" }
+map.workspace = true
 tags.workspace = true
