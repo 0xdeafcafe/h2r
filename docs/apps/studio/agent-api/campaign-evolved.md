@@ -5,6 +5,16 @@ Code: `crates/apps/studio/src/app/campaign_evolved_scan.rs`, `api/campaign_evolv
 
 ## Open a source
 
+`campaign-evolved.definitions {path?}` reads the effective schema folder, or
+validates and saves a supplied folder in Studio's data root. Saving requires
+valid JSON definitions for `scnr` and `sbsp`. A game-content directory such
+as Paks is refused before replacing the setting.
+
+The result is `{path, saved}`. A saved setting applies to the next source
+or import opened. Explicit source parameters take precedence, followed by
+the environment default and the saved setting. The folder contains the
+external `haloce_evolved` registry's schema JSON files.
+
 `campaign-evolved.open` and `campaign-evolved.scan.open` take `path`, optional
 `definitions` and optional `discard`. The path is one `.utoc`, one legacy
 `.pak`, or a folder of containers. They return immediately with a scan id,

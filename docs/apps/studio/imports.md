@@ -26,7 +26,12 @@ The source browser uses a 360 pt drawer when no height has been set.
 A height the owner has chosen is kept.
 
 **Definitions…** remembers the external tag definitions folder in Studio's
-data root and reloads the open source. Browsing package paths needs no definitions.
+data root and reloads the open source. Choose the `haloce_evolved` schema
+JSON folder, which contains `scenario.json` and `scenario_structure_bsp.json`.
+The Paks folder holds assets and is refused as a definitions folder.
+
+Browsing package paths needs no definitions. The same validated setting is
+available through `campaign-evolved.definitions`.
 
 Container, file and asset rows appear as indexing and
 decoding progress, with errors beside the affected entries. Search and

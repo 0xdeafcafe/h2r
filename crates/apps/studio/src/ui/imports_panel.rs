@@ -160,7 +160,7 @@ fn list_body(ui: &Ui, app: &mut App) {
             }
         }
         Some(3) => {
-            if let Some(path) = rfd::FileDialog::new().set_title("Choose Campaign Evolved tag definitions").pick_folder() {
+            if let Some(path) = rfd::FileDialog::new().set_title("Choose schema JSON folder (haloce_evolved)").pick_folder() {
                 match app.campaign_evolved_remember_definitions(&path) {
                     Ok(()) => {
                         if let Some(source) = app.campaign_evolved_scan().map(|s| s.source().to_owned()) {
@@ -557,8 +557,8 @@ fn start_evolved(app: &mut App, stem: &str) -> Option<String> {
     let path = container.to_string_lossy();
     match app.campaign_evolved_import_start(&path, stem, None, None) {
         Ok(_) => None,
-        Err(e) if e == "definitions folder is not set" || e.starts_with("definitions folder does not exist:") => {
-            let definitions = rfd::FileDialog::new().set_title("Choose the Campaign Evolved definitions folder").pick_folder()?;
+        Err(e) if e == "definitions folder is not set" || e.starts_with("definitions folder does not exist:") || e.starts_with("invalid tag definitions:") => {
+            let definitions = rfd::FileDialog::new().set_title("Choose schema JSON folder (haloce_evolved)").pick_folder()?;
             app.campaign_evolved_import_start(&path, stem, None, Some(&definitions.to_string_lossy())).err()
         }
         Err(e) => Some(e),

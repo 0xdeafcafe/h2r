@@ -58,17 +58,33 @@ const VIEW: MethodDef = def(
     r#"{"container":"string","kind":"tags|files","type":"string","state":"string"}"#,
     r#"{"state":"on_demand"}"#,
 );
+const DEFINITIONS: MethodDef = def(
+    "campaign-evolved.definitions",
+    "Read the definitions folder, or validate and remember a folder containing scnr and sbsp schemas. Applies when the next source or import opens; does not start an import.",
+    r#"{"path?":"string (schema JSON folder)"}"#,
+    r#"{"path":"string|null","saved":"boolean"}"#,
+    "{}",
+);
 
 pub struct EvolvedScanApi;
 impl Provider for EvolvedScanApi {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![OPEN, STATE, ASSET_OPEN, SELECT, INSPECT, FILE_SELECT, VIEW]
+        vec![OPEN, STATE, ASSET_OPEN, SELECT, INSPECT, FILE_SELECT, VIEW, DEFINITIONS]
     }
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
         let p = P(params);
         match method {
             "campaign-evolved.scan.open" => Some(open(app, &p)),
             "campaign-evolved.open" => Some(open(app, &p)),
+            "campaign-evolved.definitions" => Some((|| {
+                if let Some(path) = p.opt_str("path")? {
+                    app.campaign_evolved_remember_definitions(std::path::Path::new(path))
+                        .map_err(|why| err(code::INVALID_PARAMS, why))?;
+                    Ok(serde_json::json!({"path":path,"saved":true}))
+                } else {
+                    Ok(serde_json::json!({"path":app.campaign_evolved_definitions(),"saved":false}))
+                }
+            })()),
             "campaign-evolved.scan.state" => Some(state(app, &p)),
             "campaign-evolved.scan.asset.open" => Some(open_asset(app, &p)),
             "campaign-evolved.scan.asset.select" => Some(select(app, &p)),
@@ -230,14 +246,42 @@ mod tests {
         let definitions = data.path().join("definitions");
         let source = data.path().join("source");
         std::fs::create_dir(&definitions).unwrap();
+        for (name, group) in [("scenario","scnr"),("scenario_structure_bsp","sbsp")] {
+            std::fs::write(definitions.join(format!("{name}.json")), json!({
+                "name":name,"tag":group,"version":1,"block":"root",
+                "blocks":{"root":{"max_count":1,"struct":"record"}},
+                "structs":{"record":{"size":0,"fields":[]}}
+            }).to_string()).unwrap();
+        }
         std::fs::create_dir(&source).unwrap();
         let mut app = App::new();
         app.set_data_root(data.path().to_owned());
         app.campaign_evolved_remember_definitions(&definitions).unwrap();
-        assert_eq!(app.campaign_evolved_definitions(), Some(definitions.clone()));
+        let saved: PathBuf = serde_json::from_slice(&std::fs::read(data.path().join("studio/campaign-evolved-definitions.json")).unwrap()).unwrap();
+        assert_eq!(saved, definitions);
+        let effective = app.campaign_evolved_definitions().unwrap();
         // The explicit UI action must also accept legacy-only/empty folders.
         app.dispatch(crate::app::Action::SelectEvolvedMap { path: source, map: String::new() });
-        assert_eq!(app.campaign_evolved_scan().unwrap().definitions(), Some(definitions.as_path()));
+        assert_eq!(app.campaign_evolved_scan().unwrap().definitions(), Some(effective.as_path()));
+    }
+
+    #[test]
+    fn paks_cannot_be_saved_as_definitions() {
+        let data = tempfile::tempdir().unwrap();
+        let mut app = App::new();
+        app.set_data_root(data.path().to_owned());
+        let mut api = super::super::Api::new();
+        let error = api.call(&mut app, "campaign-evolved.definitions", json!({"path":data.path()})).unwrap_err();
+        assert_eq!(error.code, code::INVALID_PARAMS);
+        assert!(error.message.contains("schema JSON"));
+        assert!(!data.path().join("studio/campaign-evolved-definitions.json").exists());
+        let container = data.path().join("one.utoc");
+        std::fs::write(&container, b"bad").unwrap();
+        let error = api.call(&mut app, "campaign-evolved.import", json!({
+            "container":container,"stem":"e10","definitions":data.path()
+        })).unwrap_err();
+        assert!(error.message.starts_with("invalid tag definitions:"));
+        assert!(!data.path().join("studio/campaign-evolved-definitions.json").exists());
     }
 
     #[test]

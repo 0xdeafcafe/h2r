@@ -30,16 +30,28 @@ fn stage(id: u64, name: &str, done: usize) {
     });
 }
 
+fn validate_definitions(path: &std::path::Path) -> Result<(), String> {
+    let definitions = campaign_evolved_tags::Definitions::load_dir(path)
+        .map_err(|e| format!("invalid tag definitions: {e}"))?;
+    for group in ["scnr", "sbsp"] {
+        if definitions.get(group).is_none() {
+            return Err(format!("invalid tag definitions: {}: missing definition for tag group {group:?}. Choose the haloce_evolved schema JSON directory, not Paks", path.display()));
+        }
+    }
+    Ok(())
+}
+
 impl App {
     pub fn campaign_evolved_definitions(&self) -> Option<PathBuf> {
-        std::fs::read(self.data_root().join("studio/campaign-evolved-definitions.json")).ok()
-            .and_then(|b| serde_json::from_slice::<PathBuf>(&b).ok())
-            .or_else(|| std::env::var_os("H2_CAMPAIGN_EVOLVED_DEFS")
-                .or_else(|| std::env::var_os("CAMPAIGN_EVOLVED_DEFINITIONS")).map(PathBuf::from))
+        std::env::var_os("H2_CAMPAIGN_EVOLVED_DEFS")
+            .or_else(|| std::env::var_os("CAMPAIGN_EVOLVED_DEFINITIONS")).map(PathBuf::from)
+            .or_else(|| std::fs::read(self.data_root().join("studio/campaign-evolved-definitions.json")).ok()
+                .and_then(|b| serde_json::from_slice::<PathBuf>(&b).ok()))
     }
 
     pub fn campaign_evolved_remember_definitions(&self, path: &std::path::Path) -> Result<(), String> {
         if !path.is_dir() { return Err("Choose a definitions folder".into()); }
+        validate_definitions(path)?;
         let dir = self.data_root().join("studio");
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         std::fs::write(dir.join("campaign-evolved-definitions.json"), serde_json::to_vec(path).map_err(|e| e.to_string())?)
@@ -82,20 +94,19 @@ impl App {
             .map(PathBuf::from)
             .unwrap_or_else(|| self.data_root());
         let settings = data.join("studio").join("campaign-evolved-definitions.json");
-        let mut state = jobs().lock().unwrap();
         let supplied = definitions
             .filter(|s| !s.trim().is_empty())
             .map(PathBuf::from);
         let defs = supplied
             .clone()
+            .or_else(|| std::env::var_os("H2_CAMPAIGN_EVOLVED_DEFS")
+                .or_else(|| std::env::var_os("CAMPAIGN_EVOLVED_DEFINITIONS")).map(PathBuf::from))
             .or_else(|| self.campaign_evolved_scan.as_ref().and_then(|s| s.definitions().map(PathBuf::from)))
             .or_else(|| {
                 std::fs::read(&settings)
                     .ok()
                     .and_then(|b| serde_json::from_slice::<PathBuf>(&b).ok())
             })
-            .or_else(|| std::env::var_os("H2_CAMPAIGN_EVOLVED_DEFS")
-                .or_else(|| std::env::var_os("CAMPAIGN_EVOLVED_DEFINITIONS")).map(PathBuf::from))
             .ok_or("definitions folder is not set")?;
         if !defs.is_dir() {
             return Err(format!(
@@ -107,6 +118,8 @@ impl App {
         if !container.is_file() {
             return Err(format!("container does not exist: {}", container.display()));
         }
+        validate_definitions(&defs)?;
+        let mut state = jobs().lock().unwrap();
         if state.jobs.values().any(|v| v["status"] == "running") {
             return Err("a Campaign Evolved import is already running".into());
         }
